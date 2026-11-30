@@ -8,11 +8,13 @@
  * stream it follows, and carries out one Session's commands in order. Every operation on the page has the command's
  * time limit, and a command whose tool call ended, by its timeout or its cancellation, stops before its next action on
  * the page, so the Session's next command runs. Values a page script returns come from the page, so the window checks
- * them before use, and the window types into no password or payment field.
+ * them before use, and the window types into no password or payment field. A screenshot of a tab that is not on
+ * screen, such as one of a Session in the background, fails at once, and a capture that Electron dropped, as while the
+ * GPU process restarts, is taken again once.
  */
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
 import type {
-  BrowserAddressFailure, BrowserInputEvent, SidebarBrowserAutomation, SidebarBrowserTab,
+  BrowserAddressFailure, BrowserCapture, BrowserInputEvent, SidebarBrowserAutomation, SidebarBrowserTab,
 } from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WasdBrowserImage, WasdBrowserLimits, WasdBrowserOutcome, WasdBrowserRequest, WasdBrowserRequests } from '../types.ts'
@@ -32,6 +34,9 @@ const RENDER_SETTLE_MS = 500
 
 /** Interval between checks of a loading page or a mounting tab, in milliseconds. */
 const POLL_MS = 100
+
+/** Pause before a dropped capture is taken again, for the GPU process to restart, in milliseconds. */
+const CAPTURE_RETRY_MS = 1000
 
 /** Longest wait for a tab the window opened to mount its page, in milliseconds. */
 const TAB_MOUNT_MS = 5000
@@ -167,12 +172,12 @@ function seconds(ms: number): string {
  * for one that the command's cancellation interrupts or that does not answer within the command's operation limit,
  * such as a script on a page whose main thread is blocked.
  * @param run - the command.
- * @param action - what the Browser does, completing "while the Browser ...", for the failure message.
+ * @param late - the failure message when the operation does not answer in time, read when the limit passes.
  * @param operation - starts the operation.
  * @returns the operation's result.
  * @throws {BrowserCommandError} when the page does not answer in time; the cancellation's reason once cancelled.
  */
-function operate<T>(run: Run, action: string, operation: () => Promise<T>): Promise<T> {
+function operate<T>(run: Run, late: () => string, operation: () => Promise<T>): Promise<T> {
   run.signal.throwIfAborted()
   return new Promise<T>((resolve, reject) => {
     const finish = (): void => {
@@ -185,8 +190,7 @@ function operate<T>(run: Run, action: string, operation: () => Promise<T>): Prom
     }
     const timer = setTimeout(() => {
       finish()
-      reject(new BrowserCommandError(`The page did not answer within ${seconds(run.limits.operationTimeoutMs)} while the `
-        + `Browser ${action}; it may be busy or frozen. Call browser_read to try again, or browser_open to load a page.`))
+      reject(new BrowserCommandError(late()))
     }, run.limits.operationTimeoutMs)
     run.signal.addEventListener('abort', stop, { once: true })
     let started: Promise<T>
@@ -205,6 +209,40 @@ function operate<T>(run: Run, action: string, operation: () => Promise<T>): Prom
       reject(error instanceof Error ? error : new Error(String(error)))
     })
   })
+}
+
+/**
+ * The failure message of a page operation that does not answer in time.
+ * @param run - the command.
+ * @param action - what the Browser did, completing "while the Browser ...".
+ * @returns the message's builder for {@link operate}.
+ */
+function pageLate(run: Run, action: string): () => string {
+  return () => `The page did not answer within ${seconds(run.limits.operationTimeoutMs)} while the Browser ${action}; `
+    + 'it may be busy or frozen. Call browser_read to try again, or browser_open to load a page.'
+}
+
+/**
+ * The failure message of a capture that does not answer in time, which says whether the WASD Engine window was
+ * minimized or covered then, as `document.visibilityState` reports it.
+ * @param run - the command.
+ * @returns the message's builder for {@link operate}.
+ */
+function captureLate(run: Run): () => string {
+  return () => `The Browser got no picture of the page within ${seconds(run.limits.operationTimeoutMs)}`
+    + (document.visibilityState === 'hidden' ? ', while the WASD Engine window was minimized or covered by other windows. ' : '. ')
+    + 'Take the screenshot again later, or read the page with browser_read.'
+}
+
+/**
+ * Whether a rejection of the automation face is its error class of a name, matched by `name` because the classes come
+ * from another client bundle.
+ * @param error - the rejection.
+ * @param name - the class's `name`.
+ * @returns whether it matches.
+ */
+function named(error: unknown, name: 'BrowserPageHiddenError' | 'BrowserCaptureFailedError'): boolean {
+  return error instanceof Error && error.name === name
 }
 
 const ADDRESS_FAILURES: Record<BrowserAddressFailure, string> = {
@@ -280,6 +318,20 @@ const NOT_OWN_TAB = 'The Browser clicks and types only in a tab you opened, and 
 
 /** What a command that ended in the window stops with; its tool call already ended, so nobody reads the message. */
 const ENDED = 'The tool call of this Browser command ended.'
+
+/** What a screenshot fails with while its tab is not on screen. */
+const TAB_HIDDEN = 'The Browser tab is not on screen now, because the user is looking at another conversation or another '
+  + 'part of WASD Engine, and the Browser takes screenshots only of a page on screen. Read the page with browser_read, '
+  + 'and take the screenshot later or ask the user to show this conversation.'
+
+/** What a screenshot fails with when Electron dropped both of its captures. */
+const CAPTURE_DROPPED = 'The Browser could not draw the page for the screenshot, as happens while WASD Engine\'s graphics '
+  + 'restart. Take the screenshot again in a moment, or read the page with browser_read.'
+
+/** The note of a screenshot taken again after Electron dropped its first capture. */
+const CAPTURE_RETRIED = 'The first capture of this screenshot was dropped, as happens when WASD Engine\'s graphics restart. '
+  + 'A restart loses what WebGL canvases drew, so a canvas that shows blank or black here may need the page loaded again '
+  + 'with browser_open; if it stays blank after that, WebGL may be off until the user restarts WASD Engine.'
 
 /**
  * Encode a PNG `data:` URL as a JPEG, which keeps screenshots of photos and art small.
@@ -411,11 +463,11 @@ export function followBrowserRequests(services: BrowserDriverServices): () => vo
 
   /** Run a page script for a command. */
   const evaluate = (tab: SidebarBrowserTab, run: Run, code: string): Promise<unknown> =>
-    operate(run, 'ran a script in the page', () => tab.page.evaluate(code))
+    operate(run, pageLate(run, 'ran a script in the page'), () => tab.page.evaluate(code))
 
   /** Send one trusted input event for a command. */
   const input = (tab: SidebarBrowserTab, run: Run, event: BrowserInputEvent): Promise<void> =>
-    operate(run, 'sent input to the page', () => tab.page.sendInput(event))
+    operate(run, pageLate(run, 'sent input to the page'), () => tab.page.sendInput(event))
 
   const pageOutcome = async (tab: SidebarBrowserTab, run: Run, note?: string): Promise<WasdBrowserOutcome> => {
     const { limits } = run
@@ -451,23 +503,51 @@ export function followBrowserRequests(services: BrowserDriverServices): () => vo
     await input(tab, run, { type: 'mouseUp', x, y, button: 'left', clickCount: 1 })
   }
 
-  const screenshot = async (tab: SidebarBrowserTab, run: Run): Promise<WasdBrowserImage> => {
-    const capture = await operate(run, 'captured the page', () => tab.page.capture(run.limits.screenshotWidth))
+  /** Capture the tab's page, refusing a tab that is not on screen. */
+  const capture = async (tab: SidebarBrowserTab, run: Run): Promise<BrowserCapture> => {
+    try {
+      return await operate(run, captureLate(run), () => tab.page.capture(run.limits.screenshotWidth))
+    } catch (error) {
+      if (named(error, 'BrowserPageHiddenError')) throw new BrowserCommandError(TAB_HIDDEN)
+      throw error
+    }
+  }
+
+  /**
+   * Take a screenshot of the tab's page. A capture that Electron dropped, as while the GPU process restarts, is taken
+   * again once after a pause, and the screenshot then carries a note about the WebGL canvases that restart cleared.
+   */
+  const screenshot = async (tab: SidebarBrowserTab, run: Run): Promise<{ readonly image: WasdBrowserImage; readonly note?: string }> => {
+    let picture: BrowserCapture
+    let note: string | undefined
+    try {
+      picture = await capture(tab, run)
+    } catch (error) {
+      if (!named(error, 'BrowserCaptureFailedError')) throw error
+      await pause(CAPTURE_RETRY_MS, run.signal)
+      try {
+        picture = await capture(tab, run)
+      } catch (retried) {
+        throw named(retried, 'BrowserCaptureFailedError') ? new BrowserCommandError(CAPTURE_DROPPED) : retried
+      }
+      note = CAPTURE_RETRIED
+    }
     const viewport = viewportOf(await evaluate(tab, run, pageScript(viewportSize)))
     let jpeg: string | undefined
     try {
-      jpeg = await jpegOf(capture.dataUrl)
+      jpeg = await jpegOf(picture.dataUrl)
     } catch (error) {
       services.warn('wasd-plugins: a Browser screenshot stays a PNG, because encoding it as a JPEG failed', error)
     }
-    return {
-      data: jpeg ?? capture.dataUrl.slice(capture.dataUrl.indexOf(',') + 1),
+    const image: WasdBrowserImage = {
+      data: jpeg ?? picture.dataUrl.slice(picture.dataUrl.indexOf(',') + 1),
       mediaType: jpeg === undefined ? 'image/png' : 'image/jpeg',
-      width: capture.width,
-      height: capture.height,
+      width: picture.width,
+      height: picture.height,
       viewportWidth: viewport.width,
       viewportHeight: viewport.height,
     }
+    return note === undefined ? { image } : { image, note }
   }
 
   const carryOut = async ({ sessionId, command, limits }: WasdBrowserRequest, signal: AbortSignal): Promise<WasdBrowserOutcome> => {
@@ -525,7 +605,7 @@ export function followBrowserRequests(services: BrowserDriverServices): () => vo
             throw new BrowserCommandError('The page moved the focus to a password or payment field, so the Browser typed nothing; '
               + 'call browser_read and try again, or ask the user to fill in the field.')
           }
-          await operate(run, 'typed into the page', () => tab.face.page.insertText(command.text))
+          await operate(run, pageLate(run, 'typed into the page'), () => tab.face.page.insertText(command.text))
         }
         if (command.submit) {
           await input(tab.face, run, { type: 'keyDown', keyCode: 'Enter' })
@@ -541,12 +621,13 @@ export function followBrowserRequests(services: BrowserDriverServices): () => vo
         if (command.element !== undefined) await locate(tab.face, run, command.element)
         if (tab.face.state().loading || !tab.face.page.ready()) await settlePage(tab.face, run)
         else await pause(ACTION_SETTLE_MS, signal)
-        const image = await screenshot(tab.face, run)
+        const { image, note } = await screenshot(tab.face, run)
         const state = tab.face.state()
         return {
           ok: true,
           page: { url: state.target?.url ?? '', title: state.target?.title ?? '', text: '', truncated: false, loading: state.loading },
           image,
+          ...note === undefined ? {} : { note },
         }
       }
       default: {

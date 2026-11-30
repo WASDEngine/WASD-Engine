@@ -8,6 +8,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
 import type { BrowserInputEvent, SidebarBrowserAutomation, SidebarBrowserTab } from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'
+import {
+  BrowserCaptureFailedError, BrowserPageHiddenError,
+} from '@deepseek-ai/dsh-client-ui-sidebar-browser/src/client/wasdengine/automation.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
   BROWSER_KIND, followBrowserRequests, type BrowserRequestDelivery, type BrowserSidebar, type SidebarTabRecord,
@@ -20,6 +23,17 @@ const NOT_OWN_TAB = 'The Browser clicks and types only in a tab you opened, and 
   + 'the user opened. Open the page with browser_open, which loads it in a tab of your own, signed in to the same sites '
   + 'as the user\'s tabs, then click or type there.'
 const LIMITS = { maxChars: 10_000, loadTimeoutMs: 2000, operationTimeoutMs: 1000, screenshotWidth: 1280 } as const
+const TAB_HIDDEN = 'The Browser tab is not on screen now, because the user is looking at another conversation or another '
+  + 'part of WASD Engine, and the Browser takes screenshots only of a page on screen. Read the page with browser_read, '
+  + 'and take the screenshot later or ask the user to show this conversation.'
+const CAPTURE_DROPPED = 'The Browser could not draw the page for the screenshot, as happens while WASD Engine\'s graphics '
+  + 'restart. Take the screenshot again in a moment, or read the page with browser_read.'
+const CAPTURE_RETRIED = 'The first capture of this screenshot was dropped, as happens when WASD Engine\'s graphics restart. '
+  + 'A restart loses what WebGL canvases drew, so a canvas that shows blank or black here may need the page loaded again '
+  + 'with browser_open; if it stays blank after that, WebGL may be off until the user restarts WASD Engine.'
+
+/** What Electron rejects a capture with while the GPU process restarts. */
+const dropped = () => new BrowserCaptureFailedError(new Error('Error invoking remote method \'GUEST_VIEW_MANAGER_CALL\': Error: UnknownVizError'))
 
 /** The page operations a test can hold until it lets them go on, like a page whose main thread is busy. */
 type PageOperation = 'evaluate' | 'insertText' | 'sendInput' | 'capture'
@@ -31,6 +45,8 @@ function fakeTab() {
   const loads: string[] = []
   const calls: PageOperation[] = []
   const stall: Partial<Record<PageOperation, Promise<unknown>>> = {}
+  // What the next captures reject with, as the automation face rejects a hidden tab or a capture Electron dropped.
+  const refusals: Error[] = []
   const enter = async (operation: PageOperation): Promise<void> => {
     calls.push(operation)
     await stall[operation]
@@ -58,6 +74,8 @@ function fakeTab() {
       },
       capture: async () => {
         await enter('capture')
+        const refusal = refusals.shift()
+        if (refusal !== undefined) throw refusal
         return { dataUrl: 'data:image/png;base64,iVBORw0K', width: 640, height: 400 }
       },
       sendInput: async (event) => {
@@ -70,7 +88,7 @@ function fakeTab() {
       },
     },
   }
-  return { face, inputs, typed, loads, calls, stall }
+  return { face, inputs, typed, loads, calls, stall, refusals }
 }
 
 function harness(onScreen: SessionId | undefined = SESSION) {
@@ -220,6 +238,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const stop of stops.splice(0)) stop()
+  vi.restoreAllMocks()
   vi.useRealTimers()
   document.body.innerHTML = ''
 })
@@ -438,6 +457,62 @@ describe('followBrowserRequests', () => {
       data: 'iVBORw0K', mediaType: 'image/png', width: 640, height: 400, viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
     })
     expect(result.page.text).toBe('')
+  })
+
+  it('fails at once a screenshot of its tab while the tab is not on screen, and still reads the page', async () => {
+    const h = start()
+    page(await h.outcome(h.send({ kind: 'open', url: 'https://example.test/' })))
+    const [own] = h.sidebar.tabsIn(SESSION)
+    const fake = h.pages.get(own!.id)!
+    h.show(OTHER)
+    fake.refusals.push(new BrowserPageHiddenError())
+    const started = Date.now()
+    expect(await h.outcome(h.send({ kind: 'screenshot' }))).toEqual({ ok: false, message: TAB_HIDDEN })
+    expect(Date.now() - started).toBeLessThan(LIMITS.operationTimeoutMs)
+    expect(fake.calls.filter(call => call === 'capture')).toHaveLength(1)
+    expect(page(await h.outcome(h.send({ kind: 'read' }))).page.text).toContain('# Results')
+  })
+
+  it('takes a screenshot again after a pause when Electron dropped its capture, with a note on the WebGL canvases', async () => {
+    const h = start()
+    const user = h.addTab(SESSION, 'user-tab' as TabId)
+    const fake = h.pages.get(user.id)!
+    fake.refusals.push(dropped())
+    const started = Date.now()
+    const result = page(await h.outcome(h.send({ kind: 'screenshot' })))
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1000)
+    expect(fake.calls.filter(call => call === 'capture')).toHaveLength(2)
+    expect(result.image).toMatchObject({ data: 'iVBORw0K', width: 640, height: 400 })
+    expect(result.note).toBe(CAPTURE_RETRIED)
+  })
+
+  it('fails a screenshot whose second capture Electron dropped too, without a third', async () => {
+    const h = start()
+    const user = h.addTab(SESSION, 'user-tab' as TabId)
+    const fake = h.pages.get(user.id)!
+    fake.refusals.push(dropped(), dropped())
+    expect(await h.outcome(h.send({ kind: 'screenshot' }))).toEqual({ ok: false, message: CAPTURE_DROPPED })
+    expect(fake.calls.filter(call => call === 'capture')).toHaveLength(2)
+    expect(page(await h.outcome(h.send({ kind: 'screenshot' }))).note).toBeUndefined()
+  })
+
+  it('fails a capture that does not answer in time with the state of the WASD Engine window', async () => {
+    const h = start()
+    const user = h.addTab(SESSION, 'user-tab' as TabId)
+    const fake = h.pages.get(user.id)!
+    const stuck = Promise.withResolvers<undefined>()
+    fake.stall.capture = stuck.promise
+    expect(await h.outcome(h.send({ kind: 'screenshot' }))).toEqual({
+      ok: false,
+      message: 'The Browser got no picture of the page within 1 second. Take the screenshot again later, or read the page with browser_read.',
+    })
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    expect(await h.outcome(h.send({ kind: 'screenshot' }))).toEqual({
+      ok: false,
+      message: 'The Browser got no picture of the page within 1 second, while the WASD Engine window was minimized or covered '
+        + 'by other windows. Take the screenshot again later, or read the page with browser_read.',
+    })
+    stuck.resolve(undefined)
   })
 
   it('leaves a Session that is not on screen to other windows until it comes on screen, and keeps serving its tab after it leaves', async () => {

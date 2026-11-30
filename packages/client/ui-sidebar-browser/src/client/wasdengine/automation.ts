@@ -58,6 +58,8 @@ export interface BrowserAutomation {
    * Capture the visible part of the page.
    * @param maxWidth - largest picture width in pixels; a wider capture is scaled down to it.
    * @returns the picture.
+   * @throws {BrowserPageHiddenError} at once while the tab is not on screen, whose capture would wait until it shows.
+   * @throws {BrowserCaptureFailedError} when Electron drops the capture, as it does while the GPU process restarts.
    */
   capture(maxWidth: number): Promise<BrowserCapture>
   /**
@@ -98,6 +100,30 @@ export class BrowserPageUnavailableError extends Error {
 }
 
 /**
+ * A Browser tab is not on screen: it, or an element that holds it, such as the right Sidebar of a Session in the
+ * background, is not rendered or not visible. Chromium draws no frames for such a guest, so a capture would wait until
+ * the tab shows again. Other bundles recognize the error by its `name`.
+ */
+export class BrowserPageHiddenError extends Error {
+  constructor() {
+    super('The Browser tab is not on screen.')
+    this.name = 'BrowserPageHiddenError'
+  }
+}
+
+/**
+ * Electron dropped a capture of the page, as when the GPU process exits while the capture waits; a capture a moment
+ * later can succeed. Other bundles recognize the error by its `name`.
+ */
+export class BrowserCaptureFailedError extends Error {
+  /** @param cause - Electron's rejection. */
+  constructor(cause: unknown) {
+    super('The Browser tab\'s page could not be captured.', { cause })
+    this.name = 'BrowserCaptureFailedError'
+  }
+}
+
+/**
  * Build the automation face of an Electron page.
  * @param guest - the ready `<webview>` element, or undefined while the page has none.
  * @returns the face, which reads the element at each call.
@@ -120,7 +146,13 @@ export function webviewAutomation(guest: () => WebviewElement | undefined): Brow
     async capture(maxWidth) {
       const page = element()
       if (page.capturePage === undefined) return unsupported('be captured')
-      const image = await page.capturePage()
+      if (!page.checkVisibility({ visibilityProperty: true })) throw new BrowserPageHiddenError()
+      let image: WebviewImage
+      try {
+        image = await page.capturePage()
+      } catch (error) {
+        throw new BrowserCaptureFailedError(error)
+      }
       if (image.isEmpty()) throw new BrowserPageUnavailableError('The Browser tab showed nothing to capture.')
       const scaled = image.getSize().width > maxWidth ? image.resize({ width: maxWidth, quality: 'good' }) : image
       const { width, height } = scaled.getSize()
