@@ -4,9 +4,11 @@ extends Node3D
 ## a path with a waterfall, and a crate with a floater. Over a sloping sea bed it draws every preset with the full
 ## shader and the fast one and checks that each colors the picture, that lava glows and toon water has few colors,
 ## that the surface queries follow the shapes and the waves, that an infinite sea follows the camera, that the crate
-## floats, that rings are stored, that diving tints the view, sets the fog, and puts it back, and that a red
-## pillar shows in the water under it with the SCREEN and the PLANAR reflection and not with the SKY one. With the
-## environment variable WASD_WATER_SHOTS set to a folder, it saves a picture of each preset there.
+## floats, that rings are stored, that diving tints the view, sets the fog, and puts it back, that a red pillar
+## shows in the water under it with the SCREEN and the PLANAR reflection and not with the SKY one, and that a PLANAR
+## mirror's picture narrows as the camera skims an infinite sea under a shadow-casting sun, where too wide a mirror
+## makes Godot print errors every frame. With the environment variable WASD_WATER_SHOTS set to a folder, it saves a
+## picture of each preset there.
 ## It waits in game time and physics steps rather than in frames, and on a software renderer, such as the one that
 ## GitHub's macOS runners give OpenGL, it draws the 3D view at half resolution: there the full shader's loops run on
 ## the processor, a frame at 640x360 takes about a second, and counted frames would outlast the smoke test's budget.
@@ -14,6 +16,7 @@ extends Node3D
 var failures: PackedStringArray = []
 var environment: Environment
 var camera: Camera3D
+var sun: DirectionalLight3D
 var submerged := 0
 var surfaced := 0
 
@@ -32,7 +35,7 @@ func _ready() -> void:
 	var world := WorldEnvironment.new()
 	world.environment = environment
 	add_child(world)
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-40, -160, 0)
 	add_child(sun)
 	add_child(sea_bed())
@@ -280,6 +283,17 @@ func run() -> void:
 	await frames(3)
 	check(lagoon.global_position.distance_to(Vector3(400, 0, 300)) < 1.0 and lagoon.contains(Vector3(9000, 0, 0)), "the infinite sea did not follow the camera: %s" % lagoon.global_position)
 	check(lagoon.mesh.get_aabb().size.x > 990.0, "the infinite sea is %.0f m across instead of 1000" % lagoon.mesh.get_aabb().size.x)
+
+	# A camera just over a PLANAR sea, as in a capsizing boat: the mirror's picture reaches MIRROR_REACH times the
+	# camera's height, which keeps its frustum narrow enough for the sun's shadows.
+	sun.shadow_enabled = true
+	lagoon.reflection = WasdWater3D.Reflection.PLANAR
+	for height: float in [0.2, 0.07]:
+		camera.position = Vector3(400, height, 300)
+		await frames(3)
+		var window: Vector4 = (lagoon.material_override as ShaderMaterial).get_shader_parameter("planar_window")
+		var span := 1.0 / window.z if window.z > 0.0 else 0.0
+		check(absf(span - 2.0 * WasdWater3D.MIRROR_REACH * height) < 0.01, "the mirror's picture is %.1f m across over a camera %.2f m above the sea" % [span, height])
 
 	if failures.is_empty():
 		print("SMOKE_PASS wasd-water")

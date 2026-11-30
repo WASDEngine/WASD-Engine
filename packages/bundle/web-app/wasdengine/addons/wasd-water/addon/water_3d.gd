@@ -50,6 +50,11 @@ const GRAVITY := 9.81
 ## The render layer a water with a PLANAR reflection draws on. Its mirror camera leaves that layer out, so the
 ## water does not mirror itself.
 const MIRROR_HIDDEN_LAYER := 20
+## A PLANAR reflection's picture reaches at most this many times the camera's height over the water from the point
+## under the camera; farther water lies less than 0.6 degrees under the horizon. A wider picture needs a mirror
+## frustum so close to 180 degrees that Godot cannot work out its corners for the light culler and directional
+## shadows, and logs errors every frame.
+const MIRROR_REACH := 100.0
 ## The foam's built-in pattern: sea-foam lace, bright where foam shows first, drawn for this add-on with an image
 ## generator and made to tile in GIMP; like the rest of the add-on it is CC0. Without the file, noise stands in.
 const FOAM_PATTERN := "res://addons/wasd_water/foam.png"
@@ -251,7 +256,8 @@ const UNIFORMS: Array[StringName] = [
 		reflection_steps = value
 		_uniform(&"reflection_steps", value)
 ## SCREEN: how far a mirrored ray reaches. PLANAR: how far from the camera the mirrored water reaches, when the
-## water is larger than that; the picture's pixels spread over twice this distance.
+## water is larger than that, and at most 100 times the camera's height over the water; the picture's pixels spread
+## over twice that distance.
 @export_range(1.0, 1000.0, 1.0, "suffix:m") var reflection_distance := 80.0:
 	set(value):
 		reflection_distance = value
@@ -661,9 +667,12 @@ func _update_mirror() -> void:
 		if box.size.x <= reflection_distance * 2.0 and box.size.z <= reflection_distance * 2.0:
 			low = Vector2(box.position.x, box.position.z)
 			high = Vector2(box.end.x, box.end.z)
+	var reach := above * MIRROR_REACH
+	low = low.max(Vector2(eye.x - reach, eye.z - reach))
+	high = high.min(Vector2(eye.x + reach, eye.z + reach))
 	var span := high - low
 	if above < 0.05 or span.x <= 0.0 or span.y <= 0.0:
-		# A camera level with the surface or under it sees no mirror image.
+		# A camera level with the surface or under it sees no mirror image, nor one with no water within its reach.
 		_mirror_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		_material.set_shader_parameter(&"planar_window", Vector4.ZERO)
 		return
