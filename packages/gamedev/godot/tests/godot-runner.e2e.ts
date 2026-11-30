@@ -146,13 +146,17 @@ const NOISE_PROJECT = {
 
 // A game that plays a looping 440 Hz tone at about -12 dBFS through an AudioStreamPlayer at -6 dB on the Master bus. The
 // tone lasts four seconds before it loops, so a one-second capture never spans the loop point, where Godot's mix of a
-// looping AudioStreamWAV can hold one stray sample that would set the measured peak.
+// looping AudioStreamWAV can hold one stray sample that would set the measured peak. A second player plays the tone at a
+// volume_linear of 0, -inf dB, on a bus whose volume_linear is 0 too, so it adds nothing to the mix.
 const AUDIO_PROJECT = {
   'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="AudioTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7")\n',
   'tone.gd': [
     'extends AudioStreamPlayer', 'func _ready():', '\tvar wav := AudioStreamWAV.new()', '\twav.format = AudioStreamWAV.FORMAT_16_BITS', '\twav.mix_rate = 44100',
     '\tvar data := PackedByteArray()', '\tdata.resize(44100 * 4 * 2)', '\tfor i in 44100 * 4:', '\t\tdata.encode_s16(i * 2, int(sin(TAU * 440.0 * i / 44100.0) * 8000.0))',
-    '\twav.data = data', '\twav.loop_mode = AudioStreamWAV.LOOP_FORWARD', '\twav.loop_end = 44100 * 4', '\tstream = wav', '\tvolume_db = -6.0', '\tplay()', '',
+    '\twav.data = data', '\twav.loop_mode = AudioStreamWAV.LOOP_FORWARD', '\twav.loop_end = 44100 * 4', '\tstream = wav', '\tvolume_db = -6.0', '\tplay()',
+    '\tAudioServer.add_bus()', '\tAudioServer.set_bus_name(1, "Muted")', '\tAudioServer.set_bus_send(1, &"Master")', '\tAudioServer.set_bus_volume_linear(1, 0.0)',
+    '\tvar hush := AudioStreamPlayer.new()', '\thush.name = "Hush"', '\thush.stream = wav', '\thush.bus = &"Muted"', '\thush.volume_linear = 0.0',
+    '\tadd_child(hush)', '\thush.play()', '',
   ].join('\n'),
   'main.tscn': '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://tone.gd" id="1"]\n\n[node name="Main" type="Node"]\n\n[node name="Tone" type="AudioStreamPlayer" parent="."]\nscript = ExtResource("1")\n',
 }
@@ -811,7 +815,7 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')
   }, 240_000)
 
-  it('captures a muted game\'s audio mix as players hear it, with the player that played it, and saves it as WAV', async () => {
+  it('captures a muted game\'s audio mix as players hear it, with the players that played it, and saves it as WAV', async () => {
     const dir = join(c.dir.root, 'work', 'audio')
     await mkdir(dir, { recursive: true })
     for (const [name, content] of Object.entries(AUDIO_PROJECT)) await writeFile(join(dir, name), content)
@@ -826,9 +830,16 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
       peakDb: number
       dominantHz: number
       muted: boolean
-      players: { path: string; stream: string; bus: string; starts: number }[]
+      players: { path: string; stream: string; bus: string; volumeDb: number; starts: number }[]
+      buses: { name: string; volumeDb: number; send: string; peakDb: number }[]
     }
-    expect(value).toMatchObject({ seconds: 1, muted: true, players: [{ path: '/root/Main/Tone', stream: 'AudioStreamWAV', bus: 'Master', starts: 1 }] })
+    expect(value).toMatchObject({ seconds: 1, muted: true })
+    expect(value.players).toHaveLength(2)
+    expect(value.players).toContainEqual(expect.objectContaining({ path: '/root/Main/Tone', stream: 'AudioStreamWAV', bus: 'Master', volumeDb: -6, starts: 1 }))
+    // JSON holds no -inf, so the game answers it as -200 dB, which the text calls -inf dB.
+    expect(value.players).toContainEqual(expect.objectContaining({ path: '/root/Main/Tone/Hush', bus: 'Muted', volumeDb: -200, starts: 1 }))
+    expect(value.buses).toContainEqual(expect.objectContaining({ name: 'Muted', volumeDb: -200, send: 'Master', peakDb: -200 }))
+    expect(text(captured)).toContain('Muted to Master -inf dB, peak silent')
     // 8000 of 32767 at -6 dB: about -18.3 dBFS.
     expect(value.peakDb).toBeGreaterThan(-19.5)
     expect(value.peakDb).toBeLessThan(-17)

@@ -35,7 +35,10 @@ const Player = z.object({
   playing: z.boolean(),
 })
 
-/** The harness's answer to an `audio` request; `runtime/wasd_harness.gd` documents its fields. */
+/**
+ * The harness's answer to an `audio` request; `runtime/wasd_harness.gd` documents its fields. Its volumes and peaks lie
+ * within ±200 dB, and {@link SILENT_DB} stands for -inf dB.
+ */
 export const AudioReply = z.object({
   sampleRate: z.number().positive(),
   channels: z.literal(2),
@@ -61,6 +64,12 @@ export type AudioReply = z.infer<typeof AudioReply>
 
 /** The audio driver of a muted run, which mixes the game's audio for no device. */
 export const MUTED_DRIVER = 'Dummy'
+
+/**
+ * Lowest volume or bus peak that the harness reports, in dB: Godot's lowest bus peak. A volume of -inf dB, which
+ * `linear_to_db(0.0)` gives, and a NaN bus volume report it.
+ */
+export const SILENT_DB = -200
 
 /** Length of the windows whose level decides where a capture holds sound, in seconds. */
 const SOUND_WINDOW_SECONDS = 0.01
@@ -175,15 +184,18 @@ export const FLOOR_DB = -120
 
 /** Decibels of a linear amplitude, rounded to 0.1, at least {@link FLOOR_DB}. */
 function decibels(amplitude: number): number {
-  return amplitude > 0 ? Math.max(FLOOR_DB, Math.round(200 * Math.log10(amplitude)) / 10) : FLOOR_DB
+  return amplitude > 0 ? Math.max(FLOOR_DB, round(20 * Math.log10(amplitude), 1)) : FLOOR_DB
 }
 
+/** `value` rounded to `digits` decimals; a negative value that rounds to zero gives 0, because a result holds no -0. */
 function round(value: number, digits: number): number {
   const scale = 10 ** digits
-  return Math.round(value * scale) / scale
+  const rounded = Math.round(value * scale) / scale
+  return rounded === 0 ? 0 : rounded
 }
 
 const NUMBER = { type: 'number', required: true } as const
+const VOLUME_DB = { ...NUMBER, description: `Volume in dB; ${String(SILENT_DB)} for -inf dB, which linear_to_db(0.0) gives.` } as const
 const INTEGER = { type: 'integer', required: true } as const
 const BOOLEAN = { type: 'boolean', required: true } as const
 const STRING = { type: 'string', required: true } as const
@@ -221,7 +233,7 @@ export const AUDIO_PROPERTIES = {
       type: 'object',
       additionalProperties: false,
       properties: {
-        path: STRING, class: STRING, stream: STRING, bus: STRING, volumeDb: NUMBER,
+        path: STRING, class: STRING, stream: STRING, bus: STRING, volumeDb: VOLUME_DB,
         starts: INTEGER, firstAt: NUMBER, lastAt: NUMBER, playing: BOOLEAN,
       },
     },
@@ -234,7 +246,8 @@ export const AUDIO_PROPERTIES = {
       type: 'object',
       additionalProperties: false,
       properties: {
-        name: STRING, volumeDb: NUMBER, mute: BOOLEAN, solo: BOOLEAN, bypass: BOOLEAN, send: STRING, peakDb: NUMBER,
+        name: STRING, volumeDb: VOLUME_DB, mute: BOOLEAN, solo: BOOLEAN, bypass: BOOLEAN, send: STRING,
+        peakDb: { ...NUMBER, description: `Largest peak in dB; ${String(SILENT_DB)} for silence.` },
         effects: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: { name: STRING, enabled: BOOLEAN } } },
       },
     },
@@ -242,7 +255,7 @@ export const AUDIO_PROPERTIES = {
   masterVolumes: {
     type: 'array',
     required: true,
-    items: { type: 'object', additionalProperties: false, properties: { at: NUMBER, volumeDb: NUMBER, muted: BOOLEAN } },
+    items: { type: 'object', additionalProperties: false, properties: { at: NUMBER, volumeDb: VOLUME_DB, muted: BOOLEAN } },
   },
   masterBypassed: BOOLEAN,
   detached: BOOLEAN,
@@ -284,7 +297,10 @@ export function summarizeAudio(reply: AudioReply, audio: AudioSamples, analysis:
     moreSounds: Math.max(0, sounds.length - LISTED_SOUNDS),
     players: reply.players.map(player => ({ ...player })),
     morePlayers: reply.morePlayers,
-    buses: reply.buses.map(bus => ({ ...bus, effects: bus.effects.map(([name, enabled]) => ({ name, enabled })) })),
+    // Godot's float peaks put a silent bus at -199.99998 dB; rounding, as the measured levels have it, makes it -200.
+    buses: reply.buses.map(bus => ({
+      ...bus, peakDb: round(bus.peakDb, 1), effects: bus.effects.map(([name, enabled]) => ({ name, enabled })),
+    })),
     masterVolumes: reply.masterVolumes.map(([frame, volumeDb, muted]) => ({ at: round(frame / reply.sampleRate, 3), volumeDb, muted })),
     masterBypassed: reply.masterBypassed,
     detached: reply.detached,
@@ -305,7 +321,11 @@ function hertz(value: number): string {
 }
 
 function busDb(db: number): string {
-  return db <= -200 ? 'silent' : `${db.toFixed(1)} dB`
+  return db <= SILENT_DB ? 'silent' : `${db.toFixed(1)} dB`
+}
+
+function volume(db: number): string {
+  return db <= SILENT_DB ? '-inf dB' : `${db.toFixed(1)} dB`
 }
 
 /**
@@ -348,17 +368,17 @@ export function describeAudio(summary: AudioSummary): string[] {
     lines.push(`Players that played: ${summary.players.map((player) => {
       const stream = player.stream === '' ? 'no stream' : player.stream
       const times = player.starts === 1 ? `started at ${seconds(player.firstAt)}` : `started ${String(player.starts)} times from ${seconds(player.firstAt)}`
-      return `${player.path} (${player.class}, ${stream}, bus ${player.bus}, ${player.volumeDb.toFixed(1)} dB) ${times}${player.playing ? ', still playing' : ''}`
+      return `${player.path} (${player.class}, ${stream}, bus ${player.bus}, ${volume(player.volumeDb)}) ${times}${player.playing ? ', still playing' : ''}`
     }).join('; ')}${more}.`)
   }
   lines.push(`Buses (volume, largest peak): ${summary.buses.map((bus) => {
     const flags = [bus.mute ? 'muted' : '', bus.solo ? 'solo' : '', bus.bypass ? 'effects bypassed' : ''].filter(flag => flag !== '')
     const effects = bus.effects.length === 0 ? '' : `, effects ${bus.effects.map(effect => effect.enabled ? effect.name : `${effect.name} (off)`).join(', ')}`
     const send = bus.send === '' ? '' : ` to ${bus.send}`
-    return `${bus.name}${send} ${bus.volumeDb.toFixed(1)} dB, peak ${busDb(bus.peakDb)}${flags.length === 0 ? '' : ` (${flags.join(', ')})`}${effects}`
+    return `${bus.name}${send} ${volume(bus.volumeDb)}, peak ${busDb(bus.peakDb)}${flags.length === 0 ? '' : ` (${flags.join(', ')})`}${effects}`
   }).join('; ')}.`)
   if (summary.masterVolumes.length > 1) {
-    lines.push(`The Master volume changed during the capture: ${summary.masterVolumes.map(change => `${seconds(change.at)} ${change.muted ? 'muted' : `${change.volumeDb.toFixed(1)} dB`}`).join(', ')}.`)
+    lines.push(`The Master volume changed during the capture: ${summary.masterVolumes.map(change => `${seconds(change.at)} ${change.muted ? 'muted' : volume(change.volumeDb)}`).join(', ')}.`)
   }
   return lines
 }

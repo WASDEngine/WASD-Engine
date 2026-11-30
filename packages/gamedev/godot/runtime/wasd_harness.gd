@@ -121,7 +121,9 @@ extends SceneTree
 ## its effects. One capture runs at a time. It also follows the bus peaks and the audio players that play, and answers
 ## with them, the mix rate, the audio driver, and the frames that the capture's buffer dropped, then sends the samples
 ## as kind 5. Like a `wait`, it ends early at its `timeoutMs` or on `cancel`, which answer `timedOut` or `cancelled`
-## with the audio captured until then.
+## with the audio captured until then. Its volumes and peaks lie within ±200 dB, because JSON holds no infinity or NaN:
+## -inf dB, which `linear_to_db(0.0)` gives, and NaN, which a bus volume accepts, answer -200 dB, Godot's lowest bus
+## peak, and inf answers 200 dB.
 
 const PROTOCOL_VERSION := 2
 const KIND_JSON := 1
@@ -162,6 +164,7 @@ const AUDIO_MAX_SECONDS := 120.0  # longest audio capture
 const AUDIO_BUFFER_SECONDS := 4.0  # audio that the capture holds between two frames of the game before it drops frames
 const AUDIO_MAX_PLAYERS := 500  # audio players a capture follows
 const AUDIO_LISTED_PLAYERS := 40  # players that played, listed in a capture's answer
+const AUDIO_SILENT_DB := -200.0  # lowest volume or peak in a capture's answer: Godot's lowest bus peak
 # The singleton of WASD Engine's LibGodot builds, whose script profilers time each script function.
 const RUNTIME_SINGLETON := &"WASDEngineRuntime"
 # DisplayServer metadata in which the WASD Engine LibGodot build publishes the CAContext id of the embedded display server's layer.
@@ -416,6 +419,11 @@ class AudioCapture extends RefCounted:
 		AudioServer.add_bus_effect(0, effect)
 		note_volume()
 
+	## Returns a volume or peak in dB as the answer reports it: from AUDIO_SILENT_DB, which -inf dB and NaN report, to
+	## -AUDIO_SILENT_DB, which inf reports.
+	static func reported_db(db: float) -> float:
+		return AUDIO_SILENT_DB if is_nan(db) else clampf(db, AUDIO_SILENT_DB, -AUDIO_SILENT_DB)
+
 	## Moves the frames that the effect captured, up to the target, into `data`.
 	func pull() -> void:
 		var count := mini(effect.get_frames_available(), target - frames)
@@ -435,7 +443,7 @@ class AudioCapture extends RefCounted:
 		frames += count
 
 	func note_volume() -> void:
-		var volume := AudioServer.get_bus_volume_db(0)
+		var volume := reported_db(AudioServer.get_bus_volume_db(0))
 		var muted := AudioServer.is_bus_mute(0)
 		if volumes.is_empty() or volumes[-1][1] != volume or volumes[-1][2] != muted:
 			volumes.append([frames, volume, muted])
@@ -457,7 +465,7 @@ class AudioCapture extends RefCounted:
 			return
 		var key := node.get_instance_id()
 		if not players.has(key):
-			players[key] = {"path": str(node.get_path()), "class": node.get_class(), "stream": "", "bus": str(node.bus), "volumeDb": node.volume_db,
+			players[key] = {"path": str(node.get_path()), "class": node.get_class(), "stream": "", "bus": str(node.bus), "volumeDb": reported_db(node.volume_db),
 				"starts": 0, "firstAt": -1.0, "lastAt": -1.0, "playing": false}
 
 	## Records the frame at `seconds` into the capture: bus peaks, and which players play.
@@ -465,7 +473,7 @@ class AudioCapture extends RefCounted:
 		for bus in AudioServer.bus_count:
 			var name := str(AudioServer.get_bus_name(bus))
 			var peak := maxf(AudioServer.get_bus_peak_volume_left_db(bus, 0), AudioServer.get_bus_peak_volume_right_db(bus, 0))
-			peaks[name] = maxf(float(peaks.get(name, -200.0)), peak)
+			peaks[name] = maxf(float(peaks.get(name, AUDIO_SILENT_DB)), reported_db(peak))
 		for key in players:
 			var node := instance_from_id(key) as Node
 			if node == null:
@@ -479,7 +487,7 @@ class AudioCapture extends RefCounted:
 				var stream: AudioStream = node.stream
 				entry["stream"] = "" if stream == null else (stream.resource_path if not stream.resource_path.is_empty() else stream.get_class())
 				entry["bus"] = str(node.bus)
-				entry["volumeDb"] = node.volume_db
+				entry["volumeDb"] = reported_db(node.volume_db)
 			if playing:
 				entry["lastAt"] = seconds
 			entry["playing"] = playing
@@ -1907,13 +1915,13 @@ func _audio_buses(peaks: Dictionary) -> Array:
 				effects.append([effect.get_class(), AudioServer.is_bus_effect_enabled(bus, i)])
 		buses.append({
 			"name": name,
-			"volumeDb": AudioServer.get_bus_volume_db(bus),
+			"volumeDb": AudioCapture.reported_db(AudioServer.get_bus_volume_db(bus)),
 			"mute": AudioServer.is_bus_mute(bus),
 			"solo": AudioServer.is_bus_solo(bus),
 			"bypass": AudioServer.is_bus_bypassing_effects(bus),
 			"send": str(AudioServer.get_bus_send(bus)) if bus > 0 else "",
 			"effects": effects,
-			"peakDb": float(peaks.get(name, -200.0)),
+			"peakDb": float(peaks.get(name, AUDIO_SILENT_DB)),
 		})
 	return buses
 

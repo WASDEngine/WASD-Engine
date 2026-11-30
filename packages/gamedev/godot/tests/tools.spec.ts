@@ -501,6 +501,41 @@ posix('observing the game', () => {
     expect(text(await callTool(c, 'godot_audio', { events: [{ kind: 'mouse_button', button: 'left', pressed: true, x: 1, y: 1 }] }))).toContain('this game has no screenshot yet')
   })
 
+  it('reports a mix that peaks just below full scale at 0.0 dBFS', async () => {
+    // A 16-bit sound normalized to full scale peaks at 32767/32768, -0.0003 dBFS, which rounds to 0.0.
+    const c = await started({ game: { game: { audio: { amplitude: 32767 / 32768 } } } })
+    const result = await callTool(c, 'godot_audio', { seconds: 0.5 })
+    expect(result.isError, text(result)).toBe(false)
+    expect(text(result)).toContain('Levels: peak 0.0 dBFS, RMS -3.0 dBFS (left 0.0 dBFS peak, -3.0 dBFS RMS; right 0.0 dBFS peak, -3.0 dBFS RMS)')
+    expect(text(result)).toContain('Sounds (stretches above -50 dBFS): 0.00-0.50 s peak 0.0 dBFS.')
+    expect(value(result)).toMatchObject({ peakDb: 0, channelLevels: [{ peakDb: 0 }, { peakDb: 0 }], sounds: [{ peakDb: 0 }] })
+  })
+
+  it('reports a volume that the game answers at -200 dB, as it answers -inf dB, as -inf dB', async () => {
+    const players = [{
+      path: '/root/Main/Music', class: 'AudioStreamPlayer', stream: 'res://music.ogg', bus: 'Music', volumeDb: -200,
+      starts: 1, firstAt: 0, lastAt: 0.24, playing: true,
+    }]
+    // Godot's float peaks put a silent bus at -199.999984741211 dB.
+    const buses = [
+      { name: 'Master', volumeDb: 0, mute: false, solo: false, bypass: false, send: '', effects: [], peakDb: -6 },
+      { name: 'Music', volumeDb: -200, mute: false, solo: false, bypass: false, send: 'Master', effects: [], peakDb: -199.999984741211 },
+    ]
+    const masterVolumes = [[0, 0, false], [4410, -200, false]]
+    const c = await started({ game: { game: { audio: { reply: { players, buses, masterVolumes } } } } })
+    const result = await callTool(c, 'godot_audio', { seconds: 0.25 })
+    expect(result.isError, text(result)).toBe(false)
+    expect(text(result)).toContain('Players that played: /root/Main/Music (AudioStreamPlayer, res://music.ogg, bus Music, -inf dB) started at 0.00 s, still playing.')
+    expect(text(result)).toContain('Buses (volume, largest peak): Master 0.0 dB, peak -6.0 dB; Music to Master -inf dB, peak silent.')
+    expect(text(result)).toContain('The Master volume changed during the capture: 0.00 s 0.0 dB, 0.10 s -inf dB.')
+    expect(text(result)).toContain('Sounds (stretches above -50 dBFS): 0.00-0.10 s peak -6.0 dBFS.')
+    expect(value(result)).toMatchObject({
+      players: [{ volumeDb: -200 }],
+      buses: [{ name: 'Master', volumeDb: 0 }, { name: 'Music', volumeDb: -200, peakDb: -200 }],
+      masterVolumes: [{ at: 0, volumeDb: 0, muted: false }, { at: 0.1, volumeDb: -200, muted: false }],
+    })
+  })
+
   it('reads the log after the Session cursor, by level, within the text budget', async () => {
     const logs = [
       { level: 'stdout', message: 'one', time_ms: 1 },
