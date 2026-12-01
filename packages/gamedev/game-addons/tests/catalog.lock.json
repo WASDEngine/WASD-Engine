@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "release": "0.2.5",
+  "release": "0.2.6",
   "addons": {
     "active-ragdoll": {
       "version": "0.2.0",
@@ -187,8 +187,8 @@
       "sha256": "927fb9c14fe5eeda6689b94683450bc7bbea1b8338828ca8989818a6191ba205"
     },
     "wasd-water": {
-      "version": "1.0.0",
-      "sha256": "777f34096aa47d45d29894eca8a7580c034e64b53464ea9b81007bc2e3d2da42"
+      "version": "1.0.1",
+      "sha256": "13da50e395632de9c30e2d59b44ecdc39159bc60f59d7b345d7c4f9784cb84ae"
     },
     "wasd-weather": {
       "version": "1.0.0",
