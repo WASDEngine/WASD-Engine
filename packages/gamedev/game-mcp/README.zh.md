@@ -213,7 +213,7 @@ MCP 没有能更改 agent 连接时所收到指令的消息：指令只在对 `i
 
 #### Token 影响
 
-Web 与 Desktop profile 的全部十四个 provider，即 Godot、Blender、GIMP、SuperCollider、Poly Haven、ElevenLabs、Nano Banana、素材工具、音频工具、美术参考、画面审查、反馈工具、游戏扩展与 WASD Engine 插件都提供工具时，指令约 33,200 个字符（其中约 4,100 个是概述，约 6,000 个是最大的 Blender 指南），92 个工具声明约 133,800 个字符的 JSON，其中约 12,600 个是 40 个 Blender、GIMP 与 SuperCollider 工具的 `session` 与 `project` 参数。Claude Code 把指令的前 4,096 个字符交给它的模型，即概述和第一份指南的开头；agent 的 harness 决定其余部分有多少进入它的请求。
+Web 与 Desktop profile 的全部十六个 provider，即 Godot、Blender、GIMP、SuperCollider、Poly Haven、ambientCG、ElevenLabs、Nano Banana、素材工具、音频工具、美术参考、画面审查、开发日志、反馈工具、游戏扩展与 WASD Engine 插件都提供工具时，指令约 37,100 个字符（其中约 4,090 个是概述，约 6,000 个是最大的 Blender 指南），93 个工具声明约 135,200 个字符的 JSON，其中约 12,600 个是 40 个 Blender、GIMP 与 SuperCollider 工具的 `session` 与 `project` 参数。Claude Code 把指令的前 4,096 个字符交给它的模型，即概述和第一份指南的开头；agent 的 harness 决定其余部分有多少进入它的请求。
 
 #### KV Cache 影响
 
@@ -247,7 +247,7 @@ provider 工具的结果是其渲染出的文本，Godot 截图、Poly Haven 预
 - **只有新项目带有指引**——新游戏指引经由 `create_game_project` 的结果送达 agent，因此在 agent 或用户以其他方式创建的文件夹中制作游戏的 agent 收不到指引；agent 会把指引当作来自工具的文本，其分量低于其用户自己的指令。
 - **按位置判断临时**——服务器按文件夹所在的位置判断一次性工作：agent 存放在其他位置的文件夹仍会成为游戏项目，而用户保留在临时文件夹中的游戏只有在用户添加它之后才会成为游戏项目。不属于任何游戏项目的 Session 在打开其他 Session 后就会离开 Session 列表，其标题栏也不显示「扩展」「导出 / 分享」与「多人联机」按钮，因为这些按钮作用于游戏项目。
 - **没有对话记录**——已连接 agent 的工具调用显示在它自己的 harness 中，而不在 Session 里；Session 在「游戏」标签页中显示它的游戏。
-- **指令被 harness 截断**——Claude Code 只把指令的前 4,096 个字符交给它的模型，因此概述之后的指南只能通过 `search_game_tools` 到达它，而概述必须容纳在其中：在随附的十四个 provider 下，概述约 4,070 个字符，新 provider 的那一行大约还有 25 个字符可用；某次注册使概述变长超限时，服务器会发出警告。概述超长时，被截掉的是排在最后的插件列表的末尾。
+- **指令被 harness 截断**——Claude Code 只把指令的前 4,096 个字符交给它的模型，因此概述之后的指南只能通过 `search_game_tools` 到达它，而概述必须容纳在其中：在随附的十六个 provider 下，概述为 4,091 个字符，不缩短其他描述就容不下新 provider 的那一行；某次注册使概述变长超限时，服务器会发出警告。概述超长时，被截掉的是排在最后的插件列表的末尾。
 - **启动时的等待**——在 WASD Engine 启动期间连接的 agent 会等待插件加载，最多等待 `readyTimeoutMs`；更晚才加载完的插件不在该 agent 的概述中（MCP 只发送一次概述），它会通过其工具的 `tools/list_changed` 和 `search_game_tools` 到达该 agent。
 - **无状态服务**——同一 agent 的两个实例在每个项目中共用它的 Session、项目默认值与游戏，除非它们的 Godot 调用给出不同的 `session` 名称；它们对 Blender、GIMP 与 SuperCollider 工具的调用若未给出 `session`，则各共用一个 worker。
 - **2025 客户端的取消**——使用 2025 修订版的客户端以 `notifications/cancelled` 请求取消调用，该请求到达的是另一个独立的服务器，无法到达正在运行的调用，因此调用只会在其请求关闭或其工具的时限到达时结束。

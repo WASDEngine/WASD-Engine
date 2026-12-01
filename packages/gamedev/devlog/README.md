@@ -1,0 +1,190 @@
+---
+description: "The game's devlog for the agent: devlog_add adds a dated entry for one substantive change to devlog/DEVLOG.md in the game project's folder and files the videos and images that show it in devlog/videos/ and devlog/images/, named by date, so the user can make devlogs later; a system prompt section asks for one short entry for each substantive change, with a godot_record video of each change that shows on screen, for every Session and for connected agents."
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-devlog
+
+English | [中文](README.zh.md)
+
+## Summary
+
+The devlog plugin keeps a running log of a game's changes for the devlogs the user makes later. After each substantive change, such as a new mechanic, level, character, art pass, effect, or release, the agent calls `devlog_add` with a short title and a few lines of details, and the entry goes into `devlog/DEVLOG.md` under the day's date. For a change that shows on screen, the agent first records a short clip with `godot_record`; the tool moves it into `devlog/videos/`, named by date, and links it from the entry. Connected agents get the same tool.
+
+## Table of Contents
+
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## Use this package
+
+### Default composition
+
+The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) inserts the row `devlog` into every Web and Desktop profile, with its defaults:
+
+```yaml
+- id: devlog
+  name: '@deepseek-ai/dsh-devlog'
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `maxMedia` | `4` | Most videos and images one entry keeps |
+| `maxDetailsChars` | `2000` | Longest details text of one entry, in characters, which keeps entries short |
+
+The plugin needs the `tools` and `workingDirectory` services; with the `systemPrompt` service it adds the `devlog` section, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers the tool to connected agents. The Plugins page's switch turns the row off, and the agent skips the devlog when the user or the project's instructions, such as its `AGENTS.md`, say not to keep one.
+
+### The devlog
+
+A game's devlog is the `devlog/` folder in the Session's working directory, the game project's folder: `DEVLOG.md` with the entries, `videos/` and `images/` with their files, and the folder's own `.gdignore` and `.gitattributes`. A new `DEVLOG.md` starts with a `# Devlog` heading and a line that says what the file holds. Each entry goes under a `## YYYY-MM-DD` heading of the computer's local date at the call, which the entries of one day share, oldest first, and links its files by their paths in the folder, so the links work wherever the folder is copied:
+
+```markdown
+## 2026-11-30
+
+### Double jump and coyote time
+
+The player can jump again in mid-air, and a jump pressed just after leaving a ledge still counts.
+- Second jump: 70% of the first jump's height; coyote time 0.12 s
+
+Video: [videos/2026-11-30-double-jump-and-coyote-time.mp4](videos/2026-11-30-double-jump-and-coyote-time.mp4)
+```
+
+An entry only appends to the file, so the user may edit or add to everything above it. A new date heading follows unless the file's last level-2 heading outside fenced code is the day's, and a file written with Windows line breaks keeps them.
+
+The files of an entry are named after the date and the entry's title in lowercase letters and digits of any script, joined by hyphens, with `-2`, `-3`, and so on for a name that another file has. A video moves into `videos/`, since a video in a game project is a recording, which no game file uses, and an image is copied into `images/`, since it may be one of the game's own assets. A file already in its folder, such as a video that `godot_record` saved at a `path` there, stays where it is.
+
+The plugin writes the folder's empty `.gdignore`, so Godot neither imports the folder's files nor puts any of them into an export, and its `.gitattributes`, `DEVLOG.md merge=union`, so the entries that two branches add, such as those of Sessions in parallel worktrees, merge without a conflict; each file it finds there already stays as it is. The videos and images stay in version control, so they merge with their branch too.
+
+### The tool
+
+`devlog_add` takes `title`, the change in a few words, at most 100 characters on one line, without leading `#`; `details`, what changed and why as Markdown, at most `maxDetailsChars`, with no heading of levels 1 to 3 outside fenced code, which would break the devlog's own headings; and the optional `media`, up to `maxMedia` paths of videos (`.mp4`, `.webm`, `.mov`) and images (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`) inside the project folder, relative to it or absolute. Everything is checked before anything is written: a missing file, a folder, another format, a file outside the project folder, also through a symbolic link, and a Windows network path fail with a message that says what to pass. A `devlog/` that leads out of the project folder through a symbolic link, and a `DEVLOG.md` that is a folder or a link, fail before any file moves. An entry whose writing fails puts the videos it moved back and removes the images it copied. The result says where the entry went and where each file went, and from where.
+
+One writer serves every Session of the WASD Engine process and every connected agent, so the entries of one project are written one at a time, in the order of the calls, and parallel calls keep every entry whole.
+
+### Connected agents
+
+Agents connected through WASD Engine's MCP server, such as Claude Code or Codex, reach the tool under the provider `devlog`, titled Devlog, without a Session: `project` is the game project's folder as an absolute path, and `media` paths are absolute or relative to it. The provider's line in the overview of the server instructions, `Log each substantive change, with a video of each visible one.`, is short because the overview has to fit in the 4,096 characters that Claude Code passes to its model; its guide says the rest, as the Session's section does, with the video's absolute path. Their recordings come from `godot_record` as the Session's do, which saves them in the project's `recordings/` folder, and the tool moves them into the devlog. The provider spends no AI usage and is always ready.
+
+-----
+
+<a id="understand-the-implementation"></a>
+## Understand the implementation
+
+<details>
+<summary>Implementation internals — click to expand</summary>
+
+A video moves by a hard link to its new name, which fails while another file has the name, and then the old name goes; on a file system without hard links it is copied exclusively and the original removed. An image is copied exclusively. The writer makes the devlog folder and its two files when they are missing, reads `DEVLOG.md` once per entry to find its last day, files the media, and then appends the entry, or creates the file exclusively when it was missing; a file that holds only whitespace is written whole.
+
+| File | Role |
+|---|---|
+| [`src/index.ts`](src/index.ts) | Config, the tool's registration, and the system prompt section |
+| [`src/devlog.ts`](src/devlog.ts) | The devlog's folder and format, the media's names, and the writer that adds each project's entries one at a time |
+| [`src/tools.ts`](src/tools.ts) | The tool definition, its arguments, and its result |
+| [`src/prompt.ts`](src/prompt.ts) | The system prompt section, and the MCP provider's description and guide |
+| [`src/mcp.ts`](src/mcp.ts) | The tool for connected agents |
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## Further Exploration
+
+These pages cover the recordings an entry keeps and where the game project's other files go.
+
+- [godot](../godot/README.md) — `godot_record`, which records the videos, and `godot_screenshot`, whose saved screenshot stands in when a recording fails.
+- [art-references](../art-references/README.md) — reference images, which the project keeps in `references/`, out of the game.
+- [game-mcp](../game-mcp/README.md) — the MCP server for agents on this computer.
+- [Game tools subsystem page](../../../docs/subsystems/gamedev.md) — the game tools and their rows.
+
+-----
+
+<a id="model-experience"></a>
+## Model Experience
+
+### System prompt
+
+#### What the model sees
+
+While the Session has `devlog_add`, the `devlog` section, under `# Devlog`, says what the devlog is for; to add an entry for each substantive change once it works, before the turn ends, and to make it the last item of a todo list; what counts and what to leave out; to leave the devlog to the agent that gave a helper its task; how short an entry is; and to skip the devlog when the user or the project's instructions say so. While the Session also has `godot_record`, it asks for a 5 to 15 second video of each change that shows on screen or in play, with a screenshot when recording fails; without it, for a video or screenshot when the agent can capture one. As the Web and Desktop profiles compose it, with the Godot tools:
+
+##### The `devlog` section
+
+```markdown
+# Devlog
+
+Keep the game's devlog, from which the user makes devlogs later: devlog/DEVLOG.md in the project folder, where devlog_add puts each entry under the date it was added and files its videos and images beside it.
+
+- After each substantive change to the game, once it works, add an entry with devlog_add: a new or changed mechanic, control, level, character, enemy, item, menu, HUD, art, animation, lighting, effect, sound, or music; a fix that players would notice; a performance gain; or a release. The parts of one feature make one entry, and separate features one entry each. Add it before you end your turn; when you keep a todo list, make the devlog its last item.
+- Leave out what a devlog would not tell: small tweaks, refactors, setup, fixes of problems you caused earlier in the same task, and attempts you undid. When another agent gave you your task, leave the devlog to that agent.
+- Keep each entry short: a title of a few words that names the change, and two to six lines of details on what changed and why, with the specifics worth telling, such as how it plays, tuning values, the tools and assets used, and the problem it solved.
+- Show each change that can be seen on screen or in play: once the game runs it, record 5 to 15 seconds with godot_record at max_width 1280, with events that show the change in action, such as the new jump or the boss's attack, and pass the video's path in media. When recording fails, pass a screenshot that godot_screenshot saved with save set to true instead. Recordings have no sound, so name the sound and music files in details.
+- Skip the devlog when the user or the project's instructions say not to keep one.
+```
+
+#### Token effect
+
+The section comes to about 1,650 characters, or 1,350 without `godot_record`.
+
+#### KV Cache effect
+
+The section changes only when `godot_record` joins or leaves the Session's tools, so it stays in the cached system prompt.
+
+### Tool declarations
+
+#### What the model sees
+
+`devlog_add` with `title` and `details`, and the optional `media`. The description says that the tool adds an entry for one substantive change to `devlog/DEVLOG.md` in the project folder once it works, under today's date, and files the videos and images that show the change in `devlog/videos/` and `devlog/images/` under the entry's date, linked from the entry. The parameters ask for a headline of a few words, two to six short lines of details without headings, and media paths relative to the working directory or absolute, inside the project folder, saying that videos move and images are copied. A connected agent sees the same tool with `project` first and media paths absolute or relative to it, the provider's line in the overview of the server instructions, and its guide under `## Devlog`, which is the Session's section with the project folder and absolute paths.
+
+#### Token effect
+
+The declaration comes to about 1,250 characters of JSON, 1,400 for connected agents; the provider's line adds 84 characters to the overview of the MCP server's instructions, and its guide about 1,650 characters after it.
+
+#### KV Cache effect
+
+The declaration is static, so it stays in the cached tool prefix.
+
+### Tool results
+
+#### What the model sees
+
+A result is `Added "<title>" to devlog/DEVLOG.md in <project folder> under <date>.`, then one line per file: its path in the project, and for a moved or copied file `moved from` or `copied from` its earlier path. A failure says what to change: an empty or overlong title or details, a heading in the details, too many media files, a media file that is missing, outside the project folder, not a file, or neither a video nor an image, a missing project folder, a devlog folder that leads outside it, or a `DEVLOG.md` that is not a file.
+
+#### Token effect
+
+A result is one line plus one per file.
+
+#### KV Cache effect
+
+Append-only in the conversation.
+
+## Known Limitations and Deferred Work
+
+<a id="known-limitations-and-deferred-work"></a>
+
+These limits define what the devlog offers; they are current package constraints.
+
+- **A short line for connected agents** — the overview of the MCP server's instructions, the only part that Claude Code passes to its model, holds just the provider's one-line request; an agent reads how to record and what to leave out in the guide, through `search_game_tools`, before its first call.
+- **Entries by instruction** — the section asks for an entry for each substantive change and a video of each change that shows on screen; the plugin cannot tell whether a change was substantive, recorded, or logged, and a turn that ends without an entry leaves none.
+- **Today's date** — an entry takes the date of the call, so a change logged after midnight carries the next day's date, and older changes go into the devlog by editing `DEVLOG.md` directly.
+- **One process at a time** — the writer orders the entries of one WASD Engine process; another program that writes `DEVLOG.md` at the same moment can interleave with an entry.
+- **Media in version control** — the videos and images stay in the project's git repository, so that they merge with their branch, which makes the repository grow by a few megabytes per video unless the user ignores `devlog/videos/` or tracks it with Git LFS.
+- **Silent videos** — `godot_record` records no sound, so an entry about sound or music names its files instead.
+- **Generic conversation row** — the Web UI shows the call in the generic tool row; the entry is in `devlog/DEVLOG.md`.
+
+<a id="dev-note"></a>
+### Dev Note
+
+<details>
+<summary>Working context for maintainers — click to expand</summary>
+
+None.
+
+</details>

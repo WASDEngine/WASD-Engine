@@ -340,6 +340,7 @@ flowchart TD
     pkg_client_ui_game_audio["client-ui-game-audio"]
     pkg_client_ui_game_mcp["client-ui-game-mcp"]
     pkg_client_ui_game_tools["client-ui-game-tools"]
+    pkg_devlog["devlog"]
     pkg_elevenlabs["elevenlabs"]
     pkg_game_addons["game-addons"]
     pkg_game_assets["game-assets"]
@@ -1052,13 +1053,16 @@ flowchart TD
   pkg_message_feedback --> pkg_session_persistence
   pkg_message_feedback --> pkg_typert_protocol
   pkg_agent_feedback --> pkg_tools
+  pkg_ambientcg --> pkg_error
   pkg_ambientcg --> pkg_tools
   pkg_art_references --> pkg_tools
+  pkg_devlog --> pkg_tools
   pkg_elevenlabs --> pkg_tools
   pkg_game_audio --> pkg_tools
   pkg_graphics_review --> pkg_llm
   pkg_graphics_review --> pkg_tools
   pkg_image_generation --> pkg_tools
+  pkg_polyhaven --> pkg_error
   pkg_polyhaven --> pkg_tools
   pkg_repeat_tool_reminder --> pkg_agent
   pkg_repeat_tool_reminder --> pkg_tools
@@ -1358,8 +1362,10 @@ flowchart TD
   pkg_webhook_github --> pkg_host_webserver
   pkg_webhook_github --> pkg_session
   pkg_webhook_github --> pkg_webhook
+  pkg_game_addons --> pkg_error
   pkg_game_addons --> pkg_godot
   pkg_game_addons --> pkg_tools
+  pkg_wasd_plugins --> pkg_error
   pkg_wasd_plugins --> pkg_godot
   pkg_wasd_plugins --> pkg_llm
   pkg_wasd_plugins --> pkg_tools
@@ -1909,13 +1915,14 @@ flowchart TD
 | [`cordis-host-runner`](../packages/extensions/cordis-host-runner) | `extensions` | [`agent`](../packages/core/agent), [`brand`](../packages/util/brand), [`llm`](../packages/llm/llm), [`scope`](../packages/core/scope), [`session`](../packages/core/session), [`tools`](../packages/core/tools), [`typert-protocol`](../packages/typert/protocol) |
 | [`message-feedback`](../packages/feedback/message-feedback) | `feedback` | [`brand`](../packages/util/brand), [`command-feedback`](../packages/feedback/command-feedback), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`session-persistence`](../packages/session/session-persistence), [`typert-protocol`](../packages/typert/protocol) |
 | [`agent-feedback`](../packages/gamedev/agent-feedback) | `gamedev` | [`tools`](../packages/core/tools) |
-| [`ambientcg`](../packages/gamedev/ambientcg) | `gamedev` | [`tools`](../packages/core/tools) |
+| [`ambientcg`](../packages/gamedev/ambientcg) | `gamedev` | [`error`](../packages/util/error), [`tools`](../packages/core/tools) |
 | [`art-references`](../packages/gamedev/art-references) | `gamedev` | [`tools`](../packages/core/tools) |
+| [`devlog`](../packages/gamedev/devlog) | `gamedev` | [`tools`](../packages/core/tools) |
 | [`elevenlabs`](../packages/gamedev/elevenlabs) | `gamedev` | [`tools`](../packages/core/tools) |
 | [`game-audio`](../packages/gamedev/game-audio) | `gamedev` | [`tools`](../packages/core/tools) |
 | [`graphics-review`](../packages/gamedev/graphics-review) | `gamedev` | [`llm`](../packages/llm/llm), [`tools`](../packages/core/tools) |
 | [`image-generation`](../packages/gamedev/image-generation) | `gamedev` | [`tools`](../packages/core/tools) |
-| [`polyhaven`](../packages/gamedev/polyhaven) | `gamedev` | [`tools`](../packages/core/tools) |
+| [`polyhaven`](../packages/gamedev/polyhaven) | `gamedev` | [`error`](../packages/util/error), [`tools`](../packages/core/tools) |
 | [`repeat-tool-reminder`](../packages/guard/repeat-tool-reminder) | `guard` | [`agent`](../packages/core/agent), [`tools`](../packages/core/tools) |
 | [`tool-call-timeout-policy`](../packages/guard/timeout-policy) | `guard` | [`llm`](../packages/llm/llm), [`timeout`](../packages/util/timeout), [`tools`](../packages/core/tools) |
 | [`tool-ask-user`](../packages/interaction/tool-ask-user) | `interaction` | [`agent`](../packages/core/agent), [`tools`](../packages/core/tools), [`user-questions`](../packages/interaction/user-questions) |
@@ -1965,8 +1972,8 @@ flowchart TD
 | [`experimental-worktree`](../packages/experimental/worktree) | `experimental` | [`agent`](../packages/core/agent), [`fs`](../packages/fs/fs), [`sandbox`](../packages/sandbox/sandbox), [`sandbox-policy`](../packages/sandbox/sandbox-policy), [`session`](../packages/core/session), [`session-projection`](../packages/session/session-projection), [`session-projection-cache`](../packages/session/session-projection-cache), [`session-query`](../packages/session-query/session-query), [`settings`](../packages/settings/settings), [`subprocess`](../packages/subprocess/subprocess), [`working-directory`](../packages/session/working-directory), [`workspace`](../packages/workspace/workspace) |
 | [`tool-session-query`](../packages/experimental/tool-session-query) | `experimental` | [`agent`](../packages/core/agent), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`session-query`](../packages/session-query/session-query), [`system-prompt`](../packages/core/system-prompt), [`timeout`](../packages/util/timeout), [`tools`](../packages/core/tools) |
 | [`webhook-github`](../packages/experimental/webhook-github) | `experimental` | [`credentials`](../packages/credentials/credentials), [`host-webserver`](../packages/host/webserver), [`session`](../packages/core/session), [`webhook`](../packages/experimental/webhook) |
-| [`game-addons`](../packages/gamedev/game-addons) | `gamedev` | [`godot`](../packages/gamedev/godot), [`tools`](../packages/core/tools) |
-| [`wasd-plugins`](../packages/gamedev/wasd-plugins) | `gamedev` | [`godot`](../packages/gamedev/godot), [`llm`](../packages/llm/llm), [`tools`](../packages/core/tools) |
+| [`game-addons`](../packages/gamedev/game-addons) | `gamedev` | [`error`](../packages/util/error), [`godot`](../packages/gamedev/godot), [`tools`](../packages/core/tools) |
+| [`wasd-plugins`](../packages/gamedev/wasd-plugins) | `gamedev` | [`error`](../packages/util/error), [`godot`](../packages/gamedev/godot), [`llm`](../packages/llm/llm), [`tools`](../packages/core/tools) |
 | [`mcp-manager`](../packages/mcp/mcp-manager) | `mcp` | [`mcp-client`](../packages/mcp/mcp-client), [`tools`](../packages/core/tools), [`typert-protocol`](../packages/typert/protocol), [`util-values`](../packages/util/values) |
 | [`goal-round-driver`](../packages/goal/goal-round-driver) | `goal` | [`agent`](../packages/core/agent), [`goal`](../packages/goal/goal), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`subagent`](../packages/subagent/subagent) |
 | [`subagent-acp`](../packages/subagent/subagent-acp) | `subagent` | [`agent`](../packages/core/agent), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`subagent`](../packages/subagent/subagent), [`subprocess`](../packages/subprocess/subprocess), [`timeout`](../packages/util/timeout) |

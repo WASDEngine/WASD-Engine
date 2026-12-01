@@ -127,7 +127,7 @@ graphics_review sends an image to a specialized graphics expert reviewer model, 
 
 #### Token 影响
 
-该声明约 2,350 个字符的 JSON；provider 的描述为 MCP 服务器指令的概述增加约 280 个字符，它的指南在概述之后增加约 1,900 个字符。
+该声明约 2,350 个字符的 JSON；provider 的描述为 MCP 服务器指令的概述增加约 230 个字符，它的指南在概述之后增加约 1,900 个字符。
 
 #### KV Cache 影响
 

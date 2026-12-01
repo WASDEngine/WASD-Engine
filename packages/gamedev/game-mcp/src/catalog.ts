@@ -72,7 +72,7 @@ const WORKING = `For a new game, create its project with ${CREATE_PROJECT_TOOL} 
   + 'as in blender_scene_info. Give each helper agent one task, and each new task to a new helper.'
 
 /** The overview's paragraph on what the agent tells the user about the tools and add-ons it uses and skips. */
-const SKIPPING = 'In your plan and your final summary, name the tools and add-ons you use. For each one that fits the work but that you skip, '
+const SKIPPING = 'In your plan and final summary, name the tools and add-ons you use. For each one that fits the work but you skip, '
   + 'and if you use none, tell the user why. A reason convinces only when the tool cannot do what this game needs or would make it worse; '
   + 'building faster, convenience, matching what you made in code, and not having looked are not reasons.'
 

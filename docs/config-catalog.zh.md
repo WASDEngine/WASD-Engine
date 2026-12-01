@@ -1140,6 +1140,25 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-deepseek-account -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-devlog -->
+<a id="deepseek-aidsh-devlog"></a>
+
+## `@deepseek-ai/dsh-devlog`
+
+- `inject`: `tools` · `workingDirectory`
+- `source`: [`packages/gamedev/devlog/src/index.ts:34`](../packages/gamedev/devlog/src/index.ts)
+
+```ts config-catalog
+/** Configuration of the `devlog` row; every field has a default. */
+export interface Config {
+  /** Most videos and images one entry keeps. */
+  maxMedia: number
+  /** Longest details text of one entry, in characters, which keeps entries short. */
+  maxDetailsChars: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-devlog -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-elevenlabs -->
 <a id="deepseek-aidsh-elevenlabs"></a>
 

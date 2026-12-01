@@ -1,0 +1,85 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/gamedev/devlog/README.md
+/:
+  en: a985e3568392adc7
+  zh: ea07623e9ffcb150
+/deepseek-ai-dsh-devlog:
+  en: bacee6117234df45
+  zh: 99a97bd924ab5e60
+/deepseek-ai-dsh-devlog/summary:
+  en: b0a13456c8361d2c
+  zh: 0f7dfc49d67961f4
+/deepseek-ai-dsh-devlog/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-devlog/use-this-package:
+  en: bbff250eba0f1b89
+  zh: 0a618f05cc88ee2b
+/deepseek-ai-dsh-devlog/use-this-package/default-composition:
+  en: a22496d99f71a9ea
+  zh: 0298eeeff9341537
+/deepseek-ai-dsh-devlog/use-this-package/the-devlog:
+  en: 37c191484ceb7df6
+  zh: 6aeb872a89864e8d
+/deepseek-ai-dsh-devlog/use-this-package/the-tool:
+  en: e32e6e0e3460fb3a
+  zh: dfc0c954e55f0eab
+/deepseek-ai-dsh-devlog/use-this-package/connected-agents:
+  en: 66eaa930b0e5b24a
+  zh: 8b0ff849733dbcf5
+/deepseek-ai-dsh-devlog/understand-the-implementation:
+  en: c824b8d3d0f9d1b2
+  zh: 46aa2b36d891abfe
+/deepseek-ai-dsh-devlog/further-exploration:
+  en: 5ae5e182760acb80
+  zh: 13bb044b53c311b9
+/deepseek-ai-dsh-devlog/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-devlog/model-experience/system-prompt:
+  en: cf78b9dd5596495f
+  zh: bd44560f8c2435e8
+/deepseek-ai-dsh-devlog/model-experience/system-prompt/what-the-model-sees:
+  en: a9d81d5ed38cf189
+  zh: 1502f1b58a842e32
+/deepseek-ai-dsh-devlog/model-experience/system-prompt/what-the-model-sees/the-devlog-section:
+  en: 62fdcc574818b4e6
+  zh: 7a805af8a673a27a
+/deepseek-ai-dsh-devlog/model-experience/system-prompt/token-effect:
+  en: 87f1a67dcee2159c
+  zh: 15b171961576237f
+/deepseek-ai-dsh-devlog/model-experience/system-prompt/kv-cache-effect:
+  en: f70b8300cc3fe53b
+  zh: e9c05fdfb178aa10
+/deepseek-ai-dsh-devlog/model-experience/tool-declarations:
+  en: 4569c30d38d0009c
+  zh: 3db1377eb0f3c532
+/deepseek-ai-dsh-devlog/model-experience/tool-declarations/what-the-model-sees:
+  en: 4c4da6317eae5e3f
+  zh: 71aa1fa12815d8c9
+/deepseek-ai-dsh-devlog/model-experience/tool-declarations/token-effect:
+  en: 733818391be974c1
+  zh: 07de4be0b4154156
+/deepseek-ai-dsh-devlog/model-experience/tool-declarations/kv-cache-effect:
+  en: ffbfd9eb395f50fe
+  zh: 96d5ded45e8c4c9a
+/deepseek-ai-dsh-devlog/model-experience/tool-results:
+  en: beaabb79f229692a
+  zh: 8573891441963be4
+/deepseek-ai-dsh-devlog/model-experience/tool-results/what-the-model-sees:
+  en: 594574c35478a2c2
+  zh: 2fb77d300bbb5405
+/deepseek-ai-dsh-devlog/model-experience/tool-results/token-effect:
+  en: f9d0fe40ef729194
+  zh: b2a9e35f6d8a5562
+/deepseek-ai-dsh-devlog/model-experience/tool-results/kv-cache-effect:
+  en: 49b9a70497a9d6bc
+  zh: 9c36aea51ad3bba1
+/deepseek-ai-dsh-devlog/known-limitations-and-deferred-work:
+  en: ed6d067b2fbcef98
+  zh: 2abd96c0805f1308
+/deepseek-ai-dsh-devlog/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

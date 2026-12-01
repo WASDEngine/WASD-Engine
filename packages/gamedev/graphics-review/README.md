@@ -127,7 +127,7 @@ The section changes only when the Godot tools join or leave the Session's tools,
 
 #### Token effect
 
-The declaration comes to about 2,350 characters of JSON; the provider's description adds about 280 characters to the overview of the MCP server's instructions, and its guide about 1,900 characters after it.
+The declaration comes to about 2,350 characters of JSON; the provider's description adds about 230 characters to the overview of the MCP server's instructions, and its guide about 1,900 characters after it.
 
 #### KV Cache effect
 

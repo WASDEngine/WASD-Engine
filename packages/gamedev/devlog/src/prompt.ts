@@ -1,0 +1,70 @@
+/**
+ * What the agents read about the devlog: the Session's `devlog` system prompt section, and the MCP provider's
+ * description and guide. Both ask for one short entry for each substantive change to the game, once it works, and for a
+ * short video of each change that shows on screen or in play, recorded with `godot_record` while the agent has it; both
+ * leave out small tweaks, refactors, and setup, leave the devlog to the agent that took the user's request rather than
+ * its helpers, and skip it when the user or the project's instructions say not to keep one.
+ * @module @deepseek-ai/dsh-devlog/src/prompt
+ */
+
+/** Name of the tool. */
+export const TOOL_NAME = 'devlog_add'
+
+/** Name of the Session's system prompt section. */
+export const PROMPT_SECTION = 'devlog'
+
+/** What the devlog is and what the tool does with an entry. */
+const WHAT = 'Keep the game\'s devlog, from which the user makes devlogs later: devlog/DEVLOG.md in the project folder, where devlog_add '
+  + 'puts each entry under the date it was added and files its videos and images beside it.'
+
+/** Which changes get an entry. */
+const WHEN = 'After each substantive change to the game, once it works, add an entry with devlog_add: a new or changed mechanic, control, '
+  + 'level, character, enemy, item, menu, HUD, art, animation, lighting, effect, sound, or music; a fix that players would notice; a '
+  + 'performance gain; or a release. The parts of one feature make one entry, and separate features one entry each.'
+
+/** Which changes get none, and which agent adds the entries. */
+const SKIP = 'Leave out what a devlog would not tell: small tweaks, refactors, setup, fixes of problems you caused earlier in the same task, '
+  + 'and attempts you undid. When another agent gave you your task, leave the devlog to that agent.'
+
+/** What an entry holds. */
+const SHORT = 'Keep each entry short: a title of a few words that names the change, and two to six lines of details on what changed and why, '
+  + 'with the specifics worth telling, such as how it plays, tuning values, the tools and assets used, and the problem it solved.'
+
+/**
+ * How a change that shows on screen gets its video, while the agent has `godot_record`.
+ * @param paths - how the text names the video's path.
+ * @returns the instruction.
+ */
+function record(paths: string): string {
+  return 'Show each change that can be seen on screen or in play: once the game runs it, record 5 to 15 seconds with godot_record at '
+    + 'max_width 1280, with events that show the change in action, such as the new jump or the boss\'s attack, and pass the video\'s '
+    + `${paths} in media. When recording fails, pass a screenshot that godot_screenshot saved with save set to true instead. Recordings `
+    + 'have no sound, so name the sound and music files in details.'
+}
+
+/** How a change that shows on screen gets its picture without `godot_record`. */
+const CAPTURE = 'Show each change that can be seen on screen or in play: when you can capture it, pass a video or screenshot of it in media.'
+
+/** When the devlog is not kept. */
+const OFF = 'Skip the devlog when the user or the project\'s instructions say not to keep one.'
+
+/**
+ * The Session's `devlog` system prompt section.
+ * @param godot - whether the Session has `godot_record`, which records the videos.
+ * @returns the section text.
+ */
+export function sessionPrompt(godot: boolean): string {
+  const when = `${WHEN} Add it before you end your turn; when you keep a todo list, make the devlog its last item.`
+  const steps = [when, SKIP, SHORT, godot ? record('path') : CAPTURE, OFF]
+  return `# Devlog\n\n${WHAT}\n\n${steps.map(step => `- ${step}`).join('\n')}`
+}
+
+/**
+ * What the plugin adds, as the overview of WASD Engine's MCP server instructions lists it. The overview has to fit in the
+ * 4,096 characters that Claude Code passes to its model, so this line stays short; the guide says the rest.
+ */
+export const MCP_DESCRIPTION = 'Log each substantive change, with a video of each visible one.'
+
+/** The plugin's guide for connected agents, which name every file by absolute path. */
+export const MCP_INSTRUCTIONS = `${WHAT} Pass project, the game project's folder as an absolute path. ${WHEN} ${SKIP} ${SHORT} `
+  + `${record('absolute path')} ${OFF}`

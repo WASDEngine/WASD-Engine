@@ -1,0 +1,94 @@
+/**
+ * What the agents read about the devlog, pinned verbatim: the Session's `devlog` section, with the `godot_record` video
+ * of each change that shows on screen while the Session has that tool, and the MCP provider's description and guide;
+ * and, in a composed Host, the section while `devlog_add` is in the step's tools, the tool writing the devlog of the
+ * Session's working directory, and everything withdrawn when the plugin unloads.
+ */
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import type SystemPromptService from '@deepseek-ai/dsh-system-prompt'
+import type { ResolvedToolSet } from '@deepseek-ai/dsh-tools'
+import { DEVLOG_HEADER } from '../src/devlog.ts'
+import { MCP_DESCRIPTION, MCP_INSTRUCTIONS, sessionPrompt } from '../src/prompt.ts'
+import { addEntry, compose, fixtureTool, text, type Composition } from './composition.ts'
+
+let current: Composition | undefined
+
+afterEach(async () => {
+  await current?.cleanup()
+  current = undefined
+})
+
+const WHAT = 'Keep the game\'s devlog, from which the user makes devlogs later: devlog/DEVLOG.md in the project folder, where devlog_add '
+  + 'puts each entry under the date it was added and files its videos and images beside it.'
+const WHEN = 'After each substantive change to the game, once it works, add an entry with devlog_add: a new or changed mechanic, control, '
+  + 'level, character, enemy, item, menu, HUD, art, animation, lighting, effect, sound, or music; a fix that players would notice; a '
+  + 'performance gain; or a release. The parts of one feature make one entry, and separate features one entry each.'
+const SKIP = 'Leave out what a devlog would not tell: small tweaks, refactors, setup, fixes of problems you caused earlier in the same task, '
+  + 'and attempts you undid. When another agent gave you your task, leave the devlog to that agent.'
+const SHORT = 'Keep each entry short: a title of a few words that names the change, and two to six lines of details on what changed and why, '
+  + 'with the specifics worth telling, such as how it plays, tuning values, the tools and assets used, and the problem it solved.'
+const OFF = 'Skip the devlog when the user or the project\'s instructions say not to keep one.'
+
+/**
+ * The video instruction.
+ * @param paths - how it names the video's path.
+ * @returns the instruction.
+ */
+function record(paths: string): string {
+  return 'Show each change that can be seen on screen or in play: once the game runs it, record 5 to 15 seconds with godot_record at '
+    + 'max_width 1280, with events that show the change in action, such as the new jump or the boss\'s attack, and pass the video\'s '
+    + `${paths} in media. When recording fails, pass a screenshot that godot_screenshot saved with save set to true instead. Recordings `
+    + 'have no sound, so name the sound and music files in details.'
+}
+
+describe('the devlog in the agents\' instructions', () => {
+  it('asks the Session\'s agent for a short entry for each substantive change, with a godot_record video while it has the tool', () => {
+    const steps = (show: string): string => [
+      `${WHEN} Add it before you end your turn; when you keep a todo list, make the devlog its last item.`, SKIP, SHORT, show, OFF,
+    ].map(step => `- ${step}`).join('\n')
+    expect(sessionPrompt(true)).toBe(`# Devlog\n\n${WHAT}\n\n${steps(record('path'))}`)
+    expect(sessionPrompt(false)).toBe(`# Devlog\n\n${WHAT}\n\n${steps('Show each change that can be seen on screen or in play: when you can '
+      + 'capture it, pass a video or screenshot of it in media.')}`)
+  })
+
+  it('tells connected agents the same in the guide, with the project folder and absolute paths, after a short line in the overview', () => {
+    expect(MCP_DESCRIPTION).toBe('Log each substantive change, with a video of each visible one.')
+    expect(MCP_INSTRUCTIONS).toBe(`${WHAT} Pass project, the game project's folder as an absolute path. ${WHEN} ${SKIP} ${SHORT} `
+      + `${record('absolute path')} ${OFF}`)
+  })
+
+  it('puts the section in the Session\'s system prompt while devlog_add is in the step\'s tools, with the video while godot_record is too', async () => {
+    current = await compose()
+    const section = async (context: Parameters<SystemPromptService['assemble']>[0] = {}): Promise<string | undefined> =>
+      (await current!.ctx.systemPrompt.assemble(context)).sections.find(entry => entry.name === 'devlog')?.text
+    expect(await section()).toBe(sessionPrompt(false))
+    current.ctx.tools.register(fixtureTool('godot_record'))
+    expect(await section()).toBe(sessionPrompt(true))
+    const noTools: ResolvedToolSet = { dispose: () => {}, view: () => new Map() }
+    expect(await section({ toolSet: noTools })).toBe('')
+  })
+
+  it('writes the devlog of the Session\'s working directory, and refuses a call outside a Session', async () => {
+    current = await compose()
+    const result = await addEntry(current, { title: 'Double jump', details: 'The player can jump again in mid-air.' })
+    const date = /under (\d{4}-\d{2}-\d{2})\./u.exec(text(result))?.[1] ?? ''
+    expect(result.content.length).toBe(1)
+    expect(text(result)).toMatch(/^Added "Double jump" to devlog\/DEVLOG\.md in .+ under \d{4}-\d{2}-\d{2}\.$/u)
+    expect(await readFile(join(current.work, 'devlog', 'DEVLOG.md'), 'utf8'))
+      .toBe(`${DEVLOG_HEADER}\n## ${date}\n\n### Double jump\n\nThe player can jump again in mid-air.\n`)
+    const outside = await addEntry(current, { title: 'Double jump', details: 'Again.' }, false)
+    expect(text(outside)).toBe('Error: devlog_add runs only inside a Session.')
+  })
+
+  it('withdraws its tool, its section, and its provider from the game MCP server when unloaded', async () => {
+    current = await compose()
+    expect(current.ctx.tools.get('devlog_add')).toBeDefined()
+    expect(current.providers.map(provider => provider.id)).toEqual(['devlog'])
+    await current.unload()
+    expect(current.ctx.tools.get('devlog_add')).toBeUndefined()
+    expect(current.providers).toEqual([])
+    expect((await current.ctx.systemPrompt.assemble()).sections.map(entry => entry.name)).not.toContain('devlog')
+  })
+})

@@ -15,6 +15,8 @@ import { bundlePatchPaths, composeEntries, loadOverlayPatches } from '@deepseek-
 import { ambientCgMcpProvider } from '@deepseek-ai/dsh-ambientcg/src/mcp.ts'
 import { referenceMcpProvider } from '@deepseek-ai/dsh-art-references/src/mcp.ts'
 import * as Blender from '@deepseek-ai/dsh-blender'
+import { Devlog } from '@deepseek-ai/dsh-devlog/src/devlog.ts'
+import { devlogMcpProvider } from '@deepseek-ai/dsh-devlog/src/mcp.ts'
 import { elevenLabsMcpProvider } from '@deepseek-ai/dsh-elevenlabs/src/mcp.ts'
 import { loadCatalog, loadGuides } from '@deepseek-ai/dsh-game-addons/src/catalog.ts'
 import { gameAddonMcpProvider } from '@deepseek-ai/dsh-game-addons/src/mcp.ts'
@@ -130,6 +132,7 @@ async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>>
     ['@deepseek-ai/dsh-agent-feedback', feedbackMcpProvider(host)],
     ['@deepseek-ai/dsh-art-references', referenceMcpProvider(host)],
     ['@deepseek-ai/dsh-graphics-review', graphicsReviewMcpProvider(host)],
+    ['@deepseek-ai/dsh-devlog', devlogMcpProvider(new Devlog({ maxMedia: 4, maxDetailsChars: 2000 }))],
     ['@deepseek-ai/dsh-elevenlabs', elevenLabsMcpProvider(host)],
     ['@deepseek-ai/dsh-image-generation', imageMcpProvider(host)],
     ['@deepseek-ai/dsh-polyhaven', polyHavenMcpProvider(host)],

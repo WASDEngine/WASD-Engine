@@ -36,8 +36,8 @@ export const MCP_WORDING: GameAddonToolWording = {
  * installation needs the project's project.godot, which a new game project's folder does not have yet.
  */
 export const MCP_DESCRIPTION = 'Curated, tested add-ons that do common game jobs better than new code: '
-  + 'lighting, materials, effects, terrain, water, roads, characters, physics, AI, cameras, menus, and HUD. Before you plan a game, '
-  + 'read the catalog\'s index with game_addons action search; install what fits once project.godot exists.'
+  + 'lighting, materials, effects, terrain, water, roads, characters, physics, AI, cameras, menus, and HUD. Before planning a game, '
+  + 'read the catalog\'s index (game_addons action search); install what fits once project.godot exists.'
 
 /** The sentence that the tool's description adds for connected agents, which have no catalog in a system prompt. */
 const CATALOG_FIRST = 'Before you plan a game, read the catalog\'s index with action search and no query.'

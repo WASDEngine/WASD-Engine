@@ -18,9 +18,9 @@ it('names the server wasd_blender, so the model calls mcp__wasd_blender__<tool>'
 })
 
 it('tells connected agents to make the game\'s 3D models that they do not download in Blender rather than from primitives built in code', () => {
-  expect(BLENDER_GAME_MCP_DESCRIPTION).toBe('Model, texture, rig, and animate 3D assets in a headless Blender and export them as .glb files: '
-    + 'real shapes, bevels, and baked textures that primitives built in code cannot match. Make every model the player sees here unless you '
-    + 'download it, and the parts of meshes the game builds at runtime; in Godot a .glb still takes the game\'s shaders, animation, and per-instance variation.')
+  expect(BLENDER_GAME_MCP_DESCRIPTION).toBe('Model, texture, rig, and animate 3D assets in a headless Blender and export .glb files: '
+    + 'real shapes, bevels, and baked textures that code-built primitives cannot match. Make every model the player sees here unless '
+    + 'downloaded, and the mesh parts the game builds at runtime; in Godot a .glb still takes your shaders, animation, and per-instance variation.')
 })
 
 it('keeps the instructions within 6000 characters and names only tools the server provides', () => {
