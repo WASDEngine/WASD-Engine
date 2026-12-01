@@ -22,7 +22,7 @@ import { createBrowserStore } from './browser/store.ts'
 
 export type { BrowserBodyProps } from './view/BrowserBody.tsx'
 export type { BrowserControllers, BrowserControllerState, BrowserInjected, BrowserMountRequest } from './browser/BrowserController.ts'
-export { BrowserCaptureFailedError, BrowserPageHiddenError, BrowserPageUnavailableError } from './wasdengine/automation.ts'
+export { BrowserPageUnavailableError } from './wasdengine/automation.ts'
 export type {
   BrowserAutomation, BrowserCapture, BrowserInputEvent, BrowserInputModifier, BrowserTabControllers, SidebarBrowserAutomation,
   SidebarBrowserTab, WebviewImage,

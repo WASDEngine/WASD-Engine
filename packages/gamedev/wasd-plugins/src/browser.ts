@@ -287,13 +287,18 @@ export function formatPage(value: BrowserPageValue, maxChars: number): string {
 }
 
 /**
- * The model-facing text before a screenshot: its size, then the external-content notice, and below it what the page
- * controls, as in {@link formatPage}.
+ * The model-facing text before a screenshot: its size and the window's note, such as one about a capture it took
+ * again, which the window writes and the page never sets, then the external-content notice, and below it what the
+ * page controls, as in {@link formatPage}.
  * @param value - the result.
  * @returns the text.
  */
 export function formatScreenshot(value: BrowserScreenshotValue): string {
-  return [`Screenshot: ${String(value.width)}x${String(value.height)} pixels.`, '', EXTERNAL_NOTICE, '', ...pageLines(value)].join('\n')
+  const note = value.note === undefined ? [] : ['', value.note]
+  return [
+    `Screenshot: ${String(value.width)}x${String(value.height)} pixels.`, ...note, '', EXTERNAL_NOTICE, '',
+    ...pageLines({ title: value.title, url: value.url }),
+  ].join('\n')
 }
 
 function pageValue(done: WasdBrowserDone): BrowserPageValue {
