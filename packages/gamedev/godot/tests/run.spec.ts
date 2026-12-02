@@ -163,7 +163,12 @@ posix('starting', () => {
   it('fails when the import step times out or cannot start', async () => {
     const slow = await start({ import: { delayMs: 5000 }, game: {} }, { importBeforeRun: true, importTimeoutMs: 200 })
     await slow.run.started()
-    expect(slow.run.view()).toMatchObject({ phase: 'failed', message: 'The Godot import step did not finish within 0.2 s.' })
+    expect(slow.run.view()).toMatchObject({
+      phase: 'failed',
+      message: expect.stringMatching(new RegExp('^The Godot import step did not finish within 0\\.2 s\\. Godot printed no progress, so it had not '
+        + 'begun scanning the project\'s files, and it printed nothing in its last [\\d.]+ s\\. The godot plugin\'s importTimeoutMs setting sets the '
+        + 'time limit\\.$', 'u')) as string,
+    })
     expect(slow.run.outputTail(5)).toBe('')
     await slow.run.stop()
     const missing = await start({}, { importBeforeRun: true, runtime: { kind: 'libgodot', runner: join(dir?.root as string, 'no-godot'), library: '/no-libgodot' } })

@@ -35,30 +35,67 @@ export interface GodotCommandOutcome {
   readonly stdout: string
   /** Collected stderr. */
   readonly stderr: string
+  /**
+   * Milliseconds in which the process printed nothing before it ended, or before its deadline or cancellation stopped
+   * it: since its last output, or since it started when it printed nothing, measured to {@link OUTPUT_CHECK_MS}.
+   */
+  readonly silentMs: number
 }
+
+/** Milliseconds between two looks at a command's output, which time its last output. */
+const OUTPUT_CHECK_MS = 1000
 
 /**
  * Run a Godot command until it ends, its deadline passes, or the signal aborts. The process does not inherit
  * `ELECTRON_RUN_AS_NODE`, which the Desktop Host runs with.
  * @param options - command line and limits.
- * @returns how the command ended and its collected output.
+ * @returns how the command ended, its collected output, and how long it printed nothing before it ended.
  * @throws the subprocess service's error when the process cannot start.
  */
 export async function runGodotCommand(options: GodotCommandOptions): Promise<GodotCommandOutcome> {
   const timeout = AbortSignal.timeout(options.timeoutMs)
+  const stop = AbortSignal.any([options.signal, timeout])
   const handle = options.subprocess.spawn({
     argv: [...options.argv],
     cwd: options.cwd,
     stdio: { stdin: 'ignore', stdout: { maxBytes: options.outputBytes }, stderr: { maxBytes: options.outputBytes } },
     graceMs: options.graceMs,
-    signal: AbortSignal.any([options.signal, timeout]),
+    signal: stop,
     env: { ...options.env, ELECTRON_RUN_AS_NODE: undefined },
   })
-  const exit = await handle.done
+  const readers = [handle.collected.stdout, handle.collected.stderr] as SubprocessOutputReader[]
+  const offsets = readers.map(() => 0)
+  let outputAt = Date.now()
+  const look = (): void => {
+    readers.forEach((reader, index) => {
+      const next = reader.readFrom(offsets[index] as number).nextOffset
+      if (next === offsets[index]) return
+      offsets[index] = next
+      outputAt = Date.now()
+    })
+  }
+  // The silence ends where the command ends or is stopped; output while a stopped process exits does not count.
+  let end: number | undefined
+  const close = (): void => {
+    if (end !== undefined) return
+    look()
+    end = Date.now()
+  }
+  stop.addEventListener('abort', close, { once: true })
+  const timer = setInterval(look, OUTPUT_CHECK_MS)
+  let exit: SubprocessOutcome
+  try {
+    exit = await handle.done
+  } finally {
+    clearInterval(timer)
+    stop.removeEventListener('abort', close)
+  }
+  close()
   return {
     exit,
     timedOut: !options.signal.aborted && timeout.aborted,
-    stdout: (handle.collected.stdout as SubprocessOutputReader).readFrom(0).text,
-    stderr: (handle.collected.stderr as SubprocessOutputReader).readFrom(0).text,
+    stdout: (readers[0] as SubprocessOutputReader).readFrom(0).text,
+    stderr: (readers[1] as SubprocessOutputReader).readFrom(0).text,
+    silentMs: Math.max(0, (end as number) - outputAt),
   }
 }

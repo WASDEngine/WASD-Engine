@@ -39,7 +39,8 @@ extends SceneTree
 ## BUSY_REPORT_MS, as in a frame that compiles shaders, builds a large scene, or runs a long `_ready`, a thread of the
 ## harness sends `busy` every BUSY_REPORT_MS with the frame whose `_process` began last (`frame`) and the milliseconds
 ## since (`ms`), so the Host can tell such a frame from a game that stopped. A mutex guards the connection and the
-## waiting messages, which both threads use.
+## waiting messages, which both threads use; while the game runs, neither thread waits for the connection while it holds
+## the mutex, so the heartbeat thread reports a busy main loop wherever the main loop is busy.
 ##
 ## Screenshots and streamed frames show the game window at its pixel size, scaled down to `maxWidth`: the root
 ## viewport where the project's stretch settings place it, and black where the window shows bars around it. At
@@ -737,11 +738,13 @@ func _window_size() -> Vector2i:
 	return DisplayServer.window_get_size()
 
 
+## Reads what the connection holds without waiting for more, since the heartbeat thread waits for `_io` meanwhile, and
+## handles the complete messages.
 func _receive(now: float) -> void:
 	_io.lock()
 	var available := _peer.get_available_bytes()
 	if available > 0:
-		var chunk := _peer.get_data(available)
+		var chunk := _peer.get_partial_data(available)
 		if chunk[0] == OK:
 			_rx.append_array(chunk[1])
 	_io.unlock()

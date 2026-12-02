@@ -1,7 +1,9 @@
 /** Log storage keeps a bounded ring with Host-wide cursors; console parsing extracts engine messages. */
 import { describe, expect, it } from 'vitest'
 import { isErrorEntry, LogRing, LogSequence } from '../src/logs.ts'
-import { consoleLines, crashSummary, describeExit, formatSeconds, lastLines, parseEngineOutput } from '../src/output.ts'
+import {
+  consoleLines, crashSummary, describeEditorStall, describeExit, formatSeconds, lastEditorProgress, lastLines, parseEngineOutput,
+} from '../src/output.ts'
 import type { GodotLogEntry } from '../src/types.ts'
 
 function entry(seq: number, level: GodotLogEntry['level'] = 'stdout'): GodotLogEntry {
@@ -95,5 +97,31 @@ describe('engine output', () => {
     expect(formatSeconds(60_000)).toBe('60 s')
     expect(describeExit({ exitCode: 3, signal: null })).toBe('exit code 3')
     expect(describeExit({ exitCode: null, signal: 'SIGKILL' })).toBe('signal SIGKILL')
+  })
+})
+
+describe('editor progress', () => {
+  // What Godot 4.7's headless editor prints into a pipe: its rich text as ANSI escape sequences.
+  const BANNER = 'Godot Engine v4.7.2.stable.wasd.4 - https://godotengine.org\n'
+  const STARTED = '[   0% ] \u001b[90m\u001b[1mfirst_scan_filesystem\u001b[22m | Started Project initialization (5 steps)\u001b[39m\u001b[0m\n'
+  const SCANNING = '[   0% ] \u001b[90m\u001b[1mfirst_scan_filesystem\u001b[22m | Analyse de la structure des fichiers\u001b[39m\u001b[0m\n'
+  const DONE = '\u001b[32m[ DONE ]\u001b[39m \u001b[1mfirst_scan_filesystem\u001b[22m\n\u001b[0m\n'
+
+  it('finds the last progress line, the step of a running task or the end of a finished one', () => {
+    expect(lastEditorProgress(BANNER)).toBeUndefined()
+    expect(lastEditorProgress(`${BANNER}${STARTED}${SCANNING}WARNING: a warning\n`)).toEqual({ task: 'first_scan_filesystem', step: 'Analyse de la structure des fichiers' })
+    expect(lastEditorProgress(`${BANNER}${STARTED}${SCANNING}${DONE}`)).toEqual({ task: 'first_scan_filesystem' })
+  })
+
+  it('says where a run that reached its deadline stood and how long it printed nothing', () => {
+    expect(describeEditorStall(`${BANNER}${STARTED}${SCANNING}`, 590_000)).toBe(
+      'Godot\'s last progress line was "first_scan_filesystem | Analyse de la structure des fichiers", and it printed nothing in its last 590 s.',
+    )
+    expect(describeEditorStall(`${BANNER}${STARTED}${DONE}`, 12_000)).toBe(
+      'Godot\'s last progress line said first_scan_filesystem was done, and it printed nothing in its last 12 s.',
+    )
+    expect(describeEditorStall(BANNER, 598_400)).toBe(
+      'Godot printed no progress, so it had not begun scanning the project\'s files, and it printed nothing in its last 598.4 s.',
+    )
   })
 })

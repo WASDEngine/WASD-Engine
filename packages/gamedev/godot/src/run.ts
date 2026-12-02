@@ -20,7 +20,7 @@ import { AudioReply } from './audio.ts'
 import { importFailure, type GodotImportOutcome, type ProjectImports } from './imports.ts'
 import { fixedFps } from './launch.ts'
 import { isErrorEntry, LogRing, type LogSequence } from './logs.ts'
-import { describeExit, formatSeconds, lastLines, parseEngineOutput, type EngineOutputLine } from './output.ts'
+import { describeEditorStall, describeExit, formatSeconds, lastLines, parseEngineOutput, type EngineOutputLine } from './output.ts'
 import { PerformanceReply } from './performance.ts'
 import type { GodotProject } from './project.ts'
 import {
@@ -1018,7 +1018,10 @@ export class GodotRun {
     }
     for (const line of lines) this.append('import', line)
     if (lines.length > 0) this.emit({ type: 'logs' })
-    if (outcome.timedOut) throw new StartupFailure(`The Godot import step did not finish within ${formatSeconds(this.spec.importTimeoutMs)}.`)
+    if (outcome.timedOut) {
+      throw new StartupFailure(`The Godot import step did not finish within ${formatSeconds(this.spec.importTimeoutMs)}. `
+        + `${describeEditorStall(outcome.stdout, outcome.silentMs)} The godot plugin's importTimeoutMs setting sets the time limit.`)
+    }
     signal.throwIfAborted()
   }
 
@@ -1438,11 +1441,16 @@ export class GodotRun {
     return Math.max(0, Math.min(silence, busy))
   }
 
-  /** Say why the game no longer answers at `now`, once {@link GodotRun.unresponsiveIn} reached 0. */
+  /**
+   * Say why the game no longer answers at `now`, once {@link GodotRun.unresponsiveIn} reached 0. The harness reports a
+   * busy main loop every second from a thread of its own, so a game that sends nothing at all is not busy in a frame.
+   */
   private unresponsive(now: number): string {
     const silent = now - this.lastActivity
     if (this.busy === undefined || silent >= this.spec.requestTimeoutMs) {
-      return `The game stopped responding: it sent nothing for ${formatSeconds(silent)}.`
+      return `The game stopped responding: it sent nothing for ${formatSeconds(silent)}, not even the report it sends every second `
+        + 'while a long frame keeps it busy, though its process still runs. So its whole process stopped, as when security software '
+        + 'suspends it, or its connection to WASD Engine stalled.'
     }
     const { frame, since } = this.busy
     const where = frame <= 1 ? 'its first frame' : `frame ${frame}`

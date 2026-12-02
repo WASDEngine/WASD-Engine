@@ -63,10 +63,10 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { z } from 'zod'
 import { turnOffBlenderImport } from './blender-import.ts'
-import { runGodotCommand } from './command.ts'
+import { runGodotCommand, type GodotCommandOutcome } from './command.ts'
 import { nameIdentifier, newAppIdentifier, storedAppIdentifier, withAppIdentifier, type AppIdentifierPlatform } from './identifiers.ts'
 import { IOS_SPLASH_SETTING_WARNING, iosBinaryName, removeTeam, UNSET_TEAM_ID } from './ios.ts'
-import { consoleLines, describeExit, formatSeconds, lastLines } from './output.ts'
+import { consoleLines, describeEditorStall, describeExit, formatSeconds, lastLines } from './output.ts'
 import { FAILURE_OUTPUT_LINES } from './run.ts'
 import { parseProjectSettings } from './project.ts'
 import { launcherArgv, type ResolvedGodotRuntime } from './runtime.ts'
@@ -1087,6 +1087,28 @@ export function errorLines(lines: readonly string[]): string[] {
   return kept
 }
 
+/**
+ * The failure of an export whose Godot run wrote no build: how the run ended, and after its deadline where Godot stood
+ * then and the setting that sets the deadline, followed by Godot's errors, else the end of its output.
+ * @param label - what the message calls the export, such as `Web`.
+ * @param missing - the files the export did not write.
+ * @param outcome - how Godot's run ended.
+ * @param lines - Godot's output lines, stderr first.
+ * @param timeoutMs - the run's deadline.
+ * @returns the error.
+ */
+function exportFailure(
+  label: string, missing: string, outcome: GodotCommandOutcome, lines: readonly string[], timeoutMs: number,
+): GodotExportError {
+  const ended = outcome.timedOut
+    ? `did not finish within ${formatSeconds(timeoutMs)} without writing ${missing}. ${describeEditorStall(outcome.stdout, outcome.silentMs)} `
+      + 'The godot plugin\'s exportTimeoutMs setting sets the time limit.'
+    : `ended (${describeExit(outcome.exit)}) without writing ${missing}.`
+  const errors = errorLines(lines).slice(-FAILURE_OUTPUT_LINES).join('\n')
+  const tail = errors || lastLines(outcome.stderr, FAILURE_OUTPUT_LINES) || lastLines(outcome.stdout, FAILURE_OUTPUT_LINES)
+  return new GodotExportError(`The Godot ${label} export ${ended}${tail === '' ? '' : `\nLast output:\n${tail}`}`)
+}
+
 /** The files an export wrote, the note about the Blender importer, and Godot's export warnings. */
 interface ExportOutcome {
   readonly files: { path: string; bytes: number }[]
@@ -1120,20 +1142,15 @@ async function runExport(options: ExportOptions, plan: ExportPlan): Promise<Expo
       presets: { original: original?.toString('base64') ?? null, written },
     })
     await writeProjectFile(presetsPath, written)
-    let stdout: string
-    let stderr: string
-    let ended: string
+    let outcome: GodotCommandOutcome
     try {
-      const outcome = await runGodotCommand({
+      outcome = await runGodotCommand({
         ...options,
         argv: launcherArgv(options.runtime, options.hostPid, [
           '--headless', '--path', options.projectDir, '--export-release', plan.preset, join(options.outputDir, plan.target),
         ]),
         cwd: options.projectDir,
       })
-      stdout = outcome.stdout
-      stderr = outcome.stderr
-      ended = outcome.timedOut ? `did not finish within ${formatSeconds(options.timeoutMs)}` : `ended (${describeExit(outcome.exit)})`
     } finally {
       await restorePresets(presetsPath, original, written, plan.preset)
       await rm(restoreRecordPath(options.restoreDir, options.projectDir), { force: true })
@@ -1146,12 +1163,8 @@ async function runExport(options: ExportOptions, plan: ExportPlan): Promise<Expo
     }
     files.sort((left, right) => left.path.localeCompare(right.path))
     const missing = plan.required.filter(name => !files.some(file => file.path === name))
-    const lines = [...consoleLines(stderr), ...consoleLines(stdout)]
-    if (missing.length > 0) {
-      const errors = errorLines(lines).slice(-FAILURE_OUTPUT_LINES).join('\n')
-      const tail = errors || lastLines(stderr, FAILURE_OUTPUT_LINES) || lastLines(stdout, FAILURE_OUTPUT_LINES)
-      throw new GodotExportError(`The Godot ${plan.label} export ${ended} without writing ${missing.join(', ')}.${tail === '' ? '' : `\nLast output:\n${tail}`}`)
-    }
+    const lines = [...consoleLines(outcome.stderr), ...consoleLines(outcome.stdout)]
+    if (missing.length > 0) throw exportFailure(plan.label, missing.join(', '), outcome, lines, options.timeoutMs)
     const warnings = [...new Set(lines.filter(line => line.startsWith('WARNING:')).map(line => line.slice('WARNING:'.length).trim()))]
     return { files, blenderNote, warnings }
   }, { signal: options.signal, waitMs: options.timeoutMs })
@@ -1395,9 +1408,7 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
     const imported = withTextureImports(projectText, Object.fromEntries(missing.map(format => [format, 'true'])))
     const splashed = withExportSplash(imported, splash !== undefined)
     const exportText = fullScreen ? withExportFullScreen(splashed, true) : splashed
-    let stdout: string
-    let stderr: string
-    let ended: string
+    let outcome: GodotCommandOutcome
     const writtenPresets = plan.presets(originalPresets?.toString('utf8'), name, identifier)
     await writeRestoreRecord(options.restoreDir, {
       format: 1, projectDir: options.projectDir, preset: plan.preset,
@@ -1417,7 +1428,7 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
         await writeFile(image, await readFile(fileURLToPath(WASD_SPLASH_IMAGES[splash])))
       }
       if (exportText !== projectText) await writeProjectFile(projectPath, exportText)
-      const outcome = await runGodotCommand({
+      outcome = await runGodotCommand({
         ...options,
         argv: launcherArgv(options.runtime, options.hostPid, [
           '--headless', '--path', options.projectDir, '--export-release', plan.preset, join(options.outputDir, target.path),
@@ -1425,9 +1436,6 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
         cwd: options.projectDir,
         ...plan.env === undefined ? {} : { env: plan.env },
       })
-      stdout = outcome.stdout
-      stderr = outcome.stderr
-      ended = outcome.timedOut ? `did not finish within ${formatSeconds(options.timeoutMs)}` : `ended (${describeExit(outcome.exit)})`
     } finally {
       await restorePresets(presetsPath, originalPresets, writtenPresets, plan.preset)
       if (exportText !== projectText) {
@@ -1441,13 +1449,9 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
       await rm(restoreRecordPath(options.restoreDir, options.projectDir), { force: true })
     }
     options.signal.throwIfAborted()
-    const lines = [...consoleLines(stderr), ...consoleLines(stdout)]
+    const lines = [...consoleLines(outcome.stderr), ...consoleLines(outcome.stdout)]
     const built = await stat(join(options.outputDir, target.required)).then(found => found.isFile(), () => false)
-    if (!built) {
-      const errors = errorLines(lines).slice(-FAILURE_OUTPUT_LINES).join('\n')
-      const tail = errors || lastLines(stderr, FAILURE_OUTPUT_LINES) || lastLines(stdout, FAILURE_OUTPUT_LINES)
-      throw new GodotExportError(`The Godot ${plan.label} export ${ended} without writing ${target.entry}.${tail === '' ? '' : `\nLast output:\n${tail}`}`)
-    }
+    if (!built) throw exportFailure(plan.label, target.entry, outcome, lines, options.timeoutMs)
     await plan.finish?.(target)
     const entry = await stat(join(options.outputDir, target.entry))
     const warnings = [...new Set(lines.filter(line => line.startsWith('WARNING:')).map(line => line.slice('WARNING:'.length).trim()))]

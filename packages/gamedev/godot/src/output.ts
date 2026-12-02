@@ -76,6 +76,50 @@ export function parseEngineOutput(text: string, stream: 'stdout' | 'stderr', pla
   return parsed
 }
 
+/** A progress line that Godot's headless editor prints, as in an import step or an export. */
+export interface EditorProgress {
+  /** Godot's name for the task, such as `first_scan_filesystem`. */
+  readonly task: string
+  /** What the task was doing, in the editor's language; absent on the line that ends the task. */
+  readonly step?: string
+}
+
+// `[  16% ] first_scan_filesystem | Scanning file structure...`, and `[ DONE ] first_scan_filesystem` at the task's end.
+const PROGRESS_LINE = /^\[\s*\d+% \] (\S+) \| (.*?)\s*$/u
+const DONE_LINE = /^\[ DONE \] (\S+)\s*$/u
+
+/**
+ * Find the last progress line of Godot's headless editor.
+ * @param text - collected stream text.
+ * @returns the task and its step, or undefined when the text holds no progress line.
+ */
+export function lastEditorProgress(text: string): EditorProgress | undefined {
+  for (const line of consoleLines(text).reverse()) {
+    const step = PROGRESS_LINE.exec(line)
+    if (step !== null) return { task: step[1] as string, step: step[2] as string }
+    const done = DONE_LINE.exec(line)
+    if (done !== null) return { task: done[1] as string }
+  }
+  return undefined
+}
+
+/**
+ * Say where a headless Godot editor run, such as an import step or an export, stood when it reached its deadline: its
+ * last progress line, and how long before the deadline it printed its last output.
+ * @param stdout - the run's collected stdout, where Godot prints its progress.
+ * @param silentMs - milliseconds before the deadline in which the run printed nothing.
+ * @returns one sentence.
+ */
+export function describeEditorStall(stdout: string, silentMs: number): string {
+  const progress = lastEditorProgress(stdout)
+  const where = progress === undefined
+    ? 'Godot printed no progress, so it had not begun scanning the project\'s files'
+    : progress.step === undefined
+      ? `Godot's last progress line said ${progress.task} was done`
+      : `Godot's last progress line was "${progress.task} | ${progress.step}"`
+  return `${where}, and it printed nothing in its last ${formatSeconds(silentMs)}.`
+}
+
 /**
  * Find the summary line of Godot's crash handler.
  * @param text - collected stream text.

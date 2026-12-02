@@ -73,11 +73,11 @@ describe('import step descriptions', () => {
   })
 
   it.each([
-    [{ exit: { exitCode: 0, signal: null }, timedOut: false, stdout: '', stderr: '' }, undefined],
-    [{ exit: { exitCode: null, signal: 'SIGTERM' }, timedOut: true, stdout: '', stderr: '' }, 'did not finish within 1.5 s'],
-    [{ exit: { exitCode: 134, signal: null }, timedOut: false, stdout: '', stderr: 'handle_crash: Program crashed with signal 11\n' }, 'ended abnormally (exit code 134: Program crashed with signal 11)'],
-    [{ exit: { exitCode: 1, signal: null }, timedOut: false, stdout: 'handle_crash: stdout crash\n', stderr: '' }, 'ended abnormally (exit code 1: stdout crash)'],
-    [{ exit: { exitCode: null, signal: 'SIGKILL' }, timedOut: false, stdout: '', stderr: '' }, 'ended abnormally (signal SIGKILL)'],
+    [{ exit: { exitCode: 0, signal: null }, timedOut: false, stdout: '', stderr: '', silentMs: 0 }, undefined],
+    [{ exit: { exitCode: null, signal: 'SIGTERM' }, timedOut: true, stdout: '', stderr: '', silentMs: 0 }, 'did not finish within 1.5 s'],
+    [{ exit: { exitCode: 134, signal: null }, timedOut: false, stdout: '', stderr: 'handle_crash: Program crashed with signal 11\n', silentMs: 0 }, 'ended abnormally (exit code 134: Program crashed with signal 11)'],
+    [{ exit: { exitCode: 1, signal: null }, timedOut: false, stdout: 'handle_crash: stdout crash\n', stderr: '', silentMs: 0 }, 'ended abnormally (exit code 1: stdout crash)'],
+    [{ exit: { exitCode: null, signal: 'SIGKILL' }, timedOut: false, stdout: '', stderr: '', silentMs: 0 }, 'ended abnormally (signal SIGKILL)'],
   ] as const)('describes how a step ended: %j', (outcome, failure) => {
     expect(importFailure(outcome, 1500)).toBe(failure)
   })

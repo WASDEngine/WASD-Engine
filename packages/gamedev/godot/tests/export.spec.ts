@@ -463,9 +463,17 @@ posix('exportWeb', () => {
     expect(await readFile(join(project, 'export_presets.cfg'), 'utf8')).toBe('kept')
   })
 
-  it('stops an export that outlives its deadline', async () => {
-    const { run } = await prepare({ export: { files: {}, delayMs: 10_000 } }, undefined, { timeoutMs: 300 })
-    await expect(run()).rejects.toThrow(/did not finish within/u)
+  it('stops an export that outlives its deadline and says where Godot stood and how long it printed nothing', async () => {
+    const stdout = 'Godot Engine v4.7.2.stable.wasd.4 - https://godotengine.org\n'
+      + '[   0% ] \u001b[90m\u001b[1mfirst_scan_filesystem\u001b[22m | Started Project initialization (5 steps)\u001b[39m\u001b[0m\n'
+      + '[   0% ] \u001b[90m\u001b[1mfirst_scan_filesystem\u001b[22m | Scanning file structure...\u001b[39m\u001b[0m\n'
+    const { run } = await prepare({ export: { files: {}, stdout, delayMs: 10_000 } }, undefined, { timeoutMs: 1500 })
+    await expect(run()).rejects.toThrow(new RegExp(
+      '^The Godot Web export did not finish within 1\\.5 s without writing index\\.html, index\\.js, index\\.wasm, index\\.pck\\. '
+      + 'Godot\'s last progress line was "first_scan_filesystem \\| Scanning file structure\\.\\.\\.", and it printed nothing in its last [\\d.]+ s\\. '
+      + 'The godot plugin\'s exportTimeoutMs setting sets the time limit\\.\\nLast output:\\n[\\s\\S]*Scanning file structure\\.\\.\\.$',
+      'u',
+    ))
   })
 })
 
