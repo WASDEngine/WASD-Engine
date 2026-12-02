@@ -12,14 +12,47 @@ import {
   readPlans, releasedGameOf, sizeLine, SLEEP_FALLBACK, STRING, TEST_TIMEOUT_MS, text,
 } from './multiplayer-parts.ts'
 import {
-  ADDON_DIR, hasMultiplayerAddon, installMultiplayerAddon, MULTIPLAYER_MODES, pluginVersion, readMultiplayerConfig, withMultiplayerAddon,
-  writeMultiplayerConfig,
+  ADDON_DIR, hasMultiplayerAddon, installMultiplayerAddon, MULTIPLAYER_MODES, pluginVersion, readMultiplayerConfig, VOICE_MODES,
+  withAudioInput, withMultiplayerAddon, writeMultiplayerConfig, type VoiceMode,
 } from './multiplayer-project.ts'
 import {
   clientConnected, estimateSizes, freePort, instanceProblems, instanceStats, planTest, saveTestRecord, testRecord, type SizeEstimate,
 } from './multiplayer-test.ts'
 import type { MultiplayerSurface, MultiplayerToolHost } from './multiplayer-tools.ts'
+import { installNativeExtensions, NATIVE_DIR } from './native-extensions.ts'
 import { writeWhole } from './state.ts'
+
+/** The voice chat modes as the guide offers them. */
+const VOICE_CHOICES: readonly { readonly mode: VoiceMode; readonly title: string; readonly text: string }[] = [
+  { mode: 'lobby', title: 'Lobby', text: 'everyone in the session hears everyone, as in co-op and party games with friends.' },
+  { mode: 'party', title: 'Party', text: 'only players of the same party hear each other, such as a team or a squad; the game decides the parties.' },
+  {
+    mode: 'proximity',
+    title: 'Proximity',
+    text: 'players hear the players near them in the game world, quieter with distance and from the side they stand on, as in open worlds, survival, and social deduction games.',
+  },
+]
+
+/** What voice chat costs and how players use it, as the guide says it. */
+const VOICE_COSTS = 'Voice goes from player to player through the lobby host or the dedicated server, which forwards it without decoding it: player-hosted it costs nothing, and on a dedicated server it uses about 20 MB of the server\'s monthly bandwidth per player-hour while someone talks. Each player turns voice on in the game, talks with push-to-talk (V) or an open microphone, and can mute anyone.'
+
+/**
+ * The setup's next steps for a game with voice chat.
+ * @param voice - the game's voice mode.
+ * @returns the steps.
+ */
+function voiceSteps(voice: VoiceMode): string[] {
+  return [
+    'Add a voice chat switch to the menu or settings that calls `await WasdMultiplayer.enable_voice()` from the button press, since a browser asks about the microphone then, and `WasdMultiplayer.disable_voice()`; when the result\'s `talk` is false, show its `message` (the player can listen but not talk), and show who talks from `WasdMultiplayer.voice_activity(peer_id, talking)`.',
+    'Players talk while holding the "voice_talk" input action, V unless the game maps it; offer an open microphone with `WasdMultiplayer.set_voice_push_to_talk("")`, a mute button per player with `WasdMultiplayer.mute_player(peer_id)`, and a voice volume slider with `WasdMultiplayer.set_voice_volume(volume)`.',
+    ...voice === 'party'
+      ? ['On peer 1, the host or the server, put each player in a party as teams form: `WasdMultiplayer.set_voice_party(peer_id, "red")`; players of the same party hear each other, and players of no party hear each other.']
+      : [],
+    ...voice === 'proximity'
+      ? ['On every game, peer 1\'s included, register each player\'s character as it spawns: `WasdMultiplayer.set_voice_emitter(peer_id, character)`. Voices carry 20 units in 3D and 640 pixels in 2D unless `WasdMultiplayer.set_voice_range(distance)` says otherwise, and players without a character hear each other at full volume, as in a lobby screen.']
+      : [],
+  ]
+}
 
 /**
  * The multiplayer tools that make and test a game's own multiplayer: the guide, the setup, the local test, and the
@@ -33,7 +66,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
 
   const guide = defineTool({
     name: 'wasd_multiplayer_guide',
-    description: 'Explain the two ways a Godot game goes online with WASD Engine, with the live server sizes and prices, and recommend one for this game. Player-hosted is free: one player\'s browser hosts and friends join with a code. A dedicated server runs the game\'s server build around the clock for a monthly price by size. Players sign in with a WASD Engine account in both. Call it before setting up multiplayer, and show the user its for_user text so they choose.',
+    description: 'Explain the two ways a Godot game goes online with WASD Engine, with the live server sizes and prices, and recommend one for this game. Player-hosted is free: one player\'s browser hosts and friends join with a code. A dedicated server runs the game\'s server build around the clock for a monthly price by size. Players sign in with a WASD Engine account in both. Also lists the voice chat options, lobby, party, and proximity, for the user to choose from. Call it before setting up multiplayer, and show the user its for_user text so they choose.',
     parameters: {
       project: PROJECT,
       genre: { type: 'string', description: 'What kind of game it is, such as "co-op shooter" or "survival sandbox".' },
@@ -49,7 +82,9 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
           modes: JSON_VALUE,
           sizes: JSON_VALUE,
           recommendation: { type: 'object', required: true, additionalProperties: false, properties: { mode: STRING, reason: STRING } },
+          voice_modes: JSON_VALUE,
           current_mode: { type: 'string', description: 'The mode the project is set up for, when it is.' },
+          current_voice: { type: 'string', description: 'The voice chat mode the project is set up with, or none.' },
           plans_error: { type: 'string', description: 'Why the server sizes could not be read.' },
           for_user: FOR_USER,
         },
@@ -64,7 +99,8 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
         // The guide also serves a conversation without a project.
         projectDir = undefined
       }
-      const current = projectDir === undefined ? undefined : (await readMultiplayerConfig(projectDir))?.mode
+      const config = projectDir === undefined ? undefined : await readMultiplayerConfig(projectDir)
+      const current = config?.mode
       let plans: ServerPlans | undefined
       let plansError: string | undefined
       try {
@@ -95,12 +131,17 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
         ...free === undefined ? [] : [free],
         `Recommendation: ${dedicated ? 'a dedicated server' : 'player-hosted'}. ${reason}`,
         ...plansError === undefined ? [] : [`The server sizes could not be read: ${plansError}`],
+        'Voice chat, which either way can add, comes in three kinds; choose the one that fits the game:',
+        ...VOICE_CHOICES.map(choice => `- ${choice.title}: ${choice.text}`),
+        `Proximity can also let teammates hear each other at any distance, like a team radio. ${VOICE_COSTS}`,
       ]
       return {
         modes: modes(plans),
         sizes: plans === undefined ? [] : json(plans.sizes),
         recommendation,
+        voice_modes: json(VOICE_CHOICES.map(choice => ({ mode: choice.mode, title: choice.title, description: choice.text }))),
         ...current === undefined ? {} : { current_mode: current },
+        ...config?.voice === undefined ? {} : { current_voice: config.voice === '' ? 'none' : config.voice },
         ...plansError === undefined ? {} : { plans_error: plansError },
         for_user: lines.join('\n'),
       }
@@ -109,11 +150,17 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
 
   const setup = defineTool({
     name: 'wasd_multiplayer_setup',
-    description: 'Set the Godot project up for online multiplayer in the mode the user chose: copy the WASD Multiplayer add-on into addons/wasd_multiplayer, turn on its WasdMultiplayer autoload and editor plugin, and set the mode, the most players, the site, and the released game in res://wasd_multiplayer.cfg, keeping the file\'s other settings. The add-on handles WASD sign-in, lobbies, connections, and dedicated server joins; the game uses Godot\'s own multiplayer API (@rpc, MultiplayerSpawner, MultiplayerSynchronizer). Calling it again switches the mode or updates the add-on: it replaces the add-on\'s own files, first keeping the ones the game changed in a backup folder that the result names, and keeps the example files the game changed and the files it added.',
+    description: 'Set the Godot project up for online multiplayer in the mode the user chose: copy the WASD Multiplayer add-on into addons/wasd_multiplayer, turn on its WasdMultiplayer autoload and editor plugin, and set the mode, the most players, the site, the released game, and voice chat in res://wasd_multiplayer.cfg, keeping the file\'s other settings. The add-on handles WASD sign-in, lobbies, connections, dedicated server joins, and voice chat; the game uses Godot\'s own multiplayer API (@rpc, MultiplayerSpawner, MultiplayerSynchronizer). Calling it again switches the mode or voice chat, or updates the add-on: it replaces the add-on\'s own files, first keeping the ones the game changed in a backup folder that the result names, and keeps the example files the game changed and the files it added.',
     parameters: {
       project: PROJECT,
       mode: { type: 'string', enum: MULTIPLAYER_MODES, required: true, description: 'player_hosted (free, a player hosts) or dedicated (a server WASD Engine runs).' },
       max_players: { type: 'integer', description: `Most players together. Default: 8 for player_hosted (at most ${String(MAX_LOBBY_PLAYERS)}), 32 for dedicated.` },
+      voice: {
+        type: 'string',
+        enum: ['none', ...VOICE_MODES],
+        description: 'Voice chat, as the user chose from wasd_multiplayer_guide\'s voice_modes: lobby (everyone in the session hears everyone), party (only players of the same party, such as a team), proximity (players near each other, fading with distance), or none. Default: as the project has it, none at first.',
+      },
+      voice_party_radio: { type: 'boolean', description: 'With proximity voice: players of the same party also hear each other at any distance, like a team radio. Default: as the project has it, false at first.' },
     },
     output: {
       schema: {
@@ -139,6 +186,11 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
             items: { type: 'string' },
             description: 'The game\'s versions in addon_backup, as paths in the project: <addon_backup>/addons/wasd_multiplayer/ followed by each file\'s path in the add-on folder.',
           },
+          voice: { type: 'string', required: true, description: 'The voice chat mode the project now has, or none.' },
+          desktop_extensions: {
+            type: 'string',
+            description: `With voice chat: installed when ${NATIVE_DIR} now holds the native extensions, so desktop builds have voice chat and player-hosted lobbies; unavailable when only Web builds do.`,
+          },
           project_changed: BOOLEAN,
           next_steps: { type: 'array', required: true, items: { type: 'string' } },
           for_user: FOR_USER,
@@ -163,9 +215,15 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
       const exclusive = host.exclusive ?? (<T>(_project: string, _signal: AbortSignal, change: () => Promise<T>) => change())
       return await exclusive(projectDir, exec.signal, async () => {
         const installed = await installMultiplayerAddon(projectDir, host.addonSource)
+        const existing = await readMultiplayerConfig(projectDir)
+        // Without a voice argument the file keeps its voice keys, or goes without them.
+        const written: VoiceMode | '' | undefined = args.voice === undefined ? existing?.voice : args.voice === 'none' ? '' : args.voice
+        const voice = written ?? ''
+        const radio = args.voice_party_radio ?? existing?.voicePartyRadio
         const projectFile = join(projectDir, 'project.godot')
         const before = await readFile(projectFile, 'utf8')
-        const after = withMultiplayerAddon(before)
+        // A desktop build's voice chat reads the microphone through Godot's audio input.
+        const after = voice === '' ? withMultiplayerAddon(before) : withAudioInput(withMultiplayerAddon(before))
         if (after !== before) await writeWhole(projectFile, after)
         let origin: string | undefined
         try {
@@ -174,7 +232,6 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
           // Without an account plugin, the add-on keeps its default origins.
           origin = undefined
         }
-        const existing = await readMultiplayerConfig(projectDir)
         const access = origin === undefined ? undefined : await host.access()
         const account = access !== undefined && access.origin === origin ? access.account : undefined
         const game = origin === undefined ? undefined : await linkedGame(projectDir, origin, account)
@@ -185,6 +242,8 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
           appOrigin: origin ?? existing?.appOrigin ?? '',
           gameId: game?.id ?? existing?.gameId ?? '',
           version: existing?.version ?? 0,
+          ...written === undefined ? {} : { voice: written },
+          ...radio === undefined ? {} : { voicePartyRadio: radio },
         })
         let version: string | undefined
         try {
@@ -206,6 +265,26 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
             'Save on WasdMultiplayer.server_stopping(), calling WasdMultiplayer.delay_stop() before a save that awaits and stop_ready() after it, and warn players on server_warning(seconds, reason, message).',
             'Call wasd_multiplayer_test, then wasd_release_game, which uploads the server build; a server needs the user to pick a size from wasd_server_plans.',
           ]
+        if (voice !== '') nextSteps.push(...voiceSteps(voice))
+        // Desktop builds load native extensions: TwoVoip for voice chat, webrtc-native for player-hosted lobbies.
+        let extensions: 'installed' | 'unavailable' | undefined
+        if (voice !== '') {
+          let reason = 'this WASD Engine has no native extensions to install'
+          try {
+            const folder = await host.nativeExtensions?.(exec.signal)
+            if (folder !== undefined) {
+              await installNativeExtensions(projectDir, folder)
+              extensions = 'installed'
+            }
+          } catch (error) {
+            exec.signal.throwIfAborted()
+            reason = (error as Error).message
+          }
+          if (extensions === undefined) {
+            extensions = 'unavailable'
+            nextSteps.push(`Desktop builds of this game get no voice chat for now, since ${reason}; Web builds have it. Call wasd_multiplayer_setup again later to add it.`)
+          }
+        }
         // The backup keeps each file at its path in the project, inside the backup folder.
         const backup = installed.backup
         return {
@@ -218,11 +297,14 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
           ...backup === undefined
             ? {}
             : { addon_backup: backup.folder, addon_backup_files: backup.files.map(path => `${backup.folder}/${ADDON_DIR}/${path}`) },
+          voice: voice === '' ? 'none' : voice,
+          ...extensions === undefined ? {} : { desktop_extensions: extensions },
           project_changed: after !== before,
           next_steps: nextSteps,
-          for_user: mode === 'player_hosted'
+          for_user: (mode === 'player_hosted'
             ? `The game is set up for player-hosted multiplayer, up to ${String(maxPlayers)} players. It costs nothing: one player hosts from their browser and friends join with a code, signed in with a WASD Engine account.`
-            : `The game is set up for a dedicated server, up to ${String(maxPlayers)} players. The server needs a monthly size, which you choose before anything is bought; players sign in with a WASD Engine account.`,
+            : `The game is set up for a dedicated server, up to ${String(maxPlayers)} players. The server needs a monthly size, which you choose before anything is bought; players sign in with a WASD Engine account.`)
+            + (voice === '' ? '' : ` It has ${VOICE_CHOICES.find(choice => choice.mode === voice)?.title.toLowerCase() ?? voice} voice chat, which each player turns on in the game, with push-to-talk on V at first.`),
         }
       })
     },
@@ -230,7 +312,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
 
   const test = defineTool({
     name: 'wasd_multiplayer_test',
-    description: 'Test the game\'s multiplayer on this computer: run the host, or the dedicated server, and 1 to 3 clients as headless instances that connect over loopback, with made-up players and no WASD Engine services or costs. Reports whether every client connected, the server\'s frame time, memory, processor use, and traffic per player-hour, and which server size holds the game. Needs wasd_multiplayer_setup first; the game\'s main scene must use WasdMultiplayer.',
+    description: 'Test the game\'s multiplayer on this computer: run the host, or the dedicated server, and 1 to 3 clients as headless instances that connect over loopback, with made-up players and no WASD Engine services or costs. In a game with voice chat, the players also talk in turn with made-up voice. Reports whether every client connected, the server\'s frame time, memory, processor use, and traffic per player-hour, voice included, and which server size holds the game. Needs wasd_multiplayer_setup first; the game\'s main scene must use WasdMultiplayer.',
     parameters: {
       project: PROJECT,
       clients: { type: 'integer', description: 'Clients to connect, 1 to 3. Default: 2.' },
@@ -273,9 +355,11 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
       if (!Number.isInteger(clients) || clients < 1 || clients > 3) throw new MultiplayerError('clients must be 1, 2, or 3.')
       if (!Number.isInteger(seconds) || seconds < 10 || seconds > 120) throw new MultiplayerError('seconds must be a whole number from 10 to 120.')
       if (!await hasMultiplayerAddon(projectDir)) throw new MultiplayerError('The project has no WASD Multiplayer add-on; call wasd_multiplayer_setup first.')
-      const mode = args.mode ?? (await readMultiplayerConfig(projectDir))?.mode
+      const config = await readMultiplayerConfig(projectDir)
+      const mode = args.mode ?? config?.mode
       if (mode === undefined) throw new MultiplayerError('The project names no multiplayer mode; call wasd_multiplayer_setup first, or pass mode.')
-      const plan = planTest(mode, clients, seconds, await freePort())
+      const voice = config?.voice !== undefined && config.voice !== ''
+      const plan = planTest(mode, clients, seconds, await freePort(), voice)
       const report = await host.runInstances({ projectDir, instances: plan.instances, timeoutMs: (seconds + 30) * 1000 }, exec.signal)
       const reports = report.instances.map(instance => ({ instance, stats: instanceStats(instance), problems: instanceProblems(instance) }))
       const hostStats = reports[0]?.stats
@@ -337,7 +421,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
         import_issues: [...report.importIssues],
         for_user: [
           `${passed ? clients === 1 ? 'The test player' : `All ${String(clients)} test players` : `${String(connected)} of ${String(clients)} test players`} connected to the ${mode === 'player_hosted' ? 'host' : 'server'}.`,
-          `The ${mode === 'player_hosted' ? 'host' : 'server'} used about ${String(record.memory_mb)} MB of memory, ${String(Math.round(record.cpu_cores * 100))}% of a processor core, and ${String(record.mb_per_player_hour)} MB of traffic per player-hour.`,
+          `The ${mode === 'player_hosted' ? 'host' : 'server'} used about ${String(record.memory_mb)} MB of memory, ${String(Math.round(record.cpu_cores * 100))}% of a processor core, and ${String(record.mb_per_player_hour)} MB of traffic per player-hour${voice ? ', voice chat included, with one player talking at all times' : ''}.`,
           ...mode === 'dedicated' && fitting !== undefined
             ? [`At that rate a ${fitting.name} server (${formatPrice(fitting.price_cents, currency)} a month) holds it, and its bandwidth lasts about ${(estimates.find(estimate => estimate.size === fits)?.playerHoursPerMonth ?? 0).toLocaleString('en-US')} player-hours a month.`]
             : [],

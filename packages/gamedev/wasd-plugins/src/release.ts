@@ -42,6 +42,7 @@ import { accountGame, copyQuestion, linksTo, projectName, readLinks, rememberGam
 import { MultiplayerApi } from './multiplayer-api.ts'
 import {
   multiplayerAddonVersion, readMultiplayerConfig, updateMultiplayerAddon, writeMultiplayerConfig, type AddonUpdate, type MultiplayerConfig,
+  type VoiceMode,
 } from './multiplayer-project.ts'
 import { fileDigest, savedPreview, type PreviewFiles } from './preview.ts'
 import { STATE_DIR } from './state.ts'
@@ -209,14 +210,17 @@ class SiteApi {
 
   async release(
     id: string, archive: string, notes: string, visibility: WasdVisibility | undefined, multiplayer: WasdMultiplayerMode | undefined,
-    addon: string | undefined,
+    addon: string | undefined, voice: VoiceMode | undefined,
   ): Promise<z.infer<typeof ReleaseJson> | undefined> {
     const params = new URLSearchParams({
       ...notes === '' ? {} : { notes },
       ...visibility === undefined ? {} : { visibility },
       // An online version plays on the site only while it is the latest, which the site learns here, and its builds
-      // sign players in as the WASD Multiplayer add-on they carry does.
-      ...multiplayer === undefined ? {} : { multiplayer, ...addon === undefined ? {} : { multiplayer_addon: addon } },
+      // sign players in as the WASD Multiplayer add-on they carry does. A version with voice chat gets the microphone
+      // on its game page.
+      ...multiplayer === undefined
+        ? {}
+        : { multiplayer, ...addon === undefined ? {} : { multiplayer_addon: addon }, ...voice === undefined ? {} : { voice } },
     })
     const query = params.size === 0 ? '' : `?${params.toString()}`
     const response = await this.site.call('POST', `/api/v1/games/${encodeURIComponent(id)}/releases${query}`, { data: await openAsBlob(archive), type: 'application/zip' })
@@ -755,11 +759,12 @@ export async function releaseGame(request: ReleaseRequest, dependencies: Release
         warnings.push(`The game has no preview GIF: recording one failed: ${(error as Error).message}`)
       }
     }
-    let released = await api.release(game.id, archive, notes, request.visibility, multiplayer?.mode, addonVersion)
+    const voice = multiplayer?.voice === undefined || multiplayer.voice === '' ? undefined : multiplayer.voice
+    let released = await api.release(game.id, archive, notes, request.visibility, multiplayer?.mode, addonVersion, voice)
     if (released === undefined) {
       // The game was removed between the lookup and the upload: release to a new one.
       game = await create()
-      released = await api.release(game.id, archive, notes, request.visibility, multiplayer?.mode, addonVersion)
+      released = await api.release(game.id, archive, notes, request.visibility, multiplayer?.mode, addonVersion, voice)
       if (released === undefined) throw new ReleaseError('WASD Engine could not store the release: the new game disappeared. Try again.')
     }
     // Digests describe what this project uploaded to the game they name; a different game has none of its files.

@@ -3,13 +3,13 @@
 exports[`pins the multiplayer tool declarations and instructions connected agents read > connected instructions with multiplayer 1`] = `
 "wasd_export_web builds the Godot project for the Web into its .wasdengine/web folder, wasd_export_desktop builds it for Windows and macOS into its .wasdengine/desktop folder, and wasd_export_mobile builds it for Android and iOS into its .wasdengine/mobile folder. wasd_record_preview records the game's preview, a short animation, a GIF, and a still of the running game, which Explore, the game's page, and link previews of the share link show: start the game with godot_run, bring it to its gameplay, then record with events that play it. wasd_release_game builds the project and publishes the build as the game's next numbered version on WASD Engine with the recorded preview, and returns the share link, where anyone with the link can play the game, pick earlier versions, and comment; visibility public also lists the game on Explore, private keeps it off, and desktop adds Windows and macOS downloads. The game's page credits what made the game: pass model, the full name of the AI model you are, such as Claude Opus 5.5, with every release, and it lists the game tools and add-ons that worked on the project. Release only when the user asks to, pass notes that say what changed, and on a game's first release pass description, what the game is and how to play it. Release the game as it is: wasd_release_game first checks the Web build in a browser and publishes nothing when the game does not start, crashes, stops answering, or prints errors there; then tell the user what the check found, and change the game only when they ask. Releasing needs WASD Engine to be signed in.
 
-Multiplayer: a game goes online player-hosted, free, where one player's browser hosts and friends join with a code, or on a dedicated server that WASD Engine runs for a monthly price by size; players sign in with a WASD Engine account in both. Call wasd_multiplayer_guide first and show your user the comparison with its costs before wasd_multiplayer_setup. State the monthly price and what it includes before suggesting a server, or that it is free while one is left when your user confirms, if wasd_server_plans lists free servers of that size left for your user's account, and let your user choose the size from wasd_server_plans; never pick one. wasd_server_create and wasd_server_change return a page where your user confirms on the WASD Engine site, and nothing is charged before that: give them the page. Explain that the owner gets emails at 70%, 90%, and 100% of a server's monthly bandwidth and that at 100% the server stops until its next billing month. Pass confirm: true to wasd_server_manage restore only after your user agreed to replace the world."
+Multiplayer: a game goes online player-hosted, free, where one player's browser hosts and friends join with a code, or on a dedicated server that WASD Engine runs for a monthly price by size; players sign in with a WASD Engine account in both. Call wasd_multiplayer_guide first and show your user the comparison with its costs before wasd_multiplayer_setup. State the monthly price and what it includes before suggesting a server, or that it is free while one is left when your user confirms, if wasd_server_plans lists free servers of that size left for your user's account, and let your user choose the size from wasd_server_plans; never pick one. wasd_server_create and wasd_server_change return a page where your user confirms on the WASD Engine site, and nothing is charged before that: give them the page. Explain that the owner gets emails at 70%, 90%, and 100% of a server's monthly bandwidth and that at 100% the server stops until its next billing month. Pass confirm: true to wasd_server_manage restore only after your user agreed to replace the world. For voice chat, show your user the guide's three voice modes, lobby, party, and proximity, and pass the one they choose to wasd_multiplayer_setup's voice; never pick one for them."
 `;
 
 exports[`pins the multiplayer tool declarations and instructions connected agents read > connected multiplayer tool declarations 1`] = `
 [
   {
-    "description": "Explain the two ways a Godot game goes online with WASD Engine, with the live server sizes and prices, and recommend one for this game. Player-hosted is free: one player's browser hosts and friends join with a code. A dedicated server runs the game's server build around the clock for a monthly price by size. Players sign in with a WASD Engine account in both. Call it before setting up multiplayer, and show the user its for_user text so they choose.",
+    "description": "Explain the two ways a Godot game goes online with WASD Engine, with the live server sizes and prices, and recommend one for this game. Player-hosted is free: one player's browser hosts and friends join with a code. A dedicated server runs the game's server build around the clock for a monthly price by size. Players sign in with a WASD Engine account in both. Also lists the voice chat options, lobby, party, and proximity, for the user to choose from. Call it before setting up multiplayer, and show the user its for_user text so they choose.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -40,7 +40,7 @@ exports[`pins the multiplayer tool declarations and instructions connected agent
     "name": "wasd_multiplayer_guide",
   },
   {
-    "description": "Set the Godot project up for online multiplayer in the mode the user chose: copy the WASD Multiplayer add-on into addons/wasd_multiplayer, turn on its WasdMultiplayer autoload and editor plugin, and set the mode, the most players, the site, and the released game in res://wasd_multiplayer.cfg, keeping the file's other settings. The add-on handles WASD sign-in, lobbies, connections, and dedicated server joins; the game uses Godot's own multiplayer API (@rpc, MultiplayerSpawner, MultiplayerSynchronizer). Calling it again switches the mode or updates the add-on: it replaces the add-on's own files, first keeping the ones the game changed in a backup folder that the result names, and keeps the example files the game changed and the files it added.",
+    "description": "Set the Godot project up for online multiplayer in the mode the user chose: copy the WASD Multiplayer add-on into addons/wasd_multiplayer, turn on its WasdMultiplayer autoload and editor plugin, and set the mode, the most players, the site, the released game, and voice chat in res://wasd_multiplayer.cfg, keeping the file's other settings. The add-on handles WASD sign-in, lobbies, connections, dedicated server joins, and voice chat; the game uses Godot's own multiplayer API (@rpc, MultiplayerSpawner, MultiplayerSynchronizer). Calling it again switches the mode or voice chat, or updates the add-on: it replaces the add-on's own files, first keeping the ones the game changed in a backup folder that the result names, and keeps the example files the game changed and the files it added.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -60,6 +60,20 @@ exports[`pins the multiplayer tool declarations and instructions connected agent
           "description": "Absolute path of the folder that holds project.godot.",
           "type": "string",
         },
+        "voice": {
+          "description": "Voice chat, as the user chose from wasd_multiplayer_guide's voice_modes: lobby (everyone in the session hears everyone), party (only players of the same party, such as a team), proximity (players near each other, fading with distance), or none. Default: as the project has it, none at first.",
+          "enum": [
+            "none",
+            "lobby",
+            "party",
+            "proximity",
+          ],
+          "type": "string",
+        },
+        "voice_party_radio": {
+          "description": "With proximity voice: players of the same party also hear each other at any distance, like a team radio. Default: as the project has it, false at first.",
+          "type": "boolean",
+        },
       },
       "required": [
         "project",
@@ -70,7 +84,7 @@ exports[`pins the multiplayer tool declarations and instructions connected agent
     "name": "wasd_multiplayer_setup",
   },
   {
-    "description": "Test the game's multiplayer on this computer: run the host, or the dedicated server, and 1 to 3 clients as headless instances that connect over loopback, with made-up players and no WASD Engine services or costs. Reports whether every client connected, the server's frame time, memory, processor use, and traffic per player-hour, and which server size holds the game. Needs wasd_multiplayer_setup first; the game's main scene must use WasdMultiplayer.",
+    "description": "Test the game's multiplayer on this computer: run the host, or the dedicated server, and 1 to 3 clients as headless instances that connect over loopback, with made-up players and no WASD Engine services or costs. In a game with voice chat, the players also talk in turn with made-up voice. Reports whether every client connected, the server's frame time, memory, processor use, and traffic per player-hour, voice included, and which server size holds the game. Needs wasd_multiplayer_setup first; the game's main scene must use WasdMultiplayer.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -315,13 +329,14 @@ When the user wants multiplayer:
 2. State the monthly price and what it includes before suggesting a server; when wasd_server_plans lists free servers of a size left for the account, a server of that size is free while one is left when the user confirms, so say that instead.
 3. Let the user choose the size from wasd_server_plans; never pick one for them. wasd_server_create and wasd_server_change only open a page where the user confirms on the WASD Engine site; nothing is charged before that.
 4. Explain that the owner gets emails at 70%, 90%, and 100% of a server's monthly bandwidth, and that at 100% the server stops until its next billing month; suggest a smaller size when a server is mostly idle.
-5. When the world must keep going while nobody plays, tell the user to turn on Always on for the server on the WASD Engine site; only the sizes wasd_server_plans names offer it."
+5. When the world must keep going while nobody plays, tell the user to turn on Always on for the server on the WASD Engine site; only the sizes wasd_server_plans names offer it.
+6. When the user wants voice chat, or asks what multiplayer can do, show the three voice modes from wasd_multiplayer_guide (lobby: everyone hears everyone; party: only teammates; proximity: nearby players, optionally with a team radio) and ask which one fits their game; never pick one for them. Then pass it to wasd_multiplayer_setup's voice."
 `;
 
 exports[`pins the multiplayer tool declarations and the multiplayer section a Session's agent reads > session multiplayer tool declarations 1`] = `
 [
   {
-    "description": "Explain the two ways a Godot game goes online with WASD Engine, with the live server sizes and prices, and recommend one for this game. Player-hosted is free: one player's browser hosts and friends join with a code. A dedicated server runs the game's server build around the clock for a monthly price by size. Players sign in with a WASD Engine account in both. Call it before setting up multiplayer, and show the user its for_user text so they choose.",
+    "description": "Explain the two ways a Godot game goes online with WASD Engine, with the live server sizes and prices, and recommend one for this game. Player-hosted is free: one player's browser hosts and friends join with a code. A dedicated server runs the game's server build around the clock for a monthly price by size. Players sign in with a WASD Engine account in both. Also lists the voice chat options, lobby, party, and proximity, for the user to choose from. Call it before setting up multiplayer, and show the user its for_user text so they choose.",
     "name": "wasd_multiplayer_guide",
     "parameters": {
       "properties": {
@@ -350,7 +365,7 @@ exports[`pins the multiplayer tool declarations and the multiplayer section a Se
     },
   },
   {
-    "description": "Set the Godot project up for online multiplayer in the mode the user chose: copy the WASD Multiplayer add-on into addons/wasd_multiplayer, turn on its WasdMultiplayer autoload and editor plugin, and set the mode, the most players, the site, and the released game in res://wasd_multiplayer.cfg, keeping the file's other settings. The add-on handles WASD sign-in, lobbies, connections, and dedicated server joins; the game uses Godot's own multiplayer API (@rpc, MultiplayerSpawner, MultiplayerSynchronizer). Calling it again switches the mode or updates the add-on: it replaces the add-on's own files, first keeping the ones the game changed in a backup folder that the result names, and keeps the example files the game changed and the files it added.",
+    "description": "Set the Godot project up for online multiplayer in the mode the user chose: copy the WASD Multiplayer add-on into addons/wasd_multiplayer, turn on its WasdMultiplayer autoload and editor plugin, and set the mode, the most players, the site, the released game, and voice chat in res://wasd_multiplayer.cfg, keeping the file's other settings. The add-on handles WASD sign-in, lobbies, connections, dedicated server joins, and voice chat; the game uses Godot's own multiplayer API (@rpc, MultiplayerSpawner, MultiplayerSynchronizer). Calling it again switches the mode or voice chat, or updates the add-on: it replaces the add-on's own files, first keeping the ones the game changed in a backup folder that the result names, and keeps the example files the game changed and the files it added.",
     "name": "wasd_multiplayer_setup",
     "parameters": {
       "properties": {
@@ -370,6 +385,20 @@ exports[`pins the multiplayer tool declarations and the multiplayer section a Se
           "description": "Folder containing project.godot, relative to the working directory. Default: the nearest one.",
           "type": "string",
         },
+        "voice": {
+          "description": "Voice chat, as the user chose from wasd_multiplayer_guide's voice_modes: lobby (everyone in the session hears everyone), party (only players of the same party, such as a team), proximity (players near each other, fading with distance), or none. Default: as the project has it, none at first.",
+          "enum": [
+            "none",
+            "lobby",
+            "party",
+            "proximity",
+          ],
+          "type": "string",
+        },
+        "voice_party_radio": {
+          "description": "With proximity voice: players of the same party also hear each other at any distance, like a team radio. Default: as the project has it, false at first.",
+          "type": "boolean",
+        },
       },
       "required": [
         "mode",
@@ -378,7 +407,7 @@ exports[`pins the multiplayer tool declarations and the multiplayer section a Se
     },
   },
   {
-    "description": "Test the game's multiplayer on this computer: run the host, or the dedicated server, and 1 to 3 clients as headless instances that connect over loopback, with made-up players and no WASD Engine services or costs. Reports whether every client connected, the server's frame time, memory, processor use, and traffic per player-hour, and which server size holds the game. Needs wasd_multiplayer_setup first; the game's main scene must use WasdMultiplayer.",
+    "description": "Test the game's multiplayer on this computer: run the host, or the dedicated server, and 1 to 3 clients as headless instances that connect over loopback, with made-up players and no WASD Engine services or costs. In a game with voice chat, the players also talk in turn with made-up voice. Reports whether every client connected, the server's frame time, memory, processor use, and traffic per player-hour, voice included, and which server size holds the game. Needs wasd_multiplayer_setup first; the game's main scene must use WasdMultiplayer.",
     "name": "wasd_multiplayer_test",
     "parameters": {
       "properties": {

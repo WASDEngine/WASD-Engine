@@ -5564,7 +5564,7 @@ export type ApprovalPolicy = 'ask' | 'never'
 ## `@deepseek-ai/dsh-wasd-plugins`
 
 - `inject`: `tools` · `workingDirectory` · `typert`
-- `source`: [`packages/gamedev/wasd-plugins/src/index.ts:90`](../packages/gamedev/wasd-plugins/src/index.ts)
+- `source`: [`packages/gamedev/wasd-plugins/src/index.ts:91`](../packages/gamedev/wasd-plugins/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
@@ -5657,6 +5657,16 @@ export interface Config {
   serversPath: string
   /** How long a confirmation page a multiplayer tool opens waits for a window to take it, in milliseconds. */
   linkClaimTimeoutMs: number
+  /**
+   * The archive of the native extensions that the multiplayer setup puts into games with voice chat
+   * (`wasdengine/voice-extensions/`), as the `wasd-native-<version>` release's `manifest.json` names it, with its SHA-256;
+   * empty while no release is pinned.
+   */
+  voiceExtensionsArchiveUrl: string
+  /** The SHA-256 of `voiceExtensionsArchiveUrl`; the setup refuses an archive with another. */
+  voiceExtensionsSha256: string
+  /** A folder holding `addons/wasd_native/` as `package.py` writes it, which wins over the archive, as for a local build. */
+  voiceExtensionsPath: string
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-wasd-plugins -->

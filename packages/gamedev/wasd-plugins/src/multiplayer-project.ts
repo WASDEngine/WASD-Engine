@@ -47,6 +47,15 @@ export const MULTIPLAYER_MODES = ['player_hosted', 'dedicated'] as const
 /** One of {@link MULTIPLAYER_MODES}. */
 export type MultiplayerMode = (typeof MULTIPLAYER_MODES)[number]
 
+/**
+ * Who hears whom in a game's voice chat: everyone in the session, the players of one party (a team or a squad), or the
+ * players near each other.
+ */
+export const VOICE_MODES = ['lobby', 'party', 'proximity'] as const
+
+/** One of {@link VOICE_MODES}. */
+export type VoiceMode = (typeof VOICE_MODES)[number]
+
 /** The `[wasd]` section of `res://wasd_multiplayer.cfg`. */
 export interface MultiplayerConfig {
   /** How the game goes online. */
@@ -61,20 +70,28 @@ export interface MultiplayerConfig {
   readonly gameId: string
   /** The release the build belongs to; 0 for builds that were never released. */
   readonly version: number
+  /**
+   * The game's voice chat: its {@link VoiceMode}, or `''` for none. Undefined leaves the file's `voice` key as it is,
+   * and a file without the key reads as undefined.
+   */
+  readonly voice?: VoiceMode | ''
+  /** In proximity mode, whether the players of one party also hear each other at any distance; undefined leaves the key as it is. */
+  readonly voicePartyRadio?: boolean
 }
 
 const SECTION_LINE = /^\[([^\]\r\n]+)\]\s*$/u
 const KEY_LINE = /^([^=;\s[][^=]*?)\s*=(.*)$/u
 
 /**
- * Read a Godot ConfigFile value this package writes: a quoted string or an integer.
+ * Read a Godot ConfigFile value this package writes: a quoted string, an integer, or a boolean.
  * @param value - the text after `=`.
- * @returns the string or the number, or undefined for another kind of value.
+ * @returns the string, the number, or the boolean, or undefined for another kind of value.
  */
-function configValue(value: string): string | number | undefined {
+function configValue(value: string): string | number | boolean | undefined {
   const text = value.trim()
   const quoted = /^"((?:[^"\\]|\\.)*)"$/u.exec(text)
   if (quoted !== null) return (quoted[1] as string).replace(/\\(.)/gu, '$1')
+  if (text === 'true' || text === 'false') return text === 'true'
   return /^-?\d+$/u.test(text) ? Number(text) : undefined
 }
 
@@ -88,7 +105,7 @@ function quote(text: string): string {
  * @returns the configuration, or undefined when the file has no usable mode.
  */
 export function parseMultiplayerConfig(text: string): MultiplayerConfig | undefined {
-  const values = new Map<string, string | number>()
+  const values = new Map<string, string | number | boolean>()
   let section = ''
   for (const raw of text.split(/\r?\n/u)) {
     const header = SECTION_LINE.exec(raw)
@@ -110,6 +127,8 @@ export function parseMultiplayerConfig(text: string): MultiplayerConfig | undefi
     const value = values.get(key)
     return typeof value === 'string' ? value : ''
   }
+  const voice = values.get('voice')
+  const radio = values.get('voice_party_radio')
   return {
     mode,
     maxPlayers: number('max_players', 8),
@@ -117,27 +136,44 @@ export function parseMultiplayerConfig(text: string): MultiplayerConfig | undefi
     appOrigin: string('app_origin'),
     gameId: string('game_id'),
     version: number('version', 0),
+    ...typeof voice !== 'string' ? {} : { voice: isVoiceMode(voice.trim().toLowerCase()) ? voice.trim().toLowerCase() as VoiceMode : '' },
+    ...typeof radio !== 'boolean' ? {} : { voicePartyRadio: radio },
   }
 }
 
+/**
+ * Whether a text names a {@link VoiceMode}.
+ * @param text - the text.
+ * @returns true for `lobby`, `party`, and `proximity`.
+ */
+export function isVoiceMode(text: string): text is VoiceMode {
+  return (VOICE_MODES as readonly string[]).includes(text)
+}
+
 /** The keys of the `[wasd]` section that WASD Engine writes, in the order it writes them; the section's other keys are the game's. */
-const CONFIG_KEYS = ['mode', 'max_players', 'api_origin', 'app_origin', 'game_id', 'version'] as const
+const CONFIG_KEYS = ['mode', 'max_players', 'api_origin', 'app_origin', 'game_id', 'version', 'voice', 'voice_party_radio'] as const
 
 /**
- * The value text of each key that WASD Engine writes ({@link CONFIG_KEYS}).
+ * The value text of each key that WASD Engine writes ({@link CONFIG_KEYS}), without the voice keys the configuration
+ * leaves undefined.
  * @param config - the configuration.
  * @returns each key's text after `=`, in the order of {@link CONFIG_KEYS}.
  */
 function configValues(config: MultiplayerConfig): ReadonlyMap<string, string> {
-  const values: Record<(typeof CONFIG_KEYS)[number], string> = {
+  const values: Record<(typeof CONFIG_KEYS)[number], string | undefined> = {
     mode: quote(config.mode),
     max_players: String(config.maxPlayers),
     api_origin: quote(config.apiOrigin),
     app_origin: quote(config.appOrigin),
     game_id: quote(config.gameId),
     version: String(config.version),
+    voice: config.voice === undefined ? undefined : quote(config.voice),
+    voice_party_radio: config.voicePartyRadio === undefined ? undefined : String(config.voicePartyRadio),
   }
-  return new Map(CONFIG_KEYS.map(key => [key, values[key]]))
+  return new Map(CONFIG_KEYS.flatMap((key) => {
+    const value = values[key]
+    return value === undefined ? [] : [[key, value] as const]
+  }))
 }
 
 /**
@@ -312,6 +348,20 @@ export function withMultiplayerAddon(text: string): string {
   if (!plugins.includes(PLUGIN_PATH)) {
     setKey(lines, 'editor_plugins', 'enabled', `PackedStringArray(${[...plugins, PLUGIN_PATH].map(quote).join(', ')})`)
   }
+  const joined = lines.join(newline)
+  return joined.endsWith(newline) ? joined : `${joined}${newline}`
+}
+
+/**
+ * Turn microphone input on in a `project.godot` text (`audio/driver/enable_input`), which a desktop build's voice chat
+ * reads the microphone through; a desktop export then names the microphone in its macOS privacy settings.
+ * @param text - the file's text.
+ * @returns the new text, which equals `text` when input was on already.
+ */
+export function withAudioInput(text: string): string {
+  const newline = text.includes('\r\n') ? '\r\n' : '\n'
+  const lines = text.split(/\r?\n/u)
+  if (!setKey(lines, 'audio', 'driver/enable_input', 'true')) return text
   const joined = lines.join(newline)
   return joined.endsWith(newline) ? joined : `${joined}${newline}`
 }

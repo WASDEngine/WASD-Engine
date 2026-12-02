@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: CC0-1.0
 # WASD Multiplayer, the autoload "WasdMultiplayer": WASD sign-in for players, player-hosted lobbies (one player's game
-# hosts and the others connect to it over WebRTC), and WASD dedicated servers (a server build that WASD runs, which
-# players join over a secure WebSocket). It sets multiplayer.multiplayer_peer; everything after that is Godot's own
-# high-level multiplayer: @rpc, MultiplayerSpawner, and MultiplayerSynchronizer, with peer 1 as the authority.
+# hosts and the others connect to it over WebRTC), WASD dedicated servers (a server build that WASD runs, which
+# players join over a secure WebSocket), and voice chat over those same connections. It sets
+# multiplayer.multiplayer_peer; everything after that is Godot's own high-level multiplayer: @rpc, MultiplayerSpawner,
+# and MultiplayerSynchronizer, with peer 1 as the authority.
 #
 # Coroutines (sign_in, host_lobby, join_lobby, list_lobbies, join_server, list_servers, serve) resolve to
 # {"ok": true, ...} or {"ok": false, "error": <code>, "message": <text>}; await them. A failure's message is written for
@@ -12,7 +13,8 @@
 #
 # Test mode (environment WASD_MULTIPLAYER_TEST = host, client, or server) runs over a loopback WebSocket on
 # WASD_TEST_PORT without WASD services, starts itself, prints WASD_TEST_EVENT lines as it goes, and after
-# WASD_TEST_SECONDS prints one WASD_TEST_STATS line and quits.
+# WASD_TEST_SECONDS prints one WASD_TEST_STATS line and quits. With WASD_TEST_VOICE=1 in a game with voice chat, its
+# players also talk in turn with made-up packets.
 extends Node
 
 ## The player signed in to WASD. [param player] is {"id", "name"}.
@@ -41,8 +43,13 @@ signal server_warning(seconds: int, reason: String, message: String)
 signal server_waking()
 ## In a dedicated server: save now, the server quits on the next frames.
 signal server_stopping()
+## A player started or stopped talking in voice chat, this game's own player included.
+signal voice_activity(peer_id: int, talking: bool)
+## Voice chat lost the microphone or stopped while it was on. [param reason] is an error code; [param message] is
+## written for players.
+signal voice_unavailable(reason: String, message: String)
 
-const ADDON_VERSION := "1.3.0"
+const ADDON_VERSION := "1.4.0"
 const Tokens := preload("internal/tokens.gd")
 const Config := preload("internal/config.gd")
 const Api := preload("internal/api.gd")
@@ -50,11 +57,18 @@ const WebBridge := preload("internal/web_bridge.gd")
 const SignalClient := preload("internal/signal_client.gd")
 const CountingPeer := preload("internal/counting_peer.gd")
 const ServerFiles := preload("internal/server_files.gd")
+const Voice := preload("internal/voice.gd")
 
 const _AUTH_SECONDS := 10.0
 # How long a stopping server waits for the saves that handlers announced with delay_stop(), within the 20 seconds that
 # WASD gives a server between asking it to stop and stopping it.
 const _STOP_WAIT_SECONDS := 15.0
+# A peer 1 on WebSockets skips a player's voice while this much is waiting to go to them, so voice never queues up
+# behind game state on a slow connection.
+const _VOICE_BACKLOG_BYTES := 16384
+# The input action voice chat talks with by default, and its key when the game maps none.
+const _TALK_ACTION := "voice_talk"
+const _TALK_KEY := KEY_V
 # What a dedicated server sends a player it turns away, before it closes the connection, followed by the reason.
 const _REFUSED := "wasd_refused:"
 const _REFUSALS := {
@@ -154,6 +168,10 @@ var _peak_peers := 0
 var _stats_printed := false
 var _webrtc_checked := false
 var _webrtc_works := false
+var _voice: Voice
+# The WebSocket server peer of a dedicated server or a test host, whose per-player backlog voice checks.
+var _socket_server: WebSocketMultiplayerPeer
+var _test_voice := false
 
 
 func _ready() -> void:
@@ -166,6 +184,14 @@ func _ready() -> void:
 	_api = Api.new(self)
 	_api.origin = config.api_origin
 	_test = OS.get_environment("WASD_MULTIPLAYER_TEST").strip_edges().to_lower()
+	_voice = Voice.new(self)
+	_voice.configure(config)
+	_voice.activity.connect(func(peer_id: int, talking: bool) -> void: voice_activity.emit(peer_id, talking))
+	_voice.unavailable.connect(_on_voice_unavailable)
+	_test_voice = _test != "" and OS.get_environment("WASD_TEST_VOICE").strip_edges() == "1"
+	if _test_voice:
+		_voice.use_test_backend()
+	_add_talk_action()
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
@@ -200,6 +226,7 @@ func _process(_delta: float) -> void:
 	if _role != _Role.NONE:
 		_peak_peers = maxi(_peak_peers, _remote_count())
 	_maybe_refresh_token(now)
+	_voice.tick()
 
 
 # Public API ---------------------------------------------------------------------------------------------------------
@@ -534,6 +561,7 @@ func serve() -> Dictionary:
 		return _done(_failure("listen_failed", "The server could not listen on port %d (error %d)." % [port, error]))
 	_role = _Role.SERVER
 	_install_peer(socket, true)
+	_socket_server = socket
 	_files = ServerFiles.new(OS.get_environment("WASD_STATUS_FILE").strip_edges(),
 			OS.get_environment("WASD_CONTROL_FILE").strip_edges(), _started_at)
 	_original_fps = Engine.max_fps
@@ -575,6 +603,173 @@ func stats() -> Dictionary:
 		"rss_bytes": OS.get_static_memory_usage(),
 		"uptime_s": Time.get_unix_time_from_system() - _started_at,
 	}
+
+
+# Voice chat ---------------------------------------------------------------------------------------------------------
+
+
+## Turns voice chat on for this player. Call it from a button press: a browser asks the player about the microphone
+## first. It plays the other players' voices, opens the microphone, and stays on across lobbies and servers until
+## disable_voice(). Resolves to {"ok": true, "talk": bool}, where "talk" is false, with "error" and "message", when
+## this player can only listen, as without a microphone or when the browser refused it. Fails with "voice_not_set_up"
+## in a game whose configuration names no voice mode, "server_build" in a dedicated server, and "voice_unavailable" or
+## "unsupported_browser" where this build can't play voice.
+func enable_voice() -> Dictionary:
+	if is_server():
+		return _failure("server_build", "A game server has no voice chat.")
+	if config.voice == "":
+		return _failure("voice_not_set_up", "This game has no voice chat.", {}, "Set voice to lobby, party, or " \
+				+ "proximity in res://wasd_multiplayer.cfg; WASD Engine's multiplayer setup does so when asked for voice.")
+	var result: Dictionary = await _voice.enable()
+	var advice := str(result.get("advice", ""))
+	result.erase("advice")
+	if not result.get("ok", false):
+		return _failure(str(result.get("error", "voice_failed")), str(result.get("message",
+				"Voice chat could not start.")), {}, advice)
+	if not bool(result.get("talk", false)) and str(result.get("message", "")) != "":
+		push_warning("WASD Multiplayer: " + str(result.get("message")) + ("" if advice == "" else " " + advice))
+	return result
+
+
+## Turns voice chat off for this player: closes the microphone and stops playing voices.
+func disable_voice() -> void:
+	_voice.disable()
+
+
+## True while voice chat is on for this player.
+func is_voice_enabled() -> bool:
+	return _voice.enabled
+
+
+## Who hears whom: "lobby" (everyone in the session), "party" (players of the same party, see set_voice_party), or
+## "proximity" (players near each other, see set_voice_emitter). Peer 1, the lobby host or the server, decides, and the
+## players' games follow it. Starts as res://wasd_multiplayer.cfg's voice.
+func set_voice_mode(mode: String) -> bool:
+	return _voice.set_mode(mode.strip_edges().to_lower())
+
+
+## The current voice mode: "lobby", "party", or "proximity".
+func voice_mode() -> String:
+	return _voice.mode
+
+
+## How far voices carry in proximity mode, in world units (pixels in 2D); 0 restores the default, 20 in a 3D world and
+## 640 pixels in a 2D one. Peer 1's range counts.
+func set_voice_range(distance: float) -> void:
+	_voice.set_range(distance)
+
+
+## In proximity mode, players of the same party also hear each other at any distance, like a team radio.
+func set_voice_party_radio(enabled: bool) -> void:
+	_voice.set_party_radio(enabled)
+
+
+## Puts a player in a voice party, such as a team or a squad; "" takes them out, back with the players of no party.
+## Peer 1's parties decide who hears whom.
+func set_voice_party(peer_id: int, party: String) -> void:
+	_voice.set_party(peer_id, party)
+
+
+## The voice party of a player on this game, or "".
+func voice_party(peer_id: int) -> String:
+	return _voice.party_of(peer_id)
+
+
+## The Node2D or Node3D a player's voice comes from in proximity mode, usually their character; null forgets it. Call
+## it on every game, peer 1's included, as each player's node spawns. Players without one hear each other at full
+## volume, as in a lobby screen.
+func set_voice_emitter(peer_id: int, node: Node) -> void:
+	_voice.set_emitter(peer_id, node)
+
+
+## The input action this player holds to talk, "voice_talk" by default (on V unless the game maps it), or "" to talk
+## whenever the microphone hears speech, which needs headphones where the game can't cancel its own sound.
+func set_voice_push_to_talk(action: String) -> void:
+	_voice.push_to_talk = action.strip_edges()
+
+
+## Talks while true, as an on-screen talk button does; the push-to-talk action works as well.
+func set_voice_talking(talking: bool) -> void:
+	_voice.talk_held = talking
+
+
+## Mutes or unmutes another player for this player alone; their voice then never reaches this game. The mute lasts
+## while this game runs, across that player's reconnects.
+func mute_player(peer_id: int, muted := true) -> bool:
+	return _voice.mute(peer_id, muted)
+
+
+## True when this player muted that player.
+func is_player_muted(peer_id: int) -> bool:
+	return _voice.is_muted(peer_id)
+
+
+## True while that player talks, this game's own player included.
+func is_talking(peer_id: int) -> bool:
+	return _voice.is_talking(peer_id)
+
+
+## Volume of the other players' voices, from 0 to 2; 1 leaves them as they are.
+func set_voice_volume(volume: float) -> void:
+	_voice.set_volume(volume)
+
+
+## Voice chat's state: "enabled", "talk" (whether this player can talk), "talking", "mode", "push_to_talk", "backend"
+## ("web", "native", or "test"), "echo_cancellation" (what the browser applies, such as "all"), and "level" (the
+## microphone's loudness, 0 to 1).
+func voice_status() -> Dictionary:
+	return _voice.status()
+
+
+func _on_voice_unavailable(reason: String, message: String) -> void:
+	push_warning("WASD Multiplayer: voice chat: %s (%s)" % [message, reason])
+	voice_unavailable.emit(reason, message)
+
+
+## Maps the default push-to-talk action to V in a game with voice chat that maps no such action.
+func _add_talk_action() -> void:
+	if config.voice == "" or config.voice_push_to_talk != _TALK_ACTION or InputMap.has_action(_TALK_ACTION):
+		return
+	InputMap.add_action(_TALK_ACTION)
+	var key := InputEventKey.new()
+	key.physical_keycode = _TALK_KEY
+	InputMap.action_add_event(_TALK_ACTION, key)
+
+
+## Sends one voice packet to a player, unless their WebSocket is closing or still holds more than
+## _VOICE_BACKLOG_BYTES.
+func _voice_send(peer_id: int, data: PackedByteArray) -> void:
+	if _socket_server != null:
+		var socket := _socket_server.get_peer(peer_id)
+		if socket == null or socket.get_ready_state() != WebSocketPeer.STATE_OPEN \
+				or socket.get_current_outbound_buffered_amount() > _VOICE_BACKLOG_BYTES:
+			return
+	_wasd_voice.rpc_id(peer_id, data)
+
+
+func _voice_send_prefs(prefs: Dictionary) -> void:
+	if _remote_count() > 0:
+		_wasd_voice_prefs.rpc_id(1, prefs)
+
+
+func _voice_send_settings(settings: Dictionary) -> void:
+	if _remote_count() > 0:
+		_wasd_voice_settings.rpc(settings)
+
+
+@rpc("any_peer", "call_remote", "unreliable")
+func _wasd_voice(data: PackedByteArray) -> void:
+	_voice.on_packet(multiplayer.get_remote_sender_id(), data)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _wasd_voice_prefs(prefs: Dictionary) -> void:
+	_voice.on_prefs(multiplayer.get_remote_sender_id(), prefs)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _wasd_voice_settings(settings: Dictionary) -> void:
+	_voice.on_settings(settings)
 
 
 # Sign-in ------------------------------------------------------------------------------------------------------------
@@ -1285,6 +1480,7 @@ func _on_peer_disconnected(id: int) -> void:
 	if _role != _Role.HOST and _role != _Role.SERVER:
 		return
 	_pending.erase(id)
+	_voice.player_left(id)
 	if _role == _Role.HOST:
 		_connections.erase(id)
 	if _players.has(id):
@@ -1325,6 +1521,7 @@ func _add_player(id: int, identity: Dictionary) -> void:
 	_test_event("player_joined", {"peer_id": id, "name": str(identity.get("name", ""))})
 	_send_roster()
 	_update_server_fps()
+	_voice.roster_changed()
 
 
 func _send_roster() -> void:
@@ -1346,7 +1543,9 @@ func _wasd_roster(roster: Dictionary) -> void:
 			player_joined.emit(id, (updated[id] as Dictionary).duplicate())
 	for id in previous:
 		if not updated.has(id):
+			_voice.player_left(id)
 			player_left.emit(id)
+	_voice.roster_changed()
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -1357,6 +1556,8 @@ func _wasd_warning(seconds: int, reason: String, text: String) -> void:
 
 func _teardown() -> void:
 	_leaving = true
+	_voice.session_ended()
+	_socket_server = null
 	var departed := _players.keys()
 	_role = _Role.NONE
 	if _signal != null:
@@ -1543,6 +1744,9 @@ func _start_test() -> void:
 			result = await serve()
 	if not result.get("ok", false) and str(result.get("error", "")) != "busy":
 		_test_event("failed", {"error": str(result.get("error", "")), "message": str(result.get("message", ""))})
+	elif _test_voice and _test != "server":
+		var voice := await enable_voice()
+		_test_event("voice", {"ok": bool(voice.get("ok", false)), "error": str(voice.get("error", ""))})
 
 
 func _arm_test_end() -> void:
@@ -1563,6 +1767,7 @@ func _test_host_lobby(options: Dictionary) -> Dictionary:
 		return _failure("listen_failed", "The test host could not listen on port %d (error %d)." % [port, error])
 	_role = _Role.HOST
 	_install_peer(socket, true)
+	_socket_server = socket
 	_me = _test_identity()
 	_lobby = {"id": "test", "code": "TEST", "name": str(options.get("name", "Test lobby")), "public": false,
 			"locked": false, "max_players": config.max_players, "players": 1, "version": _version,
@@ -1642,6 +1847,7 @@ func _print_test_stats() -> void:
 		"tick_ms_max": float(_total["max"]),
 		"rss_bytes": OS.get_static_memory_usage(),
 		"seconds": Time.get_unix_time_from_system() - _started_at,
+		"voice_heard": _voice.test_heard(),
 	}))
 
 

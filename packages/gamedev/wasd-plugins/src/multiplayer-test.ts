@@ -119,11 +119,12 @@ function testPlayerId(): string {
  * @param clients - 1 to 3 clients.
  * @param seconds - how long the host or server runs.
  * @param port - the loopback port the host or server listens on.
+ * @param voice - whether the players talk in turn with made-up voice (`WASD_TEST_VOICE`), for a game with voice chat.
  * @returns the instances and how long the clients stay connected.
  */
-export function planTest(mode: MultiplayerMode, clients: number, seconds: number, port: number): TestPlan {
+export function planTest(mode: MultiplayerMode, clients: number, seconds: number, port: number, voice = false): TestPlan {
   const clientSeconds = Math.max(1, seconds - Math.ceil(CLIENT_START_DELAY_MS / 1000) - 1)
-  const shared = { WASD_TEST_PORT: String(port) }
+  const shared = { WASD_TEST_PORT: String(port), ...voice ? { WASD_TEST_VOICE: '1' } : {} }
   const instances: GodotInstanceSpec[] = []
   if (mode === 'player_hosted') {
     instances.push({ name: 'host', delayMs: 0, env: { ...shared, WASD_MULTIPLAYER_TEST: 'host', WASD_TEST_NAME: 'host', WASD_TEST_SECONDS: String(seconds) } })

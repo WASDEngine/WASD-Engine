@@ -110,6 +110,26 @@ export const SHIPPED_ADDON_FILES: Readonly<Record<string, readonly Readonly<Reco
       'wasd_multiplayer.gd': '43d16dba0685012d18167d3ac56a53ef6f157ae3d0da8a4810a10ab4555745ee',
     },
   ],
+  '1.4.0': [
+    {
+      'examples/lobby_menu.gd': '731b86ff8ca90428b6b71437ee4268cd5ef3bb88fa41bf873f8339c39f83d2e5',
+      'examples/lobby_menu.tscn': '6756e02ebda7dec377d9768a871ba350f55a8840848126413a4423566e75d65a',
+      'internal/api.gd': '7ac2dffbd18fdb714a60e83801c458172dd8c279b3305840355f2ea4f250b443',
+      'internal/config.gd': '689946fb83df1fbaa6f7f79c18203951eb27d9706ff0c0ba8fd0b03126c167ae',
+      'internal/counting_peer.gd': '7e0361de6b987c4af0aa25e1a5d90b1fccbb9b35fc4dc4b2dc814aaef864a136',
+      'internal/server_files.gd': 'd0f186f421b838b3e5f82e318e93a15d3f1c1e78a1ef92b8e14078a313bb20be',
+      'internal/signal_client.gd': '645bba006c8a2e27869710c23452e2c6db148cfb713fdfee1c849fbea919936f',
+      'internal/tokens.gd': '44f7cd8a2725ad85e8ff48d3357913d2a98caab6e66cdb246edf415c5d8f9826',
+      'internal/voice.gd': '8bbd4fe65d5595e39f722dc7499726bfe4579fcdb45f0403cf4ea4c9561861c3',
+      'internal/voice_native.gd': 'c3792ccdefb220b76c31746ca58acb72f44cebdb2f47bc0e57175c59b7c88ee6',
+      'internal/voice_test.gd': '7bdeb23bd80dc909168d7eacfa4497374787c6caf1091a9f5a869ed68f3b5dc2',
+      'internal/voice_web.gd': 'b63dd157f038b5df245f124641a44ae4405ef4b063a7b32cd81ab481f76e962b',
+      'internal/web_bridge.gd': 'fe466bd7bdcefefe49880f266b7a97946049db03bace164cbf662606d709ee84',
+      'plugin.cfg': '1bbc09de22d69b6794a16c19baaf176f134f735748a7cd0ee42e15003d4acfb0',
+      'plugin.gd': '51251ff3e0555ad127ebb75bd4aac328ef08ea824e445a59a273a5dcc9664b1e',
+      'wasd_multiplayer.gd': '6f86b023518bb96bed4ee45a9547d95629cd9bb73ba32dd92413d4a2e6485915',
+    },
+  ],
 }
 
 /**
@@ -126,6 +146,7 @@ export const SHIPPED_ADDON_DOCS: Readonly<Record<string, readonly string[]>> = {
     'c1f37784e2ce49e4ba719e5d33369cb069a068b65f27b77eda91f1534b0cac4b',
     '4f3d818e4f2502bd949fc0772be997624b3d8fc823d762890fa988cb77dffb1d',
     '2c2b9bc51928bb04c68de3bd9be15c948fd518f3071e7a477e08fd71c0778d64',
+    '1d45cb16235a85253f17db11239e395b5767f99f42a10631e8207553cc719de9',
   ],
   'README.zh.md': [
     '69a4b42c89bcd3fb3b7e106a8b36f0959e625275be29affbb81488604c8a1f2b',
@@ -135,6 +156,7 @@ export const SHIPPED_ADDON_DOCS: Readonly<Record<string, readonly string[]>> = {
     'd11ae7b9b01f957b99d8d6c2bac8dc08d52c43fcd60cb10ed83137d5b2393ee4',
     '36cb3bcf412cf309e4bf73f75e733647b9ceaa48051043fc5e49faf2b39c7637',
     'fad40a9407ad3216a443eb28e5c68c4bf108f6f9ca1a9534aa419ec925ca280e',
+    '3ffad0da1fbf1e7f159d3697ccbf302cc55e44cd257696bad22c54df261808f1',
   ],
 }
 

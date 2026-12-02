@@ -1,6 +1,7 @@
 /** The multiplayer tools, as the Session's agent and connected agents call them, against an in-memory WASD Engine site. */
 import { createHmac } from 'node:crypto'
-import { readFile, readdir, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -27,6 +28,7 @@ type Site = ReturnType<typeof multiplayerSite>
 interface HostOptions {
   readonly access?: SiteAccess | null
   readonly instances?: (request: GodotInstancesRequest) => GodotInstancesReport
+  readonly nativeExtensions?: (signal: AbortSignal) => Promise<string | undefined>
 }
 
 function toolHost(site: Site, projectDir: string, options: HostOptions = {}) {
@@ -41,6 +43,7 @@ function toolHost(site: Site, projectDir: string, options: HostOptions = {}) {
       return Promise.resolve(options.instances?.(request) ?? { projectDir, instances: [], importIssues: [] })
     },
     addonSource: ADDON,
+    ...options.nativeExtensions === undefined ? {} : { nativeExtensions: options.nativeExtensions },
   }
   return { host, runs }
 }
@@ -109,14 +112,19 @@ describe('wasd_multiplayer_guide', () => {
     expect(text).toContain('- Small (small): $5 a month; about 10 players at once and 1,500 player-hours a month; 0.125 cores guaranteed, bursts to 1 core; 256 MB RAM; 150 GB bandwidth a month; 5 GB storage')
     expect(text).toContain('- XL (xl): $50 a month')
     expect(text).toContain('players sign in with a WASD Engine account in both')
+    // The voice chat modes, for the user to choose from.
+    expect((value.voice_modes as { mode: string }[]).map(choice => choice.mode)).toEqual(['lobby', 'party', 'proximity'])
+    expect(text).toContain('Voice chat, which either way can add, comes in three kinds; choose the one that fits the game:\n- Lobby: everyone in the session hears everyone')
+    expect(text).toContain('Proximity can also let teammates hear each other at any distance, like a team radio.')
+    expect(value).not.toHaveProperty('current_voice')
     expect(site.calls).toEqual([{ method: 'GET', path: '/api/v1/servers/plans', authorized: false }])
   })
 
   it('recommends player-hosted for a small co-op game and still answers when the sizes cannot be read', async () => {
     const site = multiplayerSite({ plans: 'error' })
-    const { host } = toolHost(site, await multiplayerProject({ config: '[wasd]\nmode="player_hosted"\n' }))
+    const { host } = toolHost(site, await multiplayerProject({ config: '[wasd]\nmode="player_hosted"\nvoice="party"\n' }))
     const { value, text } = await call(multiplayerToolDefinitions(host, appSurface().surface), 'wasd_multiplayer_guide', { players: 4, genre: 'co-op shooter' })
-    expect(value).toMatchObject({ recommendation: { mode: 'player_hosted' }, current_mode: 'player_hosted', sizes: [] })
+    expect(value).toMatchObject({ recommendation: { mode: 'player_hosted' }, current_mode: 'player_hosted', current_voice: 'party', sizes: [] })
     expect(value.plans_error).toMatch(/could not read the server sizes \(HTTP 500\)/u)
     expect(text).toContain('Recommendation: player-hosted.')
     expect(text).toContain('WASD Engine runs the game\'s server, and anyone can join at any time. A server may sleep while nobody plays and wake when a player joins.')
@@ -129,7 +137,7 @@ describe('wasd_multiplayer_setup', () => {
     const dir = await multiplayerProject()
     const definitions = multiplayerToolDefinitions(toolHost(site, dir).host, appSurface().surface)
     const { value, text } = await call(definitions, 'wasd_multiplayer_setup', { mode: 'dedicated' })
-    expect(value).toMatchObject({ project_dir: dir, mode: 'dedicated', max_players: 32, project_changed: true, addon_version: '1.3.0' })
+    expect(value).toMatchObject({ project_dir: dir, mode: 'dedicated', max_players: 32, project_changed: true, addon_version: '1.4.0', voice: 'none' })
     expect(value.addon_files).toBeGreaterThan(5)
     expect(text).toContain('The game is set up for a dedicated server, up to 32 players.')
     expect(text).toContain('Next steps:\n- In the main scene: `if WasdMultiplayer.is_server(): WasdMultiplayer.serve()`')
@@ -148,6 +156,69 @@ describe('wasd_multiplayer_setup', () => {
     expect(await readFile(join(dir, 'project.godot'), 'utf8')).toBe(project)
     expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toContain('mode="player_hosted"\nmax_players=4\n')
     await expect(call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted', max_players: 17 })).rejects.toThrow('max_players must be a whole number from 2 to 16 for player_hosted.')
+  })
+
+  it('sets voice chat up in the configuration, turns on the microphone input, and keeps it until told otherwise', async () => {
+    const site = multiplayerSite()
+    const dir = await multiplayerProject()
+    const definitions = multiplayerToolDefinitions(toolHost(site, dir).host, appSurface().surface)
+    const { value, text } = await call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted', voice: 'proximity', voice_party_radio: true })
+    expect(value).toMatchObject({ mode: 'player_hosted', voice: 'proximity', project_changed: true, desktop_extensions: 'unavailable' })
+    expect(text).toContain('Desktop builds of this game get no voice chat for now, since this WASD Engine has no native extensions to install; Web builds have it.')
+    expect(text).toContain('It has proximity voice chat, which each player turns on in the game, with push-to-talk on V at first.')
+    expect(text).toContain('`await WasdMultiplayer.enable_voice()`')
+    expect(text).toContain('`WasdMultiplayer.set_voice_emitter(peer_id, character)`')
+    expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toContain('version=0\nvoice="proximity"\nvoice_party_radio=true\n')
+    const project = await readFile(join(dir, 'project.godot'), 'utf8')
+    expect(project).toContain('[audio]\n\ndriver/enable_input=true\n')
+
+    // A setup without voice arguments keeps the game's voice chat.
+    const kept = await call(definitions, 'wasd_multiplayer_setup', { mode: 'dedicated' })
+    expect(kept.value).toMatchObject({ mode: 'dedicated', voice: 'proximity', project_changed: false })
+    expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toContain('voice="proximity"\nvoice_party_radio=true\n')
+
+    const party = await call(definitions, 'wasd_multiplayer_setup', { mode: 'dedicated', voice: 'party' })
+    expect(party.text).toContain('`WasdMultiplayer.set_voice_party(peer_id, "red")`')
+
+    const none = await call(definitions, 'wasd_multiplayer_setup', { mode: 'dedicated', voice: 'none' })
+    expect(none.value).toMatchObject({ voice: 'none' })
+    expect(none.text).not.toContain('enable_voice')
+    expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toContain('voice=""\nvoice_party_radio=true\n')
+    // Turning voice off leaves the microphone setting, which the game may use for more.
+    expect(await readFile(join(dir, 'project.godot'), 'utf8')).toBe(project)
+  })
+
+  it('puts the native extensions into a game with voice chat, and says why when it cannot', async () => {
+    const site = multiplayerSite()
+    const dir = await multiplayerProject()
+    await mkdir(join(dir, '.godot'))
+    const extensions = await mkdtemp(join(tmpdir(), 'dsh-wasd-native-'))
+    await mkdir(join(extensions, 'addons', 'wasd_native', 'twovoip', 'lib'), { recursive: true })
+    for (const file of ['twovoip.gdextension', 'webrtc.gdextension', 'twovoip/lib/libtwovoip.macos.template_release.universal.framework']) {
+      await writeFile(join(extensions, 'addons', 'wasd_native', file), file)
+    }
+    const installing = toolHost(site, dir, { nativeExtensions: () => Promise.resolve(extensions) })
+    const definitions = multiplayerToolDefinitions(installing.host, appSurface().surface)
+    const { value } = await call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted', voice: 'lobby' })
+    expect(value).toMatchObject({ voice: 'lobby', desktop_extensions: 'installed' })
+    expect(await readFile(join(dir, 'addons', 'wasd_native', 'twovoip.gdextension'), 'utf8')).toBe('twovoip.gdextension')
+    expect(await readFile(join(dir, '.godot', 'extension_list.cfg'), 'utf8'))
+      .toBe('res://addons/wasd_native/twovoip.gdextension\nres://addons/wasd_native/webrtc.gdextension\n')
+    // A later setup replaces the copy and lists each extension once.
+    await writeFile(join(dir, 'addons', 'wasd_native', 'stale.txt'), 'stale')
+    await call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted' })
+    expect(await readdir(join(dir, 'addons', 'wasd_native'))).not.toContain('stale.txt')
+    expect((await readFile(join(dir, '.godot', 'extension_list.cfg'), 'utf8')).match(/twovoip/gu)).toHaveLength(1)
+
+    const failing = multiplayerToolDefinitions(toolHost(site, dir, {
+      nativeExtensions: () => Promise.reject(new Error('the native extensions archive did not download (HTTP 404)')),
+    }).host, appSurface().surface)
+    const failed = await call(failing, 'wasd_multiplayer_setup', { mode: 'player_hosted' })
+    expect(failed.value).toMatchObject({ desktop_extensions: 'unavailable' })
+    expect(failed.text).toContain('since the native extensions archive did not download (HTTP 404); Web builds have it.')
+    // A game without voice chat gets none, and the result says nothing of them.
+    const silent = await call(failing, 'wasd_multiplayer_setup', { mode: 'player_hosted', voice: 'none' })
+    expect(silent.value).not.toHaveProperty('desktop_extensions')
   })
 
   it('names the backup of the add-on files the game had changed, and keeps the configuration\'s other keys', async () => {
@@ -235,6 +306,24 @@ describe('wasd_multiplayer_test', () => {
       { size: 'xl', player_hours_per_month: 5050, holds_test: true },
     ])
     expect(plans.text).toContain('- Small (small): $5 a month; about 10 players at once and 1,500 player-hours a month; 0.125 cores guaranteed, bursts to 1 core; 256 MB RAM; 150 GB bandwidth a month; 5 GB storage; with this game, bandwidth for about 505 player-hours a month')
+  })
+
+  it('has the players of a game with voice chat talk in turn, and says the traffic includes it', async () => {
+    const site = multiplayerSite()
+    const dir = await multiplayerProject({ config: '[wasd]\nmode="player_hosted"\nvoice="lobby"\n', addon: true })
+    const { host, runs } = toolHost(site, dir, {
+      instances: request => ({
+        projectDir: dir,
+        importIssues: [],
+        instances: request.instances.map((instance, index) => ({
+          name: instance.name, exitCode: 0, timedOut: false, stderr: '',
+          stdout: index === 0 ? stats({ role: 'host', peers: 1, bytes_in: 100_000, bytes_out: 100_000 }) : stats({ role: 'client', peers: 1 }),
+        })),
+      }),
+    })
+    const { text } = await call(multiplayerToolDefinitions(host, appSurface().surface), 'wasd_multiplayer_test', { clients: 1, seconds: 10 })
+    expect(text).toContain('MB of traffic per player-hour, voice chat included, with one player talking at all times.')
+    for (const instance of runs[0]?.instances ?? []) expect(instance.env).toMatchObject({ WASD_TEST_VOICE: '1' })
   })
 
   it('reports a host that printed no results with the first problem it reported', async () => {

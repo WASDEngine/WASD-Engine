@@ -173,25 +173,36 @@ export type TextureFormat = 's3tc_bptc' | 'etc2_astc'
 const PRESETS_FILE = 'export_presets.cfg'
 const PROJECT_FILE = 'project.godot'
 const REQUIRED_FILES = [WEB_EXPORT_ENTRY, 'index.js', 'index.wasm', 'index.pck'] as const
-/** The fields every preset of WASD Engine's sets after its export filter; the include filter adds the files no resource names. */
-const FILTER_FIELDS = [
-  `include_filter="${EXPORT_INCLUDE_FILTER}"`,
-  'exclude_filter=""',
-  'export_path=""',
-  'encryption_include_filters=""',
-  'encryption_exclude_filters=""',
-  'encrypt_pck=false',
-  'encrypt_directory=false',
-  'script_export_mode=2',
-] as const
-/** The fields a game's preset sets after its name and platform. */
-const PRESET_FIELDS = [
-  'runnable=false',
-  'dedicated_server=false',
-  'custom_features=""',
-  'export_filter="all_resources"',
-  ...FILTER_FIELDS,
-] as const
+/**
+ * Files that only desktop builds load: the native extensions that WASD Engine's multiplayer setup puts into games with
+ * voice chat, which hold macOS and Windows libraries alone. Web, server, and mobile exports leave them out, as Godot
+ * refuses to export an extension without a library for the platform.
+ */
+export const DESKTOP_ONLY_FILTER = 'addons/wasd_native/*'
+/**
+ * The fields every preset of WASD Engine's sets after its export filter; the include filter adds the files no resource
+ * names.
+ * @param exclude - the preset's exclude filter.
+ * @returns the fields.
+ */
+function filterFields(exclude: string): readonly string[] {
+  return [
+    `include_filter="${EXPORT_INCLUDE_FILTER}"`,
+    `exclude_filter="${exclude}"`,
+    'export_path=""',
+    'encryption_include_filters=""',
+    'encryption_exclude_filters=""',
+    'encrypt_pck=false',
+    'encrypt_directory=false',
+    'script_export_mode=2',
+  ]
+}
+/** The fields a game's preset sets after its name and platform, but for desktop presets' exclude filter. */
+const GAME_FIELDS = ['runnable=false', 'dedicated_server=false', 'custom_features=""', 'export_filter="all_resources"'] as const
+/** The fields of the Web and mobile presets. */
+const PRESET_FIELDS = [...GAME_FIELDS, ...filterFields(DESKTOP_ONLY_FILTER)] as const
+/** The fields of the desktop presets, which keep the {@link DESKTOP_ONLY_FILTER} files. */
+const DESKTOP_PRESET_FIELDS = [...GAME_FIELDS, ...filterFields('')] as const
 /**
  * The fields the dedicated server preset sets after its name and platform: every resource keeps its data but its
  * visuals are stripped (`customized_files` maps `res://` to `strip`), and Godot adds the `dedicated_server` feature tag.
@@ -204,7 +215,7 @@ const SERVER_PRESET_FIELDS = [
   'customized_files={',
   '"res://": "strip"',
   '}',
-  ...FILTER_FIELDS,
+  ...filterFields(DESKTOP_ONLY_FILTER),
 ] as const
 
 /** Folder, in the plugin's data folder, that holds the restore records of the exports that change project files. */
@@ -533,6 +544,29 @@ export function withWebPreset(original: string | undefined, template: string): s
   ])
 }
 
+/** What a macOS build tells the player when it first asks for the microphone ({@link withDesktopPreset}). */
+export const MICROPHONE_USAGE = 'This game uses the microphone, as for voice chat with other players.'
+
+/**
+ * Whether a `project.godot` text turns on microphone input (`audio/driver/enable_input` in `[audio]`), as games with
+ * voice chat do.
+ * @param project - the file's text.
+ * @returns true when the setting is true.
+ */
+export function usesMicrophone(project: string): boolean {
+  let section = ''
+  for (const line of project.split(/\r?\n/u)) {
+    const header = /^\[([^\]]+)\]\s*$/u.exec(line)
+    if (header !== null) {
+      section = (header[1] as string).trim()
+      continue
+    }
+    const item = /^\s*driver\/enable_input\s*=\s*(\S+)\s*$/u.exec(line)
+    if (section === 'audio' && item !== null) return item[1] === 'true'
+  }
+  return false
+}
+
 /**
  * Add a desktop export preset to an `export_presets.cfg` text, after the project's presets, replacing an earlier
  * preset of the same name.
@@ -542,16 +576,20 @@ export function withWebPreset(original: string | undefined, template: string): s
  * @param name - the game's name, which gives a macOS build its bundle identifier ({@link nameIdentifier}) when
  *   `identifier` is not given.
  * @param identifier - the macOS build's bundle identifier, which the project keeps.
+ * @param microphone - whether the game reads the microphone ({@link usesMicrophone}): a macOS build then names why
+ *   ({@link MICROPHONE_USAGE}), which macOS shows when it asks the player, and carries the audio input entitlement,
+ *   without which macOS refuses it the microphone.
  * @returns the file text for the export.
  */
 export function withDesktopPreset(
   original: string | undefined, platform: GodotDesktopPlatform, template: string, name: string, identifier?: string,
+  microphone = false,
 ): string {
   // The debug template is the release one too: Godot reports a missing debug template while it checks a preset.
   const templates = [`custom_template/debug=${quote(template)}`, `custom_template/release=${quote(template)}`]
   switch (platform) {
     case 'windows':
-      return withPreset(original, DESKTOP_EXPORT_PRESETS.windows, 'Windows Desktop', PRESET_FIELDS, [
+      return withPreset(original, DESKTOP_EXPORT_PRESETS.windows, 'Windows Desktop', DESKTOP_PRESET_FIELDS, [
         ...templates,
         'debug/export_console_wrapper=0',
         'binary_format/embed_pck=true',
@@ -562,7 +600,7 @@ export function withDesktopPreset(
         'application/modify_resources=true',
       ])
     case 'macos':
-      return withPreset(original, DESKTOP_EXPORT_PRESETS.macos, 'macOS', PRESET_FIELDS, [
+      return withPreset(original, DESKTOP_EXPORT_PRESETS.macos, 'macOS', DESKTOP_PRESET_FIELDS, [
         'export/distribution_type=1',
         'binary_format/architecture="universal"',
         ...templates,
@@ -571,6 +609,7 @@ export function withDesktopPreset(
         'application/app_category="Games"',
         'codesign/codesign=1',
         'notarization/notarization=0',
+        ...microphone ? [`privacy/microphone_usage_description=${quote(MICROPHONE_USAGE)}`, 'codesign/entitlements/audio_input=true'] : [],
       ])
     default:
       return assertNever(platform)
@@ -1473,13 +1512,14 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
  * @throws {GodotExportError} when the process ends without writing the ZIP file.
  */
 export async function exportDesktop(options: DesktopExportOptions): Promise<GodotDesktopExport> {
+  const microphone = usesMicrophone(await readFile(join(options.projectDir, PROJECT_FILE), 'utf8'))
   const { entry, bytes, warnings } = await runPackagedExport(options, {
     preset: DESKTOP_EXPORT_PRESETS[options.platform],
     label: PLATFORM_NAMES[options.platform],
     formats: DESKTOP_TEXTURE_FORMATS[options.platform],
     fullScreen: true,
     presets: (original, name, identifier) => withDesktopPreset(
-      original, options.platform, options.template, name ?? desktopFileName(name), identifier,
+      original, options.platform, options.template, name ?? desktopFileName(name), identifier, microphone,
     ),
     ...options.platform === 'macos' ? { identifier: { platform: 'macos', earlierBuild: dir => holdsEntry(dir, '.zip') } as const } : {},
     target: (name) => {

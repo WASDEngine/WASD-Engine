@@ -35,6 +35,17 @@ var count_traffic := true
 var server_fps := 0
 ## Frames per second of a dedicated server while nobody is connected; 0 keeps server_fps.
 var server_idle_fps := 10
+## Voice chat: "" when the game has none, else who hears whom: "lobby" (everyone in the session), "party" (players of
+## the same party), or "proximity" (players within voice_range).
+var voice := ""
+## Proximity range in world units; 0 is 20 in a 3D world and 640 pixels in a 2D one.
+var voice_range := 0.0
+## In proximity mode, players of the same party also hear each other at any distance.
+var voice_party_radio := false
+## Speakers one player hears at once.
+var voice_max_speakers := 4
+## The input action held to talk; "" sends whenever the microphone hears speech (open mic).
+var voice_push_to_talk := "voice_talk"
 
 
 ## Reads every source in order. Later sources override earlier ones.
@@ -71,7 +82,8 @@ func is_site_origin(origin: String) -> bool:
 
 func _load_project_settings() -> void:
 	for key in ["mode", "max_players", "api_origin", "app_origin", "site_origins", "game_id", "version",
-			"count_traffic", "server_fps", "server_idle_fps"]:
+			"count_traffic", "server_fps", "server_idle_fps", "voice", "voice_range", "voice_party_radio",
+			"voice_max_speakers", "voice_push_to_talk"]:
 		var setting: String = "wasd_multiplayer/config/" + key
 		if ProjectSettings.has_setting(setting):
 			_set_value(key, ProjectSettings.get_setting(setting))
@@ -137,6 +149,16 @@ func _set_value(key: String, value: Variant) -> void:
 			server_fps = int(value)
 		"server_idle_fps":
 			server_idle_fps = int(value)
+		"voice":
+			voice = str(value).strip_edges().to_lower()
+		"voice_range":
+			voice_range = float(value)
+		"voice_party_radio":
+			voice_party_radio = bool(value)
+		"voice_max_speakers":
+			voice_max_speakers = int(value)
+		"voice_push_to_talk":
+			voice_push_to_talk = str(value).strip_edges()
 
 
 func _normalize() -> void:
@@ -169,3 +191,10 @@ func _normalize() -> void:
 	version = maxi(version, 0)
 	server_fps = maxi(server_fps, 0)
 	server_idle_fps = maxi(server_idle_fps, 0)
+	if voice in ["none", "off"]:
+		voice = ""
+	if voice != "" and not (voice in ["lobby", "party", "proximity"]):
+		push_warning("WASD Multiplayer: voice \"%s\" is not lobby, party, or proximity; using lobby." % voice)
+		voice = "lobby"
+	voice_range = maxf(voice_range, 0.0)
+	voice_max_speakers = clampi(voice_max_speakers, 1, 16)

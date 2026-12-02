@@ -31,6 +31,7 @@ function releaseSite(options: { readonly refuse?: boolean } = {}) {
   // The multiplayer mode and the add-on version each release upload named.
   const modes: (string | null)[] = []
   const addons: (string | null)[] = []
+  const voices: (string | null)[] = []
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
   const game = () => ({ id: GAME.id, slug: GAME.slug, title: GAME.title, url: GAME.url, latest_version: versions })
   const fetchSite: typeof fetch = async (input, init) => {
@@ -41,12 +42,13 @@ function releaseSite(options: { readonly refuse?: boolean } = {}) {
       if (options.refuse === true) return json(413, { type: 'error', error: { type: 'invalid_request_error', message: 'A release may be at most 2048 MB.' } })
       modes.push(url.searchParams.get('multiplayer'))
       addons.push(url.searchParams.get('multiplayer_addon'))
+      voices.push(url.searchParams.get('voice'))
       versions++
       return json(201, { game: game(), release: { version: versions, url: `${GAME.url}?v=${String(versions)}`, play_url: `${ORIGIN}/game-files/${GAME.id}/${String(versions)}/index.html`, total_bytes: 12 } })
     }
     return await multiplayer.fetch(input, init)
   }
-  return { ...multiplayer, fetch: fetchSite, modes, addons }
+  return { ...multiplayer, fetch: fetchSite, modes, addons, voices }
 }
 
 async function dependencies(fetchSite: typeof fetch, options: { readonly server?: 'fail' | 'none'; readonly web?: 'fail' } = {}) {
@@ -205,6 +207,15 @@ describe('releases of multiplayer games', () => {
     await release('1.2.0')
     expect(site.modes).toEqual(['player_hosted', 'player_hosted', 'player_hosted', 'player_hosted', 'player_hosted', null])
     expect(site.addons).toEqual([null, null, null, null, '10.20.30', null])
+  })
+
+  it('name the voice chat mode of a game that has one, and none for a game without voice or offline', async () => {
+    const site = releaseSite()
+    for (const config of ['[wasd]\nmode="player_hosted"\nvoice="proximity"\n', '[wasd]\nmode="dedicated"\nvoice=""\n', '[wasd]\nmode="player_hosted"\n']) {
+      await releaseGame({ projectDir: await multiplayerProject({ config }) }, (await dependencies(site.fetch)).deps, signal)
+    }
+    await releaseGame({ projectDir: await multiplayerProject() }, (await dependencies(site.fetch)).deps, signal)
+    expect(site.voices).toEqual(['proximity', null, null, null])
   })
 
   it('say in the failure of a later step that the release updated the add-on, which the next release no longer says', async () => {

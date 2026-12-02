@@ -133,6 +133,7 @@ jobs:
           python3 -B -m unittest discover --start-directory wasdengine/blender --pattern 'test_*.py'
           python3 -B -m unittest discover --start-directory wasdengine/web-template --pattern 'test_*.py'
           python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests --pattern 'test_*.py'
+          python3 -B -m unittest discover --start-directory wasdengine/voice-extensions --pattern 'test_*.py'
 
       # The doc-sync gates read only the checked-out commit and its files, so the shallow checkout is enough.
       # The macos-15 runner has 7 GB of memory, where Node's default heap (about a quarter of it) is too small for the
@@ -240,7 +241,8 @@ jobs:
           report="$RUNNER_TEMP/e2e-report.json"
           pnpm exec vitest run --config vitest.e2e.config.ts --reporter=default --reporter=json --outputFile.json="$report" \
             packages/gamedev/godot/tests packages/gamedev/blender/tests packages/gamedev/gimp/tests \
-            packages/gamedev/supercollider/tests packages/gamedev/wasd-plugins/tests/multiplayer-addon.e2e.ts
+            packages/gamedev/supercollider/tests packages/gamedev/wasd-plugins/tests/multiplayer-addon.e2e.ts \
+            packages/gamedev/wasd-plugins/tests/multiplayer-voice.e2e.ts
           node --input-type=module -e '
             import { readFileSync } from "node:fs"
             const { testResults } = JSON.parse(readFileSync(process.argv[1], "utf8"))

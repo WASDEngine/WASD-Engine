@@ -3,23 +3,26 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/wasd-plugins/addon/wasd_multiplayer/README.md
 /wasd-multiplayer:
-  en: 912626195068c680
-  zh: 2fd20e14faab3087
+  en: 441afa3c4e7a80ac
+  zh: 092d94c10ca0b27a
 /wasd-multiplayer/modes:
-  en: 4afaca1328258940
-  zh: 2dc1ad8e23b501d9
+  en: c162eda9887f6a52
+  zh: a88ebbbaf33d097a
 /wasd-multiplayer/use-it:
   en: 606c502f61477efa
   zh: 45b657fe59b3dde8
 /wasd-multiplayer/api:
-  en: 12c73dc421061e55
-  zh: e51ced5d300f84e1
+  en: 49b1bd3bfcd41a3f
+  zh: d7065a8510cd7948
+/wasd-multiplayer/voice-chat:
+  en: 385fd1c29a896ed5
+  zh: 2e3efa382d120e18
 /wasd-multiplayer/configuration:
-  en: 7799e7c3d9b5f117
-  zh: 70390c0847c253e6
+  en: fb4e31c022876117
+  zh: 6bea39f6b09c077e
 /wasd-multiplayer/test-runs:
-  en: 22df9e2f7d72f23a
-  zh: e1ff0e2d34c94a35
+  en: 3068b162d51668ff
+  zh: a21e39d025427e58
 /wasd-multiplayer/known-limitations:
-  en: 6f3aef2db64e4fcd
-  zh: f9e16bb21e0dfd13
+  en: 0cd718c7a0bac117
+  zh: 9795ad3463fa2dbb

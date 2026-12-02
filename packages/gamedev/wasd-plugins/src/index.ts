@@ -56,6 +56,7 @@ import {
 } from './multiplayer-tools.ts'
 import { GameLibrary } from './library.ts'
 import { startDetached, systemUnpack } from './library-process.ts'
+import { nativeExtensionsFolder } from './native-extensions.ts'
 import { encodePreview, savePreview } from './preview.ts'
 import { accountKey, linkedGame, projectView } from './game-link.ts'
 import { DESKTOP_BUILD_DIR, releaseGame, STATE_DIR, WEB_BUILD_DIR, WEB_CHECK_SCREENSHOT } from './release.ts'
@@ -176,6 +177,16 @@ export interface Config {
   serversPath: string
   /** How long a confirmation page a multiplayer tool opens waits for a window to take it, in milliseconds. */
   linkClaimTimeoutMs: number
+  /**
+   * The archive of the native extensions that the multiplayer setup puts into games with voice chat
+   * (`wasdengine/voice-extensions/`), as the `wasd-native-<version>` release's `manifest.json` names it, with its SHA-256;
+   * empty while no release is pinned.
+   */
+  voiceExtensionsArchiveUrl: string
+  /** The SHA-256 of `voiceExtensionsArchiveUrl`; the setup refuses an archive with another. */
+  voiceExtensionsSha256: string
+  /** A folder holding `addons/wasd_native/` as `package.py` writes it, which wins over the archive, as for a local build. */
+  voiceExtensionsPath: string
 }
 
 /** The answer of the library's requests where the plugin keeps no library. */
@@ -262,6 +273,9 @@ export default class WasdPlugins extends TypertRemoteService {
     builtinModelProviders: z.array(z.string().min(1)).default(['deepseek-account', 'deepseek-official']),
     serversPath: z.string().pattern(/^\/[A-Za-z0-9/_-]*$/u).default('/account/servers'),
     linkClaimTimeoutMs: z.natural().min(1).default(5000),
+    voiceExtensionsArchiveUrl: z.string().default(''),
+    voiceExtensionsSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default(''),
+    voiceExtensionsPath: z.string().default(''),
   })
 
   private readonly lifetime = new AbortController()
@@ -510,6 +524,13 @@ export default class WasdPlugins extends TypertRemoteService {
         runInstances: (request, signal) => scope.godot.runInstances(request, signal),
         addonSource: ADDON_SOURCE,
         exclusive: (projectDir, signal, change) => this.projects.run(projectDir, signal, change),
+        nativeExtensions: signal => nativeExtensionsFolder(
+          { path: config.voiceExtensionsPath, archiveUrl: config.voiceExtensionsArchiveUrl, sha256: config.voiceExtensionsSha256 },
+          join(config.dataRoot, 'native-extensions'),
+          (input, init) => fetch(input, init),
+          systemUnpack(process.platform),
+          signal,
+        ),
       }
       const surface = sessionSurface(ctx, this.linkQueue)
       for (const definition of multiplayerToolDefinitions(multiplayerHost, surface)) scope.tools.register(definition)

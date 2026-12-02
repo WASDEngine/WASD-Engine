@@ -69,6 +69,7 @@ import { readDesktopRuntime } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
 import { registerWasdengineGameLayers } from './wasdengine-game-layer.ts'
 import { guestLinkSource, registerWasdengineLinks, SYSTEM_LINK, WasdLinkInbox } from './wasdengine-links.ts'
+import { askPlayMicrophone, PLAY_STORAGE, PlayMicrophone, systemMicrophoneAccess } from './wasdengine-play-microphone.ts'
 import { WASD_LINKS_IPC } from './wasdengine-links-names.ts'
 import { runWebCheckMode, webCheckCommand, webCheckRequest } from './wasdengine-web-check.ts'
 import { WasdengineUpdateDownloads } from './wasdengine-update-downloads.ts'
@@ -500,7 +501,9 @@ async function main(): Promise<void> {
   const applicationUrl = `${SCHEME}://app/`
   let hostUrl: string | undefined
   let hostCookie: string | undefined
-  const browserGuests = new DesktopBrowserGuests(() => hostUrl, (url, link) => wasdLinks.deliver(url, guestLinkSource(link)))
+  const playMicrophone = new PlayMicrophone((origin, contents) => askPlayMicrophone(origin, contents, locale.id), systemMicrophoneAccess)
+  const browserGuests = new DesktopBrowserGuests(() => hostUrl, (url, link) => wasdLinks.deliver(url, guestLinkSource(link)),
+    (browserSession, workspace) => { if (workspace === PLAY_STORAGE) playMicrophone.install(browserSession) })
   let injections: readonly unknown[] = []
   let welcomeBackend: DesktopWelcomeBackend | undefined
   let reportedLaunch = false

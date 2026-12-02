@@ -53,6 +53,12 @@ export interface MultiplayerToolHost {
    * @returns the change's result.
    */
   readonly exclusive?: <T>(projectDir: string, signal: AbortSignal, change: () => Promise<T>) => Promise<T>
+  /**
+   * The folder holding `addons/wasd_native/`, the native extensions that the setup puts into games with voice chat, or
+   * undefined when this WASD Engine has none to give; it may download them first. Absent, games get none.
+   * @param signal - cancellation.
+   */
+  readonly nativeExtensions?: (signal: AbortSignal) => Promise<string | undefined>
 }
 
 /** How one surface asks the user and shows a confirmation page. */
@@ -98,10 +104,11 @@ When the user wants multiplayer:
 2. State the monthly price and what it includes before suggesting a server; when wasd_server_plans lists free servers of a size left for the account, a server of that size is free while one is left when the user confirms, so say that instead.
 3. Let the user choose the size from wasd_server_plans; never pick one for them. wasd_server_create and wasd_server_change only open a page where the user confirms on the WASD Engine site; nothing is charged before that.
 4. Explain that the owner gets emails at 70%, 90%, and 100% of a server's monthly bandwidth, and that at 100% the server stops until its next billing month; suggest a smaller size when a server is mostly idle.
-5. When the world must keep going while nobody plays, tell the user to turn on Always on for the server on the WASD Engine site; only the sizes wasd_server_plans names offer it.`
+5. When the world must keep going while nobody plays, tell the user to turn on Always on for the server on the WASD Engine site; only the sizes wasd_server_plans names offer it.
+6. When the user wants voice chat, or asks what multiplayer can do, show the three voice modes from wasd_multiplayer_guide (lobby: everyone hears everyone; party: only teammates; proximity: nearby players, optionally with a team radio) and ask which one fits their game; never pick one for them. Then pass it to wasd_multiplayer_setup's voice.`
 
 /** The multiplayer part of the `wasd` provider's MCP instructions. */
-export const MULTIPLAYER_MCP_INSTRUCTIONS = 'Multiplayer: a game goes online player-hosted, free, where one player\'s browser hosts and friends join with a code, or on a dedicated server that WASD Engine runs for a monthly price by size; players sign in with a WASD Engine account in both. Call wasd_multiplayer_guide first and show your user the comparison with its costs before wasd_multiplayer_setup. State the monthly price and what it includes before suggesting a server, or that it is free while one is left when your user confirms, if wasd_server_plans lists free servers of that size left for your user\'s account, and let your user choose the size from wasd_server_plans; never pick one. wasd_server_create and wasd_server_change return a page where your user confirms on the WASD Engine site, and nothing is charged before that: give them the page. Explain that the owner gets emails at 70%, 90%, and 100% of a server\'s monthly bandwidth and that at 100% the server stops until its next billing month. Pass confirm: true to wasd_server_manage restore only after your user agreed to replace the world.'
+export const MULTIPLAYER_MCP_INSTRUCTIONS = 'Multiplayer: a game goes online player-hosted, free, where one player\'s browser hosts and friends join with a code, or on a dedicated server that WASD Engine runs for a monthly price by size; players sign in with a WASD Engine account in both. Call wasd_multiplayer_guide first and show your user the comparison with its costs before wasd_multiplayer_setup. State the monthly price and what it includes before suggesting a server, or that it is free while one is left when your user confirms, if wasd_server_plans lists free servers of that size left for your user\'s account, and let your user choose the size from wasd_server_plans; never pick one. wasd_server_create and wasd_server_change return a page where your user confirms on the WASD Engine site, and nothing is charged before that: give them the page. Explain that the owner gets emails at 70%, 90%, and 100% of a server\'s monthly bandwidth and that at 100% the server stops until its next billing month. Pass confirm: true to wasd_server_manage restore only after your user agreed to replace the world. For voice chat, show your user the guide\'s three voice modes, lobby, party, and proximity, and pass the one they choose to wasd_multiplayer_setup\'s voice; never pick one for them.'
 
 /** Description of the `project` parameter for agents connected through WASD Engine's MCP server. */
 const MCP_PROJECT = 'Absolute path of the folder that holds project.godot.'

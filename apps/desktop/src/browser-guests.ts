@@ -23,9 +23,12 @@ export class DesktopBrowserGuests {
    * @param hostUrl - current authenticated DSH Host, which guests cannot request.
    * @param appLink - WASD Engine: takes a link of the app's own URL scheme that a guest navigates to or opens, with
    *   which guest and frame asked for it, and answers whether it took it; the guest then stays where it is.
+   * @param configureStorage - WASD Engine: adjusts a storage identity's new session after the fixed isolation policy,
+   *   as the Play page's session lets its games ask for the microphone.
    */
   constructor(private readonly hostUrl: () => string | undefined,
-    private readonly appLink: (url: string, link: DesktopGuestLink) => boolean = () => false) {}
+    private readonly appLink: (url: string, link: DesktopGuestLink) => boolean = () => false,
+    private readonly configureStorage: (browserSession: Session, workspace: string) => void = () => {}) {}
 
   /**
    * Reserve one guest in a workspace's process-lifetime partition.
@@ -40,7 +43,9 @@ export class DesktopBrowserGuests {
     let partition = this.partitions.get(workspace)
     if (partition === undefined) {
       partition = `dsh-sidebar-browser-${randomUUID()}`
-      this.configureSession(session.fromPartition(partition))
+      const browserSession = session.fromPartition(partition)
+      this.configureSession(browserSession)
+      this.configureStorage(browserSession, workspace)
       this.partitions.set(workspace, partition)
     }
     const lease = randomUUID() as DesktopBrowserLeaseId

@@ -10,7 +10,7 @@ import {
   exportMobile, exportWarnings, exportWeb, FEATURE_SCAN_BYTES, GodotExportError, LARGE_PACK_BYTES, MOBILE_EXPORT_PRESETS, packNotes,
   pendingExportRestores, replayExportRestore, textureImports, WASD_SPLASH_IMAGES, wasdSplash, WEB_EXPORT_PRESET, WEB_RENDERER_NOTE,
   WEB_SPLASH_FILE, webFeatureNotes, webNotes, withDesktopPreset, withExportFullScreen, withExportSplash, withMobilePreset, withoutPreset,
-  withTextureImports, withWebPreset, type WebExportOptions,
+  withTextureImports, withWebPreset, MICROPHONE_USAGE, usesMicrophone, withServerPreset, DESKTOP_ONLY_FILTER, type WebExportOptions,
 } from '../src/export.ts'
 import { storedAppIdentifier, withAppIdentifier, type AppIdentifierPlatform } from '../src/identifiers.ts'
 import { IOS_SPLASH_SETTING_WARNING, UNSET_TEAM_ID } from '../src/ios.ts'
@@ -507,6 +507,29 @@ describe('withDesktopPreset', () => {
     expect(text).toContain('application/bundle_identifier="com.wasdengine.game.tiny-farm"')
     expect(text).toContain('codesign/codesign=1')
     expect(text).toContain('notarization/notarization=0')
+    expect(text).not.toContain('microphone')
+  })
+
+  it('keeps the native extensions in desktop builds alone', () => {
+    const exclude = `exclude_filter="${DESKTOP_ONLY_FILTER}"`
+    expect(DESKTOP_ONLY_FILTER).toBe('addons/wasd_native/*')
+    for (const platform of ['windows', 'macos'] as const) expect(withDesktopPreset(undefined, platform, '/t', 'Game')).toContain('exclude_filter=""')
+    expect(withWebPreset(undefined, '/t.zip')).toContain(exclude)
+    expect(withServerPreset(undefined, '/t.x86_64')).toContain(exclude)
+    expect(withMobilePreset(undefined, '/t.apk', { platform: 'android', packageName: 'com.example.game', versionCode: 1 })).toContain(exclude)
+  })
+
+  it('names the microphone and its entitlement in a Mac app of a game that reads it, such as one with voice chat', () => {
+    const mac = withDesktopPreset(undefined, 'macos', '/t/macos.zip', 'Tiny Farm', undefined, true)
+    expect(mac).toContain(`privacy/microphone_usage_description="${MICROPHONE_USAGE}"`)
+    expect(mac).toContain('codesign/entitlements/audio_input=true')
+    // Windows asks the player itself and needs nothing in the build.
+    expect(withDesktopPreset(undefined, 'windows', '/w.exe', 'Tiny Farm', undefined, true)).not.toContain('microphone')
+    expect(usesMicrophone('[application]\n\nconfig/name="A"\n\n[audio]\n\ndriver/enable_input=true\n')).toBe(true)
+    expect(usesMicrophone('[audio]\n\ndriver/enable_input=false\n')).toBe(false)
+    // The same key in another section is not the setting.
+    expect(usesMicrophone('[other]\n\ndriver/enable_input=true\n')).toBe(false)
+    expect(usesMicrophone('[application]\n\nconfig/name="A"\n')).toBe(false)
   })
 
   it('replaces an earlier preset of its own name only', () => {

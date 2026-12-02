@@ -1,6 +1,6 @@
 ---
 name: multiplayer
-description: Add online multiplayer to a Godot game with WASD Engine. Load before choosing between free player-hosted lobbies and paid WASD dedicated servers, before writing networking code, and before creating, resizing, deploying, or deleting a WASD game server.
+description: Add online multiplayer to a Godot game with WASD Engine. Load before choosing between free player-hosted lobbies and paid WASD dedicated servers, before writing networking code, before adding voice chat, and before creating, resizing, deploying, or deleting a WASD game server.
 ---
 
 # Online multiplayer with WASD
@@ -35,6 +35,13 @@ Write host-authoritative Godot multiplayer. Peer 1 (the lobby host or the dedica
 - One project builds the client and the server. Branch on `WasdMultiplayer.is_server()`: the server skips cameras, UI, audio, and effects, calls `serve()`, saves the world under `user://` every few minutes and on `server_stopping` (a save that awaits calls `WasdMultiplayer.delay_stop()` first and `WasdMultiplayer.stop_ready()` when done), and keys saved player data by `player.id`, which stays the same for a player across devices.
 - Handle `lobby_closed` (the host left, or `dropped`: the host could not connect to this player, who may join again) and `connection_failed` by returning to the menu, show the result's `message` when a join fails, and show `server_warning` messages as a banner.
 - Offer `kick(peer_id)` only for removing a player for good: a kicked account can never join that lobby again.
+
+## Voice chat
+
+Voice travels over the game's own connections through peer 1, which forwards it without decoding it: free player-hosted, about 20 MB of a server's bandwidth per player-hour while someone talks.
+
+1. Never pick the voice mode yourself. Show the three modes from `wasd_multiplayer_guide`, lobby (everyone hears everyone), party (only teammates), and proximity (nearby players, optionally with a party radio), and ask which fits the game.
+2. Run `wasd_multiplayer_setup` with `voice` and `voice_party_radio`, then follow its next steps: a voice switch that calls `enable_voice()` from a button press, push-to-talk on V, a mute per player, and the parties or emitters that party and proximity modes need. Suggest headphones with an open microphone.
 
 ## Keep it fast and within bandwidth
 
