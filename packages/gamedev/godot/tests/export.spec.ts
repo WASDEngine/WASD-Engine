@@ -6,11 +6,11 @@ import { join, parse } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  androidVersionCode, customBootSplash, DESKTOP_EXPORT_PRESETS, desktopFileName, EXPORT_SPLASH_PATH, exportDesktop,
+  androidVersionCode, customBootSplash, customWindow, DESKTOP_EXPORT_PRESETS, desktopFileName, EXPORT_SPLASH_PATH, exportDesktop,
   exportMobile, exportWarnings, exportWeb, FEATURE_SCAN_BYTES, GodotExportError, LARGE_PACK_BYTES, MOBILE_EXPORT_PRESETS, packNotes,
   pendingExportRestores, replayExportRestore, textureImports, WASD_SPLASH_IMAGES, wasdSplash, WEB_EXPORT_PRESET, WEB_RENDERER_NOTE,
-  WEB_SPLASH_FILE, webFeatureNotes, webNotes, withDesktopPreset, withExportSplash, withMobilePreset, withoutPreset, withTextureImports,
-  withWebPreset, type WebExportOptions,
+  WEB_SPLASH_FILE, webFeatureNotes, webNotes, withDesktopPreset, withExportFullScreen, withExportSplash, withMobilePreset, withoutPreset,
+  withTextureImports, withWebPreset, type WebExportOptions,
 } from '../src/export.ts'
 import { storedAppIdentifier, withAppIdentifier, type AppIdentifierPlatform } from '../src/identifiers.ts'
 import { IOS_SPLASH_SETTING_WARNING, UNSET_TEAM_ID } from '../src/ios.ts'
@@ -36,6 +36,8 @@ const SPLASH = { dark: readFileSync(fileURLToPath(WASD_SPLASH_IMAGES.dark)), lig
 /** The real path of {@link EXPORT_SPLASH_PATH} in a project. */
 const splashFile = (project: string): string => join(project, '.godot', 'wasd_engine_splash.png')
 const exists = (path: string): Promise<boolean> => access(path).then(() => true, () => false)
+/** The line that makes exported builds, and only them, open full screen: Godot's `WINDOW_MODE_FULLSCREEN` for the `template` feature. */
+const FULL_SCREEN = 'window/size/mode.template=3'
 
 /** What the fake recorded as an export started: the preset, the presets and `project.godot` it saw, and the boot splash's size. */
 type ExportEntry = {
@@ -165,6 +167,45 @@ describe('withExportSplash', () => {
     // The export's own image is no image of the project's: a line an interrupted export left still gets the splash.
     expect(customBootSplash(text)).toBe(false)
     expect(wasdSplash(text)).toBe('dark')
+  })
+})
+
+describe('customWindow', () => {
+  it('finds the window mode a project sets, feature overrides included, as Godot reads the setting\'s name', () => {
+    expect(customWindow('[display]\n\nwindow/size/viewport_width=1280\nwindow/size/mode=2\n')).toBe(true)
+    expect(customWindow('[display]\r\nwindow/size/mode.windows=0\r\n')).toBe(true)
+    expect(customWindow('config_version=5\ndisplay/window/size/mode=0\n')).toBe(true)
+    expect(customWindow('[display/window]\n"size/mode" = 4\n')).toBe(true)
+  })
+
+  it('finds a window that full screen would undo: borderless, transparent, or always on top', () => {
+    expect(customWindow('[display]\nwindow/size/borderless=true\n')).toBe(true)
+    expect(customWindow('[display]\nwindow/per_pixel_transparency/allowed=true\nwindow/size/transparent=true\n')).toBe(true)
+    expect(customWindow('[display]\nwindow/size/always_on_top.macos = true\n')).toBe(true)
+    expect(customWindow('[display]\nwindow/size/borderless=false\nwindow/size/transparent=false\nwindow/size/always_on_top=false\n')).toBe(false)
+  })
+
+  it('ignores the other window settings, other sections, and comments', () => {
+    expect(customWindow('[display]\nwindow/size/viewport_width=1280\nwindow/stretch/mode="canvas_items"\nwindow/size/mode_x=1\nwindow/size/resizable=false\n')).toBe(false)
+    expect(customWindow('[rendering]\nwindow/size/mode=3\nwindow/size/transparent=true\n')).toBe(false)
+    expect(customWindow('[display]\n;window/size/mode=0\n')).toBe(false)
+  })
+})
+
+describe('withExportFullScreen', () => {
+  const project = 'config_version=5\n\n[application]\n\nconfig/name="x"\n\n[display]\n\nwindow/size/viewport_width=1280\n\n[rendering]\n\nx=1\n'
+
+  it('names full screen for exported builds after the display section\'s own lines, and removes it again', () => {
+    const named = withExportFullScreen(project, true)
+    expect(named).toBe(project.replace('viewport_width=1280\n', `viewport_width=1280\n${FULL_SCREEN}\n`))
+    expect(customWindow(named)).toBe(true)
+    expect(withExportFullScreen(named, true)).toBe(named)
+    expect(withExportFullScreen(named, false)).toBe(project)
+  })
+
+  it('adds a display section to a project without one, keeping its line endings', () => {
+    expect(withExportFullScreen('config_version=5\r\n\r\n[application]\r\n\r\nconfig/name="x"\r\n', true))
+      .toBe(`config_version=5\r\n\r\n[application]\r\n\r\nconfig/name="x"\r\n\r\n[display]\r\n\r\n${FULL_SCREEN}\r\n`)
   })
 })
 
@@ -562,6 +603,7 @@ posix('exportDesktop', () => {
     expect(during.presets).toContain(DESKTOP_EXPORT_PRESETS.macos)
     expect(textureImports(during.project)).toEqual({ s3tc_bptc: 'true', etc2_astc: 'true' })
     expect(during.project).toContain(`boot_splash/image="${EXPORT_SPLASH_PATH}"`)
+    expect(during.project).toContain(`[display]\n\n${FULL_SCREEN}\n`)
     expect(during.splash).toEqual(SPLASH.dark)
     expect(await pendingExportRestores(restoreDir)).toEqual([project])
     expect(await replayExportRestore(restoreDir, project)).toBe(true)
@@ -604,10 +646,13 @@ posix('exportDesktop', () => {
     expect(exportEntry.presets.match(/name="WASD Engine Windows"/gu)).toHaveLength(1)
     expect(exportEntry.presets).toContain('[preset.0]\n\nname="Web"')
     expect(exportEntry.project.match(/boot_splash\/image=/gu)).toHaveLength(1)
+    expect(exportEntry.project).toContain(`window/size/viewport_width=640\n${FULL_SCREEN}\n`)
+    expect(exportEntry.project.match(/window\/size\/mode/gu)).toHaveLength(1)
     expect(await readFile(join(project, 'export_presets.cfg'), 'utf8')).toBe('[preset.0]\n\nname="Web"\nplatform="Web"\n')
     const after = await readFile(join(project, 'project.godot'), 'utf8')
     expect(after).toContain('window/size/viewport_width=640')
     expect(after).not.toContain(EXPORT_SPLASH_PATH)
+    expect(after).not.toContain('window/size/mode')
     expect(textureImports(after)).toEqual(textureImports(settings))
     expect(await exists(splashFile(project))).toBe(false)
     expect(await readdir(restoreDir)).toEqual([])
@@ -635,6 +680,9 @@ posix('exportDesktop', () => {
     expect(exportEntry.project).toContain(`boot_splash/image="${EXPORT_SPLASH_PATH}"`)
     expect(exportEntry.splashBytes).toBe(SPLASH.dark.length)
     expect(await exists(splashFile(project))).toBe(false)
+    // The build opens full screen: the project, which sets no window mode, named it for the export alone.
+    expect(customWindow(settings)).toBe(false)
+    expect(exportEntry.project).toContain(`[display]\n\n${FULL_SCREEN}\n`)
     const argv = (log[0] as { argv: string[] }).argv
     expect(argv.slice(0, 5)).toEqual(['--headless', '--path', project, '--export-release', DESKTOP_EXPORT_PRESETS.macos])
     expect(argv[5]).toBe(join(outputDir, 'Fake game.zip'))
@@ -664,17 +712,34 @@ posix('exportDesktop', () => {
     const after = await readFile(join(project, 'project.godot'), 'utf8')
     expect(after).toContain('window/size/viewport_width=640')
     expect(after).not.toContain(EXPORT_SPLASH_PATH)
+    expect(after).not.toContain('window/size/mode')
     expect(textureImports(after)).toEqual({ s3tc_bptc: 'false' })
     const exportEntry = (await fakeLog(project)).find(entry => entry.preset !== undefined) as { project: string }
     expect(textureImports(exportEntry.project)).toEqual({ s3tc_bptc: 'true' })
     expect(exportEntry.project).toContain(`boot_splash/image="${EXPORT_SPLASH_PATH}"`)
+    expect(exportEntry.project).toContain(FULL_SCREEN)
   })
 
-  it('leaves project.godot untouched when it already imports what the platform needs and names its own boot splash', async () => {
+  it('keeps a window mode line of the project\'s own, the export\'s line included, also when project.godot changes during the export', async () => {
+    const { project, run } = await prepareDesktop('windows', { export: { files: { 'Fake game.zip': 'zip' }, appendProject: '\n[display]\n\nwindow/size/viewport_width=640\n' } }, async (dir) => {
+      const text = await readFile(join(dir, 'project.godot'), 'utf8')
+      await writeFile(join(dir, 'project.godot'), `${text}\n[display]\n\n${FULL_SCREEN}\n`)
+    })
+    await run()
+    const exportEntry = (await fakeLog(project)).find(entry => entry.preset !== undefined) as ExportEntry
+    expect(exportEntry.project.match(/window\/size\/mode/gu)).toHaveLength(1)
+    const after = await readFile(join(project, 'project.godot'), 'utf8')
+    expect(after).toContain(`[display]\n\n${FULL_SCREEN}\n`)
+    expect(after).toContain('window/size/viewport_width=640')
+    expect(after).not.toContain(EXPORT_SPLASH_PATH)
+  })
+
+  it('leaves project.godot untouched when it already imports what the platform needs and names its own boot splash and window mode', async () => {
     const { project, run } = await prepareDesktop('windows', { export: { files: { 'Fake game.zip': 'zip' } } }, async (dir) => {
       await setApplication(dir, 'boot_splash/image="res://studio.png"')
       const text = await readFile(join(dir, 'project.godot'), 'utf8')
-      await writeFile(join(dir, 'project.godot'), `${text}\n[rendering]\n\ntextures/vram_compression/import_s3tc_bptc=true\n`)
+      // A game that asks for a window keeps it.
+      await writeFile(join(dir, 'project.godot'), `${text}\n[display]\n\nwindow/size/mode=0\n\n[rendering]\n\ntextures/vram_compression/import_s3tc_bptc=true\n`)
       await writeFile(join(dir, 'studio.png'), 'studio')
     })
     const settings = await readFile(join(project, 'project.godot'), 'utf8')
@@ -774,9 +839,11 @@ posix('exportMobile', () => {
     expect(exportEntry.env).toMatchObject(ANDROID_ENV)
     expect(exportEntry.presets).toContain(`package/unique_name="${identifier}"`)
     expect(exportEntry.presets).toContain('version/code=29913120')
-    // Godot exports for Android only with ETC2/ASTC imported, and the build shows WASD Engine's boot splash.
+    // Godot exports for Android only with ETC2/ASTC imported, and the build shows WASD Engine's boot splash. Its window
+    // mode stays the project's: the preset makes the app immersive.
     expect(textureImports(exportEntry.project)).toEqual({ etc2_astc: 'true' })
     expect(exportEntry.splashBytes).toBe(SPLASH.dark.length)
+    expect(exportEntry.project).not.toContain('window/size/mode')
     expect((log[0] as { argv: string[] }).argv.slice(3, 6)).toEqual(['--export-release', MOBILE_EXPORT_PRESETS.android, join(outputDir, 'Fake game.apk')])
     expect(await exists(join(project, 'export_presets.cfg'))).toBe(false)
   })

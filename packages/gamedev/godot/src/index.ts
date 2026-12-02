@@ -716,10 +716,11 @@ export default class GodotController extends TypertRemoteService {
   /**
    * Export a project for one desktop platform with the built-in runtime: one ZIP file named after the game, holding the
    * 64-bit x86 Windows executable with the game's pack embedded, or the universal macOS application bundle signed ad
-   * hoc. The first export for a platform downloads its template, about 38 MB for Windows and 123 MB for macOS. While
-   * the export runs, the project imports the VRAM compression formats the platform needs. The export, which imports the
-   * project, waits until the project's import steps and checks in this Host have ended. For other plugins on the Host;
-   * the Game tab does not call it.
+   * hoc. The build opens full screen unless the project sets `display/window/size/mode` or makes the window borderless,
+   * transparent, or always on top. The first export for a platform downloads its template, about 38 MB for Windows and
+   * 123 MB for macOS. While the export runs, the project imports the VRAM compression formats the platform needs. The
+   * export, which imports the project, waits until the project's import steps and checks in this Host have ended. For
+   * other plugins on the Host; the Game tab does not call it.
    * @param request - absolute project folder, platform, and output folder.
    * @param signal - cancellation; it stops the export process.
    * @returns the exported ZIP file.

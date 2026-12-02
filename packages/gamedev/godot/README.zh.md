@@ -356,6 +356,8 @@ Web 模板是 WASD Engine 构建的 Godot 单线程 Web 发布模板，修复了
 
 桌面版构建在启动时根据 `application/boot_splash/image` 指定的图片绘制启动画面，项目未指定时显示 Godot 的标志。因此，对于没有自己图片且开启了 `application/boot_splash/show_image` 的项目，导出会把 WASD Engine 的标志（即 Web 导出会为该启动画面颜色选择的图片）复制到 `res://.godot/wasd_engine_splash.png`，即 Godot 自己的文件夹中，编辑器既不导入也不列出其中的文件；并在运行期间于 `project.godot` 中、项目已有的任何图片行之后写入该路径，使 Godot 最后读取它并打包这张图片。之后导出会删除这张图片和这一行；即使 `project.godot` 在导出期间被修改，也只删除它们。如果应用在桌面版导出期间退出，下次启动或导出会按路径找到这一行并删除它们。
 
+桌面版构建以全屏打开，除非项目自己描述了主窗口：设置了窗口的模式 `display/window/size/mode`，或像桌面宠物和悬浮层那样把 `display/window/size/borderless`、`transparent` 或 `always_on_top` 设为 `true`，让窗口无边框、透明或置顶，每项也可以是特性标签覆盖，例如 `display/window/size/mode.windows`；应在窗口中打开的游戏在 `[display]` 下设置 `window/size/mode=0`。对于其他项目，导出会在运行期间于 `project.godot` 的 `[display]` 末尾加入 `window/size/mode.template=3`：这是 Godot 的全屏模式，即覆盖整个屏幕、不改变显示器分辨率的无边框窗口，并写成 `template` 特性标签的覆盖。只有导出模板带有该特性标签，游戏在 WASD Engine 中运行时使用的编辑器运行时没有，因此这些运行即使在导出期间也保持窗口。之后导出会删除这一行；即使 `project.godot` 在导出期间被修改，也只删除这一行。恢复记录会写明导出是否加入了这一行，因此应用在桌面版导出期间退出时，下次启动或导出会删除它，而项目自己写的同样内容的一行会保留。
+
 每个平台的第一次导出会像 Web 导出下载自己的模板一样下载其模板：`windowsTemplateEntry` 约 38 MB，以 `templates/<sha256>.exe` 发布；`macosTemplateEntry` 约 123 MB，以 `templates/<sha256>.zip` 发布。
 
 <a id="mobile-export"></a>

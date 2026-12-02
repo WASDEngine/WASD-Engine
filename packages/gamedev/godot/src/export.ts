@@ -17,6 +17,9 @@
  * the 64-bit x86 executable with the pack embedded, so the game is one `.exe` file; for macOS, a universal `.app`
  * bundle for Intel and Apple silicon, signed ad hoc, since an Apple silicon Mac runs no unsigned code. Neither build
  * carries a publisher's signature, so Windows SmartScreen and macOS Gatekeeper ask before a downloaded copy first runs.
+ * A desktop build opens full screen unless the project describes its main window itself ({@link customWindow}): for its
+ * run, the export names full screen in `project.godot` for export templates only, so runs of the project in WASD
+ * Engine keep their window ({@link withExportFullScreen}).
  *
  * A mobile export (`WASD Engine Android`, `WASD Engine iOS`) builds for phones and tablets. For Android, it writes one
  * APK file named after the game for 64-bit ARM devices, signed with the key the caller names through the environment of
@@ -123,6 +126,13 @@ export const EXPORT_SPLASH_PATH = 'res://.godot/wasd_engine_splash.png'
 
 /** The `[application]` line that names {@link EXPORT_SPLASH_PATH} as the boot splash image. */
 const EXPORT_SPLASH_LINE = `boot_splash/image="${EXPORT_SPLASH_PATH}"`
+
+/**
+ * The `[display]` line that names full screen as the window mode of a desktop build: Godot's `WINDOW_MODE_FULLSCREEN`
+ * (3), a borderless window that covers the screen without changing its resolution, as an override for the `template`
+ * feature, which only export templates have, so the editor runtime that runs the project in WASD Engine ignores it.
+ */
+const EXPORT_FULL_SCREEN_LINE = 'window/size/mode.template=3'
 
 /**
  * Relative luminance below which a splash color is dark: the light wordmark (#F4F5F7) contrasts more with a darker
@@ -335,6 +345,63 @@ export function wasdSplash(projectText: string): SplashTone | undefined {
 }
 
 /**
+ * Whether a project describes its main window itself, which its desktop builds then keep instead of opening full
+ * screen: it sets the window's mode, or makes the window borderless, transparent, or always on top, as a desktop pet or
+ * an overlay does, which full screen would undo.
+ * @param projectText - `project.godot` text.
+ * @returns true when it sets `display/window/size/mode`, or sets `display/window/size/borderless`, `transparent`, or
+ *   `always_on_top` to `true`, each also as a feature override such as `display/window/size/mode.windows`, under
+ *   `[display]` or as Godot reads the setting's name from any other section.
+ */
+export function customWindow(projectText: string): boolean {
+  let section = ''
+  for (const line of projectText.split(/\r?\n/u)) {
+    const header = /^\[([^\]]+)\]\s*$/u.exec(line)
+    if (header !== null) {
+      section = header[1] as string
+      continue
+    }
+    // Godot skips spaces around a key and reads a quoted one, and prefixes the section's name to it.
+    const setting = /^\s*"?([^\s"=]+)"?\s*=(.*)$/u.exec(line)
+    if (setting === null) continue
+    const name = section === '' ? setting[1] as string : `${section}/${setting[1] as string}`
+    const shape = /^display\/window\/size\/(mode|borderless|transparent|always_on_top)(?:\.[^/]+)?$/u.exec(name)?.[1]
+    if (shape === 'mode' || (shape !== undefined && (setting[2] as string).trim() === 'true')) return true
+  }
+  return false
+}
+
+/**
+ * Add a line to a `project.godot` section, after the section's own lines, so that Godot reads it last, or remove that
+ * line again; no other line changes.
+ * @param projectText - `project.godot` text.
+ * @param section - the section's name, such as `application`.
+ * @param entry - the whole line.
+ * @param present - whether the text holds the line.
+ * @returns the new text; the section is added at the end when the project has none.
+ */
+function withSectionLine(projectText: string, section: string, entry: string, present: boolean): string {
+  const newline = projectText.includes('\r\n') ? '\r\n' : '\n'
+  const kept: string[] = []
+  let current = ''
+  let sectionEnd = -1
+  for (const line of projectText.split(/\r?\n/u)) {
+    const header = /^\[([^\]]+)\]\s*$/u.exec(line)
+    if (header !== null) current = header[1] as string
+    if (current === section && line.trim() === entry) continue
+    kept.push(line)
+    if (current === section && line.trim() !== '') sectionEnd = kept.length
+  }
+  if (!present) return kept.join(newline)
+  if (sectionEnd >= 0) {
+    kept.splice(sectionEnd, 0, entry)
+    return kept.join(newline)
+  }
+  while (kept.length > 0 && kept[kept.length - 1] === '') kept.pop()
+  return [...kept, '', `[${section}]`, '', entry, ''].join(newline)
+}
+
+/**
  * Name {@link EXPORT_SPLASH_PATH} as a project's boot splash image, after any image setting the project has, so that
  * Godot reads it last, or remove that line again; no other line changes.
  * @param projectText - `project.godot` text.
@@ -342,24 +409,19 @@ export function wasdSplash(projectText: string): SplashTone | undefined {
  * @returns the new text; an `[application]` section is added at the end when the project has none.
  */
 export function withExportSplash(projectText: string, named: boolean): string {
-  const newline = projectText.includes('\r\n') ? '\r\n' : '\n'
-  const kept: string[] = []
-  let section = ''
-  let applicationEnd = -1
-  for (const line of projectText.split(/\r?\n/u)) {
-    const header = /^\[([^\]]+)\]\s*$/u.exec(line)
-    if (header !== null) section = header[1] as string
-    if (section === 'application' && line.trim() === EXPORT_SPLASH_LINE) continue
-    kept.push(line)
-    if (section === 'application' && line.trim() !== '') applicationEnd = kept.length
-  }
-  if (!named) return kept.join(newline)
-  if (applicationEnd >= 0) {
-    kept.splice(applicationEnd, 0, EXPORT_SPLASH_LINE)
-    return kept.join(newline)
-  }
-  while (kept.length > 0 && kept[kept.length - 1] === '') kept.pop()
-  return [...kept, '', '[application]', '', EXPORT_SPLASH_LINE, ''].join(newline)
+  return withSectionLine(projectText, 'application', EXPORT_SPLASH_LINE, named)
+}
+
+/**
+ * Name full screen as the window mode of a project's exported builds ({@link EXPORT_FULL_SCREEN_LINE}), or remove that
+ * line again; no other line changes. An export names it only for a project that does not describe its main window
+ * itself ({@link customWindow}), and removes it only after naming it, since a project may set the same line.
+ * @param projectText - `project.godot` text.
+ * @param named - whether the text names the mode.
+ * @returns the new text; a `[display]` section is added at the end when the project has none.
+ */
+export function withExportFullScreen(projectText: string, named: boolean): string {
+  return withSectionLine(projectText, 'display', EXPORT_FULL_SCREEN_LINE, named)
 }
 
 /** The real path of {@link EXPORT_SPLASH_PATH} in a project. */
@@ -849,14 +911,15 @@ const ExportRestoreRecord = z.strictObject({
     written: z.string(),
   }),
   /**
-   * For a desktop export that changed `project.godot`: its text before and during the export, and the import settings
-   * the export changed. The boot splash line the export may have added names {@link EXPORT_SPLASH_PATH}, by which it is
-   * found again.
+   * For a desktop or mobile export that changed `project.godot`: its text before and during the export, the import
+   * settings the export changed, and whether it named full screen as the build's window mode. The boot splash line the
+   * export may have added names {@link EXPORT_SPLASH_PATH}, by which it is found again.
    */
   project: z.strictObject({
     original: z.string(),
     written: z.string(),
     before: z.strictObject({ s3tc_bptc: TextureValue.optional(), etc2_astc: TextureValue.optional() }),
+    fullScreen: z.literal(true).optional(),
   }).optional(),
 })
 
@@ -914,9 +977,25 @@ async function restorePresets(presetsPath: string, original: Uint8Array | undefi
 }
 
 /**
+ * Take a desktop or mobile export's changes out of `project.godot` text that changed during the export, keeping the
+ * other changes: the import settings it turned on return to their earlier values, and its boot splash line and, when
+ * it named it, its full screen line go.
+ * @param projectText - `project.godot` text.
+ * @param before - each import setting's earlier value; undefined removes the setting.
+ * @param fullScreen - whether the export named full screen as the window mode.
+ * @returns the new text.
+ */
+function withoutExportChanges(
+  projectText: string, before: Partial<Record<TextureFormat, string | undefined>>, fullScreen: boolean,
+): string {
+  const restored = withExportSplash(withTextureImports(projectText, before), false)
+  return fullScreen ? withExportFullScreen(restored, false) : restored
+}
+
+/**
  * Return the files of an export that ended without restoring them: `export_presets.cfg` as {@link restorePresets}
- * returns it; a desktop export's import settings in `project.godot` return to their earlier values, and its boot
- * splash line and image go.
+ * returns it; `project.godot` loses a desktop or mobile export's changes as {@link withoutExportChanges} takes them
+ * out, and the boot splash image goes.
  */
 async function replayRecord(record: ExportRestoreRecord): Promise<void> {
   const { original, written } = record.presets
@@ -929,7 +1008,7 @@ async function replayRecord(record: ExportRestoreRecord): Promise<void> {
   const before = Object.fromEntries(Object.entries(record.project.before).map(([format, value]) => [format, value ?? undefined]))
   const restored = current === record.project.written
     ? record.project.original
-    : withExportSplash(withTextureImports(current, before), false)
+    : withoutExportChanges(current, before, record.project.fullScreen === true)
   if (restored !== current) await writeProjectFile(projectPath, restored)
 }
 
@@ -1184,6 +1263,11 @@ interface PackagedExportPlan {
   readonly label: string
   /** The VRAM compression formats the build needs imported. */
   readonly formats: readonly TextureFormat[]
+  /**
+   * Whether the build opens full screen when the project does not describe its main window itself
+   * ({@link customWindow}).
+   */
+  readonly fullScreen: boolean
   /** The `export_presets.cfg` text of the export, from the project's own text, the game's name, and its identifier. */
   readonly presets: (original: string | undefined, name: string | undefined, identifier: string | undefined) => string
   /**
@@ -1273,10 +1357,12 @@ async function holdsEntry(directory: string, suffix: string): Promise<boolean> {
 /**
  * Run one desktop or mobile export with a preset of WASD Engine's. Exports writing to one output folder run one at a
  * time, across Hosts too. While it runs, the export turns on the import of the platform's VRAM compression formats in
- * `project.godot` and, for a project without a boot splash image of its own, names WASD Engine's ({@link wasdSplash})
- * at {@link EXPORT_SPLASH_PATH} as the boot splash. Afterwards it deletes that image and restores `project.godot`, also
- * when the file changed meanwhile, in which case only those settings return to their earlier values. The app identifier
- * that the plan's platform gets ({@link projectAppIdentifier}) stays in `project.godot`.
+ * `project.godot`, for a project without a boot splash image of its own names WASD Engine's ({@link wasdSplash}) at
+ * {@link EXPORT_SPLASH_PATH} as the boot splash, and, when the plan asks for it, names full screen as the build's
+ * window mode for a project that does not describe its main window itself ({@link withExportFullScreen}). Afterwards
+ * it deletes that image and restores `project.godot`, also when the file changed meanwhile, in which case only those
+ * settings return to their earlier values. The app identifier that the plan's platform gets
+ * ({@link projectAppIdentifier}) stays in `project.godot`.
  * @param options - process parameters, project, template, and output folder.
  * @param plan - the preset, the formats, and where the build goes.
  * @returns the build.
@@ -1305,7 +1391,10 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
     const before = textureImports(projectText)
     const missing = plan.formats.filter(format => before[format] !== 'true')
     const splash = wasdSplash(projectText)
-    const exportText = withExportSplash(withTextureImports(projectText, Object.fromEntries(missing.map(format => [format, 'true']))), splash !== undefined)
+    const fullScreen = plan.fullScreen && !customWindow(projectText)
+    const imported = withTextureImports(projectText, Object.fromEntries(missing.map(format => [format, 'true'])))
+    const splashed = withExportSplash(imported, splash !== undefined)
+    const exportText = fullScreen ? withExportFullScreen(splashed, true) : splashed
     let stdout: string
     let stderr: string
     let ended: string
@@ -1316,6 +1405,7 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
       ...exportText === projectText ? {} : {
         project: {
           original: projectText, written: exportText, before: Object.fromEntries(missing.map(format => [format, before[format] ?? null])),
+          ...fullScreen ? { fullScreen: true as const } : {},
         },
       },
     })
@@ -1344,7 +1434,7 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
         const current = await readFile(projectPath, 'utf8')
         // Only the export's own settings return, so a change to project.godot made meanwhile stays.
         const earlier = Object.fromEntries(missing.map(format => [format, before[format]]))
-        const restored = current === exportText ? projectText : withExportSplash(withTextureImports(current, earlier), false)
+        const restored = current === exportText ? projectText : withoutExportChanges(current, earlier, fullScreen)
         if (restored !== current) await writeProjectFile(projectPath, restored)
       }
       if (splash !== undefined) await rm(exportSplashFile(options.projectDir), { force: true })
@@ -1373,7 +1463,7 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
 
 /**
  * Export a project for one desktop platform into one ZIP file named after the game, as {@link runPackagedExport} runs
- * an export.
+ * an export. The build opens full screen unless the project describes its main window itself ({@link customWindow}).
  * @param options - process parameters, project, platform, template, and output folder.
  * @returns the exported ZIP file.
  * @throws {GodotExportError} when the process ends without writing the ZIP file.
@@ -1383,6 +1473,7 @@ export async function exportDesktop(options: DesktopExportOptions): Promise<Godo
     preset: DESKTOP_EXPORT_PRESETS[options.platform],
     label: PLATFORM_NAMES[options.platform],
     formats: DESKTOP_TEXTURE_FORMATS[options.platform],
+    fullScreen: true,
     presets: (original, name, identifier) => withDesktopPreset(
       original, options.platform, options.template, name ?? desktopFileName(name), identifier,
     ),
@@ -1409,6 +1500,8 @@ export async function exportMobile(options: MobileExportOptions): Promise<GodotM
     preset: MOBILE_EXPORT_PRESETS[options.platform],
     label: PLATFORM_NAMES[options.platform],
     formats: MOBILE_TEXTURE_FORMATS[options.platform],
+    // Mobile apps fill the screen without it; Android's immersive mode is an export option, on by default.
+    fullScreen: false,
   }
   if (options.platform === 'android') {
     const versionCode = androidVersionCode(options.now)

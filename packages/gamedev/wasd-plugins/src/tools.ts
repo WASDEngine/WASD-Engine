@@ -587,7 +587,7 @@ export function wasdToolDefinitions(host: WasdToolHost, lengths: PreviewLengths,
     },
   }), defineTool({
     name: 'wasd_export_desktop',
-    description: 'Export the Godot game for desktop computers with the built-in Godot, one ZIP file per platform in the project\'s .wasdengine/desktop folder: windows holds one .exe with the whole game for 64-bit Windows, and macos holds the game\'s Mac app for Intel and Apple silicon Macs, signed ad hoc. The user can share the files or upload them anywhere. The first export for each platform downloads its Godot template, about 38 MB for Windows and 123 MB for macOS. To offer the builds as downloads on the game\'s WASD Engine page, pass desktop to wasd_release_game instead.',
+    description: 'Export the Godot game for desktop computers with the built-in Godot, one ZIP file per platform in the project\'s .wasdengine/desktop folder: windows holds one .exe with the whole game for 64-bit Windows, and macos holds the game\'s Mac app for Intel and Apple silicon Macs, signed ad hoc. Both open full screen unless project.godot sets display/window/size/mode or makes the window borderless, transparent, or always on top; set window/size/mode=0 under [display] for a game that should open in a window. The user can share the files or upload them anywhere. The first export for each platform downloads its Godot template, about 38 MB for Windows and 123 MB for macOS. To offer the builds as downloads on the game\'s WASD Engine page, pass desktop to wasd_release_game instead.',
     parameters: {
       project: PROJECT,
       platforms: { ...PLATFORMS_SCHEMA, description: 'The platforms to build for. Default: both, ["windows", "macos"].' },
