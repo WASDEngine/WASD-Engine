@@ -180,7 +180,7 @@ export interface Config {
   /**
    * The archive of the native extensions that the multiplayer setup puts into games with voice chat
    * (`wasdengine/voice-extensions/`), as the `wasd-native-<version>` release's `manifest.json` names it, with its SHA-256;
-   * empty while no release is pinned.
+   * empty for none.
    */
   voiceExtensionsArchiveUrl: string
   /** The SHA-256 of `voiceExtensionsArchiveUrl`; the setup refuses an archive with another. */
@@ -273,8 +273,8 @@ export default class WasdPlugins extends TypertRemoteService {
     builtinModelProviders: z.array(z.string().min(1)).default(['deepseek-account', 'deepseek-official']),
     serversPath: z.string().pattern(/^\/[A-Za-z0-9/_-]*$/u).default('/account/servers'),
     linkClaimTimeoutMs: z.natural().min(1).default(5000),
-    voiceExtensionsArchiveUrl: z.string().default(''),
-    voiceExtensionsSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default(''),
+    voiceExtensionsArchiveUrl: z.string().default('https://github.com/WASDEngine/WASD-Engine/releases/download/wasd-native-1.0.0/wasd-native-1.0.0.zip'),
+    voiceExtensionsSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default('744bfba0e5cb4088d613383b18a1c06d8e34d0b5e47d38fea9e212bda4019fa0'),
     voiceExtensionsPath: z.string().default(''),
   })
 

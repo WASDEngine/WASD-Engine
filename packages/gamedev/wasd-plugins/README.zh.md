@@ -68,7 +68,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | `builtinModelProviders` | `['deepseek-account', 'deepseek-official']` | 其模型属于 WASD Engine 内置 AI 的模型提供者；游戏的制作信息把这些模型记为内置 AI，而不按模型名称记录 |
 | `serversPath` | `/account/servers` | 网站上列出账户专用服务器的页面路径；“多人联机”对话框链接到该页面 |
 | `linkClaimTimeoutMs` | `5000` | 多人联机工具要打开的确认页面等待窗口接手的时长 |
-| `voiceExtensionsArchiveUrl`, `voiceExtensionsSha256` | `""` | `wasd_multiplayer_setup` 放入有语音聊天的游戏中的原生扩展归档，即 [`wasdengine/voice-extensions/`](../../../wasdengine/voice-extensions/BUILD.md) 的 `wasd-native-<version>.zip`，及其 SHA-256；设置只下载一次，存入 `<dataRoot>/native-extensions/<sha256>/`，并拒绝其他摘要。未固定任何发布时为空 |
+| `voiceExtensionsArchiveUrl`, `voiceExtensionsSha256` | `wasd-native-1.0.0` 发布的归档及其 SHA-256 | `wasd_multiplayer_setup` 放入有语音聊天的游戏中的原生扩展归档，即 [`wasdengine/voice-extensions/`](../../../wasdengine/voice-extensions/BUILD.md) 的 `wasd-native-<version>.zip`，及其 SHA-256；设置只下载一次，存入 `<dataRoot>/native-extensions/<sha256>/`，并拒绝其他摘要。两者都为空且没有 `voiceExtensionsPath` 时，桌面构建没有语音聊天 |
 | `voiceExtensionsPath` | `""` | 存放 `package.py` 写出的 `addons/wasd_native/` 的文件夹，例如本地构建，优先于归档 |
 
 插件管理器把本包列入 `WASD_ENGINE_PLUGINS`，[`@deepseek-ai/dsh-official-bundles`](../../util/official-bundles/README.zh.md) 将其加入 `PROTECTED_PLUGINS`，因此插件页面、插件管理工具和 `pluginManager` Remote 都拒绝关闭这一行。只有当 [`@deepseek-ai/dsh-godot`](../godot/README.zh.md) 的 `godot` 服务存在时，导出、预览、发布与多人联机工具才会注册，因此关闭 Godot 的配置仍保留浏览器工具、“导出 / 分享”按钮和“游玩”页面；发布和服务器还需要 `deepseekAccount` 服务提供网站来源与已登录的令牌，会话中的购买通过 [`@deepseek-ai/dsh-user-approval`](../../interaction/user-approval/README.zh.md) 的 `approval` 服务征求同意。

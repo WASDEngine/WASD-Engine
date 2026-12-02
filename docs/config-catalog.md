@@ -5658,7 +5658,7 @@ export interface Config {
   /**
    * The archive of the native extensions that the multiplayer setup puts into games with voice chat
    * (`wasdengine/voice-extensions/`), as the `wasd-native-<version>` release's `manifest.json` names it, with its SHA-256;
-   * empty while no release is pinned.
+   * empty for none.
    */
   voiceExtensionsArchiveUrl: string
   /** The SHA-256 of `voiceExtensionsArchiveUrl`; the setup refuses an archive with another. */
