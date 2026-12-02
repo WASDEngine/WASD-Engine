@@ -778,6 +778,21 @@ describe('gamedev preset', () => {
     expect(HIDDEN_BUNDLES.has('@deepseek-ai/dsh-cua-bundle')).toBe(true)
   })
 
+  it('leaves voice input and read aloud hidden on the Plugins page while their DeepSeek speech providers call routes the WASD Engine API does not serve', () => {
+    const speech = [
+      ['voice-input-bundle', '@deepseek-ai/dsh-speech-to-text-deepseek'],
+      ['read-aloud-bundle', '@deepseek-ai/dsh-text-to-speech-deepseek'],
+    ] as const
+    for (const [dir, provider] of speech) {
+      const root = join(repoRoot, 'packages/experimental', dir)
+      const { name } = manifest(root)
+      const rows = loadOverlayPatches('wasdengine-overlay', join(root, 'cordis.patch.yml'))
+        .flatMap(patch => patch.insert ?? []).map(entry => entry.name)
+      expect(rows, `the rows of ${name}`).toContain(provider)
+      expect(HIDDEN_BUNDLES.has(name), `${name} is hidden`).toBe(true)
+    }
+  })
+
   it('publishes no display fields, so the built-in copy names it, and sets only keys upstream declares', () => {
     expect(Object.keys(game).sort()).toEqual(['id', 'order', 'plugins'])
     const display = readFileSync(join(repoRoot, 'packages/preset/agent-preset-registry/src/display.ts'), 'utf8')

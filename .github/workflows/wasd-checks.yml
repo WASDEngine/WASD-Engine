@@ -108,6 +108,7 @@ jobs:
           packages/mcp/mcp-client
           packages/client/ui-plugin-manager/tests/components.client.spec.tsx
           packages/util/official-bundles
+          packages/extensions/plugin-recommendations
           scripts/optional-bundles.spec.ts
           scripts/wasdengine-absent-paths.spec.ts
           packages/client/ui-theme/tests

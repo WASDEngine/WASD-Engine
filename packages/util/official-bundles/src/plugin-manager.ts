@@ -29,7 +29,8 @@ export const PROTECTED_PLUGINS: ReadonlySet<string> = new Set([
  * Built-in profile bundles, the standalone worktree tool, and the Computer Use MCP profile
  * bundle, which have no plugin manager page.
  * Their Host availability and activation stay intact. WASD Engine also hides computer use: its tools join only the
- * `ptc` agent preset, which WASD Engine does not ship.
+ * `ptc` agent preset, which WASD Engine does not ship. It hides voice input and read aloud as well: their cloud speech
+ * recognition and synthesis call speech routes that the WASD Engine API does not serve.
  */
 export const HIDDEN_BUNDLES: ReadonlySet<string> = new Set([
   '@deepseek-ai/dsh-base',
@@ -41,6 +42,8 @@ export const HIDDEN_BUNDLES: ReadonlySet<string> = new Set([
   '@deepseek-ai/dsh-experimental-tool-worktree',
   '@deepseek-ai/dsh-cua-mcp',
   '@deepseek-ai/dsh-cua-bundle',
+  '@deepseek-ai/dsh-experimental-voice-input-bundle',
+  '@deepseek-ai/dsh-read-aloud-bundle',
 ])
 
 /** Bundles whose plugin manager cards and details require the Desktop renderer. */
