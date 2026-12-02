@@ -1,0 +1,215 @@
+// @vitest-environment jsdom
+/**
+ * The Create devlog button of the Session header and the New Session row: shown for a game project's Session the Peer
+ * may prompt, in the New Session row only while the Session is blank, it opens a dialog that lists the devlog's
+ * entries newest first with their clips, previewed from the media route and chosen with checkboxes, entries that a
+ * devlog video covers left unchecked, then the format and notes; Next starts the devlog video with the chosen entries
+ * and clips. The prompt it sends names the skill, the folder, the shape, each change with its clips, and the notes, in
+ * the user's language.
+ */
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { bindSnapshotSelector, makeTranslate, sessionSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import {
+  CreateDevlogButton, type CreateDevlogButtonProps, type CreateDevlogInjected, type CreateDevlogPlacement,
+} from '../src/client/CreateDevlogButton.tsx'
+import { de, en, es, fr, ja, pt, ru, zh, type DevlogUiKey } from '../src/client/locales.ts'
+import { CREATE_DEVLOG_ORDER, devlogPrompt, mediaUrl } from '../src/client/mount.ts'
+import type { DevlogProjectView } from '../src/types.ts'
+
+afterEach(() => { cleanup() })
+
+const t = makeTranslate(en)
+const SESSION = brandString<SessionId>('session-1')
+const WORKSPACE = brandString<WorkspaceId>('workspace-1')
+const PROJECT = '/games/cube'
+
+const VIEW: DevlogProjectView = {
+  projectDir: PROJECT,
+  entries: [
+    { date: '2026-11-20', title: 'First level', summary: 'A meadow with three paths.', media: [{ path: 'devlog/videos/level.mp4', kind: 'video', exists: true }], episode: 'devlog/episodes/2026-11-21' },
+    {
+      date: '2026-11-28', title: 'Double jump', summary: 'Second jump at 70% height.', media: [
+        { path: 'devlog/videos/jump.mp4', kind: 'video', exists: true },
+        { path: 'devlog/images/jump.png', kind: 'image', exists: true },
+        { path: 'devlog/videos/lost.mp4', kind: 'video', exists: false },
+      ],
+    },
+    { date: '2026-11-30', title: 'Faster loading', summary: '', media: [] },
+  ],
+  episodes: [{ folder: 'devlog/episodes/2026-11-21', number: 1, created: '2026-11-21T10:00:00.000Z', video: 'devlog/episodes/2026-11-21/cube-devlog-1.mp4' }],
+}
+
+function setup(options: {
+  readonly project?: boolean
+  readonly mayPrompt?: boolean
+  readonly placement?: CreateDevlogPlacement
+  readonly blank?: boolean
+  readonly read?: CreateDevlogInjected['readDevlog']
+  readonly start?: CreateDevlogInjected['start']
+} = {}) {
+  const items = options.project === false ? [] : [{
+    workspaceId: WORKSPACE, path: PROJECT, title: 'Cube', sessionIds: [SESSION], createdAt: '2026-11-20T00:00:00Z', updatedAt: '2026-11-30T00:00:00Z',
+  }]
+  const workspaces = createSnapshotStore<WorkspaceSnapshot>({ items, archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null })
+  const readDevlog = vi.fn<CreateDevlogInjected['readDevlog']>(options.read ?? (() => Promise.resolve({ view: VIEW })))
+  const start = vi.fn<CreateDevlogInjected['start']>(options.start ?? (() => Promise.resolve(undefined)))
+  const props: CreateDevlogButtonProps = {
+    ...({} as CreateDevlogButtonProps),
+    sessionId: SESSION,
+    useWorkspaces: bindSnapshotSelector(workspaces),
+    useAccess: () => options.mayPrompt ?? true,
+    useSession: bindSnapshotSelector(createSnapshotStore({ ...sessionSnapshot(SESSION), blank: options.blank ?? false })),
+    t,
+    placement: options.placement ?? 'header',
+    readDevlog,
+    mediaUrl: (projectDir, path) => `https://host/api/devlog.media?root=${projectDir}&path=${path}`,
+    start,
+  }
+  render(<CreateDevlogButton {...props} />)
+  return { readDevlog, start }
+}
+
+async function openDialog(): Promise<HTMLElement> {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['devlog.button'] })) })
+  return screen.getByRole('dialog', { name: en['devlog.title'] })
+}
+
+const entryBox = (dialog: HTMLElement, title: string): HTMLInputElement => {
+  const row = within(dialog).getByText(title).closest('label')
+  if (row === null) throw new Error(`no row for ${title}`)
+  return within(row).getByRole('checkbox')
+}
+const clipBox = (dialog: HTMLElement, name: string): HTMLInputElement => within(dialog).getByRole('checkbox', { name: `Use ${name}` })
+
+describe('CreateDevlogButton', () => {
+  it('shows only for a game project\'s Session the Peer may prompt, and in the New Session row only while it is blank', () => {
+    setup({ project: false })
+    setup({ mayPrompt: false })
+    setup({ placement: 'newSession', blank: false })
+    expect(screen.queryByRole('button', { name: en['devlog.button'] })).toBeNull()
+    cleanup()
+    setup({ placement: 'newSession', blank: true })
+    expect(screen.getByRole('button', { name: en['devlog.button'] }).getAttribute('data-placement')).toBe('newSession')
+    expect(CREATE_DEVLOG_ORDER).toBeGreaterThan(-9)
+    expect(CREATE_DEVLOG_ORDER).toBeLessThan(-8)
+  })
+
+  it('lists the entries newest first with their clips, leaving out the ones a devlog video covers', async () => {
+    const { readDevlog } = setup()
+    const dialog = await openDialog()
+    expect(readDevlog).toHaveBeenCalledWith(PROJECT)
+    const titles = within(dialog).getAllByRole('listitem').map(item => item.querySelector('label span')?.textContent)
+    expect(titles).toEqual(['Faster loading', 'Double jump', 'First level'])
+    expect([entryBox(dialog, 'Faster loading').checked, entryBox(dialog, 'Double jump').checked, entryBox(dialog, 'First level').checked]).toEqual([true, true, false])
+    expect(within(dialog).getByText(en['devlog.inVideo'])).toBeTruthy()
+    expect(within(dialog).getByText(en['devlog.noClips'])).toBeTruthy()
+    expect(within(dialog).getByText('2 of 3 selected')).toBeTruthy()
+    expect([clipBox(dialog, 'jump.mp4').checked, clipBox(dialog, 'jump.png').checked, clipBox(dialog, 'lost.mp4').checked]).toEqual([true, true, false])
+    expect(clipBox(dialog, 'lost.mp4').disabled).toBe(true)
+    expect(clipBox(dialog, 'level.mp4').disabled).toBe(true)
+    const video = dialog.querySelector('video')
+    expect(video?.getAttribute('src')).toBe(`https://host/api/devlog.media?root=${PROJECT}&path=devlog/videos/jump.mp4`)
+    expect(video?.muted).toBe(true)
+    expect(dialog.querySelector('img')?.getAttribute('alt')).toBe('jump.png')
+    expect(within(dialog).getByText('lost.mp4')).toBeTruthy()
+  })
+
+  it('starts the video with the chosen entries, clips, format, and notes, then closes', async () => {
+    const { start } = setup()
+    const dialog = await openDialog()
+    await act(async () => { fireEvent.click(clipBox(dialog, 'jump.png')) })
+    await act(async () => { fireEvent.click(entryBox(dialog, 'First level')) })
+    expect(clipBox(dialog, 'level.mp4').checked).toBe(true)
+    await act(async () => { fireEvent.click(entryBox(dialog, 'Faster loading')) })
+    await act(async () => { fireEvent.click(within(dialog).getByRole('radio', { name: /Vertical/u })) })
+    fireEvent.change(within(dialog).getByLabelText(en['devlog.notes']), { target: { value: '  Keep it upbeat.  ' } })
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: en['devlog.next'] })) })
+    expect(start).toHaveBeenCalledWith(WORKSPACE, PROJECT, {
+      entries: [
+        { date: '2026-11-20', title: 'First level', media: ['devlog/videos/level.mp4'] },
+        { date: '2026-11-28', title: 'Double jump', media: ['devlog/videos/jump.mp4'] },
+      ],
+      format: 'vertical',
+      notes: 'Keep it upbeat.',
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('chooses all or none, and needs a choice while the devlog has entries', async () => {
+    setup()
+    const dialog = await openDialog()
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: en['devlog.selectNone'] })) })
+    expect(within(dialog).getByText('0 of 3 selected')).toBeTruthy()
+    expect(within(dialog).getByRole('button', { name: en['devlog.next'] }).hasAttribute('disabled')).toBe(true)
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: en['devlog.selectAll'] })) })
+    expect(within(dialog).getByText('3 of 3 selected')).toBeTruthy()
+    expect(entryBox(dialog, 'First level').checked).toBe(true)
+  })
+
+  it('offers a video of the game as it is when the devlog is empty', async () => {
+    const { start } = setup({ read: () => Promise.resolve({ view: { projectDir: PROJECT, entries: [], episodes: [] } }) })
+    const dialog = await openDialog()
+    expect(within(dialog).getByText(en['devlog.empty'])).toBeTruthy()
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: en['devlog.next'] })) })
+    expect(start).toHaveBeenCalledWith(WORKSPACE, PROJECT, { entries: [], format: 'landscape', notes: '' })
+  })
+
+  it('says why the devlog could not be read or the video could not start, and stays open', async () => {
+    setup({ read: () => Promise.resolve({ error: 'The disk is gone.' }) })
+    const unreadable = await openDialog()
+    expect(within(unreadable).getByRole('alert').textContent).toBe('Could not read the devlog. The disk is gone.')
+    expect(within(unreadable).getByRole('button', { name: en['devlog.next'] }).hasAttribute('disabled')).toBe(true)
+    cleanup()
+    setup({ start: () => Promise.resolve('No Session opened.') })
+    const dialog = await openDialog()
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: en['devlog.next'] })) })
+    expect(within(dialog).getByRole('alert').textContent).toBe('Could not start the devlog video. No Session opened.')
+  })
+})
+
+describe('devlog video prompt', () => {
+  const started = {
+    folder: 'devlog/episodes/2026-12-01',
+    number: 3,
+    entries: [{ date: '2026-11-28', title: 'Double jump', media: ['devlog/videos/jump.mp4', 'devlog/images/jump.png'] }, { date: '2026-11-30', title: 'Faster loading', media: [] }],
+  }
+
+  it('names the skill, the folder, the shape, each change with its clips, and the notes', () => {
+    expect(devlogPrompt(t, started, { format: 'landscape', notes: 'Use my voice.' })).toBe(
+      'Make devlog #3 of this game with the devlog-video skill: a landscape video, 1920x1080, one to four minutes long. Keep its files in '
+      + 'devlog/episodes/2026-12-01, whose episode.json lists what it covers. Cover these changes from devlog/DEVLOG.md:\n'
+      + '- 2026-11-28 · Double jump (clips: devlog/videos/jump.mp4, devlog/images/jump.png)\n'
+      + '- 2026-11-30 · Faster loading (no clip; record one)\n\n'
+      + 'My notes: Use my voice.')
+  })
+
+  it('asks for a video of the game as it is without entries, in the user\'s language', () => {
+    const empty = { ...started, entries: [] }
+    expect(devlogPrompt(t, empty, { format: 'vertical', notes: '' })).toBe('Make devlog #3 of this game with the devlog-video skill: a vertical video, 1080x1920, '
+      + 'under a minute long about the game as it is now, since its devlog has no entries yet. Keep its files in devlog/episodes/2026-12-01.')
+    expect(devlogPrompt(makeTranslate(zh), started, { format: 'vertical', notes: '' })).toContain('一段竖屏视频，1080x1920，一分钟以内')
+  })
+
+  it('gives every language every key, and keeps the prompt\'s placeholders', () => {
+    const keys = Object.keys(en).sort()
+    for (const copy of [zh, ja, es, fr, de, ru, pt]) {
+      expect(Object.keys(copy).sort()).toEqual(keys)
+      for (const key of keys as DevlogUiKey[]) {
+        const placeholders = (text: string): string[] => [...text.matchAll(/\{(\w+)\}/gu)].map(match => match[1] as string).sort()
+        expect(placeholders(copy[key]), key).toEqual(placeholders(en[key]))
+      }
+    }
+  })
+
+  it('addresses previews on the Host\'s media route, only from pages the route serves', () => {
+    expect(mediaUrl('https://app.test/dsh/', '/games/cube', 'devlog/videos/jump one.mp4'))
+      .toBe('https://app.test/dsh/api/devlog.media?root=%2Fgames%2Fcube&path=devlog%2Fvideos%2Fjump+one.mp4')
+    expect(mediaUrl('dsh-app://app/', '/games/cube', 'devlog/videos/a.mp4')).toBe('dsh-app://app/api/devlog.media?root=%2Fgames%2Fcube&path=devlog%2Fvideos%2Fa.mp4')
+    expect(mediaUrl('file:///index.html', '/games/cube', 'devlog/videos/a.mp4')).toBeUndefined()
+  })
+})

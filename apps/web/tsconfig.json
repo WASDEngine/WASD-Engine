@@ -221,6 +221,7 @@
     "tests/shipped-composition.e2e.ts",
     "tests/game-addons.e2e.ts",
     "tests/wasd-export-share-button.e2e.ts",
+    "tests/devlog-create-button.e2e.ts",
     "tests/game-assets.e2e.ts",
     "tests/game-mcp-project.e2e.ts",
     "tests/game-mcp-live-agents.e2e.ts",

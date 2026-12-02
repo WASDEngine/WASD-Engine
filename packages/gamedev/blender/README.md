@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Let the agent inspect, model, render, and export 3D assets with Blender, which runs without a window: the agent looks at its work through rendered previews and exports glTF files for the game. WASD Engine Web and Desktop turn the tools on by default. The first tool call starts Blender: the `bpy` module that the Desktop app ships or uv installs, or an installed Blender in background mode. Each conversation gets its own Blender session and open scene, which a crash, a timeout, or a long pause loses; `run_script` runs batch scripts in Blender processes of their own.
+Let the agent inspect, model, render, and export 3D assets with Blender, which runs without a window: the agent looks at its work through rendered previews, exports glTF files for the game, and cuts game clips, narration, and music into videos. WASD Engine Web and Desktop turn the tools on by default. The first tool call starts Blender: the shipped or uv-installed `bpy` module, or an installed Blender in background mode. Each conversation gets its own Blender session, which a crash, a timeout, or a long pause loses; `run_script` and `edit_video` run in Blender processes of their own.
 
 ## Table of Contents
 
@@ -123,6 +123,7 @@ The model calls each tool as `mcp__wasd_blender__<name>`, and every path argumen
 | `render` | `path`, `width`, `height`, `engine`, `samples`, `camera`, `timeout_seconds` | One rendered image with its size, engine, camera, render time, and saved PNG path |
 | `python_api` | `identifier` | Documentation of one Blender Python API name, read from the running Blender, at most 12,000 characters |
 | `run_script` | `script`, `args`, `runs`, `blend`, `timeout_seconds` | How each run ended, with its exit code, last output line, files, and folder, and for a single run the end of its output ([script runs](#script-runs)) |
+| `edit_video` | `output`, `scenes`, `music`, `sounds`, `narration_db`, `duck_db`, `burn_captions`, `width`, `height`, `fps`, `draft`, `timeout_seconds` | The rendered `.mp4` and `.srt` files, the timeline of scenes and shots, the music, the warnings, and up to four sheets of frames ([video edits](#video-edits)) |
 | `checkpoint` | none | The number of the new checkpoint |
 | `undo` | none | The checkpoint that the scene returned to; at the oldest checkpoint left, an error names it |
 
@@ -169,6 +170,22 @@ After rendering, `render_preview` restores the scene's camera, world, render set
 
 Each call keeps its results in `script-runs/<time>-<6 hex digits>/` under `dataRoot`: `summary.json`, the call's report, and one folder per run, `<n>` or `<n>-<name>`, with `output.log`, the run's standard output and standard error together up to `scriptLogBytes`, and `files/`, whose path the run finds in the `WASD_OUTPUT_DIR` environment variable for the files it writes. Each run also gets a `blender-user` folder as its `BLENDER_USER_RESOURCES`, which goes when the run ends. The result says for each run how it ended, `finished`, `failed`, `timed-out`, or `not-started`, with its exit code or signal, its last output line, and up to 5 of its files; for a single run it names up to 50 files and quotes the last 6,000 characters of its output. The result is an error result when no run finished.
 
+<a id="video-edits"></a>
+### Video edits
+
+`edit_video` cuts video clips (`.mp4`, `.mov`, `.webm`, `.mkv`, `.m4v`), images (`.png`, `.jpg`, `.jpeg`, `.webp`), and solid color cards into one video with titles, captions, narration, music, and sound effects (`.mp3`, `.wav`, `.ogg`, `.flac`, `.m4a`), for devlogs, trailers, and store videos. It runs [`py/wasd_edit_video.py`](py/wasd_edit_video.py) through the script runs, one run with the edit, in Blender's Video Sequence Editor, apart from the Session's scene. An edit is `scenes` in the order they play, each with its `shots` in order:
+
+- A shot shows a `file` or a `color` (`#rrggbb`): a video from `from` to `to` seconds of the file, by default all of it, at `speed` 0.25 to 4; an image or a color for `seconds`, 3 by default. `zoom`, 1 to 1.5, is a slow push-in to that scale. `fit` shows the whole picture, over a blurred and darkened copy of it filling the frame when their shapes differ, as a landscape clip in a vertical video; `fill` crops it to cover the frame. A clip whose frame rate differs from the video's plays at its own speed.
+- A scene starts with `transition`: `dissolve`, a 0.5 s crossfade from the previous scene and the default after the first, `fade`, through black, or `cut`; the first scene fades in from black unless it cuts, and the video ends with a 1 s fade to black. Its shots are cut together.
+- A scene's `label` shows at its top left for 3.5 s, as a feature's name; `title` and `subtitle` show centered over the dimmed scene, as on an opening or end card. Text is Inter, or Noto Sans CJK for Chinese, Japanese, and Korean, both from Blender's own fonts.
+- A scene's `narration` is an audio file that starts `narration_delay` seconds into it, 0.3 by default, and must end before the scene does; narrations may not overlap. `caption`, the narration's words, splits into lines of up to 84 characters, 42 in a vertical video, with CJK characters counting twice, at sentence ends and commas, timed across the narration by length, or across a scene without narration. The captions go to an `.srt` file beside the video, and `burn_captions` also draws them into it.
+- `music` beds play from `start` to `end` seconds of the video, by default all of it, from `from` seconds of the file; each fades in over 1.5 s and out over 2.5 s, and drops by `duck_db`, -12 by default, while narration plays, with the drop held through pauses shorter than about 2 s. `sounds` play once each at `at`.
+- Audio is brought to even levels: the renderer measures each file's level from the mean power of its 400 ms blocks, gated as ITU-R BS.1770 gates loudness but without its frequency weighting, and sets narration to -18, music without narration to -21, and sounds to -20 dB of full scale, plus `narration_db` or the item's `volume_db`, without raising a file's peak above -1 dB.
+
+The video is `width` by `height` at `fps`, by default 1920x1080 at 30, H.264 at high quality with AAC sound at 192 kb/s, rendered into a hidden file beside `output` and renamed into place, so `output` never holds half a video; its folder is created, and a file there is replaced. `draft` lays the edit out and renders the sheets without the video. The tool checks the arguments and that every file exists before Blender starts; the renderer then measures each file and refuses, with a message that says what to change and without rendering, an edit that does not fit together: a trim past the end of a file, narration longer than its scene or overlapping the next, a dissolve longer than the shots it joins, music shorter than its span, a sound after the end, or a caption in a scene too short to show it.
+
+The result gives the output file, its length, size, and render time, the captions file, each scene's and shot's times with each clip's trim and speed, the music, and warnings, such as shots under a second or a scene that runs more than 6 s past its narration. Its sheets are JPEG images of at most 1,568 pixels a side tiling frames of the video, 480 pixels on their long edge, each labeled with its scene and shot, its time in the video, and the clip's own time: the middle frame of each shot, or with `draft` three frames of each, near its start, middle, and end, to see what clips hold before cutting them. The result shows the first four sheets and names the paths of the others, up to twelve in all, in the run's `files/` folder.
+
 <a id="data-directory"></a>
 ### Files under the data directory
 
@@ -183,7 +200,8 @@ The first tool call creates `dataRoot`. Each worker runs in its own numbered fol
 | `workers/<pid>/<n>/` | A worker's working directory | Deleted after the worker stops; a starting server deletes the folders of server processes that have exited |
 | `previews/` | `render_preview` images, those of `execute_python`'s `preview` included, the file of each view of a tiled preview, and the downscaled copies of `render` images | Deleted when the call returns |
 | `renders/<time>-<id>.png` | `render` output for a call without `path` | Kept |
-| `script-runs/<time>-<id>/` | `run_script` results: `summary.json`, and a folder per run with `output.log` and `files/` | The newest `keptScriptResults` call folders are kept; a new call deletes older ones that no running call uses |
+| `script-runs/<time>-<id>/` | `run_script` and `edit_video` results: `summary.json`, and a folder per run with `output.log` and `files/`, which for `edit_video` holds `report.json` or `error.json` and the sheets | The newest `keptScriptResults` call folders are kept; a new call deletes older ones that no running call uses |
+| `edits/<uuid>.json` | The edit that an `edit_video` call hands its run, with every default filled in | Deleted when the call returns |
 
 Other files go where the agent's absolute paths point; `save_blend`, `export_gltf`, `export_file`, and `render` create missing parent folders. uv keeps downloaded packages in its own cache directory.
 
@@ -215,17 +233,20 @@ The same worker script runs under the bpy module (`<python> -I -X utf8 -B -u <sc
 | [`src/environment.ts`](src/environment.ts) | The shipped runtime, uv, and Blender search, the bpy environment, backend choice, and setup notes |
 | [`src/tools.ts`](src/tools.ts) | Tool declarations, worker requests, reply validation, result text, and image files |
 | [`src/scripts.ts`](src/scripts.ts) | `run_script` runs: the shared places, the call and run folders, the processes, and the reports |
+| [`src/video.ts`](src/video.ts) | `edit_video`: its arguments and defaults, the edit's files, the run, and the result text and sheets |
 | [`src/instructions.ts`](src/instructions.ts) | Server name and instructions, and the description that agents connected through WASD Engine's MCP server read |
 | [`py/wasd_blender_worker.py`](py/wasd_blender_worker.py) | Worker: the protocol loop, one method per tool, and the script mode of `run_script` |
+| [`py/wasd_edit_video.py`](py/wasd_edit_video.py) | `edit_video`'s renderer: the timeline layout, captions, and audio levels without `bpy`, then the strips, the render, and the sheets |
 
 The shared [`dsh-app-mcp`](../app-mcp/README.md) package owns the shared Config fields and the server registration, the server process, the worker protocol client, the supervisor, the result size bounds, the setup host, and the tool helpers, including `execute_python`.
 
 ### Verify against real Blender
 
-From the repository root, run the end-to-end suite. Its bpy suite runs uv offline, so it runs only when bpy 5.2.3 is already in the uv cache; its shipped suite runs only when this package's `runtime/` folder holds the runtime of this platform, and also checks that the worker leaves every file of the runtime unchanged; its app suite runs only when it finds an installed Blender. A suite whose runtime is missing is skipped. Each suite also runs scripts through `run_script`'s runs, on a `.blend` file and four at once.
+From the repository root, run the end-to-end suite. Its bpy suite runs uv offline, so it runs only when bpy 5.2.3 is already in the uv cache; its shipped suite runs only when this package's `runtime/` folder holds the runtime of this platform, and also checks that the worker leaves every file of the runtime unchanged; its app suite runs only when it finds an installed Blender. A suite whose runtime is missing is skipped. Each suite also runs scripts through `run_script`'s runs, on a `.blend` file and four at once, and cuts a clip, an image, and narration into a video with `edit_video`. The renderer's layout, captions, and audio levels need no Blender; any Python runs their tests:
 
 ```sh
 pnpm run test:e2e packages/gamedev/blender/tests/blender-worker.e2e.ts
+python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests --pattern 'test_*.py'
 ```
 
 </details>
@@ -251,15 +272,15 @@ pnpm run test:e2e packages/gamedev/blender/tests/blender-worker.e2e.ts
 
 #### What the model sees
 
-The model sees 15 tools named `mcp__wasd_blender__<name>` with the descriptions and input schemas that [`src/tools.ts`](src/tools.ts) declares and [`model-surface.spec.ts.snap`](tests/__snapshots__/model-surface.spec.ts.snap) pins; the generated tool catalog does not list MCP server tools. In `execute_python` and `run_script`, the `timeout_seconds` description names the `requestTimeoutMs` default in seconds, and its maximum is `toolCallTimeoutMs` less 30 s, in whole seconds, which `run_script` also names as the time within which all runs of a call end. The server lists the tools without starting Blender, so the model sees them whether or not uv or Blender is installed.
+The model sees 16 tools named `mcp__wasd_blender__<name>` with the descriptions and input schemas that [`src/tools.ts`](src/tools.ts) declares and [`model-surface.spec.ts.snap`](tests/__snapshots__/model-surface.spec.ts.snap) pins; the generated tool catalog does not list MCP server tools. In `execute_python`, `run_script`, and `edit_video`, the `timeout_seconds` description names the `requestTimeoutMs` default in seconds, and its maximum is `toolCallTimeoutMs` less 30 s, in whole seconds, which `run_script` also names as the time within which all runs of a call end. The server lists the tools without starting Blender, so the model sees them whether or not uv or Blender is installed.
 
 #### Token effect
 
-The 15 declarations come to about 13,600 characters of JSON, names included, and enter every request while the server's tools are registered.
+The 16 declarations come to about 19,100 characters of JSON, names included, `edit_video` about 5,200 of them, and enter every request while the server's tools are registered.
 
 #### KV Cache effect
 
-One configuration always yields identical declarations, so a reconnect keeps the tool-definition prefix stable. The tools register when the server finishes discovery after the Host starts; a request assembled earlier has no Blender tools, and the first request after registration can lose reuse from the first changed definition onward. A change of `requestTimeoutMs` or `toolCallTimeoutMs` changes the `execute_python` and `run_script` declarations, and a disabled row removes all 15 declarations.
+One configuration always yields identical declarations, so a reconnect keeps the tool-definition prefix stable. The tools register when the server finishes discovery after the Host starts; a request assembled earlier has no Blender tools, and the first request after registration can lose reuse from the first changed definition onward. A change of `requestTimeoutMs` or `toolCallTimeoutMs` changes the `execute_python`, `run_script`, and `edit_video` declarations, and a disabled row removes all 16 declarations.
 
 ### Server instructions in the system prompt
 
@@ -280,6 +301,7 @@ Inspect, change, look:
 - render_preview shows the result without touching the scene's camera or settings: solid for shape and base colors, material for node materials and textures; views shows several directions in one image. Look at a preview after significant changes, or pass execute_python a preview to see a change in the same call, and fix what looks wrong before exporting. Look through these tools, not by rendering to files and reading them.
 - render makes final images from a scene camera.
 - run_script runs a .py file in new Blender processes of its own, once or many times at once with other arguments, without touching this session's scene: use it for batch work, such as processing many models or animations, and for long jobs.
+- edit_video cuts game clips, images, and color cards into a finished video with titles, captions, narration, and music, apart from the scene: use it for devlogs and trailers instead of building a sequencer scene yourself.
 
 Game assets:
 - Model in meters at real scale, with -Y as the front and +Z as up in Blender; glTF export converts to +Y up. Apply rotation and scale (bpy.ops.object.transform_apply) and place each origin where the game expects the pivot, such as the feet of a character.
@@ -301,7 +323,7 @@ Use checkpoint before risky edits and undo to return to it. new_scene and open_b
 
 #### Token effect
 
-The section adds about 5,500 characters to every request while the server is connected.
+The section adds about 6,000 characters to every request while the server is connected.
 
 #### KV Cache effect
 
@@ -311,11 +333,11 @@ The text is constant, so a reconnect renders an identical section. The section a
 
 #### What the model sees
 
-Each result has one text block, and `render_preview`, `render`, and `execute_python` with `preview` add one image: the rendered PNG when its longest edge is at most 1,568 pixels and its file at most 3 MiB, otherwise a copy scaled down to that edge, as PNG or, when the PNG still exceeds 3 MiB, as JPEG; the `render` text names the copy's size. After each worker start, the next result begins with `Blender <version> started (<runtime>, Python <python>) with its default scene.`, where `<runtime>` is `the bpy module that WASD Engine ships`, `bpy module`, or `Blender app`; on first use, the bpy installation or unpack note comes before it, and so does the note that an installed Blender replaced a bpy module that could not be installed, unpacked, or started. The `new_scene` and `open_blend` texts end with the `execute_python` names they cleared, when there were any. A `run_script` result has text only: the notes of its Blender preparation, such as a first-use installation, then the call's runs; it neither starts a worker nor reports one's start. Error results carry the failure: a setup failure says how to install uv or Blender, or how to repair the shipped runtime, and a worker failure names its error code and adds the traceback and recent worker output when there are any. The [MCP client](../../mcp/mcp-client/README.md#model-experience) admits images only on model routes that declare image input and gives other routes diagnostic text instead.
+Each result has one text block, and `render_preview`, `render`, and `execute_python` with `preview` add one image: the rendered PNG when its longest edge is at most 1,568 pixels and its file at most 3 MiB, otherwise a copy scaled down to that edge, as PNG or, when the PNG still exceeds 3 MiB, as JPEG; the `render` text names the copy's size. After each worker start, the next result begins with `Blender <version> started (<runtime>, Python <python>) with its default scene.`, where `<runtime>` is `the bpy module that WASD Engine ships`, `bpy module`, or `Blender app`; on first use, the bpy installation or unpack note comes before it, and so does the note that an installed Blender replaced a bpy module that could not be installed, unpacked, or started. The `new_scene` and `open_blend` texts end with the `execute_python` names they cleared, when there were any. A `run_script` result has text only: the notes of its Blender preparation, such as a first-use installation, then the call's runs; it neither starts a worker nor reports one's start. An `edit_video` result adds up to four JPEG sheets of frames to its text, and an edit that does not fit together returns the renderer's message as an error result. Error results carry the failure: a setup failure says how to install uv or Blender, or how to repair the shipped runtime, and a worker failure names its error code and adds the traceback and recent worker output when there are any. The [MCP client](../../mcp/mcp-client/README.md#model-experience) admits images only on model routes that declare image input and gives other routes diagnostic text instead.
 
 #### Token effect
 
-Arguments, result text, and admitted images stay in the conversation until compaction. The tools bound their text: `scene_info` lists at most 300 objects, `execute_python` keeps at most 20,000 characters of printed output and of an exception message and replaces a `result` over 50,000 characters of JSON with a truncated preview, `python_api` returns at most 12,000 characters, `run_script` lists at most 64 runs with last lines of at most 200 characters and quotes at most 6,000 characters of a single run's output, and the server cuts any text block over 1 MiB of JSON. A worker reply over 32 MiB, such as `object_info` for a huge custom property, becomes an error that says the request completed.
+Arguments, result text, and admitted images stay in the conversation until compaction. The tools bound their text: `scene_info` lists at most 300 objects, `execute_python` keeps at most 20,000 characters of printed output and of an exception message and replaces a `result` over 50,000 characters of JSON with a truncated preview, `python_api` returns at most 12,000 characters, `run_script` lists at most 64 runs with last lines of at most 200 characters and quotes at most 6,000 characters of a single run's output, `edit_video` shows at most four sheets of up to 1,568 pixels a side, and the server cuts any text block over 1 MiB of JSON. A worker reply over 32 MiB, such as `object_info` for a huge custom property, becomes an error that says the request completed.
 
 #### KV Cache effect
 
@@ -331,6 +353,8 @@ These limits describe current gaps in the Blender tools.
 - **An idle Session loses its scene** — a Session's worker stops after `workerIdleTimeoutMs` without calls, or when another Session needs its place among `maxWorkers`, and the unsaved scene goes with it.
 - **No window** — the tools offer no viewport, interface, or window or area screenshot, and operators that need a window fail; `render_preview` is the only way to look at the scene, and `render` needs a camera.
 - **Script runs last one tool call** — a `run_script` call waits for its runs, and all of them end within `toolCallTimeoutMs` less 30 s, 870 s by default; a longer job needs a larger budget or several calls.
+- **Video edits last one tool call** — `edit_video` renders within its `timeout_seconds`, `requestTimeoutMs` by default, and at most `toolCallTimeoutMs` less 30 s; a long, large video may need a smaller size or several parts.
+- **Video edits take no sound from clips** — the clips' own audio is left out, as `godot_record` records none; game sounds go in as `sounds`. An edit has no picture-in-picture, split screen, or animated text beyond fades, and its fonts are Blender's Inter and Noto Sans CJK.
 - **Script runs on Windows** — Windows has no process groups and no `poll()` on the pipe that a run watches, so processes that a script leaves running outlive the run, and a run outlives a server that dies during it.
 - **Restarts lose unsaved work** — a crash, an expired `requestTimeoutMs` or `timeout_seconds`, or a cancelled running call stops the worker; the scene, the Python namespace, and the checkpoints are gone, and the fresh worker starts with Blender's default scene.
 - **Shipped for macOS on Apple silicon and Windows x64 only** — the Desktop app ships `bpy` for macOS on Apple silicon, where it adds about 770 MB to the installed app and about 270 MB to its download, and for Windows x64, where it adds about 360 MB to the installer and the installed app; Web and Linux install `bpy` with uv or use an installed Blender.

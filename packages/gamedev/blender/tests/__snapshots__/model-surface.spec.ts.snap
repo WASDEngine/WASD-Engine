@@ -11,6 +11,7 @@ Inspect, change, look:
 - render_preview shows the result without touching the scene's camera or settings: solid for shape and base colors, material for node materials and textures; views shows several directions in one image. Look at a preview after significant changes, or pass execute_python a preview to see a change in the same call, and fix what looks wrong before exporting. Look through these tools, not by rendering to files and reading them.
 - render makes final images from a scene camera.
 - run_script runs a .py file in new Blender processes of its own, once or many times at once with other arguments, without touching this session's scene: use it for batch work, such as processing many models or animations, and for long jobs.
+- edit_video cuts game clips, images, and color cards into a finished video with titles, captions, narration, and music, apart from the scene: use it for devlogs and trailers instead of building a sequencer scene yourself.
 
 Game assets:
 - Model in meters at real scale, with -Y as the front and +Z as up in Blender; glTF export converts to +Y up. Apply rotation and scale (bpy.ops.object.transform_apply) and place each origin where the game expects the pivot, such as the feet of a character.
@@ -519,6 +520,266 @@ exports[`pins the tool declarations > tool declarations 1`] = `
     },
     "name": "run_script",
     "title": "Run a Blender script",
+  },
+  {
+    "description": "Cut video clips (.mp4, .mov, .webm, .mkv), images (.png, .jpg, .webp), and color cards into an .mp4 video with titles, captions, narration, music, and sound effects (.mp3, .wav, .ogg, .flac, .m4a), in a Blender process of its own: for devlogs, trailers, and store videos. Audio is brought to even levels, music drops under narration, and captions also go to an .srt file beside the video. Returns the timeline and sheets of frames labeled with their times: the middle of each shot, or with draft, three of each, to see what clips hold before cutting them and to check an edit.",
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {
+        "burn_captions": {
+          "description": "Draw the captions into the picture, as vertical videos need. Default: false.",
+          "type": "boolean",
+        },
+        "draft": {
+          "description": "Check the edit and show three frames of each shot without rendering.",
+          "type": "boolean",
+        },
+        "duck_db": {
+          "description": "Decibels music drops under narration. Default: -12.",
+          "maximum": 0,
+          "minimum": -40,
+          "type": "number",
+        },
+        "fps": {
+          "description": "Default: 30.",
+          "maximum": 60,
+          "minimum": 12,
+          "type": "integer",
+        },
+        "height": {
+          "description": "Default: 1080; 1080x1920 is vertical.",
+          "maximum": 3840,
+          "minimum": 320,
+          "multipleOf": 2,
+          "type": "integer",
+        },
+        "music": {
+          "description": "Music; it fades in and out and drops under narration.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "end": {
+                "description": "Video second it ends at. Default: the end.",
+                "exclusiveMinimum": 0,
+                "type": "number",
+              },
+              "file": {
+                "description": "Audio file.",
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string",
+              },
+              "from": {
+                "description": "Second of the file to start from. Default: 0.",
+                "minimum": 0,
+                "type": "number",
+              },
+              "start": {
+                "description": "Video second it starts at. Default: 0.",
+                "minimum": 0,
+                "type": "number",
+              },
+              "volume_db": {
+                "description": "Decibels from its even level. Default: 0.",
+                "maximum": 12,
+                "minimum": -30,
+                "type": "number",
+              },
+            },
+            "required": [
+              "file",
+            ],
+            "type": "object",
+          },
+          "maxItems": 20,
+          "type": "array",
+        },
+        "narration_db": {
+          "description": "Decibels from narration's even level. Default: 0.",
+          "maximum": 12,
+          "minimum": -30,
+          "type": "number",
+        },
+        "output": {
+          "description": ".mp4 file to write; a file there is replaced.",
+          "maxLength": 4096,
+          "minLength": 1,
+          "type": "string",
+        },
+        "scenes": {
+          "description": "Scenes in the order they play.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "caption": {
+                "description": "The narration's words as captions; without narration, across the scene.",
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string",
+              },
+              "label": {
+                "description": "Heading at the top left for the first 3.5 s, such as a feature's name.",
+                "maxLength": 60,
+                "minLength": 1,
+                "type": "string",
+              },
+              "narration": {
+                "description": "Voice-over audio file; it must end before the scene does.",
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string",
+              },
+              "narration_delay": {
+                "description": "Seconds into the scene it starts. Default: 0.3.",
+                "maximum": 60,
+                "minimum": 0,
+                "type": "number",
+              },
+              "shots": {
+                "description": "Shown in order, with cuts.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "color": {
+                      "description": "Solid #rrggbb color instead of a file.",
+                      "pattern": "^#[0-9a-f]{6}$",
+                      "type": "string",
+                    },
+                    "file": {
+                      "description": "Video or image file.",
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "fit": {
+                      "description": "fit (default) shows the whole picture, on a blurred copy where shapes differ; fill crops to cover.",
+                      "enum": [
+                        "fit",
+                        "fill",
+                      ],
+                      "type": "string",
+                    },
+                    "from": {
+                      "description": "Video: second of the file to start at. Default: 0.",
+                      "minimum": 0,
+                      "type": "number",
+                    },
+                    "seconds": {
+                      "description": "Image or color: seconds shown. Default: 3.",
+                      "maximum": 600,
+                      "minimum": 0.2,
+                      "type": "number",
+                    },
+                    "speed": {
+                      "description": "Video playback speed. Default: 1.",
+                      "maximum": 4,
+                      "minimum": 0.25,
+                      "type": "number",
+                    },
+                    "to": {
+                      "description": "Video: second of the file to end at. Default: its end.",
+                      "exclusiveMinimum": 0,
+                      "type": "number",
+                    },
+                    "zoom": {
+                      "description": "Slow push-in to this scale. Default: 1.",
+                      "maximum": 1.5,
+                      "minimum": 1,
+                      "type": "number",
+                    },
+                  },
+                  "type": "object",
+                },
+                "maxItems": 60,
+                "minItems": 1,
+                "type": "array",
+              },
+              "subtitle": {
+                "description": "Line under title.",
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string",
+              },
+              "title": {
+                "description": "Large centered title over the dimmed scene, as on an opening or end card.",
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string",
+              },
+              "transition": {
+                "description": "Into this scene: dissolve (default) crossfades 0.5 s, fade dips to black, cut. The first scene fades in unless it cuts.",
+                "enum": [
+                  "dissolve",
+                  "fade",
+                  "cut",
+                ],
+                "type": "string",
+              },
+            },
+            "required": [
+              "shots",
+            ],
+            "type": "object",
+          },
+          "maxItems": 200,
+          "minItems": 1,
+          "type": "array",
+        },
+        "sounds": {
+          "description": "Sound effects.",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "at": {
+                "description": "Video second it plays at.",
+                "minimum": 0,
+                "type": "number",
+              },
+              "file": {
+                "description": "Audio file.",
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string",
+              },
+              "volume_db": {
+                "description": "Decibels from its even level. Default: 0.",
+                "maximum": 12,
+                "minimum": -30,
+                "type": "number",
+              },
+            },
+            "required": [
+              "file",
+              "at",
+            ],
+            "type": "object",
+          },
+          "maxItems": 200,
+          "type": "array",
+        },
+        "timeout_seconds": {
+          "description": "Render time limit (default 600).",
+          "maximum": 870,
+          "minimum": 1,
+          "type": "integer",
+        },
+        "width": {
+          "description": "Default: 1920.",
+          "maximum": 3840,
+          "minimum": 320,
+          "multipleOf": 2,
+          "type": "integer",
+        },
+      },
+      "required": [
+        "output",
+        "scenes",
+      ],
+      "type": "object",
+    },
+    "name": "edit_video",
+    "title": "Edit a video",
   },
   {
     "description": "Remember the current scene state so undo can return to it. new_scene and open_blend clear checkpoints.",

@@ -164,6 +164,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   gameMcp: 'gamedev.md',
   wasdPlugins: 'gamedev.md',
   gameAddons: 'gamedev.md',
+  devlog: 'gamedev.md',
 }
 
 /**
@@ -889,6 +890,9 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   GameAddonsProjectView: 'gamedev.md',
   GameAddonInstallResult: 'gamedev.md',
   GameAddonRemoveResult: 'gamedev.md',
+  DevlogProjectView: 'gamedev.md',
+  DevlogEpisodeRequest: 'gamedev.md',
+  DevlogEpisodeStart: 'gamedev.md',
   GodotImportReport: 'gamedev.md',
   AssetRenderEvent: 'gamedev.md',
   AssetRenderResult: 'gamedev.md',

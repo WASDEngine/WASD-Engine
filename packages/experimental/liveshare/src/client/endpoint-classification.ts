@@ -15,6 +15,7 @@ import type {} from '@deepseek-ai/dsh-experimental-claude-code-mods/remote'
 import type {} from '@deepseek-ai/dsh-experimental-client-ui-cot-translation/remote'
 // WASDEngine fork: the Game tab's, the game MCP server's, WASD Engine Plugins', and the game add-ons' owner-only Remotes
 // (wasdengine/FORK.md).
+import type {} from '@deepseek-ai/dsh-devlog/remote'
 import type {} from '@deepseek-ai/dsh-game-addons/remote'
 import type {} from '@deepseek-ai/dsh-game-mcp/remote'
 import type {} from '@deepseek-ai/dsh-godot/remote'

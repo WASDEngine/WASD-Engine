@@ -2,7 +2,7 @@
 
 [English](gamedev.md) | 中文
 
-fork 自有的 [`packages/gamedev/`](../../packages/gamedev/README.zh.md) 包组让 agent（智能体）用 Blender、GIMP 与 SuperCollider 制作游戏素材，并运行、测试和游玩 Session 的 Godot 游戏。Blender、GIMP 与 SuperCollider 在 MCP 服务器之后无窗口运行；每个服务器把自己的工具提供给每个 Session，并为每个调用这些工具的 Session 运行一个长期运行的应用工作进程。Godot 通过 LibGodot（从不通过已安装的 Godot 编辑器）把每个 Session 的游戏作为独立进程运行，为 agent 提供原生 `godot_*` 工具，并把游戏画面推送到右侧 Sidebar 的 Game 标签页，用户在其中观看和游玩；旁边的「素材」标签页显示项目的图片与模型及其动画和详细信息，原生 `asset_*` 工具让 agent 查找这些素材，并看到该标签页为它们绘制的画面；「音频」标签页播放项目的音效、对白和音乐，原生 `audio_*` 工具让 agent 列出并测量这些声音。原生 `polyhaven_*` 工具在 Poly Haven 资源库中查找 CC0 的 HDRI、纹理和 3D 模型，并把它们下载到游戏项目中；原生 `ambientcg_*` 工具对 ambientCG 的 CC0 PBR 材质、贴花、图集和 HDRI 做同样的事。原生 `elevenlabs_*` 工具为角色查找或克隆声音，并把语音、音效和音乐保存到游戏项目中；音频由 WASDEngine API 用 ElevenLabs 制作，费用计入已登录账号的套餐。原生 `image_generate` 工具用 Google 的 Nano Banana 2.1 制作游戏美术、界面元素、概念图和贴图，并保存到游戏项目中；图像由 WASDEngine API 制作，费用同样计入该套餐。原生 `reference_*` 工具在网上为 agent 即将制作的美术查找参考图像、动画和视频封面，并把选中的保存到游戏项目中，一个系统提示词段落让 agent 在制作美术之前收集它们。原生 `devlog_add` 工具维护游戏的开发日志：为每项重要改动在项目的 `devlog/DEVLOG.md` 中记一条带日期的条目，并附上画面上可见改动的视频，一个系统提示词段落要求 agent 在每项这样的改动之后添加一条。`game_addons` 工具把精选的第三方 Godot 与 Blender 扩展安装到游戏项目中，只有该项目的 Session 才能以技能形式看到它们的使用指南。一个专门的 MCP 服务器把同样的工具提供给这台电脑上的其他 agent（例如 Claude Code 或 Codex），它们的游戏在同一个 Game 标签页中播放。`feedback_send` 工具让 Session 的 agent 和连接的 agent 向 WASD Engine 团队发送关于 WASD Engine 的反馈，用量报告统计 agent 调用每个游戏工具的频率，并把用户添加的 MCP 服务器的工具作为一个总数统计，用户可以在「设置 › 通用」中关闭它；两者都以已登录账号的身份发送到 WASDEngine 网站。本页说明这些包如何相互连接，以及它们的进程之间交换的格式；配置、工具目录、模型可见文本与限制由各包的 README 说明。
+fork 自有的 [`packages/gamedev/`](../../packages/gamedev/README.zh.md) 包组让 agent（智能体）用 Blender、GIMP 与 SuperCollider 制作游戏素材，并运行、测试和游玩 Session 的 Godot 游戏。Blender、GIMP 与 SuperCollider 在 MCP 服务器之后无窗口运行；每个服务器把自己的工具提供给每个 Session，并为每个调用这些工具的 Session 运行一个长期运行的应用工作进程。Godot 通过 LibGodot（从不通过已安装的 Godot 编辑器）把每个 Session 的游戏作为独立进程运行，为 agent 提供原生 `godot_*` 工具，并把游戏画面推送到右侧 Sidebar 的 Game 标签页，用户在其中观看和游玩；旁边的「素材」标签页显示项目的图片与模型及其动画和详细信息，原生 `asset_*` 工具让 agent 查找这些素材，并看到该标签页为它们绘制的画面；「音频」标签页播放项目的音效、对白和音乐，原生 `audio_*` 工具让 agent 列出并测量这些声音。原生 `polyhaven_*` 工具在 Poly Haven 资源库中查找 CC0 的 HDRI、纹理和 3D 模型，并把它们下载到游戏项目中；原生 `ambientcg_*` 工具对 ambientCG 的 CC0 PBR 材质、贴花、图集和 HDRI 做同样的事。原生 `elevenlabs_*` 工具为角色查找或克隆声音，并把语音、音效和音乐保存到游戏项目中；音频由 WASDEngine API 用 ElevenLabs 制作，费用计入已登录账号的套餐。原生 `image_generate` 工具用 Google 的 Nano Banana 2.1 制作游戏美术、界面元素、概念图和贴图，并保存到游戏项目中；图像由 WASDEngine API 制作，费用同样计入该套餐。原生 `reference_*` 工具在网上为 agent 即将制作的美术查找参考图像、动画和视频封面，并把选中的保存到游戏项目中，一个系统提示词段落让 agent 在制作美术之前收集它们。原生 `devlog_add` 工具维护游戏的开发日志：为每项重要改动在项目的 `devlog/DEVLOG.md` 中记一条带日期的条目，并附上画面上可见改动的视频，一个系统提示词段落要求 agent 在每项这样的改动之后添加一条；“制作开发日志”按钮把选中的条目和片段做成开发日志视频，由新会话用 Blender 的 `edit_video` 完成解说、配乐和剪辑。`game_addons` 工具把精选的第三方 Godot 与 Blender 扩展安装到游戏项目中，只有该项目的 Session 才能以技能形式看到它们的使用指南。一个专门的 MCP 服务器把同样的工具提供给这台电脑上的其他 agent（例如 Claude Code 或 Codex），它们的游戏在同一个 Game 标签页中播放。`feedback_send` 工具让 Session 的 agent 和连接的 agent 向 WASD Engine 团队发送关于 WASD Engine 的反馈，用量报告统计 agent 调用每个游戏工具的频率，并把用户添加的 MCP 服务器的工具作为一个总数统计，用户可以在「设置 › 通用」中关闭它；两者都以已登录账号的身份发送到 WASDEngine 网站。本页说明这些包如何相互连接，以及它们的进程之间交换的格式；配置、工具目录、模型可见文本与限制由各包的 README 说明。
 
 ## 组成
 
@@ -37,7 +37,7 @@ Blender、GIMP 与 SuperCollider 采用相同的进程模型，由 `@deepseek-ai
 1. Host 插件调用 `registerAppMcpPlugin`，它检查插件的路径设置，并在插件生命周期内向 `ctx.mcpManager`（[MCP](mcp.zh.md)）注册一个 stdio 服务器条目。该条目用 Host 自身的可执行文件运行包的服务器入口（在 Desktop 应用中，`ELECTRON_RUN_AS_NODE=1` 使该可执行文件以 Node 运行；源码启动注册 TypeScript 入口时则通过 tsx 运行），并把插件配置作为一个 base64url JSON 参数传入。
 2. 服务器入口调用 `runAppMcpServer`。服务器进程响应 MCP 工具发现时不会启动应用，因此无论应用是否已安装，工具都会列出。MCP 客户端以 `mcp__<server>__<tool>` 公开这些工具，并把服务器的说明加入系统提示词。
 3. 服务器列出一项实验性能力，使 Host 的 MCP 客户端在每次工具调用中注明发起调用的 Session；子 agent 以自己的 Session 发起调用，未注明 Session 的调用（例如通过[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents)连接的 agent 的调用）共用一个工作进程，已连接 agent 给出 `session` 名称的调用则以该 agent 同名的 Session 发起。Session 的第一次工具调用会准备应用、把工作进程脚本复制出包，并在 `<dataRoot>/workers/` 下该工作进程自己的文件夹中为该 Session 启动一个工作进程；Blender 可能先用 uv 安装 `bpy` 模块，并把用户资源放在工作进程的文件夹中，GIMP 使用其所有工作进程共用的 GIMP 配置目录，SuperCollider 则在工作进程的文件夹中使用用户目录与类库配置。`WorkerPool` 为每个 Session 提供一个 `WorkerSupervisor`，它针对该 Session 的工作进程及其应用状态逐个执行该 Session 的调用，不同 Session 的工作进程同时运行。工作进程逐个启动。`workerIdleTimeoutMs` 内没有调用的工作进程会停止。服务器最多运行[进程上限](#process-limits)对本机允许的工作进程数：运行中的工作进程达到该数时，新 Session 的第一次调用会停止最久未使用且没有运行调用的工作进程，若每个工作进程都在运行调用，则以 `WORKERS_BUSY` 失败。每次启动都先要求电脑有 `minAvailableMemoryBytes` 的可用内存；不足时，它按最久未使用优先停止其他 Session 的空闲工作进程，没有可停止的工作进程时以 `LOW_MEMORY` 失败。被停止工作进程的 Session 会在下一次调用时得知状态已丢失。关于启动的信息（例如应用版本或首次使用时的安装）会出现在该 Session 下一个工具结果的文本之前。
-4. 每个工具向同名的工作进程方法发送一个请求，并把回复转换为文本和图像。Blender 的 `run_script` 则在独立的 Blender 进程中运行 Python 文件，可运行一次或在自己的上限内同时运行多次，并把每次调用的输出和文件保存在 `<dataRoot>/script-runs/` 下的一个文件夹中（[脚本运行](../../packages/gamedev/blender/README.zh.md#script-runs)）。工作进程报告的异常不会影响工作进程及其状态。调用期间发生超时、协议违规或退出时，工作进程会被停止，该调用失败并说明工作进程的状态已丢失；工作进程在两次调用之间退出，或正在运行的调用被取消时，下一次调用不会执行，而是以同样的消息失败。该 Session 之后第一次实际执行的调用会启动新的工作进程。
+4. 每个工具向同名的工作进程方法发送一个请求，并把回复转换为文本和图像。Blender 的 `run_script` 则在独立的 Blender 进程中运行 Python 文件，可运行一次或在自己的上限内同时运行多次，并把每次调用的输出和文件保存在 `<dataRoot>/script-runs/` 下的一个文件夹中（[脚本运行](../../packages/gamedev/blender/README.zh.md#script-runs)）；`edit_video` 以同样的方式运行包内的视频渲染器，在 Blender 的视频序列编辑器中把片段、解说和音乐剪成 `.mp4` 文件（[视频剪辑](../../packages/gamedev/blender/README.zh.md#video-edits)）。工作进程报告的异常不会影响工作进程及其状态。调用期间发生超时、协议违规或退出时，工作进程会被停止，该调用失败并说明工作进程的状态已丢失；工作进程在两次调用之间退出，或正在运行的调用被取消时，下一次调用不会执行，而是以同样的消息失败。该 Session 之后第一次实际执行的调用会启动新的工作进程。
 5. stdin 关闭、MCP 传输因 stdout 写入失败或收到的消息超出读取缓冲区而自行关闭，或者收到 SIGTERM 或 SIGINT 时，服务器停止其所有工作进程并退出；重复的信号不会中断这一关闭过程。
 
 [app-mcp README](../../packages/gamedev/app-mcp/README.zh.md#use-this-package) 负责说明注册字段、结果上限、错误码与重启规则。
@@ -408,6 +408,13 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 `.gdignore` 文件让 Godot 跳过这个文件夹，因此开发日志及其视频和图片既不会被导入，也不会随游戏导出。`.gitattributes` 文件让 git 以 union 方式合并 `DEVLOG.md`，因此在并行 worktree 中工作的各个 Session 添加的条目合并时不会冲突，而保留在 git 中的视频和图片也会随所在分支一起合并。
 
+插件的浏览器部分在游戏项目会话的标题栏中、“导出 / 分享”之后放一个“制作开发日志”按钮；会话为空时，它也出现在“新会话”一行中。对话框通过插件的 `devlog` Remote 读取条目，并从 `GET /api/devlog.media` 路由预览它们的片段；该路由只提供项目 `devlog/` 文件夹中的视频和图片。已渲染的开发日志视频介绍过的条目初始不勾选。“下一步”通过 Remote 创建开发日志视频的文件夹，在项目的工作区中打开一个会话，并用用户的语言发送提示，写明捆绑的 `devlog-video` 技能、文件夹、格式以及选中的条目和片段。两个 Remote 方法在 LiveShare 中都是 `owner-only`，共享也不包含 `devlog` 命名空间。
+
+| 数据 | 通道 | 时机 |
+|---|---|---|
+| 开发日志视频的请求 | `<project>/devlog/episodes/<date>/episode.json`：编号、开始时间、格式、备注，以及介绍的条目和片段；旁边是该文件夹的 `.gitignore`，它让渲染出的 `.mp4` 文件不进入 git | 每次在“制作开发日志”对话框中点“下一步” |
+| 视频的制作 | 会话把 `footage/`、`audio/`、`script.md`、渲染出的视频及其 `.srt` 字幕写进同一个文件夹：用 `godot_record` 录制，用 ElevenLabs 工具配音和配乐，用 `edit_video` 剪辑 | 会话制作视频期间 |
+
 <a id="mcp-server-for-other-agents"></a>
 ## 供其他 agent 使用的 MCP 服务器
 
@@ -551,6 +558,36 @@ fork 的 [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxdevlog--devlogservice"></a>
+
+### `ctx.devlog` — `DevlogService`
+
+Owner of the `devlog_add` tool, the `devlog` system prompt section and game MCP provider, the `devlog` Remote, and its media route.
+
+```ts cordis-catalog
+/**
+ * A project's devlog for the Create devlog dialog.
+ * @param directory - absolute path of the project folder.
+ * @param signal - cancellation.
+ * @returns the entries with their clips, and the devlog videos.
+ * @throws Error when the folder is not an absolute path; {@link HarnessError} `DEVLOG_PROJECT` when it is missing.
+ */
+@Remote async project(directory: string, signal: AbortSignal): Promise<DevlogProjectView>
+
+/**
+ * Start a devlog video of a project: make its folder in `devlog/episodes/` with what it covers.
+ * @param directory - absolute path of the project folder.
+ * @param request - the entries and clips, the shape, and the notes.
+ * @param signal - cancellation.
+ * @returns the folder, the video's number, and the covered entries.
+ * @throws Error when the folder is not an absolute path; the `devlog/*` RemoteErrors of a request the devlog does
+ * not hold.
+ */
+@Remote async startEpisode(directory: string, request: DevlogEpisodeRequest, signal: AbortSignal): Promise<DevlogEpisodeStart>
+```
+
+Source: [`packages/gamedev/devlog/src/index.ts`](../../packages/gamedev/devlog/src/index.ts)
 
 <a id="ctxgameaddons--gameaddons"></a>
 

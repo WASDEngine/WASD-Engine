@@ -203,6 +203,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'wasdPlugins/settleBrowserRequest': 'owner-only', // owner's window returns a page to the agent's Browser tool (WASD Engine)
   'wasdPlugins/siteSignInLink': 'owner-only', // owner's Play page signs the site in as the owner's account (WASD Engine)
   'gameAddons/project': 'owner-only', // owner reads a game project's add-ons (WASD Engine)
+  'devlog/project': 'owner-only', // owner reads a game project's devlog and its clips (WASD Engine)
+  'devlog/startEpisode': 'owner-only', // owner starts a devlog video, which writes into the owner's project and prompts a Session (WASD Engine)
   'gameAddons/setAllowed': 'owner-only', // owner chooses which third-party add-ons agents may put into the owner's projects (WASD Engine)
   'cuaAccess/applicationIcons': 'owner-only', // owner computer-use permissions
   'cuaAccess/applications': 'owner-only', // owner computer-use permissions

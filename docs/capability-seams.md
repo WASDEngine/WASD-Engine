@@ -129,6 +129,8 @@ flowchart LR
   svc_wasdPlugins["ctx.wasdPlugins<br/>WASD Engine Plugins: Web export, releases, and site links"]
   pkg_game_addons["game-addons"]
   svc_gameAddons["ctx.gameAddons<br/>Game add-ons: catalog, installs, and project guides"]
+  pkg_devlog["devlog"]
+  svc_devlog["ctx.devlog<br/>Devlog: entries, clips, and devlog videos"]
   pkg_typert_registry["typert-registry"]
   svc_typert["ctx.typert<br/>Runtime type registry"]
   pkg_typert_loader["typert-loader"]
@@ -369,6 +371,7 @@ flowchart LR
   pkg_cua --> svc_cuaAccess
   pkg_deepseek_account --> svc_deepseekAccount
   pkg_deepseek_llm_api_extensions --> svc_deepseekLlmApiExtensions
+  pkg_devlog --> svc_devlog
   pkg_experimental_api_speech_to_text --> svc_speechController
   pkg_experimental_browser_use_chrome_devtools_mcp --> svc_browserUse
   pkg_experimental_browser_use_playwright_mcp --> svc_browserUse
@@ -711,6 +714,7 @@ flowchart LR
 | `ctx.gameMcp` | `service` | [`game-mcp`](../packages/gamedev/game-mcp) | - | - | - | Serves the game tools that plugins provide to other agents on the computer over a loopback Streamable HTTP endpoint with a token, and runs their games in Sessions of their own. |
 | `ctx.wasdPlugins` | `service` | [`wasd-plugins`](../packages/gamedev/wasd-plugins) | - | - | - | Exports Godot games for the Web and releases them to the WASD Engine site as numbered versions with share links, through tools of every Session and of the game MCP server, and tells the window what each project released. |
 | `ctx.gameAddons` | `service` | [`game-addons`](../packages/gamedev/game-addons) | - | - | - | Lists the shipped catalog of curated Godot and Blender add-ons in the system prompt and installs one into a game project when the agent decides that the game needs it, through the game_addons tool of every Session and of the game MCP server, lists the installed add-ons' guides as skills of only that project's Sessions, and serves the Add-ons dialog's Remote. |
+| `ctx.devlog` | `service` | [`devlog`](../packages/gamedev/devlog) | - | - | - | Appends an entry for each substantive change to the game project's devlog/DEVLOG.md through the devlog_add tool of every Session and of the game MCP server, files the entries' videos and images beside it, and serves the Create devlog dialog's Remote and clip previews. |
 | `ctx.typert` | `core` | [`typert-registry`](../packages/typert/registry) | - | [`typert-loader`](../packages/typert/loader), [`api-gateway`](../packages/api/gateway) | - | Plugins register live zod contributions directly or through dsh-typert-loader; the API gateway consumes invocation descriptors and providers, while other runtime consumers query schemas and reflection metadata at their own edges. |
 | `ctx.typertGateway` | `core` | [`api-gateway`](../packages/api/gateway) | - | - | - | Associates generated Remote descriptors with live Cordis services, resolves registered identities, and exposes unary calls through the shared Connection RPC carrier. |
 | `ctx.remoteAccess` | `core` | [`api-remote-access`](../packages/api/remote-access) | - | [`api-gateway`](../packages/api/gateway), [`api-session-controller`](../packages/api/session-controller), [`api-workspace-controller`](../packages/api/workspace-controller) | - | Decides which Remote methods a non-owner Peer may call through business-registered role-based policies, filters list results, and streams each Peer access snapshot. |

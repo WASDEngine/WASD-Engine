@@ -1145,8 +1145,8 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-devlog`
 
-- `inject`: `tools` · `workingDirectory`
-- `source`: [`packages/gamedev/devlog/src/index.ts:34`](../packages/gamedev/devlog/src/index.ts)
+- `inject`: `tools` · `workingDirectory` · `typert`
+- `source`: [`packages/gamedev/devlog/src/index.ts:38`](../packages/gamedev/devlog/src/index.ts)
 
 ```ts config-catalog
 /** Configuration of the `devlog` row; every field has a default. */

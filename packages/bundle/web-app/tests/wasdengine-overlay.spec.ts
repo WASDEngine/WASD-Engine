@@ -107,7 +107,7 @@ const WASD_PLUGINS = { id: 'wasd-plugins', name: '@deepseek-ai/dsh-wasd-plugins'
 const AGENT_FEEDBACK = { id: 'agent-feedback', name: '@deepseek-ai/dsh-agent-feedback' } as const
 
 /** Bundled skills shipped under `wasdengine/skills`. */
-const SKILLS = ['game-design-doc', 'game-look', 'godot-project', 'godot-web', 'multiplayer'] as const
+const SKILLS = ['devlog-video', 'game-design-doc', 'game-look', 'godot-project', 'godot-web', 'multiplayer'] as const
 
 /**
  * The bundled skill root inside the macOS app installed in `/Applications`. A `skill` tool result names the skill's

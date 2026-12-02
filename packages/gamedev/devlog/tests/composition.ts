@@ -1,5 +1,5 @@
 /**
- * A Host composition with the real tool, prompt, projection, executor, and Agent services, a working directory fixture
+ * A Host composition with the real tool, prompt, projection, executor, Agent, and Typert registry services, a working directory fixture
  * whose folder is the game project, a fake game MCP server, and the devlog plugin loaded with its validated
  * configuration.
  */
@@ -17,7 +17,8 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { defineTool, type ToolDefinition, type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
-import * as Devlog from '../src/index.ts'
+import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
+import DevlogService, { type Config } from '../src/index.ts'
 
 /** A running composition owned by one spec. */
 export interface Composition {
@@ -65,7 +66,7 @@ async function fakeAgent(ctx: Context, id: string): Promise<Agent> {
  * @param config - plugin configuration.
  * @returns the composition; call cleanup in teardown.
  */
-export async function compose(config: Partial<Devlog.Config> = {}): Promise<Composition> {
+export async function compose(config: Partial<Config> = {}): Promise<Composition> {
   const work = await mkdtemp(join(tmpdir(), 'dsh-devlog-work-'))
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx, work)
@@ -74,6 +75,7 @@ export async function compose(config: Partial<Devlog.Config> = {}): Promise<Comp
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(NativeToolExecutor)
   await ctx.plugin(AgentRegistry)
+  await ctx.plugin(TypertRegistry)
   const providers: GameMcpProvider[] = []
   ctx.provide('gameMcp', {
     provide(provider: GameMcpProvider) {
@@ -81,7 +83,7 @@ export async function compose(config: Partial<Devlog.Config> = {}): Promise<Comp
       return () => { providers.splice(providers.indexOf(provider), 1) }
     },
   } as never)
-  const fiber = ctx.plugin(Devlog, Devlog.Config(config))
+  const fiber = ctx.plugin(DevlogService, DevlogService.Config(config))
   try {
     await fiber
   } catch (error) {

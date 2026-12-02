@@ -226,6 +226,11 @@ describe('Devlog.add', () => {
 })
 
 describe('the devlog\'s text', () => {
+  it('starts a new devlog with its heading and one line on what it holds', () => {
+    expect(DEVLOG_HEADER).toBe('# Devlog\n\nThe substantive changes to this game, under the date each was made, oldest first, for making devlogs. '
+      + 'Each entry\'s videos are in videos/ and its images in images/ beside this file, named after the entry\'s date and title.\n')
+  })
+
   it('appends after what the user wrote: a gap, a new day heading after another section, and Windows line breaks kept', () => {
     const block = entryText('Double jump', 'Higher.', [])
     expect(appendedText(undefined, '2026-11-30', block)).toBe(`${DEVLOG_HEADER}\n## 2026-11-30\n\n### Double jump\n\nHigher.\n`)

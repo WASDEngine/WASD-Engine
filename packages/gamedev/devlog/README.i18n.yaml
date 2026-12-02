@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/devlog/README.md
 /:
-  en: a985e3568392adc7
-  zh: ea07623e9ffcb150
+  en: ac32972dfe45c331
+  zh: f3b4aee0b19aa86f
 /deepseek-ai-dsh-devlog:
   en: bacee6117234df45
   zh: 99a97bd924ab5e60
 /deepseek-ai-dsh-devlog/summary:
-  en: b0a13456c8361d2c
-  zh: 0f7dfc49d67961f4
+  en: dd6155e541b31675
+  zh: e15167a6a3958079
 /deepseek-ai-dsh-devlog/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,8 +18,8 @@
   en: bbff250eba0f1b89
   zh: 0a618f05cc88ee2b
 /deepseek-ai-dsh-devlog/use-this-package/default-composition:
-  en: a22496d99f71a9ea
-  zh: 0298eeeff9341537
+  en: 3149b9eff5c26c60
+  zh: df7eb7f5c6fe9a87
 /deepseek-ai-dsh-devlog/use-this-package/the-devlog:
   en: 37c191484ceb7df6
   zh: 6aeb872a89864e8d
@@ -27,14 +27,23 @@
   en: e32e6e0e3460fb3a
   zh: dfc0c954e55f0eab
 /deepseek-ai-dsh-devlog/use-this-package/connected-agents:
-  en: 66eaa930b0e5b24a
-  zh: 8b0ff849733dbcf5
+  en: 1b4b0154d4f64b43
+  zh: d040f25c36f90c2f
+/deepseek-ai-dsh-devlog/use-this-package/create-devlog:
+  en: 9340ad371c2e0a1b
+  zh: 372a9a449f3f5d41
+/deepseek-ai-dsh-devlog/use-this-package/devlog-videos:
+  en: 27c66f188f62c937
+  zh: e9a5fafe35ec07e0
+/deepseek-ai-dsh-devlog/use-this-package/the-remote-and-the-media-route:
+  en: 54bccccc292c3e7e
+  zh: 8ee41606486978b2
 /deepseek-ai-dsh-devlog/understand-the-implementation:
-  en: c824b8d3d0f9d1b2
-  zh: 46aa2b36d891abfe
+  en: 3af02b0e1d931a78
+  zh: 14229d58c66b329f
 /deepseek-ai-dsh-devlog/further-exploration:
-  en: 5ae5e182760acb80
-  zh: 13bb044b53c311b9
+  en: ab78eb2e130b7b01
+  zh: 7cb16ba15fe7f9f0
 /deepseek-ai-dsh-devlog/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -77,9 +86,24 @@
 /deepseek-ai-dsh-devlog/model-experience/tool-results/kv-cache-effect:
   en: 49b9a70497a9d6bc
   zh: 9c36aea51ad3bba1
+/deepseek-ai-dsh-devlog/model-experience/devlog-video-prompt:
+  en: 58bee62409b195b5
+  zh: 42f955775994502a
+/deepseek-ai-dsh-devlog/model-experience/devlog-video-prompt/what-the-model-sees:
+  en: 5df97d6db83382b7
+  zh: 71736d806e7a3353
+/deepseek-ai-dsh-devlog/model-experience/devlog-video-prompt/what-the-model-sees/the-prompt:
+  en: a0287491c7ff2865
+  zh: c7083249b090e2c6
+/deepseek-ai-dsh-devlog/model-experience/devlog-video-prompt/token-effect:
+  en: 12a83f70281d4e5d
+  zh: 54630ef3ad87e301
+/deepseek-ai-dsh-devlog/model-experience/devlog-video-prompt/kv-cache-effect:
+  en: ac5a18a717d31716
+  zh: 47b856c0683c7862
 /deepseek-ai-dsh-devlog/known-limitations-and-deferred-work:
-  en: ed6d067b2fbcef98
-  zh: 2abd96c0805f1308
+  en: 33b9ce5de6342c60
+  zh: 1f7da69abc92d7c1
 /deepseek-ai-dsh-devlog/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

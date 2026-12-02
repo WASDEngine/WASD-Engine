@@ -461,6 +461,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Lists the shipped catalog of curated Godot and Blender add-ons in the system prompt and installs one into a game project when the agent decides that the game needs it, through the game_addons tool of every Session and of the game MCP server, lists the installed add-ons\' guides as skills of only that project\'s Sessions, and serves the Add-ons dialog\'s Remote.',
   },
   {
+    key: 'devlog',
+    pkg: 'devlog',
+    title: 'Devlog: entries, clips, and devlog videos',
+    mode: 'service',
+    note: 'Appends an entry for each substantive change to the game project\'s devlog/DEVLOG.md through the devlog_add tool of every Session and of the game MCP server, files the entries\' videos and images beside it, and serves the Create devlog dialog\'s Remote and clip previews.',
+  },
+  {
     key: 'typert',
     pkg: 'typert-registry',
     title: 'Runtime type registry',

@@ -1,9 +1,10 @@
 /**
  * REAL-composition proof: a test-only `cordis.yml` boots the model, Session, tool, prompt, executor, Agent, agent loop,
- * filesystem, and working directory rows and the shipped `devlog` row through the vendored Loader. A scripted Session
- * model, whose system prompt holds the `devlog` section, calls `devlog_add` with a recording in the game project: the
- * recording moves into `devlog/videos/` under the day's date and the entry's title, `devlog/DEVLOG.md` holds the entry
- * with its link, and the result reaches the Session model.
+ * filesystem, working directory, and Typert registry rows and the shipped `devlog` row through the vendored Loader. A
+ * scripted Session model, whose system prompt holds the `devlog` section, calls `devlog_add` with a recording in the game
+ * project: the recording moves into `devlog/videos/` under the day's date and the entry's title, `devlog/DEVLOG.md` holds
+ * the entry with its link, and the result reaches the Session model. The `devlog` Remote's service then lists the entry
+ * with its clip for the Create devlog dialog, and starts a devlog video of it in `devlog/episodes/`.
  */
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -25,6 +26,7 @@ import * as SessionProjection from '@deepseek-ai/dsh-session-projection'
 import * as SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
 import * as Tools from '@deepseek-ai/dsh-tools'
+import * as TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import * as WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { DEVLOG_HEADER } from '../src/devlog.ts'
@@ -72,6 +74,7 @@ async function boot(work: string): Promise<Context> {
     ['@deepseek-ai/dsh-agent-loop', AgentLoop],
     ['@deepseek-ai/dsh-fs-local', LocalFileSystem],
     ['@deepseek-ai/dsh-working-directory', WorkingDirectory],
+    ['@deepseek-ai/dsh-typert-registry', TypertRegistry],
     ['@deepseek-ai/dsh-devlog', Devlog],
   ])
   const configPath = join(root!, 'cordis.yml')
@@ -88,6 +91,7 @@ async function boot(work: string): Promise<Context> {
     ...row('@deepseek-ai/dsh-agent-loop', { agents: [] }),
     ...row('@deepseek-ai/dsh-fs-local', { cwd: work }),
     ...row('@deepseek-ai/dsh-working-directory', { defaultDirectory: work }),
+    ...row('@deepseek-ai/dsh-typert-registry'),
     `- ${JSON.stringify(shippedRow())}`,
     '',
   ].join('\n'))
@@ -157,5 +161,15 @@ describe('devlog_add in a Loader-booted composition', () => {
       + 'Video: [videos/2026-11-30-double-jump.mp4](videos/2026-11-30-double-jump.mp4)\n')
     expect(await readFile(join(work, 'devlog', 'videos', '2026-11-30-double-jump.mp4'), 'utf8')).toBe('video')
     await expect(stat(join(work, 'recordings', 'Game 2026-11-30 14-05-00.mp4'))).rejects.toThrow()
+
+    const signal = new AbortController().signal
+    const clip = 'devlog/videos/2026-11-30-double-jump.mp4'
+    const view = await ctx.devlog.project(work, signal)
+    expect(view.entries).toEqual([{
+      date: '2026-11-30', title: 'Double jump', summary: 'The player can jump again in mid-air.', media: [{ path: clip, kind: 'video', exists: true }],
+    }])
+    const started = await ctx.devlog.startEpisode(work, { entries: [{ date: '2026-11-30', title: 'Double jump', media: [clip] }], format: 'landscape', notes: '' }, signal)
+    expect(started).toEqual({ folder: 'devlog/episodes/2026-11-30', number: 1, entries: [{ date: '2026-11-30', title: 'Double jump', media: [clip] }] })
+    expect(JSON.parse(await readFile(join(work, started.folder, 'episode.json'), 'utf8'))).toMatchObject({ number: 1, format: 'landscape' })
   })
 })

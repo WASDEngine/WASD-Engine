@@ -1243,6 +1243,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [
       'experimental-client-ui-forge WorktreeToggle id \'forge-panel.worktree\'',
       'experimental-client-ui-forge WorktreeDefault id \'forge-panel.worktree-default\'',
+      'devlog CreateDevlogButton id \'devlog-create\'',
       'wasd-plugins ExportShareButton id \'wasd-export-share\'',
     ],
     replaceRisk: 'none',
@@ -2158,6 +2159,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-jobs JobListAction id \'job-list\'',
       'client-ui-sidebar-terminal AgentTerminalOpener id \'agent-terminals\'',
       'client-ui-subagent SubagentCatalogAction id \'subagent-catalog\'',
+      'devlog CreateDevlogButton id \'devlog-create\'',
       'game-addons AddonsButton id \'game-addons\'',
       'wasd-plugins ExportShareButton id \'wasd-export-share\'',
       'wasd-plugins MultiplayerButton id \'wasd-multiplayer\'',

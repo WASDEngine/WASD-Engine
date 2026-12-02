@@ -79,7 +79,7 @@ it('serves the Blender tools from the registered command line without starting B
   expect(client.getServerVersion()).toMatchObject({ name: 'wasd_blender' })
   expect((await client.listTools()).tools.map(tool => tool.name)).toEqual([
     'scene_info', 'object_info', 'execute_python', 'new_scene', 'open_blend', 'save_blend', 'import_file', 'export_gltf',
-    'export_file', 'render_preview', 'render', 'python_api', 'run_script', 'checkpoint', 'undo',
+    'export_file', 'render_preview', 'render', 'python_api', 'run_script', 'edit_video', 'checkpoint', 'undo',
   ])
 }, 60_000)
 

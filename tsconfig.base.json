@@ -94,6 +94,8 @@
       "@deepseek-ai/dsh-client-ui-game-mcp": ["./packages/gamedev/ui-game-mcp/src"],
       "@deepseek-ai/dsh-client-ui-game-mcp/client": ["./packages/gamedev/ui-game-mcp/src/client/index.ts"],
       "@deepseek-ai/dsh-wasd-plugins/types": ["./packages/gamedev/wasd-plugins/src/types.ts"],
+      "@deepseek-ai/dsh-devlog/types": ["./packages/gamedev/devlog/src/types.ts"],
+      "@deepseek-ai/dsh-devlog/client": ["./packages/gamedev/devlog/src/client/index.ts"],
       "@deepseek-ai/dsh-game-addons/types": ["./packages/gamedev/game-addons/src/types.ts"],
       "@deepseek-ai/dsh-game-addons/client": ["./packages/gamedev/game-addons/src/client/index.ts"],
       "@deepseek-ai/dsh-wasd-plugins/client": ["./packages/gamedev/wasd-plugins/src/client/index.ts"],

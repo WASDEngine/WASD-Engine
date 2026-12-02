@@ -102,6 +102,7 @@
     { "path": "./packages/gamedev/ui-game-audio" },
     { "path": "./packages/gamedev/ui-game-mcp" },
     { "path": "./packages/gamedev/wasd-plugins/tsconfig.client.json" },
+    { "path": "./packages/gamedev/devlog/tsconfig.client.json" },
     { "path": "./packages/gamedev/game-addons/tsconfig.client.json" },
     { "path": "./packages/client/hmr" },
     { "path": "./packages/client/connection/tsconfig.client.json" },

@@ -7,12 +7,12 @@
  */
 import { isAbsolute } from 'node:path'
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import { isNetworkPath } from '@deepseek-ai/dsh-game-mcp/kit'
 import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import {
   DEVLOG_ERROR, DEVLOG_FILE, DEVLOG_FOLDER, IMAGE_EXTENSIONS, IMAGES_FOLDER, MAX_TITLE_CHARS, VIDEO_EXTENSIONS, VIDEOS_FOLDER,
   type AddedEntry, type Devlog, type FiledMedia,
 } from './devlog.ts'
+import { isNetworkShare } from './paths.ts'
 import { TOOL_NAME } from './prompt.ts'
 
 /** The tool's description, which both surfaces share. */
@@ -146,7 +146,7 @@ export function devlogMcpTool(devlog: Devlog): ToolDefinition {
     },
     async execute(args, exec) {
       const project = args.project.trim()
-      if (!isAbsolute(project) || isNetworkPath(project)) {
+      if (!isAbsolute(project) || isNetworkShare(project)) {
         throw new HarnessError(`project must be the absolute path of the game project's folder, got ${JSON.stringify(args.project)}.`, DEVLOG_ERROR.project)
       }
       return await addEntry(devlog, project, args, exec.signal)

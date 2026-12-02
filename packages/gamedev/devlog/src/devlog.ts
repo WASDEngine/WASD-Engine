@@ -17,7 +17,7 @@ import { constants } from 'node:fs'
 import { appendFile, copyFile, link, lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { extname, join, relative, resolve, sep } from 'node:path'
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import { isNetworkPath, pathWithin } from '@deepseek-ai/dsh-game-mcp/kit'
+import { insideFolder, isNetworkShare } from './paths.ts'
 
 /** The devlog's folder in the project folder. */
 export const DEVLOG_FOLDER = 'devlog'
@@ -49,7 +49,7 @@ const MAX_SLUG = 48
 /** What a new `DEVLOG.md` starts with, before its first date heading. */
 export const DEVLOG_HEADER = '# Devlog\n\n'
   + 'The substantive changes to this game, under the date each was made, oldest first, for making devlogs. Each entry\'s '
-  + `videos are in ${VIDEOS_FOLDER}/ and its images in ${IMAGES_FOLDER}/ beside this file, named after the entry's date and title.\n'`
+  + `videos are in ${VIDEOS_FOLDER}/ and its images in ${IMAGES_FOLDER}/ beside this file, named after the entry's date and title.\n`
 
 /** Error codes of the devlog's expected failures. */
 export const DEVLOG_ERROR = {
@@ -136,8 +136,12 @@ function fail(message: string, code: string): never {
   throw new HarnessError(message, code)
 }
 
-/** Whether an error is a missing path. */
-function missing(error: unknown): boolean {
+/**
+ * Whether an error is a missing path.
+ * @param error - the file system's error.
+ * @returns true for ENOENT and ENOTDIR.
+ */
+export function missing(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException).code
   return code === 'ENOENT' || code === 'ENOTDIR'
 }
@@ -192,7 +196,7 @@ export function checkedTitle(title: string): string {
  * @param text - the text.
  * @returns its lines outside fences, in order.
  */
-function linesOutsideFences(text: string): string[] {
+export function linesOutsideFences(text: string): string[] {
   const lines: string[] = []
   let fence: string | undefined
   for (const line of text.split(/\r?\n/u)) {
@@ -284,7 +288,7 @@ export function appendedText(existing: string | undefined, date: string, entry: 
  * @returns its real path.
  * @throws {HarnessError} `DEVLOG_PROJECT` when it is missing or not a folder.
  */
-async function projectFolder(project: string): Promise<string> {
+export async function projectFolder(project: string): Promise<string> {
   let real: string
   try {
     real = await realpath(project)
@@ -306,7 +310,7 @@ async function projectFolder(project: string): Promise<string> {
  */
 async function mediaSource(project: string, requested: string): Promise<MediaSource> {
   const named = requested.trim()
-  if (isNetworkPath(named)) fail(`${requested} is a network path; pass a file in the project folder.`, DEVLOG_ERROR.outside)
+  if (isNetworkShare(named)) fail(`${requested} is a network path; pass a file in the project folder.`, DEVLOG_ERROR.outside)
   let real: string
   try {
     real = await realpath(resolve(project, named))
@@ -314,7 +318,7 @@ async function mediaSource(project: string, requested: string): Promise<MediaSou
     if (missing(error)) fail(`${requested} does not exist; pass the path that the tool which saved the file returned.`, DEVLOG_ERROR.media)
     throw error
   }
-  const inside = pathWithin(project, real)
+  const inside = insideFolder(project, real)
   if (inside === undefined || inside === '') {
     fail(`${requested} is outside the project folder ${project}; pass a file inside it, such as a video that godot_record saved.`, DEVLOG_ERROR.outside)
   }
@@ -334,11 +338,11 @@ async function mediaSource(project: string, requested: string): Promise<MediaSou
  * @returns the folder's real path.
  * @throws {HarnessError} `DEVLOG_OUTSIDE_PROJECT` when the folder, through a symbolic link, lies outside the project.
  */
-async function devlogFolder(project: string, path: string): Promise<string> {
+export async function devlogFolder(project: string, path: string): Promise<string> {
   const folder = join(project, ...path.split('/'))
   await mkdir(folder, { recursive: true })
   const real = await realpath(folder)
-  if (pathWithin(project, real) === undefined) {
+  if (insideFolder(project, real) === undefined) {
     fail(`${path}/ in the project folder leads outside it; move it away so the devlog can keep its files there.`, DEVLOG_ERROR.outside)
   }
   return real
@@ -350,7 +354,7 @@ async function devlogFolder(project: string, path: string): Promise<string> {
  * @param name - the file's name.
  * @param content - what a new file holds.
  */
-async function markFolder(folder: string, name: string, content: string): Promise<void> {
+export async function markFolder(folder: string, name: string, content: string): Promise<void> {
   try {
     await writeFile(join(folder, name), content, { flag: 'wx' })
   } catch (error) {
@@ -515,7 +519,7 @@ export class Devlog {
       try {
         for (const source of sources) filed.push(await fileMedia(real, source, `${date}-${titleSlug(title)}`))
         const media = filed.map((file): FiledMedia => ({
-          path: pathWithin(real, file.destination) ?? file.destination, from: file.source.inside, action: file.action,
+          path: insideFolder(real, file.destination) ?? file.destination, from: file.source.inside, action: file.action,
         }))
         const links = filed.map(file => relative(folder, file.destination).split(sep).join('/'))
         await writeDevlog(path, existing, appendedText(existing, date, entryText(title, details, links)))

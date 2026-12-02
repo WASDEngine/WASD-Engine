@@ -1,7 +1,8 @@
 /**
  * Blender MCP tools. Each tool validates the agent's arguments, sends one request to the worker
  * method of the same name, validates the worker's reply, and returns compact text plus images;
- * `run_script` instead runs a script in Blender processes of its own through the server's script runs.
+ * `run_script` instead runs a script in Blender processes of its own through the server's script runs, and
+ * `edit_video` (`video.ts`) runs the video renderer there.
  */
 import { randomUUID } from 'node:crypto'
 import { readFile, rm } from 'node:fs/promises'
@@ -14,6 +15,7 @@ import type { AppTool, AppToolDependencies, JsonObject } from '@deepseek-ai/dsh-
 import {
   LISTED_RUN_FILES, MAX_RUN_NAME_CHARS, MAX_SCRIPT_ARGS, MAX_SCRIPT_RUNS, type BlenderScripts, type ScriptCallReport, type ScriptRunReport,
 } from './scripts.ts'
+import { editVideoTool } from './video.ts'
 
 /** Longest edge of a final render requested through tool arguments. */
 export const RENDER_MAX_EDGE = 2048
@@ -570,6 +572,7 @@ export function blenderTools(dependencies: AppToolDependencies, scripts: Pick<Bl
         return { text: formatScriptCall(report), isError: !report.runs.some(run => run.status === 'finished') }
       },
     }),
+    editVideoTool(dependencies, scripts),
     defineAppTool({
       name: 'checkpoint',
       title: 'Checkpoint',

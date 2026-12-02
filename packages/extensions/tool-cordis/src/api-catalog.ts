@@ -1111,6 +1111,27 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'devlog',
+    summary: 'Owner of the `devlog_add` tool, the `devlog` system prompt section and game MCP provider, the `devlog` Remote, and its media route.',
+    description: 'Owner of the `devlog_add` tool, the `devlog` system prompt section and game MCP provider, the `devlog` Remote, and its media route.',
+    methods: [
+      {
+        signature: '@Remote async project(directory: string, signal: AbortSignal): Promise<DevlogProjectView>',
+        description: 'A project\'s devlog for the Create devlog dialog.',
+        parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the entries with their clips, and the devlog videos.',
+        throws: ['Error when the folder is not an absolute path; {@link HarnessError} `DEVLOG_PROJECT` when it is missing.'],
+      },
+      {
+        signature: '@Remote async startEpisode(directory: string, request: DevlogEpisodeRequest, signal: AbortSignal): Promise<DevlogEpisodeStart>',
+        description: 'Start a devlog video of a project: make its folder in `devlog/episodes/` with what it covers.',
+        parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'request', description: 'the entries and clips, the shape, and the notes.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the folder, the video\'s number, and the covered entries.',
+        throws: ['Error when the folder is not an absolute path; the `devlog/*` RemoteErrors of a request the devlog does not hold.'],
+      },
+    ],
+  },
+  {
     key: 'directoryPicker',
     summary: 'Abstract directory-picking service.',
     description: 'Abstract directory-picking service. Subclass, implement `capability()`, and load the subclass as a plugin — it registers as `ctx.directoryPicker` (one implementation per context; loading a second throws, cordis\' standard duplicate-service behavior). The capability object must be stable for the service lifetime: consumers may capture it across calls.',
@@ -7006,6 +7027,38 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DeveloperMessage',
     declaration: 'export interface DeveloperMessage extends MessageBase {\n    readonly role: \'developer\';\n}',
+  },
+  {
+    name: 'DevlogEntryView',
+    declaration: 'export interface DevlogEntryView {\n    readonly date: string;\n    readonly title: string;\n    readonly summary: string;\n    readonly media: readonly DevlogMediaView[];\n    readonly episode?: string;\n}',
+  },
+  {
+    name: 'DevlogEpisodeEntry',
+    declaration: 'export interface DevlogEpisodeEntry {\n    readonly date: string;\n    readonly title: string;\n    readonly media: readonly string[];\n}',
+  },
+  {
+    name: 'DevlogEpisodeRequest',
+    declaration: 'export interface DevlogEpisodeRequest {\n    readonly entries: readonly DevlogEpisodeEntry[];\n    readonly format: DevlogVideoFormat;\n    readonly notes: string;\n}',
+  },
+  {
+    name: 'DevlogEpisodeStart',
+    declaration: 'export interface DevlogEpisodeStart {\n    readonly folder: string;\n    readonly number: number;\n    readonly entries: readonly DevlogEpisodeEntry[];\n}',
+  },
+  {
+    name: 'DevlogEpisodeView',
+    declaration: 'export interface DevlogEpisodeView {\n    readonly folder: string;\n    readonly number: number;\n    readonly created: string;\n    readonly video?: string;\n}',
+  },
+  {
+    name: 'DevlogMediaView',
+    declaration: 'export interface DevlogMediaView {\n    readonly path: string;\n    readonly kind: \'video\' | \'image\';\n    readonly exists: boolean;\n}',
+  },
+  {
+    name: 'DevlogProjectView',
+    declaration: 'export interface DevlogProjectView {\n    readonly projectDir: string;\n    readonly entries: readonly DevlogEntryView[];\n    readonly episodes: readonly DevlogEpisodeView[];\n}',
+  },
+  {
+    name: 'DevlogVideoFormat',
+    declaration: 'export type DevlogVideoFormat = \'landscape\' | \'vertical\';',
   },
   {
     name: 'DiffCallView',

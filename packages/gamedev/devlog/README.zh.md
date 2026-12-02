@@ -1,5 +1,5 @@
 ---
-description: "面向 agent 的游戏开发日志：devlog_add 为一项重要改动在游戏项目文件夹的 devlog/DEVLOG.md 中添加一条带日期的条目，并把展示改动的视频和图片按日期命名放入 devlog/videos/ 和 devlog/images/，方便用户以后制作开发日志；一个系统提示词段落要求为每项重要改动写一条简短的条目，并为画面上可见的改动用 godot_record 录制视频，适用于每个 Session 和连接的 agent。"
+description: "面向 agent 的游戏开发日志：devlog_add 为一项重要改动在游戏项目文件夹的 devlog/DEVLOG.md 中添加一条带日期的条目，并把展示改动的视频和图片按日期命名放入 devlog/videos/ 和 devlog/images/，方便用户以后制作开发日志；一个系统提示词段落要求为每项重要改动写一条简短的条目，并为画面上可见的改动用 godot_record 录制视频，适用于每个 Session 和连接的 agent；“制作开发日志”按钮把选中的条目和片段交给新会话做成开发日志视频。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-开发日志插件持续记录游戏的改动，供用户以后制作开发日志（devlog）。每完成一项重要改动，例如新的玩法机制、关卡、角色、美术调整、特效或发布，agent 都会调用 `devlog_add`，给出简短的标题和几行细节，条目按当天的日期写进 `devlog/DEVLOG.md`。对画面上可见的改动，agent 会先用 `godot_record` 录一段短视频；工具把视频按日期命名移进 `devlog/videos/`，并在条目中链接它。连接的 agent 也能使用同一个工具。
+开发日志插件持续记录游戏的改动，供用户以后制作开发日志（devlog）。每完成一项重要改动，agent 都会调用 `devlog_add`，给出简短的标题和几行细节，条目按当天的日期写进 `devlog/DEVLOG.md`；画面上可见的改动会有一段 `godot_record` 短视频移进 `devlog/videos/`。连接的 agent 也能使用同一个工具。“导出 / 分享”旁的“制作开发日志”按钮把选中的条目和片段做成开发日志视频：新会话负责解说、配乐和剪辑。
 
 ## 目录
 
@@ -39,7 +39,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | `maxMedia` | `4` | 一条条目最多保留的视频和图片数 |
 | `maxDetailsChars` | `2000` | 一条条目细节文字的最大字符数，用来让条目保持简短 |
 
-插件需要 `tools` 和 `workingDirectory` 服务；有 `systemPrompt` 服务时，它会添加 `devlog` 段落；有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，它把这个工具提供给连接的 agent。Plugins 页面上的开关可以关闭这一行；用户或项目的说明（例如项目的 `AGENTS.md`）要求不记开发日志时，agent 也会跳过它。
+插件需要 `tools`、`workingDirectory` 和 `typert` 服务；有 `systemPrompt` 服务时，它会添加 `devlog` 段落；有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，它把这个工具提供给连接的 agent；有 `connection` 和 `fs` 服务时，它为“制作开发日志”对话框提供片段预览。Plugins 页面上的开关可以关闭这一行；用户或项目的说明（例如项目的 `AGENTS.md`）要求不记开发日志时，agent 也会跳过它。
 
 ### 开发日志
 
@@ -72,6 +72,29 @@ Video: [videos/2026-11-30-double-jump-and-coyote-time.mp4](videos/2026-11-30-dou
 
 通过 WASD Engine 的 MCP 服务器连接的 agent（例如 Claude Code 或 Codex）在 provider `devlog`（标题为 Devlog）下使用这个工具，不需要 Session：`project` 是游戏项目文件夹的绝对路径，`media` 路径为绝对路径或相对于它的路径。provider 在服务器指令概述中的那一行是 `Log each substantive change, with a video of each visible one.`，之所以简短，是因为概述必须容纳在 Claude Code 交给模型的 4,096 个字符之内；其余内容写在它的指南中，与 Session 的段落相同，只是视频改用绝对路径。它们的录像与 Session 一样来自 `godot_record`，保存在项目的 `recordings/` 文件夹中，再由工具移进开发日志。这个 provider 不消耗 AI 用量，并且始终就绪。
 
+### 制作开发日志
+
+浏览器部分在游戏项目会话的标题栏中、紧接“导出 / 分享”之后放一个“制作开发日志”按钮；会话为空时，它也出现在“新会话”一行中。只有可以向会话发送提示的 Peer 能看到它。对话框按从新到旧列出开发日志的条目，每条显示日期、细节的第一行，以及它链接的每个视频和图片的预览，鼠标停在视频上时会播放；每个条目和它的每个片段都有复选框。已渲染的开发日志视频介绍过的条目会被标出，初始不勾选；其他条目连同片段初始勾选。对话框还可以选择视频格式：横屏（16:9，一到四分钟，适合 YouTube 和 Steam）或竖屏（9:16，一分钟以内，适合 Shorts、抖音和 Reels），并填写可选的备注，例如要讲的内容或配音。开发日志还没有条目时，“下一步”会请求一段介绍游戏现状的视频。
+
+“下一步”请 `devlog` Remote 开始制作开发日志视频，在项目的工作区中打开一个会话（导航复用的空会话或新会话），并用用户的语言发送[模型体验](#model-experience)中引用的提示；除非备注另有要求，视频解说使用该语言。对话框会说明配音和音乐计入用户的 AI 用量。
+
+### 开发日志视频
+
+每段开发日志视频在 `devlog/episodes/` 中有一个以开始当天的本地日期命名的文件夹，同一天的后续视频依次加 `-2`、`-3` 等后缀。其中的 `episode.json` 记录视频的编号（比之前已渲染的开发日志视频多一）、开始时间、格式、备注，以及按开发日志顺序排列的条目和选中的片段。会话遵循 WASDEngine 覆盖层捆绑的 `devlog-video` 技能：阅读条目并查看每个片段；某项改动缺少合适的片段时，用 `godot_record` 把新素材录进文件夹的 `footage/`；把脚本写进 `script.md`；用 ElevenLabs 工具为每个场景配音并生成音乐，放进 `audio/`；最后用 Blender 工具的 [`edit_video`](../blender/README.zh.md) 剪成文件夹中的视频，字幕作为 `.srt` 文件放在旁边。某个开发日志视频的文件夹中出现视频文件后，它介绍的条目就算已介绍。
+
+`devlog/episodes/.gitignore` 让渲染出的视频（各视频文件夹中直接存放的 `.mp4` 文件）不进入 git，因为几分钟的视频可能超出 Git 托管服务对单个文件的限制；用来制作视频的解说、音乐、素材、脚本和 `episode.json` 仍留在 git 中。
+
+### Remote 和媒体路由
+
+`devlog` Remote 有两个方法，在 LiveShare 中都是 `owner-only`，共享也不包含这个命名空间：
+
+| 方法 | 返回 |
+|---|---|
+| `project(directory)` | 项目文件夹中 `devlog/DEVLOG.md` 的条目，每条带日期、标题、摘要、链接的视频和图片及各文件是否存在，以及介绍过它的最新已渲染开发日志视频的文件夹；还有已开始的开发日志视频及其编号、开始时间和渲染出的视频 |
+| `startEpisode(directory, request)` | 对照开发日志检查请求中的条目和片段，然后创建视频文件夹及其 `episode.json`，返回文件夹、编号和介绍的条目；开发日志有条目而请求一个也没选、或备注超过 2,000 个字符时以 `devlog/request` 拒绝，条目不在开发日志中时以 `devlog/unknown-entry` 拒绝，片段不是该条目链接的或已不存在时以 `devlog/unknown-media` 拒绝 |
+
+条目按 `devlog_add` 写入的格式读取，也兼容用户的编辑：条目是围栏代码块之外、位于 `## YYYY-MM-DD` 标题下的 `###` 标题，它的文件是旁边指向 `videos/` 和 `images/` 且不离开该文件夹的链接。`GET /api/devlog.media?root=<project>&path=<file>` 按媒体类型提供开发日志中的视频或图片，可以是整个文件，也可以是 `Range` 头请求的字节范围；真实路径离开项目 `devlog/` 文件夹的文件会被拒绝。连接对它做身份验证，只提供给所有者。
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -84,11 +107,16 @@ Video: [videos/2026-11-30-double-jump-and-coyote-time.mp4](videos/2026-11-30-dou
 
 | 文件 | 作用 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 配置、工具注册和系统提示词段落 |
+| [`src/index.ts`](src/index.ts) | 配置、工具注册、系统提示词段落、媒体路由和 `devlog` Remote |
 | [`src/devlog.ts`](src/devlog.ts) | 开发日志的文件夹和格式、媒体文件的名称，以及逐条写入每个项目条目的写入器 |
 | [`src/tools.ts`](src/tools.ts) | 工具定义、参数和结果 |
 | [`src/prompt.ts`](src/prompt.ts) | 系统提示词段落，以及 MCP provider 的描述和指南 |
 | [`src/mcp.ts`](src/mcp.ts) | 面向连接的 agent 的工具 |
+| [`src/episodes.ts`](src/episodes.ts) | 读取条目及其文件、开发日志视频及其介绍的条目，以及开始制作开发日志视频 |
+| [`src/media.ts`](src/media.ts) | 媒体路由 |
+| [`src/paths.ts`](src/paths.ts) | 路径检查：网络共享路径，以及路径在文件夹中的位置 |
+| [`src/types.ts`](src/types.ts) | Remote 与浏览器部分共享的类型 |
+| [`src/client/`](src/client/) | “制作开发日志”按钮和对话框、八种语言的文案，以及它发送的提示 |
 
 </details>
 
@@ -102,6 +130,8 @@ Video: [videos/2026-11-30-double-jump-and-coyote-time.mp4](videos/2026-11-30-dou
 - [godot](../godot/README.zh.md)——录制视频的 `godot_record`，以及录制失败时可用其保存的截图代替的 `godot_screenshot`。
 - [art-references](../art-references/README.zh.md)——参考图片，项目把它们放在 `references/` 中，不进入游戏。
 - [game-mcp](../game-mcp/README.zh.md)——面向这台电脑上其他 agent 的 MCP 服务器。
+- [blender](../blender/README.zh.md)——`edit_video`，把开发日志视频的片段、解说和音乐剪成视频。
+- [elevenlabs](../elevenlabs/README.zh.md)——开发日志视频的配音和音乐。
 - [游戏工具子系统页面](../../../docs/subsystems/gamedev.zh.md)——游戏工具及其配置行。
 
 -----
@@ -165,6 +195,30 @@ Keep the game's devlog, from which the user makes devlogs later: devlog/DEVLOG.m
 
 在对话中只追加。
 
+### 开发日志视频提示
+
+#### 模型可见内容
+
+在“制作开发日志”对话框中点“下一步”，会用用户的语言向新会话发送一条用户消息。英文版写明视频的编号、格式（`<format>` 处为 `landscape video, 1920x1080, one to four minutes long` 或 `vertical video, 1080x1920, under a minute long`）、文件夹、每个介绍的条目一行及其选中的片段或 `no clip; record one`，有备注时在空行之后附上备注。没有条目时，它请求一段 `<format> about the game as it is now, since its devlog has no entries yet`。WASDEngine 覆盖层捆绑的 `devlog-video` 技能规定了工作顺序：收集素材、脚本的结构和语气、配音和音乐、剪辑，以及要交付的内容。
+
+##### 提示
+
+```markdown
+Make devlog #<number> of this game with the devlog-video skill: a <format>. Keep its files in <folder>, whose episode.json lists what it covers. Cover these changes from devlog/DEVLOG.md:
+- <date> · <title> (clips: <path>, <path>)
+- <date> · <title> (no clip; record one)
+
+My notes: <notes>
+```
+
+#### Token 影响
+
+提示约 300 个字符，每个条目约再加 80 个字符，外加备注；会话加载技能时再增加约 5,300 个字符。
+
+#### KV Cache 影响
+
+只追加：它是新会话的第一条消息。
+
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
@@ -178,6 +232,9 @@ Keep the game's devlog, from which the user makes devlogs later: devlog/DEVLOG.m
 - **媒体文件进入版本控制**——视频和图片保留在项目的 git 仓库中，以便随所在分支一起合并，因此每个视频会让仓库增大几 MB，除非用户忽略 `devlog/videos/` 或用 Git LFS 管理它。
 - **无声视频**——`godot_record` 不录制声音，因此关于声音或音乐的条目改为写出相应的文件。
 - **通用的对话行**——Web UI 用通用的工具行显示这次调用；条目本身在 `devlog/DEVLOG.md` 中。
+- **视频需要 Blender 工具**——开发日志视频由 `edit_video` 剪辑，因此只能在 Blender 工具可用的地方渲染；配音和音乐需要 ElevenLabs 工具和用户的 AI 用量。
+- **以渲染出的文件为准**——某个开发日志视频的文件夹中出现任意视频文件后，它介绍的条目就算已介绍，因此用户删掉的视频或会话没做完留下的视频仍然算数，而不通过按钮制作的开发日志视频不会标记任何条目。
+- **仅限所有者**——按钮、它的 Remote 和媒体路由只为 WASD Engine 窗口的所有者服务；LiveShare 的查看者看不到这个按钮。
 
 <a id="dev-note"></a>
 ### 开发备注

@@ -5,7 +5,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
@@ -617,6 +617,57 @@ result = errors`
       })
       // Each run's Blender user folder goes with it.
       expect(existsSync(join(report.runs[0]!.folder, 'blender-user'))).toBe(false)
+    }, 240_000)
+
+    it('edits a clip, an image, and narration into an .mp4 with captions and sheets, and refuses narration longer than its scene', async () => {
+      const media = join(dataRoot, 'edit-media')
+      await mkdir(media, { recursive: true })
+      // A two-second 320x180 clip and a still, rendered by Blender itself; a 1.5 s tone as the narration.
+      await writeFile(join(media, 'make.py'), [
+        'import os, sys', 'import bpy', 'out = sys.argv[sys.argv.index("--") + 1]',
+        's = bpy.context.scene', 's.sequence_editor_create()', 'strips = s.sequence_editor.strips',
+        'strips.new_effect("c", "COLOR", 1, 1, length=60).color = (0.2, 0.5, 0.3)',
+        's.render.resolution_x, s.render.resolution_y, s.render.fps, s.frame_end = 320, 180, 30, 60',
+        's.render.image_settings.media_type = "VIDEO"', 's.render.image_settings.file_format = "FFMPEG"',
+        's.render.ffmpeg.format, s.render.ffmpeg.codec = "MPEG4", "H264"',
+        's.render.filepath = os.path.join(out, "clip.mp4")', 'bpy.ops.render.render(animation=True)',
+        's.render.image_settings.media_type = "IMAGE"', 's.render.image_settings.file_format = "PNG"',
+        's.render.filepath = os.path.join(out, "still.png")', 'bpy.ops.render.render(write_still=True)', '',
+      ].join('\n'))
+      const rate = 48_000
+      const samples = Buffer.alloc(rate * 1.5 * 2)
+      for (let index = 0; index < rate * 1.5; index++) {
+        samples.writeInt16LE(Math.round(Math.sin(index / rate * 2 * Math.PI * 220) * 8000), index * 2)
+      }
+      const header = Buffer.alloc(44)
+      header.write('RIFF', 0); header.writeUInt32LE(36 + samples.length, 4); header.write('WAVEfmt ', 8); header.writeUInt32LE(16, 16)
+      header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22); header.writeUInt32LE(rate, 24); header.writeUInt32LE(rate * 2, 28)
+      header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34); header.write('data', 36); header.writeUInt32LE(samples.length, 40)
+      await writeFile(join(media, 'voice.wav'), Buffer.concat([header, samples]))
+      const [command = '', ...rest] = await argv(dataRoot)
+      const launch: WorkerLaunch = {
+        backend: backend === 'app' ? 'app' : 'bpy', shipped: false, repair: '', argv: [command, ...rest], env: childEnvironment(process.env), notes: [],
+      }
+      const scripts = new BlenderScripts({ ...OPTIONS, backend, dataRoot }, { launch: async () => launch, machine: nodeMachine() })
+      const made = await scripts.run({ script: join(media, 'make.py'), runs: [{ args: [media] }], timeoutMs: 120_000, callTimeoutMs: 240_000 }, new AbortController().signal)
+      expect(made.runs[0]).toMatchObject({ status: 'finished', exitCode: 0 })
+      const limits = { requestTimeoutMs: 120_000, maxTimeoutMs: 240_000 }
+      const tools = blenderTools({ call: async () => null, takeNotes: () => [], dataRoot, ...limits }, scripts)
+      const edit = tools.find(tool => tool.name === 'edit_video')!
+      const output = join(media, 'episode', 'devlog.mp4')
+      const scenes = [
+        { shots: [{ color: '#10141c', seconds: 1.5 }], title: 'Devlog #1', subtitle: 'A test' },
+        { shots: [{ file: join(media, 'clip.mp4') }, { file: join(media, 'still.png'), seconds: 1, zoom: 1.05 }], label: 'Clip', narration: join(media, 'voice.wav'), caption: 'A clip and a still.' },
+      ]
+      const result = await edit.run({ output, scenes, width: 640, height: 360 }, new AbortController().signal)
+      expect(result.isError, result.text).toBeUndefined()
+      expect(result.text).toMatch(/^Rendered .*devlog\.mp4 in [\d.]+ s: 0:04\.0 of 640x360 video at 30 fps, H\.264 and AAC/u)
+      expect(result.images?.length).toBe(1)
+      expect((await stat(output)).size).toBeGreaterThan(1000)
+      expect(await readFile(join(media, 'episode', 'devlog.srt'), 'utf8')).toContain('A clip and a still.')
+      const refused = await edit.run({ output, scenes: [{ shots: [{ color: '#000000', seconds: 1 }], narration: join(media, 'voice.wav') }], draft: true }, new AbortController().signal)
+      expect(refused.isError).toBe(true)
+      expect(refused.text).toMatch(/^Scene 1: its narration lasts 1\.5 s from 0\.3 s into the scene/u)
     }, 240_000)
 
     it('ends with the processes it started when the server dies, idle or during a request', async () => {

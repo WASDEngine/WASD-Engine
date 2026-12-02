@@ -1,0 +1,357 @@
+/**
+ * The Create devlog button of a game project's Session: in the Session header after Export / Share, and in the New
+ * Session row while the Session is blank, since the header shows no actions until the first prompt. It opens a dialog
+ * that lists the devlog's entries, newest first, each with a checkbox and the videos and images it links, each
+ * previewed with a checkbox of its own; a video plays while the pointer rests on it. Entries that a rendered devlog
+ * video covers start unchecked, the others checked with their clips. The dialog also takes the video's shape and the
+ * user's notes. Next starts the devlog video: the devlog Remote makes its folder, and a Session of the project gets the
+ * prompt to make it. The button shows only for a Session of a game project whose Peer may prompt it.
+ */
+import { useId, useState } from 'react'
+import { Button, IconLoadingOutlineRegular, IconPlayOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type {
+  DevlogEntryView, DevlogEpisodeEntry, DevlogEpisodeRequest, DevlogMediaView, DevlogProjectView, DevlogVideoFormat,
+} from '../types.ts'
+import type { DevlogUiKey, NS } from './locales.ts'
+import css from './CreateDevlogButton.module.css'
+
+/** Longest notes the dialog takes, as the Remote does. */
+export const NOTES_LIMIT = 2000
+
+/** The shapes the dialog offers, in its order. */
+export const FORMATS: readonly DevlogVideoFormat[] = ['landscape', 'vertical']
+
+/**
+ * Where a button registration sits: `header` among the Session header actions, or `newSession` in the New Session
+ * row, which shows the button only while the Session is blank.
+ */
+export type CreateDevlogPlacement = 'header' | 'newSession'
+
+/** Registration-side placement and operations of the Create devlog button. */
+export interface CreateDevlogInjected {
+  /** The registration's slot. */
+  readonly placement: CreateDevlogPlacement
+  /**
+   * Read a project's devlog.
+   * @param projectDir - absolute game project folder.
+   * @returns the devlog, or the reason it could not be read.
+   */
+  readonly readDevlog: (projectDir: string) => Promise<{ readonly view: DevlogProjectView } | { readonly error: string }>
+  /**
+   * The address of a devlog file's preview.
+   * @param projectDir - absolute game project folder.
+   * @param path - the file, as {@link DevlogMediaView} gives it.
+   * @returns the address, or undefined where the page cannot load one.
+   */
+  readonly mediaUrl: (projectDir: string, path: string) => string | undefined
+  /**
+   * Start a devlog video in a Session of the project's Workspace.
+   * @param workspaceId - the project's Workspace.
+   * @param projectDir - absolute game project folder.
+   * @param request - the entries and clips, the shape, and the notes.
+   * @returns undefined once the Session got its prompt, else why not.
+   */
+  readonly start: (workspaceId: WorkspaceId, projectDir: string, request: DevlogEpisodeRequest) => Promise<string | undefined>
+}
+
+/** Props of {@link CreateDevlogButton}; the New Session options pass the same Session props as the header actions. */
+export type CreateDevlogButtonProps = PropsRuntime<'conversation.session.header.actions'> & PropsLocale<typeof NS> & InjectFace<CreateDevlogInjected>
+
+type Loaded = { readonly state: 'loading' } | { readonly state: 'ready'; readonly view: DevlogProjectView } | { readonly state: 'failed'; readonly message: string }
+
+/** What the dialog has chosen: the clips of each checked entry, by {@link entryKey}. */
+export type Choice = ReadonlyMap<string, ReadonlySet<string>>
+
+/**
+ * The key of an entry.
+ * @param entry - the entry.
+ * @returns its date and title.
+ */
+export function entryKey(entry: { readonly date: string; readonly title: string }): string {
+  return `${entry.date}\n${entry.title}`
+}
+
+/**
+ * The choice a dialog starts with: every entry no rendered devlog video covers, with its clips that exist.
+ * @param entries - the devlog's entries.
+ * @returns the choice.
+ */
+export function initialChoice(entries: readonly DevlogEntryView[]): Choice {
+  return fullChoice(entries.filter(entry => entry.episode === undefined))
+}
+
+/**
+ * Every entry with its clips that exist.
+ * @param entries - the entries.
+ * @returns the choice.
+ */
+export function fullChoice(entries: readonly DevlogEntryView[]): Choice {
+  return new Map(entries.map(entry => [entryKey(entry), new Set(entry.media.filter(file => file.exists).map(file => file.path))]))
+}
+
+/**
+ * The entries of a choice, in the devlog's order, each with its chosen clips in the order it links them.
+ * @param entries - the devlog's entries.
+ * @param choice - the choice.
+ * @returns the entries the request names.
+ */
+export function chosenEntries(entries: readonly DevlogEntryView[], choice: Choice): DevlogEpisodeEntry[] {
+  return entries.flatMap((entry) => {
+    const clips = choice.get(entryKey(entry))
+    if (clips === undefined) return []
+    return [{ date: entry.date, title: entry.title, media: entry.media.map(file => file.path).filter(path => clips.has(path)) }]
+  })
+}
+
+/**
+ * A file's name, for labels.
+ * @param path - the path.
+ * @returns its last segment.
+ */
+function fileName(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1)
+}
+
+/**
+ * The preview of one video or image: a video plays, muted, while the pointer rests on it.
+ * @param props.url - the preview's address; absent shows the file's name only.
+ * @param props.file - the file.
+ * @param props.label - what the preview stands for, for assistive technology.
+ * @returns the preview.
+ */
+function Preview({ url, file, label }: { readonly url: string | undefined; readonly file: DevlogMediaView; readonly label: string }) {
+  if (url === undefined || !file.exists) return <span className={css.noPreview}>{fileName(file.path)}</span>
+  if (file.kind === 'image') return <img className={css.preview} src={url} alt={label} loading="lazy" />
+  return (
+    <video
+      className={css.preview}
+      src={url}
+      aria-label={label}
+      muted
+      loop
+      playsInline
+      preload="metadata"
+      onMouseEnter={(event) => { void event.currentTarget.play().catch(() => { /* A preview that cannot play stays still. */ }) }}
+      onMouseLeave={(event) => {
+        event.currentTarget.pause()
+        event.currentTarget.currentTime = 0
+      }}
+    />
+  )
+}
+
+/**
+ * Render the Create devlog button and its dialog.
+ * @param props - composed slot props.
+ * @returns the button, or null when the Session has no game project, its Peer may not prompt it, or the New Session
+ * row shows a Session that is no longer blank, whose header has the button.
+ */
+export function CreateDevlogButton({
+  sessionId, useWorkspaces, useAccess, useSession, t, placement, readDevlog, mediaUrl, start,
+}: CreateDevlogButtonProps) {
+  const projectDir = useWorkspaces(state => state.items.find(workspace => workspace.sessionIds.includes(sessionId))?.path)
+  const workspaceId = useWorkspaces(state => state.items.find(workspace => workspace.sessionIds.includes(sessionId))?.workspaceId)
+  const mayPrompt = useAccess('session/prompt')
+  const blank = useSession(state => state.blank)
+  const [open, setOpen] = useState(false)
+  const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' })
+  const [choice, setChoice] = useState<Choice>(new Map())
+  const [format, setFormat] = useState<DevlogVideoFormat>('landscape')
+  const [notes, setNotes] = useState('')
+  const [sending, setSending] = useState(false)
+  const [failure, setFailure] = useState<string>()
+  const id = useId()
+  if (projectDir === undefined || workspaceId === undefined || !mayPrompt || (placement === 'newSession' && !blank)) return null
+
+  const show = (): void => {
+    setOpen(true)
+    setFailure(undefined)
+    setLoaded({ state: 'loading' })
+    void readDevlog(projectDir).then((result) => {
+      if ('view' in result) {
+        setLoaded({ state: 'ready', view: result.view })
+        setChoice(initialChoice(result.view.entries))
+      } else {
+        setLoaded({ state: 'failed', message: result.error })
+      }
+    })
+  }
+  const close = (): void => {
+    if (!sending) setOpen(false)
+  }
+  const entries = loaded.state === 'ready' ? loaded.view.entries : []
+  const toggleEntry = (entry: DevlogEntryView, on: boolean): void => {
+    setChoice((current) => {
+      const next = new Map(current)
+      if (on) next.set(entryKey(entry), new Set(entry.media.filter(file => file.exists).map(file => file.path)))
+      else next.delete(entryKey(entry))
+      return next
+    })
+  }
+  const toggleClip = (entry: DevlogEntryView, path: string, on: boolean): void => {
+    setChoice((current) => {
+      const next = new Map(current)
+      const clips = new Set(current.get(entryKey(entry)) ?? [])
+      if (on) clips.add(path)
+      else clips.delete(path)
+      next.set(entryKey(entry), clips)
+      return next
+    })
+  }
+  const confirm = async (): Promise<void> => {
+    setSending(true)
+    setFailure(undefined)
+    const refused = await start(workspaceId, projectDir, { entries: chosenEntries(entries, choice), format, notes: notes.trim() })
+    setSending(false)
+    if (refused !== undefined) {
+      setFailure(t('devlog.failed', { message: refused }))
+      return
+    }
+    setNotes('')
+    setOpen(false)
+  }
+  const blocked = sending || loaded.state !== 'ready' || (entries.length > 0 && choice.size === 0)
+  const formatLabels: Readonly<Record<DevlogVideoFormat, readonly [DevlogUiKey, DevlogUiKey]>> = {
+    landscape: ['devlog.landscape', 'devlog.landscapeHint'],
+    vertical: ['devlog.vertical', 'devlog.verticalHint'],
+  }
+
+  return (
+    <>
+      <button type="button" className={css.trigger} data-placement={placement} onClick={show} title={t('devlog.tooltip')}>
+        <IconPlayOutlineRegular size={14} className={css.icon} />
+        {t('devlog.button')}
+      </button>
+      <Modal
+        open={open}
+        onClose={close}
+        className={css.dialog ?? ''}
+        contentClassName={css.content ?? ''}
+        title={t('devlog.title')}
+        closeLabel={t('devlog.close')}
+        description={t('devlog.description')}
+        footer={(
+          <div className={css.footer}>
+            <Button variant="ghost" onClick={close} disabled={sending}>{t('devlog.cancel')}</Button>
+            <Button
+              variant="primary"
+              onClick={() => { void confirm() }}
+              disabled={blocked}
+              icon={sending ? <IconLoadingOutlineRegular size={16} className={css.spinner} /> : undefined}
+            >
+              {t('devlog.next')}
+            </Button>
+          </div>
+        )}
+      >
+        <div className={css.body}>
+          {loaded.state === 'failed'
+            ? <p className={css.warning} role="alert">{t('devlog.loadFailed', { message: loaded.message })}</p>
+            : loaded.state === 'loading' && <p className={css.status}><IconLoadingOutlineRegular size={14} className={css.spinner} /></p>}
+          {loaded.state === 'ready' && entries.length === 0 && <p className={css.notice}>{t('devlog.empty')}</p>}
+          {entries.length > 0 && (
+            <fieldset className={css.field}>
+              <div className={css.listHead}>
+                <legend className={css.label}>{t('devlog.changes')}</legend>
+                <span className={css.hint}>{t('devlog.selected', { count: String(choice.size), total: String(entries.length) })}</span>
+                <span className={css.listActions}>
+                  <button type="button" className={css.link} disabled={sending} onClick={() => { setChoice(fullChoice(entries)) }}>{t('devlog.selectAll')}</button>
+                  <button type="button" className={css.link} disabled={sending} onClick={() => { setChoice(new Map()) }}>{t('devlog.selectNone')}</button>
+                </span>
+              </div>
+              <ul className={css.entries}>
+                {[...entries].reverse().map((entry) => {
+                  const clips = choice.get(entryKey(entry))
+                  const entryId = `${id}-${entries.indexOf(entry)}`
+                  return (
+                    <li key={entryKey(entry)} className={css.entry} data-chosen={clips === undefined ? undefined : ''}>
+                      <label className={css.entryHead}>
+                        <input
+                          type="checkbox"
+                          className={css.box}
+                          checked={clips !== undefined}
+                          disabled={sending}
+                          aria-describedby={entry.summary === '' ? undefined : `${entryId}-summary`}
+                          onChange={(event) => { toggleEntry(entry, event.target.checked) }}
+                        />
+                        <span className={css.entryTitle}>{entry.title}</span>
+                        <span className={css.date}>{entry.date}</span>
+                        {entry.episode !== undefined && <span className={css.badge}>{t('devlog.inVideo')}</span>}
+                      </label>
+                      {entry.summary !== '' && <p id={`${entryId}-summary`} className={css.summary}>{entry.summary}</p>}
+                      {entry.media.length === 0
+                        ? <p className={css.hint}>{t('devlog.noClips')}</p>
+                        : (
+                          <div className={css.clips}>
+                            {entry.media.map((file) => {
+                              const label = t('devlog.useClip', { name: fileName(file.path) })
+                              return (
+                                <label key={file.path} className={css.clip} data-missing={file.exists ? undefined : ''} title={file.exists ? fileName(file.path) : t('devlog.missing')}>
+                                  <Preview url={mediaUrl(projectDir, file.path)} file={file} label={fileName(file.path)} />
+                                  <input
+                                    type="checkbox"
+                                    className={css.clipBox}
+                                    aria-label={label}
+                                    checked={clips?.has(file.path) ?? false}
+                                    disabled={sending || clips === undefined || !file.exists}
+                                    onChange={(event) => { toggleClip(entry, file.path, event.target.checked) }}
+                                  />
+                                </label>
+                              )
+                            })}
+                          </div>
+                        )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </fieldset>
+          )}
+          <fieldset className={css.field}>
+            <legend className={css.label}>{t('devlog.format')}</legend>
+            <div className={css.formats} role="radiogroup">
+              {FORMATS.map((value) => {
+                const [name, hint] = formatLabels[value]
+                return (
+                  <label key={value} className={css.format} data-selected={format === value ? '' : undefined}>
+                    <input
+                      type="radio"
+                      name={`${id}-format`}
+                      className={css.radio}
+                      value={value}
+                      checked={format === value}
+                      disabled={sending}
+                      aria-describedby={`${id}-${value}-hint`}
+                      onChange={() => { setFormat(value) }}
+                    />
+                    <span className={css.formatName}>{t(name)}</span>
+                    <span id={`${id}-${value}-hint`} className={css.hint}>{t(hint)}</span>
+                  </label>
+                )
+              })}
+            </div>
+          </fieldset>
+          <div className={css.field}>
+            <label className={css.label} htmlFor={`${id}-notes`}>{t('devlog.notes')}</label>
+            <textarea
+              id={`${id}-notes`}
+              className={css.notes}
+              value={notes}
+              maxLength={NOTES_LIMIT}
+              rows={3}
+              placeholder={t('devlog.notesPlaceholder')}
+              onChange={(event) => { setNotes(event.currentTarget.value) }}
+              disabled={sending}
+            />
+            <span className={css.hint}>{t('devlog.usage')}</span>
+          </div>
+          {failure !== undefined && <p className={css.warning} role="alert">{failure}</p>}
+        </div>
+      </Modal>
+    </>
+  )
+}

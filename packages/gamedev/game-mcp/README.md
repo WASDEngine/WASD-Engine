@@ -213,7 +213,7 @@ A connected agent's model sees `search_game_tools`, `call_game_tool`, `create_ga
 
 #### Token effect
 
-With all sixteen providers of the Web and Desktop profiles, Godot, Blender, GIMP, SuperCollider, Poly Haven, ambientCG, ElevenLabs, Nano Banana, the asset tools, the audio tools, the art references, the graphics review, the devlog, the feedback tool, the game add-ons, and WASD Engine Plugins, the instructions come to about 37,100 characters, about 4,090 of them the overview and 6,000 the Blender guide, the largest, and the 93 tool declarations to about 135,200 characters of JSON, about 12,600 of them the `session` and `project` arguments of the 40 Blender, GIMP, and SuperCollider tools. Claude Code passes its model the first 4,096 characters of the instructions, the overview and the start of the first guide; the agent's harness decides how much of the rest enters its requests.
+With all sixteen providers of the Web and Desktop profiles, Godot, Blender, GIMP, SuperCollider, Poly Haven, ambientCG, ElevenLabs, Nano Banana, the asset tools, the audio tools, the art references, the graphics review, the devlog, the feedback tool, the game add-ons, and WASD Engine Plugins, the instructions come to about 37,300 characters, about 4,090 of them the overview and 6,500 the Blender guide, the largest, and the 94 tool declarations to about 140,700 characters of JSON, about 12,900 of them the `session` and `project` arguments of the 41 Blender, GIMP, and SuperCollider tools. Claude Code passes its model the first 4,096 characters of the instructions, the overview and the start of the first guide; the agent's harness decides how much of the rest enters its requests.
 
 #### KV Cache effect
 
