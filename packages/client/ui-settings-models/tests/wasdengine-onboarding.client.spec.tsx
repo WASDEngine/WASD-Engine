@@ -55,11 +55,13 @@ it('styles every class of the onboarding modal and the API key step from the for
 })
 
 it('finds the key editor\'s buttons where the fork sheet styles them', () => {
-  // The sheet styles `.editor > div > :last-child`: the credential-only block ends with EditorFooter.
-  expect(read('../src/client/ProviderEditor.tsx')).toMatch(/\n {6}<EditorFooter\n[\s\S]*?\n {6}\/>\n {4}<\/div>\n {2}\)\n\}/u)
-  // Its first button cancels and its second saves.
+  // The sheet styles `.editor > div > :last-child > :last-child`: the credential-only block ends with EditorFooter,
+  // which ends with its actions.
+  expect(read('../src/client/ProviderEditor.tsx'))
+    .toMatch(/\n {6}<EditorFooter\n[\s\S]*?\n {6}<\/EditorFooter>\n {4}<\/div>\n {2}\)\n\}/u)
+  // The actions follow the notes, and their first button cancels and their second saves.
   expect([...read('../src/client/EditorFooter.tsx').matchAll(/className=\{styles\['(\w+)'\]\}/gu)].map(match => match[1]))
-    .toEqual(['editorActions', 'secondaryButton', 'primaryButton'])
+    .toEqual(['editorNotes', 'editorActions', 'secondaryButton', 'primaryButton'])
 })
 
 it.each(Object.keys(dictionaries))('asks for a WASD Engine API token in %s', (id) => {

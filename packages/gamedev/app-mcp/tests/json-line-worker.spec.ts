@@ -366,7 +366,7 @@ describe('closing', () => {
       const send = (): void => {
         try {
           kill(pid, signal)
-        } catch {
+        } catch (_groupGone) {
           // ESRCH: the process group already exited.
         }
       }

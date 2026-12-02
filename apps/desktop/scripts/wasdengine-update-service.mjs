@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { WASDENGINE_DESKTOP_BRAND as BRAND } from '../src/wasdengine-brand.ts'
-import { resolveDesktopAutoUpdateConfig, resolveDesktopAutoUpdateTarget } from './desktop-auto-update-environment.mjs'
+import { resolveDesktopAutoUpdateConfig, resolveDesktopAutoUpdateTarget } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 
 /**
  * `DSH_DESKTOP_AUTO_UPDATE_ENV` value that packages a signed build without an update feed or the mandatory-update

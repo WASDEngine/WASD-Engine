@@ -3,15 +3,15 @@
    of the sign-in dialog (wasdengine-sign-in.module.css of ui-settings-account): a glass card over the blurred app,
    the brand kit logo, Montserrat copy, a roomy key field, and full-width buttons with the main action first. */
 .dialog {
-  --onboarding-glass: rgba(255, 255, 255, 0.7);
-  --onboarding-glow: rgba(124, 77, 255, 0.1);
-  --onboarding-highlight: rgba(255, 255, 255, 0.8);
-  --onboarding-edge: rgba(15, 17, 21, 0.08);
-  --onboarding-field: rgba(255, 255, 255, 0.6);
-  --onboarding-secondary: rgba(15, 17, 21, 0.04);
-  --onboarding-secondary-hover: rgba(15, 17, 21, 0.08);
-  --onboarding-focus: #7c4dff;
-  --onboarding-shadow: rgba(15, 17, 21, 0.18);
+  --onboarding-glass: light-dark(rgba(255, 255, 255, 0.7), rgba(30, 31, 35, 0.6));
+  --onboarding-glow: light-dark(rgba(124, 77, 255, 0.1), rgba(124, 77, 255, 0.2));
+  --onboarding-highlight: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.1));
+  --onboarding-edge: light-dark(rgba(15, 17, 21, 0.08), rgba(255, 255, 255, 0.1));
+  --onboarding-field: light-dark(rgba(255, 255, 255, 0.6), rgba(0, 0, 0, 0.22));
+  --onboarding-secondary: light-dark(rgba(15, 17, 21, 0.04), rgba(255, 255, 255, 0.06));
+  --onboarding-secondary-hover: light-dark(rgba(15, 17, 21, 0.08), rgba(255, 255, 255, 0.1));
+  --onboarding-focus: light-dark(#7c4dff, #a585ff);
+  --onboarding-shadow: light-dark(rgba(15, 17, 21, 0.18), rgba(0, 0, 0, 0.45));
   box-sizing: border-box;
   width: min(420px, calc(100vw - 32px));
   max-height: 100%;
@@ -24,18 +24,6 @@
   backdrop-filter: blur(32px) saturate(160%);
   box-shadow: inset 0 1px 0 var(--onboarding-highlight), 0 24px 64px var(--onboarding-shadow);
   user-select: none;
-}
-
-:global(body[data-ds-dark-theme]) .dialog {
-  --onboarding-glass: rgba(30, 31, 35, 0.6);
-  --onboarding-glow: rgba(124, 77, 255, 0.2);
-  --onboarding-highlight: rgba(255, 255, 255, 0.1);
-  --onboarding-edge: rgba(255, 255, 255, 0.1);
-  --onboarding-field: rgba(0, 0, 0, 0.22);
-  --onboarding-secondary: rgba(255, 255, 255, 0.06);
-  --onboarding-secondary-hover: rgba(255, 255, 255, 0.1);
-  --onboarding-focus: #a585ff;
-  --onboarding-shadow: rgba(0, 0, 0, 0.45);
 }
 
 /* The card's own column: the Modal primitive's card adds bottom padding of its own. */
@@ -90,7 +78,7 @@
 }
 
 /* ProviderEditor in credential-only mode: its field label, the key input, and EditorFooter, the last element of its
-   block, whose first button cancels and whose second saves. */
+   block, which holds the notes and then the actions, whose first button cancels and whose second saves. */
 .editor {
   margin-top: 24px;
   text-align: left;
@@ -107,13 +95,16 @@
 .editor input:focus { border-color: var(--onboarding-focus); }
 
 .editor > div > :last-child {
-  display: flex;
-  flex-direction: column-reverse;
-  gap: 10px;
   margin-top: 24px;
 }
 
-.editor > div > :last-child > button {
+.editor > div > :last-child > :last-child {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 10px;
+}
+
+.editor > div > :last-child > :last-child > button {
   box-sizing: border-box;
   width: 100%;
   height: 44px;
@@ -127,24 +118,24 @@
   cursor: pointer;
 }
 
-.editor > div > :last-child > button:last-child {
+.editor > div > :last-child > :last-child > button:last-child {
   background: var(--dsw-alias-button-primary-fill);
   color: var(--dsw-alias-label-primary-foreground);
 }
 
-.editor > div > :last-child > button:first-child {
+.editor > div > :last-child > :last-child > button:first-child {
   background: var(--onboarding-secondary);
   box-shadow: inset 0 0 0 1px var(--onboarding-edge);
   color: var(--dsw-alias-label-primary);
 }
 
 @media (hover: hover) {
-  .editor > div > :last-child > button:last-child:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
+  .editor > div > :last-child > :last-child > button:last-child:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
 
-  .editor > div > :last-child > button:first-child:hover:not(:disabled) { background: var(--onboarding-secondary-hover); }
+  .editor > div > :last-child > :last-child > button:first-child:hover:not(:disabled) { background: var(--onboarding-secondary-hover); }
 }
 
-.editor > div > :last-child > button:disabled {
+.editor > div > :last-child > :last-child > button:disabled {
   opacity: 0.5;
   cursor: default;
 }

@@ -72,7 +72,7 @@ This section explains how the plugin decides to add the guidance and where it pu
 - **Right after the prompt.** The listener registers with `prepend: true`, so it runs around the listeners that add other context to the step, such as `agent-instructions` and `time-context`, and inserts the guidance right after the last message from the user in their combined decision.
 - **State from the log.** A host-only Session projection, `newGameGuidancePrompted`, folds whether the log holds a message from the user. Projections fold restored and inherited events, so a resumed or forked Session reads the same answer.
 - **The folder through the filesystem service.** The listener resolves and lists the header's `cwd` through `ctx.fs`, the service through which the workspace file Remote lists folders for the first build tip of WASD Engine Plugins, so both agree on what a new game is. A listing that fails counts as finding something; a cancelled step throws its reason.
-- **Logged.** The guidance enters as an ordinary `user/message`, so every model-visible input is reconstructable from the log. The persistence change `2026-11-18-new-game-guidance-source` acknowledges the new source kind.
+- **Logged.** The guidance enters as an ordinary `user/message`, so every model-visible input is reconstructable from the log. The persistence change `2026-12-01-wasdengine-sources` acknowledges the new source kind.
 
 ### Source map
 

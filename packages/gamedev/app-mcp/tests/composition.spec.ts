@@ -14,8 +14,9 @@ import { Context } from '@deepseek-ai/cordis'
 import type { GameMcpCall, GameMcpProvider, GameMcpTool, JsonObject } from '@deepseek-ai/dsh-game-mcp'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import McpServerManager from '@deepseek-ai/dsh-mcp-manager'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { type ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import { expect, it, onTestFinished, vi } from 'vitest'
@@ -38,9 +39,10 @@ it('serves the registered app tools through the MCP manager for the plugin lifet
     await ctx.fiber.dispose()
     for (const { pid } of await eventsIn(events)) killQuietly(pid)
   })
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(McpServerManager, {})
   const plugin = ctx.plugin({
     name: 'fake-app',
@@ -88,9 +90,10 @@ it('serves the registered app tools through the MCP manager for the plugin lifet
 it('runs a connected agent\'s call that names a Session in that Session\'s scope through the real MCP client', async () => {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
+  await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(McpServerManager, {})
   const provided: GameMcpProvider[] = []
   ctx.provide('gameMcp', {

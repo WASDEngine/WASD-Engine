@@ -8,11 +8,11 @@
  * prompt to make it. The button shows only for a Session of a game project whose Peer may prompt it.
  */
 import { useId, useState } from 'react'
-import { Button, IconLoadingOutlineRegular, IconPlayOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconLoadingOutlineRegular, IconPlayOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   DevlogEntryView, DevlogEpisodeEntry, DevlogEpisodeRequest, DevlogMediaView, DevlogProjectView, DevlogVideoFormat,
 } from '../types.ts'

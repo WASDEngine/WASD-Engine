@@ -13,7 +13,7 @@ import { EntryMenuContent, type EntryMenuInjected, type EntryRegion } from './En
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { brandEntryCustomizationDictionaries } from './wasdengine-copy.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** More menu rows: navigation actions, and Creator draft prompts. */
     entryCustomization: keyof typeof en

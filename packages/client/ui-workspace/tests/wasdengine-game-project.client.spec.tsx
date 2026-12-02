@@ -11,9 +11,11 @@ import { Context } from '@deepseek-ai/cordis'
 import type { WorkspaceId, WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import { allowAllAccess, bindSnapshotSelector, contextMenuHook, makeTranslate, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
+import {
+  allowAllAccess, bindSnapshotSelector, contextMenuHook, makeTranslate, responsiveHooks, TestRemote, themeHooks,
+} from '@deepseek-ai/dsh-client-test-runtime'
 import { createWorkspaceShortcutControls } from '../src/client/shortcuts.ts'
 import {
   applyGameProjects, GameProjectDialog, WORKTREE_BUNDLE,
@@ -44,6 +46,8 @@ function standard(workspaces: WorkspaceSnapshot, access = true): GlobalStandardP
     useContextMenu: contextMenuHook(),
     useResource: () => ({ status: 'none' as const, value: undefined, failure: undefined, reload: () => {} }),
     useWorkspaces: bindSnapshotSelector(store),
+    ...responsiveHooks(),
+    ...themeHooks(),
     ...allowAllAccess,
     useRemoteAccess: () => access,
   }

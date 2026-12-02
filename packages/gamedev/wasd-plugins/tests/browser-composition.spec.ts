@@ -16,7 +16,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { Session, SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import type { GameMcpProvider } from '@deepseek-ai/dsh-game-mcp'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools'
@@ -47,7 +47,7 @@ async function compose(config: Partial<Config>) {
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(TypertRegistry)
   const fiber = ctx.plugin(WasdPlugins, WasdPlugins.Config({ dataRoot: join(root, 'data'), ...config }))
@@ -60,7 +60,7 @@ async function compose(config: Partial<Config>) {
     runMaintenance: job => job(new AbortController().signal), whenIdle: () => Promise.resolve(),
   }
   await ctx.agents.register(agent)
-  const toolNames = () => ctx.tools.definitions().map(tool => tool.name).filter(name => name.startsWith('browser_') || name.startsWith('wasd_')).sort()
+  const toolNames = () => ctx.tools.getAll().map(tool => tool.name).filter(name => name.startsWith('browser_') || name.startsWith('wasd_')).sort()
   let calls = 0
   const call = (name: string, args: Record<string, unknown>) => executeToolFixture(ctx, {
     signal: new AbortController().signal, callId: ToolCallId(`browser-${String(++calls)}`), name, arguments: args, agent,

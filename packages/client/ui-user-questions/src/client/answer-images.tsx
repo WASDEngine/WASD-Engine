@@ -4,7 +4,7 @@
  * message that carries the images just before the answer batch.
  */
 import { useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react'
-import { IconPaperclipOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconPaperclipOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PendingQuestion, QuestionComposerProps } from './contract/slots.ts'
 import {
   reasonFeedback, refusalFeedback, type ImageFeedback, type QuestionImage, type QuestionImagesSnapshot,

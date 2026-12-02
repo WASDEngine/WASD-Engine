@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-game-tools",
-  "description": "Game tools tabs in Web Settings and on the Plugins page: Blender, GIMP, Godot, and SuperCollider with their logos, Loader state, and profile switches",
+  "description": "Game tools tab on the Web Plugins page: the game tools with their logos, Loader state, and profile switches",
   "version": "0.2.6",
   "publishConfig": {
     "access": "public"
@@ -65,8 +65,8 @@
     "@deepseek-ai/dsh-remote-mock": "workspace:*",
     "@deepseek-ai/dsh-util-values": "workspace:*",
     "@testing-library/react": "^16.3.3",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "files": [
     "locale/*.json",

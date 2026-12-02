@@ -3,11 +3,12 @@
  * `wasdengine/FORK.md` lists the fork changes).
  *
  * The icons draw the keycap glyph of the Desktop icon source
- * (`apps/desktop/wasdengine/icon-windows.svg`) on that source's tile color.
- * Every variant fills its whole square with the tile, without the Desktop
- * icon's rounded corners, rim, and drop shadow, because a launcher masks the
- * icon itself; the maskable variant also scales the glyph about the tile centre
- * into the safe zone a platform mask may crop. The variants, their output
+ * (`apps/desktop/wasdengine/icon-windows.svg`) on that source's tile color,
+ * without the Desktop icon's rim and drop shadow. The square variants fill
+ * their whole square with the tile, because a platform masks them; the generic
+ * install icons round its corners with upstream's radius, for launchers that
+ * show them without a mask; and the maskable variant scales the glyph about the
+ * tile centre into the safe zone a platform mask may crop. The variants, their output
  * directory, and the maskable scale are those of the upstream generator,
  * `render-app-icons.ts`.
  *
@@ -45,6 +46,9 @@ const TILE_FILL = /<g filter="url\(#tile-shadow\)">\s*<rect [^>]*fill="([^"]+)"/
 /** The keycap glyph group; the only element a maskable icon scales. */
 const GLYPH_GROUP = '<g id="tray-glyph"'
 
+/** Corner radius of the generic install icons in tile units, upstream's `TILE_CORNER_RADIUS` of `render-app-icons.ts`. */
+const ROUNDED_CORNER_RADIUS = 230
+
 /** Samples per output pixel along each axis before reduction. */
 const RENDER_SCALE = 4
 
@@ -77,6 +81,20 @@ export function wasdengineTileDocument(source: string): string {
 }
 
 /**
+ * Rewrite the icon source into a generic install icon: the install tile with transparent rounded corners.
+ * @param source - complete `icon-windows.svg` document.
+ * @returns an SVG document whose 1024-unit square is the tile clipped to upstream's corner radius.
+ */
+export function wasdengineRoundedDocument(source: string): string {
+  const document = reframe(source)
+  const content = document.indexOf('>') + 1
+  const end = document.lastIndexOf('</svg>')
+  const clip = `<clipPath id="install-tile-clip"><rect x="${String(TILE.x)}" y="${String(TILE.y)}"`
+    + ` width="${String(TILE.edge)}" height="${String(TILE.edge)}" rx="${String(ROUNDED_CORNER_RADIUS)}"/></clipPath>`
+  return `${document.slice(0, content)}<defs>${clip}</defs><g clip-path="url(#install-tile-clip)">${document.slice(content, end)}</g></svg>`
+}
+
+/**
  * Rewrite the icon source into a maskable install icon: the tile keeps its full extent, and only
  * the keycap glyph scales about the tile centre.
  * @param source - complete `icon-windows.svg` document.
@@ -91,6 +109,7 @@ export function wasdengineMaskableDocument(source: string): string {
 
 function documentForVariant(source: string, kind: AppIconVariant['kind']): string {
   switch (kind) {
+    case 'rounded': return wasdengineRoundedDocument(source)
     case 'tile': return wasdengineTileDocument(source)
     case 'maskable': return wasdengineMaskableDocument(source)
     default: return assertNever(kind)

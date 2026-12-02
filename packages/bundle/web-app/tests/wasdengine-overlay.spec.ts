@@ -137,7 +137,7 @@ const ISSUE_TEMPLATES = ['bug-report.yml', 'config.yml', 'feature-request.yml'] 
 const TARGETS: Readonly<Record<string, { name: string; schema: readonly string[] }>> = {
   'deepseek-account': {
     name: '@deepseek-ai/dsh-deepseek-account',
-    schema: ['packages/credentials/deepseek-account/src/index.ts'],
+    schema: ['packages/account/deepseek-account/src/index.ts'],
   },
   'llm-deepseek-account': {
     name: '@deepseek-ai/dsh-llm-deepseek-account',
@@ -168,10 +168,16 @@ const TARGETS: Readonly<Record<string, { name: string; schema: readonly string[]
   },
   'ui-settings-models': {
     name: '@deepseek-ai/dsh-client-ui-settings-models',
-    schema: ['packages/client/ui-settings-models/src/onboarding-config.ts'],
+    schema: ['packages/client/ui-settings-models/src/index.ts', 'packages/client/ui-settings-models/src/types.ts'],
   },
   web: { name: '@deepseek-ai/dsh-web', schema: ['packages/web/web/src/index.ts'] },
 }
+
+/**
+ * Rows the fork configures only in the web-app bundle: the preset registry's default names the `gamedev` preset, which
+ * only that bundle declares, so a profile without it keeps upstream's row.
+ */
+const WEB_APP_TARGETS: ReadonlySet<string> = new Set(['agent-preset-registry'])
 
 /** Upstream config keys the fork deliberately replaces instead of restating. */
 const REPLACED_KEYS: Readonly<Record<string, readonly string[]>> = {
@@ -627,7 +633,8 @@ describe.each([...profiles.keys()])('%s profile', (name) => {
 
   it('patches every row that mounts a package the fork configures', () => {
     const patched = new Set(patches.map(patch => patch.id))
-    const packages = new Set(Object.values(TARGETS).map(target => target.name))
+    const webApp = PROFILE_TEMPLATES[name]?.bundles.includes('@deepseek-ai/dsh-web-app') === true
+    const packages = new Set(Object.entries(TARGETS).filter(([id]) => webApp || !WEB_APP_TARGETS.has(id)).map(([, target]) => target.name))
     for (const { id, entry } of allRows(rowsOf(upstream.rows))) {
       if (typeof entry.name === 'string' && packages.has(entry.name)) expect(patched.has(id), `${id} (${entry.name})`).toBe(true)
     }
@@ -762,10 +769,11 @@ describe('gamedev preset', () => {
 
   it('leaves computer use hidden on the Plugins page while its tool joins only a preset WASD Engine does not ship', () => {
     const cua = loadOverlayPatches('wasdengine-overlay', join(repoRoot, 'packages/experimental/cua-bundle/cordis.patch.yml'))
-    const preset = configOf(cua.flatMap(patch => patch.insert ?? []).find(entry => entry.id === 'cua')).agentPreset
+    const presets = cua.flatMap(patch => patch.insert ?? [])
+      .filter(entry => entry.id === 'cua-macos' || entry.id === 'cua-windows').map(entry => configOf(entry).agentPreset)
     const shipped = fork.rows.filter(entry => entry.name === '@deepseek-ai/dsh-agent-preset').map(entry => configOf(entry).id)
-    expect(preset, 'the computer use bundle row').toBe('ptc')
-    expect(shipped).not.toContain(preset)
+    expect(presets, 'the computer use bundle rows of macOS and Windows').toEqual(['ptc', 'ptc'])
+    expect(shipped).not.toContain('ptc')
     // Its "Set to PTC" action would make every new Session fail with agent-preset/not-found.
     expect(HIDDEN_BUNDLES.has('@deepseek-ai/dsh-cua-bundle')).toBe(true)
   })
@@ -852,7 +860,7 @@ describe('gamedev preset', () => {
     const dirs: unknown[] = Array.isArray(customize) ? customize : []
     expect(dirs.map((dir, index) => expression(dir, `cordis skill-filesystem.customSkillDirs[${String(index)}]`)))
       .toEqual([expect.stringContaining("resolve('@deepseek-ai/dsh-agent-preset/package.json')), 'skills')")])
-    expect(gameRow('tool-office').name).toBe('@deepseek-ai/dsh-tool-office')
+    expect(gameRow('tool-document').name).toBe('@deepseek-ai/dsh-tool-document')
   })
 
   it('returns each bundled skill from the installed macOS app within the tool-result pruner threshold', async (test) => {

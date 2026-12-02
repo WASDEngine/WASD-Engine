@@ -212,7 +212,7 @@ export class AudioPlayback {
     source.onended = null
     try {
       source.stop()
-    } catch {
+    } catch (_notPlaying) {
       // InvalidStateError: the source never started or already stopped, which leaves nothing to stop.
     }
     source.disconnect()

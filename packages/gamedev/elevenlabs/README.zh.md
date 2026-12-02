@@ -37,7 +37,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
       ctx.get('launchEnvironment')?.getFrom('WASDENGINE_ORIGIN', ['process', 'user-env'])?.value || 'https://api.wasdengine.com'
 ```
 
-「设置 › 内置插件」与「插件」页面的「游戏工具」标签页列出这一行；「插件」页面上的开关会在 profile patch 中写入 `- id: elevenlabs` 与 `disabled: true` 来关闭它。启用时不发出任何请求。插件需要 `tools` 与 `workingDirectory` 服务；每次调用都读取 `deepseekAccount` 服务的账号令牌；有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，它把工具提供给连接的 agent。
+「插件」页面的「游戏工具」标签页列出这一行；其开关会在 profile patch 中写入 `- id: elevenlabs` 与 `disabled: true` 来关闭它。启用时不发出任何请求。插件需要 `tools` 与 `workingDirectory` 服务；每次调用都读取 `deepseekAccount` 服务的账号令牌；有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，它把工具提供给连接的 agent。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
@@ -74,7 +74,7 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 <a id="plugin-icon"></a>
 ### 插件图标
 
-「设置 › 内置插件」与「插件」页面的「游戏工具」标签页（[`ui-game-tools`](../ui-game-tools/README.zh.md)）显示本包 `package.json` 的 `icon` 字段所指向的 [`icon.svg`](icon.svg)。该文件把 ElevenLabs 的应用图标原样嵌入 36 × 36 画布：白色圆角方形上的 11 符号，即 `https://elevenlabs.io/icon.svg` 所提供的文件。ElevenLabs 的[品牌页面](https://elevenlabs.io/brand)提供该符号，供应用生态在方形或圆形承载形状中使用，且只有黑白两色。ElevenLabs 与 ElevenLabs 标志是 ElevenLabs 的商标；本仓库的许可证不覆盖该标志，它仅用于标识 ElevenLabs 集成。WASD Engine 与 ElevenLabs 无关联，并非由 ElevenLabs 制作或认可。
+「插件」页面的「游戏工具」标签页（[`ui-game-tools`](../ui-game-tools/README.zh.md)）显示本包 `package.json` 的 `icon` 字段所指向的 [`icon.svg`](icon.svg)。该文件把 ElevenLabs 的应用图标原样嵌入 36 × 36 画布：白色圆角方形上的 11 符号，即 `https://elevenlabs.io/icon.svg` 所提供的文件。ElevenLabs 的[品牌页面](https://elevenlabs.io/brand)提供该符号，供应用生态在方形或圆形承载形状中使用，且只有黑白两色。ElevenLabs 与 ElevenLabs 标志是 ElevenLabs 的商标；本仓库的许可证不覆盖该标志，它仅用于标识 ElevenLabs 集成。WASD Engine 与 ElevenLabs 无关联，并非由 ElevenLabs 制作或认可。
 
 -----
 
@@ -84,7 +84,7 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 <details>
 <summary>实现细节——点击展开</summary>
 
-每次调用都向 API 发送一个 JSON 对象：`apiOrigin` 上的 `POST /v1/audio/voices`、`/v1/audio/speech`、`/v1/audio/sound-effects` 或 `/v1/audio/music`；克隆以 multipart 表单数据发送到 `POST /v1/audio/voices/clone`，删除调用 `DELETE /v1/audio/voices/<voice id>`；每个请求都把 `deepseekAccount.resolveToken` 为该 URL 交出的令牌放在 `x-dsh-auth-token` 中，从不跟随重定向。生成的应答是音频文件，其时长（毫秒）位于 `x-audio-duration-ms`；客户端最多读取 64 MiB 的音频和 4 MiB 的 JSON。错误应答带有 API 的消息，客户端按状态码为 agent 组织措辞。
+每次调用都向 API 发送一个 JSON 对象：`apiOrigin` 上的 `POST /v1/audio/voices`、`/v1/audio/speech`、`/v1/audio/sound-effects` 或 `/v1/audio/music`；克隆以 multipart 表单数据发送到 `POST /v1/audio/voices/clone`，删除调用 `DELETE /v1/audio/voices/<voice id>`；每个请求都把 `deepseekAccount.resolveRequestCredential` 为该 URL 交出的令牌放在其 `x-dsh-auth-token` 请求头中，从不跟随重定向。生成的应答是音频文件，其时长（毫秒）位于 `x-audio-duration-ms`；客户端最多读取 64 MiB 的音频和 4 MiB 的 JSON。错误应答带有 API 的消息，客户端按状态码为 agent 组织措辞。
 
 | 文件 | 作用 |
 |---|---|

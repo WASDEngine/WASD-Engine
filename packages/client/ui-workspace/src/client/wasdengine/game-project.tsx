@@ -16,15 +16,15 @@ import type { IWorkspaces, WorkspaceId } from '@deepseek-ai/dsh-api-workspace-co
 import type { GameProjectDefaults, GameProjectNameProblem } from '@deepseek-ai/dsh-api-workspace-controller/types'
 // Type-only: pulls the generated `gameProject` and `pluginManager` Remote namespaces.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import { Button, Checkbox, IconCloseOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Checkbox, IconCloseOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { HostObservable, PropsHooks, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable, PropsHooks, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { StartSessionOptions } from '../navigation.ts'
 import type { WorkspaceShortcutState } from '../shortcuts.ts'
 import { de, en, es, fr, ja, pt, ru, zh, type GameProjectKey } from './locales.ts'
 import css from './game-project.module.css'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The Create game project dialog. */
     gameProject: GameProjectKey

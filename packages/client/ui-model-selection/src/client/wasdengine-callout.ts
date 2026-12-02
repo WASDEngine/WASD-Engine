@@ -4,7 +4,7 @@
  * one selected, so a plugin can point a card at the model and effort the seat shows. An occupant portals itself to the
  * document body and positions itself with the trigger's CSS anchor name.
  */
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** What the model seat tells each callout. */
 export interface ModelCalloutOwner {
@@ -16,7 +16,7 @@ export interface ModelCalloutOwner {
   locked: boolean
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     /**
      * Cards that point at the composer's model seat, rendered after its trigger while the Session can select a model

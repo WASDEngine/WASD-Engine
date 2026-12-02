@@ -650,7 +650,7 @@ async function removeLeftovers(paths: Iterable<string>): Promise<void> {
     try {
       // `recursive` lets `rm` retry a file that another program holds open, as Windows reports with EBUSY or EPERM.
       await rm(path, { force: true, recursive: true, maxRetries: 3, retryDelay: 100 })
-    } catch {
+    } catch (_leftoverHeld) {
       // A leftover that cannot be removed stays; the download's own outcome, a failure or its files in place, stands.
     }
   }))
@@ -780,7 +780,7 @@ async function releaseFolders(held: ReadonlySet<string>, holds: AssetFolderHolds
     if (remove) {
       try {
         await rmdir(folder)
-      } catch {
+      } catch (_folderKept) {
         // Any error keeps the folder: ENOTEMPTY or EEXIST when a file holds it, ENOENT when it is gone. The call
         // reports the download's own failure.
       }

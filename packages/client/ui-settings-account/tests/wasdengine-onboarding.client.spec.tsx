@@ -25,7 +25,7 @@ const dictionaries = brandAccountDictionaries({ en, zh, ja, es, fr, de, ru, pt }
 function welcome(locale: keyof typeof dictionaries) {
   const copy = dictionaries[locale]
   const t = (key: AccountKey): string => copy[key]
-  render(<OnboardingWelcomeStep t={t} locale={locale} heading={createRef<HTMLHeadingElement>()} busy={false} onStart={vi.fn()} />)
+  render(<OnboardingWelcomeStep t={t} locale={locale} colorScheme="light" heading={createRef<HTMLHeadingElement>()} busy={false} onStart={vi.fn()} />)
   return copy
 }
 

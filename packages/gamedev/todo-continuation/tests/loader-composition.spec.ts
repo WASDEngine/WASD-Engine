@@ -29,7 +29,7 @@ import * as SessionStore from '@deepseek-ai/dsh-session'
 import { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import * as SessionProjection from '@deepseek-ai/dsh-session-projection'
 import * as SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as ToolTodo from '@deepseek-ai/dsh-tool-todo'
 import type { TodoItem } from '@deepseek-ai/dsh-tool-todo'
@@ -50,7 +50,7 @@ const MODULES = new Map<string, unknown>([
   ['@deepseek-ai/dsh-session-projection', SessionProjection],
   ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
   ['@deepseek-ai/dsh-tools', Tools],
-  ['@deepseek-ai/dsh-tool-executor-native', NativeToolExecutor],
+  ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
   ['@deepseek-ai/dsh-agent', AgentRegistry],
   ['@deepseek-ai/dsh-agent-loop', AgentLoop],
   ['@deepseek-ai/dsh-agent-preset-registry', AgentPresetRegistry],
@@ -111,7 +111,7 @@ async function boot(): Promise<Context> {
     "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tools'",
-    "- name: '@deepseek-ai/dsh-tool-executor-native'",
+    "- name: '@deepseek-ai/dsh-tool-registry-native'",
     "- name: '@deepseek-ai/dsh-agent'",
     "- name: '@deepseek-ai/dsh-agent-loop'",
     '  config:',

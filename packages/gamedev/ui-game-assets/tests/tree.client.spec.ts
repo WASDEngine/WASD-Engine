@@ -97,11 +97,14 @@ describe('searchAssets', () => {
     expect(searchAssets(ASSETS, 'zzz', 'all')).toEqual([])
   })
 
-  it('keeps only assets that contain the query when any do, and matches characters in order otherwise', () => {
-    // `bar` is in barracks.glb's name; the in-order match would also find `archer_basecolor.png` (b…a…r).
-    expect(searchAssets(ASSETS, 'bar', 'all').map(entry => entry.name)).toEqual(['barracks.glb'])
-    // No asset contains `arcbl`, so assets with those letters in order match, the closest first.
+  it('matches each word in the name, also as letters in order from a word start, or in the path, names first', () => {
+    // `bar` starts barracks.glb's name, and its letters run in order from the word start `basecolor` of archer_basecolor.png.
+    expect(searchAssets(ASSETS, 'bar', 'all').map(entry => entry.name)).toEqual(['barracks.glb', 'archer_basecolor.png'])
+    // No name or path contains `arcbl`, so the names that hold those letters in order from a word start match.
     expect(searchAssets(ASSETS, 'arcbl', 'all').map(entry => entry.path))
       .toEqual(['assets/models/src/archer.blend', 'assets/models/archer_basecolor.png'])
+    // Every word must match, each in the name or in the path: `models` is in the paths, and `arc` in the names.
+    expect(searchAssets(ASSETS, 'models arc', 'all').map(entry => entry.path))
+      .toEqual(['assets/models/archer.glb', 'assets/models/archer_basecolor.png', 'assets/models/src/archer.blend'])
   })
 })

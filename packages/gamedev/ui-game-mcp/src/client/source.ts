@@ -6,7 +6,7 @@
  * {@link FOLLOW_RETRY_INITIAL_MS}, doubling up to {@link FOLLOW_RETRY_MAX_MS}, for as long as anything subscribes.
  */
 import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { GameMcpView } from '@deepseek-ai/dsh-game-mcp/types'
 
 /** Delay before a stream reopens after an attempt that delivered nothing. */
@@ -81,7 +81,7 @@ export function createServerSource(open: () => ViewStream): ServerSource {
           failures = 0
           publish({ view: delivery.value, disconnected: false })
         }
-      } catch {
+      } catch (_streamFailed) {
         // A terminal stream failure stops the stream as an end does; both reopen it below.
       }
       if (stream !== opened) return

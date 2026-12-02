@@ -1,6 +1,6 @@
 /** Welcome page with a required explicit start. */
-import type { RefObject } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { Ref } from 'react'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DesktopOnboardingProps } from './onboarding-contract.ts'
 import { OnboardingIllustration } from './OnboardingIllustration.tsx'
 import art from './assets/onboarding-welcome.webp'
@@ -11,8 +11,8 @@ import css from './DesktopOnboarding.module.css'
 import { emphasizeWasdengine, WasdengineHeadingBrand } from './wasdengine-onboarding.tsx'
 
 /** @param props - localized content, focus target and navigation. @returns the welcome step. */
-export function OnboardingWelcomeStep({ t, locale, heading, busy, onStart }: Pick<DesktopOnboardingProps, 't' | 'locale'> & {
-  heading: RefObject<HTMLHeadingElement>
+export function OnboardingWelcomeStep({ t, locale, colorScheme, heading, busy, onStart }: Pick<DesktopOnboardingProps, 't' | 'locale' | 'colorScheme'> & {
+  heading: Ref<HTMLHeadingElement>
   busy: boolean
   onStart: () => void
 }) {
@@ -23,7 +23,7 @@ export function OnboardingWelcomeStep({ t, locale, heading, busy, onStart }: Pic
       <Button variant="primary" className={`${css.action} ${css.start}`} disabled={busy} onClick={onStart}>{t('onboardingStart')}</Button>
     </div>
     <div className={css.welcomeIllustration} aria-hidden="true">
-      <OnboardingIllustration className={css.welcomeArtwork} src={locale === 'zh' ? artZh : art} darkSrc={locale === 'zh' ? artZhDark : artDark} />
+      <OnboardingIllustration className={css.welcomeArtwork} src={locale === 'zh' ? artZh : art} darkSrc={locale === 'zh' ? artZhDark : artDark} colorScheme={colorScheme} />
     </div>
   </div>
 }

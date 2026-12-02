@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { WebError } from '@deepseek-ai/dsh-web'
 import { customGuidance } from './guidance.ts'
+import { keyCandidate } from './sources.ts'
 import { dispatchDeepSeekWeb, invalidResponse, searchAborted, type DeepSeekWebAuthSource } from '../src/transport.ts'
 
 const ACCOUNT_BASE = 'https://api.wasdengine.test/v1/tools'
@@ -29,14 +30,25 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** An account candidate bound to the search endpoint, as `ctx.deepseekAuth` binds the account sign-in. */
 function accountSource(
   rejectToken: (token: string) => Promise<void> = async () => {}, resolveToken: () => Promise<string | undefined> = async () => 'account-token',
 ): DeepSeekWebAuthSource {
-  return { kind: 'account', baseURL: ACCOUNT_BASE, resolveToken, rejectToken }
+  const endpoint = `${ACCOUNT_BASE}/search`
+  return {
+    kind: 'account', endpoint,
+    configured: async () => await resolveToken() !== undefined,
+    resolve: async () => {
+      const token = await resolveToken()
+      return token === undefined ? undefined : {
+        kind: 'account', endpoint, headers: { 'x-dsh-auth-token': token }, reject: () => rejectToken(token),
+      }
+    },
+  }
 }
 
 const API_BASE = 'https://api.deepseek.test/v1/tools'
-const API_KEY: DeepSeekWebAuthSource = { kind: 'api-key', baseURL: API_BASE, key: 'ds-key' }
+const API_KEY: DeepSeekWebAuthSource = keyCandidate(`${API_BASE}/search`, 'ds-key')
 
 /** How one search runs: its response decoder, its cancellation, and a wait before it is sent, as the Search provider paces. */
 interface SearchOptions {
@@ -48,8 +60,7 @@ interface SearchOptions {
 function search(sources: readonly DeepSeekWebAuthSource[], options: SearchOptions = {}): Promise<unknown> {
   const { decode = value => value, signal, waitToSend } = options
   return dispatchDeepSeekWeb({ sources }, {
-    path: '/search', body: { query: 'castle' }, decode,
-    apiKeyHeaders: key => ({ 'x-api-key': key }),
+    body: { query: 'castle' }, decode,
     guidance: customGuidance('search'),
     ...waitToSend === undefined ? {} : { waitToSend },
   }, signal)
@@ -81,7 +92,7 @@ describe('a web request refused for used-up AI usage', () => {
 
   it('says an API key\'s 402 is the key\'s balance, which the user settles with that key\'s provider, not the endpoint', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: { message: 'Insufficient Balance' } }, { status: 402 })))
-    const error = await rejectedWebError(search([{ kind: 'api-key', baseURL: 'https://api.deepseek.test/v1/tools', key: 'ds-key' }]))
+    const error = await rejectedWebError(search([API_KEY]))
     expect(error.message).toContain('DeepSeek API error (HTTP 402): Insufficient Balance')
     expect(error.message).toContain('The account of the API key this web request used has no balance left.')
     expect(error.message).not.toContain('If that endpoint is not intended')
@@ -229,7 +240,8 @@ describe('reading the account token and cancelling a web request', () => {
 
   it('keeps upstream\'s wording when an API key cannot be read or its request is cancelled', async () => {
     const locked: DeepSeekWebAuthSource = {
-      kind: 'api-key', baseURL: API_BASE, key: { ref: credentialRef('TEST_KEY'), configured: async () => true, resolve: () => Promise.reject(new Error('store locked')) },
+      kind: 'api-key', endpoint: `${API_BASE}/search`, reference: credentialRef('TEST_KEY'),
+      configured: async () => true, resolve: () => Promise.reject(new Error('store locked')),
     }
     expect((await rejectedWebError(search([locked]))).message).toBe('DeepSeek web credential resolution failed: Error: store locked')
     expect(await rejectedWebError(search([API_KEY], { signal: AbortSignal.abort() }))).toMatchObject({ code: 'WEB_ABORTED', message: 'DeepSeek web request aborted' })

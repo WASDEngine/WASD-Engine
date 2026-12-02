@@ -1,5 +1,5 @@
 /** Copy of the Export / Share and Multiplayer buttons, Explore Games, and the first build tip, owned by the locale dictionaries. */
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Locale namespace of WASD Engine Plugins' browser half. */
 export const NS = 'wasdPlugins'
@@ -153,7 +153,7 @@ export const en = {
 /** Keys of WASD Engine Plugins' browser copy. */
 export type WasdPluginsUiKey = keyof typeof en
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The Export / Share and Multiplayer buttons, Explore Games, and the first build tip. */
     wasdPlugins: WasdPluginsUiKey

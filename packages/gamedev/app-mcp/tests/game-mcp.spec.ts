@@ -6,7 +6,9 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { GameMcpCall, GameMcpProvider, GameMcpTool } from '@deepseek-ai/dsh-game-mcp'
 import type { McpManagedServerView } from '@deepseek-ai/dsh-mcp-manager'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime, { type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appToolContent, appToolStatus, offerAppTools, sessionNote } from '../src/game-mcp.ts'
@@ -31,8 +33,10 @@ afterEach(async () => {
 describe('offerAppTools', () => {
   it('offers the server\'s registered tools under the plugin prefix while both services exist', async () => {
     const root = ctx = new Context()
+    await root.plugin(SessionProjectionRegistry)
     await root.plugin(SystemPrompt)
     await root.plugin(ToolRuntime)
+    await root.plugin(NativeToolRegistry)
     const servers: McpManagedServerView[] = [{ name: 'wasd_fake', configured: true, status: { state: 'connected', toolCount: 2, connectedAt: 1 } }]
     root.provide('mcpManager', { list: () => servers } as never)
     const provided: GameMcpProvider[] = []
@@ -74,8 +78,10 @@ describe('session and project', () => {
   /** Offer one tool of a fake server and return it as connected agents find it. */
   async function offeredTool(): Promise<GameMcpTool> {
     const root = ctx = new Context()
+    await root.plugin(SessionProjectionRegistry)
     await root.plugin(SystemPrompt)
     await root.plugin(ToolRuntime)
+    await root.plugin(NativeToolRegistry)
     root.provide('mcpManager', { list: () => [] } as never)
     const provided: GameMcpProvider[] = []
     root.provide('gameMcp', { provide: (provider: GameMcpProvider) => { provided.push(provider); return () => {} } } as never)

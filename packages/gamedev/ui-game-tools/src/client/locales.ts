@@ -1,5 +1,5 @@
 /** Copy of the Game tools tabs in Settings and on the Plugins page. */
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Locale namespace of the Game tools tabs. */
 export const NS = 'gameTools'
@@ -7,7 +7,6 @@ export const NS = 'gameTools'
 /** English dictionary; its keys define {@link GameToolsLocaleKey}. */
 export const en = {
   tab: 'Game tools',
-  settingsIntro: 'The agent’s ambientCG, Blender, ElevenLabs, GIMP, Godot, Nano Banana, Poly Haven, and SuperCollider tools and its game add-ons in this profile. Turn them on or off on the Plugins page.',
   pluginsIntro: 'Turn the agent’s ambientCG, Blender, ElevenLabs, GIMP, Godot, Nano Banana, Poly Haven, and SuperCollider tools and its game add-ons on or off in this profile.',
   loading: 'Reading game tools…',
   error: 'Could not read the game tools.',
@@ -48,7 +47,7 @@ export const en = {
 /** Keys of the `gameTools` locale namespace. */
 export type GameToolsLocaleKey = keyof typeof en
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Game tools tabs of Settings and the Plugins page. */
     gameTools: GameToolsLocaleKey
@@ -58,7 +57,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 /** Simplified Chinese dictionary. */
 export const zh = {
   tab: '游戏工具',
-  settingsIntro: '智能体在当前 profile 中使用的 ambientCG、Blender、ElevenLabs、GIMP、Godot、Nano Banana、Poly Haven 和 SuperCollider 工具，以及游戏扩展。可在“插件”页面开启或关闭它们。',
   pluginsIntro: '开启或关闭智能体在当前 profile 中使用的 ambientCG、Blender、ElevenLabs、GIMP、Godot、Nano Banana、Poly Haven 和 SuperCollider 工具，以及游戏扩展。',
   loading: '正在读取游戏工具…',
   error: '无法读取游戏工具',
@@ -99,7 +97,6 @@ export const zh = {
 /** Japanese dictionary. */
 export const ja = {
   tab: 'ゲームツール',
-  settingsIntro: 'このプロファイルでエージェントが使う ambientCG、Blender、ElevenLabs、GIMP、Godot、Nano Banana、Poly Haven、SuperCollider のツールとゲームアドオンです。オン・オフはプラグインページで切り替えます。',
   pluginsIntro: 'このプロファイルでエージェントが使う ambientCG、Blender、ElevenLabs、GIMP、Godot、Nano Banana、Poly Haven、SuperCollider のツールとゲームアドオンをオン・オフします。',
   loading: 'ゲームツールを読み込み中…',
   error: 'ゲームツールを読み込めませんでした。',
@@ -140,7 +137,6 @@ export const ja = {
 /** Spanish dictionary. */
 export const es = {
   tab: 'Herramientas de juego',
-  settingsIntro: 'Las herramientas de ambientCG, Blender, ElevenLabs, GIMP, Godot, Nano Banana, Poly Haven y SuperCollider y las extensiones de juego que usa el agente en este perfil. Actívelas o desactívelas en la página Complementos.',
   pluginsIntro: 'Active o desactive las herramientas de ambientCG, Blender, ElevenLabs, GIMP, Godot, Nano Banana, Poly Haven y SuperCollider y las extensiones de juego que usa el agente en este perfil.',
   loading: 'Leyendo las herramientas de juego…',
   error: 'No se pudieron leer las herramientas de juego.',
@@ -181,7 +177,6 @@ export const es = {
 /** French dictionary. */
 export const fr = {
   tab: 'Outils de jeu',
-  settingsIntro: 'Les outils ambientCG, Blender, ElevenLabs, GIMP, Godot, Nano Banana, Poly Haven et SuperCollider et les modules de jeu que l’agent utilise dans ce profil. Activez-les ou désactivez-les sur la page Plugins.',
   pluginsIntro: 'Activez ou désactivez les outils ambientCG, Blender, ElevenLabs, GIMP, Godot, Nano Banana, Poly Haven et SuperCollider et les modules de jeu que l’agent utilise dans ce profil.',
   loading: 'Lecture des outils de jeu…',
   error: 'Impossible de lire les outils de jeu.',
@@ -222,7 +217,6 @@ export const fr = {
 /** German dictionary. */
 export const de = {
   tab: 'Spielwerkzeuge',
-  settingsIntro: 'Die ambientCG-, Blender-, ElevenLabs-, GIMP-, Godot-, Nano-Banana-, Poly-Haven- und SuperCollider-Werkzeuge und die Spiel-Add-ons, die der Agent in diesem Profil verwendet. Schalten Sie sie auf der Seite „Plugins“ ein oder aus.',
   pluginsIntro: 'Schalten Sie die ambientCG-, Blender-, ElevenLabs-, GIMP-, Godot-, Nano-Banana-, Poly-Haven- und SuperCollider-Werkzeuge und die Spiel-Add-ons, die der Agent in diesem Profil verwendet, ein oder aus.',
   loading: 'Spielwerkzeuge werden gelesen…',
   error: 'Die Spielwerkzeuge konnten nicht gelesen werden.',
@@ -263,7 +257,6 @@ export const de = {
 /** Russian dictionary. */
 export const ru = {
   tab: 'Игровые инструменты',
-  settingsIntro: 'Инструменты ambientCG, Blender, ElevenLabs, GIMP, Godot, Nano Banana, Poly Haven и SuperCollider и игровые дополнения, которыми агент пользуется в этом профиле. Включайте и выключайте их на странице «Плагины».',
   pluginsIntro: 'Включайте и выключайте инструменты ambientCG, Blender, ElevenLabs, GIMP, Godot, Nano Banana, Poly Haven и SuperCollider и игровые дополнения, которыми агент пользуется в этом профиле.',
   loading: 'Чтение игровых инструментов…',
   error: 'Не удалось прочитать игровые инструменты.',
@@ -304,7 +297,6 @@ export const ru = {
 /** Portuguese dictionary. */
 export const pt = {
   tab: 'Ferramentas de jogo',
-  settingsIntro: 'As ferramentas ambientCG, Blender, ElevenLabs, GIMP, Godot, Nano Banana, Poly Haven e SuperCollider e os complementos de jogo que o agente usa neste perfil. Ative-os ou desative-os na página Plug-ins.',
   pluginsIntro: 'Ative ou desative as ferramentas ambientCG, Blender, ElevenLabs, GIMP, Godot, Nano Banana, Poly Haven e SuperCollider e os complementos de jogo que o agente usa neste perfil.',
   loading: 'Lendo as ferramentas de jogo…',
   error: 'Não foi possível ler as ferramentas de jogo.',

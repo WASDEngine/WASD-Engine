@@ -6,7 +6,7 @@
  * document without layout. The followed lists come from a model of the Host's queue.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
+import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { BrowserInputEvent, SidebarBrowserAutomation, SidebarBrowserTab } from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'
 import {
   BrowserCaptureFailedError, BrowserPageHiddenError,

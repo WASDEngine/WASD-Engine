@@ -8,8 +8,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { audioCategoryOf, audioFormatOf } from '@deepseek-ai/dsh-game-audio/audio'
 import {
   Button, IconCloseFillRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular, Input, SegmentedControl, StateDot, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: the `useResource` standard prop and the right Sidebar's tab props.
 import type {} from '@deepseek-ai/dsh-client-resources/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'

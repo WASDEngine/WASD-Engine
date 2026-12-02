@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The browser plugin's registrations: the Settings tab first in Built-in plugins, the Plugins page tab and the overlay
- * entry of its notice toast once the plugin manager's Remote exists, labels in the active locale, no Remote call
- * before a tab renders, refreshes on Host changes, and every registration withdrawn with the plugin fiber.
+ * The browser plugin's registrations: the Plugins page tab and the overlay entry of its notice toast once the plugin
+ * manager's Remote exists, its label in the active locale, no Remote call before the tab renders, refreshes on Host
+ * changes, and every registration withdrawn with the plugin fiber.
  */
 import { Context } from '@deepseek-ai/cordis'
 import type {
@@ -11,18 +11,14 @@ import type {
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { TestRemote, usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
+import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { GameToolsNoticeToast, type GameToolsNoticeToastInjected } from '../src/client/GameToolsNoticeToast.tsx'
 import { apply, inject } from '../src/client/index.ts'
 import { NS } from '../src/client/locales.ts'
 import { PluginsGameToolsTab, type PluginsGameToolsTabInjected } from '../src/client/PluginsGameToolsTab.tsx'
-import { SettingsGameToolsTab, type SettingsGameToolsTabInjected } from '../src/client/SettingsGameToolsTab.tsx'
 import { apply as hostApply } from '../src/index.ts'
-import {
-  AMBIENTCG, BLENDER, change, ELEVENLABS, failed, GAME_ADDONS, GIMP, GODOT, IMAGE_GENERATION, inventory, plugins, POLY_HAVEN,
-  SUPERCOLLIDER,
-} from './fixtures.client.ts'
+import { change, inventory, plugins } from './fixtures.client.ts'
 
 usePinnedBrowserLanguages('en-US')
 
@@ -42,25 +38,17 @@ async function bench() {
   const declare = (): (() => void) => ctx.slots.register({
     name: 'root',
     children: {
-      'settings.plugins.tab': { kind: 'list', scope: 'root' },
       'plugins.tab': { kind: 'list', scope: 'root' },
       'shell.overlay': { kind: 'list', scope: 'root' },
     },
   } as never, () => null)
-  const settingsTab = () => ctx.slots.entries('settings.plugins.tab')
   const pluginsTab = () => ctx.slots.entries('plugins.tab')
   const overlay = () => ctx.slots.entries('shell.overlay')
-  return { ctx, locale, remote, list, listPlugins, setPluginEnabled, provideManager, declare, settingsTab, pluginsTab, overlay }
+  return { ctx, locale, remote, list, listPlugins, setPluginEnabled, provideManager, declare, pluginsTab, overlay }
 }
 
 /** A registration's inject factory, as the slot ledger stores it. */
 type Registered = { readonly inject?: ((...args: never[]) => object) | undefined } | undefined
-
-function settingsFace(entry: Registered): SettingsGameToolsTabInjected {
-  const injected: object | undefined = entry?.inject?.()
-  if (injected === undefined || !('read' in injected)) throw new Error('the Settings tab registered no read face')
-  return injected as SettingsGameToolsTabInjected
-}
 
 function pluginsFace(entry: Registered): PluginsGameToolsTabInjected {
   const injected: object | undefined = entry?.inject?.()
@@ -75,19 +63,15 @@ function noticeFace(entry: Registered): GameToolsNoticeToastInjected {
 }
 
 describe('ui-game-tools browser plugin', () => {
-  it('keeps the Host Loader entry inert and declares the services of the Settings tab', () => {
+  it('keeps the Host Loader entry inert and declares the services the tab reads', () => {
     expect(hostApply).not.toThrow()
     expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.pluginInventory'])
   })
 
-  it('registers the Settings tab first, and the Plugins page tab and its toast only once the plugin manager Remote exists', async () => {
+  it('registers the Plugins page tab and its toast only once the plugin manager Remote exists', async () => {
     const b = await bench()
     b.declare()
     await b.ctx.plugin({ inject: [...inject], apply }).await()
-    const [settings] = b.settingsTab()
-    expect(settings?.component).toBe(SettingsGameToolsTab)
-    expect(settings?.options).toMatchObject({ id: 'game-tools', order: 5 })
-    expect(settings?.locale).toBe(NS)
     expect(b.pluginsTab()).toEqual([])
     expect(b.overlay()).toEqual([])
     b.provideManager()
@@ -105,21 +89,21 @@ describe('ui-game-tools browser plugin', () => {
     expect(noticeFace(toast).resolveText('Godot')).toBe('Godot')
   })
 
-  it('labels both tabs in the active locale', async () => {
+  it('labels the tab in the active locale', async () => {
     const b = await bench()
     b.provideManager()
     b.declare()
     await b.ctx.plugin({ inject: [...inject], apply }).await()
     await vi.waitFor(() => { expect(b.pluginsTab()).toHaveLength(1) })
-    const labels = () => [resolveSlotLabel(b.settingsTab()[0]?.options.label), resolveSlotLabel(b.pluginsTab()[0]?.options.label)]
-    expect(labels()).toEqual(['Game tools', 'Game tools'])
+    const label = () => resolveSlotLabel(b.pluginsTab()[0]?.options.label)
+    expect(label()).toBe('Game tools')
     b.locale.setLocale('zh')
-    expect(labels()).toEqual(['游戏工具', '游戏工具'])
+    expect(label()).toBe('游戏工具')
     b.locale.setLocale('en')
-    expect(labels()).toEqual(['Game tools', 'Game tools'])
+    expect(label()).toBe('Game tools')
   })
 
-  it('calls no Remote before a tab renders, Host changes and reconnections included', async () => {
+  it('calls no Remote before the tab renders, Host changes and reconnections included', async () => {
     const b = await bench()
     b.provideManager()
     b.declare()
@@ -131,34 +115,6 @@ describe('ui-game-tools browser plugin', () => {
     expect(b.list).not.toHaveBeenCalled()
     expect(b.listPlugins).not.toHaveBeenCalled()
     expect(b.setPluginEnabled).not.toHaveBeenCalled()
-  })
-
-  it('reads the Settings tools from the inventory, in order, or says why it could not', async () => {
-    const b = await bench()
-    b.declare()
-    await b.ctx.plugin({ inject: [...inject], apply }).await()
-    const face = settingsFace(b.settingsTab()[0])
-    expect(await face.read()).toEqual({
-      ok: true,
-      tools: [
-        { moduleName: AMBIENTCG.moduleName, entry: AMBIENTCG },
-        { moduleName: BLENDER.moduleName, entry: BLENDER },
-        { moduleName: ELEVENLABS.moduleName, entry: ELEVENLABS },
-        { moduleName: GAME_ADDONS.moduleName, entry: GAME_ADDONS },
-        { moduleName: GIMP.moduleName, entry: GIMP },
-        { moduleName: GODOT.moduleName, entry: GODOT },
-        { moduleName: IMAGE_GENERATION.moduleName, entry: IMAGE_GENERATION },
-        { moduleName: POLY_HAVEN.moduleName, entry: POLY_HAVEN },
-        { moduleName: SUPERCOLLIDER.moduleName, entry: SUPERCOLLIDER },
-      ],
-    })
-    b.list.mockResolvedValueOnce(failed(true))
-    expect(await face.read()).toEqual({ ok: false, failure: 'denied' })
-    b.list.mockResolvedValueOnce(failed())
-    expect(await face.read()).toEqual({ ok: false, failure: 'failed' })
-    expect(face.resolveText({ en: 'English', zh: '中文' })).toBe('English')
-    b.locale.setLocale('zh')
-    expect(face.resolveText({ en: 'English', zh: '中文' })).toBe('中文')
   })
 
   it('reads the Plugins page tools again on a Host change or a reconnection once the tab rendered', async () => {
@@ -177,16 +133,14 @@ describe('ui-game-tools browser plugin', () => {
     expect(face.resolveText('Godot')).toBe('Godot')
   })
 
-  it('follows a late declaration and withdraws both tabs, the toast, and the Host listeners with its fiber', async () => {
+  it('follows a late declaration and withdraws the tab, the toast, and the Host listeners with its fiber', async () => {
     const b = await bench()
     b.provideManager()
     const fiber = b.ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
-    expect(b.settingsTab()).toEqual([])
     expect(b.pluginsTab()).toEqual([])
     const undeclare = b.declare()
     await vi.waitFor(() => {
-      expect(b.settingsTab()).toHaveLength(1)
       expect(b.pluginsTab()).toHaveLength(1)
       expect(b.overlay()).toHaveLength(1)
     })
@@ -194,7 +148,6 @@ describe('ui-game-tools browser plugin', () => {
     face.load()
     await vi.waitFor(() => { expect(b.listPlugins).toHaveBeenCalledOnce() })
     undeclare()
-    expect(b.settingsTab()).toEqual([])
     expect(b.pluginsTab()).toEqual([])
     expect(b.overlay()).toEqual([])
     b.declare()
@@ -203,7 +156,6 @@ describe('ui-game-tools browser plugin', () => {
       expect(b.overlay()).toHaveLength(1)
     })
     await fiber.dispose()
-    expect(b.settingsTab()).toEqual([])
     expect(b.pluginsTab()).toEqual([])
     expect(b.overlay()).toEqual([])
     b.remote.emit('plugin-manager/changed', [{ reason: 'plugin' }])

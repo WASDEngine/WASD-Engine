@@ -9,7 +9,7 @@
  * overlay entry that declares the slot, hands upstream's entry the `renderAgents` that draws the step.
  */
 import type { RefObject } from 'react'
-import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import { DesktopOnboardingEntry, type DesktopOnboardingInjected } from './DesktopOnboardingEntry.tsx'
 
@@ -33,7 +33,7 @@ export interface OnboardingAgentsClassNames {
 /** What the introduction passes to its last step. */
 export interface OnboardingAgentsOwner {
   /** The heading's ref; the introduction focuses the heading when the step appears. */
-  readonly heading: RefObject<HTMLHeadingElement>
+  readonly heading: RefObject<HTMLHeadingElement | null>
   /** The heading's id, which names the introduction's page. */
   readonly headingId: string
   /** Whether the introduction is saving or changing steps; the step's action waits until it is not. */
@@ -44,7 +44,7 @@ export interface OnboardingAgentsOwner {
   readonly classNames: OnboardingAgentsClassNames
 }
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     /** The Desktop introduction's last step; without an occupant the introduction ends after the detail level. */
     'settings.account.onboarding.agents': { kind: 'single'; scope: 'root'; owner: OnboardingAgentsOwner }

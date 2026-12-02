@@ -10,10 +10,11 @@ import { join } from 'node:path'
 import { Service, type Context } from '@deepseek-ai/cordis'
 import { boot, initProfile, readProfilePatches, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
 import ConfigEditor from '@deepseek-ai/dsh-config-editor'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import Settings from '@deepseek-ai/dsh-settings'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { expect, it, vi } from 'vitest'
@@ -43,7 +44,10 @@ it('saves a switch without remounting the plugin, applies it at once, and keeps 
     writeFileSync(join(bundle, 'package.json'), JSON.stringify({ name: 'test-bundle', version: '1.0.0', dsh: { bundle: { patch: 'cordis.patch.yml' } } }))
     writeFileSync(join(bundle, 'cordis.patch.yml'), [
       '- insert:',
-      ...['config-editor:editor', 'settings:settings', 'system-prompt:prompt', 'tools:tools', 'tool-executor:executor', 'skills:skills', 'typert:typert', 'working-directory:workdir']
+      ...[
+        'config-editor:editor', 'settings:settings', 'session-projection:projections', 'system-prompt:prompt', 'tools:tools',
+        'tool-registry-native:registry', 'skills:skills', 'typert:typert', 'working-directory:workdir',
+      ]
         .flatMap((row) => { const [id, name] = row.split(':'); return [`    - id: ${id}`, `      name: cordis:${name}`] }),
       '    - id: game-addons',
       '      name: cordis:addons',
@@ -56,13 +60,13 @@ it('saves a switch without remounting the plugin, applies it at once, and keeps 
     writeFileSync(join(dir, 'cordis.yml'), '[]\n')
     const profile: ProfileContext = {
       name: 'test', startedBundles: ['test-bundle'], dir, patchPath: join(dir, 'cordis.patch.yml'),
-      installAnchor: join(home, 'package.json'), cwd: home, home, overlays: [], telemetryDisabledEnv: undefined,
+      installAnchor: join(home, 'package.json'), cwd: home, home, overlayPaths: [], telemetryDisabledEnv: undefined,
     }
     const start = () => boot('test', join(dir, 'cordis.yml'), readProfilePatches('test', profile), (root) => {
       root.provide('profileContext', profile)
       Object.assign(root.loader.builtins, {
-        editor: ConfigEditor, settings: Settings, prompt: SystemPrompt, tools: ToolRuntime, executor: NativeToolExecutor,
-        skills: SkillRegistry, typert: TypertRegistry, workdir: FixedWorkingDirectory, addons: GameAddons,
+        editor: ConfigEditor, settings: Settings, projections: SessionProjectionRegistry, prompt: SystemPrompt, tools: ToolRuntime,
+        registry: NativeToolRegistry, skills: SkillRegistry, typert: TypertRegistry, workdir: FixedWorkingDirectory, addons: GameAddons,
       })
     })
     const section = async (context: Context): Promise<string | undefined> =>

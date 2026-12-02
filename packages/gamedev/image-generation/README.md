@@ -37,7 +37,7 @@ The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasd
       ctx.get('launchEnvironment')?.getFrom('WASDENGINE_ORIGIN', ['process', 'user-env'])?.value || 'https://api.wasdengine.com'
 ```
 
-The Game tools tabs of Settings › Built-in plugins and the Plugins page list the row as Nano Banana, and the Plugins page's switch turns it off with `- id: image-generation` and `disabled: true` in the profile patch. Activation makes no request. The plugin needs the `tools` and `workingDirectory` services; each call reads the account token of the `deepseekAccount` service, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tool to connected agents.
+The Plugins page's Game tools tab lists the row as Nano Banana, and its switch turns it off with `- id: image-generation` and `disabled: true` in the profile patch. Activation makes no request. The plugin needs the `tools` and `workingDirectory` services; each call reads the account token of the `deepseekAccount` service, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tool to connected agents.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -78,7 +78,7 @@ The Game tools tabs ([`ui-game-tools`](../ui-game-tools/README.md)) show the pac
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Each call posts one JSON object to `POST /v1/images/generate` on `apiOrigin`: `prompt`, `images` as `{ mime_type, data }` with the file in base64, `aspect_ratio`, and `size`, with the token that `deepseekAccount.resolveToken` releases for that URL in `x-dsh-auth-token`, and never follows redirects. The answer is the image file (`image/png`, `image/jpeg`, or `image/webp`) with its pixel size in `x-image-width` and `x-image-height`; the client reads at most 64 MiB. An error answer carries the API's message, which the client words for the agent by status. Sharp loads at the first call that reads or converts an image.
+Each call posts one JSON object to `POST /v1/images/generate` on `apiOrigin`: `prompt`, `images` as `{ mime_type, data }` with the file in base64, `aspect_ratio`, and `size`, with the token that `deepseekAccount.resolveRequestCredential` releases for that URL in its `x-dsh-auth-token` header, and never follows redirects. The answer is the image file (`image/png`, `image/jpeg`, or `image/webp`) with its pixel size in `x-image-width` and `x-image-height`; the client reads at most 64 MiB. An error answer carries the API's message, which the client words for the agent by status. Sharp loads at the first call that reads or converts an image.
 
 | File | Role |
 |---|---|

@@ -104,7 +104,7 @@ async function fetchFile(url: string | undefined, path: string, signal: AbortSig
   let body: Refusal = {}
   try {
     body = await response.json() as Refusal
-  } catch {
+  } catch (_noJsonBody) {
     // SyntaxError: a refusal without a JSON body names its status alone.
   }
   return { ok: false, error: refusal(path, response.status, body) }
@@ -220,7 +220,7 @@ export function relatedUrl(baseUri: string, root: string, path: string, referenc
   let decoded = reference
   try {
     decoded = decodeURIComponent(reference)
-  } catch {
+  } catch (_literalName) {
     // URIError: a reference with a stray `%` is a literal file name, so it resolves as written.
   }
   if (URL_SCHEME.test(reference) || URL_SCHEME.test(decoded)) return undefined

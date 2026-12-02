@@ -16,7 +16,7 @@ const user = process.env.BLENDER_USER_RESOURCES ?? ''
 let pipe = false
 try {
   pipe = fstatSync(3) !== undefined
-} catch {
+} catch (_noPipe) {
   // No descriptor 3: the run did not get the server's pipe.
 }
 if (plan.log !== undefined) appendFileSync(plan.log, `start ${args[0] ?? ''} ${String(Date.now())}\n`)

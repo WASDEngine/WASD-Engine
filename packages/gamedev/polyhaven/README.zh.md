@@ -34,7 +34,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
   name: '@deepseek-ai/dsh-polyhaven'
 ```
 
-「设置 › 内置插件」与「插件」页面的「游戏工具」标签页以 Poly Haven 标志列出这一行；「插件」页面上的开关会在 profile patch 中写入 `- id: polyhaven` 与 `disabled: true` 来关闭它。启用时不发出任何请求；第一次搜索才读取 Poly Haven 的素材列表。插件需要 `tools` 与 `workingDirectory` 服务。有 `attachments` 与 `llm` 服务时，它向模型接受图像的会话显示预览图；有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，它把工具提供给连接的 agent。
+「插件」页面的「游戏工具」标签页以 Poly Haven 标志列出这一行；其开关会在 profile patch 中写入 `- id: polyhaven` 与 `disabled: true` 来关闭它。启用时不发出任何请求；第一次搜索才读取 Poly Haven 的素材列表。插件需要 `tools` 与 `workingDirectory` 服务。有 `attachments` 与 `llm` 服务时，它向模型接受图像的会话显示预览图；有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，它把工具提供给连接的 agent。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
@@ -74,7 +74,7 @@ Poly Haven 的素材采用 CC0 许可，游戏可以使用它们，包括商业�
 <a id="plugin-icon"></a>
 ### 插件图标
 
-「设置 › 内置插件」与「插件」页面的「游戏工具」标签页（[`ui-game-tools`](../ui-game-tools/README.zh.md)）显示本包的 [`icon.svg`](icon.svg)，`package.json` 在 `icon` 字段中指向它。该文件把 [Poly Haven 标志套件](https://polyhaven.com/logo) 中的彩色 Poly Haven 标志图标原样嵌入 36 × 36 画布。该标志属于 Poly Haven，不像其素材那样采用 CC0 许可；Poly Haven 的标志条款允许基于 Poly Haven API 构建的产品把它用作署名，这正是该图标的作用。WASD Engine 与 Poly Haven 没有关联，不是由 Poly Haven 制作，也未获 Poly Haven 认可。
+「插件」页面的「游戏工具」标签页（[`ui-game-tools`](../ui-game-tools/README.zh.md)）显示本包的 [`icon.svg`](icon.svg)，`package.json` 在 `icon` 字段中指向它。该文件把 [Poly Haven 标志套件](https://polyhaven.com/logo) 中的彩色 Poly Haven 标志图标原样嵌入 36 × 36 画布。该标志属于 Poly Haven，不像其素材那样采用 CC0 许可；Poly Haven 的标志条款允许基于 Poly Haven API 构建的产品把它用作署名，这正是该图标的作用。WASD Engine 与 Poly Haven 没有关联，不是由 Poly Haven 制作，也未获 Poly Haven 认可。
 
 -----
 

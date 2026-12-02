@@ -1,12 +1,12 @@
 /**
  * REAL-composition proof: a test-only `cordis.yml` boots the model, Session, tool, prompt, executor, Agent, agent loop,
  * filesystem, working directory, and local attachment rows, the account route `llm-deepseek-account` against a loopback
- * WASD Engine API, a fake account sign-in, and the shipped `graphics-review` row through the vendored Loader. A scripted
- * Session model calls `graphics_review` on a pixel-art checkerboard: the loopback API receives the image the attachment
- * store saved, uploaded through its Files API, and one Messages request with the reviewer's instructions, the image, the
- * agent's words, a low reasoning effort, and no temperature, and the review reaches the Session model as the tool result.
- * Signed out, or signed in while the listing holds the reviewer back for a newer WASD Engine, the tool result says so
- * before any Messages request.
+ * WASD Engine API, a fake account sign-in that the `deepseek-auth` row releases to the route, and the shipped
+ * `graphics-review` row through the vendored Loader. A scripted Session model calls `graphics_review` on a pixel-art
+ * checkerboard: the loopback API receives the image the attachment store saved, uploaded through its Files API, and one
+ * Messages request with the reviewer's instructions, the image, the agent's words, a low reasoning effort, and no
+ * temperature, and the review reaches the Session model as the tool result. Signed out, or signed in while the listing
+ * holds the reviewer back for a newer WASD Engine, the tool result says so before any Messages request.
  */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from 'node:http'
@@ -22,6 +22,7 @@ import * as AgentRegistry from '@deepseek-ai/dsh-agent'
 import * as AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
 import * as LocalAttachments from '@deepseek-ai/dsh-attachment-local'
+import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
 import * as LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import * as Llm from '@deepseek-ai/dsh-llm'
 import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm'
@@ -30,7 +31,7 @@ import * as SessionStore from '@deepseek-ai/dsh-session'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import * as SessionProjection from '@deepseek-ai/dsh-session-projection'
 import * as SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as Tools from '@deepseek-ai/dsh-tools'
 import * as WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
@@ -199,8 +200,9 @@ async function boot(): Promise<Booted> {
     name: 'test-deepseek-account',
     apply(ctx: Context) {
       ctx.provide('deepseekAccount', {
-        resolveToken: (url: string) => Promise.resolve(account.signedIn && url.startsWith(api.origin) ? TOKEN : undefined),
-        rejectToken: () => Promise.resolve(),
+        resolveRequestCredential: (url: string) => Promise.resolve(account.signedIn && url.startsWith(api.origin)
+          ? { headers: { 'x-dsh-auth-token': TOKEN }, revoked: new AbortController().signal, reject: () => Promise.resolve() }
+          : undefined),
         getState: () => Promise.resolve({ status: account.signedIn ? 'credential-stored' : 'signed-out' }),
       } as never)
     },
@@ -211,13 +213,14 @@ async function boot(): Promise<Booted> {
     ['@deepseek-ai/dsh-session-projection', SessionProjection],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', Tools],
-    ['@deepseek-ai/dsh-tool-executor-native', NativeToolExecutor],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
     ['@deepseek-ai/dsh-agent', AgentRegistry],
     ['@deepseek-ai/dsh-agent-loop', AgentLoop],
     ['@deepseek-ai/dsh-fs-local', LocalFileSystem],
     ['@deepseek-ai/dsh-working-directory', WorkingDirectory],
     ['@deepseek-ai/dsh-attachment-local', LocalAttachments],
     ['@test/deepseek-account', accountPlugin],
+    ['@deepseek-ai/dsh-deepseek-auth', DeepSeekAuth],
     ['@deepseek-ai/dsh-llm-deepseek-account', AccountRoute],
     ['@deepseek-ai/dsh-graphics-review', GraphicsReview],
   ])
@@ -230,13 +233,14 @@ async function boot(): Promise<Booted> {
     ...row('@deepseek-ai/dsh-session-projection'),
     ...row('@deepseek-ai/dsh-system-prompt'),
     ...row('@deepseek-ai/dsh-tools'),
-    ...row('@deepseek-ai/dsh-tool-executor-native'),
+    ...row('@deepseek-ai/dsh-tool-registry-native'),
     ...row('@deepseek-ai/dsh-agent'),
     ...row('@deepseek-ai/dsh-agent-loop', { agents: [] }),
     ...row('@deepseek-ai/dsh-fs-local', { cwd: work }),
     ...row('@deepseek-ai/dsh-working-directory', { defaultDirectory: work }),
     ...row('@deepseek-ai/dsh-attachment-local', { dshHome: home }),
     ...row('@test/deepseek-account'),
+    ...row('@deepseek-ai/dsh-deepseek-auth'),
     // The shipped account route's configuration is its API origin alone.
     ...row('@deepseek-ai/dsh-llm-deepseek-account', { baseURL: api.origin }),
     `- ${JSON.stringify(shippedRow())}`,

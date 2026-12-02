@@ -305,7 +305,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 <a id="game-tools-tabs"></a>
 ## 「游戏工具」标签页
 
-`ui-game-tools` 行挂载 [`@deepseek-ai/dsh-client-ui-game-tools`](../../packages/gamedev/ui-game-tools/README.zh.md)：一个 Host 半区为空的浏览器插件，在用户查找插件的地方列出这九个工具。「设置 › 内置插件」打开时先显示它的只读「游戏工具」标签页，排在清单的「插件列表」之前；「插件」页面在「已安装」之后显示一个「游戏工具」标签页。两个标签页都列出 ambientCG、Blender、ElevenLabs、游戏扩展、GIMP、Godot、Nano Banana、Poly Haven 与 SuperCollider，显示各包元信息中的标志、标题与描述，以及各行的 Loader 状态。两个标签页在首次渲染之前都不调用任何 Remote。
+`ui-game-tools` 行挂载 [`@deepseek-ai/dsh-client-ui-game-tools`](../../packages/gamedev/ui-game-tools/README.zh.md)：一个 Host 半区为空的浏览器插件，在用户查找插件的地方列出这九个工具。「插件」页面（「设置 › 插件」也会打开它）在「已安装」之后显示一个「游戏工具」标签页。该标签页列出 ambientCG、Blender、ElevenLabs、游戏扩展、GIMP、Godot、Nano Banana、Poly Haven 与 SuperCollider，显示各包元信息中的标志、标题与描述，以及各行的 Loader 状态。该标签页在首次渲染之前不调用任何 Remote。
 
 在「插件」页面上，只要 Host 管理着 profile，profile 挂载的每个工具都有一个开关。开关以工具的 Loader 条目 id 调用 `pluginManager.setPluginEnabled`：关闭工具时把 `- id: <row>` 与 `disabled: true` 写入 profile patch，这也是用户可以手写的覆盖项；开启工具时删除不含其他内容的覆盖项。[插件管理器](../../packages/boot/plugin-manager/README.zh.md#use-this-package)随即应用更改，或报告更改需要重启后才生效，或报告更高优先级的 patch 覆盖了它。
 

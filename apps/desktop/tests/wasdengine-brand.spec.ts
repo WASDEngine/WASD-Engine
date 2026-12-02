@@ -255,15 +255,18 @@ describe('WASDEngine Desktop packaging identity', () => {
     await expect(renderWasdengineInstallerArt('brand.png', icon, Buffer.from(relative))).rejects.toThrow('the wordmark path uses m;')
   })
 
-  it('names WASD Engine in the installer update windows and extraction failure report', () => {
+  it('names WASD Engine in the installer update windows and the extraction failure and uninstall reports', () => {
     const source = (file: string): string => readFileSync(new URL(`../installer/${file}`, import.meta.url), 'utf8')
     expect(source('restart-banner.h')).toContain(`    SetWindowTextW(title, L"${BRAND.productName}");\n`)
     expect(source('restart-status.h')).toContain(`    SetWindowTextW(window, L"${BRAND.productName}");\n`)
     expect(source('extract-report.h')).toContain(`    std::wstring report = L"${BRAND.productName} installer: extraction failed\\r\\n";\n`)
+    expect(source('uninstall-report.h')).toContain(`    std::wstring text = L"${BRAND.productName} uninstall report\\r\\n";\n`)
+    expect(source('uninstall-report.h')).toContain(`L"${BRAND.artifactBase}-uninstall-report.txt"`)
+    expect(source('uninstall.nsh')).toContain(`StrCpy $UnReportPath "$TEMP\\${BRAND.artifactBase}-uninstall-$0.txt"`)
     // brandInstallerLocales names WASD Engine in the locale files while packaging; no other installer source names DeepSeek Harness.
     const native = readdirSync(new URL('../installer/', import.meta.url)).filter(file => /\.(?:cpp|h|nsh)$/u.test(file))
     expect(native.length).toBeGreaterThan(10)
-    for (const file of native) expect(source(file), file).not.toContain('DeepSeek Harness')
+    for (const file of native) expect(source(file), file).not.toMatch(/DeepSeek[ -]Harness/u)
     for (const file of readdirSync(new URL('../scripts/', import.meta.url)).filter(file => file.endsWith('.nsh'))) {
       expect(readFileSync(new URL(`../scripts/${file}`, import.meta.url), 'utf8'), file).not.toContain('DeepSeek Harness')
     }

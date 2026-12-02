@@ -1,6 +1,6 @@
 /** Game state of one Session, folded from the Host's `godot.follow` stream while a surface reads it. */
 import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { GodotFollowItem, GodotLogEntry, GodotRunPhase, GodotRunView, GodotRuntimeView } from '../types.ts'
 
@@ -176,7 +176,7 @@ class FollowSource implements GameSource {
     const progress = { delivered: false }
     try {
       await this.read(stream, progress)
-    } catch {
+    } catch (_streamFailed) {
       // A terminal stream failure, such as a Gateway or Host refusal, stops the stream as an end does; both reopen it below.
     }
     if (this.stream !== stream) return

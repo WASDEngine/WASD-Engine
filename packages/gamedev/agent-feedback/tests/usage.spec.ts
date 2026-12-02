@@ -278,7 +278,7 @@ describe('the plugin\'s usage reports', () => {
     const current = composition = await compose({ config: { usageReports: false } })
     current.ctx.tools.register(sessionTool('mcp__github__create_issue'))
     await callTool(current, 'mcp__github__create_issue')
-    expect(current.ctx.tools.definitions().map(definition => definition.name)).toContain('feedback_send')
+    expect(current.ctx.tools.getAll().map(definition => definition.name)).toContain('feedback_send')
     const sent = await callTool(current, 'feedback_send', { kind: 'bug', message: 'Broken.' })
     expect(sent.isError).toBe(false)
     await current.unload()

@@ -176,9 +176,9 @@ export function apply(ctx: Context, config: Config): void {
     inner.systemPrompt.section({
       name: 'art-references',
       order: inner.systemPrompt.getSectionOrder('TOOL_WEB_FETCH'),
-      text: ({ scope, toolSet }) => ctx.tools.get('reference_search', scope, toolSet) === undefined ? '' : artReferencesPrompt({
-        ask: ctx.tools.get('ask_user_question', scope, toolSet) !== undefined,
-        imageGenerate: ctx.tools.get('image_generate', scope, toolSet) !== undefined,
+      text: ({ scope }) => ctx.tools.get('reference_search', scope) === undefined ? '' : artReferencesPrompt({
+        ask: ctx.tools.get('ask_user_question', scope) !== undefined,
+        imageGenerate: ctx.tools.get('image_generate', scope) !== undefined,
       }),
     })
   })

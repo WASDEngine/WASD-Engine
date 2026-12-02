@@ -1,19 +1,37 @@
 /**
  * What the agents read about the devlog, pinned verbatim: the Session's `devlog` section, with the `godot_record` video
  * of each change that shows on screen while the Session has that tool, and the MCP provider's description and guide;
- * and, in a composed Host, the section while `devlog_add` is in the step's tools, the tool writing the devlog of the
+ * and, in a composed Host, the section while the agent has `devlog_add`, the tool writing the devlog of the
  * Session's working directory, and everything withdrawn when the plugin unloads.
  */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type SystemPromptService from '@deepseek-ai/dsh-system-prompt'
-import type { ResolvedToolSet } from '@deepseek-ai/dsh-tools'
+import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import { DEVLOG_HEADER } from '../src/devlog.ts'
 import { MCP_DESCRIPTION, MCP_INSTRUCTIONS, sessionPrompt } from '../src/prompt.ts'
 import { addEntry, compose, fixtureTool, text, type Composition } from './composition.ts'
 
 let current: Composition | undefined
+
+/**
+ * An agent scope that cannot see the named tools, as an agent of a Session whose plugins are off sees them.
+ * @param ctx - the composed Host context.
+ * @param deny - the tool names the scope hides.
+ * @returns the agent.
+ */
+async function restrictedAgent(ctx: Context, deny: string[]): Promise<Agent> {
+  const agent = { id: brandString<SessionId>('restricted') } as Agent
+  let scope!: Scope
+  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, agent) }, { inject: ['tools', 'systemPrompt'] }))
+  scope.ctx.tools.restrict({ deny })
+  return agent
+}
 
 afterEach(async () => {
   await current?.cleanup()
@@ -59,15 +77,14 @@ describe('the devlog in the agents\' instructions', () => {
       + `${record('absolute path')} ${OFF}`)
   })
 
-  it('puts the section in the Session\'s system prompt while devlog_add is in the step\'s tools, with the video while godot_record is too', async () => {
+  it('puts the section in the Session\'s system prompt while its agent has devlog_add, with the video while godot_record is there too', async () => {
     current = await compose()
     const section = async (context: Parameters<SystemPromptService['assemble']>[0] = {}): Promise<string | undefined> =>
       (await current!.ctx.systemPrompt.assemble(context)).sections.find(entry => entry.name === 'devlog')?.text
     expect(await section()).toBe(sessionPrompt(false))
     current.ctx.tools.register(fixtureTool('godot_record'))
     expect(await section()).toBe(sessionPrompt(true))
-    const noTools: ResolvedToolSet = { dispose: () => {}, view: () => new Map() }
-    expect(await section({ toolSet: noTools })).toBe('')
+    expect(await section({ scope: await restrictedAgent(current.ctx, ['devlog_add']) })).toBe('')
   })
 
   it('writes the devlog of the Session\'s working directory, and refuses a call outside a Session', async () => {

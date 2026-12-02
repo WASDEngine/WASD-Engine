@@ -4,10 +4,10 @@
  * among the project's models, or a notice when there is none.
  */
 import type { ReactNode } from 'react'
-import { Button, fileSizeText, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, fileSizeText, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-files/client'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteFailure } from '@deepseek-ai/dsh-typert-protocol'
 import type { AssetsTabInjected } from './AssetsTab.tsx'
 import { ImageView } from './ImageView.tsx'

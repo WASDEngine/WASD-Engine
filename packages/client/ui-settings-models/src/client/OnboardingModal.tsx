@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
-import { Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 // WASD Engine: the fork's sheet styles every class below in the look of the sign-in dialog.
 import css from './wasdengine-onboarding.module.css'
 import { WasdengineLockup } from './wasdengine-onboarding.tsx'

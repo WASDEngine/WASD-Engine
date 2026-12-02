@@ -1,6 +1,6 @@
 /** Package-local glyphs of the Assets tab: its guide entry and chip glyph, and the file glyph of 3D models. */
 import type { ReactNode } from 'react'
-import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './icon.module.css'
 
 /**

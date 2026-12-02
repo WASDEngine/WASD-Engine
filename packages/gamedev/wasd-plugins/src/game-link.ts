@@ -186,7 +186,7 @@ export async function projectView(projectDir: string, origin: string, folders: R
   let godot = false
   try {
     godot = (await stat(join(projectDir, 'project.godot'))).isFile()
-  } catch {
+  } catch (_noProjectFile) {
     // A folder without project.godot is not a Godot project.
   }
   const game = accountGame(siteGames(await readLinks(projectDir), origin), account)

@@ -3,7 +3,7 @@
  * search results. A folder that holds no asset, directly or below, is not in the tree; a folder whose only content is
  * one folder shares a row with it (`ui/icons`), keyed by the inner folder.
  */
-import { rankByName } from '@deepseek-ai/dsh-client-ui-primitives'
+import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { AssetKind } from './formats.ts'
 import { NAME_ORDER } from './project-tab.ts'
 import { compareNames, type AssetEntry } from './scan.ts'
@@ -152,9 +152,8 @@ export function initialOpen(root: FolderNode, selected: string | undefined): str
 }
 
 /**
- * Rank assets by a search query, matched against the file name and the workspace path. Assets whose name or path
- * contains the query, ignoring case, are the results when there are any; otherwise the query matches its characters
- * in order, as the app's menus do, so an abbreviation or a typo still finds an asset.
+ * Rank assets by a search query with the app's shared search index: each term matches the file name fuzzily, so an
+ * abbreviation or a typo still finds an asset, or the workspace path as text.
  * @param assets - the scan's assets.
  * @param query - the typed text; blank returns no results.
  * @param filter - the kinds to keep.
@@ -163,10 +162,6 @@ export function initialOpen(root: FolderNode, selected: string | undefined): str
 export function searchAssets(assets: readonly AssetEntry[], query: string, filter: KindFilter): AssetEntry[] {
   const trimmed = query.trim()
   if (trimmed === '') return []
-  const candidates = assets
-    .filter(asset => filter === 'all' || asset.format.kind === filter)
-    .map(asset => ({ name: asset.name, label: asset.path, asset }))
-  const lower = trimmed.toLowerCase()
-  const containing = candidates.filter(candidate => candidate.label.toLowerCase().includes(lower))
-  return rankByName(containing.length > 0 ? containing : candidates, trimmed).map(candidate => candidate.asset)
+  const candidates = assets.filter(asset => filter === 'all' || asset.format.kind === filter)
+  return [...new TextSearchIndex(candidates, asset => ({ fuzzy: [asset.name], substring: [asset.path] })).search(trimmed)]
 }

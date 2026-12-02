@@ -10,6 +10,9 @@ import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 
+/** The header that carries the account's token, as the account plugin's request credential names it. */
+const ACCOUNT_TOKEN_HEADER = 'x-dsh-auth-token'
+
 /** The token a gateway call carries, and how a call that the gateway refused hands it back. */
 export interface GatewayAccess {
   /** The signed-in account's token. */
@@ -40,10 +43,11 @@ export function gatewayOrigin(value: string, plugin: string): string {
  */
 export function accountAccess(ctx: Context): (url: string) => Promise<GatewayAccess | undefined> {
   return async (url) => {
-    const account = ctx.get('deepseekAccount')
-    const token = await account?.resolveToken(url)
-    if (account === undefined || token === undefined || token === '') return undefined
-    return { token, reject: () => account.rejectToken(token) }
+    // The account plugin releases its token only for its inference origin, which is the gateway's.
+    const credential = await ctx.get('deepseekAccount')?.resolveRequestCredential(url)
+    const token = credential?.headers[ACCOUNT_TOKEN_HEADER]
+    if (credential === undefined || token === undefined || token === '') return undefined
+    return { token, reject: () => credential.reject() }
   }
 }
 

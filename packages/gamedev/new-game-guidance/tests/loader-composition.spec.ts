@@ -28,7 +28,7 @@ import { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import * as SessionProjection from '@deepseek-ai/dsh-session-projection'
 import * as SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as TimeContext from '@deepseek-ai/dsh-time-context'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as Tools from '@deepseek-ai/dsh-tools'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import * as NewGameGuidance from '../src/index.ts'
@@ -54,7 +54,7 @@ const MODULES = new Map<string, unknown>([
   ['@deepseek-ai/dsh-session-projection', SessionProjection],
   ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
   ['@deepseek-ai/dsh-tools', Tools],
-  ['@deepseek-ai/dsh-tool-executor-native', NativeToolExecutor],
+  ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
   ['@deepseek-ai/dsh-fs-local', FsLocal],
   ['@deepseek-ai/dsh-agent', AgentRegistry],
   ['@deepseek-ai/dsh-agent-loop', AgentLoop],
@@ -105,7 +105,7 @@ async function boot(): Promise<Context> {
     "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tools'",
-    "- name: '@deepseek-ai/dsh-tool-executor-native'",
+    "- name: '@deepseek-ai/dsh-tool-registry-native'",
     "- name: '@deepseek-ai/dsh-fs-local'",
     "- name: '@deepseek-ai/dsh-agent'",
     "- name: '@deepseek-ai/dsh-agent-loop'",

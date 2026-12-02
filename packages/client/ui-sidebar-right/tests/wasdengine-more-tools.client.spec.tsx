@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * WASDEngine fork guard for the guide's More tools: the plugin starts the guide with New terminal and Code review and
- * changes unpinned, so the guide leaves their cards out and its More card hands them, with their glyphs, to the More
- * tools menu, a plugin reload starts over from that list, and the card ids are the ones the terminal and the forge
- * panel register. `wasdengine/FORK.md` (repository root) runs this spec after every upstream merge.
+ * WASDEngine fork guard for the guide's More tools: the plugin starts the guide with New terminal unpinned, so the guide
+ * leaves its card out and its More card hands it, with its glyph, to the More tools menu, a plugin reload starts over
+ * from that list, and the card id is the one the terminal registers. `wasdengine/FORK.md` (repository root) runs this
+ * spec after every upstream merge.
  */
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -15,11 +15,13 @@ import { Context } from '@deepseek-ai/cordis'
 import { MenuRegistry } from '@deepseek-ai/dsh-client-ui-context-menu/src/client/registry.ts'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type { RenderOpts } from '@deepseek-ai/dsh-client-ui-slots'
-import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PaneId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
+import type { RenderOpts } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PaneId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { allowAllAccess, bindSnapshotSelector, contextMenuHook, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import {
+  allowAllAccess, bindSnapshotSelector, contextMenuHook, makeTranslate, responsiveHooks, themeHooks,
+} from '@deepseek-ai/dsh-client-test-runtime'
 import { apply, inject } from '../src/client/index.ts'
 import type { GuideInjected } from '../src/client/index.ts'
 import type { SidebarRightGuideActionsOwnerProps } from '../src/client/contract/slots.ts'
@@ -37,7 +39,6 @@ const unused = (): never => { throw new Error('The guide body reads no other fra
 // The jsdom environment replaces the URL global, so file paths resolve from this file's path string.
 const read = (path: string): string => readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), path), 'utf8')
 
-function ForgeGlyph({ size }: IconProps): ReactNode { return <svg data-glyph="forge" width={size} /> }
 function TerminalGlyph({ size }: IconProps): ReactNode { return <svg data-glyph="terminal" width={size} /> }
 function BrowserGlyph({ size }: IconProps): ReactNode { return <svg data-glyph="browser" width={size} /> }
 
@@ -66,6 +67,7 @@ async function boot() {
   ctx.provide('resources', { pin: vi.fn() } as never)
   ctx.provide('sessions', { retain: vi.fn(() => ({ ready: Promise.resolve(), release: vi.fn() })) } as never)
   ctx.provide('uiSession', { adapter: { current: createSnapshotStore<{ key: SessionId | undefined }>({ key: undefined }) } } as never)
+  ctx.provide('uiResponsive', {} as never)
   const fiber = ctx.plugin({ inject: [...inject], apply })
   await fiber.await()
   onTestFinished(async () => { await ctx.fiber.dispose() })
@@ -78,18 +80,18 @@ async function boot() {
 }
 
 describe('guide More tools', () => {
-  it('starts with New terminal and Code review and changes unpinned, and a reload starts over', async () => {
-    expect(WASDENGINE_GUIDE_MORE_TOOLS).toEqual(['terminal:new', 'forge-panel:review'])
+  it('starts with New terminal unpinned, and a reload starts over', async () => {
+    expect(WASDENGINE_GUIDE_MORE_TOOLS).toEqual(['terminal:new'])
     const first = await boot()
-    expect(first.guide().hooks.entryPins.getSnapshot()).toEqual(['terminal:new', 'forge-panel:review'])
+    expect(first.guide().hooks.entryPins.getSnapshot()).toEqual(['terminal:new'])
     first.guide().setPinned('terminal:new', true)
-    expect(first.guide().hooks.entryPins.getSnapshot()).toEqual(['forge-panel:review'])
+    expect(first.guide().hooks.entryPins.getSnapshot()).toEqual([])
     await first.fiber.dispose()
     const second = await boot()
-    expect(second.guide().hooks.entryPins.getSnapshot()).toEqual(['terminal:new', 'forge-panel:review'])
+    expect(second.guide().hooks.entryPins.getSnapshot()).toEqual(['terminal:new'])
   })
 
-  it('leaves the two cards off the guide and hands them to More tools with their glyphs', async () => {
+  it('leaves the terminal card off the guide and hands it to More tools with its glyph', async () => {
     const h = await boot()
     const register = (kind: string, id: string, order: number, icon?: ComponentType<IconProps>) =>
       h.ctx.sidebarRightTabs.register({
@@ -97,7 +99,6 @@ describe('guide More tools', () => {
         guide: [{ id, order, title: () => `${kind} title`, ...icon === undefined ? {} : { icon } }],
       })
     register('files', 'workspace', 10)
-    register('forge-panel', 'review', 15, ForgeGlyph)
     register('terminal', 'new', 20, TerminalGlyph)
     register('browser', 'new', 30, BrowserGlyph)
     h.slots.register({ name: 'sidebar.right.tab.guide.actions' })
@@ -108,7 +109,7 @@ describe('guide More tools', () => {
       sessionId: SESSION, useSession: unused, useProjection: unused, useConversation: unused,
       useInput: unused, useChat: unused, useTrajectory: unused, usePanelInfo: unused, useSessions: unused,
       useSessionStatus: unused, useSessionRetainInfo: unused, useResource: unused, useWorkspaces: unused,
-      ...allowAllAccess, useContextMenu: contextMenuHook(),
+      ...allowAllAccess, useContextMenu: contextMenuHook(), ...responsiveHooks(), ...themeHooks(),
       inputActions: { insertQuote: () => false, captureInsertion: unused, insertText: unused, setDraft: unused, persistDraft: unused,
         addAttachments: unused, removeAttachment: unused, pruneAttachments: unused, submit: unused },
       SessionProvider: ({ children }) => children,
@@ -134,7 +135,6 @@ describe('guide More tools', () => {
     expect(cards.map(card => card.getAttribute('data-sidebar-right-guide-entry'))).toEqual(['files', 'browser'])
     fireEvent.click(view.getByRole('button', { name: 'More tools' }))
     expect(owner?.entries).toEqual([
-      { id: 'forge-panel:review', label: 'forge-panel title', pinned: false, icon: ForgeGlyph },
       { id: 'terminal:new', label: 'terminal title', pinned: false, icon: TerminalGlyph },
       { id: 'browser:new', label: 'browser title', pinned: true, icon: BrowserGlyph },
     ])
@@ -143,12 +143,9 @@ describe('guide More tools', () => {
     expect(close).toHaveBeenCalledOnce()
   })
 
-  it('names the cards that the terminal and the forge panel register', () => {
+  it('names the card that the terminal registers', () => {
     const terminal = read('../../ui-sidebar-terminal/src/client/index.ts')
-    const forge = read('../../../experimental/client-ui-forge/src/client/mount.ts')
     const terminalCard = /kind: '([\w-]+)',[^\n]*\n\s*guide: \[\{ id: '([\w-]+)'/u.exec(terminal)
-    const forgeKind = /export const TAB_KIND = '([\w-]+)'/u.exec(forge)
-    const forgeCard = /kind: TAB_KIND,[^\n]*\n\s*guide: \[\{\s*id: '([\w-]+)'/u.exec(forge)
-    expect([`${terminalCard?.[1]}:${terminalCard?.[2]}`, `${forgeKind?.[1]}:${forgeCard?.[1]}`]).toEqual(WASDENGINE_GUIDE_MORE_TOOLS)
+    expect([`${terminalCard?.[1]}:${terminalCard?.[2]}`]).toEqual(WASDENGINE_GUIDE_MORE_TOOLS)
   })
 })

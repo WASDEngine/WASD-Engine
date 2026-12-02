@@ -44,15 +44,13 @@ const BOUNDS = { x: 176.125, y: 284.125, width: 762.75, height: 501.75 } as cons
 /**
  * Render the WASD Engine keycap symbol in its brand colors.
  * @param props.size - rendered width in pixels.
- * @param props.className - host class that keeps the surrounding mark geometry.
  * @returns the decorative mark svg.
  */
-export function WasdengineMark({ size, className }: HeroBrandMarkOwnerProps) {
+export function WasdengineMark({ size }: HeroBrandMarkOwnerProps) {
   return (
     <svg
       width={size}
       height={(size * BOUNDS.height) / BOUNDS.width}
-      className={className}
       viewBox={`${BOUNDS.x} ${BOUNDS.y} ${BOUNDS.width} ${BOUNDS.height}`}
       fill="none"
       aria-hidden="true"

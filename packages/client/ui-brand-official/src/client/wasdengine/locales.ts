@@ -2,7 +2,7 @@
  * Copy of the WASD Engine Discord row at the sidebar foot, owned by the locale dictionaries (fork-owned;
  * `wasdengine/FORK.md` lists the fork changes).
  */
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Locale namespace of the fork's brand occupants. */
 export const NS = 'wasdengineBrand'
@@ -15,7 +15,7 @@ export const en = {
 /** Keys of the fork's brand copy. */
 export type WasdengineBrandKey = keyof typeof en
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The WASD Engine Discord row at the sidebar foot. */
     wasdengineBrand: WasdengineBrandKey

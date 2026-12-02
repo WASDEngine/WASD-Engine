@@ -70,9 +70,8 @@ describe('WASDEngine brand mark', () => {
       .toEqual(['#A585FF', '#FFFFFF', '#FFFFFF', '#FFFFFF'])
     expect(new Set(groups.map(group => group.paths.at(-1)?.[1]))).toEqual(new Set(['#17181D']))
 
-    const hero = render(<WasdengineMark size={34} className="hero-mark" />)
+    const hero = render(<WasdengineMark size={34} />)
     expect(hero.container.querySelector('svg')?.getAttribute('width')).toBe('34')
-    expect(hero.container.querySelector('svg')?.getAttribute('class')).toBe('hero-mark')
   })
 
   it.each(DESKTOP_SOURCES)('draws the keycaps of the Desktop icon source %s', (file) => {

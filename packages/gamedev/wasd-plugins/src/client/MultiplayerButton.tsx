@@ -7,10 +7,10 @@
  * project whose Peer may prompt it.
  */
 import { useState } from 'react'
-import { Button, IconLoadingOutlineRegular, IconUsersOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconLoadingOutlineRegular, IconUsersOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WasdMultiplayerView, WasdServerSummary } from '../types.ts'
 import type { NS, WasdPluginsUiKey } from './locales.ts'

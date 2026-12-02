@@ -12,7 +12,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { Session, SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import * as ImageGeneration from '../src/index.ts'
@@ -72,19 +72,21 @@ export async function compose(config: Partial<ImageGeneration.Config> = {}): Pro
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   const account: FakeAccount = { signedIn: true, resolved: [], rejected: [] }
   ctx.provide('deepseekAccount', {
     async getState() {
       return { status: account.signedIn ? 'credential-stored' : 'signed-out', links: { usageUrl: `${api.origin}/usage`, topUpUrl: `${api.origin}/top_up` }, attempt: null }
     },
-    async resolveToken(url: string) {
+    async resolveRequestCredential(url: string) {
       account.resolved.push(url)
-      return account.signedIn && new URL(url).origin === api.origin ? TOKEN : undefined
-    },
-    async rejectToken(token: string) {
-      account.rejected.push(token)
+      if (!account.signedIn || new URL(url).origin !== api.origin) return undefined
+      return {
+        headers: { 'x-dsh-auth-token': TOKEN },
+        revoked: new AbortController().signal,
+        async reject() { account.rejected.push(TOKEN) },
+      }
     },
   } as never)
   const fiber = ctx.plugin(ImageGeneration, ImageGeneration.Config({ apiOrigin: api.origin, ...config }))

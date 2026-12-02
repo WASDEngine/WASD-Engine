@@ -191,7 +191,7 @@ export function fileStem(address: string): string {
   let decoded = last
   try {
     decoded = decodeURIComponent(last)
-  } catch {
+  } catch (_malformedEscape) {
     // URIError: a malformed escape; keep the segment as written.
   }
   return decoded.replace(/\.[^.]*$/u, '')

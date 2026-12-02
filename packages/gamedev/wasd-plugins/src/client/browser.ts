@@ -12,7 +12,7 @@
  * screen, such as one of a Session in the background, fails at once, and a capture that Electron dropped, as while the
  * GPU process restarts, is taken again once.
  */
-import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
+import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type {
   BrowserAddressFailure, BrowserCapture, BrowserInputEvent, SidebarBrowserAutomation, SidebarBrowserTab,
 } from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'

@@ -270,12 +270,13 @@ async function chooseCodec(width: number, height: number, fps: number): Promise<
       latencyMode: 'quality',
       ...candidate.kind === 'avc' ? { avc: { format: 'avc' } } : {},
     }
+    let support: VideoEncoderSupport | undefined
     try {
-      const support = await VideoEncoder.isConfigSupported(config)
-      if (support.supported === true) return { config, kind: candidate.kind }
-    } catch {
+      support = await VideoEncoder.isConfigSupported(config)
+    } catch (_unknownCodec) {
       // TypeError: the browser does not know the codec string; the next candidate follows.
     }
+    if (support?.supported === true) return { config, kind: candidate.kind }
   }
   return undefined
 }

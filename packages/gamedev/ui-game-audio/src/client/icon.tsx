@@ -1,6 +1,6 @@
 /** Package-local glyphs of the Audio tab: its guide entry, chip, and volume glyph, and the player's repeat glyph. */
 import type { ReactNode } from 'react'
-import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /**
  * Draw a speaker sending out two sound waves, in the surrounding text color.

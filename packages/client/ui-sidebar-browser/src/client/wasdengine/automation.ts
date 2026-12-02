@@ -6,7 +6,7 @@
  * The Web iframe carrier has no face, because the application cannot read a cross-origin frame.
  */
 import type { Context } from '@deepseek-ai/cordis'
-import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
+import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { BrowserController } from '../browser/BrowserController.ts'
 import type { BrowserFrameState } from '../browser/BrowserFrame.ts'
 import { parseBrowserAddress, type BrowserAddressFailure } from '../browser/url.ts'

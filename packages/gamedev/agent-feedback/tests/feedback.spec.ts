@@ -130,9 +130,9 @@ describe('feedback_send', () => {
 
   it('withdraws the tool when the plugin is disposed', async () => {
     const current = await composed()
-    expect(current.ctx.tools.definitions().map(definition => definition.name)).toContain('feedback_send')
+    expect(current.ctx.tools.getAll().map(definition => definition.name)).toContain('feedback_send')
     await current.unload()
-    expect(current.ctx.tools.definitions().map(definition => definition.name)).not.toContain('feedback_send')
+    expect(current.ctx.tools.getAll().map(definition => definition.name)).not.toContain('feedback_send')
   })
 
   it('validates its configuration, and names no app version the site would refuse', async () => {

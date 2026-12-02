@@ -12,8 +12,8 @@ import {
   Button, IconCloseOutlineRegular, IconEllipsisOutlineRegular, IconGlobeOutlineRegular, IconInfoOutlineRegular,
   IconLayersOutlineRegular, IconLoadingOutlineRegular, IconPlayOutlineRegular, IconRefreshOutlineRegular,
   IconTrashOutlineRegular, IconWarningOutlineRegular, Menu, Tooltip, type MenuEntry,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { WasdLibraryGame, WasdLibraryRefusal, WasdLibraryTask, WasdLibraryView } from '../types.ts'
 import type { NS } from './locales.ts'
 import css from './PlayLibrary.module.css'

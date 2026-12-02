@@ -5,11 +5,12 @@
  * and whether the composer is locked, and renders none while the Session cannot select a model or has none selected.
  * `wasdengine/FORK.md` (repository root) runs this spec after every upstream merge.
  */
+import { responsiveHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ComponentProps, ReactNode } from 'react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { OwnerOf } from '@deepseek-ai/dsh-client-ui-slots'
+import type { OwnerOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import type { ModelDirectoryState } from '../src/client/directory.ts'
 import { ModelSelect } from '../src/client/ModelSelect.tsx'
@@ -42,7 +43,7 @@ const state: ModelDirectoryState = {
 function seat(options: { readonly available?: boolean; readonly locked?: boolean; readonly directory?: ModelDirectoryState } = {}) {
   const renderSlot = vi.fn((name: string, _owner: object, slotOptions?: { readonly fallback?: ReactNode }) =>
     name === 'conversation.input.model.callout' ? <span data-testid="callout" /> : slotOptions?.fallback ?? null)
-  render(<ModelSelect renderSlot={renderSlot} locked={options.locked ?? false} available={options.available ?? true}
+  render(<ModelSelect {...responsiveHooks()} renderSlot={renderSlot} locked={options.locked ?? false} available={options.available ?? true}
     directory={createSnapshotStore(options.directory ?? state)} load={vi.fn()} resolveText={text => typeof text === 'string' ? text : text.en}
     select={vi.fn()} t={t} />)
   return {

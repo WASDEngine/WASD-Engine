@@ -13,8 +13,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import {
   fileSizeText, IconChevronDownOutlineRegular, IconCloseOutlineRegular, IconPauseOutlineRegular,
   IconPlayOutlineRegular, IconPlusOutlineRegular, Menu, StateDot, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AssetGrid } from '@deepseek-ai/dsh-game-assets/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { AnimationSources } from './animations2d.ts'
@@ -141,7 +141,7 @@ export function ImageView({
   const [menuOpen, setMenuOpen] = useState(false)
   const [speedOpen, setSpeedOpen] = useState(false)
   const [, setDrawn] = useState(0)
-  const handled = useRef<number>()
+  const handled = useRef<number | undefined>(undefined)
   useEffect(() => {
     setGrid(undefined)
     setGridOpen(false)

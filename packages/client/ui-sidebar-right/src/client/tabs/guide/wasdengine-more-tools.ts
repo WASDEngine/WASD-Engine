@@ -2,6 +2,6 @@
 
 /**
  * `kind:id` card ids that start unpinned, so the guide leaves them out and More tools lists them: New terminal
- * (`terminal:new`) and Code review and changes (`forge-panel:review`). Plugin reload restores this list.
+ * (`terminal:new`). Plugin reload restores this list.
  */
-export const WASDENGINE_GUIDE_MORE_TOOLS: readonly string[] = ['terminal:new', 'forge-panel:review']
+export const WASDENGINE_GUIDE_MORE_TOOLS: readonly string[] = ['terminal:new']

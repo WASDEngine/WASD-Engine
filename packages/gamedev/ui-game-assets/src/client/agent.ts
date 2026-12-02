@@ -11,7 +11,7 @@
 import type {
   AssetDrawOptions, AssetRenderedImage, AssetRenderRequest, AssetRenderResult, ImageAssetDetails, SpriteAnimationDetails,
 } from '@deepseek-ai/dsh-game-assets/types'
-import { fileSizeText } from '@deepseek-ai/dsh-client-ui-primitives'
+import { fileSizeText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { findAnimations, type AnimationSources } from './animations2d.ts'
 import { fitDetails, shortened } from './answer.ts'
@@ -341,7 +341,7 @@ class FramePictures {
     for (const pending of this.decoded.values()) {
       try {
         (await pending).close()
-      } catch {
+      } catch (_undecoded) {
         // AssetDrawError: a frame that failed to decode holds nothing to release.
       }
     }

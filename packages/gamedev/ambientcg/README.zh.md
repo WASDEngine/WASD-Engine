@@ -34,7 +34,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
   name: '@deepseek-ai/dsh-ambientcg'
 ```
 
-「设置 › 内置插件」与「插件」页面的「游戏工具」标签页以 ambientCG 标志列出这一行；「插件」页面上的开关会在 profile patch 中写入 `- id: ambientcg` 与 `disabled: true` 来关闭它。启用时不发出任何请求；搜索时才读取它要列出的那一页。插件需要 `tools` 与 `workingDirectory` 服务。有 `attachments` 与 `llm` 服务时，它向模型接受图像的会话显示预览图；有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，它把工具提供给连接的 agent。
+「插件」页面的「游戏工具」标签页以 ambientCG 标志列出这一行；其开关会在 profile patch 中写入 `- id: ambientcg` 与 `disabled: true` 来关闭它。启用时不发出任何请求；搜索时才读取它要列出的那一页。插件需要 `tools` 与 `workingDirectory` 服务。有 `attachments` 与 `llm` 服务时，它向模型接受图像的会话显示预览图；有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，它把工具提供给连接的 agent。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
@@ -75,7 +75,7 @@ ambientCG 的素材采用 CC0 许可，游戏可以使用它们，包括商业�
 <a id="plugin-icon"></a>
 ### 插件图标
 
-「设置 › 内置插件」与「插件」页面的「游戏工具」标签页（[`ui-game-tools`](../ui-game-tools/README.zh.md)）显示本包的 [`icon.svg`](icon.svg)，`package.json` 在 `icon` 字段中指向它：ambientCG 标志中的球体，在 36 × 36 画布中宽 32 个单位。ambientCG 只以图片形式发布其标志，而插件图标必须是矢量形状，因此该文件绘制 ambientCG 自己的矢量图标（它的固定标签页图标，以单色绘出该球体）中的形状，并为每个形状填上彩色标志中对应砖块的颜色。该标志属于 ambientCG，不像其素材那样采用 CC0 许可；ambientCG 的[品牌页面](https://docs.ambientcg.com/brand/)允许产品在提及 ambientCG 时使用它，并要求这种使用不暗示任何认可。WASD Engine 与 ambientCG 没有关联，不是由 ambientCG 制作，也未获 ambientCG 认可。
+「插件」页面的「游戏工具」标签页（[`ui-game-tools`](../ui-game-tools/README.zh.md)）显示本包的 [`icon.svg`](icon.svg)，`package.json` 在 `icon` 字段中指向它：ambientCG 标志中的球体，在 36 × 36 画布中宽 32 个单位。ambientCG 只以图片形式发布其标志，而插件图标必须是矢量形状，因此该文件绘制 ambientCG 自己的矢量图标（它的固定标签页图标，以单色绘出该球体）中的形状，并为每个形状填上彩色标志中对应砖块的颜色。该标志属于 ambientCG，不像其素材那样采用 CC0 许可；ambientCG 的[品牌页面](https://docs.ambientcg.com/brand/)允许产品在提及 ambientCG 时使用它，并要求这种使用不暗示任何认可。WASD Engine 与 ambientCG 没有关联，不是由 ambientCG 制作，也未获 ambientCG 认可。
 
 -----
 

@@ -1,5 +1,5 @@
 /** Copy of the Add-ons button and dialog, owned by the locale dictionaries. */
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Locale namespace of the game add-ons' browser half. */
 export const NS = 'gameAddons'
@@ -42,7 +42,7 @@ export const en = {
 /** Keys of the add-ons' browser copy. */
 export type GameAddonsUiKey = keyof typeof en
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The Add-ons button and dialog. */
     gameAddons: GameAddonsUiKey

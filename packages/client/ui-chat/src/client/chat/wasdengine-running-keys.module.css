@@ -4,7 +4,7 @@
   --wasdengine-key-top: #A585FF;
   --wasdengine-key-side: #8E63FF;
   --wasdengine-key-front: #6338D9;
-  --wasdengine-key-ink: #3A1E8C;
+  --wasdengine-key-ink: light-dark(#3A1E8C, #2A1566);
   /* A pressed key's top face, which shows the press at the icon's small size. */
   --wasdengine-key-lit: #FFFFFF;
   position: relative;
@@ -17,21 +17,12 @@
   contain: strict;
 }
 
-:global(body[data-ds-dark-theme]) .keys {
-  --wasdengine-key-ink: #2A1566;
-}
-
 /* The running status's text is purple too: the status element that holds the keys redefines the two deep-diving
    tokens that upstream's `.running` rule draws the text and its sweep with. The text takes the fork's purple text
    pair, and the sweep is as much darker, or in the dark theme lighter, in OKLCH lightness as upstream's blue sweep. */
 :global([data-chat-running]):has(> * > .keys) {
-  --dsw-alias-label-deep-diving: #7C4DFF;
-  --dsw-alias-label-deep-diving-shimmer: #5838B7;
-}
-
-:global(body[data-ds-dark-theme] [data-chat-running]):has(> * > .keys) {
-  --dsw-alias-label-deep-diving: #A585FF;
-  --dsw-alias-label-deep-diving-shimmer: #BFADFF;
+  --dsw-alias-label-deep-diving: light-dark(#7C4DFF, #A585FF);
+  --dsw-alias-label-deep-diving-shimmer: light-dark(#5838B7, #BFADFF);
 }
 
 /* One 240.75-unit keycap frame, placed where `WASDENGINE_KEYS` puts W (445, 292), A (184, 553), S (445, 553),

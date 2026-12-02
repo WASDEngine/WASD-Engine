@@ -12,8 +12,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   fileSizeText, IconChevronDownOutlineRegular, IconPauseOutlineRegular, IconPlayOutlineRegular, Menu, StateDot,
   Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ModelAssetDetails } from '@deepseek-ai/dsh-game-assets/types'
 import { DetailsPanel, useDetailsSwitch, type MorphControl } from './DetailsPanel.tsx'
 import type { NS } from './locales.ts'

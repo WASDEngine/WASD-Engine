@@ -4,10 +4,10 @@
  * ({@link AgentSetupStep}), and Settings shows it as the Other agents section ({@link AgentSetupSection}).
  */
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { Button, IconCheckOutlineRegular, IconLinkOutlineMedium, IconLoadingOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconCheckOutlineRegular, IconLinkOutlineMedium, IconLoadingOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
-import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import chatgpt from './assets/ai-chatgpt.svg'
 import claude from './assets/ai-claude.svg'
 import deepseek from './assets/ai-deepseek.svg'
@@ -91,7 +91,7 @@ function Status({ snapshot, t }: { snapshot: ServerSnapshot; t: Translate }) {
  */
 function PromptBox({ snapshot, copyText, t }: { snapshot: ServerSnapshot; copyText: AgentSetupInjected['copyText']; t: Translate }) {
   const [copied, setCopied] = useState<'copied' | 'copyFailed' | null>(null)
-  const promptArea: RefObject<HTMLTextAreaElement> = useRef<HTMLTextAreaElement>(null)
+  const promptArea: RefObject<HTMLTextAreaElement | null> = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (copied === null) return
     const timer = setTimeout(() => { setCopied(null) }, COPIED_MS)

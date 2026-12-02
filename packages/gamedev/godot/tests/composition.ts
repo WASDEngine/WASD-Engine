@@ -15,7 +15,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
@@ -87,7 +87,7 @@ export async function compose(options: CompositionOptions = {}): Promise<Composi
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(LocalSubprocessRuntime)
   await ctx.plugin(TypertRegistry)
@@ -130,7 +130,7 @@ export async function compose(options: CompositionOptions = {}): Promise<Composi
       return { id: model, inputModalities: ROUTES[model as keyof typeof ROUTES] }
     },
     imageRequestTarget: (_provider: string, _model: string, image: ImageAttachmentRef): ImageRequestTarget => ({
-      width: image.width / 2, height: image.height / 2, maxBytes: image.bytes,
+      width: image.width / 2, height: image.height / 2, maxImageBytes: image.bytes, imageTargetBytes: image.bytes,
     }),
   } as never)
   const fiber = ctx.plugin(GodotController, GodotController.Config({

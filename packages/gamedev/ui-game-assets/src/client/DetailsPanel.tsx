@@ -7,9 +7,9 @@
  */
 import clsx from 'clsx'
 import { useState, type ReactNode } from 'react'
-import { fileSizeText, IconChevronRightOutlineRegular, IconInfoOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { fileSizeText, IconChevronRightOutlineRegular, IconInfoOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AssetDetails, ImageAssetDetails, ModelAssetDetails } from '@deepseek-ai/dsh-game-assets/types'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { NS } from './locales.ts'
 import css from './DetailsPanel.module.css'
 

@@ -9,8 +9,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
-import { allowAllAccess, bindSnapshotSelector, contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { allowAllAccess, bindSnapshotSelector, contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { PanelSnapshot } from '../src/client/source.ts'
 import { sharesProject, WorktreeDefault } from '../src/client/wasdengine-worktree-default.tsx'
@@ -53,6 +53,8 @@ function occupant(state: ForgePanelState | null, lists: { workspaces: WorkspaceS
     useContextMenu: contextMenuHook(),
     useResource: () => ({ status: 'none' as const, value: undefined, failure: undefined, reload: () => {} }),
     useWorkspaces: bindSnapshotSelector(workspaces),
+    ...responsiveHooks(),
+    ...themeHooks(),
     ...allowAllAccess,
   }
   const claimed = new Set<string>()

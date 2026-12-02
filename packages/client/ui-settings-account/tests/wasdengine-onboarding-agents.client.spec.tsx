@@ -37,7 +37,7 @@ function mount(step: DesktopOnboardingState['progress']['step'], withAgents: boo
       status: 'ready', visible: true, error: null, creditFunded: false,
       progress: { version: 1, step, purpose, process: null, completion: null, usage: 'compact', developerTools: false },
     })
-    return <DesktopOnboarding locale="en" state={state} t={key => en[key]} complete={complete} retry={async () => true}
+    return <DesktopOnboarding locale="en" colorScheme="light" reducedMotion={false} state={state} t={key => en[key]} complete={complete} retry={async () => true}
       renderAgents={withAgents ? renderAgents : undefined}
       update={async (change) => {
         const saved = await update(change)

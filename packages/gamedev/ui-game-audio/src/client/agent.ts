@@ -6,7 +6,7 @@
  */
 import { AUDIO_ERROR, audioFormatOf } from '@deepseek-ai/dsh-game-audio/audio'
 import type { AudioMeasureRequest, AudioMeasureResult } from '@deepseek-ai/dsh-game-audio/types'
-import { fileSizeText } from '@deepseek-ai/dsh-client-ui-primitives'
+import { fileSizeText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { decodeSound, measureSound, pictureOf, SoundError, type DecodeBounds } from './decode.ts'
 import type { SoundFile } from './read.ts'

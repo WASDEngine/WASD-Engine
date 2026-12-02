@@ -13,9 +13,9 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
-import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
-  allowAllAccess, contextMenuHook, makeTranslate, SlotTestRuntime, usePinnedBrowserLanguages,
+  allowAllAccess, contextMenuHook, makeTranslate, SlotTestRuntime, syncedConfig, usePinnedBrowserLanguages,
 } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply as applyMenus, inject as injectMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { apply, inject } from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -54,7 +54,7 @@ describe('empty game project row', () => {
       useRemoteAccess: allowAllAccess.useRemoteAccess,
       useWorkspaceAccess: (_id: WorkspaceId, action: string) => action !== 'session/create' || options.create !== false,
       renderFactorySlot: renderMenuButton,
-      useContextMenuTarget: <S,>(select: (target: null) => S): S => select(null),
+      useContextMenuOpener: <S,>(select: (opener: string | null) => S): S => select(null),
       useContextMenu: contextMenuHook(),
     }
     const view = render(<ProjectRowItem {...props} empty={options.empty} />)
@@ -151,8 +151,8 @@ describe('empty game project through the assembled sidebar', () => {
       { 'sidebar.workspaces': { kind: 'single', scope: 'root', inject: SECTION_INJECT } } as never,
       SidebarFrame as never,
     )
-    await runtime.mount({ inject: [...injectMenus], apply: applyMenus })
-    await runtime.mount({ inject: [...inject], apply })
+    await runtime.mount({ inject: [...injectMenus], apply: applyMenus }, syncedConfig({ resolutionTimeoutMs: 1000 }))
+    await runtime.mount({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 }))
     runtime.renderRoot()
     await screen.findByText('Space Frogs')
     await waitFor(() => { expect(mainView(runtime, ELSEWHERE)).toBe(1) })

@@ -4,9 +4,9 @@
  * games are made. Play is on while the Play page is the main panel. On the narrow rail the two show their icons alone,
  * with their labels as tooltips.
  */
-import { IconEditOutlineRegular, IconPlayOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconEditOutlineRegular, IconPlayOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { NS } from './locales.ts'
 import { PLAY_PANEL } from './play.ts'
 import css from './PlayBuildToggle.module.css'

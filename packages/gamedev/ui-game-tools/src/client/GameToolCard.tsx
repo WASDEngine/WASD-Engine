@@ -1,7 +1,7 @@
 /** Presentation both Game tools tabs share: the tab frame, the tool cards, and the loading and failed-read states. */
 import { useState, type ReactNode } from 'react'
-import { Button, PluginArtworkDefault, StateDot, Tag, type StateDotState, type TagTone } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button, PluginArtworkDefault, StateDot, Tag, type StateDotState, type TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { LocalizedText } from '@deepseek-ai/dsh-package-manifest'
 import type { GameToolsLocaleKey } from './locales.ts'
 import { GAME_TOOL_MODULES, toolText, type GameToolEntry, type GameToolSlot, type ReadFailure } from './tools.ts'

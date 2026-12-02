@@ -8,9 +8,9 @@
  * Unlimited, with no bar, and the row says the account has no monthly limit. `AccountSection` renders the parts.
  */
 import { useEffect, useState } from 'react'
-import { Button, Switch, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Switch, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountReferral } from '@deepseek-ai/dsh-deepseek-account/types'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import css from './wasdengine-allowance.module.css'
 
 type Translate = PropsLocale<'settings.account'>['t']

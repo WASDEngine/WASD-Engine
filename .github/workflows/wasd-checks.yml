@@ -58,10 +58,10 @@ jobs:
           pnpm exec vitest run
           packages/bundle
           packages/client/ui-settings-account/tests
-          packages/credentials/deepseek-account/tests/wasdengine-allowance.spec.ts
-          packages/credentials/deepseek-account/tests/wasdengine-auto-recharge.spec.ts
-          packages/credentials/deepseek-account/tests/remote.spec.ts
-          packages/credentials/deepseek-account/tests/wasdengine-harness-origin.spec.ts
+          packages/account/deepseek-account/tests/wasdengine-allowance.spec.ts
+          packages/account/deepseek-account/tests/wasdengine-auto-recharge.spec.ts
+          packages/account/deepseek-account/tests/remote.spec.ts
+          packages/account/deepseek-account/tests/wasdengine-harness-origin.spec.ts
           packages/web/web-deepseek-api/tests/wasdengine-usage-limit.spec.ts
           apps/desktop/tests
           packages/util/home-paths/tests
@@ -101,7 +101,6 @@ jobs:
           packages/experimental/liveshare/tests/endpoint-classification.client.spec.ts
           packages/client/ui-agent-preset
           packages/preset/agent-preset-registry
-          packages/client/ui-settings-plugin-inventory
           packages/client/ui-settings-general
           packages/client/ui-entry-customization
           packages/gamedev

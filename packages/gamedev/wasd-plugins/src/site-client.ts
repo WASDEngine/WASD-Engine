@@ -95,14 +95,16 @@ export class SiteClient {
   async failure(response: Response, doing: string): Promise<Error> {
     let message: string | undefined
     let code: string | undefined
+    let body: unknown
     try {
-      const parsed = ErrorJson.safeParse(await response.json())
-      if (parsed.success) {
-        message = parsed.data.error.message
-        code = parsed.data.error.code ?? parsed.data.error.type
-      }
-    } catch {
-      // Not a JSON error body: the status alone explains it.
+      body = await response.json()
+    } catch (_notJson) {
+      // SyntaxError: a body that is not JSON fails the schema below, and the status alone explains the failure.
+    }
+    const parsed = ErrorJson.safeParse(body)
+    if (parsed.success) {
+      message = parsed.data.error.message
+      code = parsed.data.error.code ?? parsed.data.error.type
     }
     const { error, again, codes } = this.failures
     if (response.status === 401) return error(`The WASD Engine sign-in has expired. Ask the user to sign in to WASD Engine again, then ${again}.`, code)

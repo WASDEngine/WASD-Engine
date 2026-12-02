@@ -11,7 +11,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { GameToolCatalog } from '@deepseek-ai/dsh-game-mcp/src/catalog.ts'
 import { LLM_FAILURE_CODES, LlmError, ReasoningEffortId, ToolCallId, type ImageBlock, type TextBlock } from '@deepseek-ai/dsh-llm'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
+import { Session, type SessionId } from '@deepseek-ai/dsh-session'
 import type { Config } from '../src/index.ts'
 import { failureMessage } from '../src/review.ts'
 import { compose, failedReply, fixtureTool, review, text, textReply, type ComposeOptions, type Composition } from './composition.ts'
@@ -155,12 +159,15 @@ describe('graphics_review', () => {
     current.ctx.tools.register(fixtureTool('ambientcg_search'))
     current.ctx.tools.register(fixtureTool('mcp__wasd_blender__execute_python'))
     await review(current, { image: 'a.png', subject: 'the dock at dusk' })
-    // A step that admits only the review names none of them and no add-on, as after the user switched those plugins off.
-    const tool = current.ctx.tools.get('graphics_review') as ToolDefinition
+    // An agent that sees only the review names none of them and no add-on, as after the user switched those plugins off.
+    const onlyReviewId = brandString<SessionId>('only-review')
+    const onlyReview = { id: onlyReviewId, session: Session.create(onlyReviewId) } as Agent
+    let scope!: Scope
+    await current.ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, onlyReview) }, { inject: ['tools'] }))
+    scope.ctx.tools.restrict({ allow: ['graphics_review'] })
     await executeToolFixture(current.ctx, {
       signal: new AbortController().signal, callId: ToolCallId('review-step'), name: 'graphics_review',
-      arguments: { image: 'a.png', subject: 'the dock at dusk' }, agent: current.agent,
-      toolSet: { dispose: () => {}, view: () => new Map([['graphics_review', tool]]) },
+      arguments: { image: join(current.work, 'a.png'), subject: 'the dock at dusk' }, agent: onlyReview,
     })
     // A connected agent's call, which has no Session, gets the tools that WASD Engine registers.
     const catalog = new GameToolCatalog(() => current?.providers ?? [], () => {})

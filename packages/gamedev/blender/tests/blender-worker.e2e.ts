@@ -92,7 +92,7 @@ function groupAlive(pgid: number): boolean {
 function killGroup(pgid: number): void {
   try {
     process.kill(-pgid, 'SIGKILL')
-  } catch {
+  } catch (_groupGone) {
     // ESRCH: the group is already gone.
   }
 }

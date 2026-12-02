@@ -1,5 +1,5 @@
 /** Game tab and Godot tool card copy owned by the locale dictionaries. */
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Locale namespace of the Game tab and the Godot tool cards. */
 export const NS = 'godot'
@@ -75,7 +75,7 @@ export const en = {
 /** Keys of the `godot` locale namespace. */
 export type GodotUiKey = keyof typeof en
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Game tab, its title and guide entry, and the Godot tool cards. */
     godot: GodotUiKey

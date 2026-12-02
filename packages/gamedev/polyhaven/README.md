@@ -34,7 +34,7 @@ The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasd
   name: '@deepseek-ai/dsh-polyhaven'
 ```
 
-The Game tools tabs of Settings › Built-in plugins and the Plugins page list the row with the Poly Haven logo, and the Plugins page's switch turns it off with `- id: polyhaven` and `disabled: true` in the profile patch. Activation makes no request; the first search reads Poly Haven's asset list. The plugin needs the `tools` and `workingDirectory` services. With the `attachments` and `llm` services it shows preview images to a Session whose model accepts images, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tools to connected agents.
+The Plugins page's Game tools tab lists the row with the Poly Haven logo, and its switch turns it off with `- id: polyhaven` and `disabled: true` in the profile patch. Activation makes no request; the first search reads Poly Haven's asset list. The plugin needs the `tools` and `workingDirectory` services. With the `attachments` and `llm` services it shows preview images to a Session whose model accepts images, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tools to connected agents.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -74,7 +74,7 @@ Poly Haven's assets are CC0, so a game may use them, also commercially, without 
 <a id="plugin-icon"></a>
 ### Plugin icon
 
-The Game tools tabs of Settings › Built-in plugins and the Plugins page ([`ui-game-tools`](../ui-game-tools/README.md)) show the package's [`icon.svg`](icon.svg), which `package.json` names as `icon`. The file embeds the colored Poly Haven logo icon of the [Poly Haven logo kit](https://polyhaven.com/logo) unaltered in a 36 × 36 canvas. The logo belongs to Poly Haven and is not CC0 like its assets; Poly Haven's logo terms allow it as the credit that a product built on the Poly Haven API shows, which is the icon's role. WASD Engine is not affiliated with, made by, or endorsed by Poly Haven.
+The Plugins page's Game tools tab ([`ui-game-tools`](../ui-game-tools/README.md)) shows the package's [`icon.svg`](icon.svg), which `package.json` names as `icon`. The file embeds the colored Poly Haven logo icon of the [Poly Haven logo kit](https://polyhaven.com/logo) unaltered in a 36 × 36 canvas. The logo belongs to Poly Haven and is not CC0 like its assets; Poly Haven's logo terms allow it as the credit that a product built on the Poly Haven API shows, which is the icon's role. WASD Engine is not affiliated with, made by, or endorsed by Poly Haven.
 
 -----
 

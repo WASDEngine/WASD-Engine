@@ -41,7 +41,7 @@ export interface ZoomView {
 /** A picture's zoom and pan on its stage, and the stage's handlers. */
 export interface ZoomPan {
   /** The stage element, whose size the fitted scale and the pointer positions use. */
-  readonly viewportRef: RefObject<HTMLDivElement>
+  readonly viewportRef: RefObject<HTMLDivElement | null>
   /** The zoom and the pan offset. */
   readonly view: ZoomView
   /** The scale the picture shows at. */
@@ -149,7 +149,7 @@ export function useZoomPan(shownSize: Size | undefined, active: unknown): ZoomPa
     readonly x: number
     readonly y: number
     readonly from: { readonly x: number; readonly y: number }
-  }>()
+  } | undefined>(undefined)
   const [dragging, setDragging] = useState(false)
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0) return

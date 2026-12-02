@@ -1,5 +1,5 @@
 ---
-description: "Game tools tabs of the WASD Engine Web UI, in Settings › Built-in plugins and on the Plugins page, for maintainers changing how ambientCG, Blender, ElevenLabs, the game add-ons, GIMP, Godot, Nano Banana, Poly Haven, and SuperCollider appear there with their logos and Loader state, or debugging the switch that turns a tool off or on in the profile patch."
+description: "Game tools tab of the WASD Engine Web UI on the Plugins page, for maintainers changing how ambientCG, Blender, ElevenLabs, the game add-ons, GIMP, Godot, Nano Banana, Poly Haven, and SuperCollider appear there with their logos and Loader state, or debugging the switch that turns a tool off or on in the profile patch."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-See and switch the agent's game tools where plugins are listed. Settings › Built-in plugins opens on a Game tools tab that lists ambientCG, Blender, ElevenLabs, the game add-ons, GIMP, Godot, Nano Banana, Poly Haven, and SuperCollider with their logos and whether each one runs. The Plugins page has a Game tools tab with the same cards and a switch for each tool, which turns it off or on in the profile. Neither tab shows whether a tool's application is installed; the tools' own results report setup problems. Settings › General also gets the switch for tool usage reports.
+See and switch the agent's game tools where plugins are listed. The Plugins page, which Settings › Plugins opens, has a Game tools tab that lists ambientCG, Blender, ElevenLabs, the game add-ons, GIMP, Godot, Nano Banana, Poly Haven, and SuperCollider with their logos and whether each one runs, with a switch for each tool, which turns it off or on in the profile. The tab does not show whether a tool's application is installed; the tools' own results report setup problems. Settings › General also gets the switch for tool usage reports.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ See and switch the agent's game tools where plugins are listed. Settings › Bui
 <a id="use-this-package"></a>
 ## Use this package
 
-Open **Settings** › **Built-in plugins** to see the game tools; the section starts on the **Game tools** tab. To turn a tool off or on, open **Plugins** in the sidebar and select **Game tools**. Both tabs list ambientCG, Blender, ElevenLabs, the game add-ons, GIMP, Godot, Nano Banana, Poly Haven, and SuperCollider in that order and mark a tool that the profile does not mount.
+Open **Plugins** in the sidebar, or **Settings** › **Plugins**, and select **Game tools** to see the game tools and turn one off or on. The tab lists ambientCG, Blender, ElevenLabs, the game add-ons, GIMP, Godot, Nano Banana, Poly Haven, and SuperCollider in that order and mark a tool that the profile does not mount.
 
 ### Default composition
 
@@ -36,7 +36,7 @@ The fork patch file [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdeng
   name: '@deepseek-ai/dsh-client-ui-game-tools'
 ```
 
-The row takes no configuration, and its Host half does nothing: the row exists so that the Host serves the browser half. The browser half needs the `pluginInventory` Remote. Its Settings tab appears in the Built-in plugins section of [`ui-settings-plugins`](../../client/ui-settings-plugins/README.md); its Plugins page tab registers once the `pluginManager` Remote exists and appears on the page of [`ui-plugin-manager`](../../client/ui-plugin-manager/README.md). A profile patch entry `- id: ui-game-tools` with `disabled: true` removes both tabs and leaves the tools running.
+The row takes no configuration, and its Host half does nothing: the row exists so that the Host serves the browser half. The browser half needs the `pluginInventory` Remote. Its tab registers once the `pluginManager` Remote exists and appears on the page of [`ui-plugin-manager`](../../client/ui-plugin-manager/README.md). A profile patch entry `- id: ui-game-tools` with `disabled: true` removes the tab and leaves the tools running.
 
 ### Reading a card
 
@@ -52,7 +52,7 @@ Settings › General shows **Send tool usage reports** while the Host serves the
 
 ### Reading again and failures
 
-The Settings tab reads the plugin inventory each time it mounts. The Plugins page tab also reads each time it mounts, and again after each switch change, each change that the plugin manager announces, and each reconnection, so a change made elsewhere on the Plugins page or in another client shows there too; during a later read it keeps the cards of the last one. Both tabs show placeholder cards until the first read answers. A failed first read shows a message with **Retry**, and a Peer without owner access, such as a LiveShare viewer, reads that only the owner can see the game tools. A failed later read on the Plugins page keeps the cards and offers **Retry** below them.
+The tab reads each time it mounts, and again after each switch change, each change that the plugin manager announces, and each reconnection, so a change made elsewhere on the Plugins page or in another client shows there too; during a later read it keeps the cards of the last one. The tab shows placeholder cards until the first read answers. A failed first read shows a message with **Retry**, and a Peer without owner access, such as a LiveShare viewer, reads that only the owner can see the game tools. A failed later read keeps the cards and offers **Retry** below them.
 
 -----
 
@@ -62,20 +62,20 @@ The Settings tab reads the plugin inventory each time it mounts. The Plugins pag
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The package adds two tabs through the extension points of their pages, without changing either page. Its browser plugin registers the Settings tab into `settings.plugins.tab` with id `game-tools` and order 5, before the inventory's Plugin list at order 10, and, in a scope that waits for `remote.pluginManager`, the Plugins page tab into `plugins.tab` with the same id and order −10, after Installed and before Discover, together with the `shell.overlay` entry `game-tools.toast`, which shows the switch toasts outside the tab. Every registration uses `ctx.slots.inject()`, so it follows late slot declaration and teardown; the package imports only types from other plugins.
+The package adds its tab through the extension point of the Plugins page, without changing the page. In a scope that waits for `remote.pluginManager`, its browser plugin registers the tab into `plugins.tab` with id `game-tools` and order −10, after Installed and before Discover, together with the `shell.overlay` entry `game-tools.toast`, which shows the switch toasts outside the tab. Every registration uses `ctx.slots.inject()`, so it follows late slot declaration and teardown; the package imports only types from other plugins.
 
-In a scope that waits for `configForms`, the plugin also registers the usage reports switch into `settings.general.item` with id `agent-feedback.usage-reports` and order 91 for as long as `configForms.whileServed(['agent-feedback'])` holds, and its `shell.overlay` toast `agent-feedback.usage-reports.toast`. No Remote call runs while the plugin activates. The Settings tab calls `pluginInventory.list()` from its mount effect. The Plugins page tab's controller reads `pluginInventory.list()` for `managementAvailable` and then `pluginManager.listPlugins()`, whose rows carry either a `patchId` or a `readOnlyReason`. It keeps the tab state in a snapshot store, which the tab and the toast read, numbers its reads so that only the newest answer lands, and turns each `ChangeResult` of a switch into a notice; a write that applies leaves another tool's notice in place. Both tabs pick the tools by package name from `GAME_TOOL_MODULES`, which the web-app overlay drift spec compares with the overlay's tool rows.
+In a scope that waits for `configForms`, the plugin also registers the usage reports switch into `settings.general.item` with id `agent-feedback.usage-reports` and order 91 for as long as `configForms.whileServed(['agent-feedback'])` holds, and its `shell.overlay` toast `agent-feedback.usage-reports.toast`. No Remote call runs while the plugin activates. The tab's controller reads `pluginInventory.list()` for `managementAvailable` and then `pluginManager.listPlugins()`, whose rows carry either a `patchId` or a `readOnlyReason`. It keeps the tab state in a snapshot store, which the tab and the toast read, numbers its reads so that only the newest answer lands, and turns each `ChangeResult` of a switch into a notice; a write that applies leaves another tool's notice in place. The tab picks the tools by package name from `GAME_TOOL_MODULES`, which the web-app overlay drift spec compares with the overlay's tool rows.
 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Empty Host `apply` of the Loader row |
-| [`src/client/index.ts`](src/client/index.ts) | Dictionaries, the two tab registrations, and the toast registration |
+| [`src/client/index.ts`](src/client/index.ts) | Dictionaries, the tab registration, and the toast registration |
 | [`src/client/tools.ts`](src/client/tools.ts) | `GAME_TOOL_MODULES`, the entry lookup, and the read failure classes |
 | [`src/client/controller.ts`](src/client/controller.ts) | Plugins page tab reads, switch writes, and notices |
 | [`src/client/presentation.ts`](src/client/presentation.ts) | Lock reasons and notice sentences |
 | [`src/client/GameToolsNoticeToast.tsx`](src/client/GameToolsNoticeToast.tsx) | The `shell.overlay` toast of the notices |
-| [`src/client/GameToolCard.tsx`](src/client/GameToolCard.tsx) | Cards, placeholders, and the read failure notice that both tabs share |
-| [`src/client/SettingsGameToolsTab.tsx`](src/client/SettingsGameToolsTab.tsx), [`src/client/PluginsGameToolsTab.tsx`](src/client/PluginsGameToolsTab.tsx) | The two tabs |
+| [`src/client/GameToolCard.tsx`](src/client/GameToolCard.tsx) | Cards, placeholders, and the read failure notice of the tab |
+| [`src/client/PluginsGameToolsTab.tsx`](src/client/PluginsGameToolsTab.tsx) | The tab |
 | [`src/client/usage-reports.ts`](src/client/usage-reports.ts), [`src/client/UsageReportsRow.tsx`](src/client/UsageReportsRow.tsx) | The usage reports switch's writes, its General row, and its toast |
 | [`src/client/locales.ts`](src/client/locales.ts) | `gameTools` dictionaries in eight languages |
 
@@ -86,13 +86,12 @@ In a scope that waits for `configForms`, the plugin also registers the usage rep
 <a id="further-exploration"></a>
 ## Further Exploration
 
-These pages cover the tool rows, the two pages that hold the tabs, and the Host services the tabs read.
+These pages cover the tool rows, the page that holds the tab, and the Host services the tab reads.
 
 - [Game tools subsystem page](../../../docs/subsystems/gamedev.md#game-tools-tabs) — how the tabs relate to the tool rows and their logos.
-- [ui-settings-plugins](../../client/ui-settings-plugins/README.md) — the Built-in plugins section that holds the Settings tab.
 - [ui-plugin-manager](../../client/ui-plugin-manager/README.md) — the Plugins page and its `plugins.tab` slot.
 - [plugin-manager](../../boot/plugin-manager/README.md) — the Host operations behind the switch.
-- [plugin-inventory](../../host/plugin-inventory/README.md) — the Host's read-only Loader projection that both tabs read.
+- [plugin-inventory](../../host/plugin-inventory/README.md) — the Host's read-only Loader projection that the tab reads.
 
 -----
 
@@ -109,13 +108,11 @@ None; this package neither assembles nor sends a provider request.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-These limits define what the tabs show and when; they are current package constraints.
+These limits define what the tab shows and when; they are current package constraints.
 
-- **Three fixed tools** — the tabs list the packages in `GAME_TOOL_MODULES`; a tool row added to the overlay appears in the tabs only after its package joins that list, and the overlay drift spec fails until both agree.
+- **Three fixed tools** — the tab lists the packages in `GAME_TOOL_MODULES`; a tool row added to the overlay appears in the tab only after its package joins that list, and the overlay drift spec fails until both agree.
 - **Loader state only** — a card shows whether its row is enabled, loading, or failed, not whether the tool's application is set up, such as Blender's `bpy` environment, GIMP 3, the LibGodot runtime, SuperCollider, or the WASD Engine sign-in that ElevenLabs and Nano Banana need; the tools' results and the Game tab report those.
-- **One Settings read per mount or retry** — the Settings tab does not follow later changes while it stays mounted; reopening Settings reads again.
 - **Unannounced profile edits** — the plugin manager announces no change for a hand edit of the profile patch, which HMR applies, so the Plugins page tab shows it only when the tab mounts again; the tab has no Refresh control, and the page hides its own while a contributed tab is open.
-- **No logos in the Plugin list** — the Plugin list tab of Built-in plugins still shows the three tools without logos, among the global plugins, which start folded.
 
 <a id="dev-note"></a>
 ### Dev Note

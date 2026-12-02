@@ -111,7 +111,7 @@ export function namedPath(root: string, model: string, reference: string): strin
   let decoded = reference
   try {
     decoded = decodeURIComponent(reference)
-  } catch {
+  } catch (_literalName) {
     // URIError: a name with a stray `%` is a literal file name, as the window reads it.
   }
   if (URL_SCHEME.test(reference) || URL_SCHEME.test(decoded)) return undefined

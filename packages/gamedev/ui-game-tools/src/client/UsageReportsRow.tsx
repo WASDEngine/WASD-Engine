@@ -1,8 +1,8 @@
 /** The usage reports switch in Settings › General, and the notice of its last write. */
-import { Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { UsageReportsMutation, UsageReportsSettings } from './usage-reports.ts'
 import css from './UsageReportsRow.module.css'
 

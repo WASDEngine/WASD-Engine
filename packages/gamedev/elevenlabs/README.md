@@ -37,7 +37,7 @@ The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasd
       ctx.get('launchEnvironment')?.getFrom('WASDENGINE_ORIGIN', ['process', 'user-env'])?.value || 'https://api.wasdengine.com'
 ```
 
-The Game tools tabs of Settings › Built-in plugins and the Plugins page list the row, and the Plugins page's switch turns it off with `- id: elevenlabs` and `disabled: true` in the profile patch. Activation makes no request. The plugin needs the `tools` and `workingDirectory` services; each call reads the account token of the `deepseekAccount` service, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tools to connected agents.
+The Plugins page's Game tools tab lists the row, and its switch turns it off with `- id: elevenlabs` and `disabled: true` in the profile patch. Activation makes no request. The plugin needs the `tools` and `workingDirectory` services; each call reads the account token of the `deepseekAccount` service, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tools to connected agents.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -74,7 +74,7 @@ ElevenLabs makes its account holder confirm, for every clone, the right and cons
 <a id="plugin-icon"></a>
 ### Plugin icon
 
-The Game tools tabs of Settings › Built-in plugins and the Plugins page ([`ui-game-tools`](../ui-game-tools/README.md)) show the package's [`icon.svg`](icon.svg), which `package.json` names as `icon`. The file embeds ElevenLabs' app icon unaltered in a 36 × 36 canvas: the 11 symbol on a white rounded square, as `https://elevenlabs.io/icon.svg` serves it. ElevenLabs' [brand page](https://elevenlabs.io/brand) offers the symbol for app ecosystems in a square or circular holding shape, in black and white only. ElevenLabs and the ElevenLabs logo are trademarks of ElevenLabs; this repository's license does not cover the logo, which identifies the ElevenLabs integration only. WASD Engine is not affiliated with, made by, or endorsed by ElevenLabs.
+The Plugins page's Game tools tab ([`ui-game-tools`](../ui-game-tools/README.md)) shows the package's [`icon.svg`](icon.svg), which `package.json` names as `icon`. The file embeds ElevenLabs' app icon unaltered in a 36 × 36 canvas: the 11 symbol on a white rounded square, as `https://elevenlabs.io/icon.svg` serves it. ElevenLabs' [brand page](https://elevenlabs.io/brand) offers the symbol for app ecosystems in a square or circular holding shape, in black and white only. ElevenLabs and the ElevenLabs logo are trademarks of ElevenLabs; this repository's license does not cover the logo, which identifies the ElevenLabs integration only. WASD Engine is not affiliated with, made by, or endorsed by ElevenLabs.
 
 -----
 
@@ -84,7 +84,7 @@ The Game tools tabs of Settings › Built-in plugins and the Plugins page ([`ui-
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Each call posts one JSON object to the API: `POST /v1/audio/voices`, `/v1/audio/speech`, `/v1/audio/sound-effects`, or `/v1/audio/music` on `apiOrigin`; a clone posts multipart form data to `POST /v1/audio/voices/clone`, and a deletion calls `DELETE /v1/audio/voices/<voice id>`; each goes the token that `deepseekAccount.resolveToken` releases for that URL in `x-dsh-auth-token`, and never follows redirects. A generation's answer is the audio file with its length in milliseconds in `x-audio-duration-ms`; the client reads at most 64 MiB of audio and 4 MiB of JSON. An error answer carries the API's message, which the client words for the agent by status.
+Each call posts one JSON object to the API: `POST /v1/audio/voices`, `/v1/audio/speech`, `/v1/audio/sound-effects`, or `/v1/audio/music` on `apiOrigin`; a clone posts multipart form data to `POST /v1/audio/voices/clone`, and a deletion calls `DELETE /v1/audio/voices/<voice id>`; each goes the token that `deepseekAccount.resolveRequestCredential` releases for that URL in its `x-dsh-auth-token` header, and never follows redirects. A generation's answer is the audio file with its length in milliseconds in `x-audio-duration-ms`; the client reads at most 64 MiB of audio and 4 MiB of JSON. An error answer carries the API's message, which the client words for the agent by status.
 
 | File | Role |
 |---|---|

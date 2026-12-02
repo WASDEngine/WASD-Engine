@@ -818,7 +818,7 @@ export default class WasdPlugins extends TypertRemoteService {
     let name = route.model
     try {
       name = (await this.ctx.get('llm')?.resolveModelInfo(route.provider, route.model, signal))?.name ?? name
-    } catch {
+    } catch (_noModelInfo) {
       // A provider that cannot describe the model leaves its id as the name.
     }
     const cleaned = modelName(name)

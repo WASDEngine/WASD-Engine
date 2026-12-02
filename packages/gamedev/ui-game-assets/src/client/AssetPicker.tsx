@@ -10,8 +10,8 @@ import { createPortal } from 'react-dom'
 import {
   FileTypeIcon, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseFillRegular, IconSearchOutlineRegular,
   Input, MenuSurface, SegmentedControl, StateDot, useDismissOnOutsidePointer,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { ModelFileIcon } from './icon.tsx'
 import type { NS } from './locales.ts'
 import type { AssetEntry } from './scan.ts'

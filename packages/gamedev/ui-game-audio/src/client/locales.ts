@@ -1,5 +1,5 @@
 /** Copy of the Audio tab: its guide entry and chip, the search, filter, and list, the player, and the details. */
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Locale namespace of the Audio tab. */
 export const NS = 'gameAudio'
@@ -80,7 +80,7 @@ export const en = {
 /** Keys of the `gameAudio` locale namespace. */
 export type GameAudioLocaleKey = keyof typeof en
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The Audio tab of the right Sidebar. */
     gameAudio: GameAudioLocaleKey

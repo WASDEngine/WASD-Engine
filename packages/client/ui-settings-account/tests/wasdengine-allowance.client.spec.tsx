@@ -10,7 +10,7 @@
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { AccountAllowance, AccountAutoRechargeChange, AccountDetails, AccountReferral } from '@deepseek-ai/dsh-deepseek-account/types'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -39,7 +39,6 @@ function mount(balance: AccountDetails['balance'], language: keyof typeof brande
   const operations: AccountSectionInjected = {
     hooks: {
       account: { getSnapshot: () => snapshot, subscribe: () => () => {} },
-      theme: { getSnapshot: () => theme, subscribe: () => () => {} },
     },
     hasRunningAccountTasks: vi.fn(async () => false),
     contactUs: vi.fn(), showLogin: vi.fn(), setOnboarding: vi.fn(),
@@ -185,7 +184,6 @@ describe('WASD Engine auto recharge switch', () => {
     const props = {
       hooks: {
         account: { getSnapshot: snapshot, subscribe: () => () => {} },
-        theme: { getSnapshot: () => theme, subscribe: () => () => {} },
       },
       hasRunningAccountTasks: vi.fn(async () => false), contactUs: vi.fn(), showLogin: vi.fn(), setOnboarding: vi.fn(),
       refreshAccount, avatarFailed: vi.fn(),

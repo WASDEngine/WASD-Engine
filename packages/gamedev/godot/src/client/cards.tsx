@@ -5,11 +5,11 @@
  * image-free results render as a row whose body shows the result text.
  */
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
-import { DisclosureRow, ImageLightbox } from '@deepseek-ai/dsh-client-ui-primitives'
+import { DisclosureRow, ImageLightbox } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import type { ToolCallOwnerProps, ToolCallPhaseProps } from '@deepseek-ai/dsh-client-ui-tool/client'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { GameControllerIcon } from './icon.tsx'
 import type { GodotUiKey, NS } from './locales.ts'
 import css from './cards.module.css'

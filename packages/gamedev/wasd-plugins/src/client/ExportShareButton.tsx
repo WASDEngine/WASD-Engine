@@ -15,11 +15,11 @@ import { useId, useState } from 'react'
 import {
   Button, Checkbox, IconDownloadOutlineRegular, IconGlobeOutlineRegular, IconLinkOutlineRegular, IconLoadingOutlineRegular,
   IconShareOutlineRegular, Modal,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { PlatformLogo } from './PlatformLogo.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WasdDesktopPlatform, WasdMobilePlatform, WasdProjectView, WasdVisibility } from '../types.ts'
 import type { NS, WasdPluginsUiKey } from './locales.ts'

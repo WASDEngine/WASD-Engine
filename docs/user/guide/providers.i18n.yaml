@@ -6,35 +6,38 @@
   en: 1fd0059473767248
   zh: eae70d2726e15b85
 /configure-models/use-the-wasd-engine-service:
-  en: f18922c870d9a701
-  zh: 1c3c397baf22aaa1
+  en: de427a48885aa17b
+  zh: 87f3aec8c08cbddd
 /configure-models/add-a-third-party-provider:
-  en: ed03fba6cf4739af
-  zh: b0fd9221047e1c89
+  en: 1043fe672fc51d1a
+  zh: fdf7974f32be6096
 /configure-models/add-a-custom-model-api:
   en: 1f55d7d94cbfbd80
   zh: 94e5a8bc7625d760
 /configure-models/add-a-custom-model-api/discover-models:
-  en: ec10ba53a00eddc6
-  zh: 857373a4e0fefee4
+  en: e0caf0279fcf62c9
+  zh: 88f9265d298762c7
 /configure-models/select-a-model:
-  en: 281b2f40645aa5eb
-  zh: 861bfe9584d9d30f
+  en: e92ca9bb46f87505
+  zh: f392a3c5ad1fea89
 /configure-models/advanced-configuration:
-  en: b882ec69a6899d8a
-  zh: 66a1713aca0e6f1c
+  en: 217be2655684ec9f
+  zh: 50bb9ce264c545f3
 /configure-models/advanced-configuration/image-input:
-  en: 41dd6c5b452757b0
-  zh: 4af0f64d573d9355
+  en: 8cbd1baaea758e01
+  zh: 2e64a1171ef81976
 /configure-models/advanced-configuration/wasd-engine-account-models:
   en: 869bcc8609017e06
   zh: fe14d7df35296423
 /configure-models/advanced-configuration/reasoning-effort:
-  en: 9ff2e4ae5353e47d
-  zh: 2d84dc2ef70fb7c2
+  en: 2707265c501d561c
+  zh: 9a20ef8936a6b4b4
 /configure-models/advanced-configuration/request-compatibility:
   en: 6f52195d1502783e
   zh: 34dbbeacb541afd4
+/configure-models/advanced-configuration/providers-supplied-by-a-deployment:
+  en: 0b73233f039e4818
+  zh: d377cca36fdc812f
 /configure-models/troubleshooting:
-  en: dbfaab4c73e1246b
-  zh: d479c4369169c4b2
+  en: 8adeb1597a564c83
+  zh: 5d2988381019c202

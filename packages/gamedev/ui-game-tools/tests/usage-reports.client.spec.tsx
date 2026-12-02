@@ -91,7 +91,6 @@ it('adds the switch to Settings › General only while the Host serves Agent fee
     const slots = ctx.get('slots') as SlotRegistry
     slots.register({ name: 'root', children: {
       'settings.general.item': { kind: 'list', scope: 'root' },
-      'settings.plugins.tab': { kind: 'list', scope: 'root' },
       'shell.overlay': { kind: 'list', scope: 'root' },
     } } as never, () => null)
     const fiber = ctx.plugin({ inject, apply })

@@ -332,7 +332,7 @@ describe.skipIf(installation === undefined)('GIMP 3 worker', () => {
     } finally {
       try {
         process.kill(-pid, 'SIGKILL')
-      } catch {
+      } catch (_groupGone) {
         // ESRCH: the watchdog already stopped the whole group.
       }
     }

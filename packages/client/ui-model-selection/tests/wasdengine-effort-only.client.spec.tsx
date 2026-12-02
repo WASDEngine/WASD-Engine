@@ -5,6 +5,7 @@
  * such as agent teamwork, without the Model row; another provider's model keeps upstream's seat.
  * `wasdengine/FORK.md` (repository root) runs this spec after every upstream merge.
  */
+import { responsiveHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ComponentProps } from 'react'
@@ -45,8 +46,8 @@ const renderSlot: ComponentProps<typeof ModelSelect>['renderSlot'] = (name, _own
   name === 'conversation.input.model.options' ? <button type="button" role="menuitem">Enable agent teamwork</button> : options?.fallback ?? null
 
 function seat(provider: string): void {
-  render(<ModelSelect renderSlot={renderSlot} locked={false} available directory={createSnapshotStore(state(provider))} load={vi.fn()}
-    resolveText={resolveText} select={vi.fn()} t={t} />)
+  render(<ModelSelect {...responsiveHooks()} renderSlot={renderSlot} locked={false} available
+    directory={createSnapshotStore(state(provider))} load={vi.fn()} resolveText={resolveText} select={vi.fn()} t={t} />)
 }
 
 it('names the account provider as WASD Engine\'s own model', () => {

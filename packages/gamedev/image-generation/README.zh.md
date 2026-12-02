@@ -37,7 +37,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
       ctx.get('launchEnvironment')?.getFrom('WASDENGINE_ORIGIN', ['process', 'user-env'])?.value || 'https://api.wasdengine.com'
 ```
 
-设置 › 内置插件和插件页面的“游戏工具”标签页以 Nano Banana 之名列出这一行，插件页面的开关会在配置补丁中写入 `- id: image-generation` 和 `disabled: true` 来关闭它。激活时不发出任何请求。插件需要 `tools` 和 `workingDirectory` 服务；每次调用读取 `deepseekAccount` 服务的账号令牌，并在有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，把工具提供给连接的 agent。
+插件页面的“游戏工具”标签页以 Nano Banana 之名列出这一行，其开关会在配置补丁中写入 `- id: image-generation` 和 `disabled: true` 来关闭它。激活时不发出任何请求。插件需要 `tools` 和 `workingDirectory` 服务；每次调用读取 `deepseekAccount` 服务的账号令牌，并在有 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 的 `gameMcp` 服务时，把工具提供给连接的 agent。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
@@ -78,7 +78,7 @@ WASD Engine API 按 Google 为 Nano Banana 2.1 定的 API 价格，根据 Google
 <details>
 <summary>实现细节——点击展开</summary>
 
-每次调用向 `apiOrigin` 上的 `POST /v1/images/generate` 发送一个 JSON 对象：`prompt`、以 `{ mime_type, data }` 表示且文件为 base64 的 `images`、`aspect_ratio` 和 `size`；`x-dsh-auth-token` 中带有 `deepseekAccount.resolveToken` 为该 URL 发放的令牌，且从不跟随重定向。响应是图像文件（`image/png`、`image/jpeg` 或 `image/webp`），像素尺寸在 `x-image-width` 和 `x-image-height` 中；客户端最多读取 64 MiB。错误响应带有 API 的消息，客户端按状态码为 agent 改写措辞。sharp 在第一次需要读取或转换图像的调用时加载。
+每次调用向 `apiOrigin` 上的 `POST /v1/images/generate` 发送一个 JSON 对象：`prompt`、以 `{ mime_type, data }` 表示且文件为 base64 的 `images`、`aspect_ratio` 和 `size`；其 `x-dsh-auth-token` 请求头中带有 `deepseekAccount.resolveRequestCredential` 为该 URL 发放的令牌，且从不跟随重定向。响应是图像文件（`image/png`、`image/jpeg` 或 `image/webp`），像素尺寸在 `x-image-width` 和 `x-image-height` 中；客户端最多读取 64 MiB。错误响应带有 API 的消息，客户端按状态码为 agent 改写措辞。sharp 在第一次需要读取或转换图像的调用时加载。
 
 | 文件 | 作用 |
 |---|---|

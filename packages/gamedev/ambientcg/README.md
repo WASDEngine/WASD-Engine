@@ -34,7 +34,7 @@ The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasd
   name: '@deepseek-ai/dsh-ambientcg'
 ```
 
-The Game tools tabs of Settings › Built-in plugins and the Plugins page list the row with the ambientCG logo, and the Plugins page's switch turns it off with `- id: ambientcg` and `disabled: true` in the profile patch. Activation makes no request; a search reads the page it lists. The plugin needs the `tools` and `workingDirectory` services. With the `attachments` and `llm` services it shows preview images to a Session whose model accepts images, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tools to connected agents.
+The Plugins page's Game tools tab lists the row with the ambientCG logo, and its switch turns it off with `- id: ambientcg` and `disabled: true` in the profile patch. Activation makes no request; a search reads the page it lists. The plugin needs the `tools` and `workingDirectory` services. With the `attachments` and `llm` services it shows preview images to a Session whose model accepts images, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tools to connected agents.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -75,7 +75,7 @@ ambientCG's assets are CC0, so a game may use them, also commercially, without a
 <a id="plugin-icon"></a>
 ### Plugin icon
 
-The Game tools tabs of Settings › Built-in plugins and the Plugins page ([`ui-game-tools`](../ui-game-tools/README.md)) show the package's [`icon.svg`](icon.svg), which `package.json` names as `icon`: the sphere of the ambientCG logo, 32 units across in a 36 × 36 canvas. ambientCG publishes its logo as pictures only, and a plugin icon must be vector shapes, so the file draws the shapes of ambientCG's own vector icon, its pinned-tab icon, which holds the sphere in one color, and fills each with the color its tile has in the colored logo. The logo belongs to ambientCG and is not CC0 like its assets; ambientCG's [brand page](https://docs.ambientcg.com/brand/) allows it where a product references ambientCG and asks that the use imply no endorsement. WASD Engine is not affiliated with, made by, or endorsed by ambientCG.
+The Plugins page's Game tools tab ([`ui-game-tools`](../ui-game-tools/README.md)) shows the package's [`icon.svg`](icon.svg), which `package.json` names as `icon`: the sphere of the ambientCG logo, 32 units across in a 36 × 36 canvas. ambientCG publishes its logo as pictures only, and a plugin icon must be vector shapes, so the file draws the shapes of ambientCG's own vector icon, its pinned-tab icon, which holds the sphere in one color, and fills each with the color its tile has in the colored logo. The logo belongs to ambientCG and is not CC0 like its assets; ambientCG's [brand page](https://docs.ambientcg.com/brand/) allows it where a product references ambientCG and asks that the use imply no endorsement. WASD Engine is not affiliated with, made by, or endorsed by ambientCG.
 
 -----
 

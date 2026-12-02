@@ -437,7 +437,7 @@ export function useVersionedRead<Settled extends { readonly kind: string }>(
   const gone = resource.status === 'failed' && resource.failure?.code === 'workspace-file/not-found'
   const [attempt, setAttempt] = useState(0)
   const [load, setLoad] = useState<VersionedLoad<Settled>>({ kind: 'loading' })
-  const shown = useRef<{ readonly version: string; readonly attempt: number }>()
+  const shown = useRef<{ readonly version: string; readonly attempt: number } | undefined>(undefined)
   useEffect(() => {
     if (waiting || gone) return
     const known = shown.current

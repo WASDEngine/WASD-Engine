@@ -68,6 +68,7 @@ export function appToolStatus(title: string, status: McpManagedServerStatus | un
     case 'reconnecting':
       return { state: 'starting', message: `${title}'s tools appear once its MCP server has started.` }
     case 'waiting-credentials':
+    case 'waiting-authorization':
     case 'failed': {
       const lastError = 'lastError' in status ? status.lastError : undefined
       return { state: 'unavailable', message: `${title}'s MCP server is not running${lastError === undefined ? '' : `: ${lastError}`}.` }
@@ -175,7 +176,7 @@ export function offerAppTools(ctx: Context, serverName: string, identity: AppGam
   const prefix = `mcp__${serverName}__`
   const projects = new Map<string, string>()
   ctx.inject(['gameMcp', 'tools'], (inner) => {
-    const tools = (): GameMcpTool[] => inner.tools.definitions()
+    const tools = (): GameMcpTool[] => inner.tools.getAll()
       .filter(definition => definition.name.startsWith(prefix))
       .map(definition => ({
         name: `${identity.id}_${definition.name.slice(prefix.length)}`,

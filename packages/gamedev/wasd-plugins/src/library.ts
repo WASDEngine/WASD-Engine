@@ -849,7 +849,7 @@ export class GameLibrary {
   private async restore(aside: string, target: string): Promise<void> {
     try {
       await this.retrying(() => rename(aside, target))
-    } catch {
+    } catch (_stillHeld) {
       // Held by the system still: the game reports damaged files until it is installed again.
     }
   }
@@ -865,7 +865,7 @@ export class GameLibrary {
   private async discard(path: string): Promise<void> {
     try {
       await this.retrying(() => rm(path, { recursive: true, force: true }))
-    } catch {
+    } catch (_stillHeld) {
       // Held by the system still: the next start's sweep deletes it.
     }
   }

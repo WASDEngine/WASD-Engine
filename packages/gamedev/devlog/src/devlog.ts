@@ -399,7 +399,7 @@ async function moveExclusively(source: string, destination: string): Promise<boo
   }
   try {
     await rm(source)
-  } catch {
+  } catch (_sourceHeld) {
     // EBUSY or EPERM, such as for a file another program holds open: the source stays as a second copy, and the entry has its own.
   }
   return true

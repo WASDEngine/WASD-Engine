@@ -71,8 +71,8 @@ export default class DevlogService extends TypertRemoteService {
       return await ctx.workingDirectory.ensure(exec.agent, exec.signal)
     }))
     // The section speaks only to a step that has the tool, and of videos only while the step has godot_record too.
-    const text = ({ scope, toolSet }: AssembleContext): string => {
-      const has = (tool: string): boolean => ctx.tools.get(tool, scope, toolSet) !== undefined
+    const text = ({ scope }: AssembleContext): string => {
+      const has = (tool: string): boolean => ctx.tools.get(tool, scope) !== undefined
       return has(TOOL_NAME) ? sessionPrompt(has('godot_record')) : ''
     }
     ctx.inject(['systemPrompt'], (inner) => {

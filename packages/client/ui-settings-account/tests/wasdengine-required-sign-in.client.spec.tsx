@@ -7,10 +7,10 @@
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
 import type { AccountView, SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
-import { allowAllAccess, contextMenuHook, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, contextMenuHook, makeTranslate, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import { AccountMenu } from '../src/client/AccountMenu.tsx'
 import { AccountOnboarding } from '../src/client/AccountOnboarding.tsx'
 import type { AccountSectionInjected, AccountSnapshot } from '../src/client/AccountSection.tsx'
@@ -69,6 +69,8 @@ function onboardingProps(account: () => AccountSnapshot, signInRequired: boolean
     usePanelInfo: unused, useSessions: unused, useSessionStatus: unused,
     useSessionRetainInfo: unused, useResource: unused, useWorkspaces: unused,
     ...allowAllAccess,
+    ...responsiveHooks(),
+    ...themeHooks(),
     useContextMenu: contextMenuHook(),
   }
   return {
@@ -104,13 +106,12 @@ function menu(signInRequired: boolean | undefined) {
     ...signInRequired === undefined ? {} : { signInRequired },
     hooks: {
       account: { getSnapshot: () => account, subscribe: () => () => {} },
-      theme: { getSnapshot: () => theme, subscribe: () => () => {} },
     },
     hasRunningAccountTasks: vi.fn(async () => false), contactUs: vi.fn(), showLogin: vi.fn(), setOnboarding: vi.fn(),
     refreshAccount: vi.fn(async () => {}), avatarFailed: vi.fn(),
     start: vi.fn(async () => {}), cancel: vi.fn(async () => {}), signOut: vi.fn(async () => {}),
   }
-  const element = () => <AccountMenu renderSlot={() => null} {...({} as GlobalStandardProps)} {...operations} settingsOpen={false} wide
+  const element = () => <AccountMenu {...({} as GlobalStandardProps)} {...operations} settingsOpen={false} wide
     useAccount={select => select(account)} useTheme={select => select(theme)}
     openOnboarding={openOnboarding} openSettings={() => {}} t={t} />
   const view = render(element())

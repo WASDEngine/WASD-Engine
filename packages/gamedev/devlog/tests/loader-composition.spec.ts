@@ -24,7 +24,7 @@ import * as SessionStore from '@deepseek-ai/dsh-session'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import * as SessionProjection from '@deepseek-ai/dsh-session-projection'
 import * as SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as Tools from '@deepseek-ai/dsh-tools'
 import * as TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import * as WorkingDirectory from '@deepseek-ai/dsh-working-directory'
@@ -69,7 +69,7 @@ async function boot(work: string): Promise<Context> {
     ['@deepseek-ai/dsh-session-projection', SessionProjection],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', Tools],
-    ['@deepseek-ai/dsh-tool-executor-native', NativeToolExecutor],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
     ['@deepseek-ai/dsh-agent', AgentRegistry],
     ['@deepseek-ai/dsh-agent-loop', AgentLoop],
     ['@deepseek-ai/dsh-fs-local', LocalFileSystem],
@@ -86,7 +86,7 @@ async function boot(work: string): Promise<Context> {
     ...row('@deepseek-ai/dsh-session-projection'),
     ...row('@deepseek-ai/dsh-system-prompt'),
     ...row('@deepseek-ai/dsh-tools'),
-    ...row('@deepseek-ai/dsh-tool-executor-native'),
+    ...row('@deepseek-ai/dsh-tool-registry-native'),
     ...row('@deepseek-ai/dsh-agent'),
     ...row('@deepseek-ai/dsh-agent-loop', { agents: [] }),
     ...row('@deepseek-ai/dsh-fs-local', { cwd: work }),

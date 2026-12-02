@@ -7,10 +7,10 @@
  * Workspace.
  */
 import { useState } from 'react'
-import { IconAppsAddOutlineRegular, IconLoadingOutlineRegular, IconSearchOutlineRegular, Input, isMobileDevice, Modal, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconAppsAddOutlineRegular, IconLoadingOutlineRegular, IconSearchOutlineRegular, Input, isMobileDevice, Modal, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { GameAddonsProjectView, GameAddonView } from '../types.ts'
 import { CATEGORY_HEADINGS, CATEGORY_ORDER } from './categories.ts'
 import type { NS } from './locales.ts'

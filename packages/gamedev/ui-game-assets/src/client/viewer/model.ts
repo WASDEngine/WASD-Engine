@@ -655,7 +655,7 @@ export function describeModel(model: LoadedModel, format: string, bytes: number)
     for (const track of clip.tracks) {
       try {
         targets.add(PropertyBinding.parseTrackName(track.name).nodeName)
-      } catch {
+      } catch (_unparsedTrack) {
         // Error: a track name three.js cannot parse names no target to list.
       }
     }

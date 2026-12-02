@@ -84,10 +84,9 @@ describe('WasdengineRunningKeys', () => {
     const highlight = /highlight: \{ top: '(#\w+)', side: '(#\w+)', front: '(#\w+)', ink: '#\w+' \}/u.exec(brand)!.slice(1)
     const keys = block('.keys')
     expect(['top', 'side', 'front'].map(tone => declaration(keys, `--wasdengine-key-${tone}`))).toEqual(highlight)
-    expect(declaration(keys, '--wasdengine-key-ink')).toBe('#3A1E8C')
+    expect(declaration(keys, '--wasdengine-key-ink')).toBe('light-dark(#3A1E8C, #2A1566)')
     expect(declaration(keys, '--wasdengine-key-lit')).toBe('#FFFFFF')
     expect(declaration(block('.lit'), 'fill')).toBe('var(--wasdengine-key-lit)')
-    expect(declaration(block(':global(body[data-ds-dark-theme]) .keys'), '--wasdengine-key-ink')).toBe('#2A1566')
   })
 
   it('presses each cap through its translate alone, and only without a reduced-motion preference', () => {
@@ -135,9 +134,9 @@ describe('RunningStatus with the WASD Engine keys', () => {
     const { container } = render(<RunningStatus startTime={undefined} paused={false} t={t} />)
     expect(container.querySelector('[data-chat-running] > * > [data-wasdengine-running-keys]')).not.toBeNull()
     const tokens = (rules: string) => ['', '-shimmer'].map(suffix => declaration(rules, `--dsw-alias-label-deep-diving${suffix}`))
-    expect(tokens(block(':global([data-chat-running]):has(> * > .keys)'))).toEqual(['#7C4DFF', '#5838B7'])
-    const dark = tokens(block(':global(body[data-ds-dark-theme] [data-chat-running]):has(> * > .keys)'))
-    expect(dark).toEqual(['#A585FF', '#BFADFF'])
-    expect(dark[0]).toBe(/highlight: \{ top: '(#\w+)'/u.exec(brand)![1])
+    expect(tokens(block(':global([data-chat-running]):has(> * > .keys)')))
+      .toEqual(['light-dark(#7C4DFF, #A585FF)', 'light-dark(#5838B7, #BFADFF)'])
+    // The dark theme's text purple is the brand mark's W key top.
+    expect(/highlight: \{ top: '(#\w+)'/u.exec(brand)![1]).toBe('#A585FF')
   })
 })

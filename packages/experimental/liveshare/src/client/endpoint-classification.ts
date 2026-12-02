@@ -9,10 +9,13 @@
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/remote'
 import type { RemoteEndpoint } from '@deepseek-ai/dsh-api-remote-access/client'
+import type {} from '@deepseek-ai/dsh-client-hmr/remote'
+import type {} from '@deepseek-ai/dsh-client-ui-connectors/remote'
 import type {} from '@deepseek-ai/dsh-cua/remote'
 import type {} from '@deepseek-ai/dsh-experimental-api-speech-to-text/remote'
 import type {} from '@deepseek-ai/dsh-experimental-claude-code-mods/remote'
 import type {} from '@deepseek-ai/dsh-experimental-client-ui-cot-translation/remote'
+import type {} from '@deepseek-ai/dsh-read-aloud/remote'
 // WASDEngine fork: the Game tab's, the game MCP server's, WASD Engine Plugins', and the game add-ons' owner-only Remotes
 // (wasdengine/FORK.md).
 import type {} from '@deepseek-ai/dsh-devlog/remote'

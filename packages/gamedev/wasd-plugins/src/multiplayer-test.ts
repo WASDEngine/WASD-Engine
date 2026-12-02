@@ -196,12 +196,14 @@ export async function freePort(): Promise<number> {
 export function instanceStats(report: GodotInstanceReport): InstanceStats | undefined {
   const lines = `${report.stdout}\n${report.stderr}`.split(/\r?\n/u).filter(line => line.includes(STATS_PREFIX))
   for (const line of lines.reverse()) {
+    let value: unknown
     try {
-      const parsed = InstanceStats.safeParse(JSON.parse(line.slice(line.indexOf(STATS_PREFIX) + STATS_PREFIX.length)))
-      if (parsed.success) return parsed.data
-    } catch {
-      // A damaged line: an earlier one may still parse.
+      value = JSON.parse(line.slice(line.indexOf(STATS_PREFIX) + STATS_PREFIX.length))
+    } catch (_damagedLine) {
+      // SyntaxError: a damaged line fails the schema below, and an earlier one may still parse.
     }
+    const parsed = InstanceStats.safeParse(value)
+    if (parsed.success) return parsed.data
   }
   return undefined
 }

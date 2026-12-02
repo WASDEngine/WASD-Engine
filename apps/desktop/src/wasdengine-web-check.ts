@@ -702,7 +702,7 @@ export function runWebCheckMode(
     clearInterval(timers.watch)
     try {
       if (profile !== undefined) rmSync(profile, { recursive: true, force: true })
-    } catch {
+    } catch (_profileHeld) {
       // Windows refuses to delete files that a browser process still holds; the temporary folder keeps them.
     }
     app.exit(code)

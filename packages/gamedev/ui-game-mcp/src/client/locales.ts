@@ -1,5 +1,5 @@
 /** Copy of the setup for another agent, in the Desktop introduction and in Settings, owned by the locale dictionaries. */
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Locale namespace of the setup panel. */
 export const NS = 'gameMcp'
@@ -25,7 +25,7 @@ export const en = {
 /** Keys of the setup panel copy. */
 export type GameMcpUiKey = keyof typeof en
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The setup for another agent, in the Desktop introduction and in Settings. */
     gameMcp: GameMcpUiKey

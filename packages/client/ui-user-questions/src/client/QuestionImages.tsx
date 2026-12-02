@@ -1,4 +1,4 @@
-import { IconCloseFillRegular, IconWarningOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconCloseFillRegular, IconWarningOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { QuestionImage } from './question-images.ts'
 import css from './QuestionImages.module.css'
 

@@ -10,7 +10,7 @@ import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { useDisclosure } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/use-disclosure.ts'
 import { zh } from '@deepseek-ai/dsh-client-ui-conversation/src/client/locales.ts'
-import { MarkdownDelegateProvider } from '@deepseek-ai/dsh-client-ui-primitives'
+import { MarkdownDelegateProvider } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { ToolRow } from '../src/client/tool/components/ToolRow.tsx'
 import type { GenericToolCardProps } from '../src/client/tool/toolviews/GenericToolCard.tsx'
 

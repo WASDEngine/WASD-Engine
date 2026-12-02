@@ -87,15 +87,15 @@ function catalogAddons(ctx: Context): readonly ReviewAddon[] {
 }
 
 /**
- * The names of the tools the calling agent has, which the reviewer may name: as the call's agent and step see them, or,
- * for a connected agent's call, which has neither, as WASD Engine registers them, since the tools that connected agents
- * get are those of the same plugins.
+ * The names of the tools the calling agent has, which the reviewer may name: as the call's agent sees them, or, for a
+ * connected agent's call, which has none, as WASD Engine registers them, since the tools that connected agents get are
+ * those of the same plugins.
  * @param ctx - context with the tool registry.
  * @param exec - the call's execution.
  * @returns the tools' names.
  */
 function agentTools(ctx: Context, exec: ToolRunContext): string[] {
-  return ctx.tools.definitions(exec.agent, exec.toolSet).map(definition => definition.name)
+  return ctx.tools.getAll(exec.agent).map(definition => definition.name)
 }
 
 /**
@@ -135,9 +135,9 @@ export function apply(ctx: Context, config: Config): void {
       name: PROMPT_SECTION,
       // After the art references section, which also speaks of making art.
       order: inner.systemPrompt.getSectionOrder('TOOL_WEB_FETCH'),
-      text: ({ scope, toolSet }) => ctx.tools.get(TOOL_NAME, scope, toolSet) === undefined
+      text: ({ scope }) => ctx.tools.get(TOOL_NAME, scope) === undefined
         ? ''
-        : sessionPrompt(ctx.tools.get('godot_screenshot', scope, toolSet) !== undefined),
+        : sessionPrompt(ctx.tools.get('godot_screenshot', scope) !== undefined),
     })
   })
   // Agents connected through WASD Engine's MCP server get the same tool.

@@ -7,13 +7,32 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import type SystemPromptService from '@deepseek-ai/dsh-system-prompt'
-import { defineTool, type ResolvedToolSet } from '@deepseek-ai/dsh-tools'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import { MCP_WORDING } from '../src/mcp.ts'
 import { MCP_DESCRIPTION, MCP_INSTRUCTIONS, reviewerPrompt, sessionPrompt } from '../src/prompt.ts'
 import { graphicsReviewToolDefinition, SESSION_WORDING } from '../src/tools.ts'
 import { compose, type Composition } from './composition.ts'
 
 let current: Composition | undefined
+
+/**
+ * An agent scope that cannot see the named tools, as an agent of a Session whose plugins are off sees them.
+ * @param ctx - the composed Host context.
+ * @param deny - the tool names the scope hides.
+ * @returns the agent.
+ */
+async function restrictedAgent(ctx: Context, deny: string[]): Promise<Agent> {
+  const agent = { id: brandString<SessionId>('restricted') } as Agent
+  let scope!: Scope
+  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, agent) }, { inject: ['tools', 'systemPrompt'] }))
+  scope.ctx.tools.restrict({ deny })
+  return agent
+}
 
 afterEach(async () => {
   await current?.cleanup()
@@ -162,7 +181,7 @@ describe('the graphics review in the agents\' instructions', () => {
     expect(section).toBe(sessionPrompt(false))
   })
 
-  it('names the Godot captures while the Session has godot_screenshot, and says nothing in a step without graphics_review', async () => {
+  it('names the Godot captures while the Session has godot_screenshot, and says nothing to an agent without graphics_review', async () => {
     current = await compose()
     const section = async (context: Parameters<SystemPromptService['assemble']>[0] = {}): Promise<string> =>
       (await current!.ctx.systemPrompt.assemble(context)).sections.find(entry => entry.name === 'graphics-review')?.text ?? ''
@@ -171,8 +190,7 @@ describe('the graphics review in the agents\' instructions', () => {
       output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: () => Promise.resolve('done'),
     }))
     expect(await section()).toBe(sessionPrompt(true))
-    const noTools: ResolvedToolSet = { dispose: () => {}, view: () => new Map() }
-    expect(await section({ toolSet: noTools })).toBe('')
+    expect(await section({ scope: await restrictedAgent(current.ctx, ['graphics_review']) })).toBe('')
   })
 
   it('withdraws its tool, its section, and its provider from the game MCP server when unloaded', async () => {

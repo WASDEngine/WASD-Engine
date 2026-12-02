@@ -30,7 +30,7 @@ import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { dump, JSON_SCHEMA, load } from 'js-yaml'
-import { desktopBuildRecordFilename, desktopUpdateMetadataFilename } from './desktop-auto-update-environment.mjs'
+import { desktopBuildRecordFilename, desktopUpdateMetadataFilename } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import { desktopArtifactOutput, desktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { WASDENGINE_DESKTOP_BRAND as BRAND } from '../src/wasdengine-brand.ts'
 import { GITHUB_UPDATE_SERVICE, githubReleaseFileUrl, githubUpdateFeedUrl } from './wasdengine-update-service.mjs'

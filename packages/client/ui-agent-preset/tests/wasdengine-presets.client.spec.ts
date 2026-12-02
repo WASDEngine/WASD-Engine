@@ -61,7 +61,7 @@ it('treats gamedev and cordis, and no removed preset, as built-in', () => {
 })
 
 it('names Customize mode in the creation recommendations', () => {
-  const source = readFileSync(new URL('../../../experimental/client-ui-creation-recommendations/src/client/locales.ts', import.meta.url), 'utf8')
+  const source = readFileSync(new URL('../../ui-creation-recommendations/src/client/locales.ts', import.meta.url), 'utf8')
   for (const language of Object.keys(dictionaries) as (keyof typeof dictionaries)[]) {
     expect(source, language).not.toMatch(REMOVED_NAMES[language])
   }

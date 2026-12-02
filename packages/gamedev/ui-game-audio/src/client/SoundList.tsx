@@ -5,8 +5,8 @@
  */
 import clsx from 'clsx'
 import { memo, useCallback, useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
-import { IconChevronRightOutlineRegular, IconFolderCloseRegular } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { IconChevronRightOutlineRegular, IconFolderCloseRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { clockText } from './format.ts'
 import { AudioGlyph } from './icon.tsx'
 import type { NS } from './locales.ts'

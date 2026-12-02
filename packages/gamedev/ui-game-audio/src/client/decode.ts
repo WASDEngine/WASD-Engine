@@ -15,7 +15,7 @@ import {
   stereoImageSteps, type AudioFormat, type AudioSamples, type DecodePlan, type MeasureSteps, type RgbImage,
 } from '@deepseek-ai/dsh-game-audio/audio'
 import type { AudioLoop, AudioMeasurements, AudioMeasureRequest, AudioPicture } from '@deepseek-ai/dsh-game-audio/types'
-import { fileSizeText } from '@deepseek-ai/dsh-client-ui-primitives'
+import { fileSizeText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /** The cap that refused a sound: its length in seconds, or the memory its decoded samples take in bytes. */
 export type DecodeLimit = { readonly seconds: number } | { readonly bytes: number }

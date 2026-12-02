@@ -689,7 +689,7 @@ export function signalProcessGroup(child: ChildProcess, signal: NodeJS.Signals):
   /* v8 ignore stop */
   try {
     process.kill(-pid, signal)
-  } catch {
+  } catch (_groupGone) {
     // ESRCH: no process of the group is left to signal.
   }
 }

@@ -2,7 +2,7 @@
  * Copy of the Create devlog button and dialog, and the prompt that starts a devlog video's Session, owned by the locale
  * dictionaries. The prompt is in the user's language, which the Session's narration follows.
  */
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
+import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Locale namespace of the devlog's browser half. */
 export const NS = 'devlog'
@@ -47,7 +47,7 @@ export const en = {
 /** Keys of the devlog's browser copy. */
 export type DevlogUiKey = keyof typeof en
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** The Create devlog button and dialog. */
     devlog: DevlogUiKey

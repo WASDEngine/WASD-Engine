@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
-import { MarkdownDelegateProvider, WebBlock } from '../src/index.ts'
+import { MarkdownDelegateProvider, WebBlock } from '../src/client/index.ts'
 import { webBlockLabels } from './labels.client.ts'
 
 afterEach(cleanup)

@@ -1,6 +1,6 @@
 /** Package-local game controller glyph of the Game tab, its guide entry, and the Godot tool cards. */
 import type { ReactNode } from 'react'
-import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /**
  * Draw a game controller outline in the surrounding text color.

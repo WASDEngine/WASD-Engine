@@ -136,7 +136,7 @@ export function isAlive(pid: number): boolean {
 export function killQuietly(pid: number): void {
   try {
     process.kill(pid, 'SIGKILL')
-  } catch {
+  } catch (_alreadyExited) {
     // ESRCH: the process already exited.
   }
 }

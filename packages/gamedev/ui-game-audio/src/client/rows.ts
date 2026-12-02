@@ -4,7 +4,7 @@
  * path matches, best first.
  */
 import { audioCategoryOf, type AudioCategory, type AudioProbe } from '@deepseek-ai/dsh-game-audio/audio'
-import { rankByName } from '@deepseek-ai/dsh-client-ui-primitives'
+import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import type { SoundEntry, SoundScan } from './scan.ts'
 import type { ProbeEntry, ViewState } from './source.ts'
 
@@ -51,7 +51,7 @@ export function shownSounds(items: readonly SoundItem[], view: Pick<ViewState, '
   const ofKind = view.filter === 'all' ? items : items.filter(item => item.kind === view.filter)
   const query = view.query.trim()
   if (query === '') return ofKind
-  return rankByName(ofKind.map(item => ({ name: item.entry.name, label: item.entry.path, item })), query).map(match => match.item)
+  return new TextSearchIndex(ofKind, item => ({ fuzzy: [item.entry.name], substring: [item.entry.path] })).search(query)
 }
 
 /**

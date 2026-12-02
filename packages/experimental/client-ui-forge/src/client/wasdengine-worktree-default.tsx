@@ -11,12 +11,13 @@ import { useEffect } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
-import type { GlobalStandardProps, HostObservable, InjectFace } from '@deepseek-ai/dsh-client-ui-slots'
+import type { GlobalStandardProps, HostObservable, InjectFace } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ForgePanelState } from '../types.ts'
 import type { PanelSnapshot } from './source.ts'
+import type { WorktreeToggleInjected } from './WorktreeToggle.tsx'
 
 /** Business face of the renderless New Session occupant. */
 export interface WorktreeDefaultInjected {
@@ -100,7 +101,7 @@ export function sharesProject(workspaces: WorkspaceSnapshot, sessions: SessionLi
  */
 export function registerWorktreeDefault(
   ctx: Context,
-  worktree: (sessionId: SessionId) => { readonly hooks: WorktreeDefaultInjected['hooks']; readonly request: WorktreeDefaultInjected['request'] },
+  worktree: (sessionId: SessionId) => Pick<WorktreeToggleInjected, 'hooks' | 'request'>,
 ): void {
   const claimed = new Set<SessionId>()
   ctx.effect(() => () => { claimed.clear() }, 'forge-panel: worktree default claims')
@@ -112,7 +113,8 @@ export function registerWorktreeDefault(
       return {
         hooks: face.hooks,
         sessionId,
-        request: face.request,
+        // A generated branch name, as New worktree requests one before the user names it.
+        request: async from => await face.request(from, null) === 'accepted',
         claim: () => {
           if (claimed.has(sessionId)) return false
           claimed.add(sessionId)
