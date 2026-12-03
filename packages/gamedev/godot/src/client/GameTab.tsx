@@ -81,6 +81,12 @@ export interface GameTabInjected {
    * @returns the release.
    */
   readonly captureKeyboard: () => () => void
+  /**
+   * The modifier of Godot's Command-or-Control shortcuts, such as Paste, that the game view sends for the page's copy,
+   * cut, and paste commands: `meta` when this computer is a Mac, `ctrl` otherwise. The Desktop app runs the game on
+   * this computer.
+   */
+  readonly commandModifier: 'meta' | 'ctrl'
 }
 
 /** Full props of the Game tab body. */
@@ -121,7 +127,8 @@ const EMPTY_SIZE: PixelSize = { width: 0, height: 0 }
  * @returns the tab body.
  */
 export function GameTab({
-  useTabInfo, useGame, reconnect, play, stop, control, install, input, openFrames, showLayer, holdView, captureKeyboard, t,
+  useTabInfo, useGame, reconnect, play, stop, control, install, input, openFrames, showLayer, holdView, captureKeyboard,
+  commandModifier, t,
 }: GameTabProps): ReactNode {
   const { tab } = useTabInfo()
   const snapshot = useGame(value => value)
@@ -190,7 +197,7 @@ export function GameTab({
       )}
       <div className={css.stage}>
         <Viewport run={run} visible={tab.visible} connected={!snapshot.disconnected} input={input} openFrames={openFrames}
-          showLayer={showLayer} holdView={holdView} captureKeyboard={captureKeyboard} t={t} />
+          showLayer={showLayer} holdView={holdView} captureKeyboard={captureKeyboard} commandModifier={commandModifier} t={t} />
         <StageMessage state={state} t={t} />
       </div>
       <LogDrawer run={run} logs={state.logs} open={logsOpen} onToggle={() => { setLogsOpen(open => !open) }} t={t} />
@@ -335,7 +342,7 @@ function inputTarget(run: GodotRunView | null, drawn: PixelSize | undefined): Ga
 }
 
 /* oxlint-disable typescript/no-non-null-assertion -- React sets the element refs before these effects run. */
-function Viewport({ run, visible, connected, input, openFrames, showLayer, holdView, captureKeyboard, t }: {
+function Viewport({ run, visible, connected, input, openFrames, showLayer, holdView, captureKeyboard, commandModifier, t }: {
   readonly run: GodotRunView | null
   readonly visible: boolean
   /** Whether the follow stream delivers; a stopped stream leaves the run's last reported phase, which may be outdated. */
@@ -345,6 +352,7 @@ function Viewport({ run, visible, connected, input, openFrames, showLayer, holdV
   readonly showLayer: GameTabInjected['showLayer']
   readonly holdView: GameTabInjected['holdView']
   readonly captureKeyboard: GameTabInjected['captureKeyboard']
+  readonly commandModifier: GameTabInjected['commandModifier']
   readonly t: Translate
 }): ReactNode {
   const host = useRef<HTMLDivElement>(null)
@@ -430,8 +438,9 @@ function Viewport({ run, visible, connected, input, openFrames, showLayer, holdV
       send: events => input(streaming, events),
       schedule: nextFrame,
       captureKeyboard,
+      commandModifier,
     })
-  }, [streaming, input, captureKeyboard])
+  }, [streaming, input, captureKeyboard, commandModifier])
 
   useEffect(() => {
     if (streaming !== undefined) followMouseMode(host.current!, canvas.current!, mouseMode ?? 0)

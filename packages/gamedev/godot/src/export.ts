@@ -4,7 +4,9 @@
  * The Web export (`WASD Engine Web`) fills the folder with `index.html`, the engine (`index.js`, `index.wasm`), the
  * game's pack (`index.pck`), the audio worklets, the splash image (`index.png`), and the icons. The preset uses the
  * single-threaded Web template and no GDExtensions, so the build needs no cross-origin isolation and plays in any page
- * that frames it.
+ * that frames it. The page's head carries the clipboard script ({@link WEB_CLIPBOARD_HEAD_INCLUDE}), with which the
+ * paste shortcut, the browser's Paste command, and copies reach the game's text fields; desktop builds read and write
+ * the system clipboard themselves.
  *
  * Godot shows Godot's logo as the boot splash of a project that names no image of its own; every export of a game shows
  * WASD Engine's logo there instead, unless the project turns the image off ({@link wasdSplash}). Godot's Web runtime
@@ -70,6 +72,7 @@ import { consoleLines, describeEditorStall, describeExit, formatSeconds, lastLin
 import { FAILURE_OUTPUT_LINES } from './run.ts'
 import { parseProjectSettings } from './project.ts'
 import { launcherArgv, type ResolvedGodotRuntime } from './runtime.ts'
+import { WEB_CLIPBOARD_HEAD_INCLUDE } from './web-clipboard.ts'
 import type {
   GodotDesktopExport, GodotDesktopPlatform, GodotMobileExport, GodotMobilePlatform, GodotServerExport, GodotWebExport,
 } from './types.ts'
@@ -536,7 +539,7 @@ export function withWebPreset(original: string | undefined, template: string): s
     'vram_texture_compression/for_mobile=false',
     'html/export_icon=true',
     'html/custom_html_shell=""',
-    'html/head_include=""',
+    `html/head_include=${quote(WEB_CLIPBOARD_HEAD_INCLUDE)}`,
     'html/canvas_resize_policy=2',
     'html/focus_canvas_on_start=true',
     'html/experimental_virtual_keyboard=false',

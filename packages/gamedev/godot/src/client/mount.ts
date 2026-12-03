@@ -162,6 +162,7 @@ function registerUi(ctx: Context): void {
         return () => { void stream.dispose() }
       },
       captureKeyboard,
+      commandModifier: ctx.shortcuts.platform === 'macos' ? 'meta' : 'ctrl',
     }
   }
 

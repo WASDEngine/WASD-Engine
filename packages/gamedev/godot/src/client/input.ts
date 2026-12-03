@@ -287,6 +287,11 @@ export interface GameInputOptions {
    * @returns the release, called once when `element` loses focus or the binding ends.
    */
   readonly captureKeyboard: () => () => void
+  /**
+   * The modifier of Godot's Command-or-Control shortcuts, such as Copy and Paste, on the computer the game runs on:
+   * `meta` on macOS, `ctrl` on other systems.
+   */
+  readonly commandModifier: 'meta' | 'ctrl'
 }
 
 /**
@@ -323,8 +328,13 @@ function releases(state: ModifierState): boolean {
  * game receives an Escape press and release with the Ctrl and Alt modifiers
  * that the view holds, while held Shift alone removes focus from `element`
  * and held Meta sends nothing. Losing focus releases every held key and
- * button and the lock.
- * @param options - elements, game geometry, the batch sender, and the keyboard capture.
+ * button and the lock. While `element` has focus, the page's copy, cut, and
+ * paste commands, such as the application menu's, which takes the Meta chords
+ * on macOS, reach the game as a press and release of C, X, or V with
+ * `commandModifier`, so the game copies, cuts, and pastes through the clipboard
+ * of the computer it runs on; the page itself pastes nothing. A command that
+ * follows its key's own press, which the game received, sends nothing more.
+ * @param options - elements, game geometry, the batch sender, the keyboard capture, and the clipboard chords' modifier.
  * @returns a disposer that releases held keys, buttons, and the keyboard, sends what is queued, and detaches every listener.
  */
 export function bindGameInput(options: GameInputOptions): () => void {
@@ -500,6 +510,18 @@ export function bindGameInput(options: GameInputOptions): () => void {
     queue.push({ kind: 'mouse_button', button: step.button, pressed: false, ...at })
   }
   const menu = (event: MouseEvent): void => { event.preventDefault() }
+  const clipboardCommand = (key: 'C' | 'X' | 'V') => (event: ClipboardEvent): void => {
+    if (!focused()) return
+    // Copy and cut keep the page's own default action, which writes nothing without a selection; the game's write follows.
+    if (key === 'V') event.preventDefault()
+    if (keys.has(`Key${key}`)) return
+    const chord = options.commandModifier === 'meta' ? { meta: true } : { ctrl: true }
+    queue.push({ kind: 'key', key, pressed: true, ...chord })
+    queue.push({ kind: 'key', key, pressed: false, ...chord })
+  }
+  const copy = clipboardCommand('C')
+  const cut = clipboardCommand('X')
+  const paste = clipboardCommand('V')
 
   element.addEventListener('keydown', keydown)
   element.addEventListener('keyup', keyup)
@@ -511,6 +533,9 @@ export function bindGameInput(options: GameInputOptions): () => void {
   element.addEventListener('blur', blur)
   window.addEventListener('blur', windowBlur)
   document.addEventListener('pointerlockchange', lockChange)
+  document.addEventListener('copy', copy)
+  document.addEventListener('cut', cut)
+  document.addEventListener('paste', paste)
   if (focused()) capture()
   return () => {
     dropEscape()
@@ -527,6 +552,9 @@ export function bindGameInput(options: GameInputOptions): () => void {
     element.removeEventListener('blur', blur)
     window.removeEventListener('blur', windowBlur)
     document.removeEventListener('pointerlockchange', lockChange)
+    document.removeEventListener('copy', copy)
+    document.removeEventListener('cut', cut)
+    document.removeEventListener('paste', paste)
     if (locked()) document.exitPointerLock()
   }
 }

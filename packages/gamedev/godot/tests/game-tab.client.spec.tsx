@@ -70,7 +70,10 @@ function state(overrides: Partial<GameState> = {}): GameState {
   return { run: null, runtime: READY, logs: [], cursor: 0, ...overrides }
 }
 
-function tab(initial: GameSnapshot, options: { visible?: boolean; showLayer?: GameTabProps['showLayer'] } = {}) {
+function tab(
+  initial: GameSnapshot,
+  options: { visible?: boolean; showLayer?: GameTabProps['showLayer']; commandModifier?: GameTabProps['commandModifier'] } = {},
+) {
   const game = createSnapshotStore<GameSnapshot>(initial)
   const visibility = createSnapshotStore<boolean>(options.visible ?? true)
   const useVisibility = bindSnapshotSelector(visibility)
@@ -89,6 +92,7 @@ function tab(initial: GameSnapshot, options: { visible?: boolean; showLayer?: Ga
     useTabInfo: () => tabInfo(useVisibility(current => current)),
     useGame: bindSnapshotSelector(game),
     reconnect, play, stop, control, install, input, openFrames, holdView, captureKeyboard, t,
+    commandModifier: options.commandModifier ?? 'meta',
     ...options.showLayer === undefined ? {} : { showLayer: options.showLayer },
   }
   const view = render(<GameTab {...props} />)
@@ -407,6 +411,20 @@ describe('GameTab game view', () => {
     await vi.waitFor(() => { expect(h.input).toHaveBeenLastCalledWith('r1', [{ kind: 'key', key: 'Space', pressed: false }]) })
     expect(h.releaseKeyboard).toHaveBeenCalledOnce()
     expect(screen.getByText(en['viewport.hint'])).toBeTruthy()
+  })
+
+  it.each(['meta', 'ctrl'] as const)('sends a paste in the focused view to the run as the %s chord of V', async (commandModifier) => {
+    const h = tab(live(state({ run: run('r1', { width: 1280, height: 720 }) })), { commandModifier })
+    const view = viewport()
+    act(() => { view.focus() })
+    const paste = new Event('paste', { bubbles: true, cancelable: true })
+    view.dispatchEvent(paste)
+    expect(paste.defaultPrevented).toBe(true)
+    await vi.waitFor(() => {
+      expect(h.input).toHaveBeenCalledWith('r1', [
+        { kind: 'key', key: 'V', pressed: true, [commandModifier]: true }, { kind: 'key', key: 'V', pressed: false, [commandModifier]: true },
+      ])
+    })
   })
 
   it('tells how to release the keyboard and gives it back on Shift+Escape', () => {

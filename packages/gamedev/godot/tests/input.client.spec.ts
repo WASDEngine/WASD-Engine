@@ -303,7 +303,9 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function harness(options: { focused?: boolean; send?: (events: GodotInputEvent[]) => Promise<void> } = {}): Harness {
+function harness(
+  options: { focused?: boolean; send?: (events: GodotInputEvent[]) => Promise<void>; commandModifier?: 'meta' | 'ctrl' } = {},
+): Harness {
   const element = document.createElement('div')
   element.tabIndex = 0
   const canvas = document.createElement('canvas')
@@ -328,6 +330,7 @@ function harness(options: { focused?: boolean; send?: (events: GodotInputEvent[]
       return () => { flushes.splice(flushes.indexOf(callback), 1) }
     },
     captureKeyboard,
+    commandModifier: options.commandModifier ?? 'meta',
   })
   return {
     element, canvas, flushes, dispose, captureKeyboard, releaseKeyboard,
@@ -340,6 +343,13 @@ function harness(options: { focused?: boolean; send?: (events: GodotInputEvent[]
 
 function keyboard(target: EventTarget, type: 'keydown' | 'keyup', init: KeyboardEventInit): KeyboardEvent {
   const event = new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init })
+  target.dispatchEvent(event)
+  return event
+}
+
+/** Fire the event of a clipboard command, as the application menu's Copy, Cut, or Paste does. */
+function clipboardCommand(target: EventTarget, type: 'copy' | 'cut' | 'paste'): Event {
+  const event = new Event(type, { bubbles: true, cancelable: true })
   target.dispatchEvent(event)
   return event
 }
@@ -401,6 +411,31 @@ describe('bindGameInput keyboard', () => {
       { kind: 'key', key: 'D', pressed: true, unicode: 100 },
     ])
     h.dispose()
+  })
+
+  it('sends the page\'s copy, cut, and paste commands as Command-or-Control chords while the view has focus', () => {
+    const h = harness({ focused: true })
+    const commands = (['copy', 'cut', 'paste'] as const).map(type => clipboardCommand(document.body, type))
+    expect(commands.map(event => event.defaultPrevented)).toEqual([false, false, true])
+    h.flush()
+    expect(h.sent()).toEqual(['C', 'X', 'V'].flatMap(name => [{ ...key(name), meta: true }, { ...key(name, false), meta: true }]))
+    h.dispose()
+  })
+
+  it('sends Ctrl chords where the game\'s system takes them, and no command without focus or after its own key', () => {
+    const h = harness({ commandModifier: 'ctrl' })
+    expect(clipboardCommand(h.element, 'paste').defaultPrevented).toBe(false)
+    h.element.focus()
+    keyboard(h.element, 'keydown', { code: 'KeyV', key: 'v', ctrlKey: true })
+    expect(clipboardCommand(h.element, 'paste').defaultPrevented).toBe(true)
+    keyboard(h.element, 'keyup', { code: 'KeyV', key: 'v', ctrlKey: true })
+    clipboardCommand(h.element, 'paste')
+    h.flush()
+    const chord = [{ ...key('V'), ctrl: true }, { ...key('V', false), ctrl: true }]
+    expect(h.sent()).toEqual([...chord, ...chord])
+    h.dispose()
+    expect(clipboardCommand(h.element, 'paste').defaultPrevented).toBe(false)
+    expect(h.sent()).toHaveLength(4)
   })
 
   it('releases every held key and button at once when the view or the window loses focus', async () => {

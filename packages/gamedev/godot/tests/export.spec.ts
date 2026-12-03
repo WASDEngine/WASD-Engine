@@ -15,6 +15,7 @@ import {
 import { storedAppIdentifier, withAppIdentifier, type AppIdentifierPlatform } from '../src/identifiers.ts'
 import { IOS_SPLASH_SETTING_WARNING, UNSET_TEAM_ID } from '../src/ios.ts'
 import type { GodotDesktopPlatform } from '../src/types.ts'
+import { WEB_CLIPBOARD_HEAD_INCLUDE } from '../src/web-clipboard.ts'
 import { compose } from './composition.ts'
 import {
   configureFake, fakeLog, scratch, subprocessFixture, until, writeProject, type FakeGodotConfig, type Scratch, type SubprocessFixture,
@@ -108,9 +109,12 @@ describe('withWebPreset', () => {
     expect(text.match(/\[preset\.\d+\]/gu)).toEqual(['[preset.0]', '[preset.1]'])
   })
 
-  it('writes the preset alone for a project without presets, with nothing added to the page head', () => {
-    expect(withWebPreset(undefined, '/t.zip')).toMatch(/^\[preset\.0\]\n\nname="WASD Engine Web"/u)
-    expect(withWebPreset(undefined, '/t.zip')).toContain('html/head_include=""')
+  it('writes the preset alone for a project without presets, with the clipboard script as the page head\'s one addition', () => {
+    const text = withWebPreset(undefined, '/t.zip')
+    expect(text).toMatch(/^\[preset\.0\]\n\nname="WASD Engine Web"/u)
+    expect(text.split('\n').filter(line => line.startsWith('html/head_include='))).toEqual([
+      `html/head_include="${WEB_CLIPBOARD_HEAD_INCLUDE}"`,
+    ])
   })
 })
 
@@ -405,9 +409,9 @@ posix('exportWeb', () => {
     const hidden = await prepare({ export: { files: BUILD } }, dir => setApplication(dir, 'boot_splash/show_image=false'))
     await hidden.run()
     expect(await readFile(join(hidden.outputDir, WEB_SPLASH_FILE), 'utf8')).toBe('png')
-    // The page carries nothing of its own about the splash, and the Web export leaves the project's files alone.
+    // The page's head carries the clipboard script and nothing about the splash, and the export leaves the project's files alone.
     const presets = (await fakeLog(plain.project)).find(entry => entry.preset !== undefined) as ExportEntry
-    expect(presets.presets).toContain('html/head_include=""')
+    expect(presets.presets).toContain(`html/head_include="${WEB_CLIPBOARD_HEAD_INCLUDE}"`)
     expect(presets.splashBytes).toBeNull()
     expect(await exists(splashFile(plain.project))).toBe(false)
   })
