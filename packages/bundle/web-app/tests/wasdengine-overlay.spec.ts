@@ -107,7 +107,7 @@ const WASD_PLUGINS = { id: 'wasd-plugins', name: '@deepseek-ai/dsh-wasd-plugins'
 const AGENT_FEEDBACK = { id: 'agent-feedback', name: '@deepseek-ai/dsh-agent-feedback' } as const
 
 /** Bundled skills shipped under `wasdengine/skills`. */
-const SKILLS = ['devlog-video', 'game-design-doc', 'game-look', 'godot-project', 'godot-web', 'multiplayer'] as const
+const SKILLS = ['devlog-video', 'game-design-doc', 'game-look', 'game-ui', 'godot-project', 'godot-web', 'multiplayer'] as const
 
 /**
  * The bundled skill root inside the macOS app installed in `/Applications`. A `skill` tool result names the skill's
@@ -462,8 +462,10 @@ describe('WASDEngine overlay', () => {
       if (id === GAME_ADDONS) {
         expect(Object.keys(configOf(entry)), `${id} config keys`).toEqual(['catalogDir', 'dataRoot', 'blenderStore', 'guides'])
         expect(expression(configOf(entry).catalogDir, `${id}.catalogDir`), `${id}.catalogDir`).toMatch(/resolve\('@deepseek-ai\/dsh-web-app\/package\.json'\)\), 'wasdengine', 'addons'\)$/u)
-        // Connected agents, which have no skills, read the bundled game-look skill through the guide action.
-        expect(expression(configOf(entry).guides, `${id}.guides`), `${id}.guides`).toMatch(/^\[.*resolve\('@deepseek-ai\/dsh-web-app\/package\.json'\)\), 'wasdengine', 'skills', 'game-look', 'SKILL\.md'\)\]$/u)
+        // Connected agents, which have no skills, read the bundled game-look and game-ui skills through the guide action.
+        expect(expression(configOf(entry).guides, `${id}.guides`), `${id}.guides`).toMatch(/^\['game-look', 'game-ui'\]\.map\(name => .*resolve\('@deepseek-ai\/dsh-web-app\/package\.json'\)\), 'wasdengine', 'skills', name, 'SKILL\.md'\)\)$/u)
+        const served: unknown = evaluate({ baseUrl: pathToFileURL(webAppDir).href }, expression(configOf(entry).guides, `${id}.guides`))
+        expect(served).toEqual(['game-look', 'game-ui'].map(name => join(webAppDir, 'wasdengine', 'skills', name, 'SKILL.md')))
         expect(expression(configOf(entry).blenderStore, `${id}.blenderStore`), `${id}.blenderStore`).toBe(store)
       } else if (id === 'blender') {
         expect(Object.keys(configOf(entry)), `${id} config keys`).toEqual(['dataRoot', 'addonStore'])
@@ -821,7 +823,7 @@ describe('gamedev preset', () => {
     expect(String(configOf(gameRow('persona')).prefix)).toContain('list every one with todo_write before you start')
   })
 
-  it('ends the first prompt for a new game with the four lines of guidance, from a row right after the clock context', () => {
+  it('ends the first prompt for a new game with the five lines of guidance, from a row right after the clock context', () => {
     const ids = gameRows.map(entry => entry.id)
     expect(ids.indexOf('new-game-guidance')).toBe(ids.indexOf('time-context') + 1)
     expect(gameRow('new-game-guidance').name).toBe('@deepseek-ai/dsh-new-game-guidance')
@@ -831,6 +833,7 @@ describe('gamedev preset', () => {
         '* Put your effort into making what\'s on screen look, move and sound great',
         '* People and humanoid figures should look and move like real people, with fitting animations',
         '* The environment should be believable, textured, with lighting that sells the mood',
+        '* Menus and the HUD should look designed, in one style, with a title screen, a pause menu, and no text cut off or overlapping',
         '* Work autonomously without asking me questions. Run and play the demo yourself and fix anything that looks or plays wrong before you finish',
       ].join('\n'),
     })
@@ -984,6 +987,47 @@ describe('gamedev preset', () => {
     // The two skills an agent loads for every Godot game send it here.
     expect(readFileSync(join(webAppDir, 'wasdengine', 'skills', 'godot-project', 'SKILL.md'), 'utf8')).toContain('for a 3D game\'s look, load `game-look` first')
     expect(readFileSync(join(webAppDir, 'wasdengine', 'skills', 'godot-web', 'SKILL.md'), 'utf8')).toContain('`game-look` has the order in which to build a 3D game\'s look')
+  })
+
+  it('has game-ui name the screens and the HUD of a finished game, build them with the shipped wasd-ui add-on\'s own calls, and end with checks', async () => {
+    const path = join(webAppDir, 'wasdengine', 'skills', 'game-ui', 'SKILL.md')
+    const text = readFileSync(path, 'utf8')
+    // Connected agents read it through the game_addons guide action, so it names no skill and no tool by a Session's name.
+    expect(text).not.toMatch(/the skill named|`(?:game-design-doc|game-look|godot-project|godot-web|multiplayer)`|mcp__/u)
+    expect([...(await loadGuides([path], await loadCatalog(join(webAppDir, 'wasdengine', 'addons')))).keys()]).toEqual(['game-ui'])
+    const sections = [
+      '## 1. Decide it before any screen', '## 2. The screens a finished game has', '## 3. The HUD', '## 4. Menus of the game\'s own',
+      '## 5. One size for every window', '## Check', '## When it looks wrong',
+    ]
+    let at = 0
+    for (const section of sections) {
+      const next = text.indexOf(section, at)
+      expect(next, section).toBeGreaterThan(at)
+      at = next
+    }
+    // An add-on that the catalog no longer ships would send the agent to an installation that fails.
+    const named = [...new Set([...text.matchAll(/`([a-z0-9]+(?:-[a-z0-9]+)+)`/gu)].map(match => match[1] ?? ''))]
+    expect(named.toSorted()).toEqual(['controller-icons', 'maaacks-menus-template', 'wasd-loading', 'wasd-ui'])
+    for (const id of named) expect(existsSync(join(webAppDir, 'wasdengine', 'addons', id, 'addon.json')), `${id} in the catalog`).toBe(true)
+    // Each call it names is a function of the add-on's autoload, and each look one of the add-on's.
+    const addon = join(webAppDir, 'wasdengine', 'addons', 'wasd-ui', 'addon')
+    const autoload = readFileSync(join(addon, 'ui.gd'), 'utf8')
+    const calls = [...new Set([...text.matchAll(/`(?:WasdUi\.)?([a-z_]+)\(/gu)].map(match => match[1] ?? ''))]
+    expect(calls.length).toBeGreaterThan(15)
+    for (const call of calls) expect(autoload, `WasdUi.${call}()`).toMatch(new RegExp(`^func ${call}\\(`, 'mu'))
+    // And each call on a panel that it names is a function of the add-on's panel.
+    const panel = readFileSync(join(addon, 'panel.gd'), 'utf8')
+    const rows = [...new Set([...text.matchAll(/`panel\.([a-z_]+)\(/gu)].map(match => match[1] ?? ''))]
+    expect(rows).toEqual(['item'])
+    for (const row of rows) expect(panel, `WasdPanel.${row}()`).toMatch(new RegExp(`^func ${row}\\(`, 'mu'))
+    const looks = readFileSync(join(addon, 'ui_looks.gd'), 'utf8')
+    for (const look of ['clean', 'light', 'fantasy', 'scifi', 'playful', 'pixel']) {
+      expect(text).toContain(`\`${look}\``)
+      expect(looks, `the look ${look}`).toContain(`"${look}"`)
+    }
+    // The skill an agent loads for every Godot game and the one for a 3D game's look send it here.
+    expect(readFileSync(join(webAppDir, 'wasdengine', 'skills', 'godot-project', 'SKILL.md'), 'utf8')).toContain('and for any menu or HUD, `game-ui`.')
+    expect(readFileSync(join(webAppDir, 'wasdengine', 'skills', 'game-look', 'SKILL.md'), 'utf8')).toContain('`game-ui` has what to show and where')
   })
 
   it('has godot-project export for the Web, Windows, macOS, Android, and iOS with the built-in Godot before the editor command line', () => {

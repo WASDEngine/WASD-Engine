@@ -19,7 +19,13 @@ var _mark := 0.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fit()
+	if not get_parent() is Container:
+		# By itself it covers what it is in, so that its middle is the screen's.
+		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var kit := WasdUiKit.of(self)
+	if kit != null:
+		kit.look_changed.connect(_fit)
 
 
 ## Shows the mark of a shot that landed; `strong` for a kill or a critical hit.
@@ -35,8 +41,8 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	var kit := get_node_or_null(^"/root/WasdUi")
-	var scale: float = kit.call(&"get_ui_scale") if kit != null and kit.has_method(&"get_ui_scale") else 1.0
+	var kit := WasdUiKit.of(self)
+	var scale := kit.get_ui_scale() if kit != null else 1.0
 	var middle := (size * 0.5).floor()
 	var thick := maxf(roundf(2.0 * scale), 1.0)
 	var dark := Color(0, 0, 0, color.a * 0.5)
@@ -57,6 +63,14 @@ func _draw() -> void:
 		for way: Vector2 in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
 			var along := way.normalized()
 			draw_line(middle + along * (open + 2.0 * scale), middle + along * (open + (arm + 2.0) * scale), tone, thick + 1.0)
+
+
+## Takes the room that the crosshair needs in a container, at the scale that is on.
+func _fit() -> void:
+	var kit := WasdUiKit.of(self)
+	var scale := kit.get_ui_scale() if kit != null else 1.0
+	custom_minimum_size = Vector2.ONE * roundf((gap + arm + 4.0) * 2.0 * scale)
+	queue_redraw()
 
 
 func _set_shape(to: Shape) -> void:

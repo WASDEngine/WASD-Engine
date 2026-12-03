@@ -60,7 +60,7 @@ Every hit, shot, landing, pickup, and death answers at once, in three ways: an e
 
 ## 8. Interface
 
-`wasd-ui` with the row's look and the palette's accent (`WasdUi.look`, `WasdUi.accent`), and a typeface of the game's own in `WasdUi.font`: the strongest single change. `wasd-loading` changes scenes behind a loading screen and compiles shaders before the player sees them stall. `controller-icons` shows the button to press for the device in the player's hands.
+`wasd-ui` with the row's look and the palette's accent (`WasdUi.look`, `WasdUi.accent`) builds the HUD and the title, pause, settings, and end screens in that look's own typefaces and icons; `game-ui` has what to show and where. `wasd-loading` changes scenes behind a loading screen and compiles shaders before the player sees them stall. `controller-icons` shows the button to press for the device in the player's hands.
 
 ## 9. One screen look, last: `wasd-post`
 

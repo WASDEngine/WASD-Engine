@@ -39,6 +39,7 @@ WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengi
       * Put your effort into making what's on screen look, move and sound great
       * People and humanoid figures should look and move like real people, with fitting animations
       * The environment should be believable, textured, with lighting that sells the mood
+      * Menus and the HUD should look designed, in one style, with a title screen, a pause menu, and no text cut off or overlapping
       * Run and play the demo yourself and fix anything that looks or plays wrong before you finish
 ```
 

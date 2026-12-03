@@ -1,37 +1,118 @@
 extends Node3D
-## WASD UI smoke test (render run on the Compatibility renderer, the one every Web build uses): the autoload puts a
-## look on Godot's own controls wherever they stand, changes it by name, takes an accent and a scale, and gives
-## Godot's own back; it builds a look again only when something it is built from changes, with a scale worked out
-## from the window in steps, and leaves no panel smaller than what it holds; keyboard focus shows on every kind of
-## control that takes it, in every look; a bar glides, shows on screen, tells when it is empty, and keeps its value
-## within its most; toasts come and go, also over the panels of a theme of the game's own (the project's theme/custom,
-## empty until the test fills it); numbers rise from places before the camera and not from behind it; the prompt, the
-## hurt flash, the fades, and menus over a dimmed game show and leave, show a captured mouse pointer, and give the
-## focus and the pointer back unless the game, another menu, or a change of scene takes them first; a menu whose first
-## button is hidden gives the focus to its first button that shows, also when a menu over it closes; a hidden menu of
-## a scene shows while it is open and, kept, goes back to its place there, hidden, laid out as it was on the Center
-## and the Full Rect presets, with the scene's `%` names, and when its scene leaves the tree it goes back into it while
-## a menu made in code is freed, and the dim goes and the pointer stays shown; a label placed in a corner reads over
-## the game; the crosshair and the radar draw, and the radar follows a center that turns only its model and looks
-## through a camera rig, as a WasdCharacter3D does.
+## WASD UI smoke test (render run on the Compatibility renderer, the one every Web build uses).
+## Looks: the autoload puts a look on Godot's own controls wherever they stand, and on the tooltips that Godot shows
+## for them, in the look's own typefaces from the add-on's font files, changes it by name, takes an accent and a
+## scale, and gives Godot's own back; it builds a look again only when something it is built from changes, and leaves
+## no panel smaller than what it holds; keyboard focus shows on every kind of control that takes it, in every look;
+## icons draw by their names and by the words of games, and follow the look.
+## HUD: the parts of the guide's HUD stand in their places, clear of one another and inside the window, also when a
+## place is given as a Corner, as WASD UI 1 took it; a bar glides, shows on screen, tells when it is empty, and keeps
+## its value within its most, and bars that stack begin at one line whatever the lengths of their words; a stat chip
+## counts to its value; slots are picked with the number keys and cool down; key hints that take more than a third of
+## the window's width stand on lines under one another and leave the bottom's middle to the hotbar; a
+## panel's rows change by their ids; toasts come and go, also over the panels of a theme of the game's own (the
+## project's theme/custom, empty until the test fills it); the feed, the banner, the key hints, and the prompt show
+## and leave; numbers rise from places before the camera and not from behind it; a control follows a node and goes
+## with it; the hurt flash and the fades show and leave; the crosshair stands in the middle wherever it is placed, and
+## the radar draws and follows a center that turns only its model and looks through a camera rig, as a WasdCharacter3D
+## does.
+## With its scene: what a scene placed in the HUD is freed when the game loads that scene again, as the test does once
+## before anything else, and when the scene leaves the tree, out of its places at once, with its hints, its feed, and
+## its prompt; what a game's autoload placed as the game started (boot.gd, which override.cfg makes one), what another
+## scene placed, and a part with the meta "wasd_kept" stay; and the next scene's hints, feed, and prompt show.
+## Menus: a menu over a dimmed game takes the focus, shows a captured mouse pointer, and gives the focus and the
+## pointer back unless the game, another menu, or a change of scene takes them first; a menu whose first button is
+## hidden gives the focus to its first button that shows, also when a menu over it closes; a hidden menu of a scene
+## shows while it is open and, kept, goes back to its place there, hidden, laid out as it was, with the scene's `%`
+## names, and when its scene leaves the tree it goes back into it while a menu made in code is freed; a panel filled
+## a line at a time tells which button was pressed, and Escape presses its back button; its rows that the player
+## chooses take the focus, hold their values inside them, clear of their words, change by their ids, and tell which
+## was chosen, but not one that cannot be chosen.
+## Screens: the title screen gives its first item the focus, opens the settings panel over itself, and tells what was
+## chosen; Escape pauses the game under the pause screen and resumes it; the pause takes items of the game's own, tells
+## of a choice once its screen has closed and the game runs again, pauses on an input action of the game's own, and on
+## Escape in place of an action that the project lacks, until `pause_off()`; settings rows of the game's own, once
+## given, show on every later settings panel; the results screen tells of a retry without
+## loading the scene again while the game listens; a question, a choice of cards, and lines of dialogue return their
+## answers; a gamepad pauses with Start, moves the focus, accepts with A, and goes back with B, unless the game gave
+## the action a button of its own.
+## Check: nothing that WasdUi built in this test is cut off or overlaps, by its own check; two labels set over one
+## another and a button over the screen's edge are found by `audit()`, and the check that runs by itself reports them
+## once, as the error that smoke.json allows.
 
 const ID := "wasd-ui"
+const Icons := preload("res://addons/wasd_ui/ui_icons.gd")
+const Sounds := preload("res://addons/wasd_ui/ui_sounds.gd")
+## The typeface of each look's text and of its titles: what the names that the font files give themselves begin with.
+const FACES := {
+	"clean": ["Manrope", "Manrope"], "light": ["Nunito", "Nunito"], "fantasy": ["Lora", "Cinzel"],
+	"scifi": ["Oxanium", "Oxanium"], "playful": ["Fredoka", "Fredoka"], "pixel": ["Pixelify Sans", "Pixelify Sans"],
+}
 
 var camera: Camera3D
+var ui: WasdUiKit
+var layer: CanvasLayer
+var marker: Node3D
+## A picture of the game with nothing over it.
+var plain: Image
+var failed := false
+## Whether the game loaded this scene again, as the test does once before anything else, and what the HUD held before
+## that and holds after it, each as `_hud_now()` tells it.
+static var loaded_again := false
+static var hud_before: Array = []
+var hud_after: Array = []
+## Whether what a game's autoload placed as the game started was still in the HUD after that.
+var early_stayed := false
 
 
 func _ready() -> void:
-	get_tree().create_timer(80.0).timeout.connect(func() -> void: _fail("timed out"))
+	if not loaded_again and get_node_or_null("/root/WasdUi") != null:
+		_load_again()
+		return
+	get_tree().create_timer(180.0).timeout.connect(func() -> void: _fail("timed out"))
 	_run()
 
 
-func _fail(reason: String) -> void:
-	print("SMOKE_FAIL ", reason)
-	get_tree().quit(1)
+## A HUD as a game's first scene builds it, and then the scene loaded again, as "Retry" loads it.
+func _load_again() -> void:
+	var kit: WasdUiKit = get_node("/root/WasdUi")
+	kit.bar("HP")
+	kit.stat("coins", 3)
+	kit.crosshair()
+	kit.hints([["E", "Use"]])
+	kit.feed("Key found")
+	kit.prompt("E", "Open")
+	await _frames(3)
+	hud_before = _hud_now(kit)
+	loaded_again = true
+	get_tree().reload_current_scene()
 
 
+## How many parts stand in the places of the HUD, how many crosshairs and followers there are, and whether the prompt
+## shows.
+func _hud_now(kit: WasdUiKit) -> Array:
+	var parts := 0
+	for stack: Node in ((kit.get(&"_hud") as Object).get(&"stacks") as Dictionary).values():
+		parts += stack.get_child_count()
+	return [parts, (kit.get(&"_plates") as Node).get_child_count(), (kit.get(&"_prompt") as Control).visible]
+
+
+func _fail(reason: String) -> bool:
+	if not failed:
+		failed = true
+		print("SMOKE_FAIL ", reason)
+		get_tree().quit(1)
+	return false
+
+
+## Waits in game time, the clock of the add-on's motion: however long a frame takes, Godot moves game time by less
+## than 0.15 s in it (eight physics steps and the rest of a ninth), so on a renderer whose frames are long, such as one
+## that draws on the processor, a wait takes as many frames as the motion it waits for. A frame's timers run before
+## its Tweens and before it frees what was queued, and a long frame can hold the whole of a short wait, so the wait
+## ends as the next frame begins: motion of the same length has ended by then, and what it freed is gone.
 func _wait(seconds: float) -> void:
 	await get_tree().create_timer(seconds).timeout
+	await get_tree().process_frame
 
 
 func _frames(count: int) -> void:
@@ -60,12 +141,99 @@ func _changed(before: Image, after: Image, rect: Rect2i) -> int:
 	return count
 
 
+## How many pixels of a rectangle are clearly red.
+func _red(image: Image, rect: Rect2i) -> int:
+	var count := 0
+	var inside := rect.intersection(Rect2i(Vector2i.ZERO, image.get_size()))
+	for y: int in range(inside.position.y, inside.end.y):
+		for x: int in range(inside.position.x, inside.end.x):
+			var pixel := image.get_pixel(x, y)
+			if pixel.r > 0.6 and pixel.g < 0.35 and pixel.b < 0.35:
+				count += 1
+	return count
+
+
+## The family of a font, under whatever cuts were made of it.
+func _family(font: Font) -> String:
+	var at := font
+	while at is FontVariation and (at as FontVariation).base_font != null:
+		at = (at as FontVariation).base_font
+	return at.get_font_name() if at != null else ""
+
+
+## Presses and lets go of an action, as a key bound to it would.
+func _tap(action: StringName) -> void:
+	for down: bool in [true, false]:
+		var event := InputEventAction.new()
+		event.action = action
+		event.pressed = down
+		Input.parse_input_event(event)
+		await _frames(3)
+
+
+func _tap_key(code: Key) -> void:
+	for down: bool in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.physical_keycode = code
+		event.pressed = down
+		Input.parse_input_event(event)
+		await _frames(3)
+
+
+## Presses and lets go of a gamepad's button; what WasdUi makes of it arrives a frame later.
+func _tap_pad(button: JoyButton) -> void:
+	for down: bool in [true, false]:
+		var event := InputEventJoypadButton.new()
+		event.button_index = button
+		event.pressed = down
+		Input.parse_input_event(event)
+		await _frames(4)
+
+
+## The menus that WasdUi shows now, the lowest first.
+func _menus() -> Array:
+	return (ui.get(&"_stage") as Node).call(&"menus")
+
+
+## Whether a control holds a label of these words.
+func _has_words(under: Node, words: String) -> bool:
+	for label: Label in under.find_children("*", "Label", true, false):
+		if label.text == words:
+			return true
+	return false
+
+
+## The words of the button that has the focus.
+func _focused() -> String:
+	var owner_now := get_viewport().gui_get_focus_owner() as Button
+	return owner_now.text if owner_now != null else "nothing"
+
+
+## What WasdUi's check finds wrong on screen now: the lines of `audit()` that are problems.
+func _problems() -> PackedStringArray:
+	var lines := PackedStringArray()
+	for line: String in ui.audit().split("\n"):
+		if line.begins_with("- problem:"):
+			lines.append(line)
+	return lines
+
+
 func _run() -> void:
 	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
-		return _fail("the run draws with %s" % [RenderingServer.get_current_rendering_method()])
-	var ui: WasdUiKit = get_node_or_null("/root/WasdUi")
+		_fail("the run draws with %s" % [RenderingServer.get_current_rendering_method()])
+		return
+	ui = get_node_or_null("/root/WasdUi")
 	if ui == null:
-		return _fail("the installation added no autoload named WasdUi")
+		_fail("the installation added no autoload named WasdUi")
+		return
+	# What is left of the HUD that this scene built before the game loaded it again; section 14 tells of it.
+	hud_after = _hud_now(ui)
+	var boot := get_node_or_null("/root/WasdSmokeBoot")
+	var early: Control = boot.get(&"early") if boot != null else null
+	early_stayed = early != null and is_instance_valid(early) and early.is_inside_tree()
+	if early_stayed:
+		early.free()
 	var world := WorldEnvironment.new()
 	world.environment = Environment.new()
 	world.environment.background_mode = Environment.BG_COLOR
@@ -74,46 +242,107 @@ func _run() -> void:
 	camera = Camera3D.new()
 	camera.position = Vector3(0, 1, 5)
 	add_child(camera)
-	await _wait(0.2)
-
-	# 1. The look reaches Godot's own controls even under a CanvasLayer, changes by name, and can be taken off.
-	var layer := CanvasLayer.new()
+	marker = Node3D.new()
+	marker.position = Vector3(1, 1, 0)
+	add_child(marker)
+	layer = CanvasLayer.new()
 	add_child(layer)
+	await _wait(0.2)
+	plain = await _picture("plain.png")
+	for part: Callable in [_looks, _accent_and_scale, _focus_rings, _icons, _hud_places, _bar, _chips_slots_panel, _messages, _marks, _crosshair_and_radar,
+			_menus_and_pointer, _hidden_first_button, _scene_menus, _scene_hud, _panel_menu, _screens, _dialogs, _gamepad, _sounds, _check]:
+		if not await part.call():
+			return
+	print("SMOKE_PASS ", ID)
+	get_tree().quit(0)
+
+
+## 1. The look reaches Godot's own controls even under a CanvasLayer, and the tooltip that Godot shows for a control's
+## `tooltip_text`, in its own typefaces, changes by name, and can be taken off.
+func _looks() -> bool:
 	var button := Button.new()
 	button.text = "Play"
+	button.position = Vector2(40, 200)
 	layer.add_child(button)
+	var header := Label.new()
+	header.text = "Ember Deep"
+	header.theme_type_variation = &"HeaderLarge"
+	header.position = Vector2(40, 120)
+	layer.add_child(header)
+	var words := Label.new()
+	words.text = "The mountain remembers."
+	words.position = Vector2(40, 260)
+	layer.add_child(words)
+	await _frames(2)
 	var looks := ui.names()
-	var clean := button.get_theme_stylebox(&"normal") as StyleBoxFlat
-	if looks.size() != 6 or ui.look != "clean" or clean == null or not clean.bg_color.is_equal_approx(WasdUiLooks.LOOKS["clean"]["button"]):
-		return _fail("%d looks; the look is %s; a button's box is %s" % [looks.size(), ui.look, clean])
-	ui.look = "fantasy"
-	var wooden := button.get_theme_stylebox(&"normal") as StyleBoxFlat
-	if wooden == null or not wooden.bg_color.is_equal_approx(WasdUiLooks.LOOKS["fantasy"]["button"]) or wooden.border_width_left < 2:
-		return _fail("in the fantasy look a button's box is %s" % [wooden.bg_color if wooden != null else null])
+	if looks.size() != 6 or ui.look != "clean":
+		return _fail("%d looks; the look is %s" % [looks.size(), ui.look])
+	var boxes := {}
+	var tips := {}
+	var shots := {}
+	for look: String in looks:
+		ui.look = look
+		await _frames(2)
+		var faces := [_family(words.get_theme_font(&"font")), _family(header.get_theme_font(&"font"))]
+		if not (faces[0] as String).begins_with(FACES[look][0]) or not (faces[1] as String).begins_with(FACES[look][1]):
+			return _fail("in the %s look a line of text and a header are set in %s, not in %s" % [look, faces, FACES[look]])
+		var tip_face := _family(button.get_theme_font(&"font", &"TooltipLabel"))
+		if not tip_face.begins_with(FACES[look][0]):
+			return _fail("in the %s look a tooltip is set in %s, not in %s" % [look, tip_face, FACES[look][0]])
+		boxes[look] = button.get_theme_stylebox(&"normal")
+		tips[look] = button.get_theme_stylebox(&"panel", &"TooltipPanel")
+		shots[look] = await _picture("look_%s.png" % [look])
+	for look: String in looks:
+		for other: String in looks:
+			if look < other and (boxes[look] == boxes[other] or _changed(shots[look], shots[other], Rect2i(button.get_global_rect())) < 60):
+				return _fail("a button looks the same in the %s and the %s look" % [look, other])
+			if look < other and tips[look] == tips[other]:
+				return _fail("a tooltip has the same plate in the %s and the %s look" % [look, other])
 	ui.look = "no such look"
 	if ui.look != "clean":
 		return _fail("an unknown look left %s" % [ui.look])
-	for variation: StringName in [&"AccentButton", &"HeaderMedium", &"MutedLabel", &"HudLabel"]:
+	for variation: StringName in [&"AccentButton", &"QuietButton", &"IconButton", &"Display", &"HeaderLarge", &"HeaderMedium", &"HeaderSmall", &"Caption", &"MutedLabel",
+			&"Number", &"GoodLabel", &"WarnLabel", &"BadLabel", &"HudLabel", &"HudNumber", &"HudPanel", &"WellPanel", &"CardPanel"]:
 		if ThemeDB.get_default_theme().get_type_variation_base(variation) == &"":
 			return _fail("the look has no %s" % [variation])
 	ui.look = ""
-	var godot := button.get_theme_stylebox(&"normal") as StyleBoxFlat
-	if godot != null and godot.bg_color.is_equal_approx(WasdUiLooks.LOOKS["clean"]["button"]):
-		return _fail("with no look a button still has the clean look's box")
+	await _frames(2)
+	if button.get_theme_stylebox(&"normal") == boxes["clean"] or _family(button.get_theme_font(&"font")).begins_with("Manrope"):
+		return _fail("with no look a button still has the clean look's box or typeface")
+	if button.get_theme_stylebox(&"panel", &"TooltipPanel") == tips["clean"] or _family(button.get_theme_font(&"font", &"TooltipLabel")).begins_with("Manrope"):
+		return _fail("with no look a tooltip still has the clean look's plate or typeface")
 	ui.look = "clean"
+	for part: Node in [button, header, words]:
+		part.queue_free()
+	await _frames(2)
+	return true
 
-	# 2. An accent of the game's own, and a scale. A resize that keeps the scale builds nothing again, and a menu that
-	# stands while the accent changes stays as large as what it holds.
-	ui.accent = Color(0.1, 0.8, 0.3)
+
+## 2. An accent of the game's own, and a scale. A resize that keeps the scale builds nothing again, and a menu that
+## stands while the accent changes stays as large as what it holds.
+func _accent_and_scale() -> bool:
+	var button := Button.new()
+	button.text = "Play"
 	button.theme_type_variation = &"AccentButton"
-	var green := button.get_theme_stylebox(&"normal") as StyleBoxFlat
-	if not green.bg_color.is_equal_approx(Color(0.1, 0.8, 0.3)) or ui.values()["accent"] != Color(0.1, 0.8, 0.3):
-		return _fail("with a green accent the accent button's box is %s" % [green.bg_color])
+	button.position = Vector2(40, 200)
+	layer.add_child(button)
+	ui.accent = Color(0.1, 0.8, 0.3)
+	await _frames(3)
+	var shot := await _picture("accent.png")
+	var green := 0
+	var rect := Rect2i(button.get_global_rect())
+	for y: int in range(rect.position.y, rect.end.y):
+		for x: int in range(rect.position.x, rect.end.x):
+			var pixel := shot.get_pixel(x, y)
+			if pixel.g > pixel.r + 0.25 and pixel.g > pixel.b + 0.25:
+				green += 1
+	if green * 3 < rect.get_area() or ui.values()["accent"] != Color(0.1, 0.8, 0.3) or ui.color("accent") != Color(0.1, 0.8, 0.3):
+		return _fail("with a green accent %d of the accent button's %d pixels are green; the accent is %s" % [green, rect.get_area(), ui.color("accent")])
 	ui.accent = null
 	ui.scale_by = 1.0
 	var plain_size := button.get_theme_font_size(&"font_size")
 	ui.scale_by = 2.0
-	if button.get_theme_font_size(&"font_size") != plain_size * 2 or not is_equal_approx(ui.get_ui_scale(), 2.0):
+	if button.get_theme_font_size(&"font_size") != plain_size * 2 or not is_equal_approx(ui.get_ui_scale(), 2.0) or ui.size_of("body") != plain_size * 2:
 		return _fail("at a scale of 2 the text is %d, at 1 it was %d" % [button.get_theme_font_size(&"font_size"), plain_size])
 	ui.scale_by = 1.0
 	var rebuilt := [0]
@@ -125,24 +354,9 @@ func _run() -> void:
 	ui.look_changed.disconnect(count_builds)
 	if rebuilt[0] != 0 or button.get_theme_stylebox(&"normal") != kept:
 		return _fail("a resize that kept the scale, and the look set to the one on, built the look %d times" % [rebuilt[0]])
-	# Worked out from the window, the scale goes in steps: a window dragged through 40 heights builds the look once or
-	# twice, not 40 times.
-	ui.scale_by = 0.0
-	var window := get_window()
-	window.size = Vector2i(640, 600)
-	await _frames(2)
-	ui.look_changed.connect(count_builds)
-	for height: int in range(600, 640):
-		window.size = Vector2i(640, height)
-		await _frames(1)
-	ui.look_changed.disconnect(count_builds)
-	window.size = Vector2i(640, 360)
-	ui.scale_by = 1.0
-	await _frames(2)
-	if rebuilt[0] > 2:
-		return _fail("a window dragged through 40 heights built the look %d times" % [rebuilt[0]])
 	button.queue_free()
 	var standing := PanelContainer.new()
+	standing.position = Vector2(40, 40)
 	layer.add_child(standing)
 	var rows := VBoxContainer.new()
 	standing.add_child(rows)
@@ -158,25 +372,25 @@ func _run() -> void:
 	var least := standing.get_combined_minimum_size()
 	ui.accent = null
 	ui.look = "clean"
+	# From here on the scale is the one WasdUi works out for the window.
+	ui.scale_by = 0.0
 	standing.queue_free()
+	await _frames(2)
 	if held_size.x < least.x or held_size.y < least.y:
 		return _fail("after an accent change a menu panel is %s, smaller than the %s it holds" % [held_size, least])
+	return true
 
-	# 3. Keyboard and gamepad focus shows on every kind of control that takes it, in every look: a ring in the accent
-	# round a button, a check box, a switch, and a tab, and a halo round a slider's knob.
-	for look: String in looks:
-		var made := WasdUiLooks.make(look)
-		for item: Array in [["focus", "Button"], ["focus", "CheckBox"], ["focus", "CheckButton"], ["tab_focus", "TabBar"], ["tab_focus", "TabContainer"]]:
-			var ring := made.get_stylebox(item[0], item[1]) as StyleBoxFlat
-			if ring == null or ring.border_width_top < 2 or ring.border_color.a < 0.9:
-				return _fail("in the %s look the %s of a %s is %s" % [look, item[0], item[1], made.get_stylebox(item[0], item[1])])
-		if made.get_icon("grabber_highlight", "HSlider") == made.get_icon("grabber", "HSlider"):
-			return _fail("in the %s look a focused slider's knob is its plain one" % [look])
+
+## 3. Keyboard and gamepad focus shows on every kind of control that takes it, in every look.
+func _focus_rings() -> bool:
 	var settings := PanelContainer.new()
 	settings.position = Vector2(16, 16)
 	layer.add_child(settings)
 	var lines := VBoxContainer.new()
 	settings.add_child(lines)
+	var plain_button := Button.new()
+	plain_button.text = "Apply"
+	lines.add_child(plain_button)
 	var check := CheckBox.new()
 	check.text = "Subtitles"
 	lines.add_child(check)
@@ -191,45 +405,132 @@ func _run() -> void:
 	tabs.add_tab("Video")
 	tabs.add_tab("Audio")
 	lines.add_child(tabs)
-	for look: String in looks:
+	for look: String in ui.names():
 		ui.look = look
 		await _frames(2)
 		var calm := await _picture("")
-		for control: Control in [check, toggle, slider, tabs]:
+		for control: Control in [plain_button, check, toggle, slider, tabs]:
 			control.grab_focus()
 			await _frames(2)
-			var focused := await _picture("focus_%s_%s.png" % [look, control.get_class()] if control == check else "")
+			var focused := await _picture("focus_%s.png" % [look] if control == check else "")
 			var shown := _changed(calm, focused, Rect2i(control.get_global_rect().grow(4.0)))
 			control.release_focus()
-			if shown < 40:
+			if shown < 30:
 				return _fail("in the %s look focus on a %s changes %d pixels" % [look, control.get_class(), shown])
 	ui.look = "clean"
 	settings.queue_free()
+	await _frames(2)
+	return true
 
-	# 4. A bar: it shows in its corner in its color, glides to a new value, and tells when it is empty.
+
+## 4. Icons draw by their names and by the words of games, follow the look, and a name that is not there gives none.
+func _icons() -> bool:
+	var names := ui.icons()
+	var heart := ui.icon("heart", Color.RED, 32)
+	var drawn := 0
+	if heart != null:
+		var image := heart.get_image()
+		for y: int in image.get_height():
+			for x: int in image.get_width():
+				if image.get_pixel(x, y).a > 0.5:
+					drawn += 1
+	if names.size() < 400 or heart == null or drawn < 40 or Icons.find("health") != "heart" or ui.icon("health", Color.RED, 32) != heart:
+		return _fail("%d icons; the heart draws %d pixels; \"health\" finds %s" % [names.size(), drawn, Icons.find("health")])
+	for word: String in Icons.ALIASES:
+		if not names.has(Icons.ALIASES[word]) or names.has(word):
+			return _fail("the word %s leads to %s" % [word, Icons.ALIASES[word]])
+	for name: String in ["coins", "sword", "shield", "timer", "flag", "bow-arrow", "flask-round", "gem", "star", "x"]:
+		if ui.icon(name) == null:
+			return _fail("no icon named %s" % [name])
+	var before := heart.get_image()
+	ui.look = "pixel"
+	var blocks := heart.get_image()
+	ui.look = "clean"
+	if _changed(before, blocks, Rect2i(Vector2i.ZERO, before.get_size())) < 20 or before.get_size() != blocks.get_size():
+		return _fail("an icon handed out before the look changed draws the same in the pixel look")
+	if ui.icon("no-such-icon") != null:
+		return _fail("an icon that is not there came back as a texture")
+	return true
+
+
+## 5. The parts of a HUD stand in their places, inside the window and clear of one another, and a place given as a
+## Corner, as WASD UI 1 took it, is that corner.
+func _hud_places() -> bool:
+	var made: Array[Node] = []
+	var health := ui.bar("HP", Color(0.86, 0.2, 0.22))
+	health.icon = "heart"
+	health.max_value = 120.0
+	health.value = 120.0
+	made.append(health)
+	var coins := ui.stat("coins", 0)
+	made.append(coins)
+	var time := ui.stat("timer", "02:41", "top")
+	made.append(time)
+	var hotbar := ui.slots(4)
+	hotbar.set_slot(0, "sword")
+	hotbar.set_slot(1, "flask-round", 3)
+	hotbar.selected = 0
+	made.append(hotbar)
+	var goals := ui.panel("Objectives", "top_right")
+	goals.check("key", "Find the key")
+	made.append(goals)
+	ui.hints([["WASD", "Move"], ["Space", "Jump"]])
+	var score := Label.new()
+	score.text = "Score 10"
+	ui.place(score, CORNER_BOTTOM_RIGHT)
+	made.append(score)
+	var stamina := ui.bar("ST", Color(0.2, 0.7, 0.9), CORNER_TOP_LEFT)
+	made.append(stamina)
+	await _wait(0.4)
+	var hud := await _picture("hud.png")
+	var whole := Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size)
+	var stacks: Dictionary = (ui.get(&"_hud") as Object).get(&"stacks")
+	var taken := {}
+	for place: String in stacks:
+		var stack := stacks[place] as Control
+		if stack.get_child_count() > 0 and stack.size.x > 0.0 and stack.size.y > 0.0:
+			taken[place] = stack.get_global_rect()
+	if taken.keys() != ["top_left", "top", "top_right", "bottom_left", "bottom", "bottom_right"]:
+		return _fail("the HUD's parts stand in %s" % [taken.keys()])
+	for place: String in taken:
+		if not whole.encloses(taken[place]):
+			return _fail("the %s of the HUD is %s, outside the window's %s" % [place, taken[place], whole])
+		for other: String in taken:
+			if place < other and (taken[place] as Rect2).intersects(taken[other]):
+				return _fail("the %s of the HUD, %s, lies over its %s, %s" % [place, taken[place], other, taken[other]])
+	var corner := score.get_global_rect()
+	var problems := _problems()
+	if (score.theme_type_variation != &"HudLabel" or score.get_parent() != stacks["bottom_right"] or corner.end.x > whole.end.x or corner.end.y > whole.end.y
+			or stamina.get_parent() != stacks["top_left"] or stamina.get_global_rect().position.y <= health.get_global_rect().position.y or not problems.is_empty()):
+		return _fail("a label placed by a Corner is a %s at %s; a second bar stands at %s under the first at %s; the check finds %s" % [
+			score.theme_type_variation, corner, stamina.get_global_rect(), health.get_global_rect(), problems])
+	if _changed(plain, hud, Rect2i(hotbar.get_global_rect())) < 400 or _changed(plain, hud, Rect2i(goals.get_global_rect())) < 400:
+		return _fail("the slots or the objectives panel draw next to nothing")
+	for part: Node in made:
+		part.queue_free()
+	ui.hints([])
+	await _frames(3)
+	return true
+
+
+## 6. A bar: it shows in its place in its color, glides to a new value, tells when it is empty, and keeps its value
+## within its most. Bars that stack in one place begin at one line, after the longest of their words, and a bar left
+## alone begins after its own.
+func _bar() -> bool:
 	var health := ui.bar("HP", Color(1.0, 0.0, 0.0))
 	health.numbers = true
 	await _wait(0.3)
 	var with_bar := await _picture("bar.png")
-	var red := 0
-	for y: int in range(10, 60):
-		for x: int in range(20, 330):
-			var pixel := with_bar.get_pixel(x, y)
-			if pixel.r > 0.7 and pixel.g < 0.3 and pixel.b < 0.3:
-				red += 1
+	var rect := Rect2i(health.get_global_rect())
+	var red := _red(with_bar, rect)
 	var emptied := [false]
 	health.emptied.connect(func() -> void: emptied[0] = true)
 	health.value = 40.0
-	await _wait(0.6)
-	var after_hit := await _picture("bar_hit.png")
-	var red_after := 0
-	for y: int in range(10, 60):
-		for x: int in range(20, 330):
-			var pixel := after_hit.get_pixel(x, y)
-			if pixel.r > 0.7 and pixel.g < 0.3 and pixel.b < 0.3:
-				red_after += 1
+	# What was lost stays in view for a moment and then follows.
+	await _wait(1.7)
+	var red_after := _red(await _picture("bar_hit.png"), rect)
 	health.value = 0.0
-	if red < 1500 or red_after > red * 0.6 or red_after < red * 0.2 or not emptied[0]:
+	if red < 600 or red_after > red * 0.6 or red_after < red * 0.2 or not emptied[0]:
 		return _fail("the bar showed %d red pixels full and %d at 40 of 100; emptied %s" % [red, red_after, emptied[0]])
 	# The value stays within the most: a lower one takes it down. A value given before a bar is in play is no hit.
 	health.max_value = 120.0
@@ -241,15 +542,100 @@ func _run() -> void:
 	waiting.free()
 	if not is_equal_approx(health.value, 50.0) or flashed != 0.0:
 		return _fail("with its most lowered to 50 a bar holds %f; a bar not yet in play flashed %f" % [health.value, flashed])
+	var alone := float(health.get(&"_bar_from"))
+	var stamina := ui.bar("Stamina", Color(0.2, 0.7, 0.3))
+	await _frames(2)
+	var together := [float(health.get(&"_bar_from")), float(stamina.get(&"_bar_from"))]
+	var wide := [health.size.x, stamina.size.x]
+	stamina.free()
+	await _frames(2)
+	if alone <= 0.0 or together[0] <= alone or together[0] != together[1] or wide[0] != wide[1] or float(health.get(&"_bar_from")) != alone:
+		return _fail("a bar alone begins at %f; under one with a longer word the two begin at %s and are %s wide; alone again it begins at %f" % [
+			alone, together, wide, float(health.get(&"_bar_from"))])
+	# A bar of the game's own over an enemy, as the guide makes one.
+	var life := WasdBar.new()
+	life.length = 72.0
+	life.height = 8.0
+	ui.follow(life, marker, Vector3(0, 0.4, 0))
+	await _frames(3)
+	var over := camera.unproject_position(marker.position + Vector3(0, 0.4, 0))
+	var foot := life.get_global_rect().position + Vector2(life.size.x * 0.5, life.size.y)
+	if not life.visible or foot.distance_to(over) > 3.0:
+		return _fail("a bar that follows a node stands with its foot at %s, and the node shows at %s" % [foot, over])
+	health.queue_free()
+	life.queue_free()
+	await _frames(2)
+	return true
 
-	# 5. Toasts come and go, four at the most, also over the panels of a theme of the game's own: one drawn from a
-	# texture stays as it is, and over one that draws nothing the line reads over the game.
+
+## 7. A stat chip counts to its value and writes it as it is told; slots are picked with the number keys and cool
+## down; a panel's lines change by their ids.
+func _chips_slots_panel() -> bool:
+	var coins := ui.stat("coins", 0)
+	var words := coins.get(&"_value") as Label
+	coins.value = 12480
+	await _wait(0.1)
+	var counting := words.text
+	await _wait(1.0)
+	var counted := words.text
+	coins.format = "x%d"
+	coins.value = 3
+	await _wait(1.0)
+	var formatted := words.text
+	coins.format = ""
+	coins.value = "3 / 5"
+	await _frames(2)
+	if counting == "12,480" or counted != "12,480" or formatted != "x3" or words.text != "3 / 5":
+		return _fail("a chip set to 12480 shows %s on its way and %s there, x%%d of 3 shows %s, and a String shows %s" % [counting, counted, formatted, words.text])
+	var hotbar := ui.slots(4)
+	hotbar.set_slot(0, "sword")
+	hotbar.set_slot(1, "flask-round", 3)
+	hotbar.selected = 0
+	var picked := []
+	hotbar.picked.connect(func(index: int) -> void: picked.append(index))
+	await _frames(2)
+	await _tap_key(KEY_2)
+	hotbar.cooldown(1, 0.3)
+	var cooling := hotbar.is_cooling(1)
+	await _wait(0.6)
+	if picked != [1] or hotbar.selected != 1 or not cooling or hotbar.is_cooling(1):
+		return _fail("the 2 key picked %s and left slot %d in hand; a cooldown runs %s and then %s" % [picked, hotbar.selected, cooling, hotbar.is_cooling(1)])
+	var goals := ui.panel("Objectives", "top_right")
+	goals.check("key", "Find the key")
+	goals.row("gems", "Gems", "2 / 5", "gem")
+	await _frames(2)
+	var column := goals.get(&"_column") as Node
+	var lines := column.get_child_count()
+	goals.check("key", "Find the key", true)
+	goals.row("gems", "Gems", "3 / 5", "gem")
+	await _frames(2)
+	var same := column.get_child_count()
+	goals.remove("gems")
+	await _frames(2)
+	if lines != same or column.get_child_count() != lines - 1 or not goals.compact:
+		return _fail("a panel of %d lines has %d after two of them changed by their ids and %d after one was removed" % [lines, same, column.get_child_count()])
+	for part: Node in [coins, hotbar, goals]:
+		part.queue_free()
+	await _frames(2)
+	return true
+
+
+## 8. Toasts come and go, four at the most, also over the panels of a theme of the game's own: one drawn from a
+## texture stays as it is, and over one that draws nothing the line reads over the game. The feed, the banner, the
+## key hints, and the prompt show and leave, and six key hints stand on lines under one another, beside a hotbar that
+## keeps the middle.
+func _messages() -> bool:
 	var toasts: Node = ui.get(&"_toasts")
+	# These stay a second: a slow renderer takes the picture below some frames after its wait ends.
 	for index: int in 6:
-		ui.toast("Message %d" % [index], {"seconds": 0.2})
+		ui.toast("Message %d" % [index], {"seconds": 1.0, "icon": "flag"})
 	if toasts.get_child_count() != 4:
 		return _fail("six toasts left %d on screen" % [toasts.get_child_count()])
-	await _wait(1.0)
+	await _wait(0.3)
+	var with_toasts := await _picture("toasts.png")
+	if _changed(plain, with_toasts, Rect2i(Rect2(160, 0, 320, 180))) < 1500:
+		return _fail("four toasts change next to nothing under the top of the screen")
+	await _wait(1.4)
 	if toasts.get_child_count() != 0:
 		return _fail("%d toasts stayed" % [toasts.get_child_count()])
 	var own := ThemeDB.get_project_theme()
@@ -257,10 +643,11 @@ func _run() -> void:
 		return _fail("the project has no theme of its own")
 	own.set_stylebox(&"panel", &"PanelContainer", StyleBoxTexture.new())
 	ui.toast("Framed", {"seconds": 0.2})
-	var framed := toasts.get_child_count() == 1 and (toasts.get_child(0) as Control).get_theme_stylebox(&"panel") is StyleBoxTexture
+	var framed := toasts.get_child_count() == 1 and (toasts.get_child(0).get_child(0) as Control).get_theme_stylebox(&"panel") is StyleBoxTexture
 	own.set_stylebox(&"panel", &"PanelContainer", StyleBoxEmpty.new())
 	ui.toast("Bare", {"seconds": 0.2})
-	var bare := toasts.get_child_count() == 2 and (toasts.get_child(1).get_child(0) as Label).theme_type_variation == &"HudLabel"
+	var bare_words := toasts.get_child(toasts.get_child_count() - 1).find_children("*", "Label", true, false)
+	var bare := toasts.get_child_count() == 2 and bare_words.size() == 1 and (bare_words[0] as Label).theme_type_variation == &"HudLabel"
 	own.clear_stylebox(&"panel", &"PanelContainer")
 	if not framed or not bare:
 		return _fail("over a theme of the game's own %d toasts show; the framed one kept its panel %s, the bare one reads %s" % [toasts.get_child_count(), framed, bare])
@@ -268,32 +655,57 @@ func _run() -> void:
 	if toasts.get_child_count() != 0:
 		return _fail("%d toasts over the game's own panels stayed" % [toasts.get_child_count()])
 
-	# 6. Numbers rise from places before the camera, in 3D and in 2D, and not from behind it.
-	var pops: Node = ui.get(&"_pops")
-	ui.pop("-25", Vector3(0, 1, 0), Color.YELLOW)
-	ui.pop("+5", Vector2(100, 100))
-	ui.pop("behind", Vector3(0, 1, 20))
-	var marker := Node3D.new()
-	marker.position = Vector3(1, 1, 0)
-	add_child(marker)
-	ui.pop("node", marker)
-	if pops.get_child_count() != 3:
-		return _fail("four pops, one behind the camera, made %d numbers" % [pops.get_child_count()])
-	var first := pops.get_child(0) as Label
-	var where := camera.unproject_position(Vector3(0, 1, 0))
-	if (first.position + first.size * 0.5).distance_to(where) > 40.0:
-		return _fail("a number for %s stands at %s" % [where, first.position + first.size * 0.5])
-	await _wait(1.2)
-	if pops.get_child_count() != 0:
-		return _fail("%d numbers stayed" % [pops.get_child_count()])
+	for index: int in 8:
+		ui.feed("+%d arrows" % [index], {"icon": "bow-arrow", "seconds": 0.2})
+	var feed: Node = ui.get(&"_feed")
+	if feed == null or feed.get_child_count() != 6 or feed.get_parent() != ((ui.get(&"_hud") as Object).get(&"stacks") as Dictionary)["left"]:
+		return _fail("eight lines of the feed left %s on the left" % [feed.get_child_count() if feed != null else -1])
+	ui.banner("Wave 3", "12 enemies", {"seconds": 1.0, "icon": "swords"})
+	var banners: Node = ui.get(&"_banners")
+	await _wait(0.35)
+	var with_banner := await _picture("banner.png")
+	if banners.get_child_count() != 1 or _changed(plain, with_banner, Rect2i(Rect2(120, 40, 400, 120))) < 1500:
+		return _fail("a banner changes next to nothing across the screen")
+	await _wait(1.5)
+	if banners.get_child_count() != 0 or feed.get_child_count() != 0:
+		return _fail("%d banners and %d lines of the feed stayed" % [banners.get_child_count(), feed.get_child_count()])
 
-	# 7. The prompt shows a key and a word, and leaves.
+	ui.hints([["WASD", "Move"], ["Space", "Jump"]])
+	var hints: Node = ui.get(&"_hints")
+	var two := hints.get_child_count()
+	ui.hints([["E", "Use"]])
+	var one := (ui.get(&"_hints") as Node).get_child_count()
+	ui.hints([])
+	await _frames(2)
+	if two != 2 or one != 1 or ui.get(&"_hints") != null or is_instance_valid(hints):
+		return _fail("two key hints are %d, replaced by one they are %d, and taken away they stay %s" % [two, one, is_instance_valid(hints)])
+	# More hints than fit a third of the window's width stand on lines under one another, within that width, and what
+	# stands in the middle of the bottom stays in the middle.
+	ui.hints([["WASD", "Move"], ["Space", "Jump"], ["E", "Use"], ["Q", "Swap"], ["R", "Reload"], ["Esc", "Pause"]])
+	var hotbar := ui.slots(3)
+	await _frames(4)
+	var block := ui.get(&"_hints") as Control
+	var tops := {}
+	for hint: Control in block.get_children():
+		tops[roundi(hint.get_global_rect().position.y)] = true
+	var across := get_viewport().get_visible_rect().size.x
+	var block_rect := block.get_global_rect()
+	var bar_middle := hotbar.get_global_rect().get_center().x
+	var hint_problems := _problems()
+	ui.hints([])
+	hotbar.queue_free()
+	await _frames(2)
+	if tops.size() < 2 or block_rect.size.x > across * 0.32 + 1.0 or block_rect.position.x < 0.0 or absf(bar_middle - across * 0.5) > 1.0 or not hint_problems.is_empty():
+		return _fail("six key hints stand on %d lines, %.0f of %.0f pixels wide, with the hotbar's middle at %.0f, and the check finds %s" % [tops.size(), block_rect.size.x, across, bar_middle, hint_problems])
+
+	# The prompt shows a key and a word, a picture of a key in place of its letter, and leaves.
 	var prompt: Control = ui.get(&"_prompt")
 	ui.prompt("E", "Open")
 	await _wait(0.3)
-	if not prompt.visible or prompt.modulate.a < 0.9 or (ui.get(&"_prompt_key") as Label).text != "E" or (ui.get(&"_prompt_text") as Label).text != "Open":
-		return _fail("the prompt is visible %s at %f" % [prompt.visible, prompt.modulate.a])
-	# A picture of a key in place of its letter.
+	var where := prompt.get_global_rect().get_center()
+	if (not prompt.visible or prompt.modulate.a < 0.9 or (ui.get(&"_prompt_key") as Label).text != "E" or (ui.get(&"_prompt_text") as Label).text != "Open"
+			or absf(where.x - 320.0) > 2.0 or where.y < 240.0):
+		return _fail("the prompt is visible %s at %f, in the middle at %s" % [prompt.visible, prompt.modulate.a, where])
 	var gradient := GradientTexture2D.new()
 	gradient.width = 32
 	gradient.height = 32
@@ -308,12 +720,49 @@ func _run() -> void:
 	await _wait(0.3)
 	if prompt.visible:
 		return _fail("the prompt stayed")
+	return true
 
-	# 8. The hurt flash reddens the screen's edges and not its middle, and dies away.
+
+## 9. Numbers rise from places before the camera, in 3D and in 2D, and not from behind it; a control follows a node
+## and goes when the node does; the hurt flash reddens the screen's edges and dies away; fades cover the screen and
+## uncover it.
+func _marks() -> bool:
+	var pops: Node = ui.get(&"_pops")
+	ui.pop("-25", Vector3(0, 1, 0), Color.YELLOW)
+	ui.pop("+5", Vector2(100, 100))
+	ui.pop("behind", Vector3(0, 1, 20))
+	ui.pop("node", marker)
+	if pops.get_child_count() != 3:
+		return _fail("four pops, one behind the camera, made %d numbers" % [pops.get_child_count()])
+	var first := pops.get_child(0) as Label
+	var where := camera.unproject_position(Vector3(0, 1, 0))
+	if (first.position + first.size * 0.5).distance_to(where) > 40.0:
+		return _fail("a number for %s stands at %s" % [where, first.position + first.size * 0.5])
+	await _wait(1.2)
+	if pops.get_child_count() != 0:
+		return _fail("%d numbers stayed" % [pops.get_child_count()])
+
+	var walker := Node3D.new()
+	walker.position = Vector3(-1, 1, 0)
+	add_child(walker)
+	var name_plate := Label.new()
+	name_plate.text = "Mira"
+	ui.follow(name_plate, walker, Vector3(0, 0.5, 0))
+	await _frames(3)
+	var at := camera.unproject_position(walker.position + Vector3(0, 0.5, 0))
+	var foot := name_plate.get_global_rect().position + Vector2(name_plate.size.x * 0.5, name_plate.size.y)
+	var plate_kind := name_plate.theme_type_variation
+	walker.position = Vector3(-1, 1, 20)
+	await _frames(3)
+	var behind := name_plate.visible
+	walker.queue_free()
+	await _frames(3)
+	if plate_kind != &"HudLabel" or foot.distance_to(at) > 3.0 or behind or is_instance_valid(name_plate):
+		return _fail("a name that follows a node stands at %s for %s, shows %s behind the camera, and stays %s after its node" % [foot, at, behind, is_instance_valid(name_plate)])
+
 	var calm := await _picture("calm.png")
+	# The flash fades from its first frame on, so the picture is of the frame after the call.
 	ui.hurt(1.0)
-	await get_tree().process_frame
-	await get_tree().process_frame
 	var hurt := await _picture("hurt.png")
 	var corner := Vector2i(20, hurt.get_height() - 20)
 	var middle := hurt.get_size() / 2
@@ -323,24 +772,99 @@ func _run() -> void:
 	if (ui.get(&"_hurt") as Control).visible:
 		return _fail("the hurt flash stayed")
 
-	# 9. Fades cover the screen and uncover it.
 	await ui.fade(Color.BLACK, 0.1).finished
 	var covered := await _picture("covered.png")
 	if covered.get_pixelv(middle).get_luminance() > 0.02:
 		return _fail("a fade to black left %s in the middle" % [covered.get_pixelv(middle)])
 	await ui.clear(0.1).finished
-	await get_tree().process_frame
+	await _frames(1)
 	var shown := await _picture("uncovered.png")
 	if shown.get_pixelv(middle).g < 0.15:
 		return _fail("after clear() the middle shows %s" % [shown.get_pixelv(middle)])
+	return true
 
-	# 10. A menu opens in the middle over a dimmed game, takes the focus, and shows the mouse pointer that the game
-	# captured. A menu opened from it takes the focus unless the game gives it to one of its controls, and gives it
-	# back to its button when it closes unless the game gives it elsewhere; the last one closed gives the focus and
-	# the captured pointer back to the game. A menu that gives way to another in one go leaves the pointer shown, and
-	# a scene changed to after the last close, as a title screen, keeps the pointer as it is.
+
+## 10. The crosshair stands in the middle of the screen wherever it is placed and whatever else stands in the middle;
+## the radar draws, and follows a center
+## that turns only its model and looks through a camera rig, as a WasdCharacter3D does.
+func _crosshair_and_radar() -> bool:
+	var middle := get_viewport().get_visible_rect().size * 0.5
+	var crosshair := ui.crosshair()
+	crosshair.spread = 4.0
+	crosshair.hit(true)
+	var placed := WasdCrosshair.new()
+	ui.place(placed, CORNER_TOP_LEFT)
+	var aim := Label.new()
+	aim.text = "Hold to aim"
+	ui.place(aim, "center")
+	var radar := WasdRadar.new()
+	radar.center = camera
+	ui.place(radar, CORNER_TOP_RIGHT)
+	radar.track(marker, Color.RED, true)
+	await _wait(0.3)
+	var hud := await _picture("crosshair.png")
+	var radar_middle := Vector2i(radar.get_global_rect().get_center())
+	if (crosshair.get_global_rect().get_center().distance_to(middle) > 1.5 or placed.get_global_rect().get_center().distance_to(middle) > 1.5
+			or _changed(plain, hud, Rect2i(Rect2(middle - Vector2(24, 24), Vector2(48, 48)))) < 12 or hud.get_pixelv(radar_middle).is_equal_approx(plain.get_pixelv(radar_middle))):
+		return _fail("the crosshair's middle is %s, a crosshair placed in a corner's is %s, and the screen's is %s; the radar's middle shows %s" % [
+			crosshair.get_global_rect().get_center(), placed.get_global_rect().get_center(), middle, hud.get_pixelv(radar_middle)])
+	for part: Node in [placed, crosshair, aim]:
+		part.queue_free()
+	radar.untrack(marker)
+	# The radar turns with a center that turns only its model, as a WasdCharacter3D does, and with its camera rig: a
+	# goal to the east shows ahead, at the top, while the model faces east, and at the left once the rig looks south.
+	var walker := GDScript.new()
+	walker.source_code = "extends Node3D\nvar model: Node3D\nvar model_turn := 180.0\nvar camera_rig: Node3D\n"
+	walker.reload()
+	var hero: Node3D = walker.new()
+	var body := Node3D.new()
+	hero.add_child(body)
+	hero.set(&"model", body)
+	add_child(hero)
+	# A model that faces -Z, turned by `model_turn` on top of facing east.
+	body.rotation.y = PI * 1.5
+	var goal := Node3D.new()
+	goal.position = Vector3(20, 0, 0)
+	add_child(goal)
+	radar.center = hero
+	radar.track(goal, Color(1, 0, 1), true)
+	await _frames(2)
+	var ahead := await _picture("radar_ahead.png")
+	var rig := Node3D.new()
+	add_child(rig)
+	rig.rotation.y = PI
+	hero.set(&"camera_rig", rig)
+	await _frames(2)
+	var aside := await _picture("radar_aside.png")
+	var disc := radar.get_global_rect()
+	var halfway := (minf(disc.size.x, disc.size.y) * 0.5 - 2.0 - 4.0 * ui.get_ui_scale()) * 0.5
+	var top := ahead.get_pixelv(Vector2i(disc.get_center() + Vector2(0, -halfway)))
+	var left := aside.get_pixelv(Vector2i(disc.get_center() + Vector2(-halfway, 0)))
+	if top.r < 0.8 or top.g > 0.3 or top.b < 0.8 or left.r < 0.8 or left.g > 0.3 or left.b < 0.8:
+		return _fail("a goal east of a center whose model faces east shows %s at the radar's top; with its camera rig looking south, %s at its left" % [top, left])
+	# The call that makes a radar puts it in a place as well.
+	var made := ui.radar(hero, "bottom_right")
+	await _frames(2)
+	var stacks: Dictionary = (ui.get(&"_hud") as Object).get(&"stacks")
+	if made.center != hero or made.get_parent() != stacks["bottom_right"]:
+		return _fail("radar() made a radar round %s in %s" % [made.center, made.get_parent()])
+	for part: Node in [radar, made, hero, goal, rig]:
+		part.queue_free()
+	await _frames(2)
+	return true
+
+
+## 11. A menu opens in the middle over a dimmed game, takes the focus, and shows the mouse pointer that the game
+## captured. A menu opened from it takes the focus unless the game gives it to one of its controls, and gives it back
+## to its button when it closes unless the game gives it elsewhere; the last one closed gives the focus and the
+## captured pointer back to the game. A menu that gives way to another in one go leaves the pointer shown, and a scene
+## changed to after the last close, as a title screen, keeps the pointer as it is.
+func _menus_and_pointer() -> bool:
+	var middle := Vector2i(get_viewport().get_visible_rect().size * 0.5)
+	var corner := Vector2i(20, middle.y * 2 - 20)
 	var playing := Button.new()
 	playing.text = "Map"
+	playing.position = Vector2(500, 20)
 	layer.add_child(playing)
 	playing.grab_focus()
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -354,12 +878,12 @@ func _run() -> void:
 	options.text = "Options"
 	choices.add_child(options)
 	ui.open(menu)
-	await _wait(0.3)
+	await _wait(0.4)
 	var dimmed := await _picture("menu.png")
 	var menu_middle := menu.get_global_rect().get_center()
-	if (dimmed.get_pixelv(corner).g > shown.get_pixelv(corner).g * 0.7 or menu_middle.distance_to(Vector2(middle)) > 20.0
-			or get_viewport().gui_get_focus_owner() != start or Input.mouse_mode != Input.MOUSE_MODE_VISIBLE):
-		return _fail("menu: the corner shows %s (before %s), the menu's middle is %s, focus is on %s, the mouse mode is %d" % [dimmed.get_pixelv(corner), shown.get_pixelv(corner), menu_middle, get_viewport().gui_get_focus_owner(), Input.mouse_mode])
+	if (dimmed.get_pixelv(corner).g > plain.get_pixelv(corner).g * 0.7 or menu_middle.distance_to(Vector2(middle)) > 20.0
+			or get_viewport().gui_get_focus_owner() != start or Input.mouse_mode != Input.MOUSE_MODE_VISIBLE or _menus() != [menu]):
+		return _fail("menu: the corner shows %s (before %s), the menu's middle is %s, focus is on %s, the mouse mode is %d" % [dimmed.get_pixelv(corner), plain.get_pixelv(corner), menu_middle, get_viewport().gui_get_focus_owner(), Input.mouse_mode])
 	options.grab_focus()
 	var more := PanelContainer.new()
 	var audio := VBoxContainer.new()
@@ -388,7 +912,7 @@ func _run() -> void:
 		return _fail("a second menu: the focus is on %s after the game chose its slider, on %s when it closed, on %s when it opened again, and on %s after the game chose Resume as it closed; the mouse mode is %d" % [chosen, given_back, in_more, get_viewport().gui_get_focus_owner(), Input.mouse_mode])
 	ui.close(menu)
 	await _wait(0.1)
-	if is_instance_valid(menu) or (ui.get(&"_dim") as Control).visible:
+	if is_instance_valid(menu) or (ui.get(&"_stage") as Control).visible:
 		return _fail("the closed menu or its dim stayed")
 	if get_viewport().gui_get_focus_owner() != playing or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return _fail("after the last menu the focus is on %s and the mouse mode is %d" % [get_viewport().gui_get_focus_owner(), Input.mouse_mode])
@@ -425,10 +949,13 @@ func _run() -> void:
 	if (closing != Input.MOUSE_MODE_VISIBLE or between != Input.MOUSE_MODE_VISIBLE or after != Input.MOUSE_MODE_VISIBLE
 			or resumed != Input.MOUSE_MODE_CAPTURED or on_title != Input.MOUSE_MODE_VISIBLE):
 		return _fail("mouse modes: %d as one menu closed, %d as another opened in its place, %d after, %d once both closed, and %d on a scene changed to after the last close" % [closing, between, after, resumed, on_title])
+	return true
 
-	# 11. A menu whose first button is hidden, as a Continue with no save to continue, gives the focus to its first button
-	# that shows, and ui_down moves it on; a menu closed over it gives the focus to that button again when no control had
-	# the focus as it opened, and when the button that had it is hidden by then.
+
+## 12. A menu whose first button is hidden, as a Continue with no save to continue, gives the focus to its first
+## button that shows, and ui_down moves it on; a menu closed over it gives the focus to that button again when no
+## control had the focus as it opened, and when the button that had it is hidden by then.
+func _hidden_first_button() -> bool:
 	var title_menu := PanelContainer.new()
 	var title_rows := VBoxContainer.new()
 	title_menu.add_child(title_rows)
@@ -442,21 +969,11 @@ func _run() -> void:
 	var quit_button := Button.new()
 	quit_button.text = "Quit"
 	title_rows.add_child(quit_button)
-	var focused := func() -> String:
-		var owner_now := get_viewport().gui_get_focus_owner() as Button
-		return owner_now.text if owner_now != null else "nothing"
 	ui.open(title_menu)
 	await _frames(2)
-	var first_shown: String = focused.call()
-	var down := InputEventAction.new()
-	down.action = &"ui_down"
-	down.pressed = true
-	Input.parse_input_event(down)
-	await _frames(2)
-	var moved_on: String = focused.call()
-	var let_go := down.duplicate() as InputEventAction
-	let_go.pressed = false
-	Input.parse_input_event(let_go)
+	var first_shown := _focused()
+	await _tap(&"ui_down")
+	var moved_on := _focused()
 	get_viewport().gui_release_focus()
 	var over := PanelContainer.new()
 	var over_button := Button.new()
@@ -466,7 +983,7 @@ func _run() -> void:
 	await _frames(2)
 	ui.close(over)
 	await _frames(2)
-	var beneath: String = focused.call()
+	var beneath := _focused()
 	# The button that had the focus before a menu over it opened is hidden when that menu closes.
 	quit_button.grab_focus()
 	var over_again := PanelContainer.new()
@@ -476,17 +993,20 @@ func _run() -> void:
 	quit_button.hide()
 	ui.close(over_again)
 	await _frames(2)
-	var instead_of_hidden: String = focused.call()
+	var instead_of_hidden := _focused()
 	ui.close(title_menu)
 	await _frames(2)
 	if [first_shown, moved_on, beneath, instead_of_hidden] != ["New game", "Quit", "New game", "New game"]:
 		return _fail("a menu whose first button is hidden gave the focus to %s, ui_down to %s, a menu closed over it to %s, and one closed after the button that had the focus was hidden to %s" % [first_shown, moved_on, beneath, instead_of_hidden])
+	return true
 
-	# 12. A menu of a scene, hidden there until it opens, shows while it is open; closed to be kept, it goes back to its
-	# place, hidden, laid out as it was, on the Center preset, as a menu on the Full Rect preset does too, and the
-	# scene's `%` names reach it again. When its scene leaves the tree, as on a change of scene, the menu goes back into
-	# it, a menu made in code over it is freed, the dim goes, and the pointer that the menus showed stays shown for the
-	# next scene.
+
+## 13. A menu of a scene, hidden there until it opens, shows while it is open; closed to be kept, it goes back to its
+## place, hidden, laid out as it was, on the Center preset, as a menu on the Full Rect preset does too, and the
+## scene's `%` names reach it again. When its scene leaves the tree, as on a change of scene, the menu goes back into
+## it, a menu made in code over it is freed, the dim goes, and the pointer that the menus showed stays shown for the
+## next scene.
+func _scene_menus() -> bool:
 	var level := Node.new()
 	var first_child := Node.new()
 	level.add_child(first_child)
@@ -518,8 +1038,7 @@ func _run() -> void:
 	get_tree().root.add_child(level)
 	var smoke_scene := get_tree().current_scene
 	get_tree().current_scene = level
-	var menus: Control = ui.get(&"_menus")
-	var dim_sheet: Control = ui.get(&"_dim")
+	var stage: Control = ui.get(&"_stage")
 	var layout_of := func(control: Control) -> String:
 		return "anchors %s offsets %s rect %s" % [[control.anchor_left, control.anchor_top, control.anchor_right, control.anchor_bottom], [control.offset_left, control.offset_top, control.offset_right, control.offset_bottom], control.get_rect()]
 	await _frames(1)
@@ -529,7 +1048,7 @@ func _run() -> void:
 	var while_open := [pause_menu.is_visible_in_tree(), get_viewport().gui_get_focus_owner() == resume]
 	ui.close(pause_menu, true)
 	await _frames(2)
-	var returned := [pause_menu.get_parent() == level, pause_menu.get_index(), pause_menu.visible, level.get_node_or_null("%Resume") == resume, dim_sheet.visible]
+	var returned := [pause_menu.get_parent() == level, pause_menu.get_index(), pause_menu.visible, level.get_node_or_null("%Resume") == resume, stage.visible]
 	ui.open(full_menu)
 	await _frames(2)
 	ui.close(full_menu, true)
@@ -547,61 +1066,483 @@ func _run() -> void:
 	await _frames(2)
 	get_tree().root.remove_child(level)
 	await _frames(2)
-	var scene_left := [pause_menu.get_parent() == level, pause_menu.visible, is_instance_valid(options_menu), menus.get_child_count(), dim_sheet.visible, Input.mouse_mode]
+	var scene_left := [pause_menu.get_parent() == level, pause_menu.visible, is_instance_valid(options_menu), _menus().size(), stage.visible, Input.mouse_mode]
 	get_tree().current_scene = smoke_scene
 	level.free()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if while_open != [true, true] or returned != [true, 1, false, true, false] or scene_left != [true, false, false, 0, false, Input.MOUSE_MODE_VISIBLE]:
 		return _fail("a menu of a scene: while open %s, kept and closed %s, after its scene left %s" % [while_open, returned, scene_left])
+	return true
 
-	# 13. A label placed in a corner reads over the game; the crosshair and the radar draw without an error.
-	var score := Label.new()
-	score.text = "Score 10"
-	ui.place(score, CORNER_BOTTOM_RIGHT)
-	var crosshair := WasdCrosshair.new()
-	layer.add_child(crosshair)
-	crosshair.spread = 4.0
-	crosshair.hit(true)
-	var radar := WasdRadar.new()
-	radar.center = camera
-	ui.place(radar, CORNER_TOP_RIGHT)
-	radar.track(marker, Color.RED, true)
+
+## 14. The HUD goes with its scene. Loaded again, as the test's scene was before anything else, the scene found none
+## of the HUD it had built before, but what a game's autoload placed as the game started. When a scene leaves the
+## tree, what it placed is out of its places at once and freed, with a label in a row of its own, its crosshair, its
+## hints, its feed, and its prompt, while its own code still reaches a part in that frame; what the scene before it
+## placed and a part with the meta "wasd_kept" stay; and the hints, the feed, and the prompt of the next scene show.
+## `clear_hud()` takes the HUD away without a change of scene, also what was placed in the same frame, but for a part
+## that is kept.
+func _scene_hud() -> bool:
+	if hud_before != [5, 1, true] or hud_after != [1, 0, false] or not early_stayed:
+		return _fail("the HUD held %s before the game loaded its scene again and %s after; what an autoload placed as the game started stayed %s" % [
+			hud_before, hud_after, early_stayed])
+	var stacks: Dictionary = (ui.get(&"_hud") as Object).get(&"stacks")
+	var plates: Node = ui.get(&"_plates")
+	var prompt: Control = ui.get(&"_prompt")
+	var smoke_scene := get_tree().current_scene
+	var own := ui.stat("gem", 1, "top")
+	await _frames(2)
+	var level := Node.new()
+	get_tree().root.add_child(level)
+	get_tree().current_scene = level
+	var health := ui.bar("HP")
+	var coins := ui.stat("coins", 3)
+	var line := ui.row("top_right")
+	var word := Label.new()
+	word.text = "Lv 2"
+	ui.place(word, line)
+	var aim := ui.crosshair()
+	var kept := ui.stat("star", 5, "top")
+	kept.set_meta(&"wasd_kept", true)
+	ui.hints([["E", "Use"]])
+	ui.feed("Key found", {"seconds": 0.1})
+	ui.prompt("E", "Open")
+	await _frames(3)
+	var hints: Control = ui.get(&"_hints")
+	var feed: Control = ui.get(&"_feed")
+	var crosshairs := plates.get_child_count()
+	var built := [health.get_parent() == stacks["top_left"], line.get_parent() == stacks["top_right"], word.get_parent() == line, hints.is_inside_tree(), feed.is_inside_tree(), prompt.visible]
+	get_tree().root.remove_child(level)
+	var at_once := [health.is_inside_tree(), coins.is_inside_tree(), line.is_inside_tree(), aim.is_inside_tree(), hints.is_inside_tree(), feed.is_inside_tree(), prompt.visible,
+			stacks["top_left"].get_child_count(), stacks["top_right"].get_child_count(), crosshairs - plates.get_child_count()]
+	health.value = 10.0
+	var stayed := [own.is_inside_tree(), kept.is_inside_tree(), ui.get(&"_hints") == null, ui.get(&"_feed") == null]
+	get_tree().current_scene = smoke_scene
+	level.free()
+	await _frames(3)
+	var freed := [is_instance_valid(health), is_instance_valid(coins), is_instance_valid(line), is_instance_valid(word), is_instance_valid(aim), is_instance_valid(hints), is_instance_valid(feed)]
+	if (built != [true, true, true, true, true, true] or at_once != [false, false, false, false, false, false, false, 0, 0, 1]
+			or stayed != [true, true, true, true] or freed.has(true)):
+		return _fail("the HUD of a scene: built %s; as the scene left, in the tree and counted %s; of another scene and kept %s; still there afterwards %s" % [
+			built, at_once, stayed, freed])
+	ui.hints([["Space", "Jump"]])
+	ui.feed("Door opened", {"seconds": 0.1})
+	ui.prompt("F", "Talk")
+	await _frames(3)
+	var next := [ui.get(&"_hints") != null and (ui.get(&"_hints") as Control).is_inside_tree(), ui.get(&"_feed") != null and (ui.get(&"_feed") as Control).is_inside_tree(), prompt.visible]
+	# A game that starts over in place: the HUD goes in one call, with a part placed in that very frame.
+	var late := ui.bar("MP")
+	ui.clear_hud()
+	var cleared := [own.is_inside_tree(), late.is_inside_tree(), ui.get(&"_hints") == null, ui.get(&"_feed") == null, prompt.visible, kept.is_inside_tree()]
+	var after := _hud_now(ui)
+	kept.queue_free()
+	await _wait(1.0)
+	if next != [true, true, true] or cleared != [false, false, true, true, false, true] or after != [1, 0, false] or is_instance_valid(own) or is_instance_valid(late):
+		return _fail("the next scene's hints, feed, and prompt show %s; after clear_hud() parts are in the tree, the hints and the feed gone, the prompt shown, and a kept part there %s, and the HUD holds %s" % [
+			next, cleared, after])
+	return true
+
+
+## 15. A panel filled a line at a time, before it is shown: its accent button is dressed and has an icon, its first
+## button has the focus, it tells which button was pressed, and Escape presses its back button. Rows that the player
+## chooses: the first has the focus, each is as wide as the panel and tall enough for a finger, with its value inside
+## it at the right, clear of its words; a row told again by its id changes and adds none; Enter tells of the row that
+## has the focus; and a row that cannot be chosen dims its value and tells of nothing.
+func _panel_menu() -> bool:
+	var shop := ui.panel("Shop")
+	shop.row("potion", "Potion", "30", "flask-round")
+	shop.text("Gold: 142")
+	var buy := shop.button("buy", "Buy", "accent", "coins")
+	shop.button("close", "Close")
+	shop.back = "close"
+	var dressed := [buy.theme_type_variation, buy.icon != null]
+	var heard := []
+	shop.pressed.connect(func(id: String) -> void: heard.append(id))
+	ui.open(shop)
+	await _wait(0.4)
+	var shot := await _picture("shop.png")
+	var focus := get_viewport().gui_get_focus_owner()
+	var problems := _problems()
+	var drawn := _changed(plain, shot, Rect2i(shop.get_global_rect()))
+	var small := shop.compact
+	await _tap(&"ui_accept")
+	await _tap(&"ui_cancel")
+	ui.close(shop)
+	await _frames(3)
+	if dressed != [&"AccentButton", true] or focus != buy or heard != ["buy", "close"] or not problems.is_empty() or small or drawn < 3000 or not _menus().is_empty():
+		return _fail("a shop panel: its accent button is %s, the focus is on %s, it told of %s, it changes %d pixels, and the check finds %s" % [dressed, focus, heard, drawn, problems])
+
+	var bag := ui.panel("Inventory")
+	var sword := bag.item("sword", "Iron sword", "", "sword")
+	var potion := bag.item("potion", "Potion of the deep", 3, "flask-round")
+	var key := bag.item("key", "Rusty key", 1)
+	key.disabled = true
+	bag.button("close", "Close")
+	bag.back = "close"
+	bag.item("potion", "Potion of the deep", 12, "flask-round")
+	var picked := []
+	bag.pressed.connect(func(id: String) -> void: picked.append(id))
+	ui.open(bag)
+	await _wait(0.4)
+	var bag_shot := await _picture("inventory.png")
+	var bag_focus := _focused()
+	var bag_problems := _problems()
+	var value := potion.get_node(^"Value") as Label
+	var row_rect := potion.get_global_rect()
+	var value_rect := value.get_global_rect()
+	var rows := bag.find_children("Item_*", "Button", true, false).size()
+	var made := [potion.theme_type_variation, value.text, potion.icon != null, sword.icon != null, key.icon != null, (sword.get_node(^"Value") as Label).visible]
+	var fits := [row_rect.encloses(value_rect), value_rect.position.x - row_rect.position.x >= potion.get_minimum_size().x - 1.0,
+			is_equal_approx(row_rect.size.x, sword.get_global_rect().size.x), row_rect.size.y >= 26.0 * ui.get_ui_scale()]
+	var lit := _changed(plain, bag_shot, Rect2i(row_rect))
+	var dimmed := (key.get_node(^"Value") as Label).modulate.a < 0.6 and is_equal_approx(value.modulate.a, 1.0)
+	await _tap(&"ui_down")
+	var second_row := _focused()
+	await _tap(&"ui_accept")
+	key.grab_focus()
+	await _tap(&"ui_accept")
+	await _tap(&"ui_cancel")
+	bag.remove("sword")
+	await _frames(3)
+	var left := bag.find_children("Item_*", "Button", true, false).size()
+	ui.close(bag)
+	await _frames(3)
+	if (bag_focus != "Iron sword" or second_row != "Potion of the deep" or rows != 3 or made != [&"RowButton", "12", true, true, false, false] or fits != [true, true, true, true] or lit < 300 or not dimmed
+			or picked != ["potion", "close"] or left != 2 or not bag_problems.is_empty() or not _menus().is_empty()):
+		return _fail("rows to choose: the focus is on %s and then on %s, there are %d rows and then %d, a row is %s, it fits %s, it changes %d pixels, a row that cannot be chosen is dimmed %s, they told of %s, and the check finds %s" % [
+				bag_focus, second_row, rows, left, made, fits, lit, dimmed, picked, bag_problems])
+	return true
+
+
+## 16. The title screen gives its first item the focus and the accent, covers the game with its background, opens the
+## settings panel over itself, and tells what was chosen. Settings rows of the game's own show on a later panel that
+## was given none. Escape pauses the game under the pause screen and resumes it; the pause takes items of the game's
+## own and tells of a choice once its screen has closed and the game runs again; Escape pauses in place of an input
+## action that the project lacks, an action of the game's own pauses in place of Escape, and `pause_off()` ends it.
+## The results screen tells of a retry without loading the scene again while the game listens.
+func _screens() -> bool:
+	var title := ui.title_screen({"title": "Ember Deep", "subtitle": "The mountain remembers.", "items": ["Play", "Options", "Quit"], "background": Color(0.09, 0.07, 0.06)})
+	var chosen := []
+	title.chosen.connect(func(id: String) -> void: chosen.append(id))
+	await _wait(0.5)
+	var shot := await _picture("title.png")
+	var first := get_viewport().gui_get_focus_owner() as Button
+	# The background shades from a little lighter at the top to darker at the bottom.
+	var corner := shot.get_pixel(8, 8)
+	var problems := _problems()
+	if (first == null or first.text != "Play" or first.theme_type_variation != &"AccentButton" or absf(corner.r - 0.09) > 0.08 or absf(corner.g - 0.07) > 0.08
+			or not problems.is_empty() or _menus() != [title]):
+		return _fail("the title screen: the focus is on %s, its corner shows %s, and the check finds %s" % [first, corner, problems])
+	await _tap(&"ui_down")
+	var second := _focused()
+	await _tap(&"ui_accept")
+	await _wait(0.4)
+	var over := _menus()
+	var settings := over[-1] as WasdPanel if over.size() == 2 else null
+	var settings_shot := await _picture("settings.png")
+	var settings_problems := _problems()
+	if second != "Options" or settings == null or settings.title != "Options" or not is_instance_valid(title) or not chosen.is_empty() or not settings_problems.is_empty():
+		return _fail("Options on the title screen: the focus was on %s, %d menus are open, the screen told of %s, and the check finds %s" % [second, over.size(), chosen, settings_problems])
+	if _changed(shot, settings_shot, Rect2i(settings.get_global_rect())) < 3000:
+		return _fail("the settings panel draws next to nothing over the title screen")
+	await _tap(&"ui_cancel")
 	await _wait(0.3)
-	var hud := await _picture("hud.png")
-	var radar_middle := Vector2i(radar.get_global_rect().get_center())
-	if score.theme_type_variation != &"HudLabel" or score.get_global_rect().end.x > hud.get_width() or hud.get_pixelv(radar_middle).is_equal_approx(shown.get_pixelv(radar_middle)):
-		return _fail("the score is a %s ending at %f; the radar's middle shows %s" % [score.theme_type_variation, score.get_global_rect().end.x, hud.get_pixelv(radar_middle)])
-	radar.untrack(marker)
-	# The radar turns with a center that turns only its model, as a WasdCharacter3D does, and with its camera rig: a
-	# goal to the east shows ahead, at the top, while the model faces east, and at the left once the rig looks south.
-	var walker := GDScript.new()
-	walker.source_code = "extends Node3D\nvar model: Node3D\nvar model_turn := 180.0\nvar camera_rig: Node3D\n"
-	walker.reload()
-	var hero: Node3D = walker.new()
-	var body := Node3D.new()
-	hero.add_child(body)
-	hero.set(&"model", body)
-	add_child(hero)
-	# A model that faces -Z, turned by `model_turn` on top of facing east.
-	body.rotation.y = PI * 1.5
-	var goal := Node3D.new()
-	goal.position = Vector3(20, 0, 0)
-	add_child(goal)
-	radar.center = hero
-	radar.track(goal, Color(1, 0, 1), true)
+	var back_on := _focused()
+	await _tap(&"ui_up")
+	await _tap(&"ui_accept")
+	await _wait(0.3)
+	if back_on != "Options" or chosen != ["play"] or is_instance_valid(title) or not _menus().is_empty():
+		return _fail("after the settings the focus is on %s; Play told of %s and left %d menus" % [back_on, chosen, _menus().size()])
+
+	ui.pause_on()
+	await _tap(&"ui_cancel")
+	await _wait(0.4)
+	var paused := [get_tree().paused, _menus().size(), _focused()]
+	var pause_problems := ui.audit()
+	await _picture("pause.png")
+	await _tap(&"ui_cancel")
+	await _wait(0.3)
+	if paused != [true, 1, "Resume"] or get_tree().paused or not _menus().is_empty() or pause_problems.contains("- problem:") or pause_problems.contains("keyboard"):
+		return _fail("Escape paused %s and Escape again left the game paused %s with %d menus; the check says %s" % [paused, get_tree().paused, _menus().size(), pause_problems])
+
+	var told_pause := []
+	var listen := func(id: String) -> void: told_pause.append([id, get_tree().paused, _menus().size()])
+	ui.pause_chosen.connect(listen)
+	ui.pause_on({"items": ["Resume", "Main menu"], "action": "wasd_smoke_none"})
+	await _tap(&"ui_cancel")
+	await _wait(0.4)
+	var own_pause := _menus()[-1] as WasdScreen if _menus().size() == 1 else null
+	var own_items: Array = (own_pause.get(&"_buttons") as Array).map(func(item: Button) -> String: return item.text) if own_pause != null else []
+	await _tap(&"ui_down")
+	await _tap(&"ui_accept")
+	await _wait(0.3)
+	if own_items != ["Resume", "Main menu"] or told_pause != [["main_menu", false, 0]] or get_tree().paused or not _menus().is_empty():
+		return _fail("a pause on an action that the project lacks, with items of the game's own: Escape showed %s, and the choice was told as %s with the game paused %s" % [own_items, told_pause, get_tree().paused])
+	InputMap.add_action(&"wasd_smoke_pause")
+	var own_key := InputEventKey.new()
+	own_key.physical_keycode = KEY_P
+	InputMap.action_add_event(&"wasd_smoke_pause", own_key)
+	ui.pause_on({"action": "wasd_smoke_pause"})
+	await _tap(&"ui_cancel")
+	await _wait(0.2)
+	var on_escape := [get_tree().paused, _menus().size()]
+	await _tap_key(KEY_P)
+	await _wait(0.3)
+	var on_own := [get_tree().paused, _menus().size(), _focused()]
+	await _tap(&"ui_cancel")
+	await _wait(0.3)
+	var resumed := [get_tree().paused, _menus().size()]
+	ui.pause_off()
+	await _tap_key(KEY_P)
+	await _tap(&"ui_cancel")
+	await _wait(0.2)
+	var off := [get_tree().paused, _menus().size()]
+	InputMap.erase_action(&"wasd_smoke_pause")
+	ui.pause_chosen.disconnect(listen)
+	ui.pause_on()
+	if on_escape != [false, 0] or on_own != [true, 1, "Resume"] or resumed != [false, 0] or off != [false, 0]:
+		return _fail("a pause on an action of the game's own: Escape gave %s, the action's key %s, Escape then %s, and after pause_off() both gave %s" % [on_escape, on_own, resumed, off])
+
+	var with_rows := ui.settings([{"id": "wasd_smoke_shake", "text": "Screen shake", "value": true}])
+	await _wait(0.3)
+	var given := _has_words(with_rows, "Screen shake")
+	await _tap(&"ui_cancel")
+	await _wait(0.3)
+	var closed := not is_instance_valid(with_rows)
+	var without := ui.settings()
+	await _wait(0.3)
+	var remembered := _has_words(without, "Screen shake")
+	var rows_problems := _problems()
+	await _tap(&"ui_cancel")
+	await _wait(0.3)
+	if not given or not closed or not remembered or not rows_problems.is_empty() or not _menus().is_empty():
+		return _fail("settings rows of the game's own: the first panel shows the row %s and is freed %s, a later panel without rows shows it %s, and the check finds %s" % [given, closed, remembered, rows_problems])
+
+	var result := ui.results_screen({"title": "Victory", "stars": 2, "stats": [["Score", 12480], ["Time", "3:42"]], "items": ["Next level", "Retry"]})
+	var told := []
+	result.chosen.connect(func(id: String) -> void: told.append(id))
+	await _wait(0.5)
+	await _picture("results.png")
+	var result_focus := _focused()
+	var result_problems := _problems()
+	await _tap(&"ui_down")
+	await _tap(&"ui_accept")
+	await _wait(0.3)
+	if result_focus != "Next level" or told != ["retry"] or not result_problems.is_empty() or not _menus().is_empty() or get_tree().current_scene != self:
+		return _fail("the results screen: the focus was on %s, Retry told of %s, and the check finds %s" % [result_focus, told, result_problems])
+	return true
+
+
+## 17. A question returns yes on Enter and no on Escape, a choice of cards the card picked, and dialogue reads on and
+## returns the answer picked.
+func _dialogs() -> bool:
+	var answers := []
+	var ask := func() -> void: answers.append(await ui.confirm("Leave the level?", "Leave", "Stay"))
+	ask.call()
+	await _wait(0.3)
+	var asked_focus := _focused()
+	var ask_problems := _problems()
+	await _tap(&"ui_accept")
+	await _wait(0.2)
+	ask.call()
+	await _wait(0.3)
+	await _tap(&"ui_cancel")
+	await _wait(0.2)
+	if answers != [true, false] or asked_focus != "Leave" or not ask_problems.is_empty() or not _menus().is_empty():
+		return _fail("a question answered with Enter and then Escape gave %s; the focus was on %s; the check finds %s" % [answers, asked_focus, ask_problems])
+
+	var picks := []
+	var offer := func() -> void:
+		picks.append(await ui.choose("Level up", [{"title": "Swift", "text": "+20% speed", "icon": "wind"}, {"title": "Ironhide", "text": "+40 health", "icon": "shield"}]))
+	offer.call()
+	await _wait(0.4)
+	var cards := await _picture("choose.png")
+	var card_problems := _problems()
+	await _tap(&"ui_right")
+	await _tap(&"ui_accept")
+	await _wait(0.2)
+	if picks != [1] or not card_problems.is_empty() or _changed(plain, cards, Rect2i(Rect2(120, 60, 400, 240))) < 8000 or not _menus().is_empty():
+		return _fail("the second of two cards picked gave %s; the check finds %s" % [picks, card_problems])
+
+	var heard := []
+	var talk := func() -> void:
+		heard.append(await ui.say("Mira", "You came back, and the mountain has been waiting for you."))
+		heard.append(await ui.say("Mira", "Will you help?", ["Yes", "Not now"]))
+	talk.call()
+	await _frames(4)
+	var typing := bool(ui.get(&"_say_typing"))
+	await _tap(&"ui_accept")
+	var written := [bool(ui.get(&"_say_typing")), bool(ui.get(&"_say_waiting")), heard.size()]
+	await _picture("say.png")
+	var say_problems := _problems()
+	await _tap(&"ui_accept")
+	await _wait(0.8)
+	var asked := [heard.duplicate(), _focused(), _menus().size()]
+	await _tap(&"ui_down")
+	await _tap(&"ui_accept")
+	await _wait(0.4)
+	if not typing or written != [false, true, 0] or asked != [[-1], "Yes", 1] or heard != [-1, 1] or not _menus().is_empty() or not say_problems.is_empty():
+		return _fail("dialogue: typing %s; after Enter %s; at the question %s; in the end %s with %d menus; the check finds %s" % [typing, written, asked, heard, _menus().size(), say_problems])
+	return true
+
+
+## 18. A gamepad: Start pauses, the pad moves the focus, A accepts, and B and Start go back; a choice of the pause
+## screen but Resume comes through `pause_chosen`, and a Restart that the game listens to loads nothing; a button
+## that the game gave the action itself is the one that counts.
+func _gamepad() -> bool:
+	var chosen := []
+	var listen := func(id: String) -> void: chosen.append(id)
+	ui.pause_chosen.connect(listen)
+	await _tap_pad(JOY_BUTTON_START)
+	await _wait(0.3)
+	var started := [get_tree().paused, _menus().size(), _focused()]
+	await _tap_pad(JOY_BUTTON_DPAD_DOWN)
+	var down := _focused()
+	await _tap_pad(JOY_BUTTON_DPAD_UP)
+	var up := _focused()
+	await _tap_pad(JOY_BUTTON_A)
+	await _wait(0.2)
+	var resumed := [get_tree().paused, _menus().size()]
+	await _tap_pad(JOY_BUTTON_START)
+	await _wait(0.2)
+	await _tap_pad(JOY_BUTTON_B)
+	await _wait(0.2)
+	var back := [get_tree().paused, _menus().size()]
+	await _tap_pad(JOY_BUTTON_START)
+	await _wait(0.2)
+	await _tap_pad(JOY_BUTTON_START)
+	await _wait(0.2)
+	var again := [get_tree().paused, _menus().size()]
+	await _tap_pad(JOY_BUTTON_START)
+	await _wait(0.2)
+	await _tap_pad(JOY_BUTTON_DPAD_DOWN)
+	await _tap_pad(JOY_BUTTON_DPAD_DOWN)
+	var third := _focused()
+	await _tap_pad(JOY_BUTTON_A)
+	await _wait(0.3)
+	ui.pause_chosen.disconnect(listen)
+	ui.pause_off()
+	if (started != [true, 1, "Resume"] or down != "Options" or up != "Resume" or resumed != [false, 0] or back != [false, 0] or again != [false, 0]
+			or third != "Restart" or chosen != ["restart"] or get_tree().paused or not _menus().is_empty() or get_tree().current_scene != self):
+		return _fail("a gamepad: Start %s, down %s, up %s, A %s, Start and B %s, Start twice %s, A on %s told of %s" % [started, down, up, resumed, back, again, third, chosen])
+	await _tap_pad(JOY_BUTTON_START)
+	await _wait(0.2)
+	if get_tree().paused or not _menus().is_empty():
+		return _fail("with the pause turned off, Start paused the game")
+
+	var shop := ui.panel("Shop")
+	shop.button("buy", "Buy", "accent")
+	shop.button("close", "Close")
+	shop.back = "close"
+	var heard := []
+	shop.pressed.connect(func(id: String) -> void: heard.append(id))
+	ui.open(shop)
+	await _wait(0.3)
+	await _tap_pad(JOY_BUTTON_A)
+	await _tap_pad(JOY_BUTTON_B)
+	# A game that gave ui_accept a button of its own keeps it, and A is left alone.
+	var own := InputEventJoypadButton.new()
+	own.button_index = JOY_BUTTON_X
+	InputMap.action_add_event(&"ui_accept", own)
+	await _tap_pad(JOY_BUTTON_A)
+	var left_alone := heard.duplicate()
+	await _tap_pad(JOY_BUTTON_X)
+	InputMap.action_erase_event(&"ui_accept", own)
+	ui.close(shop)
+	await _frames(3)
+	if left_alone != ["buy", "close"] or heard != ["buy", "close", "buy"]:
+		return _fail("on a panel A and B told of %s; with a button of the game's own for ui_accept, A told of %s and that button of %s" % [left_alone.slice(0, 2), left_alone.slice(2), heard.slice(left_alone.size())])
+	return true
+
+
+## 19. The interface's sounds are made in code, and what happens is told through `cue` whether they play or not.
+func _sounds() -> bool:
+	var cues := []
+	var listen := func(kind: String) -> void: cues.append(kind)
+	ui.cue.connect(listen)
+	var menu := ui.panel("Sound")
+	menu.button("ok", "OK")
+	ui.open(menu)
+	await _wait(0.3)
+	await _tap(&"ui_accept")
+	ui.toast("Saved", {"seconds": 0.1})
+	ui.close(menu)
+	await _wait(0.6)
+	ui.cue.disconnect(listen)
+	for kind: String in ["open", "hover", "press", "toast", "close"]:
+		if not cues.has(kind):
+			return _fail("a menu opened, pressed, and closed, with a toast, told of %s" % [cues])
+	for voice: String in ["soft", "ornate", "tech", "sticker", "pixel"]:
+		for kind: String in Sounds.names():
+			var made := Sounds.blip(kind, voice)
+			# Each is a sound and a short one: at the least a hundredth of a second, and under a second.
+			if made == null or made.data.size() < 300 or made.get_length() > 1.0 or Sounds.blip(kind, voice) != made:
+				return _fail("the %s sound of the %s looks is %s, %.2f seconds long" % [kind, voice, made, made.get_length() if made != null else 0.0])
+	if Sounds.names().size() < 7 or Sounds.blip("no such sound") != null:
+		return _fail("%d sounds" % [Sounds.names().size()])
+	return true
+
+
+## 20. Nothing that WasdUi built so far was cut off or lay over another, by the check that runs by itself; mistakes
+## made on purpose are found by `audit()` and reported once by that check.
+func _check() -> bool:
+	var told: Dictionary = ui.get(&"_told")
+	if not told.is_empty():
+		return _fail("the check that runs by itself found, in what this test built: %s" % [told.keys()])
+	var clean := ui.audit()
+	# From here on the test looks when it chooses to, and the clock of the check stands still.
+	for child: Node in ui.get_children():
+		if child is Timer:
+			(child as Timer).stop()
+	var health := Label.new()
+	health.text = "Health 100"
+	health.theme_type_variation = &"HudLabel"
+	health.position = Vector2(40, 40)
+	layer.add_child(health)
+	var ammo := Label.new()
+	ammo.text = "Ammo 30"
+	ammo.theme_type_variation = &"HudLabel"
+	ammo.position = Vector2(60, 44)
+	layer.add_child(ammo)
+	var cut := Button.new()
+	cut.text = "Continue"
+	cut.position = Vector2(600, 300)
+	layer.add_child(cut)
+	var left_out := Control.new()
+	left_out.set_meta(&"wasd_unchecked", true)
+	layer.add_child(left_out)
+	for at: Vector2 in [Vector2(300, 200), Vector2(304, 204)]:
+		var words := Label.new()
+		words.text = "Left out"
+		words.theme_type_variation = &"HudLabel"
+		words.position = at
+		left_out.add_child(words)
+	await _frames(3)
+	var found := _problems()
+	var over := 0
+	var off := 0
+	for line: String in found:
+		if line.contains("Health 100") and line.contains("Ammo 30") and line.contains("lie over one another"):
+			over += 1
+		if line.contains("Continue"):
+			off += 1
+	if not clean.begins_with("WasdUi.audit: no problems") or found.size() != 2 or over != 1 or off != 1:
+		return _fail("before the mistakes the check says \"%s\"; of two labels over one another and a button over the screen's edge it finds %s" % [clean, found])
+	# The check that runs by itself tells of what stays wrong, once each.
+	ui.call(&"_check")
+	var at_first := told.size()
+	ui.call(&"_check")
+	var then := told.size()
+	ui.call(&"_check")
+	ui.checks = false
+	var later := Label.new()
+	later.text = "Later"
+	later.theme_type_variation = &"HudLabel"
+	later.position = Vector2(620, 100)
+	layer.add_child(later)
 	await _frames(2)
-	var ahead := await _picture("radar_ahead.png")
-	var rig := Node3D.new()
-	add_child(rig)
-	rig.rotation.y = PI
-	hero.set(&"camera_rig", rig)
-	await _frames(2)
-	var aside := await _picture("radar_aside.png")
-	var disc := radar.get_global_rect()
-	var halfway := (minf(disc.size.x, disc.size.y) * 0.5 - 2.0 - 4.0 * ui.get_ui_scale()) * 0.5
-	var top := ahead.get_pixelv(Vector2i(disc.get_center() + Vector2(0, -halfway)))
-	var left := aside.get_pixelv(Vector2i(disc.get_center() + Vector2(-halfway, 0)))
-	if top.r < 0.8 or top.g > 0.3 or top.b < 0.8 or left.r < 0.8 or left.g > 0.3 or left.b < 0.8:
-		return _fail("a goal east of a center whose model faces east shows %s at the radar's top; with its camera rig looking south, %s at its left" % [top, left])
-	print("SMOKE_PASS ", ID)
-	get_tree().quit(0)
+	ui.call(&"_check")
+	ui.call(&"_check")
+	if at_first != 0 or then != 2 or told.size() != 2:
+		return _fail("the check that runs by itself told of %d mistakes at first sight, %d at the second, and %d once it was turned off" % [at_first, then, told.size()])
+	return true

@@ -1,100 +1,121 @@
 ---
 name: wasd-ui
-description: WASD UI 1.0.0 is installed in this project. The autoload WasdUi puts one of six looks on every control of the game, so that no menu ships in Godot's gray, and gives the pieces of a HUD, such as bars, floating damage numbers, toasts, key prompts, a crosshair, a radar, a hurt flash, and fades, drawn in code and sized to the window. Load before building any menu, HUD, or on-screen message.
+description: WASD UI 2.0.0 is installed in this project. The autoload WasdUi dresses every control in one of six looks with their own typefaces, frames, and icons, and builds the interface from single calls, a HUD of bars, stat chips, hotbar slots, key hints, toasts, and damage numbers in places that keep clear of one another, and title, pause, settings, results, dialog, and dialogue screens. WasdUi.audit() reports text that is cut off or overlaps. Load before building any menu, HUD, or on-screen message.
 ---
 
-# WASD UI 1.0.0
+# WASD UI 2.0.0
 
-`res://addons/wasd_ui/` (CC0, written by WASD Engine). The installation adds the autoload `WasdUi`, and from the first frame every control of the game wears the `clean` look instead of Godot's gray. Everything is drawn in code, with no picture and no font file, and holds 60 fps in a Web build.
+`res://addons/wasd_ui/`: CC0 code by WASD Engine with typefaces under the SIL Open Font License and Lucide icons under ISC; `licenses/` has the texts. The autoload `WasdUi` gives every control of the game the `clean` look from the first frame, sizes everything to the window, and builds the parts below. Write no Theme and place no HUD label by hand.
 
-## Looks
+## Look
 
-| Look | What it is | For |
-|---|---|---|
-| `clean` | dark glass, soft corners, no borders | most games |
-| `light` | white cards, gray borders, dark text | casual and puzzle games |
-| `fantasy` | dark wood in a bevelled gold frame | role-playing and medieval games |
-| `scifi` | thin bright lines on dark blue, corners cut off | space and cyberpunk games |
-| `playful` | thick dark outlines, round corners, sticker shadows | cartoon and family games |
-| `pixel` | square blocks with hard shadows | pixel-art and retro games |
-
-```gdscript
-WasdUi.look = "fantasy"
-WasdUi.accent = Color(0.9, 0.3, 0.2)          # the game's own color for the buttons that matter, bars, focus, selection
-WasdUi.font = load("res://fonts/game.ttf")    # a typeface of the game's own: the strongest single change
-```
-
-The look goes into the engine's default theme, so it reaches every control wherever it stands: under a CanvasLayer, in a popup, in another add-on's menus. A Theme of the game's own, on a control or in the project settings, still comes first, so give `maaacks-menus-template`'s screens, which take this look, no `gui/theme/custom`; for a single change use `add_theme_color_override()` and its kin on the control.
-
-Build menus from containers (a `PanelContainer` with a `VBoxContainer` in it): the look gives them their margins and spacing. Name the parts:
-
-- `button.theme_type_variation = "AccentButton"`: the one button a screen is about, filled in the accent. One a screen.
-- Labels: `"HeaderLarge"`, `"HeaderMedium"`, `"HeaderSmall"`, `"MutedLabel"` for hints, and `"HudLabel"`, white with a dark outline, for text that stands over the game itself.
-
-Sizes follow the window: where the project stretches its window the scale is 1, and otherwise the window's height over 720, in steps of 0.05. `WasdUi.scale_by` sets it by hand.
-
-## A menu over the game
+| Look | What it is | Typefaces | For |
+|---|---|---|---|
+| `clean` | dark glass, soft corners | Manrope | most games |
+| `light` | white cards, dark text | Nunito | casual and puzzle games |
+| `fantasy` | dark leather in a gold frame | Cinzel, Lora | role-playing, medieval |
+| `scifi` | thin bright lines, cut corners, capitals | Oxanium | space, cyberpunk |
+| `playful` | thick outlines, bright fills, sticker shadows | Fredoka | cartoon, family |
+| `pixel` | hard blocks on a pixel grid | Pixelify Sans | pixel art, retro |
 
 ```gdscript
-@onready var pause_menu: Control = $PauseMenu    # a menu of the scene, hidden until it opens
-
-WasdUi.open(pause_menu)          # shows it centered over a dimmed game and HUD; its first button that shows takes the focus
-WasdUi.close(pause_menu, true)   # puts it back in its place in the scene, hidden again, for the next time
+WasdUi.look = "fantasy"  # once, before the first screen
+WasdUi.accent = Color(0.9, 0.3, 0.2)  # the game's own color for the button that matters, bars, and focus
+WasdUi.display_font = load("res://fonts/title.ttf")  # a typeface of the game's own for titles; `font` for all text
 ```
-
-`WasdUi.close(menu)` frees the menu instead, as suits one made in code. While a menu is open it stands under WasdUi, so keep it in a variable: `$PauseMenu`, and the `%` names the scene gives its parts, reach it again once `close(menu, true)` has put it back. A menu still open when the scene it opened in leaves the tree, as on `change_scene_to_file()` or `WasdLoader.change_scene()`, closes with its dim: one that had a parent goes back to it, and one made in code is freed, so a menu that must outlive its scene belongs, hidden, under an autoload. A "Quit to title" button sets `get_tree().paused = false` and changes the scene, with no `close()` first.
-
-While menus are open, a mouse pointer that the game hid or captured shows. `close()` gives the focus back to what had it, and closing the last menu gives the pointer back as it was, except after a change of scene, whose new scene sets its own mouse mode, and in a browser, where a captured pointer stays shown until the game captures it again on a click. Pausing stays the game's: set `get_tree().paused = true` and the menu's `process_mode` to `PROCESS_MODE_ALWAYS`. WasdUi itself runs while the game is paused.
 
 ## HUD
 
-```gdscript
-var health := WasdUi.bar("HP", Color(0.86, 0.2, 0.22))     # top left; bars in one corner stack
-health.max_value = 120.0
-health.value = 120.0     # after max_value: value stays between 0 and max_value
-health.value -= 25.0     # glides there, shows for a moment what was lost, flashes
-health.emptied.connect(_on_player_died)
-```
+Every part stands in a place: `"top_left"`, `"top"`, `"top_right"`, `"left"`, `"center"`, `"right"`, `"bottom_left"`, `"bottom"`, `"bottom_right"`. Parts in one place stack, and the places keep clear of one another and of a phone's notch, in 2D and 3D games alike. A scene builds its HUD in `_ready()`: it is freed when the scene changes or reloads, or by `WasdUi.clear_hud()`.
 
-`WasdBar` options: `numbers` ("95 / 120" on the bar), `pieces` (cut into as many, for hearts or ammunition), `low_at` (pulses below that share, 0.25), `length` and `height`. A third argument puts it in another corner, such as `CORNER_BOTTOM_LEFT`. It is a Control: a boss's bar is a `WasdBar.new()` with `length = 600` in a container of the game's own.
+```gdscript
+var health := WasdUi.bar("HP", Color(0.86, 0.2, 0.22))  # top left
+health.icon = "heart"
+health.max_value = 120.0
+health.value = 120.0  # later health.value -= 25.0: it glides, shows the loss, and flashes
+var coins := WasdUi.stat("coins", 0)  # top right; coins.value = 120 counts up
+var time := WasdUi.stat("timer", "02:41", "top")
+var hotbar := WasdUi.slots(4)  # bottom; the number keys pick a slot (hotbar.picked)
+hotbar.set_slot(0, "sword")
+hotbar.set_slot(1, "flask-round", 3)
+hotbar.selected = 0
+var goals := WasdUi.panel("Objectives", "top_right")
+goals.check("key", "Find the key")  # goals.check("key", "Find the key", true) once it is done
+WasdUi.hints([["WASD", "Move"], ["Space", "Jump"]])  # bottom left
+WasdUi.place(my_control, "bottom_right")  # anything else; a plain Label gets a dark outline
+```
 
 | Call | What shows |
 |---|---|
-| `WasdUi.place(control, CORNER_TOP_RIGHT)` | any control in a corner's stack; a plain Label becomes a `HudLabel` |
-| `WasdUi.toast("Checkpoint reached")` | a line at the top that leaves by itself; `{"seconds": 4.0}` |
-| `WasdUi.pop("-25", enemy.global_position, Color.YELLOW)` | a number that rises from a place in the 3D or 2D world (or from a node) and fades; `{"size": 1.5}` for a critical hit |
-| `WasdUi.prompt("E", "Open")` | a key cap and a word at the bottom; `WasdUi.prompt()` takes it away. The key may be a texture: with `controller-icons`, one that follows the player's device |
-| `WasdUi.hurt(0.6)` | a red flash at the screen's edges; a second argument gives another color |
+| `WasdUi.toast("Checkpoint reached", {"icon": "flag"})` | a card under the top that leaves by itself |
+| `WasdUi.feed("+3 arrows", {"icon": "bow-arrow"})` | a line in a list on the left, for what happens meanwhile |
+| `WasdUi.banner("Wave 3", "12 enemies")` | large words across the screen for a moment |
+| `WasdUi.pop("-25", enemy, Color.YELLOW)` | a number that rises from a node or a point of the world |
+| `WasdUi.follow(label, enemy, Vector2(0, -60))` | keeps a control over a node, as a name or an enemy's bar |
+| `WasdUi.prompt("E", "Open")` | a key cap and a word over the bottom; without arguments it goes |
+| `WasdUi.crosshair()`, `WasdUi.radar(player)` | a crosshair in the middle; a radar, then `radar.track(enemy)` |
+| `WasdUi.hurt(0.6)` | a red flash at the screen's edges |
 | `await WasdUi.fade(Color.BLACK, 0.4).finished` | the screen covered in a color; `WasdUi.clear(0.4)` uncovers it |
 
-Two more nodes, added like any Control:
+`references/hud.md` has every part's options.
+
+## Screens
 
 ```gdscript
-var crosshair := WasdCrosshair.new()     # shape: WasdCrosshair.Shape.DOT, CROSS, RING, CROSS_AND_DOT
-$Hud.add_child(crosshair)
-crosshair.spread = 6.0                   # opens while moving or firing
-crosshair.hit()                          # a hit mark; hit(true) for a kill
+var title := WasdUi.title_screen({"title": "Ember Deep", "subtitle": "The mountain remembers.",
+	"items": ["Play", "Options", "Quit"], "background": Color(0.09, 0.07, 0.06)})
+var id: String = await title.chosen  # "play"; Options opens the settings panel, Quit quits
 
-var radar := WasdRadar.new()
-radar.center = player                    # a Node3D or Node2D, such as a WasdCharacter3D
-radar.reach = 40.0                       # meters to the rim
-WasdUi.place(radar, CORNER_TOP_RIGHT)
-radar.track(enemy)                       # a dot, gone when the node is freed
-radar.track(goal, Color(1.0, 0.85, 0.3), true)
+WasdUi.pause_on()  # Escape or Start pauses under Resume, Options, Restart, Quit
+
+var result := WasdUi.results_screen({"title": "Victory", "stars": 2, "stats": [["Score", 12480], ["Time", "3:42"]],
+	"items": ["Next level", "Retry"]})
+match await result.chosen:
+	"next_level": load_next()
+	"retry": get_tree().reload_current_scene()
+
+if await WasdUi.confirm("Leave the level?", "Leave", "Stay"):
+	leave()
+var pick: int = await WasdUi.choose("Level up", [{"title": "Swift", "text": "+20% speed", "icon": "wind"},
+	{"title": "Ironhide", "text": "+40 health", "icon": "shield"}])
+await WasdUi.say("Mira", "You came back.")
+var answer: int = await WasdUi.say("Mira", "Will you help?", ["Yes", "Not now"])
 ```
 
-The radar turns so that what lies ahead is at its top: ahead of a WasdCharacter3D's camera, or else where the center faces. Its arrow points where the center faces, for a WasdCharacter3D where its model faces; `radar.turns = false` keeps north at the top.
+A menu of the game's own is a panel filled a line at a time:
 
-`WasdUi.values()` gives the look's colors and numbers (`panel`, `text`, `muted`, `accent`, `radius`, `edge`) for widgets of the game's own, and the signal `look_changed` tells when to draw them again.
+```gdscript
+var shop := WasdUi.panel("Shop")
+shop.item("potion", "Potion", 30, "flask-round")
+shop.item("bomb", "Bomb", 75, "bomb")
+shop.button("close", "Close")
+shop.back = "close"  # what Escape presses
+WasdUi.open(shop)  # centered over a dimmed game, its first button focused, the pointer shown
+var pressed: String = await shop.pressed  # "potion", "bomb", or "close"
+WasdUi.close(shop)
+```
 
-## Pitfalls
+Any Control of the scene opens the same way. In every menu a gamepad moves the focus, A accepts, and B goes back. `references/screens.md` has the screens' options, the settings panel, and what `open()` and `close()` do.
 
-- Text over the game in a look's panel color is unreadable half the time: use `"HudLabel"` or `WasdUi.place()`.
-- Set `look` once. Building a look takes some 40 ms in a browser, so do not animate it.
-- Looks are built when the game runs: the editor still shows Godot's gray.
-- With `wasd-loading`, give its screen the same accent: `WasdLoader.accent = WasdUi.values()["accent"]`.
-- The HUD draws above the game's own CanvasLayers below layer 100; a full-screen menu of the game's own belongs in `WasdUi.open()` or on a higher layer.
+## Controls of the game's own
+
+Name a control's part and the look does the rest:
+
+- Buttons: `theme_type_variation = "AccentButton"` for the one button a screen is about, `"QuietButton"`, `"IconButton"`; `WasdUi.button("Play", "play", "accent")` makes one with an icon.
+- Labels: `"Display"`, `"HeaderLarge"`, `"HeaderMedium"`, `"HeaderSmall"`, `"Caption"`, `"MutedLabel"`, `"Number"`, `"GoodLabel"`, `"WarnLabel"`, `"BadLabel"`; over the game itself `"HudLabel"` and `"HudNumber"`, white with a dark outline.
+- Panels: `"HudPanel"`, a quiet plate over the game, `"WellPanel"`, `"CardPanel"`.
+- Icons: `WasdUi.icon("heart")`, `WasdUi.icon("coins", "warn", 32)`; words of games such as "health" and "gold" find one too. `references/icons.md` lists the names.
+
+`references/style.md` has the look's colors, typefaces, sizes, and frames for widgets the game draws itself, and the interface sounds.
 
 ## Check it
 
-`godot_run`, then `godot_screenshot` of every menu and of the HUD in play: no clipped text, one accent button a screen, HUD text readable over the brightest and the darkest part of the level. Press `ui_down` and `ui_accept` with `godot_input`: the focus ring moves and buttons answer.
+While the game runs, WasdUi logs an error that begins `WasdUi check:` for text or a button that the screen's edge cuts off, and for two that lie over one another. Each is a layout mistake to fix. `WasdUi.audit()`, as a `godot_eval` expression while a screen shows, returns that list and what is only likely: small buttons, tiny text, text that sticks out of its panel or has nothing behind it, a HUD that moves with the camera, a paused menu without focus. Run it on the HUD in play and on every menu, then `godot_screenshot` each: one accent button a screen, and HUD text readable over the brightest and the darkest part of the level. Press `ui_down` and `ui_accept` with `godot_input`: the focus moves and buttons answer.
+
+## Pitfalls
+
+- A Label set at pixel positions is what overlaps and gets cut off, and a HUD under a Node2D moves with the camera. Use the parts, `WasdUi.place()`, or containers.
+- A look is built as the game runs: set `look` once, and expect Godot's gray in the editor.
+- A Theme of the game's own comes before the look; change a single thing with `add_theme_color_override()` and its kin.
+- The HUD draws on layer 100, above the game's own CanvasLayers; a full-screen menu belongs in `WasdUi.open()`.
+- `controller-icons` gives `prompt()` and `hints()` pictures of gamepad buttons, `maaacks-menus-template` adds key rebinding and credits in this look, and `wasd-loading` takes the accent: `WasdLoader.accent = WasdUi.color("accent")`.

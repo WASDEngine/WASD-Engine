@@ -7,7 +7,7 @@ description: Create, edit, run, test, or export a Godot 4 game (project.godot, .
 
 ## Find the engine
 
-When the `godot_*` tools are available, Godot is built in: `godot_check` and `godot_run` run it, so writing, checking, running, and playing a game need no Godot editor or `godot` command. Do not look for one, download one, or ask the user for one; only some exports need one. Start a new game by writing `project.godot`, a main scene, and its scripts with the file tools, then check and run it with the tools. Before building what the add-on index lists, such as terrain, water, cloth, a camera, dialogue, or menus, or a genre with a starter kit, search `game_addons`; for a 3D game's look, load `game-look` first. The system prompt names the built-in release; `godot_run` reports its full version. If a tool reports no installed Godot runtime, give the user its message instead of searching for Godot.
+When the `godot_*` tools are available, Godot is built in: `godot_check` and `godot_run` run it, so writing, checking, running, and playing a game need no Godot editor or `godot` command. Do not look for one, download one, or ask the user for one; only some exports need one. Start a new game by writing `project.godot`, a main scene, and its scripts with the file tools, then check and run it with the tools. Before building what the add-on index lists, such as terrain, water, cloth, a camera, or dialogue, or a genre with a starter kit, search `game_addons`; for a 3D game's look, load `game-look` first, and for any menu or HUD, `game-ui`. The system prompt names the built-in release; `godot_run` reports its full version. If a tool reports no installed Godot runtime, give the user its message instead of searching for Godot.
 
 Without the `godot_*` tools, run `godot --version`, then try `godot4` and, on macOS, `/Applications/Godot.app/Contents/MacOS/Godot`; if none exists, ask the user for the editor executable instead of downloading one.
 
@@ -32,7 +32,7 @@ Write code for the Godot 4 release in use, and name it first in `config/features
 | `preload("res://enemy.tscn").instantiate()` | `.instance()` |
 | `create_tween().tween_property(self, "modulate:a", 0.0, 0.3)` | a `Tween` node with `interpolate_property` |
 
-Use static types (`var health: int = 3`, `func hurt(amount: int) -> void:`), keep tunables in `@export` fields, move bodies in `_physics_process(delta)`, and read input through Input Map actions, as in `Input.get_vector("left", "right", "up", "down")`, rather than raw key codes.
+Use static types (`var health: int = 3`, `func hurt(amount: int) -> void:`), keep tunables in `@export` fields, move bodies in `_physics_process(delta)`, and read input through Input Map actions, as in `Input.get_vector("left", "right", "up", "down")`, not raw key codes.
 
 ## Edit scenes safely
 
@@ -43,12 +43,12 @@ Use static types (`var health: int = 3`, `func hurt(amount: int) -> void:`), kee
 
 ## Verify every change with the Godot tools
 
-1. `godot_check` parses every script and reports each error at its file and line. Fix the first and check again until it is clean. With GUT or GdUnit4 installed, `godot_script` runs the tests.
+1. `godot_check` parses every script and reports each error at its file and line. Fix the first and check again until clean. With GUT or GdUnit4 installed, `godot_script` runs the tests.
 2. `godot_run` imports the assets and starts the game; its result lists the errors and warnings logged at startup. Every later Godot tool result lists new errors, and `godot_logs` returns the full log.
 3. Look before you claim it works: `godot_screenshot` shows the game. Play it with `godot_input`, using Input Map actions (`{"kind": "action", "action": "jump", "pressed": true, "hold": 0.3}`) or keys and clicks at screenshot coordinates, then take another screenshot or pass `screenshot: true`.
 4. Read state instead of guessing: `godot_eval` evaluates an expression such as `scene.get_node("Player").position`, and `godot_scene_tree` lists the running nodes. `godot_control` pauses, steps frames, and resumes.
 5. Measure speed instead of guessing: when the game slows, or a change adds many nodes, effects, or bodies, compare `godot_performance` before and after.
-6. Stop the game with `godot_stop` when done; the user sees every run live in the Game tab and can play it there.
+6. Stop the game with `godot_stop` when done; the user sees every run live in the Game tab and can play it.
 
 ## Verify every change without the Godot tools
 

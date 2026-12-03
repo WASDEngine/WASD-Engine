@@ -2,10 +2,10 @@
  * The `game_addons` tool for agents connected through WASD Engine's MCP server: the Session's own definition with
  * projects named by absolute path, a description that asks for the catalog's index before a game is planned, and the
  * add-on judgment in the server's instructions, whose overview says what the add-ons add. Connected agents have no WASD
- * Engine skills, so they read an add-on's guide, and the guides that go with the add-ons, such as `game-look`, with the
- * `guide` action, as the instructions and the install and list results say, with the names this server gives the
- * Blender, GIMP, and SuperCollider tools. They decide when to install an add-on as the Session's agent does; WASD Engine
- * asks nobody, and their own harness applies its own approval rules.
+ * Engine skills, so they read an add-on's guide, and the guides that go with the add-ons, such as `game-look` and
+ * `game-ui`, with the `guide` action, as the instructions and the install and list results say, with the names this
+ * server gives the Blender, GIMP, and SuperCollider tools. They decide when to install an add-on as the Session's agent
+ * does; WASD Engine asks nobody, and their own harness applies its own approval rules.
  * @module @deepseek-ai/dsh-game-addons/src/mcp
  */
 import { isAbsolute } from 'node:path'

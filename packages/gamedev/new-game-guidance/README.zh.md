@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包在用户开始做一款新游戏时给智能体指引。当顶层 Session 中用户的第一条提示进入一个步骤、而项目文件夹只含隐藏条目和系统文件时，插件会紧接在这条提示之后，把配置的文本作为一条单独的消息加入。之后的提示、已有文件的文件夹和子智能体 Session 都不会收到指引。`gamedev` 预设附带四行指引：要求画面、动作和声音出色，人物栩栩如生，世界可信，并且自主工作、自己试玩检验；WASD Engine 插件的浏览器部分不会在 Chat 中显示这条消息。
+本包在用户开始做一款新游戏时给智能体指引。当顶层 Session 中用户的第一条提示进入一个步骤、而项目文件夹只含隐藏条目和系统文件时，插件会紧接在这条提示之后，把配置的文本作为一条单独的消息加入。之后的提示、已有文件的文件夹和子智能体 Session 都不会收到指引。`gamedev` 预设附带五行指引：要求画面、动作和声音出色，人物栩栩如生，世界可信，界面经过设计，并且自主工作、自己试玩检验；WASD Engine 插件的浏览器部分不会在 Chat 中显示这条消息。
 
 ## 目录
 
@@ -110,12 +110,13 @@ kind: "package-reference"
 * Put your effort into making what's on screen look, move and sound great
 * People and humanoid figures should look and move like real people, with fitting animations
 * The environment should be believable, textured, with lighting that sells the mood
+* Menus and the HUD should look designed, in one style, with a title screen, a pause menu, and no text cut off or overlapping
 * Work autonomously without asking me questions. Run and play the demo yourself and fix anything that looks or plays wrong before you finish
 ```
 
 #### Token 影响
 
-不开始新游戏的 Session 为零 token。新游戏的 Session 把这段文本作为保留的历史携带一次，随附的几行不到 100 个 token。
+不开始新游戏的 Session 为零 token。新游戏的 Session 把这段文本作为保留的历史携带一次，随附的几行约 120 个 token。
 
 #### KV Cache 影响
 

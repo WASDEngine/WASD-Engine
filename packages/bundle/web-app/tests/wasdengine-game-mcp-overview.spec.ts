@@ -44,8 +44,8 @@ const DATA = join(fileURLToPath(new URL('.', import.meta.url)), 'never-written')
 /** The add-on catalog that the `game-addons` row of the game tools overlay reads. */
 const ADDONS = fileURLToPath(new URL('../wasdengine/addons', import.meta.url))
 
-/** The guide that the `game-addons` row of the game tools overlay serves with the catalog. */
-const LOOK_GUIDE = fileURLToPath(new URL('../wasdengine/skills/game-look/SKILL.md', import.meta.url))
+/** The guides that the `game-addons` row of the game tools overlay serves with the catalog. */
+const ROW_GUIDES = ['game-look', 'game-ui'].map(name => fileURLToPath(new URL(`../wasdengine/skills/${name}/SKILL.md`, import.meta.url)))
 
 /** The fields of a workspace package manifest that this spec reads. */
 interface Manifest {
@@ -147,7 +147,7 @@ async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>>
     ['@deepseek-ai/dsh-gimp', await appProvider(ctx => ctx.plugin(Gimp, Gimp.Config({ dataRoot: join(DATA, 'gimp') })))],
     ['@deepseek-ai/dsh-supercollider', await appProvider(ctx => ctx.plugin(SuperCollider, SuperCollider.Config({ dataRoot: join(DATA, 'supercollider') })))],
     ['@deepseek-ai/dsh-game-addons', gameAddonMcpProvider({
-      manager: { catalog }, guides: await loadGuides([LOOK_GUIDE], catalog), project: () => Promise.reject(new Error('no project in this spec')),
+      manager: { catalog }, guides: await loadGuides(ROW_GUIDES, catalog), project: () => Promise.reject(new Error('no project in this spec')),
     } as never)],
   ])
 }

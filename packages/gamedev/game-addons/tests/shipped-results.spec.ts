@@ -27,7 +27,7 @@ const GAMEDEV_OVERLAY = join(CATALOG_DIR, '..', 'gamedev.cordis.patch.yml')
 const GAME_TOOLS_OVERLAY = join(CATALOG_DIR, '..', 'game-tools.cordis.patch.yml')
 
 /** The guides that go with the add-ons in the Web and Desktop profiles, as the `game-addons` row's `guides` names them. */
-const ROW_GUIDES = [join(BUNDLED_SKILLS_DIR, 'game-look', GUIDE_FILE)]
+const ROW_GUIDES = ['game-look', 'game-ui'].map(name => join(BUNDLED_SKILLS_DIR, name, GUIDE_FILE))
 
 const catalog = await loadCatalog(CATALOG_DIR)
 const guides = await loadGuides(ROW_GUIDES, catalog)

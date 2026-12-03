@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package gives the agent guidance when the user starts a new game. When the user's first prompt in a top-level Session enters a step while the project folder holds only hidden entries and system files, the plugin adds the configured text as its own message right after the prompt. Later prompts, folders that hold files, and subagent Sessions get none. The `gamedev` preset ships four lines asking for great looks, motion, and sound, lifelike people, a believable world, and autonomous, self-tested work; WASD Engine Plugins' browser half leaves the message out of Chat.
+This package gives the agent guidance when the user starts a new game. When the user's first prompt in a top-level Session enters a step while the project folder holds only hidden entries and system files, the plugin adds the configured text as its own message right after the prompt. Later prompts, folders that hold files, and subagent Sessions get none. The `gamedev` preset ships five lines asking for great looks, motion, and sound, lifelike people, a believable world, a designed interface, and autonomous, self-tested work; WASD Engine Plugins' browser half leaves the message out of Chat.
 
 ## Table of Contents
 
@@ -110,12 +110,13 @@ Right after the user's first prompt for a new game, the model receives the confi
 * Put your effort into making what's on screen look, move and sound great
 * People and humanoid figures should look and move like real people, with fitting animations
 * The environment should be believable, textured, with lighting that sells the mood
+* Menus and the HUD should look designed, in one style, with a title screen, a pause menu, and no text cut off or overlapping
 * Work autonomously without asking me questions. Run and play the demo yourself and fix anything that looks or plays wrong before you finish
 ```
 
 #### Token effect
 
-Zero tokens in a Session that does not start a new game. A new game's Session carries the text once as retained history, under 100 tokens for the shipped lines.
+Zero tokens in a Session that does not start a new game. A new game's Session carries the text once as retained history, about 120 tokens for the shipped lines.
 
 #### KV Cache effect
 
