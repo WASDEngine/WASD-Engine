@@ -14,6 +14,9 @@ import type { PropsRenderSlots, PropsRuntime, SlotLabel } from '@deepseek-ai/dsh
 import type { TrackProductEvent } from '@deepseek-ai/dsh-client-product-analytics/client'
 import { apply, inject } from '../src/client/index.ts'
 
+// WASDEngine: these cases describe the shell's own rows, Automation tasks among them, without the fork's hidden panels.
+vi.mock('../src/client/wasdengine-hidden-panels.ts', () => ({ WASDENGINE_HIDDEN_PANELS: [] }))
+
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     'sidebar-panel-test': 'alpha'
