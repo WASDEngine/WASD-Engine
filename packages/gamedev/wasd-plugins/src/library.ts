@@ -3,22 +3,25 @@
  * computer's system, keeps up to date, and starts from the app's Play page.
  *
  * The Install button of a game's page in the Play page links to `wasdengine://games/<slug>?install=1`, which the app
- * hands to {@link GameLibrary.install}. The library asks the site's library route (`GET /api/v1/library/games/<slug>`,
- * with `v` for an earlier version of a single-player game) for the version to install and its builds, downloads this
- * system's build through the site's counted download link, checks its size and SHA-256, unpacks it (`ditto` on macOS,
- * `tar` on Windows) into `<root>/<game id>/<version>/`, records it in `<root>/games.json`, and deletes the game's earlier
- * version. The site offers the newest build at or below the release asked for, so the library keeps the newest version
- * whose build this computer can install apart from the game's latest version: it never downloads the build it has
- * again, and Update appears only for a newer build. An online game (`multiplayer`) installs and starts only at its
- * latest version, the one the site's lobbies and servers accept: starting one installs a newer version first, refuses
- * while the latest version has no build for this computer, then hands the game a player token of the signed-in account
- * in `WASD_PLAY_TOKEN`, with `WASD_API_ORIGIN`, `WASD_GAME_ID`, and `WASD_GAME_VERSION`, which the WASD Multiplayer
- * add-on reads. A single-player game starts at the version it has. Each start asks the site about the game first, as
- * does the check that runs when the Play page opens for games it has not asked about for ten minutes: a game WASD
- * Engine took down (410, or `downloads_blocked`) never starts again, and one its creator removed (404) starts only
- * once the player confirms; offline, a single-player game starts as the site's last answer allows. A game runs as a
- * process of its own that outlives the app ({@link LibraryDependencies.start}). Each start counts a play of the game on
- * the site (`POST /api/v1/library/games/<slug>/plays`), as its page counts one there.
+ * hands to {@link GameLibrary.install}, and its Play button, shown once the site offers this computer a build, to
+ * `wasdengine://games/<slug>?play=1`, which the app hands to {@link GameLibrary.play}: it installs the game first when
+ * this computer lacks the build the site offers, then starts it. The library asks the site's library route
+ * (`GET /api/v1/library/games/<slug>`, with `v` for an earlier version of a single-player game) for the version to
+ * install and its builds, downloads this system's build through the site's counted download link, checks its size and
+ * SHA-256, unpacks it (`ditto` on macOS, `tar` on Windows) into `<root>/<game id>/<version>/`, records it in
+ * `<root>/games.json`, and deletes the game's earlier version. The site offers the newest build at or below the release
+ * asked for, so the library keeps the newest version whose build this computer can install apart from the game's latest
+ * version: it never downloads the build it has again, and Update appears only for a newer build. An online game
+ * (`multiplayer`) installs and starts only at its latest version, the one the site's lobbies and servers accept:
+ * starting one installs a newer version first, refuses while the latest version has no build for this computer, then
+ * hands the game a player token of the signed-in account in `WASD_PLAY_TOKEN`, with `WASD_API_ORIGIN`, `WASD_GAME_ID`,
+ * and `WASD_GAME_VERSION`, which the WASD Multiplayer add-on reads. A single-player game starts at the version it has.
+ * Each start asks the site about the game first, as does the check that runs when the Play page opens for games it has
+ * not asked about for ten minutes: a game WASD Engine took down (410, or `downloads_blocked`) never starts again, and
+ * one its creator removed (404) starts only once the player confirms; offline, a single-player game starts as the
+ * site's last answer allows. A game runs as a process of its own that outlives the app
+ * ({@link LibraryDependencies.start}). Each start counts a play of the game on the site
+ * (`POST /api/v1/library/games/<slug>/plays`), as its page counts one there.
  *
  * Files change so that interrupted work never leaves a game without working files: a build that replaces a folder moves
  * the old folder aside and puts it back when the move fails, Uninstall moves the game's folder aside before it forgets
@@ -342,19 +345,57 @@ export class GameLibrary {
    * @returns whether the install started, or why not.
    */
   install(slug: string, version?: number): Promise<WasdLibraryOutcome> {
-    if (!SLUG.test(slug)) return Promise.resolve({ ok: false, message: 'That is not a WASD Engine game link.' })
-    if (version !== undefined && (!Number.isInteger(version) || version < 1)) {
-      return Promise.resolve({ ok: false, message: 'The version must be a release number.' })
-    }
-    if (platformOf(this.dependencies.system) === undefined) {
-      return Promise.resolve({ ok: false, message: 'Games from WASD Engine install on Windows and macOS only.' })
-    }
-    const running = this.running.get(slug)
-    if (running !== undefined && running.version !== version) return Promise.resolve({ ok: false, message: BUSY })
+    const refused = this.refusedInstall(slug, version)
+    if (refused !== undefined) return Promise.resolve(refused)
     void this.installing(slug, version).catch(() => {
       // The failed task in the view reports it.
     })
     return Promise.resolve({ ok: true })
+  }
+
+  /**
+   * Play a game from its page: install the build the site offers this computer, which downloads nothing when that
+   * build is installed already, then start the game as {@link launch} does. When the install fails and the game is
+   * installed, the installed copy starts instead, as Play on it would, and the failed task leaves the view.
+   * @param slug - the game's address on the site.
+   * @param version - an earlier version of a single-player game; undefined plays the latest.
+   * @param signal - stops waiting; an install the call began goes on.
+   * @returns once the game started, or why it did not, with the refusal when the library refused to start it.
+   */
+  async play(slug: string, version: number | undefined, signal: AbortSignal): Promise<WasdLibraryOutcome> {
+    const refused = this.refusedInstall(slug, version)
+    if (refused !== undefined) return refused
+    await this.load()
+    const origin = await this.dependencies.siteOrigin()
+    let game: InstalledGame
+    try {
+      game = await withSignal(this.installing(slug, version), signal)
+    } catch (error) {
+      signal.throwIfAborted()
+      const installed = this.installedAt(origin, slug)
+      if (installed === undefined) return { ok: false, message: error instanceof LibraryError ? error.message : `${slug} could not be installed: ${(error as Error).message}` }
+      this.dismiss(slug)
+      return await this.launch(installed.id, signal)
+    }
+    return await this.launch(game.id, signal)
+  }
+
+  /** Why an install of a game may not start: a bad link, a computer without builds, or another version installing. */
+  private refusedInstall(slug: string, version: number | undefined): WasdLibraryOutcome | undefined {
+    if (!SLUG.test(slug)) return { ok: false, message: 'That is not a WASD Engine game link.' }
+    if (version !== undefined && (!Number.isInteger(version) || version < 1)) {
+      return { ok: false, message: 'The version must be a release number.' }
+    }
+    if (platformOf(this.dependencies.system) === undefined) {
+      return { ok: false, message: 'Games from WASD Engine install on Windows and macOS only.' }
+    }
+    const running = this.running.get(slug)
+    return running !== undefined && running.version !== version ? { ok: false, message: BUSY } : undefined
+  }
+
+  /** The installed game at an address of a site, if any. */
+  private installedAt(origin: string, slug: string): InstalledGame | undefined {
+    return [...this.games.values()].find(entry => entry.slug === slug && entry.origin === origin)
   }
 
   /**
@@ -736,7 +777,7 @@ export class GameLibrary {
 
   /** Note on the installed game at an address of a site that the site no longer offers it. */
   private async gone(origin: string, slug: string, availability: WasdLibraryAvailability): Promise<void> {
-    const game = [...this.games.values()].find(entry => entry.slug === slug && entry.origin === origin)
+    const game = this.installedAt(origin, slug)
     const checkedAt = this.dependencies.now().toISOString()
     if (game !== undefined) await this.update(game.id, entry => ({ ...entry, availability, checkedAt }))
   }

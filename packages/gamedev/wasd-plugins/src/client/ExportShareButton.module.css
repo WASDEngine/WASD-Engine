@@ -206,14 +206,7 @@
   outline-offset: 0;
 }
 
-/* The downloads of a share: the platforms' names side by side. */
-.platforms {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-}
-
-/* The Export choice's platforms: one row each, the name over what the platform builds. */
+/* The platforms of a share or an export: one row each, the name over what the platform builds. */
 .platformList {
   display: flex;
   flex-direction: column;
@@ -247,6 +240,16 @@
 .platform:has(.platformBox:disabled) {
   cursor: default;
   opacity: 0.5;
+}
+
+/* A build every share includes: a check mark where the Web build's row has its checkbox, and no control. */
+.platform[data-included] {
+  cursor: default;
+}
+
+.included {
+  margin-top: 2px;
+  color: #8e63ff;
 }
 
 .platformLogo {

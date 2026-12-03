@@ -2,9 +2,9 @@
  * The model-facing tools of WASD Engine Plugins: `wasd_export_web` builds a Godot project for the Web,
  * `wasd_export_desktop` builds it for Windows and macOS, `wasd_export_mobile` builds it for Android and iOS,
  * `wasd_record_preview` records the game's preview, an
- * animation for the site, a GIF for link previews, and a still, and `wasd_release_game` builds the project and
- * publishes the build as the next version of its game on the WASD Engine site, public or private, with the preview
- * and, when asked, desktop downloads. The same
+ * animation for the site, a GIF for link previews, and a still, and `wasd_release_game` builds the project for
+ * Windows and macOS, and for the Web when asked, and publishes the builds as the next version of its game on the WASD
+ * Engine site, public or private, with the preview. The same
  * definitions serve the Session's own agent, which may name the project relative to its working directory, and agents
  * connected through WASD Engine's MCP server, which name it by absolute path, run the game in a Session of theirs, and
  * name their own model for the game's credits, which a release's call credits before the release collects them.
@@ -229,7 +229,12 @@ const EXPORT_CHECK = {
 
 const RELEASE_CHECK = {
   type: 'boolean',
-  description: 'false releases without the Web check, which otherwise opens the build in a browser of WASD Engine\'s own before anything is uploaded and stops the release when the game does not start, crashes, stops answering, or prints errors there. Pass false only when the user, told what the check found, asks to release the build as it is. Default: true.',
+  description: 'With web true, false releases the Web build without the Web check, which otherwise opens it in a browser of WASD Engine\'s own before anything is uploaded and stops the release when the game does not start, crashes, stops answering, or prints errors there. Pass false only when the user, told what the check found, asks to release the build as it is. Default: true.',
+} as const
+
+const RELEASE_WEB = {
+  type: 'boolean',
+  description: 'true also builds the game for the Web, checks that build in a browser, and uploads it with this version, so the game\'s page also plays it in a browser, as a second choice after the desktop downloads: a single-threaded HTML5 build with the Compatibility renderer, which lacks some features of the desktop builds. Pass true only when the user asks for the game to play in a browser. Default: false: the version is its Windows and macOS builds.',
 } as const
 
 const WEB_CHECK_SCHEMA = {
@@ -425,7 +430,7 @@ const BUILD_CONTENTS: Readonly<Record<WasdDesktopPlatform, string>> = {
 }
 
 /** How players get a release's desktop builds. */
-const INSTALLED_BY_APP = 'Players get the downloads through the share page\'s Install with WASD Engine button: the WASD Engine app installs the build for their computer, keeps it up to date, and starts it.'
+const INSTALLED_BY_APP = 'Players get the downloads through the Install with WASD Engine button that the share page\'s Play offers: the WASD Engine app installs the build for their computer, keeps it up to date, and starts it.'
 
 /** How a downloaded build first opens, which every desktop result says, since neither build has a publisher's signature. */
 const FIRST_OPEN = 'Neither build is signed by a publisher, so a downloaded copy asks before it first runs: on Windows, SmartScreen\'s "Windows protected your PC" needs More info, then Run anyway; on a Mac, Gatekeeper blocks the first open until the user chooses Open Anyway in System Settings > Privacy & Security.'
@@ -532,7 +537,7 @@ function describeRecording(value: RecordedPreviewValue): string {
 export function wasdToolDefinitions(host: WasdToolHost, lengths: PreviewLengths, audience: WasdToolAudience = 'session'): ToolDefinition[] {
   return [defineTool({
     name: 'wasd_export_web',
-    description: 'Export the Godot project for the Web with the built-in Godot: a single-threaded HTML5 build (index.html, index.js, index.wasm, index.pck) in the project\'s .wasdengine/web folder, which any static web server can serve, and with zip also one ZIP file of it for game sites such as itch.io. The Web build renders with the Compatibility renderer, which has no RenderingDevice, so the result names the project files that use features Web builds lack. Then a Web check opens the build in a browser and reports what players would meet: freezes, frame rate, the errors the build printed, the problems that would stop a release, and a screenshot of the page. The first export downloads Godot\'s Web template, about 10 MB. To publish the game on WASD Engine for others to play, call wasd_release_game instead.',
+    description: 'Export the Godot project for the Web with the built-in Godot: a single-threaded HTML5 build (index.html, index.js, index.wasm, index.pck) in the project\'s .wasdengine/web folder, which any static web server can serve, and with zip also one ZIP file of it for game sites such as itch.io. The Web build renders with the Compatibility renderer, which has no RenderingDevice, so the result names the project files that use features Web builds lack. Then a Web check opens the build in a browser and reports what players would meet: freezes, frame rate, the errors the build printed, the problems that would stop a release, and a screenshot of the page. The first export downloads Godot\'s Web template, about 10 MB. To publish the game on WASD Engine for others to play, call wasd_release_game instead, with web true for a version that also plays in a browser.',
     parameters: { project: PROJECT, check: EXPORT_CHECK, zip: ZIP },
     output: {
       schema: {
@@ -587,7 +592,7 @@ export function wasdToolDefinitions(host: WasdToolHost, lengths: PreviewLengths,
     },
   }), defineTool({
     name: 'wasd_export_desktop',
-    description: 'Export the Godot game for desktop computers with the built-in Godot, one ZIP file per platform in the project\'s .wasdengine/desktop folder: windows holds one .exe with the whole game for 64-bit Windows, and macos holds the game\'s Mac app for Intel and Apple silicon Macs, signed ad hoc. Both open full screen unless project.godot sets display/window/size/mode or makes the window borderless, transparent, or always on top; set window/size/mode=0 under [display] for a game that should open in a window. The user can share the files or upload them anywhere. The first export for each platform downloads its Godot template, about 38 MB for Windows and 123 MB for macOS. To offer the builds as downloads on the game\'s WASD Engine page, pass desktop to wasd_release_game instead.',
+    description: 'Export the Godot game for desktop computers with the built-in Godot, one ZIP file per platform in the project\'s .wasdengine/desktop folder: windows holds one .exe with the whole game for 64-bit Windows, and macos holds the game\'s Mac app for Intel and Apple silicon Macs, signed ad hoc. Both open full screen unless project.godot sets display/window/size/mode or makes the window borderless, transparent, or always on top; set window/size/mode=0 under [display] for a game that should open in a window. The user can share the files or upload them anywhere. The first export for each platform downloads its Godot template, about 38 MB for Windows and 123 MB for macOS. To offer the builds as downloads on the game\'s WASD Engine page, call wasd_release_game instead, which builds both.',
     parameters: {
       project: PROJECT,
       platforms: { ...PLATFORMS_SCHEMA, description: 'The platforms to build for. Default: both, ["windows", "macos"].' },
@@ -712,7 +717,7 @@ const MODEL_ARGUMENT = `The full name of the AI model you are, as its maker writ
 function releaseDefinition(host: WasdToolHost, audience: WasdToolAudience): ToolDefinition {
   return defineTool({
     name: 'wasd_release_game',
-    description: 'Release the Godot game on WASD Engine: export it for the Web, upload the build as the game\'s next version (1, 2, 3, ...) with its preview, and return its share link, where anyone with the link can play it in a browser, switch to earlier versions, and comment. A public game is also listed on WASD Engine\'s Explore page; a private one is not, so only people with its link find it. With desktop, the release also builds the game for Windows and macOS and offers each build as a download on the game\'s page. The preview is the animation, GIF, and still that wasd_record_preview saved, unless preview_gif or preview_image name other files; record it first, so Explore, the game\'s page, and the share link show the game in action. A game that has no preview on WASD Engine yet and none to upload gets the first seconds of the game recorded without input. The first release creates the game, titled from project.godot unless title is given; later releases add versions to it, unless new_game starts a new game. The game\'s page credits what made the game: your model, the game tools that worked on the project, and its add-ons. A game set up for a dedicated server also gets its server build stored with the version, and its servers switch to it. Before the export, a game set up for multiplayer gets its game and the site written into res://wasd_multiplayer.cfg, and a WASD Multiplayer add-on older than WASD Engine\'s becomes WASD Engine\'s unless the game changed the add-on\'s own code; the result says which happened. Before anything is uploaded, a Web check opens the build in a browser: when the game does not start, crashes, stops answering, or prints errors there, the call publishes nothing and fails with what the check saw and a screenshot of the page. Every call that passes publishes a new version, so call it only when the user asks to release, publish, or share the game, and release the game as it is: do not change it in the same turn.',
+    description: 'Release the Godot game on WASD Engine: build it for Windows and macOS, upload both builds as the game\'s next version (1, 2, 3, ...) with its preview, and return its share link. The game\'s page shows the preview with Play, which offers players the builds for their computer through the WASD Engine app, which installs, updates, and starts the game; the page also lists earlier versions and takes comments, and offers each build once WASD Engine\'s malware scan passes it, usually within minutes. With web true, the release also builds the game for the Web and uploads that build too, which the page then also plays in a browser, as a second choice; desktop is the main way to play, so pass web true only when the user asks for browser play. A public game is also listed on WASD Engine\'s Explore page; a private one is not, so only people with its link find it. The preview is the animation, GIF, and still that wasd_record_preview saved, unless preview_gif or preview_image name other files; record it first, so Explore, the game\'s page, and the share link show the game in action. A game that has no preview on WASD Engine yet and none to upload gets the first seconds of the game recorded without input. The first release creates the game, titled from project.godot unless title is given; later releases add versions to it, unless new_game starts a new game. The game\'s page credits what made the game: your model, the game tools that worked on the project, and its add-ons. A game set up for a dedicated server also gets its server build stored with the version, and its servers switch to it. Before the export, a game set up for multiplayer gets its game and the site written into res://wasd_multiplayer.cfg, and a WASD Multiplayer add-on older than WASD Engine\'s becomes WASD Engine\'s unless the game changed the add-on\'s own code; the result says which happened. The first build for each platform downloads its Godot template, about 38 MB for Windows and 123 MB for macOS. With web true, a Web check opens the Web build in a browser before anything is uploaded: when the game does not start, crashes, stops answering, or prints errors there, the call publishes nothing and fails with what the check saw and a screenshot of the page. Every call that succeeds publishes a new version, so call it only when the user asks to release, publish, or share the game, and release the game as it is: do not change it in the same turn.',
     parameters: {
       project: PROJECT,
       notes: { type: 'string', description: `What changed in this version, shown on the game page; at most ${MAX_NOTES} characters.` },
@@ -722,7 +727,7 @@ function releaseDefinition(host: WasdToolHost, audience: WasdToolAudience): Tool
       preview_gif: { type: 'string', description: 'Animated GIF that link previews of the share link show, and that Explore and the game\'s page then play in place of the recorded animation, relative to the working directory. Default: the GIF that wasd_record_preview saved, with its animation.' },
       new_game: { type: 'boolean', description: 'true releases the build as version 1 of a new game, which the project releases to from then on. false adds the version to the game the project released to before, also when another project folder on this computer releases that game, as a copy does. Leave it out unless the user chose; such a folder then fails with the question to ask the user.' },
       visibility: { type: 'string', enum: ['public', 'private'], description: 'public lists the game on WASD Engine\'s Explore page; private keeps it off Explore, so only people with its link can find it. The choice applies to the whole game from this version on. Default: the game\'s current visibility; a new game is public.' },
-      desktop: { ...PLATFORMS_SCHEMA, description: 'Also build the game for these desktop platforms and offer each build as a download of this version on the game\'s page: windows, one .exe for 64-bit Windows, and macos, a Mac app for Intel and Apple silicon. The first build for each platform downloads its Godot template, about 38 MB for Windows and 123 MB for macOS. Default: none.' },
+      web: RELEASE_WEB,
       check: RELEASE_CHECK,
       ...audience === 'connected' ? { model: { type: 'string', description: MODEL_ARGUMENT } } : {},
     },
@@ -735,7 +740,8 @@ function releaseDefinition(host: WasdToolHost, audience: WasdToolAudience): Tool
           version: INTEGER,
           url: STRING,
           gameUrl: STRING,
-          playUrl: STRING,
+          web: BOOLEAN,
+          playUrl: { type: 'string' },
           totalBytes: INTEGER,
           visibility: STRING,
           downloads: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: { platform: STRING, url: STRING, bytes: INTEGER, status: STRING } } },
@@ -755,7 +761,9 @@ function releaseDefinition(host: WasdToolHost, audience: WasdToolAudience): Tool
       render: (_args, value) => [{
         type: 'text',
         text: withWarnings([
-          `Released ${value.title} version ${value.version} (${megabytes(value.totalBytes)}).`,
+          value.web
+            ? `Released ${value.title} version ${value.version}, with its Web build (${megabytes(value.totalBytes)}).`
+            : `Released ${value.title} version ${value.version}.`,
           value.visibility === 'private'
             ? 'The game is private: Explore does not list it, so only people with its link can find it.'
             : 'The game is public: Explore lists it.',
@@ -764,9 +772,11 @@ function releaseDefinition(host: WasdToolHost, audience: WasdToolAudience): Tool
           ...value.downloads.map(download => `${PLATFORM_NAMES[download.platform as WasdDesktopPlatform]} download: ${download.url} (${megabytes(download.bytes)}${SCAN_STANDING[download.status as WasdDownloadStatus]})`),
           ...value.credits === undefined ? [] : [`Made with, as the game's page credits it: ${value.credits.join(', ')}.`],
           ...value.serverBuild === undefined ? [] : [`Server build: stored for version ${value.serverBuild.version} (${megabytes(value.serverBuild.bytes)}); the game's dedicated servers switch to it after a 60-second warning to their players.`],
-          'The share page plays the latest version, lists the earlier ones with their release dates, and takes comments.',
+          value.web
+            ? 'The share page shows the latest version\'s preview with Play, which offers players the desktop downloads first and the Web build in their browser as a second choice; it lists the earlier versions with their release dates and takes comments.'
+            : 'The share page shows the latest version\'s preview with Play, which offers players the desktop downloads; it lists the earlier versions with their release dates and takes comments. This version does not play in a browser.',
           ...value.downloads.length === 0 ? [] : [downloadsNote(value.downloads.map(download => download.status as WasdDownloadStatus))],
-          'Sent in Messages or posted on Reddit, Discord, Slack, or Telegram, the share link shows the game\'s GIF (its picture while it has none); opened in a browser, it plays the game.',
+          'Sent in Messages or posted on Reddit, Discord, Slack, or Telegram, the share link shows the game\'s GIF (its picture while it has none); opened in a browser, it shows the game\'s page.',
           ...webCheckText(value),
         ].join('\n'), value.warnings),
       }, ...webCheckImage(value)],
@@ -784,7 +794,7 @@ function releaseDefinition(host: WasdToolHost, audience: WasdToolAudience): Tool
         ...previewGif === undefined ? {} : { previewGif },
         ...args.new_game === undefined ? {} : { newGame: args.new_game },
         ...args.visibility === undefined ? {} : { visibility: args.visibility },
-        ...args.desktop === undefined ? {} : { desktop: platformsOf(args.desktop) },
+        ...args.web === undefined ? {} : { web: args.web },
         ...args.check === undefined ? {} : { check: args.check },
       }
       let outcome: WasdRelease
@@ -959,7 +969,7 @@ export function wasdMcpProvider(
   definitions: readonly ToolDefinition[], credits: ConnectedCredits, multiplayer: readonly GameMcpTool[] = [], multiplayerInstructions = '',
 ): GameMcpProvider {
   const tools = [...definitions.map(definition => mcpTool(definition, credits)), ...multiplayer]
-  const release = 'wasd_export_web builds the Godot project for the Web into its .wasdengine/web folder, wasd_export_desktop builds it for Windows and macOS into its .wasdengine/desktop folder, and wasd_export_mobile builds it for Android and iOS into its .wasdengine/mobile folder. wasd_record_preview records the game\'s preview, a short animation, a GIF, and a still of the running game, which Explore, the game\'s page, and link previews of the share link show: start the game with godot_run, bring it to its gameplay, then record with events that play it. wasd_release_game builds the project and publishes the build as the game\'s next numbered version on WASD Engine with the recorded preview, and returns the share link, where anyone with the link can play the game, pick earlier versions, and comment; visibility public also lists the game on Explore, private keeps it off, and desktop adds Windows and macOS downloads. The game\'s page credits what made the game: pass model, the full name of the AI model you are, such as Claude Opus 5.5, with every release, and it lists the game tools and add-ons that worked on the project. Release only when the user asks to, pass notes that say what changed, and on a game\'s first release pass description, what the game is and how to play it. Release the game as it is: wasd_release_game first checks the Web build in a browser and publishes nothing when the game does not start, crashes, stops answering, or prints errors there; then tell the user what the check found, and change the game only when they ask. Releasing needs WASD Engine to be signed in.'
+  const release = 'wasd_export_web builds the Godot project for the Web into its .wasdengine/web folder, wasd_export_desktop builds it for Windows and macOS into its .wasdengine/desktop folder, and wasd_export_mobile builds it for Android and iOS into its .wasdengine/mobile folder. wasd_record_preview records the game\'s preview, a short animation, a GIF, and a still of the running game, which Explore, the game\'s page, and link previews of the share link show: start the game with godot_run, bring it to its gameplay, then record with events that play it. wasd_release_game builds the project for Windows and macOS and publishes both builds as the game\'s next numbered version on WASD Engine with the recorded preview, and returns the share link, where players install the game with the WASD Engine app, pick earlier versions, and comment; web true also publishes a Web build, which the page then also plays in a browser, so pass it only when the user asks for browser play; visibility public also lists the game on Explore, and private keeps it off. The game\'s page credits what made the game: pass model, the full name of the AI model you are, such as Claude Opus 5.5, with every release, and it lists the game tools and add-ons that worked on the project. Release only when the user asks to, pass notes that say what changed, and on a game\'s first release pass description, what the game is and how to play it. Release the game as it is: with web true, wasd_release_game first checks the Web build in a browser and publishes nothing when the game does not start, crashes, stops answering, or prints errors there; then tell the user what the check found, and change the game only when they ask. Releasing needs WASD Engine to be signed in.'
   return {
     id: 'wasd',
     title: 'WASD Engine',

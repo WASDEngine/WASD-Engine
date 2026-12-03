@@ -3,8 +3,9 @@
  * The Export / Share button of the Session header and the New Session row: shown for a game project's Session the Peer
  * may prompt, in the New Session row only while the Session is blank, it opens a dialog with three choices. Sharing on
  * Explore or with a private link names the last release and whether the choice changes who can find the game, takes
- * notes and the desktop downloads to offer, offers a new game once the project has one, says when the folder is a copy,
- * and asks the agent to share; exporting takes the platforms, desktop, Web, and mobile, and asks the agent to build them.
+ * notes, lists the Windows and macOS builds every share includes and offers the Web build as the one platform to check,
+ * offers a new game once the project has one, says when the folder is a copy, and asks the agent to share; exporting
+ * takes the platforms, desktop, Web, and mobile, and asks the agent to build them.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -111,7 +112,7 @@ describe('ExportShareButton', () => {
     expect(screen.getByRole('button', { name: en['share.button'] }).getAttribute('data-placement')).toBe('header')
   })
 
-  it('offers the three choices, starting on Explore, and asks the agent to share there with the notes and downloads', async () => {
+  it('offers the three choices, starting on Explore, and asks the agent to share there with the notes and the Web build', async () => {
     const { readProject, startShare } = button({ path: '/games/neon', view: PUBLIC_GAME })
     const dialog = await openDialog()
     expect(readProject).toHaveBeenCalledWith('/games/neon')
@@ -123,13 +124,12 @@ describe('ExportShareButton', () => {
     const notes = within(dialog).getByRole('textbox', { name: en['share.notes'] })
     expect(notes.getAttribute('aria-describedby')).toBeTruthy()
     fireEvent.change(notes, { target: { value: '  New boss  ' } })
-    // Both downloads start checked.
-    const macos = within(dialog).getByRole<HTMLInputElement>('checkbox', { name: en['desktop.macos'] })
-    const windows = within(dialog).getByRole<HTMLInputElement>('checkbox', { name: en['desktop.windows'] })
-    expect([windows.checked, macos.checked]).toEqual([true, true])
-    fireEvent.click(macos)
+    // The Web build starts unchecked.
+    const web = within(dialog).getByRole<HTMLInputElement>('checkbox', { name: en['share.web'] })
+    expect(web.checked).toBe(false)
+    fireEvent.click(web)
     await confirm(dialog, en['share.confirmExplore'])
-    expect(startShare).toHaveBeenCalledWith(SESSION, { visibility: 'public', notes: 'New boss', target: 'linked', desktop: ['windows'] })
+    expect(startShare).toHaveBeenCalledWith(SESSION, { visibility: 'public', notes: 'New boss', target: 'linked', web: true })
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
@@ -140,7 +140,7 @@ describe('ExportShareButton', () => {
     fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(en['share.private'], 'u') }))
     expect(within(dialog).getByText(t('share.toPrivate', { title: 'Neon Drift' }))).toBeTruthy()
     await confirm(dialog, en['share.confirmPrivate'])
-    expect(shared.startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'private', notes: '', target: 'linked', desktop: ['windows', 'macos'] })
+    expect(shared.startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'private', notes: '', target: 'linked', web: false })
     cleanup()
 
     // A private game's dialog starts on the private link, and Explore says the game joins it.
@@ -151,7 +151,7 @@ describe('ExportShareButton', () => {
     fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(en['share.explore'], 'u') }))
     expect(within(dialog).getByText(t('share.toPublic', { title: 'Neon Drift' }))).toBeTruthy()
     await confirm(dialog, en['share.confirmExplore'])
-    expect(unlisted.startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'linked', desktop: ['windows', 'macos'] })
+    expect(unlisted.startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'linked', web: false })
   })
 
   it('exports for the checked platforms, the two desktop ones at first, and needs at least one', async () => {
@@ -182,13 +182,19 @@ describe('ExportShareButton', () => {
     expect(startShare).not.toHaveBeenCalled()
   })
 
-  it('keeps the downloads of a share to the desktop builds, each with its mark', async () => {
+  it('lists the desktop builds every share includes, each with its mark, and offers the Web build as the one platform to check', async () => {
     button({ path: '/games/neon' })
     const dialog = await openDialog()
-    const downloads = within(dialog).getAllByRole<HTMLInputElement>('checkbox')
-    expect(downloads.map(name)).toEqual([en['desktop.windows'], en['desktop.macos']])
-    expect(downloads.map(mark)).toEqual(['windows', 'macos'])
-    expect(downloads.map(description)).toEqual([undefined, undefined])
+    const platforms = within(dialog).getByRole('group', { name: en['share.platforms'] })
+    // Windows and macOS are rows without a control.
+    const included = [...platforms.querySelectorAll('[data-included]')]
+    expect(included.map(row => row.querySelector('[data-platform-logo]')?.getAttribute('data-platform-logo'))).toEqual(['windows', 'macos'])
+    expect(included.map(row => row.textContent)).toEqual([en['desktop.windows'] + en['share.included'], en['desktop.macos'] + en['share.included']])
+    const boxes = within(dialog).getAllByRole<HTMLInputElement>('checkbox')
+    expect(boxes.map(name)).toEqual([en['share.web']])
+    expect(boxes.map(mark)).toEqual(['web'])
+    expect(boxes.map(description)).toEqual([en['share.webHint']])
+    expect(within(platforms).getByText(en['share.platformsHint'])).toBeTruthy()
   })
 
   it('offers to release as a new game once the project has a game', async () => {
@@ -196,7 +202,7 @@ describe('ExportShareButton', () => {
     let dialog = await openDialog()
     expect(within(dialog).queryByRole('checkbox', { name: en['share.newGame'] })).toBeNull()
     await confirm(dialog, en['share.confirmExplore'])
-    expect(startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'linked', desktop: ['windows', 'macos'] })
+    expect(startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'linked', web: false })
     cleanup()
 
     const released = button({ path: '/games/neon', view: PUBLIC_GAME })
@@ -205,17 +211,17 @@ describe('ExportShareButton', () => {
     expect(newGame.checked).toBe(false)
     expect(within(dialog).getByText(t('share.newGameHint', { title: 'Neon Drift' }))).toBeTruthy()
     fireEvent.click(newGame)
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: en['desktop.windows'] }))
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: en['share.web'] }))
     // A new game starts with the visibility chosen, so nothing changes for the existing game.
     fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(en['share.private'], 'u') }))
     expect(within(dialog).queryByText(t('share.toPrivate', { title: 'Neon Drift' }))).toBeNull()
     await confirm(dialog, en['share.confirmPrivate'])
-    expect(released.startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'private', notes: '', target: 'new', desktop: ['macos'] })
-    // The choices start over each time the dialog opens, both downloads checked again.
+    expect(released.startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'private', notes: '', target: 'new', web: true })
+    // The choices start over each time the dialog opens, the Web build unchecked again.
     dialog = await openDialog()
     expect(within(dialog).getByRole<HTMLInputElement>('checkbox', { name: en['share.newGame'] }).checked).toBe(false)
     expect(within(dialog).getByRole<HTMLInputElement>('radio', { name: new RegExp(en['share.explore'], 'u') }).checked).toBe(true)
-    expect(within(dialog).getByRole<HTMLInputElement>('checkbox', { name: en['desktop.windows'] }).checked).toBe(true)
+    expect(within(dialog).getByRole<HTMLInputElement>('checkbox', { name: en['share.web'] }).checked).toBe(false)
   })
 
   it('says when the folder shares its game with another, and sends the choice of the same game unless a new game is checked', async () => {
@@ -224,11 +230,11 @@ describe('ExportShareButton', () => {
     let dialog = await openDialog()
     expect(within(dialog).getByText(t('share.copy', { folder: '/games/neon' }))).toBeTruthy()
     await confirm(dialog, en['share.confirmExplore'])
-    expect(startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'same', desktop: ['windows', 'macos'] })
+    expect(startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'same', web: false })
     dialog = await openDialog()
     fireEvent.click(within(dialog).getByRole('checkbox', { name: en['share.newGame'] }))
     await confirm(dialog, en['share.confirmExplore'])
-    expect(startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'new', desktop: ['windows', 'macos'] })
+    expect(startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'new', web: false })
   })
 
   it('keeps the dialog open with the reason when the prompt is refused, and refuses a project without project.godot', async () => {
@@ -266,11 +272,10 @@ describe('prompt copy', () => {
 })
 
 describe('prompt arguments', () => {
-  it('quote the visibility, the downloads when there are any, and the game choice of a project that has a game', () => {
-    expect(shareArguments({ visibility: 'public', notes: '', target: 'linked', desktop: [] })).toBe('{"visibility":"public"}')
-    expect(shareArguments({ visibility: 'private', notes: 'x', target: 'new', desktop: ['windows', 'macos'] }))
-      .toBe('{"visibility":"private","desktop":["windows","macos"],"new_game":true}')
-    expect(shareArguments({ visibility: 'public', notes: '', target: 'same', desktop: ['macos'] })).toBe('{"visibility":"public","desktop":["macos"],"new_game":false}')
+  it('quote the visibility, the Web build when it is checked, and the game choice of a project that has a game', () => {
+    expect(shareArguments({ visibility: 'public', notes: '', target: 'linked', web: false })).toBe('{"visibility":"public"}')
+    expect(shareArguments({ visibility: 'private', notes: 'x', target: 'new', web: true })).toBe('{"visibility":"private","web":true,"new_game":true}')
+    expect(shareArguments({ visibility: 'public', notes: '', target: 'same', web: false })).toBe('{"visibility":"public","new_game":false}')
   })
 
   it('list the export\'s tool calls with their arguments, one line each, desktop then Web then mobile', () => {

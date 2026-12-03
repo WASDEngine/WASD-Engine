@@ -1,7 +1,8 @@
 /**
  * WASD Engine game links wait in the main process until the application page takes them, each with its source: only
- * the Play page's own guest, navigating its main frame itself, gives a link that may install; every other source's link
- * loses `install`. Repeats and floods of one source drop, so no page can keep pulling the window to the Play page.
+ * the Play page's own guest, navigating its main frame itself, gives a link that may install or start a game; every
+ * other source's link loses `install` and `play`. Repeats and floods of one source drop, so no page can keep pulling the
+ * window to the Play page.
  */
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
@@ -61,17 +62,19 @@ describe('WasdLinkInbox', () => {
     expect(links.deliverArguments(undefined)).toBe(false)
   })
 
-  it('drops install from the links of every source but the Play page\'s guest', () => {
+  it('drops install and play from the links of every source but the Play page\'s guest', () => {
     const { links } = inbox()
     links.deliver('wasdengine://games/a?install=1&v=2', SYSTEM_LINK)
-    links.deliver('wasdengine://games/b?install=1', PAGE)
-    links.deliverArguments(['wasdengine://games/c?v=3&install=1'])
+    links.deliver('wasdengine://games/b?play=1', PAGE)
+    links.deliverArguments(['wasdengine://games/c?v=3&play=1&install=1'])
     links.deliver('wasdengine://games/d?install=1', PLAY)
+    links.deliver('wasdengine://games/e?play=1&v=4', PLAY)
     expect(links.take()).toEqual([
       { url: 'wasdengine://games/a?v=2', source: SYSTEM_LINK },
       { url: 'wasdengine://games/b', source: PAGE },
       { url: 'wasdengine://games/c?v=3', source: SYSTEM_LINK },
       { url: 'wasdengine://games/d?install=1', source: PLAY },
+      { url: 'wasdengine://games/e?play=1&v=4', source: PLAY },
     ])
   })
 

@@ -7,7 +7,7 @@ import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from '
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { GodotServerExport, GodotWebExport } from '@deepseek-ai/dsh-godot'
+import type { GodotDesktopExport, GodotServerExport, GodotWebExport } from '@deepseek-ai/dsh-godot'
 import { ReleaseFolders } from '../src/folders.ts'
 import { parseMultiplayerConfig, pluginVersion } from '../src/multiplayer-project.ts'
 import { ReleaseError, releaseGame, type ReleaseDependencies } from '../src/release.ts'
@@ -34,6 +34,7 @@ function releaseSite(options: { readonly refuse?: boolean } = {}) {
   const voices: (string | null)[] = []
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
   const game = () => ({ id: GAME.id, slug: GAME.slug, title: GAME.title, url: GAME.url, latest_version: versions })
+  const download = (platform: string, version: number) => ({ platform, version, url: `${GAME.url}/download/${platform}?v=${String(version)}`, bytes: 13 })
   const fetchSite: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input)
     if (url.pathname === `/api/v1/games/${GAME.id}` && (init?.method ?? 'GET') === 'GET') return json(200, { game: game() })
@@ -44,16 +45,23 @@ function releaseSite(options: { readonly refuse?: boolean } = {}) {
       addons.push(url.searchParams.get('multiplayer_addon'))
       voices.push(url.searchParams.get('voice'))
       versions++
-      return json(201, { game: game(), release: { version: versions, url: `${GAME.url}?v=${String(versions)}`, play_url: `${ORIGIN}/game-files/${GAME.id}/${String(versions)}/index.html`, total_bytes: 12 } })
+      const release = { version: versions, url: `${GAME.url}?v=${String(versions)}` }
+      // A version without a Web build is its first desktop build, which the upload names.
+      const platform = url.searchParams.get('platform')
+      return json(201, platform === null
+        ? { game: game(), release: { ...release, play_url: `${ORIGIN}/game-files/${GAME.id}/${String(versions)}/index.html`, total_bytes: 12 } }
+        : { game: game(), release: { ...release, play_url: null, total_bytes: 0 }, download: download(platform, versions) })
     }
+    const added = /^\/api\/v1\/games\/[^/]+\/releases\/(\d+)\/downloads\/([a-z]+)$/u.exec(url.pathname)
+    if (added !== null && init?.method === 'PUT') return json(200, { game: game(), download: download(added[2] as string, Number(added[1])) })
     return await multiplayer.fetch(input, init)
   }
   return { ...multiplayer, fetch: fetchSite, modes, addons, voices }
 }
 
-async function dependencies(fetchSite: typeof fetch, options: { readonly server?: 'fail' | 'none'; readonly web?: 'fail' } = {}) {
+async function dependencies(fetchSite: typeof fetch, options: { readonly server?: 'fail' | 'none'; readonly desktop?: 'fail' } = {}) {
   // The configuration and the add-on's plugin.cfg each export saw.
-  const configs: Record<'web' | 'server' | 'plugin', string | undefined> = { web: undefined, server: undefined, plugin: undefined }
+  const configs: Record<'web' | 'desktop' | 'server' | 'plugin', string | undefined> = { web: undefined, desktop: undefined, server: undefined, plugin: undefined }
   // Release folders and temporary files of their own, as on a computer of their own.
   const own = await mkdtemp(join(tmpdir(), 'dsh-wasd-multiplayer-release-'))
   scratch.push(own)
@@ -62,7 +70,6 @@ async function dependencies(fetchSite: typeof fetch, options: { readonly server?
     async exportWeb(projectDir, outputDir): Promise<GodotWebExport> {
       configs.web = await readFile(join(projectDir, 'wasd_multiplayer.cfg'), 'utf8').catch(() => undefined)
       configs.plugin = await readFile(join(projectDir, 'addons', 'wasd_multiplayer', 'plugin.cfg'), 'utf8').catch(() => undefined)
-      if (options.web === 'fail') throw new Error('The Godot Web export ended (exit code 1) without writing index.html.')
       await mkdir(outputDir, { recursive: true })
       for (const name of ['index.html', 'index.js', 'index.wasm', 'index.pck']) await writeFile(join(outputDir, name), name)
       return {
@@ -81,7 +88,14 @@ async function dependencies(fetchSite: typeof fetch, options: { readonly server?
         return { projectDir, outputDir, binary: 'server.x86_64', bytes: 3, files: [{ path: 'libsteer.so', bytes: 2 }, { path: 'server.x86_64', bytes: 3 }], warnings: [] }
       },
     },
-    exportDesktop: () => Promise.reject(new Error('no desktop builds in these releases')),
+    async exportDesktop(projectDir, platform, outputDir): Promise<GodotDesktopExport> {
+      configs.desktop = await readFile(join(projectDir, 'wasd_multiplayer.cfg'), 'utf8').catch(() => undefined)
+      configs.plugin = await readFile(join(projectDir, 'addons', 'wasd_multiplayer', 'plugin.cfg'), 'utf8').catch(() => undefined)
+      if (options.desktop === 'fail') throw new Error(`The Godot ${platform} export ended (exit code 1) without writing Arena.zip.`)
+      await mkdir(outputDir, { recursive: true })
+      await writeFile(join(outputDir, 'Arena.zip'), `${platform} build`)
+      return { projectDir, platform, outputDir, entry: 'Arena.zip', bytes: `${platform} build`.length, warnings: [] }
+    },
     fetch: fetchSite,
     folders: new ReleaseFolders(join(own, 'release-folders')),
     tempDir: own,
@@ -90,15 +104,15 @@ async function dependencies(fetchSite: typeof fetch, options: { readonly server?
 }
 
 describe('releases of multiplayer games', () => {
-  it('export the server build of a dedicated game after the Web build and store it with the new version', async () => {
+  it('export the server build of a dedicated game after the desktop builds and store it with the new version', async () => {
     const dir = await multiplayerProject({ config: '[wasd]\nmode="dedicated"\nmax_players=20\ngame_id=""\n' })
     const site = releaseSite()
     const { deps, configs } = await dependencies(site.fetch)
     const released = await releaseGame({ projectDir: dir }, deps, signal)
     expect(released).toMatchObject({ version: 3, serverBuild: { version: 3, bytes: expect.any(Number) as number } })
     expect(site.builds).toEqual([{ game: GAME.id, version: '3', files: ['libsteer.so', 'server.x86_64'] }])
-    // The project was linked, so the Web build already names its game and its site.
-    for (const text of [configs.web, configs.server]) {
+    // The project was linked, so the desktop builds already name its game and its site.
+    for (const text of [configs.desktop, configs.server]) {
       expect(parseMultiplayerConfig(text ?? '')).toEqual({ mode: 'dedicated', maxPlayers: 20, apiOrigin: ORIGIN, appOrigin: ORIGIN, gameId: GAME.id, version: 0 })
     }
   })
@@ -111,15 +125,15 @@ describe('releases of multiplayer games', () => {
     await releaseGame({ projectDir: dir }, deps, signal)
     const written = await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')
     expect(written).toBe(`; Our tuning.\n[wasd]\n\nmode="dedicated"\nsite_origins=["https://play.studio.test"]\ncount_traffic=false\nserver_fps=30\nserver_idle_fps=5\nmax_players=8\napi_origin="${ORIGIN}"\napp_origin="${ORIGIN}"\ngame_id="${GAME.id}"\nversion=0\n\n[studio]\nbuild="nightly"\n`)
-    for (const text of [configs.web, configs.server]) expect(text).toBe(written)
+    for (const text of [configs.desktop, configs.server]) expect(text).toBe(written)
   })
 
-  it('make a dedicated game\'s first release create the game before the builds export, so both name it', async () => {
+  it('make a dedicated game\'s first release create the game before the builds export, so every build names it', async () => {
     const dir = await multiplayerProject({ linked: false, config: '[wasd]\nmode="dedicated"\n' })
     const site = releaseSite()
     const { deps, configs } = await dependencies(site.fetch)
-    await releaseGame({ projectDir: dir }, deps, signal)
-    for (const text of [configs.web, configs.server]) expect(text).toContain(`game_id="${GAME.id}"`)
+    await releaseGame({ projectDir: dir, web: true }, deps, signal)
+    for (const text of [configs.web, configs.desktop, configs.server]) expect(text).toContain(`game_id="${GAME.id}"`)
     expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toContain(`game_id="${GAME.id}"`)
   })
 
@@ -128,8 +142,8 @@ describe('releases of multiplayer games', () => {
     const site = releaseSite()
     const { deps, configs } = await dependencies(site.fetch)
     await releaseGame({ projectDir: dir }, deps, signal)
-    expect(parseMultiplayerConfig(configs.web ?? '')).toMatchObject({ apiOrigin: ORIGIN, appOrigin: ORIGIN, gameId: '' })
-    expect(configs.web).not.toContain('setup.example')
+    expect(parseMultiplayerConfig(configs.desktop ?? '')).toMatchObject({ apiOrigin: ORIGIN, appOrigin: ORIGIN, gameId: '' })
+    expect(configs.desktop).not.toContain('setup.example')
     expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toContain(`game_id="${GAME.id}"`)
   })
 
@@ -223,11 +237,11 @@ describe('releases of multiplayer games', () => {
     const note = `This project's WASD Multiplayer add-on was 1.2.0; the release updated it to ${version} before the export.`
     const dir = await multiplayerProject({ config: '[wasd]\nmode="player_hosted"\n' })
     await olderAddon(dir)
-    const failedExport = { ...(await dependencies(releaseSite().fetch, { web: 'fail' })).deps, addonSource: ADDON_SOURCE }
+    const failedExport = { ...(await dependencies(releaseSite().fetch, { desktop: 'fail' })).deps, addonSource: ADDON_SOURCE }
     const exportFailure = await releaseGame({ projectDir: dir }, failedExport, signal).catch((error: unknown) => error)
     expect(exportFailure).toBeInstanceOf(ReleaseError)
-    expect((exportFailure as Error).message).toBe(`The Godot Web export ended (exit code 1) without writing index.html.\n${note}`)
-    expect(((exportFailure as Error).cause as Error).message).toBe('The Godot Web export ended (exit code 1) without writing index.html.')
+    expect((exportFailure as Error).message).toBe(`The Godot windows export ended (exit code 1) without writing Arena.zip.\n${note}`)
+    expect(((exportFailure as Error).cause as Error).message).toBe('The Godot windows export ended (exit code 1) without writing Arena.zip.')
     // The add-on is up to date now, so a refused upload after it has nothing to say of it.
     const refusing = releaseSite({ refuse: true })
     await expect(releaseGame({ projectDir: dir }, { ...(await dependencies(refusing.fetch)).deps, addonSource: ADDON_SOURCE }, signal))

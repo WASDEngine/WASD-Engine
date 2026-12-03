@@ -220,6 +220,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'wasdPlugins/dismissLibraryTask': 'owner-only', // owner forgets a failed game download on the owner's computer (WASD Engine)
   'wasdPlugins/installGame': 'owner-only', // owner installs a game on the owner's computer (WASD Engine)
   'wasdPlugins/launchGame': 'owner-only', // owner starts an installed game on the owner's computer (WASD Engine)
+  'wasdPlugins/playGame': 'owner-only', // owner installs and starts a game on the owner's computer (WASD Engine)
   'wasdPlugins/library': 'owner-only', // owner reads the games installed on the owner's computer (WASD Engine)
   'wasdPlugins/linkRequests': 'owner-only', // owner's window follows the confirmation pages of the owner's purchases (WASD Engine)
   'wasdPlugins/links': 'owner-only', // owner opens the WASD Engine site's Explore page (WASD Engine)

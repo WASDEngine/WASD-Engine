@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
  * The Play page's window half: game links, the navigator, the sidebar's Play and Build switch, the Play page in a
- * browser, the game library beside it, and the follower that opens the Desktop shell's game links.
+ * browser and in the Desktop app, with the status of a game page's Play and the game library that opens beside it, and
+ * the follower that opens the Desktop shell's game links.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -10,7 +11,7 @@ import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-tes
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { followGameLinks, linkInstalls } from '../src/client/library.ts'
 import { en } from '../src/client/locales.ts'
-import { createPlayNavigator, gamePage, parseGameLink, PLAY_PANEL, type PlayNavigation } from '../src/client/play.ts'
+import { createPlayNavigator, gamePage, parseGameLink, PLAY_PANEL, type PlayNavigation, type PlayRequest } from '../src/client/play.ts'
 import { PlayBuildToggle, type PlayBuildToggleProps } from '../src/client/PlayBuildToggle.tsx'
 import { PlayPage, type PlayPageProps } from '../src/client/PlayPage.tsx'
 import { PlayLibrary, type LaunchFailure } from '../src/client/PlayLibrary.tsx'
@@ -21,15 +22,16 @@ afterEach(() => { cleanup() })
 const t = makeTranslate(en)
 
 describe('game links', () => {
-  it('reads the site\'s Install links and builds the game\'s page', () => {
-    expect(parseGameLink('wasdengine://games/sky-keep-1?install=1')).toEqual({ slug: 'sky-keep-1', install: true })
-    expect(parseGameLink('wasdengine://games/sky-keep?v=3')).toEqual({ slug: 'sky-keep', version: 3, install: false })
-    expect(parseGameLink('wasdengine://games/sky-keep?v=0&install=yes')).toEqual({ slug: 'sky-keep', install: false })
+  it('reads the site\'s Install and Play links and builds the game\'s page', () => {
+    expect(parseGameLink('wasdengine://games/sky-keep-1?install=1')).toEqual({ slug: 'sky-keep-1', install: true, play: false })
+    expect(parseGameLink('wasdengine://games/sky-keep-1?play=1&v=4')).toEqual({ slug: 'sky-keep-1', version: 4, install: false, play: true })
+    expect(parseGameLink('wasdengine://games/sky-keep?v=3')).toEqual({ slug: 'sky-keep', version: 3, install: false, play: false })
+    expect(parseGameLink('wasdengine://games/sky-keep?v=0&install=yes&play=true')).toEqual({ slug: 'sky-keep', install: false, play: false })
     for (const other of ['wasdengine://open', 'https://site.test/games/sky-keep', 'wasdengine://games/Sky', 'not a url']) {
       expect(parseGameLink(other), other).toBeUndefined()
     }
-    expect(gamePage('https://site.test', { slug: 'sky-keep', install: true })).toBe('https://site.test/games/sky-keep')
-    expect(gamePage('https://site.test', { slug: 'sky-keep', version: 2, install: false })).toBe('https://site.test/games/sky-keep?v=2')
+    expect(gamePage('https://site.test', { slug: 'sky-keep' })).toBe('https://site.test/games/sky-keep')
+    expect(gamePage('https://site.test', { slug: 'sky-keep', version: 2 })).toBe('https://site.test/games/sky-keep?v=2')
   })
 
   it('numbers each navigation, so the same address goes again, and remembers the page\'s address', () => {
@@ -97,6 +99,25 @@ describe('game links', () => {
     expect(linkInstalls({ url: install, source: fromPlay }, SITE)).toBe(true)
     expect(linkInstalls({ url: install, source: fromPlay }, 'https://other.test')).toBe(false)
   })
+
+  it('starts a game only for the site\'s Play button in the Play page, and opens the game\'s page for every other link', async () => {
+    const play = 'wasdengine://games/sky-keep?play=1&v=2'
+    const { links } = shell([[
+      { url: play, source: { kind: 'system' } },
+      { url: play, source: { kind: 'page' } },
+      { url: play, source: { kind: 'play', origin: 'https://ads.example' } },
+      { url: play, source: fromPlay },
+    ]])
+    const opened: string[] = []
+    const stop = followGameLinks({
+      links, site: () => Promise.resolve(SITE), warn: vi.fn(),
+      open: (link) => { opened.push(`${link.slug}:${String(link.play)}:${String(link.install)}:${String(link.version)}`); return Promise.resolve(undefined) },
+    })
+    await vi.waitFor(() => {
+      expect(opened).toEqual(['sky-keep:false:false:2', 'sky-keep:false:false:2', 'sky-keep:false:false:2', 'sky-keep:true:false:2'])
+    })
+    stop()
+  })
 })
 
 describe('PlayBuildToggle', () => {
@@ -158,6 +179,8 @@ describe('PlayPage', () => {
       t,
       useNavigation: bindSnapshotSelector(navigation),
       useLibrary: bindSnapshotSelector(library),
+      usePlaying: bindSnapshotSelector(createSnapshotStore<PlayRequest | undefined>(undefined)),
+      dismissPlay: vi.fn(),
       explore: () => Promise.resolve('https://site.test/explore'),
       desktop: undefined,
       remember: vi.fn(),
@@ -179,9 +202,16 @@ describe('PlayPage', () => {
 })
 
 describe('PlayPage in the Desktop app', () => {
-  /** The Play page with a Desktop guest whose tag API the test drives; `signIn` answers the page's link requests. */
-  async function desktopPage(signIn: (next: string) => Promise<string | undefined>) {
+  /**
+   * The Play page with a Desktop guest whose tag API the test drives; `signIn` answers the page's link requests, and the
+   * library holds `view`.
+   */
+  async function desktopPage(
+    signIn: (next: string) => Promise<string | undefined>, view: WasdLibraryView = { supported: true, tasks: [], games: [] },
+  ) {
     const navigation = createSnapshotStore<PlayNavigation | undefined>(undefined)
+    const library = createSnapshotStore<WasdLibraryView | undefined>(view)
+    const playing = createSnapshotStore<PlayRequest | undefined>(undefined)
     const remember = vi.fn()
     const openExternal = vi.fn()
     const bridge = {
@@ -193,7 +223,9 @@ describe('PlayPage in the Desktop app', () => {
       ...({} as PlayPageProps),
       t,
       useNavigation: bindSnapshotSelector(navigation),
-      useLibrary: bindSnapshotSelector(createSnapshotStore<WasdLibraryView | undefined>({ supported: true, tasks: [], games: [] })),
+      useLibrary: bindSnapshotSelector(library),
+      usePlaying: bindSnapshotSelector(playing),
+      dismissPlay: vi.fn(() => { playing.set(undefined) }),
       explore: () => Promise.resolve('https://site.test/explore'),
       desktop: bridge as never,
       remember,
@@ -203,9 +235,9 @@ describe('PlayPage in the Desktop app', () => {
       install: vi.fn(), launch: vi.fn(), remove: vi.fn(), dismiss: vi.fn(),
       watchLibrary: () => () => {},
     }
-    const view = render(<PlayPage {...props} />)
+    const rendered = render(<PlayPage {...props} />)
     const guest = await vi.waitFor(() => {
-      const element = view.container.querySelector('webview')
+      const element = rendered.container.querySelector('webview')
       if (element === null) throw new Error('no guest yet')
       return element as HTMLElement
     })
@@ -219,8 +251,49 @@ describe('PlayPage in the Desktop app', () => {
       shown = url
       guest.dispatchEvent(new Event('did-navigate'))
     }
-    return { props, guest, loadURL, navigation, remember, openExternal, arrive }
+    return { props, guest, loadURL, navigation, library, playing, remember, openExternal, arrive }
   }
+
+  it('gives the site the page, with the game library closed until the toolbar opens it', async () => {
+    await desktopPage(() => Promise.resolve(undefined))
+    const toggle = screen.getByRole('button', { name: new RegExp(en['library.title'], 'u') })
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    expect(screen.queryByText(en['library.emptyTitle'])).toBeNull()
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText(en['library.emptyTitle'])).toBeTruthy()
+  })
+
+  it('shows a game page\'s Play while the game downloads and starts, and why it did not start, with the library a click away', async () => {
+    const page = await desktopPage(() => Promise.resolve(undefined), {
+      supported: true,
+      tasks: [{ slug: 'sky-keep', title: 'Sky Keep', version: 2, state: 'downloading', receivedBytes: 40, totalBytes: 100 }],
+      games: [],
+    })
+    expect(screen.queryByRole('status')).toBeNull()
+    await act(async () => { page.playing.set({ slug: 'sky-keep', state: 'starting' }) })
+    expect(screen.getByRole('status').textContent).toBe('Downloading Sky Keep… 40%')
+    await act(async () => { page.library.set({ supported: true, tasks: [{ slug: 'sky-keep', title: 'Sky Keep', version: 2, state: 'installing', receivedBytes: 100, totalBytes: 100 }], games: [] }) })
+    expect(screen.getByRole('status').textContent).toBe('Installing Sky Keep…')
+
+    const game: WasdLibraryGame = {
+      id: 'g1', slug: 'sky-keep', title: 'Sky Keep', version: 1, latestVersion: 2, platform: 'macos', bytes: 10, installedAt: '2026-11-13T00:00:00Z',
+    }
+    await act(async () => {
+      page.library.set({ supported: true, tasks: [], games: [game] })
+      page.playing.set({ slug: 'sky-keep', state: 'failed', failure: { message: 'Version 2 of Sky Keep has no macOS download yet.', refusal: { reason: 'unavailable', version: 2 } } })
+    })
+    // A refusal is worded in the player's language.
+    const alert = screen.getByRole('alert')
+    expect(within(alert).getByText('Sky Keep did not start. Version 2 has no macOS download yet.')).toBeTruthy()
+    fireEvent.click(within(alert).getByRole('button', { name: en['play.showLibrary'] }))
+    expect(screen.getByRole('button', { name: new RegExp(en['library.title'], 'u') }).getAttribute('aria-pressed')).toBe('true')
+    // With the library open, the row no longer offers it.
+    expect(within(screen.getByRole('alert')).queryByRole('button', { name: en['play.showLibrary'] })).toBeNull()
+    fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: en['library.dismiss'] }))
+    expect(page.props.dismissPlay).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 
   it('opens its first page through the app\'s sign-in link, and never starts again at the sign-in page', async () => {
     const page = await desktopPage(next => Promise.resolve(`https://site.test/app/sign-in#code=wasd_${next.slice(1)}`))

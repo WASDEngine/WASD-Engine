@@ -931,7 +931,7 @@ describe('gamedev preset', () => {
       + 'A request to release, export, or share a game asks for exactly that, not for changes to the game: when a check finds problems then, tell the user what it found.')
     const web = readFileSync(join(webAppDir, 'wasdengine', 'skills', 'godot-web', 'SKILL.md'), 'utf8')
     expect(web).toContain('When the user asks to release, export, or share the game, do only that: release or export the game as it is and change none of its files in that turn.')
-    expect(web).toContain('`wasd_release_game` checks the build before it uploads anything and publishes nothing when the game does not start, crashes, stops answering, or prints errors in the browser.')
+    expect(web).toContain('`wasd_release_game` with `web` true checks the Web build before it uploads anything and publishes nothing when the game does not start, crashes, stops answering, or prints errors in the browser.')
     // Browsers have no RenderingDevice, so compute work needs a path of its own there.
     expect(web).toContain('There is no RenderingDevice: `RenderingServer.get_rendering_device()` and `create_local_rendering_device()` return null')
   })

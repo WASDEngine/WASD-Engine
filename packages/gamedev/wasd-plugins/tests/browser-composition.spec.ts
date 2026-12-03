@@ -70,6 +70,17 @@ async function compose(config: Partial<Config>) {
 
 const SITE = 'https://site.test'
 
+/** The Godot plugin's desktop export, which writes a stand-in for the platform's ZIP file. */
+async function exportDesktop({ projectDir, platform, outputDir }: {
+  readonly projectDir: string
+  readonly platform: string
+  readonly outputDir: string
+}) {
+  await mkdir(outputDir, { recursive: true })
+  await writeFile(join(outputDir, 'Space Game.zip'), `${platform} zip`)
+  return { projectDir, platform, outputDir, entry: 'Space Game.zip', bytes: `${platform} zip`.length, warnings: [] }
+}
+
 /** The site's games API for one account, as releases call it. */
 function gamesSite(token: string) {
   const games = new Map<string, {
@@ -85,18 +96,21 @@ function gamesSite(token: string) {
     const game = games.get(id)!
     return { id, slug: game.slug, title: game.title, url: `${SITE}/games/${game.slug}`, latest_version: game.versions, visibility: game.visibility }
   }
+  /** Store a build as a version's download of `platform`, which the site offers once its malware scan passes. */
+  const store = async (id: string, platform: string, version: number, body: Blob) => {
+    const target = games.get(id)!
+    target.downloads.push(`${platform} ${String(version)}`)
+    const bytes = (await body.arrayBuffer()).byteLength
+    return { platform, version, url: `${SITE}/games/${target.slug}/download/${platform}?v=${String(version)}`, bytes, status: 'pending' }
+  }
   const fetchSite = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(input instanceof Request ? input.url : input)
     if (new Headers(init?.headers).get('x-dsh-auth-token') !== token) return json(401, { error: { message: 'Missing, invalid, or expired WASD Engine token.' } })
     const download = /^\/api\/v1\/games\/([^/]+)\/releases\/(\d+)\/downloads\/([a-z]+)$/u.exec(url.pathname)
     if (download !== null && init?.method === 'PUT') {
       const [, id = '', version = '', platform = ''] = download
-      const target = games.get(id)
-      if (target === undefined) return json(404, { error: { message: 'No such release.' } })
-      const bytes = (await (init.body as Blob).arrayBuffer()).byteLength
-      target.downloads.push(`${platform} ${version}`)
-      // The site offers a stored download once its malware scan passes.
-      return json(200, { game: gameJson(id), download: { platform, version: Number(version), url: `${SITE}/games/${target.slug}/download/${platform}?v=${version}`, bytes, status: 'pending' } })
+      if (!games.has(id)) return json(404, { error: { message: 'No such release.' } })
+      return json(200, { game: gameJson(id), download: await store(id, platform, Number(version), init.body as Blob) })
     }
     const [, id, part] = /^\/api\/v1\/games(?:\/([^/]+))?(\/releases|\/credits)?$/u.exec(url.pathname) ?? []
     if (id === undefined && init?.method === 'POST') {
@@ -115,10 +129,14 @@ function gamesSite(token: string) {
     }
     game.versions++
     game.visibility = url.searchParams.get('visibility') ?? game.visibility
-    return json(201, {
-      game: gameJson(id),
-      release: { version: game.versions, url: `${SITE}/games/${game.slug}?v=${game.versions}`, play_url: `${SITE}/game-files/${id}/${game.versions}/index.html`, total_bytes: 4 },
-    })
+    const release = { version: game.versions, url: `${SITE}/games/${game.slug}?v=${game.versions}` }
+    // A version without a Web build is the desktop build its upload names.
+    const platform = url.searchParams.get('platform')
+    if (platform !== null) {
+      const download = await store(id, platform, game.versions, init?.body as Blob)
+      return json(201, { game: gameJson(id), release: { ...release, play_url: null, total_bytes: 0 }, download })
+    }
+    return json(201, { game: gameJson(id), release: { ...release, play_url: `${SITE}/game-files/${id}/${game.versions}/index.html`, total_bytes: 4 } })
   }
   return { games, fetch: fetchSite }
 }
@@ -153,12 +171,7 @@ describe('WASD Engine Plugins composition', () => {
         await writeFile(join(outputDir, 'index.html'), 'game')
         return { projectDir, outputDir, entry: 'index.html', files: [{ path: 'index.html', bytes: 4 }], totalBytes: 4, fileName: 'Space Game', warnings: [] }
       },
-      async exportDesktop(request: { readonly projectDir: string; readonly platform: string; readonly outputDir: string }) {
-        const { projectDir, platform, outputDir } = request
-        await mkdir(outputDir, { recursive: true })
-        await writeFile(join(outputDir, 'Space Game.zip'), `${platform} zip`)
-        return { projectDir, platform, outputDir, entry: 'Space Game.zip', bytes: `${platform} zip`.length, warnings: [] }
-      },
+      exportDesktop,
       checkWeb({ outputDir, screenshot }: { readonly outputDir: string; readonly screenshot?: string }) {
         checked.push(outputDir)
         expect(screenshot).toBe(join(outputDir, '..', 'web-check.jpg'))
@@ -180,8 +193,8 @@ describe('WASD Engine Plugins composition', () => {
     await mkdir(join(root, 'space'))
     await writeFile(join(root, 'space', 'project.godot'), '[application]\nconfig/name="Space Game"\n')
 
-    const first = await call('wasd_release_game', { project: 'space' })
-    expect(text(first)).toContain('Released Space Game version 1')
+    const first = await call('wasd_release_game', { project: 'space', web: true })
+    expect(text(first)).toContain('Released Space Game version 1, with its Web build')
     expect(text(first)).toContain('Web check: a browser opened the build, Godot started the game after 2 s, it drew frames steadily from 2.5 s on, and the check watched it run for 20 s without input: longest freeze 0.3 s; 60 fps, slowest frame 18 ms; 40 draw calls per frame (median, up to 50); 12 shader programs.\nThe build printed no errors or warnings.')
     expect(checked).toEqual([join(root, 'space', '.wasdengine', 'web')])
     const linked = JSON.parse(await readFile(join(root, 'space', '.wasdengine', 'game.json'), 'utf8')) as { accounts: Record<string, { account: string; id: string }[]> }
@@ -195,21 +208,22 @@ describe('WASD Engine Plugins composition', () => {
     expect(text(refused)).toContain(`This project folder and ${original} release the same game, "Space Game" (${SITE}/games/space-game-1), as happens when one is a copy of the other.`)
     expect(await ctx.wasdPlugins.project(join(root, 'space copy'), new AbortController().signal))
       .toEqual({ godot: true, game: { title: 'Space Game', url: `${SITE}/games/space-game-1`, version: 1, visibility: 'public' }, sharedWith: original })
-    const confirmed = await call('wasd_release_game', { project: 'space copy', new_game: false, check: false })
-    expect(text(confirmed)).toContain('Released Space Game version 2')
+    const confirmed = await call('wasd_release_game', { project: 'space copy', new_game: false, web: true, check: false })
+    expect(text(confirmed)).toContain('Released Space Game version 2, with its Web build')
     expect(text(confirmed)).not.toContain('Web check')
     expect(checked).toHaveLength(1)
     const separate = await call('wasd_release_game', { project: 'space copy', new_game: true })
-    expect(text(separate)).toContain('Released Space Game version 1')
+    expect(text(separate)).toContain('Released Space Game version 1.\n')
     expect(text(separate)).toContain(`${SITE}/games/space-game-2`)
     expect(site.games.size).toBe(2)
 
-    const privately = await call('wasd_release_game', { project: 'space', visibility: 'private', desktop: ['windows'] })
-    expect(text(privately)).toContain('Released Space Game version 3')
+    const privately = await call('wasd_release_game', { project: 'space', visibility: 'private' })
+    expect(text(privately)).toContain('Released Space Game version 3.\n')
     expect(text(privately)).toContain('The game is private: Explore does not list it, so only people with its link can find it.')
     expect(text(privately)).toMatch(new RegExp(`Windows download: ${SITE}/games/space-game-1/download/windows\\?v=3 \\([\\d.]+ MB, being scanned for malware\\)`, 'u'))
+    expect(text(privately)).toMatch(new RegExp(`macOS download: ${SITE}/games/space-game-1/download/macos\\?v=3 \\([\\d.]+ MB, being scanned for malware\\)`, 'u'))
     expect(text(privately)).toContain('A download being scanned becomes installable from the share page once the scan passes')
-    expect(site.games.get('game-1')).toMatchObject({ visibility: 'private', downloads: ['windows 3'] })
+    expect(site.games.get('game-1')).toMatchObject({ visibility: 'private', downloads: ['windows 1', 'macos 1', 'windows 2', 'macos 2', 'windows 3', 'macos 3'] })
     expect(await ctx.wasdPlugins.project(join(root, 'space'), new AbortController().signal))
       .toEqual({ godot: true, game: { title: 'Space Game', url: `${SITE}/games/space-game-1`, version: 3, visibility: 'private' } })
     const exported = await call('wasd_export_desktop', { project: 'space', platforms: ['macos'] })
@@ -218,7 +232,7 @@ describe('WASD Engine Plugins composition', () => {
     // A build that players could not play in a browser reaches no site, and the agent hears why.
     await mkdir(join(root, 'broken'))
     await writeFile(join(root, 'broken', 'project.godot'), '[application]\nconfig/name="Broken Game"\n')
-    const stopped = await call('wasd_release_game', { project: 'broken' })
+    const stopped = await call('wasd_release_game', { project: 'broken', web: true })
     expect(stopped.isError).toBe(true)
     expect(text(stopped)).toContain('Nothing was released: the Web check found problems that stop a release, so players could not play this build in a browser.')
     expect(text(stopped)).toContain('Problems that stop a release: the game did not start.')
@@ -250,6 +264,7 @@ describe('WASD Engine Plugins composition', () => {
         await writeFile(join(outputDir, 'index.html'), 'game')
         return { projectDir, outputDir, entry: 'index.html', files: [{ path: 'index.html', bytes: 4 }], totalBytes: 4, fileName: 'Broken Game', warnings: [] }
       },
+      exportDesktop,
       async checkWeb({ screenshot }: { readonly outputDir: string; readonly screenshot: string }) {
         await writeFile(screenshot, 'JPEG')
         return {
@@ -263,7 +278,7 @@ describe('WASD Engine Plugins composition', () => {
     await mkdir(join(root, 'broken'))
     await writeFile(join(root, 'broken', 'project.godot'), '[application]\nconfig/name="Broken Game"\n')
 
-    const stopped = await call('wasd_release_game', { project: 'broken' })
+    const stopped = await call('wasd_release_game', { project: 'broken', web: true })
     expect(stopped.isError).toBe(true)
     const text = stopped.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
     expect(text).toContain('Problems that stop a release: the game did not start.')
@@ -364,6 +379,13 @@ describe('WASD Engine Plugins composition', () => {
         exporting--
         return { projectDir, outputDir, entry: 'index.html', files: [{ path: 'index.html', bytes: 4 }], totalBytes: 4, fileName: 'Space Game', warnings: [] }
       },
+      async exportDesktop(request: { readonly projectDir: string; readonly platform: string; readonly outputDir: string }) {
+        overlapped ||= ++exporting > 1
+        await new Promise(resolve => setTimeout(resolve, 50))
+        const built = await exportDesktop(request)
+        exporting--
+        return built
+      },
     } as never)
     await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
     await expect.poll(() => providers.length).toBe(1)
@@ -411,6 +433,7 @@ describe('WASD Engine Plugins composition', () => {
         await writeFile(join(outputDir, 'index.html'), 'game')
         return { projectDir, outputDir, entry: 'index.html', files: [{ path: 'index.html', bytes: 4 }], totalBytes: 4, fileName: 'Space Game', warnings: [] }
       },
+      exportDesktop,
       checkWeb: () => Promise.reject(new Error('The Web check runs in the WASD Engine Desktop app.')),
     } as never)
     await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
@@ -436,7 +459,7 @@ describe('WASD Engine Plugins composition', () => {
     const client = { id: 'claude-code', title: 'Claude Code' }
     ctx.emit('game-mcp/tool-result', { provider: 'blender', tool: 'blender_run', args: {}, client, isError: false })
     ctx.emit('game-mcp/tool-result', { provider: 'polyhaven', tool: 'polyhaven_download', args: {}, client, isError: true })
-    const released = await call('wasd_release_game', { project: 'space' })
+    const released = await call('wasd_release_game', { project: 'space', web: true })
     expect(released.isError).toBe(false)
     const releasedText = released.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
     expect(releasedText).toContain('Made with, as the game\'s page credits it: vision, Godot with Phantom Camera, GIMP.')
@@ -475,6 +498,7 @@ describe('WASD Engine Plugins composition', () => {
         await writeFile(join(outputDir, 'index.html'), 'game')
         return { projectDir, outputDir, entry: 'index.html', files: [{ path: 'index.html', bytes: 4 }], totalBytes: 4, fileName: 'Space Game', warnings: [] }
       },
+      exportDesktop,
     } as never)
     await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
     await expect.poll(() => providers.length).toBe(1)

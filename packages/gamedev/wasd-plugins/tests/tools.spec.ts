@@ -14,9 +14,9 @@ import type { GodotWebCheck } from '@deepseek-ai/dsh-godot'
 
 const LENGTHS = { seconds: 4, maxSeconds: 10 }
 
-/** A release without desktop builds. */
+/** A release with its Web build, whose desktop downloads the site did not store. */
 const RELEASED = {
-  title: 'Neon Drift', version: 3, url: 'https://site.test/games/neon?v=3', gameUrl: 'https://site.test/games/neon', playUrl: 'https://games.test/x/index.html',
+  title: 'Neon Drift', version: 3, url: 'https://site.test/games/neon?v=3', gameUrl: 'https://site.test/games/neon', web: true, playUrl: 'https://games.test/x/index.html',
   totalBytes: 50 * 1024 * 1024, warnings: ['Note one.'], visibility: 'public', downloads: [],
 } as const
 
@@ -112,12 +112,14 @@ function host(
     release: (request, _exec, audience) => {
       calls.push(['release', request])
       audiences.push(audience)
+      const web = request.web === true
       return Promise.resolve({
-        title: 'Neon Drift', version: 3, url: 'https://site.test/games/neon?v=3', gameUrl: 'https://site.test/games/neon', playUrl: 'https://games.test/x/index.html',
-        totalBytes: 50 * 1024 * 1024, warnings: ['Note one.'],
+        title: 'Neon Drift', version: 3, url: 'https://site.test/games/neon?v=3', gameUrl: 'https://site.test/games/neon', web,
+        ...web ? { playUrl: 'https://games.test/x/index.html' } : {},
+        totalBytes: web ? 50 * 1024 * 1024 : 0, warnings: ['Note one.'],
         credits: ['WASD Engine\'s built-in AI', 'Godot', 'Blender with MPFB (MakeHuman)'],
         visibility: request.visibility ?? 'public',
-        downloads: (request.desktop ?? []).map(platform => ({
+        downloads: (['windows', 'macos'] as const).map(platform => ({
           platform, url: `https://site.test/games/neon/download/${platform}?v=3`, bytes: 40 * 1024 * 1024, status: scans[platform] ?? 'clean',
         })),
       })
@@ -158,13 +160,14 @@ describe('wasdToolDefinitions', () => {
       projectDir: '/work/neon', notes: 'Boss fight', title: 'Neon Drift', previewImage: '/work/shots/cover.png', previewGif: '/clips/run.gif',
     }]])
     const text = textOf(release.output.render({}, value))
-    expect(text).toContain('Released Neon Drift version 3 (50.0 MB).')
+    expect(text).toContain('Released Neon Drift version 3.\n')
     expect(text).toContain('Share link: https://site.test/games/neon')
-    expect(text).not.toMatch(/GIF link|Image link/u)
-    expect(text).toContain('the share link shows the game\'s GIF (its picture while it has none); opened in a browser, it plays the game.')
+    expect(text).not.toMatch(/GIF link|Image link|Play link/u)
+    expect(text).toContain('The share page shows the latest version\'s preview with Play, which offers players the desktop downloads; it lists the earlier versions with their release dates and takes comments. This version does not play in a browser.')
+    expect(text).toContain('the share link shows the game\'s GIF (its picture while it has none); opened in a browser, it shows the game\'s page.')
     expect(text).toContain('Made with, as the game\'s page credits it: WASD Engine\'s built-in AI, Godot, Blender with MPFB (MakeHuman).')
     expect(text).toContain('The game is public: Explore lists it.')
-    expect(text).not.toContain('download')
+    expect(text).not.toContain('Web build')
     expect(text).toContain('- Note one.')
     expect(stub.audiences).toEqual(['session'])
     expect(release.parameters).not.toHaveProperty('properties.model')
@@ -194,8 +197,8 @@ describe('wasdToolDefinitions', () => {
       .toContain('Web check: it could not run: The Web check runs in the WASD Engine Desktop app.')
     const stub = host()
     const skipping = wasdToolDefinitions(stub, LENGTHS).find(definition => definition.name === 'wasd_release_game')!
-    await skipping.execute({ check: false }, exec)
-    expect(stub.calls).toEqual([['release', { projectDir: '/work/game', check: false }]])
+    await skipping.execute({ web: true, check: false }, exec)
+    expect(stub.calls).toEqual([['release', { projectDir: '/work/game', web: true, check: false }]])
   })
 
   it('offers model to connected agents, and releases as a connected agent, whose model its call credits', async () => {
@@ -219,31 +222,39 @@ describe('wasdToolDefinitions', () => {
     expect(stub.audiences).toEqual(['connected', 'connected'])
   })
 
-  it('passes visibility and desktop platforms on, each platform once in build order, and renders the downloads', async () => {
+  it('passes visibility and the Web build on, and renders the desktop downloads every release has', async () => {
     const stub = host()
     const release = wasdToolDefinitions(stub, LENGTHS).find(definition => definition.name === 'wasd_release_game')!
-    expect(release.parameters).toMatchObject({ properties: { visibility: { enum: ['public', 'private'] }, desktop: { type: 'array', items: { enum: ['windows', 'macos'] } } } })
-    const value = await release.execute({ visibility: 'private', desktop: ['macos', 'windows', 'macos'] }, exec) as JsonValue
-    expect(stub.calls).toEqual([['release', { projectDir: '/work/game', visibility: 'private', desktop: ['windows', 'macos'] }]])
+    expect(release.parameters).toMatchObject({ properties: { visibility: { enum: ['public', 'private'] }, web: { type: 'boolean' } } })
+    expect(release.parameters).not.toHaveProperty('properties.desktop')
+    const value = await release.execute({ visibility: 'private' }, exec) as JsonValue
+    expect(stub.calls).toEqual([['release', { projectDir: '/work/game', visibility: 'private' }]])
     const text = textOf(release.output.render({}, value))
     expect(text).toContain('The game is private: Explore does not list it, so only people with its link can find it.')
     expect(text).toContain('Windows download: https://site.test/games/neon/download/windows?v=3 (40.0 MB)')
     expect(text).toContain('macOS download: https://site.test/games/neon/download/macos?v=3 (40.0 MB)')
-    expect(text).toContain('Players get the downloads through the share page\'s Install with WASD Engine button: the WASD Engine app installs the build for their computer, keeps it up to date, and starts it.')
+    expect(text).toContain('Players get the downloads through the Install with WASD Engine button that the share page\'s Play offers: the WASD Engine app installs the build for their computer, keeps it up to date, and starts it.')
     // The app installs the builds itself, so the release says nothing of first-run prompts.
     expect(text).not.toContain('SmartScreen')
-    await expect(release.execute({ desktop: ['linux'] }, exec)).rejects.toThrow(/invalid arguments: "desktop\[0\]"/u)
+
+    const web = await release.execute({ web: true }, exec) as JsonValue
+    expect(stub.calls.at(-1)).toEqual(['release', { projectDir: '/work/game', web: true }])
+    const webText = textOf(release.output.render({}, web))
+    expect(webText).toContain('Released Neon Drift version 3, with its Web build (50.0 MB).')
+    expect(webText).toContain('The share page shows the latest version\'s preview with Play, which offers players the desktop downloads first and the Web build in their browser as a second choice; it lists the earlier versions with their release dates and takes comments.')
+    expect(webText).toContain('Windows download: https://site.test/games/neon/download/windows?v=3 (40.0 MB)')
+    await expect(release.execute({ web: 'yes' }, exec)).rejects.toThrow(/invalid arguments: "web"/u)
   })
 
   it('says which downloads wait on their malware scan before the share page offers them, and which the scan refused', async () => {
     const released = async (scans: Partial<Record<WasdDesktopPlatform, WasdDownloadStatus>>): Promise<string> => {
       const release = wasdToolDefinitions(host({}, scans), LENGTHS).find(definition => definition.name === 'wasd_release_game')!
-      return textOf(release.output.render({}, await release.execute({ desktop: ['windows', 'macos'] }, exec) as JsonValue))
+      return textOf(release.output.render({}, await release.execute({}, exec) as JsonValue))
     }
     const waiting = await released({ windows: 'pending' })
     expect(waiting).toContain('Windows download: https://site.test/games/neon/download/windows?v=3 (40.0 MB, being scanned for malware)')
     expect(waiting).toContain('macOS download: https://site.test/games/neon/download/macos?v=3 (40.0 MB)\n')
-    expect(waiting).toContain('WASD Engine scans each download for malware before the share page offers it. A download being scanned becomes installable from the share page once the scan passes, usually within a few minutes. Players get the downloads through the share page\'s Install with WASD Engine button: the WASD Engine app installs the build for their computer, keeps it up to date, and starts it.')
+    expect(waiting).toContain('WASD Engine scans each download for malware before the share page offers it. A download being scanned becomes installable from the share page once the scan passes, usually within a few minutes. Players get the downloads through the Install with WASD Engine button that the share page\'s Play offers: the WASD Engine app installs the build for their computer, keeps it up to date, and starts it.')
 
     const refused = await released({ windows: 'flagged', macos: 'failed' })
     expect(refused).toContain('Windows download: https://site.test/games/neon/download/windows?v=3 (40.0 MB, flagged as malware: never offered)')
@@ -369,12 +380,19 @@ describe('wasdToolDefinitions', () => {
     expect(own.output.render({}, seen).map(block => block.type)).toEqual(['text'])
   })
 
-  it('tells the agent that a release checks the build first and changes nothing in the game', () => {
+  it('tells the agent that a release builds for desktop first, checks a Web build before it uploads it, and changes nothing in the game', () => {
     const definitions = wasdToolDefinitions(host(), LENGTHS)
     const release = definitions.find(definition => definition.name === 'wasd_release_game')!
-    expect(release.description).toContain('Before anything is uploaded, a Web check opens the build in a browser: when the game does not start, crashes, stops answering, or prints errors there, the call publishes nothing and fails with what the check saw and a screenshot of the page.')
+    expect(release.description).toContain('Release the Godot game on WASD Engine: build it for Windows and macOS, upload both builds as the game\'s next version (1, 2, 3, ...) with its preview, and return its share link.')
+    expect(release.description).toContain('desktop is the main way to play, so pass web true only when the user asks for browser play.')
+    expect(release.description).toContain('With web true, a Web check opens the Web build in a browser before anything is uploaded: when the game does not start, crashes, stops answering, or prints errors there, the call publishes nothing and fails with what the check saw and a screenshot of the page.')
     expect(release.description).toContain('release the game as it is: do not change it in the same turn.')
-    expect(release.parameters).toMatchObject({ properties: { check: { description: expect.stringContaining('Pass false only when the user, told what the check found, asks to release the build as it is.') as string } } })
+    expect(release.parameters).toMatchObject({
+      properties: {
+        web: { description: expect.stringContaining('Pass true only when the user asks for the game to play in a browser.') as string },
+        check: { description: expect.stringContaining('Pass false only when the user, told what the check found, asks to release the build as it is.') as string },
+      },
+    })
     const exporter = definitions.find(definition => definition.name === 'wasd_export_web')!
     expect(exporter.parameters).toMatchObject({ properties: { check: { description: expect.stringContaining('with what they mean for players and a screenshot of the page') as string } } })
   })
@@ -474,7 +492,9 @@ describe('wasdMcpProvider', () => {
     folders.push(dir)
     await writeFile(join(dir, 'web-check.jpg'), 'SHOT')
     const provider = wasdMcpProvider(wasdToolDefinitions(host(), LENGTHS, 'connected'), credits())
-    expect(provider.instructions).toContain('Release the game as it is: wasd_release_game first checks the Web build in a browser and publishes nothing when the game does not start, crashes, stops answering, or prints errors there; then tell the user what the check found, and change the game only when they ask.')
+    expect(provider.instructions).toContain('wasd_release_game builds the project for Windows and macOS and publishes both builds as the game\'s next numbered version on WASD Engine with the recorded preview')
+    expect(provider.instructions).toContain('web true also publishes a Web build, which the page then also plays in a browser, so pass it only when the user asks for browser play')
+    expect(provider.instructions).toContain('Release the game as it is: with web true, wasd_release_game first checks the Web build in a browser and publishes nothing when the game does not start, crashes, stops answering, or prints errors there; then tell the user what the check found, and change the game only when they ask.')
     const exporter = provider.tools().find(tool => tool.name === 'wasd_export_web')!
     const release = provider.tools().find(tool => tool.name === 'wasd_release_game')!
     const exported = JSON.parse(JSON.stringify({

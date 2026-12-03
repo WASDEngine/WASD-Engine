@@ -21,6 +21,16 @@ export interface PanelInfo {
   readonly activePanelId: MainPanelId | null
 }
 
+/** How {@link ILayout.selectPanel} treats the pending navigation. */
+export interface SelectPanelOptions {
+  /**
+   * Whether the selection supersedes the pending navigation, as the user's own choice of a panel does; true when
+   * absent. False lets that navigation finish behind the panel: a panel the application selects on its own when it
+   * starts leaves the restoration of the last Session running.
+   */
+  readonly supersede?: boolean
+}
+
 /** The layout store's bound action set (framework-baked, draft params peeled). */
 export type PanelActions = BoundActions<ReturnType<typeof createLayoutStore>>
 
@@ -31,9 +41,10 @@ export interface ILayout {
   /**
    * Select a global central panel without changing the current Session.
    * @param panelId - registered main key, or null to show the Conversation.
+   * @param options - whether the selection supersedes the pending navigation; it does by default.
    * @throws if the selected main key is not registered; preserves the current selection.
    */
-  selectPanel(panelId: MainPanelId | null): void
+  selectPanel(panelId: MainPanelId | null, options?: SelectPanelOptions): void
   /**
    * Start an asynchronous navigation, superseding any earlier pending navigation.
    * @returns a signal aborted by the next navigation or layout disposal; check it before committing UI state.
@@ -69,11 +80,11 @@ export class LayoutController implements ILayout {
   ) {}
 
   /** Select a global panel or return to the Conversation. */
-  selectPanel(panelId: MainPanelId | null): void {
+  selectPanel(panelId: MainPanelId | null, options: SelectPanelOptions = {}): void {
     if (panelId !== null && !this.hasMainPanel(panelId)) {
       throw new Error(`layout.selectPanel: main panel "${panelId}" is not registered`)
     }
-    this.navigation.abort()
+    if (options.supersede !== false) this.navigation.abort()
     this.panels.selectPanel(panelId)
   }
 

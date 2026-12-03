@@ -1,11 +1,11 @@
 ---
 name: godot-web
-description: Make a Godot game look right and run smoothly in browsers, where WASD Engine releases play it with the Compatibility renderer (WebGL 2). Load before starting a new Godot game, before writing a shader, compute code, or a large level generator, before releasing or exporting the game, and when a Web check, a Web run, or the user reports a problem in the browser.
+description: Make a Godot game look right and run smoothly in browsers, where WASD Engine releases with a Web build play it with the Compatibility renderer (WebGL 2). Load before starting a new Godot game, before writing a shader, compute code, or a large level generator, before releasing or exporting the game, and when a Web check, a Web run, or the user reports a problem in the browser.
 ---
 
 # Godot games on the Web
 
-WASD Engine releases play in browsers, where Godot draws with the Compatibility renderer (WebGL 2) whatever renderer the project uses on desktop, and runs scripts and drawing on one thread. `game-look` has the order in which to build a 3D game's look with the add-ons that draw the same there.
+WASD Engine releases are Windows and macOS builds that players install with the WASD Engine app; a release with `web` true also plays in browsers, where Godot draws with the Compatibility renderer (WebGL 2) whatever renderer the project uses on desktop, and runs scripts and drawing on one thread. `game-look` has the order in which to build a 3D game's look with the add-ons that draw the same there.
 
 ## Choose the renderer
 
@@ -51,6 +51,6 @@ The same light, fog, and color values can look different in the two renderers: t
 
 ## Check the Web build
 
-`wasd_export_web` and `wasd_release_game` run a Web check: a browser opens the build, watches it start and run without input, and reports its start time, freezes, frame rate, draw calls, and the errors it printed, with findings that say what to fix and a screenshot of the page. The export's result also names the project files that use what Web builds lack. While you build the game, fix what they report, look at the screenshot, and export again to check.
+`wasd_export_web`, and `wasd_release_game` with `web` true, run a Web check: a browser opens the build, watches it start and run without input, and reports its start time, freezes, frame rate, draw calls, and the errors it printed, with findings that say what to fix and a screenshot of the page. The export's result also names the project files that use what Web builds lack. While you build the game, fix what they report, look at the screenshot, and export again to check.
 
-When the user asks to release, export, or share the game, do only that: release or export the game as it is and change none of its files in that turn. `wasd_release_game` checks the build before it uploads anything and publishes nothing when the game does not start, crashes, stops answering, or prints errors in the browser. Then tell the user what the check found and change the game only when they ask; to publish the build as it is, which only the user decides, call it again with `check` set to false.
+When the user asks to release, export, or share the game, do only that: release or export the game as it is and change none of its files in that turn. `wasd_release_game` with `web` true checks the Web build before it uploads anything and publishes nothing when the game does not start, crashes, stops answering, or prints errors in the browser. Then tell the user what the check found and change the game only when they ask; to publish the build as it is, which only the user decides, call it again with `check` set to false.

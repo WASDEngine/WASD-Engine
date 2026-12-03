@@ -87,9 +87,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Panel navigation and geometry actions exposed through ctx.layout.',
     methods: [
       {
-        signature: 'selectPanel(panelId: MainPanelId | null): void',
+        signature: 'selectPanel(panelId: MainPanelId | null, options?: SelectPanelOptions): void',
         description: 'Select a global central panel without changing the current Session.',
-        parameters: [{ name: 'panelId', description: 'registered main key, or null to show the Conversation.' }],
+        parameters: [{ name: 'panelId', description: 'registered main key, or null to show the Conversation.' }, { name: 'options', description: 'whether the selection supersedes the pending navigation; it does by default.' }],
         throws: ['if the selected main key is not registered; preserves the current selection.'],
       },
       {
@@ -890,6 +890,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ScopeStandardProps',
     declaration: 'export type ScopeStandardProps<S extends SlotScope> = (S extends \'session\' ? SessionStandardProps : S extends \'session-maybe\' ? SessionMaybeStandardProps : object) & GlobalStandardProps;',
+  },
+  {
+    name: 'SelectPanelOptions',
+    declaration: 'export interface SelectPanelOptions {\n    readonly supersede?: boolean;\n}',
   },
   {
     name: 'Session',

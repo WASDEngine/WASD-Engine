@@ -1,10 +1,10 @@
 /**
  * The window half of the game library: the Host's library stream, which the Play page shows, and, in the Desktop app,
- * the game links the shell hands the app (`dshDesktop.wasdLinks`), from the site's Install buttons in the Play page or
- * the system browser, and from any other page in the app. A window takes the waiting links when it starts and whenever
- * the shell has new ones, and opens each at its game's page. It installs the game only for a link the Play page's own
- * guest followed in its main frame while that frame showed the site, as the site's Install button there does; a link
- * from anywhere else opens the game's page, where the player chooses Install.
+ * the game links the shell hands the app (`dshDesktop.wasdLinks`), from the site's Install and Play buttons in the Play
+ * page or the system browser, and from any other page in the app. A window takes the waiting links when it starts and
+ * whenever the shell has new ones, and opens each at its game's page. It installs or starts the game only for a link
+ * the Play page's own guest followed in its main frame while that frame showed the site, as the site's Install and
+ * Play buttons there do; a link from anywhere else opens the game's page, where the player chooses Install or Play.
  */
 import type { DesktopBrowserBridge } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import type { DesktopWasdLink, DesktopWasdLinksBridge, WasdLibraryView } from '../types.ts'
@@ -64,10 +64,10 @@ export interface GameLinkServices {
   /** @returns the origin of the site the Play page shows. */
   readonly site: () => Promise<string>
   /**
-   * Show a linked game, and install it when `link.install` says to, which the follower allows only for the site's
-   * Install button in the Play page.
+   * Show a linked game, install it when `link.install` says to, and start it when `link.play` says to, which the
+   * follower allows only for the site's Install and Play buttons in the Play page. A start goes on after it returns.
    * @param link - the link.
-   * @returns undefined once done, or why the install did not start.
+   * @returns undefined once done or once the start began, or why the install did not start.
    */
   readonly open: (link: GameLink) => Promise<string | undefined>
   /** Report a failure that no request receives. */
@@ -75,11 +75,11 @@ export interface GameLinkServices {
 }
 
 /**
- * Whether a game link may install its game: only one the Play page's own guest followed in its main frame while that
- * frame showed the site, as the site's Install button there does.
+ * Whether a game link may install or start its game: only one the Play page's own guest followed in its main frame
+ * while that frame showed the site, as the site's Install and Play buttons there do.
  * @param link - the link as the shell handed it over.
  * @param site - the origin of the site the Play page shows.
- * @returns whether the link installs when it asks to.
+ * @returns whether the link installs or starts its game when it asks to.
  */
 export function linkInstalls(link: DesktopWasdLink, site: string): boolean {
   // The link crossed from the main process, so its source is read as data.
@@ -90,7 +90,7 @@ export function linkInstalls(link: DesktopWasdLink, site: string): boolean {
 
 /**
  * Take and open the shell's game links, oldest first, until the returned disposer runs. Each opens its game's page;
- * one that asks to install installs only when {@link linkInstalls} allows it.
+ * one that asks to install or start its game does so only when {@link linkInstalls} allows it.
  * @param services - the shell's links, the site's origin, the opener, and the warning sink.
  * @returns the disposer that stops following.
  */
@@ -103,8 +103,8 @@ export function followGameLinks(services: GameLinkServices): () => void {
       const url: unknown = delivered.url
       const link = typeof url === 'string' ? parseGameLink(url) : undefined
       if (link === undefined) continue
-      const install = link.install && linkInstalls(delivered, await services.site())
-      const failure = await services.open({ ...link, install })
+      const trusted = (link.install || link.play) && linkInstalls(delivered, await services.site())
+      const failure = await services.open({ ...link, install: link.install && trusted, play: link.play && trusted })
       if (failure !== undefined) services.warn(`wasd-plugins: the game ${link.slug} did not start installing: ${failure}`, undefined)
     }
   }

@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/wasd-plugins/README.md
 /:
-  en: 0c00d3b46fd57e23
-  zh: a4d1215c4e33fe87
+  en: 2210fee418003d5b
+  zh: a54800d6cb99a50e
 /deepseek-ai-dsh-wasd-plugins:
   en: cb5ec703da430be8
   zh: d206a2431aaa3c7e
 /deepseek-ai-dsh-wasd-plugins/summary:
-  en: 9ae72e5f4212b350
-  zh: dfb13bd6f68698a5
+  en: 7586d4de2859724f
+  zh: 340a25a53a732273
 /deepseek-ai-dsh-wasd-plugins/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -21,17 +21,17 @@
   en: 9b19cf8622947951
   zh: 83cb24faf2b8c278
 /deepseek-ai-dsh-wasd-plugins/use-this-package/the-tools:
-  en: 240387052c38b12b
-  zh: ea5d25dc4656f484
+  en: 080a808a59ac1c88
+  zh: f0f6c6cdba7ca8e2
 /deepseek-ai-dsh-wasd-plugins/use-this-package/multiplayer:
   en: 49a186cc5a5c07c4
   zh: 9825c45c02dfc8ab
 /deepseek-ai-dsh-wasd-plugins/use-this-package/the-export-share-and-multiplayer-buttons:
-  en: 83e0ddaa68d8a5d8
-  zh: c2f0fe3c35c92ead
+  en: 69c5e53e69718826
+  zh: 03bd1c9bbfbd2a3c
 /deepseek-ai-dsh-wasd-plugins/use-this-package/the-play-page-and-the-game-library:
-  en: 26ca721c546dcc92
-  zh: 00038aab34d8a5db
+  en: 651b8f3440d654bd
+  zh: 447abc79cdb28423
 /deepseek-ai-dsh-wasd-plugins/use-this-package/the-first-build-tip:
   en: 743d08cf5aaa271d
   zh: 8cf5d4a4994f9d20
@@ -42,11 +42,11 @@
   en: e1ee31e6737b2a16
   zh: 9beb71c49f6e0ef9
 /deepseek-ai-dsh-wasd-plugins/use-this-package/the-wasdplugins-remote:
-  en: 8946491008e43b1a
-  zh: 9b6d257d520b9430
+  en: b986c79ab70b6aae
+  zh: 7f37b73c1d230899
 /deepseek-ai-dsh-wasd-plugins/understand-the-implementation:
-  en: 6d46b4860da2609d
-  zh: 1b3aa5130d72cae4
+  en: 7452cc86bec731ed
+  zh: 36ec589337e6ac0d
 /deepseek-ai-dsh-wasd-plugins/further-exploration:
   en: 08c3919201dc5a2d
   zh: 6d5d6f73d40196ba
@@ -57,11 +57,11 @@
   en: 4569c30d38d0009c
   zh: 3db1377eb0f3c532
 /deepseek-ai-dsh-wasd-plugins/model-experience/tool-declarations/what-the-model-sees:
-  en: c86d3c629ef4507c
-  zh: aa8280f46f33c76f
+  en: b20dce96e1c8e40d
+  zh: 7af6c10b33d8abc9
 /deepseek-ai-dsh-wasd-plugins/model-experience/tool-declarations/token-effect:
-  en: 3cb3a1717f103c69
-  zh: 0401d191fdc50c95
+  en: c8fab6ec028ffd96
+  zh: 6ff2357a9a81dfbb
 /deepseek-ai-dsh-wasd-plugins/model-experience/tool-declarations/kv-cache-effect:
   en: 206f2b3c2d289a21
   zh: f5084c9373791a6d
@@ -69,11 +69,11 @@
   en: beaabb79f229692a
   zh: 8573891441963be4
 /deepseek-ai-dsh-wasd-plugins/model-experience/tool-results/what-the-model-sees:
-  en: 04a0d9e1704280a7
-  zh: e56275a9d404101f
+  en: 27752902d2033cdb
+  zh: 59dc7255a34b3564
 /deepseek-ai-dsh-wasd-plugins/model-experience/tool-results/token-effect:
-  en: 0a72225aeabdeff1
-  zh: dd6670d5a9fd9eb9
+  en: c58860b262f49d74
+  zh: 2342f1dfa0ec0708
 /deepseek-ai-dsh-wasd-plugins/model-experience/tool-results/kv-cache-effect:
   en: 49b9a70497a9d6bc
   zh: b5fe15ad16d14009
@@ -135,17 +135,17 @@
   en: 43e4e62288bc3cfc
   zh: cd166a9550050f24
 /deepseek-ai-dsh-wasd-plugins/model-experience/the-export-share-prompts/what-the-model-sees:
-  en: a7e28f58633bca78
-  zh: e8cfb1a5e1fd4e3a
+  en: 89d6d2dd6e82caf1
+  zh: e54c116785328f96
 /deepseek-ai-dsh-wasd-plugins/model-experience/the-export-share-prompts/token-effect:
-  en: babaf360115caa29
-  zh: 9e12cd097cb08a0c
+  en: c63c21d53f1d8a48
+  zh: 0891c5f38c3cb2ba
 /deepseek-ai-dsh-wasd-plugins/model-experience/the-export-share-prompts/kv-cache-effect:
   en: 8007e4a49e9bbf1a
   zh: a6884bc6a71f6ba3
 /deepseek-ai-dsh-wasd-plugins/known-limitations-and-deferred-work:
-  en: e47e31defcba8f4c
-  zh: 8aa41da4ed2027d9
+  en: a17b8720ec03d138
+  zh: a3db53398541e9dd
 /deepseek-ai-dsh-wasd-plugins/known-limitations-and-deferred-work/dev-note:
   en: 40634518ba5c4d88
   zh: 9e28d2c464e5e2c7

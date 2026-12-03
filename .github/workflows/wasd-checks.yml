@@ -81,6 +81,7 @@ jobs:
           packages/client/ui-chat
           packages/client/ui-sidebar-right
           packages/client/ui-sidebar/tests
+          packages/client/ui-layout/tests
           apps/web/tests/app-icons.spec.ts
           apps/web/tests/wasdengine-app-icons.spec.ts
           packages/client/locale/tests/wasdengine-copy.client.spec.ts

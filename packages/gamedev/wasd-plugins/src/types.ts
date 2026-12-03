@@ -15,7 +15,7 @@ export type WasdDesktopPlatform = 'windows' | 'macos'
 export interface WasdReleasedGame {
   /** Game title as the site shows it. */
   readonly title: string
-  /** The game's share page, which plays its latest version. */
+  /** The game's share page, which offers its latest version. */
   readonly url: string
   /** The latest version this project released, from 1. */
   readonly version: number
@@ -52,17 +52,22 @@ export interface WasdRelease {
   readonly title: string
   /** The released version, from 1. */
   readonly version: number
-  /** Share page of this version: it plays this version even after later releases. */
+  /** Share page of this version: it offers this version even after later releases. */
   readonly url: string
-  /** Share page of the game: it plays the latest version and lists the earlier ones. */
+  /** Share page of the game: it offers the latest version and lists the earlier ones. */
   readonly gameUrl: string
-  /** Page that starts this version's build directly, without the share page around it. */
-  readonly playUrl: string
-  /** Size of the uploaded build in bytes, unpacked. */
+  /** Whether the version has a Web build, which its share page also plays in browsers. */
+  readonly web: boolean
+  /** Page that starts this version's Web build directly, without the share page around it; absent without one. */
+  readonly playUrl?: string
+  /** Size of the uploaded Web build in bytes, unpacked; 0 without one. */
   readonly totalBytes: number
   /** Who can find the game from this version on. */
   readonly visibility: WasdVisibility
-  /** The desktop builds the site stored as downloads of this version, in platform order, each with its scan status. */
+  /**
+   * The desktop builds the site stored as downloads of this version, in platform order, each with its scan status; a
+   * build the site refused is missing, and a warning says why.
+   */
   readonly downloads: readonly WasdDownload[]
   /**
    * What the game's page credits the game was made with, by name: AI models, then each game tool with the add-ons that

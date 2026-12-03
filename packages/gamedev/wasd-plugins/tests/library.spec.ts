@@ -2,8 +2,9 @@
  * The game library installs a game's desktop build for this computer from the site, checks and unpacks it, keeps one
  * version per game and the newest build this computer can install apart from the latest version, updates an online
  * game before it starts and hands it a player token, refuses games the site no longer offers, starts a single-player
- * game at the version it has, counts each start as a play on the site, replaces and deletes files so that a failure
- * leaves working files, sweeps what interrupted work left, and deletes games.
+ * game at the version it has, plays a game from its page by installing it first when needed, counts each start as a
+ * play on the site, replaces and deletes files so that a failure leaves working files, sweeps what interrupted work
+ * left, and deletes games.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -602,6 +603,70 @@ describe('GameLibrary', () => {
     answer.open()
     expect((await settled(games)).games.map(game => game.version)).toEqual([1])
     expect(fake.downloads()).toEqual(['GET /games/sky-keep/download/macos?v=1'])
+  })
+
+  it('plays a game from its page: installs this computer\'s build first, starts it, and starts it again without a download', async () => {
+    const releases: Release[] = [{ version: 1, multiplayer: null, bytes: Buffer.from('first build') }]
+    const { games, root, started, site: fake } = await library({ releases })
+    expect(await games.play('sky-keep', undefined, signal)).toEqual({ ok: true })
+    expect(started).toEqual([{ platform: 'macos', program: join(root, GAME_ID, '1', 'Sky Keep.app'), cwd: join(root, GAME_ID, '1'), env: {} }])
+    expect((await games.view()).games.map(game => game.version)).toEqual([1])
+    expect(await games.play('sky-keep', undefined, signal)).toEqual({ ok: true })
+    expect(started).toHaveLength(2)
+    expect(fake.downloads()).toEqual(['GET /games/sky-keep/download/macos?v=1'])
+    await vi.waitFor(() => { expect(fake.plays).toEqual(['account-token', 'account-token']) })
+    // The page of a newer version installs its build before the game starts.
+    releases.push({ version: 2, multiplayer: null, bytes: Buffer.from('second build') })
+    expect(await games.play('sky-keep', undefined, signal)).toEqual({ ok: true })
+    expect(started.at(-1)?.program).toBe(join(root, GAME_ID, '2', 'Sky Keep.app'))
+  })
+
+  it('starts the installed copy when Play cannot install the build the site offers, and says why when none is installed', async () => {
+    const releases: Release[] = [{ version: 1, multiplayer: null, bytes: Buffer.from('first build') }]
+    const { games, started, site: fake } = await library({ releases })
+    fake.setOffline(true)
+    const offline = await games.play('sky-keep', undefined, signal)
+    expect(offline.ok).toBe(false)
+    expect(started).toEqual([])
+    expect((await games.view()).tasks).toEqual([expect.objectContaining({ slug: 'sky-keep', state: 'failed' })])
+    fake.setOffline(false)
+    games.dismiss('sky-keep')
+    expect(await games.play('sky-keep', undefined, signal)).toEqual({ ok: true })
+    // A newer build still in the malware scan does not stop the installed one, and leaves no failed task behind.
+    releases.push({ version: 2, multiplayer: null, bytes: Buffer.from('second build'), status: 'pending' })
+    expect(await games.play('sky-keep', undefined, signal)).toEqual({ ok: true })
+    expect(started.map(command => command.cwd.split(/[\\/]/u).at(-1))).toEqual(['1', '1'])
+    expect((await games.view()).tasks).toEqual([])
+  })
+
+  it('passes on the refusal to start an online game whose latest version has no build here', async () => {
+    const releases: Release[] = [{ version: 1, multiplayer: 'player_hosted', bytes: Buffer.from('online one') }]
+    const { games, started } = await library({ releases })
+    expect(await games.play('sky-keep', undefined, signal)).toEqual({ ok: true })
+    releases.push({ version: 2, multiplayer: 'player_hosted', bytes: Buffer.from('online two'), platforms: ['windows'] })
+    expect(await games.play('sky-keep', undefined, signal)).toEqual({
+      ok: false, message: 'Version 2 of Sky Keep has no macOS download yet, and online play needs the latest version.', refusal: { reason: 'unavailable', version: 2 },
+    })
+    expect(started).toHaveLength(1)
+    expect((await games.view()).tasks).toEqual([])
+  })
+
+  it('refuses Play for links that are no game and on systems without builds, and stops waiting when the caller goes while the install goes on', async () => {
+    const releases: Release[] = [{ version: 1, multiplayer: null, bytes: Buffer.from('first build') }]
+    expect(await (await library({ releases })).games.play('Sky Keep', undefined, signal)).toEqual({ ok: false, message: 'That is not a WASD Engine game link.' })
+    expect(await (await library({ releases, system: 'linux' })).games.play('sky-keep', undefined, signal))
+      .toEqual({ ok: false, message: 'Games from WASD Engine install on Windows and macOS only.' })
+    const { games, started, site: fake } = await library({ releases })
+    const answer = gate()
+    fake.setHold(answer.opened)
+    const caller = new AbortController()
+    const playing = games.play('sky-keep', undefined, caller.signal)
+    caller.abort()
+    await expect(playing).rejects.toThrow()
+    fake.setHold(undefined)
+    answer.open()
+    expect((await settled(games)).games.map(game => game.version)).toEqual([1])
+    expect(started).toEqual([])
   })
 
   it('sweeps what interrupted work left at its first read, and keeps the entries and folders it cannot read', async () => {

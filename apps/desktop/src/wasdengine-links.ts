@@ -1,18 +1,19 @@
 /**
  * Main-process side of `dshDesktop.wasdLinks`: the WASD Engine game links (`wasdengine://games/<slug>`, from the site's
- * Install buttons) that macOS hands the app (`open-url`, also before the app is ready), that Windows passes to the app's
- * command line or to a second launch's, and that a page in a Browser or Play webview navigates to or opens. The links
- * wait in an inbox until the application page takes them, so a link that starts the app reaches the page once it
- * loads; the page hears about each new one through {@link WASD_LINKS_IPC}'s `changed` event. `dshDesktop.wasdLinks`
- * documents the link fields.
+ * Install and in-app Play buttons) that macOS hands the app (`open-url`, also before the app is ready), that Windows
+ * passes to the app's command line or to a second launch's, and that a page in a Browser or Play webview navigates to or
+ * opens. The links wait in an inbox until the application page takes them, so a link that starts the app reaches the
+ * page once it loads; the page hears about each new one through {@link WASD_LINKS_IPC}'s `changed` event.
+ * `dshDesktop.wasdLinks` documents the link fields.
  *
  * Each link carries its source, which only the main process can see ({@link DesktopWasdLinkSource}): only a navigation
- * by the Play page's own guest, in its main frame and started by that frame, is a `play` link, which may install a
- * game once the window sees that the frame showed the site; the inbox drops `install` from every other link, so it opens
- * the game's page in the Play page and installs nothing. The Play page's guest is the one whose lease was acquired
- * with the Play page's storage identity, which no Browser tab's can be, and a page cannot change which lease its guest
- * has. The inbox passes a link that repeats one of the same source within {@link REPEAT_MS} once, and at most
- * {@link LINKS_PER_MINUTE} links of one source a minute, so no page can keep pulling the window to the Play page.
+ * by the Play page's own guest, in its main frame and started by that frame, is a `play` link, which may install or
+ * start a game once the window sees that the frame showed the site; the inbox drops `install` and `play` from every
+ * other link, so it opens the game's page in the Play page and installs and starts nothing. The Play page's guest is
+ * the one whose lease was acquired with the Play page's storage identity, which no Browser tab's can be, and a page
+ * cannot change which lease its guest has. The inbox passes a link that repeats one of the same source within
+ * {@link REPEAT_MS} once, and at most {@link LINKS_PER_MINUTE} links of one source a minute, so no page can keep pulling
+ * the window to the Play page.
  */
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import type { DesktopWasdLink, DesktopWasdLinkSource, WasdPlayStorage } from '@deepseek-ai/dsh-wasd-plugins/types'
@@ -81,10 +82,11 @@ export function gameLink(raw: unknown, scheme: string): string | undefined {
   return url.href
 }
 
-/** A game link without `install`, which then opens the game's page only. */
-function withoutInstall(link: string): string {
+/** A game link without `install` and `play`, which then opens the game's page only. */
+function pageOnly(link: string): string {
   const url = new URL(link)
   url.searchParams.delete('install')
+  url.searchParams.delete('play')
   return url.href
 }
 
@@ -105,7 +107,8 @@ export class WasdLinkInbox {
 
   /**
    * Keep a game link for the page, with its source, and tell the page about it. A link of a source that never installs
-   * loses `install`; a repeat within {@link REPEAT_MS} and a link over its source's limit drop.
+   * or starts a game loses `install` and `play`; a repeat within {@link REPEAT_MS} and a link over its source's limit
+   * drop.
    * @param raw - a URL from the system, the command line, or a webview.
    * @param source - where it came from.
    * @returns whether it was a game link, also when it dropped, so a guest stays where it is.
@@ -113,7 +116,7 @@ export class WasdLinkInbox {
   deliver(raw: unknown, source: DesktopWasdLinkSource): boolean {
     const link = gameLink(raw, this.scheme)
     if (link === undefined) return false
-    const url = source.kind === 'play' ? link : withoutInstall(link)
+    const url = source.kind === 'play' ? link : pageOnly(link)
     const from = source.kind === 'play' ? `play ${source.origin}` : source.kind
     const at = this.now()
     for (const [key, time] of this.seen) if (at - time >= REPEAT_MS) this.seen.delete(key)

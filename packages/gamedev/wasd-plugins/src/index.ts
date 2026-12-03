@@ -653,6 +653,20 @@ export default class WasdPlugins extends TypertRemoteService {
   }
 
   /**
+   * Play a game from its page: install the build the site offers this computer unless it is installed already, then
+   * start the game as {@link launchGame} does; when the install fails, an installed copy starts instead.
+   * @param slug - the game's address on the site, `/games/<slug>`.
+   * @param version - an earlier version of a single-player game; 0 plays the latest.
+   * @param signal - stops waiting; an install the call began goes on.
+   * @returns once the game started, or why it did not, with the refusal when the library refused to start it.
+   */
+  @Remote
+  async playGame(slug: string, version: number, signal: AbortSignal): Promise<WasdLibraryOutcome> {
+    if (this.games === undefined) return LIBRARY_ELSEWHERE
+    return await this.games.play(slug, version === 0 ? undefined : version, signal)
+  }
+
+  /**
    * Start an installed game once the site still offers it; an online game first installs its newer version and signs
    * in as the app's account. A game WASD Engine took down never starts, and one its creator removed starts only with
    * `anyway`.

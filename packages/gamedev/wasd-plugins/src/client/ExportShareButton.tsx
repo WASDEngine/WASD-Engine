@@ -1,20 +1,21 @@
 /**
- * The Export / Share button of a game project's Session: in the Session header after the agent preset label, and in
- * the New Session row before the branch controls while the Session is blank, since the header shows no actions until
- * the first prompt. It opens a dialog with three choices: share the game on WASD Engine's Explore page, share it with
- * a private link that stays off Explore, or export it on this computer for Windows, macOS, the Web, Android, and iOS,
- * as files to share or upload anywhere, each platform listed with its mark (`PlatformLogo.tsx`). Sharing names the
- * project's last release and whether the choice changes who can find the game, takes optional release notes and the
- * desktop downloads to offer on the game's page, Windows and macOS checked each time the dialog opens, offers to
- * release as a new game once the project has a game, and says when the folder releases the same game as another folder,
- * as a copy does. Each choice asks the Session's agent to do the work, so the recording, the builds, and the upload run
- * as a turn the user watches in the chat. The button shows only for a Session of a game project whose Peer may prompt
- * it.
+ * The Export / Share button of a game project's Session: in the Session header after the agent preset label, and in the
+ * New Session row before the branch controls while the Session is blank, since the header shows no actions until the
+ * first prompt. It opens a dialog with three choices: share the game on WASD Engine's Explore page, share it with a
+ * private link that stays off Explore, or export it on this computer for Windows, macOS, the Web, Android, and iOS, as
+ * files to share or upload anywhere, each platform listed with its mark (`PlatformLogo.tsx`). Sharing names the
+ * project's last release and whether the choice changes who can find the game, and takes optional release notes; it
+ * lists the Windows and macOS builds that every share includes, which players install with the WASD Engine app, as
+ * fixed rows, and offers the Web build, which the game's page then also plays in browsers, as the one checkbox,
+ * unchecked each time the dialog opens. It offers to release as a new game once the project has a game, and says when
+ * the folder releases the same game as another folder, as a copy does. Each choice asks the Session's agent to do the
+ * work, so the recording, the builds, and the upload run as a turn the user watches in the chat. The button shows only
+ * for a Session of a game project whose Peer may prompt it.
  */
 import { useId, useState } from 'react'
 import {
-  Button, Checkbox, IconDownloadOutlineRegular, IconGlobeOutlineRegular, IconLinkOutlineRegular, IconLoadingOutlineRegular,
-  IconShareOutlineRegular, Modal,
+  Button, Checkbox, IconCheckOutlineRegular, IconDownloadOutlineRegular, IconGlobeOutlineRegular, IconLinkOutlineRegular,
+  IconLoadingOutlineRegular, IconShareOutlineRegular, Modal,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { PlatformLogo } from './PlatformLogo.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -28,7 +29,7 @@ import css from './ExportShareButton.module.css'
 /** Longest release notes the dialog takes; the release tool keeps at most 1000 characters. */
 export const NOTES_LIMIT = 1000
 
-/** The desktop platforms the dialog offers as downloads of a share, in the order they build. */
+/** The desktop platforms every share builds and offers as downloads, in the order they build. */
 export const DESKTOP_PLATFORMS: readonly WasdDesktopPlatform[] = ['windows', 'macos']
 
 /** A platform the Export choice builds files for: a desktop platform, `web`, or a mobile platform. */
@@ -54,8 +55,8 @@ export interface ShareRequest {
   readonly notes: string
   /** Which game the release goes to. */
   readonly target: ReleaseTarget
-  /** Desktop platforms to offer as downloads of this version, in build order. */
-  readonly desktop: readonly WasdDesktopPlatform[]
+  /** Whether the release also builds the Web version, which the game's page then also plays in browsers. */
+  readonly web: boolean
 }
 
 /**
@@ -77,7 +78,7 @@ export interface ExportShareInjected {
   /**
    * Ask the Session's agent to share the game on WASD Engine.
    * @param sessionId - the Session.
-   * @param request - visibility, notes, target game, and desktop downloads.
+   * @param request - visibility, notes, target game, and whether to add the Web build.
    * @returns undefined once the prompt is queued, else why it was not.
    */
   readonly startShare: (sessionId: SessionId, request: ShareRequest) => Promise<string | undefined>
@@ -191,7 +192,7 @@ export function ExportShareButton({
   const [choice, setChoice] = useState<Choice>('explore')
   const [notes, setNotes] = useState('')
   const [newGame, setNewGame] = useState(false)
-  const [downloads, setDownloads] = useState<readonly WasdDesktopPlatform[]>(DESKTOP_PLATFORMS)
+  const [web, setWeb] = useState(false)
   const [platforms, setPlatforms] = useState<readonly ExportPlatform[]>(DEFAULT_EXPORT_PLATFORMS)
   const [sending, setSending] = useState(false)
   const [failure, setFailure] = useState<string>()
@@ -202,7 +203,7 @@ export function ExportShareButton({
     setOpen(true)
     setFailure(undefined)
     setNewGame(false)
-    setDownloads(DESKTOP_PLATFORMS)
+    setWeb(false)
     setChoice('explore')
     setLoaded({ state: 'loading' })
     void readProject(projectDir).then((result) => {
@@ -225,7 +226,7 @@ export function ExportShareButton({
     let refused: string | undefined
     if (sharing) {
       const target: ReleaseTarget = game === undefined ? 'linked' : newGame ? 'new' : sharedWith === undefined ? 'linked' : 'same'
-      refused = await startShare(sessionId, { visibility: choice === 'private' ? 'private' : 'public', notes: notes.trim(), target, desktop: downloads })
+      refused = await startShare(sessionId, { visibility: choice === 'private' ? 'private' : 'public', notes: notes.trim(), target, web })
     } else {
       refused = await startExport(sessionId, platforms)
     }
@@ -328,21 +329,29 @@ export function ExportShareButton({
                 <span id={`${id}-notes-hint`} className={css.hint}>{t('share.notesHint')}</span>
               </div>
               <fieldset className={css.field}>
-                <legend className={css.label}>{t('share.downloads')}</legend>
-                <div className={css.platforms}>
+                <legend className={css.label}>{t('share.platforms')}</legend>
+                <div className={css.platformList}>
                   {DESKTOP_PLATFORMS.map(platform => (
-                    <PlatformOption
-                      key={platform}
-                      platform={platform}
-                      id={`${id}-download-${platform}`}
-                      name={t(PLATFORM_LABELS[platform])}
-                      checked={downloads.includes(platform)}
-                      onChange={(on) => { setDownloads(current => toggled(DESKTOP_PLATFORMS, current, platform, on)) }}
-                      disabled={sending || notGodot}
-                    />
+                    <div key={platform} className={css.platform} data-included="">
+                      <IconCheckOutlineRegular size={16} className={css.included} />
+                      <PlatformLogo platform={platform} size={16} className={css.platformLogo} />
+                      <span className={css.platformText}>
+                        <span className={css.platformName}>{t(PLATFORM_LABELS[platform])}</span>
+                        <span className={css.hint}>{t('share.included')}</span>
+                      </span>
+                    </div>
                   ))}
+                  <PlatformOption
+                    platform="web"
+                    id={`${id}-web`}
+                    name={t('share.web')}
+                    hint={t('share.webHint')}
+                    checked={web}
+                    onChange={setWeb}
+                    disabled={sending || notGodot}
+                  />
                 </div>
-                <span className={css.hint}>{t('share.downloadsHint')}</span>
+                <span className={css.fieldNote}>{t('share.platformsHint')}</span>
               </fieldset>
               {game !== undefined && (
                 <div className={css.field}>

@@ -2,15 +2,16 @@
  * Remote contribution and registrations of WASD Engine Plugins' browser half: the Export / Share button after the agent
  * preset label of each Session header and in the New Session row of a blank Session, the Multiplayer button after
  * Export / Share and Add-ons in the header, the Play and Build switch in the sidebar's mode seat with the Play page as
- * the main panel {@link PLAY_PANEL} and the game library it shows, the first build tip beside the composer's model seat,
- * the Chat Definition that leaves the new game guidance after a game's first prompt out of the conversation, and,
- * where the Desktop Browser tabs can be driven, the window half of the agent's Browser. A Desktop window also
- * opens the confirmation pages the multiplayer tools ask for, and opens the game links the shell hands the app in the
- * Play page. The Export / Share button exists while the Peer may read the `wasdPlugins` Remote's project views, the
- * Multiplayer button while it may read its multiplayer views, the Play page and its switch while it may read the site
- * links, the agent's Browser while it may follow the Browser commands, and the link follower while it may follow the
- * links; LiveShare keeps all of them for the owner. The first build tip exists while the model seat, Agent Teams, and
- * the workspace file Remote do.
+ * the main panel {@link PLAY_PANEL} and the game library it shows, the first build tip beside the composer's model
+ * seat, the Chat Definition that leaves the new game guidance after a game's first prompt out of the conversation, and,
+ * where the Desktop Browser tabs can be driven, the window half of the agent's Browser. A Desktop window also opens the
+ * confirmation pages the multiplayer tools ask for, and opens the game links the shell hands the app in the Play page,
+ * where the Play button of a game's page installs the game when needed and starts it. The Export / Share button exists
+ * while the Peer may read the `wasdPlugins` Remote's project views, the Multiplayer button while it may read its
+ * multiplayer views, the Play page and its switch while it may read the site links, the agent's Browser while it may
+ * follow the Browser commands, and the link follower while it may follow the links; LiveShare keeps all of them for the
+ * owner. The first build tip exists while the model seat, Agent Teams, and the workspace file Remote do. A Desktop
+ * window opens on the Play page once, when it starts.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
@@ -43,7 +44,8 @@ import {
   ExportShareButton, type ExportPlatform, type ExportShareInjected, type ExportSharePlacement, type ReleaseTarget, type ShareRequest,
 } from './ExportShareButton.tsx'
 import { MultiplayerButton, type MultiplayerButtonInjected, type MultiplayerRequest } from './MultiplayerButton.tsx'
-import { createPlayNavigator, gamePage, PLAY_PANEL } from './play.ts'
+import { createPlayNavigator, gamePage, PLAY_PANEL, type GameLink, type PlayRequest } from './play.ts'
+import type { LaunchFailure } from './PlayLibrary.tsx'
 import { PlayBuildToggle, type PlayBuildToggleInjected } from './PlayBuildToggle.tsx'
 import { PlayPage, type PlayPageInjected } from './PlayPage.tsx'
 
@@ -74,15 +76,15 @@ const SHARE_PROMPTS = {
 } as const satisfies Record<ReleaseTarget, readonly [WasdPluginsUiKey, WasdPluginsUiKey]>
 
 /**
- * The `wasd_release_game` arguments a share asks for, as the prompt quotes them: the visibility, the desktop downloads
- * when there are any, and the game choice of a project that has a game.
+ * The `wasd_release_game` arguments a share asks for, as the prompt quotes them: the visibility, the Web build when the
+ * share adds one, and the game choice of a project that has a game. The release builds Windows and macOS every time.
  * @param request - the share.
  * @returns the arguments as one JSON object.
  */
 export function shareArguments(request: ShareRequest): string {
   return JSON.stringify({
     visibility: request.visibility,
-    ...request.desktop.length === 0 ? {} : { desktop: request.desktop },
+    ...request.web ? { web: true } : {},
     ...request.target === 'linked' ? {} : { new_game: request.target === 'new' },
   })
 }
@@ -104,7 +106,12 @@ export function exportCalls(platforms: readonly ExportPlatform[]): string {
   ].join('\n')
 }
 
-function registerUi(ctx: Context): void {
+/** Whether the window has yet to open on the Play page, as a Desktop window does once, when it starts. */
+interface PlayAtStart {
+  pending: boolean
+}
+
+function registerUi(ctx: Context, start: PlayAtStart): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'wasd-plugins: dictionaries')
   const t = ctx.locale.bind(NS)
   const remote = ctx.remote.wasdPlugins
@@ -204,6 +211,25 @@ function registerUi(ctx: Context): void {
       }
       const navigator = createPlayNavigator()
       const library = createSnapshotStore<WasdLibraryView | undefined>(undefined)
+      const playing = createSnapshotStore<PlayRequest | undefined>(undefined)
+      let playSeq = 0
+      // The latest Play request owns the status: an earlier one that settles later changes nothing.
+      const play = async (link: GameLink): Promise<void> => {
+        const seq = ++playSeq
+        playing.set({ slug: link.slug, state: 'starting' })
+        let failure: LaunchFailure | undefined
+        try {
+          const result = await remote.playGame(link.slug, link.version ?? 0)
+          if (!result.ok) failure = { message: result.error.message }
+          else if (!result.value.ok) {
+            const { message, refusal } = result.value
+            failure = { message, ...refusal === undefined ? {} : { refusal } }
+          }
+        } catch (error) {
+          failure = { message: (error as Error).message }
+        }
+        if (seq === playSeq) playing.set(failure === undefined ? undefined : { slug: link.slug, state: 'failed', failure })
+      }
       const outcome = async (call: Promise<RemoteResult<WasdLibraryOutcome>>): Promise<string | undefined> => {
         const result = await call
         if (!result.ok) return result.error.message
@@ -218,39 +244,49 @@ function registerUi(ctx: Context): void {
           build: () => { inner.layout.selectPanel(null) },
         }),
       }, PlayBuildToggle))
-      yield ctx.slots.inject('main', () => ctx.slots.register({
-        name: 'main',
-        key: PLAY_PANEL,
-        locale: NS,
-        inject: (): PlayPageInjected => ({
-          hooks: { navigation: navigator.store, library },
-          watchLibrary,
-          explore,
-          desktop: desktop.browser,
-          remember: (url) => { navigator.remember(url) },
-          last: () => navigator.last(),
-          signIn: async (next) => {
-            const result = await remote.siteSignInLink(next)
-            if (result.ok) return result.value ?? undefined
-            ctx.logger.warn(`wasd-plugins: the Play page could not sign in to the site: ${result.error.message}`)
-            return undefined
-          },
-          openExternal: (url) => { window.open(url, '_blank', 'noopener,noreferrer') },
-          install: (slug, version) => outcome(remote.installGame(slug, version)),
-          launch: async (id, anyway) => {
-            const result = await remote.launchGame(id, anyway)
-            if (!result.ok) return { message: result.error.message }
-            if (result.value.ok) return undefined
-            return { message: result.value.message, ...result.value.refusal === undefined ? {} : { refusal: result.value.refusal } }
-          },
-          remove: id => outcome(remote.removeGame(id)),
-          dismiss: (slug) => {
-            void remote.dismissLibraryTask(slug).then((result) => {
-              if (!result.ok) ctx.logger.warn(`wasd-plugins: a failed download could not be dismissed: ${result.error.message}`)
-            })
-          },
-        }),
-      }, PlayPage))
+      yield ctx.slots.inject('main', function* () {
+        yield ctx.slots.register({
+          name: 'main',
+          key: PLAY_PANEL,
+          locale: NS,
+          inject: (): PlayPageInjected => ({
+            hooks: { navigation: navigator.store, library, playing },
+            dismissPlay: () => {
+              if (playing.getSnapshot()?.state === 'failed') playing.set(undefined)
+            },
+            watchLibrary,
+            explore,
+            desktop: desktop.browser,
+            remember: (url) => { navigator.remember(url) },
+            last: () => navigator.last(),
+            signIn: async (next) => {
+              const result = await remote.siteSignInLink(next)
+              if (result.ok) return result.value ?? undefined
+              ctx.logger.warn(`wasd-plugins: the Play page could not sign in to the site: ${result.error.message}`)
+              return undefined
+            },
+            openExternal: (url) => { window.open(url, '_blank', 'noopener,noreferrer') },
+            install: (slug, version) => outcome(remote.installGame(slug, version)),
+            launch: async (id, anyway) => {
+              const result = await remote.launchGame(id, anyway)
+              if (!result.ok) return { message: result.error.message }
+              if (result.value.ok) return undefined
+              return { message: result.value.message, ...result.value.refusal === undefined ? {} : { refusal: result.value.refusal } }
+            },
+            remove: id => outcome(remote.removeGame(id)),
+            dismiss: (slug) => {
+              void remote.dismissLibraryTask(slug).then((result) => {
+                if (!result.ok) ctx.logger.warn(`wasd-plugins: a failed download could not be dismissed: ${result.error.message}`)
+              })
+            },
+          }),
+        }, PlayPage)
+        // A navigation already under way, such as the restoration of the last Session, finishes behind the page.
+        if (start.pending) {
+          start.pending = false
+          inner.layout.selectPanel(PLAY_PANEL, { supersede: false })
+        }
+      })
       // The library streams only while a Play page shows it.
       let following: { count: number; readonly stop: () => void } | undefined
       const watchLibrary = (): (() => void) => {
@@ -284,14 +320,20 @@ function registerUi(ctx: Context): void {
         following?.stop()
         following = undefined
       }
-      // Only the Desktop shell hands the app game links: the site's Install buttons and pages opened at a game. Only the
-      // Install button of the site in the Play page installs; the follower opens every other link's page.
+      // Only the Desktop shell hands the app game links: the site's Install and Play buttons and pages opened at a game.
+      // Only the Install and Play buttons of the site in the Play page install or start a game; the follower opens every
+      // other link's page.
       if (desktop.links !== undefined) {
         yield followGameLinks({
           links: desktop.links,
           site: async () => new URL(await explore()).origin,
           open: async (link) => {
             inner.layout.selectPanel(PLAY_PANEL)
+            if (link.play) {
+              // The Play page shows the game's page already. The start runs on, so later links wait for none of it.
+              void play(link)
+              return undefined
+            }
             navigator.go(gamePage(new URL(await explore()).origin, link))
             if (!link.install) return undefined
             return await outcome(remote.installGame(link.slug, link.version ?? 0))
@@ -368,7 +410,9 @@ function registerUi(ctx: Context): void {
  */
 export async function mountWasdPlugins(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const unmountRemote = await ctx.remote.$mount(contribution)
-  const ui = ctx.inject(['remote.wasdPlugins', ...inject.slice(1)], registerUi)
+  // Once for the plugin's lifetime: the page that registers again, after a service or access returns, leaves the panel alone.
+  const start: PlayAtStart = { pending: desktopBridges().links !== undefined }
+  const ui = ctx.inject(['remote.wasdPlugins', ...inject.slice(1)], (scope) => { registerUi(scope, start) })
   try {
     await ui
   } catch (error) {

@@ -1,19 +1,23 @@
 /**
  * The Play page, the main panel the sidebar's Play switch shows: the WASD Engine site's games inside the app, under a
- * toolbar with Back, Forward, Reload, Explore, and Open in browser, beside the game library of the games installed on
- * this computer, where choosing a game shows its page. In the Desktop app the site shows in a sandboxed `<webview>`
- * guest of the Desktop Browser's kind (the shell admits it through `dshDesktop.browser`), whose user agent carries
- * {@link IN_APP_AGENT}, so the site shows its in-app presentation; a link the site opens in a new window opens there
- * when it is on the site and in the system browser otherwise, and the shell hands the app the `wasdengine://` game
- * links the site's Install buttons write. A browser cannot frame the site, so the Web UI offers to open Explore in a
- * new tab instead. The page starts at the address it showed last, the Explore page the first time, and goes wherever
- * the navigator sends it. While the app is signed in, its first page opens through a one-time sign-in link the Host
- * asks the site for, so the site shows the app's account.
+ * toolbar with Back, Forward, Reload, Explore, Open in browser, and Installed games, which opens the game library of
+ * the games installed on this computer beside the site, where choosing a game shows its page. The library starts
+ * closed, so the site's games take the page; the toolbar's Installed games counts the downloads in progress. In the
+ * Desktop app the site shows in a sandboxed `<webview>` guest of the Desktop Browser's kind (the shell admits it
+ * through `dshDesktop.browser`), whose user agent carries {@link IN_APP_AGENT}, so the site shows its in-app
+ * presentation; a link the site opens in a new window opens there when it is on the site and in the system browser
+ * otherwise, and the shell hands the app the `wasdengine://` game links the site's Install and Play buttons write. While
+ * a game page's Play installs and starts its game, a status row under the toolbar shows the download and then why the
+ * game did not start, if it did not. A browser cannot frame the site, so the Web UI offers to open Explore in a new tab
+ * instead. The page starts at the address it showed last, the Explore page the first time, and goes wherever the
+ * navigator sends it. While the app is signed in, its first page opens through a one-time sign-in link the Host asks
+ * the site for, so the site shows the app's account.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconGlobeOutlineRegular, IconLayersOutlineRegular,
-  IconRefreshOutlineRegular, IconRightUpOutlineRegular, Tooltip,
+  Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular, IconGlobeOutlineRegular,
+  IconLayersOutlineRegular, IconLoadingOutlineRegular, IconRefreshOutlineRegular, IconRightUpOutlineRegular,
+  IconWarningOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DesktopBrowserBridge, DesktopBrowserLeaseId } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -21,7 +25,7 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { WasdLibraryView, WasdPlayStorage } from '../types.ts'
 import type { NS } from './locales.ts'
-import { gamePage, IN_APP_AGENT, type PlayNavigation } from './play.ts'
+import { gamePage, IN_APP_AGENT, type PlayNavigation, type PlayRequest } from './play.ts'
 import { PlayLibrary, type PlayLibraryActions } from './PlayLibrary.tsx'
 import css from './PlayPage.module.css'
 
@@ -51,7 +55,11 @@ export interface PlayPageInjected extends PlayLibraryActions {
     readonly navigation: ObservableSnapshot<PlayNavigation | undefined>
     /** The game library, once the Host answered. */
     readonly library: ObservableSnapshot<WasdLibraryView | undefined>
+    /** The Play request of a game page's Play button, while it runs and once it failed. */
+    readonly playing: ObservableSnapshot<PlayRequest | undefined>
   }
+  /** Forget a failed Play request. */
+  readonly dismissPlay: () => void
   /** Follow the game library while the page shows it. @returns the function that stops following. */
   readonly watchLibrary: () => () => void
   /** @returns the site's Explore page. */
@@ -119,18 +127,80 @@ function atPath(url: string, path: string | undefined): boolean {
 }
 
 /**
+ * The status row of a Play request: the download or start while it runs, why the game did not start once it failed.
+ * @param props.request - the request.
+ * @param props.library - the library, for the game's title, download, and platform.
+ * @param props.t - the page's translator.
+ * @param props.dismiss - forgets a failed request.
+ * @param props.showLibrary - opens the game library; absent while it is open.
+ * @returns the row.
+ */
+function PlayStatus({ request, library, t, dismiss, showLibrary }: {
+  readonly request: PlayRequest
+  readonly library: WasdLibraryView | undefined
+  readonly t: PlayPageProps['t']
+  readonly dismiss: () => void
+  readonly showLibrary: (() => void) | undefined
+}) {
+  const task = library?.tasks.find(item => item.slug === request.slug)
+  const game = library?.games.find(item => item.slug === request.slug)
+  // A download is named by its address until the site answers.
+  const title = task !== undefined && task.title !== '' && task.title !== task.slug ? task.title : game?.title ?? request.slug
+  if (request.state === 'starting') {
+    let text = t('play.starting', { title })
+    if (task?.state === 'installing') text = t('play.installing', { title })
+    else if (task?.state === 'downloading' && task.totalBytes > 0) {
+      text = t('play.downloading', { title, percent: Math.min(100, Math.floor(task.receivedBytes / task.totalBytes * 100)) })
+    }
+    return (
+      <div className={css.status} role="status">
+        <IconLoadingOutlineRegular size={14} className={css.spinner} />
+        <span className={css.statusText}>{text}</span>
+      </div>
+    )
+  }
+  const refusal = request.failure?.refusal
+  const online = game?.multiplayer !== undefined
+  const platform = game === undefined ? undefined : t(game.platform === 'macos' ? 'library.platform.macos' : 'library.platform.windows')
+  // A refusal is worded in the player's language; any other failure shows the Host's message.
+  let message = request.failure?.message ?? ''
+  if (refusal?.reason === 'taken_down') message = t('library.takenDown')
+  else if (refusal?.reason === 'removed') message = t(online ? 'library.removedOnline' : 'library.removed')
+  else if (refusal?.reason === 'unavailable' && platform !== undefined) {
+    message = t(online ? 'library.unavailableOnline' : 'library.unavailable', { version: refusal.version, platform })
+  }
+  return (
+    <div className={css.status} data-state="failed" role="alert">
+      <IconWarningOutlineRegular size={14} className={css.statusIcon} />
+      <span className={css.statusText}>{t('play.failed', { title, message })}</span>
+      {showLibrary !== undefined && <Button variant="outline" size="sm" onClick={showLibrary}>{t('play.showLibrary')}</Button>}
+      <Tooltip label={t('library.dismiss')} delayMs={500}>
+        <button type="button" className={css.toolButton} aria-label={t('library.dismiss')} onClick={dismiss}>
+          <IconCloseOutlineRegular size={14} />
+        </button>
+      </Tooltip>
+    </div>
+  )
+}
+
+/**
  * Render the Play page.
  * @param props - composed slot props.
  * @returns the page.
  */
 export function PlayPage(props: PlayPageProps) {
-  const { t, useNavigation, useLibrary, watchLibrary, explore: readExplore, desktop, remember, last, openExternal, signIn } = props
+  const {
+    t, useNavigation, useLibrary, usePlaying, watchLibrary, explore: readExplore, desktop, remember, last, openExternal, signIn,
+    dismissPlay,
+  } = props
   const navigation = useNavigation(request => request)
   const library = useLibrary(view => view)
+  const playing = usePlaying(request => request)
   const [explore, setExplore] = useState<string>()
   const [failure, setFailure] = useState<string>()
   const [guest, setGuest] = useState<GuestState>(NO_GUEST)
-  const [libraryOpen, setLibraryOpen] = useState(true)
+  // The site's games take the page; the library opens from the toolbar.
+  const [libraryOpen, setLibraryOpen] = useState(false)
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<PlayWebview | undefined>(undefined)
   const ready = useRef(false)
@@ -239,7 +309,7 @@ export function PlayPage(props: PlayPageProps) {
   }
   const external = guest.url.startsWith('http') && !atPath(guest.url, signInPath.current) ? guest.url : explore
   const openPage = (slug: string): void => {
-    if (explore !== undefined) go(gamePage(new URL(explore).origin, { slug, install: false }))
+    if (explore !== undefined) go(gamePage(new URL(explore).origin, { slug }))
   }
 
   if (desktop === undefined) {
@@ -286,6 +356,15 @@ export function PlayPage(props: PlayPageProps) {
           </button>
         </Tooltip>
       </div>
+      {playing !== undefined && (
+        <PlayStatus
+          request={playing}
+          library={library}
+          t={t}
+          dismiss={dismissPlay}
+          showLibrary={libraryOpen ? undefined : () => { setLibraryOpen(true) }}
+        />
+      )}
       <div className={css.body}>
         <div ref={host} className={css.view} aria-busy={explore === undefined}>
           {failure !== undefined && <p className={css.warning} role="alert">{t('play.loadFailed', { message: failure })}</p>}

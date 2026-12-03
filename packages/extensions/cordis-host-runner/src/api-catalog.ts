@@ -5760,6 +5760,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'whether the install started, or why not.',
       },
       {
+        signature: '@Remote async playGame(slug: string, version: number, signal: AbortSignal): Promise<WasdLibraryOutcome>',
+        description: 'Play a game from its page: install the build the site offers this computer unless it is installed already, then start the game as launchGame does; when the install fails, an installed copy starts instead.',
+        parameters: [{ name: 'slug', description: 'the game\'s address on the site, `/games/<slug>`.' }, { name: 'version', description: 'an earlier version of a single-player game; 0 plays the latest.' }, { name: 'signal', description: 'stops waiting; an install the call began goes on.' }],
+        returns: 'once the game started, or why it did not, with the refusal when the library refused to start it.',
+      },
+      {
         signature: '@Remote async launchGame(id: string, anyway: boolean, signal: AbortSignal): Promise<WasdLibraryOutcome>',
         description: 'Start an installed game once the site still offers it; an online game first installs its newer version and signs in as the app\'s account. A game WASD Engine took down never starts, and one its creator removed starts only with `anyway`.',
         parameters: [{ name: 'id', description: 'the game\'s id.' }, { name: 'anyway', description: 'the player confirmed Play anyway for a game its creator removed, which then starts without online play.' }, { name: 'signal', description: 'stops waiting; an update the start began goes on.' }],
