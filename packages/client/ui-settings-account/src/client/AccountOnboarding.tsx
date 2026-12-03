@@ -13,7 +13,8 @@ export function AccountOnboarding({
   const colorScheme = useTheme(snapshot => snapshot.active.colorScheme)
   useEffect(() => { setOnboarding(true); return () => { setOnboarding(false) } }, [setOnboarding])
   useEffect(() => { if (account.view?.status === 'credential-stored') complete() }, [account.view?.status, complete])
-  if (!account.view || account.view.status === 'credential-stored') return null
+  // WASD Engine: the Desktop introduction ends with its own sign-in, so this dialog waits until it is gone.
+  if (!account.view || account.view.status === 'credential-stored' || account.desktopOnboardingVisible === true) return null
   return <SignInDialog account={account} colorScheme={colorScheme} start={start} cancel={cancel} t={t}
     close={() => { showLogin(false); complete() }}
     useApiKey={apiKeyEntry === false ? undefined : () => { showLogin(false); useApiKey() }}

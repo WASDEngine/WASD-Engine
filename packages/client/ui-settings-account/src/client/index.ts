@@ -27,7 +27,7 @@ import { accountClientMetadata } from './client-metadata.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type AccountKey } from './locales.ts'
 import { brandAccountDictionaries, type WasdengineAccountKey } from './wasdengine-copy.ts'
 import {
-  AGENTS_STEP_SLOT, WasdengineDesktopOnboardingEntry, type WasdengineDesktopOnboardingInjected,
+  AGENT_LOGOS_SLOT, AGENTS_STEP_SLOT, WasdengineDesktopOnboardingEntry, type WasdengineDesktopOnboardingInjected,
 } from './wasdengine-onboarding-agents.tsx'
 import { AccountQuotaNotice, type AccountQuotaNoticeInjected } from './AccountQuotaNotice.tsx'
 import { DESKTOP_ONBOARDING_NAMESPACE, type OnboardingSettings } from '../onboarding-settings.ts'
@@ -40,6 +40,10 @@ export type { AccountMenuProps } from './AccountMenu.tsx'
 export type { AccountSnapshot } from './AccountSection.tsx'
 export type { AccountKey } from './locales.ts'
 export type { OnboardingAgentsClassNames, OnboardingAgentsOwner } from './wasdengine-onboarding-agents.tsx'
+export type { OnboardingWelcomeArtOwner } from './wasdengine-onboarding-welcome-art.tsx'
+// WASD Engine: other plugins read and change the introduction's workflow choice through the form of this plugin's Loader
+// entry, `ui-settings-account`.
+export type { OnboardingSettings, OnboardingWorkflow } from '../onboarding-settings.ts'
 export type { AccountUi, AccountUiState, AccountNotificationsOwnerProps } from './account-ui.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -300,11 +304,19 @@ export function apply(ctx: Context): void {
     }, 'account: desktop credential readiness')
     ctx.slots.inject('shell.overlay', () => ctx.slots.register({
       name: 'shell.overlay', id: 'desktop-onboarding', locale: 'settings.account',
-      // WASD Engine: another plugin's last step of the introduction, which the flow shows while one occupies the slot.
-      children: { 'settings.account.onboarding.agents': { kind: 'single', scope: 'root' } },
+      // WASD Engine: another plugin's setup of another agent, which the flow shows while one occupies the slot, the
+      // agents' logos on the With another agent card, and the welcome step's art; a signed-out user signs in at the end
+      // of the introduction.
+      children: {
+        'settings.account.onboarding.agents': { kind: 'single', scope: 'root' },
+        'settings.account.onboarding.agent-logos': { kind: 'single', scope: 'root' },
+        'settings.account.onboarding.welcome-art': { kind: 'single', scope: 'root' },
+      },
       inject: (): WasdengineDesktopOnboardingInjected => ({
         hooks: { account: operations.hooks.account, onboarding: controller.state },
         agentsStep: () => ctx.slots.entries(AGENTS_STEP_SLOT).length > 0,
+        agentLogos: () => ctx.slots.entries(AGENT_LOGOS_SLOT).length > 0,
+        start: operations.start, cancel: operations.cancel, showLogin: operations.showLogin,
         setVisible: (visible: boolean) => {
           if (snapshot.desktopOnboardingVisible !== visible) publish({ ...snapshot, desktopOnboardingVisible: visible })
         },

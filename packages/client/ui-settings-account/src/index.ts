@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-settings'
 import { type ContactConfig, ContactConfigFields, CONTACT_CONFIG_GLOBAL } from './contact-config.ts'
 import z from '@deepseek-ai/schemastery'
-import { OnboardingSettingsFields, type OnboardingStep, type OnboardingPurpose, type OnboardingProcess } from './onboarding-settings.ts'
+import { OnboardingSettingsFields, type OnboardingStep, type OnboardingPurpose, type OnboardingProcess, type OnboardingWorkflow } from './onboarding-settings.ts'
 /** Public contact options and live device-local onboarding progress. */
 export interface Config extends ContactConfig {
   /** Onboarding progress format version. */
@@ -15,6 +15,8 @@ export interface Config extends ContactConfig {
   purpose?: Volatile<OnboardingPurpose | null | undefined>
   /** Selected transcript detail. */
   process?: Volatile<OnboardingProcess | null | undefined>
+  /** WASD Engine: how the user works with WASD Engine, on its own or through another agent. */
+  workflow?: Volatile<OnboardingWorkflow | null | undefined>
   /** Completion reason, absent until completion. */
   completion?: Volatile<'completed' | 'skipped' | 'api-key' | null | undefined>
   /** Selected usage detail. */
@@ -34,6 +36,7 @@ export const Config = z.object({
   step: OnboardingSettingsFields.step.volatile(),
   purpose: OnboardingSettingsFields.purpose.volatile(),
   process: OnboardingSettingsFields.process.volatile(),
+  workflow: OnboardingSettingsFields.workflow.volatile(),
   completion: OnboardingSettingsFields.completion.volatile(),
   usage: OnboardingSettingsFields.usage.volatile(),
   developerTools: OnboardingSettingsFields.developerTools.volatile(),

@@ -1,6 +1,7 @@
 /* Create devlog button beside Export / Share, in the same WASD Engine purple: a compact control in the Session header,
-   and a control of the New Session row's 28px height. Its dialog lists the devlog's entries as rows, each with a
-   strip of clip previews, then the video's format and the notes; the list scrolls inside the window. */
+   and a 28px control in the New Session row and among a project's actions in the projects view. Its dialog lists the
+   devlog's entries as rows, each with a strip of clip previews, then the video's format and the notes; the list scrolls
+   inside the window. In the projects view its last button shows the prompt for the other agent instead. */
 
 .trigger {
   display: inline-flex;
@@ -22,7 +23,8 @@
   cursor: pointer;
 }
 
-.trigger[data-placement='newSession'] {
+.trigger[data-placement='newSession'],
+.trigger[data-placement='project'] {
   height: 28px;
   margin-right: 6px;
   margin-left: 0;
@@ -30,6 +32,11 @@
   border-radius: var(--dsw-radius-sm);
   font-size: 13px;
   line-height: 28px;
+}
+
+/* Among a project's actions in the projects view, whose row spaces its buttons. */
+.trigger[data-placement='project'] {
+  margin-right: 0;
 }
 
 @media (hover: hover) {
@@ -333,6 +340,13 @@
 .notes:focus-visible {
   outline: 2px solid #8e63ff;
   outline-offset: 0;
+}
+
+/* The prompt for the agent that builds the game, read-only and tall enough for its steps. */
+.prompt {
+  min-height: 240px;
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .status {

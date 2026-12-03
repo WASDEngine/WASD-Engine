@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/wasd-plugins/README.md
 /:
-  en: 2210fee418003d5b
-  zh: a54800d6cb99a50e
+  en: d1b35645794d3a24
+  zh: aa3e669fef32128e
 /deepseek-ai-dsh-wasd-plugins:
   en: cb5ec703da430be8
   zh: d206a2431aaa3c7e
 /deepseek-ai-dsh-wasd-plugins/summary:
-  en: 7586d4de2859724f
-  zh: 340a25a53a732273
+  en: 40efd421e13125aa
+  zh: ccea5a5d0003210f
 /deepseek-ai-dsh-wasd-plugins/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -27,8 +27,8 @@
   en: 49a186cc5a5c07c4
   zh: 9825c45c02dfc8ab
 /deepseek-ai-dsh-wasd-plugins/use-this-package/the-export-share-and-multiplayer-buttons:
-  en: 69c5e53e69718826
-  zh: 03bd1c9bbfbd2a3c
+  en: e7303996d51391d4
+  zh: e3d32c5366046bff
 /deepseek-ai-dsh-wasd-plugins/use-this-package/the-play-page-and-the-game-library:
   en: 651b8f3440d654bd
   zh: 447abc79cdb28423
@@ -135,11 +135,11 @@
   en: 43e4e62288bc3cfc
   zh: cd166a9550050f24
 /deepseek-ai-dsh-wasd-plugins/model-experience/the-export-share-prompts/what-the-model-sees:
-  en: 89d6d2dd6e82caf1
-  zh: e54c116785328f96
+  en: fa10d1608987d7ad
+  zh: e6afe7c9b53d6410
 /deepseek-ai-dsh-wasd-plugins/model-experience/the-export-share-prompts/token-effect:
-  en: c63c21d53f1d8a48
-  zh: 0891c5f38c3cb2ba
+  en: 2e00ee7554577e37
+  zh: f7ebabb02d1f89bf
 /deepseek-ai-dsh-wasd-plugins/model-experience/the-export-share-prompts/kv-cache-effect:
   en: 8007e4a49e9bbf1a
   zh: a6884bc6a71f6ba3

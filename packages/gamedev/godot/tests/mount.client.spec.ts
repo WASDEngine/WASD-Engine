@@ -3,7 +3,7 @@
  * Godot browser plugin registration: the Remote mount, the Game tab type and
  * seats, the tool cards, per-Session game state, the stop of the game when its
  * tab closes, the Desktop shell's game layers, the Game tab opening for Agent
- * runs, the keyboard capture, and unload.
+ * runs, Playtest in the projects view, the keyboard capture, and unload.
  */
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { Context, Service, type Fiber } from '@deepseek-ai/cordis'
 import { RemoteStream, RemoteStreamCarrierError, type RemoteStreamOptions } from '@deepseek-ai/dsh-api-gateway/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
+import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -27,6 +28,7 @@ import { GodotToolCard } from '../src/client/cards.tsx'
 import { GameTab, GameTabTitle, type GameTabInjected } from '../src/client/GameTab.tsx'
 import { en, NS, zh } from '../src/client/locales.ts'
 import { inject, mountGame, TAB_ID, TAB_KIND } from '../src/client/mount.ts'
+import { PlaytestAction, type PlaytestInjected } from '../src/client/PlaytestAction.tsx'
 import { feed, READY, run, snapshot, type FedHandle } from './client-fixtures.client.ts'
 
 const REMOTE: TypertRemoteContribution = { package: '@deepseek-ai/dsh-godot', descriptors: [] }
@@ -114,6 +116,7 @@ async function base() {
   const sidebarRight = {
     mounted,
     openTabIn: vi.fn(),
+    tabsIn: vi.fn((_sessionId: SessionId): readonly TabRecord[] => []),
     registerCloseHandler: (kind: string, handler: SidebarRightCloseHandler) => {
       closeHandlers.set(kind, handler)
       return () => { closeHandlers.delete(kind) }
@@ -147,6 +150,7 @@ async function base() {
       'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
       'sidebar.right.pane.tab.title': { kind: 'keyed', scope: 'session' },
       'tool.call.toolview': { kind: 'keyed', scope: 'session' },
+      'game-mcp.projects.actions': { kind: 'list', scope: 'root' },
     },
   } as never, () => null)
   return { ctx, unmount, streams, logical, godot, kinds, mounted, sidebarRight, closeHandlers, scopes, shortcuts, handlers }
@@ -209,6 +213,7 @@ describe('mountGame registration', () => {
     expect(f.ctx.slots.entries('sidebar.right.pane.tab')).toEqual([])
     expect(f.ctx.slots.entries('sidebar.right.pane.tab.title')).toEqual([])
     expect(f.ctx.slots.entries('tool.call.toolview')).toEqual([])
+    expect(f.ctx.slots.entries('game-mcp.projects.actions')).toEqual([])
     expect(f.ctx.locale.bind(NS)('tab.title')).toBe('tab.title')
     for (const { stream } of f.streams) expect(stream.signal.aborted).toBe(true)
     expect(f.logical.every(stream => stream.signal.aborted)).toBe(true)
@@ -516,6 +521,74 @@ describe('Game tab opening for Agent runs', () => {
     expect(f.sidebarRight.openTabIn).toHaveBeenCalledOnce()
     f.streamsOf(S1)[1]!.push({ type: 'run', run: run('r2', { startedBy: 'agent', phase: 'starting' }) })
     await vi.waitFor(() => { expect(f.sidebarRight.openTabIn).toHaveBeenCalledTimes(2) })
+    await f.fiber.dispose()
+  })
+})
+
+describe('Playtest in the projects view', () => {
+  const PROJECT = brandString<WorkspaceId>('workspace-asteroids')
+  const GAME_TAB: TabRecord = { id: brandString<TabId>('tab1'), kind: TAB_KIND, contentId: 'sidebar://godot', title: 'Game' }
+
+  /**
+   * The window's Workspace navigation, which shows the Session a project resolves to, and a right column that takes a
+   * Session's Game tab once it shows the Session.
+   * @param f - the mounted plugin.
+   * @param sessionId - the Session the project resolves to.
+   * @returns the navigation.
+   */
+  function navigation(f: Awaited<ReturnType<typeof fixture>>, sessionId: SessionId) {
+    const workspace = {
+      connectWorkspace: vi.fn(async (_workspaceId: WorkspaceId) => sessionId),
+      openSession: vi.fn((target: SessionId) => { f.mounted.set(target) }),
+    }
+    f.ctx.provide('uiWorkspace', workspace)
+    const opened = new Set<SessionId>()
+    f.sidebarRight.openTabIn.mockImplementation((target: SessionId, kind: string) => {
+      if (kind === TAB_KIND && f.mounted.getSnapshot() === target) opened.add(target)
+    })
+    f.sidebarRight.tabsIn.mockImplementation((target: SessionId) => opened.has(target) ? [GAME_TAB] : [])
+    return workspace
+  }
+
+  function playtestFace(f: Awaited<ReturnType<typeof fixture>>): PlaytestInjected {
+    const factory = f.ctx.slots.entries('game-mcp.projects.actions')[0]?.inject
+    assert(typeof factory === 'function')
+    const value: unknown = factory(undefined as never)
+    assert(typeof value === 'object' && value !== null && 'playtest' in value && typeof value.playtest === 'function')
+    return value as PlaytestInjected
+  }
+
+  it('adds Playtest first among each project\'s actions', async () => {
+    const f = await fixture()
+    expect(f.ctx.slots.entries('game-mcp.projects.actions').map(entry => [entry.options.id, entry.options.order, entry.component, entry.locale]))
+      .toEqual([['godot.playtest', 0, PlaytestAction, NS]])
+    await f.fiber.dispose()
+  })
+
+  it('shows the project\'s Session with its Game tab and starts its game once its state arrives', async () => {
+    const f = await fixture()
+    const workspace = navigation(f, S1)
+    const result = playtestFace(f).playtest(PROJECT)
+    await vi.waitFor(() => { expect(f.streamsOf(S1)).toHaveLength(1) })
+    expect(workspace.connectWorkspace).toHaveBeenCalledExactlyOnceWith(PROJECT)
+    expect(workspace.openSession).toHaveBeenCalledExactlyOnceWith(S1)
+    expect(f.sidebarRight.openTabIn).toHaveBeenCalledWith(S1, TAB_KIND)
+    expect(f.godot.run).not.toHaveBeenCalled()
+    f.streamsOf(S1)[0]!.push(snapshot(null))
+    await expect(result).resolves.toBeUndefined()
+    expect(f.godot.run).toHaveBeenCalledExactlyOnceWith(S1, {})
+    await f.fiber.dispose()
+  })
+
+  it('leaves a Session the window does not retain alone, and fails without Workspace navigation', async () => {
+    const f = await fixture()
+    await expect(playtestFace(f).playtest(PROJECT)).rejects.toThrow('the window has no Workspace navigation')
+    expect(f.sidebarRight.openTabIn).not.toHaveBeenCalled()
+    navigation(f, GONE)
+    await expect(playtestFace(f).playtest(PROJECT)).resolves.toBeUndefined()
+    expect(f.sidebarRight.openTabIn).toHaveBeenCalledExactlyOnceWith(GONE, TAB_KIND)
+    expect(f.godot.follow).not.toHaveBeenCalled()
+    expect(f.godot.run).not.toHaveBeenCalled()
     await f.fiber.dispose()
   })
 })

@@ -1,5 +1,5 @@
 ---
-description: "Browser half of WASD Engine's MCP server, for maintainers changing Set up with another agent, the Desktop introduction's last step and the Other agents section of Settings, with its agents' logos, setup prompt, and connection state, or how the window opens the Session whose game a connected agent starts."
+description: "Browser half of WASD Engine's MCP server, for maintainers changing Set up with another agent, the Desktop introduction's setup step with the logos on its With another agent card and the Other agents section of Settings, with its agents' logos, setup prompt, connection state, and the choice of how the user builds games; the projects view that replaces the conversation while the user builds games with another agent, with the slot that holds each project's actions; or how the window opens the Session whose game a connected agent starts."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Set up Claude Code, Codex, or another agent on this computer to use WASD Engine's game tools. After sign-in, Set up with another agent is the last step of the Desktop introduction, and Settings keeps it as Other agents: the logos of the AI agents that connect, the prompt to paste into the agent, and whether an agent connected. When a connected agent starts its game, the window opens the agent's Session, so the game plays here. The Host half, [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md), serves the tools to signed-in users and writes the prompt.
+Let Claude Code, Codex, or another agent on this computer use WASD Engine's game tools. The Desktop introduction asks how the user builds games; With another agent, whose card shows the agents' logos, leads to the prompt to paste into the agent, and a signed-out user then signs in. Settings keeps the setup as Other agents. With that choice, the main column lists the game projects instead of the conversation, with Playtest and agent prompts. When a connected agent starts its game, the window opens its Session. The Host half, [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md), serves the tools and writes the prompt.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Set up Claude Code, Codex, or another agent on this computer to use WASD Engine'
 <a id="use-this-package"></a>
 ## Use this package
 
-Sign in to WASD Engine. In the Desktop app, the introduction that follows sign-in ends with **Set up with another agent**; later, open **Settings → Other agents**. Copy the prompt, paste it into the other agent, and follow what the agent asks, such as restarting it.
+In the Desktop app, the introduction asks **How will you build your games?**, and **With another agent** leads to **Set up with another agent**; a signed-out user signs in to WASD Engine after it. Later, open **Settings → Other agents** to change the choice or see the setup. Copy the prompt, paste it into the other agent, and follow what the agent asks, such as restarting it.
 
 ### Default composition
 
@@ -36,13 +36,30 @@ The fork patch file [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdeng
   name: '@deepseek-ai/dsh-client-ui-game-mcp'
 ```
 
-The row takes no configuration, and its Host half does nothing: the row exists so that the Host serves the browser half. The browser half mounts the `gameMcp` Remote of `@deepseek-ai/dsh-game-mcp` itself, fills the introduction's `settings.account.onboarding.agents` step of [`ui-settings-account`](../../client/ui-settings-account/README.md), adds the `other-agents` section to Settings, and opens Sessions through `uiWorkspace`. A profile patch entry `- id: ui-game-mcp` with `disabled: true` removes the step, the section, and the window's opening of Sessions, and leaves the server running.
+The row takes no configuration, and its Host half does nothing: the row exists so that the Host serves the browser half. The browser half mounts the `gameMcp` Remote of `@deepseek-ai/dsh-game-mcp` itself, fills the introduction's `settings.account.onboarding.agents` step and `settings.account.onboarding.agent-logos` row of [`ui-settings-account`](../../client/ui-settings-account/README.md), which then asks how the user builds games, adds the `other-agents` section to Settings, shows the projects view in the main column while the choice is With another agent, and opens Sessions through `uiWorkspace`. A profile patch entry `- id: ui-game-mcp` with `disabled: true` removes the step, the logos, the choice, the section, the projects view, and the window's opening of Sessions, and leaves the server running.
 
 ### The setup
 
 The step and the section show the same setup: the logos of ChatGPT, Claude, Gemini, Grok, MiniMax, DeepSeek, Kimi, and GLM on white tiles, in the website's order, the setup prompt, a Copy prompt button, and the server's state: starting, waiting for an agent, the name of the agent that connected, the reason the server does not run, or a lost connection to the Host. When the host refuses the clipboard, as an embedded browser does, the button selects the prompt so the user can copy it with the keyboard. The step takes the introduction's heading and classes, and its Continue finishes the introduction whether or not an agent connected; the introduction's Back returns to the choice before it.
 
+Below the setup, the section shows the choice as two options, WASD Engine on its own and With another agent. The choice is the `workflow` field of the introduction's progress in the `ui-settings-account` settings namespace, so it belongs to the installation; a failed save says so and keeps the saved choice.
+
 The step and the section exist only while the Peer may call `gameMcp/watch`, which LiveShare keeps for the owner. They read the server's view through `gameMcp.watch` while they show and reopen the stream after a break, waiting 1 second at first and up to 30 seconds. Each logo file in `src/client/assets/` names its trademark owner and source.
+
+<a id="the-projects-view"></a>
+### The projects view
+
+While the choice is With another agent, the main column shows **Game projects** in place of the conversation: every game project WASD Engine knows, with its folder, most recently active first by the latest change to the project or to one of its Sessions, and the project whose Session the window shows marked as current. The setup prompt sits behind **Connect another agent**, open until an agent connects; while no project exists, the view shows the prompt and asks the user to have the agent make a game. The conversation stays registered under the view and shows again when the choice changes back, and the right column keeps its Session, so the Game tab of a playtested game stays open.
+
+Each project's row holds the `game-mcp.projects.actions` list slot, which the view declares in root scope only while it shows. Its owner is `{ workspaceId, projectDir, title }`, and its entries render in `order`. The shipped plugins fill it:
+
+| Order | Action | Package | What it does |
+|---|---|---|---|
+| 0 | Playtest | [godot](../godot/README.md) | Shows the project's Session with its Game tab and starts the game |
+| 10 | Export / Share | [wasd-plugins](../wasd-plugins/README.md) | Writes the prompt that asks the agent to release and share the game, or to export it |
+| 20 | Create devlog | [devlog](../devlog/README.md) | Makes the devlog video's folder and writes the prompt that asks the agent to make the video |
+
+Fixed rules write the prompts from the dialogs' choices, in the user's language; no model takes part. Each prompt names the project folder, which the agent passes to WASD Engine's tools as `project`.
 
 ### Games of connected agents
 
@@ -56,7 +73,9 @@ When a connected agent starts its game, the Host emits `game-mcp/reveal` with th
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The browser plugin mounts the generated `gameMcp` Remote contribution first and withdraws it last. In a scope that waits for `remote.gameMcp`, it registers its dictionaries and the `game-mcp/reveal` subscription, and, while the Peer may call `gameMcp/watch`, `AgentSetupStep` into `settings.account.onboarding.agents`, and `AgentSetupSection` into `settings.section` with `AgentSetupIcon`, a link, as its navigation icon, through `ctx.slots.inject()`. The introduction declares its step's slot only in the Desktop app, so the Web UI has the section alone. The view stream opens on its first subscriber and closes with its last, so no Remote call runs while neither shows.
+The browser plugin mounts the generated `gameMcp` Remote contribution first and withdraws it last. In a scope that waits for `remote.gameMcp`, it registers its dictionaries and the `game-mcp/reveal` subscription, and, while the Peer may call `gameMcp/watch`, `AgentSetupStep` into `settings.account.onboarding.agents`, `AgentLogoRow` into `settings.account.onboarding.agent-logos`, and `AgentSetupSection` into `settings.section` with `AgentSetupIcon`, a link, as its navigation icon, through `ctx.slots.inject()`. The introduction declares its slots only in the Desktop app, so the Web UI has the section alone. The view stream opens on its first subscriber and closes with its last, so no Remote call runs while neither shows.
+
+The plugin reads the introduction's progress through `configForms` from the `ui-settings-account` entry, and the section saves the choice there. While `workflow` is `agent`, the plugin registers `AgentProjects` into `main` under the Conversation's key, `conversation`, at priority -1, ahead of the Conversation's own registration, with the `game-mcp.projects.actions` child slot; it removes the registration, and with it the slot and its entries, when the choice changes. The view reads the Workspace and Session lists through the standard slot props `useWorkspaces` and `useSessions`, and renders the actions of each project with `renderSlot`.
 
 | File | Role |
 |---|---|
@@ -64,7 +83,9 @@ The browser plugin mounts the generated `gameMcp` Remote contribution first and 
 | [`src/client/index.ts`](src/client/index.ts) | Browser entry that mounts the Remote, then the UI |
 | [`src/client/mount.ts`](src/client/mount.ts) | Dictionaries, the reveal subscription, and the slot registrations |
 | [`src/client/source.ts`](src/client/source.ts) | The view stream and its reopening |
-| [`src/client/AgentSetup.tsx`](src/client/AgentSetup.tsx), [`src/client/AgentSetup.module.css`](src/client/AgentSetup.module.css) | The agents' logos, the prompt box, the step, and the section |
+| [`src/client/AgentSetup.tsx`](src/client/AgentSetup.tsx), [`src/client/AgentSetup.module.css`](src/client/AgentSetup.module.css) | The agents' logos, the prompt box, the step, the choice, and the section |
+| [`src/client/AgentProjects.tsx`](src/client/AgentProjects.tsx), [`src/client/AgentProjects.module.css`](src/client/AgentProjects.module.css) | The projects view |
+| [`src/client/projects.ts`](src/client/projects.ts) | The actions slot, its owner, and the order of the projects |
 | [`src/client/assets/`](src/client/assets/) | The agents' logos |
 | [`src/client/locales.ts`](src/client/locales.ts) | `gameMcp` dictionaries in eight languages |
 
@@ -75,23 +96,25 @@ The browser plugin mounts the generated `gameMcp` Remote contribution first and 
 <a id="further-exploration"></a>
 ## Further Exploration
 
-These pages cover the server that writes the prompt, the introduction that holds the step, and the Game tab.
+These pages cover the server that writes the setup prompt, the introduction that holds the step and the choice, and the plugins that fill the projects view.
 
 - [game-mcp](../game-mcp/README.md) — the server, its token, its tools, and the Sessions of connected agents.
-- [ui-settings-account](../../client/ui-settings-account/README.md) — the required sign-in and the Desktop introduction with its last step.
+- [ui-settings-account](../../client/ui-settings-account/README.md) — the required sign-in and the Desktop introduction with its workflow step, setup step, and sign-in.
 - [Game tools subsystem page](../../../docs/subsystems/gamedev.md#mcp-server-for-other-agents) — how the server connects the game tools, the Sessions, and the window.
-- [Godot package](../godot/README.md) — the Game tab that shows a connected agent's game.
+- [Godot package](../godot/README.md) — the Game tab that shows a connected agent's game, and Playtest.
+- [WASD Engine Plugins](../wasd-plugins/README.md) — Export / Share and its prompts.
+- [Devlog package](../devlog/README.md) — Create devlog and its prompts.
 
 -----
 
 <a id="model-experience"></a>
 ## Model Experience
 
-### The setup and the window
+### The setup, the projects view, and the window
 
 #### What the model sees
 
-Nothing. The setup and the `game-mcp/reveal` subscription add no Session event, prompt text, or tool; the user pastes the prompt into another agent, whose harness owns what its model sees, as [game-mcp](../game-mcp/README.md#model-experience) describes.
+Nothing. The setup, the projects view, and the `game-mcp/reveal` subscription add no Session event, prompt text, or tool; the user pastes the prompts into another agent, whose harness owns what its model sees, as [game-mcp](../game-mcp/README.md#model-experience) describes.
 
 #### Token effect
 
@@ -105,11 +128,13 @@ None; this package neither assembles nor sends a provider request.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-These limits define what the setup shows and which windows follow a connected agent; they are current package constraints.
+These limits define what the setup and the projects view show and which windows follow a connected agent; they are current package constraints.
 
 - **Every window follows** — each window that may read a connected agent's Session opens it when the agent starts its game, including a window where the user works in another Session.
 - **Agents seen since start** — the setup names an agent once it called the server since the Host started; an agent that was set up earlier but has not called yet shows as waiting.
 - **Logos, not a list of supported agents** — the logos name AI products whose agents can connect over MCP; any agent with an MCP client connects, and the prompt gives commands for Claude Code and Codex only.
+- **No conversation while With another agent** — no window of the installation shows a Session's conversation while the choice is With another agent, including Sessions of WASD Engine's own agent; changing the choice in Settings shows them again.
+- **Projects, not agents** — the projects view lists every game project WASD Engine knows, whichever agent made it, and does not say which agent works in each.
 
 <a id="dev-note"></a>
 ### Dev Note

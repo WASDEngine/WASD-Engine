@@ -7,7 +7,8 @@
  * Host, adopts it as a Workspace, and opens a new Session in it; Open existing folder hands
  * over to the sidebar's directory flow. While the forge bundle is installed and off, it
  * offers to turn the bundle on, so that a new Session in a project that already has Sessions
- * starts in its own worktree.
+ * starts in its own worktree. On Desktop, the dialog that opens by itself waits for the end of
+ * the introduction, which a signed-out user ends by signing in.
  */
 import { useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
@@ -36,6 +37,9 @@ const NS = 'gameProject'
 
 /** The bundle whose New Session option starts a Session in its own worktree. */
 export const WORKTREE_BUNDLE = '@deepseek-ai/dsh-experimental-forge-bundle'
+
+/** Loader entry of the account plugin, whose settings hold the Desktop introduction's progress. */
+export const INTRODUCTION_ENTRY = 'ui-settings-account'
 
 /**
  * A character that the Host counts as visible in a game project name, as `GameProjectController` of
@@ -67,6 +71,11 @@ export interface GameProjectState {
   /** Whether a user action asked for the dialog. */
   readonly requested: boolean
   readonly worktrees: WorktreeOffer
+  /**
+   * Whether the Desktop introduction is unfinished or its progress is still loading; the dialog does not open by itself
+   * meanwhile. The account plugin draws the introduction while its settings accept writes.
+   */
+  readonly introduction: boolean
 }
 
 /**
@@ -134,9 +143,30 @@ export interface GameProjectControls {
  * @returns the dialog's opener.
  */
 export function applyGameProjects(ctx: Context, dependencies: GameProjectDependencies): GameProjectControls {
-  const state = createSnapshotStore<GameProjectState>({ host: { status: 'pending' }, requested: false, worktrees: 'unavailable' })
+  const desktop = 'dshDesktop' in globalThis
+  const state = createSnapshotStore<GameProjectState>({
+    host: { status: 'pending' }, requested: false, worktrees: 'unavailable', introduction: desktop,
+  })
   const update = (change: Partial<GameProjectState>): void => { state.set({ ...state.getSnapshot(), ...change }) }
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-workspace: game project dictionaries')
+
+  // On Desktop the dialog that opens by itself waits for the settings service, which holds the introduction's progress,
+  // and then for the end of the introduction, which a signed-out user ends by signing in.
+  if (desktop) ctx.inject(['configForms'], (inner) => {
+    // The step is the one field read; `done` marks a finished introduction.
+    const form = inner.configForms.get<{ readonly step?: string }>(INTRODUCTION_ENTRY)
+    const sync = (): void => {
+      const snapshot = form.getSnapshot()
+      const introduction = snapshot.status === 'loading'
+        || (snapshot.status === 'ready' && snapshot.writable && snapshot.value?.step !== 'done')
+      if (state.getSnapshot().introduction !== introduction) update({ introduction })
+    }
+    inner.effect(() => {
+      const unsubscribe = form.subscribe(sync)
+      sync()
+      return unsubscribe
+    }, 'ui-workspace: game project waits for the introduction')
+  })
 
   /** The plugin manager while the composition serves it. */
   let plugins: Context['remote']['pluginManager'] | undefined
@@ -231,9 +261,9 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
 
 /**
  * The `shell.overlay` entry: the dialog while a user action asked for it, or while first
- * use waits for a game project and none is registered; nothing while the sidebar's
- * directory flow picks a folder, for a Peer that may not create one, or while the Host does
- * not serve game projects.
+ * use waits for a game project, none is registered, and no Desktop introduction runs;
+ * nothing while the sidebar's directory flow picks a folder, for a Peer that may not create
+ * one, or while the Host does not serve game projects.
  * @param props - shared state, the creation and hand-over callbacks, and the locale seat.
  * @returns the dialog, or null.
  */
@@ -244,13 +274,14 @@ export function GameProjectDialog({
   const host = useGameProjects(state => state.host)
   const requested = useGameProjects(state => state.requested)
   const worktrees = useGameProjects(state => state.worktrees)
+  const introduction = useGameProjects(state => state.introduction)
   const picking = useWorkspaceShortcuts(state => state.addRequested || state.directoryBusy)
   const flowAvailable = useDirectoryFlow(occupied => occupied)
   const empty = useWorkspaces(state => state.phase === 'ready' && state.items.length === 0)
   const mayCreate = useRemoteAccess('gameProject/create')
   const mayAdopt = useRemoteAccess('workspace/create')
   if (host.status !== 'on' || !mayCreate || !mayAdopt) return null
-  const required = host.required && empty
+  const required = host.required && empty && !introduction
   if (picking || (!required && !requested)) return null
   return (
     <GameProjectForm

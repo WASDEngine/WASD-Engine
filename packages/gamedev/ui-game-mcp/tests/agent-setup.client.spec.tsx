@@ -1,17 +1,21 @@
 // @vitest-environment jsdom
 /**
- * The setup for another agent, after sign-in: the Desktop introduction's last step, with the introduction's heading,
- * classes, and Continue, and the Other agents section of Settings. Both show the agents' logos, the setup prompt with
- * its copy button and selection fallback, and the server's state.
+ * The setup for another agent: the Desktop introduction's step after its With another agent choice, with the
+ * introduction's heading, classes, and Continue, and the Other agents section of Settings, which also changes how the
+ * user builds games. Both show the agents' logos, the setup prompt with its copy button and selection fallback, and the
+ * server's state; the With another agent card shows the logos in one decorative row.
  */
 import { createRef } from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { OnboardingSettings } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
-  AGENT_LOGOS, AgentSetupSection, AgentSetupStep, type AgentSetupInjected, type AgentSetupSectionProps, type AgentSetupStepProps,
+  AGENT_LOGOS, AgentLogoRow, AgentSetupSection, AgentSetupStep, type AgentSetupInjected, type AgentSetupSectionInjected,
+  type AgentSetupSectionProps, type AgentSetupStepProps,
 } from '../src/client/AgentSetup.tsx'
 import { en } from '../src/client/locales.ts'
 import type { ServerSnapshot } from '../src/client/source.ts'
@@ -30,14 +34,32 @@ function listening(overrides: Partial<GameMcpView> = {}): GameMcpView {
   return { state: 'listening', url: 'http://127.0.0.1:9273/mcp', prompt: 'Set up the WASD Engine MCP server…', clients: [], ...overrides }
 }
 
-function section(snapshot: ServerSnapshot, copyText: AgentSetupInjected['copyText'] = async () => true) {
+function onboardingSnapshot(
+  workflow: OnboardingSettings['workflow'],
+  fields: Partial<Pick<ConfigFormSnapshot<OnboardingSettings>, 'status' | 'writable'>> = {},
+): ConfigFormSnapshot<OnboardingSettings> {
+  return {
+    status: 'ready', writable: true, base: {}, user: {}, revision: 1,
+    value: { version: 1, step: 'done', usage: 'compact', developerTools: false, ...workflow === undefined ? {} : { workflow } },
+    ...fields,
+  }
+}
+
+function section(
+  snapshot: ServerSnapshot,
+  copyText: AgentSetupInjected['copyText'] = async () => true,
+  onboarding: ConfigFormSnapshot<OnboardingSettings> = onboardingSnapshot(undefined),
+) {
   const store = createSnapshotStore<ServerSnapshot>(snapshot)
+  const onboardingStore = createSnapshotStore<ConfigFormSnapshot<OnboardingSettings>>(onboarding)
   const copy = vi.fn(copyText)
+  const setWorkflow = vi.fn<AgentSetupSectionInjected['setWorkflow']>(async () => true)
   const props: AgentSetupSectionProps = {
-    ...({} as GlobalStandardProps), close: () => {}, useServer: bindSnapshotSelector(store), copyText: copy, t,
+    ...({} as GlobalStandardProps), close: () => {}, useServer: bindSnapshotSelector(store),
+    useOnboarding: bindSnapshotSelector(onboardingStore), copyText: copy, setWorkflow, t,
   }
   render(<AgentSetupSection {...props} />)
-  return { store, copy }
+  return { store, onboardingStore, copy, setWorkflow }
 }
 
 function step(busy = false) {
@@ -51,6 +73,17 @@ function step(busy = false) {
   const view = render(<AgentSetupStep {...props} />)
   return { next, heading, view }
 }
+
+describe('AgentLogoRow', () => {
+  it('shows every agent\'s logo in one decorative row, named by each tile\'s title', () => {
+    const { container } = render(<AgentLogoRow />)
+    expect(screen.queryByRole('list')).toBeNull()
+    expect(screen.queryAllByRole('img')).toEqual([])
+    const logos = [...container.querySelectorAll('img')]
+    expect(logos.map(logo => [logo.getAttribute('src'), logo.getAttribute('alt'), logo.parentElement?.title]))
+      .toEqual(AGENT_LOGOS.map(([name, , src]) => [src, '', name]))
+  })
+})
 
 describe('AgentSetupSection', () => {
   it('shows the agents that connect by their logos, as the website does', () => {
@@ -102,6 +135,58 @@ describe('AgentSetupSection', () => {
     expect(screen.getByRole('status').textContent).toBe('The MCP server is not running. Port 9273 is taken.')
     act(() => { store.set({ view: listening(), disconnected: true }) })
     expect(screen.getByRole('status').textContent).toBe(en['status.disconnected'])
+  })
+})
+
+describe('AgentSetupSection workflow', () => {
+  const radio = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name: new RegExp(name) })
+
+  it('offers how the user builds games, WASD Engine on its own until the user chooses', () => {
+    section({ view: listening(), disconnected: false })
+    const group = screen.getByRole('group', { name: en['workflow.label'] })
+    expect(within(group).getAllByRole('radio').map(input => input.parentElement?.textContent)).toEqual([
+      `${en['workflow.standalone']}${en['workflow.standaloneDescription']}`,
+      `${en['workflow.agent']}${en['workflow.agentDescription']}`,
+    ])
+    expect(radio(en['workflow.standalone']).checked).toBe(true)
+    expect(radio(en['workflow.agent']).checked).toBe(false)
+  })
+
+  it('saves a choice and shows it while it saves', async () => {
+    const { onboardingStore, setWorkflow } = section({ view: listening(), disconnected: false })
+    let accept: (accepted: boolean) => void = () => {}
+    setWorkflow.mockImplementation(() => new Promise<boolean>((resolve) => { accept = resolve }))
+    fireEvent.click(radio(en['workflow.agent']))
+    expect(setWorkflow).toHaveBeenCalledExactlyOnceWith('agent')
+    expect(radio(en['workflow.agent']).checked).toBe(true)
+    await act(async () => {
+      onboardingStore.set(onboardingSnapshot('agent'))
+      accept(true)
+    })
+    expect(radio(en['workflow.agent']).checked).toBe(true)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each(['refused', 'rejected'] as const)('says a %s choice was not saved and shows the saved one again', async (failure) => {
+    const { setWorkflow } = section({ view: listening(), disconnected: false }, undefined, onboardingSnapshot('agent'))
+    if (failure === 'refused') setWorkflow.mockResolvedValue(false)
+    else setWorkflow.mockRejectedValue(new Error('Disconnected'))
+    await act(async () => { fireEvent.click(radio(en['workflow.standalone'])) })
+    expect(screen.getByRole('alert').textContent).toBe(en['workflow.failed'])
+    expect(radio(en['workflow.agent']).checked).toBe(true)
+  })
+
+  it('waits while the choice loads or cannot change, and hides it where the Host keeps no introduction', () => {
+    const { onboardingStore } = section({ view: listening(), disconnected: false }, undefined, onboardingSnapshot(undefined, { status: 'loading' }))
+    const group = screen.getByRole<HTMLFieldSetElement>('group', { name: en['workflow.label'] })
+    expect(group.disabled).toBe(true)
+    act(() => { onboardingStore.set(onboardingSnapshot('agent', { writable: false })) })
+    expect(group.disabled).toBe(true)
+    expect(radio(en['workflow.agent']).checked).toBe(true)
+    act(() => { onboardingStore.set(onboardingSnapshot(undefined)) })
+    expect(group.disabled).toBe(false)
+    act(() => { onboardingStore.set(onboardingSnapshot(undefined, { status: 'unavailable' })) })
+    expect(screen.queryByRole('group', { name: en['workflow.label'] })).toBeNull()
   })
 })
 

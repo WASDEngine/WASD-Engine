@@ -302,6 +302,8 @@ The **Logs** drawer under the view shows the run's error and warning counts; ope
 
 In the conversation, calls of `godot_screenshot`, `godot_input`, and `godot_wait` render as Game screenshot, Game input, and Game wait rows. A row's summary shows the screenshot size, the first line of the result, Failed, or Stopped; expanded, it shows the screenshot, which opens a larger preview, and the result text. The other Godot tools use the standard tool row.
 
+While the user builds games with another agent, the [projects view](../ui-game-mcp/README.md#the-projects-view) that replaces the conversation shows **Playtest** first among each project's actions. Playtest opens the Session that a new conversation in the project would use, the project's blank Session or a new one, shows its Game tab, and once the game's state arrives starts the project's main scene there as **Play** does, apart from the agent's own runs. It leaves the game to the tab when a game runs or starts in that Session, when Godot is missing, installing, or failed, or when the user moves to another Session meanwhile, and it stops waiting after 5 seconds without the tab or the state. The button waits while its Playtest runs and shows why the game did not start until the next Playtest.
+
 <a id="remote-and-frames"></a>
 ### Remote methods and the frame route
 
@@ -473,6 +475,7 @@ In the macOS Desktop app, the page has `dshDesktop.gameLayer`, and a run that th
 | [`src/follow.ts`](src/follow.ts), [`src/frames.ts`](src/frames.ts) | Follow stream and frame route |
 | [`src/client/index.ts`](src/client/index.ts) | Browser entry: the Remote, the Game tab, the tool cards, and the automatic opening |
 | [`src/client/GameTab.tsx`](src/client/GameTab.tsx) | Game tab body: toolbar, game view, and log drawer |
+| [`src/client/PlaytestAction.tsx`](src/client/PlaytestAction.tsx), [`src/client/playtest.ts`](src/client/playtest.ts) | Playtest in the projects view: the button, and the steps that show the Session's Game tab and start the game |
 | [`src/client/input.ts`](src/client/input.ts), [`src/client/frames.ts`](src/client/frames.ts) | Keyboard and mouse capture; frame reading and drawing |
 | [`src/client/layer.ts`](src/client/layer.ts) | The layer that the macOS Desktop app shows: its fitted rectangle, the application root's holes, and the tracking of the view's box |
 | [`runtime/wasd_harness.gd`](runtime/wasd_harness.gd) | In-game harness |

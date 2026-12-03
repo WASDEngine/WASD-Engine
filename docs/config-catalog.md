@@ -989,6 +989,8 @@ export interface Config extends ContactConfig {
   purpose?: Volatile<OnboardingPurpose | null | undefined>
   /** Selected transcript detail. */
   process?: Volatile<OnboardingProcess | null | undefined>
+  /** WASD Engine: how the user works with WASD Engine, on its own or through another agent. */
+  workflow?: Volatile<OnboardingWorkflow | null | undefined>
   /** Completion reason, absent until completion. */
   completion?: Volatile<'completed' | 'skipped' | 'api-key' | null | undefined>
   /** Selected usage detail. */
@@ -1014,14 +1016,25 @@ export interface ContactConfig {
   usageLink: boolean
 }
 
-/** Persisted steps; a native top-up page leaves the durable step at credit. WASD Engine adds `agents`, its last step. */
-export type OnboardingStep = 'welcome' | 'credit' | 'purpose' | 'process' | 'agents' | 'done'
+/**
+ * Persisted steps; a native top-up page leaves the durable step at credit. WASD Engine adds `workflow`, which asks how
+ * the user works with WASD Engine, `agents`, the setup of another agent, and `signin`, the sign-in that ends the
+ * introduction of a signed-out user.
+ */
+export type OnboardingStep = 'welcome' | 'credit' | 'workflow' | 'purpose' | 'process' | 'agents' | 'signin' | 'done'
 
 /** Work scenarios offered by the desktop introduction. */
 export type OnboardingPurpose = 'office' | 'development' | 'both'
 
 /** Work-detail mode applied to Chat when onboarding completes. */
 export type OnboardingProcess = 'compact' | 'standard' | 'detailed'
+
+/**
+ * WASD Engine: how the user works with WASD Engine. `standalone` builds games in WASD Engine's own Sessions; `agent`
+ * builds them with another agent connected to WASD Engine's MCP server, and the window shows the game projects in
+ * place of the conversation.
+ */
+export type OnboardingWorkflow = 'standalone' | 'agent'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-settings-account -->
 

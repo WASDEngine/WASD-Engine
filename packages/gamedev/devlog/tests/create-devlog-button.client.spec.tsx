@@ -5,7 +5,9 @@
  * entries newest first with their clips, previewed from the media route and chosen with checkboxes, entries that a
  * devlog video covers left unchecked, then the format and notes; Next starts the devlog video with the chosen entries
  * and clips. The prompt it sends names the skill, the folder, the shape, each change with its clips, and the notes, in
- * the user's language.
+ * the user's language. In the projects view the button names its project, and Create prompt shows the prompt for the
+ * agent that builds the game instead, which names the project folder and the skill's steps with WASD Engine's tools; the
+ * same choice reuses its prompt, and the prompt copies or, where the window refuses the clipboard, is selected.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,10 +17,11 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate, sessionSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
-  CreateDevlogButton, type CreateDevlogButtonProps, type CreateDevlogInjected, type CreateDevlogPlacement,
+  CreateDevlogButton, ProjectCreateDevlogButton, type CreateDevlogButtonProps, type CreateDevlogInjected, type CreateDevlogPlacement,
+  type ProjectCreateDevlogButtonProps, type ProjectCreateDevlogInjected,
 } from '../src/client/CreateDevlogButton.tsx'
 import { de, en, es, fr, ja, pt, ru, zh, type DevlogUiKey } from '../src/client/locales.ts'
-import { CREATE_DEVLOG_ORDER, devlogPrompt, mediaUrl } from '../src/client/mount.ts'
+import { CREATE_DEVLOG_ORDER, devlogAgentPrompt, devlogPrompt, mediaUrl } from '../src/client/mount.ts'
 import type { DevlogProjectView } from '../src/types.ts'
 
 afterEach(() => { cleanup() })
@@ -172,6 +175,102 @@ describe('CreateDevlogButton', () => {
   })
 })
 
+/**
+ * The button of a project in the projects view.
+ * @param options - the prompt's outcome and the window's clipboard.
+ * @returns the injected operations.
+ */
+function projectSetup(options: { readonly prompt?: ProjectCreateDevlogInjected['prompt']; readonly copyText?: ProjectCreateDevlogInjected['copyText'] } = {}) {
+  const readDevlog = vi.fn<ProjectCreateDevlogInjected['readDevlog']>(() => Promise.resolve({ view: VIEW }))
+  const prompt = vi.fn<ProjectCreateDevlogInjected['prompt']>(options.prompt ?? ((_projectDir, request) => Promise.resolve({ prompt: `Make a ${request.format} devlog.` })))
+  const copyText = vi.fn<ProjectCreateDevlogInjected['copyText']>(options.copyText ?? (() => Promise.resolve(true)))
+  const props: ProjectCreateDevlogButtonProps = {
+    ...({} as ProjectCreateDevlogButtonProps),
+    workspaceId: WORKSPACE,
+    projectDir: PROJECT,
+    title: 'Cube',
+    t,
+    readDevlog,
+    mediaUrl: () => undefined,
+    prompt,
+    copyText,
+  }
+  render(<ProjectCreateDevlogButton {...props} />)
+  return { readDevlog, prompt, copyText }
+}
+
+async function openProjectDialog(): Promise<HTMLElement> {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create devlog for Cube' })) })
+  return screen.getByRole('dialog', { name: en['devlog.title'] })
+}
+
+async function press(dialog: HTMLElement, label: string): Promise<void> {
+  await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: label })) })
+}
+
+const promptField = (dialog: HTMLElement): HTMLTextAreaElement => within(dialog).getByRole('textbox', { name: en['devlog.promptLabel'] })
+
+describe('ProjectCreateDevlogButton', () => {
+  it('names its project, and shows the prompt for the agent that builds the game instead of starting a Session', async () => {
+    const { readDevlog, prompt, copyText } = projectSetup()
+    expect(screen.getByRole('button', { name: 'Create devlog for Cube' }).getAttribute('data-placement')).toBe('project')
+    const dialog = await openProjectDialog()
+    expect(readDevlog).toHaveBeenCalledWith(PROJECT)
+    expect(within(dialog).getByText(en['devlog.projectDescription'])).toBeTruthy()
+    expect(within(dialog).getByText(en['devlog.noClipsAgent'])).toBeTruthy()
+    await press(dialog, en['devlog.createPrompt'])
+    expect(prompt).toHaveBeenCalledExactlyOnceWith(PROJECT, {
+      entries: [
+        { date: '2026-11-28', title: 'Double jump', media: ['devlog/videos/jump.mp4', 'devlog/images/jump.png'] },
+        { date: '2026-11-30', title: 'Faster loading', media: [] },
+      ],
+      format: 'landscape',
+      notes: '',
+    })
+    const field = promptField(dialog)
+    expect(field.readOnly).toBe(true)
+    expect(field.value).toBe('Make a landscape devlog.')
+    expect(document.activeElement).toBe(field)
+    expect(within(dialog).getByText(en['devlog.promptDescription'])).toBeTruthy()
+    await press(dialog, en['devlog.copy'])
+    expect(copyText).toHaveBeenCalledWith('Make a landscape devlog.')
+    expect(within(dialog).getByRole('button', { name: en['devlog.copied'] })).toBeTruthy()
+  })
+
+  it('goes back to the choice, reuses the prompt and its folder for the same choice, and writes a new one for a changed choice', async () => {
+    const { prompt } = projectSetup()
+    const dialog = await openProjectDialog()
+    await press(dialog, en['devlog.createPrompt'])
+    await press(dialog, en['devlog.back'])
+    expect(document.activeElement).toBe(entryBox(dialog, 'Faster loading'))
+    await press(dialog, en['devlog.createPrompt'])
+    expect(prompt).toHaveBeenCalledOnce()
+    expect(promptField(dialog).value).toBe('Make a landscape devlog.')
+    await press(dialog, en['devlog.back'])
+    await act(async () => { fireEvent.click(within(dialog).getByRole('radio', { name: /Vertical/u })) })
+    await press(dialog, en['devlog.createPrompt'])
+    expect(prompt).toHaveBeenCalledTimes(2)
+    expect(prompt.mock.calls[1]?.[1].format).toBe('vertical')
+    expect(promptField(dialog).value).toBe('Make a vertical devlog.')
+  })
+
+  it('says why the video\'s folder could not be made, and selects the prompt when the window refuses the clipboard', async () => {
+    projectSetup({ prompt: () => Promise.resolve({ refused: 'The disk is full.' }) })
+    let dialog = await openProjectDialog()
+    await press(dialog, en['devlog.createPrompt'])
+    expect(within(dialog).getByRole('alert').textContent).toBe('Could not start the devlog video. The disk is full.')
+    expect(within(dialog).queryByRole('textbox', { name: en['devlog.promptLabel'] })).toBeNull()
+    cleanup()
+    projectSetup({ copyText: () => Promise.resolve(false) })
+    dialog = await openProjectDialog()
+    await press(dialog, en['devlog.createPrompt'])
+    await press(dialog, en['devlog.copy'])
+    const field = promptField(dialog)
+    expect(within(dialog).getByRole('button', { name: en['devlog.copyFailed'] })).toBeTruthy()
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length])
+  })
+})
+
 describe('devlog video prompt', () => {
   const started = {
     folder: 'devlog/episodes/2026-12-01',
@@ -193,6 +292,29 @@ describe('devlog video prompt', () => {
     expect(devlogPrompt(t, empty, { format: 'vertical', notes: '' })).toBe('Make devlog #3 of this game with the devlog-video skill: a vertical video, 1080x1920, '
       + 'under a minute long about the game as it is now, since its devlog has no entries yet. Keep its files in devlog/episodes/2026-12-01.')
     expect(devlogPrompt(makeTranslate(zh), started, { format: 'vertical', notes: '' })).toContain('一段竖屏视频，1080x1920，一分钟以内')
+  })
+
+  it('writes the prompt for another agent: the project folder, the video, the skill\'s steps with WASD Engine\'s tools, and the notes last', () => {
+    expect(devlogAgentPrompt(t, PROJECT, started, { format: 'vertical', notes: 'Use my voice.' }).split('\n\n')).toEqual([
+      'Use WASD Engine\'s MCP tools on the game project in /games/cube, and pass that folder as project to each tool that takes one. The paths below are inside it.',
+      'Make devlog #3 of this game: a vertical video, 1080x1920, under a minute long. Keep its files in devlog/episodes/2026-12-01, whose episode.json '
+      + 'lists what it covers. Cover these changes from devlog/DEVLOG.md:\n'
+      + '- 2026-11-28 · Double jump (clips: devlog/videos/jump.mp4, devlog/images/jump.png)\n'
+      + '- 2026-11-30 · Faster loading (no clip; record one)',
+      en['devlog.agentSteps'].replace('{number}', '3'),
+      'My notes, which win over the steps above: Use my voice.',
+    ])
+  })
+
+  it('names WASD Engine\'s tools in place of the skill in every language, and asks another agent for a video of the game as it is without entries', () => {
+    for (const copy of [en, zh, ja, es, fr, de, ru, pt]) {
+      const prompt = devlogAgentPrompt(makeTranslate(copy), PROJECT, { ...started, entries: [] }, { format: 'landscape', notes: '' })
+      expect(prompt.split('\n\n')).toHaveLength(3)
+      expect(prompt).not.toContain('devlog-video')
+      for (const name of ['godot_run', 'godot_input', 'godot_record', 'elevenlabs_speech', 'elevenlabs_voices', 'elevenlabs_music', 'blender_edit_video', 'burn_captions', '["--fixed-fps", "30"]', 'Devlog #3', PROJECT]) {
+        expect(prompt).toContain(name)
+      }
+    }
   })
 
   it('gives every language every key, and keeps the prompt\'s placeholders', () => {

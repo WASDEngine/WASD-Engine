@@ -302,6 +302,8 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 
 在对话中，`godot_screenshot`、`godot_input` 和 `godot_wait` 的调用显示为“游戏截图”“游戏输入”和“等待游戏”行。行的摘要显示截图尺寸、结果的第一行、“失败”或“已停止”；展开后显示截图（点击可打开大图预览）和结果文本。其他 Godot 工具使用标准工具行。
 
+用户搭配其他智能体制作游戏时，代替对话的[项目视图](../ui-game-mcp/README.zh.md#the-projects-view)在每个项目的操作中首先显示 **试玩**。“试玩”打开在该项目中新建对话时会使用的 Session（项目的空白 Session 或新建的 Session），显示其“游戏”标签页，并在游戏状态到达后像 **运行** 一样在那里启动项目的主场景，与 agent 自己的运行分开。如果该 Session 中已有游戏在运行或正在启动，Godot 缺失、正在安装或安装失败，或者用户在此期间切换到了另一个 Session，“试玩”会把游戏交给标签页；5 秒内标签页或状态仍未出现时，它停止等待。“试玩”进行期间按钮保持等待状态，并显示游戏未能启动的原因，直到下一次试玩。
+
 <a id="remote-and-frames"></a>
 ### Remote 方法与帧路由
 
@@ -473,6 +475,7 @@ Client 侧先挂载生成的 `godot` Remote，再挂载 UI；撤下时先撤 UI�
 | [`src/follow.ts`](src/follow.ts)、[`src/frames.ts`](src/frames.ts) | 跟随流和帧路由 |
 | [`src/client/index.ts`](src/client/index.ts) | 浏览器入口：Remote、“游戏”标签页、工具卡片和自动打开 |
 | [`src/client/GameTab.tsx`](src/client/GameTab.tsx) | “游戏”标签页正文：工具栏、游戏画面和日志抽屉 |
+| [`src/client/PlaytestAction.tsx`](src/client/PlaytestAction.tsx)、[`src/client/playtest.ts`](src/client/playtest.ts) | 项目视图中的“试玩”：按钮，以及显示 Session 的“游戏”标签页并启动游戏的步骤 |
 | [`src/client/input.ts`](src/client/input.ts)、[`src/client/frames.ts`](src/client/frames.ts) | 键盘与鼠标捕获；帧的读取与绘制 |
 | [`src/client/layer.ts`](src/client/layer.ts) | macOS 桌面应用显示的图层：其适配矩形、应用根元素的挖空区域，以及对画面边框的跟踪 |
 | [`runtime/wasd_harness.gd`](runtime/wasd_harness.gd) | 游戏内 harness |

@@ -127,7 +127,9 @@ Every capability in WASD Engine is a plugin. Use it as a complete workbench, or 
 
 Connect your existing subscription to WASD Engine for free using MCP. WASD Engine runs an MCP server on your computer that gives Claude Code, Codex, or any other agent the same game tools, and the games it builds play in the WASD Engine window. Bring the agent you already pay for, whether it runs on ChatGPT, Claude, Gemini, Grok, MiniMax, Kimi, or GLM.
 
-To connect one, sign in to WASD Engine: the introduction that follows ends with **Set up with another agent**, which **Settings → Other agents** keeps for later. Paste the prompt it gives you into your agent.
+To connect one, choose **With another agent** when the Desktop app's introduction asks how you will build your games. It shows **Set up with another agent**, which **Settings → Other agents** keeps for later, and then you sign in to WASD Engine. Paste the prompt it gives you into your agent.
+
+While you build with another agent, WASD Engine lists your agent's game projects in place of the chat. **Playtest** plays a game in the WASD Engine window, and **Export / Share** and **Create devlog** give you a prompt for your agent that releases, shares, or exports the game, or makes a devlog video of it.
 
 ## Plans
 

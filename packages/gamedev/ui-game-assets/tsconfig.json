@@ -19,6 +19,7 @@
     { "path": "../../client/store" },
     { "path": "../../client/ui-primitives" },
     { "path": "../../client/ui-renderer" },
+    { "path": "../../client/ui-settings-account" },
     { "path": "../../client/ui-sidebar-right" },
     { "path": "../../client/ui-slots" },
     { "path": "../../client/ui-workspace/tsconfig.client.json" },

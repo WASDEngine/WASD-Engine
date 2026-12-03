@@ -95,6 +95,11 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 插件会答复 `asset_view` 为这个窗口可以读取的 Session 发出的 `game-assets/render` 请求：它在请求所注明的文件夹内通过项目文件路由读取素材，测量面板所显示的同样的详细信息，并在屏幕外绘制图片。答复中的详细信息按请求携带的上限裁剪（[`src/client/answer.ts`](src/client/answer.ts)）：更长的列表保留前面的条目并统计全部数量，更长的名称以省略号结尾，更长的路径被省去，帧尺寸（例如带小数的 Godot 区域）以整数像素给出、超过请求的 `edge` 时省去，图片说明会缩短其中给出的片段或动画名称，以符合请求的 `caption` 长度；面板自身的详细信息保持完整。宽或高超过 `edge` 的图片以 `ASSET_TOO_LARGE` 失败，因为其详细信息无法给出它的尺寸。模型用标签页的光照、网格、骨架叠加以及白模或线框着色绘制，每个视角或姿势一格，输出为 JPEG；图片绘制在棋盘格上，小尺寸像素画按整数倍放大，按需附带网格与格子编号，或绘制为一张动画各帧的拼图，每帧标注其序号与时长，输出为 PNG。文件头所述像素超过 `maxDecodedPixels` 的图片会在解码任何像素之前以 `ASSET_TOO_LARGE` 失败，动画各帧所显示的其他图片也是如此；要求的内存超过 `maxPreviewBytes` 的模型，以及大于 MagicaVoxel 所做的 VOX 模型或场景同样如此，每种失败都会说明是什么过大。绘制的图片不保留图片的全尺寸副本：静态图片从已解码的图片直接绘制到所请求大小的图片中，动画的拼图只解码它所显示的自身帧，一次一帧，每帧按其格子的大小解码，与帧数无关。多个 agent 的请求（例如模型的并行调用、agent 团队的队友、子 agent，以及通过 MCP 服务器连接的 agent）按到达顺序绘制，最多同时绘制 `maxAgentDraws` 个，且同时解码的内存合计不超过 `maxAgentDrawBytes`；更大的绘制单独进行。请求计入其文件，对于图片还按其文件头所述的每个像素计入四个字节，three.js 解码的格式计入更多（TGA 为 12，HDR 与 EXR 为 24），这些在等待轮次之前从图片的前 256 KiB 读取；模型计入 Host 在调用发出请求之前计算的大小：其文件、它引用的文件，以及其纹理、VOX 文件的网格与 FBX 文件的数组所占的内存。调用在请求等待期间结束时，该请求离开队列；在绘制期间结束时，它保留位置，直到绘制停止。每个请求都在它所注明的 Session 中读取并绘制。图片的 Godot 动画取自请求到达之后才开始的一次 Session 项目遍历，因此 agent 能找到它在调用前刚写入的场景或资源：在某次遍历开始之前到达的请求，在遍历进行期间以及结果新鲜期间共用这次遍历；遍历进行期间到达的请求共用下一次遍历，下一次遍历在当前遍历结束时开始。没有 WebGL 的窗口把模型交给另一个窗口。`game-assets/reveal` 通知会打开该 Session（若它不在屏幕上）及其素材标签页，并选中该素材；正在等待其 Session 出现在屏幕上的 reveal 会在另一个 reveal 到达时停止。
 
+<a id="the-introductions-welcome-art"></a>
+### 引导欢迎页的美术画面
+
+插件还绘制 Desktop 引导欢迎页的美术画面，即 [`ui-settings-account`](../../client/ui-settings-account/README.zh.md#desktop-onboarding) 的 `settings.account.onboarding.welcome-art` slot：浮岛上的一个小型游戏关卡，呈现为搭建中的样子。一条斜线的左侧是完成的关卡；右侧是同样的部件，显示为带三角网格线的灰色白盒，其下有编辑器的网格、摄像机、巡逻路径、碰撞盒，以及带移动手柄的选择框。各部件先以白盒逐个出现，随后完成的一侧从左边扫入，此后这条线缓慢游移。画面跟随窗口内任意位置的指针：指针位于画面上方时，线移到指针下方，选择框移到指针下方的部件上；指针位于画面旁边（例如引导的文案与按钮上方）时，线从远处随之移动；无论指针在哪里，关卡都转向指针。关卡里的水是透明的凝胶：一片池塘，池水汇成的溪流越过浮岛的边缘，在边缘下方垂成一道不断滴落水滴的瀑布。池底和池底的卵石透过凝胶可见，被折射而弯曲，在凝胶较深处染上蓝色；气泡在凝胶中沿瀑布而下；凝胶在原地轻轻晃动，在关卡转动时滞后摆动、随后停稳，指针触碰池塘时，波纹从触碰处在其完成的一半中扩散。对于要求减少动态效果的读者，关卡保持其稳定后的姿态，只有线与选择框跟随指针。浏览器不提供 WebGL、查看器分块未能加载，或浏览器收回 WebGL 上下文时，引导改为显示其静态插图。
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -115,10 +120,12 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 three.js 及其加载器位于一个延迟加载的分块 `client.viewer.js` 中，两个视图和 agent 的图片都在首次使用时导入它。该分块与浏览器半区其他模块共享的代码位于另一个分块中，启动包 `client.js` 携带这个分块，两个注册都在各自的 `deps` 中列出它，因此客户端模块加载器会在任一工厂函数运行之前注册它；[`tests/bundle-split.client.spec.ts`](tests/bundle-split.client.spec.ts) 会在构建产物中检查这一点。3D 舞台按需绘制：相机移动、迟到的纹理、尺寸变化或正在播放的动画会请求下一帧；标签页信息报告其不 `visible` 时，舞台不请求任何帧。格式表与 Blender 文件对应模型的查找来自 `@deepseek-ai/dsh-game-assets/formats`，agent 的资源工具也读取它，浏览器部分将其内联；它是客户端包纯净性检查对该包放行的唯一入口。
 
+欢迎页的美术画面由代码构建，不附带任何素材文件。[`welcome-parts.ts`](src/client/viewer/welcome-parts.ts) 生成每个部件的平直着色几何体，每个面一种颜色，并按带种子的随机序列让形体略有起伏、让各面的明暗略有差异，因此关卡每次启动都相同。水则由 [`welcome-water.ts`](src/client/viewer/welcome-water.ts) 生成：池塘、溪流与瀑布是同一个平滑着色的形体，另有三颗水滴，每个形体还各有一个面数很少的平直着色几何体，供白盒代替它显示，因为形体的 2,128 个三角形会让白盒布满网格线。水的材质是 three.js 带透射（transmission）的物理材质：three.js 把关卡的不透明部件绘制到第二幅图像中，[`welcome.ts`](src/client/viewer/welcome.ts) 把这幅图像设为画布尺寸的一半，再透过凝胶显示它，按凝胶的折射率弯曲，并按每个顶点依该处凝胶深度所带的颜色着色。该模块加入材质的着色器代码移动各顶点：缓慢的晃动、沿溪流的涌动、场景按一个以弹簧跟随池塘的重物设定的倾斜，以及最近一次触碰的波纹；这些代码还用场景调色板的颜色为凝胶打光，不使用环境贴图：表面映出带灯光的天空，凝胶发出在其内部散射的光和来自其后方的光，光纹在池底移动，气泡沿水路而下。[`welcome-world.ts`](src/client/viewer/welcome-world.ts) 把每个部件加入场景三次：完成的表面、灰色形体与三角网格线；两个经过摄像机视点、方向相反的裁剪平面把线的左侧留给前者、右侧留给后两者，从指针发出的射线找出要选择的部件，并越过地面和较大部件的细节。指针位于画面左侧时，线无法处在指针下方，于是停在画面中部附近，并以约为指针五分之一的速度跟随；指针从那里进入画面时，线移过来与之会合；关卡转向指针的角度随指针的距离增大，但有上限；位于画面之外的指针不选择任何部件。[`welcome.ts`](src/client/viewer/welcome.ts) 在透明画布上渲染场景：关卡运动时逐帧绘制，保持静止时每次变化绘制一次，每一步最多十分之一秒，并在画面离开页面时释放 WebGL 上下文。[`WelcomeArt.tsx`](src/client/WelcomeArt.tsx) 导入该分块，让绘制适应其方框，并按指针相对于方框的位置报告窗口内的每次指针移动与按下；指针位于方框旁边时，该位置超出方框的边缘。在 macOS 上，页面中拖动窗口的部分收不到指针移动，而引导页面中没有元素拒绝的位置都会拖动窗口，因此画面还渲染一个带有该 slot 的 `pointerAreaClassName` 的空元素，并标记 `data-window-drag-exclude`：画面绘制期间，顶部拖拽条下方的页面不拖动窗口，拖拽条仍然拖动。
+
 | 文件 | 作用 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Loader 行的空 Host `apply` |
-| [`src/client/index.ts`](src/client/index.ts) | `Config`、标签页类型、其座位、文案、每个 Session 的状态与 face，以及对渲染和显示请求的答复 |
+| [`src/client/index.ts`](src/client/index.ts) | `Config`、标签页类型、其座位、文案、每个 Session 的状态与 face、对渲染和显示请求的答复，以及欢迎页美术画面的座位 |
 | [`src/client/formats.ts`](src/client/formats.ts) | 资源工具列出的扩展名、其类型与解码器，以及 Blender 导出的查找 |
 | [`src/client/project-tab.ts`](src/client/project-tab.ts) | 与音频标签页共用的部分，以 `./client/project-tab` 从其单独的打包文件 `lib/project-tab.js` 导出：项目遍历、单个 Session 的遍历状态、各 Session 的状态、显示与文件重新读取 |
 | [`src/client/scan.ts`](src/client/scan.ts) | 基于项目遍历的素材扫描 |
@@ -129,6 +136,7 @@ three.js 及其加载器位于一个延迟加载的分块 `client.viewer.js` 中
 | [`src/client/AssetsTab.tsx`](src/client/AssetsTab.tsx)、[`src/client/AssetPicker.tsx`](src/client/AssetPicker.tsx) | 主体、其状态、其导航与下拉列表 |
 | [`src/client/AssetViewer.tsx`](src/client/AssetViewer.tsx) | 读取、重新加载、Blender 导出与读取失败 |
 | [`src/client/ImageView.tsx`](src/client/ImageView.tsx)、[`src/client/ModelView.tsx`](src/client/ModelView.tsx) | 带动画控件的 2D 与 3D 视图 |
+| [`src/client/WelcomeArt.tsx`](src/client/WelcomeArt.tsx) | Desktop 引导欢迎页的美术画面：其方框、画布、窗口内任意位置的指针相对于方框的位置，以及它使之不拖动窗口的页面区域 |
 | [`src/client/zoom-pan.ts`](src/client/zoom-pan.ts) | 2D 视图的缩放与平移 |
 | [`src/client/DetailsPanel.tsx`](src/client/DetailsPanel.tsx) | 图片或模型的详细信息，以及视图中显示它们的开关 |
 | [`src/client/godot.ts`](src/client/godot.ts) | Godot 文本资源读取器及其 2D 动画 |
@@ -138,7 +146,7 @@ three.js 及其加载器位于一个延迟加载的分块 `client.viewer.js` 中
 | [`src/client/agent.ts`](src/client/agent.ts)、[`src/client/render2d.ts`](src/client/render2d.ts) | 答复渲染请求：解码、测量、绘制与编码 |
 | [`src/client/answer.ts`](src/client/answer.ts) | 按请求的上限裁剪答复的详细信息 |
 | [`src/client/queue.ts`](src/client/queue.ts) | 为 agent 同时绘制的图片的顺序与数量 |
-| [`src/client/viewer/`](src/client/viewer/) | 延迟加载的 three.js 分块：图片解码器、模型加载器及其之前的内存检查（`model-sizes.ts`、`vox.ts`、`fbx.ts`、`textures.ts`）、测量、舞台（`stage.ts`）、骨架叠加，以及 agent 的模型格子 |
+| [`src/client/viewer/`](src/client/viewer/) | 延迟加载的 three.js 分块：图片解码器、模型加载器及其之前的内存检查（`model-sizes.ts`、`vox.ts`、`fbx.ts`、`textures.ts`）、测量、舞台（`stage.ts`）、骨架叠加、agent 的模型格子，以及欢迎页美术画面的关卡、水、场景与渲染器（`welcome-parts.ts`、`welcome-water.ts`、`welcome-world.ts`、`welcome.ts`） |
 | [`src/client/icon.tsx`](src/client/icon.tsx) | 标签页图标与 3D 模型文件图标 |
 | [`src/client/locales.ts`](src/client/locales.ts) | 八种语言的 `gameAssets` 词典 |
 
@@ -156,6 +164,7 @@ three.js 及其加载器位于一个延迟加载的分块 `client.viewer.js` 中
 - [ui-sidebar-right](../../client/ui-sidebar-right/README.zh.md) —— 右侧栏、其标签页注册表与引导页。
 - [dsh-api-workspace-files](../../api/workspace-files/README.zh.md) —— 该标签页使用的列出与 `file` 资源。
 - [ui-sidebar-files](../../client/ui-sidebar-files/README.zh.md) —— 工作区文件树，它列出所有文件而不只是美术素材。
+- [ui-settings-account](../../client/ui-settings-account/README.zh.md#desktop-onboarding) —— Desktop 引导，其欢迎页显示这幅美术画面。
 
 -----
 
@@ -172,7 +181,7 @@ three.js 及其加载器位于一个延迟加载的分块 `client.viewer.js` 中
 
 <a id="known-limitations-and-deferred-work"></a>
 
-以下限制决定了该标签页显示什么以及何时显示；它们是本包当前的约束。
+以下限制决定了该标签页显示什么以及何时显示，以及欢迎页美术画面的表现；它们是本包当前的约束。
 
 - **列表不实时更新** —— 只有在标签页显示、打开下拉列表或使用刷新按钮时，列表才会跟随项目变化；当前查看的文件本身会随修改重新加载，但模型引用的文件和动画所用的 Godot 文件不会。
 - **不渲染 Blender 文件** —— Blender 文件只显示由它导出的模型；标签页不会启动 Blender 来转换。
@@ -183,6 +192,8 @@ three.js 及其加载器位于一个延迟加载的分块 `client.viewer.js` 中
 - **计入的大小** —— `maxAgentDrawBytes` 按请求计算的方式计入一次绘制：图片的文件及其文件头所述的像素，以及按 Host 的计算计入的模型；动画各帧所显示的其他图片在解码时不计入，OBJ、Collada、STL 或 PLY 文件随文件增大的解析开销，以及 Host 不读取的纹理格式（只计入其文件）也是如此。
 - **自身的帧需要 `ImageDecoder`** —— 不支持它的浏览器（如 17 之前的 Safari）只显示动画图片的第一帧。
 - **固定的跳过规则** —— 扫描总是跳过隐藏文件夹与 `node_modules`；放在隐藏文件夹中的美术素材不会显示。
+- **欢迎页的美术画面在 macOS 上占用页面的窗口拖动** —— 画面在引导欢迎页上绘制期间，只有窗口顶部的拖拽条拖动窗口，因为在那里，页面中拖动窗口的部分收不到指针移动。
+- **欢迎页美术画面的水依赖 three.js 的着色器源码** —— `welcome-water.ts` 把它的代码插入 three.js 物理材质的顶点着色器与片段着色器中指定名称的行，其中某一行缺失或出现两次时，水的材质无法创建：three.js 升级后若改了其中某一行的名称，画面不会开始绘制，引导显示其静态插图。`tests/welcome-water.client.spec.ts` 列出这些代码依赖的每一行。
 
 <a id="dev-note"></a>
 ### 开发备注

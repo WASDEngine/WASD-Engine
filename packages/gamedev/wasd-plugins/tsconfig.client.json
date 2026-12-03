@@ -36,6 +36,9 @@
       "path": "../../client/ui-conversation/tsconfig.client.json"
     },
     {
+      "path": "../ui-game-mcp"
+    },
+    {
       "path": "../../client/ui-model-selection"
     },
     {

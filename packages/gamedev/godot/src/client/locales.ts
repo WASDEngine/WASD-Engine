@@ -1,4 +1,4 @@
-/** Game tab and Godot tool card copy owned by the locale dictionaries. */
+/** Game tab, Godot tool card, and Playtest copy owned by the locale dictionaries. */
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Locale namespace of the Game tab and the Godot tool cards. */
@@ -70,6 +70,8 @@ export const en = {
   'card.preview': 'Screenshot preview',
   'card.close': 'Close',
   'card.inspect': 'Inspect',
+  'playtest.action': 'Playtest',
+  'playtest.label': 'Playtest {title}',
 } satisfies Record<string, string>
 
 /** Keys of the `godot` locale namespace. */
@@ -77,7 +79,7 @@ export type GodotUiKey = keyof typeof en
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** Game tab, its title and guide entry, and the Godot tool cards. */
+    /** Game tab, its title and guide entry, the Godot tool cards, and Playtest in the projects view. */
     godot: GodotUiKey
   }
 }
@@ -148,6 +150,8 @@ export const zh = {
   'card.preview': '截图预览',
   'card.close': '关闭',
   'card.inspect': '查看详情',
+  'playtest.action': '试玩',
+  'playtest.label': '试玩 {title}',
 } satisfies Record<GodotUiKey, string>
 
 /** Japanese copy. */
@@ -216,6 +220,8 @@ export const ja = {
   'card.preview': 'スクリーンショットのプレビュー',
   'card.close': '閉じる',
   'card.inspect': '詳細を表示',
+  'playtest.action': 'テストプレイ',
+  'playtest.label': '{title} をテストプレイ',
 } satisfies Record<GodotUiKey, string>
 
 /** Spanish copy. */
@@ -284,6 +290,8 @@ export const es = {
   'card.preview': 'Vista previa de la captura',
   'card.close': 'Cerrar',
   'card.inspect': 'Inspeccionar',
+  'playtest.action': 'Probar',
+  'playtest.label': 'Probar {title}',
 } satisfies Record<GodotUiKey, string>
 
 /** French copy. */
@@ -352,6 +360,8 @@ export const fr = {
   'card.preview': 'Aperçu de la capture',
   'card.close': 'Fermer',
   'card.inspect': 'Inspecter',
+  'playtest.action': 'Tester',
+  'playtest.label': 'Tester {title}',
 } satisfies Record<GodotUiKey, string>
 
 /** German copy. */
@@ -420,6 +430,8 @@ export const de = {
   'card.preview': 'Screenshot-Vorschau',
   'card.close': 'Schließen',
   'card.inspect': 'Untersuchen',
+  'playtest.action': 'Testen',
+  'playtest.label': '{title} testen',
 } satisfies Record<GodotUiKey, string>
 
 /** Russian copy. */
@@ -488,6 +500,8 @@ export const ru = {
   'card.preview': 'Просмотр снимка',
   'card.close': 'Закрыть',
   'card.inspect': 'Подробнее',
+  'playtest.action': 'Протестировать',
+  'playtest.label': 'Протестировать {title}',
 } satisfies Record<GodotUiKey, string>
 
 /** Brazilian Portuguese copy. */
@@ -556,4 +570,6 @@ export const pt = {
   'card.preview': 'Pré-visualização da captura',
   'card.close': 'Fechar',
   'card.inspect': 'Inspecionar',
+  'playtest.action': 'Testar',
+  'playtest.label': 'Testar {title}',
 } satisfies Record<GodotUiKey, string>

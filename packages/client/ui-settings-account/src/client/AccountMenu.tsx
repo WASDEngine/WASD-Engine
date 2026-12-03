@@ -91,8 +91,9 @@ export function AccountMenu({
         else if (id === 'signin') beginSignIn()
         else void requestSignOut()
       }} />
-    {account.loginVisible && !account.onboarding && <SignInDialog account={account} colorScheme={colorScheme}
-      start={start} cancel={cancel} t={t}
+    {/* WASD Engine: the Desktop introduction draws its own sign-in. */}
+    {account.loginVisible && !account.onboarding && account.desktopOnboardingVisible !== true && <SignInDialog account={account}
+      colorScheme={colorScheme} start={start} cancel={cancel} t={t}
       close={() => { showLogin(false) }}
       useApiKey={apiKeyEntry === false ? undefined : () => { showLogin(false); openOnboarding('deepseek-official') }}
       required={signInRequired} />}

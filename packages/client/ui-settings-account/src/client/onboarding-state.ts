@@ -9,7 +9,7 @@ import type { AccountSnapshot } from './AccountSection.tsx'
 import type { DesktopOnboardingState, OnboardingChange } from './onboarding-contract.ts'
 
 function freshProgress(): OnboardingProgress {
-  return { version: 1, step: 'welcome', purpose: null, process: null, completion: null, usage: 'compact', developerTools: false }
+  return { version: 1, step: 'welcome', purpose: null, process: null, workflow: null, completion: null, usage: 'compact', developerTools: false }
 }
 
 /** Host-backed progress; completing writes active preferences before the durable done marker. */
@@ -74,14 +74,16 @@ export class DesktopOnboardingController {
    * @returns whether Host settings accepted the complete next progress value.
    */
   async update(change: OnboardingChange): Promise<boolean> {
-    if (this.completing || (this.saving && this.draft === undefined) || this.disposed || this.account.getSnapshot().view?.status !== 'credential-stored') return false
+    // WASD Engine: a signed-out user makes the choices too, and signs in at the end.
+    if (this.completing || (this.saving && this.draft === undefined) || this.disposed
+      || this.account.getSnapshot().view === undefined) return false
     const current = this.draft ?? this.readProgress()
     if (current === undefined || current.step === 'done') return false
     const next = { ...current, ...change }
     this.draft = next
     this.error = null
     const pending = this.updates.then(async () => {
-      if (this.disposed || this.account.getSnapshot().view?.status !== 'credential-stored') return false
+      if (this.disposed || this.account.getSnapshot().view === undefined) return false
       return this.save(next, false)
     }).finally(() => {
       if (this.draft === next) this.draft = undefined
@@ -114,12 +116,14 @@ export class DesktopOnboardingController {
     if (this.saving || this.disposed || this.account.getSnapshot().view?.status !== 'credential-stored') return false
     const current = this.readProgress()
     if (current === undefined || current.step === 'done' || current.step === 'welcome') return false
-    const office = reason === 'completed' && current.purpose === 'office'
+    // WASD Engine: a user who works through another agent chooses no purpose or detail level and gets the defaults.
+    const agent = reason === 'completed' && current.workflow === 'agent'
+    const office = reason === 'completed' && !agent && current.purpose === 'office'
     const development = reason === 'completed' && !office
-    if (development && current.process === null) return false
+    if (development && !agent && current.process === null) return false
     return this.save({
       ...current, step: 'done', completion: reason,
-      process: office ? 'compact' : reason === 'skipped' ? 'standard' : current.process,
+      process: office ? 'compact' : reason === 'skipped' || agent ? 'standard' : current.process,
       usage: development ? 'detailed' : 'compact', developerTools: development,
     }, true)
   }
@@ -129,7 +133,8 @@ export class DesktopOnboardingController {
    * @returns whether the read or pending write succeeded; false when nothing can be retried.
    */
   async retry(): Promise<boolean> {
-    if (this.saving || this.completing || this.draft !== undefined || this.disposed || this.account.getSnapshot().view?.status !== 'credential-stored') return false
+    if (this.saving || this.completing || this.draft !== undefined || this.disposed
+      || this.account.getSnapshot().view === undefined) return false
     if (this.settings.getSnapshot().error !== null && this.progress.getSnapshot().status === 'loading') {
       await this.settings.ensure()
       return this.progress.getSnapshot().status === 'ready'
@@ -151,7 +156,8 @@ export class DesktopOnboardingController {
   private readProgress(): OnboardingProgress | undefined {
     const value = this.progress.getSnapshot().value
     return value === undefined ? undefined : {
-      ...value, purpose: value.purpose ?? null, process: value.process ?? null, completion: value.completion ?? null,
+      ...value, purpose: value.purpose ?? null, process: value.process ?? null, workflow: value.workflow ?? null,
+      completion: value.completion ?? null,
     }
   }
 
@@ -218,7 +224,8 @@ export class DesktopOnboardingController {
     const next: DesktopOnboardingState = {
       progress: shallowEqual(previous.progress, progress) ? previous.progress : progress,
       creditFunded: this.creditFunded ?? false,
-      visible: !done && signedIn && !unavailable,
+      // WASD Engine: a signed-out user sees the introduction too, unless an API key finishes it as upstream does.
+      visible: !done && account !== undefined && (signedIn || this.hasApiKey !== true) && !unavailable,
       status: this.completing || (this.saving && this.draft === undefined) ? 'saving' : unavailable || readFailed || accountFailed || this.error !== null ? 'error'
         : host.status === 'loading' || account === undefined ? 'loading' : 'ready',
       error: unavailable || readFailed ? 'settings' : this.error,

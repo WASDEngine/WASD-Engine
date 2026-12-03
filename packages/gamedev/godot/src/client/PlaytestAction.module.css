@@ -1,0 +1,8 @@
+/* Why the last Playtest did not start the game, beside the project's actions. */
+.failure {
+  flex-basis: 100%;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: right;
+}

@@ -7,17 +7,20 @@
  * the Host's `GET /api/game-assets.file` route inside the Session's project folder, which a link inside the project
  * cannot lead a read out of. The plugin also answers the agent's asset tools: it draws an asset for a
  * `game-assets/render` request of a Session it may read, inside the folder the request names, and opens an asset in the
- * Session's Assets tab for `game-assets/reveal`.
+ * Session's Assets tab for `game-assets/reveal`. It also draws the art of the Desktop introduction's welcome step, a
+ * game level under construction that answers the pointer, from the same chunk.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 // Type-only: the ctx.remote merge with the `workspaceFiles` namespace and the forwarded events, the `file` resource
-// protocol, the sessions service and its list of Sessions with their folders, and the right Sidebar's registry and seats.
+// protocol, the sessions service and its list of Sessions with their folders, the right Sidebar's registry and seats,
+// and the Desktop introduction's welcome art slot.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-files/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { AssetGrid } from '@deepseek-ai/dsh-game-assets/types'
@@ -28,6 +31,7 @@ import { answerRender, canDrawModels, drawWeight, HEAD_BYTES, type AgentRenderSo
 import { MAX_TEXT_BYTES, type AnimationSources } from './animations2d.ts'
 import { AssetsTab, AssetsTabTitle, type AssetsTabInjected } from './AssetsTab.tsx'
 import { AssetsGlyph } from './icon.tsx'
+import { WelcomeArt } from './WelcomeArt.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { DrawQueue } from './queue.ts'
 import { readAsset, readHead, relatedUrl, type AssetFile } from './read.ts'
@@ -102,7 +106,8 @@ export const Config: z<Config, Required<Config>> = z.object({
 export const inject = ['slots', 'locale', 'sidebarRightTabs', 'sessions', 'remote', 'remote.workspaceFiles']
 
 /**
- * Register the Assets tab type, its body and chip title, its copy, and the answers to the agent's asset tools.
+ * Register the Assets tab type, its body and chip title, its copy, the answers to the agent's asset tools, and the
+ * Desktop introduction's welcome art.
  * @param ctx - the browser plugin context.
  * @param config - the scan and preview caps.
  */
@@ -222,6 +227,10 @@ export function apply(ctx: Context, config: Required<Config> = Config({})): void
   ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab.title', key: TAB_ID, locale: NS,
   }, AssetsTabTitle))
+  // The Desktop introduction's welcome step shows a game level under construction, which the viewers' chunk draws.
+  ctx.slots.inject('settings.account.onboarding.welcome-art', () => ctx.slots.register({
+    name: 'settings.account.onboarding.welcome-art',
+  }, WelcomeArt))
 
   // The agent's asset tools: this window draws for the Sessions it may read, several pictures at a time in the order
   // the requests came; a window that cannot draw 3D leaves a model to another window. Once WebGL worked, it works.

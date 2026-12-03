@@ -5,7 +5,9 @@
  * Explore or with a private link names the last release and whether the choice changes who can find the game, takes
  * notes, lists the Windows and macOS builds every share includes and offers the Web build as the one platform to check,
  * offers a new game once the project has one, says when the folder is a copy, and asks the agent to share; exporting
- * takes the platforms, desktop, Web, and mobile, and asks the agent to build them.
+ * takes the platforms, desktop, Web, and mobile, and asks the agent to build them. In the projects view the button
+ * names its project, and the dialog shows the prompt for the agent that builds the game instead, with the project
+ * folder among the tools' arguments, to copy or, where the window refuses the clipboard, to select.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,10 +17,11 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import {
-  ExportShareButton, type ExportShareButtonProps, type ExportShareInjected, type ExportSharePlacement,
+  ExportShareButton, ProjectExportShareButton, type ExportShareButtonProps, type ExportShareInjected, type ExportSharePlacement,
+  type ProjectExportShareButtonProps, type ProjectExportShareInjected,
 } from '../src/client/ExportShareButton.tsx'
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
-import { exportCalls, shareArguments } from '../src/client/mount.ts'
+import { agentPrompt, exportCalls, shareArguments } from '../src/client/mount.ts'
 import type { WasdProjectView } from '../src/types.ts'
 
 afterEach(() => { cleanup() })
@@ -253,6 +256,72 @@ describe('ExportShareButton', () => {
   })
 })
 
+/**
+ * The button of a project in the projects view, whose prompt the real rules write.
+ * @param options - the project's state and the window's clipboard.
+ * @returns the injected operations.
+ */
+function projectButton(options: { readonly view?: WasdProjectView; readonly copyText?: ProjectExportShareInjected['copyText'] } = {}) {
+  const readProject = vi.fn<ProjectExportShareInjected['readProject']>(() => Promise.resolve({ view: options.view ?? { godot: true } }))
+  const prompt = vi.fn<ProjectExportShareInjected['prompt']>((projectDir, action) => agentPrompt(t, projectDir, action))
+  const copyText = vi.fn<ProjectExportShareInjected['copyText']>(options.copyText ?? (() => Promise.resolve(true)))
+  const props: ProjectExportShareButtonProps = {
+    ...({} as ProjectExportShareButtonProps),
+    workspaceId: brandString<WorkspaceId>('w1'),
+    projectDir: '/games/neon',
+    title: 'Neon Drift',
+    t,
+    readProject,
+    prompt,
+    copyText,
+  }
+  render(<ProjectExportShareButton {...props} />)
+  return { readProject, prompt, copyText }
+}
+
+async function openProjectDialog(): Promise<HTMLElement> {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Export / Share Neon Drift' })) })
+  return screen.getByRole('dialog', { name: en['share.title'] })
+}
+
+describe('ProjectExportShareButton', () => {
+  it('names its project, and shows the prompt for the agent that builds the game instead of asking a Session', async () => {
+    const { readProject, prompt, copyText } = projectButton({ view: PUBLIC_GAME })
+    expect(screen.getByRole('button', { name: 'Export / Share Neon Drift' }).getAttribute('data-placement')).toBe('project')
+    const dialog = await openProjectDialog()
+    expect(readProject).toHaveBeenCalledWith('/games/neon')
+    fireEvent.change(within(dialog).getByRole('textbox', { name: en['share.notes'] }), { target: { value: '  New boss  ' } })
+    await confirm(dialog, en['agent.createPrompt'])
+    const share = { kind: 'share', request: { visibility: 'public', notes: 'New boss', target: 'linked', web: false } } as const
+    expect(prompt).toHaveBeenCalledExactlyOnceWith('/games/neon', share)
+    const field = within(dialog).getByRole<HTMLTextAreaElement>('textbox', { name: en['agent.prompt'] })
+    expect(field.readOnly).toBe(true)
+    expect(field.value).toBe(agentPrompt(t, '/games/neon', share))
+    expect(document.activeElement).toBe(field)
+    expect(within(dialog).getByText(en['agent.promptDescription'])).toBeTruthy()
+    await confirm(dialog, en['agent.copy'])
+    expect(copyText).toHaveBeenCalledWith(field.value)
+    expect(within(dialog).getByRole('button', { name: en['agent.copied'] })).toBeTruthy()
+  })
+
+  it('goes back to the choice it made, and selects the prompt when the window refuses the clipboard', async () => {
+    const { prompt } = projectButton({ copyText: () => Promise.resolve(false) })
+    const dialog = await openProjectDialog()
+    const exportChoice = () => within(dialog).getByRole<HTMLInputElement>('radio', { name: new RegExp(en['share.export'], 'u') })
+    fireEvent.click(exportChoice())
+    await confirm(dialog, en['agent.createPrompt'])
+    expect(prompt).toHaveBeenCalledExactlyOnceWith('/games/neon', { kind: 'export', platforms: ['windows', 'macos'] })
+    const field = within(dialog).getByRole<HTMLTextAreaElement>('textbox', { name: en['agent.prompt'] })
+    expect(field.value).toContain('- `wasd_export_desktop` {"project":"/games/neon","platforms":["windows","macos"]}')
+    await confirm(dialog, en['agent.copy'])
+    expect(within(dialog).getByRole('button', { name: en['agent.copyFailed'] })).toBeTruthy()
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length])
+    await confirm(dialog, en['agent.back'])
+    expect(exportChoice().checked).toBe(true)
+    expect(document.activeElement).toBe(exportChoice())
+  })
+})
+
 describe('prompt copy', () => {
   const SHARE_KEYS = [
     'share.prompt', 'share.promptWithNotes', 'share.promptNewGame', 'share.promptNewGameWithNotes', 'share.promptSameGame', 'share.promptSameGameWithNotes',
@@ -276,6 +345,17 @@ describe('prompt arguments', () => {
     expect(shareArguments({ visibility: 'public', notes: '', target: 'linked', web: false })).toBe('{"visibility":"public"}')
     expect(shareArguments({ visibility: 'private', notes: 'x', target: 'new', web: true })).toBe('{"visibility":"private","web":true,"new_game":true}')
     expect(shareArguments({ visibility: 'public', notes: '', target: 'same', web: false })).toBe('{"visibility":"public","new_game":false}')
+    expect(shareArguments({ visibility: 'public', notes: '', target: 'linked', web: false }, '/games/neon')).toBe('{"project":"/games/neon","visibility":"public"}')
+  })
+
+  it('name the project folder first for an agent outside WASD Engine, in the user\'s language', () => {
+    expect(agentPrompt(t, '/games/neon', { kind: 'export', platforms: ['ios'] })).toBe(
+      'Use WASD Engine\'s MCP tools on the game project in /games/neon, and pass that folder as project to each tool that takes one.\n\n'
+      + t('export.prompt', { calls: '- `wasd_export_mobile` {"project":"/games/neon","platforms":["ios"]}' }),
+    )
+    const share = { kind: 'share', request: { visibility: 'private', notes: 'x', target: 'linked', web: false } } as const
+    expect(agentPrompt(makeTranslate(ja), '/games/neon', share)).toMatch(/^\/games\/neon にあるゲームプロジェクト/u)
+    expect(agentPrompt(t, '/games/neon', share)).toContain('{"project":"/games/neon","visibility":"private"}')
   })
 
   it('list the export\'s tool calls with their arguments, one line each, desktop then Web then mobile', () => {
@@ -284,6 +364,9 @@ describe('prompt arguments', () => {
       '- `wasd_export_desktop` {"platforms":["macos"]}', '- `wasd_export_web` {"zip":true}', '- `wasd_export_mobile` {"platforms":["android","ios"]}',
     ].join('\n'))
     expect(exportCalls(['web'])).toBe('- `wasd_export_web` {"zip":true}')
+    expect(exportCalls(['macos', 'web'], '/games/neon')).toBe([
+      '- `wasd_export_desktop` {"project":"/games/neon","platforms":["macos"]}', '- `wasd_export_web` {"project":"/games/neon","zip":true}',
+    ].join('\n'))
     expect(makeTranslate(en)('export.prompt', { calls: exportCalls(['ios']) })).toBe(
       'Export this game as it is now with these tool calls, one after another, without changing any of its files, then tell me where each file is, how to open, install, or upload it, and what any Web check found:\n- `wasd_export_mobile` {"platforms":["ios"]}',
     )

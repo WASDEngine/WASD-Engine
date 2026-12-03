@@ -1,10 +1,12 @@
 /**
  * Remote contribution and registrations of the devlog's browser half: the Create devlog button after the Export /
- * Share button of each Session header, and in the New Session row of a blank Session. The button exists while the Peer
- * may read the `devlog` Remote's project view; LiveShare keeps it for the owner. Next makes the devlog video's folder
- * through the Remote, opens a Session of the project's Workspace, a blank one that navigation reuses or a new one, and
- * sends it the prompt in the user's language, which names the `devlog-video` skill, the folder, the shape, the chosen
- * entries with their clips, and the notes.
+ * Share button of each Session header, in the New Session row of a blank Session, and among each project's actions in
+ * the projects view that replaces the conversation while the user builds games with another agent. The button exists
+ * while the Peer may read the `devlog` Remote's project view; LiveShare keeps it for the owner. In a Session, Next makes
+ * the devlog video's folder through the Remote, opens a Session of the project's Workspace, a blank one that navigation
+ * reuses or a new one, and sends it the prompt in the user's language, which names the `devlog-video` skill, the
+ * folder, the shape, the chosen entries with their clips, and the notes. In the projects view, Create prompt makes the
+ * folder the same way and shows the prompt for the other agent, which fixed rules write from the same choice.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
@@ -12,13 +14,17 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {} from '@deepseek-ai/dsh-client-ui-game-mcp/client'
+import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-devlog/remote'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type { DevlogEpisodeRequest, DevlogEpisodeStart } from '../types.ts'
-import { CreateDevlogButton, type CreateDevlogInjected, type CreateDevlogPlacement } from './CreateDevlogButton.tsx'
+import {
+  CreateDevlogButton, ProjectCreateDevlogButton, type CreateDevlogInjected, type CreateDevlogPlacement, type ProjectCreateDevlogInjected,
+} from './CreateDevlogButton.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type DevlogUiKey } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
@@ -36,6 +42,9 @@ export const inject = ['remote', 'slots', 'locale', 'remoteAccess', 'sessions', 
  * the header actions, and before the branch and New worktree controls (0) in the New Session options.
  */
 export const CREATE_DEVLOG_ORDER = -8.5
+
+/** Order of the Create devlog button among a project's actions in the projects view: after Playtest (0) and Export / Share (10). */
+export const PROJECT_CREATE_DEVLOG_ORDER = 20
 
 /** The route the Host serves the devlog's clips on, relative to the page's base URI. */
 const MEDIA_ROUTE = 'api/devlog.media'
@@ -57,6 +66,27 @@ export function mediaUrl(baseUri: string, root: string, path: string): string | 
 type Translate = (key: DevlogUiKey, values?: Record<string, string>) => string
 
 /**
+ * What both devlog prompts say of the video: its number, folder, and shape, and one line per covered entry with its
+ * clips.
+ * @param t - the devlog's copy in the user's language.
+ * @param started - the video's folder, number, and covered entries.
+ * @param format - the video's shape.
+ * @returns the values the prompts fill in, and the entry lines.
+ */
+function episodeParts(t: Translate, started: DevlogEpisodeStart, format: DevlogEpisodeRequest['format']) {
+  const values = {
+    number: String(started.number),
+    folder: started.folder,
+    format: t(format === 'vertical' ? 'devlog.promptVertical' : 'devlog.promptLandscape'),
+  }
+  const changes = started.entries.map((entry) => {
+    const clips = entry.media.length === 0 ? t('devlog.promptNoClips') : t('devlog.promptClips', { clips: entry.media.join(', ') })
+    return `- ${entry.date} · ${entry.title} (${clips})`
+  })
+  return { values, changes }
+}
+
+/**
  * The prompt that starts a devlog video's Session.
  * @param t - the devlog's copy in the user's language.
  * @param started - the video's folder, number, and covered entries.
@@ -64,17 +94,33 @@ type Translate = (key: DevlogUiKey, values?: Record<string, string>) => string
  * @returns the prompt.
  */
 export function devlogPrompt(t: Translate, started: DevlogEpisodeStart, request: Pick<DevlogEpisodeRequest, 'format' | 'notes'>): string {
-  const values = {
-    number: String(started.number),
-    folder: started.folder,
-    format: t(request.format === 'vertical' ? 'devlog.promptVertical' : 'devlog.promptLandscape'),
-  }
-  const changes = started.entries.map((entry) => {
-    const clips = entry.media.length === 0 ? t('devlog.promptNoClips') : t('devlog.promptClips', { clips: entry.media.join(', ') })
-    return `- ${entry.date} · ${entry.title} (${clips})`
-  })
+  const { values, changes } = episodeParts(t, started, request.format)
   const prompt = changes.length === 0 ? t('devlog.promptGame', values) : t('devlog.prompt', { ...values, changes: changes.join('\n') })
   return request.notes === '' ? prompt : `${prompt}\n\n${t('devlog.promptNotes', { notes: request.notes })}`
+}
+
+/**
+ * The prompt for an agent outside WASD Engine that builds the game through WASD Engine's MCP server: the game
+ * project's folder, the video {@link devlogPrompt} asks for, the steps of the `devlog-video` skill, which that agent
+ * lacks, with WASD Engine's tool names, and the notes, which win over the steps. Fixed rules write it from the choice;
+ * no model takes part.
+ * @param t - the devlog's copy in the user's language.
+ * @param projectDir - absolute game project folder.
+ * @param started - the video's folder, number, and covered entries.
+ * @param request - what the dialog asked for: the shape and the notes.
+ * @returns the prompt.
+ */
+export function devlogAgentPrompt(
+  t: Translate, projectDir: string, started: DevlogEpisodeStart, request: Pick<DevlogEpisodeRequest, 'format' | 'notes'>,
+): string {
+  const { values, changes } = episodeParts(t, started, request.format)
+  const parts = [
+    t('devlog.agentIntro', { folder: projectDir }),
+    changes.length === 0 ? t('devlog.agentPromptGame', values) : t('devlog.agentPrompt', { ...values, changes: changes.join('\n') }),
+    t('devlog.agentSteps', values),
+  ]
+  if (request.notes !== '') parts.push(t('devlog.agentNotes', { notes: request.notes }))
+  return parts.join('\n\n')
 }
 
 function registerUi(ctx: Context): void {
@@ -96,13 +142,15 @@ function registerUi(ctx: Context): void {
     }
   }
   ctx.remoteAccess.whenAccess('devlog/project', function* () {
+    const readDevlog: CreateDevlogInjected['readDevlog'] = async (projectDir) => {
+      const result = await remote.project(projectDir)
+      return result.ok ? { view: result.value } : { error: result.error.message }
+    }
+    const previewUrl: CreateDevlogInjected['mediaUrl'] = (projectDir, path) => mediaUrl(document.baseURI, projectDir, path)
     const injected = (placement: CreateDevlogPlacement) => (): CreateDevlogInjected => ({
       placement,
-      async readDevlog(projectDir) {
-        const result = await remote.project(projectDir)
-        return result.ok ? { view: result.value } : { error: result.error.message }
-      },
-      mediaUrl: (projectDir, path) => mediaUrl(document.baseURI, projectDir, path),
+      readDevlog,
+      mediaUrl: previewUrl,
       async start(workspaceId, projectDir, request) {
         const started = await remote.startEpisode(projectDir, request)
         if (!started.ok) return started.error.message
@@ -131,6 +179,23 @@ function registerUi(ctx: Context): void {
       locale: NS,
       inject: injected('newSession'),
     }, CreateDevlogButton))
+    // The projects view, which replaces the conversation while the user builds games with another agent, offers the
+    // dialog for each project, and the dialog shows the prompt for that agent.
+    yield ctx.slots.inject('game-mcp.projects.actions', () => ctx.slots.register({
+      name: 'game-mcp.projects.actions',
+      id: 'devlog-create',
+      order: PROJECT_CREATE_DEVLOG_ORDER,
+      locale: NS,
+      inject: (): ProjectCreateDevlogInjected => ({
+        readDevlog,
+        mediaUrl: previewUrl,
+        async prompt(projectDir, request) {
+          const started = await remote.startEpisode(projectDir, request)
+          return started.ok ? { prompt: devlogAgentPrompt(t, projectDir, started.value, request) } : { refused: started.error.message }
+        },
+        copyText: writeClipboard,
+      }),
+    }, ProjectCreateDevlogButton))
   })
 }
 

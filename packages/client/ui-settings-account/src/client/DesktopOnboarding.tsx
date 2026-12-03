@@ -17,10 +17,13 @@ import fork from './wasdengine-onboarding.module.css'
 const onboardingPages = {
   welcome: 'onboarding_welcome',
   credit: 'onboarding_recharge',
+  // WASD Engine: the workflow step reports no page.
+  workflow: undefined,
   purpose: 'onboarding_use_case',
   process: 'onboarding_process',
-  // WASD Engine: the last step, which another plugin draws, reports no page.
+  // WASD Engine: the setup of another agent, which another plugin draws, and the sign-in report no page.
   agents: undefined,
+  signin: undefined,
   done: undefined,
 } as const
 
@@ -29,7 +32,8 @@ const onboardingPages = {
  * @returns the active first-run page.
  */
 export function DesktopOnboarding({
-  state, account, openPlatformPage, renderAgents, update, complete, retry, t, locale, colorScheme, track, exiting = false, reducedMotion,
+  state, account, openPlatformPage, renderAgents, renderWorkflow, renderSignIn, renderWelcomeArt, update, complete, retry, t, locale,
+  colorScheme, track, exiting = false, reducedMotion,
 }: DesktopOnboardingProps) {
   const [dialog, setDialog] = useState<OnboardingConfirmationKind | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -78,9 +82,19 @@ export function DesktopOnboarding({
   const popupClick = (button_name: ProductEventMap['onboarding_popup_click']['button_name']) => {
     track?.('onboarding_popup_click', { popup_name: dialog === 'skip' ? 'skip_setting' : 'skip_charge', button_name })
   }
-  // WASD Engine: a saved last step whose plugin is gone finishes the introduction.
+  // WASD Engine: a signed-out user signs in after the choices, so the last choice leads to the sign-in, and signing in
+  // ends the introduction with the outcome chosen before it.
+  const signedIn = account.view?.status === 'credential-stored'
+  const finish = () => { void (signedIn ? complete('completed') : update({ step: 'signin' })) }
+  const signInDone = state.visible && state.status === 'ready' && targetStep === 'signin' && signedIn
+  const signInOutcome = progress.completion === 'skipped' ? 'skipped' : 'completed'
+  useEffect(() => { if (signInDone) void complete(signInOutcome) }, [signInDone, signInOutcome, complete])
+  // WASD Engine: a saved setup of another agent whose plugin is gone finishes the introduction, and a saved workflow step
+  // without its renderer moves on to the purpose.
   const agentsGone = state.visible && state.status === 'ready' && step === 'agents' && renderAgents === undefined
-  useEffect(() => { if (agentsGone) void complete('completed') }, [agentsGone, complete])
+  useEffect(() => { if (agentsGone) void (signedIn ? complete('completed') : update({ step: 'signin' })) }, [agentsGone, signedIn, complete, update])
+  const workflowGone = state.visible && state.status === 'ready' && targetStep === 'workflow' && renderWorkflow === undefined
+  useEffect(() => { if (workflowGone) void update({ step: 'purpose' }) }, [workflowGone, update])
   if (state.visible && state.status === 'loading') return <OnboardingSurface>
     <div className={css.loading} role="status">{t('onboardingLoading')}</div>
   </OnboardingSurface>
@@ -91,12 +105,19 @@ export function DesktopOnboarding({
       : step === 'process' && progress.process !== null ? ({ compact: 'focus_result', standard: 'key_detail', detailed: 'full_process' } as const)[progress.process] : undefined
     track?.('onboarding_page_click', { page_name: pageName, button_name, ...selected_content === undefined ? {} : { selected_content } })
   }
-  const go = (next: 'welcome' | 'credit' | 'purpose' | 'process' | 'agents') => { void update({ step: next }) }
-  // WASD Engine: the choices end on the last step while a plugin draws it.
-  const finishChoices = () => {
-    if (renderAgents !== undefined) go('agents')
-    else void complete('completed')
+  const go = (next: 'welcome' | 'credit' | 'workflow' | 'purpose' | 'process' | 'agents') => { void update({ step: next }) }
+  // WASD Engine: the workflow step, while drawn, comes before the purpose; With another agent leads to the setup of
+  // another agent instead of the purpose and detail level.
+  const choices = renderWorkflow !== undefined ? 'workflow' : 'purpose'
+  const workflowNext = () => {
+    if (progress.workflow !== 'agent') go('purpose')
+    else if (renderAgents !== undefined) go('agents')
+    else finish()
   }
+  // WASD Engine: the sign-in's Close returns to the furthest step of the chosen path and forgets a Skip.
+  const signInBack = progress.workflow === 'agent' && renderWorkflow !== undefined ? renderAgents !== undefined ? 'agents' : 'workflow'
+    : progress.process !== null && progress.purpose !== 'office' ? 'process'
+      : progress.purpose !== null || (progress.workflow !== null && renderWorkflow !== undefined) ? 'purpose' : choices
   const canRecharge = openPlatformPage !== undefined
   const recharge = () => {
     setDialog(null)
@@ -107,39 +128,49 @@ export function DesktopOnboarding({
   const later = () => {
     const balance = account.details?.balance
     if (balance?.status === 'ready' && !hasOnboardingCredit(balance)) setDialog('credit')
-    else go('purpose')
+    else go(choices)
   }
   const purposeNext = () => {
-    if (progress.purpose === 'office') finishChoices()
+    if (progress.purpose === 'office') finish()
     else go('process')
   }
   return <>
     <OnboardingSurface exiting={exiting}>
       <section key={step} ref={page} className={`${css.page} ${dialog !== null ? css.blurred : ''}`} data-desktop-onboarding={step} lang={locale} aria-labelledby="desktop-onboarding-title" aria-busy={busy}>
-        {step === 'welcome' && <OnboardingWelcomeStep t={t} locale={locale} colorScheme={colorScheme} heading={heading} busy={busy} onStart={() => { click('next'); go('purpose') }} />}
+        {step === 'welcome' && <OnboardingWelcomeStep t={t} locale={locale} colorScheme={colorScheme} heading={heading} busy={busy} onStart={() => { click('next'); go(choices) }}
+          renderWelcomeArt={renderWelcomeArt} reducedMotion={reducedMotion} />}
         {step === 'credit' && <OnboardingCreditStep t={t} locale={locale} colorScheme={colorScheme} heading={heading} busy={busy}
-          funded={state.creditFunded} canRecharge={canRecharge} onContinue={() => { click('continue'); go('purpose') }} onRecharge={() => { click('charge'); recharge() }} onLater={() => { click('later'); later() }} />}
+          funded={state.creditFunded} canRecharge={canRecharge} onContinue={() => { click('continue'); go(choices) }} onRecharge={() => { click('charge'); recharge() }} onLater={() => { click('later'); later() }} />}
+        {step === 'workflow' && renderWorkflow?.({
+          heading, busy, workflow: progress.workflow, onSelect: (workflow) => { void update({ workflow }) }, onContinue: workflowNext,
+        })}
         {step === 'purpose' && <OnboardingPurposeStep t={t} heading={heading} busy={busy} purpose={progress.purpose}
           onSelect={(purpose) => { void update({ purpose }) }} onContinue={() => { click('next'); purposeNext() }} />}
         {step === 'process' && <OnboardingProcessStep t={t} heading={heading} busy={busy} process={progress.process}
-          onSelect={(process) => { void update({ process }) }} onComplete={() => { click('next'); finishChoices() }} />}
+          onSelect={(process) => { void update({ process }) }} onComplete={() => { click('next'); finish() }} />}
         {step === 'agents' && renderAgents?.({
-          heading, headingId: 'desktop-onboarding-title', busy, next: () => { void complete('completed') },
+          heading, headingId: 'desktop-onboarding-title', busy, next: finish,
           classNames: {
             content: `${css.content} ${css.process} ${fork.agents}`, copy: css.copy as string, subtitle: css.subtitle as string,
             primaryAction: css.primaryAction as string, action: css.action as string,
           },
         })}
+        {step === 'signin' && renderSignIn?.({ back: () => { void update({ step: signInBack, completion: null }) } })}
         {state.error !== null && <div className={css.status} role="alert">{t('onboardingSaveFailed')}<Button disabled={busy} onClick={() => { void retry() }}>{t('onboardingRetry')}</Button></div>}
-        {step !== 'welcome' && <footer className={css.navigation}>
-          <button type="button" disabled={busy} onClick={() => { click('back'); go(step === 'credit' || step === 'purpose' ? 'welcome' : step === 'agents' && progress.purpose !== 'office' ? 'process' : 'purpose') }}><span className={css.backIcon} style={{ maskImage: `url(${backIcon})` }} aria-hidden="true" />{t('onboardingBack')}</button>
-          {/* WASD Engine: the last step's own action finishes the introduction, so it offers no Skip. */}
+        {/* WASD Engine: the sign-in dialog covers the page, and its Close goes back. */}
+        {step !== 'welcome' && step !== 'signin' && <footer className={css.navigation}>
+          <button type="button" disabled={busy} onClick={() => { click('back'); go(step === 'credit' || step === 'workflow' || (step === 'purpose' && choices === 'purpose') ? 'welcome' : step === 'purpose' || step === 'agents' ? 'workflow' : 'purpose') }}><span className={css.backIcon} style={{ maskImage: `url(${backIcon})` }} aria-hidden="true" />{t('onboardingBack')}</button>
+          {/* WASD Engine: the setup's own action ends the choices, so it offers no Skip. */}
           {step !== 'agents' && <button type="button" disabled={busy} onClick={() => { click('skip'); setDialog(step === 'credit' ? 'credit-skip' : 'skip') }}>{t('onboardingSkip')}</button>}
         </footer>}
       </section>
     </OnboardingSurface>
     {dialog !== null && <OnboardingConfirmation kind={dialog} t={t} busy={busy} canRecharge={canRecharge}
-      onClose={() => { popupClick('close'); setDialog(null) }} onContinueSetup={() => { popupClick('setting'); setDialog(null) }} onContinue={() => { popupClick('know'); setDialog(null); go('purpose') }} onRecharge={() => { popupClick('charge'); recharge() }}
-      onSkip={() => { popupClick(dialog === 'skip' ? 'enter' : 'know'); void complete('skipped').then(() => { setDialog(null) }) }} />}
+      onClose={() => { popupClick('close'); setDialog(null) }} onContinueSetup={() => { popupClick('setting'); setDialog(null) }} onContinue={() => { popupClick('know'); setDialog(null); go(choices) }} onRecharge={() => { popupClick('charge'); recharge() }}
+      onSkip={() => {
+        popupClick(dialog === 'skip' ? 'enter' : 'know')
+        // WASD Engine: a signed-out user's Skip waits for the sign-in.
+        void (signedIn ? complete('skipped') : update({ step: 'signin', completion: 'skipped' })).then(() => { setDialog(null) })
+      }} />}
   </>
 }

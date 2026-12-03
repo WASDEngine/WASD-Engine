@@ -1,4 +1,8 @@
-/** Copy of the setup for another agent, in the Desktop introduction and in Settings, owned by the locale dictionaries. */
+/**
+ * Copy of the setup for another agent, in the Desktop introduction and in Settings, of the choice of how the user builds
+ * games, and of the projects view that replaces the conversation while that choice is With another agent, owned by the
+ * locale dictionaries.
+ */
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Locale namespace of the setup panel. */
@@ -20,6 +24,19 @@ export const en = {
   'status.connected': '{name} is connected.',
   'status.failed': 'The MCP server is not running. {message}',
   'status.disconnected': 'Reconnecting to WASD Engine…',
+  'workflow.label': 'How you build games',
+  'workflow.standalone': 'WASD Engine on its own',
+  'workflow.standaloneDescription': 'Chat with WASD Engine’s built-in agent in this window.',
+  'workflow.agent': 'With another agent',
+  'workflow.agentDescription': 'This window lists your agent’s game projects to playtest and share, and gives you prompts for your agent in place of the chat.',
+  'workflow.failed': 'Your choice was not saved. Try again.',
+  'projects.title': 'Game projects',
+  'projects.description': 'Your agent builds these games. Playtest one here, or get a prompt for your agent that makes a devlog or exports and shares a game.',
+  'projects.list': 'Game projects',
+  'projects.empty': 'No game projects yet',
+  'projects.emptyHint': 'Paste this prompt into your agent to connect it to WASD Engine, then ask it to make a game.',
+  'projects.emptyConnected': 'Ask your agent to make a game. Its project shows here.',
+  'projects.setup': 'Connect another agent',
 } satisfies Record<string, string>
 
 /** Keys of the setup panel copy. */
@@ -27,7 +44,7 @@ export type GameMcpUiKey = keyof typeof en
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** The setup for another agent, in the Desktop introduction and in Settings. */
+    /** The setup for another agent, in the Desktop introduction and in Settings, and the projects view. */
     gameMcp: GameMcpUiKey
   }
 }
@@ -48,6 +65,19 @@ export const zh = {
   'status.connected': '{name} 已连接。',
   'status.failed': 'MCP 服务器未运行。{message}',
   'status.disconnected': '正在重新连接 WASD Engine…',
+  'workflow.label': '你如何制作游戏',
+  'workflow.standalone': '单独使用 WASD Engine',
+  'workflow.standaloneDescription': '在这个窗口中与 WASD Engine 内置的智能体对话。',
+  'workflow.agent': '搭配其他智能体',
+  'workflow.agentDescription': '这个窗口会列出你的智能体制作的游戏项目，供你试玩和分享，并用发给智能体的提示词代替对话。',
+  'workflow.failed': '你的选择未能保存，请重试。',
+  'projects.title': '游戏项目',
+  'projects.description': '这些游戏由你的智能体制作。你可以在这里试玩，或者获取一段提示词，让智能体制作开发日志，或导出并分享游戏。',
+  'projects.list': '游戏项目',
+  'projects.empty': '还没有游戏项目',
+  'projects.emptyHint': '将这段提示词粘贴到你的智能体中，把它连接到 WASD Engine，然后让它制作一个游戏。',
+  'projects.emptyConnected': '让你的智能体制作一个游戏，它的项目会显示在这里。',
+  'projects.setup': '连接其他智能体',
 } satisfies Record<GameMcpUiKey, string>
 
 /** Japanese copy. */
@@ -66,6 +96,19 @@ export const ja = {
   'status.connected': '{name} が接続されています。',
   'status.failed': 'MCP サーバーが実行されていません。{message}',
   'status.disconnected': 'WASD Engine に再接続しています…',
+  'workflow.label': 'ゲームの作り方',
+  'workflow.standalone': 'WASD Engine だけで使う',
+  'workflow.standaloneDescription': 'このウィンドウで WASD Engine に内蔵されたエージェントとチャットします。',
+  'workflow.agent': 'ほかのエージェントと使う',
+  'workflow.agentDescription': 'このウィンドウには、エージェントが作ったゲームプロジェクトが並び、テストプレイや共有ができます。チャットの代わりに、エージェントに渡すプロンプトが表示されます。',
+  'workflow.failed': '選択を保存できませんでした。もう一度お試しください。',
+  'projects.title': 'ゲームプロジェクト',
+  'projects.description': 'これらのゲームはエージェントが作っています。ここでテストプレイしたり、開発ログの作成やゲームのエクスポートと共有をエージェントに頼むプロンプトを取得したりできます。',
+  'projects.list': 'ゲームプロジェクト',
+  'projects.empty': 'ゲームプロジェクトはまだありません',
+  'projects.emptyHint': 'このプロンプトをエージェントに貼り付けて WASD Engine に接続し、ゲームを作るよう頼んでください。',
+  'projects.emptyConnected': 'エージェントにゲームを作るよう頼んでください。プロジェクトがここに表示されます。',
+  'projects.setup': 'ほかのエージェントを接続',
 } satisfies Record<GameMcpUiKey, string>
 
 /** Spanish copy. */
@@ -84,6 +127,19 @@ export const es = {
   'status.connected': '{name} está conectado.',
   'status.failed': 'El servidor MCP no está en marcha. {message}',
   'status.disconnected': 'Reconectando con WASD Engine…',
+  'workflow.label': 'Cómo creas tus juegos',
+  'workflow.standalone': 'Solo con WASD Engine',
+  'workflow.standaloneDescription': 'Chatea con el agente integrado de WASD Engine en esta ventana.',
+  'workflow.agent': 'Con otro agente',
+  'workflow.agentDescription': 'Esta ventana muestra los proyectos de juego de tu agente para probarlos y compartirlos, y te da prompts para tu agente en lugar del chat.',
+  'workflow.failed': 'No se guardó tu elección. Inténtalo de nuevo.',
+  'projects.title': 'Proyectos de juego',
+  'projects.description': 'Tu agente crea estos juegos. Prueba uno aquí o consigue un prompt para que tu agente haga un devlog o exporte y comparta un juego.',
+  'projects.list': 'Proyectos de juego',
+  'projects.empty': 'Aún no hay proyectos de juego',
+  'projects.emptyHint': 'Pega este prompt en tu agente para conectarlo con WASD Engine y luego pídele que cree un juego.',
+  'projects.emptyConnected': 'Pide a tu agente que cree un juego. Su proyecto aparecerá aquí.',
+  'projects.setup': 'Conectar otro agente',
 } satisfies Record<GameMcpUiKey, string>
 
 /** French copy. */
@@ -102,6 +158,19 @@ export const fr = {
   'status.connected': '{name} est connecté.',
   'status.failed': 'Le serveur MCP ne fonctionne pas. {message}',
   'status.disconnected': 'Reconnexion à WASD Engine…',
+  'workflow.label': 'Votre façon de créer des jeux',
+  'workflow.standalone': 'WASD Engine seul',
+  'workflow.standaloneDescription': 'Discutez avec l’agent intégré de WASD Engine dans cette fenêtre.',
+  'workflow.agent': 'Avec un autre agent',
+  'workflow.agentDescription': 'Cette fenêtre liste les projets de jeu de votre agent pour les tester et les partager, et vous donne des prompts pour votre agent à la place du chat.',
+  'workflow.failed': 'Votre choix n’a pas été enregistré. Réessayez.',
+  'projects.title': 'Projets de jeu',
+  'projects.description': 'Votre agent crée ces jeux. Testez-en un ici, ou obtenez un prompt pour que votre agent réalise un devlog, ou exporte et partage un jeu.',
+  'projects.list': 'Projets de jeu',
+  'projects.empty': 'Aucun projet de jeu pour l’instant',
+  'projects.emptyHint': 'Collez ce prompt dans votre agent pour le connecter à WASD Engine, puis demandez-lui de créer un jeu.',
+  'projects.emptyConnected': 'Demandez à votre agent de créer un jeu. Son projet apparaîtra ici.',
+  'projects.setup': 'Connecter un autre agent',
 } satisfies Record<GameMcpUiKey, string>
 
 /** German copy. */
@@ -120,6 +189,19 @@ export const de = {
   'status.connected': '{name} ist verbunden.',
   'status.failed': 'Der MCP-Server läuft nicht. {message}',
   'status.disconnected': 'Verbindung zu WASD Engine wird wiederhergestellt…',
+  'workflow.label': 'So entwickelst du Spiele',
+  'workflow.standalone': 'Nur mit WASD Engine',
+  'workflow.standaloneDescription': 'Chatte in diesem Fenster mit dem integrierten Agenten von WASD Engine.',
+  'workflow.agent': 'Mit einem anderen Agenten',
+  'workflow.agentDescription': 'Dieses Fenster listet die Spielprojekte deines Agenten zum Testen und Teilen auf und gibt dir statt des Chats Prompts für deinen Agenten.',
+  'workflow.failed': 'Deine Auswahl wurde nicht gespeichert. Versuche es erneut.',
+  'projects.title': 'Spielprojekte',
+  'projects.description': 'Dein Agent entwickelt diese Spiele. Teste eines hier oder hol dir einen Prompt, mit dem dein Agent ein Devlog erstellt oder ein Spiel exportiert und teilt.',
+  'projects.list': 'Spielprojekte',
+  'projects.empty': 'Noch keine Spielprojekte',
+  'projects.emptyHint': 'Füge diesen Prompt in deinen Agenten ein, um ihn mit WASD Engine zu verbinden, und bitte ihn dann, ein Spiel zu entwickeln.',
+  'projects.emptyConnected': 'Bitte deinen Agenten, ein Spiel zu entwickeln. Sein Projekt erscheint hier.',
+  'projects.setup': 'Anderen Agenten verbinden',
 } satisfies Record<GameMcpUiKey, string>
 
 /** Russian copy. */
@@ -138,6 +220,19 @@ export const ru = {
   'status.connected': '{name} подключён.',
   'status.failed': 'MCP-сервер не работает. {message}',
   'status.disconnected': 'Повторное подключение к WASD Engine…',
+  'workflow.label': 'Как вы создаёте игры',
+  'workflow.standalone': 'Только WASD Engine',
+  'workflow.standaloneDescription': 'Общайтесь со встроенным агентом WASD Engine в этом окне.',
+  'workflow.agent': 'С другим агентом',
+  'workflow.agentDescription': 'В этом окне собраны игровые проекты вашего агента, которые можно тестировать и публиковать, а вместо чата здесь появляются промпты для вашего агента.',
+  'workflow.failed': 'Не удалось сохранить выбор. Попробуйте ещё раз.',
+  'projects.title': 'Игровые проекты',
+  'projects.description': 'Эти игры создаёт ваш агент. Протестируйте игру здесь или получите промпт, по которому агент сделает девлог либо экспортирует и опубликует игру.',
+  'projects.list': 'Игровые проекты',
+  'projects.empty': 'Игровых проектов пока нет',
+  'projects.emptyHint': 'Вставьте этот промпт в своего агента, чтобы подключить его к WASD Engine, а затем попросите его создать игру.',
+  'projects.emptyConnected': 'Попросите агента создать игру. Её проект появится здесь.',
+  'projects.setup': 'Подключить другого агента',
 } satisfies Record<GameMcpUiKey, string>
 
 /** Portuguese copy. */
@@ -156,4 +251,17 @@ export const pt = {
   'status.connected': '{name} está conectado.',
   'status.failed': 'O servidor MCP não está em execução. {message}',
   'status.disconnected': 'Reconectando ao WASD Engine…',
+  'workflow.label': 'Como você cria jogos',
+  'workflow.standalone': 'Só com o WASD Engine',
+  'workflow.standaloneDescription': 'Converse com o agente integrado do WASD Engine nesta janela.',
+  'workflow.agent': 'Com outro agente',
+  'workflow.agentDescription': 'Esta janela lista os projetos de jogo do seu agente para testar e compartilhar, e mostra prompts para o seu agente no lugar do chat.',
+  'workflow.failed': 'Sua escolha não foi salva. Tente novamente.',
+  'projects.title': 'Projetos de jogo',
+  'projects.description': 'Seu agente cria estes jogos. Teste um aqui ou pegue um prompt para o seu agente fazer um devlog ou exportar e compartilhar um jogo.',
+  'projects.list': 'Projetos de jogo',
+  'projects.empty': 'Ainda não há projetos de jogo',
+  'projects.emptyHint': 'Cole este prompt no seu agente para conectá-lo ao WASD Engine e depois peça que ele crie um jogo.',
+  'projects.emptyConnected': 'Peça ao seu agente que crie um jogo. O projeto dele aparecerá aqui.',
+  'projects.setup': 'Conectar outro agente',
 } satisfies Record<GameMcpUiKey, string>

@@ -353,6 +353,8 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 多个 agent 可以同时使用查看器：模型的并行调用、agent 团队的队友、子 agent，以及通过 [MCP 服务器](#mcp-server-for-other-agents)连接的 agent。每个调用的请求都注明调用方 agent 自己的 Session，窗口在该 Session 中读取并绘制；调用在等待期间结束时，其请求会离开窗口的队列。
 
+**欢迎页的美术画面。** 同一插件还占用 `settings.account.onboarding.welcome-art`，即 [`ui-settings-account`](../../packages/client/ui-settings-account/README.zh.md#desktop-onboarding) 的 Desktop 引导覆盖层条目为其欢迎页声明的 slot。查看器分块在那里绘制一个搭建中的游戏关卡：一条跟随指针的线，左侧是完成的关卡，右侧是带三角网格线的白盒，另有编辑器的网格，以及移到指针下方部件上的选择框。关卡里的水是透明的凝胶：池底透过它可见，它轻轻晃动，在关卡转动时滞后摆动，并从指针触碰处扩散波纹。线与关卡的转向跟随窗口内任意位置的指针，包括引导的文案与按钮上方；为此，在 macOS 上，画面让窗口顶部拖拽条下方的页面不拖动窗口，因为在那里，页面中拖动窗口的部分收不到指针移动。这幅画面不读取任何文件，也不调用任何 Remote；无法绘制时（没有 WebGL，或其分块未能加载），它通过该 slot 的 `unavailable` 回调报告，引导改为显示其静态插图。
+
 <a id="audio-tab"></a>
 ## 「音频」标签页与音频工具
 
@@ -444,7 +446,9 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 **窗口。** `godot_run` 携带 Session id 发出 Host 事件 `game-mcp/reveal`。Remote 事件白名单把它转发给每个可以读取该 Session 的窗口，`ui-game-mcp` 行的浏览器插件 [`@deepseek-ai/dsh-client-ui-game-mcp`](../../packages/gamedev/ui-game-mcp/README.zh.md) 随即在其中打开该 Session；之后 Game 标签页会像对待任何由 agent 启动的运行一样为这次运行打开。
 
-**设置。** 每位用户都先登录 WASD Engine；账号插件报告没有已存储的登录时，服务器拒绝工具调用。AI 用量已用完的 Free 账号在消耗该用量的工具失败时会收到升级到 Pro 的提议；其用户继续使用 Free 期间，服务器不向连接的 agent 提供工具会消耗该用量的 provider，即 ElevenLabs、Nano Banana、画面审查和美术参考，之前已连接的 agent 会在下一个工具结果中收到提示（[用完 AI 用量的 Free 账号](../../packages/gamedev/game-mcp/README.zh.md#free-accounts-whose-usage-is-used-up)）。同一个浏览器插件随后在两处提供「使用其他智能体设置」：桌面引导的最后一步 `settings.account.onboarding.agents`，以及设置中的「其他智能体」分区。两处都显示 AI 智能体的标志，并在显示期间跟随 `gameMcp.watch` 流：服务器状态、端点、带令牌的设置提示词，以及 Host 启动以来见过的 agent。[LiveShare](liveshare.zh.md) 把 `gameMcp/watch` 归为仅所有者可用，并且从不把 `gameMcp` 命名空间提供给分享的观看者。
+**搭配其他智能体。** 桌面引导会询问用户如何制作游戏；选择「搭配其他智能体」时，`ui-settings-account` 的进度保存 `workflow` 为 `agent`，之后可在 设置 › 其他智能体 中更改。该值为 `agent` 期间，`ui-game-mcp` 以[项目视图](../../packages/gamedev/ui-game-mcp/README.zh.md#the-projects-view)代替对话：按最近活动由近到远列出游戏项目，每个项目带有 `game-mcp.projects.actions` slot 的条目。`godot` 添加「试玩」，显示项目的 Session 及其「游戏」标签页并启动游戏；`wasd-plugins` 添加「导出 / 分享」，`devlog` 添加「制作开发日志」，它们的对话框不向 Session 发送提示，而是按固定规则为已连接的 agent 生成提示词，并以项目文件夹作为工具的 `project`。
+
+**设置。** 每位用户都要登录 WASD Engine，桌面应用中在引导末尾登录；账号插件报告没有已存储的登录时，服务器拒绝工具调用。AI 用量已用完的 Free 账号在消耗该用量的工具失败时会收到升级到 Pro 的提议；其用户继续使用 Free 期间，服务器不向连接的 agent 提供工具会消耗该用量的 provider，即 ElevenLabs、Nano Banana、画面审查和美术参考，之前已连接的 agent 会在下一个工具结果中收到提示（[用完 AI 用量的 Free 账号](../../packages/gamedev/game-mcp/README.zh.md#free-accounts-whose-usage-is-used-up)）。同一个浏览器插件在两处提供「使用其他智能体设置」：桌面引导中位于登录之前的设置步骤 `settings.account.onboarding.agents`，以及设置中的「其他智能体」分区。两处都显示 AI 智能体的标志（引导的「搭配其他智能体」卡片也通过 `settings.account.onboarding.agent-logos` 显示这些标志），并在显示期间跟随 `gameMcp.watch` 流：服务器状态、端点、带令牌的设置提示词，以及 Host 启动以来见过的 agent。[LiveShare](liveshare.zh.md) 把 `gameMcp/watch` 归为仅所有者可用，并且从不把 `gameMcp` 命名空间提供给分享的观看者。
 
 <a id="agent-feedback"></a>
 ## agent 反馈与 MCP 用量

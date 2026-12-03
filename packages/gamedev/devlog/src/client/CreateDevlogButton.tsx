@@ -1,16 +1,20 @@
 /**
- * The Create devlog button of a game project's Session: in the Session header after Export / Share, and in the New
- * Session row while the Session is blank, since the header shows no actions until the first prompt. It opens a dialog
+ * The Create devlog button of a game project: in the Session header after Export / Share, in the New Session row while
+ * the Session is blank, since the header shows no actions until the first prompt, and among each project's actions in
+ * the projects view, which replaces the conversation while the user builds games with another agent. It opens a dialog
  * that lists the devlog's entries, newest first, each with a checkbox and the videos and images it links, each
  * previewed with a checkbox of its own; a video plays while the pointer rests on it. Entries that a rendered devlog
  * video covers start unchecked, the others checked with their clips. The dialog also takes the video's shape and the
- * user's notes. Next starts the devlog video: the devlog Remote makes its folder, and a Session of the project gets the
- * prompt to make it. The button shows only for a Session of a game project whose Peer may prompt it.
+ * user's notes. In a Session, Next starts the devlog video: the devlog Remote makes its folder, and a Session of the
+ * project gets the prompt to make it; the button shows only for a Session of a game project whose Peer may prompt it.
+ * In the projects view, Create prompt makes the folder the same way and shows the prompt that asks the other agent to
+ * make the video, written from the choices by fixed rules, for the user to copy into that agent; it sends nothing.
  */
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Button, IconLoadingOutlineRegular, IconPlayOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {} from '@deepseek-ai/dsh-client-ui-game-mcp/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
@@ -60,6 +64,48 @@ export interface CreateDevlogInjected {
 
 /** Props of {@link CreateDevlogButton}; the New Session options pass the same Session props as the header actions. */
 export type CreateDevlogButtonProps = PropsRuntime<'conversation.session.header.actions'> & PropsLocale<typeof NS> & InjectFace<CreateDevlogInjected>
+
+/** Registration-side operations of {@link ProjectCreateDevlogButton}. */
+export interface ProjectCreateDevlogInjected {
+  /** Read a project's devlog, as {@link CreateDevlogInjected.readDevlog} does. */
+  readonly readDevlog: CreateDevlogInjected['readDevlog']
+  /** The address of a devlog file's preview, as {@link CreateDevlogInjected.mediaUrl} gives it. */
+  readonly mediaUrl: CreateDevlogInjected['mediaUrl']
+  /**
+   * Make the devlog video's folder and write the prompt that asks the agent building the game to make the video.
+   * @param projectDir - absolute game project folder.
+   * @param request - the entries and clips, the shape, and the notes.
+   * @returns the prompt, or why the folder could not be made.
+   */
+  readonly prompt: (
+    projectDir: string, request: DevlogEpisodeRequest,
+  ) => Promise<{ readonly prompt: string } | { readonly refused: string }>
+  /**
+   * Put the prompt on the clipboard.
+   * @param text - the prompt.
+   * @returns whether the host accepted the write.
+   */
+  readonly copyText: (text: string) => Promise<boolean>
+}
+
+/** Props of {@link ProjectCreateDevlogButton}: one project of the projects view. */
+export type ProjectCreateDevlogButtonProps = PropsRuntime<'game-mcp.projects.actions'> & PropsLocale<typeof NS> & InjectFace<ProjectCreateDevlogInjected>
+
+/** How long the copy button says that the prompt was copied, or how to copy it, in milliseconds. */
+const COPIED_MS = 2000
+
+/**
+ * What Next does: in a Session, start the devlog video there and return undefined once its Session got the prompt,
+ * else why not; in the projects view, make the video's folder and write the prompt for the agent that builds the game.
+ */
+type DialogMode =
+  | { readonly placement: CreateDevlogPlacement; readonly send: (request: DevlogEpisodeRequest) => Promise<string | undefined> }
+  | {
+    readonly placement: 'project'
+    readonly title: string
+    readonly prompt: (request: DevlogEpisodeRequest) => Promise<{ readonly prompt: string } | { readonly refused: string }>
+    readonly copyText: (text: string) => Promise<boolean>
+  }
 
 type Loaded = { readonly state: 'loading' } | { readonly state: 'ready'; readonly view: DevlogProjectView } | { readonly state: 'failed'; readonly message: string }
 
@@ -145,7 +191,7 @@ function Preview({ url, file, label }: { readonly url: string | undefined; reado
 }
 
 /**
- * Render the Create devlog button and its dialog.
+ * Render the Create devlog button of a Session and its dialog.
  * @param props - composed slot props.
  * @returns the button, or null when the Session has no game project, its Peer may not prompt it, or the New Session
  * row shows a Session that is no longer blank, whose header has the button.
@@ -157,6 +203,42 @@ export function CreateDevlogButton({
   const workspaceId = useWorkspaces(state => state.items.find(workspace => workspace.sessionIds.includes(sessionId))?.workspaceId)
   const mayPrompt = useAccess('session/prompt')
   const blank = useSession(state => state.blank)
+  if (projectDir === undefined || workspaceId === undefined || !mayPrompt || (placement === 'newSession' && !blank)) return null
+  const send = (request: DevlogEpisodeRequest): Promise<string | undefined> => start(workspaceId, projectDir, request)
+  return <CreateDevlogDialog projectDir={projectDir} mode={{ placement, send }} readDevlog={readDevlog} mediaUrl={mediaUrl} t={t} />
+}
+
+/**
+ * Render the Create devlog button of a project in the projects view and its dialog, whose last button shows the prompt
+ * for the agent that builds the game.
+ * @param props - composed slot props.
+ * @returns the button.
+ */
+export function ProjectCreateDevlogButton({
+  projectDir, title, t, readDevlog, mediaUrl, prompt, copyText,
+}: ProjectCreateDevlogButtonProps) {
+  return (
+    <CreateDevlogDialog projectDir={projectDir} readDevlog={readDevlog} mediaUrl={mediaUrl} t={t}
+      mode={{ placement: 'project', title, prompt: request => prompt(projectDir, request), copyText }} />
+  )
+}
+
+/**
+ * The button and its dialog.
+ * @param props.projectDir - absolute game project folder.
+ * @param props.mode - where the button sits and what the dialog's last button does.
+ * @param props.readDevlog - reads the project's devlog.
+ * @param props.mediaUrl - addresses a devlog file's preview.
+ * @param props.t - copy.
+ * @returns the button and the dialog.
+ */
+function CreateDevlogDialog({ projectDir, mode, readDevlog, mediaUrl, t }: {
+  readonly projectDir: string
+  readonly mode: DialogMode
+  readonly readDevlog: CreateDevlogInjected['readDevlog']
+  readonly mediaUrl: CreateDevlogInjected['mediaUrl']
+  readonly t: CreateDevlogButtonProps['t']
+}) {
   const [open, setOpen] = useState(false)
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' })
   const [choice, setChoice] = useState<Choice>(new Map())
@@ -164,12 +246,35 @@ export function CreateDevlogButton({
   const [notes, setNotes] = useState('')
   const [sending, setSending] = useState(false)
   const [failure, setFailure] = useState<string>()
+  const [prompt, setPrompt] = useState<string>()
+  const [copied, setCopied] = useState<'devlog.copied' | 'devlog.copyFailed'>()
+  // The last prompt of this opening, by its request, so that Back and Create prompt again make no second folder.
+  const written = useRef<{ readonly request: string; readonly prompt: string }>(undefined)
+  const promptArea = useRef<HTMLTextAreaElement>(null)
+  const options = useRef<HTMLDivElement>(null)
+  // Set by Back, so that the dialog's fields take the focus from the prompt view's buttons, which leave with it.
+  const returning = useRef(false)
   const id = useId()
-  if (projectDir === undefined || workspaceId === undefined || !mayPrompt || (placement === 'newSession' && !blank)) return null
+  useEffect(() => {
+    if (copied === undefined) return
+    const timer = setTimeout(() => { setCopied(undefined) }, COPIED_MS)
+    return () => { clearTimeout(timer) }
+  }, [copied])
+  useEffect(() => {
+    if (prompt !== undefined) {
+      promptArea.current?.focus()
+      return
+    }
+    if (!returning.current) return
+    returning.current = false
+    options.current?.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus()
+  }, [prompt])
 
   const show = (): void => {
     setOpen(true)
     setFailure(undefined)
+    setPrompt(undefined)
+    written.current = undefined
     setLoaded({ state: 'loading' })
     void readDevlog(projectDir).then((result) => {
       if ('view' in result) {
@@ -203,9 +308,30 @@ export function CreateDevlogButton({
     })
   }
   const confirm = async (): Promise<void> => {
+    const request: DevlogEpisodeRequest = { entries: chosenEntries(entries, choice), format, notes: notes.trim() }
+    if (mode.placement === 'project') {
+      const key = JSON.stringify(request)
+      if (written.current?.request === key) {
+        setCopied(undefined)
+        setPrompt(written.current.prompt)
+        return
+      }
+      setSending(true)
+      setFailure(undefined)
+      const outcome = await mode.prompt(request)
+      setSending(false)
+      if ('refused' in outcome) {
+        setFailure(t('devlog.failed', { message: outcome.refused }))
+        return
+      }
+      written.current = { request: key, prompt: outcome.prompt }
+      setCopied(undefined)
+      setPrompt(outcome.prompt)
+      return
+    }
     setSending(true)
     setFailure(undefined)
-    const refused = await start(workspaceId, projectDir, { entries: chosenEntries(entries, choice), format, notes: notes.trim() })
+    const refused = await mode.send(request)
     setSending(false)
     if (refused !== undefined) {
       setFailure(t('devlog.failed', { message: refused }))
@@ -213,6 +339,16 @@ export function CreateDevlogButton({
     }
     setNotes('')
     setOpen(false)
+  }
+  const copy = (): void => {
+    if (prompt === undefined || mode.placement !== 'project') return
+    void mode.copyText(prompt).then((accepted) => {
+      setCopied(accepted ? 'devlog.copied' : 'devlog.copyFailed')
+      if (accepted) return
+      // A host that refuses clipboard writes, such as an embedded browser, still copies a keyboard selection.
+      promptArea.current?.focus()
+      promptArea.current?.select()
+    })
   }
   const blocked = sending || loaded.state !== 'ready' || (entries.length > 0 && choice.size === 0)
   const formatLabels: Readonly<Record<DevlogVideoFormat, readonly [DevlogUiKey, DevlogUiKey]>> = {
@@ -222,7 +358,8 @@ export function CreateDevlogButton({
 
   return (
     <>
-      <button type="button" className={css.trigger} data-placement={placement} onClick={show} title={t('devlog.tooltip')}>
+      <button type="button" className={css.trigger} data-placement={mode.placement} onClick={show} title={t('devlog.tooltip')}
+        aria-label={mode.placement === 'project' ? t('devlog.projectLabel', { title: mode.title }) : undefined}>
         <IconPlayOutlineRegular size={14} className={css.icon} />
         {t('devlog.button')}
       </button>
@@ -233,124 +370,150 @@ export function CreateDevlogButton({
         contentClassName={css.content ?? ''}
         title={t('devlog.title')}
         closeLabel={t('devlog.close')}
-        description={t('devlog.description')}
-        footer={(
-          <div className={css.footer}>
-            <Button variant="ghost" onClick={close} disabled={sending}>{t('devlog.cancel')}</Button>
-            <Button
-              variant="primary"
-              onClick={() => { void confirm() }}
-              disabled={blocked}
-              icon={sending ? <IconLoadingOutlineRegular size={16} className={css.spinner} /> : undefined}
-            >
-              {t('devlog.next')}
-            </Button>
-          </div>
-        )}
-      >
-        <div className={css.body}>
-          {loaded.state === 'failed'
-            ? <p className={css.warning} role="alert">{t('devlog.loadFailed', { message: loaded.message })}</p>
-            : loaded.state === 'loading' && <p className={css.status}><IconLoadingOutlineRegular size={14} className={css.spinner} /></p>}
-          {loaded.state === 'ready' && entries.length === 0 && <p className={css.notice}>{t('devlog.empty')}</p>}
-          {entries.length > 0 && (
-            <fieldset className={css.field}>
-              <div className={css.listHead}>
-                <legend className={css.label}>{t('devlog.changes')}</legend>
-                <span className={css.hint}>{t('devlog.selected', { count: String(choice.size), total: String(entries.length) })}</span>
-                <span className={css.listActions}>
-                  <button type="button" className={css.link} disabled={sending} onClick={() => { setChoice(fullChoice(entries)) }}>{t('devlog.selectAll')}</button>
-                  <button type="button" className={css.link} disabled={sending} onClick={() => { setChoice(new Map()) }}>{t('devlog.selectNone')}</button>
-                </span>
-              </div>
-              <ul className={css.entries}>
-                {[...entries].reverse().map((entry) => {
-                  const clips = choice.get(entryKey(entry))
-                  const entryId = `${id}-${entries.indexOf(entry)}`
-                  return (
-                    <li key={entryKey(entry)} className={css.entry} data-chosen={clips === undefined ? undefined : ''}>
-                      <label className={css.entryHead}>
-                        <input
-                          type="checkbox"
-                          className={css.box}
-                          checked={clips !== undefined}
-                          disabled={sending}
-                          aria-describedby={entry.summary === '' ? undefined : `${entryId}-summary`}
-                          onChange={(event) => { toggleEntry(entry, event.target.checked) }}
-                        />
-                        <span className={css.entryTitle}>{entry.title}</span>
-                        <span className={css.date}>{entry.date}</span>
-                        {entry.episode !== undefined && <span className={css.badge}>{t('devlog.inVideo')}</span>}
-                      </label>
-                      {entry.summary !== '' && <p id={`${entryId}-summary`} className={css.summary}>{entry.summary}</p>}
-                      {entry.media.length === 0
-                        ? <p className={css.hint}>{t('devlog.noClips')}</p>
-                        : (
-                          <div className={css.clips}>
-                            {entry.media.map((file) => {
-                              const label = t('devlog.useClip', { name: fileName(file.path) })
-                              return (
-                                <label key={file.path} className={css.clip} data-missing={file.exists ? undefined : ''} title={file.exists ? fileName(file.path) : t('devlog.missing')}>
-                                  <Preview url={mediaUrl(projectDir, file.path)} file={file} label={fileName(file.path)} />
-                                  <input
-                                    type="checkbox"
-                                    className={css.clipBox}
-                                    aria-label={label}
-                                    checked={clips?.has(file.path) ?? false}
-                                    disabled={sending || clips === undefined || !file.exists}
-                                    onChange={(event) => { toggleClip(entry, file.path, event.target.checked) }}
-                                  />
-                                </label>
-                              )
-                            })}
-                          </div>
-                        )}
-                    </li>
-                  )
-                })}
-              </ul>
-            </fieldset>
-          )}
-          <fieldset className={css.field}>
-            <legend className={css.label}>{t('devlog.format')}</legend>
-            <div className={css.formats} role="radiogroup">
-              {FORMATS.map((value) => {
-                const [name, hint] = formatLabels[value]
-                return (
-                  <label key={value} className={css.format} data-selected={format === value ? '' : undefined}>
-                    <input
-                      type="radio"
-                      name={`${id}-format`}
-                      className={css.radio}
-                      value={value}
-                      checked={format === value}
-                      disabled={sending}
-                      aria-describedby={`${id}-${value}-hint`}
-                      onChange={() => { setFormat(value) }}
-                    />
-                    <span className={css.formatName}>{t(name)}</span>
-                    <span id={`${id}-${value}-hint`} className={css.hint}>{t(hint)}</span>
-                  </label>
-                )
-              })}
+        description={t(prompt !== undefined ? 'devlog.promptDescription' : mode.placement === 'project' ? 'devlog.projectDescription' : 'devlog.description')}
+        footer={prompt !== undefined
+          ? (
+            <div className={css.footer}>
+              <Button variant="ghost" onClick={() => { returning.current = true; setPrompt(undefined) }}>{t('devlog.back')}</Button>
+              <Button variant="primary" onClick={copy}>{t(copied ?? 'devlog.copy')}</Button>
             </div>
-          </fieldset>
-          <div className={css.field}>
-            <label className={css.label} htmlFor={`${id}-notes`}>{t('devlog.notes')}</label>
-            <textarea
-              id={`${id}-notes`}
-              className={css.notes}
-              value={notes}
-              maxLength={NOTES_LIMIT}
-              rows={3}
-              placeholder={t('devlog.notesPlaceholder')}
-              onChange={(event) => { setNotes(event.currentTarget.value) }}
-              disabled={sending}
-            />
-            <span className={css.hint}>{t('devlog.usage')}</span>
-          </div>
-          {failure !== undefined && <p className={css.warning} role="alert">{failure}</p>}
-        </div>
+          )
+          : (
+            <div className={css.footer}>
+              <Button variant="ghost" onClick={close} disabled={sending}>{t('devlog.cancel')}</Button>
+              <Button
+                variant="primary"
+                onClick={() => { void confirm() }}
+                disabled={blocked}
+                icon={sending ? <IconLoadingOutlineRegular size={16} className={css.spinner} /> : undefined}
+              >
+                {t(mode.placement === 'project' ? 'devlog.createPrompt' : 'devlog.next')}
+              </Button>
+            </div>
+          )}
+      >
+        {prompt !== undefined
+          ? (
+            <div className={css.body}>
+              <div className={css.field}>
+                <label className={css.label} htmlFor={`${id}-prompt`}>{t('devlog.promptLabel')}</label>
+                <textarea
+                  id={`${id}-prompt`}
+                  ref={promptArea}
+                  className={`${css.notes} ${css.prompt}`}
+                  readOnly
+                  rows={12}
+                  value={prompt}
+                  onFocus={(event) => { event.currentTarget.select() }}
+                />
+              </div>
+            </div>
+          )
+          : (
+            <div ref={options} className={css.body}>
+              {loaded.state === 'failed'
+                ? <p className={css.warning} role="alert">{t('devlog.loadFailed', { message: loaded.message })}</p>
+                : loaded.state === 'loading' && <p className={css.status}><IconLoadingOutlineRegular size={14} className={css.spinner} /></p>}
+              {loaded.state === 'ready' && entries.length === 0 && <p className={css.notice}>{t('devlog.empty')}</p>}
+              {entries.length > 0 && (
+                <fieldset className={css.field}>
+                  <div className={css.listHead}>
+                    <legend className={css.label}>{t('devlog.changes')}</legend>
+                    <span className={css.hint}>{t('devlog.selected', { count: String(choice.size), total: String(entries.length) })}</span>
+                    <span className={css.listActions}>
+                      <button type="button" className={css.link} disabled={sending} onClick={() => { setChoice(fullChoice(entries)) }}>{t('devlog.selectAll')}</button>
+                      <button type="button" className={css.link} disabled={sending} onClick={() => { setChoice(new Map()) }}>{t('devlog.selectNone')}</button>
+                    </span>
+                  </div>
+                  <ul className={css.entries}>
+                    {[...entries].reverse().map((entry) => {
+                      const clips = choice.get(entryKey(entry))
+                      const entryId = `${id}-${entries.indexOf(entry)}`
+                      return (
+                        <li key={entryKey(entry)} className={css.entry} data-chosen={clips === undefined ? undefined : ''}>
+                          <label className={css.entryHead}>
+                            <input
+                              type="checkbox"
+                              className={css.box}
+                              checked={clips !== undefined}
+                              disabled={sending}
+                              aria-describedby={entry.summary === '' ? undefined : `${entryId}-summary`}
+                              onChange={(event) => { toggleEntry(entry, event.target.checked) }}
+                            />
+                            <span className={css.entryTitle}>{entry.title}</span>
+                            <span className={css.date}>{entry.date}</span>
+                            {entry.episode !== undefined && <span className={css.badge}>{t('devlog.inVideo')}</span>}
+                          </label>
+                          {entry.summary !== '' && <p id={`${entryId}-summary`} className={css.summary}>{entry.summary}</p>}
+                          {entry.media.length === 0
+                            ? <p className={css.hint}>{t(mode.placement === 'project' ? 'devlog.noClipsAgent' : 'devlog.noClips')}</p>
+                            : (
+                              <div className={css.clips}>
+                                {entry.media.map((file) => {
+                                  const label = t('devlog.useClip', { name: fileName(file.path) })
+                                  return (
+                                    <label key={file.path} className={css.clip} data-missing={file.exists ? undefined : ''} title={file.exists ? fileName(file.path) : t('devlog.missing')}>
+                                      <Preview url={mediaUrl(projectDir, file.path)} file={file} label={fileName(file.path)} />
+                                      <input
+                                        type="checkbox"
+                                        className={css.clipBox}
+                                        aria-label={label}
+                                        checked={clips?.has(file.path) ?? false}
+                                        disabled={sending || clips === undefined || !file.exists}
+                                        onChange={(event) => { toggleClip(entry, file.path, event.target.checked) }}
+                                      />
+                                    </label>
+                                  )
+                                })}
+                              </div>
+                            )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </fieldset>
+              )}
+              <fieldset className={css.field}>
+                <legend className={css.label}>{t('devlog.format')}</legend>
+                <div className={css.formats} role="radiogroup">
+                  {FORMATS.map((value) => {
+                    const [name, hint] = formatLabels[value]
+                    return (
+                      <label key={value} className={css.format} data-selected={format === value ? '' : undefined}>
+                        <input
+                          type="radio"
+                          name={`${id}-format`}
+                          className={css.radio}
+                          value={value}
+                          checked={format === value}
+                          disabled={sending}
+                          aria-describedby={`${id}-${value}-hint`}
+                          onChange={() => { setFormat(value) }}
+                        />
+                        <span className={css.formatName}>{t(name)}</span>
+                        <span id={`${id}-${value}-hint`} className={css.hint}>{t(hint)}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </fieldset>
+              <div className={css.field}>
+                <label className={css.label} htmlFor={`${id}-notes`}>{t('devlog.notes')}</label>
+                <textarea
+                  id={`${id}-notes`}
+                  className={css.notes}
+                  value={notes}
+                  maxLength={NOTES_LIMIT}
+                  rows={3}
+                  placeholder={t('devlog.notesPlaceholder')}
+                  onChange={(event) => { setNotes(event.currentTarget.value) }}
+                  disabled={sending}
+                />
+                <span className={css.hint}>{t('devlog.usage')}</span>
+              </div>
+              {failure !== undefined && <p className={css.warning} role="alert">{failure}</p>}
+            </div>
+          )}
       </Modal>
     </>
   )

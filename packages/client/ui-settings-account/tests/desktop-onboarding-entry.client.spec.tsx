@@ -47,7 +47,7 @@ function mount(initiallyDone = false, initiallyLoading = false, reducedMotion = 
   let state: DesktopOnboardingState = {
     creditFunded: false,
     visible: !initiallyDone && !initiallyLoading, status: initiallyLoading ? 'loading' : 'ready', error: null,
-    progress: { version: 1, step: initiallyDone ? 'done' : 'welcome', purpose: null, process: null,
+    progress: { version: 1, step: initiallyDone ? 'done' : 'welcome', purpose: null, process: null, workflow: null,
       completion: initiallyDone ? 'completed' : null, usage: 'compact', developerTools: false },
   }
   let account: AccountSnapshot = {

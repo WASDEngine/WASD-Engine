@@ -1,4 +1,4 @@
-/* The setup for another agent (AgentSetup.tsx): the Desktop introduction's last step and the Other agents section. */
+/* The setup for another agent (AgentSetup.tsx): the Desktop introduction's setup step and the Other agents section. */
 
 /* The step's logos and prompt under the introduction's heading, which supplies the column and the heading styles. */
 .step {
@@ -66,6 +66,30 @@
 .logo img[data-agent='chatgpt'] {
   width: 36px;
   height: 36px;
+}
+
+/* The Desktop introduction's With another agent card shows the tiles smaller, in one line (AgentLogoRow). */
+.logoRow {
+  display: flex;
+  align-items: center;
+  gap: clamp(2px, 0.56vw, 6px);
+}
+
+.logoRow .logo {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+
+.logoRow .logo img {
+  width: 16px;
+  height: 16px;
+}
+
+.logoRow .logo img[data-agent='chatgpt'] {
+  width: 28px;
+  height: 28px;
 }
 
 /* The prompt, with the server's status and the copy button under it. */
@@ -148,4 +172,70 @@
 
 @media (prefers-reduced-motion: reduce) {
   .spinner { animation: none; }
+}
+
+/* How the user builds games, under the setup: two radio buttons, each with a title and a description. */
+.workflow {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 12px 0 0;
+  padding: 16px 0 0;
+  border: 0;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.workflowLegend {
+  float: left;
+  width: 100%;
+  margin: 0 0 2px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.workflowOption {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.workflow:disabled .workflowOption {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.workflowOption input {
+  flex: none;
+  margin: 3px 0 0;
+  accent-color: var(--dsw-alias-state-business-primary);
+}
+
+.workflowText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.workflowTitle {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.workflowDescription {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.workflowFailed {
+  margin: 0;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 13px;
+  line-height: 20px;
 }

@@ -1,5 +1,5 @@
 ---
-description: "The game's devlog for the agent: devlog_add adds a dated entry for one substantive change to devlog/DEVLOG.md in the game project's folder and files the videos and images that show it in devlog/videos/ and devlog/images/, named by date, so the user can make devlogs later; a system prompt section asks for one short entry for each substantive change, with a godot_record video of each change that shows on screen, for every Session and for connected agents; the Create devlog button turns chosen entries and clips into a devlog video, made by a new Session."
+description: "The game's devlog for the agent: devlog_add adds a dated entry for one substantive change to devlog/DEVLOG.md in the game project's folder and files the videos and images that show it in devlog/videos/ and devlog/images/, named by date, so the user can make devlogs later; a system prompt section asks for one short entry for each substantive change, with a godot_record video of each change that shows on screen, for every Session and for connected agents; the Create devlog button turns chosen entries and clips into a devlog video, made by a new Session, or, in the projects view, by another agent from the prompt the dialog writes."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The devlog plugin keeps a running log of a game's changes for the devlogs the user makes later. After each substantive change, the agent calls `devlog_add` with a short title and a few lines of details, and the entry goes into `devlog/DEVLOG.md` under the day's date; a `godot_record` clip of a change that shows on screen moves into `devlog/videos/`. Connected agents get the same tool. The Create devlog button beside Export / Share turns chosen entries and clips into a devlog video: a new Session narrates, scores, and edits it.
+The devlog plugin keeps a running log of a game's changes for the devlogs the user makes later. After each substantive change, the agent calls `devlog_add` with a short title and a few lines of details, and the entry goes into `devlog/DEVLOG.md` under the day's date; a `godot_record` clip of a change that shows on screen moves into `devlog/videos/`. Connected agents get the same tool. The Create devlog button beside Export / Share turns chosen entries and clips into a devlog video: a new Session narrates, scores, and edits it, or another agent does from the prompt the dialog writes.
 
 ## Table of Contents
 
@@ -78,9 +78,11 @@ The browser half puts a Create devlog button right after Export / Share in the h
 
 Next asks the `devlog` Remote to start the devlog video, opens a Session of the project's Workspace, one blank Session that navigation reuses or a new one, and sends it the prompt quoted under [Model Experience](#model-experience) in the user's language, which narrates the video in that language unless the notes ask for another. The voice-over and music count toward the user's AI usage, which the dialog says.
 
+While the user builds games with another agent, Create devlog also sits among each project's actions in the [projects view](../ui-game-mcp/README.md#the-projects-view) that replaces the conversation, after Export / Share, labeled with the project's title. Its dialog offers the same choices, and an entry without clips says the agent records some. Its last button, **Create prompt**, starts the devlog video through the `devlog` Remote as Next does and shows the prompt for that agent instead of opening a Session. Fixed rules write the prompt in the user's language: the project folder, which the agent passes to WASD Engine's tools as `project`, the video Next asks for, the steps of the `devlog-video` skill with WASD Engine's tool names, since the agent has no WASD Engine skills, and the notes, which win over the steps. **Copy prompt** copies it, or selects it where the window refuses the clipboard. **Back** returns to the choices; Create prompt again shows the same prompt for the same choices, and starts another devlog video, with its own folder, for other choices.
+
 ### Devlog videos
 
-Each devlog video gets a folder in `devlog/episodes/` named after the local date it was started, with `-2`, `-3`, and so on for another one that day. Its `episode.json` holds the video's number, one more than the devlog videos rendered before it, the start time, the format, the notes, and the covered entries with their chosen clips, in the devlog's order. The Session follows the bundled `devlog-video` skill of the WASDEngine overlay: it reads the entries and looks at every clip, records new footage with `godot_record` into the folder's `footage/` where a change lacks a good clip, writes the script into `script.md`, voices each scene and makes music with the ElevenLabs tools into `audio/`, and cuts it all with the Blender tools' [`edit_video`](../blender/README.md) into the video in the folder, with its captions as an `.srt` file beside it. An entry counts as covered once a video file is in the folder of a devlog video that covers it.
+Each devlog video gets a folder in `devlog/episodes/` named after the local date it was started, with `-2`, `-3`, and so on for another one that day. Its `episode.json` holds the video's number, one more than the devlog videos rendered before it, the start time, the format, the notes, and the covered entries with their chosen clips, in the devlog's order. The Session follows the bundled `devlog-video` skill of the WASDEngine overlay: it reads the entries and looks at every clip, records new footage with `godot_record` into the folder's `footage/` where a change lacks a good clip, writes the script into `script.md`, voices each scene and makes music with the ElevenLabs tools into `audio/`, and cuts it all with the Blender tools' [`edit_video`](../blender/README.md) into the video in the folder, with its captions as an `.srt` file beside it; another agent follows the same steps from its prompt. An entry counts as covered once a video file is in the folder of a devlog video that covers it.
 
 `devlog/episodes/.gitignore` keeps the rendered videos, the `.mp4` files directly in each video's folder, out of git, since a few minutes of video can outgrow what a Git host takes in one file; the narration, music, footage, script, and `episode.json` that make the video stay in.
 
@@ -116,7 +118,7 @@ A video moves by a hard link to its new name, which fails while another file has
 | [`src/media.ts`](src/media.ts) | The media route |
 | [`src/paths.ts`](src/paths.ts) | The path checks: network shares, and where a path lies inside a folder |
 | [`src/types.ts`](src/types.ts) | The types the Remote shares with the browser half |
-| [`src/client/`](src/client/) | The Create devlog button and dialog, its copy in eight languages, and the prompt it sends |
+| [`src/client/`](src/client/) | The Create devlog button and dialog, its copy in eight languages, and the prompts it sends or writes |
 
 </details>
 
@@ -199,7 +201,7 @@ Append-only in the conversation.
 
 #### What the model sees
 
-Next on the Create devlog dialog sends a new Session one user message in the user's language. The English text names the video's number, its format, `landscape video, 1920x1080, one to four minutes long` or `vertical video, 1080x1920, under a minute long` in place of `<format>`, its folder, one line per covered entry with its chosen clips, or `no clip; record one`, and the notes after a blank line, when there are any. Without entries it asks for a `<format> about the game as it is now, since its devlog has no entries yet`. The `devlog-video` skill, which the WASDEngine overlay bundles, holds the work's order: gathering, the script's structure and voice, the voice-over and music, the edit, and what to deliver.
+Next on the Create devlog dialog sends a new Session one user message in the user's language. The English text names the video's number, its format, `landscape video, 1920x1080, one to four minutes long` or `vertical video, 1080x1920, under a minute long` in place of `<format>`, its folder, one line per covered entry with its chosen clips, or `no clip; record one`, and the notes after a blank line, when there are any. Without entries it asks for a `<format> about the game as it is now, since its devlog has no entries yet`. The `devlog-video` skill, which the WASDEngine overlay bundles, holds the work's order: gathering, the script's structure and voice, the voice-over and music, the edit, and what to deliver. Create prompt in the projects view writes another prompt, which the user pastes into another agent, so no WASD Engine Session's model sees it; its English text begins with `Use WASD Engine's MCP tools on the game project in <project folder>, and pass that folder as project to each tool that takes one. The paths below are inside it.`, asks for the same video without naming the skill, lists the skill's six steps with the tools for each: `godot_run` with `engine_args` `["--fixed-fps", "30"]`, `godot_input`, and `godot_record` for footage, `elevenlabs_voices`, `elevenlabs_speech`, and `elevenlabs_music` for the voice-over and music, and `blender_edit_video` for the draft and the render, and ends with `My notes, which win over the steps above: <notes>` when there are notes.
 
 ##### The prompt
 
@@ -213,7 +215,7 @@ My notes: <notes>
 
 #### Token effect
 
-The prompt is about 300 characters plus about 80 per entry and the notes; the skill adds about 5,300 characters when the Session loads it.
+The prompt is about 300 characters plus about 80 per entry and the notes; the skill adds about 5,300 characters when the Session loads it. The prompt for another agent is about 2,000 characters plus about 80 per entry and the notes.
 
 #### KV Cache effect
 
@@ -234,6 +236,7 @@ These limits define what the devlog offers; they are current package constraints
 - **Generic conversation row** — the Web UI shows the call in the generic tool row; the entry is in `devlog/DEVLOG.md`.
 - **Videos need the Blender tools** — a devlog video is cut by `edit_video`, so it renders only where the Blender tools run, and its voice-over and music need the ElevenLabs tools and the user's AI usage.
 - **Covered by a rendered file** — an entry counts as covered once any video file is in the folder of a devlog video that covers it, so a video the user deleted or one the Session left unfinished in the folder still counts, and a devlog video made without the button covers nothing.
+- **A folder per prompt** — Create prompt in the projects view makes the devlog video's folder and `episode.json` before the agent sees the prompt, so a prompt the user never pastes leaves a folder with only its `episode.json`, which covers nothing and takes no number from later videos until the user deletes it.
 - **Owner only** — the button, its Remote, and its media route serve the owner of the WASD Engine window; LiveShare viewers do not see the button.
 
 <a id="dev-note"></a>

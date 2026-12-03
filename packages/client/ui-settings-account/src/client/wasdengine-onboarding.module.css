@@ -33,11 +33,43 @@
 }
 
 /*
- * The last step's column, which another plugin fills (wasdengine-onboarding-agents.ts): DesktopOnboarding gives it the
+ * The column of the setup of another agent, which another plugin fills (wasdengine-onboarding-agents.ts): DesktopOnboarding gives it the
  * process step's centered layout with this narrower width and tighter gap, which fits a heading, the agents' logos, and
  * a prompt box. The doubled class outranks the process step's width whichever sheet loads last.
  */
 .agents.agents {
   gap: 32px;
   max-width: 720px;
+}
+
+/*
+ * The box of the welcome step's art that another plugin draws (wasdengine-onboarding-welcome-art.tsx): the page from 40
+ * pixels left of the copy column's right edge, where the column's text stays above it, to the page's right edge, and
+ * from under the strip that drags the window to the page's bottom edge.
+ */
+.welcomeArt {
+  position: absolute;
+  top: 52px;
+  right: 0;
+  bottom: 0;
+  left: calc(clamp(64px, calc(41.667vw - 300px), 200px) + 480px);
+}
+
+/*
+ * The page area where that plugin may follow the pointer: the welcome page under the strip that drags the window. The
+ * plugin's element with this class declines the window drag there, and clicks pass through it to the page.
+ */
+.welcomePointerArea {
+  position: absolute;
+  inset: 52px 0 0;
+  pointer-events: none;
+}
+
+/* The With another agent card's logos (wasdengine-onboarding-workflow.tsx), in the place and height of the card's icon. */
+.agentLogos {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  height: 40px;
+  margin-bottom: 12px;
 }

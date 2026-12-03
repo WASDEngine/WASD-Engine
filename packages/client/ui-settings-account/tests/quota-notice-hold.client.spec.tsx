@@ -137,7 +137,7 @@ async function bench() {
   // The onboarding recharge flow is a third caller of the same page channel.
   const onboarding = createSnapshotStore<DesktopOnboardingState>({
     status: 'ready', visible: false, creditFunded: false, error: null,
-    progress: { version: 1, step: 'welcome', purpose: null, process: null, completion: null, usage: 'compact', developerTools: false },
+    progress: { version: 1, step: 'welcome', purpose: null, process: null, workflow: null, completion: null, usage: 'compact', developerTools: false },
   })
   let unregisterNotice: (() => void) | undefined
   runtime.ctx.slots.inject('shell.overlay', () => runtime.ctx.slots.register({
@@ -257,7 +257,7 @@ describe('shared Platform page ownership', () => {
     await act(async () => {
       b.onboarding.set({
         status: 'ready', visible: true, creditFunded: false, error: null,
-        progress: { version: 1, step: 'credit', purpose: null, process: null, completion: null, usage: 'compact', developerTools: false },
+        progress: { version: 1, step: 'credit', purpose: null, process: null, workflow: null, completion: null, usage: 'compact', developerTools: false },
       })
     })
     const recharge = screen.getByRole('button', { name: en.onboardingTopUp })

@@ -1,6 +1,8 @@
 /**
  * Remote contribution and registrations of WASD Engine Plugins' browser half: the Export / Share button after the agent
- * preset label of each Session header and in the New Session row of a blank Session, the Multiplayer button after
+ * preset label of each Session header, in the New Session row of a blank Session, and among each project's actions in
+ * the projects view that replaces the conversation while the user builds games with another agent, where its dialog
+ * writes the prompt for that agent from fixed rules instead of asking a Session's agent, the Multiplayer button after
  * Export / Share and Add-ons in the header, the Play and Build switch in the sidebar's mode seat with the Play page as
  * the main panel {@link PLAY_PANEL} and the game library it shows, the first build tip beside the composer's model
  * seat, the Chat Definition that leaves the new game guidance after a game's first prompt out of the conversation, and,
@@ -14,6 +16,7 @@
  * window opens on the Play page once, when it starts.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
@@ -21,6 +24,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {} from '@deepseek-ai/dsh-client-ui-game-mcp/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
@@ -41,7 +45,8 @@ import { followLinkRequests } from './links.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type WasdPluginsUiKey } from './locales.ts'
 import { newGameGuidanceDefinition } from './new-game-guidance.ts'
 import {
-  ExportShareButton, type ExportPlatform, type ExportShareInjected, type ExportSharePlacement, type ReleaseTarget, type ShareRequest,
+  ExportShareButton, ProjectExportShareButton, type ExportPlatform, type ExportShareAction, type ExportShareInjected,
+  type ExportSharePlacement, type ProjectExportShareInjected, type ReleaseTarget, type ShareRequest,
 } from './ExportShareButton.tsx'
 import { MultiplayerButton, type MultiplayerButtonInjected, type MultiplayerRequest } from './MultiplayerButton.tsx'
 import { createPlayNavigator, gamePage, PLAY_PANEL, type GameLink, type PlayRequest } from './play.ts'
@@ -61,6 +66,9 @@ export const EXPORT_SHARE_ORDER = -9
 /** Order of the Multiplayer button: after Export / Share (-9) and the game add-ons' Add-ons button (-8). */
 export const MULTIPLAYER_ORDER = -7
 
+/** Order of the Export / Share button among a project's actions in the projects view: after Playtest (0). */
+export const PROJECT_EXPORT_SHARE_ORDER = 10
+
 /** The prompt each Multiplayer dialog button sends. */
 const MULTIPLAYER_PROMPTS: Readonly<Record<MultiplayerRequest, WasdPluginsUiKey>> = {
   setup: 'multiplayer.promptSetup',
@@ -76,13 +84,17 @@ const SHARE_PROMPTS = {
 } as const satisfies Record<ReleaseTarget, readonly [WasdPluginsUiKey, WasdPluginsUiKey]>
 
 /**
- * The `wasd_release_game` arguments a share asks for, as the prompt quotes them: the visibility, the Web build when the
- * share adds one, and the game choice of a project that has a game. The release builds Windows and macOS every time.
+ * The `wasd_release_game` arguments a share asks for, as the prompt quotes them: the game project's folder in a prompt
+ * for an agent outside WASD Engine, the visibility, the Web build when the share adds one, and the game choice of a
+ * project that has a game. The release builds Windows and macOS every time.
  * @param request - the share.
+ * @param project - absolute game project folder, which another agent passes to WASD Engine's tools; absent for the
+ * agent of the project's Session, whose tools know it.
  * @returns the arguments as one JSON object.
  */
-export function shareArguments(request: ShareRequest): string {
+export function shareArguments(request: ShareRequest, project?: string): string {
   return JSON.stringify({
+    ...project === undefined ? {} : { project },
     visibility: request.visibility,
     ...request.web ? { web: true } : {},
     ...request.target === 'linked' ? {} : { new_game: request.target === 'new' },
@@ -92,18 +104,51 @@ export function shareArguments(request: ShareRequest): string {
 /**
  * The tool calls an export asks for, as the prompt lists them, one per line: `wasd_export_desktop` for Windows and
  * macOS, `wasd_export_web` with its ZIP file for the Web, and `wasd_export_mobile` for Android and iOS, each with its
- * arguments as one JSON object.
+ * arguments as one JSON object, which starts with the game project's folder in a prompt for an agent outside WASD Engine.
  * @param platforms - the platforms, in the order the dialog lists them.
+ * @param project - absolute game project folder, as {@link shareArguments} takes it.
  * @returns the lines.
  */
-export function exportCalls(platforms: readonly ExportPlatform[]): string {
+export function exportCalls(platforms: readonly ExportPlatform[], project?: string): string {
   const desktop = platforms.filter((platform): platform is WasdDesktopPlatform => platform === 'windows' || platform === 'macos')
   const mobile = platforms.filter((platform): platform is WasdMobilePlatform => platform === 'android' || platform === 'ios')
+  const folder = project === undefined ? {} : { project }
   return [
-    ...desktop.length === 0 ? [] : [`- \`wasd_export_desktop\` ${JSON.stringify({ platforms: desktop })}`],
-    ...platforms.includes('web') ? [`- \`wasd_export_web\` ${JSON.stringify({ zip: true })}`] : [],
-    ...mobile.length === 0 ? [] : [`- \`wasd_export_mobile\` ${JSON.stringify({ platforms: mobile })}`],
+    ...desktop.length === 0 ? [] : [`- \`wasd_export_desktop\` ${JSON.stringify({ ...folder, platforms: desktop })}`],
+    ...platforms.includes('web') ? [`- \`wasd_export_web\` ${JSON.stringify({ ...folder, zip: true })}`] : [],
+    ...mobile.length === 0 ? [] : [`- \`wasd_export_mobile\` ${JSON.stringify({ ...folder, platforms: mobile })}`],
   ].join('\n')
+}
+
+/** Translate one key of WASD Engine Plugins' copy. */
+type Translate = (key: WasdPluginsUiKey, values?: Record<string, string>) => string
+
+/**
+ * The prompt of a dialog choice: the share of its target game with the notes, if any, or the export's tool calls.
+ * @param t - the copy in the user's language.
+ * @param action - the share or the export.
+ * @param project - absolute game project folder, as {@link shareArguments} takes it.
+ * @returns the prompt.
+ */
+function actionPrompt(t: Translate, action: ExportShareAction, project?: string): string {
+  if (action.kind === 'export') return t('export.prompt', { calls: exportCalls(action.platforms, project) })
+  const { request } = action
+  const [prompt, withNotes] = SHARE_PROMPTS[request.target]
+  const values = { arguments: shareArguments(request, project) }
+  return request.notes === '' ? t(prompt, values) : t(withNotes, { ...values, notes: request.notes })
+}
+
+/**
+ * The prompt for an agent outside WASD Engine that builds the game through WASD Engine's MCP server: the game
+ * project's folder, then what the dialog asks the agent of a project's Session, with the folder among the tools'
+ * arguments. Fixed rules write it from the choice; no model takes part.
+ * @param t - the copy in the user's language.
+ * @param projectDir - absolute game project folder.
+ * @param action - the share or the export.
+ * @returns the prompt.
+ */
+export function agentPrompt(t: Translate, projectDir: string, action: ExportShareAction): string {
+  return `${t('agent.intro', { folder: projectDir })}\n\n${actionPrompt(t, action, projectDir)}`
 }
 
 /** Whether the window has yet to open on the Play page, as a Desktop window does once, when it starts. */
@@ -126,19 +171,18 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
         return (error as Error).message
       }
     }
+    const readProject: ExportShareInjected['readProject'] = async (projectDir) => {
+      const result = await remote.project(projectDir)
+      return result.ok ? { view: result.value } : { error: result.error.message }
+    }
     const injected = (placement: ExportSharePlacement) => (): ExportShareInjected => ({
       placement,
-      async readProject(projectDir) {
-        const result = await remote.project(projectDir)
-        return result.ok ? { view: result.value } : { error: result.error.message }
-      },
+      readProject,
       startShare(sessionId: SessionId, request: ShareRequest) {
-        const [prompt, withNotes] = SHARE_PROMPTS[request.target]
-        const values = { arguments: shareArguments(request) }
-        return send(sessionId, request.notes === '' ? t(prompt, values) : t(withNotes, { ...values, notes: request.notes }))
+        return send(sessionId, actionPrompt(t, { kind: 'share', request }))
       },
       startExport(sessionId: SessionId, platforms: readonly ExportPlatform[]) {
-        return send(sessionId, t('export.prompt', { calls: exportCalls(platforms) }))
+        return send(sessionId, actionPrompt(t, { kind: 'export', platforms }))
       },
     })
     yield ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
@@ -156,6 +200,19 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
       locale: NS,
       inject: injected('newSession'),
     }, ExportShareButton))
+    // The projects view, which replaces the conversation while the user builds games with another agent, offers the
+    // dialog for each project, and the dialog writes the prompt for that agent.
+    yield ctx.slots.inject('game-mcp.projects.actions', () => ctx.slots.register({
+      name: 'game-mcp.projects.actions',
+      id: 'wasd-export-share',
+      order: PROJECT_EXPORT_SHARE_ORDER,
+      locale: NS,
+      inject: (): ProjectExportShareInjected => ({
+        readProject,
+        prompt: (projectDir, action) => agentPrompt(t, projectDir, action),
+        copyText: writeClipboard,
+      }),
+    }, ProjectExportShareButton))
   })
   ctx.remoteAccess.whenAccess('wasdPlugins/multiplayer', function* () {
     const injected = (): MultiplayerButtonInjected => ({

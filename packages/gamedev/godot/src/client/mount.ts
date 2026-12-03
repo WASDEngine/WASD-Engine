@@ -1,17 +1,19 @@
 /**
  * Remote contribution and registrations of the Godot browser plugin: the Game tab, its opening for Agent runs, the stop of
- * the Session's game when the tab closes, the tool cards, the encoding of `godot_record` recordings for the Sessions
- * this window may read, and, in the macOS Desktop app, the holes of the application root through which the shell's
- * game layers show.
+ * the Session's game when the tab closes, the tool cards, Playtest in the projects view that replaces the conversation
+ * while the user builds games with another agent, the encoding of `godot_record` recordings for the Sessions this window
+ * may read, and, in the macOS Desktop app, the holes of the application root through which the shell's game layers show.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { ClientRemote } from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-shortcuts/client'
+import type {} from '@deepseek-ai/dsh-client-ui-game-mcp/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-godot/remote'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
@@ -23,6 +25,8 @@ import { GameTab, GameTabTitle, type GameTabInjected } from './GameTab.tsx'
 import { GameControllerIcon } from './icon.tsx'
 import { LayerHoles, presentLayer, type LayerPresentation } from './layer.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
+import { playtest, type PlaytestServices } from './playtest.ts'
+import { PlaytestAction, type PlaytestInjected } from './PlaytestAction.tsx'
 import { canEncodeRecordings, encodeRecording } from './recorder.ts'
 import { ACTIVE_PHASES, createGameSource, type GameSource } from './source.ts'
 
@@ -201,6 +205,30 @@ function registerUi(ctx: Context): void {
   ctx.slots.inject('tool.call.toolview', function* () {
     for (const key of GODOT_CARD_TOOLS) yield ctx.slots.register({ name: 'tool.call.toolview', key, locale: NS }, GodotToolCard)
   })
+
+  // Playtest, first among each project's actions while the projects view replaces the conversation.
+  const playtestServices: PlaytestServices = {
+    showProject: async (workspaceId) => {
+      const workspace = ctx.get('uiWorkspace')
+      if (workspace === undefined) throw new Error('the window has no Workspace navigation')
+      const sessionId = await workspace.connectWorkspace(workspaceId)
+      workspace.openSession(sessionId)
+      return sessionId
+    },
+    onScreen: () => ctx.sidebarRight.mounted.getSnapshot(),
+    showTab: (sessionId) => {
+      ctx.sidebarRight.openTabIn(sessionId, TAB_KIND)
+      return ctx.sidebarRight.tabsIn(sessionId).some(tab => tab.kind === TAB_KIND)
+    },
+    game: sessionId => gameOf(sessionId)?.source.observable,
+    play: sessionId => settle(remote.run(sessionId, {})),
+    now: () => Date.now(),
+    pause: ms => new Promise((resolve) => { setTimeout(resolve, ms) }),
+  }
+  ctx.slots.inject('game-mcp.projects.actions', () => ctx.slots.register({
+    name: 'game-mcp.projects.actions', id: 'godot.playtest', order: 0, locale: NS,
+    inject: (): PlaytestInjected => ({ playtest: workspaceId => playtest(playtestServices, workspaceId) }),
+  }, PlaytestAction))
 
   // The on-screen Session follows its game, so a run the Agent starts opens the Game tab once per run id.
   ctx.effect(() => {

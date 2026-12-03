@@ -24,6 +24,9 @@
       "path": "../../api/session-controller/tsconfig.client.json"
     },
     {
+      "path": "../../api/workspace-controller/tsconfig.client.json"
+    },
+    {
       "path": "../../attachment/attachment"
     },
     {
@@ -49,6 +52,12 @@
     },
     {
       "path": "../../client/ui-tool"
+    },
+    {
+      "path": "../../client/ui-workspace/tsconfig.client.json"
+    },
+    {
+      "path": "../ui-game-mcp"
     },
     {
       "path": "../../core/session"

@@ -6,6 +6,9 @@ import type { AccountSnapshot } from './AccountSection.tsx'
 import type { PlatformPages } from './platform-pages.ts'
 import type { AccountKey } from './locales.ts'
 import type { OnboardingAgentsOwner } from './wasdengine-onboarding-agents.tsx'
+import type { OnboardingWorkflowOwner } from './wasdengine-onboarding-workflow.tsx'
+import type { OnboardingSignInOwner } from './wasdengine-onboarding-sign-in.tsx'
+import type { RenderOnboardingWelcomeArt } from './wasdengine-onboarding-welcome-art.tsx'
 
 /** Render state with pending choices previewed over durable Host progress. */
 export interface DesktopOnboardingState {
@@ -17,8 +20,8 @@ export interface DesktopOnboardingState {
   error: 'settings' | null
 }
 
-/** User-selected fields accepted before final preference application. */
-export type OnboardingChange = Partial<Pick<OnboardingProgress, 'step' | 'purpose' | 'process'>>
+/** User-selected fields accepted before final preference application; WASD Engine adds a Skip before the sign-in. */
+export type OnboardingChange = Partial<Pick<OnboardingProgress, 'step' | 'purpose' | 'process' | 'workflow' | 'completion'>>
 
 /** Data and callbacks consumed by the presentational desktop flow. */
 export interface DesktopOnboardingProps {
@@ -30,8 +33,17 @@ export interface DesktopOnboardingProps {
   account: AccountSnapshot
   /** Desktop-only: show the shared native recharge page; absent in ordinary browsers. */
   openPlatformPage?: PlatformPages['open']
-  /** WASD Engine: render the last step, another plugin's; absent, the introduction ends after the detail level. */
+  /** WASD Engine: render the setup of another agent, another plugin's step; absent, the choices end after the detail level. */
   renderAgents?: ((owner: OnboardingAgentsOwner) => ReactNode) | undefined
+  /**
+   * WASD Engine: render the step after the welcome that asks whether the user works on WASD Engine's own or through
+   * another agent, which then leads to the setup of another agent; absent, the welcome leads to the purpose.
+   */
+  renderWorkflow?: ((owner: OnboardingWorkflowOwner) => ReactNode) | undefined
+  /** WASD Engine: render the sign-in, the step after the choices while the user is signed out; signing in ends the introduction. */
+  renderSignIn?: ((owner: OnboardingSignInOwner) => ReactNode) | undefined
+  /** WASD Engine: render another plugin's welcome art, or the still picture while none draws it; absent, the still picture shows. */
+  renderWelcomeArt?: RenderOnboardingWelcomeArt | undefined
   update(this: void, change: OnboardingChange): Promise<boolean>
   complete(this: void, reason: 'completed' | 'skipped'): Promise<boolean>
   retry(this: void): Promise<boolean>

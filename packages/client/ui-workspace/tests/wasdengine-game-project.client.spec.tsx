@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
  * WASDEngine fork spec for the Create game project dialog: it asks for the first game project
- * while the Host's first use waits for one, replaces Add workspace while the Host serves game
- * projects, creates, adopts, and opens a project, and offers worktrees while the forge bundle
- * is off.
+ * while the Host's first use waits for one, and on Desktop once the introduction is done,
+ * replaces Add workspace while the Host serves game projects, creates, adopts, and opens a
+ * project, and offers worktrees while the forge bundle is off.
  */
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -63,7 +63,8 @@ interface DialogOptions {
 
 function dialog(options: DialogOptions = {}) {
   const state = createSnapshotStore<GameProjectState>({
-    host: { status: 'on', directory: DOCUMENTS, required: true }, requested: false, worktrees: 'unavailable', ...options.state,
+    host: { status: 'on', directory: DOCUMENTS, required: true }, requested: false, worktrees: 'unavailable', introduction: false,
+    ...options.state,
   })
   const shortcuts = createWorkspaceShortcutControls()
   const createGameProject = vi.fn<GameProjectDialogInjected['createGameProject']>(async () => options.outcome ?? { ok: true })
@@ -107,6 +108,15 @@ describe('Create game project dialog', () => {
     dialog({ workspaces: snapshot([project]) })
     dialog({ workspaces: snapshot([], 'pending') })
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('waits for the end of the Desktop introduction, and still opens on request meanwhile', () => {
+    const { state } = dialog({ state: { introduction: true } })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    act(() => { state.set({ ...state.getSnapshot(), requested: true }) })
+    expect(screen.getByRole('dialog', { name: 'Create a game project' })).toBeTruthy()
+    act(() => { state.set({ ...state.getSnapshot(), requested: false, introduction: false }) })
+    expect(screen.getByRole('dialog', { name: 'Create a game project to get started' })).toBeTruthy()
   })
 
   it('hides while the sidebar picks a folder and returns when the pick is cancelled', () => {
@@ -297,6 +307,38 @@ describe('game project registration', () => {
       .resolves.toEqual({ ok: false, code: 'gameProject/invalid-name', message: 'reserved', problem: 'device' })
     expect(adopt).not.toHaveBeenCalled()
     expect(startSession).not.toHaveBeenCalled()
+  })
+
+  it('never waits for an introduction in a plain browser', async () => {
+    const { face } = await bench()
+    expect(face().hooks.gameProjects.getSnapshot().introduction).toBe(false)
+  })
+
+  it('waits on Desktop for the settings service and then for the introduction\'s progress to be done', async () => {
+    vi.stubGlobal('dshDesktop', {})
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const { ctx, face } = await bench()
+    const introduction = (): boolean => face().hooks.gameProjects.getSnapshot().introduction
+    expect(introduction()).toBe(true)
+    const form = createSnapshotStore<{
+      status: 'loading' | 'ready' | 'unavailable'
+      writable: boolean
+      value: { step?: string } | undefined
+    }>({ status: 'loading', writable: false, value: undefined })
+    const get = vi.fn(() => form)
+    ctx.provide('configForms', { get })
+    await settle()
+    expect(get).toHaveBeenCalledExactlyOnceWith('ui-settings-account')
+    expect(introduction()).toBe(true)
+    form.set({ status: 'ready', writable: true, value: { step: 'signin' } })
+    expect(introduction()).toBe(true)
+    form.set({ status: 'ready', writable: true, value: { step: 'done' } })
+    expect(introduction()).toBe(false)
+    // Without writable progress, or without the namespace, the account plugin draws no introduction.
+    form.set({ status: 'ready', writable: false, value: { step: 'welcome' } })
+    expect(introduction()).toBe(false)
+    form.set({ status: 'unavailable', writable: false, value: undefined })
+    expect(introduction()).toBe(false)
   })
 
   it('hands Open existing folder to the sidebar flow', async () => {

@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/devlog/README.md
 /:
-  en: ac32972dfe45c331
-  zh: f3b4aee0b19aa86f
+  en: bb7e03d9edf83ed4
+  zh: 5bce8e6e6a71c5ad
 /deepseek-ai-dsh-devlog:
   en: bacee6117234df45
   zh: 99a97bd924ab5e60
 /deepseek-ai-dsh-devlog/summary:
-  en: dd6155e541b31675
-  zh: e15167a6a3958079
+  en: 3e2e9767227f9105
+  zh: d65ba291224022a7
 /deepseek-ai-dsh-devlog/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -30,17 +30,17 @@
   en: 1b4b0154d4f64b43
   zh: d040f25c36f90c2f
 /deepseek-ai-dsh-devlog/use-this-package/create-devlog:
-  en: 9340ad371c2e0a1b
-  zh: 372a9a449f3f5d41
+  en: 51af410f0c10488d
+  zh: 926939e5123e7297
 /deepseek-ai-dsh-devlog/use-this-package/devlog-videos:
-  en: 27c66f188f62c937
-  zh: e9a5fafe35ec07e0
+  en: b697218c4b9a8472
+  zh: d46d8f6ab87a2fee
 /deepseek-ai-dsh-devlog/use-this-package/the-remote-and-the-media-route:
   en: 54bccccc292c3e7e
   zh: 8ee41606486978b2
 /deepseek-ai-dsh-devlog/understand-the-implementation:
-  en: 3af02b0e1d931a78
-  zh: 14229d58c66b329f
+  en: d2b80d1e5cb6cff1
+  zh: b0b695521441cd3b
 /deepseek-ai-dsh-devlog/further-exploration:
   en: ab78eb2e130b7b01
   zh: 7cb16ba15fe7f9f0
@@ -90,20 +90,20 @@
   en: 58bee62409b195b5
   zh: 42f955775994502a
 /deepseek-ai-dsh-devlog/model-experience/devlog-video-prompt/what-the-model-sees:
-  en: 5df97d6db83382b7
-  zh: 71736d806e7a3353
+  en: d4e0433b8a577d5c
+  zh: b8431c0674aa6669
 /deepseek-ai-dsh-devlog/model-experience/devlog-video-prompt/what-the-model-sees/the-prompt:
   en: a0287491c7ff2865
   zh: c7083249b090e2c6
 /deepseek-ai-dsh-devlog/model-experience/devlog-video-prompt/token-effect:
-  en: 12a83f70281d4e5d
-  zh: 54630ef3ad87e301
+  en: c48f3204c12c330d
+  zh: 84dad64a96c9403b
 /deepseek-ai-dsh-devlog/model-experience/devlog-video-prompt/kv-cache-effect:
   en: ac5a18a717d31716
   zh: 47b856c0683c7862
 /deepseek-ai-dsh-devlog/known-limitations-and-deferred-work:
-  en: 33b9ce5de6342c60
-  zh: 1f7da69abc92d7c1
+  en: a7dfd4fa776e4f0e
+  zh: e41fbc839ca1150e
 /deepseek-ai-dsh-devlog/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

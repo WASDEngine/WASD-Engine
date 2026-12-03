@@ -193,12 +193,27 @@ describe('desktop onboarding lifecycle', () => {
     expect(h.mutate).not.toHaveBeenCalled()
   })
 
-  it('keeps an unauthenticated installation unfinished and never fabricates API-key completion', async () => {
+  // WASD Engine: a signed-out user makes the choices and signs in at the end of the introduction, which completes it.
+  it('shows an unauthenticated installation the choices, completes it only once signed in, and never fabricates API-key completion', async () => {
     const h = await harness({ status: 'signed-out' })
     await vi.waitFor(() => { expect(h.readKeys).toHaveBeenCalledOnce() })
-    expect(h.controller.state.getSnapshot()).toMatchObject({ visible: false, progress: { step: 'welcome', completion: null } })
-    expect(await h.controller.update({ step: 'credit' })).toBe(false)
+    expect(h.controller.state.getSnapshot()).toMatchObject({ visible: true, status: 'ready', progress: { step: 'welcome', completion: null } })
+    expect(await h.controller.update({ step: 'signin', completion: 'skipped' })).toBe(true)
     expect(await h.controller.complete('skipped')).toBe(false)
+    expect(h.data[DESKTOP_ONBOARDING_NAMESPACE]).toMatchObject({ step: 'signin', completion: 'skipped' })
+    expect(h.data['ui-chat']).toEqual({ transcriptView: 'compact', performanceUsage: 'detailed' })
+    h.account.set(accountState('credential-stored'))
+    expect(await h.controller.complete('skipped')).toBe(true)
+    expect(h.data[DESKTOP_ONBOARDING_NAMESPACE]).toMatchObject({ step: 'done', completion: 'skipped', process: 'standard' })
+    expect(h.controller.state.getSnapshot().visible).toBe(false)
+  })
+
+  // WASD Engine: without the account's state the introduction neither shows nor saves.
+  it('hides the introduction and refuses choices until the account state arrives', async () => {
+    const h = await harness()
+    expect(h.controller.state.getSnapshot()).toMatchObject({ visible: false, status: 'loading' })
+    expect(await h.controller.update({ step: 'credit' })).toBe(false)
+    expect(await h.controller.retry()).toBe(false)
     expect(h.mutate).not.toHaveBeenCalled()
   })
 
@@ -257,7 +272,10 @@ describe('desktop onboarding lifecycle', () => {
     const resumed = new DesktopOnboardingController(h.progress, h.chat, h.setDeveloperTools, h.account, h.readKeys, h.mirror)
     cleanup.push(() => { resumed.dispose() })
     expect(resumed.state.getSnapshot()).toMatchObject({ visible: true, progress: { step: 'credit' } })
+    // WASD Engine: signing out keeps the introduction at its step, and only a lost account state hides it.
     h.account.set(accountState('signed-out'))
+    expect(resumed.state.getSnapshot()).toMatchObject({ visible: true, progress: { step: 'credit' } })
+    h.account.set(accountState())
     expect(resumed.state.getSnapshot().visible).toBe(false)
     h.account.set(accountState('credential-stored'))
     expect(resumed.state.getSnapshot()).toMatchObject({ visible: true, progress: { step: 'credit' } })
@@ -311,6 +329,25 @@ describe('desktop onboarding lifecycle', () => {
     const h = await harness({ status: 'credential-stored', progress: { step: 'process', purpose: 'development' } })
     expect(await h.controller.complete('completed')).toBe(false)
     expect(h.mutate).not.toHaveBeenCalled()
+  })
+
+  // WASD Engine: a user who works through another agent chooses no purpose or detail level.
+  it('completes the agent workflow without a purpose or process, with the developer defaults', async () => {
+    const h = await harness({ status: 'credential-stored', progress: { step: 'agents', workflow: 'agent' } })
+    expect(await h.controller.complete('completed')).toBe(true)
+    expect(h.data['ui-chat']).toEqual({ transcriptView: 'standard', performanceUsage: 'detailed' })
+    expect(h.data['ui-settings']).toEqual({ enabled: true })
+    expect(h.data[DESKTOP_ONBOARDING_NAMESPACE]).toMatchObject({
+      step: 'done', completion: 'completed', workflow: 'agent', purpose: null, process: 'standard', usage: 'detailed', developerTools: true,
+    })
+  })
+
+  it('keeps a standalone workflow on the purpose and detail level path', async () => {
+    const h = await harness({ status: 'credential-stored', progress: { step: 'process', workflow: 'standalone', purpose: 'development' } })
+    expect(await h.controller.complete('completed')).toBe(false)
+    expect(await h.controller.update({ process: 'detailed' })).toBe(true)
+    expect(await h.controller.complete('completed')).toBe(true)
+    expect(h.data[DESKTOP_ONBOARDING_NAMESPACE]).toMatchObject({ step: 'done', workflow: 'standalone', process: 'detailed', developerTools: true })
   })
 
   it('keeps progress visible after rejected settings writes and permits an explicit retry', async () => {
@@ -446,6 +483,8 @@ describe('desktop onboarding lifecycle', () => {
 it('rejects unknown persisted steps and preference values at the Host schema', () => {
   expect(OnboardingSettingsSchema['~standard'].validate({ step: 'other' })).toHaveProperty('issues')
   expect(OnboardingSettingsSchema['~standard'].validate({ process: 'verbose' })).toHaveProperty('issues')
+  expect(OnboardingSettingsSchema['~standard'].validate({ workflow: 'other' })).toHaveProperty('issues')
+  expect(OnboardingSettingsSchema['~standard'].validate({ step: 'workflow', workflow: 'agent' })).not.toHaveProperty('issues')
 })
 
 it('does not block the workspace when onboarding settings are read-only', async () => {

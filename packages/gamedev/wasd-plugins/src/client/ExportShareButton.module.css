@@ -1,6 +1,7 @@
 /* Export / Share button in the WASD Engine purple: a compact control after the agent preset label in the Session
-   header, and a control of the New Session row's 28px height before its branch controls. Its dialog lists the three
-   choices as selectable rows, then the fields of the selected one, which scroll in a short window. */
+   header, and a 28px control before the New Session row's branch controls and among a project's actions in the
+   projects view. Its dialog lists the three choices as selectable rows, then the fields of the selected one, which
+   scroll in a short window; in the projects view its last button shows the prompt for the other agent instead. */
 
 .trigger {
   display: inline-flex;
@@ -22,7 +23,8 @@
   cursor: pointer;
 }
 
-.trigger[data-placement='newSession'] {
+.trigger[data-placement='newSession'],
+.trigger[data-placement='project'] {
   height: 28px;
   margin-right: 6px;
   margin-left: 0;
@@ -30,6 +32,11 @@
   border-radius: var(--dsw-radius-sm);
   font-size: 13px;
   line-height: 28px;
+}
+
+/* Among a project's actions in the projects view, whose row spaces its buttons. */
+.trigger[data-placement='project'] {
+  margin-right: 0;
 }
 
 @media (hover: hover) {
@@ -204,6 +211,13 @@
 .notes:focus-visible {
   outline: 2px solid #8e63ff;
   outline-offset: 0;
+}
+
+/* The prompt for the agent that builds the game, read-only and tall enough for its tool calls. */
+.prompt {
+  min-height: 180px;
+  font-size: 12px;
+  line-height: 18px;
 }
 
 /* The platforms of a share or an export: one row each, the name over what the platform builds. */

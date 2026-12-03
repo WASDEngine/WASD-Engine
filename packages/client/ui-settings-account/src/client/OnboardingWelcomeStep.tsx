@@ -9,9 +9,10 @@ import artZh from './assets/onboarding-welcome-zh.webp'
 import artZhDark from './assets/onboarding-welcome-zh-dark.webp'
 import css from './DesktopOnboarding.module.css'
 import { emphasizeWasdengine, WasdengineHeadingBrand } from './wasdengine-onboarding.tsx'
+import { OnboardingWelcomeArt } from './wasdengine-onboarding-welcome-art.tsx'
 
 /** @param props - localized content, focus target and navigation. @returns the welcome step. */
-export function OnboardingWelcomeStep({ t, locale, colorScheme, heading, busy, onStart }: Pick<DesktopOnboardingProps, 't' | 'locale' | 'colorScheme'> & {
+export function OnboardingWelcomeStep({ t, locale, colorScheme, heading, busy, onStart, renderWelcomeArt, reducedMotion }: Pick<DesktopOnboardingProps, 't' | 'locale' | 'colorScheme' | 'renderWelcomeArt' | 'reducedMotion'> & {
   heading: Ref<HTMLHeadingElement>
   busy: boolean
   onStart: () => void
@@ -22,8 +23,11 @@ export function OnboardingWelcomeStep({ t, locale, colorScheme, heading, busy, o
       <p className={css.heroDescription}>{emphasizeWasdengine(t('onboardingIntroduction'))}</p>
       <Button variant="primary" className={`${css.action} ${css.start}`} disabled={busy} onClick={onStart}>{t('onboardingStart')}</Button>
     </div>
-    <div className={css.welcomeIllustration} aria-hidden="true">
-      <OnboardingIllustration className={css.welcomeArtwork} src={locale === 'zh' ? artZh : art} darkSrc={locale === 'zh' ? artZhDark : artDark} colorScheme={colorScheme} />
-    </div>
+    {/* WASD Engine: another plugin's art takes the still picture's place while one draws it. */}
+    <OnboardingWelcomeArt render={renderWelcomeArt} colorScheme={colorScheme} reducedMotion={reducedMotion}>
+      <div className={css.welcomeIllustration} aria-hidden="true">
+        <OnboardingIllustration className={css.welcomeArtwork} src={locale === 'zh' ? artZh : art} darkSrc={locale === 'zh' ? artZhDark : artDark} colorScheme={colorScheme} />
+      </div>
+    </OnboardingWelcomeArt>
   </div>
 }

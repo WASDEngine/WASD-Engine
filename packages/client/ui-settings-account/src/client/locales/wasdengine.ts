@@ -3,9 +3,10 @@
  * replace upstream's, and WASD Engine's own messages, which upstream's dictionaries do not have: the AI usage row of
  * Settings › Account, which shows how much of the plan's monthly AI usage is left as a percent and the day it
  * refreshes, or that the account is Unlimited, the credits left as a share of a month's usage, the auto recharge
- * switch, and the referral link, none with a dollar amount. `{percent}` is a formatted percent, `{date}` a formatted
- * month and day, `{count}` a formatted number, and `{reason}` the account service's English sentence on why a charge
- * failed.
+ * switch, and the referral link, none with a dollar amount, and the Desktop introduction's workflow step, which asks
+ * whether the user builds games with WASD Engine on its own or with another agent. `{percent}` is a formatted percent,
+ * `{date}` a formatted month and day, `{count}` a formatted number, and `{reason}` the account service's English
+ * sentence on why a charge failed.
  */
 
 /** English messages; every language has the same keys. */
@@ -26,6 +27,12 @@ const en = {
   referralCopy: 'Copy link',
   referralCopied: 'Copied',
   referralJoined: 'Friends who joined: {count}',
+  onboardingWorkflow: 'How will you build your games?',
+  onboardingWorkflowDescription: 'You can change this later in Settings → Other agents.',
+  onboardingWorkflowStandalone: 'WASD Engine on its own',
+  onboardingWorkflowStandaloneDescription: "Chat with WASD Engine's built-in agent to build, playtest, and share your games",
+  onboardingWorkflowAgent: 'With another agent',
+  onboardingWorkflowAgentDescription: "Connect Claude Code, Codex, or another agent you use to WASD Engine's game tools, and playtest and share its games here",
 } as const
 
 /** Keys of WASD Engine's own account messages. */
@@ -52,6 +59,12 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
     referralCopy: '复制链接',
     referralCopied: '已复制',
     referralJoined: '已加入的好友：{count}',
+    onboardingWorkflow: '你打算如何制作游戏？',
+    onboardingWorkflowDescription: '之后可以在 设置 → 其他智能体 中更改。',
+    onboardingWorkflowStandalone: '单独使用 WASD Engine',
+    onboardingWorkflowStandaloneDescription: '与 WASD Engine 内置的智能体对话，制作、试玩并分享你的游戏',
+    onboardingWorkflowAgent: '搭配其他智能体',
+    onboardingWorkflowAgentDescription: '将 Claude Code、Codex 或你使用的其他智能体连接到 WASD Engine 的游戏工具，并在这里试玩和分享它制作的游戏',
   },
   ja: {
     allowanceUnderOnePercent: '{percent}未満',
@@ -70,6 +83,12 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
     referralCopy: 'リンクをコピー',
     referralCopied: 'コピーしました',
     referralJoined: '参加した友達: {count}',
+    onboardingWorkflow: 'どのようにゲームを作りますか？',
+    onboardingWorkflowDescription: 'あとから 設定 → ほかのエージェント で変更できます。',
+    onboardingWorkflowStandalone: 'WASD Engine だけで使う',
+    onboardingWorkflowStandaloneDescription: 'WASD Engine に内蔵されたエージェントとチャットして、ゲームを作り、テストプレイし、共有します',
+    onboardingWorkflowAgent: 'ほかのエージェントと使う',
+    onboardingWorkflowAgentDescription: 'Claude Code、Codex など普段使っているエージェントを WASD Engine のゲームツールにつなぎ、そのエージェントが作ったゲームをここでテストプレイして共有します',
   },
   es: {
     allowanceUnderOnePercent: 'Menos del {percent}',
@@ -88,6 +107,12 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
     referralCopy: 'Copiar enlace',
     referralCopied: 'Copiado',
     referralJoined: 'Amigos que se unieron: {count}',
+    onboardingWorkflow: '¿Cómo vas a crear tus juegos?',
+    onboardingWorkflowDescription: 'Puedes cambiarlo más adelante en Configuración → Otros agentes.',
+    onboardingWorkflowStandalone: 'Solo con WASD Engine',
+    onboardingWorkflowStandaloneDescription: 'Chatea con el agente integrado de WASD Engine para crear, probar y compartir tus juegos',
+    onboardingWorkflowAgent: 'Con otro agente',
+    onboardingWorkflowAgentDescription: 'Conecta Claude Code, Codex u otro agente que uses a las herramientas de juego de WASD Engine, y prueba y comparte aquí sus juegos',
   },
   fr: {
     allowanceUnderOnePercent: 'Moins de {percent}',
@@ -106,6 +131,12 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
     referralCopy: 'Copier le lien',
     referralCopied: 'Copié',
     referralJoined: 'Amis inscrits : {count}',
+    onboardingWorkflow: 'Comment allez-vous créer vos jeux ?',
+    onboardingWorkflowDescription: 'Vous pourrez changer ce choix plus tard dans Paramètres → Autres agents.',
+    onboardingWorkflowStandalone: 'WASD Engine seul',
+    onboardingWorkflowStandaloneDescription: "Discutez avec l'agent intégré de WASD Engine pour créer, tester et partager vos jeux",
+    onboardingWorkflowAgent: 'Avec un autre agent',
+    onboardingWorkflowAgentDescription: 'Connectez Claude Code, Codex ou un autre agent que vous utilisez aux outils de jeu de WASD Engine, puis testez et partagez ses jeux ici',
   },
   de: {
     allowanceUnderOnePercent: 'Weniger als {percent}',
@@ -124,6 +155,12 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
     referralCopy: 'Link kopieren',
     referralCopied: 'Kopiert',
     referralJoined: 'Beigetretene Freunde: {count}',
+    onboardingWorkflow: 'Wie möchten Sie Ihre Spiele entwickeln?',
+    onboardingWorkflowDescription: 'Sie können das später unter Einstellungen → Andere Agenten ändern.',
+    onboardingWorkflowStandalone: 'Nur mit WASD Engine',
+    onboardingWorkflowStandaloneDescription: 'Chatten Sie mit dem integrierten Agenten von WASD Engine, um Ihre Spiele zu entwickeln, zu testen und zu teilen',
+    onboardingWorkflowAgent: 'Mit einem anderen Agenten',
+    onboardingWorkflowAgentDescription: 'Verbinden Sie Claude Code, Codex oder einen anderen Agenten, den Sie nutzen, mit den Spielwerkzeugen von WASD Engine, und testen und teilen Sie seine Spiele hier',
   },
   ru: {
     allowanceUnderOnePercent: 'Менее {percent}',
@@ -142,6 +179,12 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
     referralCopy: 'Копировать ссылку',
     referralCopied: 'Скопировано',
     referralJoined: 'Присоединившихся друзей: {count}',
+    onboardingWorkflow: 'Как вы будете создавать игры?',
+    onboardingWorkflowDescription: 'Это можно изменить позже в разделе «Настройки» → «Другие агенты».',
+    onboardingWorkflowStandalone: 'Только WASD Engine',
+    onboardingWorkflowStandaloneDescription: 'Общайтесь со встроенным агентом WASD Engine, чтобы создавать, тестировать и публиковать свои игры',
+    onboardingWorkflowAgent: 'С другим агентом',
+    onboardingWorkflowAgentDescription: 'Подключите Claude Code, Codex или другой агент, которым вы пользуетесь, к игровым инструментам WASD Engine, а его игры тестируйте и публикуйте здесь',
   },
   pt: {
     allowanceUnderOnePercent: 'Menos de {percent}',
@@ -160,6 +203,12 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
     referralCopy: 'Copiar link',
     referralCopied: 'Copiado',
     referralJoined: 'Amigos que entraram: {count}',
+    onboardingWorkflow: 'Como você vai criar seus jogos?',
+    onboardingWorkflowDescription: 'Você pode mudar isso depois em Configurações → Outros agentes.',
+    onboardingWorkflowStandalone: 'Só com o WASD Engine',
+    onboardingWorkflowStandaloneDescription: 'Converse com o agente integrado do WASD Engine para criar, testar e compartilhar seus jogos',
+    onboardingWorkflowAgent: 'Com outro agente',
+    onboardingWorkflowAgentDescription: 'Conecte o Claude Code, o Codex ou outro agente que você usa às ferramentas de jogo do WASD Engine, e teste e compartilhe os jogos dele aqui',
   },
 }
 

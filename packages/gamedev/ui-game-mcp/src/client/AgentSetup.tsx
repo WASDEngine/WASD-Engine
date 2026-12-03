@@ -1,12 +1,14 @@
 /**
  * Setting WASD Engine up with another agent: the logos of the AI agents that can connect, the prompt to paste into one,
- * its copy button, and whether an agent connected. After sign-in, the Desktop introduction shows it as its last step
- * ({@link AgentSetupStep}), and Settings shows it as the Other agents section ({@link AgentSetupSection}).
+ * its copy button, and whether an agent connected. The Desktop introduction shows it as the step after its With
+ * another agent choice ({@link AgentSetupStep}), whose card shows the logos ({@link AgentLogoRow}), and Settings shows it
+ * as the Other agents section ({@link AgentSetupSection}), with the choice of how the user builds games, which the
+ * introduction asks first.
  */
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { Button, IconCheckOutlineRegular, IconLinkOutlineMedium, IconLoadingOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
+import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { OnboardingSettings, OnboardingWorkflow } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import chatgpt from './assets/ai-chatgpt.svg'
 import claude from './assets/ai-claude.svg'
@@ -44,15 +46,35 @@ export interface AgentSetupInjected {
   readonly copyText: (text: string) => Promise<boolean>
 }
 
+/** Registration-side dependencies of the Other agents section: the setup's, and the choice of how the user builds games. */
+export interface AgentSetupSectionInjected extends AgentSetupInjected {
+  /** The followed server and the introduction's progress, which holds the choice; the renderer binds `useOnboarding`. */
+  readonly hooks: AgentSetupInjected['hooks'] & { readonly onboarding: HostObservable<ConfigFormSnapshot<OnboardingSettings>> }
+  /**
+   * Save how the user builds games.
+   * @param workflow - the choice.
+   * @returns whether the Host accepted it; a transport failure rejects.
+   */
+  readonly setWorkflow: (workflow: OnboardingWorkflow) => Promise<boolean>
+}
+
 /** Props of {@link AgentSetupStep}. */
 export type AgentSetupStepProps = PropsRuntime<'settings.account.onboarding.agents'> & PropsLocale<typeof NS>
   & InjectFace<AgentSetupInjected>
 
 /** Props of {@link AgentSetupSection}. */
-export type AgentSetupSectionProps = PropsRuntime<'settings.section'> & PropsLocale<typeof NS> & InjectFace<AgentSetupInjected>
+export type AgentSetupSectionProps = PropsRuntime<'settings.section'> & PropsLocale<typeof NS>
+  & InjectFace<AgentSetupSectionInjected>
 
 /** The setup's copy. */
-type Translate = AgentSetupSectionProps['t']
+type Translate = PropsLocale<typeof NS>['t']
+
+/** The choices of how the user builds games, in display order, with their title and description keys. */
+const WORKFLOWS: readonly (readonly [value: OnboardingWorkflow, title: 'workflow.standalone' | 'workflow.agent',
+  description: 'workflow.standaloneDescription' | 'workflow.agentDescription'])[] = [
+  ['standalone', 'workflow.standalone', 'workflow.standaloneDescription'],
+  ['agent', 'workflow.agent', 'workflow.agentDescription'],
+]
 
 /**
  * Draw the agents' logos on white tiles, as the website does, so the dark logos stay readable on dark themes.
@@ -67,8 +89,27 @@ export function AgentLogos({ label }: { readonly label: string }) {
   </ul>
 }
 
-/** The status line under the prompt. */
-function Status({ snapshot, t }: { snapshot: ServerSnapshot; t: Translate }) {
+/**
+ * Draw the agents' logos on smaller white tiles in one row, for the Desktop introduction's With another agent card,
+ * which names the choice; the row sits inside the card's button, so it uses no list markup and no alt text.
+ * @returns the decorative row; each tile's title names its product.
+ */
+export function AgentLogoRow() {
+  return <span className={css.logoRow}>
+    {AGENT_LOGOS.map(([name, key, src]) => <span key={key} className={css.logo} title={name}>
+      <img src={src} alt="" data-agent={key} draggable={false} />
+    </span>)}
+  </span>
+}
+
+/**
+ * The server's state: starting, waiting for an agent, the agent that connected, why the server does not run, or a lost
+ * connection to the Host.
+ * @param props.snapshot - the followed server.
+ * @param props.t - copy.
+ * @returns the status line.
+ */
+export function Status({ snapshot, t }: { readonly snapshot: ServerSnapshot; readonly t: Translate }) {
   const view = snapshot.view
   if (snapshot.disconnected) return <p className={css.status} role="status">{t('status.disconnected')}</p>
   if (view === null || view.state === 'starting') {
@@ -89,7 +130,11 @@ function Status({ snapshot, t }: { snapshot: ServerSnapshot; t: Translate }) {
  * @param props.t - copy.
  * @returns the prompt box.
  */
-function PromptBox({ snapshot, copyText, t }: { snapshot: ServerSnapshot; copyText: AgentSetupInjected['copyText']; t: Translate }) {
+export function PromptBox({ snapshot, copyText, t }: {
+  readonly snapshot: ServerSnapshot
+  readonly copyText: AgentSetupInjected['copyText']
+  readonly t: Translate
+}) {
   const [copied, setCopied] = useState<'copied' | 'copyFailed' | null>(null)
   const promptArea: RefObject<HTMLTextAreaElement | null> = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -119,8 +164,9 @@ function PromptBox({ snapshot, copyText, t }: { snapshot: ServerSnapshot; copyTe
 }
 
 /**
- * The Desktop introduction's last step, after sign-in: the heading, the agents' logos, the prompt, and Continue,
- * which finishes the introduction whether or not an agent connected.
+ * The Desktop introduction's step after its With another agent choice: the heading, the agents' logos, the prompt, and
+ * Continue, which goes on whether or not an agent connected, to the sign-in of a signed-out user or out of the
+ * introduction.
  * @param props - the introduction's heading, state, finish action, and classes, the followed server, and copy.
  * @returns the step's page.
  */
@@ -144,17 +190,66 @@ export function AgentSetupStep({ heading, headingId, busy, next, classNames, use
 }
 
 /**
- * The Other agents section of Settings: the same setup, for agents to connect later.
- * @param props - the followed server and copy.
+ * The choice of how the user builds games, as radio buttons: WASD Engine on its own, the default while the user has not
+ * chosen, or with another agent, whose projects the window then shows in place of the conversation. A choice shows at
+ * once and stays while it saves; a refused or failed save says so, and the Host's value shows again.
+ * @param props.workflow - the saved choice, null while the user has not chosen.
+ * @param props.disabled - whether the Host takes no choice now, while the progress loads or when it accepts no writes.
+ * @param props.setWorkflow - the save.
+ * @param props.t - copy.
+ * @returns the radio group.
+ */
+function WorkflowChoice({ workflow, disabled, setWorkflow, t }: {
+  readonly workflow: OnboardingWorkflow | null
+  readonly disabled: boolean
+  readonly setWorkflow: AgentSetupSectionInjected['setWorkflow']
+  readonly t: Translate
+}) {
+  const name = useId()
+  const [saving, setSaving] = useState<OnboardingWorkflow | null>(null)
+  const [failed, setFailed] = useState(false)
+  const latest = useRef(0)
+  const choose = (value: OnboardingWorkflow): void => {
+    const attempt = ++latest.current
+    setSaving(value)
+    setFailed(false)
+    const settled = (accepted: boolean): void => {
+      if (attempt !== latest.current) return
+      setSaving(null)
+      setFailed(!accepted)
+    }
+    void setWorkflow(value).then(settled, () => { settled(false) })
+  }
+  const shown = saving ?? workflow ?? 'standalone'
+  return <fieldset className={css.workflow} disabled={disabled}>
+    <legend className={css.workflowLegend}>{t('workflow.label')}</legend>
+    {WORKFLOWS.map(([value, title, description]) => <label key={value} className={css.workflowOption}>
+      <input type="radio" name={name} value={value} checked={shown === value} onChange={() => { choose(value) }} />
+      <span className={css.workflowText}>
+        <span className={css.workflowTitle}>{t(title)}</span>
+        <span className={css.workflowDescription}>{t(description)}</span>
+      </span>
+    </label>)}
+    {failed && <p className={css.workflowFailed} role="alert">{t('workflow.failed')}</p>}
+  </fieldset>
+}
+
+/**
+ * The Other agents section of Settings: the same setup, for agents to connect later, and the choice of how the user
+ * builds games while the Host serves the introduction's progress.
+ * @param props - the followed server, the introduction's progress and its save, and copy.
  * @returns the section.
  */
-export function AgentSetupSection({ useServer, copyText, t }: AgentSetupSectionProps) {
+export function AgentSetupSection({ useServer, useOnboarding, copyText, setWorkflow, t }: AgentSetupSectionProps) {
   const snapshot = useServer(value => value)
+  const onboarding = useOnboarding(value => value)
   return <section className={css.section} aria-labelledby="game-mcp-agent-setup-title">
     <h2 id="game-mcp-agent-setup-title" className={css.heading}>{t('title')}</h2>
     <p className={css.intro}>{t('description')}</p>
     <AgentLogos label={t('logos.label')} />
     <PromptBox snapshot={snapshot} copyText={copyText} t={t} />
+    {onboarding.status !== 'unavailable' && <WorkflowChoice workflow={onboarding.value?.workflow ?? null}
+      disabled={onboarding.status !== 'ready' || !onboarding.writable} setWorkflow={setWorkflow} t={t} />}
   </section>
 }
 

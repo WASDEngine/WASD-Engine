@@ -269,7 +269,13 @@ function installText(runtime: GodotRuntimeView, t: Translate): string {
   }
 }
 
-function failureText(failure: GameFailure, t: Translate): string {
+/**
+ * Word a refused or failed game action.
+ * @param failure - why the action failed.
+ * @param t - the Godot copy.
+ * @returns the sentence the tab or a Playtest button shows.
+ */
+export function failureText(failure: GameFailure, t: Translate): string {
   switch (failure.issue) {
     case 'noProject': return t('issue.noProject')
     case 'runtimeUnavailable': return t('issue.runtimeUnavailable', { message: failure.message })

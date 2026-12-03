@@ -47,6 +47,8 @@ const PLUGIN_MANAGER = 'client/ui-plugin-manager/src/client/PluginManagerPage.mo
 const PLATFORM_OVERLAY = 'client/ui-settings-account/src/client/PlatformOverlay.module.css'
 // WASD Engine: the Play page of WASD Engine Plugins.
 const PLAY_PAGE = 'gamedev/wasd-plugins/src/client/PlayPage.module.css'
+// WASD Engine: the projects view of the MCP server's browser half.
+const AGENT_PROJECTS = 'gamedev/ui-game-mcp/src/client/AgentProjects.module.css'
 
 /**
  * One chrome row: the sheet that lays it out, the markup that marks it, and the
@@ -125,6 +127,12 @@ const CHROME_ROWS: readonly ChromeRow[] = [
     file: PLAY_PAGE,
     selector: '.toolbar',
     markup: 'gamedev/wasd-plugins/src/client/PlayPage.tsx',
+  },
+  // WASD Engine: the projects view's toolbar, which sits in the window's top strip in place of the conversation header.
+  {
+    file: AGENT_PROJECTS,
+    selector: '.toolbar',
+    markup: 'gamedev/ui-game-mcp/src/client/AgentProjects.tsx',
   },
 ]
 

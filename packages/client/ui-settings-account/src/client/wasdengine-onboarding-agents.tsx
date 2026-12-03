@@ -1,20 +1,31 @@
 /**
- * WASD Engine's extension point of the Desktop introduction (fork-owned; `wasdengine/FORK.md` lists the fork
- * changes): its last step, which another plugin contributes, such as setting WASD Engine up with another agent on
- * this computer. While the slot has an occupant, the introduction shows the step after the detail level, or after the
- * purpose when that choice skips the detail level; without one, the introduction ends there. The occupant draws the
+ * WASD Engine's extension points of the Desktop introduction (fork-owned; `wasdengine/FORK.md` lists the fork
+ * changes): the setup of another agent, which another plugin contributes, such as setting WASD Engine up with another
+ * agent on this computer, and the agents' logos, which the same plugin may contribute. While the setup's slot has an
+ * occupant, the introduction asks after the welcome whether the user works with WASD Engine on its own or with another
+ * agent, its With another agent card shows the logos' occupant in place of its icon, and the second choice leads to the
+ * setup; without one, the introduction asks nothing about it and continues with the purpose. The occupant draws the
  * whole page inside the introduction's page: its heading, which takes {@link OnboardingAgentsOwner.heading} so the
  * introduction can focus it, its content, and the action that calls {@link OnboardingAgentsOwner.next}. The
- * introduction keeps its Back button under the page. {@link WasdengineDesktopOnboardingEntry}, the `desktop-onboarding`
- * overlay entry that declares the slot, hands upstream's entry the `renderAgents` that draws the step.
+ * introduction keeps its Back button under the page. A signed-out user then signs in ({@link OnboardingSignInStep}),
+ * so signing in comes second to last, before the Create game project dialog. {@link WasdengineDesktopOnboardingEntry},
+ * the `desktop-onboarding` overlay entry that declares both slots and the welcome step's art
+ * (wasdengine-onboarding-welcome-art.tsx), hands upstream's entry the renderers of these steps and of the art.
  */
 import type { RefObject } from 'react'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type { AccountSectionInjected } from './AccountSection.tsx'
 import { DesktopOnboardingEntry, type DesktopOnboardingInjected } from './DesktopOnboardingEntry.tsx'
+import { OnboardingSignInStep, type OnboardingSignInOwner } from './wasdengine-onboarding-sign-in.tsx'
+import { WELCOME_ART_SLOT, type RenderOnboardingWelcomeArt } from './wasdengine-onboarding-welcome-art.tsx'
+import { OnboardingWorkflowStep, type OnboardingWorkflowOwner } from './wasdengine-onboarding-workflow.tsx'
 
-/** Key of the introduction's last step. */
+/** Key of the introduction's setup of another agent. */
 export const AGENTS_STEP_SLOT = 'settings.account.onboarding.agents'
+
+/** Key of the agents' logos on the workflow step's With another agent card. */
+export const AGENT_LOGOS_SLOT = 'settings.account.onboarding.agent-logos'
 
 /** Classes of the introduction's own elements, which the step uses to look like the other steps. */
 export interface OnboardingAgentsClassNames {
@@ -30,7 +41,7 @@ export interface OnboardingAgentsClassNames {
   readonly action: string
 }
 
-/** What the introduction passes to its last step. */
+/** What the introduction passes to its setup of another agent. */
 export interface OnboardingAgentsOwner {
   /** The heading's ref; the introduction focuses the heading when the step appears. */
   readonly heading: RefObject<HTMLHeadingElement | null>
@@ -46,26 +57,51 @@ export interface OnboardingAgentsOwner {
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
-    /** The Desktop introduction's last step; without an occupant the introduction ends after the detail level. */
+    /** The Desktop introduction's setup of another agent; without an occupant the introduction offers no other agent. */
     'settings.account.onboarding.agents': { kind: 'single'; scope: 'root'; owner: OnboardingAgentsOwner }
+    /**
+     * The decorative logos of the agents that connect, in one row 40 pixels high, which the introduction's With another
+     * agent card shows in place of its icon; without an occupant the card shows the icon.
+     */
+    'settings.account.onboarding.agent-logos': { kind: 'single'; scope: 'root'; owner: Record<never, never> }
   }
 }
 
-/** Registration-side dependencies of {@link WasdengineDesktopOnboardingEntry}: upstream's entry's, and the step's presence. */
-export interface WasdengineDesktopOnboardingInjected extends DesktopOnboardingInjected {
-  /** Whether a plugin occupies the introduction's last step, read at each render. */
+/**
+ * Registration-side dependencies of {@link WasdengineDesktopOnboardingEntry}: upstream's entry's, the presence of the
+ * slots' occupants, and the account's sign-in actions.
+ */
+export interface WasdengineDesktopOnboardingInjected extends DesktopOnboardingInjected,
+  Pick<AccountSectionInjected, 'start' | 'cancel' | 'showLogin'> {
+  /** Whether a plugin occupies the introduction's setup of another agent, read at each render. */
   readonly agentsStep: () => boolean
+  /** Whether a plugin occupies the agents' logos, read at each render. */
+  readonly agentLogos: () => boolean
 }
 
 /**
- * The `desktop-onboarding` overlay entry: upstream's {@link DesktopOnboardingEntry}, whose introduction ends with the
- * occupant of `settings.account.onboarding.agents` while a plugin occupies it.
- * @param props - upstream's entry's props, the step's presence, and the slot's renderer.
+ * The `desktop-onboarding` overlay entry: upstream's {@link DesktopOnboardingEntry}, whose introduction, while a plugin
+ * occupies `settings.account.onboarding.agents`, asks after the welcome whether the user works with WASD Engine on its
+ * own or with another agent ({@link OnboardingWorkflowStep}), and leads the second choice to the occupant; a signed-out
+ * user signs in after the last choice ({@link OnboardingSignInStep}). Its welcome step shows the occupant of
+ * `settings.account.onboarding.welcome-art` in place of the still picture.
+ * @param props - upstream's entry's props, the slots' presence and renderer, and the account's sign-in actions.
  * @returns upstream's entry.
  */
-export function WasdengineDesktopOnboardingEntry({ agentsStep, renderSlot, ...props }:
+export function WasdengineDesktopOnboardingEntry({ agentsStep, agentLogos, start, cancel, showLogin, renderSlot, ...props }:
   PropsRuntime<'shell.overlay'> & PropsLocale<'settings.account'> & InjectFace<WasdengineDesktopOnboardingInjected>
-  & PropsRenderSlots<'settings.account.onboarding.agents'>) {
-  const renderAgents = agentsStep() ? (owner: OnboardingAgentsOwner) => renderSlot(AGENTS_STEP_SLOT, owner) : undefined
-  return <DesktopOnboardingEntry {...props} renderAgents={renderAgents} />
+  & PropsRenderSlots<'settings.account.onboarding.agents' | 'settings.account.onboarding.agent-logos' | 'settings.account.onboarding.welcome-art'>) {
+  const account = props.useAccount(value => value)
+  const colorScheme = props.useTheme(snapshot => snapshot.active.colorScheme)
+  const agents = agentsStep()
+  const logos = agentLogos() ? () => renderSlot(AGENT_LOGOS_SLOT, {}) : undefined
+  const renderAgents = agents ? (owner: OnboardingAgentsOwner) => renderSlot(AGENTS_STEP_SLOT, owner) : undefined
+  const renderWorkflow = agents
+    ? (owner: OnboardingWorkflowOwner) => <OnboardingWorkflowStep {...owner} agentLogos={logos} t={props.t} />
+    : undefined
+  const renderSignIn = (owner: OnboardingSignInOwner) => <OnboardingSignInStep {...owner} account={account}
+    colorScheme={colorScheme} start={start} cancel={cancel} showLogin={showLogin} t={props.t} />
+  const renderWelcomeArt: RenderOnboardingWelcomeArt = (owner, still) => renderSlot(WELCOME_ART_SLOT, owner, { fallback: still })
+  return <DesktopOnboardingEntry {...props} renderAgents={renderAgents} renderWorkflow={renderWorkflow}
+    renderSignIn={renderSignIn} renderWelcomeArt={renderWelcomeArt} />
 }

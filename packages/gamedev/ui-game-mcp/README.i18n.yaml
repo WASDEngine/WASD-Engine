@@ -3,53 +3,56 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/ui-game-mcp/README.md
 /:
-  en: 95c2261d8cb4e9fa
-  zh: c6187bee36b1ede2
+  en: 8e5a9473fd23f285
+  zh: 1cd3bc86ffbf6fa0
 /deepseek-ai-dsh-client-ui-game-mcp:
   en: 05fcf62d8f5568fc
   zh: 2daeeb0f76f67fbe
 /deepseek-ai-dsh-client-ui-game-mcp/summary:
-  en: 8d37962a2e39bad0
-  zh: 58d8b868539a4470
+  en: 6b55f5b6a6b7d239
+  zh: 3d7679d1d2d79ab4
 /deepseek-ai-dsh-client-ui-game-mcp/table-of-contents:
   en: d152484eb41ac6b4
   zh: a134331a31395608
 /deepseek-ai-dsh-client-ui-game-mcp/use-this-package:
-  en: 1f50f3088689d2f9
-  zh: dc24de272ac77baf
+  en: 9a59db7af1cd01d4
+  zh: 006cbecfd2a607ac
 /deepseek-ai-dsh-client-ui-game-mcp/use-this-package/default-composition:
-  en: 253309df0b7cd459
-  zh: b7554df595c5c38c
+  en: 527baf512621e5ca
+  zh: b97c75e9cae88714
 /deepseek-ai-dsh-client-ui-game-mcp/use-this-package/the-setup:
-  en: d88d1eb2898baa68
-  zh: b02c174d43767b4e
+  en: 2096a374a9dad0a6
+  zh: dce1f1094cf6ccd3
+/deepseek-ai-dsh-client-ui-game-mcp/use-this-package/the-projects-view:
+  en: 8906c3cf0b2c537d
+  zh: 8d0449917dc5c793
 /deepseek-ai-dsh-client-ui-game-mcp/use-this-package/games-of-connected-agents:
   en: a50d4b121040e249
   zh: a154a785a13a3bef
 /deepseek-ai-dsh-client-ui-game-mcp/understand-the-implementation:
-  en: 40398ac748a4cd90
-  zh: f7b32782d548cc90
+  en: 60ce23ad8df3a557
+  zh: efc4f7a239cd924e
 /deepseek-ai-dsh-client-ui-game-mcp/further-exploration:
-  en: a073fd68eb947e19
-  zh: b5705fcf6dd8eb9d
+  en: 4b00b42af5f36985
+  zh: 587b12b9df83cd6f
 /deepseek-ai-dsh-client-ui-game-mcp/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
-/deepseek-ai-dsh-client-ui-game-mcp/model-experience/the-setup-and-the-window:
-  en: fad0be184cc489aa
-  zh: 8439c4e7e81deff4
-/deepseek-ai-dsh-client-ui-game-mcp/model-experience/the-setup-and-the-window/what-the-model-sees:
-  en: c0d8ce4bfe1ec736
-  zh: 27494ae770480ce9
-/deepseek-ai-dsh-client-ui-game-mcp/model-experience/the-setup-and-the-window/token-effect:
+/deepseek-ai-dsh-client-ui-game-mcp/model-experience/the-setup-the-projects-view-and-the-window:
+  en: 6d59eebf12682dbe
+  zh: f0ddafb5299899eb
+/deepseek-ai-dsh-client-ui-game-mcp/model-experience/the-setup-the-projects-view-and-the-window/what-the-model-sees:
+  en: 31d42acff2bb77b1
+  zh: d721f5136b49c8d6
+/deepseek-ai-dsh-client-ui-game-mcp/model-experience/the-setup-the-projects-view-and-the-window/token-effect:
   en: f7d1eb359afe1932
   zh: 5fc82f0403c52d19
-/deepseek-ai-dsh-client-ui-game-mcp/model-experience/the-setup-and-the-window/kv-cache-effect:
+/deepseek-ai-dsh-client-ui-game-mcp/model-experience/the-setup-the-projects-view-and-the-window/kv-cache-effect:
   en: ca75c51c89c2c9b0
   zh: 2064958b0754647e
 /deepseek-ai-dsh-client-ui-game-mcp/known-limitations-and-deferred-work:
-  en: c3d53e53d74d74a1
-  zh: f7809ea8f2c3f419
+  en: 4ee0679aa25c0c99
+  zh: f3d3476fad35e34f
 /deepseek-ai-dsh-client-ui-game-mcp/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 8ec3e73528ddb1a6

@@ -2,7 +2,8 @@
 /**
  * Assets tab browser plugin registration: the tab type and its guide entry, the body and chip title seats, the copy,
  * one state per retained Session released with the Session, the bound Remote calls, the reads through the Host's
- * project file route inside each Session's folder, and unload.
+ * project file route inside each Session's folder, the Desktop introduction's welcome art where the introduction
+ * declares its slot, and unload.
  */
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
@@ -17,6 +18,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AssetsTab, AssetsTabTitle, type AssetsTabInjected } from '../src/client/AssetsTab.tsx'
 import { apply, Config, inject, TAB_ID, TAB_KIND } from '../src/client/index.ts'
 import { en, NS, zh } from '../src/client/locales.ts'
+import { WelcomeArt } from '../src/client/WelcomeArt.tsx'
 
 const S1 = SessionId('s1')
 const GONE = SessionId('gone')
@@ -57,7 +59,12 @@ function isFace(value: unknown): value is AssetsTabInjected {
   return typeof value === 'object' && value !== null && 'hooks' in value && 'read' in value
 }
 
-async function fixture(config: Config = {}) {
+/**
+ * A window with the services the plugin needs and the right Sidebar's seats.
+ * @param config - the plugin's caps.
+ * @param introduction - whether the window also holds the Desktop introduction, which declares the welcome art's slot.
+ */
+async function fixture(config: Config = {}, introduction = false) {
   const ctx = new Context()
   ctx.provide('locale', new LocaleRuntime(ctx))
   const kinds = new Map<string, SidebarRightTabDefinition>()
@@ -104,6 +111,7 @@ async function fixture(config: Config = {}) {
     children: {
       'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
       'sidebar.right.pane.tab.title': { kind: 'keyed', scope: 'session' },
+      ...introduction ? { 'settings.account.onboarding.welcome-art': { kind: 'single', scope: 'root' } } : {},
     },
   } as never, () => null)
   const fiber = ctx.plugin({ inject: [...inject], apply: (plugin: Context) => { apply(plugin, Config(config)) } })
@@ -371,6 +379,19 @@ describe('Assets tab registration', () => {
     expect(openTab).toHaveBeenLastCalledWith('assets', { params: { path: 'models/knight.glb' } })
     expect(subscribers.size).toBe(0)
     await f.fiber.dispose()
+  })
+
+  it('draws the Desktop introduction\'s welcome art where the introduction declares its slot, until unload', async () => {
+    const without = await fixture()
+    // A window without the introduction has no such slot, and the plugin loads all the same.
+    expect(without.ctx.slots.entries('settings.account.onboarding.welcome-art')).toEqual([])
+    await without.fiber.dispose()
+    const f = await fixture({}, true)
+    const art = f.ctx.slots.entries('settings.account.onboarding.welcome-art')
+    expect(art).toHaveLength(1)
+    expect(art[0]).toMatchObject({ component: WelcomeArt })
+    await f.fiber.dispose()
+    expect(f.ctx.slots.entries('settings.account.onboarding.welcome-art')).toEqual([])
   })
 
   it('withdraws the type, both seats, the copy, and every Session\'s state on unload', async () => {
