@@ -102,7 +102,7 @@ describe('wasd_multiplayer_guide', () => {
     const site = multiplayerSite()
     const { host } = toolHost(site, await multiplayerProject(), { access: null })
     const { value, text } = await call(multiplayerToolDefinitions(host, appSurface().surface), 'wasd_multiplayer_guide', { persistent_world: true })
-    expect(value.recommendation).toEqual({ mode: 'dedicated', reason: 'The world has to keep going while nobody plays, which only a dedicated server kept on (Always on) does.' })
+    expect(value.recommendation).toEqual({ mode: 'dedicated', reason: 'The world has to last between sessions, open to every player, which a dedicated server does: it saves the world while nobody plays and wakes when a player joins.' })
     expect((value.modes as { id: string; cost: string }[]).map(mode => [mode.id, mode.cost])).toEqual([
       ['player_hosted', 'Free for the developer and the players.'],
       ['dedicated', 'From $5 a month per server, by size.'],

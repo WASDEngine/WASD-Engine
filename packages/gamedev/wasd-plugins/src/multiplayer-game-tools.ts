@@ -71,7 +71,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
       project: PROJECT,
       genre: { type: 'string', description: 'What kind of game it is, such as "co-op shooter" or "survival sandbox".' },
       players: { type: 'integer', description: 'Most players the game should have together.' },
-      persistent_world: { type: 'boolean', description: 'true when the world must keep going while nobody plays.' },
+      persistent_world: { type: 'boolean', description: 'true when the world must last between sessions, open to every player at any time.' },
       competitive: { type: 'boolean', description: 'true for ranked or competitive play, where cheating matters.' },
     },
     output: {
@@ -112,7 +112,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
       const players = args.players ?? 0
       const dedicated = args.persistent_world === true || args.competitive === true || players > MAX_LOBBY_PLAYERS
       const reason = args.persistent_world === true
-        ? 'The world has to keep going while nobody plays, which only a dedicated server kept on (Always on) does.'
+        ? 'The world has to last between sessions, open to every player, which a dedicated server does: it saves the world while nobody plays and wakes when a player joins.'
         : args.competitive === true
           ? 'In competitive play a host could cheat; a dedicated server decides what happens.'
           : players > MAX_LOBBY_PLAYERS

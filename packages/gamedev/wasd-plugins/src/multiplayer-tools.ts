@@ -97,14 +97,14 @@ export function multiplayerToolDefinitions(host: MultiplayerToolHost, surface: M
 /** The `multiplayer` system prompt section of the Session's agent. */
 export const MULTIPLAYER_PROMPT = `# Multiplayer
 
-WASD Engine puts Godot games online two ways, and players sign in with a WASD Engine account in both. Player-hosted is free: one player's browser hosts and friends join with a code, which suits co-op and party games of 2 to 8 players. A dedicated server runs the game's server build for a monthly price by size and suits persistent worlds and larger games: it sleeps while nobody plays and wakes when a player joins, and on the larger sizes its owner can keep it on (Always on) so the world keeps going.
+WASD Engine puts Godot games online two ways, and players sign in with a WASD Engine account in both. Player-hosted is free: one player's browser hosts and friends join with a code, which suits co-op and party games of 2 to 8 players. A dedicated server runs the game's server build for a monthly price by size and suits persistent worlds and larger games: it saves its world and sleeps while nobody plays, and wakes when a player joins.
 
 When the user wants multiplayer:
 1. Call wasd_multiplayer_guide first and show the user its comparison with the costs before setting anything up; then call wasd_multiplayer_setup with the mode they choose, and wasd_multiplayer_test once the game connects players.
 2. State the monthly price and what it includes before suggesting a server; when wasd_server_plans lists free servers of a size left for the account, a server of that size is free while one is left when the user confirms, so say that instead.
 3. Let the user choose the size from wasd_server_plans; never pick one for them. wasd_server_create and wasd_server_change only open a page where the user confirms on the WASD Engine site; nothing is charged before that.
 4. Explain that the owner gets emails at 70%, 90%, and 100% of a server's monthly bandwidth, and that at 100% the server stops until its next billing month; suggest a smaller size when a server is mostly idle.
-5. When the world must keep going while nobody plays, tell the user to turn on Always on for the server on the WASD Engine site; only the sizes wasd_server_plans names offer it.
+5. Every server sleeps while nobody plays. When the world must change meanwhile, such as crops that grow, have the game save the time with its world and catch up on the time that passed when the server starts.
 6. When the user wants voice chat, or asks what multiplayer can do, show the three voice modes from wasd_multiplayer_guide (lobby: everyone hears everyone; party: only teammates; proximity: nearby players, optionally with a team radio) and ask which one fits their game; never pick one for them. Then pass it to wasd_multiplayer_setup's voice.`
 
 /** The multiplayer part of the `wasd` provider's MCP instructions. */
