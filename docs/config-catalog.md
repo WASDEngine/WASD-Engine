@@ -1017,11 +1017,11 @@ export interface ContactConfig {
 }
 
 /**
- * Persisted steps; a native top-up page leaves the durable step at credit. WASD Engine adds `workflow`, which asks how
- * the user works with WASD Engine, `agents`, the setup of another agent, and `signin`, the sign-in that ends the
- * introduction of a signed-out user.
+ * Persisted steps; a native top-up page leaves the durable step at credit. WASD Engine adds `areas`, the pages on each
+ * part of a game after the welcome, `workflow`, which asks how the user works with WASD Engine, `agents`, the setup of
+ * another agent, and `signin`, the sign-in that ends the introduction of a signed-out user.
  */
-export type OnboardingStep = 'welcome' | 'credit' | 'workflow' | 'purpose' | 'process' | 'agents' | 'signin' | 'done'
+export type OnboardingStep = 'welcome' | 'areas' | 'credit' | 'workflow' | 'purpose' | 'process' | 'agents' | 'signin' | 'done'
 
 /** Work scenarios offered by the desktop introduction. */
 export type OnboardingPurpose = 'office' | 'development' | 'both'
@@ -2393,7 +2393,7 @@ export type Config = LocalConfig
 
 - `inject`: `tools` · `systemPrompt` · `workingDirectory` · `skills` · `typert`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/gamedev/game-addons/src/index.ts:49`](../packages/gamedev/game-addons/src/index.ts)
+- `source`: [`packages/gamedev/game-addons/src/index.ts:50`](../packages/gamedev/game-addons/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */

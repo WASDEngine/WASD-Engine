@@ -619,6 +619,13 @@ allowedEntries(): readonly GameAddon[]
 @Remote async project(directory: string, signal: AbortSignal): Promise<GameAddonsProjectView>
 
 /**
+ * The catalog with whether agents may use each add-on, without a project, for the add-ons' pages on each part of a
+ * game, which name the add-ons that do each part's work.
+ * @returns every catalog add-on and their icons.
+ */
+@Remote async catalog(): Promise<GameAddonsCatalogView>
+
+/**
  * Turn an add-on on or off for agents, the Session's and connected ones, as the Add-ons dialog's switch asks. The
  * choice is saved in the `allowed` setting of the plugin's profile entry and applies without a restart, to every
  * project.

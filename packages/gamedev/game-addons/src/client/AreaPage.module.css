@@ -1,0 +1,677 @@
+/*
+ * One part of a game (AreaPage.tsx): its 16:9 frame, which a narrow frame's notes or sounds make taller, then the
+ * add-ons or tools that do its work. The frames keep the WASD Engine site's look in both color schemes: the pictures
+ * and the Audio panel are dark, and what is made with WASD Engine wears the logo's purple. Sizes inside a frame follow
+ * the frame's width (cqi).
+ */
+
+.frame {
+  --area-purple: #8e63ff;
+  position: relative;
+  container-type: inline-size;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: 14px;
+  background: #121219 padding-box;
+}
+
+.picture {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/*
+ * A scene made twice: the picture made without WASD Engine lies over the one made with it, cut at the divider, which
+ * --area-position places from the frame's left edge. A finger that swipes up or down scrolls instead (touch-action).
+ */
+.compare {
+  --area-position: 50%;
+  --area-handle: 48px;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  cursor: ew-resize;
+}
+
+.pictureWithout {
+  clip-path: inset(0 calc(100% - var(--area-position)) 0 0);
+}
+
+/* The range input lies over the frame for the keyboard and screen readers and takes no pointer: the frame does. */
+.range {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The divider: a white line from top to bottom, broken by the handle, a glass disc with arrows. */
+.divider {
+  position: absolute;
+  inset-block: 0;
+  left: var(--area-position);
+  pointer-events: none;
+}
+
+.divider::before,
+.divider::after {
+  content: '';
+  position: absolute;
+  left: -1px;
+  width: 2px;
+  height: calc(50% - var(--area-handle) / 2);
+  background: #ffffff;
+  box-shadow: 0 0 10px rgb(0 0 0 / 45%);
+}
+
+.divider::before { top: 0; }
+.divider::after { bottom: 0; }
+
+.handle {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--area-handle);
+  height: var(--area-handle);
+  border: 2px solid #ffffff;
+  border-radius: 999px;
+  corner-shape: round;
+  background: rgb(255 255 255 / 16%);
+  color: #ffffff;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 40%);
+  backdrop-filter: blur(12px) saturate(1.4);
+  translate: -50% -50%;
+  transition: scale 0.2s ease, background-color 0.2s ease;
+}
+
+.compare[data-dragging] .handle {
+  background: rgb(255 255 255 / 28%);
+  scale: 1.08;
+}
+
+@media (hover: hover) {
+  .compare:hover .handle {
+    background: rgb(255 255 255 / 28%);
+    scale: 1.08;
+  }
+}
+
+.range:focus-visible + .divider .handle {
+  outline: 2px solid var(--area-purple);
+  outline-offset: 3px;
+}
+
+/* Each side's name in its bottom corner, on glass; the side made with WASD Engine in the logo's purple. */
+.label {
+  position: absolute;
+  bottom: 14px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: rgb(0 0 0 / 60%);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+}
+
+.labelWithout { left: 14px; }
+
+.labelWith {
+  right: 14px;
+  background: var(--area-purple);
+}
+
+/* One picture, made with WASD Engine: a note beside each thing its add-ons make happen, in dark glass with a purple
+   mark so it reads as the page's and not the game's. The notes scale with the frame. The frame is as tall as the
+   picture, and in a narrow frame also holds the notes under it (below). */
+.single { aspect-ratio: auto; }
+
+.singlePicture {
+  position: relative;
+  aspect-ratio: 16 / 9;
+}
+
+.callouts {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+
+.callout {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.65em;
+  max-width: 30%;
+  padding: 0.55em 0.95em 0.6em 0.75em;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 0.85em;
+  background: rgb(14 13 20 / 76%);
+  box-shadow: 0 0.5em 1.6em rgb(0 0 0 / 35%);
+  color: #ffffff;
+  font-size: clamp(10px, 1.3cqi, 14.5px);
+  line-height: 1.25;
+  backdrop-filter: blur(10px);
+}
+
+.calloutMark {
+  flex: none;
+  width: 0.62em;
+  height: 0.62em;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--area-purple);
+  box-shadow: 0 0 0 0.3em rgb(142 99 255 / 32%);
+}
+
+.calloutText { min-width: 0; }
+
+.calloutTitle {
+  display: block;
+  font-weight: 600;
+}
+
+.calloutAddons {
+  display: block;
+  margin-top: 0.15em;
+  font-size: 0.86em;
+  color: rgb(255 255 255 / 68%);
+}
+
+/* Narrow frames: the note beside the dialogue wraps down into the bottom corner, so the picture's label stands in its
+   top corner, where no note is. */
+@container (max-width: 719px) {
+  .singlePicture .labelWith {
+    top: 14px;
+    bottom: auto;
+  }
+}
+
+/* Narrower frames: over the picture the notes would cover each other, so they stand under it, two to a row, as on the
+   WASD Engine site's phone layout, and the labels shrink. */
+@container (max-width: 599px) {
+  .label {
+    bottom: 10px;
+    padding: 5px 10px;
+    font-size: 11px;
+  }
+
+  .labelWithout { left: 10px; }
+  .labelWith { right: 10px; }
+  .singlePicture .labelWith { top: 10px; }
+
+  .callouts {
+    position: static;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px;
+  }
+
+  .callout {
+    position: static;
+    max-width: none;
+    padding: 8px 10px;
+    border-color: rgb(255 255 255 / 10%);
+    background: rgb(255 255 255 / 5%);
+    box-shadow: none;
+    font-size: 12px;
+  }
+}
+
+/* The Audio frame: a dark panel with a tab for each sound and the chosen sound's two versions as rows. The tavern the
+   sounds come from fills the panel behind them, under a veil that keeps the text readable, and the rows are frosted
+   glass over it; until the picture loads, the panel's own colors show. */
+.listen {
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  /* A frame too narrow for its sounds at 16:9 grows taller instead of covering them; the backdrop and its veil keep the
+     rounded corners themselves. */
+  overflow: visible;
+  background:
+    radial-gradient(110% 90% at 100% 0%, rgb(142 99 255 / 24%), transparent 60%),
+    radial-gradient(80% 70% at 0% 100%, rgb(142 99 255 / 10%), transparent 70%),
+    #0e0d14 padding-box;
+  color: #ffffff;
+}
+
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  pointer-events: none;
+  user-select: none;
+}
+
+.listen::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background:
+    linear-gradient(90deg, rgb(14 13 20 / 50%) 0%, rgb(14 13 20 / 5%) 55%, rgb(14 13 20 / 15%) 100%),
+    linear-gradient(180deg, rgb(14 13 20 / 15%) 0%, rgb(14 13 20 / 25%) 45%, rgb(14 13 20 / 55%) 100%);
+  pointer-events: none;
+}
+
+.listenBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: clamp(10px, 2cqi, 22px);
+  padding: clamp(14px, 3.2cqi, 36px);
+}
+
+.listenHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.listenTitle {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 62%);
+}
+
+.listenTabs {
+  display: flex;
+  max-width: 100%;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: 999px;
+  corner-shape: round;
+  background: rgb(255 255 255 / 7%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%);
+}
+
+.listenTab {
+  flex-shrink: 0;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: transparent;
+  color: rgb(255 255 255 / 68%);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+@media (hover: hover) {
+  .listenTab:hover { color: #ffffff; }
+}
+
+.listenTab[aria-selected='true'] {
+  background: rgb(255 255 255 / 16%);
+  color: #ffffff;
+}
+
+.listenTab:focus-visible {
+  outline: 2px solid var(--area-purple);
+  outline-offset: -2px;
+}
+
+.sound {
+  --area-progress: 0%;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(10px, 2cqi, 22px);
+}
+
+.sound[hidden] { display: none; }
+
+.soundWhat {
+  max-width: 60ch;
+  margin: 0;
+  font-size: clamp(13px, 1.5cqi, 17px);
+  line-height: 1.5;
+  color: rgb(255 255 255 / 82%);
+}
+
+.soundLanes {
+  display: grid;
+  gap: clamp(8px, 1.4cqi, 14px);
+}
+
+.lane {
+  display: grid;
+  grid-template-columns: auto minmax(7rem, 14rem) minmax(0, 1fr);
+  grid-template-areas: 'play name wave';
+  align-items: center;
+  gap: 10px clamp(10px, 2cqi, 22px);
+  padding: clamp(8px, 1.6cqi, 16px) clamp(10px, 2cqi, 20px);
+  border-radius: 14px;
+  background: rgb(14 13 20 / 40%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%);
+  backdrop-filter: blur(16px);
+}
+
+.laneWith {
+  background: linear-gradient(rgb(142 99 255 / 20%), rgb(142 99 255 / 20%)), rgb(14 13 20 / 40%);
+  box-shadow: inset 0 0 0 1px rgb(142 99 255 / 40%);
+}
+
+/* The Play buttons are the frame's call to act: big, ringed, and glowing, the one made with WASD Engine in the logo's
+   purple. Until its version has played (data-heard), each sends out a ripple of its own color, the two versions' in
+   turn; with reduced motion they keep their rings and glow, and nothing ripples. */
+.play {
+  grid-area: play;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(40px, 6.6cqi, 64px);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: #ffffff;
+  color: #0e0d14;
+  box-shadow: 0 0 0 4px rgb(255 255 255 / 16%), 0 8px 24px rgb(0 0 0 / 45%);
+  cursor: pointer;
+  transition: scale 0.2s ease;
+}
+
+.laneWith .play {
+  background: var(--area-purple);
+  color: #ffffff;
+  box-shadow: 0 0 0 4px rgb(142 99 255 / 32%), 0 8px 28px rgb(142 99 255 / 55%);
+}
+
+@media (hover: hover) {
+  .play:hover { scale: 1.08; }
+}
+
+.play:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 5px;
+}
+
+/* The icons grow with the button. */
+.play svg {
+  width: 40%;
+  height: 40%;
+}
+
+.play::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: inherit;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lane:not([data-heard]) .play::before {
+    animation: ripple 2.4s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+
+  .laneWith:not([data-heard]) .play::before {
+    animation-delay: 1.2s;
+  }
+}
+
+@keyframes ripple {
+  from {
+    opacity: 0.55;
+    scale: 1;
+  }
+
+  50%,
+  to {
+    opacity: 0;
+    scale: 1.75;
+  }
+}
+
+/* The triangle is nudged right so it looks centered. */
+.playIcon { translate: 1px 0; }
+
+.pauseIcon,
+.play[aria-pressed='true'] .playIcon {
+  display: none;
+}
+
+.play[aria-pressed='true'] .pauseIcon { display: block; }
+
+.soundName {
+  grid-area: name;
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.soundSide {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.soundHow {
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgb(255 255 255 / 62%);
+}
+
+.wave {
+  grid-area: wave;
+  position: relative;
+  height: clamp(34px, 6.4cqi, 76px);
+  cursor: pointer;
+}
+
+.bars {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  -webkit-user-drag: none;
+  transition: opacity 0.25s ease;
+}
+
+.played {
+  opacity: 0;
+  clip-path: inset(0 calc(100% - var(--area-progress)) 0 0);
+}
+
+.sound[data-started] .bars:not(.played) { opacity: 0.32; }
+
+.lane[data-active] .played { opacity: 1; }
+
+.head {
+  position: absolute;
+  inset-block: -6px;
+  left: var(--area-progress);
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 2px;
+  background: #ffffff;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.sound[data-started] .head { opacity: 0.85; }
+
+/* Narrow frames: each version's name above its waveform, beside its Play button, without the scene's title and line. */
+@container (max-width: 560px) {
+  .lane {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: 'play name' 'play wave';
+  }
+
+  .listenTitle,
+  .soundWhat { display: none; }
+}
+
+/* Under the frame: what does the part's work. */
+.work { min-width: 0; }
+
+.workLabel {
+  margin: 0 0 10px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.workCount {
+  margin-left: 8px;
+  letter-spacing: 0;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Two rows' room while the catalog loads, so the page does not jump when the names arrive. */
+.chips[data-loading] { min-height: 80px; }
+
+/* An add-on or a tool: its icon on a white disc, or its initial, then its name, linking to its homepage. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 36px;
+  padding: 4px 13px 4px 5px;
+  border: 1px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-settings-card-fill);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.2;
+  text-decoration: none;
+  transition: border-color 0.2s ease;
+}
+
+@media (hover: hover) {
+  .chip:hover { border-color: rgb(142 99 255 / 50%); }
+}
+
+.chip:focus-visible {
+  outline: 2px solid #8e63ff;
+  outline-offset: 2px;
+}
+
+.chipIcon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%);
+}
+
+.chipIcon img {
+  width: 17px;
+  height: 17px;
+  object-fit: contain;
+}
+
+.chipLetter {
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+  color: #4a4a52;
+}
+
+.more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  margin-top: 10px;
+  padding: 4px 12px 4px 15px;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-settings-card-stroke);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: box-shadow 0.2s ease, color 0.2s ease;
+}
+
+@media (hover: hover) {
+  .more:hover {
+    box-shadow: inset 0 0 0 1px rgb(142 99 255 / 50%);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.more:focus-visible {
+  outline: 2px solid #8e63ff;
+  outline-offset: 2px;
+}
+
+.more[aria-expanded='true'] svg { rotate: 180deg; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .more svg { transition: rotate 0.2s ease; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .handle,
+  .play,
+  .bars {
+    transition: none;
+  }
+}

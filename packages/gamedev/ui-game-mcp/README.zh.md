@@ -51,7 +51,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 
 选择「搭配其他智能体」期间，主栏以 **你的游戏** 代替对话：大标题下方以左对齐网格中的正方形方块列出 WASD Engine 知道的每个游戏项目，方块下方是标题和文件夹，再下方是按钮，按项目或其会话的最近一次更改由近到远排列，并标出窗口正在显示其会话的项目。侧栏在 **Game projects** 下把同样的游戏列为按钮，代替按文件夹展开的会话，并标出当前项目；点击会打开项目的会话，从而标出并滚动到它的方块；在窄栏中每个游戏显示为首字母。还没有项目时，视图显示设置提示词，并请用户让 agent 制作一个游戏；只要保持这一选择，只要保持这一选择，侧栏底部的 Join Discord 上方还会显示 agent 的状态：Host 启动后有 agent 调用过 WASD Engine 时，以绿色对勾显示 **已连接到** 该 agent；在此之前显示 **重新连接你的智能体**；服务器启动中或已停止时显示相应状态。服务器不保持连接，因此“已连接”指启动以来有过调用。点击后在对话框中打开设置提示词；没有 agent 连接时，对话框说明 agent 会在下一个会话中自动重新连接（令牌在重启后保持不变），否则请再次粘贴提示词。对话仍注册在视图之下，选择改回时重新显示；右栏保留其会话，因此试玩中游戏的「游戏」标签页保持打开。
 
-每个项目的方块承载三个 slot，视图只在显示期间于根作用域声明它们，所有者都是 `{ workspaceId, projectDir, title }`：单一 slot `game-mcp.projects.cover` 是填满正方形的画面，位于视图的占位图之上，占位图是一张带标题首字母的深色卡片，画面未覆盖方块时显示；单一 slot `game-mcp.projects.play` 是正方形中央的按钮；列表 slot `game-mcp.projects.actions` 是标题下方的按钮，按 `order` 渲染。随产品提供的插件会填充它们：
+每个项目的方块承载三个 slot，视图只在显示期间于根作用域声明它们，所有者都是 `{ workspaceId, projectDir, title }`：单一 slot `game-mcp.projects.cover` 是填满正方形的画面，位于视图的占位图之上，占位图是一张带标题首字母的深色卡片，画面未覆盖方块时显示；单一 slot `game-mcp.projects.play` 是正方形中央的按钮；列表 slot `game-mcp.projects.actions` 是标题下方的按钮，按 `order` 渲染。在项目下方（没有项目时在设置提示词下方），单一 slot `game-mcp.projects.areas` 承载一个与视图栏同宽的区域，所有者为 `{}`。随产品提供的插件会填充它们：
 
 | Slot | 顺序 | 条目 | 包 | 作用 |
 |---|---|---|---|---|
@@ -59,6 +59,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 | `game-mcp.projects.play` | | 试玩 | [godot](../godot/README.zh.md) | 显示项目的会话及其「游戏」标签页，并启动游戏 |
 | `game-mcp.projects.actions` | 10 | 导出 / 分享 | [wasd-plugins](../wasd-plugins/README.zh.md) | 生成请 agent 发布并分享游戏或导出游戏的提示词 |
 | `game-mcp.projects.actions` | 20 | 制作开发日志 | [devlog](../devlog/README.zh.md) | 建好开发日志视频的文件夹，并生成请 agent 制作视频的提示词 |
+| `game-mcp.projects.areas` | | 游戏的每个部分都更出色 | [game-addons](../game-addons/README.zh.md#the-pages-on-each-part-of-a-game) | 为游戏的每个部分显示一个标签页，介绍 WASD Engine 在其中带来的改变，以及完成这些工作的扩展或工具 |
 
 “试玩”在那里显示为带播放图标的白色 **开始游戏** 胶囊按钮，“导出 / 分享”和“制作开发日志”显示为带文字的按钮，辅助技术读出的名称都包含项目标题。
 
@@ -78,7 +79,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 
 浏览器插件最先挂载生成的 `gameMcp` Remote 贡献，最后撤下它。在等待 `remote.gameMcp` 的作用域中，它注册自己的词典与 `game-mcp/reveal` 订阅；当 Peer 可以调用 `gameMcp/watch` 时，再通过 `ctx.slots.inject()` 把 `AgentSetupStep` 注册到 `settings.account.onboarding.agents`，把 `AgentLogoRow` 注册到 `settings.account.onboarding.agent-logos`，把 `AgentSetupSection` 注册到 `settings.section`，并以链接图标 `AgentSetupIcon` 作为其导航图标。引导只在桌面应用中声明这些 slot，因此 Web UI 只有该分区。视图流在第一个订阅者出现时打开，在最后一个订阅者离开时关闭，因此两者都未显示时不会发出任何 Remote 调用。
 
-插件通过 `configForms` 从 `ui-settings-account` 条目读取引导进度，该分区也把选择保存到那里。`workflow` 为 `agent` 期间，插件把 `AgentProjects` 以对话的键 `conversation`、优先级 -1 注册到 `main`，排在对话自身的注册之前，并带有子 slot `game-mcp.projects.actions`、`game-mcp.projects.cover` 与 `game-mcp.projects.play`；把 `AgentProjectList` 以优先级 -1 注册到单一 slot `sidebar.workspaces`，排在仍保持注册的工作区浏览器之前，并通过 `uiWorkspace.openWorkspace` 打开项目；同时把 `AgentSetupLink` 以 order -10 注册到 `sidebar.footer.action`，排在 Join Discord 等默认顺序的行之前。选择改变时撤下这三项注册，视图的 slot 及其条目随之移除。视图通过标准 slot 属性 `useWorkspaces` 与 `useSessions` 读取工作区与会话列表，并用 `renderSlot` 渲染每个项目的操作。
+插件通过 `configForms` 从 `ui-settings-account` 条目读取引导进度，该分区也把选择保存到那里。`workflow` 为 `agent` 期间，插件把 `AgentProjects` 以对话的键 `conversation`、优先级 -1 注册到 `main`，排在对话自身的注册之前，并带有子 slot `game-mcp.projects.actions`、`game-mcp.projects.cover`、`game-mcp.projects.play` 与 `game-mcp.projects.areas`；把 `AgentProjectList` 以优先级 -1 注册到单一 slot `sidebar.workspaces`，排在仍保持注册的工作区浏览器之前，并通过 `uiWorkspace.openWorkspace` 打开项目；同时把 `AgentSetupLink` 以 order -10 注册到 `sidebar.footer.action`，排在 Join Discord 等默认顺序的行之前。选择改变时撤下这三项注册，视图的 slot 及其条目随之移除。视图通过标准 slot 属性 `useWorkspaces` 与 `useSessions` 读取工作区与会话列表，并用 `renderSlot` 渲染每个项目的 slot 和项目下方的区域。
 
 | 文件 | 作用 |
 |---|---|
@@ -90,7 +91,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 | [`src/client/AgentProjects.tsx`](src/client/AgentProjects.tsx)、[`src/client/AgentProjects.module.css`](src/client/AgentProjects.module.css) | 项目视图 |
 | [`src/client/AgentProjectList.tsx`](src/client/AgentProjectList.tsx)、[`src/client/AgentProjectList.module.css`](src/client/AgentProjectList.module.css) | 侧栏的游戏列表 |
 | [`src/client/AgentSetupLink.tsx`](src/client/AgentSetupLink.tsx)、[`src/client/AgentSetupLink.module.css`](src/client/AgentSetupLink.module.css) | 侧栏底部的 agent 状态一行及其对话框 |
-| [`src/client/projects.ts`](src/client/projects.ts) | 操作 slot、其所有者与项目的排列顺序 |
+| [`src/client/projects.ts`](src/client/projects.ts) | 视图的 slot、项目 slot 的所有者与项目的排列顺序 |
 | [`src/client/assets/`](src/client/assets/) | 智能体标志 |
 | [`src/client/locales.ts`](src/client/locales.ts) | 八种语言的 `gameMcp` 词典 |
 

@@ -85,9 +85,15 @@ it('saves a switch without remounting the plugin, applies it at once, and keeps 
     expect(entry.fiber === fiber).toBe(true)
     expect(addons.allowedEntries().map(item => item.id)).toEqual(['other-camera', 'test-trees'])
     expect(await section(ctx)).not.toContain('test-camera')
-    expect((await addons.project(project, new AbortController().signal)).addons.map(addon => [addon.id, addon.allowed])).toEqual([
+    const inProject = await addons.project(project, new AbortController().signal)
+    expect(inProject.addons.map(addon => [addon.id, addon.allowed])).toEqual([
       ['other-camera', true], ['test-camera', false], ['test-rig', false], ['test-trees', true],
     ])
+    // The pages on each part of a game read the same catalog outside any project: the switches, without presence.
+    const catalog = await addons.catalog()
+    expect(catalog).not.toHaveProperty('projectDir')
+    expect(catalog.icons).toEqual(inProject.icons)
+    expect(catalog.addons).toEqual(inProject.addons.map(({ presence: _presence, ...view }) => view))
     await vi.waitFor(async () => { expect(await indexed()).toMatchObject({ allowed: false }) })
     expect(readFileSync(profile.patchPath, 'utf8')).toMatch(/allowed:\n\s+test-camera: false\n\s+test-rig: false\n/u)
 

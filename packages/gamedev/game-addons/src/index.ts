@@ -6,7 +6,8 @@
  * game needs it, without asking the user. Installing one unpacks it into the game project (Godot) or the shared Blender
  * add-on store, records it in the project's `.wasdengine/addons.json`, and makes its usage guide a skill of the
  * Sessions in that project; projects without it never list the guide. The `gameAddons` Remote serves the Session
- * header's Add-ons dialog, whose switches write the `allowed` setting: an add-on that the user turned off there leaves
+ * header's Add-ons dialog and the add-ons' pages on each part of a game, which name each add-on with its icon; the
+ * dialog's switches write the `allowed` setting: an add-on that the user turned off there leaves
  * the prompt section, the searches, and the guides, and agents can no longer install it or enable it in Blender. Agents
  * connected through WASD Engine's MCP server get the same tool, whose search gives them the catalog's index, and the
  * guides that go with the add-ons, such as the order in which a 3D game's look is built, through its guide action.
@@ -33,7 +34,7 @@ import { gameAddonMcpProvider } from './mcp.ts'
 import { PROMPT_SECTION, sessionPrompt } from './prompt.ts'
 import { gameAddonSkillProvider } from './skills.ts'
 import { gameAddonToolDefinition, SESSION_WORDING, type GameAddonToolHost } from './tools.ts'
-import type { GameAddon, GameAddonsProjectView } from './types.ts'
+import type { GameAddon, GameAddonsCatalogView, GameAddonsProjectView } from './types.ts'
 
 export type * from './types.ts'
 export { GameAddonCatalogError, loadCatalog, parseGuide, searchCatalog } from './catalog.ts'
@@ -223,6 +224,16 @@ export default class GameAddons extends TypertRemoteService {
       addons: await this.manager.views(projectDir),
       icons: this.manager.catalog.icons,
     }
+  }
+
+  /**
+   * The catalog with whether agents may use each add-on, without a project, for the add-ons' pages on each part of a
+   * game, which name the add-ons that do each part's work.
+   * @returns every catalog add-on and their icons.
+   */
+  @Remote
+  async catalog(): Promise<GameAddonsCatalogView> {
+    return { addons: await this.manager.views(undefined), icons: this.manager.catalog.icons }
   }
 
   /**

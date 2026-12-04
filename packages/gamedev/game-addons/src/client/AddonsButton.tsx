@@ -57,8 +57,10 @@ function inGame(addon: GameAddonView): boolean {
 /**
  * The letter on the tile of an add-on without an icon: the first of its title, after the "WASD" that every add-on of WASD
  * Engine's own starts with, so that their tiles differ.
+ * @param title - the add-on's display name.
+ * @returns the letter, upper-cased, or an empty string for an empty title.
  */
-function tileLetter(title: string): string {
+export function tileLetter(title: string): string {
   return Array.from(title.trim().replace(/^WASD\s+/u, ''))[0]?.toUpperCase() ?? ''
 }
 

@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/game-addons/README.md
 /:
-  en: 194342cb44812499
-  zh: b8930417a90419d1
+  en: 0aaa86ae555c15f2
+  zh: 64ce06bfcb30d216
 /deepseek-ai-dsh-game-addons:
   en: 6c333a3071931b56
   zh: 8d1ac4e994a9ef8b
@@ -36,14 +36,17 @@
   en: 82f033d6ad8c1a0b
   zh: 83b71a247e86f538
 /deepseek-ai-dsh-game-addons/use-this-package/the-add-ons-dialog:
-  en: 8f35c3d988471792
-  zh: 28aa24052bcaf9ae
+  en: 97a5971ef7367514
+  zh: ea1b4289196fcdc4
+/deepseek-ai-dsh-game-addons/use-this-package/the-pages-on-each-part-of-a-game:
+  en: f36bda0cc13bc087
+  zh: 791e7ed71f4344ac
 /deepseek-ai-dsh-game-addons/use-this-package/plugin-icon:
   en: 1a073cb87733d4ed
   zh: df636a87730c8e08
 /deepseek-ai-dsh-game-addons/understand-the-implementation:
-  en: dea40e2f663742af
-  zh: 09538756424d4880
+  en: 123733b4bf439eb6
+  zh: 2a9f4d59ef8f186d
 /deepseek-ai-dsh-game-addons/further-exploration:
   en: 0909e8ce888e818c
   zh: e19620c54268dbd2

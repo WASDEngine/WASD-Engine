@@ -1,7 +1,8 @@
 /**
  * Remote contribution and registration of the game add-ons' browser half: the Add-ons button after the Export /
- * Share button of each Session header. It exists while the Peer may read the `gameAddons` Remote's project view; LiveShare
- * keeps it for the owner.
+ * Share button of each Session header, while the Peer may read the `gameAddons` Remote's project view; and the add-ons'
+ * pages on each part of a game, in the Desktop introduction after its welcome and in the Your Games view of a user who
+ * builds games with another agent, while the Peer may read the Remote's catalog. LiveShare keeps both for the owner.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
@@ -13,7 +14,10 @@ import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-game-addons/remote'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { AddonsButton, type AddonsButtonInjected, type Outcome } from './AddonsButton.tsx'
+import { createAreaCatalog } from './area-catalog.ts'
+import { AreaShowcase } from './AreaShowcase.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
+import { type AreaPagesInjected, OnboardingAreas } from './OnboardingAreas.tsx'
 
 /** Services required before the Remote contribution mounts. */
 export const inject = ['remote', 'slots', 'locale', 'remoteAccess']
@@ -43,6 +47,26 @@ function registerUi(ctx: Context): void {
       locale: NS,
       inject: injected,
     }, AddonsButton))
+  })
+  ctx.remoteAccess.whenAccess('gameAddons/catalog', function* () {
+    // One catalog serves both places: the first page that shows reads it, and every later page keeps what it read.
+    const catalog = createAreaCatalog(async () => {
+      try {
+        const result = await remote.catalog()
+        if (result.ok) return result.value
+        ctx.logger.warn('game-addons: reading the add-on catalog failed', result.error.message)
+      } catch (error) {
+        ctx.logger.warn('game-addons: reading the add-on catalog failed', error)
+      }
+      return undefined
+    })
+    const injected = (): AreaPagesInjected => ({ hooks: { catalog } })
+    yield ctx.slots.inject('settings.account.onboarding.areas', () => ctx.slots.register({
+      name: 'settings.account.onboarding.areas', locale: NS, inject: injected,
+    }, OnboardingAreas))
+    yield ctx.slots.inject('game-mcp.projects.areas', () => ctx.slots.register({
+      name: 'game-mcp.projects.areas', locale: NS, inject: injected,
+    }, AreaShowcase))
   })
 }
 

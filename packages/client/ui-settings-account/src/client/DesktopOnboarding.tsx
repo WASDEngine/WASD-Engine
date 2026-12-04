@@ -16,6 +16,8 @@ import fork from './wasdengine-onboarding.module.css'
 
 const onboardingPages = {
   welcome: 'onboarding_welcome',
+  // WASD Engine: the pages on each part of a game, which another plugin draws, report no page.
+  areas: undefined,
   credit: 'onboarding_recharge',
   // WASD Engine: the workflow step reports no page.
   workflow: undefined,
@@ -32,10 +34,12 @@ const onboardingPages = {
  * @returns the active first-run page.
  */
 export function DesktopOnboarding({
-  state, account, openPlatformPage, renderAgents, renderWorkflow, renderSignIn, renderWelcomeArt, update, complete, retry, t, locale,
-  colorScheme, track, exiting = false, reducedMotion,
+  state, account, openPlatformPage, renderAgents, renderAreas, renderWorkflow, renderSignIn, renderWelcomeArt, update, complete, retry, t,
+  locale, colorScheme, track, exiting = false, reducedMotion,
 }: DesktopOnboardingProps) {
   const [dialog, setDialog] = useState<OnboardingConfirmationKind | null>(null)
+  // WASD Engine: the number of the page that the pages on each part of a game show, kept while the introduction shows.
+  const [areaPage, setAreaPage] = useState(0)
   const heading = useRef<HTMLHeadingElement>(null)
   const page = useRef<HTMLElement>(null)
   // The one shared native host owns the recharge page; this flow holds only its
@@ -89,12 +93,18 @@ export function DesktopOnboarding({
   const signInDone = state.visible && state.status === 'ready' && targetStep === 'signin' && signedIn
   const signInOutcome = progress.completion === 'skipped' ? 'skipped' : 'completed'
   useEffect(() => { if (signInDone) void complete(signInOutcome) }, [signInDone, signInOutcome, complete])
+  // WASD Engine: the workflow step, while drawn, comes before the purpose; With another agent leads to the setup of
+  // another agent instead of the purpose and detail level.
+  const choices = renderWorkflow !== undefined ? 'workflow' : 'purpose'
   // WASD Engine: a saved setup of another agent whose plugin is gone finishes the introduction, and a saved workflow step
-  // without its renderer moves on to the purpose.
+  // without its renderer moves on to the purpose; saved pages on each part of a game without their renderer move on to
+  // the choices.
   const agentsGone = state.visible && state.status === 'ready' && step === 'agents' && renderAgents === undefined
   useEffect(() => { if (agentsGone) void (signedIn ? complete('completed') : update({ step: 'signin' })) }, [agentsGone, signedIn, complete, update])
   const workflowGone = state.visible && state.status === 'ready' && targetStep === 'workflow' && renderWorkflow === undefined
   useEffect(() => { if (workflowGone) void update({ step: 'purpose' }) }, [workflowGone, update])
+  const areasGone = state.visible && state.status === 'ready' && targetStep === 'areas' && renderAreas === undefined
+  useEffect(() => { if (areasGone) void update({ step: choices }) }, [areasGone, choices, update])
   if (state.visible && state.status === 'loading') return <OnboardingSurface>
     <div className={css.loading} role="status">{t('onboardingLoading')}</div>
   </OnboardingSurface>
@@ -105,10 +115,17 @@ export function DesktopOnboarding({
       : step === 'process' && progress.process !== null ? ({ compact: 'focus_result', standard: 'key_detail', detailed: 'full_process' } as const)[progress.process] : undefined
     track?.('onboarding_page_click', { page_name: pageName, button_name, ...selected_content === undefined ? {} : { selected_content } })
   }
-  const go = (next: 'welcome' | 'credit' | 'workflow' | 'purpose' | 'process' | 'agents') => { void update({ step: next }) }
-  // WASD Engine: the workflow step, while drawn, comes before the purpose; With another agent leads to the setup of
-  // another agent instead of the purpose and detail level.
-  const choices = renderWorkflow !== undefined ? 'workflow' : 'purpose'
+  const go = (next: 'welcome' | 'areas' | 'credit' | 'workflow' | 'purpose' | 'process' | 'agents') => { void update({ step: next }) }
+  // WASD Engine: the pages on each part of a game, while drawn, come between the welcome and the choices. Back turns
+  // them back one page, and Back from the first choice shows their last page.
+  const back = () => {
+    if (step === 'areas' && areaPage > 0) setAreaPage(areaPage - 1)
+    else if (step === 'areas' || step === 'credit') go('welcome')
+    else if (step === 'workflow' || (step === 'purpose' && choices === 'purpose')) {
+      setAreaPage(Number.POSITIVE_INFINITY)
+      go(renderAreas !== undefined ? 'areas' : 'welcome')
+    } else go(step === 'purpose' || step === 'agents' ? 'workflow' : 'purpose')
+  }
   const workflowNext = () => {
     if (progress.workflow !== 'agent') go('purpose')
     else if (renderAgents !== undefined) go('agents')
@@ -133,8 +150,12 @@ export function DesktopOnboarding({
   return <>
     <OnboardingSurface exiting={exiting}>
       <section key={step} ref={page} className={`${css.page} ${dialog !== null ? css.blurred : ''}`} data-desktop-onboarding={step} lang={locale} aria-labelledby="desktop-onboarding-title" aria-busy={busy}>
-        {step === 'welcome' && <OnboardingWelcomeStep t={t} locale={locale} colorScheme={colorScheme} heading={heading} busy={busy} onStart={() => { click('next'); go(choices) }}
+        {step === 'welcome' && <OnboardingWelcomeStep t={t} locale={locale} colorScheme={colorScheme} heading={heading} busy={busy} onStart={() => { click('next'); go(renderAreas !== undefined ? 'areas' : choices) }}
           renderWelcomeArt={renderWelcomeArt} reducedMotion={reducedMotion} />}
+        {step === 'areas' && renderAreas?.({
+          heading, headingId: 'desktop-onboarding-title', busy, page: areaPage, setPage: setAreaPage, next: () => { go(choices) },
+          classNames: { copy: css.copy as string, subtitle: css.subtitle as string, action: css.action as string },
+        })}
         {step === 'credit' && <OnboardingCreditStep t={t} locale={locale} colorScheme={colorScheme} heading={heading} busy={busy}
           funded={state.creditFunded} canRecharge={canRecharge} onContinue={() => { click('continue'); go(choices) }} onRecharge={() => { click('charge'); recharge() }} onLater={() => { click('later'); later() }} />}
         {step === 'workflow' && renderWorkflow?.({
@@ -155,7 +176,7 @@ export function DesktopOnboarding({
         {state.error !== null && <div className={css.status} role="alert">{t('onboardingSaveFailed')}<Button disabled={busy} onClick={() => { void retry() }}>{t('onboardingRetry')}</Button></div>}
         {/* WASD Engine: the sign-in dialog covers the page, and its Close goes back. */}
         {step !== 'welcome' && step !== 'signin' && <footer className={css.navigation}>
-          <button type="button" disabled={busy} onClick={() => { click('back'); go(step === 'credit' || step === 'workflow' || (step === 'purpose' && choices === 'purpose') ? 'welcome' : step === 'purpose' || step === 'agents' ? 'workflow' : 'purpose') }}><span className={css.backIcon} style={{ maskImage: `url(${backIcon})` }} aria-hidden="true" />{t('onboardingBack')}</button>
+          <button type="button" disabled={busy} onClick={() => { click('back'); back() }}><span className={css.backIcon} style={{ maskImage: `url(${backIcon})` }} aria-hidden="true" />{t('onboardingBack')}</button>
           {/* WASD Engine: the setup's own action ends the choices, so it offers no Skip. */}
           {step !== 'agents' && <button type="button" disabled={busy} onClick={() => { click('skip'); setDialog(step === 'credit' ? 'credit-skip' : 'skip') }}>{t('onboardingSkip')}</button>}
         </footer>}

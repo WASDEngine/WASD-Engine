@@ -23,6 +23,7 @@ describe('packageAssetMediaType', () => {
     ['fonts/face.woff', 'font/woff'],
     ['fonts/face.ttf', 'font/ttf'],
     ['fonts/face.otf', 'font/otf'],
+    ['sounds/clip.mp3', 'audio/mpeg'],
     ['PHOTO.PNG', 'image/png'],
     ['Icon.SvG', 'image/svg+xml'],
     ['archive.txt.png', 'image/png'],

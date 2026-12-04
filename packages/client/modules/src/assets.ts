@@ -24,6 +24,8 @@ export const PACKAGE_ASSET_MEDIA_TYPES: ReadonlyMap<string, string> = new Map([
   ['.woff', 'font/woff'],
   ['.ttf', 'font/ttf'],
   ['.otf', 'font/otf'],
+  // WASDEngine fork: the sounds of the add-ons' pages on each part of a game (wasdengine/FORK.md).
+  ['.mp3', 'audio/mpeg'],
 ])
 
 /** Package export key that publishes built assets. */

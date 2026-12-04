@@ -1,5 +1,5 @@
 /**
- * Package images and fonts under `src/client/assets/`: the client build preset
+ * Package images, fonts, and MP3 sounds under `src/client/assets/`: the client build preset
  * replaces each import with the asset's document-relative, content-revisioned URL.
  * The module names mirror the supported extensions of the client-modules
  * asset format.
@@ -45,6 +45,12 @@ declare module '*.ttf' {
 }
 
 declare module '*.otf' {
+  const url: string
+  export default url
+}
+
+// WASDEngine fork (wasdengine/FORK.md).
+declare module '*.mp3' {
   const url: string
   export default url
 }

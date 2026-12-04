@@ -293,8 +293,16 @@ export interface GameAddonAssetsView {
   readonly homepage: string
 }
 
+/** The catalog as the add-ons' pages on each part of a game read it, outside any project. */
+export interface GameAddonsCatalogView {
+  /** Every catalog add-on with whether agents may use it, Godot add-ons first, each group by title. */
+  readonly addons: readonly GameAddonView[]
+  /** Icons of the add-ons that have one, as data URLs, by id. */
+  readonly icons: Readonly<Record<string, string>>
+}
+
 /** What the Add-ons dialog shows for the game project of a Workspace folder. */
-export interface GameAddonsProjectView {
+export interface GameAddonsProjectView extends GameAddonsCatalogView {
   /** Absolute folder that holds `project.godot`; absent while the folder holds no Godot project. */
   readonly projectDir?: string
   /**
@@ -302,8 +310,6 @@ export interface GameAddonsProjectView {
    * first, each group by title.
    */
   readonly addons: readonly GameAddonView[]
-  /** Icons of the add-ons that have one, as data URLs, by id. */
-  readonly icons: Readonly<Record<string, string>>
 }
 
 /** The outcome of one installation. */

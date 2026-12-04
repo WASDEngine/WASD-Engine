@@ -1027,6 +1027,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   WasdLibraryOutcome: 'gamedev.md',
   GameAddon: 'gamedev.md',
   GameAddonsProjectView: 'gamedev.md',
+  GameAddonsCatalogView: 'gamedev.md',
   GameAddonInstallResult: 'gamedev.md',
   GameAddonRemoveResult: 'gamedev.md',
   DevlogProjectView: 'gamedev.md',

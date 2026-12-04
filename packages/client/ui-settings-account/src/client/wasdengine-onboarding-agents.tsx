@@ -9,14 +9,16 @@
  * introduction can focus it, its content, and the action that calls {@link OnboardingAgentsOwner.next}. The
  * introduction keeps its Back button under the page. A signed-out user then signs in ({@link OnboardingSignInStep}),
  * so signing in comes last. {@link WasdengineDesktopOnboardingEntry},
- * the `desktop-onboarding` overlay entry that declares both slots and the welcome step's art
- * (wasdengine-onboarding-welcome-art.tsx), hands upstream's entry the renderers of these steps and of the art.
+ * the `desktop-onboarding` overlay entry that declares both slots, the welcome step's art
+ * (wasdengine-onboarding-welcome-art.tsx), and the pages on each part of a game (wasdengine-onboarding-areas.ts), hands
+ * upstream's entry the renderers of these steps, of the pages, and of the art.
  */
 import type { RefObject } from 'react'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { AccountSectionInjected } from './AccountSection.tsx'
 import { DesktopOnboardingEntry, type DesktopOnboardingInjected } from './DesktopOnboardingEntry.tsx'
+import { AREAS_STEP_SLOT, type OnboardingAreasOwner } from './wasdengine-onboarding-areas.ts'
 import { OnboardingSignInStep } from './wasdengine-onboarding-sign-in.tsx'
 import { WELCOME_ART_SLOT, type RenderOnboardingWelcomeArt } from './wasdengine-onboarding-welcome-art.tsx'
 import { OnboardingWorkflowStep, type OnboardingWorkflowOwner } from './wasdengine-onboarding-workflow.tsx'
@@ -77,6 +79,8 @@ export interface WasdengineDesktopOnboardingInjected extends DesktopOnboardingIn
   readonly agentsStep: () => boolean
   /** Whether a plugin occupies the agents' logos, read at each render. */
   readonly agentLogos: () => boolean
+  /** Whether a plugin occupies the pages on each part of a game, read at each render. */
+  readonly areasStep: () => boolean
 }
 
 /**
@@ -84,24 +88,27 @@ export interface WasdengineDesktopOnboardingInjected extends DesktopOnboardingIn
  * occupies `settings.account.onboarding.agents`, asks after the welcome whether the user works with WASD Engine on its
  * own or with another agent ({@link OnboardingWorkflowStep}), and leads the second choice to the occupant; a signed-out
  * user signs in after the last choice ({@link OnboardingSignInStep}). Its welcome step shows the occupant of
- * `settings.account.onboarding.welcome-art` in place of the still picture.
+ * `settings.account.onboarding.welcome-art` in place of the still picture, and leads to the occupant of
+ * `settings.account.onboarding.areas` while a plugin occupies it.
  * @param props - upstream's entry's props, the slots' presence and renderer, and the account's sign-in actions.
  * @returns upstream's entry.
  */
-export function WasdengineDesktopOnboardingEntry({ agentsStep, agentLogos, start, cancel, showLogin, renderSlot, ...props }:
+export function WasdengineDesktopOnboardingEntry({ agentsStep, agentLogos, areasStep, start, cancel, showLogin, renderSlot, ...props }:
   PropsRuntime<'shell.overlay'> & PropsLocale<'settings.account'> & InjectFace<WasdengineDesktopOnboardingInjected>
-  & PropsRenderSlots<'settings.account.onboarding.agents' | 'settings.account.onboarding.agent-logos' | 'settings.account.onboarding.welcome-art'>) {
+  & PropsRenderSlots<'settings.account.onboarding.agents' | 'settings.account.onboarding.agent-logos' | 'settings.account.onboarding.welcome-art'
+    | 'settings.account.onboarding.areas'>) {
   const account = props.useAccount(value => value)
   const colorScheme = props.useTheme(snapshot => snapshot.active.colorScheme)
   const agents = agentsStep()
   const logos = agentLogos() ? () => renderSlot(AGENT_LOGOS_SLOT, {}) : undefined
   const renderAgents = agents ? (owner: OnboardingAgentsOwner) => renderSlot(AGENTS_STEP_SLOT, owner) : undefined
+  const renderAreas = areasStep() ? (owner: OnboardingAreasOwner) => renderSlot(AREAS_STEP_SLOT, owner) : undefined
   const renderWorkflow = agents
     ? (owner: OnboardingWorkflowOwner) => <OnboardingWorkflowStep {...owner} agentLogos={logos} t={props.t} />
     : undefined
   const renderSignIn = () => <OnboardingSignInStep account={account}
     colorScheme={colorScheme} start={start} cancel={cancel} showLogin={showLogin} t={props.t} />
   const renderWelcomeArt: RenderOnboardingWelcomeArt = (owner, still) => renderSlot(WELCOME_ART_SLOT, owner, { fallback: still })
-  return <DesktopOnboardingEntry {...props} renderAgents={renderAgents} renderWorkflow={renderWorkflow}
+  return <DesktopOnboardingEntry {...props} renderAgents={renderAgents} renderAreas={renderAreas} renderWorkflow={renderWorkflow}
     renderSignIn={renderSignIn} renderWelcomeArt={renderWelcomeArt} />
 }

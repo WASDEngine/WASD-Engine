@@ -132,6 +132,7 @@ function registerUi(ctx: Context): void {
         'game-mcp.projects.actions': { kind: 'list', scope: 'root' },
         'game-mcp.projects.cover': { kind: 'single', scope: 'root' },
         'game-mcp.projects.play': { kind: 'single', scope: 'root' },
+        'game-mcp.projects.areas': { kind: 'single', scope: 'root' },
       },
     }, AgentProjects))
     yield ctx.slots.inject('settings.section.icon', () => ctx.slots.register({

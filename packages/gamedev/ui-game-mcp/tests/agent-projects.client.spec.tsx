@@ -2,8 +2,8 @@
 /**
  * The projects view that replaces the conversation while the user builds games with another agent: the Your Games
  * heading over the game projects, most recently active first, as tiles that other plugins fill with a picture, a Play
- * pill, and the actions under the title, over a placeholder with the title's first letter; and, while no project
- * exists, the prompt and what to ask the agent.
+ * pill, and the actions under the title, over a placeholder with the title's first letter; while no project exists,
+ * the prompt and what to ask the agent; and under either, the section that another plugin fills.
  */
 import { act, cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -44,6 +44,7 @@ function view(items: readonly WorkspaceView[], sessions: SessionListState, snaps
   const sessionStore = createSnapshotStore<SessionListState>(sessions)
   const owners: AgentProjectOwner[] = []
   const renderSlot = vi.fn((name: string, owner: AgentProjectOwner) => {
+    if (name === 'game-mcp.projects.areas') return <section aria-label="Parts of a game" />
     owners.push(owner)
     if (name === 'game-mcp.projects.cover') return null
     return <button type="button">{name === 'game-mcp.projects.play' ? 'Play' : 'Share'} {owner.title}</button>
@@ -77,10 +78,15 @@ it('titles the main column and lists the projects most recently active first, ea
   ])
   expect(items.map(item => item.hasAttribute('data-current'))).toEqual([false, true])
   expect(scrollIntoView.mock.contexts.at(-1)).toBe(items[1])
-  expect(renderSlot.mock.calls.slice(-6).map(([name]) => name)).toEqual([
+  expect(renderSlot.mock.calls.slice(-7).map(([name]) => name)).toEqual([
     'game-mcp.projects.cover', 'game-mcp.projects.play', 'game-mcp.projects.actions',
     'game-mcp.projects.cover', 'game-mcp.projects.play', 'game-mcp.projects.actions',
+    'game-mcp.projects.areas',
   ])
+  // The section follows the projects, in the view's column.
+  const section = screen.getByRole('region', { name: 'Parts of a game' })
+  expect(section.previousElementSibling).toBe(screen.getByRole('list', { name: en['projects.list'] }))
+  expect(renderSlot).toHaveBeenLastCalledWith('game-mcp.projects.areas', {})
   expect(owners.slice(-6).filter((_, index) => index % 3 === 0)).toEqual([
     { workspaceId: 'workspace-Asteroids', projectDir: '/Users/me/Games/Asteroids', title: 'Asteroids' },
     { workspaceId: 'workspace-Racer', projectDir: '/Users/me/Games/Racer', title: 'Racer' },
@@ -95,7 +101,9 @@ it('shows the prompt and what to ask the agent while no project exists', () => {
   expect(screen.getByRole('textbox', { name: en['prompt.label'] })).toBeTruthy()
   act(() => { serverStore.set(server([{ id: 'codex', title: 'Codex', lastSeen: 1 }])) })
   expect(screen.getByText(en['projects.emptyConnected'])).toBeTruthy()
-  expect(renderSlot).not.toHaveBeenCalled()
+  // No tile exists, so the only slot is the section under the prompt.
+  expect(new Set(renderSlot.mock.calls.map(([name]) => name))).toEqual(new Set(['game-mcp.projects.areas']))
+  expect(screen.getByRole('region', { name: 'Parts of a game' }).previousElementSibling?.tagName).toBe('SECTION')
   act(() => { workspaceStore.set(workspaces([project('Asteroids', '2026-11-20T00:00:00.000Z')])) })
   expect(screen.queryByRole('heading', { level: 2, name: en['projects.empty'] })).toBeNull()
   expect(screen.getByRole('button', { name: 'Play Asteroids' })).toBeTruthy()

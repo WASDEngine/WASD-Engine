@@ -2338,6 +2338,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['Error when the folder is not an absolute path.'],
       },
       {
+        signature: '@Remote async catalog(): Promise<GameAddonsCatalogView>',
+        description: 'The catalog with whether agents may use each add-on, without a project, for the add-ons\' pages on each part of a game, which name the add-ons that do each part\'s work.',
+        parameters: [],
+        returns: 'every catalog add-on and their icons.',
+      },
+      {
         signature: '@Remote async setAllowed(id: string, allowed: boolean): Promise<void>',
         description: 'Turn an add-on on or off for agents, the Session\'s and connected ones, as the Add-ons dialog\'s switch asks. The choice is saved in the `allowed` setting of the plugin\'s profile entry and applies without a restart, to every project.',
         parameters: [{ name: 'id', description: 'catalog id.' }, { name: 'allowed', description: 'whether agents may use the add-on.' }],
@@ -9221,8 +9227,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type GameAddonPresence = {\n    readonly state: \'installed\';\n    readonly version: string;\n} | {\n    readonly state: \'found\';\n    readonly version?: string;\n} | {\n    readonly state: \'absent\';\n};',
   },
   {
+    name: 'GameAddonsCatalogView',
+    declaration: 'export interface GameAddonsCatalogView {\n    readonly addons: readonly GameAddonView[];\n    readonly icons: Readonly<Record<string, string>>;\n}',
+  },
+  {
     name: 'GameAddonsProjectView',
-    declaration: 'export interface GameAddonsProjectView {\n    readonly projectDir?: string;\n    readonly addons: readonly GameAddonView[];\n    readonly icons: Readonly<Record<string, string>>;\n}',
+    declaration: 'export interface GameAddonsProjectView extends GameAddonsCatalogView {\n    readonly projectDir?: string;\n    readonly addons: readonly GameAddonView[];\n}',
   },
   {
     name: 'GameAddonStage',

@@ -1,8 +1,8 @@
 /**
  * The game projects that the main column lists while the user builds games through another agent: the slots that other
  * plugins fill for each project's tile, its picture (the devlog's latest clip), its Play button (Playtest), and its
- * actions beside the title (Export / Share and Create devlog), and the order of the projects, most recently active
- * first.
+ * actions beside the title (Export / Share and Create devlog), the slot under the projects (the add-ons' pages on each
+ * part of a game), and the order of the projects, most recently active first.
  */
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -16,6 +16,9 @@ export const PROJECT_COVER_SLOT = 'game-mcp.projects.cover'
 
 /** Key of the button in the middle of a game project's tile in the projects view. */
 export const PROJECT_PLAY_SLOT = 'game-mcp.projects.play'
+
+/** Key of the section under the game projects in the projects view. */
+export const PROJECT_AREAS_SLOT = 'game-mcp.projects.areas'
 
 /** The game project whose actions the slot holds. */
 export interface AgentProjectOwner {
@@ -41,6 +44,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'game-mcp.projects.cover': { kind: 'single'; scope: 'root'; owner: AgentProjectOwner }
     /** The button in the middle of one game project's tile in the projects view; declared while that view is. */
     'game-mcp.projects.play': { kind: 'single'; scope: 'root'; owner: AgentProjectOwner }
+    /**
+     * The section under the game projects, or under the setup prompt while the view lists none, as wide as the view's
+     * column, which shows what the agent can make with WASD Engine; declared while that view is.
+     */
+    'game-mcp.projects.areas': { kind: 'single'; scope: 'root'; owner: Record<never, never> }
   }
 }
 

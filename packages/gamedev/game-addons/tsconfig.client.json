@@ -24,6 +24,9 @@
       "path": "../../client/locale/tsconfig.client.json"
     },
     {
+      "path": "../../client/store"
+    },
+    {
       "path": "../../client/ui-conversation/tsconfig.client.json"
     },
     {
@@ -31,6 +34,9 @@
     },
     {
       "path": "../../client/ui-renderer"
+    },
+    {
+      "path": "../../client/ui-settings-account"
     },
     {
       "path": "../../client/ui-slots"
@@ -43,6 +49,12 @@
     },
     {
       "path": "../../typert/protocol"
+    },
+    {
+      "path": "../../util/values"
+    },
+    {
+      "path": "../ui-game-mcp"
     }
   ]
 }

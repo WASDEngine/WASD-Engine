@@ -25,6 +25,8 @@ const ASSET_MEDIA_TYPES: ReadonlyMap<string, string> = new Map([
   ['.woff', 'font/woff'],
   ['.ttf', 'font/ttf'],
   ['.otf', 'font/otf'],
+  // WASDEngine fork (wasdengine/FORK.md).
+  ['.mp3', 'audio/mpeg'],
 ])
 /* jscpd:ignore-end */
 

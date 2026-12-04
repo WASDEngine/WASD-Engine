@@ -216,7 +216,7 @@ it('hands the introduction the logos\' occupant and the account\'s sign-in dialo
     {...({ ...responsiveHooks({ portal: createDocumentPortal(document) }), ...themeHooks() } as GlobalStandardProps)}
     useOnboarding={select => select(state)} useAccount={select => select(account('signed-out'))}
     setVisible={vi.fn()} update={async () => true} complete={async () => true} retry={async () => true}
-    agentsStep={() => true} agentLogos={() => true} start={start} cancel={vi.fn(async () => {})} showLogin={vi.fn()}
+    agentsStep={() => true} agentLogos={() => true} areasStep={() => false} start={start} cancel={vi.fn(async () => {})} showLogin={vi.fn()}
     renderSlot={renderSlot as never} t={key => key in copy ? copy[key as keyof typeof copy] : key} />
   const view = render(element())
   expect(renderSlot).toHaveBeenCalledWith(AGENT_LOGOS_SLOT, {})

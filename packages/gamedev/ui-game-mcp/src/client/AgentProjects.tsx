@@ -5,14 +5,16 @@
  * has none; `game-mcp.projects.play` with the Play pill in its middle, which shows the game in the right column's Game
  * tab; and `game-mcp.projects.actions` with the labeled buttons under its title, such as Export / Share and Create
  * devlog, which give a prompt for the agent. While the window lists no project, the view shows the setup prompt that
- * connects an agent; otherwise the sidebar's agent status row opens it.
+ * connects an agent; otherwise the sidebar's agent status row opens it. Under the projects or the prompt,
+ * `game-mcp.projects.areas` holds a section on what the agent can make with WASD Engine, such as the add-ons' pages on
+ * each part of a game.
  */
 import { useEffect, useId, useMemo, useRef } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { AgentLogos, PromptBox, type AgentSetupInjected } from './AgentSetup.tsx'
 import type { NS } from './locales.ts'
-import { initial, PROJECT_ACTIONS_SLOT, PROJECT_COVER_SLOT, PROJECT_PLAY_SLOT, projectRows } from './projects.ts'
+import { initial, PROJECT_ACTIONS_SLOT, PROJECT_AREAS_SLOT, PROJECT_COVER_SLOT, PROJECT_PLAY_SLOT, projectRows } from './projects.ts'
 import css from './AgentProjects.module.css'
 
 /** Registration-side dependencies of the projects view: the setup's. */
@@ -20,11 +22,11 @@ export type AgentProjectsInjected = AgentSetupInjected
 
 /** Props of {@link AgentProjects}. */
 export type AgentProjectsProps = PropsRuntime<'main'> & PropsLocale<typeof NS> & InjectFace<AgentProjectsInjected>
-  & PropsRenderSlots<'game-mcp.projects.actions' | 'game-mcp.projects.cover' | 'game-mcp.projects.play'>
+  & PropsRenderSlots<'game-mcp.projects.actions' | 'game-mcp.projects.cover' | 'game-mcp.projects.play' | 'game-mcp.projects.areas'>
 
 /**
  * Render the projects view.
- * @param props - the Session and game project lists, the followed server, the actions' renderer, and copy.
+ * @param props - the Session and game project lists, the followed server, the slots' renderer, and copy.
  * @returns the view, which fills the main column.
  */
 export function AgentProjects({ useServer, useWorkspaces, useSessions, copyText, renderSlot, t }: AgentProjectsProps) {
@@ -68,6 +70,7 @@ export function AgentProjects({ useServer, useWorkspaces, useSessions, copyText,
               </li>
             })}
           </ul>}
+        {renderSlot(PROJECT_AREAS_SLOT, {})}
       </div>
     </div>
   </div>
