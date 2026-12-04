@@ -1,10 +1,10 @@
 /**
- * Playtest, the first action of each game project in the projects view, which replaces the conversation while the user
- * builds games with another agent: it shows the game in the Game tab of the project's Session and starts it unless one
- * runs (`playtest.ts`).
+ * Playtest, the Play pill in the middle of each game project's tile in the projects view, which replaces the
+ * conversation while the user builds games with another agent: it shows the game in the Game tab of the project's
+ * Session and starts it unless one runs (`playtest.ts`).
  */
 import { useState } from 'react'
-import { Button, IconPlayOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconLoadingOutlineRegular, IconPlayOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-game-mcp/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -24,12 +24,13 @@ export interface PlaytestInjected {
 }
 
 /** Props of {@link PlaytestAction}. */
-export type PlaytestActionProps = PropsRuntime<'game-mcp.projects.actions'> & PropsLocale<typeof NS> & InjectFace<PlaytestInjected>
+export type PlaytestActionProps = PropsRuntime<'game-mcp.projects.play'> & PropsLocale<typeof NS> & InjectFace<PlaytestInjected>
 
 /**
- * The Playtest button of one project; it waits while its Playtest runs, and says why the game did not start.
+ * The Play button of one project, a pill with the Play icon and label that the tile centers; its icon spins while its
+ * Playtest runs, and it says below it why the game did not start.
  * @param props - the project, the Playtest operation, and copy.
- * @returns the button, after the failure of its last Playtest.
+ * @returns the button, before the failure of its last Playtest.
  */
 export function PlaytestAction({ workspaceId, title, playtest, t }: PlaytestActionProps) {
   const [busy, setBusy] = useState(false)
@@ -43,8 +44,11 @@ export function PlaytestAction({ workspaceId, title, playtest, t }: PlaytestActi
     }).finally(() => { setBusy(false) })
   }
   return <>
+    <button type="button" className={css.play} aria-label={t('playtest.label', { title })}
+      aria-disabled={busy} aria-busy={busy} onClick={start}>
+      {busy ? <IconLoadingOutlineRegular size={18} className={css.spinner} /> : <IconPlayOutlineRegular size={18} />}
+      {t('playtest.action')}
+    </button>
     {failure !== undefined && <span className={css.failure} role="alert">{failureText(failure, t)}</span>}
-    <Button variant="primary" size="sm" icon={<IconPlayOutlineRegular />} aria-label={t('playtest.label', { title })}
-      aria-disabled={busy} aria-busy={busy} onClick={start}>{t('playtest.action')}</Button>
   </>
 }

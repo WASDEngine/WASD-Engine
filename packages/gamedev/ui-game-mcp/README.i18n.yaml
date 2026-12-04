@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/ui-game-mcp/README.md
 /:
-  en: 8e5a9473fd23f285
-  zh: 1cd3bc86ffbf6fa0
+  en: ab852b8b696e3ffb
+  zh: ad27415bd1c77334
 /deepseek-ai-dsh-client-ui-game-mcp:
   en: 05fcf62d8f5568fc
   zh: 2daeeb0f76f67fbe
@@ -24,14 +24,14 @@
   en: 2096a374a9dad0a6
   zh: dce1f1094cf6ccd3
 /deepseek-ai-dsh-client-ui-game-mcp/use-this-package/the-projects-view:
-  en: 8906c3cf0b2c537d
-  zh: 8d0449917dc5c793
+  en: 5723d5a9089acc04
+  zh: b20fa3c5e93f16fd
 /deepseek-ai-dsh-client-ui-game-mcp/use-this-package/games-of-connected-agents:
   en: a50d4b121040e249
   zh: a154a785a13a3bef
 /deepseek-ai-dsh-client-ui-game-mcp/understand-the-implementation:
-  en: 60ce23ad8df3a557
-  zh: efc4f7a239cd924e
+  en: 72eba34d44d715df
+  zh: f6500dd2c6e161ce
 /deepseek-ai-dsh-client-ui-game-mcp/further-exploration:
   en: 4b00b42af5f36985
   zh: 587b12b9df83cd6f

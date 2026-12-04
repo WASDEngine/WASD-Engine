@@ -1,5 +1,5 @@
 ---
-description: "Browser half of WASD Engine's MCP server, for maintainers changing Set up with another agent, the Desktop introduction's setup step with the logos on its With another agent card and the Other agents section of Settings, with its agents' logos, setup prompt, connection state, and the choice of how the user builds games; the projects view that replaces the conversation while the user builds games with another agent, with the slot that holds each project's actions; or how the window opens the Session whose game a connected agent starts."
+description: "Browser half of WASD Engine's MCP server, for maintainers changing Set up with another agent, the Desktop introduction's setup step with the logos on its With another agent card and the Other agents section of Settings, with its agents' logos, setup prompt, connection state, and the choice of how the user builds games; the projects view that replaces the conversation while the user builds games with another agent, with the slots that fill each project's tile; or how the window opens the Session whose game a connected agent starts."
 kind: "package-reference"
 ---
 
@@ -49,15 +49,18 @@ The step and the section exist only while the Peer may call `gameMcp/watch`, whi
 <a id="the-projects-view"></a>
 ### The projects view
 
-While the choice is With another agent, the main column shows **Game projects** in place of the conversation: every game project WASD Engine knows, with its folder, most recently active first by the latest change to the project or to one of its Sessions, and the project whose Session the window shows marked as current. The setup prompt sits behind **Connect another agent**, open until an agent connects; while no project exists, the view shows the prompt and asks the user to have the agent make a game. The conversation stays registered under the view and shows again when the choice changes back, and the right column keeps its Session, so the Game tab of a playtested game stays open.
+While the choice is With another agent, the main column shows **Your Games** in place of the conversation: a large heading over every game project WASD Engine knows as a square tile in a left-aligned grid, with its title and folder below it, then its buttons, most recently active first by the latest change to the project or to one of its Sessions, and the project whose Session the window shows marked as current. The sidebar lists the same games as buttons under **Game projects** in place of its folders of Sessions, the current one marked; a click opens the project's Session, which marks its tile and scrolls it into view, and in the rail each game shows as its initial. While no project exists, the view shows the setup prompt and asks the user to have the agent make a game; while the choice holds, the sidebar foot also shows the agent's status above Join Discord: **Connected to** the agent with a green check once an agent has called WASD Engine since the Host started, **Reconnect your agent** until then, and the server starting or stopped. The server keeps no open connection, so connected means a call since the start. A click opens the setup prompt in a dialog, which while no agent is connected says that the agent reconnects with its next session, since the token outlives restarts, and to paste the prompt again otherwise. The conversation stays registered under the view and shows again when the choice changes back, and the right column keeps its Session, so the Game tab of a playtested game stays open.
 
-Each project's row holds the `game-mcp.projects.actions` list slot, which the view declares in root scope only while it shows. Its owner is `{ workspaceId, projectDir, title }`, and its entries render in `order`. The shipped plugins fill it:
+Each project's tile holds three slots, which the view declares in root scope only while it shows, each with the owner `{ workspaceId, projectDir, title }`: the single slot `game-mcp.projects.cover`, the picture that fills the square over the view's placeholder, a dark card with the title's first letter that shows wherever the picture leaves the tile empty; the single slot `game-mcp.projects.play`, the button in the middle of the square; and the list slot `game-mcp.projects.actions`, the buttons under the title, in `order`. The shipped plugins fill them:
 
-| Order | Action | Package | What it does |
-|---|---|---|---|
-| 0 | Playtest | [godot](../godot/README.md) | Shows the project's Session with its Game tab and starts the game |
-| 10 | Export / Share | [wasd-plugins](../wasd-plugins/README.md) | Writes the prompt that asks the agent to release and share the game, or to export it |
-| 20 | Create devlog | [devlog](../devlog/README.md) | Makes the devlog video's folder and writes the prompt that asks the agent to make the video |
+| Slot | Order | Entry | Package | What it does |
+|---|---|---|---|---|
+| `game-mcp.projects.cover` | | The devlog's latest clip | [devlog](../devlog/README.md) | Plays the newest video, muted on a loop, or shows the newest image, such as a GIF, of the project's devlog |
+| `game-mcp.projects.play` | | Playtest | [godot](../godot/README.md) | Shows the project's Session with its Game tab and starts the game |
+| `game-mcp.projects.actions` | 10 | Export / Share | [wasd-plugins](../wasd-plugins/README.md) | Writes the prompt that asks the agent to release and share the game, or to export it |
+| `game-mcp.projects.actions` | 20 | Create devlog | [devlog](../devlog/README.md) | Makes the devlog video's folder and writes the prompt that asks the agent to make the video |
+
+Playtest shows there as a white **Play** pill with the Play icon, and Export / Share and Create devlog as labeled buttons, each named for assistive technology with the project's title.
 
 Fixed rules write the prompts from the dialogs' choices, in the user's language; no model takes part. Each prompt names the project folder, which the agent passes to WASD Engine's tools as `project`.
 
@@ -75,7 +78,7 @@ When a connected agent starts its game, the Host emits `game-mcp/reveal` with th
 
 The browser plugin mounts the generated `gameMcp` Remote contribution first and withdraws it last. In a scope that waits for `remote.gameMcp`, it registers its dictionaries and the `game-mcp/reveal` subscription, and, while the Peer may call `gameMcp/watch`, `AgentSetupStep` into `settings.account.onboarding.agents`, `AgentLogoRow` into `settings.account.onboarding.agent-logos`, and `AgentSetupSection` into `settings.section` with `AgentSetupIcon`, a link, as its navigation icon, through `ctx.slots.inject()`. The introduction declares its slots only in the Desktop app, so the Web UI has the section alone. The view stream opens on its first subscriber and closes with its last, so no Remote call runs while neither shows.
 
-The plugin reads the introduction's progress through `configForms` from the `ui-settings-account` entry, and the section saves the choice there. While `workflow` is `agent`, the plugin registers `AgentProjects` into `main` under the Conversation's key, `conversation`, at priority -1, ahead of the Conversation's own registration, with the `game-mcp.projects.actions` child slot; it removes the registration, and with it the slot and its entries, when the choice changes. The view reads the Workspace and Session lists through the standard slot props `useWorkspaces` and `useSessions`, and renders the actions of each project with `renderSlot`.
+The plugin reads the introduction's progress through `configForms` from the `ui-settings-account` entry, and the section saves the choice there. While `workflow` is `agent`, the plugin registers `AgentProjects` into `main` under the Conversation's key, `conversation`, at priority -1, ahead of the Conversation's own registration, with the `game-mcp.projects.actions`, `game-mcp.projects.cover`, and `game-mcp.projects.play` child slots, registers `AgentProjectList` into the single slot `sidebar.workspaces` at priority -1, ahead of the Workspace browser, which stays registered and opens a project through `uiWorkspace.openWorkspace`, and registers `AgentSetupLink` into `sidebar.footer.action` with order -10, ahead of the rows in the default order such as Join Discord; it removes the three registrations, and with the view the slots and their entries, when the choice changes. The view reads the Workspace and Session lists through the standard slot props `useWorkspaces` and `useSessions`, and renders the actions of each project with `renderSlot`.
 
 | File | Role |
 |---|---|
@@ -85,6 +88,8 @@ The plugin reads the introduction's progress through `configForms` from the `ui-
 | [`src/client/source.ts`](src/client/source.ts) | The view stream and its reopening |
 | [`src/client/AgentSetup.tsx`](src/client/AgentSetup.tsx), [`src/client/AgentSetup.module.css`](src/client/AgentSetup.module.css) | The agents' logos, the prompt box, the step, the choice, and the section |
 | [`src/client/AgentProjects.tsx`](src/client/AgentProjects.tsx), [`src/client/AgentProjects.module.css`](src/client/AgentProjects.module.css) | The projects view |
+| [`src/client/AgentProjectList.tsx`](src/client/AgentProjectList.tsx), [`src/client/AgentProjectList.module.css`](src/client/AgentProjectList.module.css) | The sidebar's game list |
+| [`src/client/AgentSetupLink.tsx`](src/client/AgentSetupLink.tsx), [`src/client/AgentSetupLink.module.css`](src/client/AgentSetupLink.module.css) | The agent status row at the sidebar foot and its dialog |
 | [`src/client/projects.ts`](src/client/projects.ts) | The actions slot, its owner, and the order of the projects |
 | [`src/client/assets/`](src/client/assets/) | The agents' logos |
 | [`src/client/locales.ts`](src/client/locales.ts) | `gameMcp` dictionaries in eight languages |

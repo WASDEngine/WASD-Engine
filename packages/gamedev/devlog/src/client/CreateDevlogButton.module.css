@@ -34,7 +34,7 @@
   line-height: 28px;
 }
 
-/* Among a project's actions in the projects view, whose row spaces its buttons. */
+/* Under a project's title in the projects view, whose row spaces its buttons. */
 .trigger[data-placement='project'] {
   margin-right: 0;
 }

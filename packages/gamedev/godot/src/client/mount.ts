@@ -206,7 +206,7 @@ function registerUi(ctx: Context): void {
     for (const key of GODOT_CARD_TOOLS) yield ctx.slots.register({ name: 'tool.call.toolview', key, locale: NS }, GodotToolCard)
   })
 
-  // Playtest, first among each project's actions while the projects view replaces the conversation.
+  // Playtest, the Play button in the middle of each project's tile while the projects view replaces the conversation.
   const playtestServices: PlaytestServices = {
     showProject: async (workspaceId) => {
       const workspace = ctx.get('uiWorkspace')
@@ -225,8 +225,8 @@ function registerUi(ctx: Context): void {
     now: () => Date.now(),
     pause: ms => new Promise((resolve) => { setTimeout(resolve, ms) }),
   }
-  ctx.slots.inject('game-mcp.projects.actions', () => ctx.slots.register({
-    name: 'game-mcp.projects.actions', id: 'godot.playtest', order: 0, locale: NS,
+  ctx.slots.inject('game-mcp.projects.play', () => ctx.slots.register({
+    name: 'game-mcp.projects.play', locale: NS,
     inject: (): PlaytestInjected => ({ playtest: workspaceId => playtest(playtestServices, workspaceId) }),
   }, PlaytestAction))
 

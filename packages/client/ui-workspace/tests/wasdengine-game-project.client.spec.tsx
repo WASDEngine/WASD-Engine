@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * WASDEngine fork spec for the Create game project dialog: it asks for the first game project
- * while the Host's first use waits for one, and on Desktop once the introduction is done,
- * replaces Add workspace while the Host serves game projects, creates, adopts, and opens a
- * project, and offers worktrees while the forge bundle is off.
+ * WASDEngine fork spec for the Create game project dialog: it opens only on request, such as
+ * the `workspace/game-project-request` event, titled for the first game project while the
+ * Host's first use waits for one, replaces Add workspace while the Host serves game projects,
+ * creates, adopts, and opens a project, and offers worktrees while the forge bundle is off.
  */
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -63,7 +63,7 @@ interface DialogOptions {
 
 function dialog(options: DialogOptions = {}) {
   const state = createSnapshotStore<GameProjectState>({
-    host: { status: 'on', directory: DOCUMENTS, required: true }, requested: false, worktrees: 'unavailable', introduction: false,
+    host: { status: 'on', directory: DOCUMENTS, required: true }, requested: true, worktrees: 'unavailable',
     ...options.state,
   })
   const shortcuts = createWorkspaceShortcutControls()
@@ -90,13 +90,21 @@ const createButton = (): HTMLElement => screen.getByRole('button', { name: 'Crea
 const settle = (): Promise<void> => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0) }) })
 
 describe('Create game project dialog', () => {
-  it('asks for the first game project without a way to dismiss it', () => {
-    const { settleGameProject } = dialog()
+  it('asks for the first game project while first use waits for one and none is registered', () => {
+    dialog()
     expect(screen.getByRole('dialog', { name: 'Create a game project to get started' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Close' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
-    fireEvent.keyDown(document, { key: 'Escape' })
-    expect(settleGameProject).not.toHaveBeenCalled()
+    cleanup()
+    dialog({ workspaces: snapshot([project]) })
+    expect(screen.getByRole('dialog', { name: 'Create a game project' })).toBeTruthy()
+    cleanup()
+    dialog({ state: { host: { status: 'on', directory: DOCUMENTS, required: false } } })
+    expect(screen.getByRole('dialog', { name: 'Create a game project' })).toBeTruthy()
+  })
+
+  it('never opens by itself, even while first use waits for a game project and none is registered', () => {
+    const { state } = dialog({ state: { requested: false } })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    act(() => { state.set({ ...state.getSnapshot(), requested: true }) })
     expect(screen.getByRole('dialog')).toBeTruthy()
   })
 
@@ -104,19 +112,7 @@ describe('Create game project dialog', () => {
     dialog({ state: { host: { status: 'pending' } } })
     dialog({ state: { host: { status: 'off' } } })
     dialog({ access: false })
-    dialog({ state: { host: { status: 'on', directory: DOCUMENTS, required: false } } })
-    dialog({ workspaces: snapshot([project]) })
-    dialog({ workspaces: snapshot([], 'pending') })
     expect(screen.queryByRole('dialog')).toBeNull()
-  })
-
-  it('waits for the end of the Desktop introduction, and still opens on request meanwhile', () => {
-    const { state } = dialog({ state: { introduction: true } })
-    expect(screen.queryByRole('dialog')).toBeNull()
-    act(() => { state.set({ ...state.getSnapshot(), requested: true }) })
-    expect(screen.getByRole('dialog', { name: 'Create a game project' })).toBeTruthy()
-    act(() => { state.set({ ...state.getSnapshot(), requested: false, introduction: false }) })
-    expect(screen.getByRole('dialog', { name: 'Create a game project to get started' })).toBeTruthy()
   })
 
   it('hides while the sidebar picks a folder and returns when the pick is cancelled', () => {
@@ -205,10 +201,9 @@ describe('Create game project dialog', () => {
     expect(screen.queryByRole('button', { name: 'Open existing folder…' })).toBeNull()
   })
 
-  it('closes a requested dialog with Cancel, Close, or Escape', () => {
-    const requested = { host: { status: 'on' as const, directory: DOCUMENTS, required: false }, requested: true }
-    const { state, settleGameProject } = dialog({ state: requested, workspaces: snapshot([project]) })
-    expect(screen.getByRole('dialog', { name: 'Create a game project' })).toBeTruthy()
+  it('closes the dialog with Cancel, Close, or Escape, the first game project\'s as well', () => {
+    const { state, settleGameProject } = dialog()
+    expect(screen.getByRole('dialog', { name: 'Create a game project to get started' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     act(() => { state.set({ ...state.getSnapshot(), requested: true }) })
@@ -309,36 +304,11 @@ describe('game project registration', () => {
     expect(startSession).not.toHaveBeenCalled()
   })
 
-  it('never waits for an introduction in a plain browser', async () => {
-    const { face } = await bench()
-    expect(face().hooks.gameProjects.getSnapshot().introduction).toBe(false)
-  })
-
-  it('waits on Desktop for the settings service and then for the introduction\'s progress to be done', async () => {
-    vi.stubGlobal('dshDesktop', {})
-    onTestFinished(() => { vi.unstubAllGlobals() })
+  it('opens on the game project request event while the Host serves game projects', async () => {
     const { ctx, face } = await bench()
-    const introduction = (): boolean => face().hooks.gameProjects.getSnapshot().introduction
-    expect(introduction()).toBe(true)
-    const form = createSnapshotStore<{
-      status: 'loading' | 'ready' | 'unavailable'
-      writable: boolean
-      value: { step?: string } | undefined
-    }>({ status: 'loading', writable: false, value: undefined })
-    const get = vi.fn(() => form)
-    ctx.provide('configForms', { get })
-    await settle()
-    expect(get).toHaveBeenCalledExactlyOnceWith('ui-settings-account')
-    expect(introduction()).toBe(true)
-    form.set({ status: 'ready', writable: true, value: { step: 'signin' } })
-    expect(introduction()).toBe(true)
-    form.set({ status: 'ready', writable: true, value: { step: 'done' } })
-    expect(introduction()).toBe(false)
-    // Without writable progress, or without the namespace, the account plugin draws no introduction.
-    form.set({ status: 'ready', writable: false, value: { step: 'welcome' } })
-    expect(introduction()).toBe(false)
-    form.set({ status: 'unavailable', writable: false, value: undefined })
-    expect(introduction()).toBe(false)
+    expect(face().hooks.gameProjects.getSnapshot().requested).toBe(false)
+    ctx.emit('workspace/game-project-request')
+    expect(face().hooks.gameProjects.getSnapshot().requested).toBe(true)
   })
 
   it('hands Open existing folder to the sidebar flow', async () => {

@@ -1,17 +1,18 @@
 /**
- * The main column while the user builds games through another agent, in place of the conversation: the game projects,
- * most recently active first, each with the actions that other plugins put in `game-mcp.projects.actions`, such as
- * Playtest, which shows the game in the right column's Game tab, and Create devlog and Export / Share, which give a
- * prompt for the agent. While the window lists no project, the view shows the setup prompt that connects an agent, and
- * otherwise behind a button, open while no agent has connected since the Host started.
+ * The main column while the user builds games through another agent, in place of the conversation: the Your Games
+ * heading over the game projects, most recently active first, as square tiles in a left-aligned grid. Other plugins fill
+ * each tile: `game-mcp.projects.cover` with its picture, the devlog's latest clip, over a placeholder that shows while it
+ * has none; `game-mcp.projects.play` with the Play pill in its middle, which shows the game in the right column's Game
+ * tab; and `game-mcp.projects.actions` with the labeled buttons under its title, such as Export / Share and Create
+ * devlog, which give a prompt for the agent. While the window lists no project, the view shows the setup prompt that
+ * connects an agent; otherwise the sidebar's agent status row opens it.
  */
-import { useId, useMemo, useState } from 'react'
-import { IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconFolderCloseRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useEffect, useId, useMemo, useRef } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { AgentLogos, PromptBox, Status, type AgentSetupInjected } from './AgentSetup.tsx'
+import { AgentLogos, PromptBox, type AgentSetupInjected } from './AgentSetup.tsx'
 import type { NS } from './locales.ts'
-import { PROJECT_ACTIONS_SLOT, projectRows } from './projects.ts'
+import { initial, PROJECT_ACTIONS_SLOT, PROJECT_COVER_SLOT, PROJECT_PLAY_SLOT, projectRows } from './projects.ts'
 import css from './AgentProjects.module.css'
 
 /** Registration-side dependencies of the projects view: the setup's. */
@@ -19,7 +20,7 @@ export type AgentProjectsInjected = AgentSetupInjected
 
 /** Props of {@link AgentProjects}. */
 export type AgentProjectsProps = PropsRuntime<'main'> & PropsLocale<typeof NS> & InjectFace<AgentProjectsInjected>
-  & PropsRenderSlots<'game-mcp.projects.actions'>
+  & PropsRenderSlots<'game-mcp.projects.actions' | 'game-mcp.projects.cover' | 'game-mcp.projects.play'>
 
 /**
  * Render the projects view.
@@ -32,51 +33,41 @@ export function AgentProjects({ useServer, useWorkspaces, useSessions, copyText,
   const sessions = useSessions(state => state)
   const rows = useMemo(() => projectRows(workspaces, sessions), [workspaces, sessions])
   const connected = snapshot.view?.clients[0] !== undefined
-  const [setupShown, setSetupShown] = useState<boolean>()
-  const setupId = useId()
-  const showSetup = setupShown ?? !connected
+  const headingId = useId()
+  const currentTile = useRef<HTMLLIElement>(null)
+  const current = rows.find(row => row.current)?.workspaceId
+  // A project opened from the sidebar's game list scrolls into view.
+  useEffect(() => { currentTile.current?.scrollIntoView({ block: 'nearest' }) }, [current])
   return <div className={css.page}>
-    <header className={css.toolbar} data-window-drag>
-      <h1 className={css.title}>{t('projects.title')}</h1>
-    </header>
+    <div className={css.toolbar} data-window-drag />
     <div className={css.body}>
       <div className={css.column}>
-        <p className={css.intro}>{t('projects.description')}</p>
+        <h1 id={headingId} className={css.title}>{t('projects.title')}</h1>
         {rows.length === 0
-          ? <section className={css.empty} aria-labelledby={`${setupId}-empty`}>
-            <h2 id={`${setupId}-empty`} className={css.emptyTitle}>{t('projects.empty')}</h2>
+          ? <section className={css.empty} aria-labelledby={`${headingId}-empty`}>
+            <h2 id={`${headingId}-empty`} className={css.emptyTitle}>{t('projects.empty')}</h2>
             <p className={css.emptyHint}>{t(connected ? 'projects.emptyConnected' : 'projects.emptyHint')}</p>
             <AgentLogos label={t('logos.label')} />
             <PromptBox snapshot={snapshot} copyText={copyText} t={t} />
           </section>
-          : <>
-            <ul className={css.projects} aria-label={t('projects.list')}>
-              {rows.map(row => <li key={row.workspaceId} className={css.project} data-current={row.current ? '' : undefined}>
-                <IconFolderCloseRegular size={18} className={css.projectIcon} />
+          : <ul className={css.projects} aria-label={t('projects.list')}>
+            {rows.map((row) => {
+              const owner = { workspaceId: row.workspaceId, projectDir: row.projectDir, title: row.title }
+              return <li key={row.workspaceId} ref={row.current ? currentTile : undefined} className={css.project}
+                data-current={row.current ? '' : undefined}>
+                <div className={css.tile}>
+                  <span className={css.placeholder} aria-hidden="true">{initial(row.title)}</span>
+                  <div className={css.cover}>{renderSlot(PROJECT_COVER_SLOT, owner)}</div>
+                  <div className={css.play}>{renderSlot(PROJECT_PLAY_SLOT, owner)}</div>
+                </div>
                 <div className={css.projectText}>
-                  <span className={css.projectTitle}>{row.title}</span>
+                  <span className={css.projectTitle} title={row.title}>{row.title}</span>
                   <span className={css.projectPath} title={row.projectDir}>{row.projectDir}</span>
                 </div>
-                <div className={css.actions}>
-                  {renderSlot(PROJECT_ACTIONS_SLOT, { workspaceId: row.workspaceId, projectDir: row.projectDir, title: row.title })}
-                </div>
-              </li>)}
-            </ul>
-            <section className={css.setup}>
-              <div className={css.setupHead}>
-                <button type="button" className={css.setupToggle} aria-expanded={showSetup} aria-controls={`${setupId}-setup`}
-                  onClick={() => { setSetupShown(!showSetup) }}>
-                  {showSetup ? <IconChevronDownOutlineRegular size={14} /> : <IconChevronRightOutlineRegular size={14} />}
-                  {t('projects.setup')}
-                </button>
-                {!showSetup && <Status snapshot={snapshot} t={t} />}
-              </div>
-              {showSetup && <div id={`${setupId}-setup`} className={css.setupBody}>
-                <p className={css.setupHint}>{t('description')}</p>
-                <PromptBox snapshot={snapshot} copyText={copyText} t={t} />
-              </div>}
-            </section>
-          </>}
+                <div className={css.actions}>{renderSlot(PROJECT_ACTIONS_SLOT, owner)}</div>
+              </li>
+            })}
+          </ul>}
       </div>
     </div>
   </div>

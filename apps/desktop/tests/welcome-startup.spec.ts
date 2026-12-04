@@ -76,6 +76,10 @@ vi.mock('electron', () => ({
     exit: vi.fn(),
   },
   powerMonitor: { on: vi.fn(), off: vi.fn() },
+  screen: {
+    getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+    getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 25, width: 1512, height: 920 } }),
+  },
   BrowserWindow: class {
     constructor(options: BrowserWindowConstructorOptions) { state.windowOptions = options }
     private ready: (() => void) | undefined
@@ -91,6 +95,8 @@ vi.mock('electron', () => ({
     moveTop = state.moveTopWorkspace
     hide = vi.fn()
     setBackgroundColor = vi.fn()
+    setBounds = vi.fn()
+    maximize = vi.fn()
     show = state.showWorkspace
     showInactive = state.showInactiveWorkspace
     async loadURL(url: string) { state.contents = this.webContents; await state.loadWorkspace(url); this.ready?.() }

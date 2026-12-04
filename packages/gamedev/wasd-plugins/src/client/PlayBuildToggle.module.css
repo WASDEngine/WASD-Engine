@@ -1,5 +1,5 @@
 /* Play and Build: one 38px segmented bar in the New Session bar's geometry, with the active half raised; on the rail,
-   two stacked 36px icon controls. */
+   two stacked 36px icon controls. Build pulses while the user has no game project. */
 .root {
   display: flex;
   gap: 2px;
@@ -76,4 +76,51 @@
   height: 36px;
   padding: 0;
   border-radius: var(--dsw-radius-md);
+}
+
+/* Build's invitation to the first game project: a glow that rings out from the button and a dot that beats in its
+   corner, both in the accent color; without motion, the dot stays and the glow holds still. */
+.prompt {
+  position: relative;
+  color: var(--dsw-alias-label-primary);
+  animation: build-prompt-ring 1.8s ease-out infinite;
+}
+
+.promptDot {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-state-business-primary);
+  animation: build-prompt-dot 1.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.rail .promptDot {
+  top: 4px;
+  right: 4px;
+}
+
+@keyframes build-prompt-ring {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--dsw-alias-state-business-primary) 55%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--dsw-alias-state-business-primary) 0%, transparent); }
+}
+
+@keyframes build-prompt-dot {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.35); opacity: 0.7; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .prompt {
+    animation: none;
+    box-shadow: 0 0 0 1.5px var(--dsw-alias-state-business-primary);
+  }
+
+  .promptDot {
+    animation: none;
+  }
 }

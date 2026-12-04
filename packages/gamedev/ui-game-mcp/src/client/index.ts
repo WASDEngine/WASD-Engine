@@ -2,8 +2,7 @@
  * Browser half of WASD Engine's MCP server: the setup for another agent, as the Desktop introduction's step after its
  * With another agent choice, whose card shows the agents' logos, and as the Other agents section of Settings, with the
  * choice of how the user builds games; the projects view in place of the conversation while that choice is With
- * another agent, whose `game-mcp.projects.actions` slot other plugins fill; and the window following the connected
- * agents' games.
+ * another agent, whose tile slots other plugins fill; and the window following the connected agents' games.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import remote from '@deepseek-ai/dsh-game-mcp/remote'

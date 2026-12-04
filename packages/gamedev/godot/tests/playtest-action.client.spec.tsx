@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The Playtest button of a project in the projects view: it names its project, waits while its Playtest runs, and says
- * why the game did not start, until the next Playtest.
+ * The Play pill in the middle of a project's tile in the projects view: it names its project, waits while its
+ * Playtest runs, and says why the game did not start, until the next Playtest.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -36,7 +36,7 @@ function view(playtest: PlaytestActionProps['playtest']) {
     ...({} as GlobalStandardProps), workspaceId: PROJECT, projectDir: '/Users/me/Games/Asteroids', title: 'Asteroids', playtest, t,
   } as PlaytestActionProps
   render(<PlaytestAction {...props} />)
-  return screen.getByRole('button', { name: 'Playtest Asteroids' })
+  return screen.getByRole('button', { name: 'Play Asteroids' })
 }
 
 it('plays the project once at a time and waits while its Playtest runs', async () => {

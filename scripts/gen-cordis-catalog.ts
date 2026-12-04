@@ -337,6 +337,8 @@ export const EVENT_WALK_EXEMPTIONS: Record<string, string> = {
   'workspace/archive-notice': 'client-face archive follow-up copy — packages/client/ui-workspace/README.md owns the API',
   'workspace/archive-followup-failed': 'client-face archive follow-up failure — packages/client/ui-workspace/README.md owns the API',
   'workspace/archive-followup-settled': 'client-face archive follow-up settlement — packages/client/ui-workspace/README.md owns the API',
+  // WASDEngine fork: Build's request for the Create game project dialog (wasdengine/FORK.md).
+  'workspace/game-project-request': 'client-face Create game project request — wasdengine/FORK.md owns the API',
   'agent/request': 'deprecated compatibility hook — packages/core/agent/README.md documents migration',
   'command/executed': 'client-face local command acknowledgment — packages/client/ui-commands/README.md owns the API',
   'connection/reset': 'client-face transport signal — packages/api/session-controller/README.md owns the API',

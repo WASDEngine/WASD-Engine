@@ -150,7 +150,7 @@ async function base() {
       'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
       'sidebar.right.pane.tab.title': { kind: 'keyed', scope: 'session' },
       'tool.call.toolview': { kind: 'keyed', scope: 'session' },
-      'game-mcp.projects.actions': { kind: 'list', scope: 'root' },
+      'game-mcp.projects.play': { kind: 'single', scope: 'root' },
     },
   } as never, () => null)
   return { ctx, unmount, streams, logical, godot, kinds, mounted, sidebarRight, closeHandlers, scopes, shortcuts, handlers }
@@ -213,7 +213,7 @@ describe('mountGame registration', () => {
     expect(f.ctx.slots.entries('sidebar.right.pane.tab')).toEqual([])
     expect(f.ctx.slots.entries('sidebar.right.pane.tab.title')).toEqual([])
     expect(f.ctx.slots.entries('tool.call.toolview')).toEqual([])
-    expect(f.ctx.slots.entries('game-mcp.projects.actions')).toEqual([])
+    expect(f.ctx.slots.entries('game-mcp.projects.play')).toEqual([])
     expect(f.ctx.locale.bind(NS)('tab.title')).toBe('tab.title')
     for (const { stream } of f.streams) expect(stream.signal.aborted).toBe(true)
     expect(f.logical.every(stream => stream.signal.aborted)).toBe(true)
@@ -551,17 +551,17 @@ describe('Playtest in the projects view', () => {
   }
 
   function playtestFace(f: Awaited<ReturnType<typeof fixture>>): PlaytestInjected {
-    const factory = f.ctx.slots.entries('game-mcp.projects.actions')[0]?.inject
+    const factory = f.ctx.slots.entries('game-mcp.projects.play')[0]?.inject
     assert(typeof factory === 'function')
     const value: unknown = factory(undefined as never)
     assert(typeof value === 'object' && value !== null && 'playtest' in value && typeof value.playtest === 'function')
     return value as PlaytestInjected
   }
 
-  it('adds Playtest first among each project\'s actions', async () => {
+  it('puts Playtest in the middle of each project\'s tile', async () => {
     const f = await fixture()
-    expect(f.ctx.slots.entries('game-mcp.projects.actions').map(entry => [entry.options.id, entry.options.order, entry.component, entry.locale]))
-      .toEqual([['godot.playtest', 0, PlaytestAction, NS]])
+    expect(f.ctx.slots.entries('game-mcp.projects.play').map(entry => [entry.component, entry.locale]))
+      .toEqual([[PlaytestAction, NS]])
     await f.fiber.dispose()
   })
 

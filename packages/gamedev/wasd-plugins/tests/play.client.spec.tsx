@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { followGameLinks, linkInstalls } from '../src/client/library.ts'
 import { en } from '../src/client/locales.ts'
@@ -121,13 +122,21 @@ describe('game links', () => {
 })
 
 describe('PlayBuildToggle', () => {
-  function toggle(active: MainPanelId | null, wide = true) {
+  const project: WorkspaceSnapshot['items'][number] = {
+    workspaceId: 'space-frogs' as WorkspaceId, path: '/home/dev/Documents/WASD Engine/Space Frogs', title: 'Space Frogs',
+    sessionIds: [], createdAt: '2026-11-05T00:00:00.000Z', updatedAt: '2026-11-05T00:00:00.000Z',
+  }
+
+  function toggle(active: MainPanelId | null, wide = true, games: WorkspaceSnapshot['items'] = [project]) {
     const play = vi.fn()
     const build = vi.fn()
     const props: PlayBuildToggleProps = {
       ...({} as PlayBuildToggleProps),
       wide,
       usePanelInfo: selector => selector({ activePanelId: active }),
+      useWorkspaces: selector => selector({
+        items: games, archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+      }),
       t,
       play,
       build,
@@ -154,8 +163,23 @@ describe('PlayBuildToggle', () => {
     const playButton = screen.getByRole('button', { name: en['mode.play'] })
     expect(playButton.getAttribute('aria-pressed')).toBe('true')
     expect(playButton.textContent).toBe('')
+    const buildButton = screen.getByRole('button', { name: en['mode.build'] })
+    expect(buildButton.getAttribute('data-prompt')).toBeNull()
+    fireEvent.click(buildButton)
+    expect(build).toHaveBeenCalledExactlyOnceWith(false)
+  })
+
+  it('pulses Build without a game project, and Build then asks for the first one, even while it is on', () => {
+    const onPlay = toggle(PLAY_PANEL, true, [])
+    const buildButton = screen.getByRole('button', { name: en['mode.build'] })
+    expect(buildButton.getAttribute('data-prompt')).toBe('true')
+    expect(screen.getByRole('button', { name: en['mode.play'] }).getAttribute('data-prompt')).toBeNull()
+    fireEvent.click(buildButton)
+    expect(onPlay.build).toHaveBeenCalledExactlyOnceWith(true)
+    cleanup()
+    const onBuild = toggle(null, false, [])
     fireEvent.click(screen.getByRole('button', { name: en['mode.build'] }))
-    expect(build).toHaveBeenCalledOnce()
+    expect(onBuild.build).toHaveBeenCalledExactlyOnceWith(true)
   })
 })
 

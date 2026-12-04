@@ -114,10 +114,6 @@ export function DesktopOnboarding({
     else if (renderAgents !== undefined) go('agents')
     else finish()
   }
-  // WASD Engine: the sign-in's Close returns to the furthest step of the chosen path and forgets a Skip.
-  const signInBack = progress.workflow === 'agent' && renderWorkflow !== undefined ? renderAgents !== undefined ? 'agents' : 'workflow'
-    : progress.process !== null && progress.purpose !== 'office' ? 'process'
-      : progress.purpose !== null || (progress.workflow !== null && renderWorkflow !== undefined) ? 'purpose' : choices
   const canRecharge = openPlatformPage !== undefined
   const recharge = () => {
     setDialog(null)
@@ -155,7 +151,7 @@ export function DesktopOnboarding({
             primaryAction: css.primaryAction as string, action: css.action as string,
           },
         })}
-        {step === 'signin' && renderSignIn?.({ back: () => { void update({ step: signInBack, completion: null }) } })}
+        {step === 'signin' && renderSignIn?.()}
         {state.error !== null && <div className={css.status} role="alert">{t('onboardingSaveFailed')}<Button disabled={busy} onClick={() => { void retry() }}>{t('onboardingRetry')}</Button></div>}
         {/* WASD Engine: the sign-in dialog covers the page, and its Close goes back. */}
         {step !== 'welcome' && step !== 'signin' && <footer className={css.navigation}>

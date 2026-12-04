@@ -4,7 +4,8 @@
  * logos of its With another agent card and adds the Other agents section to Settings, the plugin opens no Remote call
  * at boot, a reveal event opens the Session it names, and the projects view shadows the conversation exactly while the
  * introduction's workflow choice is With another agent, with Playtest, Export / Share, and Create devlog among each
- * project's actions.
+ * project's actions, the games as buttons in place of the sidebar's Workspace browser, and the Connect another agent row
+ * above Join Discord at the sidebar foot.
  */
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
@@ -12,8 +13,10 @@ import { Config as OnboardingConfig } from '@deepseek-ai/dsh-client-ui-settings-
 import type { OnboardingWorkflow } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { afterEach, expect, vi } from 'vitest'
+import { AgentProjectList } from '../src/client/AgentProjectList.tsx'
 import { AgentProjects } from '../src/client/AgentProjects.tsx'
 import { AgentLogoRow, AgentSetupIcon, AgentSetupSection, AgentSetupStep } from '../src/client/AgentSetup.tsx'
+import { AgentSetupLink } from '../src/client/AgentSetupLink.tsx'
 
 const it = createClientTest({ roster: webApp })
 
@@ -71,25 +74,43 @@ it('shows the projects view in place of the conversation while the user builds g
     .filter(entry => entry.component === AgentProjects)
     .map(entry => [entry.options.key, entry.options.priority])
   await vi.waitFor(() => { expect(projects()).toEqual([['conversation', -1]]) })
-  // The conversation stays registered under it, and the view's actions slot is declared for other plugins.
+  const sidebarList = () => c.ctx.slots.entriesOfSlot('sidebar.workspaces')[0]?.component === AgentProjectList
+  expect(sidebarList()).toBe(true)
+  expect(c.ctx.slots.entries('sidebar.workspaces')).toHaveLength(2)
+  const footer = () => c.ctx.slots.entriesOfSlot('sidebar.footer.action').map(entry => entry.options.id)
+  expect(footer().slice(0, 2)).toEqual(['game-mcp-setup', 'wasdengine-discord'])
+  expect(c.ctx.slots.entries('sidebar.footer.action').find(entry => entry.options.id === 'game-mcp-setup')?.component).toBe(AgentSetupLink)
+  // The conversation stays registered under it, and the view's tile slots are declared for other plugins.
   const conversation = c.ctx.slots.entries('main').filter(entry => entry.options.key === 'conversation')
   expect(conversation.map(entry => entry.component === AgentProjects)).toEqual([true, false])
   expect(c.ctx.slots.entriesOfSlot('main').find(entry => entry.options.key === 'conversation')?.component).toBe(AgentProjects)
   expect(c.ctx.slots.spec('game-mcp.projects.actions')).toBeDefined()
+  const occupant = (name: 'game-mcp.projects.cover' | 'game-mcp.projects.play'): string[] => c.ctx.slots.spec(name) === undefined
+    ? []
+    : c.ctx.slots.entries(name).map((entry) => {
+      const component: unknown = entry.component
+      return typeof component === 'function' ? component.name : ''
+    })
   const actions = () => c.ctx.slots.spec('game-mcp.projects.actions') === undefined
     ? []
     : c.ctx.slots.entries('game-mcp.projects.actions')
       .map(entry => ({ id: entry.options.id, order: entry.options.order ?? 0 }))
       .sort((a, b) => a.order - b.order)
   await vi.waitFor(() => {
-    expect(actions()).toEqual([{ id: 'godot.playtest', order: 0 }, { id: 'wasd-export-share', order: 10 }, { id: 'devlog-create', order: 20 }])
+    expect(actions()).toEqual([{ id: 'wasd-export-share', order: 10 }, { id: 'devlog-create', order: 20 }])
+    expect(occupant('game-mcp.projects.cover')).toEqual(['ProjectCover'])
+    expect(occupant('game-mcp.projects.play')).toEqual(['PlaytestAction'])
   })
 
   mock.unary('settings/describe', onboardingServed('standalone'))
   mock.streams.push('$events', { type: 'emit', event: 'settings/document-updated', args: ['ui-settings-account', 2] })
   await vi.waitFor(() => { expect(projects()).toEqual([]) })
+  expect(footer()).not.toContain('game-mcp-setup')
+  expect(sidebarList()).toBe(false)
   expect(c.ctx.slots.spec('game-mcp.projects.actions')).toBeUndefined()
   expect(actions()).toEqual([])
+  expect(occupant('game-mcp.projects.cover')).toEqual([])
+  expect(occupant('game-mcp.projects.play')).toEqual([])
   expect(c.ctx.slots.entriesOfSlot('main').find(entry => entry.options.key === 'conversation')?.component).not.toBe(AgentProjects)
 }, 60_000)
 

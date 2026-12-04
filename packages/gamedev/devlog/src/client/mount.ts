@@ -1,12 +1,13 @@
 /**
  * Remote contribution and registrations of the devlog's browser half: the Create devlog button after the Export /
  * Share button of each Session header, in the New Session row of a blank Session, and among each project's actions in
- * the projects view that replaces the conversation while the user builds games with another agent. The button exists
- * while the Peer may read the `devlog` Remote's project view; LiveShare keeps it for the owner. In a Session, Next makes
- * the devlog video's folder through the Remote, opens a Session of the project's Workspace, a blank one that navigation
- * reuses or a new one, and sends it the prompt in the user's language, which names the `devlog-video` skill, the
- * folder, the shape, the chosen entries with their clips, and the notes. In the projects view, Create prompt makes the
- * folder the same way and shows the prompt for the other agent, which fixed rules write from the same choice.
+ * the projects view that replaces the conversation while the user builds games with another agent, whose tile of each
+ * project the devlog's latest clip fills. The button and the clip exist while the Peer may read the `devlog` Remote's
+ * project view; LiveShare keeps them for the owner. In a Session, Next makes the devlog video's folder through the
+ * Remote, opens a Session of the project's Workspace, a blank one that navigation reuses or a new one, and sends it the
+ * prompt in the user's language, which names the `devlog-video` skill, the folder, the shape, the chosen entries with
+ * their clips, and the notes. In the projects view, Create prompt makes the folder the same way and shows the prompt for
+ * the other agent, which fixed rules write from the same choice.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
@@ -26,6 +27,7 @@ import {
   CreateDevlogButton, ProjectCreateDevlogButton, type CreateDevlogInjected, type CreateDevlogPlacement, type ProjectCreateDevlogInjected,
 } from './CreateDevlogButton.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type DevlogUiKey } from './locales.ts'
+import { ProjectCover, type ProjectCoverInjected } from './ProjectCover.tsx'
 
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
   interface SessionReferenceSourceMap {
@@ -43,7 +45,7 @@ export const inject = ['remote', 'slots', 'locale', 'remoteAccess', 'sessions', 
  */
 export const CREATE_DEVLOG_ORDER = -8.5
 
-/** Order of the Create devlog button among a project's actions in the projects view: after Playtest (0) and Export / Share (10). */
+/** Order of the Create devlog button among the actions beside a project's title in the projects view: after Export / Share (10). */
 export const PROJECT_CREATE_DEVLOG_ORDER = 20
 
 /** The route the Host serves the devlog's clips on, relative to the page's base URI. */
@@ -196,6 +198,11 @@ function registerUi(ctx: Context): void {
         copyText: writeClipboard,
       }),
     }, ProjectCreateDevlogButton))
+    // Each project's tile in the projects view shows the devlog's latest clip.
+    yield ctx.slots.inject('game-mcp.projects.cover', () => ctx.slots.register({
+      name: 'game-mcp.projects.cover',
+      inject: (): ProjectCoverInjected => ({ readDevlog, mediaUrl: previewUrl }),
+    }, ProjectCover))
   })
 }
 

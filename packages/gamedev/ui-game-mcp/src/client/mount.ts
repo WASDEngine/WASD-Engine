@@ -2,8 +2,9 @@
  * Remote contribution and registrations of the game MCP browser plugin: the setup for another agent as the Desktop
  * introduction's step after its With another agent choice, whose card shows the agents' logos, and as the Other agents
  * section of Settings, with the choice of how the user builds games; while that choice is With another agent, the
- * projects view in place of the conversation; and the window opening each Session that a connected agent's call asks it
- * to show, such as the one whose game the agent started; the Session's Game tab then opens for the agent's run.
+ * projects view in place of the conversation, the games as buttons in place of the sidebar's folders of Sessions, and
+ * the agent status row at the sidebar foot; and the window opening each Session that a connected agent's call
+ * asks it to show, such as the one whose game the agent started; the Session's Game tab then opens for the agent's run.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -14,11 +15,14 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { OnboardingSettings } from '@deepseek-ai/dsh-client-ui-settings-account/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-game-mcp/remote'
 import type { GameMcpView } from '@deepseek-ai/dsh-game-mcp/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
+import { AgentProjectList, type AgentProjectListInjected } from './AgentProjectList.tsx'
 import { AgentProjects } from './AgentProjects.tsx'
+import { AgentSetupLink } from './AgentSetupLink.tsx'
 import {
   AgentLogoRow, AgentSetupIcon, AgentSetupSection, AgentSetupStep, type AgentSetupInjected, type AgentSetupSectionInjected,
 } from './AgentSetup.tsx'
@@ -37,12 +41,58 @@ const ONBOARDING_ENTRY = 'ui-settings-account'
 /** Key of the main column's Conversation, which the projects view shadows. */
 const CONVERSATION_PANEL = 'conversation'
 
+/** Id of the agent status row at the sidebar foot. */
+const SIDEBAR_SETUP_ID = 'game-mcp-setup'
+
+/** Order of that row: before the rows that keep the default order, such as Join Discord. */
+const SIDEBAR_SETUP_ORDER = -10
+
 function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-game-mcp: dictionaries')
   const t = ctx.locale.bind(NS)
   // The Host forwards the event only to windows that may read the Session.
   ctx.effect(() => ctx.remote.$on('game-mcp/reveal', (sessionId) => { ctx.get('uiWorkspace')?.openSession(sessionId) }), 'ui-game-mcp: reveal Sessions')
   const onboarding = ctx.configForms.get<OnboardingSettings>(ONBOARDING_ENTRY)
+  /**
+   * Keep a registration in a slot while the user builds games with another agent, once the slot is declared.
+   * @param slot - the slot the registration waits for.
+   * @param register - the registration, which returns its disposer.
+   * @returns the disposer of the wait and the registration.
+   */
+  const whileAgentWorkflow = (
+    slot: 'main' | 'sidebar.footer.action' | 'sidebar.workspaces', register: () => () => void,
+  ): () => void => ctx.slots.inject(slot, () => {
+    let unregister: (() => void) | undefined
+    const sync = (): void => {
+      const agent = onboarding.getSnapshot().value?.workflow === 'agent'
+      if (agent === (unregister !== undefined)) return
+      if (agent) {
+        unregister = register()
+        return
+      }
+      unregister?.()
+      unregister = undefined
+    }
+    const unsubscribe = onboarding.subscribe(sync)
+    sync()
+    return () => {
+      unsubscribe()
+      unregister?.()
+    }
+  })
+  // The sidebar lists the games as buttons in place of the Workspace browser's folders of Sessions, which stays
+  // registered and shows again when the choice changes back.
+  const listInjected = (): AgentProjectListInjected => ({
+    open: (workspaceId) => {
+      // openWorkspace reports a refused Session creation through the Workspace notice.
+      ctx.get('uiWorkspace')?.openWorkspace(workspaceId).catch((error: unknown) => {
+        ctx.logger.warn('ui-game-mcp: opening the game project failed', error)
+      })
+    },
+  })
+  ctx.effect(() => whileAgentWorkflow('sidebar.workspaces', () => ctx.slots.register({
+    name: 'sidebar.workspaces', priority: -1, locale: NS, inject: listInjected,
+  }, AgentProjectList)), 'ui-game-mcp: sidebar game list')
   ctx.remoteAccess.whenAccess('gameMcp/watch', function* () {
     const source: ServerSource = createServerSource(() => ctx.remote.$stream<GameMcpView>({
       name: 'game MCP server',
@@ -71,29 +121,19 @@ function registerUi(ctx: Context): void {
       name: 'settings.section', id: SECTION_ID, order: 5, label: () => t('nav'), locale: NS, inject: sectionInjected,
     }, AgentSetupSection))
     // While the user builds games with another agent, the projects view shadows the Conversation, which stays registered
-    // and shows again when the choice changes back; the view keeps the right column's Session, and so its Game tab.
-    yield ctx.slots.inject('main', () => {
-      let unregister: (() => void) | undefined
-      const sync = (): void => {
-        const agent = onboarding.getSnapshot().value?.workflow === 'agent'
-        if (agent === (unregister !== undefined)) return
-        if (agent) {
-          unregister = ctx.slots.register({
-            name: 'main', key: CONVERSATION_PANEL, priority: -1, locale: NS, inject: injected,
-            children: { 'game-mcp.projects.actions': { kind: 'list', scope: 'root' } },
-          }, AgentProjects)
-          return
-        }
-        unregister?.()
-        unregister = undefined
-      }
-      const unsubscribe = onboarding.subscribe(sync)
-      sync()
-      return () => {
-        unsubscribe()
-        unregister?.()
-      }
-    })
+    // and shows again when the choice changes back; the view keeps the right column's Session, and so its Game tab. The
+    // sidebar foot then shows the agent's status, which opens the setup prompt.
+    yield whileAgentWorkflow('sidebar.footer.action', () => ctx.slots.register({
+      name: 'sidebar.footer.action', id: SIDEBAR_SETUP_ID, order: SIDEBAR_SETUP_ORDER, locale: NS, inject: injected,
+    }, AgentSetupLink))
+    yield whileAgentWorkflow('main', () => ctx.slots.register({
+      name: 'main', key: CONVERSATION_PANEL, priority: -1, locale: NS, inject: injected,
+      children: {
+        'game-mcp.projects.actions': { kind: 'list', scope: 'root' },
+        'game-mcp.projects.cover': { kind: 'single', scope: 'root' },
+        'game-mcp.projects.play': { kind: 'single', scope: 'root' },
+      },
+    }, AgentProjects))
     yield ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
       name: 'settings.section.icon', id: SECTION_ID,
     }, AgentSetupIcon))

@@ -1,14 +1,13 @@
 /**
  * WASD Engine game projects (fork-owned; `wasdengine/FORK.md` lists the fork changes): the
  * Create game project dialog. While the Host serves the `gameProject` Remote, the dialog
- * replaces Add workspace: the sidebar button, the add shortcut, and the hero picker's add
- * entry open it, and it opens by itself, with no way to dismiss it, while the Host's first
- * use waits for a game project and none is registered. It creates the project folder on the
- * Host, adopts it as a Workspace, and opens a new Session in it; Open existing folder hands
- * over to the sidebar's directory flow. While the forge bundle is installed and off, it
- * offers to turn the bundle on, so that a new Session in a project that already has Sessions
- * starts in its own worktree. On Desktop, the dialog that opens by itself waits for the end of
- * the introduction, which a signed-out user ends by signing in.
+ * replaces Add workspace: the sidebar button, the add shortcut, the hero picker's add entry,
+ * and the `workspace/game-project-request` event open it; it never opens by itself. While the
+ * Host's first use waits for a game project and none is registered, its title asks for one to
+ * get started. It creates the project folder on the Host, adopts it as a Workspace, and opens
+ * a new Session in it; Open existing folder hands over to the sidebar's directory flow. While
+ * the forge bundle is installed and off, it offers to turn the bundle on, so that a new
+ * Session in a project that already has Sessions starts in its own worktree.
  */
 import { useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
@@ -37,9 +36,6 @@ const NS = 'gameProject'
 
 /** The bundle whose New Session option starts a Session in its own worktree. */
 export const WORKTREE_BUNDLE = '@deepseek-ai/dsh-experimental-forge-bundle'
-
-/** Loader entry of the account plugin, whose settings hold the Desktop introduction's progress. */
-export const INTRODUCTION_ENTRY = 'ui-settings-account'
 
 /**
  * A character that the Host counts as visible in a game project name, as `GameProjectController` of
@@ -71,11 +67,6 @@ export interface GameProjectState {
   /** Whether a user action asked for the dialog. */
   readonly requested: boolean
   readonly worktrees: WorktreeOffer
-  /**
-   * Whether the Desktop introduction is unfinished or its progress is still loading; the dialog does not open by itself
-   * meanwhile. The account plugin draws the introduction while its settings accept writes.
-   */
-  readonly introduction: boolean
 }
 
 /**
@@ -135,38 +126,18 @@ export interface GameProjectControls {
 }
 
 /**
- * Register the dictionaries, and, while the composition serves the `gameProject` Remote,
- * the dialog; ask the Host whether it serves game projects then and after every
- * reconnection. The worktree option needs the `pluginManager` Remote as well.
+ * Register the dictionaries, the `workspace/game-project-request` listener, and, while the
+ * composition serves the `gameProject` Remote, the dialog; ask the Host whether it serves game
+ * projects then and after every reconnection. The worktree option needs the `pluginManager`
+ * Remote as well.
  * @param ctx - ui-workspace plugin context.
  * @param dependencies - Workspace adoption, navigation, and the sidebar's directory flow.
  * @returns the dialog's opener.
  */
 export function applyGameProjects(ctx: Context, dependencies: GameProjectDependencies): GameProjectControls {
-  const desktop = 'dshDesktop' in globalThis
-  const state = createSnapshotStore<GameProjectState>({
-    host: { status: 'pending' }, requested: false, worktrees: 'unavailable', introduction: desktop,
-  })
+  const state = createSnapshotStore<GameProjectState>({ host: { status: 'pending' }, requested: false, worktrees: 'unavailable' })
   const update = (change: Partial<GameProjectState>): void => { state.set({ ...state.getSnapshot(), ...change }) }
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-workspace: game project dictionaries')
-
-  // On Desktop the dialog that opens by itself waits for the settings service, which holds the introduction's progress,
-  // and then for the end of the introduction, which a signed-out user ends by signing in.
-  if (desktop) ctx.inject(['configForms'], (inner) => {
-    // The step is the one field read; `done` marks a finished introduction.
-    const form = inner.configForms.get<{ readonly step?: string }>(INTRODUCTION_ENTRY)
-    const sync = (): void => {
-      const snapshot = form.getSnapshot()
-      const introduction = snapshot.status === 'loading'
-        || (snapshot.status === 'ready' && snapshot.writable && snapshot.value?.step !== 'done')
-      if (state.getSnapshot().introduction !== introduction) update({ introduction })
-    }
-    inner.effect(() => {
-      const unsubscribe = form.subscribe(sync)
-      sync()
-      return unsubscribe
-    }, 'ui-workspace: game project waits for the introduction')
-  })
 
   /** The plugin manager while the composition serves it. */
   let plugins: Context['remote']['pluginManager'] | undefined
@@ -249,21 +220,21 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
       name: 'shell.overlay', id: 'workspace.game-project', locale: NS, inject: injected,
     }, GameProjectDialog))
   })
-  return {
-    request: () => {
-      if (state.getSnapshot().host.status !== 'on') return false
-      update({ requested: true })
-      readWorktreeOffer()
-      return true
-    },
+  const request = (): boolean => {
+    if (state.getSnapshot().host.status !== 'on') return false
+    update({ requested: true })
+    readWorktreeOffer()
+    return true
   }
+  ctx.on('workspace/game-project-request', () => { request() })
+  return { request }
 }
 
 /**
- * The `shell.overlay` entry: the dialog while a user action asked for it, or while first
- * use waits for a game project, none is registered, and no Desktop introduction runs;
- * nothing while the sidebar's directory flow picks a folder, for a Peer that may not create
- * one, or while the Host does not serve game projects.
+ * The `shell.overlay` entry: the dialog while a user action asked for it, titled for the
+ * first game project while first use waits for one and none is registered; nothing while
+ * the sidebar's directory flow picks a folder, for a Peer that may not create one, or while
+ * the Host does not serve game projects.
  * @param props - shared state, the creation and hand-over callbacks, and the locale seat.
  * @returns the dialog, or null.
  */
@@ -274,18 +245,15 @@ export function GameProjectDialog({
   const host = useGameProjects(state => state.host)
   const requested = useGameProjects(state => state.requested)
   const worktrees = useGameProjects(state => state.worktrees)
-  const introduction = useGameProjects(state => state.introduction)
   const picking = useWorkspaceShortcuts(state => state.addRequested || state.directoryBusy)
   const flowAvailable = useDirectoryFlow(occupied => occupied)
   const empty = useWorkspaces(state => state.phase === 'ready' && state.items.length === 0)
   const mayCreate = useRemoteAccess('gameProject/create')
   const mayAdopt = useRemoteAccess('workspace/create')
-  if (host.status !== 'on' || !mayCreate || !mayAdopt) return null
-  const required = host.required && empty && !introduction
-  if (picking || (!required && !requested)) return null
+  if (host.status !== 'on' || !mayCreate || !mayAdopt || picking || !requested) return null
   return (
     <GameProjectForm
-      required={required}
+      first={host.required && empty}
       suggested={host.directory}
       worktrees={worktrees}
       flowAvailable={flowAvailable}
@@ -298,8 +266,9 @@ export function GameProjectDialog({
 }
 
 /** One opening of the dialog: the draft and the in-flight attempt live and die with it. */
-function GameProjectForm({ required, suggested, worktrees, flowAvailable, createGameProject, openExistingFolder, close, t }: {
-  required: boolean
+function GameProjectForm({ first, suggested, worktrees, flowAvailable, createGameProject, openExistingFolder, close, t }: {
+  /** Whether this is the first game project, which the title asks for to get started. */
+  first: boolean
   suggested: string | null
   worktrees: WorktreeOffer
   flowAvailable: boolean
@@ -318,9 +287,9 @@ function GameProjectForm({ required, suggested, worktrees, flowAvailable, create
   const trimmedName = name.trim()
   const trimmedDirectory = directory.trim()
   const blocked = creating || !VISIBLE_CHARACTER.test(trimmedName) || trimmedDirectory === ''
-  const title = required ? t('title.required') : t('title')
+  const title = first ? t('title.required') : t('title')
   const dismiss = (): void => {
-    if (!required && !creating) close()
+    if (!creating) close()
   }
   const submit = (): void => {
     if (blocked) return
@@ -355,11 +324,9 @@ function GameProjectForm({ required, suggested, worktrees, flowAvailable, create
     <Modal open headless title={title} onClose={dismiss} className={css.dialog as string}>
       <div className={css.header}>
         <h2 className={css.title}>{title}</h2>
-        {!required && (
-          <button type="button" className={css.close} aria-label={t('action.close')} disabled={creating} onClick={dismiss}>
-            <IconCloseOutlineRegular size={14} />
-          </button>
-        )}
+        <button type="button" className={css.close} aria-label={t('action.close')} disabled={creating} onClick={dismiss}>
+          <IconCloseOutlineRegular size={14} />
+        </button>
       </div>
       <div className={css.body}>
         <p className={css.description}>{t('description')}</p>
@@ -405,7 +372,7 @@ function GameProjectForm({ required, suggested, worktrees, flowAvailable, create
             {t('action.openExisting')}
           </Button>
         )}
-        {!required && <Button variant="outline" disabled={creating} onClick={dismiss}>{t('action.cancel')}</Button>}
+        <Button variant="outline" disabled={creating} onClick={dismiss}>{t('action.cancel')}</Button>
         <Button variant="primary" disabled={blocked} onClick={submit}>{creating ? t('action.creating') : t('action.create')}</Button>
       </div>
     </Modal>

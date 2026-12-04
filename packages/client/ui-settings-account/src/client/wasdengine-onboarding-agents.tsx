@@ -8,7 +8,7 @@
  * whole page inside the introduction's page: its heading, which takes {@link OnboardingAgentsOwner.heading} so the
  * introduction can focus it, its content, and the action that calls {@link OnboardingAgentsOwner.next}. The
  * introduction keeps its Back button under the page. A signed-out user then signs in ({@link OnboardingSignInStep}),
- * so signing in comes second to last, before the Create game project dialog. {@link WasdengineDesktopOnboardingEntry},
+ * so signing in comes last. {@link WasdengineDesktopOnboardingEntry},
  * the `desktop-onboarding` overlay entry that declares both slots and the welcome step's art
  * (wasdengine-onboarding-welcome-art.tsx), hands upstream's entry the renderers of these steps and of the art.
  */
@@ -17,7 +17,7 @@ import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@d
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { AccountSectionInjected } from './AccountSection.tsx'
 import { DesktopOnboardingEntry, type DesktopOnboardingInjected } from './DesktopOnboardingEntry.tsx'
-import { OnboardingSignInStep, type OnboardingSignInOwner } from './wasdengine-onboarding-sign-in.tsx'
+import { OnboardingSignInStep } from './wasdengine-onboarding-sign-in.tsx'
 import { WELCOME_ART_SLOT, type RenderOnboardingWelcomeArt } from './wasdengine-onboarding-welcome-art.tsx'
 import { OnboardingWorkflowStep, type OnboardingWorkflowOwner } from './wasdengine-onboarding-workflow.tsx'
 
@@ -99,7 +99,7 @@ export function WasdengineDesktopOnboardingEntry({ agentsStep, agentLogos, start
   const renderWorkflow = agents
     ? (owner: OnboardingWorkflowOwner) => <OnboardingWorkflowStep {...owner} agentLogos={logos} t={props.t} />
     : undefined
-  const renderSignIn = (owner: OnboardingSignInOwner) => <OnboardingSignInStep {...owner} account={account}
+  const renderSignIn = () => <OnboardingSignInStep account={account}
     colorScheme={colorScheme} start={start} cancel={cancel} showLogin={showLogin} t={props.t} />
   const renderWelcomeArt: RenderOnboardingWelcomeArt = (owner, still) => renderSlot(WELCOME_ART_SLOT, owner, { fallback: still })
   return <DesktopOnboardingEntry {...props} renderAgents={renderAgents} renderWorkflow={renderWorkflow}

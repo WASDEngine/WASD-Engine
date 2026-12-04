@@ -78,7 +78,9 @@ The browser half puts a Create devlog button right after Export / Share in the h
 
 Next asks the `devlog` Remote to start the devlog video, opens a Session of the project's Workspace, one blank Session that navigation reuses or a new one, and sends it the prompt quoted under [Model Experience](#model-experience) in the user's language, which narrates the video in that language unless the notes ask for another. The voice-over and music count toward the user's AI usage, which the dialog says.
 
-While the user builds games with another agent, Create devlog also sits among each project's actions in the [projects view](../ui-game-mcp/README.md#the-projects-view) that replaces the conversation, after Export / Share, labeled with the project's title. Its dialog offers the same choices, and an entry without clips says the agent records some. Its last button, **Create prompt**, starts the devlog video through the `devlog` Remote as Next does and shows the prompt for that agent instead of opening a Session. Fixed rules write the prompt in the user's language: the project folder, which the agent passes to WASD Engine's tools as `project`, the video Next asks for, the steps of the `devlog-video` skill with WASD Engine's tool names, since the agent has no WASD Engine skills, and the notes, which win over the steps. **Copy prompt** copies it, or selects it where the window refuses the clipboard. **Back** returns to the choices; Create prompt again shows the same prompt for the same choices, and starts another devlog video, with its own folder, for other choices.
+While the user builds games with another agent, Create devlog also sits under each project's title in the [projects view](../ui-game-mcp/README.md#the-projects-view) that replaces the conversation, after Export / Share, as a labeled button named with the project's title. Its dialog offers the same choices, and an entry without clips says the agent records some. Its last button, **Create prompt**, starts the devlog video through the `devlog` Remote as Next does and shows the prompt for that agent instead of opening a Session. Fixed rules write the prompt in the user's language: the project folder, which the agent passes to WASD Engine's tools as `project`, the video Next asks for, the steps of the `devlog-video` skill with WASD Engine's tool names, since the agent has no WASD Engine skills, and the notes, which win over the steps. **Copy prompt** copies it, or selects it where the window refuses the clipboard. **Back** returns to the choices; Create prompt again shows the same prompt for the same choices, and starts another devlog video, with its own folder, for other choices.
+
+In the projects view, each project's tile also shows the devlog's latest clip, from the newest entry that links a file that is there, its last such file: a video plays muted on a loop, or shows its first frame for a user who asked for reduced motion, and an image, such as a GIF, shows as it is. It shows once it loads, so the view's placeholder stays while the devlog has no clip or the clip does not load. The tile reads the devlog when it appears and again whenever the window regains focus or becomes visible, such as after the other agent added an entry.
 
 ### Devlog videos
 
@@ -118,7 +120,7 @@ A video moves by a hard link to its new name, which fails while another file has
 | [`src/media.ts`](src/media.ts) | The media route |
 | [`src/paths.ts`](src/paths.ts) | The path checks: network shares, and where a path lies inside a folder |
 | [`src/types.ts`](src/types.ts) | The types the Remote shares with the browser half |
-| [`src/client/`](src/client/) | The Create devlog button and dialog, its copy in eight languages, and the prompts it sends or writes |
+| [`src/client/`](src/client/) | The Create devlog button and dialog, its copy in eight languages, the prompts it sends or writes, and the devlog's latest clip on the projects view's tiles |
 
 </details>
 

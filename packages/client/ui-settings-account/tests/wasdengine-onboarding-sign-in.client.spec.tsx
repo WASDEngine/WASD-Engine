@@ -3,9 +3,9 @@
  * WASD Engine's sign-in as the second-to-last step of the Desktop introduction (fork-owned drift spec;
  * `wasdengine/FORK.md` lists the fork changes): a signed-out user makes the choices first, and the last choice, the
  * setup of another agent, and a confirmed Skip lead to the sign-in step, which draws the account's sign-in dialog over
- * the introduction without its Back and Skip footer. Closing the dialog returns to the furthest step of the chosen path
- * and forgets a Skip; signing in ends the introduction with the outcome chosen before it, and a signed-in user's last
- * choice or Skip ends it at once. The account menu's and Get started's sign-in dialogs wait while the introduction
+ * the introduction without its Back and Skip footer. The dialog is a required sign-in, with no close button, and
+ * Escape and a click outside do not leave it; signing in ends the introduction with the outcome chosen before it, and a
+ * signed-in user's last choice or Skip ends it at once. The account menu's and Get started's sign-in dialogs wait while the introduction
  * covers the window, and the workflow step's With another agent card shows the agents' logos in place of its icon.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -75,7 +75,7 @@ function mount(step: Progress['step'], options: { signedIn?: boolean; agents?: b
         <button type="button" onClick={owner.next}>Done setting up</button>
       </div> : undefined}
       renderWorkflow={agents ? owner => <OnboardingWorkflowStep {...owner} t={key => copy[key]} /> : undefined}
-      renderSignIn={owner => <button type="button" data-sign-in-step onClick={owner.back}>Close sign-in</button>}
+      renderSignIn={() => <div data-sign-in-step />}
       update={async (change) => {
         const saved = await update(change)
         setState(current => ({ ...current, progress: saved ? { ...current.progress, ...change } : current.progress }))
@@ -144,37 +144,25 @@ it('moves a saved setup step whose plugin is gone to the sign-in of a signed-out
   expect(operations.complete).not.toHaveBeenCalled()
 })
 
-it.each([
-  [{ workflow: 'agent' }, true, 'agents'],
-  [{ workflow: 'agent' }, false, 'purpose'],
-  [{ workflow: 'standalone', purpose: 'development', process: 'standard' }, true, 'process'],
-  [{ workflow: 'standalone', purpose: 'office', process: 'standard' }, true, 'purpose'],
-  [{ workflow: 'standalone', purpose: 'both' }, true, 'purpose'],
-  [{ workflow: 'standalone' }, true, 'purpose'],
-  [{}, true, 'workflow'],
-  [{}, false, 'purpose'],
-] as const)('returns from the sign-in after %o (setup step: %s) to %s and forgets a Skip', async (choices, agents, back) => {
-  const operations = mount('signin', { agents, progress: { ...choices, completion: 'skipped' } })
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close sign-in' })) })
-  expect(operations.update).toHaveBeenCalledExactlyOnceWith({ step: back, completion: null })
-})
-
-it('draws the account\'s sign-in dialog, whose Close returns to the step before', () => {
-  const props = { start: vi.fn(async () => {}), cancel: vi.fn(async () => {}), showLogin: vi.fn(), back: vi.fn() }
+it('draws the account\'s sign-in dialog without a close button, which Escape and a click outside do not leave', () => {
+  const props = { start: vi.fn(async () => {}), cancel: vi.fn(async () => {}), showLogin: vi.fn() }
   render(<OnboardingSignInStep account={account('signed-out')} colorScheme="dark" t={t} {...props} />)
+  expect(screen.queryByRole('button', { name: en.close })).toBeNull()
+  fireEvent.keyDown(document, { key: 'Escape' })
+  const mask = document.querySelector('[role="presentation"] > [aria-hidden="true"]')
+  expect(mask).not.toBeNull()
+  fireEvent.click(mask!)
   expect(screen.getByRole('dialog')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: en.close }))
-  expect(props.showLogin).toHaveBeenCalledExactlyOnceWith(false)
-  expect(props.back).toHaveBeenCalledOnce()
+  expect(props.showLogin).not.toHaveBeenCalled()
+  expect(props.cancel).not.toHaveBeenCalled()
 })
 
-it('draws nothing once the sign-in is stored and dismisses a pending sign-in request without going back', () => {
-  const props = { start: vi.fn(async () => {}), cancel: vi.fn(async () => {}), showLogin: vi.fn(), back: vi.fn() }
+it('draws nothing once the sign-in is stored and dismisses a pending sign-in request', () => {
+  const props = { start: vi.fn(async () => {}), cancel: vi.fn(async () => {}), showLogin: vi.fn() }
   const view = render(<OnboardingSignInStep account={account('signed-out', { loginVisible: true })} colorScheme="dark" t={t} {...props} />)
   view.rerender(<OnboardingSignInStep account={account('credential-stored', { loginVisible: true })} colorScheme="dark" t={t} {...props} />)
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(props.showLogin).toHaveBeenCalledExactlyOnceWith(false)
-  expect(props.back).not.toHaveBeenCalled()
 })
 
 /** The account plugin's injected face for its dialogs, over a changeable account. */

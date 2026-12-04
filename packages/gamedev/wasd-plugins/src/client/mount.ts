@@ -66,7 +66,7 @@ export const EXPORT_SHARE_ORDER = -9
 /** Order of the Multiplayer button: after Export / Share (-9) and the game add-ons' Add-ons button (-8). */
 export const MULTIPLAYER_ORDER = -7
 
-/** Order of the Export / Share button among a project's actions in the projects view: after Playtest (0). */
+/** Order of the Export / Share button among the actions beside a project's title in the projects view: first. */
 export const PROJECT_EXPORT_SHARE_ORDER = 10
 
 /** The prompt each Multiplayer dialog button sends. */
@@ -298,7 +298,10 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
         locale: NS,
         inject: (): PlayBuildToggleInjected => ({
           play: () => { inner.layout.selectPanel(PLAY_PANEL) },
-          build: () => { inner.layout.selectPanel(null) },
+          build: (firstGame) => {
+            inner.layout.selectPanel(null)
+            if (firstGame) ctx.emit('workspace/game-project-request')
+          },
         }),
       }, PlayBuildToggle))
       yield ctx.slots.inject('main', function* () {

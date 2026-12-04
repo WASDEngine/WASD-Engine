@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 /**
- * The projects view that replaces the conversation while the user builds games with another agent: the game projects,
- * most recently active first, each with the actions other plugins add for it; the setup prompt, behind a button that
- * starts open while no agent has connected; and, while no project exists, the prompt and what to ask the agent.
+ * The projects view that replaces the conversation while the user builds games with another agent: the Your Games
+ * heading over the game projects, most recently active first, as tiles that other plugins fill with a picture, a Play
+ * pill, and the actions under the title, over a placeholder with the title's first letter; and, while no project
+ * exists, the prompt and what to ask the agent.
  */
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -19,6 +20,10 @@ import type { ServerSnapshot } from '../src/client/source.ts'
 import { project, sessionList } from './projects-fixture.client.ts'
 
 afterEach(cleanup)
+
+// jsdom lays nothing out, so it has no scrolling; the view scrolls its current tile into view.
+const scrollIntoView = vi.fn()
+Element.prototype.scrollIntoView = scrollIntoView
 
 const t = makeTranslate(en)
 
@@ -38,9 +43,10 @@ function view(items: readonly WorkspaceView[], sessions: SessionListState, snaps
   const workspaceStore = createSnapshotStore<WorkspaceSnapshot>(workspaces(items))
   const sessionStore = createSnapshotStore<SessionListState>(sessions)
   const owners: AgentProjectOwner[] = []
-  const renderSlot = vi.fn((_name: string, owner: AgentProjectOwner) => {
+  const renderSlot = vi.fn((name: string, owner: AgentProjectOwner) => {
     owners.push(owner)
-    return <button type="button">Playtest {owner.title}</button>
+    if (name === 'game-mcp.projects.cover') return null
+    return <button type="button">{name === 'game-mcp.projects.play' ? 'Play' : 'Share'} {owner.title}</button>
   })
   const props = {
     ...({} as GlobalStandardProps),
@@ -55,40 +61,30 @@ function view(items: readonly WorkspaceView[], sessions: SessionListState, snaps
   return { serverStore, workspaceStore, sessionStore, owners, renderSlot }
 }
 
-it('titles the main column and lists the projects most recently active first, each with its actions', () => {
-  const { owners } = view([
+it('titles the main column and lists the projects most recently active first, each as a tile', () => {
+  const { owners, renderSlot } = view([
     project('Racer', '2026-11-10T00:00:00.000Z', ['session-r']),
     project('Asteroids', '2026-11-20T00:00:00.000Z'),
   ], sessionList([['session-r', Date.parse('2026-11-11T00:00:00.000Z'), true]]))
-  expect(screen.getByRole('heading', { level: 1, name: en['projects.title'] }).closest('[data-window-drag]')).not.toBeNull()
-  expect(screen.getByText(en['projects.description'])).toBeTruthy()
+  expect(screen.getByRole('heading', { level: 1, name: 'Your Games' })).toBeTruthy()
+  // The setup prompt lives at the sidebar foot once a project exists.
+  expect(screen.queryByRole('textbox')).toBeNull()
   const items = within(screen.getByRole('list', { name: en['projects.list'] })).getAllByRole('listitem')
+  // The placeholder's letter, the Play pill over the picture, then the title and folder over the actions.
   expect(items.map(item => item.textContent)).toEqual([
-    'Asteroids/Users/me/Games/AsteroidsPlaytest Asteroids',
-    'Racer/Users/me/Games/RacerPlaytest Racer',
+    'APlay AsteroidsAsteroids/Users/me/Games/AsteroidsShare Asteroids',
+    'RPlay RacerRacer/Users/me/Games/RacerShare Racer',
   ])
   expect(items.map(item => item.hasAttribute('data-current'))).toEqual([false, true])
-  expect(owners.slice(-2)).toEqual([
+  expect(scrollIntoView.mock.contexts.at(-1)).toBe(items[1])
+  expect(renderSlot.mock.calls.slice(-6).map(([name]) => name)).toEqual([
+    'game-mcp.projects.cover', 'game-mcp.projects.play', 'game-mcp.projects.actions',
+    'game-mcp.projects.cover', 'game-mcp.projects.play', 'game-mcp.projects.actions',
+  ])
+  expect(owners.slice(-6).filter((_, index) => index % 3 === 0)).toEqual([
     { workspaceId: 'workspace-Asteroids', projectDir: '/Users/me/Games/Asteroids', title: 'Asteroids' },
     { workspaceId: 'workspace-Racer', projectDir: '/Users/me/Games/Racer', title: 'Racer' },
   ])
-})
-
-it('keeps the setup prompt open until an agent connects, and behind its button afterwards', () => {
-  const { serverStore } = view([project('Asteroids', '2026-11-20T00:00:00.000Z')], sessionList([]))
-  const toggle = screen.getByRole('button', { name: en['projects.setup'] })
-  expect(toggle.getAttribute('aria-expanded')).toBe('true')
-  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: en['prompt.label'] }).value).toBe('Set up the WASD Engine MCP server…')
-  act(() => { serverStore.set(server([{ id: 'claude-code', title: 'Claude Code', lastSeen: 1 }])) })
-  expect(toggle.getAttribute('aria-expanded')).toBe('false')
-  expect(screen.queryByRole('textbox')).toBeNull()
-  expect(screen.getByRole('status').textContent).toBe('Claude Code is connected.')
-  fireEvent.click(toggle)
-  expect(toggle.getAttribute('aria-expanded')).toBe('true')
-  expect(screen.getByRole('textbox', { name: en['prompt.label'] })).toBeTruthy()
-  // The user's choice stays when the connection changes.
-  act(() => { serverStore.set(server()) })
-  expect(toggle.getAttribute('aria-expanded')).toBe('true')
 })
 
 it('shows the prompt and what to ask the agent while no project exists', () => {
@@ -102,5 +98,5 @@ it('shows the prompt and what to ask the agent while no project exists', () => {
   expect(renderSlot).not.toHaveBeenCalled()
   act(() => { workspaceStore.set(workspaces([project('Asteroids', '2026-11-20T00:00:00.000Z')])) })
   expect(screen.queryByRole('heading', { level: 2, name: en['projects.empty'] })).toBeNull()
-  expect(screen.getByRole('button', { name: 'Playtest Asteroids' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Play Asteroids' })).toBeTruthy()
 })

@@ -7,7 +7,6 @@ import type { PlatformPages } from './platform-pages.ts'
 import type { AccountKey } from './locales.ts'
 import type { OnboardingAgentsOwner } from './wasdengine-onboarding-agents.tsx'
 import type { OnboardingWorkflowOwner } from './wasdengine-onboarding-workflow.tsx'
-import type { OnboardingSignInOwner } from './wasdengine-onboarding-sign-in.tsx'
 import type { RenderOnboardingWelcomeArt } from './wasdengine-onboarding-welcome-art.tsx'
 
 /** Render state with pending choices previewed over durable Host progress. */
@@ -40,8 +39,11 @@ export interface DesktopOnboardingProps {
    * another agent, which then leads to the setup of another agent; absent, the welcome leads to the purpose.
    */
   renderWorkflow?: ((owner: OnboardingWorkflowOwner) => ReactNode) | undefined
-  /** WASD Engine: render the sign-in, the step after the choices while the user is signed out; signing in ends the introduction. */
-  renderSignIn?: ((owner: OnboardingSignInOwner) => ReactNode) | undefined
+  /**
+   * WASD Engine: render the sign-in, the step after the choices while the user is signed out; it has no way back, and
+   * signing in ends the introduction.
+   */
+  renderSignIn?: (() => ReactNode) | undefined
   /** WASD Engine: render another plugin's welcome art, or the still picture while none draws it; absent, the still picture shows. */
   renderWelcomeArt?: RenderOnboardingWelcomeArt | undefined
   update(this: void, change: OnboardingChange): Promise<boolean>

@@ -1,14 +1,21 @@
 /**
- * The game projects that the main column lists while the user builds games through another agent: the slot that holds
- * each project's actions, which other plugins fill, such as Playtest, Create devlog, and Export / Share, and the order
- * of the projects, most recently active first.
+ * The game projects that the main column lists while the user builds games through another agent: the slots that other
+ * plugins fill for each project's tile, its picture (the devlog's latest clip), its Play button (Playtest), and its
+ * actions beside the title (Export / Share and Create devlog), and the order of the projects, most recently active
+ * first.
  */
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
-/** Key of the list of a game project's actions in the projects view. */
+/** Key of the list of a game project's actions beside its title in the projects view. */
 export const PROJECT_ACTIONS_SLOT = 'game-mcp.projects.actions'
+
+/** Key of the picture that fills a game project's tile in the projects view. */
+export const PROJECT_COVER_SLOT = 'game-mcp.projects.cover'
+
+/** Key of the button in the middle of a game project's tile in the projects view. */
+export const PROJECT_PLAY_SLOT = 'game-mcp.projects.play'
 
 /** The game project whose actions the slot holds. */
 export interface AgentProjectOwner {
@@ -24,9 +31,16 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
     /**
      * The actions of one game project in the projects view that the main column shows while the user builds games
-     * through another agent, in `order`; declared while that view is.
+     * through another agent, in `order` beside the project's title; declared while that view is.
      */
     'game-mcp.projects.actions': { kind: 'list'; scope: 'root'; owner: AgentProjectOwner }
+    /**
+     * The picture that fills one game project's square tile in the projects view, over the view's placeholder, which
+     * shows wherever the picture leaves the tile empty; declared while that view is.
+     */
+    'game-mcp.projects.cover': { kind: 'single'; scope: 'root'; owner: AgentProjectOwner }
+    /** The button in the middle of one game project's tile in the projects view; declared while that view is. */
+    'game-mcp.projects.play': { kind: 'single'; scope: 'root'; owner: AgentProjectOwner }
   }
 }
 
@@ -60,4 +74,13 @@ export function projectRows(workspaces: readonly WorkspaceView[], sessions: Sess
     }
   })
   return rows.sort((a, b) => b.activeAt - a.activeAt)
+}
+
+/**
+ * A project's letter on its tile's placeholder and in the sidebar's game list: the first character of its title.
+ * @param title - the project's title.
+ * @returns its first character, uppercased, or an empty string for an empty title.
+ */
+export function initial(title: string): string {
+  return Array.from(title.trim())[0]?.toLocaleUpperCase() ?? ''
 }

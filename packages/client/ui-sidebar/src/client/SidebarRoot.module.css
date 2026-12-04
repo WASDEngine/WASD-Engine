@@ -890,10 +890,12 @@
   width: 100%;
 }
 
+/* 32px rows 10px apart put their labels 42px apart, as far as the last one's from the 44px account row below, which
+   starts 4px down. */
 .footerActions {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 10px;
 }
 
 .collapsed .footArea {

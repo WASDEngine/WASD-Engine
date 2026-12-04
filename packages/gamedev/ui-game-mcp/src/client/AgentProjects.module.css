@@ -8,23 +8,11 @@
   color: var(--dsw-alias-label-primary);
 }
 
-/* The title sits in the window's top strip like the conversation header: at least the frame's top clearance tall, and
-   clear of the window chrome that the frame publishes while macOS hides the collapsed sidebar (ui-layout AppFrame). */
+/* The window's top strip, empty and draggable like the conversation header's: at least the frame's top clearance tall,
+   and clear of the window chrome that the frame publishes while macOS hides the collapsed sidebar (ui-layout AppFrame). */
 .toolbar {
   flex: none;
-  display: flex;
-  align-items: center;
-  min-height: max(44px, var(--dsh-frame-top-clearance, 0px));
-  padding: 0 16px 0 max(16px, var(--dsh-frame-leading-clearance, 0px));
-  box-sizing: border-box;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
-}
-
-.title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 20px;
+  min-height: max(28px, var(--dsh-frame-top-clearance, 0px));
 }
 
 .body {
@@ -33,58 +21,107 @@
   overflow-y: auto;
 }
 
+/* The heading and the tiles, aligned to the column's left edge. */
 .column {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  align-items: stretch;
+  gap: 24px;
   box-sizing: border-box;
-  max-width: 880px;
-  margin: 0 auto;
-  padding: 28px 24px 48px;
+  padding: 8px 32px 48px;
 }
 
-.intro {
+.title {
   margin: 0;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 36px;
+  letter-spacing: -0.01em;
 }
 
 .projects {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 280px));
+  justify-content: start;
+  gap: 28px 20px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* In a narrow main column, such as beside a Game tab, the actions wrap below the project's name instead of hiding it. */
+/* A tile, then the title and folder, then the labeled actions. */
 .project {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 12px;
+  flex-direction: column;
+  gap: 10px;
   min-width: 0;
-  padding: 12px 14px;
+}
+
+/* The square picture: the placeholder, the cover over it, and the Play button over both. */
+.tile {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 1;
   border: 1px solid var(--dsw-alias-settings-card-stroke);
   border-radius: 12px;
   background: var(--dsw-alias-settings-card-fill);
 }
 
 /* The project whose Session the window shows, and so whose Game tab the right column shows. */
-.project[data-current] {
+.project[data-current] .tile {
   border-color: var(--dsw-alias-state-business-primary);
+  box-shadow: 0 0 0 1px var(--dsw-alias-state-business-primary);
 }
 
-.projectIcon {
-  flex: none;
-  color: var(--dsw-alias-label-tertiary);
+/* Shows wherever the cover leaves the tile empty: while the devlog has no clip, or until the clip loads. The letter
+   sits in the bottom-left corner, clear of the Play pill in the middle. */
+.placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  padding: 0 0 14px 18px;
+  background:
+    radial-gradient(circle at 30% 20%, rgb(142 99 255 / 28%), transparent 60%),
+    radial-gradient(circle at 80% 90%, rgb(64 156 255 / 22%), transparent 55%),
+    linear-gradient(160deg, #1d1b2e, #121219);
+  color: rgb(255 255 255 / 22%);
+  font-size: 72px;
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+
+.cover {
+  position: absolute;
+  inset: 0;
+}
+
+/* The cover's own empty element leaves the placeholder visible. */
+.cover:empty {
+  display: none;
+}
+
+.play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  pointer-events: none;
+}
+
+/* Only the button and its message take the pointer, so the tile's empty space stays inert. */
+.play > * {
+  pointer-events: auto;
 }
 
 .projectText {
   display: flex;
-  flex: 1 1 160px;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
@@ -92,9 +129,9 @@
 
 .projectTitle {
   overflow: hidden;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 20px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -113,12 +150,13 @@
 
 .actions {
   display: flex;
-  flex: 0 1 auto;
   flex-wrap: wrap;
-  margin-left: auto;
   align-items: center;
-  justify-content: flex-end;
   gap: 8px;
+}
+
+.actions:empty {
+  display: none;
 }
 
 /* No project yet: what to do, the agents' logos, and the setup prompt. */
@@ -127,7 +165,9 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 14px;
+  max-width: 720px;
   padding: 24px;
+  box-sizing: border-box;
   border: 1px dashed var(--dsw-alias-border-l3);
   border-radius: 14px;
 }
@@ -142,57 +182,6 @@
 .emptyHint {
   margin: 0;
   color: var(--dsw-alias-label-secondary);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-.setup {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.setupHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.setupToggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  .setupToggle:hover {
-    color: var(--dsw-alias-label-primary);
-  }
-}
-
-.setupToggle:focus-visible {
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: 2px;
-}
-
-.setupBody {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.setupHint {
-  margin: 0;
-  color: var(--dsw-alias-label-tertiary);
   font-size: 13px;
   line-height: 20px;
 }

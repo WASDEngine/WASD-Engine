@@ -104,6 +104,12 @@ declare module '@deepseek-ai/cordis' {
      * @mode emit
      */
     'workspace/archive-followup-settled'(sessionId: SessionId): void
+    /**
+     * WASD Engine: open the Create game project dialog while the Host serves game projects, as the sidebar's add
+     * button does.
+     * @mode emit
+     */
+    'workspace/game-project-request'(): void
   }
 }
 

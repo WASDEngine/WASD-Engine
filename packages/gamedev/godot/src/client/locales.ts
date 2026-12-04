@@ -70,8 +70,8 @@ export const en = {
   'card.preview': 'Screenshot preview',
   'card.close': 'Close',
   'card.inspect': 'Inspect',
-  'playtest.action': 'Playtest',
-  'playtest.label': 'Playtest {title}',
+  'playtest.action': 'Play',
+  'playtest.label': 'Play {title}',
 } satisfies Record<string, string>
 
 /** Keys of the `godot` locale namespace. */
@@ -150,8 +150,8 @@ export const zh = {
   'card.preview': '截图预览',
   'card.close': '关闭',
   'card.inspect': '查看详情',
-  'playtest.action': '试玩',
-  'playtest.label': '试玩 {title}',
+  'playtest.action': '开始游戏',
+  'playtest.label': '开始游戏：{title}',
 } satisfies Record<GodotUiKey, string>
 
 /** Japanese copy. */
@@ -220,8 +220,8 @@ export const ja = {
   'card.preview': 'スクリーンショットのプレビュー',
   'card.close': '閉じる',
   'card.inspect': '詳細を表示',
-  'playtest.action': 'テストプレイ',
-  'playtest.label': '{title} をテストプレイ',
+  'playtest.action': 'プレイ',
+  'playtest.label': '{title} をプレイ',
 } satisfies Record<GodotUiKey, string>
 
 /** Spanish copy. */
@@ -290,8 +290,8 @@ export const es = {
   'card.preview': 'Vista previa de la captura',
   'card.close': 'Cerrar',
   'card.inspect': 'Inspeccionar',
-  'playtest.action': 'Probar',
-  'playtest.label': 'Probar {title}',
+  'playtest.action': 'Jugar',
+  'playtest.label': 'Jugar a {title}',
 } satisfies Record<GodotUiKey, string>
 
 /** French copy. */
@@ -360,8 +360,8 @@ export const fr = {
   'card.preview': 'Aperçu de la capture',
   'card.close': 'Fermer',
   'card.inspect': 'Inspecter',
-  'playtest.action': 'Tester',
-  'playtest.label': 'Tester {title}',
+  'playtest.action': 'Jouer',
+  'playtest.label': 'Jouer à {title}',
 } satisfies Record<GodotUiKey, string>
 
 /** German copy. */
@@ -430,8 +430,8 @@ export const de = {
   'card.preview': 'Screenshot-Vorschau',
   'card.close': 'Schließen',
   'card.inspect': 'Untersuchen',
-  'playtest.action': 'Testen',
-  'playtest.label': '{title} testen',
+  'playtest.action': 'Spielen',
+  'playtest.label': '{title} spielen',
 } satisfies Record<GodotUiKey, string>
 
 /** Russian copy. */
@@ -500,8 +500,8 @@ export const ru = {
   'card.preview': 'Просмотр снимка',
   'card.close': 'Закрыть',
   'card.inspect': 'Подробнее',
-  'playtest.action': 'Протестировать',
-  'playtest.label': 'Протестировать {title}',
+  'playtest.action': 'Играть',
+  'playtest.label': 'Играть в {title}',
 } satisfies Record<GodotUiKey, string>
 
 /** Brazilian Portuguese copy. */
@@ -570,6 +570,6 @@ export const pt = {
   'card.preview': 'Pré-visualização da captura',
   'card.close': 'Fechar',
   'card.inspect': 'Inspecionar',
-  'playtest.action': 'Testar',
-  'playtest.label': 'Testar {title}',
+  'playtest.action': 'Jogar',
+  'playtest.label': 'Jogar {title}',
 } satisfies Record<GodotUiKey, string>
