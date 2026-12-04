@@ -4,8 +4,9 @@
  * what WASD Engine improves in each part of a game and the add-ons and tools that do it. While the slot has an occupant,
  * the welcome's Start leads to the pages; without one, it leads to the choices. The occupant draws each page inside the
  * introduction's page: its heading, which takes {@link OnboardingAreasOwner.heading} so the introduction can focus it,
- * its content, and the action that turns to the next page and, on the last one, calls {@link OnboardingAreasOwner.next}.
- * The introduction keeps the page's number, so that its Back button under the page turns back one page and, on the
+ * its content, and the action that turns to the next page and, on the last one, calls {@link OnboardingAreasOwner.next},
+ * in the row of {@link OnboardingAreasClassNames.forward} while the introduction gives one. The introduction keeps the
+ * page's number, so that its Back button under the page turns back one page and, on the
  * first, goes back to the welcome, and Back from the choices shows the last page again.
  */
 import type { RefObject } from 'react'
@@ -21,6 +22,11 @@ export interface OnboardingAreasClassNames {
   readonly subtitle: string
   /** The page's action button. */
   readonly action: string
+  /**
+   * The row under the page that holds each step's action at its right, opposite Back, given while the introduction
+   * offers no Skip; the page shows its action in it. Absent, the footer offers Skip at the right.
+   */
+  readonly forward?: string | undefined
 }
 
 /** What the introduction passes to its pages on each part of a game. */

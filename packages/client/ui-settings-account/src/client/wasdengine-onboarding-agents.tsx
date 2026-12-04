@@ -6,12 +6,14 @@
  * agent, its With another agent card shows the logos' occupant in place of its icon, and the second choice leads to the
  * setup; without one, the introduction asks nothing about it and continues with the purpose. The occupant draws the
  * whole page inside the introduction's page: its heading, which takes {@link OnboardingAgentsOwner.heading} so the
- * introduction can focus it, its content, and the action that calls {@link OnboardingAgentsOwner.next}. The
+ * introduction can focus it, its content, and, given {@link OnboardingAgentsOwner.next}, the action that calls it. The
  * introduction keeps its Back button under the page. A signed-out user then signs in ({@link OnboardingSignInStep}),
  * so signing in comes last. {@link WasdengineDesktopOnboardingEntry},
  * the `desktop-onboarding` overlay entry that declares both slots, the welcome step's art
  * (wasdengine-onboarding-welcome-art.tsx), and the pages on each part of a game (wasdengine-onboarding-areas.ts), hands
- * upstream's entry the renderers of these steps, of the pages, and of the art.
+ * upstream's entry the renderers of these steps, of the pages, and of the art, and `forwardInNavigation`: the
+ * introduction offers no Skip and shows each step's action, the setup's Continue and the pages' included, at the right
+ * of the row under the page, opposite Back, so the user goes through every step.
  */
 import type { RefObject } from 'react'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -51,8 +53,11 @@ export interface OnboardingAgentsOwner {
   readonly headingId: string
   /** Whether the introduction is saving or changing steps; the step's action waits until it is not. */
   readonly busy: boolean
-  /** Finish the introduction and reveal the app. */
-  readonly next: () => void
+  /**
+   * Finish the introduction and reveal the app; absent, the step shows no action, and the introduction shows Continue
+   * under the page.
+   */
+  readonly next?: (() => void) | undefined
   /** The introduction's classes. */
   readonly classNames: OnboardingAgentsClassNames
 }
@@ -89,7 +94,8 @@ export interface WasdengineDesktopOnboardingInjected extends DesktopOnboardingIn
  * own or with another agent ({@link OnboardingWorkflowStep}), and leads the second choice to the occupant; a signed-out
  * user signs in after the last choice ({@link OnboardingSignInStep}). Its welcome step shows the occupant of
  * `settings.account.onboarding.welcome-art` in place of the still picture, and leads to the occupant of
- * `settings.account.onboarding.areas` while a plugin occupies it.
+ * `settings.account.onboarding.areas` while a plugin occupies it. It offers no Skip: each step's action shows at the
+ * right of the row under the page.
  * @param props - upstream's entry's props, the slots' presence and renderer, and the account's sign-in actions.
  * @returns upstream's entry.
  */
@@ -110,5 +116,5 @@ export function WasdengineDesktopOnboardingEntry({ agentsStep, agentLogos, areas
     colorScheme={colorScheme} start={start} cancel={cancel} showLogin={showLogin} t={props.t} />
   const renderWelcomeArt: RenderOnboardingWelcomeArt = (owner, still) => renderSlot(WELCOME_ART_SLOT, owner, { fallback: still })
   return <DesktopOnboardingEntry {...props} renderAgents={renderAgents} renderAreas={renderAreas} renderWorkflow={renderWorkflow}
-    renderSignIn={renderSignIn} renderWelcomeArt={renderWelcomeArt} />
+    renderSignIn={renderSignIn} renderWelcomeArt={renderWelcomeArt} forwardInNavigation />
 }

@@ -3,7 +3,8 @@
  * WASDEngine fork spec for the Create game project dialog: it opens only on request, such as
  * the `workspace/game-project-request` event, titled for the first game project while the
  * Host's first use waits for one, replaces Add workspace while the Host serves game projects,
- * creates, adopts, and opens a project, and offers worktrees while the forge bundle is off.
+ * creates, adopts, and opens a project, and offers worktrees while the forge bundle is off,
+ * unless the user builds games with another agent.
  */
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -63,7 +64,7 @@ interface DialogOptions {
 
 function dialog(options: DialogOptions = {}) {
   const state = createSnapshotStore<GameProjectState>({
-    host: { status: 'on', directory: DOCUMENTS, required: true }, requested: true, worktrees: 'unavailable',
+    host: { status: 'on', directory: DOCUMENTS, required: true }, requested: true, worktrees: 'unavailable', otherAgent: false,
     ...options.state,
   })
   const shortcuts = createWorkspaceShortcutControls()
@@ -192,6 +193,19 @@ describe('Create game project dialog', () => {
     expect(unchecked.createGameProject).toHaveBeenLastCalledWith('Space Frogs', DOCUMENTS, false)
   })
 
+  it('offers no worktrees while the user builds games with another agent, and turns none on', () => {
+    const { state, createGameProject } = dialog({ state: { worktrees: 'offer', otherAgent: true } })
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    // Choosing WASD Engine on its own in Settings offers the option again, checked.
+    act(() => { state.set({ ...state.getSnapshot(), otherAgent: false }) })
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Keep parallel sessions apart with Git worktrees' }).checked).toBe(true)
+    act(() => { state.set({ ...state.getSnapshot(), otherAgent: true }) })
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    fireEvent.change(nameField(), { target: { value: 'Space Frogs' } })
+    fireEvent.click(createButton())
+    expect(createGameProject).toHaveBeenLastCalledWith('Space Frogs', DOCUMENTS, false)
+  })
+
   it('opens an existing folder through the sidebar flow, offered only while a flow is composed', () => {
     const { openExistingFolder } = dialog()
     fireEvent.click(screen.getByRole('button', { name: 'Open existing folder…' }))
@@ -309,6 +323,28 @@ describe('game project registration', () => {
     expect(face().hooks.gameProjects.getSnapshot().requested).toBe(false)
     ctx.emit('workspace/game-project-request')
     expect(face().hooks.gameProjects.getSnapshot().requested).toBe(true)
+  })
+
+  it('reads whether the user builds games with another agent', async () => {
+    const { ctx, face } = await bench()
+    const otherAgent = (): boolean => face().hooks.gameProjects.getSnapshot().otherAgent
+    expect(otherAgent()).toBe(false)
+    const form = createSnapshotStore<{
+      status: 'loading' | 'ready' | 'unavailable'
+      writable: boolean
+      value: { step?: string; workflow?: string | null } | undefined
+    }>({ status: 'loading', writable: false, value: undefined })
+    const get = vi.fn(() => form)
+    ctx.provide('configForms', { get })
+    await settle()
+    expect(get).toHaveBeenCalledExactlyOnceWith('ui-settings-account')
+    expect(otherAgent()).toBe(false)
+    form.set({ status: 'ready', writable: true, value: { step: 'agents', workflow: 'agent' } })
+    expect(otherAgent()).toBe(true)
+    form.set({ status: 'ready', writable: true, value: { step: 'done', workflow: 'standalone' } })
+    expect(otherAgent()).toBe(false)
+    form.set({ status: 'ready', writable: true, value: { step: 'done', workflow: null } })
+    expect(otherAgent()).toBe(false)
   })
 
   it('hands Open existing folder to the sidebar flow', async () => {

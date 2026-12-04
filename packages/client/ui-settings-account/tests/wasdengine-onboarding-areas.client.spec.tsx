@@ -4,8 +4,9 @@
  * lists the fork changes): while another plugin occupies `settings.account.onboarding.areas`, the welcome's Start leads
  * to its pages, which get the introduction's heading, classes, page number, and a way on to the choices. The
  * introduction's Back turns the pages back one page and, on the first, goes back to the welcome; Back from the first
- * choice shows the last page again. Without an occupant the welcome leads to the choices, and a saved pages step without
- * its renderer moves on to them.
+ * choice shows the last page again. With `forwardInNavigation` the pages also get the row that holds each step's action,
+ * and the footer offers no Skip. Without an occupant the welcome leads to the choices, and a saved pages step without its
+ * renderer moves on to them.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useEffect, useState } from 'react'
@@ -21,6 +22,7 @@ import { WasdengineDesktopOnboardingEntry } from '../src/client/wasdengine-onboa
 import { AREAS_STEP_SLOT, type OnboardingAreasOwner } from '../src/client/wasdengine-onboarding-areas.ts'
 import { OnboardingWorkflowStep } from '../src/client/wasdengine-onboarding-workflow.tsx'
 import { withWasdengineMessages } from '../src/client/wasdengine-copy.ts'
+import fork from '../src/client/wasdengine-onboarding.module.css'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
@@ -51,8 +53,10 @@ function Pages(owner: OnboardingAreasOwner) {
 /** The page the introduction shows, or the step without one. */
 const shownPage = (): string | null => document.querySelector('[data-areas-page]')?.getAttribute('data-areas-page') ?? null
 
-/** The introduction at a saved step, with or without the pages' renderer and the workflow step. */
-function mount(step: DesktopOnboardingState['progress']['step'], options: { areas: boolean; workflow: boolean }) {
+/** The introduction at a saved step, with or without the pages' renderer, the workflow step, and `forwardInNavigation`. */
+function mount(
+  step: DesktopOnboardingState['progress']['step'], options: { areas: boolean; workflow: boolean; forwardInNavigation?: boolean },
+) {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   const update = vi.fn(async (_change: Parameters<DesktopOnboardingProps['update']>[0]) => true)
   const owners: OnboardingAreasOwner[] = []
@@ -64,7 +68,7 @@ function mount(step: DesktopOnboardingState['progress']['step'], options: { area
     const [state, setState] = useState(stateAt(step))
     return <DesktopOnboarding locale="en" colorScheme="light" reducedMotion={false} state={state} t={key => copy[key]}
       complete={async () => true} retry={async () => true}
-      renderAreas={options.areas ? renderAreas : undefined}
+      renderAreas={options.areas ? renderAreas : undefined} forwardInNavigation={options.forwardInNavigation}
       renderWorkflow={options.workflow ? owner => <OnboardingWorkflowStep {...owner} t={key => copy[key]} /> : undefined}
       update={async (change) => {
         const saved = await update(change)
@@ -92,6 +96,7 @@ it('leads the welcome to the pages, which get the introduction\'s heading and cl
     classNames: { copy: css.copy, subtitle: css.subtitle, action: css.action },
   })
   expect(document.querySelector('[data-desktop-onboarding="areas"]')?.getAttribute('aria-labelledby')).toBe('desktop-onboarding-title')
+  expect(operations.owners.at(-1)?.classNames.forward).toBeUndefined()
   expect(screen.getByRole('button', { name: en.onboardingSkip })).not.toBeNull()
   // Turning the pages saves nothing: the introduction keeps the page while it shows.
   await click('Next part')
@@ -129,6 +134,17 @@ it('leads the last page to the purpose without the workflow step, and Back from 
   await click(en.onboardingBack)
   expect(operations.update).toHaveBeenLastCalledWith({ step: 'areas' })
   expect(shownPage()).toBe(String(PAGES - 1))
+})
+
+it('hands the pages the row of each step\'s action and offers no Skip with forwardInNavigation', async () => {
+  const operations = mount('areas', { areas: true, workflow: true, forwardInNavigation: true })
+  expect(operations.owners.at(-1)?.classNames.forward).toBe(fork.forward)
+  expect(screen.getByRole('button', { name: en.onboardingBack })).not.toBeNull()
+  expect(screen.queryByRole('button', { name: en.onboardingSkip })).toBeNull()
+  // The pages show their own action in that row; the introduction adds none for them.
+  expect(document.getElementsByClassName(fork.forward as string)).toHaveLength(0)
+  for (let page = 0; page < PAGES; page++) await click('Next part')
+  expect(operations.update).toHaveBeenLastCalledWith({ step: 'workflow' })
 })
 
 it('leads the welcome to the choices without the pages, and Back from them to the welcome', async () => {

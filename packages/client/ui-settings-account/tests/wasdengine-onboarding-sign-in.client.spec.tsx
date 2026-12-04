@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 /**
- * WASD Engine's sign-in as the second-to-last step of the Desktop introduction (fork-owned drift spec;
+ * WASD Engine's sign-in as the last step of the Desktop introduction (fork-owned drift spec;
  * `wasdengine/FORK.md` lists the fork changes): a signed-out user makes the choices first, and the last choice, the
- * setup of another agent, and a confirmed Skip lead to the sign-in step, which draws the account's sign-in dialog over
- * the introduction without its Back and Skip footer. The dialog is a required sign-in, with no close button, and
- * Escape and a click outside do not leave it; signing in ends the introduction with the outcome chosen before it, and a
- * signed-in user's last choice or Skip ends it at once. The account menu's and Get started's sign-in dialogs wait while the introduction
- * covers the window, and the workflow step's With another agent card shows the agents' logos in place of its icon.
+ * setup of another agent, and a confirmed Skip, which the introduction offers without `forwardInNavigation`, lead to
+ * the sign-in step, which draws the account's sign-in dialog over the introduction without its Back and Skip footer.
+ * The dialog is a required sign-in, with no close button, and Escape and a click outside do not leave it; signing in
+ * ends the introduction with the outcome chosen before it, and a signed-in user's last choice or Skip ends it at once.
+ * The account menu's and Get started's sign-in dialogs wait while the introduction covers the window, the workflow
+ * step's With another agent card shows the agents' logos in place of its icon, and WASD Engine's entry offers no Skip.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
@@ -207,7 +208,7 @@ it('shows the agents\' logos on the With another agent card in place of its icon
   expect(cards()[1]?.querySelector('svg')).not.toBeNull()
 })
 
-it('hands the introduction the logos\' occupant and the account\'s sign-in dialog', async () => {
+it('hands the introduction the logos\' occupant, the account\'s sign-in dialog, and no Skip', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   let state: DesktopOnboardingState = { status: 'ready', visible: true, error: null, creditFunded: false, progress: progressAt('workflow') }
   const renderSlot = vi.fn((key: string) => key === AGENT_LOGOS_SLOT ? <span data-agent-logos /> : null)
@@ -221,6 +222,8 @@ it('hands the introduction the logos\' occupant and the account\'s sign-in dialo
   const view = render(element())
   expect(renderSlot).toHaveBeenCalledWith(AGENT_LOGOS_SLOT, {})
   expect(screen.getAllByRole('radio')[1]?.querySelector('[data-agent-logos]')).not.toBeNull()
+  expect(screen.getByRole('button', { name: copy.onboardingBack })).not.toBeNull()
+  expect(screen.queryByRole('button', { name: copy.onboardingSkip })).toBeNull()
   state = { ...state, progress: progressAt('signin') }
   view.rerender(element())
   expect(screen.getByRole('dialog')).toBeTruthy()

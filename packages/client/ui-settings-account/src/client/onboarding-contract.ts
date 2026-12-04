@@ -52,6 +52,12 @@ export interface DesktopOnboardingProps {
   renderSignIn?: (() => ReactNode) | undefined
   /** WASD Engine: render another plugin's welcome art, or the still picture while none draws it; absent, the still picture shows. */
   renderWelcomeArt?: RenderOnboardingWelcomeArt | undefined
+  /**
+   * WASD Engine: show no Skip, and show each step's action, such as Continue, at the right of the row under the page,
+   * opposite Back, so the user goes through every step; absent, the row offers Skip and each step shows its own action
+   * under its content.
+   */
+  forwardInNavigation?: boolean | undefined
   update(this: void, change: OnboardingChange): Promise<boolean>
   complete(this: void, reason: 'completed' | 'skipped'): Promise<boolean>
   retry(this: void): Promise<boolean>

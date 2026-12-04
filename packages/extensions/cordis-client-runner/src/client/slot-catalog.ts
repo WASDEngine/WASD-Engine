@@ -4787,7 +4787,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'settings.account.onboarding.agent-logos\', () => ctx.slots.register(\n      { name: \'settings.account.onboarding.agent-logos\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-settings-account/src/client/wasdengine-onboarding-agents.tsx:68',
+    source: 'packages/client/ui-settings-account/src/client/wasdengine-onboarding-agents.tsx:73',
   },
   {
     key: 'settings.account.onboarding.agents',
@@ -4797,7 +4797,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     doc: 'The Desktop introduction\'s setup of another agent; without an occupant the introduction offers no other agent.',
     registerOptions: [],
     ownerProps: [
-      '/** What the introduction passes to its setup of another agent. */\nexport interface OnboardingAgentsOwner {\n  /** The heading\'s ref; the introduction focuses the heading when the step appears. */\n  readonly heading: RefObject<HTMLHeadingElement | null>\n  /** The heading\'s id, which names the introduction\'s page. */\n  readonly headingId: string\n  /** Whether the introduction is saving or changing steps; the step\'s action waits until it is not. */\n  readonly busy: boolean\n  /** Finish the introduction and reveal the app. */\n  readonly next: () => void\n  /** The introduction\'s classes. */\n  readonly classNames: OnboardingAgentsClassNames\n}',
+      '/** What the introduction passes to its setup of another agent. */\nexport interface OnboardingAgentsOwner {\n  /** The heading\'s ref; the introduction focuses the heading when the step appears. */\n  readonly heading: RefObject<HTMLHeadingElement | null>\n  /** The heading\'s id, which names the introduction\'s page. */\n  readonly headingId: string\n  /** Whether the introduction is saving or changing steps; the step\'s action waits until it is not. */\n  readonly busy: boolean\n  /**\n   * Finish the introduction and reveal the app; absent, the step shows no action, and the introduction shows Continue\n   * under the page.\n   */\n  readonly next?: (() => void) | undefined\n  /** The introduction\'s classes. */\n  readonly classNames: OnboardingAgentsClassNames\n}',
     ],
     ownerPropsReferences: [
       'OnboardingAgentsClassNames',
@@ -4828,7 +4828,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'settings.account.onboarding.agents\', () => ctx.slots.register(\n      { name: \'settings.account.onboarding.agents\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-settings-account/src/client/wasdengine-onboarding-agents.tsx:63',
+    source: 'packages/client/ui-settings-account/src/client/wasdengine-onboarding-agents.tsx:68',
   },
   {
     key: 'settings.account.onboarding.areas',
@@ -4869,7 +4869,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'settings.account.onboarding.areas\', () => ctx.slots.register(\n      { name: \'settings.account.onboarding.areas\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-settings-account/src/client/wasdengine-onboarding-areas.ts:50',
+    source: 'packages/client/ui-settings-account/src/client/wasdengine-onboarding-areas.ts:56',
   },
   {
     key: 'settings.account.onboarding.welcome-art',

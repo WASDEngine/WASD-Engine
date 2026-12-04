@@ -43,6 +43,31 @@
 }
 
 /*
+ * The row of the step's action that DesktopOnboarding shows with `forwardInNavigation`: the box of the upstream sheet's
+ * `.navigation`, the row under the page, at Back's 32-pixel height, with the action at its right, where Skip was, and
+ * centered on Back's line. Clicks pass through the row to Back, which it covers.
+ */
+.forward {
+  pointer-events: none;
+  position: absolute;
+  bottom: clamp(24px, 7.61vh, 70px);
+  left: 50%;
+  width: min(calc(100% - 2 * var(--page-padding)), 1200px);
+  height: 32px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.forward > button {
+  pointer-events: auto;
+  min-width: 160px;
+}
+
+.forward > button[aria-disabled='true'] { cursor: wait; }
+
+/*
  * The box of the welcome step's art that another plugin draws (wasdengine-onboarding-welcome-art.tsx): the page from 40
  * pixels left of the copy column's right edge, where the column's text stays above it, to the page's right edge, and
  * from under the strip that drags the window to the page's bottom edge.

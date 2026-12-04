@@ -2,8 +2,9 @@
  * The Desktop introduction's pages on each part of a game, after its welcome (`settings.account.onboarding.areas` of
  * `ui-settings-account`): a page for each part of areas.ts, in their order, with the part's name as the page's heading,
  * its pitch, its frame, and the add-ons or tools that do its work. Continue turns to the next page and, on the last one,
- * leaves the pages; the introduction's Back turns back. The page the introduction shows comes from the introduction, so
- * coming back from its next step shows the last page again.
+ * leaves the pages; it shows in the introduction's `forward` row, at the right opposite Back, while the introduction
+ * gives that row, and in the middle of the row under the page otherwise. The introduction's Back turns back. The page
+ * the introduction shows comes from the introduction, so coming back from its next step shows the last page again.
  */
 import { useEffect } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -70,7 +71,7 @@ export function OnboardingAreas({ heading, headingId, busy, page, setPage, next,
         </div>
       </div>
     </div>
-    <div className={css.action}>
+    <div className={classNames.forward ?? css.action}>
       <Button className={classNames.action} variant="primary" aria-disabled={busy} onClick={proceed}>{t('areas.continue')}</Button>
     </div>
   </>

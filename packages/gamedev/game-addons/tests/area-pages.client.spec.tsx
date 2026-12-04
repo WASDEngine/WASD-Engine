@@ -153,6 +153,20 @@ it('shows only the frame of the page it turns to', async () => {
   }
 })
 
+it('shows Continue in the introduction\'s forward row while the introduction gives one, and in its own row otherwise', () => {
+  const useCatalog = bindSnapshotSelector(createAreaCatalog(() => Promise.resolve<GameAddonsCatalogView | undefined>(catalogView())))
+  const classNames = { copy: 'intro-copy', subtitle: 'intro-subtitle', action: 'intro-action' }
+  const page = (forward: string | undefined) => <OnboardingAreas {...({} as OnboardingAreasProps)} heading={createRef<HTMLHeadingElement>()}
+    headingId="intro-title" busy={false} page={0} setPage={() => {}} next={() => {}} classNames={{ ...classNames, forward }}
+    useCatalog={useCatalog} t={t} />
+  const view = render(page('intro-forward'))
+  const row = (): string | undefined => screen.getByRole('button', { name: en['areas.continue'] }).parentElement?.className
+  expect(row()).toBe('intro-forward')
+  view.rerender(page(undefined))
+  expect(row()).not.toBe('intro-forward')
+  expect(row()).toBeTruthy()
+})
+
 it('shows the last page for a page past the last and sets the page to it, and waits while the introduction is busy', () => {
   const back = pages({ page: Number.POSITIVE_INFINITY })
   expect(heading().textContent).toBe(en['areas.audio.title'])
