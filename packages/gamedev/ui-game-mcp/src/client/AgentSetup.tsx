@@ -164,9 +164,9 @@ export function PromptBox({ snapshot, copyText, t }: {
 }
 
 /**
- * The Desktop introduction's step after its With another agent choice: the heading, the agents' logos, the prompt, and
- * Continue, which goes on whether or not an agent connected, to the sign-in of a signed-out user or out of the
- * introduction.
+ * The Desktop introduction's step after its With another agent choice: the heading, the agents' logos, the prompt, and,
+ * given the introduction's `next`, Continue, which goes on whether or not an agent connected, to the sign-in of a
+ * signed-out user or out of the introduction. Without `next`, the introduction shows that Continue under the page.
  * @param props - the introduction's heading, state, finish action, and classes, the followed server, and copy.
  * @returns the step's page.
  */
@@ -181,11 +181,11 @@ export function AgentSetupStep({ heading, headingId, busy, next, classNames, use
       <AgentLogos label={t('logos.label')} />
       <PromptBox snapshot={snapshot} copyText={copyText} t={t} />
     </div>
-    <div className={classNames.primaryAction}>
+    {next !== undefined && <div className={classNames.primaryAction}>
       <Button className={classNames.action} variant="primary" aria-disabled={busy} onClick={() => { if (!busy) next() }}>
         {t('continue')}
       </Button>
-    </div>
+    </div>}
   </div>
 }
 

@@ -20,7 +20,8 @@ export function OnboardingProcessStep({ t, heading, busy, process, onSelect, onC
   busy: boolean
   process: OnboardingProcess | null
   onSelect: (value: OnboardingProcess) => void
-  onComplete: () => void
+  /** WASD Engine: absent, the step shows no Enter button, which the introduction then shows under the page. */
+  onComplete?: (() => void) | undefined
 }) {
   const onKeyDown = (event: KeyboardEvent, value: OnboardingProcess) => {
     if (busy) return
@@ -50,6 +51,6 @@ export function OnboardingProcessStep({ t, heading, busy, process, onSelect, onC
         <span className={css.cardDescription}>{t(option.descriptionKey)}</span>
       </button>)}
     </div>
-    <div className={css.primaryAction}>{process !== null && <Button className={css.action} variant="primary" aria-disabled={busy} onClick={() => { if (!busy) onComplete() }}>{t('onboardingEnter')}</Button>}</div>
+    {onComplete !== undefined && <div className={css.primaryAction}>{process !== null && <Button className={css.action} variant="primary" aria-disabled={busy} onClick={() => { if (!busy) onComplete() }}>{t('onboardingEnter')}</Button>}</div>}
   </div>
 }

@@ -25,8 +25,8 @@ export interface OnboardingWorkflowOwner {
   readonly workflow: OnboardingWorkflow | null
   /** Save a choice. @param value - the chosen workflow. */
   readonly onSelect: (value: OnboardingWorkflow) => void
-  /** Go on to the steps of the saved choice. */
-  readonly onContinue: () => void
+  /** Go on to the steps of the saved choice; absent, the step shows no Continue, which the introduction then shows under the page. */
+  readonly onContinue?: (() => void) | undefined
 }
 
 /** The choices in display order, with their copy and icons. */
@@ -41,7 +41,7 @@ const options: readonly {
 ]
 
 /**
- * The workflow step: two radio cards and Continue, shown once one is chosen.
+ * The workflow step: two radio cards and, with `onContinue`, Continue, shown once one is chosen.
  * @param props - the introduction's heading, state, and callbacks, the agents' logos, and the account namespace's copy.
  * @returns the step's page content.
  */
@@ -80,6 +80,6 @@ export function OnboardingWorkflowStep({ t, heading, busy, workflow, onSelect, o
         <span className={css.cardDescription}>{t(option.descriptionKey)}</span>
       </button>)}
     </div>
-    <div className={css.primaryAction}>{workflow !== null && <Button className={css.action} variant="primary" aria-disabled={busy} onClick={() => { if (!busy) onContinue() }}>{t('onboardingContinue')}</Button>}</div>
+    {onContinue !== undefined && <div className={css.primaryAction}>{workflow !== null && <Button className={css.action} variant="primary" aria-disabled={busy} onClick={() => { if (!busy) onContinue() }}>{t('onboardingContinue')}</Button>}</div>}
   </div>
 }

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /**
  * The setup for another agent: the Desktop introduction's step after its With another agent choice, with the
- * introduction's heading, classes, and Continue, and the Other agents section of Settings, which also changes how the
- * user builds games. Both show the agents' logos, the setup prompt with its copy button and selection fallback, and the
- * server's state; the With another agent card shows the logos in one decorative row.
+ * introduction's heading and classes, and Continue unless the introduction shows its own, and the Other agents section
+ * of Settings, which also changes how the user builds games. Both show the agents' logos, the setup prompt with its copy
+ * button and selection fallback, and the server's state; the With another agent card shows the logos in one decorative
+ * row.
  */
 import { createRef } from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
@@ -62,12 +63,12 @@ function section(
   return { store, onboardingStore, copy, setWorkflow }
 }
 
-function step(busy = false) {
+function step(busy = false, action = true) {
   const store = createSnapshotStore<ServerSnapshot>({ view: listening(), disconnected: false })
   const next = vi.fn<() => void>()
   const heading = createRef<HTMLHeadingElement>()
   const props: AgentSetupStepProps = {
-    ...({} as GlobalStandardProps), heading, headingId: 'desktop-onboarding-title', busy, next, classNames: CLASS_NAMES,
+    ...({} as GlobalStandardProps), heading, headingId: 'desktop-onboarding-title', busy, next: action ? next : undefined, classNames: CLASS_NAMES,
     useServer: bindSnapshotSelector(store), copyText: async () => true, t,
   }
   const view = render(<AgentSetupStep {...props} />)
@@ -211,6 +212,13 @@ describe('AgentSetupStep', () => {
     const { next } = step()
     fireEvent.click(screen.getByRole('button', { name: en.continue }))
     expect(next).toHaveBeenCalledOnce()
+  })
+
+  it('shows no Continue when the introduction shows its own', () => {
+    step(false, false)
+    expect(screen.getByRole('heading', { level: 1, name: en.title })).not.toBeNull()
+    expect(screen.queryByRole('button', { name: en.continue })).toBeNull()
+    expect(document.querySelector('.primary-action')).toBeNull()
   })
 
   it('waits while the introduction is busy', () => {

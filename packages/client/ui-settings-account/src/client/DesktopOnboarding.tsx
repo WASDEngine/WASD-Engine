@@ -33,7 +33,7 @@ const onboardingPages = {
  */
 export function DesktopOnboarding({
   state, account, openPlatformPage, renderAgents, renderWorkflow, renderSignIn, renderWelcomeArt, update, complete, retry, t, locale,
-  colorScheme, track, exiting = false, reducedMotion,
+  colorScheme, track, exiting = false, reducedMotion, forwardInNavigation = false,
 }: DesktopOnboardingProps) {
   const [dialog, setDialog] = useState<OnboardingConfirmationKind | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -134,6 +134,15 @@ export function DesktopOnboarding({
     if (progress.purpose === 'office') finish()
     else go('process')
   }
+  const purposeContinue = () => { click('next'); purposeNext() }
+  const processEnter = () => { click('next'); finish() }
+  // WASD Engine: with `forwardInNavigation`, the steps show no action of their own, and the row under the page shows the
+  // step's action at its right, in place of Skip, once the step has its choice.
+  const forward = !forwardInNavigation ? null
+    : step === 'workflow' && renderWorkflow !== undefined && progress.workflow !== null ? { label: t('onboardingContinue'), run: workflowNext }
+      : step === 'purpose' && progress.purpose !== null ? { label: t('onboardingContinue'), run: purposeContinue }
+        : step === 'process' && progress.process !== null ? { label: t('onboardingEnter'), run: processEnter }
+          : step === 'agents' && renderAgents !== undefined ? { label: t('onboardingContinue'), run: finish } : null
   return <>
     <OnboardingSurface exiting={exiting}>
       <section key={step} ref={page} className={`${css.page} ${dialog !== null ? css.blurred : ''}`} data-desktop-onboarding={step} lang={locale} aria-labelledby="desktop-onboarding-title" aria-busy={busy}>
@@ -142,14 +151,15 @@ export function DesktopOnboarding({
         {step === 'credit' && <OnboardingCreditStep t={t} locale={locale} colorScheme={colorScheme} heading={heading} busy={busy}
           funded={state.creditFunded} canRecharge={canRecharge} onContinue={() => { click('continue'); go(choices) }} onRecharge={() => { click('charge'); recharge() }} onLater={() => { click('later'); later() }} />}
         {step === 'workflow' && renderWorkflow?.({
-          heading, busy, workflow: progress.workflow, onSelect: (workflow) => { void update({ workflow }) }, onContinue: workflowNext,
+          heading, busy, workflow: progress.workflow, onSelect: (workflow) => { void update({ workflow }) },
+          onContinue: forwardInNavigation ? undefined : workflowNext,
         })}
         {step === 'purpose' && <OnboardingPurposeStep t={t} heading={heading} busy={busy} purpose={progress.purpose}
-          onSelect={(purpose) => { void update({ purpose }) }} onContinue={() => { click('next'); purposeNext() }} />}
+          onSelect={(purpose) => { void update({ purpose }) }} onContinue={forwardInNavigation ? undefined : purposeContinue} />}
         {step === 'process' && <OnboardingProcessStep t={t} heading={heading} busy={busy} process={progress.process}
-          onSelect={(process) => { void update({ process }) }} onComplete={() => { click('next'); finish() }} />}
+          onSelect={(process) => { void update({ process }) }} onComplete={forwardInNavigation ? undefined : processEnter} />}
         {step === 'agents' && renderAgents?.({
-          heading, headingId: 'desktop-onboarding-title', busy, next: finish,
+          heading, headingId: 'desktop-onboarding-title', busy, next: forwardInNavigation ? undefined : finish,
           classNames: {
             content: `${css.content} ${css.process} ${fork.agents}`, copy: css.copy as string, subtitle: css.subtitle as string,
             primaryAction: css.primaryAction as string, action: css.action as string,
@@ -160,9 +170,12 @@ export function DesktopOnboarding({
         {/* WASD Engine: the sign-in dialog covers the page, and its Close goes back. */}
         {step !== 'welcome' && step !== 'signin' && <footer className={css.navigation}>
           <button type="button" disabled={busy} onClick={() => { click('back'); go(step === 'credit' || step === 'workflow' || (step === 'purpose' && choices === 'purpose') ? 'welcome' : step === 'purpose' || step === 'agents' ? 'workflow' : 'purpose') }}><span className={css.backIcon} style={{ maskImage: `url(${backIcon})` }} aria-hidden="true" />{t('onboardingBack')}</button>
-          {/* WASD Engine: the setup's own action ends the choices, so it offers no Skip. */}
-          {step !== 'agents' && <button type="button" disabled={busy} onClick={() => { click('skip'); setDialog(step === 'credit' ? 'credit-skip' : 'skip') }}>{t('onboardingSkip')}</button>}
+          {/* WASD Engine: the setup's own action ends the choices, so it offers no Skip; with `forwardInNavigation`, no step does. */}
+          {step !== 'agents' && !forwardInNavigation && <button type="button" disabled={busy} onClick={() => { click('skip'); setDialog(step === 'credit' ? 'credit-skip' : 'skip') }}>{t('onboardingSkip')}</button>}
         </footer>}
+        {forward !== null && <div className={fork.forward}>
+          <Button className={css.action} variant="primary" aria-disabled={busy} onClick={() => { if (!busy) forward.run() }}>{forward.label}</Button>
+        </div>}
       </section>
     </OnboardingSurface>
     {dialog !== null && <OnboardingConfirmation kind={dialog} t={t} busy={busy} canRecharge={canRecharge}

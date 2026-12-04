@@ -14,7 +14,8 @@ export function OnboardingPurposeStep({ t, heading, busy, purpose, onSelect, onC
   busy: boolean
   purpose: OnboardingPurpose | null
   onSelect: (value: OnboardingPurpose | null) => void
-  onContinue: () => void
+  /** WASD Engine: absent, the step shows no Continue, which the introduction then shows under the page. */
+  onContinue?: (() => void) | undefined
 }) {
   const selected = (value: 'office' | 'development') => purpose === value || purpose === 'both'
   const toggle = (value: 'office' | 'development') => {
@@ -31,7 +32,7 @@ export function OnboardingPurposeStep({ t, heading, busy, purpose, onSelect, onC
     <div className={css.purposeCards}>
       {(['office', 'development'] as const).map(value => <PurposeCard key={value} purpose={value} checked={selected(value)} t={t} onToggle={() => { toggle(value) }} />)}
     </div>
-    <div className={css.primaryAction}>{purpose !== null && <Button className={css.action} variant="primary" aria-disabled={busy} onClick={() => { if (!busy) onContinue() }}>{t('onboardingContinue')}</Button>}</div>
+    {onContinue !== undefined && <div className={css.primaryAction}>{purpose !== null && <Button className={css.action} variant="primary" aria-disabled={busy} onClick={() => { if (!busy) onContinue() }}>{t('onboardingContinue')}</Button>}</div>}
   </div>
 }
 
