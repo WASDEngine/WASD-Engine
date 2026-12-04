@@ -7,8 +7,9 @@
  * Host, adopts it as a Workspace, and opens a new Session in it; Open existing folder hands
  * over to the sidebar's directory flow. While the forge bundle is installed and off, it
  * offers to turn the bundle on, so that a new Session in a project that already has Sessions
- * starts in its own worktree. On Desktop, the dialog that opens by itself waits for the end of
- * the introduction, which a signed-out user ends by signing in.
+ * starts in its own worktree, unless the user builds games with another agent, whose Sessions
+ * never start a turn and so never get one. On Desktop, the dialog that opens by itself waits
+ * for the end of the introduction, which a signed-out user ends by signing in.
  */
 import { useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
@@ -38,7 +39,10 @@ const NS = 'gameProject'
 /** The bundle whose New Session option starts a Session in its own worktree. */
 export const WORKTREE_BUNDLE = '@deepseek-ai/dsh-experimental-forge-bundle'
 
-/** Loader entry of the account plugin, whose settings hold the Desktop introduction's progress. */
+/**
+ * Loader entry of the account plugin, whose settings hold the Desktop introduction's progress with the choice of how the
+ * user builds games.
+ */
 export const INTRODUCTION_ENTRY = 'ui-settings-account'
 
 /**
@@ -62,7 +66,10 @@ export type GameProjectHost =
   | { readonly status: 'off' }
   | ({ readonly status: 'on' } & GameProjectDefaults)
 
-/** Whether the dialog offers worktrees: `offer` while the forge bundle is installed and off. */
+/**
+ * The forge bundle's state: `offer` while it is installed and off, which the dialog offers to turn on unless the user
+ * builds games with another agent.
+ */
 export type WorktreeOffer = 'offer' | 'on' | 'unavailable'
 
 /** State the openers and the dialog share. */
@@ -76,6 +83,11 @@ export interface GameProjectState {
    * meanwhile. The account plugin draws the introduction while its settings accept writes.
    */
   readonly introduction: boolean
+  /**
+   * Whether the user builds games with another agent: the introduction's workflow choice `agent`, which Settings › Other
+   * agents changes on every platform. A connected agent's Session never starts a turn, so the dialog offers no worktrees.
+   */
+  readonly otherAgent: boolean
 }
 
 /**
@@ -89,7 +101,7 @@ export type GameProjectOutcome =
 /** Business face of the dialog. */
 export interface GameProjectDialogInjected {
   hooks: {
-    /** Host answer, open request, and worktree offer. */
+    /** Host answer, open request, worktree offer, and the introduction's progress. */
     gameProjects: HostObservable<GameProjectState>
     /** The sidebar's directory flow requests, which hide the dialog while a folder is picked. */
     workspaceShortcuts: HostObservable<WorkspaceShortcutState>
@@ -137,7 +149,8 @@ export interface GameProjectControls {
 /**
  * Register the dictionaries, and, while the composition serves the `gameProject` Remote,
  * the dialog; ask the Host whether it serves game projects then and after every
- * reconnection. The worktree option needs the `pluginManager` Remote as well.
+ * reconnection. The worktree option needs the `pluginManager` Remote as well, and stays
+ * hidden while the settings service reports that the user builds games with another agent.
  * @param ctx - ui-workspace plugin context.
  * @param dependencies - Workspace adoption, navigation, and the sidebar's directory flow.
  * @returns the dialog's opener.
@@ -145,27 +158,31 @@ export interface GameProjectControls {
 export function applyGameProjects(ctx: Context, dependencies: GameProjectDependencies): GameProjectControls {
   const desktop = 'dshDesktop' in globalThis
   const state = createSnapshotStore<GameProjectState>({
-    host: { status: 'pending' }, requested: false, worktrees: 'unavailable', introduction: desktop,
+    host: { status: 'pending' }, requested: false, worktrees: 'unavailable', introduction: desktop, otherAgent: false,
   })
   const update = (change: Partial<GameProjectState>): void => { state.set({ ...state.getSnapshot(), ...change }) }
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-workspace: game project dictionaries')
 
-  // On Desktop the dialog that opens by itself waits for the settings service, which holds the introduction's progress,
-  // and then for the end of the introduction, which a signed-out user ends by signing in.
-  if (desktop) ctx.inject(['configForms'], (inner) => {
-    // The step is the one field read; `done` marks a finished introduction.
-    const form = inner.configForms.get<{ readonly step?: string }>(INTRODUCTION_ENTRY)
+  // The settings service holds the introduction's progress. On Desktop the dialog that opens by itself waits for the
+  // service and then for the end of the introduction, which a signed-out user ends by signing in; on every platform the
+  // progress keeps how the user builds games, which decides the worktree option.
+  ctx.inject(['configForms'], (inner) => {
+    // `done` marks a finished introduction, and the workflow `agent` games built with another agent.
+    const form = inner.configForms.get<{ readonly step?: string; readonly workflow?: string | null }>(INTRODUCTION_ENTRY)
     const sync = (): void => {
       const snapshot = form.getSnapshot()
-      const introduction = snapshot.status === 'loading'
-        || (snapshot.status === 'ready' && snapshot.writable && snapshot.value?.step !== 'done')
-      if (state.getSnapshot().introduction !== introduction) update({ introduction })
+      const introduction = desktop && (snapshot.status === 'loading'
+        || (snapshot.status === 'ready' && snapshot.writable && snapshot.value?.step !== 'done'))
+      // The saved value alone decides, as for the projects view of `@deepseek-ai/dsh-client-ui-game-mcp`, so both agree.
+      const otherAgent = snapshot.value?.workflow === 'agent'
+      const current = state.getSnapshot()
+      if (current.introduction !== introduction || current.otherAgent !== otherAgent) update({ introduction, otherAgent })
     }
     inner.effect(() => {
       const unsubscribe = form.subscribe(sync)
       sync()
       return unsubscribe
-    }, 'ui-workspace: game project waits for the introduction')
+    }, 'ui-workspace: game project reads the introduction\'s progress')
   })
 
   /** The plugin manager while the composition serves it. */
@@ -273,7 +290,7 @@ export function GameProjectDialog({
 }: GameProjectDialogProps) {
   const host = useGameProjects(state => state.host)
   const requested = useGameProjects(state => state.requested)
-  const worktrees = useGameProjects(state => state.worktrees)
+  const offerWorktrees = useGameProjects(state => state.worktrees === 'offer' && !state.otherAgent)
   const introduction = useGameProjects(state => state.introduction)
   const picking = useWorkspaceShortcuts(state => state.addRequested || state.directoryBusy)
   const flowAvailable = useDirectoryFlow(occupied => occupied)
@@ -287,7 +304,7 @@ export function GameProjectDialog({
     <GameProjectForm
       required={required}
       suggested={host.directory}
-      worktrees={worktrees}
+      offerWorktrees={offerWorktrees}
       flowAvailable={flowAvailable}
       createGameProject={createGameProject}
       openExistingFolder={openExistingFolder}
@@ -298,10 +315,11 @@ export function GameProjectDialog({
 }
 
 /** One opening of the dialog: the draft and the in-flight attempt live and die with it. */
-function GameProjectForm({ required, suggested, worktrees, flowAvailable, createGameProject, openExistingFolder, close, t }: {
+function GameProjectForm({ required, suggested, offerWorktrees, flowAvailable, createGameProject, openExistingFolder, close, t }: {
   required: boolean
   suggested: string | null
-  worktrees: WorktreeOffer
+  /** Whether the dialog offers to turn the forge bundle on. */
+  offerWorktrees: boolean
   flowAvailable: boolean
   createGameProject: GameProjectDialogInjected['createGameProject']
   openExistingFolder: () => void
@@ -326,7 +344,7 @@ function GameProjectForm({ required, suggested, worktrees, flowAvailable, create
     if (blocked) return
     setCreating(true)
     setError(null)
-    void createGameProject(trimmedName, trimmedDirectory, worktrees === 'offer' && isolate).then((outcome) => {
+    void createGameProject(trimmedName, trimmedDirectory, offerWorktrees && isolate).then((outcome) => {
       // A created project closes the dialog through the project list or the settled request.
       if (outcome.ok) return
       setCreating(false)
@@ -391,7 +409,7 @@ function GameProjectForm({ required, suggested, worktrees, flowAvailable, create
           />
           <span className={css.hint}>{suggested === null ? t('hint.noLocation') : t('hint.location')}</span>
         </label>
-        {worktrees === 'offer' && (
+        {offerWorktrees && (
           <div className={css.option}>
             <Checkbox checked={isolate} disabled={creating} onChange={setIsolate} label={t('worktrees.label')} />
             <span className={css.hint}>{t('worktrees.hint')}</span>

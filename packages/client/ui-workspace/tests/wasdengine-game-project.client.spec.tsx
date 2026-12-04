@@ -3,7 +3,8 @@
  * WASDEngine fork spec for the Create game project dialog: it asks for the first game project
  * while the Host's first use waits for one, and on Desktop once the introduction is done,
  * replaces Add workspace while the Host serves game projects, creates, adopts, and opens a
- * project, and offers worktrees while the forge bundle is off.
+ * project, and offers worktrees while the forge bundle is off, unless the user builds games
+ * with another agent.
  */
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -63,7 +64,11 @@ interface DialogOptions {
 
 function dialog(options: DialogOptions = {}) {
   const state = createSnapshotStore<GameProjectState>({
-    host: { status: 'on', directory: DOCUMENTS, required: true }, requested: false, worktrees: 'unavailable', introduction: false,
+    host: { status: 'on', directory: DOCUMENTS, required: true },
+    requested: false,
+    worktrees: 'unavailable',
+    introduction: false,
+    otherAgent: false,
     ...options.state,
   })
   const shortcuts = createWorkspaceShortcutControls()
@@ -196,6 +201,19 @@ describe('Create game project dialog', () => {
     expect(unchecked.createGameProject).toHaveBeenLastCalledWith('Space Frogs', DOCUMENTS, false)
   })
 
+  it('offers no worktrees while the user builds games with another agent, and turns none on', () => {
+    const { state, createGameProject } = dialog({ state: { worktrees: 'offer', otherAgent: true } })
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    // Choosing WASD Engine on its own in Settings offers the option again, checked.
+    act(() => { state.set({ ...state.getSnapshot(), otherAgent: false }) })
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Keep parallel sessions apart with Git worktrees' }).checked).toBe(true)
+    act(() => { state.set({ ...state.getSnapshot(), otherAgent: true }) })
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    fireEvent.change(nameField(), { target: { value: 'Space Frogs' } })
+    fireEvent.click(createButton())
+    expect(createGameProject).toHaveBeenLastCalledWith('Space Frogs', DOCUMENTS, false)
+  })
+
   it('opens an existing folder through the sidebar flow, offered only while a flow is composed', () => {
     const { openExistingFolder } = dialog()
     fireEvent.click(screen.getByRole('button', { name: 'Open existing folder…' }))
@@ -314,6 +332,32 @@ describe('game project registration', () => {
     expect(face().hooks.gameProjects.getSnapshot().introduction).toBe(false)
   })
 
+  it('reads on every platform whether the user builds games with another agent', async () => {
+    const { ctx, face } = await bench()
+    const read = (): Pick<GameProjectState, 'introduction' | 'otherAgent'> => {
+      const { introduction, otherAgent } = face().hooks.gameProjects.getSnapshot()
+      return { introduction, otherAgent }
+    }
+    expect(read()).toEqual({ introduction: false, otherAgent: false })
+    const form = createSnapshotStore<{
+      status: 'loading' | 'ready' | 'unavailable'
+      writable: boolean
+      value: { step?: string; workflow?: string | null } | undefined
+    }>({ status: 'loading', writable: false, value: undefined })
+    const get = vi.fn(() => form)
+    ctx.provide('configForms', { get })
+    await settle()
+    expect(get).toHaveBeenCalledExactlyOnceWith('ui-settings-account')
+    expect(read()).toEqual({ introduction: false, otherAgent: false })
+    // A plain browser runs no introduction, so an unfinished one keeps nothing waiting there.
+    form.set({ status: 'ready', writable: true, value: { step: 'agents', workflow: 'agent' } })
+    expect(read()).toEqual({ introduction: false, otherAgent: true })
+    form.set({ status: 'ready', writable: true, value: { step: 'done', workflow: 'standalone' } })
+    expect(read()).toEqual({ introduction: false, otherAgent: false })
+    form.set({ status: 'ready', writable: true, value: { step: 'done', workflow: null } })
+    expect(read()).toEqual({ introduction: false, otherAgent: false })
+  })
+
   it('waits on Desktop for the settings service and then for the introduction\'s progress to be done', async () => {
     vi.stubGlobal('dshDesktop', {})
     onTestFinished(() => { vi.unstubAllGlobals() })
@@ -323,7 +367,7 @@ describe('game project registration', () => {
     const form = createSnapshotStore<{
       status: 'loading' | 'ready' | 'unavailable'
       writable: boolean
-      value: { step?: string } | undefined
+      value: { step?: string; workflow?: string | null } | undefined
     }>({ status: 'loading', writable: false, value: undefined })
     const get = vi.fn(() => form)
     ctx.provide('configForms', { get })
@@ -334,6 +378,8 @@ describe('game project registration', () => {
     expect(introduction()).toBe(true)
     form.set({ status: 'ready', writable: true, value: { step: 'done' } })
     expect(introduction()).toBe(false)
+    form.set({ status: 'ready', writable: true, value: { step: 'done', workflow: 'agent' } })
+    expect(face().hooks.gameProjects.getSnapshot()).toMatchObject({ introduction: false, otherAgent: true })
     // Without writable progress, or without the namespace, the account plugin draws no introduction.
     form.set({ status: 'ready', writable: false, value: { step: 'welcome' } })
     expect(introduction()).toBe(false)
