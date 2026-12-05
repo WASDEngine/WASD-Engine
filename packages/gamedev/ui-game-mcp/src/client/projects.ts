@@ -42,11 +42,16 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * shows wherever the picture leaves the tile empty; declared while that view is.
      */
     'game-mcp.projects.cover': { kind: 'single'; scope: 'root'; owner: AgentProjectOwner }
-    /** The button in the middle of one game project's tile in the projects view; declared while that view is. */
+    /**
+     * The button in the middle of one game project's tile in the projects view, which the tile shows once the project's
+     * folder holds a game or cannot be read; declared while that view is.
+     */
     'game-mcp.projects.play': { kind: 'single'; scope: 'root'; owner: AgentProjectOwner }
     /**
      * The section under the game projects, or under the setup prompt while the view lists none, as wide as the view's
-     * column, which shows what the agent can make with WASD Engine; declared while that view is.
+     * column, which shows what the agent can make with WASD Engine; declared while that view is. The column's side
+     * padding is the CSS length `--dsh-game-projects-inset`, through which the section may run content to the view's
+     * edges.
      */
     'game-mcp.projects.areas': { kind: 'single'; scope: 'root'; owner: Record<never, never> }
   }

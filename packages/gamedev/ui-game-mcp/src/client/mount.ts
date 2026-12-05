@@ -21,7 +21,7 @@ import type {} from '@deepseek-ai/dsh-game-mcp/remote'
 import type { GameMcpView } from '@deepseek-ai/dsh-game-mcp/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { AgentProjectList, type AgentProjectListInjected } from './AgentProjectList.tsx'
-import { AgentProjects } from './AgentProjects.tsx'
+import { AgentProjects, type AgentProjectsInjected } from './AgentProjects.tsx'
 import { AgentSetupLink } from './AgentSetupLink.tsx'
 import {
   AgentLogoRow, AgentSetupIcon, AgentSetupSection, AgentSetupStep, type AgentSetupInjected, type AgentSetupSectionInjected,
@@ -104,6 +104,15 @@ function registerUi(ctx: Context): void {
       hooks: { server: source.observable },
       copyText: writeClipboard,
     })
+    const projectsInjected = (): AgentProjectsInjected => ({
+      ...injected(),
+      projectState: async (projectDir) => {
+        const result = await ctx.remote.gameMcp.projectState(projectDir)
+        // A read that failed offers no Start developing, as for a folder that cannot be read.
+        return result.ok ? result.value : 'unreadable'
+      },
+      newGame: () => { ctx.emit('workspace/game-project-request') },
+    })
     const sectionInjected = (): AgentSetupSectionInjected => ({
       hooks: { server: source.observable, onboarding },
       copyText: writeClipboard,
@@ -127,7 +136,7 @@ function registerUi(ctx: Context): void {
       name: 'sidebar.footer.action', id: SIDEBAR_SETUP_ID, order: SIDEBAR_SETUP_ORDER, locale: NS, inject: injected,
     }, AgentSetupLink))
     yield whileAgentWorkflow('main', () => ctx.slots.register({
-      name: 'main', key: CONVERSATION_PANEL, priority: -1, locale: NS, inject: injected,
+      name: 'main', key: CONVERSATION_PANEL, priority: -1, locale: NS, inject: projectsInjected,
       children: {
         'game-mcp.projects.actions': { kind: 'list', scope: 'root' },
         'game-mcp.projects.cover': { kind: 'single', scope: 'root' },

@@ -66,8 +66,9 @@
   margin-inline: auto;
 }
 
-/* The tools take one row. */
+/* The tools take one row; the ways take their label and a row of cards whose texts may wrap to four lines. */
 .column[data-work='tools'] { --work: 64px; }
+.column[data-work='ways'] { --work: 170px; }
 
 .action {
   position: absolute;

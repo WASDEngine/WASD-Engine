@@ -5,6 +5,7 @@
  * builds games with another agent, while the Peer may read the Remote's catalog. LiveShare keeps both for the owner.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -15,7 +16,7 @@ import type {} from '@deepseek-ai/dsh-game-addons/remote'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { AddonsButton, type AddonsButtonInjected, type Outcome } from './AddonsButton.tsx'
 import { createAreaCatalog } from './area-catalog.ts'
-import { AreaShowcase } from './AreaShowcase.tsx'
+import { AreaShowcase, type AreaShowcaseInjected } from './AreaShowcase.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { type AreaPagesInjected, OnboardingAreas } from './OnboardingAreas.tsx'
 
@@ -64,8 +65,9 @@ function registerUi(ctx: Context): void {
     yield ctx.slots.inject('settings.account.onboarding.areas', () => ctx.slots.register({
       name: 'settings.account.onboarding.areas', locale: NS, inject: injected,
     }, OnboardingAreas))
+    const showcaseInjected = (): AreaShowcaseInjected => ({ ...injected(), copyText: writeClipboard })
     yield ctx.slots.inject('game-mcp.projects.areas', () => ctx.slots.register({
-      name: 'game-mcp.projects.areas', locale: NS, inject: injected,
+      name: 'game-mcp.projects.areas', locale: NS, inject: showcaseInjected,
     }, AreaShowcase))
   })
 }

@@ -8,6 +8,12 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 /** Whether the server accepts connections: `starting` until it listens, `failed` when it cannot. */
 export type GameMcpServerState = 'starting' | 'listening' | 'failed'
 
+/**
+ * Whether a game project's folder holds a game yet: `empty` while it holds only hidden entries, such as Git's folder,
+ * and files that Windows leaves in folders; `started` once it holds anything else; `unreadable` when it cannot be listed.
+ */
+export type GameProjectState = 'empty' | 'started' | 'unreadable'
+
 /** One agent that called the server since the Host started. */
 export interface GameMcpClientView {
   /** Lowercase id, such as `claude-code`. */

@@ -2,17 +2,19 @@
 /**
  * The projects view that replaces the conversation while the user builds games with another agent: the Your Games
  * heading over the game projects, most recently active first, as tiles that other plugins fill with a picture, a Play
- * pill, and the actions under the title, over a placeholder with the title's first letter; while no project exists,
- * the prompt and what to ask the agent; and under either, the section that another plugin fills.
+ * pill, and the actions under the title, over a placeholder with the title's first letter, with Start developing alone
+ * in the tile's middle while a project's folder holds no game, and the Play pill and Keep developing once it holds one;
+ * while no project exists, the New game tile that asks for the Create game project dialog, with the untitled box of the
+ * prompt and what to ask the agent beside it; and under either, the section that another plugin fills.
  */
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { GameMcpView } from '@deepseek-ai/dsh-game-mcp/types'
+import type { GameMcpView, GameProjectState } from '@deepseek-ai/dsh-game-mcp/types'
 import { AgentProjects, type AgentProjectsProps } from '../src/client/AgentProjects.tsx'
 import { en } from '../src/client/locales.ts'
 import type { AgentProjectOwner } from '../src/client/projects.ts'
@@ -38,11 +40,15 @@ function workspaces(items: readonly WorkspaceView[]): WorkspaceSnapshot {
   return { items, archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null }
 }
 
-function view(items: readonly WorkspaceView[], sessions: SessionListState, snapshot: ServerSnapshot = server()) {
+function view(
+  items: readonly WorkspaceView[], sessions: SessionListState, snapshot: ServerSnapshot = server(),
+  states: Readonly<Record<string, GameProjectState>> = {},
+) {
   const serverStore = createSnapshotStore<ServerSnapshot>(snapshot)
   const workspaceStore = createSnapshotStore<WorkspaceSnapshot>(workspaces(items))
   const sessionStore = createSnapshotStore<SessionListState>(sessions)
   const owners: AgentProjectOwner[] = []
+  const newGame = vi.fn()
   const renderSlot = vi.fn((name: string, owner: AgentProjectOwner) => {
     if (name === 'game-mcp.projects.areas') return <section aria-label="Parts of a game" />
     owners.push(owner)
@@ -55,26 +61,37 @@ function view(items: readonly WorkspaceView[], sessions: SessionListState, snaps
     useWorkspaces: bindSnapshotSelector(workspaceStore),
     useSessions: bindSnapshotSelector(sessionStore),
     copyText: async () => true,
+    // A folder whose state a spec does not set is never read to the end, so its tile's middle stays empty.
+    projectState: (projectDir: string) => {
+      const state = states[projectDir]
+      return state === undefined ? new Promise<GameProjectState>(() => {}) : Promise.resolve(state)
+    },
+    newGame,
     renderSlot,
     t,
   } as AgentProjectsProps
   render(<AgentProjects {...props} />)
-  return { serverStore, workspaceStore, sessionStore, owners, renderSlot }
+  return { serverStore, workspaceStore, sessionStore, owners, renderSlot, newGame }
 }
 
-it('titles the main column and lists the projects most recently active first, each as a tile', () => {
+it('titles the main column and lists the projects most recently active first, each as a tile', async () => {
   const { owners, renderSlot } = view([
     project('Racer', '2026-11-10T00:00:00.000Z', ['session-r']),
     project('Asteroids', '2026-11-20T00:00:00.000Z'),
-  ], sessionList([['session-r', Date.parse('2026-11-11T00:00:00.000Z'), true]]))
+  ], sessionList([['session-r', Date.parse('2026-11-11T00:00:00.000Z'), true]]), server(), {
+    '/Users/me/Games/Racer': 'started',
+    '/Users/me/Games/Asteroids': 'started',
+  })
   expect(screen.getByRole('heading', { level: 1, name: 'Your Games' })).toBeTruthy()
   // The setup prompt lives at the sidebar foot once a project exists.
   expect(screen.queryByRole('textbox')).toBeNull()
+  await screen.findAllByRole('button', { name: /^Keep developing / })
   const items = within(screen.getByRole('list', { name: en['projects.list'] })).getAllByRole('listitem')
-  // The placeholder's letter, the Play pill over the picture, then the title and folder over the actions.
+  // The placeholder's letter, the Play pill and Keep developing over the picture, then the title and folder over the
+  // actions.
   expect(items.map(item => item.textContent)).toEqual([
-    'APlay AsteroidsAsteroids/Users/me/Games/AsteroidsShare Asteroids',
-    'RPlay RacerRacer/Users/me/Games/RacerShare Racer',
+    'APlay AsteroidsKeep developingAsteroids/Users/me/Games/AsteroidsShare Asteroids',
+    'RPlay RacerKeep developingRacer/Users/me/Games/RacerShare Racer',
   ])
   expect(items.map(item => item.hasAttribute('data-current'))).toEqual([false, true])
   expect(scrollIntoView.mock.contexts.at(-1)).toBe(items[1])
@@ -93,18 +110,68 @@ it('titles the main column and lists the projects most recently active first, ea
   ])
 })
 
-it('shows the prompt and what to ask the agent while no project exists', () => {
-  const { serverStore, workspaceStore, renderSlot } = view([], sessionList([]))
-  expect(screen.getByRole('heading', { level: 2, name: en['projects.empty'] })).toBeTruthy()
-  expect(screen.getByText(en['projects.emptyHint'])).toBeTruthy()
-  expect(screen.getByRole('list', { name: en['logos.label'] })).toBeTruthy()
-  expect(screen.getByRole('textbox', { name: en['prompt.label'] })).toBeTruthy()
+it('shows the prompt and what to ask the agent while no project exists', async () => {
+  const { serverStore, workspaceStore, renderSlot } = view([], sessionList([]), server(), { '/Users/me/Games/Asteroids': 'started' })
+  // The box has no heading: what to ask the agent comes first, then the agents' logos and the prompt, whose box fills
+  // the height that the New game tile's square sets.
+  const setup = screen.getByRole('region', { name: en.title })
+  expect(within(setup).queryByRole('heading')).toBeNull()
+  expect(setup.firstElementChild?.textContent).toBe(en['projects.emptyHint'])
+  expect(within(setup).getByRole('list', { name: en['logos.label'] })).toBeTruthy()
+  expect(within(setup).getByRole('textbox', { name: en['prompt.label'] }).parentElement?.hasAttribute('data-fill')).toBe(true)
   act(() => { serverStore.set(server([{ id: 'codex', title: 'Codex', lastSeen: 1 }])) })
-  expect(screen.getByText(en['projects.emptyConnected'])).toBeTruthy()
+  expect(setup.firstElementChild?.textContent).toBe(en['projects.emptyConnected'])
   // No tile exists, so the only slot is the section under the prompt.
   expect(new Set(renderSlot.mock.calls.map(([name]) => name))).toEqual(new Set(['game-mcp.projects.areas']))
-  expect(screen.getByRole('region', { name: 'Parts of a game' }).previousElementSibling?.tagName).toBe('SECTION')
+  // The section follows the row of the New game tile and the prompt.
+  const row = screen.getByRole('region', { name: 'Parts of a game' }).previousElementSibling
+  expect(row?.contains(setup)).toBe(true)
+  expect(row?.contains(screen.getByRole('button', { name: en['projects.newTitle'] }))).toBe(true)
   act(() => { workspaceStore.set(workspaces([project('Asteroids', '2026-11-20T00:00:00.000Z')])) })
-  expect(screen.queryByRole('heading', { level: 2, name: en['projects.empty'] })).toBeNull()
-  expect(screen.getByRole('button', { name: 'Play Asteroids' })).toBeTruthy()
+  expect(screen.queryByRole('region', { name: en.title })).toBeNull()
+  expect(await screen.findByRole('button', { name: 'Play Asteroids' })).toBeTruthy()
+})
+
+it('offers the New game tile before the prompt while no project exists, which asks for the Create game project dialog', () => {
+  const { workspaceStore, newGame } = view([], sessionList([]))
+  const tile = screen.getByRole('button', { name: en['projects.newTitle'], description: en['projects.newHint'] })
+  // The tile shows the pill that a project's tile shows for its next step, and comes before the setup prompt.
+  expect(within(tile).getByText(en['projects.new'])).toBeTruthy()
+  const prompt = screen.getByRole('region', { name: en.title })
+  expect(tile.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.queryByRole('list', { name: en['projects.list'] })).toBeNull()
+  fireEvent.click(tile)
+  expect(newGame).toHaveBeenCalledTimes(1)
+  act(() => { workspaceStore.set(workspaces([project('Asteroids', '2026-11-20T00:00:00.000Z')])) })
+  expect(screen.queryByRole('button', { name: en['projects.newTitle'] })).toBeNull()
+})
+
+it('offers Start developing alone while a folder holds no game, and Play with Keep developing once it holds one', async () => {
+  view([
+    project('Racer', '2026-11-10T00:00:00.000Z'),
+    project('Asteroids', '2026-11-20T00:00:00.000Z'),
+  ], sessionList([]), server([{ id: 'claude-code', title: 'Claude Code', lastSeen: 1 }]), {
+    '/Users/me/Games/Racer': 'empty',
+    '/Users/me/Games/Asteroids': 'started',
+  })
+  const start = await screen.findByRole('button', { name: 'Start developing Racer' })
+  const keep = await screen.findByRole('button', { name: 'Keep developing Asteroids' })
+  expect(screen.queryByRole('button', { name: 'Play Racer' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Keep developing Racer' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Start developing Asteroids' })).toBeNull()
+  // In the tile's middle, after the Play slot.
+  expect(keep.previousElementSibling?.textContent).toBe('Play Asteroids')
+  fireEvent.click(start)
+  const startDialog = screen.getByRole('dialog', { name: 'Start developing Racer' })
+  expect(startDialog.textContent).toContain('paste it into Claude Code')
+  fireEvent.click(within(startDialog).getAllByRole('button', { name: en['develop.close'] })[0]!)
+  fireEvent.click(keep)
+  expect(screen.getByRole('dialog', { name: 'Keep developing Asteroids' }).textContent).toContain('paste it into Claude Code')
+})
+
+it('names an agent that the Host does not recognize with the copy\'s stand-in', async () => {
+  view([project('Racer', '2026-11-10T00:00:00.000Z')], sessionList([]), server([{ id: 'agent', title: 'Connected agent', lastSeen: 1 }]),
+    { '/Users/me/Games/Racer': 'empty' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Start developing Racer' }))
+  expect(screen.getByRole('dialog', { name: 'Start developing Racer' }).textContent).toContain('paste it into your agent')
 })

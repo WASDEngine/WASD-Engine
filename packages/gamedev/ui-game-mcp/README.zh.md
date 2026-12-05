@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-让这台电脑上的 Claude Code、Codex 或其他 agent 使用 WASD Engine 的游戏工具。桌面引导会询问用户如何制作游戏；「搭配其他智能体」卡片上显示各智能体的标志，选择它会进入要粘贴到 agent 中的提示词，未登录用户随后登录。设置中的「其他智能体」会保留这些设置内容。做出这一选择后，主栏以游戏项目列表代替对话，并提供「试玩」和发给 agent 的提示词。已连接的 agent 启动游戏时，窗口会打开它的会话。Host 部分 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 提供这些工具并生成提示词。
+让这台电脑上的 Claude Code、Codex 或其他 agent 使用 WASD Engine 的游戏工具。桌面引导会询问用户如何制作游戏；「搭配其他智能体」卡片上显示各智能体的标志，选择它会进入要粘贴到 agent 中的提示词，未登录用户随后登录。设置中的「其他智能体」会保留这些设置内容。做出这一选择后，主栏以游戏项目列表代替对话，并提供「试玩」、「开始开发」和发给 agent 的提示词。已连接的 agent 启动游戏时，窗口会打开它的会话。Host 部分 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 提供这些工具并生成提示词。
 
 ## 目录
 
@@ -49,9 +49,9 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 <a id="the-projects-view"></a>
 ### 项目视图
 
-选择「搭配其他智能体」期间，主栏以 **你的游戏** 代替对话：大标题下方以左对齐网格中的正方形方块列出 WASD Engine 知道的每个游戏项目，方块下方是标题和文件夹，再下方是按钮，按项目或其会话的最近一次更改由近到远排列，并标出窗口正在显示其会话的项目。侧栏在 **Game projects** 下把同样的游戏列为按钮，代替按文件夹展开的会话，并标出当前项目；点击会打开项目的会话，从而标出并滚动到它的方块；在窄栏中每个游戏显示为首字母。还没有项目时，视图显示设置提示词，并请用户让 agent 制作一个游戏；只要保持这一选择，只要保持这一选择，侧栏底部的 Join Discord 上方还会显示 agent 的状态：Host 启动后有 agent 调用过 WASD Engine 时，以绿色对勾显示 **已连接到** 该 agent；在此之前显示 **重新连接你的智能体**；服务器启动中或已停止时显示相应状态。服务器不保持连接，因此“已连接”指启动以来有过调用。点击后在对话框中打开设置提示词；没有 agent 连接时，对话框说明 agent 会在下一个会话中自动重新连接（令牌在重启后保持不变），否则请再次粘贴提示词。对话仍注册在视图之下，选择改回时重新显示；右栏保留其会话，因此试玩中游戏的「游戏」标签页保持打开。
+选择「搭配其他智能体」期间，主栏以 **你的游戏** 代替对话：大标题下方以左对齐网格中的正方形方块列出 WASD Engine 知道的每个游戏项目，方块下方是标题和文件夹，再下方是按钮，按项目或其会话的最近一次更改由近到远排列，并标出窗口正在显示其会话的项目。侧栏在 **Game projects** 下把同样的游戏列为按钮，代替按文件夹展开的会话，并标出当前项目；点击会打开项目的会话，从而标出并滚动到它的方块；在窄栏中每个游戏显示为首字母。还没有项目时，视图显示一张外观与项目卡片相同的 **新游戏** 卡片，点击后会像首次点击 **创作** 那样，通过 `workspace/game-project-request` 事件打开 [`ui-workspace`](../../client/ui-workspace/README.zh.md) 的“创建游戏项目”对话框；卡片右侧是与卡片方块等高的设置提示词（视图较窄时移到卡片下方），请用户让 agent 制作一个游戏；只要保持这一选择，侧栏底部的 Join Discord 上方还会显示 agent 的状态：Host 启动后有 agent 调用过 WASD Engine 时，以绿色对勾显示 **已连接到** 该 agent；在此之前显示 **重新连接你的智能体**；服务器启动中或已停止时显示相应状态。服务器不保持连接，因此“已连接”指启动以来有过调用。点击后在对话框中打开设置提示词；没有 agent 连接时，对话框说明 agent 会在下一个会话中自动重新连接（令牌在重启后保持不变），否则请再次粘贴提示词。对话仍注册在视图之下，选择改回时重新显示；右栏保留其会话，因此试玩中游戏的「游戏」标签页保持打开。
 
-每个项目的方块承载三个 slot，视图只在显示期间于根作用域声明它们，所有者都是 `{ workspaceId, projectDir, title }`：单一 slot `game-mcp.projects.cover` 是填满正方形的画面，位于视图的占位图之上，占位图是一张带标题首字母的深色卡片，画面未覆盖方块时显示；单一 slot `game-mcp.projects.play` 是正方形中央的按钮；列表 slot `game-mcp.projects.actions` 是标题下方的按钮，按 `order` 渲染。在项目下方（没有项目时在设置提示词下方），单一 slot `game-mcp.projects.areas` 承载一个与视图栏同宽的区域，所有者为 `{}`。随产品提供的插件会填充它们：
+每个项目的方块承载三个 slot，视图只在显示期间于根作用域声明它们，所有者都是 `{ workspaceId, projectDir, title }`：单一 slot `game-mcp.projects.cover` 是填满正方形的画面，位于视图的占位图之上，占位图是一张带标题首字母的深色卡片，画面未覆盖方块时显示；单一 slot `game-mcp.projects.play` 是正方形中央的按钮，项目文件夹里有了游戏或无法读取时，方块才会显示它；列表 slot `game-mcp.projects.actions` 是标题下方的按钮，按 `order` 渲染。在项目下方（没有项目时在 **新游戏** 卡片和设置提示词下方），单一 slot `game-mcp.projects.areas` 承载一个与视图栏同宽的区域，所有者为 `{}`；视图以 CSS 长度 `--dsh-game-projects-inset` 给出栏的左右内边距，区域可以让内容穿过这段内边距，延伸到视图边缘。随产品提供的插件会填充它们：
 
 | Slot | 顺序 | 条目 | 包 | 作用 |
 |---|---|---|---|---|
@@ -59,11 +59,15 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 | `game-mcp.projects.play` | | 试玩 | [godot](../godot/README.zh.md) | 显示项目的会话及其「游戏」标签页，并启动游戏 |
 | `game-mcp.projects.actions` | 10 | 导出 / 分享 | [wasd-plugins](../wasd-plugins/README.zh.md) | 生成请 agent 发布并分享游戏或导出游戏的提示词 |
 | `game-mcp.projects.actions` | 20 | 制作开发日志 | [devlog](../devlog/README.zh.md) | 建好开发日志视频的文件夹，并生成请 agent 制作视频的提示词 |
-| `game-mcp.projects.areas` | | 游戏的每个部分都更出色 | [game-addons](../game-addons/README.zh.md#the-pages-on-each-part-of-a-game) | 为游戏的每个部分显示一个标签页，介绍 WASD Engine 在其中带来的改变，以及完成这些工作的扩展或工具 |
+| `game-mcp.projects.areas` | | 游戏的每个部分都更出色 | [game-addons](../game-addons/README.zh.md#the-pages-on-each-part-of-a-game) | 把合作与多人联机、导出与分享以及游戏的每个部分显示为一行可横向滚动的幻灯片，介绍 WASD Engine 在其中做的事、向 agent 提出这些要求的提示词，以及完成这些工作的扩展、工具或方式 |
 
 “试玩”在那里显示为带播放图标的白色 **开始游戏** 胶囊按钮，“导出 / 分享”和“制作开发日志”显示为带文字的按钮，辅助技术读出的名称都包含项目标题。
 
-提示词由固定规则根据对话框中的选择以用户的语言生成，没有模型参与。每段提示词都写明项目文件夹，agent 将其作为 `project` 传给 WASD Engine 的工具。
+项目方块的中央随其文件夹变化。文件夹里还没有游戏、只有隐藏条目（例如新项目自带的 Git 仓库）时，只显示紫色的 **开始开发** 胶囊按钮；有了游戏后，显示 **开始游戏**，旁边是紫色的 **继续开发** 胶囊按钮；文件夹无法读取时，只显示 **开始游戏**。视图在方块显示时，以及每当窗口重新获得焦点或变为可见时，通过 `gameMcp.projectState`（[game-mcp](../game-mcp/README.zh.md#create-game-projects)）读取该文件夹，因此 agent 写下游戏的第一批文件后，**开始开发** 就会换成 **开始游戏** 和 **继续开发**。
+
+**开始开发** 打开一个对话框，为 agent 写出提示词的开头；对话框写出 agent 的名称（例如 Claude Code），不认识时称其为“你的智能体”。**快速开始** 以图片卡片提供游戏的基本设定：先选维度（2D、2.5D 或 3D），再选所选维度适合的镜头和美术风格，因此第一人称和第三人称只在 3D 中出现，等距视角只在 2.5D 中出现；换成另一个维度时，新维度也提供的镜头和风格会保留。**高级** 跳过这些选择。提示词随选择变化显示在下方：先是一行写明项目文件夹，然后是一句例如 `Create my Dungeon Crawler Demo as a 3D first-person game in a low-poly style, where the player` 的句子，在用户接着写的地方停住。文件夹变化时，对话框保持打开。**继续开发** 打开一个对话框，给出接着开发这款游戏的提示词开头：同样的一行，然后是 `Keep developing my Dungeon Crawler Demo. Look at what the game has so far and keep to its style, then`，用户在后面写上游戏接下来需要什么。每个对话框都标出用户接着写的位置，并为步骤编号：复制提示词、粘贴到 agent 中、在那里把句子写完。**复制提示词** 把提示词放到剪贴板，宿主拒绝写入时则选中它，以便用键盘复制。
+
+提示词由固定规则根据项目和对话框中的选择以用户的语言生成，没有模型参与。每段提示词都写明项目文件夹，agent 将其作为 `project` 传给 WASD Engine 的工具。
 
 ### 已连接 agent 的游戏
 
@@ -89,10 +93,15 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 | [`src/client/source.ts`](src/client/source.ts) | 视图流及其重新打开 |
 | [`src/client/AgentSetup.tsx`](src/client/AgentSetup.tsx)、[`src/client/AgentSetup.module.css`](src/client/AgentSetup.module.css) | 智能体标志、提示词框、该步骤、这一选择与该分区 |
 | [`src/client/AgentProjects.tsx`](src/client/AgentProjects.tsx)、[`src/client/AgentProjects.module.css`](src/client/AgentProjects.module.css) | 项目视图 |
+| [`src/client/ProjectButtons.tsx`](src/client/ProjectButtons.tsx)、[`src/client/ProjectButtons.module.css`](src/client/ProjectButtons.module.css) | 项目方块中央的按钮，随其文件夹变化 |
+| [`src/client/StartDeveloping.tsx`](src/client/StartDeveloping.tsx)、[`src/client/StartDeveloping.module.css`](src/client/StartDeveloping.module.css) | 「开始开发」的对话框及其选择 |
+| [`src/client/KeepDeveloping.tsx`](src/client/KeepDeveloping.tsx)、[`src/client/KeepDeveloping.module.css`](src/client/KeepDeveloping.module.css) | 「继续开发」的对话框 |
+| [`src/client/PromptFooter.tsx`](src/client/PromptFooter.tsx)、[`src/client/PromptFooter.module.css`](src/client/PromptFooter.module.css) | 两个对话框下方的提示词、步骤与「复制提示词」 |
+| [`src/client/develop-prompt.ts`](src/client/develop-prompt.ts)、[`src/client/start-art.ts`](src/client/start-art.ts) | 「开始开发」的各项选择、两个对话框的提示词，以及这些选择的图片 |
 | [`src/client/AgentProjectList.tsx`](src/client/AgentProjectList.tsx)、[`src/client/AgentProjectList.module.css`](src/client/AgentProjectList.module.css) | 侧栏的游戏列表 |
 | [`src/client/AgentSetupLink.tsx`](src/client/AgentSetupLink.tsx)、[`src/client/AgentSetupLink.module.css`](src/client/AgentSetupLink.module.css) | 侧栏底部的 agent 状态一行及其对话框 |
 | [`src/client/projects.ts`](src/client/projects.ts) | 视图的 slot、项目 slot 的所有者与项目的排列顺序 |
-| [`src/client/assets/`](src/client/assets/) | 智能体标志 |
+| [`src/client/assets/`](src/client/assets/) | 智能体标志，以及 `start/` 中「开始开发」各项选择的图片 |
 | [`src/client/locales.ts`](src/client/locales.ts) | 八种语言的 `gameMcp` 词典 |
 
 </details>
@@ -141,6 +150,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
 - **标志不是受支持 agent 的清单** — 这些标志表示其智能体可以通过 MCP 连接的 AI 产品；任何带 MCP 客户端的 agent 都能连接，提示词只给出 Claude Code 与 Codex 的命令。
 - **搭配其他智能体期间没有对话** — 选择「搭配其他智能体」期间，这次安装的任何窗口都不显示会话的对话，包括 WASD Engine 自带智能体的会话；在设置中改回选择后会重新显示。
 - **列出项目而非 agent** — 项目视图列出 WASD Engine 知道的每个游戏项目，无论由哪个 agent 制作，也不说明每个项目由哪个 agent 负责。
+- **方块的按钮跟随焦点** — 视图在项目方块显示时，以及窗口重新获得焦点或变为可见时读取项目文件夹，而不是随文件变化读取，因此 agent 写游戏期间若窗口一直保持焦点，「开始开发」会一直显示，不会换成「开始游戏」和「继续开发」。
 
 <a id="dev-note"></a>
 ### 开发备注

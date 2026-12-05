@@ -6,6 +6,12 @@
  * each made both ways, over the tavern scene they come from. Every add-on of the catalog belongs to exactly one part,
  * so the pages together list the whole catalog. The copy of each part is in the `gameAddons` dictionaries under
  * `areas.<key>`.
+ *
+ * Two more pages are on what WASD Engine itself does for a game rather than its add-ons: playing it together online,
+ * whose frame shows one moment of one game on three players' screens, and exporting and sharing it, whose frame shows
+ * the game's page at WASD Engine's site beside the Share card. Each lists its ways in place of add-ons. They follow the
+ * parts in the Desktop introduction (`INTRODUCTION_AREAS`) and come before them in Your Games (`SHOWCASE_AREAS`). Their
+ * pictures come from the WASD Engine site's Ship it and Export sections.
  */
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import audioBackdrop from './assets/areas/audio.webp'
@@ -32,8 +38,12 @@ import environmentsWithout from './assets/areas/environments-without.webp'
 import gameplay from './assets/areas/gameplay.webp'
 import interfaceWith from './assets/areas/interface-with.webp'
 import interfaceWithout from './assets/areas/interface-without.webp'
+import multiplayerLeo from './assets/areas/multiplayer-leo.webp'
+import multiplayerMaya from './assets/areas/multiplayer-maya.webp'
+import multiplayerSam from './assets/areas/multiplayer-sam.webp'
 import physicsWith from './assets/areas/physics-with.webp'
 import physicsWithout from './assets/areas/physics-without.webp'
+import sharingGame from './assets/areas/sharing-little-shrine.webp'
 import elevenLabsLogo from './assets/areas/tool-elevenlabs.svg'
 import superColliderLogo from './assets/areas/tool-supercollider.svg'
 
@@ -127,6 +137,76 @@ export interface ListenArea extends AreaWork {
 /** One part of a game. */
 export type Area = CompareArea | CalloutArea | ListenArea
 
+/** Key of a player in the pictures of the pages on what WASD Engine itself does. */
+export type AreaPlayerKey = 'maya' | 'leo' | 'sam'
+
+/** A player in the pictures: the name the game shows over their head, which no language translates; the color is CSS's. */
+export interface AreaPlayer {
+  readonly key: AreaPlayerKey
+  readonly name: string
+}
+
+/** One player's screen: a first-person view of the game in which the other two players stand under their names. */
+export interface AreaView {
+  readonly player: AreaPlayer
+  readonly picture: string
+}
+
+/** Key of a way that a page on what WASD Engine itself does lists in place of add-ons; its name is the copy `areas.<key>`. */
+export type AreaWayKey = 'multiplayer.hosted' | 'multiplayer.dedicated' | 'sharing.apps' | 'sharing.web' | 'sharing.link'
+
+/** The icon beside a way. */
+export type AreaWayIcon = 'users' | 'server' | 'download' | 'globe' | 'link'
+
+/** What a way costs, where its page says: its copy is `areas.price.<price>`. */
+export type AreaWayPrice = 'free' | 'monthly'
+
+/** A way that a game goes online or reaches its players: its icon, its price if the page names one, and its copy. */
+export interface AreaWay {
+  readonly key: AreaWayKey
+  readonly icon: AreaWayIcon
+  readonly price?: AreaWayPrice
+}
+
+/**
+ * The page on playing a game together online. Its frame shows one moment of one game on three players' screens, the
+ * first the host's, with the code of the host's lobby, which the other two joined.
+ */
+export interface PlayersArea {
+  readonly kind: 'players'
+  readonly key: 'multiplayer'
+  readonly views: readonly [AreaView, ...AreaView[]]
+  /** A lobby code as WASD Engine makes them: six characters of A to Z and 2 to 9, without I and O. */
+  readonly lobby: string
+  readonly ways: readonly AreaWay[]
+}
+
+/**
+ * The page on exporting and sharing a game. Its frame shows the game's page at WASD Engine's site in a browser, which
+ * plays the game and offers its downloads, beside the Share card, whose private link reaches three friends and whose
+ * other way lists the game on Explore.
+ */
+export interface ShareArea {
+  readonly kind: 'share'
+  readonly key: 'sharing'
+  /** A 16:10 still of the game. */
+  readonly picture: string
+  /** The game's title, which no language translates. */
+  readonly game: string
+  /** The page's address without its scheme, a private game's as the site makes them: its title, then 12 random characters. */
+  readonly link: string
+  /** The platforms whose builds the page offers, by their names, which no language translates. */
+  readonly downloads: readonly string[]
+  readonly friends: readonly AreaPlayer[]
+  readonly ways: readonly AreaWay[]
+}
+
+/** A page on what WASD Engine itself does for a game, which Your Games shows before the parts and the introduction after them. */
+export type ServiceArea = PlayersArea | ShareArea
+
+/** A page of the introduction or a slide of Your Games: a part of a game, or a page on what WASD Engine itself does. */
+export type ShowcaseArea = ServiceArea | Area
+
 function sound(key: AreaSoundKey, without: string, withClip: string, waveWithout: string, waveWith: string): AreaSound {
   return { key, clips: { without, with: withClip }, waves: { without: waveWithout, with: waveWith } }
 }
@@ -212,18 +292,71 @@ export const AREAS: readonly [Area, ...Area[]] = [
 ]
 
 /**
- * The pictures of a part's frame, which a page may load ahead of showing it.
- * @param area - the part.
+ * The pictures of a page's frame, which the introduction loads ahead of showing the page.
+ * @param area - the part, or a page on what WASD Engine itself does.
  * @returns the URLs of its pictures.
  */
-export function areaPictures(area: Area): readonly string[] {
+export function areaPictures(area: ShowcaseArea): readonly string[] {
   switch (area.kind) {
     case 'compare': return [area.pictures.without, area.pictures.with]
     case 'callouts': return [area.picture]
     case 'listen': return [area.backdrop]
-    default: return assertNever(area, 'Area.kind')
+    case 'players': return area.views.map(view => view.picture)
+    case 'share': return [area.picture]
+    default: return assertNever(area, 'ShowcaseArea.kind')
   }
 }
 
+const MAYA: AreaPlayer = { key: 'maya', name: 'Maya' }
+const LEO: AreaPlayer = { key: 'leo', name: 'Leo' }
+const SAM: AreaPlayer = { key: 'sam', name: 'Sam' }
+
+/** Playing together online: the host's lobby or WASD Engine's dedicated server. */
+const MULTIPLAYER: PlayersArea = {
+  kind: 'players',
+  key: 'multiplayer',
+  views: [
+    { player: MAYA, picture: multiplayerMaya },
+    { player: LEO, picture: multiplayerLeo },
+    { player: SAM, picture: multiplayerSam },
+  ],
+  lobby: 'K7QM2X',
+  ways: [
+    { key: 'multiplayer.hosted', icon: 'users', price: 'free' },
+    { key: 'multiplayer.dedicated', icon: 'server', price: 'monthly' },
+  ],
+}
+
+/** Exporting and sharing: Little Shrine, a game made with WASD Engine, on its page with a private link. */
+const SHARING: ShareArea = {
+  kind: 'share',
+  key: 'sharing',
+  picture: sharingGame,
+  game: 'Little Shrine',
+  link: 'wasdengine.com/games/little-shrine-7hq2xm4kp9ta',
+  downloads: ['Windows', 'macOS'],
+  friends: [MAYA, LEO, SAM],
+  ways: [
+    { key: 'sharing.apps', icon: 'download' },
+    { key: 'sharing.web', icon: 'globe' },
+    { key: 'sharing.link', icon: 'link' },
+  ],
+}
+
+/** The introduction's page on exporting and sharing, which lists the apps and the web version but not the share link. */
+const SHARING_INTRODUCTION: ShareArea = { ...SHARING, ways: SHARING.ways.filter(way => way.key !== 'sharing.link') }
+
+/** The pages of the Desktop introduction, in order: the parts of a game, then playing together online and sharing. */
+export const INTRODUCTION_AREAS: readonly [ShowcaseArea, ...ShowcaseArea[]] = [...AREAS, MULTIPLAYER, SHARING_INTRODUCTION]
+
+/** The slides of Your Games, in order: playing together online and sharing, then the parts of a game. */
+export const SHOWCASE_AREAS: readonly [ShowcaseArea, ...ShowcaseArea[]] = [MULTIPLAYER, SHARING, ...AREAS]
+
 /** How many add-ons the pages list: the whole catalog, as each add-on belongs to one part. */
 export const AREA_ADDON_COUNT = AREAS.reduce((count, area) => count + area.addons.length, 0)
+
+/**
+ * The prompts that each part's slide in Your Games offers for the user's agent, as the last segment of their copy's
+ * keys, `areas.<key>.prompt1` and so on.
+ */
+export const AREA_PROMPTS = ['prompt1', 'prompt2', 'prompt3'] as const

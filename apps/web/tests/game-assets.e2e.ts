@@ -5,9 +5,9 @@
  * reads a PNG strip as a sprite grid and as that grid's frames, then shows it in the Assets tab, read as that grid and
  * playing it; a reveal of the model with a clip opens it playing that clip on the timeline, and a reveal of a numbered
  * image with its animation plays the picture of every file in turn. Then agents look at
- * different assets at the same time: one model turn that asks for four, three teammates of an agent team (one started
- * in a subfolder, one showing its asset in the lead's Session), subagents beside their lead, and Claude Code and Codex
- * calling through WASD Engine's MCP server. The Host sends their requests to the window together, the window draws
+ * different assets at the same time: one model turn that asks for four, three teammates of an agent team (one that the
+ * Host moves into a subfolder, one showing its asset in the lead's Session), subagents beside their lead, and Claude
+ * Code and Codex calling through WASD Engine's MCP server. The Host sends their requests to the window together, the window draws
  * three at a time, and every call gets its own asset's picture and details. Set `DSH_ASSET_E2E_OUT` to keep the drawn
  * images and screenshots.
  */
@@ -321,7 +321,7 @@ class Router extends LlmAdapter {
 
   constructor(
     private readonly leadScript: (step: number) => StreamChunk[],
-    private readonly memberScript: (step: number, prompt: string, sessionId: string) => StreamChunk[] = viewer,
+    private readonly memberScript: (step: number, prompt: string, sessionId: string) => StreamChunk[] | Promise<StreamChunk[]> = viewer,
   ) {
     super()
   }
@@ -342,7 +342,7 @@ class Router extends LlmAdapter {
     }
     const step = this.steps.get(sessionId) ?? 0
     this.steps.set(sessionId, step + 1)
-    yield* sessionId === this.lead ? this.leadScript(step) : this.memberScript(step, userText(options), sessionId)
+    yield* sessionId === this.lead ? this.leadScript(step) : await this.memberScript(step, userText(options), sessionId)
   }
 
   /** The requests of one Session. */
@@ -651,23 +651,32 @@ it('draws four different assets that one model turn asks for at once, three at a
 }, 240_000)
 
 it('lets three teammates of an agent team look at different assets at once, and shows a teammate\'s asset in the lead\'s Session', async () => {
-  const team = [
+  const team: readonly { name: string; view: { path: string } & Record<string, unknown>; folder?: string }[] = [
     { name: 'modeler', view: { path: 'models/robot.gltf', skeleton: true, animation: 'Wave', frames: 4, size: 512 } },
     { name: 'animator', view: { path: 'art/hero_strip.png', grid: { columns: 4, rows: 1 }, animation: 'grid' } },
-    // Started in art/, the artist names the icon from there; the project folder holds a different icon.png.
-    { name: 'artist', cwd: 'art', view: { path: 'icon.png', show: true } },
+    // A model cannot choose a teammate's folder; the Host moves the artist into art/ before its call, as a worktree does.
+    // The artist names the icon from there, and the project folder holds a different icon.png.
+    { name: 'artist', view: { path: 'icon.png', show: true }, folder: 'art' },
   ]
+  const host = Promise.withResolvers<Context>()
   const adapter = new Router(step => (step === 0
     ? calls(team.map(member => ({
       id: `start-${member.name}`,
       name: 'subagent',
-      args: {
-        description: `View ${member.view.path}`, name: member.name, prompt: `ASSET_VIEW ${JSON.stringify(member.view)} END`,
-        ...member.cwd === undefined ? {} : { cwd: member.cwd },
-      },
+      args: { description: `View ${member.view.path}`, name: member.name, prompt: `ASSET_VIEW ${JSON.stringify(member.view)} END` },
     })))
-    : say('LEAD_OK')))
+    : say('LEAD_OK')), async (step, prompt, sessionId) => {
+    const folder = team.find(member => prompt.includes(JSON.stringify(member.view)))?.folder
+    if (step === 0 && folder !== undefined) {
+      const ctx = await host.promise
+      const member = ctx.agents.get(SessionId(sessionId))
+      if (member === undefined) throw new Error(`the teammate ${sessionId} is not live`)
+      await ctx.workingDirectory.set(member, folder)
+    }
+    return viewer(step, prompt, sessionId)
+  })
   const { target, ctx, page } = await boot(adapter)
+  host.resolve(ctx)
   const lead = await leadSession(target, adapter)
   const leadAgent = ctx.agents.get(lead)
   if (leadAgent === undefined) throw new Error('the lead\'s Agent is not live')

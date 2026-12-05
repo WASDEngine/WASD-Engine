@@ -3905,7 +3905,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     kind: 'single',
     scope: 'root',
     summary: 'The section under the game projects, or under the setup prompt while the view lists none, as wide as the view\'s column, which shows what the agent can make with WASD Engine; declared while that view is.',
-    doc: 'The section under the game projects, or under the setup prompt while the view lists none, as wide as the view\'s\ncolumn, which shows what the agent can make with WASD Engine; declared while that view is.',
+    doc: 'The section under the game projects, or under the setup prompt while the view lists none, as wide as the view\'s\ncolumn, which shows what the agent can make with WASD Engine; declared while that view is. The column\'s side\npadding is the CSS length `--dsh-game-projects-inset`, through which the section may run content to the view\'s\nedges.',
     registerOptions: [],
     ownerProps: [],
     ownerPropsReferences: [],
@@ -3935,7 +3935,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'game-mcp.projects.areas\', () => ctx.slots.register(\n      { name: \'game-mcp.projects.areas\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/gamedev/ui-game-mcp/src/client/projects.ts:51',
+    source: 'packages/gamedev/ui-game-mcp/src/client/projects.ts:56',
   },
   {
     key: 'game-mcp.projects.cover',
@@ -3982,8 +3982,8 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     key: 'game-mcp.projects.play',
     kind: 'single',
     scope: 'root',
-    summary: 'The button in the middle of one game project\'s tile in the projects view; declared while that view is.',
-    doc: 'The button in the middle of one game project\'s tile in the projects view; declared while that view is.',
+    summary: 'The button in the middle of one game project\'s tile in the projects view, which the tile shows once the project\'s folder holds a game or cannot be read; declared while that view is.',
+    doc: 'The button in the middle of one game project\'s tile in the projects view, which the tile shows once the project\'s\nfolder holds a game or cannot be read; declared while that view is.',
     registerOptions: [],
     ownerProps: [
       '/** The game project whose actions the slot holds. */\nexport interface AgentProjectOwner {\n  /** The project\'s Workspace. */\n  readonly workspaceId: WorkspaceId\n  /** The project folder, an absolute path, which the agent passes to WASD Engine\'s tools as `project`. */\n  readonly projectDir: string\n  /** The project\'s title. */\n  readonly title: string\n}',
@@ -4017,7 +4017,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'game-mcp.projects.play\', () => ctx.slots.register(\n      { name: \'game-mcp.projects.play\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/gamedev/ui-game-mcp/src/client/projects.ts:46',
+    source: 'packages/gamedev/ui-game-mcp/src/client/projects.ts:49',
   },
   {
     key: 'main',

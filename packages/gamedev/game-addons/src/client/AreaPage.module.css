@@ -1,6 +1,6 @@
 /*
  * One part of a game (AreaPage.tsx): its 16:9 frame, which a narrow frame's notes or sounds make taller, then the
- * add-ons or tools that do its work. The frames keep the WASD Engine site's look in both color schemes: the pictures
+ * add-ons, tools, or ways that do its work. The frames keep the WASD Engine site's look in both color schemes: the pictures
  * and the Audio panel are dark, and what is made with WASD Engine wears the logo's purple. Sizes inside a frame follow
  * the frame's width (cqi).
  */
@@ -546,6 +546,398 @@
   .soundWhat { display: none; }
 }
 
+/* The players' colors, as the WASD Engine site gives them to the same three players. */
+[data-player='maya'] { --player: #2ec4b6; }
+[data-player='leo'] { --player: #ff8c42; }
+[data-player='sam'] { --player: #9b7bff; }
+
+/* Co-op & multiplayer: one moment of one game on three players' screens, on the frame's dark background, the host's
+   large on the left and the two players who joined stacked on the right, each named in its bottom corner by a dot of
+   the player's color, as on the WASD Engine site, and the host's lobby code over the host's screen. */
+.players {
+  background:
+    radial-gradient(120% 100% at 100% 0%, rgb(142 99 255 / 20%), transparent 60%),
+    #0e0d14 padding-box;
+}
+
+.screens {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 64fr) minmax(0, 36fr);
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: clamp(4px, 1.1cqi, 8px);
+  padding: clamp(4px, 1.2cqi, 9px);
+}
+
+.screen {
+  position: relative;
+  overflow: hidden;
+  border-radius: clamp(6px, 1.5cqi, 10px);
+  corner-shape: round;
+  background: #1b1b24;
+}
+
+.screen:first-child { grid-row: 1 / span 2; }
+
+.screen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%);
+  pointer-events: none;
+}
+
+.screenName,
+.lobby {
+  position: absolute;
+  left: clamp(5px, 1.3cqi, 10px);
+  display: flex;
+  align-items: center;
+  max-width: calc(100% - 2 * clamp(5px, 1.3cqi, 10px));
+  box-sizing: border-box;
+  border-radius: 999px;
+  corner-shape: round;
+  background: rgb(10 10 16 / 62%);
+  color: #ffffff;
+  line-height: 1.2;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+
+.screenName {
+  bottom: clamp(5px, 1.3cqi, 10px);
+  gap: 0.5em;
+  padding: 0.4em 0.8em 0.4em 0.65em;
+  font-size: clamp(9px, 1.7cqi, 12.5px);
+  font-weight: 600;
+}
+
+.playerDot {
+  flex: none;
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--player);
+  box-shadow: 0 0 0.6em var(--player);
+}
+
+.host {
+  margin-left: 0.15em;
+  padding: 0.15em 0.55em;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--area-purple);
+  font-size: 0.85em;
+}
+
+.lobby {
+  top: clamp(5px, 1.3cqi, 10px);
+  gap: 0.6em;
+  padding: 0.35em 0.35em 0.35em 0.85em;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%);
+  color: rgb(255 255 255 / 72%);
+  font-size: clamp(8px, 1.45cqi, 11px);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.lobbyCode {
+  padding: 0.2em 0.6em;
+  border-radius: 999px;
+  corner-shape: round;
+  background: rgb(255 255 255 / 14%);
+  color: #ffffff;
+  font-family: var(--ds-font-family-code);
+  font-size: 1.15em;
+  letter-spacing: 0.16em;
+}
+
+/* Export & sharing, on the WASD Engine site's night stage: the game's page at the site in a browser window, its Play
+   disc over the game and its downloads in the bar under it, and the Share card over the window's right edge. Everything
+   is sized in em of the stage, which follows the frame's width. */
+.share {
+  background:
+    radial-gradient(85% 95% at 92% 8%, rgb(142 99 255 / 32%), transparent 62%),
+    radial-gradient(60% 70% at 4% 100%, rgb(46 196 182 / 10%), transparent 70%),
+    #0e0d14 padding-box;
+  color: #ffffff;
+}
+
+.stage {
+  position: absolute;
+  inset: 0;
+  font-size: clamp(7.5px, 1.95cqi, 12.5px);
+  line-height: 1.25;
+}
+
+.browser {
+  position: absolute;
+  top: 9%;
+  bottom: 9%;
+  left: 4%;
+  display: flex;
+  flex-direction: column;
+  width: 59%;
+  overflow: hidden;
+  border-radius: 0.85em;
+  corner-shape: round;
+  background: #1d1e25;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 16%),
+    0 1.8em 3em -1.4em rgb(0 0 0 / 85%);
+}
+
+.browserBar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.75em;
+  padding: 0.55em 0.8em;
+  background: #282932;
+}
+
+.browserDots {
+  display: flex;
+  flex: none;
+  gap: 0.4em;
+}
+
+.browserDots span {
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 50%;
+  corner-shape: round;
+  background: #ff6b6b;
+}
+
+.browserDots span:nth-child(2) { background: #ffd166; }
+.browserDots span:nth-child(3) { background: #6dfcc0; }
+
+.browserUrl {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0.3em 0.85em;
+  border-radius: 999px;
+  corner-shape: round;
+  background: rgb(255 255 255 / 8%);
+  color: rgb(255 255 255 / 70%);
+  font-size: 0.8em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.poster {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.posterPlay {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 3.4em;
+  height: 3.4em;
+  border-radius: 50%;
+  corner-shape: round;
+  background: #ffffff;
+  color: #0e0d14;
+  box-shadow:
+    0 0 0 0.4em rgb(255 255 255 / 22%),
+    0 0.8em 2em rgb(0 0 0 / 45%);
+  translate: -50% -50%;
+}
+
+.posterPlay svg {
+  width: 45%;
+  height: 45%;
+  translate: 4% 0;
+}
+
+.pageBar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.45em;
+  padding: 0.65em 0.9em;
+  background: #17171e;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 6%);
+}
+
+.pageTitle {
+  margin-right: 0.45em;
+  font-size: 1.05em;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.pageDownload {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.35em;
+  padding: 0.3em 0.75em 0.3em 0.6em;
+  border-radius: 999px;
+  corner-shape: round;
+  background: rgb(255 255 255 / 8%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%);
+  color: rgb(255 255 255 / 85%);
+  font-size: 0.82em;
+  font-weight: 550;
+}
+
+.pageDownload svg {
+  width: 1.1em;
+  height: 1.1em;
+}
+
+.shareCard {
+  position: absolute;
+  top: 50%;
+  right: 4%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65em;
+  box-sizing: border-box;
+  width: 38%;
+  padding: 1em;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 1em;
+  corner-shape: round;
+  background: rgb(23 22 32 / 90%);
+  box-shadow: 0 1.6em 3em -0.8em rgb(0 0 0 / 75%);
+  translate: 0 -50%;
+  backdrop-filter: blur(14px);
+}
+
+.shareTitle {
+  overflow: hidden;
+  font-size: 1.05em;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shareOption {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.65em;
+  padding: 0.6em 0.7em;
+  border-radius: 0.75em;
+  corner-shape: round;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%);
+}
+
+.shareOption[data-selected] {
+  background: rgb(142 99 255 / 16%);
+  box-shadow: inset 0 0 0 1px rgb(142 99 255 / 70%);
+}
+
+.shareRadio {
+  width: 1em;
+  height: 1em;
+  box-sizing: border-box;
+  border: 0.1em solid rgb(255 255 255 / 42%);
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+.shareOption[data-selected] .shareRadio {
+  border-color: var(--area-purple);
+  background: radial-gradient(circle, #ffffff 0 26%, var(--area-purple) 30%);
+}
+
+.shareOptionText { min-width: 0; }
+
+.shareOptionName,
+.shareOptionHint {
+  display: block;
+  text-wrap: balance;
+}
+
+.shareOptionName {
+  font-size: 0.92em;
+  font-weight: 600;
+}
+
+.shareOptionHint {
+  margin-top: 0.15em;
+  color: rgb(255 255 255 / 60%);
+  font-size: 0.76em;
+}
+
+.shareOptionEnd {
+  display: flex;
+  color: rgb(255 255 255 / 55%);
+}
+
+.shareOptionEnd svg {
+  width: 1.15em;
+  height: 1.15em;
+}
+
+/* The friends the private link reaches, overlapping, each ringed in the card's color so the next one stands out. */
+.friend {
+  display: grid;
+  place-items: center;
+  width: 2.1em;
+  height: 2.1em;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--player);
+  box-shadow: 0 0 0 0.22em #2a2340;
+  color: #0a0817;
+  font-size: 0.74em;
+  font-weight: 700;
+}
+
+.friend + .friend { margin-left: -0.45em; }
+
+.shareLink {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.5em 0.65em;
+  border-radius: 0.6em;
+  corner-shape: round;
+  background: rgb(255 255 255 / 6%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 12%);
+  color: rgb(255 255 255 / 85%);
+  font-family: var(--ds-font-family-code);
+  font-size: 0.74em;
+}
+
+.shareLink svg {
+  flex: none;
+  width: 1.25em;
+  height: 1.25em;
+  color: rgb(255 255 255 / 55%);
+}
+
+.shareLink svg:first-child { color: #b9a1ff; }
+
+.shareLinkText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Narrow frames: the Share card keeps the ways' names without what they mean, which the slide's ways say. */
+@container (max-width: 499px) {
+  .shareOptionHint { display: none; }
+}
+
 /* Under the frame: what does the part's work. */
 .work { min-width: 0; }
 
@@ -666,6 +1058,98 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .more svg { transition: rotate 0.2s ease; }
+}
+
+/* The ways of a slide before the parts, in place of add-ons: each a row with its icon on a disc, its name and price,
+   and what it does, on the cards of the slide's prompts. */
+.ways {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.way {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px 10px 10px;
+  border: 1px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: 12px;
+  corner-shape: round;
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.wayIcon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: rgb(142 99 255 / 14%);
+  color: color-mix(in srgb, #8e63ff 75%, var(--dsw-alias-label-primary));
+}
+
+.wayText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wayName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.wayPrice {
+  padding: 0 8px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: rgb(142 99 255 / 14%);
+  color: color-mix(in srgb, #8e63ff 70%, var(--dsw-alias-label-primary));
+  font-size: 11.5px;
+  line-height: 19px;
+}
+
+.wayDetail {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+/* The introduction's page lines its ways up side by side, as wide as each other, while its column is at least 540px
+   wide: each card's icon and name over what the way does, which takes the card's width. A narrower column keeps them
+   one under another. */
+.work[data-layout='row'] { container-type: inline-size; }
+
+@container (min-width: 540px) {
+  .ways[data-layout='row'] {
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+  }
+
+  .ways[data-layout='row'] .way {
+    align-content: start;
+    gap: 6px 10px;
+    padding: 10px 12px 12px;
+  }
+
+  .ways[data-layout='row'] .wayIcon {
+    width: 30px;
+    height: 30px;
+  }
+
+  .ways[data-layout='row'] .wayText { display: contents; }
+  .ways[data-layout='row'] .wayDetail { grid-column: 1 / -1; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -213,6 +213,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'godot/run': 'owner-only', // owner starts a game (WASD Engine)
   'godot/stop': 'owner-only', // owner stops a game (WASD Engine)
   'godot/view': 'owner-only', // owner keeps a game it shows at its own frame rate (WASD Engine)
+  'gameMcp/projectState': 'owner-only', // owner's game project folders, which absolute paths name (WASD Engine)
   'gameMcp/watch': 'owner-only', // owner sets up other agents, whose setup prompt carries a token (WASD Engine)
   'wasdPlugins/browserRequests': 'owner-only', // owner's window follows the agent's Browser commands (WASD Engine)
   'wasdPlugins/claimBrowserRequest': 'owner-only', // owner's window takes an agent Browser command (WASD Engine)

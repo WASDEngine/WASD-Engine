@@ -104,6 +104,8 @@ MCP 只发送一次指令，即在对 `initialize` 或 `server/discover` 的回�
 
 `create_game_project` 通过 Workspace 控制器的 [`gameProjectController`](../../../docs/subsystems/workspace.zh.md#ctxgameprojectcontroller--gameprojectcontroller)（即「创建游戏项目」对话框的 Host 部分）为已连接 agent 创建游戏项目：在 `location`（一个绝对路径，缺失时会被创建，并像对话框那样去掉两端的空格）中创建名为 `name` 的文件夹，省略 `location` 或其为 null 或空白时，则创建在对话框建议的文件夹 `<Documents>/WASD Engine` 中；Git 可用时，文件夹中有一个带有一个空提交的 Git 仓库；然后注册该文件夹，标题为文件夹名，窗口把它列在「游戏项目」下。这次调用不打开任何 Session，因此在用户打开该项目，或某个游戏工具调用指定它并在其中启动该 agent 的 Session 之前，项目不含 Session。结果给出该文件夹的绝对路径，供 agent 之后的调用使用，请 agent 在安装扩展之前先写好游戏的 `project.godot`（安装需要它），并说明 Blender、GIMP 和 SuperCollider 的工具只在同时给出 `session` 时才接受 `project`。`model` 指明 agent 自身的 AI 模型，取值时去掉两端的空格，缺失、为 null 或空白时表示未指明；未指明模型的调用，其结果会请 agent 在首次运行游戏时把 `model` 传给 `godot_run`。设置了 `newGameGuidance` 时，创建了项目的调用的结果会在末尾空一行后附上这段文本：服务器指令的概览作用于每项任务，且已没有余量（[服务器指令](#server-instructions)），而这个结果只送达 agent 一次，正是在它开始一款新游戏、尚未写代码之时。WASD Engine 的行把它设为其推荐提示中的指令：即 `gamedev` 预设的[新游戏指引](../new-game-guidance/README.zh.md)在用户第一条提示之后加入的几行，但去掉了不提问、自主工作的要求，因为已连接的 agent 只从其用户那里接受这一要求。名称不是单个可移植的文件夹名、`location` 不是绝对路径或位于[临时文件夹](#temporary-folders)中、`model` 不是字符串、路径已存在、Host 没有游戏项目控制器，或者调用省略 `location` 而 Host 找不到 Documents 文件夹时，调用都会得到说明原因的错误结果，且不会创建任何内容；对于名称，文本由 Host 给出的原因决定：没有可见字符、含有某些计算机拒绝的字符或长度、是 Windows 保留的设备名（如 `CON` 或 `com1.txt`），或是 `.git`。这次调用不发出 `game-mcp/tool-result`，该事件只报告 provider 工具；创建了项目的调用会发出 `game-mcp/project-created`，带有发起调用的 agent、该文件夹以及调用指明的模型，[WASD Engine 插件](../wasd-plugins/README.zh.md) 据此把该模型记入新游戏的制作信息，监听器的失败会被记录到日志，不影响结果。
 
+窗口的项目视图通过 `gameMcp.projectState` 询问游戏项目的文件夹里是否已有游戏，以便在还没有游戏时在项目磁贴上提供「开始开发」，有了游戏后提供「开始游戏」和「继续开发」（[`@deepseek-ai/dsh-client-ui-game-mcp`](../ui-game-mcp/README.zh.md)）。文件夹中的条目若全部是隐藏条目（名称以句点开头，例如新项目自带的 Git 仓库），或是 Windows 的 `Thumbs.db` 与 `desktop.ini`，则尚无游戏，为 `empty`；任何其他条目都使其成为 `started`；已不存在、不是文件夹或无法读取的文件夹为 `unreadable`。该调用只接受绝对路径，其他路径以 `gateway/bad-request` 拒绝；LiveShare 只为所有者保留它。
+
 <a id="games-in-the-wasd-engine-window"></a>
 ### WASD Engine 窗口中的游戏
 
@@ -159,11 +161,12 @@ MCP 没有能更改 agent 连接时所收到指令的消息：指令只在对 `i
 
 | 文件 | 作用 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `GameMcpServer`：Config、provider 注册表、监听器生命周期、请求检查、对组合的等待与 `gameMcp.watch` 流 |
+| [`src/index.ts`](src/index.ts) | `GameMcpServer`：Config、provider 注册表、监听器生命周期、请求检查、对组合的等待、`gameMcp.watch` 流与 `gameMcp.projectState` |
 | [`src/http.ts`](src/http.ts) | 回环监听器，以及 Node 请求与 Web 标准请求、响应之间的转换 |
 | [`src/server.ts`](src/server.ts) | MCP 处理器、`tools/list` 与 `tools/call` 处理函数，以及确认页面的 URL 征询 |
 | [`src/catalog.ts`](src/catalog.ts) | 工具收集、列出、带插件指南的搜索、指令及其概述，以及执行单次调用 |
 | [`src/projects.ts`](src/projects.ts) | `create_game_project`：其参数、默认位置，以及通过 `gameProjectController` 的创建 |
+| [`src/project-state.ts`](src/project-state.ts) | 游戏项目的文件夹里是否已有游戏，供 `gameMcp.projectState` 使用 |
 | [`src/clients.ts`](src/clients.ts) | agent 身份与已见过的 agent |
 | [`src/sessions.ts`](src/sessions.ts) | 已连接 agent 的 Session 与 `sessions.json` |
 | [`src/kit.ts`](src/kit.ts)、[`src/plugin-kit.ts`](src/plugin-kit.ts)、[`src/project-tools.ts`](src/project-tools.ts)、[`src/asset-library.ts`](src/asset-library.ts) | 供游戏工具插件使用的 `/kit` 入口：网关访问、调用的文件、结果的组成部分、以游戏项目文件夹为参数的工具，以及资源库插件共用的部分 |

@@ -996,6 +996,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   GodotRuntimeView: 'gamedev.md',
   GodotViewItem: 'gamedev.md',
   GameMcpView: 'gamedev.md',
+  GameProjectState: 'gamedev.md',
   GameMcpProvider: 'gamedev.md',
   AudioMeasureEvent: 'gamedev.md',
   AudioMeasureResult: 'gamedev.md',

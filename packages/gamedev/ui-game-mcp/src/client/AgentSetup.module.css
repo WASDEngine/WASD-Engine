@@ -129,6 +129,17 @@
   outline-offset: -2px;
 }
 
+/* A box that fills its flex column, as beside the projects view's New game tile: the prompt takes the height that the
+   footer leaves, at least two lines, and scrolls. */
+.box[data-fill] {
+  flex-grow: 1;
+}
+
+.box[data-fill] .prompt {
+  flex: 1 1 0;
+  min-height: 60px;
+}
+
 .boxFooter {
   display: flex;
   align-items: center;

@@ -4,21 +4,34 @@
  * each tile: `game-mcp.projects.cover` with its picture, the devlog's latest clip, over a placeholder that shows while it
  * has none; `game-mcp.projects.play` with the Play pill in its middle, which shows the game in the right column's Game
  * tab; and `game-mcp.projects.actions` with the labeled buttons under its title, such as Export / Share and Create
- * devlog, which give a prompt for the agent. While the window lists no project, the view shows the setup prompt that
- * connects an agent; otherwise the sidebar's agent status row opens it. Under the projects or the prompt,
- * `game-mcp.projects.areas` holds a section on what the agent can make with WASD Engine, such as the add-ons' pages on
- * each part of a game.
+ * devlog, which give a prompt for the agent. The middle of the tile follows the project's folder (`ProjectButtons.tsx`):
+ * while it holds no game yet, Start developing alone opens a dialog that writes the start of a prompt for the agent;
+ * once it holds one, Keep developing beside the Play pill opens a dialog with a prompt that continues the game. While
+ * the window lists no project, the view shows the New game tile, which looks like a project's tile and opens the Create
+ * game project dialog as the Build button's first click does, with the untitled setup prompt that connects an agent
+ * beside it and as tall as its square, or under it where the column is narrow; otherwise the sidebar's agent status row
+ * opens the prompt. Under the projects, or under the tile and the prompt, `game-mcp.projects.areas` holds a section on
+ * what the agent can make with WASD Engine, such as the add-ons' pages on each part of a game.
  */
 import { useEffect, useId, useMemo, useRef } from 'react'
+import { IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { AgentLogos, PromptBox, type AgentSetupInjected } from './AgentSetup.tsx'
 import type { NS } from './locales.ts'
+import { ProjectButtons, type ProjectButtonsInjected } from './ProjectButtons.tsx'
 import { initial, PROJECT_ACTIONS_SLOT, PROJECT_AREAS_SLOT, PROJECT_COVER_SLOT, PROJECT_PLAY_SLOT, projectRows } from './projects.ts'
 import css from './AgentProjects.module.css'
+import buttons from './ProjectButtons.module.css'
 
-/** Registration-side dependencies of the projects view: the setup's. */
-export type AgentProjectsInjected = AgentSetupInjected
+/**
+ * Registration-side dependencies of the projects view: the setup's, the tile buttons' read of a project's folder, and
+ * the New game tile's request for the Create game project dialog.
+ */
+export type AgentProjectsInjected = AgentSetupInjected & ProjectButtonsInjected & {
+  /** Open the Create game project dialog, as the Build button's first click does while no project exists. */
+  readonly newGame: () => void
+}
 
 /** Props of {@link AgentProjects}. */
 export type AgentProjectsProps = PropsRuntime<'main'> & PropsLocale<typeof NS> & InjectFace<AgentProjectsInjected>
@@ -29,12 +42,17 @@ export type AgentProjectsProps = PropsRuntime<'main'> & PropsLocale<typeof NS> &
  * @param props - the Session and game project lists, the followed server, the slots' renderer, and copy.
  * @returns the view, which fills the main column.
  */
-export function AgentProjects({ useServer, useWorkspaces, useSessions, copyText, renderSlot, t }: AgentProjectsProps) {
+export function AgentProjects({
+  useServer, useWorkspaces, useSessions, copyText, projectState, newGame, renderSlot, t,
+}: AgentProjectsProps) {
   const snapshot = useServer(value => value)
   const workspaces = useWorkspaces(state => state.items)
   const sessions = useSessions(state => state)
   const rows = useMemo(() => projectRows(workspaces, sessions), [workspaces, sessions])
-  const connected = snapshot.view?.clients[0] !== undefined
+  const client = snapshot.view?.clients[0]
+  const connected = client !== undefined
+  // The Host names an agent that it does not recognize in English, so the copy's stand-in names it instead.
+  const agent = client === undefined || client.id === 'agent' ? t('develop.agent') : client.title
   const headingId = useId()
   const currentTile = useRef<HTMLLIElement>(null)
   const current = rows.find(row => row.current)?.workspaceId
@@ -46,12 +64,29 @@ export function AgentProjects({ useServer, useWorkspaces, useSessions, copyText,
       <div className={css.column}>
         <h1 id={headingId} className={css.title}>{t('projects.title')}</h1>
         {rows.length === 0
-          ? <section className={css.empty} aria-labelledby={`${headingId}-empty`}>
-            <h2 id={`${headingId}-empty`} className={css.emptyTitle}>{t('projects.empty')}</h2>
-            <p className={css.emptyHint}>{t(connected ? 'projects.emptyConnected' : 'projects.emptyHint')}</p>
-            <AgentLogos label={t('logos.label')} />
-            <PromptBox snapshot={snapshot} copyText={copyText} t={t} />
-          </section>
+          ? <div className={css.start}>
+            <button type="button" className={css.newGame} onClick={() => { newGame() }}
+              aria-labelledby={`${headingId}-new`} aria-describedby={`${headingId}-new-hint`}>
+              <span className={css.tile}>
+                <span className={css.placeholder} aria-hidden="true">+</span>
+                <span className={css.play}>
+                  <span className={`${buttons.develop} ${css.newPill}`} aria-hidden="true">
+                    <IconPlusOutlineRegular size={16} />
+                    {t('projects.new')}
+                  </span>
+                </span>
+              </span>
+              <span className={css.projectText}>
+                <span id={`${headingId}-new`} className={css.projectTitle}>{t('projects.newTitle')}</span>
+                <span id={`${headingId}-new-hint`} className={css.newHint}>{t('projects.newHint')}</span>
+              </span>
+            </button>
+            <section className={css.empty} aria-label={t('title')}>
+              <p className={css.emptyHint}>{t(connected ? 'projects.emptyConnected' : 'projects.emptyHint')}</p>
+              <AgentLogos label={t('logos.label')} />
+              <PromptBox snapshot={snapshot} copyText={copyText} fill t={t} />
+            </section>
+          </div>
           : <ul className={css.projects} aria-label={t('projects.list')}>
             {rows.map((row) => {
               const owner = { workspaceId: row.workspaceId, projectDir: row.projectDir, title: row.title }
@@ -60,7 +95,12 @@ export function AgentProjects({ useServer, useWorkspaces, useSessions, copyText,
                 <div className={css.tile}>
                   <span className={css.placeholder} aria-hidden="true">{initial(row.title)}</span>
                   <div className={css.cover}>{renderSlot(PROJECT_COVER_SLOT, owner)}</div>
-                  <div className={css.play}>{renderSlot(PROJECT_PLAY_SLOT, owner)}</div>
+                  <div className={css.play}>
+                    <div className={css.playRow}>
+                      <ProjectButtons project={owner} agent={agent} projectState={projectState} copyText={copyText} t={t}
+                        play={<div className={css.playSlot}>{renderSlot(PROJECT_PLAY_SLOT, owner)}</div>} />
+                    </div>
+                  </div>
                 </div>
                 <div className={css.projectText}>
                   <span className={css.projectTitle} title={row.title}>{row.title}</span>

@@ -673,6 +673,17 @@ toolOwner(name: string): GameMcpToolOwner | undefined
  * @returns the current view, then the view after each change, until cancelled or the plugin is disposed.
  */
 @Remote({ mode: 'stream' }) async* watch(signal: AbortSignal): AsyncIterable<GameMcpView>
+
+/**
+ * Read whether a game project's folder holds a game yet, for the window's projects view, which offers Start developing
+ * for a project whose folder holds only hidden entries, such as Git's folder.
+ * @param projectDir - absolute project folder.
+ * @param signal - cancellation.
+ * @returns `empty` while the folder holds only hidden entries or Windows' `Thumbs.db` and `desktop.ini`, `started`
+ *   once it holds anything else, and `unreadable` for a folder that is gone, is not a folder, or may not be read.
+ * @throws `gateway/bad-request` when `projectDir` is not an absolute path.
+ */
+@Remote async projectState(projectDir: string, signal: AbortSignal): Promise<GameProjectState>
 ```
 
 Source: [`packages/gamedev/game-mcp/src/index.ts`](../../packages/gamedev/game-mcp/src/index.ts)

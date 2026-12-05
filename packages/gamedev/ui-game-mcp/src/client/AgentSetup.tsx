@@ -127,12 +127,15 @@ export function Status({ snapshot, t }: { readonly snapshot: ServerSnapshot; rea
  * The read-only prompt with its copy button and the server's status.
  * @param props.snapshot - the followed server.
  * @param props.copyText - the clipboard write.
+ * @param props.fill - whether the box grows to the height that its flex column leaves, the prompt taking what the
+ * footer does not.
  * @param props.t - copy.
  * @returns the prompt box.
  */
-export function PromptBox({ snapshot, copyText, t }: {
+export function PromptBox({ snapshot, copyText, fill = false, t }: {
   readonly snapshot: ServerSnapshot
   readonly copyText: AgentSetupInjected['copyText']
+  readonly fill?: boolean
   readonly t: Translate
 }) {
   const [copied, setCopied] = useState<'copied' | 'copyFailed' | null>(null)
@@ -153,7 +156,7 @@ export function PromptBox({ snapshot, copyText, t }: {
       promptArea.current?.select()
     })
   }
-  return <div className={css.box}>
+  return <div className={css.box} data-fill={fill ? '' : undefined}>
     <textarea ref={promptArea} className={css.prompt} readOnly rows={5} value={prompt ?? ''} aria-label={t('prompt.label')}
       onFocus={(event) => { event.currentTarget.select() }} />
     <div className={css.boxFooter}>

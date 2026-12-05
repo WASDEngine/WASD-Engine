@@ -2376,6 +2376,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'signal', description: 'stream cancellation.' }],
         returns: 'the current view, then the view after each change, until cancelled or the plugin is disposed.',
       },
+      {
+        signature: '@Remote async projectState(projectDir: string, signal: AbortSignal): Promise<GameProjectState>',
+        description: 'Read whether a game project\'s folder holds a game yet, for the window\'s projects view, which offers Start developing for a project whose folder holds only hidden entries, such as Git\'s folder.',
+        parameters: [{ name: 'projectDir', description: 'absolute project folder.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: '`empty` while the folder holds only hidden entries or Windows\' `Thumbs.db` and `desktop.ini`, `started` once it holds anything else, and `unreadable` for a folder that is gone, is not a folder, or may not be read.',
+        throws: ['`gateway/bad-request` when `projectDir` is not an absolute path.'],
+      },
     ],
   },
   {
@@ -9317,6 +9324,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'GameProjectDefaults',
     declaration: 'export interface GameProjectDefaults {\n    readonly directory: string | null;\n    readonly required: boolean;\n}',
+  },
+  {
+    name: 'GameProjectState',
+    declaration: 'export type GameProjectState = \'empty\' | \'started\' | \'unreadable\';',
   },
   {
     name: 'GenerateOptions',

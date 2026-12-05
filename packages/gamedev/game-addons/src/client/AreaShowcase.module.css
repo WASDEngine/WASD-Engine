@@ -1,17 +1,16 @@
 /*
  * The Your Games section on each part of a game (AreaShowcase.tsx), under the games in the projects view's column: the
- * heading and sentence, the tabs as pills, and the chosen part's frame with its name and pitch beside the add-ons under
- * it, as the WASD Engine site lays out a slide; a narrow column stacks them.
+ * heading and sentence, a pill for each part, and the parts' slides on the view's background, in a row that runs to the
+ * view's edges, scrolls sideways without a scrollbar, and stops at each slide's start, with the next slide showing at the
+ * row's end.
  */
 .section {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  max-width: 1040px;
   margin-top: 8px;
   padding-top: 32px;
   border-top: 1px solid var(--dsw-alias-settings-card-stroke);
-  container-type: inline-size;
 }
 
 .title {
@@ -30,13 +29,16 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-.tabs {
+.parts {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.tab {
+.part {
   padding: 7px 14px;
   border: 0;
   border-radius: 999px;
@@ -54,30 +56,206 @@
 }
 
 @media (hover: hover) {
-  .tab:hover { color: var(--dsw-alias-label-primary); }
+  .part:hover { color: var(--dsw-alias-label-primary); }
 }
 
-.tab[aria-selected='true'] {
+/* The part whose slide the row shows. */
+.part[aria-current='true'] {
   background: #8e63ff;
   box-shadow: none;
   color: #ffffff;
 }
 
-.tab:focus-visible {
+.part:focus-visible {
   outline: 2px solid #8e63ff;
   outline-offset: 2px;
 }
 
-.panel {
+/* The row of slides: a slide is at most 620px wide and leaves the next one showing; the row is the slides' offset parent,
+   which a part's pill scrolls by. The row runs through the view's side padding, `--dsh-game-projects-inset`, to the
+   view's edges, so the slides show to the window's edge on either side as the row scrolls; a padding and scroll padding
+   of that width start the first slide, and stop each slide, at the column's edge. The parts' pills, a trackpad, and
+   Shift with the wheel scroll the row, which shows no scrollbar. 4px keep the focus rings of the slides' buttons inside
+   the row: above and below it, and at its sides without the inset. */
+.slides {
+  --slides-inset: max(4px, var(--dsh-game-projects-inset, 0px));
+  position: relative;
+  display: grid;
+  grid-auto-columns: min(620px, 86%);
+  grid-auto-flow: column;
+  gap: 32px;
+  margin: 0 calc(-1 * var(--dsh-game-projects-inset, 0px));
+  padding: 4px var(--slides-inset);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-behavior: smooth;
+  scroll-padding-inline: var(--slides-inset);
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  list-style: none;
+}
+
+.slide {
+  display: flex;
+  min-width: 0;
+  scroll-snap-align: start;
+}
+
+/* A slide: the frame, then under it the prompts and the part's name, pitch, and add-ons, each as wide as the slide. */
+.slideBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* The frame with the space under it, so a pointer that moves from the frame down to the prompts stays on one of them. */
+.media {
+  min-width: 0;
+  padding-bottom: 20px;
+}
+
+/* The prompts above the part's name, pitch, and add-ons, or with hover in their place (below). */
+.below {
+  display: grid;
+  row-gap: 20px;
+  min-width: 0;
+}
+
+.prompts {
+  min-width: 0;
+}
+
+.about {
   display: flex;
   flex-direction: column;
   gap: 20px;
+  min-width: 0;
 }
 
-.body {
-  display: grid;
-  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
-  gap: 16px 40px;
+/* With hover, the prompts and the part's name, pitch, and add-ons share one place, and the prompts show instead of the
+   rest while `.below` sets `--area-prompts` to 1. The delay leaves the slide as it is while the pointer only crosses the
+   frame. */
+@media (hover: hover) {
+  .prompts,
+  .about {
+    grid-area: 1 / 1;
+    transition: opacity 0.15s ease 0.08s;
+  }
+
+  .prompts {
+    opacity: var(--area-prompts, 0);
+    pointer-events: var(--area-prompts-pointer, none);
+  }
+
+  .about {
+    opacity: calc(1 - var(--area-prompts, 0));
+    pointer-events: var(--area-about-pointer, auto);
+  }
+
+  /* The pointer is on the frame or on the prompts, or a key moved the focus to a prompt. */
+  .media:hover + .below,
+  .below:has(.prompts:hover, .prompts :focus-visible) {
+    --area-prompts: 1;
+    --area-prompts-pointer: auto;
+    --area-about-pointer: none;
+  }
+}
+
+/* Matches the label over the add-ons (AreaPage.module.css). */
+.promptsLabel {
+  margin: 0 0 10px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.promptList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.promptItem {
+  display: flex;
+  min-width: 0;
+}
+
+/* A prompt as the user would say it to the agent, filled like the add-ons' pills (AreaPage.module.css); the whole row
+   copies it. */
+.prompt {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 10px 9px 14px;
+  border: 1px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: 12px;
+  background: var(--dsw-alias-settings-card-fill);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+@media (hover: hover) {
+  .prompt:hover {
+    border-color: rgb(142 99 255 / 55%);
+    background: color-mix(in srgb, #8e63ff 8%, var(--dsw-alias-settings-card-fill));
+  }
+
+  .prompt:hover .promptCopy {
+    color: var(--dsh-wasd-release-label, #8e63ff);
+  }
+}
+
+.prompt:focus-visible {
+  outline: 2px solid #8e63ff;
+  outline-offset: 2px;
+}
+
+.prompt[data-copied] {
+  border-color: #8e63ff;
+}
+
+.promptText {
+  flex: 1;
+  min-width: 0;
+  user-select: text;
+}
+
+.promptCopy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.prompt[data-copied] .promptCopy {
+  color: var(--dsh-wasd-release-label, #8e63ff);
+}
+
+/* Says Copied to screen readers; the button shows it. */
+.status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .name {
@@ -94,10 +272,19 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-@container (max-width: 640px) {
-  .body { grid-template-columns: minmax(0, 1fr); }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .tab { transition: none; }
+  .part,
+  .prompt {
+    transition: none;
+  }
+
+  /* The prompts and the rest still wait out the delay, then change at once. */
+  .prompts,
+  .about {
+    transition-duration: 0s;
+  }
+
+  .slides {
+    scroll-behavior: auto;
+  }
 }

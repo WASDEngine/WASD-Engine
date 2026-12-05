@@ -4,8 +4,9 @@
  * logos of its With another agent card and adds the Other agents section to Settings, the plugin opens no Remote call
  * at boot, a reveal event opens the Session it names, and the projects view shadows the conversation exactly while the
  * introduction's workflow choice is With another agent, with Playtest, Export / Share, and Create devlog among each
- * project's actions, the games as buttons in place of the sidebar's Workspace browser, and the Connect another agent row
- * above Join Discord at the sidebar foot.
+ * project's actions and the project folders read through the game MCP Remote for the tiles' buttons, the New game tile's
+ * request for the Create game project dialog, the games as buttons in place of the sidebar's Workspace browser, and the
+ * Connect another agent row above Join Discord at the sidebar foot.
  */
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
@@ -14,7 +15,7 @@ import type { OnboardingWorkflow } from '@deepseek-ai/dsh-client-ui-settings-acc
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { afterEach, expect, vi } from 'vitest'
 import { AgentProjectList } from '../src/client/AgentProjectList.tsx'
-import { AgentProjects } from '../src/client/AgentProjects.tsx'
+import { AgentProjects, type AgentProjectsInjected } from '../src/client/AgentProjects.tsx'
 import { AgentLogoRow, AgentSetupIcon, AgentSetupSection, AgentSetupStep } from '../src/client/AgentSetup.tsx'
 import { AgentSetupLink } from '../src/client/AgentSetupLink.tsx'
 
@@ -101,6 +102,23 @@ it('shows the projects view in place of the conversation while the user builds g
     expect(occupant('game-mcp.projects.cover')).toEqual(['ProjectCover'])
     expect(occupant('game-mcp.projects.play')).toEqual(['PlaytestAction'])
   })
+  // The tile's buttons follow a project's folder, read through the game MCP Remote; a failed read counts as unreadable.
+  const inject = c.ctx.slots.entries('main').find(entry => entry.component === AgentProjects)?.inject
+  expect(inject).toBeDefined()
+  const injected = inject as (() => AgentProjectsInjected) & NonNullable<typeof inject>
+  mock.unary('gameMcp/projectState', { ok: true, value: 'empty' })
+  await expect(injected().projectState('/Users/me/Games/Racer')).resolves.toBe('empty')
+  expect(mock.log.calls('gameMcp/projectState').map(call => call.args)).toEqual([[{ projectDir: '/Users/me/Games/Racer' }]])
+  mock.unary('gameMcp/projectState', () => { throw new Error('the Host went away') })
+  await expect(injected().projectState('/Users/me/Games/Racer')).resolves.toBe('unreadable')
+  // The New game tile asks for the Create game project dialog with the event that the Build button's first click sends,
+  // and ui-workspace opens the dialog, which reads the plugin bundles for its worktree option.
+  mock.unary('pluginManager/listBundles', { ok: true, value: [] })
+  const requests = vi.fn()
+  c.ctx.on('workspace/game-project-request', requests)
+  injected().newGame()
+  expect(requests).toHaveBeenCalledTimes(1)
+  await vi.waitFor(() => { expect(mock.log.calls('pluginManager/listBundles')).toHaveLength(1) })
 
   mock.unary('settings/describe', onboardingServed('standalone'))
   mock.streams.push('$events', { type: 'emit', event: 'settings/document-updated', args: ['ui-settings-account', 2] })

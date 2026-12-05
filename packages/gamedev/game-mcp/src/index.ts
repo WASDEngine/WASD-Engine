@@ -12,10 +12,11 @@
  * call with a message that asks the user to sign in; a Host without the account plugin runs every call. A Free account
  * whose AI usage is used up is offered the upgrade to Pro when a tool that spends that usage fails, and a user who stays
  * on Free is offered no such tool until the usage refreshes (`free-plan.ts`). The `gameMcp`
- * Remote streams the endpoint, the setup prompt, and the agents seen to the window, the `game-mcp/reveal` event asks the
- * window to show a Session, the `game-mcp/tool-result` event reports each finished call of a provider tool, and the
- * `game-mcp/project-created` event reports each game project an agent created. Both carry the AI model the agent named
- * in the call, when the tool takes one.
+ * Remote streams the endpoint, the setup prompt, and the agents seen to the window and tells it whether a game
+ * project's folder holds a game yet (`projectState`), the `game-mcp/reveal` event asks the window to show a Session, the
+ * `game-mcp/tool-result` event reports each finished call of a provider tool, and the `game-mcp/project-created` event
+ * reports each game project an agent created. Both events carry the AI model the agent named in the call, when the tool
+ * takes one.
  * @module @deepseek-ai/dsh-game-mcp
  */
 import { isAbsolute, join } from 'node:path'
@@ -23,7 +24,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { localhostAllowedHostnames, localhostAllowedOrigins, hostHeaderValidationResponse, originValidationResponse, type McpHttpHandler } from '@modelcontextprotocol/server'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
 import { deadline, MAX_TIMER_DELAY_MS, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type {} from '@deepseek-ai/dsh-tools'
@@ -33,6 +34,7 @@ import { ClientDirectory } from './clients.ts'
 import { FREE_PLAN_FILE, FreePlan, ProviderNotes } from './free-plan.ts'
 import { stateChanges } from './plugin-kit.ts'
 import { listenLoopback, LOOPBACK_HOST, type HttpListener } from './http.ts'
+import { readProjectState } from './project-state.ts'
 import { createGameProject } from './projects.ts'
 import { setupPrompt } from './prompt.ts'
 import type { GameMcpCall, GameMcpClient, GameMcpProvider, GameMcpToolOwner } from './provider.ts'
@@ -40,7 +42,7 @@ import { authInfoFor, createGameMcpHandler } from './server.ts'
 import { ExternalSessions } from './sessions.ts'
 import { systemTemporaryFolders } from './temporary-folders.ts'
 import { authorizes, loadToken, renewToken } from './token.ts'
-import type { GameMcpServerState, GameMcpView } from './types.ts'
+import type { GameMcpServerState, GameMcpView, GameProjectState } from './types.ts'
 
 export type * from './types.ts'
 export type * from './provider.ts'
@@ -251,6 +253,21 @@ export default class GameMcpServer extends TypertRemoteService {
   @Remote({ mode: 'stream' })
   async* watch(signal: AbortSignal): AsyncIterable<GameMcpView> {
     for await (const _change of stateChanges(this.watchers, AbortSignal.any([signal, this.lifetime.signal]))) yield this.view()
+  }
+
+  /**
+   * Read whether a game project's folder holds a game yet, for the window's projects view, which offers Start developing
+   * for a project whose folder holds only hidden entries, such as Git's folder.
+   * @param projectDir - absolute project folder.
+   * @param signal - cancellation.
+   * @returns `empty` while the folder holds only hidden entries or Windows' `Thumbs.db` and `desktop.ini`, `started`
+   *   once it holds anything else, and `unreadable` for a folder that is gone, is not a folder, or may not be read.
+   * @throws `gateway/bad-request` when `projectDir` is not an absolute path.
+   */
+  @Remote
+  async projectState(projectDir: string, signal: AbortSignal): Promise<GameProjectState> {
+    if (!isAbsolute(projectDir)) throw new RemoteError('gateway/bad-request', 'projectDir must be an absolute path.', {})
+    return readProjectState(projectDir, signal)
   }
 
   private view(): GameMcpView {

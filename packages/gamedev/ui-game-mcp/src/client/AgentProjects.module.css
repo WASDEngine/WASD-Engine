@@ -21,14 +21,16 @@
   overflow-y: auto;
 }
 
-/* The heading and the tiles, aligned to the column's left edge. */
+/* The heading and the tiles, aligned to the column's left edge. The column's side padding, `--dsh-game-projects-inset`,
+   is published to the `game-mcp.projects.areas` section, which runs its row of slides through it to the view's edges. */
 .column {
+  --dsh-game-projects-inset: 32px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 24px;
   box-sizing: border-box;
-  padding: 8px 32px 48px;
+  padding: 8px var(--dsh-game-projects-inset) 48px;
 }
 
 .title {
@@ -115,8 +117,33 @@
   pointer-events: none;
 }
 
-/* Only the button and its message take the pointer, so the tile's empty space stays inert. */
-.play > * {
+/* Start developing while the project's folder holds no game, else the Play pill and Keep developing beside it; a narrow
+   tile stacks them. */
+.playRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+/* The Play pill over the message of its last Playtest. */
+.playSlot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.playSlot:empty {
+  display: none;
+}
+
+/* Only the buttons and the message take the pointer, so the tile's empty space stays inert; Start developing's and
+   Keep developing's pills take it on their own (ProjectButtons.module.css). */
+.playSlot > * {
   pointer-events: auto;
 }
 
@@ -159,24 +186,87 @@
   display: none;
 }
 
-/* No project yet: what to do, the agents' logos, and the setup prompt. */
+/* No project yet: the New game tile with the setup prompt beside it, top-aligned and as tall as the tile's square; the
+   prompt moves under the tile once the column leaves it less than 440px. */
+.start {
+  --dsh-new-game-tile-size: 280px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+/* The New game tile: a project tile's square, title, and line in one button as wide as a project's tile, which opens
+   the Create game project dialog. Its square shows the placeholder with a plus in place of the letter, and in its
+   middle the pill of Start developing (ProjectButtons.module.css), which lifts while the pointer is anywhere on the
+   tile. */
+.newGame {
+  display: flex;
+  flex: 0 1 var(--dsh-new-game-tile-size);
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.newGame .tile {
+  transition: border-color 120ms ease;
+}
+
+.newGame:focus-visible {
+  outline: none;
+}
+
+.newGame:focus-visible .tile {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 3px;
+}
+
+.newHint {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+@media (hover: hover) {
+  .newGame:hover .tile {
+    border-color: var(--dsw-alias-state-business-primary);
+  }
+
+  .newGame:hover .newPill {
+    background: #9b76ff;
+    box-shadow: 0 6px 22px rgb(0 0 0 / 45%);
+    transform: scale(1.04);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .newGame .tile {
+    transition: none;
+  }
+}
+
+/* No project yet: what to ask the agent, the agents' logos, and the setup prompt, from 440px to 720px wide beside the
+   New game tile, or under it. The box is as tall as the tile's square, its prompt taking the height left, and grows
+   only when its content needs more, such as a long error under a narrow prompt. */
 .empty {
   display: flex;
+  flex: 1 1 440px;
   flex-direction: column;
   align-items: flex-start;
   gap: 14px;
   max-width: 720px;
+  min-height: var(--dsh-new-game-tile-size);
   padding: 24px;
   box-sizing: border-box;
   border: 1px dashed var(--dsw-alias-border-l3);
   border-radius: 14px;
-}
-
-.emptyTitle {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 24px;
 }
 
 .emptyHint {

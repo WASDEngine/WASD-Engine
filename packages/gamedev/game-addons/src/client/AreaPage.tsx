@@ -4,14 +4,20 @@
  * scene made twice, without WASD Engine over the version made with it, cut at a divider the user drags; or one picture
  * made with WASD Engine with notes on what its add-ons make happen; or, for Audio, a tab for each sound, whose two
  * versions the user plays in turn and switches between at the same moment. Each add-on links to its homepage with its
- * summary as the tooltip, and a list longer than two rows shows those two until its button opens the rest. On macOS
- * the introduction drags the window wherever nothing declines to, so every frame declines, and the divider and the
- * waveforms take the pointer.
+ * summary as the tooltip, and a list longer than two rows shows those two until its button opens the rest. The pages
+ * on what WASD Engine itself does, which Your Games shows before the parts and the introduction after them, have frames
+ * of their own, three players' screens of one game and a game's page beside the Share card, and list their ways in
+ * place of add-ons. On macOS the introduction drags the window wherever nothing declines to, so every frame declines,
+ * and the divider and the waveforms take the pointer.
  */
 import {
   useEffect, useId, useLayoutEffect, useRef, useState,
   type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject,
 } from 'react'
+import {
+  IconCopyOutlineRegular, IconDownloadOutlineMedium, IconDownloadOutlineRegular, IconGlobeOutlineMedium, IconGlobeOutlineRegular,
+  IconLinkOutlineMedium, IconLinkOutlineRegular, IconUsersOutlineMedium,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { GameAddonView } from '../types.ts'
@@ -19,13 +25,20 @@ import { tileLetter } from './AddonsButton.tsx'
 import type { AreaCatalogState } from './area-catalog.ts'
 import {
   AREA_PICTURE_SIZE, AREA_SIDES, AREA_SOUND_SECONDS,
-  type Area, type AreaSide, type AreaSound, type CalloutArea, type CompareArea, type ListenArea,
+  type Area, type AreaSide, type AreaSound, type AreaWayIcon, type CalloutArea, type CompareArea, type ListenArea,
+  type PlayersArea, type ServiceArea, type ShareArea, type ShowcaseArea,
 } from './areas.ts'
 import type { NS } from './locales.ts'
 import css from './AreaPage.module.css'
 
 /** Copy of the add-ons' browser half. */
 export type AreaTranslate = PropsLocale<typeof NS>['t']
+
+/**
+ * How a page lines up its ways: one under another on a Your Games slide, or side by side on the introduction's wider
+ * page while it is at least 540px wide, and one under another below that.
+ */
+export type AreaWaysLayout = 'column' | 'row'
 
 /** Once a finger or pen has moved this many pixels it has a direction: sideways drags the divider, up or down scrolls. */
 const TOUCH_SLOP = 6
@@ -360,18 +373,108 @@ function ListenFrame({ area, t }: { readonly area: ListenArea; readonly t: AreaT
 }
 
 /**
- * Render a part's frame.
- * @param props.area - the part.
+ * The Co-op & multiplayer frame: one moment of one game on three players' screens, the host's large beside the two of
+ * the players who joined the host's lobby, each with the player's name in its bottom corner in the player's color, and
+ * the lobby's code over the host's screen. The pictures' alternative text says whose view each is, so screen readers
+ * skip the names and the code.
+ */
+function PlayersFrame({ area, t }: { readonly area: PlayersArea; readonly t: AreaTranslate }) {
+  return <div className={`${css.frame} ${css.players}`} data-window-drag-exclude>
+    <div className={css.screens}>
+      {area.views.map((view, index) => <div key={view.player.key} className={css.screen} data-player={view.player.key}>
+        <img className={css.picture} src={view.picture} alt={t(`areas.multiplayer.view.${view.player.key}`)} decoding="async"
+          draggable={false} />
+        <span className={css.screenName} aria-hidden="true">
+          <span className={css.playerDot} />
+          {t('areas.multiplayer.view', { player: view.player.name })}
+          {index === 0 && <span className={css.host}>{t('areas.multiplayer.host')}</span>}
+        </span>
+        {index === 0 && <span className={css.lobby} aria-hidden="true">
+          {t('areas.multiplayer.lobby')}
+          <span className={css.lobbyCode}>{area.lobby}</span>
+        </span>}
+      </div>)}
+    </div>
+  </div>
+}
+
+/**
+ * The Export & sharing frame, one picture drawn on the WASD Engine site's night stage: the game's page at the site in a
+ * browser window, with Play over the game and its downloads under it, and over the window's right edge the Share card,
+ * whose private link reaches three friends and whose other way lists the game on Explore. Screen readers read the
+ * frame's name in place of its parts.
+ */
+function ShareFrame({ area, t }: { readonly area: ShareArea; readonly t: AreaTranslate }) {
+  return <div className={`${css.frame} ${css.share}`} role="img" aria-label={t('areas.sharing.picture', { game: area.game })}
+    data-window-drag-exclude>
+    <div className={css.stage}>
+      <div className={css.browser}>
+        <div className={css.browserBar}>
+          <span className={css.browserDots}><span /><span /><span /></span>
+          <span className={css.browserUrl}>{area.link}</span>
+        </div>
+        <div className={css.poster}>
+          <img className={css.picture} src={area.picture} alt="" decoding="async" draggable={false} />
+          <span className={css.posterPlay}>
+            <svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" /></svg>
+          </span>
+        </div>
+        <div className={css.pageBar}>
+          <span className={css.pageTitle}>{area.game}</span>
+          {area.downloads.map(name => <span key={name} className={css.pageDownload}><IconDownloadOutlineRegular size={12} />{name}</span>)}
+        </div>
+      </div>
+      <div className={css.shareCard}>
+        <span className={css.shareTitle}>{t('areas.sharing.share', { game: area.game })}</span>
+        <span className={css.shareOption}>
+          <span className={css.shareRadio} />
+          <span className={css.shareOptionText}>
+            <span className={css.shareOptionName}>{t('areas.sharing.explore')}</span>
+            <span className={css.shareOptionHint}>{t('areas.sharing.exploreHint')}</span>
+          </span>
+          <span className={css.shareOptionEnd}><IconGlobeOutlineRegular size={14} /></span>
+        </span>
+        <span className={css.shareOption} data-selected="">
+          <span className={css.shareRadio} />
+          <span className={css.shareOptionText}>
+            <span className={css.shareOptionName}>{t('areas.sharing.private')}</span>
+            <span className={css.shareOptionHint}>{t('areas.sharing.privateHint')}</span>
+          </span>
+          <span className={css.shareOptionEnd}>
+            {area.friends.map(friend => <span key={friend.key} className={css.friend} data-player={friend.key}>
+              {friend.name.charAt(0)}
+            </span>)}
+          </span>
+        </span>
+        <span className={css.shareLink}>
+          <IconLinkOutlineRegular size={13} />
+          <span className={css.shareLinkText}>{area.link}</span>
+          <IconCopyOutlineRegular size={13} />
+        </span>
+      </div>
+    </div>
+  </div>
+}
+
+/**
+ * Render a page's frame.
+ * @param props.area - the part, or a page on what WASD Engine itself does.
  * @param props.catalog - the add-on catalog, which names the add-ons on the Gameplay notes.
  * @param props.t - copy.
  * @returns the 16:9 frame, which fills its container's width.
  */
-export function AreaFrame({ area, catalog, t }: { readonly area: Area; readonly catalog: AreaCatalogState; readonly t: AreaTranslate }) {
+export function AreaFrame({ area, catalog, t }: {
+  readonly area: ShowcaseArea
+  readonly catalog: AreaCatalogState
+  readonly t: AreaTranslate
+}) {
   switch (area.kind) {
     case 'compare': return <CompareFrame area={area} t={t} />
     case 'callouts': return <CalloutFrame area={area} catalog={catalog} t={t} />
     case 'listen': return <ListenFrame area={area} t={t} />
-    default: return assertNever(area, 'Area.kind')
+    case 'players': return <PlayersFrame area={area} t={t} />
+    case 'share': return <ShareFrame area={area} t={t} />
+    default: return assertNever(area, 'ShowcaseArea.kind')
   }
 }
 
@@ -422,15 +525,11 @@ function useFold(list: RefObject<HTMLUListElement | null>, content: string): num
 }
 
 /**
- * Render the add-ons that do a part's work, or the tools that WASD Engine comes with for it: a label with their count,
- * then their chips; a list of add-ons longer than two rows shows those two until its button opens the rest. The names
- * and icons come from the catalog, so the chips wait for it.
- * @param props.area - the part.
- * @param props.catalog - the add-on catalog.
- * @param props.t - copy.
- * @returns the list.
+ * The add-ons that do a part's work, or the tools that WASD Engine comes with for it: a label with their count, then
+ * their chips; a list of add-ons longer than two rows shows those two until its button opens the rest. The names and
+ * icons come from the catalog, so the chips wait for it.
  */
-export function AreaWork({ area, catalog, t }: { readonly area: Area; readonly catalog: AreaCatalogState; readonly t: AreaTranslate }) {
+function PartWork({ area, catalog, t }: { readonly area: Area; readonly catalog: AreaCatalogState; readonly t: AreaTranslate }) {
   const listId = useId()
   const list = useRef<HTMLUListElement>(null)
   const [open, setOpen] = useState(false)
@@ -465,4 +564,64 @@ export function AreaWork({ area, catalog, t }: { readonly area: Area; readonly c
       </svg>
     </button>}
   </div>
+}
+
+/** A way's icon, at the size of its disc; WASD Engine's icons have no server, so it is drawn here at their stroke. */
+function WayIcon({ icon }: { readonly icon: AreaWayIcon }) {
+  switch (icon) {
+    case 'users': return <IconUsersOutlineMedium size={16} />
+    case 'download': return <IconDownloadOutlineMedium size={16} />
+    case 'globe': return <IconGlobeOutlineMedium size={16} />
+    case 'link': return <IconLinkOutlineMedium size={16} />
+    case 'server': return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.3">
+      <rect x="2.4" y="2.4" width="11.2" height="4.6" rx="1.4" />
+      <rect x="2.4" y="9" width="11.2" height="4.6" rx="1.4" />
+      <path d="M5 4.7h.01M5 11.3h.01" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+    default: return assertNever(icon, 'AreaWayIcon')
+  }
+}
+
+/** A page's ways in place of add-ons, under the page's label: each its icon, its name with its price, and what it does. */
+function Ways({ area, layout, t }: { readonly area: ServiceArea; readonly layout: AreaWaysLayout; readonly t: AreaTranslate }) {
+  return <div className={css.work} data-layout={layout}>
+    <p className={css.workLabel}>{t(`areas.${area.key}.ways`)}</p>
+    <ul className={css.ways} data-layout={layout}>
+      {area.ways.map(way => <li key={way.key} className={css.way}>
+        <span className={css.wayIcon} aria-hidden="true"><WayIcon icon={way.icon} /></span>
+        <span className={css.wayText}>
+          <span className={css.wayName}>
+            {t(`areas.${way.key}`)}
+            {way.price !== undefined && <span className={css.wayPrice}>{t(`areas.price.${way.price}`)}</span>}
+          </span>
+          <span className={css.wayDetail}>{t(`areas.${way.key}.detail`)}</span>
+        </span>
+      </li>)}
+    </ul>
+  </div>
+}
+
+/**
+ * Render what does a page's work: the add-ons or tools of a part of a game, or the ways of a page on what WASD Engine
+ * itself does.
+ * @param props.area - the part, or a page on what WASD Engine itself does.
+ * @param props.catalog - the add-on catalog.
+ * @param props.ways - how the page lines up ways.
+ * @param props.t - copy.
+ * @returns the list.
+ */
+export function AreaWork({ area, catalog, ways, t }: {
+  readonly area: ShowcaseArea
+  readonly catalog: AreaCatalogState
+  readonly ways: AreaWaysLayout
+  readonly t: AreaTranslate
+}) {
+  switch (area.kind) {
+    case 'compare':
+    case 'callouts':
+    case 'listen': return <PartWork area={area} catalog={catalog} t={t} />
+    case 'players':
+    case 'share': return <Ways area={area} layout={ways} t={t} />
+    default: return assertNever(area, 'ShowcaseArea.kind')
+  }
 }

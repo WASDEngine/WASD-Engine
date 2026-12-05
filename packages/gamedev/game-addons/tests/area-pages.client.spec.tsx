@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 /**
  * The add-ons' pages on each part of a game (areas.ts): every add-on of the shipped catalog belongs to exactly one part.
- * The Desktop introduction's page shows the parts in order, turns to the next one, and leaves after the last; the Your
- * Games section shows a tab for each part. A compare frame's divider follows its range, the Audio frame's sounds play
- * one version at a time, and the add-ons wait for the catalog, which loads once and is read again after a failure; a
- * list longer than two rows folds until its button opens it.
+ * The Desktop introduction's page shows the parts in order, then the pages on playing together online and on sharing
+ * with their ways side by side, turns to the next one, and leaves after the last, with its
+ * Continue in the introduction's forward row when the introduction gives one; the Your Games section shows the slides
+ * on playing together online and on sharing, with their ways, then every part's slide, in a row that scrolls sideways,
+ * with a pill for each slide that scrolls to it and shows which slide is in view, and on each slide prompts for the
+ * agent that copy on a click. A compare frame's divider follows its range,
+ * the Audio frame's sounds play one version at a time, and the add-ons wait for the catalog, which loads once and is
+ * read again after a failure; a list longer than two rows folds until its button opens it.
  */
 import { existsSync, readdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -15,7 +19,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { createAreaCatalog } from '../src/client/area-catalog.ts'
 import { AreaShowcase, type AreaShowcaseProps } from '../src/client/AreaShowcase.tsx'
-import { AREA_ADDON_COUNT, AREAS } from '../src/client/areas.ts'
+import { AREA_ADDON_COUNT, AREA_PROMPTS, AREAS, INTRODUCTION_AREAS, SHOWCASE_AREAS } from '../src/client/areas.ts'
 import { en } from '../src/client/locales.ts'
 import { OnboardingAreas, type OnboardingAreasProps } from '../src/client/OnboardingAreas.tsx'
 import type { GameAddonsCatalogView, GameAddonView } from '../src/types.ts'
@@ -83,11 +87,31 @@ function pages(options: { readonly page?: number; readonly busy?: boolean } = {}
   return { view, read, setPage, next }
 }
 
-/** The Your Games section, with the catalog read through `read`. */
-function showcase(read = vi.fn(() => Promise.resolve<GameAddonsCatalogView | undefined>(catalogView()))) {
-  const props: AreaShowcaseProps = { ...({} as AreaShowcaseProps), useCatalog: bindSnapshotSelector(createAreaCatalog(read)), t }
+/** The Your Games section, with the catalog read through `read` and the clipboard written through `copyText`. */
+function showcase(
+  read = vi.fn(() => Promise.resolve<GameAddonsCatalogView | undefined>(catalogView())),
+  copyText = vi.fn(async (_text: string) => true),
+) {
+  const props: AreaShowcaseProps = {
+    ...({} as AreaShowcaseProps), useCatalog: bindSnapshotSelector(createAreaCatalog(read)), copyText, t,
+  }
   render(<AreaShowcase {...props} />)
-  return { read }
+  return { read, copyText }
+}
+
+// jsdom lays nothing out, so it has no scrolling; a part's pill scrolls the row of slides.
+const scrollTo = vi.fn()
+Element.prototype.scrollTo = scrollTo
+
+const row = (): HTMLElement => screen.getByRole('list', { name: en['areas.slides'] })
+
+/**
+ * A slide of Your Games.
+ * @param key - the part, or a slide before the parts.
+ * @returns the slide's article, named by its title.
+ */
+function slide(key: (typeof SHOWCASE_AREAS)[number]['key']): HTMLElement {
+  return screen.getByRole('article', { name: en[`areas.${key}.title`] })
 }
 
 const heading = (): HTMLElement => screen.getByRole('heading', { level: 1 })
@@ -109,7 +133,9 @@ it('lists every add-on of the shipped catalog on exactly one part, and names on 
   }
 })
 
-it('shows a page for each part, whose Continue turns to the next page and, on the last, leaves the pages', async () => {
+it('shows a page for each part, then multiplayer and sharing, whose Continue turns the page and, on the last, leaves', async () => {
+  expect(INTRODUCTION_AREAS.slice(0, AREAS.length)).toEqual(AREAS)
+  expect(INTRODUCTION_AREAS.slice(AREAS.length).map(area => area.key)).toEqual(['multiplayer', 'sharing'])
   const first = pages()
   await act(async () => {})
   expect(heading().textContent).toBe(en['areas.environments.title'])
@@ -117,7 +143,7 @@ it('shows a page for each part, whose Continue turns to the next page and, on th
   expect(document.activeElement).toBe(heading())
   expect(heading().parentElement?.className).toContain('intro-copy')
   expect(screen.getByText(en['areas.environments.pitch']).className).toBe('intro-subtitle')
-  expect(screen.getByText(`1 of ${AREAS.length}`)).toBeTruthy()
+  expect(screen.getByText(`1 of ${INTRODUCTION_AREAS.length}`)).toBeTruthy()
   const proceed = screen.getByRole('button', { name: en['areas.continue'] })
   expect(proceed.className).toContain('intro-action')
   fireEvent.click(proceed)
@@ -126,9 +152,9 @@ it('shows a page for each part, whose Continue turns to the next page and, on th
   expect(first.read).toHaveBeenCalledOnce()
   cleanup()
 
-  const last = pages({ page: AREAS.length - 1 })
-  expect(heading().textContent).toBe(en['areas.audio.title'])
-  expect(screen.getByText(`${AREAS.length} of ${AREAS.length}`)).toBeTruthy()
+  const last = pages({ page: INTRODUCTION_AREAS.length - 1 })
+  expect(heading().textContent).toBe(en['areas.sharing.title'])
+  expect(screen.getByText(`${INTRODUCTION_AREAS.length} of ${INTRODUCTION_AREAS.length}`)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: en['areas.continue'] }))
   expect(last.next).toHaveBeenCalledOnce()
   expect(last.setPage).not.toHaveBeenCalled()
@@ -145,11 +171,11 @@ it('shows only the frame of the page it turns to', async () => {
   }
   render(<Turning />)
   await act(async () => {})
-  for (const [index, area] of AREAS.entries()) {
+  for (const [index, area] of INTRODUCTION_AREAS.entries()) {
     expect(heading().textContent).toBe(en[`areas.${area.key}.title`])
     // Every frame declines the window drag, so this counts the frames on the page.
     expect(document.querySelectorAll('[data-window-drag-exclude]')).toHaveLength(1)
-    if (index < AREAS.length - 1) fireEvent.click(screen.getByRole('button', { name: en['areas.continue'] }))
+    if (index < INTRODUCTION_AREAS.length - 1) fireEvent.click(screen.getByRole('button', { name: en['areas.continue'] }))
   }
 })
 
@@ -169,8 +195,8 @@ it('shows Continue in the introduction\'s forward row while the introduction giv
 
 it('shows the last page for a page past the last and sets the page to it, and waits while the introduction is busy', () => {
   const back = pages({ page: Number.POSITIVE_INFINITY })
-  expect(heading().textContent).toBe(en['areas.audio.title'])
-  expect(back.setPage).toHaveBeenCalledWith(AREAS.length - 1)
+  expect(heading().textContent).toBe(en['areas.sharing.title'])
+  expect(back.setPage).toHaveBeenCalledWith(INTRODUCTION_AREAS.length - 1)
   cleanup()
 
   const busy = pages({ busy: true })
@@ -181,44 +207,194 @@ it('shows the last page for a page past the last and sets the page to it, and wa
   expect(busy.next).not.toHaveBeenCalled()
 })
 
-it('shows the Your Games section with a tab for each part, the chosen part\'s frame, and its add-ons from the catalog', async () => {
+it('shows the Your Games section with every slide in a row, each with its frame and its add-ons from the catalog', async () => {
   const { read } = showcase()
   expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(en['areas.heading'])
   expect(screen.getByText(new RegExp(`and ${AREA_ADDON_COUNT} proven add-ons`))).toBeTruthy()
-  const tabs = within(screen.getByRole('tablist', { name: en['areas.list'] })).getAllByRole('tab')
-  expect(tabs.map(tab => tab.textContent)).toEqual(AREAS.map(area => en[`areas.${area.key}.title`]))
-  expect(tabs.map(tab => tab.getAttribute('aria-selected'))).toEqual(AREAS.map((_area, index) => String(index === 0)))
-  const panel = screen.getByRole('tabpanel')
-  expect(within(panel).getByRole('heading', { level: 3 }).textContent).toBe(en['areas.environments.title'])
+  const titles = SHOWCASE_AREAS.map(area => en[`areas.${area.key}.title`])
+  expect(titles.slice(0, 2)).toEqual([en['areas.multiplayer.title'], en['areas.sharing.title']])
+  expect(SHOWCASE_AREAS.slice(2)).toEqual(AREAS)
+  const parts = within(screen.getByRole('navigation', { name: en['areas.list'] })).getAllByRole('button')
+  expect(parts.map(part => part.textContent)).toEqual(titles)
+  expect(parts.map(part => part.getAttribute('aria-current'))).toEqual(titles.map((_title, index) => index === 0 ? 'true' : null))
+  expect(parts.map(part => document.getElementById(part.getAttribute('aria-controls') ?? '')?.parentElement)).toEqual(titles.map(() => row()))
+  // One slide for each, in order, each named by its title.
+  expect(Array.from(row().children, item => within(item as HTMLElement).getByRole('article').getAttribute('aria-labelledby'))
+    .map(id => document.getElementById(id ?? '')?.textContent)).toEqual(titles)
+  const environments = slide('environments')
+  expect(within(environments).getByRole('heading', { level: 3 }).textContent).toBe(en['areas.environments.title'])
+  expect(within(environments).getByText(en['areas.environments.pitch'])).toBeTruthy()
   // The chips wait for the catalog's names.
-  expect(within(panel).getByText(en['areas.addons']).nextElementSibling?.tagName).toBe('UL')
+  expect(within(environments).getByText(en['areas.addons']).nextElementSibling?.tagName).toBe('UL')
   await act(async () => {})
-  const environments = AREAS[0]
   // In the part's order, each named by its title: its icon, or the title's letter while it has none, is decorative.
-  const links = within(panel).getAllByRole('link')
-  expect(links.map(link => link.getAttribute('href'))).toEqual(environments.addons.map(id => `https://example.test/${id}`))
-  expect(environments.addons.map(id => within(panel).getByRole('link', { name: `Title ${id}` }))).toEqual(links)
+  const addons = AREAS[0].addons
+  const links = within(environments).getAllByRole('link')
+  expect(links.map(link => link.getAttribute('href'))).toEqual(addons.map(id => `https://example.test/${id}`))
+  expect(addons.map(id => within(environments).getByRole('link', { name: `Title ${id}` }))).toEqual(links)
   expect(links[0]?.getAttribute('target')).toBe('_blank')
-  expect(links[0]?.getAttribute('title')).toBe(`Summary of ${environments.addons[0]}.`)
+  expect(links[0]?.getAttribute('title')).toBe(`Summary of ${addons[0]}.`)
   expect(links[0]?.querySelector('img')?.getAttribute('src')).toBe(ICON)
   expect(links[1]?.querySelector('img')).toBeNull()
   expect(read).toHaveBeenCalledOnce()
 
-  // The WAI-ARIA tab keys, then the Gameplay notes, which name their add-ons.
-  fireEvent.keyDown(tabs[0]!, { key: 'ArrowRight' })
-  expect(document.activeElement).toBe(tabs[1])
-  expect(tabs[1]?.getAttribute('aria-selected')).toBe('true')
-  fireEvent.keyDown(tabs[1]!, { key: 'End' })
-  expect(document.activeElement).toBe(tabs.at(-1))
-  expect(within(screen.getByRole('tabpanel', { name: en['areas.audio.title'] })).getAllByRole('link').map(link => link.textContent))
-    .toEqual(['ElevenLabs', 'SuperCollider'])
-  fireEvent.keyDown(tabs.at(-1)!, { key: 'Home' })
-  expect(document.activeElement).toBe(tabs[0])
-  fireEvent.click(screen.getByRole('tab', { name: en['areas.gameplay.title'] }))
-  const notes = screen.getByRole('list', { name: t('areas.callouts', { title: en['areas.gameplay.title'] }) })
+  // Audio's tools, then the Gameplay notes, which name their add-ons.
+  expect(within(slide('audio')).getAllByRole('link').map(link => link.textContent)).toEqual(['ElevenLabs', 'SuperCollider'])
+  const notes = within(slide('gameplay')).getByRole('list', { name: t('areas.callouts', { title: en['areas.gameplay.title'] }) })
   expect(within(notes).getAllByRole('listitem').map(item => item.textContent)).toEqual([
     `${en['areas.gameplay.quests']}with Title godot-state-charts`, `${en['areas.gameplay.people']}with Title beehave`,
     `${en['areas.gameplay.items']}with Title gloot`, `${en['areas.gameplay.conversations']}with Title dialogue-manager`,
+  ])
+})
+
+it('scrolls the row to a slide from its pill, and marks the pill of the slide in view', () => {
+  // jsdom lays nothing out: the row shows 700px of its 5,100px, and each slide is 620px wide, 640px from the next.
+  let scrolled = 0
+  let shownWidth = 700
+  const isRow = (element: Element): boolean => element.getAttribute('aria-label') === en['areas.slides']
+  const place = (element: Element): number => element.parentElement !== null && isRow(element.parentElement)
+    ? Array.from(element.parentElement.children).indexOf(element)
+    : -1
+  vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
+    return Math.max(place(this), 0) * 640
+  })
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const index = place(this)
+    const left = isRow(this) ? 0 : index * 640 - scrolled
+    const width = isRow(this) ? shownWidth : index === -1 ? 0 : 620
+    return { left, right: left + width, top: 0, bottom: 600, width, height: 600, x: left, y: 0, toJSON: () => ({}) }
+  })
+  vi.spyOn(Element.prototype, 'scrollLeft', 'get').mockImplementation(function (this: Element) { return isRow(this) ? scrolled : 0 })
+  vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(function (this: Element) { return isRow(this) ? 8 * 640 - 20 : 0 })
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return isRow(this) ? shownWidth : 0 })
+  showcase()
+  const parts = within(screen.getByRole('navigation', { name: en['areas.list'] })).getAllByRole('button')
+  const current = (): (string | null)[] => parts.map(part => part.getAttribute('aria-current'))
+  fireEvent.click(parts[3]!)
+  expect(scrollTo).toHaveBeenLastCalledWith({ left: 3 * 640 })
+  expect(scrollTo.mock.contexts.at(-1)).toBe(row())
+  scrolled = 3 * 640
+  fireEvent.scroll(row())
+  const only = (index: number): (string | null)[] => parts.map((_part, each) => each === index ? 'true' : null)
+  expect(current()).toEqual(only(3))
+  // At the row's end, the last slide shows whole and the one before it in part.
+  scrolled = 7 * 640 - 80
+  fireEvent.scroll(row())
+  expect(current()).toEqual(only(7))
+  // A row that shows 1,400px ends with two slides whole: a pill that scrolls it there marks its own slide, both before
+  // the row moves and once it rests, until the user scrolls the row elsewhere.
+  shownWidth = 1400
+  scrolled = 640
+  fireEvent.scroll(row())
+  expect(current()).toEqual(only(1))
+  fireEvent.click(parts[7]!)
+  expect(scrollTo).toHaveBeenLastCalledWith({ left: 8 * 640 - 20 - 1400 })
+  scrolled = 8 * 640 - 20 - 1400
+  fireEvent.scroll(row())
+  expect(current()).toEqual(only(7))
+  fireEvent.click(parts[6]!)
+  expect(scrollTo).toHaveBeenLastCalledWith({ left: 8 * 640 - 20 - 1400 })
+  expect(current()).toEqual(only(6))
+  scrolled = 2 * 640
+  fireEvent.scroll(row())
+  expect(current()).toEqual(only(2))
+})
+
+it('offers prompts for the agent on each slide, after the frame and before the part\'s name, and copies one on a click', async () => {
+  const { copyText } = showcase()
+  for (const area of SHOWCASE_AREAS) {
+    const title = en[`areas.${area.key}.title`]
+    const prompts = within(slide(area.key)).getByRole('list', { name: t('areas.examplesList', { title }) })
+    expect(within(prompts).getAllByRole('button').map(button => button.getAttribute('aria-label')))
+      .toEqual(AREA_PROMPTS.map(key => t('areas.copyExample', { prompt: en[`areas.${area.key}.${key}`] })))
+  }
+  const physics = slide('physics')
+  const prompts = within(physics).getByRole('list', { name: t('areas.examplesList', { title: en['areas.physics.title'] }) })
+  // The frame first, then the prompts under their label, then the part's name, whose place the prompts take with hover.
+  const frame = physics.firstElementChild
+  const slider = within(physics).getByRole('slider')
+  expect(frame?.contains(slider)).toBe(true)
+  expect(frame?.contains(prompts)).toBe(false)
+  const order = [slider, within(physics).getByText(en['areas.examples']), prompts, within(physics).getByRole('heading', { level: 3 })]
+  for (const [index, element] of order.slice(1).entries()) {
+    expect(order[index]?.compareDocumentPosition(element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  }
+
+  const buttons = within(prompts).getAllByRole('button')
+  fireEvent.click(buttons[1]!)
+  await act(async () => {})
+  expect(copyText).toHaveBeenCalledWith(en['areas.physics.prompt2'])
+  expect(buttons[1]?.textContent).toBe(`${en['areas.physics.prompt2']}${en['areas.copied']}`)
+  expect(buttons[1]?.nextElementSibling?.getAttribute('role')).toBe('status')
+  expect(buttons[1]?.nextElementSibling?.textContent).toBe(en['areas.copied'])
+
+  // A refused write selects the prompt for a keyboard copy.
+  copyText.mockResolvedValueOnce(false)
+  fireEvent.click(buttons[0]!)
+  await act(async () => {})
+  expect(copyText).toHaveBeenLastCalledWith(en['areas.physics.prompt1'])
+  expect(buttons[0]?.textContent).toBe(en['areas.physics.prompt1'])
+  expect(window.getSelection()?.toString()).toBe(en['areas.physics.prompt1'])
+})
+
+it('shows playing together online on three players\' screens and sharing on a game\'s page, each with its ways', () => {
+  showcase()
+  // Each player's screen says whose view it is; the names under them and the lobby code repeat the pictures.
+  const multiplayer = slide('multiplayer')
+  expect(within(multiplayer).getAllByRole('img').map(picture => picture.getAttribute('alt')))
+    .toEqual([en['areas.multiplayer.view.maya'], en['areas.multiplayer.view.leo'], en['areas.multiplayer.view.sam']])
+  const screens = multiplayer.querySelector('[data-window-drag-exclude]')
+  expect(screens?.textContent).toBe(`Maya's view${en['areas.multiplayer.host']}${en['areas.multiplayer.lobby']}K7QM2XLeo's viewSam's view`)
+  expect(within(multiplayer).queryByText('K7QM2X')?.closest('[aria-hidden="true"]')).toBeTruthy()
+  // The sharing frame is one picture, named for screen readers, of the game's page and the Share card.
+  const sharing = slide('sharing')
+  const page = within(sharing).getByRole('img', { name: t('areas.sharing.picture', { game: 'Little Shrine' }) })
+  expect(page.hasAttribute('data-window-drag-exclude')).toBe(true)
+  expect(within(page).getAllByText('wasdengine.com/games/little-shrine-7hq2xm4kp9ta')).toHaveLength(2)
+  expect(within(page).getByText(en['areas.sharing.private']).closest('[data-selected]')).toBeTruthy()
+  expect(within(page).getByText(en['areas.sharing.explore']).closest('[data-selected]')).toBeNull()
+  // Their ways take the add-ons' place: a name, the price where the slide says it, and what the way does.
+  const ways = (key: 'multiplayer' | 'sharing'): (string | null)[] => {
+    const label = within(slide(key)).getByText(en[`areas.${key}.ways`])
+    return within(label.nextElementSibling as HTMLElement).getAllByRole('listitem').map(item => item.textContent)
+  }
+  expect(ways('multiplayer')).toEqual([
+    `${en['areas.multiplayer.hosted']}${en['areas.price.free']}${en['areas.multiplayer.hosted.detail']}`,
+    `${en['areas.multiplayer.dedicated']}${en['areas.price.monthly']}${en['areas.multiplayer.dedicated.detail']}`,
+  ])
+  expect(ways('sharing')).toEqual([
+    `${en['areas.sharing.apps']}${en['areas.sharing.apps.detail']}`,
+    `${en['areas.sharing.web']}${en['areas.sharing.web.detail']}`,
+    `${en['areas.sharing.link']}${en['areas.sharing.link.detail']}`,
+  ])
+  expect(within(multiplayer).queryAllByRole('link')).toEqual([])
+  expect(within(sharing).queryAllByRole('link')).toEqual([])
+})
+
+it('lines the ways up side by side on the introduction\'s page and one under another on a Your Games slide', async () => {
+  pages({ page: AREAS.length })
+  await act(async () => {})
+  expect(heading().textContent).toBe(en['areas.multiplayer.title'])
+  expect(screen.getAllByRole('img').map(picture => picture.getAttribute('alt')))
+    .toEqual([en['areas.multiplayer.view.maya'], en['areas.multiplayer.view.leo'], en['areas.multiplayer.view.sam']])
+  const page = screen.getByText(en['areas.multiplayer.ways']).nextElementSibling as HTMLElement
+  expect(page.getAttribute('data-layout')).toBe('row')
+  expect(within(page).getAllByRole('listitem')).toHaveLength(2)
+  cleanup()
+
+  showcase()
+  const slideWays = within(slide('multiplayer')).getByText(en['areas.multiplayer.ways']).nextElementSibling as HTMLElement
+  expect(slideWays.getAttribute('data-layout')).toBe('column')
+})
+
+it('lists the apps and the web version on the introduction\'s sharing page, without the slide\'s share link', async () => {
+  pages({ page: AREAS.length + 1 })
+  await act(async () => {})
+  expect(heading().textContent).toBe(en['areas.sharing.title'])
+  const ways = screen.getByText(en['areas.sharing.ways']).nextElementSibling as HTMLElement
+  expect(within(ways).getAllByRole('listitem').map(item => item.textContent)).toEqual([
+    `${en['areas.sharing.apps']}${en['areas.sharing.apps.detail']}`,
+    `${en['areas.sharing.web']}${en['areas.sharing.web.detail']}`,
   ])
 })
 
@@ -237,7 +413,6 @@ it('moves a compare frame\'s divider with its range, and labels both pictures', 
 it('plays one version of a sound at a time, loads the other then, and sends a sound back to its start when its tab is left', () => {
   stubPlayback()
   showcase()
-  fireEvent.click(screen.getByRole('tab', { name: en['areas.audio.title'] }))
   const sounds = within(screen.getByRole('tablist', { name: en['areas.listenTabs'] })).getAllByRole('tab')
   expect(sounds.map(tab => tab.textContent)).toEqual(['Voice', 'Sound effects', 'Music', 'Whole scene'])
   const voice = screen.getByRole('tabpanel', { name: 'Voice' })
@@ -271,7 +446,7 @@ it('folds a list longer than two rows until its button opens it', async () => {
   await act(async () => {})
   const environments = AREAS[0]
   expect(environments.addons.length).toBeGreaterThan(7)
-  const more = screen.getByRole('button', { name: t('areas.showAll', { count: environments.addons.length }) })
+  const more = within(slide('environments')).getByRole('button', { name: t('areas.showAll', { count: environments.addons.length }) })
   expect(more.getAttribute('aria-expanded')).toBe('false')
   const chips = (): HTMLElement[] => Array.from(document.getElementById(more.getAttribute('aria-controls')!)!.children) as HTMLElement[]
   expect(chips().map(chip => chip.hidden)).toEqual(environments.addons.map((_id, index) => index >= 6))
