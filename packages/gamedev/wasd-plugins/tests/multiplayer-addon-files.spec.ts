@@ -363,16 +363,20 @@ describe('an install of the add-on', () => {
     })
     await rm(join(dir, 'addons'), { recursive: true })
     await symlink(join(shared, 'addons'), join(dir, 'addons'))
+    // The expected paths are read before each call starts: a read inside the matcher's argument would leave a quick
+    // refusal without a handler until the read ends, which Vitest reports as an unhandled rejection.
+    const sharedAddons = await realpath(join(shared, 'addons'))
     await expect(installMultiplayerAddon(dir, ADDON)).rejects.toThrow(
-      `The setup changed nothing: addons in ${dir} leads outside the project, to ${await realpath(join(shared, 'addons'))}, where the setup would write the add-on's files and change them for every project that links there.`,
+      `The setup changed nothing: addons in ${dir} leads outside the project, to ${sharedAddons}, where the setup would write the add-on's files and change them for every project that links there.`,
     )
     expect(await entriesOf(shared)).toEqual(before)
     await rm(join(dir, 'addons'))
     await mkdir(join(dir, 'addons'))
     await symlink(join('..', 'gone'), join(dir, 'addons', 'wasd_multiplayer'))
+    const gone = join(await realpath(dir), 'gone')
     await expect(installMultiplayerAddon(dir, ADDON)).rejects.toMatchObject({
       code: 'WASD_MULTIPLAYER_OUTSIDE_PROJECT',
-      message: `The setup changed nothing: addons/wasd_multiplayer in ${dir} is a link to ${join(await realpath(dir), 'gone')}, where no folder exists. Make it a folder of the project, then call wasd_multiplayer_setup again.`,
+      message: `The setup changed nothing: addons/wasd_multiplayer in ${dir} is a link to ${gone}, where no folder exists. Make it a folder of the project, then call wasd_multiplayer_setup again.`,
     })
     await expect(lstat(join(dir, '.wasdengine', 'backups'))).rejects.toThrow(/ENOENT/u)
   })
@@ -394,8 +398,10 @@ describe('an install of the add-on', () => {
     await writeFile(join(addon, 'wasd_multiplayer.gd'), 'extends Node\n# The game\'s patch.\n')
     await mkdir(join(dir, '.wasdengine'), { recursive: true })
     await symlink(outside, join(dir, '.wasdengine', 'backups'))
+    // Read before the call starts, so that a quick refusal has the matcher's handler at once.
+    const realOutside = await realpath(outside)
     await expect(installMultiplayerAddon(dir, ADDON)).rejects.toThrow(
-      `The setup changed nothing: .wasdengine/backups in ${dir} leads outside the project, to ${await realpath(outside)}, where the setup would keep the game's versions of the add-on files it replaces. Make it a folder of the project, then call wasd_multiplayer_setup again.`,
+      `The setup changed nothing: .wasdengine/backups in ${dir} leads outside the project, to ${realOutside}, where the setup would keep the game's versions of the add-on files it replaces. Make it a folder of the project, then call wasd_multiplayer_setup again.`,
     )
     expect(await readdir(outside)).toEqual([])
     expect(await readFile(join(addon, 'wasd_multiplayer.gd'), 'utf8')).toBe('extends Node\n# The game\'s patch.\n')
