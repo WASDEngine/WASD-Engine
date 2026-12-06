@@ -10,7 +10,7 @@
  * Two more pages are on what WASD Engine itself does for a game rather than its add-ons: playing it together online,
  * whose frame shows one moment of one game on three players' screens, and exporting and sharing it, whose frame shows
  * the game's page at WASD Engine's site beside the Share card. Each lists its ways in place of add-ons. They follow the
- * parts in the Desktop introduction (`INTRODUCTION_AREAS`) and come before them in Your Games (`SHOWCASE_AREAS`). Their
+ * parts in the Desktop introduction (`INTRODUCTION_AREAS`) and come before them in Your games (`SHOWCASE_AREAS`). Their
  * pictures come from the WASD Engine site's Ship it and Export sections.
  */
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -201,10 +201,10 @@ export interface ShareArea {
   readonly ways: readonly AreaWay[]
 }
 
-/** A page on what WASD Engine itself does for a game, which Your Games shows before the parts and the introduction after them. */
+/** A page on what WASD Engine itself does for a game, which Your games shows before the parts and the introduction after them. */
 export type ServiceArea = PlayersArea | ShareArea
 
-/** A page of the introduction or a slide of Your Games: a part of a game, or a page on what WASD Engine itself does. */
+/** A page of the introduction or a slide of Your games: a part of a game, or a page on what WASD Engine itself does. */
 export type ShowcaseArea = ServiceArea | Area
 
 function sound(key: AreaSoundKey, without: string, withClip: string, waveWithout: string, waveWith: string): AreaSound {
@@ -349,14 +349,14 @@ const SHARING_INTRODUCTION: ShareArea = { ...SHARING, ways: SHARING.ways.filter(
 /** The pages of the Desktop introduction, in order: the parts of a game, then playing together online and sharing. */
 export const INTRODUCTION_AREAS: readonly [ShowcaseArea, ...ShowcaseArea[]] = [...AREAS, MULTIPLAYER, SHARING_INTRODUCTION]
 
-/** The slides of Your Games, in order: playing together online and sharing, then the parts of a game. */
+/** The slides of Your games, in order: playing together online and sharing, then the parts of a game. */
 export const SHOWCASE_AREAS: readonly [ShowcaseArea, ...ShowcaseArea[]] = [MULTIPLAYER, SHARING, ...AREAS]
 
 /** How many add-ons the pages list: the whole catalog, as each add-on belongs to one part. */
 export const AREA_ADDON_COUNT = AREAS.reduce((count, area) => count + area.addons.length, 0)
 
 /**
- * The prompts that each part's slide in Your Games offers for the user's agent, as the last segment of their copy's
+ * The prompts that each part's slide in Your games offers for the user's agent, as the last segment of their copy's
  * keys, `areas.<key>.prompt1` and so on.
  */
 export const AREA_PROMPTS = ['prompt1', 'prompt2', 'prompt3'] as const

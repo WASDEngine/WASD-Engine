@@ -331,7 +331,7 @@ GIMP 3 was not found: this installation of WASD Engine has no GIMP runtime for d
 以下限制描述 GIMP 工具当前的不足。
 
 - **连接的 agent 除非指明会话，否则共享一个 GIMP** — 通过 WASD Engine 的 MCP 服务器连接、调用时未传入 `session` 的 agent 共用打开的图像、它们的 id 和一个 Python 命名空间，因此其中一个可能修改或关闭另一个的图像，一个耗时的滤镜或脚本也会推迟其他 agent 的调用。
-- **空闲的 Session 会丢失图像** — Session 的工作进程在 `workerIdleTimeoutMs` 内没有调用时停止，或在另一个 Session 需要占用 `maxWorkers` 中的位置时停止，打开的图像和未保存的更改随之丢失。
+- **空闲的 Session 会丢失图像** — Session 的工作进程在 `workerIdleTimeoutMs` 内没有调用时停止，或在另一个 Session 启动时发现电脑内存不足而停止，打开的图像和未保存的更改随之丢失。
 - **没有窗口** — 工具不提供画布、界面或 GIMP 截图，`pdb_run` 以非交互方式运行每个过程，不显示其对话框；`snapshot` 是查看图像的唯一方式。
 - **重启会丢失打开的图像** — 崩溃、`requestTimeoutMs` 或 `timeout_seconds` 到期，或正在运行的调用被取消，都会使 GIMP 停止；打开的图像、未保存的更改、选区和 Python 命名空间随之丢失，新的工作进程启动时没有打开的图像。
 - **首次启动较慢** — 使用新配置目录的首次启动约需 15 秒，触发它的工具调用会一直等待。

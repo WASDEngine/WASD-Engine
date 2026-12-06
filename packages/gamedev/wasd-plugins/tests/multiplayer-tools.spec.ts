@@ -1,6 +1,6 @@
 /** The multiplayer tools, as the Session's agent and connected agents call them, against an in-memory WASD Engine site. */
 import { createHmac } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -164,7 +164,7 @@ describe('wasd_multiplayer_setup', () => {
     const definitions = multiplayerToolDefinitions(toolHost(site, dir).host, appSurface().surface)
     const { value, text } = await call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted', voice: 'proximity', voice_party_radio: true })
     expect(value).toMatchObject({ mode: 'player_hosted', voice: 'proximity', project_changed: true, desktop_extensions: 'unavailable' })
-    expect(text).toContain('Desktop builds of this game get no voice chat for now, since this WASD Engine has no native extensions to install; Web builds have it.')
+    expect(text).toContain('Desktop builds of this game get no online play or voice chat for now, since this WASD Engine has no native extensions to install; Web builds have them. Call wasd_multiplayer_setup again later to add them.')
     expect(text).toContain('It has proximity voice chat, which each player turns on in the game, with push-to-talk on V at first.')
     expect(text).toContain('`await WasdMultiplayer.enable_voice()`')
     expect(text).toContain('`WasdMultiplayer.set_voice_emitter(peer_id, character)`')
@@ -188,7 +188,7 @@ describe('wasd_multiplayer_setup', () => {
     expect(await readFile(join(dir, 'project.godot'), 'utf8')).toBe(project)
   })
 
-  it('puts the native extensions into a game with voice chat, and says why when it cannot', async () => {
+  it('puts the native extensions into a player-hosted game and a game with voice chat, and says why when it cannot', async () => {
     const site = multiplayerSite()
     const dir = await multiplayerProject()
     await mkdir(join(dir, '.godot'))
@@ -215,9 +215,17 @@ describe('wasd_multiplayer_setup', () => {
     }).host, appSurface().surface)
     const failed = await call(failing, 'wasd_multiplayer_setup', { mode: 'player_hosted' })
     expect(failed.value).toMatchObject({ desktop_extensions: 'unavailable' })
-    expect(failed.text).toContain('since the native extensions archive did not download (HTTP 404); Web builds have it.')
-    // A game without voice chat gets none, and the result says nothing of them.
-    const silent = await call(failing, 'wasd_multiplayer_setup', { mode: 'player_hosted', voice: 'none' })
+    expect(failed.text).toContain('since the native extensions archive did not download (HTTP 404); Web builds have them.')
+    // A player-hosted game without voice chat needs them for online play.
+    await rm(join(dir, 'addons', 'wasd_native'), { recursive: true })
+    const lobbies = await call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted', voice: 'none' })
+    expect(lobbies.value).toMatchObject({ voice: 'none', desktop_extensions: 'installed' })
+    expect(await readFile(join(dir, 'addons', 'wasd_native', 'webrtc.gdextension'), 'utf8')).toBe('webrtc.gdextension')
+    const offline = await call(failing, 'wasd_multiplayer_setup', { mode: 'player_hosted' })
+    expect(offline.value).toMatchObject({ desktop_extensions: 'unavailable' })
+    expect(offline.text).toContain('Desktop builds of this game get no online play for now, since the native extensions archive did not download (HTTP 404); Web builds have it. Call wasd_multiplayer_setup again later to add it.')
+    // A dedicated game without voice chat needs none, and the result says nothing of them.
+    const silent = await call(failing, 'wasd_multiplayer_setup', { mode: 'dedicated' })
     expect(silent.value).not.toHaveProperty('desktop_extensions')
   })
 
@@ -528,9 +536,10 @@ describe('multiplayer tools of connected agents', () => {
 
   it('join the wasd provider after the release tools, with the multiplayer rules in its instructions', () => {
     const tools = multiplayerMcpTools(multiplayerToolDefinitions(toolHost(multiplayerSite(), '/game').host, MCP_SURFACE))
-    const provider = wasdMcpProvider([], { claim: () => Promise.resolve() }, tools, MULTIPLAYER_MCP_INSTRUCTIONS)
+    const provider = wasdMcpProvider([], { claim: () => Promise.resolve() }, 'https://wasdengine.test/explore', tools, MULTIPLAYER_MCP_INSTRUCTIONS)
     expect(provider.tools().map(entry => entry.name)).toEqual([...MULTIPLAYER_TOOLS])
     expect(provider.instructions).toContain(MULTIPLAYER_MCP_INSTRUCTIONS)
+    expect(provider.description).toMatch(/^Export the game, add online multiplayer, and release it with a share link, /u)
     expect(MULTIPLAYER_MCP_INSTRUCTIONS).toContain('State the monthly price and what it includes before suggesting a server, or that it is free while one is left when your user confirms, if wasd_server_plans lists free servers of that size left for your user\'s account,')
   })
 })

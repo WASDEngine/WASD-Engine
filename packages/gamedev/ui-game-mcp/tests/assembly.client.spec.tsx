@@ -5,13 +5,14 @@
  * at boot, a reveal event opens the Session it names, and the projects view shadows the conversation exactly while the
  * introduction's workflow choice is With another agent, with Playtest, Export / Share, and Create devlog among each
  * project's actions and the project folders read through the game MCP Remote for the tiles' buttons, the New game tile's
- * request for the Create game project dialog, the games as buttons in place of the sidebar's Workspace browser, and the
- * Connect another agent row above Join Discord at the sidebar foot.
+ * request for the Create game project dialog, which then offers no Open existing folder, the games as buttons in place of
+ * the sidebar's Workspace browser, and the Connect another agent row above Join Discord at the sidebar foot.
  */
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import { Config as OnboardingConfig } from '@deepseek-ai/dsh-client-ui-settings-account'
 import type { OnboardingWorkflow } from '@deepseek-ai/dsh-client-ui-settings-account/client'
+import type { GameProjectDialogInjected } from '@deepseek-ai/dsh-client-ui-workspace/src/client/wasdengine/game-project.tsx'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { afterEach, expect, vi } from 'vitest'
 import { AgentProjectList } from '../src/client/AgentProjectList.tsx'
@@ -119,12 +120,19 @@ it('shows the projects view in place of the conversation while the user builds g
   injected().newGame()
   expect(requests).toHaveBeenCalledTimes(1)
   await vi.waitFor(() => { expect(mock.log.calls('pluginManager/listBundles')).toHaveLength(1) })
+  // The dialog follows the same choice: the game list replaced the Workspace browser, the only surface that shows the
+  // folder flow of Open existing folder, so the dialog offers no Open existing folder.
+  const dialog = c.ctx.slots.entries('shell.overlay').find(entry => entry.options.id === 'workspace.game-project')?.inject
+  expect(dialog).toBeDefined()
+  const dialogFace = (dialog as (() => GameProjectDialogInjected) & NonNullable<typeof dialog>)()
+  expect(dialogFace.hooks.gameProjects.getSnapshot()).toMatchObject({ requested: true, otherAgent: true })
 
   mock.unary('settings/describe', onboardingServed('standalone'))
   mock.streams.push('$events', { type: 'emit', event: 'settings/document-updated', args: ['ui-settings-account', 2] })
   await vi.waitFor(() => { expect(projects()).toEqual([]) })
   expect(footer()).not.toContain('game-mcp-setup')
   expect(sidebarList()).toBe(false)
+  expect(dialogFace.hooks.gameProjects.getSnapshot().otherAgent).toBe(false)
   expect(c.ctx.slots.spec('game-mcp.projects.actions')).toBeUndefined()
   expect(actions()).toEqual([])
   expect(occupant('game-mcp.projects.cover')).toEqual([])

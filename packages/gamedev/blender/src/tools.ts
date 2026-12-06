@@ -15,6 +15,7 @@ import type { AppTool, AppToolDependencies, JsonObject } from '@deepseek-ai/dsh-
 import {
   LISTED_RUN_FILES, MAX_RUN_NAME_CHARS, MAX_SCRIPT_ARGS, MAX_SCRIPT_RUNS, type BlenderScripts, type ScriptCallReport, type ScriptRunReport,
 } from './scripts.ts'
+import type { BlenderServerOptions } from './types.ts'
 import { editVideoTool } from './video.ts'
 
 /** Longest edge of a final render requested through tool arguments. */
@@ -101,6 +102,9 @@ const ExportFileReply = z.object({ path: z.string(), format: z.string(), bytes: 
 /** Directions a preview looks from, in the order a preview's parameter lists them. */
 const PREVIEW_VIEWS = ['iso', 'front', 'back', 'left', 'right', 'top'] as const
 
+/** Edge in pixels of each view that `render_preview` renders when the call names no size. */
+const PREVIEW_EDGE = 768
+
 const PreviewReply = z.object({
   width: z.int(),
   height: z.int(),
@@ -145,8 +149,8 @@ function previewChoices() {
 /** The arguments of `render_preview`. */
 function previewInput() {
   return {
-    width: z.int().min(64).max(AGENT_IMAGE_MAX_EDGE).optional().describe('Image width in pixels, of each view in views (default 768).'),
-    height: z.int().min(64).max(AGENT_IMAGE_MAX_EDGE).optional().describe('Image height in pixels, of each view in views (default 768).'),
+    width: z.int().min(64).max(AGENT_IMAGE_MAX_EDGE).optional().describe(`Image width in pixels, of each view in views (default ${String(PREVIEW_EDGE)}).`),
+    height: z.int().min(64).max(AGENT_IMAGE_MAX_EDGE).optional().describe(`Image height in pixels, of each view in views (default ${String(PREVIEW_EDGE)}).`),
     view: z.enum(PREVIEW_VIEWS).optional()
       .describe('Viewing direction (default iso, from front-right-above). front looks along +Y; top looks down -Z.'),
     ...previewChoices(),
@@ -270,9 +274,13 @@ export function formatScriptCall(report: ScriptCallReport): string {
  * Build the Blender tool set.
  * @param dependencies - worker access, setup notes, data directory, and timeout budgets.
  * @param scripts - the server's script runs, which `run_script` starts.
+ * @param options - the size of the preview that `execute_python` renders after its code.
  * @returns the tools in the order the server lists them.
  */
-export function blenderTools(dependencies: AppToolDependencies, scripts: Pick<BlenderScripts, 'run'>): readonly AppTool<z.ZodRawShape>[] {
+export function blenderTools(
+  dependencies: AppToolDependencies, scripts: Pick<BlenderScripts, 'run'>,
+  options: Pick<BlenderServerOptions, 'executePreviewEdge' | 'executePreviewMaxEdge'>,
+): readonly AppTool<z.ZodRawShape>[] {
   const { call, dataRoot, requestTimeoutMs } = dependencies
   const previews = join(dataRoot, 'previews')
   // The same bounds as execute_python's timeout_seconds.
@@ -281,21 +289,26 @@ export function blenderTools(dependencies: AppToolDependencies, scripts: Pick<Bl
 
   /**
    * Render a preview into a private file and read the image the agent sees, then delete both files.
+   * @param args - the preview's arguments.
+   * @param signal - cancels the render.
+   * @param maxEdge - the longest edge of the image the agent sees, to which the worker scales a larger preview down.
    * @returns the preview's text and image.
    * @throws Error when the call names view and views, and as the worker request fails.
    */
-  async function renderPreview(args: PreviewArgs, signal: AbortSignal): Promise<{ text: string; image: { data: Uint8Array; mimeType: 'image/png' | 'image/jpeg' } }> {
+  async function renderPreview(
+    args: PreviewArgs, signal: AbortSignal, maxEdge: number = AGENT_IMAGE_MAX_EDGE,
+  ): Promise<{ text: string; image: { data: Uint8Array; mimeType: 'image/png' | 'image/jpeg' } }> {
     if (args.view !== undefined && args.views !== undefined) throw new Error('Pass view or views, not both.')
     const id = randomUUID()
     const path = join(previews, `${id}.png`)
     const stem = join(previews, `${id}-agent`)
     const params: JsonObject = {
       path,
-      width: args.width ?? 768,
-      height: args.height ?? 768,
+      width: args.width ?? PREVIEW_EDGE,
+      height: args.height ?? PREVIEW_EDGE,
       ...args.views === undefined ? { view: args.view ?? 'iso' } : { views: args.views },
       shading: args.shading ?? 'solid',
-      agent_image: { stem, max_edge: AGENT_IMAGE_MAX_EDGE, max_bytes: AGENT_IMAGE_MAX_BYTES },
+      agent_image: { stem, max_edge: maxEdge, max_bytes: AGENT_IMAGE_MAX_BYTES },
     }
     if (args.objects !== undefined) params.objects = args.objects
     try {
@@ -344,7 +357,9 @@ export function blenderTools(dependencies: AppToolDependencies, scripts: Pick<Bl
       input: {
         ...executePython.input,
         preview: z.object(previewChoices()).optional()
-          .describe('A preview after the code, as render_preview renders it at 768 pixels a view; {} renders the iso solid preview.'),
+          .describe(`A small preview after the code, as render_preview renders it, at ${String(options.executePreviewEdge)} pixels a view in an `
+            + `image at most ${String(options.executePreviewMaxEdge)} pixels a side; {} renders the iso solid preview. For a closer look, call `
+            + 'render_preview.'),
       },
       async run(args, signal) {
         const { preview, ...code } = args
@@ -352,7 +367,8 @@ export function blenderTools(dependencies: AppToolDependencies, scripts: Pick<Bl
         if (preview === undefined || result.isError === true) return result
         const before = result.text.trimEnd()
         try {
-          const shown = await renderPreview(preview, signal)
+          const edge = options.executePreviewEdge
+          const shown = await renderPreview({ ...preview, width: edge, height: edge }, signal, options.executePreviewMaxEdge)
           return { ...result, text: `${before}\n\n${shown.text}`, images: [...result.images ?? [], shown.image] }
         } catch (error) {
           signal.throwIfAborted()
@@ -594,6 +610,19 @@ export function blenderTools(dependencies: AppToolDependencies, scripts: Pick<Bl
         const reply = parseReply(CheckpointReply, 'undo', await call('undo', {}, { signal }))
         const state = reply.checkpoint === 0 ? 'the state it was opened or created in' : `checkpoint ${String(reply.checkpoint)}`
         return withSetupNotes(dependencies, { text: `Restored the scene to ${state}. Look objects up by name again; Python references from before the undo may be invalid.` })
+      },
+    }),
+    defineAppTool({
+      name: 'close_session',
+      title: 'Close session',
+      description: 'Quit this Blender session once you have finished with it, so another agent can start one: this computer runs only a few '
+        + 'at once. Save what you need first: the open scene, unsaved changes, checkpoints, and execute_python names are lost, also for '
+        + 'every agent that shares this session. A later call starts a fresh Blender with its default scene.',
+      input: {},
+      async run(_args, signal) {
+        const stopped = await dependencies.stopWorker(signal)
+        const later = 'A later call starts a fresh Blender with its default scene.'
+        return { text: stopped ? `Blender quit, so another agent can start one. ${later}` : `Blender was not running, so nothing closed. ${later}` }
       },
     }),
   ]

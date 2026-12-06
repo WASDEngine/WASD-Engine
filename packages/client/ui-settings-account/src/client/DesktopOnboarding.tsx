@@ -97,12 +97,12 @@ export function DesktopOnboarding({
   // another agent instead of the purpose and detail level.
   const choices = renderWorkflow !== undefined ? 'workflow' : 'purpose'
   // WASD Engine: a saved setup of another agent whose plugin is gone finishes the introduction, and a saved workflow step
-  // without its renderer moves on to the purpose; saved pages on each part of a game without their renderer move on to
-  // the choices.
+  // without its renderer moves on to the purpose without the choice made there, so finishing applies the purpose and
+  // detail level; saved pages on each part of a game without their renderer move on to the choices.
   const agentsGone = state.visible && state.status === 'ready' && step === 'agents' && renderAgents === undefined
   useEffect(() => { if (agentsGone) void (signedIn ? complete('completed') : update({ step: 'signin' })) }, [agentsGone, signedIn, complete, update])
   const workflowGone = state.visible && state.status === 'ready' && targetStep === 'workflow' && renderWorkflow === undefined
-  useEffect(() => { if (workflowGone) void update({ step: 'purpose' }) }, [workflowGone, update])
+  useEffect(() => { if (workflowGone) void update({ step: 'purpose', workflow: null }) }, [workflowGone, update])
   const areasGone = state.visible && state.status === 'ready' && targetStep === 'areas' && renderAreas === undefined
   useEffect(() => { if (areasGone) void update({ step: choices }) }, [areasGone, choices, update])
   if (state.visible && state.status === 'loading') return <OnboardingSurface>

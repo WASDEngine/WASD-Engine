@@ -1,6 +1,6 @@
 /**
  * Browser half of the game add-ons: the Add-ons button and dialog in Session headers, and the add-ons' pages on each
- * part of a game in the Desktop introduction and the Your Games view.
+ * part of a game in the Desktop introduction and the Your games view.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import remote from '@deepseek-ai/dsh-game-addons/remote'

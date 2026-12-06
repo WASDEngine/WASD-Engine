@@ -1,5 +1,6 @@
 """The planning half of ``py/wasd_edit_video.py``, the renderer of the ``edit_video`` tool: timeline layout, the checks
-that reject an edit, captions, music levels, and sheet frames. It needs no Blender, so any Python 3 runs it:
+that reject an edit, captions, music levels, and sheet frames, with how a strip keeps its channel, against a stand-in for
+Blender's strips, and the name of the file that the render writes first. It needs no Blender, so any Python 3 runs it:
 ``python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests --pattern 'test_*.py'``."""
 
 import os
@@ -143,6 +144,13 @@ class RejectionTest(unittest.TestCase):
     def test_a_dissolve_needs_shots_longer_than_itself(self):
         self.assert_rejected(edit(scene(video_shot(end=0.4)), scene(video_shot(end=2.0))), 'Scene 2 dissolves into scene 1')
 
+    def test_a_scene_that_dissolves_in_and_out_needs_a_shot_as_long_as_both(self):
+        # Shots alternate between two groups of channels, so the shots on either side of this one would share frames.
+        self.assert_rejected(edit(scene(video_shot(end=2.0)), scene(video_shot(end=0.8)), scene(video_shot(end=2.0))),
+                             'Scene 2 dissolves in and out over 0.5 s each, so its shot must last at least 1.0 s')
+        laid = video.plan(edit(scene(video_shot(end=2.0)), scene(video_shot(end=1.0)), scene(video_shot(end=2.0))), MEDIA)
+        self.assertEqual([(s['start_frame'], s['end_frame']) for s in laid['shots']], [(0, 60), (45, 75), (60, 120)])
+
     def test_music_must_cover_its_span(self):
         self.assert_rejected(edit(scene(video_shot(end=8.0)), music=[bed(skip=55.0)]),
                              'the video needs 8.0 s of it from 55.0 s into the file, which has 5.0 s there')
@@ -155,6 +163,85 @@ class RejectionTest(unittest.TestCase):
 
     def test_a_caption_needs_room(self):
         self.assert_rejected(edit(scene(video_shot(end=0.9), caption='Hello there.', transition='cut')), 'too short to show its caption')
+
+
+class StripTest(unittest.TestCase):
+    class Strip:
+        """A strip that, as Blender's do, moves to the next free channel whenever it overlaps another strip of its
+        channel; ``taken`` lists those as ``(channel, first frame, frame after the last)``."""
+
+        def __init__(self, channel, taken, length=399):
+            self.taken = taken
+            self._channel = channel
+            self._content_start = 1
+            self._left_handle = 1
+            self._right_handle = 1 + length
+            self.lift()
+
+        @property
+        def content_start(self):
+            return self._content_start
+
+        @content_start.setter
+        def content_start(self, value):
+            # The handles move with the content.
+            shift = value - self._content_start
+            self._content_start, self._left_handle, self._right_handle = value, self._left_handle + shift, self._right_handle + shift
+            self.lift()
+
+        @property
+        def left_handle(self):
+            return self._left_handle
+
+        @left_handle.setter
+        def left_handle(self, value):
+            self._left_handle = value
+            self.lift()
+
+        @property
+        def right_handle(self):
+            return self._right_handle
+
+        @right_handle.setter
+        def right_handle(self, value):
+            self._right_handle = value
+            self.lift()
+
+        @property
+        def channel(self):
+            return self._channel
+
+        @channel.setter
+        def channel(self, value):
+            self._channel = value
+            self.lift()
+
+        def lift(self):
+            while any(channel == self._channel and start < self._right_handle and self._left_handle < end for channel, start, end in self.taken):
+                self._channel += 1
+
+    def test_a_strip_goes_back_to_its_channel_once_its_handles_are_set(self):
+        # Frames 1-60 of channel 4 are taken, so the clip's 399 frames from frame -100 overlap them until its handles move.
+        strip = self.Strip(4, [(4, 1, 61)])
+        video.place(strip, -100, 121, 181, 'shot 1.3', 4)
+        self.assertEqual((strip.channel, strip.left_handle, strip.right_handle), (4, 121, 181))
+
+    def test_a_strip_that_cannot_keep_its_channel_fails(self):
+        strip = self.Strip(4, [(4, 1, 400)])
+        with self.assertRaises(RuntimeError) as raised:
+            video.place(strip, 100, 121, 181, 'shot 1.3', 4)
+        self.assertEqual(str(raised.exception), 'shot 1.3 landed on channel 5, not 4')
+
+    def test_a_sound_keeps_whichever_channel_it_lands_on(self):
+        strip = self.Strip(20, [(20, 1, 400)])
+        video.place(strip, 100, 121, 181, 'sound voice.mp3')
+        self.assertEqual((strip.channel, strip.left_handle, strip.right_handle), (21, 121, 181))
+
+
+class RenderTest(unittest.TestCase):
+    def test_the_render_writes_a_temporary_file_whose_name_blender_reads_as_it_is(self):
+        self.assertEqual(video.partial_path('/game/devlog/episode #1.mp4'), '/game/devlog/.episode _1.rendering.mp4')
+        self.assertEqual(video.partial_path('/game/#dir/devlog.mp4'), '/game/#dir/.devlog.rendering.mp4')
 
 
 class AudioTest(unittest.TestCase):

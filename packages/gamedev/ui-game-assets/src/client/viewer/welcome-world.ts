@@ -14,6 +14,7 @@ import {
   Plane, PlaneGeometry, PointLight, Points, PointsMaterial, Quaternion, Raycaster, Scene, Sprite, SpriteMaterial, Vector2, Vector3,
   type Material, type Texture,
 } from 'three'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { dioramaParts, seeded, type DioramaPart } from './welcome-parts.ts'
 import { GelMaterial, gelUniforms } from './welcome-water.ts'
 
@@ -843,6 +844,8 @@ export class WelcomeWorld {
       case 'float':
         body.position.y = Math.sin((time / motion.period) * Math.PI * 2 + motion.phase) * motion.range
         body.rotation.y = time * 0.12 + motion.phase
+        return
+      default: return assertNever(motion, 'PartMotion.kind')
     }
   }
 }

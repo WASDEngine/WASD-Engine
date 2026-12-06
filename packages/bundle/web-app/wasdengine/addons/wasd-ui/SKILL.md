@@ -101,7 +101,7 @@ Any Control of the scene opens the same way. In every menu a gamepad moves the f
 
 Name a control's part and the look does the rest:
 
-- Buttons: `theme_type_variation = "AccentButton"` for the one button a screen is about, `"QuietButton"`, `"IconButton"`; `WasdUi.button("Play", "play", "accent")` makes one with an icon.
+- Buttons: `theme_type_variation = "AccentButton"` for the one button a screen is about, `"QuietButton"`, `"IconButton"`; `WasdUi.button("Play", "play", "accent")` makes one with an icon, and keeps what the game sets on it later.
 - Labels: `"Display"`, `"HeaderLarge"`, `"HeaderMedium"`, `"HeaderSmall"`, `"Caption"`, `"MutedLabel"`, `"Number"`, `"GoodLabel"`, `"WarnLabel"`, `"BadLabel"`; over the game itself `"HudLabel"` and `"HudNumber"`, white with a dark outline.
 - Panels: `"HudPanel"`, a quiet plate over the game, `"WellPanel"`, `"CardPanel"`.
 - Icons: `WasdUi.icon("heart")`, `WasdUi.icon("coins", "warn", 32)`; words of games such as "health" and "gold" find one too. `references/icons.md` lists the names.

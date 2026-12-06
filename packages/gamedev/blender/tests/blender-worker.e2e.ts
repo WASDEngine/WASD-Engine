@@ -42,6 +42,7 @@ const OPTIONS: Omit<BlenderServerOptions, 'dataRoot'> = {
   startupTimeoutMs: 120_000, requestTimeoutMs: 120_000, toolCallTimeoutMs: 300_000, graceMs: 3000, maxLogBytes: 64 * 1024,
   maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000, addonStore: '',
   maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
+  executePreviewEdge: 512, executePreviewMaxEdge: 768,
 }
 
 /** Scope of the tool calls, as a Session's calls reach the server. */
@@ -293,15 +294,16 @@ del compare_sheet
       const pool = new WorkerPool({
         app: 'Blender', root: join(dataRoot, 'workers'), start, takeNotes: () => workers.takeNotes(), maxWorkers: options.maxWorkers,
         minAvailableMemoryBytes: options.minAvailableMemoryBytes, idleTimeoutMs: options.workerIdleTimeoutMs,
-        requestTimeoutMs: options.requestTimeoutMs, closeGraceMs: options.graceMs,
+        requestTimeoutMs: options.requestTimeoutMs, maxTimeoutMs: options.toolCallTimeoutMs, closeGraceMs: options.graceMs,
       })
       const tools = new Map(blenderTools({
         call: async (method, params, callOptions) => await pool.call(SESSION, method, params, callOptions),
         takeNotes: () => pool.takeNotes(SESSION),
+        stopWorker: async signal => await pool.stopWorker(SESSION, signal),
         dataRoot,
         requestTimeoutMs: options.requestTimeoutMs,
         maxTimeoutMs: options.toolCallTimeoutMs,
-      }, { run: () => Promise.reject(new Error('no script runs in this test')) }).map(tool => [tool.name, tool]))
+      }, { run: () => Promise.reject(new Error('no script runs in this test')) }, options).map(tool => [tool.name, tool]))
       const run = async (tool: string, args: Record<string, unknown> = {}) => await tools.get(tool)!.run(args, new AbortController().signal)
       try {
         const started = new RegExp(`^Blender \\d+\\.\\d+\\.\\d+ started \\(${runtime}, Python 3\\.\\d+\\.\\d+\\) with its default scene\\.\\n\\n`, 'u')
@@ -312,18 +314,25 @@ del compare_sheet
         const preview = await run('render_preview', { width: 200, height: 100, view: 'front' })
         expect(preview.text).toMatch(/^Rendered a 200x100 solid preview \(front view\) of 1 objects\./)
         expect(pngSize(preview.images![0]!.data!)).toEqual({ width: 200, height: 100 })
-        // A change and the look at it in one call: four views of 768 pixels fit one image the agent sees whole.
+        // A change and the look at it in one call: four views of 512 pixels, scaled down to the 768-pixel image the agent sees.
         const previews = async (): Promise<string[]> => (await readdir(join(dataRoot, 'previews'))).toSorted()
         const kept = await previews()
         const changed = await run('execute_python', {
           code: 'bpy.data.objects["Cube"].scale = (1, 1, 2)\nprint("taller")', preview: { views: ['front', 'right', 'top', 'iso'] },
         })
-        expect(changed.text).toMatch(new RegExp('^output:\ntaller\n\nRendered a solid preview of 1 objects in 4 views of 768x768, '
+        expect(changed.text).toMatch(new RegExp('^output:\ntaller\n\nRendered a solid preview of 1 objects in 4 views of 512x512, '
           + 'left to right and top to bottom: front, right, top, iso\\.', 'u'))
-        expect(pngSize(changed.images![0]!.data!)).toEqual({ width: 1540, height: 1540 })
+        expect(pngSize(changed.images![0]!.data!)).toEqual({ width: 768, height: 768 })
         expect(await previews()).toEqual(kept)
         const glb = join(dataRoot, 'tool-export', 'scene.glb')
         await expect(run('export_gltf', { path: glb })).resolves.toMatchObject({ text: expect.stringContaining(`to ${glb} (GLB, `) as string })
+        // close_session quits Blender, and the next call starts a fresh one with its default scene and no word of lost work.
+        const later = 'A later call starts a fresh Blender with its default scene.'
+        await expect(run('close_session')).resolves.toEqual({ text: `Blender quit, so another agent can start one. ${later}` })
+        await expect(run('close_session')).resolves.toEqual({ text: `Blender was not running, so nothing closed. ${later}` })
+        const reopened = await run('new_scene', { empty: false })
+        expect(reopened.text.replace(serverWiring ? started : /^/, '')).toBe('Started a new scene with Cube, Light, Camera.')
+        if (serverWiring) expect(reopened.text).toMatch(started)
       } finally {
         await pool.close()
       }
@@ -652,7 +661,8 @@ result = errors`
       const made = await scripts.run({ script: join(media, 'make.py'), runs: [{ args: [media] }], timeoutMs: 120_000, callTimeoutMs: 240_000 }, new AbortController().signal)
       expect(made.runs[0]).toMatchObject({ status: 'finished', exitCode: 0 })
       const limits = { requestTimeoutMs: 120_000, maxTimeoutMs: 240_000 }
-      const tools = blenderTools({ call: async () => null, takeNotes: () => [], dataRoot, ...limits }, scripts)
+      const dependencies = { call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot, ...limits }
+      const tools = blenderTools(dependencies, scripts, OPTIONS)
       const edit = tools.find(tool => tool.name === 'edit_video')!
       const output = join(media, 'episode', 'devlog.mp4')
       const scenes = [

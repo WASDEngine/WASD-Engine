@@ -19,7 +19,7 @@ import {
   clientConnected, estimateSizes, freePort, instanceProblems, instanceStats, planTest, saveTestRecord, testRecord, type SizeEstimate,
 } from './multiplayer-test.ts'
 import type { MultiplayerSurface, MultiplayerToolHost } from './multiplayer-tools.ts'
-import { installNativeExtensions, NATIVE_DIR } from './native-extensions.ts'
+import { missingExtensionsNote, NATIVE_DIR, nativeFeatures, putNativeExtensions, type NativeExtensionsOutcome } from './native-extensions.ts'
 import { writeWhole } from './state.ts'
 
 /** The voice chat modes as the guide offers them. */
@@ -49,7 +49,7 @@ function voiceSteps(voice: VoiceMode): string[] {
       ? ['On peer 1, the host or the server, put each player in a party as teams form: `WasdMultiplayer.set_voice_party(peer_id, "red")`; players of the same party hear each other, and players of no party hear each other.']
       : [],
     ...voice === 'proximity'
-      ? ['On every game, peer 1\'s included, register each player\'s character as it spawns: `WasdMultiplayer.set_voice_emitter(peer_id, character)`. Voices carry 20 units in 3D and 640 pixels in 2D unless `WasdMultiplayer.set_voice_range(distance)` says otherwise, and players without a character hear each other at full volume, as in a lobby screen.']
+      ? ['On every game, peer 1\'s included, register each player\'s character as it spawns: `WasdMultiplayer.set_voice_emitter(peer_id, character)`. Voices carry 20 units in 3D and 640 pixels in 2D unless `WasdMultiplayer.set_voice_range(distance)` says otherwise, and players without a character, as in a lobby screen, hear only each other, at full volume; a player whose character was freed or left the scene tree, as when it died, counts as one of them.']
       : [],
   ]
 }
@@ -189,7 +189,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
           voice: { type: 'string', required: true, description: 'The voice chat mode the project now has, or none.' },
           desktop_extensions: {
             type: 'string',
-            description: `With voice chat: installed when ${NATIVE_DIR} now holds the native extensions, so desktop builds have voice chat and player-hosted lobbies; unavailable when only Web builds do.`,
+            description: `For a player-hosted game or one with voice chat: installed when ${NATIVE_DIR} now holds the native extensions, which desktop builds need for player-hosted online play and for voice chat; unavailable when only Web builds have those.`,
           },
           project_changed: BOOLEAN,
           next_steps: { type: 'array', required: true, items: { type: 'string' } },
@@ -266,23 +266,13 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
             'Call wasd_multiplayer_test, then wasd_release_game, which uploads the server build; a server needs the user to pick a size from wasd_server_plans.',
           ]
         if (voice !== '') nextSteps.push(...voiceSteps(voice))
-        // Desktop builds load native extensions: TwoVoip for voice chat, webrtc-native for player-hosted lobbies.
-        let extensions: 'installed' | 'unavailable' | undefined
-        if (voice !== '') {
-          let reason = 'this WASD Engine has no native extensions to install'
-          try {
-            const folder = await host.nativeExtensions?.(exec.signal)
-            if (folder !== undefined) {
-              await installNativeExtensions(projectDir, folder)
-              extensions = 'installed'
-            }
-          } catch (error) {
-            exec.signal.throwIfAborted()
-            reason = (error as Error).message
-          }
-          if (extensions === undefined) {
-            extensions = 'unavailable'
-            nextSteps.push(`Desktop builds of this game get no voice chat for now, since ${reason}; Web builds have it. Call wasd_multiplayer_setup again later to add it.`)
+        // Desktop builds load native extensions: webrtc-native for player-hosted online play, TwoVoip for voice chat.
+        const features = nativeFeatures(mode, voice)
+        let extensions: NativeExtensionsOutcome | undefined
+        if (features.length > 0) {
+          extensions = await putNativeExtensions(projectDir, host.nativeExtensions, exec.signal)
+          if (extensions.outcome === 'unavailable') {
+            nextSteps.push(`${missingExtensionsNote(features, extensions.reason)} Call wasd_multiplayer_setup again later to add ${features.length === 1 ? 'it' : 'them'}.`)
           }
         }
         // The backup keeps each file at its path in the project, inside the backup folder.
@@ -298,7 +288,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
             ? {}
             : { addon_backup: backup.folder, addon_backup_files: backup.files.map(path => `${backup.folder}/${ADDON_DIR}/${path}`) },
           voice: voice === '' ? 'none' : voice,
-          ...extensions === undefined ? {} : { desktop_extensions: extensions },
+          ...extensions === undefined ? {} : { desktop_extensions: extensions.outcome },
           project_changed: after !== before,
           next_steps: nextSteps,
           for_user: (mode === 'player_hosted'

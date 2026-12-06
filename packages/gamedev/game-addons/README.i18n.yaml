@@ -3,7 +3,7 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/game-addons/README.md
 /:
-  en: 0aaa86ae555c15f2
+  en: 1684dc3f1df5af81
   zh: 64ce06bfcb30d216
 /deepseek-ai-dsh-game-addons:
   en: 6c333a3071931b56
@@ -39,7 +39,7 @@
   en: 97a5971ef7367514
   zh: ea1b4289196fcdc4
 /deepseek-ai-dsh-game-addons/use-this-package/the-pages-on-each-part-of-a-game:
-  en: f6de7c8b08124f17
+  en: 1547f2b0d4083e19
   zh: 839f856014a0652d
 /deepseek-ai-dsh-game-addons/use-this-package/plugin-icon:
   en: 1a073cb87733d4ed

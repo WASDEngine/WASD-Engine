@@ -958,24 +958,29 @@ function mcpTool(definition: ToolDefinition, credits: ConnectedCredits): GameMcp
 }
 
 /**
- * The WASD Engine provider of WASD Engine's MCP server.
+ * The WASD Engine provider of WASD Engine's MCP server. Its description, which the overview of the server instructions
+ * lists within the 4,096 characters that Claude Code passes to its model, and its guide ask the agent to suggest a
+ * release as its next step when the game first plays and after each substantial change, private or public on Explore.
  * @param definitions - the export, preview, and release tool definitions for connected agents.
  * @param credits - the plugin's credits.
+ * @param exploreUrl - address of the Explore page of the WASD Engine website, which the description and guide link.
  * @param multiplayer - the multiplayer tools, already offered for connected agents; none by default.
  * @param multiplayerInstructions - the multiplayer part of the provider's instructions, with `multiplayer`.
  * @returns the provider.
  */
 export function wasdMcpProvider(
-  definitions: readonly ToolDefinition[], credits: ConnectedCredits, multiplayer: readonly GameMcpTool[] = [], multiplayerInstructions = '',
+  definitions: readonly ToolDefinition[], credits: ConnectedCredits, exploreUrl: string, multiplayer: readonly GameMcpTool[] = [],
+  multiplayerInstructions = '',
 ): GameMcpProvider {
   const tools = [...definitions.map(definition => mcpTool(definition, credits)), ...multiplayer]
-  const release = 'wasd_export_web builds the Godot project for the Web into its .wasdengine/web folder, wasd_export_desktop builds it for Windows and macOS into its .wasdengine/desktop folder, and wasd_export_mobile builds it for Android and iOS into its .wasdengine/mobile folder. wasd_record_preview records the game\'s preview, a short animation, a GIF, and a still of the running game, which Explore, the game\'s page, and link previews of the share link show: start the game with godot_run, bring it to its gameplay, then record with events that play it. wasd_release_game builds the project for Windows and macOS and publishes both builds as the game\'s next numbered version on WASD Engine with the recorded preview, and returns the share link, where players install the game with the WASD Engine app, pick earlier versions, and comment; web true also publishes a Web build, which the page then also plays in a browser, so pass it only when the user asks for browser play; visibility public also lists the game on Explore, and private keeps it off. The game\'s page credits what made the game: pass model, the full name of the AI model you are, such as Claude Opus 5.5, with every release, and it lists the game tools and add-ons that worked on the project. Release only when the user asks to, pass notes that say what changed, and on a game\'s first release pass description, what the game is and how to play it. Release the game as it is: with web true, wasd_release_game first checks the Web build in a browser and publishes nothing when the game does not start, crashes, stops answering, or prints errors there; then tell the user what the check found, and change the game only when they ask. Releasing needs WASD Engine to be signed in.'
+  const release = `wasd_export_web builds the Godot project for the Web into its .wasdengine/web folder, wasd_export_desktop builds it for Windows and macOS into its .wasdengine/desktop folder, and wasd_export_mobile builds it for Android and iOS into its .wasdengine/mobile folder. wasd_record_preview records the game's preview, a short animation, a GIF, and a still of the running game, which Explore, the game's page, and link previews of the share link show: start the game with godot_run, bring it to its gameplay, then record with events that play it. wasd_release_game builds the project for Windows and macOS and publishes both builds as the game's next numbered version on WASD Engine with the recorded preview, and returns the share link, where players install the game with the WASD Engine app, pick earlier versions, and comment; web true also publishes a Web build, which the page then also plays in a browser, so pass it only when the user asks for browser play; visibility public also lists the game on Explore, and private keeps it off. The game's page credits what made the game: pass model, the full name of the AI model you are, such as Claude Opus 5.5, with every release, and it lists the game tools and add-ons that worked on the project. When the game first plays, and after each substantial change, suggest a release as your next step, with a private link or public on Explore (${exploreUrl}), but release only when the user asks to; pass notes that say what changed, and on a game's first release pass description, what the game is and how to play it. Release the game as it is: with web true, wasd_release_game first checks the Web build in a browser and publishes nothing when the game does not start, crashes, stops answering, or prints errors there; then tell the user what the check found, and change the game only when they ask. Releasing needs WASD Engine to be signed in.`
   return {
     id: 'wasd',
     title: 'WASD Engine',
-    description: multiplayer.length === 0
-      ? 'Export the game for the Web, Windows, macOS, Android, and iOS, record its preview, and release it on WASD Engine with a share link.'
-      : 'Export the game for the Web, Windows, macOS, Android, and iOS, record its preview, release it on WASD Engine with a share link, and put it online, player-hosted for free or on a dedicated server.',
+    // The overview's budget keeps this short: the tool list names the export platforms and the multiplayer tools.
+    description: `${multiplayer.length === 0 ? 'Export the game and release it' : 'Export the game, add online multiplayer, and release it'} `
+      + `with a share link, private or public on Explore (${exploreUrl}). `
+      + 'Suggest a release as your next step when it first plays and after big changes.',
     instructions: multiplayerInstructions === '' ? release : `${release}\n\n${multiplayerInstructions}`,
     tools: () => tools,
     status: () => Promise.resolve({ state: 'ready' }),

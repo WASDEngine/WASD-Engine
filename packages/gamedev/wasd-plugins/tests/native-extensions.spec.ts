@@ -3,11 +3,33 @@ import { createHash } from 'node:crypto'
 import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installNativeExtensions, NATIVE_DIR, NativeExtensionsError, nativeExtensionsFolder } from '../src/native-extensions.ts'
 
+/** The renames a spec refuses: an error for a move the system refuses, undefined to let the move happen. */
+const refuse = vi.hoisted(() => ({ rename: (_from: string, _to: string): Error | undefined => undefined }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    rename: async (from: string, to: string) => {
+      const error = refuse.rename(from, to)
+      if (error !== undefined) throw error
+      await actual.rename(from, to)
+    },
+  }
+})
+
 const scratch: string[] = []
-afterEach(async () => { await Promise.all(scratch.splice(0).map(folder => rm(folder, { recursive: true, force: true }))) })
+afterEach(async () => {
+  refuse.rename = () => undefined
+  await Promise.all(scratch.splice(0).map(folder => rm(folder, { recursive: true, force: true })))
+})
+
+/** The error the system gives a rename it refuses. */
+function refused(code: string, from: string, to: string): Error {
+  return Object.assign(new Error(`${code}: rename '${from}' -> '${to}'`), { code })
+}
 
 async function folder(): Promise<string> {
   const created = await mkdtemp(join(tmpdir(), 'dsh-wasd-native-spec-'))
@@ -96,5 +118,25 @@ describe('installNativeExtensions', () => {
     await mkdir(join(linked, 'addons'))
     await symlink(source, join(linked, NATIVE_DIR))
     await expect(installNativeExtensions(linked, source)).rejects.toThrow('is a link')
+  })
+
+  it('keeps the project\'s copy when the new one cannot take its place, and moves a copy the system holds for a moment', async () => {
+    const source = await folder()
+    await extensions(source, 'v2')
+    const project = await folder()
+    await extensions(project, 'v1')
+    const target = join(project, NATIVE_DIR)
+    const hidden = async (): Promise<string[]> => (await readdir(join(project, 'addons'))).filter(name => name.startsWith('.'))
+    // The new copy never takes the place of the project's copy, which moved aside first.
+    refuse.rename = (from, to) => to === target && !from.endsWith('-old') ? refused('EXDEV', from, to) : undefined
+    await expect(installNativeExtensions(project, source)).rejects.toThrow('EXDEV')
+    expect(await readFile(join(target, 'twovoip.gdextension'), 'utf8')).toBe('v1')
+    expect(await hidden()).toEqual([])
+    // A rename the system refuses for a moment runs again.
+    let holds = 1
+    refuse.rename = (from, to) => to === target && holds-- > 0 ? refused('EBUSY', from, to) : undefined
+    await installNativeExtensions(project, source)
+    expect(await readFile(join(target, 'twovoip.gdextension'), 'utf8')).toBe('v2')
+    expect(await hidden()).toEqual([])
   })
 })

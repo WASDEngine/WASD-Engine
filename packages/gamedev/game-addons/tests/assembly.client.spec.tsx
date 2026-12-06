@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The shipped Web client composition: the game add-ons fill the Desktop introduction's pages on each part of a game
- * and, while the user builds games with another agent, the section under the Your Games view's projects; unloading the
+ * and, while the user builds games with another agent, the section under the Your games view's projects; unloading the
  * plugin removes both.
  */
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
@@ -19,7 +19,7 @@ const ONBOARDING_SCHEMA: unknown = JSON.parse(JSON.stringify(OnboardingConfig.to
 
 afterEach(() => { vi.unstubAllGlobals() })
 
-it('fills the introduction\'s pages on each part of a game and the Your Games section, and removes them on unload', async ({ mock, start }) => {
+it('fills the introduction\'s pages on each part of a game and the Your games section, and removes them on unload', async ({ mock, start }) => {
   // The account plugin declares the introduction, and with it the pages' slot, in the Desktop app only; the projects
   // view, which declares the section's slot, shows while the introduction's workflow choice is With another agent.
   vi.stubGlobal('dshDesktop', {})

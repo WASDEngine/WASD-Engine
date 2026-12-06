@@ -44,7 +44,10 @@ export const inject = ['tools', 'workingDirectory']
 export interface Config {
   /** Time limit of one `asset_view` call, which waits for a window to read and draw the asset. */
   renderTimeoutMs: number
-  /** Longest edge in pixels of the image `asset_view` returns when the call names no size. */
+  /**
+   * Longest edge in pixels of the image `asset_view` returns when the call names no size. Each image stays in the agent's
+   * context, so the default is small enough for many looks, and a call asks for a larger one to see fine detail.
+   */
   imageEdge: number
   /** Largest longest edge in pixels a call may ask for. */
   maxImageEdge: number
@@ -61,7 +64,7 @@ export interface Config {
 /** Validates the configuration when the plugin loads. */
 export const Config: z<Partial<Config>, Config> = z.object({
   renderTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(120_000),
-  imageEdge: z.natural().min(MIN_IMAGE_EDGE).default(1024),
+  imageEdge: z.natural().min(MIN_IMAGE_EDGE).default(512),
   maxImageEdge: z.natural().min(MIN_IMAGE_EDGE).default(1568),
   maxImagePixels: z.natural().min(MIN_IMAGE_EDGE * MIN_IMAGE_EDGE).default(1_150_000),
   maxPreviewBytes: z.natural().min(1).default(256 * 1024 * 1024),

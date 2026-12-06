@@ -19,6 +19,7 @@ const OPTIONS: BlenderServerOptions = {
   startupTimeoutMs: 30_000, requestTimeoutMs: 600_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536,
   maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000, addonStore: '',
   maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
+  executePreviewEdge: 512, executePreviewMaxEdge: 768,
 }
 const VENV = '/data/blender/venv-py3.13-bpy5.2.3'
 const VENV_PYTHON = `${VENV}/bin/python`
@@ -166,6 +167,8 @@ describe('parseServerOptions', () => {
     expect(() => parseServerOptions({ ...OPTIONS, startupTimeoutMs: 0 })).toThrow(/startupTimeoutMs/)
     expect(() => parseServerOptions({ ...OPTIONS, graceMs: 0 })).toThrow(/graceMs/)
     expect(() => parseServerOptions({ ...OPTIONS, extra: true })).toThrow(/extra/)
+    expect(() => parseServerOptions({ ...OPTIONS, executePreviewEdge: 63 })).toThrow(/executePreviewEdge/)
+    expect(() => parseServerOptions({ ...OPTIONS, executePreviewMaxEdge: 1569 })).toThrow(/executePreviewMaxEdge/)
   })
 })
 

@@ -5,6 +5,7 @@ import type { GodotInstancesReport, GodotInstancesRequest } from '@deepseek-ai/d
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { LocalizedPrompt } from './multiplayer-prompts.ts'
+import type { NativeExtensionsFinder } from './native-extensions.ts'
 import type { SiteAccess } from './site-client.ts'
 import { gameTools } from './multiplayer-game-tools.ts'
 import { serverTools } from './server-tools.ts'
@@ -54,11 +55,12 @@ export interface MultiplayerToolHost {
    */
   readonly exclusive?: <T>(projectDir: string, signal: AbortSignal, change: () => Promise<T>) => Promise<T>
   /**
-   * The folder holding `addons/wasd_native/`, the native extensions that the setup puts into games with voice chat, or
-   * undefined when this WASD Engine has none to give; it may download them first. Absent, games get none.
+   * The folder holding `addons/wasd_native/`, the native extensions that the setup puts into player-hosted games and
+   * games with voice chat, or undefined when this WASD Engine has none to give; it may download them first. Absent,
+   * games get none.
    * @param signal - cancellation.
    */
-  readonly nativeExtensions?: (signal: AbortSignal) => Promise<string | undefined>
+  readonly nativeExtensions?: NativeExtensionsFinder
 }
 
 /** How one surface asks the user and shows a confirmation page. */

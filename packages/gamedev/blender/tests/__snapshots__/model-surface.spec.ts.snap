@@ -1,7 +1,7 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`keeps the instructions within 6000 characters and names only tools the server provides > instructions 1`] = `
-"Blender runs headless behind these tools: there is no window, viewport, or screenshot. Blender keeps one session for each conversation: its open scene persists between calls until new_scene or open_blend replaces it, so call scene_info before relying on earlier state. If Blender restarts after a crash or a timeout, or stops after a long pause in the calls, unsaved work is lost: save .blend files at milestones. The first result after a start names the Blender version; check API names with python_api instead of guessing, since APIs change between versions.
+exports[`keeps the instructions within 6100 characters and names only tools the server provides > instructions 1`] = `
+"Blender runs headless behind these tools: there is no window, viewport, or screenshot. Blender keeps one session for each conversation: its open scene persists between calls until new_scene or open_blend replaces it, so call scene_info before relying on earlier state. If Blender restarts after a crash or a timeout, or stops after a long pause in the calls, unsaved work is lost: save .blend files at milestones. When you finish with Blender, save, then call close_session so another agent can start one. The first result after a start names the Blender version; check API names with python_api instead of guessing, since APIs change between versions.
 
 Paths are absolute. Resolve relative names against your working directory. Put game assets inside the game project; for Godot, use a folder under the directory that contains project.godot so the files are reachable as res:// paths.
 
@@ -79,7 +79,7 @@ exports[`pins the tool declarations > tool declarations 1`] = `
         },
         "preview": {
           "additionalProperties": false,
-          "description": "A preview after the code, as render_preview renders it at 768 pixels a view; {} renders the iso solid preview.",
+          "description": "A small preview after the code, as render_preview renders it, at 512 pixels a view in an image at most 768 pixels a side; {} renders the iso solid preview. For a closer look, call render_preview.",
           "properties": {
             "objects": {
               "description": "Objects to frame and show with their children; omit for the whole scene.",
@@ -522,7 +522,7 @@ exports[`pins the tool declarations > tool declarations 1`] = `
     "title": "Run a Blender script",
   },
   {
-    "description": "Cut video clips (.mp4, .mov, .webm, .mkv), images (.png, .jpg, .webp), and color cards into an .mp4 video with titles, captions, narration, music, and sound effects (.mp3, .wav, .ogg, .flac, .m4a), in a Blender process of its own: for devlogs, trailers, and store videos. Audio is brought to even levels, music drops under narration, and captions also go to an .srt file beside the video. Returns the timeline and sheets of frames labeled with their times: the middle of each shot, or with draft, three of each, to see what clips hold before cutting them and to check an edit.",
+    "description": "Cut video clips (.mp4, .mov, .webm, .mkv, animated .gif), images (.png, .jpg, .webp), and color cards into an .mp4 video with titles, captions, narration, music, and sound effects (.mp3, .wav, .ogg, .flac, .m4a), in a Blender process of its own: for devlogs, trailers, and store videos. Audio is brought to even levels, music drops under narration, and captions also go to an .srt file beside the video. Returns the timeline and sheets of frames labeled with their times: the middle of each shot, or with draft, three of each, to see what clips hold before cutting them and to check an edit.",
     "input": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -802,6 +802,17 @@ exports[`pins the tool declarations > tool declarations 1`] = `
     },
     "name": "undo",
     "title": "Undo",
+  },
+  {
+    "description": "Quit this Blender session once you have finished with it, so another agent can start one: this computer runs only a few at once. Save what you need first: the open scene, unsaved changes, checkpoints, and execute_python names are lost, also for every agent that shares this session. A later call starts a fresh Blender with its default scene.",
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object",
+    },
+    "name": "close_session",
+    "title": "Close session",
   },
 ]
 `;

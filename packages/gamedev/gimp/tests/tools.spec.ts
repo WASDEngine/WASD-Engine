@@ -31,6 +31,7 @@ function harness(replies: Record<string, Reply>, notes: string[] = []) {
       return typeof reply === 'function' ? await reply(params) : reply
     },
     takeNotes: () => notes.splice(0),
+    stopWorker: async () => false,
     dataRoot,
     requestTimeoutMs: 600_000,
     maxTimeoutMs: 900_000,
@@ -65,7 +66,7 @@ const info = (id: number, layers: JsonValue[], extra: JsonObject = {}): JsonObje
 
 describe('tool set', () => {
   it('lists the GIMP tools in a stable order with titles and descriptions', () => {
-    const tools = gimpTools({ call: async () => null, takeNotes: () => [], dataRoot: '/data', requestTimeoutMs: 1000, maxTimeoutMs: 1000 })
+    const tools = gimpTools({ call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot: '/data', requestTimeoutMs: 1000, maxTimeoutMs: 1000 })
     expect(tools.map(tool => tool.name)).toEqual([
       'list_images', 'open_image', 'new_image', 'image_info', 'snapshot', 'export_image', 'save_xcf', 'close_image', 'layer',
       'select', 'transform', 'draw', 'filters', 'filter_info', 'apply_filter', 'pdb_search', 'pdb_describe', 'pdb_run',

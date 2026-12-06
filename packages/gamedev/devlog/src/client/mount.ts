@@ -6,8 +6,9 @@
  * project view; LiveShare keeps them for the owner. In a Session, Next makes the devlog video's folder through the
  * Remote, opens a Session of the project's Workspace, a blank one that navigation reuses or a new one, and sends it the
  * prompt in the user's language, which names the `devlog-video` skill, the folder, the shape, the chosen entries with
- * their clips, and the notes. In the projects view, Create prompt makes the folder the same way and shows the prompt for
- * the other agent, which fixed rules write from the same choice.
+ * their clips, and the notes, each file and folder by its absolute path in the project folder, which a Session that
+ * works in a worktree of the project still writes to. In the projects view, Create prompt makes the folder the same way
+ * and shows the prompt for the other agent, which fixed rules write from the same choice.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
@@ -67,37 +68,60 @@ export function mediaUrl(baseUri: string, root: string, path: string): string | 
 /** Translate one key of the devlog's copy. */
 type Translate = (key: DevlogUiKey, values?: Record<string, string>) => string
 
+/** The devlog's file in the project folder. */
+const DEVLOG_PATH = 'devlog/DEVLOG.md'
+
+/**
+ * The absolute path of a file or folder in the game project folder, with the separators of the folder's path.
+ * @param projectDir - absolute game project folder.
+ * @param path - the `/`-separated path in it.
+ * @returns the absolute path.
+ */
+function projectPath(projectDir: string, path: string): string {
+  const separator = /^(?:[A-Za-z]:\\|\\\\)/u.test(projectDir) ? '\\' : '/'
+  return [projectDir.replace(/[\\/]+$/u, ''), ...path.split('/')].join(separator)
+}
+
 /**
  * What both devlog prompts say of the video: its number, folder, and shape, and one line per covered entry with its
  * clips.
  * @param t - the devlog's copy in the user's language.
  * @param started - the video's folder, number, and covered entries.
  * @param format - the video's shape.
+ * @param named - how the prompt names a `/`-separated path in the project folder.
  * @returns the values the prompts fill in, and the entry lines.
  */
-function episodeParts(t: Translate, started: DevlogEpisodeStart, format: DevlogEpisodeRequest['format']) {
+function episodeParts(t: Translate, started: DevlogEpisodeStart, format: DevlogEpisodeRequest['format'], named: (path: string) => string) {
   const values = {
     number: String(started.number),
-    folder: started.folder,
+    folder: named(started.folder),
     format: t(format === 'vertical' ? 'devlog.promptVertical' : 'devlog.promptLandscape'),
   }
   const changes = started.entries.map((entry) => {
-    const clips = entry.media.length === 0 ? t('devlog.promptNoClips') : t('devlog.promptClips', { clips: entry.media.join(', ') })
+    const clips = entry.media.length === 0 ? t('devlog.promptNoClips') : t('devlog.promptClips', { clips: entry.media.map(named).join(', ') })
     return `- ${entry.date} · ${entry.title} (${clips})`
   })
   return { values, changes }
 }
 
 /**
- * The prompt that starts a devlog video's Session.
+ * The prompt that starts a devlog video's Session. It names the video's folder, the devlog, and the clips by their
+ * absolute paths in the project folder, so that a Session that works elsewhere, such as in a worktree of the project,
+ * keeps the video's files in the project's own folder, where the dialog finds the rendered video.
  * @param t - the devlog's copy in the user's language.
+ * @param projectDir - absolute game project folder.
  * @param started - the video's folder, number, and covered entries.
  * @param request - what the dialog asked for: the shape and the notes.
  * @returns the prompt.
  */
-export function devlogPrompt(t: Translate, started: DevlogEpisodeStart, request: Pick<DevlogEpisodeRequest, 'format' | 'notes'>): string {
-  const { values, changes } = episodeParts(t, started, request.format)
-  const prompt = changes.length === 0 ? t('devlog.promptGame', values) : t('devlog.prompt', { ...values, changes: changes.join('\n') })
+export function devlogPrompt(
+  t: Translate, projectDir: string, started: DevlogEpisodeStart, request: Pick<DevlogEpisodeRequest, 'format' | 'notes'>,
+): string {
+  const named = (path: string): string => projectPath(projectDir, path)
+  const { values, changes } = episodeParts(t, started, request.format, named)
+  const prompt = changes.length === 0
+    ? t('devlog.promptGame', values)
+    : t('devlog.prompt', { ...values, devlog: named(DEVLOG_PATH), changes: changes.join('\n') })
   return request.notes === '' ? prompt : `${prompt}\n\n${t('devlog.promptNotes', { notes: request.notes })}`
 }
 
@@ -115,7 +139,7 @@ export function devlogPrompt(t: Translate, started: DevlogEpisodeStart, request:
 export function devlogAgentPrompt(
   t: Translate, projectDir: string, started: DevlogEpisodeStart, request: Pick<DevlogEpisodeRequest, 'format' | 'notes'>,
 ): string {
-  const { values, changes } = episodeParts(t, started, request.format)
+  const { values, changes } = episodeParts(t, started, request.format, path => path)
   const parts = [
     t('devlog.agentIntro', { folder: projectDir }),
     changes.length === 0 ? t('devlog.agentPromptGame', values) : t('devlog.agentPrompt', { ...values, changes: changes.join('\n') }),
@@ -163,7 +187,7 @@ function registerUi(ctx: Context): void {
           return (error as Error).message
         }
         if (sessionId === undefined) return 'Another Session opened first; start the devlog video again.'
-        return await send(sessionId, devlogPrompt(t, started.value, request))
+        return await send(sessionId, devlogPrompt(t, projectDir, started.value, request))
       },
     })
     yield ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({

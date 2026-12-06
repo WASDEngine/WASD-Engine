@@ -74,9 +74,10 @@ export interface AppMcpServerDefinition<O extends AppServerOptions, W extends Ap
    * Build the tools of one calling Session.
    * @param dependencies - worker access, setup notes, the data directory, and request budgets.
    * @param workers - the worker starter that `workers` created, which the server process keeps for its lifetime.
+   * @param options - the validated options.
    * @returns the tools in the order the server lists them.
    */
-  readonly tools: (dependencies: AppToolDependencies, workers: W) => readonly AppTool<z.ZodRawShape>[]
+  readonly tools: (dependencies: AppToolDependencies, workers: W, options: O) => readonly AppTool<z.ZodRawShape>[]
 }
 
 /**
@@ -84,19 +85,22 @@ export interface AppMcpServerDefinition<O extends AppServerOptions, W extends Ap
  * serves the tools with `serveAppMcp`. Each calling Session gets its own worker from a `WorkerPool`,
  * which runs at most `processLimit` of `maxWorkers`, `workerMemoryBytes`, and `workerCores` on this computer, starts
  * none while the computer has less than `minAvailableMemoryBytes` available, and stops a Session's worker after
- * `workerIdleTimeoutMs` without calls; calls that name no Session share one worker. A worker's request budget is
+ * `workerIdleTimeoutMs` without calls or when a tool of that Session asks with `stopWorker`; calls that name no Session
+ * share one worker. A worker's request budget is
  * `requestTimeoutMs` and its shutdown grace `graceMs`; the pool starts a worker through `workers` on
  * the Session's first call, after copying the worker script with `materializePayload`, and gives it
- * a numbered folder in `<dataRoot>/workers/<pid>/`, the folder of the server process. The tools get `dataRoot`, `requestTimeoutMs`, and
- * `toolCallTimeoutMs` less `TOOL_CALL_RESERVE_MS` as their `maxTimeoutMs`, and the worker starter. Shutdown closes the
- * pool, which stops every worker and deletes the worker folders.
+ * a numbered folder in `<dataRoot>/workers/<pid>/`, the folder of the server process. The pool and the tools get
+ * `toolCallTimeoutMs` less `TOOL_CALL_RESERVE_MS` as their `maxTimeoutMs`, which bounds a call's wait for a free worker
+ * and its request together, and the tools get `dataRoot`, `requestTimeoutMs`, the worker starter, and the options. Shutdown closes
+ * the pool, which stops every worker and deletes the worker folders.
  * @param definition - the application's name, instructions, worker script, options, workers, and tools.
  * @param argv - the server process's `process.argv`.
  * @param io - the process resources to serve on; omission binds the current process.
  * @param files - file-system effects of the worker pool; omission uses Node's.
  * @param machine - the computer's memory and processors; omission reads this computer's.
  * @returns once the server is serving.
- * @throws TypeError when `argv[2]` holds no server options; the errors of `parseOptions` and `serveAppMcp`.
+ * @throws TypeError when `argv[2]` holds no server options; RangeError when `requestTimeoutMs` is more than
+ *   `toolCallTimeoutMs` less `TOOL_CALL_RESERVE_MS`; the errors of `parseOptions` and `serveAppMcp`.
  */
 export async function runAppMcpServer<O extends AppServerOptions, W extends AppWorkers>(
   definition: AppMcpServerDefinition<O, W>, argv: readonly string[], io?: AppMcpProcess, files?: WorkerPoolFiles,
@@ -107,6 +111,7 @@ export async function runAppMcpServer<O extends AppServerOptions, W extends AppW
     workerScript: async () => await materializePayload(definition.workerScript, options.dataRoot),
     start: async (spec, signal) => await JsonLineWorker.start(spec, signal),
   })
+  const maxTimeoutMs = options.toolCallTimeoutMs - TOOL_CALL_RESERVE_MS
   const pool = new WorkerPool({
     app: definition.app,
     root: join(options.dataRoot, 'workers'),
@@ -117,6 +122,7 @@ export async function runAppMcpServer<O extends AppServerOptions, W extends AppW
     availableMemory: machine.availableMemoryBytes,
     idleTimeoutMs: options.workerIdleTimeoutMs,
     requestTimeoutMs: options.requestTimeoutMs,
+    maxTimeoutMs,
     closeGraceMs: options.graceMs,
     files,
   })
@@ -124,10 +130,11 @@ export async function runAppMcpServer<O extends AppServerOptions, W extends AppW
   const toolsOf = (scope: string): ReadonlyMap<string, AppTool<z.ZodRawShape>> => new Map(definition.tools({
     call: async (method, params, callOptions) => await pool.call(scope, method, params, callOptions),
     takeNotes: () => pool.takeNotes(scope),
+    stopWorker: async signal => await pool.stopWorker(scope, signal),
     dataRoot: options.dataRoot,
     requestTimeoutMs: options.requestTimeoutMs,
-    maxTimeoutMs: options.toolCallTimeoutMs - TOOL_CALL_RESERVE_MS,
-  }, workers).map(tool => [tool.name, tool]))
+    maxTimeoutMs,
+  }, workers, options).map(tool => [tool.name, tool]))
   await serveAppMcp({
     name: definition.name,
     version: definition.version,

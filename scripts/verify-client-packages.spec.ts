@@ -109,7 +109,7 @@ describe('source package uses', () => {
   it('counts type imports, module augmentations, dynamic imports, and JSX', () => {
     const uses = collectSourcePackageUses('feature.tsx', [
       "import type { A } from '@deepseek-ai/dsh-a/subpath'",
-      "declare module '@deepseek-ai/dsh-client-ui-slots/client' {}",
+      "declare module '@deepseek-ai/dsh-client-ui-slots' {}",
       "const load = () => import('@deepseek-ai/dsh-b/remote')",
       'export const view = <div />',
       "export type { Local } from './local.ts'",
@@ -123,7 +123,7 @@ describe('source package uses', () => {
     ])
     expect([...collectRuntimeSourcePackageUses('feature.tsx', [
       "import type { A } from '@deepseek-ai/dsh-a/subpath'",
-      "declare module '@deepseek-ai/dsh-client-ui-slots/client' {}",
+      "declare module '@deepseek-ai/dsh-client-ui-slots' {}",
       "const load = () => import('@deepseek-ai/dsh-b')",
       'export const view = <div />',
     ].join('\n'))].sort()).toEqual([
@@ -702,7 +702,7 @@ describe('client-typed package root spelling', () => {
     const found = collectClientPackageViolations(facts([], { ...roots, clientTypedRootReferences: references }))
     expect(found).toHaveLength(2)
     expect(found[0]).toBe(
-      'packages/client/ui-x/src/client/index.ts:3: declare module "@deepseek-ai/dsh-client-ui-slots/client" names the package root;'
+      'packages/client/ui-x/src/client/index.ts:3: declare module "@deepseek-ai/dsh-client-ui-slots" names the package root;'
       + ' repository code names "@deepseek-ai/dsh-client-ui-slots/client" for values, types, and augmentations. The package'
       + ' publishes its ./client declarations as the root types for code outside the repository, but in this repository'
       + ' the package root resolves to the Host entry under src/, which carries neither the /client exports nor their'

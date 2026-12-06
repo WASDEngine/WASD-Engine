@@ -26,7 +26,11 @@
  * and their site where no URL names them. Before the export, a project's WASD Multiplayer add-on older than this WASD
  * Engine's becomes this one, unless the game changed the add-on's own code or the add-on's folder leads outside the
  * project, and the result says which happened ({@link addonNote}), as does the failure of a later step after an
- * update. The upload names the project's mode and the version of the add-on its builds carry. In `dedicated` mode, the
+ * update. A player-hosted game, or one with voice chat, whose project lacks the native extensions that its desktop
+ * builds need for online play and voice chat gets them before the export ({@link addLackedExtensions}); a
+ * player-hosted game that cannot get them releases nothing without its Web build, the only build of it that players
+ * could play online.
+ * The upload names the project's mode and the version of the add-on its builds carry. In `dedicated` mode, the
  * release then exports the Linux dedicated server build into `.wasdengine/server/`, zips `server.x86_64` with any
  * GDExtension libraries the export wrote next to it, and stores it on the site with the new version's number, which
  * updates the game's servers; a server build that fails leaves the version released and becomes a warning.
@@ -46,6 +50,7 @@ import {
   multiplayerAddonVersion, readMultiplayerConfig, updateMultiplayerAddon, writeMultiplayerConfig, type AddonUpdate, type MultiplayerConfig,
   type VoiceMode,
 } from './multiplayer-project.ts'
+import { addLackedExtensions, lackedExtensionsNote, NATIVE_DIR, type NativeExtensionsFinder } from './native-extensions.ts'
 import { fileDigest, savedPreview, type PreviewFiles } from './preview.ts'
 import { STATE_DIR } from './state.ts'
 import type { WasdDownload, WasdMultiplayerMode, WasdRelease, WasdServerBuild, WasdVisibility } from './types.ts'
@@ -407,6 +412,11 @@ export interface ReleaseDependencies {
    * project's older, unchanged copy ({@link updateMultiplayerAddon}); absent, releases leave the copy as it is.
    */
   readonly addonSource?: string
+  /**
+   * Finds this WASD Engine's native extensions, which a release adds to a multiplayer project that lacks the ones its
+   * desktop builds need ({@link addLackedExtensions}); absent, releases leave the project's extensions as they are.
+   */
+  readonly nativeExtensions?: NativeExtensionsFinder
 }
 
 /**
@@ -646,8 +656,10 @@ async function exportServerArchive(
  * @throws {ReleaseError} while signed out, for unusable arguments, for a folder that shares its game with another one
  * and has not said which game it releases ({@link copyQuestion}, before the export), for a private release to a site
  * without private games (before the upload), for a dedicated game whose server build cannot be exported (before the
- * upload), and when the site refuses or fails. Any failure but a cancellation after the release updated the project's
- * add-on is a ReleaseError whose message ends with the update's note ({@link addonNote}), with the failure as its cause.
+ * upload), for a player-hosted game without the Web build whose project lacks the native extensions and cannot get them
+ * (before the export), and when the site refuses or fails. Any failure but a cancellation after the release updated the
+ * project's add-on is a ReleaseError whose message ends with the update's note ({@link addonNote}), with the failure as
+ * its cause.
  * @throws {WebCheckRefusal} when the Web check of a release with the Web build found problems that stop a release,
  * before anything reaches the site.
  */
@@ -721,6 +733,15 @@ export async function releaseGame(request: ReleaseRequest, dependencies: Release
   const archive = join(dependencies.tempDir, `wasd-release-${randomUUID()}.zip`)
   let serverArchive: ServerArchive | undefined
   try {
+    // Desktop builds of a player-hosted game, or of one with voice chat, need the native extensions.
+    const lacked = dependencies.nativeExtensions === undefined
+      ? undefined
+      : await addLackedExtensions(request.projectDir, multiplayer, dependencies.nativeExtensions, signal)
+    const added = lacked?.added
+    if (added?.outcome === 'unavailable' && multiplayer?.mode === 'player_hosted' && request.web !== true) {
+      throw new ReleaseError(`Nothing was released: desktop builds of this player-hosted game need the native extensions in ${NATIVE_DIR} for online play, and they could not be added, since ${added.reason}, so no player could play this version online. Release again later, or, if the user agrees, with web set to true, so that players play online in the Web build.`)
+    }
+    const extensionNotes = lacked === undefined ? [] : [lackedExtensionsNote(lacked)]
     // A dedicated game's server build names its game, so its first release makes the game before the builds export.
     if (multiplayer?.mode === 'dedicated' && game === undefined) {
       game = await create()
@@ -756,7 +777,7 @@ export async function releaseGame(request: ReleaseRequest, dependencies: Release
     // A check that could not run stops nothing; one that found the game broken in browsers stops the release here.
     const checked = checking === undefined ? undefined : await checking
     if (exported !== undefined && checked !== undefined && 'webCheck' in checked && checked.webCheck.problems.length > 0) {
-      throw new WebCheckRefusal(checked.webCheck, [...exported.warnings, ...addonNotes])
+      throw new WebCheckRefusal(checked.webCheck, [...exported.warnings, ...addonNotes, ...extensionNotes])
     }
     if (game !== undefined) {
       const changes: GameChanges = {
@@ -767,7 +788,7 @@ export async function releaseGame(request: ReleaseRequest, dependencies: Release
     }
     game ??= await create()
     // The platforms export the same project, so they often warn alike.
-    const warnings = [...exported?.warnings ?? [], ...new Set(builds.flatMap(build => build.warnings)), ...addonNotes]
+    const warnings = [...exported?.warnings ?? [], ...new Set(builds.flatMap(build => build.warnings)), ...addonNotes, ...extensionNotes]
     const saved = await savedPreview(request.projectDir)
     // The saved animation plays the saved GIF's recording; with a GIF of the caller's, the site plays that GIF instead.
     let files: PreviewFiles = {

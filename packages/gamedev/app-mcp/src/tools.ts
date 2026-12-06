@@ -28,6 +28,13 @@ export interface AppToolDependencies {
   ) => Promise<JsonValue>
   /** @returns the setup notes not yet reported to the agent, oldest first; each note is handed over once. */
   readonly takeNotes: () => readonly string[]
+  /**
+   * Stop the worker after the earlier calls, so that another Session can have its place; the worker's state is lost,
+   * the next call starts a fresh worker, and no call is told that the state was lost.
+   * @param signal - cancels the wait for the earlier calls; a stop that began finishes.
+   * @returns whether a worker was running.
+   */
+  readonly stopWorker: (signal: AbortSignal) => Promise<boolean>
   /** Absolute directory the plugin owns, for the files the tools write. */
   readonly dataRoot: string
   /** Default budget of one worker request, in milliseconds. */

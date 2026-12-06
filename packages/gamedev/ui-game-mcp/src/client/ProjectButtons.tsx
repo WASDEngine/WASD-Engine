@@ -1,7 +1,8 @@
 /**
  * The buttons in the middle of a game project's tile in the projects view, which follow whether the project's folder
- * holds a game yet: the folder is read when the tile mounts and again whenever the window regains focus or becomes
- * visible, as after the user's agent began the game. While the folder holds no game, the tile shows Start developing
+ * holds a game yet: the folder is read when the tile mounts, again whenever the window regains focus or becomes visible,
+ * and, while it holds no game or cannot be read, 5 seconds after each read while the window shows, so that the tile
+ * follows the user's agent as it begins the game. While the folder holds no game, the tile shows Start developing
  * alone, which opens Start developing's dialog (`StartDeveloping.tsx`); once it holds one, the Play button that another
  * plugin puts in `game-mcp.projects.play`, then Keep developing, which opens Keep developing's dialog
  * (`KeepDeveloping.tsx`). While the folder cannot be read the tile shows the Play button alone, and until the first read
@@ -33,9 +34,15 @@ export interface ProjectButtonsInjected {
   readonly copyText: (text: string) => Promise<boolean>
 }
 
+/** How long after a read that found no game, or no folder it could read, the tile reads again while the window shows. */
+const REREAD_MS = 5000
+
 /**
- * Follow whether a project's folder holds a game yet: read when the tile mounts, and again whenever the window regains
- * focus or becomes visible. A failed read keeps the state already read, and only the latest read applies.
+ * Follow whether a project's folder holds a game yet: read when the tile mounts, again whenever the window regains
+ * focus or becomes visible, and, while the folder holds no game or cannot be read, {@link REREAD_MS} after each read
+ * while the window shows. Only the latest read applies. A read that the registration could not complete, the Host's or
+ * the connection's, resolves as `unreadable` and replaces the state like any other; only a read that rejects keeps the
+ * state already read.
  * @param projectDir - absolute project folder.
  * @param read - the read.
  * @returns the folder's state, or undefined until the first read settles.
@@ -45,11 +52,15 @@ function useProjectState(projectDir: string, read: ProjectButtonsInjected['proje
   useEffect(() => {
     let current = true
     let reading = 0
+    let again: ReturnType<typeof setTimeout> | undefined
     const load = (): void => {
+      clearTimeout(again)
       const turn = ++reading
       void read(projectDir).then((value) => {
-        if (current && turn === reading) setState(value)
-      }, () => { /* A read that failed leaves the buttons as they are; the next focus reads again. */ })
+        if (!current || turn !== reading) return
+        setState(value)
+        if (value !== 'started') again = setTimeout(visible, REREAD_MS)
+      }, () => { /* A read that rejected leaves the buttons as they are until the window regains focus or becomes visible. */ })
     }
     const visible = (): void => { if (document.visibilityState === 'visible') load() }
     load()
@@ -57,6 +68,7 @@ function useProjectState(projectDir: string, read: ProjectButtonsInjected['proje
     document.addEventListener('visibilitychange', visible)
     return () => {
       current = false
+      clearTimeout(again)
       window.removeEventListener('focus', load)
       document.removeEventListener('visibilitychange', visible)
     }

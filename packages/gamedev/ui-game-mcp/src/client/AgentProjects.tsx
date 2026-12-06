@@ -1,5 +1,5 @@
 /**
- * The main column while the user builds games through another agent, in place of the conversation: the Your Games
+ * The main column while the user builds games through another agent, in place of the conversation: the Your games
  * heading over the game projects, most recently active first, as square tiles in a left-aligned grid. Other plugins fill
  * each tile: `game-mcp.projects.cover` with its picture, the devlog's latest clip, over a placeholder that shows while it
  * has none; `game-mcp.projects.play` with the Play pill in its middle, which shows the game in the right column's Game

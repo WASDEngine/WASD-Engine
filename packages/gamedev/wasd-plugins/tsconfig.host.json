@@ -66,6 +66,9 @@
     },
     {
       "path": "../../interaction/user-approval"
+    },
+    {
+      "path": "../../interaction/action-cards"
     }
   ]
 }

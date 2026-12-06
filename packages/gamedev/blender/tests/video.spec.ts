@@ -1,8 +1,8 @@
 /** `edit_video`: its argument checks and defaults, the edit it hands the renderer, and the result of each way a run ends. */
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { AppToolDependencies } from '@deepseek-ai/dsh-app-mcp'
@@ -36,7 +36,7 @@ const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0])
 function harness(end?: (call: ScriptCall, files: string) => Promise<Partial<ScriptRunReport>>) {
   const calls: { call: ScriptCall; edit: string }[] = []
   const dependencies: AppToolDependencies = {
-    call: async () => null, takeNotes: () => [], dataRoot: join(root, 'data'), requestTimeoutMs: 600_000, maxTimeoutMs: 900_000,
+    call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot: join(root, 'data'), requestTimeoutMs: 600_000, maxTimeoutMs: 900_000,
   }
   const tool = editVideoTool(dependencies, {
     async run(call: ScriptCall): Promise<ScriptCallReport> {
@@ -133,6 +133,11 @@ describe('arguments', () => {
     expect(editSpec(parse({ output: '/v/d.mp4', draft: true, scenes: [{ shots: [{ color: '#000000' }] }] })).sheet).toBe('detail')
   })
 
+  it('cuts an animated GIF as a video', () => {
+    const spec = editSpec(parse({ output: '/v/d.mp4', scenes: [{ shots: [{ file: '/v/Run.GIF', from: 0.5, speed: 2 }] }] }))
+    expect(spec.scenes[0]?.shots).toEqual([{ kind: 'video', file: '/v/Run.GIF', from: 0.5, to: null, speed: 2, zoom: 1, fit: 'fit' }])
+  })
+
   it('refuses shots and scenes that cannot be', () => {
     const refused = (scene: Record<string, unknown>, music: Record<string, unknown>[] = []) => () => editSpec(parse({ output: '/v/d.mp4', scenes: [scene], music }))
     expect(refused({ shots: [{}] })).toThrow('scenes[0].shots[0] needs file or color, not both.')
@@ -141,7 +146,7 @@ describe('arguments', () => {
     expect(refused({ shots: [{ file: '/v/a.png', speed: 2 }] })).toThrow('is an image: from, to, and speed are for videos')
     expect(refused({ shots: [{ file: '/v/a.mp4', seconds: 2 }] })).toThrow('is a video: from and to choose its part')
     expect(refused({ shots: [{ file: '/v/a.mp4', from: 3, to: 2 }] })).toThrow('scenes[0].shots[0]: to must come after from.')
-    expect(refused({ shots: [{ file: '/v/a.gif' }] })).toThrow('/v/a.gif is neither a video (.mp4, .mov, .webm, .mkv, .m4v) nor an image')
+    expect(refused({ shots: [{ file: '/v/a.avi' }] })).toThrow('/v/a.avi is neither a video (.mp4, .mov, .webm, .mkv, .m4v, .gif) nor an image')
     expect(refused({ shots: [{ color: '#000000' }], subtitle: 'x' })).toThrow('scenes[0]: a subtitle goes under a title; add title.')
     expect(refused({ shots: [{ color: '#000000' }], narration_delay: 1 })).toThrow('scenes[0]: narration_delay needs narration.')
     expect(refused({ shots: [{ color: '#000000' }], narration: '/v/voice.txt' })).toThrow('scenes[0].narration: /v/voice.txt is not audio')
@@ -184,7 +189,14 @@ describe('runs', () => {
     const { calls, run } = harness(async () => ({}))
     await expect(run({ output: join(media, 'out.mp4'), scenes: [{ shots: [{ file: join(media, 'gone.mp4') }, { file: still }] }] }))
       .rejects.toThrow(`These files do not exist: ${join(media, 'gone.mp4')}.`)
-    await expect(run({ output: clip, scenes: [{ shots: [{ file: clip }] }] })).rejects.toThrow('is one of the edit\'s own files')
+    await expect(run({ output: clip, scenes: [{ shots: [{ file: clip }] }] })).rejects.toThrow(`output ${clip} is one of the edit's own files`)
+    // The output replaces the same input however its path spells that file.
+    const roundabout = `${media}${sep}sub${sep}..${sep}jump.mp4`
+    await expect(run({ output: roundabout, scenes: [{ shots: [{ file: clip }] }] }))
+      .rejects.toThrow(`output ${roundabout} is ${clip}, one of the edit's own files; choose a new path.`)
+    const linked = join(media, 'linked.mp4')
+    await link(clip, linked)
+    await expect(run({ output: linked, scenes: [{ shots: [{ file: clip }] }] })).rejects.toThrow(`output ${linked} is ${clip}, one of the edit's own files`)
     expect(calls).toEqual([])
   })
 

@@ -2,12 +2,13 @@
 /**
  * The buttons in the middle of a game project's tile: Start developing alone while the project's folder holds no game,
  * the Play button and Keep developing once it holds one, the Play button alone while it cannot be read, and neither
- * until the first read settles; the folder is read again when the window regains focus or becomes visible, and a dialog
- * stays open while the folder changes. Keep developing's dialog gives the start of a prompt that continues the game and
- * copies it without the mark where the user goes on.
+ * until the first read settles; the folder is read again when the window regains focus or becomes visible, and every
+ * 5 seconds while the window shows and the folder holds no game or cannot be read, and a dialog stays open while the
+ * folder changes. Keep developing's dialog gives the start of a prompt that continues the game and copies it without
+ * the mark where the user goes on.
  */
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { en } from '../src/client/locales.ts'
 import { mountButtons, settle, shown, TOOLS } from './project-buttons-fixture.client.tsx'
 
@@ -39,6 +40,38 @@ it('shows Start developing alone while the folder holds no game, then the Play b
   }
   expect(projectState).toHaveBeenCalledTimes(3)
   expect(buttons()).toEqual(['Play Dungeon Crawler Demo'])
+})
+
+it('reads a folder without a game, or that cannot be read, again 5 seconds after each read while the window shows', async () => {
+  vi.useFakeTimers()
+  let visibility: DocumentVisibilityState = 'visible'
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
+  const wait = async (ms: number): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
+  try {
+    const { projectState } = mountButtons(['empty', 'unreadable', 'started'])
+    await wait(0)
+    expect(buttons()).toEqual([en['start.button']])
+    await wait(4999)
+    expect(projectState).toHaveBeenCalledOnce()
+    // The read comes without a focus or visibility change.
+    await wait(1)
+    expect(projectState).toHaveBeenCalledTimes(2)
+    expect(buttons()).toEqual(['Play Dungeon Crawler Demo'])
+    // A hidden window reads nothing until it shows again.
+    visibility = 'hidden'
+    await wait(5000)
+    expect(projectState).toHaveBeenCalledTimes(2)
+    visibility = 'visible'
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    await wait(0)
+    expect(buttons()).toEqual(['Play Dungeon Crawler Demo', en['keep.button']])
+    // A folder that holds a game is read again only when the window regains focus or becomes visible.
+    await wait(60_000)
+    expect(projectState).toHaveBeenCalledTimes(3)
+  } finally {
+    vi.useRealTimers()
+    Reflect.deleteProperty(document, 'visibilityState')
+  }
 })
 
 it('keeps Start developing\'s dialog open while the agent starts the game, then shows the game\'s buttons', async () => {

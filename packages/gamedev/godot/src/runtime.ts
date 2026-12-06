@@ -331,6 +331,7 @@ export class GodotRuntimeManager {
       kind: runtime.kind,
       ...runtime.version !== undefined ? { version: runtime.version } : {},
       windowless: this.windowless(),
+      commandModifier: this.host.platform === 'darwin' ? 'meta' : 'ctrl',
     }
   }
 

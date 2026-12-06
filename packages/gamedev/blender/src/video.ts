@@ -10,8 +10,9 @@
  * @module
  */
 import { randomUUID } from 'node:crypto'
+import type { BigIntStats } from 'node:fs'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { extname, isAbsolute, join, relative, sep } from 'node:path'
+import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { defineAppTool, formatBytes, type AppTool, type AppToolDependencies } from '@deepseek-ai/dsh-app-mcp'
@@ -26,8 +27,8 @@ export const EDITS_FOLDER = 'edits'
 /** Most sheets of frames that a result shows; the result names the paths of the others. */
 export const SHOWN_SHEETS = 4
 
-/** File extensions a shot shows as video. */
-export const VIDEO_EXTENSIONS: readonly string[] = ['.mp4', '.mov', '.webm', '.mkv', '.m4v']
+/** File extensions a shot shows as video; Blender's movie strips play an animated GIF as one. */
+export const VIDEO_EXTENSIONS: readonly string[] = ['.mp4', '.mov', '.webm', '.mkv', '.m4v', '.gif']
 
 /** File extensions a shot shows as a still image. */
 export const IMAGE_EXTENSIONS: readonly string[] = ['.png', '.jpg', '.jpeg', '.webp']
@@ -249,23 +250,47 @@ export function editFiles(spec: EditSpec): string[] {
   return [...new Set([...files, ...spec.music.map(bed => bed.file), ...spec.sounds.map(sound => sound.file)])]
 }
 
+/** Which file a path names: the device and file number that `stat` reads through links. */
+interface FileIdentity {
+  readonly dev: bigint
+  readonly ino: bigint
+}
+
 /**
- * Check that the edit's files exist and that the output replaces none of them.
+ * The file a path names.
+ * @param path - an absolute path.
+ * @returns the file's identity, or undefined when the path names no file that can be read.
+ */
+async function fileIdentity(path: string): Promise<FileIdentity | undefined> {
+  let stats: BigIntStats
+  try {
+    stats = await stat(path, { bigint: true })
+  } catch {
+    // A path that cannot be read names no file here; the caller reports it as missing or has nothing to compare.
+    return undefined
+  }
+  return stats.isFile() ? { dev: stats.dev, ino: stats.ino } : undefined
+}
+
+/**
+ * Check that the edit's files exist and that the output replaces none of them, however its path spells the file: with
+ * `..` segments, another case on a file system that ignores case, or a link.
  * @param spec - the edit.
  * @throws Error that lists the missing files, or names the input the output would replace.
  */
 async function checkFiles(spec: EditSpec): Promise<void> {
   const files = editFiles(spec)
-  const missing = (await Promise.all(files.map(async (file) => {
-    try {
-      return (await stat(file)).isFile() ? [] : [file]
-    } catch {
-      // A file that cannot be read is reported like a missing one; the call fails either way.
-      return [file]
-    }
-  }))).flat()
+  const found = await Promise.all(files.map(async file => await fileIdentity(file)))
+  const missing = files.filter((_file, index) => found[index] === undefined)
   if (missing.length > 0) throw new Error(`These files do not exist: ${missing.join(', ')}.`)
-  if (files.includes(spec.output)) throw new Error(`output ${spec.output} is one of the edit's own files; choose a new path.`)
+  const target = resolve(spec.output)
+  const output = await fileIdentity(spec.output)
+  // A file number of 0 identifies no file, as on some Windows file systems.
+  const sameFile = (identity: FileIdentity | undefined): boolean => output !== undefined && identity !== undefined
+    && output.ino !== 0n && identity.dev === output.dev && identity.ino === output.ino
+  const replaced = files.find((file, index) => resolve(file) === target || sameFile(found[index]))
+  if (replaced === undefined) return
+  throw new Error(`output ${spec.output} is ${replaced === spec.output ? '' : `${replaced}, `}one of the edit's own files; choose a new path.`)
 }
 
 const EditError = z.object({ message: z.string() })
@@ -396,7 +421,7 @@ export function editVideoTool(dependencies: AppToolDependencies, scripts: Pick<B
   return defineAppTool({
     name: 'edit_video',
     title: 'Edit a video',
-    description: 'Cut video clips (.mp4, .mov, .webm, .mkv), images (.png, .jpg, .webp), and color cards into an .mp4 video with '
+    description: 'Cut video clips (.mp4, .mov, .webm, .mkv, animated .gif), images (.png, .jpg, .webp), and color cards into an .mp4 video with '
       + 'titles, captions, narration, music, and sound effects (.mp3, .wav, .ogg, .flac, .m4a), in a Blender process of its own: for '
       + 'devlogs, trailers, and store videos. Audio is brought to even levels, music drops under narration, and captions also go to an '
       + '.srt file beside the video. Returns the timeline and sheets of frames labeled with their times: the middle of each shot, or '

@@ -1,7 +1,7 @@
 /**
  * Releases point a multiplayer project's configuration at its game, bring an older, unchanged WASD Multiplayer add-on
- * up to date unless its folder leads outside the project, tell the site which add-on the builds carry, and store a
- * dedicated game's server build.
+ * up to date unless its folder leads outside the project, give a project the native extensions its desktop builds need,
+ * tell the site which add-on the builds carry, and store a dedicated game's server build.
  */
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -268,5 +268,51 @@ describe('releases of multiplayer games', () => {
     expect(site.builds).toEqual([])
     // Each upload names its mode, so the site plays an online version only while it is the latest.
     expect(site.modes).toEqual(['player_hosted'])
+  })
+
+  it('give a player-hosted game without voice chat the native extensions its desktop builds lack, and release no desktop-only version without them', async () => {
+    const extensions = await mkdtemp(join(tmpdir(), 'dsh-wasd-native-release-'))
+    scratch.push(extensions)
+    await mkdir(join(extensions, 'addons', 'wasd_native'), { recursive: true })
+    for (const file of ['twovoip.gdextension', 'webrtc.gdextension']) await writeFile(join(extensions, 'addons', 'wasd_native', file), file)
+    const dir = await multiplayerProject({ config: '[wasd]\nmode="player_hosted"\n' })
+    const site = releaseSite()
+    const { deps } = await dependencies(site.fetch)
+    // Whether each desktop export found webrtc-native, which the lobbies of its desktop build connect through.
+    const exported: boolean[] = []
+    const watched: ReleaseDependencies = {
+      ...deps,
+      nativeExtensions: () => Promise.resolve(extensions),
+      async exportDesktop(projectDir, platform, outputDir, exportSignal) {
+        exported.push(await readFile(join(projectDir, 'addons', 'wasd_native', 'webrtc.gdextension'), 'utf8').then(() => true, () => false))
+        return await deps.exportDesktop(projectDir, platform, outputDir, exportSignal)
+      },
+    }
+    const released = await releaseGame({ projectDir: dir }, watched, signal)
+    expect(exported).toEqual([true, true])
+    expect(released.warnings).toEqual([
+      'The project lacked the native extensions that desktop builds of this game need for online play, so they were added to addons/wasd_native before the export.',
+    ])
+    // A project that holds them keeps its copy, and the result says nothing of them.
+    const kept = await releaseGame({ projectDir: dir }, { ...watched, nativeExtensions: () => Promise.reject(new Error('not asked')) }, signal)
+    expect(kept.warnings).toEqual([])
+    expect(exported).toEqual([true, true, true, true])
+
+    // Without them, a version without its Web build would have no online play, so nothing is released.
+    const bare = await multiplayerProject({ config: '[wasd]\nmode="player_hosted"\nvoice="lobby"\n' })
+    const failing: ReleaseDependencies = {
+      ...(await dependencies(site.fetch)).deps,
+      nativeExtensions: () => Promise.reject(new Error('the native extensions archive did not download (HTTP 404)')),
+    }
+    await expect(releaseGame({ projectDir: bare }, failing, signal)).rejects.toThrow(new ReleaseError(
+      'Nothing was released: desktop builds of this player-hosted game need the native extensions in addons/wasd_native for online play, and they could not be added, since the native extensions archive did not download (HTTP 404), so no player could play this version online. Release again later, or, if the user agrees, with web set to true, so that players play online in the Web build.',
+    ))
+    expect(site.modes).toEqual(['player_hosted', 'player_hosted'])
+    // With its Web build, players play the version online there.
+    const web = await releaseGame({ projectDir: bare, web: true }, failing, signal)
+    expect(web.warnings).toEqual([
+      'Desktop builds of this game get no online play or voice chat for now, since the native extensions archive did not download (HTTP 404); Web builds have them.',
+    ])
+    expect(site.modes).toEqual(['player_hosted', 'player_hosted', 'player_hosted'])
   })
 })

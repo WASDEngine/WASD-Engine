@@ -159,7 +159,7 @@ def readme_text(components: tuple[Component, ...], commits: dict[str, str], vers
     parts = [
         f"# WASD Engine native extensions {version}",
         "",
-        "WASD Engine's multiplayer setup puts this folder into games with voice chat. Desktop builds load the "
+        "WASD Engine's multiplayer setup puts this folder into player-hosted games and games with voice chat. Desktop builds load the "
         "libraries below; Web, server, and mobile exports leave the folder out. LICENSE.md holds the licenses.",
     ]
     for component in components:

@@ -8,7 +8,9 @@
 extends RefCounted
 
 ## window.__wasdVoice, installed once per page. Its states: off, starting, on (talks and listens), listening (the
-## microphone failed; mic says why), and error (nothing plays; error says why).
+## microphone failed; mic says why), and error (nothing plays; error says why). Each start() begins a run that stop()
+## ends: a run that resumes after it ended, as when the browser's microphone prompt outlasts it, touches nothing of a
+## newer run and stops the microphone it was given.
 const _SHIM := """
 (function () {
 	if (window.__wasdVoice) { return; }
@@ -28,7 +30,7 @@ const _SHIM := """
 		state: 'off', error: '', mic: '', echo: '', problem: '', frameMs: 40, ctx: null, master: null,
 		stream: null, source: null, node: null, sink: null, encoder: null, pending: new Float32Array(CHUNK),
 		filled: 0, prev: 0, pos: 0, ts: 0, out: [], capture: 'off', sending: false, vadUntil: 0, level: 0,
-		speakers: {}
+		speakers: {}, run: 0
 	};
 	window.__wasdVoice = V;
 	['pointerdown', 'keydown', 'touchstart'].forEach(function (type) {
@@ -42,29 +44,32 @@ const _SHIM := """
 	V.start = function () {
 		if (V.state !== 'off' && V.state !== 'error') { return; }
 		V.state = 'starting'; V.error = ''; V.mic = ''; V.problem = '';
-		begin().catch(function (error) {
+		var run = ++V.run;
+		begin(run).catch(function (error) {
+			if (run !== V.run) { return; }
 			V.error = (error && error.wasd) || 'voice_failed';
 			V.stop();
 			V.state = 'error';
 		});
 	};
 
-	async function begin() {
+	async function begin(run) {
 		var Context = window.AudioContext || window.webkitAudioContext;
 		if (!Context || typeof AudioDecoder !== 'function' || typeof EncodedAudioChunk !== 'function') {
 			throw named('unsupported_browser');
 		}
 		var decoding = await AudioDecoder.isConfigSupported({ codec: 'opus', sampleRate: RATE, numberOfChannels: 1 });
+		if (run !== V.run) { return; }
 		if (!decoding || !decoding.supported) { throw named('unsupported_browser'); }
 		V.ctx = new Context({ latencyHint: 'interactive' });
 		V.master = V.ctx.createGain();
 		V.master.connect(V.ctx.destination);
 		if (V.ctx.state !== 'running') { V.ctx.resume().catch(function () {}); }
-		await openMicrophone();
-		if (V.state === 'starting') { V.state = V.mic === '' ? 'on' : 'listening'; }
+		await openMicrophone(run);
+		if (run === V.run && V.state === 'starting') { V.state = V.mic === '' ? 'on' : 'listening'; }
 	}
 
-	async function openMicrophone() {
+	async function openMicrophone(run) {
 		try {
 			if (typeof AudioEncoder !== 'function' || typeof AudioData !== 'function') { throw named('talk_unsupported'); }
 			var policy = document.permissionsPolicy || document.featurePolicy;
@@ -73,20 +78,27 @@ const _SHIM := """
 			}
 			if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { throw named('page_blocks_microphone'); }
 			var config = await encoderConfig();
+			if (run !== V.run) { return; }
 			if (!config) { throw named('talk_unsupported'); }
-			V.stream = await navigator.mediaDevices.getUserMedia({ audio: {
+			var stream = await navigator.mediaDevices.getUserMedia({ audio: {
 				echoCancellation: 'all', noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-			if (!V.ctx) { throw named('voice_failed'); }
+			if (run !== V.run) {
+				stream.getTracks().forEach(function (track) { track.stop(); });
+				return;
+			}
+			V.stream = stream;
 			var track = V.stream.getAudioTracks()[0];
 			var settings = track && track.getSettings ? track.getSettings() : {};
 			V.echo = settings.echoCancellation === undefined ? '' : String(settings.echoCancellation);
 			if (track) { track.addEventListener('ended', function () { problem('microphone_ended'); }); }
 			V.source = V.ctx.createMediaStreamSource(V.stream);
-			await openCapture();
+			await openCapture(run);
+			if (run !== V.run) { return; }
 			V.encoder = new AudioEncoder({ output: onEncoded, error: function () { problem('microphone_failed'); } });
 			V.encoder.configure(config);
 			V.frameMs = config.opus && config.opus.frameDuration ? Math.round(config.opus.frameDuration / 1000) : 20;
 		} catch (error) {
+			if (run !== V.run) { return; }
 			closeMicrophone();
 			V.mic = (error && error.wasd) || micCode(error);
 		}
@@ -113,7 +125,7 @@ const _SHIM := """
 		return null;
 	}
 
-	async function openCapture() {
+	async function openCapture(run) {
 		V.sink = V.ctx.createGain();
 		V.sink.gain.value = 0;
 		V.sink.connect(V.ctx.destination);
@@ -121,10 +133,12 @@ const _SHIM := """
 			var url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
 			try {
 				await V.ctx.audioWorklet.addModule(url);
+				if (run !== V.run) { return; }
 				V.node = new AudioWorkletNode(V.ctx, 'wasd-voice-capture',
 					{ numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
 				V.node.port.onmessage = function (event) { onInput(event.data); };
 			} catch (error) {
+				if (run !== V.run) { return; }
 				V.node = null;
 			} finally {
 				URL.revokeObjectURL(url);
@@ -327,6 +341,7 @@ const _SHIM := """
 	}
 
 	V.stop = function () {
+		V.run++;
 		closeMicrophone();
 		Object.keys(V.speakers).forEach(function (id) { V.remove(id); });
 		if (V.ctx) { V.ctx.close().catch(function () {}); }

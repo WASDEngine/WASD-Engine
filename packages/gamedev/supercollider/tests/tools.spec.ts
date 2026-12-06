@@ -31,6 +31,7 @@ function harness(replies: Record<string, Reply>, notes: string[] = []) {
       return typeof reply === 'function' ? await reply(params) : reply
     },
     takeNotes: () => notes.splice(0),
+    stopWorker: async () => false,
     dataRoot: directory,
     requestTimeoutMs: 600_000,
     maxTimeoutMs: 870_000,

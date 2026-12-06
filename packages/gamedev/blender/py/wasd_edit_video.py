@@ -392,6 +392,11 @@ def plan(edit, media):
             'narration': narration, 'shots': scene_shots,
         })
         cursor = end
+    # Shots alternate between two groups of channels; one shot must end before the next of its group starts.
+    for index in range(2, len(shots)):
+        if shots[index]['start_frame'] < shots[index - 2]['end_frame']:
+            raise EditError(f'Scene {shots[index - 1]["scene"]} dissolves in and out over {TRANSITION_SECONDS} s each, so its shot must '
+                            f'last at least {2 * TRANSITION_SECONDS} s; lengthen it or use a cut.')
     total = cursor
     shots[-1]['fade_out'] = max(shots[-1]['fade_out'], min(frames(edit['end_fade'], fps), (shots[-1]['end_frame'] - shots[-1]['start_frame']) // 2))
     for position, scene in enumerate(scenes):
@@ -520,6 +525,26 @@ def read(strip, name, old):
 
 def write(strip, name, old, value):
     setattr(strip, name if hasattr(strip, name) else old, value)
+
+
+def place(strip, content_start, start, end, what, channel=None):
+    """Move a strip's content to ``content_start`` and its handles to ``start`` and ``end``, in Blender frames, and keep
+    it on ``channel`` when one is given.
+
+    Blender lifts a strip that overlaps another one on its channel to a free channel as it moves, and a video's content
+    reaches past its handles until they are set, so the strip goes back to ``channel`` once they are. Raises
+    RuntimeError when the strip did not land on those frames and that channel.
+    """
+    write(strip, 'content_start', 'frame_start', content_start)
+    write(strip, 'left_handle', 'frame_final_start', start)
+    write(strip, 'right_handle', 'frame_final_end', end)
+    if channel is not None and strip.channel != channel:
+        strip.channel = channel
+    placed = (read(strip, 'left_handle', 'frame_final_start'), read(strip, 'right_handle', 'frame_final_end'))
+    if placed != (start, end):
+        raise RuntimeError(f'{what} landed at frames {placed[0]}-{placed[1]}, not {start}-{end}')
+    if channel is not None and strip.channel != channel:
+        raise RuntimeError(f'{what} landed on channel {strip.channel}, not {channel}')
 
 
 def new_effect(strips, name, kind, channel, start, length, input1=None):
@@ -675,15 +700,6 @@ class Builder:
         if points:
             self.keys(strip, 'blend_alpha', points)
 
-    def place(self, strip, content_start, start, end, what):
-        """Move a strip's content to ``content_start`` and its handles to ``start`` and ``end``, in Blender frames."""
-        write(strip, 'content_start', 'frame_start', content_start)
-        write(strip, 'left_handle', 'frame_final_start', start)
-        write(strip, 'right_handle', 'frame_final_end', end)
-        placed = (read(strip, 'left_handle', 'frame_final_start'), read(strip, 'right_handle', 'frame_final_end'))
-        if placed != (start, end):
-            raise RuntimeError(f'{what} landed at frames {placed[0]}-{placed[1]}, not {start}-{end}')
-
     def picture(self, shot, channel, fit, mute=False):
         """One strip that shows a shot's file or color from its timeline start to its end."""
         start, end = shot['start_frame'] + 1, shot['end_frame'] + 1
@@ -696,7 +712,7 @@ class Builder:
         if shot['kind'] == 'image':
             strip = self.strips.new_image(self.name('image'), source['file'], channel, start, fit_method=fit)
             write(strip, 'duration', 'frame_final_duration', end - start)
-            self.place(strip, start, start, end, what)
+            place(strip, start, start, end, what, channel)
         else:
             strip = self.strips.new_movie(self.name('video'), source['file'], channel, start, fit_method=fit)
             content = read(strip, 'duration', 'frame_final_duration')
@@ -707,7 +723,7 @@ class Builder:
                 retiming.add(timeline_frame=start)
             if abs(rate - 1) > 1e-6:
                 retiming[len(retiming) - 1].timeline_frame = start + max(1, int(round(content / rate)))
-            self.place(strip, start - shot['trim'][2], start, end, what)
+            place(strip, start - shot['trim'][2], start, end, what, channel)
         strip.mute = mute
         return strip
 
@@ -810,7 +826,7 @@ class Builder:
     def sound(self, path, channel, start, end, offset_frames):
         """A sound strip that plays ``path`` from ``offset_frames`` into it, between timeline frames ``start`` and ``end``."""
         strip = self.strips.new_sound(self.name('sound'), path, channel, start + 1 - offset_frames)
-        self.place(strip, start + 1 - offset_frames, start + 1, end + 1, f'sound {name_of(path)}')
+        place(strip, start + 1 - offset_frames, start + 1, end + 1, f'sound {name_of(path)}')
         return strip
 
     def audio(self):
@@ -873,12 +889,19 @@ def output_format(settings, video):
     settings.file_format = 'FFMPEG' if video else 'PNG'
 
 
+def partial_path(output):
+    """The temporary file beside ``output`` that the render writes first. Blender reads a run of ``#`` in a file name
+    as a frame number, so the temporary file's name has ``_`` in their place."""
+    stem = os.path.splitext(os.path.basename(output))[0].replace('#', '_')
+    return os.path.join(os.path.dirname(output), f'.{stem}.rendering.mp4')
+
+
 def render_video(bpy, scene, edit, total):
     """Render the timeline to the output file through a temporary file beside it; returns the file's size in bytes."""
     render = scene.render
     output = edit['output']
     os.makedirs(os.path.dirname(output), exist_ok=True)
-    partial = os.path.join(os.path.dirname(output), f'.{os.path.splitext(os.path.basename(output))[0]}.rendering.mp4')
+    partial = partial_path(output)
     scene.frame_start, scene.frame_end = 1, total
     output_format(render.image_settings, True)
     ffmpeg = render.ffmpeg

@@ -21,23 +21,23 @@
   en: 3149b9eff5c26c60
   zh: df7eb7f5c6fe9a87
 /deepseek-ai-dsh-devlog/use-this-package/the-devlog:
-  en: 37c191484ceb7df6
-  zh: 6aeb872a89864e8d
+  en: 599333b4067d8dd8
+  zh: f4accb674c8b665f
 /deepseek-ai-dsh-devlog/use-this-package/the-tool:
-  en: e32e6e0e3460fb3a
-  zh: dfc0c954e55f0eab
+  en: 14cc6747c70e9cd1
+  zh: 3c900b07b0042457
 /deepseek-ai-dsh-devlog/use-this-package/connected-agents:
   en: 1b4b0154d4f64b43
   zh: d040f25c36f90c2f
 /deepseek-ai-dsh-devlog/use-this-package/create-devlog:
-  en: 8048b250bdce1ecd
-  zh: ee225a2ca0dde1ac
+  en: e741e04bb77c030c
+  zh: 1c58551a4b4a2a63
 /deepseek-ai-dsh-devlog/use-this-package/devlog-videos:
-  en: b697218c4b9a8472
-  zh: d46d8f6ab87a2fee
+  en: b4862e08770b733d
+  zh: 5fb0c2c3bc5c0a4b
 /deepseek-ai-dsh-devlog/use-this-package/the-remote-and-the-media-route:
-  en: 54bccccc292c3e7e
-  zh: 8ee41606486978b2
+  en: af285f271f5f2295
+  zh: 746b32356509e981
 /deepseek-ai-dsh-devlog/understand-the-implementation:
   en: 033db7a7436b0573
   zh: 81da3641945cb031
@@ -78,8 +78,8 @@
   en: beaabb79f229692a
   zh: 8573891441963be4
 /deepseek-ai-dsh-devlog/model-experience/tool-results/what-the-model-sees:
-  en: 594574c35478a2c2
-  zh: 2fb77d300bbb5405
+  en: da6409a6bd540f08
+  zh: 366237bfbf49ec37
 /deepseek-ai-dsh-devlog/model-experience/tool-results/token-effect:
   en: f9d0fe40ef729194
   zh: b2a9e35f6d8a5562
@@ -90,20 +90,20 @@
   en: 58bee62409b195b5
   zh: 42f955775994502a
 /deepseek-ai-dsh-devlog/model-experience/devlog-video-prompt/what-the-model-sees:
-  en: d4e0433b8a577d5c
-  zh: b8431c0674aa6669
+  en: 4fe7d5b450ebe059
+  zh: 1438d5f3f7ef435a
 /deepseek-ai-dsh-devlog/model-experience/devlog-video-prompt/what-the-model-sees/the-prompt:
   en: a0287491c7ff2865
   zh: c7083249b090e2c6
 /deepseek-ai-dsh-devlog/model-experience/devlog-video-prompt/token-effect:
-  en: c48f3204c12c330d
-  zh: 84dad64a96c9403b
+  en: ea299bfbb09770bc
+  zh: fbe91ddcb1b82900
 /deepseek-ai-dsh-devlog/model-experience/devlog-video-prompt/kv-cache-effect:
   en: ac5a18a717d31716
   zh: 47b856c0683c7862
 /deepseek-ai-dsh-devlog/known-limitations-and-deferred-work:
-  en: a7dfd4fa776e4f0e
-  zh: e41fbc839ca1150e
+  en: 7dbdcc65b5fa69c6
+  zh: d1733277b0730455
 /deepseek-ai-dsh-devlog/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

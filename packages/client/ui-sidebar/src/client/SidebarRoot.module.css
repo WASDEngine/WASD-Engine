@@ -846,11 +846,13 @@
   margin-bottom: 12px;
 }
 
-.collapsed .panelEntry {
+/* The New Session row may render in a session-action layer's children outlet, which starts this package's style scope
+   again; naming `:scope` lets `.collapsed` match outside it, as in the New Session bar's rules. */
+.collapsed :where(:scope, *) .panelEntry {
   border-inline: 0;
 }
 
-.collapsed .panelRow {
+.collapsed :where(:scope, *) .panelRow {
   width: 36px;
   height: 36px;
   justify-content: center;
@@ -859,6 +861,25 @@
   background-clip: border-box;
   padding: 0;
   color: var(--dsw-alias-label-primary);
+}
+
+/* New Session as the first panel row: the session-action HOC layer renders the row, then its occupants' controls,
+   beside the row as in the New Session bar, and under its icon on the rail. */
+.newSessionEntry {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.newSessionEntry :where(:scope, *) .panelEntryWide {
+  flex: 1;
+  min-width: 0;
+}
+
+.collapsed .newSessionEntry {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
 }
 
 /* The workspace seat stays mounted while its wide and rail bodies change. */

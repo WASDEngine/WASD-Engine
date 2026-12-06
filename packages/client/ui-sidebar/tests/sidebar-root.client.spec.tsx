@@ -259,6 +259,21 @@ describe('SidebarRoot shell', () => {
     expect(Array.from(screen.getByRole('navigation').querySelectorAll('button'), button => button.getAttribute('aria-label'))).toEqual(['New session'])
   })
 
+  it('hands the New Session row to the session-action layer while a mode switch is present, wide and on the rail', () => {
+    const b = mountShell({ modeSwitch: true })
+    const seat = screen.getByTestId('session-action-seat')
+    expect(seat.dataset.wide).toBe('true')
+    expect(b.sessionActionOwner().wide).toBe(true)
+    // The layer's controls follow the row inside the panel navigation.
+    const row = screen.getByRole('navigation').querySelector('button')
+    expect(row?.getAttribute('aria-label')).toBe('New session')
+    expect(seat.previousElementSibling?.contains(row ?? null)).toBe(true)
+    cleanup()
+    mountShell({ modeSwitch: true, collapsed: true, width: 56 })
+    expect(screen.getByRole('navigation').contains(screen.getByTestId('session-action-seat'))).toBe(true)
+    expect(screen.getByTestId('session-action-seat').dataset.wide).toBe('false')
+  })
+
   it('reports the collapsed rail New Session as a sidebar click outside the Windows caption', () => {
     const b = mountShell({ collapsed: true, width: 56 })
     fireEvent.click(screen.getByRole('button', { name: 'New session' }))

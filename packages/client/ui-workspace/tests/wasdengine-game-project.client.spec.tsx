@@ -3,8 +3,9 @@
  * WASDEngine fork spec for the Create game project dialog: it opens only on request, such as
  * the `workspace/game-project-request` event, titled for the first game project while the
  * Host's first use waits for one, replaces Add workspace while the Host serves game projects,
- * creates, adopts, and opens a project, and offers worktrees while the forge bundle is off,
- * unless the user builds games with another agent.
+ * creates, adopts, and opens a project, and offers worktrees while the forge bundle is off and
+ * Open existing folder while the sidebar has a directory flow, neither while the user builds
+ * games with another agent.
  */
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -213,6 +214,15 @@ describe('Create game project dialog', () => {
     cleanup()
     dialog({ flow: false })
     expect(screen.queryByRole('button', { name: 'Open existing folder…' })).toBeNull()
+  })
+
+  it('offers no Open existing folder while the user builds games with another agent, whose sidebar shows no flow', () => {
+    const { state } = dialog({ state: { otherAgent: true } })
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Open existing folder…' })).toBeNull()
+    // Choosing WASD Engine on its own in Settings brings the Workspace browser back, and with it the button.
+    act(() => { state.set({ ...state.getSnapshot(), otherAgent: false }) })
+    expect(screen.getByRole('button', { name: 'Open existing folder…' })).toBeTruthy()
   })
 
   it('closes the dialog with Cancel, Close, or Escape, the first game project\'s as well', () => {

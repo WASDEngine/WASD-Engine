@@ -20,7 +20,9 @@ const posix = process.platform === 'win32' ? describe.skip : describe
 const signal = new AbortController().signal
 /** The composition's live Session. */
 const OWNER = SessionId('owner')
-const READY = { state: 'ready', kind: 'libgodot', windowless: process.platform === 'darwin' } as const
+const READY = {
+  state: 'ready', kind: 'libgodot', windowless: process.platform === 'darwin', commandModifier: process.platform === 'darwin' ? 'meta' : 'ctrl',
+} as const
 
 let composition: Composition | undefined
 afterEach(async () => {

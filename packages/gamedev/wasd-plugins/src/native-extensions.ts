@@ -1,8 +1,10 @@
 /**
- * The native extensions that desktop builds of games with voice chat load: `addons/wasd_native/`, which
- * `wasdengine/voice-extensions/` builds and packages, holding TwoVoip for voice chat and webrtc-native for player-hosted
- * lobbies. The multiplayer setup copies the folder into a game from a local folder that holds it, or from the pinned
- * archive, which it downloads once per digest into the plugin's data folder and checks against that digest.
+ * The native extensions that desktop builds of player-hosted games and games with voice chat load:
+ * `addons/wasd_native/`, which `wasdengine/voice-extensions/` builds and packages, holding webrtc-native for the lobbies
+ * of player-hosted online play and TwoVoip for voice chat. The multiplayer setup copies the folder into such a game
+ * from a local folder that holds it, or from the pinned archive, which it downloads once per digest into the plugin's
+ * data folder and checks against that digest; a desktop export or a release adds it to such a game's project that
+ * lacks it.
  * @module @deepseek-ai/dsh-wasd-plugins/src/native-extensions
  */
 import { createHash, randomUUID } from 'node:crypto'
@@ -11,6 +13,8 @@ import { cp, lstat, mkdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { FILE_RETRY_MS, retryWhileHeld, swapFolder } from './held-files.ts'
+import type { MultiplayerConfig } from './multiplayer-project.ts'
 import { writeWhole } from './state.ts'
 
 /** The folder of the native extensions in a game. */
@@ -32,6 +36,29 @@ export interface NativeExtensionsSource {
 /** A native extensions archive that cannot be used. */
 export class NativeExtensionsError extends Error {
   override name = 'NativeExtensionsError'
+}
+
+/**
+ * Finds the folder holding `addons/wasd_native/` ({@link nativeExtensionsFolder}), which it may download first.
+ * @param signal - cancellation.
+ * @returns the folder, or undefined when this WASD Engine has no native extensions to give.
+ */
+export type NativeExtensionsFinder = (signal: AbortSignal) => Promise<string | undefined>
+
+/** A feature of a multiplayer game's desktop builds that needs the native extensions. */
+export type NativeFeature = 'online play' | 'voice chat'
+
+/** Whether a game got the native extensions, or why not, in words that follow "since". */
+export type NativeExtensionsOutcome =
+  | { readonly outcome: 'installed' }
+  | { readonly outcome: 'unavailable'; readonly reason: string }
+
+/** The native extensions that a multiplayer game's desktop builds lacked before an export, and whether the game got them. */
+export interface LackedExtensions {
+  /** What the builds need the extensions for. */
+  readonly features: readonly NativeFeature[]
+  /** Whether the project got them. */
+  readonly added: NativeExtensionsOutcome
 }
 
 async function isDirectory(path: string): Promise<boolean> {
@@ -120,7 +147,8 @@ export async function nativeExtensionsFolder(
 /**
  * Put the native extensions into a project: `addons/wasd_native/` replaces the project's copy, which only WASD Engine
  * writes, and `.godot/extension_list.cfg` names the extension files, as Godot's editor writes it when it finds them, so
- * that a run before the next import loads them too.
+ * that a run before the next import loads them too. The project's copy moves aside first and comes back when the new
+ * copy cannot take its place, and renames that the system refuses for a moment run again.
  * @param projectDir - absolute folder holding `project.godot`.
  * @param folder - a folder holding `addons/wasd_native/` ({@link nativeExtensionsFolder}).
  * @throws {NativeExtensionsError} when the project's `addons/wasd_native` is a link.
@@ -132,17 +160,96 @@ export async function installNativeExtensions(projectDir: string, folder: string
   const incoming = join(projectDir, 'addons', `.wasd_native-${randomUUID()}`)
   const outgoing = `${incoming}-old`
   await mkdir(join(projectDir, 'addons'), { recursive: true })
+  let replaced = false
   try {
     await cp(join(folder, NATIVE_DIR), incoming, { recursive: true })
-    if (existing !== undefined) await rename(target, outgoing)
-    await rename(incoming, target)
+    replaced = await swapFolder(incoming, target, outgoing, FILE_RETRY_MS)
   } finally {
     await rm(incoming, { recursive: true, force: true })
-    await rm(outgoing, { recursive: true, force: true })
+  }
+  if (replaced) {
+    try {
+      await retryWhileHeld(() => rm(outgoing, { recursive: true, force: true }), FILE_RETRY_MS)
+    } catch (_stillHeld) {
+      // The former copy stays in a hidden folder, which Godot ignores.
+    }
   }
   const listFile = join(projectDir, '.godot', 'extension_list.cfg')
   if (!await isDirectory(join(projectDir, '.godot'))) return
   const listed = (await readFile(listFile, 'utf8').catch(() => '')).split(/\r?\n/u).filter(line => line.trim() !== '')
   const wanted = NATIVE_EXTENSIONS.map(file => `res://${NATIVE_DIR}/${file}`).filter(path => !listed.includes(path))
   if (wanted.length > 0) await writeWhole(listFile, `${[...listed, ...wanted].join('\n')}\n`)
+}
+
+/**
+ * The features of a multiplayer game's desktop builds that need the native extensions: the online play of a
+ * player-hosted game, whose lobbies connect players through webrtc-native, and voice chat, which TwoVoip gives.
+ * @param mode - the game's multiplayer mode.
+ * @param voice - the game's voice chat mode, or `''` for none.
+ * @returns the features, online play first; none for a dedicated game without voice chat.
+ */
+export function nativeFeatures(mode: MultiplayerConfig['mode'], voice: string): NativeFeature[] {
+  return [...mode === 'player_hosted' ? ['online play' as const] : [], ...voice === '' ? [] : ['voice chat' as const]]
+}
+
+/**
+ * Put this WASD Engine's native extensions into a project, in place of its copy ({@link installNativeExtensions}).
+ * @param projectDir - absolute folder holding `project.godot`.
+ * @param find - finds the extensions' folder; absent, the project gets none.
+ * @param signal - cancellation.
+ * @returns whether the project got them, or why not.
+ * @throws the signal's reason once it aborts.
+ */
+export async function putNativeExtensions(
+  projectDir: string, find: NativeExtensionsFinder | undefined, signal: AbortSignal,
+): Promise<NativeExtensionsOutcome> {
+  try {
+    const folder = await find?.(signal)
+    if (folder === undefined) return { outcome: 'unavailable', reason: 'this WASD Engine has no native extensions to install' }
+    await installNativeExtensions(projectDir, folder)
+    return { outcome: 'installed' }
+  } catch (error) {
+    signal.throwIfAborted()
+    return { outcome: 'unavailable', reason: (error as Error).message }
+  }
+}
+
+/**
+ * Give a multiplayer game's project the native extensions that its desktop builds need when it lacks them, before a
+ * desktop export.
+ * @param projectDir - absolute folder holding `project.godot`.
+ * @param config - the game's multiplayer settings; undefined for a game without multiplayer, whose builds need none.
+ * @param find - finds the extensions' folder.
+ * @param signal - cancellation.
+ * @returns what the builds need them for and whether the project got them; undefined when the builds need none or the
+ *   project holds both extension files.
+ * @throws the signal's reason once it aborts.
+ */
+export async function addLackedExtensions(
+  projectDir: string, config: Pick<MultiplayerConfig, 'mode' | 'voice'> | undefined, find: NativeExtensionsFinder, signal: AbortSignal,
+): Promise<LackedExtensions | undefined> {
+  const features = config === undefined ? [] : nativeFeatures(config.mode, config.voice ?? '')
+  if (features.length === 0 || await holdsExtensions(projectDir)) return undefined
+  return { features, added: await putNativeExtensions(projectDir, find, signal) }
+}
+
+/**
+ * What a result says of the native extensions that a game's desktop builds lacked before their export.
+ * @param lacked - what the builds need them for, and whether the project got them.
+ * @returns the note.
+ */
+export function lackedExtensionsNote(lacked: LackedExtensions): string {
+  return lacked.added.outcome === 'installed'
+    ? `The project lacked the native extensions that desktop builds of this game need for ${lacked.features.join(' and ')}, so they were added to ${NATIVE_DIR} before the export.`
+    : missingExtensionsNote(lacked.features, lacked.added.reason)
+}
+
+/**
+ * What a result says of a game's desktop builds without the native extensions.
+ * @param features - what the builds lack.
+ * @param reason - why the game has no extensions, in words that follow "since".
+ * @returns the note.
+ */
+export function missingExtensionsNote(features: readonly NativeFeature[], reason: string): string {
+  return `Desktop builds of this game get no ${features.join(' or ')} for now, since ${reason}; Web builds have ${features.length === 1 ? 'it' : 'them'}.`
 }

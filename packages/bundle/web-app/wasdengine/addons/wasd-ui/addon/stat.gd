@@ -12,7 +12,8 @@ var icon: Variant = "": set = _set_icon
 var value: Variant = 0: set = _set_value
 ## A small word over the number, such as "SCORE".
 @export var caption := "": set = _set_caption
-## How a number is written, as for `%`: "%d / 30", "%05d", "x%d". Empty writes it with its thousands apart.
+## How a number is written, as for `%`: "%d / 30", "%05d", "x%d", or "%.1f s" for a fraction. A whole number's
+## conversion writes it rounded. Empty writes it with its thousands apart.
 @export var format := "": set = _set_format
 ## The icon's color: a Color, or "accent", "good", "warn", "bad", or "info". Null keeps the text's.
 var tone: Variant = null: set = _set_tone
@@ -25,6 +26,8 @@ var _icon := TextureRect.new()
 var _value := Label.new()
 var _caption := Label.new()
 var _shown := 0.0
+## Whether `format` has a conversion with a fraction, as "%.1f" is, which writes the number as it is.
+var _fraction := false
 var _count: Tween
 var _jump: Tween
 var _back: StyleBox
@@ -159,8 +162,12 @@ func _fit() -> void:
 
 func _write() -> void:
 	if value is int or value is float:
-		var number := roundi(_shown)
-		_value.text = format % number if format != "" else _grouped(number)
+		if format == "":
+			_value.text = _grouped(roundi(_shown))
+		elif _fraction:
+			_value.text = format % _shown
+		else:
+			_value.text = format % roundi(_shown)
 	else:
 		_value.text = str(value)
 
@@ -214,6 +221,10 @@ func _set_caption(to: String) -> void:
 
 func _set_format(to: String) -> void:
 	format = to
+	# The conversions one after another, so that `%%`, a sign of percent, does not start one.
+	_fraction = false
+	for found: RegExMatch in RegEx.create_from_string("%[-+ 0-9.*]*([a-zA-Z%])").search_all(to):
+		_fraction = _fraction or found.get_string(1) == "f"
 	if is_node_ready():
 		_write()
 

@@ -158,12 +158,20 @@ it('draws the account\'s sign-in dialog without a close button, which Escape and
   expect(props.cancel).not.toHaveBeenCalled()
 })
 
-it('draws nothing once the sign-in is stored and dismisses a pending sign-in request', () => {
+it('dismisses the account menu\'s sign-in request once each of its starts settles, and draws nothing once the sign-in is stored', async () => {
+  const refusal = new Error('account start failed')
   const props = { start: vi.fn(async () => {}), cancel: vi.fn(async () => {}), showLogin: vi.fn() }
-  const view = render(<OnboardingSignInStep account={account('signed-out', { loginVisible: true })} colorScheme="dark" t={t} {...props} />)
-  view.rerender(<OnboardingSignInStep account={account('credential-stored', { loginVisible: true })} colorScheme="dark" t={t} {...props} />)
+  props.start.mockRejectedValueOnce(refusal)
+  const view = render(<OnboardingSignInStep account={account('signed-out')} colorScheme="dark" t={t} {...props} />)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: en.signIn })) })
+  expect(screen.getByRole('heading', { name: en.failureTitle })).toBeTruthy()
+  expect(props.showLogin.mock.calls).toEqual([[false]])
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: en.retry })) })
+  expect(props.start).toHaveBeenCalledTimes(2)
+  expect(props.showLogin.mock.calls).toEqual([[false], [false]])
+  view.rerender(<OnboardingSignInStep account={account('credential-stored')} colorScheme="dark" t={t} {...props} />)
   expect(screen.queryByRole('dialog')).toBeNull()
-  expect(props.showLogin).toHaveBeenCalledExactlyOnceWith(false)
+  expect(props.showLogin).toHaveBeenCalledTimes(2)
 })
 
 /** The account plugin's injected face for its dialogs, over a changeable account. */

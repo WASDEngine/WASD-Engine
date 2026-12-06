@@ -1,8 +1,8 @@
 /**
  * Owns the application worker of one MCP server process: it starts the worker
  * on the first call, runs calls one at a time, starts a fresh worker after the
- * previous one stopped, and makes sure a caller learns when a stop lost the
- * worker's state.
+ * previous one stopped, stops it when a caller asks, and makes sure a caller
+ * learns when a stop it did not ask for lost the worker's state.
  *
  * @module
  */
@@ -19,6 +19,11 @@ export interface WorkerSupervisorOptions {
   readonly requestTimeoutMs: number
   /** Milliseconds each step of a worker shutdown waits before escalating. */
   readonly closeGraceMs: number
+  /**
+   * Called when the worker exits by itself while no call waits on it, once the notice for the next call is recorded;
+   * omission calls nothing.
+   */
+  readonly onExit?: (() => void) | undefined
 }
 
 /** Budget and cancellation of one supervised call. */
@@ -55,12 +60,15 @@ export function untilTurn(turn: Promise<void>, signal: AbortSignal): Promise<voi
  * fails because the worker stopped (timeout, protocol violation, exit) says
  * the worker's state was lost. When the worker stops while idle, or because a
  * caller cancelled a running call, the next call fails with `WORKER_EXITED`
- * saying so without running; the call after it starts a fresh worker.
+ * saying so without running, unless the owner took that notice with
+ * `takeNotice`; the call after it starts a fresh worker. A stop that a caller
+ * requests runs in turn with the calls, and no call is told about it.
  */
 export class WorkerSupervisor {
   private readonly startWorker: (signal: AbortSignal) => Promise<JsonLineWorker>
   private readonly requestTimeoutMs: number
   private readonly closeGraceMs: number
+  private readonly onExit: (() => void) | undefined
   /** Aborted by {@link WorkerSupervisor.close}: cancels the running call and refuses later ones. */
   private readonly lifetime = new AbortController()
   private worker: JsonLineWorker | undefined
@@ -77,7 +85,7 @@ export class WorkerSupervisor {
   /**
    * @param start - starts a worker; the signal aborts when the starting call
    *   is cancelled or the supervisor closes.
-   * @param options - default call budget and shutdown grace.
+   * @param options - default call budget, shutdown grace, and the exit callback.
    * @throws RangeError when a budget is out of range.
    */
   constructor(start: (signal: AbortSignal) => Promise<JsonLineWorker>, options: WorkerSupervisorOptions) {
@@ -86,11 +94,23 @@ export class WorkerSupervisor {
     this.startWorker = start
     this.requestTimeoutMs = options.requestTimeoutMs
     this.closeGraceMs = options.closeGraceMs
+    this.onExit = options.onExit
   }
 
   /** Whether a started worker is running. */
   get running(): boolean {
     return this.worker !== undefined
+  }
+
+  /**
+   * Hand over the notice of a stop that no call has been told about yet, which the next call would otherwise fail
+   * with, so that an owner who discards this supervisor can tell the caller instead.
+   * @returns the notice, or `undefined` when there is none; the supervisor keeps no copy.
+   */
+  takeNotice(): WorkerError | undefined {
+    const notice = this.notice
+    this.notice = undefined
+    return notice
   }
 
   /**
@@ -114,23 +134,32 @@ export class WorkerSupervisor {
     assertDelay('timeoutMs', timeoutMs)
     const called = performance.now()
     const queued = this.unsettled > 0
-    this.unsettled++
-    const signal = options.signal === undefined ? this.lifetime.signal : AbortSignal.any([this.lifetime.signal, options.signal])
-    const previous = this.tail
-    const turn = Promise.withResolvers<void>()
-    this.tail = previous.then(() => turn.promise)
-    try {
-      await untilTurn(previous, signal)
+    return await this.inTurn(options.signal, async (signal) => {
       const waited = queued ? Math.round(performance.now() - called) : 0
       if (waited >= timeoutMs) {
         throw new WorkerError('WORKER_TIMEOUT', `call "${method}" waited ${waited} ms for earlier calls to finish, which spent `
           + `its ${timeoutMs} ms budget; it did not run, and the worker kept its state`)
       }
       return await this.run(method, params, timeoutMs - waited, signal)
-    } finally {
-      this.unsettled--
-      turn.resolve()
-    }
+    })
+  }
+
+  /**
+   * Stop the worker at the caller's request, in turn after the calls issued before, and drop a stop that no caller
+   * has been told about; the next call starts a fresh worker and is not told that the state was lost.
+   * @param signal - cancels the wait for earlier calls; a stop that began finishes.
+   * @returns whether a worker was running.
+   * @throws WorkerError `WORKER_EXITED` after {@link WorkerSupervisor.close}. A cancellation rejects with the abort reason.
+   */
+  async stop(signal?: AbortSignal): Promise<boolean> {
+    return await this.inTurn(signal, async () => {
+      this.notice = undefined
+      const worker = this.worker
+      if (worker === undefined) return false
+      this.worker = undefined
+      await worker.close(this.closeGraceMs)
+      return true
+    })
   }
 
   /**
@@ -149,6 +178,27 @@ export class WorkerSupervisor {
     const worker = this.worker
     this.worker = undefined
     await worker?.close(this.closeGraceMs)
+  }
+
+  /**
+   * Run `operation` once every call issued before has settled, and hold later calls until it settles.
+   * @param callerSignal - cancels the wait; `operation` gets it joined with the supervisor's lifetime.
+   * @param operation - the work to do in turn.
+   * @returns what `operation` returns.
+   */
+  private async inTurn<T>(callerSignal: AbortSignal | undefined, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    this.unsettled++
+    const signal = callerSignal === undefined ? this.lifetime.signal : AbortSignal.any([this.lifetime.signal, callerSignal])
+    const previous = this.tail
+    const turn = Promise.withResolvers<void>()
+    this.tail = previous.then(() => turn.promise)
+    try {
+      await untilTurn(previous, signal)
+      return await operation(signal)
+    } finally {
+      this.unsettled--
+      turn.resolve()
+    }
   }
 
   private async run(method: string, params: JsonObject, timeoutMs: number, signal: AbortSignal): Promise<JsonValue> {
@@ -187,6 +237,7 @@ export class WorkerSupervisor {
       this.notice = new WorkerError('WORKER_EXITED',
         `${worker.ready.app} worker: exited ${describeExit(exit)} after the previous call; ${STATE_LOST}`,
         { logTail: worker.logTail() })
+      this.onExit?.()
     })
     return worker
   }

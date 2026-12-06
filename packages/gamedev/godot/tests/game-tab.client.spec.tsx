@@ -72,7 +72,7 @@ function state(overrides: Partial<GameState> = {}): GameState {
 
 function tab(
   initial: GameSnapshot,
-  options: { visible?: boolean; showLayer?: GameTabProps['showLayer']; commandModifier?: GameTabProps['commandModifier'] } = {},
+  options: { visible?: boolean; showLayer?: GameTabProps['showLayer'] } = {},
 ) {
   const game = createSnapshotStore<GameSnapshot>(initial)
   const visibility = createSnapshotStore<boolean>(options.visible ?? true)
@@ -92,7 +92,6 @@ function tab(
     useTabInfo: () => tabInfo(useVisibility(current => current)),
     useGame: bindSnapshotSelector(game),
     reconnect, play, stop, control, install, input, openFrames, holdView, captureKeyboard, t,
-    commandModifier: options.commandModifier ?? 'meta',
     ...options.showLayer === undefined ? {} : { showLayer: options.showLayer },
   }
   const view = render(<GameTab {...props} />)
@@ -413,8 +412,12 @@ describe('GameTab game view', () => {
     expect(screen.getByText(en['viewport.hint'])).toBeTruthy()
   })
 
-  it.each(['meta', 'ctrl'] as const)('sends a paste in the focused view to the run as the %s chord of V', async (commandModifier) => {
-    const h = tab(live(state({ run: run('r1', { width: 1280, height: 720 }) })), { commandModifier })
+  it.each([
+    ['a Mac', 'meta', true], ['another computer', 'ctrl', false],
+  ] as const)('sends a paste in the focused view to a game on %s as the %s chord of V', async (_host, commandModifier, windowless) => {
+    // The Host's ready runtime reports the modifier of its Command-or-Control shortcuts.
+    const runtime: GodotRuntimeView = { ...READY, windowless, commandModifier }
+    const h = tab(live(state({ runtime, run: run('r1', { width: 1280, height: 720, windowless }) })))
     const view = viewport()
     act(() => { view.focus() })
     const paste = new Event('paste', { bubbles: true, cancelable: true })

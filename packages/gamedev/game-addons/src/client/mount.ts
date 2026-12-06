@@ -1,7 +1,7 @@
 /**
  * Remote contribution and registration of the game add-ons' browser half: the Add-ons button after the Export /
  * Share button of each Session header, while the Peer may read the `gameAddons` Remote's project view; and the add-ons'
- * pages on each part of a game, in the Desktop introduction after its welcome and in the Your Games view of a user who
+ * pages on each part of a game, in the Desktop introduction after its welcome and in the Your games view of a user who
  * builds games with another agent, while the Peer may read the Remote's catalog. LiveShare keeps both for the owner.
  */
 import type { Context } from '@deepseek-ai/cordis'

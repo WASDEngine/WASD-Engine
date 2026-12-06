@@ -1,12 +1,12 @@
 /**
  * A connected agent creates a game project through WASD Engine's MCP server in the shipped Web composition: the
- * overview of the server instructions, with every shipped plugin, fits in the 4,096 characters that Claude Code keeps
- * and puts a fitting download before Nano Banana and ElevenLabs, a plugin's guide comes from `search_game_tools`, the
- * bundled game-look skill and an add-on's guide with the files it links come from `game_addons`, and
- * `create_game_project` makes the folder in WASD Engine's folder for game projects with a Git repository and its one
- * commit, as the Create game project dialog does, and registers it with no Session, its result ends with the new game
- * guidance of WASD Engine's game tools overlay, the window's sidebar lists it as a game project, and the project's
- * credits hold the model the agent named.
+ * overview of the server instructions, with every shipped plugin, fits in the 4,096 characters that Claude Code keeps,
+ * counts the agent's own Blender session in the Blender limit, and puts a fitting download before Nano Banana and
+ * ElevenLabs, a plugin's guide comes from `search_game_tools`, the bundled game-look skill and an add-on's guide with
+ * the files it links come from `game_addons`, and `create_game_project` makes the folder in WASD Engine's folder for
+ * game projects with a Git repository and its one commit, as the Create game project dialog does, and registers it with
+ * no Session, its result ends with the new game guidance of WASD Engine's game tools overlay, the window's sidebar lists
+ * it as a game project, and the project's credits hold the model the agent named.
  */
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -58,15 +58,17 @@ it('creates a game project for a connected agent, which the window lists as a ga
   await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }))
 
   // Claude Code passes its model the first 4,096 characters of the instructions: the overview, with every shipped
-  // plugin, fits in them, and a plugin's guide, which may come after the cut, is one search away.
+  // plugin, fits in them, and the plugins' guides, which follow it after the cut, are one search away.
   const instructions = client.getInstructions() ?? ''
-  const overview = instructions.slice(0, instructions.indexOf('\n\n## '))
+  const overview = instructions.slice(0, instructions.indexOf('\n\nThe plugins\' guides follow under their titles.'))
   expect(overview.length).toBeGreaterThan(0)
   expect(overview.length).toBeLessThanOrEqual(4096)
   for (const plugin of ['Godot (godot_*)', 'Blender (blender_*)', 'Game add-ons (game_*)', 'Graphics review (graphics_*)', 'GIMP (gimp_*)', 'SuperCollider (supercollider_*)']) {
     expect(overview).toContain(`\n- ${plugin}: `)
   }
-  expect(overview).toContain('read the catalog\'s index with game_addons action search')
+  expect(overview).toContain('read the catalog\'s index (game_addons action search)')
+  // The Blender limit counts the agent's own Blender session beside its helpers' until it closes it.
+  expect(overview).toMatch(/ Run at most \d+ Blender sessions? at once, one per helper plus yours until you close it\.\n\n/u)
   // Each asset comes from a fitting download first, then from Nano Banana and ElevenLabs.
   for (const preference of [
     'and 3D models and download them into the game. Look here before you make or generate an asset, and use what suits the game\'s art style.\n',

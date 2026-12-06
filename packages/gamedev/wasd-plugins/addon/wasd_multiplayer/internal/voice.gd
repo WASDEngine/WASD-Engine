@@ -23,6 +23,10 @@ const FROM_SPEAKER := 1
 const FORWARDED := 2
 const IN_HEADER := 4
 const OUT_HEADER := 8
+## The flags that a speaker sets: how long each Opus frame of the packet lasts (voice_native.gd).
+const FRAME_FLAGS := 3
+## The flag that peer 1 sets on a forwarded packet: this listener hears the speaker over the party radio.
+const FLAG_RADIO := 4
 ## The largest Opus payload peer 1 forwards: a 60 ms frame at 64 kbit/s with room to spare.
 const MAX_PAYLOAD := 600
 ## A speaker counts as silent this long after their last packet.
@@ -53,6 +57,8 @@ var volume := 1.0
 var talk_held := false
 var _can_talk := false
 var _starting := false
+## Counts disable() calls, so that an enable() still starting knows that voice was turned off meanwhile.
+var _offs := 0
 var _seq := 0
 var _sending := false
 var _parties := {}
@@ -64,11 +70,12 @@ var _listeners := {}
 ## The speakers peer 1 forwards to each listener: {listener: {speaker: last forwarded at}}.
 var _slots := {}
 var _buckets := {}
-## Speakers this game hears: {peer_id: {"at": seconds, "talking": bool, "target": instance id of the node they play
-## from, or 0}}.
+## Speakers this game hears: {peer_id: {"at": seconds, "seq": the last packet's sequence number, "talking": bool,
+## "radio": bool, "target": instance id of the node they play from, or 0, "reach": the range they were placed with}}.
 var _speakers := {}
 var _test_schedule := false
 var _test_heard := {}
+var _test_gain := {}
 
 
 func _init(host: Node) -> void:
@@ -93,10 +100,14 @@ func use_test_backend() -> void:
 
 ## Turns voice on for this game's player: playback, and the microphone where there is one. Resolves to
 ## {"ok": true, "talk": bool}, where a false "talk" comes with the "error" and "message" that say why, or to
-## {"ok": false, "error", "message", "advice"}.
+## {"ok": false, "error", "message", "advice"}; the error is "cancelled", with voice left off, when disable() was
+## called before voice started, as while a browser asks about the microphone.
 func enable() -> Dictionary:
+	var offs := _offs
 	while _starting:
 		await _host.get_tree().process_frame
+	if _offs != offs:
+		return _cancelled()
 	if enabled:
 		return {"ok": true, "talk": _can_talk}
 	if _backend == null:
@@ -114,6 +125,9 @@ func enable() -> Dictionary:
 	_starting = true
 	var result: Dictionary = await _backend.start()
 	_starting = false
+	if _offs != offs:
+		_backend.stop()
+		return _cancelled()
 	if not result.get("ok", false):
 		_backend.stop()
 		return result
@@ -124,8 +138,16 @@ func enable() -> Dictionary:
 	return result
 
 
-## Turns voice off: closes the microphone and stops playback.
+func _cancelled() -> Dictionary:
+	return {"ok": false, "error": "cancelled", "message": "Voice chat was turned off before it started."}
+
+
+## Turns voice off: closes the microphone and stops playback. An enable() still starting, as while a browser asks about
+## the microphone, stops and resolves as cancelled.
 func disable() -> void:
+	_offs += 1
+	if _starting:
+		_backend.stop()
 	if not enabled:
 		return
 	enabled = false
@@ -319,7 +341,8 @@ func on_packet(sender: int, data: PackedByteArray) -> void:
 	_hear(int(data.decode_u32(1)), data.decode_u16(5), data[7], data, OUT_HEADER)
 
 
-## Peer 1 forwards one speaker's packet to each player allowed to hear it, its own player included.
+## Peer 1 forwards one speaker's packet to each player allowed to hear it, its own player included, and marks the
+## packets of listeners who hear the speaker over the party radio, since only peer 1 knows the parties.
 func _route(speaker: int, seq: int, flags: int, data: PackedByteArray, offset: int) -> void:
 	var now := _now()
 	var out := PackedByteArray()
@@ -327,16 +350,17 @@ func _route(speaker: int, seq: int, flags: int, data: PackedByteArray, offset: i
 	out[0] = FORWARDED
 	out.encode_u32(1, speaker)
 	out.encode_u16(5, seq)
-	out[7] = flags
 	out.append_array(data.slice(offset))
 	var local := _local_id()
 	for key in _host._players:
 		var listener := int(key)
 		if listener == speaker or not _hears(listener, speaker) or not _take_slot(listener, speaker, now):
 			continue
+		var heard_flags := (flags & FRAME_FLAGS) | (FLAG_RADIO if _by_radio(listener, speaker) else 0)
 		if listener == local:
-			_hear(speaker, seq, flags, data, offset)
+			_hear(speaker, seq, heard_flags, data, offset)
 		else:
+			out[7] = heard_flags
 			_host._voice_send(listener, out)
 
 
@@ -353,12 +377,20 @@ func _hears(listener: int, speaker: int) -> bool:
 		"party":
 			return party_of(listener) == party_of(speaker)
 		"proximity":
-			if party_radio and party_of(speaker) != "" and party_of(speaker) == party_of(listener):
+			if _by_radio(listener, speaker):
 				return true
-			# Players without an emitter in the world, as in a lobby screen, hear each other as in lobby mode.
+			# Players without an emitter in the world, as in a lobby screen, hear only each other.
+			var placed := int(_emitter(speaker) != null) + int(_emitter(listener) != null)
+			if placed < 2:
+				return placed == 0
 			var distance := _distance(speaker, listener)
 			return distance < 0.0 or distance <= _range_for(speaker)
 	return true
+
+
+## Whether [param listener] hears [param speaker] over the party radio of proximity mode, at any distance.
+func _by_radio(listener: int, speaker: int) -> bool:
+	return mode == "proximity" and party_radio and party_of(speaker) != "" and party_of(speaker) == party_of(listener)
 
 
 ## A listener hears at most max_speakers at once; a speaker keeps their slot while they keep talking.
@@ -387,14 +419,23 @@ func _take_token(speaker: int) -> bool:
 func _hear(speaker: int, seq: int, flags: int, data: PackedByteArray, offset: int) -> void:
 	if not enabled or speaker == _local_id() or is_muted(speaker):
 		return
-	if _test_schedule:
-		var heard_name := str((_host._players.get(speaker, {}) as Dictionary).get("name", str(speaker)))
-		_test_heard[heard_name] = int(_test_heard.get(heard_name, 0)) + 1
+	var now := _now()
 	var entry: Dictionary = _speakers.get(speaker, {"at": 0.0, "talking": false, "target": 0})
-	entry["at"] = _now()
+	# Voice travels unordered, so a packet can arrive after a newer one of the same talk spurt; it would play out of
+	# place, so a packet no newer than the last one heard within TALK_TIMEOUT is dropped. Numbers wrap at 65536.
+	if entry.has("seq") and now - float(entry["at"]) < TALK_TIMEOUT:
+		var ahead := (seq - int(entry["seq"])) & 0xFFFF
+		if ahead == 0 or ahead >= 0x8000:
+			return
+	if _test_schedule:
+		var heard_name := _test_name(speaker)
+		_test_heard[heard_name] = int(_test_heard.get(heard_name, 0)) + 1
+	entry["at"] = now
+	entry["seq"] = seq
+	entry["radio"] = (flags & FLAG_RADIO) != 0
 	_speakers[speaker] = entry
 	_set_talking(speaker, true)
-	_backend.play(speaker, seq, flags, data, offset)
+	_backend.play(speaker, seq, flags & FRAME_FLAGS, data, offset)
 
 
 # Each frame ----------------------------------------------------------------------------------------------------------
@@ -418,7 +459,7 @@ func tick() -> void:
 	_backend.set_capture(_capture_mode(now))
 	var packets: Array = _backend.take_packets()
 	var sending: bool = _backend.sending()
-	if _in_session() and not _is_server():
+	if _can_send():
 		for packet in packets:
 			_send_own(packet as PackedByteArray, int(_backend.frame_flags()))
 	else:
@@ -434,7 +475,7 @@ func tick() -> void:
 
 
 func _capture_mode(now: float) -> String:
-	if not _can_talk or not _in_session():
+	if not _can_talk or not _can_send():
 		return "off"
 	if _test_schedule:
 		# The wall clock, which every instance of a test run shares.
@@ -465,22 +506,29 @@ func _send_own(opus: PackedByteArray, flags: int) -> void:
 		_host._voice_send(1, packet)
 
 
-## Where one speaker's voice plays from: their emitter in proximity mode, else no place in the world.
+## Where one speaker's voice plays from: their emitter in proximity mode, else no place in the world, as for a voice
+## that peer 1 marked as the party radio's. The backend hears of a new place, and of a new range for a voice placed in
+## the world.
 func _place(speaker: int, entry: Dictionary) -> void:
 	var target: Node = null
 	var mix := Vector2(1.0, 0.0)
-	var radio := party_radio and party_of(speaker) != "" and party_of(speaker) == party_of(_local_id())
-	if mode == "proximity" and not radio:
+	var reach := _range_for(speaker)
+	if mode == "proximity" and not bool(entry.get("radio", false)):
 		var source := _emitter(speaker)
 		var own := _emitter(_local_id())
 		if source != null and own != null:
 			target = source
-			mix = _mix(source, own, _range_for(speaker))
+			mix = _mix(source, own, reach)
 	var target_id := target.get_instance_id() if target != null else 0
-	if int(entry.get("target", 0)) != target_id:
+	var placed_reach := reach if target != null else 0.0
+	if int(entry.get("target", 0)) != target_id or float(entry.get("reach", 0.0)) != placed_reach:
 		entry["target"] = target_id
-		_backend.place(speaker, target, _range_for(speaker))
+		entry["reach"] = placed_reach
+		_backend.place(speaker, target, reach)
 	_backend.set_mix(speaker, mix.x, mix.y)
+	if _test_schedule:
+		var heard_name := _test_name(speaker)
+		_test_gain[heard_name] = maxf(float(_test_gain.get(heard_name, 0.0)), snappedf(mix.x, 0.01))
 
 
 ## Volume (x) and pan (y, -1 left to 1 right) of a speaker at [param source] for a listener at [param own], near what
@@ -563,6 +611,15 @@ func _in_session() -> bool:
 	return _host.role() != "none"
 
 
+## Whether this game's own voice can go out now: as a player in a session whose connection is open, which a player's
+## game has only once it connected to peer 1.
+func _can_send() -> bool:
+	if not _in_session() or _is_server():
+		return false
+	var peer: MultiplayerPeer = _host.multiplayer.multiplayer_peer
+	return peer != null and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+
+
 func _is_server() -> bool:
 	return _host.role() == "server"
 
@@ -587,6 +644,15 @@ func _test_turn(now: float) -> bool:
 ## What a test run heard: packets by speaker name.
 func test_heard() -> Dictionary:
 	return _test_heard.duplicate()
+
+
+## How loud a test run played each speaker at most, from 0 to 1, by speaker name.
+func test_gain() -> Dictionary:
+	return _test_gain.duplicate()
+
+
+func _test_name(speaker: int) -> String:
+	return str((_host._players.get(speaker, {}) as Dictionary).get("name", str(speaker)))
 
 
 func _now() -> float:

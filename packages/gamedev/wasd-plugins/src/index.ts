@@ -17,6 +17,9 @@
  * project's `.wasdengine/credits.json` as Sessions' agents and connected agents call game tools, and its add-ons. A
  * connected agent is credited by the model it names when it creates the project, runs the game, or releases it, and
  * until then by its application's name.
+ * While the Godot plugin and the action card service exist, the `share` section has the Session's agent offer a
+ * release when the game first plays and after each substantial change, as a `share_game` card whose body in the window
+ * asks the agent to share the game with a private link or on the Explore page that `exploreUrl` names.
  * With `browser` on, as in the Desktop app, the Session's agent also gets the `browser_*` tools, which the window
  * carries out on a Browser tab in the right Sidebar through the same Remote.
  * @module @deepseek-ai/dsh-wasd-plugins
@@ -31,6 +34,7 @@ import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { resolveGodotProject } from '@deepseek-ai/dsh-godot'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import type {} from '@deepseek-ai/dsh-action-cards'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
 import type { GameMcpClient } from '@deepseek-ai/dsh-game-mcp'
@@ -56,10 +60,11 @@ import {
 } from './multiplayer-tools.ts'
 import { GameLibrary } from './library.ts'
 import { startDetached, systemUnpack } from './library-process.ts'
-import { nativeExtensionsFolder } from './native-extensions.ts'
+import { addLackedExtensions, lackedExtensionsNote, nativeExtensionsFolder, type NativeExtensionsFinder } from './native-extensions.ts'
 import { encodePreview, savePreview } from './preview.ts'
 import { accountKey, linkedGame, projectView } from './game-link.ts'
 import { DESKTOP_BUILD_DIR, releaseGame, STATE_DIR, WEB_BUILD_DIR, WEB_CHECK_SCREENSHOT } from './release.ts'
+import { shareCardKind, sharePrompt } from './share-card.ts'
 import type { SiteAccess } from './site-client.ts'
 import { signInLink } from './site-sign-in.ts'
 import { ProjectQueue } from './state.ts'
@@ -96,6 +101,13 @@ export interface Config {
   dataRoot: string
   /** Path of the Explore page on the WASD Engine site. */
   explorePath: string
+  /**
+   * Address of the Explore page of the WASD Engine website, which the agents' instructions link when they offer to
+   * release a game: the Session's `share` system prompt section, and the description and guide of the MCP server's
+   * provider. The instructions are written when the plugin starts, before the account's links can be read, so the
+   * address is configured rather than read from the site the app signs in to.
+   */
+  exploreUrl: string
   /**
    * Give the Session's agent the `browser_*` tools, which a window carries out on a Browser tab in the right Sidebar;
    * the Desktop app's Browser tabs are the ones a window can drive.
@@ -178,9 +190,9 @@ export interface Config {
   /** How long a confirmation page a multiplayer tool opens waits for a window to take it, in milliseconds. */
   linkClaimTimeoutMs: number
   /**
-   * The archive of the native extensions that the multiplayer setup puts into games with voice chat
-   * (`wasdengine/voice-extensions/`), as the `wasd-native-<version>` release's `manifest.json` names it, with its SHA-256;
-   * empty for none.
+   * The archive of the native extensions that the multiplayer setup puts into player-hosted games and games with voice
+   * chat (`wasdengine/voice-extensions/`), as the `wasd-native-<version>` release's `manifest.json` names it, with its
+   * SHA-256; empty for none.
    */
   voiceExtensionsArchiveUrl: string
   /** The SHA-256 of `voiceExtensionsArchiveUrl`; the setup refuses an archive with another. */
@@ -201,8 +213,8 @@ async function * noLibrary(signal: AbortSignal): AsyncIterable<WasdLibraryView> 
 /** The WASD Multiplayer add-on that `wasd_multiplayer_setup` copies into projects, shipped in this package. */
 const ADDON_SOURCE = fileURLToPath(new URL('../addon/wasd_multiplayer', import.meta.url))
 
-/** The prompt section order anchor of the multiplayer section: with the game tools. */
-const MULTIPLAYER_SECTION_ANCHOR = 'TOOL_COMPUTER_USE'
+/** The prompt section order anchor of the multiplayer and share sections: with the game tools. */
+const SECTION_ANCHOR = 'TOOL_COMPUTER_USE'
 
 /**
  * The Session's multiplayer surface: WASD Engine's approval prompt, which the Session's audit log records, and the
@@ -246,6 +258,7 @@ export default class WasdPlugins extends TypertRemoteService {
   static Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.object({
     dataRoot: z.string().required(),
     explorePath: z.string().pattern(/^\/[A-Za-z0-9/_-]*$/u).default('/explore'),
+    exploreUrl: z.string().pattern(/^https?:\/\/\S+$/u).default('https://wasdengine.com/explore'),
     browser: z.boolean().default(false),
     library: z.boolean().default(false),
     browserTimeoutMs: z.natural().min(1).default(60_000),
@@ -382,6 +395,14 @@ export default class WasdPlugins extends TypertRemoteService {
         const encoded = await encodePreview(recording, encoding, signal)
         return { recording, encoded, files: await savePreview(request.projectDir, encoded) }
       }
+      // The native extensions that desktop builds of player-hosted games and games with voice chat load.
+      const nativeExtensions: NativeExtensionsFinder = signal => nativeExtensionsFolder(
+        { path: config.voiceExtensionsPath, archiveUrl: config.voiceExtensionsArchiveUrl, sha256: config.voiceExtensionsSha256 },
+        join(config.dataRoot, 'native-extensions'),
+        (input, init) => fetch(input, init),
+        systemUnpack(process.platform),
+        signal,
+      )
       // The operations that write a project's state folder, or read the builds there, take the project's turn, so the
       // Session's agent and connected agents, which share these operations, never overlap on one project.
       const host: WasdToolHost = {
@@ -414,7 +435,8 @@ export default class WasdPlugins extends TypertRemoteService {
         },
         exportDesktop: (projectDir, platforms, signal) => this.projects.run(projectDir, signal, async () => {
           const builds = []
-          const warnings = []
+          const lacked = await addLackedExtensions(projectDir, await readMultiplayerConfig(projectDir), nativeExtensions, signal)
+          const warnings = lacked === undefined ? [] : [lackedExtensionsNote(lacked)]
           for (const platform of platforms) {
             const outputDir = resolve(projectDir, STATE_DIR, DESKTOP_BUILD_DIR, platform)
             const exported = await scope.godot.exportDesktop({ projectDir, platform, outputDir }, signal)
@@ -490,6 +512,7 @@ export default class WasdPlugins extends TypertRemoteService {
             folders: this.folders,
             tempDir: tmpdir(),
             addonSource: ADDON_SOURCE,
+            nativeExtensions,
             credits: async (projectDir) => {
               // A connected agent's release credited the agent already, and its Session runs the window's model.
               const credited = audience === 'session' && agent !== undefined ? await this.sessionModel(agent, exec.signal) : undefined
@@ -524,23 +547,27 @@ export default class WasdPlugins extends TypertRemoteService {
         runInstances: (request, signal) => scope.godot.runInstances(request, signal),
         addonSource: ADDON_SOURCE,
         exclusive: (projectDir, signal, change) => this.projects.run(projectDir, signal, change),
-        nativeExtensions: signal => nativeExtensionsFolder(
-          { path: config.voiceExtensionsPath, archiveUrl: config.voiceExtensionsArchiveUrl, sha256: config.voiceExtensionsSha256 },
-          join(config.dataRoot, 'native-extensions'),
-          (input, init) => fetch(input, init),
-          systemUnpack(process.platform),
-          signal,
-        ),
+        nativeExtensions,
       }
       const surface = sessionSurface(ctx, this.linkQueue)
       for (const definition of multiplayerToolDefinitions(multiplayerHost, surface)) scope.tools.register(definition)
       scope.inject(['systemPrompt'], (inner) => {
-        inner.systemPrompt.section({ name: 'multiplayer', order: inner.systemPrompt.getSectionOrder(MULTIPLAYER_SECTION_ANCHOR), text: MULTIPLAYER_PROMPT })
+        inner.systemPrompt.section({ name: 'multiplayer', order: inner.systemPrompt.getSectionOrder(SECTION_ANCHOR), text: MULTIPLAYER_PROMPT })
+      })
+      // The agent offers a release with a share card when the game first plays and after each substantial change.
+      scope.inject(['systemPrompt', 'actionCards'], (inner) => {
+        inner.systemPrompt.section({
+          name: 'share', order: inner.systemPrompt.getSectionOrder(SECTION_ANCHOR), text: sharePrompt(config.exploreUrl), interpolate: false,
+        })
+        inner.actionCards.register(shareCardKind(inner.actionCards))
       })
       // Connected agents get the multiplayer tools too, confirming through their own user.
       const multiplayer = multiplayerMcpTools(multiplayerToolDefinitions(multiplayerHost, MCP_SURFACE))
       scope.inject(['gameMcp'], (inner) => {
-        inner.effect(() => inner.gameMcp.provide(wasdMcpProvider(connected, { claim }, multiplayer, MULTIPLAYER_MCP_INSTRUCTIONS)), 'wasd-plugins: game MCP tools')
+        inner.effect(
+          () => inner.gameMcp.provide(wasdMcpProvider(connected, { claim }, config.exploreUrl, multiplayer, MULTIPLAYER_MCP_INSTRUCTIONS)),
+          'wasd-plugins: game MCP tools',
+        )
       })
     })
   }

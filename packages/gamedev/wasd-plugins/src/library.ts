@@ -38,6 +38,7 @@ import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { stateChanges } from '@deepseek-ai/dsh-game-mcp/kit'
 import { z } from 'zod'
+import { errorCode, FILE_RETRY_MS, HELD_FILE_CODES, restoreFolder, retryWhileHeld, swapFolder } from './held-files.ts'
 import { MultiplayerApi } from './multiplayer-api.ts'
 import { SiteClient, type SiteAccess, type SiteFailures } from './site-client.ts'
 import type {
@@ -59,15 +60,6 @@ const PROGRESS_MS = 250
 
 /** How long the site's answer about an installed game stays current for the check that runs when the Play page opens. */
 const CHECK_MS = 10 * 60 * 1000
-
-/**
- * Waits in milliseconds between the attempts of a rename or deletion that the system refuses for a moment: on Windows,
- * an antivirus scan, the search indexer, or a game that is still closing holds files for a second or two.
- */
-const FILE_RETRY_MS: readonly number[] = [50, 100, 200, 400, 800, 1600]
-
-/** Error codes of a file operation that the system refuses while it holds the file. */
-const HELD_FILE_CODES: ReadonlySet<string> = new Set(['EPERM', 'EBUSY', 'EACCES'])
 
 /** Name of a `games.json` write that did not reach its rename. */
 const UNFINISHED_SAVE = /^games\.json\.[0-9a-f-]{36}\.tmp$/u
@@ -237,11 +229,6 @@ function platformOf(system: NodeJS.Platform): WasdDesktopPlatform | undefined {
 /** The platforms' names as messages write them. */
 const PLATFORM_NAMES: Readonly<Record<WasdDesktopPlatform, string>> = { windows: 'Windows', macos: 'macOS' }
 
-/** The error code of a failed file operation, or '' for another failure. */
-function errorCode(error: unknown): string {
-  return (error as NodeJS.ErrnoException | undefined)?.code ?? ''
-}
-
 /** A JSON text's value, or undefined when it is not JSON. */
 function parseJson(text: string): unknown {
   try {
@@ -359,7 +346,7 @@ export class GameLibrary {
    * installed, the installed copy starts instead, as Play on it would, and the failed task leaves the view.
    * @param slug - the game's address on the site.
    * @param version - an earlier version of a single-player game; undefined plays the latest.
-   * @param signal - stops waiting; an install the call began goes on.
+   * @param signal - stops waiting; an install the call began goes on, and once it aborts the call begins none.
    * @returns once the game started, or why it did not, with the refusal when the library refused to start it.
    */
   async play(slug: string, version: number | undefined, signal: AbortSignal): Promise<WasdLibraryOutcome> {
@@ -369,7 +356,7 @@ export class GameLibrary {
     const origin = await this.dependencies.siteOrigin()
     let game: InstalledGame
     try {
-      game = await withSignal(this.installing(slug, version), signal)
+      game = await withSignal(() => this.installing(slug, version), signal)
     } catch (error) {
       signal.throwIfAborted()
       const installed = this.installedAt(origin, slug)
@@ -415,7 +402,7 @@ export class GameLibrary {
    * single-player game starts at its version. Once the game started, the site counts a play of it, in the background.
    * An Uninstall that begins before the game starts wins: the game does not start.
    * @param id - the game's id.
-   * @param signal - stops waiting; an update the start began goes on.
+   * @param signal - stops waiting; an update the start began goes on, and once it aborts the start begins none.
    * @param anyway - the player confirmed starting a game its creator removed, which then starts without online play.
    * @returns once the game started, or why it did not.
    */
@@ -500,7 +487,7 @@ export class GameLibrary {
         // An online game plays only at its latest version, the one lobbies and servers accept.
         const build = downloads.find(download => download.platform === current.platform)
         if (build?.version === release.version && build.status === 'clean') {
-          const updated = await withSignal(this.installing(current.slug, undefined), signal)
+          const updated = await withSignal(() => this.installing(current.slug, undefined), signal)
           return { game: updated, online: updated.multiplayer !== undefined }
         }
         if (build?.version === release.version && build.status === 'pending') {
@@ -867,31 +854,15 @@ export class GameLibrary {
    */
   private async swapIn(staged: string, target: string): Promise<{ commit(): Promise<void>; rollback(): Promise<void> }> {
     const aside = join(dirname(target), `.old-${randomUUID()}`)
-    const moved = await this.retrying(() => rename(target, aside)).then(() => true, (error: unknown) => {
-      if (errorCode(error) === 'ENOENT') return false
-      throw error
-    })
-    try {
-      await this.retrying(() => rename(staged, target))
-    } catch (error) {
-      if (moved) await this.restore(aside, target)
-      throw error
-    }
+    // A folder the system still holds stays aside for the next start's sweep, and the game reports damaged files until
+    // it is installed again.
+    const moved = await swapFolder(staged, target, aside, this.retryDelays())
     return {
       commit: () => moved ? this.discard(aside) : Promise.resolve(),
       rollback: async () => {
         await this.discard(target)
-        if (moved) await this.restore(aside, target)
+        if (moved) await restoreFolder(aside, target, this.retryDelays())
       },
-    }
-  }
-
-  /** Move a folder that moved aside back to `target`; one the system still holds stays aside for the next start's sweep. */
-  private async restore(aside: string, target: string): Promise<void> {
-    try {
-      await this.retrying(() => rename(aside, target))
-    } catch (_stillHeld) {
-      // Held by the system still: the game reports damaged files until it is installed again.
     }
   }
 
@@ -913,16 +884,12 @@ export class GameLibrary {
 
   /** Run a rename or deletion, again after short waits while the system holds the file. */
   private async retrying<T>(operation: () => Promise<T>): Promise<T> {
-    const delays = this.dependencies.retryDelaysMs ?? FILE_RETRY_MS
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await operation()
-      } catch (error) {
-        const delay = delays[attempt]
-        if (delay === undefined || !HELD_FILE_CODES.has(errorCode(error))) throw error
-        await new Promise(resolve => setTimeout(resolve, delay))
-      }
-    }
+    return await retryWhileHeld(operation, this.retryDelays())
+  }
+
+  /** The waits between the attempts of a file operation that the system refuses for a moment. */
+  private retryDelays(): readonly number[] {
+    return this.dependencies.retryDelaysMs ?? FILE_RETRY_MS
   }
 
   /** Move a game's folder aside, delete it, then forget the game. */
@@ -1067,12 +1034,15 @@ export async function findProgram(folder: string, platform: WasdDesktopPlatform)
   return programs.find(name => !name.toLowerCase().endsWith('.console.exe')) ?? programs[0]
 }
 
-/** A promise whose wait `signal` can end, while the work goes on. */
-async function withSignal<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+/**
+ * Begin `work` and wait for it until `signal` aborts, while the work goes on. An aborted `signal` begins no work, and
+ * work that began always has a handler, so its failure after the wait ended is no unhandled rejection.
+ */
+async function withSignal<T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted()
   let onAbort: (() => void) | undefined
   try {
-    return await Promise.race([work, new Promise<never>((_resolve, reject) => {
+    return await Promise.race([work(), new Promise<never>((_resolve, reject) => {
       onAbort = () => { reject(signal.reason as Error) }
       signal.addEventListener('abort', onAbort, { once: true })
     })])

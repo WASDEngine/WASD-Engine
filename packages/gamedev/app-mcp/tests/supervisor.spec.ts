@@ -98,6 +98,25 @@ describe('WorkerSupervisor', () => {
     expect(workers).toHaveLength(2)
   })
 
+  it('calls onExit once the notice of an exit between calls is recorded, and hands the notice over once', async () => {
+    const onExit = vi.fn()
+    const { supervisor, workers } = supervise('ready', { ...OPTIONS, onExit })
+    expect(supervisor.takeNotice()).toBeUndefined()
+    await supervisor.call('exit-later', { code: 6 })
+    await vi.waitFor(() => { expect(onExit).toHaveBeenCalledTimes(1) })
+    expect(supervisor.running).toBe(false)
+    expect(supervisor.takeNotice()).toMatchObject({
+      code: 'WORKER_EXITED', message: `fake worker: exited with code 6 after the previous call; ${STATE_LOST}`,
+    })
+    expect(supervisor.takeNotice()).toBeUndefined()
+    // The notice went to the owner, so the next call starts a fresh worker; a worker that a call saw exit calls nothing.
+    expect(await supervisor.call('echo', { fresh: true })).toEqual({ fresh: true })
+    expect((await workerError(supervisor.call('crash', { code: 3 }))).code).toBe('WORKER_EXITED')
+    await supervisor.stop()
+    expect(onExit).toHaveBeenCalledTimes(1)
+    expect(workers).toHaveLength(2)
+  })
+
   it('stops the worker when its running call is cancelled and tells the next caller', async () => {
     const { supervisor, workers } = supervise()
     const controller = new AbortController()
@@ -189,6 +208,46 @@ describe('WorkerSupervisor', () => {
     expect(supervisor.running).toBe(false)
     mode = 'ready'
     expect(await supervisor.call('echo', { started: true })).toEqual({ started: true })
+  })
+
+  it('stops the worker on request after the earlier calls, and the call after it starts a fresh worker without a notice', async () => {
+    const { supervisor, workers } = supervise()
+    const order: string[] = []
+    await Promise.all([
+      supervisor.call('sleep', { ms: 100 }).then(() => { order.push('sleep') }),
+      supervisor.stop().then((stopped) => { order.push(`stop: ${String(stopped)}`) }),
+      supervisor.call('echo', { fresh: true }).then((result) => { order.push(`echo: ${JSON.stringify(result)}`) }),
+    ])
+    expect(order).toEqual(['sleep', 'stop: true', 'echo: {"fresh":true}'])
+    // The stop shut the worker down through the protocol.
+    expect(await workers[0]!.exited).toEqual({ code: 0, signal: null })
+    expect(workers).toHaveLength(2)
+    expect(supervisor.running).toBe(true)
+  })
+
+  it('reports whether a worker was running, and drops the notice of an exit that no call has heard of', async () => {
+    const { supervisor, workers } = supervise()
+    expect(await supervisor.stop()).toBe(false)
+    await supervisor.call('exit-later', { code: 6 })
+    await vi.waitFor(() => { expect(supervisor.running).toBe(false) })
+    expect(await supervisor.stop()).toBe(false)
+    expect(supervisor.takeNotice()).toBeUndefined()
+    expect(await supervisor.call('echo', { fresh: true })).toEqual({ fresh: true })
+    expect(workers).toHaveLength(2)
+  })
+
+  it('leaves the worker alone when a stop is cancelled while it waits, and refuses a stop after close', async () => {
+    const { supervisor, workers } = supervise()
+    const running = supervisor.call('sleep', { ms: 200 })
+    const controller = new AbortController()
+    const stopping = supervisor.stop(controller.signal)
+    controller.abort()
+    await expect(stopping).rejects.toMatchObject({ name: 'AbortError' })
+    expect(await running).toEqual({ slept: 200 })
+    expect(await supervisor.call('echo', { same: 'worker' })).toEqual({ same: 'worker' })
+    expect(workers).toHaveLength(1)
+    await supervisor.close()
+    expect(await workerError(supervisor.stop())).toMatchObject({ code: 'WORKER_EXITED' })
   })
 
   it('cancels the running call on close, shuts the worker down, and refuses later calls', async () => {

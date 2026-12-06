@@ -3,12 +3,18 @@
  * The shipped Web client composition: WASD Engine Plugins registers the Export / Share button among the Session header actions
  * and among the New Session options, which a blank Session shows while its header has no actions, the Play and Build
  * switch in the sidebar's mode seat with the Play page as its main panel, the first build tip among the model seat's
- * callouts, and the Chat Definition that leaves the new game guidance out of the conversation; unloading the plugin
- * removes all of them. A Desktop window opens on the Play page when it starts, and a Web window on the Conversation.
+ * callouts, the Chat Definition that leaves the new game guidance out of the conversation, and the share card's body,
+ * whose Share on Explore asks the Session's agent to release the game; unloading the plugin removes all of them. A
+ * Desktop window opens on the Play page when it starts, and a Web window on the Conversation.
  */
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { LayoutController } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import { afterEach, expect, vi } from 'vitest'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { ActionCardId } from '@deepseek-ai/dsh-action-cards/types'
+import type {} from '@deepseek-ai/dsh-client-ui-action-cards/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { DesktopWasdLinksBridge } from '../src/types.ts'
 import { PLAY_PANEL } from '../src/client/play.ts'
 import { PlayBuildToggle } from '../src/client/PlayBuildToggle.tsx'
@@ -16,12 +22,15 @@ import { PlayPage } from '../src/client/PlayPage.tsx'
 import { FirstBuildTip } from '../src/client/FirstBuildTip.tsx'
 import { ExportShareButton } from '../src/client/ExportShareButton.tsx'
 import { newGameGuidanceDefinition } from '../src/client/new-game-guidance.ts'
+import { en } from '../src/client/locales.ts'
+import { SHARE_CARD_ACTION } from '../src/client/ShareCard.tsx'
 
 const it = createClientTest({ roster: webApp })
 
 const SELF = '@deepseek-ai/dsh-wasd-plugins'
 
 afterEach(() => {
+  cleanup()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -76,4 +85,30 @@ it('opens a Desktop window on the Play page once, behind the navigation under wa
   await c.reload('@deepseek-ai/dsh-client-ui-layout')
   expect(c.ctx.slots.entries('main').filter(entry => entry.component === PlayPage).map(entry => entry.options.key)).toEqual([PLAY_PANEL])
   expect(c.ctx.layout.panelInfo.getSnapshot().activePanelId).toBeNull()
+}, 60_000)
+
+it('registers the share card\'s body, whose Share on Explore asks the Session\'s agent to release the game, and removes it on unload', async ({ mock, start }) => {
+  mock.unary('agentTeams/setEnabled', undefined)
+  const c = await start()
+  const body = () => c.ctx.actionCards.source.getSnapshot().get(SHARE_CARD_ACTION)
+  const registered = body()
+  if (registered === undefined) throw new Error('the share card has no body')
+  expect(registered.locale).toBe('wasdPlugins')
+  const sessionId = brandString<SessionId>('session-1')
+  const send = vi.fn((_text: string) => Promise.resolve())
+  vi.spyOn(c.ctx.sessions, 'scope').mockImplementation(id => id === sessionId ? { get: () => ({ send }) } as never : undefined)
+  const actCard = vi.fn(() => Promise.resolve(undefined))
+  const proposal = {
+    cardId: brandString<ActionCardId>('answer-1'), turn: 1, action: SHARE_CARD_ACTION, title: 'Share Neon Drift', brief: 'Get a link anyone can play.', details: {},
+  }
+  // Bound as the card frame binds a body's locale.
+  render(<>{registered.render({
+    proposal, decision: undefined, sessionId, summary: proposal.title, fallback: null, Folded: () => null, act: actCard,
+  }, c.ctx.locale.bind(registered.locale))}</>)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['share.explore'] })) })
+  // The prompt the Export / Share dialog sends for a share on Explore of the project's game, without notes or the Web build.
+  expect(send).toHaveBeenCalledWith(en['share.prompt'].replace('{arguments}', JSON.stringify({ visibility: 'public' })))
+  expect(actCard).toHaveBeenCalledWith('share', { visibility: 'public' })
+  await c.unload(SELF)
+  expect(body()).toBeUndefined()
 }, 60_000)

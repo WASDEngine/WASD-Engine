@@ -41,7 +41,7 @@ Blender、GIMP 与 SuperCollider 包依赖本库构建各自的 MCP 服务器；
 | `requestTimeoutMs` | `600,000` | 一次工作进程请求的默认预算，至少比 `toolCallTimeoutMs` 少 30 s；到期时工作进程停止，其状态丢失 |
 | `graceMs` | `3,000` | 工作进程在收到 `shutdown` 请求后、以及收到 SIGTERM 后各有的退出时间，之后发送 SIGKILL |
 | `maxLogBytes` | `65,536` | 为错误消息保留的最近工作进程输出及安装命令输出的字节数；取正整数 |
-| `maxWorkers` | `4` | 在任何电脑上同时运行的工作进程上限，每个调用的 Session 一个，取值 1 到 16；电脑的[工作进程上限](#one-worker-per-session)可能更低 |
+| `maxWorkers` | `4` | 在任何电脑上同时运行的工作进程上限，每个调用的 Session 一个，取值 1 到 16；电脑的[工作进程上限](#one-worker-per-session)可能更低，更多 Session 的调用会等到某个工作进程停止 |
 | `workerMemoryBytes` | `8,589,934,592`（8 GiB） | 每个工作进程所需的电脑物理内存：工作进程上限至多为电脑内存除以此值并四舍五入到整数；`0` 表示不考虑内存 |
 | `workerCores` | `4` | 每个工作进程所需的逻辑处理器数：工作进程上限至多为电脑的逻辑处理器数除以此值并向下取整；`0` 表示不考虑处理器 |
 | `minAvailableMemoryBytes` | `1,073,741,824`（1 GiB） | 启动工作进程时电脑必须有的可用内存；不足时，启动会先停止其他 Session 的空闲工作进程，仍不足则以 `LOW_MEMORY` 失败；`0` 关闭此检查 |
@@ -58,7 +58,7 @@ Blender、GIMP 与 SuperCollider 包依赖本库构建各自的 MCP 服务器；
 - 服务器收到 `dataRoot`、`requestTimeoutMs`、`toolCallTimeoutMs`、`graceMs`、`maxLogBytes`、`maxWorkers`、`workerMemoryBytes`、`workerCores`、`minAvailableMemoryBytes`、`workerIdleTimeoutMs`，以及 `plugin.options` 所列的 Config 字段，每个都使用其 Config 名称。
 - 当 `plugin.module`（插件的 `import.meta.url`）以 `.ts` 结尾时，服务器入口是它旁边的 `worker.ts`，否则是它旁边的 `worker.js`。
 - 注册通过 `registerAppMcpServer` 完成，使用 `plugin.serverName` 以及 Config 中的 `toolCallTimeoutMs` 与 `startupTimeoutMs`。
-- 提供 `plugin.gameMcp`（由 `id`、`title`、`description` 与 `instructions` 组成的 `AppGameMcpIdentity`）时，只要 WASD Engine 的 MCP 服务器 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 与工具注册表存在，服务器的工具也会提供给通过它连接的 agent（智能体）：MCP 客户端以 `mcp__<serverName>__<name>` 注册的每个工具以 `<id>_<name>` 提供，运行同一个已注册的定义，并返回服务器的文本与图像；其他内容块变为 `[<type> content omitted]`。每个提供的工具除服务器的参数外还接受两个自己的参数 `session` 与 `project`，它们决定由哪个工作进程运行该调用（[连接的 agent 的 Session](#connected-agents-sessions)）。provider 的指令是服务器的指令，后面附有一条说明：连接的 agent 彼此共享一个应用程序会话；同时工作的 agent 在每次调用时传入 `session`、并在第一次调用时传入 `project`，即可各自获得自己的会话。服务器已连接时 provider 报告 `ready`，连接之前与重连期间报告 `starting`，失败之后或关闭期间报告带有最后一次错误的 `unavailable`。
+- 提供 `plugin.gameMcp`（由 `id`、`title`、`description`、`instructions` 与可选的 `limitHelpers` 组成的 `AppGameMcpIdentity`）时，只要 WASD Engine 的 MCP 服务器 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 与工具注册表存在，服务器的工具也会提供给通过它连接的 agent（智能体）：MCP 客户端以 `mcp__<serverName>__<name>` 注册的每个工具以 `<id>_<name>` 提供，运行同一个已注册的定义，并返回服务器的文本与图像；其他内容块变为 `[<type> content omitted]`。每个提供的工具除服务器的参数外还接受两个自己的参数 `session` 与 `project`，它们决定由哪个工作进程运行该调用（[连接的 agent 的 Session](#connected-agents-sessions)）。provider 的指令是服务器的指令，后面附有一条说明：连接的 agent 彼此共享一个应用程序会话；同时工作的 agent 在每次调用时传入 `session`、并在第一次调用时传入 `project`，即可各自获得自己的会话。服务器已连接时 provider 报告 `ready`，连接之前与重连期间报告 `starting`，失败之后或关闭期间报告带有最后一次错误的 `unavailable`。设置了 `limitHelpers`（Blender 设置了它）时，provider 的 `workers` 是这台电脑的工作进程上限，即服务器按 `maxWorkers`、`workerMemoryBytes` 与 `workerCores` 算出的 `processLimit`（[运行服务器进程](#run-the-server-process)），game-mcp 指令的概述把它作为该应用程序同时运行的会话上限：每个辅助 agent 一个，agent 自己在关闭其会话之前也占一个。
 
 编译器会对照插件的 Config 检查这些字段名，并且只有字符串字段能放入 `plugin.paths`。
 
@@ -100,7 +100,7 @@ Blender、GIMP 与 SuperCollider 包依赖本库构建各自的 MCP 服务器；
 
 - `parseOptions(value)` 校验解码后的选项。服务器用 `AppServerOptionFields`（每个服务器都会收到的 `AppServerOptions` 字段）与自身的字段构建其严格 schema，并调用 `parseAppServerOptions(app, schema, value)`。该函数抛出以 `<app> MCP server options are invalid:` 开头、指明每个缺失、无效或未知字段的错误。
 - `workers(options, dependencies)` 创建应用程序的 `AppWorkers`。其 `start(signal, scope)` 准备应用程序，并通过 `dependencies.start`（即 `JsonLineWorker.start`）为一个 Session 启动一个工作进程；`scope.directory` 是该工作进程自己的文件夹，用于应用程序配置文件等文件，且各次启动从不重叠，因此所有工作进程共用的安装步骤一次只运行一个。`dependencies.workerScript()` 返回工作进程脚本在 `dataRoot` 下的 `materializePayload` 副本的真实路径。其 `takeNotes()` 交出自上次调用以来收集的安装说明，例如已启动工作进程的版本。其可选的 `close()` 停止启动器在工作进程之外运行的进程，例如 Blender 的脚本运行。
-- `tools(dependencies, workers)` 以 `AppToolDependencies` 和 `workers` 创建的启动器构建工具；服务器在其整个生命周期内保留该启动器，因此工具可以使用启动器为整个服务器运行的内容，例如 Blender 的脚本运行。服务器为每次调用按调用方的 Session 构建它们：`call` 在该 Session 的工作进程上执行工作进程方法，其预算是 `requestTimeoutMs` 与 `graceMs`；`takeNotes` 读取该 Session 的工作进程启动时的说明；`dataRoot`、`requestTimeoutMs` 与 `maxTimeoutMs`（即 `toolCallTimeoutMs` 减去 30 s）携带路径与预算。
+- `tools(dependencies, workers, options)` 以 `AppToolDependencies`、`workers` 创建的启动器以及校验后的选项（例如 Blender 的 `execute_python` 预览尺寸）构建工具；服务器在其整个生命周期内保留该启动器，因此工具可以使用启动器为整个服务器运行的内容，例如 Blender 的脚本运行。服务器为每次调用按调用方的 Session 构建它们：`call` 在该 Session 的工作进程上执行工作进程方法，其预算是 `requestTimeoutMs` 与 `graceMs`；`takeNotes` 读取该 Session 的工作进程启动时的说明；`stopWorker` 停止该 Session 的工作进程，让其他 Session 可以占用它的位置，并返回当时是否有工作进程在运行；`dataRoot`、`requestTimeoutMs` 与 `maxTimeoutMs`（即 `toolCallTimeoutMs` 减去 30 s）携带路径与预算。
 
 定义中的 `app`（例如 `Blender`）在[每个 Session 一个工作进程](#one-worker-per-session)的消息中指称该应用程序。服务器把 `processLimit({ max: maxWorkers, memoryBytes: workerMemoryBytes, cores: workerCores }, machine)` 作为工作进程池的工作进程上限，并以 `machine` 报告的可用内存检查 `minAvailableMemoryBytes`；可选的第五个参数 `machine` 默认为 `nodeMachine()`，即本机的 `os.totalmem()`、`os.availableParallelism()` 与 `process.availableMemory()`。服务器开始提供服务后它即返回；服务器关闭时会调用启动器的 `close` 并关闭工作进程池，后者停止每个工作进程。`argv[2]` 不含选项，或 `parseOptions` 拒绝选项时，它在提供任何服务之前即拒绝。
 
@@ -172,24 +172,24 @@ fd 3   failure   {"id": 1, "ok": false, "error": {"type": "<exception class>", "
 | `code` | 原因 | 之后的工作进程 |
 |---|---|---|
 | `WORKER_REMOTE` | 工作进程回复 `ok: false`；错误携带 `remoteType` 与 `traceback` | 继续运行并保留状态 |
-| `WORKER_TIMEOUT` | 在请求的 `timeoutMs` 内没有回复 | 被终止；状态丢失 |
+| `WORKER_TIMEOUT` | 在请求的 `timeoutMs` 内没有回复，调用在等待之前的调用时用完了它，或调用等待空闲工作进程（[每个 Session 一个工作进程](#one-worker-per-session)）的时间耗尽；这样的调用没有执行 | 被终止且状态丢失，调用没有执行时除外 |
 | `WORKER_PROTOCOL` | 某行不是有效回复、回复了不在等待中的 id，或某行超过 32 MiB | 被终止；状态丢失 |
 | `WORKER_EXITED` | 工作进程已退出、已关闭，或在已派发的请求被取消后被停止 | 已不存在；状态丢失 |
 | `WORKER_START_FAILED` | 工作进程无法 spawn，或其在 fd 3 上的第一行不是按时写出的有效就绪行 | 被终止 |
-| `WORKERS_BUSY` | 某个 Session 的第一次调用发现工作进程数已达工作进程上限，且每个都在运行调用（[每个 Session 一个工作进程](#one-worker-per-session)） | 未启动工作进程 |
 | `LOW_MEMORY` | 启动工作进程时可用内存少于 `minAvailableMemoryBytes`，停止其他 Session 的空闲工作进程后仍然不足（[每个 Session 一个工作进程](#one-worker-per-session)） | 未启动工作进程 |
 
 <a id="one-worker-per-session"></a>
 ### 每个 Session 一个工作进程
 
-`WorkerPool({ app, root, start, takeNotes, maxWorkers, minAvailableMemoryBytes, idleTimeoutMs, requestTimeoutMs, closeGraceMs })` 为每个作用域保留一个 `WorkerSupervisor`，`call(scope, method, params, options)` 在该作用域的工作进程上执行一个工作进程方法。对于指明其 Session 的调用（[提供工具](#serve-the-tools)），`runAppMcpServer` 把作用域命名为 `session:<id>`，对于未指明的调用命名为 `shared`，把 `<dataRoot>/workers/` 作为池的 `root`，并把按电脑内存与处理器确定的工作进程上限作为 `maxWorkers`（[运行服务器进程](#run-the-server-process)）。按默认设置，8 GiB 内存的电脑每个应用程序运行一个工作进程，16 GiB 内存、8 个逻辑处理器的电脑运行两个，32 GiB 内存、16 个逻辑处理器的电脑运行四个。可选的 `availableMemory()` 读取当前可用内存，默认为 `process.availableMemory()`。
+`WorkerPool({ app, root, start, takeNotes, maxWorkers, minAvailableMemoryBytes, idleTimeoutMs, requestTimeoutMs, maxTimeoutMs, closeGraceMs })` 为每个作用域保留一个 `WorkerSupervisor`，`call(scope, method, params, options)` 在该作用域的工作进程上执行一个工作进程方法。对于指明其 Session 的调用（[提供工具](#serve-the-tools)），`runAppMcpServer` 把作用域命名为 `session:<id>`，对于未指明的调用命名为 `shared`，把 `<dataRoot>/workers/` 作为池的 `root`，把 `toolCallTimeoutMs` 减去 30 s 作为池的 `maxTimeoutMs`，即调用可指定的最长预算，并把按电脑内存与处理器确定的工作进程上限作为 `maxWorkers`（[运行服务器进程](#run-the-server-process)）。按默认设置，8 GiB 内存的电脑每个应用程序运行一个工作进程，16 GiB 内存、8 个逻辑处理器的电脑运行两个，32 GiB 内存、16 个逻辑处理器的电脑运行四个。可选的 `availableMemory()` 读取当前可用内存，默认为 `process.availableMemory()`。
 
 - 同一作用域的调用按顺序执行；不同作用域的调用同时执行。
 - 作用域的第一次调用会创建其 supervisor，后者启动时先在池所在进程的文件夹中建立编号文件夹 `<root>/<pid>/<n>`，再调用 `start(signal, { key, directory })`。各作用域的启动一次只运行一个，启动结束后 `takeNotes` 立即交出的说明属于该作用域；`takeNotes(scope)` 把它们交给该作用域的下一个结果。
 - 已有 `idleTimeoutMs` 没有运行调用的工作进程会停止，其文件夹在它退出后删除。
-- 已有 `maxWorkers` 个作用域拥有工作进程时，新的作用域会停止最久未使用且没有运行调用的工作进程；每个工作进程都在运行调用时，新作用域的调用以 `WORKERS_BUSY` 失败，不启动任何进程。
+- 同时最多有 `maxWorkers` 个作用域占有工作进程的位置，不会为了给其他作用域腾出位置而停止任何工作进程。其他作用域的调用排在先到的调用之后等待，直到有位置空出：空闲停止或内存检查停止了某个作用域的工作进程，或某个没有运行调用、且工作进程没有在运行的作用域立即让出了位置，无论该工作进程是从未启动（例如启动失败）、自行退出，还是已被 `stopWorker` 停止。等待最长可达调用的 `timeoutMs` 与 `maxTimeoutMs` 之差，得到位置的调用以完整的 `timeoutMs` 执行，因此等待与调用合计不会超过 `maxTimeoutMs`；等待耗尽的调用以 `WORKER_TIMEOUT` 失败，不会执行，指定的 `timeoutMs` 超过 `maxTimeoutMs` 的调用抛出 `RangeError`。被取消的调用以其中止原因停止等待，`close()` 以 `WORKER_EXITED` 拒绝正在等待的调用。
+- `stopWorker(scope, signal)` 应作用域自身工具的请求，在该作用域先前的调用之后停止它的工作进程，并返回该工作进程当时是否在运行。随后，其他作用域正在等待的调用会立即占用该作用域的位置，除非该作用域还有后续调用；这些调用会在该作用域的文件夹中启动新的工作进程。该作用域的调用既不会被告知状态丢失，也不会得知它尚未听说的工作进程停止。取消 `signal` 只结束对先前调用的等待；`close()` 之后，停止以 `WORKER_EXITED` 拒绝。
 - 每次启动（作用域的第一次启动，或其工作进程停止后的启动）都先读取可用内存。可用内存少于 `minAvailableMemoryBytes` 时，启动会停止另一个作用域中最久未使用、正在运行且没有运行调用的工作进程，等它退出后再次读取；没有这样的工作进程时，调用以 `LOW_MEMORY` 失败，不启动任何进程。该数值涵盖整台电脑，因此其他应用程序服务器的进程、Godot 的游戏与其他程序都计入其中。`minAvailableMemoryBytes` 为 0 时不读取。
-- 工作进程因上述任一原因停止后，该作用域的下一次调用以 `WORKER_EXITED` 失败，消息说明原因并以 `; its state (open files, scene, unsaved changes) was lost, and the next call starts a fresh worker.` 结尾；之后的调用会启动新的工作进程。池为最近 256 个这样的作用域记住这一点。
+- 工作进程因上述任一原因停止后，该作用域的下一次调用以 `WORKER_EXITED` 失败，消息说明原因并以 `; its state (open files, scene, unsaved changes) was lost, and the next call starts a fresh worker.` 结尾；之后的调用会启动新的工作进程。工作进程在两次调用之间自行退出，或因正在运行的调用被取消而停止的作用域，会由其 supervisor 以同样方式告知，让出位置之后也是如此。池为最近 256 个这样的作用域记住这一点。
 - `prepare()` 删除 `root` 中已退出的服务器进程的文件夹，以及以本进程 id 命名、由使用过同一 id 的先前进程留下的文件夹；它保留仍在运行的进程的文件夹（例如仍在关闭的旧服务器），以及不是进程 id 的名称。`close()` 以 `WORKER_EXITED` 拒绝后续调用，关闭每个 supervisor，并删除本进程的文件夹。
 
 <a id="connected-agents-sessions"></a>
@@ -206,6 +206,7 @@ fd 3   failure   {"id": 1, "ok": false, "error": {"type": "<exception class>", "
 - 正在运行的调用遇到其他任何 `WorkerError` 时，会等到工作进程完全退出，再以相同的 code 拒绝，其消息以 `; its state (open files, scene, unsaved changes) was lost, and the next call starts a fresh worker` 结尾。
 - 当工作进程在两次调用之间退出，或正在运行的调用被取消时，下一次调用不会执行：它以同样结尾的 `WORKER_EXITED` 消息失败，再下一次调用才启动新的工作进程。
 - 启动失败或被取消时不报告状态丢失，下一次调用会再次尝试启动工作进程。在调用到达工作进程之前取消它，工作进程会继续运行。
+- `stop(signal)` 应请求停止工作进程，排在它之前发出的调用之后执行，并返回当时是否有工作进程在运行。它会丢弃尚未告知任何调用的停止通知，其后的调用直接启动新的工作进程，不报告该通知。`takeNotice()` 把该通知交给要丢弃 supervisor 的所有者，例如作用域让出位置时的工作进程池；可选的 `onExit` 回调在两次调用之间退出的工作进程留下通知后运行。
 
 `close()` 以 `WORKER_EXITED` 拒绝后续调用，取消正在运行的调用，等待所有调用结束，然后以 `closeGraceMs` 关闭工作进程。
 
@@ -238,14 +239,14 @@ fd 3   failure   {"id": 1, "ok": false, "error": {"type": "<exception class>", "
 | [`src/options.ts`](src/options.ts) | `argv[2]` 选项编解码、共享的选项字段及其校验 |
 | [`src/app-server.ts`](src/app-server.ts) | 服务器进程主体：选项、工作进程脚本副本、工作进程池，以及每个调用方 Session 的工具 |
 | [`src/game-mcp.ts`](src/game-mcp.ts) | 供通过 WASD Engine 的 MCP 服务器连接的 agent 使用的工具：名称、`session` 与 `project` 参数、结果、就绪状态，以及指令中的说明 |
-| [`src/pool.ts`](src/pool.ts) | 每个 Session 作用域一个 supervisor、工作进程文件夹、串行启动、空闲停止、腾出位置、启动前的内存检查与状态丢失通知 |
+| [`src/pool.ts`](src/pool.ts) | 每个 Session 作用域一个 supervisor、工作进程文件夹、串行启动、空闲停止、应请求停止、等待空出位置、启动前的内存检查与状态丢失通知 |
 | [`src/machine.ts`](src/machine.ts) | 电脑的内存与处理器、它们允许的进程上限、内存检查及其消息 |
 | [`src/session-scope.ts`](src/session-scope.ts) | Session 作用域能力与 `_meta` 键，以及从调用中读取发起调用的 Session |
 | [`src/mcp-server.ts`](src/mcp-server.ts) | console 重定向、工具注册、结果映射与上限、失败文本以及关闭 |
 | [`src/tools.ts`](src/tools.ts) | 工具辅助函数与 `execute_python` 工具 |
 | [`src/setup-host.ts`](src/setup-host.ts) | setup host 以及可执行文件与版本的辅助函数 |
 | [`src/shipped-runtime.ts`](src/shipped-runtime.ts) | 插件包的运行时文件夹与 `runtime.json` 查找 |
-| [`src/supervisor.ts`](src/supervisor.ts) | 延迟启动、串行调用、状态丢失消息以及关闭 |
+| [`src/supervisor.ts`](src/supervisor.ts) | 延迟启动、串行调用、应请求停止、状态丢失消息以及关闭 |
 | [`src/json-line-worker.ts`](src/json-line-worker.ts) | spawn、行解析、超时、取消、进程组信号以及日志尾部 |
 | [`src/materialize.ts`](src/materialize.ts) | 按内容寻址的载荷副本 |
 | [`src/folder-files.ts`](src/folder-files.ts) | 脚本运行留在其文件夹中的文件列表 |
@@ -316,7 +317,7 @@ fd 3   failure   {"id": 1, "ok": false, "error": {"type": "<exception class>", "
 
 #### 模型看到什么
 
-失败的调用以失败的工具调用形式到达模型，携带错误消息；若为工作进程失败，还携带工作进程 traceback 的末尾、`Recent worker output:` 及其 stdout 与 stderr 的末尾，以及 `Error code: <code>`，各部分以空行分隔。工作进程已停止时，消息以 `; its state (open files, scene, unsaved changes) was lost, and the next call starts a fresh worker` 结尾。工作进程在两次调用之间退出，或正在运行的调用被取消之后，下一次调用不会执行，而是以这样的 `WORKER_EXITED` 消息失败，再下一次调用才启动新的工作进程。上限拒绝的启动以 `WORKERS_BUSY` 失败，告诉模型等其他对话的调用结束后再调用；或以 `LOW_MEMORY` 失败：`The computer has <available> of memory available, less than the <required> that starting a <app> worker needs, so it did not start.`，后接建议：停止不需要的游戏、等待其他工作结束，或请用户关闭程序。
+失败的调用以失败的工具调用形式到达模型，携带错误消息；若为工作进程失败，还携带工作进程 traceback 的末尾、`Recent worker output:` 及其 stdout 与 stderr 的末尾，以及 `Error code: <code>`，各部分以空行分隔。工作进程已停止时，消息以 `; its state (open files, scene, unsaved changes) was lost, and the next call starts a fresh worker` 结尾。工作进程在两次调用之间退出，或正在运行的调用被取消之后，下一次调用不会执行，而是以这样的 `WORKER_EXITED` 消息失败，再下一次调用才启动新的工作进程。等待空闲工作进程的时间耗尽的调用以 `WORKER_TIMEOUT` 失败，不会执行：`This computer runs <n> <app> worker(s) at once, and other conversations hold them; a worker is freed after <duration> without calls. Call "<method>" waited <ms> ms for a free one, as long as its <timeoutMs> ms budget leaves of the <maxTimeoutMs> ms that a call may take, so it did not run. Call the tool again later, or have fewer agents use <app> at the same time.`，其中 `<duration>` 是以分钟或秒表示的 `workerIdleTimeoutMs`，`<maxTimeoutMs>` 是 `toolCallTimeoutMs` 减去 30 s，只运行一个工作进程的电脑上则写作 `1 <app> worker at once, and another conversation holds it`。内存检查拒绝的启动以 `LOW_MEMORY` 失败：`The computer has <available> of memory available, less than the <required> that starting a <app> worker needs, so it did not start.`，后接建议：停止不需要的游戏、等待其他工作结束，或请用户关闭程序。
 
 #### Token 影响
 
@@ -338,7 +339,8 @@ traceback 部分最多增加 4,000 个字符，工作进程输出部分最多增
 - **每个应用程序各有上限**：Blender、GIMP 与 SuperCollider 各自确定工作进程上限，因此三者合计最多可运行单个上限的三倍，另外还有 Godot 的游戏。它们共享的是读取整台电脑数值的内存检查。
 - **内存检查只针对启动**：工作进程启动后若继续增长（例如加载大场景或渲染），不会被停止；检查会拒绝下一次启动。该数值来自操作系统：在 macOS 上为空闲页加上非活跃、推测与可清除页，不含系统通过压缩或交换才能释放的内存。
 - **子 agent 有自己的工作进程**：子 agent 的 Session 有自己的 id，因此它看不到启动它的 Session 的场景或图像；两者之间通过已保存的文件传递工作。
-- **空闲停止与腾出位置会丢失状态**：因 `workerIdleTimeoutMs` 内没有调用而停止，或为其他 Session 腾出位置而停止的工作进程，会丢失尚未写入磁盘的内容。
+- **空闲停止与内存检查会丢失状态**：因 `workerIdleTimeoutMs` 内没有调用而停止，或为其他 Session 的启动释放内存而停止的工作进程，会丢失尚未写入磁盘的内容。
+- **空闲工作进程要等空闲停止或关闭才空出**：拥有工作进程的 Session 数达到工作进程上限时，其他 Session 的调用要等到其中某个工作进程在 `workerIdleTimeoutMs` 内没有调用、其 Session 的某个工具用 `stopWorker` 停止它，或它自行退出，因为服务器无法得知 agent 何时完成。只有 Blender 提供这样的工具 `close_session`，其指南告诉 agent 完成时调用它；GIMP 或 SuperCollider 的工作进程会一直占用位置，直到空闲停止。等待耗尽的调用会失败，agent 需再次调用。因此，game-mcp 指令的概述告诉连接的 agent，同时运行的 Blender 会话不要多于这台电脑运行的 Blender 工作进程数：每个辅助 agent 一个，agent 自己在关闭其会话之前也占一个；WASD Engine 自身 Session 的工作进程占用同一上限中的位置。
 - **停止会丢失应用程序状态**：超时、崩溃、协议违规或取消正在运行的调用都会停止工作进程。本库不保存也不恢复任何内容，因此应用程序尚未写入磁盘的工作会丢失。
 - **只重定向 console**：`serveAppMcp` 在启动时重定向全局 `console`。在该调用之前写出的输出，或直接写入 `process.stdout` 的输出，会进入只应承载 MCP 帧的 MCP 流。
 - **固定的结果上限**：文本在 1 MiB JSON 处截断，图像仅限 PNG 与 JPEG，每张不超过 4 MiB、每个结果不超过 6 MiB 的 base64。本库不会缩小图像，因此工作进程必须在这些上限内生成图像。超过 32 MiB 的回复行会停止工作进程。

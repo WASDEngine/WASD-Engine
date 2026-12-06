@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The projects view that replaces the conversation while the user builds games with another agent: the Your Games
+ * The projects view that replaces the conversation while the user builds games with another agent: the Your games
  * heading over the game projects, most recently active first, as tiles that other plugins fill with a picture, a Play
  * pill, and the actions under the title, over a placeholder with the title's first letter, with Start developing alone
  * in the tile's middle while a project's folder holds no game, and the Play pill and Keep developing once it holds one;
@@ -82,7 +82,7 @@ it('titles the main column and lists the projects most recently active first, ea
     '/Users/me/Games/Racer': 'started',
     '/Users/me/Games/Asteroids': 'started',
   })
-  expect(screen.getByRole('heading', { level: 1, name: 'Your Games' })).toBeTruthy()
+  expect(screen.getByRole('heading', { level: 1, name: 'Your games' })).toBeTruthy()
   // The setup prompt lives at the sidebar foot once a project exists.
   expect(screen.queryByRole('textbox')).toBeNull()
   await screen.findAllByRole('button', { name: /^Keep developing / })

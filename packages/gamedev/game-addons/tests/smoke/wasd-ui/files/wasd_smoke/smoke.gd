@@ -2,41 +2,50 @@ extends Node3D
 ## WASD UI smoke test (render run on the Compatibility renderer, the one every Web build uses).
 ## Looks: the autoload puts a look on Godot's own controls wherever they stand, and on the tooltips that Godot shows
 ## for them, in the look's own typefaces from the add-on's font files, changes it by name, takes an accent and a
-## scale, and gives Godot's own back; it builds a look again only when something it is built from changes, and leaves
-## no panel smaller than what it holds; keyboard focus shows on every kind of control that takes it, in every look;
-## icons draw by their names and by the words of games, and follow the look.
+## scale, and gives Godot's own theme back; a look that a game's autoload sets before WasdUi is ready (early.gd, which
+## override.cfg puts before WasdUi) is on as the game starts, and a setting that it reads then is the one an earlier
+## run saved; WasdUi builds a look again only when something it is built from changes, and leaves no panel smaller
+## than what it holds; buttons that `button()` made keep the words, the variation, and the icon that the game gave
+## them through builds of the look; keyboard focus shows on every kind of control that takes it, in every look; icons
+## draw by their names and by the words of games, and follow the look.
 ## HUD: the parts of the guide's HUD stand in their places, clear of one another and inside the window, also when a
 ## place is given as a Corner, as WASD UI 1 took it; a bar glides, shows on screen, tells when it is empty, and keeps
-## its value within its most, and bars that stack begin at one line whatever the lengths of their words; a stat chip
-## counts to its value; slots are picked with the number keys and cool down; key hints that take more than a third of
-## the window's width stand on lines under one another and leave the bottom's middle to the hotbar; a
-## panel's rows change by their ids; toasts come and go, also over the panels of a theme of the game's own (the
-## project's theme/custom, empty until the test fills it); the feed, the banner, the key hints, and the prompt show
-## and leave; numbers rise from places before the camera and not from behind it; a control follows a node and goes
-## with it; the hurt flash and the fades show and leave; the crosshair stands in the middle wherever it is placed, and
-## the radar draws and follows a center that turns only its model and looks through a camera rig, as a WasdCharacter3D
-## does.
-## With its scene: what a scene placed in the HUD is freed when the game loads that scene again, as the test does once
-## before anything else, and when the scene leaves the tree, out of its places at once, with its hints, its feed, and
-## its prompt; what a game's autoload placed as the game started (boot.gd, which override.cfg makes one), what another
-## scene placed, and a part with the meta "wasd_kept" stay; and the next scene's hints, feed, and prompt show.
+## its value within its most, bars that stack begin at one line whatever the lengths of their words, a low bar's fill
+## pulses lighter and never white, also in a bar lower than the picture of its look's frame, and bars from a pixel high
+## up show their fill in every look; a stat chip counts to its value and writes a fraction as its format says; slots are
+## picked with the number keys and cool down, and while the game is paused their cooldowns wait and the keys pick
+## nothing; key hints that take more than a third of the window's width stand on lines under one another and leave the
+## bottom's middle to the hotbar; a panel's rows change by their ids; toasts come and go, also over the panels of a
+## theme of the game's own (the project's theme/custom, empty until the test fills it); the feed, the banner, the key
+## hints, and the prompt show and leave; numbers rise from places before the camera and not from behind it; a control
+## follows a node and goes with it; the hurt flash and the fades show and leave; the crosshair stands in the middle
+## wherever it is placed, and the radar draws and follows a center that turns only its model and looks through a camera
+## rig, as a WasdCharacter3D does.
+## With its scene: what a scene placed in the HUD is freed when the game loads that scene again, as Retry on a results
+## screen that nothing listens to does once before anything else, and when the scene leaves the tree, out of its
+## places at once, with its hints, its feed, and its prompt; what a game's autoload placed and the key hints that it
+## set as the game started (boot.gd, which override.cfg makes one) stay, also through a build of the look while a
+## scene stands, as do what another scene placed and a part with the meta "wasd_kept"; and the next scene's hints,
+## feed, and prompt show.
 ## Menus: a menu over a dimmed game takes the focus, shows a captured mouse pointer, and gives the focus and the
 ## pointer back unless the game, another menu, or a change of scene takes them first; a menu whose first button is
 ## hidden gives the focus to its first button that shows, also when a menu over it closes; a hidden menu of a scene
 ## shows while it is open and, kept, goes back to its place there, hidden, laid out as it was, with the scene's `%`
-## names, and when its scene leaves the tree it goes back into it while a menu made in code is freed; a panel filled
-## a line at a time tells which button was pressed, and Escape presses its back button; its rows that the player
-## chooses take the focus, hold their values inside them, clear of their words, change by their ids, and tell which
-## was chosen, but not one that cannot be chosen.
+## names, and when its scene leaves the tree it goes back into it while a menu made in code is freed; a panel filled a
+## line at a time tells which button was pressed, and Escape presses its back button; its rows that the player chooses
+## take the focus, hold their values inside them, clear of their words, change by their ids, and tell which was
+## chosen, but not one that cannot be chosen; labels of the game's own in a panel keep their text sizes.
 ## Screens: the title screen gives its first item the focus, opens the settings panel over itself, and tells what was
-## chosen; Escape pauses the game under the pause screen and resumes it; the pause takes items of the game's own, tells
-## of a choice once its screen has closed and the game runs again, pauses on an input action of the game's own, and on
-## Escape in place of an action that the project lacks, until `pause_off()`; settings rows of the game's own, once
-## given, show on every later settings panel; the results screen tells of a retry without
-## loading the scene again while the game listens; a question, a choice of cards, and lines of dialogue return their
-## answers; a gamepad pauses with Start, moves the focus, accepts with A, and goes back with B, unless the game gave
-## the action a button of its own.
-## Check: nothing that WasdUi built in this test is cut off or overlaps, by its own check; two labels set over one
+## chosen; Escape pauses the game under the pause screen and resumes it; the pause takes items of the game's own,
+## tells of a choice once its screen has closed and the game runs again, pauses on an input action of the game's own,
+## and on Escape in place of an action that the project lacks, until `pause_off()`; settings rows of the game's own,
+## once given, show on every later settings panel; the results screen tells of a retry without loading the scene again
+## while the game listens; a question, a choice of cards, and lines of dialogue return their answers; a gamepad pauses
+## with Start, moves the focus, accepts with A, and goes back with B, unless the game gave the action a button of its
+## own; Quit on a title screen ends the game, as the test ends.
+## Sounds: they are made in code, and `cue` tells of what happens, also of a press on a button that was in the tree
+## before WasdUi was ready (early.gd's), once, also after the button comes into the tree again.
+## Check:nothing that WasdUi built in this test is cut off or overlaps, by its own check; two labels set over one
 ## another and a button over the screen's edge are found by `audit()`, and the check that runs by itself reports them
 ## once, as the error that smoke.json allows.
 
@@ -61,8 +70,10 @@ var failed := false
 static var loaded_again := false
 static var hud_before: Array = []
 var hud_after: Array = []
-## Whether what a game's autoload placed as the game started was still in the HUD after that.
+## Whether what a game's autoload placed as the game started, and the key hints that it set, were still in the HUD
+## after that.
 var early_stayed := false
+var early_hints := false
 
 
 func _ready() -> void:
@@ -73,19 +84,26 @@ func _ready() -> void:
 	_run()
 
 
-## A HUD as a game's first scene builds it, and then the scene loaded again, as "Retry" loads it.
+## A HUD as a game's first scene builds it, under the key hints that boot.gd set as the game started, and the look
+## built again, as a change of the window's size builds it; then Retry on a results screen that no code listens to
+## loads the scene again. The call that chooses Retry is the last of this scene's.
 func _load_again() -> void:
 	var kit: WasdUiKit = get_node("/root/WasdUi")
 	kit.bar("HP")
 	kit.stat("coins", 3)
 	kit.crosshair()
-	kit.hints([["E", "Use"]])
 	kit.feed("Key found")
 	kit.prompt("E", "Open")
+	kit.accent = Color(0.9, 0.3, 0.2)
+	kit.accent = null
 	await _frames(3)
 	hud_before = _hud_now(kit)
 	loaded_again = true
-	get_tree().reload_current_scene()
+	var defeat := kit.results_screen({"title": "Defeat", "items": ["Retry"]})
+	await _wait(0.3)
+	# Connected to this scene, which goes when Retry loads it again.
+	get_tree().create_timer(10.0).timeout.connect(_fail.bind("Retry on a results screen that nothing listens to left the scene as it was"))
+	defeat.choose("retry")
 
 
 ## How many parts stand in the places of the HUD, how many crosshairs and followers there are, and whether the prompt
@@ -137,6 +155,30 @@ func _changed(before: Image, after: Image, rect: Rect2i) -> int:
 			var was := before.get_pixel(x, y)
 			var now := after.get_pixel(x, y)
 			if absf(was.r - now.r) + absf(was.g - now.g) + absf(was.b - now.b) > 0.15:
+				count += 1
+	return count
+
+
+## How many pixels of a rectangle are white or nearly white.
+func _white(image: Image, rect: Rect2i) -> int:
+	var count := 0
+	var inside := rect.intersection(Rect2i(Vector2i.ZERO, image.get_size()))
+	for y: int in range(inside.position.y, inside.end.y):
+		for x: int in range(inside.position.x, inside.end.x):
+			var pixel := image.get_pixel(x, y)
+			if pixel.r > 0.85 and pixel.g > 0.85 and pixel.b > 0.85:
+				count += 1
+	return count
+
+
+## How many pixels of a rectangle are clearly pink, also where a line a pixel high lies across two rows of them.
+func _pink(image: Image, rect: Rect2i) -> int:
+	var count := 0
+	var inside := rect.intersection(Rect2i(Vector2i.ZERO, image.get_size()))
+	for y: int in range(inside.position.y, inside.end.y):
+		for x: int in range(inside.position.x, inside.end.x):
+			var pixel := image.get_pixel(x, y)
+			if pixel.r > pixel.g + 0.3 and pixel.b > pixel.g + 0.3:
 				count += 1
 	return count
 
@@ -234,6 +276,9 @@ func _run() -> void:
 	early_stayed = early != null and is_instance_valid(early) and early.is_inside_tree()
 	if early_stayed:
 		early.free()
+	var hints: Variant = ui.get(&"_hints")
+	early_hints = is_instance_valid(hints) and (hints as Control).is_inside_tree() and not (hints as Control).has_meta(&"wasd_scene") and _has_words(hints, "Pause")
+	ui.hints([])
 	var world := WorldEnvironment.new()
 	world.environment = Environment.new()
 	world.environment.background_mode = Environment.BG_COLOR
@@ -253,12 +298,18 @@ func _run() -> void:
 			_menus_and_pointer, _hidden_first_button, _scene_menus, _scene_hud, _panel_menu, _screens, _dialogs, _gamepad, _sounds, _check]:
 		if not await part.call():
 			return
+	# Quit on a title screen ends the game: the test ends so.
+	var last := ui.title_screen({"title": "Ember Deep", "items": ["Play", "Quit"]})
+	await _wait(0.3)
+	get_tree().create_timer(10.0).timeout.connect(_fail.bind("Quit on the title screen left the game running"))
 	print("SMOKE_PASS ", ID)
-	get_tree().quit(0)
+	last.choose("quit")
 
 
-## 1. The look reaches Godot's own controls even under a CanvasLayer, and the tooltip that Godot shows for a control's
-## `tooltip_text`, in its own typefaces, changes by name, and can be taken off.
+## 1. The look that a game's autoload set before WasdUi was ready is on, and the setting that it read then is the one
+## an earlier run saved. The look reaches Godot's own controls even under a CanvasLayer, and the tooltip that Godot
+## shows for a control's `tooltip_text`, in its own typefaces, changes by name, and can be taken off, which gives
+## Godot's own theme back.
 func _looks() -> bool:
 	var button := Button.new()
 	button.text = "Play"
@@ -273,6 +324,13 @@ func _looks() -> bool:
 	words.text = "The mountain remembers."
 	words.position = Vector2(40, 260)
 	layer.add_child(words)
+	await _frames(2)
+	var early := get_node_or_null(^"/root/WasdSmokeEarly")
+	var started: Array = [early.get(&"kit_was_ready"), early.get(&"saved")] if early != null else [null, null]
+	started.append_array([ui.look, _family(words.get_theme_font(&"font"))])
+	if started.slice(0, 3) != [false, true, "fantasy"] or not (started[3] as String).begins_with(FACES["fantasy"][0]):
+		return _fail("an autoload that got ready before WasdUi found it ready %s, read a saved setting as %s, and left the look %s with text in %s" % started)
+	ui.look = "clean"
 	await _frames(2)
 	var looks := ui.names()
 	if looks.size() != 6 or ui.look != "clean":
@@ -307,6 +365,8 @@ func _looks() -> bool:
 			return _fail("the look has no %s" % [variation])
 	ui.look = ""
 	await _frames(2)
+	if not ThemeDB.get_default_theme().has_stylebox(&"normal", &"Button"):
+		return _fail("with no look Godot's own theme is not back: it has no frame for a button")
 	if button.get_theme_stylebox(&"normal") == boxes["clean"] or _family(button.get_theme_font(&"font")).begins_with("Manrope"):
 		return _fail("with no look a button still has the clean look's box or typeface")
 	if button.get_theme_stylebox(&"panel", &"TooltipPanel") == tips["clean"] or _family(button.get_theme_font(&"font", &"TooltipLabel")).begins_with("Manrope"):
@@ -318,8 +378,10 @@ func _looks() -> bool:
 	return true
 
 
-## 2. An accent of the game's own, and a scale. A resize that keeps the scale builds nothing again, and a menu that
-## stands while the accent changes stays as large as what it holds.
+## 2. An accent of the game's own, and a scale. A resize that keeps the scale builds nothing again. Buttons that
+## `button()` made keep the words, the variation, and the icon that the game gave them through builds of the look, and
+## the words that WasdUi gave them take each look's case. A menu that stands while the accent changes stays as large
+## as what it holds.
 func _accent_and_scale() -> bool:
 	var button := Button.new()
 	button.text = "Play"
@@ -355,6 +417,22 @@ func _accent_and_scale() -> bool:
 	if rebuilt[0] != 0 or button.get_theme_stylebox(&"normal") != kept:
 		return _fail("a resize that kept the scale, and the look set to the one on, built the look %d times" % [rebuilt[0]])
 	button.queue_free()
+	var play := ui.button("Play", "play", "accent")
+	var back := ui.button("Back")
+	var map := ui.button("Map", "map")
+	var own_icon := ImageTexture.create_from_image(Image.create_empty(8, 8, false, Image.FORMAT_RGBA8))
+	play.text = "Continue"
+	play.theme_type_variation = &""
+	back.theme_type_variation = &"AccentButton"
+	map.icon = own_icon
+	ui.look = "scifi"
+	var upper := [play.text, play.theme_type_variation, back.text, back.theme_type_variation, map.icon == own_icon]
+	ui.look = "clean"
+	var lower := [play.text, play.theme_type_variation, back.text, back.theme_type_variation, map.icon == own_icon]
+	for made: Button in [play, back, map]:
+		made.free()
+	if upper != ["Continue", &"", "BACK", &"AccentButton", true] or lower != ["Continue", &"", "Back", &"AccentButton", true]:
+		return _fail("buttons that button() made, changed by the game: in the scifi look %s, in the clean look again %s" % [upper, lower])
 	var standing := PanelContainer.new()
 	standing.position = Vector2(40, 40)
 	layer.add_child(standing)
@@ -515,7 +593,9 @@ func _hud_places() -> bool:
 
 ## 6. A bar: it shows in its place in its color, glides to a new value, tells when it is empty, and keeps its value
 ## within its most. Bars that stack in one place begin at one line, after the longest of their words, and a bar left
-## alone begins after its own.
+## alone begins after its own. A low bar's fill pulses lighter and never white, also where the bar is lower than the
+## picture of its look's frame, as in the fantasy and the pixel look, and a flat box stands in for the picture. Bars 1,
+## 2, 4, and 8 pixels high show their fill in every look, also where it stands inside the bar by more than that.
 func _bar() -> bool:
 	var health := ui.bar("HP", Color(1.0, 0.0, 0.0))
 	health.numbers = true
@@ -562,14 +642,58 @@ func _bar() -> bool:
 	var foot := life.get_global_rect().position + Vector2(life.size.x * 0.5, life.size.y)
 	if not life.visible or foot.distance_to(over) > 3.0:
 		return _fail("a bar that follows a node stands with its foot at %s, and the node shows at %s" % [foot, over])
+	var low := WasdBar.new()
+	low.length = 160.0
+	low.height = 11.0
+	low.color = Color(0.86, 0.2, 0.22)
+	low.value = 20.0
+	low.position = Vector2(40, 300)
+	layer.add_child(low)
+	ui.scale_by = 1.0
+	# Two pictures apart by more than the moment of each pulse in which the fill shows no light.
+	var white := []
+	for look: String in ["fantasy", "pixel"]:
+		ui.look = look
+		await _wait(0.1)
+		for _i in 2:
+			white.append(_white(await _picture(""), Rect2i(low.get_global_rect())))
+			await _wait(0.2)
+	low.queue_free()
+	if white.max() > 0:
+		return _fail("a low bar shows white pixels in its fill in the fantasy and the pixel look: %s" % [white])
+	var thin: Array[WasdBar] = []
+	for high: float in [1.0, 2.0, 4.0, 8.0]:
+		var made := WasdBar.new()
+		made.length = 60.0
+		made.height = high
+		made.color = Color(0.95, 0.2, 0.85)
+		made.position = Vector2(40.0 + 80.0 * thin.size(), 330.0)
+		layer.add_child(made)
+		thin.append(made)
+	var blank := []
+	for look: String in ui.names():
+		ui.look = look
+		await _wait(0.1)
+		var shot := await _picture("")
+		for made: WasdBar in thin:
+			# The middle of the bar, clear of its track's corners, where the game shows through.
+			if _pink(shot, Rect2i(made.get_global_rect().grow_individual(-15.0, 0.0, -15.0, 0.0))) == 0:
+				blank.append("%s %d px" % [look, made.height])
+	ui.look = "clean"
+	ui.scale_by = 0.0
+	for made: WasdBar in thin:
+		made.queue_free()
+	if not blank.is_empty():
+		return _fail("bars show no fill: %s" % [blank])
 	health.queue_free()
 	life.queue_free()
 	await _frames(2)
 	return true
 
 
-## 7. A stat chip counts to its value and writes it as it is told; slots are picked with the number keys and cool
-## down; a panel's lines change by their ids.
+## 7. A stat chip counts to its value and writes it as it is told, a fraction too; slots are picked with the number
+## keys and cool down, and while the game is paused their cooldowns wait and the keys pick nothing; a panel's lines
+## change by their ids.
 func _chips_slots_panel() -> bool:
 	var coins := ui.stat("coins", 0)
 	var words := coins.get(&"_value") as Label
@@ -582,11 +706,16 @@ func _chips_slots_panel() -> bool:
 	coins.value = 3
 	await _wait(1.0)
 	var formatted := words.text
+	coins.format = "%.1f s"
+	coins.value = 2.5
+	await _wait(1.0)
+	var fraction := words.text
 	coins.format = ""
 	coins.value = "3 / 5"
 	await _frames(2)
-	if counting == "12,480" or counted != "12,480" or formatted != "x3" or words.text != "3 / 5":
-		return _fail("a chip set to 12480 shows %s on its way and %s there, x%%d of 3 shows %s, and a String shows %s" % [counting, counted, formatted, words.text])
+	if counting == "12,480" or counted != "12,480" or formatted != "x3" or fraction != "2.5 s" or words.text != "3 / 5":
+		return _fail("a chip set to 12480 shows %s on its way and %s there, x%%d of 3 shows %s, %%.1f s of 2.5 shows %s, and a String shows %s" % [
+			counting, counted, formatted, fraction, words.text])
 	var hotbar := ui.slots(4)
 	hotbar.set_slot(0, "sword")
 	hotbar.set_slot(1, "flask-round", 3)
@@ -600,6 +729,16 @@ func _chips_slots_panel() -> bool:
 	await _wait(0.6)
 	if picked != [1] or hotbar.selected != 1 or not cooling or hotbar.is_cooling(1):
 		return _fail("the 2 key picked %s and left slot %d in hand; a cooldown runs %s and then %s" % [picked, hotbar.selected, cooling, hotbar.is_cooling(1)])
+	hotbar.cooldown(0, 0.3)
+	get_tree().paused = true
+	await _wait(0.6)
+	await _tap_key(KEY_1)
+	var paused := [hotbar.is_cooling(0), picked, hotbar.selected]
+	get_tree().paused = false
+	await _wait(0.6)
+	if paused != [true, [1], 1] or hotbar.is_cooling(0):
+		return _fail("while the game was paused a cooldown ran on %s and the 1 key picked %s, leaving slot %d in hand; after it the cooldown runs %s" % [
+			paused[0], paused[1], paused[2], hotbar.is_cooling(0)])
 	var goals := ui.panel("Objectives", "top_right")
 	goals.check("key", "Find the key")
 	goals.row("gems", "Gems", "2 / 5", "gem")
@@ -1076,16 +1215,16 @@ func _scene_menus() -> bool:
 
 
 ## 14. The HUD goes with its scene. Loaded again, as the test's scene was before anything else, the scene found none
-## of the HUD it had built before, but what a game's autoload placed as the game started. When a scene leaves the
-## tree, what it placed is out of its places at once and freed, with a label in a row of its own, its crosshair, its
-## hints, its feed, and its prompt, while its own code still reaches a part in that frame; what the scene before it
-## placed and a part with the meta "wasd_kept" stay; and the hints, the feed, and the prompt of the next scene show.
-## `clear_hud()` takes the HUD away without a change of scene, also what was placed in the same frame, but for a part
-## that is kept.
+## of the HUD it had built before, but what a game's autoload placed as the game started and the key hints that it
+## set, which a build of the look while the scene stood left the autoload's. When a scene leaves the tree, what it
+## placed is out of its places at once and freed, with a label in a row of its own, its crosshair, its hints, its
+## feed, and its prompt, while its own code still reaches a part in that frame; what the scene before it placed and a
+## part with the meta "wasd_kept" stay; and the hints, the feed, and the prompt of the next scene show. `clear_hud()`
+## takes the HUD away without a change of scene, also what was placed in the same frame, but for a part that is kept.
 func _scene_hud() -> bool:
-	if hud_before != [5, 1, true] or hud_after != [1, 0, false] or not early_stayed:
-		return _fail("the HUD held %s before the game loaded its scene again and %s after; what an autoload placed as the game started stayed %s" % [
-			hud_before, hud_after, early_stayed])
+	if hud_before != [5, 1, true] or hud_after != [2, 0, false] or not early_stayed or not early_hints:
+		return _fail("the HUD held %s before the game loaded its scene again and %s after; what an autoload placed as the game started stayed %s, and the key hints it set %s" % [
+			hud_before, hud_after, early_stayed, early_hints])
 	var stacks: Dictionary = (ui.get(&"_hud") as Object).get(&"stacks")
 	var plates: Node = ui.get(&"_plates")
 	var prompt: Control = ui.get(&"_prompt")
@@ -1147,7 +1286,8 @@ func _scene_hud() -> bool:
 ## button has the focus, it tells which button was pressed, and Escape presses its back button. Rows that the player
 ## chooses: the first has the focus, each is as wide as the panel and tall enough for a finger, with its value inside
 ## it at the right, clear of its words; a row told again by its id changes and adds none; Enter tells of the row that
-## has the focus; and a row that cannot be chosen dims its value and tells of nothing.
+## has the focus; and a row that cannot be chosen dims its value and tells of nothing. Labels of the game's own in a
+## panel keep their text sizes, also through a build of the look, while the panel's own text takes the size of text.
 func _panel_menu() -> bool:
 	var shop := ui.panel("Shop")
 	shop.row("potion", "Potion", "30", "flask-round")
@@ -1211,6 +1351,27 @@ func _panel_menu() -> bool:
 			or picked != ["potion", "close"] or left != 2 or not bag_problems.is_empty() or not _menus().is_empty()):
 		return _fail("rows to choose: the focus is on %s and then on %s, there are %d rows and then %d, a row is %s, it fits %s, it changes %d pixels, a row that cannot be chosen is dimmed %s, they told of %s, and the check finds %s" % [
 				bag_focus, second_row, rows, left, made, fits, lit, dimmed, picked, bag_problems])
+
+	var notes := ui.panel("Notes")
+	var big := Label.new()
+	big.text = "Sale"
+	big.add_theme_font_size_override(&"font_size", 30)
+	notes.add(big)
+	var heading := Label.new()
+	heading.text = "Potions"
+	heading.theme_type_variation = &"HeaderSmall"
+	notes.add(heading)
+	var gold := notes.text("Gold: 142")
+	ui.open(notes)
+	await _wait(0.4)
+	ui.accent = Color(0.9, 0.3, 0.2)
+	await _frames(2)
+	var sizes := [big.get_theme_font_size(&"font_size"), heading.has_theme_font_size_override(&"font_size"), gold.get_theme_font_size(&"font_size") == ui.size_of("body")]
+	ui.accent = null
+	ui.close(notes)
+	await _frames(3)
+	if sizes != [30, false, true] or not _menus().is_empty():
+		return _fail("labels of the game's own in a panel: one set to 30 is %d, a header has a size set on it %s, and the panel's own text is as large as text %s" % sizes)
 	return true
 
 
@@ -1455,7 +1616,9 @@ func _gamepad() -> bool:
 	return true
 
 
-## 19. The interface's sounds are made in code, and what happens is told through `cue` whether they play or not.
+## 19. The interface's sounds are made in code, and what happens is told through `cue` whether they play or not. A
+## press on a button that was in the tree before WasdUi was ready, early.gd's, is told of once, also after the button
+## comes into the tree again.
 func _sounds() -> bool:
 	var cues := []
 	var listen := func(kind: String) -> void: cues.append(kind)
@@ -1472,6 +1635,21 @@ func _sounds() -> bool:
 	for kind: String in ["open", "hover", "press", "toast", "close"]:
 		if not cues.has(kind):
 			return _fail("a menu opened, pressed, and closed, with a toast, told of %s" % [cues])
+	var early := get_node(^"/root/WasdSmokeEarly")
+	var before := early.get(&"button") as Button
+	before.show()
+	cues.clear()
+	ui.cue.connect(listen)
+	before.button_down.emit()
+	early.remove_child(before)
+	early.add_child(before)
+	before.button_down.emit()
+	ui.cue.disconnect(listen)
+	var hooks := before.button_down.get_connections().size()
+	before.free()
+	if cues != ["press", "press"] or hooks != 1:
+		return _fail("a button that was in the tree before WasdUi was ready, pressed, then pressed again once it came into the tree again, told of %s, and its button_down has %d connections" % [
+			cues, hooks])
 	for voice: String in ["soft", "ornate", "tech", "sticker", "pixel"]:
 		for kind: String in Sounds.names():
 			var made := Sounds.blip(kind, voice)

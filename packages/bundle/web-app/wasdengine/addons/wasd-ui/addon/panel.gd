@@ -121,7 +121,7 @@ func button(id: String, text: String, kind := "", icon := "") -> Button:
 	return made
 
 
-## Puts a control of the game's own into the panel, under what is there.
+## Puts a control of the game's own into the panel, under what is there. It keeps the text sizes that it has.
 func add(control: Control) -> void:
 	if control.get_parent() != null:
 		control.get_parent().remove_child(control)
@@ -173,6 +173,8 @@ func _line(id: String, kind: String) -> Control:
 		row.add_child(value)
 		made = row
 	made.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# The panel's own, which `_fit()` sizes; a control that the game added keeps its sizes.
+	made.set_meta(&"wasd_line", true)
 	_column.add_child(made)
 	if id != "":
 		_lines[id] = made
@@ -239,8 +241,9 @@ func _fit() -> void:
 	_column.add_theme_constant_override(&"separation", roundi((5.0 if compact else 12.0) * scale))
 	custom_minimum_size.x = width * scale
 	for child: Node in _column.get_children():
-		# The title keeps the size of its kind: a header on a menu, a caption in the HUD.
-		if child is Control and child != _title:
+		# Rows, items, and text that the panel made; the title keeps the size of its kind, a header on a menu and a
+		# caption in the HUD.
+		if child.has_meta(&"wasd_line") or child.has_meta(&"wasd_item"):
 			_size_line(child as Control)
 
 

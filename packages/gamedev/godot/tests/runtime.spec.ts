@@ -71,7 +71,7 @@ posix('runtime resolution', () => {
     const library = await file(join(root, 'bin', 'libgodot.so'), 0o644)
     const manager = new GodotRuntimeManager(settings({ runnerPath: runner, libgodotPath: library }), fakeHost({ platform: 'darwin' }), () => {})
     expect(await manager.resolve(signal)).toEqual({ kind: 'libgodot', runner, library })
-    expect(await manager.view(signal)).toEqual({ state: 'ready', kind: 'libgodot', windowless: true })
+    expect(await manager.view(signal)).toEqual({ state: 'ready', kind: 'libgodot', windowless: true, commandModifier: 'meta' })
     const unusable = new GodotRuntimeManager(settings({ runnerPath: library, libgodotPath: library }), fakeHost(), () => {})
     await expect(unusable.resolve(signal)).rejects.toMatchObject({ code: 'RUNTIME_CONFIG', message: expect.stringContaining('runnerPath') as string })
     expect(await unusable.view(signal)).toMatchObject({ state: 'failed', message: expect.stringContaining('not an executable file') as string })
@@ -86,7 +86,7 @@ posix('runtime resolution', () => {
     expect(await manager.resolve(signal)).toBeUndefined()
     const directory = await managedRecord()
     expect(await manager.resolve(signal)).toEqual({ kind: 'libgodot', runner: join(directory, 'godot_runner'), library: join(directory, 'libgodot.so'), version: '4.7.2' })
-    expect(await manager.view(signal)).toEqual({ state: 'ready', kind: 'libgodot', version: '4.7.2', windowless: false })
+    expect(await manager.view(signal)).toEqual({ state: 'ready', kind: 'libgodot', version: '4.7.2', windowless: false, commandModifier: 'ctrl' })
     for (const record of [
       { platform: 'darwin' },
       { arch: 'arm64' },
@@ -228,7 +228,7 @@ posix('managed install', () => {
     const published: GodotRuntimeView[] = []
     const manager = await installer(manifestUrl, published)
     const [first, second] = await Promise.all([manager.install(signal), manager.install(signal)])
-    expect(first).toEqual({ state: 'ready', kind: 'libgodot', version: '4.7.2', windowless: false })
+    expect(first).toEqual({ state: 'ready', kind: 'libgodot', version: '4.7.2', windowless: false, commandModifier: 'ctrl' })
     expect(second).toEqual(first)
     expect(hits).toEqual(['/release/manifest.json', '/release/files/artifact.tar.gz'])
     const directory = manager.managedDirectory()

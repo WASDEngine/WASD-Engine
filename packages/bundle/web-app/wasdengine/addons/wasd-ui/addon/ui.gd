@@ -93,7 +93,7 @@ var _godot_theme: Theme
 ## whether it is shaded and filled. They are drawn again when the look or the scale changes.
 var _icons: Dictionary[String, Array] = {}
 var _missed := {}
-## The instance ids of the buttons that `button()` made, which take the look's case and icon colors again.
+## The instance ids of the buttons that `button()` made, which `_dress()` gives the look's case and icon colors again.
 var _made_buttons: Array[int] = []
 ## What follows a node of the game: each a control's instance id, the node's, and how far over it the control stands.
 var _follows: Array[Array] = []
@@ -200,15 +200,19 @@ func _init() -> void:
 	_stage.visible = false
 	_root.add_child(_stage)
 	_root.add_child(_cover)
+	# What the player set in earlier runs, which `setting()` reads also before WasdUi is ready.
+	_config.load(SAVED)
 
 
 func _ready() -> void:
-	_godot_theme = ThemeDB.get_default_theme().duplicate(true)
 	get_tree().root.size_changed.connect(_apply)
 	get_tree().node_added.connect(_on_node_added)
+	# The buttons that came into the tree before WasdUi was ready: those of the first scene, and of autoloads.
+	for found: Node in get_tree().root.find_children("*", "BaseButton", true, false):
+		_on_node_added(found)
 	cue.connect(_play)
 	_apply()
-	_load_settings()
+	_put_volumes_back()
 	if OS.is_debug_build():
 		var clock := Timer.new()
 		clock.wait_time = 1.5
@@ -317,7 +321,8 @@ func cased(text: String) -> String:
 
 
 ## A button of the look with an icon in the color of its words: `kind` is "accent" for the one that matters, "quiet"
-## for one that is only its words, "icon" for a square one, or empty.
+## for one that is only its words, "icon" for a square one, or empty. It takes the case and the icon colors of each
+## look that is set later; words, a `theme_type_variation`, or an icon that the game gives it stay as the game set them.
 func button(text: String, icon_name := "", kind := "") -> Button:
 	var made := Button.new()
 	made.set_meta(&"wasd_button", [text, icon_name, kind])
@@ -330,7 +335,8 @@ func button(text: String, icon_name := "", kind := "") -> Button:
 ## "right", "bottom_left", "bottom", or "bottom_right", a Corner, or a container that `row()` gave. Controls in one
 ## place stack, and the places keep clear of one another. A plain Label becomes a "HudLabel": white with a dark
 ## outline, which reads over the game whatever the look. A crosshair stands in the middle of the screen wherever it
-## is placed, and whatever else stands in the middle.
+## is placed, and whatever else stands in the middle. Slots whose `process_mode` is left as it was made stop while the
+## game is paused, as the game does.
 ## What is placed goes with the scene that is current then: it is freed when the game changes to another scene or
 ## loads that one again, so a scene builds its HUD in `_ready()` and never has two. What a game's autoload places as
 ## the game starts, before a node of the first scene is ready, stays for the whole game, and so does a control with
@@ -343,6 +349,10 @@ func place(control: Control, where: Variant = CORNER_TOP_LEFT) -> void:
 		(control as Label).theme_type_variation = &"HudLabel"
 	if control is WasdPanel:
 		(control as WasdPanel).compact = true
+	if control is WasdSlots and control.process_mode == Node.PROCESS_MODE_INHERIT:
+		# A hotbar is part of the game in play, under WasdUi that runs always: while the game is paused, its cooldowns
+		# wait and its keys pick nothing.
+		control.process_mode = Node.PROCESS_MODE_PAUSABLE
 	if control is WasdCrosshair:
 		# On a sheet of its own, which it covers, so that its middle is the screen's.
 		_plates.add_child(control)
@@ -673,12 +683,17 @@ func hints(pairs: Array, where: Variant = "bottom_left") -> void:
 		_hints.alignment = FlowContainer.ALIGNMENT_END if side.ends_with("right") else (FlowContainer.ALIGNMENT_BEGIN if side.ends_with("left") else FlowContainer.ALIGNMENT_CENTER)
 	# They go with the scene that set them last.
 	_note_placed(_hints)
+	_fill_hints()
+
+
+## Makes the hints' key caps and words again, from the pairs that were set last, in the look that is on.
+func _fill_hints() -> void:
 	for old: Node in _hints.get_children():
 		_hints.remove_child(old)
 		old.queue_free()
 	_hints.add_theme_constant_override(&"h_separation", roundi(16.0 * _scale))
 	_hints.add_theme_constant_override(&"v_separation", roundi(6.0 * _scale))
-	for pair: Array in pairs:
+	for pair: Array in _hint_pairs:
 		var one := HBoxContainer.new()
 		one.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		one.add_theme_constant_override(&"separation", roundi(7.0 * _scale))
@@ -1214,6 +1229,10 @@ func _apply() -> void:
 	# or in the project settings, still comes first. Controls hear of the change once, when the theme is whole: laid
 	# out for a theme half built, a panel could stay smaller than what it holds.
 	var shared := ThemeDB.get_default_theme()
+	if _godot_theme == null:
+		# Godot's own, before the first look goes into it. The first build may come before `_ready()`, from an autoload
+		# of the game's that gets ready before WasdUi and sets the look.
+		_godot_theme = shared.duplicate(true)
 	shared.set_block_signals(true)
 	shared.clear()
 	shared.merge_with(_godot_theme)
@@ -1245,7 +1264,7 @@ func _apply() -> void:
 	_dress_key(_prompt_key, false)
 	_prompt_icon.custom_minimum_size = Vector2.ONE * roundi(34.0 * _scale)
 	if _hints != null and is_instance_valid(_hints):
-		hints(_hint_pairs)
+		_fill_hints()
 	look_changed.emit()
 
 
@@ -1299,20 +1318,31 @@ func _over_game(words: Label, high: int, tone: Color) -> void:
 	words.add_theme_constant_override(&"shadow_outline_size", 0 if crisp else maxi(roundi(high * 0.26), 3))
 
 
-## Gives a button that `button()` made its words, its kind, and its icon, in the look that is on.
+## Gives a button that `button()` made its words, its kind, and its icon, in the look that is on. Words, a
+## `theme_type_variation`, or an icon that the game set on the button after WasdUi stay as the game set them, and an
+## icon of WasdUi's takes the colors of the variation that the button has.
 func _dress(made: Button) -> void:
 	var kept: Array = made.get_meta(&"wasd_button")
 	var v := _look_values()
-	var kind: String = kept[2]
-	made.text = cased(kept[0])
-	made.theme_type_variation = {"accent": &"AccentButton", "quiet": &"QuietButton", "icon": &"IconButton"}.get(kind, &"")
-	if str(kept[1]) != "":
+	# What WasdUi set the last time, by property: one that the game has set since is the game's from then on.
+	var dressed: Dictionary = made.get_meta(&"wasd_dressed", {&"text": made.text, &"theme_type_variation": made.theme_type_variation, &"icon": made.icon})
+	for property: StringName in dressed.keys():
+		if made.get(property) != dressed[property]:
+			dressed.erase(property)
+	if dressed.has(&"text"):
+		made.text = cased(kept[0])
+	if dressed.has(&"theme_type_variation"):
+		made.theme_type_variation = {"accent": &"AccentButton", "quiet": &"QuietButton", "icon": &"IconButton"}.get(kept[2], &"")
+	if dressed.has(&"icon") and str(kept[1]) != "":
 		var ink: Color = v["text"]
-		if kind == "accent":
+		if made.theme_type_variation == &"AccentButton":
 			ink = v["on_accent"]
-		elif kind != "quiet" and (v["button"] as Color).a > 0.6:
+		elif made.theme_type_variation != &"QuietButton" and (v["button"] as Color).a > 0.6:
 			ink = WasdUiLooks.on(v["button"])
 		made.icon = icon(kept[1], ink, float(size_of("button")) * 1.2 / _scale)
+	for property: StringName in dressed.keys():
+		dressed[property] = made.get(property)
+	made.set_meta(&"wasd_dressed", dressed)
 
 
 ## Sets a label as a key cap of the look.
@@ -1432,8 +1462,8 @@ func _set_setting(value: Variant, id: String) -> void:
 
 
 ## Puts the volumes back that the player set on the settings panel in an earlier run.
-func _load_settings() -> void:
-	if _config.load(SAVED) != OK or not _config.has_section("volume"):
+func _put_volumes_back() -> void:
+	if not _config.has_section("volume"):
 		return
 	for bus: String in _config.get_section_keys("volume"):
 		var index := AudioServer.get_bus_index(bus)
@@ -1504,10 +1534,12 @@ func _end_say(turn: int) -> void:
 		_say_box = null
 
 
-## A button came into the game: it tells of the pointer and the press, and answers them with a small movement.
+## A button of the game, as it comes into the tree or as WasdUi gets ready: it tells of the pointer and the press, and
+## answers them with a small movement.
 func _on_node_added(node: Node) -> void:
 	var made := node as BaseButton
-	# A button that comes into the tree again, as one of a menu that opens a second time, is heard already.
+	# A button that comes into the tree again, as one of a menu that opens a second time, is heard already, and its
+	# signals stay connected once.
 	if made == null or made.button_down.is_connected(_on_button):
 		return
 	var id := made.get_instance_id()

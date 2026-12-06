@@ -55,7 +55,7 @@ func _ready() -> void:
 | `delay_stop()`, `stop_ready()` | 在专用服务器的 `server_stopping()` 处理函数中，让服务器继续运行，直到需要等待的保存完成，最长 15 秒。 |
 | `is_server()`, `is_signed_in()`, `player()`, `role()`, `lobby()`, `players()`, `player_info(peer_id)` | 读取当前状态。 |
 | `stats()` | 以字节和包计的流量、已连接的 peer 数，以及每帧耗时。 |
-| `enable_voice()` | 为这名玩家打开语音聊天；请在按钮按下时调用。结果带有 `talk`：这名玩家只能收听时，它为 false，并附带 `error` 和 `message`。在没有语音聊天的游戏中以 `voice_not_set_up` 失败，在服务器中以 `server_build` 失败，在无法播放语音的版本中以 `voice_unavailable` 或 `unsupported_browser` 失败。 |
+| `enable_voice()` | 为这名玩家打开语音聊天；请在按钮按下时调用。结果带有 `talk`：这名玩家只能收听时，它为 false，并附带 `error` 和 `message`。在没有语音聊天的游戏中以 `voice_not_set_up` 失败，在服务器中以 `server_build` 失败，在无法播放语音的版本中以 `voice_unavailable` 或 `unsupported_browser` 失败；若在语音启动前调用了 `disable_voice()`（例如浏览器正在询问麦克风权限时），则以 `cancelled` 失败，语音保持关闭。 |
 | `disable_voice()`, `is_voice_enabled()` | 关闭语音聊天，以及说明它是否开着。 |
 | `set_voice_mode(mode)`, `voice_mode()` | 谁能听到谁：`lobby`、`party` 或 `proximity`。以 peer 1 的模式为准。 |
 | `set_voice_party(peer_id, party)`, `voice_party(peer_id)`, `set_voice_party_radio(enabled)` | 语音小队，以及在 proximity 模式下同一小队是否不论距离都能互相听到。 |
@@ -86,7 +86,7 @@ WasdMultiplayer.set_voice_emitter(peer_id, character)
 WasdMultiplayer.set_voice_party(peer_id, "red")
 ```
 
-- **模式。** 在 `lobby` 模式下，本局中的每个人都能听到每个人。在 `party` 模式下，玩家听到自己小队的玩家，小队由 peer 1 用 `set_voice_party()` 设置；不属于任何小队的玩家彼此能听到。在 `proximity` 模式下，玩家听到发声点（`set_voice_emitter()`）在 `voice_range` 范围内的玩家，默认在 3D 中为 20 个单位、在 2D 中为 640 像素，距离越远声音越小，也能听出声音来自哪一侧。没有发声点的玩家（例如在大厅界面中）像 `lobby` 模式一样彼此能听到，`voice_party_radio` 让同一小队不论距离都能互相听到。由 peer 1 决定谁能听到谁，玩家的游戏采用它的模式、范围和小队无线电设置。
+- **模式。** 在 `lobby` 模式下，本局中的每个人都能听到每个人。在 `party` 模式下，玩家听到自己小队的玩家，小队由 peer 1 用 `set_voice_party()` 设置；不属于任何小队的玩家彼此能听到。在 `proximity` 模式下，玩家听到发声点（`set_voice_emitter()`）在 `voice_range` 范围内的玩家，默认在 3D 中为 20 个单位、在 2D 中为 640 像素，距离越远声音越小，也能听出声音来自哪一侧。没有发声点的玩家（例如在大厅界面中）只能听到彼此，且为全音量。发声点已被释放或已离开场景树的玩家（例如角色已死亡）也属于这类玩家；若要让这样的观战者听到其摄像机附近的玩家，请把摄像机设为其发声点。`voice_party_radio` 让同一小队不论距离都能以全音量互相听到。由 peer 1 决定谁能听到谁，玩家的游戏采用它的模式、范围和小队无线电设置。
 - **说话。** 语音在玩家打开之前一直关闭，打开后在各个大厅和服务器之间保持开启，直到调用 `disable_voice()`。玩家按住 `voice_push_to_talk` 动作时说话，默认是 `voice_talk`，游戏未映射它时插件会把它映射到 V 键。`set_voice_push_to_talk("")` 会在麦克风听到说话时发送，`set_voice_talking(true)` 通过屏幕按钮说话。每名玩家同时最多听到 `voice_max_speakers` 名玩家。
 - **静音。** `mute_player(peer_id)` 让 peer 1 不再把该玩家的声音发给这名玩家；在游戏运行期间，即使该玩家重新连接也依然有效。
 - **流量。** 语音是约 24 kbit/s、每帧 40 毫秒的 Opus，计入网络开销后每名说话的玩家约 5 KB/s。在玩家主机游戏中它计入中继的合理使用额度，在专用服务器上计入服务器的带宽，有人说话时每玩家小时约 20 MB。玩家的连接上还有数据等待发送时，服务器会跳过发给他的语音，因此语音永远不会排在游戏状态之后。
@@ -115,12 +115,12 @@ WASD 工具和 WASD 服务器会设置环境变量，它们优先于该文件：
 
 ## 测试运行
 
-当 `WASD_MULTIPLAYER_TEST` 设为 `host`、`client` 或 `server` 时，插件通过 `WASD_TEST_PORT` 上的回环 WebSocket 运行，不使用 WASD 服务，会自行启动，并以 `WASD_TEST_NAME` 作为玩家名。设置了 `WASD_TICKET_KEY` 时，`server` 运行会校验票据；当模式为 `dedicated` 或 `WASD_TEST_TICKET` 含有票据时，`client` 运行会加入服务器（`WASD_TEST_URL` 可覆盖地址）。在有语音聊天的游戏中设置 `WASD_TEST_VOICE=1` 时，玩家会打开语音，并按墙上时钟轮流说话，每人四秒，每 40 毫秒发送一个 120 字节的模拟数据包，`WASD_TEST_STATS` 还会加上 `voice_heard`，即每名玩家按说话者名字统计听到的数据包数。运行期间会输出 `WASD_TEST_EVENT` 行（`ready`、`connected`、`player_joined`、`player_left`、`voice`、`warning`、`rejected`、`stopping`、`failed`），并在 `WASD_TEST_SECONDS`（默认 20）后输出一行 `WASD_TEST_STATS`，然后退出。每行都是前缀加一个 JSON 对象。
+当 `WASD_MULTIPLAYER_TEST` 设为 `host`、`client` 或 `server` 时，插件通过 `WASD_TEST_PORT` 上的回环 WebSocket 运行，不使用 WASD 服务，会自行启动，并以 `WASD_TEST_NAME` 作为玩家名。设置了 `WASD_TICKET_KEY` 时，`server` 运行会校验票据；当模式为 `dedicated` 或 `WASD_TEST_TICKET` 含有票据时，`client` 运行会加入服务器（`WASD_TEST_URL` 可覆盖地址）。在有语音聊天的游戏中设置 `WASD_TEST_VOICE=1` 时，玩家会打开语音，并按墙上时钟轮流说话，每人四秒，每 40 毫秒发送一个 120 字节的模拟数据包，`WASD_TEST_STATS` 还会加上 `voice_heard`（每名玩家听到的数据包数）和 `voice_gain`（每个声音播放时的最大音量，从 0 到 1），两者都按说话者名字统计。运行期间会输出 `WASD_TEST_EVENT` 行（`ready`、`connected`、`player_joined`、`player_left`、`voice`、`warning`、`rejected`、`stopping`、`failed`），并在 `WASD_TEST_SECONDS`（默认 20）后输出一行 `WASD_TEST_STATS`，然后退出。每行都是前缀加一个 JSON 对象。
 
 ## 已知限制
 
 - 联机游玩只能在 WASD Engine 网站和 WASD Engine 的游戏库中进行。托管在其他地方的 Web 版本副本（例如上传到其他游戏网站的 Web 导出 ZIP 文件）无法让玩家登录，因此其登录、大厅和服务器加入都会以 `sign_in_unavailable` 失败，并附带一条引导玩家前往 WASD Engine 网站的消息。
-- 原生桌面版本中的玩家主机模式需要 webrtc-native 扩展，其中的语音聊天需要 TwoVoip 扩展；WASD Engine 的多人游戏设置会把这两个扩展作为 `addons/wasd_native/` 放入有语音聊天的游戏。桌面测试运行改用回环 WebSocket。
+- 原生桌面版本中的玩家主机模式需要 webrtc-native 扩展，其中的语音聊天需要 TwoVoip 扩展；WASD Engine 的多人游戏设置会把这两个扩展作为 `addons/wasd_native/` 放入玩家主持的游戏和有语音聊天的游戏，桌面导出或发布也会为缺少它们的此类游戏补上。桌面测试运行改用回环 WebSocket。
 - 浏览器中的语音聊天需要 WebCodecs：收听需要 Opus 解码，说话需要 Opus 编码。没有编码器的浏览器只能收听，`enable_voice()` 会以 `talk_unsupported` 说明。
 - 靠近扬声器的开放麦克风可能把游戏的声音和其他玩家的声音传回去。准许 `echoCancellation: "all"` 的浏览器会消除它们，桌面版本也会用 TwoVoip 的回声消除器消除；其他浏览器只能消除一部分，所以默认使用按住说话。
 - 在专用服务器上，语音通过 WebSocket 的 TCP 连接传输，丢失的数据包会拖住其后的数据包；浏览器会丢弃落后超过 0.4 秒的语音。

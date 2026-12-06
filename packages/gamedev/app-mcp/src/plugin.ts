@@ -9,6 +9,7 @@
 import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { offerAppTools, type AppGameMcpIdentity } from './game-mcp.ts'
+import { nodeMachine, processLimit } from './machine.ts'
 import { TOOL_CALL_RESERVE_MS, type AppServerOptions } from './options.ts'
 import { registerAppMcpServer } from './register.ts'
 import type { JsonObject, JsonValue } from './types.ts'
@@ -50,7 +51,8 @@ export interface AppMcpPlugin<C> {
  * `toolCallTimeoutMs`, `graceMs`, `maxLogBytes`, the worker limits (`maxWorkers`, `workerMemoryBytes`, `workerCores`,
  * `minAvailableMemoryBytes`, `workerIdleTimeoutMs`), and the `options` fields, each under its Config
  * name; the MCP client gets `toolCallTimeoutMs` and `startupTimeoutMs` as its budgets. With `gameMcp`, the
- * server's tools are also offered to agents connected through WASD Engine's MCP server.
+ * server's tools are also offered to agents connected through WASD Engine's MCP server, with the number of workers
+ * that the server runs on this computer, `processLimit` of `maxWorkers`, `workerMemoryBytes`, and `workerCores`.
  * @param ctx - plugin context that injects `mcpManager`.
  * @param config - the plugin's validated Config.
  * @param plugin - application name, server name, plugin module, and the path and option fields.
@@ -90,5 +92,9 @@ export function registerAppMcpPlugin<C extends AppMcpPluginConfig & { readonly [
     toolCallTimeoutMs: config.toolCallTimeoutMs,
     startupTimeoutMs: config.startupTimeoutMs,
   })
-  if (plugin.gameMcp !== undefined) offerAppTools(ctx, plugin.serverName, plugin.gameMcp)
+  if (plugin.gameMcp !== undefined) {
+    // The server process runs on this computer too and sizes its worker pool the same way.
+    const limits = { max: config.maxWorkers, memoryBytes: config.workerMemoryBytes, cores: config.workerCores }
+    offerAppTools(ctx, plugin.serverName, plugin.gameMcp, processLimit(limits, nodeMachine()))
+  }
 }

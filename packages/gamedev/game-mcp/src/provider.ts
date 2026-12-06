@@ -160,6 +160,15 @@ export interface GameMcpProvider {
    * are offered none of such a provider: no tool, overview line, guide, or search entry (`free-plan.ts`).
    */
   readonly spendsUsage?: boolean
+  /**
+   * How many agents use the plugin's tools at once on this computer, each with an application worker of its own, such
+   * as a Blender process that keeps the agent's scene; another agent's call waits until a worker is free. The overview
+   * names it as the most sessions of the plugin at once, one for each helper and one for the agent that reads it until
+   * that agent closes its own, so set it only for a plugin that helpers use through long work and whose guide says how
+   * to close a session, and whose sentence earns its place in the overview's 4,096 characters. Absent, the overview
+   * names no limit.
+   */
+  readonly workers?: number
   /** @returns the tools offered now; the list may change while the application starts or reconnects. */
   tools(): readonly GameMcpTool[]
   /**

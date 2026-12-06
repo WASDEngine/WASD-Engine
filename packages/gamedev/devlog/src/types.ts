@@ -29,12 +29,17 @@ export interface DevlogMediaView {
   readonly exists: boolean
 }
 
-/** One entry of `devlog/DEVLOG.md`. */
+/**
+ * One entry of `devlog/DEVLOG.md`. Its date, title, and occurrence name it: entries under one date may share a title,
+ * such as two entries titled "Polish".
+ */
 export interface DevlogEntryView {
   /** The date heading the entry is under, as YYYY-MM-DD. */
   readonly date: string
   /** The entry's title. */
   readonly title: string
+  /** Which of the devlog's entries with this date and title it is, from 1 in the devlog's order. */
+  readonly occurrence: number
   /** The first line of its details, without Markdown list marks, at most 160 characters. */
   readonly summary: string
   /** The videos and images it links, in the order it links them. */
@@ -71,6 +76,8 @@ export interface DevlogEpisodeEntry {
   readonly date: string
   /** The entry's title. */
   readonly title: string
+  /** Which of the devlog's entries with the date and title it is, as {@link DevlogEntryView.occurrence} counts; absent for the first. */
+  readonly occurrence?: number
   /** Paths, as {@link DevlogMediaView} gives them, of the entry's videos and images to use. */
   readonly media: readonly string[]
 }

@@ -111,18 +111,21 @@ describe('GameToolCatalog.instructions', () => {
     + 'and a game you run and look at. Use them by default, and when you skip a tool or add-on that fits the work, tell the user why; '
     + 'the reason must convince.'
 
+  // A helper first spends tokens on learning the project and the guides, so it takes a batch of related assets.
   const WORKING = 'For a new game, create its project with create_game_project and make the game in the folder it returns. '
-    + 'Before you first use a plugin\'s tools, read its guide: below, or, if your client cut these '
-    + 'instructions short, from search_game_tools with plugin set to its id and no query. '
+    + 'Before you first use a plugin\'s tools, read its guide below, or from search_game_tools with plugin set to its id and no query. '
     + 'call_game_tool calls a tool your tool list lacks. '
-    + 'Every tool runs on this computer with the user\'s permissions. Some guides name their own plugin\'s tools without its prefix: add it, '
-    + 'as in blender_scene_info. Give each helper agent one task, and each new task to a new helper.'
+    + 'Every tool runs on this computer with the user\'s permissions. '
+    + 'Give each helper agent a batch of related assets, such as all 3D models, and do small jobs yourself.'
 
   const SKIPPING = 'In your plan and final summary, name the tools and add-ons you use. For each one that fits the work but you skip, '
     + 'and if you use none, tell the user why. A reason convinces only when the tool cannot do what this game needs or would make it worse; '
     + 'building faster, convenience, matching what you made in code, and not having looked are not reasons.'
 
-  it('opens with an overview: why to use the tools, where the guides are, what to say about skipped tools, then what each provider adds', () => {
+  const GUIDES = 'The plugins\' guides follow under their titles. Some guides name their own plugin\'s tools without its prefix: add it, '
+    + 'as in blender_scene_info.'
+
+  it('opens with an overview: why to use the tools, where the guides are, how to split work among helpers, what to say about skipped tools, then what each provider adds', () => {
     const catalog = new GameToolCatalog(() => [provider('alpha', [], { state: 'ready' }, 'Use alpha_echo first.'), provider('beta', [])], () => {})
     // A harness that cuts the instructions short cuts the end of the plugin list first.
     expect(catalog.overview()).toBe([
@@ -135,9 +138,18 @@ describe('GameToolCatalog.instructions', () => {
     expect(PURPOSE.length).toBeLessThanOrEqual(512)
   })
 
-  it('appends each provider\'s guide under its title after the overview', () => {
+  it('names the workers of each provider that declares them as the most sessions at once, the reading agent\'s own included', () => {
+    const limited = (id: string, workers: number): GameMcpProvider => ({ ...provider(id, []), workers })
+    const catalog = new GameToolCatalog(() => [provider('alpha', []), limited('beta', 2), limited('gamma', 1)], () => {})
+    // Each agent that uses such a provider keeps one worker until it closes its session, and another agent's call waits
+    // for a free one, so the agent counts its own session beside its helpers'.
+    expect(catalog.overview().split('\n\n')[1]).toBe(`${WORKING} Run at most 2 BETA sessions at once, one per helper plus yours until you close it. `
+      + 'Run at most 1 GAMMA session at once, one per helper plus yours until you close it.')
+  })
+
+  it('appends each provider\'s guide under its title after the overview and a paragraph on the prefixes guides leave out', () => {
     const catalog = new GameToolCatalog(() => [provider('alpha', [], { state: 'ready' }, 'Use alpha_echo first.'), provider('beta', [])], () => {})
-    expect(catalog.instructions()).toBe(`${catalog.overview()}\n\n## ALPHA\n\nUse alpha_echo first.`)
+    expect(catalog.instructions()).toBe(`${catalog.overview()}\n\n${GUIDES}\n\n## ALPHA\n\nUse alpha_echo first.`)
   })
 
   it('says when no provider offers tools', () => {

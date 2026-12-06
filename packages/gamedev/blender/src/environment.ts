@@ -9,8 +9,9 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { z } from 'zod'
 import {
-  AppServerOptionFields, ShippedRuntimeFields, ShippedRuntimePath, WorkerError, findOnPath, firstExecutable, moveIntoPlace, newestFirst,
-  nodeRuntimeUnpackHost, parseAppServerOptions, readPackedRuntime, readShippedRuntime, unpackPackedRuntime, untilTurn,
+  AGENT_IMAGE_MAX_EDGE, AppServerOptionFields, ShippedRuntimeFields, ShippedRuntimePath, WorkerError, findOnPath, firstExecutable,
+  moveIntoPlace, newestFirst, nodeRuntimeUnpackHost, parseAppServerOptions, readPackedRuntime, readShippedRuntime, unpackPackedRuntime,
+  untilTurn,
 } from '@deepseek-ai/dsh-app-mcp'
 import type {
   AppWorkerDependencies, AppWorkerScope, CommandArgv, CommandOptions, CommandResult, JsonObject, PackedRuntime, RuntimeUnpackHost,
@@ -57,6 +58,8 @@ const ServerOptions = z.strictObject({
   scriptCores: z.int().min(0),
   keptScriptResults: z.int().min(1),
   scriptLogBytes: z.int().min(1),
+  executePreviewEdge: z.int().min(64).max(AGENT_IMAGE_MAX_EDGE),
+  executePreviewMaxEdge: z.int().min(64).max(AGENT_IMAGE_MAX_EDGE),
 })
 
 /**

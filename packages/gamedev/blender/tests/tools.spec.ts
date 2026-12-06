@@ -35,8 +35,12 @@ function scriptRuns(report?: (call: ScriptCall) => ScriptCallReport) {
   }
 }
 
-function harness(replies: Record<string, Reply>, notes: string[] = [], scripts = scriptRuns()) {
+/** The size of the `execute_python` preview that the plugin's Config gives by default. */
+const PREVIEW = { executePreviewEdge: 512, executePreviewMaxEdge: 768 }
+
+function harness(replies: Record<string, Reply>, notes: string[] = [], scripts = scriptRuns(), running = true, preview = PREVIEW) {
   const calls: Call[] = []
+  const stops: AbortSignal[] = []
   const dependencies: AppToolDependencies = {
     async call(method, params, options) {
       calls.push({ method, params, options })
@@ -45,11 +49,15 @@ function harness(replies: Record<string, Reply>, notes: string[] = [], scripts =
       return typeof reply === 'function' ? await reply(params) : reply
     },
     takeNotes: () => notes.splice(0),
+    async stopWorker(stopSignal) {
+      stops.push(stopSignal)
+      return running
+    },
     dataRoot,
     requestTimeoutMs: 600_000,
     maxTimeoutMs: 900_000,
   }
-  const tools = new Map(blenderTools(dependencies, scripts).map(tool => [tool.name, tool]))
+  const tools = new Map(blenderTools(dependencies, scripts, preview).map(tool => [tool.name, tool]))
   const tool = (name: string) => {
     const found = tools.get(name)
     if (found === undefined) throw new Error(`missing tool ${name}`)
@@ -57,6 +65,7 @@ function harness(replies: Record<string, Reply>, notes: string[] = [], scripts =
   }
   return {
     calls,
+    stops,
     schema: (name: string) => z.object(tool(name).input),
     run: async (name: string, args: Record<string, unknown> = {}) => await tool(name).run(args, signal),
   }
@@ -76,10 +85,10 @@ const image = (path: string, mime = 'image/png', width = 768, height = 768): Jso
 
 describe('tool set', () => {
   it('lists the Blender tools in a stable order with titles and descriptions', () => {
-    const tools = blenderTools({ call: async () => null, takeNotes: () => [], dataRoot: '/data', requestTimeoutMs: 1000, maxTimeoutMs: 1000 }, scriptRuns())
+    const tools = blenderTools({ call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot: '/data', requestTimeoutMs: 1000, maxTimeoutMs: 1000 }, scriptRuns(), PREVIEW)
     expect(tools.map(tool => tool.name)).toEqual([
       'scene_info', 'object_info', 'execute_python', 'new_scene', 'open_blend', 'save_blend', 'import_file', 'export_gltf',
-      'export_file', 'render_preview', 'render', 'python_api', 'run_script', 'edit_video', 'checkpoint', 'undo',
+      'export_file', 'render_preview', 'render', 'python_api', 'run_script', 'edit_video', 'checkpoint', 'undo', 'close_session',
     ])
     for (const tool of tools) {
       expect(tool.title).toMatch(/^[A-Z.]/)
@@ -234,6 +243,20 @@ describe('scene file tools', () => {
     await expect(run('undo')).resolves.toMatchObject({ text: expect.stringContaining('Restored the scene to the state it was opened or created in.') as string })
     expect(calls.map(call => call.params)).toEqual([{}, {}, {}, {}])
   })
+
+  it('closes the session by stopping its worker, which frees it for another agent, and calls no worker method', async () => {
+    const running = harness({}, ['Blender 5.2.3 started (bpy module, Python 3.13.16) with its default scene.'])
+    await expect(running.run('close_session')).resolves.toEqual({
+      text: 'Blender quit, so another agent can start one. A later call starts a fresh Blender with its default scene.',
+    })
+    expect(running.stops).toEqual([signal])
+    expect(running.calls).toEqual([])
+    const idle = harness({}, [], scriptRuns(), false)
+    await expect(idle.run('close_session')).resolves.toEqual({
+      text: 'Blender was not running, so nothing closed. A later call starts a fresh Blender with its default scene.',
+    })
+    expect(idle.stops).toEqual([signal])
+  })
 })
 
 describe('export tools', () => {
@@ -363,19 +386,31 @@ describe('execute_python preview', () => {
   const framing = { center: [0, 0, 0.5], size: [2, 2, 1], ortho_scale: 3.1, min: [-1, -1, 0], max: [1, 1, 1] }
   const previewReply = async (params: JsonObject): Promise<JsonValue> => {
     await writeImage(text(params.path))
-    return { path: params.path ?? '', width: 768, height: 768, views: params.views ?? [params.view ?? 'iso'], shading: params.shading ?? 'solid', objects: 1, framing, seconds: 0.1, image: image(text(params.path)) }
+    return { path: params.path ?? '', width: params.width ?? 0, height: params.height ?? 0, views: params.views ?? [params.view ?? 'iso'], shading: params.shading ?? 'solid', objects: 1, framing, seconds: 0.1, image: image(text(params.path)) }
   }
 
   it('runs the code, then renders the preview it asks for, in one result', async () => {
     const { calls, run } = harness({ execute_python: { result: null, output: 'built\n', seconds: 0.2 }, render_preview: previewReply })
     const result = await run('execute_python', { code: 'build()', preview: { views: ['front', 'iso'], shading: 'material' } })
-    expect(result.text).toBe('output:\nbuilt\n\nRendered a material preview of 1 objects in 2 views of 768x768, left to right and top to bottom: front, iso. '
+    expect(result.text).toBe('output:\nbuilt\n\nRendered a material preview of 1 objects in 2 views of 512x512, left to right and top to bottom: front, iso. '
       + 'World bounds (-1, -1, 0) to (1, 1, 1), size (2, 2, 1).')
     expect(result.isError).toBe(false)
     expect(result.images).toEqual([{ data: expect.any(Uint8Array) as Uint8Array, mimeType: 'image/png' }])
     expect(calls.map(call => call.method)).toEqual(['execute_python', 'render_preview'])
     expect(calls[0]!.params).toEqual({ code: 'build()' })
-    expect(calls[1]!.params).toMatchObject({ views: ['front', 'iso'], shading: 'material', width: 768, height: 768 })
+    // Previews come with many calls and stay in the agent's context, so they are smaller than render_preview's.
+    expect(calls[1]!.params).toMatchObject({ views: ['front', 'iso'], shading: 'material', width: 512, height: 512, agent_image: { max_edge: 768 } })
+  })
+
+  it('renders the preview at the configured size, which its parameter names', async () => {
+    const { calls, run, schema } = harness({ execute_python: { result: null, output: '', seconds: 0 }, render_preview: previewReply }, [], scriptRuns(), true, {
+      executePreviewEdge: 256, executePreviewMaxEdge: 400,
+    })
+    expect(z.globalRegistry.get(schema('execute_python').shape.preview!)?.description)
+      .toBe('A small preview after the code, as render_preview renders it, at 256 pixels a view in an image at most 400 pixels a side; {} renders '
+        + 'the iso solid preview. For a closer look, call render_preview.')
+    await run('execute_python', { code: 'build()', preview: { views: ['front', 'iso'] } })
+    expect(calls[1]!.params).toMatchObject({ views: ['front', 'iso'], width: 256, height: 256, agent_image: { max_edge: 400 } })
   })
 
   it('renders the default preview for an empty preview, and none after an exception or without preview', async () => {

@@ -226,7 +226,7 @@ jobs:
           tag="wasd-native-$VERSION"
           digest=$(jq -j .archive.sha256 "$release_dir/manifest.json")
           title="Native game extensions $VERSION"
-          notes="WASD Engine native game extensions $VERSION: TwoVoip, for voice chat, and webrtc-native, for player-hosted lobbies, for macOS (universal) and Windows (x86_64), which WASD Engine's multiplayer setup puts into games with voice chat as addons/wasd_native. wasd-native-$VERSION.zip (SHA-256 $digest) holds them with their licenses; wasdengine/voice-extensions/BUILD.md describes the files. Built by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
+          notes="WASD Engine native game extensions $VERSION: TwoVoip, for voice chat, and webrtc-native, for player-hosted lobbies, for macOS (universal) and Windows (x86_64), which WASD Engine's multiplayer setup puts into player-hosted games and games with voice chat as addons/wasd_native. wasd-native-$VERSION.zip (SHA-256 $digest) holds them with their licenses; wasdengine/voice-extensions/BUILD.md describes the files. Built by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID."
           if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
             if [ "$draft" != true ]; then
               echo "::error::The release $tag is already published and must not change; dispatch a new version."

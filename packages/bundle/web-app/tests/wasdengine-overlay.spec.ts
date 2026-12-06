@@ -15,15 +15,18 @@
  * `wasdengine/FORK.md` (repository root) runs this spec after every upstream merge.
  */
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import * as yaml from 'js-yaml'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { evaluate, isJsExpr, type EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
-import { bundlePatchPaths, composeEntries, loadOverlayPatches, readPluginMeta } from '@deepseek-ai/dsh-app-boot'
+import {
+  bundlePatchPaths, composeEntries, initProfile, loadOverlayPatches, loadProfileDirectory, readPluginMeta, readProfileManifest,
+} from '@deepseek-ai/dsh-app-boot'
 import { codePointLength, DEFAULTS as PRUNER_DEFAULTS } from '@deepseek-ai/dsh-compaction-tool-result-pruner'
 import { createLaunchEnvironmentSnapshot, type LaunchEnvironmentLayerInput } from '@deepseek-ai/dsh-launch-environment'
 import { HIDDEN_BUNDLES, PROFILE_TEMPLATES, PROTECTED_PLUGINS } from '@deepseek-ai/dsh-official-bundles'
@@ -120,6 +123,9 @@ const PLATFORM_ORIGIN = 'https://app.wasdengine.com'
 
 /** Production API origin when no trusted environment layer sets WASDENGINE_ORIGIN. */
 const API_ORIGIN = 'https://api.wasdengine.com'
+
+/** The website's origin, whose Explore page the agents' instructions link when no trusted layer sets WASDENGINE_ORIGIN. */
+const SITE_ORIGIN = 'https://wasdengine.com'
 
 /** Rows that export to the DeepSeek OpenTelemetry collector; every one a profile mounts stays switched off. */
 const COLLECTOR_ROWS = ['session-telemetry-otel', 'desktop-product-telemetry', 'product-analytics'] as const
@@ -398,13 +404,21 @@ describe('WASDEngine overlay', () => {
     expect(typeof title === 'object' ? title.en : title).toBe('Devlog')
   })
 
-  it('mounts WASD Engine Plugins from a web-app dependency, with its data folder, the agent\'s Browser tools where the Browser row mounts, and the plugin manager keeps it on', () => {
+  it('mounts WASD Engine Plugins from a web-app dependency, with its data folder, the Explore link, the agent\'s Browser tools where the Browser row mounts, and the plugin manager keeps it on', () => {
     const entry = forkLayer('@deepseek-ai/dsh-web-app').flatMap(patch => patch.insert ?? []).find(row => row.id === WASD_PLUGINS.id)
     expect(entry?.name).toBe(WASD_PLUGINS.name)
-    expect(Object.keys(configOf(entry))).toEqual(['browser', 'library', 'dataRoot'])
+    expect(Object.keys(configOf(entry))).toEqual(['browser', 'library', 'dataRoot', 'exploreUrl'])
     // The game library lives where the Browser tools do: in the Desktop profile.
     expect(expression(configOf(entry).library, 'wasd-plugins.library')).toBe(expression(configOf(entry).browser, 'wasd-plugins.browser'))
     expect(expression(configOf(entry).dataRoot, 'wasd-plugins.dataRoot')).toBe(`dshHomePath('${WASD_PLUGINS.id}')`)
+    // The Explore link reads WASDENGINE_ORIGIN as the account rows do, so a local or staging backend links its own page.
+    const explore = expression(configOf(entry).exploreUrl, 'wasd-plugins.exploreUrl')
+    expect(explore).toBe(`new URL('/explore', ${platform.replace(PLATFORM_ORIGIN, SITE_ORIGIN)}).href`)
+    expect(evaluateWith(explore)).toBe(`${SITE_ORIGIN}/explore`)
+    expect(evaluateWith(explore, [{ source: 'process', values: { WASDENGINE_ORIGIN: 'http://127.0.0.1:8000' } }]))
+      .toBe('http://127.0.0.1:8000/explore')
+    expect(evaluateWith(explore, [{ source: 'project-env', path: '/work/.env', values: { WASDENGINE_ORIGIN: 'https://attacker.example' } }]))
+      .toBe(`${SITE_ORIGIN}/explore`)
     const browser = expression(configOf(entry).browser, 'wasd-plugins.browser')
     expect(expression(row(profile('web').fork.rows, 'ui-sidebar-browser')?.disabled, 'ui-sidebar-browser.disabled')).toBe(browser.replace('===', '!=='))
     for (const name of ['desktop', 'web', undefined]) {
@@ -780,19 +794,35 @@ describe('gamedev preset', () => {
     expect(HIDDEN_BUNDLES.has('@deepseek-ai/dsh-cua-bundle')).toBe(true)
   })
 
+  /** Voice input and read aloud: each bundle's folder in `packages/experimental`, its DeepSeek speech provider, and its control. */
+  const speech = [
+    ['voice-input-bundle', '@deepseek-ai/dsh-speech-to-text-deepseek', '@deepseek-ai/dsh-experimental-client-ui-voice-input'],
+    ['read-aloud-bundle', '@deepseek-ai/dsh-text-to-speech-deepseek', '@deepseek-ai/dsh-client-ui-read-aloud'],
+  ] as const
+
   it('leaves voice input and read aloud hidden on the Plugins page while their DeepSeek speech providers call routes the WASD Engine API does not serve', () => {
-    const speech = [
-      ['voice-input-bundle', '@deepseek-ai/dsh-speech-to-text-deepseek'],
-      ['read-aloud-bundle', '@deepseek-ai/dsh-text-to-speech-deepseek'],
-    ] as const
-    for (const [dir, provider] of speech) {
+    for (const [dir, provider, control] of speech) {
       const root = join(repoRoot, 'packages/experimental', dir)
       const { name } = manifest(root)
       const rows = loadOverlayPatches('wasdengine-overlay', join(root, 'cordis.patch.yml'))
         .flatMap(patch => patch.insert ?? []).map(entry => entry.name)
-      expect(rows, `the rows of ${name}`).toContain(provider)
+      expect(rows, `the rows of ${name}`).toEqual(expect.arrayContaining([provider, control]))
       expect(HIDDEN_BUNDLES.has(name), `${name} is hidden`).toBe(true)
     }
+  })
+
+  it('drops voice input and read aloud from a profile that turned them on, so neither speech provider nor control mounts', () => {
+    const web = PROFILE_TEMPLATES.web?.bundles ?? []
+    expect(web, 'the Web profile template').toContain('@deepseek-ai/dsh-web-app')
+    const dir = mkdtempSync(join(tmpdir(), 'wasdengine-speech-'))
+    onTestFinished(() => { rmSync(dir, { recursive: true, force: true }) })
+    initProfile(dir, [...web, ...speech.map(([folder]) => manifest(join(repoRoot, 'packages/experimental', folder)).name)])
+    // The Web and Desktop apps resolve a profile's bundles from the dsh installation, which ships both bundles.
+    const loaded = loadProfileDirectory('wasdengine-overlay', dir, join(repoRoot, 'apps/cli/package.json'))
+    expect(loaded.layers.map(layer => layer.packageName)).toEqual(web)
+    expect(readProfileManifest('wasdengine-overlay', dir).dsh?.profile?.bundles).toEqual(web)
+    const mounted = allRows(rowsOf(composeEntries(loaded.layers.map(layer => layer.patches)))).map(({ entry }) => entry.name)
+    expect(mounted.filter(name => speech.some(([, provider, control]) => name === provider || name === control))).toEqual([])
   })
 
   it('publishes no display fields, so the built-in copy names it, and sets only keys upstream declares', () => {

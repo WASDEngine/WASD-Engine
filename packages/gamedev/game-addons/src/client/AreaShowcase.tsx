@@ -1,5 +1,5 @@
 /**
- * The Your Games section on each part of a game (`game-mcp.projects.areas` of `ui-game-mcp`), which the projects view
+ * The Your games section on each part of a game (`game-mcp.projects.areas` of `ui-game-mcp`), which the projects view
  * shows under the games while the user builds games with another agent: the heading and sentence of the WASD Engine
  * site's section, a button for each slide of areas.ts' `SHOWCASE_AREAS`, which puts playing together online and
  * sharing before the parts of a game, and every slide in a row that runs to the view's edges and scrolls sideways. A

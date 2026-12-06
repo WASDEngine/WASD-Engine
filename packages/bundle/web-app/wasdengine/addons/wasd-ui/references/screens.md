@@ -51,7 +51,7 @@ WasdUi.settings([{"id": "shake", "text": "Screen shake", "value": true},
 var shake: bool = WasdUi.setting("shake", true)   # what the player set, or the fallback
 ```
 
-A bool makes a switch and a number a slider. The rows are remembered: given once, here or as a screen's `settings`, they show on every later panel, the pause's as the title's. Volumes and the game's own settings are kept between runs in `user://wasd_ui.cfg`, volumes are put back as the game starts, and the signal `WasdUi.setting_changed(id, value)` tells of each change. Add buses named "Music" and "SFX" to the project and each gets its slider.
+A bool makes a switch and a number a slider. The rows are remembered: given once, here or as a screen's `settings`, they show on every later panel, the pause's as the title's. Volumes and the game's own settings are kept between runs in `user://wasd_ui.cfg`: `setting()` reads them from the start, also in an autoload that gets ready before WasdUi, and volumes are put back as the game starts. The signal `WasdUi.setting_changed(id, value)` tells of each change. Add buses named "Music" and "SFX" to the project and each gets its slider.
 
 ## Dialogs
 
@@ -74,7 +74,7 @@ The game goes on behind all four. Where the world must wait, as behind a choice 
 | `text(words, id)` | a paragraph, which wraps |
 | `line()` | a line across |
 | `button(id, text, kind, icon)` | a button that emits `pressed(id)`; `kind` is `"accent"`, `"quiet"`, or empty. It returns the Button |
-| `add(control)` | any Control of the game's own, such as a GridContainer of items |
+| `add(control)` | any Control of the game's own, such as a GridContainer of items, which keeps its own text sizes |
 | `remove(id)`, `clear()` | take a line, or all of them, away |
 | `width` | the panel's width; 0 lets what it holds decide |
 | `back` | the id that Escape presses |

@@ -29,6 +29,13 @@ export interface AppGameMcpIdentity {
   readonly description: string
   /** The server's instructions, which name the tools without the prefix. */
   readonly instructions: string
+  /**
+   * Whether the overview of WASD Engine's MCP server names how many workers this computer runs for the app, as the
+   * most sessions of the app at once, one for each helper and one for the agent that reads it until that agent closes
+   * its own: for an app whose helpers keep their worker through long work, such as a Blender scene built over many
+   * calls, and whose instructions say how to close a session.
+   */
+  readonly limitHelpers?: boolean
 }
 
 function isRecord(value: JsonValue | undefined): value is { [key: string]: JsonValue } {
@@ -170,9 +177,12 @@ async function prepareCall(
  * worker runs the call (see the module documentation).
  * @param ctx - plugin context that injects `mcpManager`.
  * @param serverName - the server's MCP manager name.
- * @param identity - provider id, display name, description, and instructions.
+ * @param identity - provider id, display name, description, instructions, and whether the overview limits helpers.
+ * @param workers - how many workers the server runs at once on this computer, which the provider declares as its
+ *   `workers` when `identity.limitHelpers` is set.
  */
-export function offerAppTools(ctx: Context, serverName: string, identity: AppGameMcpIdentity): void {
+export function offerAppTools(ctx: Context, serverName: string, identity: AppGameMcpIdentity, workers: number): void {
+  const { limitHelpers, ...shown } = identity
   const prefix = `mcp__${serverName}__`
   const projects = new Map<string, string>()
   ctx.inject(['gameMcp', 'tools'], (inner) => {
@@ -186,7 +196,8 @@ export function offerAppTools(ctx: Context, serverName: string, identity: AppGam
         content: value => appToolContent(value),
       }))
     inner.effect(() => inner.gameMcp.provide({
-      ...identity,
+      ...shown,
+      ...limitHelpers === true ? { workers } : {},
       instructions: `${identity.instructions}\n\n${sessionNote(identity)}`,
       tools,
       status: () => {

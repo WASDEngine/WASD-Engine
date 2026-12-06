@@ -143,7 +143,8 @@ describe('GameMcpServer', () => {
     expect(client.getServerVersion()).toMatchObject({ name: 'wasd-engine', title: 'WASD Engine' })
     const instructions = client.getInstructions() ?? ''
     expect(instructions.startsWith('WASD Engine is the game development app open on this computer, and this server gives you its game tools. ')).toBe(true)
-    expect(instructions).toContain('are not reasons.\n\nWhat each plugin adds:\n- Alpha (alpha_*): Echoes text.\n\n## Alpha\n\n')
+    expect(instructions).toContain('are not reasons.\n\nWhat each plugin adds:\n- Alpha (alpha_*): Echoes text.\n\nThe plugins\' guides follow under '
+      + 'their titles. Some guides name their own plugin\'s tools without its prefix: add it, as in blender_scene_info.\n\n## Alpha\n\n')
     expect(instructions.endsWith('\n\n## Alpha\n\nCall alpha_echo to check the connection.')).toBe(true)
     expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'alpha' } })))
       .toContain('Alpha guide (where it names one of the tools below without the alpha_ prefix, add the prefix):\n\nCall alpha_echo to check the connection.')

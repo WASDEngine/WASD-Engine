@@ -33,6 +33,7 @@ import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import { polyHavenMcpProvider } from '@deepseek-ai/dsh-polyhaven/src/mcp.ts'
 import * as SuperCollider from '@deepseek-ai/dsh-supercollider'
 import { MCP_SURFACE, MULTIPLAYER_MCP_INSTRUCTIONS, multiplayerMcpTools, multiplayerToolDefinitions } from '@deepseek-ai/dsh-wasd-plugins/src/multiplayer-tools.ts'
+import WasdPlugins from '@deepseek-ai/dsh-wasd-plugins'
 import { wasdMcpProvider } from '@deepseek-ai/dsh-wasd-plugins/src/tools.ts'
 import { expect, it, onTestFinished } from 'vitest'
 
@@ -142,6 +143,7 @@ async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>>
     ['@deepseek-ai/dsh-game-assets', assetMcpProvider(host)],
     // The Web and Desktop profiles offer the multiplayer tools, which choose the provider's longer description.
     ['@deepseek-ai/dsh-wasd-plugins', wasdMcpProvider([], { claim: () => Promise.resolve() },
+      WasdPlugins.Config({ dataRoot: join(DATA, 'wasd-plugins') }).exploreUrl,
       multiplayerMcpTools(multiplayerToolDefinitions(host, MCP_SURFACE)), MULTIPLAYER_MCP_INSTRUCTIONS)],
     ['@deepseek-ai/dsh-blender', await appProvider(ctx => ctx.plugin(Blender, Blender.Config({ dataRoot: join(DATA, 'blender') })))],
     ['@deepseek-ai/dsh-gimp', await appProvider(ctx => ctx.plugin(Gimp, Gimp.Config({ dataRoot: join(DATA, 'gimp') })))],
@@ -170,8 +172,13 @@ it('fits the overview of the shipped providers in what Claude Code passes to its
   const overview = new GameToolCatalog(() => providers, () => {}).overview()
   const paragraphs = overview.split('\n\n')
   expect(paragraphs[0]?.length).toBeLessThanOrEqual(512)
-  // What to do and what to tell the user come before the plugin list.
+  // What to do and what to tell the user come before the plugin list, with as many Blender sessions at once as this
+  // computer runs Blender workers, the agent's own among them; Blender is the only shipped provider that limits them.
   expect(paragraphs[1]).toMatch(/^For a new game, create its project with create_game_project/u)
+  const blenderWorkers = providers.find(provider => provider.id === 'blender')?.workers
+  expect(blenderWorkers).toBeGreaterThanOrEqual(1)
+  expect(providers.filter(provider => provider.workers !== undefined).map(provider => provider.id)).toEqual(['blender'])
+  expect(paragraphs[1]).toMatch(new RegExp(`Run at most ${String(blenderWorkers)} Blender sessions? at once, one per helper plus yours until you close it\\.$`, 'u'))
   expect(paragraphs[2]).toMatch(/are not reasons\.$/u)
   const lines = providers.map(provider => `- ${provider.title} (${provider.id}_*): ${provider.description}`)
   expect(paragraphs[3]?.split('\n')).toEqual(['What each plugin adds:', ...lines])

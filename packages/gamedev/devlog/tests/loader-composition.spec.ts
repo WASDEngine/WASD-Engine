@@ -166,7 +166,7 @@ describe('devlog_add in a Loader-booted composition', () => {
     const clip = 'devlog/videos/2026-11-30-double-jump.mp4'
     const view = await ctx.devlog.project(work, signal)
     expect(view.entries).toEqual([{
-      date: '2026-11-30', title: 'Double jump', summary: 'The player can jump again in mid-air.', media: [{ path: clip, kind: 'video', exists: true }],
+      date: '2026-11-30', title: 'Double jump', occurrence: 1, summary: 'The player can jump again in mid-air.', media: [{ path: clip, kind: 'video', exists: true }],
     }])
     const started = await ctx.devlog.startEpisode(work, { entries: [{ date: '2026-11-30', title: 'Double jump', media: [clip] }], format: 'landscape', notes: '' }, signal)
     expect(started).toEqual({ folder: 'devlog/episodes/2026-11-30', number: 1, entries: [{ date: '2026-11-30', title: 'Double jump', media: [clip] }] })

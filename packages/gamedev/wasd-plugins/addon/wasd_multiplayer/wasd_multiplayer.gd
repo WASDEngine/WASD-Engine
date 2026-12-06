@@ -612,8 +612,9 @@ func stats() -> Dictionary:
 ## first. It plays the other players' voices, opens the microphone, and stays on across lobbies and servers until
 ## disable_voice(). Resolves to {"ok": true, "talk": bool}, where "talk" is false, with "error" and "message", when
 ## this player can only listen, as without a microphone or when the browser refused it. Fails with "voice_not_set_up"
-## in a game whose configuration names no voice mode, "server_build" in a dedicated server, and "voice_unavailable" or
-## "unsupported_browser" where this build can't play voice.
+## in a game whose configuration names no voice mode, "server_build" in a dedicated server, "voice_unavailable" or
+## "unsupported_browser" where this build can't play voice, and "cancelled", with voice left off, when disable_voice()
+## came before voice started, as while the browser asks about the microphone.
 func enable_voice() -> Dictionary:
 	if is_server():
 		return _failure("server_build", "A game server has no voice chat.")
@@ -676,8 +677,9 @@ func voice_party(peer_id: int) -> String:
 
 
 ## The Node2D or Node3D a player's voice comes from in proximity mode, usually their character; null forgets it. Call
-## it on every game, peer 1's included, as each player's node spawns. Players without one hear each other at full
-## volume, as in a lobby screen.
+## it on every game, peer 1's included, as each player's node spawns. Players without one, as in a lobby screen, hear
+## only each other, at full volume; a player whose node was freed or is out of the scene tree, as a character that
+## died, is one of them.
 func set_voice_emitter(peer_id: int, node: Node) -> void:
 	_voice.set_emitter(peer_id, node)
 
@@ -1848,6 +1850,7 @@ func _print_test_stats() -> void:
 		"rss_bytes": OS.get_static_memory_usage(),
 		"seconds": Time.get_unix_time_from_system() - _started_at,
 		"voice_heard": _voice.test_heard(),
+		"voice_gain": _voice.test_gain(),
 	}))
 
 

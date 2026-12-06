@@ -8,7 +8,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { AppMcpConfig, registerAppMcpPlugin } from '@deepseek-ai/dsh-app-mcp'
+import { AGENT_IMAGE_MAX_EDGE, AppMcpConfig, registerAppMcpPlugin } from '@deepseek-ai/dsh-app-mcp'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import type {} from '@deepseek-ai/dsh-mcp-manager'
 import { BPY_VERSION_PATTERN, PYTHON_VERSION_PATTERN } from './environment.ts'
@@ -69,6 +69,13 @@ export interface Config extends AppMcpConfig {
   keptScriptResults: number
   /** Most bytes of output that a `run_script` run keeps in its `output.log`; later output is left out. */
   scriptLogBytes: number
+  /**
+   * Edge in pixels of each view of the preview that `execute_python` renders after its code. Each image stays in the
+   * agent's context, so the default is small enough for a preview with many calls, and `render_preview` takes a closer look.
+   */
+  executePreviewEdge: number
+  /** Longest edge in pixels of the image of that preview, to which a preview of several views is scaled down. */
+  executePreviewMaxEdge: number
 }
 
 /** Validates the configuration when the plugin loads. */
@@ -86,6 +93,8 @@ export const Config: z<Partial<Config>, Config> = z.object({
   scriptCores: z.natural().default(2),
   keptScriptResults: z.natural().min(1).max(1000).default(20),
   scriptLogBytes: z.natural().min(1).default(16 * 1024 ** 2),
+  executePreviewEdge: z.natural().min(64).max(AGENT_IMAGE_MAX_EDGE).default(512),
+  executePreviewMaxEdge: z.natural().min(64).max(AGENT_IMAGE_MAX_EDGE).default(768),
   // Schemastery erases object field types on dict; the shared Config declares their output types.
   ...AppMcpConfig.dict as { [Key in keyof AppMcpConfig]: z<unknown, AppMcpConfig[Key]> },
 })
@@ -104,13 +113,15 @@ export function apply(ctx: Context, config: Config): void {
     paths: ['uvPath', 'blenderPath', 'addonStore'],
     options: [
       'backend', 'bpyVersion', 'pythonVersion', 'uvPath', 'blenderPath', 'startupTimeoutMs', 'addonStore',
-      'maxScripts', 'scriptMemoryBytes', 'scriptCores', 'keptScriptResults', 'scriptLogBytes',
+      'maxScripts', 'scriptMemoryBytes', 'scriptCores', 'keptScriptResults', 'scriptLogBytes', 'executePreviewEdge',
+      'executePreviewMaxEdge',
     ],
     gameMcp: {
       id: 'blender',
       title: 'Blender',
       description: BLENDER_GAME_MCP_DESCRIPTION,
       instructions: BLENDER_INSTRUCTIONS,
+      limitHelpers: true,
     },
   })
 }

@@ -1,5 +1,5 @@
 ---
-description: "WASD Engine 插件，即 WASD Engine 自带且始终开启的功能：每个会话和 WASD Engine 的 MCP 服务器都提供 wasd_export_web、wasd_export_desktop、wasd_export_mobile、wasd_record_preview 与 wasd_release_game 工具，用于把 Godot 游戏导出为网页版、Windows 版、macOS 版、Android 版和 iOS 版，录制其预览 GIF 与静态图，并把它们的 Windows 版和 macOS 版构建作为带分享链接的编号版本发布到 WASD Engine 网站，可公开在探索页上或设为私密，并可附带网页版构建；多人联机工具，借助 WASD Multiplayer 插件让游戏免费由玩家主持上线，或使用由用户在网站上确认的专用服务器上线；桌面应用中智能体的 browser_* 工具，在右侧边栏的浏览器标签页中操作；wasdPlugins Remote；会话标题栏、新会话页面与项目视图中的“导出 / 分享”按钮，它在项目视图中为其他智能体生成提示词；会话标题栏中的“多人联机”按钮；侧边栏顶部的“游玩”与“创作”切换及“游玩”页面，即应用内的 WASD Engine 网站游戏，以及桌面应用中安装、更新并启动其桌面版构建的游戏库；输入框推理等级选择器旁的首次构建提示；以及不在对话中显示新游戏指引的 Chat Definition。"
+description: "WASD Engine 插件，即 WASD Engine 自带且始终开启的功能：每个会话和 WASD Engine 的 MCP 服务器都提供 wasd_export_web、wasd_export_desktop、wasd_export_mobile、wasd_record_preview 与 wasd_release_game 工具，用于把 Godot 游戏导出为网页版、Windows 版、macOS 版、Android 版和 iOS 版，录制其预览 GIF 与静态图，并把它们的 Windows 版和 macOS 版构建作为带分享链接的编号版本发布到 WASD Engine 网站，可公开在探索页上或设为私密，并可附带网页版构建；多人联机工具，借助 WASD Multiplayer 插件让游戏免费由玩家主持上线，或使用由用户在网站上确认的专用服务器上线；桌面应用中智能体的 browser_* 工具，在右侧边栏的浏览器标签页中操作；wasdPlugins Remote；会话标题栏、新会话页面与项目视图中的“导出 / 分享”按钮，它在项目视图中为其他智能体生成提示词；会话标题栏中的“多人联机”按钮；游戏首次可玩及每次较大改动后，会话的智能体在回答下方提供的分享卡片；侧边栏顶部的“游玩”与“创作”切换及“游玩”页面，即应用内的 WASD Engine 网站游戏，以及桌面应用中安装、更新并启动其桌面版构建的游戏库；输入框推理等级选择器旁的首次构建提示；以及不在对话中显示新游戏指引的 Chat Definition。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-WASD Engine 插件把 Godot 游戏导出为网页版、桌面版和移动端版本，把它们的 Windows 版和 macOS 版构建作为带预览的编号版本发布到 WASD Engine 网站（可附带网页版构建，可公开，也可只通过私密链接访问），并让游戏上线：免费由玩家主持，或使用付费的专用服务器。会话的智能体与连接的智能体共享这些工具。“导出 / 分享”与“多人联机”请会话的智能体处理；对于其他智能体，“导出 / 分享”会生成提示词。“游玩”切换展示已发布的游戏，应用会安装并启动它们。桌面应用中的智能体在浏览器标签页中浏览网页，新游戏会显示一条建议使用 Max 推理等级的提示。
+WASD Engine 插件把 Godot 游戏导出为网页版、桌面版和移动端版本，把它们的 Windows 版和 macOS 版构建作为带预览的编号版本发布到 WASD Engine 网站（可附带网页版构建，可公开，也可只通过私密链接访问），并让游戏上线：免费由玩家主持，或使用付费的专用服务器。会话的智能体与连接的智能体共享这些工具。“导出 / 分享”“多人联机”以及智能体在游戏可玩后提供的分享卡片都请会话的智能体处理；对于其他智能体，“导出 / 分享”会生成提示词。“游玩”切换展示已发布的游戏，应用会安装并启动它们。桌面应用中的智能体在浏览器标签页中浏览网页，新游戏会显示一条建议使用 Max 推理等级的提示。
 
 ## 目录
 
@@ -34,13 +34,17 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
   name: '@deepseek-ai/dsh-wasd-plugins'
   config:
     browser: !!js "ctx.get('profileContext')?.name === 'desktop'"
+    library: !!js "ctx.get('profileContext')?.name === 'desktop'"
     dataRoot: !!js dshHomePath('wasd-plugins')
+    exploreUrl: !!js >-
+      new URL('/explore', ctx.get('launchEnvironment')?.getFrom('WASDENGINE_ORIGIN', ['process', 'user-env'])?.value || 'https://wasdengine.com').href
 ```
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `dataRoot` | 必填 | 发布文件夹记录（`release-folders/`）所在的绝对路径文件夹，记录这台电脑上哪些项目文件夹发布过每个游戏；相对路径会使插件加载失败 |
 | `explorePath` | `/explore` | WASD Engine 网站上“探索”页面的路径；“游玩”页面从这里开始 |
+| `exploreUrl` | `https://wasdengine.com/explore` | 智能体提议发布时其说明所链接的“探索”页面地址：`share` 段落以及 MCP 提供者的描述与指南（[分享卡片](#share-card)）；覆盖层使用 `WASDENGINE_ORIGIN` 所设来源的页面 |
 | `browser` | `false` | 为会话的智能体提供 `browser_*` 工具；覆盖层在桌面配置中开启它，该配置挂载窗口能够操作的浏览器标签页 |
 | `library` | `false` | 保留游戏库，它从网站安装游戏并启动它们（[“游玩”页面与游戏库](#play-page)）；覆盖层在桌面配置中开启它，在其他地方游戏库保持为空并拒绝安装 |
 | `browserTimeoutMs` | `60000` | 每次 `browser_*` 调用的协作式超时预算 |
@@ -68,17 +72,17 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | `builtinModelProviders` | `['deepseek-account', 'deepseek-official']` | 其模型属于 WASD Engine 内置 AI 的模型提供者；游戏的制作信息把这些模型记为内置 AI，而不按模型名称记录 |
 | `serversPath` | `/account/servers` | 网站上列出账户专用服务器的页面路径；“多人联机”对话框链接到该页面 |
 | `linkClaimTimeoutMs` | `5000` | 多人联机工具要打开的确认页面等待窗口接手的时长 |
-| `voiceExtensionsArchiveUrl`, `voiceExtensionsSha256` | `wasd-native-1.0.0` 发布的归档及其 SHA-256 | `wasd_multiplayer_setup` 放入有语音聊天的游戏中的原生扩展归档，即 [`wasdengine/voice-extensions/`](../../../wasdengine/voice-extensions/BUILD.md) 的 `wasd-native-<version>.zip`，及其 SHA-256；设置只下载一次，存入 `<dataRoot>/native-extensions/<sha256>/`，并拒绝其他摘要。两者都为空且没有 `voiceExtensionsPath` 时，桌面构建没有语音聊天 |
+| `voiceExtensionsArchiveUrl`, `voiceExtensionsSha256` | `wasd-native-1.0.0` 发布的归档及其 SHA-256 | `wasd_multiplayer_setup` 放入玩家主持的游戏和有语音聊天的游戏中、`wasd_export_desktop` 与 `wasd_release_game` 为缺少它的此类游戏项目补上的原生扩展归档，即 [`wasdengine/voice-extensions/`](../../../wasdengine/voice-extensions/BUILD.md) 的 `wasd-native-<version>.zip`，及其 SHA-256；归档只下载一次，存入 `<dataRoot>/native-extensions/<sha256>/`，其他摘要的归档会被拒绝。两者都为空且没有 `voiceExtensionsPath` 时，桌面构建既没有玩家主持的联机游玩，也没有语音聊天 |
 | `voiceExtensionsPath` | `""` | 存放 `package.py` 写出的 `addons/wasd_native/` 的文件夹，例如本地构建，优先于归档 |
 
-插件管理器把本包列入 `WASD_ENGINE_PLUGINS`，[`@deepseek-ai/dsh-official-bundles`](../../util/official-bundles/README.zh.md) 将其加入 `PROTECTED_PLUGINS`，因此插件页面、插件管理工具和 `pluginManager` Remote 都拒绝关闭这一行。只有当 [`@deepseek-ai/dsh-godot`](../godot/README.zh.md) 的 `godot` 服务存在时，导出、预览、发布与多人联机工具才会注册，因此关闭 Godot 的配置仍保留浏览器工具、“导出 / 分享”按钮和“游玩”页面；发布和服务器还需要 `deepseekAccount` 服务提供网站来源与已登录的令牌，会话中的购买通过 [`@deepseek-ai/dsh-user-approval`](../../interaction/user-approval/README.zh.md) 的 `approval` 服务征求同意。
+插件管理器把本包列入 `WASD_ENGINE_PLUGINS`，[`@deepseek-ai/dsh-official-bundles`](../../util/official-bundles/README.zh.md) 将其加入 `PROTECTED_PLUGINS`，因此插件页面、插件管理工具和 `pluginManager` Remote 都拒绝关闭这一行。只有当 [`@deepseek-ai/dsh-godot`](../godot/README.zh.md) 的 `godot` 服务存在时，导出、预览、发布与多人联机工具才会注册，`share` 段落与分享卡片的类型也是如此，它们还要等待 [`@deepseek-ai/dsh-action-cards`](../../interaction/action-cards/README.zh.md) 的 `actionCards` 服务，因此关闭 Godot 的配置仍保留浏览器工具、“导出 / 分享”按钮和“游玩”页面；发布和服务器还需要 `deepseekAccount` 服务提供网站来源与已登录的令牌，会话中的购买通过 [`@deepseek-ai/dsh-user-approval`](../../interaction/user-approval/README.zh.md) 的 `approval` 服务征求同意。
 
 ### 工具
 
 | 工具 | 作用 |
 |---|---|
 | `wasd_export_web` | 通过 `ctx.godot.exportWeb()` 把 Godot 项目导出到其 `.wasdengine/web/` 文件夹：一个单线程构建，包含 `index.html`、引擎和数据包，任何静态网页服务器都能提供服务。第一次导出会下载 Godot 的 Web 模板，约 10 MB。随后，除非 `check` 为 `false`，`ctx.godot.checkWeb()` 会在桌面应用的浏览器中打开构建，把页面截图保存为 `.wasdengine/web-check.jpg`，结果会报告这次 [Web 检查](../godot/README.zh.md#web-check)。`zip` 为 `true` 时，它还会把构建打包成一个以游戏命名、根目录为 `index.html` 的 ZIP 文件，放在 `.wasdengine/web-zip/` 中并替换该文件夹中之前的归档：这正是 itch.io 等游戏网站接受的 HTML5 游戏文件。对于设置了多人联机的项目（`res://wasd_multiplayer.cfg`），结果的 `zip.multiplayer` 为 `true`，其说明会指出 ZIP 文件中的副本无法联机游玩，因为 WASD Multiplayer 只在 WASD Engine 网站和它的游戏库中提供联机 |
-| `wasd_export_desktop` | 通过 `ctx.godot.exportDesktop()` 依次为 `platforms` 指定的平台（默认 `windows` 和 `macos`）导出 Godot 项目，写入 `.wasdengine/desktop/<platform>/`：每个平台一个以游戏命名的 ZIP 文件，内含一个包含整个游戏、适用于 64 位 Windows 的 `.exe`，或适用于 Intel 与 Apple 芯片 Mac、经过临时签名的游戏应用。两者都以全屏打开，除非项目设置了 `display/window/size/mode`，或让窗口无边框、透明或置顶（[Godot 的桌面版导出](../godot/README.zh.md#desktop-export)）。每个平台第一次导出会下载对应的 Godot 模板，Windows 约 38 MB，macOS 约 123 MB |
+| `wasd_export_desktop` | 通过 `ctx.godot.exportDesktop()` 依次为 `platforms` 指定的平台（默认 `windows` 和 `macos`）导出 Godot 项目，写入 `.wasdengine/desktop/<platform>/`：每个平台一个以游戏命名的 ZIP 文件，内含一个包含整个游戏、适用于 64 位 Windows 的 `.exe`，或适用于 Intel 与 Apple 芯片 Mac、经过临时签名的游戏应用。两者都以全屏打开，除非项目设置了 `display/window/size/mode`，或让窗口无边框、透明或置顶（[Godot 的桌面版导出](../godot/README.zh.md#desktop-export)）。每个平台第一次导出会下载对应的 Godot 模板，Windows 约 38 MB，macOS 约 123 MB。玩家主持的游戏或有语音聊天的游戏，如果项目缺少其桌面构建所需的原生扩展（见下文的 `wasd_multiplayer_setup`），会在导出之前补上，结果的说明会讲明这一点，或说明构建为何没有它们 |
 | `wasd_export_mobile` | 通过 `ctx.godot.exportMobile()` 依次为 `platforms` 指定的平台（默认 `android` 和 `ios`）导出 Godot 项目，写入 `.wasdengine/mobile/<platform>/`：Android 为一个以游戏命名、适用于 64 位 ARM 手机和平板的 APK 文件，用这台电脑的 Android 密钥签名，该密钥由第一次 Android 导出创建；iOS 为一个适用于 iPhone 和 iPad 的 Xcode 项目及其构建所需的文件，按 `apple_team_id` 签名，否则使用这台 Mac 唯一的 Apple 开发者团队，否则不设团队，由 Xcode 询问。Android 导出需要电脑上有 JDK 与 Android SDK，Android Studio 会安装它们。某个平台失败时，结果会报告它，另一个平台照常构建；只有所有平台都失败时调用才失败，例如 `apple_team_id` 不是 10 位大写字母和数字时，`exportMobile` 会在两个平台开始前都拒绝它，此时每个不同的原因只说一次。每个平台第一次导出会下载对应的 Godot 模板，Android 约 99 MB，iOS 约 189 MB |
 | `wasd_record_preview` | 通过 `ctx.godot.record()` 录制游戏的预览：录制运行中的游戏 `seconds` 秒（默认 `previewSeconds`，最多 `previewMaxSeconds`），同时从开头播放 `events`（格式与 `godot_input` 相同），保存为 `.wasdengine/preview/preview.webp`（探索页和游戏页面播放的动画）、`preview.gif`（分享链接的链接预览显示的 GIF），以及一张在 `still_at`（默认取中间）截取的静态图，即 `preview.png` 或 `preview.jpg` 中较小的一个。没有运行中的游戏时，它会启动游戏，并在 `previewStartSeconds` 秒后开始录制。结果会把静态图展示给模型，便于智能体重新录制 |
 | `wasd_release_game` | 把项目导出为 Windows 版和 macOS 版，把这两个构建连同游戏的预览上传到网站的游戏 API，作为该游戏的下一个版本（1、2、3……），并返回分享链接。在一个网站上的第一次发布会创建游戏，标题取自 `project.godot`，除非 `title` 另有指定；`description` 最多 2,000 个字符，在游戏页面和探索页上说明这是一款什么游戏，游戏会一直保留它，直到某次发布传入新的描述；`notes` 最多 1,000 个字符，显示在游戏页面上；`preview_image`（PNG、JPEG 或 WebP 文件）和 `preview_gif`（GIF 文件）会替代录制的静态图和 GIF；`new_game` 为 `true` 时改为发布一个新游戏的第 1 版，为 `false` 时为与其他文件夹共用游戏的文件夹确认项目的游戏；从这个版本起，`visibility` 为 `public` 时游戏列在网站的探索页上，为 `private` 时不出现在探索页上、只能通过链接访问，不传时保持游戏原有的可见性（新游戏为公开）；`web` 为 `true` 时还会导出网页版构建、检查它并随版本上传，于是游戏页面也会在浏览器中运行该版本，描述把它留给要求在浏览器中游玩的用户；此时 `check` 为 `false` 会不做 Web 检查就发布，描述把它留给已经得知检查结果、仍要求按原样发布构建的用户。结果给出游戏是否公开、该版本是否有网页版构建、分享链接、该版本的链接、每个下载链接及其在网站恶意软件扫描中的状态、游戏页面所列的制作信息、游戏是否仍缺少描述，以及所发布网页版构建的 Web 检查 |
@@ -89,7 +93,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 项目在 `.wasdengine/game.json` 中按网站记住每个账户的游戏，因此同一文件夹之后的发布会为同一个游戏添加版本。网站一创建游戏，发布就在上传之前写入该文件，因此上传失败的发布（例如网站因体积过大而拒绝的发布），或调用在网站仍在存储构建时就已结束的发布，都会让项目保持关联，下一次发布会为该游戏添加版本，而不会再创建一个游戏。登录同一网站的每个账户各有自己的游戏：网站只为已登录账户自己的游戏作答，因此发布会加入网站作答的第一个已关联游戏，并先尝试该账户自己的游戏。该文件用 `accountKey()`（账户 ID 的指纹）标明每个游戏所属的账户，还在 `games` 下保留该网站最近一次发布的游戏，供支持按账户关联之前的版本读取。当网站上已没有该账户的游戏时，发布会创建新游戏。`title` 会重命名已有的游戏，`new_game: true` 会发布一个新游戏的第 1 版，此后该文件夹都发布到这个新游戏。网站为版本连续编号，单人游戏的每个更早的版本都仍可游玩；联机版本只在它是最新版本时可以游玩，因为大厅和服务器只接受最新版本。发布会在上传的 `multiplayer` 查询参数中给出项目的多人联机模式，网站据此区分两者；并在它旁边的 `multiplayer_addon` 中给出导出时项目的 WASD Multiplayer 插件在其 `plugin.cfg` 中写明的版本（仅当它是不超过 16 个字符的 `major.minor.patch` 版本时），网站据此得知自己的哪些主机名能让该版本的玩家登录；还会在 `voice` 中给出项目的语音聊天模式（如果有），网站据此让该版本的游戏框架可以请求麦克风。每次修改都整体替换该文件，因此中途停止的写入会留下之前的关联。
 
-设置了多人联机的项目还会把发布所用的网站来源在每次导出之前写入 `res://wasd_multiplayer.cfg`，把游戏 id 在项目已关联时于导出之前写入、在首次发布时于发布之后写入，因此即使没有地址指明，它的构建也知道自己的游戏和网站；`dedicated` 项目首次发布时会在导出之前先创建游戏，使两种构建都写有它的 id，发布随后会存储游戏的服务器构建，详见[多人联机](#multiplayer)。导出之前，如果项目的 WASD Multiplayer 插件比本包附带的旧，项目会换用本包附带的插件，除非游戏改动过插件自身的代码：副本中 `examples/` 之外的每一项（Markdown 文件除外）都必须是 WASD Engine 发布过的文件，以 [`src/multiplayer-addon-files.ts`](src/multiplayer-addon-files.ts) 的记录为准，CRLF 换行按 LF 计，且不能是链接；如果项目的 `addons/` 或 `addons/wasd_multiplayer/` 是指向项目之外的链接（例如指向多个项目共用的副本），项目会原样保留该副本：发布只像构建那样读取该副本的 `plugin.cfg`，以便对较旧的副本给出说明，而对与本包附带的插件同样新的副本不作说明。更新会保留游戏改动、新增或删除的示例文件，游戏改动或新增的 Markdown 文件（由该文件中的 `SHIPPED_ADDON_DOCS` 与 WASD Engine 发布过的版本区分），代替这两类文件的链接，以及 Godot 放在插件文件旁的文件（`.uid`、`.import`），因此更新不会替换游戏改动过的任何文件，也不会经由链接写入。结果的说明会讲明发生了什么：更新前后的版本；对于游戏改动过的副本，列出改动的文件，并说明智能体应先询问用户，再调用 `wasd_multiplayer_setup`；或者，对于这类链接背后较旧的副本，说明它指向哪里，并说明智能体应询问用户是否把它改为项目自己的文件夹；更新之后失败的发布会在失败信息中说明这次更新，因为下一次发布会发现插件已是最新。
+设置了多人联机的项目还会把发布所用的网站来源在每次导出之前写入 `res://wasd_multiplayer.cfg`，把游戏 id 在项目已关联时于导出之前写入、在首次发布时于发布之后写入，因此即使没有地址指明，它的构建也知道自己的游戏和网站；`dedicated` 项目首次发布时会在导出之前先创建游戏，使两种构建都写有它的 id，发布随后会存储游戏的服务器构建，详见[多人联机](#multiplayer)。导出之前，如果项目的 WASD Multiplayer 插件比本包附带的旧，项目会换用本包附带的插件，除非游戏改动过插件自身的代码：副本中 `examples/` 之外的每一项（Markdown 文件除外）都必须是 WASD Engine 发布过的文件，以 [`src/multiplayer-addon-files.ts`](src/multiplayer-addon-files.ts) 的记录为准，CRLF 换行按 LF 计，且不能是链接；如果项目的 `addons/` 或 `addons/wasd_multiplayer/` 是指向项目之外的链接（例如指向多个项目共用的副本），项目会原样保留该副本：发布只像构建那样读取该副本的 `plugin.cfg`，以便对较旧的副本给出说明，而对与本包附带的插件同样新的副本不作说明。更新会保留游戏改动、新增或删除的示例文件，游戏改动或新增的 Markdown 文件（由该文件中的 `SHIPPED_ADDON_DOCS` 与 WASD Engine 发布过的版本区分），代替这两类文件的链接，以及 Godot 放在插件文件旁的文件（`.uid`、`.import`），因此更新不会替换游戏改动过的任何文件，也不会经由链接写入。结果的说明会讲明发生了什么：更新前后的版本；对于游戏改动过的副本，列出改动的文件，并说明智能体应先询问用户，再调用 `wasd_multiplayer_setup`；或者，对于这类链接背后较旧的副本，说明它指向哪里，并说明智能体应询问用户是否把它改为项目自己的文件夹；更新之后失败的发布会在失败信息中说明这次更新，因为下一次发布会发现插件已是最新。导出之前，缺少桌面构建所需原生扩展的玩家主持项目或有语音聊天的项目会补上它们（与 `wasd_export_desktop` 相同），结果的说明会讲明这一点；无法补上时，不含网页版构建的玩家主持游戏发布不会发布任何内容，因为没有玩家能在线游玩该版本，其他发布则会说明其桌面构建没有这些扩展。
 
 复制的项目文件夹会带上原文件夹的 `game.json`。`<dataRoot>/release-folders/` 按真实路径和文件系统 ID 记录这台电脑上哪些文件夹发布过每个游戏；重命名或在同一卷内移动都会保留文件系统 ID。如果一个文件夹从未发布过它所关联的游戏，而另一个已记录的文件夹仍然存在并关联到该游戏，发布会在导出之前失败，并给出一条说明另一个文件夹、请智能体询问用户的消息；随后 `new_game: false` 会把版本加入该游戏并记录这个文件夹，`new_game: true` 会创建新游戏。已记录的文件夹都已不存在或关联到其他游戏时（例如移动之后），文件夹发布时不会询问；游戏在这台电脑上的第一次发布也不会询问。
 
@@ -107,7 +111,7 @@ Godot 游戏可以通过两种方式之一上线，两种方式中玩家都需�
 | 工具 | 作用 |
 |---|---|
 | `wasd_multiplayer_guide` | 用实时的规格和价格比较两种方式，并根据 `genre`、`players`、`persistent_world` 和 `competitive` 推荐其中一种，还以 `voice_modes` 列出三种语音聊天模式 `lobby`、`party` 和 `proximity`，供用户选择；未登录时也能读取规格 |
-| `wasd_multiplayer_setup` | 把 WASD Multiplayer 插件从本包的 [`addon/wasd_multiplayer/`](addon/wasd_multiplayer/README.zh.md) 复制到 `res://addons/wasd_multiplayer/`，替换插件自身的文件以及代替它们的链接，替换前先把游戏改动过的文件复制、把这类链接移动到新的备份文件夹 `.wasdengine/backups/wasd_multiplayer/<time>/`（目标为相对路径的链接会改为绝对路径，使其仍指向游戏的文件；结果在 `addon_backup_files` 中按它们在项目中的路径给出其中的文件），并保留游戏改动或删除的示例文件、游戏改动过的 Markdown 文件以及游戏新增的文件；把它的 `WasdMultiplayer` 自动加载项和编辑器插件加入 `project.godot` 并保留其余每一行；再把用户选择的 `mode`、`max_players`（玩家主持默认 8，专用服务器默认 32）、网站来源和已关联的游戏写入 `res://wasd_multiplayer.cfg`，并保留其中的其他键、段和注释。带有 `voice`（`lobby`、`party`、`proximity` 或 `none`）和 `voice_party_radio` 时，它还会把游戏的语音聊天写成 `voice` 和 `voice_party_radio`，并在选择语音模式时打开 `project.godot` 中的 `audio/driver/enable_input`，桌面版本通过它读取麦克风，再用原生扩展（见上文的 `voiceExtensions*`；[`src/native-extensions.ts`](src/native-extensions.ts)）TwoVoip 和 webrtc-native 替换 `addons/wasd_native/`，桌面版本加载它们来实现语音聊天和玩家主机大厅，项目有 `.godot/extension_list.cfg` 时还会在其中列出这两个扩展；没有扩展可给或下载失败时，`desktop_extensions` 为 `unavailable`，并有一条下一步说明原因；不带它们时，文件中的语音键保持原样，`none` 也会保留音频输入设置，因为游戏可能还有别的用途。备份会先得到所有副本和链接，之后才有条目离开插件文件夹。在改动插件文件夹或 `project.godot` 之前，设置会以 `MultiplayerSetupError`（一种 `HarnessError`，工具结果会保留其代码）拒绝：若 `addons/` 或 `addons/wasd_multiplayer/` 是指向项目之外的链接（此时设置既不读取也不写入它）或指向不存在的文件夹，或者有链接把备份文件夹引到项目之外，代码为 `WASD_MULTIPLAYER_OUTSIDE_PROJECT`；若系统拒绝创建备份中的链接（Windows 在未开启开发者模式时就会如此），代码为 `WASD_MULTIPLAYER_LINK_REFUSED` |
+| `wasd_multiplayer_setup` | 把 WASD Multiplayer 插件从本包的 [`addon/wasd_multiplayer/`](addon/wasd_multiplayer/README.zh.md) 复制到 `res://addons/wasd_multiplayer/`，替换插件自身的文件以及代替它们的链接，替换前先把游戏改动过的文件复制、把这类链接移动到新的备份文件夹 `.wasdengine/backups/wasd_multiplayer/<time>/`（目标为相对路径的链接会改为绝对路径，使其仍指向游戏的文件；结果在 `addon_backup_files` 中按它们在项目中的路径给出其中的文件），并保留游戏改动或删除的示例文件、游戏改动过的 Markdown 文件以及游戏新增的文件；把它的 `WasdMultiplayer` 自动加载项和编辑器插件加入 `project.godot` 并保留其余每一行；再把用户选择的 `mode`、`max_players`（玩家主持默认 8，专用服务器默认 32）、网站来源和已关联的游戏写入 `res://wasd_multiplayer.cfg`，并保留其中的其他键、段和注释。带有 `voice`（`lobby`、`party`、`proximity` 或 `none`）和 `voice_party_radio` 时，它还会把游戏的语音聊天写成 `voice` 和 `voice_party_radio`，并在选择语音模式时打开 `project.godot` 中的 `audio/driver/enable_input`，桌面版本通过它读取麦克风；不带它们时，文件中的语音键保持原样，`none` 也会保留音频输入设置，因为游戏可能还有别的用途。对于 `player_hosted` 或语音模式，它会用原生扩展（见上文的 `voiceExtensions*`；[`src/native-extensions.ts`](src/native-extensions.ts)）webrtc-native 和 TwoVoip 替换 `addons/wasd_native/`，桌面版本加载它们来实现玩家主持的联机游玩和语音聊天，项目有 `.godot/extension_list.cfg` 时还会在其中列出这两个扩展；项目原有的副本会先移到一旁，新副本无法放到原位时再移回，系统暂时拒绝的移动会重试。没有扩展可给或下载失败时，`desktop_extensions` 为 `unavailable`，并有一条下一步说明原因。备份会先得到所有副本和链接，之后才有条目离开插件文件夹。在改动插件文件夹或 `project.godot` 之前，设置会以 `MultiplayerSetupError`（一种 `HarnessError`，工具结果会保留其代码）拒绝：若 `addons/` 或 `addons/wasd_multiplayer/` 是指向项目之外的链接（此时设置既不读取也不写入它）或指向不存在的文件夹，或者有链接把备份文件夹引到项目之外，代码为 `WASD_MULTIPLAYER_OUTSIDE_PROJECT`；若系统拒绝创建备份中的链接（Windows 在未开启开发者模式时就会如此），代码为 `WASD_MULTIPLAYER_LINK_REFUSED` |
 | `wasd_multiplayer_test` | 通过 `ctx.godot.runInstances()`，以插件的测试模式把主机（或专用服务器）和 1 到 3 个客户端作为项目的无窗口实例运行，经由回环网络通信，不使用 WASD Engine 的服务；专用服务器测试会像网站那样用随机密钥为每个客户端签发加入票据。在有语音聊天的游戏中，这些实例还会用模拟语音轮流说话（`WASD_TEST_VOICE`），因此流量中始终包含一名玩家说话的语音。它报告哪些客户端已连接，以及帧耗时、内存、处理器占用和每玩家小时的流量，把它们保存到 `.wasdengine/multiplayer-test.json`，并据此匹配规格 |
 | `wasd_lobby_stats` | 已发布游戏当前开放的大厅、其中的玩家，以及本月中继流量与合理使用上限的对比；超出上限后，该游戏的中继停用到下个月 |
 | `wasd_server_plans` | 各规格的价格、处理器、内存、带宽、存储和玩家人数，并与上一次测试相匹配，以及该账号的免费服务器 |
@@ -133,6 +137,13 @@ Godot 游戏可以通过两种方式之一上线，两种方式中玩家都需�
 用户搭配其他智能体制作游戏时，“导出 / 分享”也位于代替对话的[项目视图](../ui-game-mcp/README.zh.md#the-projects-view)中每个项目的标题下方，是以项目标题命名的带文字按钮。其对话框提供相同的选项，但最后一个按钮 **生成提示词** 不发送提示，而是显示给该智能体的提示词：固定规则根据所选项以窗口的语言写出相同的请求，前面加上一行，写明项目文件夹并请智能体把它作为 `project` 传给每个接受它的工具，引用的参数中 `project` 排在最前。**复制提示词** 复制它，窗口拒绝写入剪贴板时则选中它；**返回** 回到选项。
 
 当会话属于某个游戏项目，并且 Peer 可以向该会话发送提示并调用 `wasdPlugins/multiplayer` 时，“多人联机”按钮出现在会话标题栏中“导出 / 分享”旁边。它的对话框在设置之前展示两种方式及各自的费用；游戏采用玩家主持后说明这是免费的；对专用服务器游戏则列出其服务器及状态、玩家人数和本月带宽占比，并链接到网站的服务器页面。它的按钮以窗口的语言向会话发送一条提示，请智能体设置多人联机、测试多人联机，或展示服务器规格及其价格，因此用户在对话中做出选择并确认；对话框本身不做任何更改。
+
+<a id="share-card"></a>
+### 分享卡片
+
+游戏首次可玩时，以及之后每次较大改动后，会话的智能体都会在回答下方提议发布：[`share` 段落](#model-experience)要求它在回答末尾写一句邀请用户分享游戏并链接“探索”页面的话，再写一个 `share_game` 类型的 `action-card` 代码块，由 [`@deepseek-ai/dsh-action-cards`](../../interaction/action-cards/README.zh.md) 接纳，并由 [`@deepseek-ai/dsh-client-ui-action-cards`](../../client/ui-action-cards/README.zh.md) 显示在回答下方。卡片显示智能体写的标题和简介，以及“暂不需要”“私密链接”和“分享到探索页”。选择分享后，卡片向会话的智能体发送“导出 / 分享”对话框为项目的游戏以该可见性发送的同一条提示词，不带发布说明（由智能体自行撰写），也不含网页版构建；随后卡片通过该类型的 `share` 动作记录这次选择，只记录一次，并显示用户请求了什么。提示词未能发送时，卡片保留选项并显示原因；“暂不需要”记录卡片的忽略，并指向“导出 / 分享”。下一次请求的卡片状态会告诉智能体用户的选择、发布要等用户的那条消息（仍在工作的会话要等当前轮次结束后才会收到它），并要求它在游戏有较大改动之前不再提供分享卡片。卡片正文与“导出 / 分享”按钮同时存在；没有正文时，卡片只提供“暂不需要”。
+
+通过 WASD Engine 的 MCP 服务器连接的智能体不会看到卡片，而是得到同样的建议：`wasd` 提供者的描述（服务器概览会列出）和它的指南要求它们在游戏首次可玩及较大改动之后，把发布（私密链接或公开在探索页上）作为下一步建议，并且只在用户要求时才发布。
 
 <a id="play-page"></a>
 ### “游玩”页面与游戏库
@@ -240,7 +251,8 @@ LiveShare 把每个方法都保留给所有者，因为发布是以所有者的�
 | [`src/zip.ts`](src/zip.ts) | 上传与网页版构建 ZIP 文件所用的流式 ZIP 写入器 |
 | [`src/exports.ts`](src/exports.ts) | 移动端构建与网页版构建 ZIP 文件所在的文件夹，以及该 ZIP 文件的打包 |
 | [`src/library.ts`](src/library.ts)、[`src/library-process.ts`](src/library-process.ts) | 游戏库：安装、更新、启动和移除，以及解压构建和启动游戏的系统工具 |
-| [`src/client/`](src/client/) | “导出 / 分享”与“多人联机”按钮、“游玩”与“创作”切换、带游戏库和游戏链接的“游玩”页面、首次构建提示、新游戏指引的 Chat Definition、它们的文案、提示语和 Remote 挂载 |
+| [`src/share-card.ts`](src/share-card.ts)、[`src/client/ShareCard.tsx`](src/client/ShareCard.tsx) | `share` 提示段落、分享卡片的类型，以及窗口中的卡片正文 |
+| [`src/client/`](src/client/) | “导出 / 分享”与“多人联机”按钮、分享卡片正文、“游玩”与“创作”切换、带游戏库和游戏链接的“游玩”页面、首次构建提示、新游戏指引的 Chat Definition、它们的文案、提示语和 Remote 挂载 |
 
 Remote 的 `browserRequests` 流每次都给出尚未被接手的完整命令列表，因此重新连接的窗口能看到所有等待中的命令，同时给出已被接手、其调用仍在等待的命令 id；当两个列表都不再包含某条命令时，接手它的窗口会停止该命令。每个流都有自己的 `follower` id，窗口接手命令时会给出它；流结束时，Host 让通过该流接手的命令失败；流重新打开后，窗口通过新的 id 接手命令，接手被拒绝之后也是如此。窗口通过标签页的 `executeJavaScript`，在页面的主环境中按源代码文本运行每个页面脚本；页面文本把编号控件保存在一个按窗口随机命名的页面属性中。由于页面可以改变其脚本看到的内容，窗口会检查脚本返回的每个值。各脚本不共享代码，因此页面文本、字段填写和焦点检查都在各自的 JSON 参数中接收同一条保密字段规则 `SECRET_FIELDS`。[侧边栏浏览器](../../client/ui-sidebar-browser/README.zh.md)为标签页的 Electron `<webview>` 提供自动化接口；Web 的 iframe 载体没有该接口，因此 Web 窗口从不接手命令。
 
@@ -271,7 +283,7 @@ Remote 的 `browserRequests` 流每次都给出尚未被接手的完整命令列
 
 #### Token 影响
 
-五个声明合计约 11,500 个字符的 JSON，其中 5,400 个字符属于发布工具，1,700 个字符属于录制工具；连接的智能体的发布工具为 `model` 多出约 520 个字符，提供者的说明为 MCP 服务器的说明增加约 1,700 个字符。
+五个声明合计约 11,500 个字符的 JSON，其中 5,400 个字符属于发布工具，1,700 个字符属于录制工具；连接的智能体的发布工具为 `model` 多出约 520 个字符，提供者的说明为 MCP 服务器的说明增加约 1,900 个字符，服务器概览列出的提供者描述约 190 个字符。
 
 #### KV Cache 影响
 
@@ -389,6 +401,34 @@ Godot 插件加载期间，声明和段落都是静态的，因此保留在已�
 
 与任何用户消息一样，仅追加。
 
+### `share` 段落与分享卡片
+
+#### 模型可见内容
+
+有 Godot 插件和操作卡片服务时，会话的智能体会读到下面的 `share` 段落，其中写明配置的“探索”页面；段落在两部分之间给出一个示例代码块，即内容为 `{"action":"share_game","title":"Share Neon Drift","brief":"Get a link anyone can play: list the game on Explore, or keep it private.","details":{}}` 的 `action-card` 围栏代码块。卡片上的分享选择以用户消息的形式到达智能体，即对应可见性的“导出 / 分享”提示词；仍在工作的会话要等当前轮次结束后才会收到它。下一次请求的卡片状态会报告卡片的决定（带 `visibility` 的 `shared`，或 `dismissed`），可能早于那条消息，并附上这段指引：`Share cards: dismissed means not now; shared means the user chose to share the game with that visibility and asks for the release in a message of their own, which can arrive after this status. Release the game only for that message, and only once. Offer no share card again until the game has changed substantially.`
+
+##### 示例代码块之前的 `share` 段落
+
+```markdown
+# Sharing the game
+
+A release on WASD Engine gives the game a link anyone can play: a private link, which only the people the user sends it to can open, or a public game listed on WASD Engine's Explore page, https://wasdengine.com/explore. When the game first plays, and again after each substantial change, such as a new level, mode, or look, offer the user a release with a share card once the turn's work is done and the game runs. End your final answer with one short sentence that invites the user to share the game from the card below and links the Explore page, then with one fenced block whose language is `action-card` and whose content is one JSON object, such as:
+```
+
+##### 示例代码块之后的 `share` 段落
+
+```markdown
+Write the sentence, `title`, which names the game, and `brief`, one sentence on what sharing gives, in the user's language, and leave `details` empty. The user sees a card with Share on Explore, Private link, and Not now instead of the block, and a choice to share arrives as their next message. Once the user shares the game or chooses Not now, offer the card again only after another substantial change. Offer none in an answer that releases the game; helper agents offer none.
+```
+
+#### Token 影响
+
+该段落约 1,320 个字符；提供卡片的回答会加上卡片代码块，约 150 个字符；报告分享卡片决定的卡片状态会增加约 320 个字符的指引。
+
+#### KV Cache 影响
+
+只要 Godot 插件和操作卡片服务保持加载，该段落就是静态的，因此留在缓存前缀中；卡片代码块和卡片状态在对话中仅追加。
+
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
@@ -414,6 +454,7 @@ Godot 插件加载期间，声明和段落都是静态的，因此保留在已�
 - **只能截取显示在屏幕上的标签页** — 隐藏的浏览器标签页（例如用户没有在看的会话中智能体的标签页）无法截取，其页面也不再绘制帧，因此其中的游戏会暂停，直到该标签页再次显示；`browser_read` 仍能读取它。
 - **页面文本来自 DOM** — 页面文本不包含框架、画布绘图和图片中的文字，而且页面自己的脚本可以改变窗口脚本读到的内容；截图能显示文本遗漏的部分。
 - **共享浏览器存储** — 智能体的标签页使用该会话所属游戏项目的浏览器存储，因此在应用退出之前，它能看到用户在该项目的浏览器标签页中登录过的网站。
+- **分享卡片不受开关控制** — 设置中的“个性化推荐”开关会隐藏操作卡片技能提供的卡片，但分享卡片的说明是 `share` 段落，只要 Godot 插件和操作卡片服务保持加载就会存在；不想看到提议的用户可以选择“暂不需要”，智能体只会在下一次较大改动后再次提供卡片。
 - **首次构建提示按浏览器记录** — “暂不”保存在当前浏览器的 localStorage 中，因此在其他浏览器中或清除网站数据后，仍为空的游戏项目会再次显示提示。
 - **插件版本以记录为准** — 发布只依据项目插件的 `plugin.cfg` 版本和 `src/multiplayer-addon-files.ts` 中的文件摘要来更新它，因此 WASD Engine 的某次发布所附带的插件会永久记录在该版本下，此后插件文件的任何改动都要使用新版本；在已发布的文件记录到其版本之下、插件的 Markdown 文件记录到 `SHIPPED_ADDON_DOCS`（修改它们只需添加摘要，无需新版本）之前，`tests/multiplayer-addon-files.spec.ts` 会失败。游戏改动过自身代码的副本会停留在原版本，直到有人合并这些改动或再次运行设置；设置会把它所替换文件的游戏版本保留在备份文件夹中，直到有人删除。
 - **Windows 上的相对链接** — 对于目标为相对路径的游戏链接，设置会在备份中新建一个链接来保留它，而 Windows 只允许在开发者模式下或由管理员创建链接；没有这项权限时，设置会拒绝执行，不作任何改动。

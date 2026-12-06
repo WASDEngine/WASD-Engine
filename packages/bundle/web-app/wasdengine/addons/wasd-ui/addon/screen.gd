@@ -59,17 +59,19 @@ func choose(id: String) -> void:
 			panel.tree_exited.connect(_show_content, CONNECT_ONE_SHOT)
 		return
 	var heard := not chosen.get_connections().is_empty()
+	# The game's tree, also once the screen has closed and left it.
+	var tree := kit.get_tree()
 	if not options.get("keep", false):
 		_done = true
 		if _did_pause:
-			get_tree().paused = _paused_before
+			tree.paused = _paused_before
 			_did_pause = false
 		kit.close(self)
 	chosen.emit(id)
 	if id == "quit" or id == "exit":
-		get_tree().quit()
+		tree.quit()
 	elif (id == "restart" or id == "retry") and not heard:
-		get_tree().reload_current_scene()
+		tree.reload_current_scene()
 
 
 func _show_content() -> void:

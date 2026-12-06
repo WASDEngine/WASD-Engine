@@ -290,7 +290,7 @@ WASD Engine's headless SuperCollider is not installed for darwin-x64. The WASD E
 
 - **不会发出声音** — 工具在没有音频设备的情况下运行，并拒绝启动实时服务器，因此 agent 和用户都无法通过工具听到声音；用户在游戏中或其他地方收听渲染出的文件。
 - **连接的 agent 除非指明会话，否则共享一个解释器** — 通过 WASD Engine 的 MCP 服务器连接、调用时未传入 `session` 的 agent 共用其变量与 SynthDef，一次耗时的渲染会推迟其他 agent 的调用。
-- **空闲的 Session 会丢失解释器状态** — Session 的解释器在 `workerIdleTimeoutMs` 内没有调用时停止，或在另一个 Session 需要占用 `maxWorkers` 中的位置时停止。
+- **空闲的 Session 会丢失解释器状态** — Session 的解释器在 `workerIdleTimeoutMs` 内没有调用时停止，或在另一个 Session 启动时发现电脑内存不足而停止。
 - **重启会丢失解释器状态** — 崩溃、`requestTimeoutMs` 或 `timeout_seconds` 到期、取消正在运行的调用，或调用 `0.exit` 的代码都会停止 sclang；变量与 SynthDef 随之消失，新的解释器启动时一个都没有。
 - **SuperCollider 只在 macOS arm64、Windows x64 与 Linux x64 上运行** — 面向 Apple 芯片 macOS 与 Windows x64 的 Desktop 应用自带运行时，Linux 检出可安装发布构建；Intel Mac 没有运行时，而工具不会启动已安装的 SuperCollider，因此除非 `sclangPath` 指向无界面构建，否则工具会在那里报告缺少运行时。
 - **Windows 上的 sclang 使用用户自己的 SuperCollider 文件夹** — 它忽略 `XDG_CONFIG_HOME` 与 `XDG_DATA_HOME`，因此会在 `%LOCALAPPDATA%\SuperCollider` 中创建用户文件夹，并读取那里用户自己的扩展，除非类库配置排除它们（自带运行时的配置会排除）；工作类会跳过那里的启动文件。

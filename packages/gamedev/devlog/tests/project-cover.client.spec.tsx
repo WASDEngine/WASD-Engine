@@ -21,7 +21,7 @@ function media(path: string, exists = true): DevlogMediaView {
 }
 
 function entry(title: string, files: readonly DevlogMediaView[]): DevlogEntryView {
-  return { date: '2026-12-01', title, summary: '', media: files }
+  return { date: '2026-12-01', title, occurrence: 1, summary: '', media: files }
 }
 
 function devlog(entries: readonly DevlogEntryView[]): DevlogProjectView {

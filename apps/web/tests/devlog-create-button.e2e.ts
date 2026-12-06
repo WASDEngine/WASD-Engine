@@ -132,8 +132,8 @@ describe('web e2e: Create devlog button of a game project Session', () => {
     expect(await settled).toBe(SESSION)
     const folder = `devlog/episodes/${today()}`
     expect(prompted(adapter, 'Make devlog #2 of this game with the devlog-video skill: a vertical video, 1080x1920, under a minute long. '
-      + `Keep its files in ${folder}, whose episode.json lists what it covers. Cover these changes from devlog/DEVLOG.md:\n`
-      + '- 2026-11-28 · Double jump (clips: devlog/videos/2026-11-28-double-jump.mp4)\n'
+      + `Keep its files in ${join(project, folder)}, whose episode.json lists what it covers. Cover these changes from ${join(project, 'devlog/DEVLOG.md')}:\n`
+      + `- 2026-11-28 · Double jump (clips: ${join(project, 'devlog/videos/2026-11-28-double-jump.mp4')})\n`
       + '- 2026-11-28 · Faster loading (no clip; record one)\n\nMy notes: Keep it upbeat.')).toBe(true)
     expect(JSON.parse(await readFile(join(project, folder, 'episode.json'), 'utf8'))).toMatchObject({ number: 2, format: 'vertical', notes: 'Keep it upbeat.' })
     expect(tripwire.pageErrors).toEqual([])
@@ -149,8 +149,8 @@ describe('web e2e: Create devlog button of a game project Session', () => {
     const started = await settled
     expect(started).not.toBe(SESSION)
     expect(prompted(adapter, 'Make devlog #2 of this game with the devlog-video skill: a landscape video, 1920x1080, one to four minutes long. '
-      + `Keep its files in devlog/episodes/${today()}-2, whose episode.json lists what it covers. Cover these changes from devlog/DEVLOG.md:\n`
-      + '- 2026-11-28 · Double jump (clips: devlog/videos/2026-11-28-double-jump.mp4, devlog/images/2026-11-28-double-jump.png)\n'
+      + `Keep its files in ${join(project, `devlog/episodes/${today()}-2`)}, whose episode.json lists what it covers. Cover these changes from ${join(project, 'devlog/DEVLOG.md')}:\n`
+      + `- 2026-11-28 · Double jump (clips: ${join(project, 'devlog/videos/2026-11-28-double-jump.mp4')}, ${join(project, 'devlog/images/2026-11-28-double-jump.png')})\n`
       + '- 2026-11-28 · Faster loading (no clip; record one)')).toBe(true)
     expect(tripwire.pageErrors).toEqual([])
   }, 120_000)

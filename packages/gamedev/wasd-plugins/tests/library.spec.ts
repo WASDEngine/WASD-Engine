@@ -10,7 +10,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { findProgram, GameLibrary, type GameCommand, type LibraryDependencies } from '../src/library.ts'
 import type { WasdLibraryView } from '../src/types.ts'
 
@@ -661,11 +661,31 @@ describe('GameLibrary', () => {
     fake.setHold(answer.opened)
     const caller = new AbortController()
     const playing = games.play('sky-keep', undefined, caller.signal)
+    // The install waits for the site's answer when the caller goes.
+    await vi.waitFor(() => { expect(fake.lookups()).toBe(1) })
     caller.abort()
     await expect(playing).rejects.toThrow()
     fake.setHold(undefined)
     answer.open()
     expect((await settled(games)).games.map(game => game.version)).toEqual([1])
+    expect(started).toEqual([])
+  })
+
+  it('begins no install for a Play whose caller went before it began, so an install that would fail rejects nothing unhandled', async () => {
+    const unhandled: unknown[] = []
+    const keep = (reason: unknown): void => { unhandled.push(reason) }
+    process.on('unhandledRejection', keep)
+    onTestFinished(() => { process.off('unhandledRejection', keep) })
+    const { games, started, site: fake } = await library({ releases: [{ version: 1, multiplayer: null, bytes: Buffer.from('first build') }] })
+    fake.setOffline(true)
+    const caller = new AbortController()
+    caller.abort()
+    await expect(games.play('sky-keep', undefined, caller.signal)).rejects.toThrow()
+    await settled(games)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(unhandled).toEqual([])
+    expect(fake.lookups()).toBe(0)
+    expect((await games.view()).tasks).toEqual([])
     expect(started).toEqual([])
   })
 

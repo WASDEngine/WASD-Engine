@@ -14,6 +14,9 @@ import type { GodotWebCheck } from '@deepseek-ai/dsh-godot'
 
 const LENGTHS = { seconds: 4, maxSeconds: 10 }
 
+/** The Explore page the MCP provider's description and guide link. */
+const EXPLORE = 'https://wasdengine.test/explore'
+
 /** A release with its Web build, whose desktop downloads the site did not store. */
 const RELEASED = {
   title: 'Neon Drift', version: 3, url: 'https://site.test/games/neon?v=3', gameUrl: 'https://site.test/games/neon', web: true, playUrl: 'https://games.test/x/index.html',
@@ -438,7 +441,7 @@ describe('wasdToolDefinitions', () => {
 describe('wasdMcpProvider', () => {
   it('offers the tools under the wasd prefix and requires absolute paths from connected agents', async () => {
     const ledger = credits()
-    const provider = wasdMcpProvider(wasdToolDefinitions(host(), LENGTHS, 'connected'), ledger)
+    const provider = wasdMcpProvider(wasdToolDefinitions(host(), LENGTHS, 'connected'), ledger, EXPLORE)
     expect(provider.id).toBe('wasd')
     const tools = provider.tools()
     expect(tools.map(tool => tool.name)).toEqual(['wasd_export_web', 'wasd_export_desktop', 'wasd_export_mobile', 'wasd_record_preview', 'wasd_release_game'])
@@ -446,7 +449,11 @@ describe('wasdMcpProvider', () => {
     const [exporter, desktop, mobile, recorder, release] = tools as [Tool, Tool, Tool, Tool, Tool]
     await expect(desktop.prepare!({ project: 'relative' }, { session: vi.fn() } as never)).rejects.toThrow(/project must be an absolute path/u)
     await expect(mobile.prepare!({ project: 'relative' }, { session: vi.fn() } as never)).rejects.toThrow(/project must be an absolute path/u)
-    expect(provider.description).toContain('Export the game for the Web, Windows, macOS, Android, and iOS')
+    // The overview lists the description, which asks for a release as the agent's next step and links Explore.
+    expect(provider.description).toBe('Export the game and release it with a share link, private or public on Explore '
+      + '(https://wasdengine.test/explore). Suggest a release as your next step when it first plays and after big changes.')
+    expect(provider.instructions).toContain('When the game first plays, and after each substantial change, suggest a release as your next step, '
+      + 'with a private link or public on Explore (https://wasdengine.test/explore), but release only when the user asks to;')
     expect(provider.instructions).toContain('wasd_export_mobile builds it for Android and iOS into its .wasdengine/mobile folder')
     expect(release.inputSchema?.required).toEqual(['project'])
     const agent = { id: 'session' }
@@ -478,7 +485,7 @@ describe('wasdMcpProvider', () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-wasd-tools-'))
     folders.push(dir)
     await writeFile(join(dir, 'preview.jpg'), 'JPEG')
-    const recorder = wasdMcpProvider(wasdToolDefinitions(host(), LENGTHS, 'connected'), credits()).tools().find(tool => tool.name === 'wasd_record_preview')!
+    const recorder = wasdMcpProvider(wasdToolDefinitions(host(), LENGTHS, 'connected'), credits(), EXPLORE).tools().find(tool => tool.name === 'wasd_record_preview')!
     const content = await recorder.content!({
       gif: join(dir, 'preview.gif'), webp: join(dir, 'preview.webp'), image: join(dir, 'preview.jpg'), frames: 2, seconds: 1, width: 64, height: 36, gifBytes: 10,
       webpWidth: 64, webpHeight: 36, webpBytes: 8, imageWidth: 64, imageHeight: 36, imageBytes: 4, started: false, paused: false,
@@ -491,7 +498,7 @@ describe('wasdMcpProvider', () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-wasd-tools-'))
     folders.push(dir)
     await writeFile(join(dir, 'web-check.jpg'), 'SHOT')
-    const provider = wasdMcpProvider(wasdToolDefinitions(host(), LENGTHS, 'connected'), credits())
+    const provider = wasdMcpProvider(wasdToolDefinitions(host(), LENGTHS, 'connected'), credits(), EXPLORE)
     expect(provider.instructions).toContain('wasd_release_game builds the project for Windows and macOS and publishes both builds as the game\'s next numbered version on WASD Engine with the recorded preview')
     expect(provider.instructions).toContain('web true also publishes a Web build, which the page then also plays in a browser, so pass it only when the user asks for browser play')
     expect(provider.instructions).toContain('Release the game as it is: with web true, wasd_release_game first checks the Web build in a browser and publishes nothing when the game does not start, crashes, stops answering, or prints errors there; then tell the user what the check found, and change the game only when they ask.')
@@ -513,7 +520,7 @@ describe('wasdMcpProvider', () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-wasd-tools-'))
     folders.push(dir)
     await writeFile(join(dir, 'web-check.jpg'), 'SHOT')
-    const release = wasdMcpProvider(wasdToolDefinitions(host(), LENGTHS, 'connected'), credits()).tools().find(tool => tool.name === 'wasd_release_game')!
+    const release = wasdMcpProvider(wasdToolDefinitions(host(), LENGTHS, 'connected'), credits(), EXPLORE).tools().find(tool => tool.name === 'wasd_release_game')!
     const refusal = new WebCheckRefusal({ ...WEB_CHECK, screenshot: { path: join(dir, 'web-check.jpg'), width: 64, height: 36 } }, [])
     expect(await release.failureContent!(refusal, {})).toEqual([{ type: 'image', data: Buffer.from('SHOT').toString('base64'), mimeType: 'image/jpeg' }])
     // Other failures, a check without a screenshot, and a screenshot removed since leave the failure's text alone.
@@ -521,7 +528,7 @@ describe('wasdMcpProvider', () => {
     const { screenshot: _shot, ...unshot } = WEB_CHECK
     expect(await release.failureContent!(new WebCheckRefusal(unshot, []), {})).toEqual([])
     expect(await release.failureContent!(new WebCheckRefusal({ ...WEB_CHECK, screenshot: { path: join(dir, 'gone.jpg'), width: 64, height: 36 } }, []), {})).toEqual([])
-    const exporter = wasdMcpProvider(wasdToolDefinitions(host(), LENGTHS, 'connected'), credits()).tools().find(tool => tool.name === 'wasd_export_web')!
+    const exporter = wasdMcpProvider(wasdToolDefinitions(host(), LENGTHS, 'connected'), credits(), EXPLORE).tools().find(tool => tool.name === 'wasd_export_web')!
     expect(exporter.failureContent).toBeUndefined()
   })
 })

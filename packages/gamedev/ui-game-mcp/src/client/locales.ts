@@ -30,7 +30,7 @@ export const en = {
   'workflow.agent': 'With another agent',
   'workflow.agentDescription': 'This window lists your agent’s game projects to playtest and share, and gives you prompts for your agent in place of the chat.',
   'workflow.failed': 'Your choice was not saved. Try again.',
-  'projects.title': 'Your Games',
+  'projects.title': 'Your games',
   'projects.list': 'Game projects',
   'projects.emptyHint': 'Paste this prompt into your agent to connect it to WASD Engine, then ask it to make a game.',
   'projects.emptyConnected': 'Ask your agent to make a game. Its project shows here.',

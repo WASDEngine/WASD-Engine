@@ -113,12 +113,12 @@ type Loaded = { readonly state: 'loading' } | { readonly state: 'ready'; readonl
 export type Choice = ReadonlyMap<string, ReadonlySet<string>>
 
 /**
- * The key of an entry.
+ * The key of an entry, unique among the devlog's entries.
  * @param entry - the entry.
- * @returns its date and title.
+ * @returns its date, title, and occurrence.
  */
-export function entryKey(entry: { readonly date: string; readonly title: string }): string {
-  return `${entry.date}\n${entry.title}`
+export function entryKey(entry: Pick<DevlogEntryView, 'date' | 'title' | 'occurrence'>): string {
+  return `${entry.date}\n${entry.title}\n${String(entry.occurrence)}`
 }
 
 /**
@@ -146,10 +146,15 @@ export function fullChoice(entries: readonly DevlogEntryView[]): Choice {
  * @returns the entries the request names.
  */
 export function chosenEntries(entries: readonly DevlogEntryView[], choice: Choice): DevlogEpisodeEntry[] {
-  return entries.flatMap((entry) => {
+  return entries.flatMap((entry): DevlogEpisodeEntry[] => {
     const clips = choice.get(entryKey(entry))
     if (clips === undefined) return []
-    return [{ date: entry.date, title: entry.title, media: entry.media.map(file => file.path).filter(path => clips.has(path)) }]
+    return [{
+      date: entry.date,
+      title: entry.title,
+      ...entry.occurrence === 1 ? {} : { occurrence: entry.occurrence },
+      media: entry.media.map(file => file.path).filter(path => clips.has(path)),
+    }]
   })
 }
 

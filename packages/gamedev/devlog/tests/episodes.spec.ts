@@ -31,17 +31,24 @@ const WRITTEN = `${DEVLOG_HEADER}\n## 2026-11-28\n\n`
   + `\n## 2026-11-30\n\n${entryText('Boss: the Warden', 'Three phases, telegraphed slams.', ['videos/2026-11-30-boss-the-warden.mp4'])}`
   + `\n${entryText('Faster loading', 'Levels load in under a second.', [])}`
 
+/** A devlog whose two entries of one day share their title, each with a clip of its own. */
+const TWINS = `${DEVLOG_HEADER}\n## 2026-12-05\n\n${entryText('Polish', 'Snappier menus.', ['videos/2026-12-05-polish.mp4'])}`
+  + `\n${entryText('Polish', 'Fewer pops in the music.', ['videos/2026-12-05-polish-2.mp4'])}`
+
 describe('parseEntries', () => {
   it('reads each entry under its date with its summary and its videos and images', () => {
     expect(parseEntries(WRITTEN)).toEqual([
       {
-        date: '2026-11-28', title: 'Double jump', summary: 'Second jump at 70% height', media: [
+        date: '2026-11-28', title: 'Double jump', occurrence: 1, summary: 'Second jump at 70% height', media: [
           { path: 'devlog/videos/2026-11-28-double-jump.mp4', kind: 'video' },
           { path: 'devlog/images/2026-11-28-double-jump.png', kind: 'image' },
         ],
       },
-      { date: '2026-11-30', title: 'Boss: the Warden', summary: 'Three phases, telegraphed slams.', media: [{ path: 'devlog/videos/2026-11-30-boss-the-warden.mp4', kind: 'video' }] },
-      { date: '2026-11-30', title: 'Faster loading', summary: 'Levels load in under a second.', media: [] },
+      {
+        date: '2026-11-30', title: 'Boss: the Warden', occurrence: 1, summary: 'Three phases, telegraphed slams.',
+        media: [{ path: 'devlog/videos/2026-11-30-boss-the-warden.mp4', kind: 'video' }],
+      },
+      { date: '2026-11-30', title: 'Faster loading', occurrence: 1, summary: 'Levels load in under a second.', media: [] },
     ])
   })
 
@@ -60,10 +67,20 @@ describe('parseEntries', () => {
     expect(entries[0]?.media).toEqual([{ path: 'devlog/videos/water test.mp4', kind: 'video' }])
     // Lines that link the devlog's files are no summary, whatever else they hold; a list mark goes.
     expect(entries[0]?.summary).toMatch(/^First numbered line that is long enough/u)
-    expect(entries[1]).toEqual({ date: '2026-12-02', title: 'Lights', summary: '', media: [{ path: 'devlog/images/a.webp', kind: 'image' }] })
+    expect(entries[1]).toEqual({ date: '2026-12-02', title: 'Lights', occurrence: 1, summary: '', media: [{ path: 'devlog/images/a.webp', kind: 'image' }] })
     const long = parseEntries('## 2026-12-01\n### Long\n1. ' + 'word '.repeat(60))[0]?.summary ?? ''
     expect(long.length).toBe(160)
     expect(long.endsWith('…')).toBe(true)
+  })
+
+  it('counts the entries that share a date and a title in the file\'s order, and reads on past a line that starts with inline code', () => {
+    const text = `${TWINS}\n${entryText('Lights', '```light_energy``` is now 2.', [])}\n## 2026-12-06\n\n${entryText('Polish', 'Softer shadows.', [])}`
+    expect(parseEntries(text).map(entry => [entry.date, entry.title, entry.occurrence, entry.media.map(file => file.path)])).toEqual([
+      ['2026-12-05', 'Polish', 1, ['devlog/videos/2026-12-05-polish.mp4']],
+      ['2026-12-05', 'Polish', 2, ['devlog/videos/2026-12-05-polish-2.mp4']],
+      ['2026-12-05', 'Lights', 1, []],
+      ['2026-12-06', 'Polish', 1, []],
+    ])
   })
 })
 
@@ -104,6 +121,18 @@ describe('projectView', () => {
       { folder: 'devlog/episodes/2026-11-29', number: 1, created: '2026-11-29T10:00:00.000Z', video: 'devlog/episodes/2026-11-29/game-devlog-1.mp4' },
       { folder: 'devlog/episodes/2026-12-01', number: 2, created: '2026-12-01T09:00:00.000Z' },
     ])
+  })
+
+  it('marks only the one of two entries with a date and a title that a rendered devlog video covers', async () => {
+    await file('devlog/DEVLOG.md', TWINS)
+    const covered = { date: '2026-12-05', title: 'Polish', occurrence: 2, media: ['devlog/videos/2026-12-05-polish-2.mp4'] }
+    await file(`devlog/episodes/2026-12-05/${EPISODE_FILE}`, JSON.stringify({ number: 1, created: '2026-12-05T20:00:00.000Z', format: 'landscape', notes: '', entries: [covered] }))
+    await file('devlog/episodes/2026-12-05/game-devlog-1.mp4')
+    await file(`devlog/episodes/broken/${EPISODE_FILE}`, JSON.stringify({ number: 2, created: '2026-12-06T20:00:00.000Z', format: 'landscape', notes: '', entries: [{ ...covered, occurrence: 0 }] }))
+    await file('devlog/episodes/broken/game-devlog-2.mp4')
+    const view = await projectView(project)
+    expect(view.entries.map(entry => [entry.title, entry.occurrence, entry.episode])).toEqual([['Polish', 1, undefined], ['Polish', 2, 'devlog/episodes/2026-12-05']])
+    expect(view.episodes.map(episode => episode.folder)).toEqual(['devlog/episodes/2026-12-05'])
   })
 })
 
@@ -148,6 +177,22 @@ describe('startEpisode', () => {
       ['devlog/episodes/2026-12-01', 1], ['devlog/episodes/2026-12-01-2', 2], ['devlog/episodes/2026-12-01-3', 2],
     ])
     expect((await readdir(join(project, 'devlog/episodes'))).sort()).toEqual(['.gitignore', '2026-12-01', '2026-12-01-2', '2026-12-01-3'])
+  })
+
+  it('covers either of two entries with a date and a title, each with its own clips', async () => {
+    await file('devlog/DEVLOG.md', TWINS)
+    await file('devlog/videos/2026-12-05-polish.mp4')
+    await file('devlog/videos/2026-12-05-polish-2.mp4')
+    const first = { date: '2026-12-05', title: 'Polish', media: ['devlog/videos/2026-12-05-polish.mp4'] }
+    const second = { date: '2026-12-05', title: 'Polish', occurrence: 2, media: ['devlog/videos/2026-12-05-polish-2.mp4'] }
+    const one = await startEpisode(project, { entries: [second], format: 'landscape', notes: '' }, NOW)
+    expect(one.entries).toEqual([second])
+    expect(JSON.parse(await readFile(join(project, one.folder, EPISODE_FILE), 'utf8'))).toEqual(expect.objectContaining({ entries: [second] }))
+    expect((await startEpisode(project, { entries: [second, first], format: 'landscape', notes: '' }, NOW)).entries).toEqual([first, second])
+    await expect(startEpisode(project, { entries: [{ ...second, media: first.media }], format: 'landscape', notes: '' }, NOW))
+      .rejects.toMatchObject({ code: 'devlog/unknown-media' })
+    await expect(startEpisode(project, { entries: [{ ...second, occurrence: 3, media: [] }], format: 'landscape', notes: '' }, NOW))
+      .rejects.toMatchObject({ code: 'devlog/unknown-entry', message: 'The devlog has fewer than 3 entries "Polish" under 2026-12-05.' })
   })
 
   it('starts a video of the game as it is when the devlog has no entries', async () => {

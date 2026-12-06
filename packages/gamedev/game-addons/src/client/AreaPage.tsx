@@ -1,11 +1,11 @@
 /**
  * One part of a game as the add-ons' pages show it (areas.ts): its frame, and the add-ons or tools that do its work,
- * which the Desktop introduction's page and the Your Games section put under their own headings. A frame shows one
+ * which the Desktop introduction's page and the Your games section put under their own headings. A frame shows one
  * scene made twice, without WASD Engine over the version made with it, cut at a divider the user drags; or one picture
  * made with WASD Engine with notes on what its add-ons make happen; or, for Audio, a tab for each sound, whose two
  * versions the user plays in turn and switches between at the same moment. Each add-on links to its homepage with its
  * summary as the tooltip, and a list longer than two rows shows those two until its button opens the rest. The pages
- * on what WASD Engine itself does, which Your Games shows before the parts and the introduction after them, have frames
+ * on what WASD Engine itself does, which Your games shows before the parts and the introduction after them, have frames
  * of their own, three players' screens of one game and a game's page beside the Share card, and list their ways in
  * place of add-ons. On macOS the introduction drags the window wherever nothing declines to, so every frame declines,
  * and the divider and the waveforms take the pointer.
@@ -35,7 +35,7 @@ import css from './AreaPage.module.css'
 export type AreaTranslate = PropsLocale<typeof NS>['t']
 
 /**
- * How a page lines up its ways: one under another on a Your Games slide, or side by side on the introduction's wider
+ * How a page lines up its ways: one under another on a Your games slide, or side by side on the introduction's wider
  * page while it is at least 540px wide, and one under another below that.
  */
 export type AreaWaysLayout = 'column' | 'row'
@@ -186,11 +186,24 @@ function clipLength(clip: HTMLAudioElement): number {
 }
 
 /**
+ * A version's file copied into memory, where the browser can seek in it, as it cannot in a clip that plays from the
+ * Host's route for the add-ons' files: the route sends a file without its length and ignores byte ranges.
+ */
+interface ClipCopy {
+  /** Whether the clip has its copy, or keeps the route's file because the copy could not be made. */
+  settled: boolean
+  /** Resolves once `settled` is true. */
+  readonly done: Promise<void>
+}
+
+/**
  * A sound's tab panel: what it is, then its two versions, each with a Play button that reads Pause while it plays, the
- * side's name over how it was made, its waveform, which fills with color as it plays, and the clip, which loads when its
- * sound first plays; the other version loads then too, so that switching is instant. Playing a version while the other
- * plays switches at the same moment; a press on a waveform plays its version from there. A sound that ends, or whose
- * tab is left, goes back to its start. A version that has played stops sending the ripple out from its Play button.
+ * side's name over how it was made, its waveform, which fills with color as it plays, and the clip. When the sound
+ * first plays, both versions' files are copied into memory, and each clip plays its copy, so that switching is instant
+ * and a press on a waveform plays from there; a press before its version's copy has arrived plays once it arrives,
+ * unless another press, a pause, or leaving the tab came first, and a version whose copy fails plays the route's file.
+ * Playing a version while the other plays switches at the same moment. A sound that ends, or whose tab is left, goes
+ * back to its start. A version that has played stops sending the ripple out from its Play button.
  */
 function SoundPanel({ sound, shown, panelId, tabId, t }: {
   readonly sound: AreaSound
@@ -201,9 +214,15 @@ function SoundPanel({ sound, shown, panelId, tabId, t }: {
 }) {
   const panel = useRef<HTMLDivElement>(null)
   const clips = useRef<Partial<Record<AreaSide, HTMLAudioElement | null>>>({})
+  // The copies, their fetches, and the object URLs to revoke, until the panel unmounts.
+  const copies = useRef<Partial<Record<AreaSide, ClipCopy>>>({})
+  const copying = useRef<AbortController | null>(null)
+  const urls = useRef<string[]>([])
   // The version that plays or played last, and where the sound has got to while none plays.
   const active = useRef<AreaSide | null>(null)
   const moment = useRef(0)
+  // Counts plays, pauses, and resets, so that a version waiting for its copy starts only if none came after its play.
+  const turn = useRef(0)
   const frame = useRef(0)
   const [activeSide, setActiveSide] = useState<AreaSide | null>(null)
   const [playing, setPlaying] = useState<AreaSide | null>(null)
@@ -226,6 +245,7 @@ function SoundPanel({ sound, shown, panelId, tabId, t }: {
     frame.current = requestAnimationFrame(tick)
   }
   const reset = (): void => {
+    turn.current += 1
     for (const side of AREA_SIDES) {
       const clip = clipOf(side)
       if (clip !== null && !clip.paused) clip.pause()
@@ -237,43 +257,77 @@ function SoundPanel({ sound, shown, panelId, tabId, t }: {
     setStarted(false)
     panel.current?.style.setProperty('--area-progress', '0%')
   }
-  const play = (side: AreaSide, at: number): void => {
+  // Copy a version's file into memory once, and point its clip at the copy when it arrives.
+  const copy = (side: AreaSide): ClipCopy => {
+    const existing = copies.current[side]
+    if (existing !== undefined) return existing
+    const controller = copying.current ?? new AbortController()
+    copying.current = controller
+    const { signal } = controller
+    const made: ClipCopy = {
+      settled: false,
+      done: fetch(sound.clips[side], { signal }).then(async (response) => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        const blob = await response.blob()
+        if (signal.aborted) return
+        const url = URL.createObjectURL(blob)
+        urls.current.push(url)
+        const clip = clipOf(side)
+        if (clip === null) return
+        clip.preload = 'auto'
+        clip.src = url
+      }).catch((error: unknown) => {
+        if (!signal.aborted) console.warn(`Copying the ${side} version of the ${sound.key} sound failed, so it plays without seeking:`, error)
+      }).finally(() => { made.settled = true }),
+    }
+    copies.current[side] = made
+    return made
+  }
+  // Play a version from a moment, once its copy has settled.
+  const begin = (side: AreaSide, start: number, since: number): void => {
     const clip = clipOf(side)
     if (clip === null) return
-    for (const other of AREA_SIDES) {
-      const sibling = clipOf(other)
-      if (other === side || sibling === null) continue
-      if (!sibling.paused) sibling.pause()
-      if (sibling.preload === 'none') {
-        sibling.preload = 'auto'
-        if (sibling.readyState === 0) sibling.load()
-      }
-    }
-    clip.preload = 'auto'
-    active.current = side
-    setActiveSide(side)
-    setStarted(true)
-    setHeard(sides => sides.includes(side) ? sides : [...sides, side])
-    const start = Math.max(0, Math.min(at, clipLength(clip) - 0.05))
-    moment.current = start
     // Before its file has loaded, a clip keeps the moment to start from until it can seek there.
     if (clip.readyState === 0 && start > 0) {
       clip.addEventListener('loadedmetadata', () => {
-        if (Math.abs(clip.currentTime - start) > 0.05) clip.currentTime = start
+        if (turn.current === since && Math.abs(clip.currentTime - start) > 0.05) clip.currentTime = start
       }, { once: true })
     }
     clip.currentTime = start
     setPlaying(side)
     // A play cut short, by a pause or by the other version, leaves pressed only the button of the version that plays.
     clip.play().catch(() => { setPlaying(playingSide()) })
-    paint()
     if (frame.current === 0) frame.current = requestAnimationFrame(tick)
+  }
+  const play = (side: AreaSide, at: number): void => {
+    const clip = clipOf(side)
+    if (clip === null) return
+    for (const other of AREA_SIDES) {
+      const sibling = clipOf(other)
+      if (other !== side && sibling !== null && !sibling.paused) sibling.pause()
+    }
+    turn.current += 1
+    const since = turn.current
+    active.current = side
+    setActiveSide(side)
+    setStarted(true)
+    setHeard(sides => sides.includes(side) ? sides : [...sides, side])
+    const start = Math.max(0, Math.min(at, clipLength(clip) - 0.05))
+    moment.current = start
+    setPlaying(side)
+    const own = copy(side)
+    for (const other of AREA_SIDES) copy(other)
+    if (own.settled) begin(side, start, since)
+    else void own.done.then(() => { if (turn.current === since) begin(side, start, since) })
+    paint()
   }
   const pause = (side: AreaSide): void => {
     const clip = clipOf(side)
     if (clip === null) return
+    turn.current += 1
     clip.pause()
-    moment.current = clip.currentTime
+    // A version still waiting for its copy keeps the moment it was to start from.
+    if (clip.readyState > 0) moment.current = clip.currentTime
     setPlaying(null)
     paint()
   }
@@ -300,10 +354,15 @@ function SoundPanel({ sound, shown, panelId, tabId, t }: {
     const clip = clipOf(side)
     if (clip !== null && !clip.ended && active.current === side) moment.current = clip.currentTime
   }
-  // Leaving the tab sends the sound back to its start; unmounting stops it.
+  // Leaving the tab sends the sound back to its start; unmounting stops it and lets its copies go.
   useEffect(() => { if (!shown) reset() }, [shown])
   useEffect(() => () => {
     cancelAnimationFrame(frame.current)
+    turn.current += 1
+    copying.current?.abort()
+    copying.current = null
+    copies.current = {}
+    for (const url of urls.current.splice(0)) URL.revokeObjectURL(url)
     for (const side of AREA_SIDES) clips.current[side]?.pause()
   }, [])
   return <div ref={panel} id={panelId} role="tabpanel" aria-labelledby={tabId} hidden={!shown} className={css.sound}

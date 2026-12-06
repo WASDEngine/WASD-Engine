@@ -7,7 +7,7 @@ import { gimpTools } from '../src/tools.ts'
 
 // The budgets of the default Config, as the server passes them: a worker request may use the tool-call budget less the reserve.
 const tools = gimpTools({
-  call: async () => null, takeNotes: () => [], dataRoot: '/data/gimp', requestTimeoutMs: 600_000, maxTimeoutMs: 900_000 - TOOL_CALL_RESERVE_MS,
+  call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot: '/data/gimp', requestTimeoutMs: 600_000, maxTimeoutMs: 900_000 - TOOL_CALL_RESERVE_MS,
 })
 
 it('names the server wasd_gimp, so the model calls mcp__wasd_gimp__<tool>', () => {

@@ -686,6 +686,13 @@ export interface Config extends AppMcpConfig {
   keptScriptResults: number
   /** Most bytes of output that a `run_script` run keeps in its `output.log`; later output is left out. */
   scriptLogBytes: number
+  /**
+   * Edge in pixels of each view of the preview that `execute_python` renders after its code. Each image stays in the
+   * agent's context, so the default is small enough for a preview with many calls, and `render_preview` takes a closer look.
+   */
+  executePreviewEdge: number
+  /** Longest edge in pixels of the image of that preview, to which a preview of several views is scaled down. */
+  executePreviewMaxEdge: number
 }
 
 /**
@@ -2442,7 +2449,10 @@ export interface Config {
 export interface Config {
   /** Time limit of one `asset_view` call, which waits for a window to read and draw the asset. */
   renderTimeoutMs: number
-  /** Longest edge in pixels of the image `asset_view` returns when the call names no size. */
+  /**
+   * Longest edge in pixels of the image `asset_view` returns when the call names no size. Each image stays in the agent's
+   * context, so the default is small enough for many looks, and a call asks for a larger one to see fine detail.
+   */
   imageEdge: number
   /** Largest longest edge in pixels a call may ask for. */
   maxImageEdge: number
@@ -6683,7 +6693,7 @@ export type ApprovalPolicy = 'ask' | 'never'
 ## `@deepseek-ai/dsh-wasd-plugins`
 
 - `inject`: `tools` · `workingDirectory` · `typert`
-- `source`: [`packages/gamedev/wasd-plugins/src/index.ts:91`](../packages/gamedev/wasd-plugins/src/index.ts)
+- `source`: [`packages/gamedev/wasd-plugins/src/index.ts:96`](../packages/gamedev/wasd-plugins/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
@@ -6695,6 +6705,13 @@ export interface Config {
   dataRoot: string
   /** Path of the Explore page on the WASD Engine site. */
   explorePath: string
+  /**
+   * Address of the Explore page of the WASD Engine website, which the agents' instructions link when they offer to
+   * release a game: the Session's `share` system prompt section, and the description and guide of the MCP server's
+   * provider. The instructions are written when the plugin starts, before the account's links can be read, so the
+   * address is configured rather than read from the site the app signs in to.
+   */
+  exploreUrl: string
   /**
    * Give the Session's agent the `browser_*` tools, which a window carries out on a Browser tab in the right Sidebar;
    * the Desktop app's Browser tabs are the ones a window can drive.
@@ -6777,9 +6794,9 @@ export interface Config {
   /** How long a confirmation page a multiplayer tool opens waits for a window to take it, in milliseconds. */
   linkClaimTimeoutMs: number
   /**
-   * The archive of the native extensions that the multiplayer setup puts into games with voice chat
-   * (`wasdengine/voice-extensions/`), as the `wasd-native-<version>` release's `manifest.json` names it, with its SHA-256;
-   * empty for none.
+   * The archive of the native extensions that the multiplayer setup puts into player-hosted games and games with voice
+   * chat (`wasdengine/voice-extensions/`), as the `wasd-native-<version>` release's `manifest.json` names it, with its
+   * SHA-256; empty for none.
    */
   voiceExtensionsArchiveUrl: string
   /** The SHA-256 of `voiceExtensionsArchiveUrl`; the setup refuses an archive with another. */

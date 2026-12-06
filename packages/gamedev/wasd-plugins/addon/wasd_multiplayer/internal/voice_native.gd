@@ -24,9 +24,10 @@ const MAX_CHUNKS := 8
 const SIGNAL_VOICE := 1
 ## TwoVoipWebRTCConditioner.DENOISING_MODERATE.
 const DENOISING_MODERATE := 2
-## A speaker's playback holds up to BUFFER_SECONDS of voice and ends a talk spurt after STALE_SECONDS without packets.
-## Past MAX_QUEUE seconds of queued voice it plays faster, up to RECOVERY_SPEED, until TARGET_QUEUE seconds remain,
-## so a burst of late packets never leaves a speaker behind.
+## A speaker's playback holds up to BUFFER_SECONDS of voice and ends a talk spurt after STALE_SECONDS without packets,
+## after which it takes no packets: the next spurt plays through a new playback of the same player. Past MAX_QUEUE
+## seconds of queued voice it plays faster, up to RECOVERY_SPEED, until TARGET_QUEUE seconds remain, so a burst of late
+## packets never leaves a speaker behind.
 const BUFFER_SECONDS := 1.0
 const STALE_SECONDS := 1.0
 const TARGET_QUEUE := 0.1
@@ -192,13 +193,18 @@ func frame_flags() -> int:
 func play(speaker: int, seq: int, flags: int, data: PackedByteArray, offset: int) -> void:
 	var milliseconds := int(MS_BY_FLAGS.get(flags & 3, FRAME_MS))
 	var entry: Dictionary = _speakers.get(speaker, {})
-	if entry.is_empty() or int(entry.get("ms", 0)) != milliseconds:
+	# A speaker's player goes with the node it plays under, such as an emitter that the game freed.
+	if entry.is_empty() or int(entry.get("ms", 0)) != milliseconds or _node(entry.get("player")) == null:
 		entry = _open_speaker(speaker, _node(entry.get("target")), float(entry.get("reach", 0.0)), milliseconds)
 		if entry.is_empty():
 			return
 	var playback: Object = entry.get("playback")
-	if playback == null:
-		return
+	# A playback takes packets from initialize() until its talk spurt ends; push_silence(0) adds nothing and fails
+	# only once it no longer takes them.
+	if playback == null or int(playback.call("push_silence", 0)) != 0:
+		playback = _start_playback(speaker, entry)
+		if playback == null:
+			return
 	var last := int(entry.get("seq", -1))
 	if last >= 0 and seq == ((last + 2) & 0xFFFF):
 		# One packet went missing: this packet carries a copy of it for Opus to rebuild.
@@ -210,10 +216,17 @@ func play(speaker: int, seq: int, flags: int, data: PackedByteArray, offset: int
 		playback.call("request_playout_recovery", queued - int(RATE * TARGET_QUEUE))
 
 
+## Moves one speaker's voice under [param target], or only gives it the new [param reach] while its player is already
+## there.
 func place(speaker: int, target: Node, reach: float) -> void:
 	var entry: Dictionary = _speakers.get(speaker, {})
 	if entry.is_empty():
 		_speakers[speaker] = {"target": weakref(target) if target != null else null, "reach": reach}
+		return
+	var player := _node(entry.get("player"))
+	if player != null and _node(entry.get("target")) == target:
+		entry["reach"] = reach
+		_set_reach(player, reach)
 		return
 	_open_speaker(speaker, target, reach, int(entry.get("ms", 0)))
 
@@ -229,31 +242,49 @@ func _open_speaker(speaker: int, target: Node, reach: float, milliseconds: int) 
 	if target is Node3D:
 		var player_3d := AudioStreamPlayer3D.new()
 		player_3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
-		player_3d.unit_size = reach * 0.1
-		player_3d.max_distance = reach
 		player = player_3d
 	elif target is Node2D:
-		var player_2d := AudioStreamPlayer2D.new()
-		player_2d.max_distance = reach
-		player = player_2d
+		player = AudioStreamPlayer2D.new()
 	else:
 		player = AudioStreamPlayer.new()
+	_set_reach(player, reach)
 	player.name = "WasdVoice%d" % speaker
 	player.set("stream", ClassDB.instantiate("AudioStreamOpus"))
 	player.set("volume_db", linear_to_db(maxf(_volume, 0.0001)))
 	(target if target != null else _host).add_child(player)
+	entry["player"] = weakref(player)
+	_speakers[speaker] = entry
+	if _start_playback(speaker, entry) == null:
+		return {}
+	return entry
+
+
+## Starts a new playback on the speaker's player for the next talk spurt, as each play() of an AudioStreamOpus makes
+## one; on failure the speaker's player goes, so that the next packet starts over. A player out of the scene tree, under
+## an emitter that left it, starts none until voice.gd places the speaker anew.
+func _start_playback(speaker: int, entry: Dictionary) -> Object:
+	var player := _node(entry.get("player"))
+	if player == null or not player.is_inside_tree():
+		return null
 	player.call("play")
 	var playback: Object = player.call("get_stream_playback")
-	var frame_size := RATE * milliseconds / 1000
+	var frame_size := RATE * int(entry.get("ms", FRAME_MS)) / 1000
 	if playback == null or playback.call("initialize", RATE, 1, frame_size, BUFFER_SECONDS, STALE_SECONDS) != OK \
 			or playback.call("configure_playout_recovery", int(RATE * TARGET_QUEUE), RECOVERY_SPEED) != OK:
-		player.queue_free()
+		remove(speaker)
 		_problem = {"error": "playback_failed", "message": "Voice chat could not play.", "talk": true}
-		return {}
-	entry["player"] = weakref(player)
+		return null
 	entry["playback"] = playback
-	_speakers[speaker] = entry
-	return entry
+	return playback
+
+
+## How far a proximity voice carries: [param player] fades it out toward [param reach] and is silent beyond it.
+static func _set_reach(player: Node, reach: float) -> void:
+	if player is AudioStreamPlayer3D:
+		(player as AudioStreamPlayer3D).unit_size = reach * 0.1
+		(player as AudioStreamPlayer3D).max_distance = reach
+	elif player is AudioStreamPlayer2D:
+		(player as AudioStreamPlayer2D).max_distance = reach
 
 
 func set_mix(_speaker: int, _gain: float, _pan: float) -> void:

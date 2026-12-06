@@ -15,7 +15,7 @@ import type {
 import type { GameFailure } from './actions.ts'
 import { decodeFrame, drawFrame, FramePresenter, nextFrame, readFrames } from './frames.ts'
 import { GameControllerIcon } from './icon.tsx'
-import { bindGameInput, followMouseMode, type GameInputTarget, type PixelSize } from './input.ts'
+import { bindGameInput, followMouseMode, type GameInputOptions, type GameInputTarget, type PixelSize } from './input.ts'
 import type { Box, LayerPresentation } from './layer.ts'
 import type { GodotUiKey, NS } from './locales.ts'
 import { ACTIVE_PHASES, LIVE_PHASES, type GameSnapshot, type GameState } from './source.ts'
@@ -81,12 +81,6 @@ export interface GameTabInjected {
    * @returns the release.
    */
   readonly captureKeyboard: () => () => void
-  /**
-   * The modifier of Godot's Command-or-Control shortcuts, such as Paste, that the game view sends for the page's copy,
-   * cut, and paste commands: `meta` when this computer is a Mac, `ctrl` otherwise. The Desktop app runs the game on
-   * this computer.
-   */
-  readonly commandModifier: 'meta' | 'ctrl'
 }
 
 /** Full props of the Game tab body. */
@@ -117,6 +111,9 @@ const EMPTY_SIZE: PixelSize = { width: 0, height: 0 }
  * only while the follow stream delivers, the tab is visible, and the game is
  * running or paused, and while the picture shows, the tab holds a view of the
  * run; keys and pointer input reach the game only while the game view has focus.
+ * The page's copy, cut, and paste commands reach the game with the modifier of
+ * Godot's Command-or-Control shortcuts on the Host that runs it, whatever system
+ * shows the tab.
  * The picture is the run's layer behind the page when the run reports one and
  * the shell shows layers, and the frame stream otherwise or once the shell
  * refuses the run's layer.
@@ -127,8 +124,7 @@ const EMPTY_SIZE: PixelSize = { width: 0, height: 0 }
  * @returns the tab body.
  */
 export function GameTab({
-  useTabInfo, useGame, reconnect, play, stop, control, install, input, openFrames, showLayer, holdView, captureKeyboard,
-  commandModifier, t,
+  useTabInfo, useGame, reconnect, play, stop, control, install, input, openFrames, showLayer, holdView, captureKeyboard, t,
 }: GameTabProps): ReactNode {
   const { tab } = useTabInfo()
   const snapshot = useGame(value => value)
@@ -156,6 +152,8 @@ export function GameTab({
     })
   }
   const { run, runtime } = state
+  // The Host runs the game, and its ready runtime reports the modifier its Command-or-Control shortcuts take.
+  const commandModifier = runtime.commandModifier ?? 'ctrl'
   const active = run !== null && ACTIVE_PHASES.has(run.phase)
   const live = run !== null && LIVE_PHASES.has(run.phase)
   const paused = run?.phase === 'paused'
@@ -358,7 +356,7 @@ function Viewport({ run, visible, connected, input, openFrames, showLayer, holdV
   readonly showLayer: GameTabInjected['showLayer']
   readonly holdView: GameTabInjected['holdView']
   readonly captureKeyboard: GameTabInjected['captureKeyboard']
-  readonly commandModifier: GameTabInjected['commandModifier']
+  readonly commandModifier: GameInputOptions['commandModifier']
   readonly t: Translate
 }): ReactNode {
   const host = useRef<HTMLDivElement>(null)

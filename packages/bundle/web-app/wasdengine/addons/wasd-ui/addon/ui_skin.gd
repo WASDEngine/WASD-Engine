@@ -28,8 +28,11 @@ var _tried := false
 ## For a pill, whose ends are as round as it is high: its pictures by their radius.
 var _by_radius: Dictionary[int, Dictionary] = {}
 var _plain: StyleBoxFlat
-## What the frame's picture is multiplied by when it is drawn: a part that draws a frame itself sets it first, as a
-## bar does to flash.
+## `_plain` as one rect needs it, where that differs: in its colors times `tone`, and inside a rect thinner than its
+## margins.
+var _fitted: StyleBoxFlat
+## What the frame's picture, or the flat box in its place, is multiplied by when it is drawn: a part that draws a
+## frame itself sets it first, as a bar does to flash.
 var tone := Color.WHITE
 
 
@@ -197,10 +200,11 @@ func _draw(to_canvas_item: RID, rect: Rect2) -> void:
 	if part.is_empty():
 		if _plain == null:
 			_plain = _flat_pixels(_spec, _unit) if _unit > 0 else _flat(_spec)
-		# A box that stands inside its control leaves nothing of one too small.
-		var inside := rect.grow(_plain.expand_margin_left)
+		var shown := _plain_in(rect)
+		# Nothing shows of a box under a pixel high or wide, which only a rect under a pixel leaves.
+		var inside := rect.grow_individual(shown.expand_margin_left, shown.expand_margin_top, shown.expand_margin_right, shown.expand_margin_bottom)
 		if inside.size.x >= 1.0 and inside.size.y >= 1.0:
-			_plain.draw(to_canvas_item, rect)
+			shown.draw(to_canvas_item, rect)
 		return
 	var cut: Array = part["cut"]
 	var out: Array = part["out"]
@@ -233,6 +237,32 @@ func _draw(to_canvas_item: RID, rect: Rect2) -> void:
 		var laid := tile(pattern.get("kind", "grain"), pattern.get("color", Color(1, 1, 1, 0.05)), int(pattern.get("step", 4)), int(pattern.get("block", 1)))
 		if laid != null and field.size.x > 2.0 and field.size.y > 2.0:
 			RenderingServer.canvas_item_add_texture_rect(to_canvas_item, field, laid.get_rid(), true, tone)
+
+
+## The flat box in place of the picture, for a rect: in its colors times `tone`. A box that stands inside its rect, as
+## the fill of a bar does, stands in by its margins where the rect holds them and a pixel of the box; in a thinner rect,
+## as of a thin bar, by as much as leaves that pixel, drawn whole.
+func _plain_in(rect: Rect2) -> StyleBoxFlat:
+	var margin := _plain.expand_margin_left
+	var across := margin
+	var down := margin
+	if margin < 0.0:
+		across = minf(maxf(margin, (1.0 - rect.size.x) * 0.5), 0.0)
+		down = minf(maxf(margin, (1.0 - rect.size.y) * 0.5), 0.0)
+	var taken_in := across != margin or down != margin
+	if tone == Color.WHITE and not taken_in:
+		return _plain
+	if _fitted == null:
+		_fitted = _plain.duplicate() as StyleBoxFlat
+	_fitted.bg_color = _plain.bg_color * tone
+	_fitted.border_color = _plain.border_color * tone
+	# Smoothed edges would leave a line a pixel high half on each of two rows of pixels, in half its color.
+	_fitted.anti_aliasing = _plain.anti_aliasing and not taken_in
+	_fitted.expand_margin_left = across
+	_fitted.expand_margin_right = across
+	_fitted.expand_margin_top = down
+	_fitted.expand_margin_bottom = down
+	return _fitted
 
 
 ## How far inside its box a frame's pattern begins.

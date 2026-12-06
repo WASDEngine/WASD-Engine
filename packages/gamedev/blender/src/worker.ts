@@ -35,7 +35,7 @@ async function main(): Promise<void> {
           scripts,
         }
       },
-      tools: (dependencies, { scripts }) => blenderTools(dependencies, scripts),
+      tools: (dependencies, { scripts }, options) => blenderTools(dependencies, scripts, options),
     }, process.argv)
   } catch (error) {
     process.stderr.write(`${BLENDER_SERVER_NAME}: the MCP server could not start: ${error instanceof Error ? error.message : String(error)}\n`)

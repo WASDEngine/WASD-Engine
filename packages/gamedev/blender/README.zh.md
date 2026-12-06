@@ -84,6 +84,8 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 | `scriptCores` | `2` | 每个 `run_script` 运行所需的逻辑处理器数：同时运行的数量至多为电脑的逻辑处理器数除以此值并向下取整；`0` 表示不考虑处理器 |
 | `keptScriptResults` | `20` | `dataRoot` 下 `script-runs/` 中保留的 `run_script` 调用文件夹数，取值 1 到 1,000；新调用会删除超出此数量的最旧文件夹，仍在运行的调用的文件夹除外 |
 | `scriptLogBytes` | `16,777,216`（16 MiB） | `run_script` 的每次运行在其 `output.log` 中保留的最多输出字节数，此后日志会说明其余输出已被省略 |
+| `executePreviewEdge` | `512` | `execute_python` 在代码之后渲染的预览中每个视角的边长（像素），取值 64 到 1,568 |
+| `executePreviewMaxEdge` | `768` | 该预览图像的最长边（像素），多个视角的预览会缩小到这个尺寸，取值 64 到 1,568 |
 
 <a id="backends"></a>
 ### 后端
@@ -112,7 +114,7 @@ Windows x64 版 Desktop 应用改为随附运行时的归档文件，放在 `run
 |---|---|---|
 | `scene_info` | 无 | JSON：文件及其未保存更改标志，自场景被打开、创建或保存以来有工具更改过场景时该标志为 true，每次 `execute_python` 调用都算作一次更改；场景、帧范围、渲染设置与相机、单位、集合树、最多 300 个对象（含变换、尺寸、材质、修改器、可见性和求值后的三角面数），以及数据块计数 |
 | `object_info` | `name` | JSON：局部与世界变换、世界包围盒、可见性、网格统计、相机、灯光、骨架或空物体设置、修改器、带节点与纹理的材质、约束、自定义属性和动画；名称不存在时调用失败，并给出最多五个相近名称 |
-| `execute_python` | `code`、`timeout_seconds`、`preview` | 代码抛出异常时先给出 traceback（作为错误结果），然后是 `result` 的 JSON 值和打印输出；带 `preview` 且代码未抛出异常时，再附上 `render_preview` 按其 `views`、`objects` 与 `shading` 渲染的预览 |
+| `execute_python` | `code`、`timeout_seconds`、`preview` | 代码抛出异常时先给出 traceback（作为错误结果），然后是 `result` 的 JSON 值和打印输出；带 `preview` 且代码未抛出异常时，再附上 `render_preview` 按其 `views`、`objects` 与 `shading` 渲染的小预览 |
 | `new_scene` | `empty` | 新场景中的对象，以及它清除的、`execute_python` 此前定义的名称；`empty` 默认为 `true`，为 `false` 时以 Blender 默认的立方体、相机和灯光开始 |
 | `open_blend` | `path` | 文件、其中的场景、对象数量和名称，以及它清除的、`execute_python` 此前定义的名称；文件中存储的脚本不会运行，加载失败的文件会保留当前打开的场景和这些名称 |
 | `save_blend` | `path` | 保存的路径和大小；省略 `path` 时保存当前文件，场景从未保存过则调用失败 |
@@ -126,8 +128,9 @@ Windows x64 版 Desktop 应用改为随附运行时的归档文件，放在 `run
 | `edit_video` | `output`、`scenes`、`music`、`sounds`、`narration_db`、`duck_db`、`burn_captions`、`width`、`height`、`fps`、`draft`、`timeout_seconds` | 渲染出的 `.mp4` 与 `.srt` 文件、场景和镜头的时间线、音乐、警告，以及最多四张帧拼图（[视频剪辑](#video-edits)） |
 | `checkpoint` | 无 | 新检查点的编号 |
 | `undo` | 无 | 场景恢复到的检查点；已在保留的最早检查点时，错误会写明该检查点 |
+| `close_session` | 无 | Blender 当时是否在运行；它退出调用所属 Session 的 Blender，调用未传入 `session` 时则退出连接的 agent 共享的那个，对使用它的每个 agent 都是如此，让其他 agent 可以启动一个，下一次调用会启动带默认场景的新 Blender |
 
-`execute_python` 在同一个命名空间中运行代码；该命名空间在调用之间保留已定义的名称，直到 `new_scene` 或 `open_blend` 清除它们，并已导入 `bpy`、`bmesh`、`mathutils`、`math` 与 `json`。工具把打印输出截断为 20,000 个字符（保留开头和结尾），代码运行期间工作进程只保存输出的开头和结尾，少于 60,000 个字符，无论代码打印多少。JSON 超过 50,000 个字符的 `result` 会变成截断预览，其中超出 ±(2^53 − 1) 的整数以其十进制数字字符串返回，超出 Python 转换上限时返回 `<integer of about N digits>`，异常消息截断为 20,000 个字符。`timeout_seconds` 默认为 `requestTimeoutMs`，最大为 `toolCallTimeoutMs` 减去 30 s，两者均以秒计。带 `preview` 时，代码运行且未抛出异常后，工具按给出的 `views`、`objects` 与 `shading`，以每个视角 768 像素渲染 `render_preview` 那样的预览，并把它的文本和图像加入结果；预览失败时代码的结果照常保留，并说明原因，因此 agent 无需第二次调用就能看到改动。
+`execute_python` 在同一个命名空间中运行代码；该命名空间在调用之间保留已定义的名称，直到 `new_scene` 或 `open_blend` 清除它们，并已导入 `bpy`、`bmesh`、`mathutils`、`math` 与 `json`。工具把打印输出截断为 20,000 个字符（保留开头和结尾），代码运行期间工作进程只保存输出的开头和结尾，少于 60,000 个字符，无论代码打印多少。JSON 超过 50,000 个字符的 `result` 会变成截断预览，其中超出 ±(2^53 − 1) 的整数以其十进制数字字符串返回，超出 Python 转换上限时返回 `<integer of about N digits>`，异常消息截断为 20,000 个字符。`timeout_seconds` 默认为 `requestTimeoutMs`，最大为 `toolCallTimeoutMs` 减去 30 s，两者均以秒计。带 `preview` 时，代码运行且未抛出异常后，工具按给出的 `views`、`objects` 与 `shading`，以每个视角 `executePreviewEdge` 像素（默认 512）渲染 `render_preview` 那样的预览，图像每边至多 `executePreviewMaxEdge` 像素（默认 768），多个视角会缩小到这个尺寸，并把它的文本和图像加入结果；预览失败时代码的结果照常保留，并说明原因，因此 agent 无需第二次调用就能看到改动。agent 会在许多调用中附带预览，而每张图像都留在它的上下文中，因此预览较小；schema 写明它的尺寸，并在需要细看时指向默认每个视角 768 像素的 `render_preview`。
 
 `export_gltf` 写出当前场景的 +Y 朝上的 glTF 2.0，从不使用 Godot 无法导入的 Draco 压缩。未提供 `apply_modifiers` 时，只有导出对象带有骨架（Armature）以外的修改器才会应用修改器：蒙皮已经包含骨架修改器的形变，而应用网格的修改器会丢弃它的形态键，结果会列出这些网格。`selection` 包含每个指定对象的子对象，隐藏的和不可选的子对象也包括在内，例如在视口中隐藏的 `-col` 碰撞子对象：导出时会显示并选中它们，之后恢复它们的可见性和原来的选择。某个指定对象因所在集合禁用了选择或视口显示而无法选中时，调用失败并说明这一原因。`export_gltf` 与 `export_file` 会先删除 `path` 处已有的文件，Blender 没有写出文件时调用失败（例如只导出相机的 OBJ），因此调用成功后 `path` 处的文件总是这次导出的结果。
 
@@ -136,9 +139,9 @@ Windows x64 版 Desktop 应用改为随附运行时的归档文件，放在 `run
 <a id="one-blender-session"></a>
 ### 每个对话一个 Blender 会话
 
-宿主只运行一个 Blender MCP 服务器，该服务器为每个调用它的 Session 运行一个 Blender 工作进程（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）。每个 Session 的工作进程拥有自己的打开场景、`execute_python` 命名空间和一组检查点；同一个 Session 的调用按到达顺序逐个执行，其他 Session 的调用同时执行。通过 WASD Engine 的 MCP 服务器连接的 agent 彼此共享一个工作进程（与 WASD Engine 各 Session 的工作进程分开），除非调用传入名称 `session`：此时调用在 `project` 指定的游戏项目中该 agent 同名 Session 的工作进程中运行，因此同时工作的 agent（例如同一个 Claude Code 会话的多个子 agent）各自保留自己的场景（[连接的 agent 的 Session](../app-mcp/README.zh.md#connected-agents-sessions)）。这些状态在调用之间保留，直到 `new_scene` 或 `open_blend` 替换场景，或工作进程在 `workerIdleTimeoutMs` 内没有调用而停止。替换场景时也会清除 `execute_python` 的名称，因为保存旧场景某一部分的名称（例如 `scene.render` 或 `mesh.vertices`）会指向已释放的内存：读取它会得到垃圾数据，通过它写入会使 Blender 崩溃。
+宿主只运行一个 Blender MCP 服务器，该服务器为每个调用它的 Session 运行一个 Blender 工作进程（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）。每个 Session 的工作进程拥有自己的打开场景、`execute_python` 命名空间和一组检查点；同一个 Session 的调用按到达顺序逐个执行，其他 Session 的调用同时执行。通过 WASD Engine 的 MCP 服务器连接的 agent 彼此共享一个工作进程（与 WASD Engine 各 Session 的工作进程分开），除非调用传入名称 `session`：此时调用在 `project` 指定的游戏项目中该 agent 同名 Session 的工作进程中运行，因此同时工作的 agent（例如同一个 Claude Code 会话的多个子 agent）各自保留自己的场景（[连接的 agent 的 Session](../app-mcp/README.zh.md#connected-agents-sessions)）。这些状态在调用之间保留，直到 `new_scene` 或 `open_blend` 替换场景、`close_session` 退出 Blender，或工作进程在 `workerIdleTimeoutMs` 内没有调用而停止。替换场景时也会清除 `execute_python` 的名称，因为保存旧场景某一部分的名称（例如 `scene.render` 或 `mesh.vertices`）会指向已释放的内存：读取它会得到垃圾数据，通过它写入会使 Blender 崩溃。
 
-Session 的工作进程在其首次工具调用时启动，带有 Blender 的默认场景。崩溃、请求时限到期或正在运行的调用被取消，都会使工作进程停止并丢失未保存的更改。工作进程在调用期间停止时，该调用失败并说明状态已丢失，下一次调用启动新的工作进程。工作进程在空闲时停止，或因正在运行的调用被取消而停止时，下一次调用不执行，直接以该通知失败，再下一次调用才启动新的工作进程。MCP 服务器本身终止时，Blender 会在大约一秒内结束，即使正处于某次调用之中也是如此，执行的代码所启动的进程也随之结束。请在关键节点保存 `.blend` 文件。
+Session 的工作进程在其首次工具调用时启动，带有 Blender 的默认场景。崩溃、请求时限到期或正在运行的调用被取消，都会使工作进程停止并丢失未保存的更改。工作进程在调用期间停止时，该调用失败并说明状态已丢失，下一次调用启动新的工作进程。工作进程在空闲时停止，或因正在运行的调用被取消而停止时，下一次调用不执行，直接以该通知失败，再下一次调用才启动新的工作进程。MCP 服务器本身终止时，Blender 会在大约一秒内结束，即使正处于某次调用之中也是如此，执行的代码所启动的进程也随之结束。请在关键节点保存 `.blend` 文件。`close_session` 在该 Session 先前的调用之后停止它的工作进程，因此等待空闲工作进程的 Session 会立即得到它的位置，而不必等到空闲停止（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）；指南告诉 agent 用完 Blender 后先保存再调用它，该 Session 的下一次调用会启动新的工作进程，不报告任何通知。
 
 <a id="game-add-ons"></a>
 ### 游戏扩展
@@ -173,7 +176,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 <a id="video-edits"></a>
 ### 视频剪辑
 
-`edit_video` 把视频片段（`.mp4`、`.mov`、`.webm`、`.mkv`、`.m4v`）、图片（`.png`、`.jpg`、`.jpeg`、`.webp`）和纯色画面剪成一段带标题、字幕、解说、音乐和音效（`.mp3`、`.wav`、`.ogg`、`.flac`、`.m4a`）的视频，用于开发日志、预告片和商店页视频。它通过脚本运行执行 [`py/wasd_edit_video.py`](py/wasd_edit_video.py)，以一次运行处理剪辑，使用 Blender 的视频序列编辑器，不影响 Session 的场景。剪辑由按播放顺序排列的 `scenes` 组成，每个场景按顺序包含若干 `shots`：
+`edit_video` 把视频片段（`.mp4`、`.mov`、`.webm`、`.mkv`、`.m4v` 和动态 `.gif`）、图片（`.png`、`.jpg`、`.jpeg`、`.webp`）和纯色画面剪成一段带标题、字幕、解说、音乐和音效（`.mp3`、`.wav`、`.ogg`、`.flac`、`.m4a`）的视频，用于开发日志、预告片和商店页视频。它通过脚本运行执行 [`py/wasd_edit_video.py`](py/wasd_edit_video.py)，以一次运行处理剪辑，使用 Blender 的视频序列编辑器，不影响 Session 的场景。剪辑由按播放顺序排列的 `scenes` 组成，每个场景按顺序包含若干 `shots`：
 
 - 镜头显示一个 `file` 或一个 `color`（`#rrggbb`）：视频从文件的第 `from` 秒播放到第 `to` 秒，默认整段播放，`speed` 为 0.25 到 4；图片或纯色显示 `seconds` 秒，默认 3 秒。`zoom`（1 到 1.5）是缓慢推近到该缩放比例。`fit` 显示完整画面，画面形状与视频不同时（例如竖屏视频中的横屏片段），背后铺一层模糊变暗、填满画面的副本；`fill` 裁切画面以铺满。帧率与视频不同的片段按其自身速度播放。
 - 场景以 `transition` 开始：`dissolve` 在 0.5 秒内从上一个场景交叉淡入，是第一个场景之后的默认值；`fade` 经过黑场；`cut` 直接切换。第一个场景除非直接切入，否则从黑场淡入，视频结尾有 1 秒淡出到黑场。场景内的镜头之间直接切换。
@@ -182,7 +185,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 - `music` 音乐从视频的第 `start` 秒播放到第 `end` 秒（默认整段视频），从文件的第 `from` 秒开始；每段音乐 1.5 秒淡入、2.5 秒淡出，解说期间降低 `duck_db`（默认 -12），短于约 2 秒的停顿中保持降低。`sounds` 各自在 `at` 秒处播放一次。
 - 音频统一电平：渲染器用每 400 毫秒一块的平均功率测量每个文件的电平，按 ITU-R BS.1770 的门限方式剔除安静块（但不做频率加权），把解说设为 -18、无解说时的音乐设为 -21、音效设为 -20 dB FS，再加上 `narration_db` 或该项的 `volume_db`，且不会把文件的峰值提高到 -1 dB 以上。
 
-视频为 `width` × `height`、`fps` 帧每秒，默认 1920x1080、30 帧，H.264 高画质，配 192 kb/s 的 AAC 声音；先渲染到 `output` 旁边的隐藏文件，再改名到位，因此 `output` 不会是半段视频；其文件夹会被创建，已有文件会被替换。`draft` 只排布剪辑并渲染帧拼图，不渲染视频。工具在启动 Blender 之前检查参数和每个文件是否存在；渲染器随后测量每个文件，对排不下的剪辑给出说明如何修改的消息并且不渲染：剪辑位置超出文件末尾、解说长于其场景或与下一段重叠、交叉淡入长于它连接的镜头、音乐短于其区间、音效在视频结束之后，或字幕所在的场景太短。
+视频为 `width` × `height`、`fps` 帧每秒，默认 1920x1080、30 帧，H.264 高画质，配 192 kb/s 的 AAC 声音；先渲染到 `output` 旁边的隐藏文件，再改名到位，因此 `output` 不会是半段视频；其文件夹会被创建，已有文件会被替换。`draft` 只排布剪辑并渲染帧拼图，不渲染视频。工具在启动 Blender 之前检查参数、每个文件是否存在，以及 `output` 不是其中任何一个文件，无论其路径如何指称该文件，例如经由 `..` 或链接；渲染器随后测量每个文件，对排不下的剪辑给出说明如何修改的消息并且不渲染：剪辑位置超出文件末尾、解说长于其场景或与下一段重叠、交叉淡入长于它连接的镜头、只有一个镜头的场景短于淡入它和淡出它的两次交叉淡入、音乐短于其区间、音效在视频结束之后，或字幕所在的场景太短。
 
 结果给出输出文件及其时长、大小和渲染耗时、字幕文件、每个场景和镜头的时间（以及每个片段的剪辑区间和速度）、音乐和警告，例如短于一秒的镜头或比解说长出 6 秒以上的场景。帧拼图是边长最多 1,568 像素的 JPEG 图片，拼接长边 480 像素的视频帧，每帧标有场景和镜头、在视频中的时间以及片段自身的时间：每个镜头的中间一帧；使用 `draft` 时每个镜头三帧（开头附近、中间、结尾附近），用来在剪辑之前了解片段的内容。结果显示前四张拼图，并给出其余拼图的路径，总数最多十二张，位于运行的 `files/` 文件夹中。
 
@@ -272,15 +275,15 @@ python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests
 
 #### 模型可见内容
 
-模型看到 16 个名为 `mcp__wasd_blender__<name>` 的工具，其描述和输入 schema 由 [`src/tools.ts`](src/tools.ts) 声明，并由 [`model-surface.spec.ts.snap`](tests/__snapshots__/model-surface.spec.ts.snap) 固定；生成的工具目录不列出 MCP 服务器工具。在 `execute_python`、`run_script` 与 `edit_video` 中，`timeout_seconds` 的描述写明以秒计的 `requestTimeoutMs` 默认值，其最大值为 `toolCallTimeoutMs` 减去 30 s，以整秒计；`run_script` 还把它写作一次调用的所有运行结束的时限。服务器列出工具时不启动 Blender，因此无论是否安装了 uv 或 Blender，模型都能看到这些工具。
+模型看到 17 个名为 `mcp__wasd_blender__<name>` 的工具，其描述和输入 schema 由 [`src/tools.ts`](src/tools.ts) 声明，并由 [`model-surface.spec.ts.snap`](tests/__snapshots__/model-surface.spec.ts.snap) 固定；生成的工具目录不列出 MCP 服务器工具。在 `execute_python`、`run_script` 与 `edit_video` 中，`timeout_seconds` 的描述写明以秒计的 `requestTimeoutMs` 默认值，其最大值为 `toolCallTimeoutMs` 减去 30 s，以整秒计；`run_script` 还把它写作一次调用的所有运行结束的时限。服务器列出工具时不启动 Blender，因此无论是否安装了 uv 或 Blender，模型都能看到这些工具。
 
 #### Token 影响
 
-16 个声明合计约 19,100 个字符的 JSON（含名称），其中 `edit_video` 约占 5,200 个，在服务器的工具保持注册期间进入每个请求。
+17 个声明合计约 19,700 个字符的 JSON（含名称），其中 `edit_video` 约占 5,200 个，在服务器的工具保持注册期间进入每个请求。
 
 #### KV Cache 影响
 
-同一配置总是生成相同的声明，因此重连后工具定义前缀保持稳定。服务器在宿主启动后完成工具发现时注册这些工具；此前组装的请求不含 Blender 工具，注册后的第一个请求可能从第一个变化的定义开始失去缓存复用。修改 `requestTimeoutMs` 或 `toolCallTimeoutMs` 会改变 `execute_python`、`run_script` 与 `edit_video` 的声明，禁用该行会移除全部 16 个声明。
+同一配置总是生成相同的声明，因此重连后工具定义前缀保持稳定。服务器在宿主启动后完成工具发现时注册这些工具；此前组装的请求不含 Blender 工具，注册后的第一个请求可能从第一个变化的定义开始失去缓存复用。修改 `requestTimeoutMs` 或 `toolCallTimeoutMs` 会改变 `execute_python`、`run_script` 与 `edit_video` 的声明，禁用该行会移除全部 17 个声明。
 
 ### 系统提示词中的服务器指令
 
@@ -291,7 +294,7 @@ python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests
 ##### Blender 服务器指令
 
 ```markdown
-Blender runs headless behind these tools: there is no window, viewport, or screenshot. Blender keeps one session for each conversation: its open scene persists between calls until new_scene or open_blend replaces it, so call scene_info before relying on earlier state. If Blender restarts after a crash or a timeout, or stops after a long pause in the calls, unsaved work is lost: save .blend files at milestones. The first result after a start names the Blender version; check API names with python_api instead of guessing, since APIs change between versions.
+Blender runs headless behind these tools: there is no window, viewport, or screenshot. Blender keeps one session for each conversation: its open scene persists between calls until new_scene or open_blend replaces it, so call scene_info before relying on earlier state. If Blender restarts after a crash or a timeout, or stops after a long pause in the calls, unsaved work is lost: save .blend files at milestones. When you finish with Blender, save, then call close_session so another agent can start one. The first result after a start names the Blender version; check API names with python_api instead of guessing, since APIs change between versions.
 
 Paths are absolute. Resolve relative names against your working directory. Put game assets inside the game project; for Godot, use a folder under the directory that contains project.godot so the files are reachable as res:// paths.
 
@@ -323,7 +326,7 @@ Use checkpoint before risky edits and undo to return to it. new_scene and open_b
 
 #### Token 影响
 
-服务器保持连接期间，该部分为每个请求增加约 6,000 个字符。
+服务器保持连接期间，该部分为每个请求增加约 6,100 个字符。
 
 #### KV Cache 影响
 
@@ -333,11 +336,11 @@ Use checkpoint before risky edits and undo to return to it. new_scene and open_b
 
 #### 模型可见内容
 
-每个结果包含一个文本块，`render_preview`、`render` 以及带 `preview` 的 `execute_python` 另附一张图像：渲染出的 PNG 最长边不超过 1,568 像素且文件不超过 3 MiB 时直接使用该文件，否则使用缩小到该边长的副本，格式为 PNG，PNG 仍超过 3 MiB 时改为 JPEG；`render` 的文本会写明副本尺寸。每次工作进程启动后，下一个结果以 `Blender <version> started (<runtime>, Python <python>) with its default scene.` 开头，其中 `<runtime>` 为 `the bpy module that WASD Engine ships`、`bpy module` 或 `Blender app`；首次使用时，它前面还有 bpy 安装或解包提示；bpy 模块无法安装、解包或启动而由已安装的 Blender 代替时，前面同样有相应提示。`new_scene` 与 `open_blend` 清除了 `execute_python` 的名称时，其文本末尾会列出这些名称。`run_script` 的结果只有文本：先是其准备 Blender 时的提示（例如首次使用时的安装），然后是该调用的各次运行；它既不启动工作进程，也不报告工作进程的启动。`edit_video` 的结果在文本之外最多附上四张 JPEG 帧拼图，排不下的剪辑以渲染器的消息作为错误结果返回。错误结果携带失败信息：安装失败会说明如何安装 uv 或 Blender，或如何修复随附的运行时，工作进程失败会给出错误码，并在有内容时附上 traceback 和最近的工作进程输出。[MCP 客户端](../../mcp/mcp-client/README.zh.md#model-experience)只在声明支持图像输入的模型路由上准入图像，其他路由收到诊断文本。
+每个结果包含一个文本块，`render_preview`、`render` 以及带 `preview` 的 `execute_python` 另附一张图像：渲染出的 PNG 最长边不超过 1,568 像素（`execute_python` 的预览为 `executePreviewMaxEdge` 像素）且文件不超过 3 MiB 时直接使用该文件，否则使用缩小到该边长的副本，格式为 PNG，PNG 仍超过 3 MiB 时改为 JPEG；`render` 的文本会写明副本尺寸。每次工作进程启动后，下一个结果以 `Blender <version> started (<runtime>, Python <python>) with its default scene.` 开头，其中 `<runtime>` 为 `the bpy module that WASD Engine ships`、`bpy module` 或 `Blender app`；首次使用时，它前面还有 bpy 安装或解包提示；bpy 模块无法安装、解包或启动而由已安装的 Blender 代替时，前面同样有相应提示。`new_scene` 与 `open_blend` 清除了 `execute_python` 的名称时，其文本末尾会列出这些名称。`run_script` 的结果只有文本：先是其准备 Blender 时的提示（例如首次使用时的安装），然后是该调用的各次运行；它既不启动工作进程，也不报告工作进程的启动。`edit_video` 的结果在文本之外最多附上四张 JPEG 帧拼图，排不下的剪辑以渲染器的消息作为错误结果返回。错误结果携带失败信息：安装失败会说明如何安装 uv 或 Blender，或如何修复随附的运行时，工作进程失败会给出错误码，并在有内容时附上 traceback 和最近的工作进程输出。[MCP 客户端](../../mcp/mcp-client/README.zh.md#model-experience)只在声明支持图像输入的模型路由上准入图像，其他路由收到诊断文本。
 
 #### Token 影响
 
-参数、结果文本和已准入的图像在对话中保留，直到压缩（compaction）。工具限制了文本长度：`scene_info` 最多列出 300 个对象，`execute_python` 最多保留 20,000 个字符的打印输出和异常消息，并把 JSON 超过 50,000 个字符的 `result` 替换为截断预览，`python_api` 最多返回 12,000 个字符，`run_script` 最多列出 64 次运行（每次的最后一行输出最多 200 个字符），并最多引用单次运行输出的 6,000 个字符，`edit_video` 最多显示四张边长不超过 1,568 像素的拼图，服务器会截断任何 JSON 超过 1 MiB 的文本块。超过 32 MiB 的工作进程回复（例如对一个巨大自定义属性调用 `object_info`）会变成一条说明请求已完成的错误。
+参数、结果文本和已准入的图像在对话中保留，直到压缩（compaction）。工具限制了文本长度：`scene_info` 最多列出 300 个对象，`execute_python` 最多保留 20,000 个字符的打印输出和异常消息，并把 JSON 超过 50,000 个字符的 `result` 替换为截断预览，`python_api` 最多返回 12,000 个字符，`run_script` 最多列出 64 次运行（每次的最后一行输出最多 200 个字符），并最多引用单次运行输出的 6,000 个字符，`edit_video` 最多显示四张边长不超过 1,568 像素的拼图，服务器会截断任何 JSON 超过 1 MiB 的文本块。图像占用最多：按 Claude 计算图像 token 的方式（约每 750 像素一个），默认尺寸的 `execute_python` 预览单个视角约占 350 个 token，多个视角至多约 790 个，而 `render_preview` 或 `render` 的图像可占约 1,600 个，这是 Claude 从一张图像读取的上限。超过 32 MiB 的工作进程回复（例如对一个巨大自定义属性调用 `object_info`）会变成一条说明请求已完成的错误。
 
 #### KV Cache 影响
 
@@ -349,8 +352,8 @@ Use checkpoint before risky edits and undo to return to it. new_scene and open_b
 
 以下限制描述 Blender 工具当前的不足。
 
-- **连接的 agent 除非指明会话，否则共享一个 Blender** — 通过 WASD Engine 的 MCP 服务器连接、调用时未传入 `session` 的 agent 共用一个打开的场景、Python 命名空间和一组检查点，因此其中一个可能修改或替换另一个的场景，一次耗时的渲染也会推迟其他 agent 的调用。
-- **空闲的 Session 会丢失场景** — Session 的工作进程在 `workerIdleTimeoutMs` 内没有调用时停止，或在另一个 Session 需要占用 `maxWorkers` 中的位置时停止，未保存的场景随之丢失。
+- **连接的 agent 除非指明会话，否则共享一个 Blender** — 通过 WASD Engine 的 MCP 服务器连接、调用时未传入 `session` 的 agent 共用一个打开的场景、Python 命名空间和一组检查点，因此其中一个可能修改或替换另一个的场景，或用 `close_session` 退出它，一次耗时的渲染也会推迟其他 agent 的调用。
+- **空闲的 Session 会丢失场景** — Session 的工作进程在 `workerIdleTimeoutMs` 内没有调用时停止，或在另一个 Session 启动时发现电脑内存不足而停止，未保存的场景随之丢失。
 - **没有窗口** — 工具不提供视口、界面，也不提供窗口或区域截图，需要窗口的操作符会失败；`render_preview` 是查看场景的唯一方式，`render` 需要相机。
 - **脚本运行只持续一次工具调用** — `run_script` 调用会等待其运行结束，所有运行都在 `toolCallTimeoutMs` 减去 30 s（默认 870 s）之内结束；更长的任务需要更大的预算或多次调用。
 - **视频剪辑在一次工具调用内完成** — `edit_video` 在其 `timeout_seconds`（默认 `requestTimeoutMs`，最多 `toolCallTimeoutMs` 减去 30 秒）内渲染；很长或很大的视频可能需要缩小尺寸或分段。

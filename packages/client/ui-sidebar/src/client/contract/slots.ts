@@ -96,9 +96,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     'sidebar.footer.action': { kind: 'list'; scope: 'root'; owner: SidebarFooterActionOwnerProps }
     /**
      * HOC layer around the inner content of the New-session row — the Tooltip
-     * and button the shell passes as `children`, rendered only while the Peer
-     * may create Sessions. Each occupant can render `children` with its own
-     * controls. Forwarded content sits in `[data-slot-children="sidebar.session.action"]`.
+     * and button the shell passes as `children`, or the New Session panel row
+     * while a `sidebar.mode` occupant takes the bar's place — rendered only
+     * while the Peer may create Sessions. Each occupant can render `children`
+     * with its own controls. Forwarded content sits in `[data-slot-children="sidebar.session.action"]`.
      * An occupant that adds nothing must return `children`; with no occupant
      * the content renders directly in the slot anchor.
      * Declared by this package's 'sidebar' entry.

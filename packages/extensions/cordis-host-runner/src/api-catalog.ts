@@ -8463,11 +8463,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'DevlogEntryView',
-    declaration: 'export interface DevlogEntryView {\n    readonly date: string;\n    readonly title: string;\n    readonly summary: string;\n    readonly media: readonly DevlogMediaView[];\n    readonly episode?: string;\n}',
+    declaration: 'export interface DevlogEntryView {\n    readonly date: string;\n    readonly title: string;\n    readonly occurrence: number;\n    readonly summary: string;\n    readonly media: readonly DevlogMediaView[];\n    readonly episode?: string;\n}',
   },
   {
     name: 'DevlogEpisodeEntry',
-    declaration: 'export interface DevlogEpisodeEntry {\n    readonly date: string;\n    readonly title: string;\n    readonly media: readonly string[];\n}',
+    declaration: 'export interface DevlogEpisodeEntry {\n    readonly date: string;\n    readonly title: string;\n    readonly occurrence?: number;\n    readonly media: readonly string[];\n}',
   },
   {
     name: 'DevlogEpisodeRequest',
@@ -9287,7 +9287,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameMcpProvider',
-    declaration: 'export interface GameMcpProvider {\n    readonly id: string;\n    readonly title: string;\n    readonly description: string;\n    readonly instructions?: string;\n    readonly spendsUsage?: boolean;\n    tools(): readonly GameMcpTool[];\n    status(signal: AbortSignal): Promise<GameMcpProviderStatus>;\n}',
+    declaration: 'export interface GameMcpProvider {\n    readonly id: string;\n    readonly title: string;\n    readonly description: string;\n    readonly instructions?: string;\n    readonly spendsUsage?: boolean;\n    readonly workers?: number;\n    tools(): readonly GameMcpTool[];\n    status(signal: AbortSignal): Promise<GameMcpProviderStatus>;\n}',
   },
   {
     name: 'GameMcpProviderStatus',
@@ -9519,7 +9519,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GodotRuntimeView',
-    declaration: 'export interface GodotRuntimeView {\n    readonly state: \'ready\' | \'missing\' | \'installing\' | \'failed\';\n    readonly kind?: GodotRuntimeKind;\n    readonly version?: string;\n    readonly windowless?: boolean;\n    readonly progress?: GodotRuntimeInstallProgress;\n    readonly message?: string;\n}',
+    declaration: 'export interface GodotRuntimeView {\n    readonly state: \'ready\' | \'missing\' | \'installing\' | \'failed\';\n    readonly kind?: GodotRuntimeKind;\n    readonly version?: string;\n    readonly windowless?: boolean;\n    readonly commandModifier?: \'meta\' | \'ctrl\';\n    readonly progress?: GodotRuntimeInstallProgress;\n    readonly message?: string;\n}',
   },
   {
     name: 'GodotRunView',

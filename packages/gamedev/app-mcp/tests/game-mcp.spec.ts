@@ -52,13 +52,15 @@ describe('offerAppTools', () => {
       name: 'fake-app',
       inject: ['mcpManager'],
       apply(child: Context) {
-        offerAppTools(child, 'wasd_fake', { id: 'fake', title: 'Fake', description: 'Fake tools.', instructions: 'Use scene_info.' })
+        offerAppTools(child, 'wasd_fake', { id: 'fake', title: 'Fake', description: 'Fake tools.', instructions: 'Use scene_info.' }, 2)
       },
     })
     await plugin
     await expect.poll(() => provided.length).toBe(1)
     const provider = provided[0] as GameMcpProvider
     expect(provider).toMatchObject({ id: 'fake', title: 'Fake', description: 'Fake tools.', instructions: `Use scene_info.\n\n${sessionNote({ id: 'fake', title: 'Fake' })}` })
+    // Without limitHelpers, the overview names no worker count for the app.
+    expect(provider.workers).toBeUndefined()
     expect(sessionNote({ id: 'fake', title: 'Fake' })).toBe('Agents connected through WASD Engine\'s MCP server, such as you, share one Fake session among '
       + 'themselves, apart from the sessions of WASD Engine\'s own conversations, so another connected agent can change its state between your calls. '
       + 'Agents that work at the same time, such as the subagents of one session, each get a Fake session of their own by passing session, a name such '
@@ -90,7 +92,7 @@ describe('session and project', () => {
       name: 'fake-app',
       inject: ['mcpManager'],
       apply(child: Context) {
-        offerAppTools(child, 'wasd_fake', { id: 'fake', title: 'Fake', description: 'Fake tools.', instructions: 'Use execute_python.' })
+        offerAppTools(child, 'wasd_fake', { id: 'fake', title: 'Fake', description: 'Fake tools.', instructions: 'Use execute_python.' }, 2)
       },
     })
     await expect.poll(() => provided.length).toBe(1)

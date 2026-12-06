@@ -7,8 +7,10 @@
  * get started. It creates the project folder on the Host, adopts it as a Workspace, and opens
  * a new Session in it; Open existing folder hands over to the sidebar's directory flow. While
  * the forge bundle is installed and off, it offers to turn the bundle on, so that a new
- * Session in a project that already has Sessions starts in its own worktree, unless the user
- * builds games with another agent, whose Sessions never start a turn and so never get one.
+ * Session in a project that already has Sessions starts in its own worktree. While the user
+ * builds games with another agent, it offers neither: that agent's Sessions never start a
+ * turn and so never get a worktree, and the sidebar lists the game projects in place of the
+ * Workspace browser, the only surface that shows the directory flow.
  */
 import { useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
@@ -79,7 +81,9 @@ export interface GameProjectState {
   readonly worktrees: WorktreeOffer
   /**
    * Whether the user builds games with another agent: the introduction's workflow choice `agent`, which Settings › Other
-   * agents changes on every platform. A connected agent's Session never starts a turn, so the dialog offers no worktrees.
+   * agents changes on every platform. A connected agent's Session never starts a turn, so the dialog offers no worktrees,
+   * and the sidebar's game list of `@deepseek-ai/dsh-client-ui-game-mcp` replaces the Workspace browser, which alone
+   * shows the directory flow, so the dialog offers no Open existing folder.
    */
   readonly otherAgent: boolean
 }
@@ -281,7 +285,11 @@ export function GameProjectDialog({
   const requested = useGameProjects(state => state.requested)
   const offerWorktrees = useGameProjects(state => state.worktrees === 'offer' && !state.otherAgent)
   const picking = useWorkspaceShortcuts(state => state.addRequested || state.directoryBusy)
-  const flowAvailable = useDirectoryFlow(occupied => occupied)
+  // Open existing folder needs the Workspace browser, which shows the directory flow and settles its request; while the
+  // user builds games with another agent the sidebar shows the game list instead, and an unsettled request would hide
+  // the dialog from every later one.
+  const browserShown = useGameProjects(state => !state.otherAgent)
+  const flowAvailable = useDirectoryFlow(occupied => occupied) && browserShown
   const empty = useWorkspaces(state => state.phase === 'ready' && state.items.length === 0)
   const mayCreate = useRemoteAccess('gameProject/create')
   const mayAdopt = useRemoteAccess('workspace/create')
@@ -307,6 +315,7 @@ function GameProjectForm({ first, suggested, offerWorktrees, flowAvailable, crea
   suggested: string | null
   /** Whether the dialog offers to turn the forge bundle on. */
   offerWorktrees: boolean
+  /** Whether the dialog offers Open existing folder: the sidebar shows the Workspace browser and its directory flow. */
   flowAvailable: boolean
   createGameProject: GameProjectDialogInjected['createGameProject']
   openExistingFolder: () => void

@@ -10,7 +10,7 @@
  * steps show none of their own. Without it, the other steps offer Skip and each step shows its own action, the setup's
  * through a finish action. Without an occupant the introduction asks nothing about another agent and finishes as
  * upstream's does; a saved setup step whose occupant is gone finishes it, and a saved workflow step without its
- * renderer moves on to the purpose.
+ * renderer moves on to the purpose and clears the choice made there.
  */
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -221,12 +221,13 @@ it('asks nothing about another agent and finishes after the detail level, as ups
   expect(process.update).not.toHaveBeenCalledWith({ step: 'agents' })
 })
 
-it('finishes a saved setup step whose occupant is gone, and moves a saved workflow step on to the purpose', async () => {
+it('finishes a saved setup step whose occupant is gone, and moves a saved workflow step on to the purpose without its choice', async () => {
   const agents = mount('agents', false, { workflow: 'agent' })
   expect(agents.complete).toHaveBeenCalledExactlyOnceWith('completed')
   cleanup()
-  const workflow = mount('workflow', false)
+  const workflow = mount('workflow', false, { workflow: 'agent' })
   await act(async () => {})
-  expect(workflow.update).toHaveBeenCalledExactlyOnceWith({ step: 'purpose' })
+  expect(workflow.update).toHaveBeenCalledExactlyOnceWith({ step: 'purpose', workflow: null })
+  expect(document.querySelector('[data-desktop-onboarding="purpose"]')).not.toBeNull()
   expect(workflow.complete).not.toHaveBeenCalled()
 })

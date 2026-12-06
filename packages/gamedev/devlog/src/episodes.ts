@@ -1,7 +1,8 @@
 /**
  * The devlog as the Create devlog dialog reads it, and the devlog videos it starts. {@link parseEntries} reads the
  * entries of `devlog/DEVLOG.md` with the videos and images each links, from the file as `devlog_add` writes it and as
- * people edit it: an entry is a `###` heading under a `## YYYY-MM-DD` heading, outside fenced code. Each devlog video
+ * people edit it: an entry is a `###` heading under a `## YYYY-MM-DD` heading, outside fenced code, named by its date,
+ * its title, and, among the entries that share both, its place in the file's order. Each devlog video
  * gets a folder of its own in `devlog/episodes/`, named after the date it was started, whose `episode.json` holds the
  * entries and clips it covers, its shape, and the user's notes; the Session that makes the video keeps its narration,
  * music, new footage, and the rendered video there. `devlog/episodes/.gitignore` leaves the rendered videos, the `.mp4`
@@ -49,6 +50,8 @@ const LINKS_MEDIA = /\]\((?:videos|images)\//u
 export interface ParsedEntry {
   readonly date: string
   readonly title: string
+  /** Which of the file's entries with this date and title it is, from 1 in the file's order. */
+  readonly occurrence: number
   readonly summary: string
   /** The entry's linked videos and images, in the project folder. */
   readonly media: readonly Omit<DevlogMediaView, 'exists'>[]
@@ -114,7 +117,11 @@ export function parseEntries(text: string): ParsedEntry[] {
     }
     entry?.lines.push(line)
   }
+  // The entries before each one with its date and title, by date and title.
+  const earlier = new Map<string, number>()
   return found.map(({ date: day, title, lines }) => {
+    const occurrence = (earlier.get(`${day}\n${title}`) ?? 0) + 1
+    earlier.set(`${day}\n${title}`, occurrence)
     const media = new Map<string, Omit<DevlogMediaView, 'exists'>>()
     for (const line of lines) {
       for (const match of line.matchAll(MEDIA_LINK)) {
@@ -122,7 +129,7 @@ export function parseEntries(text: string): ParsedEntry[] {
         if (file !== undefined && !media.has(file.path)) media.set(file.path, file)
       }
     }
-    return { date: day, title, summary: summaryOf(lines), media: [...media.values()] }
+    return { date: day, title, occurrence, summary: summaryOf(lines), media: [...media.values()] }
   })
 }
 
@@ -183,7 +190,8 @@ function episodeFile(text: string): EpisodeFile | undefined {
   const { number, created, format, notes, entries } = value as Record<string, unknown>
   const entry = (item: unknown): item is DevlogEpisodeEntry => {
     if (typeof item !== 'object' || item === null) return false
-    const { date, title, media } = item as Record<string, unknown>
+    const { date, title, occurrence, media } = item as Record<string, unknown>
+    if (occurrence !== undefined && (typeof occurrence !== 'number' || !Number.isInteger(occurrence) || occurrence < 1)) return false
     return typeof date === 'string' && typeof title === 'string' && Array.isArray(media) && media.every(path => typeof path === 'string')
   }
   if (typeof number !== 'number' || !Number.isInteger(number) || number < 1 || typeof created !== 'string') return undefined
@@ -225,9 +233,9 @@ async function readEpisodes(project: string): Promise<(DevlogEpisodeView & { rea
   return episodes.flat().sort((left, right) => left.created.localeCompare(right.created) || left.folder.localeCompare(right.folder))
 }
 
-/** The key of an entry by its date and title. */
-function entryKey(entry: { readonly date: string; readonly title: string }): string {
-  return `${entry.date}\n${entry.title}`
+/** The key of an entry by its date, title, and occurrence, which is the first when absent. */
+function entryKey(entry: Pick<DevlogEpisodeEntry, 'date' | 'title' | 'occurrence'>): string {
+  return `${entry.date}\n${entry.title}\n${String(entry.occurrence ?? 1)}`
 }
 
 /**
@@ -287,7 +295,11 @@ export async function startEpisode(project: string, request: DevlogEpisodeReques
   for (const entry of request.entries) {
     const found = view.entries.find(item => entryKey(item) === entryKey(entry))
     if (found === undefined) {
-      throw new RemoteError('devlog/unknown-entry', `The devlog has no entry "${entry.title}" under ${entry.date}.`, { date: entry.date, title: entry.title })
+      const occurrence = entry.occurrence ?? 1
+      const message = occurrence === 1
+        ? `The devlog has no entry "${entry.title}" under ${entry.date}.`
+        : `The devlog has fewer than ${String(occurrence)} entries "${entry.title}" under ${entry.date}.`
+      throw new RemoteError('devlog/unknown-entry', message, { date: entry.date, title: entry.title })
     }
     for (const path of entry.media) {
       if (!found.media.some(file => file.path === path && file.exists)) {
@@ -295,10 +307,15 @@ export async function startEpisode(project: string, request: DevlogEpisodeReques
       }
     }
   }
-  const entries = view.entries.flatMap((entry) => {
+  const entries = view.entries.flatMap((entry): DevlogEpisodeEntry[] => {
     const chosen = asked.get(entryKey(entry))
     if (chosen === undefined) return []
-    return [{ date: entry.date, title: entry.title, media: entry.media.map(file => file.path).filter(path => chosen.media.includes(path)) }]
+    return [{
+      date: entry.date,
+      title: entry.title,
+      ...entry.occurrence === 1 ? {} : { occurrence: entry.occurrence },
+      media: entry.media.map(file => file.path).filter(path => chosen.media.includes(path)),
+    }]
   })
   const devlog = await devlogFolder(view.projectDir, DEVLOG_FOLDER)
   await markFolder(devlog, '.gdignore', '')

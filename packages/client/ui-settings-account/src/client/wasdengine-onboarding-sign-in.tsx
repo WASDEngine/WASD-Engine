@@ -5,7 +5,6 @@
  * only end a browser attempt. The introduction ends once the sign-in is stored. `WasdengineDesktopOnboardingEntry`
  * hands `DesktopOnboarding` the `renderSignIn` that draws it.
  */
-import { useEffect } from 'react'
 import type { SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import type { AccountKey } from './locales.ts'
@@ -20,7 +19,10 @@ export interface OnboardingSignInProps {
   readonly start: () => Promise<void>
   /** @param id - attempt to cancel. @returns after cancellation or an already-admitted commit. */
   readonly cancel: (id: SignInAttemptId) => Promise<void>
-  /** Open or dismiss the account menu's sign-in dialog, which `start` opens and the step dismisses. */
+  /**
+   * Open or dismiss the account menu's sign-in dialog. `start` also opens it, and the step dismisses it once each start
+   * it makes settles, so the menu opens no sign-in dialog after the introduction.
+   */
   readonly showLogin: (visible: boolean) => void
   readonly t: (key: AccountKey) => string
 }
@@ -31,10 +33,14 @@ export interface OnboardingSignInProps {
  * @returns the dialog, or nothing once the sign-in is stored.
  */
 export function OnboardingSignInStep({ account, colorScheme, start, cancel, showLogin, t }: OnboardingSignInProps) {
-  const signedIn = account.view?.status === 'credential-stored'
-  const loginVisible = account.loginVisible === true
-  useEffect(() => { if (signedIn && loginVisible) showLogin(false) }, [signedIn, loginVisible, showLogin])
-  if (signedIn) return null
-  return <SignInDialog account={account} colorScheme={colorScheme} start={start} cancel={cancel} t={t}
+  if (account.view?.status === 'credential-stored') return null
+  const startHere = async (): Promise<void> => {
+    try {
+      await start()
+    } finally {
+      showLogin(false)
+    }
+  }
+  return <SignInDialog account={account} colorScheme={colorScheme} start={startHere} cancel={cancel} t={t}
     close={() => { showLogin(false) }} required />
 }

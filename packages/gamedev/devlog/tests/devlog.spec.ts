@@ -164,6 +164,22 @@ describe('Devlog.add', () => {
     expect(await exists('devlog')).toBe(false)
   })
 
+  it('refuses details that leave a code block open before writing anything, and adds entries after a code block that a person left open', async () => {
+    const devlog = new Devlog(LIMITS)
+    await file('recordings/clip.mp4')
+    expect(await failure(devlog.add(project, entry('Jump', ['recordings/clip.mp4'], 'The jump:\n```gdscript\nvelocity.y = JUMP'), signal))).toEqual({
+      code: DEVLOG_ERROR.argument,
+      message: 'details must close each code block they open: end it with a line of ```, or the devlog\'s later entries would read as code.',
+    })
+    expect(await exists('devlog')).toBe(false)
+    expect(await exists('recordings/clip.mp4')).toBe(true)
+    const edited = `${DEVLOG_HEADER}\n## 2026-11-30\n\n### Start\n\nThe speed:\n\n\`\`\`gdscript\nvar speed := 4\n`
+    await file('devlog/DEVLOG.md', edited)
+    await devlog.add(project, entry('Double jump'), signal)
+    await devlog.add(project, entry('Wall slide'), signal)
+    expect(await devlogText()).toBe(`${edited}\`\`\`\n\n### Double jump\n\nThe player can jump again in mid-air.\n\n### Wall slide\n\nThe player can jump again in mid-air.\n`)
+  })
+
   it('refuses a missing project folder, a file in its place, a devlog folder that leads outside, and a DEVLOG.md that is not a file', async () => {
     const devlog = new Devlog(LIMITS)
     expect(await failure(devlog.add(join(root, 'none'), entry('Double jump'), signal)))
@@ -237,6 +253,7 @@ describe('the devlog\'s text', () => {
     expect(appendedText('  \n', '2026-11-30', block)).toBe(`${DEVLOG_HEADER}\n## 2026-11-30\n\n### Double jump\n\nHigher.\n`)
     expect(appendedText('My notes', '2026-11-30', block)).toBe('\n\n## 2026-11-30\n\n### Double jump\n\nHigher.\n')
     expect(appendedText('## 2026-11-30\n\n### Start\n\nA cube.\n', '2026-11-30', block)).toBe('\n### Double jump\n\nHigher.\n')
+    expect(appendedText('## 2026-11-30\n\n### Start\n\nA cube.\n\n', '2026-11-30', block)).toBe('### Double jump\n\nHigher.\n')
     expect(appendedText('## 2026-11-30\n\n### Start\n\nA cube.\n\n## Ideas\n\n- Grapple\n', '2026-11-30', block))
       .toBe('\n## 2026-11-30\n\n### Double jump\n\nHigher.\n')
     expect(appendedText('## 2026-11-30\r\n\r\n### Start\r\n', '2026-11-30', block)).toBe('\r\n### Double jump\r\n\r\nHigher.\r\n')
@@ -265,6 +282,28 @@ describe('the devlog\'s text', () => {
     // GDScript comments in a code block, a fourth-level heading, and a hashtag are no heading of the devlog's.
     const code = 'The jump buffer:\n```gdscript\n# Remember the press for 0.1 s.\nvar buffer := 0.1\n```\n#### Tuning\n#jam'
     expect(checkedDetails(code, 200)).toBe(code)
+  })
+
+  it('refuses details that leave a code block open, opening and closing code blocks as CommonMark does', () => {
+    const unclosed = (fence: string): string => `details must close each code block they open: end it with a line of ${fence}, or the devlog's later entries would read as code.`
+    expect(() => checkedDetails('The jump:\n```gdscript\nvelocity.y = JUMP', 200)).toThrow(unclosed('```'))
+    // A shorter fence, a fence of the other character, and a fence with text after it close nothing.
+    expect(() => checkedDetails('~~~~\nvar a := 1\n~~~\n```', 200)).toThrow(unclosed('~~~~'))
+    expect(() => checkedDetails('```\nvar a := 1\n```gdscript\nvar b := 2', 200)).toThrow(unclosed('```'))
+    // A longer fence closes the block, and so does a fence followed by spaces.
+    const closed = '````\nvar a := 1\n`````\n~~~\n# A comment\n~~~  \nDone.'
+    expect(checkedDetails(closed, 200)).toBe(closed)
+    // A line that starts with inline code opens no block, so a heading after it still counts.
+    expect(checkedDetails('```coyote_time``` is now 0.1 s.', 200)).toBe('```coyote_time``` is now 0.1 s.')
+    expect(() => checkedDetails('```coyote_time``` is now 0.1 s.\n# Tuning', 200)).toThrow('details must not hold headings')
+    expect(lastDay('## 2026-11-29\n\n```coyote_time``` is now 0.1 s.\n\n## 2026-11-30\n')).toBe('2026-11-30')
+  })
+
+  it('ends a code block that the devlog leaves open before the entry it appends', () => {
+    const block = entryText('Double jump', 'Higher.', [])
+    expect(appendedText('## 2026-11-30\n\n### Start\n\n```gdscript\nvar speed := 4\n', '2026-11-30', block)).toBe('```\n\n### Double jump\n\nHigher.\n')
+    expect(appendedText('## 2026-11-30\r\n\r\n### Start\r\n\r\n~~~~\r\n## Not a day', '2026-12-01', block))
+      .toBe('\r\n~~~~\r\n\r\n## 2026-12-01\r\n\r\n### Double jump\r\n\r\nHigher.\r\n')
   })
 
   it('names media after the title in any script, and a title without letters or digits as a change', () => {

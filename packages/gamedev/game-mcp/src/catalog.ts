@@ -61,15 +61,41 @@ const PURPOSE = 'WASD Engine is the game development app open on this computer, 
   + 'the reason must convince.'
 
 /**
- * The overview's paragraph on a new game's project, the plugins' guides, the server's own tools, and helper agents: a
- * helper's whole conversation is read again at each of its steps, so a new task goes to a new helper with a short one.
+ * A count of things, such as `2 Blender workers` or `1 Blender worker`.
+ * @param count - how many.
+ * @param noun - the singular noun.
+ * @returns the count and the noun, plural unless the count is 1.
  */
-const WORKING = `For a new game, create its project with ${CREATE_PROJECT_TOOL} and make the game in the folder it returns. `
-  + 'Before you first use a plugin\'s tools, read its guide: below, or, if your client cut these '
-  + `instructions short, from ${SEARCH_TOOL} with plugin set to its id and no query. `
-  + `${CALL_TOOL} calls a tool your tool list lacks. `
-  + 'Every tool runs on this computer with the user\'s permissions. Some guides name their own plugin\'s tools without its prefix: add it, '
-  + 'as in blender_scene_info. Give each helper agent one task, and each new task to a new helper.'
+function counted(count: number, noun: string): string {
+  return `${String(count)} ${noun}${count === 1 ? '' : 's'}`
+}
+
+/**
+ * The overview's paragraph on a new game's project, the plugins' guides, the server's own tools, and helper agents.
+ * Each helper first spends tokens on learning the project and the guides it needs, so a helper takes a batch of
+ * related assets and small jobs take none; and each agent that uses a provider with `workers`, the agent that reads
+ * the paragraph included, keeps one of them until it closes its session while other agents' calls wait, so the
+ * paragraph names each such provider's count as the most sessions at once, one for each helper and one for the agent.
+ * @param providers - the providers offered now.
+ * @returns the paragraph.
+ */
+function working(providers: readonly GameMcpProvider[]): string {
+  const limits = providers.flatMap(({ title, workers }) => workers === undefined
+    ? []
+    : [` Run at most ${counted(workers, `${title} session`)} at once, one per helper plus yours until you close it.`])
+  return `For a new game, create its project with ${CREATE_PROJECT_TOOL} and make the game in the folder it returns. `
+    + `Before you first use a plugin's tools, read its guide below, or from ${SEARCH_TOOL} with plugin set to its id and no query. `
+    + `${CALL_TOOL} calls a tool your tool list lacks. `
+    + 'Every tool runs on this computer with the user\'s permissions. '
+    + `Give each helper agent a batch of related assets, such as all 3D models, and do small jobs yourself.${limits.join('')}`
+}
+
+/**
+ * The paragraph that opens the plugins' guides in the instructions. Guides written for Sessions, such as Blender's, name
+ * their own plugin's tools without its prefix.
+ */
+const GUIDES = 'The plugins\' guides follow under their titles. Some guides name their own plugin\'s tools without its prefix: add it, '
+  + 'as in blender_scene_info.'
 
 /** The overview's paragraph on what the agent tells the user about the tools and add-ons it uses and skips. */
 const SKIPPING = 'In your plan and final summary, name the tools and add-ons you use. For each one that fits the work but you skip, '
@@ -295,9 +321,10 @@ export class GameToolCatalog {
 
   /**
    * Write the overview that opens the server instructions: that the tools exist to raise the game's quality, where the
-   * guides are, what to tell the user about skipped tools, and then what each provider adds, in its description. It holds
-   * everything an agent must know, because harnesses may cut the instructions after {@link OVERVIEW_LIMIT} characters;
-   * an overview longer than that loses the end of the plugin list first, and `search_game_tools` lists every plugin.
+   * guides are, how to split the work among helper agents, what to tell the user about skipped tools, and then what each
+   * provider adds, in its description. It holds everything an agent must know, because harnesses may cut the
+   * instructions after {@link OVERVIEW_LIMIT} characters; an overview longer than that loses the end of the plugin list
+   * first, and `search_game_tools` lists every plugin.
    * @returns the overview.
    */
   overview(): string {
@@ -305,16 +332,17 @@ export class GameToolCatalog {
     const plugins = providers.length === 0
       ? 'No plugin offers tools right now.'
       : `What each plugin adds:\n${providers.map(provider => `- ${provider.title} (${provider.id}_*): ${provider.description}`).join('\n')}`
-    return [PURPOSE, WORKING, SKIPPING, plugins].join('\n\n')
+    return [PURPOSE, working(providers), SKIPPING, plugins].join('\n\n')
   }
 
   /**
-   * Write the server instructions: the overview, then each provider's guide under its title.
+   * Write the server instructions: the overview, then, when a provider has a guide, a paragraph that asks to add the
+   * prefix where a guide leaves it out, and each provider's guide under its title.
    * @returns the instructions.
    */
   instructions(): string {
     const guides = this.offeredProviders().flatMap(provider => provider.instructions === undefined ? [] : [`## ${provider.title}\n\n${provider.instructions}`])
-    return [this.overview(), ...guides].join('\n\n')
+    return [this.overview(), ...guides.length === 0 ? [] : [GUIDES, ...guides]].join('\n\n')
   }
 
   /**

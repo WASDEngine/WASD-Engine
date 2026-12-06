@@ -25,6 +25,7 @@ function dependencies(
       return reply
     },
     takeNotes: () => notes.splice(0),
+    stopWorker: async () => false,
     dataRoot: '/data/app',
     requestTimeoutMs: 600_000,
     maxTimeoutMs: 900_000,

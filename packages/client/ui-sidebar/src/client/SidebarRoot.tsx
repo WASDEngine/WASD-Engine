@@ -69,19 +69,29 @@ type NewSessionRowProps =
   Pick<SidebarSectionOwnerProps, 'wide'>
   & { readonly label: string; readonly ariaLabel: string; readonly shortcut: ShortcutCatalogEntry | undefined }
   & { readonly onStart: () => void }
+  & PropsRenderSlots<'sidebar.session.action'>
 
-/** New Session as the first panel row, where a mode switch holds the New Session bar's place. */
-function NewSessionRow({ wide, label, ariaLabel, shortcut, onStart }: NewSessionRowProps) {
+/**
+ * New Session as the first panel row, where a mode switch holds the New Session bar's place. As in the bar, the
+ * session-action HOC layer renders the row, then its occupants' controls.
+ */
+function NewSessionRow({ wide, label, ariaLabel, shortcut, onStart, renderSlot }: NewSessionRowProps) {
   return (
-    <div className={clsx(css.panelEntry, wide && css.panelEntryWide)}>
-      <Tooltip label={ariaLabel} shortcutKeys={shortcut?.keys} delayMs={500} disabled={wide}>
-        <button type="button" className={css.panelRow} aria-label={ariaLabel} aria-keyshortcuts={shortcut?.aria} onClick={onStart}>
-          <span className={css.panelGlyph} aria-hidden="true">
-            {wide ? <IconNewChatOutlineMedium size={16} /> : <IconNewChatOutlineRegular size={18} />}
-          </span>
-          {wide && <span className={clsx(css.panelTitle, css.wide)}>{label}</span>}
-        </button>
-      </Tooltip>
+    <div className={css.newSessionEntry}>
+      {renderSlot('sidebar.session.action', { wide }, {
+        children: (
+          <div className={clsx(css.panelEntry, wide && css.panelEntryWide)}>
+            <Tooltip label={ariaLabel} shortcutKeys={shortcut?.keys} delayMs={500} disabled={wide}>
+              <button type="button" className={css.panelRow} aria-label={ariaLabel} aria-keyshortcuts={shortcut?.aria} onClick={onStart}>
+                <span className={css.panelGlyph} aria-hidden="true">
+                  {wide ? <IconNewChatOutlineMedium size={16} /> : <IconNewChatOutlineRegular size={18} />}
+                </span>
+                {wide && <span className={clsx(css.panelTitle, css.wide)}>{label}</span>}
+              </button>
+            </Tooltip>
+          </div>
+        ),
+      })}
     </div>
   )
 }
@@ -416,7 +426,8 @@ export function SidebarRoot({
           {(panels.length > 0 || newSessionRow) && (
             <nav className={css.panelList} aria-label={t('panels.label')}>
               {newSessionRow && (
-                <NewSessionRow wide={wide} label={t('session.new')} ariaLabel={t('session.new.label')} shortcut={newShortcut} onStart={openNewSession} />
+                <NewSessionRow wide={wide} label={t('session.new')} ariaLabel={t('session.new.label')} shortcut={newShortcut} onStart={openNewSession}
+                  renderSlot={renderSlot} />
               )}
               {panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id)).map(({ id, label }) => (
                 <PanelRow

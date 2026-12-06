@@ -79,6 +79,12 @@
     },
     {
       "path": "../godot/tsconfig.client.json"
+    },
+    {
+      "path": "../../client/ui-action-cards"
+    },
+    {
+      "path": "../../interaction/action-cards"
     }
   ]
 }

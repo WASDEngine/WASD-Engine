@@ -111,9 +111,12 @@ jobs:
           packages/mcp/mcp-client
           packages/client/ui-plugin-manager/tests/components.client.spec.tsx
           packages/util/official-bundles
+          packages/boot/plugin-manager/tests/manager.spec.ts
           packages/extensions/plugin-recommendations
           scripts/optional-bundles.spec.ts
           scripts/wasdengine-absent-paths.spec.ts
+          scripts/verify-client-packages.spec.ts
+          packages/experimental/webworker-packer/tests/profile-image.spec.ts
           packages/client/ui-theme/tests
           packages/client/ui-sidebar-browser
           packages/client/ui-primitives/tests/web-block.client.spec.tsx

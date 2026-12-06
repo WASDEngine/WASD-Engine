@@ -1,4 +1,7 @@
-/** Copy of the Export / Share and Multiplayer buttons, Explore Games, and the first build tip, owned by the locale dictionaries. */
+/**
+ * Copy of the Export / Share and Multiplayer buttons, the share card, Explore Games, and the first build tip, owned by
+ * the locale dictionaries.
+ */
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Locale namespace of WASD Engine Plugins' browser half. */
@@ -61,6 +64,12 @@ export const en = {
   'export.failed': 'Could not start the export. {message}',
   'export.prompt': 'Export this game as it is now with these tool calls, one after another, without changing any of its files, then tell me where each file is, how to open, install, or upload it, and what any Web check found:\n{calls}',
   'share.projectLabel': 'Export / Share {title}',
+  'card.dismiss': 'Not now',
+  'card.dismissed': 'Not now. Share the game anytime with Export / Share.',
+  'card.sharedPublic': 'You asked the agent to share the game on Explore.',
+  'card.sharedPrivate': 'You asked the agent to share the game with a private link.',
+  'card.unavailable': 'This action is unavailable right now.',
+  'card.transport': 'Could not confirm the result. Reconnect and check the card before retrying.',
   'agent.createPrompt': 'Create prompt',
   'agent.promptDescription': 'Paste this prompt into the agent that builds this game. The agent does the work with WASD Engine\'s tools.',
   'agent.prompt': 'Prompt for your agent',
@@ -171,7 +180,7 @@ export type WasdPluginsUiKey = keyof typeof en
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** The Export / Share and Multiplayer buttons, Explore Games, and the first build tip. */
+    /** The Export / Share and Multiplayer buttons, the share card, Explore Games, and the first build tip. */
     wasdPlugins: WasdPluginsUiKey
   }
 }
@@ -233,6 +242,12 @@ export const zh = {
   'export.failed': '无法开始导出。{message}',
   'export.prompt': '按游戏现在的样子，用下面这些工具调用依次导出这个游戏，不要修改它的任何文件，然后告诉我每个文件在哪里、怎么打开、安装或上传，以及 Web 检查发现了什么：\n{calls}',
   'share.projectLabel': '导出 / 分享 {title}',
+  'card.dismiss': '暂不需要',
+  'card.dismissed': '暂不分享。随时可以用“导出 / 分享”分享这个游戏。',
+  'card.sharedPublic': '你已请智能体把游戏分享到探索页。',
+  'card.sharedPrivate': '你已请智能体用私密链接分享游戏。',
+  'card.unavailable': '暂时无法执行此操作。',
+  'card.transport': '暂时无法确认结果，请重新连接并查看卡片状态后再重试',
   'agent.createPrompt': '生成提示词',
   'agent.promptDescription': '把这段提示词粘贴到制作这个游戏的智能体中，它会用 WASD Engine 的工具完成这些工作。',
   'agent.prompt': '给智能体的提示词',
@@ -395,6 +410,12 @@ export const ja = {
   'export.failed': 'エクスポートを開始できませんでした。{message}',
   'export.prompt': '次のツール呼び出しを順番に実行して、このゲームを今のままエクスポートしてください。ファイルは一切変更せず、各ファイルの場所と、開き方、インストール方法、アップロード方法、そして Web チェックで見つかった内容を教えてください：\n{calls}',
   'share.projectLabel': '{title} をエクスポート / 共有',
+  'card.dismiss': '今はしない',
+  'card.dismissed': '今は共有しません。「エクスポート / 共有」でいつでも共有できます。',
+  'card.sharedPublic': 'ゲームを Explore で共有するようエージェントに依頼しました。',
+  'card.sharedPrivate': 'ゲームを非公開リンクで共有するようエージェントに依頼しました。',
+  'card.unavailable': 'この操作は現在利用できません。',
+  'card.transport': '結果を確認できませんでした。再接続してカードを確認してから再試行してください。',
   'agent.createPrompt': 'プロンプトを作成',
   'agent.promptDescription': 'このプロンプトを、このゲームを作っているエージェントに貼り付けてください。エージェントが WASD Engine のツールで作業します。',
   'agent.prompt': 'エージェントへのプロンプト',
@@ -557,6 +578,12 @@ export const es = {
   'export.failed': 'No se pudo iniciar la exportación. {message}',
   'export.prompt': 'Exporta este juego tal como está con estas llamadas a herramientas, una tras otra, sin cambiar ninguno de sus archivos, y luego dime dónde está cada archivo, cómo abrirlo, instalarlo o subirlo, y qué encontró la comprobación web:\n{calls}',
   'share.projectLabel': 'Exportar / Compartir {title}',
+  'card.dismiss': 'Ahora no',
+  'card.dismissed': 'Ahora no. Comparte el juego cuando quieras con «Exportar / Compartir».',
+  'card.sharedPublic': 'Pediste al agente que comparta el juego en Explorar.',
+  'card.sharedPrivate': 'Pediste al agente que comparta el juego con un enlace privado.',
+  'card.unavailable': 'Esta acción no está disponible ahora.',
+  'card.transport': 'No se pudo confirmar el resultado. Vuelve a conectarte y revisa la tarjeta antes de reintentar.',
   'agent.createPrompt': 'Crear prompt',
   'agent.promptDescription': 'Pega este prompt en el agente que crea este juego. El agente hace el trabajo con las herramientas de WASD Engine.',
   'agent.prompt': 'Prompt para tu agente',
@@ -719,6 +746,12 @@ export const fr = {
   'export.failed': 'Impossible de lancer l’export. {message}',
   'export.prompt': 'Exporte ce jeu tel quel avec ces appels d’outils, l’un après l’autre, sans modifier aucun de ses fichiers, puis dis-moi où se trouve chaque fichier, comment l’ouvrir, l’installer ou l’envoyer, et ce qu’a trouvé la vérification web :\n{calls}',
   'share.projectLabel': 'Exporter / Partager {title}',
+  'card.dismiss': 'Pas maintenant',
+  'card.dismissed': 'Pas maintenant. Partagez le jeu quand vous voulez avec « Exporter / Partager ».',
+  'card.sharedPublic': 'Vous avez demandé à l’agent de partager le jeu sur Explorer.',
+  'card.sharedPrivate': 'Vous avez demandé à l’agent de partager le jeu avec un lien privé.',
+  'card.unavailable': 'Cette action n’est pas disponible pour le moment.',
+  'card.transport': 'Impossible de confirmer le résultat. Reconnectez-vous et vérifiez la carte avant de réessayer.',
   'agent.createPrompt': 'Créer le prompt',
   'agent.promptDescription': 'Collez ce prompt dans l’agent qui crée ce jeu. L’agent fait le travail avec les outils de WASD Engine.',
   'agent.prompt': 'Prompt pour votre agent',
@@ -881,6 +914,12 @@ export const de = {
   'export.failed': 'Der Export konnte nicht gestartet werden. {message}',
   'export.prompt': 'Exportiere dieses Spiel so, wie es ist, mit diesen Tool-Aufrufen, einem nach dem anderen, ohne eine seiner Dateien zu ändern, und sag mir dann, wo jede Datei liegt, wie man sie öffnet, installiert oder hochlädt und was die Web-Prüfung gefunden hat:\n{calls}',
   'share.projectLabel': '{title} exportieren / teilen',
+  'card.dismiss': 'Nicht jetzt',
+  'card.dismissed': 'Nicht jetzt. Mit „Exportieren / Teilen“ kannst du das Spiel jederzeit teilen.',
+  'card.sharedPublic': 'Du hast den Agenten gebeten, das Spiel auf Explore zu teilen.',
+  'card.sharedPrivate': 'Du hast den Agenten gebeten, das Spiel mit einem privaten Link zu teilen.',
+  'card.unavailable': 'Diese Aktion ist gerade nicht verfügbar.',
+  'card.transport': 'Das Ergebnis konnte nicht bestätigt werden. Verbinde dich erneut und prüfe die Karte, bevor du es noch einmal versuchst.',
   'agent.createPrompt': 'Prompt erstellen',
   'agent.promptDescription': 'Füge diesen Prompt in den Agenten ein, der dieses Spiel baut. Der Agent erledigt die Arbeit mit den Tools von WASD Engine.',
   'agent.prompt': 'Prompt für deinen Agenten',
@@ -1043,6 +1082,12 @@ export const ru = {
   'export.failed': 'Не удалось начать экспорт. {message}',
   'export.prompt': 'Экспортируй эту игру как есть этими вызовами инструментов, один за другим, не меняя ни одного её файла, затем скажи мне, где лежит каждый файл, как его открыть, установить или загрузить и что нашла веб-проверка:\n{calls}',
   'share.projectLabel': 'Экспорт / Поделиться: {title}',
+  'card.dismiss': 'Не сейчас',
+  'card.dismissed': 'Не сейчас. Поделиться игрой можно в любой момент через «Экспорт / Поделиться».',
+  'card.sharedPublic': 'Вы попросили агента опубликовать игру в «Обзоре».',
+  'card.sharedPrivate': 'Вы попросили агента поделиться игрой по приватной ссылке.',
+  'card.unavailable': 'Это действие сейчас недоступно.',
+  'card.transport': 'Не удалось подтвердить результат. Переподключитесь и проверьте карточку перед повторной попыткой.',
   'agent.createPrompt': 'Создать промпт',
   'agent.promptDescription': 'Вставьте этот промпт в агента, который создаёт эту игру. Агент выполнит работу с помощью инструментов WASD Engine.',
   'agent.prompt': 'Промпт для вашего агента',
@@ -1205,6 +1250,12 @@ export const pt = {
   'export.failed': 'Não foi possível iniciar a exportação. {message}',
   'export.prompt': 'Exporte este jogo como está com estas chamadas de ferramentas, uma após a outra, sem alterar nenhum dos arquivos dele, e depois me diga onde está cada arquivo, como abri-lo, instalá-lo ou enviá-lo e o que a verificação web encontrou:\n{calls}',
   'share.projectLabel': 'Exportar / Compartilhar {title}',
+  'card.dismiss': 'Agora não',
+  'card.dismissed': 'Agora não. Compartilhe o jogo quando quiser com “Exportar / Compartilhar”.',
+  'card.sharedPublic': 'Você pediu ao agente para compartilhar o jogo no Explorar.',
+  'card.sharedPrivate': 'Você pediu ao agente para compartilhar o jogo com um link privado.',
+  'card.unavailable': 'Esta ação não está disponível agora.',
+  'card.transport': 'Não foi possível confirmar o resultado. Reconecte-se e verifique o cartão antes de tentar novamente.',
   'agent.createPrompt': 'Criar prompt',
   'agent.promptDescription': 'Cole este prompt no agente que cria este jogo. O agente faz o trabalho com as ferramentas do WASD Engine.',
   'agent.prompt': 'Prompt para o seu agente',

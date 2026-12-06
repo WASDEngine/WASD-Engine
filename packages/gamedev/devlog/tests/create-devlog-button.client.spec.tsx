@@ -22,7 +22,7 @@ import {
 } from '../src/client/CreateDevlogButton.tsx'
 import { de, en, es, fr, ja, pt, ru, zh, type DevlogUiKey } from '../src/client/locales.ts'
 import { CREATE_DEVLOG_ORDER, devlogAgentPrompt, devlogPrompt, mediaUrl } from '../src/client/mount.ts'
-import type { DevlogProjectView } from '../src/types.ts'
+import type { DevlogEntryView, DevlogProjectView } from '../src/types.ts'
 
 afterEach(() => { cleanup() })
 
@@ -34,15 +34,18 @@ const PROJECT = '/games/cube'
 const VIEW: DevlogProjectView = {
   projectDir: PROJECT,
   entries: [
-    { date: '2026-11-20', title: 'First level', summary: 'A meadow with three paths.', media: [{ path: 'devlog/videos/level.mp4', kind: 'video', exists: true }], episode: 'devlog/episodes/2026-11-21' },
     {
-      date: '2026-11-28', title: 'Double jump', summary: 'Second jump at 70% height.', media: [
+      date: '2026-11-20', title: 'First level', occurrence: 1, summary: 'A meadow with three paths.',
+      media: [{ path: 'devlog/videos/level.mp4', kind: 'video', exists: true }], episode: 'devlog/episodes/2026-11-21',
+    },
+    {
+      date: '2026-11-28', title: 'Double jump', occurrence: 1, summary: 'Second jump at 70% height.', media: [
         { path: 'devlog/videos/jump.mp4', kind: 'video', exists: true },
         { path: 'devlog/images/jump.png', kind: 'image', exists: true },
         { path: 'devlog/videos/lost.mp4', kind: 'video', exists: false },
       ],
     },
-    { date: '2026-11-30', title: 'Faster loading', summary: '', media: [] },
+    { date: '2026-11-30', title: 'Faster loading', occurrence: 1, summary: '', media: [] },
   ],
   episodes: [{ folder: 'devlog/episodes/2026-11-21', number: 1, created: '2026-11-21T10:00:00.000Z', video: 'devlog/episodes/2026-11-21/cube-devlog-1.mp4' }],
 }
@@ -141,6 +144,28 @@ describe('CreateDevlogButton', () => {
       notes: 'Keep it upbeat.',
     })
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('keeps the choice and clips of each of two entries with one date and title apart, and starts the video with the chosen one', async () => {
+    const polish = (occurrence: number, clip: string): DevlogEntryView => ({
+      date: '2026-12-05', title: 'Polish', occurrence, summary: '', media: [{ path: clip, kind: 'video', exists: true }],
+    })
+    const entries = [polish(1, 'devlog/videos/polish.mp4'), polish(2, 'devlog/videos/polish-2.mp4')]
+    const { start } = setup({ read: () => Promise.resolve({ view: { projectDir: PROJECT, entries, episodes: [] } }) })
+    const dialog = await openDialog()
+    const rows = within(dialog).getAllByRole('listitem')
+    const entryOf = (row: HTMLElement): HTMLInputElement => within(row).getAllByRole('checkbox')[0] as HTMLInputElement
+    const [newer, older] = rows.map(entryOf)
+    if (newer === undefined || older === undefined) throw new Error('expected two rows')
+    await act(async () => { fireEvent.click(clipBox(dialog, 'polish-2.mp4')) })
+    expect([clipBox(dialog, 'polish-2.mp4').checked, clipBox(dialog, 'polish.mp4').checked]).toEqual([false, true])
+    await act(async () => { fireEvent.click(older) })
+    expect([newer.checked, older.checked]).toEqual([true, false])
+    expect(within(dialog).getByText('1 of 2 selected')).toBeTruthy()
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: en['devlog.next'] })) })
+    expect(start).toHaveBeenCalledWith(WORKSPACE, PROJECT, {
+      entries: [{ date: '2026-12-05', title: 'Polish', occurrence: 2, media: [] }], format: 'landscape', notes: '',
+    })
   })
 
   it('chooses all or none, and needs a choice while the devlog has entries', async () => {
@@ -278,20 +303,24 @@ describe('devlog video prompt', () => {
     entries: [{ date: '2026-11-28', title: 'Double jump', media: ['devlog/videos/jump.mp4', 'devlog/images/jump.png'] }, { date: '2026-11-30', title: 'Faster loading', media: [] }],
   }
 
-  it('names the skill, the folder, the shape, each change with its clips, and the notes', () => {
-    expect(devlogPrompt(t, started, { format: 'landscape', notes: 'Use my voice.' })).toBe(
+  it('names the skill, the shape, the notes, and the folder, the devlog, and each change\'s clips by their paths in the project folder', () => {
+    expect(devlogPrompt(t, PROJECT, started, { format: 'landscape', notes: 'Use my voice.' })).toBe(
       'Make devlog #3 of this game with the devlog-video skill: a landscape video, 1920x1080, one to four minutes long. Keep its files in '
-      + 'devlog/episodes/2026-12-01, whose episode.json lists what it covers. Cover these changes from devlog/DEVLOG.md:\n'
-      + '- 2026-11-28 · Double jump (clips: devlog/videos/jump.mp4, devlog/images/jump.png)\n'
+      + '/games/cube/devlog/episodes/2026-12-01, whose episode.json lists what it covers. Cover these changes from /games/cube/devlog/DEVLOG.md:\n'
+      + '- 2026-11-28 · Double jump (clips: /games/cube/devlog/videos/jump.mp4, /games/cube/devlog/images/jump.png)\n'
       + '- 2026-11-30 · Faster loading (no clip; record one)\n\n'
       + 'My notes: Use my voice.')
+    // A Windows project folder keeps its separators.
+    expect(devlogPrompt(t, 'C:\\Games\\Cube\\', started, { format: 'landscape', notes: '' })).toContain(
+      'Keep its files in C:\\Games\\Cube\\devlog\\episodes\\2026-12-01, whose episode.json lists what it covers. Cover these changes from '
+      + 'C:\\Games\\Cube\\devlog\\DEVLOG.md:\n- 2026-11-28 · Double jump (clips: C:\\Games\\Cube\\devlog\\videos\\jump.mp4, ')
   })
 
   it('asks for a video of the game as it is without entries, in the user\'s language', () => {
     const empty = { ...started, entries: [] }
-    expect(devlogPrompt(t, empty, { format: 'vertical', notes: '' })).toBe('Make devlog #3 of this game with the devlog-video skill: a vertical video, 1080x1920, '
-      + 'under a minute long about the game as it is now, since its devlog has no entries yet. Keep its files in devlog/episodes/2026-12-01.')
-    expect(devlogPrompt(makeTranslate(zh), started, { format: 'vertical', notes: '' })).toContain('一段竖屏视频，1080x1920，一分钟以内')
+    expect(devlogPrompt(t, PROJECT, empty, { format: 'vertical', notes: '' })).toBe('Make devlog #3 of this game with the devlog-video skill: a vertical video, 1080x1920, '
+      + 'under a minute long about the game as it is now, since its devlog has no entries yet. Keep its files in /games/cube/devlog/episodes/2026-12-01.')
+    expect(devlogPrompt(makeTranslate(zh), PROJECT, started, { format: 'vertical', notes: '' })).toContain('一段竖屏视频，1080x1920，一分钟以内')
   })
 
   it('writes the prompt for another agent: the project folder, the video, the skill\'s steps with WASD Engine\'s tools, and the notes last', () => {

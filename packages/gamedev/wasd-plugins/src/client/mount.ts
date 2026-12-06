@@ -2,25 +2,29 @@
  * Remote contribution and registrations of WASD Engine Plugins' browser half: the Export / Share button after the agent
  * preset label of each Session header, in the New Session row of a blank Session, and among each project's actions in
  * the projects view that replaces the conversation while the user builds games with another agent, where its dialog
- * writes the prompt for that agent from fixed rules instead of asking a Session's agent, the Multiplayer button after
- * Export / Share and Add-ons in the header, the Play and Build switch in the sidebar's mode seat with the Play page as
- * the main panel {@link PLAY_PANEL} and the game library it shows, the first build tip beside the composer's model
- * seat, the Chat Definition that leaves the new game guidance after a game's first prompt out of the conversation, and,
- * where the Desktop Browser tabs can be driven, the window half of the agent's Browser. A Desktop window also opens the
- * confirmation pages the multiplayer tools ask for, and opens the game links the shell hands the app in the Play page,
- * where the Play button of a game's page installs the game when needed and starts it. The Export / Share button exists
- * while the Peer may read the `wasdPlugins` Remote's project views, the Multiplayer button while it may read its
+ * writes the prompt for that agent from fixed rules instead of asking a Session's agent, the body of the share card
+ * that the Session's agent offers below its answer, whose choices ask that agent to release the game, the Multiplayer
+ * button after Export / Share and Add-ons in the header, the Play and Build switch in the sidebar's mode seat with the
+ * Play page as the main panel {@link PLAY_PANEL} and the game library it shows, the first build tip beside the
+ * composer's model seat, the Chat Definition that leaves the new game guidance after a game's first prompt out of the
+ * conversation, and, where the Desktop Browser tabs can be driven, the window half of the agent's Browser. A Desktop
+ * window also opens the confirmation pages the multiplayer tools ask for, and opens the game links the shell hands the
+ * app in the Play page, where the Play button of a game's page installs the game when needed and starts it. The
+ * Export / Share button and the share card's body exist while the Peer may read the `wasdPlugins` Remote's project
+ * views, the body also only while the action card frame does, the Multiplayer button while the Peer may read its
  * multiplayer views, the Play page and its switch while it may read the site links, the agent's Browser while it may
  * follow the Browser commands, and the link follower while it may follow the links; LiveShare keeps all of them for the
  * owner. The first build tip exists while the model seat, Agent Teams, and the workspace file Remote do. A Desktop
  * window opens on the Play page once, when it starts.
  */
+import { createElement } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-action-cards/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -53,6 +57,7 @@ import { createPlayNavigator, gamePage, PLAY_PANEL, type GameLink, type PlayRequ
 import type { LaunchFailure } from './PlayLibrary.tsx'
 import { PlayBuildToggle, type PlayBuildToggleInjected } from './PlayBuildToggle.tsx'
 import { PlayPage, type PlayPageInjected } from './PlayPage.tsx'
+import { SHARE_CARD_ACTION, ShareCardBody } from './ShareCard.tsx'
 
 /** Services required before the Remote contribution mounts. */
 export const inject = ['remote', 'slots', 'locale', 'remoteAccess', 'sessions']
@@ -160,17 +165,17 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'wasd-plugins: dictionaries')
   const t = ctx.locale.bind(NS)
   const remote = ctx.remote.wasdPlugins
-  ctx.remoteAccess.whenAccess('wasdPlugins/project', function* () {
-    const send = async (sessionId: SessionId, text: string): Promise<string | undefined> => {
-      const conversation = ctx.sessions.scope(sessionId)?.get('conversation')
-      if (conversation === undefined) return 'The Session is not open.'
-      try {
-        await conversation.send(text)
-        return undefined
-      } catch (error) {
-        return (error as Error).message
-      }
+  const send = async (sessionId: SessionId, text: string): Promise<string | undefined> => {
+    const conversation = ctx.sessions.scope(sessionId)?.get('conversation')
+    if (conversation === undefined) return 'The Session is not open.'
+    try {
+      await conversation.send(text)
+      return undefined
+    } catch (error) {
+      return (error as Error).message
     }
+  }
+  ctx.remoteAccess.whenAccess('wasdPlugins/project', function* () {
     const readProject: ExportShareInjected['readProject'] = async (projectDir) => {
       const result = await remote.project(projectDir)
       return result.ok ? { view: result.value } : { error: result.error.message }
@@ -213,6 +218,20 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
         copyText: writeClipboard,
       }),
     }, ProjectExportShareButton))
+  })
+  // The share card that the Session's agent offers below its answer asks that agent to release the game, as the
+  // Export / Share dialog does for the project's game, while the dialog exists; without the body the card offers Not now.
+  ctx.inject(['actionCards'], (inner) => {
+    inner.remoteAccess.whenAccess('wasdPlugins/project', () => inner.actionCards.register({
+      action: SHARE_CARD_ACTION,
+      locale: NS,
+      Body: props => createElement(ShareCardBody, {
+        ...props,
+        share: (sessionId, visibility) => send(sessionId, actionPrompt(t, {
+          kind: 'share', request: { visibility, notes: '', target: 'linked', web: false },
+        })),
+      }),
+    }))
   })
   ctx.remoteAccess.whenAccess('wasdPlugins/multiplayer', function* () {
     const injected = (): MultiplayerButtonInjected => ({

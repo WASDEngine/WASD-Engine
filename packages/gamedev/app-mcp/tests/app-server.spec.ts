@@ -1,9 +1,9 @@
 /**
  * runAppMcpServer in process, bound to injected streams, signals, and exit:
  * option validation, the worker script copy, one fake worker per calling
- * Session behind the definition's tools, setup notes, the tools' budgets and
- * worker starter, and the workers' and the starter's shutdown when the client
- * goes away.
+ * Session behind the definition's tools, setup notes, the tools' budgets,
+ * worker starter, options, and stop of their Session's worker, and the workers'
+ * and the starter's shutdown when the client goes away.
  */
 import { EventEmitter } from 'node:events'
 import { access, readFile, realpath, writeFile } from 'node:fs/promises'
@@ -30,9 +30,9 @@ interface FakeOptions extends AppServerOptions {
 
 const FakeOptions = z.strictObject({ ...AppServerOptionFields, greeting: z.string() })
 
-/** The fake worker starter, which tells the tools its greeting and counts its shutdowns. */
+/** The fake worker starter, which tells the tools the greeting it started with and counts its shutdowns. */
 interface FakeWorkers extends AppWorkers {
-  readonly greeting: string
+  readonly startedWith: string
 }
 
 /** The fake application: one fake worker per start, a note per start, and tools that report what they received. */
@@ -72,10 +72,10 @@ function fakeApplication(workerScript: URL): FakeApplication {
         },
         takeNotes: () => notes.splice(0),
         close: () => { closes.push(options.greeting) },
-        greeting: options.greeting,
+        startedWith: options.greeting,
       }
     },
-    tools: (dependencies, workers) => [
+    tools: (dependencies, workers, options) => [
       defineAppTool({
         name: 'echo',
         description: 'Echo the text through the worker.',
@@ -93,13 +93,19 @@ function fakeApplication(workerScript: URL): FakeApplication {
         },
       }),
       defineAppTool({
+        name: 'stop_worker',
+        description: 'Stop the worker of the calling Session.',
+        input: {},
+        run: async (_args, signal) => ({ text: JSON.stringify(await dependencies.stopWorker(signal)) }),
+      }),
+      defineAppTool({
         name: 'budgets',
         description: 'Report the dependencies the tools received.',
         input: {},
         run: async () => ({
           text: JSON.stringify({
             dataRoot: dependencies.dataRoot, requestTimeoutMs: dependencies.requestTimeoutMs, maxTimeoutMs: dependencies.maxTimeoutMs,
-            greeting: workers.greeting,
+            starter: workers.startedWith, greeting: options.greeting,
           }),
         }),
       }),
@@ -155,7 +161,7 @@ describe('runAppMcpServer', () => {
     })
     await client.connect(new PipeClientTransport(io.stdout, io.stdin))
 
-    expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(['echo', 'worker_pid', 'budgets'])
+    expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(['echo', 'worker_pid', 'stop_worker', 'budgets'])
     expect(client.getInstructions()).toBe('Fake application tools for the specs.')
     expect(client.getServerVersion()).toMatchObject({ name: 'wasd_fake', version: '1.2.3' })
     expect(application.copies).toEqual([])
@@ -167,9 +173,10 @@ describe('runAppMcpServer', () => {
     const worker = Number(textOf(await client.callTool({ name: 'worker_pid', arguments: {} })))
     onTestFinished(() => { killQuietly(worker) })
     expect(isAlive(worker)).toBe(true)
-    // A worker request may use the tool-call budget less the 30 s that a worker start and the result keep.
+    // A worker request may use the tool-call budget less the 30 s that a worker start and the result keep; the tools
+    // also get the starter and the validated options.
     expect(JSON.parse(textOf(await client.callTool({ name: 'budgets', arguments: {} }))))
-      .toEqual({ dataRoot, requestTimeoutMs: 15_000, maxTimeoutMs: 45_000, greeting: 'the specs' })
+      .toEqual({ dataRoot, requestTimeoutMs: 15_000, maxTimeoutMs: 45_000, starter: 'the specs', greeting: 'the specs' })
     expect(application.closes).toEqual([])
 
     io.stdin.end()
@@ -203,16 +210,24 @@ describe('runAppMcpServer', () => {
     for (const pid of [alpha, beta, shared]) onTestFinished(() => { killQuietly(pid) })
     expect(new Set([alpha, beta, shared]).size).toBe(3)
     expect(Number(textOf(await client.callTool(inSession('alpha', 'worker_pid'))))).toBe(alpha)
+    // A tool stops its own Session's worker on request, and that Session's next call starts a fresh one in the same folder.
+    expect(textOf(await client.callTool(inSession('alpha', 'stop_worker')))).toBe('true')
+    await vi.waitFor(() => { expect(isAlive(alpha)).toBe(false) }, { timeout: TIMEOUT })
+    expect([isAlive(beta), isAlive(shared)]).toEqual([true, true])
+    const fresh = Number(textOf(await client.callTool(inSession('alpha', 'worker_pid'))).split('\n').at(-1))
+    onTestFinished(() => { killQuietly(fresh) })
+    expect(fresh).not.toBe(alpha)
     const root = join(dataRoot, 'workers', String(process.pid))
     expect(application.scopes).toEqual([
       { key: 'session:alpha', directory: join(root, '1') },
       { key: 'session:beta', directory: join(root, '2') },
       { key: 'shared', directory: join(root, '3') },
+      { key: 'session:alpha', directory: join(root, '1') },
     ])
 
     io.stdin.end()
     await expect(io.exited).resolves.toBe(0)
-    await vi.waitFor(() => { for (const pid of [alpha, beta, shared]) expect(isAlive(pid)).toBe(false) }, { timeout: TIMEOUT })
+    await vi.waitFor(() => { for (const pid of [beta, shared, fresh]) expect(isAlive(pid)).toBe(false) }, { timeout: TIMEOUT })
     await expect(access(root)).rejects.toThrow()
   }, TIMEOUT)
 
@@ -225,8 +240,11 @@ describe('runAppMcpServer', () => {
     let available = 4 * 1024 ** 3
     // 8 GiB and 8 logical processors at 8 GiB and 4 processors per worker allow one worker.
     const machine = { totalMemoryBytes: 8 * 1024 ** 3, cores: 8, availableMemoryBytes: () => available }
+    const idleTimeoutMs = 1500
     await runAppMcpServer(application, argv({
-      dataRoot, ...BUDGETS, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, greeting: 'the specs',
+      dataRoot, ...BUDGETS, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3,
+      workerIdleTimeoutMs: idleTimeoutMs,
+      greeting: 'the specs',
     }), io, undefined, machine)
     const client = new Client({ name: 'spec', version: '1.0.0' }, { capabilities: {}, versionNegotiation: { mode: 'auto' } })
     onTestFinished(async () => {
@@ -238,20 +256,22 @@ describe('runAppMcpServer', () => {
 
     const alpha = Number(textOf(await client.callTool(inSession('alpha', 'worker_pid'))).split('\n').at(-1))
     onTestFinished(() => { killQuietly(alpha) })
+    // Beta's call waits for the one place until alpha's worker has had no call for the idle timeout.
+    const asked = performance.now()
     const beta = Number(textOf(await client.callTool(inSession('beta', 'worker_pid'))).split('\n').at(-1))
     onTestFinished(() => { killQuietly(beta) })
-    // Beta's worker took the one place, so alpha's stopped.
+    expect(performance.now() - asked).toBeGreaterThanOrEqual(idleTimeoutMs - 100)
     await vi.waitFor(() => { expect(isAlive(alpha)).toBe(false) }, { timeout: TIMEOUT })
     expect(isAlive(beta)).toBe(true)
 
     available = 512 * 1024 ** 2
-    expect(textOf(await client.callTool(inSession('alpha', 'echo', { text: 'a' })))).toContain('was stopped to make room for another conversation')
+    expect(textOf(await client.callTool(inSession('alpha', 'echo', { text: 'a' })))).toContain('stopped after 2 seconds without calls')
+    // Alpha's next call gets the place once beta's worker has stopped the same way, and its start finds memory short.
     const refused = await client.callTool(inSession('alpha', 'echo', { text: 'a' }))
     expect(refused.isError).toBe(true)
     expect(textOf(refused)).toBe('The computer has 512.0 MiB of memory available, less than the 1.0 GiB that starting a Fake worker needs, '
       + 'so it did not start. Stop games you no longer need, wait for other work to finish, or ask the user to close programs they are not '
       + 'using, then try again.\n\nError code: LOW_MEMORY')
-    // Making room for alpha stopped beta's idle worker before alpha's start found memory short.
     await vi.waitFor(() => { expect(isAlive(beta)).toBe(false) }, { timeout: TIMEOUT })
     expect(application.scopes.map(scope => scope.key)).toEqual(['session:alpha', 'session:beta'])
   }, TIMEOUT)

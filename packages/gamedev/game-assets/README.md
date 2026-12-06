@@ -39,7 +39,7 @@ The plugin needs the `tools` and `workingDirectory` services. With the `attachme
 | Field | Default | Meaning |
 |---|---|---|
 | `renderTimeoutMs` | `120000` | Time limit of one `asset_view` call, which waits for the window to read and draw the asset |
-| `imageEdge` | `1024` | Longest edge in pixels of the returned image when the call names no `size` |
+| `imageEdge` | `512` | Longest edge in pixels of the returned image when the call names no `size`; each image stays in the agent's context, so the default suits many looks, and a call asks for a larger `size` to see fine detail |
 | `maxImageEdge` | `1568` | Largest `size` a call may ask for |
 | `maxImagePixels` | `1150000` | Largest area in pixels of one returned image, the bound of the image-capable models |
 | `maxPreviewBytes` | `268435456` | Largest file the window reads to draw it, and the project file route serves, 256 MiB |
@@ -140,7 +140,7 @@ A search result names the project folder and the number of assets, the folders w
 
 #### Token effect
 
-A search result is about 50 characters per asset, for 50 by default and at most 200. A view result is a few hundred characters for an image and up to a few thousand for a model with many bones, at most 160 of them listed, plus one picture of at most 1,568 pixels on its longest edge and 1,150,000 pixels in all.
+A search result is about 50 characters per asset, for 50 by default and at most 200. A view result is a few hundred characters for an image and up to a few thousand for a model with many bones, at most 160 of them listed, plus one picture of 512 pixels on its longest edge unless the call asks for another `size`, at most about 350 image tokens as Claude counts them, and at most 1,568 pixels on its longest edge and 1,150,000 pixels in all.
 
 #### KV Cache effect
 

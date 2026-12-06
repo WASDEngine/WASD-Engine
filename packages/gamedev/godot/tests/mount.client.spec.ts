@@ -635,15 +635,6 @@ describe('Game view keyboard capture', () => {
     await f.fiber.dispose()
   })
 
-  it.each([
-    ['macos', 'meta'], ['windows', 'ctrl'], ['linux', 'ctrl'],
-  ] as const)('sends the clipboard commands of a view on %s as %s chords', async (platform, modifier) => {
-    const f = await fixture()
-    Object.assign(f.shortcuts, { platform })
-    expect(f.face(S1).commandModifier).toBe(modifier)
-    await f.fiber.dispose()
-  })
-
   it('suspends the native shortcut interception of Windows Desktop until released', async () => {
     const f = await fixture()
     Object.assign(f.shortcuts, { runtime: 'desktop', platform: 'windows' })

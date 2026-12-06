@@ -191,24 +191,44 @@ export function checkedTitle(title: string): string {
   return line
 }
 
+/** A line that opens a fenced code block: a backtick fence whose info string holds no backtick, or a tilde fence. */
+const OPENING_FENCE = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/u
+
+/** A line that can close a fenced code block: the fence alone, followed only by spaces or tabs. */
+const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/u
+
 /**
- * The lines of Markdown text outside fenced code blocks.
+ * Markdown text's fenced code blocks as CommonMark reads them: a block opens at a line of three or more backticks or
+ * tildes after up to three spaces, unless a backtick fence's info string holds a backtick, as a line that starts with
+ * inline code does, and closes at a line of the same character, at least as many, with nothing after them but spaces
+ * or tabs, or else at the end of the text.
+ * @param text - the text.
+ * @returns the lines outside the blocks, in order, and the opening fence of a block still open at the end, which would
+ * take in any text appended after it.
+ */
+function fencedCode(text: string): { readonly outside: string[]; readonly open: string | undefined } {
+  const outside: string[] = []
+  let open: string | undefined
+  for (const line of text.split(/\r?\n/u)) {
+    if (open === undefined) {
+      const opening = OPENING_FENCE.exec(line)
+      open = opening?.[1] ?? opening?.[2]
+      if (open === undefined) outside.push(line)
+    } else {
+      const closing = CLOSING_FENCE.exec(line)?.[1]
+      if (closing !== undefined && closing[0] === open[0] && closing.length >= open.length) open = undefined
+    }
+  }
+  return { outside, open }
+}
+
+/**
+ * The lines of Markdown text outside fenced code blocks, which open and close as CommonMark reads them.
  * @param text - the text.
  * @returns its lines outside fences, in order.
  */
 export function linesOutsideFences(text: string): string[] {
-  const lines: string[] = []
-  let fence: string | undefined
-  for (const line of text.split(/\r?\n/u)) {
-    const marker = /^ {0,3}(`{3,}|~{3,})/u.exec(line)?.[1]
-    if (marker !== undefined) {
-      if (fence === undefined) fence = marker
-      else if (marker[0] === fence[0] && marker.length >= fence.length) fence = undefined
-    } else if (fence === undefined) {
-      lines.push(line)
-    }
-  }
-  return lines
+  return fencedCode(text).outside
 }
 
 /**
@@ -216,8 +236,9 @@ export function linesOutsideFences(text: string): string[] {
  * @param details - the details a call gives.
  * @param maxChars - the longest details.
  * @returns the details.
- * @throws {HarnessError} `DEVLOG_ARGUMENT` for empty or overlong details, or details with a heading of levels 1 to 3
- * outside fenced code, which would break the devlog's own headings.
+ * @throws {HarnessError} `DEVLOG_ARGUMENT` for empty or overlong details, details with a heading of levels 1 to 3
+ * outside fenced code, which would break the devlog's own headings, or details that leave a fenced code block open,
+ * which would take in the entries after them.
  */
 export function checkedDetails(details: string, maxChars: number): string {
   const text = details.replace(/\r\n?/gu, '\n').trim()
@@ -225,8 +246,12 @@ export function checkedDetails(details: string, maxChars: number): string {
   if (text.length > maxChars) {
     fail(`details must be at most ${String(maxChars)} characters; keep the specifics worth telling and leave out the rest.`, DEVLOG_ERROR.argument)
   }
-  if (linesOutsideFences(text).some(line => /^ {0,3}#{1,3}(?:[ \t]|$)/u.test(line))) {
+  const { outside, open } = fencedCode(text)
+  if (outside.some(line => /^ {0,3}#{1,3}(?:[ \t]|$)/u.test(line))) {
     fail('details must not hold headings (lines starting with #, ##, or ###), which the devlog uses for its dates and titles; use short lines or bullets.', DEVLOG_ERROR.argument)
+  }
+  if (open !== undefined) {
+    fail(`details must close each code block they open: end it with a line of ${open}, or the devlog's later entries would read as code.`, DEVLOG_ERROR.argument)
   }
   return text
 }
@@ -271,13 +296,18 @@ export function lastDay(text: string): string | undefined {
  * @param existing - the devlog's content; undefined while it does not exist.
  * @param date - the entry's date.
  * @param entry - the entry's lines.
- * @returns the text to append, or the whole content of a new or empty devlog, with the devlog's line breaks.
+ * @returns the text to append, or the whole content of a new or empty devlog, with the devlog's line breaks; it starts
+ * with a line of the fence of a code block that the devlog leaves open at its end, which would otherwise take in the
+ * entry.
  */
 export function appendedText(existing: string | undefined, date: string, entry: string): string {
   if (existing === undefined || existing.trim() === '') return `${DEVLOG_HEADER}\n## ${date}\n\n${entry}`
   const lines = existing.replace(/\r\n/gu, '\n')
-  const gap = lines.endsWith('\n\n') ? '' : lines.endsWith('\n') ? '\n' : '\n\n'
-  const text = `${gap}${lastDay(lines) === date ? '' : `## ${date}\n\n`}${entry}`
+  const open = fencedCode(lines).open
+  const close = open === undefined ? '' : `${lines.endsWith('\n') ? '' : '\n'}${open}\n`
+  const before = `${lines}${close}`
+  const gap = before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n'
+  const text = `${close}${gap}${lastDay(lines) === date ? '' : `## ${date}\n\n`}${entry}`
   // A devlog written with Windows line breaks keeps them.
   return existing.includes('\r\n') ? text.replaceAll('\n', '\r\n') : text
 }

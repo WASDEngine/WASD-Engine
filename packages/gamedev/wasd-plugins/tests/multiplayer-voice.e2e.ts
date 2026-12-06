@@ -1,9 +1,13 @@
 /**
- * Voice chat of the WASD Multiplayer add-on in real Godot sessions: a lobby host or a dedicated server and two or three
- * players run as LibGodot processes over the add-on's loopback test mode, and with WASD_TEST_VOICE each player talks
- * in turn with made-up packets. Peer 1 forwards each packet to the players allowed to hear it, so what each player
- * heard shows the voice modes at work: lobby (everyone), party (the same party only), proximity (within range), the
- * party radio of proximity mode, a player's mute, and a dedicated server, which forwards without being a player.
+ * Voice chat of the WASD Multiplayer add-on in real Godot. In sessions, a lobby host or a dedicated server and two or
+ * three players run as LibGodot processes over the add-on's loopback test mode, and with WASD_TEST_VOICE each player
+ * talks in turn with made-up packets. Peer 1 forwards each packet to the players allowed to hear it, so what each player
+ * heard, and how loud, shows the voice modes at work: lobby (everyone), party (the same party only), proximity (within
+ * range, and players without an emitter only with each other), the party radio of proximity mode with parties that only
+ * peer 1 sets, a player's mute, and a dedicated server, which forwards without being a player. Inside one game,
+ * stand-ins for the autoload, its connection, the voice backend, and TwoVoip's playback show what a session cannot:
+ * voice turned off while it starts, a player still connecting, packets out of order, the party radio's mark on
+ * forwarded packets, a new range for voices already playing, and a new desktop playback for each talk spurt.
  *
  * Set WASD_LIBGODOT_DIR to a folder holding `godot_runner` and the LibGodot library under the name that
  * `wasdengine/libgodot/build.sh` installs: `libgodot.<macos|linuxbsd|windows>.editor.<arm64|x86_64>.<dylib|so|dll>`.
@@ -15,7 +19,7 @@ import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const GODOT_PLATFORMS: Partial<Record<NodeJS.Platform, { readonly name: string; readonly suffix: string }>> = {
   darwin: { name: 'macos', suffix: 'dylib' },
@@ -39,8 +43,9 @@ const ADDON = fileURLToPath(new URL('../addon/wasd_multiplayer', import.meta.url
 const PROJECT = 'config_version=5\n\n[application]\n\nconfig/name="VoiceTest"\nrun/main_scene="res://main.tscn"\nrun/max_fps=30\nconfig/features=PackedStringArray("4.7")\n\n[autoload]\n\nWasdMultiplayer="*res://addons/wasd_multiplayer/wasd_multiplayer.gd"\n'
 const SCENE = '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node3D"]\nscript = ExtResource("1")\n'
 
-// The game's side of each scenario (VOICE_SCENARIO): its voice mode, parties, and where each player stands, set on
-// every game as players join, as a game sets them when it spawns players.
+// The game's side of each scenario (VOICE_SCENARIO): its voice mode and where each player stands, set on every game as
+// players join, as a game sets them when it spawns players, and the parties, which only peer 1 sets, since its parties
+// decide. In proximity, p3 has no emitter, as a player in a lobby screen.
 const MAIN_SCRIPT = [
   'extends Node3D',
   '',
@@ -62,9 +67,9 @@ const MAIN_SCRIPT = [
   'func _on_player_joined(peer_id: int, player: Dictionary) -> void:',
   '\tvar player_name := str(player.get("name", ""))',
   '\tvar parties: Dictionary = PARTIES.get(scenario, {})',
-  '\tif parties.has(player_name):',
+  '\tif parties.has(player_name) and multiplayer.is_server():',
   '\t\tWasdMultiplayer.set_voice_party(peer_id, parties[player_name])',
-  '\tif scenario == "proximity" or scenario == "radio":',
+  '\tif scenario == "radio" or (scenario == "proximity" and player_name != "p3"):',
   '\t\tvar body := Node3D.new()',
   '\t\tadd_child(body)',
   '\t\tbody.position = SPOTS.get(player_name, Vector3.ZERO)',
@@ -72,6 +77,448 @@ const MAIN_SCRIPT = [
   '\tif scenario == "mute" and OS.get_environment("WASD_TEST_NAME") == "p2" and player_name == "host":',
   '\t\tWasdMultiplayer.mute_player(peer_id)',
   '',
+].join('\n')
+
+// One game without the autoload, whose script drives voice.gd and voice_native.gd.
+const UNIT_PROJECT = 'config_version=5\n\n[application]\n\nconfig/name="VoiceUnit"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7")\n'
+const UNIT_SCENE = '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node"]\nscript = ExtResource("1")\n'
+
+// Drives voice.gd and voice_native.gd through stand-ins and prints one VOICE_RESULT line of JSON.
+const UNIT_SCRIPT = [
+  'extends Node',
+  '',
+  'const Voice := preload("res://addons/wasd_multiplayer/internal/voice.gd")',
+  'const VoiceNative := preload("res://addons/wasd_multiplayer/internal/voice_native.gd")',
+  '',
+  '',
+  '# The autoload\'s side of voice chat: the session, its players, and what voice sends over the network.',
+  'class FakeHost extends Node:',
+  '\tvar session := "none"',
+  '\tvar _players := {}',
+  '\tvar sent: Array = []',
+  '',
+  '\tfunc role() -> String:',
+  '\t\treturn session',
+  '',
+  '\tfunc _voice_send(peer_id: int, data: PackedByteArray) -> void:',
+  '\t\tsent.append([peer_id, data[7] if data.size() > 7 else -1])',
+  '',
+  '\tfunc _voice_send_prefs(_prefs: Dictionary) -> void:',
+  '\t\tpass',
+  '',
+  '\tfunc _voice_send_settings(_settings: Dictionary) -> void:',
+  '\t\tpass',
+  '',
+  '',
+  '# A multiplayer peer that is this game\'s connection: its peer id and whether it is open yet.',
+  'class FakePeer extends MultiplayerPeerExtension:',
+  '\tvar id := 3',
+  '\tvar status := MultiplayerPeer.CONNECTION_CONNECTED',
+  '',
+  '\tfunc _get_unique_id() -> int:',
+  '\t\treturn id',
+  '',
+  '\tfunc _get_connection_status() -> MultiplayerPeer.ConnectionStatus:',
+  '\t\treturn status',
+  '',
+  '\tfunc _poll() -> void:',
+  '\t\tpass',
+  '',
+  '\tfunc _get_available_packet_count() -> int:',
+  '\t\treturn 0',
+  '',
+  '\tfunc _get_max_packet_size() -> int:',
+  '\t\treturn 65536',
+  '',
+  '\tfunc _get_packet_script() -> PackedByteArray:',
+  '\t\treturn PackedByteArray()',
+  '',
+  '\tfunc _put_packet_script(_buffer: PackedByteArray) -> Error:',
+  '\t\treturn OK',
+  '',
+  '\tfunc _get_packet_channel() -> int:',
+  '\t\treturn 0',
+  '',
+  '\tfunc _get_packet_mode() -> MultiplayerPeer.TransferMode:',
+  '\t\treturn MultiplayerPeer.TRANSFER_MODE_RELIABLE',
+  '',
+  '\tfunc _get_packet_peer() -> int:',
+  '\t\treturn 1',
+  '',
+  '\tfunc _set_transfer_channel(_channel: int) -> void:',
+  '\t\tpass',
+  '',
+  '\tfunc _get_transfer_channel() -> int:',
+  '\t\treturn 0',
+  '',
+  '\tfunc _set_transfer_mode(_mode: MultiplayerPeer.TransferMode) -> void:',
+  '\t\tpass',
+  '',
+  '\tfunc _get_transfer_mode() -> MultiplayerPeer.TransferMode:',
+  '\t\treturn MultiplayerPeer.TRANSFER_MODE_RELIABLE',
+  '',
+  '\tfunc _set_target_peer(_peer: int) -> void:',
+  '\t\tpass',
+  '',
+  '\tfunc _is_server() -> bool:',
+  '\t\treturn id == 1',
+  '',
+  '\tfunc _close() -> void:',
+  '\t\tpass',
+  '',
+  '\tfunc _disconnect_peer(_peer: int, _force: bool) -> void:',
+  '\t\tpass',
+  '',
+  '\tfunc _set_refuse_new_connections(_enable: bool) -> void:',
+  '\t\tpass',
+  '',
+  '\tfunc _is_refusing_new_connections() -> bool:',
+  '\t\treturn false',
+  '',
+  '\tfunc _is_server_relay_supported() -> bool:',
+  '\t\treturn false',
+  '',
+  '',
+  '# A voice backend that records what voice.gd asks of it; its start() takes start_frames frames, as a browser\'s',
+  '# microphone prompt does.',
+  'class FakeBackend extends RefCounted:',
+  '\tvar start_frames := 0',
+  '\tvar running := false',
+  '\tvar stops := 0',
+  '\tvar capture := "off"',
+  '\tvar packets: Array[PackedByteArray] = []',
+  '\tvar played: Array = []',
+  '\tvar placed: Array = []',
+  '\tvar mixes := {}',
+  '',
+  '\tfunc start() -> Dictionary:',
+  '\t\tfor _i in start_frames:',
+  '\t\t\tawait Engine.get_main_loop().process_frame',
+  '\t\trunning = true',
+  '\t\treturn {"ok": true, "talk": true}',
+  '',
+  '\tfunc stop() -> void:',
+  '\t\trunning = false',
+  '\t\tstops += 1',
+  '',
+  '\tfunc tick(_now: float) -> void:',
+  '\t\tif running and capture == "on":',
+  '\t\t\tpackets.append(PackedByteArray([0xF8, 1, 2]))',
+  '',
+  '\tfunc take_problem() -> Dictionary:',
+  '\t\treturn {}',
+  '',
+  '\tfunc set_capture(mode: String) -> void:',
+  '\t\tcapture = mode',
+  '',
+  '\tfunc take_packets() -> Array[PackedByteArray]:',
+  '\t\tvar taken := packets',
+  '\t\tpackets = []',
+  '\t\treturn taken',
+  '',
+  '\tfunc sending() -> bool:',
+  '\t\treturn running and capture == "on"',
+  '',
+  '\tfunc frame_flags() -> int:',
+  '\t\treturn 1',
+  '',
+  '\tfunc play(speaker: int, seq: int, _flags: int, _data: PackedByteArray, _offset: int) -> void:',
+  '\t\tplayed.append([speaker, seq])',
+  '',
+  '\tfunc place(speaker: int, target: Node, reach: float) -> void:',
+  '\t\tplaced.append([speaker, str(target.name) if target != null else "", reach])',
+  '',
+  '\tfunc set_mix(speaker: int, gain: float, _pan: float) -> void:',
+  '\t\tmixes[speaker] = snappedf(gain, 0.01)',
+  '',
+  '\tfunc remove(_speaker: int) -> void:',
+  '\t\tpass',
+  '',
+  '\tfunc set_volume(_volume: float) -> void:',
+  '\t\tpass',
+  '',
+  '\tfunc status() -> Dictionary:',
+  '\t\treturn {}',
+  '',
+  '',
+  '# TwoVoip\'s AudioStreamPlaybackOpus at the commit WASD Engine builds: it takes packets for one talk spurt, from',
+  '# initialize() until it finishes STALE_SECONDS after its last packet, and never again.',
+  'class FakePlayback extends RefCounted:',
+  '\tvar receiving := false',
+  '\tvar used := false',
+  '\tvar pushes: Array = []',
+  '\tvar setup: Array = []',
+  '',
+  '\tfunc initialize(rate: int, channels: int, frame_size: int, buffer: float, stale: float) -> Error:',
+  '\t\tif used:',
+  '\t\t\treturn ERR_ALREADY_IN_USE',
+  '\t\tused = true',
+  '\t\treceiving = true',
+  '\t\tsetup = [rate, channels, frame_size, buffer, stale]',
+  '\t\treturn OK',
+  '',
+  '\tfunc configure_playout_recovery(_target: int, _speed: float) -> Error:',
+  '\t\treturn OK',
+  '',
+  '\tfunc push_silence(frames: int) -> int:',
+  '\t\treturn frames if receiving and frames >= 0 else -1',
+  '',
+  '\tfunc push_opus_packet(data: PackedByteArray, begin: int, fec: int) -> int:',
+  '\t\tif not receiving:',
+  '\t\t\treturn -1',
+  '\t\tpushes.append([data[begin + 1], fec])',
+  '\t\treturn 1920',
+  '',
+  '\tfunc queue_length_frames() -> int:',
+  '\t\treturn 0',
+  '',
+  '\tfunc get_playout_recovery_remaining_frames() -> int:',
+  '\t\treturn 0',
+  '',
+  '\tfunc request_playout_recovery(_frames: int) -> int:',
+  '\t\treturn 0',
+  '',
+  '',
+  '# An AudioStreamPlayer of AudioStreamOpus: each play() starts a new playback.',
+  'class FakePlayer extends Node:',
+  '\tvar playbacks: Array = []',
+  '',
+  '\tfunc play() -> void:',
+  '\t\tplaybacks.append(FakePlayback.new())',
+  '',
+  '\tfunc get_stream_playback() -> Object:',
+  '\t\treturn playbacks.back() if not playbacks.is_empty() else null',
+  '',
+  '',
+  'var host: FakeHost',
+  'var peer: FakePeer',
+  '',
+  '',
+  'func _ready() -> void:',
+  '\t_run.call_deferred()',
+  '',
+  '',
+  'func frames(count: int) -> void:',
+  '\tfor _i in count:',
+  '\t\tawait get_tree().process_frame',
+  '',
+  '',
+  '# A packet that peer 1 forwards: from [param speaker], numbered [param seq], with [param flags].',
+  'func forwarded(speaker: int, seq: int, flags := 1) -> PackedByteArray:',
+  '\tvar data := PackedByteArray()',
+  '\tdata.resize(8)',
+  '\tdata[0] = 2',
+  '\tdata.encode_u32(1, speaker)',
+  '\tdata.encode_u16(5, seq)',
+  '\tdata[7] = flags',
+  '\tdata.append_array(PackedByteArray([0xF8, seq & 0xFF, 2]))',
+  '\treturn data',
+  '',
+  '',
+  '# A packet that a speaker sends peer 1.',
+  'func spoken(seq: int, flags := 1) -> PackedByteArray:',
+  '\tvar data := PackedByteArray()',
+  '\tdata.resize(4)',
+  '\tdata[0] = 1',
+  '\tdata.encode_u16(1, seq)',
+  '\tdata[3] = flags',
+  '\tdata.append_array(PackedByteArray([0xF8, 1, 2]))',
+  '\treturn data',
+  '',
+  '',
+  'func emitter(at: Vector3, label: String) -> Node3D:',
+  '\tvar node := Node3D.new()',
+  '\tnode.name = label',
+  '\tadd_child(node)',
+  '\tnode.position = at',
+  '\treturn node',
+  '',
+  '',
+  '# A voice of this game in [param session] ("client" a player, "host" peer 1) as peer [param id], with a fake backend.',
+  'func voice_as(session: String, id: int, backend: FakeBackend) -> Voice:',
+  '\thost.session = session',
+  '\thost.sent.clear()',
+  '\tpeer.id = id',
+  '\tpeer.status = MultiplayerPeer.CONNECTION_CONNECTED',
+  '\tvar voice := Voice.new(host)',
+  '\tvoice._backend = backend',
+  '\tvoice._backend_kind = "fake"',
+  '\treturn voice',
+  '',
+  '',
+  'func enable_into(voice: Voice, outcome: Dictionary, key: String) -> void:',
+  '\toutcome[key] = await voice.enable()',
+  '',
+  '',
+  'func _run() -> void:',
+  '\tvar results := {}',
+  '\thost = FakeHost.new()',
+  '\thost.name = "Host"',
+  '\tadd_child(host)',
+  '\tvar api := SceneMultiplayer.new()',
+  '\tget_tree().set_multiplayer(api, host.get_path())',
+  '\tpeer = FakePeer.new()',
+  '\tapi.multiplayer_peer = peer',
+  '',
+  '\t# Turning voice off while the microphone prompt is up cancels the start; off and on again ends on.',
+  '\tvar backend := FakeBackend.new()',
+  '\tbackend.start_frames = 5',
+  '\tvar voice := voice_as("client", 3, backend)',
+  '\tvar outcome := {}',
+  '\tenable_into(voice, outcome, "first")',
+  '\tvoice.disable()',
+  '\tvar stopped_at_once := backend.stops',
+  '\twhile not outcome.has("first"):',
+  '\t\tawait frames(1)',
+  '\tresults["off_while_starting"] = {"error": str(outcome["first"].get("error", "")), "enabled": voice.enabled,',
+  '\t\t\t"running": backend.running, "stopped_at_once": stopped_at_once}',
+  '\toutcome.clear()',
+  '\tenable_into(voice, outcome, "again")',
+  '\tvoice.disable()',
+  '\tenable_into(voice, outcome, "last")',
+  '\twhile not (outcome.has("again") and outcome.has("last")):',
+  '\t\tawait frames(1)',
+  '\tresults["off_and_on_while_starting"] = {"error": str(outcome["again"].get("error", "")),',
+  '\t\t\t"last_ok": bool(outcome["last"].get("ok", false)), "enabled": voice.enabled, "running": backend.running}',
+  '\tvoice.disable()',
+  '',
+  '\t# A player still connecting to peer 1 neither talks nor sends; once connected, it does.',
+  '\tbackend = FakeBackend.new()',
+  '\tvoice = voice_as("joiner", 3, backend)',
+  '\tpeer.status = MultiplayerPeer.CONNECTION_CONNECTING',
+  '\tvar activity: Array = []',
+  '\tvoice.activity.connect(func(id: int, talking: bool) -> void: activity.append([id, talking]))',
+  '\tawait voice.enable()',
+  '\tvoice.talk_held = true',
+  '\tfor _i in 3:',
+  '\t\tvoice.tick()',
+  '\tresults["connecting"] = {"capture": backend.capture, "sent": host.sent.size(), "activity": activity.duplicate()}',
+  '\tpeer.status = MultiplayerPeer.CONNECTION_CONNECTED',
+  '\tvoice.tick()',
+  '\tvoice.tick()',
+  '\tresults["connected"] = {"capture": backend.capture, "sent": host.sent.size(), "activity": activity.duplicate()}',
+  '\tvoice.disable()',
+  '',
+  '\t# A packet older than the last one heard from that speaker in the same talk spurt is dropped.',
+  '\tbackend = FakeBackend.new()',
+  '\tvoice = voice_as("client", 3, backend)',
+  '\tawait voice.enable()',
+  '\tfor seq in [10, 12, 11, 13, 13]:',
+  '\t\tvoice.on_packet(1, forwarded(5, seq))',
+  '\tfor seq in [65535, 0, 65534, 1]:',
+  '\t\tvoice.on_packet(1, forwarded(6, seq))',
+  '\tawait get_tree().create_timer(0.7).timeout',
+  '\tvoice.on_packet(1, forwarded(5, 3))',
+  '\tresults["played"] = backend.played.duplicate()',
+  '\tvoice.disable()',
+  '',
+  '\t# Peer 1 marks the voices that a listener hears over the party radio, and only those.',
+  '\tbackend = FakeBackend.new()',
+  '\tvoice = voice_as("host", 1, backend)',
+  '\tfor id in [1, 2, 3, 4]:',
+  '\t\thost._players[id] = {"id": "player%d" % id, "name": "P%d" % id}',
+  '\tvoice.set_mode("proximity")',
+  '\tvoice.set_party_radio(true)',
+  '\tvoice.set_party(2, "red")',
+  '\tvoice.set_party(3, "red")',
+  '\tvoice.set_emitter(2, emitter(Vector3(0, 0, 0), "Two"))',
+  '\tvoice.set_emitter(3, emitter(Vector3(100, 0, 0), "Three"))',
+  '\tvoice.set_emitter(4, emitter(Vector3(5, 0, 0), "Four"))',
+  '\tvoice.on_prefs(3, {"listening": true})',
+  '\tvoice.on_prefs(4, {"listening": true})',
+  '\tvoice.on_packet(2, spoken(7, 1 | 4))',
+  '\tresults["forwarded_flags"] = host.sent.duplicate()',
+  '',
+  '\t# Players without an emitter, as in a lobby screen, hear only each other; a freed emitter counts as none.',
+  '\tvoice.set_party_radio(false)',
+  '\tvoice.set_emitter(3, emitter(Vector3(5, 0, 0), "ThreeNear"))',
+  '\tfor id in [5, 6]:',
+  '\t\thost._players[id] = {"id": "player%d" % id, "name": "P%d" % id}',
+  '\tfor id in [2, 5, 6]:',
+  '\t\tvoice.on_prefs(id, {"listening": true})',
+  '\tvar hears := {}',
+  '\tfor pair in [[3, 2], [5, 2], [2, 5], [5, 6], [6, 5]]:',
+  '\t\thears["%d hears %d" % pair] = voice._hears(pair[0], pair[1])',
+  '\tvoice._emitter(4).free()',
+  '\tfor pair in [[5, 4], [2, 4]]:',
+  '\t\thears["%d hears %d after 4\'s emitter was freed" % pair] = voice._hears(pair[0], pair[1])',
+  '\tresults["hears"] = hears',
+  '\thost._players.clear()',
+  '',
+  '\t# A player\'s game plays a voice that peer 1 marked as radio from no place, at full volume, and the others from',
+  '\t# their speaker\'s emitter.',
+  '\tbackend = FakeBackend.new()',
+  '\tvoice = voice_as("client", 3, backend)',
+  '\tvoice.on_settings({"mode": "proximity", "range": 0.0, "party_radio": true, "max_speakers": 4})',
+  '\tvoice.set_emitter(3, emitter(Vector3(0, 0, 0), "Own"))',
+  '\tvoice.set_emitter(5, emitter(Vector3(100, 0, 0), "Five"))',
+  '\tvoice.set_emitter(6, emitter(Vector3(100, 0, 0), "Six"))',
+  '\tawait voice.enable()',
+  '\tvoice.on_packet(1, forwarded(5, 1, 1 | 4))',
+  '\tvoice.on_packet(1, forwarded(6, 1, 1))',
+  '\tvoice.tick()',
+  '\tresults["radio_placed"] = backend.placed.duplicate()',
+  '\tresults["radio_mixes"] = [backend.mixes.get(5), backend.mixes.get(6)]',
+  '\tvoice.disable()',
+  '',
+  '\t# A new range reaches the voices a player already hears.',
+  '\tbackend = FakeBackend.new()',
+  '\tvoice = voice_as("client", 3, backend)',
+  '\tvoice.on_settings({"mode": "proximity", "range": 0.0, "party_radio": false, "max_speakers": 4})',
+  '\tvoice.set_emitter(3, emitter(Vector3(0, 0, 0), "Me"))',
+  '\tvoice.set_emitter(5, emitter(Vector3(10, 0, 0), "Ten"))',
+  '\tawait voice.enable()',
+  '\tvoice.on_packet(1, forwarded(5, 1))',
+  '\tvoice.tick()',
+  '\tvoice.on_settings({"mode": "proximity", "range": 30.0, "party_radio": false, "max_speakers": 4})',
+  '\tvoice.tick()',
+  '\tvoice.tick()',
+  '\tresults["range_placed"] = backend.placed.duplicate()',
+  '\tvoice.disable()',
+  '',
+  '\t# Desktop playback: each talk spurt plays through a new playback of the speaker\'s player.',
+  '\tvar native := VoiceNative.new(host)',
+  '\tvar player := FakePlayer.new()',
+  '\tadd_child(player)',
+  '\tplayer.play()',
+  '\tvar first: FakePlayback = player.get_stream_playback()',
+  '\tfirst.initialize(48000, 1, 1920, 1.0, 1.0)',
+  '\tnative._speakers[5] = {"target": null, "reach": 0.0, "ms": 40, "seq": -1, "player": weakref(player),',
+  '\t\t\t"playback": first}',
+  '\tnative.play(5, 1, 1, forwarded(5, 1), 8)',
+  '\tnative.play(5, 3, 1, forwarded(5, 3), 8)',
+  '\tfirst.receiving = false',
+  '\tnative.play(5, 4, 1, forwarded(5, 4), 8)',
+  '\tnative.play(5, 5, 1, forwarded(5, 5), 8)',
+  '\tvar second: FakePlayback = player.get_stream_playback()',
+  '\tresults["spurts"] = {"playbacks": player.playbacks.size(), "first": first.pushes,',
+  '\t\t\t"second": second.pushes if second != first else [], "setup": second.setup if second != first else []}',
+  '',
+  '\t# Desktop playback: a player out of the scene tree, under an emitter that left it, starts no playback and reports',
+  '\t# no problem; back in the tree, it plays the next talk spurt.',
+  '\tsecond.receiving = false',
+  '\tremove_child(player)',
+  '\tnative.play(5, 9, 1, forwarded(5, 9), 8)',
+  '\tresults["outside_tree"] = {"playbacks": player.playbacks.size(), "problem": native.take_problem()}',
+  '\tadd_child(player)',
+  '\tnative.play(5, 10, 1, forwarded(5, 10), 8)',
+  '\tresults["outside_tree"]["playbacks_back_in_tree"] = player.playbacks.size()',
+  '',
+  '\t# Desktop playback: a new range changes the speaker\'s player in place.',
+  '\tvar body := emitter(Vector3(10, 0, 0), "Body")',
+  '\tvar positional := AudioStreamPlayer3D.new()',
+  '\tbody.add_child(positional)',
+  '\tvar playing := FakePlayback.new()',
+  '\tplaying.initialize(48000, 1, 1920, 1.0, 1.0)',
+  '\tnative._speakers[6] = {"target": weakref(body), "reach": 20.0, "ms": 40, "seq": -1,',
+  '\t\t\t"player": weakref(positional), "playback": playing}',
+  '\tnative.place(6, body, 30.0)',
+  '\tvar kept := is_instance_valid(positional) and not positional.is_queued_for_deletion()',
+  '\tresults["reach_in_place"] = {"kept": kept, "max_distance": positional.max_distance if kept else 0.0,',
+  '\t\t\t"unit_size": positional.unit_size if kept else 0.0}',
+  '',
+  '\tprint("VOICE_RESULT " + JSON.stringify(results))',
+  '\tget_tree().quit()',
 ].join('\n')
 
 interface Instance {
@@ -82,7 +529,10 @@ interface Instance {
 
 interface Heard {
   readonly role: string
+  /** Packets heard, by speaker name. */
   readonly heard: Readonly<Record<string, number>>
+  /** The loudest each speaker played, from 0 to 1, by speaker name. */
+  readonly gain: Readonly<Record<string, number>>
 }
 
 /** A free loopback TCP port. */
@@ -161,8 +611,12 @@ async function scenario(
     const output = outputs[index] ?? ''
     const line = output.split('\n').find(entry => entry.startsWith('WASD_TEST_STATS '))
     if (line === undefined) throw new Error(`${name}/${instance.name} printed no stats:\n${output.slice(-2000)}`)
-    const stats = JSON.parse(line.slice('WASD_TEST_STATS '.length)) as { role: string; voice_heard?: Record<string, number> }
-    result[instance.name] = { role: stats.role, heard: stats.voice_heard ?? {} }
+    const stats = JSON.parse(line.slice('WASD_TEST_STATS '.length)) as {
+      role: string
+      voice_heard?: Record<string, number>
+      voice_gain?: Record<string, number>
+    }
+    result[instance.name] = { role: stats.role, heard: stats.voice_heard ?? {}, gain: stats.voice_gain ?? {} }
   })
   return result
 }
@@ -192,17 +646,100 @@ describe.skipIf(godot === undefined)('voice chat of the WASD Multiplayer add-on 
     ])
     const heard = (result: Record<string, Heard>): Record<string, string[]> =>
       Object.fromEntries(Object.entries(result).map(([name, entry]) => [name, speakers(entry)]))
+    const gains = (result: Record<string, Heard>): Record<string, Readonly<Record<string, number>>> =>
+      Object.fromEntries(Object.entries(result).map(([name, entry]) => [name, entry.gain]))
     // Everyone hears everyone else in a lobby.
     expect(heard(lobby)).toEqual({ host: ['p2', 'p3'], p2: ['host', 'p3'], p3: ['host', 'p2'] })
     // The host and p2 share the red party; p3 is alone in blue.
     expect(heard(party)).toEqual({ host: ['p2'], p2: ['host'], p3: [] })
-    // p2 stands 5 units from the host, within the default 20; p3 stands 100 away.
+    // p2 stands 5 units from the host, within the default 20, where a voice plays at 0.4 of full volume; p3 has no
+    // emitter, so it hears and is heard only by players without one, and there are none.
     expect(heard(proximity)).toEqual({ host: ['p2'], p2: ['host'], p3: [] })
-    // The party radio carries the red party's voices, the host's and p3's, at any distance.
+    expect(gains(proximity)).toEqual({ host: { p2: 0.4 }, p2: { host: 0.4 }, p3: {} })
+    // The party radio carries the red party's voices, the host's and p3's, at any distance and at full volume, though
+    // only peer 1 knows the parties; p3 stands 100 units away, out of p2's range.
     expect(heard(radio)).toEqual({ host: ['p2', 'p3'], p2: ['host'], p3: ['host'] })
+    expect(gains(radio)).toEqual({ host: { p2: 0.4, p3: 1 }, p2: { host: 0.4 }, p3: { host: 1 } })
     // p2 muted the host; the host's voice still reaches p3.
     expect(heard(mute)).toEqual({ host: ['p2', 'p3'], p2: ['p3'], p3: ['host', 'p2'] })
     // A dedicated server forwards between its players and hears nothing itself.
     expect(heard(server)).toEqual({ server: [], host: ['p2', 'p3'], p2: ['host', 'p3'], p3: ['host', 'p2'] })
   }, 180_000)
+})
+
+describe.skipIf(godot === undefined)('voice chat of the WASD Multiplayer add-on inside one game on the real LibGodot runner', () => {
+  const folders: string[] = []
+  let results: Record<string, unknown> = {}
+  beforeAll(async () => {
+    if (godot === undefined) return
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-wasd-voice-unit-'))
+    folders.push(dir)
+    await cp(ADDON, join(dir, 'addons', 'wasd_multiplayer'), { recursive: true })
+    await writeFile(join(dir, 'project.godot'), UNIT_PROJECT)
+    await writeFile(join(dir, 'main.tscn'), UNIT_SCENE)
+    await writeFile(join(dir, 'main.gd'), UNIT_SCRIPT)
+    const output = await runInstance(godot, dir, { name: 'unit', env: {}, delayMs: 0 }, 60_000)
+    const line = output.split('\n').find(entry => entry.startsWith('VOICE_RESULT '))
+    if (line === undefined) throw new Error(`the game printed no result:\n${output.slice(-2000)}`)
+    results = JSON.parse(line.slice('VOICE_RESULT '.length)) as Record<string, unknown>
+  }, 90_000)
+  afterAll(async () => { await Promise.all(folders.map(folder => rm(folder, { recursive: true, force: true }))) })
+
+  it('stops and cancels a start that voice was turned off during, as while a browser asks about the microphone', () => {
+    expect(results['off_while_starting']).toEqual({ error: 'cancelled', enabled: false, running: false, stopped_at_once: 1 })
+    // Off and on again while the first start runs: the first resolves as cancelled, the second turns voice on.
+    expect(results['off_and_on_while_starting']).toEqual({ error: 'cancelled', last_ok: true, enabled: true, running: true })
+  })
+
+  it('neither talks nor sends while the connection to peer 1 is still opening', () => {
+    expect(results['connecting']).toEqual({ capture: 'off', sent: 0, activity: [] })
+    expect(results['connected']).toEqual({ capture: 'on', sent: 1, activity: [[3, true]] })
+  })
+
+  it('drops a packet no newer than the last one heard from its speaker within a talk spurt', () => {
+    // [speaker, sequence number] of each packet played. Speaker 5 sent 10, 12, 11, 13, 13; speaker 6 counted through
+    // the wrap, 65535, 0, 65534, 1; speaker 5's 3 came 0.7 seconds later, once that speaker counted as silent.
+    expect(results['played']).toEqual([[5, 10], [5, 12], [5, 13], [6, 65535], [6, 0], [6, 1], [5, 3]])
+  })
+
+  it('marks the voices a listener hears over the party radio, and plays those from no place at full volume', () => {
+    // [listener, flags] of each packet peer 1 forwarded from red player 2, whose own packet set the radio flag (4):
+    // red player 3, 100 units away, hears it over the radio; player 4, 5 units away and in no party, does not.
+    expect(results['forwarded_flags']).toEqual([[3, 5], [4, 1]])
+    // On a player's game, speaker 5's packets carry the radio flag and speaker 6's do not; both stand 100 units away.
+    expect(results['radio_placed']).toEqual([[6, 'Six', 20]])
+    expect(results['radio_mixes']).toEqual([1, 0])
+  })
+
+  it('lets players without an emitter, or whose emitter was freed, hear only each other in proximity mode', () => {
+    // Players 2 and 3 stand 5 units apart; players 5 and 6 have no emitter; player 4 stood with an emitter until it was
+    // freed.
+    expect(results['hears']).toEqual({
+      '3 hears 2': true,
+      '5 hears 2': false,
+      '2 hears 5': false,
+      '5 hears 6': true,
+      '6 hears 5': true,
+      "5 hears 4 after 4's emitter was freed": true,
+      "2 hears 4 after 4's emitter was freed": false,
+    })
+  })
+
+  it('gives a new proximity range to the voices a player already hears', () => {
+    // [speaker, emitter name, range] of each place the backend heard of.
+    expect(results['range_placed']).toEqual([[5, 'Ten', 20], [5, 'Ten', 30]])
+    // A desktop speaker's AudioStreamPlayer3D stays under its emitter and carries the new range.
+    expect(results['reach_in_place']).toEqual({ kept: true, max_distance: 30, unit_size: 3 })
+  })
+
+  it("plays each desktop talk spurt through a new playback of the speaker's player", () => {
+    // [sequence byte, FEC] of each push: packet 2 went missing, so packet 3 also rebuilds it; packet 4 came after
+    // the first playback ended.
+    expect(results['spurts']).toEqual({
+      playbacks: 2, first: [[1, 0], [3, 1], [3, 0]], second: [[4, 0], [5, 0]], setup: [48000, 1, 1920, 1, 1],
+    })
+    // Out of the scene tree, as under an emitter that left it, the player starts no playback and reports no problem;
+    // back in the tree, it starts the next one.
+    expect(results['outside_tree']).toEqual({ playbacks: 2, problem: {}, playbacks_back_in_tree: 3 })
+  })
 })

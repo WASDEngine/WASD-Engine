@@ -7584,8 +7584,8 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     key: 'sidebar.session.action',
     kind: 'hoc',
     scope: 'root',
-    summary: 'HOC layer around the inner content of the New-session row — the Tooltip and button the shell passes as `children`, rendered only while the Peer may create Sessions.',
-    doc: 'HOC layer around the inner content of the New-session row — the Tooltip\nand button the shell passes as `children`, rendered only while the Peer\nmay create Sessions. Each occupant can render `children` with its own\ncontrols. Forwarded content sits in `[data-slot-children="sidebar.session.action"]`.\nAn occupant that adds nothing must return `children`; with no occupant\nthe content renders directly in the slot anchor.\nDeclared by this package\'s \'sidebar\' entry.',
+    summary: 'HOC layer around the inner content of the New-session row — the Tooltip and button the shell passes as `children`, or the New Session panel row while a `sidebar.mode` occupant takes the bar\'s place — rendered only while the Peer may create Sessions.',
+    doc: 'HOC layer around the inner content of the New-session row — the Tooltip\nand button the shell passes as `children`, or the New Session panel row\nwhile a `sidebar.mode` occupant takes the bar\'s place — rendered only\nwhile the Peer may create Sessions. Each occupant can render `children`\nwith its own controls. Forwarded content sits in `[data-slot-children="sidebar.session.action"]`.\nAn occupant that adds nothing must return `children`; with no occupant\nthe content renders directly in the slot anchor.\nDeclared by this package\'s \'sidebar\' entry.',
     registerOptions: [
       {
         name: 'id',
@@ -7636,7 +7636,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'wraps-owner-content',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.session.action\', () => ctx.slots.register(\n      { name: \'sidebar.session.action\', id: \'my-layer\', order: 100 },\n      ({ children }) => React.createElement(\'div\', null, children),\n    ))\n  },\n}',
-    source: 'packages/client/ui-sidebar/src/client/contract/slots.ts:106',
+    source: 'packages/client/ui-sidebar/src/client/contract/slots.ts:107',
   },
   {
     key: 'sidebar.session.row.hover',

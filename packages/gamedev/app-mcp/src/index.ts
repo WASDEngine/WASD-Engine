@@ -45,7 +45,7 @@ export interface AppMcpConfig {
   maxLogBytes: number
   /**
    * Most application workers that run at once on any computer. Each calling Session gets its own worker; when as many
-   * run as the computer allows, a new Session stops the least recently used one that runs no call.
+   * run as the computer allows, a new Session's calls wait until one of them stops.
    */
   maxWorkers: number
   /**

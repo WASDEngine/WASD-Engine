@@ -1,5 +1,5 @@
 /*
- * The Your Games section on each part of a game (AreaShowcase.tsx), under the games in the projects view's column: the
+ * The Your games section on each part of a game (AreaShowcase.tsx), under the games in the projects view's column: the
  * heading and sentence, a pill for each part, and the parts' slides on the view's background, in a row that runs to the
  * view's edges, scrolls sideways without a scrollbar, and stops at each slide's start, with the next slide showing at the
  * row's end.

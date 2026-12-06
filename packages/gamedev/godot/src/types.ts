@@ -29,6 +29,11 @@ export interface GodotRuntimeView {
   readonly version?: string
   /** Whether runs render without a window (macOS LibGodot embedded mode). */
   readonly windowless?: boolean
+  /**
+   * While `ready`, the modifier of Godot's Command-or-Control shortcuts, such as Paste, on the Host that runs the games:
+   * `meta` on a Mac and `ctrl` otherwise.
+   */
+  readonly commandModifier?: 'meta' | 'ctrl'
   /** Install progress while `installing`. */
   readonly progress?: GodotRuntimeInstallProgress
   /** Human-readable reason while `missing` or `failed`. */

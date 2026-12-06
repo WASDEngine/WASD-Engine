@@ -264,11 +264,13 @@ describe.skipIf(installation === undefined)('GIMP 3 worker', () => {
     const pool = new WorkerPool({
       app: 'GIMP', root: join(dataRoot, 'workers'), start: async (signal, scope) => await workers.start(signal, scope),
       takeNotes: () => workers.takeNotes(), maxWorkers: options.maxWorkers, idleTimeoutMs: options.workerIdleTimeoutMs,
-      minAvailableMemoryBytes: options.minAvailableMemoryBytes, requestTimeoutMs: options.requestTimeoutMs, closeGraceMs: options.graceMs,
+      minAvailableMemoryBytes: options.minAvailableMemoryBytes, requestTimeoutMs: options.requestTimeoutMs,
+      maxTimeoutMs: options.toolCallTimeoutMs, closeGraceMs: options.graceMs,
     })
     const tools = new Map(gimpTools({
       call: async (method, params, callOptions) => await pool.call(session, method, params, callOptions),
       takeNotes: () => pool.takeNotes(session),
+      stopWorker: async signal => await pool.stopWorker(session, signal),
       dataRoot,
       requestTimeoutMs: options.requestTimeoutMs,
       maxTimeoutMs: options.toolCallTimeoutMs,

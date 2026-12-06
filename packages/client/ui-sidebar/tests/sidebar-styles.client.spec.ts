@@ -67,9 +67,21 @@ describe('SidebarRoot.module.css', () => {
     expect(row?.get('line-height')).toBe('22px')
     expect(row?.get('box-sizing')).toBe('border-box')
     expect(row?.get('border')).toBe('none')
-    expect(declarations('.collapsed .panelRow')?.get('width')).toBe('36px')
-    expect(declarations('.collapsed .panelRow')?.get('height')).toBe('36px')
-    expect(declarations('.collapsed .panelRow')?.get('padding')).toBe('0')
+    // The New Session row may sit in the session-action slot's children outlet, so the rail rule names `:scope` to reach `.collapsed`.
+    const rail = declarations('.collapsed :where(:scope, *) .panelRow')
+    expect(rail?.get('width')).toBe('36px')
+    expect(rail?.get('height')).toBe('36px')
+    expect(rail?.get('padding')).toBe('0')
+    expect(declarations('.collapsed :where(:scope, *) .panelEntry')?.get('border-inline')).toBe('0')
+  })
+
+  it('lays the session action controls beside the New Session panel row, and under its icon on the rail', () => {
+    expect(declarations('.newSessionEntry')?.get('display')).toBe('flex')
+    expect(declarations('.newSessionEntry')?.get('gap')).toBe('6px')
+    // The row's entry sits in the slot anchor, or in a layer's children outlet, which names `:scope` as the rail rules do.
+    expect(declarations('.newSessionEntry :where(:scope, *) .panelEntryWide')?.get('flex')).toBe('1')
+    expect(declarations('.collapsed .newSessionEntry')?.get('flex-direction')).toBe('column')
+    expect(declarations('.collapsed .newSessionEntry')?.get('gap')).toBe('4px')
   })
 
   it('owns a shared scrollport whose gaps scroll away', () => {

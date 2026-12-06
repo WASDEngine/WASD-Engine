@@ -8,6 +8,20 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 /** Who can find a released game: `public`, on the site's Explore page, or `private`, only through its link. */
 export type WasdVisibility = 'public' | 'private'
 
+/**
+ * The `action` of the share card, which the Session's agent offers below its answer to release the game. The Host's
+ * card kind and the window's card body name the literal through this type, so they cannot differ.
+ */
+export type WasdShareCardAction = 'share_game'
+
+/** The phase a share card records once the user chose to share the game, with a {@link WasdShareChoice} as its data. */
+export type WasdShareCardSharedPhase = 'shared'
+
+/** The payload of the share card's `share` verb, and the data of its `shared` decision: the visibility the user chose. */
+export interface WasdShareChoice {
+  readonly visibility: WasdVisibility
+}
+
 /** A desktop platform a game builds for: `windows`, 64-bit x86 Windows, or `macos`, Intel and Apple silicon Macs. */
 export type WasdDesktopPlatform = 'windows' | 'macos'
 

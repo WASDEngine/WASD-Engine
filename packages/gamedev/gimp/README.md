@@ -331,7 +331,7 @@ Append-only: calls and their results follow the existing request prefix and do n
 These limits describe current gaps in the GIMP tools.
 
 - **Connected agents share one GIMP unless they name sessions** — agents connected through WASD Engine's MCP server whose calls pass no `session` share the open images, their ids, and one Python namespace, so one can change or close another's images, and a long filter or script delays the others' calls.
-- **An idle Session loses its images** — a Session's worker stops after `workerIdleTimeoutMs` without calls, or when another Session needs its place among `maxWorkers`, and its open images and unsaved changes go with it.
+- **An idle Session loses its images** — a Session's worker stops after `workerIdleTimeoutMs` without calls, or when a start of another Session finds the computer short of memory, and its open images and unsaved changes go with it.
 - **No window** — the tools offer no canvas, interface, or screenshot of GIMP, and `pdb_run` runs every procedure non-interactively, without its dialog; `snapshot` is the only way to look at an image.
 - **Restarts lose open images** — a crash, an expired `requestTimeoutMs` or `timeout_seconds`, or a cancelled running call stops GIMP; the open images, unsaved changes, selections, and the Python namespace are gone, and the fresh worker starts with no images open.
 - **Slow first start** — the first start with a new profile takes about 15 s, and the tool call that triggers it waits.

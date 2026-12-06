@@ -3,11 +3,12 @@
  * The add-ons' pages on each part of a game (areas.ts): every add-on of the shipped catalog belongs to exactly one part.
  * The Desktop introduction's page shows the parts in order, then the pages on playing together online and on sharing
  * with their ways side by side, turns to the next one, and leaves after the last, with its
- * Continue in the introduction's forward row when the introduction gives one; the Your Games section shows the slides
+ * Continue in the introduction's forward row when the introduction gives one; the Your games section shows the slides
  * on playing together online and on sharing, with their ways, then every part's slide, in a row that scrolls sideways,
  * with a pill for each slide that scrolls to it and shows which slide is in view, and on each slide prompts for the
  * agent that copy on a click. A compare frame's divider follows its range,
- * the Audio frame's sounds play one version at a time, and the add-ons wait for the catalog, which loads once and is
+ * the Audio frame's sounds play one version at a time from copies of their files in memory, which a sound's first play
+ * makes, or from the Host when a copy fails, and the add-ons wait for the catalog, which loads once and is
  * read again after a failure; a list longer than two rows folds until its button opens it.
  */
 import { existsSync, readdirSync } from 'node:fs'
@@ -57,19 +58,39 @@ function catalogView(): GameAddonsCatalogView {
   return { addons: AREAS.flatMap(area => area.addons).map(addonView), icons: { [AREAS[0].addons[0]!]: ICON } }
 }
 
-/** The media elements that the page started, in order. */
+/** The media elements that the page started, in order, the files it copied, and the copies' URLs it revoked. */
 let played: HTMLMediaElement[] = []
+let copied: string[] = []
+let revoked: string[] = []
 
+/** The Voice sound's files on the Host. */
+const VOICE_CLIPS = AREAS.flatMap(area => area.kind === 'listen' ? area.sounds : []).find(sound => sound.key === 'voice')!.clips
+
+/** Stub playback, and copying a file into memory, where the copies' URLs count up from `blob:copy-1`. */
 function stubPlayback(): void {
   played = []
+  copied = []
+  revoked = []
   vi.stubGlobal('requestAnimationFrame', () => 1)
   vi.stubGlobal('cancelAnimationFrame', () => {})
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    copied.push(url)
+    return Promise.resolve({ ok: true, status: 200, blob: () => Promise.resolve(new Blob([url])) } as Response)
+  }))
+  let made = 0
+  vi.spyOn(URL, 'createObjectURL').mockImplementation(() => { made += 1; return `blob:copy-${made}` })
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => { revoked.push(url) })
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
     played.push(this)
     return Promise.resolve()
   })
   vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+}
+
+/** Let the files that the page asked for arrive. */
+async function copiesArrive(): Promise<void> {
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
 }
 
 /** The introduction's page on one part, with the catalog read through `read`. */
@@ -87,7 +108,7 @@ function pages(options: { readonly page?: number; readonly busy?: boolean } = {}
   return { view, read, setPage, next }
 }
 
-/** The Your Games section, with the catalog read through `read` and the clipboard written through `copyText`. */
+/** The Your games section, with the catalog read through `read` and the clipboard written through `copyText`. */
 function showcase(
   read = vi.fn(() => Promise.resolve<GameAddonsCatalogView | undefined>(catalogView())),
   copyText = vi.fn(async (_text: string) => true),
@@ -106,7 +127,7 @@ Element.prototype.scrollTo = scrollTo
 const row = (): HTMLElement => screen.getByRole('list', { name: en['areas.slides'] })
 
 /**
- * A slide of Your Games.
+ * A slide of Your games.
  * @param key - the part, or a slide before the parts.
  * @returns the slide's article, named by its title.
  */
@@ -207,7 +228,7 @@ it('shows the last page for a page past the last and sets the page to it, and wa
   expect(busy.next).not.toHaveBeenCalled()
 })
 
-it('shows the Your Games section with every slide in a row, each with its frame and its add-ons from the catalog', async () => {
+it('shows the Your games section with every slide in a row, each with its frame and its add-ons from the catalog', async () => {
   const { read } = showcase()
   expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(en['areas.heading'])
   expect(screen.getByText(new RegExp(`and ${AREA_ADDON_COUNT} proven add-ons`))).toBeTruthy()
@@ -371,7 +392,7 @@ it('shows playing together online on three players\' screens and sharing on a ga
   expect(within(sharing).queryAllByRole('link')).toEqual([])
 })
 
-it('lines the ways up side by side on the introduction\'s page and one under another on a Your Games slide', async () => {
+it('lines the ways up side by side on the introduction\'s page and one under another on a Your games slide', async () => {
   pages({ page: AREAS.length })
   await act(async () => {})
   expect(heading().textContent).toBe(en['areas.multiplayer.title'])
@@ -410,7 +431,7 @@ it('moves a compare frame\'s divider with its range, and labels both pictures', 
   expect(screen.getByAltText(t('areas.pictureWithout', { description: en['areas.environments.without'] }))).toBeTruthy()
 })
 
-it('plays one version of a sound at a time, loads the other then, and sends a sound back to its start when its tab is left', () => {
+it('plays one version of a sound at a time from copies of both that its first play makes, and sends a sound back to its start when its tab is left', async () => {
   stubPlayback()
   showcase()
   const sounds = within(screen.getByRole('tablist', { name: en['areas.listenTabs'] })).getAllByRole('tab')
@@ -418,14 +439,20 @@ it('plays one version of a sound at a time, loads the other then, and sends a so
   const voice = screen.getByRole('tabpanel', { name: 'Voice' })
   const withVoice = within(voice).getByRole('button', { name: 'Play Voice, made with WASD Engine' })
   const withoutVoice = within(voice).getByRole('button', { name: 'Play Voice, made without WASD Engine' })
-  const clips = voice.querySelectorAll('audio')
-  expect(Array.from(clips, clip => clip.preload)).toEqual(['none', 'none'])
+  const [withoutClip, withClip] = Array.from(voice.querySelectorAll('audio'))
+  expect([withoutClip!.preload, withClip!.preload]).toEqual(['none', 'none'])
   fireEvent.click(withVoice)
   expect(withVoice.getAttribute('aria-pressed')).toBe('true')
-  expect(played).toHaveLength(1)
-  expect(Array.from(clips, clip => clip.preload)).toEqual(['auto', 'auto'])
   expect(voice.hasAttribute('data-started')).toBe(true)
+  // The version starts once its copy arrives; the other version's copy is made at the same time.
+  expect(copied).toEqual([VOICE_CLIPS.with, VOICE_CLIPS.without])
+  expect(played).toEqual([])
+  await copiesArrive()
+  expect(played).toEqual([withClip])
+  expect([withoutClip!.src, withClip!.src]).toEqual(['blob:copy-2', 'blob:copy-1'])
+  expect([withoutClip!.preload, withClip!.preload]).toEqual(['auto', 'auto'])
   fireEvent.click(withoutVoice)
+  expect(played).toEqual([withClip, withoutClip])
   expect(withoutVoice.getAttribute('aria-pressed')).toBe('true')
   expect(withVoice.getAttribute('aria-pressed')).toBe('false')
   fireEvent.click(withoutVoice)
@@ -434,6 +461,44 @@ it('plays one version of a sound at a time, loads the other then, and sends a so
   expect(document.activeElement).toBe(sounds[1])
   expect(voice.hidden).toBe(true)
   expect(voice.hasAttribute('data-started')).toBe(false)
+  expect(copied).toHaveLength(2)
+})
+
+it('starts no version whose Pause came before its copy, plays a version from where its waveform is pressed, and lets the copies go when the frame closes', async () => {
+  stubPlayback()
+  showcase()
+  const voice = screen.getByRole('tabpanel', { name: 'Voice' })
+  const withVoice = within(voice).getByRole('button', { name: 'Play Voice, made with WASD Engine' })
+  const [withoutClip, withClip] = Array.from(voice.querySelectorAll('audio'))
+  fireEvent.click(withVoice)
+  fireEvent.click(withVoice)
+  await copiesArrive()
+  expect(played).toEqual([])
+  expect(withVoice.getAttribute('aria-pressed')).toBe('false')
+  // jsdom lays nothing out, so the waveform is given a width, and knows no clip's length, so the scene's 8 seconds hold.
+  const wave = withoutClip!.parentElement!.querySelector('img')!.parentElement!
+  vi.spyOn(wave, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 100 } as DOMRect)
+  fireEvent.pointerDown(wave, { button: 0, clientX: 75 })
+  expect(played).toEqual([withoutClip])
+  expect(withoutClip!.currentTime).toBe(6)
+  expect(within(voice).getByRole('button', { name: 'Play Voice, made without WASD Engine' }).getAttribute('aria-pressed')).toBe('true')
+  expect(revoked).toEqual([])
+  cleanup()
+  expect(revoked).toEqual([withClip!.src, withoutClip!.src])
+})
+
+it('plays a version whose copy failed from its file on the Host', async () => {
+  stubPlayback()
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: false, status: 503 } as Response)))
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  showcase()
+  const voice = screen.getByRole('tabpanel', { name: 'Voice' })
+  const [withoutClip] = Array.from(voice.querySelectorAll('audio'))
+  fireEvent.click(within(voice).getByRole('button', { name: 'Play Voice, made without WASD Engine' }))
+  await copiesArrive()
+  expect(played).toEqual([withoutClip])
+  expect(withoutClip!.src).toBe(new URL(VOICE_CLIPS.without, document.baseURI).href)
+  expect(warn).toHaveBeenCalledTimes(2)
 })
 
 it('folds a list longer than two rows until its button opens it', async () => {

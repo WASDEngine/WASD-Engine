@@ -600,6 +600,36 @@ describe('WASD Engine Plugins composition', () => {
       .rejects.toThrow('wasd-plugins: browserOperationTimeoutMs must be shorter than browserTimeoutMs')
   })
 
+  it('gives a player-hosted game\'s desktop export the native extensions its project lacks, from the configured folder', async () => {
+    const extensions = await mkdtemp(join(tmpdir(), 'wasd-native-'))
+    cleanups.push(async () => {
+      await rm(extensions, { recursive: true, force: true })
+      await removeProjects()
+    })
+    await mkdir(join(extensions, 'addons', 'wasd_native'), { recursive: true })
+    for (const file of ['twovoip.gdextension', 'webrtc.gdextension']) await writeFile(join(extensions, 'addons', 'wasd_native', file), file)
+    const { ctx, toolNames, call } = await compose({ voiceExtensionsPath: extensions })
+    // Whether each export found webrtc-native, which the lobbies of a desktop build connect through.
+    const found: boolean[] = []
+    ctx.provide('godot', {
+      exportWeb: () => Promise.reject(new Error('not used')),
+      async exportDesktop(request: { readonly projectDir: string; readonly platform: string; readonly outputDir: string }) {
+        found.push(await readFile(join(request.projectDir, 'addons', 'wasd_native', 'webrtc.gdextension'), 'utf8').then(() => true, () => false))
+        return await exportDesktop(request)
+      },
+    } as never)
+    await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
+    const dir = await multiplayerProject({ config: '[wasd]\nmode="player_hosted"\n' })
+    const text = (result: Awaited<ReturnType<typeof call>>) => result.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
+    const exported = await call('wasd_export_desktop', { project: dir, platforms: ['macos'] })
+    expect(found).toEqual([true])
+    expect(text(exported)).toContain('- The project lacked the native extensions that desktop builds of this game need for online play, so they were added to addons/wasd_native before the export.')
+    // A project that holds them exports as it is.
+    const again = await call('wasd_export_desktop', { project: dir, platforms: ['macos'] })
+    expect(found).toEqual([true, true])
+    expect(text(again)).not.toContain('native extensions')
+  })
+
   it('adds the multiplayer tools and prompt section with Godot, asks before a purchase, and opens its page in a window', async () => {
     const site = multiplayerSite()
     site.addServer()

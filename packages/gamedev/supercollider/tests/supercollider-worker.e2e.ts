@@ -69,12 +69,14 @@ describe.each(runtimes)('SuperCollider tools with the $name', ({ bundledRoot, sc
     pool = new WorkerPool({
       app: 'SuperCollider', root: join(dataRoot, 'workers'), start: async (signal, scope) => await started.start(signal, scope),
       takeNotes: () => started.takeNotes(), maxWorkers: options.maxWorkers, idleTimeoutMs: options.workerIdleTimeoutMs,
-      minAvailableMemoryBytes: options.minAvailableMemoryBytes, requestTimeoutMs: options.requestTimeoutMs, closeGraceMs: options.graceMs,
+      minAvailableMemoryBytes: options.minAvailableMemoryBytes, requestTimeoutMs: options.requestTimeoutMs,
+      maxTimeoutMs: options.toolCallTimeoutMs, closeGraceMs: options.graceMs,
     })
     const active = pool
     const dependencies: AppToolDependencies = {
       call: async (method, params, callOptions) => await active.call(SESSION, method, params, callOptions),
       takeNotes: () => active.takeNotes(SESSION),
+      stopWorker: async signal => await active.stopWorker(SESSION, signal),
       dataRoot,
       requestTimeoutMs: options.requestTimeoutMs,
       maxTimeoutMs: options.toolCallTimeoutMs - 30_000,

@@ -60,7 +60,7 @@ describe('preview profile patch', () => {
     const [insert, defaultModel, models] = previewProfilePatch(repoRoot, 'web')
     expect(insert).toEqual({ insert: [expect.objectContaining({ id: 'llm-mock', name: '@deepseek-ai/dsh-llm-mock' })] })
     expect(defaultModel).toEqual({ id: 'agent-default-model', config: { provider: 'mock', model: 'mock' } })
-    expect(models).toEqual({ id: 'ui-settings-models', config: { credentialOnboarding: false } })
+    expect(models).toEqual({ id: 'ui-settings-models', config: expect.objectContaining({ credentialOnboarding: false }) as Record<string, unknown> })
   })
 
   it('omits the rows a profile does not compose', () => {

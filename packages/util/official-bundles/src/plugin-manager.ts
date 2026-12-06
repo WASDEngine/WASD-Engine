@@ -30,7 +30,8 @@ export const PROTECTED_PLUGINS: ReadonlySet<string> = new Set([
  * bundle, which have no plugin manager page.
  * Their Host availability and activation stay intact. WASD Engine also hides computer use: its tools join only the
  * `ptc` agent preset, which WASD Engine does not ship. It hides voice input and read aloud as well: their cloud speech
- * recognition and synthesis call speech routes that the WASD Engine API does not serve.
+ * recognition and synthesis call speech routes that the WASD Engine API does not serve, so `RETIRED_BUNDLES` also
+ * names both, and app-boot removes them from every profile.
  */
 export const HIDDEN_BUNDLES: ReadonlySet<string> = new Set([
   '@deepseek-ai/dsh-base',

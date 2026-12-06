@@ -16,7 +16,7 @@ What players expect: health and what the character spends at the top left, score
 A part belongs to the scene that is current when it is placed. When the game changes to another scene or loads that one again, as `get_tree().reload_current_scene()` does, WasdUi frees the scene's parts, its hints, and its feed and hides its prompt, so each scene builds its HUD in `_ready()`, frees none of it, and never shows two.
 
 - `WasdUi.clear_hud()` frees the same at any time: call it before building the HUD anew in a game that starts over without loading its scene again. Menus, screens, and dialogs stay.
-- What an autoload of the game places in its own `_ready()`, as the game starts, stays for the whole game.
+- What an autoload of the game places in its own `_ready()`, as the game starts, stays for the whole game, and so do the key hints that it sets. The autoload may come before WasdUi or after it.
 - A part with the meta `wasd_kept` stays too: `health.set_meta("wasd_kept", true)`.
 - A node that the scene outlives, such as a level that the scene swaps for the next, frees what it placed: `func _exit_tree() -> void: health.queue_free()`.
 
@@ -52,14 +52,14 @@ WasdUi.follow(life, enemy, Vector3(0, 2.2, 0))   # in 2D a Vector2, such as Vect
 | `value` | an int or a float counts to its new value and shows as "12,480"; a String shows as it is ("3 / 5", "02:41") |
 | `icon`, `tone` | an icon's name, a word of games such as "ammo", or a Texture2D, and its color: a Color, or `"accent"`, `"good"`, `"warn"`, `"bad"`, `"info"` |
 | `caption` | a small word over the number, such as "SCORE" |
-| `format` | how a number is written, as for `%`: `"%d / 30"`, `"x%d"` |
+| `format` | how a number is written, as for `%`: `"%d / 30"`, `"x%d"`, or `"%.1f s"` with a fraction; a conversion of whole numbers rounds it |
 | `plate` | false takes the plate away: white with a dark outline, over the game itself |
 | `large` | true for the one number that matters most |
 | `bump()` | makes the chip jump without a change, as for a purchase that cannot be paid |
 
 ## Slots
 
-`WasdUi.slots(count, where)` gives a WasdSlots of 1 to 12 slots, at the bottom unless `where` says otherwise.
+`WasdUi.slots(count, where)` gives a WasdSlots of 1 to 12 slots, at the bottom unless `where` says otherwise. While the game is paused it stands still: its cooldowns wait, and neither the number keys nor clicks pick a slot. `hotbar.process_mode = Node.PROCESS_MODE_ALWAYS` keeps it going.
 
 | Member | What it does |
 |---|---|

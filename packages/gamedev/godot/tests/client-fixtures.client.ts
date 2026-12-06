@@ -4,7 +4,7 @@ import type { GodotFollowItem, GodotLogEntry, GodotRunView, GodotRuntimeView } f
 import type { FollowDelivery, FollowStream } from '../src/client/source.ts'
 
 /** A ready LibGodot runtime. */
-export const READY: GodotRuntimeView = { state: 'ready', kind: 'libgodot', version: '4.7.2', windowless: true }
+export const READY: GodotRuntimeView = { state: 'ready', kind: 'libgodot', version: '4.7.2', windowless: true, commandModifier: 'meta' }
 
 /**
  * A run view.
