@@ -40,8 +40,8 @@ const shipped = await findShippedBpy(BUNDLED_ROOT, host)
 const OPTIONS: Omit<BlenderServerOptions, 'dataRoot'> = {
   backend: 'app', bpyVersion: BPY_VERSION, pythonVersion: PYTHON_VERSION, uvPath: '', blenderPath: '',
   startupTimeoutMs: 120_000, requestTimeoutMs: 120_000, toolCallTimeoutMs: 300_000, graceMs: 3000, maxLogBytes: 64 * 1024,
-  maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000, addonStore: '',
-  maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
+  maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000,
+  workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
   executePreviewEdge: 512, executePreviewMaxEdge: 768,
 }
 
@@ -294,7 +294,8 @@ del compare_sheet
       const pool = new WorkerPool({
         app: 'Blender', root: join(dataRoot, 'workers'), start, takeNotes: () => workers.takeNotes(), maxWorkers: options.maxWorkers,
         minAvailableMemoryBytes: options.minAvailableMemoryBytes, idleTimeoutMs: options.workerIdleTimeoutMs,
-        requestTimeoutMs: options.requestTimeoutMs, maxTimeoutMs: options.toolCallTimeoutMs, closeGraceMs: options.graceMs,
+        reclaimIdleMs: options.workerReclaimIdleMs, requestTimeoutMs: options.requestTimeoutMs, maxTimeoutMs: options.toolCallTimeoutMs,
+        closeGraceMs: options.graceMs,
       })
       const tools = new Map(blenderTools({
         call: async (method, params, callOptions) => await pool.call(SESSION, method, params, callOptions),

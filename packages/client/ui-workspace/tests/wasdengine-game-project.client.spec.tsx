@@ -225,6 +225,16 @@ describe('Create game project dialog', () => {
     expect(screen.getByRole('button', { name: 'Open existing folder…' })).toBeTruthy()
   })
 
+  it('opens while the sidebar shows the game list, even after an Add workspace request that no browser settled', () => {
+    const { state, shortcuts } = dialog({ state: { otherAgent: true, requested: false } })
+    act(() => { shortcuts.add() })
+    act(() => { state.set({ ...state.getSnapshot(), requested: true }) })
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    // With the Workspace browser back, the request is its own again: it picks a folder first.
+    act(() => { state.set({ ...state.getSnapshot(), otherAgent: false }) })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('closes the dialog with Cancel, Close, or Escape, the first game project\'s as well', () => {
     const { state, settleGameProject } = dialog()
     expect(screen.getByRole('dialog', { name: 'Create a game project to get started' })).toBeTruthy()
@@ -239,7 +249,17 @@ describe('Create game project dialog', () => {
 })
 
 describe('game project registration', () => {
-  async function bench(options: { gameProject?: boolean; required?: boolean; bundle?: { enabled: boolean } | undefined } = {}) {
+  interface BenchOptions {
+    readonly gameProject?: boolean
+    readonly required?: boolean
+    readonly bundle?: { enabled: boolean } | undefined
+    /** The Host's answer to `defaults`, which settles when the test says so; by default it answers at once. */
+    readonly answer?: Promise<unknown>
+    /** Whether the user builds games with another agent, so that the sidebar shows the game list. */
+    readonly otherAgent?: boolean
+  }
+
+  async function bench(options: BenchOptions = {}) {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(SlotRegistry).await()
@@ -247,7 +267,12 @@ describe('game project registration', () => {
     slots.register({ name: 'root', children: { 'shell.overlay': { kind: 'list', scope: 'root' } } } as never, () => null)
     const locale = new LocaleRuntime(ctx)
     ctx.provide('locale', locale)
-    const defaults = vi.fn(async () => ({ ok: true as const, value: { directory: DOCUMENTS, required: options.required ?? true } }))
+    if (options.otherAgent === true) {
+      const form = createSnapshotStore({ status: 'ready' as const, writable: true, value: { step: 'done', workflow: 'agent' } })
+      ctx.provide('configForms', { get: () => form })
+    }
+    const defaults = vi.fn(() => options.answer
+      ?? Promise.resolve({ ok: true as const, value: { directory: DOCUMENTS, required: options.required ?? true } }))
     const create = vi.fn(async (request: { name: string; directory: string }) => ({
       ok: true as const, value: { workspace: { ...project, path: `${request.directory}/${request.name}` }, git: true },
     }))
@@ -275,7 +300,23 @@ describe('game project registration', () => {
       const injected: object = registration.inject()
       return injected as GameProjectDialogInjected
     }
-    return { ctx, slots, controls, defaults, create, listBundles, setBundleEnabled, adopt, startSession, add, face }
+    return { ctx, slots, controls, shortcuts, defaults, create, listBundles, setBundleEnabled, adopt, startSession, add, face }
+  }
+
+  /** Render the registered dialog over its own hooks, as the overlay does. */
+  function show(injected: GameProjectDialogInjected): void {
+    render(
+      <GameProjectDialog
+        {...standard(snapshot([]))}
+        t={t}
+        useGameProjects={bindSnapshotSelector(injected.hooks.gameProjects)}
+        useWorkspaceShortcuts={bindSnapshotSelector(injected.hooks.workspaceShortcuts)}
+        useDirectoryFlow={bindSnapshotSelector(injected.hooks.directoryFlow)}
+        createGameProject={injected.createGameProject}
+        openExistingFolder={injected.openExistingFolder}
+        settleGameProject={injected.settleGameProject}
+      />,
+    )
   }
 
   it('keeps Add workspace while the composition serves no game projects', async () => {
@@ -363,5 +404,82 @@ describe('game project registration', () => {
     face().openExistingFolder()
     expect(add).toHaveBeenCalledTimes(1)
     expect(face().hooks.gameProjects.getSnapshot().requested).toBe(false)
+  })
+
+  it('opens the dialog for an add request made before the Host answered, once the Host serves game projects', async () => {
+    const answer = Promise.withResolvers<unknown>()
+    const { controls, shortcuts, add, face } = await bench({ answer: answer.promise })
+    show(face())
+    act(() => { controls.add() })
+    expect(face().hooks.gameProjects.getSnapshot()).toMatchObject({ host: { status: 'pending' }, requested: true })
+    expect(add).not.toHaveBeenCalled()
+    expect(shortcuts.state.getSnapshot().addRequested).toBe(false)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    answer.resolve({ ok: true, value: { directory: DOCUMENTS, required: true } })
+    await settle()
+    expect(screen.getByRole('dialog', { name: 'Create a game project to get started' })).toBeTruthy()
+  })
+
+  it('opens the request event\'s dialog once the Host that it waited for serves game projects', async () => {
+    const answer = Promise.withResolvers<unknown>()
+    const { ctx, face } = await bench({ answer: answer.promise })
+    ctx.emit('workspace/game-project-request')
+    expect(face().hooks.gameProjects.getSnapshot().requested).toBe(true)
+    answer.resolve({ ok: true, value: { directory: DOCUMENTS, required: false } })
+    await settle()
+    expect(face().hooks.gameProjects.getSnapshot()).toMatchObject({ host: { status: 'on' }, requested: true })
+  })
+
+  it('ends the request event\'s request, without Add workspace, when the Host that it waited for serves no game projects', async () => {
+    const answer = Promise.withResolvers<unknown>()
+    const { ctx, add, face } = await bench({ answer: answer.promise })
+    ctx.emit('workspace/game-project-request')
+    answer.reject(new Error('the Host did not answer'))
+    await settle()
+    expect(face().hooks.gameProjects.getSnapshot()).toMatchObject({ host: { status: 'off' }, requested: false })
+    expect(add).not.toHaveBeenCalled()
+  })
+
+  it('gives an add request that waited Add workspace when the Host does not serve game projects', async () => {
+    const answer = Promise.withResolvers<unknown>()
+    const { controls, shortcuts, add, face } = await bench({ answer: answer.promise })
+    controls.add()
+    answer.reject(new Error('the Host did not answer'))
+    await settle()
+    expect(face().hooks.gameProjects.getSnapshot()).toMatchObject({ host: { status: 'off' }, requested: false })
+    expect(add).toHaveBeenCalledTimes(1)
+    expect(shortcuts.state.getSnapshot().addRequested).toBe(true)
+    // Later requests go to Add workspace at once.
+    shortcuts.closeAdd()
+    expect(controls.request()).toBe(false)
+    controls.add()
+    expect(add).toHaveBeenCalledTimes(2)
+  })
+
+  it('opens the dialog for an add request made before the Host answered while the sidebar shows the game list', async () => {
+    const answer = Promise.withResolvers<unknown>()
+    const { controls, shortcuts, add, face } = await bench({ answer: answer.promise, otherAgent: true })
+    expect(face().hooks.gameProjects.getSnapshot().otherAgent).toBe(true)
+    show(face())
+    act(() => { controls.add() })
+    answer.resolve({ ok: true, value: { directory: DOCUMENTS, required: true } })
+    await settle()
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(add).not.toHaveBeenCalled()
+    expect(shortcuts.state.getSnapshot().addRequested).toBe(false)
+  })
+
+  it('asks for no Add workspace, which only the hidden Workspace browser settles, while the sidebar shows the game list', async () => {
+    const answer = Promise.withResolvers<unknown>()
+    const { controls, shortcuts, add, face } = await bench({ answer: answer.promise, otherAgent: true })
+    // A request that waited for an answer without game projects, a later one, and Open existing folder.
+    controls.add()
+    answer.reject(new Error('the Host did not answer'))
+    await settle()
+    expect(face().hooks.gameProjects.getSnapshot()).toMatchObject({ host: { status: 'off' }, requested: false })
+    controls.add()
+    face().openExistingFolder()
+    expect(add).not.toHaveBeenCalled()
+    expect(shortcuts.state.getSnapshot().addRequested).toBe(false)
   })
 })

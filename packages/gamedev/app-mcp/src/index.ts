@@ -65,6 +65,11 @@ export interface AppMcpConfig {
   minAvailableMemoryBytes: number
   /** Milliseconds without a call after which a Session's worker stops and its state is lost. */
   workerIdleTimeoutMs: number
+  /**
+   * Milliseconds without a call after which a call of another Session that waits for a worker may take a Session's
+   * worker, which stops, and its state is lost.
+   */
+  workerReclaimIdleMs: number
 }
 
 /** Validates the shared fields when the plugin loads. */
@@ -78,6 +83,7 @@ export const AppMcpConfig: z<Partial<AppMcpConfig>, AppMcpConfig> = z.object({
   workerCores: z.natural().default(4),
   minAvailableMemoryBytes: z.natural().default(1024 ** 3),
   workerIdleTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(600_000),
+  workerReclaimIdleMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(120_000),
 })
 
 export { lowMemoryMessage, memoryShortage, nodeMachine, processLimit } from './machine.ts'

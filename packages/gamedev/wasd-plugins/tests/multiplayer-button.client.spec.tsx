@@ -82,6 +82,12 @@ describe('MultiplayerButton', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('says before buying that a dedicated server sleeps while nobody plays, and promises no size that stays on', () => {
+    // The website offers a server that stays on only on the sizes it lists, by default none.
+    expect(en['multiplayer.dedicatedBody']).toBe('WASD Engine runs your game\'s server, and anyone can join at any time. '
+      + 'It sleeps while nobody plays and wakes when a player joins. You choose a size and confirm its price on the website.')
+  })
+
   it('lists a dedicated game\'s servers with their state, players while running, and bandwidth, and offers a test and another server', async () => {
     const { ask } = button({
       path: '/games/neon',

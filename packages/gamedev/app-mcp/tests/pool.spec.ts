@@ -3,8 +3,9 @@
  * scopes and ordered calls within one, one start at a time with each scope's own
  * setup notes, a folder per worker in the folder of its process, the idle stop and the lost-state notice,
  * the wait for a free place in arrival order with its bound, cancellation, and close, the places of scopes whose
- * worker is not running, the memory check before a start, close, and the cleanup of folders that exited processes
- * left behind.
+ * worker is not running, the place that a waiting call takes from the least recently used scope whose worker has had
+ * no call for the reclaim time, the memory check before a start, close, and the cleanup of folders that exited
+ * processes left behind.
  */
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -19,6 +20,10 @@ const STATE_LOST = 'its state (open files, scene, unsaved changes) was lost, and
 
 /** The pools' longest call budget: a call with the default 15 s budget may wait 15 s for a place. */
 const MAX_TIMEOUT_MS = 30_000
+
+/** The start of the notice of a scope whose place a waiting call took. */
+const RECLAIMED = new RegExp('^The Fake worker of this conversation was stopped after \\d+ seconds? without calls to make room for '
+  + 'another conversation; ', 'u')
 
 interface Pooled {
   readonly pool: WorkerPool
@@ -56,6 +61,7 @@ async function pooled(overrides: Partial<WorkerPoolOptions> = {}): Promise<Poole
     maxWorkers: 4,
     minAvailableMemoryBytes: 0,
     idleTimeoutMs: 60_000,
+    reclaimIdleMs: 60_000,
     requestTimeoutMs: 15_000,
     maxTimeoutMs: MAX_TIMEOUT_MS,
     closeGraceMs: 2_000,
@@ -146,25 +152,68 @@ describe('WorkerPool', () => {
     }
   })
 
-  it('lets a new scope wait for a free place and stops no other scope\'s worker for it', async () => {
-    const { pool, starts } = await pooled({ maxWorkers: 1, idleTimeoutMs: 800 })
+  it('lets a new scope wait while another scope\'s worker runs calls or ran one within the reclaim time, then takes its place', async () => {
+    const { pool, starts } = await pooled({ maxWorkers: 1, reclaimIdleMs: 500 })
     const a = await pidOf(pool, 'session:a')
     let settled = false
     const waiting = pool.call('session:b', 'echo', { ok: true }).finally(() => { settled = true })
     // a keeps its worker, and with it its state, through running and idle calls while b waits.
-    await pool.call('session:a', 'sleep', { ms: 300 })
+    await pool.call('session:a', 'sleep', { ms: 600 })
     for (let i = 0; i < 2; i += 1) {
-      await new Promise(resolve => setTimeout(resolve, 200))
+      await new Promise(resolve => setTimeout(resolve, 300))
       expect(await pidOf(pool, 'session:a')).toBe(a)
     }
     expect(settled).toBe(false)
-    // Once a has had no call for the idle timeout, its worker stops and b gets the place.
+    // Once a has had no call for the reclaim time, b takes its place, long before a's idle stop of a minute.
     expect(await waiting).toEqual({ ok: true })
     await vi.waitFor(() => { expect(isAlive(a)).toBe(false) }, { timeout: 10_000 })
     expect(starts.map(scope => scope.key)).toEqual(['session:a', 'session:b'])
-    expect(await workerError(pool.call('session:a', 'echo', {}))).toMatchObject({
-      code: 'WORKER_EXITED', message: `The Fake worker of this conversation stopped after 1 second without calls; ${STATE_LOST}.`,
+    const error = await workerError(pool.call('session:a', 'echo', {}))
+    expect(error.code).toBe('WORKER_EXITED')
+    expect(error.message).toMatch(RECLAIMED)
+    expect(error.message.endsWith(`; ${STATE_LOST}.`)).toBe(true)
+  })
+
+  it('gives a waiting call the place of the least recently used scope whose worker has had no call for the reclaim time', async () => {
+    const { pool, starts } = await pooled({ maxWorkers: 2, reclaimIdleMs: 300 })
+    const a = await pidOf(pool, 'session:a')
+    const b = await pidOf(pool, 'session:b')
+    await pool.call('session:a', 'echo', {})
+    await new Promise(resolve => setTimeout(resolve, 600))
+    // Both workers have had no call for the reclaim time; b's last call came first.
+    const c = await pidOf(pool, 'session:c')
+    await vi.waitFor(() => { expect(isAlive(b)).toBe(false) }, { timeout: 10_000 })
+    expect(await pidOf(pool, 'session:a')).toBe(a)
+    expect(await pidOf(pool, 'session:c')).toBe(c)
+    expect(starts.map(scope => scope.key)).toEqual(['session:a', 'session:b', 'session:c'])
+    expect((await workerError(pool.call('session:b', 'echo', {}))).message).toMatch(RECLAIMED)
+  })
+
+  it('takes no place of a scope whose worker runs a call, however long the call runs', async () => {
+    const { pool, starts } = await pooled({ maxWorkers: 1, reclaimIdleMs: 100 })
+    const a = await pidOf(pool, 'session:a')
+    const running = pool.call('session:a', 'sleep', { ms: 1200 })
+    const error = await workerError(pool.call('session:b', 'echo', {}, { timeoutMs: MAX_TIMEOUT_MS - 600 }))
+    expect(error.code).toBe('WORKER_TIMEOUT')
+    expect(await running).toEqual({ slept: 1200 })
+    expect(await pidOf(pool, 'session:a')).toBe(a)
+    expect(starts.map(scope => scope.key)).toEqual(['session:a'])
+  })
+
+  it('starts the worker of a call that took a place once the worker that held it has exited', async () => {
+    const held: number[] = []
+    const heldAlive: boolean[] = []
+    const { pool } = await pooled({
+      maxWorkers: 1,
+      reclaimIdleMs: 200,
+      start: async (signal, scope) => {
+        heldAlive.push(...held.map(pid => isAlive(pid)))
+        return await JsonLineWorker.start(workerSpec('ready', { cwd: scope.directory }), signal)
+      },
     })
+    held.push(await pidOf(pool, 'session:a'))
+    await pidOf(pool, 'session:b')
+    expect(heldAlive).toEqual([false])
   })
 
   it('gives free places to waiting calls in arrival order, with the later calls of a scope that got one', async () => {
@@ -181,15 +230,16 @@ describe('WorkerPool', () => {
   })
 
   it('fails a call whose wait for a place runs out of what its budget leaves of the longest one, without running it', async () => {
-    const { pool, starts } = await pooled({ maxWorkers: 1 })
+    const { pool, starts } = await pooled({ maxWorkers: 1, reclaimIdleMs: 20_000 })
     const a = await pidOf(pool, 'session:a')
     const asked = performance.now()
     const error = await workerError(pool.call('session:b', 'echo', {}, { timeoutMs: MAX_TIMEOUT_MS - 300 }))
     expect(performance.now() - asked).toBeGreaterThanOrEqual(250)
     expect(error.code).toBe('WORKER_TIMEOUT')
-    expect(error.message).toMatch(new RegExp('^This computer runs 1 Fake worker at once, and another conversation holds it; a worker is freed after '
-      + '1 minute without calls\\. Call "echo" waited \\d+ ms for a free one, as long as its 29700 ms budget leaves of the 30000 ms that a call '
-      + 'may take, so it did not run\\. Call the tool again later, or have fewer agents use Fake at the same time\\.$', 'u'))
+    // The message names the shorter of the idle stop and the reclaim time.
+    expect(error.message).toMatch(new RegExp('^This computer runs 1 Fake worker at once, and another conversation holds it; a worker is freed '
+      + 'for a waiting call after 20 seconds without calls\\. Call "echo" waited \\d+ ms for a free one, as long as its 29700 ms budget leaves '
+      + 'of the 30000 ms that a call may take, so it did not run\\. Call the tool again later, or have fewer agents use Fake at the same time\\.$', 'u'))
     expect(starts.map(scope => scope.key)).toEqual(['session:a'])
     expect(await pidOf(pool, 'session:a')).toBe(a)
     // A call with the longest budget gets a place only when one is free at once.
@@ -197,8 +247,9 @@ describe('WorkerPool', () => {
     await expect(pool.call('session:b', 'echo', {}, { timeoutMs: MAX_TIMEOUT_MS + 1 })).rejects.toThrow(RangeError)
     const two = await pooled({ maxWorkers: 2 })
     await Promise.all([pidOf(two.pool, 'session:a'), pidOf(two.pool, 'session:b')])
-    expect((await workerError(two.pool.call('session:c', 'echo', {}, { timeoutMs: MAX_TIMEOUT_MS - 100 }))).message).toMatch(
-      /^This computer runs 2 Fake workers at once, and other conversations hold them; a worker is freed after 1 minute without calls\./u)
+    expect((await workerError(two.pool.call('session:c', 'echo', {}, { timeoutMs: MAX_TIMEOUT_MS - 100 }))).message).toMatch(new RegExp(
+      '^This computer runs 2 Fake workers at once, and other conversations hold them; a worker is freed for a waiting call after 1 minute '
+      + 'without calls\\.', 'u'))
   })
 
   it('runs a call that waited for a place with its whole budget', async () => {
@@ -398,13 +449,15 @@ describe('WorkerPool', () => {
   it('refuses a maximum below one worker, a negative or fractional memory minimum, and out-of-range budgets', async () => {
     const options: WorkerPoolOptions = {
       app: 'Fake', root: '/tmp/none', start: () => Promise.reject(new Error('unused')), takeNotes: () => [],
-      maxWorkers: 1, minAvailableMemoryBytes: 0, idleTimeoutMs: 1000, requestTimeoutMs: 1000, maxTimeoutMs: 1000, closeGraceMs: 0,
+      maxWorkers: 1, minAvailableMemoryBytes: 0, idleTimeoutMs: 1000, reclaimIdleMs: 1000, requestTimeoutMs: 1000, maxTimeoutMs: 1000,
+      closeGraceMs: 0,
     }
     expect(() => new WorkerPool({ ...options, maxWorkers: 0 })).toThrow(RangeError)
     expect(() => new WorkerPool({ ...options, maxWorkers: 1.5 })).toThrow(RangeError)
     expect(() => new WorkerPool({ ...options, minAvailableMemoryBytes: -1 })).toThrow(RangeError)
     expect(() => new WorkerPool({ ...options, minAvailableMemoryBytes: 0.5 })).toThrow(RangeError)
     expect(() => new WorkerPool({ ...options, idleTimeoutMs: 0 })).toThrow(RangeError)
+    expect(() => new WorkerPool({ ...options, reclaimIdleMs: 0 })).toThrow(RangeError)
     expect(() => new WorkerPool({ ...options, maxTimeoutMs: 0 })).toThrow(RangeError)
     expect(() => new WorkerPool({ ...options, maxTimeoutMs: 999 })).toThrow('requestTimeoutMs must be at most maxTimeoutMs (999); got 1000')
   })

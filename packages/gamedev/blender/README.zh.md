@@ -78,6 +78,7 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 | `maxLogBytes` | `65,536` | 为错误消息保留的最近工作进程与 uv 输出的字节数 |
 | `maxWorkers` | `4` | 同时运行的 Blender 工作进程上限，每个调用的 Session 一个，取值 1 到 16 |
 | `workerIdleTimeoutMs` | `600,000` | Session 的 Blender 工作进程在没有调用多长时间后停止，其未保存的场景随之丢失 |
+| `workerReclaimIdleMs` | `120,000` | Session 的 Blender 工作进程没有调用多长时间后，另一个 Session 正在等待工作进程的调用可以占用它；该工作进程随之停止，其未保存的场景丢失 |
 | `addonStore` | `''` | [游戏扩展](../game-addons/README.zh.md)存储目录的绝对路径，每个工作进程以 `WASD_ADDON_STORE` 接收它；为空时 `wasd_addons` 没有可用的扩展。WASDEngine 覆盖层把它设为 `game-addons` 行的 `blenderStore` |
 | `maxScripts` | `4` | 任何电脑上同时运行的 [`run_script`](#script-runs) 运行数上限（无论来自哪些调用），取值 1 到 64；某台电脑的上限可能更低 |
 | `scriptMemoryBytes` | `2,147,483,648`（2 GiB） | 每个 `run_script` 运行所需的电脑物理内存：同时运行的数量至多为电脑内存除以此值并四舍五入到整数；`0` 表示不考虑内存 |
@@ -139,9 +140,9 @@ Windows x64 版 Desktop 应用改为随附运行时的归档文件，放在 `run
 <a id="one-blender-session"></a>
 ### 每个对话一个 Blender 会话
 
-宿主只运行一个 Blender MCP 服务器，该服务器为每个调用它的 Session 运行一个 Blender 工作进程（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）。每个 Session 的工作进程拥有自己的打开场景、`execute_python` 命名空间和一组检查点；同一个 Session 的调用按到达顺序逐个执行，其他 Session 的调用同时执行。通过 WASD Engine 的 MCP 服务器连接的 agent 彼此共享一个工作进程（与 WASD Engine 各 Session 的工作进程分开），除非调用传入名称 `session`：此时调用在 `project` 指定的游戏项目中该 agent 同名 Session 的工作进程中运行，因此同时工作的 agent（例如同一个 Claude Code 会话的多个子 agent）各自保留自己的场景（[连接的 agent 的 Session](../app-mcp/README.zh.md#connected-agents-sessions)）。这些状态在调用之间保留，直到 `new_scene` 或 `open_blend` 替换场景、`close_session` 退出 Blender，或工作进程在 `workerIdleTimeoutMs` 内没有调用而停止。替换场景时也会清除 `execute_python` 的名称，因为保存旧场景某一部分的名称（例如 `scene.render` 或 `mesh.vertices`）会指向已释放的内存：读取它会得到垃圾数据，通过它写入会使 Blender 崩溃。
+宿主只运行一个 Blender MCP 服务器，该服务器为每个调用它的 Session 运行一个 Blender 工作进程（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）。每个 Session 的工作进程拥有自己的打开场景、`execute_python` 命名空间和一组检查点；同一个 Session 的调用按到达顺序逐个执行，其他 Session 的调用同时执行。通过 WASD Engine 的 MCP 服务器连接的 agent 彼此共享一个工作进程（与 WASD Engine 各 Session 的工作进程分开），除非调用传入名称 `session`：此时调用在 `project` 指定的游戏项目中该 agent 同名 Session 的工作进程中运行，因此同时工作的 agent（例如同一个 Claude Code 会话的多个子 agent）各自保留自己的场景（[连接的 agent 的 Session](../app-mcp/README.zh.md#connected-agents-sessions)）。这些状态在调用之间保留，直到 `new_scene` 或 `open_blend` 替换场景、`close_session` 退出 Blender，或工作进程在 `workerIdleTimeoutMs` 内没有调用而停止，或在另一个 Session 的调用等待工作进程时已有 `workerReclaimIdleMs` 没有调用而停止。替换场景时也会清除 `execute_python` 的名称，因为保存旧场景某一部分的名称（例如 `scene.render` 或 `mesh.vertices`）会指向已释放的内存：读取它会得到垃圾数据，通过它写入会使 Blender 崩溃。
 
-Session 的工作进程在其首次工具调用时启动，带有 Blender 的默认场景。崩溃、请求时限到期或正在运行的调用被取消，都会使工作进程停止并丢失未保存的更改。工作进程在调用期间停止时，该调用失败并说明状态已丢失，下一次调用启动新的工作进程。工作进程在空闲时停止，或因正在运行的调用被取消而停止时，下一次调用不执行，直接以该通知失败，再下一次调用才启动新的工作进程。MCP 服务器本身终止时，Blender 会在大约一秒内结束，即使正处于某次调用之中也是如此，执行的代码所启动的进程也随之结束。请在关键节点保存 `.blend` 文件。`close_session` 在该 Session 先前的调用之后停止它的工作进程，因此等待空闲工作进程的 Session 会立即得到它的位置，而不必等到空闲停止（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）；指南告诉 agent 用完 Blender 后先保存再调用它，该 Session 的下一次调用会启动新的工作进程，不报告任何通知。
+Session 的工作进程在其首次工具调用时启动，带有 Blender 的默认场景。崩溃、请求时限到期或正在运行的调用被取消，都会使工作进程停止并丢失未保存的更改。工作进程在调用期间停止时，该调用失败并说明状态已丢失，下一次调用启动新的工作进程。工作进程在空闲时停止，或因正在运行的调用被取消而停止时，下一次调用不执行，直接以该通知失败，再下一次调用才启动新的工作进程。MCP 服务器本身终止时，Blender 会在大约一秒内结束，即使正处于某次调用之中也是如此，执行的代码所启动的进程也随之结束。请在关键节点保存 `.blend` 文件。`close_session` 在该 Session 先前的调用之后停止它的工作进程，因此等待空闲工作进程的 Session 会立即得到它的位置，而不必等到它已有 `workerReclaimIdleMs` 没有调用（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）；指南告诉 agent 用完 Blender 后先保存再调用它，该 Session 的下一次调用会启动新的工作进程，不报告任何通知。
 
 <a id="game-add-ons"></a>
 ### 游戏扩展
@@ -353,7 +354,7 @@ Use checkpoint before risky edits and undo to return to it. new_scene and open_b
 以下限制描述 Blender 工具当前的不足。
 
 - **连接的 agent 除非指明会话，否则共享一个 Blender** — 通过 WASD Engine 的 MCP 服务器连接、调用时未传入 `session` 的 agent 共用一个打开的场景、Python 命名空间和一组检查点，因此其中一个可能修改或替换另一个的场景，或用 `close_session` 退出它，一次耗时的渲染也会推迟其他 agent 的调用。
-- **空闲的 Session 会丢失场景** — Session 的工作进程在 `workerIdleTimeoutMs` 内没有调用时停止，或在另一个 Session 启动时发现电脑内存不足而停止，未保存的场景随之丢失。
+- **空闲的 Session 会丢失场景** — Session 的工作进程在 `workerIdleTimeoutMs` 内没有调用时停止，在另一个 Session 等待工作进程时已有 `workerReclaimIdleMs` 没有调用而停止，或在另一个 Session 启动时发现电脑内存不足而停止，未保存的场景随之丢失。
 - **没有窗口** — 工具不提供视口、界面，也不提供窗口或区域截图，需要窗口的操作符会失败；`render_preview` 是查看场景的唯一方式，`render` 需要相机。
 - **脚本运行只持续一次工具调用** — `run_script` 调用会等待其运行结束，所有运行都在 `toolCallTimeoutMs` 减去 30 s（默认 870 s）之内结束；更长的任务需要更大的预算或多次调用。
 - **视频剪辑在一次工具调用内完成** — `edit_video` 在其 `timeout_seconds`（默认 `requestTimeoutMs`，最多 `toolCallTimeoutMs` 减去 30 秒）内渲染；很长或很大的视频可能需要缩小尺寸或分段。

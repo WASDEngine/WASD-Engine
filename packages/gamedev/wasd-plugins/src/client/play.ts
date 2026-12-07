@@ -14,9 +14,10 @@ export const PLAY_PANEL = 'wasd-play' as MainPanelId
 /**
  * The marker the Play page's webview adds to its user agent, so the site shows its in-app presentation: Install in
  * place of Install with WASD Engine, Play that starts the game in the app once it offers this computer a build, and no
- * offer of the app.
+ * offer of the app. The site reads the number: 2 and later start a game from a `play=1` link, which version 1, the
+ * marker of apps up to 0.2.6, ignores, so the site offers those apps no Play.
  */
-export const IN_APP_AGENT = 'WASDEngineApp/1'
+export const IN_APP_AGENT = 'WASDEngineApp/2'
 
 /** A game link of the site's Install and Play buttons. */
 export interface GameLink {

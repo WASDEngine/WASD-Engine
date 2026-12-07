@@ -51,7 +51,7 @@ it('registers the wasd_blender stdio server with its options and removes it when
       dataRoot: '/data/blender', backend: 'app', bpyVersion: '5.2.3', pythonVersion: '3.13', uvPath: '', blenderPath: '/opt/blender/blender',
       startupTimeoutMs: 30_000, requestTimeoutMs: 120_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536,
       maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 600_000,
-      addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
+      workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
       executePreviewEdge: 512, executePreviewMaxEdge: 768,
     })
     await fiber.dispose()
@@ -97,7 +97,7 @@ it('validates versions, backends, budgets, and preview sizes', () => {
     dataRoot: '/d', backend: 'auto', bpyVersion: '5.2.3', pythonVersion: '3.13', uvPath: '', blenderPath: '', startupTimeoutMs: 30_000,
     toolCallTimeoutMs: 900_000, requestTimeoutMs: 600_000, graceMs: 3000, maxLogBytes: 65_536, maxWorkers: 4,
     workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 600_000,
-    addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
+    workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
     executePreviewEdge: 512, executePreviewMaxEdge: 768,
   })
   expect(Blender.Config({ dataRoot: '/d', executePreviewEdge: 64, executePreviewMaxEdge: AGENT_IMAGE_MAX_EDGE }))

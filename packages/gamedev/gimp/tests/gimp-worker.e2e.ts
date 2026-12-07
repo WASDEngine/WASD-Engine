@@ -252,7 +252,7 @@ describe.skipIf(installation === undefined)('GIMP 3 worker', () => {
     const options: GimpServerOptions = {
       dataRoot, gimpConsolePath: '', readyTimeoutMs: READY_TIMEOUT_MS, requestTimeoutMs: REQUEST_TIMEOUT_MS, toolCallTimeoutMs: 300_000,
       graceMs: 3000, maxLogBytes: 64 * 1024, maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0,
-      workerIdleTimeoutMs: 600_000,
+      workerIdleTimeoutMs: 600_000, workerReclaimIdleMs: 120_000,
     }
     const workers = new GimpWorkers(options, {
       host,
@@ -264,6 +264,7 @@ describe.skipIf(installation === undefined)('GIMP 3 worker', () => {
     const pool = new WorkerPool({
       app: 'GIMP', root: join(dataRoot, 'workers'), start: async (signal, scope) => await workers.start(signal, scope),
       takeNotes: () => workers.takeNotes(), maxWorkers: options.maxWorkers, idleTimeoutMs: options.workerIdleTimeoutMs,
+      reclaimIdleMs: options.workerReclaimIdleMs,
       minAvailableMemoryBytes: options.minAvailableMemoryBytes, requestTimeoutMs: options.requestTimeoutMs,
       maxTimeoutMs: options.toolCallTimeoutMs, closeGraceMs: options.graceMs,
     })

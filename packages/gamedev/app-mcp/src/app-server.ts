@@ -85,9 +85,9 @@ export interface AppMcpServerDefinition<O extends AppServerOptions, W extends Ap
  * serves the tools with `serveAppMcp`. Each calling Session gets its own worker from a `WorkerPool`,
  * which runs at most `processLimit` of `maxWorkers`, `workerMemoryBytes`, and `workerCores` on this computer, starts
  * none while the computer has less than `minAvailableMemoryBytes` available, and stops a Session's worker after
- * `workerIdleTimeoutMs` without calls or when a tool of that Session asks with `stopWorker`; calls that name no Session
- * share one worker. A worker's request budget is
- * `requestTimeoutMs` and its shutdown grace `graceMs`; the pool starts a worker through `workers` on
+ * `workerIdleTimeoutMs` without calls, for a waiting call of another Session after `workerReclaimIdleMs` without
+ * calls, or when a tool of that Session asks with `stopWorker`; calls that name no Session share one worker. A
+ * worker's request budget is `requestTimeoutMs` and its shutdown grace `graceMs`; the pool starts a worker through `workers` on
  * the Session's first call, after copying the worker script with `materializePayload`, and gives it
  * a numbered folder in `<dataRoot>/workers/<pid>/`, the folder of the server process. The pool and the tools get
  * `toolCallTimeoutMs` less `TOOL_CALL_RESERVE_MS` as their `maxTimeoutMs`, which bounds a call's wait for a free worker
@@ -121,6 +121,7 @@ export async function runAppMcpServer<O extends AppServerOptions, W extends AppW
     minAvailableMemoryBytes: options.minAvailableMemoryBytes,
     availableMemory: machine.availableMemoryBytes,
     idleTimeoutMs: options.workerIdleTimeoutMs,
+    reclaimIdleMs: options.workerReclaimIdleMs,
     requestTimeoutMs: options.requestTimeoutMs,
     maxTimeoutMs,
     closeGraceMs: options.graceMs,

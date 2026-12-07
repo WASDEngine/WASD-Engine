@@ -137,7 +137,7 @@ function argv(options: JsonObject): string[] {
 
 const BUDGETS = {
   requestTimeoutMs: 15_000, toolCallTimeoutMs: 75_000, graceMs: 1000, maxLogBytes: 4096, maxWorkers: 4, workerMemoryBytes: 0,
-  workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000,
+  workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000, workerReclaimIdleMs: 600_000,
 }
 
 /** A tool call that names a Session the way the Host's MCP client does. */

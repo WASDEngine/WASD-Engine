@@ -49,8 +49,8 @@ export interface AppMcpPlugin<C> {
  * `toolCallTimeoutMs`, so a request that runs out of time fails before the MCP client gives up on
  * its tool call. The server options are `dataRoot`, `requestTimeoutMs`,
  * `toolCallTimeoutMs`, `graceMs`, `maxLogBytes`, the worker limits (`maxWorkers`, `workerMemoryBytes`, `workerCores`,
- * `minAvailableMemoryBytes`, `workerIdleTimeoutMs`), and the `options` fields, each under its Config
- * name; the MCP client gets `toolCallTimeoutMs` and `startupTimeoutMs` as its budgets. With `gameMcp`, the
+ * `minAvailableMemoryBytes`, `workerIdleTimeoutMs`, `workerReclaimIdleMs`), and the `options` fields, each under its
+ * Config name; the MCP client gets `toolCallTimeoutMs` and `startupTimeoutMs` as its budgets. With `gameMcp`, the
  * server's tools are also offered to agents connected through WASD Engine's MCP server, with the number of workers
  * that the server runs on this computer, `processLimit` of `maxWorkers`, `workerMemoryBytes`, and `workerCores`.
  * @param ctx - plugin context that injects `mcpManager`.
@@ -83,6 +83,7 @@ export function registerAppMcpPlugin<C extends AppMcpPluginConfig & { readonly [
     workerCores: config.workerCores,
     minAvailableMemoryBytes: config.minAvailableMemoryBytes,
     workerIdleTimeoutMs: config.workerIdleTimeoutMs,
+    workerReclaimIdleMs: config.workerReclaimIdleMs,
   }
   for (const field of plugin.options) options[field] = config[field]
   registerAppMcpServer(ctx, {

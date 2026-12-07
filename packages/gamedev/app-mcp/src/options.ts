@@ -36,6 +36,8 @@ export interface AppServerOptions {
   readonly minAvailableMemoryBytes: number
   /** Milliseconds without a call after which a Session's worker stops. */
   readonly workerIdleTimeoutMs: number
+  /** Milliseconds without a call after which a waiting call of another Session may take a Session's worker. */
+  readonly workerReclaimIdleMs: number
 }
 
 /**
@@ -57,6 +59,7 @@ export const AppServerOptionFields = {
   workerCores: z.int().min(0),
   minAvailableMemoryBytes: z.int().min(0),
   workerIdleTimeoutMs: z.int().min(1),
+  workerReclaimIdleMs: z.int().min(1),
 } as const
 
 /**

@@ -9,7 +9,7 @@ describe('parseAppServerOptions', () => {
   const valid = {
     dataRoot: '/data/paint', requestTimeoutMs: 600_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536,
     maxWorkers: 4, workerMemoryBytes: 8_589_934_592, workerCores: 4, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000,
-    consolePath: '',
+    workerReclaimIdleMs: 120_000, consolePath: '',
   }
 
   it('returns the shared and the server-specific fields', () => {
@@ -21,6 +21,7 @@ describe('parseAppServerOptions', () => {
   it.each<[string, JsonObject, string]>([
     ['an empty dataRoot', { ...valid, dataRoot: '' }, 'dataRoot'],
     ['a zero budget', { ...valid, requestTimeoutMs: 0 }, 'requestTimeoutMs'],
+    ['a zero reclaim time', { ...valid, workerReclaimIdleMs: 0 }, 'workerReclaimIdleMs'],
     ['a fractional budget', { ...valid, graceMs: 1.5 }, 'graceMs'],
     ['a negative memory minimum', { ...valid, minAvailableMemoryBytes: -1 }, 'minAvailableMemoryBytes'],
     ['a missing field', withoutMaxLogBytes, 'maxLogBytes'],

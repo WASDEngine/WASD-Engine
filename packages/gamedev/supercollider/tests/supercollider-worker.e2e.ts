@@ -60,6 +60,7 @@ describe.each(runtimes)('SuperCollider tools with the $name', ({ bundledRoot, sc
     const options: SuperColliderServerOptions = {
       dataRoot, sclangPath, scsynthPath: '', readyTimeoutMs: 120_000, requestTimeoutMs: 120_000, toolCallTimeoutMs: 150_000, graceMs: 3000,
       maxLogBytes: 65_536, maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000,
+      workerReclaimIdleMs: 120_000,
     }
     const started = new SuperColliderWorkers<JsonLineWorker>(options, {
       host, bundledRoot, bridge: [process.execPath, '--import', import.meta.resolve('tsx/esm'), WORKER_ENTRY],
@@ -69,6 +70,7 @@ describe.each(runtimes)('SuperCollider tools with the $name', ({ bundledRoot, sc
     pool = new WorkerPool({
       app: 'SuperCollider', root: join(dataRoot, 'workers'), start: async (signal, scope) => await started.start(signal, scope),
       takeNotes: () => started.takeNotes(), maxWorkers: options.maxWorkers, idleTimeoutMs: options.workerIdleTimeoutMs,
+      reclaimIdleMs: options.workerReclaimIdleMs,
       minAvailableMemoryBytes: options.minAvailableMemoryBytes, requestTimeoutMs: options.requestTimeoutMs,
       maxTimeoutMs: options.toolCallTimeoutMs, closeGraceMs: options.graceMs,
     })

@@ -3,20 +3,25 @@
  * `WorkerSupervisor`, so calls of one Session run one at a time while calls
  * of different Sessions run at the same time, and no Session sees another's
  * open files, scene, or variables. Workers start one at a time across
- * scopes, so first-use setup never runs twice at once. A worker that has had
+ * scopes, so first-use setup never runs twice at once, and each start waits
+ * until the workers that the pool stopped before it have exited, so that a
+ * worker never starts beside the one whose place it took. A worker that has had
  * no call for `idleTimeoutMs` stops. At most `maxWorkers` scopes hold a
  * worker's place at once; a call of another scope waits, in arrival order,
  * until a place is free: a scope with no call running whose worker is not
  * running, because it never started, exited, or was stopped at the request of
- * the scope's caller with `stopWorker`, gives its place up. The wait may last
- * what the call's budget leaves of `maxTimeoutMs`, so a call that gets a place
- * runs with its whole budget; a wait that runs out fails with
- * `WORKER_TIMEOUT` without running, and no scope's worker is stopped to make
- * room for another. Each start first checks the memory the computer has
- * available: while it is below `minAvailableMemoryBytes`, the start stops the
- * least recently used running worker of another scope that has no call
- * running, and fails with `LOW_MEMORY` when none is left. A scope whose worker
- * stopped that way, by the idle stop, or by itself learns on its next call
+ * the scope's caller with `stopWorker`, gives its place up, and so does, to a
+ * waiting call, the least recently used scope whose worker has had no call
+ * for `reclaimIdleMs`, which stops that worker as the idle stop does. The wait
+ * may last what the call's budget leaves of `maxTimeoutMs`, so a call that
+ * gets a place runs with its whole budget; a wait that runs out fails with
+ * `WORKER_TIMEOUT` without running, and no worker that runs a call or ran one
+ * within `reclaimIdleMs` is stopped to make room for another scope. Each start
+ * first checks the memory the computer has available: while it is below
+ * `minAvailableMemoryBytes`, the start stops the least recently used running
+ * worker of another scope that has no call running, and fails with
+ * `LOW_MEMORY` when none is left. A scope whose worker stopped that way, by
+ * the idle stop, for a waiting call, or by itself learns on its next call
  * that the state was lost, also after it gave its place up. The
  * workers' folders sit in a folder named after the pool's process id, so two
  * server processes with one data directory, such as an old server that is
@@ -112,6 +117,11 @@ export interface WorkerPoolOptions {
   readonly minAvailableMemoryBytes: number
   /** Milliseconds without a call after which a scope's worker stops. */
   readonly idleTimeoutMs: number
+  /**
+   * Milliseconds without a call after which a call of another scope that waits for a place may take a scope's place,
+   * which stops the scope's worker as the idle stop does.
+   */
+  readonly reclaimIdleMs: number
   /** Default budget of one call, in milliseconds, at most `maxTimeoutMs`. */
   readonly requestTimeoutMs: number
   /**
@@ -142,6 +152,10 @@ interface Entry {
   active: number
   lastUsed: number
   idle: ReturnType<typeof setTimeout> | undefined
+  /** Ends `reclaimIdleMs` after the scope's last call, when the entry becomes {@link Entry.reclaimable}. */
+  reclaim: ReturnType<typeof setTimeout> | undefined
+  /** Whether the scope has had no call for `reclaimIdleMs`, so that a waiting call of another scope may take its place. */
+  reclaimable: boolean
 }
 
 /** A call that waits for a worker for its scope. */
@@ -193,7 +207,7 @@ export class WorkerPool {
   private readonly notices = new Map<string, WorkerError>()
   /** Stops of released workers that have not finished yet. */
   private readonly stopping = new Set<Promise<void>>()
-  /** Settles when the latest worker start has settled; it never rejects. */
+  /** Settles when the latest worker start and the stops that the pool began before it have settled; it never rejects. */
   private starting: Promise<void> = Promise.resolve()
   private serial = 0
   private closed = false
@@ -211,6 +225,7 @@ export class WorkerPool {
       throw new RangeError(`minAvailableMemoryBytes must be a whole number of at least 0, got ${String(options.minAvailableMemoryBytes)}`)
     }
     assertDelay('idleTimeoutMs', options.idleTimeoutMs)
+    assertDelay('reclaimIdleMs', options.reclaimIdleMs)
     assertDelay('requestTimeoutMs', options.requestTimeoutMs)
     assertDelay('maxTimeoutMs', options.maxTimeoutMs)
     assertWithin('requestTimeoutMs', options.requestTimeoutMs, options.maxTimeoutMs)
@@ -238,8 +253,9 @@ export class WorkerPool {
   /**
    * Run one worker method on a scope's worker, starting one when the scope has none. A scope without a worker waits,
    * in arrival order, until it has a place among the `maxWorkers` that the pool keeps, for at most what the call's
-   * budget leaves of `maxTimeoutMs`; the call then runs with its whole budget, which the wait for the scope's earlier
-   * calls spends.
+   * budget leaves of `maxTimeoutMs`; it may take the place of a scope whose worker has had no call for
+   * `reclaimIdleMs`, which stops that worker. The call then runs with its whole budget, which the wait for the
+   * scope's earlier calls spends.
    * @param scope - `session:<id>` or {@link SHARED_SCOPE}.
    * @param method - worker method name.
    * @param params - method parameters.
@@ -309,7 +325,7 @@ export class WorkerPool {
     for (const waiter of [...this.waiting]) waiter.refuse(new WorkerError('WORKER_EXITED', `The ${this.options.app} server is shutting down.`))
     const entries = [...this.entries.values()]
     this.entries.clear()
-    for (const entry of entries) if (entry.idle !== undefined) clearTimeout(entry.idle)
+    for (const entry of entries) this.disarm(entry)
     await Promise.all([...entries.map(async (entry) => { await entry.supervisor.close() }), ...this.stopping])
     await this.files.removeDirectory(this.folder)
   }
@@ -320,19 +336,25 @@ export class WorkerPool {
     return pid === this.processId || (pid <= MAX_PROCESS_ID && this.processExited(pid))
   }
 
-  /** Count one more call on an entry, which keeps its worker from the idle stop. */
+  /** Count one more call on an entry, which keeps its worker from the idle stop and its place from waiting calls. */
   private enter(entry: Entry): Entry {
     entry.active += 1
-    if (entry.idle !== undefined) {
-      clearTimeout(entry.idle)
-      entry.idle = undefined
-    }
+    entry.reclaimable = false
+    this.disarm(entry)
     return entry
   }
 
+  /** Clear an entry's idle stop and its wait for {@link Entry.reclaimable}. */
+  private disarm(entry: Entry): void {
+    if (entry.idle !== undefined) clearTimeout(entry.idle)
+    if (entry.reclaim !== undefined) clearTimeout(entry.reclaim)
+    entry.idle = undefined
+    entry.reclaim = undefined
+  }
+
   /**
-   * Count one call less on an entry. Once it has none and is still its scope's entry, its idle stop is armed, and when
-   * its worker is not running, a waiting call may take its place.
+   * Count one call less on an entry. Once it has none and is still its scope's entry, its idle stop and its wait for
+   * {@link Entry.reclaimable} are armed, and when its worker is not running, a waiting call may take its place.
    */
   private leave(entry: Entry): void {
     entry.active -= 1
@@ -388,7 +410,8 @@ export class WorkerPool {
 
   /**
    * Admit the waiting calls that can go ahead, in arrival order: each whose scope has an entry, and each that finds a
-   * place, below `maxWorkers` or that of a scope whose worker is not running and that has no call running.
+   * place, below `maxWorkers`, that of a scope whose worker is not running and that has no call running, or that of
+   * the least recently used scope whose worker has had no call for `reclaimIdleMs`.
    */
   private admitWaiting(): void {
     let index = 0
@@ -401,26 +424,32 @@ export class WorkerPool {
   }
 
   /**
-   * A new entry for a scope when a place is free, or once a scope with no call running and no running worker gave its
-   * place up.
+   * A new entry for a scope when a place is free, once a scope with no call running and no running worker gave its
+   * place up, or else once the least recently used scope whose worker has had no call for `reclaimIdleMs` gave its
+   * place up, which stops its worker as the idle stop does.
    */
   private place(key: string): Entry | undefined {
     if (this.entries.size >= this.options.maxWorkers) {
       const free = [...this.entries.values()].find(entry => !entry.supervisor.running && entry.active === 0)
-      if (free === undefined) return undefined
-      void this.retire(free, undefined)
+      if (free !== undefined) void this.retire(free, undefined)
+      else {
+        const idle = this.leastRecentlyUsedIdle(entry => entry.reclaimable)
+        if (idle === undefined) return undefined
+        void this.retire(idle, `The ${this.options.app} worker of this conversation was stopped after `
+          + `${describeDuration(this.now() - idle.lastUsed)} without calls to make room for another conversation; ${STATE_LOST}.`)
+      }
     }
     return this.createEntry(key)
   }
 
   /** The error of a call whose wait for a place ran out. */
   private waitExpired(method: string, waited: number, timeoutMs: number): WorkerError {
-    const { app, maxWorkers, idleTimeoutMs, maxTimeoutMs } = this.options
+    const { app, maxWorkers, idleTimeoutMs, reclaimIdleMs, maxTimeoutMs } = this.options
     return new WorkerError('WORKER_TIMEOUT', `This computer runs ${counted(maxWorkers, `${app} worker`)} at once, and `
-      + `${maxWorkers === 1 ? 'another conversation holds it' : 'other conversations hold them'}; a worker is freed after `
-      + `${describeDuration(idleTimeoutMs)} without calls. Call "${method}" waited ${String(waited)} ms for a free one, as long as `
-      + `its ${String(timeoutMs)} ms budget leaves of the ${String(maxTimeoutMs)} ms that a call may take, so it did not run. `
-      + `Call the tool again later, or have fewer agents use ${app} at the same time.`)
+      + `${maxWorkers === 1 ? 'another conversation holds it' : 'other conversations hold them'}; a worker is freed for a `
+      + `waiting call after ${describeDuration(Math.min(idleTimeoutMs, reclaimIdleMs))} without calls. Call "${method}" waited `
+      + `${String(waited)} ms for a free one, as long as its ${String(timeoutMs)} ms budget leaves of the ${String(maxTimeoutMs)} ms `
+      + `that a call may take, so it did not run. Call the tool again later, or have fewer agents use ${app} at the same time.`)
   }
 
   private createEntry(key: string): Entry {
@@ -439,6 +468,8 @@ export class WorkerPool {
       active: 0,
       lastUsed: this.now(),
       idle: undefined,
+      reclaim: undefined,
+      reclaimable: false,
     }
     this.entries.set(key, entry)
     return entry
@@ -485,6 +516,10 @@ export class WorkerPool {
     return oldest
   }
 
+  /**
+   * Arm an entry's idle stop, and its wait of `reclaimIdleMs`, after which the entry is {@link Entry.reclaimable} and
+   * the waiting calls that its place lets go ahead are admitted.
+   */
   private armIdle(entry: Entry): void {
     entry.idle = setTimeout(() => {
       entry.idle = undefined
@@ -494,6 +529,14 @@ export class WorkerPool {
       }
     }, this.options.idleTimeoutMs)
     entry.idle.unref()
+    entry.reclaim = setTimeout(() => {
+      entry.reclaim = undefined
+      if (entry.active === 0 && this.entries.get(entry.scope.key) === entry) {
+        entry.reclaimable = true
+        this.admitWaiting()
+      }
+    }, this.options.reclaimIdleMs)
+    entry.reclaim.unref()
   }
 
   /**
@@ -515,7 +558,7 @@ export class WorkerPool {
    */
   private retire(entry: Entry, notice: string | undefined): Promise<void> {
     this.entries.delete(entry.scope.key)
-    if (entry.idle !== undefined) clearTimeout(entry.idle)
+    this.disarm(entry)
     const told = entry.supervisor.takeNotice()
       ?? (entry.supervisor.running && notice !== undefined ? new WorkerError('WORKER_EXITED', notice) : undefined)
     if (told !== undefined) {
@@ -532,6 +575,8 @@ export class WorkerPool {
     })
     this.stopping.add(stop)
     void stop.finally(() => { this.stopping.delete(stop) })
+    // The next start, such as that of the waiting call that takes the place, waits until this worker has exited.
+    this.starting = Promise.all([this.starting, stop]).then(() => undefined)
     return stop
   }
 }

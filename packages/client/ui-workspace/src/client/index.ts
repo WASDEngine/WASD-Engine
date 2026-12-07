@@ -211,9 +211,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     shortcuts: { state: shortcutControls.state, add: shortcutControls.add },
     directoryFlow: browserFlowSource,
   })
-  const requestAddWorkspace = (): void => {
-    if (!gameProjects.request()) shortcutControls.add()
-  }
+  const requestAddWorkspace = gameProjects.add
   const factoryFlowSource = flowSource('workspace.picker.directoryFlow')
   const openSession: WorkspaceBrowserInjected['open'] = (sessionId) => {
     uiWorkspace.openSession(sessionId)

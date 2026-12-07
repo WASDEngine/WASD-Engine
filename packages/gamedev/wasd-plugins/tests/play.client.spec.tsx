@@ -267,15 +267,16 @@ describe('PlayPage in the Desktop app', () => {
     })
     let shown = 'about:blank#lease-1'
     const loadURL = vi.fn((url: string) => { shown = url; return Promise.resolve() })
+    const setUserAgent = vi.fn()
     Object.assign(guest, {
-      setUserAgent: vi.fn(), loadURL, getURL: () => shown, getTitle: () => 'Explore games',
+      setUserAgent, loadURL, getURL: () => shown, getTitle: () => 'Explore games',
       canGoBack: () => false, canGoForward: () => false, goBack: vi.fn(), goForward: vi.fn(), reload: vi.fn(),
     })
     const arrive = (url: string): void => {
       shown = url
       guest.dispatchEvent(new Event('did-navigate'))
     }
-    return { props, guest, loadURL, navigation, library, playing, remember, openExternal, arrive }
+    return { props, guest, loadURL, setUserAgent, navigation, library, playing, remember, openExternal, arrive }
   }
 
   it('gives the site the page, with the game library closed until the toolbar opens it', async () => {
@@ -317,6 +318,12 @@ describe('PlayPage in the Desktop app', () => {
     fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: en['library.dismiss'] }))
     expect(page.props.dismissPlay).toHaveBeenCalledOnce()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('marks the guest\'s user agent with WASDEngineApp/2, the version from which the site offers Play in the app', async () => {
+    const page = await desktopPage(() => Promise.resolve(undefined))
+    page.guest.dispatchEvent(new Event('dom-ready'))
+    expect(page.setUserAgent).toHaveBeenCalledExactlyOnceWith(`${navigator.userAgent} WASDEngineApp/2`)
   })
 
   it('opens its first page through the app\'s sign-in link, and never starts again at the sign-in page', async () => {

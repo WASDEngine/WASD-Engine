@@ -2,7 +2,10 @@
  * WASD Engine game projects (fork-owned; `wasdengine/FORK.md` lists the fork changes): the
  * Create game project dialog. While the Host serves the `gameProject` Remote, the dialog
  * replaces Add workspace: the sidebar button, the add shortcut, the hero picker's add entry,
- * and the `workspace/game-project-request` event open it; it never opens by itself. While the
+ * and the `workspace/game-project-request` event open it; it never opens by itself. A request
+ * made before the Host answered waits for the answer, which opens the dialog; when the Host
+ * does not serve game projects, a request of Add workspace's own openers gets Add workspace,
+ * and one of the event ends, as the event does nothing after such an answer. While the
  * Host's first use waits for a game project and none is registered, its title asks for one to
  * get started. It creates the project folder on the Host, adopts it as a Workspace, and opens
  * a new Session in it; Open existing folder hands over to the sidebar's directory flow. While
@@ -10,7 +13,8 @@
  * Session in a project that already has Sessions starts in its own worktree. While the user
  * builds games with another agent, it offers neither: that agent's Sessions never start a
  * turn and so never get a worktree, and the sidebar lists the game projects in place of the
- * Workspace browser, the only surface that shows the directory flow.
+ * Workspace browser, the only surface that shows the directory flow and settles its requests,
+ * so no opener asks it for Add workspace then.
  */
 import { useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
@@ -76,7 +80,7 @@ export type WorktreeOffer = 'offer' | 'on' | 'unavailable'
 /** State the openers and the dialog share. */
 export interface GameProjectState {
   readonly host: GameProjectHost
-  /** Whether a user action asked for the dialog. */
+  /** Whether a user action asked for the dialog; while the Host has not answered, the request waits for the answer. */
   readonly requested: boolean
   readonly worktrees: WorktreeOffer
   /**
@@ -131,6 +135,7 @@ export type GameProjectDialogProps =
 export interface GameProjectDependencies {
   readonly workspaces: Pick<IWorkspaces, 'create'>
   readonly startSession: (workspaceId: WorkspaceId, options: StartSessionOptions) => void
+  /** The Workspace browser's requests; `add` asks it for Add workspace, which only the browser shows and settles. */
   readonly shortcuts: { readonly state: HostObservable<WorkspaceShortcutState>; readonly add: () => void }
   readonly directoryFlow: HostObservable<boolean>
 }
@@ -138,10 +143,17 @@ export interface GameProjectDependencies {
 /** Openers of the dialog. */
 export interface GameProjectControls {
   /**
-   * Open the dialog while the Host serves game projects.
-   * @returns whether it opened; the caller falls back to Add workspace otherwise.
+   * Open the dialog while the Host serves game projects. While the Host has not answered yet, the request waits for the
+   * answer, which opens the dialog, or the Workspace browser's Add workspace when the Host does not serve game projects.
+   * @returns whether the dialog took the request; false while the Host does not serve game projects or no Host is
+   *   asked, and the caller then falls back to Add workspace itself.
    */
   readonly request: () => boolean
+  /**
+   * The sidebar's add button and the add shortcut: {@link GameProjectControls.request}, or else the Workspace browser's
+   * Add workspace, which runs only while the sidebar shows the browser with a directory flow.
+   */
+  readonly add: () => void
 }
 
 /**
@@ -205,27 +217,49 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
     }, (reason: unknown) => { console.warn('game project: worktrees were not turned on:', reason) })
   }
   const settle = (): void => { update({ requested: false }) }
+  // Only the Workspace browser shows the directory flow and settles an add request. While the user builds games with
+  // another agent the sidebar's game list replaces it, and a request it never settles would keep the dialog closed.
+  const addWorkspace = (): void => {
+    if (!state.getSnapshot().otherAgent && dependencies.directoryFlow.getSnapshot()) dependencies.shortcuts.add()
+  }
+  /** Whether the composition serves the `gameProject` Remote, so that the Host's answer comes. */
+  let asking = false
+  /** Whether an opener of Add workspace made the request that waits for the Host's answer. */
+  let addWaits = false
 
   ctx.inject(['remote.gameProject', 'slots'], (inner) => {
     const remote = inner.remote.gameProject
     let generation = 0
+    const answer = (host: Exclude<GameProjectHost, { readonly status: 'pending' }>): void => {
+      const { host: before, requested } = state.getSnapshot()
+      const add = addWaits && before.status === 'pending' && requested
+      addWaits = false
+      // No request waits on a Host without game projects; one of Add workspace's openers gets Add workspace instead.
+      update(host.status === 'on' ? { host } : { host, requested: false })
+      if (host.status === 'off' && add) addWorkspace()
+    }
     const readHost = (): void => {
       const current = ++generation
       remote.defaults().then((result) => {
         if (current !== generation) return
-        update({ host: result.ok ? { status: 'on', ...result.value } : { status: 'off' } })
+        answer(result.ok ? { status: 'on', ...result.value } : { status: 'off' })
         if (result.ok && result.value.required) readWorktreeOffer()
       }, (_reason: unknown) => {
         // A Host without game projects keeps Add workspace as upstream ships it.
-        if (current === generation) update({ host: { status: 'off' } })
+        if (current === generation) answer({ status: 'off' })
       })
     }
+    inner.effect(() => {
+      asking = true
+      return () => {
+        asking = false
+        addWaits = false
+        generation += 1
+        update({ host: { status: 'pending' }, requested: false })
+      }
+    }, 'ui-workspace: game project Host answer')
     readHost()
     inner.on('connection/reset', readHost)
-    inner.effect(() => () => {
-      generation += 1
-      update({ host: { status: 'pending' }, requested: false })
-    }, 'ui-workspace: game project Host answer')
 
     const createGameProject = async (name: string, directory: string, worktrees: boolean): Promise<GameProjectOutcome> => {
       try {
@@ -251,7 +285,7 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
       createGameProject,
       openExistingFolder: () => {
         settle()
-        dependencies.shortcuts.add()
+        addWorkspace()
       },
       settleGameProject: settle,
     })
@@ -259,14 +293,27 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
       name: 'shell.overlay', id: 'workspace.game-project', locale: NS, inject: injected,
     }, GameProjectDialog))
   })
-  const request = (): boolean => {
-    if (state.getSnapshot().host.status !== 'on') return false
+  /**
+   * Ask for the dialog.
+   * @param add - whether an opener of Add workspace asks, which gets Add workspace when the Host that the request
+   *   waited for does not serve game projects.
+   * @returns whether the dialog took the request.
+   */
+  const open = (add: boolean): boolean => {
+    const { host } = state.getSnapshot()
+    // At each launch the Host's answer waits for its Documents lookup; a request meanwhile waits for the answer.
+    if (host.status === 'off' || (host.status === 'pending' && !asking)) return false
+    if (host.status === 'pending' && add) addWaits = true
     update({ requested: true })
     readWorktreeOffer()
     return true
   }
-  ctx.on('workspace/game-project-request', () => { request() })
-  return { request }
+  ctx.on('workspace/game-project-request', () => { open(false) })
+  const request = (): boolean => open(true)
+  return {
+    request,
+    add: () => { if (!request()) addWorkspace() },
+  }
 }
 
 /**
@@ -284,11 +331,11 @@ export function GameProjectDialog({
   const host = useGameProjects(state => state.host)
   const requested = useGameProjects(state => state.requested)
   const offerWorktrees = useGameProjects(state => state.worktrees === 'offer' && !state.otherAgent)
-  const picking = useWorkspaceShortcuts(state => state.addRequested || state.directoryBusy)
-  // Open existing folder needs the Workspace browser, which shows the directory flow and settles its request; while the
-  // user builds games with another agent the sidebar shows the game list instead, and an unsettled request would hide
-  // the dialog from every later one.
+  // Only the Workspace browser shows the directory flow and settles its requests; while the user builds games with
+  // another agent the sidebar shows the game list instead, so Open existing folder has no flow to open, and a request
+  // the browser never settled picks nothing and must not hide the dialog from every later one.
   const browserShown = useGameProjects(state => !state.otherAgent)
+  const picking = useWorkspaceShortcuts(state => state.addRequested || state.directoryBusy) && browserShown
   const flowAvailable = useDirectoryFlow(occupied => occupied) && browserShown
   const empty = useWorkspaces(state => state.phase === 'ready' && state.items.length === 0)
   const mayCreate = useRemoteAccess('gameProject/create')
