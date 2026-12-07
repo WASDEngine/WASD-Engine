@@ -155,11 +155,11 @@ The section changes only when `ask_user_question` or `image_generate` joins or l
 
 #### What the model sees
 
-`reference_search` with the optional `queries` and `pages`, and `reference_save` with `subject` and `images`. The descriptions say what kinds of art the references are for, that each query takes the main image of every page found, including GIF animations and video posters, that the result's contact sheet is shown to the user as a Markdown image, that `reference_save` takes searched images as `<id>#<number>`, image addresses, or the paths of image files on this computer, keeps the images and their sources in `references/<subject>/`, which Godot leaves out of the game, and makes a frames sheet for an animation. A connected agent sees the same tools, `reference_save` with `project`, and the provider's instructions under `## Art references`.
+`reference_search` with the optional `queries` and `pages`, and `reference_save` with `subject` and `images`. The descriptions say what kinds of art the references are for, that each query takes the main image of every page found, including GIF animations and video posters, that the result's contact sheet is shown to the user as a Markdown image, that `reference_save` takes searched images as `<id>#<number>`, image addresses, or the paths of image files on this computer, keeps the images and their sources in `references/<subject>/`, which Godot leaves out of the game, and makes a frames sheet for an animation. A connected agent sees the same tools, `reference_save` with `project`, the provider's line in the server instructions, and, when it searches the plugin, its guide.
 
 #### Token effect
 
-The two declarations come to about 2,200 characters of JSON; the provider's instructions add about 1,300 characters to the MCP server's instructions.
+The two declarations come to about 2,200 characters of JSON; the provider's line adds about 75 characters to the MCP server's instructions, and its guide, about 1,400, comes in the result of `search_game_tools` with `plugin` `reference`.
 
 #### KV Cache effect
 

@@ -123,11 +123,11 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 #### 模型可见内容
 
-会话的 agent 可以看到 `asset_search`，带可选的 `query`、`kind`、`folder`、`limit` 与 `offset`；以及 `asset_view`，带 `path` 和可选的 `views`、`shading`、`skeleton`、`animation`、`frames`、`time`、`grid`、`fps`、`region`、`size`、`show` 与 `details`。描述列出了支持的格式，说明各个视图的样子，并说明详细信息给出修改素材所需的内容。连接的 agent 看到同样的工具，其中 `project` 为必填，并在 `## Assets` 下看到提供方说明。
+会话的 agent 可以看到 `asset_search`，带可选的 `query`、`kind`、`folder`、`limit` 与 `offset`；以及 `asset_view`，带 `path` 和可选的 `views`、`shading`、`skeleton`、`animation`、`frames`、`time`、`grid`、`fps`、`region`、`size`、`show` 与 `details`。描述列出了支持的格式，说明各个视图的样子，并说明详细信息给出修改素材所需的内容。连接的 agent 看到同样的工具，其中 `project` 为必填，还会在服务器指令中看到提供方的那一行，并在搜索该插件时看到它的指南。
 
 #### Token 影响
 
-两个声明合计约 4,800 个字符的 JSON，加上连接的 agent 看到的 `project` 参数约 5,100 个字符；提供方说明为 MCP 服务器的说明增加约 800 个字符。
+两个声明合计约 4,800 个字符的 JSON，加上连接的 agent 看到的 `project` 参数约 5,100 个字符；提供方的一行为 MCP 服务器的说明增加约 60 个字符，它的指南约 800 个字符，出现在 `plugin` 为 `asset` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 

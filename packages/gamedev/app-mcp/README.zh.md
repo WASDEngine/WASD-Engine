@@ -59,7 +59,7 @@ Blender、GIMP 与 SuperCollider 包依赖本库构建各自的 MCP 服务器；
 - 服务器收到 `dataRoot`、`requestTimeoutMs`、`toolCallTimeoutMs`、`graceMs`、`maxLogBytes`、`maxWorkers`、`workerMemoryBytes`、`workerCores`、`minAvailableMemoryBytes`、`workerIdleTimeoutMs`、`workerReclaimIdleMs`，以及 `plugin.options` 所列的 Config 字段，每个都使用其 Config 名称。
 - 当 `plugin.module`（插件的 `import.meta.url`）以 `.ts` 结尾时，服务器入口是它旁边的 `worker.ts`，否则是它旁边的 `worker.js`。
 - 注册通过 `registerAppMcpServer` 完成，使用 `plugin.serverName` 以及 Config 中的 `toolCallTimeoutMs` 与 `startupTimeoutMs`。
-- 提供 `plugin.gameMcp`（由 `id`、`title`、`description`、`instructions` 与可选的 `limitHelpers` 组成的 `AppGameMcpIdentity`）时，只要 WASD Engine 的 MCP 服务器 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 与工具注册表存在，服务器的工具也会提供给通过它连接的 agent（智能体）：MCP 客户端以 `mcp__<serverName>__<name>` 注册的每个工具以 `<id>_<name>` 提供，运行同一个已注册的定义，并返回服务器的文本与图像；其他内容块变为 `[<type> content omitted]`。每个提供的工具除服务器的参数外还接受两个自己的参数 `session` 与 `project`，它们决定由哪个工作进程运行该调用（[连接的 agent 的 Session](#connected-agents-sessions)）。provider 的指令是服务器的指令，后面附有一条说明：连接的 agent 彼此共享一个应用程序会话；同时工作的 agent 在每次调用时传入 `session`、并在第一次调用时传入 `project`，即可各自获得自己的会话。服务器已连接时 provider 报告 `ready`，连接之前与重连期间报告 `starting`，失败之后或关闭期间报告带有最后一次错误的 `unavailable`。设置了 `limitHelpers`（Blender 设置了它）时，provider 的 `workers` 是这台电脑的工作进程上限，即服务器按 `maxWorkers`、`workerMemoryBytes` 与 `workerCores` 算出的 `processLimit`（[运行服务器进程](#run-the-server-process)），game-mcp 指令的概述把它作为该应用程序同时运行的会话上限：每个辅助 agent 一个，agent 自己在关闭其会话之前也占一个。
+- 提供 `plugin.gameMcp`（由 `id`、`title`、`description` 与 `instructions` 组成的 `AppGameMcpIdentity`）时，只要 WASD Engine 的 MCP 服务器 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 与工具注册表存在，服务器的工具也会提供给通过它连接的 agent（智能体）：MCP 客户端以 `mcp__<serverName>__<name>` 注册的每个工具以 `<id>_<name>` 提供，运行同一个已注册的定义，并返回服务器的文本与图像；其他内容块变为 `[<type> content omitted]`。每个提供的工具除服务器的参数外还接受两个自己的参数 `session` 与 `project`，它们决定由哪个工作进程运行该调用（[连接的 agent 的 Session](#connected-agents-sessions)）。provider 的指令是服务器的指令，后面附有一条说明：连接的 agent 彼此共享一个应用程序会话；同时工作的 agent 在每次调用时传入 `session`、并在第一次调用时传入 `project`，即可各自获得自己的会话。服务器已连接时 provider 报告 `ready`，连接之前与重连期间报告 `starting`，失败之后或关闭期间报告带有最后一次错误的 `unavailable`。
 
 编译器会对照插件的 Config 检查这些字段名，并且只有字符串字段能放入 `plugin.paths`。
 
@@ -334,14 +334,14 @@ traceback 部分最多增加 4,000 个字符，工作进程输出部分最多增
 
 以下约束适用于基于本库构建的每个服务器。
 
-- **连接的 agent 除非指明 Session，否则共享一个工作进程**：通过 WASD Engine 的 MCP 服务器连接的 agent 发起的调用除非传入 `session`，否则不指明 Session，因此所有未传入它的连接的 agent 使用 `shared` 工作进程及其应用程序状态，其调用在正在运行的调用之后排队。它们的指令说明了这一点。
+- **连接的 agent 除非指明 Session，否则共享一个工作进程**：通过 WASD Engine 的 MCP 服务器连接的 agent 发起的调用除非传入 `session`，否则不指明 Session，因此所有未传入它的连接的 agent 使用 `shared` 工作进程及其应用程序状态，其调用在正在运行的调用之后排队。provider 的指南说明了这一点，`search_game_tools` 返回该指南。
 - **具名 Session 的图像会被保存**：连接的 agent 传入 `session` 的调用以该 Session 的身份运行，因此当该 Session 的模型接受图像时，MCP 客户端也会像处理该 Session 自己的调用一样，把结果中的图像保存到附件存储中，尽管没有任何对话记录引用它们。
 - **每个 Session 的工作进程都是一个进程**：最多同时运行工作进程上限个应用程序进程，各自占用内存；多个 Session 中的渲染等 CPU 密集型工作会彼此拖慢。在 Apple M3 Pro 上，以 1280×720 渲染一次 Blender 默认场景的内存峰值为 1.5 GiB（Cycles）到 1.7 GiB（EEVEE），因此默认的 `workerMemoryBytes` 为每个工作进程预留电脑的 8 GiB。
 - **每个应用程序各有上限**：Blender、GIMP 与 SuperCollider 各自确定工作进程上限，因此三者合计最多可运行单个上限的三倍，另外还有 Godot 的游戏。它们共享的是读取整台电脑数值的内存检查。
 - **内存检查只针对启动**：工作进程启动后若继续增长（例如加载大场景或渲染），不会被停止；检查会拒绝下一次启动。该数值来自操作系统：在 macOS 上为空闲页加上非活跃、推测与可清除页，不含系统通过压缩或交换才能释放的内存。
 - **子 agent 有自己的工作进程**：子 agent 的 Session 有自己的 id，因此它看不到启动它的 Session 的场景或图像；两者之间通过已保存的文件传递工作。
 - **空闲停止、等待的调用与内存检查会丢失状态**：因 `workerIdleTimeoutMs` 内没有调用而停止、在 `workerReclaimIdleMs` 内没有调用时为其他 Session 正在等待的调用而停止，或为其他 Session 的启动释放内存而停止的工作进程，会丢失尚未写入磁盘的内容。
-- **工作进程要停用一段时间或关闭后才空出**：拥有工作进程的 Session 数达到工作进程上限时，其他 Session 的调用要等到其中某个工作进程已有 `workerReclaimIdleMs` 没有调用、其 Session 的某个工具用 `stopWorker` 停止它，或它自行退出，因为服务器无法得知 agent 何时完成。随后等待的调用占用该位置，因此在另一个 Session 等待时停顿这么久的 Session 会丢失其应用程序状态，而调用持续不断的 Session 无论对方等多久都保留其工作进程。只有 Blender 提供这样的工具 `close_session`，其指南告诉 agent 完成时调用它；GIMP 或 SuperCollider 的工作进程会一直占用位置，直到在另一个 Session 等待时已有 `workerReclaimIdleMs` 没有调用，或直到空闲停止。等待耗尽的调用会失败，agent 需再次调用。因此，game-mcp 指令的概述告诉连接的 agent，同时运行的 Blender 会话不要多于这台电脑运行的 Blender 工作进程数：每个辅助 agent 一个，agent 自己在关闭其会话之前也占一个；WASD Engine 自身 Session 的工作进程占用同一上限中的位置。
+- **工作进程要停用一段时间或关闭后才空出**：拥有工作进程的 Session 数达到工作进程上限时，其他 Session 的调用要等到其中某个工作进程已有 `workerReclaimIdleMs` 没有调用、其 Session 的某个工具用 `stopWorker` 停止它，或它自行退出，因为服务器无法得知 agent 何时完成。随后等待的调用占用该位置，因此在另一个 Session 等待时停顿这么久的 Session 会丢失其应用程序状态，而调用持续不断的 Session 无论对方等多久都保留其工作进程。只有 Blender 提供这样的工具 `close_session`，其指南告诉 agent 完成时调用它；GIMP 或 SuperCollider 的工作进程会一直占用位置，直到在另一个 Session 等待时已有 `workerReclaimIdleMs` 没有调用，或直到空闲停止。等待耗尽的调用会失败，agent 需再次调用。game-mcp 的指令不写明这一上限，否则 agent 会分批轮流启动辅助 agent，因此辅助 agent 的调用可能要等待其他 agent 占用的工作进程；WASD Engine 自身 Session 的工作进程占用同一上限中的位置。
 - **停止会丢失应用程序状态**：超时、崩溃、协议违规或取消正在运行的调用都会停止工作进程。本库不保存也不恢复任何内容，因此应用程序尚未写入磁盘的工作会丢失。
 - **只重定向 console**：`serveAppMcp` 在启动时重定向全局 `console`。在该调用之前写出的输出，或直接写入 `process.stdout` 的输出，会进入只应承载 MCP 帧的 MCP 流。
 - **固定的结果上限**：文本在 1 MiB JSON 处截断，图像仅限 PNG 与 JPEG，每张不超过 4 MiB、每个结果不超过 6 MiB 的 base64。本库不会缩小图像，因此工作进程必须在这些上限内生成图像。超过 32 MiB 的回复行会停止工作进程。

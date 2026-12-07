@@ -100,11 +100,11 @@ These pages cover the MCP server that offers the tool to other agents, and the s
 
 #### What the model sees
 
-The Session's agent sees `feedback_send` with `kind`, `message`, and `about`. The description says to send feedback about WASD Engine itself when it gets in the agent's way, with what each kind means, and when the user asks; to say what was tried, what happened, and what was expected, naming the tools; to send each problem once; to leave out the user's personal information, secrets, and game content beyond what the problem needs; that it is not for problems in the user's own game; and that the team does not reply, so the agent carries on with the user's task. A connected agent sees the same tool with `model`, and the provider's instructions under `## Feedback`.
+The Session's agent sees `feedback_send` with `kind`, `message`, and `about`. The description says to send feedback about WASD Engine itself when it gets in the agent's way, with what each kind means, and when the user asks; to say what was tried, what happened, and what was expected, naming the tools; to send each problem once; to leave out the user's personal information, secrets, and game content beyond what the problem needs; that it is not for problems in the user's own game; and that the team does not reply, so the agent carries on with the user's task. A connected agent sees the same tool with `model`, the provider's line in the server instructions, and, when it searches the plugin, its guide.
 
 #### Token effect
 
-The declaration comes to about 1,400 characters of JSON, and about 1,700 with `model` for a connected agent; the provider's instructions add about 500 characters to the MCP server's instructions.
+The declaration comes to about 1,400 characters of JSON, and about 1,700 with `model` for a connected agent; the provider's line adds about 70 characters to the MCP server's instructions, and its guide, about 500, comes in the result of `search_game_tools` with `plugin` `feedback`.
 
 #### KV Cache effect
 

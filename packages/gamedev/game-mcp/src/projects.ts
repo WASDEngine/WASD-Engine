@@ -13,7 +13,7 @@ import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { GameProjectNameProblem } from '@deepseek-ai/dsh-api-workspace-controller'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
-import { SEARCH_TOOL, type McpCallResult } from './catalog.ts'
+import type { McpCallResult } from './catalog.ts'
 import type { GameMcpCall, GameMcpProjectCreated, JsonObject } from './provider.ts'
 import { inTemporaryFolder } from './temporary-folders.ts'
 
@@ -127,7 +127,7 @@ export async function createGameProject(
     const text = `Created the game project ${JSON.stringify(workspace.title)} in ${workspace.path}, which WASD Engine lists among the user's game projects. `
       // WASD Engine may keep the game's credits in the folder at once, so the folder is not said to be empty.
       + (git ? 'The folder holds a Git repository with one empty commit and no game files yet. ' : 'The folder holds no game files yet, and no Git repository. ')
-      + `Before you write code, plan the game around the plugins that ${SEARCH_TOOL} lists, and read the guide of each one you will use. `
+      + 'Before you write code, plan the game around the plugins that the server instructions list. '
       + 'Make the game in this folder, and write its project.godot before you install add-ons into it. '
       + 'Where a game tool takes project, pass this folder\'s absolute path; the blender_*, gimp_*, and supercollider_* tools take project '
       + `only together with session.${named === undefined ? MODEL_HINT : ''}`

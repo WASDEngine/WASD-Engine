@@ -116,11 +116,11 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 
 #### 模型可见内容
 
-会话的 agent 看到 `elevenlabs_voices`，带可选的 `query`、`source`、`gender`、`age`、`accent`、`language`、`use_case`、`page` 与 `limit`；`elevenlabs_speech`，带 `text`、`voice_id`、`path` 与可选的 `language`、`speed`、`stability`、`similarity`、`style`、`seed`、`previous_text`、`next_text` 和 `replace`；`elevenlabs_sound_effect`，带 `prompt`、`path` 与可选的 `duration_seconds`、`loop`、`prompt_influence` 和 `replace`；`elevenlabs_music`，带 `prompt`、`path` 与可选的 `duration_seconds`、`instrumental` 和 `replace`；`elevenlabs_clone_voice`，带 `name`、`samples` 与可选的 `description` 和 `remove_background_noise`；以及 `elevenlabs_delete_voice`，带 `voice_id`。描述给出模型名称和描述示例，提到音频标签，并说明克隆需要说话人的许可（由用户在 WASD Engine 中确认）以及 Pro 或 Max 套餐。连接的 agent 看到同样的工具，只是 `path` 和 `samples` 被描述为绝对路径，克隆工具多一个必填的 `consent`，并在 `## ElevenLabs` 下看到 provider 说明：它要求用 `audio_review` 检查每个结果、效果不够好时重新生成，并引用了同意声明。模型看到的任何文字都不提每次生成的费用，因此 agent 会制作游戏真正需要的内容；只有在账号的 AI 用量用完、调用失败时，才会请它把升级的事转告用户。
+会话的 agent 看到 `elevenlabs_voices`，带可选的 `query`、`source`、`gender`、`age`、`accent`、`language`、`use_case`、`page` 与 `limit`；`elevenlabs_speech`，带 `text`、`voice_id`、`path` 与可选的 `language`、`speed`、`stability`、`similarity`、`style`、`seed`、`previous_text`、`next_text` 和 `replace`；`elevenlabs_sound_effect`，带 `prompt`、`path` 与可选的 `duration_seconds`、`loop`、`prompt_influence` 和 `replace`；`elevenlabs_music`，带 `prompt`、`path` 与可选的 `duration_seconds`、`instrumental` 和 `replace`；`elevenlabs_clone_voice`，带 `name`、`samples` 与可选的 `description` 和 `remove_background_noise`；以及 `elevenlabs_delete_voice`，带 `voice_id`。描述给出模型名称和描述示例，提到音频标签，并说明克隆需要说话人的许可（由用户在 WASD Engine 中确认）以及 Pro 或 Max 套餐。连接的 agent 看到同样的工具，只是 `path` 和 `samples` 被描述为绝对路径，克隆工具多一个必填的 `consent`，还会在服务器指令中看到 provider 的那一行，并在搜索该插件时看到它的指南：指南要求用 `audio_review` 检查每个结果、效果不够好时重新生成，并引用了同意声明。模型看到的任何文字都不提每次生成的费用，因此 agent 会制作游戏真正需要的内容；只有在账号的 AI 用量用完、调用失败时，才会请它把升级的事转告用户。
 
 #### Token 影响
 
-六个声明合计约 7,000 个字符的 JSON；provider 的说明为 MCP 服务器的说明增加约 1,400 个字符。
+六个声明合计约 7,000 个字符的 JSON；provider 的一行为 MCP 服务器的说明增加约 140 个字符，它的指南约 1,350 个字符，出现在 `plugin` 为 `elevenlabs` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 

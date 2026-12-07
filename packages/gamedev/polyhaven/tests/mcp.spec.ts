@@ -52,9 +52,8 @@ function text(result: CallResult): string {
 describe('the Poly Haven tools over WASD Engine\'s MCP server', () => {
   it('lists the three tools, the read-only ones marked, with an absolute download folder that connected agents must pass, and asks to look here first', async () => {
     const { client } = await connected()
-    expect(client.getInstructions()).toContain(`## Poly Haven\n\n${MCP_INSTRUCTIONS}`)
-    expect(client.getInstructions()).toContain('\n- Poly Haven (polyhaven_*): Find free CC0 HDRIs, textures, and 3D models and download them '
-      + 'into the game. Look here before you make or generate an asset, and use what suits the game\'s art style.\n')
+    expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
+    expect(client.getInstructions()).toContain('\n- polyhaven: Free CC0 HDRIs, textures, and 3D models to download. Look here before you make an asset.\n')
     expect(MCP_INSTRUCTIONS).toContain('Look here before you make or generate a sky, texture, or model, and download what suits the game\'s art style.')
     const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('polyhaven_'))
     expect(tools.map(tool => [tool.name, tool.annotations?.readOnlyHint ?? false])).toEqual([
@@ -63,7 +62,9 @@ describe('the Poly Haven tools over WASD Engine\'s MCP server', () => {
     const download = tools[2]
     expect(download?.inputSchema.required).toEqual(['id', 'directory'])
     expect(JSON.stringify(download?.inputSchema.properties?.directory)).toContain('Absolute path')
-    expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'polyhaven' } }))).toContain('- Poly Haven (polyhaven_*, ready, 3 tools)')
+    const plugin = text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'polyhaven' } }))
+    expect(plugin).toContain('- Poly Haven (polyhaven_*, ready, 3 tools)')
+    expect(plugin).toContain(`Poly Haven guide (where it names one of the tools below without the polyhaven_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n\n`)
   }, TIMEOUT)
 
   it('searches without a Session, and sends an asset\'s preview as JPEG bytes after its text', async () => {

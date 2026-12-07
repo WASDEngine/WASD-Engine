@@ -95,15 +95,16 @@ Every add-on, under its category, with what it is for:
 ${catalogLines(entries)}`
 }
 
-/** The line before the guides that go with the add-ons, in the index's search result and the MCP server's instructions. */
+/** The line before the guides that go with the add-ons, in the index's search result and the plugin's MCP guide. */
 export const GUIDES_HEADING = 'Before the work each of these guides is for, read it with action guide and its name as id:'
 
 /**
- * The game add-ons part of WASD Engine's MCP server instructions. It lists no add-on, since the server's overview has
- * connected agents read the catalog's index with action search, but it lists the guides that go with the add-ons, such
- * as the `game-look` guide that the Session's agent reads as a skill, which connected agents have none of.
+ * The plugin's guide for agents connected through WASD Engine's MCP server, which `search_game_tools` returns. It lists
+ * no add-on, since the server instructions have connected agents read the catalog's index with action search, but it
+ * lists the guides that go with the add-ons, such as the `game-look` guide that the Session's agent reads as a skill,
+ * which connected agents have none of.
  * @param guides - the guides' names and descriptions.
- * @returns the instructions.
+ * @returns the guide.
  */
 export function mcpInstructions(guides: readonly GuideHeader[]): string {
   const listed = guides.length === 0 ? '' : `\n${GUIDES_HEADING}\n${guides.map(guide => `- ${guide.name}: ${guide.description}`).join('\n')}`

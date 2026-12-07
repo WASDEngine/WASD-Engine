@@ -72,7 +72,14 @@ describe('GameToolCatalog.tools', () => {
     ], () => {})
     const [search, callTool, create, echo] = catalog.listing()
     expect(search).toMatchObject({ name: SEARCH_TOOL, annotations: { readOnlyHint: true } })
-    expect(search?.inputSchema).toMatchObject({ properties: { plugin: { enum: ['alpha'] } } })
+    // The description says what each of the three kinds of search returns, so an agent picks the one it needs.
+    expect(search?.description).toBe('Search WASD Engine\'s game development tools (ALPHA) by keyword. Lists the matching tools with their plugin, '
+      + 'description, and parameters, and whether each plugin is ready. Without a query, returns these instructions and every tool\'s name; '
+      + 'with plugin and no query, returns that plugin\'s guide, which says how to get good results from its tools, and what each of its '
+      + 'tools does.')
+    expect(search?.inputSchema).toMatchObject({
+      properties: { plugin: { enum: ['alpha'], description: 'Only the tools of this plugin; without query, with its guide.' } },
+    })
     expect(callTool).toMatchObject({ name: CALL_TOOL, inputSchema: { required: ['name'] } })
     expect(create).toMatchObject({ name: CREATE_PROJECT_TOOL, title: 'Create game project', inputSchema: { required: ['name'] } })
     // The Blender, GIMP, and SuperCollider tools take project only with session, so the description sends the path to no
@@ -106,81 +113,109 @@ describe('GameToolCatalog.tools', () => {
 })
 
 describe('GameToolCatalog.instructions', () => {
-  const PURPOSE = 'WASD Engine is the game development app open on this computer, and this server gives you its game tools. '
-    + 'They exist to raise the quality of the user\'s game beyond what code alone can make: real 3D models, art, sound, tested add-ons, '
-    + 'and a game you run and look at. Use them by default, and when you skip a tool or add-on that fits the work, tell the user why; '
-    + 'the reason must convince.'
+  const PURPOSE = 'WASD Engine is the game development app open on this computer, and this server gives you its game tools, which run here '
+    + 'with the user\'s permissions. They raise the quality of the user\'s game beyond what code alone can make: real 3D models, art, sound, '
+    + 'tested add-ons, and a game you run and look at. Use them by default: skip one that fits the work only when it cannot do what the game '
+    + 'needs or would make it worse, never to save time, and tell the user why.'
 
-  // A helper first spends tokens on learning the project and the guides, so it takes a batch of related assets.
-  const WORKING = 'For a new game, create its project with create_game_project and make the game in the folder it returns. '
-    + 'Before you first use a plugin\'s tools, read its guide below, or from search_game_tools with plugin set to its id and no query. '
-    + 'call_game_tool calls a tool your tool list lacks. '
-    + 'Every tool runs on this computer with the user\'s permissions. '
-    + 'Give each helper agent a batch of related assets, such as all 3D models, and do small jobs yourself.'
+  // Each message an agent sends re-reads its whole context, so it reads only the guides of the tools it calls itself.
+  const WORKING = 'Each message you send re-reads all you have read: read only what you need, and send a step\'s tool calls together. '
+    + 'Read a plugin\'s guide, from search_game_tools with plugin set to its id, before you use its tools yourself, not for work a helper '
+    + 'agent does. call_game_tool calls a tool your tool list lacks.'
 
-  const SKIPPING = 'In your plan and final summary, name the tools and add-ons you use. For each one that fits the work but you skip, '
-    + 'and if you use none, tell the user why. A reason convinces only when the tool cannot do what this game needs or would make it worse; '
-    + 'building faster, convenience, matching what you made in code, and not having looked are not reasons.'
+  // Helpers that start in one message work at the same time, and an agent given a batch makes it once.
+  const STEPS = [
+    'A new game takes three steps, under an hour with helper agents:',
+    '1. Plan, 5 minutes: create the project with create_game_project unless you have its folder, write project.godot, install the add-ons '
+    + 'that fit from the index (game_addons action search), and write a plan file: the look, the rules all assets share, a line for each '
+    + 'model, image, and sound with its path, size, and look, and the code\'s files with the names they share.',
+    '2. Make, 25 minutes: start all helper agents in one message, so that they work at once. You may not act again until all return, so '
+    + 'helpers write the code too. A batch is 15 minutes of work: about 8 models, 4 characters, 45 images, all the sounds, or 2,000 '
+    + 'lines of code. A brief names the plan file, the batch, and its minutes. Code shows a stand-in for a planned file until it exists. '
+    + 'Without helpers, make the batches yourself, code first.',
+    '3. Finish, 20 minutes: run the game with every asset in it, play each feature the user asked for, fix what looks, plays, or sounds '
+    + 'wrong, review its graphics once, log it, and stop. Tell the user what you built, the tools and add-ons you used, and what is left.',
+    'Given a batch by another agent, make only that: read the plan and the guides of the tools you call, make each asset once, check the '
+    + 'batch in one image or list, fix what is clearly wrong, start no helpers, and reply in at most 10 lines.',
+  ].join('\n')
 
-  const GUIDES = 'The plugins\' guides follow under their titles. Some guides name their own plugin\'s tools without its prefix: add it, '
-    + 'as in blender_scene_info.'
+  const END = 'These are the whole instructions.'
 
-  it('opens with an overview: why to use the tools, where the guides are, how to split work among helpers, what to say about skipped tools, then what each provider adds', () => {
+  it('writes the overview: why to use the tools, what to read and send, the three steps of a new game, what each provider adds by its id, and that the instructions end there', () => {
     const catalog = new GameToolCatalog(() => [provider('alpha', [], { state: 'ready' }, 'Use alpha_echo first.'), provider('beta', [])], () => {})
-    // A harness that cuts the instructions short cuts the end of the plugin list first.
     expect(catalog.overview()).toBe([
       PURPOSE,
       WORKING,
-      SKIPPING,
-      'What each plugin adds:\n- ALPHA (alpha_*): The alpha tools.\n- BETA (beta_*): The beta tools.',
+      STEPS,
+      'What each plugin adds, by the id that starts its tools\' names:\n- alpha: The alpha tools.\n- beta: The beta tools.',
+      END,
     ].join('\n\n'))
     // Codex weighs the first 512 characters on their own.
     expect(PURPOSE.length).toBeLessThanOrEqual(512)
+    expect(catalog.overview().split('\n\n')[0]).toBe(PURPOSE)
   })
 
-  it('names the workers of each provider that declares them as the most sessions at once, the reading agent\'s own included', () => {
-    const limited = (id: string, workers: number): GameMcpProvider => ({ ...provider(id, []), workers })
-    const catalog = new GameToolCatalog(() => [provider('alpha', []), limited('beta', 2), limited('gamma', 1)], () => {})
-    // Each agent that uses such a provider keeps one worker until it closes its session, and another agent's call waits
-    // for a free one, so the agent counts its own session beside its helpers'.
-    expect(catalog.overview().split('\n\n')[1]).toBe(`${WORKING} Run at most 2 BETA sessions at once, one per helper plus yours until you close it. `
-      + 'Run at most 1 GAMMA session at once, one per helper plus yours until you close it.')
+  it('asks for project.godot before the add-ons, which install only into a folder that has one', () => {
+    // A new project's folder has no project.godot, and game_addons refuses an installation into it.
+    const overview = new GameToolCatalog(() => [], () => {}).overview()
+    expect(overview.indexOf('write project.godot')).toBeGreaterThan(overview.indexOf('create the project'))
+    expect(overview.indexOf('write project.godot')).toBeLessThan(overview.indexOf('install the add-ons'))
   })
 
-  it('appends each provider\'s guide under its title after the overview and a paragraph on the prefixes guides leave out', () => {
+  it('sends the overview alone as the instructions, without any provider\'s guide', () => {
     const catalog = new GameToolCatalog(() => [provider('alpha', [], { state: 'ready' }, 'Use alpha_echo first.'), provider('beta', [])], () => {})
-    expect(catalog.instructions()).toBe(`${catalog.overview()}\n\n${GUIDES}\n\n## ALPHA\n\nUse alpha_echo first.`)
+    // An agent that sees its instructions cut short reads everything else it finds, so they end with the overview's last line.
+    expect(catalog.instructions()).toBe(catalog.overview())
+    expect(catalog.instructions()).not.toContain('Use alpha_echo first.')
+    expect(catalog.instructions().endsWith(`\n\n${END}`)).toBe(true)
   })
 
   it('says when no provider offers tools', () => {
     const catalog = new GameToolCatalog(() => [], () => {})
-    expect(catalog.overview()).toBe([PURPOSE, WORKING, SKIPPING, 'No plugin offers tools right now.'].join('\n\n'))
+    expect(catalog.overview()).toBe([PURPOSE, WORKING, STEPS, 'No plugin offers tools right now.', END].join('\n\n'))
     expect(catalog.instructions()).toBe(catalog.overview())
   })
 })
 
 describe('GameToolCatalog.search', () => {
   const catalog = new GameToolCatalog(() => [
-    provider('alpha', [{ name: 'alpha_echo', definition: echoDefinition() }], { state: 'ready' }),
+    provider('alpha', [{ name: 'alpha_echo', definition: echoDefinition() }, { name: 'alpha_fail', definition: failing }], { state: 'ready' }, 'Use alpha_echo first.'),
     provider('beta', [{ name: 'beta_fail', definition: failing }], { state: 'unavailable', message: 'Install Beta.' }),
     provider('gamma', [], new Error('status read failed')),
   ], () => {})
 
-  it('lists every plugin with its readiness and every tool without a query', async () => {
-    const text = await catalog.search('', undefined, new AbortController().signal)
-    expect(text).toContain('- ALPHA (alpha_*, ready, 1 tools): The alpha tools.')
-    expect(text).toContain('- BETA (beta_*, unavailable, 1 tools): The beta tools. Install Beta.')
-    expect(text).toContain('- GAMMA (gamma_*, unavailable, 0 tools): The gamma tools. status read failed')
-    expect(text).toContain('- alpha_echo: Echo the text back.')
-    expect(text).toContain('- beta_fail: Always fails.')
-    expect(text).not.toContain('guide (')
-    expect(text.endsWith('Search with a query to see a tool\'s parameters, or set plugin to read that plugin\'s guide.')).toBe(true)
+  it('returns the overview, then each plugin\'s readiness and tool names, without a query or a plugin', async () => {
+    // An agent whose client shows no server instructions reads them here; the names cost far less than a sentence for each tool.
+    expect(await catalog.search('', undefined, new AbortController().signal)).toBe([
+      catalog.overview(),
+      'Tools, by plugin, with whether the plugin is ready:\n'
+      + '- alpha (ready): alpha_echo, alpha_fail\n'
+      + '- beta (unavailable: Install Beta.): beta_fail\n'
+      + '- gamma (unavailable: status read failed): none right now',
+      'Set plugin to read a plugin\'s guide and what each of its tools does, or search with a query to see tools\' parameters.',
+    ].join('\n\n'))
   })
 
-  it('lists the matching tools with their parameters, best match first', async () => {
+  it('leaves the tools\' first sentences, the guides, and a second copy of the plugins\' descriptions out of a search without a query or a plugin', async () => {
+    const text = await catalog.search('', undefined, new AbortController().signal)
+    expect(text).not.toContain('Echo the text back.')
+    expect(text).not.toContain('Always fails.')
+    expect(text).not.toContain('Use alpha_echo first.')
+    expect(text).not.toContain('guide (')
+    expect(text.split('The alpha tools.')).toHaveLength(2)
+    // A query of no letters or digits has no words to look for, so it reads as no query.
+    expect(await catalog.search(' ?! ', undefined, new AbortController().signal)).toBe(text)
+  })
+
+  it('lists the matching tools with their parameters, best match first, under every plugin\'s readiness and description', async () => {
     const text = await catalog.search('echo text', undefined, new AbortController().signal)
+    expect(text.startsWith('Plugins:\n- ALPHA (alpha_*, ready, 2 tools): The alpha tools.\n'
+      + '- BETA (beta_*, unavailable, 1 tools): The beta tools. Install Beta.\n'
+      + '- GAMMA (gamma_*, unavailable, 0 tools): The gamma tools. status read failed\n\n'
+      + 'Tools matching "echo text":\n\n')).toBe(true)
     expect(text).toContain('alpha_echo (ALPHA): Echo the text back. Use it to check the connection.\n  - text (string, required): Text to echo.')
     expect(text).not.toContain('beta_fail (BETA)')
+    expect(text).not.toContain('These are the whole instructions.')
   })
 
   it('returns a plugin\'s guide with its tools when the search names the plugin and no words', async () => {
@@ -196,9 +231,23 @@ describe('GameToolCatalog.search', () => {
       'Tools:\n- alpha_echo: Echo the text back.',
       'Search with a query to see a tool\'s parameters.',
     ].join('\n\n'))
-    expect(await guided.search('', 'beta', new AbortController().signal)).toContain('Beta guide text.\n\nTools: none right now.')
-    expect(await guided.search('echo', 'alpha', new AbortController().signal)).not.toContain('Call echo first.')
-    expect(await catalog.search('', 'alpha', new AbortController().signal)).not.toContain('guide (')
+    expect(await guided.search('', 'beta', new AbortController().signal)).toBe([
+      'Plugins:\n- BETA (beta_*, starting, 0 tools): The beta tools. Beta starts.',
+      'BETA guide (where it names one of the tools below without the beta_ prefix, add the prefix):\n\nBeta guide text.',
+      'Tools: none right now.',
+      'Search with a query to see a tool\'s parameters.',
+    ].join('\n\n'))
+    // A query returns the plugin's matching tools with their parameters, without its guide.
+    expect(await guided.search('echo', 'alpha', new AbortController().signal)).toBe([
+      'Plugins:\n- ALPHA (alpha_*, ready, 1 tools): The alpha tools.',
+      'Tools matching "echo":\n\nalpha_echo (ALPHA): Echo the text back. Use it to check the connection.\n  - text (string, required): Text to echo.',
+    ].join('\n\n'))
+    // A plugin without a guide gets no guide heading.
+    expect(await catalog.search('', 'beta', new AbortController().signal)).toBe([
+      'Plugins:\n- BETA (beta_*, unavailable, 1 tools): The beta tools. Install Beta.',
+      'Tools:\n- beta_fail: Always fails.',
+      'Search with a query to see a tool\'s parameters.',
+    ].join('\n\n'))
   })
 
   it('limits the search to one plugin, and says when nothing matches', async () => {

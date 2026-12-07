@@ -143,15 +143,15 @@ export interface GameMcpProvider {
   /** Display name, such as Godot. */
   readonly title: string
   /**
-   * What the plugin's tools do and what they add to the user's game, in one or two sentences. The overview that opens
-   * the server instructions lists every provider's description, and has to fit in their first 4,096 characters, the
-   * part that Claude Code passes to its model, so keep it short; `search_game_tools` lists it too.
+   * What the plugin's tools do and what they add to the user's game, in one or two sentences. The server instructions
+   * list every provider's description under its id, and have to fit whole in 4,096 characters, the part that Claude Code
+   * passes to its model, so keep it short; a `search_game_tools` call with a query or a plugin lists it too.
    */
   readonly description: string
   /**
-   * The plugin's guide: how to get good results from its tools. The server instructions append it under the provider's
-   * title, after the overview, and `search_game_tools` with the provider's id and no query returns it, for agents whose
-   * client cut the instructions short.
+   * The plugin's guide: how to get good results from its tools. `search_game_tools` with the provider's id and no query
+   * returns it, and nothing else does: the server instructions hold no guide, and ask an agent to read a plugin's guide
+   * before it uses the plugin's tools itself.
    */
   readonly instructions?: string
   /**
@@ -160,15 +160,6 @@ export interface GameMcpProvider {
    * are offered none of such a provider: no tool, overview line, guide, or search entry (`free-plan.ts`).
    */
   readonly spendsUsage?: boolean
-  /**
-   * How many agents use the plugin's tools at once on this computer, each with an application worker of its own, such
-   * as a Blender process that keeps the agent's scene; another agent's call waits until a worker is free. The overview
-   * names it as the most sessions of the plugin at once, one for each helper and one for the agent that reads it until
-   * that agent closes its own, so set it only for a plugin that helpers use through long work and whose guide says how
-   * to close a session, and whose sentence earns its place in the overview's 4,096 characters. Absent, the overview
-   * names no limit.
-   */
-  readonly workers?: number
   /** @returns the tools offered now; the list may change while the application starts or reconnects. */
   tools(): readonly GameMcpTool[]
   /**

@@ -50,10 +50,10 @@ function text(result: CallResult): string {
 }
 
 describe('the image tool over WASD Engine\'s MCP server', () => {
-  it('lists image_generate with its files named by absolute path, and the provider\'s instructions, which prefer it to drawing 2D art', async () => {
+  it('lists image_generate with its files named by absolute path, and the plugin\'s line and guide, which prefer it to drawing 2D art', async () => {
     const { client } = await connected()
-    expect(client.getInstructions()).toContain(`## Nano Banana\n\n${MCP_INSTRUCTIONS}`)
-    expect(client.getInstructions()).toContain('\n- Nano Banana (image_*): Make game art, UI pieces, and textures with Google\'s Nano Banana 2.1. '
+    expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
+    expect(client.getInstructions()).toContain('\n- image: Make game art, icons, UI pieces, and textures, many images in one call. '
       + 'Prefer it to drawing 2D art yourself.\n')
     expect(MCP_INSTRUCTIONS).toContain('Prefer it to drawing 2D art yourself, in GIMP or in code, and use GIMP to edit what it makes.')
     const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('image_'))
@@ -62,7 +62,9 @@ describe('the image tool over WASD Engine\'s MCP server', () => {
     expect(tool?.inputSchema.required).toEqual(['prompt', 'path'])
     expect(JSON.stringify(tool?.inputSchema.properties?.path)).toContain('Absolute path of the file to write')
     expect(JSON.stringify(tool?.inputSchema.properties?.images)).toContain('Absolute paths of existing images')
-    expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'image' } }))).toContain('- Nano Banana (image_*, ready, 1 tools)')
+    const plugin = text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'image' } }))
+    expect(plugin).toContain('- Nano Banana (image_*, ready, 1 tools)')
+    expect(plugin).toContain(`Nano Banana guide (where it names one of the tools below without the image_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n\n`)
   }, TIMEOUT)
 
   it('saves an image at the absolute path with the app\'s account, sending the images it names', async () => {

@@ -100,11 +100,11 @@ WASDEngine 覆盖层 [`telemetry.cordis.patch.yml`](../../bundle/web-app/wasdeng
 
 #### 模型可见内容
 
-会话的 agent 看到 `feedback_send`，参数为 `kind`、`message` 和 `about`。说明要求在 WASD Engine 本身妨碍 agent 时发送反馈，并说明每种类型的含义，用户要求时也发送；要写清尝试了什么、发生了什么、期望什么，并说出涉及的工具；每个问题只发送一次；除问题所需之外，不包含用户的个人信息、机密和游戏内容；它不用于用户自己游戏中的问题；团队不会回复，因此 agent 应继续完成用户的任务。连接的 agent 看到同样的工具并带有 `model`，提供方说明位于 `## Feedback` 下。
+会话的 agent 看到 `feedback_send`，参数为 `kind`、`message` 和 `about`。说明要求在 WASD Engine 本身妨碍 agent 时发送反馈，并说明每种类型的含义，用户要求时也发送；要写清尝试了什么、发生了什么、期望什么，并说出涉及的工具；每个问题只发送一次；除问题所需之外，不包含用户的个人信息、机密和游戏内容；它不用于用户自己游戏中的问题；团队不会回复，因此 agent 应继续完成用户的任务。连接的 agent 看到同样的工具并带有 `model`，还会在服务器指令中看到提供方的那一行，并在搜索该插件时看到它的指南。
 
 #### Token 影响
 
-声明约为 1,400 个字符的 JSON，连接的 agent 的声明带有 `model`，约为 1,700 个字符；提供方说明为 MCP 服务器的说明增加约 500 个字符。
+声明约为 1,400 个字符的 JSON，连接的 agent 的声明带有 `model`，约为 1,700 个字符；提供方的一行为 MCP 服务器的说明增加约 70 个字符，它的指南约 500 个字符，出现在 `plugin` 为 `feedback` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 

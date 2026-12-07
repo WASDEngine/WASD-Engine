@@ -34,6 +34,9 @@
     },
     {
       "path": "../game-mcp"
+    },
+    {
+      "path": "../game-audio"
     }
   ]
 }

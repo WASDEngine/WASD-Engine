@@ -60,7 +60,7 @@ export function imageMcpProvider(host: ImageToolHost): GameMcpProvider {
   return {
     id: 'image',
     title: 'Nano Banana',
-    description: 'Make game art, UI pieces, and textures with Google\'s Nano Banana 2.1. Prefer it to drawing 2D art yourself.',
+    description: 'Make game art, icons, UI pieces, and textures, many images in one call. Prefer it to drawing 2D art yourself.',
     instructions: MCP_INSTRUCTIONS,
     spendsUsage: true,
     tools: () => tools,

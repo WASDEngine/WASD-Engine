@@ -958,9 +958,9 @@ function mcpTool(definition: ToolDefinition, credits: ConnectedCredits): GameMcp
 }
 
 /**
- * The WASD Engine provider of WASD Engine's MCP server. Its description, which the overview of the server instructions
- * lists within the 4,096 characters that Claude Code passes to its model, and its guide ask the agent to suggest a
- * release as its next step when the game first plays and after each substantial change, private or public on Explore.
+ * The WASD Engine provider of WASD Engine's MCP server. Its description, which the server instructions list within the
+ * 4,096 characters that Claude Code passes to its model, and its guide ask the agent to suggest a release when the game
+ * first plays and after big changes, private or public on Explore.
  * @param definitions - the export, preview, and release tool definitions for connected agents.
  * @param credits - the plugin's credits.
  * @param exploreUrl - address of the Explore page of the WASD Engine website, which the description and guide link.
@@ -980,7 +980,7 @@ export function wasdMcpProvider(
     // The overview's budget keeps this short: the tool list names the export platforms and the multiplayer tools.
     description: `${multiplayer.length === 0 ? 'Export the game and release it' : 'Export the game, add online multiplayer, and release it'} `
       + `with a share link, private or public on Explore (${exploreUrl}). `
-      + 'Suggest a release as your next step when it first plays and after big changes.',
+      + 'Suggest a release when the game first plays and after big changes.',
     instructions: multiplayerInstructions === '' ? release : `${release}\n\n${multiplayerInstructions}`,
     tools: () => tools,
     status: () => Promise.resolve({ state: 'ready' }),

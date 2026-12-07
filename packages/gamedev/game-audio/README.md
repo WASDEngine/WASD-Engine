@@ -126,11 +126,11 @@ These pages cover the tab that plays the sounds and the server that offers the t
 
 #### What the model sees
 
-The Session's agent sees `audio_search`, with the optional `query`, `kind`, `folder`, `limit`, and `offset`, and `audio_review`, with `path` and the optional `start`, `end`, `picture`, and `show`. The descriptions name the formats, how a sound's kind is found, the measurements, and that the agent cannot listen. A connected agent sees the same tools, each with a required `project`, and the provider's instructions under `## Audio`.
+The Session's agent sees `audio_search`, with the optional `query`, `kind`, `folder`, `limit`, and `offset`, and `audio_review`, with `path` and the optional `start`, `end`, `picture`, and `show`. The descriptions name the formats, how a sound's kind is found, the measurements, and that the agent cannot listen. A connected agent sees the same tools, each with a required `project`, the provider's line in the server instructions, and, when it searches the plugin, its guide.
 
 #### Token effect
 
-The two declarations come to about 2,600 characters of JSON; the provider's instructions add about 700 characters to the MCP server's instructions.
+The two declarations come to about 2,600 characters of JSON; the provider's line adds about 75 characters to the MCP server's instructions, and its guide, about 750, comes in the result of `search_game_tools` with `plugin` `audio`.
 
 #### KV Cache effect
 

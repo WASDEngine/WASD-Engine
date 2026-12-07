@@ -5,14 +5,19 @@
  * at the size it is drawn at, inside sharp's pipeline, so no full-size copy of a large image is held in memory, and an
  * animation's frames are decoded in one pass within {@link MAX_ANIMATION_PIXELS}. A file sharp cannot decode is an
  * {@link UnreadableImage}. Small images, such as pixel art, are enlarged by whole multiples without smoothing, so their
- * pixels stay sharp. Labels are drawn from a built-in pixel font, so no system font is needed. Sharp loads at the first
+ * pixels stay sharp. Labels are drawn from the kit's pixel font, so no system font is needed. Sharp loads at the first
  * call that reads an image.
  * @module @deepseek-ai/dsh-art-references/src/images
  */
 import type sharp from 'sharp'
 import type { Sharp } from 'sharp'
+import {
+  checkerboard, drawLabel, fitInto, SHEET_GAP as GAP, type Fit, type Placement, type RawPicture,
+} from '@deepseek-ai/dsh-game-mcp/kit'
 import { createLazyRequire } from '@deepseek-ai/dsh-lazy-require'
 import type { ModelImage, ReferenceImageFormat, ReferenceImageInfo } from './types.ts'
+
+export { drawLabel, type RawPicture } from '@deepseek-ai/dsh-game-mcp/kit'
 
 const requireSharp = createLazyRequire<typeof sharp>('sharp', import.meta.url)
 
@@ -35,13 +40,6 @@ const MAX_REASON = 160
 /** A file sharp cannot read as a reference image; the message completes "<image> ...". */
 export class UnreadableImage extends Error {
   override name = 'UnreadableImage'
-}
-
-/** One RGBA picture in memory. */
-export interface RawPicture {
-  readonly data: Buffer
-  readonly width: number
-  readonly height: number
 }
 
 /**
@@ -84,31 +82,6 @@ export async function probeImage(data: Buffer): Promise<ReferenceImageInfo> {
     format, width, height, frames,
     delays: frames > 1 ? Array.from({ length: frames }, (_, index) => Math.max(20, meta.delay?.[index] ?? 100)) : [],
   }
-}
-
-/** The size a picture is drawn at. */
-interface Fit {
-  readonly width: number
-  readonly height: number
-  /** Whether the picture is enlarged by a whole multiple without smoothing. */
-  readonly nearest: boolean
-}
-
-/**
- * The size a picture is drawn at in a box: a whole multiple of its size, enlarged without smoothing, when it fits at
- * least twice and may be enlarged; else its own size, or smaller to fit.
- * @param width - the picture's width.
- * @param height - the picture's height.
- * @param boxWidth - the box's width.
- * @param boxHeight - the box's height.
- * @param enlarge - whether a picture that fits at least twice is enlarged.
- * @returns the size, at most the box's.
- */
-function fitInto(width: number, height: number, boxWidth: number, boxHeight: number, enlarge: boolean): Fit {
-  const factor = enlarge ? Math.floor(Math.min(boxWidth / width, boxHeight / height)) : 1
-  if (factor >= 2) return { width: width * factor, height: height * factor, nearest: true }
-  const scale = Math.min(1, boxWidth / width, boxHeight / height)
-  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), nearest: false }
 }
 
 /** An image's first frame decoded at the size it is drawn at, and the frame's own upright size. */
@@ -178,91 +151,6 @@ export function fingerprintDistance(a: bigint, b: bigint): number {
   return count
 }
 
-/** Pixel font glyphs, 5 wide and 7 tall, `#` drawn. */
-const GLYPHS: Readonly<Record<string, readonly string[]>> = {
-  '0': [' ### ', '#   #', '#  ##', '# # #', '##  #', '#   #', ' ### '],
-  '1': ['  #  ', ' ##  ', '  #  ', '  #  ', '  #  ', '  #  ', ' ### '],
-  '2': [' ### ', '#   #', '    #', '   # ', '  #  ', ' #   ', '#####'],
-  '3': ['#### ', '    #', '    #', ' ### ', '    #', '    #', '#### '],
-  '4': ['   # ', '  ## ', ' # # ', '#  # ', '#####', '   # ', '   # '],
-  '5': ['#####', '#    ', '#### ', '    #', '    #', '#   #', ' ### '],
-  '6': [' ### ', '#    ', '#    ', '#### ', '#   #', '#   #', ' ### '],
-  '7': ['#####', '    #', '   # ', '  #  ', ' #   ', ' #   ', ' #   '],
-  '8': [' ### ', '#   #', '#   #', ' ### ', '#   #', '#   #', ' ### '],
-  '9': [' ### ', '#   #', '#   #', ' ####', '    #', '    #', ' ### '],
-  'A': [' ### ', '#   #', '#   #', '#####', '#   #', '#   #', '#   #'],
-  'D': ['#### ', '#   #', '#   #', '#   #', '#   #', '#   #', '#### '],
-  'E': ['#####', '#    ', '#    ', '#### ', '#    ', '#    ', '#####'],
-  'F': ['#####', '#    ', '#    ', '#### ', '#    ', '#    ', '#    '],
-  'G': [' ### ', '#   #', '#    ', '# ###', '#   #', '#   #', ' ####'],
-  'I': [' ### ', '  #  ', '  #  ', '  #  ', '  #  ', '  #  ', ' ### '],
-  'M': ['#   #', '## ##', '# # #', '#   #', '#   #', '#   #', '#   #'],
-  'N': ['#   #', '##  #', '# # #', '#  ##', '#   #', '#   #', '#   #'],
-  'O': [' ### ', '#   #', '#   #', '#   #', '#   #', '#   #', ' ### '],
-  'S': [' ####', '#    ', '#    ', ' ### ', '    #', '    #', '#### '],
-  'V': ['#   #', '#   #', '#   #', '#   #', '#   #', ' # # ', '  #  '],
-  ' ': ['     ', '     ', '     ', '     ', '     ', '     ', '     '],
-}
-
-/**
- * Draw a label: white pixel-font text on a dark box.
- * @param text - digits and the letters of GIF, ANIM, VIDEO, and MS; other characters are skipped.
- * @param scale - size of one font pixel.
- * @returns the label.
- */
-export function drawLabel(text: string, scale: number): RawPicture {
-  // The glyphs are ASCII, so splitting into UTF-16 units loses nothing.
-  const glyphs = text.toUpperCase().split('').flatMap(character => GLYPHS[character] === undefined ? [] : [GLYPHS[character]])
-  const pad = 2 * scale
-  const width = Math.max(1, glyphs.length * 6 - 1) * scale + 2 * pad
-  const height = 7 * scale + 2 * pad
-  const data = Buffer.alloc(width * height * 4)
-  for (let offset = 0; offset < data.length; offset += 4) {
-    data[offset] = 17
-    data[offset + 1] = 17
-    data[offset + 2] = 20
-    data[offset + 3] = 224
-  }
-  glyphs.forEach((rows, index) => {
-    rows.forEach((row, y) => {
-      for (let x = 0; x < 5; x++) {
-        if (row[x] !== '#') continue
-        for (let dy = 0; dy < scale; dy++) {
-          for (let dx = 0; dx < scale; dx++) {
-            const offset = ((pad + y * scale + dy) * width + pad + (index * 6 + x) * scale + dx) * 4
-            data[offset] = 255
-            data[offset + 1] = 255
-            data[offset + 2] = 255
-            data[offset + 3] = 255
-          }
-        }
-      }
-    })
-  })
-  return { data, width, height }
-}
-
-/**
- * A checkerboard that shows where an image is transparent.
- * @param width - its width.
- * @param height - its height.
- * @returns the checkerboard.
- */
-function checkerboard(width: number, height: number): RawPicture {
-  const data = Buffer.alloc(width * height * 4)
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const shade = ((x >> 3) + (y >> 3)) % 2 === 0 ? 58 : 44
-      const offset = (y * width + x) * 4
-      data[offset] = shade
-      data[offset + 1] = shade
-      data[offset + 2] = shade
-      data[offset + 3] = 255
-    }
-  }
-  return { data, width, height }
-}
-
 /**
  * Enlarge a picture in memory by a whole multiple, without smoothing.
  * @param picture - the picture.
@@ -274,13 +162,6 @@ async function enlarge(picture: RawPicture, fit: Fit): Promise<RawPicture> {
   const { data, info } = await requireSharp()(picture.data, { raw: { width: picture.width, height: picture.height, channels: 4 } })
     .resize(fit.width, fit.height, { fit: 'fill', kernel: 'nearest' }).raw().toBuffer({ resolveWithObject: true })
   return { data, width: info.width, height: info.height }
-}
-
-/** One picture placed on a sheet. */
-interface Placement {
-  readonly picture: RawPicture
-  readonly left: number
-  readonly top: number
 }
 
 /**
@@ -333,9 +214,6 @@ export interface EncodedSheet {
   readonly width: number
   readonly height: number
 }
-
-/** Pixels between cells and around the sheet. */
-const GAP = 8
 
 /**
  * Draw the numbered contact sheet of a search's images: each image centered in a square over a checkerboard, its

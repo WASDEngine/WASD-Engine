@@ -71,8 +71,9 @@ describe('the devlog in the agents\' instructions', () => {
       + 'capture it, pass a video or screenshot of it in media.')}`)
   })
 
-  it('tells connected agents the same in the guide, with the project folder and absolute paths, after a short line in the overview', () => {
-    expect(MCP_DESCRIPTION).toBe('Log each substantive change, with a video of each visible one.')
+  it('tells connected agents the same in the guide, with the project folder and absolute paths, and gives the server instructions a short line', () => {
+    // A new game gets one entry once it plays, not one for each feature.
+    expect(MCP_DESCRIPTION).toBe('Log a new game once it plays and each later change, with a short video.')
     expect(MCP_INSTRUCTIONS).toBe(`${WHAT} Pass project, the game project's folder as an absolute path. ${WHEN} ${SKIP} ${SHORT} `
       + `${record('absolute path')} ${OFF}`)
   })

@@ -82,13 +82,16 @@ function text(result: CallResult): string {
 }
 
 describe('the asset tools over WASD Engine\'s MCP server', () => {
-  it('lists both tools as read-only, each needing the project folder', async () => {
+  it('lists both tools as read-only, each needing the project folder, with the plugin\'s line in the server instructions and its guide in a search of the plugin', async () => {
     const { client } = await connected()
-    expect(client.getInstructions()).toContain(`## Assets\n\n${MCP_INSTRUCTIONS}`)
+    expect(client.getInstructions()).toContain('\n- asset: List a game\'s 2D art and 3D models and look at them.\n')
+    expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
     const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('asset_'))
     expect(tools.map(tool => [tool.name, tool.annotations?.readOnlyHint ?? false])).toEqual([['asset_search', true], ['asset_view', true]])
     expect(tools.map(tool => tool.inputSchema.required)).toEqual([['project'], ['project', 'path']])
-    expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'asset' } }))).toContain('- Assets (asset_*, ready, 2 tools)')
+    const plugin = text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'asset' } }))
+    expect(plugin).toContain('- Assets (asset_*, ready, 2 tools)')
+    expect(plugin).toContain(`Assets guide (where it names one of the tools below without the asset_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n\n`)
   }, TIMEOUT)
 
   it('says while no window is connected that asset_view needs one, and fails it at once', async () => {

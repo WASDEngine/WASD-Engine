@@ -1,8 +1,8 @@
 /**
  * The graphics review for agents connected through WASD Engine's MCP server: the Session's own tool definition, which
  * needs no Session, with the image named by absolute path, under the provider `graphics`, whose description in the
- * overview of the server instructions asks for two to four reviews of each piece of graphics the agent makes and
- * none of downloads.
+ * server instructions asks for one review of each batch of graphics the agent makes and one of the running game, none
+ * of downloads, and another only to check fixes.
  * @module @deepseek-ai/dsh-graphics-review/src/mcp
  */
 import { isAbsolute } from 'node:path'

@@ -53,15 +53,14 @@ describe('gameAddonMcpProvider', () => {
     expect(provider.instructions).not.toContain('test-camera')
   })
 
-  it('says what the add-ons add, asks for the catalog\'s index before a game is planned, and the install once project.godot exists', async () => {
+  it('says what the add-ons add in its line of the server instructions, and asks for the catalog\'s index before a game is planned in the tool\'s description', async () => {
     const provider = gameAddonMcpProvider((await host()).host)
     expect(provider.description).toBe(MCP_DESCRIPTION)
-    // An installation needs the project.godot that a new game project's folder does not have yet.
-    expect(MCP_DESCRIPTION).toBe('Curated, tested add-ons that do common game jobs better than new code: '
-      + 'lighting, materials, effects, terrain, water, roads, characters, physics, AI, cameras, menus, and HUD. Before planning a game, '
-      + 'read the catalog\'s index (game_addons action search); install what fits once project.godot exists.')
-    // Every provider's description shares the overview's 4,096 characters, so this one grew no longer.
-    expect(MCP_DESCRIPTION.length).toBeLessThanOrEqual(298)
+    // The server instructions say in their first step when to read the index and install, so the line names only the jobs.
+    expect(MCP_DESCRIPTION).toBe('Tested add-ons that do common game jobs better than new code, from lighting, effects, and terrain '
+      + 'to characters, AI, cameras, menus, and HUD.')
+    // Every provider's description shares the overview's 4,096 characters, so this one grows no longer.
+    expect(MCP_DESCRIPTION.length).toBeLessThanOrEqual(141)
     const [tool] = provider.tools()
     expect(tool?.description).toBe(`${tool?.definition.description ?? ''} Before you plan a game, read the catalog's index with action search and no query.`)
   })

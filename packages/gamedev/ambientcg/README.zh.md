@@ -124,11 +124,11 @@ ambientCG 的素材采用 CC0 许可，游戏可以使用它们，包括商业�
 
 #### 模型可见内容
 
-会话的 agent 看到 `ambientcg_search`，带可选的 `query`、`type`、`limit` 与 `offset`；`ambientcg_asset`，带 `id` 与可选的 `preview`；以及 `ambientcg_download`，带 `id` 与可选的 `resolution`、`format`、`maps`、`directory` 和 `replace`。描述说明这些素材采用 CC0 许可，搜索接受几个原形的英文关键词，并且游戏最适合使用 1k 或 2k 和 jpg。连接的 agent 看到同样的工具，其中 `directory` 必须是绝对路径，以及 `## ambientCG` 下的提供方说明。
+会话的 agent 看到 `ambientcg_search`，带可选的 `query`、`type`、`limit` 与 `offset`；`ambientcg_asset`，带 `id` 与可选的 `preview`；以及 `ambientcg_download`，带 `id` 与可选的 `resolution`、`format`、`maps`、`directory` 和 `replace`。描述说明这些素材采用 CC0 许可，搜索接受几个原形的英文关键词，并且游戏最适合使用 1k 或 2k 和 jpg。连接的 agent 看到同样的工具，其中 `directory` 必须是绝对路径，还会在服务器指令中看到提供方的那一行，并在搜索该插件时看到它的指南。
 
 #### Token 影响
 
-三个声明合计约 3,200 个字符的 JSON；提供方说明为 MCP 服务器的说明增加约 1,050 个字符，它在概述中的一行约 120 个字符。
+三个声明合计约 3,200 个字符的 JSON；提供方的一行为 MCP 服务器的说明增加约 75 个字符，它的指南约 1,050 个字符，出现在 `plugin` 为 `ambientcg` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 

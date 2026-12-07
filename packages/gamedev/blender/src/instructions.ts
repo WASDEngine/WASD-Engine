@@ -10,12 +10,12 @@
 export const BLENDER_SERVER_NAME = 'wasd_blender'
 
 /**
- * What the Blender tools do and add to the game, as the overview of WASD Engine's MCP server instructions lists them for
- * connected agents: that the game's 3D models come from here rather than from primitives built in code.
+ * What the Blender tools do and add to the game, as WASD Engine's MCP server instructions list them for connected
+ * agents: that the game's 3D models, the pieces of its levels included, come from here rather than from primitives built
+ * in code.
  */
-export const BLENDER_GAME_MCP_DESCRIPTION = 'Model, texture, rig, and animate 3D assets in a headless Blender and export .glb files: '
-  + 'real shapes, bevels, and baked textures that code-built primitives cannot match. Make every model the player sees here unless '
-  + 'downloaded, and the mesh parts the game builds at runtime; in Godot a .glb still takes your shaders, animation, and per-instance variation.'
+export const BLENDER_GAME_MCP_DESCRIPTION = 'Build .glb models from short Python scripts, many in one call, with shapes, bevels, and baked '
+  + 'textures that code-built primitives cannot match. Make every model the player sees here unless downloaded, level pieces included.'
 
 /** How to use the Blender tools, at most 6100 characters. */
 export const BLENDER_INSTRUCTIONS = `Blender runs headless behind these tools: there is no window, viewport, or screenshot. Blender keeps one session for each conversation: its open scene persists between calls until new_scene or open_blend replaces it, so call scene_info before relying on earlier state. If Blender restarts after a crash or a timeout, or stops after a long pause in the calls, unsaved work is lost: save .blend files at milestones. When you finish with Blender, save, then call close_session so another agent can start one. The first result after a start names the Blender version; check API names with python_api instead of guessing, since APIs change between versions.

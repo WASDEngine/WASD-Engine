@@ -102,9 +102,12 @@ it('answers an agent that connects while a plugin still starts once the Loader h
   started.resolve(undefined)
   await connecting
 
-  expect(client.getInstructions()).toContain('\n- Late (late_*): Waves once its plugin has started.')
-  expect(client.getInstructions()).toContain('\n\n## Late\n\nCall late_wave.')
+  expect(client.getInstructions()).toContain('\n- late: Waves once its plugin has started.\n')
   expect((await client.listTools()).tools.map(tool => tool.name)).toContain('late_wave')
+  // The instructions hold no guide; a search of the plugin returns it.
+  const search = await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'late' } })
+  expect((search.content as Array<{ type: string; text?: string }>)[0]?.text)
+    .toContain('Late guide (where it names one of the tools below without the late_ prefix, add the prefix):\n\nCall late_wave.')
 }, TIMEOUT)
 
 it('ends the result of a game project that a connected agent creates with the row\'s guidance for the new game', async () => {

@@ -53,10 +53,10 @@ function text(result: CallResult): string {
 describe('the ElevenLabs tools over WASD Engine\'s MCP server', () => {
   it('lists the six tools, the voice search marked read-only, files named by absolute path, a clone needing consent, and its place before SuperCollider', async () => {
     const { client } = await connected()
-    expect(client.getInstructions()).toContain(`## ElevenLabs\n\n${MCP_INSTRUCTIONS}`)
+    expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
     expect(MCP_INSTRUCTIONS).toContain(CONSENT_STATEMENT)
-    expect(client.getInstructions()).toContain('\n- ElevenLabs (elevenlabs_*): Make character voices, sound effects, and music with ElevenLabs, and '
-      + 'clone the user\'s own voices. Prefer it to SuperCollider.\n')
+    expect(client.getInstructions()).toContain('\n- elevenlabs: Make voices, sound effects, and music, many sounds in one call, and clone the user\'s own voices. '
+      + 'Prefer it to SuperCollider.\n')
     expect(MCP_INSTRUCTIONS).toContain('Prefer it to SuperCollider for every sound effect and piece of music, and use SuperCollider only when the user '
       + 'asks for it or ElevenLabs cannot make a sound.')
     const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('elevenlabs_'))
@@ -70,7 +70,9 @@ describe('the ElevenLabs tools over WASD Engine\'s MCP server', () => {
     expect(JSON.stringify(clone?.inputSchema.properties?.samples)).toContain('each an absolute path')
     expect(JSON.stringify(clone?.inputSchema.properties?.consent)).toContain(CONSENT_STATEMENT)
     expect(clone?.description).toContain('show your user the consent statement and pass consent: true only if they confirm it')
-    expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'elevenlabs' } }))).toContain('- ElevenLabs (elevenlabs_*, ready, 6 tools)')
+    const plugin = text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'elevenlabs' } }))
+    expect(plugin).toContain('- ElevenLabs (elevenlabs_*, ready, 6 tools)')
+    expect(plugin).toContain(`ElevenLabs guide (where it names one of the tools below without the elevenlabs_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n\n`)
   }, TIMEOUT)
 
   it('clones only with consent and absolute recordings, recording that the agent\'s user confirmed it', async () => {

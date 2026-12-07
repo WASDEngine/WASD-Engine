@@ -70,7 +70,7 @@ One writer serves every Session of the WASD Engine process and every connected a
 
 ### Connected agents
 
-Agents connected through WASD Engine's MCP server, such as Claude Code or Codex, reach the tool under the provider `devlog`, titled Devlog, without a Session: `project` is the game project's folder as an absolute path, and `media` paths are absolute or relative to it. The provider's line in the overview of the server instructions, `Log each substantive change, with a video of each visible one.`, is short because the overview has to fit in the 4,096 characters that Claude Code passes to its model; its guide says the rest, as the Session's section does, with the video's absolute path. Their recordings come from `godot_record` as the Session's do, which saves them in the project's `recordings/` folder, and the tool moves them into the devlog. The provider spends no AI usage and is always ready.
+Agents connected through WASD Engine's MCP server, such as Claude Code or Codex, reach the tool under the provider `devlog`, titled Devlog, without a Session: `project` is the game project's folder as an absolute path, and `media` paths are absolute or relative to it. The provider's line in the server instructions, `Log a new game once it plays and each later change, with a short video.`, is short because the instructions have to fit in the 4,096 characters that Claude Code passes to its model, and asks for one entry for a new game, not one for each of its features; its guide, which `search_game_tools` returns with `plugin` `devlog`, says the rest, as the Session's section does, with the video's absolute path. Their recordings come from `godot_record` as the Session's do, which saves them in the project's `recordings/` folder, and the tool moves them into the devlog. The provider spends no AI usage and is always ready.
 
 ### Create devlog
 
@@ -175,11 +175,11 @@ The section changes only when `godot_record` joins or leaves the Session's tools
 
 #### What the model sees
 
-`devlog_add` with `title` and `details`, and the optional `media`. The description says that the tool adds an entry for one substantive change to `devlog/DEVLOG.md` in the project folder once it works, under today's date, and files the videos and images that show the change in `devlog/videos/` and `devlog/images/` under the entry's date, linked from the entry. The parameters ask for a headline of a few words, two to six short lines of details without headings, and media paths relative to the working directory or absolute, inside the project folder, saying that videos move and images are copied. A connected agent sees the same tool with `project` first and media paths absolute or relative to it, the provider's line in the overview of the server instructions, and its guide under `## Devlog`, which is the Session's section with the project folder and absolute paths.
+`devlog_add` with `title` and `details`, and the optional `media`. The description says that the tool adds an entry for one substantive change to `devlog/DEVLOG.md` in the project folder once it works, under today's date, and files the videos and images that show the change in `devlog/videos/` and `devlog/images/` under the entry's date, linked from the entry. The parameters ask for a headline of a few words, two to six short lines of details without headings, and media paths relative to the working directory or absolute, inside the project folder, saying that videos move and images are copied. A connected agent sees the same tool with `project` first and media paths absolute or relative to it, the provider's line in the server instructions, and, when it searches the plugin, its guide, which is the Session's section with the project folder and absolute paths.
 
 #### Token effect
 
-The declaration comes to about 1,250 characters of JSON, 1,400 for connected agents; the provider's line adds 84 characters to the overview of the MCP server's instructions, and its guide about 1,650 characters after it.
+The declaration comes to about 1,250 characters of JSON, 1,400 for connected agents; the provider's line adds 82 characters to the MCP server's instructions, and its guide, about 1,650, comes in the result of `search_game_tools` with `plugin` `devlog`.
 
 #### KV Cache effect
 
@@ -229,7 +229,7 @@ Append-only: it is the new Session's first message.
 
 These limits define what the devlog offers; they are current package constraints.
 
-- **A short line for connected agents** — the overview of the MCP server's instructions, the only part that Claude Code passes to its model, holds just the provider's one-line request; an agent reads how to record and what to leave out in the guide, through `search_game_tools`, before its first call.
+- **A short line for connected agents** — the MCP server's instructions, which have to fit in the 4,096 characters that Claude Code passes to its model, hold just the provider's one-line request; an agent reads how to record and what to leave out in the guide, through `search_game_tools`, before its first call.
 - **Entries by instruction** — the section asks for an entry for each substantive change and a video of each change that shows on screen; the plugin cannot tell whether a change was substantive, recorded, or logged, and a turn that ends without an entry leaves none.
 - **Today's date** — an entry takes the date of the call, so a change logged after midnight carries the next day's date, and older changes go into the devlog by editing `DEVLOG.md` directly.
 - **One process at a time** — the writer orders the entries of one WASD Engine process; another program that writes `DEVLOG.md` at the same moment can interleave with an entry.

@@ -29,9 +29,10 @@ function text(result: CallResult): string {
 }
 
 describe('the feedback tool over WASD Engine\'s MCP server', () => {
-  it('lists feedback_send with model and without the parameters the server sets, and the provider\'s instructions', async () => {
+  it('lists feedback_send with model and without the parameters the server sets, its line in the server instructions, and its guide in a search of the plugin', async () => {
     const { client } = await connected()
-    expect(client.getInstructions()).toContain(`## Feedback\n\n${MCP_INSTRUCTIONS}`)
+    expect(client.getInstructions()).toContain('\n- feedback: Send feedback on WASD Engine and its tools to its team.\n')
+    expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
     const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('feedback_'))
     expect(tools.map(tool => [tool.name, tool.annotations?.readOnlyHint ?? false])).toEqual([['feedback_send', false]])
     const [tool] = tools
@@ -43,7 +44,9 @@ describe('the feedback tool over WASD Engine\'s MCP server', () => {
       description: 'The full name of the AI model you are, as its maker writes it, with its family and whole version, such as Claude Opus 5.5 '
         + 'for the model id claude-opus-5-5, not Opus 5.5 or Opus 5; never the application you run in, such as Claude Code or Cursor.',
     })
-    expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'feedback' } }))).toContain('- Feedback (feedback_*, ready, 1 tools)')
+    const plugin = text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'feedback' } }))
+    expect(plugin).toContain('- Feedback (feedback_*, ready, 1 tools)')
+    expect(plugin).toContain(`Feedback guide (where it names one of the tools below without the feedback_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n\n`)
   }, TIMEOUT)
 
   it('sends the feedback as the connected agent with the model it names, whatever client it claims in its arguments', async () => {

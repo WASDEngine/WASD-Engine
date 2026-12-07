@@ -78,21 +78,25 @@ function images(result: CallResult): Array<{ data: string; mimeType: string }> {
 }
 
 describe('the Godot tools over WASD Engine\'s MCP server', () => {
-  it('names the Godot release of the shipped or installed runtime, and Jolt for a new project, in the instructions', async () => {
+  it('names the Godot release of the shipped or installed runtime in the instructions, and with Jolt for a new project in the guide', async () => {
     const { client } = await connected({}, { runnerPath: '', libgodotPath: '' })
     expect(client.getInstructions()).toContain(
-      '- Godot (godot_*): Run the user\'s Godot 4.7 game in the WASD Engine window, where the user watches and plays it, and see, play, '
-      + 'and measure it yourself. Run it and look after every change: code that compiles can still look or play wrong.\n')
-    expect(client.getInstructions()).toContain(
-      `${MCP_INSTRUCTIONS}\nThe godot_* tools run Godot 4.7: write code for it, and in a new project.godot, start config/features with "4.7" `
-      + 'and set 3d/physics_engine="Jolt Physics" under [physics].')
+      '\n- godot: Run the Godot 4.7 game in WASD Engine\'s window, where the user watches and plays it, and see, play, and measure it yourself.\n')
+    // The server instructions hold no guide: an agent reads it in a search of the plugin.
+    expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
+    expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'godot' } }))).toContain(
+      `Godot guide (where it names one of the tools below without the godot_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n`
+      + 'The godot_* tools run Godot 4.7: write code for it, and in a new project.godot, start config/features with "4.7" '
+      + 'and set 3d/physics_engine="Jolt Physics" under [physics].\n\n')
   }, TIMEOUT)
 
-  it('names no Godot release in the instructions for configured runtime paths', async () => {
+  it('names no Godot release in the instructions or the guide for configured runtime paths', async () => {
     const { client } = await connected()
-    expect(client.getInstructions()).toContain('- Godot (godot_*): Run the user\'s Godot game in the WASD Engine window,')
-    expect(client.getInstructions()).toContain(MCP_INSTRUCTIONS)
-    expect(client.getInstructions()).not.toContain('The godot_* tools run Godot')
+    expect(client.getInstructions()).toContain(
+      '\n- godot: Run the Godot game in WASD Engine\'s window, where the user watches and plays it, and see, play, and measure it yourself.\n')
+    const plugin = text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'godot' } }))
+    expect(plugin).toContain(`Godot guide (where it names one of the tools below without the godot_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n\n`)
+    expect(plugin).not.toContain('The godot_* tools run Godot')
   }, TIMEOUT)
 
   it('lists every Godot tool with an absolute project parameter and the wording for connected agents', async () => {

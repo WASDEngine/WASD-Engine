@@ -9287,7 +9287,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameMcpProvider',
-    declaration: 'export interface GameMcpProvider {\n    readonly id: string;\n    readonly title: string;\n    readonly description: string;\n    readonly instructions?: string;\n    readonly spendsUsage?: boolean;\n    readonly workers?: number;\n    tools(): readonly GameMcpTool[];\n    status(signal: AbortSignal): Promise<GameMcpProviderStatus>;\n}',
+    declaration: 'export interface GameMcpProvider {\n    readonly id: string;\n    readonly title: string;\n    readonly description: string;\n    readonly instructions?: string;\n    readonly spendsUsage?: boolean;\n    tools(): readonly GameMcpTool[];\n    status(signal: AbortSignal): Promise<GameMcpProviderStatus>;\n}',
   },
   {
     name: 'GameMcpProviderStatus',

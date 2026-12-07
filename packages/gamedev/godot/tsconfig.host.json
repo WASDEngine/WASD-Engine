@@ -68,6 +68,9 @@
       "path": "../../util/brand"
     },
     {
+      "path": "../../util/lazy-require"
+    },
+    {
       "path": "../../util/values"
     },
     {

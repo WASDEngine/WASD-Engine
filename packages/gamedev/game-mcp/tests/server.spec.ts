@@ -142,10 +142,11 @@ describe('GameMcpServer', () => {
     const client = await connect(url, token)
     expect(client.getServerVersion()).toMatchObject({ name: 'wasd-engine', title: 'WASD Engine' })
     const instructions = client.getInstructions() ?? ''
-    expect(instructions.startsWith('WASD Engine is the game development app open on this computer, and this server gives you its game tools. ')).toBe(true)
-    expect(instructions).toContain('are not reasons.\n\nWhat each plugin adds:\n- Alpha (alpha_*): Echoes text.\n\nThe plugins\' guides follow under '
-      + 'their titles. Some guides name their own plugin\'s tools without its prefix: add it, as in blender_scene_info.\n\n## Alpha\n\n')
-    expect(instructions.endsWith('\n\n## Alpha\n\nCall alpha_echo to check the connection.')).toBe(true)
+    expect(instructions.startsWith('WASD Engine is the game development app open on this computer, and this server gives you its game tools, ')).toBe(true)
+    // The instructions are the overview alone and say where they end; the plugin's guide comes from a search of the plugin.
+    expect(instructions.endsWith('and reply in at most 10 lines.\n\nWhat each plugin adds, by the id that starts its tools\' names:\n'
+      + '- alpha: Echoes text.\n\nThese are the whole instructions.')).toBe(true)
+    expect(instructions).not.toContain('Call alpha_echo to check the connection.')
     expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'alpha' } })))
       .toContain('Alpha guide (where it names one of the tools below without the alpha_ prefix, add the prefix):\n\nCall alpha_echo to check the connection.')
     const { tools } = await client.listTools()
@@ -155,7 +156,10 @@ describe('GameMcpServer', () => {
     expect(text(await client.callTool({ name: 'alpha_echo', arguments: { text: 'hi' } }))).toBe('echo: hi')
     expect(text(await client.callTool({ name: 'call_game_tool', arguments: { name: 'alpha_echo', arguments: { text: 'by name' } } }))).toBe('echo: by name')
     expect(text(await client.callTool({ name: 'search_game_tools', arguments: { query: 'echo' } }))).toContain('alpha_echo (Alpha): Echo the text back.')
-    expect(text(await client.callTool({ name: 'call_game_tool', arguments: { name: 'search_game_tools', arguments: {} } }))).toContain('- alpha_show:')
+    // A search without a query or a plugin returns the instructions again, then the tools' names.
+    expect(text(await client.callTool({ name: 'call_game_tool', arguments: { name: 'search_game_tools', arguments: {} } })))
+      .toBe(`${instructions}\n\nTools, by plugin, with whether the plugin is ready:\n- alpha (ready): alpha_echo, alpha_show\n\n`
+        + 'Set plugin to read a plugin\'s guide and what each of its tools does, or search with a query to see tools\' parameters.')
     const unknown = await client.callTool({ name: 'call_game_tool', arguments: { name: 'nope' } })
     expect(unknown.isError).toBe(true)
     expect(text(unknown)).toContain('no game tool named "nope"')
@@ -174,7 +178,7 @@ describe('GameMcpServer', () => {
     ctx.effect(() => server.provide(alpha))
     loaded.resolve(undefined)
     const client = await connecting
-    expect(client.getInstructions()).toContain('\n- Alpha (alpha_*): Echoes text.')
+    expect(client.getInstructions()).toContain('\n- alpha: Echoes text.\n')
     expect((await client.listTools()).tools.map(tool => tool.name)).toContain('alpha_echo')
   }, TIMEOUT)
 
@@ -188,7 +192,7 @@ describe('GameMcpServer', () => {
     const started = performance.now()
     const first = await connect(view.url as string, token)
     expect(performance.now() - started).toBeGreaterThanOrEqual(150)
-    expect(first.getInstructions()).toContain('\n- Alpha (alpha_*): Echoes text.')
+    expect(first.getInstructions()).toContain('\n- alpha: Echoes text.\n')
     const second = await connect(view.url as string, token, 'codex-mcp-client')
     expect(text(await second.callTool({ name: 'alpha_echo', arguments: { text: 'hi' } }))).toBe('echo: hi')
     const timedOut = warn.mock.calls.filter(([message]) => typeof message === 'string' && message.includes('did not finish loading'))
@@ -203,7 +207,7 @@ describe('GameMcpServer', () => {
     ctx.effect(() => server.provide(alpha))
     const token = (await readFile(join(root, 'data', 'token'), 'utf8')).trim()
     const client = await connect(view.url as string, token)
-    expect(client.getInstructions()).toContain('\n- Alpha (alpha_*): Echoes text.')
+    expect(client.getInstructions()).toContain('\n- alpha: Echoes text.\n')
     expect(warn).toHaveBeenCalledWith('game-mcp: the plugins could not be awaited: the tree failed to load')
   }, TIMEOUT)
 
@@ -369,7 +373,7 @@ describe('GameMcpServer', () => {
       inputSchema: { required: ['name'], properties: { name: { type: 'string' }, location: { type: 'string' }, model: { type: 'string' } } },
     })
     expect(listed?.annotations?.readOnlyHint).toBeUndefined()
-    expect(client.getInstructions()).toContain('For a new game, create its project with create_game_project and make the game in the folder it returns.')
+    expect(client.getInstructions()).toContain('\n1. Plan, 5 minutes: create the project with create_game_project unless you have its folder, ')
 
     const first = await client.callTool({ name: 'create_game_project', arguments: { name: 'Space Frogs' } })
     expect(first.isError).toBeFalsy()

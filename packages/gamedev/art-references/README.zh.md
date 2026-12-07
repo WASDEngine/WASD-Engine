@@ -155,11 +155,11 @@ References guide shape, proportions, colors, mood, and motion. Describe your own
 
 #### 模型可见内容
 
-`reference_search` 带可选的 `queries` 和 `pages`，`reference_save` 带 `subject` 和 `images`。描述说明参考适用于哪些美术；每个查询取每个搜索到的页面的主图，包括 GIF 动画和视频封面；结果中的联系表以 Markdown 图像向用户展示；`reference_save` 接受以 `<id>#<number>` 指定的搜索图像、图像地址或这台电脑上图像文件的路径，把图像及其来源保存在 Godot 不纳入游戏的 `references/<subject>/` 中，并为动画制作帧表。连接的 agent 看到同样的工具、带 `project` 的 `reference_save`，以及 `## Art references` 下的提供方说明。
+`reference_search` 带可选的 `queries` 和 `pages`，`reference_save` 带 `subject` 和 `images`。描述说明参考适用于哪些美术；每个查询取每个搜索到的页面的主图，包括 GIF 动画和视频封面；结果中的联系表以 Markdown 图像向用户展示；`reference_save` 接受以 `<id>#<number>` 指定的搜索图像、图像地址或这台电脑上图像文件的路径，把图像及其来源保存在 Godot 不纳入游戏的 `references/<subject>/` 中，并为动画制作帧表。连接的 agent 看到同样的工具、带 `project` 的 `reference_save` 和服务器指令中提供方的那一行，并在搜索该插件时看到它的指南。
 
 #### Token 影响
 
-两个声明约 2,200 个字符的 JSON；提供方说明为 MCP 服务器的说明增加约 1,300 个字符。
+两个声明约 2,200 个字符的 JSON；提供方的一行为 MCP 服务器的说明增加约 75 个字符，它的指南约 1,400 个字符，出现在 `plugin` 为 `reference` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 

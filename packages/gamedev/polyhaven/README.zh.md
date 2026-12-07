@@ -65,7 +65,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 工具预期的每个失败都是一个 `PolyHavenError`，其代码说明下一步怎么做，因此工具结果会记录类名和代码：`POLYHAVEN_ASSET_NOT_FOUND`，也用于 Poly Haven 列出却没有文件的素材；`POLYHAVEN_FILES_NOT_FOUND`，表示素材缺少所指定的格式、分辨率或贴图；`POLYHAVEN_TOO_LARGE`；`POLYHAVEN_ALREADY_EXISTS`；`POLYHAVEN_DOWNLOAD_CORRUPT`；`POLYHAVEN_DISK_FAILED`，表示磁盘无法创建、读取、写入或移动某个文件夹或文件，消息中写明文件和错误代码；以及 `POLYHAVEN_REQUEST_FAILED`，其 `cause` 保留请求的 HTTP 状态码。[`src/errors.ts`](src/errors.ts) 给出每个代码的含义。违反参数 schema 无法表达的规则的参数，例如格式错误的 id、超出范围的 `limit`，或者与没有贴图的格式一起给出的 `maps`，以 `ToolArgsError`（`INVALID_ARGS`）失败；工作目录服务报告它自己的失败；被取消的调用以其取消结束。
 
-通过 WASD Engine 的 MCP 服务器连接的 agent 在提供方 `polyhaven` 下使用这些工具，不需要会话：`polyhaven_search` 与 `polyhaven_asset` 标记为只读，预览图以 JPEG 字节的形式跟在结果文本之后，`polyhaven_download` 要求 `directory` 为绝对路径。服务器指令概述中的提供方描述及其指南要求 agent 在制作或生成素材之前先到这里查找，并使用符合游戏美术风格的素材。
+通过 WASD Engine 的 MCP 服务器连接的 agent 在提供方 `polyhaven` 下使用这些工具，不需要会话：`polyhaven_search` 与 `polyhaven_asset` 标记为只读，预览图以 JPEG 字节的形式跟在结果文本之后，`polyhaven_download` 要求 `directory` 为绝对路径。服务器指令中提供方的那一行要求 agent 在制作素材之前先到这里查找；它的指南要求在制作或生成天空、贴图或模型之前先到这里查找，并下载符合游戏美术风格的素材。
 
 ### Poly Haven 的条款
 
@@ -119,11 +119,11 @@ Poly Haven 的素材采用 CC0 许可，游戏可以使用它们，包括商业�
 
 #### 模型可见内容
 
-会话的 agent 看到 `polyhaven_search`，带可选的 `query`、`type`、`category`、`limit` 与 `offset`；`polyhaven_asset`，带 `id` 与可选的 `preview`；以及 `polyhaven_download`，带 `id` 与可选的 `format`、`resolution`、`maps`、`directory` 和 `replace`。描述说明这些素材采用 CC0 许可，搜索能理解任何语言的描述，并且游戏最适合使用 1k 或 2k、gltf 模型和 jpg 贴图。连接的 agent 看到同样的工具，其中 `directory` 必须是绝对路径，以及 `## Poly Haven` 下的提供方说明。
+会话的 agent 看到 `polyhaven_search`，带可选的 `query`、`type`、`category`、`limit` 与 `offset`；`polyhaven_asset`，带 `id` 与可选的 `preview`；以及 `polyhaven_download`，带 `id` 与可选的 `format`、`resolution`、`maps`、`directory` 和 `replace`。描述说明这些素材采用 CC0 许可，搜索能理解任何语言的描述，并且游戏最适合使用 1k 或 2k、gltf 模型和 jpg 贴图。连接的 agent 看到同样的工具，其中 `directory` 必须是绝对路径，还会在服务器指令中看到提供方的那一行，并在搜索该插件时看到它的指南。
 
 #### Token 影响
 
-三个声明合计约 3,100 个字符的 JSON；提供方说明为 MCP 服务器的说明增加约 850 个字符。
+三个声明合计约 3,100 个字符的 JSON；提供方的一行为 MCP 服务器的说明增加约 100 个字符，它的指南约 850 个字符，出现在 `plugin` 为 `polyhaven` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 

@@ -70,14 +70,17 @@ function images(result: CallResult): string[] {
 }
 
 describe('the reference tools over WASD Engine\'s MCP server', () => {
-  it('lists the tools with the provider\'s instructions, and the save with its project folder', async () => {
+  it('lists the tools, the save with its project folder, the plugin\'s line in the server instructions, and its guide in a search of the plugin', async () => {
     const { client } = await connected()
-    expect(client.getInstructions()).toContain(`## Art references\n\n${MCP_INSTRUCTIONS}`)
+    expect(client.getInstructions()).toContain('\n- reference: Find reference images on the web once for each batch of art.\n')
+    expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
     const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('reference_'))
     expect(tools.map(tool => [tool.name, tool.annotations?.readOnlyHint ?? false])).toEqual([['reference_search', true], ['reference_save', false]])
     expect(tools[1]?.inputSchema.required).toEqual(['project', 'subject', 'images'])
     expect(JSON.stringify(tools[1]?.inputSchema.properties?.project)).toContain('Absolute path of the game project\'s folder')
-    expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'reference' } }))).toContain('- Art references (reference_*, ready, 2 tools)')
+    const plugin = text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'reference' } }))
+    expect(plugin).toContain('- Art references (reference_*, ready, 2 tools)')
+    expect(plugin).toContain(`Art references guide (where it names one of the tools below without the reference_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n\n`)
   }, TIMEOUT)
 
   it('finds references with the contact sheet as image bytes, and saves them into the project it names', async () => {

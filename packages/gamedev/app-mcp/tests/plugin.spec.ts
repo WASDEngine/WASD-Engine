@@ -2,7 +2,7 @@
  * The shared plugin Config fields and registerAppMcpPlugin against a real
  * Cordis context with a recording MCP manager: path checks, the server
  * options taken from the Config, the entry beside the plugin module,
- * removal on disposal, and the worker count offered to connected agents.
+ * removal on disposal, and the offer of the tools to connected agents.
  */
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
@@ -130,21 +130,27 @@ describe('registerAppMcpPlugin', () => {
     expect(registered(register)).toMatchObject({ toolCallTimeoutMs: 900_000 })
   })
 
-  it('offers the tools to connected agents with the number of workers that the server runs on this computer', async () => {
+  it('offers the tools to connected agents under the plugin\'s game MCP identity, and offers none without one', async () => {
     const { ctx } = mountManager()
     const provided: GameMcpProvider[] = []
     ctx.provide('tools', { getAll: () => [] })
     ctx.provide('gameMcp', { provide: (provider: GameMcpProvider) => { provided.push(provider); return () => {} } })
-    // Without a memory or processor share, the limit is maxWorkers on every computer.
-    const config = PaintConfig({ dataRoot: '/data/paint', maxWorkers: 3, workerMemoryBytes: 0, workerCores: 0 })
-    const gameMcp = { id: 'paint', title: 'Paint', description: 'Paint tools.', instructions: 'Use brush.', limitHelpers: true }
+    const config = PaintConfig({ dataRoot: '/data/paint' })
+    const gameMcp = { id: 'paint', title: 'Paint', description: 'Paint tools.', instructions: 'Use brush.' }
     await ctx.plugin({
       name: 'paint',
       inject: ['mcpManager'],
       apply(child: Context) { registerAppMcpPlugin(child, config, { ...PLUGIN, module: 'file:///opt/paint/lib/index.js', gameMcp }) },
     }).await()
     await expect.poll(() => provided.length).toBe(1)
-    expect(provided[0]).toMatchObject({ id: 'paint', title: 'Paint', description: 'Paint tools.', workers: 3 })
-    expect(provided[0]).not.toHaveProperty('limitHelpers')
+    expect(provided[0]).toMatchObject({ id: 'paint', title: 'Paint', description: 'Paint tools.' })
+    // The worker limit stays the server's own: the provider tells connected agents nothing about it.
+    expect(provided[0]).not.toHaveProperty('workers')
+    await ctx.plugin({
+      name: 'sketch',
+      inject: ['mcpManager'],
+      apply(child: Context) { registerAppMcpPlugin(child, config, { ...PLUGIN, serverName: 'wasd_sketch', module: 'file:///opt/sketch/lib/index.js' }) },
+    }).await()
+    expect(provided).toHaveLength(1)
   })
 })

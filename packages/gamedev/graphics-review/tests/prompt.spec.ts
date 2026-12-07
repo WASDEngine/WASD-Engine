@@ -74,9 +74,9 @@ describe('the graphics review in the agents\' instructions', () => {
     expect(sessionPrompt(false)).toBe(`# Graphics review\n\n${WHAT} ${WHEN} Pass a render, an image you generated, a texture, or a sprite sheet. ${AFTER}`)
   })
 
-  it('tells connected agents the same in the overview and the guide, with absolute paths', () => {
-    expect(MCP_DESCRIPTION).toBe('A specialized graphics expert reviewer model for graphics you make, not downloads. '
-      + 'Review each piece two to four times with new images, acting on its notes; stop early when one has nothing useful.')
+  it('asks connected agents in the server instructions for one review of each batch and of the running game, and gives them the guide with absolute paths', () => {
+    expect(MCP_DESCRIPTION).toBe('An expert review of graphics you make, not downloads: once for each batch and for the running game, '
+      + 'again only to check fixes.')
     expect(MCP_INSTRUCTIONS).toBe(`${WHAT} ${WHEN} Pass image, an absolute path of a PNG, JPEG, or WebP file: capture a game screenshot with `
       + `godot_screenshot, or a closer look with godot_view, ${SAVE} (give path instead only to save the image somewhere else); or pass a Blender `
       + `render, an image from image_generate, a texture, or a sprite sheet. ${AFTER}`)

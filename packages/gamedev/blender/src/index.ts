@@ -121,7 +121,6 @@ export function apply(ctx: Context, config: Config): void {
       title: 'Blender',
       description: BLENDER_GAME_MCP_DESCRIPTION,
       instructions: BLENDER_INSTRUCTIONS,
-      limitHelpers: true,
     },
   })
 }

@@ -124,11 +124,11 @@ These pages cover the sibling library plugin, the MCP server that offers the too
 
 #### What the model sees
 
-The Session's agent sees `ambientcg_search`, with the optional `query`, `type`, `limit`, and `offset`; `ambientcg_asset`, with `id` and the optional `preview`; and `ambientcg_download`, with `id` and the optional `resolution`, `format`, `maps`, `directory`, and `replace`. The descriptions say that the assets are CC0, that a search takes a few English keywords in their plain form, and that games do best with 1k or 2k and jpg. A connected agent sees the same tools, with `directory` required as an absolute path, and the provider's instructions under `## ambientCG`.
+The Session's agent sees `ambientcg_search`, with the optional `query`, `type`, `limit`, and `offset`; `ambientcg_asset`, with `id` and the optional `preview`; and `ambientcg_download`, with `id` and the optional `resolution`, `format`, `maps`, `directory`, and `replace`. The descriptions say that the assets are CC0, that a search takes a few English keywords in their plain form, and that games do best with 1k or 2k and jpg. A connected agent sees the same tools, with `directory` required as an absolute path, the provider's line in the server instructions, and, when it searches the plugin, its guide.
 
 #### Token effect
 
-The three declarations come to about 3,200 characters of JSON; the provider's instructions add about 1,050 characters to the MCP server's instructions, and its line in their overview about 120.
+The three declarations come to about 3,200 characters of JSON; the provider's line adds about 75 characters to the MCP server's instructions, and its guide, about 1,050, comes in the result of `search_game_tools` with `plugin` `ambientcg`.
 
 #### KV Cache effect
 

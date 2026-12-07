@@ -70,7 +70,7 @@ Video: [videos/2026-11-30-double-jump-and-coyote-time.mp4](videos/2026-11-30-dou
 
 ### 连接的 agent
 
-通过 WASD Engine 的 MCP 服务器连接的 agent（例如 Claude Code 或 Codex）在 provider `devlog`（标题为 Devlog）下使用这个工具，不需要 Session：`project` 是游戏项目文件夹的绝对路径，`media` 路径为绝对路径或相对于它的路径。provider 在服务器指令概述中的那一行是 `Log each substantive change, with a video of each visible one.`，之所以简短，是因为概述必须容纳在 Claude Code 交给模型的 4,096 个字符之内；其余内容写在它的指南中，与 Session 的段落相同，只是视频改用绝对路径。它们的录像与 Session 一样来自 `godot_record`，保存在项目的 `recordings/` 文件夹中，再由工具移进开发日志。这个 provider 不消耗 AI 用量，并且始终就绪。
+通过 WASD Engine 的 MCP 服务器连接的 agent（例如 Claude Code 或 Codex）在 provider `devlog`（标题为 Devlog）下使用这个工具，不需要 Session：`project` 是游戏项目文件夹的绝对路径，`media` 路径为绝对路径或相对于它的路径。provider 在服务器指令中的那一行是 `Log a new game once it plays and each later change, with a short video.`，之所以简短，是因为指令必须容纳在 Claude Code 交给模型的 4,096 个字符之内，它为新游戏只要求一条条目，而不是每个功能一条；其余内容写在它的指南中（`plugin` 为 `devlog` 的 `search_game_tools` 会返回该指南），与 Session 的段落相同，只是视频改用绝对路径。它们的录像与 Session 一样来自 `godot_record`，保存在项目的 `recordings/` 文件夹中，再由工具移进开发日志。这个 provider 不消耗 AI 用量，并且始终就绪。
 
 ### 制作开发日志
 
@@ -175,11 +175,11 @@ Keep the game's devlog, from which the user makes devlogs later: devlog/DEVLOG.m
 
 #### 模型可见内容
 
-`devlog_add`，带 `title` 和 `details`，以及可选的 `media`。描述说明：改动完成后，工具在项目文件夹的 `devlog/DEVLOG.md` 中按当天日期为这项重要改动添加一条条目，并把展示改动的视频和图片按条目日期放进 `devlog/videos/` 和 `devlog/images/`，由条目链接。参数要求几个词的标题、两到六行不含标题的简短细节，以及位于项目文件夹内、相对于工作目录或为绝对路径的媒体路径，并说明视频会被移动、图片会被复制。连接的 agent 看到同一个工具，但 `project` 排在最前，媒体路径为绝对路径或相对于它的路径；它们还会在服务器指令概述中看到 provider 的那一行，并在 `## Devlog` 下看到它的指南，即带有项目文件夹和绝对路径的 Session 段落。
+`devlog_add`，带 `title` 和 `details`，以及可选的 `media`。描述说明：改动完成后，工具在项目文件夹的 `devlog/DEVLOG.md` 中按当天日期为这项重要改动添加一条条目，并把展示改动的视频和图片按条目日期放进 `devlog/videos/` 和 `devlog/images/`，由条目链接。参数要求几个词的标题、两到六行不含标题的简短细节，以及位于项目文件夹内、相对于工作目录或为绝对路径的媒体路径，并说明视频会被移动、图片会被复制。连接的 agent 看到同一个工具，但 `project` 排在最前，媒体路径为绝对路径或相对于它的路径；它们还会在服务器指令中看到 provider 的那一行，并在搜索该插件时看到它的指南，即带有项目文件夹和绝对路径的 Session 段落。
 
 #### Token 影响
 
-该声明约 1,250 个字符的 JSON，面向连接的 agent 时约 1,400 个；provider 的那一行为 MCP 服务器指令的概述增加 84 个字符，它的指南在概述之后增加约 1,650 个字符。
+该声明约 1,250 个字符的 JSON，面向连接的 agent 时约 1,400 个；provider 的那一行为 MCP 服务器的指令增加 82 个字符，它的指南约 1,650 个字符，出现在 `plugin` 为 `devlog` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 
@@ -229,7 +229,7 @@ My notes: <notes>
 
 这些限制界定了开发日志能提供什么；它们是本包当前的约束。
 
-- **给连接的 agent 的只有一行**——MCP 服务器指令的概述是 Claude Code 唯一交给模型的部分，其中只有 provider 那一行请求；如何录制、哪些改动要省略，由 agent 在第一次调用之前通过 `search_game_tools` 读取指南得知。
+- **给连接的 agent 的只有一行**——MCP 服务器的指令必须容纳在 Claude Code 交给模型的 4,096 个字符之内，其中只有 provider 那一行请求；如何录制、哪些改动要省略，由 agent 在第一次调用之前通过 `search_game_tools` 读取指南得知。
 - **按说明添加条目**——段落要求为每项重要改动添加条目，并为画面上可见的每项改动录制视频；插件无法判断改动是否重要、是否录了视频或是否记了日志，结束时没有添加条目的一轮就不会留下条目。
 - **当天的日期**——条目使用调用当天的日期，因此午夜之后记录的改动会带上第二天的日期；较早的改动要直接编辑 `DEVLOG.md` 补进开发日志。
 - **一次一个进程**——写入器只为同一个 WASD Engine 进程中的条目排序；其他程序同时写入 `DEVLOG.md` 时可能与条目交错。

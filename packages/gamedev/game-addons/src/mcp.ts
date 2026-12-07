@@ -1,11 +1,12 @@
 /**
  * The `game_addons` tool for agents connected through WASD Engine's MCP server: the Session's own definition with
  * projects named by absolute path, a description that asks for the catalog's index before a game is planned, and the
- * add-on judgment in the server's instructions, whose overview says what the add-ons add. Connected agents have no WASD
- * Engine skills, so they read an add-on's guide, and the guides that go with the add-ons, such as `game-look` and
- * `game-ui`, with the `guide` action, as the instructions and the install and list results say, with the names this
- * server gives the Blender, GIMP, and SuperCollider tools. They decide when to install an add-on as the Session's agent
- * does; WASD Engine asks nobody, and their own harness applies its own approval rules.
+ * add-on judgment in the plugin's guide, which `search_game_tools` returns, while the server instructions say what the
+ * add-ons add. Connected agents have no WASD Engine skills, so they read an add-on's guide, and the guides that go with
+ * the add-ons, such as `game-look` and `game-ui`, with the `guide` action, as the plugin's guide and the install and
+ * list results say, with the names this server gives the Blender, GIMP, and SuperCollider tools. They decide when to
+ * install an add-on as the Session's agent does; WASD Engine asks nobody, and their own harness applies its own
+ * approval rules.
  * @module @deepseek-ai/dsh-game-addons/src/mcp
  */
 import { isAbsolute } from 'node:path'
@@ -32,12 +33,11 @@ export const MCP_WORDING: GameAddonToolWording = {
 }
 
 /**
- * What the add-ons add, when to read the catalog, and when to install, as the server instructions list it: an
- * installation needs the project's project.godot, which a new game project's folder does not have yet.
+ * What the add-ons add, as the server instructions list it. Those instructions say in their own words when an agent
+ * reads the catalog's index and installs what fits, so this line names only the jobs the add-ons do.
  */
-export const MCP_DESCRIPTION = 'Curated, tested add-ons that do common game jobs better than new code: '
-  + 'lighting, materials, effects, terrain, water, roads, characters, physics, AI, cameras, menus, and HUD. Before planning a game, '
-  + 'read the catalog\'s index (game_addons action search); install what fits once project.godot exists.'
+export const MCP_DESCRIPTION = 'Tested add-ons that do common game jobs better than new code, from lighting, effects, and terrain '
+  + 'to characters, AI, cameras, menus, and HUD.'
 
 /** The sentence that the tool's description adds for connected agents, which have no catalog in a system prompt. */
 const CATALOG_FIRST = 'Before you plan a game, read the catalog\'s index with action search and no query.'

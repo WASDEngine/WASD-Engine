@@ -2416,7 +2416,7 @@ export interface Config {
   /**
    * Absolute paths of the `SKILL.md` files of guides that go with the add-ons without being one's, such as the order in
    * which a 3D game's look is built with them: action guide shows each by the name in its frontmatter, and a search
-   * without words and the MCP server's instructions list each with its description.
+   * without words and the plugin's guide for agents connected through the MCP server list each with its description.
    */
   guides: string[]
   /** Time limit of one archive download, including its body. */

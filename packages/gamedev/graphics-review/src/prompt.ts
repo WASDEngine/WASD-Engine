@@ -1,9 +1,11 @@
 /**
  * What the agents read about the graphics review and what the reviewer reads: the Session's system prompt section, the
  * MCP provider's description and guide, and the reviewer's instructions with the WASD Engine tools the agent has and
- * the add-on catalog. The agents' texts call the reviewer a specialized graphics expert reviewer model, ask for two to
- * four reviews of each piece of graphics the agent makes itself and none of the assets it downloads, and never mention
- * a cost; the reviewer replies with notes and the tools and add-ons to consider, never with a rating.
+ * the add-on catalog. The section, the guide, and the tool's description call the reviewer a specialized graphics expert
+ * reviewer model and ask for two to four reviews of each piece of graphics the agent makes itself; the provider's
+ * description, which the MCP server's instructions list, asks connected agents for one review of each batch and of the
+ * running game, and another only to check fixes. All of them ask for no review of the assets the agent downloads, and
+ * none mentions a cost; the reviewer replies with notes and the tools and add-ons to consider, never with a rating.
  * @module @deepseek-ai/dsh-graphics-review/src/prompt
  */
 
@@ -61,9 +63,12 @@ export function sessionPrompt(godot: boolean): string {
   return `# Graphics review\n\n${WHAT} ${WHEN} ${capture} ${AFTER}`
 }
 
-/** What the plugin adds, as the overview of WASD Engine's MCP server instructions lists it. */
-export const MCP_DESCRIPTION = 'A specialized graphics expert reviewer model for graphics you make, not downloads. '
-  + 'Review each piece two to four times with new images, acting on its notes; stop early when one has nothing useful.'
+/**
+ * What the plugin adds, as WASD Engine's MCP server instructions list it: one review for each batch of graphics and one
+ * for the running game, since each further review of a piece costs the agent a capture, a call, and a round of changes.
+ */
+export const MCP_DESCRIPTION = 'An expert review of graphics you make, not downloads: once for each batch and for the running game, '
+  + 'again only to check fixes.'
 
 /** The plugin's guide for connected agents, which name every file by absolute path. */
 export const MCP_INSTRUCTIONS = `${WHAT} ${WHEN} Pass image, an absolute path of a PNG, JPEG, or WebP file: capture a game screenshot with `

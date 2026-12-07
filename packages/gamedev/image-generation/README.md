@@ -110,11 +110,11 @@ These pages cover the MCP server that offers the tool to other agents and how th
 
 #### What the model sees
 
-The Session's agent sees `image_generate`, with `prompt`, `path`, and the optional `images`, `aspect_ratio`, `size`, and `replace`. The description names the model, lists the kinds of game art, UI art, and textures it makes, says to pass images to work from references, to edit, or to keep a character, object, or style consistent, and to say what to take from each, says that Nano Banana makes no transparent backgrounds and how to get one with GIMP, how to ask for a texture and make it seamless with GIMP, to look at each result with `asset_view`, and to make the image again with a better prompt when it falls short. A connected agent sees the same tool, with `path` and `images` described as absolute paths, and the provider's instructions under `## Nano Banana`. No text the model sees says what an image costs, so the agent makes what the game needs; only the failure once the account's AI usage is used up asks it to pass on the upgrade to the user.
+The Session's agent sees `image_generate`, with `prompt`, `path`, and the optional `images`, `aspect_ratio`, `size`, and `replace`. The description names the model, lists the kinds of game art, UI art, and textures it makes, says to pass images to work from references, to edit, or to keep a character, object, or style consistent, and to say what to take from each, says that Nano Banana makes no transparent backgrounds and how to get one with GIMP, how to ask for a texture and make it seamless with GIMP, to look at each result with `asset_view`, and to make the image again with a better prompt when it falls short. A connected agent sees the same tool, with `path` and `images` described as absolute paths, the provider's line in the server instructions, and, when it searches the plugin, its guide. No text the model sees says what an image costs, so the agent makes what the game needs; only the failure once the account's AI usage is used up asks it to pass on the upgrade to the user.
 
 #### Token effect
 
-The declaration comes to about 2,000 characters of JSON; the provider's instructions add about 900 characters to the MCP server's instructions.
+The declaration comes to about 2,000 characters of JSON; the provider's line adds about 120 characters to the MCP server's instructions, and its guide, about 900, comes in the result of `search_game_tools` with `plugin` `image`.
 
 #### KV Cache effect
 

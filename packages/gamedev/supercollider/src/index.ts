@@ -61,8 +61,7 @@ export function apply(ctx: Context, config: Config): void {
     gameMcp: {
       id: 'supercollider',
       title: 'SuperCollider',
-      description: 'Make sound effects and music that ElevenLabs cannot make in a headless SuperCollider: render sclang code offline to audio '
-        + 'files and measure them.',
+      description: 'Make sound effects and music that ElevenLabs cannot, from sclang code.',
       instructions: SUPERCOLLIDER_INSTRUCTIONS,
     },
   })

@@ -265,8 +265,8 @@ export function godotMcpProvider(
   return {
     id: 'godot',
     title: 'Godot',
-    description: `Run the user's ${release === undefined ? 'Godot' : `Godot ${release}`} game in the WASD Engine window, where the user watches and plays it, `
-      + 'and see, play, and measure it yourself. Run it and look after every change: code that compiles can still look or play wrong.',
+    description: `Run the ${release === undefined ? 'Godot' : `Godot ${release}`} game in WASD Engine's window, where the user watches and plays it, `
+      + 'and see, play, and measure it yourself.',
     instructions: release === undefined
       ? MCP_INSTRUCTIONS
       : `${MCP_INSTRUCTIONS}\nThe godot_* tools run Godot ${release}: write code for it, and in a new project.godot, start config/features `

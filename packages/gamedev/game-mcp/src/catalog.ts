@@ -1,10 +1,10 @@
 /**
  * The server's tools: `search_game_tools`, `call_game_tool`, and `create_game_project`, then every provider's tools in
  * provider order. The catalog lists them as MCP tools, searches the providers' tools and returns a provider's guide,
- * writes the server instructions, and runs one call of a provider's tool: it prepares the call through the tool's
- * provider, runs the tool's harness definition with an execution of its own, and turns the value, or the failure, into
- * an MCP result. Connected agents see only the providers the server offers them now (`offered`); finding the owner of
- * a Session's tool call sees every provider.
+ * writes the server instructions, which are an overview without the guides, and runs one call of a provider's tool: it
+ * prepares the call through the tool's provider, runs the tool's harness definition with an execution of its own, and
+ * turns the value, or the failure, into an MCP result. Connected agents see only the providers the server offers them
+ * now (`offered`); finding the owner of a Session's tool call sees every provider.
  * @module @deepseek-ai/dsh-game-mcp/src/catalog
  */
 import { randomUUID } from 'node:crypto'
@@ -45,62 +45,58 @@ const MAX_DETAILED = 12
 const PARAMETER_CHARS = 160
 
 /**
- * Characters of a server's instructions that Claude Code passes to its model by default; it cuts the rest. The overview
- * that opens the instructions has to fit in them, while the guides after it may be cut, because agents can read each
- * one with `search_game_tools`.
+ * Characters of a server's instructions that Claude Code passes to its model by default; it cuts the rest. The
+ * instructions are the overview alone, so the whole overview has to fit in them: an agent that sees its instructions
+ * cut short goes looking for the rest.
  */
 export const OVERVIEW_LIMIT = 4096
 
 /**
- * The overview's first paragraph: why to use the tools, and that a skipped tool needs a reason. It stays within the
- * first 512 characters, which OpenAI asks servers to keep self-contained for Codex.
+ * The overview's first paragraph: what the tools are for, and that a tool that fits the work is skipped only when it
+ * cannot do the job or would make the game worse. It stays within the first 512 characters, which OpenAI asks servers
+ * to keep self-contained for Codex.
  */
-const PURPOSE = 'WASD Engine is the game development app open on this computer, and this server gives you its game tools. '
-  + 'They exist to raise the quality of the user\'s game beyond what code alone can make: real 3D models, art, sound, tested add-ons, '
-  + 'and a game you run and look at. Use them by default, and when you skip a tool or add-on that fits the work, tell the user why; '
-  + 'the reason must convince.'
+const PURPOSE = 'WASD Engine is the game development app open on this computer, and this server gives you its game tools, '
+  + 'which run here with the user\'s permissions. They raise the quality of the user\'s game beyond what code alone can make: '
+  + 'real 3D models, art, sound, tested add-ons, and a game you run and look at. Use them by default: skip one that fits the work '
+  + 'only when it cannot do what the game needs or would make it worse, never to save time, and tell the user why.'
 
 /**
- * A count of things, such as `2 Blender workers` or `1 Blender worker`.
- * @param count - how many.
- * @param noun - the singular noun.
- * @returns the count and the noun, plural unless the count is 1.
+ * The overview's paragraph on what an agent reads and sends: each of its messages re-reads everything it has read so
+ * far, so it reads the guide of a plugin only for tools it calls itself and sends the tool calls of one step in one
+ * message. The paragraph also names the tool that calls a tool by name.
  */
-function counted(count: number, noun: string): string {
-  return `${String(count)} ${noun}${count === 1 ? '' : 's'}`
-}
+const WORKING = 'Each message you send re-reads all you have read: read only what you need, and send a step\'s tool calls together. '
+  + `Read a plugin's guide, from ${SEARCH_TOOL} with plugin set to its id, before you use its tools yourself, not for work a helper agent does. `
+  + `${CALL_TOOL} calls a tool your tool list lacks.`
 
 /**
- * The overview's paragraph on a new game's project, the plugins' guides, the server's own tools, and helper agents.
- * Each helper first spends tokens on learning the project and the guides it needs, so a helper takes a batch of
- * related assets and small jobs take none; and each agent that uses a provider with `workers`, the agent that reads
- * the paragraph included, keeps one of them until it closes its session while other agents' calls wait, so the
- * paragraph names each such provider's count as the most sessions at once, one for each helper and one for the agent.
- * @param providers - the providers offered now.
- * @returns the paragraph.
+ * The overview's paragraph on how a new game is made, in three steps with the time each takes: a plan file that every
+ * helper agent reads, helper agents that all start in one message and so work at the same time, each on a batch of
+ * about 15 minutes, and one finish with the whole game running. Its last line is for an agent that another agent gave
+ * a batch, which makes that batch once and starts no helpers of its own.
  */
-function working(providers: readonly GameMcpProvider[]): string {
-  const limits = providers.flatMap(({ title, workers }) => workers === undefined
-    ? []
-    : [` Run at most ${counted(workers, `${title} session`)} at once, one per helper plus yours until you close it.`])
-  return `For a new game, create its project with ${CREATE_PROJECT_TOOL} and make the game in the folder it returns. `
-    + `Before you first use a plugin's tools, read its guide below, or from ${SEARCH_TOOL} with plugin set to its id and no query. `
-    + `${CALL_TOOL} calls a tool your tool list lacks. `
-    + 'Every tool runs on this computer with the user\'s permissions. '
-    + `Give each helper agent a batch of related assets, such as all 3D models, and do small jobs yourself.${limits.join('')}`
-}
+const STEPS = [
+  'A new game takes three steps, under an hour with helper agents:',
+  // An add-on installs only into a folder that has project.godot, which a new project's folder lacks.
+  `1. Plan, 5 minutes: create the project with ${CREATE_PROJECT_TOOL} unless you have its folder, write project.godot, install the add-ons `
+  + 'that fit from the index (game_addons action search), and write a plan file: the look, the rules all assets share, a line for each model, '
+  + 'image, and sound with its path, size, and look, and the code\'s files with the names they share.',
+  '2. Make, 25 minutes: start all helper agents in one message, so that they work at once. You may not act again until all return, '
+  + 'so helpers write the code too. A batch is 15 minutes of work: about 8 models, 4 characters, 45 images, all the sounds, '
+  + 'or 2,000 lines of code. A brief names the plan file, the batch, and its minutes. Code shows a stand-in for a planned file until it exists. '
+  + 'Without helpers, make the batches yourself, code first.',
+  '3. Finish, 20 minutes: run the game with every asset in it, play each feature the user asked for, fix what looks, plays, or sounds wrong, '
+  + 'review its graphics once, log it, and stop. Tell the user what you built, the tools and add-ons you used, and what is left.',
+  'Given a batch by another agent, make only that: read the plan and the guides of the tools you call, make each asset once, '
+  + 'check the batch in one image or list, fix what is clearly wrong, start no helpers, and reply in at most 10 lines.',
+].join('\n')
 
 /**
- * The paragraph that opens the plugins' guides in the instructions. Guides written for Sessions, such as Blender's, name
- * their own plugin's tools without its prefix.
+ * The overview's last paragraph. An agent whose harness cut the instructions short sees them end mid-sentence and reads
+ * everything else it can find; this line shows an agent that it has the instructions whole.
  */
-const GUIDES = 'The plugins\' guides follow under their titles. Some guides name their own plugin\'s tools without its prefix: add it, '
-  + 'as in blender_scene_info.'
-
-/** The overview's paragraph on what the agent tells the user about the tools and add-ons it uses and skips. */
-const SKIPPING = 'In your plan and final summary, name the tools and add-ons you use. For each one that fits the work but you skip, '
-  + 'and if you use none, tell the user why. A reason convinces only when the tool cannot do what this game needs or would make it worse; '
-  + 'building faster, convenience, matching what you made in code, and not having looked are not reasons.'
+const END = 'These are the whole instructions.'
 
 /** One tool of the catalog with the provider that offers it. */
 export interface CatalogTool {
@@ -256,8 +252,9 @@ export class GameToolCatalog {
         name: SEARCH_TOOL,
         title: 'Search game tools',
         description: `Search WASD Engine's game development tools${titles} by keyword. Lists the matching tools with their plugin, `
-          + 'description, and parameters, and whether each plugin is ready. Without a query, lists every tool; with plugin and no query, '
-          + 'also returns that plugin\'s guide, which says how to get good results from its tools.',
+          + 'description, and parameters, and whether each plugin is ready. Without a query, returns these instructions and every tool\'s name; '
+          + 'with plugin and no query, returns that plugin\'s guide, which says how to get good results from its tools, and what each of its '
+          + 'tools does.',
         inputSchema: {
           type: 'object',
           additionalProperties: false,
@@ -320,37 +317,38 @@ export class GameToolCatalog {
   }
 
   /**
-   * Write the overview that opens the server instructions: that the tools exist to raise the game's quality, where the
-   * guides are, how to split the work among helper agents, what to tell the user about skipped tools, and then what each
-   * provider adds, in its description. It holds everything an agent must know, because harnesses may cut the
-   * instructions after {@link OVERVIEW_LIMIT} characters; an overview longer than that loses the end of the plugin list
-   * first, and `search_game_tools` lists every plugin.
+   * Write the overview, which is the whole of the server instructions: what the tools are for and when one may be
+   * skipped, what an agent reads and sends, the three steps of a new game with the helper agents' batches, what each
+   * offered provider adds, in its description under its id, and a last line that says the instructions end there. It
+   * has to fit in {@link OVERVIEW_LIMIT} characters, since a harness may cut the instructions after them.
    * @returns the overview.
    */
   overview(): string {
     const providers = this.offeredProviders()
     const plugins = providers.length === 0
       ? 'No plugin offers tools right now.'
-      : `What each plugin adds:\n${providers.map(provider => `- ${provider.title} (${provider.id}_*): ${provider.description}`).join('\n')}`
-    return [PURPOSE, working(providers), SKIPPING, plugins].join('\n\n')
+      : `What each plugin adds, by the id that starts its tools' names:\n${providers.map(provider => `- ${provider.id}: ${provider.description}`).join('\n')}`
+    return [PURPOSE, WORKING, STEPS, plugins, END].join('\n\n')
   }
 
   /**
-   * Write the server instructions: the overview, then, when a provider has a guide, a paragraph that asks to add the
-   * prefix where a guide leaves it out, and each provider's guide under its title.
+   * Write the server instructions: the overview alone. They hold no provider's guide, which an agent reads with
+   * `search_game_tools` and `plugin`.
    * @returns the instructions.
    */
   instructions(): string {
-    const guides = this.offeredProviders().flatMap(provider => provider.instructions === undefined ? [] : [`## ${provider.title}\n\n${provider.instructions}`])
-    return [this.overview(), ...guides.length === 0 ? [] : [GUIDES, ...guides]].join('\n\n')
+    return this.overview()
   }
 
   /**
    * Search the tools.
-   * @param query - words to look for; empty lists every tool.
-   * @param plugin - provider id that limits the search; with an empty query, the result also holds the provider's guide.
+   * @param query - words to look for; empty lists the tools without their parameters.
+   * @param plugin - provider id that limits the search; with an empty query, the result holds the provider's guide and
+   *   what each of its tools does.
    * @param signal - cancellation of the readiness reports.
-   * @returns the plugins' readiness, the guide of the one plugin searched without words, and the matching tools as text.
+   * @returns as text: without words or plugin, the overview, then every plugin's readiness and tool names; for one
+   *   plugin without words, its readiness and description, its guide, and the first sentence of each of its tools; for
+   *   words, the plugins' readiness and descriptions and the matching tools with their parameters.
    */
   async search(query: string, plugin: string | undefined, signal: AbortSignal): Promise<string> {
     const all = this.offeredProviders()
@@ -365,26 +363,37 @@ export class GameToolCatalog {
         return { state: 'unavailable' as const, message: failureText(error) }
       }
     }))
+    const words = query.toLowerCase().split(/[^a-z0-9]+/u).filter(word => word !== '')
+    if (words.length === 0 && plugin === undefined) {
+      // An agent whose client shows no server instructions reads them here, and the tools' names cost far less than
+      // their first sentences, which a search of one plugin returns.
+      const named = providers.map((provider, index) => {
+        const status = statuses[index] as GameMcpProviderStatus
+        const names = tools.filter(entry => entry.provider === provider).map(entry => entry.tool.name)
+        const state = status.message === undefined ? status.state : `${status.state}: ${status.message}`
+        return `- ${provider.id} (${state}): ${names.length === 0 ? 'none right now' : names.join(', ')}`
+      })
+      return boundText([
+        this.overview(),
+        `Tools, by plugin, with whether the plugin is ready:\n${named.join('\n')}`,
+        'Set plugin to read a plugin\'s guide and what each of its tools does, or search with a query to see tools\' parameters.',
+      ].join('\n\n'))
+    }
     const plugins = providers.map((provider, index) => {
       const status = statuses[index] as GameMcpProviderStatus
       const count = tools.filter(entry => entry.provider === provider).length
       return `- ${provider.title} (${provider.id}_*, ${status.state}, ${count} tools): ${provider.description}${status.message === undefined ? '' : ` ${status.message}`}`
     })
-    const words = query.toLowerCase().split(/[^a-z0-9]+/u).filter(word => word !== '')
     const header = `Plugins:\n${plugins.join('\n')}`
     if (words.length === 0) {
       const lines = tools.map(({ tool }) => `- ${tool.name}: ${firstSentence(descriptionOf(tool))}`)
-      // Agents whose client cut the server instructions short read a plugin's guide here.
-      const guides = plugin === undefined
-        ? []
-        : providers.flatMap(provider => provider.instructions === undefined ? [] : [guideText(provider, provider.instructions)])
+      // The server instructions hold no guide: an agent reads a plugin's guide here.
+      const guides = providers.flatMap(provider => provider.instructions === undefined ? [] : [guideText(provider, provider.instructions)])
       return boundText([
         header,
         ...guides,
         lines.length === 0 ? 'Tools: none right now.' : `Tools:\n${lines.join('\n')}`,
-        plugin === undefined
-          ? 'Search with a query to see a tool\'s parameters, or set plugin to read that plugin\'s guide.'
-          : 'Search with a query to see a tool\'s parameters.',
+        'Search with a query to see a tool\'s parameters.',
       ].join('\n\n'))
     }
     const scored = tools.map((entry, index) => ({ entry, index, score: score(entry, words) }))
@@ -526,10 +535,10 @@ function score({ provider, tool }: CatalogTool, words: readonly string[]): numbe
 }
 
 /**
- * A provider's guide as a search returns it, outside the server instructions whose overview says to add a missing
- * plugin prefix. Guides written for Sessions, such as Blender's, name the plugin's own tools without the prefix, and
- * many guides name other plugins' tools by their full names, so the heading asks for the prefix only on the plugin's
- * own tools, which the search result lists after the guide.
+ * A provider's guide as a search of its plugin returns it, the only place an agent reads it. Guides written for
+ * Sessions, such as Blender's, name the plugin's own tools without the prefix, and many guides name other plugins'
+ * tools by their full names, so the heading asks for the prefix only on the plugin's own tools, which the search
+ * result lists after the guide.
  * @param provider - the provider.
  * @param guide - its instructions.
  * @returns the guide under a heading that says so.

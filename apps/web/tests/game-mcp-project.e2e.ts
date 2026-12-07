@@ -1,12 +1,12 @@
 /**
  * A connected agent creates a game project through WASD Engine's MCP server in the shipped Web composition: the
- * overview of the server instructions, with every shipped plugin, fits in the 4,096 characters that Claude Code keeps,
- * counts the agent's own Blender session in the Blender limit, and puts a fitting download before Nano Banana and
- * ElevenLabs, a plugin's guide comes from `search_game_tools`, the bundled game-look skill and an add-on's guide with
- * the files it links come from `game_addons`, and `create_game_project` makes the folder in WASD Engine's folder for
- * game projects with a Git repository and its one commit, as the Create game project dialog does, and registers it with
- * no Session, its result ends with the new game guidance of WASD Engine's game tools overlay, the window's sidebar lists
- * it as a game project, and the project's credits hold the model the agent named.
+ * server instructions, which are the overview with every shipped plugin, fit in the 4,096 characters that Claude Code
+ * keeps, limit no application's sessions, so that helper agents all start at once, and put a fitting download before
+ * Nano Banana and ElevenLabs, a plugin's guide comes from `search_game_tools`, the bundled game-look skill and an
+ * add-on's guide with the files it links come from `game_addons`, and `create_game_project` makes the folder in WASD
+ * Engine's folder for game projects with a Git repository and its one commit, as the Create game project dialog does,
+ * and registers it with no Session, its result ends with the new game guidance of WASD Engine's game tools overlay, the
+ * window's sidebar lists it as a game project, and the project's credits hold the model the agent named.
  */
 import { execFileSync } from 'node:child_process'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -58,28 +58,30 @@ it('creates a game project for a connected agent, which the window lists as a ga
   await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }))
 
   // Claude Code passes its model the first 4,096 characters of the instructions: the overview, with every shipped
-  // plugin, fits in them, and the plugins' guides, which follow it after the cut, are one search away.
-  const instructions = client.getInstructions() ?? ''
-  const overview = instructions.slice(0, instructions.indexOf('\n\nThe plugins\' guides follow under their titles.'))
+  // plugin, is the whole of them and fits, so nothing is cut, and the plugins' guides are one search away.
+  const overview = client.getInstructions() ?? ''
   expect(overview.length).toBeGreaterThan(0)
   expect(overview.length).toBeLessThanOrEqual(4096)
-  for (const plugin of ['Godot (godot_*)', 'Blender (blender_*)', 'Game add-ons (game_*)', 'Graphics review (graphics_*)', 'GIMP (gimp_*)', 'SuperCollider (supercollider_*)']) {
+  for (const plugin of ['godot', 'blender', 'game', 'graphics', 'gimp', 'supercollider']) {
     expect(overview).toContain(`\n- ${plugin}: `)
   }
-  expect(overview).toContain('read the catalog\'s index (game_addons action search)')
-  // The Blender limit counts the agent's own Blender session beside its helpers' until it closes it.
-  expect(overview).toMatch(/ Run at most \d+ Blender sessions? at once, one per helper plus yours until you close it\.\n\n/u)
+  // An add-on installs only into a folder that has project.godot, so the plan writes it first.
+  expect(overview).toContain('write project.godot, install the add-ons that fit from the index (game_addons action search)')
+  // The overview limits no application's sessions, so an agent starts all its helper agents in one message.
+  expect(overview).not.toMatch(/sessions? at once/u)
+  expect(overview).toContain('\n2. Make, 25 minutes: start all helper agents in one message, so that they work at once. ')
   // Each asset comes from a fitting download first, then from Nano Banana and ElevenLabs.
   for (const preference of [
-    'and 3D models and download them into the game. Look here before you make or generate an asset, and use what suits the game\'s art style.\n',
-    'and HDRI skies and download their maps into the game.\n',
-    'with Google\'s Nano Banana 2.1. Prefer it to drawing 2D art yourself.\n',
+    'and 3D models to download. Look here before you make an asset.\n',
+    'and HDRI skies to download.\n',
+    'many images in one call. Prefer it to drawing 2D art yourself.\n',
     'clone the user\'s own voices. Prefer it to SuperCollider.\n',
   ]) {
     expect(overview).toContain(preference)
   }
-  // What to do and what to tell the user come before the plugin list, whose end a harness that cuts the instructions takes first.
-  expect(overview).toContain('building faster, convenience, matching what you made in code, and not having looked are not reasons.\n\nWhat each plugin adds:\n')
+  // What to do comes before the plugin list, and the last line tells an agent that it has the instructions whole.
+  expect(overview).toContain('start no helpers, and reply in at most 10 lines.\n\nWhat each plugin adds, by the id that starts its tools\' names:\n')
+  expect(overview.endsWith('\n\nThese are the whole instructions.')).toBe(true)
   const guide = await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'blender' } })
   expect((guide.content as { type: string; text?: string }[])[0]?.text)
     .toContain('Blender guide (where it names one of the tools below without the blender_ prefix, add the prefix):\n\nBlender runs headless')
@@ -108,7 +110,7 @@ it('creates a game project for a connected agent, which the window lists as a ga
   const path = join(scaffold.workspaceCwd, 'Documents', 'WASD Engine', NAME)
   expect(text).toBe(`Created the game project "${NAME}" in ${path}, which WASD Engine lists among the user's game projects. `
     + 'The folder holds a Git repository with one empty commit and no game files yet. '
-    + 'Before you write code, plan the game around the plugins that search_game_tools lists, and read the guide of each one you will use. '
+    + 'Before you write code, plan the game around the plugins that the server instructions list. '
     + 'Make the game in this folder, and write its project.godot before you install add-ons into it. '
     + 'Where a game tool takes project, pass this folder\'s absolute path; the blender_*, gimp_*, and supercollider_* tools take project '
     + `only together with session.\n\n${guidance}`)

@@ -143,7 +143,7 @@ Godot 游戏可以通过两种方式之一上线，两种方式中玩家都需�
 
 游戏首次可玩时，以及之后每次较大改动后，会话的智能体都会在回答下方提议发布：[`share` 段落](#model-experience)要求它在回答末尾写一句邀请用户分享游戏并链接“探索”页面的话，再写一个 `share_game` 类型的 `action-card` 代码块，由 [`@deepseek-ai/dsh-action-cards`](../../interaction/action-cards/README.zh.md) 接纳，并由 [`@deepseek-ai/dsh-client-ui-action-cards`](../../client/ui-action-cards/README.zh.md) 显示在回答下方。卡片显示智能体写的标题和简介，以及“暂不需要”“私密链接”和“分享到探索页”。选择分享后，卡片向会话的智能体发送“导出 / 分享”对话框为项目的游戏以该可见性发送的同一条提示词，不带发布说明（由智能体自行撰写），也不含网页版构建；随后卡片通过该类型的 `share` 动作记录这次选择，只记录一次，并显示用户请求了什么。提示词未能发送时，卡片保留选项并显示原因；“暂不需要”记录卡片的忽略，并指向“导出 / 分享”。下一次请求的卡片状态会告诉智能体用户的选择、发布要等用户的那条消息（仍在工作的会话要等当前轮次结束后才会收到它），并要求它在游戏有较大改动之前不再提供分享卡片。卡片正文与“导出 / 分享”按钮同时存在；没有正文时，卡片只提供“暂不需要”。
 
-通过 WASD Engine 的 MCP 服务器连接的智能体不会看到卡片，而是得到同样的建议：`wasd` 提供者的描述（服务器概览会列出）和它的指南要求它们在游戏首次可玩及较大改动之后，把发布（私密链接或公开在探索页上）作为下一步建议，并且只在用户要求时才发布。
+通过 WASD Engine 的 MCP 服务器连接的智能体不会看到卡片，而是得到同样的建议：`wasd` 提供者的描述（服务器的说明会列出）要求它们在游戏首次可玩及较大改动之后建议发布（私密链接或公开在探索页上），它的指南则要求把发布作为下一步建议，并且只在用户要求时才发布。
 
 <a id="play-page"></a>
 ### “游玩”页面与游戏库
@@ -279,11 +279,11 @@ Remote 的 `browserRequests` 流每次都给出尚未被接手的完整命令列
 
 #### 模型可见内容
 
-会话的智能体看到 `wasd_export_web`（可选参数 `project`、`check` 和 `zip`）、`wasd_export_desktop`（可选参数 `project` 和 `platforms`，其描述说明两个构建都以全屏打开，除非 `project.godot` 设置了 `display/window/size/mode`，或让窗口无边框、透明或置顶，以及应在窗口中打开的游戏在 `[display]` 下设置 `window/size/mode=0`）、`wasd_export_mobile`（可选参数 `project`、`platforms` 和 `apple_team_id`，其描述说明每个平台构建什么、Android 需要 JDK 与 Android SDK，以及同一个密钥为每个 Android 构建签名）、`wasd_record_preview`（可选参数 `project`、`seconds`、`events`（其描述说明这些对象遵循 `godot_input` 的事件格式，由 Godot 插件校验）、`coordinate_space` 和 `still_at`）以及 `wasd_release_game`（可选参数 `project`、`notes`、`title`、`description`、`preview_image`、`preview_gif`、`new_game`、`visibility`、`web` 和 `check`，其描述说明每次发布都会构建 Windows 版和 macOS 版、玩家用 WASD Engine 应用安装它们，`web` 为 `true` 时还会发布一个游戏页面作为第二选择在浏览器中运行的网页版构建、留给要求在浏览器中游玩的用户，该构建的 Web 检查打开什么、报告什么、拒绝什么，以及 `check` 为 `false` 留给要求按原样发布构建的用户）。录制工具的描述要求模型先让游戏进入实际玩法，并在静态图没有很好地展示游戏时重新录制；发布工具的描述说明公开游戏会列在探索页上而私密游戏不会，并要求模型先录制预览，只在用户要求时才发布（因为每次通过检查的调用都会发布一个版本），并按原样发布游戏、在同一轮中不修改它，还说明游戏页面会列出它的模型、为项目工作过的游戏工具以及项目的插件，并说明导出之前，多人游戏的 `res://wasd_multiplayer.cfg` 会写入其游戏和网站，未改动的较旧 WASD Multiplayer 插件会换成本包附带的版本。`description` 参数要求用两到四句话说明这是一款什么游戏、游戏目标以及玩法，在第一次发布时、在结果说明游戏还没有描述时，以及在游戏变成另一种游戏时传入。连接的智能体看到同样的工具，参数为绝对路径，发布还有 `model` 参数，要求按模型厂商的写法填写该智能体所用模型的完整名称，例如 Claude Opus 5.5，不能是 Opus 5 这样的简称，也不能是智能体所在的应用；它还会在 `## WASD Engine` 下看到提供者的说明，其中要求每次发布都传入 `model`、在游戏第一次发布时传入 `description`、按原样发布游戏，并在检查使发布停止时告诉用户检查发现了什么，只在用户要求时才修改游戏。
+会话的智能体看到 `wasd_export_web`（可选参数 `project`、`check` 和 `zip`）、`wasd_export_desktop`（可选参数 `project` 和 `platforms`，其描述说明两个构建都以全屏打开，除非 `project.godot` 设置了 `display/window/size/mode`，或让窗口无边框、透明或置顶，以及应在窗口中打开的游戏在 `[display]` 下设置 `window/size/mode=0`）、`wasd_export_mobile`（可选参数 `project`、`platforms` 和 `apple_team_id`，其描述说明每个平台构建什么、Android 需要 JDK 与 Android SDK，以及同一个密钥为每个 Android 构建签名）、`wasd_record_preview`（可选参数 `project`、`seconds`、`events`（其描述说明这些对象遵循 `godot_input` 的事件格式，由 Godot 插件校验）、`coordinate_space` 和 `still_at`）以及 `wasd_release_game`（可选参数 `project`、`notes`、`title`、`description`、`preview_image`、`preview_gif`、`new_game`、`visibility`、`web` 和 `check`，其描述说明每次发布都会构建 Windows 版和 macOS 版、玩家用 WASD Engine 应用安装它们，`web` 为 `true` 时还会发布一个游戏页面作为第二选择在浏览器中运行的网页版构建、留给要求在浏览器中游玩的用户，该构建的 Web 检查打开什么、报告什么、拒绝什么，以及 `check` 为 `false` 留给要求按原样发布构建的用户）。录制工具的描述要求模型先让游戏进入实际玩法，并在静态图没有很好地展示游戏时重新录制；发布工具的描述说明公开游戏会列在探索页上而私密游戏不会，并要求模型先录制预览，只在用户要求时才发布（因为每次通过检查的调用都会发布一个版本），并按原样发布游戏、在同一轮中不修改它，还说明游戏页面会列出它的模型、为项目工作过的游戏工具以及项目的插件，并说明导出之前，多人游戏的 `res://wasd_multiplayer.cfg` 会写入其游戏和网站，未改动的较旧 WASD Multiplayer 插件会换成本包附带的版本。`description` 参数要求用两到四句话说明这是一款什么游戏、游戏目标以及玩法，在第一次发布时、在结果说明游戏还没有描述时，以及在游戏变成另一种游戏时传入。连接的智能体看到同样的工具，参数为绝对路径，发布还有 `model` 参数，要求按模型厂商的写法填写该智能体所用模型的完整名称，例如 Claude Opus 5.5，不能是 Opus 5 这样的简称，也不能是智能体所在的应用；它还会在服务器指令中看到提供者的那一行，并在搜索该插件时看到它的指南，其中要求每次发布都传入 `model`、在游戏第一次发布时传入 `description`、按原样发布游戏，并在检查使发布停止时告诉用户检查发现了什么，只在用户要求时才修改游戏。
 
 #### Token 影响
 
-五个声明合计约 11,500 个字符的 JSON，其中 5,400 个字符属于发布工具，1,700 个字符属于录制工具；连接的智能体的发布工具为 `model` 多出约 520 个字符，提供者的说明为 MCP 服务器的说明增加约 1,900 个字符，服务器概览列出的提供者描述约 190 个字符。
+五个声明合计约 11,500 个字符的 JSON，其中 5,400 个字符属于发布工具，1,700 个字符属于录制工具；连接的智能体的发布工具为 `model` 多出约 520 个字符，提供者的指南约 1,900 个字符，出现在 `plugin` 为 `wasd` 的 `search_game_tools` 结果中；它在 MCP 服务器说明中的一行约 190 个字符，有多人联机工具时约 215 个字符。
 
 #### KV Cache 影响
 
@@ -367,7 +367,7 @@ When the user wants multiplayer:
 
 #### Token 影响
 
-十一个声明合计约 9,300 个字符的 JSON，该段落约 1,950 个字符；提供者的多人联机说明为 MCP 服务器的说明增加约 1,050 个字符。
+十一个声明合计约 9,300 个字符的 JSON，该段落约 1,950 个字符；提供者的多人联机说明为它的指南增加约 1,250 个字符，`plugin` 为 `wasd` 的 `search_game_tools` 会返回该指南。
 
 #### KV Cache 影响
 

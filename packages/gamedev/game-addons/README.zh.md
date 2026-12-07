@@ -46,7 +46,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | `catalogDir` | 必填 | 目录文件夹的绝对路径：每个扩展一个文件夹，内含 `addon.json` 与 `SKILL.md` |
 | `dataRoot` | 必填 | 插件数据文件夹的绝对路径：下载的压缩包保存在 `archives/<sha256>.zip`，Blender 扩展的资源包解压到 `blender-assets/<id>/` |
 | `blenderStore` | 必填 | Blender 扩展存储目录的绝对路径，`blender` 行的 `addonStore` 也指向它 |
-| `guides` | `[]` | 与扩展配套、但不属于任何一个扩展的指南的 `SKILL.md` 文件绝对路径，例如 gamedev 预设内置的 `game-look` 与 `game-ui` 技能：`action: guide` 按其 frontmatter 中的名称显示每份指南，不带查询词的搜索和 MCP 服务器的说明会列出每份指南及其描述 |
+| `guides` | `[]` | 与扩展配套、但不属于任何一个扩展的指南的 `SKILL.md` 文件绝对路径，例如 gamedev 预设内置的 `game-look` 与 `game-ui` 技能：`action: guide` 按其 frontmatter 中的名称显示每份指南，不带查询词的搜索和给连接的智能体的指南会列出每份指南及其描述 |
 | `downloadTimeoutMs` | `600000` | 一次压缩包下载（含响应体）的时间上限 |
 | `resultChars` | `8192` | `game_addons` 的结果保持完整时最多的 Unicode 码位数：指南只在此范围内附上它链接的 `references/` 文件，只带筛选条件的搜索也只在此范围内完整描述匹配项。应与 profile 中工具结果修剪器的 `thresholdChars` 保持一致，会话上下文占满时，修剪器会修剪更长的结果；gamedev 预设的值为 8,192 |
 | `allowed` | `{}` | 按 id 记录智能体能否使用每个目录扩展；没有条目的扩展为开启。这是一个 volatile 字段：“扩展”对话框会在应用运行时写入它，profile 补丁也可以设置它，例如 `allowed: { gut: false }` |
@@ -88,7 +88,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 由智能体判断何时值得安装某个扩展。插件在系统提示词中 Godot 游戏部分的位置添加 `game-addons` 部分。它告诉智能体：当手头的工作需要某个扩展的功能，而只用 Godot 或 Blender 会耗时更长或效果更差时，在该扩展有帮助的游戏阶段直接安装它，无需先征求用户同意；当引擎自带的节点和工具或一小段脚本就能完成时则不用它，也绝不因为以后可能用到而预先安装；安装之后，在使用扩展前先加载其指南，并告诉用户它添加了什么、为什么添加，以及许可证和许可证要求的署名。随后是目录索引：每个类别一个标题，其下用户未关闭的每个扩展占一行，包含其 id、Blender 扩展的 `(Blender)` 标记以及它的提示。该部分要求智能体在自己动手实现某个已列出扩展的功能之前，先用 id、类别或查询词搜索，读到该扩展何时有帮助、何时不必使用，以及它的大小、许可证和冲突。该部分在每个模型步骤读取开关，所有扩展都关闭时会被省略。
 
-在任何审批策略下，`install` 和 `remove` 都不询问任何人，这与其他游戏工具相同，会话的权限模式也不限制它们。用户在“扩展”对话框中的点击会以同样的方式更改项目。连接的智能体会在 MCP 服务器的说明中读到相同的判断规则，但说明不列出任何扩展：说明的概述、指南和该工具的描述都会要求它们在规划游戏之前用 `action: search` 读目录索引，并由其自身的运行框架决定是否询问其用户。
+在任何审批策略下，`install` 和 `remove` 都不询问任何人，这与其他游戏工具相同，会话的权限模式也不限制它们。用户在“扩展”对话框中的点击会以同样的方式更改项目。连接的智能体会在该提供者的指南中读到相同的判断规则（`plugin` 为 `game` 的 `search_game_tools` 会返回该指南），但指南不列出任何扩展：MCP 服务器的说明、指南和该工具的描述都会要求它们在规划游戏之前用 `action: search` 读目录索引，并由其自身的运行框架决定是否询问其用户。
 
 ### 以技能形式提供的指南
 
@@ -161,7 +161,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 #### 模型看到的内容
 
-会话的智能体会在 Godot 游戏部分之前看到 `game-addons` 部分：先是下面的部分文本，然后是目录索引：每个收录了扩展的类别一个标题，其下用户未关闭的每个扩展占一行，Godot 扩展在前，格式同下面的索引行；标题列出该类别随附条目所涵盖的内容，末尾的括号中是该类别的搜索值。连接的智能体会在 MCP 服务器说明的 `## Game add-ons` 之下读到相同的判断规则，但没有索引：指南让它用不带查询的 `action: search` 读同一份索引，用扩展的 id、类别或查询词搜索以了解细节，并以绝对路径的 `project`、`guide` 动作和 Blender 的 `wasd_addons.enable` 调用代替指南技能。指南的末尾列出 `guides` 中的指南及其描述，并要求在开展每份指南所针对的工作之前用 `action: guide` 读它：在 Web 与 Desktop profile 中，这就是随附的 `game-look` 技能，即构建 3D 游戏观感的顺序以及每一步所用的扩展，以及随附的 `game-ui` 技能，即一款完成的游戏应有的各个界面与 HUD，以及构建它们的 `wasd-ui` 调用；会话的智能体把它们当作技能读取，而没有技能的连接智能体通过该动作读取，其中提到的、已被用户关闭的扩展会被标出。因此连接的智能体只从这次搜索读一次索引。Claude Code 的模型只能通过 `search_game_tools` 读到这份指南；在它之前，说明的概述会列出该 provider 的描述：精选扩展能比新写的代码更好地完成常见的游戏工作，并附有示例，还要求在规划游戏之前用 `game_addons` 的 `action: search` 读目录索引，并在 `project.godot` 存在之后安装合适的扩展：安装需要它，而新游戏项目的文件夹里还没有它。
+会话的智能体会在 Godot 游戏部分之前看到 `game-addons` 部分：先是下面的部分文本，然后是目录索引：每个收录了扩展的类别一个标题，其下用户未关闭的每个扩展占一行，Godot 扩展在前，格式同下面的索引行；标题列出该类别随附条目所涵盖的内容，末尾的括号中是该类别的搜索值。连接的智能体会在该提供者的指南中读到相同的判断规则（`plugin` 为 `game` 的 `search_game_tools` 会返回该指南），但没有索引：指南让它用不带查询的 `action: search` 读同一份索引，用扩展的 id、类别或查询词搜索以了解细节，并以绝对路径的 `project`、`guide` 动作和 Blender 的 `wasd_addons.enable` 调用代替指南技能。指南的末尾列出 `guides` 中的指南及其描述，并要求在开展每份指南所针对的工作之前用 `action: guide` 读它：在 Web 与 Desktop profile 中，这就是随附的 `game-look` 技能，即构建 3D 游戏观感的顺序以及每一步所用的扩展，以及随附的 `game-ui` 技能，即一款完成的游戏应有的各个界面与 HUD，以及构建它们的 `wasd-ui` 调用；会话的智能体把它们当作技能读取，而没有技能的连接智能体通过该动作读取，其中提到的、已被用户关闭的扩展会被标出。因此连接的智能体只从这次搜索读一次索引。MCP 服务器的说明会列出该 provider 的描述：经过测试的扩展能比新写的代码更好地完成常见的游戏工作，并附有示例；说明中规划新游戏的那一步会从目录索引（`game_addons` 的 `action: search`）安装合适的扩展。安装需要 `project.godot`，而新游戏项目的文件夹里还没有它，`create_game_project` 的结果会请智能体先写好它。
 
 ##### 部分文本
 
@@ -200,7 +200,7 @@ Game systems: AI, state, dialogue, inventories (gameplay)
 
 #### Token 影响
 
-该声明约为 3,000 个字符的 JSON。提供者说明会为 MCP 服务器的说明增加约 2,400 个字符，其中包括随附 `game-look` 与 `game-ui` 指南的两行；它们不列出任何扩展，因为连接的智能体用 `action: search` 读索引，也不包含任何指南的正文，正文由 `action: guide` 返回。
+该声明约为 3,000 个字符的 JSON。提供者的一行为 MCP 服务器的说明增加约 150 个字符，它的指南约 2,450 个字符（包括随附 `game-look` 与 `game-ui` 指南的两行），出现在 `plugin` 为 `game` 的 `search_game_tools` 结果中；指南不列出任何扩展，因为连接的智能体用 `action: search` 读索引，也不包含任何指南的正文，正文由 `action: guide` 返回。
 
 #### KV Cache 影响
 

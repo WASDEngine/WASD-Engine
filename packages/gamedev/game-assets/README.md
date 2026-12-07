@@ -122,11 +122,11 @@ These pages cover the viewer that draws the pictures, the MCP server, and the ev
 
 #### What the model sees
 
-The Session's agent sees `asset_search`, with the optional `query`, `kind`, `folder`, `limit`, and `offset`, and `asset_view`, with `path` and the optional `views`, `shading`, `skeleton`, `animation`, `frames`, `time`, `grid`, `fps`, `region`, `size`, `show`, and `details`. The descriptions list the formats, say how each view looks, and say that the details give what is needed to edit the asset. A connected agent sees the same tools, with `project` required, and the provider's instructions under `## Assets`.
+The Session's agent sees `asset_search`, with the optional `query`, `kind`, `folder`, `limit`, and `offset`, and `asset_view`, with `path` and the optional `views`, `shading`, `skeleton`, `animation`, `frames`, `time`, `grid`, `fps`, `region`, `size`, `show`, and `details`. The descriptions list the formats, say how each view looks, and say that the details give what is needed to edit the asset. A connected agent sees the same tools, with `project` required, the provider's line in the server instructions, and, when it searches the plugin, its guide.
 
 #### Token effect
 
-The two declarations come to about 4,800 characters of JSON, and about 5,100 with the `project` parameter that connected agents see; the provider's instructions add about 800 characters to the MCP server's instructions.
+The two declarations come to about 4,800 characters of JSON, and about 5,100 with the `project` parameter that connected agents see; the provider's line adds about 60 characters to the MCP server's instructions, and its guide, about 800, comes in the result of `search_game_tools` with `plugin` `asset`.
 
 #### KV Cache effect
 

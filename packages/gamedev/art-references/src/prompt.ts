@@ -1,7 +1,8 @@
 /**
- * The `art-references` system prompt section and the MCP server's instructions: the agent gathers references before it
- * makes any art, asks the user which direction they want when the references disagree, saves the references it uses,
- * and works from them. The section names a tool only while the Session has it.
+ * The `art-references` system prompt section and the plugin's guide for agents connected through WASD Engine's MCP
+ * server: the agent gathers references before it makes any art, asks the user which direction they want when the
+ * references disagree, saves the references it uses, and works from them. The section names a tool only while the
+ * Session has it.
  * @module @deepseek-ai/dsh-art-references/src/prompt
  */
 
@@ -44,7 +45,7 @@ Art made from good references comes out much better. Before you make any art ass
 References guide shape, proportions, colors, mood, and motion. Describe your own design and never copy a reference: do not reproduce someone else's character, logo, or artwork, and never put a reference image into the game.`
 }
 
-/** How connected agents use the reference tools, which the MCP server adds to its instructions under the provider's title. */
+/** How connected agents use the reference tools: the plugin's guide, which `search_game_tools` returns. */
 export const MCP_INSTRUCTIONS = 'The reference tools find reference images on the web for art you are about to make and save the ones you use into the user\'s game project. '
   + 'reference_search runs a web search for each query and takes the main image of every page found, including GIF animations and video posters, or every image of pages you name, and returns them numbered on one contact sheet image with each image\'s title and site. '
   + 'reference_save saves a searched image by the search\'s id and its number, such as 1a2b3c4d#3, other images by address, or image files on this computer by absolute path, into <project>/references/<subject>/, where project is the game project\'s folder as an absolute path, with their sources in SOURCES.md and a sheet of each animation\'s frames with their timing; Godot leaves references/ out of the game. '

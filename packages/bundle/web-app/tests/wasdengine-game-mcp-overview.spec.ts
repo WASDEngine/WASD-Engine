@@ -1,10 +1,10 @@
 /**
- * WASDEngine fork drift spec for the overview that opens the instructions of WASD Engine's MCP server: every plugin that
+ * WASDEngine fork drift spec for the overview that is the instructions of WASD Engine's MCP server: every plugin that
  * a shipped profile template mounts and whose source registers a game MCP provider gets its real provider here, from
  * its factory or its own `apply`, and with all of them the overview fits in the 4,096 characters that Claude Code passes
- * to its model, its first paragraph in the 512 that Codex reads on their own, and what an agent must do comes before the
- * plugin list, whose end a harness that cuts the instructions short loses first. A mounted provider plugin that this
- * spec does not build fails it. `wasdengine/FORK.md` (repository root) lists this spec.
+ * to its model, its first paragraph in the 512 that Codex reads on their own, what an agent must do comes before the
+ * plugin list, and the line that says the instructions end there comes last. A mounted provider plugin that this spec
+ * does not build fails it. `wasdengine/FORK.md` (repository root) lists this spec.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -167,20 +167,24 @@ it('builds the provider of every plugin that a shipped profile mounts and whose 
     .toEqual([...(await shippedProviders()).keys()].toSorted())
 })
 
-it('fits the overview of the shipped providers in what Claude Code passes to its model, the plugin list last', async () => {
+it('fits the overview of the shipped providers in what Claude Code passes to its model, what to do before the plugin list and the end marked', async () => {
   const providers = [...(await shippedProviders()).values()]
-  const overview = new GameToolCatalog(() => providers, () => {}).overview()
+  const catalog = new GameToolCatalog(() => providers, () => {})
+  const overview = catalog.overview()
   const paragraphs = overview.split('\n\n')
+  expect(paragraphs).toHaveLength(5)
   expect(paragraphs[0]?.length).toBeLessThanOrEqual(512)
-  // What to do and what to tell the user come before the plugin list, with as many Blender sessions at once as this
-  // computer runs Blender workers, the agent's own among them; Blender is the only shipped provider that limits them.
-  expect(paragraphs[1]).toMatch(/^For a new game, create its project with create_game_project/u)
-  const blenderWorkers = providers.find(provider => provider.id === 'blender')?.workers
-  expect(blenderWorkers).toBeGreaterThanOrEqual(1)
-  expect(providers.filter(provider => provider.workers !== undefined).map(provider => provider.id)).toEqual(['blender'])
-  expect(paragraphs[1]).toMatch(new RegExp(`Run at most ${String(blenderWorkers)} Blender sessions? at once, one per helper plus yours until you close it\\.$`, 'u'))
-  expect(paragraphs[2]).toMatch(/are not reasons\.$/u)
-  const lines = providers.map(provider => `- ${provider.title} (${provider.id}_*): ${provider.description}`)
-  expect(paragraphs[3]?.split('\n')).toEqual(['What each plugin adds:', ...lines])
+  // What an agent reads and sends, and how it makes a new game with helper agents, come before the plugin list.
+  expect(paragraphs[1]).toMatch(/^Each message you send re-reads/u)
+  expect(paragraphs[2]).toMatch(/^A new game takes three steps/u)
+  const lines = providers.map(provider => `- ${provider.id}: ${provider.description}`)
+  expect(paragraphs[3]?.split('\n')).toEqual(['What each plugin adds, by the id that starts its tools\' names:', ...lines])
+  // The last line tells an agent that it has the instructions whole, so it does not go looking for the rest.
+  expect(paragraphs[4]).toBe('These are the whole instructions.')
+  // The overview sets no limit on an application's sessions, which would make an agent start its helpers in turns.
+  expect(overview).not.toMatch(/sessions? at once/u)
+  expect(providers.filter(provider => 'workers' in provider).map(provider => provider.id)).toEqual([])
   expect(overview.length, `the overview has ${String(overview.length)} characters`).toBeLessThanOrEqual(OVERVIEW_LIMIT)
+  // The instructions are the overview alone: a guide after it would be cut, and an agent that sees a cut reads every guide.
+  expect(catalog.instructions()).toBe(overview)
 })

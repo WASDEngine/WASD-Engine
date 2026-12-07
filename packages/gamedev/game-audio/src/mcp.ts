@@ -57,7 +57,7 @@ export function audioMcpProvider(host: AudioToolHost): GameMcpProvider {
   return {
     id: 'audio',
     title: 'Audio',
-    description: 'List a game project\'s sound effects, dialogue, and music, and measure each one.',
+    description: 'List a game\'s sound effects, dialogue, and music, and measure them.',
     instructions: MCP_INSTRUCTIONS,
     tools: () => tools,
     // The tools run either way; audio_review alone needs a window to decode the sound.

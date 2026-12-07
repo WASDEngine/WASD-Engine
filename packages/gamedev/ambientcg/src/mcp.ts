@@ -33,7 +33,7 @@ export function ambientCgMcpProvider(host: AmbientCgToolHost): GameMcpProvider {
   return {
     id: 'ambientcg',
     title: 'ambientCG',
-    description: 'Find free CC0 PBR materials, decals, and HDRI skies and download their maps into the game.',
+    description: 'Free CC0 PBR materials, decals, and HDRI skies to download.',
     instructions: MCP_INSTRUCTIONS,
     tools: () => tools,
     status: () => Promise.resolve({ state: 'ready' }),

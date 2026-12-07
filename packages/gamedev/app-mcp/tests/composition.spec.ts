@@ -109,7 +109,7 @@ it('runs a connected agent\'s call that names a Session in that Session\'s scope
       registerAppMcpServer(child, {
         serverName: 'scoped', entry: pathToFileURL(SCOPED_SERVER), options: {}, toolCallTimeoutMs: 30_000, startupTimeoutMs: 30_000,
       })
-      offerAppTools(child, 'scoped', { id: 'scoped', title: 'Scoped', description: 'Scoped tools.', instructions: 'Use whoami.' }, 4)
+      offerAppTools(child, 'scoped', { id: 'scoped', title: 'Scoped', description: 'Scoped tools.', instructions: 'Use whoami.' })
     },
   })
   await vi.waitFor(() => { expect(provided[0]?.tools().map(tool => tool.name)).toEqual(['scoped_whoami']) }, { timeout: TIMEOUT })

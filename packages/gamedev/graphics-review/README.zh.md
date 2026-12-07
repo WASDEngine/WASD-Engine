@@ -56,7 +56,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 ### 连接的 agent
 
-通过 WASD Engine 的 MCP 服务器连接的 agent 在 provider `graphics`（标题为 Graphics review）下使用该工具，无需 Session：`image` 必须是绝对路径，工具标记为只读。服务器指令概述中的 provider 描述要求 agent 对自己制作的每项画面审查两到四次，每次都发送结果的新图片，按每次审查行事，某次审查没有有用的意见时提前停止，并且从不审查 Poly Haven 等下载的素材；它的指南说明了具体做法。该 provider 会消耗账号的 AI 用量（`spendsUsage`），因此用量已用完的 Free 账号继续使用 Free 期间，服务器不向连接的 agent 提供它的任何工具（[用完 AI 用量的 Free 账号](../game-mcp/README.zh.md#free-accounts-whose-usage-is-used-up)）。
+通过 WASD Engine 的 MCP 服务器连接的 agent 在 provider `graphics`（标题为 Graphics review）下使用该工具，无需 Session：`image` 必须是绝对路径，工具标记为只读。服务器指令中的 provider 描述要求 agent 对自己制作的画面每一批审查一次，对运行中的游戏审查一次，只在检查修改时再次审查，并且从不审查 Poly Haven 等下载的素材；它的指南（`plugin` 为 `graphics` 的 `search_game_tools` 会返回该指南）说明了具体做法。该 provider 会消耗账号的 AI 用量（`spendsUsage`），因此用量已用完的 Free 账号继续使用 Free 期间，服务器不向连接的 agent 提供它的任何工具（[用完 AI 用量的 Free 账号](../game-mcp/README.zh.md#free-accounts-whose-usage-is-used-up)）。
 
 -----
 
@@ -123,11 +123,11 @@ graphics_review sends an image to a specialized graphics expert reviewer model, 
 
 #### 模型可见内容
 
-`graphics_review`，带 `image` 和 `subject`，以及可选的 `goal`、`focus` 和 `previous`。描述说明：专门的画面专家审查模型会像游戏美术总监和技术美术那样点评游戏画面的图片，说明它关注的方面，说明它会给出让图片更好看的改进意见并指出可以考虑使用的 WASD Engine 工具和扩展，要求只对 agent 构建、绘制或生成的画面调用它，从不对下载的素材调用，对每项这样的工作至少调用两次、最多四次，每次都使用结果的新图片，之后的审查带上 `previous`，第二次或第三次审查没有有用的意见时（例如意见重复上次审查）在这次审查之后停止，并说明审查包含的内容。连接的 agent 看到同一个工具，其中 `image` 为绝对路径，还会在服务器指令概述中看到 provider 的描述，并在 `## Graphics review` 下看到它的指南。
+`graphics_review`，带 `image` 和 `subject`，以及可选的 `goal`、`focus` 和 `previous`。描述说明：专门的画面专家审查模型会像游戏美术总监和技术美术那样点评游戏画面的图片，说明它关注的方面，说明它会给出让图片更好看的改进意见并指出可以考虑使用的 WASD Engine 工具和扩展，要求只对 agent 构建、绘制或生成的画面调用它，从不对下载的素材调用，对每项这样的工作至少调用两次、最多四次，每次都使用结果的新图片，之后的审查带上 `previous`，第二次或第三次审查没有有用的意见时（例如意见重复上次审查）在这次审查之后停止，并说明审查包含的内容。连接的 agent 看到同一个工具，其中 `image` 为绝对路径，还会在服务器指令中看到 provider 的描述，并在搜索该插件时看到它的指南。
 
 #### Token 影响
 
-该声明约 2,350 个字符的 JSON；provider 的描述为 MCP 服务器指令的概述增加约 230 个字符，它的指南在概述之后增加约 1,900 个字符。
+该声明约 2,350 个字符的 JSON；provider 的一行为 MCP 服务器的指令增加约 140 个字符，它的指南约 1,900 个字符，出现在 `plugin` 为 `graphics` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 
@@ -154,7 +154,7 @@ graphics_review sends an image to a specialized graphics expert reviewer model, 
 这些限制界定了审查能提供什么；它们是本包当前的约束。
 
 - **只看一张静止图片**——一次审查只评判一帧，因此动作、动画节奏和其他角度需要单独的图片，例如 `godot_record` 的帧或 `godot_view` 的视图。
-- **按说明决定审查**——agent 的文字要求对 agent 自己制作的每项画面审查两到四次、不审查下载的素材。工具会在请求审查之前拒绝同一项工作的第五次审查，因此循环审查不会再消耗账号的用量；但它只按调用所属的 Session 和调用中的 `subject` 区分工作，忽略大小写和连续空白，换一种说法的 `subject` 会被当作新的工作；应用内的 agent 和连接的 agent 各自计数，各保留最近 1,000 项工作的计数，计数只在 WASD Engine 运行期间保留。它分辨不出图片是下载的素材还是 agent 制作的，也无法让 agent 发起第二次审查，某次审查是否有用也由 agent 判断。每次审查只看到自己的图片和 agent 在 `previous` 中写的内容，看不到同一项工作之前的图片或审查。
+- **按说明决定审查**——Session 的段落、指南和工具描述要求对 agent 自己制作的每项画面审查两到四次，MCP 服务器指令中 provider 的那一行则要求连接的 agent 对每一批和运行中的游戏各审查一次；它们都不要求审查下载的素材。工具会在请求审查之前拒绝同一项工作的第五次审查，因此循环审查不会再消耗账号的用量；但它只按调用所属的 Session 和调用中的 `subject` 区分工作，忽略大小写和连续空白，换一种说法的 `subject` 会被当作新的工作；应用内的 agent 和连接的 agent 各自计数，各保留最近 1,000 项工作的计数，计数只在 WASD Engine 运行期间保留。它分辨不出图片是下载的素材还是 agent 制作的，也无法让 agent 发起第二次审查，某次审查是否有用也由 agent 判断。每次审查只看到自己的图片和 agent 在 `previous` 中写的内容，看不到同一项工作之前的图片或审查。
 - **只用账号的路由**——无论 Session 使用哪个模型，审查都在 WASD Engine 账号的模型路由上运行，WASD Engine 未登录时审查会失败。
 - **通用的对话行**——Web UI 用通用的工具行显示这次调用；审查结果就是它的文本。
 

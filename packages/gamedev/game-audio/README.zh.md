@@ -126,11 +126,11 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 #### 模型可见内容
 
-会话的 agent 看到 `audio_search`，带有可选的 `query`、`kind`、`folder`、`limit` 和 `offset`；以及 `audio_review`，带有 `path` 和可选的 `start`、`end`、`picture` 与 `show`。描述说明了格式、如何判断声音类型、测量内容，以及 agent 无法收听。已连接的 agent 看到同样的工具，每个工具都必须提供 `project`，并在 `## Audio` 下看到提供方说明。
+会话的 agent 看到 `audio_search`，带有可选的 `query`、`kind`、`folder`、`limit` 和 `offset`；以及 `audio_review`，带有 `path` 和可选的 `start`、`end`、`picture` 与 `show`。描述说明了格式、如何判断声音类型、测量内容，以及 agent 无法收听。已连接的 agent 看到同样的工具，每个工具都必须提供 `project`，还会在服务器指令中看到提供方的那一行，并在搜索该插件时看到它的指南。
 
 #### Token 影响
 
-两个声明合计约 2,600 个字符的 JSON；提供方说明为 MCP 服务器的说明增加约 700 个字符。
+两个声明合计约 2,600 个字符的 JSON；提供方的一行为 MCP 服务器的说明增加约 75 个字符，它的指南约 750 个字符，出现在 `plugin` 为 `audio` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 

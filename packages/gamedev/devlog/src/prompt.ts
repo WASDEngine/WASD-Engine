@@ -60,10 +60,11 @@ export function sessionPrompt(godot: boolean): string {
 }
 
 /**
- * What the plugin adds, as the overview of WASD Engine's MCP server instructions lists it. The overview has to fit in the
- * 4,096 characters that Claude Code passes to its model, so this line stays short; the guide says the rest.
+ * What the plugin adds, as WASD Engine's MCP server instructions list it: one entry for a new game once it plays, not
+ * one for each of its features, and one for each change after that. The instructions have to fit in the 4,096 characters
+ * that Claude Code passes to its model, so this line stays short; the guide says the rest.
  */
-export const MCP_DESCRIPTION = 'Log each substantive change, with a video of each visible one.'
+export const MCP_DESCRIPTION = 'Log a new game once it plays and each later change, with a short video.'
 
 /** The plugin's guide for connected agents, which name every file by absolute path. */
 export const MCP_INSTRUCTIONS = `${WHAT} Pass project, the game project's folder as an absolute path. ${WHEN} ${SKIP} ${SHORT} `

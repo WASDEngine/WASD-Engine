@@ -1,7 +1,8 @@
 /**
  * The devlog for agents connected through WASD Engine's MCP server: the provider `devlog` in the server's catalog, with
- * its short line in the instructions' overview and its guide after it, and `devlog_add`, which takes the game project's
- * folder as an absolute path and media paths relative to it or absolute, and shares the Session tool's writer.
+ * its short line in the server instructions and its guide in a search of the plugin, and `devlog_add`, which takes the
+ * game project's folder as an absolute path and media paths relative to it or absolute, and shares the Session tool's
+ * writer.
  */
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -31,7 +32,7 @@ const call: GameMcpCall = {
 describe('devlogMcpProvider', () => {
   const provider = devlogMcpProvider(new Devlog({ maxMedia: 4, maxDetailsChars: 2000 }))
 
-  it('offers devlog_add under the devlog prefix, with the project folder first, its line in the overview, and its guide after it', async () => {
+  it('offers devlog_add under the devlog prefix, with the project folder first, its line in the server instructions, and its guide in a search of the plugin', async () => {
     expect(provider).toMatchObject({ id: MCP_PROVIDER_ID, title: 'Devlog', description: MCP_DESCRIPTION, instructions: MCP_INSTRUCTIONS })
     // The devlog spends no AI usage and needs no application, so the provider is always offered and ready.
     expect(provider.spendsUsage).toBeUndefined()
@@ -41,8 +42,10 @@ describe('devlogMcpProvider', () => {
     expect(listing).toMatchObject({ inputSchema: { required: ['project', 'title', 'details'] } })
     // The tool writes the project's devlog, so it is not marked read-only.
     expect(listing).not.toHaveProperty('annotations')
-    expect(catalog.overview()).toContain(`\n- Devlog (devlog_*): ${MCP_DESCRIPTION}`)
-    expect(catalog.instructions()).toContain(`## Devlog\n\n${MCP_INSTRUCTIONS}`)
+    expect(catalog.instructions()).toContain(`\n- devlog: ${MCP_DESCRIPTION}\n`)
+    expect(catalog.instructions()).not.toContain(MCP_INSTRUCTIONS)
+    expect(await catalog.search('', MCP_PROVIDER_ID, new AbortController().signal))
+      .toContain(`Devlog guide (where it names one of the tools below without the devlog_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n\n`)
   })
 
   it('adds an entry to the named project\'s devlog with its recording, and refuses a relative project', async () => {

@@ -97,7 +97,7 @@ export function referenceMcpProvider(host: ReferenceToolHost): GameMcpProvider {
   return {
     id: 'reference',
     title: 'Art references',
-    description: 'Find reference images and animations on the web before you make art, and save the ones you use into the game project.',
+    description: 'Find reference images on the web once for each batch of art.',
     instructions: MCP_INSTRUCTIONS,
     // Its web searches are priced against the account's AI usage.
     spendsUsage: true,

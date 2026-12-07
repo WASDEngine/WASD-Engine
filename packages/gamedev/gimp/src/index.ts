@@ -61,7 +61,7 @@ export function apply(ctx: Context, config: Config): void {
     gameMcp: {
       id: 'gimp',
       title: 'GIMP',
-      description: 'Edit images in a headless GIMP 3: textures, sprites, and sprite sheets.',
+      description: 'Edit textures, sprites, and sprite sheets in a headless GIMP 3.',
       instructions: GIMP_INSTRUCTIONS,
     },
   })

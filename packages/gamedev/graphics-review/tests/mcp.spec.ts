@@ -37,15 +37,17 @@ describe('graphicsReviewMcpProvider', () => {
     },
   })
 
-  it('offers graphics_review under the graphics prefix, read-only, with its description in the overview and its guide after it', async () => {
+  it('offers graphics_review under the graphics prefix, read-only, with its description in the server instructions and its guide in a search of the plugin', async () => {
     expect(provider).toMatchObject({ id: MCP_PROVIDER_ID, title: 'Graphics review', description: MCP_DESCRIPTION, instructions: MCP_INSTRUCTIONS })
     // The review needs no application, so the provider is always ready.
     await expect(provider.status(new AbortController().signal)).resolves.toEqual({ state: 'ready' })
     const [tool] = provider.tools()
     expect(tool).toMatchObject({ name: 'graphics_review', readOnly: true })
     const catalog = new GameToolCatalog(() => [provider], () => {})
-    expect(catalog.overview()).toContain(`\n- Graphics review (graphics_*): ${MCP_DESCRIPTION}`)
-    expect(catalog.instructions()).toContain(`## Graphics review\n\n${MCP_INSTRUCTIONS}`)
+    expect(catalog.instructions()).toContain(`\n- graphics: ${MCP_DESCRIPTION}\n`)
+    expect(catalog.instructions()).not.toContain(MCP_INSTRUCTIONS)
+    expect(await catalog.search('', MCP_PROVIDER_ID, new AbortController().signal))
+      .toContain(`Graphics review guide (where it names one of the tools below without the graphics_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n\n`)
   })
 
   it('reviews an image at an absolute path and refuses a relative one', async () => {

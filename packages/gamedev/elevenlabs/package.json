@@ -38,6 +38,7 @@
   },
   "license": "GPL-3.0-only",
   "dependencies": {
+    "@deepseek-ai/dsh-game-audio": "workspace:*",
     "@deepseek-ai/dsh-timeout": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "zod": "4.6.6"

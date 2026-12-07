@@ -65,7 +65,7 @@ A download writes all of its files or none. Each file streams into a temporary f
 
 Each failure that the tools expect is a `PolyHavenError` whose code names what comes next, so the tool result records the class and the code: `POLYHAVEN_ASSET_NOT_FOUND`, also for an asset that Poly Haven lists without files, `POLYHAVEN_FILES_NOT_FOUND` for a format, resolution, or map the asset lacks, `POLYHAVEN_TOO_LARGE`, `POLYHAVEN_ALREADY_EXISTS`, `POLYHAVEN_DOWNLOAD_CORRUPT`, `POLYHAVEN_DISK_FAILED` for a folder or a file that the disk fails to make, read, write, or move, with the file and the error code in the message, and `POLYHAVEN_REQUEST_FAILED`, whose `cause` keeps the request's HTTP status; [`src/errors.ts`](src/errors.ts) gives each one's meaning. An argument that breaks a rule the parameter schema cannot state, such as a malformed id, a `limit` out of range, or `maps` with a format that has no maps, fails with `ToolArgsError` (`INVALID_ARGS`), the working directory service reports its own failures, and a cancelled call ends with its cancellation.
 
-Agents connected through WASD Engine's MCP server reach the tools under the provider `polyhaven`, without a Session: `polyhaven_search` and `polyhaven_asset` are marked read-only, the preview image arrives as JPEG bytes after the result's text, and `polyhaven_download` requires `directory` as an absolute path. The provider's description in the overview of the server instructions, and its guide, ask the agent to look here before it makes or generates an asset and to use what suits the game's art style.
+Agents connected through WASD Engine's MCP server reach the tools under the provider `polyhaven`, without a Session: `polyhaven_search` and `polyhaven_asset` are marked read-only, the preview image arrives as JPEG bytes after the result's text, and `polyhaven_download` requires `directory` as an absolute path. The provider's line in the server instructions asks the agent to look here before it makes an asset, and its guide to look here before it makes or generates a sky, texture, or model and to download what suits the game's art style.
 
 ### Poly Haven's terms
 
@@ -119,11 +119,11 @@ These pages cover the sibling library plugin, the MCP server that offers the too
 
 #### What the model sees
 
-The Session's agent sees `polyhaven_search`, with the optional `query`, `type`, `category`, `limit`, and `offset`; `polyhaven_asset`, with `id` and the optional `preview`; and `polyhaven_download`, with `id` and the optional `format`, `resolution`, `maps`, `directory`, and `replace`. The descriptions say that the assets are CC0, that the search understands descriptions in any language, and that games do best with 1k or 2k, gltf models, and jpg maps. A connected agent sees the same tools, with `directory` required as an absolute path, and the provider's instructions under `## Poly Haven`.
+The Session's agent sees `polyhaven_search`, with the optional `query`, `type`, `category`, `limit`, and `offset`; `polyhaven_asset`, with `id` and the optional `preview`; and `polyhaven_download`, with `id` and the optional `format`, `resolution`, `maps`, `directory`, and `replace`. The descriptions say that the assets are CC0, that the search understands descriptions in any language, and that games do best with 1k or 2k, gltf models, and jpg maps. A connected agent sees the same tools, with `directory` required as an absolute path, the provider's line in the server instructions, and, when it searches the plugin, its guide.
 
 #### Token effect
 
-The three declarations come to about 3,100 characters of JSON; the provider's instructions add about 850 characters to the MCP server's instructions.
+The three declarations come to about 3,100 characters of JSON; the provider's line adds about 100 characters to the MCP server's instructions, and its guide, about 850, comes in the result of `search_game_tools` with `plugin` `polyhaven`.
 
 #### KV Cache effect
 

@@ -449,9 +449,9 @@ describe('wasdMcpProvider', () => {
     const [exporter, desktop, mobile, recorder, release] = tools as [Tool, Tool, Tool, Tool, Tool]
     await expect(desktop.prepare!({ project: 'relative' }, { session: vi.fn() } as never)).rejects.toThrow(/project must be an absolute path/u)
     await expect(mobile.prepare!({ project: 'relative' }, { session: vi.fn() } as never)).rejects.toThrow(/project must be an absolute path/u)
-    // The overview lists the description, which asks for a release as the agent's next step and links Explore.
+    // The overview lists the description, which asks the agent to suggest a release and links Explore.
     expect(provider.description).toBe('Export the game and release it with a share link, private or public on Explore '
-      + '(https://wasdengine.test/explore). Suggest a release as your next step when it first plays and after big changes.')
+      + '(https://wasdengine.test/explore). Suggest a release when the game first plays and after big changes.')
     expect(provider.instructions).toContain('When the game first plays, and after each substantial change, suggest a release as your next step, '
       + 'with a private link or public on Explore (https://wasdengine.test/explore), but release only when the user asks to;')
     expect(provider.instructions).toContain('wasd_export_mobile builds it for Android and iOS into its .wasdengine/mobile folder')

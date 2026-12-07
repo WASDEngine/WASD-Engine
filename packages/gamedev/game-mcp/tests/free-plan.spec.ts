@@ -178,8 +178,10 @@ describe('a Free account whose usage is used up', () => {
     // The provider is gone from the list, the search, and calls by name; the other tools stay.
     expect(await names(client)).toEqual(['search_game_tools', 'call_game_tool', 'create_game_project', 'free_echo'])
     const search = text(await client.callTool({ name: 'search_game_tools', arguments: {} }))
-    expect(search).toContain('free_echo')
+    expect(search).toContain('\n- free: Echo text.\n')
+    expect(search).toContain('\n- free (ready): free_echo\n')
     expect(search).not.toContain('voices')
+    expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'voices' } }))).toBe('No plugin is named "voices".')
     const byName = await client.callTool({ name: 'call_game_tool', arguments: { name: 'voices_make', arguments: { what: 'a door' } } })
     expect(text(byName)).toBe('WASD Engine has no game tool named "voices_make"; search_game_tools lists the tools.')
     expect(text(await client.callTool({ name: 'free_echo', arguments: { text: 'hi' } }))).toBe('echo: hi')
@@ -189,13 +191,12 @@ describe('a Free account whose usage is used up', () => {
 
   it('leaves the provider out of the instructions of an agent that connects while it stays on Free', async () => {
     const { client } = await asking('decline')
-    expect(client.getInstructions()).toContain('- Voices (voices_*): Make voices and sound effects.')
+    expect(client.getInstructions()).toContain('\n- voices: Make voices and sound effects.\n')
     await client.callTool({ name: 'voices_make', arguments: { what: 'a door' } })
     const later = await connect({}, 'codex')
     const instructions = later.getInstructions() ?? ''
-    expect(instructions).toContain('- Free tools (free_*): Echo text.')
-    expect(instructions).not.toContain('Voices')
-    expect(instructions).not.toContain('Name the sound you want.')
+    expect(instructions).toContain('\n- free: Echo text.\n')
+    expect(instructions).not.toContain('voices')
     // Its instructions never named the provider, so no note comes with its results.
     expect(text(await later.callTool({ name: 'free_echo', arguments: { text: 'hi' } }))).toBe('echo: hi')
     // A Session's own calls of the provider's tools still count by it.
