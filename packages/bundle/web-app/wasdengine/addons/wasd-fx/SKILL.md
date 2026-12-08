@@ -1,9 +1,9 @@
 ---
 name: wasd-fx
-description: WASD FX 1.0.0 is installed in this project. The autoload WasdFx plays eighteen effects by name in one line each, with explosions, sparks, impacts, muzzle flashes, magic, pickups, splashes, and confetti as bursts and fire, smoke, steam, and embers that keep running, and puts a hit flash, an outline, or a dissolve on any thing, on every renderer and in Web builds. Load before showing a hit, a blast, a shot, a spell, a pickup, a fire, a selection, or a death.
+description: WASD FX 1.0.1 is installed in this project. The autoload WasdFx plays eighteen effects by name in one line each, with explosions, sparks, impacts, muzzle flashes, magic, pickups, splashes, and confetti as bursts and fire, smoke, steam, and embers that keep running, and puts a hit flash, an outline, or a dissolve on any thing, on every renderer and in Web builds. Load before showing a hit, a blast, a shot, a spell, a pickup, a fire, a selection, or a death.
 ---
 
-# WASD FX 1.0.0
+# WASD FX 1.0.1
 
 `res://addons/wasd_fx/` (CC0, written by WASD Engine). The installation added the autoload `WasdFx`, so every script can play an effect:
 
@@ -79,7 +79,7 @@ The shader compiles when the first effect is drawn, which can stall that frame, 
 - Effects are not lit by lamps and cast no shadows; smoke only follows `light_level`. Fire, sparks, and flashes carry their own light, without shadows.
 - Effects sort among other see-through things by distance, each effect as a whole: a near torch shows over a far blast's smoke. Particles of two effects in one place do not interleave.
 - Particles pass through walls and floors: play ground effects at the ground, not below it.
-- The lights of `explosion`, `sparks`, `muzzle_flash`, `zap`, `fire`, and `torch` are real lights for a moment; dozens at once cost frames.
+- `explosion`, `sparks`, `muzzle_flash`, `magic`, and `zap` carry a real light for a moment, and `fire` and `torch` one for as long as they run; dozens at once cost frames. Their lights are omni lights and count toward the 32 that the Compatibility renderer, which Web builds use, draws in a frame, or 128 with `limits/opengl/max_renderable_lights=128` under `[rendering]` in `project.godot`; past that, whole views can go black.
 - For a mark left behind, such as a scorch or a bullet hole, add it with the `wasd-decals` add-on at the same place.
 - `WasdFx.play()` returns null and warns for an unknown name.
 

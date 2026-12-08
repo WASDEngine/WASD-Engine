@@ -1,5 +1,5 @@
 ---
-description: "Image generation for the agent: the image_generate tool of every Session and of WASD Engine's MCP server, which makes game art, UI pieces, and textures with Google's Nano Banana 2.1 from a prompt and up to 14 images to edit or match, and saves them into the game project, made by the WASD Engine API and charged to the signed-in account's plan."
+description: "Image generation for the agent: the image_generate tool of every Session and of WASD Engine's MCP server, which makes game art, UI pieces, and textures with Google's Nano Banana 2.1, a whole set in one call, removes a flat background and sizes the art when asked, saves the files into the game project, and returns one numbered picture of the set, made by the WASD Engine API and charged to the signed-in account's plan."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The image generation plugin lets the agent make a game's 2D art, UI pieces, concept art, and textures with Google's Nano Banana 2.1. From a prompt, and up to 14 existing images to edit or to match, it makes one image and saves it as a `.png`, `.jpg`, or `.webp` file in the game project. The WASD Engine API makes the image with its own Gemini API key and charges it to the signed-in account's plan. Agents connected through WASD Engine's MCP server get the same tool.
+The image generation plugin lets the agent make a game's 2D art, UI pieces, concept art, and textures with Google's Nano Banana 2.1. One call makes a whole set, such as every item icon, several images at a time: the tool removes a flat background and fits the art to an exact pixel size when asked, saves each file into the game project, and returns one numbered picture of the set. The WASD Engine API makes each image and charges it to the signed-in account's plan. Agents connected through WASD Engine's MCP server get the same tool.
 
 ## Table of Contents
 
@@ -27,7 +27,7 @@ The image generation plugin lets the agent make a game's 2D art, UI pieces, conc
 
 ### Default composition
 
-The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) inserts the row `image-generation` into every Web and Desktop profile, with the WASDEngine API origin, the same expression as the account sign-in's `inferenceOrigin` in [`gateway.cordis.patch.yml`](../../bundle/base/wasdengine/gateway.cordis.patch.yml):
+The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) inserts the row `image-generation` into every Web and Desktop profile, with the WASDEngine API origin, the same expression as the account sign-in's `inferenceOrigin` in [`gateway.cordis.patch.yml`](../../bundle/base/wasdengine/gateway.cordis.patch.yml), and its data folder in the WASD Engine home:
 
 ```yaml
 - id: image-generation
@@ -35,35 +35,61 @@ The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasd
   config:
     apiOrigin: !!js >-
       ctx.get('launchEnvironment')?.getFrom('WASDENGINE_ORIGIN', ['process', 'user-env'])?.value || 'https://api.wasdengine.com'
+    dataRoot: !!js dshHomePath('image-generation')
 ```
 
-The Plugins page's Game tools tab lists the row as Nano Banana, and its switch turns it off with `- id: image-generation` and `disabled: true` in the profile patch. Activation makes no request. The plugin needs the `tools` and `workingDirectory` services; each call reads the account token of the `deepseekAccount` service, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tool to connected agents.
+The Plugins page's Game tools tab lists the row as Nano Banana, and its switch turns it off with `- id: image-generation` and `disabled: true` in the profile patch. Activation makes no request; it deletes what the data folder kept longer than `keepDays`. A relative `dataRoot` fails the plugin load, as does a `batchTimeoutMs` that does not exceed `generationTimeoutMs` by more than 30 s. The plugin needs the `tools` and `workingDirectory` services; each call reads the account token of the `deepseekAccount` service, a result's picture goes to the caller's model through the `attachments` service when the model accepts images, and with the `gameMcp` service of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) it offers its tool to connected agents.
 
 | Field | Default | Meaning |
 |---|---|---|
 | `apiOrigin` | `https://api.wasdengine.com` | Origin of the WASD Engine API; the account sign-in releases its token only to its `inferenceOrigin`, so the two must match |
-| `generationTimeoutMs` | `330000` | Time limit of one `image_generate` call; the API waits up to 300 s for Google |
+| `dataRoot` | required | Absolute data folder: in `raw/<time>/`, the images as generated of the images the tool changed; in `sheets/`, the pictures of sets outside a game project |
+| `generationTimeoutMs` | `330000` | Time limit of one generation; the API waits up to 300 s for Google |
+| `batchTimeoutMs` | `900000` | Time limit of one call; no image starts later than this less `generationTimeoutMs` and 30 s |
+| `maxItems` | `48` | Most images of one set, from 1 to 64 |
+| `maxConcurrent` | `4` | Most generations at once across every call of the plugin, the Session's and connected agents' alike |
+| `busyRetries` | `5` | Busy answers (HTTP 429) one image may meet before its set ends |
+| `busyWaitMs` | `120000` | Most time one call waits on busy answers |
+| `keepDays` | `7` | Days the data folder keeps what it holds |
+| `previewEdge` | `1024` | Longest side of the preview that a single image's result shows, from 256 to 1568 |
+| `sheetEnlargeEdge` | `256` | Side toward which the picture of a set enlarges images of a smaller exact size by whole multiples, without smoothing; at least 1 |
 
 ### The tool
 
-`image_generate` makes one image from `prompt` (at most 10,000 characters) and saves it at `path`, whose extension picks the file type: `.png`, `.jpg` or `.jpeg`, or `.webp`.
+`image_generate` takes either `items`, a set, or `prompt` and `path`, a single image. A path's extension picks the file type: `.png`, `.jpg` or `.jpeg`, or `.webp`. The call's settings apply to every image, and an item may set its own `images`, `aspect_ratio`, `size`, `transparent`, `key_color`, `width`, `height`, and `margin`.
 
 | Argument | Meaning |
 |---|---|
-| `images` | Up to 14 existing images, to edit or to match a character, an object, or an art style, in the order the prompt refers to them. Nano Banana 2.1 keeps up to 4 characters and 10 objects consistent |
-| `aspect_ratio` | `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `4:5`, `5:4`, `9:16`, `16:9`, `21:9`, `1:4`, `4:1`, `1:8`, or `8:1`; without it, the shape closest to the first image's, or `1:1` without images |
+| `items` | 1 to `maxItems` images, each with `path` and `prompt`, what this one image shows |
+| `folder` | Folder that the items' paths start from; an absolute item path stands alone |
+| `style` | Text put before every prompt, followed by a blank line and the item's prompt; the whole prompt, with the tool's own sentences, holds at most 10,000 characters, counted as the API counts them, an emoji as one |
+| `prompt` and `path` | A single image: what to make or to change, and the file to write |
+| `images` | Up to 14 images with an item's own, to edit or to match a character, an object, or an art style; a folder stands for its `.png`, `.jpg`, `.jpeg`, `.webp`, and `.gif` files in name order. Nano Banana 2.1 keeps up to 4 characters and 10 objects consistent |
+| `match_first` | Make the first item alone, then send it first with every other item, with a sentence that asks to match its art style, line weight, lighting, and framing and to show a different subject |
+| `aspect_ratio` | `1:1`, `2:3`, `3:2`, `3:4`, `4:3`, `4:5`, `5:4`, `9:16`, `16:9`, `21:9`, `1:4`, `4:1`, `1:8`, or `8:1`; without it, the shape closest to `width` and `height`, else the first item's in a `match_first` set, else the first image's, else `1:1` |
 | `size` | `1K` (about 1 megapixel, the default), `2K` (about 4), or `4K` (about 16) |
-| `replace` | Overwrite `path` when it exists; without it, an existing file is refused |
+| `transparent` | Save with a transparent background, as `.png` or `.webp` |
+| `key_color` | The background color asked for and removed, as `#rrggbb`; default `#ff00ff` |
+| `width` and `height` | Exact pixel size of the saved file, each from 16 to 4096; a size larger than the image's `size` makes is refused before the request |
+| `margin` | Transparent pixels left around fitted art; default 4% of the smaller side for thin or sparse art up to 8% for art that fills its rectangle |
+| `sheet` | A new `.jpg` file for the picture of the set |
+| `sheet_small` | Draw every image again under the cells in a square of this many pixels, from 16 to 128 |
+| `sheet_color` | Color behind the images in the picture, as `#rrggbb`; default a gray checkerboard |
+| `replace` | Overwrite files that exist; without it, a set whose files exist is refused with the list of them |
 
-`path` and each image are relative to the Session's working directory or absolute; a network path, such as `\\host\share\a.png` or `//host/share/a.png`, is refused on every platform, since Windows would connect to that computer with the user's credentials. A call checks every argument, the target path, and each image before the paid request, so a refused call costs nothing. Without `replace`, the call then creates the target file, empty, only while no file has the path, so of two calls that write one path at once only one is charged and neither overwrites a file; the finished image takes the empty file's place, and a call that fails removes it again, with any folder it made for it. An empty file at the path is refused as one that another call may still be making. An image is sent as it is when it is a PNG, JPEG, or WebP file that is upright, one frame, at most 2,048 pixels on its longest side, and at most 7 MB; any other image sharp reads, such as a GIF, a TIFF, an SVG, or a larger photo, is turned upright, scaled down, and sent as PNG, JPEG, or WebP. The images of one call may hold 14 MB in all. Nano Banana answers with a JPEG file, which is saved unchanged for a `.jpg` path and converted for `.png` or `.webp`; it is written through a temporary file beside the target and appears complete or not at all. A result names the file, its pixel size and file size, the model, size, and shape, and the images it was made from.
+Paths are relative to the Session's working directory or absolute; a network path, such as `\\host\share\a.png` or `//host/share/a.png`, is refused on every platform, since Windows would connect to that computer with the user's credentials. Before the first paid request a call checks every argument and item, refuses two items that name one file (case-insensitively on macOS and Windows), a file that exists without `replace`, an existing `sheet`, and a missing or unreadable image, and reads and fits every image once; each refusal ends with "Nothing was made." The call then takes every path it writes, the picture's included: without `replace`, as a new empty file, so of two calls that write one path only one is charged and neither overwrites a file. A path the call did not write is given up at the end, with any folder made for it; an empty file at a path is refused as one that another call may still be making. An image is sent as it is when it is a PNG, JPEG, or WebP file that is upright, one frame, at most 2,048 pixels on its longest side, and at most 7 MB; any other image sharp reads, such as a GIF, a TIFF, an SVG, or a larger photo, is turned upright, scaled down, and sent as PNG, JPEG, or WebP. The images of one request may hold 14 MB in all. With `match_first`, the first image goes to the others as generated when it is at most 2,048 pixels on its longer side and 2 MB, else as a JPEG scaled down to fit both, so the other items' own images may hold 12 MB.
 
-Nano Banana makes no transparent backgrounds, so the tool's description tells the agent to ask for one flat background color and make it transparent with GIMP, with a little tolerance for the JPEG's edges, and to make textures seamless with GIMP. Every image carries Google's invisible SynthID watermark.
+The call sends one request per image in item order, at most `maxConcurrent` at once across all of the plugin's calls, and saves each image as it arrives, through a temporary file beside its path, so a file appears complete or not at all. A busy answer waits the `retry-after` it names (2 s without one, at most 30 s), runs the call one image narrower, and tries the image again, up to `busyRetries` times an image and `busyWaitMs` of waiting a call; past either, the set ends and lists the images it did not start. A failed connection, a 502 or 504, and an answer without an image are tried once more after 2 s, a 503 once more after 5 s; a second 503, a refused sign-in, a signed-out app, and the usage limit (402) stop the set, and the requests in flight finish and keep their images. Any other refusal, such as Google's safety filters, fails that image alone. Each generation has `generationTimeoutMs`: an image without an answer by then fails alone, and one whose download it cuts off is made but not saved; an image that would start too late for the call to save it is not started. A cancelled call ends with its cancellation: the requests in flight stop, the images already saved stay, and every other path the call took is given up.
 
-Agents connected through WASD Engine's MCP server reach the tool under the provider `image`, titled Nano Banana, without a Session: `path` and every image must be absolute paths. Their images are charged to the account WASD Engine is signed in to, and the server refuses every call while it is signed out. The provider's description in the overview of the server instructions, and its guide, ask the agent to prefer it to drawing 2D art itself, in GIMP or in code. The provider spends the account's AI usage (`spendsUsage`), so while a Free account whose usage is used up stays on Free, the server offers connected agents none of its tools ([Free accounts whose usage is used up](../game-mcp/README.md#free-accounts-whose-usage-is-used-up)).
+With `transparent`, the prompt gains a sentence that asks for one perfectly flat `key_color` background without gradient, ground, shadow, glow, or particles, and a subject that uses no such color and touches no edge. The tool then takes the key from the image's outer ring, makes the pixels close to it transparent, drops stray specks and border rows, gives the edges soft alpha with the key unmixed from their color, and with `width` and `height` trims to the art, scales it to fit inside the size less the margin, and centers it. Without `transparent`, `width` and `height` crop the image around its center to that shape and scale it, so 2752×1536 becomes 2560×1440. An image the tool changed is also kept as generated in `dataRoot/raw/<time>/` for `keepDays`, so a later edit by hand needs no new generation. An image gets a note when more than 5% of its art lies close to the key color, when its art touches an edge, when its background is not one flat color or is a flat color more than 0.22 of 255 in some channel from `key_color`, either of which leaves it saved as generated, or when it shows nothing but its background.
+
+The picture of a set is one JPEG within 1568 pixels a side and 1,150,000 pixels, the limits of what the graphics reviewer takes and what Claude reads unscaled: a cell for every item in item order, each image fitted to its cell with its number at the top left, an image not made as an empty numbered cell, and with `sheet_small` every image again under the cells. An image whose exact size is at most half of `sheetEnlargeEdge` on its longer side, such as an icon of 32 pixels, is drawn enlarged by a whole multiple without smoothing, never past that side, in cells large enough for its number; the small copies are enlarged the same way when they fit their square at least twice, else drawn at their own size, which the result then gives as "up to" that size. Cells too narrow for one small copy are made as wide as one, and a `sheet_small` that leaves the cells no room on the picture is refused before any request. Without `sheet`, the picture is a new file `<project>/.wasdengine/sheets/<folder name>-<n>.jpg` when the set's folder lies in a Godot project, and the tool gives that folder an empty `.gdignore`, which leaves it out of the game, and a `.gitignore` of its pictures, each when it writes a picture there and the folder lacks it; else the picture is in `dataRoot/sheets/`. A set's result is lines of text: what was made, in how long and how many at a time, the busy waits, and what the tool did to the images; every file by number; the images to check with their notes; the images not made with their reasons, those not started, and those made but not saved; and the picture's path and size. The picture follows the text as an image for a model that accepts images. A set of which no image was made fails with the reason. A single image's result is one line, with its notes, followed by the image itself at most `previewEdge` pixels on its longer side, or by nothing when the saved file cannot be decoded for it; a caller that makes a second single image within a minute of its last is told to pass a set instead. Nano Banana answers with a JPEG file, which is saved unchanged for a `.jpg` path and converted for `.png` or `.webp`. Every image carries Google's invisible SynthID watermark.
+
+Agents connected through WASD Engine's MCP server reach the tool under the provider `image`, titled Nano Banana, without a Session: `folder`, `path`, `sheet`, every image, and every item path without `folder` must be absolute paths. The result's picture, or a single image's preview, comes after the text as an image. Their images are charged to the account WASD Engine is signed in to, and the server refuses every call while it is signed out. The provider's description in the overview of the server instructions, and its guide, ask the agent to prefer it to drawing 2D art itself, in GIMP or in code. The provider spends the account's AI usage (`spendsUsage`), so while a Free account whose usage is used up stays on Free, the server offers connected agents none of its tools ([Free accounts whose usage is used up](../game-mcp/README.md#free-accounts-whose-usage-is-used-up)).
 
 ### Prices and the account
 
-The WASD Engine API charges each image to the AI usage of the account's plan at Google's API prices for Nano Banana 2.1, by the tokens Google reports: a 2K image costs half again as much as a 1K image and a 4K image more than three times as much, plus a little for the prompt, the images sent, and thinking. A request that returns no image, such as one Google's safety filters block, costs nothing. Once the plan's AI usage is used up, a call fails with the API's "Usage limit reached" message and asks the agent to have the user upgrade or turn on auto recharge. While WASD Engine is signed out, every call asks the agent to have the user sign in; a token the API refuses (HTTP 401) is reported to the account service, which signs the account out when it is still the stored one.
+The WASD Engine API charges each image to the AI usage of the account's plan at Google's API prices for Nano Banana 2.1, by the tokens Google reports: a 2K image costs half again as much as a 1K image and a 4K image more than three times as much, plus a little for the prompt, the images sent, and thinking. A set costs what its images cost; one call adds nothing. A request that returns no image, such as one Google's safety filters block, costs nothing, and a set lists such images as not made with no charge; an image the API returned that could not be saved, or whose download broke off, is listed as made but not saved. Once the plan's AI usage is used up, a single image fails with the API's "Usage limit reached" message and asks the agent to have the user upgrade or turn on auto recharge, and a set stops with the same message, keeps the images already made, and lists the rest to make later. While WASD Engine is signed out, every call asks the agent to have the user sign in; a token the API refuses (HTTP 401) is reported to the account service, which signs the account out when it is still the stored one.
 
 <a id="plugin-icon"></a>
 ### Plugin icon
@@ -78,15 +104,23 @@ The Game tools tabs ([`ui-game-tools`](../ui-game-tools/README.md)) show the pac
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Each call posts one JSON object to `POST /v1/images/generate` on `apiOrigin`: `prompt`, `images` as `{ mime_type, data }` with the file in base64, `aspect_ratio`, and `size`, with the token that `deepseekAccount.resolveRequestCredential` releases for that URL in its `x-dsh-auth-token` header, and never follows redirects. The answer is the image file (`image/png`, `image/jpeg`, or `image/webp`) with its pixel size in `x-image-width` and `x-image-height`; the client reads at most 64 MiB. An error answer carries the API's message, which the client words for the agent by status. Sharp loads at the first call that reads or converts an image.
+Each image is one JSON object posted to `POST /v1/images/generate` on `apiOrigin`: `prompt`, `images` as `{ mime_type, data }` with the file in base64, `aspect_ratio`, and `size`, with the token that `deepseekAccount.resolveRequestCredential` releases for that URL in its `x-dsh-auth-token` header, and never following redirects. The answer is the image file (`image/png`, `image/jpeg`, or `image/webp`) with its pixel size in `x-image-width` and `x-image-height`; the client reads at most 64 MiB. An error answer carries the API's message, which the client words for the agent by status. A failed call ends with a `HarnessError` whose code says what failed: an `ImageRequestError` of `src/api.ts` for a single image the API refused or could not finish, else an `ImageGenerationError` of `src/errors.ts`, with `IMAGE_REFUSED` for a refusal before any request, `IMAGE_ACCOUNT`, `IMAGE_USAGE_LIMIT`, `IMAGE_BUSY`, `IMAGE_REQUEST`, `IMAGE_NOT_SAVED`, `IMAGE_NOT_MADE`, or `IMAGE_DATA_FOLDER`; a cancelled call ends with its cancellation. The set runner and the picture's grid and drawing are the kit of [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md); one limiter, made when the plugin starts, serves both surfaces. Sharp loads at the first call that reads or converts an image.
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Config, the account token, tool registration, and the game MCP provider |
-| [`src/api.ts`](src/api.ts) | The API client and its error wording |
-| [`src/files.ts`](src/files.ts) | Fitting each image to what the API takes, and converting the result to the path's file type |
-| [`src/tools.ts`](src/tools.ts) | The tool definition, argument checks, the shape of edits, file writing, and result text |
-| [`src/mcp.ts`](src/mcp.ts) | The tool for connected agents and the provider's instructions |
+| [`src/index.ts`](src/index.ts) | Config, the account token, the limiter, tool registration, the game MCP provider, and the sweep of the data folder |
+| [`src/api.ts`](src/api.ts) | The API client, its error wording, and what each failure means for the set runner |
+| [`src/errors.ts`](src/errors.ts) | The tool's error class and the codes of its failures |
+| [`src/spec.ts`](src/spec.ts) | The parameters and the step that turns a call's arguments into its items, or refuses the call before any request |
+| [`src/reserve.ts`](src/reserve.ts) | Taking each path before any request, and giving up the paths not written |
+| [`src/run.ts`](src/run.ts) | Running a call's requests, saving each image, and building the value |
+| [`src/cutout.ts`](src/cutout.ts) | The cutout of a flat key color and its notes |
+| [`src/files.ts`](src/files.ts) | Fitting each image to what the API takes, and encoding, fitting, and cropping what it returns |
+| [`src/picture.ts`](src/picture.ts) | The numbered picture of a set, its grid, the files of a game project's folder of pictures, and the preview of a single image |
+| [`src/data.ts`](src/data.ts) | The data folder and its sweep |
+| [`src/result.ts`](src/result.ts) | The value's schema and the result text |
+| [`src/tools.ts`](src/tools.ts) | The tool definition and its description |
+| [`src/mcp.ts`](src/mcp.ts) | The tool for connected agents and the provider's guide |
 
 </details>
 
@@ -97,7 +131,7 @@ Each call posts one JSON object to `POST /v1/images/generate` on `apiOrigin`: `p
 
 These pages cover the MCP server that offers the tool to other agents and how the game tools connect.
 
-- [game-mcp](../game-mcp/README.md) — the MCP server for agents on this computer.
+- [game-mcp](../game-mcp/README.md) — the MCP server for agents on this computer, and the kit with the set runner and the picture helpers.
 - [Game tools subsystem page](../../../docs/subsystems/gamedev.md) — the game tools, their rows, and the MCP server.
 - [Gemini image generation](https://ai.google.dev/gemini-api/docs/image-generation) — Nano Banana's prompts, editing, and reference images.
 
@@ -110,25 +144,25 @@ These pages cover the MCP server that offers the tool to other agents and how th
 
 #### What the model sees
 
-The Session's agent sees `image_generate`, with `prompt`, `path`, and the optional `images`, `aspect_ratio`, `size`, and `replace`. The description names the model, lists the kinds of game art, UI art, and textures it makes, says to pass images to work from references, to edit, or to keep a character, object, or style consistent, and to say what to take from each, says that Nano Banana makes no transparent backgrounds and how to get one with GIMP, how to ask for a texture and make it seamless with GIMP, to look at each result with `asset_view`, and to make the image again with a better prompt when it falls short. A connected agent sees the same tool, with `path` and `images` described as absolute paths, the provider's line in the server instructions, and, when it searches the plugin, its guide. No text the model sees says what an image costs, so the agent makes what the game needs; only the failure once the account's AI usage is used up asks it to pass on the upgrade to the user.
+The Session's agent sees `image_generate` with `items`, `folder`, `style`, `prompt`, `path`, `images`, `match_first`, `aspect_ratio`, `size`, `transparent`, `key_color`, `width`, `height`, `margin`, `sheet`, `sheet_small`, `sheet_color`, and `replace`, none of them required. The description names the model and the kinds of game art, UI art, and textures it makes, says to make every image of a set in one call with the shared look in `style` and references in `images`, how many it makes at a time, that it returns one numbered picture, never to send one call per image, that `transparent`, `width`, and `height` leave icons, sprites, and UI pieces no GIMP work, how to ask for a texture and make it seamless with GIMP, and to judge the images from the picture and make again only those that fall short. The `items` text says how many images a set holds and about how many seconds an image takes. A connected agent sees the same tool, with its files named by absolute path, the provider's line in the server instructions, and, when it searches the plugin, its guide, which repeats that a set is one call, names the folder `reference_save` fills, says when to use `match_first`, `sheet_small`, and `sheet_color`, to look at the picture and make again only what falls short before giving the picture's file to `graphics_review`, and to use GIMP only for edits the tool does not do. No text the model sees says what an image costs, so the agent makes what the game needs; only the failure once the account's AI usage is used up asks it to pass on the upgrade to the user.
 
 #### Token effect
 
-The declaration comes to about 2,000 characters of JSON; the provider's line adds about 120 characters to the MCP server's instructions, and its guide, about 900, comes in the result of `search_game_tools` with `plugin` `image`.
+The Session's declaration comes to about 5,400 characters of JSON: a 1,027-character description and about 4,400 characters of parameters. The provider's line adds about 120 characters to the MCP server's instructions, and its guide, about 1,100, comes in the result of `search_game_tools` with `plugin` `image`.
 
 #### KV Cache effect
 
-The declaration is static, so it stays in the cached tool prefix.
+The declaration holds `maxItems` and `maxConcurrent` and is otherwise static, so it stays in the cached tool prefix.
 
 ### Tool results
 
 #### What the model sees
 
-A result is one or two sentences: the file, its pixel size and file size, whether it replaced a file, the model, size, and shape, and the images it was made from. A failure says what to change: an argument out of range, a path that exists, an image that is missing or not an image, a refusal by Google's safety filters, a used-up plan, whose message from the WASD Engine API names the account page where the user upgrades or turns on auto recharge and which the agent is asked to pass on to the user, or a signed-out app.
+A set's result is its lines of text: the first says what was made, in how long and how many at a time, the busy waits, and what the tool did to every image, such as "Each had its #ff00ff background removed and its art fitted to 256×256."; then every file by number, with "(as generated)" after an image whose background could not be removed, the images to check with their notes, the images not made with their reasons and "no charge", those not started, those made but not saved, a set stopped at the usage limit with the API's message and the images to make once the user has upgraded, and the picture's path and size. The picture follows as an image for a model that accepts images. A single image's result is one line: the file, its pixel size and file size, whether it replaced a file, whether its background was removed, the model, size, and shape, what the tool did to the image, how many images it was made from, and its notes, followed by the image itself. A failure says what to change: an argument out of range, a path that exists, an image that is missing or not an image, a refusal by Google's safety filters, a used-up plan, whose message from the WASD Engine API names the account page where the user upgrades or turns on auto recharge and which the agent is asked to pass on to the user, or a signed-out app; a refusal before any request ends with "Nothing was made."
 
 #### Token effect
 
-A result is one or two sentences.
+A set's text takes about 25 characters an image plus a line for each note and each image not made. Its picture, within 1568 pixels a side and 1,150,000 pixels, costs a model that reads images at most about 1,550 tokens: 46 icons of 256 pixels with `sheet_small` 48 come to 988×1156 pixels. A single image's preview at the default `previewEdge` costs about 1,400 tokens for a square image and about 790 for a 16:9 one.
 
 #### KV Cache effect
 
@@ -140,13 +174,14 @@ Append-only in the conversation.
 
 These limits define what the tool offers; they are current package constraints.
 
-- **No transparency** — Nano Banana makes no alpha channel; sprites and UI pieces need their background made transparent in GIMP.
+- **A cutout tuned on painted icons** — the key's thresholds come from 46 icons Nano Banana 2.1 painted on flat magenta; pixel art, line art, glows, smoke, and glass need fixtures of their own before the thresholds change. Art that holds the key color loses those pixels; the notes name the cases the tool detects, and the images as generated stay in the data folder for a GIMP pass.
 - **JPEG output** — the Gemini API's `generateContent` answers JPEG and offers no output type, so a `.png` keeps JPEG artifacts; Gemini's Interactions API, whose `response_format` can ask for PNG, would avoid them.
 - **No guaranteed tiling** — a texture is not seamless until GIMP makes it so; the API offers no tiling mode.
 - **No true pixel art** — pixel-art styles come out on an uneven grid with more colors than a palette; downscale them with nearest-neighbor sampling in GIMP and reduce their colors.
-- **One image per call** — a set of sprites or icons is one call each, kept consistent by passing earlier images.
-- **The result is not shown to the model** — the result names the file; the agent looks at it with `asset_view`, or a connected agent with its own image reading.
-- **Generic conversation rows** — the Web UI shows the tool call in the generic tool row, without a preview of the image.
+- **One request per image** — the API takes one image a request, so a set is as many requests, each priced and checked on its own, and `maxConcurrent` must stay within what the API allows one account at once.
+- **Long calls** — a set of 46 images takes three to five minutes; an MCP client that stops waiting for a call earlier gets the result only when the call ends, so an agent that reviews the picture in the same message would find no file.
+- **The text alone for a model without image input** — such a model gets the picture's path and no picture.
+- **Generic conversation rows** — the Web UI shows the tool call in the generic tool row; the picture appears with the result.
 
 <a id="dev-note"></a>
 ### Dev Note
@@ -154,6 +189,6 @@ These limits define what the tool offers; they are current package constraints.
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-The API's image route pins the model, `gemini-nano-banana-2.1`, and image-only output, refuses images whose headers do not match their type, reads the size of the image it returns, and bills the tokens Google reports. The request fields are the tool's arguments under the same names; `aspect_ratio` is always sent, the first image's closest shape when the call names none, so an edit keeps its image's shape.
+The API's image route pins the model, `gemini-nano-banana-2.1`, and image-only output, refuses images whose headers do not match their type, reads the size of the image it returns, and bills the tokens Google reports. The request fields are those of one image under the tool's names; `aspect_ratio` is always sent, so an edit keeps its image's shape. The cutout's constants come from an experiment on the 46 raw icons of one game: 46 ms an image, art of 216 to 236 pixels at 256, no fringe of the key, and no false note; port a change to them with a fixture that shows why.
 
 </details>

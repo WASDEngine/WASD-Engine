@@ -4,16 +4,20 @@
  * request, validates the answer, stores the picture for a model that accepts images, reports the figures with how
  * Godot imports the sound, and opens it in the Audio tab.
  */
-import { writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { chmod, mkdir, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { describeAudioImage } from '../src/audio/picture.ts'
+import { encodeWav16 } from '../src/audio/wav.ts'
+import { waveformSheetSize } from '../src/audio/waveforms.ts'
 import { Config } from '../src/index.ts'
-import { NO_WINDOW_MESSAGE, windowPath } from '../src/tools.ts'
-import { atLoop, callTool, compose, fakeAgent, JUMP, PIXEL_PNG, text, type Composition } from './composition.ts'
-import { aiff, pcmWav } from './signals.ts'
+import { audioToolDefinitions, NO_WINDOW_MESSAGE, windowPath } from '../src/tools.ts'
+import type { AudioMeasureEvent, AudioMeasurements } from '../src/types.ts'
+import { atLoop, callTool, compose, fakeAgent, JUMP, PIXEL_PNG, PROJECT_FILES, text, type Composition } from './composition.ts'
+import { aiff, Bytes, pcmWav, sine, toneWav } from './signals.ts'
 
 let composition: Composition | undefined
 
@@ -383,5 +387,387 @@ describe('the window round-trip', () => {
       message: 'No WASD Engine window measured the sound within 0 s. Ask the user to keep WASD Engine\'s window open, then call audio_review again.',
       code: 'AUDIO_NO_WINDOW',
     })
+  })
+})
+
+/**
+ * Write files into the composition's project folder.
+ * @param c - the composition.
+ * @param files - contents by workspace path.
+ */
+async function place(c: Composition, files: Readonly<Record<string, string | Uint8Array>>): Promise<void> {
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(c.work, path)), { recursive: true })
+    await writeFile(join(c.work, path), content)
+  }
+}
+
+/** Measurements a window answers for a track: its length, loudness, peak, and silence at each end. */
+function track(seconds: number, loudness: number, peak: number, lead: number, trail: number): AudioMeasurements {
+  const channel = { peak, rms: peak / 4, dcOffset: 0, clipped: 0, nonFinite: 0 }
+  return {
+    sampleRate: 44_100, channels: 2, seconds, start: 0, end: seconds, peak, rms: peak / 4, loudness,
+    leadingSilence: lead, trailingSilence: trail, channelLevels: [channel, channel],
+  }
+}
+
+/** The tracks the fake window measures, by the path it is asked for. */
+const TRACKS: Readonly<Record<string, AudioMeasurements>> = {
+  'audio/music/dungeon.mp3': track(120, -18.8, 10 ** (-3.5 / 20), 0.01, 0.01),
+  'audio/music/title.mp3': track(75, -12.7, 10 ** (-1.2 / 20), 0.4, 0.73),
+}
+
+/** The sounds of the composition's project folder. */
+const PROJECT_SOUNDS = Object.fromEntries(Object.entries(PROJECT_FILES).filter(([path]) => path.endsWith('.wav') && !path.startsWith('node_modules/')))
+
+/** The two-hit sound effect of the table tests: 1.03 s, starting 0.09 s late. */
+const EAT = toneWav([[0.09, 0], [0.12, 0.5], [0.2, 0], [0.12, 0.5], [0.5, 0]])
+
+/** The table's opening line for a number of measured sounds. */
+function heading(c: Composition, count: number): string {
+  return `Measured ${String(count)} sound${count === 1 ? '' : 's'} of ${c.work}, as kind, length s, LUFS, peak dBFS, s of silence at the start/end, times of its hits:`
+}
+
+const LAST_LINE = 'Pass one sound as path for its spectrum, loop seam, stereo channels, and Godot import.'
+
+function answerTracks(request: AudioMeasureEvent): { measurements: AudioMeasurements } {
+  const measurements = TRACKS[request.path]
+  if (measurements === undefined) throw Object.assign(new Error(`${request.path} could not be decoded.`), { code: 'AUDIO_UNREADABLE' })
+  return { measurements }
+}
+
+describe('audio_review with paths', () => {
+  it('measures named sounds and whole folders in one table, .wav files on the Host and other formats through the window', async () => {
+    const c = await composed()
+    await place(c, { 'audio/music/dungeon.mp3': 'ID3', 'audio/music/title.mp3': 'ID3', 'audio/sfx/eat.wav': EAT })
+    c.openWindow(answerTracks)
+    const result = await callTool(c, 'audio_review', { paths: ['audio/music', 'audio/sfx/eat.wav'] })
+    expect(result.isError, text(result)).toBeFalsy()
+    expect(text(result)).toBe([
+      heading(c, 3),
+      '1 audio/music/dungeon.mp3 music, 120.0, -18.8, -3.5, 0.01/0.01, -',
+      '2 audio/music/title.mp3 music, 75.0, -12.7, -1.2, 0.40/0.73, -',
+      // Two 0.12 s bursts at -6 dBFS fill 30 % of the gated 400 ms blocks on average: 10 log10(0.3) below -9.0 LUFS.
+      '3 audio/sfx/eat.wav effect, 1.03, -14.3, -6.0, 0.09/0.50, 0.09 0.41',
+      'Check:',
+      'The 2 music tracks are 6.1 dB apart in loudness.',
+      '2 audio/music/title.mp3: 0.40 s of silence at the start and 0.73 s at the end, which a loop plays as a gap.',
+      '3 audio/sfx/eat.wav: starts 0.09 s late; cut the start.',
+      LAST_LINE,
+    ].join('\n'))
+    // The window measured the two tracks from their start, one at a time, without a picture or a loop.
+    const asked = c.requests.map(request => [request.path, request.start, request.end, request.maxSeconds, request.picture, request.loop])
+    expect(asked).toEqual([
+      ['audio/music/dungeon.mp3', 0, undefined, 300, false, undefined],
+      ['audio/music/title.mp3', 0, undefined, 300, false, undefined],
+    ])
+    expect(result.content.filter(block => block.type === 'image')).toEqual([])
+    expect(c.reveals).toEqual([])
+  })
+
+  it('keeps a row for each sound the window cannot measure, and asks no further once no window answers', async () => {
+    const c = await composed({ measureTimeoutMs: 50 })
+    await place(c, { 'audio/music/dungeon.mp3': 'ID3', 'audio/music/title.mp3': 'ID3', 'audio/sfx/eat.wav': EAT })
+    const closed = await callTool(c, 'audio_review', { paths: ['audio/music', 'audio/sfx/eat.wav'] })
+    expect(closed.isError, text(closed)).toBeFalsy()
+    expect(text(closed)).toBe([
+      heading(c, 1),
+      '1 audio/music/dungeon.mp3: not measured: no WASD Engine window is open to decode it.',
+      '2 audio/music/title.mp3: not measured: no WASD Engine window is open to decode it.',
+      '3 audio/sfx/eat.wav effect, 1.03, -14.3, -6.0, 0.09/0.50, 0.09 0.41',
+      'Check:',
+      '3 audio/sfx/eat.wav: starts 0.09 s late; cut the start.',
+      'WASD Engine\'s window decodes the formats other than .wav: ask the user to open it, then pass those paths again.',
+      LAST_LINE,
+    ].join('\n'))
+    // A window that never answers holds the first track until the time limit, and the second is not sent.
+    c.openWindow(() => new Promise<never>(() => {}))
+    const silent = await callTool(c, 'audio_review', { paths: ['audio/music'] })
+    expect(text(silent)).toBe([
+      'Measured no sounds of ' + c.work + ':',
+      '1 audio/music/dungeon.mp3: No WASD Engine window measured the sound within 0 s. Ask the user to keep WASD Engine\'s window open, then call audio_review again.',
+      '2 audio/music/title.mp3: not measured: no WASD Engine window answered.',
+      'WASD Engine\'s window decodes the formats other than .wav: ask the user to open it, then pass those paths again.',
+    ].join('\n'))
+    expect(c.requests.map(request => request.path)).toEqual(['audio/music/dungeon.mp3'])
+  })
+
+  it('names each path that holds no sound in its row, keeps a window\'s failure in its sound\'s row, and lists each sound once', async () => {
+    const c = await composed()
+    await place(c, { 'audio/empty/readme.txt': 'no sounds here', 'audio/sfx/odd.ogg': 'OggS', 'audio/sfx/eat.wav': EAT })
+    c.openWindow(answerTracks)
+    const result = await callTool(c, 'audio_review', {
+      paths: ['audio/sfx/missing.wav', 'audio/notes.txt', 'audio/empty', 'audio/sfx', 'audio/sfx/eat.wav', `${c.work}/audio/sfx/coin.wav`, 'audio/sfx/missing.wav'],
+      show: false,
+    })
+    expect(result.isError, text(result)).toBeFalsy()
+    expect(text(result)).toBe([
+      heading(c, 3),
+      '1 audio/sfx/missing.wav: no file or folder at this path.',
+      '2 audio/notes.txt: not a WAV, MP3, Ogg, Opus, FLAC, or AIFF file.',
+      '3 audio/empty: a folder without sounds.',
+      // The project's coin.wav and jump.wav hold silent samples.
+      '4 audio/sfx/coin.wav effect, 0.40, silent',
+      '5 audio/sfx/eat.wav effect, 1.03, -14.3, -6.0, 0.09/0.50, 0.09 0.41',
+      '6 audio/sfx/jump.wav effect, 0.62, silent',
+      '7 audio/sfx/odd.ogg: audio/sfx/odd.ogg could not be decoded.',
+      'Check:',
+      '5 audio/sfx/eat.wav: starts 0.09 s late; cut the start.',
+      LAST_LINE,
+    ].join('\n'))
+    expect(c.requests.map(request => request.path)).toEqual(['audio/sfx/odd.ogg'])
+  })
+
+  it('measures the whole project folder by its name, and says when it holds no sound', async () => {
+    const c = await composed()
+    const whole = text(await callTool(c, 'audio_review', { paths: ['.'] }))
+    expect(whole.split('\n').slice(0, 2)).toEqual([heading(c, 4), '1 audio/score.wav music, 45.0, silent'])
+    const bare = await compose()
+    try {
+      for (const path of Object.keys(PROJECT_SOUNDS)) await rm(join(bare.work, path))
+      expect(text(await callTool(bare, 'audio_review', { paths: [''] }))).toBe(`Measured no sounds of ${bare.work}:\n1 .: a folder without sounds.`)
+    } finally {
+      await bare.cleanup()
+    }
+  })
+
+  it('reports hits, a steady sound, a short sound\'s loudness, clipping, and dialogue without hits', async () => {
+    const c = await composed()
+    const knock = [[0.03, 0.5], [0.17, 0]] as const
+    await place(c, {
+      'audio/sfx/blip.wav': toneWav([[0.12, 0.25], [0.1, 0]]),
+      'audio/sfx/hum.wav': toneWav([[1, 0.25]]),
+      'audio/sfx/rattle.wav': toneWav([...knock, ...knock, ...knock, ...knock, ...knock, ...knock]),
+      'audio/sfx/loud.wav': toneWav([[0.5, 1.5], [0.1, 0]]),
+      'audio/voice/guard_halt.wav': toneWav([[0.6, 0.25]]),
+    })
+    const result = await callTool(c, 'audio_review', { paths: ['audio/sfx/blip.wav', 'audio/sfx/hum.wav', 'audio/sfx/rattle.wav', 'audio/sfx/loud.wav', 'audio/voice/guard_halt.wav'] })
+    expect(text(result)).toBe([
+      heading(c, 5),
+      // A 0.12 s tone at -12 dBFS fills 30 % of the one 400 ms block that holds it: 5.2 dB under the tone's -15.0 LUFS.
+      '1 audio/sfx/blip.wav effect, 0.22, -20.3, -12.0, 0.00/0.10, 0.00',
+      '2 audio/sfx/hum.wav effect, 1.00, -15.0, -12.0, 0.00/0.00, steady',
+      // Knocks of 30 ms every 200 ms at -6 dBFS: 15 % of the time at -9.0 LUFS.
+      '3 audio/sfx/rattle.wav effect, 1.20, -17.3, -6.0, 0.00/0.17, 6 hits',
+      '4 audio/sfx/loud.wav effect, 0.60, -1.8, 0.0, 0.00/0.10, 0.00',
+      '5 audio/voice/guard_halt.wav dialogue, 0.60, -15.0, -12.0, 0.00/0.00, -',
+      'Check:',
+      'The 4 sound effects are 18.5 dB apart in loudness.',
+      // A tone at 1.5 times full scale stays at full scale for about a quarter of each cycle on the side the encoder clips.
+      '4 audio/sfx/loud.wav: 6500 samples reach full scale and clip; lower its level.',
+      LAST_LINE,
+    ].join('\n'))
+  })
+
+  it('draws the waveforms of the sounds the Host measured in one numbered picture, and says when it draws none', async () => {
+    const c = await composed()
+    await place(c, { 'audio/music/dungeon.mp3': 'ID3', 'audio/sfx/eat.wav': EAT })
+    c.openWindow(answerTracks)
+    const drawn = await callTool(c, 'audio_review', { paths: ['audio/music/dungeon.mp3', 'audio/sfx'], picture: true })
+    expect(drawn.isError, text(drawn)).toBeFalsy()
+    expect(text(drawn).split('\n').at(-1)).toBe(LAST_LINE)
+    expect(drawn.content.map(block => block.type)).toEqual(['text', 'image'])
+    expect(c.saved).toHaveLength(1)
+    expect(c.saved[0]).toMatchObject({ mediaType: 'image/png', name: 'waveforms.png' })
+    // One panel for each of the four rows: the track's stays empty, the three .wav files' hold their waveforms.
+    const png = Buffer.from(c.saved[0]?.data ?? new Uint8Array())
+    const { width, height } = waveformSheetSize(4)
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([width, height])
+    const blind = await callTool(c, 'audio_review', { paths: ['audio/sfx/eat.wav'], picture: true }, c.blind)
+    expect(text(blind).split('\n').slice(-2)).toEqual(['Your model does not accept images, so no picture was drawn.', LAST_LINE])
+    const tracksOnly = await callTool(c, 'audio_review', { paths: ['audio/music'], picture: true })
+    expect(text(tracksOnly).split('\n').slice(-2)).toEqual(['No picture was drawn: it shows the waveforms of .wav files, and none was measured.', LAST_LINE])
+    expect(tracksOnly.content.map(block => block.type)).toEqual(['text'])
+    expect(c.saved).toHaveLength(1)
+  })
+
+  it('keeps the first rows the table holds, says when a walk stopped at its caps, and refuses more paths than that', async () => {
+    const c = await composed({ maxReviewSounds: 3, maxSounds: 4 })
+    const sounds = Object.fromEntries([1, 2, 3, 4, 5].map(number => [`audio/ui/click_${String(number)}.wav`, toneWav([[0.05, 0.25], [0.1, 0]])]))
+    await place(c, sounds)
+    const result = await callTool(c, 'audio_review', { paths: ['audio/ui'] })
+    expect(text(result).split('\n')).toEqual([
+      heading(c, 3),
+      // A 0.05 s tone fills an eighth of the 400 ms block that holds it: 9.0 dB under the tone's -15.0 LUFS.
+      '1 audio/ui/click_1.wav effect, 0.15, -24.1, -12.0, 0.00/0.10, 0.00',
+      '2 audio/ui/click_2.wav effect, 0.15, -24.1, -12.0, 0.00/0.10, 0.00',
+      '3 audio/ui/click_3.wav effect, 0.15, -24.1, -12.0, 0.00/0.10, 0.00',
+      'The table holds the first 3 of 4 sounds; pass the rest, or folders below these, in another call.',
+      'A folder holds more folders or sounds than one walk lists, so some sounds are missing; pass folders below it.',
+      LAST_LINE,
+    ])
+    expect(failure(await callTool(c, 'audio_review', { paths: ['a.wav', 'b.wav', 'c.wav', 'd.wav'] }))).toEqual({
+      message: 'paths must name 1 to 3 sounds or folders.', code: 'AUDIO_ARGUMENT',
+    })
+  })
+
+  it('measures the first maxReviewSeconds of a long sound and leaves its end silence out, on the Host and in the window', async () => {
+    const c = await composed({ maxReviewSeconds: 1 })
+    await place(c, { 'audio/music/loop.wav': toneWav([[2, 0.25]]), 'audio/music/long.mp3': 'ID3' })
+    c.openWindow(() => ({ measurements: { ...track(451.2, -16, 0.5, 0.3, 0.01), end: 1 } }))
+    const result = await callTool(c, 'audio_review', { paths: ['audio/music'] })
+    expect(text(result).split('\n')).toEqual([
+      heading(c, 2),
+      '1 audio/music/long.mp3 music, 451.2, -16.0, -6.0, 0.30/-, -',
+      '2 audio/music/loop.wav music, 2.00, -15.0, -12.0, 0.00/-, -',
+      'Check:',
+      '1 audio/music/long.mp3: 0.30 s of silence at the start, which a loop plays as a gap.',
+      '1 audio/music/long.mp3: the figures cover its first 1.00 s.',
+      '2 audio/music/loop.wav: the figures cover its first 1.00 s.',
+      LAST_LINE,
+    ])
+    expect(c.requests.map(request => request.maxSeconds)).toEqual([1])
+  })
+
+  it('sends the window a WAV encoding the Host does not decode, and leaves a file past maxPreviewBytes unread', async () => {
+    const c = await composed({ maxPreviewBytes: 4000 })
+    // Format code 2 is Microsoft ADPCM, which browsers decode.
+    await place(c, { 'audio/sfx/adpcm.wav': pcmWav({ code: 2, frames: 1000 }), 'audio/sfx/big.wav': toneWav([[0.1, 0.25]]) })
+    c.openWindow(() => ({ measurements: track(0.5, -20, 0.25, 0, 0.1) }))
+    const result = await callTool(c, 'audio_review', { paths: ['audio/sfx/adpcm.wav', 'audio/sfx/big.wav'] })
+    expect(text(result).split('\n').slice(0, 3)).toEqual([
+      heading(c, 1),
+      '1 audio/sfx/adpcm.wav effect, 0.50, -20.0, -12.0, 0.00/0.10, -',
+      '2 audio/sfx/big.wav: not measured: larger than the 3.9 KB one review reads.',
+    ])
+    expect(c.requests.map(request => [request.path, request.maxBytes])).toEqual([['audio/sfx/adpcm.wav', 4000]])
+  })
+
+  it('keeps the row of a .wav file that does not decode beside the others, and sends it to no window', async () => {
+    const c = await composed()
+    await place(c, {
+      'audio/sfx/eat.wav': EAT,
+      // A header of 65,535 channels at 4 GHz, one without channels, and a file that ends before its data chunk.
+      'audio/sfx/huge.wav': pcmWav({ channels: 65_535, sampleRate: 4_000_000_000, frames: 0, dataLength: 64 }),
+      'audio/sfx/mute.wav': pcmWav({ channels: 0, frames: 10 }),
+      'audio/sfx/cut.wav': pcmWav({ frames: 100 }).subarray(0, 36),
+    })
+    const result = await callTool(c, 'audio_review', { paths: ['audio/sfx/huge.wav', 'audio/sfx/eat.wav', 'audio/sfx/mute.wav', 'audio/sfx/cut.wav'] })
+    expect(result.isError, text(result)).toBeFalsy()
+    expect(text(result).split('\n')).toEqual([
+      heading(c, 1),
+      '1 audio/sfx/huge.wav: not measured: it could not be decoded (the file has no usable format chunk before its data).',
+      '2 audio/sfx/eat.wav effect, 1.03, -14.3, -6.0, 0.09/0.50, 0.09 0.41',
+      '3 audio/sfx/mute.wav: not measured: it could not be decoded (the file has no usable format chunk before its data).',
+      '4 audio/sfx/cut.wav: not measured: it could not be decoded (the file has no data chunk).',
+      'Check:',
+      '2 audio/sfx/eat.wav: starts 0.09 s late; cut the start.',
+      LAST_LINE,
+    ])
+    expect(c.requests).toEqual([])
+  })
+
+  it('measures at most maxReviewSeconds of a .wav file and at most maxPreviewBytes of its decoded samples', async () => {
+    const c = await composed({ maxReviewSeconds: 1, maxPreviewBytes: 48_000 })
+    await place(c, {
+      'audio/sfx/exact.wav': toneWav([[1, 0.25]], 8000),
+      'audio/sfx/over.wav': toneWav([[1.000125, 0.25]], 8000),
+      // 8,000 frames of two channels decode to 64,000 bytes, and 48,000 bytes hold 6,000 of them.
+      'audio/sfx/wide.wav': encodeWav16(sine({ frequency: 1000, amplitude: 0.25, seconds: 1, sampleRate: 8000, channels: 2 })),
+    })
+    const result = await callTool(c, 'audio_review', { paths: ['audio/sfx/exact.wav', 'audio/sfx/over.wav', 'audio/sfx/wide.wav'] })
+    expect(text(result).split('\n')).toEqual([
+      heading(c, 3),
+      '1 audio/sfx/exact.wav effect, 1.00, -15.0, -12.0, 0.00/0.00, steady',
+      '2 audio/sfx/over.wav effect, 1.00, -15.0, -12.0, 0.00/-, steady',
+      '3 audio/sfx/wide.wav effect, 1.00, -12.0, -12.0, 0.00/-, steady',
+      'Check:',
+      '2 audio/sfx/over.wav: the figures cover its first 1.00 s.',
+      '3 audio/sfx/wide.wav: the figures cover its first 0.75 s.',
+      LAST_LINE,
+    ])
+  })
+
+  it('finds the samples of a .wav file after long chunks before them, and reads samples past its first bytes', async () => {
+    const c = await composed()
+    const tone = toneWav([[0.25, 0.25]], 8000)
+    // A chunk of 70,000 bytes before the format chunk moves the samples past the first 64 KiB the Host reads.
+    const tagged = new Bytes().text('RIFF').int(tone.length + 70_000, 4).text('WAVE').text('junk').int(70_000, 4).zeros(70_000).append(tone.subarray(12))
+    await place(c, {
+      'audio/sfx/tone.wav': tone,
+      'audio/sfx/tagged.wav': tagged.bytes,
+      // The tone after a second of silence lies past the first 64 KiB of the file.
+      'audio/sfx/late.wav': toneWav([[1, 0], [0.5, 0.25]]),
+    })
+    const result = await callTool(c, 'audio_review', { paths: ['audio/sfx/tone.wav', 'audio/sfx/tagged.wav', 'audio/sfx/late.wav'] })
+    expect(text(result).split('\n')).toEqual([
+      heading(c, 3),
+      // A 0.25 s tone at -12 dBFS fills 62.5 % of the one 400 ms block that holds it: 2.0 dB under the tone's -15.0 LUFS.
+      '1 audio/sfx/tone.wav effect, 0.25, -17.1, -12.0, 0.00/0.00, steady',
+      '2 audio/sfx/tagged.wav effect, 0.25, -17.1, -12.0, 0.00/0.00, steady',
+      '3 audio/sfx/late.wav effect, 1.50, -16.6, -12.0, 1.00/0.00, 0.99',
+      'Check:',
+      '3 audio/sfx/late.wav: starts 1.00 s late; cut the start.',
+      LAST_LINE,
+    ])
+  })
+
+  it('ends with its call while a window measures a sound, and asks the window nothing more', async () => {
+    const c = await composed()
+    await place(c, { 'audio/music/dungeon.mp3': 'ID3', 'audio/music/title.mp3': 'ID3' })
+    const release = Promise.withResolvers<undefined>()
+    c.openWindow(async (request) => {
+      await release.promise
+      return answerTracks(request)
+    })
+    const ended = new AbortController()
+    const call = callTool(c, 'audio_review', { paths: ['audio/music'] }, c.agent, ended.signal)
+    await vi.waitFor(() => { expect(c.requests).toHaveLength(1) })
+    ended.abort(new Error('the turn was cancelled'))
+    expect((await call).isError).toBe(true)
+    release.resolve(undefined)
+    // The window's late answer starts no further request.
+    await new Promise((resolve) => { setImmediate(resolve) })
+    expect(c.requests.map(request => request.path)).toEqual(['audio/music/dungeon.mp3'])
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says which folders could not be read', async () => {
+    const c = await composed()
+    await place(c, { 'extra/a.wav': EAT, 'extra/locked/b.wav': EAT })
+    await chmod(join(c.work, 'extra/locked'), 0o000)
+    try {
+      const result = await callTool(c, 'audio_review', { paths: ['extra', 'extra/locked'] })
+      expect(text(result).split('\n')).toEqual([
+        heading(c, 1),
+        '1 extra/a.wav effect, 1.03, -14.3, -6.0, 0.09/0.50, 0.09 0.41',
+        '2 extra/locked: a folder that could not be read.',
+        'Check:',
+        '1 extra/a.wav: starts 0.09 s late; cut the start.',
+        '1 folder could not be read.',
+        LAST_LINE,
+      ])
+    } finally {
+      await chmod(join(c.work, 'extra/locked'), 0o755)
+    }
+  })
+
+  it('refuses path with paths, neither of them, the one-sound options with paths, an empty list, and paths outside the project', async () => {
+    const c = await composed()
+    c.openWindow({ measurements: JUMP })
+    const refusal = async (args: Record<string, unknown>): Promise<{ readonly message: string; readonly code: unknown }> => failure(await callTool(c, 'audio_review', args))
+    expect(await refusal({ path: 'audio/sfx/jump.wav', paths: ['audio/sfx'] })).toEqual({ message: 'Pass path or paths, not both.', code: 'AUDIO_ARGUMENT' })
+    expect(await refusal({ picture: true })).toEqual({ message: 'Pass path for one sound, or paths for many sounds in one table.', code: 'AUDIO_ARGUMENT' })
+    const oneSound = { message: 'start, end, and show go with path; paths measures each sound from its start and opens none.', code: 'AUDIO_ARGUMENT' }
+    expect(await refusal({ paths: ['audio/sfx'], start: 0 })).toEqual(oneSound)
+    expect(await refusal({ paths: ['audio/sfx'], end: 1 })).toEqual(oneSound)
+    expect(await refusal({ paths: ['audio/sfx'], show: true })).toEqual(oneSound)
+    expect(await refusal({ paths: [] })).toEqual({ message: 'paths must name 1 to 64 sounds or folders.', code: 'AUDIO_ARGUMENT' })
+    expect((await refusal({ paths: ['audio/sfx', '../elsewhere'] })).code).toBe('AUDIO_OUTSIDE_PROJECT')
+    expect(c.requests).toEqual([])
+  })
+
+  it('renders a stored table again, and refuses a stored value it cannot read', () => {
+    // Rendering reads only the value; the definitions need the caps their texts name.
+    const review = audioToolDefinitions({ maxReviewSeconds: 300, maxReviewSounds: 64 } as never, {} as never)[1]
+    const render = (value: JsonValue): string => (review?.output?.render({}, value) ?? []).map(block => block.type === 'text' ? block.text : '').join('')
+    const row = { path: 'audio/hit.wav', kind: 'effect', seconds: 0.5, loudness: -20, peak: 0.5, leadingSilence: 0, trailingSilence: 0.1, clipped: 0 }
+    const table = { project: '/games/knight', rows: [{ ...row, hits: [0, 0.1, 0.2, 0.3, 0.4] }], found: 1, truncated: false, unreadable: 0 }
+    expect(render({ table, images: [], shown: false })).toBe([
+      'Measured 1 sound of /games/knight, as kind, length s, LUFS, peak dBFS, s of silence at the start/end, times of its hits:',
+      '1 audio/hit.wav effect, 0.50, -20.0, -6.0, 0.00/0.10, 5 hits',
+      LAST_LINE,
+    ].join('\n'))
+    expect(() => render({ table: { ...table, rows: 'none' }, images: [], shown: false })).toThrow('The stored audio table does not validate.')
+    expect(() => render({ images: [], shown: false })).toThrow('The stored audio review holds neither a table nor the measurements of one sound.')
   })
 })

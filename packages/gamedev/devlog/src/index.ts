@@ -3,12 +3,13 @@
  * Session's working directory, the game project's folder, under the computer's local date, and files the videos and
  * images that show the change in `devlog/videos/` and `devlog/images/`, named after the date and the entry's title, so
  * the user can make devlogs from it later. A `devlog` system prompt section asks for one short entry for each
- * substantive change, with a video of each change that shows on screen, recorded with `godot_record` while the Session
- * has it; agents connected through WASD Engine's MCP server get the same tool, which names the project folder, under the
- * provider `devlog`. One writer serves both, so the entries of one project are written one at a time. The `devlog`
- * Remote serves the Create devlog dialog of Session headers: a project's entries with the clips each links and the
- * devlog videos made from them, and the start of a new devlog video, whose folder in `devlog/episodes/` it makes for
- * the Session that makes the video; the `GET /api/devlog.media` route serves the clips the dialog previews.
+ * substantive change, and for a new game one entry once it plays from start to end, with one video of each change that
+ * shows on screen, recorded once with `godot_record` while the Session has it; agents connected through WASD Engine's
+ * MCP server get the same tool, which names the project folder, under the provider `devlog`. One writer serves both, so
+ * the entries of one project are written one at a time. The `devlog` Remote serves the Create devlog dialog of Session
+ * headers: a project's entries with the clips each links and the devlog videos made from them, and the start of a new
+ * devlog video, whose folder in `devlog/episodes/` it makes for the Session that makes the video; the
+ * `GET /api/devlog.media` route serves the clips the dialog previews.
  * @module @deepseek-ai/dsh-devlog
  */
 import { isAbsolute } from 'node:path'

@@ -111,12 +111,13 @@ export const Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.o
 })
 
 /**
- * The images of the Session's own tools: each image becomes an attachment that the Session's model receives, and a
- * model that does not accept images gets the text alone.
+ * How the Session's own tools reach its agent: each image becomes an attachment that the Session's model receives, a
+ * model that does not accept images gets the text alone, and a save names its files relative to the project folder,
+ * as the Session's tools resolve them.
  * @param ctx - plugin context with the optional attachment and model services.
- * @returns the image surface.
+ * @returns the surface.
  */
-function sessionImages(ctx: Context): ReferenceToolSurface {
+function sessionSurface(ctx: Context): ReferenceToolSurface {
   return {
     seesImages: exec => modelSeesImages(ctx, exec),
     async keep(_exec, images) {
@@ -124,6 +125,7 @@ function sessionImages(ctx: Context): ReferenceToolSurface {
       if (attachments === undefined) return []
       return [...await attachments.saveImages(images.map(image => ({ data: image.data, mediaType: image.mediaType, name: image.name })))]
     },
+    pathsFrom: () => undefined,
   }
 }
 
@@ -171,7 +173,7 @@ export function apply(ctx: Context, config: Config): void {
       return await ctx.workingDirectory.ensure(exec.agent, exec.signal)
     },
   }
-  for (const definition of referenceToolDefinitions(host, sessionImages(ctx))) ctx.tools.register(definition)
+  for (const definition of referenceToolDefinitions(host, sessionSurface(ctx))) ctx.tools.register(definition)
   ctx.inject(['systemPrompt'], (inner) => {
     inner.systemPrompt.section({
       name: 'art-references',

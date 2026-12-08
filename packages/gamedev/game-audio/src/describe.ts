@@ -1,11 +1,13 @@
 /**
- * The text agents read from the audio tools: the listing of `audio_search` and the report of `audio_review`, with
- * levels in dBFS, loudness in LUFS, lengths in seconds or minutes, and warnings for what a game plays badly: clipping,
- * samples that are NaN, infinite, or far beyond full scale, a DC offset, silence before a sound, and a seam that clicks
- * where Godot loops it.
+ * The text agents read from the audio tools: the listing of `audio_search`, the report of `audio_review` on one sound,
+ * and its table of many, with levels in dBFS, loudness in LUFS, lengths in seconds or minutes, and warnings for what a
+ * game plays badly: clipping, samples that are NaN, infinite, or far beyond full scale, a DC offset, silence before a
+ * sound, a seam that clicks where Godot loops it, silence a looping track plays as a gap, and sounds of one kind far
+ * apart in loudness.
  * @module @deepseek-ai/dsh-game-audio/src/describe
  */
-import type { AudioCategory, AudioCategorySource } from './audio/formats.ts'
+import { AUDIO_ERROR } from './audio/errors.ts'
+import { AUDIO_CATEGORIES, type AudioCategory, type AudioCategorySource } from './audio/formats.ts'
 import { FAR_BEYOND_FULL_SCALE, LATE_START_SECONDS, seamClicks } from './audio/measure.ts'
 import { describeAudioImage } from './audio/picture.ts'
 import type { AudioProbe } from './audio/probe.ts'
@@ -69,6 +71,65 @@ export interface ReviewFacts {
   readonly shown: boolean
 }
 
+/** One row of an `audio_review` table: a sound with its figures, or a path that was not measured and why. */
+export interface TableRow {
+  /** Workspace path of the sound, or of the path the call named. */
+  readonly path: string
+  /** The sound's kind; absent for a path that holds no sound and for a sound whose length is unknown. */
+  readonly kind?: AudioCategory
+  /** Length of the whole sound in seconds. */
+  readonly seconds?: number
+  /** Seconds measured from the start, when the measurement stopped before the end of the sound. */
+  readonly measuredSeconds?: number
+  /**
+   * Loudness in LUFS: integrated, or for a sound shorter than 0.4 s that the Host measured, of the 400 ms that hold it;
+   * absent when not measured.
+   */
+  readonly loudness?: number
+  /** Largest absolute sample, where 1 is full scale. */
+  readonly peak?: number
+  /** Seconds before the first sample above -60 dBFS. */
+  readonly leadingSilence?: number
+  /** Seconds after the last sample above -60 dBFS. */
+  readonly trailingSilence?: number
+  /** Samples that reach full scale. */
+  readonly clipped?: number
+  /** No sample rises above -60 dBFS. */
+  readonly silent?: boolean
+  /** Seconds from the start to each hit of a sound effect the Host measured. */
+  readonly hits?: readonly number[]
+  /** The sound effect keeps an even level, as a hum or rain does. */
+  readonly steady?: boolean
+  /** Why it was not measured: the rest of its row. */
+  readonly problem?: string
+  /** The error code of a sound that failed, such as `AUDIO_NO_WINDOW` when no window decoded it. */
+  readonly code?: string
+}
+
+/** The table of one `audio_review` call with `paths`. */
+export interface ReviewTable {
+  readonly project: string
+  /** The rows in order: each named sound, the sounds of each named folder, and each path that holds no sound. */
+  readonly rows: readonly TableRow[]
+  /** Rows the paths held, of which the table keeps the first. */
+  readonly found: number
+  /** A folder's walk stopped at its caps, so sounds may be missing. */
+  readonly truncated: boolean
+  /** Folders below the named folders that could not be listed. */
+  readonly unreadable: number
+  /** The call asked for the picture, but no row had a waveform to draw. */
+  readonly nothingDrawn?: boolean
+}
+
+/** Silence at an end of a music track that a game playing it in a loop hears as a gap, in seconds. */
+const LOOP_GAP_SECONDS = 0.25
+
+/** Spread of loudness among sounds of one kind past which the table says so, in dB. */
+const KIND_SPREAD_DB = 6
+
+/** A sound effect with more hits than this lists their count instead of their times. */
+const LISTED_HITS = 4
+
 /** How the kinds read in text, one and many. */
 const KIND_NAMES: Readonly<Record<AudioCategory, readonly [string, string]>> = {
   effect: ['sound effect', 'sound effects'],
@@ -110,7 +171,12 @@ function rate(value: number): string {
   return value % 1000 === 0 ? `${String(value / 1000)} kHz` : `${(value / 1000).toFixed(1)} kHz`
 }
 
-function bytesText(bytes: number): string {
+/**
+ * A file size as text.
+ * @param bytes - the size.
+ * @returns bytes under 1 KB, else KB or MB with one decimal, such as `58.2 KB`.
+ */
+export function bytesText(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
@@ -336,5 +402,129 @@ export function describeReview(facts: ReviewFacts): string {
   if (facts.picture !== undefined) lines.push(describeAudioImage(facts.picture))
   else if (facts.pictureOmitted === true) lines.push('Your model does not accept images, so no picture was drawn.')
   if (facts.shown) lines.push('It is open in the user\'s Audio panel, ready for them to play.')
+  return lines.join('\n')
+}
+
+/**
+ * Seconds as a table cell.
+ * @param seconds - a length or time.
+ * @returns two decimals under 10 s, one from 10 s, such as `1.03` or `120.0`.
+ */
+function tableSeconds(seconds: number): string {
+  return seconds < 10 ? seconds.toFixed(2) : seconds.toFixed(1)
+}
+
+/**
+ * A linear amplitude as a table cell.
+ * @param amplitude - linear amplitude, where 1 is full scale.
+ * @returns dBFS with one decimal, or `-inf` for silence.
+ */
+function tableDecibels(amplitude: number): string {
+  return amplitude > 0 ? (20 * Math.log10(amplitude)).toFixed(1) : '-inf'
+}
+
+/**
+ * The hits cell of a row.
+ * @param row - the row.
+ * @returns `steady`, the count past four hits, `no hits`, or the hits' times; `-` without hits, as for music.
+ */
+function hitsCell(row: TableRow): string {
+  if (row.steady === true) return 'steady'
+  if (row.hits === undefined) return '-'
+  if (row.hits.length > LISTED_HITS) return `${String(row.hits.length)} hits`
+  return row.hits.length === 0 ? 'no hits' : row.hits.map(time => time.toFixed(2)).join(' ')
+}
+
+/**
+ * One row of the table.
+ * @param number - the row's number, from 1.
+ * @param row - the row.
+ * @returns its line.
+ */
+function tableRow(number: number, row: TableRow): string {
+  const head = `${String(number)} ${row.path}`
+  if (row.problem !== undefined || row.kind === undefined || row.seconds === undefined) return `${head}: ${row.problem ?? 'not measured.'}`
+  const opening = `${head} ${row.kind}, ${tableSeconds(row.seconds)}`
+  if (row.silent === true) return `${opening}, silent`
+  const loudness = row.loudness === undefined ? '-' : row.loudness.toFixed(1)
+  const end = row.measuredSeconds !== undefined || row.trailingSilence === undefined ? '-' : row.trailingSilence.toFixed(2)
+  return `${opening}, ${loudness}, ${tableDecibels(row.peak ?? 0)}, ${(row.leadingSilence ?? 0).toFixed(2)}/${end}, ${hitsCell(row)}`
+}
+
+/**
+ * The check lines of one measured row: a late start, clipping, silence a loop plays as a gap, and a measurement that
+ * stopped before the end.
+ * @param number - the row's number.
+ * @param row - the row, measured and not silent.
+ * @returns the lines.
+ */
+function rowChecks(number: number, row: TableRow): string[] {
+  const head = `${String(number)} ${row.path}`
+  const lines: string[] = []
+  const lead = row.leadingSilence ?? 0
+  if (row.kind !== 'music' && lead >= LATE_START_SECONDS) lines.push(`${head}: starts ${lead.toFixed(2)} s late; cut the start.`)
+  const clipped = row.clipped ?? 0
+  if (clipped > 0) lines.push(`${head}: ${String(clipped)} sample${clipped === 1 ? ' reaches' : 's reach'} full scale and clip; lower its level.`)
+  if (row.kind === 'music') {
+    const trail = row.measuredSeconds === undefined ? row.trailingSilence ?? 0 : 0
+    const ends: string[] = []
+    if (lead >= LOOP_GAP_SECONDS) ends.push(`${lead.toFixed(2)} s of silence at the start`)
+    if (trail >= LOOP_GAP_SECONDS) ends.push(`${trail.toFixed(2)} s ${ends.length > 0 ? '' : 'of silence '}at the end`)
+    if (ends.length > 0) lines.push(`${head}: ${ends.join(' and ')}, which a loop plays as a gap.`)
+  }
+  if (row.measuredSeconds !== undefined) lines.push(`${head}: the figures cover its first ${tableSeconds(row.measuredSeconds)} s.`)
+  return lines
+}
+
+/**
+ * The lines on sounds of one kind whose loudness lies more than 6 dB apart.
+ * @param rows - the rows.
+ * @returns a line per kind.
+ */
+function spreadChecks(rows: readonly TableRow[]): string[] {
+  return AUDIO_CATEGORIES.flatMap((kind) => {
+    const levels = rows.flatMap(row => row.kind === kind && row.silent !== true && row.loudness !== undefined ? [row.loudness] : [])
+    if (levels.length < 2) return []
+    const spread = Math.max(...levels) - Math.min(...levels)
+    return spread > KIND_SPREAD_DB ? [`The ${String(levels.length)} ${KIND_NAMES[kind][1]} are ${spread.toFixed(1)} dB apart in loudness.`] : []
+  })
+}
+
+/** What the text of a table says beside the table itself. */
+export interface TableNotes {
+  /** The caller's model does not accept images, so no picture was drawn. */
+  readonly pictureOmitted?: boolean
+}
+
+/**
+ * The text of an `audio_review` result with `paths`, before its picture: a row per sound with its kind, length,
+ * loudness, peak, silence at either end, and hits, or why it was not measured; the checks that apply; and what to do
+ * about the sounds the table could not hold or measure.
+ * @param table - the call's table.
+ * @param notes - what else the result says.
+ * @returns the text.
+ */
+export function describeTable(table: ReviewTable, notes: TableNotes = {}): string {
+  const measured = table.rows.filter(row => row.problem === undefined)
+  const lines = [measured.length === 0
+    ? `Measured no sounds of ${table.project}:`
+    : `Measured ${String(measured.length)} sound${measured.length === 1 ? '' : 's'} of ${table.project}, as kind, length s, LUFS, peak dBFS, s of silence at the start/end, times of its hits:`]
+  for (const [index, row] of table.rows.entries()) lines.push(tableRow(index + 1, row))
+  const checks = [
+    ...spreadChecks(table.rows),
+    ...table.rows.flatMap((row, index) => row.problem === undefined && row.silent !== true ? rowChecks(index + 1, row) : []),
+  ]
+  if (checks.length > 0) lines.push('Check:', ...checks)
+  if (table.found > table.rows.length) {
+    lines.push(`The table holds the first ${String(table.rows.length)} of ${String(table.found)} sounds; pass the rest, or folders below these, in another call.`)
+  }
+  if (table.truncated) lines.push('A folder holds more folders or sounds than one walk lists, so some sounds are missing; pass folders below it.')
+  if (table.unreadable > 0) lines.push(`${String(table.unreadable)} folder${table.unreadable === 1 ? '' : 's'} could not be read.`)
+  if (table.rows.some(row => row.code === AUDIO_ERROR.window)) {
+    lines.push('WASD Engine\'s window decodes the formats other than .wav: ask the user to open it, then pass those paths again.')
+  }
+  if (notes.pictureOmitted === true) lines.push('Your model does not accept images, so no picture was drawn.')
+  else if (table.nothingDrawn === true) lines.push('No picture was drawn: it shows the waveforms of .wav files, and none was measured.')
+  if (measured.length > 0) lines.push('Pass one sound as path for its spectrum, loop seam, stereo channels, and Godot import.')
   return lines.join('\n')
 }

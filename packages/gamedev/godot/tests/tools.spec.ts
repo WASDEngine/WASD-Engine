@@ -72,6 +72,14 @@ posix('godot_run and godot_stop', () => {
     expect((await fakeLog(c.project)).some(entry => (entry.argv as string[] | undefined)?.includes('--resolution'))).toBe(true)
   })
 
+  it('reports what the game logged until it stopped, and leaves what the engine printed as it shut down to godot_logs', async () => {
+    const leak = 'WARNING: 3 ObjectDB instances were leaked at exit (run with `--verbose` for details).\n     at: cleanup (core/object/object.cpp:2536)\n'
+    const c = await started({ game: { game: { logsOn: { quit: [{ level: 'error', message: 'last frame', time_ms: 1 }] }, quitStderr: leak } } })
+    expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.\n\nNew errors and warnings since your last Godot call:\n[error] last frame')
+    const logs = value(await callTool(c, 'godot_logs', { since: 0, levels: ['warning'] })) as { entries: { source: string; message: string }[] }
+    expect(logs.entries).toContainEqual(expect.objectContaining({ source: 'process', message: expect.stringContaining('ObjectDB instances were leaked at exit') as string }))
+  })
+
   it('starts the game, lets game time pass, and shows a screenshot in the same call', async () => {
     const c = await setup()
     const result = await callTool(c, 'godot_run', { wait: 0.05, screenshot: true })
@@ -98,7 +106,7 @@ posix('godot_run and godot_stop', () => {
     expect(value(result)).toMatchObject({ waited: { seconds: 0.05, timedOut: false }, screenshot: { width: 320, height: 180 } })
     expect(text(result)).toMatch(new RegExp('\n\nErrors and warnings logged while importing and starting:\n\\[warning, process\\] '
       + 'The game\'s first frame took 0\\.\\d s, so the game showed nothing and took no input until then; ', 'u'))
-    expect(text(result)).not.toContain('New errors since your last Godot call')
+    expect(text(result)).not.toContain('New errors and warnings since your last Godot call')
   })
 
   it('says when the wait after the start ended at its real-time limit', async () => {
@@ -168,6 +176,33 @@ posix('godot_run and godot_stop', () => {
     }
   })
 })
+
+/**
+ * Record without a game window or a video encoder: the run sends one frame, and a WASD Engine window stands in that
+ * reads the frames, uploads the video, and answers with a sheet when asked for one.
+ * @param c - the composition.
+ * @param asked - receives the sheet frames of each encode request.
+ * @returns a function that removes the stand-ins.
+ */
+function mockRecording(c: Composition, asked: number[] = []): () => void {
+  const start = vi.spyOn(GodotRun.prototype, 'startRecording').mockImplementation(async (recording, _params, sink) => {
+    sink.frame({ recording, index: 0, timeMs: 0, width: 64, height: 36, image: Buffer.from('JPEG-BYTES') })
+  })
+  const stop = vi.spyOn(GodotRun.prototype, 'stopRecording').mockImplementation(async recording => ({ recording, frames: 1, skipped: 0, seconds: 0.5, width: 64, height: 36 }))
+  const route = (path: string): ConnectionFetchRoute => [...c.routes].find(candidate => candidate.path === path) as ConnectionFetchRoute
+  const window = c.ctx.on('godot/record', async (request: GodotVideoEncodeEvent): Promise<GodotVideoEncodeResult> => {
+    asked.push(request.sheetFrames)
+    const url = `http://127.0.0.1/api/godot.recording?session=${request.sessionId}&run=${request.runId}&recording=${request.recording}`
+    await (await route('/api/godot.recording').fetch(new Request(url))).arrayBuffer()
+    await route('/api/godot.video').fetch(new Request(url.replace('godot.recording', 'godot.video'), { method: 'POST', body: new TextEncoder().encode('video') }))
+    return { codec: 'H.264', frames: 1, seconds: 0.5, width: 64, height: 36, bytes: 5, ...request.sheetFrames === 0 ? {} : { sheet: { data: 'AAAA', width: 2, height: 2, times: [0] } } }
+  })
+  return () => {
+    window()
+    start.mockRestore()
+    stop.mockRestore()
+  }
+}
 
 posix('observing the game', () => {
   it('captures screenshots at the model\'s image size and stores them', async () => {
@@ -332,20 +367,8 @@ posix('observing the game', () => {
     ['blind', 0, false],
   ] as const)('records the game for a %s model, with a sheet of frames only when the model sees images', async (model, sheetFrames, sheet) => {
     const c = await started({ model })
-    const start = vi.spyOn(GodotRun.prototype, 'startRecording').mockImplementation(async (recording, _params, sink) => {
-      sink.frame({ recording, index: 0, timeMs: 0, width: 64, height: 36, image: Buffer.from('JPEG-BYTES') })
-    })
-    const stop = vi.spyOn(GodotRun.prototype, 'stopRecording').mockImplementation(async recording => ({ recording, frames: 1, skipped: 0, seconds: 0.5, width: 64, height: 36 }))
-    const route = (path: string): ConnectionFetchRoute => [...c.routes].find(candidate => candidate.path === path) as ConnectionFetchRoute
     const asked: number[] = []
-    // The WASD Engine window: it reads the frames, uploads the video, and answers with a sheet when asked for one.
-    const window = c.ctx.on('godot/record', async (request: GodotVideoEncodeEvent): Promise<GodotVideoEncodeResult> => {
-      asked.push(request.sheetFrames)
-      const url = `http://127.0.0.1/api/godot.recording?session=${request.sessionId}&run=${request.runId}&recording=${request.recording}`
-      await (await route('/api/godot.recording').fetch(new Request(url))).arrayBuffer()
-      await route('/api/godot.video').fetch(new Request(url.replace('godot.recording', 'godot.video'), { method: 'POST', body: new TextEncoder().encode('video') }))
-      return { codec: 'H.264', frames: 1, seconds: 0.5, width: 64, height: 36, bytes: 5, ...request.sheetFrames === 0 ? {} : { sheet: { data: 'AAAA', width: 2, height: 2, times: [0] } } }
-    })
+    const restore = mockRecording(c, asked)
     try {
       const result = await callTool(c, 'godot_record', { seconds: 0.5 })
       expect(text(result)).toMatch(/^Recorded 0\.50 s at 30 fps, at real time: 1 frames of 64x36 px in H\.264, saved to .+\.mp4 \(1 KB\)/u)
@@ -354,9 +377,55 @@ posix('observing the game', () => {
       expect(text(result).includes('You receive no images in this Session, so this result leaves the sheet of frames out; the saved video holds them.')).toBe(!sheet)
       expect(await readFile(value(result).path as string, 'utf8')).toBe('video')
     } finally {
-      window()
-      start.mockRestore()
-      stop.mockRestore()
+      restore()
+    }
+  })
+
+  it('records while code plays the game, and says how the code ended with the lines the game printed', async () => {
+    const c = await started({
+      game: {
+        game: {
+          code: {
+            'walk()': { logs: [{ level: 'stdout', message: 'walked', time_ms: 1 }, { level: 'stdout', message: 'turned', time_ms: 1 }], value: 4, valueType: 'int' },
+            'fail()': {
+              logs: [
+                { level: 'script_error', message: 'Invalid call', file: 'res://wasd_eval_2.gd', line: 1, time_ms: 1 },
+                { level: 'script_error', message: 'Still walking', file: 'res://wasd_eval_1.gd', line: 3, time_ms: 1 },
+              ],
+              error: 'the code stopped at an error:\n1: Invalid call',
+              script: 'res://wasd_eval_2.gd',
+            },
+            'slow()': { delayMs: 2000 },
+          },
+        },
+      },
+    })
+    const restore = mockRecording(c)
+    try {
+      const walked = await callTool(c, 'godot_record', { seconds: 0.5, code: 'walk()', sheet_frames: 0 })
+      expect(value(walked)).toMatchObject({ code: { value: 4, valueType: 'int' }, printed: ['walked', 'turned'] })
+      expect(text(walked).split('\n').slice(1)).toEqual([
+        expect.stringMatching(/^The code returned int: 4 after \d+\.\d\d s\. Printed: walked; turned$/u),
+        '',
+        'No new errors or warnings.',
+      ])
+      // The code's error is in the result's own words, so the closing report leaves it out, but not the errors of other
+      // code that still runs in the game.
+      const failed = await callTool(c, 'godot_record', { seconds: 0.5, code: 'fail()', sheet_frames: 0 })
+      expect(value(failed)).toMatchObject({ code: { error: 'the code stopped at an error:\n1: Invalid call' } })
+      expect(value(failed)).not.toHaveProperty('code.listed')
+      expect(text(failed).split('\n').slice(1)).toEqual([
+        'The code stopped at an error:',
+        '1: Invalid call',
+        '',
+        'New errors and warnings since your last Godot call:',
+        '[script_error] res://wasd_eval_1.gd:3: Still walking',
+      ])
+      const slow = await callTool(c, 'godot_record', { seconds: 0.5, code: 'slow()', sheet_frames: 0 })
+      expect(text(slow).split('\n')[1]).toBe('The code was still running when the recording ended; it keeps running in the game.')
+      expect(text(await callTool(c, 'godot_record', { seconds: 0.5, code: ' ' }))).toBe('Error: code must not be empty.')
+    } finally {
+      restore()
     }
   })
 
@@ -409,7 +478,7 @@ posix('observing the game', () => {
     }
     const c = await started({ game: { game: { tree, treeTruncated: true, evalValue: { x: 1 } } } })
     const evaluated = await callTool(c, 'godot_eval', { expression: 'scene.position', node: '/root/Main' })
-    expect(text(evaluated)).toBe('String: {"x":1}')
+    expect(text(evaluated)).toBe('String: {"x":1}\n\nNo new errors or warnings.')
     const seen = await callTool(c, 'godot_eval', { expression: 'scene.position', screenshot: true })
     expect(value(seen)).toMatchObject({ value: { x: 1 }, screenshot: { width: 320, height: 180 } })
     expect(text(seen)).toMatch(/^String: \{"x":1\}\n\nScreenshot at frame/u)
@@ -423,6 +492,8 @@ posix('observing the game', () => {
       '  Player (ColorRect) res://player.gd processing disabled 3 children not listed',
       '',
       'The node limit cut the tree; narrow it with node or depth.',
+      '',
+      'No new errors or warnings.',
     ].join('\n'))
     expect(text(await callTool(c, 'godot_scene_tree', { depth: 65 }))).toContain('depth must be from 0 to 64.')
     expect(formatTree('not a node')).toBe('')
@@ -498,7 +569,10 @@ posix('observing the game', () => {
     expect(result.content.some(block => block.type === 'image')).toBe(false)
     const requests = await fakeRequests(c.project)
     expect(requests.some(request => request.type === 'input')).toBe(true)
-    expect(text(await callTool(c, 'godot_audio', { events: [{ kind: 'mouse_button', button: 'left', pressed: true, x: 1, y: 1 }] }))).toContain('this game has no screenshot yet')
+    // Without any screenshot in the Session, mouse coordinates are window pixels.
+    const click = { kind: 'mouse_button', button: 'left', pressed: true, x: 1, y: 1 }
+    expect(value(await callTool(c, 'godot_audio', { seconds: 0.25, events: [click] }))).toMatchObject({ seconds: 0.25 })
+    expect((await fakeRequests(c.project)).filter(request => request.type === 'input').at(-1)).toMatchObject({ events: [click] })
   })
 
   it('reports a mix that peaks just below full scale at 0.0 dBFS', async () => {
@@ -582,23 +656,51 @@ posix('driving the game', () => {
   it('maps mouse coordinates from the latest screenshot to window pixels', async () => {
     const c = await started()
     const click = { kind: 'mouse_button', button: 'left', pressed: true, x: 100, y: 50 }
-    expect(text(await callTool(c, 'godot_input', { events: [click] }))).toContain('this game has no screenshot yet')
-    expect(text(await callTool(c, 'godot_input', { events: [{ kind: 'key', key: 'Space', pressed: true, hold: 0.1 }] }))).toMatch(/^Sent 1 events over 1 frames \(0\.00 s\); the game is at frame \d+\.$/u)
+    // Without any screenshot in the Session, the coordinates are window pixels.
+    expect(text(await callTool(c, 'godot_input', { events: [click] }))).toMatch(/^Sent 1 events over 1 frames \(0\.00 s\); the game is at frame \d+\.\n\nNo new errors or warnings\.$/u)
+    expect(text(await callTool(c, 'godot_input', { events: [{ kind: 'key', key: 'Space', pressed: true, hold: 0.1 }] }))).toMatch(/^Sent 1 events over 1 frames \(0\.00 s\); the game is at frame \d+\.\n\nNo new errors or warnings\.$/u)
     await callTool(c, 'godot_screenshot')
     const result = await callTool(c, 'godot_input', { events: [click, { kind: 'mouse_motion', x: 10, y: 10 }], screenshot: true })
     expect(value(result)).toMatchObject({ events: 2, screenshot: { width: 320, height: 180 } })
     expect(result.content.at(-1)).toMatchObject({ type: 'image' })
     expect(text(result)).toContain('Screenshot at frame')
     await callTool(c, 'godot_input', { events: [click], coordinate_space: 'window' })
+    // A motion by dx and dy alone, as a game that captures the mouse reads it, takes place at the window's center.
+    await callTool(c, 'godot_input', { events: [{ kind: 'mouse_motion', dx: 8, dy: -4 }] })
+    // A restart keeps the latest screenshot for a window of the same size.
+    await callTool(c, 'godot_run')
+    await callTool(c, 'godot_input', { events: [click] })
     const inputs = (await fakeRequests(c.project)).filter(request => request.type === 'input')
     expect(inputs.map(request => request.events)).toEqual([
+      [click],
       [{ kind: 'key', key: 'Space', pressed: true, hold: 0.1 }],
       [{ ...click, x: 200, y: 100 }, { kind: 'mouse_motion', x: 20, y: 20 }],
       [click],
+      [{ kind: 'mouse_motion', dx: 16, dy: -8, x: 320, y: 180 }],
+      [{ ...click, x: 200, y: 100 }],
     ])
     expect(text(await callTool(c, 'godot_input', { events: [{ kind: 'key', pressed: true }] }))).toContain('a key event needs key or keycode')
+    for (const motion of [{ kind: 'mouse_motion' }, { kind: 'mouse_motion', x: 1, dx: 1 }]) {
+      expect(text(await callTool(c, 'godot_input', { events: [motion] }))).toMatch(/a mouse_motion event needs x and y, or dx or dy|give x and y together/u)
+    }
+    // A window of another size has no screenshot that the coordinates could refer to.
+    await configureFake(c.project, { game: { width: 320, height: 200 } })
     await callTool(c, 'godot_run')
-    expect(text(await callTool(c, 'godot_input', { events: [click] }))).toContain('this game has no screenshot yet')
+    expect(text(await callTool(c, 'godot_input', { events: [click] }))).toBe(
+      'Error: Mouse coordinates are screenshot pixels, but your latest screenshot shows a 640x360 window and this game\'s window is 320x200; '
+      + 'call godot_screenshot first, or pass coordinate_space "window".',
+    )
+    expect(text(await callTool(c, 'godot_screenshot', { region: { x: 0, y: 0, width: 10, height: 10 } }))).toBe(
+      'Error: region is in screenshot pixels, but your latest screenshot shows a 640x360 window and this game\'s window is 320x200; '
+      + 'call godot_screenshot first, or pass coordinate_space "window".',
+    )
+    // Window pixels need no screenshot, and neither does a motion by dx and dy alone, which then moves by window pixels.
+    expect(text(await callTool(c, 'godot_input', { events: [click], coordinate_space: 'window' }))).toMatch(/^Sent 1 events/u)
+    expect(text(await callTool(c, 'godot_input', { events: [{ kind: 'mouse_motion', dx: 12, dy: -5 }] }))).toMatch(/^Sent 1 events/u)
+    expect((await fakeRequests(c.project)).filter(request => request.type === 'input').slice(-2).map(request => request.events)).toEqual([
+      [click],
+      [{ kind: 'mouse_motion', dx: 12, dy: -5, x: 160, y: 100 }],
+    ])
   })
 
   it('refuses a screenshot the model cannot see before it sends events or waits', async () => {
@@ -633,15 +735,15 @@ posix('driving the game', () => {
 
   it('waits game time, pauses, resumes, and steps', async () => {
     const c = await started()
-    expect(text(await callTool(c, 'godot_wait', { frames: 3 }))).toMatch(/^Waited 3 frames \(0\.05 s of game time\); the game is at frame \d+\.$/u)
+    expect(text(await callTool(c, 'godot_wait', { frames: 3 }))).toMatch(/^Waited 3 frames \(0\.05 s of game time\); the game is at frame \d+\.\n\nNo new errors or warnings\.$/u)
     const waited = await callTool(c, 'godot_wait', { seconds: 0.05, screenshot: true })
     expect(value(waited)).toMatchObject({ seconds: 0.05, screenshot: { width: 320 } })
     expect(waited.content.at(-1)).toMatchObject({ type: 'image' })
-    expect(text(await callTool(c, 'godot_control', { action: 'pause' }))).toMatch(/^The game is paused at frame \d+\.$/u)
+    expect(text(await callTool(c, 'godot_control', { action: 'pause' }))).toMatch(/^The game is paused at frame \d+\.\n\nNo new errors or warnings\.$/u)
     expect(text(await callTool(c, 'godot_wait', { seconds: 1 }))).toContain('The game is paused, so game time does not advance')
     expect(text(await callTool(c, 'godot_wait', { frames: 2 }))).toContain('and paused.')
-    expect(text(await callTool(c, 'godot_control', { action: 'resume' }))).toMatch(/^The game is running at frame \d+\.$/u)
-    expect(text(await callTool(c, 'godot_control', { action: 'step', frames: 4 }))).toMatch(/^Ran 4 frames\. The game is paused at frame \d+\.$/u)
+    expect(text(await callTool(c, 'godot_control', { action: 'resume' }))).toMatch(/^The game is running at frame \d+\.\n\nNo new errors or warnings\.$/u)
+    expect(text(await callTool(c, 'godot_control', { action: 'step', frames: 4 }))).toMatch(/^Ran 4 frames\. The game is paused at frame \d+\.\n\nNo new errors or warnings\.$/u)
     expect(value(await callTool(c, 'godot_control', { action: 'step' }))).toMatchObject({ frames: 1, paused: true })
   })
 
@@ -653,7 +755,8 @@ posix('driving the game', () => {
     expect(text(waited)).toContain('Game time passes only while the game runs unpaused.')
     const stepped = await callTool(c, 'godot_control', { action: 'step', frames: 8 })
     expect(value(stepped)).toMatchObject({ frames: 4, paused: false, endedEarly: true, timedOut: false })
-    const early = /^Ran 4 frames before a pause, a resume, or a newer step ended the step\. The game is running at frame \d+\.$/u
+    const early = new RegExp('^Ran 4 frames before a pause, a resume, or a newer step ended the step\\. The game is running at frame \\d+\\.'
+      + '\n\nNo new errors or warnings\\.$', 'u')
     expect(text(stepped)).toMatch(early)
   })
 
@@ -664,11 +767,12 @@ posix('driving the game', () => {
     expect(value(input)).toMatchObject({ events: 1, timedOut: true })
     const frame = value(input).frame as number
     expect(text(input)).toBe(
-      `The input ended at its real-time limit after 1 of its events, over 1 frames (0.00 s); the keys and buttons it held were released, and the game is at frame ${frame}.`,
+      `The input ended at its real-time limit after 1 of its events, over 1 frames (0.00 s); the keys and buttons it held were released, and the game is at frame ${frame}.\n\nNo new errors or warnings.`,
     )
     const stepped = await callTool(c, 'godot_control', { action: 'step', frames: 8 })
     expect(value(stepped)).toMatchObject({ frames: 4, paused: true, endedEarly: false, timedOut: true })
-    expect(text(stepped)).toMatch(/^Ran 4 frames before the step reached its real-time limit\. The game is paused at frame \d+\.$/u)
+    expect(text(stepped)).toMatch(new RegExp('^Ran 4 frames before the step reached its real-time limit\\. The game is paused at frame \\d+\\.'
+      + '\n\nNo new errors or warnings\\.$', 'u'))
     expect((await fakeRequests(c.project)).find(request => request.type === 'input')).toMatchObject({ timeoutMs: 2000 + 200 + 5000 })
   })
 
@@ -707,7 +811,7 @@ posix('new error reports', () => {
     const c = await started({ game: { game: { logsOn: { tree: burst, eval: [{ level: 'script_error', message: 'late', file: 'res://x.gd', line: 2, time_ms: 1 }] }, replies: { eval: 'error', pause: 'error' } } } })
     const result = await callTool(c, 'godot_scene_tree')
     expect(value(result)).toMatchObject({ moreNewErrors: 2 })
-    expect(text(result)).toContain('New errors since your last Godot call:\n[error] e0\n')
+    expect(text(result)).toContain('New errors and warnings since your last Godot call:\n[error] e0\n')
     expect(text(result)).toContain('… and 2 more; read them with godot_logs.')
     expect(text(await callTool(c, 'godot_control', { action: 'resume' }))).not.toContain('New errors')
     const plain = await callTool(c, 'godot_control', { action: 'pause' })
@@ -715,7 +819,63 @@ posix('new error reports', () => {
     expect(text(plain)).toBe('Error: fake pause failure')
     const failed = await callTool(c, 'godot_eval', { expression: 'x' })
     expect(failed.isError).toBe(true)
-    expect(text(failed)).toBe('Error: fake eval failure\n\nNew errors since your last Godot call:\n[script_error] res://x.gd:2: late')
+    expect(text(failed)).toBe('Error: fake eval failure\n\nNew errors and warnings since your last Godot call:\n[script_error] res://x.gd:2: late')
+  })
+
+  it('returns the lines that godot_eval code printed, and leaves the errors of code that failed to its failure', async () => {
+    const printed = Array.from({ length: 22 }, (_, index) => ({ level: 'stdout', message: `line ${index}`, time_ms: 1 }))
+    const failing = [
+      { level: 'stdout', message: 'before', time_ms: 1 },
+      { level: 'script_error', message: 'Invalid call', file: 'res://wasd_eval_2.gd', line: 2, time_ms: 1 },
+      { level: 'warning', message: 'other', file: 'res://player.gd', line: 1, time_ms: 1 },
+      // Code of an earlier call that still runs in the game.
+      { level: 'script_error', message: 'Still running', file: 'res://wasd_eval_1.gd', line: 4, time_ms: 1 },
+    ]
+    const c = await started({
+      game: {
+        game: {
+          code: {
+            'print_all()': { logs: printed, value: 3, valueType: 'int' },
+            'fail()': { logs: failing, error: 'the code stopped at an error:\n2: Invalid call', script: 'res://wasd_eval_2.gd' },
+            'stuck()': {
+              logs: [{ level: 'script_error', message: 'Out of bounds', file: 'res://wasd_eval_3.gd', line: 1, time_ms: 1 }],
+              error: 'the code did not finish within its time limit; it keeps running in the game',
+            },
+          },
+        },
+      },
+    })
+    const result = await callTool(c, 'godot_eval', { code: 'print_all()' })
+    expect(value(result)).toMatchObject({ value: 3, morePrinted: 2 })
+    expect(text(result)).toBe([
+      'int: 3',
+      '',
+      'Printed:',
+      ...printed.slice(0, 20).map(line => line.message),
+      '… and 2 more lines; read them with godot_logs.',
+      '',
+      'No new errors or warnings.',
+    ].join('\n'))
+    const failed = await callTool(c, 'godot_eval', { code: 'fail()' })
+    expect(failed.isError).toBe(true)
+    expect(text(failed)).toBe([
+      'Error: the code stopped at an error:',
+      '2: Invalid call',
+      '',
+      'Printed:',
+      'before',
+      '',
+      'New errors and warnings since your last Godot call:',
+      '[warning] res://player.gd:1: other',
+      '[script_error] res://wasd_eval_1.gd:4: Still running',
+    ].join('\n'))
+    // A failure that lists no errors leaves the code's errors to the closing report.
+    expect(text(await callTool(c, 'godot_eval', { code: 'stuck()' }))).toBe([
+      'Error: the code did not finish within its time limit; it keeps running in the game',
+      '',
+      'New errors and warnings since your last Godot call:',
+      '[script_error] res://wasd_eval_3.gd:1: Out of bounds',
+    ].join('\n'))
   })
 
   it('formats entries and reports compactly', () => {
@@ -723,7 +883,7 @@ posix('new error reports', () => {
     expect(toolLogEntry(long).message).toHaveLength(501)
     expect(formatLogEntry({ seq: 2, source: 'check', level: 'warning', message: 'm', file: 'res://a.gd' })).toBe('[warning, check] res://a.gd: m')
     expect(formatDigest({})).toBe('')
-    expect(formatDigest({ newErrors: [{ seq: 1, source: 'game', level: 'error', message: 'm' }] })).toBe('New errors since your last Godot call:\n[error] m')
+    expect(formatDigest({ newErrors: [{ seq: 1, source: 'game', level: 'error', message: 'm' }] })).toBe('New errors and warnings since your last Godot call:\n[error] m')
   })
 })
 
@@ -742,7 +902,7 @@ posix('result text', () => {
     expect(shot[0]).toMatchObject({ text: expect.stringContaining('Screenshot at frame 9 (paused)') as string })
     expect(shot[1]).toEqual({ type: 'image', attachment: image })
     const checked = render('godot_check', { projectDir: '/p', checked: 1, total: 5, files: [{ path: 'res://a.gd', issues: [{ level: 'error', file: 'res://a.gd', message: 'm' }] }] })
-    expect(checked[0]).toMatchObject({ text: 'Checked 1 of 5 scripts in /p; 1 have problems:\n[error] res://a.gd: m' })
+    expect(checked[0]).toMatchObject({ text: 'Checked 1 of 5 scripts in /p; 1 has errors of its own:\n[error] res://a.gd: m' })
     const warned = render('godot_check', { projectDir: '/p', checked: 1, total: 1, importWarning: 'The import warning.', files: [] })
     expect(warned[0]).toMatchObject({ text: 'The import warning.\nChecked 1 scripts in /p: no errors.' })
     const long = render('godot_eval', { value: 'x'.repeat(TEXT_BUDGET * 2), valueType: 'String' })[0]
@@ -795,8 +955,45 @@ posix('godot_check', () => {
     })
     await scripts(c)
     const result = await callTool(c, 'godot_check')
-    expect(text(result)).toBe(`Checked 2 scripts in ${c.project}; 1 have problems:\n[script_error] res://player.gd:4: Parse Error: Expected ":".`)
+    expect(text(result)).toBe(`Checked 2 scripts in ${c.project}; 1 has errors of its own:\n[script_error] res://player.gd:4: Parse Error: Expected ":".`)
     expect(value(result)).toMatchObject({ checked: 2, total: 2, files: [{ path: 'res://player.gd', issues: [{ line: 4 }] }] })
+  })
+
+  it('lists each problem once with its line, then the scripts that fail only because they load one that fails', async () => {
+    const parse = { level: 'script_error', message: 'Parse Error: Identifier "y" not declared in the current scope.', file: 'res://player.gd', line: 1, function: 'GDScript::reload' }
+    const depended = { level: 'script_error', message: 'Compile Error: Failed to compile depended scripts.', file: 'res://levels/one.gd', line: 0, function: 'GDScript::reload' }
+    const c = await setup({ game: { check: { errors: { 'res://player.gd': [parse], 'res://levels/one.gd': [depended, parse] } } } })
+    await scripts(c)
+    const result = await callTool(c, 'godot_check')
+    expect(text(result)).toBe([
+      `Checked 2 scripts in ${c.project}; 1 has errors of its own:`,
+      '[script_error] res://player.gd:1: Parse Error: Identifier "y" not declared in the current scope.',
+      '    1: extends Node',
+      '1 more script fails only because it loads these: res://levels/one.gd.',
+    ].join('\n'))
+    // A check alone names the scripts that load failing ones.
+    const check = c.ctx.tools.get('godot_check')
+    const files = [1, 2].map(n => ({ path: `res://${n}.gd`, issues: [{ ...depended, file: `res://${n}.gd` }] }))
+    const only = check?.output.render({}, { projectDir: '/p', checked: 2, total: 2, files })
+    expect(only?.[0]).toEqual({ type: 'text', text: 'Checked 2 scripts in /p; 2 scripts fail only because they load scripts that fail to compile: res://1.gd, res://2.gd.' })
+  })
+
+  it('names a script that the check reaches through another and that fails only because of a third with the scripts that load failing ones', async () => {
+    // levels/one.gd loads hive.gd, which loads bee.gd, the one script with an error of its own.
+    const bee = { level: 'script_error', message: 'Parse Error: Identifier "y" not declared in the current scope.', file: 'res://bee.gd', line: 4, function: 'GDScript::reload' }
+    const depended = { level: 'script_error', message: 'Compile Error: Failed to compile depended scripts.', line: 0, function: 'GDScript::reload' }
+    const errors = [bee, { ...depended, file: 'res://hive.gd' }, { ...depended, file: 'res://levels/one.gd' }]
+    const c = await setup({ game: { check: { errors: { 'res://levels/one.gd': errors } } } })
+    await scripts(c)
+    await writeFile(join(c.project, 'bee.gd'), 'class_name Bee\nextends Node\nfunc sting():\n\treturn y\n')
+    await writeFile(join(c.project, 'hive.gd'), 'extends Node\nvar bee := Bee.new()\n')
+    const result = await callTool(c, 'godot_check', { paths: ['res://levels/one.gd'] })
+    expect(text(result)).toBe([
+      `Checked 1 scripts in ${c.project}; 1 has errors of its own:`,
+      '[script_error] res://bee.gd:4: Parse Error: Identifier "y" not declared in the current scope.',
+      '    4: \treturn y',
+      '2 more scripts fail only because they load these: res://hive.gd, res://levels/one.gd.',
+    ].join('\n'))
   })
 
   it('checks named files and folders of a named or running project', async () => {

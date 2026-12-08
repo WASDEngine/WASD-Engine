@@ -1,10 +1,14 @@
 /**
  * A fake WASD Engine API on loopback HTTP for the ElevenLabs specs: the audio routes and the clone routes, answering
- * with canned voices, audio, and clones, or with an error status a spec sets. It records each request with its method,
- * token, and body: the JSON object, or a clone's form fields with each file's name, type, and size.
+ * with canned voices, audio, and clones, or with an error status a spec sets. A sound effect is a real WAV take, or
+ * whatever a spec's `sound` returns; its answer may wait for the spec's `hold` and may break off after its first
+ * bytes, while the fake counts the sound requests in flight, until each is answered or its client goes away. It
+ * records each request with its method, token, and body: the JSON object, or a clone's form fields with each file's
+ * name, type, and size.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { encodeWav16 } from '@deepseek-ai/dsh-game-audio/audio'
 
 /** One request the fake received. */
 export interface FakeRequest {
@@ -20,10 +24,11 @@ export interface FakeRequest {
 /** The id of the clone the fake makes. */
 export const CLONE_ID = 'CloneRhea00000000000'
 
-/** An error answer: status and the API's error message. */
+/** An error answer: status, the API's error message, and the seconds of its `retry-after` header. */
 export interface FakeFailure {
   readonly status: number
   readonly message?: string
+  readonly retryAfter?: number
 }
 
 /** A running fake API. */
@@ -34,6 +39,21 @@ export interface FakeAudioApi {
   readonly requests: FakeRequest[]
   /** An error answer for every request to a path, until removed. */
   readonly failures: Map<string, FakeFailure>
+  /** An error answer for one sound effect request, by its body; undefined answers with the sound. */
+  fail: ((body: Record<string, unknown>) => FakeFailure | undefined) | undefined
+  /** The file of a .wav sound effect, by its body. Default: {@link SOUND}. */
+  sound: (body: Record<string, unknown>) => Buffer
+  /** Waited for before a sound effect request is answered. */
+  hold: ((body: Record<string, unknown>) => Promise<void>) | undefined
+  /**
+   * Whether a sound effect's answer breaks off after its status, its headers, and half of its file, as a dropped
+   * connection ends it, by its body.
+   */
+  breakOff: ((body: Record<string, unknown>) => boolean) | undefined
+  /** Sound effect requests being answered now; a request whose client went away no longer counts. */
+  inFlight: number
+  /** Most sound effect requests answered at once. */
+  mostInFlight: number
   /** Stop listening. */
   close(): Promise<void>
 }
@@ -41,8 +61,56 @@ export interface FakeAudioApi {
 /** The bytes the fake sends for an MP3 file. */
 export const MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(509, 1)])
 
-/** The bytes the fake sends for a WAV file. */
+/** The bytes the fake sends for a WAV file of speech; no decoder reads them. */
 export const WAV = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVE'), Buffer.alloc(300, 2)])
+
+/** What a take of {@link take} holds. */
+export interface TakeOptions {
+  /** Length in seconds. Default: 0.6. */
+  readonly seconds?: number
+  readonly sampleRate?: number
+  readonly channels?: number
+  /** Seconds at which a burst of noise starts, each decaying over 0.12 s. Default: one at 0.1 s. */
+  readonly bursts?: readonly number[]
+  /** Peak of the noise, where 1 is full scale. Default: 0.25. */
+  readonly level?: number
+  /** Noise at one level over the whole take, as rain or a hum, instead of bursts. */
+  readonly steady?: boolean
+}
+
+/**
+ * A 16-bit WAV take, the same for the same options: noise in bursts that decay, or noise at one level, between
+ * silence.
+ * @param options - what the take holds.
+ * @returns the file.
+ */
+export function take(options: TakeOptions = {}): Buffer {
+  const { seconds = 0.6, sampleRate = 48_000, channels = 2, bursts = [0.1], level = 0.25, steady = false } = options
+  const frames = Math.round(seconds * sampleRate)
+  const samples = new Float32Array(frames * channels)
+  // Xorshift noise, the same on every run.
+  let seed = 0x2545_f491
+  const noise = (): number => {
+    seed ^= seed << 13
+    seed ^= seed >>> 17
+    seed ^= seed << 5
+    return (seed >>> 0) / 2_147_483_648 - 1
+  }
+  for (let frame = 0; frame < frames; frame++) {
+    const time = frame / sampleRate
+    let envelope = steady ? 1 : 0
+    for (const start of steady ? [] : bursts) {
+      if (time >= start && time < start + 0.12) envelope = Math.max(envelope, Math.exp(-(time - start) * 30))
+    }
+    for (let channel = 0; channel < channels; channel++) {
+      samples[frame * channels + channel] = envelope === 0 ? 0 : noise() * level * envelope
+    }
+  }
+  return Buffer.from(encodeWav16({ sampleRate, channels, frames, samples }))
+}
+
+/** The take the fake sends for a .wav sound effect: one burst of noise 0.1 s into 0.6 s of 48 kHz stereo. */
+export const SOUND = take()
 
 /** The voices the fake lists. */
 export const VOICES = [
@@ -69,6 +137,9 @@ export const VOICES = [
     preview_url: '',
   },
 ]
+
+/** The route of sound effects. */
+const SOUND_PATH = '/v1/audio/sound-effects'
 
 /** The length the fake reports for each kind of audio, in milliseconds. */
 export const DURATIONS: Readonly<Record<string, number>> = {
@@ -97,10 +168,13 @@ async function readBody(request: IncomingMessage): Promise<Record<string, unknow
 }
 
 function answer(fake: FakeAudioApi, request: FakeRequest, response: ServerResponse): void {
-  const failure = fake.failures.get(request.path)
+  const failure = fake.failures.get(request.path) ?? (request.path === SOUND_PATH ? fake.fail?.(request.body) : undefined)
   if (failure !== undefined) {
     const body = failure.message === undefined ? 'oops' : JSON.stringify({ type: 'error', error: { type: 'api_error', message: failure.message } })
-    response.writeHead(failure.status, { 'content-type': failure.message === undefined ? 'text/plain' : 'application/json' })
+    response.writeHead(failure.status, {
+      'content-type': failure.message === undefined ? 'text/plain' : 'application/json',
+      ...failure.retryAfter === undefined ? {} : { 'retry-after': String(failure.retryAfter) },
+    })
     response.end(body)
     return
   }
@@ -128,8 +202,14 @@ function answer(fake: FakeAudioApi, request: FakeRequest, response: ServerRespon
     return
   }
   const wav = request.body.format === 'wav'
-  response.writeHead(200, { 'content-type': wav ? 'audio/wav' : 'audio/mpeg', 'x-audio-duration-ms': String(duration) })
-  response.end(wav ? WAV : MP3)
+  const file = !wav ? MP3 : request.path === SOUND_PATH ? fake.sound(request.body) : WAV
+  const headers = { 'content-type': wav ? 'audio/wav' : 'audio/mpeg', 'x-audio-duration-ms': String(duration), 'content-length': String(file.length) }
+  response.writeHead(200, headers)
+  if (request.path === SOUND_PATH && fake.breakOff?.(request.body) === true) {
+    response.write(file.subarray(0, Math.floor(file.length / 2)), () => { response.destroy() })
+    return
+  }
+  response.end(file)
 }
 
 /**
@@ -141,6 +221,12 @@ export async function startFakeAudioApi(): Promise<FakeAudioApi> {
     origin: '',
     requests: [],
     failures: new Map(),
+    fail: undefined,
+    sound: () => SOUND,
+    hold: undefined,
+    breakOff: undefined,
+    inFlight: 0,
+    mostInFlight: 0,
     close: () => new Promise<void>((resolve, reject) => {
       server.close((error) => {
         if (error === undefined) resolve()
@@ -158,7 +244,25 @@ export async function startFakeAudioApi(): Promise<FakeAudioApi> {
         body: await readBody(request),
       }
       fake.requests.push(recorded)
-      answer(fake, recorded, response)
+      if (recorded.path !== SOUND_PATH) {
+        answer(fake, recorded, response)
+        return
+      }
+      fake.inFlight += 1
+      fake.mostInFlight = Math.max(fake.mostInFlight, fake.inFlight)
+      let open = true
+      const settle = (): void => {
+        if (open) fake.inFlight -= 1
+        open = false
+      }
+      // A client that gives up while its answer waits closes the connection, and nothing answers it any more.
+      response.once('close', settle)
+      try {
+        await fake.hold?.(recorded.body)
+        if (open) answer(fake, recorded, response)
+      } finally {
+        settle()
+      }
     })()
   })
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })

@@ -92,9 +92,12 @@ export class GodotSession {
   run: GodotRun | undefined
   /** Cursor of the Session's last log read. */
   logCursor = 0
-  /** Sequence number through which error-level entries were reported to the Session. */
+  /** Sequence number through which errors and warnings were reported to the Session. */
   digestCursor = 0
-  /** Frame of the latest screenshot, for input coordinates in screenshot pixels. */
+  /**
+   * Frame of the latest screenshot, for input coordinates in screenshot pixels; a restart keeps it, and it serves the
+   * new run while the window has the same size.
+   */
   screenshot: ScreenshotFrame | undefined
   /** Whether the Session closed. */
   closed = false
@@ -127,7 +130,6 @@ export class GodotSession {
   attach(run: GodotRun): void {
     this.unsubscribe?.()
     this.run = run
-    this.screenshot = undefined
     this.unsubscribe = run.subscribe((event) => { this.changed(event.type === 'logs' ? 'logs' : 'run') })
     this.changed('run')
   }

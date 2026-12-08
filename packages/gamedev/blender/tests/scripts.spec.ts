@@ -34,7 +34,7 @@ function options(overrides: Partial<BlenderServerOptions> = {}): BlenderServerOp
     requestTimeoutMs: 600_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536, maxWorkers: 4, workerMemoryBytes: 0,
     workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000, workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 2,
     scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 1024 * 1024, executePreviewEdge: 512,
-    executePreviewMaxEdge: 768, ...overrides,
+    executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000, ...overrides,
   }
 }
 
@@ -84,13 +84,16 @@ describe('BlenderScripts', () => {
     const report = await scripts().run(call(script, { blend, runs: [{ args: ['--fps', '30'] }] }), signal())
     const run = report.runs[0]!
     expect(report).toMatchObject({ script, blend, runtime: 'the bpy module that WASD Engine ships', parallel: 1, notes: ['Unpacked bpy.'] })
-    expect(run).toMatchObject({ args: ['--fps', '30'], status: 'finished', exitCode: 0, lastLine: 'warning: slow', files: ['clips/walk.json', 'received.json'], totalFiles: 2 })
+    expect(run).toMatchObject({
+      args: ['--fps', '30'], status: 'finished', exitCode: 0, limitMs: 30_000, lastLine: 'warning: slow', files: ['clips/walk.json', 'received.json'], totalFiles: 2,
+    })
     expect(run.folder).toBe(join(report.resultsDir, '1'))
     expect(report.resultsDir.startsWith(join(dataRoot, 'script-runs'))).toBe(true)
     expect(report.output).toBe('loading\n\nbaked 3 clips\nwarning: slow')
     expect(report.omittedLines).toBe(0)
     expect(await received(run.folder)).toMatchObject({
       args: ['--fps', '30'], cwd: await realpath(project), blend, script, user: join(run.folder, 'blender-user'), userExists: true, pipe: true,
+      threads: null,
     })
     // The Blender user folder goes with the run; the log and the summary stay.
     expect(existsSync(join(run.folder, 'blender-user'))).toBe(false)
@@ -155,7 +158,30 @@ describe('BlenderScripts', () => {
     const report = await scripts({ maxScripts: 1 }).run(call(script, { callTimeoutMs: 800, runs: [{ args: [] }, { args: [] }] }), signal())
     expect(Date.now() - started).toBeLessThan(4000)
     expect(report.runs.map(run => run.status)).toEqual(['timed-out', 'not-started'])
-    expect(report.runs[1]).toMatchObject({ reason: 'The call\'s 1 seconds ran out before the run could start.', durationMs: 0, files: [], totalFiles: 0 })
+    // The run started with what was left of the call's time as its limit.
+    expect(report.runs[0]!.limitMs).toBeGreaterThan(0)
+    expect(report.runs[0]!.limitMs).toBeLessThanOrEqual(800)
+    expect(report.runs[1]).toMatchObject({
+      reason: 'The call\'s 1 seconds ran out before the run could start.', durationMs: 0, limitMs: 0, files: [], totalFiles: 0,
+    })
+  })
+
+  it('counts the call\'s time from startedAt when the call names it', async () => {
+    const script = await plan('long.json', { sleepMs: 5000 })
+    const started = Date.now()
+    const report = await scripts({ maxScripts: 1 }).run(call(script, {
+      callTimeoutMs: 60_000, startedAt: started - 59_200, runs: [{ args: [] }, { args: [] }],
+    }), signal())
+    expect(Date.now() - started).toBeLessThan(4000)
+    expect(report.runs.map(run => run.status)).toEqual(['timed-out', 'not-started'])
+    expect(report.runs[0]!.limitMs).toBeLessThanOrEqual(800)
+    expect(report.runs[1]).toMatchObject({ reason: 'The call\'s 60 seconds ran out before the run could start.' })
+  })
+
+  it('gives each run scriptCores threads for the model library when scriptCores is above 0', async () => {
+    const script = await plan('threads.json', {})
+    const report = await scripts({ scriptCores: 3 }).run(call(script), signal())
+    expect(await received(report.runs[0]!.folder)).toMatchObject({ threads: '3' })
   })
 
   it('stops waiting for a place at the call\'s deadline while another call holds every place, and reports its runs', async () => {
@@ -211,14 +237,25 @@ describe('BlenderScripts', () => {
     expect(() => process.kill(orphan, 0)).toThrow()
   })
 
-  it('stops its runs when the call is cancelled', async () => {
+  it('stops its runs when the call is cancelled, and settles once every run\'s process has ended', async () => {
     const script = await plan('wait.json', { sleepMs: 30_000 })
     const controller = new AbortController()
     const started = Date.now()
     const running = scripts().run(call(script, { runs: [{ args: [] }, { args: [] }, { args: [] }] }), controller.signal)
-    setTimeout(() => { controller.abort(new Error('cancelled by the agent')) }, 300)
+    const calls = join(dataRoot, 'script-runs')
+    // Cancel once both places run.
+    for (let tries = 0; tries < 100; tries += 1) {
+      const folders = existsSync(calls) ? await readdir(calls) : []
+      if (folders.length === 1 && ['1', '2'].every(run => existsSync(join(calls, folders[0]!, run, 'files', 'received.json')))) break
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    controller.abort(new Error('cancelled by the agent'))
     await expect(running).rejects.toThrow('cancelled by the agent')
     expect(Date.now() - started).toBeLessThan(10_000)
+    const [folder = ''] = await readdir(calls)
+    const pids = await Promise.all(['1', '2'].map(async run => (await received(join(calls, folder, run))).pid as number))
+    for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow()
+    expect(existsSync(join(calls, folder, '3'))).toBe(false)
   })
 
   it('stops its runs and refuses calls after close', async () => {

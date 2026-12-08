@@ -326,6 +326,41 @@ export interface GameAddonInstallResult {
   readonly notes: readonly string[]
 }
 
+/** One add-on of an installation of several: what its installation did, or why it was not installed. */
+export type GameAddonBatchOutcome =
+  | {
+    readonly state: 'installed'
+    /** The catalog id that the call named. */
+    readonly id: string
+    /** The installed add-on. */
+    readonly addon: InstalledGameAddon
+    /** Whether it was already installed at the catalog's version, so nothing changed. */
+    readonly unchanged: boolean
+    /** Facts about this add-on that the caller should pass on, such as the credit its license requires. */
+    readonly notes: readonly string[]
+  }
+  | {
+    readonly state: 'failed'
+    /** The catalog id that the call named. */
+    readonly id: string
+    /** Why it was not installed; its installation left the project as it was. */
+    readonly error: Error
+  }
+
+/** The outcome of an installation of several add-ons into one project, which imports the project once after the last. */
+export interface GameAddonBatchInstallResult {
+  /** Absolute folder that holds `project.godot`. */
+  readonly projectDir: string
+  /** Each add-on that the call named, once, in the order named. */
+  readonly outcomes: readonly GameAddonBatchOutcome[]
+  /** Whether the project was imported after the installations; false when no Godot add-on is in place or no Godot runtime is installed. */
+  readonly imported: boolean
+  /** Problems the import reported, at most 20. */
+  readonly importIssues: readonly string[]
+  /** Facts about the call as a whole that the caller should pass on, such as a skipped import. */
+  readonly notes: readonly string[]
+}
+
 /** The outcome of one removal. */
 export interface GameAddonRemoveResult {
   /** Catalog id. */

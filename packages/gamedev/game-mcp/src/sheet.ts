@@ -1,11 +1,14 @@
 /**
  * The numbered sheets that game tool plugins draw, so that one picture shows an agent many images: a grid of equal cells
  * that fits the limits of a picture an agent receives, the size each picture is drawn at in its cell, the checkerboard
- * that shows transparency, the pixel font of the cells' numbers, and {@link drawSheet}, which decodes, fits, places, and
- * encodes a whole sheet. The kit imports no image library: {@link drawSheet} takes the plugin's own sharp, typed by the
+ * that shows transparency, the pixel font of the cells' numbers, {@link drawSheet}, which decodes, fits, places, and
+ * encodes a whole sheet, and {@link markSheetsFolder}, which keeps the pictures of a game project's sheets folder out of
+ * the game and out of git. The kit imports no image library: {@link drawSheet} takes the plugin's own sharp, typed by the
  * few calls it makes ({@link SheetSharp}), so neither the kit's code nor its declarations need sharp.
  * @module @deepseek-ai/dsh-game-mcp/src/sheet
  */
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 
 /** One RGBA picture in memory. */
 export interface RawPicture {
@@ -315,13 +318,17 @@ export interface CellOptions {
   readonly number?: number | undefined
   /** The picture under the cell's picture, as large as the cell, such as a {@link checkerboard}. Default: none. */
   readonly background?: RawPicture | undefined
-  /** Size of one pixel of the number's font. Default: one per 96 pixels of the cell's shorter side, from 2 to 4. */
+  /**
+   * Largest size of one pixel of the number's font, a whole number; a number that does not fit in the cell at this size
+   * is drawn smaller. Default: one per 96 pixels of the cell's shorter side, from 2 to 4.
+   */
   readonly labelScale?: number | undefined
 }
 
 /**
  * The placements that draw one fitted picture in its cell: the background, the picture centered, and its number in the
- * top-left corner, in that order.
+ * top-left corner, in that order. The number is drawn at the largest size up to `labelScale` at which it fits in the
+ * cell, and in a cell too small for it even at size 1, cut to the cell, so that no placement reaches past its cell.
  * @param grid - the grid.
  * @param index - the cell, from 0 in reading order.
  * @param picture - the picture, at most the cell's size, as {@link fitInto} makes it; undefined for a cell that stays empty.
@@ -333,9 +340,32 @@ export function cellPlacements(grid: SheetGrid, index: number, picture: RawPictu
   const placements = boxPlacements(left, top, grid.cellWidth, grid.cellHeight, picture, options.background)
   if (options.number !== undefined) {
     const scale = options.labelScale ?? Math.max(2, Math.min(4, Math.round(Math.min(grid.cellWidth, grid.cellHeight) / 96)))
-    placements.push({ picture: drawLabel(String(options.number), scale), left, top })
+    placements.push({ picture: cellLabel(String(options.number), scale, grid.cellWidth, grid.cellHeight), left, top })
   }
   return placements
+}
+
+/**
+ * A cell's number that stays within its cell: the label at the largest size from `scale` down to 1 that fits, or else
+ * the label at size 1 cut to the cell's size from its top-left corner.
+ * @param text - the number.
+ * @param scale - the largest size of one pixel of the font.
+ * @param cellWidth - the cell's width.
+ * @param cellHeight - the cell's height.
+ * @returns the label, at most the cell's size.
+ */
+function cellLabel(text: string, scale: number, cellWidth: number, cellHeight: number): RawPicture {
+  for (let size = scale; size > 1; size--) {
+    const label = drawLabel(text, size)
+    if (label.width <= cellWidth && label.height <= cellHeight) return label
+  }
+  const label = drawLabel(text, 1)
+  const width = Math.min(label.width, cellWidth)
+  const height = Math.min(label.height, cellHeight)
+  if (width === label.width && height === label.height) return label
+  const data = Buffer.alloc(width * height * 4)
+  for (let y = 0; y < height; y++) label.data.copy(data, y * width * 4, y * label.width * 4, (y * label.width + width) * 4)
+  return { data, width, height }
 }
 
 /**
@@ -429,7 +459,10 @@ export interface DrawSheetOptions {
   readonly quality?: number | undefined
   /** Whether a picture that fits its cell at least twice is enlarged by a whole multiple without smoothing. Default: false. */
   readonly enlargeSmall?: boolean | undefined
-  /** Size of one pixel of the numbers' font. Default: as {@link cellPlacements} chooses it. */
+  /**
+   * Largest size of one pixel of the numbers' font, smaller where a number does not fit its cell, as
+   * {@link cellPlacements} takes it. Default: as it chooses it.
+   */
   readonly labelScale?: number | undefined
 }
 
@@ -459,9 +492,10 @@ const SHEET_COLOR = { r: 24, g: 24, b: 27, alpha: 1 }
 
 /**
  * Draw a sheet: each cell's image fitted into its cell (never enlarged, except small pixel art by whole multiples when
- * `enlargeSmall` is set, as the reference sheet does), centered over the background, with its number; when the grid has
- * small copies, each image again fitted into its small square, in the same order, without numbers. The images decode
- * one after another, upright and with their first frame only, and are resized to the size they are drawn at.
+ * `enlargeSmall` is set, as the reference sheet does), centered over the background, with its number within the cell as
+ * {@link cellPlacements} draws it, so that every grid from {@link sheetGrid} can be drawn; when the grid has small copies,
+ * each image again fitted into its small square, in the same order, without numbers. The images decode one after
+ * another, upright and with their first frame only, and are resized to the size they are drawn at.
  * @param sharpLibrary - the plugin's sharp.
  * @param cells - the cells in order, at most the grid's count.
  * @param grid - the grid, from {@link sheetGrid}.
@@ -576,4 +610,30 @@ function sized(image: SheetImage, width: number, height: number, fit: Fit): Shee
 async function pixels(image: SheetImage): Promise<RawPicture> {
   const { data, info } = await image.raw().toBuffer({ resolveWithObject: true })
   return { data, width: info.width, height: info.height }
+}
+
+/**
+ * What the `.gitignore` file of a game project's sheets folder, `.wasdengine/sheets`, holds: the pictures that the game
+ * tools draw there, the JPEG sheets of image sets and the PNG sheets of models with the work files of a sheet that a
+ * stopped run left.
+ */
+export const SHEETS_GITIGNORE = '# Pictures that WASD Engine drew of sets of images and models.\n*.jpg\n*.png\n'
+
+/**
+ * Give a game project's sheets folder the files that keep its pictures out of the game and out of git: an empty
+ * `.gdignore` and {@link SHEETS_GITIGNORE} as `.gitignore`, each written only when the folder lacks it, so a file that
+ * the folder holds already, such as one the user wrote, stays as it is.
+ * @param folder - absolute path of the folder, which exists.
+ * @returns when both files are there.
+ * @throws the write's error for anything but a file that exists.
+ */
+export async function markSheetsFolder(folder: string): Promise<void> {
+  for (const [name, content] of [['.gdignore', ''], ['.gitignore', SHEETS_GITIGNORE]] as const) {
+    try {
+      await writeFile(join(folder, name), content, { flag: 'wx' })
+    } catch (error) {
+      // A file that the folder holds already stays as it is.
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+  }
 }

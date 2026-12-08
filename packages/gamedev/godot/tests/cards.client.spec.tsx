@@ -106,8 +106,8 @@ function card(view: ToolCallPhaseProps, options: { toolName?: string; peek?: str
 
 describe('GodotToolCard', () => {
   it('names each Godot tool', () => {
-    expect(GODOT_CARD_TOOLS).toEqual(['godot_screenshot', 'godot_input', 'godot_wait'])
-    for (const [toolName, title] of [['godot_screenshot', 'card.screenshot'], ['godot_input', 'card.input'], ['godot_wait', 'card.wait']] as const) {
+    expect(GODOT_CARD_TOOLS).toEqual(['godot_screenshot', 'godot_play', 'godot_input', 'godot_wait'])
+    for (const [toolName, title] of [['godot_screenshot', 'card.screenshot'], ['godot_play', 'card.play'], ['godot_input', 'card.input'], ['godot_wait', 'card.wait']] as const) {
       const c = card(PREPARING, { toolName })
       expect(c.rendered.container.querySelector(`[data-tool="${toolName}"]`)?.textContent).toContain(en[title])
       cleanup()

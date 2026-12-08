@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/game-assets/README.md
 /:
-  en: 386a307b40bbec31
-  zh: cd4b725a0d0e0678
+  en: eff5934641a3369a
+  zh: d34d178b412a06e9
 /deepseek-ai-dsh-game-assets:
   en: cbf08ce5e61b0e83
   zh: 3955d09669a27d72
 /deepseek-ai-dsh-game-assets/summary:
-  en: 7a553f2f0c543781
-  zh: 278bec67e8040b29
+  en: d294330e628d1f9f
+  zh: 76092704322f73a3
 /deepseek-ai-dsh-game-assets/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,20 +18,20 @@
   en: bbff250eba0f1b89
   zh: 0a618f05cc88ee2b
 /deepseek-ai-dsh-game-assets/use-this-package/default-composition:
-  en: 6900762a80b1379a
-  zh: 5b0c1d74bde2564b
+  en: 0b1628550ea415c3
+  zh: 1953158f47383b4e
 /deepseek-ai-dsh-game-assets/use-this-package/the-tools:
-  en: cbeb5742f4424736
-  zh: d683c3a3c6eb0d2d
+  en: f7e03f185774ccc3
+  zh: 95664867dfa47dd0
 /deepseek-ai-dsh-game-assets/use-this-package/reading-a-project-s-files:
   en: 313a14d73236ae3f
   zh: 595dbb5fd9f79630
 /deepseek-ai-dsh-game-assets/understand-the-implementation:
-  en: cf63d62b4fe003a0
-  zh: df114b322d7be8e9
+  en: 20b3bbfe1ffb94c1
+  zh: ec5b297855e045c8
 /deepseek-ai-dsh-game-assets/further-exploration:
-  en: d4bc178c1fc5bbdd
-  zh: b83467d49685da5a
+  en: 991af19a717ed76d
+  zh: 655c20384c60bb02
 /deepseek-ai-dsh-game-assets/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -39,11 +39,11 @@
   en: 4569c30d38d0009c
   zh: 3db1377eb0f3c532
 /deepseek-ai-dsh-game-assets/model-experience/tool-declarations/what-the-model-sees:
-  en: b91e46140725bced
-  zh: 6932055d6f8eaa40
+  en: 7654274e7c94b15b
+  zh: ad90fac582ac5071
 /deepseek-ai-dsh-game-assets/model-experience/tool-declarations/token-effect:
-  en: 1f6d591faa89f55f
-  zh: 494d0cff59bb8f57
+  en: 59e49bc6f38785ec
+  zh: f7405751f12031de
 /deepseek-ai-dsh-game-assets/model-experience/tool-declarations/kv-cache-effect:
   en: 0c34b7e6e0e2f470
   zh: 55ed30e870b00f33
@@ -51,17 +51,17 @@
   en: beaabb79f229692a
   zh: 8573891441963be4
 /deepseek-ai-dsh-game-assets/model-experience/tool-results/what-the-model-sees:
-  en: efac950704863be0
-  zh: 5ed216d9b143f819
+  en: a37340c50304ca6c
+  zh: 592cf79b055545da
 /deepseek-ai-dsh-game-assets/model-experience/tool-results/token-effect:
-  en: 2bcccdedc26ab0c9
-  zh: 91f7a0737bfac83a
+  en: 28736494c2251c20
+  zh: c54ee0b85408d62a
 /deepseek-ai-dsh-game-assets/model-experience/tool-results/kv-cache-effect:
   en: 49b9a70497a9d6bc
   zh: 9c36aea51ad3bba1
 /deepseek-ai-dsh-game-assets/known-limitations-and-deferred-work:
-  en: 2fb7ab34d5c4ec7d
-  zh: ab9d58972eec4549
+  en: 19d9ad4f96b7abfc
+  zh: 9a7b09455f249ab1
 /deepseek-ai-dsh-game-assets/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

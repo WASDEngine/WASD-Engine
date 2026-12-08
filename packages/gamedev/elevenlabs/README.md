@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The ElevenLabs plugin lets the agent voice a game's characters and make its sound effects and music with [ElevenLabs](https://elevenlabs.io). It finds voices in ElevenLabs' Voice Library or its default voices, or clones one from the user's recordings, speaks lines with Eleven v4 Turbo, makes sound effects with SFX v3, and composes music with Music v2.5, saving each as an `.mp3` or `.wav` file in the game project. The WASD Engine API makes the audio with its own ElevenLabs key and charges it to the signed-in account's plan. Agents connected through WASD Engine's MCP server get the same tools.
+The ElevenLabs plugin lets the agent voice a game's characters and make its sound effects and music with [ElevenLabs](https://elevenlabs.io). It finds voices in ElevenLabs' Voice Library or clones one from the user's recordings, speaks lines with Eleven v4 Turbo, makes a game's sound effects with SFX v3 in one call, cut and set to one loudness, and composes music with Music v2.5, saving each in the game project. The WASD Engine API makes the audio with its own ElevenLabs key and charges it to the signed-in account's plan. Agents connected through WASD Engine's MCP server get the same tools.
 
 ## Table of Contents
 
@@ -43,8 +43,14 @@ The Plugins page's Game tools tab lists the row, and its switch turns it off wit
 |---|---|---|
 | `apiOrigin` | `https://api.wasdengine.com` | Origin of the WASD Engine API; the account sign-in releases its token only to its `inferenceOrigin`, so the two must match |
 | `searchTimeoutMs` | `30000` | Time limit of one `elevenlabs_voices` call |
-| `generationTimeoutMs` | `210000` | Time limit of one `elevenlabs_speech` or `elevenlabs_sound_effect` call |
+| `generationTimeoutMs` | `210000` | Time limit of one `elevenlabs_speech` or `elevenlabs_clone_voice` call, and of each sound of an `elevenlabs_sound_effect` call |
 | `musicTimeoutMs` | `660000` | Time limit of one `elevenlabs_music` call |
+| `batchTimeoutMs` | `600000` | Time limit of one `elevenlabs_sound_effect` call; no sound starts later than this less `generationTimeoutMs` and 30 seconds, so it must be longer than both together |
+| `maxItems` | `64` | Most sounds one `elevenlabs_sound_effect` call makes |
+| `maxConcurrent` | `2` | Most sounds made at once, shared by every call of the plugin |
+| `busyRetries` | `5` | Most times one sound is tried again after busy answers |
+| `busyWaitMs` | `120000` | Most time one `elevenlabs_sound_effect` call waits on busy answers |
+| `defaultLoudness` | `-20` | Loudness in LUFS, from -40 to -10, that each `.wav` sound effect is set to when the call names none |
 
 ### The tools
 
@@ -52,18 +58,24 @@ The Plugins page's Game tools tab lists the row, and its switch turns it off wit
 |---|---|
 | `elevenlabs_voices` | Lists voices for `query`, a description such as "old British wizard", in ElevenLabs' Voice Library, with `source` `default` its default voices, or with `source` `mine` the voices the account cloned, with each voice's id, name, gender, age, accent, language, use case, and description. `gender`, `age`, `accent`, `language`, and `use_case` filter the list; `page` and `limit` (1 to 30, default 10) page it. Free |
 | `elevenlabs_speech` | Speaks `text` (at most 5,000 characters) in the voice `voice_id` with Eleven v4 Turbo and saves it at `path`. Audio tags in square brackets, such as `[whispers]`, direct the delivery; `language`, `speed` (0.7 to 1.2), `stability`, `similarity`, `style` (0 to 1), `seed`, `previous_text`, and `next_text` shape it |
-| `elevenlabs_sound_effect` | Makes a sound effect from `prompt` with SFX v3 and saves it at `path`; `duration_seconds` (0.5 to 30) fixes its length, `loop` makes it repeat without a seam, and `prompt_influence` (0 to 1) sets how closely it follows the prompt |
+| `elevenlabs_sound_effect` | Makes every sound effect of a set with SFX v3 in one call, each item of `items` with its `path` and `prompt`, or one sound from `prompt` and `path`; `style` goes before every prompt, `duration_seconds` (0.5 to 30) fixes a length, `loop` makes a sound repeat without a seam, and `prompt_influence` (0 to 1) sets how closely it follows the prompt. Each `.wav` is cut, set to `loudness` (-40 to -10 LUFS), and measured, and the result is one table with one picture of the waveforms |
 | `elevenlabs_music` | Composes music from `prompt` with Music v2.5 and saves it at `path`; `duration_seconds` (3 to 300) fixes its length and `instrumental` leaves out vocals |
 | `elevenlabs_clone_voice` | Clones a voice named `name` from the `samples`, 1 to 5 `.wav` or `.mp3` recordings of one speaker, after the user confirms consent; `description` and `remove_background_noise` are optional. The new voice speaks only for the account |
 | `elevenlabs_delete_voice` | Deletes the account's clone `voice_id`, which frees its place |
 
 `path` is relative to the Session's working directory or absolute, and its extension picks the file type: `.mp3` or `.wav` for speech and sound effects, `.mp3` for music. A call checks the path and every argument before the paid request: a path that names a folder or an existing file, unless `replace` is true, costs nothing. The file is written through a temporary file beside it and appears complete or not at all. A result names the file, its size, the audio's length, and, for a looping sound effect and for music, the Godot import option that loops it.
 
-Agents connected through WASD Engine's MCP server reach the tools under the provider `elevenlabs`, without a Session: `elevenlabs_voices` is marked read-only, the speech, sound effect, and music tools require `path` as an absolute path, and `elevenlabs_clone_voice` requires absolute `samples` and `consent: true`. Their audio is charged to the account WASD Engine is signed in to, and the server refuses every call while it is signed out. The provider's description in the overview of the server instructions, and its guide, ask the agent to prefer these tools to SuperCollider for sound effects and music. The provider spends the account's AI usage (`spendsUsage`), so while a Free account whose usage is used up stays on Free, the server offers connected agents none of its tools ([Free accounts whose usage is used up](../game-mcp/README.md#free-accounts-whose-usage-is-used-up)).
+### Sound effect sets
+
+`elevenlabs_sound_effect` makes every sound of a set in one call. Each item of `items`, at most `maxItems`, names its `path`, relative to `folder` when the call gives one, and its `prompt`, and may set its own `duration_seconds`, `loop`, `prompt_influence`, and `loudness`, which take the place of the call's. Before the first request the call checks every item and holds every file, so a wrong path or argument costs nothing and no two calls write one file. The sounds are made `maxConcurrent` at a time, a number that every call of the plugin shares, by the set runner of the [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md) kit: a busy answer is tried again up to `busyRetries` times within `busyWaitMs`, a used-up plan stops the set and keeps the sounds already being made, and no sound starts once the call's time limit leaves too little time to make it.
+
+Each `.wav` take is finished as it arrives: unless it loops or `trim` is false, its silence is cut to 2 ms before and 20 ms after the sound, with a 2 ms fade in and a 10 ms fade out; it is set by gain alone to the loudness asked for, `defaultLoudness` unless the call or item names one, held so that its peaks stay at or under -1 dBFS; and it is saved as 16-bit PCM at the take's rate and channels. The loudness is measured on the finished sound as a table of `audio_review` measures a file: integrated after ITU-R BS.1770, or for a sound shorter than 0.4 s, over the 400 ms that hold it. An `.mp3` take, a silent take, and a WAV file the decoder does not read are saved as they came. The result is one table, a row per saved sound with its length, loudness, peak, and hits and the gain and cut, or for a loop whether its seam clicks, then what was made but not saved, such as a sound whose download broke off after the API answered with it, and what was not made and why; for a model that accepts images, one picture of the waveforms follows, numbered as the rows. A single sound, from `prompt` and `path`, gets one sentence of the same figures.
+
+Agents connected through WASD Engine's MCP server reach the tools under the provider `elevenlabs`, without a Session: `elevenlabs_voices` is marked read-only, the speech and music tools and a single sound effect require `path` as an absolute path, a sound effect set requires an absolute `folder` or, without one, absolute item paths, and `elevenlabs_clone_voice` requires absolute `samples` and `consent: true`. Their audio is charged to the account WASD Engine is signed in to, and the server refuses every call while it is signed out. The provider's description in the overview of the server instructions, and its guide, ask the agent to prefer these tools to SuperCollider for sound effects and music. The provider spends the account's AI usage (`spendsUsage`), so while a Free account whose usage is used up stays on Free, the server offers connected agents none of its tools ([Free accounts whose usage is used up](../game-mcp/README.md#free-accounts-whose-usage-is-used-up)).
 
 ### Prices and the account
 
-The WASD Engine API charges each generation to the AI usage of the account's plan at ElevenLabs' API prices: speech by the characters of its text, sound effects and music by the length of the audio returned. Voice searches and failed generations cost nothing. Once the plan's AI usage is used up, a call fails with the API's "Usage limit reached" message and asks the agent to have the user upgrade or turn on auto recharge. While WASD Engine is signed out, every call asks the agent to have the user sign in; a token the API refuses (HTTP 401) is reported to the account service, which signs the account out when it is still the stored one.
+The WASD Engine API charges each generation to the AI usage of the account's plan at ElevenLabs' API prices: speech by the characters of its text, sound effects and music by the length of the audio returned. Voice searches and failed generations cost nothing; a generation whose download breaks off after the API answered with it is charged, and a set names it among the sounds made but not saved. Once the plan's AI usage is used up, a call fails with the API's "Usage limit reached" message and asks the agent to have the user upgrade or turn on auto recharge. While WASD Engine is signed out, every call asks the agent to have the user sign in; a token the API refuses (HTTP 401) is reported to the account service, which signs the account out when it is still the stored one.
 
 ### Voice clones
 
@@ -84,13 +96,16 @@ The Plugins page's Game tools tab ([`ui-game-tools`](../ui-game-tools/README.md)
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Each call posts one JSON object to the API: `POST /v1/audio/voices`, `/v1/audio/speech`, `/v1/audio/sound-effects`, or `/v1/audio/music` on `apiOrigin`; a clone posts multipart form data to `POST /v1/audio/voices/clone`, and a deletion calls `DELETE /v1/audio/voices/<voice id>`; each goes the token that `deepseekAccount.resolveRequestCredential` releases for that URL in its `x-dsh-auth-token` header, and never follows redirects. A generation's answer is the audio file with its length in milliseconds in `x-audio-duration-ms`; the client reads at most 64 MiB of audio and 4 MiB of JSON. An error answer carries the API's message, which the client words for the agent by status.
+Each call, and each sound of a sound effect set, posts one JSON object to the API: `POST /v1/audio/voices`, `/v1/audio/speech`, `/v1/audio/sound-effects`, or `/v1/audio/music` on `apiOrigin`; a clone posts multipart form data to `POST /v1/audio/voices/clone`, and a deletion calls `DELETE /v1/audio/voices/<voice id>`; each goes the token that `deepseekAccount.resolveRequestCredential` releases for that URL in its `x-dsh-auth-token` header, and never follows redirects. A generation's answer is the audio file with its length in milliseconds in `x-audio-duration-ms`; the client reads at most 64 MiB of audio and 4 MiB of JSON. An error answer carries the API's message, which the client words for the agent by status.
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Config, the account token, tool registration, and the game MCP provider |
+| [`src/index.ts`](src/index.ts) | Config, the account token, the limiter that every call shares, the Session's picture attachments, tool registration, and the game MCP provider |
 | [`src/api.ts`](src/api.ts) | The API client: voice search, generations, and error wording |
 | [`src/tools.ts`](src/tools.ts) | The tool definitions, argument checks, file writing, and result text |
+| [`src/sound-effect.ts`](src/sound-effect.ts) | `elevenlabs_sound_effect`: the run of a set's sounds and the result with its picture |
+| [`src/sound-set.ts`](src/sound-set.ts) | A set's sounds and their checks, the holds on their files, the finishing of a take, and the result's fields |
+| [`src/sound-text.ts`](src/sound-text.ts) | The text of a set's table and of a single sound |
 | [`src/consent.ts`](src/consent.ts) | The consent statement, its version, and the approval prompt in eight languages |
 | [`src/mcp.ts`](src/mcp.ts) | The tools for connected agents, their `consent` parameter, and the provider's instructions |
 
@@ -116,11 +131,11 @@ These pages cover the MCP server that offers the tools to other agents and how t
 
 #### What the model sees
 
-The Session's agent sees `elevenlabs_voices`, with the optional `query`, `source`, `gender`, `age`, `accent`, `language`, `use_case`, `page`, and `limit`; `elevenlabs_speech`, with `text`, `voice_id`, `path`, and the optional `language`, `speed`, `stability`, `similarity`, `style`, `seed`, `previous_text`, `next_text`, and `replace`; `elevenlabs_sound_effect`, with `prompt`, `path`, and the optional `duration_seconds`, `loop`, `prompt_influence`, and `replace`; `elevenlabs_music`, with `prompt`, `path`, and the optional `duration_seconds`, `instrumental`, and `replace`; `elevenlabs_clone_voice`, with `name`, `samples`, and the optional `description` and `remove_background_noise`; and `elevenlabs_delete_voice`, with `voice_id`. The descriptions name the models, give example descriptions, mention audio tags, and say that a clone needs the speaker's permission, which the user confirms in WASD Engine, and a Pro or Max plan. A connected agent sees the same tools, with `path` and `samples` described as absolute paths, a required `consent` on the clone tool, the provider's line in the server instructions, and, when it searches the plugin, its guide, which asks it to check each result with `audio_review` and make it again when it falls short, and quotes the consent statement. No text the model sees says what a generation costs, so the agent makes what the game needs; only the failure once the account's AI usage is used up asks it to pass on the upgrade to the user.
+The Session's agent sees `elevenlabs_voices`, with the optional `query`, `source`, `gender`, `age`, `accent`, `language`, `use_case`, `page`, and `limit`; `elevenlabs_speech`, with `text`, `voice_id`, `path`, and the optional `language`, `speed`, `stability`, `similarity`, `style`, `seed`, `previous_text`, `next_text`, and `replace`; `elevenlabs_sound_effect`, with the optional `items`, `folder`, `style`, `prompt`, `path`, `duration_seconds`, `loop`, `prompt_influence`, `loudness`, `trim`, and `replace`, of which a call passes `items` or `prompt` and `path`; `elevenlabs_music`, with `prompt`, `path`, and the optional `duration_seconds`, `instrumental`, and `replace`; `elevenlabs_clone_voice`, with `name`, `samples`, and the optional `description` and `remove_background_noise`; and `elevenlabs_delete_voice`, with `voice_id`. The descriptions name the models, give example descriptions, mention audio tags, ask for every sound effect of a set in one call, and say that a clone needs the speaker's permission, which the user confirms in WASD Engine, and a Pro or Max plan. A connected agent sees the same tools, with `path`, `folder`, and `samples` described as absolute paths and each item's `path` as relative to `folder` or else absolute, a required `consent` on the clone tool, the provider's line in the server instructions, and, when it searches the plugin, its guide, which asks it to make all of a game's sound effects in one call and judge them from its table and picture instead of calling `audio_review` for each file, to make a sound again only when it is the wrong sound, to give each sound the loudness it plays at beside the others so that the game's code plays every `.wav` at full volume, to name in its reply the files that loop and the loudness of each piece of music when another agent writes the code, and to measure the music in one `audio_review` call with `paths`, and quotes the consent statement. No text the model sees says what a generation costs, so the agent makes what the game needs; only the failure once the account's AI usage is used up asks it to pass on the upgrade to the user.
 
 #### Token effect
 
-The six declarations come to about 7,000 characters of JSON; the provider's line adds about 140 characters to the MCP server's instructions, and its guide, about 1,350, comes in the result of `search_game_tools` with `plugin` `elevenlabs`.
+The six declarations come to about 8,900 characters of JSON; the provider's line adds about 140 characters to the MCP server's instructions, and its guide, about 2,200, comes in the result of `search_game_tools` with `plugin` `elevenlabs`.
 
 #### KV Cache effect
 
@@ -130,11 +145,11 @@ The declarations are static, so they stay in the cached tool prefix.
 
 #### What the model sees
 
-A voice search names the search and its filters, then one line per voice with its id, name, labels, and description cut to 160 characters, whether a next page exists, and that the id goes to `elevenlabs_speech`. A generation names the file, its size, whether it replaced a file, the audio's length, the model, and for speech the voice and character count; a looping sound effect and music add the Godot import option that loops them. A failure says what to change: an argument out of range, a path that exists, a voice the API refused, a used-up plan, whose message from the WASD Engine API names the account page where the user upgrades or turns on auto recharge and which the agent is asked to pass on to the user, or a signed-out app. A clone names the voice, its id, the recordings, and how many of its clones the account keeps; a deletion names the voice and the clones left.
+A voice search names the search and its filters, then one line per voice with its id, name, labels, and description cut to 160 characters, whether a next page exists, and that the id goes to `elevenlabs_speech`. A generation names the file, its size, whether it replaced a file, the audio's length, the model, and for speech the voice and character count; a looping sound effect and music add the Godot import option that loops them. A sound effect set names how many sounds were made and how they were finished, then has one row per saved sound with its length, loudness, peak, and hits and the gain and cut, then what was not made and why, followed by the picture of the waveforms when the model accepts images; a single sound effect is one sentence of the same figures. A failure says what to change: an argument out of range, a path that exists, a voice the API refused, a used-up plan, whose message from the WASD Engine API names the account page where the user upgrades or turns on auto recharge and which the agent is asked to pass on to the user, or a signed-out app. A clone names the voice, its id, the recordings, and how many of its clones the account keeps; a deletion names the voice and the clones left.
 
 #### Token effect
 
-A voice search is about 250 characters per voice, for 10 voices by default and at most 30. A generation is one or two sentences.
+A voice search is about 250 characters per voice, for 10 voices by default and at most 30. A generation is one or two sentences. A sound effect set is about 60 characters per sound and 300 more, plus for a model that accepts images one PNG picture of 192 to 1,480 pixels by 72 to 520 pixels.
 
 #### KV Cache effect
 
@@ -146,10 +161,12 @@ Append-only in the conversation.
 
 These limits define what the tools offer; they are current package constraints.
 
-- **No listening** — the agent cannot hear the audio; it judges a result by its length, and the user listens to the file.
+- **No listening** — the agent cannot hear the audio; it judges a sound effect by its figures and the picture of its waveform, other audio by its length, and the user listens to the file.
 - **Generic conversation rows** — the Web UI shows the tool calls in the generic tool row, without a player.
 - **No voice design** — the tools use existing voices and clones from recordings; they do not design a voice from a description.
-- **One file per call** — a dialogue of several speakers is one call per line, and music has no composition plan or sections.
+- **One line or piece per call** — a dialogue of several speakers is one call per line, and music is one piece per call without a composition plan or sections; only sound effects come in sets.
+- **Loudness by gain alone** — nothing compresses or limits a sound effect, so one whose peaks are high for its loudness stays under the target, and its row says so.
+- **MP3 sound effects are not finished** — an `.mp3` sound effect is saved as it comes, without the cut, the loudness, or the figures.
 - **Music is MP3** — the API offers music only as MP3, which loops in Godot with the gap of MP3 encoder padding.
 - **Library voices can be withdrawn** — when a voice's owner removes it from the Voice Library, it keeps working for the notice period the owner set, 30 days to 2 years, then stops; files already made keep playing, and new lines need another voice.
 - **Consent is the user's word** — the tools cannot tell whose voice a recording holds; they record the user's confirmation, and the speaker's permission is the user's responsibility.

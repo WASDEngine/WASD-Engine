@@ -1,6 +1,7 @@
 /**
- * A Host composition with the real Agent, tool, prompt, and executor services, a fake account sign-in, a fake WASD
- * Engine API, and the image generation plugin loaded with its validated configuration.
+ * A Host composition with the real Agent, tool, prompt, and executor services, a fake account sign-in, fake
+ * attachment and model services, a fake WASD Engine API, and the image generation plugin loaded with its validated
+ * configuration and a data folder of its own.
  */
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -21,6 +22,9 @@ import { startFakeImageApi, type FakeImageApi } from './fixtures.ts'
 /** The token the fake sign-in releases to the API origin. */
 export const TOKEN = 'wasd-token-for-tests'
 
+/** Input modalities of the fake model routes. */
+const ROUTES: Readonly<Record<string, readonly string[]>> = { vision: ['text', 'image'], blind: ['text'] }
+
 /** The fake account sign-in: whether it is signed in, and what the plugin asked of it. */
 export interface FakeAccount {
   signedIn: boolean
@@ -30,6 +34,13 @@ export interface FakeAccount {
   readonly rejected: string[]
 }
 
+/** One image the fake attachment store saved. */
+export interface SavedAttachment {
+  readonly data: Uint8Array
+  readonly mediaType: string
+  readonly name?: string
+}
+
 /** A running composition owned by one spec. */
 export interface Composition {
   readonly ctx: Context
@@ -37,17 +48,23 @@ export interface Composition {
   readonly account: FakeAccount
   /** The Agent's working directory. */
   readonly work: string
-  /** The calling Agent. */
+  /** The plugin's data folder. */
+  readonly data: string
+  /** Images the attachment store saved. */
+  readonly saved: SavedAttachment[]
+  /** The calling Agent, whose model accepts images. */
   readonly agent: Agent
+  /** An Agent whose model accepts text only. */
+  readonly blind: Agent
   /** Dispose the image generation plugin's fiber. */
   unload(): Promise<void>
   cleanup(): Promise<void>
 }
 
-async function fakeAgent(ctx: Context, id: string): Promise<Agent> {
+async function fakeAgent(ctx: Context, id: string, model: string): Promise<Agent> {
   const scope = ctx.plugin(() => {})
   const sessionId = SessionId(id)
-  const route = { provider: 'test', model: 'test' }
+  const route = { provider: 'test', model }
   const selection: Model = { current: () => route, select: () => {} }
   const agent: Agent = {
     id: sessionId, options: {}, session: Session.create(sessionId), model: selection, inbox: createInboxStub(), status: 'idle', ctx: scope.ctx,
@@ -61,12 +78,13 @@ async function fakeAgent(ctx: Context, id: string): Promise<Agent> {
 
 /**
  * Compose the services, a fake API, a signed-in account whose token goes only to the fake's origin, and the plugin.
- * @param config - plugin configuration beside the fake's origin.
+ * @param config - plugin configuration beside the fake's origin and the data folder.
  * @returns the composition; call cleanup in teardown.
  */
 export async function compose(config: Partial<ImageGeneration.Config> = {}): Promise<Composition> {
   const api = await startFakeImageApi()
   const work = await mkdtemp(join(tmpdir(), 'dsh-image-generation-work-'))
+  const data = await mkdtemp(join(tmpdir(), 'dsh-image-generation-data-'))
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx, work)
   await ctx.plugin(SystemPrompt)
@@ -89,16 +107,33 @@ export async function compose(config: Partial<ImageGeneration.Config> = {}): Pro
       }
     },
   } as never)
-  const fiber = ctx.plugin(ImageGeneration, ImageGeneration.Config({ apiOrigin: api.origin, ...config }))
+  const saved: SavedAttachment[] = []
+  ctx.provide('attachments', {
+    async saveImages(inputs: readonly SavedAttachment[]) {
+      saved.push(...inputs)
+      return inputs.map((input, index) => ({
+        attachmentId: `a${String(saved.length - inputs.length + index + 1)}`, mediaType: input.mediaType, bytes: input.data.byteLength, width: 1, height: 1,
+        ...input.name === undefined ? {} : { name: input.name },
+      }))
+    },
+  } as never)
+  ctx.provide('llm', {
+    async resolveModelInfo(_provider: string, model: string) {
+      return { id: model, inputModalities: ROUTES[model] }
+    },
+  } as never)
+  const fiber = ctx.plugin(ImageGeneration, ImageGeneration.Config({ apiOrigin: api.origin, dataRoot: data, ...config }))
   await fiber
-  const agent = await fakeAgent(ctx, 'owner')
+  const agent = await fakeAgent(ctx, 'owner', 'vision')
+  const blind = await fakeAgent(ctx, 'blind', 'blind')
   return {
-    ctx, api, account, work, agent,
+    ctx, api, account, work, data, saved, agent, blind,
     unload: () => fiber.dispose(),
     async cleanup() {
       await ctx.fiber.dispose()
       await api.close()
       await rm(work, { recursive: true, force: true })
+      await rm(data, { recursive: true, force: true })
     },
   }
 }
@@ -106,15 +141,20 @@ export async function compose(config: Partial<ImageGeneration.Config> = {}): Pro
 let calls = 0
 
 /**
- * Call a tool as the composition's Agent.
+ * Call a tool as an Agent of the composition.
  * @param composition - composition.
  * @param name - tool name.
  * @param args - arguments.
+ * @param agent - calling Agent; the composition's image-capable Agent by default.
+ * @param signal - the caller's cancellation; none by default.
  * @returns the settled result.
  */
-export function callTool(composition: Composition, name: string, args: Record<string, unknown> = {}): Promise<ToolExecutionResult> {
+export function callTool(
+  composition: Composition, name: string, args: Record<string, unknown> = {}, agent = composition.agent,
+  signal = new AbortController().signal,
+): Promise<ToolExecutionResult> {
   calls += 1
-  return executeToolFixture(composition.ctx, { signal: new AbortController().signal, callId: ToolCallId(`image-${calls}`), name, arguments: args, agent: composition.agent })
+  return executeToolFixture(composition.ctx, { signal, callId: ToolCallId(`image-${String(calls)}`), name, arguments: args, agent })
 }
 
 /**

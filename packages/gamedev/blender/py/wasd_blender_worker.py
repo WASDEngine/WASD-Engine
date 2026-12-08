@@ -1439,6 +1439,18 @@ ADDON_STORE_INDEX = 'catalog.json'
 ADDON_STORE_MARKER = '.wasd-addon.json'
 """The file the game add-ons plugin writes into an add-on or asset folder once it unpacked it completely."""
 
+MODEL_LIBRARY_VARIABLE = 'WASD_MODEL_LIBRARY'
+"""Environment variable that names the folder holding the ``wasd_model`` package, which ``build_models`` scripts,
+``run_script`` scripts, and ``execute_python`` import with ``from wasd_model import *``."""
+
+
+def _add_model_library():
+    """Put the folder of the ``wasd_model`` package on ``sys.path`` when the server names one: workers start with
+    ``python -I``, which ignores ``PYTHONPATH``."""
+    folder = os.environ.get(MODEL_LIBRARY_VARIABLE, '')
+    if folder and folder not in sys.path:
+        sys.path.insert(0, folder)
+
 
 class AddonError(RuntimeError):
     """An add-on that ``wasd_addons.enable`` cannot enable, with what the agent should do."""
@@ -1588,6 +1600,7 @@ class Worker:
 
     def __init__(self, replies):
         self.replies = replies
+        _add_model_library()
         self.addons = Addons(os.environ.get(ADDON_STORE_VARIABLE, ''))
         sys.modules['wasd_addons'] = _addons_module(self.addons)
         self.namespace = _fresh_namespace()
@@ -2295,9 +2308,10 @@ def _end_run(code):
 
 def run_script(script):
     """Script mode: run ``script`` once and exit with its exit code. ``sys.argv`` becomes ``[script, '--', *args]``
-    with the arguments after ``--`` on this process's command line, the script's folder comes first on ``sys.path``,
-    and ``wasd_addons`` imports as in ``execute_python``. The script runs as ``__main__``; ``sys.exit`` ends the run
-    with its code, and an exception ends it with code 1 after its traceback goes to standard error."""
+    with the arguments after ``--`` on this process's command line, the script's folder comes first on ``sys.path``
+    and the ``wasd_model`` library's folder second, and ``wasd_addons`` imports as in ``execute_python``. The script
+    runs as ``__main__``; ``sys.exit`` ends the run with its code, and an exception ends it with code 1 after its
+    traceback goes to standard error."""
     blend = os.environ.pop(FILE_VARIABLE, '')
     os.environ.pop(SCRIPT_VARIABLE, None)
     try:
@@ -2308,6 +2322,7 @@ def run_script(script):
     sys.modules['wasd_addons'] = _addons_module(Addons(os.environ.get(ADDON_STORE_VARIABLE, '')))
     args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
     sys.argv = [script, '--', *args]
+    _add_model_library()
     sys.path.insert(0, os.path.dirname(script))
     if blend:
         try:

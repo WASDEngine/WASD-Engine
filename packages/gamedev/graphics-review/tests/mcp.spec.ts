@@ -1,6 +1,7 @@
 /**
  * The graphics review for agents connected through WASD Engine's MCP server: the provider `graphics` in the server's
- * catalog, with its description in the instructions' overview and its tool, which takes only an absolute image path.
+ * catalog, with its description in the instructions' overview and its tool, which takes only an absolute image path
+ * and ends its result with which review of the work it was.
  */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -31,9 +32,11 @@ describe('graphicsReviewMcpProvider', () => {
   const provider = graphicsReviewMcpProvider({
     limits: { maxBytes: 1024 * 1024, maxEdge: 1568, maxPixels: 1_150_000, minPixels: 544 * 544 },
     timeoutMs: 60_000,
+    memoryMs: 60_000,
+    now: () => 0,
     review: (request) => {
       reviewed.push(request.subject)
-      return Promise.resolve('**How to make it better:** Raise the title\'s contrast against the sky.')
+      return Promise.resolve('**Fix first:** Raise the title\'s contrast against the sky.')
     },
   })
 
@@ -56,10 +59,17 @@ describe('graphicsReviewMcpProvider', () => {
     await writeFile(image, await sharp({ create: { width: 64, height: 64, channels: 3, background: '#336699' } }).png().toBuffer())
     const catalog = new GameToolCatalog(() => [provider], () => {})
     const [entry] = catalog.tools()
-    const done = await catalog.run(entry!, { image, subject: 'the title screen' }, call)
-    expect(done).toEqual({ content: [{ type: 'text', text: `Graphics review of ${image}:\n\n**How to make it better:** Raise the title's contrast against the sky.` }] })
+    const done = await catalog.run(entry!, { image, work: 'title screen', subject: 'the title screen' }, call)
+    expect(done).toEqual({
+      content: [{
+        type: 'text',
+        text: `Graphics review of ${image}:\n\n**Fix first:** Raise the title's contrast against the sky.\n\nReview 1 of 2 of "title screen". Make `
+          + 'its Fix first changes in one pass, then move on; review this work a second time, its last, only when a new image leaves you unsure '
+          + 'that a change worked: pass that image, the same work, and previous.',
+      }],
+    })
     expect(reviewed).toEqual(['the title screen'])
-    const refused = await catalog.run(entry!, { image: 'shot.png', subject: 'the title screen' }, call)
+    const refused = await catalog.run(entry!, { image: 'shot.png', work: 'title screen', subject: 'the title screen' }, call)
     expect(refused).toEqual({ isError: true, content: [{ type: 'text', text: 'image must be an absolute path, got "shot.png".' }] })
   })
 })

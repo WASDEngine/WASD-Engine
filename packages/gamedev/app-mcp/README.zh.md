@@ -59,7 +59,7 @@ Blender、GIMP 与 SuperCollider 包依赖本库构建各自的 MCP 服务器；
 - 服务器收到 `dataRoot`、`requestTimeoutMs`、`toolCallTimeoutMs`、`graceMs`、`maxLogBytes`、`maxWorkers`、`workerMemoryBytes`、`workerCores`、`minAvailableMemoryBytes`、`workerIdleTimeoutMs`、`workerReclaimIdleMs`，以及 `plugin.options` 所列的 Config 字段，每个都使用其 Config 名称。
 - 当 `plugin.module`（插件的 `import.meta.url`）以 `.ts` 结尾时，服务器入口是它旁边的 `worker.ts`，否则是它旁边的 `worker.js`。
 - 注册通过 `registerAppMcpServer` 完成，使用 `plugin.serverName` 以及 Config 中的 `toolCallTimeoutMs` 与 `startupTimeoutMs`。
-- 提供 `plugin.gameMcp`（由 `id`、`title`、`description` 与 `instructions` 组成的 `AppGameMcpIdentity`）时，只要 WASD Engine 的 MCP 服务器 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 与工具注册表存在，服务器的工具也会提供给通过它连接的 agent（智能体）：MCP 客户端以 `mcp__<serverName>__<name>` 注册的每个工具以 `<id>_<name>` 提供，运行同一个已注册的定义，并返回服务器的文本与图像；其他内容块变为 `[<type> content omitted]`。每个提供的工具除服务器的参数外还接受两个自己的参数 `session` 与 `project`，它们决定由哪个工作进程运行该调用（[连接的 agent 的 Session](#connected-agents-sessions)）。provider 的指令是服务器的指令，后面附有一条说明：连接的 agent 彼此共享一个应用程序会话；同时工作的 agent 在每次调用时传入 `session`、并在第一次调用时传入 `project`，即可各自获得自己的会话。服务器已连接时 provider 报告 `ready`，连接之前与重连期间报告 `starting`，失败之后或关闭期间报告带有最后一次错误的 `unavailable`。
+- 提供 `plugin.gameMcp`（由 `id`、`title`、`description` 与 `instructions` 组成的 `AppGameMcpIdentity`）时，只要 WASD Engine 的 MCP 服务器 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 与工具注册表存在，服务器的工具也会提供给通过它连接的 agent（智能体）：MCP 客户端以 `mcp__<serverName>__<name>` 注册的每个工具以 `<id>_<name>` 提供，运行同一个已注册的定义，并返回服务器的文本与图像；其他内容块变为 `[<type> content omitted]`。每个提供的工具除服务器的参数外还接受两个自己的参数 `session` 与 `project`，它们决定由哪个工作进程运行该调用（[连接的 agent 的 Session](#connected-agents-sessions)）。provider 的指令是该标识的 `instructions`（即服务器的指令，或者像 Blender 那样在服务器的指令之后加上只给连接的 agent 读的文字），后面附有一条说明：连接的 agent 彼此共享一个应用程序会话；同时工作的 agent 在每次调用时传入 `session`、并在第一次调用时传入 `project`，即可各自获得自己的会话。服务器已连接时 provider 报告 `ready`，连接之前与重连期间报告 `starting`，失败之后或关闭期间报告带有最后一次错误的 `unavailable`。
 
 编译器会对照插件的 Config 检查这些字段名，并且只有字符串字段能放入 `plugin.paths`。
 
@@ -215,10 +215,10 @@ fd 3   failure   {"id": 1, "ok": false, "error": {"type": "<exception class>", "
 
 ### 把随包文件复制到真实路径
 
-打包后的 Desktop 应用把包文件保存在其 `app.asar` 归档中，只有 Electron 的 `fs` 能够读取；Blender、GIMP、Godot 与 SuperCollider 需要普通文件。`materializePayload(source, dataRoot)` 通过 `file:` URL `source` 的路径读取文件（Electron 的 `app.asar` 支持会解析该路径），并返回位于 `<dataRoot>/payload/<first 16 hex digits of the content's SHA-256>/<file name>` 的副本的真实路径。
+打包后的 Desktop 应用把包文件保存在其 `app.asar` 归档中，只有 Electron 的 `fs` 能够读取；Blender、GIMP、Godot 与 SuperCollider 需要普通文件。`materializePayload(source, dataRoot)` 通过 `file:` URL `source`（一个文件或一个文件夹）的路径读取内容（Electron 的 `app.asar` 支持会解析该路径），并返回位于 `<dataRoot>/payload/<first 16 hex digits of a SHA-256>/<name>` 的副本的真实路径。该 SHA-256 取自文件的字节，或取自文件夹及其子文件夹中的每个文件（按其相对于该文件夹的路径和字节）；Blender 的服务器以这种方式复制其模型库文件夹。
 
-- 字节完全相同的副本会被直接复用，不再写入；字节不同的副本会被替换。
-- 字节先写入同一目录中的临时文件，再重命名到目标位置，因此读取方永远不会看到不完整的文件。副本的权限模式为 `0o644`（应用 umask 之前）。
+- 字节完全相同的副本会被直接复用，不再写入；字节不同的副本会被替换。只要文件夹副本中随包提供的每个文件都相同，该副本就算相同，无论其中新增了哪些文件，例如 Python 写入的字节码缓存。
+- 文件先写入同一目录中的临时文件，文件夹先写入同一目录中的临时文件夹，再重命名到目标位置，因此读取方永远不会看到不完整的副本。字节不同的文件夹副本会被移到一旁、替换并删除；另一个服务器进程先放好的副本则保持不变。文件的权限模式为 `0o644`（应用 umask 之前）。
 - 每个内容版本都有各自的目录。
 - 不是 `file:` URL 的 `source` 会抛出 `TypeError`；读写失败会以文件系统错误拒绝。
 

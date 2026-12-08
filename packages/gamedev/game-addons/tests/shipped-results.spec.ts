@@ -1,7 +1,10 @@
 /**
  * What `game_addons` returns over the add-on catalog that WASD Engine ships, for the Session's agent and for connected
  * agents: the profiles' `resultChars` is the gamedev preset's tool-result pruner threshold; each guide, with the files
- * it links that fit, and each linked file by itself stay within it; a search of each category describes all of the
+ * it links that fit, outside a project and with the note of a project that lacks the add-on, and each linked file by
+ * itself stay within it, and a Godot add-on's guide ends with the call that lists its declarations when that line fits;
+ * each declaration list, and each script it leaves out or shortens, stays within it;
+ * the guides or lists of several add-ons stay within `batchChars`; a search of each category describes all of the
  * category's add-ons, inside a project as outside one, also in a project that has every add-on with the longest notes on
  * what it has, as the system prompt section and the tool's description promise; and a query that names Godot or Blender
  * keeps to that application's add-ons.
@@ -61,9 +64,14 @@ async function rowNumber(overlay: string, id: string, field: string): Promise<nu
   return typeof value === 'number' ? value : undefined
 }
 
+/** The plugin's Config with only its required fields, which gives each other field's default. */
+const DEFAULTS = GameAddons.Config({ catalogDir: '/unused/catalog', dataRoot: '/unused/data', blenderStore: '/unused/store' })
+
 /** The `resultChars` that the Web and Desktop profiles give the `game-addons` row: its own, or the Config's default. */
-const RESULT_CHARS = await rowNumber(GAME_TOOLS_OVERLAY, 'game-addons', 'resultChars')
-  ?? GameAddons.Config({ catalogDir: '/unused/catalog', dataRoot: '/unused/data', blenderStore: '/unused/store' }).resultChars
+const RESULT_CHARS = await rowNumber(GAME_TOOLS_OVERLAY, 'game-addons', 'resultChars') ?? DEFAULTS.resultChars
+
+/** The `batchChars` that the Web and Desktop profiles give the `game-addons` row: its own, or the Config's default. */
+const BATCH_CHARS = await rowNumber(GAME_TOOLS_OVERLAY, 'game-addons', 'batchChars') ?? DEFAULTS.batchChars
 
 /** Run one call of the tool over the shipped catalog and return its result text. */
 type Call = (args: Record<string, unknown>) => Promise<string>
@@ -92,6 +100,7 @@ function tool(shipped: GameAddonCatalog, wording: GameAddonToolWording, project?
     manager,
     guides,
     resultChars: RESULT_CHARS,
+    batchChars: BATCH_CHARS,
     project: () => project === undefined ? Promise.reject(new Error('No project.')) : Promise.resolve(project),
   }, wording)
   const exec = { signal: new AbortController().signal } as ToolRunContext
@@ -106,6 +115,48 @@ function codePoints(text: string): number {
   return Array.from(text).length
 }
 
+/** The start of the line that ends a declaration list whose scripts it shows without some of their lines. */
+const SHORTENED = 'Shortened to fit by leaving out comments, dictionary keys, or exported properties'
+
+/** The line that ends the guide of a Godot add-on, with the call that lists what its scripts declare. */
+function apiLine(id: string): string {
+  return `Its classes, signals, functions, and properties with their types: game_addons action api, id ${id}.`
+}
+
+/**
+ * The result that joins the results of several add-ons, each of which fits in one result by itself, as a call with ids
+ * gives it: the results in the order named while they and the sentence that names the rest fit in `batchChars`.
+ * @param singles - each add-on's id and its result for a call with its id alone.
+ * @param leftOut - the sentence that names the ids left out.
+ * @returns the joined result.
+ */
+function joined(singles: ReadonlyArray<readonly [string, string]>, leftOut: (ids: readonly string[]) => string): string {
+  for (let shown = singles.length; shown >= 1; shown -= 1) {
+    const rest = singles.slice(shown).map(([id]) => id)
+    const text = [...singles.slice(0, shown).map(([, single]) => single), ...rest.length === 0 ? [] : [leftOut(rest)]].join('\n\n')
+    if (codePoints(text) <= BATCH_CHARS) return text
+  }
+  throw new Error('Not even the first result fits in batchChars beside the sentence that names the others.')
+}
+
+/**
+ * Check that each file a guide links comes with the guide or is named with the call that shows it, and that this call's
+ * result stays within the result limit.
+ * @param call - the tool of one surface.
+ * @param id - the guide's id.
+ * @param references - the files that the guide links.
+ * @param guide - the guide's result.
+ */
+async function checkReferences(call: Call, id: string, references: readonly string[], guide: string): Promise<void> {
+  for (const reference of references) {
+    const left = `The file ${reference}, which this guide links, did not fit in this result; read it with action guide, id ${id}, and reference ${reference}.`
+    expect(guide.includes(`The file ${reference}, which this guide links:\n\n`) || guide.includes(left), `${id} names ${reference}`).toBe(true)
+    const file = await call({ action: 'guide', id, reference })
+    expect(file, `${id} ${reference}`).toMatch(new RegExp(`^The file ${reference.replaceAll('.', '\\.')}, which the guide ${id} links:\n\n`, 'u'))
+    expect(codePoints(file), `${id} ${reference} result`).toBeLessThanOrEqual(RESULT_CHARS)
+  }
+}
+
 describe('game_addons over the shipped catalog', () => {
   it('keeps results within the threshold of the gamedev preset\'s tool-result pruner', async () => {
     const threshold = await rowNumber(GAMEDEV_OVERLAY, 'tool-result-pruner', 'thresholdChars')
@@ -113,24 +164,75 @@ describe('game_addons over the shipped catalog', () => {
     expect(RESULT_CHARS).toBe(threshold)
   })
 
-  it.each(SURFACES)('returns every guide for the %s agent within the result limit, and each file it leaves out by its reference', async (_surface, wording) => {
+  it.each(SURFACES)('returns every guide for the %s agent within the result limit, also in a project that lacks the add-on, and each file it leaves out by its reference', async (_surface, wording) => {
+    const folder = await scratch('shipped-guides')
+    try {
+      const call = tool(catalog, wording)
+      const inside = tool(catalog, wording, await writeProject(join(folder.root, 'game')))
+      const named = [...catalog.entries.map(entry => entry.id), ...guides.keys()]
+      for (const id of named) {
+        const own = guides.get(id)
+        const path = own === undefined ? join(catalog.folder(id), GUIDE_FILE) : join(own.folder, GUIDE_FILE)
+        const references = guideReferences(parseGuide(await readFile(path, 'utf8'), path).body)
+        const guide = await call({ action: 'guide', id })
+        // In a project without the add-on, a note before the guide says so.
+        const entry = catalog.get(id)
+        const noted = await inside({ action: 'guide', id })
+        if (entry !== undefined) expect(noted, `${id} in a project`).toMatch(new RegExp(`^${entry.title.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&')} is not in this project; install it before following this guide\\.\n\n`, 'u'))
+        for (const [where, result] of [['outside a project', guide], ['in a project', noted]] as const) {
+          expect(codePoints(result), `${id} guide result ${where}`).toBeLessThanOrEqual(RESULT_CHARS)
+          if (entry?.host === 'godot' && !result.endsWith(`\n\n${apiLine(id)}`)) {
+            // The line on the add-on's declarations goes only when the guide leaves it no room.
+            expect(codePoints(result) + 2 + codePoints(apiLine(id)), `${id} leaves out the line on its declarations ${where}`).toBeGreaterThan(RESULT_CHARS)
+          }
+        }
+        await checkReferences(call, id, references, guide)
+      }
+    } finally {
+      await folder.cleanup()
+    }
+  })
+
+  it.each(SURFACES)('lists what each add-on whose source the catalog ships declares for the %s agent within the result limit, and each script it leaves out or shortens by itself', async (_surface, wording) => {
     const call = tool(catalog, wording)
-    const named = [...catalog.entries.map(entry => entry.id), ...guides.keys()]
-    for (const id of named) {
-      const own = guides.get(id)
-      const path = own === undefined ? join(catalog.folder(id), GUIDE_FILE) : join(own.folder, GUIDE_FILE)
-      const references = guideReferences(parseGuide(await readFile(path, 'utf8'), path).body)
-      const guide = await call({ action: 'guide', id })
-      expect(codePoints(guide), `${id} guide result`).toBeLessThanOrEqual(RESULT_CHARS)
-      for (const reference of references) {
-        // A linked file comes with the guide or is named with the call that shows it.
-        const left = `The file ${reference}, which this guide links, did not fit in this result; read it with action guide, id ${id}, and reference ${reference}.`
-        expect(guide.includes(`The file ${reference}, which this guide links:\n\n`) || guide.includes(left), `${id} names ${reference}`).toBe(true)
-        const file = await call({ action: 'guide', id, reference })
-        expect(file, `${id} ${reference}`).toMatch(new RegExp(`^The file ${reference.replaceAll('.', '\\.')}, which the guide ${id} links:\n\n`, 'u'))
-        expect(codePoints(file), `${id} ${reference} result`).toBeLessThanOrEqual(RESULT_CHARS)
+    const own = catalog.entries.filter(entry => entry.godot?.overlay !== undefined && entry.archive === undefined)
+    expect(own.length).toBeGreaterThan(10)
+    for (const entry of own) {
+      const list = await call({ action: 'api', id: entry.id })
+      const [heading, ...lines] = list.split('\n')
+      expect(heading, entry.id).toBe(`What ${entry.id} declares (names that start with _ are left out):`)
+      expect(codePoints(list), `${entry.id} declaration list`).toBeLessThanOrEqual(RESULT_CHARS)
+      const left = /^… and \d+ more scripts? \(([^)]*)\): game_addons action api, id /mu.exec(list)?.[1]
+      // The scripts shown, each from its header line, and those that the list says it shortened.
+      const shown = lines.filter(line => !line.startsWith(' ') && !line.startsWith('… and ') && !line.startsWith('Shortened to fit')).map(line => line.split(': ')[0] ?? line)
+      const named = new RegExp(`^${SHORTENED}: (.*); one script's whole list: game_addons action api, id `, 'mu').exec(list)?.[1]
+      const shortened = named === 'every script above' ? shown : named?.split(', ').filter(name => name !== '…') ?? []
+      expect(shortened.every(file => shown.includes(file)), `${entry.id} names the scripts it shortened`).toBe(true)
+      for (const file of [...left?.split(', ').filter(name => name !== '…') ?? [], ...shortened]) {
+        const script = await call({ action: 'api', id: entry.id, reference: file })
+        expect(script.split('\n')[0], `${entry.id} ${file}`).toBe(`What ${file} of ${entry.id} declares (names that start with _ are left out):`)
+        expect(codePoints(script), `${entry.id} ${file} list`).toBeLessThanOrEqual(RESULT_CHARS)
       }
     }
+  })
+
+  it.each(SURFACES)('joins the guides and the declaration lists of 12 add-ons for the %s agent within batchChars, naming those that did not fit', async (_surface, wording) => {
+    const call = tool(catalog, wording)
+    const own = catalog.entries.filter(entry => entry.godot?.overlay !== undefined && entry.archive === undefined)
+    const ids = own.slice(0, 12).map(entry => entry.id)
+    expect(ids).toHaveLength(12)
+    const guides = await Promise.all(ids.map(async id => [id, await call({ action: 'guide', id })] as const))
+    const guidesLeft = (left: readonly string[]): string => left.length === 1
+      ? `The guide of ${left.join('')} did not fit in this result; read it with action guide and that id.`
+      : `The guides of ${left.join(', ')} did not fit in this result; read them with action guide and those ids.`
+    const joinedGuides = await call({ action: 'guide', ids })
+    expect(joinedGuides).toBe(joined(guides, guidesLeft))
+    expect(joinedGuides).toContain('did not fit in this result')
+    const lists = await Promise.all(ids.map(async id => [id, await call({ action: 'api', id })] as const))
+    const listsLeft = (left: readonly string[]): string => left.length === 1
+      ? `The list of ${left.join('')} did not fit in this result; read it with action api and that id.`
+      : `The lists of ${left.join(', ')} did not fit in this result; read them with action api and those ids.`
+    expect(await call({ action: 'api', ids })).toBe(joined(lists, listsLeft))
   })
 
   it('describes all of each category\'s add-ons in full, inside a project that has none of them as outside one', async (test) => {

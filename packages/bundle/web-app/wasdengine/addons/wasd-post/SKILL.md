@@ -65,6 +65,7 @@ It sees the picture and not the scene's depth, so it cannot blur by distance (de
 ## Pitfalls
 
 - Grade last: get the lights, sky, and materials right first, then pick a look. A look cannot rescue flat lighting.
+- `horror` and `noir` leave a room lit by lamps too dark to play in: give the `WasdLook3D` `exposure` 2 there.
 - Keep `grain` under 0.2 and `aberration` under 2 unless the game wants to look damaged; strong values tire the eyes.
 - Text in the 3D world, such as signs, blurs with `tilt_shift` and breaks into blocks with `pixel_size`.
 - One `WasdPost` is enough. Two stack their passes and cost twice.

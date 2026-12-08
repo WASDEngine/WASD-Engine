@@ -1,11 +1,15 @@
 /**
  * The numbered sheets of the kit: the grid's measured layouts and limits, where cells and their numbers go, the pixel
  * font, the checkerboard, how a picture fits its cell, and the sharp calls `drawSheet` makes, on a stand-in for sharp
- * that records them (the plugins that pass their own sharp draw real sheets in their tests).
+ * that records them (the plugins that pass their own sharp draw real sheets in their tests); and the files that keep a
+ * game project's sheets folder out of the game and out of git.
  */
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
-  cellOrigin, cellPlacements, checkerboard, drawLabel, drawSheet, fitInto, SHEET_GAP, sheetGrid,
+  cellOrigin, cellPlacements, checkerboard, drawLabel, drawSheet, fitInto, markSheetsFolder, SHEET_GAP, sheetGrid, SHEETS_GITIGNORE,
   type RawPicture, type SheetGrid, type SheetImage, type SheetLimits, type SheetSharp,
 } from '../src/kit.ts'
 
@@ -136,6 +140,51 @@ describe('cellOrigin and cellPlacements', () => {
     expect(cellPlacements(grid, 0, undefined, { number: 12, labelScale: 1 })[0]?.picture).toEqual(drawLabel('12', 1))
     expect(cellPlacements(grid, 0, undefined)).toEqual([])
   })
+
+  it('draws a number smaller where it does not fit its cell, and cuts it to a cell too small for it even at size 1', () => {
+    const strip = sheetGrid(1, 100, LIMITS, { gap: 0 })
+    expect(strip).toMatchObject({ cellWidth: 1568, cellHeight: 16 })
+    expect(cellPlacements(strip, 0, undefined, { number: 1 })).toEqual([{ picture: drawLabel('1', 1), left: 0, top: 0 }])
+    const told = cellPlacements(sheetGrid(1, 1, LIMITS, { maxCell: 50 }), 0, undefined, { number: 12, labelScale: 4 })
+    expect(told[0]?.picture).toEqual(drawLabel('12', 3))
+
+    const tiles = sheetGrid(3, 1, LIMITS, { gap: 0, maxCell: 8 })
+    expect(tiles).toMatchObject({ columns: 1, rows: 3, cellWidth: 8, cellHeight: 8, width: 8, height: 24 })
+    const [cut] = cellPlacements(tiles, 2, undefined, { number: 3 })
+    expect(cut).toMatchObject({ left: 0, top: 16, picture: { width: 8, height: 8 } })
+    /** The top-left 8x8 pixels of a picture. */
+    const corner = (picture: RawPicture): number[][] => Array.from({ length: 64 }, (_, pixel) => {
+      const offset = (Math.floor(pixel / 8) * picture.width + (pixel % 8)) * 4
+      return [...picture.data.subarray(offset, offset + 4)]
+    })
+    expect(corner(cut!.picture)).toEqual(corner(drawLabel('3', 1)))
+  })
+
+  it('keeps every placement within its cell, whatever the grid and the number', () => {
+    const grids = [
+      sheetGrid(1, 100, LIMITS, { gap: 0 }),
+      sheetGrid(1, 200, LIMITS),
+      sheetGrid(3, 1, LIMITS, { gap: 0, maxCell: 8 }),
+      sheetGrid(12, 1, LIMITS, { gap: 0, maxCell: 16 }),
+      sheetGrid(150, 1, LIMITS, { gap: 0, maxCell: 16 }),
+      sheetGrid(46, 1, LIMITS, { small: 48 }),
+      sheetGrid(16, 1280 / 720, LIMITS, { gap: 0, maxCell: 1280 }),
+    ]
+    for (const each of grids) {
+      const background = checkerboard(each.cellWidth, each.cellHeight)
+      const fit = fitInto(4000, 3000, each.cellWidth, each.cellHeight, false)
+      const photo: RawPicture = { data: Buffer.alloc(fit.width * fit.height * 4), width: fit.width, height: fit.height }
+      for (let index = 0; index < each.count; index++) {
+        const origin = cellOrigin(each, index)
+        const [right, bottom] = [origin.left + each.cellWidth, origin.top + each.cellHeight]
+        for (const { picture, left, top } of cellPlacements(each, index, photo, { number: index + 1, background })) {
+          const where = `cell ${String(index)} of ${String(each.count)} at ${String(each.cellWidth)}x${String(each.cellHeight)}`
+          expect(left >= origin.left && top >= origin.top, where).toBe(true)
+          expect(left + picture.width <= right && top + picture.height <= bottom, where).toBe(true)
+        }
+      }
+    }
+  })
 })
 
 describe('drawLabel', () => {
@@ -202,7 +251,8 @@ interface SharpRecord {
 
 /**
  * A stand-in for sharp that records the calls `drawSheet` makes. An image file is the text `<width>x<height>`; other
- * bytes fail to decode with a two-line message, and the text `throw` throws a string.
+ * bytes fail to decode with a two-line message, and the text `throw` throws a string. As sharp does, it refuses to
+ * composite a picture wider or taller than the image under it.
  */
 function fakeSharp(): SharpRecord & { readonly sharp: SheetSharp } {
   const record: SharpRecord = { calls: [], composited: [] }
@@ -218,6 +268,9 @@ function fakeSharp(): SharpRecord & { readonly sharp: SheetSharp } {
       },
       composite: (images) => {
         record.calls.push(`${name}.composite ${String(images.length)}`)
+        if (images.some(({ raw }) => raw.width > size.width || raw.height > size.height)) {
+          throw new Error('Image to composite must have same dimensions or smaller')
+        }
         record.composited.push(...images.map(({ input, raw, left, top }) => ({ input, width: raw.width, height: raw.height, left, top })))
         return self
       },
@@ -315,6 +368,19 @@ describe('drawSheet', () => {
     expect(sheet).toMatchObject({ width: 80, height: 176, notDrawn: [] })
   })
 
+  it('draws grids whose cells are smaller than their numbers: a wide strip with tiles touching, and 8-pixel tiles', async () => {
+    for (const [grid, size] of [
+      [sheetGrid(1, 100, LIMITS, { gap: 0 }), [1600, 16]],
+      [sheetGrid(3, 1, LIMITS, { gap: 0, maxCell: 8 }), [8, 8]],
+    ] as const) {
+      const fake = fakeSharp()
+      const cells = Array.from({ length: grid.count }, (_, index) => ({ image: file(size[0], size[1]), number: index + 1 }))
+      const sheet = await drawSheet(fake.sharp, cells, grid, { format: 'png' })
+      expect(sheet).toMatchObject({ width: grid.width, height: grid.height, notDrawn: [] })
+      expect(fake.composited.every(({ width, height, left, top }) => left + width <= grid.width && top + height <= grid.height)).toBe(true)
+    }
+  })
+
   it('takes a JPEG quality, reads a thrown value that is not an Error, and refuses more cells than the grid holds', async () => {
     const grid = sheetGrid(1, 1, LIMITS, { maxCell: 32 })
     const fake = fakeSharp()
@@ -322,5 +388,25 @@ describe('drawSheet', () => {
     expect(sheet.notDrawn).toEqual([{ index: 0, reason: 'not a picture' }])
     expect(fake.calls.at(-1)).toBe('sheet.jpeg {"quality":70,"chromaSubsampling":"4:4:4","mozjpeg":true}')
     await expect(drawSheet(fake.sharp, [{}, {}], grid)).rejects.toThrow(new RangeError('2 cells do not fit in a grid of 1.'))
+  })
+})
+
+describe('markSheetsFolder', () => {
+  it('gives the folder an empty .gdignore and a .gitignore of every picture the tools draw there, and keeps files it holds', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'dsh-game-mcp-sheets-'))
+    try {
+      await markSheetsFolder(folder)
+      expect((await readdir(folder)).sort()).toEqual(['.gdignore', '.gitignore'])
+      expect(await readFile(join(folder, '.gdignore'), 'utf8')).toBe('')
+      expect(await readFile(join(folder, '.gitignore'), 'utf8')).toBe(SHEETS_GITIGNORE)
+      // Image sets draw JPEGs, Blender draws PNG sheets, and a stopped sheet run leaves its PNG work file.
+      expect(SHEETS_GITIGNORE.split('\n').filter(line => line !== '' && !line.startsWith('#'))).toEqual(['*.jpg', '*.png'])
+      await writeFile(join(folder, '.gitignore'), '# mine\n')
+      await markSheetsFolder(folder)
+      expect(await readFile(join(folder, '.gitignore'), 'utf8')).toBe('# mine\n')
+      await expect(markSheetsFolder(join(folder, 'missing'))).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
   })
 })

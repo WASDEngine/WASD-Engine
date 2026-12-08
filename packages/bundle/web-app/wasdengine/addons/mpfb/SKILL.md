@@ -44,7 +44,7 @@ MakeHuman's own faces are plain, and a game's lights turn its assets into a mask
 
 ## In the game
 
-Install `wasd-face` and `wasd-materials`, and for one that walks `universal-animation-library` and `wasd-character`. Once the project has imported the .glb, run that library's `retarget.gd` on it with `godot_script`: it knows this skeleton and names the eye bones `LeftEye` and `RightEye`, and without it the human gets no clips or feet. Then a `WasdCharacter3D` with the .glb as its model, or `WasdFace3D.add_to(model)`, gives the human its face, which WASD Materials dress: skin that light enters, wet eyes, soft brows, thin lashes, a hairline. Without those two add-ons the face is not fit to be seen up close: a stock material smears the lashes into a band over each eye.
+Install `wasd-face` and `wasd-materials`, and for one that walks `universal-animation-library` and `wasd-character`. Once the project has imported the .glb, run that library's `retarget.gd` on it with `godot_script`: it knows this skeleton and names the eye bones `LeftEye` and `RightEye`, and without it the human gets no clips or feet. Then a `WasdCharacter3D` with the .glb as its model, or `WasdFace3D.add_to(model)`, gives the human its face, which WASD Materials dress: skin, eyes, brows, lashes, a hairline. Without those two add-ons the face is not fit to be seen up close: a stock material smears the lashes into a band over each eye.
 
 ```gdscript
 var hero := WasdCharacter3D.new()

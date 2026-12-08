@@ -284,7 +284,8 @@ function* integratedLoudnessSteps(audio: AudioSamples): MeasureSteps<number | un
   const { channels, frames, sampleRate } = audio
   const block = Math.round(0.4 * sampleRate)
   const step = Math.round(0.1 * sampleRate)
-  if (frames < block || block < 1) return undefined
+  // Below 5 Hz the blocks would not advance; no sound is recorded at such a rate.
+  if (frames < block || step < 1) return undefined
   const stages = kWeighting(sampleRate)
   const energies = new Float64Array(Math.floor((frames - block) / step) + 1)
   // Running sums of squares give each block's energy in constant time; each channel reuses the array.
@@ -317,6 +318,32 @@ function* integratedLoudnessSteps(audio: AudioSamples): MeasureSteps<number | un
  */
 export function integratedLoudness(audio: AudioSamples): number | undefined {
   return finish(integratedLoudnessSteps(audio))
+}
+
+/**
+ * Loudness of a sound shorter than one 400 ms block in steps, which integrated loudness leaves out: the loudness of the
+ * block that holds the sound followed by silence, as the momentary loudness of BS.1770 reads it while the sound plays
+ * once.
+ * @param audio - interleaved samples.
+ * @returns the steps, which end with the loudness in LUFS; undefined for a sound without frames or of one block or
+ * longer, and for one without sound above -70 LUFS.
+ */
+export function* paddedLoudnessSteps(audio: AudioSamples): MeasureSteps<number | undefined> {
+  const block = Math.round(0.4 * audio.sampleRate)
+  if (audio.frames < 1 || audio.frames >= block || audio.channels < 1) return undefined
+  const samples = new Float32Array(block * audio.channels)
+  samples.set(audio.samples.subarray(0, audio.frames * audio.channels))
+  return yield* integratedLoudnessSteps({ ...audio, frames: block, samples })
+}
+
+/**
+ * Loudness of a sound shorter than one 400 ms block at once, as {@link paddedLoudnessSteps} reads it in steps.
+ * @param audio - interleaved samples.
+ * @returns loudness in LUFS; undefined for a sound without frames or of one block or longer, and for one without sound
+ * above -70 LUFS.
+ */
+export function paddedLoudness(audio: AudioSamples): number | undefined {
+  return finish(paddedLoudnessSteps(audio))
 }
 
 /**

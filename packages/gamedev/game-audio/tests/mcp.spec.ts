@@ -15,7 +15,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MCP_INSTRUCTIONS, NO_WINDOW_STATUS } from '../src/mcp.ts'
 import { NO_WINDOW_MESSAGE } from '../src/tools.ts'
 import { compose, fakeAgent, JUMP, PIXEL_PNG, type Composition } from './composition.ts'
-import { pcmWav } from './signals.ts'
+import { waveformSheetSize } from '../src/audio/waveforms.ts'
+import { pcmWav, toneWav } from './signals.ts'
 
 const TIMEOUT = 60_000
 
@@ -90,7 +91,8 @@ describe('the audio tools over WASD Engine\'s MCP server', () => {
     expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
     const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('audio_'))
     expect(tools.map(tool => [tool.name, tool.annotations?.readOnlyHint ?? false])).toEqual([['audio_search', true], ['audio_review', true]])
-    expect(tools.map(tool => tool.inputSchema.required)).toEqual([['project'], ['project', 'path']])
+    // audio_review takes path for one sound or paths for a table, so neither is required.
+    expect(tools.map(tool => tool.inputSchema.required)).toEqual([['project'], ['project']])
     const plugin = text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'audio' } }))
     expect(plugin).toContain('- Audio (audio_*, ready, 2 tools)')
     expect(plugin).toContain(`Audio guide (where it names one of the tools below without the audio_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n\n`)
@@ -107,6 +109,10 @@ describe('the audio tools over WASD Engine\'s MCP server', () => {
     const review = await client.callTool({ name: 'call_game_tool', arguments: { name: 'audio_review', arguments: { project: work, path: 'audio/sfx/jump.wav' } } })
     expect(review.isError).toBe(true)
     expect(text(review)).toContain(NO_WINDOW_MESSAGE)
+    // A table measures .wav files on the Host without a window.
+    const table = await client.callTool({ name: 'call_game_tool', arguments: { name: 'audio_review', arguments: { project: work, paths: ['audio/sfx/jump.wav'] } } })
+    expect(table.isError, text(table)).toBeFalsy()
+    expect(text(table)).toContain('\n1 audio/sfx/jump.wav effect, 0.62, silent\n')
     expect(requests).toEqual([])
     open = true
     expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'audio' } }))).not.toContain(NO_WINDOW_STATUS)
@@ -163,5 +169,26 @@ describe('the audio tools over WASD Engine\'s MCP server', () => {
     } finally {
       await rm(parent, { recursive: true, force: true })
     }
+  }, TIMEOUT)
+
+  it('measures sounds in one table and sends the picture of their waveforms as PNG bytes after the text', async () => {
+    const current = await connected()
+    const { client, work, requests, saved } = current
+    await writeFile(join(work, 'audio/sfx/knock.wav'), toneWav([[0.03, 0.5], [0.17, 0], [0.03, 0.5], [0.17, 0]]))
+    const review = await client.callTool({ name: 'call_game_tool', arguments: { name: 'audio_review', arguments: { project: work, paths: ['audio/sfx'], picture: true } } })
+    expect(review.isError, text(review)).toBeFalsy()
+    expect(text(review).split('\n').slice(1, 4)).toEqual([
+      '1 audio/sfx/coin.wav effect, 0.40, silent',
+      '2 audio/sfx/jump.wav effect, 0.62, silent',
+      // Two 30 ms knocks at -6 dBFS in its one 400 ms block: 15 % of the time at -9.0 LUFS.
+      '3 audio/sfx/knock.wav effect, 0.40, -17.3, -6.0, 0.00/0.17, 0.00 0.20',
+    ])
+    const blocks = review.content as Array<{ type: string; data?: string; mimeType?: string }>
+    expect(blocks.map(block => [block.type, block.mimeType])).toEqual([['text', undefined], ['image', 'image/png']])
+    const png = Buffer.from(blocks[1]?.data ?? '', 'base64')
+    const { width, height } = waveformSheetSize(3)
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([width, height])
+    expect(requests).toEqual([])
+    expect(saved).toEqual([])
   }, TIMEOUT)
 })

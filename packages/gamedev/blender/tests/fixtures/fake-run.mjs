@@ -1,9 +1,10 @@
 // Stand-in for the worker script's script mode in tests: the launch runs it under Node in place of Blender. It reads
 // the script that WASD_BLENDER_SCRIPT names as JSON, takes the entry of `runs` named by its first argument after `--`
-// (or the whole object), writes what it received to `received.json` in the folder that WASD_OUTPUT_DIR names, and then
-// prints `bytes` characters and its lines, writes files, leaves a sleeping process behind, sleeps, ends by a signal,
-// or exits as the entry says. With `log`, it appends `start <first argument> <time>` and `end <first argument> <time>`
-// lines to that file. Output goes through synchronous writes, so none is lost when the process exits.
+// (or the whole object), writes what it received and its process id to `received.json` in the folder that
+// WASD_OUTPUT_DIR names, and then prints `bytes` characters and its lines, writes files, leaves a sleeping process
+// behind, sleeps, ends by a signal, or exits as the entry says. With `log`, it appends `start <first argument> <time>`
+// and `end <first argument> <time>` lines to that file. Output goes through synchronous writes, so none is lost when
+// the process exits.
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, fstatSync, mkdirSync, readFileSync, writeFileSync, writeSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -27,7 +28,7 @@ if (step.orphan === true) {
 }
 writeFileSync(join(output, 'received.json'), JSON.stringify({
   args, cwd: process.cwd(), blend: process.env.WASD_BLENDER_FILE ?? null, script: process.env.WASD_BLENDER_SCRIPT, user,
-  userExists: existsSync(user), pipe, orphan: orphan ?? null,
+  userExists: existsSync(user), pipe, orphan: orphan ?? null, pid: process.pid, threads: process.env.WASD_BLENDER_THREADS ?? null,
 }))
 if (step.bytes !== undefined) writeSync(1, 'x'.repeat(step.bytes))
 for (const line of step.print ?? []) writeSync(1, `${line}\n`)

@@ -23,6 +23,7 @@ const HOST: GameAddonToolHost = {
   }),
   guides: new Map(),
   resultChars: 8192,
+  batchChars: 40_000,
   project: () => Promise.reject(new Error('No project.')),
 }
 

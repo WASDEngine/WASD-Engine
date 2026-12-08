@@ -1,6 +1,6 @@
 /**
- * The text of the Godot tools' results: log entries and their digest, the outcome of a step, an input, and a start
- * wait, and the text and image blocks of a result.
+ * The text of the Godot tools' results: log entries and the closing report of new errors and warnings, printed lines,
+ * the outcome of a step, an input, and a start wait, and the text and image blocks of a result.
  */
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -25,11 +25,38 @@ export interface ToolLogEntry {
   readonly function?: string
 }
 
-/** New-error report fields of every result. */
-export interface Digest {
-  newErrors?: ToolLogEntry[]
-  moreNewErrors?: number
+/** An error or warning as a result reports it: the entry, how often it was logged, and where it points in the project. */
+export interface ReportedLogEntry extends ToolLogEntry {
+  /** How many equal entries were logged, when more than one. */
+  readonly count?: number
+  /** The line of the project script that the entry names, as the file holds it. */
+  readonly lineText?: string
+  /** The project script that called the engine or add-on code that logged the entry, as `file:line (function)`. */
+  readonly caller?: string
+  /** The step of a `godot_play` call that first logged the entry. */
+  readonly step?: number
+  /** The step that last logged it, when later than `step`. */
+  readonly lastStep?: number
 }
+
+/**
+ * The closing report of a result: the errors and warnings logged since the Session's previous Godot call, or that none
+ * were while a game runs.
+ */
+export interface Digest {
+  /** The new errors and warnings, equal entries counted once; absent when none are new. */
+  newErrors?: ReportedLogEntry[]
+  /** How many more new errors and warnings the report leaves out. */
+  moreNewErrors?: number
+  /** Whether the result says that nothing new was logged: true only when none are new and a game runs. */
+  clean?: boolean
+}
+
+/** Most lines that a `godot_eval` result quotes of what its code printed. */
+export const PRINTED_LINES = 20
+
+/** Most characters of the lines that a `godot_eval` result quotes of what its code printed. */
+export const PRINTED_CHARS = 1500
 
 /**
  * Text cut to a length.
@@ -59,33 +86,72 @@ export function toolLogEntry(entry: GodotLogEntry): ToolLogEntry {
 }
 
 /**
- * Format a log entry as one line.
+ * Format a log entry.
  * @param entry - reported entry.
- * @returns `[level] file:line (function): message`, naming the source when it is not the game.
+ * @returns `[level] file:line (function): message`, naming the source when it is not the game and the count of equal
+ *   entries, after the step that logged it, if any; then, on lines of their own, the source line it names as
+ *   `    line: text`, and the project script that called it as `    called from file:line (function)`.
  */
-export function formatLogEntry(entry: ToolLogEntry): string {
+export function formatLogEntry(entry: ReportedLogEntry): string {
+  const step = entry.step === undefined ? '' : entry.lastStep === undefined ? `step ${entry.step} ` : `steps ${entry.step} to ${entry.lastStep} `
   const source = entry.source === 'game' ? '' : `, ${entry.source}`
+  const count = entry.count === undefined ? '' : `, ${entry.count} times`
   const line = entry.line === undefined ? '' : `:${entry.line}`
   const fn = entry.function === undefined ? '' : ` (${entry.function})`
   const location = entry.file === undefined ? '' : `${entry.file}${line}${fn}: `
-  return `[${entry.level}${source}] ${location}${entry.message}`
+  const lineText = entry.lineText === undefined || entry.line === undefined ? '' : `\n    ${entry.line}: ${entry.lineText}`
+  const caller = entry.caller === undefined ? '' : `\n    called from ${entry.caller}`
+  return `${step}[${entry.level}${source}${count}] ${location}${entry.message}${lineText}${caller}`
 }
 
 /**
- * Format the new-error report of a result.
+ * Format the closing report of a result.
  * @param digest - report fields.
- * @returns the report, or an empty string when nothing new was logged.
+ * @returns the new errors and warnings, `No new errors or warnings.` when the report says that none are new, or an
+ *   empty string.
  */
 export function formatDigest(digest: Digest): string {
-  if (digest.newErrors === undefined) return ''
+  if (digest.newErrors === undefined) return digest.clean === true ? 'No new errors or warnings.' : ''
   const more = digest.moreNewErrors === undefined ? '' : `\n… and ${digest.moreNewErrors} more; read them with godot_logs.`
-  return `New errors since your last Godot call:\n${digest.newErrors.map(formatLogEntry).join('\n')}${more}`
+  return `New errors and warnings since your last Godot call:\n${digest.newErrors.map(formatLogEntry).join('\n')}${more}`
 }
 
-/** Join text sections and keep them within the budget. */
-function finishText(...sections: string[]): string {
+/**
+ * The sentence that says how code failed in the game.
+ * @param message - the game's message, such as `the code stopped at an error:` and the errors by line of the code.
+ * @returns the message as a sentence about the code.
+ */
+export function describeCodeError(message: string): string {
+  return message.startsWith('the code ') ? `The code ${message.slice('the code '.length)}` : `The code stopped at an error: ${message}`
+}
+
+/**
+ * Format the errors and warnings of a game's start.
+ * @param issues - the listed entries.
+ * @param more - how many more groups of equal entries there are.
+ * @returns the list, or the sentence that says none were logged.
+ */
+export function formatStartupIssues(issues: readonly ReportedLogEntry[], more: number): string {
+  if (issues.length === 0) return 'No errors or warnings were logged while importing and starting.'
+  const rest = more > 0 ? `\n… and ${more} more; read them with godot_logs.` : ''
+  return `Errors and warnings logged while importing and starting:\n${issues.map(formatLogEntry).join('\n')}${rest}`
+}
+
+/**
+ * Format the lines that code printed, as a section of a result.
+ * @param printed - the lines and how many were left out.
+ * @returns `Printed:` and the lines, or an empty string when nothing was printed.
+ */
+export function formatPrinted(printed: { readonly printed?: readonly string[]; readonly morePrinted?: number }): string {
+  if (printed.printed === undefined) return ''
+  const more = printed.morePrinted === undefined ? '' : `\n… and ${printed.morePrinted} more lines; read them with godot_logs.`
+  return `Printed:\n${printed.printed.join('\n')}${more}`
+}
+
+/** Join text sections and keep them within a budget. */
+function finishText(budget: number, sections: readonly string[]): string {
   const text = sections.filter(section => section !== '').join('\n\n')
-  return text.length > TEXT_BUDGET ? `${text.slice(0, TEXT_BUDGET - 30)}\n… (output shortened)` : text
+  return text.length > budget ? `${text.slice(0, budget - 30)}\n… (output shortened)` : text
 }
 
 /**
@@ -94,7 +160,17 @@ function finishText(...sections: string[]): string {
  * @returns the text block: the sections joined by blank lines, shortened past `TEXT_BUDGET` characters.
  */
 export function textResult(...sections: string[]): ContentBlock[] {
-  return [{ type: 'text', text: finishText(...sections) }]
+  return textResultWithin(TEXT_BUDGET, ...sections)
+}
+
+/**
+ * A result of text alone, within a budget of its own.
+ * @param budget - most characters of the text.
+ * @param sections - the result's sections; empty ones are left out.
+ * @returns the text block: the sections joined by blank lines, shortened past `budget` characters.
+ */
+export function textResultWithin(budget: number, ...sections: string[]): ContentBlock[] {
+  return [{ type: 'text', text: finishText(budget, sections) }]
 }
 
 /**

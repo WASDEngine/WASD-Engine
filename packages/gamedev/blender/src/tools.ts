@@ -2,11 +2,11 @@
  * Blender MCP tools. Each tool validates the agent's arguments, sends one request to the worker
  * method of the same name, validates the worker's reply, and returns compact text plus images;
  * `run_script` instead runs a script in Blender processes of its own through the server's script runs, and
- * `edit_video` (`video.ts`) runs the video renderer there.
+ * `build_models` (`models.ts`) and `edit_video` (`video.ts`) run their drivers there.
  */
 import { randomUUID } from 'node:crypto'
 import { readFile, rm } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { join } from 'node:path'
 import { z } from 'zod'
 import {
   AGENT_IMAGE_MAX_BYTES, AGENT_IMAGE_MAX_EDGE, WorkerReplyError, defineAppTool, executePythonTool, formatBytes, replyParser, withSetupNotes,
@@ -15,6 +15,8 @@ import type { AppTool, AppToolDependencies, JsonObject } from '@deepseek-ai/dsh-
 import {
   LISTED_RUN_FILES, MAX_RUN_NAME_CHARS, MAX_SCRIPT_ARGS, MAX_SCRIPT_RUNS, type BlenderScripts, type ScriptCallReport, type ScriptRunReport,
 } from './scripts.ts'
+import { buildModelsTool, type BuildModelsOptions } from './models.ts'
+import { absoluteFile, absolutePath } from './paths.ts'
 import type { BlenderServerOptions } from './types.ts'
 import { editVideoTool } from './video.ts'
 
@@ -25,21 +27,10 @@ export const RENDER_MAX_EDGE = 2048
 export const OBJECT_LIST_LIMIT = 300
 
 const NAME_MAX = 255
-const PATH_MAX = 4096
 const IDENTIFIER_MAX = 300
 const LISTED_NAMES = 50
 
 const parseReply = replyParser('Blender')
-
-function absolutePath(description: string): z.ZodString {
-  return z.string().min(1).max(PATH_MAX).refine(value => isAbsolute(value), 'must be an absolute path').describe(description)
-}
-
-/** An absolute path whose name ends in `extension`, in any letter case. */
-function absoluteFile(description: string, extension: string): z.ZodString {
-  return z.string().min(1).max(PATH_MAX).refine(value => isAbsolute(value), 'must be an absolute path')
-    .refine(value => value.toLowerCase().endsWith(extension), `must end in ${extension}`).describe(description)
-}
 
 function objectNames(description: string): z.ZodArray<z.ZodString> {
   return z.array(z.string().min(1).max(NAME_MAX)).min(1).max(OBJECT_LIST_LIMIT).describe(description)
@@ -273,13 +264,13 @@ export function formatScriptCall(report: ScriptCallReport): string {
 /**
  * Build the Blender tool set.
  * @param dependencies - worker access, setup notes, data directory, and timeout budgets.
- * @param scripts - the server's script runs, which `run_script` starts.
- * @param options - the size of the preview that `execute_python` renders after its code.
+ * @param scripts - the server's script runs, which `run_script`, `build_models`, and `edit_video` start.
+ * @param options - the size of the preview that `execute_python` renders after its code, and the options of `build_models`.
  * @returns the tools in the order the server lists them.
  */
 export function blenderTools(
   dependencies: AppToolDependencies, scripts: Pick<BlenderScripts, 'run'>,
-  options: Pick<BlenderServerOptions, 'executePreviewEdge' | 'executePreviewMaxEdge'>,
+  options: Pick<BlenderServerOptions, 'executePreviewEdge' | 'executePreviewMaxEdge'> & BuildModelsOptions,
 ): readonly AppTool<z.ZodRawShape>[] {
   const { call, dataRoot, requestTimeoutMs } = dependencies
   const previews = join(dataRoot, 'previews')
@@ -330,6 +321,7 @@ export function blenderTools(
       + 'raises no exception, it renders the scene as render_preview does with those arguments, such as {"views": ["front", "iso"]}.',
   })
   return [
+    buildModelsTool(dependencies, scripts, options),
     defineAppTool({
       name: 'scene_info',
       title: 'Scene summary',

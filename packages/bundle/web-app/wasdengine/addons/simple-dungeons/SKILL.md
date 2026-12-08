@@ -18,7 +18,7 @@ func build_dungeon(seed_number: int) -> DungeonGenerator3D:
 	dungeon.room_scenes = [
 		DungeonBoxRooms.room(Vector2i(2, 2)),                        # 12 by 12 m, two to five of them
 		DungeonBoxRooms.room(Vector2i(3, 2), {"max_count": 3}),
-		DungeonBoxRooms.room(Vector2i(4, 4), {"min_count": 1, "max_count": 1, "name": "Hall"}),
+		DungeonBoxRooms.room(Vector2i(4, 2), {"min_count": 1, "max_count": 1, "name": "Hall"}),
 	]
 	dungeon.corridor_room_scene = DungeonBoxRooms.corridor()
 	add_child(dungeon)
@@ -68,13 +68,18 @@ The stairs are a ramp that a `CharacterBody3D` walks up. Without stairs a dungeo
 
 ## What is inside a room
 
-An interior with ceilings gets no light from the sky: give each room a light, parented to it, and keep shadows to the few lights near the player.
+An interior with ceilings gets no light from the sky: give each room white lamps, parented to it, and keep shadows to the few lights near the player.
 
 ```gdscript
-var lamp := OmniLight3D.new()
-lamp.omni_range = 9.0
-lamp.position = Vector3(0, 1.2, 0)            # a room's origin is its middle
-room.add_child(lamp)
+var size := Vector3(room.size_in_voxels) * room.voxel_scale   # a room's origin is its middle
+var across := Vector2i(ceili(size.x / 8.0), ceili(size.z / 8.0))   # lamps at most 8 m apart and 4 m from walls
+for i: int in across.x:
+	for j: int in across.y:
+		var lamp := OmniLight3D.new()
+		lamp.light_energy = 2.0
+		lamp.omni_range = 8.0
+		lamp.position = Vector3(size.x * ((i + 0.5) / across.x - 0.5), 1.2, size.z * ((j + 0.5) / across.y - 0.5))
+		room.add_child(lamp)
 ```
 
 Rooms turn by quarter turns, so place things in the room's own space (`room.add_child(thing)`, then `thing.position`), not by world axes. A room's floor is at `-voxel_scale.y * 0.5 + 0.3` in its own space.
@@ -87,6 +92,8 @@ A room made by hand is a scene whose root has the script `res://addons/SimpleDun
 
 - `generating_failed` means the rooms did not fit: enlarge `dungeon_size`, lower the `min_count`s, or raise `dungeon.max_retries` (1).
 - Leave `generate_threaded` off: a Web build has no threads.
+- The Compatibility renderer, which Web builds use, draws at most 32 omni and 32 spot lights in a frame, and past that whole rooms can go black: with lamps in every room, set `limits/opengl/max_renderable_lights=128` under `[rendering]` in `project.godot`, and no higher. Lamps in rooms behind walls count too: in a dungeon of more than 128 lamps, hide (`visible = false`) those of rooms far from the player.
+- A room's floor is one mesh, which a Web build lights with the 8 lights nearest its middle: in a room with more lamps and torches, the far part goes black. The lamps above stay within 8 in rooms of up to 2 by 5 cells.
 - Every wall is a box with its own collider and draw call: a dungeon of 40 rooms is near a thousand. For more, share one material per kind of surface, as above, and keep `"ceiling": false` where the camera looks down.
 - `"cell"`, a hand-made room's `voxel_scale`, and `dungeon.voxel_scale` must be the same everywhere, or rooms overlap and doorways miss.
 

@@ -137,7 +137,7 @@ export function gameAddonSkillProvider(
         if (state === undefined || state.state === 'absent' || header === undefined) continue
         const folder = manager.catalog.folder(addon.id)
         const other = state.state === 'found' && state.version !== undefined && state.version !== addon.version
-          ? ` This project's own copy is version ${state.version}, not ${addon.version}; check names against its source.`
+          ? ` This project's own copy is version ${state.version}, not ${addon.version}; game_addons action api, id ${addon.id}, lists what this copy declares.`
           : ''
         const locator: GuideLocator = { id: addon.id, projectDir }
         candidates.push({

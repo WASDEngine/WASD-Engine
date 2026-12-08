@@ -10,10 +10,15 @@
  * serves the Session's own agent, whose project paths are relative to its working directory, and agents connected
  * through WASD Engine's MCP server, which name projects by absolute path and call the Blender, GIMP, and SuperCollider
  * tools by other names, which their guides and notes use. A guide comes with the `references/` files it links while the
- * result fits within `resultChars`; it names each other one with the call that shows it. The guides that go with
+ * result fits within `resultChars`; it names each other one with the call that shows it, and a Godot add-on's guide ends
+ * with the call that lists what its scripts declare. Action api makes that list from the add-on's GDScript when it is
+ * asked for (`api.ts`), from the project's copy or the catalog's own. guide, api, and install take up to
+ * {@link MOST_IDS} add-ons in one call: the guides and lists join while the result stays within the host's
+ * `batchChars`, and the add-ons that did not fit are named for the next call; the installations run one after another
+ * with one import of the project after the last, and one that fails does not stop the others. The guides that go with
  * the add-ons without being one's, such as the order in which a 3D game's look is built, show by
  * name and close the index. The agent decides when to install or remove an add-on: neither action asks the user. An
- * add-on that the user turned off in the Add-ons dialog is missing from searches, its guide and installation are
+ * add-on that the user turned off in the Add-ons dialog is missing from searches, its guide, list, and installation are
  * refused, the list marks it, and a guide that goes with the add-ons names it as turned off.
  * @module @deepseek-ai/dsh-game-addons/src/tools
  */
@@ -21,16 +26,21 @@ import { join } from 'node:path'
 import { readFile } from 'node:fs/promises'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool, ToolArgsError, type InferValue, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { declarationList, declaresNames, readAddonSource, referencedScript, scriptDeclarationList, scriptFiles } from './api.ts'
 import { CATEGORIES, GUIDE_FILE, guideReferences, parseGuide, queryTerms, type CatalogGuide } from './catalog.ts'
+import { batchFailure, type GameAddonFailure } from './errors.ts'
 import type { GameAddonManager } from './manager.ts'
 import { CATEGORY_TITLES, GUIDES_HEADING } from './prompt.ts'
-import type { GameAddonCategory, GameAddonPresence, GameAddonStage, GameAddonView } from './types.ts'
+import type { GameAddon, GameAddonBatchInstallResult, GameAddonCategory, GameAddonPresence, GameAddonStage, GameAddonView } from './types.ts'
 
 /** Name of the tool. */
 export const TOOL_NAME = 'game_addons'
 
 /** Actions of the tool. */
-export const ACTIONS = ['search', 'guide', 'install', 'remove', 'list'] as const
+export const ACTIONS = ['search', 'guide', 'api', 'install', 'remove', 'list'] as const
+
+/** Most add-ons that one call of guide, api, or install takes with ids. */
+export const MOST_IDS = 12
 
 /**
  * Most add-ons that a search with an add-on's id or words to rank by describes in full: the best of its matches. A
@@ -48,10 +58,16 @@ export interface GameAddonToolHost {
   /** The guides that go with the add-ons without being one's, by name; action guide shows them and the index names them. */
   readonly guides: ReadonlyMap<string, CatalogGuide>
   /**
-   * Most Unicode code points of a result that stays whole: a guide brings the files it links, and a search with filters
-   * alone describes its matches in full, only within it. The plugin's `resultChars` Config sets it.
+   * Most Unicode code points of a result that stays whole: a guide brings the files it links, a search with filters
+   * alone describes its matches in full, and an add-on's list of declarations shows them all, only within it. The
+   * plugin's `resultChars` Config sets it.
    */
   readonly resultChars: number
+  /**
+   * Most Unicode code points of a result that joins the guides or lists of several add-ons, at least `resultChars`. The
+   * plugin's `batchChars` Config sets it.
+   */
+  readonly batchChars: number
   /**
    * The game project of a call.
    * @param requested - the `project` argument, or undefined for the nearest project.
@@ -67,13 +83,19 @@ export interface GameAddonToolWording {
   /** Description of the `project` parameter. */
   readonly project: string
   /**
-   * The install result's sentence on where the installed add-on's guide is.
-   * @param id - the add-on id.
-   * @returns the sentence.
+   * The install result's last sentences: where the installed add-ons' guides are and, when one of them is a Godot
+   * add-on, that their guides and what their scripts declare are read in one message before the code that uses them.
+   * @param ids - the ids of the add-ons that are now installed, in the order named; at least one.
+   * @param scripted - whether one of them is a Godot add-on, whose scripts action api lists.
+   * @returns the sentences.
    */
-  readonly installedGuide: (id: string) => string
-  /** The list result's words on where each listed add-on's guide is, after its count. */
-  readonly listedGuides: string
+  readonly installed: (ids: readonly string[], scripted: boolean) => string
+  /**
+   * Where the list result says an installed add-on's guide is.
+   * @param id - the add-on id.
+   * @returns the words, such as the call that shows the guide.
+   */
+  readonly guideOf: (id: string) => string
   /**
    * A text written for the Session's agent, such as a guide or an installation note, with the names this surface's
    * agent calls the tools by.
@@ -86,14 +108,25 @@ export interface GameAddonToolWording {
 /** Wording of the Session's own tool, whose agent reads an installed add-on's guide as the skill of its id. */
 export const SESSION_WORDING: GameAddonToolWording = {
   project: 'Folder containing project.godot, relative to the working directory. Default: the nearest project.godot.',
-  installedGuide: id => `Its guide is now the skill ${id}; load it before using the add-on.`,
-  listedGuides: 'each one\'s guide is listed as the skill of its id',
+  installed: (ids, scripted) => {
+    const [id] = ids
+    if (ids.length === 1 && id !== undefined) {
+      return scripted
+        ? `Its guide is now the skill ${id}. Whoever writes the code that uses it reads two things first, in one message: that skill and what its scripts declare (action api, id). Do not search an add-on's source for names.`
+        : `Its guide is now the skill ${id}; load it before using the add-on.`
+    }
+    return scripted
+      ? `Their guides are now the skills ${ids.join(', ')}. Whoever writes the code that uses them reads two things first, in one message: those skills and what their scripts declare (action api, ids). Do not search an add-on's source for names.`
+      : `Their guides are now the skills ${ids.join(', ')}; load them before using the add-ons.`
+  },
+  guideOf: id => `the skill ${id}`,
   toolNames: text => text,
 }
 
 const STRING = { type: 'string', required: true } as const
 const STRINGS = { type: 'array', required: true, items: { type: 'string' } } as const
 const BOOLEAN = { type: 'boolean', required: true } as const
+const HOST = { type: 'string', enum: ['godot', 'blender'], required: true } as const
 
 const VIEW_SCHEMA = {
   type: 'object',
@@ -181,18 +214,61 @@ const OUTPUT_SCHEMA = {
         text: { type: 'string', required: true, description: 'The whole result: the guide with its notes and the linked files that fit, or the file that reference names.' },
       },
     },
-    install: {
+    api: {
       type: 'object',
       additionalProperties: false,
       properties: {
         id: STRING,
-        title: STRING,
-        version: STRING,
-        license: STRING,
-        unchanged: BOOLEAN,
-        paths: STRINGS,
+        reference: { type: 'string', description: 'The script of the add-on whose list the result shows instead of the add-on\'s.' },
+        text: { type: 'string', required: true, description: 'The whole result: what the add-on\'s scripts declare, or why there is no list.' },
+      },
+    },
+    batch: {
+      type: 'object',
+      description: 'The guides or lists of a call with several ids.',
+      additionalProperties: false,
+      properties: {
+        shown: {
+          type: 'array',
+          required: true,
+          description: 'The add-ons whose guide or list the result holds, in the order named; the text of one that failed says why.',
+          items: { type: 'object', additionalProperties: false, properties: { id: STRING, text: STRING } },
+        },
+        left: { ...STRINGS, description: 'The ids whose guides or lists did not fit in the result.' },
+      },
+    },
+    install: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        addons: {
+          type: 'array',
+          required: true,
+          description: 'The add-ons that are now installed, in the order named.',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              id: STRING,
+              title: STRING,
+              host: HOST,
+              version: STRING,
+              license: STRING,
+              unchanged: BOOLEAN,
+              paths: STRINGS,
+              notes: STRINGS,
+            },
+          },
+        },
+        failed: {
+          type: 'array',
+          required: true,
+          description: 'The add-ons that were not installed, with why.',
+          items: { type: 'object', additionalProperties: false, properties: { id: STRING, reason: STRING } },
+        },
+        imported: { ...BOOLEAN, description: 'Whether the project was imported once after the installations.' },
         importIssues: STRINGS,
-        notes: STRINGS,
+        notes: { ...STRINGS, description: 'Facts about the call as a whole, such as a skipped import.' },
       },
     },
     remove: {
@@ -211,6 +287,8 @@ const OUTPUT_SCHEMA = {
 
 type ToolValue = InferValue<typeof OUTPUT_SCHEMA>
 type ViewValue = InferValue<typeof VIEW_SCHEMA>
+type BatchValue = NonNullable<ToolValue['batch']>
+type InstallValue = NonNullable<ToolValue['install']>
 
 function textBlocks(text: string): ContentBlock[] {
   return [{ type: 'text', text }]
@@ -302,6 +380,104 @@ function renderView(view: ViewValue, notes = true): string {
   ].join('\n')
 }
 
+/**
+ * The sentence after the guides that a call with several ids shows, naming those that did not fit.
+ * @param ids - the ids left out, in the order named.
+ * @param alone - whether none was shown, as when the first guide is longer than the room beside this sentence: then
+ *   each one is read by itself, since the same ids would give the same result again.
+ * @returns the sentence.
+ */
+function guidesLeftOut(ids: readonly string[], alone = false): string {
+  if (alone) return `The guides of ${ids.join(', ')} do not fit in one result together; read each with action guide and its id.`
+  return ids.length === 1
+    ? `The guide of ${ids.join('')} did not fit in this result; read it with action guide and that id.`
+    : `The guides of ${ids.join(', ')} did not fit in this result; read them with action guide and those ids.`
+}
+
+/**
+ * The sentence after the lists that a call with several ids shows, naming those that did not fit.
+ * @param ids - the ids left out, in the order named.
+ * @param alone - whether none was shown: then each one is read by itself, since the same ids would give the same result
+ *   again.
+ * @returns the sentence.
+ */
+function listsLeftOut(ids: readonly string[], alone = false): string {
+  if (alone) return `The lists of ${ids.join(', ')} do not fit in one result together; read each with action api and its id.`
+  return ids.length === 1
+    ? `The list of ${ids.join('')} did not fit in this result; read it with action api and that id.`
+    : `The lists of ${ids.join(', ')} did not fit in this result; read them with action api and those ids.`
+}
+
+/** The sentence that names the add-ons a result for several left out. */
+type LeftOut = (ids: readonly string[], alone?: boolean) => string
+
+/** The text of a result that joins the guides or lists of several add-ons. */
+function batchText(batch: BatchValue, leftOut: LeftOut): string {
+  return [...batch.shown.map(part => part.text), ...batch.left.length === 0 ? [] : [leftOut(batch.left, batch.shown.length === 0)]].join('\n\n')
+}
+
+/**
+ * The parts of a result for several add-ons, kept in the order named while the whole result, with the sentence that
+ * names the ones left out, stays within a limit.
+ * @param parts - each add-on's id and text.
+ * @param limit - most code points of the result.
+ * @param leftOut - the sentence that names the ids left out.
+ * @returns the parts shown and the ids left out.
+ */
+function packParts(parts: readonly { readonly id: string; readonly text: string }[], limit: number, leftOut: LeftOut): BatchValue {
+  const shown: { id: string; text: string }[] = []
+  for (const [index, part] of parts.entries()) {
+    const rest = parts.slice(index + 1).map(item => item.id)
+    // A part is kept only when the sentence that would name the ones after it fits too.
+    if (codePoints(batchText({ shown: [...shown, part], left: rest }, leftOut)) > limit) break
+    shown.push({ id: part.id, text: part.text })
+  }
+  return { shown, left: parts.slice(shown.length).map(part => part.id) }
+}
+
+/** A failure's reason as one sentence of a result. */
+function reasonText(reason: string): string {
+  const trimmed = reason.trim()
+  return /[.!?:]$/u.test(trimmed) ? trimmed : `${trimmed}.`
+}
+
+/** The text of an installation's result. */
+function installText(install: InstallValue, projectDir: string | undefined, wording: GameAddonToolWording): string {
+  const where = projectDir === undefined ? '' : ` in ${projectDir}`
+  const paths = (addon: InstallValue['addons'][number]): string => addon.paths.length === 0 ? '' : `: ${addon.paths.join(', ')}`
+  const lines: string[] = []
+  const [only] = install.addons
+  if (only !== undefined && install.addons.length === 1 && install.failed.length === 0) {
+    lines.push(only.unchanged
+      ? `${only.title} ${only.version} was already installed${where}; nothing was downloaded.`
+      : `Installed ${only.title} ${only.version} (${only.license})${where}${paths(only)}.`, ...only.notes)
+  } else {
+    const fresh = install.addons.filter(addon => !addon.unchanged).length
+    const count = install.addons.length
+    const head = fresh === 0
+      ? `${count === 1 ? 'The add-on was' : `The ${String(count)} add-ons were`} already installed${where}`
+      : `Installed ${String(fresh)} add-on${fresh === 1 ? '' : 's'}${where}`
+    lines.push(`${head}${install.imported ? ' and imported the project once' : ''}.`)
+    for (const addon of install.addons) {
+      lines.push(addon.unchanged
+        ? `- ${addon.title} ${addon.version} was already installed; nothing was downloaded.`
+        : `- ${addon.title} ${addon.version} (${addon.license})${paths(addon)}.`, ...addon.notes.map(note => `  ${note}`))
+    }
+    for (const failure of install.failed) lines.push(`Not installed: ${failure.id}: ${reasonText(failure.reason)}`)
+  }
+  lines.push(...install.notes)
+  if (install.importIssues.length > 0) lines.push(`The project's import reported:\n${install.importIssues.map(issue => `- ${issue}`).join('\n')}`)
+  if (install.addons.length > 0) lines.push(wording.installed(install.addons.map(addon => addon.id), install.addons.some(addon => addon.host === 'godot')))
+  return lines.join('\n')
+}
+
+/** The line under an add-on of the list result that says where its guide and its declarations are. */
+function readFirst(view: ViewValue, wording: GameAddonToolWording): string[] {
+  if (view.allowed === false || (view.presence !== 'installed' && view.presence !== 'found')) return []
+  const declarations = view.host === 'godot' ? ` and its declarations (action api, id ${view.id})` : ''
+  return [`  Read before coding: its guide (${wording.guideOf(view.id)})${declarations}.`]
+}
+
 function render(value: ToolValue, wording: GameAddonToolWording): string {
   switch (value.action) {
     case 'search': {
@@ -338,25 +514,17 @@ function render(value: ToolValue, wording: GameAddonToolWording): string {
     case 'list': {
       const addons = value.addons ?? []
       if (addons.length === 0) return `${value.projectDir ?? 'This project'} has no catalog add-ons. Search the catalog with action search.`
-      const off = addons.some(view => view.allowed === false) ? ', except the ones the user turned off, which agents cannot use' : ''
-      return `${value.projectDir ?? 'The project'} has ${addons.length} catalog add-on${addons.length === 1 ? '' : 's'}; ${wording.listedGuides}${off}:\n${addons.map(view => renderView(view)).join('\n')}`
+      const off = addons.some(view => view.allowed === false) ? '; agents cannot use the ones the user turned off' : ''
+      return `${value.projectDir ?? 'The project'} has ${addons.length} catalog add-on${addons.length === 1 ? '' : 's'}${off}:\n${addons.map(view => [renderView(view), ...readFirst(view, wording)].join('\n')).join('\n')}`
     }
     case 'guide':
+      if (value.batch !== undefined) return batchText(value.batch, guidesLeftOut)
       return value.guide?.text ?? 'No guide.'
-    case 'install': {
-      const install = value.install
-      if (install === undefined) return 'Nothing was installed.'
-      const lines = [
-        install.unchanged
-          ? `${install.title} ${install.version} was already installed${value.projectDir === undefined ? '' : ` in ${value.projectDir}`}; nothing was downloaded.`
-          : `Installed ${install.title} ${install.version} (${install.license})${value.projectDir === undefined ? '' : ` in ${value.projectDir}`}${install.paths.length === 0 ? '' : `: ${install.paths.join(', ')}`}.`,
-        wording.installedGuide(install.id),
-        ...install.notes,
-        ...install.unchanged ? [] : ['Tell the user that you added it and why, with its license.'],
-      ]
-      if (install.importIssues.length > 0) lines.push(`The project's import reported:\n${install.importIssues.map(issue => `- ${issue}`).join('\n')}`)
-      return lines.join('\n')
-    }
+    case 'api':
+      if (value.batch !== undefined) return batchText(value.batch, listsLeftOut)
+      return value.api?.text ?? 'No list.'
+    case 'install':
+      return value.install === undefined ? 'Nothing was installed.' : installText(value.install, value.projectDir, wording)
     case 'remove': {
       const removed = value.remove
       if (removed === undefined) return 'Nothing was removed.'
@@ -382,9 +550,33 @@ function requireId(id: string | undefined, action: string): string {
   return id
 }
 
+/**
+ * The add-ons that a call of guide, api, or install names: its id, or its ids without repeats.
+ * @param args - the call's id and ids.
+ * @param action - the action, for the refusals.
+ * @returns the ids in the order named; at least one.
+ * @throws {ToolArgsError} for neither or both, an empty id, and more than {@link MOST_IDS}.
+ */
+function requireIds(args: { readonly id?: string; readonly ids?: readonly string[] }, action: string): [string, ...string[]] {
+  if (args.ids === undefined) {
+    if (args.id === undefined || args.id === '') throw new ToolArgsError([`action ${action} needs id, a catalog add-on id from action search, or ids for several.`])
+    return [args.id]
+  }
+  if (args.id !== undefined) throw new ToolArgsError([`action ${action} takes id or ids, not both.`])
+  const [first, ...rest] = new Set(args.ids)
+  if (first === undefined || first === '' || rest.includes('')) throw new ToolArgsError([`ids needs 1 to ${String(MOST_IDS)} catalog add-on ids from action search.`])
+  if (rest.length >= MOST_IDS) throw new ToolArgsError([`ids takes at most ${String(MOST_IDS)} add-ons; name the others in another call.`])
+  return [first, ...rest]
+}
+
 /** The length of a text in Unicode code points, as the tool-result pruner counts it. */
 function codePoints(text: string): number {
   return Array.from(text).length
+}
+
+/** The first `count` code points of a text. */
+function headOf(text: string, count: number): string {
+  return Array.from(text).slice(0, count).join('')
 }
 
 /** The index's groups of some add-ons: each category that holds one, in the categories' order, with cues and presence. */
@@ -413,29 +605,69 @@ async function linkedFile(folder: string, reference: string): Promise<string> {
 /**
  * A guide as action guide shows it: the note and the guide's text, both whole, then each file of its folder that it
  * links, which the result's reader cannot open through the link, in the order of their first mention while the whole
- * result stays within `limit` code points; a file that does not fit is named with the call that shows it. Tools have
- * the names this surface's agent calls them by.
+ * result stays within `limit` code points, and last the tail, which the result leaves out only when the note, the
+ * guide, and the lines that name its files leave no room for it; a file that does not fit is named with the call that
+ * shows it. Tools have the names this surface's agent calls them by.
  * @param folder - absolute folder of the guide.
  * @param body - the guide's Markdown.
  * @param id - the id that action guide takes for the guide.
  * @param note - what the result says before the guide, such as that the project does not have the add-on; may be empty.
+ * @param tail - what the result says after the guide, such as where an add-on's declarations are; may be empty.
  * @param wording - the surface's wording.
- * @param limit - the host's `resultChars`.
+ * @param limit - most code points of the result, the host's `resultChars` or less.
  * @returns the result's text.
  */
 async function guideText(
-  folder: string, body: string, id: string, note: string, wording: GameAddonToolWording, limit: number,
+  folder: string, body: string, id: string, note: string, tail: string, wording: GameAddonToolWording, limit: number,
 ): Promise<string> {
   const head = wording.toolNames(`${note}${body.trim()}`)
   const files = await Promise.all(guideReferences(body).map(async reference => ({
     reference,
     text: wording.toolNames(`The file ${reference}, which this guide links:\n\n${await linkedFile(folder, reference)}`),
   })))
-  for (let shown = files.length; ; shown -= 1) {
+  const compose = (shown: number, ending: string): string => {
     const named = files.slice(shown).map(file => `The file ${file.reference}, which this guide links, did not fit in this result; read it with action guide, id ${id}, and reference ${file.reference}.`)
-    const text = [head, ...files.slice(0, shown).map(file => file.text), ...named].join('\n\n')
-    if (shown === 0 || codePoints(text) <= limit) return text
+    return [head, ...files.slice(0, shown).map(file => file.text), ...named, ...ending === '' ? [] : [ending]].join('\n\n')
   }
+  for (const ending of tail === '' ? [''] : [tail, '']) {
+    for (let shown = files.length; shown >= 0; shown -= 1) {
+      const text = compose(shown, ending)
+      if (codePoints(text) <= limit) return text
+    }
+  }
+  return compose(0, '')
+}
+
+/**
+ * The value of an installation of add-ons, with the names this surface's agent calls the tools by.
+ * @param result - the manager's outcome.
+ * @param wording - the surface's wording.
+ * @returns the value.
+ */
+function installValue(result: GameAddonBatchInstallResult, wording: GameAddonToolWording): InstallValue {
+  return {
+    addons: result.outcomes.flatMap(outcome => outcome.state === 'installed'
+      ? [{
+        id: outcome.addon.id,
+        title: outcome.addon.title,
+        host: outcome.addon.host,
+        version: outcome.addon.version,
+        license: outcome.addon.license,
+        unchanged: outcome.unchanged,
+        paths: [...outcome.addon.paths],
+        notes: outcome.notes.map(note => wording.toolNames(note)),
+      }]
+      : []),
+    failed: result.outcomes.flatMap(outcome => outcome.state === 'failed' ? [{ id: outcome.id, reason: wording.toolNames(outcome.error.message) }] : []),
+    imported: result.imported,
+    importIssues: [...result.importIssues],
+    notes: result.notes.map(note => wording.toolNames(note)),
+  }
+}
+
+/** The line that ends the guide of a Godot add-on whose scripts declare names. */
+function declarationsTail(id: string): string {
+  return `Its classes, signals, functions, and properties with their types: game_addons action api, id ${id}.`
 }
 
 /**
@@ -464,19 +696,126 @@ async function referenceText(folder: string, body: string, id: string, reference
  * @returns the definition, not registered.
  */
 export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAddonToolWording): ToolDefinition {
+  const { manager } = host
+
+  /**
+   * Whether a Godot add-on's guide ends with the call that lists what its scripts declare: when they declare a name that
+   * the list shows, or when no copy of them is here to read yet.
+   */
+  async function listsDeclarations(addon: GameAddon, projectDir: string | undefined): Promise<boolean> {
+    if (addon.godot === undefined) return false
+    let source
+    try {
+      source = await readAddonSource(addon, manager.catalog.dir, projectDir)
+    } catch (error) {
+      // The project's copy cannot be read here; action api says why, so the guide still points to it.
+      void error
+      return true
+    }
+    return source === undefined || declaresNames(source)
+  }
+
+  /**
+   * One guide as action guide shows it for one id: a guide that goes with the add-ons, which names the add-ons in it
+   * that the user turned off, or an add-on's guide, which notes when the project does not have the add-on.
+   * @throws {GameAddonError} for an unknown id and an add-on that the user turned off.
+   */
+  async function guideValue(
+    id: string, projectDir: string | undefined, presenceOf: (id: string) => Promise<GameAddonPresence | undefined>,
+  ): Promise<NonNullable<ToolValue['guide']>> {
+    const own = host.guides.get(id)
+    if (own !== undefined) {
+      // A guide that names add-ons the user turned off says so, since agents cannot use them.
+      const off = manager.catalog.entries.filter(addon => !manager.allowed(addon.id) && own.body.includes(`\`${addon.id}\``)).map(addon => addon.id)
+      const note = off.length === 0 ? '' : `The user turned off ${off.join(', ')} in WASD Engine's Add-ons dialog, so agents cannot use ${off.length === 1 ? 'it' : 'them'}: do ${off.length === 1 ? 'its' : 'their'} steps without ${off.length === 1 ? 'it' : 'them'}.\n\n`
+      return { id, title: id, text: await guideText(own.folder, own.body, id, note, '', wording, host.resultChars) }
+    }
+    const addon = manager.usableEntry(id)
+    const folder = manager.catalog.folder(id)
+    const path = join(folder, GUIDE_FILE)
+    const guide = parseGuide(await readFile(path, 'utf8'), path)
+    const presence = await presenceOf(id)
+    const note = presence?.state === 'absent' ? `${addon.title} is not in this project; install it before following this guide.\n\n` : ''
+    const tail = await listsDeclarations(addon, projectDir) ? declarationsTail(id) : ''
+    return {
+      id,
+      title: addon.title,
+      ...presence === undefined ? {} : { presence: presence.state },
+      text: await guideText(folder, guide.body, id, note, tail, wording, host.resultChars),
+    }
+  }
+
+  /**
+   * A file that a guide links, as action guide shows it for its reference.
+   * @throws {ToolArgsError} when the guide links no such file.
+   */
+  async function guideFile(id: string, reference: string): Promise<NonNullable<ToolValue['guide']>> {
+    const own = host.guides.get(id)
+    if (own !== undefined) return { id, title: id, reference, text: await referenceText(own.folder, own.body, id, reference, wording) }
+    const addon = manager.usableEntry(id)
+    const folder = manager.catalog.folder(id)
+    const path = join(folder, GUIDE_FILE)
+    const guide = parseGuide(await readFile(path, 'utf8'), path)
+    return { id, title: addon.title, reference, text: await referenceText(folder, guide.body, id, reference, wording) }
+  }
+
+  /**
+   * What an add-on's scripts declare, as action api shows it for one id: the project's copy, else the catalog's own,
+   * or a line on why there is no list, within `resultChars`.
+   * @throws {GameAddonError} for an unknown id, an add-on that the user turned off, and a project's copy that leads
+   *   outside the project.
+   * @throws {ToolArgsError} for a reference to a script that the add-on does not have.
+   */
+  async function apiText(id: string, projectDir: string | undefined, reference: string | undefined): Promise<string> {
+    const limit = host.resultChars
+    const addon = manager.usableEntry(id)
+    if (addon.godot === undefined) return headOf(`${addon.title} (${id}) is a Blender add-on, which has no GDScript to list; its guide says how to use it.`, limit)
+    const source = await readAddonSource(addon, manager.catalog.dir, projectDir)
+    if (source === undefined) {
+      return headOf(projectDir === undefined
+        ? `${addon.title} (${id}) has its scripts only in a project that has it installed: install it with action install, then call action api with that project.`
+        : `${addon.title} (${id}) is not installed in ${projectDir}, and its scripts come with its download: install it with action install first.`, limit)
+    }
+    if (reference === undefined) return declarationList(id, source, limit)
+    const script = referencedScript(source, reference)
+    if (script === undefined) throw new ToolArgsError([`${id} has no script ${JSON.stringify(reference)}; its scripts are ${scriptFiles(source).join(', ')}.`])
+    return scriptDeclarationList(id, source, script, limit)
+  }
+
+  /**
+   * The guides or lists of several add-ons, each as a call with its id alone gives it, joined while the result fits in
+   * `batchChars`; one that fails takes its place with its reason.
+   * @throws the add-on's error, or `GAME_ADDON_BATCH_FAILED`, when every one fails.
+   */
+  async function batchValue(
+    ids: readonly string[], make: (id: string) => Promise<string>, leftOut: LeftOut, summary: string,
+  ): Promise<BatchValue> {
+    const parts = await Promise.all(ids.map(async (id): Promise<{ readonly id: string; readonly text: string } | GameAddonFailure> => {
+      try {
+        return { id, text: await make(id) }
+      } catch (error) {
+        return { id, error: error instanceof Error ? error : new Error(String(error)) }
+      }
+    }))
+    const failed = parts.flatMap(part => 'error' in part ? [part] : [])
+    if (failed.length === parts.length) throw batchFailure(summary, failed)
+    return packParts(parts.map(part => 'error' in part ? { id: part.id, text: `${part.id}: ${reasonText(part.error.message)}` } : part), host.batchChars, leftOut)
+  }
+
   return defineTool({
     name: TOOL_NAME,
     description: 'Curated add-ons for the game, WASD Engine\'s own and third-party ones, each pinned to a version tested with this Godot (GDScript only, so Web releases keep working) or Blender: lighting, sky, weather, terrain, water, grass, scattering, roads, and dungeons; materials, effects, light shafts, mirrors, trails, fur, surface marks, and screen looks; humans, rigs, animations, a character controller, and crowds; cloth, ropes, ragdolls, vehicles, and destruction; AI, state charts, dialogue, and inventories; cameras and shake; menus, HUD, loading screens, and button prompts; 2D levels; starter kits; texture baking; and tests. '
-      + 'action search without words gives the catalog\'s index, a few words on every add-on by category; with an add-on\'s id, a category, or words it says when each match helps, when to skip it, and whether the project has it. guide shows an add-on\'s usage guide, or a guide that a search without words lists; install adds one to the project; remove takes one out of the project; list shows the project\'s add-ons. '
+      + 'action search without words gives the catalog\'s index, a few words on every add-on by category; with an add-on\'s id, a category, or words it says when each match helps, when to skip it, and whether the project has it. guide shows an add-on\'s usage guide, or a guide that a search without words lists; api lists the classes, signals, functions, and properties that an add-on\'s scripts declare, with their types; install adds add-ons to the project; remove takes one out of the project; list shows the project\'s add-ons. guide, api, and install take several ids in one call. '
       + 'Install an add-on yourself, without asking the user first, when the game needs what it does and Godot or Blender alone would take much longer; then tell the user what you added and its license.',
     parameters: {
-      action: { type: 'string', enum: ACTIONS, required: true, description: 'search, guide, install, remove, or list.' },
+      action: { type: 'string', enum: ACTIONS, required: true, description: 'search, guide, api, install, remove, or list.' },
       query: { type: 'string', description: 'For search: an add-on id, or what the game needs, such as "camera follow" or "dialogue"; naming Godot or Blender keeps to its add-ons. Default: the catalog\'s index.' },
       category: { type: 'string', enum: CATEGORIES, description: 'For search: only add-ons of this category, as the index names it.' },
       host: { type: 'string', enum: ['godot', 'blender'], description: 'For search: only Godot or only Blender add-ons.' },
       stage: { type: 'string', enum: ['prototype', 'content', 'polish', 'ship'], description: 'For search: only add-ons for this stage of the game.' },
-      id: { type: 'string', description: 'For guide, install, and remove: the add-on id from search; for guide also the name of a guide that a search without words lists.' },
-      reference: { type: 'string', description: 'For guide: a file that the guide links, such as references/asset-packs.md, when its result says the file did not fit there; the result is that file.' },
+      id: { type: 'string', description: 'For guide, api, install, and remove: the add-on id from search; for guide also the name of a guide that a search without words lists.' },
+      ids: { type: 'array', items: { type: 'string' }, description: `For guide, api, and install: up to ${String(MOST_IDS)} add-on ids in place of id, which one call reads or installs together.` },
+      reference: { type: 'string', description: 'For guide: a file that the guide links, such as references/asset-packs.md, when its result says the file did not fit there; the result is that file. For api: a script of the add-on, such as ui_icons.gd, when its list says the script did not fit or was shortened; the result is that script\'s list.' },
       replace: { type: 'boolean', description: 'For install: replace a copy of the add-on that is already in addons/ without a WASD Engine record. Default: false.' },
       project: { type: 'string', description: wording.project },
     },
@@ -487,7 +826,9 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
     timeoutMs: CHANGE_TIMEOUT_MS,
     isConcurrencySafe: args => (args as { action?: unknown }).action !== 'install' && (args as { action?: unknown }).action !== 'remove',
     async execute(args, exec): Promise<ToolValue> {
-      const { manager } = host
+      if (args.ids !== undefined && (args.action === 'search' || args.action === 'remove' || args.action === 'list')) {
+        throw new ToolArgsError([`action ${args.action} takes no ids; ${args.action === 'remove' ? 'remove one add-on per call, with id' : 'ids goes with guide, api, and install'}.`])
+      }
       switch (args.action) {
         case 'search': {
           const projectDir = await host.project(args.project, exec).catch(() => undefined)
@@ -531,57 +872,44 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
           return { action: 'list', projectDir, addons: views.filter(view => view.presence !== undefined && view.presence.state !== 'absent').map(view => viewValue(view)) }
         }
         case 'guide': {
-          const id = requireId(args.id, 'guide')
-          const own = host.guides.get(id)
-          if (own !== undefined) {
-            if (args.reference !== undefined) {
-              return { action: 'guide', guide: { id, title: id, reference: args.reference, text: await referenceText(own.folder, own.body, id, args.reference, wording) } }
-            }
-            // A guide that names add-ons the user turned off says so, since agents cannot use them.
-            const off = manager.catalog.entries.filter(addon => !manager.allowed(addon.id) && own.body.includes(`\`${addon.id}\``)).map(addon => addon.id)
-            const note = off.length === 0 ? '' : `The user turned off ${off.join(', ')} in WASD Engine's Add-ons dialog, so agents cannot use ${off.length === 1 ? 'it' : 'them'}: do ${off.length === 1 ? 'its' : 'their'} steps without ${off.length === 1 ? 'it' : 'them'}.\n\n`
-            return { action: 'guide', guide: { id, title: id, text: await guideText(own.folder, own.body, id, note, wording, host.resultChars) } }
-          }
-          const addon = manager.usableEntry(id)
-          const folder = manager.catalog.folder(id)
-          const path = join(folder, GUIDE_FILE)
-          const guide = parseGuide(await readFile(path, 'utf8'), path)
+          const ids = requireIds(args, 'guide')
+          const [first] = ids
           if (args.reference !== undefined) {
-            return { action: 'guide', guide: { id, title: addon.title, reference: args.reference, text: await referenceText(folder, guide.body, id, args.reference, wording) } }
+            if (ids.length > 1) throw new ToolArgsError(['reference goes with one id: the guide that links the file.'])
+            return { action: 'guide', guide: await guideFile(first, args.reference) }
           }
           const projectDir = await host.project(args.project, exec).catch(() => undefined)
-          const presence = projectDir === undefined ? undefined : (await manager.presence(projectDir)).get(id)
-          const note = presence?.state === 'absent' ? `${addon.title} is not installed in this project; install it with action install before following this guide.\n\n` : ''
-          return {
-            action: 'guide',
-            ...projectDir === undefined ? {} : { projectDir },
-            guide: {
-              id,
-              title: addon.title,
-              ...presence === undefined ? {} : { presence: presence.state },
-              text: await guideText(folder, guide.body, id, note, wording, host.resultChars),
-            },
+          const where = projectDir === undefined ? {} : { projectDir }
+          // The project's add-ons are read once, and only for a catalog add-on's guide.
+          let presence: Promise<Map<string, GameAddonPresence>> | undefined
+          const presenceOf = async (id: string): Promise<GameAddonPresence | undefined> =>
+            projectDir === undefined ? undefined : (await (presence ??= manager.presence(projectDir))).get(id)
+          if (ids.length === 1) return { action: 'guide', ...where, guide: await guideValue(first, projectDir, presenceOf) }
+          const batch = await batchValue(ids, async id => (await guideValue(id, projectDir, presenceOf)).text, guidesLeftOut, `None of the ${String(ids.length)} guides could be shown`)
+          return { action: 'guide', ...where, batch }
+        }
+        case 'api': {
+          const ids = requireIds(args, 'api')
+          const [first] = ids
+          if (args.reference !== undefined && ids.length > 1) throw new ToolArgsError(['reference goes with one id: the add-on whose script it names.'])
+          // The project decides whose copy of the scripts is read, so a project that the call names must resolve.
+          const projectDir = args.project === undefined
+            ? await host.project(undefined, exec).catch(() => undefined)
+            : await host.project(args.project, exec)
+          const where = projectDir === undefined ? {} : { projectDir }
+          if (ids.length === 1) {
+            const text = await apiText(first, projectDir, args.reference)
+            return { action: 'api', ...where, api: { id: first, ...args.reference === undefined ? {} : { reference: args.reference }, text } }
           }
+          const batch = await batchValue(ids, async id => await apiText(id, projectDir, undefined), listsLeftOut, `None of the ${String(ids.length)} add-ons' declarations could be listed`)
+          return { action: 'api', ...where, batch }
         }
         case 'install': {
-          const id = requireId(args.id, 'install')
+          const ids = requireIds(args, 'install')
           const projectDir = await host.project(args.project, exec)
           const deadline = AbortSignal.any([exec.signal, AbortSignal.timeout(CHANGE_TIMEOUT_MS)])
-          const result = await manager.install(projectDir, id, { replace: args.replace === true }, deadline)
-          return {
-            action: 'install',
-            projectDir,
-            install: {
-              id: result.addon.id,
-              title: result.addon.title,
-              version: result.addon.version,
-              license: result.addon.license,
-              unchanged: result.unchanged,
-              paths: [...result.addon.paths],
-              importIssues: [...result.importIssues],
-              notes: result.notes.map(note => wording.toolNames(note)),
-            },
-          }
+          const result = await manager.installAll(projectDir, ids, { replace: args.replace === true }, deadline)
+          return { action: 'install', projectDir, install: installValue(result, wording) }
         }
         case 'remove': {
           const id = requireId(args.id, 'remove')

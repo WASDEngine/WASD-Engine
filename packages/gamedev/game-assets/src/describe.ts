@@ -119,6 +119,132 @@ export function describeSearch(value: SearchValue): string {
   return lines.join('\n')
 }
 
+/** One numbered image of an `asset_sheet` result. */
+export interface SheetListedImage {
+  /** `/`-separated path relative to the project folder. */
+  readonly path: string
+  /** Its upright width; absent when it was not drawn. */
+  readonly width?: number | undefined
+  /** Its upright height; absent when it was not drawn. */
+  readonly height?: number | undefined
+  /** Whether any of its pixels is not fully opaque; absent when it was not drawn. */
+  readonly transparent?: boolean | undefined
+  /** Why it was not drawn, completing "<number> <path> ..."; absent when it was drawn. */
+  readonly notDrawn?: string | undefined
+}
+
+/** What one `asset_sheet` call drew. */
+export interface SheetValue {
+  /** Absolute project folder. */
+  readonly project: string
+  /** Absolute path of the saved picture. */
+  readonly sheet: string
+  readonly width: number
+  readonly height: number
+  /** Side of the small copies under the cells, when the call asked for them. */
+  readonly small?: number | undefined
+  /** The deepest folder that holds every image, relative to the project folder; empty for the project folder. */
+  readonly folder: string
+  /** Images the paths hold, when more than the picture draws. */
+  readonly found?: number | undefined
+  /** The images in number order. */
+  readonly entries: readonly SheetListedImage[]
+  /** The caller's model does not accept images, so the picture is not attached. */
+  readonly imagesOmitted?: boolean | undefined
+}
+
+/** A size in pixels. */
+interface Pixels {
+  readonly width: number
+  readonly height: number
+}
+
+/**
+ * A size as a sheet's result names it.
+ * @param size - width and height in pixels.
+ * @returns the size, such as `256×256`.
+ */
+function pixels(size: Pixels): string {
+  return `${String(size.width)}×${String(size.height)}`
+}
+
+/**
+ * Whether a size comes before another in the order of a sheet's first line: by area, then width, then height.
+ * @param size - the size.
+ * @param other - the other size.
+ * @returns true when `size` comes first.
+ */
+function beforeSize(size: Pixels, other: Pixels): boolean {
+  const area = size.width * size.height
+  const otherArea = other.width * other.height
+  if (area !== otherArea) return area < otherArea
+  return size.width === other.width ? size.height < other.height : size.width < other.width
+}
+
+/**
+ * The sizes of the drawn images of a sheet, as its first line names them.
+ * @param sizes - the drawn images' sizes, at least one.
+ * @returns the text, such as `all 256×256`, `from 64×64 to 512×256`, or, for two sizes of one area, `from 32×64 to
+ * 64×32`, and whether every image has the same size.
+ */
+function sheetSizes(sizes: readonly Pixels[]): { readonly text: string; readonly same: boolean } {
+  let smallest = sizes[0] ?? { width: 0, height: 0 }
+  let largest = smallest
+  for (const size of sizes) {
+    if (beforeSize(size, smallest)) smallest = size
+    if (beforeSize(largest, size)) largest = size
+  }
+  const same = sizes.every(size => size.width === smallest.width && size.height === smallest.height)
+  if (sizes.length === 1) return { text: pixels(smallest), same }
+  return { text: same ? `all ${pixels(smallest)}` : `from ${pixels(smallest)} to ${pixels(largest)}`, same }
+}
+
+/**
+ * The text of an `asset_sheet` result: what it drew, with the images' sizes and transparency, and where it saved the
+ * picture; each image's number and path from the folder that holds them all, with its size when the sizes differ and
+ * the fewer of transparent or opaque marked when both occur; why the images it could not draw were left empty; and,
+ * when the paths hold more images than the picture draws, how to draw the rest.
+ * @param value - the result.
+ * @returns the text.
+ */
+export function describeSheet(value: SheetValue): string {
+  const drawn = value.entries.flatMap(entry => entry.width === undefined || entry.height === undefined
+    ? []
+    : [{ width: entry.width, height: entry.height, transparent: entry.transparent === true }])
+  const total = value.entries.length
+  const images = plural(total, 'image', 'images')
+  const sizes = sheetSizes(drawn)
+  const transparent = drawn.filter(size => size.transparent).length
+  const transparency = transparent === drawn.length
+    ? ' with transparency'
+    : transparent === 0 ? ' without transparency' : `, ${INTEGER.format(transparent)} of them with transparency`
+  // Of mixed images, the fewer carry their mark: transparent ones among opaque ones, or the other way round.
+  const marked = transparent > 0 && transparent < drawn.length ? transparent * 2 <= drawn.length : undefined
+  const small = value.small === undefined ? '' : `, each again at ${String(value.small)} px below`
+  const count = drawn.length === total ? images : `${INTEGER.format(drawn.length)} of ${images}`
+  const lines = [`Drew ${count} of ${value.project}, ${sizes.text}${transparency}, on ${value.sheet} (${pixels(value)})${small}.`]
+  const names = value.entries.map((entry, index) => {
+    const name = value.folder === '' ? entry.path : entry.path.slice(value.folder.length + 1)
+    const size = sizes.same || entry.width === undefined || entry.height === undefined
+      ? undefined
+      : pixels({ width: entry.width, height: entry.height })
+    const mark = marked === undefined || entry.notDrawn !== undefined || (entry.transparent === true) !== marked
+      ? undefined
+      : marked ? 'transparent' : 'opaque'
+    const notes = [size, mark].filter(note => note !== undefined)
+    return `${String(index + 1)} ${name}${notes.length === 0 ? '' : ` (${notes.join(', ')})`}`
+  })
+  lines.push(`In ${value.folder === '' ? 'the project folder' : value.folder}: ${names.join(', ')}`)
+  for (const [index, entry] of value.entries.entries()) {
+    if (entry.notDrawn !== undefined) lines.push(`Not drawn: ${String(index + 1)} ${entry.path} ${entry.notDrawn}`)
+  }
+  if (value.found !== undefined && value.found > total) {
+    lines.push(`The picture holds the first ${INTEGER.format(total)} of ${INTEGER.format(value.found)} images; pass the rest, or folders below these, in another call.`)
+  }
+  if (value.imagesOmitted === true) lines.push('Your model does not accept images, so the picture is not attached.')
+  return lines.join('\n')
+}
+
 function animationLine(animation: SpriteAnimationDetails): string {
   const source = {
     frames: 'the image\'s own frames',

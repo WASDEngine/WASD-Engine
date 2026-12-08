@@ -62,7 +62,7 @@ weather.lightning.connect(func(seconds: float) -> void:
 	$Thunder.play())
 ```
 
-The pack has no sounds. Make a rain loop and thunder with `elevenlabs_sound_effect` and set the loop's volume from the rain: `$Rain.volume_db = linear_to_db(maxf(weather.get_rain(), 0.001))`.
+The pack has no sounds. Make a rain loop and thunder in one `elevenlabs_sound_effect` call and set the loop's volume from the rain: `$Rain.volume_db = linear_to_db(maxf(weather.get_rain(), 0.001))`.
 
 ## Wind
 

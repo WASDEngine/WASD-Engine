@@ -637,7 +637,7 @@ export type Config = LocalConfig
 
 - `inject`: `mcpManager`
 - `refs`: [`AppMcpConfig`](../packages/gamedev/app-mcp/src/index.ts)
-- `source`: [`packages/gamedev/blender/src/index.ts:27`](../packages/gamedev/blender/src/index.ts)
+- `source`: [`packages/gamedev/blender/src/index.ts:28`](../packages/gamedev/blender/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration of the Blender tools. */
@@ -670,21 +670,28 @@ export interface Config extends AppMcpConfig {
    * empty leaves `wasd_addons` without add-ons.
    */
   addonStore: string
-  /** Most `run_script` runs that run at once on any computer, whichever calls asked for them. */
+  /**
+   * Most script runs that run at once on any computer, whichever calls asked for them: the runs of `run_script`, one per
+   * model and one per sheet of `build_models`, and one per `edit_video` call.
+   */
   maxScripts: number
   /**
-   * Bytes of the computer's physical memory for each `run_script` run: at most the computer's memory divided by this,
+   * Bytes of the computer's physical memory for each script run: at most the computer's memory divided by this,
    * rounded to the nearest whole number, run at once; 0 leaves memory out of the limit.
    */
   scriptMemoryBytes: number
   /**
-   * Logical processors for each `run_script` run: at most the computer's logical processors divided by this, rounded
-   * down, run at once; 0 leaves processors out of the limit.
+   * Logical processors for each script run: at most the computer's logical processors divided by this, rounded down,
+   * run at once, and the `wasd_model` library bakes and renders with this many threads in a run; 0 leaves processors
+   * out of the limit, and the library then uses 2 threads.
    */
   scriptCores: number
-  /** Folders of `run_script` calls kept under `script-runs/` in `dataRoot`; a new call deletes the oldest beyond this. */
+  /**
+   * Folders of script calls kept under `script-runs/` in `dataRoot`, a `build_models` call with a sheet counting as two;
+   * a new call deletes the oldest beyond this.
+   */
   keptScriptResults: number
-  /** Most bytes of output that a `run_script` run keeps in its `output.log`; later output is left out. */
+  /** Most bytes of output that a script run keeps in its `output.log`; later output is left out. */
   scriptLogBytes: number
   /**
    * Edge in pixels of each view of the preview that `execute_python` renders after its code. Each image stays in the
@@ -693,6 +700,21 @@ export interface Config extends AppMcpConfig {
   executePreviewEdge: number
   /** Longest edge in pixels of the image of that preview, to which a preview of several views is scaled down. */
   executePreviewMaxEdge: number
+  /**
+   * Time limit of one model of a `build_models` call that names no `timeout_seconds`; at most `toolCallTimeoutMs` less
+   * 30 s, the time that one call may take.
+   */
+  modelTimeoutMs: number
+  /**
+   * Edge in pixels of each of the four views in the picture that `build_models` returns of each model, which is twice
+   * as wide and high. Each picture stays in the agent's context.
+   */
+  modelPictureEdge: number
+  /**
+   * Most pixels of a `build_models` sheet, whose longest edge is also at most 1568 pixels: keep it within what the
+   * graphics review reads at full detail, its `maxImagePixels`.
+   */
+  sheetMaxPixels: number
 }
 
 /**
@@ -1442,7 +1464,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-devlog`
 
 - `inject`: `tools` · `workingDirectory` · `typert`
-- `source`: [`packages/gamedev/devlog/src/index.ts:38`](../packages/gamedev/devlog/src/index.ts)
+- `source`: [`packages/gamedev/devlog/src/index.ts:39`](../packages/gamedev/devlog/src/index.ts)
 
 ```ts config-catalog
 /** Configuration of the `devlog` row; every field has a default. */
@@ -1484,7 +1506,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-elevenlabs`
 
 - `inject`: `tools` · `workingDirectory`
-- `source`: [`packages/gamedev/elevenlabs/src/index.ts:37`](../packages/gamedev/elevenlabs/src/index.ts)
+- `source`: [`packages/gamedev/elevenlabs/src/index.ts:42`](../packages/gamedev/elevenlabs/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration of the ElevenLabs tools. */
@@ -1493,10 +1515,28 @@ export interface Config {
   apiOrigin: string
   /** Time limit of one `elevenlabs_voices` call. */
   searchTimeoutMs: number
-  /** Time limit of one `elevenlabs_speech` or `elevenlabs_sound_effect` call. */
+  /** Time limit of one `elevenlabs_speech` or `elevenlabs_clone_voice` call, and of each sound of an `elevenlabs_sound_effect` call. */
   generationTimeoutMs: number
   /** Time limit of one `elevenlabs_music` call. */
   musicTimeoutMs: number
+  /**
+   * Time limit of one `elevenlabs_sound_effect` call. No sound starts later than this less `generationTimeoutMs` and
+   * 30 s, so it must be longer than both together.
+   */
+  batchTimeoutMs: number
+  /** Most sounds one `elevenlabs_sound_effect` call makes. */
+  maxItems: number
+  /**
+   * Most sounds made at once, shared by every call of the plugin on this computer, so that two agents that make sounds
+   * at the same time never send the WASD Engine API more than its limit for one account.
+   */
+  maxConcurrent: number
+  /** Most times one sound is tried again after busy answers. */
+  busyRetries: number
+  /** Most milliseconds one `elevenlabs_sound_effect` call waits on busy answers. */
+  busyWaitMs: number
+  /** Loudness in LUFS that each .wav sound effect is set to when the call names none. */
+  defaultLoudness: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-elevenlabs -->
@@ -2402,7 +2442,7 @@ export type Config = LocalConfig
 
 - `inject`: `tools` · `systemPrompt` · `workingDirectory` · `skills` · `typert`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/gamedev/game-addons/src/index.ts:50`](../packages/gamedev/game-addons/src/index.ts)
+- `source`: [`packages/gamedev/game-addons/src/index.ts:52`](../packages/gamedev/game-addons/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
@@ -2423,10 +2463,20 @@ export interface Config {
   downloadTimeoutMs: number
   /**
    * Most Unicode code points of a `game_addons` result that stays whole: a guide brings the `references/` files it
-   * links, and a search with filters alone describes its matches in full, only within it. Keep it at the
-   * `thresholdChars` of the profile's tool-result pruner, which trims a longer result once a Session's context fills.
+   * links, a search with filters alone describes its matches in full, and an add-on's list of what its scripts declare
+   * shows every declaration, only within it. Keep it at the `thresholdChars` of the profile's tool-result pruner, which
+   * trims a longer result once a Session's context fills. At least 1,024, so that a declaration list has room for
+   * declarations beside its heading and closing lines, and a result of several add-ons for the sentence that names the
+   * ones that did not fit.
    */
   resultChars: number
+  /**
+   * Most Unicode code points of a `game_addons` result that joins the guides or the lists of several add-ons, each
+   * within `resultChars`; the add-ons that did not fit are named for the next call. At least `resultChars`. Keep it
+   * below what the connected agents' harnesses save to a file instead of showing, such as Claude Code's 50,000
+   * characters.
+   */
+  batchChars: number
   /**
    * Whether agents may use each catalog add-on, by id; an add-on without an entry is on. The Add-ons dialog's switches
    * write it while the app runs, and a change applies to the next model step and tool call.
@@ -2442,7 +2492,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-game-assets`
 
 - `inject`: `tools` · `workingDirectory`
-- `source`: [`packages/gamedev/game-assets/src/index.ts:44`](../packages/gamedev/game-assets/src/index.ts)
+- `source`: [`packages/gamedev/game-assets/src/index.ts:46`](../packages/gamedev/game-assets/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration of the asset tools. */
@@ -2464,6 +2514,13 @@ export interface Config {
   maxFolders: number
   /** Assets one project walk collects. */
   maxAssets: number
+  /** Most images one `asset_sheet` call draws on its picture, which keeps `maxImageEdge` and `maxImagePixels`. */
+  maxSheetImages: number
+  /**
+   * Side in pixels toward which `asset_sheet` enlarges images smaller than it, by whole multiples without smoothing, so
+   * that small pixel art shows its pixels without filling the picture; larger images are never enlarged.
+   */
+  sheetEnlargeEdge: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-game-assets -->
@@ -2474,7 +2531,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-game-audio`
 
 - `inject`: `tools` · `workingDirectory`
-- `source`: [`packages/gamedev/game-audio/src/index.ts:41`](../packages/gamedev/game-audio/src/index.ts)
+- `source`: [`packages/gamedev/game-audio/src/index.ts:43`](../packages/gamedev/game-audio/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration of the audio tools. */
@@ -2484,10 +2541,15 @@ export interface Config {
    * which the windows measure one at a time, does not count.
    */
   measureTimeoutMs: number
-  /** Longest window one `audio_review` call measures, in seconds. */
+  /** Longest stretch of each sound that one `audio_review` call measures, in seconds. */
   maxReviewSeconds: number
-  /** Largest file a window reads to measure it, in bytes. */
+  /**
+   * Largest file that a window, or the Host for a table's `.wav` file, reads to measure it, in bytes; the Host also
+   * decodes at most this many bytes of one file's samples.
+   */
   maxPreviewBytes: number
+  /** Most sounds one `audio_review` call with `paths` measures in its table, and most paths it names. */
+  maxReviewSounds: number
   /** Folders one project walk lists, the project folder included. */
   maxFolders: number
   /** Sounds one project walk collects. */
@@ -2796,7 +2858,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-graphics-review`
 
 - `inject`: `tools` · `workingDirectory`
-- `source`: [`packages/gamedev/graphics-review/src/index.ts:35`](../packages/gamedev/graphics-review/src/index.ts)
+- `source`: [`packages/gamedev/graphics-review/src/index.ts:39`](../packages/gamedev/graphics-review/src/index.ts)
 
 ```ts config-catalog
 /** Configuration of the `graphics-review` row; every field has a default. */
@@ -2811,6 +2873,11 @@ export interface Config {
   reasoningEffort: string
   /** Time limit of one `graphics_review` call. */
   timeoutMs: number
+  /**
+   * How long `graphics_review` remembers a piece of work after its last review, in milliseconds; a call for that work
+   * after it counts as the work's first review again.
+   */
+  reviewMemoryMs: number
   /** Largest image file read, in bytes. */
   maxImageBytes: number
   /** Longest side in pixels of the image sent. */
@@ -3326,15 +3393,36 @@ export type SessionCommandsLocale = 'zh' | 'en'
 ## `@deepseek-ai/dsh-image-generation`
 
 - `inject`: `tools` · `workingDirectory`
-- `source`: [`packages/gamedev/image-generation/src/index.ts:31`](../packages/gamedev/image-generation/src/index.ts)
+- `source`: [`packages/gamedev/image-generation/src/index.ts:38`](../packages/gamedev/image-generation/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration of the image tool. */
 export interface Config {
   /** Origin of the WASD Engine API, the inference origin that the account sign-in releases its token to. */
   apiOrigin: string
-  /** Time limit of one `image_generate` call; the API waits up to 300 s for Google. */
+  /** The plugin's data folder: the images as generated of the images the tool changed, and pictures of sets outside game projects. */
+  dataRoot: string
+  /** Time limit of one generation; the API waits up to 300 s for Google. */
   generationTimeoutMs: number
+  /** Time limit of one `image_generate` call; no image starts later than this less one generation's limit and 30 s. */
+  batchTimeoutMs: number
+  /** Most images of one set. */
+  maxItems: number
+  /** Most generations at once across all calls of the plugin: the WASD Engine API's limit per account. */
+  maxConcurrent: number
+  /** Busy answers one image may meet before its set ends. */
+  busyRetries: number
+  /** Most time one call waits on busy answers. */
+  busyWaitMs: number
+  /** Days the data folder keeps what it holds. */
+  keepDays: number
+  /** Longest side in pixels of the preview that a single image's result shows. */
+  previewEdge: number
+  /**
+   * Side in pixels toward which the picture of a set enlarges images with a smaller exact size by whole multiples
+   * without smoothing, so that small icons and pixel art show their pixels; larger images are never enlarged.
+   */
+  sheetEnlargeEdge: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-image-generation -->

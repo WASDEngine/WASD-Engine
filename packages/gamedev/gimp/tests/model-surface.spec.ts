@@ -14,8 +14,13 @@ it('names the server wasd_gimp, so the model calls mcp__wasd_gimp__<tool>', () =
   expect(GIMP_SERVER_NAME).toBe('wasd_gimp')
 })
 
-it('keeps the instructions within 6000 characters and names only tools the server provides', () => {
+it('keeps the instructions within 6000 characters and names the server\'s tools, after the tools of other plugins that make and show sets of images', () => {
   expect(GIMP_INSTRUCTIONS.length).toBeLessThanOrEqual(6000)
+  // New art, cutouts, sizing, and a look at a set belong to image_generate and asset_sheet; GIMP edits a set in one script.
+  const [first] = GIMP_INSTRUCTIONS.split('\n\n')
+  expect(first).toBe('image_generate, when you have it, makes new 2D art and already removes the background, trims, and resizes what it makes, and asset_sheet draws a set of images on one picture. '
+    + 'Use GIMP for the edits they do not do: recolor, outline, glow, clean up, make textures seamless, and pack sprite sheets. '
+    + 'Edit a set of images in one execute_python call that loops over the files, not one call per image.')
   const names = new Set(tools.map(tool => tool.name))
   const mentioned = [
     'new_image', 'open_image', 'list_images', 'close_image', 'image_info', 'snapshot', 'layer', 'select', 'draw', 'transform',

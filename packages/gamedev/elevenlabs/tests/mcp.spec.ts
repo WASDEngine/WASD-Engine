@@ -5,16 +5,20 @@
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { waveformSheetSize } from '@deepseek-ai/dsh-game-audio/audio'
 import GameMcpServer, { SIGNED_OUT_MESSAGE, type GameMcpView } from '@deepseek-ai/dsh-game-mcp'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CONSENT_STATEMENT } from '../src/consent.ts'
-import { MCP_INSTRUCTIONS } from '../src/mcp.ts'
+import { mcpInstructions } from '../src/mcp.ts'
 import { compose, TOKEN, type Composition } from './composition.ts'
 import { CLONE_ID, MP3, WAV } from './fixtures.ts'
 
 const TIMEOUT = 60_000
+
+/** The guide connected agents get with the default loudness. */
+const MCP_INSTRUCTIONS = mcpInstructions(-20)
 
 let composition: Composition | undefined
 
@@ -50,6 +54,11 @@ function text(result: CallResult): string {
   return (result.content as Array<{ type: string; text?: string }>).flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
 }
 
+/** The images of a result. */
+function images(result: CallResult): Array<{ readonly data: string; readonly mimeType: string }> {
+  return (result.content as Array<{ type: string; data?: string; mimeType?: string }>).flatMap(block => block.type === 'image' ? [{ data: block.data ?? '', mimeType: block.mimeType ?? '' }] : [])
+}
+
 describe('the ElevenLabs tools over WASD Engine\'s MCP server', () => {
   it('lists the six tools, the voice search marked read-only, files named by absolute path, a clone needing consent, and its place before SuperCollider', async () => {
     const { client } = await connected()
@@ -59,12 +68,18 @@ describe('the ElevenLabs tools over WASD Engine\'s MCP server', () => {
       + 'Prefer it to SuperCollider.\n')
     expect(MCP_INSTRUCTIONS).toContain('Prefer it to SuperCollider for every sound effect and piece of music, and use SuperCollider only when the user '
       + 'asks for it or ElevenLabs cannot make a sound.')
+    expect(MCP_INSTRUCTIONS).toContain('Every file is named by an absolute path, such as <game project>/audio/voices/guard_halt.mp3, or by a path '
+      + 'relative to a set\'s absolute folder, and no tool overwrites a file unless replace is true.')
     const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('elevenlabs_'))
     expect(tools.map(tool => [tool.name, tool.annotations?.readOnlyHint ?? false])).toEqual([
       ['elevenlabs_voices', true], ['elevenlabs_speech', false], ['elevenlabs_sound_effect', false], ['elevenlabs_music', false],
       ['elevenlabs_clone_voice', false], ['elevenlabs_delete_voice', false],
     ])
-    for (const tool of tools.slice(1, 4)) expect(JSON.stringify(tool.inputSchema.properties?.path), tool.name).toContain('Absolute path of the file to write')
+    for (const tool of [tools[1], tools[3]]) expect(JSON.stringify(tool?.inputSchema.properties?.path), tool?.name).toContain('Absolute path of the file to write')
+    const sound = tools[2]
+    expect(JSON.stringify(sound?.inputSchema.properties?.path)).toContain('For a single sound: absolute path of the file to write')
+    expect(JSON.stringify(sound?.inputSchema.properties?.folder)).toContain('Absolute path of the folder that the items\' paths are relative to.')
+    expect(sound?.inputSchema.required ?? []).toEqual([])
     const clone = tools[4]
     expect(clone?.inputSchema.required).toEqual(['name', 'samples', 'consent'])
     expect(JSON.stringify(clone?.inputSchema.properties?.samples)).toContain('each an absolute path')
@@ -106,11 +121,38 @@ describe('the ElevenLabs tools over WASD Engine\'s MCP server', () => {
     expect(api.requests.map(request => [request.path, request.token])).toEqual([['/v1/audio/voices', TOKEN], ['/v1/audio/speech', TOKEN]])
   }, TIMEOUT)
 
+  it('makes a set in an absolute folder, and sends its table and then its picture', async () => {
+    const { client, api, work } = await connected()
+    const folder = join(work, 'game', 'audio', 'sfx')
+    const result = await client.callTool({
+      name: 'elevenlabs_sound_effect', arguments: { folder, style: 'close, dry', items: [{ path: 'door_open.wav', prompt: 'door opens' }, { path: 'door_close.wav', prompt: 'door closes' }] },
+    })
+    expect(result.isError).toBeFalsy()
+    expect(text(result).replace(/ in \d+ s,/u, ' in N s,')).toBe([
+      'Made 2 sound effects (SFX v3, .wav, 48 kHz stereo) in N s, 2 at a time. Silence cut at both ends; each set to -20 LUFS with peaks under -1 dBFS.',
+      `In ${folder}, as length s, LUFS, peak dBFS, times of its hits (separate loud onsets) or steady | gain dB, s cut at the start:`,
+      '1 door_open.wav 0.14, -20.0, -7.6, 0.00 | +4.4, 0.10',
+      '2 door_close.wav 0.14, -20.0, -7.6, 0.00 | +4.4, 0.10',
+    ].join('\n'))
+    expect((result.content as Array<{ type: string }>).map(block => block.type)).toEqual(['text', 'image'])
+    const [picture] = images(result)
+    expect(picture?.mimeType).toBe('image/png')
+    const png = Buffer.from(picture?.data ?? '', 'base64')
+    const size = waveformSheetSize(2)
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([size.width, size.height])
+    expect(api.requests.map(request => request.body.prompt).sort()).toEqual(['close, dry, door closes', 'close, dry, door opens'])
+    expect((await readFile(join(folder, 'door_open.wav'))).subarray(0, 4).toString()).toBe('RIFF')
+  }, TIMEOUT)
+
   it('refuses a relative path, and every call while WASD Engine is signed out', async () => {
     const { client, api, account } = await connected()
     const relative = await client.callTool({ name: 'elevenlabs_sound_effect', arguments: { prompt: 'boom', path: 'boom.wav' } })
     expect(relative.isError).toBe(true)
     expect(text(relative)).toContain('path must be an absolute path.')
+    const folder = await client.callTool({ name: 'elevenlabs_sound_effect', arguments: { folder: 'sfx', items: [{ path: 'boom.wav', prompt: 'boom' }] } })
+    expect(text(folder)).toContain('folder must be an absolute path.')
+    const item = await client.callTool({ name: 'elevenlabs_sound_effect', arguments: { items: [{ path: '/tmp/a.wav', prompt: 'a' }, { path: 'boom.wav', prompt: 'boom' }] } })
+    expect(text(item)).toContain('items[1].path must be an absolute path, or pass folder.')
     account.signedIn = false
     const signedOut = await client.callTool({ name: 'elevenlabs_voices', arguments: {} })
     expect(signedOut.isError).toBe(true)

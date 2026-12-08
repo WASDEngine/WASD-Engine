@@ -83,6 +83,10 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
     'stateChanges',
     // A plain schema object that tool definitions read.
     'ATTACHED_IMAGE_SCHEMA',
+    // Computes a grid of sheet cells from its arguments alone.
+    'sheetGrid',
+    // Draws a sheet with the sharp module its caller passes, from its arguments alone, and keeps no module state.
+    'drawSheet',
   ],
   // The shipped profile templates are plain data; a consumer reads their bundle names only.
   '@deepseek-ai/dsh-official-bundles': ['PROFILE_TEMPLATES'],

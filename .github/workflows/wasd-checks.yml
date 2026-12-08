@@ -228,6 +228,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Stage the runtimes that the Desktop app ships
+        id: runtimes
         run: pnpm --filter @deepseek-ai/dsh-desktop exec tsx scripts/wasdengine-e2e-runtimes.ts --env-out "$GITHUB_ENV"
 
       # Without its cache, setup-uv globs no files: its default cache key walks the checkout for Python lock files,
@@ -260,3 +261,9 @@ jobs:
             }
             process.exit(empty === 0 ? 0 : 1)
           ' "$report"
+
+      # The Blender package's Python tests that run in its runtime, such as the model builds and the finishing step's
+      # tone matching, skip in the build job, which stages no runtime. They also run after failed end-to-end suites.
+      - name: Blender runtime script tests
+        if: ${{ !cancelled() && steps.runtimes.outcome == 'success' }}
+        run: python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests --pattern 'test_*.py'

@@ -74,7 +74,7 @@ describe('GameToolCatalog.tools', () => {
     expect(search).toMatchObject({ name: SEARCH_TOOL, annotations: { readOnlyHint: true } })
     // The description says what each of the three kinds of search returns, so an agent picks the one it needs.
     expect(search?.description).toBe('Search WASD Engine\'s game development tools (ALPHA) by keyword. Lists the matching tools with their plugin, '
-      + 'description, and parameters, and whether each plugin is ready. Without a query, returns these instructions and every tool\'s name; '
+      + 'description, and parameters, and whether each plugin is ready. Without a query or plugin, returns the server\'s instructions and every tool\'s name; '
       + 'with plugin and no query, returns that plugin\'s guide, which says how to get good results from its tools, and what each of its '
       + 'tools does.')
     expect(search?.inputSchema).toMatchObject({
@@ -123,16 +123,17 @@ describe('GameToolCatalog.instructions', () => {
     + 'Read a plugin\'s guide, from search_game_tools with plugin set to its id, before you use its tools yourself, not for work a helper '
     + 'agent does. call_game_tool calls a tool your tool list lacks.'
 
-  // Helpers that start in one message work at the same time, and an agent given a batch makes it once.
+  // Helpers start in one message, in the background where the agent's tool can, while the agent writes the code, and an agent
+  // given a batch makes it once.
   const STEPS = [
-    'A new game takes three steps, under an hour with helper agents:',
+    'A new game takes three steps, under an hour with helpers:',
     '1. Plan, 5 minutes: create the project with create_game_project unless you have its folder, write project.godot, install the add-ons '
     + 'that fit from the index (game_addons action search), and write a plan file: the look, the rules all assets share, a line for each '
-    + 'model, image, and sound with its path, size, and look, and the code\'s files with the names they share.',
-    '2. Make, 25 minutes: start all helper agents in one message, so that they work at once. You may not act again until all return, so '
-    + 'helpers write the code too. A batch is 15 minutes of work: about 8 models, 4 characters, 45 images, all the sounds, or 2,000 '
-    + 'lines of code. A brief names the plan file, the batch, and its minutes. Code shows a stand-in for a planned file until it exists. '
-    + 'Without helpers, make the batches yourself, code first.',
+    + 'model (with its parts and empties), image, and sound with its path, size, and look, and the code\'s files with the names they share.',
+    '2. Make, 25 minutes: start all helper agents in one message, in the background and at high effort if your agent tool can. '
+    + 'Write the code while they work; if you must wait for them, a helper writes it. A batch is 15 minutes of work: about 8 models, '
+    + '4 characters, 45 images, all the sounds, or 2,000 lines of code. A brief names the plan file and the batch. '
+    + 'Code shows a stand-in until a planned file exists. Without helpers, make the batches yourself, code first.',
     '3. Finish, 20 minutes: run the game with every asset in it, play each feature the user asked for, fix what looks, plays, or sounds '
     + 'wrong, review its graphics once, log it, and stop. Tell the user what you built, the tools and add-ons you used, and what is left.',
     'Given a batch by another agent, make only that: read the plan and the guides of the tools you call, make each asset once, check the '
@@ -194,6 +195,21 @@ describe('GameToolCatalog.search', () => {
       + '- gamma (unavailable: status read failed): none right now',
       'Set plugin to read a plugin\'s guide and what each of its tools does, or search with a query to see tools\' parameters.',
     ].join('\n\n'))
+  })
+
+  it('describes in its overview the plugins whose tools it lists, when the offered plugins change while it reads their readiness', async () => {
+    let offered = ['alpha', 'beta']
+    const changing = new GameToolCatalog(() => offered.map(id => ({
+      ...provider(id, [{ name: `${id}_echo`, definition: echoDefinition() }]),
+      status: () => {
+        // A registration ends while the search awaits the readiness reports.
+        offered = ['alpha']
+        return Promise.resolve({ state: 'ready' as const })
+      },
+    })), () => {})
+    const text = await changing.search('', undefined, new AbortController().signal)
+    expect(text).toContain('- alpha: The alpha tools.\n- beta: The beta tools.')
+    expect(text).toContain('- alpha (ready): alpha_echo\n- beta (ready): beta_echo')
   })
 
   it('leaves the tools\' first sentences, the guides, and a second copy of the plugins\' descriptions out of a search without a query or a plugin', async () => {

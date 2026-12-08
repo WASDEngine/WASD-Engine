@@ -67,7 +67,7 @@ var sound_volume := 0.5
 
 var _root := Control.new()
 var _hud: Places = Places.new()
-var _toasts := VBoxContainer.new()
+var _toasts := Places.Column.new()
 var _prompt := PanelContainer.new()
 var _prompt_key := Label.new()
 var _prompt_icon := TextureRect.new()
@@ -76,6 +76,7 @@ var _prompt_fade: Tween
 var _plates := Control.new()
 var _pops := Control.new()
 var _banners := Control.new()
+var _banner_glide: Tween
 var _hurt := ColorRect.new()
 var _hurt_fade: Tween
 var _cover := ColorRect.new()
@@ -159,7 +160,7 @@ func _init() -> void:
 	var hurt_material := ShaderMaterial.new()
 	hurt_material.shader = vignette
 	_hurt.material = hurt_material
-	for sheet: Control in [_hurt, _cover, _plates, _pops, _hud, _banners]:
+	for sheet: Control in [_hurt, _cover, _plates, _pops, _hud]:
 		sheet.set_anchors_preset(Control.PRESET_FULL_RECT)
 		sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hurt.visible = false
@@ -170,7 +171,6 @@ func _init() -> void:
 	_root.add_child(_hud)
 	# Messages come in under the top's middle, and the prompt stands over the bottom's.
 	_toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_toasts.alignment = BoxContainer.ALIGNMENT_BEGIN
 	_hud.add_child(_toasts)
 	_hud.under_top = _toasts
 	_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -190,7 +190,11 @@ func _init() -> void:
 	_prompt.add_child(row)
 	_hud.add_child(_prompt)
 	_hud.over_bottom = _prompt
-	_root.add_child(_banners)
+	# A banner stands under the messages, over the rest of the HUD.
+	_banners.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(_banners)
+	_hud.across = _banners
+	_hud.across_moved.connect(_glide_banner)
 	# Menus stand over a dimmed game and over the HUD, and no click on them, even between their buttons, reaches the
 	# game. The shade that dims stands under the uppermost menu, so that it dims the menus beneath as well.
 	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -437,9 +441,12 @@ func radar(center: Node, where: Variant = "top_right") -> WasdRadar:
 	return made
 
 
-## A line that slides in under the top of the screen and leaves by itself: "Checkpoint reached", "Key found".
-## Options: `seconds` (float, 2.5); `icon` (the name of an icon); `tone` (the icon's color: a Color, or "good", "warn",
-## "bad", "info"); `color` (Color) of the text.
+## A line that slides in under the top of the screen and leaves by itself: "Checkpoint reached", "Key found". It stands
+## in the middle, or as near to it as the top's corners leave room, and where they leave less than a third of the
+## screen's width, under the corner that ends higher; a line longer than that room wraps. Four show at the most, fewer
+## where what is placed under them, the screen's edge, or a banner leaves less room: the oldest gives way. Options:
+## `seconds` (float, 2.5); `icon` (the name of an icon); `tone` (the icon's color: a Color, or "good", "warn", "bad",
+## "info"); `color` (Color) of the text.
 func toast(text: String, options := {}) -> void:
 	var card := PanelContainer.new()
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -466,6 +473,16 @@ func toast(text: String, options := {}) -> void:
 	# HudLabel, which reads over the game.
 	if card.get_theme_stylebox(&"panel") is StyleBoxEmpty:
 		words.theme_type_variation = &"HudLabel"
+	# Wider than the room under the top's middle, the words wrap there. The lines they wrap into at that width decide
+	# the card's height, so the words are measured again at that width before the card, which came in as wide as one
+	# line, takes the size it needs, and its holder that size.
+	var most := floorf(_hud.room_under_top() - card.get_combined_minimum_size().x + words.get_combined_minimum_size().x)
+	if most > 0.0 and words.get_combined_minimum_size().x > most:
+		words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		words.custom_minimum_size.x = most
+		words.size.x = most
+		words.update_minimum_size()
+		card.reset_size()
 	holder.custom_minimum_size = card.get_combined_minimum_size()
 	# Four at the most: the oldest gives way.
 	while _toasts.get_child_count() > 4:
@@ -519,10 +536,14 @@ func feed(text: String, options := {}) -> void:
 	life.tween_callback(line.queue_free)
 
 
-## Large words across the screen for a moment: "WAVE 3", "LEVEL UP", "BOSS DEFEATED". Options: `seconds` (float, 2);
-## `color` (Color) of the title; `icon` (the name of an icon before the title).
+## Large words across the screen for a moment: "WAVE 3", "LEVEL UP", "BOSS DEFEATED". The banner stands a sixth of the
+## way down the screen or lower, under the toasts, with its words clear of what is placed in the HUD wherever the
+## screen has room for them; toasts that leave it no room give way, the oldest first. It stays where it stands while it
+## shows, moving down only for toasts that come in. A title too wide for the screen shrinks, and a subtitle wraps.
+## Options: `seconds` (float, 2); `color` (Color) of the title; `icon` (the name of an icon before the title).
 func banner(title: String, subtitle := "", options := {}) -> void:
 	for old: Node in _banners.get_children():
+		_banners.remove_child(old)
 		old.queue_free()
 	var whole := get_viewport().get_visible_rect().size
 	var holder := Control.new()
@@ -547,8 +568,9 @@ func banner(title: String, subtitle := "", options := {}) -> void:
 	_over_game(words, high, tone)
 	head.add_child(words)
 	column.add_child(head)
+	var under: Label = null
 	if subtitle != "":
-		var under := Label.new()
+		under = Label.new()
 		under.text = subtitle
 		under.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		under.add_theme_font_override(&"font", face("strong"))
@@ -569,14 +591,34 @@ func banner(title: String, subtitle := "", options := {}) -> void:
 	band.stretch_mode = TextureRect.STRETCH_SCALE
 	holder.add_child(band)
 	holder.add_child(column)
-	var own := column.get_combined_minimum_size()
-	column.size = own
-	column.position = Vector2((whole.x - own.x) * 0.5, whole.y * 0.2).round()
-	column.pivot_offset = own * 0.5
+	# A title wider than the band, less its room at both ends, shrinks until it fits there, and a subtitle wraps there.
 	var room := roundf(18.0 * _scale)
-	band.position = Vector2(whole.x * 0.12, column.position.y - room)
-	band.size = Vector2(whole.x * 0.76, own.y + room * 2.0)
+	var wide := roundf(whole.x * 0.76)
+	var most := wide - room * 2.0
+	while head.get_combined_minimum_size().x > most:
+		var smaller := mini(fit_size(float(high) * most / head.get_combined_minimum_size().x), fit_size(float(high) - 1.0))
+		if smaller >= high:
+			break
+		high = smaller
+		words.add_theme_font_size_override(&"font_size", high)
+		_over_game(words, high, tone)
+		if picture != null:
+			picture.custom_minimum_size = Vector2.ONE * roundf(float(high) * 0.9)
+	if under != null and under.get_combined_minimum_size().x > most:
+		under.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		under.custom_minimum_size.x = most
+		under.size.x = most
+		under.update_minimum_size()
+	var own := column.get_combined_minimum_size()
+	band.size = Vector2(wide, own.y + room * 2.0)
 	band.pivot_offset = band.size * 0.5
+	column.size = own
+	column.position = Vector2((band.size.x - own.x) * 0.5, room).round()
+	column.pivot_offset = own * 0.5
+	# The HUD's places stand the band under the messages that come in under the top, with the words on it clear of
+	# what is placed.
+	_banners.custom_minimum_size = band.size
+	_hud.across_words = Rect2(column.position, own)
 	holder.modulate.a = 0.0
 	var life := holder.create_tween()
 	if motion:
@@ -589,8 +631,23 @@ func banner(title: String, subtitle := "", options := {}) -> void:
 	life.set_parallel(false)
 	life.tween_interval(float(options.get("seconds", 2.0)))
 	life.tween_property(holder, ^"modulate:a", 0.0, 0.4)
+	life.tween_callback(_banners.set.bind(&"custom_minimum_size", Vector2.ZERO))
 	life.tween_callback(holder.queue_free)
 	cue.emit("banner")
+
+
+## The places moved the banner down, or up, by so many pixels: with motion on, it glides there from where it stood.
+func _glide_banner(by: float) -> void:
+	if not motion:
+		return
+	for holder: Node in _banners.get_children():
+		if holder is Control:
+			var moving := holder as Control
+			moving.position.y -= by
+			if _banner_glide != null and _banner_glide.is_valid():
+				_banner_glide.kill()
+			_banner_glide = moving.create_tween()
+			_banner_glide.tween_property(moving, ^"position:y", 0.0, 0.2).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 
 
 ## A number or a word that rises from a place and fades: damage, healing, points, "Miss". `at` is a place in the

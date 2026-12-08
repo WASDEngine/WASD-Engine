@@ -208,15 +208,22 @@ async function runGame(section) {
     streamer = undefined
   }
   const reply = (id, body) => json({ type: 'result', id, ok: true, ...body })
-  const fail = (id, error) => json({ type: 'result', id, ok: false, ...error === undefined ? {} : { error } })
+  const fail = (id, error, script) => json({ type: 'result', id, ok: false, ...error === undefined ? {} : { error }, ...script === undefined ? {} : { script } })
   const quit = async () => {
     clearInterval(ticker)
     stopStream()
     const onQuit = section.onQuit ?? 'exit'
     if (onQuit === 'ignore') return
+    // `quitStderr` is what the engine prints as it shuts down, once the connection to the Host closed.
+    const closed = section.quitStderr === undefined ? undefined : new Promise(resolve => socket.once('close', resolve))
+    if (closed !== undefined) state.exiting = true
     socket.end()
     if (onQuit === 'linger') return
     clearInterval(keepAlive)
+    if (closed !== undefined) {
+      await closed
+      await write(process.stderr, section.quitStderr)
+    }
     await sleep(30)
     process.exit(section.quitExitCode ?? 0)
   }
@@ -360,8 +367,23 @@ async function runGame(section) {
           held.answer(true)
         }
         return reply(message.id, { cancelled: true })
-      case 'eval':
+      case 'eval': {
+        // The `code` section answers code that a tool runs, by its text: it sends the entry's `logs` first, then ends the
+        // game with its `exit`, fails with its `error` and the `script` whose entries the error lists, or answers its
+        // `value` and `valueType` after its `delayMs`. Code that the section does not name returns nothing.
+        if (message.code !== undefined) {
+          const answer = section.code?.[message.code] ?? {}
+          if (answer.logs !== undefined) json({ type: 'logs', entries: answer.logs })
+          if (answer.exit !== undefined) return exitNow(answer.exit)
+          if (answer.error !== undefined) return fail(message.id, answer.error, answer.script)
+          if (answer.delayMs !== undefined) await sleep(answer.delayMs)
+          return reply(message.id, { value: answer.value ?? null, valueType: answer.valueType ?? 'Nil' })
+        }
         return reply(message.id, { value: section.evalValue ?? message.expression, valueType: 'String' })
+      }
+      case 'locate':
+        // The `locate` section answers a click's target by its text or node path; another target finds no control.
+        return reply(message.id, section.locate?.[message.target] ?? { found: false, reason: 'no_match', buttons: section.buttons ?? [] })
       case 'tree':
         return reply(message.id, { tree: section.tree ?? { name: 'Main', class: 'Node2D', path: '/root/Main' }, truncated: section.treeTruncated ?? false })
       case 'performance': {

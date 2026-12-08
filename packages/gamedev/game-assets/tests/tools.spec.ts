@@ -292,9 +292,11 @@ describe('asset_view', () => {
   it('validates its configuration', () => {
     expect(Config({})).toEqual({
       renderTimeoutMs: 120_000, imageEdge: 512, maxImageEdge: 1568, maxImagePixels: 1_150_000,
-      maxPreviewBytes: 256 * 1024 * 1024, maxFolders: 2000, maxAssets: 5000,
+      maxPreviewBytes: 256 * 1024 * 1024, maxFolders: 2000, maxAssets: 5000, maxSheetImages: 64, sheetEnlargeEdge: 256,
     })
     expect(() => Config({ imageEdge: 10 })).toThrow()
+    expect(() => Config({ maxSheetImages: 0 })).toThrow()
+    expect(() => Config({ sheetEnlargeEdge: 0 })).toThrow()
   })
 })
 

@@ -7,8 +7,9 @@
 import { z } from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { ReviewFacts } from './describe.ts'
+import type { ReviewFacts, ReviewTable } from './describe.ts'
 import { AUDIO_ERROR } from './audio/errors.ts'
+import { AUDIO_CATEGORIES } from './audio/formats.ts'
 import type { AudioMeasureResult } from './types.ts'
 
 /** Longest base64 text of the picture: 16 MiB of PNG bytes. */
@@ -134,4 +135,42 @@ export function parseReviewJson(value: ReviewJson): Pick<ReviewFacts, 'probe' | 
     ...imported === undefined ? {} : { godot: imported },
     ...layout === undefined ? {} : { picture: layout },
   }
+}
+
+const row = z.strictObject({
+  path: z.string(),
+  kind: z.enum(AUDIO_CATEGORIES).exactOptional(),
+  seconds: seconds.exactOptional(),
+  measuredSeconds: seconds.exactOptional(),
+  loudness: finite.exactOptional(),
+  peak: level.exactOptional(),
+  leadingSilence: seconds.exactOptional(),
+  trailingSilence: seconds.exactOptional(),
+  clipped: count.exactOptional(),
+  silent: z.boolean().exactOptional(),
+  hits: z.array(seconds).exactOptional(),
+  steady: z.boolean().exactOptional(),
+  problem: z.string().exactOptional(),
+  code: z.string().exactOptional(),
+})
+
+const table = z.strictObject({
+  project: z.string(),
+  rows: z.array(row),
+  found: count,
+  truncated: z.boolean(),
+  unreadable: count,
+  nothingDrawn: z.boolean().exactOptional(),
+})
+
+/**
+ * Read the table of a stored `audio_review` value back into its type, as the result's text renders it.
+ * @param value - the value's table, which `audio_review` wrote from its own measurements.
+ * @returns the table.
+ * @throws {HarnessError} `AUDIO_MEASURE` when the table does not validate.
+ */
+export function parseTableJson(value: JsonValue): ReviewTable {
+  const parsed = table.safeParse(value)
+  if (!parsed.success) throw new HarnessError('The stored audio table does not validate.', AUDIO_ERROR.measure)
+  return parsed.data
 }

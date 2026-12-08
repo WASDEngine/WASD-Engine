@@ -1,5 +1,5 @@
 ---
-description: "Assets for the agent: the asset_search and asset_view tools of every Session and of WASD Engine's MCP server, which list the game project's 2D art and 3D models and have the WASD Engine window draw one as the Assets tab shows it, with the details needed to edit it."
+description: "Assets for the agent: the asset_search, asset_sheet, and asset_view tools of every Session and of WASD Engine's MCP server, which list the game project's 2D art and 3D models, draw many of its images on one numbered picture, and have the WASD Engine window draw one asset as the Assets tab shows it, with the details needed to edit it."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The asset tools let the agent see the game project's art as the user sees it in the Assets tab. `asset_search` lists the project's images and models by folder. `asset_view` has the WASD Engine window draw one asset with the tab's own viewer and reports what it measured: a model from any side, as clay or wireframe, with its skeleton and poses across a clip, and its geometry, materials, bones, and clips; an image with its transparency, colors, and 2D animation frames. `show` opens the asset in the user's Assets tab. Agents connected through the MCP server get them too.
+The asset tools let the agent see the game project's art as the user sees it in the Assets tab. `asset_search` lists the project's images and models by folder. `asset_sheet` draws many images on one numbered picture without a window and saves it. `asset_view` has the WASD Engine window draw one asset with the tab's viewer and reports what it measured: a model from any side, as clay or wireframe, with its skeleton and poses across a clip; an image with its transparency, colors, and animation frames. `show` opens the asset in the Assets tab. Connected agents get them too.
 
 ## Table of Contents
 
@@ -40,17 +40,20 @@ The plugin needs the `tools` and `workingDirectory` services. With the `attachme
 |---|---|---|
 | `renderTimeoutMs` | `120000` | Time limit of one `asset_view` call, which waits for the window to read and draw the asset |
 | `imageEdge` | `512` | Longest edge in pixels of the returned image when the call names no `size`; each image stays in the agent's context, so the default suits many looks, and a call asks for a larger `size` to see fine detail |
-| `maxImageEdge` | `1568` | Largest `size` a call may ask for |
-| `maxImagePixels` | `1150000` | Largest area in pixels of one returned image, the bound of the image-capable models |
+| `maxImageEdge` | `1568` | Largest `size` a call may ask for, and the longest side of a sheet |
+| `maxImagePixels` | `1150000` | Largest area in pixels of one returned image or sheet, the bound of the image-capable models |
 | `maxPreviewBytes` | `268435456` | Largest file the window reads to draw it, and the project file route serves, 256 MiB |
 | `maxFolders` | `2000` | Folders one project walk lists, the project folder included |
 | `maxAssets` | `5000` | Assets one project walk collects |
+| `maxSheetImages` | `64` | Most images one `asset_sheet` call draws; of more, it draws the first and says how many the paths hold |
+| `sheetEnlargeEdge` | `256` | Side in pixels toward which `asset_sheet` enlarges smaller images by whole multiples without smoothing, so small pixel art shows its pixels without filling the picture; larger images are never enlarged |
 
 ### The tools
 
 | Tool | What it does |
 |---|---|
 | `asset_search` | Lists the project's images (PNG, JPEG, WebP, GIF, BMP, SVG, AVIF, ICO, TGA, HDR, EXR) and models (glTF and GLB, OBJ, FBX, DAE, STL, PLY, VOX, and Blender files) with their kind, format, and size, and the folders with how many images and models each holds. `query` keeps the assets whose name or path contains it, best match first, and otherwise those whose path holds its letters in order; `kind` (`2d` or `3d`) and `folder` narrow the list; `limit` (1 to 200, default 50) and `offset` page it. The walk skips hidden folders and `node_modules` like the Assets tab, and follows a link only where its real path stays inside the project |
+| `asset_sheet` | Draws the images and folders in `paths` on one numbered picture on the Host, saves it as a new file, and returns it. See below |
 | `asset_view` | Draws the asset at `path`, relative to the project folder or absolute inside it, and reports its details. See below |
 
 `asset_view` draws a model in the `views` it names, each a tile of one picture: `iso` from the front right and above in perspective, and `front`, `back`, `right`, `left`, `top`, and `bottom` straight at one side without perspective (front at the +Z side, right from +X, top down from +Y), so proportions can be measured. `shading` is `material` (the default), `solid` clay, or `wireframe`; `skeleton` draws the bones over the model. With `animation`, a clip's name, it draws `frames` poses across the clip (6 by default, at most 16) from the first view, or, with `time`, the views at that second. A Blender file draws the model of the same name exported from it, nearest first, as the Assets tab does; without one the call fails and suggests a GLB export or Blender's `render_preview`. The picture is a JPEG.
@@ -65,7 +68,11 @@ A Session whose model does not accept images gets the details alone, and the win
 
 Several agents can look at different assets at the same time: a model's parallel calls, the teammates of an agent team, subagents, and agents connected through the MCP server. Each call reads and draws in the calling agent's own Session and gets its own pictures and details, and the window draws up to three at once ([`ui-game-assets`](../ui-game-assets/README.md#for-the-agent)), a heavy model alone, by what the Host counted it to cost. An agent whose working directory the Host moved into a folder below the project, such as a worktree there, names assets from that folder, and the window reads them from the project folder the Session's header records; the files the result names, such as a Godot resource that animates an image, and a window's failures come back from the agent's own folder.
 
-Agents connected through WASD Engine's MCP server reach the tools under the provider `asset`. Both take `project`, the absolute path of the game project's folder, and run in the connected agent's own Session of the registered game project that holds it, which the server creates on first use and every agent of the same product shares, such as Claude Code's subagents; asset paths and `folder` are relative to `project`. Both are marked read-only, `asset_view` keeps its `renderTimeoutMs`, and the drawn picture arrives as image bytes after the result's text. `search_game_tools` reports the provider ready, adding while no WASD Engine window is open that `asset_view` fails until the user opens one.
+`asset_sheet` draws on the Host, so it needs no window. `paths`, relative to the project folder or absolute inside it, names images and folders: a folder adds its PNG, JPEG, WebP, and GIF files and those of its folders in name order, skipping hidden folders and `node_modules` like `asset_search`, and each image counts once. The sheet draws the first `maxSheetImages` of them, and when the paths hold more, the result says how many and to pass the rest in another call. Each image is drawn upright, its first frame only, in a cell numbered from 1 over a gray checkerboard or the `color` the call names (`#rrggbb`). The cells are as large as `maxImageEdge` and `maxImagePixels` allow, at most the largest image's size, or its largest whole multiple within `sheetEnlargeEdge` when it is smaller, and smaller still when that would enlarge another image of the set past its own largest whole multiple within that side; images are enlarged only by whole multiples without smoothing, so an image longer than half of `sheetEnlargeEdge` is never enlarged. The cells take the images' shape when all share one and are square otherwise. `small`, from 16 to 128 pixels, draws each image again in a square of that size under the cells, as the game shows it, also when the cells are smaller than the squares. An image the Host cannot read, such as a TGA file, keeps its number and an empty cell, and the text says why; the call fails with `ASSET_FORMAT` when no image can be drawn, and with `ASSET_TOO_LARGE` when the cells do not fit on one picture.
+
+A sheet is always a new file. `sheet` names a `.jpg` or `.png` file relative to the project folder, and anything at that path, a file, folder, or link, fails the call with `ASSET_EXISTS`. Without it the sheet is a JPEG named after the deepest folder that holds all the images and numbered, such as `icons-1.jpg`, in the `.wasdengine/sheets` folder of the nearest Godot project from that folder up, or of the project folder; the call writes the folder's `.gdignore` and `.gitignore` unless it holds them, so Godot imports none of the sheets and git lists none. A folder is made only where its nearest existing folder lies inside the project by its real path. The result names the saved file and its size and each numbered image with its size and transparency, and the picture comes as an image, as `asset_view`'s do; a Session whose model does not accept images gets the text alone. Because the call writes a file, it runs alone, so a later call of the same turn, such as `graphics_review`, finds the file.
+
+Agents connected through WASD Engine's MCP server reach the tools under the provider `asset`. All three take `project`, the absolute path of the game project's folder, and run in the connected agent's own Session of the registered game project that holds it, which the server creates on first use and every agent of the same product shares, such as Claude Code's subagents; asset paths and `folder` are relative to `project`. `asset_search` and `asset_view` are marked read-only, while `asset_sheet`, which writes its file, is not, so a client runs it in order with the calls around it; `asset_view` keeps its `renderTimeoutMs`, and the drawn pictures arrive as image bytes after the result's text. `search_game_tools` reports the provider ready, adding while no WASD Engine window is open that `asset_view` fails until the user opens one and that `asset_search` and `asset_sheet` work without it.
 
 ### Reading a project's files
 
@@ -83,6 +90,8 @@ The Assets tab and the pictures it draws for agents read every file through `GET
 
 The request carries what the draw costs as the Host counts it ([`src/model-cost.ts`](src/model-cost.ts)), which the window's queue weighs: the file's size, and for a model the files it names that load with it and the memory its loader allocates beyond its files as they state it. The files are found as the window finds them: a glTF or GLB model's buffers and images, from the description as the window's loader reads it, a GLB file's last JSON chunk wherever it lies, read without the file's other chunks, and a `.gltf` file's text of any size; an OBJ file's first material library and its textures, found by reading the file a megabyte at a time; a Collada file's images; and an FBX file's images in files of their own. A name resolves as the window resolves it, and a file counts only when its real path lies inside the folder the window reads; web addresses, other URLs, and names that lead out of the folder count nothing. The memory is that of each texture decoded, from the pixels its PNG, JPEG, GIF, WebP, BMP, or TGA header states, an FBX file's embedded images included; a VOX file's meshes, a byte for each cell of each placed model's box and a quad for each exposed face; and an FBX file's nodes, strings, and arrays, as their records state them. Reading a model file is the expensive part: its findings are kept by path, size, and modification time for the last 64 models, at most two model files are read at once, and a call that ends while one is read stops waiting without stopping the read; the sizes and headers of the files it names are read on every call, 16 at a time, at most 1,024 of them. A glTF or GLB file that names more than 1,024 files, or whose file and the files it names together take more than `maxPreviewBytes`, fails with `ASSET_TOO_LARGE` before any window is asked. The Host gives the files the window's details name, and a window failure's path, from the calling agent's working directory again. While no window is connected to the Host, the call fails at once with `ASSET_NO_WINDOW`, because the gateway would keep the request for a window that connects later; when no connected window can help, the waterfall reaches the plugin's last link with the same failure. A window's own failure, such as a clip name the model lacks, reaches the agent with its message. The Host checks every answer field by field with [`src/result.ts`](src/result.ts) before it stores the images as attachments or sends them over MCP, and the result keeps the details as JSON.
 
+`asset_sheet` reads and draws on the Host with sharp, which loads at the first sheet ([`src/sheet.ts`](src/sheet.ts)). It reads each image's upright size from its header, lays out the cells with `sheetGrid` of [`@deepseek-ai/dsh-game-mcp/kit`](../game-mcp/README.md#helpers-for-game-tool-plugins), and decodes each image at most at the larger of its cell's size and the small copies' square, so a set of large textures holds no full-size copy in memory and each copy is drawn from a picture at least its size; the kit's `drawSheet` places the pictures, the numbers, and the small copies and encodes the sheet. A file is written with one exclusive creation, which fails where a file, folder, or link has the path, so two calls never write one file; an unnamed sheet takes the first free number.
+
 The format table and the Blender export lookup live in [`src/formats.ts`](src/formats.ts), exported as `@deepseek-ai/dsh-game-assets/formats`, and the readers of OBJ material libraries, binary FBX and VOX records, and VOX meshes that the cost estimate shares with the Assets tab's viewer in [`src/model-files.ts`](src/model-files.ts), exported as `@deepseek-ai/dsh-game-assets/model-files`, so the estimate counts what the viewer reads. Neither has Host dependencies; the Assets tab's browser bundle inlines both, the two entries of this package that the client bundle purity gate admits.
 
 | File | Role |
@@ -94,8 +103,9 @@ The format table and the Blender export lookup live in [`src/formats.ts`](src/fo
 | [`src/formats.ts`](src/formats.ts) | The listed formats and the Blender export lookup, exported as `./formats` |
 | [`src/model-files.ts`](src/model-files.ts) | The model file readers that the cost estimate shares with the viewer, exported as `./model-files` |
 | [`src/scan.ts`](src/scan.ts) | The Host's walk of the project folder, which follows a link only where its real path stays inside the project |
+| [`src/sheet.ts`](src/sheet.ts) | `asset_sheet`'s reading, layout, drawing, and saving |
 | [`src/tools.ts`](src/tools.ts) | The tool definitions, argument checks, and result content |
-| [`src/describe.ts`](src/describe.ts) | The text of search results and details |
+| [`src/describe.ts`](src/describe.ts) | The text of search results, sheets, and details |
 | [`src/result.ts`](src/result.ts) | Validation of a window's answer |
 | [`src/mcp.ts`](src/mcp.ts) | The tools for connected agents and the provider's instructions |
 
@@ -106,9 +116,10 @@ The format table and the Blender export lookup live in [`src/formats.ts`](src/fo
 <a id="further-exploration"></a>
 ## Further Exploration
 
-These pages cover the viewer that draws the pictures, the MCP server, and the event forwarding.
+These pages cover the viewer that draws the pictures, the review that reads sheets, the MCP server, and the event forwarding.
 
 - [ui-game-assets](../ui-game-assets/README.md) — the Assets tab, whose viewer draws for the agent.
+- [graphics-review](../graphics-review/README.md) — the review that takes a saved sheet as its image.
 - [game-mcp](../game-mcp/README.md) — the MCP server for agents on this computer.
 - [Game tools subsystem page](../../../docs/subsystems/gamedev.md#assets-tab) — how the tools and the tab fit with the other game tools.
 - [api-remotes](../../api/remotes/README.md) — the forwarded events that reach the windows.
@@ -122,11 +133,11 @@ These pages cover the viewer that draws the pictures, the MCP server, and the ev
 
 #### What the model sees
 
-The Session's agent sees `asset_search`, with the optional `query`, `kind`, `folder`, `limit`, and `offset`, and `asset_view`, with `path` and the optional `views`, `shading`, `skeleton`, `animation`, `frames`, `time`, `grid`, `fps`, `region`, `size`, `show`, and `details`. The descriptions list the formats, say how each view looks, and say that the details give what is needed to edit the asset. A connected agent sees the same tools, with `project` required, the provider's line in the server instructions, and, when it searches the plugin, its guide.
+The Session's agent sees `asset_search`, with the optional `query`, `kind`, `folder`, `limit`, and `offset`, `asset_sheet`, with `paths` and the optional `sheet`, `small`, and `color`, and `asset_view`, with `path` and the optional `views`, `shading`, `skeleton`, `animation`, `frames`, `time`, `grid`, `fps`, `region`, `size`, `show`, and `details`. The descriptions list the formats, say how each view looks, say that the details give what is needed to edit the asset, and say that a sheet shows a set at once and that its saved file goes to `graphics_review`. A connected agent sees the same tools, with `project` required, the provider's line in the server instructions, and, when it searches the plugin, its guide.
 
 #### Token effect
 
-The two declarations come to about 4,800 characters of JSON, and about 5,100 with the `project` parameter that connected agents see; the provider's line adds about 60 characters to the MCP server's instructions, and its guide, about 800, comes in the result of `search_game_tools` with `plugin` `asset`.
+The three declarations come to about 6,200 characters of JSON, `asset_sheet`'s about 1,100 of them, and about 6,800 with the `project` parameter that connected agents see; the provider's line adds about 60 characters to the MCP server's instructions, and its guide, about 960, comes in the result of `search_game_tools` with `plugin` `asset`.
 
 #### KV Cache effect
 
@@ -136,11 +147,11 @@ The declarations are static, so they stay in the cached tool prefix.
 
 #### What the model sees
 
-A search result names the project folder and the number of assets, the folders with their counts, one line per asset with its kind, format, and size, and how to page. A view result is the details as lines of text, a summary of a model unless the call passes `details: true`, which lists the bones as an indented tree, followed by what the picture shows and the picture as an image attachment; a model that does not accept images is told that no picture was drawn. A failure names what went wrong, such as a path outside the project, a format the viewer does not read, the clips or animations the asset has when the call names another, or that no WASD Engine window is open.
+A search result names the project folder and the number of assets, the folders with their counts, one line per asset with its kind, format, and size, and how to page. A view result is the details as lines of text, a summary of a model unless the call passes `details: true`, which lists the bones as an indented tree, followed by what the picture shows and the picture as an image attachment; a model that does not accept images is told that no picture was drawn. A sheet result says how many images it drew and their sizes and transparency, the saved file and its size, and the numbered names, with a line for each image not drawn and, when the paths hold more images than one sheet draws, a line that says how many they hold and to pass the rest in another call, followed by the picture as an image attachment; a model that does not accept images is told that the picture is not attached. A failure names what went wrong, such as a path outside the project, a format the viewer does not read, the clips or animations the asset has when the call names another, a sheet file that exists, or that no WASD Engine window is open.
 
 #### Token effect
 
-A search result is about 50 characters per asset, for 50 by default and at most 200. A view result is a few hundred characters for an image and up to a few thousand for a model with many bones, at most 160 of them listed, plus one picture of 512 pixels on its longest edge unless the call asks for another `size`, at most about 350 image tokens as Claude counts them, and at most 1,568 pixels on its longest edge and 1,150,000 pixels in all.
+A search result is about 50 characters per asset, for 50 by default and at most 200. A view result is a few hundred characters for an image and up to a few thousand for a model with many bones, at most 160 of them listed, plus one picture of 512 pixels on its longest edge unless the call asks for another `size`, at most about 350 image tokens as Claude counts them, and at most 1,568 pixels on its longest edge and 1,150,000 pixels in all. A sheet result is about 200 characters plus about 20 per image, and its picture is as large as the cells need, at most 1,568 pixels on its longest edge and 1,150,000 pixels in all, about 1,530 image tokens: one picture of 64 icons costs about as much as four or five looks at single images of 512 pixels.
 
 #### KV Cache effect
 
@@ -157,6 +168,8 @@ These limits define what the tools offer; they are current package constraints.
 - **No Blender files** — a Blender file shows only through a model exported from it, as in the Assets tab.
 - **One window answers** — every owner window that may read the Session starts drawing, and the first answer is used.
 - **Godot animations by name** — a sprite's `frame` or `frame_coords` track is matched by the node's name, and Godot files over 1 MiB, or beyond the first 400, are not read.
+- **Sheets read four formats** — a folder adds only its PNG, JPEG, WebP, and GIF files, an image named in a format the Host does not read, such as TGA, BMP, ICO, HDR, or EXR, keeps an empty cell, and an animation shows its first frame; `asset_view` draws those images and frames.
+- **Sheets stay** — each unnamed sheet is a new file in `.wasdengine/sheets`, which nothing deletes; its `.gitignore` keeps them out of git.
 - **Estimated costs** — the cost a draw counts leaves out the parse of an OBJ, Collada, STL, or PLY file, which grows with the file, and counts a texture in a format other than PNG, JPEG, GIF, WebP, BMP, or TGA by its file alone; a glTF model's own description is not sized on the Host, which the window checks before its loader allocates.
 
 <a id="dev-note"></a>

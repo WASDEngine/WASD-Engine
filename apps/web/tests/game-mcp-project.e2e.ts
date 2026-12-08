@@ -67,9 +67,10 @@ it('creates a game project for a connected agent, which the window lists as a ga
   }
   // An add-on installs only into a folder that has project.godot, so the plan writes it first.
   expect(overview).toContain('write project.godot, install the add-ons that fit from the index (game_addons action search)')
-  // The overview limits no application's sessions, so an agent starts all its helper agents in one message.
+  // The overview limits no application's sessions, so an agent starts all its helper agents in one message, in the
+  // background where its agent tool can, and writes the code while they work.
   expect(overview).not.toMatch(/sessions? at once/u)
-  expect(overview).toContain('\n2. Make, 25 minutes: start all helper agents in one message, so that they work at once. ')
+  expect(overview).toContain('\n2. Make, 25 minutes: start all helper agents in one message, in the background and at high effort if your agent tool can. ')
   // Each asset comes from a fitting download first, then from Nano Banana and ElevenLabs.
   for (const preference of [
     'and 3D models to download. Look here before you make an asset.\n',
@@ -111,7 +112,11 @@ it('creates a game project for a connected agent, which the window lists as a ga
   expect(text).toBe(`Created the game project "${NAME}" in ${path}, which WASD Engine lists among the user's game projects. `
     + 'The folder holds a Git repository with one empty commit and no game files yet. '
     + 'Before you write code, plan the game around the plugins that the server instructions list. '
-    + 'Make the game in this folder, and write its project.godot before you install add-ons into it. '
+    + 'Make the game in this folder, and write its project.godot before you install add-ons into it: config/features starting with "4.7", '
+    + 'renderer/rendering_method="gl_compatibility" and limits/opengl/max_renderable_lights=128 under [rendering], '
+    + '3d/physics_engine="Jolt Physics" under [physics], '
+    + 'window/size/viewport_width=1280, window/size/viewport_height=720, window/stretch/mode="canvas_items" ("viewport" for pixel art), '
+    + 'and window/stretch/aspect="expand" under [display], and the input actions the plan names, so that helpers need not edit it. '
     + 'Where a game tool takes project, pass this folder\'s absolute path; the blender_*, gimp_*, and supercollider_* tools take project '
     + `only together with session.\n\n${guidance}`)
   expect(guidance).toMatch(/^These additional instructions are the recommended prompt for building games with WASD Engine\./u)

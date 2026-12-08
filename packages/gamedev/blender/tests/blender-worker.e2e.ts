@@ -5,7 +5,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
@@ -15,14 +15,19 @@ import { z } from 'zod'
 import { JsonLineWorker, WorkerError, WorkerPool, materializePayload, nodeMachine, shippedRuntimeRoot } from '@deepseek-ai/dsh-app-mcp'
 import type { AppWorkerScope, JsonLineWorkerSpec } from '@deepseek-ai/dsh-app-mcp'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { BlenderWorkers, childEnvironment, findBlender, findShippedBpy, findUv, nodeBlenderSetupHost, resolveWorkerLaunch } from '../src/environment.ts'
+import {
+  BlenderWorkers, MODEL_LIBRARY_VARIABLE, childEnvironment, findBlender, findShippedBpy, findUv, nodeBlenderSetupHost, resolveWorkerLaunch,
+} from '../src/environment.ts'
 import type { WorkerLaunch } from '../src/environment.ts'
 import { Config } from '../src/index.ts'
+import { materializeModelLibrary } from '../src/models.ts'
 import { BlenderScripts } from '../src/scripts.ts'
 import { blenderTools } from '../src/tools.ts'
 import type { BlenderBackend, BlenderServerOptions } from '../src/types.ts'
 
 const WORKER = fileURLToPath(new URL('../py/wasd_blender_worker.py', import.meta.url))
+/** Model scripts of the library's own tests: a small brazier that builds, and one that names a material kind that does not exist. */
+const MODEL_SCRIPTS = fileURLToPath(new URL('fixtures/models/', import.meta.url))
 /**
  * The plugin's default bpy and Python versions. The plugin runs the shipped runtime only when its bpy is this version,
  * and a drift spec of the Desktop app ties the default to the version that `wasdengine/blender/build.sh` builds.
@@ -42,7 +47,7 @@ const OPTIONS: Omit<BlenderServerOptions, 'dataRoot'> = {
   startupTimeoutMs: 120_000, requestTimeoutMs: 120_000, toolCallTimeoutMs: 300_000, graceMs: 3000, maxLogBytes: 64 * 1024,
   maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000,
   workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
-  executePreviewEdge: 512, executePreviewMaxEdge: 768,
+  executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 120_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
 }
 
 /** Scope of the tool calls, as a Session's calls reach the server. */
@@ -136,6 +141,105 @@ bpy.data.images.remove(img)
 levels = [round(sum(pixels[i:i + 3]) / 3, 2) for i in range(0, len(pixels), 4)]
 result = {'min': min(levels), 'max': max(levels), 'distinct': len(set(levels))}
 `
+
+/**
+ * Python that defines `parts(path)`: each mesh of the .glb at `path` by its name, with the mean luminance, in linear
+ * light, of the color atlas texels whose centers its triangles cover, and the share of those texels that have a channel
+ * at 254 or more. It imports the .glb and then removes what it imported.
+ */
+const PART_COLORS = `
+def parts(path):
+    kinds = ('objects', 'meshes', 'materials', 'images')
+    before = {kind: set(getattr(bpy.data, kind)) for kind in kinds}
+    bpy.ops.import_scene.gltf(filepath=path)
+    out = {}
+    for ob in [o for o in bpy.data.objects if o not in before['objects'] and o.type == 'MESH']:
+        me = ob.data
+        principled = next(n for n in me.materials[0].node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+        image = principled.inputs['Base Color'].links[0].from_node.image
+        w, h = image.size
+        pixels = np.empty(w * h * 4, np.float32)
+        image.pixels.foreach_get(pixels)
+        pixels = pixels.reshape(h, w, 4)[..., :3]
+        uv = np.empty(len(me.loops) * 2)
+        me.uv_layers.active.data.foreach_get('uv', uv)
+        uv = uv.reshape(-1, 2) * (w, h)
+        me.calc_loop_triangles()
+        loops = np.empty(len(me.loop_triangles) * 3, np.int32)
+        me.loop_triangles.foreach_get('loops', loops)
+        covered = np.zeros((h, w), bool)
+        for a, b, c in uv[loops.reshape(-1, 3)]:
+            x0, y0 = np.maximum(np.floor(np.minimum(np.minimum(a, b), c)).astype(int), 0)
+            x1, y1 = np.minimum(np.ceil(np.maximum(np.maximum(a, b), c)).astype(int), (w, h))
+            x, y = np.meshgrid(np.arange(x0, x1) + 0.5, np.arange(y0, y1) + 0.5)
+            area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+            if area == 0:
+                continue
+            s = ((b[0] - x) * (c[1] - y) - (b[1] - y) * (c[0] - x)) / area
+            t = ((c[0] - x) * (a[1] - y) - (c[1] - y) * (a[0] - x)) / area
+            inside = (s >= 0) & (t >= 0) & (s + t <= 1)
+            covered[y[inside].astype(int), x[inside].astype(int)] = True
+        texels = pixels[covered]
+        linear = np.where(texels <= 0.04045, texels / 12.92, ((texels + 0.055) / 1.055) ** 2.4)
+        out[ob.name] = {'luminance': float((linear @ (0.2126, 0.7152, 0.0722)).mean()),
+                        'clipped': float((texels.max(axis=1) >= 254 / 255).mean())}
+    for kind in kinds:
+        data = getattr(bpy.data, kind)
+        for item in [item for item in data if item not in before[kind]]:
+            data.remove(item)
+    return out
+`
+
+/** A source material's mean baked color beside the colors that its script asked for, as a model's report lists them. */
+const ColorRow = z.object({ material: z.string(), kind: z.string(), asked: z.array(z.string()), baked: z.string() })
+type ColorRow = z.infer<typeof ColorRow>
+
+/** The luminance of each of the four stone boxes of a model that shows how a preset is brightened, by box name. */
+const Stones = z.object({ Stone: z.number(), Block: z.number(), Slab: z.number(), Boulder: z.number() })
+
+/**
+ * What the models that show how the finishing step brightens presets give: `tones`, the report row of each material by
+ * its name, of one model and of the red fur Red alone in another; `clipped`, the share of the texels of the boxes Pale,
+ * Plate, and Glove at the top of the 8-bit range; `stones`, the luminance of four stone boxes when each has its own
+ * material, when they share one, and when they share it with a wall; `stacks`, the one row of a model built three
+ * times; and `ao`, the default that options() gives after the builds.
+ */
+const ToneReply = z.object({
+  tones: z.object({
+    Stone: ColorRow, Wood: ColorRow, Pelt: ColorRow, Pale: ColorRow, Chalk: ColorRow, Panel: ColorRow, Fur: ColorRow, Sooted: ColorRow,
+    Smudged: ColorRow, Red: ColorRow,
+  }),
+  clipped: z.object({ Pale: z.number(), Plate: z.number(), Glove: z.number() }),
+  stones: z.object({ own: Stones, shared: Stones, walled: Stones }),
+  stacks: z.tuple([z.tuple([ColorRow]), z.tuple([ColorRow]), z.tuple([ColorRow])]),
+  ao: z.number(),
+})
+type ToneReply = z.infer<typeof ToneReply>
+
+/** The 8-bit sRGB channels of a '#rrggbb' color. */
+function channels(hex: string): number[] {
+  return [1, 3, 5].map(start => Number.parseInt(hex.slice(start, start + 2), 16))
+}
+
+/** The luminance of a '#rrggbb' color in linear light. */
+function luminance(hex: string): number {
+  const [r = 0, g = 0, b = 0] = channels(hex).map((value) => {
+    const c = value / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/** A material's baked luminance over the luminance of the middle tone it asked for: the mean of its asked colors'. */
+function toneRatio({ asked, baked }: ColorRow): number {
+  return luminance(baked) / (asked.reduce((sum, hex) => sum + luminance(hex), 0) / asked.length)
+}
+
+/** The largest difference between the 8-bit sRGB channels of two '#rrggbb' colors. */
+function channelDistance(a: string, b: string): number {
+  const other = channels(b)
+  return Math.max(...channels(a).map((value, index) => Math.abs(value - (other[index] ?? 0))))
+}
 
 /** How a suite launches its worker. */
 interface Launcher {
@@ -285,6 +389,7 @@ del compare_sheet
       const workers = new BlenderWorkers(options, {
         host,
         workerScript: async () => await materializePayload(new URL('../py/wasd_blender_worker.py', import.meta.url), dataRoot),
+        modelLibrary: async () => await materializeModelLibrary(dataRoot),
         bundledRoot: BUNDLED_ROOT,
         start: async (startSpec, signal) => await JsonLineWorker.start(startSpec, signal),
       })
@@ -312,6 +417,11 @@ del compare_sheet
         expect(first.text.replace(serverWiring ? started : /^/, '')).toBe('Started a new scene with Cube, Light, Camera.')
         if (serverWiring) expect(first.text).toMatch(started)
         await expect(run('execute_python', { code: 'raise ValueError("bad input")' })).resolves.toMatchObject({ isError: true, text: expect.stringContaining('ValueError: bad input') as string })
+        if (serverWiring) {
+          // The server names its copy of the model library to the worker it starts.
+          const imported = await run('execute_python', { code: 'from wasd_model import *\nresult = [box.__module__, finish.__module__]' })
+          expect(imported.text).toContain('["wasd_model.shapes","wasd_model.finish"]')
+        }
         const preview = await run('render_preview', { width: 200, height: 100, view: 'front' })
         expect(preview.text).toMatch(/^Rendered a 200x100 solid preview \(front view\) of 1 objects\./)
         expect(pngSize(preview.images![0]!.data!)).toEqual({ width: 200, height: 100 })
@@ -337,6 +447,513 @@ del compare_sheet
       } finally {
         await pool.close()
       }
+    }, 240_000)
+
+    it('imports the wasd_model library in executed code, script runs, and build_models scripts, and builds models with it', async () => {
+      const library = await materializeModelLibrary(dataRoot)
+      const env = { ...childEnvironment(process.env), [MODEL_LIBRARY_VARIABLE]: library }
+      const where = [join(library, 'wasd_model', '__init__.py'), 'wasd_model.shapes']
+      const imported = 'from wasd_model import *\nimport wasd_model\n'
+      const folder = await mkdtemp(join(tmpdir(), 'dsh-blender-e2e-models-'))
+      onTestFinished(async () => { await rm(folder, { recursive: true, force: true }) })
+      const worker = await JsonLineWorker.start({ ...await spec(), env })
+      try {
+        const reply = await worker.request('execute_python', { code: `${imported}result = [wasd_model.__file__, box.__module__]` }, { timeoutMs: 120_000 })
+        expect(PythonReply.parse(reply).result).toEqual(where)
+        // A session starts with Blender's default scene, whose untouched Cube finish leaves out of the model.
+        const crate = join(folder, 'session', 'crate.glb')
+        const finished = await worker.request('execute_python', {
+          code: 'options(atlas=256)\nbox(\'Crate\', (0.4, 0.4, 0.4), at=(0, 0, 0.2), mat=material(\'wood\'))\n'
+            + `result = finish(${JSON.stringify(crate)})['notes']`,
+        }, { timeoutMs: 120_000 })
+        expect(PythonReply.parse(finished).result).toContain('Left out Blender\'s default Cube, which the scene still had as Blender made it.')
+        expect(glbNodeNames(await readFile(crate))).toEqual(['Crate'])
+      } finally {
+        await worker.close(3000)
+      }
+      const [command = '', ...rest] = await argv(dataRoot)
+      const launch: WorkerLaunch = { backend: backend === 'app' ? 'app' : 'bpy', shipped: false, repair: '', argv: [command, ...rest], env, notes: [] }
+      const scripts = new BlenderScripts({ ...OPTIONS, backend, dataRoot }, { launch: async () => launch, machine: nodeMachine() })
+      await writeFile(join(folder, 'library.py'), `import json, os\n${imported}with open(os.path.join(os.environ['WASD_OUTPUT_DIR'], 'library.json'), 'w') as out:\n`
+        + '    json.dump([wasd_model.__file__, box.__module__], out)\n')
+      const ran = await scripts.run({ script: join(folder, 'library.py'), runs: [{ args: [] }], timeoutMs: 120_000, callTimeoutMs: 240_000 }, new AbortController().signal)
+      expect(ran.runs[0]).toMatchObject({ status: 'finished', exitCode: 0 })
+      expect(JSON.parse(await readFile(join(ran.runs[0]!.folder, 'files', 'library.json'), 'utf8'))).toEqual(where)
+      for (const name of ['brazier', 'misspelled']) await cp(join(MODEL_SCRIPTS, `${name}.py`), join(folder, `${name}.py`))
+      const dependencies = {
+        call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot, requestTimeoutMs: 120_000,
+        maxTimeoutMs: 240_000,
+      }
+      const build = blenderTools(dependencies, scripts, OPTIONS).find(tool => tool.name === 'build_models')!
+      const sheet = join(folder, 'sheets', 'props.png')
+      const models = ['brazier', 'misspelled'].map(name => ({ script: join(folder, `${name}.py`), glb: join(folder, 'models', `${name}.glb`) }))
+      const result = await build.run({ models, sheet }, new AbortController().signal)
+      expect(result.isError, result.text).toBeUndefined()
+      expect(result.text).toMatch(/^Built 1 of 2 models in \d+ s, 2 at a time \(Blender \d+\.\d+\.\d+\)\. /u)
+      expect(result.text).toContain('Coals<Brazier 0 0.55 0')
+      expect(result.text).toContain('\nmisspelled  FAILED at misspelled.py line 4: ValueError: material: unknown kind \'leathr\'')
+      expect(result.images?.map(image => image.mimeType)).toEqual(['image/jpeg', 'image/jpeg'])
+      for (const file of ['models/brazier.glb', 'brazier.blend', 'brazier.json', 'sheets/props.png']) expect(existsSync(join(folder, file)), file).toBe(true)
+      expect(existsSync(join(folder, 'models', 'misspelled.glb'))).toBe(false)
+    }, 240_000)
+
+    it('ends the mortar of a blocks() wall behind the stones at an opening, so the opening shows stone', async () => {
+      const env = { ...childEnvironment(process.env), [MODEL_LIBRARY_VARIABLE]: await materializeModelLibrary(dataRoot) }
+      const worker = await JsonLineWorker.start({ ...await spec(), env })
+      try {
+        // Wall's doorway is x 0.6 to 1.4 and z 0 to 1.5 from its left bottom corner: x -0.4 to 0.4 in the model. House's
+        // door top at 2.1 m loses its course joint to the window top at 2.2 m, so no stone crosses the door below 2.2 m,
+        // x -1.5 to -0.6 in the model. Bare's unbeveled stones lean at the jambs of its doorway, whose courses end at 1/3,
+        // 2/3, 1, and 1.5 m: rays from the doorway's middle toward the jambs, away from the joints, meet their stones.
+        const reply = await worker.request('execute_python', {
+          code: [
+            'from wasd_model import *',
+            'from mathutils.bvhtree import BVHTree',
+            'wall = blocks(\'Wall\', (2.0, 0.5, 2.0), at=(0, 0, 1.0), rows=6, cols=4, holes=[(0.6, 0.0, 1.4, 1.5)])',
+            'house = blocks(\'House\', (4.0, 0.3, 3.0), at=(0, 2, 1.5), rows=8, holes=[(0.5, 0.0, 1.4, 2.1), (2.5, 1.0, 3.5, 2.2)])',
+            'bare = blocks(\'Bare\', (2.0, 0.3, 2.0), at=(0, 4, 1.0), rows=6, cols=4, bevel=0, holes=[(0.6, 0.0, 1.4, 1.5)])',
+            'mortar = lambda ob: [p.center for p in ob.data.polygons if p.material_index == 1]',
+            'tree = BVHTree.FromPolygons([v.co for v in bare.data.vertices], [p.vertices for p in bare.data.polygons])',
+            'hits = []',
+            'for low, high in ((0, 1 / 3), (1 / 3, 2 / 3), (2 / 3, 1), (1, 1.5)):',
+            '    for z in (low + share * (high - low) for share in (0.3, 0.4, 0.5, 0.6, 0.7)):',
+            '        for y in (3.88, 3.92, 3.96, 4.0, 4.04, 4.08, 4.12):',
+            '            for dx in (-1, 1):',
+            '                index = tree.ray_cast(Vector((0, y, z)), Vector((dx, 0, 0)), 1.0)[2]',
+            '                hits.append(\'none\' if index is None else (\'mortar\' if bare.data.polygons[index].material_index else \'stone\'))',
+            'result = [len(mortar(wall)), sum(1 for c in mortar(wall) if -0.4 < c.x < 0.4 and c.z < 1.5),',
+            '          sum(1 for c in mortar(house) if -1.5 < c.x < -0.6 and c.z < 2.2), hits.count(\'stone\'), hits.count(\'mortar\')]',
+          ].join('\n'),
+        }, { timeoutMs: 120_000 })
+        const [faces, inDoorway, inHouseDoor, stone, mortar] = z.tuple([z.number(), z.number(), z.number(), z.number(), z.number()])
+          .parse(PythonReply.parse(reply).result)
+        expect(faces).toBeGreaterThan(0)
+        expect([inDoorway, inHouseDoor]).toEqual([0, 0])
+        // 280 rays; a stone's chipped corner may let one or two through to the mortar.
+        expect(stone + mortar).toBe(280)
+        expect(mortar).toBeLessThan(6)
+      } finally {
+        await worker.close(3000)
+      }
+    }, 240_000)
+
+    it('keeps the stones of a blocks() floor and of a thick wall close to its box, and unbeveled stones sharp', async () => {
+      const env = { ...childEnvironment(process.env), [MODEL_LIBRARY_VARIABLE]: await materializeModelLibrary(dataRoot) }
+      const worker = await JsonLineWorker.start({ ...await spec(), env })
+      try {
+        // Floor is laid flat, 10 cm thick, of flags 2 m long; Thick is 60 cm deep, of stones 20 cm long; Bare has no bevel,
+        // and one of its chipped corners meets a face at 27 degrees.
+        const reply = await worker.request('execute_python', {
+          code: [
+            'from wasd_model import *',
+            'floor = blocks(\'Floor\', (4, 0.1, 4), at=(0, 0, 0.05), rot=(90, 0, 0), rows=2, cols=2)',
+            'thick = blocks(\'Thick\', (2, 0.6, 1), at=(0, 3, 0.5), rows=8, cols=10)',
+            'bare = blocks(\'Bare\', (2, 0.3, 1.5), at=(0, 6, 0.75), bevel=0, seed=2)',
+            'stone = lambda ob: [ob.data.vertices[i].co for p in ob.data.polygons if p.material_index == 0 for i in p.vertices]',
+            'bm = bmesh.new()',
+            'bm.from_mesh(bare.data)',
+            'soft = [e for e in bm.edges if e.smooth and len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(20)]',
+            'result = [max(abs(v.z - 0.05) for v in stone(floor)) - 0.05, max(abs(v.x) for v in stone(thick)) - 1,',
+            '          max(abs(v.y - 3) for v in stone(thick)) - 0.3, len(soft)]',
+            'bm.free()',
+          ].join('\n'),
+        }, { timeoutMs: 120_000 })
+        const [floorOut, thickEnds, thickFaces, softEdges] = z.tuple([z.number(), z.number(), z.number(), z.number()])
+          .parse(PythonReply.parse(reply).result)
+        expect(floorOut).toBeLessThan(0.02)
+        expect(thickEnds).toBeLessThan(0.01)
+        expect(thickFaces).toBeLessThan(0.02)
+        // Edges sharper than 20 degrees, such as those of a chipped corner, shade sharp.
+        expect(softEdges).toBe(0)
+      } finally {
+        await worker.close(3000)
+      }
+    }, 240_000)
+
+    it('keeps the mortar of blocks() under the stones seen from above, to a tiled wall\'s foot and a floor tile\'s edges, and across the corners of a block of sides=4', async () => {
+      const env = { ...childEnvironment(process.env), [MODEL_LIBRARY_VARIABLE]: await materializeModelLibrary(dataRoot) }
+      const worker = await JsonLineWorker.start({ ...await spec(), env })
+      try {
+        // Rays down onto the top of Tile, a wall that tiles along X, and of the front wall of Block, an unbeveled block of
+        // sides=4, and rays in from both sides at each of Block's corners, count the stone, mortar, and nothing they meet;
+        // so do rays along Tile's foot, 4 mm up, and rays across the corners of Block and of Pillar, a beveled block of
+        // sides=4, 3 and 5 cm inside the corner, at and 2 mm beside each course joint. Flipped is Tile upside down.
+        // Floor, a tile laid flat, has its courses along X, so copies on a grid meet at its front and back edges too.
+        const reply = await worker.request('execute_python', {
+          code: [
+            'from wasd_model import *',
+            'from mathutils.bvhtree import BVHTree',
+            'tile = blocks(\'Tile\', (2, 0.3, 1.5), at=(0, 0, 0.75), tile=True)',
+            'flipped = blocks(\'Flipped\', (2, 0.3, 1.5), at=(0, -3, 0.75), rot=(180, 0, 0), tile=True)',
+            'block = blocks(\'Block\', (1, 1, 1.5), at=(0, 3, 0.75), rows=6, cols=3, sides=4, bevel=0, seed=1)',
+            'pillar = blocks(\'Pillar\', (0.7, 0.7, 2.1), at=(3, 3, 1.05), rows=12, sides=4, gap=0.008, seed=4)',
+            'floor = blocks(\'Floor\', (4, 0.1, 4), at=(0, 7, 0.05), rot=(90, 0, 0), rows=2, cols=2, tile=True)',
+            'def hits(ob, rays):',
+            '    tree = BVHTree.FromPolygons([ob.matrix_world @ v.co for v in ob.data.vertices], [p.vertices for p in ob.data.polygons])',
+            '    found = [0, 0, 0]',
+            '    for origin, direction in rays:',
+            '        index = tree.ray_cast(Vector(origin), Vector(direction), 10.0)[2]',
+            '        found[2 if index is None else ob.data.polygons[index].material_index] += 1',
+            '    return found',
+            'mortar = lambda ob, axis: [(ob.matrix_world @ ob.data.vertices[i].co)[axis] for p in ob.data.polygons if p.material_index == 1 for i in p.vertices]',
+            'down = (0, 0, -1)',
+            'over_tile = [((-0.9 + 0.01 * i, -0.08 + 0.02 * j, 5), down) for i in range(181) for j in range(9)]',
+            'over_block = [((-0.45 + 0.01 * i, 2.53 + 0.02 * j, 5), down) for i in range(91) for j in range(7)]',
+            'corners = [ray for sx in (-1, 1) for sy in (-1, 1) for j in range(7) for r in range(6) for s in range(6)',
+            '           for at in [(0.47 - 0.02 * j, 0.25 * r + 0.05 + 0.03 * s)]',
+            '           for ray in (((2 * sx, 3 + sy * at[0], at[1]), (-sx, 0, 0)), ((sx * at[0], 3 + 2 * sy, at[1]), (0, -sy, 0)))]',
+            'foot = [((-0.95 + 0.005 * i, -1, 0.004), (0, 1, 0)) for i in range(381)]',
+            'def across(x, y, w, h, rows):',
+            '    return [(corner + normal * inside - direction * 2, direction) for k in range(1, rows) for dz in (-0.002, 0, 0.002)',
+            '            for sx in (-1, 1) for sy in (-1, 1) for a in (math.radians(30), math.radians(45), math.radians(60))',
+            '            for inside in (0.03, 0.05) for corner in [Vector((x + sx * w / 2, y + sy * w / 2, h * k / rows + dz))]',
+            '            for direction, normal in [(Vector((sx * math.cos(a), -sy * math.sin(a), 0)), Vector((-sx * math.sin(a), -sy * math.cos(a), 0)))]]',
+            'result = [hits(tile, over_tile), hits(block, over_block), hits(block, corners), hits(tile, foot), hits(block, across(0, 3, 1, 1.5, 6)),',
+            '          hits(pillar, across(3, 3, 0.7, 2.1, 12)), min(mortar(tile, 2)), 1.5 - max(mortar(tile, 2)), min(mortar(flipped, 2)),',
+            '          1.5 - max(mortar(flipped, 2)), min(mortar(floor, 1)) - 5, 9 - max(mortar(floor, 1))]',
+          ].join('\n'),
+        }, { timeoutMs: 120_000 })
+        const Hits = z.tuple([z.int(), z.int(), z.int()])
+        const [
+          tileTop, blockTop, blockCorners, tileFoot, blockAcross, pillarAcross,
+          tileBottom, tileHigh, flippedBottom, flippedHigh, floorFront, floorBack,
+        ] = z.tuple([
+          Hits, Hits, Hits, Hits, Hits, Hits, z.number(), z.number(), z.number(), z.number(), z.number(), z.number(),
+        ]).parse(PythonReply.parse(reply).result)
+        // Seen from above, mortar shows only in the joints between the top stones.
+        expect(tileTop[2]).toBe(0)
+        expect(tileTop[1]).toBeLessThan(tileTop[0] / 10)
+        expect(blockTop[2]).toBe(0)
+        expect(blockTop[1]).toBeLessThan(blockTop[0] / 10)
+        expect(blockCorners[0] + blockCorners[1]).toBe(2016)
+        expect(blockCorners[1]).toBeLessThan(40)
+        // No ray passes along a tile's foot or across a corner's course joint; a tile wall's mortar stops below the stones
+        // at the model's top and reaches 1 mm from the model's bottom, whichever way up the wall stands.
+        expect([tileFoot[2], blockAcross[2], pillarAcross[2]]).toEqual([0, 0, 0])
+        expect(Math.max(tileBottom, flippedBottom)).toBeLessThan(0.002)
+        expect(Math.min(tileHigh, flippedHigh)).toBeGreaterThan(0.012)
+        expect(Math.max(floorFront, floorBack)).toBeLessThan(0.002)
+      } finally {
+        await worker.close(3000)
+      }
+    }, 240_000)
+
+    it('keeps the faces and children of parts where they are when a parent becomes a part after its children', async () => {
+      const env = { ...childEnvironment(process.env), [MODEL_LIBRARY_VARIABLE]: await materializeModelLibrary(dataRoot) }
+      const worker = await JsonLineWorker.start({ ...await spec(), env })
+      try {
+        // Each mesh reports its pivot and its lowest and highest z in the model; the empty reports its position.
+        const reply = await worker.request('execute_python', {
+          code: 'from wasd_model import *\n'
+            + 'body = box(\'Body\', (1, 2, 0.6), at=(0, 0, 1))\n'
+            + 'leg = box(\'Leg\', (0.2, 0.2, 0.8), at=(0.3, -0.7, 0.4))\n'
+            + 'foot = part(box(\'Foot\', (0.2, 0.3, 0.1), at=(0.3, -0.8, 0.05)), pivot=(0.3, -0.7, 0.1), parent=leg)\n'
+            + 'part(leg, pivot=(0.3, -0.7, 0.8), parent=body)\n'
+            + 'hand = empty(\'Hand\', (0.5, -1.0, 1.2), parent=body)\n'
+            + 'part(body, pivot=(0, 0, 0.7))\n'
+            + 'part(leg, pivot=(0.3, -0.7, 0.75))\n'
+            + 'where = lambda ob: [round(c, 4) + 0.0 for c in ob.matrix_world.translation]\n'
+            + 'heights = lambda ob: [round(f((ob.matrix_world @ v.co).z for v in ob.data.vertices), 4) + 0.0 for f in (min, max)]\n'
+            + 'result = {**{ob.name: where(ob) + heights(ob) for ob in (body, leg, foot)}, \'Hand\': where(hand)}',
+        }, { timeoutMs: 120_000 })
+        expect(PythonReply.parse(reply).result).toEqual({
+          Body: [0, 0, 0.7, 0.7, 1.3], Leg: [0.3, -0.7, 0.75, 0, 0.8], Foot: [0.3, -0.7, 0.1, 0, 0.1], Hand: [0.5, -1, 1.2],
+        })
+      } finally {
+        await worker.close(3000)
+      }
+    }, 240_000)
+
+    it('makes what followed any joined object follow the joined one where it is, and keeps a joined child and parent in place', async () => {
+      const env = { ...childEnvironment(process.env), [MODEL_LIBRARY_VARIABLE]: await materializeModelLibrary(dataRoot) }
+      const worker = await JsonLineWorker.start({ ...await spec(), env })
+      try {
+        // Horse joins a new head before a body whose legs and knob follow it; Limb joins a hand before the arm it follows,
+        // which follows Root. Each object reports its parent and position; heights are Horse's and Limb's lowest and highest z.
+        const reply = await worker.request('execute_python', {
+          code: [
+            'from wasd_model import *',
+            'body = part(box(\'Body\', (0.6, 1.0, 0.4), at=(0, 0, 0.5)), pivot=(0, 0, 0.5))',
+            'legs = [part(box(f\'Leg{i}\', (0.1, 0.1, 0.3), at=(x, 0, 0.15)), pivot=(x, 0, 0.3), parent=body) for i, x in enumerate((-0.15, 0.15))]',
+            'knob = empty(\'Knob\', (0, -0.5, 0.7), parent=body)',
+            'horse = join(\'Horse\', [box(\'Head\', (0.3, 0.3, 0.3), at=(0, -0.6, 0.8)), body])',
+            'root = part(box(\'Root\', (0.2, 0.2, 0.2), at=(0, 3, 1.5)), pivot=(0, 3, 1.5))',
+            'arm = part(box(\'Arm\', (0.6, 1.0, 0.4), at=(0, 3, 0.5)), pivot=(0, 3, 0.5), parent=root)',
+            'hand = part(box(\'Hand\', (0.1, 0.1, 0.3), at=(0.2, 3, 0.15)), pivot=(0.2, 3, 0.3), parent=arm)',
+            'limb = join(\'Limb\', [hand, arm])',
+            'where = lambda ob: [round(c, 4) + 0.0 for c in ob.matrix_world.translation]',
+            'heights = lambda ob: [round(f((ob.matrix_world @ v.co).z for v in ob.data.vertices), 4) + 0.0 for f in (min, max)]',
+            'result = {ob.name: [ob.parent.name if ob.parent else None, *where(ob)] for ob in (horse, *legs, knob, limb)}',
+            'result[\'heights\'] = heights(horse) + heights(limb)',
+          ].join('\n'),
+        }, { timeoutMs: 120_000 })
+        expect(PythonReply.parse(reply).result).toEqual({
+          Horse: [null, 0, 0, 0], Leg0: ['Horse', -0.15, 0, 0.3], Leg1: ['Horse', 0.15, 0, 0.3], Knob: ['Horse', 0, -0.5, 0.7],
+          Limb: ['Root', 0.2, 3, 0.3], heights: [0.3, 0.95, 0, 0.7],
+        })
+      } finally {
+        await worker.close(3000)
+      }
+    }, 240_000)
+
+    it('refuses a join whose result would follow an object that follows a joined one, changing nothing', async () => {
+      const env = { ...childEnvironment(process.env), [MODEL_LIBRARY_VARIABLE]: await materializeModelLibrary(dataRoot) }
+      const worker = await JsonLineWorker.start({ ...await spec(), env })
+      try {
+        // Hand follows Arm, which follows Torso. Joined first with Torso, Hand would leave the result following Arm, which
+        // follows Torso, a part of the result; joined after Torso, Hand is used up and Arm follows the result.
+        const reply = await worker.request('execute_python', {
+          code: [
+            'from wasd_model import *',
+            'torso = part(box(\'Torso\', (0.4, 0.3, 0.6), at=(0, 0, 1.0)), pivot=(0, 0, 1.0))',
+            'arm = part(box(\'Arm\', (0.4, 0.1, 0.1), at=(0.4, 0, 1.2)), pivot=(0.2, 0, 1.2), parent=torso)',
+            'hand = part(box(\'Hand\', (0.1, 0.1, 0.1), at=(0.65, 0, 1.2)), pivot=(0.6, 0, 1.2), parent=arm)',
+            'state = lambda: [[ob.name, ob.parent and ob.parent.name, len(ob.data.vertices), len(ob.modifiers), [list(row) for row in ob.matrix_world]]',
+            '                 for ob in (torso, arm, hand)]',
+            'before = state()',
+            'try:',
+            '    join(\'Body\', [hand, torso])',
+            '    refusal = None',
+            'except ValueError as error:',
+            '    refusal = str(error)',
+            'unchanged = state() == before',
+            'body = join(\'Body\', [torso, hand])',
+            'result = [refusal, unchanged, {ob.name: ob.parent and ob.parent.name for ob in bpy.data.objects if ob.name in (\'Body\', \'Arm\', \'Hand\')}]',
+          ].join('\n'),
+        }, { timeoutMs: 120_000 })
+        expect(PythonReply.parse(reply).result).toEqual([
+          'join: Hand follows Arm, which follows Torso, also in objs, so the result cannot follow Arm: put Torso first in objs, or add Arm to them',
+          true, { Body: null, Arm: 'Body' },
+        ])
+      } finally {
+        await worker.close(3000)
+      }
+    }, 240_000)
+
+    it('names the highest joined object in a join refusal, offers to add the objects between only when all are meshes, and joins either way', async () => {
+      const env = { ...childEnvironment(process.env), [MODEL_LIBRARY_VARIABLE]: await materializeModelLibrary(dataRoot) }
+      const worker = await JsonLineWorker.start({ ...await spec(), env })
+      try {
+        // Chains A and B are Hips > Torso > Arm > Wrist > Hand, with Head on Torso; Flash follows the empty Muzzle on Gun.
+        // Each refused join is then made by one of its remedies: the highest joined object first, or the objects between added.
+        const reply = await worker.request('execute_python', {
+          code: [
+            'from wasd_model import *',
+            'before = {ob.name for ob in bpy.data.objects}',
+            'def chain(s):',
+            '    hips = part(box(f\'Hips{s}\', (0.3, 0.2, 0.2), at=(0, 0, 1.0)), pivot=(0, 0, 1.0))',
+            '    torso = part(box(f\'Torso{s}\', (0.4, 0.3, 0.5), at=(0, 0, 1.35)), pivot=(0, 0, 1.1), parent=hips)',
+            '    part(box(f\'Head{s}\', (0.2, 0.2, 0.2), at=(0, 0, 1.75)), pivot=(0, 0, 1.6), parent=torso)',
+            '    arm = part(box(f\'Arm{s}\', (0.3, 0.1, 0.1), at=(0.35, 0, 1.5)), pivot=(0.2, 0, 1.5), parent=torso)',
+            '    wrist = part(box(f\'Wrist{s}\', (0.1, 0.1, 0.1), at=(0.55, 0, 1.5)), pivot=(0.5, 0, 1.5), parent=arm)',
+            '    return hips, torso, arm, wrist, part(box(f\'Hand{s}\', (0.1, 0.1, 0.1), at=(0.65, 0, 1.5)), pivot=(0.6, 0, 1.5), parent=wrist)',
+            'def refusal(objs):',
+            '    try:',
+            '        join(\'Refused\', objs)',
+            '    except ValueError as error:',
+            '        return str(error)',
+            '(hips_a, torso_a, arm_a, wrist_a, hand_a), (hips_b, torso_b, arm_b, wrist_b, hand_b) = chain(\'A\'), chain(\'B\')',
+            'gun = part(box(\'Gun\', (0.4, 0.1, 0.1), at=(0, 3, 1)), pivot=(0, 3, 1))',
+            'flash = part(box(\'Flash\', (0.1, 0.1, 0.1), at=(0.3, 3, 1)), pivot=(0.25, 3, 1), parent=empty(\'Muzzle\', (0.25, 3, 1), parent=gun))',
+            'refusals = [refusal([hand_a, hips_a]), refusal([hand_b, arm_b, hips_b]), refusal([flash, gun])]',
+            'join(\'JoinedA\', [hips_a, hand_a])',
+            'join(\'JoinedB\', [hand_b, arm_b, hips_b, wrist_b, torso_b])',
+            'join(\'JoinedGun\', [gun, flash])',
+            'result = [refusals, {ob.name: ob.parent and ob.parent.name for ob in bpy.data.objects if ob.name not in before}]',
+          ].join('\n'),
+        }, { timeoutMs: 120_000 })
+        expect(PythonReply.parse(reply).result).toEqual([
+          [
+            'join: HandA follows WristA, which follows HipsA, also in objs, so the result cannot follow WristA: put HipsA first in objs, or add WristA, ArmA and TorsoA to them',
+            'join: HandB follows WristB, which follows HipsB, also in objs, so the result cannot follow WristB: put HipsB first in objs, or add WristB and TorsoB to them',
+            'join: Flash follows Muzzle, which follows Gun, also in objs, so the result cannot follow Muzzle: put Gun first in objs',
+          ],
+          {
+            JoinedA: null, TorsoA: 'JoinedA', HeadA: 'TorsoA', ArmA: 'TorsoA', WristA: 'ArmA', JoinedB: null, HeadB: 'JoinedB', JoinedGun: null,
+            Muzzle: 'JoinedGun',
+          },
+        ])
+      } finally {
+        await worker.close(3000)
+      }
+    }, 240_000)
+
+    /**
+     * Models that show how the finishing step brightens material presets, built once in one worker for the tests that
+     * read them. `tones` is two floors 2 m square and boxes 40 cm on a side; the names of the floors, of the light fur
+     * and stone boxes, Pale and Plate, of the fur box Critter, and of the half-tinted box give them piece tones close to
+     * the middle one. A red fur box of the same size, Glove, whose name does the same, is built alone after them, so
+     * that it changes nothing in their atlas. `stones` is four stone boxes, which piece tones from 0.05 to 0.8 set
+     * apart, built with a material each, with one material that they share, and with that material shared with a wall
+     * of blocks. `stacks` is four stone slabs 1.5 cm apart, whose facing sides the crease shading darkens, built with the
+     * default crease shading, with ao 0.5, and with ao 0.75.
+     */
+    let toneBuilds: Promise<ToneReply> | undefined
+    const buildTones = async (): Promise<ToneReply> => {
+      const env = { ...childEnvironment(process.env), [MODEL_LIBRARY_VARIABLE]: await materializeModelLibrary(dataRoot) }
+      const worker = await JsonLineWorker.start({ ...await spec(), env })
+      try {
+        const reply = await worker.request('execute_python', {
+          code: [
+            'import os',
+            'from wasd_model import *',
+            PART_COLORS,
+            `folder = ${JSON.stringify(join(dataRoot, 'tones'))}`,
+            // A texture set whose color map is one grey, #808080.
+            'panel = os.path.join(folder, \'panel\')',
+            'os.makedirs(panel, exist_ok=True)',
+            'image = bpy.data.images.new(\'Panel\', 4, 4)',
+            'image.pixels[:] = (128 / 255, 128 / 255, 128 / 255, 1.0) * 16',
+            'image.filepath_raw = os.path.join(panel, \'panel_color.png\')',
+            'image.file_format = \'PNG\'',
+            'image.save()',
+            'bpy.data.images.remove(image)',
+            'options(atlas=512)',
+            'side = (0.4, 0.4, 0.4)',
+            'floor = (2, 2, 0.05)',
+            'fur = lambda name: material(\'fur\', color=\'#6e6258\', name=name)',
+            'box(\'Flagstone\', floor, at=(0, 0, 0.025), mat=material(\'stone\', color=\'#6e6258\', name=\'Stone\'))',
+            'box(\'Deck\', floor, at=(3, 0, 0.025), mat=material(\'wood\', color=\'#3b2a1c\', color2=\'#8a6a48\', name=\'Wood\'))',
+            'box(\'Pelt\', side, at=(0, 3, 0.2), mat=material(\'fur\', color=\'#f0f0f0\', color2=\'#202020\', name=\'Pelt\'))',
+            'box(\'Pale\', side, at=(1.5, 3, 0.2), mat=material(\'fur\', color=\'#f0f0f0\', name=\'Pale\'))',
+            'box(\'Plate\', side, at=(3, 3, 0.2), mat=material(\'stone\', color=\'#f0f0f0\', name=\'Chalk\'))',
+            'box(\'Panel\', side, at=(4.5, 3, 0.2), mat=pbr(panel, tint=\'#c0a080\', wear=0, dirt=0, name=\'Panel\'))',
+            'box(\'Critter\', side, at=(6, 3, 0.2), mat=fur(\'Fur\'))',
+            'tint(box(\'Tinted\', side, at=(7.5, 3, 0.2), mat=fur(\'Sooted\')), \'#1e1612\')',
+            'tint(box(\'Blotched\', side, at=(9, 3, 0.2), mat=fur(\'Smudged\')), \'#1e1612\', amount=0.5)',
+            'tones = {row[\'material\']: row for row in finish(os.path.join(folder, \'tones.glb\'))[\'colors\']}',
+            'measured = parts(os.path.join(folder, \'tones.glb\'))',
+            'clipped = {name: measured[name][\'clipped\'] for name in (\'Pale\', \'Plate\')}',
+            'options(atlas=512)',
+            'box(\'Glove\', side, at=(0, 0, 0.2), mat=material(\'fur\', color=\'#ff3020\', name=\'Red\'))',
+            'tones.update((row[\'material\'], row) for row in finish(os.path.join(folder, \'red.glb\'))[\'colors\'])',
+            'clipped[\'Glove\'] = parts(os.path.join(folder, \'red.glb\'))[\'Glove\'][\'clipped\']',
+            'names = (\'Stone\', \'Block\', \'Slab\', \'Boulder\')',
+            'stones = {}',
+            'for build in (\'own\', \'shared\', \'walled\'):',
+            '    options(density=128)',
+            '    shared = material(\'stone\', color=\'#8a8278\', dirt=1)',
+            '    for i, name in enumerate(names):',
+            '        own = material(\'stone\', color=\'#8a8278\', dirt=1) if build == \'own\' else shared',
+            '        box(name, (0.5, 0.5, 0.5), at=(i, 0, 0.25), mat=own)',
+            '    if build == \'walled\':',
+            '        blocks(\'Wall\', (3, 0.4, 2), at=(1.5, 2.5, 1), rows=10, cols=8, mat=shared, mortar=shared)',
+            '    finish(os.path.join(folder, f\'{build}.glb\'))',
+            '    measured = parts(os.path.join(folder, f\'{build}.glb\'))',
+            '    stones[build] = {name: measured[name][\'luminance\'] for name in names}',
+            'stacks = []',
+            'for ao in (None, 0.5, 0.75):',
+            '    options(atlas=256)',
+            '    if ao is not None:',
+            '        options(ao=ao)',
+            '    slabs = material(\'stone\', color=\'#6e6258\', name=\'Slabs\')',
+            '    for i in range(4):',
+            '        box(f\'Slab{i}\', (0.4, 0.4, 0.04), at=(0, 0, 0.02 + 0.055 * i), mat=slabs)',
+            '    stacks.append(finish(os.path.join(folder, f\'stack{len(stacks)}.glb\'))[\'colors\'])',
+            'result = {\'tones\': tones, \'clipped\': clipped, \'stones\': stones, \'stacks\': stacks, \'ao\': options()[\'ao\']}',
+          ].join('\n'),
+        }, { timeoutMs: 120_000 })
+        return ToneReply.parse(PythonReply.parse(reply).result)
+      } finally {
+        await worker.close(3000)
+      }
+    }
+    // A failed build is forgotten, so that the e2e config's retries build again instead of rethrowing its error.
+    const toneModels = async (): Promise<ToneReply> => await (toneBuilds ??= buildTones().catch((error: unknown) => {
+      toneBuilds = undefined
+      throw error
+    }))
+
+    it('brings a stone floor of the middle piece tone to about the luminance of the color it asked for', async () => {
+      const { tones: { Stone } } = await toneModels()
+      expect(Stone).toMatchObject({ kind: 'stone', asked: ['#6e6258'] })
+      // The stone's pattern alone averages about 0.91 of its middle tone; the floor is flat, so wear, dirt, and the
+      // crease shading barely change it.
+      expect(toneRatio(Stone)).toBeGreaterThan(0.95)
+      expect(toneRatio(Stone)).toBeLessThan(1.05)
+    }, 240_000)
+
+    it('brings a material with color and color2 to about the luminance of the linear middle of its two tones', async () => {
+      const { tones: { Wood } } = await toneModels()
+      expect(Wood).toMatchObject({ kind: 'wood', asked: ['#3b2a1c', '#8a6a48'] })
+      expect(toneRatio(Wood)).toBeGreaterThan(0.95)
+      expect(toneRatio(Wood)).toBeLessThan(1.05)
+    }, 240_000)
+
+    it('never darkens a pattern that averages above its middle tone', async () => {
+      const { tones: { Pelt } } = await toneModels()
+      // Most of a fur shows its color, here the lighter of its two tones: it averages about 1.5 times their middle.
+      expect(Pelt).toMatchObject({ kind: 'fur', asked: ['#f0f0f0', '#202020'] })
+      expect(toneRatio(Pelt)).toBeGreaterThan(1.3)
+    }, 240_000)
+
+    it('stops brightening a light pattern where its brightest texels reach 1: a light fur a little, a light stone not at all', async () => {
+      const { tones: { Pale, Chalk }, clipped } = await toneModels()
+      expect(Pale).toMatchObject({ kind: 'fur', asked: ['#f0f0f0'] })
+      expect(Chalk).toMatchObject({ kind: 'stone', asked: ['#f0f0f0'] })
+      // The fur's pattern alone averages about 0.55 of the color's luminance, and brightening by about 1.4 times takes
+      // about 2 percent of its texels to the top of the range; the 1.8 times that would bring it to the color's
+      // luminance would take a fifth of them there.
+      expect(toneRatio(Pale)).toBeGreaterThan(0.65)
+      expect(clipped.Pale).toBeLessThan(0.05)
+      // More than 2 percent of the light stone's pattern is at 1 before any brightening, so it bakes at about 0.72 of
+      // the color's luminance; the 1.3 times that would bring it to the color's luminance would take a sixth of its
+      // texels to the top of the range.
+      expect(toneRatio(Chalk)).toBeLessThan(0.75)
+      expect(clipped.Plate).toBeLessThan(0.05)
+    }, 240_000)
+
+    it('stops brightening a saturated pattern where its brightest texels reach 1 in its largest channel', async () => {
+      const { tones: { Red }, clipped } = await toneModels()
+      expect(Red).toMatchObject({ kind: 'fur', asked: ['#ff3020'] })
+      // The red fur's pattern alone averages about 0.53 of the color's luminance; brightening by about 1.34 times takes
+      // the brightest 2 percent of its red channel to 1, so it bakes at about 0.7 of the color's luminance. The 1.89
+      // times that would bring it to the color's luminance would take a quarter of its texels to the top of the range.
+      expect(toneRatio(Red)).toBeGreaterThan(0.6)
+      expect(toneRatio(Red)).toBeLessThan(0.8)
+      expect(clipped.Glove).toBeLessThan(0.05)
+    }, 240_000)
+
+    it('leaves a pbr() set at the color of its maps, while it brightens the fur beside it', async () => {
+      const { tones: { Panel, Fur } } = await toneModels()
+      // The map's grey #808080 times the tint #c0a080, in linear light.
+      expect(Panel).toMatchObject({ kind: 'pbr', asked: ['#c0a080'] })
+      expect(channelDistance(Panel.baked, '#5f4e3d')).toBeLessThanOrEqual(1)
+      // The fur's pattern alone averages about 0.65 of its middle tone.
+      expect(toneRatio(Fur)).toBeGreaterThan(0.95)
+    }, 240_000)
+
+    it('lays tints over the brightened color: a full tint keeps the color it asked for, and a half tint meets the fur\'s tone halfway', async () => {
+      const { tones: { Sooted, Smudged } } = await toneModels()
+      expect(channelDistance(Sooted.baked, '#1e1612')).toBeLessThanOrEqual(1)
+      const halfway = (luminance('#6e6258') + luminance('#1e1612')) / 2
+      expect(luminance(Smudged.baked) / halfway).toBeGreaterThan(0.95)
+      expect(luminance(Smudged.baked) / halfway).toBeLessThan(1.05)
+    }, 240_000)
+
+    it('gives each part the same color whether it has a material of its own or shares one, and keeps its piece tone either way', async () => {
+      const { stones: { own, shared } } = await toneModels()
+      for (const name of ['Stone', 'Block', 'Slab', 'Boulder'] as const) {
+        expect(own[name] / shared[name]).toBeGreaterThan(0.98)
+        expect(own[name] / shared[name]).toBeLessThan(1.02)
+      }
+      // Boulder's piece tone, 0.8, lightens the stone by about a fifth, and Stone's, 0.05, darkens it by about a quarter.
+      expect(own.Boulder / own.Stone).toBeGreaterThan(1.4)
+    }, 240_000)
+
+    it('leaves the color of each part as it was when a wall of the same material joins the model', async () => {
+      const { stones: { shared, walled } } = await toneModels()
+      for (const name of ['Stone', 'Block', 'Slab', 'Boulder'] as const) {
+        expect(walled[name] / shared[name]).toBeGreaterThan(0.98)
+        expect(walled[name] / shared[name]).toBeLessThan(1.02)
+      }
+    }, 240_000)
+
+    it('darkens creases by half by default', async () => {
+      const { stacks: [[byDefault], [half], [threeQuarters]], ao } = await toneModels()
+      expect(ao).toBe(0.5)
+      expect(byDefault).toEqual(half)
+      expect(luminance(threeQuarters.baked)).toBeLessThan(luminance(byDefault.baked) * 0.95)
     }, 240_000)
 
     /** A worker for one test, with request helpers; the caller closes it. */

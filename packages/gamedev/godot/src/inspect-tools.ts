@@ -6,20 +6,34 @@ import { analyzeAudio, describeAudioImage, drawAudioImage, type AudioSamples } f
 import { encodePng } from '@deepseek-ai/dsh-game-audio/png'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { applyMasterVolume, AUDIO_PROPERTIES, describeAudio, encodeWav, summarizeAudio } from './audio.ts'
-import { parseInputEvents } from './input.ts'
+import { parseToolInputEvents } from './input.ts'
+import { isListedEntry, printedFields, printedLines } from './log-report.ts'
 import { formatPerformance, PERFORMANCE_PROPERTIES, summarizePerformance } from './performance.ts'
 import { formatTree } from './run-text.ts'
-import { MAX_INPUT_EVENTS } from './run.ts'
+import { GodotCodeError, MAX_INPUT_EVENTS, type EvalReply, type ListedEntries } from './run.ts'
 import { captureWithInput, checkSaveArgs, holdSaveFile, savingTo, screenshotAfter } from './screenshot-capture.ts'
 import {
   AUDIO_SECONDS, BOOLEAN, boundedInteger, CODE_SECONDS, DIGEST_SCHEMA, ENTRY_SCHEMA, EVENT_SCHEMA, IMAGE_OBJECT, INTEGER, invoke, LEVELS,
-  PERFORMANCE_SECONDS, requireRunning, SCREENSHOT_SCHEMA, STRING, windowEvents,
+  PERFORMANCE_SECONDS, PRINTED_SCHEMA, requireRunning, SCREENSHOT_SCHEMA, STRING, windowEvents,
 } from './tool-parts.ts'
 import {
-  describeOutcome, formatDigest, formatLogEntry, imageBlocks, screenshotBlocks, TEXT_BUDGET, textResult, toolLogEntry, type ToolLogEntry,
+  describeOutcome, formatDigest, formatLogEntry, formatPrinted, imageBlocks, PRINTED_CHARS, PRINTED_LINES, screenshotBlocks, TEXT_BUDGET,
+  textResult, toolLogEntry, type ToolLogEntry,
 } from './tool-text.ts'
 import type { GodotToolHost, GodotToolSurface } from './tools.ts'
-import type { GodotLogLevel } from './types.ts'
+import type { GodotLogEntry, GodotLogLevel } from './types.ts'
+
+/**
+ * A failure of code with the lines the code printed before it failed.
+ * @param error - the failure.
+ * @param entries - the entries the game logged since the code started.
+ * @returns the failure, with the printed lines appended to its message when there are any.
+ */
+function withPrinted(error: unknown, entries: readonly GodotLogEntry[]): unknown {
+  const printed = formatPrinted(printedFields(printedLines(entries, PRINTED_LINES, PRINTED_CHARS)))
+  if (printed === '' || !(error instanceof Error)) return error
+  return new Error(`${error.message}\n\n${printed}`, { cause: error })
+}
 
 /**
  * The tools that inspect the running game: its expressions, scene tree, performance, audio, and logs.
@@ -57,13 +71,19 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
           properties: {
             value: { type: 'json', required: true },
             valueType: STRING,
+            ...PRINTED_SCHEMA,
             screenshot: SCREENSHOT_SCHEMA,
             screenshotError: { type: 'string' },
             ...DIGEST_SCHEMA,
           },
         },
         render: (_args, value) => [
-          ...textResult(`${value.valueType}: ${JSON.stringify(value.value)}`, describeOutcome(value, 'the evaluation'), formatDigest(value)),
+          ...textResult(
+            `${value.valueType}: ${JSON.stringify(value.value)}`,
+            formatPrinted(value),
+            describeOutcome(value, 'the evaluation'),
+            formatDigest(value),
+          ),
           ...value.screenshot === undefined ? [] : screenshotBlocks(value.screenshot),
         ],
       },
@@ -76,18 +96,30 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
         if (!(seconds >= CODE_SECONDS.min && seconds <= CODE_SECONDS.max)) {
           throw new Error(`timeout_seconds must be from ${CODE_SECONDS.min} to ${CODE_SECONDS.max}.`)
         }
+        // The errors that code stopped at are in the failure's message, so the closing report leaves them out.
+        let listed: ListedEntries | undefined
         return invoke(host, exec, async (agent, session) => {
           const run = requireRunning(session)
           const target = args.screenshot === true ? await surface.screenshots(exec, agent) : undefined
-          const reply = args.code === undefined
-            ? await run.evaluate(source, args.node, exec.signal)
-            : await run.runCode(source, args.node, seconds * 1000, exec.signal)
+          const before = run.logs.lastSeq
+          let reply: EvalReply
+          try {
+            reply = args.code === undefined
+              ? await run.evaluate(source, args.node, exec.signal)
+              : await run.runCode(source, args.node, seconds * 1000, exec.signal)
+          } catch (error) {
+            if (error instanceof GodotCodeError) listed = error.listed
+            throw withPrinted(error, run.logs.filter(entry => entry.seq > before))
+          }
+          // The game sends the lines that the code printed before its answer.
+          const printed = printedLines(run.logs.filter(entry => entry.seq > before), PRINTED_LINES, PRINTED_CHARS)
           return {
             value: reply.value,
             valueType: reply.valueType,
+            ...printedFields(printed),
             ...target === undefined ? {} : await screenshotAfter(target, session, run, exec.signal),
           }
-        })
+        }, { omit: entry => isListedEntry(listed, entry) })
       },
     }),
     defineTool({
@@ -209,7 +241,7 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
           throw new Error(`seconds must be from ${AUDIO_SECONDS.min} to ${AUDIO_SECONDS.max}.`)
         }
         checkSaveArgs(args, '.wav')
-        const events = args.events === undefined ? undefined : parseInputEvents(args.events, MAX_INPUT_EVENTS)
+        const events = args.events === undefined ? undefined : parseToolInputEvents(args.events, MAX_INPUT_EVENTS)
         return invoke(host, exec, async (agent, session) => {
           const run = requireRunning(session)
           const delivered = windowEvents(session, run, events, args.coordinate_space)
@@ -238,7 +270,8 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
     defineTool({
       name: 'godot_logs',
       description: 'Read the game\'s log: printed output, errors, and warnings from the game, the engine, and the import step. '
-        + wording.logsDefault,
+        + wording.logsDefault + ' Other Godot results end with the new errors and warnings, so call this only for older entries or '
+        + 'for everything the game printed.',
       parameters: {
         since: { type: 'integer', description: 'Return entries after this cursor, the next value of an earlier result. 0 reads from the start.' },
         levels: { type: 'array', items: { type: 'string', enum: LEVELS }, description: 'Only these levels.' },
@@ -286,7 +319,7 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
           session.logCursor = next
           session.digestCursor = Math.max(session.digestCursor, next)
           return { entries, next, missed: page.missed }
-        })
+        }, { clean: false })
       },
     }),
   ]

@@ -441,6 +441,7 @@ export default class GodotController extends TypertRemoteService {
       check: (agent, request, signal) => this.check(agent, request, signal),
       script: (agent, request, signal) => this.script(agent, request, signal),
       resolvePath: async (agent, path, signal) => isAbsolute(path) ? path : resolve(await ctx.workingDirectory.ensure(agent, signal), path),
+      resolveProject: async (agent, project, signal) => (await this.requestedProject(agent, project, signal)).project,
       record: async (agent, run, request, signal) => {
         // The gateway keeps a request no window answers for a window that connects later; a call made while no window is
         // connected fails at once instead.

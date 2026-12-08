@@ -18,6 +18,9 @@
       "path": "../../account/deepseek-account"
     },
     {
+      "path": "../../attachment/attachment"
+    },
+    {
       "path": "../../llm/llm"
     },
     {
@@ -25,6 +28,12 @@
     },
     {
       "path": "../../session/working-directory"
+    },
+    {
+      "path": "../../util/brand"
+    },
+    {
+      "path": "../../util/error"
     },
     {
       "path": "../../util/lazy-require"

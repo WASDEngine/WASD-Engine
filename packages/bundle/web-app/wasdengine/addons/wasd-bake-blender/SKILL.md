@@ -1,6 +1,6 @@
 ---
 name: wasd-bake-blender
-description: WASD Bake for Blender is installed for this project's Blender. Python functions that bake textures with Cycles without a window, in one call each, a model's node materials into color, roughness, metal, and normal images with ambient occlusion in its creases and one material that glTF exports whole, a detailed model's surface onto a simple one, and occlusion into vertex colors. Load before texturing a model in Blender for the game.
+description: WASD Bake for Blender is installed for this project's Blender. Python functions that bake textures with Cycles without a window, in one call each, a model's node materials into color, roughness, metal, and normal images with ambient occlusion in its creases and one material that glTF exports whole, a detailed model's surface onto a simple one, and occlusion into vertex colors. Load before texturing in Blender a model for the game that build_models did not make.
 ---
 
 # WASD Bake for Blender
@@ -13,6 +13,8 @@ bake = importlib.import_module(wasd_addons.enable("wasd-bake-blender"))
 ```
 
 glTF carries images, not node materials: a model whose materials are built from Noise, Voronoi, Wave, Color Ramp, or Bump nodes arrives in Godot white. Baking turns what the materials show into images. Every function restores the render and bake settings it changed, leaves the model as it was when its bake fails, and returns a dict: read it before going on.
+
+A new model needs none of this: build it with `build_models`, which bakes all of its materials into one texture atlas without a Session. These functions are for a model that you change in a Session, such as a downloaded model, an existing `.blend`, or a model that you rig.
 
 ## Bake a model's materials
 

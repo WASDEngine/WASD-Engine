@@ -1,6 +1,7 @@
 /**
  * A Host composition with the real Agent, tool, prompt, and executor services, a fake account sign-in, a fake WASD
- * Engine API, and the ElevenLabs plugin loaded with its validated configuration.
+ * Engine API, optional fake attachment and model services for an Agent whose model sees images, and the ElevenLabs
+ * plugin loaded with its validated configuration.
  */
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -8,6 +9,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent, type Model } from '@deepseek-ai/dsh-agent'
 import { createInboxStub, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { AttachmentId, type ImageAttachmentRef, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { Session, SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -46,6 +48,8 @@ export interface Composition {
   readonly work: string
   /** The calling Agent. */
   readonly agent: Agent
+  /** Images the plugin kept as attachments, in order; only with the `images` option. */
+  readonly saved: SaveImageAttachment[]
   /** Dispose the ElevenLabs plugin's fiber. */
   unload(): Promise<void>
   cleanup(): Promise<void>
@@ -66,14 +70,21 @@ async function fakeAgent(ctx: Context, id: string): Promise<Agent> {
   return agent
 }
 
+/** What a composition provides beside the plugin. */
+export interface ComposeOptions {
+  /** Provide the approval prompt. Default: true. */
+  readonly approval?: boolean
+  /** Provide attachments and a model that takes images, so the Agent sees a set's picture. Default: false. */
+  readonly images?: boolean
+}
+
 /**
  * Compose the services, a fake API, a signed-in account whose token goes only to the fake's origin, and the plugin.
  * @param config - plugin configuration beside the fake's origin.
+ * @param options - the services provided beside the plugin.
  * @returns the composition; call cleanup in teardown.
  */
-export async function compose(
-  config: Partial<ElevenLabs.Config> = {}, options: { readonly approval?: boolean } = {},
-): Promise<Composition> {
+export async function compose(config: Partial<ElevenLabs.Config> = {}, options: ComposeOptions = {}): Promise<Composition> {
   const api = await startFakeAudioApi()
   const work = await mkdtemp(join(tmpdir(), 'dsh-elevenlabs-work-'))
   const ctx = new Context()
@@ -107,11 +118,28 @@ export async function compose(
       },
     } as never)
   }
+  const saved: SaveImageAttachment[] = []
+  if (options.images === true) {
+    ctx.provide('attachments', {
+      async saveImages(inputs: readonly SaveImageAttachment[]): Promise<ImageAttachmentRef[]> {
+        saved.push(...inputs)
+        return inputs.map((input, index) => ({
+          attachmentId: AttachmentId(`a${String(saved.length - inputs.length + index + 1)}`), mediaType: input.mediaType, bytes: input.data.byteLength, width: 1, height: 1,
+          ...input.name === undefined ? {} : { name: input.name },
+        }))
+      },
+    } as never)
+    ctx.provide('llm', {
+      async resolveModelInfo(_provider: string, model: string) {
+        return { id: model, inputModalities: ['text', 'image'] }
+      },
+    } as never)
+  }
   const fiber = ctx.plugin(ElevenLabs, ElevenLabs.Config({ apiOrigin: api.origin, ...config }))
   await fiber
   const agent = await fakeAgent(ctx, 'owner')
   return {
-    ctx, api, account, approval, work, agent,
+    ctx, api, account, approval, work, agent, saved,
     unload: () => fiber.dispose(),
     async cleanup() {
       await ctx.fiber.dispose()
@@ -128,11 +156,14 @@ let calls = 0
  * @param composition - composition.
  * @param name - tool name.
  * @param args - arguments.
+ * @param signal - the call's cancellation.
  * @returns the settled result.
  */
-export function callTool(composition: Composition, name: string, args: Record<string, unknown> = {}): Promise<ToolExecutionResult> {
+export function callTool(
+  composition: Composition, name: string, args: Record<string, unknown> = {}, signal = new AbortController().signal,
+): Promise<ToolExecutionResult> {
   calls += 1
-  return executeToolFixture(composition.ctx, { signal: new AbortController().signal, callId: ToolCallId(`elevenlabs-${calls}`), name, arguments: args, agent: composition.agent })
+  return executeToolFixture(composition.ctx, { signal, callId: ToolCallId(`elevenlabs-${calls}`), name, arguments: args, agent: composition.agent })
 }
 
 /**

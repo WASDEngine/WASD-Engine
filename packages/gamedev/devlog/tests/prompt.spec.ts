@@ -1,6 +1,7 @@
 /**
- * What the agents read about the devlog, pinned verbatim: the Session's `devlog` section, with the `godot_record` video
- * of each change that shows on screen while the Session has that tool, and the MCP provider's description and guide;
+ * What the agents read about the devlog, pinned verbatim: the Session's `devlog` section, with one entry for a new game
+ * once it plays and one `godot_record` video of ordinary play for each entry, taken once, while the Session has that
+ * tool, and the MCP provider's description and guide;
  * and, in a composed Host, the section while the agent has `devlog_add`, the tool writing the devlog of the
  * Session's working directory, and everything withdrawn when the plugin unloads.
  */
@@ -42,7 +43,8 @@ const WHAT = 'Keep the game\'s devlog, from which the user makes devlogs later: 
   + 'puts each entry under the date it was added and files its videos and images beside it.'
 const WHEN = 'After each substantive change to the game, once it works, add an entry with devlog_add: a new or changed mechanic, control, '
   + 'level, character, enemy, item, menu, HUD, art, animation, lighting, effect, sound, or music; a fix that players would notice; a '
-  + 'performance gain; or a release. The parts of one feature make one entry, and separate features one entry each.'
+  + 'performance gain; or a release. The parts of one feature make one entry, and separate features one entry each. A new game is one '
+  + 'change: add one entry for it when the whole game first plays from start to end, and none while you build it.'
 const SKIP = 'Leave out what a devlog would not tell: small tweaks, refactors, setup, fixes of problems you caused earlier in the same task, '
   + 'and attempts you undid. When another agent gave you your task, leave the devlog to that agent.'
 const SHORT = 'Keep each entry short: a title of a few words that names the change, and two to six lines of details on what changed and why, '
@@ -55,14 +57,15 @@ const OFF = 'Skip the devlog when the user or the project\'s instructions say no
  * @returns the instruction.
  */
 function record(paths: string): string {
-  return 'Show each change that can be seen on screen or in play: once the game runs it, record 5 to 15 seconds with godot_record at '
-    + 'max_width 1280, with events that show the change in action, such as the new jump or the boss\'s attack, and pass the video\'s '
-    + `${paths} in media. When recording fails, pass a screenshot that godot_screenshot saved with save set to true instead. Recordings `
-    + 'have no sound, so name the sound and music files in details.'
+  return 'Show each change that can be seen on screen or in play: once the game runs it, record 5 to 15 seconds of ordinary play with '
+    + 'godot_record at max_width 1280, one recording for each entry, with events or code that show the change in action, such as the new '
+    + `jump or the boss's attack, and pass the video's ${paths} in media. Take each recording once, and add no script, scene, or cheat to `
+    + 'the game for it: godot_record takes the code that plays the game while it records. When recording fails, pass a screenshot that a '
+    + 'Godot tool saved with save instead. Recordings have no sound, so name the sound and music files in details.'
 }
 
 describe('the devlog in the agents\' instructions', () => {
-  it('asks the Session\'s agent for a short entry for each substantive change, with a godot_record video while it has the tool', () => {
+  it('asks the Session\'s agent for a short entry for each substantive change and one for a new game once it plays, with one godot_record video for each entry while it has the tool', () => {
     const steps = (show: string): string => [
       `${WHEN} Add it before you end your turn; when you keep a todo list, make the devlog its last item.`, SKIP, SHORT, show, OFF,
     ].map(step => `- ${step}`).join('\n')

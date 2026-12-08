@@ -1,6 +1,7 @@
 /**
- * Transcript cards of the Godot tools: `godot_screenshot`, and `godot_input`
- * and `godot_wait`, which show their screenshot when the result carries one.
+ * Transcript cards of the Godot tools: `godot_screenshot`, and `godot_play`,
+ * `godot_input`, and `godot_wait`, which show their screenshot or sheet of
+ * shots when the result carries one.
  * A card owns every call of its tool, so running, failed, interrupted, and
  * image-free results render as a row whose body shows the result text.
  */
@@ -15,7 +16,7 @@ import type { GodotUiKey, NS } from './locales.ts'
 import css from './cards.module.css'
 
 /** Tool names whose calls render as Godot cards. */
-export const GODOT_CARD_TOOLS = ['godot_screenshot', 'godot_input', 'godot_wait'] as const
+export const GODOT_CARD_TOOLS = ['godot_screenshot', 'godot_play', 'godot_input', 'godot_wait'] as const
 
 /** Props a Godot tool card reads: the tool view's owner share and the copy. */
 export type GodotToolCardProps = ToolCallOwnerProps & PropsLocale<typeof NS>
@@ -80,6 +81,7 @@ function positive(value: number): boolean {
 function titleKey(toolName: string): GodotUiKey {
   switch (toolName) {
     case 'godot_screenshot': return 'card.screenshot'
+    case 'godot_play': return 'card.play'
     case 'godot_input': return 'card.input'
     default: return 'card.wait'
   }

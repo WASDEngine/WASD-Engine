@@ -5,7 +5,9 @@
  * agents may use under its category with a few words on its use, and the agent installs one when it decides that the
  * game needs it, without asking the user. Installing one unpacks it into the game project (Godot) or the shared Blender
  * add-on store, records it in the project's `.wasdengine/addons.json`, and makes its usage guide a skill of the
- * Sessions in that project; projects without it never list the guide. The `gameAddons` Remote serves the Session
+ * Sessions in that project; projects without it never list the guide. The tool also lists what a Godot add-on's scripts
+ * declare, read from the source when it is asked for, and one call installs several add-ons or shows their guides or
+ * lists, within the `batchChars` limit. The `gameAddons` Remote serves the Session
  * header's Add-ons dialog and the add-ons' pages on each part of a game, which name each add-on with its icon; the
  * dialog's switches write the `allowed` setting: an add-on that the user turned off there leaves
  * the prompt section, the searches, and the guides, and agents can no longer install it or enable it in Blender. Agents
@@ -64,10 +66,20 @@ export interface Config {
   downloadTimeoutMs: number
   /**
    * Most Unicode code points of a `game_addons` result that stays whole: a guide brings the `references/` files it
-   * links, and a search with filters alone describes its matches in full, only within it. Keep it at the
-   * `thresholdChars` of the profile's tool-result pruner, which trims a longer result once a Session's context fills.
+   * links, a search with filters alone describes its matches in full, and an add-on's list of what its scripts declare
+   * shows every declaration, only within it. Keep it at the `thresholdChars` of the profile's tool-result pruner, which
+   * trims a longer result once a Session's context fills. At least 1,024, so that a declaration list has room for
+   * declarations beside its heading and closing lines, and a result of several add-ons for the sentence that names the
+   * ones that did not fit.
    */
   resultChars: number
+  /**
+   * Most Unicode code points of a `game_addons` result that joins the guides or the lists of several add-ons, each
+   * within `resultChars`; the add-ons that did not fit are named for the next call. At least `resultChars`. Keep it
+   * below what the connected agents' harnesses save to a file instead of showing, such as Claude Code's 50,000
+   * characters.
+   */
+  batchChars: number
   /**
    * Whether agents may use each catalog add-on, by id; an add-on without an entry is on. The Add-ons dialog's switches
    * write it while the app runs, and a change applies to the next model step and tool call.
@@ -102,7 +114,8 @@ export default class GameAddons extends TypertRemoteService {
     blenderStore: z.string().required(),
     guides: z.array(z.string().min(1)).default([]),
     downloadTimeoutMs: z.natural().min(1).max(2_147_483_647).default(600_000),
-    resultChars: z.natural().min(1).default(8192),
+    resultChars: z.natural().min(1024).default(8192),
+    batchChars: z.natural().min(1).default(40_000),
     allowed: z.dict(z.boolean()).default({}).volatile(),
   })
 
@@ -115,12 +128,15 @@ export default class GameAddons extends TypertRemoteService {
   /**
    * @param ctx - plugin context; the tool, provider, and Remote live as long as it.
    * @param config - validated configuration.
-   * @throws Error when a folder is not absolute.
+   * @throws Error when a folder is not absolute, and when `batchChars` is below `resultChars`.
    */
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'gameAddons', { namespace: 'gameAddons' })
     for (const key of ['catalogDir', 'dataRoot', 'blenderStore'] as const) {
       if (!isAbsolute(config[key])) throw new Error(`Game add-ons plugin: ${key} must be an absolute path, got ${JSON.stringify(config[key])}.`)
+    }
+    if (config.batchChars < config.resultChars) {
+      throw new Error(`Game add-ons plugin: batchChars (${String(config.batchChars)}) must be at least resultChars (${String(config.resultChars)}), since a result that joins several add-ons holds one whole result each.`)
     }
     this.entryId = ctx.fiber.entry?.options.id
     ctx.effect(() => () => { this.lifetime.abort(new Error('The game add-ons plugin stopped.')) }, 'game-addons: lifetime')
@@ -155,6 +171,7 @@ export default class GameAddons extends TypertRemoteService {
       manager: this.manager,
       guides,
       resultChars: this.config.resultChars,
+      batchChars: this.config.batchChars,
       project: async (requested, exec) => (await resolveGodotProject(await this.base(requested, exec), requested, exec.signal)).dir,
     }
     ctx.tools.register(gameAddonToolDefinition(host, SESSION_WORDING))
@@ -188,6 +205,7 @@ export default class GameAddons extends TypertRemoteService {
         manager: this.manager,
         guides,
         resultChars: this.config.resultChars,
+        batchChars: this.config.batchChars,
         project: async (requested, exec) => {
           if (requested === undefined || !isAbsolute(requested)) throw new ToolArgsError(['pass project as the absolute folder that holds project.godot.'])
           return (await resolveGodotProject(requested, requested, exec.signal)).dir

@@ -55,6 +55,52 @@ export type SetFailure =
   /** The set stops, as for a 401, 402, or 403. */
   | { readonly kind: 'stop' }
 
+/** How long {@link gatewayStatusFailure} has an item wait before it is tried again. */
+export interface GatewayPauses {
+  /** Milliseconds before an item that met a 502 or 504 is tried once more. */
+  readonly retryMs: number
+  /** Milliseconds before an item that met a 503 is tried once more. */
+  readonly unavailableMs: number
+}
+
+/**
+ * What a WASD Engine gateway status means for the item and the set. A busy gateway (429) waits its retry-after; a 502 or
+ * 504 is tried once more; a 503 once more, and then the set stops. A refused sign-in (401, 403) and the usage limit (402)
+ * stop the set. Any other status, and none, fails the item alone.
+ * @param status - the answer's HTTP status, or undefined when the request got none.
+ * @param retryAfterSeconds - the seconds of the answer's `retry-after` header, as {@link retryAfterSeconds} reads it.
+ * @param pauses - how long to wait before an item is tried again.
+ * @returns what the runner does.
+ */
+export function gatewayStatusFailure(status: number | undefined, retryAfterSeconds: number | undefined, pauses: GatewayPauses): SetFailure {
+  switch (status) {
+    case 429:
+      return { kind: 'busy', retryAfterSeconds }
+    case 503:
+      return { kind: 'retry_then_stop', afterMs: pauses.unavailableMs }
+    case 502:
+    case 504:
+      return { kind: 'retry', afterMs: pauses.retryMs, times: 1 }
+    case 401:
+    case 402:
+    case 403:
+      return { kind: 'stop' }
+    default:
+      return { kind: 'fail' }
+  }
+}
+
+/**
+ * The seconds of an answer's `retry-after` header in its delay-seconds form.
+ * @param response - the answer.
+ * @returns the seconds, or undefined when the header is missing or names a date.
+ */
+export function retryAfterSeconds(response: Response): number | undefined {
+  const header = response.headers.get('retry-after')
+  const seconds = header === null || header.trim() === '' ? Number.NaN : Number(header)
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined
+}
+
 /** How {@link runSet} runs a set. */
 export interface RunSetOptions<I> {
   /** The plugin's limiter, from {@link createLimiter}. */
@@ -63,7 +109,10 @@ export interface RunSetOptions<I> {
   readonly classify: (error: unknown, item: I) => SetFailure
   /** Most times one item is tried again after busy answers. */
   readonly busyRetries: number
-  /** Most milliseconds one call waits on busy answers, the waits added up. */
+  /**
+   * Most milliseconds of busy waiting a call: the time during which at least one of its items waits on a busy answer,
+   * so that waits at the same time count once.
+   */
   readonly busyWaitMs: number
   /** No item starts at or after this time, a value of the `now` clock. */
   readonly deadline: number
@@ -79,7 +128,10 @@ export interface RunSetOptions<I> {
 export interface SetRun<T> {
   /** One outcome per item, in item order. */
   readonly outcomes: readonly SetOutcome<T>[]
-  /** Busy waits of this call: how many, and their seconds added up. */
+  /**
+   * Busy waits of this call: how many busy answers it waited on, and the seconds that passed while at least one of its
+   * items waited on one. Waits at the same time count once, and a wait that the end of the set cut counts until then.
+   */
   readonly waits: { readonly count: number; readonly seconds: number }
 }
 
@@ -142,9 +194,10 @@ export function createLimiter(max: number): SetLimiter {
  * shares it, and `make` never runs twice at once for one item. Each failed attempt goes through `classify`:
  * - `busy` lowers this call's number at once by 1 (never under 1; it rises by 1 again after 3 successes in a row), waits
  *   its retry-after (2 s when absent, at most 30 s), and tries the same item again ahead of the items still waiting, up
- *   to `busyRetries` times an item and `busyWaitMs` of waiting a call, the waits of all items added up; past either, the
- *   requests in flight finish and keep their outcomes, and the item and the items not started are `not_started` with
- *   reason `busy`.
+ *   to `busyRetries` times an item and `busyWaitMs` of busy waiting a call, the time during which at least one of its
+ *   items waits on a busy answer. A busy answer past the item's `busyRetries`, or whose wait would take the call's busy
+ *   waiting past `busyWaitMs` (the waits already running counted to their ends), ends the set instead: the requests in
+ *   flight finish and keep their outcomes, and the item and the items not started are `not_started` with reason `busy`.
  * - `retry` and `retry_then_stop` try the item again after their pause; `fail` fails the item and the set goes on.
  * - `stop`, and a second `retry_then_stop` of one item, mark the item `stopped`; the requests in flight finish and keep
  *   their outcomes, and the items not started are `not_started` with reason `stopped`.
@@ -191,6 +244,74 @@ interface Waiting {
   readonly answer: (ended: NotStartedReason | undefined) => void
 }
 
+/** A wait before an item is tried again: after a busy answer, or the pause of a retry answer. */
+interface Pause {
+  readonly ms: number
+  readonly busy: boolean
+}
+
+/**
+ * The busy waits of one call: how many began, and the time during which at least one of them ran, so that waits at the
+ * same time count once.
+ */
+class BusyWaits {
+  /** Busy waits begun. */
+  count = 0
+  /** Milliseconds of the spans of waiting that have ended. */
+  #ended = 0
+  /** Waits running now. */
+  #running = 0
+  /** When the span of the waits running now began. */
+  #since = 0
+  /** When the last of the waits running now is to end. */
+  #until = 0
+
+  /**
+   * The busy waiting so far.
+   * @param now - the clock now.
+   * @returns the milliseconds during which at least one wait ran.
+   */
+  waited(now: number): number {
+    return this.#ended + (this.#running > 0 ? now - this.#since : 0)
+  }
+
+  /**
+   * The busy waiting once a wait that begins now has ended, if no other begins: the waiting so far, and the time until
+   * the last of the waits running now, or this one, ends.
+   * @param now - the clock now.
+   * @param ms - the wait.
+   * @returns the milliseconds.
+   */
+  after(now: number, ms: number): number {
+    const until = this.#running > 0 ? Math.max(this.#until, now + ms) : now + ms
+    return this.waited(now) + until - now
+  }
+
+  /**
+   * Count a wait that begins now.
+   * @param now - the clock now.
+   * @param ms - the wait.
+   */
+  begin(now: number, ms: number): void {
+    if (this.#running === 0) {
+      this.#since = now
+      this.#until = now
+    }
+    this.#until = Math.max(this.#until, now + ms)
+    this.#running++
+    this.count++
+  }
+
+  /**
+   * Count the end of a wait, after its full time or cut short.
+   * @param now - the clock now.
+   */
+  end(now: number): void {
+    this.#running--
+    if (this.#running === 0) this.#ended += now - this.#since
+  }
+}
+
 /** One run of {@link runSet}: the call's own number at once, its line, its busy waits, and how it ended. */
 class SetRunner<I, T> {
   readonly #items: readonly I[]
@@ -211,8 +332,7 @@ class SetRunner<I, T> {
   readonly #line: Waiting[] = []
   #ended: NotStartedReason | undefined
   #failure: { readonly error: unknown } | undefined
-  #waitCount = 0
-  #waitMs = 0
+  readonly #waits = new BusyWaits()
 
   /**
    * @param items - the items.
@@ -260,7 +380,7 @@ class SetRunner<I, T> {
       await deadline
     }
     if (this.#failure !== undefined) throw this.#failure.error
-    return { outcomes, waits: { count: this.#waitCount, seconds: this.#waitMs / 1000 } }
+    return { outcomes, waits: { count: this.#waits.count, seconds: this.#waits.waited(this.#now()) / 1000 } }
   }
 
   /**
@@ -274,13 +394,13 @@ class SetRunner<I, T> {
     for (;;) {
       const ended = await this.#enter(index)
       if (ended !== undefined) return { status: 'not_started', reason: ended }
-      let next: SetOutcome<T> | number
+      let next: SetOutcome<T> | Pause
       try {
         next = await this.#step(item, index, tries)
       } finally {
         this.#leave()
       }
-      if (typeof next !== 'number') return next
+      if ('status' in next) return next
       const cut = await this.#pause(next)
       if (cut !== undefined) return { status: 'not_started', reason: cut }
     }
@@ -292,9 +412,9 @@ class SetRunner<I, T> {
    * @param item - the item.
    * @param index - its place in the set.
    * @param tries - how often the item was tried again so far; this step counts its own.
-   * @returns the item's outcome, or the milliseconds to wait before it is tried again.
+   * @returns the item's outcome, or the wait before it is tried again.
    */
-  async #step(item: I, index: number, tries: Tries): Promise<SetOutcome<T> | number> {
+  async #step(item: I, index: number, tries: Tries): Promise<SetOutcome<T> | Pause> {
     const attempt = await this.#attempt(item, index)
     if (attempt.kind === 'made') {
       this.#succeeded()
@@ -317,37 +437,39 @@ class SetRunner<I, T> {
           return { status: 'stopped', reason }
         }
         tries.lastTry = true
-        return failure.afterMs
+        return { ms: failure.afterMs, busy: false }
       case 'retry':
         if (tries.again >= failure.times) return { status: 'failed', reason }
         tries.again++
-        return failure.afterMs
+        return { ms: failure.afterMs, busy: false }
       case 'busy':
         return this.#busy(failure.retryAfterSeconds, tries)
     }
   }
 
   /**
-   * Read a busy answer: narrow the call by one and wait, or end the set once the item or the call has waited enough.
+   * Read a busy answer: narrow the call by one and begin its wait, or end the set once the item has been tried enough or
+   * the wait would take the call's busy waiting past its limit.
    * @param retryAfterSeconds - the wait the answer named, if any.
    * @param tries - how often the item was tried again so far; counts this answer.
-   * @returns the milliseconds to wait, or the item's outcome when the set ends instead.
+   * @returns the wait, or the item's outcome when the set ends instead.
    */
-  #busy(retryAfterSeconds: number | undefined, tries: Tries): SetOutcome<T> | number {
+  #busy(retryAfterSeconds: number | undefined, tries: Tries): SetOutcome<T> | Pause {
     if (this.#ended !== undefined) return { status: 'not_started', reason: this.#ended }
     tries.busy++
     const seconds = retryAfterSeconds !== undefined && Number.isFinite(retryAfterSeconds)
       ? Math.min(MAX_BUSY_SECONDS, Math.max(0, retryAfterSeconds))
       : BUSY_SECONDS
-    const pause = seconds * 1000
-    if (tries.busy > this.#options.busyRetries || this.#waitMs + pause > this.#options.busyWaitMs) {
+    const ms = seconds * 1000
+    const now = this.#now()
+    if (tries.busy > this.#options.busyRetries || this.#waits.after(now, ms) > this.#options.busyWaitMs) {
       this.#end('busy')
       return { status: 'not_started', reason: 'busy' }
     }
     this.#width = Math.max(1, this.#width - 1)
-    this.#waitCount++
-    this.#waitMs += pause
-    return pause
+    // Counted from the answer rather than from the sleep, so that another item's busy answer in between sees this wait.
+    this.#waits.begin(now, ms)
+    return { ms, busy: true }
   }
 
   /**
@@ -414,17 +536,17 @@ class SetRunner<I, T> {
   }
 
   /**
-   * Wait before an item is tried again, giving up once the set ends.
-   * @param ms - the pause.
-   * @returns undefined after the pause, or why the set ended.
+   * Wait before an item is tried again, giving up once the set ends; a busy wait counts until it ends.
+   * @param pause - the wait.
+   * @returns undefined after the wait, or why the set ended.
    */
-  async #pause(ms: number): Promise<NotStartedReason | undefined> {
-    if (this.#ended === undefined) {
-      try {
-        await this.#sleep(ms, this.#quit.signal)
-      } catch (error) {
-        if (!this.#quit.signal.aborted) throw error
-      }
+  async #pause(pause: Pause): Promise<NotStartedReason | undefined> {
+    try {
+      if (this.#ended === undefined) await this.#sleep(pause.ms, this.#quit.signal)
+    } catch (error) {
+      if (!this.#quit.signal.aborted) throw error
+    } finally {
+      if (pause.busy) this.#waits.end(this.#now())
     }
     return this.#ended
   }

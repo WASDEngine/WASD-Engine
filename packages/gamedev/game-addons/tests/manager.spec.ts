@@ -1,13 +1,14 @@
 /**
- * Installing, reinstalling, and removing add-ons in a game project, the backups of what removals and replacements take
- * out, installations and removals that run at once or beside other writers of `project.godot`, the project settings that
- * updates, reinstallations, and removals take out, put back, or keep, changes that stay inside the project, the Blender
- * add-on store, and add-ons that the user turned off.
+ * Installing, reinstalling, and removing add-ons in a game project, several add-ons in one call with one import, the
+ * backups of what removals and replacements take out, installations and removals that run at once or beside other
+ * writers of `project.godot`, the project settings that updates, reinstallations, and removals take out, put back, or
+ * keep, changes that stay inside the project, the Blender add-on store, and add-ons that the user turned off.
  */
 import { appendFile, lstat, mkdir, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join, posix, win32 } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { loadCatalog } from '../src/catalog.ts'
+import { GameAddonError } from '../src/errors.ts'
 import { addonView, BACKUPS_DIR, GameAddonManager, STORE_INDEX, STORE_MARKER, STORE_SETUP_DIR, type ImportReport } from '../src/manager.ts'
 import { NOTICES_FILE } from '../src/notices.ts'
 import { GameAddonPathError, isProjectPath, within } from '../src/paths.ts'
@@ -374,6 +375,79 @@ describe('GameAddonManager beside other writers', () => {
     expect((await readRecord(project)).map(addon => addon.id)).toEqual(installed)
     expect(new ProjectFile(await readFile(join(project, 'project.godot'), 'utf8')).editorPlugins()).toHaveLength(1)
     expect(await readdir(join(project, 'addons'))).toHaveLength(1)
+  })
+})
+
+describe('GameAddonManager.installAll', () => {
+  it('installs each add-on as install does and imports the project once after the last, with a second pass when one needs it', async () => {
+    const { manager, project, imports, downloads } = await setup(undefined, entriesWithoutConflicts())
+    const result = await manager.installAll(project, ['other-camera', 'test-rig', 'other-camera'], {}, signal)
+    expect(result.outcomes.map(outcome => [outcome.id, outcome.state])).toEqual([['other-camera', 'installed'], ['test-rig', 'installed']])
+    expect(result.outcomes[0]?.state === 'installed' ? result.outcomes[0].notes : []).toEqual(['Its license requires this credit in the game: Other Camera by Other'])
+    expect([result.imported, result.importIssues, result.notes]).toEqual([true, [], []])
+    expect(imports).toEqual([project])
+    // The camera's entry asks for a second pass, which the one import makes for both.
+    await manager.installAll(project, ['test-camera', 'other-camera'], {}, signal)
+    expect(imports).toEqual([project, project, project])
+    expect(downloads.requests).toEqual([URLS.otherCamera, URLS.camera])
+    expect((await readRecord(project)).map(addon => addon.id)).toEqual(['other-camera', 'test-camera', 'test-rig'])
+  })
+
+  it('goes on after an add-on fails, and fails only when every one failed: with each reason, or with the one add-on\'s own error', async () => {
+    const { manager, project, imports } = await setup()
+    const result = await manager.installAll(project, ['nope', 'other-camera'], {}, signal)
+    expect(result.outcomes.map(outcome => outcome.state === 'failed' ? `${outcome.id}: ${outcome.error.message}` : outcome.id)).toEqual([
+      'nope: No catalog add-on has the id "nope"; search the catalog for its id.',
+      'other-camera',
+    ])
+    expect(imports).toEqual([project])
+    const both = await failure(manager.installAll(project, ['test-camera', 'nope'], {}, signal))
+    expect(both).toBeInstanceOf(GameAddonError)
+    expect((both as GameAddonError).code).toBe('GAME_ADDON_BATCH_FAILED')
+    expect(both.message.split('\n')).toEqual([
+      'None of the 2 add-ons was installed:',
+      expect.stringMatching(/^- test-camera: .* does the same job as Test Camera; keep it, or remove it first\.$/u),
+      '- nope: No catalog add-on has the id "nope"; search the catalog for its id.',
+    ])
+    expect((both.cause as AggregateError).errors).toHaveLength(2)
+    expect((await failure(manager.installAll(project, ['nope'], {}, signal))).message).toBe('No catalog add-on has the id "nope"; search the catalog for its id.')
+    expect(imports).toEqual([project])
+  })
+
+  it('installs no add-on that has not started once the call is stopped, and leaves the import to godot_run', async () => {
+    const stop = new AbortController()
+    const { manager, project, imports } = await setup(undefined, entriesWithoutConflicts(), {}, async (url, fetchSignal, serve) => {
+      // The user stops the call while the camera's archive downloads.
+      if (url === URLS.camera) stop.abort(new Error('The user stopped the call.'))
+      return await serve(url, fetchSignal)
+    })
+    const result = await manager.installAll(project, ['other-camera', 'test-camera', 'test-trees'], {}, stop.signal)
+    expect(result.outcomes.map(outcome => outcome.state === 'failed' ? `${outcome.id}: ${outcome.error.message}` : outcome.id)).toEqual([
+      'other-camera',
+      'test-camera: The user stopped the call.',
+      'test-trees: The user stopped the call.',
+    ])
+    expect([result.imported, result.notes]).toEqual([false, ['The call was stopped before it imported the project; godot_run imports it.']])
+    expect(imports).toEqual([])
+    expect((await readRecord(project)).map(addon => addon.id)).toEqual(['other-camera'])
+    // Stopped before any add-on was installed, the call fails with the stop's reason.
+    await expect(manager.installAll(project, ['test-rig'], {}, stop.signal)).rejects.toThrow('The user stopped the call.')
+  })
+
+  it('gives a stop whose reason is not an error as an error, for the add-on it stopped and for those it skipped', async () => {
+    const stop = new AbortController()
+    const { manager, project, imports } = await setup(undefined, entriesWithoutConflicts(), {}, async (url, fetchSignal, serve) => {
+      if (url === URLS.camera) stop.abort('The user left.')
+      return await serve(url, fetchSignal)
+    })
+    const result = await manager.installAll(project, ['other-camera', 'test-camera', 'test-trees'], {}, stop.signal)
+    expect(result.outcomes.map(outcome => outcome.state === 'failed' ? `${outcome.id}: ${outcome.error.message}` : outcome.id)).toEqual([
+      'other-camera',
+      'test-camera: The user left.',
+      'test-trees: The call was stopped.',
+    ])
+    expect(result.outcomes.every(outcome => outcome.state === 'installed' || outcome.error instanceof Error)).toBe(true)
+    expect(imports).toEqual([])
   })
 })
 

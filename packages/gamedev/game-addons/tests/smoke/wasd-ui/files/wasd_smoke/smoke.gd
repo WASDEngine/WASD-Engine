@@ -21,6 +21,13 @@ extends Node3D
 ## follows a node and goes with it; the hurt flash and the fades show and leave; the crosshair stands in the middle
 ## wherever it is placed, and the radar draws and follows a center that turns only its model and looks through a camera
 ## rig, as a WasdCharacter3D does.
+## Messages beside a HUD, in four looks in the window and on canvases twice its size, of its size at a scale of 1, and
+## of a phone held upright: toasts stand between the top's corners, or under the corner that ends higher where those
+## leave less than a third of the width, a line too long for that room wraps, and the oldest gives way rather than reach
+## what is placed under them, the window's edge, or a banner; a banner stands under the toasts, whether it shows before
+## them or after, with its words inside the window and clear of every place, moves down for toasts that come in and
+## never up for those that leave, and shrinks a title too wide for a phone; a toast moves neither sideways while others
+## come and go nor down while a corner grows.
 ## With its scene: what a scene placed in the HUD is freed when the game loads that scene again, as Retry on a results
 ## screen that nothing listens to does once before anything else, and when the scene leaves the tree, out of its
 ## places at once, with its hints, its feed, and its prompt; what a game's autoload placed and the key hints that it
@@ -50,6 +57,9 @@ extends Node3D
 ## once, as the error that smoke.json allows.
 
 const ID := "wasd-ui"
+## A tip too long for one line between the top's corners, and four toasts that a game shows at once, the third that tip.
+const TIP := "Monsters drop ingredients. Each station cooks them its own way: experiment!"
+const FOUR: Array[String] = ["Room 1 · 3 monsters · Bread Oven", "Room 2 · 3 monsters · Bread Oven", TIP, "Room 4 · 3 monsters · Bread Oven"]
 const Icons := preload("res://addons/wasd_ui/ui_icons.gd")
 const Sounds := preload("res://addons/wasd_ui/ui_sounds.gd")
 ## The typeface of each look's text and of its titles: what the names that the font files give themselves begin with.
@@ -295,7 +305,7 @@ func _run() -> void:
 	await _wait(0.2)
 	plain = await _picture("plain.png")
 	for part: Callable in [_looks, _accent_and_scale, _focus_rings, _icons, _hud_places, _bar, _chips_slots_panel, _messages, _marks, _crosshair_and_radar,
-			_menus_and_pointer, _hidden_first_button, _scene_menus, _scene_hud, _panel_menu, _screens, _dialogs, _gamepad, _sounds, _check]:
+			_menus_and_pointer, _hidden_first_button, _scene_menus, _scene_hud, _panel_menu, _screens, _dialogs, _gamepad, _sounds, _messages_clear, _check]:
 		if not await part.call():
 			return
 	# Quit on a title screen ends the game: the test ends so.
@@ -1661,7 +1671,315 @@ func _sounds() -> bool:
 	return true
 
 
-## 20. Nothing that WasdUi built so far was cut off or lay over another, by the check that runs by itself; mistakes
+## 20. Messages keep clear of the HUD: in the window, on a canvas twice its size, on one of its size at a scale of 1, as
+## a game drawn in pixels has, and on a phone held upright, and in four looks. Toasts stand between the top's corners,
+## or, where those leave less than a third of the width, under the corner that ends higher; a line too long for that
+## room wraps; and the oldest gives way rather than reach what is placed under them, the window's edge, or a banner. A
+## banner stands under the toasts, whether it shows before them or after, with its words inside the window and clear of
+## every place; it moves down for toasts that come in and never up for those that leave, and a title too wide for a
+## phone shrinks and its subtitle wraps. A toast moves neither sideways while others come and go nor down while a corner
+## beside it grows, and the check finds nothing wrong with any of it.
+func _messages_clear() -> bool:
+	var window := get_window()
+	var was := [window.content_scale_mode, window.content_scale_aspect, window.content_scale_size]
+	var wrong := PackedStringArray()
+	var health := ui.bar("HP", Color(0.86, 0.2, 0.22))
+	health.icon = "heart"
+	health.numbers = true
+	var food := ui.bar("Food", Color(0.92, 0.6, 0.18))
+	food.icon = "drumstick"
+	food.numbers = true
+	var parts := {"the HP bar": health, "the Food bar": food, "the ROOM chip": ui.stat("castle", 3, "top_right", "ROOM"),
+		"the SLAIN chip": ui.stat("skull", 6, "top_right", "SLAIN")}
+	await _frames(3)
+	wrong.append_array(await _two_toasts("in the window", parts))
+	wrong.append_array(await _corner_grows(parts))
+	wrong.append_array(await _banner_stays())
+	for look: String in ["clean", "fantasy", "light", "pixel"]:
+		ui.look = look
+		await _frames(3)
+		wrong.append_array(await _messages_beside("in the window in the %s look" % [look], parts))
+	ui.look = "clean"
+	# A game drawn at 640 by 360 and stretched to the window, where WasdUi stays at a scale of 1: the corners leave less
+	# than a third of the width between them.
+	_stretch(Vector2i(640, 360), Window.CONTENT_SCALE_ASPECT_EXPAND, 1.0)
+	await _frames(3)
+	wrong.append_array(await _two_toasts("on a canvas of 640 by 360 at a scale of 1", parts))
+	wrong.append_array(await _messages_beside("on a canvas of 640 by 360 at a scale of 1", parts))
+	# A part in every place, as a game's HUD has them; in the window the middle stays empty, as it has no room for a
+	# banner between a label there and the toasts.
+	var more := _whole_hud()
+	parts.merge(more)
+	var middle := more["the label in the middle"] as Control
+	middle.visible = false
+	_stretch(Vector2i.ZERO)
+	await _wait(0.2)
+	for problem: String in _problems():
+		wrong.append("in the window with every place taken, before any message, the check finds %s" % [problem])
+	wrong.append_array(await _messages_beside("in the window with every place taken", parts, ["alone", "banner", "toasts"]))
+	middle.visible = true
+	_stretch(Vector2i(1280, 720), Window.CONTENT_SCALE_ASPECT_EXPAND, 1.0)
+	await _wait(0.2)
+	for problem: String in _problems():
+		wrong.append("on a canvas of 1280 by 720 with every place taken, before any message, the check finds %s" % [problem])
+	wrong.append_array(await _messages_beside("on a canvas of 1280 by 720 with every place taken", parts, ["alone", "banner", "toasts"]))
+	for name: String in more:
+		if name != "the key hints" and name != "the prompt":
+			(more[name] as Node).queue_free()
+	ui.hints([])
+	ui.prompt()
+	for part: Control in parts.values():
+		if is_instance_valid(part) and not part.is_queued_for_deletion() and not more.values().has(part):
+			part.queue_free()
+	# A phone held upright, at the scale that a game sets there: a chip in each top corner leaves no third of the width
+	# between them, and the banner's title and subtitle are wider than the screen.
+	_stretch(Vector2i(390, 844), Window.CONTENT_SCALE_ASPECT_KEEP, 1.15)
+	var chips := {"the ROOM chip": ui.stat("castle", 3, "top_left", "ROOM"), "the SLAIN chip": ui.stat("skull", 6, "top_right", "SLAIN")}
+	await _wait(0.2)
+	var whole := get_viewport().get_visible_rect()
+	ui.toast("Key found", {"icon": "key", "seconds": 0.8})
+	ui.banner("Boss defeated", "The Skeleton King falls, and a chest appears in his hall.", {"icon": "skull", "seconds": 0.6})
+	await _wait(0.4)
+	var shown := _messages_now()
+	var said := "on a phone's canvas of 390 by 844,"
+	var words := {"the banner's words": shown[1].get("the banner's words")}
+	if shown[0].size() != 1 or words.values()[0] == null:
+		wrong.append("%s %d toasts and the banner's words %s show" % [said, shown[0].size(), words.values()[0]])
+	wrong.append_array(_clashes(said, shown[0], chips, whole))
+	wrong.append_array(_clashes(said, words, chips, whole))
+	wrong.append_array(_clashes(said, words, shown[0], whole))
+	for problem: String in _problems():
+		wrong.append("%s the check finds %s" % [said, problem])
+	# The banner is WasdUi's own, drawn over the game for a moment: the check does not tell the game to move a label of
+	# its own off the banner's words, here one on a layer over WasdUi's.
+	if words.values()[0] != null:
+		var higher := CanvasLayer.new()
+		higher.layer = 101
+		add_child(higher)
+		var over := Label.new()
+		over.text = "Over the banner"
+		over.theme_type_variation = &"HudLabel"
+		over.position = (words.values()[0] as Control).get_global_rect().position
+		higher.add_child(over)
+		await _frames(2)
+		for problem: String in _problems():
+			wrong.append("%s with a label of the game's own over the banner's words, the check finds %s" % [said, problem])
+		higher.free()
+	await _wait(1.0)
+	for chip: Control in chips.values():
+		chip.queue_free()
+	window.content_scale_size = was[2]
+	window.content_scale_aspect = was[1]
+	window.content_scale_mode = was[0]
+	ui.scale_by = 0.0
+	await _frames(3)
+	if not wrong.is_empty():
+		return _fail("messages beside a HUD: %s" % ["; ".join(wrong)])
+	return true
+
+
+## Draws the game on a canvas of `size` stretched to the window and kept to its shape as `aspect` says, with WasdUi at a
+## scale of `scale`, as in a project that stretches its window; Vector2i.ZERO draws it in the window itself again, at
+## the scale that WasdUi works out.
+func _stretch(size: Vector2i, aspect := Window.CONTENT_SCALE_ASPECT_EXPAND, scale := 1.0) -> void:
+	var window := get_window()
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED if size == Vector2i.ZERO else Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	window.content_scale_aspect = aspect
+	window.content_scale_size = size
+	ui.scale_by = 0.0 if size == Vector2i.ZERO else scale
+
+
+## A part in every other place of the HUD, each by its name, as a game's HUD has them: a timer at the top, a label in
+## the middle, a panel on the right, slots at the bottom, key hints at the bottom left, the weapon at the bottom right,
+## and a prompt over the bottom's middle.
+func _whole_hud() -> Dictionary:
+	var made := {"the timer": ui.stat("timer", "02:41", "top")}
+	var middle := Label.new()
+	middle.text = "Hold E to open"
+	ui.place(middle, "center")
+	made["the label in the middle"] = middle
+	var cooking := ui.panel("Cooking", "right")
+	cooking.row("stew", "Boar Stew", "0:12")
+	cooking.row("bread", "Bread", "0:30")
+	made["the Cooking panel"] = cooking
+	made["the slots"] = ui.slots(6, "bottom")
+	var weapon := Label.new()
+	weapon.text = "Cleaver"
+	ui.place(weapon, "bottom_right")
+	made["the weapon"] = weapon
+	ui.hints([["WASD", "Move"], ["LMB", "Attack"], ["E", "Use"], ["Tab", "Bag"]])
+	made["the key hints"] = ui.get(&"_hints")
+	ui.prompt("E", "Cook at the Hearth")
+	made["the prompt"] = ui.get(&"_prompt")
+	return made
+
+
+## Two toasts, the second a tip too long for one line, which wraps: they keep clear of `parts`, of each other, and of
+## the window's edge.
+func _two_toasts(at: String, parts: Dictionary) -> PackedStringArray:
+	var whole := get_viewport().get_visible_rect()
+	ui.toast("Room 3 · 3 monsters · Hearth", {"icon": "castle", "seconds": 0.6})
+	ui.toast(TIP, {"icon": "lightbulb", "seconds": 0.6})
+	await _wait(0.3)
+	var cards: Dictionary = _messages_now()[0]
+	var lines := PackedStringArray()
+	if cards.size() != 2:
+		lines.append("%s two toasts show %d cards" % [at, cards.size()])
+	lines.append_array(_clashes(at, cards, parts, whole))
+	lines.append_array(_clashes(at, cards, cards, whole))
+	await _wait(1.0)
+	return lines
+
+
+## While toasts show, a chip in the top right corner grows by three digits: no toast moves down, nor sideways by more
+## than the corner grew, nor onto it.
+func _corner_grows(parts: Dictionary) -> PackedStringArray:
+	var whole := get_viewport().get_visible_rect()
+	var slain := parts["the SLAIN chip"] as WasdStat
+	var corner := slain.get_parent() as Control
+	ui.toast("Key found", {"icon": "key", "seconds": 1.6})
+	ui.toast(TIP, {"icon": "lightbulb", "seconds": 1.6})
+	await _wait(0.4)
+	var before: Dictionary = _messages_now()[0]
+	var wide := corner.size.x
+	slain.value = 1000
+	await _wait(0.8)
+	var after: Dictionary = _messages_now()[0]
+	var grew := corner.size.x - wide
+	var lines := PackedStringArray()
+	if grew <= 0.0 or before.keys() != after.keys():
+		lines.append("as a corner grew by %d pixels the toasts went from %s to %s" % [grew, before.keys(), after.keys()])
+	for name: String in after:
+		if before.has(name):
+			var from := (before[name] as Control).get_global_rect()
+			var to := (after[name] as Control).get_global_rect()
+			if to.position.y != from.position.y or absf(to.position.x - from.position.x) > grew:
+				lines.append("as a corner grew by %d pixels %s went from %s to %s" % [grew, name, from, to])
+	lines.append_array(_clashes("as a corner grew,", after, parts, whole))
+	slain.value = 6
+	await _wait(1.1)
+	return lines
+
+
+## While a banner shows, toasts come in one at a time and leave again, one of them too long for one line, frame by
+## frame: the banner moves down to stand under them and never up, and the first toast never moves sideways.
+func _banner_stays() -> PackedStringArray:
+	var lines := PackedStringArray()
+	ui.banner("The Cellars", "Room 0 · find food, fight, survive", {"seconds": 2.4})
+	await _wait(0.4)
+	var banners := ui.get(&"_banners") as Node
+	if banners.get_child_count() != 1:
+		return PackedStringArray(["%d banners show" % [banners.get_child_count()]])
+	var words := banners.get_child(0).get_child(1) as Control
+	var first_y := words.get_global_rect().position.y
+	var last_y := first_y
+	var first: Control = null
+	var first_x := 0.0
+	var texts := ["Key found", "Room 1 · 3 monsters", "You found the Silver Key of the Lower Cellars, which opens the door below", "Room 3 · 3 monsters"]
+	for index: int in 5:
+		if index < 4:
+			ui.toast(texts[index], {"icon": "key", "seconds": 0.5 + 0.15 * index})
+		if index == 0:
+			first = (ui.get(&"_toasts") as Node).get_child(-1).get_child(0) as Control
+		var clock := get_tree().create_timer(0.25 if index < 4 else 1.2)
+		while clock.time_left > 0.0:
+			await get_tree().process_frame
+			if not is_instance_valid(words):
+				return PackedStringArray(["the banner left before the toasts"])
+			var y := words.get_global_rect().position.y
+			if y < last_y - 0.5:
+				lines.append("the banner moved up, from %d to %d, while toasts came and went" % [last_y, y])
+			last_y = y
+			if is_instance_valid(first) and first.is_inside_tree():
+				var x := first.get_global_rect().position.x
+				if first_x == 0.0:
+					first_x = x
+				elif absf(x - first_x) > 0.5:
+					lines.append("the first toast moved sideways, from %d to %d" % [first_x, x])
+					first_x = x
+	if last_y <= first_y:
+		lines.append("the banner stood at %d under four toasts as over none" % [last_y])
+	await _wait(0.9)
+	return lines
+
+
+## Four toasts, the third a tip too long for one line, and a banner, in each of `orders`: first the banner and then
+## the toasts, the other way round, or the toasts alone. What shows keeps clear of `parts`, of one another, and of the
+## window's edge, the toasts that show are the newest, and the check finds nothing wrong.
+func _messages_beside(at: String, parts: Dictionary, orders: Array[String] = ["banner", "toasts"]) -> PackedStringArray:
+	var whole := get_viewport().get_visible_rect()
+	var lines := PackedStringArray()
+	for first: String in orders:
+		if first == "alone":
+			_four_toasts(0.6)
+		elif first == "banner":
+			ui.banner("The Cellars", "Room 0 · find food, fight, survive", {"seconds": 0.7})
+			await _wait(0.3)
+			_four_toasts(0.4)
+		else:
+			_four_toasts(0.6)
+			await _wait(0.2)
+			ui.banner("Lair cleared!", "Max HP +15. A chest appears.", {"seconds": 0.4})
+		await _wait(0.4)
+		var said := "%s with the toasts alone," % [at] if first == "alone" else "%s with the %s first," % [at, first]
+		var shown := _messages_now()
+		var names: Array = shown[0].keys()
+		var newest := []
+		for text: String in FOUR.slice(FOUR.size() - names.size()):
+			newest.append("the toast \"%s\"" % [text])
+		if names.is_empty() or names != newest:
+			lines.append("%s the toasts that show are %s" % [said, names])
+		var words := {"the banner's words": shown[1].get("the banner's words")}
+		if (words.values()[0] == null) != (first == "alone"):
+			lines.append("%s the banner's words are %s" % [said, words.values()[0]])
+		lines.append_array(_clashes(said, shown[0], parts, whole))
+		lines.append_array(_clashes(said, shown[0], shown[0], whole))
+		lines.append_array(_clashes(said, words, shown[0], whole))
+		lines.append_array(_clashes(said, words, parts, whole))
+		for problem: String in _problems():
+			lines.append("%s the check finds %s" % [said, problem])
+		await _wait(0.8)
+	return lines
+
+
+## Four toasts at once, as a game shows them while the player runs through rooms.
+func _four_toasts(seconds: float) -> void:
+	for text: String in FOUR:
+		ui.toast(text, {"icon": "castle", "seconds": seconds})
+
+
+## What the messages show now, each by its name: the toasts' cards, by their words, and the banner's band and its words.
+func _messages_now() -> Array[Dictionary]:
+	var cards := {}
+	for holder: Node in (ui.get(&"_toasts") as Node).get_children():
+		var card := holder.get_child(0) as Control
+		var words: Array[Node] = card.find_children("*", "Label", true, false)
+		cards["the toast \"%s\"" % [(words[0] as Label).text if not words.is_empty() else ""]] = card
+	var banner := {}
+	for holder: Node in (ui.get(&"_banners") as Node).get_children():
+		for part: Node in holder.get_children():
+			banner["the banner's band" if part is TextureRect else "the banner's words"] = part
+	return [cards, banner]
+
+
+## Where each part of `parts` lies over another of `others` that shows or out of the window `whole`, each as words that
+## say where.
+func _clashes(at: String, parts: Dictionary, others: Dictionary, whole: Rect2) -> PackedStringArray:
+	var lines := PackedStringArray()
+	for name: String in parts:
+		if parts[name] == null:
+			continue
+		var rect := (parts[name] as Control).get_global_rect()
+		if not whole.encloses(rect):
+			lines.append("%s %s, %s, is not inside the window" % [at, name, rect])
+		for other: String in others:
+			var part := others[other] as Control
+			if part != parts[name] and part.is_visible_in_tree() and rect.intersects(part.get_global_rect()):
+				lines.append("%s %s, %s, lies over %s, %s" % [at, name, rect, other, part.get_global_rect()])
+	return lines
+
+
+## 21. Nothing that WasdUi built so far was cut off or lay over another, by the check that runs by itself; mistakes
 ## made on purpose are found by `audit()` and reported once by that check.
 func _check() -> bool:
 	var told: Dictionary = ui.get(&"_told")

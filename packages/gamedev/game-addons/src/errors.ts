@@ -24,6 +24,8 @@
  * - `GAME_ADDON_CATALOG_INVALID`: the catalog, a guide, or an entry that no longer fits its archive cannot be used.
  * - `GAME_ADDON_UNDO_INCOMPLETE`: a change failed and could not be undone completely; the message names what stays in
  *   the project, and `cause` holds the failure.
+ * - `GAME_ADDON_BATCH_FAILED`: every one of the add-ons that one call named failed; the message gives each one's
+ *   reason, and `cause` holds their errors as an `AggregateError`.
  * @module @deepseek-ai/dsh-game-addons/src/errors
  */
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -44,6 +46,7 @@ export const GAME_ADDON_ERROR_CODES = [
   'GAME_ADDON_ARCHIVE_CORRUPT',
   'GAME_ADDON_CATALOG_INVALID',
   'GAME_ADDON_UNDO_INCOMPLETE',
+  'GAME_ADDON_BATCH_FAILED',
 ] as const
 
 /** One code of {@link GAME_ADDON_ERROR_CODES}. */
@@ -63,4 +66,26 @@ export class GameAddonError extends HarnessError {
     this.name = 'GameAddonError'
     this.code = code
   }
+}
+
+/** One add-on of a call that named several, with the error that stopped what the call did to it. */
+export interface GameAddonFailure {
+  /** The catalog id that the call named. */
+  readonly id: string
+  /** Why the call could not do its work for that add-on. */
+  readonly error: Error
+}
+
+/**
+ * The failure of a call that named add-ons when every one of them failed: the add-on's own error when it named one, else
+ * a `GAME_ADDON_BATCH_FAILED` error that gives each one's reason.
+ * @param summary - the sentence before the reasons, such as `None of the 3 add-ons was installed`.
+ * @param failed - each add-on that the call named, in its order; at least one.
+ * @returns the error to throw.
+ */
+export function batchFailure(summary: string, failed: readonly GameAddonFailure[]): Error {
+  const [first] = failed
+  if (failed.length === 1 && first !== undefined) return first.error
+  const reasons = failed.map(item => `- ${item.id}: ${item.error.message}`).join('\n')
+  return new GameAddonError(`${summary}:\n${reasons}`, 'GAME_ADDON_BATCH_FAILED', { cause: new AggregateError(failed.map(item => item.error)) })
 }

@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/gamedev.md
 /game-tools:
-  en: fcea0e45fbd3cc8b
-  zh: 6f95d90312e9fbc4
+  en: 203e0e4eee59c8b4
+  zh: c7f4fd5c09b998e8
 /game-tools/composition:
-  en: 5532f230d76a7478
-  zh: 73d72c27a8210a95
+  en: 344f8ad380caafaf
+  zh: 4eac905c1e3c050a
 /game-tools/application-mcp-servers:
-  en: 66425b72e7947961
-  zh: 7c0b55f5ece22427
+  en: e461412b0872d7f2
+  zh: bcd736532cea22a6
 /game-tools/application-mcp-servers/worker-protocol:
   en: 2351ff72999cc210
   zh: a5ad7594250ba9fd
@@ -24,17 +24,17 @@
   en: d6979e6ce4574993
   zh: 86c94652b18e443a
 /game-tools/godot-runs/run-lifecycle:
-  en: 8ece884d6497a6c9
-  zh: fdf3b24cd1ef846f
+  en: c5569e3793e2a1e1
+  zh: 98381e246ed91978
 /game-tools/godot-runs/harness-protocol:
-  en: 7ef9668e7ed6a01c
-  zh: 2c6a233edb3c07ce
+  en: e28034035b4a38db
+  zh: e0cd7cdac1428428
 /game-tools/godot-runs/input-events:
-  en: 19e632b59a04e600
-  zh: 1380b209cd31903a
+  en: a2e08aee269d223c
+  zh: 594aa42afc1b89ad
 /game-tools/godot-runs/logs:
-  en: 1a336d4ce8c60b66
-  zh: 5e72dc88ae95aedc
+  en: 2ea8b54f46b2abfd
+  zh: afc0b80b80f91fff
 /game-tools/godot-runs/script-check:
   en: b79fff5eadd29b29
   zh: 3315350f812c5ebb
@@ -45,32 +45,32 @@
   en: 475c15c349002e4d
   zh: d9c2759956ef57ed
 /game-tools/game-tab:
-  en: bafa23b0508e6f65
-  zh: 0367702f26e81920
+  en: bcee382554985bba
+  zh: 8f26e37e40a4d2fb
 /game-tools/game-tools-tabs:
   en: 3ff2f42548045d4a
   zh: 00f7a0852f65efb8
 /game-tools/game-add-ons:
-  en: c2d130c7a61b3e1e
-  zh: 5b8960b9fb663354
+  en: 496d9222d1a98f61
+  zh: ec05b3787f19a6da
 /game-tools/assets-tab:
-  en: 284caa9de7522ba7
-  zh: 6aaf59aa642834cb
+  en: 8f568bfd5f6199c7
+  zh: ddc3f906e843eded
 /game-tools/audio-tab-and-audio-tools:
-  en: ecb65f5f096300b9
-  zh: 4f6a034e3491d4ab
+  en: 2870e2841447285f
+  zh: 77909627ed553ebc
 /game-tools/art-references:
   en: f9e8ece8a7015811
   zh: 747c12fe219e4512
 /game-tools/graphics-review:
-  en: d1f3743059639e9a
-  zh: 18809f47e7af27d3
+  en: 2ac0532e66430df4
+  zh: 22f3503443db0387
 /game-tools/devlog:
-  en: aac5181b21f2be2d
-  zh: 87aa7ab3e929d705
+  en: 0968a4fb3df0486f
+  zh: 2a21563f4cdfe8c9
 /game-tools/mcp-server-for-other-agents:
-  en: 973a81dcb2b5e8ed
-  zh: b8102f822ea75cb5
+  en: b2d48ca9d1dc27a9
+  zh: 357d92d9caf6fc9f
 /game-tools/agent-feedback-and-mcp-usage:
   en: 0b3933640d2876f7
   zh: 2a5f7da74e738198

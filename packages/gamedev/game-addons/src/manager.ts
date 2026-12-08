@@ -8,14 +8,15 @@
  * notices, records it in `.wasdengine/addons.json`, and keeps the settings it wrote, with the project's own values that
  * they replaced, in `.wasdengine/addon-settings.json`; a note of the result names each replaced value. An update first
  * takes out what the installed version wrote, also settings that the catalog's version no longer sets. Afterwards the
- * installer imports the project so the add-on's errors show at once. Installing the version that the project has, with
- * its folder in place, only puts back what `project.godot` lost of the add-on, and rewrites no value that the project
- * holds. `project.godot` and the notices are read and written at the moment each changes, and a step that fails puts
- * back only what the change itself did, keeping what others changed meanwhile; what it cannot put back, it names. A
- * removal scans the project for files that use the add-on first, then, holding the record's lock, takes out only paths
- * in the add-on's own folder in the same way, gives each setting that still holds the add-on's value the project's own
- * value, and names each one that the project changed since, which keeps the project's value. Every folder that a
- * removal or a replacement takes out moves to a new
+ * installer imports the project so the add-on's errors show at once; several add-ons that one call names install one
+ * after another, each undone alone when it fails, with one import after the last. Installing the version that the
+ * project has, with its folder in place, only puts back what `project.godot` lost of the add-on, and rewrites no value
+ * that the project holds. `project.godot` and the notices are read and written at the moment each changes, and a step
+ * that fails puts back only what the change itself did, keeping what others changed meanwhile; what it cannot put
+ * back, it names. A removal scans the project for files that use the add-on first, then, holding the record's lock,
+ * takes out only paths in the add-on's own folder in the same way, gives each setting that still holds the add-on's
+ * value the project's own value, and names each one that the project changed since, which keeps the project's value.
+ * Every folder that a removal or a replacement takes out moves to a new
  * backup folder of the add-on, `.wasdengine/backups/<id>/<time>/`, and stays there. Every change stays inside the
  * project, whatever symbolic links lie on its way (`paths.ts`). A Blender extension unpacks once into the shared add-on
  * store, or is copied there from its catalog files when WASD Engine wrote it, and every Blender worker enables it by id;
@@ -33,7 +34,7 @@ import { basename, dirname, join, relative, sep } from 'node:path'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { cachedArchive, readArchiveFile, unpackFolder, type ArchiveDownloads, type LocalArchive } from './archive.ts'
 import { searchCatalog, type CatalogQuery, type GameAddonCatalog } from './catalog.ts'
-import { GameAddonError } from './errors.ts'
+import { batchFailure, GameAddonError } from './errors.ts'
 import { standardLicenseText } from './licenses.ts'
 import { NOTICES_FILE, noticeSection, readNotice, removeNotice, writeNotice } from './notices.ts'
 import { projectEntry, projectFolder, readProjectText } from './paths.ts'
@@ -42,6 +43,8 @@ import { dictionaryEntries, dictionaryLiteral, ProjectFile, revertEdit, type Dic
 import { lockRecord, readRecord, RECORD_FILE, SETTINGS_FILE, STATE_DIR, UNRECORDED_SETTINGS, type HeldRecord, type InstalledSetting } from './record.ts'
 import type {
   GameAddon,
+  GameAddonBatchInstallResult,
+  GameAddonBatchOutcome,
   GameAddonInstallResult,
   GameAddonPresence,
   GameAddonRemoveResult,
@@ -744,6 +747,23 @@ class Rollback {
   }
 }
 
+/** The note of an installation that found no Godot runtime to import the project with. */
+const NO_RUNTIME_NOTE = 'No Godot runtime is installed, so the project was not imported; godot_run imports it once Godot is installed.'
+
+/** The note of an installation of several add-ons that was stopped after some of them took their places. */
+const STOPPED_NOTE = 'The call was stopped before it imported the project; godot_run imports it.'
+
+/** The note on the credit that an add-on's license requires, if it requires one. */
+function creditNotes(addon: GameAddon): string[] {
+  return addon.credit === undefined ? [] : [`Its license requires this credit in the game: ${addon.credit}`]
+}
+
+/** Why a signal fired, as an error. */
+function abortReason(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason
+  return reason instanceof Error ? reason : new Error('The call was stopped.')
+}
+
 /** The refusal of an add-on that the user turned off in the Add-ons dialog, for the model. */
 function turnedOffMessage(addon: GameAddon): string {
   return `The user turned ${addon.title} (${addon.id}) off in WASD Engine's Add-ons dialog, so agents cannot use it. Do the work without it, or ask the user to turn it on there.`
@@ -897,9 +917,73 @@ export class GameAddonManager {
    */
   async install(projectDir: string, id: string, options: InstallOptions, signal: AbortSignal): Promise<GameAddonInstallResult> {
     const addon = this.usableEntry(id)
-    return addon.host === 'godot'
-      ? await this.installGodot(projectDir, addon, options, signal)
-      : await this.installBlender(projectDir, addon, signal)
+    if (addon.host !== 'godot') return await this.installBlender(projectDir, addon, signal)
+    const commit = await this.placeGodot(projectDir, addon, options, signal)
+    const imported = await this.importAfter(projectDir, [addon], signal)
+    return {
+      addon: commit.addon, projectDir, unchanged: commit.unchanged, importIssues: imported.issues,
+      notes: [...commit.notes, ...imported.notes, ...creditNotes(addon)],
+    }
+  }
+
+  /**
+   * Install several catalog add-ons into a project one after another, as {@link install} installs one, and import the
+   * project once after the last. An add-on that fails is undone as one installation is and does not stop the others.
+   * @param projectDir - absolute folder that holds `project.godot`.
+   * @param ids - catalog ids in the order to install them; an id named twice installs once.
+   * @param options - whether to replace folders copied in by hand.
+   * @param signal - cancellation of the whole call: an add-on that has not started once it fires is not installed, and
+   *   the project is not imported.
+   * @returns each add-on's outcome in the order named, whether the project was imported, the import's problems, and the
+   *   call's notes.
+   * @throws the add-on's own error when the call named one add-on and it failed, a {@link GameAddonError}
+   *   `GAME_ADDON_BATCH_FAILED` when every one of several failed, the signal's reason when it fired before any add-on
+   *   was installed, and the import's error.
+   */
+  async installAll(
+    projectDir: string, ids: readonly string[], options: InstallOptions, signal: AbortSignal,
+  ): Promise<GameAddonBatchInstallResult> {
+    const outcomes: GameAddonBatchOutcome[] = []
+    const placed: GameAddon[] = []
+    for (const id of new Set(ids)) {
+      if (signal.aborted) {
+        outcomes.push({ state: 'failed', id, error: abortReason(signal) })
+        continue
+      }
+      try {
+        outcomes.push(await this.installOne(projectDir, id, options, signal, placed))
+      } catch (error) {
+        // The add-on's installation undid its own steps; the next add-on goes on in the same project.
+        outcomes.push({ state: 'failed', id, error: error instanceof Error ? error : new Error(String(error)) })
+      }
+    }
+    const failed = outcomes.flatMap(outcome => outcome.state === 'failed' ? [outcome] : [])
+    if (failed.length === outcomes.length) {
+      signal.throwIfAborted()
+      throw batchFailure(`None of the ${outcomes.length} add-ons was installed`, failed)
+    }
+    if (placed.length === 0) return { projectDir, outcomes, imported: false, importIssues: [], notes: [] }
+    if (signal.aborted) return { projectDir, outcomes, imported: false, importIssues: [], notes: [STOPPED_NOTE] }
+    const imported = await this.importAfter(projectDir, placed, signal)
+    return { projectDir, outcomes, imported: imported.imported, importIssues: imported.issues, notes: imported.notes }
+  }
+
+  /**
+   * Install one add-on of {@link installAll} without importing the project.
+   * @param placed - receives the add-on when it is a Godot add-on now in place, which the import after the last covers.
+   * @returns its outcome.
+   */
+  private async installOne(
+    projectDir: string, id: string, options: InstallOptions, signal: AbortSignal, placed: GameAddon[],
+  ): Promise<GameAddonBatchOutcome> {
+    const addon = this.usableEntry(id)
+    if (addon.host !== 'godot') {
+      const installed = await this.installBlender(projectDir, addon, signal)
+      return { state: 'installed', id, addon: installed.addon, unchanged: installed.unchanged, notes: installed.notes }
+    }
+    const commit = await this.placeGodot(projectDir, addon, options, signal)
+    placed.push(addon)
+    return { state: 'installed', id, addon: commit.addon, unchanged: commit.unchanged, notes: [...commit.notes, ...creditNotes(addon)] }
   }
 
   /**
@@ -994,13 +1078,16 @@ export class GameAddonManager {
     return `The ${replaced.path} folder it replaced is kept in ${backup}/${replaced.path}.`
   }
 
-  private async installGodot(
+  /**
+   * Put a Godot add-on in place in a project: its folder, its `project.godot` entries, its notice, and its record.
+   * @returns what the record lists and the step's notes.
+   */
+  private async placeGodot(
     projectDir: string,
     addon: GameAddon,
     options: InstallOptions,
     signal: AbortSignal,
-  ): Promise<GameAddonInstallResult> {
-    const godot = addon.godot as NonNullable<GameAddon['godot']>
+  ): Promise<CommittedInstall> {
     let staged: StagedAddon | undefined
     let commit: CommittedInstall | undefined
     try {
@@ -1020,19 +1107,25 @@ export class GameAddonManager {
       if (staged !== undefined) await this.unstage(staged)
     }
     this.options.changed(projectDir)
-    const notes = [...commit.notes]
-    const importIssues: string[] = []
-    const passes = godot.importTwice === true ? 2 : 1
-    for (let pass = 0; pass < passes; pass += 1) {
+    return commit
+  }
+
+  /**
+   * Import a project after Godot add-ons took their places, twice when one of them needs a second pass.
+   * @param projectDir - absolute project folder.
+   * @param addons - the Godot add-ons in place; at least one.
+   * @param signal - cancellation of the import.
+   * @returns whether the project was imported, the last pass's problems, and the note on a skipped import.
+   */
+  private async importAfter(
+    projectDir: string, addons: readonly GameAddon[], signal: AbortSignal,
+  ): Promise<{ imported: boolean; issues: string[]; notes: string[] }> {
+    const passes = addons.some(addon => addon.godot?.importTwice === true) ? 2 : 1
+    for (let pass = 0; ; pass += 1) {
       const report = await this.options.importProject(projectDir, signal)
-      if (report === undefined) {
-        notes.push('No Godot runtime is installed, so the project was not imported; godot_run imports it once Godot is installed.')
-        break
-      }
-      if (pass === passes - 1) importIssues.push(...report.issues.slice(0, LISTED_ISSUES))
+      if (report === undefined) return { imported: false, issues: [], notes: [NO_RUNTIME_NOTE] }
+      if (pass === passes - 1) return { imported: true, issues: report.issues.slice(0, LISTED_ISSUES), notes: [] }
     }
-    if (addon.credit !== undefined) notes.push(`Its license requires this credit in the game: ${addon.credit}`)
-    return { addon: commit.addon, projectDir, unchanged: commit.unchanged, importIssues, notes }
   }
 
   /**

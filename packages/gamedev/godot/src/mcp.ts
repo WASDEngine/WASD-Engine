@@ -3,24 +3,26 @@
  * the connected agent's Session in the game project it names, so its games play in the WASD Engine window's Game
  * tab. Every tool takes `project`, an absolute path that defaults to the agent's previous one, and `session`, a name
  * that gives agents sharing one connection Sessions, and games, of their own; images travel as their PNG or JPEG bytes,
- * screenshots sized for agent image limits; and `godot_run` asks the window to show the Session's Game tab and takes
- * `model`, the name of the AI model the agent is, which the server reports with the call for the game's credits.
+ * screenshots sized for agent image limits; and `godot_run` and `godot_play`, which start the game, ask the window to
+ * show the Session's Game tab and take `model`, the name of the AI model the agent is, which the server reports with
+ * the call for the game's credits.
  * @module @deepseek-ai/dsh-godot/src/mcp
  */
 import { randomUUID } from 'node:crypto'
 import { basename, dirname, isAbsolute } from 'node:path'
 import type { GameMcpContent, GameMcpProvider, GameMcpProviderStatus, GameMcpTool, JsonObject } from '@deepseek-ai/dsh-game-mcp'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { AGENT_IMAGE_LIMITS } from './play-sheet.ts'
 import { resolveGodotProject } from './project.ts'
 import { godotToolDefinitions, type GodotToolHost, type GodotToolSurface, type GodotToolWording } from './tools.ts'
 import { regionFields } from './screenshot-capture.ts'
 import type { GodotRuntimeView } from './types.ts'
 
 /** Longest image edge an agent receives unresized. */
-const AGENT_IMAGE_MAX_EDGE = 1568
+const AGENT_IMAGE_MAX_EDGE = AGENT_IMAGE_LIMITS.maxEdge
 
 /** Most pixels of an image an agent receives unresized. */
-const AGENT_IMAGE_MAX_PIXELS = 1_150_000
+const AGENT_IMAGE_MAX_PIXELS = AGENT_IMAGE_LIMITS.maxPixels
 
 /** Smallest screenshot width the game accepts. */
 const MIN_SCREENSHOT_WIDTH = 64
@@ -37,13 +39,14 @@ export const MCP_WORDING: GodotToolWording = {
 
 /** How connected agents use the Godot tools, before the sentence that names the Godot release. */
 export const MCP_INSTRUCTIONS = `Test the user's Godot project with the godot_* tools. Pass project, the absolute path of the folder that holds project.godot, to your first Godot call; later calls default to it.
-1. godot_run starts or restarts the game and reports import and startup errors; pass screenshot to see the game in the same call. The game plays inside the WASD Engine window, where the user watches and can play it too. When you first run a game, pass model, the full name of the AI model you are, such as Claude Opus 5.5, so the game's page credits it.
-2. godot_screenshot shows you the current frame. godot_input sends keys, text, mouse clicks and motion (in screenshot pixels), and input actions; godot_wait lets game time pass. Look again after acting: godot_input, godot_wait, and godot_eval take screenshot to show the result in the same call.
-3. godot_logs reads printed output and errors; godot_eval and godot_scene_tree inspect the running scene; godot_performance measures frame times, rendering, memory, and the time of each script; godot_audio captures and measures the game's audio mix; godot_control pauses, resumes, or steps frames.
-4. Fix the first error, then call godot_run again. godot_check finds GDScript errors without running the game, and godot_script runs a SceneTree script headless, such as a test add-on's command-line runner, once or many times at once.
-5. Captures and tests need no changes to the game: godot_run takes launch options (args, engine_args), godot_eval runs GDScript code, godot_view draws any camera at any size or a scene alone, and godot_record saves video.
-Agents that work at the same time through one connection, such as the subagents of one session, share a game unless each passes its own session name to every Godot call: one agent's godot_run would restart the game another is testing.
-Released games play in browsers, where Godot draws with its Compatibility renderer (WebGL 2) whatever renderer the project uses, without a RenderingDevice: compute shaders, FogVolumes, volumetric fog, SDFGI, SSR, TAA, and FSR do nothing there. Start new games on it, with renderer/rendering_method="gl_compatibility" under [rendering] in project.godot, so they look the same everywhere. Give desktop-only work a path for browsers, such as SoftBody3D sheets on Jolt in place of compute-shader cloth, and stand in for the effects browsers lack with the game_addons add-ons that draw there, when its catalog lists them: wasd-look for a sky, sun, and fog that show the same in both renderers, wasd-light for fog banks, light shafts, and lamp halos, wasd-decals for marks in place of Decal nodes, and mirror3d for flat reflections; MSAA smooths edges, and ambient occlusion can be baked into textures. The same light and fog values look different there, so tune the browser's look from godot_run web: true, which draws the game as browsers do. wasd_export_web, when you have it, ends with a Web check that opens the build in a browser and reports its freezes, errors, and a screenshot: fix what it finds while you build.`
+1. Each message you send re-reads your whole context, so send few. Write several files per message. Read a file you wrote again only once your context was summarized: whole, with the others you need, in one message.
+2. godot_run starts the game and reports import and startup errors. Pass model, the full name of the AI model you are, such as Claude Opus 5.5, so the game's page credits it. Later restarts keep its launch options (scene, args, engine_args, web).
+3. godot_play tests in one call: it restarts the game when a project file changed, runs your steps in order (code, events, click, wait, shot), and returns their values and printed lines, the new errors and warnings, and one image of all shots. Test a whole feature per call: enter the game, set up a state with code, act, wait, take a shot, then the next state.
+4. Send a step's edits and the godot_play that tests them in one message when your client runs a message's calls in the order you wrote them, as Claude Code does; otherwise send the edits first. For the game's graphics review, save a shot with save and pass that file to graphics_review in the same message.
+5. Fix everything a result shows before you test again. "No new errors or warnings." at its end means the log is clean: do not call godot_logs to check.
+6. godot_eval, godot_input, godot_wait, and godot_screenshot do one action each. godot_view draws any camera or a model alone, godot_record saves a video while its code plays the game, and godot_check checks scripts the game has not loaded.
+Agents that work at the same time through one connection, such as the helper agents of one session, share a game unless each passes its own session name to every Godot call: one agent's restart would end the game another is testing. An agent given a part of the code tests it in a scene of its own, started with godot_run and its own session name, so that another agent's unfinished file or restart does not stop its test; the agent that owns the whole game runs the main scene.
+Released games play in browsers, where Godot draws with its Compatibility renderer (WebGL 2) whatever renderer the project uses, without a RenderingDevice: compute shaders, FogVolumes, volumetric fog, SDFGI, SSR, TAA, and FSR do nothing there. Start new games on it, with renderer/rendering_method="gl_compatibility" and limits/opengl/max_renderable_lights=128 under [rendering] in project.godot, so they look the same everywhere and views with up to 128 lights do not go black. Give desktop-only work a path for browsers, such as SoftBody3D sheets on Jolt in place of compute-shader cloth, and stand in for the effects browsers lack with the game_addons add-ons that draw there, when its catalog lists them: wasd-look for a sky, sun, and fog that show the same in both renderers, wasd-light for fog banks, light shafts, and lamp halos, wasd-decals for marks in place of Decal nodes, and mirror3d for flat reflections; MSAA smooths edges, and ambient occlusion can be baked into textures. The same light and fog values look different there, so tune the browser's look from godot_run web: true, which draws the game as browsers do. wasd_export_web, when you have it, ends with a Web check that opens the build in a browser and reports its freezes, errors, and a screenshot: fix what it finds while you build.`
 
 const PROJECT_PARAMETER = {
   type: 'string',
@@ -55,8 +58,11 @@ const SESSION_PARAMETER = {
   description: 'Name of a Session of your own, such as your task, for agents that work at the same time: each name runs its own game. Use one name in all your Godot calls. Default: your shared Session.',
 } as const
 
-/** The tool whose calls name the AI model the calling agent is: every agent that makes a game runs it. */
-const MODEL_TOOL = 'godot_run'
+/**
+ * The tools whose calls name the AI model the calling agent is: the tools that start the game, which every agent that
+ * makes a game calls.
+ */
+const MODEL_TOOLS: ReadonlySet<string> = new Set(['godot_run', 'godot_play'])
 
 const MODEL_PARAMETER = {
   type: 'string',
@@ -194,7 +200,7 @@ function mcpTool(definition: ToolDefinition, images: CapturedImages, projects: M
   const { properties, required } = definition.parameters
   const { project: own, ...others } = isObject(properties) ? properties : {}
   const namesProject = own !== undefined
-  const namesModel = definition.name === MODEL_TOOL
+  const namesModel = MODEL_TOOLS.has(definition.name)
   const requiredNames = isStringList(required) ? required.filter(name => name !== 'project') : []
   return {
     name: definition.name,
@@ -226,8 +232,8 @@ function mcpTool(definition: ToolDefinition, images: CapturedImages, projects: M
       const agent = await call.session(found.dir, session)
       projects.set(key, found.dir)
       projects.set(call.client.id, found.dir)
-      // The window shows the Session, whose Game tab opens for a run an agent starts.
-      if (definition.name === 'godot_run') call.reveal(agent.id)
+      // The window shows the Session, whose Game tab opens for a run an agent starts or tests.
+      if (namesModel) call.reveal(agent.id)
       return {
         args: namesProject ? { ...rest, project: found.dir } : rest,
         agent,

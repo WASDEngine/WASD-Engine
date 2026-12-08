@@ -1,16 +1,18 @@
 /**
- * The image tool as a Session's agent calls it: the real tool runtime and executor run each call against a fake WASD
- * Engine API with the account's token, and the image lands in the Session's working directory.
+ * The image tool's single images as a Session's agent calls it: the real tool runtime and executor run each call
+ * against a fake WASD Engine API with the account's token, the image lands in the Session's working directory, and
+ * the result shows the image itself to a model that sees images.
  */
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import sharp from 'sharp'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { classifyFailure, ImageRequestError } from '../src/api.ts'
 import * as ImageGeneration from '../src/index.ts'
-import { closestAspectRatio } from '../src/tools.ts'
+import { closestAspectRatio } from '../src/spec.ts'
 import { callTool, compose, text, TOKEN, type Composition } from './composition.ts'
-import { solidImage } from './fixtures.ts'
+import { drawnImage, fakeImage, solidImage } from './fixtures.ts'
 
 let composition: Composition | undefined
 
@@ -56,7 +58,15 @@ const LIMIT = 'Usage limit reached: the AI usage that the WASD Engine Free plan 
   + 'Your AI usage refreshes on December 3 (UTC). Upgrade your plan or turn on auto recharge on your account page at '
   + 'https://app.wasdengine.com/account for more.'
 
-describe('image_generate', () => {
+/** What a refused call's result carries in place of a value. */
+const REFUSED = { name: 'ImageGenerationError', code: 'IMAGE_REFUSED' }
+
+/** A red disc on flat magenta, as Nano Banana draws an icon on the key color. */
+async function discOnMagenta(size = 1024): Promise<Buffer> {
+  return await drawnImage(size, size, `<circle cx="${String(size / 2)}" cy="${String(size / 2)}" r="${String(size * 0.3)}" fill="#c81e28"/>`)
+}
+
+describe('image_generate with prompt and path', () => {
   it('makes an image from a prompt and saves it under the working directory with the account token', async () => {
     const current = await composed()
     const result = await callTool(current, 'image_generate', { prompt: '  A red health potion, flat magenta background  ', path: 'art/items/potion.png' })
@@ -71,6 +81,21 @@ describe('image_generate', () => {
     }])
     expect(current.account.resolved).toEqual([`${current.api.origin}/v1/images/generate`])
     expect(await files(current.work)).toEqual(['art/items/potion.png'])
+  })
+
+  it('shows the image itself, at most previewEdge pixels on a side, to a model that sees images, and the text alone to one that does not', async () => {
+    const current = await composed({ previewEdge: 512 })
+    current.api.image = await fakeImage(await solidImage(1600, 900))
+    const result = await callTool(current, 'image_generate', { prompt: 'A title screen', path: 'art/title.png', aspect_ratio: '16:9' })
+    expect(result.isError).toBe(false)
+    expect(result.content.map(block => block.type)).toEqual(['text', 'image'])
+    expect(result.content[1]).toMatchObject({ type: 'image', attachment: { attachmentId: 'a1', mediaType: 'image/jpeg', name: 'title-preview.jpg' } })
+    const [preview] = current.saved
+    const meta = await sharp(Buffer.from(preview?.data ?? new Uint8Array())).metadata()
+    expect([meta.format, meta.width, meta.height]).toEqual(['jpeg', 512, 288])
+    const blind = await callTool(current, 'image_generate', { prompt: 'A title screen', path: 'art/title_2.png', aspect_ratio: '16:9' }, current.blind)
+    expect(blind.content.map(block => block.type)).toEqual(['text'])
+    expect(current.saved).toHaveLength(1)
   })
 
   it('writes the file type its extension names, converting the image the API returned', async () => {
@@ -100,7 +125,8 @@ describe('image_generate', () => {
       images: ['art/scene.png', 'art/photo.jpg', 'art/anim.gif', join(current.work, 'art', 'logo.svg')],
     })
     expect(result.isError).toBe(false)
-    expect(text(result)).toContain(`Made from 4 images: art/scene.png, art/photo.jpg, art/anim.gif, ${join(current.work, 'art', 'logo.svg')}.`)
+    expect(text(result)).toMatch(/ Made from 4 images\.$/u)
+    expect(result.value).toMatchObject({ images: ['art/scene.png', 'art/photo.jpg', 'art/anim.gif', join(current.work, 'art', 'logo.svg')] })
     const body = current.api.requests[0]?.body ?? {}
     expect(body.aspect_ratio).toBe('16:9')
     const [scene, photo, gif, svg] = await sent(body)
@@ -110,6 +136,51 @@ describe('image_generate', () => {
     expect(gif?.type === 'image/png' || gif?.type === 'image/jpeg').toBe(true)
     expect(gif?.width).toBe(64)
     expect(svg).toMatchObject({ type: 'image/png', format: 'png', width: 1024 })
+  })
+
+  it('sends every image of a folder named in images, in name order', async () => {
+    const current = await composed()
+    await mkdir(join(current.work, 'references', 'icons', 'more'), { recursive: true })
+    for (const name of ['icon10.png', 'icon2.png', 'icon1.jpg', '.hidden.png', 'notes.txt', 'more/deep.png']) {
+      await writeFile(join(current.work, 'references', 'icons', name), name.endsWith('.txt') ? 'text' : await solidImage(32, 32, name.endsWith('.jpg') ? 'jpeg' : 'png'))
+    }
+    const result = await callTool(current, 'image_generate', { prompt: 'A coin in this style', path: 'art/coin.png', images: ['references/icons'] })
+    expect(result.isError).toBe(false)
+    expect(result.value).toMatchObject({ images: ['references/icons/icon1.jpg', 'references/icons/icon2.png', 'references/icons/icon10.png'] })
+    expect(await sent(current.api.requests[0]?.body ?? {})).toHaveLength(3)
+  })
+
+  it('removes a flat key color, fits the art to an exact size, and keeps the image as generated', async () => {
+    const current = await composed()
+    current.api.image = await fakeImage(await discOnMagenta())
+    const result = await callTool(current, 'image_generate', { prompt: 'A red gem icon', path: 'icons/gem.png', transparent: true, width: 256, height: 256 })
+    expect(result.isError).toBe(false)
+    const saved = await readFile(join(current.work, 'icons', 'gem.png'))
+    expect(text(result)).toBe(`Saved a 256×256 image with a transparent background (Nano Banana 2.1, 1K, 1:1, art fitted from 1024×1024) to icons/gem.png (${kilobytes(saved.byteLength)}).`)
+    const meta = await sharp(saved).metadata()
+    expect([meta.format, meta.width, meta.height, meta.hasAlpha]).toEqual(['png', 256, 256, true])
+    const { data } = await sharp(saved).raw().toBuffer({ resolveWithObject: true })
+    expect([data[3], data[(128 * 256 + 128) * 4 + 3]]).toEqual([0, 255])
+    expect(String(current.api.requests[0]?.body.prompt)).toBe('A red gem icon\n\nBackground: one perfectly flat pure magenta (#FF00FF) that fills the whole image, with no gradient, '
+      + 'vignette, ground, cast shadow, glow, smoke, steam, sparkles, or particles. The subject uses no magenta and touches no edge of the image.')
+    expect(result.value).toMatchObject({ key: '#ff00ff', removed: true, frame: { width: 256, height: 256 }, generated: { width: 1024, height: 1024 } })
+    const raw = (result.value as { raw?: { path: string; days: number } }).raw
+    expect(raw?.days).toBe(7)
+    expect(await readFile(raw?.path ?? '')).toEqual(current.api.image.data)
+    expect(raw?.path.startsWith(join(current.data, 'raw'))).toBe(true)
+  })
+
+  it('crops an image around its center and scales it to an exact size, which needs the size that holds it', async () => {
+    const current = await composed()
+    current.api.image = await fakeImage(await solidImage(2752, 1536))
+    const refused = await callTool(current, 'image_generate', { prompt: 'A title background', path: 'art/title_bg.jpg', width: 2560, height: 1440 })
+    expect(text(refused)).toBe('Error: width 2560 × height 1440 needs size 2K. Nothing was made.')
+    const result = await callTool(current, 'image_generate', { prompt: 'A title background', path: 'art/title_bg.jpg', width: 2560, height: 1440, size: '2K' })
+    expect(result.isError).toBe(false)
+    expect(text(result)).toMatch(new RegExp('^Saved a 2560×1440 image \\(Nano Banana 2\\.1, 2K, 16:9, cropped and scaled from 2752×1536\\) to art/title_bg\\.jpg \\(\\d+ KB\\)\\.$', 'u'))
+    const meta = await sharp(await readFile(join(current.work, 'art', 'title_bg.jpg'))).metadata()
+    expect([meta.format, meta.width, meta.height]).toEqual(['jpeg', 2560, 1440])
+    expect(current.api.requests.map(request => request.body.aspect_ratio)).toEqual(['16:9'])
   })
 
   it('checks every argument and file before the paid request', async () => {
@@ -125,15 +196,32 @@ describe('image_generate', () => {
       [{ prompt: 'a coin', path: 'art/folder.png', replace: true }, 'art/folder.png is a folder'],
       [{ prompt: 'a coin', path: 'art/coin.png', images: ['art/missing.png'] }, 'art/missing.png does not exist.'],
       [{ prompt: 'a coin', path: 'art/coin.png', images: ['art/notes.png'] }, 'art/notes.png is not an image file WASD Engine can read'],
-      [{ prompt: 'a coin', path: 'art/coin.png', images: Array.from({ length: 15 }, () => 'art/taken.png') }, 'images must name at most 14 images.'],
+      [{ prompt: 'a coin', path: 'art/coin.png', images: Array.from({ length: 15 }, () => 'art/taken.png') }, 'images sends 15 images; at most 14.'],
+      [{ prompt: 'a coin', path: 'art/coin.jpg', transparent: true }, 'transparent needs a .png or .webp path.'],
+      [{ prompt: 'a coin', path: 'art/coin.png', width: 64 }, 'width and height go together; pass both.'],
+      [{ prompt: 'a coin', path: 'art/coin.png', width: 64, height: 8 }, 'height must be an integer from 16 to 4096.'],
+      [{ prompt: 'a coin', path: 'art/coin.png', transparent: true, key_color: 'pink' }, 'key_color must be a color as #rrggbb, such as #ff00ff.'],
+      [{ prompt: 'a coin', path: 'art/coin.png', folder: 'art' }, 'folder goes with items, not with prompt and path.'],
+      [{ prompt: 'a coin' }, 'Pass items for a set, or prompt and path for a single image.'],
     ]
     for (const [args, message] of cases) {
       const result = await callTool(current, 'image_generate', args)
       expect(result.isError, JSON.stringify(args).slice(0, 80)).toBe(true)
+      expect(result.error?.info, JSON.stringify(args).slice(0, 80)).toEqual(REFUSED)
       expect(text(result)).toContain(message)
+      expect(text(result)).toMatch(/ Nothing was made\.$/u)
     }
     expect(current.api.requests).toEqual([])
     expect(await readFile(join(current.work, 'art', 'taken.png'), 'utf8')).toBe('old')
+  })
+
+  it('counts a prompt\'s characters as the API does, so 10000 emoji pass and one more is refused before the request', async () => {
+    const current = await composed()
+    const exact = await callTool(current, 'image_generate', { prompt: '\u{1F3AE}'.repeat(10_000), path: 'art/pad.png' })
+    expect(exact.isError, text(exact)).toBe(false)
+    const over = await callTool(current, 'image_generate', { prompt: '\u{1F3AE}'.repeat(10_001), path: 'art/pad_2.png' })
+    expect(text(over)).toBe('Error: prompt must be at most 10000 characters with style and the tool\'s own sentences; it has 10001. Nothing was made.')
+    expect(current.api.requests).toHaveLength(1)
   })
 
   it('gives a path to one of two parallel calls, so the other is refused before it is charged', async () => {
@@ -167,10 +255,35 @@ describe('image_generate', () => {
 
   it('leaves no file or folder behind when the image is not made', async () => {
     const current = await composed()
-    current.api.failures.set('/v1/images/generate', { status: 503, message: 'The image service is temporarily unavailable. Try again later.' })
+    current.api.failures.set('/v1/images/generate', { status: 422, message: 'Google\'s safety filters blocked this image (IMAGE_SAFETY). Change the prompt or the images.' })
     const result = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'art/items/new/coin.png' })
     expect(result.isError).toBe(true)
     expect(await readdir(current.work)).toEqual([])
+  })
+
+  it('ends a cancelled call with its cancellation, and gives up its path', async () => {
+    const current = await composed()
+    current.api.answer = () => ({ stalled: 'headers' })
+    const controller = new AbortController()
+    const running = callTool(current, 'image_generate', { prompt: 'a coin', path: 'art/items/coin.png' }, current.agent, controller.signal)
+    await vi.waitFor(() => { expect(current.api.inFlight).toBe(1) })
+    controller.abort()
+    const result = await running
+    expect(result.isError).toBe(true)
+    expect(result.error?.info).toEqual({ name: 'AbortError', code: 'ABORTED' })
+    expect(current.api.requests).toHaveLength(1)
+    expect(await readdir(current.work)).toEqual([])
+  })
+
+  it('keeps a saved image whose preview cannot be drawn, and answers with the text alone', async () => {
+    const current = await composed()
+    current.api.image = { data: Buffer.from('not a picture'), type: 'image/png', width: 1024, height: 1024 }
+    const result = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'art/coin.png' })
+    expect(result.isError, text(result)).toBe(false)
+    expect(text(result)).toBe('Saved a 1024×1024 image (Nano Banana 2.1, 1K, 1:1) to art/coin.png (1 KB).')
+    expect(result.content.map(block => block.type)).toEqual(['text'])
+    expect(current.saved).toEqual([])
+    expect(await readFile(join(current.work, 'art', 'coin.png'))).toEqual(current.api.image.data)
   })
 
   it('replaces a file only when asked', async () => {
@@ -183,36 +296,56 @@ describe('image_generate', () => {
     expect(await readFile(join(current.work, 'art', 'coin.png'))).toEqual(current.api.image.data)
   })
 
+  it('tells a caller that makes single images one after another to pass a set', async () => {
+    const current = await composed()
+    const first = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'art/coin.png' })
+    expect(text(first)).not.toContain('items')
+    const second = await callTool(current, 'image_generate', { prompt: 'a gem', path: 'art/gem.png' })
+    expect(text(second)).toMatch(/\)\. To make several images, pass them as items in one call: 4 are made at a time\.$/u)
+    const other = await callTool(current, 'image_generate', { prompt: 'a key', path: 'art/key.png' }, current.blind)
+    expect(text(other)).not.toContain('items')
+  })
+
   it('asks the user to sign in while WASD Engine is signed out, without a request', async () => {
     const current = await composed()
     current.account.signedIn = false
     const result = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'coin.png' })
     expect(result.isError).toBe(true)
+    expect(result.error?.info).toEqual({ name: 'ImageRequestError', code: 'IMAGE_ACCOUNT' })
     expect(text(result)).toContain('WASD Engine is signed out, and images are made through the signed-in account. Ask the user to sign in to WASD Engine, then try again.')
     expect(current.api.requests).toEqual([])
   })
 
-  it('words the API\'s refusals for the agent and writes nothing', async () => {
+  it('words the API\'s refusals for the agent, tries again what may pass, and writes nothing', async () => {
     const current = await composed()
     const path = '/v1/images/generate'
-    const cases: Array<[number, string | undefined, string]> = [
+    const request = (code: string) => ({ name: 'ImageRequestError', code })
+    const cases: Array<[number, string | undefined, string, number, { name: string; code: string }]> = [
       // The API's message names the account page where the user pays; the agent passes it on.
-      [402, LIMIT, `${LIMIT} Pass this on to the user, then try again once they have upgraded their WASD Engine plan or turned on auto recharge.`],
-      [422, 'Google\'s safety filters blocked this image (IMAGE_SAFETY). Change the prompt or the images.', 'Nano Banana could not make this image: Google\'s safety filters blocked this image (IMAGE_SAFETY). Change the prompt or the images.'],
-      [429, 'Too many image generations for this account at once. Retry shortly.', 'Image generation is busy. Wait a few seconds, then try again.'],
-      [503, 'The image service is temporarily unavailable. Try again later.', 'WASD Engine could not make this image (HTTP 503): The image service is temporarily unavailable. Try again later.'],
-      [502, undefined, 'WASD Engine could not make this image (HTTP 502). Try again later.'],
-      [401, 'Invalid token.', 'The WASD Engine sign-in has expired. Ask the user to sign in to WASD Engine again, then try again.'],
+      [402, LIMIT, `${LIMIT} Pass this on to the user, then try again once they have upgraded their WASD Engine plan or turned on auto recharge.`, 1,
+        request('IMAGE_USAGE_LIMIT')],
+      [422, 'Google\'s safety filters blocked this image (IMAGE_SAFETY). Change the prompt or the images.', 'Nano Banana could not make this image: Google\'s safety filters blocked this image (IMAGE_SAFETY). Change the prompt or the images.', 1,
+        request('IMAGE_REQUEST')],
+      // A busy API is waited out: five more tries, then the call gives up.
+      [429, 'Too many image generations for this account at once. Retry shortly.', 'The image service stayed busy, so no image was made. Wait a minute, then try again.', 6,
+        { name: 'ImageGenerationError', code: 'IMAGE_BUSY' }],
+      [503, 'The image service is temporarily unavailable. Try again later.', 'WASD Engine could not make this image (HTTP 503): The image service is temporarily unavailable. Try again later.', 2,
+        request('IMAGE_REQUEST')],
+      [502, undefined, 'WASD Engine could not make this image (HTTP 502). Try again later.', 2, request('IMAGE_REQUEST')],
+      [401, 'Invalid token.', 'The WASD Engine sign-in has expired. Ask the user to sign in to WASD Engine again, then try again.', 1, request('IMAGE_ACCOUNT')],
     ]
-    for (const [status, message, expected] of cases) {
-      current.api.failures.set(path, { status, ...message === undefined ? {} : { message } })
+    for (const [status, message, expected, tries, info] of cases) {
+      const before = current.api.requests.length
+      current.api.failures.set(path, { status, retryAfter: '0', ...message === undefined ? {} : { message } })
       const result = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'coin.png' })
       expect(result.isError, String(status)).toBe(true)
-      expect(text(result), String(status)).toContain(expected)
+      expect(text(result), String(status)).toBe(`Error: ${expected}`)
+      expect(result.error?.info, String(status)).toEqual(info)
+      expect(current.api.requests.length - before, String(status)).toBe(tries)
     }
     expect(current.account.rejected).toEqual([TOKEN])
     expect(await files(current.work)).toEqual([])
-  })
+  }, 30_000)
 
   it('registers the tool for the plugin\'s lifetime', async () => {
     const current = await composed()
@@ -221,12 +354,20 @@ describe('image_generate', () => {
     expect(current.ctx.tools.get('image_generate')).toBeUndefined()
   })
 
-  it('refuses an API origin with a path or another scheme when it loads', async () => {
+  it('takes a data folder and checks its configuration when it loads', () => {
     const ctx = new Context()
-    expect(() => { ImageGeneration.apply(ctx, ImageGeneration.Config({ apiOrigin: 'https://api.example/v1' })) })
+    expect(() => { ImageGeneration.apply(ctx, ImageGeneration.Config({ apiOrigin: 'https://api.example/v1', dataRoot: '/data' })) })
       .toThrow('Image generation plugin: apiOrigin must be an HTTP or HTTPS origin without a path, got "https://api.example/v1".')
-    for (const apiOrigin of ['ftp://api.example', 'not a url']) expect(() => ImageGeneration.Config({ apiOrigin }), apiOrigin).toThrow()
-    expect(ImageGeneration.Config({})).toEqual({ apiOrigin: 'https://api.wasdengine.com', generationTimeoutMs: 330_000 })
+    for (const apiOrigin of ['ftp://api.example', 'not a url']) expect(() => ImageGeneration.Config({ apiOrigin, dataRoot: '/data' }), apiOrigin).toThrow()
+    expect(() => ImageGeneration.Config({} as never)).toThrow('dataRoot')
+    expect(() => { ImageGeneration.apply(ctx, ImageGeneration.Config({ dataRoot: 'data' })) }).toThrow('Image generation plugin: dataRoot must be an absolute path, got "data".')
+    expect(() => { ImageGeneration.apply(ctx, ImageGeneration.Config({ dataRoot: '/data', batchTimeoutMs: 360_000 })) })
+      .toThrow('Image generation plugin: batchTimeoutMs (360000) must exceed generationTimeoutMs (330000) by more than 30000')
+    expect(() => ImageGeneration.Config({ dataRoot: '/data', sheetEnlargeEdge: 0 })).toThrow()
+    expect(ImageGeneration.Config({ dataRoot: '/data' })).toEqual({
+      apiOrigin: 'https://api.wasdengine.com', dataRoot: '/data', generationTimeoutMs: 330_000, batchTimeoutMs: 900_000, maxItems: 48,
+      maxConcurrent: 4, busyRetries: 5, busyWaitMs: 120_000, keepDays: 7, previewEdge: 1024, sheetEnlargeEdge: 256,
+    })
   })
 })
 
@@ -236,5 +377,23 @@ describe('closestAspectRatio', () => {
       closestAspectRatio(1000, 1000), closestAspectRatio(1600, 900), closestAspectRatio(900, 1600), closestAspectRatio(1200, 1000),
       closestAspectRatio(2400, 1000), closestAspectRatio(4000, 1000), closestAspectRatio(64, 600), closestAspectRatio(3, 2),
     ]).toEqual(['1:1', '16:9', '9:16', '5:4', '21:9', '4:1', '1:8', '3:2'])
+  })
+})
+
+describe('classifyFailure', () => {
+  it('tells the set runner what each failure means for the image and the set', () => {
+    const status = (code: number, retryAfterSeconds?: number) => classifyFailure(new ImageRequestError('x', code, { retryAfterSeconds }))
+    expect(status(429, 3)).toEqual({ kind: 'busy', retryAfterSeconds: 3 })
+    expect([402, 401, 403].map(code => status(code))).toEqual([{ kind: 'stop' }, { kind: 'stop' }, { kind: 'stop' }])
+    expect(status(503)).toEqual({ kind: 'retry_then_stop', afterMs: 5000 })
+    expect([502, 504].map(code => status(code))).toEqual([{ kind: 'retry', afterMs: 2000, times: 1 }, { kind: 'retry', afterMs: 2000, times: 1 }])
+    expect([400, 413, 422, 500].map(code => status(code))).toEqual([{ kind: 'fail' }, { kind: 'fail' }, { kind: 'fail' }, { kind: 'fail' }])
+    expect(classifyFailure(new ImageRequestError('x', undefined))).toEqual({ kind: 'retry', afterMs: 2000, times: 1 })
+    expect(classifyFailure(new ImageRequestError('x', 422, { kind: 'no-image' }))).toEqual({ kind: 'retry', afterMs: 2000, times: 1 })
+    expect(classifyFailure(new ImageRequestError('x', undefined, { kind: 'signed-out' }))).toEqual({ kind: 'stop' })
+    expect(classifyFailure(new ImageRequestError('x', undefined, { kind: 'timeout' }))).toEqual({ kind: 'fail' })
+    expect(classifyFailure(new ImageRequestError('x', 200, { kind: 'lost' }))).toEqual({ kind: 'fail' })
+    // A failure on this computer after the image was made is not tried again, which would pay for the image twice.
+    expect(classifyFailure(new Error('disk full'))).toEqual({ kind: 'fail' })
   })
 })

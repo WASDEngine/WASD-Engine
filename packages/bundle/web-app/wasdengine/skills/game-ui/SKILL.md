@@ -55,15 +55,14 @@ For an inventory, a shop, or a level list, fill `WasdUi.panel()` a line at a tim
 
 ## 5. One size for every window
 
-A new `project.godot` sets a base window and stretches it, so that the interface is as large on a phone as on a monitor: `window/size/viewport_width=1280`, `window/size/viewport_height=720`, `window/stretch/mode="canvas_items"`, and `window/stretch/aspect="expand"` under `[display]`; pixel art takes `"viewport"` as its mode. Keep an existing project's settings. A window may then be wider or taller than the base, so nothing stands at a fixed position: the HUD's places and containers follow the window.
+A new `project.godot` sets a base window and stretches it, so that the interface is as large on a phone as on a monitor: `window/size/viewport_width=1280`, `window/size/viewport_height=720`, `window/stretch/mode="canvas_items"`, and `window/stretch/aspect="expand"` under `[display]`; pixel art takes `"viewport"` as its mode. Add them to a `project.godot` that lacks them, and keep the values of one that has them. A window may then be wider or taller than the base, so nothing stands at a fixed position: the HUD's places and containers follow the window.
 
 ## Check
 
-1. `godot_run`, and on the title, the HUD in play, the pause, and the end: `godot_eval` with the expression `WasdUi.audit()`. Fix every problem it lists and read its notes.
-2. `godot_screenshot` of each, and of the HUD over the brightest and the darkest place of a level.
-3. Look at each picture for a second: what the eye finds first must be what the screen is about.
-4. `godot_input` with `ui_down` and `ui_accept` through each menu, and Escape in play: the focus moves, buttons answer, the game pauses.
-5. `godot_run` once more with another `width` and `height`, such as 960 by 540, or 720 by 1280 for a game held upright: the audit stays clean.
+1. `godot_run`, then one `godot_play` call through the title, the HUD in play, the pause, and the end, with a code step that returns `WasdUi.audit()` and a shot on each, and shots of the HUD over the brightest and the darkest place of a level. Fix every problem the audits list and read their notes.
+2. Look at each shot for a second: what the eye finds first must be what the screen is about.
+3. One `godot_play` call with `ui_down` and `ui_accept` events through each menu, and Escape in play: the focus moves, buttons answer, the game pauses.
+4. `godot_run` once more with another `width` and `height`, such as 960 by 540, or 720 by 1280 for a game held upright: the audit stays clean.
 
 ## When it looks wrong
 

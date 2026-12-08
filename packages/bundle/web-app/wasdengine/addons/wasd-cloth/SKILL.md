@@ -10,8 +10,8 @@ description: WASD Cloth is installed in this project. Godot nodes for cloth and 
 | File | For |
 |---|---|
 | `cloth_sheet_3d.gd`, `WasdClothSheet3D` | cloth the physics engine moves |
-| `cloth_chains_3d.gd`, `WasdClothChains3D` | capes, skirts, coat tails, scarves, hair, tails on bone chains |
-| `rope_3d.gd`, `WasdRope3D` | ropes, cables, wire ropes, vines that hang and swing |
+| `cloth_chains_3d.gd`, `WasdClothChains3D` | capes, skirts, scarves, hair, tails on bone chains |
+| `rope_3d.gd`, `WasdRope3D` | ropes, cables, vines that hang and swing |
 | `cloth_wind_3d.gd`, `WasdClothWind3D` | wind with gusts for all three |
 | `flag_wind.gdshader` | flags and banners that wave without physics |
 | `check_cloth.gd` | measures the cloth of a scene |
@@ -23,7 +23,7 @@ description: WASD Cloth is installed in this project. Godot nodes for cloth and 
 | Flags, banners, sails far away or in numbers | `flag_wind.gdshader` | none |
 | One flag, sail, or curtain close up that only waves | a loop baked in Blender (`bake_loop`) | small |
 | Tablecloths, bedsheets, tarps, rugs | a drape baked in Blender (`drape`), a plain mesh | none |
-| Capes, skirts, coat tails, scarves, hair | Blender `add_chains` + `WasdClothChains3D` | about 0.1 ms |
+| Capes, skirts, scarves, hair | Blender `add_chains` + `WasdClothChains3D` | about 0.1 ms |
 | Cloth that players or objects push: curtains walked through, banners hit, hammocks | `WasdClothSheet3D` | 0.5 to 1.5 ms per sheet |
 
 The Blender rows need the wasd-cloth-blender add-on.

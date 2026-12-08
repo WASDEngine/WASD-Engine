@@ -19,12 +19,14 @@ const OPTIONS: BlenderServerOptions = {
   startupTimeoutMs: 30_000, requestTimeoutMs: 600_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536,
   maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000,
   workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
-  executePreviewEdge: 512, executePreviewMaxEdge: 768,
+  executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
 }
 const VENV = '/data/blender/venv-py3.13-bpy5.2.3'
 const VENV_PYTHON = `${VENV}/bin/python`
 const APP = '/Applications/Blender.app/Contents/MacOS/Blender'
 const SCRIPT = '/data/blender/payload/abc/wasd_blender_worker.py'
+/** The folder that holds the copy of the `wasd_model` package. */
+const LIBRARY = '/data/blender/payload/def'
 /** The package's `runtime` folder, and the bpy runtime that a Desktop app ships in it for macOS on Apple silicon. */
 const BUNDLED = '/app/dsh-blender/runtime'
 const SHIPPED = `${BUNDLED}/darwin-arm64`
@@ -149,11 +151,14 @@ function packedHost(options: PackedHostOptions = {}): FakeHost {
   return host
 }
 
-/** What the server hands `BlenderWorkers`: the host, the worker script copy, the package's runtime folder, and the start. */
+/**
+ * What the server hands `BlenderWorkers`: the host, the worker script copy, the model library copy, the package's
+ * runtime folder, and the start.
+ */
 function workerDependencies<W extends { readonly ready: WorkerReady }>(
   host: FakeHost, start: BlenderWorkerDependencies<W>['start'],
 ): BlenderWorkerDependencies<W> {
-  return { host, workerScript: async () => SCRIPT, bundledRoot: BUNDLED, start }
+  return { host, workerScript: async () => SCRIPT, modelLibrary: async () => LIBRARY, bundledRoot: BUNDLED, start }
 }
 
 /** The worker scope the pool would pass: a Session and its numbered folder. */
@@ -169,6 +174,11 @@ describe('parseServerOptions', () => {
     expect(() => parseServerOptions({ ...OPTIONS, extra: true })).toThrow(/extra/)
     expect(() => parseServerOptions({ ...OPTIONS, executePreviewEdge: 63 })).toThrow(/executePreviewEdge/)
     expect(() => parseServerOptions({ ...OPTIONS, executePreviewMaxEdge: 1569 })).toThrow(/executePreviewMaxEdge/)
+    expect(() => parseServerOptions({ ...OPTIONS, modelTimeoutMs: 9999 })).toThrow(/modelTimeoutMs/)
+    expect(() => parseServerOptions({ ...OPTIONS, modelPictureEdge: 785 })).toThrow(/modelPictureEdge/)
+    expect(() => parseServerOptions({ ...OPTIONS, sheetMaxPixels: 63_999 })).toThrow(/sheetMaxPixels/)
+    expect(parseServerOptions({ ...OPTIONS, modelTimeoutMs: 10_000, modelPictureEdge: 784, sheetMaxPixels: 64_000 }))
+      .toMatchObject({ modelTimeoutMs: 10_000, modelPictureEdge: 784, sheetMaxPixels: 64_000 })
   })
 })
 
@@ -255,10 +265,10 @@ describe('bpyEnvironment and childEnvironment', () => {
       .toEqual({ directory: 'C:\\data\\venv-py3.13-bpy5.2.3', python: 'C:\\data\\venv-py3.13-bpy5.2.3\\Scripts\\python.exe' })
   })
 
-  it('drops variables that redirect Python or Electron, or select the worker script\'s script mode', () => {
+  it('drops variables that redirect Python or Electron, select the worker script\'s script mode, or set Blender\'s threads', () => {
     const env = {
       PATH: '/bin', HOME: '/home', PYTHONPATH: 'x', PYTHONHOME: 'y', PYTHONSTARTUP: 'z', VIRTUAL_ENV: 'v', ELECTRON_RUN_AS_NODE: '1',
-      WASD_BLENDER_SCRIPT: '/s.py', WASD_BLENDER_FILE: '/f.blend',
+      WASD_BLENDER_SCRIPT: '/s.py', WASD_BLENDER_FILE: '/f.blend', WASD_BLENDER_THREADS: '16',
     }
     expect(childEnvironment(env)).toEqual({ PATH: '/bin', HOME: '/home' })
     expect(env.PYTHONPATH).toBe('x')
@@ -586,9 +596,12 @@ describe('BlenderWorkers', () => {
     await new Promise(resolve => setTimeout(resolve, 20))
     expect(host.commands).toHaveLength(1)
     gate.resolve(undefined)
-    expect(await first).toMatchObject({
+    // The run's environment names the copy of the model library, as a worker's does.
+    expect(await first).toEqual({
       backend: 'bpy', shipped: false, argv: [VENV_PYTHON, '-I', '-X', 'utf8', '-u', SCRIPT],
+      env: { PATH: '/usr/bin:/bin', WASD_MODEL_LIBRARY: LIBRARY }, script: SCRIPT,
       notes: [`Installed Python 3.13 and bpy 5.2.3 into ${VENV} (first use).`],
+      repair: `If the bpy environment at ${VENV} is damaged, delete that folder so that the next start installs it again.`,
     })
     // The later preparation finds the environment that the first one installed.
     expect((await third).notes).toEqual([])
@@ -664,7 +677,7 @@ describe('BlenderWorkers', () => {
     expect(start).toHaveBeenCalledWith({
       argv: [VENV_PYTHON, '-I', '-X', 'utf8', '-u', SCRIPT],
       cwd: '/data/blender/workers/1',
-      env: { PATH: '/usr/bin:/bin', BLENDER_USER_RESOURCES: '/data/blender/workers/1/blender-user' },
+      env: { PATH: '/usr/bin:/bin', WASD_MODEL_LIBRARY: LIBRARY, BLENDER_USER_RESOURCES: '/data/blender/workers/1/blender-user' },
       readyTimeoutMs: 30_000,
       logTailBytes: 65_536,
     }, signal)
@@ -675,6 +688,14 @@ describe('BlenderWorkers', () => {
       'Blender 5.2.3 started (bpy module, Python 3.13.16) with its default scene.',
     ])
     expect(workers.takeNotes()).toEqual([])
+  })
+
+  it('gives a worker workerCores threads for the model library when workerCores is above 0', async () => {
+    const start = vi.fn(async () => ({ ready: { app: 'blender', version: '5.2.3', python: '3.13.16' } }))
+    await new BlenderWorkers({ ...OPTIONS, workerCores: 4 }, workerDependencies(installedHost(), start)).start(signal, SCOPE)
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({
+      env: { PATH: '/usr/bin:/bin', WASD_MODEL_LIBRARY: LIBRARY, BLENDER_USER_RESOURCES: '/data/blender/workers/1/blender-user', WASD_BLENDER_THREADS: '4' },
+    }), signal)
   })
 
   it('names the shipped bpy module, and says to reinstall WASD Engine when it does not start', async () => {

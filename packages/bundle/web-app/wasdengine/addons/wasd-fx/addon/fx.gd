@@ -329,6 +329,7 @@ func _show_over(id: int) -> void:
 	elif state["outline"] != null:
 		wanted = state["outline"]
 	mesh.material_overlay = wanted
+	_hold([wanted])
 	state["shown"] = wanted
 	if int(state["hidden"]) == 0 and state["flash"] == null and state["outline"] == null:
 		_overs.erase(id)
@@ -470,11 +471,24 @@ func _show_worn(id: int) -> void:
 			mesh.set_surface_override_material(surface, own[surface])
 		mesh.material_override = worn["override"]
 		_worn.erase(id)
+		_hold([worn["override"]] + own)
 		return
 	var materials: Array = (calls.back() as Array)[1]
 	for surface: int in mini(materials.size(), count):
 		mesh.set_surface_override_material(surface, materials[surface])
 	mesh.material_override = null
+
+
+## Keeps materials that a mesh was just given for two frames. The renderer takes in a mesh's new materials when it next
+## draws, and a mesh freed before that, as a thing freed in the frame its dissolve ends, lets go of the materials that
+## only it holds before the renderer lets go of the mesh, which then reads them after they are gone.
+func _hold(materials: Array) -> void:
+	var held := materials.filter(func(material: Variant) -> bool: return material != null)
+	if held.is_empty() or not is_inside_tree():
+		return
+	var tree := get_tree()
+	await tree.process_frame
+	await tree.process_frame
 
 
 ## Whether a call of dissolve() or appear() is still its node's latest, the one that finishes. The record of a node
@@ -543,12 +557,15 @@ func warm_up() -> void:
 func _take(effect: String) -> WasdFxInstance3D:
 	var store: Array = _stores.get_or_add(effect, [])
 	while not store.is_empty():
-		var kept: WasdFxInstance3D = store.pop_back()
-		if is_instance_valid(kept) and not kept.is_queued_for_deletion():
-			# What the game connected to `finished` was for the play that is over.
-			for connection: Dictionary in kept.finished.get_connections():
-				kept.finished.disconnect(connection["callable"])
-			return kept
+		# An effect that was freed with its parent, as sparks played in a room go with the room, is still in the store.
+		var kept: Variant = store.pop_back()
+		if not is_instance_valid(kept) or (kept as WasdFxInstance3D).is_queued_for_deletion():
+			continue
+		var reused := kept as WasdFxInstance3D
+		# What the game connected to `finished` was for the play that is over.
+		for connection: Dictionary in reused.finished.get_connections():
+			reused.finished.disconnect(connection["callable"])
+		return reused
 	var definition: Dictionary = WasdFxEffects.EFFECTS[effect]
 	var instance := WasdFxInstance3D.new()
 	instance.effect = effect
@@ -585,7 +602,8 @@ func _take(effect: String) -> WasdFxInstance3D:
 
 ## Takes an effect that is over back into the store; the effect calls it once `finished` has been emitted.
 func _keep(instance: WasdFxInstance3D) -> void:
-	var store: Array = _stores.get_or_add(instance.effect, [])
+	var store: Array = (_stores.get(instance.effect, []) as Array).filter(func(kept: Variant) -> bool: return is_instance_valid(kept))
+	_stores[instance.effect] = store
 	if store.size() < STORE_SIZE:
 		store.append(instance)
 	else:

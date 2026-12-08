@@ -101,6 +101,7 @@ add_child(leaves)
 - Fog banks and shafts read the depth of what is solid: glass, water, and particles inside them are not cut off or veiled correctly. Keep such things out of them or accept it.
 - Several large fog banks or shafts that fill the screen each cost a pass over it. One bank for a valley, not ten.
 - In a bright scene a glow looks weaker than in a dark one, as a lamp does by day: raise `energy` there.
+- The Compatibility renderer, which Web builds use, draws at most 32 omni and 32 spot lights in a frame, or 128 of each with `limits/opengl/max_renderable_lights=128` under `[rendering]` in `project.godot`, and past that whole views can go black. Set no more than 128; when more lamps than that are in front of the camera, behind walls too, hide (`visible = false`) those far from the player. The renderer lights each mesh with 8 lights at most: a floor or wall that more lights reach goes black in part. Build them of pieces of 8 m or less.
 
 ## Check it
 

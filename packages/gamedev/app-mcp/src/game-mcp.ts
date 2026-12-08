@@ -28,7 +28,10 @@ export interface AppGameMcpIdentity {
   readonly title: string
   /** One sentence on what the tools do. */
   readonly description: string
-  /** The server's instructions, which name the tools without the prefix. */
+  /**
+   * What connected agents read before the note on sessions, naming the tools without the prefix: the server's
+   * instructions, or those followed by text for connected agents only, such as Blender's `wasd_model` reference.
+   */
   readonly instructions: string
 }
 
@@ -83,7 +86,7 @@ export function appToolStatus(title: string, status: McpManagedServerStatus | un
 /**
  * What connected agents learn about the application sessions they share or keep apart.
  * @param identity - the provider id, such as `blender`, and the application's display name, such as Blender.
- * @returns the note that follows the server's instructions.
+ * @returns the note that follows the identity's `instructions`.
  */
 export function sessionNote(identity: Pick<AppGameMcpIdentity, 'id' | 'title'>): string {
   const { id, title } = identity

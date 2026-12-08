@@ -1,22 +1,24 @@
 /**
  * One review: the image saved as an attachment and sent, with the reviewer's instructions and the agent's description,
- * to the model route of the WASD Engine account, which pays for it as for any model call, and the reply's text
- * returned. The request asks for a low reasoning effort and leaves room for the reasoning, which the output limit
- * counts. Failures become messages for the agent that name no model or provider and ask for another call only when one
- * can help: a used-up account's message passes on where the user pays, and the account's own refusal what the user must
- * do; a missing sign-in asks for one; a route without a usable reviewer, a reviewer that needs a newer WASD Engine, and
- * a request that fails the same way on every try say to go on without a review; a reply without a review asks for a
- * closer view or one more call; and other failures ask to try again once.
+ * which names the work under review and, in its second review, holds the reviewer's first, to the model route of the
+ * WASD Engine account, which pays for it as for any model call, and the reply's text returned. The request asks for a
+ * low reasoning effort and leaves room for the reasoning, which the output limit counts. Failures become messages for
+ * the agent that name no model or provider and ask for another call only when one can help: a used-up account's message
+ * passes on where the user pays, and the account's own refusal what the user must do; a missing sign-in asks for one; a
+ * route without a usable reviewer, a reviewer that needs a newer WASD Engine, and a request that fails the same way on
+ * every try say to go on without a review; a reply without a review asks for a closer view or one more call; and other
+ * failures ask to try again once.
  * @module @deepseek-ai/dsh-graphics-review/src/review
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
 import {
-  BlockAssembler, LlmError,
+  BlockAssembler, HarnessError, LlmError,
   type FinishReason, type GenerateOptions, type LlmFailure, type LlmResolvedModelInfo, type LlmRuntime, type PreparedLlmCall,
   type ReasoningEffortId, type StreamChunk,
 } from '@deepseek-ai/dsh-llm'
+import { GRAPHICS_REVIEW_ERROR } from './errors.ts'
 import type { ReviewImage } from './image.ts'
 import { reviewerPrompt, type ReviewAddon } from './prompt.ts'
 
@@ -41,14 +43,18 @@ export interface ReviewSettings {
 /** What one review sends. */
 export interface ReviewRequest {
   readonly image: ReviewImage
-  /** What the image shows and what it is for. */
+  /** The name of the work under review, as the agent gave it. */
+  readonly work: string
+  /** What the image shows, which part of it is under review, and which is only context. */
   readonly subject: string
   /** The look the game is going for. */
   readonly goal?: string
   /** What to look at most. */
   readonly focus?: string
-  /** For a later review of the same work: what changed since the last one, and which of its notes were left and why. */
+  /** For the second review of a work: what the agent changed since the first, and which of its notes it left and why. */
   readonly previous?: string
+  /** For the second review of a work: the text of its first review, which the reviewer reads again. */
+  readonly earlier?: string
   /** The catalog add-ons that agents may use; the reviewer suggests those that the agent's tools install and run. */
   readonly addons: readonly ReviewAddon[]
   /** The names of the tools the agent has, as a Session calls them; the reviewer suggests only these and Godot. */
@@ -57,9 +63,17 @@ export interface ReviewRequest {
   readonly sessionId?: NonNullable<GenerateOptions['sessionId']>
 }
 
-/** A review that could not be made; the message is for the agent. */
-export class ReviewFailure extends Error {
+/** A review that could not be made, with the code `GRAPHICS_REVIEW_FAILED`; the message is for the agent. */
+export class ReviewFailure extends HarnessError {
   override name = 'ReviewFailure'
+
+  /**
+   * @param message - why the review could not be made and what to do next.
+   * @param options - the route's failure, when one caused it.
+   */
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, GRAPHICS_REVIEW_ERROR.review, options)
+  }
 }
 
 /** What an account's refusal for used-up usage says when it carries no message of its own. */
@@ -160,18 +174,35 @@ function thrownMessage(error: unknown): string {
 }
 
 /**
+ * What the reviewer reads of the agent's changes: in a second review, its own first review and what the agent says it
+ * changed since then, and in a first review only what the agent says, if anything.
+ * @param request - the review.
+ * @returns the lines.
+ */
+function changeLines(request: Pick<ReviewRequest, 'previous' | 'earlier'>): string[] {
+  const { previous, earlier } = request
+  if (earlier === undefined) return previous === undefined ? [] : [`What the agent says it changed since an earlier review: ${previous}`]
+  return [
+    'Your notes from the first review of this work:',
+    earlier,
+    previous === undefined ? 'The agent did not say what it changed.' : `What the agent says it changed since then: ${previous}`,
+  ]
+}
+
+/**
  * The text that the reviewer reads beside the image.
  * @param request - the review.
  * @returns the description.
  */
-export function describeRequest(request: Pick<ReviewRequest, 'image' | 'subject' | 'goal' | 'focus' | 'previous'>): string {
+export function describeRequest(request: Pick<ReviewRequest, 'image' | 'work' | 'subject' | 'goal' | 'focus' | 'previous' | 'earlier'>): string {
   const { image } = request
   return [
     `Image: ${image.name}, ${String(image.width)}x${String(image.height)} px${image.sentWidth === image.width ? '' : `, shown at ${String(image.sentWidth)}x${String(image.sentHeight)} px`}.`,
+    `Work under review: ${request.work}`,
     `What it shows: ${request.subject}`,
     `The look the game is going for: ${request.goal ?? 'not given; judge it against the style the image itself sets.'}`,
     ...request.focus === undefined ? [] : [`Look most at: ${request.focus}`],
-    ...request.previous === undefined ? [] : [`Since the last review of this work: ${request.previous}`],
+    ...changeLines(request),
   ].join('\n')
 }
 

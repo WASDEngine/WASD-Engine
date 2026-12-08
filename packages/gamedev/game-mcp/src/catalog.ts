@@ -72,20 +72,21 @@ const WORKING = 'Each message you send re-reads all you have read: read only wha
 
 /**
  * The overview's paragraph on how a new game is made, in three steps with the time each takes: a plan file that every
- * helper agent reads, helper agents that all start in one message and so work at the same time, each on a batch of
- * about 15 minutes, and one finish with the whole game running. Its last line is for an agent that another agent gave
- * a batch, which makes that batch once and starts no helpers of its own.
+ * helper agent reads; helper agents that all start in one message, each on a batch of about 15 minutes, in the
+ * background and at high effort where the agent's tool can set these, while the agent writes the code, which a helper
+ * writes instead when the agent's tool makes it wait for its helpers; and one finish with the whole game running. Its
+ * last line is for an agent that another agent gave a batch, which makes that batch once and starts no helpers.
  */
 const STEPS = [
-  'A new game takes three steps, under an hour with helper agents:',
+  'A new game takes three steps, under an hour with helpers:',
   // An add-on installs only into a folder that has project.godot, which a new project's folder lacks.
   `1. Plan, 5 minutes: create the project with ${CREATE_PROJECT_TOOL} unless you have its folder, write project.godot, install the add-ons `
-  + 'that fit from the index (game_addons action search), and write a plan file: the look, the rules all assets share, a line for each model, '
-  + 'image, and sound with its path, size, and look, and the code\'s files with the names they share.',
-  '2. Make, 25 minutes: start all helper agents in one message, so that they work at once. You may not act again until all return, '
-  + 'so helpers write the code too. A batch is 15 minutes of work: about 8 models, 4 characters, 45 images, all the sounds, '
-  + 'or 2,000 lines of code. A brief names the plan file, the batch, and its minutes. Code shows a stand-in for a planned file until it exists. '
-  + 'Without helpers, make the batches yourself, code first.',
+  + 'that fit from the index (game_addons action search), and write a plan file: the look, the rules all assets share, a line for each model '
+  + '(with its parts and empties), image, and sound with its path, size, and look, and the code\'s files with the names they share.',
+  '2. Make, 25 minutes: start all helper agents in one message, in the background and at high effort if your agent tool can. '
+  + 'Write the code while they work; if you must wait for them, a helper writes it. A batch is 15 minutes of work: about 8 models, '
+  + '4 characters, 45 images, all the sounds, or 2,000 lines of code. A brief names the plan file and the batch. '
+  + 'Code shows a stand-in until a planned file exists. Without helpers, make the batches yourself, code first.',
   '3. Finish, 20 minutes: run the game with every asset in it, play each feature the user asked for, fix what looks, plays, or sounds wrong, '
   + 'review its graphics once, log it, and stop. Tell the user what you built, the tools and add-ons you used, and what is left.',
   'Given a batch by another agent, make only that: read the plan and the guides of the tools you call, make each asset once, '
@@ -252,7 +253,7 @@ export class GameToolCatalog {
         name: SEARCH_TOOL,
         title: 'Search game tools',
         description: `Search WASD Engine's game development tools${titles} by keyword. Lists the matching tools with their plugin, `
-          + 'description, and parameters, and whether each plugin is ready. Without a query, returns these instructions and every tool\'s name; '
+          + 'description, and parameters, and whether each plugin is ready. Without a query or plugin, returns the server\'s instructions and every tool\'s name; '
           + 'with plugin and no query, returns that plugin\'s guide, which says how to get good results from its tools, and what each of its '
           + 'tools does.',
         inputSchema: {
@@ -324,7 +325,15 @@ export class GameToolCatalog {
    * @returns the overview.
    */
   overview(): string {
-    const providers = this.offeredProviders()
+    return this.overviewOf(this.offeredProviders())
+  }
+
+  /**
+   * Write the overview for the given offered providers, so that one search result describes one set of them.
+   * @param providers - the offered providers, in their order.
+   * @returns the overview.
+   */
+  private overviewOf(providers: readonly GameMcpProvider[]): string {
     const plugins = providers.length === 0
       ? 'No plugin offers tools right now.'
       : `What each plugin adds, by the id that starts its tools' names:\n${providers.map(provider => `- ${provider.id}: ${provider.description}`).join('\n')}`
@@ -374,7 +383,7 @@ export class GameToolCatalog {
         return `- ${provider.id} (${state}): ${names.length === 0 ? 'none right now' : names.join(', ')}`
       })
       return boundText([
-        this.overview(),
+        this.overviewOf(all),
         `Tools, by plugin, with whether the plugin is ready:\n${named.join('\n')}`,
         'Set plugin to read a plugin\'s guide and what each of its tools does, or search with a query to see tools\' parameters.',
       ].join('\n\n'))

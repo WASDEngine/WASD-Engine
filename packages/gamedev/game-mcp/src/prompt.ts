@@ -42,6 +42,6 @@ export function setupPrompt(url: string, token: string): string {
     '',
     'Then load the server; if you load MCP servers only when you start, tell me to restart you. Call search_game_tools to see the tools '
     + 'and whether each one is ready. Games you start with godot_run play inside the WASD Engine window, where I can watch and play them, '
-    + 'so keep using godot_screenshot to see them yourself. WASD Engine must stay open while you use its tools.',
+    + 'so test them with godot_play, which shows you their shots. WASD Engine must stay open while you use its tools.',
   ].join('\n')
 }

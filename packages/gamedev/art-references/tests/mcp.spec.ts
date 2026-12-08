@@ -3,7 +3,7 @@
  * client over HTTP, through the game MCP server and the reference provider, to the fake web, with images sent as image
  * bytes and references saved into the project folder the agent names.
  */
-import { mkdir, readdir, readFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import GameMcpServer, { type GameMcpView } from '@deepseek-ai/dsh-game-mcp'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
@@ -81,9 +81,18 @@ describe('the reference tools over WASD Engine\'s MCP server', () => {
     const plugin = text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'reference' } }))
     expect(plugin).toContain('- Art references (reference_*, ready, 2 tools)')
     expect(plugin).toContain(`Art references guide (where it names one of the tools below without the reference_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n\n`)
+    // One search for a batch of art; a helper agent, whose messages no user reads, chooses the direction itself.
+    expect(MCP_INSTRUCTIONS).toContain('Gather references once for each batch of art you make, such as all the enemies,')
+    // A helper whose brief or plan names the batch's references folder works from it instead of searching again.
+    expect(MCP_INSTRUCTIONS).toContain('when your brief or the game\'s plan names a references folder for the batch, work from it and search no more.')
+    expect(MCP_INSTRUCTIONS).toContain('When a user reads your messages, show them the contact sheet,')
+    expect(MCP_INSTRUCTIONS).toContain('When another agent gave you the task, or you were told to work without questions, choose the direction that fits the request and go on.')
+    expect(MCP_INSTRUCTIONS).toContain('pass their folder, <project>/references/<subject>, to image_generate in images, when you have it, in the same message as reference_save if you like')
+    // The subject's folder is known before the save returns, so a generation can follow it in the same message.
+    expect(JSON.stringify(tools[1]?.inputSchema.properties?.subject)).toContain('such as knight (references/knight) or forest tiles (references/forest-tiles).')
   }, TIMEOUT)
 
-  it('finds references with the contact sheet as image bytes, and saves them into the project it names', async () => {
+  it('finds references with the contact sheet as image bytes, saves them into the project it names, and names them by their absolute paths', async () => {
     const { client, work } = await connected()
     const found = await client.callTool({ name: 'reference_search', arguments: { queries: ['knight sprite'] } })
     expect(found.isError).toBeFalsy()
@@ -96,7 +105,12 @@ describe('the reference tools over WASD Engine\'s MCP server', () => {
       arguments: { project, subject: 'knight', images: ['https://itch.example/cover.png', 'https://gifs.example/slash.gif'] },
     })
     expect(saved.isError).toBeFalsy()
-    expect(text(saved)).toContain('Saved 2 references for knight in references/knight, with their sources in references/knight/SOURCES.md:')
+    // The image tools of connected agents take absolute paths, so the result names the folder and files by theirs.
+    const folder = join(await realpath(project), 'references', 'knight')
+    expect(text(saved)).toContain(`Saved 2 references for knight in ${folder}, with their sources in ${join(folder, 'SOURCES.md')}:\n- ${join(folder, '01-pixel-knight-pack.png')} — `)
+    expect(text(saved)).toContain(`\n- ${join(folder, '02-sword-slash.gif')} — `)
+    expect(text(saved)).toContain(`its frames, numbered with their timing: ${join(folder, '02-sword-slash.frames.png')}`)
+    expect(text(saved)).toContain('\nWork from them now: pass this folder to image_generate in images, when you have it,')
     expect(images(saved)).toEqual(['image/jpeg', 'image/png'])
     expect((await readdir(join(project, 'references', 'knight'))).sort()).toEqual(['01-pixel-knight-pack.png', '02-sword-slash.frames.png', '02-sword-slash.gif', 'SOURCES.md'])
   }, TIMEOUT)

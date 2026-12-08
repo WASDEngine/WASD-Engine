@@ -4,24 +4,58 @@
  */
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { parseInputEvents } from './input.ts'
+import { parseToolInputEvents } from './input.ts'
 import { fixedFps } from './launch.ts'
+import { isListedEntry, printedFields, printedLines } from './log-report.ts'
 import { formatVector } from './run-text.ts'
-import { MAX_INPUT_EVENTS, type ViewParams } from './run.ts'
+import { MAX_INPUT_EVENTS, type ListedEntries, type ViewParams } from './run.ts'
 import {
   captureScreenshot, captureUnseen, checkSaveArgs, holdSaveFile, savingTo, SCREENSHOT_WIDTH, screenshotAfter,
 } from './screenshot-capture.ts'
 import {
   BOOLEAN, boundedInteger, DIGEST_SCHEMA, EVENT_SCHEMA, IMAGE_LEFT_OUT, IMAGE_OBJECT, imageFileProperties, INTEGER, invoke, NUMBER,
-  REGION_MIN_WIDTH, requireRunning, SCREENSHOT_PROPERTIES, SCREENSHOT_SCHEMA, SHEET_LEFT_OUT, STRING, VIEW_SIZE, windowEvents,
-  windowRegion,
+  PRINTED_SCHEMA, REGION_MIN_WIDTH, requireRunning, SCREENSHOT_PROPERTIES, SCREENSHOT_SCHEMA, SHEET_LEFT_OUT, STRING, VIEW_SIZE,
+  windowEvents, windowRegion,
 } from './tool-parts.ts'
 import {
-  describeInput, describeOutcome, describeScreenshot, describeStep, formatDigest, imageBlocks, numberText, point, screenshotBlocks,
-  sizeText, textResult,
+  clip, describeCodeError, describeInput, describeOutcome, describeScreenshot, describeStep, formatDigest, imageBlocks, MESSAGE_CHARS,
+  numberText, point, screenshotBlocks, sizeText, textResult,
 } from './tool-text.ts'
 import type { GodotToolHost, GodotToolSurface } from './tools.ts'
 import { MAX_VIDEO_SECONDS } from './video.ts'
+
+/** Most lines that a recording's result quotes of what the game printed while its code ran. */
+const RECORD_PRINTED_LINES = 10
+
+/** Most characters of the lines that a recording's result quotes. */
+const RECORD_PRINTED_CHARS = 1000
+
+/**
+ * The sentence of a recording's result about its code.
+ * @param value - how the code ended and the lines the game printed during the recording.
+ * @returns the sentence, or nothing for a recording without code.
+ */
+function describeRecordCode(value: {
+  readonly code?: {
+    readonly value?: unknown
+    readonly valueType?: string
+    readonly seconds?: number
+    readonly error?: string
+    readonly running?: boolean
+  }
+  readonly printed?: readonly string[]
+  readonly morePrinted?: number
+}): string {
+  const { code } = value
+  if (code === undefined) return ''
+  const printed = value.printed === undefined
+    ? ''
+    : ` Printed: ${value.printed.join('; ')}${value.morePrinted === undefined ? '' : `; … and ${value.morePrinted} more lines; read them with godot_logs.`}`
+  if (code.running === true) return `The code was still running when the recording ended; it keeps running in the game.${printed}`
+  if (code.error !== undefined) return `${describeCodeError(code.error)}${printed}`
+  const seconds = code.seconds === undefined ? '' : ` after ${code.seconds.toFixed(2)} s`
+  return `The code returned ${code.valueType ?? 'null'}: ${clip(JSON.stringify(code.value ?? null), MESSAGE_CHARS)}${seconds}.${printed}`
+}
 
 /**
  * The tools that see and play the running game: screenshots, input, waits, views, recordings, and game controls.
@@ -116,7 +150,7 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
         ],
       },
       async execute(args, exec) {
-        const events = parseInputEvents(args.events, MAX_INPUT_EVENTS)
+        const events = parseToolInputEvents(args.events, MAX_INPUT_EVENTS)
         return invoke(host, exec, async (agent, session) => {
           const run = requireRunning(session)
           const delivered = windowEvents(session, run, events, args.coordinate_space)
@@ -316,8 +350,8 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
     }),
     defineTool({
       name: 'godot_record',
-      description: 'Record the running game to an MP4 video (H.264) while it plays, optionally sending input events, and see a sheet of frames from '
-        + 'across it to judge motion. The WASD Engine window encodes the video. For films without dropped frames, start the game with engine_args '
+      description: 'Record the running game to an MP4 video (H.264) while it plays, optionally sending input events or running code, and see a sheet of '
+        + 'frames from across it to judge motion. The WASD Engine window encodes the video. For films without dropped frames, start the game with engine_args '
         + '["--fixed-fps", "30"]: the recording then captures every frame, each advancing the game by the same time, and seconds counts seconds of video.',
       parameters: {
         seconds: { type: 'number', required: true, description: `Seconds to record, from 0.5 to ${MAX_VIDEO_SECONDS}: real seconds, or seconds of video in a run with --fixed-fps.` },
@@ -327,6 +361,11 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
         replace: { type: 'boolean', description: 'Replace an existing file at path.' },
         events: { type: 'array', items: { type: 'object', additionalProperties: true }, description: `Input events to send from the recording's start, as godot_input's events, at most ${MAX_INPUT_EVENTS}.` },
         coordinate_space: { type: 'string', enum: ['screenshot', 'window'], description: 'Unit of the events\' mouse coordinates. Default: screenshot.' },
+        code: {
+          type: 'string',
+          description: 'GDScript statements, as godot_eval code takes them, started when the recording starts, to play the game while it records; '
+            + 'they may await. The result reports their value or error and the lines they print.',
+        },
         sheet_frames: { type: 'integer', description: 'Frames in the returned sheet, spread from start to end, 0 to 24. Default: 12.' },
       },
       output: {
@@ -345,6 +384,13 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
             height: INTEGER,
             fixedFps: BOOLEAN,
             inputError: { type: 'string' },
+            code: {
+              type: 'object',
+              additionalProperties: false,
+              properties: { value: { type: 'json' }, valueType: { type: 'string' }, seconds: { type: 'number' }, error: { type: 'string' }, running: { type: 'boolean' } },
+              description: 'How the code ended: its value and the seconds after the recording\'s start, its error, or that it still ran.',
+            },
+            ...PRINTED_SCHEMA,
             sheetTimes: { type: 'array', items: { type: 'number' } },
             sheet: IMAGE_OBJECT,
             sheetLeftOut: { type: 'boolean', description: 'Whether the result has no sheet because the Session receives no images.' },
@@ -356,6 +402,8 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
           const skipped = value.skipped > 0 ? ` The game skipped ${value.skipped} frames because capturing fell behind; start it with --fixed-fps to keep every frame.` : ''
           const lines = [`Recorded ${value.seconds.toFixed(2)} s at ${numberText(value.fps)} fps, ${pacing}: ${value.frames} frames of ${value.width}x${value.height} px in ${value.codec}, saved to ${value.path} (${sizeText(value.bytes)}).${skipped}`]
           if (value.inputError !== undefined) lines.push(`The input events stopped at an error: ${value.inputError}`)
+          const code = describeRecordCode(value)
+          if (code !== '') lines.push(code)
           if (value.sheetTimes !== undefined && value.sheetTimes.length > 0) {
             lines.push(`The sheet shows ${value.sheetTimes.length} frames left to right, top to bottom, at ${value.sheetTimes.map(time => `${time.toFixed(2)} s`).join(', ')}.`)
           }
@@ -369,9 +417,13 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
         const maxWidth = boundedInteger(args.max_width, 'max_width', 1920, 64, 3840)
         const sheetFrames = boundedInteger(args.sheet_frames, 'sheet_frames', 12, 0, 24)
         if (args.fps !== undefined) boundedInteger(args.fps, 'fps', 30, 1, 60)
-        const events = args.events === undefined ? undefined : parseInputEvents(args.events, MAX_INPUT_EVENTS)
+        const events = args.events === undefined ? undefined : parseToolInputEvents(args.events, MAX_INPUT_EVENTS)
+        if (args.code !== undefined && args.code.trim() === '') throw new Error('code must not be empty.')
+        // The errors that the code stopped at are in the result's own words, so the closing report leaves them out.
+        let listed: ListedEntries | undefined
         return invoke(host, exec, async (agent, session) => {
           const run = requireRunning(session)
+          const before = run.logs.lastSeq
           const delivered = windowEvents(session, run, events, args.coordinate_space)
           // The video needs no images, so a Session that receives none records it and goes without the sheet.
           const pictures = sheetFrames > 0 ? await surface.pictures(exec, agent) : undefined
@@ -386,7 +438,17 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
             replace: args.replace === true,
             ...args.path === undefined ? {} : { path: args.path },
             ...delivered === undefined ? {} : { events: delivered },
+            ...args.code === undefined ? {} : { code: args.code },
           }, exec.signal)
+          let code = video.code
+          if (code !== undefined && 'error' in code) {
+            listed = code.listed
+            // The result value keeps the error alone; which entries it lists matters only to the closing report.
+            code = { error: code.error }
+          }
+          const printed = video.code === undefined
+            ? {}
+            : printedFields(printedLines(run.logs.filter(entry => entry.seq > before), RECORD_PRINTED_LINES, RECORD_PRINTED_CHARS))
           const sheet = pictures === undefined || video.sheet === undefined
             ? undefined
             : await pictures.store({ data: video.sheet.data, mediaType: 'image/jpeg', width: video.sheet.width, height: video.sheet.height, name: 'godot-recording-sheet.jpg' }, exec.signal)
@@ -402,11 +464,13 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
             height: video.height,
             fixedFps: video.fixedFps,
             ...video.inputError === undefined ? {} : { inputError: video.inputError },
+            ...code === undefined ? {} : { code: { ...code } },
+            ...printed,
             ...video.sheet === undefined ? {} : { sheetTimes: [...video.sheet.times] },
             ...sheet === undefined ? {} : { sheet },
             ...sheetLeftOut ? { sheetLeftOut: true } : {},
           }
-        })
+        }, { omit: entry => isListedEntry(listed, entry) })
       },
     }),
     defineTool({

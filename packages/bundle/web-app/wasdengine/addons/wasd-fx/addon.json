@@ -2,7 +2,7 @@
   "id": "wasd-fx",
   "title": "WASD FX",
   "host": "godot",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "category": "rendering",
   "cue": "effects by name: explosion, fire, smoke, hit flash, dissolve",
   "summary": "Eighteen effects in one line each: explosions, sparks, impacts, muzzle flashes, magic, pickups, fire, smoke, steam, embers. Also a hit flash, an outline, and a dissolve on any thing. No setup.",

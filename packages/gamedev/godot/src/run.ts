@@ -200,6 +200,30 @@ export class GodotRequestError extends Error {
   override name = 'GodotRequestError'
 }
 
+/** The log entries that a failure's message lists: the entries of one file up to a sequence number. */
+export interface ListedEntries {
+  /** The `res://` path that the listed entries name as their file. */
+  readonly file: string
+  /** The sequence number of the run's last log entry when the failure arrived; the listed entries come at or before it. */
+  readonly throughSeq: number
+}
+
+/**
+ * Code that the game ran stopped at an error. The message lists the errors that the code's script logged until then,
+ * which the run's log holds too.
+ */
+export class GodotCodeError extends GodotRequestError {
+  override name = 'GodotCodeError'
+
+  /**
+   * @param message - the game's message, with the errors by line of the code.
+   * @param listed - the log entries that the message lists.
+   */
+  constructor(message: string, readonly listed: ListedEntries) {
+    super(message)
+  }
+}
+
 /** A startup failure whose message explains it. */
 class StartupFailure extends Error {}
 
@@ -263,6 +287,20 @@ const PauseReply = z.object({ paused: z.boolean(), frame: z.number().int() })
 const EvalReply = z.object({ value: z.json(), valueType: z.string() })
 
 const TreeReply = z.object({ tree: z.json(), truncated: z.boolean() })
+
+const LocateReply = z.union([
+  z.object({
+    found: z.literal(true),
+    path: z.string(),
+    class: z.string(),
+    text: z.string(),
+    x: z.number(),
+    y: z.number(),
+    disabled: z.boolean(),
+    buttons: z.array(z.string()),
+  }),
+  z.object({ found: z.literal(false), reason: z.enum(['no_match', 'missing', 'not_control', 'elsewhere', 'hidden']), buttons: z.array(z.string()) }),
+])
 
 /**
  * Screenshot metadata from the harness. A screenshot of a region of the window carries the region in window pixels:
@@ -341,6 +379,12 @@ export type EvalReply = z.infer<typeof EvalReply>
 
 /** A scene tree description. */
 export type TreeReply = z.infer<typeof TreeReply>
+
+/**
+ * The visible control that a click aims at: its node path, class, text, center in window pixels, and whether it is a
+ * disabled button; or why none was found. Both list the texts of the visible buttons.
+ */
+export type LocateReply = z.infer<typeof LocateReply>
 
 /** A frame in which the game's main loop is busy, and the real time from which, by the Host's clock. */
 interface BusyFrame {
@@ -469,6 +513,8 @@ export class GodotRun {
   private phase: GodotRunPhase = 'preparing'
   private revisionValue = 0
   private readonly startedAt = Date.now()
+  /** Real time when the game process was spawned, after the import step; undefined before. */
+  private spawnTime: number | undefined
   private readonly lifetime = new AbortController()
   private readonly listeners = new Set<(event: GodotRunEvent) => void>()
   private readonly frameSinks = new Set<FrameSink>()
@@ -586,6 +632,14 @@ export class GodotRun {
   /** Godot version the harness reported, once connected. */
   get godotVersion(): string | undefined {
     return this.godot
+  }
+
+  /**
+   * When the game process was spawned, after the import step, so that a file the game reads and that changed later
+   * is newer than this run's game; undefined before the spawn.
+   */
+  get spawnedAt(): number | undefined {
+    return this.spawnTime
   }
 
   /**
@@ -945,6 +999,18 @@ export class GodotRun {
   }
 
   /**
+   * Find the visible control in the game window that a click aims at: in the root viewport or in a window that Godot
+   * embeds in it, such as a dialog or a popup.
+   * @param target - the control's text, matched exactly and then without case, buttons before other controls and the
+   *   last in tree order among equals; or its node path, starting with `/`.
+   * @param signal - cancellation.
+   * @returns the control and its center in window pixels, or why none was found; both with the visible buttons' texts.
+   */
+  async locate(target: string, signal: AbortSignal): Promise<LocateReply> {
+    return LocateReply.parse((await this.send('locate', { target }, { signal, bounded: true })).result)
+  }
+
+  /**
    * Sample the game's performance for `seconds` of real time, then, for `scriptSeconds` more, profile its scripts
    * where the runtime can. The sample ends early, with `timedOut`, once those seconds plus `requestTimeoutMs` of real
    * time have passed since the game received it.
@@ -1036,6 +1102,7 @@ export class GodotRun {
     const { port } = server.address() as AddressInfo
     const token = randomBytes(16).toString('hex')
     server.on('connection', (socket) => { this.admit(socket, token) })
+    this.spawnTime = Date.now()
     const handle = this.deps.subprocess.spawn({
       argv: gameArgv(this.spec, port, token),
       cwd: this.spec.project.dir,
@@ -1225,7 +1292,11 @@ export class GodotRun {
     if (pending === undefined) return
     if (!result.ok) {
       this.settle(result.id, pending)
-      pending.reject(new GodotRequestError(result.error ?? 'The game refused the request.'))
+      const message = result.error ?? 'The game refused the request.'
+      // The game sends the entries that the message lists before its answer, so the log holds them all by now.
+      pending.reject(result.script === undefined
+        ? new GodotRequestError(message)
+        : new GodotCodeError(message, { file: result.script, throughSeq: this.logs.lastSeq }))
       return
     }
     if (pending.wants !== undefined && pending.data === undefined) {

@@ -8,20 +8,21 @@ import { callFolder, type CallFolders, projectMcpTool } from '@deepseek-ai/dsh-g
 import type { GameMcpProvider } from '@deepseek-ai/dsh-game-mcp'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { audioToolDefinitions, type AudioToolHost, type AudioToolSurface } from './tools.ts'
-import type { AudioPicture } from './types.ts'
 
 /** How connected agents use the audio tools. */
-export const MCP_INSTRUCTIONS = 'The audio tools list a game project\'s sound effects, dialogue, and music and measure them as WASD Engine\'s Audio panel plays them, since you cannot listen. '
+export const MCP_INSTRUCTIONS = 'The audio tools list a game project\'s sounds and measure them, since you cannot listen. '
   + 'Pass the game project\'s folder as project, an absolute path, and sound paths relative to it. '
-  + 'audio_search lists the sounds with their kind, format, and length and how many each folder holds; audio_review measures one sound: '
-  + 'its peak and loudness, clipping, silence at either end, spectrum, whether it loops without a click, its stereo channels, and how Godot imports it, and with picture a picture of its waveform and spectrogram, for when the figures leave a question. '
-  + 'The open WASD Engine window decodes the sound. Set show to open the sound in the user\'s Audio panel when you want them to listen to it.'
+  + 'audio_search lists the sounds with their kind, format, and length and how many each folder holds. '
+  + 'audio_review with paths measures many sounds or whole folders in one call and returns one table: kind, length, loudness, peak, silence at each end, and hits. '
+  + 'With path it measures one sound in depth: clipping, spectrum, whether it loops without a click, its stereo channels, and how Godot imports it. picture adds the waveforms. '
+  + 'Sound effects from elevenlabs_sound_effect arrive measured, so review music, sounds from elsewhere, and a sound whose row leaves a question. '
+  + 'With paths, .wav files need no window; the open WASD Engine window decodes the rest. Set show to open one sound in the user\'s Audio panel when you want them to listen to it.'
 
 /** What the provider's status says while no WASD Engine window is connected. */
-export const NO_WINDOW_STATUS = 'No WASD Engine window is open, so audio_review fails until the user opens one; audio_search works without it.'
+export const NO_WINDOW_STATUS = 'No WASD Engine window is open, so audio_review measures only .wav files, with paths, until the user opens one; audio_search works without it.'
 
-/** The picture of each call, waiting for the call's result. */
-type CapturedPictures = WeakMap<ToolRunContext, AudioPicture>
+/** The PNG picture of each call, waiting for the call's result. */
+type CapturedPictures = WeakMap<ToolRunContext, Buffer>
 
 /**
  * The picture surface of connected agents: each call's picture waits for its result, which sends it after its text.
@@ -31,8 +32,8 @@ type CapturedPictures = WeakMap<ToolRunContext, AudioPicture>
 function mcpPictures(pictures: CapturedPictures): AudioToolSurface {
   return {
     seesImages: () => Promise.resolve(true),
-    keep(exec, picture) {
-      pictures.set(exec, picture)
+    keep(exec, png) {
+      pictures.set(exec, png)
       return Promise.resolve([])
     },
   }
@@ -51,8 +52,8 @@ export function audioMcpProvider(host: AudioToolHost): GameMcpProvider {
     project: async exec => callFolder(await host.project(exec), folders, exec),
   }
   const tools = audioToolDefinitions(named, mcpPictures(pictures)).map(definition => projectMcpTool(definition, folders, (exec) => {
-    const picture = pictures.get(exec)
-    return picture === undefined ? [] : [picture]
+    const png = pictures.get(exec)
+    return png === undefined ? [] : [{ data: png.toString('base64'), mediaType: 'image/png' }]
   }))
   return {
     id: 'audio',
@@ -60,7 +61,7 @@ export function audioMcpProvider(host: AudioToolHost): GameMcpProvider {
     description: 'List a game\'s sound effects, dialogue, and music, and measure them.',
     instructions: MCP_INSTRUCTIONS,
     tools: () => tools,
-    // The tools run either way; audio_review alone needs a window to decode the sound.
+    // The tools run either way; audio_review needs a window for every sound but a .wav file in a table.
     status: () => Promise.resolve(host.windowConnected() ? { state: 'ready' } : { state: 'ready', message: NO_WINDOW_STATUS }),
   }
 }

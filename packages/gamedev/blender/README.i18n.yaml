@@ -9,8 +9,8 @@
   en: eed18107d2aae81d
   zh: 877fe549341a7661
 /deepseek-ai-dsh-blender/summary:
-  en: f478ebf177d97427
-  zh: a3622aed60df72ce
+  en: 8065dde6a6f0228a
+  zh: 3ce6cc4610ec640e
 /deepseek-ai-dsh-blender/table-of-contents:
   en: d152484eb41ac6b4
   zh: 725b47765ee8f30b
@@ -24,8 +24,8 @@
   en: b7315842930901ed
   zh: b174e87ae23c0616
 /deepseek-ai-dsh-blender/use-this-package/configuration:
-  en: a7e6cae6f0477c7d
-  zh: f45b46c4d3ef6cef
+  en: 5b43657e02574446
+  zh: 8615a527aa868afd
 /deepseek-ai-dsh-blender/use-this-package/backends:
   en: 74ed2ac1bd8838f6
   zh: 44d5482f1dfe28e0
@@ -33,8 +33,8 @@
   en: ac3ad30d803ff095
   zh: 7aba42eacfc2325c
 /deepseek-ai-dsh-blender/use-this-package/tools:
-  en: 326a7d59c37b6048
-  zh: dd0559c8850cf7d8
+  en: e27dfa4701e7a126
+  zh: 302577995f69f828
 /deepseek-ai-dsh-blender/use-this-package/one-blender-session-per-conversation:
   en: 1b3260a4b9605736
   zh: b45bb1a27dce117a
@@ -42,29 +42,32 @@
   en: 151983aa3998f216
   zh: 757ac8132e1e82a8
 /deepseek-ai-dsh-blender/use-this-package/headless-operation:
-  en: 0a2de624a97d880e
-  zh: c5c3cce58d93e14f
+  en: d9a95a806a329010
+  zh: 208d9b3cfe26d29c
 /deepseek-ai-dsh-blender/use-this-package/checkpoints:
   en: cf8c0ae579760c2c
   zh: 1348b6819e4bd676
 /deepseek-ai-dsh-blender/use-this-package/script-runs:
-  en: 61799d0ca0500307
-  zh: 3abb3d510acf0f96
+  en: 68eadad18215c424
+  zh: 0b061f2aa77fa670
+/deepseek-ai-dsh-blender/use-this-package/model-builds:
+  en: 10db0f7f69096949
+  zh: cacb278ea7e6c3e3
 /deepseek-ai-dsh-blender/use-this-package/video-edits:
   en: 7c90cec23f8f451d
   zh: fadb0c8e50fe0ac9
 /deepseek-ai-dsh-blender/use-this-package/files-under-the-data-directory:
-  en: 39967ba4e632077c
-  zh: acce8b23dedff42e
+  en: d359fa7d833afd90
+  zh: 2d6596025cb743fb
 /deepseek-ai-dsh-blender/use-this-package/plugin-icon:
   en: 331d47b2103c4b00
   zh: 3d82f878b21b5a06
 /deepseek-ai-dsh-blender/understand-the-implementation:
-  en: 75dbfab689084fa2
-  zh: f229a10ca1a48f99
+  en: b2fa04add9749fe5
+  zh: 7b0ec64c4309ce95
 /deepseek-ai-dsh-blender/understand-the-implementation/verify-against-real-blender:
-  en: 4572c0f8ee3f9495
-  zh: 334432e2836dcb3c
+  en: f32bf2e5c445d227
+  zh: 6ad16273df350357
 /deepseek-ai-dsh-blender/further-exploration:
   en: cfc48c6f5a5b8af3
   zh: d6db5fb082326c28
@@ -75,14 +78,14 @@
   en: 0069f7069888ddbc
   zh: 2e37d4f635b33448
 /deepseek-ai-dsh-blender/model-experience/blender-tool-declarations/what-the-model-sees:
-  en: 8f56aaf9984d1c03
-  zh: 796ff9b72ad78010
+  en: 696a0eea2f5fb70a
+  zh: 0c8587af0cc975ed
 /deepseek-ai-dsh-blender/model-experience/blender-tool-declarations/token-effect:
-  en: 10f206a580020a83
-  zh: 73e99677227a5509
+  en: 7e28cd3250082ffc
+  zh: e3a02adcf88ad677
 /deepseek-ai-dsh-blender/model-experience/blender-tool-declarations/kv-cache-effect:
-  en: 29e53189350f012a
-  zh: 0ce3fb4182fd642f
+  en: a0b25b5cf714dd69
+  zh: f079ac17ac3d2a8d
 /deepseek-ai-dsh-blender/model-experience/server-instructions-in-the-system-prompt:
   en: 8643a279f586bfd3
   zh: 208bccd112725bde
@@ -98,21 +101,33 @@
 /deepseek-ai-dsh-blender/model-experience/server-instructions-in-the-system-prompt/kv-cache-effect:
   en: 457158b3658aae47
   zh: b6a061d2499c0716
+/deepseek-ai-dsh-blender/model-experience/guide-for-connected-agents:
+  en: c212d8d202c0bbbd
+  zh: fc68a1e6eb778ec2
+/deepseek-ai-dsh-blender/model-experience/guide-for-connected-agents/what-the-model-sees:
+  en: 6ee576c8ee636eb2
+  zh: 68eb4e2d3f8fdf2f
+/deepseek-ai-dsh-blender/model-experience/guide-for-connected-agents/token-effect:
+  en: dbbb23f682cef4dc
+  zh: e6120965fb06fd8f
+/deepseek-ai-dsh-blender/model-experience/guide-for-connected-agents/kv-cache-effect:
+  en: 204f0f91df680d76
+  zh: 143ec4798d106756
 /deepseek-ai-dsh-blender/model-experience/tool-results-and-images:
   en: 5120649c8c29354d
   zh: 445a2b087d242747
 /deepseek-ai-dsh-blender/model-experience/tool-results-and-images/what-the-model-sees:
-  en: 32ea560a71887769
-  zh: c0d901715221171a
+  en: 0f77aeb86c62813b
+  zh: 49c71ae352b7c787
 /deepseek-ai-dsh-blender/model-experience/tool-results-and-images/token-effect:
-  en: 67adbc511ef7cedc
-  zh: 3fe971b4e5349f50
+  en: f46a62e413ebc4db
+  zh: 5d314c84ae9c0d68
 /deepseek-ai-dsh-blender/model-experience/tool-results-and-images/kv-cache-effect:
   en: 00af0e13a5a63f94
   zh: d47c97c3223c19f5
 /deepseek-ai-dsh-blender/known-limitations-and-deferred-work:
-  en: 5d46783893e6b326
-  zh: 592c3c570eccca43
+  en: 9649050dcb7799ef
+  zh: 94081eca4e37b048
 /deepseek-ai-dsh-blender/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 8ec3e73528ddb1a6

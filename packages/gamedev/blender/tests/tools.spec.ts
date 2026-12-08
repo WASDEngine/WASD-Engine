@@ -36,7 +36,9 @@ function scriptRuns(report?: (call: ScriptCall) => ScriptCallReport) {
 }
 
 /** The size of the `execute_python` preview that the plugin's Config gives by default. */
-const PREVIEW = { executePreviewEdge: 512, executePreviewMaxEdge: 768 }
+const PREVIEW = {
+  executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
+}
 
 function harness(replies: Record<string, Reply>, notes: string[] = [], scripts = scriptRuns(), running = true, preview = PREVIEW) {
   const calls: Call[] = []
@@ -87,8 +89,9 @@ describe('tool set', () => {
   it('lists the Blender tools in a stable order with titles and descriptions', () => {
     const tools = blenderTools({ call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot: '/data', requestTimeoutMs: 1000, maxTimeoutMs: 1000 }, scriptRuns(), PREVIEW)
     expect(tools.map(tool => tool.name)).toEqual([
-      'scene_info', 'object_info', 'execute_python', 'new_scene', 'open_blend', 'save_blend', 'import_file', 'export_gltf',
-      'export_file', 'render_preview', 'render', 'python_api', 'run_script', 'edit_video', 'checkpoint', 'undo', 'close_session',
+      'build_models', 'scene_info', 'object_info', 'execute_python', 'new_scene', 'open_blend', 'save_blend', 'import_file',
+      'export_gltf', 'export_file', 'render_preview', 'render', 'python_api', 'run_script', 'edit_video', 'checkpoint', 'undo',
+      'close_session',
     ])
     for (const tool of tools) {
       expect(tool.title).toMatch(/^[A-Z.]/)
@@ -404,7 +407,7 @@ describe('execute_python preview', () => {
 
   it('renders the preview at the configured size, which its parameter names', async () => {
     const { calls, run, schema } = harness({ execute_python: { result: null, output: '', seconds: 0 }, render_preview: previewReply }, [], scriptRuns(), true, {
-      executePreviewEdge: 256, executePreviewMaxEdge: 400,
+      ...PREVIEW, executePreviewEdge: 256, executePreviewMaxEdge: 400,
     })
     expect(z.globalRegistry.get(schema('execute_python').shape.preview!)?.description)
       .toBe('A small preview after the code, as render_preview renders it, at 256 pixels a view in an image at most 400 pixels a side; {} renders '
@@ -490,7 +493,7 @@ describe('render', () => {
 
 /** A run report with the fields that every run has. */
 function runReport(fields: Partial<ScriptRunReport> & Pick<ScriptRunReport, 'folder' | 'status'>): ScriptRunReport {
-  return { args: [], durationMs: 0, files: [], totalFiles: 0, ...fields }
+  return { args: [], durationMs: 0, limitMs: 0, files: [], totalFiles: 0, ...fields }
 }
 
 describe('run_script', () => {

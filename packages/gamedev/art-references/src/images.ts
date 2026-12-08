@@ -12,7 +12,8 @@
 import type sharp from 'sharp'
 import type { Sharp } from 'sharp'
 import {
-  checkerboard, drawLabel, fitInto, SHEET_GAP as GAP, type Fit, type Placement, type RawPicture,
+  cellOrigin, cellPlacements, checkerboard, drawLabel, fitInto, SHEET_GAP as GAP, type Fit, type Placement, type RawPicture,
+  type SheetGrid,
 } from '@deepseek-ai/dsh-game-mcp/kit'
 import { createLazyRequire } from '@deepseek-ai/dsh-lazy-require'
 import type { ModelImage, ReferenceImageFormat, ReferenceImageInfo } from './types.ts'
@@ -216,8 +217,9 @@ export interface EncodedSheet {
 }
 
 /**
- * Draw the numbered contact sheet of a search's images: each image centered in a square over a checkerboard, its
- * number in the top-left corner, and its tag, such as GIF 12, in the bottom-left corner.
+ * Draw the numbered contact sheet of a search's images on the kit's grid of square cells: each image centered in its
+ * cell over a checkerboard with its number in the top-left corner, as the kit places a cell, and its tag, such as GIF
+ * 12, in the bottom-left corner.
  * @param entries - the images in number order, each drawn for the layout's cell; at least one.
  * @param layout - cell size and columns.
  * @returns the sheet as a JPEG file.
@@ -225,27 +227,20 @@ export interface EncodedSheet {
 export async function drawContactSheet(entries: readonly SheetEntry[], layout: SheetLayout): Promise<EncodedSheet> {
   const columns = Math.min(layout.columns, entries.length)
   const rows = Math.ceil(entries.length / columns)
-  const width = GAP + columns * (layout.cell + GAP)
-  const height = GAP + rows * (layout.cell + GAP)
-  const board = checkerboard(layout.cell, layout.cell)
-  const scale = Math.max(2, Math.round(layout.cell / 96))
-  const placements: Placement[] = []
-  for (const [index, entry] of entries.entries()) {
-    const left = GAP + (index % columns) * (layout.cell + GAP)
-    const top = GAP + Math.floor(index / columns) * (layout.cell + GAP)
-    placements.push({ picture: board, left, top })
-    placements.push({
-      picture: entry.picture,
-      left: left + Math.floor((layout.cell - entry.picture.width) / 2),
-      top: top + Math.floor((layout.cell - entry.picture.height) / 2),
-    })
-    placements.push({ picture: drawLabel(String(entry.number), scale), left, top })
-    if (entry.tag !== '') {
-      const tag = drawLabel(entry.tag, Math.max(1, scale - 1))
-      placements.push({ picture: tag, left, top: top + layout.cell - tag.height })
-    }
+  const grid: SheetGrid = {
+    count: entries.length, columns, rows, cellWidth: layout.cell, cellHeight: layout.cell, gap: GAP,
+    width: GAP + columns * (layout.cell + GAP), height: GAP + rows * (layout.cell + GAP),
   }
-  const { data, info } = await compose(width, height, placements)
+  const background = checkerboard(layout.cell, layout.cell)
+  const labelScale = Math.max(2, Math.round(layout.cell / 96))
+  const placements = entries.flatMap((entry, index): Placement[] => {
+    const cell = cellPlacements(grid, index, entry.picture, { number: entry.number, background, labelScale })
+    if (entry.tag === '') return cell
+    const tag = drawLabel(entry.tag, Math.max(1, labelScale - 1))
+    const { left, top } = cellOrigin(grid, index)
+    return [...cell, { picture: tag, left, top: top + layout.cell - tag.height }]
+  })
+  const { data, info } = await compose(grid.width, grid.height, placements)
     .jpeg({ quality: 88, chromaSubsampling: '4:4:4', mozjpeg: true }).toBuffer({ resolveWithObject: true })
   return { data, width: info.width, height: info.height }
 }

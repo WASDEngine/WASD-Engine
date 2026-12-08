@@ -24,7 +24,7 @@ WasdSurface.paint($Level/Houses, bricks)    # every mesh and CSG shape under a n
 | Made | `plastic`, `rubber`, `fabric` |
 | Blocking out | `grid`: a line every meter, a stronger one every five |
 
-One shader lays every pattern out in meters of the world, from three sides, so a brick is 24 by 7.5 cm on any wall, floor, or boulder of any size or scale, and generated or CSG geometry looks finished. Nothing is downloaded: a Web build makes the one small picture all surfaces share in 67 ms, and a street of 24 houses in 11 surfaces runs at 60 fps there. Make each material once and give it to every mesh of that surface.
+One shader lays every pattern out in meters of the world, from three sides, so a brick is 24 by 7.5 cm on any wall, floor, or boulder, and generated or CSG geometry looks finished. Nothing is downloaded: a Web build makes the one small picture all surfaces share in 67 ms, and a street of 24 houses in 11 surfaces runs at 60 fps there. Make each material once and give it to every mesh of that surface.
 
 Options, in a dictionary after the name:
 
@@ -53,7 +53,7 @@ Give it the folder that `polyhaven_download` or `ambientcg_download` filled. It 
 
 ## Humans
 
-A character from MPFB (MakeHuman), like many other .glb characters, comes into Godot with every material see-through and none made for a face: eyes, teeth, and the back of the hair show through the skin, lashes smear into a band over each eye, and teeth take the sky's blue.
+A character from MPFB, like many other .glb characters, comes into Godot with every material see-through and none made for a face: eyes, teeth, and the back of the hair show through the skin, lashes smear into a band over each eye, and teeth take the sky's blue.
 
 ```gdscript
 var human := preload("res://characters/human.glb").instantiate()

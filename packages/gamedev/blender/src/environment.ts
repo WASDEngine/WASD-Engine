@@ -26,6 +26,18 @@ export const BPY_VERSION_PATTERN = /^\d+\.\d+\.\d+$/
 export const ADDON_STORE_VARIABLE = 'WASD_ADDON_STORE'
 
 /**
+ * Environment variable that names the folder holding the `wasd_model` package to the worker and to script runs, which
+ * put it on `sys.path`: Python started with `-I` ignores `PYTHONPATH`.
+ */
+export const MODEL_LIBRARY_VARIABLE = 'WASD_MODEL_LIBRARY'
+
+/**
+ * Environment variable that gives the `wasd_model` library the number of threads for its bakes and renders: a
+ * Session's worker gets `workerCores` and a script run `scriptCores`, each when above 0; without it the library uses 2.
+ */
+export const THREADS_VARIABLE = 'WASD_BLENDER_THREADS'
+
+/**
  * Environment variable that makes the worker script run one script and exit instead of serving requests: the
  * script's absolute path.
  */
@@ -44,6 +56,12 @@ export const USER_RESOURCES_FOLDER = 'blender-user'
 /** A Python minor version such as `3.13`. */
 export const PYTHON_VERSION_PATTERN = /^3\.\d+$/
 
+/** Fewest milliseconds that `build_models` may give one model, whether by `modelTimeoutMs` or by a call's `timeout_seconds`. */
+export const MIN_MODEL_TIMEOUT_MS = 10_000
+
+/** Fewest pixels of a `build_models` sheet: the largest sheet, 40 models, then gets cells of 40 pixels. */
+export const MIN_SHEET_PIXELS = 64_000
+
 const ServerOptions = z.strictObject({
   ...AppServerOptionFields,
   backend: z.enum(['auto', 'bpy', 'app']),
@@ -60,6 +78,9 @@ const ServerOptions = z.strictObject({
   scriptLogBytes: z.int().min(1),
   executePreviewEdge: z.int().min(64).max(AGENT_IMAGE_MAX_EDGE),
   executePreviewMaxEdge: z.int().min(64).max(AGENT_IMAGE_MAX_EDGE),
+  modelTimeoutMs: z.int().min(MIN_MODEL_TIMEOUT_MS),
+  modelPictureEdge: z.int().min(64).max(AGENT_IMAGE_MAX_EDGE / 2),
+  sheetMaxPixels: z.int().min(MIN_SHEET_PIXELS).max(AGENT_IMAGE_MAX_EDGE ** 2),
 })
 
 /**
@@ -257,18 +278,20 @@ function venvPython(directory: string, platform: NodeJS.Platform): string {
   return platform === 'win32' ? paths.join(directory, 'Scripts', 'python.exe') : paths.join(directory, 'bin', 'python')
 }
 
-const REDIRECTING_VARIABLES = new Set([
+const REMOVED_VARIABLES = new Set([
   'PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'VIRTUAL_ENV', 'ELECTRON_RUN_AS_NODE', SCRIPT_VARIABLE, BLEND_FILE_VARIABLE,
+  THREADS_VARIABLE,
 ])
 
 /**
  * The environment for uv and the worker: the server's own environment without variables that
- * would redirect Python's module search, the Electron runtime flag, or the worker script's script mode.
+ * would redirect Python's module search, the Electron runtime flag, the worker script's script mode, or the threads
+ * that the server gives Blender.
  * @param env - the MCP server process environment.
  * @returns a copy safe to pass to child processes.
  */
 export function childEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(env).filter(([name]) => !REDIRECTING_VARIABLES.has(name)))
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !REMOVED_VARIABLES.has(name)))
 }
 
 /** How a command ended, as a clause: `exit code 2` or `signal SIGKILL`. */
@@ -442,8 +465,16 @@ export async function resolveWorkerLaunch(
   return appLaunch(blender, workerScript, env, [])
 }
 
-/** Dependencies of {@link BlenderWorkers}: the server's worker script copy and worker start, the setup host, and the shipped runtimes. */
+/**
+ * Dependencies of {@link BlenderWorkers}: the server's worker script copy and worker start, the copy of the model
+ * library, the setup host, and the shipped runtimes.
+ */
 export interface BlenderWorkerDependencies<W extends { readonly ready: WorkerReady }> extends AppWorkerDependencies<W> {
+  /**
+   * Copy the `wasd_model` package to a real folder that Python can read, outside `app.asar`.
+   * @returns the real path of the folder that holds the copy.
+   */
+  readonly modelLibrary: () => Promise<string>
   readonly host: BlenderSetupHost
   /** The package's `runtime` folder, from `shippedRuntimeRoot`. */
   readonly bundledRoot: string
@@ -507,13 +538,16 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
    * beside worker starts, so a first-use bpy installation or unpack never runs twice at once.
    * @param signal - cancels the preparation.
    * @returns the launch, whose notes report what the preparation did, such as a first-use installation.
-   * @throws the errors of {@link resolveWorkerLaunch}.
+   * @throws the errors of {@link resolveWorkerLaunch} and of the model library's copy.
    */
   async scriptLaunch(signal: AbortSignal): Promise<WorkerLaunch> {
     return await this.launch(signal)
   }
 
-  /** Resolve the worker launch, with the worker script's path, after the preparations that began earlier settled. */
+  /**
+   * Resolve the worker launch, with the worker script's path, after the preparations that began earlier settled. Its
+   * environment names the copy of the model library in {@link MODEL_LIBRARY_VARIABLE}.
+   */
   private async launch(signal: AbortSignal): Promise<WorkerLaunch & { readonly script: string }> {
     const previous = this.preparing
     const own = Promise.withResolvers<void>()
@@ -524,7 +558,9 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
       const { host } = this.dependencies
       await host.makeDirectory(this.options.dataRoot)
       const script = await this.dependencies.workerScript()
-      return { ...await resolveWorkerLaunch(this.options, script, this.dependencies.bundledRoot, host, signal), script }
+      const library = await this.dependencies.modelLibrary()
+      const launch = await resolveWorkerLaunch(this.options, script, this.dependencies.bundledRoot, host, signal)
+      return { ...launch, env: { ...launch.env, [MODEL_LIBRARY_VARIABLE]: library }, script }
     } finally {
       own.resolve()
     }
@@ -535,7 +571,13 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
     const userResources = pathsOf(host.platform).join(scope.directory, USER_RESOURCES_FOLDER)
     await host.makeDirectory(userResources)
     const worker = await this.dependencies.start({
-      argv: launch.argv, cwd: scope.directory, env: { ...launch.env, BLENDER_USER_RESOURCES: userResources },
+      argv: launch.argv,
+      cwd: scope.directory,
+      env: {
+        ...launch.env,
+        BLENDER_USER_RESOURCES: userResources,
+        ...this.options.workerCores > 0 ? { [THREADS_VARIABLE]: String(this.options.workerCores) } : {},
+      },
       readyTimeoutMs: this.options.startupTimeoutMs, logTailBytes: this.options.maxLogBytes,
     }, signal)
     const runtime = launch.backend === 'app' ? 'Blender app' : launch.shipped ? 'the bpy module that WASD Engine ships' : 'bpy module'

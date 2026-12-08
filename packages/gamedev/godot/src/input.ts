@@ -5,7 +5,7 @@
  */
 import { z } from 'zod'
 import type { ScreenshotFrame } from './runs.ts'
-import type { GodotInputEvent } from './types.ts'
+import type { GodotInputEvent, GodotInputModifiers } from './types.ts'
 
 // Zod 4 numbers exclude NaN and the infinities.
 const coordinate = z.number()
@@ -20,7 +20,8 @@ const modifiers = {
 
 const WaitEvent = z.strictObject({ wait: z.number().min(0) })
 
-const KindEvent = z.discriminatedUnion('kind', [
+/** The event kinds other than mouse motion, which tool calls and the Game tab give alike. */
+const OTHER_KINDS = [
   z.strictObject({
     kind: z.literal('key'), key: z.string().min(1).optional(), keycode: z.number().int().positive().optional(), pressed: z.boolean(),
     echo: z.boolean().optional(), unicode: z.number().int().min(0).optional(), hold, ...modifiers,
@@ -30,12 +31,32 @@ const KindEvent = z.discriminatedUnion('kind', [
     kind: z.literal('mouse_button'), button: z.enum(['left', 'right', 'middle', 'wheel_up', 'wheel_down', 'wheel_left', 'wheel_right']),
     pressed: z.boolean(), x: coordinate, y: coordinate, double: z.boolean().optional(), factor: z.number().optional(), hold, ...modifiers,
   }),
-  z.strictObject({ kind: z.literal('mouse_motion'), x: coordinate, y: coordinate, dx: coordinate.optional(), dy: coordinate.optional(), ...modifiers }),
   z.strictObject({ kind: z.literal('action'), action: z.string().min(1), pressed: z.boolean(), strength: z.number().min(0).max(1).optional(), hold }),
   z.strictObject({ kind: z.literal('joy_button'), device, button: z.number().int().min(0), pressed: z.boolean() }),
   z.strictObject({ kind: z.literal('joy_axis'), device, axis: z.number().int().min(0), value: z.number().min(-1).max(1) }),
   z.strictObject({ kind: z.literal('focus'), focused: z.boolean() }),
+] as const
+
+const KindEvent = z.discriminatedUnion('kind', [
+  ...OTHER_KINDS,
+  z.strictObject({ kind: z.literal('mouse_motion'), x: coordinate, y: coordinate, dx: coordinate.optional(), dy: coordinate.optional(), ...modifiers }),
 ])
+
+/** The events of a tool call, whose mouse motion may give only its relative motion. */
+const ToolKindEvent = z.discriminatedUnion('kind', [
+  ...OTHER_KINDS,
+  z.strictObject({
+    kind: z.literal('mouse_motion'), x: coordinate.optional(), y: coordinate.optional(), dx: coordinate.optional(), dy: coordinate.optional(), ...modifiers,
+  })
+    .refine(event => (event.x === undefined) === (event.y === undefined), 'give x and y together')
+    .refine(event => event.x !== undefined || event.dx !== undefined || event.dy !== undefined, 'a mouse_motion event needs x and y, or dx or dy'),
+])
+
+/** A mouse motion that a tool call gives by its relative motion alone, as a game that captures the mouse reads it. */
+export type RelativeMouseMotion = { readonly kind: 'mouse_motion'; readonly x?: number; readonly y?: number; readonly dx?: number; readonly dy?: number } & GodotInputModifiers
+
+/** An input event as a tool call gives it: a game input event, or a mouse motion without a position. */
+export type ToolInputEvent = GodotInputEvent | RelativeMouseMotion
 
 /** An input event that fails validation. */
 export class GodotInputError extends Error {
@@ -50,17 +71,36 @@ export class GodotInputError extends Error {
  * @throws {GodotInputError} naming the first invalid event and field.
  */
 export function parseInputEvents(events: readonly unknown[], limit: number): GodotInputEvent[] {
+  // Zod types absent optional fields as `| undefined`; parsed objects omit them, as GodotInputEvent requires.
+  return parseEvents(events, limit, KindEvent).map(event => event as GodotInputEvent)
+}
+
+/**
+ * Validate the events of a tool call, whose mouse motion may give `dx` or `dy` without `x` and `y`; see
+ * {@link placeRelativeMotion}.
+ * @param events - candidate events.
+ * @param limit - most events accepted.
+ * @returns the events.
+ * @throws {GodotInputError} naming the first invalid event and field.
+ */
+export function parseToolInputEvents(events: readonly unknown[], limit: number): ToolInputEvent[] {
+  // Zod types absent optional fields as `| undefined`; parsed objects omit them, as ToolInputEvent requires.
+  return parseEvents(events, limit, ToolKindEvent).map(event => event as ToolInputEvent)
+}
+
+function parseEvents<S extends z.ZodType>(
+  events: readonly unknown[], limit: number, kinds: S,
+): Array<z.infer<typeof WaitEvent> | z.infer<S>> {
   if (events.length === 0) throw new GodotInputError('events must contain at least one event.')
   if (events.length > limit) throw new GodotInputError(`events may contain at most ${limit} events; split the sequence into several calls.`)
   return events.map((event, index) => {
-    const schema = typeof event === 'object' && event !== null && 'wait' in event ? WaitEvent : KindEvent
+    const schema = typeof event === 'object' && event !== null && 'wait' in event ? WaitEvent : kinds
     const parsed = schema.safeParse(event)
     if (!parsed.success) {
       const problems = parsed.error.issues.map(issue => issue.path.length === 0 ? issue.message : `${issue.path.join('.')}: ${issue.message}`)
       throw new GodotInputError(`events[${index}] is invalid: ${problems.join('; ')}`)
     }
-    // Zod types absent optional fields as `| undefined`; parsed objects omit them, as GodotInputEvent requires.
-    return parsed.data as GodotInputEvent
+    return parsed.data
   })
 }
 
@@ -94,12 +134,21 @@ export function parseWindowSize(width: number | undefined, height: number | unde
 }
 
 /**
- * Whether any event carries a pointer position.
+ * Whether any event carries a pointer position or motion.
  * @param events - validated events.
  * @returns true when a mouse button or motion event is present.
  */
-export function hasPointerEvents(events: readonly GodotInputEvent[]): boolean {
+export function hasPointerEvents(events: readonly ToolInputEvent[]): boolean {
   return events.some(event => 'kind' in event && (event.kind === 'mouse_button' || event.kind === 'mouse_motion'))
+}
+
+/**
+ * Whether any event names a pointer position.
+ * @param events - validated events.
+ * @returns true when a mouse button event, or a mouse motion with `x` and `y`, is present.
+ */
+export function hasPointerPositions(events: readonly ToolInputEvent[]): boolean {
+  return events.some(event => 'kind' in event && (event.kind === 'mouse_button' || (event.kind === 'mouse_motion' && event.x !== undefined)))
 }
 
 /**
@@ -109,7 +158,17 @@ export function hasPointerEvents(events: readonly GodotInputEvent[]): boolean {
  * @param frame - the screenshot they refer to.
  * @returns the events in window pixels.
  */
-export function screenshotToWindow(events: readonly GodotInputEvent[], frame: ScreenshotFrame): GodotInputEvent[] {
+export function screenshotToWindow(events: readonly GodotInputEvent[], frame: ScreenshotFrame): GodotInputEvent[]
+
+/**
+ * Map the pointer coordinates of a tool call's events from a screenshot's pixels to game window pixels.
+ * @param events - validated events in screenshot pixels, mouse motions possibly without a position.
+ * @param frame - the screenshot they refer to.
+ * @returns the events in window pixels; a motion without a position keeps none.
+ */
+export function screenshotToWindow(events: readonly ToolInputEvent[], frame: ScreenshotFrame): ToolInputEvent[]
+
+export function screenshotToWindow(events: readonly ToolInputEvent[], frame: ScreenshotFrame): ToolInputEvent[] {
   const scaleX = (frame.regionWidth ?? frame.windowWidth) / frame.width
   const scaleY = (frame.regionHeight ?? frame.windowHeight) / frame.height
   const left = frame.x ?? 0
@@ -120,10 +179,24 @@ export function screenshotToWindow(events: readonly GodotInputEvent[], frame: Sc
     if (event.kind !== 'mouse_motion') return event
     return {
       ...event,
-      x: left + event.x * scaleX,
-      y: top + event.y * scaleY,
+      ...event.x === undefined || event.y === undefined ? {} : { x: left + event.x * scaleX, y: top + event.y * scaleY },
       ...event.dx === undefined ? {} : { dx: event.dx * scaleX },
       ...event.dy === undefined ? {} : { dy: event.dy * scaleY },
     }
   })
+}
+
+/**
+ * Give each mouse motion without a position the window's center as its position, where the pointer of a game that
+ * captures the mouse stays.
+ * @param events - events in window pixels.
+ * @param window - the game window's size.
+ * @returns the events, each with a position where it needs one.
+ */
+export function placeRelativeMotion(events: readonly ToolInputEvent[], window: WindowSize): GodotInputEvent[] {
+  return events.map(event => isPlaced(event) ? event : { ...event, x: window.width / 2, y: window.height / 2 })
+}
+
+function isPlaced(event: ToolInputEvent): event is GodotInputEvent {
+  return !('kind' in event) || event.kind !== 'mouse_motion' || (event.x !== undefined && event.y !== undefined)
 }

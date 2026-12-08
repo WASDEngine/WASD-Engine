@@ -53,11 +53,11 @@ describe('the add-on catalog in the agent\'s instructions', () => {
       .toContain('- test-camera: cameras that follow and frame targets [installed]\n'.trimEnd())
   })
 
-  it('tells the Session\'s agent to decide itself, read about an add-on before building what it does, load the guide skill, and tell the user what it added', async () => {
+  it('tells the Session\'s agent to decide itself, read about an add-on before building what it does, install add-ons in one call, read their guide skills and declarations before coding, and tell the user what it added', async () => {
     expect(sessionPrompt(await entries())).toBe(`# Game add-ons
 
 game_addons installs tested add-ons, WASD Engine's own and third-party ones, into the game project: Godot add-ons written in GDScript and Blender add-ons that run without a window, each pinned to a version tested with the built-in Godot and Blender. ${JUDGMENT}
-Before you build what a listed add-on does, read about it: ${DETAILS} After installing one, load its guide, the skill named by its id, before using it, and tell the user what you added and why, with its license and any credit it requires. Remove an add-on only when the game no longer uses it.
+Before you build what a listed add-on does, read about it: ${DETAILS} Install every add-on that the work needs in one call, with ids. Before you write code that uses add-ons, load their guides, the skills named by their ids, and read what their scripts declare with action api and ids, in one message: the declarations, not the add-ons' source, say what each call takes. Tell the user what you added and why, with its license and any credit it requires; given a batch by another agent, install only what the batch cannot do without, and name it in your reply instead. Remove an add-on only when the game no longer uses it.
 
 Every add-on, under its category, with what it is for:
 ${INDEX}`)
@@ -71,10 +71,10 @@ ${INDEX}`)
     expect(sessionPrompt([])).toBe('')
   })
 
-  it('tells a connected agent the same, with the index from action search instead of its lines, absolute projects, the guide action, and Blender\'s enable call', () => {
+  it('tells a connected agent the same, with the index from action search instead of its lines, absolute projects, the guide and api actions, and Blender\'s enable call', () => {
     const base = `game_addons installs tested add-ons, WASD Engine's own and third-party ones, into the user's game project: Godot add-ons written in GDScript and Blender add-ons that run without a window, each pinned to a version tested with WASD Engine's Godot 4.7 and Blender 5.2. ${JUDGMENT}
 Read the catalog's index with action search and no query before you plan a game: it lists every add-on under its category with what it is for. Before you build what a listed add-on does, read about it: ${DETAILS}
-Install one with action install and project set to the absolute folder that holds project.godot; it unpacks the add-on into addons/, enables it in project.godot, adds its license to THIRD_PARTY_NOTICES.md, and imports the project. Before using an add-on, read its guide with action guide, and for a Blender add-on run import wasd_addons; wasd_addons.enable("<id>") with blender_execute_python. Tell the user what you added and why, with its license and any credit it requires.`
+Install every add-on that the work needs in one call: action install with ids and project, the absolute folder that holds project.godot. It unpacks each add-on into addons/, enables it in project.godot, adds its license to THIRD_PARTY_NOTICES.md, and imports the project once. Before you write code that uses add-ons, read their guides (action guide, ids) and what their scripts declare (action api, ids) in one message: the declarations, not the add-ons' source, say what each call takes. For a Blender add-on run import wasd_addons; wasd_addons.enable("<id>") with blender_execute_python. Tell the user what you added and why, with its license and any credit it requires; given a batch by another agent, install only what the batch cannot do without, and name it in your reply instead.`
     expect(mcpInstructions([])).toBe(base)
     // Connected agents have no skills, so the guides that go with the add-ons, which a Session reads as skills, end the part.
     expect(mcpInstructions([

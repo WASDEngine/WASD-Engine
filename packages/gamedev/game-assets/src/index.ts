@@ -1,9 +1,11 @@
 /**
  * Assets for the agent: the `asset_search` and `asset_view` tools find a game project's 2D art and 3D models and show
- * them as WASD Engine's Assets tab draws them, for every Session and, through WASD Engine's MCP server, for other
- * agents on the computer. `asset_view` asks the WASD Engine windows that may read the calling Session to draw the
- * asset through the forwarded `game-assets/render` request, which the Assets tab's browser half answers with the
- * asset's details and images; `show` emits `game-assets/reveal`, which opens the asset in that Session's Assets tab.
+ * them as WASD Engine's Assets tab draws them, and `asset_sheet` draws many of its images on one numbered picture that
+ * it saves, for every Session and, through WASD Engine's MCP server, for other agents on the computer. `asset_sheet`
+ * reads and draws the images on the Host. `asset_view` asks the WASD Engine windows that may read the calling Session
+ * to draw the asset through the forwarded `game-assets/render` request, which the Assets tab's browser half answers
+ * with the asset's details and images; `show` emits `game-assets/reveal`, which opens the asset in that Session's
+ * Assets tab.
  * The `GET /api/game-assets.file` route serves the Assets tab's reads of a project's files, each confined to the
  * project folder by its real path, so that a link inside the project leads no read out of it.
  *
@@ -59,6 +61,13 @@ export interface Config {
   maxFolders: number
   /** Assets one project walk collects. */
   maxAssets: number
+  /** Most images one `asset_sheet` call draws on its picture, which keeps `maxImageEdge` and `maxImagePixels`. */
+  maxSheetImages: number
+  /**
+   * Side in pixels toward which `asset_sheet` enlarges images smaller than it, by whole multiples without smoothing, so
+   * that small pixel art shows its pixels without filling the picture; larger images are never enlarged.
+   */
+  sheetEnlargeEdge: number
 }
 
 /** Validates the configuration when the plugin loads. */
@@ -70,6 +79,8 @@ export const Config: z<Partial<Config>, Config> = z.object({
   maxPreviewBytes: z.natural().min(1).default(256 * 1024 * 1024),
   maxFolders: z.natural().min(1).default(2000),
   maxAssets: z.natural().min(1).default(5000),
+  maxSheetImages: z.natural().min(1).default(64),
+  sheetEnlargeEdge: z.natural().min(1).default(256),
 })
 
 /**
@@ -111,6 +122,8 @@ export function apply(ctx: Context, config: Config): void {
     maxImageEdge: config.maxImageEdge,
     maxImagePixels: config.maxImagePixels,
     maxPreviewBytes: config.maxPreviewBytes,
+    maxSheetImages: config.maxSheetImages,
+    sheetEnlargeEdge: config.sheetEnlargeEdge,
     modelCosts: new ModelCosts(MODEL_COST_LIMITS),
     async project(exec) {
       if (exec.agent === undefined) throw new HarnessError('The asset tools need a Session: they read its project folder.', ASSET_ERROR.window)

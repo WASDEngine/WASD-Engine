@@ -3,13 +3,16 @@
  * made, to a reviewer that critiques it as a game art director and technical artist would and names the WASD Engine
  * tools and add-ons that would make it look better. The reviewer is the model route of the WASD Engine account,
  * `provider`, with the reviewer's instructions, so the account pays for each review as for any model call; the
- * model-facing texts call it a specialized graphics expert reviewer model and mention no cost. The Session's agent
- * gets the tool and a `graphics-review` system prompt section that asks for two to four reviews of each piece of
- * graphics it makes itself and none of the assets it downloads; agents connected through WASD Engine's MCP server get
- * the same tool under the provider `graphics`. The reviewer names only the WASD Engine tools that the calling agent
- * has. With the `gameAddons` service, the reviewer may name every catalog add-on that the user has not turned off, while
- * the agent has `game_addons`, and Blender's add-ons while it also has the Blender tools; with the `deepseekAccount`
- * service, a route that lists no model while no one is signed in asks for a sign-in.
+ * model-facing texts call it a specialized graphics expert reviewer model and mention no cost. The Session's agent gets
+ * the tool and a `graphics-review` system prompt section that asks for one review of each batch of graphics it makes
+ * itself and of the running game, a second only when a new image leaves it unsure that a fix of the first's worked, and
+ * none of the assets it downloads; agents connected through WASD Engine's MCP server get the same tool under the
+ * provider `graphics`. The tool gives one piece of work two reviews at most, counted for each Session, or for each game
+ * project on the MCP server, and remembers a work for `reviewMemoryMs` after its last review. The reviewer names only
+ * the WASD Engine tools that the calling agent has. With the `gameAddons` service, the reviewer may name every catalog
+ * add-on that the user has not turned off, while the agent has `game_addons`, and Blender's add-ons while it also has
+ * the Blender tools; with the `deepseekAccount` service, a route that lists no model while no one is signed in asks for
+ * a sign-in.
  * @module @deepseek-ai/dsh-graphics-review
  */
 import { isAbsolute, resolve } from 'node:path'
@@ -18,10 +21,11 @@ import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-game-addons'
 import type {} from '@deepseek-ai/dsh-game-mcp'
-import type {} from '@deepseek-ai/dsh-llm'
+import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
+import { GRAPHICS_REVIEW_ERROR } from './errors.ts'
 import { graphicsReviewMcpProvider } from './mcp.ts'
 import { PROMPT_SECTION, sessionPrompt, TOOL_NAME, type ReviewAddon } from './prompt.ts'
 import { reviewImage, type ReviewSettings } from './review.ts'
@@ -43,6 +47,11 @@ export interface Config {
   reasoningEffort: string
   /** Time limit of one `graphics_review` call. */
   timeoutMs: number
+  /**
+   * How long `graphics_review` remembers a piece of work after its last review, in milliseconds; a call for that work
+   * after it counts as the work's first review again.
+   */
+  reviewMemoryMs: number
   /** Largest image file read, in bytes. */
   maxImageBytes: number
   /** Longest side in pixels of the image sent. */
@@ -63,6 +72,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   maxTokens: z.natural().min(256).default(16_384),
   reasoningEffort: z.string().min(1).default('low'),
   timeoutMs: z.natural().min(1000).default(240_000),
+  reviewMemoryMs: z.natural().min(1).default(6 * 60 * 60 * 1000),
   maxImageBytes: z.natural().min(1).default(50 * 1024 * 1024),
   maxImageEdge: z.natural().min(64).default(1568),
   maxImagePixels: z.natural().min(4096).default(1_150_000),
@@ -116,6 +126,8 @@ export function apply(ctx: Context, config: Config): void {
       maxBytes: config.maxImageBytes, maxEdge: config.maxImageEdge, maxPixels: config.maxImagePixels, minPixels: config.minImagePixels,
     },
     timeoutMs: config.timeoutMs,
+    memoryMs: config.reviewMemoryMs,
+    now: () => Date.now(),
     review: (request, exec) => reviewImage(ctx, settings, {
       ...request, addons: catalogAddons(ctx), tools: agentTools(ctx, exec),
     }, exec.signal),
@@ -124,9 +136,11 @@ export function apply(ctx: Context, config: Config): void {
     ...base,
     async image(requested, exec) {
       // A Windows network path (`\\host\share`, `//host/share`) would connect to another computer with the user's credentials.
-      if (/^[\\/]{2}/u.test(requested)) throw new Error(`${requested} is a network path; pass an image on this computer.`)
+      if (/^[\\/]{2}/u.test(requested)) {
+        throw new HarnessError(`${requested} is a network path; pass an image on this computer.`, GRAPHICS_REVIEW_ERROR.argument)
+      }
       if (isAbsolute(requested)) return requested
-      if (exec.agent === undefined) throw new Error('Pass image as an absolute path.')
+      if (exec.agent === undefined) throw new HarnessError('Pass image as an absolute path.', GRAPHICS_REVIEW_ERROR.argument)
       return resolve(await ctx.workingDirectory.ensure(exec.agent, exec.signal), requested)
     },
   }, SESSION_WORDING))

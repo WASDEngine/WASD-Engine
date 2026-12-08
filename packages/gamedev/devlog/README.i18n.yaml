@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/devlog/README.md
 /:
-  en: bb7e03d9edf83ed4
-  zh: 5bce8e6e6a71c5ad
+  en: 4445f8a9b45859bf
+  zh: cb10c0b372913ee4
 /deepseek-ai-dsh-devlog:
   en: bacee6117234df45
   zh: 99a97bd924ab5e60
@@ -42,8 +42,8 @@
   en: 033db7a7436b0573
   zh: 81da3641945cb031
 /deepseek-ai-dsh-devlog/further-exploration:
-  en: ab78eb2e130b7b01
-  zh: 7cb16ba15fe7f9f0
+  en: 41145e22deff769a
+  zh: 71abd4ca99a74487
 /deepseek-ai-dsh-devlog/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -51,14 +51,14 @@
   en: cf78b9dd5596495f
   zh: bd44560f8c2435e8
 /deepseek-ai-dsh-devlog/model-experience/system-prompt/what-the-model-sees:
-  en: a9d81d5ed38cf189
-  zh: 1502f1b58a842e32
+  en: 3becb12ac3972ff5
+  zh: fead4929e2c081b6
 /deepseek-ai-dsh-devlog/model-experience/system-prompt/what-the-model-sees/the-devlog-section:
   en: 62fdcc574818b4e6
   zh: 7a805af8a673a27a
 /deepseek-ai-dsh-devlog/model-experience/system-prompt/token-effect:
-  en: 87f1a67dcee2159c
-  zh: 15b171961576237f
+  en: 0783fe9a71df31eb
+  zh: d69959368d302b98
 /deepseek-ai-dsh-devlog/model-experience/system-prompt/kv-cache-effect:
   en: f70b8300cc3fe53b
   zh: e9c05fdfb178aa10
@@ -69,8 +69,8 @@
   en: 297892018d4546d7
   zh: 6cea0151961fbdb2
 /deepseek-ai-dsh-devlog/model-experience/tool-declarations/token-effect:
-  en: 9483db87ca3e508b
-  zh: cb3acc23906daf51
+  en: 8d576593586bb5f7
+  zh: 2675bba270ba113d
 /deepseek-ai-dsh-devlog/model-experience/tool-declarations/kv-cache-effect:
   en: ffbfd9eb395f50fe
   zh: 96d5ded45e8c4c9a
@@ -102,8 +102,8 @@
   en: ac5a18a717d31716
   zh: 47b856c0683c7862
 /deepseek-ai-dsh-devlog/known-limitations-and-deferred-work:
-  en: a45a8819ee08e1dc
-  zh: fc312420df3ea078
+  en: 921e3557052ca494
+  zh: 83567b0de2c9bcb7
 /deepseek-ai-dsh-devlog/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

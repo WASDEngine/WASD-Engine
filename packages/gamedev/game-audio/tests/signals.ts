@@ -1,5 +1,6 @@
 /** Test audio: interleaved samples of sines between silence, and the bytes of small audio files. */
 import type { AudioSamples } from '../src/audio/measure.ts'
+import { encodeWav16 } from '../src/audio/wav.ts'
 
 /**
  * Samples of a sine in every channel, between optional silence.
@@ -28,6 +29,33 @@ export function sine(options: {
     for (let channel = 0; channel < channels; channel++) samples[frame * channels + channel] = value
   }
   return { sampleRate, channels, frames, samples }
+}
+
+/**
+ * Mono samples of 1 kHz tones and silences, one after the other.
+ * @param parts - each part's seconds and its tone's amplitude, 0 for silence.
+ * @param sampleRate - samples per second.
+ * @returns the samples.
+ */
+export function tones(parts: ReadonlyArray<readonly [number, number]>, sampleRate = 48_000): AudioSamples {
+  const pieces = parts.map(([seconds, amplitude]) => sine({ frequency: 1000, amplitude, seconds, sampleRate }))
+  const samples = new Float32Array(pieces.reduce((total, piece) => total + piece.frames, 0))
+  let at = 0
+  for (const piece of pieces) {
+    samples.set(piece.samples, at)
+    at += piece.frames
+  }
+  return { sampleRate, channels: 1, frames: samples.length, samples }
+}
+
+/**
+ * A 16-bit WAV file of 1 kHz tones and silences.
+ * @param parts - each part's seconds and its tone's amplitude, 0 for silence.
+ * @param sampleRate - samples per second.
+ * @returns the file.
+ */
+export function toneWav(parts: ReadonlyArray<readonly [number, number]>, sampleRate = 48_000): Uint8Array {
+  return encodeWav16(tones(parts, sampleRate))
 }
 
 /**

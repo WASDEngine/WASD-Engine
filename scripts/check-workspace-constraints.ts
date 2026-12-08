@@ -284,9 +284,10 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // Startup and runtime share the advertised URL parser.
   // WASDEngine fork: the bundled agent skills and the game add-on catalog (wasdengine/FORK.md).
   '@deepseek-ai/dsh-web-app': ['lib/public-url-*.js', 'wasdengine/skills', 'wasdengine/addons'],
-  // WASDEngine fork: headless worker scripts and the Godot harness run outside Node, and Godot exports take the boot
-  // splash images from the Godot plugin's runtime folder (wasdengine/FORK.md).
-  '@deepseek-ai/dsh-blender': ['py/**/*.py'],
+  // WASDEngine fork: headless worker scripts and the Godot harness run outside Node, Blender's model library bakes from
+  // its CC0 texture sets, and Godot exports take the boot splash images from the Godot plugin's runtime folder
+  // (wasdengine/FORK.md).
+  '@deepseek-ai/dsh-blender': ['py/**/*.py', 'py/wasd_model/textures'],
   '@deepseek-ai/dsh-gimp': ['py/**/*.py'],
   '@deepseek-ai/dsh-godot': ['runtime/*.gd', 'runtime/*.png'],
   '@deepseek-ai/dsh-supercollider': ['sc/*.sc'],

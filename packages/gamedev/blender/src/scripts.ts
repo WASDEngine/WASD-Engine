@@ -18,7 +18,7 @@ import { dirname, join } from 'node:path'
 import {
   abortError, listFolderFiles, lowMemoryMessage, memoryShortage, processLimit, signalProcessGroup, type MachineResources,
 } from '@deepseek-ai/dsh-app-mcp'
-import { BLEND_FILE_VARIABLE, SCRIPT_VARIABLE, USER_RESOURCES_FOLDER, type WorkerLaunch } from './environment.ts'
+import { BLEND_FILE_VARIABLE, SCRIPT_VARIABLE, THREADS_VARIABLE, USER_RESOURCES_FOLDER, type WorkerLaunch } from './environment.ts'
 import type { BlenderServerOptions } from './types.ts'
 
 /** Environment variable that gives a run the absolute path of its `files` folder. */
@@ -72,10 +72,15 @@ export interface ScriptCall {
   /** Time limit of each run, in milliseconds. */
   readonly timeoutMs: number
   /**
-   * Time limit of the whole call, in milliseconds, counted from its start: a run that has not started by then does not
+   * Time limit of the whole call, in milliseconds, counted from `startedAt`: a run that has not started by then does not
    * start, and one that still runs then stops.
    */
   readonly callTimeoutMs: number
+  /**
+   * When the call's time began, as `Date.now()` gives it; default: when {@link BlenderScripts.run} began. A tool whose
+   * own call makes several calls here passes the time its call began, so they all end within its budget.
+   */
+  readonly startedAt?: number
 }
 
 /**
@@ -111,6 +116,11 @@ export interface ScriptRunReport extends RunFiles {
   readonly reason?: string
   /** Wall time of the run in milliseconds; 0 for a run that did not start. */
   readonly durationMs: number
+  /**
+   * Time limit the run started with, in milliseconds: the call's `timeoutMs`, or what was left of the call's time when
+   * that was less; 0 for a run that did not start.
+   */
+  readonly limitMs: number
   /** The last line the run printed, shortened to 200 characters. */
   readonly lastLine?: string
   /** Whether `output.log` reached `scriptLogBytes`, so that it lacks the later output. */
@@ -430,12 +440,13 @@ export class BlenderScripts {
    * @param signal - cancels the call and stops its runs.
    * @returns the runs in request order; a run that could not start says why.
    * @throws {BlenderScriptError} when the script or the .blend file is missing, or the server shuts down; the errors of
-   *   the launch, such as a failed first-use installation; the abort reason after cancellation.
+   *   the launch, such as a failed first-use installation; the abort reason after cancellation, once every run of the
+   *   call has ended.
    */
   async run(call: ScriptCall, signal: AbortSignal): Promise<ScriptCallReport> {
     if (this.closed) throw new BlenderScriptError('The Blender server is shutting down.')
     const started = Date.now()
-    const deadline = started + call.callTimeoutMs
+    const deadline = (call.startedAt ?? started) + call.callTimeoutMs
     await requireFile(call.script, 'script')
     if (call.blend !== undefined) await requireFile(call.blend, '.blend file')
     const launch = await this.dependencies.launch(signal)
@@ -445,15 +456,24 @@ export class BlenderScripts {
       const runs: ScriptRunReport[] = Array.from({ length: call.runs.length })
       let single: RunOutcome | undefined
       let next = 0
+      let failed = false
       const lane = async (): Promise<void> => {
-        for (let index = next; index < call.runs.length; index = next) {
-          next += 1
-          const { report, outcome } = await this.runOne(call, launch, resultsDir, index, deadline, signal)
-          runs[index] = report
-          if (call.runs.length === 1) single = outcome
+        try {
+          for (let index = next; index < call.runs.length && !failed; index = next) {
+            next += 1
+            const { report, outcome } = await this.runOne(call, launch, resultsDir, index, deadline, signal)
+            runs[index] = report
+            if (call.runs.length === 1) single = outcome
+          }
+        } catch (error) {
+          failed = true
+          throw error
         }
       }
-      await Promise.all(Array.from({ length: parallel }, lane))
+      // A lane that fails, such as on cancellation, leaves the others to end their runs, so no process outlives the call.
+      const lanes = await Promise.allSettled(Array.from({ length: parallel }, lane))
+      const rejected = lanes.find((settled): settled is PromiseRejectedResult => settled.status === 'rejected')
+      if (rejected !== undefined) throw rejected.reason
       const report: ScriptCallReport = {
         script: call.script,
         ...call.blend === undefined ? {} : { blend: call.blend },
@@ -492,7 +512,7 @@ export class BlenderScripts {
     const folder = join(resultsDir, named === '' ? String(index + 1) : `${String(index + 1)}-${named}`)
     const base = { ...request.name === undefined ? {} : { name: request.name }, args: request.args, folder }
     const notStarted = (reason: string): { readonly report: ScriptRunReport } => ({
-      report: { ...base, status: 'not-started', reason, durationMs: 0, files: [], totalFiles: 0 },
+      report: { ...base, status: 'not-started', reason, durationMs: 0, limitMs: 0, files: [], totalFiles: 0 },
     })
     const timeRanOut = `The call's ${String(Math.round(call.callTimeoutMs / 1000))} seconds ran out before the run could start.`
     // The deadline ends the wait for a place, never a run that holds one: a started run stops at its own time limit.
@@ -506,7 +526,8 @@ export class BlenderScripts {
         if (this.closed) return notStarted('The Blender server shut down before the run could start.')
         const shortage = memoryShortage(this.options.minAvailableMemoryBytes, this.dependencies.machine.availableMemoryBytes)
         if (shortage !== undefined) return notStarted(lowMemoryMessage('a Blender script run', shortage))
-        const outcome = await this.startRun(call, launch, request, folder, Math.min(call.timeoutMs, remaining), signal)
+        const limitMs = Math.min(call.timeoutMs, remaining)
+        const outcome = await this.startRun(call, launch, request, folder, limitMs, signal)
         const lastLine = outputLines(outcome.tail).findLast(line => line.trim() !== '')
         const report: ScriptRunReport = {
           ...base,
@@ -514,6 +535,7 @@ export class BlenderScripts {
           ...outcome.timedOut || outcome.exitCode === null ? {} : { exitCode: outcome.exitCode },
           ...outcome.timedOut || outcome.signal === null ? {} : { signal: outcome.signal },
           durationMs: outcome.durationMs,
+          limitMs,
           ...lastLine === undefined ? {} : { lastLine: lastLine.length > LAST_LINE_CHARS ? `${lastLine.slice(0, LAST_LINE_CHARS)}…` : lastLine },
           ...outcome.cut ? { outputCut: true } : {},
           ...await listFolderFiles(join(folder, 'files'), LISTED_RUN_FILES),
@@ -529,7 +551,10 @@ export class BlenderScripts {
     }
   }
 
-  /** Start one run's process in its folder, and delete its Blender user folder once it ends. */
+  /**
+   * Start one run's process in its folder, and delete its Blender user folder once it ends. With `scriptCores` above 0,
+   * {@link THREADS_VARIABLE} gives the run that many threads for the `wasd_model` library's bakes and renders.
+   */
   private async startRun(
     call: ScriptCall, launch: WorkerLaunch, request: ScriptRunRequest, folder: string, timeoutMs: number, signal: AbortSignal,
   ): Promise<RunOutcome> {
@@ -547,6 +572,7 @@ export class BlenderScripts {
           ...call.blend === undefined ? {} : { [BLEND_FILE_VARIABLE]: call.blend },
           [OUTPUT_DIR_VARIABLE]: files,
           BLENDER_USER_RESOURCES: user,
+          ...this.options.scriptCores > 0 ? { [THREADS_VARIABLE]: String(this.options.scriptCores) } : {},
         },
         timeoutMs,
         logFile: join(folder, 'output.log'),

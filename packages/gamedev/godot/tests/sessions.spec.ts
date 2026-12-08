@@ -132,12 +132,14 @@ posix('GodotSessions', () => {
     const session = sessions.session(agent)
     const first = await sessions.replace(session, await launch())
     await first.started()
-    session.screenshot = { runId: first.id, width: 1, height: 1, windowWidth: 1, windowHeight: 1 }
+    const frame = { runId: first.id, width: 1, height: 1, windowWidth: 1, windowHeight: 1 }
+    session.screenshot = frame
     const second = await sessions.replace(session, await launch())
     expect(first.terminal).toBe(true)
     expect(first.view().phase).toBe('exited')
     expect(session.run).toBe(second)
-    expect(session.screenshot).toBeUndefined()
+    // Coordinates in screenshot pixels keep referring to the latest screenshot while the new window has its size.
+    expect(session.screenshot).toBe(frame)
     await sessions.stop(session)
     expect(second.terminal).toBe(true)
     await sessions.stop(session)

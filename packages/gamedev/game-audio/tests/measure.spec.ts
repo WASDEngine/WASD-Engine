@@ -1,10 +1,12 @@
 /** Audio measurements: levels, silence, loudness after BS.1770, the spectrum figures, the loop seam, and stereo. */
 import { describe, expect, it } from 'vitest'
 import {
-  analyzeAudio, analyzeAudioSteps, fft, integratedLoudness, loopSeam, magnitudeSpectrum, seamClicks, seamFrames, SILENCE_THRESHOLD,
-  STEP_FRAMES, stereoImage, stereoImageSteps, type AudioSamples, type MeasureSteps,
+  analyzeAudio, analyzeAudioSteps, fft, integratedLoudness, loopSeam, magnitudeSpectrum, paddedLoudness, paddedLoudnessSteps, seamClicks,
+  seamFrames, SILENCE_THRESHOLD, STEP_FRAMES, stereoImage, stereoImageSteps, type AudioSamples, type MeasureSteps,
 } from '../src/audio/measure.ts'
+import { countHits, countHitsSteps } from '../src/audio/hits.ts'
 import { drawAudioImage, drawAudioImageSteps, IMAGE_WIDTH } from '../src/audio/picture.ts'
+import { WAVEFORM_PANEL_WIDTH, waveformColumns, waveformColumnsSteps } from '../src/audio/waveforms.ts'
 import { sine, slice } from './signals.ts'
 
 describe('analyzeAudio', () => {
@@ -123,6 +125,22 @@ describe('measurements in steps', () => {
     expect(picture.value).toEqual(drawAudioImage(audio))
     // Measuring and drawing four seconds of stereo twice, in steps and whole, outlasts the default limit on a busy machine.
   }, 30_000)
+
+  it('pause in the hits, columns, and short loudness of a set\'s table and end with what the measurement at once gives', () => {
+    const audio = sine({ frequency: 440, amplitude: 0.5, seconds: 4, sampleRate: 48_000, channels: 2 })
+    // 799 windows of 480 frames every 240 frames, with a pause after each 136 windows.
+    expect(paused(countHitsSteps(audio))).toEqual({ pauses: 5, value: countHits(audio) })
+    expect(paused(waveformColumnsSteps(audio))).toEqual({ pauses: WAVEFORM_PANEL_WIDTH, value: waveformColumns(audio) })
+    const empty: AudioSamples = { sampleRate: 48_000, channels: 2, frames: 0, samples: new Float32Array(0) }
+    expect(paused(waveformColumnsSteps(empty))).toEqual({ pauses: 0, value: waveformColumns(empty) })
+    // A sound shorter than a block is read as one block of 19,200 frames, one slice for each channel.
+    const short = sine({ frequency: 997, amplitude: 0.5, seconds: 0.1, sampleRate: 48_000, channels: 2 })
+    const loudness = paused(paddedLoudnessSteps(short))
+    expect(loudness).toEqual({ pauses: 2, value: paddedLoudness(short) })
+    expect(loudness.value).toBeCloseTo(-3.01 + 3.01 - 6.02 - 6.02, 1)
+    expect(paused(paddedLoudnessSteps(audio))).toEqual({ pauses: 0, value: undefined })
+    expect(paused(paddedLoudnessSteps(empty))).toEqual({ pauses: 0, value: undefined })
+  })
 })
 
 describe('integratedLoudness', () => {
@@ -148,6 +166,23 @@ describe('integratedLoudness', () => {
     expect(integratedLoudness(sine({ frequency: 997, amplitude: 1, seconds: 0.3 }))).toBeUndefined()
     expect(integratedLoudness(sine({ frequency: 997, amplitude: 1e-5, seconds: 1 }))).toBeUndefined()
     expect(integratedLoudness({ sampleRate: 1, channels: 1, frames: 0, samples: new Float32Array(0) })).toBeUndefined()
+    // At 4 Hz a block is 2 frames, and the 100 ms step rounds to none.
+    expect(integratedLoudness({ sampleRate: 4, channels: 1, frames: 8, samples: new Float32Array(8).fill(0.5) })).toBeUndefined()
+  })
+})
+
+describe('paddedLoudness', () => {
+  it('reads a sound shorter than one block as the block that holds it followed by silence', () => {
+    // 100 ms of a full-scale sine in a 400 ms block: a quarter of the sine's energy, 6 dB under it.
+    expect(paddedLoudness(sine({ frequency: 997, amplitude: 1, seconds: 0.1, sampleRate: 48_000 }))).toBeCloseTo(-3.01 - 6.02, 1)
+    expect(paddedLoudness(sine({ frequency: 997, amplitude: 0.5, seconds: 0.2, sampleRate: 44_100, channels: 2 })))
+      .toBeCloseTo(-3.01 + 3.01 - 6.02 - 3.01, 1)
+  })
+
+  it('measures nothing of a sound of one block or longer, without channels, or without sound above -70 LUFS', () => {
+    expect(paddedLoudness(sine({ frequency: 997, amplitude: 1, seconds: 0.4, sampleRate: 48_000 }))).toBeUndefined()
+    expect(paddedLoudness({ sampleRate: 48_000, channels: 0, frames: 10, samples: new Float32Array(0) })).toBeUndefined()
+    expect(paddedLoudness(sine({ frequency: 997, amplitude: 1e-4, seconds: 0.1, sampleRate: 48_000 }))).toBeUndefined()
   })
 })
 

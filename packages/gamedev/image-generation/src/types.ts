@@ -1,6 +1,6 @@
 /**
  * Types of the image generation plugin: the shapes, sizes, and file types of Nano Banana 2.1's images, the images a
- * generation sends, and the image it returns.
+ * generation sends, the image it returns, and the colors a call names.
  * @module @deepseek-ai/dsh-image-generation/src/types
  */
 
@@ -29,4 +29,11 @@ export interface GeneratedImage {
   readonly format: ImageFormat
   readonly width: number
   readonly height: number
+}
+
+/** A color, each channel from 0 to 255. */
+export interface Rgb {
+  readonly r: number
+  readonly g: number
+  readonly b: number
 }

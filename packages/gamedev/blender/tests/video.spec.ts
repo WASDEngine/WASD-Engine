@@ -1,8 +1,8 @@
 /** `edit_video`: its argument checks and defaults, the edit it hands the renderer, and the result of each way a run ends. */
-import { existsSync } from 'node:fs'
-import { link, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, sep } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { AppToolDependencies } from '@deepseek-ai/dsh-app-mcp'
@@ -46,7 +46,9 @@ function harness(end?: (call: ScriptCall, files: string) => Promise<Partial<Scri
       const folder = await mkdtemp(join(root, 'runs', 'run-'))
       const files = join(folder, 'files')
       await mkdir(files, { recursive: true })
-      const run: ScriptRunReport = { args: call.runs[0]!.args, folder, status: 'finished', durationMs: 1000, files: [], totalFiles: 0, ...await end(call, files) }
+      const run: ScriptRunReport = {
+        args: call.runs[0]!.args, folder, status: 'finished', durationMs: 1000, limitMs: call.timeoutMs, files: [], totalFiles: 0, ...await end(call, files),
+      }
       return {
         script: call.script, runtime: 'the bpy module that WASD Engine ships', resultsDir: join(root, 'runs'), parallel: 1, durationMs: 1000,
         notes: [], runs: [run], ...run.status === 'finished' ? {} : { output: 'Traceback (most recent call last):\nMemoryError', omittedLines: 0 },
@@ -171,9 +173,13 @@ describe('runs', () => {
     const result = await run({ output, scenes, music: [{ file: music }], timeout_seconds: 120 })
     expect(calls).toHaveLength(1)
     const { call, edit } = calls[0]!
-    expect(call).toMatchObject({ script: EDIT_VIDEO_SCRIPT, timeoutMs: 120_000, callTimeoutMs: 900_000, runs: [{ name: 'edit-video' }] })
-    expect(EDIT_VIDEO_SCRIPT.endsWith(join('blender', 'py', 'wasd_edit_video.py'))).toBe(true)
-    expect(existsSync(EDIT_VIDEO_SCRIPT)).toBe(true)
+    expect(call).toMatchObject({ timeoutMs: 120_000, callTimeoutMs: 900_000, runs: [{ name: 'edit-video' }] })
+    // The run reads a copy of the renderer script under the data directory, which Blender can open in a packaged app.
+    const shipped = fileURLToPath(EDIT_VIDEO_SCRIPT)
+    expect(shipped.endsWith(join('blender', 'py', 'wasd_edit_video.py'))).toBe(true)
+    expect(dirname(dirname(call.script))).toBe(await realpath(join(root, 'data', 'payload')))
+    expect(basename(call.script)).toBe('wasd_edit_video.py')
+    expect(await readFile(call.script, 'utf8')).toBe(await readFile(shipped, 'utf8'))
     expect(JSON.parse(edit)).toMatchObject({ output, scenes: [{ shots: [{ kind: 'video', file: clip, from: 1 }], narration: { file: voice } }] })
     // The edit file lives only while its run reads it.
     expect(await readdir(join(root, 'data', EDITS_FOLDER))).toEqual([])

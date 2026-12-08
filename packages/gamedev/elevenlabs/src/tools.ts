@@ -1,25 +1,27 @@
 /**
  * The model-facing ElevenLabs tools: `elevenlabs_voices` finds voices for characters, `elevenlabs_speech` speaks text
- * in one, `elevenlabs_sound_effect` makes a sound effect, and `elevenlabs_music` composes music, each saved as a file
- * in the game project; `elevenlabs_clone_voice` clones a voice from recordings for the account alone, and
- * `elevenlabs_delete_voice` deletes such a clone. The audio comes from the WASD Engine API, which makes it with
- * ElevenLabs and charges the signed-in account's plan. One set of definitions serves one {@link ElevenLabsToolSurface}:
- * the Session's own agent, whose clones the user confirms in WASD Engine's approval prompt, or agents connected through
- * WASD Engine's MCP server, which confirm with their own user.
+ * in one, `elevenlabs_sound_effect` makes the sound effects of a set or one sound (`./sound-effect.ts`), and
+ * `elevenlabs_music` composes music, each saved as files in the game project; `elevenlabs_clone_voice` clones a voice
+ * from recordings for the account alone, and `elevenlabs_delete_voice` deletes such a clone. The audio comes from the
+ * WASD Engine API, which makes it with ElevenLabs and charges the signed-in account's plan. One set of definitions
+ * serves one {@link ElevenLabsToolSurface}: the Session's own agent, whose clones the user confirms in WASD Engine's
+ * approval prompt, or agents connected through WASD Engine's MCP server, which confirm with their own user.
  * @module @deepseek-ai/dsh-elevenlabs/src/tools
  */
 import { readFile } from 'node:fs/promises'
 import { basename, extname, resolve } from 'node:path'
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { defineTool, type InferValue, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { AudioRequestError, type AudioApi, type CloneSample, type VoiceQuery } from './api.ts'
 import { CONSENT_STATEMENT_VERSION } from './consent.ts'
+import { soundEffectDefinition } from './sound-effect.ts'
 import type { ElevenLabsAudioFormat, ElevenLabsAudioKind } from './types.ts'
-import { kilobytes, namedFileSize, replaceableFile, textBlocks, writeWhole } from '@deepseek-ai/dsh-game-mcp/kit'
+import { kilobytes, namedFileSize, replaceableFile, textBlocks, writeWhole, type SetLimiter } from '@deepseek-ai/dsh-game-mcp/kit'
 
 /** Longest text one `elevenlabs_speech` call speaks. */
 export const MAX_SPEECH_CHARACTERS = 5000
 
-/** Longest prompt of a sound effect or a piece of music. */
+/** Longest prompt of a piece of music. */
 export const MAX_PROMPT_CHARACTERS = 2000
 
 /** Voices `elevenlabs_voices` lists when the call names no limit. */
@@ -58,8 +60,14 @@ export type CloneConsent = 'confirmed' | 'declined' | 'cancelled' | 'unavailable
 
 /** How one set of tool definitions reaches its callers. */
 export interface ElevenLabsToolSurface {
-  /** How the `path` parameter describes the file a call writes to these callers. */
+  /** How the `path` parameter of speech and music describes the file a call writes to these callers. */
   readonly pathDescription: string
+  /** How `elevenlabs_sound_effect`'s `path` describes the file of a single sound to these callers. */
+  readonly soundPathDescription: string
+  /** How `elevenlabs_sound_effect`'s `folder` describes the folder of a set's paths to these callers. */
+  readonly soundFolderDescription: string
+  /** How the `path` of each of `elevenlabs_sound_effect`'s `items` describes its file to these callers. */
+  readonly soundItemPathDescription: string
   /** How the `samples` parameter describes the recordings a clone reads to these callers. */
   readonly samplesDescription: string
   /** Where these callers confirm consent to a clone: in WASD Engine (`app`) or with a connected agent's user (`mcp`). */
@@ -74,6 +82,20 @@ export interface ElevenLabsToolSurface {
    * @returns what came of it.
    */
   confirmClone(exec: ToolRunContext, name: string, files: readonly string[]): Promise<CloneConsent>
+  /**
+   * Whether the caller of a call sees images; a caller that does not gets a set's table without its picture.
+   * @param exec - the call's execution.
+   * @returns true when the caller's model accepts images.
+   */
+  seesImages(exec: ToolRunContext): Promise<boolean>
+  /**
+   * Give a set's picture to the caller of a call.
+   * @param exec - the call's execution.
+   * @param png - the picture, as a PNG file.
+   * @param name - the picture's file name.
+   * @returns the stored images that the result carries, or none when the picture reaches the caller another way.
+   */
+  keep(exec: ToolRunContext, png: Buffer, name: string): Promise<ImageAttachmentRef[]>
 }
 
 /** The model of each kind of audio, as results name it. */
@@ -89,10 +111,27 @@ export interface ElevenLabsToolHost {
   readonly api: AudioApi
   /** Time limit of one voice search in milliseconds. */
   readonly searchTimeoutMs: number
-  /** Time limit of one speech or sound effect call in milliseconds. */
+  /** Time limit of one speech or clone call, and of each sound of a sound effect call, in milliseconds. */
   readonly generationTimeoutMs: number
   /** Time limit of one music call in milliseconds. */
   readonly musicTimeoutMs: number
+  /**
+   * Time limit of one sound effect call in milliseconds. No sound of the call starts later than this less
+   * `generationTimeoutMs` and 30 s, so the limit cuts off no sound that was paid for.
+   */
+  readonly batchTimeoutMs: number
+  /** Most sounds one sound effect call makes. */
+  readonly maxItems: number
+  /** Most sounds made at once, the number of `limiter`, which the tool's description names. */
+  readonly maxConcurrent: number
+  /** The places of the sounds made at once, shared by every call of both surfaces. */
+  readonly limiter: SetLimiter
+  /** Most times one sound is tried again after busy answers. */
+  readonly busyRetries: number
+  /** Most milliseconds one sound effect call waits on busy answers. */
+  readonly busyWaitMs: number
+  /** Loudness in LUFS that each .wav is set to when a call names none. */
+  readonly defaultLoudness: number
   /**
    * The file one call writes.
    * @param requested - the path the call names: absolute, or relative to the calling Session's working directory.
@@ -160,12 +199,6 @@ const SPEECH_SCHEMA = {
 
 /** The fields every generated file reports. */
 type FileValue = InferValue<typeof FILE_SCHEMA>
-
-const SOUND_EFFECT_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  properties: { ...FILE_PROPERTIES, loop: BOOLEAN },
-} as const
 
 const MUSIC_SCHEMA = {
   type: 'object',
@@ -426,38 +459,7 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
       const value = await generateFile(host, making, 'speech', args.path, formatOf(args.path, ['mp3', 'wav']), args.replace === true, body, exec)
       return { ...value, voiceId, characters: text.length }
     },
-  }), defineTool({
-    name: 'elevenlabs_sound_effect',
-    description: 'Make a sound effect from a description with ElevenLabs SFX v3 and save it as a .wav file, best for effects, or an .mp3 file, such as "sword strikes a wooden shield", "8-bit coin pickup", "footsteps on gravel", or "rain on a tin roof". Set duration_seconds for a fixed length, or leave it for ElevenLabs to choose; set loop for ambience and hums that repeat without a seam.',
-    parameters: {
-      prompt: { type: 'string', required: true, description: `What the sound is, at most ${MAX_PROMPT_CHARACTERS} characters.` },
-      path: { type: 'string', required: true, description: `${pathDescription} Ends in .wav or .mp3.` },
-      duration_seconds: { type: 'number', description: 'Length from 0.5 to 30 seconds. Default: ElevenLabs chooses.' },
-      loop: { type: 'boolean', description: 'Make a sound that loops without a seam. Default: false.' },
-      prompt_influence: { type: 'number', description: 'From 0 (freer) to 1 (closer to the prompt). Default: 0.3.' },
-      replace: replaceParameter,
-    },
-    output: {
-      schema: SOUND_EFFECT_SCHEMA,
-      render: (_args, value) => textBlocks([
-        `Saved a ${seconds(value.durationMs)} sound effect (${MODEL_NAME['sound-effects']}${value.loop ? ', looping' : ''}) to ${saved(value)}.`,
-        ...value.loop ? [`To loop it in Godot, set ${value.format === 'wav' ? 'edit/loop_mode=2' : 'loop=true'} under [params] in its .import file once Godot has imported it.`] : [],
-      ].join('\n')),
-    },
-    timeoutMs: host.generationTimeoutMs,
-    async execute(args, exec) {
-      const prompt = checkedText(args.prompt, 'prompt', MAX_PROMPT_CHARACTERS)
-      const loop = args.loop === true
-      const body = {
-        prompt,
-        loop,
-        ...optional('duration_seconds', inRange(args.duration_seconds, 'duration_seconds', 0.5, 30)),
-        ...optional('prompt_influence', inRange(args.prompt_influence, 'prompt_influence', 0, 1)),
-      }
-      const value = await generateFile(host, making, 'sound-effects', args.path, formatOf(args.path, ['wav', 'mp3']), args.replace === true, body, exec)
-      return { ...value, loop }
-    },
-  }), defineTool({
+  }), soundEffectDefinition(host, surface, making), defineTool({
     name: 'elevenlabs_music',
     description: 'Compose music from a description with ElevenLabs Music v2.5 and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. ElevenLabs refuses prompts that name artists or songs, and suggests another prompt.',
     parameters: {

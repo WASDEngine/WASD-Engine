@@ -61,7 +61,7 @@ describe('gameAddonSkillProvider', () => {
     await writeFile(join(project, 'addons', 'other_camera', 'plugin.cfg'), '[plugin]\nversion="0.0.9"\n')
     const listed = await provider.list({ cwd: join(project, 'scenes') })
     expect(candidatesOf(listed).map(skill => [skill.name, skill.description, skill.rank, skill.source])).toEqual([
-      ['other-camera', 'other-camera is installed in this project. Load before using it. This project\'s own copy is version 0.0.9, not 0.1; check names against its source.', ADDON_SKILL_RANK, 'game-addon'],
+      ['other-camera', 'other-camera is installed in this project. Load before using it. This project\'s own copy is version 0.0.9, not 0.1; game_addons action api, id other-camera, lists what this copy declares.', ADDON_SKILL_RANK, 'game-addon'],
       ['test-camera', 'test-camera is installed in this project. Load before using it.', ADDON_SKILL_RANK, 'game-addon'],
     ])
     const camera = candidatesOf(listed).find(skill => skill.name === 'test-camera')!

@@ -13,8 +13,12 @@ import { GUIDE_FILE, loadCatalog, parseGuide } from '../src/catalog.ts'
 import { sessionPrompt } from '../src/prompt.ts'
 import { BUNDLED_SKILLS_DIR, CATALOG_DIR, ICON_NOTICES, SMOKE_DIR, SmokeSpec } from './shipped-catalog.ts'
 
-/** The catalog folder inside the installed macOS app, which the skill tool result names. */
-const INSTALLED_CATALOG = '/Applications/WASD Engine.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-web-app/wasdengine/addons'
+/**
+ * The catalog folder inside the Windows app, which its installer puts under the user's `AppData\Local\Programs`, for a
+ * user name of 20 characters, the longest a local Windows account takes: the longest default folder of an installed
+ * app, 26 characters longer than the macOS app's in `/Applications`. The skill tool result names it.
+ */
+const INSTALLED_CATALOG = 'C:\\Users\\abcdefghijklmnopqrst\\AppData\\Local\\Programs\\WASD Engine\\resources\\app.asar\\dsh\\node_modules\\@deepseek-ai\\dsh-web-app\\wasdengine\\addons'
 /** `thresholdChars` of the gamedev preset's tool-result pruner (`wasdengine/gamedev.cordis.patch.yml`). */
 const PRUNER_THRESHOLD = 8192
 /** Longest skill description the Session catalog shows (`dsh-tool-skill`'s `catalogDescriptionMaxLength`). */
@@ -106,7 +110,7 @@ describe('the shipped add-on catalog', () => {
       const result = renderSkillContent({
         name: entry.id,
         provider: 'game-addons',
-        resourceBase: { kind: 'directory', path: `${INSTALLED_CATALOG}/${entry.id}` },
+        resourceBase: { kind: 'directory', path: `${INSTALLED_CATALOG}\\${entry.id}` },
         content: guide.body,
       })
       // The pruner trims only a result longer than the threshold, counted in code points.

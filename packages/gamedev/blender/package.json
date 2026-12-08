@@ -33,6 +33,7 @@
     "lib/index.js",
     "lib/worker.js",
     "py/**/*.py",
+    "py/wasd_model/textures",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
@@ -52,6 +53,7 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-game-mcp": "workspace:*",
     "@deepseek-ai/dsh-mcp-manager": "workspace:*",
     "@modelcontextprotocol/client": "2.3.1"
   }

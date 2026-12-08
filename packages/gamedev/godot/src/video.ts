@@ -23,8 +23,8 @@ import { delay } from './abort.ts'
 import { captureStem, holdNewPath, holdPath, markCaptureFolder, type CaptureProject, type PathHold } from './captures.ts'
 import { resolveResFile } from './project.ts'
 import type { HarnessRecordFrame } from './protocol.ts'
-import type { GodotRun, RecordingSink, RecordStopReply } from './run.ts'
-import type { GodotVideo, GodotVideoRequest } from './tools.ts'
+import { GodotCodeError, type GodotRun, type RecordingSink, type RecordStopReply } from './run.ts'
+import type { GodotVideo, GodotVideoCode, GodotVideoRequest } from './tools.ts'
 import type { GodotInputEvent, GodotVideoEncodeRequest, GodotVideoEncodeResult } from './types.ts'
 
 /** Longest recording, in seconds. */
@@ -310,9 +310,10 @@ export class GodotVideoRecorder {
 
   /**
    * Record the running game: a window starts reading the frames, the game records for `request.seconds` while the
-   * events play, and the window's video is saved to the context's path.
+   * events and the code play, and the window's video is saved to the context's path. The code starts with the
+   * recording, which does not wait for it; the result says how it ended, or that it still ran.
    * @param context - the game, the path, and the window request.
-   * @param request - duration, frame rate, size, events, and sheet.
+   * @param request - duration, frame rate, size, events, code, and sheet.
    * @param signal - cancellation; it stops the recording and saves nothing.
    * @returns the saved video and its frame sheet.
    * @throws {GodotVideoError} when the path is taken and the context may not replace it, no window reads the frames in
@@ -348,6 +349,7 @@ export class GodotVideoRecorder {
     const hide = run.show()
     let started = false
     let input: Promise<Error | undefined> | undefined
+    let code: Promise<GodotVideoCode> | undefined
     const inputStop = new AbortController()
     try {
       const encoded = context.encode({
@@ -375,6 +377,7 @@ export class GodotVideoRecorder {
       if (request.events !== undefined) {
         input = playEvents(run, request.events, AbortSignal.any([linked, inputStop.signal])).then(() => undefined, asError)
       }
+      if (request.code !== undefined) code = playCode(run, request.code, AbortSignal.any([linked, inputStop.signal]))
       if (step === 0) await delay(request.seconds * 1000, linked)
       const stopped: RecordStopReply = await run.stopRecording(id, linked, step > 0)
       if (recording.failed !== undefined) throw recording.failed
@@ -392,6 +395,7 @@ export class GodotVideoRecorder {
       saved = true
       const video = result.data
       const inputError = await input
+      const ended = await code
       return {
         path,
         bytes: upload.bytes,
@@ -404,6 +408,7 @@ export class GodotVideoRecorder {
         height: video.height,
         fixedFps: context.fixedFps !== undefined,
         ...inputError === undefined ? {} : { inputError: inputError.message },
+        ...ended === undefined ? {} : { code: ended },
         ...video.sheet === undefined ? {} : { sheet: { data: Buffer.from(video.sheet.data, 'base64'), width: video.sheet.width, height: video.sheet.height, times: video.sheet.times } },
       }
     } catch (error) {
@@ -420,6 +425,7 @@ export class GodotVideoRecorder {
       if (recording.upload !== undefined) await rm(recording.upload.file, { force: true })
       if (!saved) await hold?.release()
       await input
+      await code
     }
   }
 
@@ -539,6 +545,25 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, signal: AbortSign
   } finally {
     clearTimeout(timer)
     if (abort !== undefined) signal.removeEventListener('abort', abort)
+  }
+}
+
+/**
+ * Run a recording's code. The recording's end stops waiting for its answer but not the code, which the game does not
+ * cancel, so code that still runs then keeps running in the game.
+ * @param run - the recorded game.
+ * @param source - the code.
+ * @param stop - aborts once the recording ended.
+ * @returns how the code ended; never rejects.
+ */
+async function playCode(run: GodotRun, source: string, stop: AbortSignal): Promise<GodotVideoCode> {
+  const started = Date.now()
+  try {
+    const reply = await run.runCode(source, undefined, FRAME_RECORDING_SECONDS * 1000, stop)
+    return { value: reply.value, valueType: reply.valueType, seconds: (Date.now() - started) / 1000 }
+  } catch (error) {
+    if (stop.aborted) return { running: true }
+    return error instanceof GodotCodeError ? { error: error.message, listed: error.listed } : { error: asError(error).message }
   }
 }
 

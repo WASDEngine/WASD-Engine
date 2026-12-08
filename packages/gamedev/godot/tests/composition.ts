@@ -191,3 +191,13 @@ export function callTool(
 export function text(result: ToolExecutionResult): string {
   return result.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
 }
+
+/**
+ * The first paragraph of a result's text: its answer, without the lines the game printed and the report of new errors
+ * and warnings that follow it.
+ * @param result - tool result.
+ * @returns the paragraph.
+ */
+export function answer(result: ToolExecutionResult): string {
+  return text(result).split('\n\n', 1)[0] ?? ''
+}

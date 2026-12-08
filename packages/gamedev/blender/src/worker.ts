@@ -1,13 +1,15 @@
 /**
  * Blender MCP server process entry: serves the Blender tools over stdio with the options that the
- * Host plugin passed in argv; a Session's Blender worker starts on its first tool call, `run_script` runs start
- * Blender processes of their own, and both stop when the server closes. Wiring only: the modules it connects carry
- * the behavior and their tests.
+ * Host plugin passed in argv; a Session's Blender worker starts on its first tool call, `run_script`, `build_models`,
+ * and `edit_video` runs start Blender processes of their own, and both stop when the server closes. Every launch copies
+ * the `wasd_model` library out of the package and names the copy to Blender. Wiring only: the modules it connects
+ * carry the behavior and their tests.
  */
 import { fileURLToPath } from 'node:url'
 import { nodeMachine, runAppMcpServer, shippedRuntimeRoot, type AppWorkerScope } from '@deepseek-ai/dsh-app-mcp'
 import { BlenderWorkers, nodeBlenderSetupHost, parseServerOptions } from './environment.ts'
 import { BLENDER_INSTRUCTIONS, BLENDER_SERVER_NAME } from './instructions.ts'
+import { materializeModelLibrary } from './models.ts'
 import { BlenderScripts } from './scripts.ts'
 import { blenderTools } from './tools.ts'
 
@@ -24,6 +26,7 @@ async function main(): Promise<void> {
       workers: (options, dependencies) => {
         const workers = new BlenderWorkers(options, {
           ...dependencies,
+          modelLibrary: async () => await materializeModelLibrary(options.dataRoot),
           host: nodeBlenderSetupHost(options.maxLogBytes),
           bundledRoot: shippedRuntimeRoot(fileURLToPath(new URL('..', import.meta.url))),
         })

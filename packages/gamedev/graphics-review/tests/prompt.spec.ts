@@ -1,9 +1,11 @@
 /**
- * What the agents read about the graphics review: a specialized graphics expert reviewer model to use two to four
- * times for each piece of graphics the agent makes itself, never for downloaded assets, on Godot captures saved where
- * no export carries them, with no word of its cost or of the model behind it in the section, the MCP guide, or the
- * tool's declaration; what the reviewer reads, which asks for notes and the tools and add-ons to consider and no
- * rating; and the Session's section in a composed Host.
+ * What the agents read about the graphics review: a specialized graphics expert reviewer model to use once for each
+ * batch of graphics the agent makes itself and for each view of the running game, a second time for the same work only
+ * to check the fixes of the first, never for downloaded assets, on Godot captures saved where no export carries them,
+ * under a work name that a connected agent keeps apart from other agents' on the same game, with no word of its cost or
+ * of the model behind it in the section, the plugin's line in the server instructions, the MCP guide, or the tool's
+ * declaration; what the reviewer reads, which asks for at most three changes to make first and three to polish, judged
+ * only on what is under review, and no score; and the Session's section in a composed Host.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import type SystemPromptService from '@deepseek-ai/dsh-system-prompt'
@@ -14,8 +16,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { MCP_WORDING } from '../src/mcp.ts'
-import { MCP_DESCRIPTION, MCP_INSTRUCTIONS, reviewerPrompt, sessionPrompt } from '../src/prompt.ts'
-import { graphicsReviewToolDefinition, SESSION_WORDING } from '../src/tools.ts'
+import { MCP_DESCRIPTION, MCP_INSTRUCTIONS, NOTHING_TO_FIX, reviewerPrompt, sessionPrompt } from '../src/prompt.ts'
+import { graphicsReviewToolDefinition, SESSION_WORDING, type GraphicsReviewHost, type GraphicsReviewWording } from '../src/tools.ts'
 import { compose, type Composition } from './composition.ts'
 
 let current: Composition | undefined
@@ -40,19 +42,38 @@ afterEach(async () => {
 })
 
 const WHAT = 'graphics_review sends an image to a specialized graphics expert reviewer model, which critiques it as a game art director and '
-  + 'technical artist would and gives notes on how to make it look better, naming the WASD Engine tools and add-ons to consider.'
-const WHEN = 'Use it only for graphics you make yourself, such as a model, texture, sprite, animation, UI, lighting, effect, or level that '
-  + 'you build, draw, or generate, and never for assets you download, such as from Poly Haven, ambientCG, or the web, or for work that only adds them '
-  + 'to the game. Review each piece of graphics work at least twice and at most four times: capture the result, pass it to graphics_review, '
-  + 'act on the review, and repeat with a new capture until that work has had four reviews, passing previous with what you changed and '
-  + 'which notes you left and why. When the second or third review has nothing useful for that work, such as notes that repeat the last '
-  + 'review\'s or ask for what you cannot change, you may stop there. Act on the fourth review and move on without a fifth.'
-const AFTER = 'Pass subject, what the image shows and what it is for, and goal, the look the game is going for, such as the user\'s request or '
-  + 'the style of its references. To act on a review, make the changes its notes ask for with the tools and add-ons it names. A call that '
-  + 'fails does not count as a review. This is very important: never finish graphics you made with fewer than two reviews, never review a '
-  + 'piece of it more than four times, and never review downloaded assets.'
+  + 'technical artist would and names what to fix first, with the WASD Engine tools and add-ons to use.'
+const WHEN = 'Use it only for graphics you make yourself, such as a model, texture, sprite, animation, UI, lighting, effect, or level that you '
+  + 'build, draw, or generate, and never for assets you download, such as from Poly Haven, ambientCG, or the web, or for work that only adds '
+  + 'them to the game. Review related work together as one batch on one image, such as the sheet of a batch of models, a sheet of icons, or '
+  + 'a screenshot of the running game from the player\'s camera, once, when the whole batch exists. Make the changes under Fix first in one '
+  + 'pass. Review the same work a second time only when a new image leaves you unsure that a Fix first change worked: pass that image, the '
+  + 'same work, and previous with what you changed and which notes you left and why. The second review is the last for that work: finish '
+  + 'what it says is still wrong and move on. When you build the game itself, review the running game once its level, characters, and lighting are '
+  + 'together, since that shows what no sheet of assets can: up to three views that show different things, such as the world, a fight with '
+  + 'the HUD, and a menu, each as its own work, sent in one message. When another agent gave you a batch of assets to make, review your '
+  + 'batch and leave the game to that agent.'
+const AFTER = 'Pass work, a short name for the work under review that stays the same in its second review, such as "dungeon props" or '
+  + '"title screen"; subject, what the image shows, which part of it is under review, and which is only context, such as a backdrop or '
+  + 'stand-in lights; and goal, the look the game is going for, such as the user\'s request or the style of its references. Changes under '
+  + 'Could polish are optional: make one only when it takes a few minutes, and name the notes you left in your reply or summary. A call that '
+  + 'fails does not count as a review. Never review the same work a third time, and never review downloaded assets.'
 
 const SAVE = 'with save set to true, which keeps the capture out of the game and its exports, and pass the file its result names'
+const CAPTURE = 'a game screenshot with a godot_play step whose save names the shot, when you have it, and pass that file in the same message, '
+  + `after that call; or with godot_screenshot, or a closer look with godot_view, ${SAVE}`
+
+const DESCRIPTION = 'Have a specialized graphics expert reviewer model critique an image of the game\'s graphics, the way a game art director '
+  + 'and technical artist would: readability, art direction, lighting, materials, shapes, composition, UI, and technical flaws. Use it only '
+  + 'for graphics you build, draw, or generate, never for assets you download, such as from Poly Haven, ambientCG, or the web, or for work '
+  + 'that only adds them to the game. Call it once for each batch of related work, with one image that shows the whole batch, and once for '
+  + 'each view of the running game. Call it a second time for the same work only when a new image leaves you unsure that your fixes of its '
+  + 'Fix first list worked, with that image, the same work, and previous: a piece of work gets two reviews at most. Returns the changes to '
+  + 'make first, at most three, the most important first, each with where it applies, how, and the tool or add-on to use, and up to three '
+  + 'optional ones.'
+
+/** The sentence that ends the image parameter's description under the default limits. */
+const SEEN = 'The reviewer sees it at up to 1568 pixels on the long edge and about 1.15 megapixels: send one view, or one sheet that shows a whole batch.'
 
 /** One tool of each WASD Engine plugin that the reviewer may name, by the names a Session calls them. */
 const EVERY_TOOL = [
@@ -60,54 +81,88 @@ const EVERY_TOOL = [
   'game_addons',
 ]
 
-/** A host for building the tool's declaration, which these specs read and never call. */
-const HOST = {
-  limits: { maxBytes: 1, maxEdge: 1, maxPixels: 1, minPixels: 0 }, timeoutMs: 1000,
+/** A host for building the tool's declaration under the default limits, which these specs read and never call. */
+const HOST: GraphicsReviewHost = {
+  limits: { maxBytes: 1, maxEdge: 1568, maxPixels: 1_150_000, minPixels: 0 }, timeoutMs: 1000, memoryMs: 1, now: () => 0,
   image: () => Promise.resolve(''), review: () => Promise.resolve(''),
 }
 
+/** One parameter of the tool's JSON Schema. */
+interface Parameter {
+  readonly type: string
+  readonly description?: string
+}
+
+/**
+ * The declaration of one surface's tool as a model reads it.
+ * @param wording - the surface's wording.
+ * @param host - the host whose limits the image parameter states.
+ * @returns the tool's description, its parameters by name, and the names of those it requires.
+ */
+function declaration(wording: GraphicsReviewWording, host: GraphicsReviewHost = HOST): {
+  readonly description: string
+  readonly parameters: Readonly<Record<string, Parameter>>
+  readonly required: unknown
+} {
+  const { description, parameters } = graphicsReviewToolDefinition(host, wording)
+  return { description, parameters: parameters.properties as Record<string, Parameter>, required: parameters.required }
+}
+
 describe('the graphics review in the agents\' instructions', () => {
-  it('asks the Session\'s agent to review each piece of its own graphics two to four times and downloads never, saving Godot captures where no export carries them when it has Godot', () => {
-    expect(sessionPrompt(true)).toBe(`# Graphics review\n\n${WHAT} ${WHEN} Capture a game screenshot with godot_screenshot, or a closer look `
-      + `with godot_view, ${SAVE}; give path instead only to save the image somewhere else. Or pass a render, an image you generated, a texture, `
-      + `or a sprite sheet. ${AFTER}`)
+  it('asks the Session\'s agent to review each batch of its own graphics once, a second time only to check fixes, and downloads never, saving Godot captures where no export carries them when it has Godot', () => {
+    expect(sessionPrompt(true)).toBe(`# Graphics review\n\n${WHAT} ${WHEN} Capture ${CAPTURE}; give path instead only to save the image somewhere `
+      + `else. Or pass a render, an image you generated, a texture, or a sprite sheet. ${AFTER}`)
     expect(sessionPrompt(false)).toBe(`# Graphics review\n\n${WHAT} ${WHEN} Pass a render, an image you generated, a texture, or a sprite sheet. ${AFTER}`)
   })
 
   it('asks connected agents in the server instructions for one review of each batch and of the running game, and gives them the guide with absolute paths', () => {
     expect(MCP_DESCRIPTION).toBe('An expert review of graphics you make, not downloads: once for each batch and for the running game, '
       + 'again only to check fixes.')
-    expect(MCP_INSTRUCTIONS).toBe(`${WHAT} ${WHEN} Pass image, an absolute path of a PNG, JPEG, or WebP file: capture a game screenshot with `
-      + `godot_screenshot, or a closer look with godot_view, ${SAVE} (give path instead only to save the image somewhere else); or pass a Blender `
-      + `render, an image from image_generate, a texture, or a sprite sheet. ${AFTER}`)
+    expect(MCP_INSTRUCTIONS).toBe(`${WHAT} ${WHEN} Pass image, an absolute path of a PNG, JPEG, or WebP file: capture ${CAPTURE} (give path `
+      + `instead only to save the image somewhere else); or pass a Blender render, an image from image_generate, a texture, or a sprite sheet. ${AFTER}`)
   })
 
-  it('names Godot captures saved where no export carries them in the tool\'s image parameter', () => {
+  it('names the captures, sheets, and images a review takes in the tool\'s image parameter, with connected agents\' tool names', () => {
     expect(SESSION_WORDING.image).toBe('Path of the PNG, JPEG, or WebP image to review, relative to the working directory or absolute: a game '
-      + 'screenshot that godot_screenshot or godot_view saved with save set to true, a render, a generated image, a texture, or a sprite sheet.')
-    expect(MCP_WORDING.image).toBe('Absolute path of the PNG, JPEG, or WebP image to review: a game screenshot that godot_screenshot or '
-      + 'godot_view saved with save set to true, a Blender render, an image from image_generate, a texture, or a sprite sheet.')
+      + 'screenshot that a Godot tool saved, such as godot_play with save, a numbered sheet of a set of images that image_generate or '
+      + 'asset_sheet saved, a render, a generated image, a texture, or a sprite sheet.')
+    expect(MCP_WORDING.image).toBe('Absolute path of the PNG, JPEG, or WebP image to review: a game screenshot that a Godot tool saved, such '
+      + 'as godot_play with save, the sheet of a batch of models that blender_build_models made, a numbered sheet of a set of images that '
+      + 'image_generate or asset_sheet saved, an image from image_generate, a texture, or a sprite sheet.')
   })
 
-  it('asks in the tool\'s description, on both surfaces, for two to four reviews of each piece of the agent\'s own graphics and none of downloads', () => {
+  it('asks connected agents, which share the count of each work\'s name on one game, to give their work a name of its own', () => {
+    const work = 'A short name for the work under review, such as "dungeon props" or "title screen". Pass the same name for its second review.'
+    expect(SESSION_WORDING.work).toBe(work)
+    expect(MCP_WORDING.work).toBe(`${work} Agents on the same game share the review count of each name, so give your work a name of its own, `
+      + 'such as your batch\'s name.')
+  })
+
+  it('ends the image parameter with the size the reviewer sees, from the configured limits', () => {
     for (const wording of [SESSION_WORDING, MCP_WORDING]) {
-      const tool = graphicsReviewToolDefinition(HOST, wording)
-      expect(tool.description).toContain('Use it only for graphics you build, draw, or generate, never '
-        + 'for assets you download, such as from Poly Haven, ambientCG, or the web, or for work that only adds them to the game. Call it at least twice and '
-        + 'at most four times for each piece of graphics work, each time with a new image of the result: after the work, then after acting on '
-        + 'each review, up to four reviews, passing previous with what you changed and which notes you left; when the second or third review '
-        + 'has nothing useful for that work, such as notes that repeat the last review\'s or ask for what you cannot change, you may stop '
-        + 'there. Act on the fourth review too, then move on.')
-      expect(JSON.stringify(tool.parameters)).toContain('For a second, third, or fourth review of the same work:')
+      expect(declaration(wording).parameters.image?.description).toBe(`${wording.image} ${SEEN}`)
+    }
+    const smaller = declaration(SESSION_WORDING, { ...HOST, limits: { maxBytes: 1, maxEdge: 1024, maxPixels: 786_432, minPixels: 0 } })
+    expect(smaller.parameters.image?.description).toBe(`${SESSION_WORDING.image} The reviewer sees it at up to 1024 pixels on the long edge `
+      + 'and about 0.79 megapixels: send one view, or one sheet that shows a whole batch.')
+  })
+
+  it('asks in the tool\'s declaration, on both surfaces, for one review of each batch and two of one work at most, named by a required work', () => {
+    for (const wording of [SESSION_WORDING, MCP_WORDING]) {
+      const { description, parameters, required } = declaration(wording)
+      expect(description).toBe(DESCRIPTION)
+      expect(parameters.work).toEqual({ type: 'string', description: wording.work })
+      expect(parameters.subject?.description).toBe('What the image shows, which part of it is under review, and which is only context, such as '
+        + '"eight dungeon props on a neutral stage; the stage and lights are not part of the game" or "the forest level at dusk from the '
+        + 'player\'s camera".')
+      expect(parameters.previous?.description).toBe('For the second review of the same work: what you changed since the first, and which of its '
+        + 'notes you left and why, such as a stock character\'s face that you cannot remodel.')
+      expect(required).toEqual(['image', 'work', 'subject'])
     }
   })
 
   it('never mentions a cost, a model name, or a provider, in the instructions or the tool\'s declaration', () => {
-    const declarations = [SESSION_WORDING, MCP_WORDING].map((wording) => {
-      const tool = graphicsReviewToolDefinition(HOST, wording)
-      expect(JSON.stringify(tool.parameters)).toContain(JSON.stringify(wording.image))
-      return JSON.stringify({ description: tool.description, parameters: tool.parameters })
-    })
+    const declarations = [SESSION_WORDING, MCP_WORDING].map(wording => JSON.stringify(declaration(wording)))
     for (const text of [sessionPrompt(true), sessionPrompt(false), MCP_DESCRIPTION, MCP_INSTRUCTIONS, ...declarations]) {
       expect(text).not.toMatch(/cost|credit|charge|usage|price|DeepSeek|deepseek|same model|LLM/u)
       // Godot keeps the captures where its tools say; these texts name no folder for them.
@@ -115,28 +170,60 @@ describe('the graphics review in the agents\' instructions', () => {
     }
   })
 
-  it('gives the reviewer the tools in the agents\' order of preference, the add-ons by id, and a reply of notes and tools with no rating', () => {
+  it('gives the reviewer the tools in the agents\' order of preference and the add-ons by id', () => {
     const prompt = reviewerPrompt([{ id: 'sky3d', host: 'godot', cue: 'day and night sky' }], EVERY_TOOL)
     expect(prompt).toContain('each game is a Godot 4.7 project, and the agent also has a headless Blender, a headless GIMP, image generation, '
       + 'and a catalog of tested add-ons. The agent sends you one image')
     expect(prompt).toContain('- Blender: model, sculpt, bevel, UV-unwrap, texture, rig, and animate 3D assets')
     expect(prompt).toContain('preferring an asset to download when one suits the game\'s art style, then generated 2D art over art drawn by hand or in code')
     expect(prompt).toContain('- ambientcg_* (ambientCG): more than 2,000 free CC0 PBR materials, with decals, leaf atlases, and HDRI skies, for surfaces that Poly Haven lacks.')
-    expect(prompt).toContain('Prefer it to painting 2D art in GIMP or drawing it in code.')
+    expect(prompt).toContain('- image_generate (Nano Banana): concept art, sprites, textures, UI pieces, icons, and backgrounds, made from '
+      + 'references, a whole set in one call with backgrounds removed and exact sizes. Prefer it to painting 2D art in GIMP or drawing it in code.')
+    expect(prompt).toContain('- GIMP: recolor, outline, and clean up textures and sprites, make textures seamless, and build sprite sheets.')
     expect(prompt).toContain('- reference_search: references for a style or subject before redoing art.')
     const order = ['- polyhaven_* (Poly Haven):', '- ambientcg_* (ambientCG):', '- image_generate (Nano Banana):', '- Blender:', '- GIMP:'].map(item => prompt.indexOf(item))
     expect(order.every((at, index) => at > 0 && (index === 0 || at > (order[index - 1] ?? 0)))).toBe(true)
     expect(prompt).toContain('- game_addons installs tested add-ons, by id:\n  - sky3d (Godot): day and night sky')
-    expect(prompt).toContain('When the agent says what it changed since an earlier review of the same work, judge whether those changes '
-      + 'worked, and do not repeat a note it says it cannot act on, such as the face of a stock character it cannot remodel; repeat an earlier '
-      + 'note only when the image still clearly suffers from it and the agent can change it.')
-    expect(prompt).toContain('Reply in Markdown, in at most 600 words, with only these two parts:\n'
-      + '**How to make it better:** only the notes that would make a clear, visible difference, the most important first, at most eight and '
-      + 'fewer when the work is close; for each, what to change, where in the image, and how.\n'
-      + '**Tools and add-ons to consider:** each WASD Engine tool or add-on that would help, with what to do with it.\n'
-      + 'Give no rating of any kind: no score, such as 6/10, no grade, and no verdict, such as pass or fail. Leave out praise and what already '
-      + 'works; give only notes on how to do better.')
     expect(reviewerPrompt([], EVERY_TOOL)).not.toContain('game_addons installs')
+  })
+
+  it('names build_models in the reviewer\'s Blender line only while the agent has it', () => {
+    const blender = 'and export .glb files. Prefer it for every 3D model'
+    expect(reviewerPrompt([], EVERY_TOOL)).toContain(blender)
+    expect(reviewerPrompt([], [...EVERY_TOOL, 'mcp__wasd_blender__build_models'])).toContain('and export .glb files; build_models makes a batch '
+      + 'of models from short scripts with baked textures. Prefer it for every 3D model')
+  })
+
+  it('asks the reviewer to judge a batch by its weakest pieces and only what is under review, with the second review checking the first', () => {
+    const prompt = reviewerPrompt([], EVERY_TOOL)
+    expect(prompt).toContain('The agent sends you one image of its work with what it shows, which part is under review, and the look it is '
+      + 'going for. The image may show one piece or a whole batch on one sheet, such as a lineup of models or a sheet of icons: judge the set, '
+      + 'start with its weakest pieces, and name the piece each note is about. The agent works to a time budget and acts on your review once, '
+      + 'so give it the few changes that matter most. Review the image as a senior game art director')
+    expect(prompt).toContain('Judge the image for what it is: a game screenshot, a close view of one model, a render, a texture, a sprite or '
+      + 'sprite sheet, concept art, a UI mockup, or a numbered sheet of a set of images, whose images you name by their numbers. Look at:')
+    expect(prompt).toContain('Suggest only what fits this image and this game.\n\nJudge only what the agent says is under review, at the size '
+      + 'it has in the game\'s camera. Give no note on what the agent names as context, such as a backdrop, stand-in lights, a test room, or '
+      + 'earlier work; on how the image is laid out; or against anything it says is fixed, such as a triangle budget, a texture size, or the '
+      + 'camera.\n\n')
+    expect(prompt).toContain('\n\nWhen the request holds your notes from the first review of this work, this is its second and last review: '
+      + 'say for each of your Fix first notes whether the image now shows it fixed, and how to finish each one that is not. Add a new note only '
+      + 'for a defect that the changes caused or that a player would notice at once, do not reverse a change you asked for, and do not repeat '
+      + 'a note the agent says it cannot act on, such as the face of a stock character it cannot remodel.\n\n')
+  })
+
+  it('asks the reviewer for at most three changes to make first, or none, and three to polish, with no score or grade', () => {
+    expect(NOTHING_TO_FIX).toBe('Nothing to fix first.')
+    expect(reviewerPrompt([], EVERY_TOOL).endsWith('\n\nReply in Markdown, in at most 300 words, with only these parts:\n'
+      + '**Fix first:** the defects that a player would notice within seconds at the game\'s camera distance, such as placeholder or primitive '
+      + 'art, a piece that does not read as what it is, enemies or UI that are hard to see, flat or broken lighting, styles that clash, and '
+      + 'visible technical flaws; the most important first, at most three; for each, the piece or the place in the image, what to change, and '
+      + 'how, naming the tool or add-on. When what the player must see stands in the dark, light the place before the pieces. Prefer a change '
+      + 'to a light, a setting, a material, or a script over remaking a piece, and ask for a '
+      + 'remake only when the piece fails at what it is for. When there is none, write only "Nothing to fix first." here.\n'
+      + '**Could polish:** at most three one-line notes that would make a smaller visible difference; leave this part out when there is none.\n'
+      + 'Give no score and no grade. Leave out praise and what already works. Base every note on what this image shows, and do not ask for '
+      + 'more images, panels, or renders.')).toBe(true)
   })
 
   it('names only the tools the agent has, so a plugin switched off is never suggested', () => {
@@ -150,14 +237,15 @@ describe('the graphics review in the agents\' instructions', () => {
     expect(some).toContain('For each note, say how to make the change with WASD Engine\'s tools, preferring an asset to download when one suits '
       + 'the game\'s art style, then generated 2D art over art drawn by hand or in code:\n- ambientcg_* (ambientCG): more than 2,000 free CC0 PBR '
       + 'materials, with decals, leaf atlases, and HDRI skies, the first choice when one suits the game\'s art style.\n- image_generate (Nano Banana): '
-      + 'concept art, sprites, textures, UI pieces, icons, and backgrounds, made from references. Prefer it to painting 2D art or drawing it in code.\n- Godot:')
+      + 'concept art, sprites, textures, UI pieces, icons, and backgrounds, made from references, a whole set in one call with backgrounds '
+      + 'removed and exact sizes. Prefer it to painting 2D art or drawing it in code.\n- Godot:')
     expect(some).not.toMatch(/polyhaven|Poly Haven lacks|Blender|GIMP|reference_search/u)
     // Image generation alone sets the only preference; Blender and GIMP count by the names a Session calls their MCP tools.
     expect(reviewerPrompt([], ['image_generate'])).toContain('WASD Engine\'s tools, preferring generated 2D art over art drawn by hand or in code:\n')
     const apps = reviewerPrompt([{ id: 'sky3d', host: 'godot', cue: 'day and night sky' }], ['mcp__wasd_blender__execute_python', 'mcp__wasd_gimp__open_image', 'game_addons'])
     expect(apps).toContain('the agent also has a headless Blender, a headless GIMP, and a catalog of tested add-ons.')
     expect(apps).toContain('WASD Engine\'s tools:\n- Blender: model')
-    expect(apps).toContain('\n- GIMP: edit, recolor')
+    expect(apps).toContain('\n- GIMP: recolor, outline')
   })
 
   it('names the catalog add-ons only while the agent has game_addons, and Blender\'s only while it has the Blender tools', () => {

@@ -26,9 +26,19 @@ const SESSION_APP_TOOL = /\bmcp__wasd_(blender|gimp|supercollider)__(?=[A-Za-z0-
 
 /** Wording for connected agents, which name projects by absolute path and read guides with the guide action. */
 export const MCP_WORDING: GameAddonToolWording = {
-  project: 'Absolute path of the folder that holds project.godot. Required for install, remove, and list; with search and guide it adds whether the project has each add-on.',
-  installedGuide: id => `Read its guide with action guide and id ${id} before using the add-on.`,
-  listedGuides: 'read each one\'s guide with action guide',
+  project: 'Absolute path of the folder that holds project.godot. Required for install, remove, and list; with search and guide it adds whether the project has each add-on, and api reads the scripts of the project\'s copy.',
+  installed: (ids, scripted) => {
+    const [id] = ids
+    if (ids.length === 1 && id !== undefined) {
+      return scripted
+        ? 'Whoever writes the code that uses it reads two things first, in one message: its guide (action guide, id) and what its scripts declare (action api, id). Do not search an add-on\'s source for names.'
+        : `Read its guide with action guide and id ${id} before using the add-on.`
+    }
+    return scripted
+      ? 'Whoever writes the code that uses them reads two things first, in one message: their guides (action guide, ids) and what their scripts declare (action api, ids). Do not search an add-on\'s source for names.'
+      : 'Read their guides with action guide and ids before using the add-ons.'
+  },
+  guideOf: id => `action guide, id ${id}`,
   toolNames: text => text.replace(SESSION_APP_TOOL, '$1_'),
 }
 

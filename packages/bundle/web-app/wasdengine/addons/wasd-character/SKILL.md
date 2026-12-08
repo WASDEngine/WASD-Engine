@@ -50,7 +50,7 @@ A missing gait uses the nearest one. `hero.clips` holds what was found, to read 
 | `acceleration`, `deceleration` | 28, 34 | m/s a second on the ground; `air_control` (0.35) is the share kept in the air |
 | `turn_speed` | 12 | how fast the model turns toward where it goes |
 | `jump_height`, `max_jumps` | 1.25 m, 1 | 0 takes jumping away; 2 is a double jump. Letting go early jumps lower |
-| `gravity_scale`, `fall_gravity` | 1, 1.6 | falling pulls harder than rising, which reads as weight |
+| `gravity_scale`, `fall_gravity` | 1, 1.6 | falling pulls harder than rising |
 | `coyote_time`, `jump_buffer` | 0.12 s | a jump counts a moment after walking off an edge, and a press a moment before landing |
 | `push` | 40 | force on rigid bodies it walks into |
 | `step_height` | 0.3 m | the highest step it walks up or down without a jump; 0 stops at each |

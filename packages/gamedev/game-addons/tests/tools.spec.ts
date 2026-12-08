@@ -2,9 +2,11 @@
  * The `game_addons` tool as the Session's agent calls it through the real tool runtime and executor, with an approval
  * service under the `ask` policy that records every question: the agent installs and removes add-ons without one. Its
  * searches keep to the application a query names and give every match of filters alone, in full in every project when
- * the descriptions fit, its guide results stay within the result limit, and its failures carry their class and code.
+ * the descriptions fit, its guides and declaration lists stay within the result limit, a call with several ids installs
+ * them with one import, or says why it left the import to godot_run, or joins their guides or declaration lists within
+ * `batchChars`, a project that api names must resolve, and its failures carry their class and code.
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent, type Model } from '@deepseek-ai/dsh-agent'
@@ -31,6 +33,9 @@ let ctx: Context | undefined
 /** The `resultChars` of the plugin's default Config, which the tool of these specs keeps its results within. */
 const RESULT_CHARS = 8192
 
+/** The `batchChars` of the plugin's default Config, which bounds a result that joins several add-ons. */
+const BATCH_CHARS = 40_000
+
 afterEach(async () => {
   await ctx?.fiber.dispose()
   ctx = undefined
@@ -47,12 +52,23 @@ interface Setup {
   readonly asked: ApprovalRequest[]
   /** Ids of the add-ons the user turned off; the manager reads it at every call. */
   readonly off: Set<string>
+  /** The project folder of each import of the project, in order. */
+  readonly imports: string[]
 }
 
-/** What a test changes in the catalog folder before it loads, and the guides that go with the add-ons. */
+/**
+ * What a test changes in the catalog folder before it loads, the guides that go with the add-ons, `batchChars`, the
+ * import of the project, and the downloads.
+ */
 interface SetupOptions {
   readonly catalog?: (catalogDir: string) => Promise<void>
   readonly guides?: (root: string) => Promise<readonly string[]>
+  /** The tool's `batchChars`; default {@link BATCH_CHARS}. */
+  readonly batchChars?: number
+  /** What each import of the project reports; default one parse error, and null for no Godot runtime. */
+  readonly importIssues?: readonly string[] | null
+  /** Runs before each download with its URL, as when the user stops the call while an archive downloads. */
+  readonly onDownload?: (url: string) => void
 }
 
 async function setup(wording: GameAddonToolWording = SESSION_WORDING, options: SetupOptions = {}): Promise<Setup> {
@@ -64,12 +80,23 @@ async function setup(wording: GameAddonToolWording = SESSION_WORDING, options: S
   const project = await writeProject(join(dir.root, 'work', 'game'))
   const downloads = fakeDownloads()
   const off = new Set<string>()
+  const imports: string[] = []
   const manager = new GameAddonManager({
     catalog,
-    downloads: { cacheDir: join(dir.root, 'archives'), fetch: downloads.fetch },
+    downloads: {
+      cacheDir: join(dir.root, 'archives'),
+      fetch: async (url, signal) => {
+        options.onDownload?.(url)
+        return await downloads.fetch(url, signal)
+      },
+    },
     blenderStore: join(dir.root, 'store'),
     assetsDir: join(dir.root, 'assets'),
-    importProject: () => Promise.resolve({ issues: ['res://player.gd:4: Parse Error: x'] }),
+    importProject: (projectDir) => {
+      imports.push(projectDir)
+      const issues = options.importIssues === undefined ? ['res://player.gd:4: Parse Error: x'] : options.importIssues
+      return Promise.resolve(issues === null ? undefined : { issues })
+    },
     now: () => new Date('2026-11-11T12:00:00Z'),
     changed: () => {},
     allowed: id => !off.has(id),
@@ -94,6 +121,7 @@ async function setup(wording: GameAddonToolWording = SESSION_WORDING, options: S
     manager,
     guides,
     resultChars: RESULT_CHARS,
+    batchChars: options.batchChars ?? BATCH_CHARS,
     project: async (requested) => {
       if (requested === undefined || requested === 'game') return project
       throw new Error(`No project.godot in ${requested}.`)
@@ -109,14 +137,14 @@ async function setup(wording: GameAddonToolWording = SESSION_WORDING, options: S
     whenIdle: () => Promise.resolve(),
   }
   await ctx.agents.register(agent)
-  return { manager, project, agent, downloads: downloads.requests, asked, off }
+  return { manager, project, agent, downloads: downloads.requests, asked, off, imports }
 }
 
 let calls = 0
 
-function call(state: Setup, args: Record<string, unknown>): Promise<ToolExecutionResult> {
+function call(state: Setup, args: Record<string, unknown>, signal = new AbortController().signal): Promise<ToolExecutionResult> {
   calls += 1
-  return executeToolFixture(ctx!, { signal: new AbortController().signal, callId: ToolCallId(`addons-${calls}`), name: TOOL_NAME, arguments: args, agent: state.agent })
+  return executeToolFixture(ctx!, { signal, callId: ToolCallId(`addons-${calls}`), name: TOOL_NAME, arguments: args, agent: state.agent })
 }
 
 function text(result: ToolExecutionResult): string {
@@ -138,7 +166,7 @@ describe('game_addons', () => {
     await setup()
     expect(ctx!.tools.get(TOOL_NAME)?.description).toBe(
       'Curated add-ons for the game, WASD Engine\'s own and third-party ones, each pinned to a version tested with this Godot (GDScript only, so Web releases keep working) or Blender: lighting, sky, weather, terrain, water, grass, scattering, roads, and dungeons; materials, effects, light shafts, mirrors, trails, fur, surface marks, and screen looks; humans, rigs, animations, a character controller, and crowds; cloth, ropes, ragdolls, vehicles, and destruction; AI, state charts, dialogue, and inventories; cameras and shake; menus, HUD, loading screens, and button prompts; 2D levels; starter kits; texture baking; and tests. '
-      + 'action search without words gives the catalog\'s index, a few words on every add-on by category; with an add-on\'s id, a category, or words it says when each match helps, when to skip it, and whether the project has it. guide shows an add-on\'s usage guide, or a guide that a search without words lists; install adds one to the project; remove takes one out of the project; list shows the project\'s add-ons. '
+      + 'action search without words gives the catalog\'s index, a few words on every add-on by category; with an add-on\'s id, a category, or words it says when each match helps, when to skip it, and whether the project has it. guide shows an add-on\'s usage guide, or a guide that a search without words lists; api lists the classes, signals, functions, and properties that an add-on\'s scripts declare, with their types; install adds add-ons to the project; remove takes one out of the project; list shows the project\'s add-ons. guide, api, and install take several ids in one call. '
       + 'Install an add-on yourself, without asking the user first, when the game needs what it does and Godot or Blender alone would take much longer; then tell the user what you added and its license.',
     )
   })
@@ -270,6 +298,7 @@ describe('game_addons', () => {
         manager: state.manager,
         guides: new Map(),
         resultChars: limit,
+        batchChars: BATCH_CHARS,
         project: () => project === undefined ? Promise.reject(new Error('No project.')) : Promise.resolve(project),
       }, SESSION_WORDING)
       const value = await definition.execute({ action: 'search', category: 'camera' }, { signal: new AbortController().signal } as ToolRunContext) as JsonValue
@@ -292,7 +321,7 @@ describe('game_addons', () => {
 
   it('shows a guide, noting when the project does not have the add-on yet', async () => {
     const state = await setup()
-    expect(text(await call(state, { action: 'guide', id: 'test-trees' }))).toBe('Test Trees is not installed in this project; install it with action install before following this guide.\n\n# test-trees\n\nUse it like this.')
+    expect(text(await call(state, { action: 'guide', id: 'test-trees' }))).toBe('Test Trees is not in this project; install it before following this guide.\n\n# test-trees\n\nUse it like this.')
     const noId = await call(state, { action: 'guide' })
     expect(text(noId)).toContain('action guide needs id')
     expect(failure(noId)).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
@@ -308,7 +337,7 @@ describe('game_addons', () => {
   it('shows a guide with the files of its folder that it links, which its reader cannot open through the link', async () => {
     const state = await setup(SESSION_WORDING, { catalog: linkingGuide })
     expect(text(await call(state, { action: 'guide', id: 'test-trees' }))).toBe([
-      'Test Trees is not installed in this project; install it with action install before following this guide.',
+      'Test Trees is not in this project; install it before following this guide.',
       '# test-trees',
       'Use it like this.',
       'Run it with `mcp__wasd_blender__execute_python`; the kinds are in [references/kinds.md](references/kinds.md).',
@@ -319,7 +348,7 @@ describe('game_addons', () => {
   })
 
   /** The start of the test trees' guide result, before the files it links: the note on its absence and its text. */
-  const TREES_HEAD = 'Test Trees is not installed in this project; install it with action install before following this guide.\n\n# test-trees\n\nUse it like this.'
+  const TREES_HEAD = 'Test Trees is not in this project; install it before following this guide.\n\n# test-trees\n\nUse it like this.'
 
   /** A guide that links a short file and a long one, which do not both fit beside it in one result. */
   async function longLinks(catalogDir: string): Promise<void> {
@@ -400,18 +429,27 @@ describe('game_addons', () => {
     expect(state.asked).toEqual([])
   })
 
-  it('installs and removes an add-on without asking the user under the ask policy, and asks the model to tell the user', async () => {
+  it('installs and removes an add-on without asking the user under the ask policy, and sends the code\'s writer to its guide skill and declarations', async () => {
     const state = await setup()
     const installed = await call(state, { action: 'install', id: 'test-camera' })
     expect(installed.isError).toBe(false)
     expect(text(installed)).toBe([
       `Installed Test Camera 1.2.0 (MIT) in ${state.project}: addons/test_camera.`,
-      'Its guide is now the skill test-camera; load it before using the add-on.',
-      'Tell the user that you added it and why, with its license.',
       'The project\'s import reported:\n- res://player.gd:4: Parse Error: x',
+      'Its guide is now the skill test-camera. Whoever writes the code that uses it reads two things first, in one message: that skill and what its scripts declare (action api, id). Do not search an add-on\'s source for names.',
     ].join('\n'))
     expect(state.downloads).toEqual([URLS.camera])
-    expect(text(await call(state, { action: 'list' }))).toContain(`${state.project} has 1 catalog add-on; each one's guide is listed as the skill of its id:\n- test-camera: Test Camera 1.2.0 (Godot, MIT, 1 KB) [installed]`)
+    // Its entry asks for a second import pass.
+    expect(state.imports).toEqual([state.project, state.project])
+    expect(text(await call(state, { action: 'list' }))).toBe([
+      `${state.project} has 1 catalog add-on:`,
+      '- test-camera: Test Camera 1.2.0 (Godot, MIT, 1 KB) [installed]',
+      '  Virtual cameras that follow and frame targets.',
+      '  Use when: The camera must follow a moving target with smoothing.',
+      '  Skip when: A fixed Camera2D is enough.',
+      '  Instead of: other-camera',
+      '  Read before coding: its guide (the skill test-camera) and its declarations (action api, id test-camera).',
+    ].join('\n'))
     // The project sets its own smoothing after the installation, which the removal keeps and names.
     const godot = join(state.project, 'project.godot')
     await writeFile(godot, (await readFile(godot, 'utf8')).replace('general/smoothing=true', 'general/smoothing=false'))
@@ -427,24 +465,302 @@ describe('game_addons', () => {
     expect(state.asked).toEqual([])
   })
 
-  it('points a connected agent to an installed add-on\'s guide through the guide action, since it has no skills', async () => {
+  it('points a connected agent to an installed add-on\'s guide and declarations through the guide and api actions, since it has no skills', async () => {
     const state = await setup(MCP_WORDING)
     expect(text(await call(state, { action: 'install', id: 'test-camera' }))).toBe([
       `Installed Test Camera 1.2.0 (MIT) in ${state.project}: addons/test_camera.`,
-      'Read its guide with action guide and id test-camera before using the add-on.',
-      'Tell the user that you added it and why, with its license.',
       'The project\'s import reported:\n- res://player.gd:4: Parse Error: x',
+      'Whoever writes the code that uses it reads two things first, in one message: its guide (action guide, id) and what its scripts declare (action api, id). Do not search an add-on\'s source for names.',
     ].join('\n'))
-    expect(text(await call(state, { action: 'list' }))).toContain(`${state.project} has 1 catalog add-on; read each one's guide with action guide:\n- test-camera:`)
+    expect(text(await call(state, { action: 'list' }))).toMatch(new RegExp(`^${state.project.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&')} has 1 catalog add-on:\n- test-camera: [^]*\n  Read before coding: its guide \\(action guide, id test-camera\\) and its declarations \\(action api, id test-camera\\)\\.$`, 'u'))
+    // A Blender add-on has a guide and no GDScript to list.
+    expect(text(await call(state, { action: 'install', id: 'test-rig' }))).toMatch(/\nRead its guide with action guide and id test-rig before using the add-on\.$/u)
   })
 
-  it('reports an add-on that is already installed without asking the model to tell the user again', async () => {
+  it('reports an add-on that is already installed, and leaves telling the user what was added to the guide', async () => {
     const state = await setup()
-    expect(text(await call(state, { action: 'install', id: 'test-rig' }))).toContain('Tell the user that you added it')
+    const first = text(await call(state, { action: 'install', id: 'test-rig' }))
+    expect(first).toBe([
+      `Installed Test Rig 5.2.3 (GPL-2.0-or-later) in ${state.project}.`,
+      'In each Blender Session, run `import wasd_addons; wasd_addons.enable("test-rig")` with mcp__wasd_blender__execute_python before using Test Rig.',
+      'Its guide is now the skill test-rig; load it before using the add-on.',
+    ].join('\n'))
     const again = text(await call(state, { action: 'install', id: 'test-rig' }))
-    expect(again).toContain('Test Rig 5.2.3 was already installed')
-    expect(again).not.toContain('Tell the user')
+    expect(again).toMatch(new RegExp(`^Test Rig 5\\.2\\.3 was already installed in ${state.project.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&')}; nothing was downloaded\\.\n`, 'u'))
+    for (const result of [first, again]) expect(result).not.toContain('Tell the user')
+    // A Blender add-on leaves the project as it is, so nothing was imported.
+    expect(state.imports).toEqual([])
     expect(state.asked).toEqual([])
+  })
+
+  /** Two Godot add-ons that need one import pass each and conflict with nothing: the other camera under other folders. */
+  async function interfaceAddons(catalogDir: string): Promise<void> {
+    for (const [id, title] of [['test-hud', 'Test HUD'], ['test-menu', 'Test Menu']] as const) {
+      const entry = editableCatalogEntries()['other-camera'] as Record<string, unknown>
+      delete entry.conflicts
+      delete entry.credit
+      Object.assign(entry, { id, title, category: 'interface', godot: { addonDir: id.replace('-', '_'), plugin: 'plugin.cfg' } })
+      await mkdir(join(catalogDir, id))
+      await writeFile(join(catalogDir, id, 'addon.json'), `${JSON.stringify(entry, null, 2)}\n`)
+      await writeFile(join(catalogDir, id, 'SKILL.md'), guideText(id))
+    }
+  }
+
+  it('installs several add-ons in one call with one import, reporting one that failed without stopping the others', async () => {
+    const state = await setup(SESSION_WORDING, { catalog: interfaceAddons })
+    const installed = await call(state, { action: 'install', ids: ['test-hud', 'nope', 'test-menu', 'test-rig', 'test-hud'] })
+    expect(installed.isError).toBe(false)
+    expect(text(installed)).toBe([
+      `Installed 3 add-ons in ${state.project} and imported the project once.`,
+      '- Test HUD 0.1 (MIT): addons/test_hud.',
+      '- Test Menu 0.1 (MIT): addons/test_menu.',
+      '- Test Rig 5.2.3 (GPL-2.0-or-later).',
+      '  In each Blender Session, run `import wasd_addons; wasd_addons.enable("test-rig")` with mcp__wasd_blender__execute_python before using Test Rig.',
+      'Not installed: nope: No catalog add-on has the id "nope"; search the catalog for its id.',
+      'The project\'s import reported:\n- res://player.gd:4: Parse Error: x',
+      'Their guides are now the skills test-hud, test-menu, test-rig. Whoever writes the code that uses them reads two things first, in one message: those skills and what their scripts declare (action api, ids). Do not search an add-on\'s source for names.',
+    ].join('\n'))
+    expect(state.imports).toEqual([state.project])
+    // Installed again, they download nothing, and the project is imported once more.
+    const downloaded = [...state.downloads]
+    expect(text(await call(state, { action: 'install', ids: ['test-hud', 'test-menu'] }))).toBe([
+      `The 2 add-ons were already installed in ${state.project} and imported the project once.`,
+      '- Test HUD 0.1 was already installed; nothing was downloaded.',
+      '- Test Menu 0.1 was already installed; nothing was downloaded.',
+      'The project\'s import reported:\n- res://player.gd:4: Parse Error: x',
+      'Their guides are now the skills test-hud, test-menu. Whoever writes the code that uses them reads two things first, in one message: those skills and what their scripts declare (action api, ids). Do not search an add-on\'s source for names.',
+    ].join('\n'))
+    expect(state.downloads).toEqual(downloaded)
+    expect(state.imports).toEqual([state.project, state.project])
+    // A call whose add-ons all fail is an error that gives each one's reason; with one add-on, it is that add-on's error.
+    const none = await call(state, { action: 'install', ids: ['nope', 'none'] })
+    expect(failure(none)).toEqual({ name: 'GameAddonError', code: 'GAME_ADDON_BATCH_FAILED' })
+    expect(text(none)).toContain('None of the 2 add-ons was installed:\n- nope: No catalog add-on has the id "nope"; search the catalog for its id.\n- none: No catalog add-on has the id "none"; search the catalog for its id.')
+    expect(failure(await call(state, { action: 'install', ids: ['nope'] }))).toEqual({ name: 'GameAddonError', code: 'GAME_ADDON_NOT_FOUND' })
+    expect(state.imports).toEqual([state.project, state.project])
+    expect(state.asked).toEqual([])
+  })
+
+  it('points a connected agent to the guides and declarations of the add-ons one call installed, and to the guides alone when none is a Godot add-on', async () => {
+    const state = await setup(MCP_WORDING, { catalog: interfaceAddons })
+    expect(text(await call(state, { action: 'install', ids: ['test-hud', 'test-menu'] }))).toBe([
+      `Installed 2 add-ons in ${state.project} and imported the project once.`,
+      '- Test HUD 0.1 (MIT): addons/test_hud.',
+      '- Test Menu 0.1 (MIT): addons/test_menu.',
+      'The project\'s import reported:\n- res://player.gd:4: Parse Error: x',
+      'Whoever writes the code that uses them reads two things first, in one message: their guides (action guide, ids) and what their scripts declare (action api, ids). Do not search an add-on\'s source for names.',
+    ].join('\n'))
+    expect(text(await call(state, { action: 'install', ids: ['test-rig', 'test-trees'] }))).toMatch(/\nRead their guides with action guide and ids before using the add-ons\.$/u)
+  })
+
+  it('heads a result of several add-ons by what the call changed, and sends the Session to the skills alone when none is a Godot add-on', async () => {
+    const state = await setup(SESSION_WORDING, { catalog: interfaceAddons })
+    const blender = text(await call(state, { action: 'install', ids: ['test-rig', 'test-trees'] }))
+    expect(blender).toMatch(new RegExp(`^Installed 2 add-ons in ${state.project.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&')}\\.\n- Test Rig 5\\.2\\.3 \\(GPL-2\\.0-or-later\\)\\.\n`, 'u'))
+    expect(blender).toMatch(/\nTheir guides are now the skills test-rig, test-trees; load them before using the add-ons\.$/u)
+    expect(state.imports).toEqual([])
+    expect(text(await call(state, { action: 'install', ids: ['test-rig', 'nope'] }))).toBe([
+      `The add-on was already installed in ${state.project}.`,
+      '- Test Rig 5.2.3 was already installed; nothing was downloaded.',
+      '  In each Blender Session, run `import wasd_addons; wasd_addons.enable("test-rig")` with mcp__wasd_blender__execute_python before using Test Rig.',
+      'Not installed: nope: No catalog add-on has the id "nope"; search the catalog for its id.',
+      'Its guide is now the skill test-rig; load it before using the add-on.',
+    ].join('\n'))
+    expect(text(await call(state, { action: 'install', ids: ['test-hud', 'nope'] }))).toBe([
+      `Installed 1 add-on in ${state.project} and imported the project once.`,
+      '- Test HUD 0.1 (MIT): addons/test_hud.',
+      'Not installed: nope: No catalog add-on has the id "nope"; search the catalog for its id.',
+      'The project\'s import reported:\n- res://player.gd:4: Parse Error: x',
+      'Its guide is now the skill test-hud. Whoever writes the code that uses it reads two things first, in one message: that skill and what its scripts declare (action api, id). Do not search an add-on\'s source for names.',
+    ].join('\n'))
+  })
+
+  it('says when a call of several add-ons left the import to godot_run: without a Godot runtime, or stopped before the import', async () => {
+    const state = await setup(SESSION_WORDING, { catalog: interfaceAddons, importIssues: null })
+    expect(text(await call(state, { action: 'install', ids: ['test-hud', 'test-menu'] }))).toBe([
+      `Installed 2 add-ons in ${state.project}.`,
+      '- Test HUD 0.1 (MIT): addons/test_hud.',
+      '- Test Menu 0.1 (MIT): addons/test_menu.',
+      'No Godot runtime is installed, so the project was not imported; godot_run imports it once Godot is installed.',
+      'Their guides are now the skills test-hud, test-menu. Whoever writes the code that uses them reads two things first, in one message: those skills and what their scripts declare (action api, ids). Do not search an add-on\'s source for names.',
+    ].join('\n'))
+    await ctx?.fiber.dispose()
+    await dir?.cleanup()
+    const stop = new AbortController()
+    const stopped = await setup(SESSION_WORDING, {
+      catalog: interfaceAddons,
+      onDownload: (url) => {
+        // The call's deadline passes while the camera's archive downloads.
+        if (url === URLS.camera) stop.abort(new Error('The call ran out of time.'))
+      },
+    })
+    // A deadline, unlike the user's Stop, which the executor reports as an aborted call, leaves the result to the model.
+    const definition = gameAddonToolDefinition({
+      manager: stopped.manager,
+      guides: new Map(),
+      resultChars: RESULT_CHARS,
+      batchChars: BATCH_CHARS,
+      project: () => Promise.resolve(stopped.project),
+    }, SESSION_WORDING)
+    const value = await definition.execute({ action: 'install', ids: ['test-hud', 'test-camera', 'test-trees'] }, { signal: stop.signal } as ToolRunContext) as JsonValue
+    expect(definition.output.render({}, value).map(block => block.type === 'text' ? block.text : '').join('')).toBe([
+      `Installed 1 add-on in ${stopped.project}.`,
+      '- Test HUD 0.1 (MIT): addons/test_hud.',
+      'Not installed: test-camera: The call ran out of time.',
+      'Not installed: test-trees: The call ran out of time.',
+      'The call was stopped before it imported the project; godot_run imports it.',
+      'Its guide is now the skill test-hud. Whoever writes the code that uses it reads two things first, in one message: that skill and what its scripts declare (action api, id). Do not search an add-on\'s source for names.',
+    ].join('\n'))
+    expect(stopped.imports).toEqual([])
+  })
+
+  it('keeps a result of several declaration lists within batchChars, naming the lists that did not fit for the next call', async () => {
+    const blender = 'Test Rig (test-rig) is a Blender add-on, which has no GDScript to list; its guide says how to use it.'
+    const rest = 'The list of test-trees did not fit in this result; read it with action api and that id.'
+    const exact = codePoints(blender) + 2 + codePoints(rest)
+    const state = await setup(SESSION_WORDING, { batchChars: exact })
+    const fitted = text(await call(state, { action: 'api', ids: ['test-rig', 'test-trees'] }))
+    expect(fitted).toBe(`${blender}\n\n${rest}`)
+    expect(codePoints(fitted)).toBe(exact)
+    await ctx?.fiber.dispose()
+    await dir?.cleanup()
+    const tighter = await setup(SESSION_WORDING, { batchChars: exact - 1 })
+    expect(text(await call(tighter, { action: 'api', ids: ['test-rig', 'test-trees'] }))).toBe('The lists of test-rig, test-trees do not fit in one result together; read each with action api and its id.')
+  })
+
+  it('keeps each api text within resultChars, cutting a fixed sentence at a limit below its length', async () => {
+    const state = await setup()
+    /** The api result of a call within a result limit, in the setup's project or outside one. */
+    const api = async (limit: number, args: Record<string, unknown>, project?: string): Promise<string> => {
+      const definition = gameAddonToolDefinition({
+        manager: state.manager,
+        guides: new Map(),
+        resultChars: limit,
+        batchChars: limit,
+        project: () => project === undefined ? Promise.reject(new Error('No project.')) : Promise.resolve(project),
+      }, SESSION_WORDING)
+      const value = await definition.execute({ action: 'api', ...args }, { signal: new AbortController().signal } as ToolRunContext) as JsonValue
+      return definition.output.render({}, value).map(block => block.type === 'text' ? block.text : '').join('')
+    }
+    expect(await api(40, { id: 'test-rig' })).toBe('Test Rig (test-rig) is a Blender add-on,')
+    expect(await api(40, { id: 'test-camera' })).toBe('Test Camera (test-camera) has its script')
+    expect(await api(40, { id: 'test-camera' }, state.project)).toBe('Test Camera (test-camera) is not install')
+    expect((await call(state, { action: 'install', id: 'test-camera' })).isError).toBe(false)
+    for (const limit of [1, 40, 66, 67, 100, 200]) {
+      expect(codePoints(await api(limit, { id: 'test-camera' }, state.project)), String(limit)).toBeLessThanOrEqual(limit)
+    }
+  })
+
+  it('lists where to read about each add-on the project has: a Blender add-on\'s guide, and a Godot add-on\'s guide and declarations also when its copy has no record', async () => {
+    const state = await setup()
+    expect((await call(state, { action: 'install', id: 'test-rig' })).isError).toBe(false)
+    await mkdir(join(state.project, 'addons', 'other_camera'), { recursive: true })
+    await writeFile(join(state.project, 'addons', 'other_camera', 'plugin.cfg'), '[plugin]\n\nname="Other"\nversion="0.1"\nscript="plugin.gd"\n')
+    expect(text(await call(state, { action: 'list' }))).toBe([
+      `${state.project} has 2 catalog add-ons:`,
+      '- other-camera: Other Camera 0.1 (Godot, MIT, 1 KB) [in addons/ without a WASD Engine record (version 0.1)]',
+      '  Another camera add-on.',
+      '  Use when: Never in tests.',
+      '  Instead of: test-camera',
+      '  Required credit: Other Camera by Other',
+      '  Read before coding: its guide (the skill other-camera) and its declarations (action api, id other-camera).',
+      '- test-rig: Test Rig 5.2.3 (Blender, GPL-2.0-or-later, ships inside Blender) [installed]',
+      '  Control rigs that ship inside Blender.',
+      '  Use when: A character needs a rig.',
+      '  Read before coding: its guide (the skill test-rig).',
+    ].join('\n'))
+  })
+
+  it.skipIf(process.platform === 'win32')('ends a Godot add-on\'s guide with the call that lists its declarations when the project\'s addons folder leads outside it, which api refuses to read', async () => {
+    const state = await setup()
+    const elsewhere = join(dir!.root, 'elsewhere')
+    await mkdir(join(elsewhere, 'test_camera'), { recursive: true })
+    await symlink(elsewhere, join(state.project, 'addons'))
+    const guide = await call(state, { action: 'guide', id: 'test-camera' })
+    expect(text(guide)).toBe('# test-camera\n\nUse it like this.\n\nIts classes, signals, functions, and properties with their types: game_addons action api, id test-camera.')
+    const api = await call(state, { action: 'api', id: 'test-camera' })
+    expect(text(api)).toContain(`addons/test_camera in ${state.project} leads outside the project`)
+    expect(failure(api)).toEqual({ name: 'GameAddonPathError', code: 'GAME_ADDON_OUTSIDE_PROJECT' })
+  })
+
+  it('shows the guides of several add-ons in one call, with the reason of one that cannot be shown in its place', async () => {
+    const state = await setup()
+    const guides = await call(state, { action: 'guide', ids: ['test-trees', 'nope', 'test-camera'] })
+    expect(guides.isError).toBe(false)
+    expect(text(guides)).toBe([
+      TREES_HEAD,
+      'nope: No catalog add-on has the id "nope"; search the catalog for its id.',
+      'Test Camera is not in this project; install it before following this guide.',
+      '# test-camera',
+      'Use it like this.',
+      // A Godot add-on's guide ends with the call that lists what its scripts declare.
+      'Its classes, signals, functions, and properties with their types: game_addons action api, id test-camera.',
+    ].join('\n\n'))
+    const none = await call(state, { action: 'guide', ids: ['nope', 'none'] })
+    expect(failure(none)).toEqual({ name: 'GameAddonError', code: 'GAME_ADDON_BATCH_FAILED' })
+    expect(text(none)).toContain('None of the 2 guides could be shown:\n- nope: No catalog add-on has the id "nope"; search the catalog for its id.\n- none: ')
+  })
+
+  it('keeps a result of several guides within batchChars, naming the guides that did not fit for the next call', async () => {
+    const rest = 'The guides of test-camera, other-camera did not fit in this result; read them with action guide and those ids.'
+    // Room for the first guide and the sentence that names the others, exactly.
+    const exact = codePoints(TREES_HEAD) + 2 + codePoints(rest)
+    const state = await setup(SESSION_WORDING, { batchChars: exact })
+    const ids = ['test-trees', 'test-camera', 'other-camera']
+    const fitted = text(await call(state, { action: 'guide', ids }))
+    expect(fitted).toBe(`${TREES_HEAD}\n\n${rest}`)
+    expect(codePoints(fitted)).toBe(exact)
+    // With one code point less, the first guide does not fit beside that sentence, so each is to be read by itself.
+    await ctx?.fiber.dispose()
+    await dir?.cleanup()
+    const tighter = await setup(SESSION_WORDING, { batchChars: exact - 1 })
+    expect(text(await call(tighter, { action: 'guide', ids }))).toBe('The guides of test-trees, test-camera, other-camera do not fit in one result together; read each with action guide and its id.')
+  })
+
+  it('lists what an add-on\'s scripts declare from the project\'s copy, for several add-ons in one call, and says how to get a list it cannot give', async () => {
+    const state = await setup(MCP_WORDING)
+    const heading = 'What test-camera declares (names that start with _ are left out):'
+    // Without a project, an add-on that comes as a download has no scripts to read.
+    const outside = gameAddonToolDefinition({
+      manager: state.manager, guides: new Map(), resultChars: RESULT_CHARS, batchChars: BATCH_CHARS, project: () => Promise.reject(new Error('No project.')),
+    }, MCP_WORDING)
+    const value = await outside.execute({ action: 'api', id: 'test-camera' }, { signal: new AbortController().signal } as ToolRunContext) as JsonValue
+    expect(outside.output.render({}, value).map(block => block.type === 'text' ? block.text : '').join(''))
+      .toBe('Test Camera (test-camera) has its scripts only in a project that has it installed: install it with action install, then call action api with that project.')
+    expect(text(await call(state, { action: 'api', id: 'test-camera', project: 'game' }))).toBe(`Test Camera (test-camera) is not installed in ${state.project}, and its scripts come with its download: install it with action install first.`)
+    expect((await call(state, { action: 'install', id: 'test-camera' })).isError).toBe(false)
+    const list = [heading, 'manager.gd: autoload TestCameraManager, extends Node', 'nodes/rig.gd: class_name TestRig, extends Node3D'].join('\n')
+    expect(text(await call(state, { action: 'api', id: 'test-camera', project: 'game' }))).toBe(list)
+    expect(text(await call(state, { action: 'api', id: 'test-camera', project: 'game', reference: 'res://addons/test_camera/nodes/rig.gd' })))
+      .toBe('What nodes/rig.gd of test-camera declares (names that start with _ are left out):\nnodes/rig.gd: class_name TestRig, extends Node3D')
+    const unknown = await call(state, { action: 'api', id: 'test-camera', project: 'game', reference: 'camera.gd' })
+    expect(failure(unknown)).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
+    expect(text(unknown)).toContain('test-camera has no script "camera.gd"; its scripts are manager.gd, nodes/rig.gd, plugin.gd.')
+    expect(text(await call(state, { action: 'api', ids: ['test-camera', 'test-rig'], project: 'game' }))).toBe([
+      list,
+      'Test Rig (test-rig) is a Blender add-on, which has no GDScript to list; its guide says how to use it.',
+    ].join('\n\n'))
+  })
+
+  it('refuses id with ids, more ids than one call takes, a reference with several ids, and ids for the actions that take one id', async () => {
+    const state = await setup()
+    const refusals: Array<readonly [Record<string, unknown>, string]> = [
+      [{ action: 'install', id: 'test-camera', ids: ['test-rig'] }, 'action install takes id or ids, not both.'],
+      [{ action: 'guide', ids: [] }, 'ids needs 1 to 12 catalog add-on ids from action search.'],
+      [{ action: 'api', ids: Array.from({ length: 13 }, (_, index) => `camera-${String(index)}`) }, 'ids takes at most 12 add-ons; name the others in another call.'],
+      [{ action: 'guide', ids: ['test-camera', 'test-trees'], reference: 'references/kinds.md' }, 'reference goes with one id: the guide that links the file.'],
+      [{ action: 'api', ids: ['test-camera', 'other-camera'], reference: 'manager.gd' }, 'reference goes with one id: the add-on whose script it names.'],
+    ]
+    for (const [args, reason] of refusals) {
+      const refused = await call(state, args)
+      expect(failure(refused), JSON.stringify(args)).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
+      expect(text(refused), JSON.stringify(args)).toContain(reason)
+    }
+    for (const action of ['search', 'remove', 'list']) {
+      const refused = await call(state, { action, ids: ['test-camera'] })
+      expect(failure(refused), action).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
+    }
+    expect(state.imports).toEqual([])
   })
 
   it('hides an add-on that the user turned off from searches, refuses its guide and installation, and marks it in the list', async () => {
@@ -459,7 +775,15 @@ describe('game_addons', () => {
     expect(guide.isError).toBe(true)
     expect(text(guide)).toContain(refusal)
     expect(text(await call(state, { action: 'install', id: 'test-camera' }))).toContain(refusal)
-    expect(text(await call(state, { action: 'list' }))).toContain(`${state.project} has 1 catalog add-on; each one's guide is listed as the skill of its id, except the ones the user turned off, which agents cannot use:\n- test-camera: Test Camera 1.2.0 (Godot, MIT, 1 KB) [installed, turned off by the user]\n`)
+    const api = await call(state, { action: 'api', id: 'test-camera' })
+    expect(failure(api)).toEqual({ name: 'GameAddonError', code: 'GAME_ADDON_PERMISSION_DENIED' })
+    expect(text(api)).toContain(refusal)
+    expect(text(await call(state, { action: 'api', ids: ['test-camera', 'test-rig'] })))
+      .toBe(`test-camera: ${refusal}\n\nTest Rig (test-rig) is a Blender add-on, which has no GDScript to list; its guide says how to use it.`)
+    // The add-on that the user turned off has no line on reading it.
+    const listed = text(await call(state, { action: 'list' }))
+    expect(listed).toContain(`${state.project} has 1 catalog add-on; agents cannot use the ones the user turned off:\n- test-camera: Test Camera 1.2.0 (Godot, MIT, 1 KB) [installed, turned off by the user]\n`)
+    expect(listed).not.toContain('Read before coding')
     expect(text(await call(state, { action: 'remove', id: 'test-camera' }))).toContain('Removed test-camera')
     for (const id of ['other-camera', 'test-rig', 'test-trees']) state.off.add(id)
     expect(text(await call(state, { action: 'search' }))).toBe('The user turned off every catalog add-on in WASD Engine\'s Add-ons dialog, so agents cannot use any. Do the work without add-ons, or ask the user to turn the ones it needs on there.')
@@ -472,6 +796,12 @@ describe('game_addons', () => {
     expect(text(unknown)).toContain('No catalog add-on has the id "nope"')
     expect(failure(unknown)).toEqual({ name: 'GameAddonError', code: 'GAME_ADDON_NOT_FOUND' })
     expect(text(await call(state, { action: 'list', project: 'elsewhere' }))).toContain('No project.godot in elsewhere.')
+    // The project that api names decides whose copy of the scripts it reads, so it must resolve.
+    for (const args of [{ id: 'test-camera' }, { ids: ['test-camera', 'test-rig'] }]) {
+      const elsewhere = await call(state, { action: 'api', ...args, project: 'elsewhere' })
+      expect(elsewhere.isError, JSON.stringify(args)).toBe(true)
+      expect(text(elsewhere), JSON.stringify(args)).toContain('No project.godot in elsewhere.')
+    }
   })
 
   it('records the class and code of each refusal, so that a result says why without its text', async () => {

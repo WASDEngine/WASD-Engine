@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-让 agent（智能体）在没有窗口的 Blender 中检查、建模、渲染并导出 3D 资产：agent 通过渲染预览查看自己的成果，为游戏导出 glTF 文件，并把游戏片段、解说和音乐剪成视频。WASD Engine 的 Web 与 Desktop 默认启用这些工具。首次工具调用会启动 Blender：随附或 uv 安装的 `bpy` 模块，或以后台模式运行的已安装 Blender。每个对话都有自己的 Blender 会话，崩溃、超时或长时间没有调用都会使其丢失；`run_script` 和 `edit_video` 在独立的 Blender 进程中运行。
+让 agent（智能体）用简短的 Python 脚本构建游戏模型，并在没有窗口的 Blender 中检查、建模、渲染并导出 3D 资产：agent 通过渲染出的图片查看自己的成果，为游戏导出 glTF 文件，并把游戏片段、解说和音乐剪成视频。WASD Engine 的 Web 与 Desktop 默认启用这些工具。首次工具调用会启动 Blender：随附或 uv 安装的 `bpy` 模块，或以后台模式运行的已安装 Blender。每个对话都有自己的 Blender 会话，崩溃、超时或长时间没有调用都会使其丢失；`build_models`、`run_script` 和 `edit_video` 在各自的进程中运行。
 
 ## 目录
 
@@ -61,7 +61,7 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 
 ### 配置
 
-[`src/index.ts`](src/index.ts) 声明并校验以下字段。`dataRoot`、`uvPath`、`blenderPath` 或 `addonStore` 为相对路径时，或 `requestTimeoutMs` 没有比 `toolCallTimeoutMs` 至少少 30 s 时，激活失败。
+[`src/index.ts`](src/index.ts) 声明并校验以下字段。`dataRoot`、`uvPath`、`blenderPath` 或 `addonStore` 为相对路径时，`requestTimeoutMs` 没有比 `toolCallTimeoutMs` 至少少 30 s 时，或 `modelTimeoutMs` 超过 `toolCallTimeoutMs` 减去 30 s 时，激活失败。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
@@ -80,13 +80,16 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 | `workerIdleTimeoutMs` | `600,000` | Session 的 Blender 工作进程在没有调用多长时间后停止，其未保存的场景随之丢失 |
 | `workerReclaimIdleMs` | `120,000` | Session 的 Blender 工作进程没有调用多长时间后，另一个 Session 正在等待工作进程的调用可以占用它；该工作进程随之停止，其未保存的场景丢失 |
 | `addonStore` | `''` | [游戏扩展](../game-addons/README.zh.md)存储目录的绝对路径，每个工作进程以 `WASD_ADDON_STORE` 接收它；为空时 `wasd_addons` 没有可用的扩展。WASDEngine 覆盖层把它设为 `game-addons` 行的 `blenderStore` |
-| `maxScripts` | `4` | 任何电脑上同时运行的 [`run_script`](#script-runs) 运行数上限（无论来自哪些调用），取值 1 到 64；某台电脑的上限可能更低 |
-| `scriptMemoryBytes` | `2,147,483,648`（2 GiB） | 每个 `run_script` 运行所需的电脑物理内存：同时运行的数量至多为电脑内存除以此值并四舍五入到整数；`0` 表示不考虑内存 |
-| `scriptCores` | `2` | 每个 `run_script` 运行所需的逻辑处理器数：同时运行的数量至多为电脑的逻辑处理器数除以此值并向下取整；`0` 表示不考虑处理器 |
-| `keptScriptResults` | `20` | `dataRoot` 下 `script-runs/` 中保留的 `run_script` 调用文件夹数，取值 1 到 1,000；新调用会删除超出此数量的最旧文件夹，仍在运行的调用的文件夹除外 |
-| `scriptLogBytes` | `16,777,216`（16 MiB） | `run_script` 的每次运行在其 `output.log` 中保留的最多输出字节数，此后日志会说明其余输出已被省略 |
+| `maxScripts` | `4` | 任何电脑上同时运行的[脚本运行](#script-runs)数上限（无论来自哪些调用）：包括 `run_script` 的运行、[`build_models`](#model-builds) 每个模型和每张总览图各一次运行，以及每次 [`edit_video`](#video-edits) 调用的一次运行；取值 1 到 64；某台电脑的上限可能更低 |
+| `scriptMemoryBytes` | `2,147,483,648`（2 GiB） | 每次脚本运行所需的电脑物理内存：同时运行的数量至多为电脑内存除以此值并四舍五入到整数；`0` 表示不考虑内存 |
+| `scriptCores` | `2` | 每次脚本运行所需的逻辑处理器数：同时运行的数量至多为电脑的逻辑处理器数除以此值并向下取整，`wasd_model` 库在一次运行中也以这么多线程烘焙和渲染；`0` 表示不考虑处理器，此时库使用 2 个线程 |
+| `keptScriptResults` | `20` | `dataRoot` 下 `script-runs/` 中保留的脚本调用文件夹数，取值 1 到 1,000，带总览图的 `build_models` 调用算作两个；新调用会删除超出此数量的最旧文件夹，仍在运行的调用的文件夹除外 |
+| `scriptLogBytes` | `16,777,216`（16 MiB） | 每次脚本运行在其 `output.log` 中保留的最多输出字节数，此后日志会说明其余输出已被省略 |
 | `executePreviewEdge` | `512` | `execute_python` 在代码之后渲染的预览中每个视角的边长（像素），取值 64 到 1,568 |
 | `executePreviewMaxEdge` | `768` | 该预览图像的最长边（像素），多个视角的预览会缩小到这个尺寸，取值 64 到 1,568 |
+| `modelTimeoutMs` | `300,000` | 未给出 `timeout_seconds` 的 `build_models` 调用中单个模型的时限，取值 10,000 到 `toolCallTimeoutMs` 减去 30 s |
+| `modelPictureEdge` | `384` | `build_models` 为每个模型返回的图片中四个视角各自的边长（像素），图片的宽和高是它的两倍，取值 64 到 784 |
+| `sheetMaxPixels` | `1,150,000` | `build_models` 总览图的最多像素数，取值 64,000（此时最大的 40 个模型的总览图每格 40 像素）到 2,458,624；其长边也不超过 1,568 像素。应保持在 [`graphics_review`](../graphics-review/README.zh.md) 能以完整细节读取的大小之内，即它的 `maxImagePixels` |
 
 <a id="backends"></a>
 ### 后端
@@ -109,10 +112,11 @@ Windows x64 版 Desktop 应用改为随附运行时的归档文件，放在 `run
 <a id="tools"></a>
 ### 工具
 
-模型以 `mcp__wasd_blender__<name>` 调用每个工具，所有路径参数都是绝对路径。结果是文本，`render_preview`、`render` 以及带 `preview` 的 `execute_python` 调用另附一张图像；调用失败时返回错误结果，其文本说明原因。通过 WASD Engine 的 MCP 服务器 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 连接的 agent 以 `blender_<name>` 调用同样的工具，这些工具还接受 `session` 与 `project`（[每个对话一个 Blender 会话](#one-blender-session)）。该服务器的指令用 [`src/instructions.ts`](src/instructions.ts) 中的 `BLENDER_GAME_MCP_DESCRIPTION` 向它们介绍本插件：它用简短的 Python 脚本构建 `.glb` 模型，一次调用可构建多个，带有代码构建的基本体无法企及的形状、倒角和烘焙纹理，因此玩家看到的每个模型（agent 下载的除外），包括关卡的各个部件，都应来自 Blender。
+模型以 `mcp__wasd_blender__<name>` 调用每个工具，所有路径参数都是绝对路径。结果是文本，`render_preview`、`render` 以及带 `preview` 的 `execute_python` 调用另附一张图像，`build_models` 附上它构建的每个模型的图片及其总览图，`edit_video` 附上帧拼图；调用失败时返回错误结果，其文本说明原因。通过 WASD Engine 的 MCP 服务器 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 连接的 agent 以 `blender_<name>` 调用同样的工具，这些工具还接受 `session` 与 `project`（[每个对话一个 Blender 会话](#one-blender-session)）。该服务器的指令用 [`src/instructions.ts`](src/instructions.ts) 中的 `BLENDER_GAME_MCP_DESCRIPTION` 向它们介绍本插件：它用简短的 Python 脚本构建 `.glb` 模型，带有代码构建的基本体无法企及的形状、倒角和烘焙纹理，因此玩家看到的每个模型（agent 下载的除外），包括关卡的各个部件，都应来自 Blender。
 
 | 工具 | 参数 | 结果 |
 |---|---|---|
+| `build_models` | `models`、`sheet`、`sheet_with`、`pictures`、`timeout_seconds` | 每个模型的尺寸、三角面数、纹理、材质、烘焙颜色、部件、空物体和提示，或其失败原因；每个构建成功的模型的图片和总览图（[模型构建](#model-builds)） |
 | `scene_info` | 无 | JSON：文件及其未保存更改标志，自场景被打开、创建或保存以来有工具更改过场景时该标志为 true，每次 `execute_python` 调用都算作一次更改；场景、帧范围、渲染设置与相机、单位、集合树、最多 300 个对象（含变换、尺寸、材质、修改器、可见性和求值后的三角面数），以及数据块计数 |
 | `object_info` | `name` | JSON：局部与世界变换、世界包围盒、可见性、网格统计、相机、灯光、骨架或空物体设置、修改器、带节点与纹理的材质、约束、自定义属性和动画；名称不存在时调用失败，并给出最多五个相近名称 |
 | `execute_python` | `code`、`timeout_seconds`、`preview` | 代码抛出异常时先给出 traceback（作为错误结果），然后是 `result` 的 JSON 值和打印输出；带 `preview` 且代码未抛出异常时，再附上 `render_preview` 按其 `views`、`objects` 与 `shading` 渲染的小预览 |
@@ -152,9 +156,9 @@ Session 的工作进程在其首次工具调用时启动，带有 Blender 的默
 <a id="headless-operation"></a>
 ### 无界面运行
 
-Blender 在没有窗口的情况下运行，因此这些工具不提供视口、界面，也不提供窗口或区域截图。部分操作符需要窗口，在后台 Blender 中会失败，因此服务器指令要求 agent 优先直接编辑 `bpy.data`，而不是使用 `bpy.ops` 操作符。
+Blender 在没有窗口的情况下运行，因此这些工具不提供视口、界面，也不提供窗口或区域截图，需要窗口的操作符在后台 Blender 中会失败。
 
-服务器指令还要求 agent 为它制作的每个模型绘制图像纹理（除非用户要求纯色），因为 glTF 导出保留图像纹理，却会丢弃程序化着色器节点。agent 用 `bpy.ops.uv.smart_project` 展开 UV，有符合游戏美术风格的 Poly Haven 纹理时就使用它；否则用程序化节点构建外观，用 CPU 上的 Cycles 把颜色烘焙到图像中（材质在粗糙度和起伏上有变化时，也烘焙粗糙度和法线），用 numpy 在像素上绘制更多细节，并在导出前把这些图像连接到 Principled BSDF。物体处于活动并被选中的状态时，这些操作符和烘焙可以在后台 Blender 中运行。
+服务器指令要求 agent 用 `build_models` 制作每个新模型，其收尾步骤用 CPU 上的 Cycles 把模型的全部材质烘焙成图像纹理，因为 glTF 导出保留图像纹理，却会丢弃程序化着色器节点（[模型构建](#model-builds)）。
 
 agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染，相机对准所有可渲染对象，或对准列出的对象及其子对象并隐藏其他几何体，视角为 `iso`、`front`、`back`、`left`、`right` 或 `top`。取景依据渲染所显示的内容：包括仅在视口中隐藏的对象和集合，不包括从视图层中排除或在渲染中隐藏的集合；对于此类集合中的已列出对象，结果会写明预览无法显示它们。默认的 `solid` 是快速的 Workbench 着色，带轮廓并使用材质基础色；`material` 用 EEVEE 以 16 个采样渲染节点材质和纹理，光照来自场景灯光，场景没有灯光时使用一个临时太阳光。用 `views` 代替 `view` 时，它以 `width` × `height` 渲染每个方向，并按给出的顺序从左到右、从上到下拼在一张图像上：两个视角排成一行，最多四个时排成两列，五个或六个时排成三列，相邻视角之间隔四个深色像素，因此四个 768 像素的视角能完整放进 agent 看到的 1,568 像素图像。图像写好或预览失败后，工作进程删除每个视角的文件。
 
@@ -168,11 +172,26 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 <a id="script-runs"></a>
 ### 脚本运行
 
-`run_script` 在独立的 Blender 进程中运行一个 Python 文件，运行方式与 `blender --background --factory-startup --python <file> -- <args>` 相同：适用于批量工作（例如处理大量模型或动画），以及否则会长时间占用 Session 工作进程的长任务。每次运行从 Blender 的默认场景开始，或从 `blend` 指定的 `.blend` 文件开始（打开该文件时不运行其中存储的脚本），并随脚本结束而结束；它从不读取或更改 Session 的场景。脚本以 `__main__` 身份在自己所在的文件夹中运行，该文件夹也排在 `sys.path` 的最前面，`sys.argv` 被设为 `[<script>, '--', <args>...]`，并且可以像 `execute_python` 的代码一样导入 `wasd_addons`。运行的退出码即脚本的退出码：脚本运行结束时为 0；脚本调用 `sys.exit` 时为传入的值；该值超出 0 到 255 的范围或发生未捕获的异常时为 1，异常的 traceback 从脚本的第一帧开始。
+`run_script` 在独立的 Blender 进程中运行一个 Python 文件，运行方式与 `blender --background --factory-startup --python <file> -- <args>` 相同：适用于批量工作（例如处理大量模型或动画），以及否则会长时间占用 Session 工作进程的长任务。每次运行从 Blender 的默认场景开始，或从 `blend` 指定的 `.blend` 文件开始（打开该文件时不运行其中存储的脚本），并随脚本结束而结束；它从不读取或更改 Session 的场景。脚本以 `__main__` 身份在自己所在的文件夹中运行，该文件夹也排在 `sys.path` 的最前面，`sys.argv` 被设为 `[<script>, '--', <args>...]`，并且可以像 `execute_python` 的代码一样导入 `wasd_addons` 和 `wasd_model` 库。运行的退出码即脚本的退出码：脚本运行结束时为 0；脚本调用 `sys.exit` 时为传入的值；该值超出 0 到 255 的范围或发生未捕获的异常时为 1，异常的 traceback 从脚本的第一帧开始。
 
 `args` 给出单次运行的参数；`runs` 是由包含 `args` 与 `name` 的 1 到 64 个条目组成的列表，改为按每个条目各运行一次脚本。所有调用的运行共享服务器的运行位置，数量为 `maxScripts`、`scriptMemoryBytes` 与 `scriptCores` 经 `processLimit` 得出的上限，按到达顺序分配：按默认设置，8 GiB 内存、8 个逻辑处理器的电脑同时运行四个，只有 4 个逻辑处理器的电脑运行两个。只有电脑可用内存不少于 `minAvailableMemoryBytes` 时运行才会启动；否则它不启动，其结果说明原因。`timeout_seconds` 限制每次运行，默认为 `requestTimeoutMs`；一次调用的所有运行都在 `toolCallTimeoutMs` 减去 30 s 之内结束：届时尚未开始的运行不再开始（包括仍在等待其他调用的运行所占位置的运行，结果会立即将其报告为 `not-started`），仍在运行的运行被停止。被取消的调用会停止其运行。
 
 每次调用把结果保存在 `dataRoot` 下的 `script-runs/<time>-<6 位十六进制数字>/` 中：`summary.json` 是该调用的报告；每次运行各有一个文件夹 `<n>` 或 `<n>-<name>`，其中 `output.log` 合并保存该运行的标准输出与标准错误（最多 `scriptLogBytes`），`files/` 用于存放运行写出的文件，运行从环境变量 `WASD_OUTPUT_DIR` 得到它的路径。每次运行还有一个 `blender-user` 文件夹作为其 `BLENDER_USER_RESOURCES`，运行结束时删除。结果说明每次运行的结束方式（`finished`、`failed`、`timed-out` 或 `not-started`），以及它的退出码或信号、最后一行输出和最多 5 个文件；单次运行时列出最多 50 个文件，并引用其输出的最后 6,000 个字符。没有任何运行完成时，结果为错误结果。
+
+<a id="model-builds"></a>
+### 模型构建
+
+`build_models` 在独立的 Blender 进程中构建一批游戏模型，每个模型来自一个简短的 Python 脚本：它不需要 Session 的工作进程，也从不读取或更改 Session 的场景。脚本以 `from wasd_model import *` 开头，只用本包的库 [`py/wasd_model/`](py/wasd_model/) 制作模型：`box`、`lathe`、`blob`、`blocks` 和 `planks` 等形状，`bevel`、`cut` 和 `dent` 等编辑，18 种 `material` 预设（它们烘焙程序化图案，或库在 `textures/` 中附带并按所要求颜色着色的 CC0 照片纹理），用于已下载纹理集的 `pbr`，发光材质，带枢轴点的部件，以及空物体。服务器指令列出大部分函数及其主要参数，[`tests/guide-library.spec.ts`](tests/guide-library.spec.ts) 检查这份列表只列出库的 `def` 行中存在的函数和参数。通过 WASD Engine 的 MCP 服务器连接的 agent 还会在服务器指令之后读到 `wasd_model` 参考：每个公开函数及其全部参数、默认值和文档字符串，由库生成到 [`src/model-reference.ts`](src/model-reference.ts)，并由 [`tests/model-reference.spec.ts`](tests/model-reference.spec.ts) 根据库检查；该 spec 还要求每个文档字符串写出参考开头段落未说明的每个参数。`execute_python` 的代码和 `run_script` 的脚本也能导入该库，库中的 `finish(glb, blend)` 可为 Session 中制作的模型收尾；只要 Session 的场景中仍保留着 Blender 原样创建的默认 Cube，它就不会被算进模型。
+
+每个模型是构建驱动脚本 [`py/wasd_build_model.py`](py/wasd_build_model.py) 的一次运行，一次调用的全部模型构成脚本运行的一次调用，因此所有 agent 的调用中的模型按到达顺序共享服务器的运行位置（[脚本运行](#script-runs)）。驱动脚本从空场景开始，以 `__main__` 身份运行脚本，脚本所在的文件夹既是工作目录，也排在 `sys.path` 的最前面，因此同一文件夹中的脚本可以导入共享的 `style.py`；`sys.argv` 被设为脚本、`--` 和该模型的 `args`；然后驱动脚本为模型收尾。`timeout_seconds` 限制每个模型，默认为 `modelTimeoutMs`，即 300 s；一次调用的模型和总览图都在从调用开始算起的 `toolCallTimeoutMs` 减去 30 s 之内结束：届时仍在运行的模型被停止，尚未开始的模型不再开始，总览图的运行可以使用模型剩下的时间。被取消的调用会停止其运行，并在这些运行结束后返回。
+
+每个模型都由 `wasd_model.finish` 以同样的方式收尾：它为每个部件设置只做平移的枢轴点，移除每个部件中被它自己的面遮住的面，遵守 `options(tris=...)` 设定的三角面预算，把模型所有要烘焙的材质排进一张 256 到 2,048 像素的纹理图集，密度为每米 `options(density=...)` 像素（默认 512），并把颜色、粗糙度与金属度以及法线烘焙进去；发光材质保留自己的一张小纹理及其强度。在叠加色调和缝隙阴影之前，`finish` 把每个 `material` 预设的图案朝其中间色调的亮度提亮（给了 `color2` 时为两个色调在线性空间中的平均值），最多提亮到 2.5 倍，提亮多少按每种图案在一个没有磨损和污垢的平面上测量一次；它从不调暗图案，并在图案最亮的 2% 达到满亮度时停止，因此浅色或高饱和的颜色烘焙出来会更暗。`pbr` 纹理集保留其贴图的颜色。色调随后混合在烘焙出的颜色之上，缝隙阴影再把最深的缝隙和凹处按 `options(ao=...)` 调暗，默认调暗一半；`.glb` 把这层阴影带在颜色里，没有遮蔽纹理。然后 `finish` 导出 `.glb`、保存 `.blend`、按 Godot 的坐标轴测量模型，并渲染模型的图片。`.glb`、`.blend` 和测量数据一起就位：脚本抛出异常或模型无法收尾时，这些路径上的文件都不会改变，调用中的其他模型仍会构建。
+
+`models` 列出 1 到 16 个模型，每个模型有自己的 `script`、`glb` 路径（文件名去掉 `.glb` 即为模型名）、可选的 `blend` 路径（默认为脚本路径改以 `.blend` 结尾）以及最多 16 个 `args`；测量数据以 `.json` 文件保存在 `.blend` 旁边，因此其他 agent 不必构建模型就能读取它的尺寸、部件和空物体。在任何运行开始之前，工具会拒绝这些调用：两个模型会写入同一个 `.glb` 或 `.blend` 文件（仅大小写不同也算），脚本或 `sheet_with` 文件不存在，以及给出 `sheet_with` 却没有 `sheet`。
+
+给出 `sheet`（一个 `.png` 路径）时，再用一次运行根据导出的 `.glb` 文件渲染一张总览图，包含构建成功的模型和 `sheet_with` 中先前调用的 `.glb` 文件（最多 24 个）：它是至多四列的网格，每个模型在自己的格子中取景，并标有名称、以米为单位的尺寸，以及把其尺寸与一个 1.8 m 人形相比较的标记；整张图长边不超过 1,568 像素，总计不超过 `sheetMaxPixels` 像素（默认 1,150,000），`graphics_review` 能以完整细节读取这一大小。工具在第一次运行开始之前删除 `sheet` 处已有的文件，因此没有生成总览图的调用不会在该名称下留下旧图。若 `sheet` 位于游戏项目的 `.wasdengine/sheets` 文件夹中（如指南所建议），在总览图的运行之前，工具会创建该文件夹，并用 `@deepseek-ai/dsh-game-mcp/kit` 的 `markSheetsFolder` 写入空的 `.gdignore` 和忽略其中 JPEG 与 PNG 图片的 `.gitignore`（文件夹已有时不写），因此 Godot 不导入任何总览图，git 也不列出它们，被停止的总览图运行留在总览图旁的工作文件也不例外。
+
+结果文本先给出调用耗时和同时运行的模型数，然后给出每个模型的尺寸、三角面数和 `.glb` 大小，带每米像素数的纹理，材质，与脚本所要求颜色并列的烘焙颜色，带枢轴点的部件，空物体、碰撞盒和平铺周期（均以米为单位，采用 Godot 的坐标轴），以及指出看起来有问题之处的提示；失败的模型给出其错误以及脚本的文件名、行号和代码，超过自身时限的模型给出 `TIMED OUT after <limit> s` 和其最后一行输出，因调用的时间用完而被停止的模型给出 `STOPPED after <seconds> s, when the call's <seconds> seconds ran out`，并有一句结尾说明应在模型更少的调用中重新构建被停止的模型。没有生成的总览图会给出原因和生成方法：用其中一个模型、`sheet` 以及放在 `sheet_with` 中的其他 `.glb` 文件再调用一次。收尾步骤对一个模型的 `.glb`、`.blend`、`.json` 以及该运行的 `report.json` 和图片要么全部写出，要么全不写出，因此只有在每个文件都已就位时模型才算构建成功，只有在没有任何文件改变时才算失败。Blender 自身的输出保留在每次运行的 `output.log` 中，每次运行在 `script-runs/` 下的文件夹保存驱动脚本写出的 `report.json` 或 `error.json` 以及图片。随后是图像：除非 `pictures` 为 `false`，否则按 `models` 的顺序给出每个构建成功的模型的 JPEG 图片，边长为 `modelPictureEdge` 的两倍（默认 768 像素）的正方形，包含从左前上方和右后上方看到的模型、玩家在火把光下以视线高度看到的模型，以及带轮廓的特写；最后是 JPEG 格式的总览图。没有任何模型构建成功时，结果为错误结果。
 
 <a id="video-edits"></a>
 ### 视频剪辑
@@ -197,14 +216,16 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 | 路径 | 内容 | 生命周期 |
 |---|---|---|
-| `payload/<hash>/wasd_blender_worker.py` | 工作脚本的副本，是 Desktop 应用归档之外的普通文件；`<hash>` 是其 SHA-256 的前 16 位十六进制数字 | 脚本不变时复用；早期版本保留 |
+| `payload/<hash>/<script>` | 工作脚本 `wasd_blender_worker.py`、构建驱动脚本 `wasd_build_model.py` 和视频渲染器 `wasd_edit_video.py` 的副本，是 Desktop 应用归档之外的普通文件；`<hash>` 是该脚本 SHA-256 的前 16 位十六进制数字 | 脚本不变时复用；早期版本保留 |
+| `payload/<hash>/wasd_model/` | 模型库及其纹理集的副本，`WASD_MODEL_LIBRARY` 把它的父文件夹告知每个工作进程和每次运行；`<hash>` 是对其中文件的路径和字节计算的 SHA-256 的前 16 位十六进制数字 | 库不变时复用；早期版本保留 |
 | `runtime/<version>/` | Windows 版 Desktop 应用以归档随附、首次使用时解包的 bpy 运行时；先解包到 `.partial-<8 个十六进制数字>` 同级文件夹，再重命名到位 | 应用随附该版本期间保留；另一个版本就位后，启动时会删除它 |
 | `uv-python/` | uv 为 `bpy` 后端安装的 Python | 保留 |
 | `venv-py<pythonVersion>-bpy<bpyVersion>/` | `bpy` 环境，先在同级的 `.partial-<uuid>` 目录中构建，再重命名到位；该位置上 Python 不可执行的目录会先被移到同级的 `.stale-<uuid>` 目录 | 保留；插件只删除被移开的目录 |
 | `workers/<pid>/<n>/` | 工作进程的工作目录 | 工作进程停止后删除；服务器启动时删除已退出的服务器进程的文件夹 |
 | `previews/` | `render_preview` 图像（包括 `execute_python` 的 `preview`）、拼合预览中每个视角的文件，以及 `render` 图像的缩小副本 | 调用返回时删除 |
 | `renders/<time>-<id>.png` | 未提供 `path` 的 `render` 调用的输出 | 保留 |
-| `script-runs/<time>-<id>/` | `run_script` 和 `edit_video` 的结果：`summary.json`，以及每次运行一个包含 `output.log` 与 `files/` 的文件夹；`edit_video` 的 `files/` 中有 `report.json` 或 `error.json` 以及帧拼图 | 保留最新的 `keptScriptResults` 个调用文件夹；新调用删除没有正在运行的调用使用的更早文件夹 |
+| `script-runs/<time>-<id>/` | `run_script`、`build_models` 和 `edit_video` 的结果：`summary.json`，以及每次运行一个包含 `output.log` 与 `files/` 的文件夹；`build_models` 的 `files/` 中有 `report.json` 或 `error.json` 以及图片，`edit_video` 的 `files/` 中有 `report.json` 或 `error.json` 以及帧拼图 | 保留最新的 `keptScriptResults` 个调用文件夹；新调用删除没有正在运行的调用使用的更早文件夹 |
+| `models/<uuid>/` | `build_models` 调用交给其运行的规格文件，每个模型一个，总览图一个 | 调用返回时删除 |
 | `edits/<uuid>.json` | `edit_video` 调用交给其运行的剪辑，所有默认值都已填入 | 调用返回时删除 |
 
 其他文件写到 agent 给出的绝对路径；`save_blend`、`export_gltf`、`export_file` 与 `render` 会创建缺失的父文件夹。uv 把下载的包保存在它自己的缓存目录中。
@@ -230,6 +251,8 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 `run_script` 像启动工作进程一样准备 Blender（准备过程与工作进程启动一起逐个进行），然后为每次运行以脚本模式启动一次工作脚本：服务器把 `WASD_BLENDER_SCRIPT` 设为脚本，把 `WASD_BLENDER_FILE` 设为 `.blend` 文件，在命令行末尾追加 `--` 和该运行的参数，并在该运行的文件描述符 3 上持有一个管道的读取端；运行像工作进程监视回复管道一样监视它，因此服务器不存在后，运行在大约一秒内结束。服务器从 uv 和工作进程的环境中移除这两个变量，因此继承来的值不会把工作进程变成一次运行。在 POSIX 上，每次运行都领导自己的进程组，运行退出、达到时间限制或被取消时，服务器停止该进程组，因此脚本启动的进程随之结束。
 
+每次启动工作进程和每次脚本运行都会像复制工作脚本一样，把 `wasd_model` 库复制到本包之外（未改变的副本直接复用），并在 `WASD_MODEL_LIBRARY` 中给出副本的父文件夹。以 `-I` 启动的 Python 会忽略 `PYTHONPATH`，因此工作进程（两种模式下都是如此）和构建驱动脚本在代码中把该文件夹加入 `sys.path`。`scriptCores` 大于 0 时，`WASD_BLENDER_THREADS` 让每次脚本运行以这么多线程进行库的烘焙和渲染；`workerCores` 大于 0 时，它让每个 Session 的工作进程使用这么多线程；服务器自身环境中的 `WASD_BLENDER_THREADS` 不会传给两者。`build_models` 和 `edit_video` 运行其驱动脚本在 `payload/` 下的副本，因为打包后的 Desktop 应用把本包的文件保存在 `app.asar` 中；它们把 `dataRoot` 下的一个规格文件或剪辑文件作为参数交给每次运行。`package.json` 的 `files` 发布库的模块和纹理集，Desktop 应用会把它们打包进去。
+
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 宿主插件：展开了共享字段的配置 schema，以及服务器注册 |
@@ -237,16 +260,21 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 | [`src/environment.ts`](src/environment.ts) | 随附的运行时、uv 与 Blender 搜索、bpy 环境、后端选择和安装提示 |
 | [`src/tools.ts`](src/tools.ts) | 工具声明、工作进程请求、回复校验、结果文本和图像文件 |
 | [`src/scripts.ts`](src/scripts.ts) | `run_script` 的运行：共享的运行位置、调用与运行文件夹、进程和报告 |
+| [`src/models.ts`](src/models.ts) | `build_models`：参数、它检查的路径、规格文件、模型与总览图的运行，以及结果文本和图片 |
 | [`src/video.ts`](src/video.ts) | `edit_video`：参数与默认值、剪辑用到的文件、运行，以及结果文本和帧拼图 |
 | [`src/instructions.ts`](src/instructions.ts) | 服务器名称和指令，以及通过 WASD Engine 的 MCP 服务器连接的 agent 读到的描述 |
+| [`src/model-reference.ts`](src/model-reference.ts) | 连接的 agent 在服务器指令之后读到的 `wasd_model` 参考，由 `tests/model-reference.spec.ts` 根据库生成 |
 | [`py/wasd_blender_worker.py`](py/wasd_blender_worker.py) | 工作进程：协议循环、每个工具对应的一个方法，以及 `run_script` 的脚本模式 |
+| [`py/wasd_build_model.py`](py/wasd_build_model.py) | `build_models` 的驱动脚本：运行一个模型的脚本并为其收尾，或渲染总览图，以及它在运行的 `files/` 文件夹中留下的文件 |
+| [`py/wasd_model/`](py/wasd_model/) | 模型库：形状、编辑、材质、部件、收尾步骤、测量、总览图，以及 `textures/` 中的纹理集 |
 | [`py/wasd_edit_video.py`](py/wasd_edit_video.py) | `edit_video` 的渲染器：不依赖 `bpy` 的时间线排布、字幕和音频电平，然后是片段条、渲染和帧拼图 |
+| [`tests/library-source.ts`](tests/library-source.ts) | 测试辅助模块：为 `tests/guide-library.spec.ts` 与 `tests/model-reference.spec.ts` 读取库的 `__all__`、`def` 行、文档字符串和种类列表 |
 
 共享的 [`dsh-app-mcp`](../app-mcp/README.zh.md) 包负责共享的 Config 字段与服务器注册、服务器进程、工作进程协议客户端、监管器、结果大小上限、setup host（安装环境宿主）以及包括 `execute_python` 在内的工具辅助函数。
 
 ### 用真实 Blender 验证
 
-在仓库根目录运行端到端测试套件。其中 bpy 套件以离线方式运行 uv，因此只有 uv 缓存中已有 bpy 5.2.3 时才会运行；随附套件只有本包的 `runtime/` 文件夹中有本平台的运行时时才会运行，并检查工作进程没有改动运行时的任何文件；app 套件只有找到已安装的 Blender 时才会运行。缺少运行时的套件会被跳过。每个套件还通过 `run_script` 的运行执行脚本，包括在 `.blend` 文件上同时运行四次，并用 `edit_video` 把一个片段、一张图片和一段解说剪成视频。渲染器的排布、字幕和音频电平不需要 Blender，任何 Python 都能运行它们的测试：
+在仓库根目录运行端到端测试套件。其中 bpy 套件以离线方式运行 uv，因此只有 uv 缓存中已有 bpy 5.2.3 时才会运行；随附套件只有本包的 `runtime/` 文件夹中有本平台的运行时时才会运行，并检查工作进程没有改动运行时的任何文件；app 套件只有找到已安装的 Blender 时才会运行。缺少运行时的套件会被跳过。每个套件还通过 `run_script` 的运行执行脚本，包括在 `.blend` 文件上同时运行四次，在执行的代码和脚本运行中导入模型库，检查带开口的 `blocks()` 墙的灰浆在开口处留在石块后面，用 `build_models` 构建一个模型和一个会失败的脚本及其总览图，并用 `edit_video` 把一个片段、一张图片和一段解说剪成视频。渲染器的排布、字幕和音频电平，以及模型库的排布规则和测量，都不需要 Blender，因此任何 Python 都能运行它们的测试；本包的 `runtime/` 文件夹中有随附的运行时时，同一命令还会用它构建模型，并检查 `finish` 把 `material` 预设的图案提亮多少：
 
 ```sh
 pnpm run test:e2e packages/gamedev/blender/tests/blender-worker.e2e.ts
@@ -276,15 +304,15 @@ python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests
 
 #### 模型可见内容
 
-模型看到 17 个名为 `mcp__wasd_blender__<name>` 的工具，其描述和输入 schema 由 [`src/tools.ts`](src/tools.ts) 声明，并由 [`model-surface.spec.ts.snap`](tests/__snapshots__/model-surface.spec.ts.snap) 固定；生成的工具目录不列出 MCP 服务器工具。在 `execute_python`、`run_script` 与 `edit_video` 中，`timeout_seconds` 的描述写明以秒计的 `requestTimeoutMs` 默认值，其最大值为 `toolCallTimeoutMs` 减去 30 s，以整秒计；`run_script` 还把它写作一次调用的所有运行结束的时限。服务器列出工具时不启动 Blender，因此无论是否安装了 uv 或 Blender，模型都能看到这些工具。
+模型看到 18 个名为 `mcp__wasd_blender__<name>` 的工具，其描述和输入 schema 由 [`src/tools.ts`](src/tools.ts) 与 [`src/models.ts`](src/models.ts) 声明，并由 [`model-surface.spec.ts.snap`](tests/__snapshots__/model-surface.spec.ts.snap) 固定；生成的工具目录不列出 MCP 服务器工具。在 `execute_python`、`run_script` 与 `edit_video` 中，`timeout_seconds` 的描述写明以秒计的 `requestTimeoutMs` 默认值，其最大值为 `toolCallTimeoutMs` 减去 30 s，以整秒计；`run_script` 还把它写作一次调用的所有运行结束的时限；`build_models` 的该描述写明以秒计的单个模型默认值 `modelTimeoutMs`（默认 300），最大值相同。服务器列出工具时不启动 Blender，因此无论是否安装了 uv 或 Blender，模型都能看到这些工具。
 
 #### Token 影响
 
-17 个声明合计约 19,700 个字符的 JSON（含名称），其中 `edit_video` 约占 5,200 个，在服务器的工具保持注册期间进入每个请求。
+18 个声明合计约 22,500 个字符的 JSON（含名称），其中 `edit_video` 约占 5,200 个，`build_models` 约占 2,700 个，在服务器的工具保持注册期间进入每个请求。
 
 #### KV Cache 影响
 
-同一配置总是生成相同的声明，因此重连后工具定义前缀保持稳定。服务器在宿主启动后完成工具发现时注册这些工具；此前组装的请求不含 Blender 工具，注册后的第一个请求可能从第一个变化的定义开始失去缓存复用。修改 `requestTimeoutMs` 或 `toolCallTimeoutMs` 会改变 `execute_python`、`run_script` 与 `edit_video` 的声明，禁用该行会移除全部 17 个声明。
+同一配置总是生成相同的声明，因此重连后工具定义前缀保持稳定。服务器在宿主启动后完成工具发现时注册这些工具；此前组装的请求不含 Blender 工具，注册后的第一个请求可能从第一个变化的定义开始失去缓存复用。修改 `requestTimeoutMs` 会改变 `execute_python`、`run_script` 与 `edit_video` 的声明，修改 `toolCallTimeoutMs` 会改变这些声明以及 `build_models` 的声明，禁用该行会移除全部 18 个声明。
 
 ### 系统提示词中的服务器指令
 
@@ -295,34 +323,37 @@ python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests
 ##### Blender 服务器指令
 
 ```markdown
-Blender runs headless behind these tools: there is no window, viewport, or screenshot. Blender keeps one session for each conversation: its open scene persists between calls until new_scene or open_blend replaces it, so call scene_info before relying on earlier state. If Blender restarts after a crash or a timeout, or stops after a long pause in the calls, unsaved work is lost: save .blend files at milestones. When you finish with Blender, save, then call close_session so another agent can start one. The first result after a start names the Blender version; check API names with python_api instead of guessing, since APIs change between versions.
+Blender runs headless: no window, viewport, or screenshot. Paths are absolute. Put .glb files in the game project, under the folder that holds project.godot, and scripts and .blend files in a folder with an empty .gdignore file, such as assets/blend/, so Godot imports only the .glb files.
 
-Paths are absolute. Resolve relative names against your working directory. Put game assets inside the game project; for Godot, use a folder under the directory that contains project.godot so the files are reachable as res:// paths.
+Make models with build_models:
+1. Write one Python script for each model, starting with `from wasd_model import *`. A script makes shapes, gives them materials, sets parts and empties, and ends. It does not unwrap, bake, export, save, or render.
+2. Build in rounds: first the model most likely to go wrong, alone, then two or three models per call. Before each call, plan only its models; then write their scripts and call build_models with them and sheet set, such as <game project>/.wasdengine/sheets/props.png.
+3. Read the measurements (judge colors by the baked hex, not a picture's light) and the pictures, and use what they show in later scripts. Put fixed scripts in the next call, and earlier .glb files in sheet_with.
+4. Pass the sheet of the whole batch to graphics_review once, change what it lists to fix first, and rebuild those models.
+Give each model the parts, empties, and size its line in the plan names; name a difference in your reply, not in the plan. Do not build a model step by step with execute_python or write your own helper library, bake, or render code.
 
-Inspect, change, look:
-- scene_info gives the overview and object_info the details of one object (transforms, bounds, mesh statistics, modifiers, materials).
-- execute_python changes the scene. Prefer bpy.data and direct property edits over bpy.ops operators: operators depend on the active object, selection, and mode, and some need a window that background Blender does not have. Create meshes with bmesh or Mesh.from_pydata, link new objects into a collection, and assign result to return data.
-- render_preview shows the result without touching the scene's camera or settings: solid for shape and base colors, material for node materials and textures; views shows several directions in one image. Look at a preview after significant changes, or pass execute_python a preview to see a change in the same call, and fix what looks wrong before exporting. Look through these tools, not by rendering to files and reading them.
-- render makes final images from a scene camera.
-- run_script runs a .py file in new Blender processes of its own, once or many times at once with other arguments, without touching this session's scene: use it for batch work, such as processing many models or animations, and for long jobs.
-- edit_video cuts game clips, images, and color cards into a finished video with titles, captions, narration, and music, apart from the scene: use it for devlogs and trailers instead of building a sequencer scene yourself.
+Script rules: meters; -Y is the front (+Z in Godot), +Z is up, the ground is z=0; colors are linear (r, g, b) from 0 to 1 or '#rrggbb'; at is a shape's center, or the origin of a profile or outline; rot is degrees about X, Y, Z. A where function gets N x 3 arrays of positions in the model and of normals. Join the shapes that move together into one part, name it for the game, and set its pivot with part(): a prop's base, a leg's joint, a lid's hinge. Godot animates a model by rotating its named parts, so build a creature from parts that overlap at the joints, not a skeleton; realistic people come from the mpfb add-on in a session, with clips from universal-animation-library. empty() marks a point the game needs. A name ending in -colonly becomes only a collision shape in Godot; -col adds one. Faces of two shapes in one plane flicker and bake black: sink one into the other. Give name= to each material the game looks up; the others share one, named after the model. The import gives bpy, math, and np too. Scripts can import a shared style.py from their folder; options() changes only what it names.
 
-Game assets:
-- Model in meters at real scale, with -Y as the front and +Z as up in Blender; glTF export converts to +Y up. Apply rotation and scale (bpy.ops.object.transform_apply) and place each origin where the game expects the pivot, such as the feet of a character.
-- Use Principled BSDF materials, and paint image textures for every model you make, as Textures below describes, unless the user asks for flat colors: glTF export, and with it the game, keeps image textures but drops procedural shader nodes. Keep the images next to the model or packed into the .blend so export can embed or copy them.
-- Keep triangle counts suited to real-time rendering; scene_info reports them per mesh.
-- Name objects, meshes, and materials meaningfully: glTF keeps the names. In Godot, an object name ending in -col adds a collision shape, -convcol a convex one, and -colonly keeps only the collision shape.
-- export_gltf to a .glb inside the game project. It applies modifiers, exports animations, and never uses Draco compression, which Godot cannot import. Export the whole scene or name the objects in selection.
-- Save the editable .blend next to the exported file with save_blend so the asset can be changed later.
+wasd_model (shapes take mat=material):
+- box(name, size, at, rot, bevel=None) cylinder(name, r, h, at, rot, r2=None, sides=16) sphere(name, r or (rx, ry, rz), at, rot, sides=16) rock(name, size, at, rot, seed): a rough stone.
+- lathe(name, [(radius, z), ...], at, rot, sides=24, staves=0): spun about Z: up the outside and down the inside is a vessel, back to the start a ring or shell; staves makes boards.
+- tube(name, points, radius or radii, sides=8) extrude(name, [(x, z), ...], depth, at, rot): an outline given depth along Y, centered on at.
+- blob(name, [ball(at, r or (rx, ry, rz), hole=False), *limb(points, radii)], res=0.02): a smooth body of merging balls.
+- blocks(name, (w, d, h), at, rot, rows=4, cols=3, sides=2, tile=False, holes=[(x0, z0, x1, z1)], mortar=None): coursed stones on the -Y and +Y faces (a wall), or with sides=4 on all four (a base, a pillar); holes are openings from the left bottom corner.
+- planks(name, size, n=4, at, rot, along='x'): boards running along along; the thinnest other side is their thickness.
+- scatter(name, on, piece, count, where=None, lean=0, toward=(0, 0, -1)): copies of piece (built upright anywhere, then used up) stood on the surface by its bottom: rivets, studs, pebbles.
+- tufts(name, on, count, length, comb=(0, 1, -0.6), clump=4, where=None): fur, bristles, a mane, lying toward comb; join it to on. Each costs 9 triangles; tufts get at most half of tris.
+- bevel(ob, width) smooth(ob, levels) shade(ob, angle) cut(ob, cutter) (uses cutter up) dent(ob, amount, size): bumps size m across, amount m deep. warp(ob, fn): fn maps points to new points.
+- join(name, [obs]) copy(ob, name, move, mirror=None): mirror='x' reflects across x=0.
+- material(kind, color=None, color2=None, scale=1, wear=0.3, dirt=0.5, rough=None, axis='z', name=None): kind is plain, stone, brick, mortar, wood, bark, iron, steel, brass, gold, leather, cloth, bone, fur, skin, meat, gel, or clay. color is the middle tone, or with color2 the dark and light tones; scale above 1 makes the pattern finer; wear marks edges, dirt creases; axis is the grain.
+- pbr(folder, scale=1, tint=None, axis=None, name=None): a Poly Haven or ambientCG texture set.
+- glow(kind, color, strength=5, name=None): 'embers' or 'flat', glowing in the game. eye(name, at, r, look, color, strength, mat_name='GlowEyes'): a glowing eyeball.
+- flat(color, rough=0.5, metal=0, alpha=1, name='Flat'): its own material, untextured; alpha below 1 for glass and liquids.
+- paint(ob, mat, where=None) tint(ob, color, where=None, amount=1): soot, a pale belly, moss; where='occluded' fills hollows. smoothstep(a, b, x) makes soft masks.
+- part(ob, pivot, parent=None) empty(name, at, parent=None)
+- options(density=512, tris=None, tile=None): pixels per meter; a triangle budget, shared by visible area (about 6,000 for a creature); a kit piece's repeat, 4 along x or (4, 4) on a grid.
 
-Textures:
-1. Unwrap UVs: with the object active and selected, run bpy.ops.object.mode_set(mode='EDIT'), bpy.ops.mesh.select_all(action='SELECT'), and bpy.ops.uv.smart_project(island_margin=0.02), then return to mode='OBJECT'.
-2. Use a Poly Haven or ambientCG texture when one suits the game's art style: download it and connect its maps as step 5 describes, instead of baking. Otherwise build the look in the material from procedural nodes that suit the game's art style: Noise, Voronoi, and Wave textures through Color Ramps for color variation, wood grain, or stone; an inverted Ambient Occlusion node as the mask for dirt in creases; a Bump node for surface relief.
-3. Bake it into images with Cycles: set scene.render.engine = 'CYCLES', scene.cycles.device = 'CPU', and scene.cycles.samples to about 8. Bake one object at a time, selected alone and active. Add an Image Texture node holding a new image, 512 pixels square for small props and 1024 or 2048 for large or close-up models, and make it the active node of each of the object's materials, then run bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, margin=8). Where the material varies in roughness or relief, also bake type='ROUGHNESS' and type='NORMAL' into images whose colorspace_settings.name is 'Non-Color'. Set the render engine back afterwards. The wasd-bake-blender add-on of game_addons does steps 1, 3, and 5 in one call for all of an object's materials, with ambient occlusion in the creases, and keeps the color of metals, which this bake turns black: use it for a model with metal parts or several materials.
-4. Paint what nodes cannot make, such as stripes, markings, or chipped paint, into the pixels with numpy: image.pixels.foreach_get into an array, change it, foreach_set, then image.update(). To paint on a particular face, read where it lies from its loop UVs in mesh.uv_layers.active.uv: u and v from 0 to 1 span the image's width and height, with pixel row 0 at the bottom.
-5. Connect each image to its Principled BSDF input in place of the procedural nodes, a normal image through a Normal Map node, save each as a PNG next to the model (set image.filepath_raw, then image.save()), and look at render_preview in material mode before export_gltf, which embeds the images in the .glb.
-
-Use checkpoint before risky edits and undo to return to it. new_scene and open_blend remove every name that execute_python defined, and after undo, Python references held in variables can be invalid, so look objects up by name again.
+The other tools work on a Blender session, for rigs, animation, and changes to a downloaded model or a .blend: new_scene and open_blend replace the scene, import_file adds to it, scene_info and object_info inspect it, execute_python changes it (wasd_model's finish(glb, blend) finishes an unrigged model), render_preview shows it, render uses a scene camera, python_api checks API names, undo returns to a checkpoint, and save_blend, export_gltf, and export_file write files (unsaved work is lost when Blender restarts). run_script runs other batch jobs in new Blender processes; edit_video cuts clips into a video. Sessions are few: when done, save, then call close_session. build_models takes no session or project.
 ```
 
 #### Token 影响
@@ -333,15 +364,29 @@ Use checkpoint before risky edits and undo to return to it. new_scene and open_b
 
 指令文本固定不变，因此重连后渲染出相同的部分。该部分在服务器首次连接时出现，在该行被禁用或服务器的重连次数耗尽时消失；每次变化都会改变组装后的系统提示词，可复用的前缀有多长由[系统提示词的缓存规则](../../core/system-prompt/README.zh.md#model-experience)决定。
 
+### 连接的 agent 读到的指南
+
+#### 模型可见内容
+
+通过 WASD Engine 的 MCP 服务器连接的 agent 以 `plugin` 为 `blender` 调用 `search_game_tools` 时，会读到 Blender 指南：服务器指令、一个空行、[`src/model-reference.ts`](src/model-reference.ts) 中的 `wasd_model` 参考，然后是 [`dsh-app-mcp`](../app-mcp/README.zh.md) 关于连接的 agent 共享或各自使用的 Blender 会话的说明，顺序由 [`tests/model-surface.spec.ts`](tests/model-surface.spec.ts) 检查。参考以一段说明开头，讲它包含什么、各函数返回什么，以及 `name`、`at`、`rot`、`mat` 和 `seed` 参数的含义，然后把库的每个公开函数写成一行：带有全部参数和默认值的签名，以及它的文档字符串。WASD Engine 自己的 Session 只读到服务器指令。
+
+#### Token 影响
+
+该指南约 26,000 个字符：服务器指令约 6,100 个，参考约 19,500 个，会话说明约 500 个。包含它以及每个 Blender 工具第一句说明的 `search_game_tools` 结果约 29,800 个字符，只有 agent 阅读它时才进入该 agent 的对话。
+
+#### KV Cache 影响
+
+指南固定不变，因此每次读取都得到相同的文本；它作为工具结果接在 agent 现有请求前缀之后，不会使其失效。
+
 ### 工具结果与图像
 
 #### 模型可见内容
 
-每个结果包含一个文本块，`render_preview`、`render` 以及带 `preview` 的 `execute_python` 另附一张图像：渲染出的 PNG 最长边不超过 1,568 像素（`execute_python` 的预览为 `executePreviewMaxEdge` 像素）且文件不超过 3 MiB 时直接使用该文件，否则使用缩小到该边长的副本，格式为 PNG，PNG 仍超过 3 MiB 时改为 JPEG；`render` 的文本会写明副本尺寸。每次工作进程启动后，下一个结果以 `Blender <version> started (<runtime>, Python <python>) with its default scene.` 开头，其中 `<runtime>` 为 `the bpy module that WASD Engine ships`、`bpy module` 或 `Blender app`；首次使用时，它前面还有 bpy 安装或解包提示；bpy 模块无法安装、解包或启动而由已安装的 Blender 代替时，前面同样有相应提示。`new_scene` 与 `open_blend` 清除了 `execute_python` 的名称时，其文本末尾会列出这些名称。`run_script` 的结果只有文本：先是其准备 Blender 时的提示（例如首次使用时的安装），然后是该调用的各次运行；它既不启动工作进程，也不报告工作进程的启动。`edit_video` 的结果在文本之外最多附上四张 JPEG 帧拼图，排不下的剪辑以渲染器的消息作为错误结果返回。错误结果携带失败信息：安装失败会说明如何安装 uv 或 Blender，或如何修复随附的运行时，工作进程失败会给出错误码，并在有内容时附上 traceback 和最近的工作进程输出。[MCP 客户端](../../mcp/mcp-client/README.zh.md#model-experience)只在声明支持图像输入的模型路由上准入图像，其他路由收到诊断文本。
+每个结果包含一个文本块，`render_preview`、`render` 以及带 `preview` 的 `execute_python` 另附一张图像：渲染出的 PNG 最长边不超过 1,568 像素（`execute_python` 的预览为 `executePreviewMaxEdge` 像素）且文件不超过 3 MiB 时直接使用该文件，否则使用缩小到该边长的副本，格式为 PNG，PNG 仍超过 3 MiB 时改为 JPEG；`render` 的文本会写明副本尺寸。每次工作进程启动后，下一个结果以 `Blender <version> started (<runtime>, Python <python>) with its default scene.` 开头，其中 `<runtime>` 为 `the bpy module that WASD Engine ships`、`bpy module` 或 `Blender app`；首次使用时，它前面还有 bpy 安装或解包提示；bpy 模块无法安装、解包或启动而由已安装的 Blender 代替时，前面同样有相应提示。`new_scene` 与 `open_blend` 清除了 `execute_python` 的名称时，其文本末尾会列出这些名称。`run_script` 的结果只有文本：先是其准备 Blender 时的提示（例如首次使用时的安装），然后是该调用的各次运行；它既不启动工作进程，也不报告工作进程的启动。`edit_video` 的结果在文本之外最多附上四张 JPEG 帧拼图，排不下的剪辑以渲染器的消息作为错误结果返回。`build_models` 的结果同样先给出其准备 Blender 时的提示，然后是该调用的概要行、每个模型的各行，以及文件位置和图片内容的说明，并附上每个构建成功的模型的 JPEG 图片，最后是总览图；没有构建成任何模型的调用以同样的文本作为错误结果返回。错误结果携带失败信息：安装失败会说明如何安装 uv 或 Blender，或如何修复随附的运行时，工作进程失败会给出错误码，并在有内容时附上 traceback 和最近的工作进程输出。[MCP 客户端](../../mcp/mcp-client/README.zh.md#model-experience)只在声明支持图像输入的模型路由上准入图像，其他路由收到诊断文本。
 
 #### Token 影响
 
-参数、结果文本和已准入的图像在对话中保留，直到压缩（compaction）。工具限制了文本长度：`scene_info` 最多列出 300 个对象，`execute_python` 最多保留 20,000 个字符的打印输出和异常消息，并把 JSON 超过 50,000 个字符的 `result` 替换为截断预览，`python_api` 最多返回 12,000 个字符，`run_script` 最多列出 64 次运行（每次的最后一行输出最多 200 个字符），并最多引用单次运行输出的 6,000 个字符，`edit_video` 最多显示四张边长不超过 1,568 像素的拼图，服务器会截断任何 JSON 超过 1 MiB 的文本块。图像占用最多：按 Claude 计算图像 token 的方式（约每 750 像素一个），默认尺寸的 `execute_python` 预览单个视角约占 350 个 token，多个视角至多约 790 个，而 `render_preview` 或 `render` 的图像可占约 1,600 个，这是 Claude 从一张图像读取的上限。超过 32 MiB 的工作进程回复（例如对一个巨大自定义属性调用 `object_info`）会变成一条说明请求已完成的错误。
+参数、结果文本和已准入的图像在对话中保留，直到压缩（compaction）。工具限制了文本长度：`scene_info` 最多列出 300 个对象，`execute_python` 最多保留 20,000 个字符的打印输出和异常消息，并把 JSON 超过 50,000 个字符的 `result` 替换为截断预览，`python_api` 最多返回 12,000 个字符，`run_script` 最多列出 64 次运行（每次的最后一行输出最多 200 个字符），并最多引用单次运行输出的 6,000 个字符，`edit_video` 最多显示四张边长不超过 1,568 像素的拼图，`build_models` 为至多 16 个模型各给出几行（构建成功的模型约 350 到 1,100 个字符），并最多显示 16 张图片和一张总览图，服务器会截断任何 JSON 超过 1 MiB 的文本块。图像占用最多：按 Claude 计算图像 token 的方式（约每 750 像素一个），默认尺寸的 `execute_python` 预览单个视角约占 350 个 token，多个视角至多约 790 个，默认 `modelPictureEdge` 下 `build_models` 的图片约占 790 个，其总览图至多约 1,530 个，而 `render_preview` 或 `render` 的图像可占约 1,600 个，这是 Claude 从一张图像读取的上限。一次构建八个模型和一个会失败的脚本并生成总览图的 `build_models` 调用，返回了约 6,600 个字符的文本和约 7,800 个 token 的图像；`pictures: false` 只保留总览图。超过 32 MiB 的工作进程回复（例如对一个巨大自定义属性调用 `object_info`）会变成一条说明请求已完成的错误。
 
 #### KV Cache 影响
 
@@ -358,6 +403,9 @@ Use checkpoint before risky edits and undo to return to it. new_scene and open_b
 - **没有窗口** — 工具不提供视口、界面，也不提供窗口或区域截图，需要窗口的操作符会失败；`render_preview` 是查看场景的唯一方式，`render` 需要相机。
 - **脚本运行只持续一次工具调用** — `run_script` 调用会等待其运行结束，所有运行都在 `toolCallTimeoutMs` 减去 30 s（默认 870 s）之内结束；更长的任务需要更大的预算或多次调用。
 - **视频剪辑在一次工具调用内完成** — `edit_video` 在其 `timeout_seconds`（默认 `requestTimeoutMs`，最多 `toolCallTimeoutMs` 减去 30 秒）内渲染；很长或很大的视频可能需要缩小尺寸或分段。
+- **模型构建在一次工具调用内完成** — 一次 `build_models` 调用最多构建 16 个模型，这些模型和总览图都在 `toolCallTimeoutMs` 减去 30 s（默认 870 s）之内结束，而其他调用的运行可能占着运行位置；更大的一批需要多次调用。
+- **模型构建不制作骨骼绑定** — `wasd_model` 库没有骨架和动画，收尾步骤会拒绝已绑定骨骼的模型，因此游戏通过转动部件来让构建出的模型动起来；需要蒙皮的角色要在 Session 中从其 `.blend` 绑定骨骼，再用 `export_gltf` 导出。
+- **Session 只读到精简列表** — WASD Engine 自己的 Session 读到的是服务器指令，其中的 `wasd_model` 函数列表省略了 `remesh` 与 `simplify`、大部分默认值和部分参数，也不含连接的 agent 读到的参考，因为参考会给每个 Session 的系统提示词增加约 19,500 个字符。
 - **视频剪辑不使用片段自带的声音** — 片段本身的音频会被略去，因为 `godot_record` 不录制声音；游戏音效以 `sounds` 加入。剪辑不支持画中画、分屏或淡入淡出之外的文字动画，字体为 Blender 的 Inter 和 Noto Sans CJK。
 - **Windows 上的脚本运行** — Windows 没有进程组，也不能对运行所监视的管道使用 `poll()`，因此脚本留下继续运行的进程会比该运行存活得更久，服务器在运行期间终止时，运行也会继续。
 - **重启会丢失未保存的工作** — 崩溃、`requestTimeoutMs` 或 `timeout_seconds` 到期，或正在运行的调用被取消，都会使工作进程停止；场景、Python 命名空间和检查点随之丢失，新的工作进程以 Blender 默认场景启动。

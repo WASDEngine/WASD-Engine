@@ -113,10 +113,12 @@ const AGENT_FEEDBACK = { id: 'agent-feedback', name: '@deepseek-ai/dsh-agent-fee
 const SKILLS = ['devlog-video', 'game-design-doc', 'game-look', 'game-ui', 'godot-project', 'godot-web', 'multiplayer'] as const
 
 /**
- * The bundled skill root inside the macOS app installed in `/Applications`. A `skill` tool result names the skill's
+ * The bundled skill root inside the Windows app, which its installer puts under the user's `AppData\Local\Programs`,
+ * for a user name of 20 characters, the longest a local Windows account takes: the longest default root of an
+ * installed app, 26 characters longer than the macOS app's in `/Applications`. A `skill` tool result names the skill's
  * directory, so the length of this path counts toward the result that reaches the model.
  */
-const INSTALLED_SKILL_ROOT = '/Applications/WASD Engine.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-web-app/wasdengine/skills'
+const INSTALLED_SKILL_ROOT = 'C:\\Users\\abcdefghijklmnopqrst\\AppData\\Local\\Programs\\WASD Engine\\resources\\app.asar\\dsh\\node_modules\\@deepseek-ai\\dsh-web-app\\wasdengine\\skills'
 
 /** Production Platform origin when no trusted environment layer sets WASDENGINE_ORIGIN. */
 const PLATFORM_ORIGIN = 'https://app.wasdengine.com'
@@ -468,8 +470,10 @@ describe('WASDEngine overlay', () => {
       }
       if (id === ELEVENLABS || id === IMAGE_GENERATION) {
         // The account sign-in releases its token only to the inference origin, so the audio and images go there.
-        expect(Object.keys(configOf(entry)), `${id} config keys`).toEqual(['apiOrigin'])
+        expect(Object.keys(configOf(entry)), `${id} config keys`).toEqual(id === ELEVENLABS ? ['apiOrigin'] : ['apiOrigin', 'dataRoot'])
         expect(expression(configOf(entry).apiOrigin, `${id}.apiOrigin`), `${id}.apiOrigin`).toBe(api)
+        // The image tool keeps the images as generated and the pictures of sets outside game projects in its data folder.
+        if (id === IMAGE_GENERATION) expect(expression(configOf(entry).dataRoot, `${id}.dataRoot`), `${id}.dataRoot`).toBe(`dshHomePath('${id}')`)
         continue
       }
       const store = `dshHomePath('${GAME_ADDONS}', 'blender')`
@@ -911,7 +915,7 @@ describe('gamedev preset', () => {
     expect(gameRow('tool-document').name).toBe('@deepseek-ai/dsh-tool-document')
   })
 
-  it('returns each bundled skill from the installed macOS app within the tool-result pruner threshold', async (test) => {
+  it('returns each bundled skill from the installed Windows app within the tool-result pruner threshold', async (test) => {
     const pruner = configOf(rowsOf(gameRow('compaction').config).find(entry => entry.id === 'tool-result-pruner'))
     const threshold = typeof pruner.thresholdChars === 'number' ? pruner.thresholdChars : PRUNER_DEFAULTS.thresholdChars
     const ctx = new Context()
@@ -922,7 +926,7 @@ describe('gamedev preset', () => {
       const loaded = await ctx.skills.get(skill)
       if (loaded === undefined) throw new Error(`${skill} did not load from the bundled skill root`)
       expect(loaded.resourceBase?.kind, skill).toBe('directory')
-      const result = renderSkillContent({ ...loaded, resourceBase: { kind: 'directory', path: `${INSTALLED_SKILL_ROOT}/${skill}` } })
+      const result = renderSkillContent({ ...loaded, resourceBase: { kind: 'directory', path: `${INSTALLED_SKILL_ROOT}\\${skill}` } })
       // The pruner trims only a result longer than the threshold.
       expect(codePointLength(result), `${skill} skill tool result`).toBeLessThanOrEqual(threshold)
     }
@@ -954,7 +958,8 @@ describe('gamedev preset', () => {
     const skill = readFileSync(join(webAppDir, 'wasdengine', 'skills', 'godot-project', 'SKILL.md'), 'utf8')
     expect(skill).toContain('Get each asset from the first source you have that suits the game\'s art style: download skies, textures, and models with `polyhaven_*` '
       + 'or `ambientcg_*`, or an add-on\'s assets with `game_addons`; otherwise generate 2D art, UI pieces, and tiling textures with `image_generate` instead of drawing '
-      + 'them yourself, and voices, effects, and music with `elevenlabs_*` instead of SuperCollider.')
+      + 'them yourself (a whole set, such as every icon, in one call, with `transparent`, `width`, and `height` for sprites and UI pieces), and voices, effects, '
+      + 'and music with `elevenlabs_*` instead of SuperCollider.')
     expect(skill).toContain('Use the `mcp__wasd_supercollider__` tools only when the user asks for them or ElevenLabs cannot make a sound')
   })
 

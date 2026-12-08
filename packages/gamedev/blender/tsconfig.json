@@ -21,6 +21,9 @@
       "path": "../app-mcp"
     },
     {
+      "path": "../game-mcp"
+    },
+    {
       "path": "../../util/timeout"
     },
     {

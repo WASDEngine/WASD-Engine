@@ -1,19 +1,20 @@
 /**
  * What the Godot tool groups share: the argument and result schemas, the limits and wording of their arguments, and
- * the steps every call takes: find the calling Agent's Session and its running game, run the operation with the
- * digest of the run's new errors, and send input events and screenshot regions to the game window.
+ * the steps every call takes: find the calling Agent's Session and its running game, run the operation and close it
+ * with the report of the run's new errors and warnings, and send input events and screenshot regions to the game
+ * window.
  */
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { InferValue, ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { hasPointerEvents, screenshotToWindow } from './input.ts'
-import { isErrorEntry } from './logs.ts'
+import { hasPointerEvents, hasPointerPositions, placeRelativeMotion, screenshotToWindow, type ToolInputEvent } from './input.ts'
+import { isReportedEntry, reportEntries, type EntryReport } from './log-report.ts'
 import type { GodotRun, ScreenshotRegion } from './run.ts'
-import type { GodotSession } from './runs.ts'
-import { formatDigest, toolLogEntry, type Digest } from './tool-text.ts'
+import type { GodotSession, ScreenshotFrame } from './runs.ts'
+import { formatDigest, formatLogEntry, type Digest } from './tool-text.ts'
 import type { GodotToolHost, GodotToolWording } from './tools.ts'
-import type { GodotInputEvent } from './types.ts'
+import type { GodotInputEvent, GodotLogEntry } from './types.ts'
 
-/** Most error entries listed in a result's new-error report. */
+/** Most groups of equal errors and warnings listed in a result's closing report. */
 export const DIGEST_ENTRIES = 10
 
 /** The `web` parameter of `godot_run`. */
@@ -74,10 +75,37 @@ export const ENTRY_SCHEMA = {
   },
 } as const
 
-/** The schema of the errors a run logged since the Session's previous Godot tool call. */
+/**
+ * The schema of one reported error or warning: a log entry with the count of equal entries, the source line it names,
+ * the project script that called it, and the steps of a `godot_play` call that logged it.
+ */
+export const REPORTED_ENTRY_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    ...ENTRY_SCHEMA.properties,
+    count: { type: 'integer' },
+    lineText: { type: 'string' },
+    caller: { type: 'string' },
+    step: { type: 'integer' },
+    lastStep: { type: 'integer' },
+  },
+} as const
+
+/**
+ * The schema of the closing report of a result: the errors and warnings a run logged since the Session's previous
+ * Godot tool call, or that none were.
+ */
 export const DIGEST_SCHEMA = {
-  newErrors: { type: 'array', items: ENTRY_SCHEMA },
+  newErrors: { type: 'array', items: REPORTED_ENTRY_SCHEMA },
   moreNewErrors: { type: 'integer' },
+  clean: { type: 'boolean' },
+} as const
+
+/** The schema of the lines that code printed, in a result value. */
+export const PRINTED_SCHEMA = {
+  printed: { type: 'array', items: { type: 'string' } },
+  morePrinted: { type: 'integer' },
 } as const
 
 /** The stored image: the attachment reference that the attachment store returned for it. */
@@ -133,16 +161,30 @@ export const IMAGE_LEFT_OUT = 'You receive no images in this Session, so this re
 /** The sentence of a recording's result that leaves the sheet of frames out for callers that receive no images. */
 export const SHEET_LEFT_OUT = 'You receive no images in this Session, so this result leaves the sheet of frames out; the saved video holds them.'
 
-function takeDigest(session: GodotSession): Digest {
+/** How a call's result reports the log. */
+export interface DigestOptions {
+  /** Whether a result without new errors and warnings says so while a game runs. Default: true. */
+  readonly clean?: boolean
+  /** The step of a `godot_play` call that logged an entry, by its sequence number. */
+  readonly stepOf?: (seq: number) => number | undefined
+  /** Whether the result already reports an entry in words of its own, such as the error of code that failed. */
+  readonly omit?: (entry: GodotLogEntry) => boolean
+}
+
+/**
+ * The closing report of a call: the errors and warnings the Session's run logged after the Session's digest cursor,
+ * which moves past every entry the run logged so far before the report reads any file.
+ */
+async function takeDigest(session: GodotSession, options: DigestOptions): Promise<Digest> {
   const run = session.run
   if (run === undefined) return {}
-  const fresh = run.logs.filter(entry => entry.seq > session.digestCursor && isErrorEntry(entry))
+  const fresh = run.logs.filter(entry => entry.seq > session.digestCursor && isReportedEntry(entry) && options.omit?.(entry) !== true)
   session.digestCursor = Math.max(session.digestCursor, run.logs.lastSeq)
-  if (fresh.length === 0) return {}
-  return {
-    newErrors: fresh.slice(0, DIGEST_ENTRIES).map(toolLogEntry),
-    ...fresh.length > DIGEST_ENTRIES ? { moreNewErrors: fresh.length - DIGEST_ENTRIES } : {},
-  }
+  if (fresh.length === 0) return options.clean !== false && !run.terminal ? { clean: true } : {}
+  const report = await reportEntries(fresh, DIGEST_ENTRIES, {
+    projectDir: run.project.dir, spawnedAt: run.spawnedAt, stepOf: options.stepOf,
+  })
+  return { newErrors: report.entries, ...report.more > 0 ? { moreNewErrors: report.more } : {} }
 }
 
 function requireAgent(exec: ToolRunContext): Agent {
@@ -169,16 +211,44 @@ export function imageFileProperties(wording: GodotToolWording): {
 }
 
 /**
+ * The screenshot that coordinates in screenshot pixels refer to: the Session's latest screenshot of the running game,
+ * or of an earlier run whose window had the same size, as after a restart.
+ * @param session - the Session, with its latest screenshot.
+ * @param run - the running game.
+ * @param subject - what the coordinates belong to, as the refusal starts, such as `Mouse coordinates are`.
+ * @param positioned - whether the coordinates name a position; relative motion alone needs none.
+ * @returns the frame, or undefined when the coordinates are window pixels: when the Session has no screenshot at all,
+ *   and for relative motion alone when the latest screenshot shows a window of another size.
+ * @throws {Error} when the coordinates name a position and the latest screenshot shows a window of another size.
+ */
+function screenshotFrame(session: GodotSession, run: GodotRun, subject: string, positioned: boolean): ScreenshotFrame | undefined {
+  const frame = session.screenshot
+  if (frame === undefined || frame.runId === run.id) return frame
+  const view = run.view()
+  if (frame.windowWidth === view.width && frame.windowHeight === view.height) return frame
+  if (!positioned) return undefined
+  const window = view.width === undefined || view.height === undefined
+    ? 'this game has not reported its window size yet'
+    : `this game's window is ${view.width}x${view.height}`
+  throw new Error(`${subject} screenshot pixels, but your latest screenshot shows a ${frame.windowWidth}x${frame.windowHeight} window and `
+    + `${window}; call godot_screenshot first, or pass coordinate_space "window".`)
+}
+
+/**
  * Input events as the game window takes them: pointer events in screenshot pixels, unless `coordinateSpace` is
- * `window`, map to the window through the running game's latest screenshot.
+ * `window`, map to the window through the Session's latest screenshot (see {@link screenshotFrame}), and a mouse
+ * motion without a position takes place at the window's center.
  * @param session - the Session, with its latest screenshot.
  * @param run - the running game.
  * @param events - the events, if any.
  * @param coordinateSpace - the tool's `coordinate_space` argument.
  * @returns the events in window pixels.
- * @throws {Error} when pointer events are in screenshot pixels and the game has no screenshot yet.
+ * @throws {Error} when an event names a position in screenshot pixels and the latest screenshot shows a window of another
+ *   size.
  */
-export function windowEvents(session: GodotSession, run: GodotRun, events: GodotInputEvent[], coordinateSpace: unknown): GodotInputEvent[]
+export function windowEvents(
+  session: GodotSession, run: GodotRun, events: readonly ToolInputEvent[], coordinateSpace: unknown,
+): GodotInputEvent[]
 
 /**
  * Input events in the game window's pixels, or none when the call sends none.
@@ -189,18 +259,19 @@ export function windowEvents(session: GodotSession, run: GodotRun, events: Godot
  * @returns the events in window pixels, or undefined.
  */
 export function windowEvents(
-  session: GodotSession, run: GodotRun, events: GodotInputEvent[] | undefined, coordinateSpace: unknown,
+  session: GodotSession, run: GodotRun, events: readonly ToolInputEvent[] | undefined, coordinateSpace: unknown,
 ): GodotInputEvent[] | undefined
 
 export function windowEvents(
-  session: GodotSession, run: GodotRun, events: GodotInputEvent[] | undefined, coordinateSpace: unknown,
+  session: GodotSession, run: GodotRun, events: readonly ToolInputEvent[] | undefined, coordinateSpace: unknown,
 ): GodotInputEvent[] | undefined {
-  if (events === undefined || coordinateSpace === 'window' || !hasPointerEvents(events)) return events
-  const frame = session.screenshot
-  if (frame === undefined || frame.runId !== run.id) {
-    throw new Error('Mouse coordinates are screenshot pixels, but this game has no screenshot yet; call godot_screenshot first, or pass coordinate_space "window".')
-  }
-  return screenshotToWindow(events, frame)
+  if (events === undefined) return undefined
+  const frame = coordinateSpace === 'window' || !hasPointerEvents(events)
+    ? undefined
+    : screenshotFrame(session, run, 'Mouse coordinates are', hasPointerPositions(events))
+  const view = run.view()
+  const placed = frame === undefined ? events : screenshotToWindow(events, frame)
+  return placeRelativeMotion(placed, { width: view.width ?? 0, height: view.height ?? 0 })
 }
 
 /**
@@ -221,17 +292,60 @@ export function requireRunning(session: GodotSession): GodotRun {
 }
 
 /**
- * Run a tool body against the calling Session and add its new-error report. A failure's message carries the
- * report too.
+ * Wait for the startup logs of a game that a call started: until `STARTUP_LOG_WINDOW_MS` passed or the game ended.
+ * @param run - the started run.
+ * @param signal - the call's cancellation.
+ * @throws the signal's reason once the call was cancelled.
+ */
+export async function awaitStartupLogs(run: GodotRun, signal: AbortSignal): Promise<void> {
+  let timer: NodeJS.Timeout | undefined
+  await Promise.race([run.whenEnded(), new Promise<void>((resolve) => { timer = setTimeout(resolve, STARTUP_LOG_WINDOW_MS) })])
+  clearTimeout(timer)
+  signal.throwIfAborted()
+}
+
+/**
+ * The errors and warnings that a run logged so far, as the result of a start lists them: equal entries counted once,
+ * at most `STARTUP_ENTRIES`, with their source lines. The Session's digest cursor moves past every entry the run
+ * logged, so the closing report does not repeat them.
+ * @param run - the started run.
+ * @param session - the calling Session's Godot state.
+ * @returns the listed entries and how many more groups there are.
+ */
+export async function startupIssues(run: GodotRun, session: GodotSession): Promise<EntryReport> {
+  const entries = run.logs.filter(isReportedEntry)
+  session.digestCursor = Math.max(session.digestCursor, run.logs.lastSeq)
+  return await reportEntries(entries, STARTUP_ENTRIES, { projectDir: run.project.dir, spawnedAt: run.spawnedAt })
+}
+
+/**
+ * The failure of a game that ended during its start: its phase, its message, and the errors and warnings it logged,
+ * which the closing report then does not repeat.
+ * @param run - the started run, read afresh, since the game can end at any time.
+ * @param session - the calling Session's Godot state.
+ * @returns the error, or undefined while the game has not ended.
+ */
+export async function endedFailure(run: GodotRun, session: GodotSession): Promise<Error | undefined> {
+  if (!run.terminal) return undefined
+  const view = run.view()
+  const listed = (await startupIssues(run, session)).entries.map(formatLogEntry).join('\n')
+  return new Error(`The game did not keep running (${view.phase}).${view.message === undefined ? '' : `\n${view.message}`}${listed === '' ? '' : `\nErrors and warnings:\n${listed}`}`)
+}
+
+/**
+ * Run a tool body against the calling Session and close its value with the report of the new errors and warnings. A
+ * failure's message carries the report too, when it lists entries.
  * @param host - plugin operations the tools call.
  * @param exec - the tool call.
  * @param body - the work of the call, given the calling Agent and its Session's Godot state.
+ * @param options - how the report treats a clean log, steps, and entries the result reports itself.
  * @returns the body's value with the report.
  */
 export async function invoke<T extends object>(
   host: GodotToolHost,
   exec: ToolRunContext,
   body: (agent: Agent, session: GodotSession) => T | Promise<T>,
+  options: DigestOptions = {},
 ): Promise<T & Digest> {
   const agent = requireAgent(exec)
   const session = host.sessions.session(agent)
@@ -239,11 +353,11 @@ export async function invoke<T extends object>(
   try {
     value = await body(agent, session)
   } catch (error) {
-    const report = formatDigest(takeDigest(session))
+    const report = formatDigest(await takeDigest(session, { ...options, clean: false }))
     if (report === '') throw error
     throw new Error(`${(error as Error).message}\n\n${report}`, { cause: error })
   }
-  return { ...value, ...takeDigest(session) }
+  return { ...value, ...await takeDigest(session, options) }
 }
 
 /** The schema of one input event of `godot_input` and the tools that send input. */
@@ -263,7 +377,7 @@ export const EVENT_SCHEMA = {
     button: { type: 'string', enum: ['left', 'right', 'middle', 'wheel_up', 'wheel_down', 'wheel_left', 'wheel_right'] },
     x: { type: 'number', description: 'mouse_button, mouse_motion: horizontal position.' },
     y: { type: 'number', description: 'mouse_button, mouse_motion: vertical position.' },
-    dx: { type: 'number', description: 'mouse_motion: relative motion.' },
+    dx: { type: 'number', description: 'mouse_motion: relative motion; enough alone for a captured mouse.' },
     dy: { type: 'number' },
     double: { type: 'boolean', description: 'mouse_button: double click.' },
     factor: { type: 'number' },
@@ -283,11 +397,12 @@ export const EVENT_SCHEMA = {
  * The window region a `godot_screenshot` call names, in window pixels.
  * @param region - the rectangle as the call gives it.
  * @param space - the rectangle's unit.
- * @param session - the calling Session's state, whose latest screenshot screenshot pixels refer to.
+ * @param session - the calling Session's state, whose latest screenshot screenshot pixels refer to, as
+ *   {@link windowEvents} reads it; without any screenshot the rectangle is in window pixels.
  * @param run - the running game.
  * @param maxWidth - the call's largest image width, which a small region grows toward at most.
  * @returns the region with the width a small region grows toward.
- * @throws when the rectangle is empty, or in screenshot pixels while this game has no screenshot.
+ * @throws when the rectangle is empty, or in screenshot pixels while the latest screenshot shows a window of another size.
  */
 export function windowRegion(
   region: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
@@ -298,11 +413,8 @@ export function windowRegion(
 ): ScreenshotRegion {
   if (region.width < 1 || region.height < 1) throw new Error('region width and height must be at least 1.')
   const minWidth = Math.min(REGION_MIN_WIDTH, maxWidth)
-  if (space === 'window') return { x: region.x, y: region.y, width: region.width, height: region.height, minWidth }
-  const frame = session.screenshot
-  if (frame === undefined || frame.runId !== run.id) {
-    throw new Error('region is in screenshot pixels, but this game has no screenshot yet; call godot_screenshot first, or pass coordinate_space "window".')
-  }
+  const frame = space === 'window' ? undefined : screenshotFrame(session, run, 'region is in', true)
+  if (frame === undefined) return { x: region.x, y: region.y, width: region.width, height: region.height, minWidth }
   const scaleX = (frame.regionWidth ?? frame.windowWidth) / frame.width
   const scaleY = (frame.regionHeight ?? frame.windowHeight) / frame.height
   return {

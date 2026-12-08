@@ -1,11 +1,13 @@
 /**
  * Audio for the agent: the `audio_search` and `audio_review` tools list a game project's sound effects, dialogue, and
  * music and measure them as WASD Engine's Audio tab plays them, for every Session and, through WASD Engine's MCP
- * server, for other agents on the computer. `audio_review` asks the WASD Engine windows that may read the calling
- * Session to decode and measure the sound through the forwarded `game-audio/measure` request, which the Audio tab's
- * browser half answers with the measurements and a picture of the waveform and spectrogram; `show` emits
- * `game-audio/reveal`, which opens the sound in that Session's Audio tab. The `./audio` export holds the browser-safe
- * formats, header probe, measurements, and picture that the Audio tab and the SuperCollider tools share.
+ * server, for other agents on the computer. `audio_review` with `path` asks the WASD Engine windows that may read the
+ * calling Session to decode and measure the sound through the forwarded `game-audio/measure` request, which the Audio
+ * tab's browser half answers with the measurements and a picture of the waveform and spectrogram; `show` emits
+ * `game-audio/reveal`, which opens the sound in that Session's Audio tab. With `paths` it measures many sounds in one
+ * table: `.wav` files on the Host, other formats through the same request. The `./audio` export holds the browser-safe
+ * formats, header probe, decoders, measurements, and pictures that the Audio tab, the SuperCollider tools, and the
+ * ElevenLabs tools share.
  *
  * Function plugin: named exports `name`, `inject`, `Config`, and `apply`.
  * @module @deepseek-ai/dsh-game-audio
@@ -44,10 +46,15 @@ export interface Config {
    * which the windows measure one at a time, does not count.
    */
   measureTimeoutMs: number
-  /** Longest window one `audio_review` call measures, in seconds. */
+  /** Longest stretch of each sound that one `audio_review` call measures, in seconds. */
   maxReviewSeconds: number
-  /** Largest file a window reads to measure it, in bytes. */
+  /**
+   * Largest file that a window, or the Host for a table's `.wav` file, reads to measure it, in bytes; the Host also
+   * decodes at most this many bytes of one file's samples.
+   */
   maxPreviewBytes: number
+  /** Most sounds one `audio_review` call with `paths` measures in its table, and most paths it names. */
+  maxReviewSounds: number
   /** Folders one project walk lists, the project folder included. */
   maxFolders: number
   /** Sounds one project walk collects. */
@@ -59,6 +66,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   measureTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(60_000),
   maxReviewSeconds: z.natural().min(1).default(300),
   maxPreviewBytes: z.natural().min(1).default(256 * 1024 * 1024),
+  maxReviewSounds: z.natural().min(1).default(64),
   maxFolders: z.natural().min(1).default(2000),
   maxSounds: z.natural().min(1).default(5000),
 })
@@ -164,16 +172,10 @@ function isSubagentTrees(service: unknown): service is SubagentTrees {
 function sessionPictures(ctx: Context): AudioToolSurface {
   return {
     seesImages: exec => modelSeesImages(ctx, exec),
-    async keep(_exec, picture, imageName) {
+    async keep(_exec, png, imageName) {
       const attachments = ctx.get('attachments')
       if (attachments === undefined) return []
-      const dot = imageName.lastIndexOf('.')
-      const stored = await attachments.saveImages([{
-        data: Buffer.from(picture.data, 'base64'),
-        mediaType: picture.mediaType,
-        name: `${dot > 0 ? imageName.slice(0, dot) : imageName}-waveform.png`,
-      }])
-      return [...stored]
+      return [...await attachments.saveImages([{ data: png, mediaType: 'image/png', name: imageName }])]
     },
   }
 }
@@ -200,6 +202,7 @@ export function apply(ctx: Context, config: Config): void {
     scanLimits: { maxFolders: config.maxFolders, maxSounds: config.maxSounds },
     maxReviewSeconds: config.maxReviewSeconds,
     maxPreviewBytes: config.maxPreviewBytes,
+    maxReviewSounds: config.maxReviewSounds,
     async project(exec) {
       if (exec.agent === undefined) throw new HarnessError('The audio tools need a Session: they read its project folder.', AUDIO_ERROR.window)
       return await ctx.workingDirectory.ensure(exec.agent, exec.signal)

@@ -107,6 +107,8 @@ const Result = z.looseObject({
   id: z.number().int().nonnegative(),
   ok: z.boolean(),
   error: z.string().optional(),
+  // The path under which the game compiled code that stopped at an error, whose errors the error message lists.
+  script: z.string().optional(),
 })
 
 const HarnessJson = z.discriminatedUnion('type', [Hello, Status, Logs, Busy, Result])

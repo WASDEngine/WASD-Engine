@@ -26,7 +26,7 @@ WasdUi.display_font = load("res://fonts/title.ttf")  # a typeface of the game's 
 
 ## HUD
 
-Every part stands in a place: `"top_left"`, `"top"`, `"top_right"`, `"left"`, `"center"`, `"right"`, `"bottom_left"`, `"bottom"`, `"bottom_right"`. Parts in one place stack, and the places keep clear of one another and of a phone's notch, in 2D and 3D games alike. A scene builds its HUD in `_ready()`: it is freed when the scene changes or reloads, or by `WasdUi.clear_hud()`.
+Every part stands in a place: `"top_left"`, `"top"`, `"top_right"`, `"left"`, `"center"`, `"right"`, `"bottom_left"`, `"bottom"`, `"bottom_right"`. Parts in one place stack, and the places keep clear of one another and of a phone's notch. A scene builds its HUD in `_ready()`: it is freed when the scene changes or reloads, or by `WasdUi.clear_hud()`.
 
 ```gdscript
 var health := WasdUi.bar("HP", Color(0.86, 0.2, 0.22))  # top left
@@ -110,12 +110,12 @@ Name a control's part and the look does the rest:
 
 ## Check it
 
-While the game runs, WasdUi logs an error that begins `WasdUi check:` for text or a button that the screen's edge cuts off, and for two that lie over one another. Each is a layout mistake to fix. `WasdUi.audit()`, as a `godot_eval` expression while a screen shows, returns that list and what is only likely: small buttons, tiny text, text that sticks out of its panel or has nothing behind it, a HUD that moves with the camera, a paused menu without focus. Run it on the HUD in play and on every menu, then `godot_screenshot` each: one accent button a screen, and HUD text readable over the brightest and the darkest part of the level. Press `ui_down` and `ui_accept` with `godot_input`: the focus moves and buttons answer.
+While the game runs, WasdUi logs an error that begins `WasdUi check:` for text or a button that the screen's edge cuts off, and for two that lie over one another. `WasdUi.audit()` returns that list and what is only likely: small buttons, tiny text, text that sticks out of its panel or has nothing behind it, a HUD that moves with the camera, a paused menu without focus. Check the HUD in play and every menu in one `godot_play` call, with a code step that returns `WasdUi.audit()` and a shot on each: one accent button a screen, and HUD text readable over the brightest and the darkest part of the level; there, `ui_down` and `ui_accept` events move the focus and press buttons.
 
 ## Pitfalls
 
 - A Label set at pixel positions is what overlaps and gets cut off, and a HUD under a Node2D moves with the camera. Use the parts, `WasdUi.place()`, or containers.
-- A look is built as the game runs: set `look` once, and expect Godot's gray in the editor.
+- A look is built as the game runs: set `look` once.
 - A Theme of the game's own comes before the look; change a single thing with `add_theme_color_override()` and its kin.
 - The HUD draws on layer 100, above the game's own CanvasLayers; a full-screen menu belongs in `WasdUi.open()`.
 - `controller-icons` gives `prompt()` and `hints()` pictures of gamepad buttons, `maaacks-menus-template` adds key rebinding and credits in this look, and `wasd-loading` takes the accent: `WasdLoader.accent = WasdUi.color("accent")`.

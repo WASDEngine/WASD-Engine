@@ -10,9 +10,12 @@
  * cleanly when they quit by themselves while their reads of frames from the GPU are in flight, or after turning VSync off
  * on the Compatibility renderer; values and printed lines too large for a message, which the game bounds and survives;
  * engine method timing only on request and only where the runtime does it safely, also in a game whose scripts run on
- * worker threads; a hidden game with `--fixed-fps`, which the harness holds to the hidden frame rate; and a game whose
- * frames block its main loop for seconds, which the harness reports busy, so calls wait for such a frame up to the busy
- * limit and the run warns of it.
+ * worker threads; a hidden game with `--fixed-fps`, which the harness holds to the hidden frame rate; a menu that one
+ * `godot_play` call tests, with code, clicks on buttons by their text, a sheet of shots, and its warning by step, and
+ * that later calls keep running or restart after a file changed; a dialog that the game window shows, whose OK button a
+ * click finds by its text and by its node path, unlike a button in a SubViewport, opened and hidden by code that calls a
+ * native method without a return value on a node that `get_node` returns; and a game whose frames block its main loop for
+ * seconds, which the harness reports busy, so calls wait for such a frame up to the busy limit and the run warns of it.
  *
  * Set WASD_LIBGODOT_DIR to a folder holding `godot_runner` and the LibGodot library under the name that
  * `wasdengine/libgodot/build.sh` installs: `libgodot.<macos|linuxbsd|windows>.editor.<arm64|x86_64>.<dylib|so|dll>`.
@@ -25,7 +28,7 @@ import { inflateSync } from 'node:zlib'
 import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { GodotFollowItem, GodotRunView } from '../src/types.ts'
-import { callTool, compose, text, type Composition } from './composition.ts'
+import { answer, callTool, compose, text, type Composition } from './composition.ts'
 
 const GODOT_PLATFORMS: Partial<Record<NodeJS.Platform, { readonly name: string; readonly suffix: string }>> = {
   darwin: { name: 'macos', suffix: 'dylib' },
@@ -225,6 +228,37 @@ const STALL_PROJECT = {
   'main.tscn': '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node2D"]\nscript = ExtResource("1")\n',
 }
 
+// A menu whose Play button prints, warns, and hides itself, for a play test that clicks it by its text.
+const MENU_PROJECT = {
+  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="MenuTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7")\n',
+  'menu.gd': [
+    'extends Control', 'func _ready():', '\t$Play.pressed.connect(_on_play_pressed)', 'func _on_play_pressed():', '\tprint("started")',
+    '\tpush_warning("menu warning")', '\t$Play.hide()', '',
+  ].join('\n'),
+  'main.tscn': [
+    '[gd_scene format=3]', '', '[ext_resource type="Script" path="res://menu.gd" id="1"]', '',
+    '[node name="Main" type="Control"]', 'layout_mode = 3', 'anchors_preset = 15', 'anchor_right = 1.0', 'anchor_bottom = 1.0', 'script = ExtResource("1")', '',
+    '[node name="Play" type="Button" parent="."]', 'offset_left = 270.0', 'offset_top = 150.0', 'offset_right = 370.0', 'offset_bottom = 190.0', 'text = "Play"', '',
+    '[node name="Quit" type="Button" parent="."]', 'offset_left = 270.0', 'offset_top = 200.0', 'offset_right = 370.0', 'offset_bottom = 240.0', 'text = "Quit"', '',
+  ].join('\n'),
+}
+
+// A menu whose Start button stays behind a dialog that Godot embeds in the game window; the dialog prints when its OK
+// button confirms it.
+const DIALOG_PROJECT = {
+  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="DialogTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7")\n',
+  'dialog.gd': ['extends Control', 'func _ready():', '\t$Dialog.confirmed.connect(_on_confirmed)', 'func _on_confirmed():', '\tprint("confirmed")', ''].join('\n'),
+  'main.tscn': [
+    '[gd_scene format=3]', '', '[ext_resource type="Script" path="res://dialog.gd" id="1"]', '',
+    '[node name="Main" type="Control"]', 'layout_mode = 3', 'anchors_preset = 15', 'anchor_right = 1.0', 'anchor_bottom = 1.0', 'script = ExtResource("1")', '',
+    '[node name="Start" type="Button" parent="."]', 'offset_left = 20.0', 'offset_top = 20.0', 'offset_right = 120.0', 'offset_bottom = 60.0', 'text = "Start"', '',
+    '[node name="Frame" type="SubViewportContainer" parent="."]', 'offset_left = 200.0', 'offset_top = 20.0', 'offset_right = 300.0', 'offset_bottom = 80.0', '',
+    '[node name="View" type="SubViewport" parent="Frame"]', 'size = Vector2i(100, 60)', '',
+    '[node name="Inside" type="Button" parent="Frame/View"]', 'offset_right = 80.0', 'offset_bottom = 40.0', 'text = "Inside"', '',
+    '[node name="Dialog" type="AcceptDialog" parent="."]', 'title = "Game over"', 'dialog_text = "You won."', '',
+  ].join('\n'),
+}
+
 async function snapshot(c: Composition): Promise<Extract<GodotFollowItem, { type: 'snapshot' }>> {
   const following = new AbortController()
   try {
@@ -239,10 +273,10 @@ async function snapshot(c: Composition): Promise<Extract<GodotFollowItem, { type
 
 /** Whether the runtime's profiler times engine methods on the main thread alone, as WASD Engine's do from patch 0004 on. */
 async function engineCallsSafe(c: Composition): Promise<boolean> {
-  const answer = await callTool(c, 'godot_eval', {
+  const result = await callTool(c, 'godot_eval', {
     code: 'return Engine.has_singleton("WASDEngineRuntime") and Engine.get_singleton("WASDEngineRuntime").has_method("is_native_call_profiling_thread_safe")',
   })
-  return text(answer) === 'bool: true'
+  return answer(result) === 'bool: true'
 }
 
 /** The file format of a frame record's image. */
@@ -336,7 +370,7 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     if (route === undefined) throw new Error('expected the frames route')
     return route
   }
-  const counted = async (): Promise<number> => Number(text(await callTool(c, 'godot_eval', { expression: 'scene.get_node("Counter").frames' })).replace('int: ', ''))
+  const counted = async (): Promise<number> => Number(answer(await callTool(c, 'godot_eval', { expression: 'scene.get_node("Counter").frames' })).replace('int: ', ''))
   const addProject = async (name: string, files: Record<string, string>): Promise<void> => {
     const dir = join(c.dir.root, 'work', name)
     await mkdir(dir, { recursive: true })
@@ -385,7 +419,11 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     expect((await stat(cache)).mtimeMs).toBe(imported)
     await writeFile(join(dir, 'enemy.gd'), ['class_name Enemy', 'extends Player', '', 'func _ready() -> void:', '\tprint(Artt.tint())', ''].join('\n'))
     const broken = await callTool(c, 'godot_check', { project: 'named-classes' })
-    expect(text(broken)).toBe(`Checked 3 scripts in ${dir}; 1 have problems:\n[script_error] res://enemy.gd:5: Parse Error: Identifier "Artt" not declared in the current scope.`)
+    expect(text(broken)).toBe([
+      `Checked 3 scripts in ${dir}; 1 has errors of its own:`,
+      '[script_error] res://enemy.gd:5: Parse Error: Identifier "Artt" not declared in the current scope.',
+      '    5: \tprint(Artt.tint())',
+    ].join('\n'))
     expect(await readFile(cache, 'utf8')).toContain('"class": &"Enemy"')
   }, 240_000)
 
@@ -401,11 +439,11 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     // The same for the add-on whose plugin.cfg sits one folder deeper.
     expect(text(await callTool(c, 'godot_check', { project: 'with-addon', paths: ['res://addons/vendor/nested/code_edit.gd'] }))).toBe(`Checked 1 scripts in ${dir}: no errors.`)
     const whole = await callTool(c, 'godot_check', { project: 'with-addon' })
-    expect(text(whole)).toBe(`Checked 5 scripts in ${dir}; 1 have problems:\n[error] res://addons/views/lost_view.gd: Attempt to open script 'res://addons/views/lost.gd' resulted in error 'File not found'.`)
+    expect(text(whole)).toBe(`Checked 5 scripts in ${dir}; 1 has errors of its own:\n[error] res://addons/views/lost_view.gd: Attempt to open script 'res://addons/views/lost.gd' resulted in error 'File not found'.`)
     // An error in the view script shows once, though the plugin's load and the view script's own load both meet it.
     await writeFile(join(dir, 'addons', 'views', 'code_edit.gd'), ADDON_PROJECT['addons/views/code_edit.gd'].replace('print(ViewsPlugin)', 'print(ViewsPlugin.missing_member)'))
     expect(text(await callTool(c, 'godot_check', { project: 'with-addon', paths: ['res://addons/views/code_edit.gd'] }))).toBe(
-      `Checked 1 scripts in ${dir}; 1 have problems:\n[script_error] res://addons/views/code_edit.gd:6: Parse Error: Cannot find member "missing_member" in base "ViewsPlugin".`,
+      `Checked 1 scripts in ${dir}; 1 has errors of its own:\n[script_error] res://addons/views/code_edit.gd:6: Parse Error: Cannot find member "missing_member" in base "ViewsPlugin".`,
     )
     // A broken plugin shows once, against the plugin script: after the view script whose check loaded it, in its own
     // check, and in a check of the whole project.
@@ -414,7 +452,7 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     const plugin = '[script_error] res://addons/views/views_plugin.gd:8: Parse Error: Function "undefined_call()" not found in base self.'
     const once = (output: string): number => output.split('\n').filter(line => line === plugin).length
     const viewOnly = text(await callTool(c, 'godot_check', { project: 'with-addon', paths: ['res://addons/views/code_edit.gd'] }))
-    expect(viewOnly, viewOnly).toMatch(/^Checked 2 scripts in .*; 1 have problems:\n/u)
+    expect(viewOnly, viewOnly).toMatch(/^Checked 2 scripts in .*; 1 has errors of its own:\n/u)
     expect(once(viewOnly), viewOnly).toBe(1)
     const pluginOnly = text(await callTool(c, 'godot_check', { project: 'with-addon', paths: ['res://addons/views/views_plugin.gd'] }))
     expect(once(pluginOnly), pluginOnly).toBe(1)
@@ -445,7 +483,7 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     const tree = await callTool(c, 'godot_scene_tree', { depth: 2 })
     expect(text(tree)).toContain('Player (ColorRect) res://player.gd position (300, 200)')
     const position = await callTool(c, 'godot_eval', { expression: 'scene.get_node("Player").position.x' })
-    expect(text(position)).toBe('float: 300')
+    expect(answer(position)).toBe('float: 300')
   }, 60_000)
 
   it('bounds values that eval returns and lines that the game prints, and keeps running', async () => {
@@ -501,7 +539,7 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     expect(value.sceneTree.nodes).toBeGreaterThanOrEqual(8)
     expect(value.drawn.drawCalls.max).toBeGreaterThan(0)
     expect(text(measured)).toMatch(/^Measured 1\.\d\d s of real time: \d+ frames at [\d.]+ FPS; the forward_plus renderer on /u)
-    expect(text(measured)).not.toContain('New errors since your last Godot call')
+    expect(text(measured)).not.toContain('New errors and warnings since your last Godot call')
     // A cancelled call ends the game's sample, so the next one can start at once.
     const controller = new AbortController()
     const abandoned = callTool(c, 'godot_performance', { seconds: 10 }, controller.signal)
@@ -591,9 +629,9 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     const moved = await callTool(c, 'godot_input', { events: [{ kind: 'action', action: 'ui_right', pressed: true, hold: 0.3 }, { wait: 0.5 }] })
     expect(moved.isError, text(moved)).toBe(false)
     const position = await callTool(c, 'godot_eval', { expression: 'scene.get_node("Player").position.x' })
-    expect(Number(text(position).replace('float: ', ''))).toBeGreaterThan(330)
+    expect(Number(answer(position).replace('float: ', ''))).toBeGreaterThan(330)
     const pressed = await callTool(c, 'godot_input', { events: [{ kind: 'key', key: 'E', pressed: true }, { kind: 'key', key: 'E', pressed: false }, { wait: 0.2 }] })
-    expect(text(pressed)).toContain('New errors since your last Godot call:')
+    expect(text(pressed)).toContain('New errors and warnings since your last Godot call:')
     expect(text(pressed)).toContain("res://player.gd:11 (_unhandled_input): Invalid call. Nonexistent function 'explode' in base 'Nil'.")
     const logs = await callTool(c, 'godot_logs', { since: 0 })
     expect(text(logs)).toContain('player ready at (300.0, 200.0)')
@@ -618,7 +656,7 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     await c.godot.control(c.owner.agent.id, { action: 'resume' }, new AbortController().signal)
     expect(text(await step)).toMatch(/^Ran \d+ frames\b.*\. The game is running/u)
     await new Promise(resolve => setTimeout(resolve, 1000))
-    expect(text(await callTool(c, 'godot_eval', { expression: 'tree.paused' }))).toBe('bool: false')
+    expect(answer(await callTool(c, 'godot_eval', { expression: 'tree.paused' }))).toBe('bool: false')
   }, 60_000)
 
   it('streams frames to the Game tab, lossless PNG ones that match the screenshot once preparing a PNG frame keeps up', async () => {
@@ -770,6 +808,88 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')
   }, 240_000)
 
+  it('tests a menu in one call: code that prints, a click on a button by its text, shots on one sheet, and the warning by its step', async () => {
+    await addProject('menu', MENU_PROJECT)
+    const played = await callTool(c, 'godot_play', {
+      project: 'menu',
+      steps: [
+        { code: 'print("hello from code")\nreturn str(scene.name)', shot: 'menu' },
+        { click: 'Play', wait: 0.2, shot: 'after play' },
+        { click: 'Play' },
+      ],
+    })
+    const paragraphs = text(played).split('\n\n')
+    expect(paragraphs).toHaveLength(3)
+    const [steps = '', image = '', report = ''] = paragraphs
+    const lines = steps.split('\n')
+    expect(lines[0]).toMatch(/^Started the game\. MenuTest, scene res:\/\/main\.tscn, window \d+x\d+\.$/u)
+    expect(lines.slice(1)).toEqual([
+      '1. code: String: "Main". Shot 1 "menu".',
+      '   Printed: hello from code',
+      expect.stringMatching(/^2\. click "Play": Button \/root\/Main\/Play at \(\d+, \d+\)\. Waited 0\.\d\d s\. Shot 2 "after play"\.$/u),
+      '   Printed: started',
+      // The Play button hid itself.
+      '3. click "Play": No visible control has this text. Visible buttons: "Quit".',
+    ])
+    expect(image).toMatch(/^The image shows shots 1 and 2 as numbered tiles, /u)
+    // Godot logs push_warning in its own code, called from the menu's script.
+    expect(report.split('\n')).toEqual([
+      'New errors and warnings since your last Godot call:',
+      expect.stringMatching(/^step 2 \[warning\] core\/variant\/variant_utility\.cpp:\d+ \(push_warning\): menu warning$/u),
+      '    called from res://menu.gd:6 (_on_play_pressed)',
+    ])
+    expect(played.content.at(-1)).toMatchObject({ type: 'image', attachment: { mediaType: 'image/jpeg' } })
+    // The game keeps running while no project file changed, and restarts once one did.
+    const kept = await callTool(c, 'godot_play', { steps: [{ code: 'return 1' }] })
+    expect(text(kept)).toBe(['The game kept running: no project file changed since it started.', '1. code: int: 1.', '', 'No new errors or warnings.'].join('\n'))
+    await writeFile(join(c.dir.root, 'work', 'menu', 'menu.gd'), MENU_PROJECT['menu.gd'])
+    const restarted = await callTool(c, 'godot_play', { steps: [{ click: 'Play' }] })
+    const [restartLine, clickLine] = text(restarted).split('\n')
+    expect(restartLine).toMatch(/^Restarted the game: menu\.gd changed since it started\. MenuTest, scene res:\/\/main\.tscn, /u)
+    expect(clickLine).toMatch(/^1\. click "Play": Button /u)
+    expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')
+  }, 240_000)
+
+  it('clicks the OK button of a dialog that the game window shows, and runs code that calls a native method without a return value', async () => {
+    await addProject('dialog', DIALOG_PROJECT)
+    // popup_centered() and hide() are native methods without a return value, which GDScript resolves while the code runs.
+    const popup = 'scene.get_node("Dialog").popup_centered()'
+    const played = await callTool(c, 'godot_play', {
+      project: 'dialog',
+      steps: [{ code: popup }, { click: 'OK', wait: 0.1 }, { code: 'return scene.get_node("Dialog").visible' }],
+    })
+    const lines = text(played).split('\n')
+    expect(lines[0]).toMatch(/^Started the game\. DialogTest, scene res:\/\/main\.tscn, window \d+x\d+\.$/u)
+    expect(lines.slice(1)).toEqual([
+      '1. code: returned nothing.',
+      expect.stringMatching(/^2\. click "OK": Button \/root\/Main\/Dialog\/\S+ at \(\d+, \d+\)\. Waited 0\.\d\d s\.$/u),
+      '   Printed: confirmed',
+      '3. code: bool: false.',
+      '',
+      'No new errors or warnings.',
+    ])
+    // The node path of a button inside the dialog finds it while the dialog shows, and says that it is hidden otherwise.
+    const path = JSON.parse(answer(await callTool(c, 'godot_eval', { code: 'return str(scene.get_node("Dialog").get_ok_button().get_path())' })).replace(/^String: /u, '')) as string
+    expect(text(await callTool(c, 'godot_play', { steps: [{ click: path }] })).split('\n')[1])
+      .toBe(`1. click ${JSON.stringify(path)}: This control is hidden. Visible buttons: "Start".`)
+    const again = text(await callTool(c, 'godot_play', { steps: [{ code: popup }, { click: path, wait: 0.1 }] })).split('\n')
+    expect(again.slice(1, 4)).toEqual([
+      '1. code: returned nothing.',
+      expect.stringContaining(`2. click ${JSON.stringify(path)}: Button ${path} at (`),
+      '   Printed: confirmed',
+    ])
+    // A button in a SubViewport is not one of the game window's own: its text finds nothing, and its path says why.
+    expect(text(await callTool(c, 'godot_play', { steps: [{ click: 'Inside' }] })).split('\n')[1])
+      .toBe('1. click "Inside": No visible control has this text. Visible buttons: "Start".')
+    const inside = '/root/Main/Frame/View/Inside'
+    expect(text(await callTool(c, 'godot_play', { steps: [{ click: inside }] })).split('\n')[1]).toBe(`1. click "${inside}": This control is not drawn `
+      + 'in the game window itself; click one in a SubViewport with events, and use code for one in a window of its own. Visible buttons: "Start".')
+    // godot_eval answers such a call as code that returned nothing, and the call took effect.
+    expect(text(await callTool(c, 'godot_eval', { code: 'scene.get_node("Start").hide()' }))).toBe('Nil: null\n\nNo new errors or warnings.')
+    expect(answer(await callTool(c, 'godot_eval', { code: 'scene.get_node("Start").visible' }))).toBe('bool: false')
+    expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')
+  }, 240_000)
+
   it('times the engine methods of a game whose scripts call them on worker threads as frames end, and the game keeps running', async () => {
     await addProject('threads', THREADS_PROJECT)
     const started = await callTool(c, 'godot_run', { project: 'threads', width: 320, height: 180 })
@@ -781,7 +901,7 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
       const profile = (measured.value as { scriptProfile?: { engineCalls: boolean } }).scriptProfile
       if ((measured.value as { context: { wasdRuntime: boolean } }).context.wasdRuntime) expect(profile?.engineCalls).toBe(safe)
     }
-    const frames = Number(text(await callTool(c, 'godot_eval', { expression: 'scene.frames' })).replace('int: ', ''))
+    const frames = Number(answer(await callTool(c, 'godot_eval', { expression: 'scene.frames' })).replace('int: ', ''))
     expect(frames).toBeGreaterThan(10)
     expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')
   }, 240_000)
@@ -969,7 +1089,7 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     const stuck = await callTool(c, 'godot_wait', { seconds: 1 })
     expect(text(stuck)).toMatch(/^Error: The game has spent 7(\.\d)? s in frame \d+ without finishing it, so it answers nothing/u)
     await new Promise(resolve => setTimeout(resolve, STALL_MS))
-    expect(text(await callTool(c, 'godot_eval', { expression: 'get_tree().paused' }))).toBe('bool: false')
+    expect(answer(await callTool(c, 'godot_eval', { expression: 'get_tree().paused' }))).toBe('bool: false')
     const logs = text(await callTool(c, 'godot_logs', { levels: ['warning'] }))
     expect(logs).toMatch(/Frame \d+ of the game took [5-9](\.\d)? s, so the game showed no new picture and took no input meanwhile; /u)
     expect(logs).toMatch(/Frame \d+ of the game took 1\d(\.\d)? s, so the game showed no new picture/u)

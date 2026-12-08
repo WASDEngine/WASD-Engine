@@ -196,6 +196,7 @@ describe('mountGame registration', () => {
     expect(f.entry('sidebar.right.pane.tab.title', TAB_ID)).toMatchObject({ component: GameTabTitle, locale: NS })
     expect(f.ctx.slots.entries('tool.call.toolview').map(item => [item.options.key, item.component, item.locale])).toEqual([
       ['godot_screenshot', GodotToolCard, NS],
+      ['godot_play', GodotToolCard, NS],
       ['godot_input', GodotToolCard, NS],
       ['godot_wait', GodotToolCard, NS],
     ])

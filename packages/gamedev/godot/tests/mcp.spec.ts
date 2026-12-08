@@ -9,6 +9,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import GameMcpServer, { type GameMcpView } from '@deepseek-ai/dsh-game-mcp'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import sharp from 'sharp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Config } from '../src/index.ts'
 import { agentScreenshotWidth, MCP_INSTRUCTIONS, MCP_WORDING } from '../src/mcp.ts'
@@ -104,8 +105,8 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     const { tools } = await client.listTools()
     const godot = tools.filter(tool => tool.name.startsWith('godot_'))
     expect(godot.map(tool => tool.name)).toEqual([
-      'godot_run', 'godot_stop', 'godot_screenshot', 'godot_input', 'godot_wait', 'godot_view', 'godot_record', 'godot_control', 'godot_eval',
-      'godot_scene_tree', 'godot_performance', 'godot_audio', 'godot_logs', 'godot_check', 'godot_script',
+      'godot_run', 'godot_stop', 'godot_play', 'godot_screenshot', 'godot_input', 'godot_wait', 'godot_view', 'godot_record', 'godot_control',
+      'godot_eval', 'godot_scene_tree', 'godot_performance', 'godot_audio', 'godot_logs', 'godot_check', 'godot_script',
     ])
     for (const tool of godot) {
       expect(tool.inputSchema.properties?.project).toMatchObject({ type: 'string' })
@@ -113,22 +114,28 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
       expect(JSON.stringify(tool.inputSchema.properties?.session)).toContain('Name of a Session of your own')
     }
     expect(godot.find(tool => tool.name === 'godot_input')?.inputSchema.required).toEqual(['events'])
+    expect(godot.find(tool => tool.name === 'godot_play')?.inputSchema.required).toEqual(['steps'])
     expect(godot.find(tool => tool.name === 'godot_script')?.inputSchema.required).toEqual(['script'])
     expect(godot.find(tool => tool.name === 'godot_script')?.description).toContain('a res:// path or an absolute path inside the project')
     expect(godot.find(tool => tool.name === 'godot_run')?.description?.startsWith(MCP_WORDING.run)).toBe(true)
-    // The run alone takes the name of the agent's model, which the game's page credits.
-    expect(godot.filter(tool => tool.inputSchema.properties?.model !== undefined).map(tool => tool.name)).toEqual(['godot_run'])
+    // The tools that start the game take the name of the agent's model, which the game's page credits.
+    expect(godot.filter(tool => tool.inputSchema.properties?.model !== undefined).map(tool => tool.name)).toEqual(['godot_run', 'godot_play'])
+    expect(godot.find(tool => tool.name === 'godot_play')?.inputSchema.properties?.model).toEqual(godot.find(tool => tool.name === 'godot_run')?.inputSchema.properties?.model)
     expect(godot.find(tool => tool.name === 'godot_run')?.inputSchema.properties?.model).toEqual({
       type: 'string',
       description: 'The full name of the AI model you are, as its maker writes it, with its family and whole version, such as Claude Opus 5.5 '
         + 'for the model id claude-opus-5-5, not Opus 5.5 or Opus 5; never the application you run in, such as Claude Code or Cursor. '
         + 'The released game\'s page credits it for your work on the project; pass it when you first run a game.',
     })
-    expect(MCP_INSTRUCTIONS).toContain('When you first run a game, pass model, the full name of the AI model you are, such as Claude Opus 5.5, so the game\'s page credits it.')
+    expect(MCP_INSTRUCTIONS).toContain('godot_run starts the game and reports import and startup errors. Pass model, the full name of the AI model you are, such as Claude Opus 5.5, so the game\'s page credits it.')
+    // The guide sends agents to the one call that tests, and keeps the single actions for what it cannot do.
+    expect(MCP_INSTRUCTIONS).toContain('\n3. godot_play tests in one call: it restarts the game when a project file changed, runs your steps in order')
+    expect(MCP_INSTRUCTIONS).toContain('"No new errors or warnings." at its end means the log is clean: do not call godot_logs to check.')
     // Connected agents build games that WASD Engine releases to browsers, so they hear what browsers lack while they build; the
     // add-ons and the export tool it names come with a condition, since the user can switch each of them off.
     expect(MCP_INSTRUCTIONS.split('\n').at(-1)).toBe('Released games play in browsers, where Godot draws with its Compatibility renderer (WebGL 2) whatever renderer the project uses, without a RenderingDevice: compute shaders, FogVolumes, volumetric fog, SDFGI, SSR, TAA, and FSR do nothing there. '
-      + 'Start new games on it, with renderer/rendering_method="gl_compatibility" under [rendering] in project.godot, so they look the same everywhere. '
+      + 'Start new games on it, with renderer/rendering_method="gl_compatibility" and limits/opengl/max_renderable_lights=128 under [rendering] in project.godot, '
+      + 'so they look the same everywhere and views with up to 128 lights do not go black. '
       + 'Give desktop-only work a path for browsers, such as SoftBody3D sheets on Jolt in place of compute-shader cloth, and stand in for the effects browsers lack '
       + 'with the game_addons add-ons that draw there, when its catalog lists them: wasd-look for a sky, sun, and fog that show the same in both renderers, '
       + 'wasd-light for fog banks, light shafts, and lamp halos, wasd-decals for marks in place of Decal nodes, and mirror3d for flat reflections; MSAA smooths edges, '
@@ -149,7 +156,7 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
       expect(JSON.stringify(properties?.path)).toContain('an absolute path')
       expect(JSON.stringify(properties?.save)).toContain('in the project\'s .wasdengine/screenshots folder')
     }
-    expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'godot' } }))).toContain('- Godot (godot_*, ready, 15 tools)')
+    expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'godot' } }))).toContain('- Godot (godot_*, ready, 16 tools)')
   }, TIMEOUT)
 
   it('gives each session name a Session and a game of its own, so the runs of agents that share a connection stay apart', async () => {
@@ -212,6 +219,33 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     // The agent keeps its Session.
     await client.callTool({ name: 'godot_run', arguments: {} })
     expect(created).toHaveLength(1)
+    await client.callTool({ name: 'godot_stop', arguments: {} })
+  }, TIMEOUT)
+
+  it('tests the game with godot_play, shows it in the window, and returns the sheet of its shots as one JPEG image', async () => {
+    const png = await sharp({ create: { width: 64, height: 36, channels: 3, background: { r: 40, g: 120, b: 200 } } }).png().toBuffer()
+    const { client, project, created, ctx } = await connected({ png: png.toString('latin1') })
+    const revealed: SessionId[] = []
+    ctx.on('game-mcp/reveal', (sessionId) => { revealed.push(sessionId) })
+    const models: Array<string | undefined> = []
+    ctx.on('game-mcp/tool-result', (result) => { if (result.tool === 'godot_play') models.push(result.model) })
+    const played = await client.callTool({ name: 'godot_play', arguments: { project, model: 'Claude Fable 5.2', steps: [{ shot: 'one' }, { shot: 'two' }] } })
+    expect(played.isError, text(played)).toBeFalsy()
+    expect(text(played).split('\n').slice(0, 5)).toEqual([
+      'Started the game. Fake game, scene res://main.tscn, window 640x360.',
+      '1. Shot 1 "one".',
+      '2. Shot 2 "two".',
+      '',
+      'The image shows shots 1 and 2 as numbered tiles, 1 per row, top to bottom; each tile is 640x360 px of the 640x360 px window.',
+    ])
+    expect(images(played).map(image => image.mimeType)).toEqual(['image/jpeg'])
+    expect(await sharp(Buffer.from(images(played)[0]?.data as string, 'base64')).metadata()).toMatchObject({ format: 'jpeg', width: 640, height: 720 })
+    expect(revealed).toEqual(created)
+    expect(models).toEqual(['Claude Fable 5.2'])
+    // One shot is the screenshot itself.
+    const single = await client.callTool({ name: 'godot_play', arguments: { steps: [{ shot: 'one' }] } })
+    expect(images(single)).toEqual([{ data: png.toString('base64'), mimeType: 'image/png' }])
+    expect(composition?.saved).toEqual([])
     await client.callTool({ name: 'godot_stop', arguments: {} })
   }, TIMEOUT)
 

@@ -4,14 +4,13 @@
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { parseWindowSize } from './input.ts'
 import { GODOT_ENGINE_OPTIONS } from './launch.ts'
-import { isErrorEntry } from './logs.ts'
 import { screenshotAfter } from './screenshot-capture.ts'
 import {
-  BOOLEAN, DIGEST_SCHEMA, ENTRY_SCHEMA, INTEGER, invoke, NUMBER, SCREENSHOT_SCHEMA, STARTUP_ENTRIES, STARTUP_LOG_WINDOW_MS, STRING,
-  WEB_RUN_DESCRIPTION,
+  awaitStartupLogs, BOOLEAN, DIGEST_SCHEMA, endedFailure, INTEGER, invoke, NUMBER, REPORTED_ENTRY_SCHEMA, SCREENSHOT_SCHEMA, startupIssues,
+  STRING, WEB_RUN_DESCRIPTION,
 } from './tool-parts.ts'
 import {
-  describeOutcome, describeStartWait, formatDigest, formatLogEntry, screenshotBlocks, textResult, toolLogEntry, type StartWait,
+  describeOutcome, describeStartWait, formatDigest, formatStartupIssues, screenshotBlocks, textResult, type StartWait,
 } from './tool-text.ts'
 import type { GodotToolHost, GodotToolSurface } from './tools.ts'
 
@@ -28,7 +27,7 @@ export function runTools(host: GodotToolHost, surface: GodotToolSurface): ToolDe
       name: 'godot_run',
       description: wording.run
         + 'Reports the window size, the renderer, and the errors and warnings logged while importing and starting. Pass screenshot to '
-        + 'see the game in the same call, after wait seconds of game time when it needs them to settle; then play with godot_input.',
+        + 'see the game in the same call, after wait seconds of game time when it needs them to settle; then test with godot_play.',
       parameters: {
         project: { type: 'string', description: 'Folder containing project.godot, relative to the working directory. Default: the nearest project.godot.' },
         scene: { type: 'string', description: 'res:// path of a scene to run instead of the main scene.' },
@@ -71,7 +70,7 @@ export function runTools(host: GodotToolHost, surface: GodotToolSurface): ToolDe
             scale: { type: 'integer', description: 'The whole factor by which the window grew from the project\'s small window size.' },
             args: { type: 'array', items: { type: 'string' } },
             engineArgs: { type: 'array', items: { type: 'string' } },
-            issues: { type: 'array', items: ENTRY_SCHEMA, required: true },
+            issues: { type: 'array', items: REPORTED_ENTRY_SCHEMA, required: true },
             moreIssues: INTEGER,
             waited: {
               type: 'object',
@@ -99,9 +98,7 @@ export function runTools(host: GodotToolHost, surface: GodotToolSurface): ToolDe
             ...value.args === undefined ? [] : [`game arguments ${JSON.stringify(value.args)}`],
           ].join(', ')
           const name = value.projectName === undefined ? value.projectDir : `${value.projectName} (${value.projectDir})`
-          const issues = value.issues.length === 0
-            ? 'No errors or warnings were logged while importing and starting.'
-            : `Errors and warnings logged while importing and starting:\n${value.issues.map(formatLogEntry).join('\n')}${value.moreIssues > 0 ? `\n… and ${value.moreIssues} more; read them with godot_logs.` : ''}`
+          const issues = formatStartupIssues(value.issues, value.moreIssues)
           return [
             ...textResult(`The game is ${value.phase}: ${name}; ${facts}.`, issues, describeStartWait(value.waited), describeOutcome(value, 'the start'), formatDigest(value)),
             ...value.screenshot === undefined ? [] : screenshotBlocks(value.screenshot),
@@ -123,22 +120,9 @@ export function runTools(host: GodotToolHost, surface: GodotToolSurface): ToolDe
             ...args.args === undefined ? {} : { args: args.args },
             ...args.engine_args === undefined ? {} : { engineArgs: args.engine_args },
           }, exec.signal)
-          let timer: NodeJS.Timeout | undefined
-          await Promise.race([run.whenEnded(), new Promise<void>((resolve) => { timer = setTimeout(resolve, STARTUP_LOG_WINDOW_MS) })])
-          clearTimeout(timer)
-          exec.signal.throwIfAborted()
+          await awaitStartupLogs(run, exec.signal)
           const view = run.view()
-          // The failure of a run that has ended, read afresh each time, since the game can end during the wait. It lists
-          // the run's problems, so the report of new errors does not repeat them.
-          const ended = (): Error | undefined => {
-            if (!run.terminal) return undefined
-            const now = run.view()
-            const listed = run.logs.filter(entry => isErrorEntry(entry) || entry.level === 'warning').map(toolLogEntry)
-              .slice(0, STARTUP_ENTRIES).map(formatLogEntry).join('\n')
-            session.digestCursor = Math.max(session.digestCursor, run.logs.lastSeq)
-            return new Error(`The game did not keep running (${now.phase}).${now.message === undefined ? '' : `\n${now.message}`}${listed === '' ? '' : `\nErrors and warnings:\n${listed}`}`)
-          }
-          const failure = ended()
+          const failure = await endedFailure(run, session)
           if (failure !== undefined) throw failure
           let waited: StartWait | undefined
           if (args.wait !== undefined) {
@@ -150,14 +134,13 @@ export function runTools(host: GodotToolHost, surface: GodotToolSurface): ToolDe
                 waited = { frames: reply.frames, seconds: reply.seconds, timedOut: reply.timedOut, paused: false }
               } catch (error) {
                 exec.signal.throwIfAborted()
-                throw ended() ?? error
+                throw (await endedFailure(run, session)) ?? error
               }
             }
           }
           const shot = target === undefined ? {} : await screenshotAfter(target, session, run, exec.signal)
           // The issues include what the game logged during the wait and the screenshot, such as a long first frame.
-          const issues = run.logs.filter(entry => isErrorEntry(entry) || entry.level === 'warning').map(toolLogEntry)
-          session.digestCursor = Math.max(session.digestCursor, run.logs.lastSeq)
+          const issues = await startupIssues(run, session)
           // A started run that has not ended connected once, so the game reported its window, renderer, and version.
           return {
             runId: view.runId,
@@ -175,12 +158,13 @@ export function runTools(host: GodotToolHost, surface: GodotToolSurface): ToolDe
             ...view.launch.scale === undefined ? {} : { scale: view.launch.scale },
             ...view.launch.args === undefined ? {} : { args: [...view.launch.args] },
             ...view.launch.engineArgs === undefined ? {} : { engineArgs: [...view.launch.engineArgs] },
-            issues: issues.slice(0, STARTUP_ENTRIES),
-            moreIssues: Math.max(0, issues.length - STARTUP_ENTRIES),
+            issues: issues.entries,
+            moreIssues: issues.more,
             ...waited === undefined ? {} : { waited },
             ...shot,
           }
-        })
+        // The start lists the run's errors and warnings itself, so a clean report would only repeat it.
+        }, { clean: false })
       },
     }),
     defineTool({
@@ -192,11 +176,16 @@ export function runTools(host: GodotToolHost, surface: GodotToolSurface): ToolDe
         render: (_args, value) => textResult(value.stopped ? 'Stopped the game.' : 'No game was running.', formatDigest(value)),
       },
       async execute(_args, exec) {
+        // What the engine prints as it shuts down, such as objects still allocated at exit, follows from the stop itself;
+        // godot_logs keeps it.
+        let stopping: number | undefined
         return invoke(host, exec, async (_agent, session) => {
-          const running = session.run !== undefined && !session.run.terminal
+          const run = session.run
+          const running = run !== undefined && !run.terminal
+          if (running) stopping = run.logs.lastSeq
           await host.sessions.stop(session)
           return { stopped: running }
-        })
+        }, { clean: false, omit: entry => stopping !== undefined && entry.seq > stopping && entry.source === 'process' })
       },
     }),
   ]

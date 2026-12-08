@@ -47,7 +47,7 @@ if not hit.is_empty():
 - `count()`, `clear()`.
 - Marks lie on what they mark: they show on `wasd-weather`'s snow and wet ground and on `wasd-materials`' soft marks, such as road lines, and a puff of smoke or a fire before a mark is drawn over it. Blob shadows likewise.
 
-For a mark the list lacks, such as a paw, a tire track, or a rune, make a texture with `image_generate` (a sheet of four to nine marks on a transparent background reads less repetitive than one); keep it small, 256 to 512 pixels.
+For a mark the list lacks, such as a paw, a tire track, or a rune, make a texture with `image_generate` with `transparent: true` and `width` and `height` of 256 to 512 pixels (a sheet of four to nine marks reads less repetitive than one).
 
 ## Footprints: WasdFootprints3D
 

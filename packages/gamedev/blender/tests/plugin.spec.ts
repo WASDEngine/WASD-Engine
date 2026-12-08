@@ -1,6 +1,7 @@
 /**
  * Host plugin: configuration validation, MCP server registration, removal on disposal, and the
- * registered command line, which serves the Blender tools from this source checkout.
+ * registered command line, which serves the Blender tools and the server instructions alone, without the
+ * `wasd_model` reference that connected agents read after them, from this source checkout.
  */
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
@@ -11,6 +12,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio'
 import { expect, it, onTestFinished } from 'vitest'
 import { parseServerOptions } from '../src/environment.ts'
 import * as Blender from '../src/index.ts'
+import { BLENDER_INSTRUCTIONS } from '../src/instructions.ts'
 
 interface FakeManager {
   readonly registered: Map<string, McpServerRegistration>
@@ -52,7 +54,7 @@ it('registers the wasd_blender stdio server with its options and removes it when
       startupTimeoutMs: 30_000, requestTimeoutMs: 120_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536,
       maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 600_000,
       workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
-      executePreviewEdge: 512, executePreviewMaxEdge: 768,
+      executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
     })
     await fiber.dispose()
     expect(manager.registered.size).toBe(0)
@@ -63,7 +65,7 @@ it('registers the wasd_blender stdio server with its options and removes it when
   }
 })
 
-it('serves the Blender tools from the registered command line without starting Blender', async () => {
+it('serves the Blender tools with the server instructions alone from the registered command line without starting Blender', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const manager = fakeManager()
@@ -78,9 +80,12 @@ it('serves the Blender tools from the registered command line without starting B
   onTestFinished(() => client.close())
   await client.connect(transport).catch((error: unknown) => { throw new Error(`the Blender server did not start: ${stderr}`, { cause: error }) })
   expect(client.getServerVersion()).toMatchObject({ name: 'wasd_blender' })
+  // The system prompt text of WASD Engine's own Sessions: the wasd_model reference is for connected agents only.
+  expect(client.getInstructions()).toBe(BLENDER_INSTRUCTIONS)
   expect((await client.listTools()).tools.map(tool => tool.name)).toEqual([
-    'scene_info', 'object_info', 'execute_python', 'new_scene', 'open_blend', 'save_blend', 'import_file', 'export_gltf',
-    'export_file', 'render_preview', 'render', 'python_api', 'run_script', 'edit_video', 'checkpoint', 'undo', 'close_session',
+    'build_models', 'scene_info', 'object_info', 'execute_python', 'new_scene', 'open_blend', 'save_blend', 'import_file',
+    'export_gltf', 'export_file', 'render_preview', 'render', 'python_api', 'run_script', 'edit_video', 'checkpoint', 'undo',
+    'close_session',
   ])
 }, 60_000)
 
@@ -92,19 +97,33 @@ it('refuses relative paths before registering', () => {
   }
 })
 
-it('validates versions, backends, budgets, and preview sizes', () => {
+it('refuses a model time limit longer than one tool call may take before registering', () => {
+  const ctx = new Context()
+  const manager = fakeManager()
+  ctx.provide('mcpManager', manager)
+  const config = Blender.Config({ dataRoot: '/data/blender', toolCallTimeoutMs: 300_000, requestTimeoutMs: 120_000 })
+  expect(() => { Blender.apply(ctx, config) }).toThrow('Blender plugin: modelTimeoutMs (300000) must be at most toolCallTimeoutMs less 30000 '
+    + '(270000), the time that one build_models call may take')
+  expect(manager.registered.size).toBe(0)
+})
+
+it('validates versions, backends, budgets, preview sizes, and the options of build_models', () => {
   expect(Blender.Config({ dataRoot: '/d' })).toEqual({
     dataRoot: '/d', backend: 'auto', bpyVersion: '5.2.3', pythonVersion: '3.13', uvPath: '', blenderPath: '', startupTimeoutMs: 30_000,
     toolCallTimeoutMs: 900_000, requestTimeoutMs: 600_000, graceMs: 3000, maxLogBytes: 65_536, maxWorkers: 4,
     workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 600_000,
     workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
-    executePreviewEdge: 512, executePreviewMaxEdge: 768,
+    executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
   })
   expect(Blender.Config({ dataRoot: '/d', executePreviewEdge: 64, executePreviewMaxEdge: AGENT_IMAGE_MAX_EDGE }))
     .toMatchObject({ executePreviewEdge: 64, executePreviewMaxEdge: AGENT_IMAGE_MAX_EDGE })
+  expect(Blender.Config({ dataRoot: '/d', modelTimeoutMs: 10_000, modelPictureEdge: AGENT_IMAGE_MAX_EDGE / 2, sheetMaxPixels: 64_000 }))
+    .toMatchObject({ modelTimeoutMs: 10_000, modelPictureEdge: 784, sheetMaxPixels: 64_000 })
   for (const invalid of [{}, { dataRoot: '/d', backend: 'gpu' }, { dataRoot: '/d', bpyVersion: '5.2' }, { dataRoot: '/d', pythonVersion: '2.7' },
     { dataRoot: '/d', requestTimeoutMs: 0 }, { dataRoot: '/d', toolCallTimeoutMs: 2_147_483_648 }, { dataRoot: '/d', startupTimeoutMs: 0 }, { dataRoot: '/d', maxLogBytes: 0 },
-    { dataRoot: '/d', executePreviewEdge: 63 }, { dataRoot: '/d', executePreviewMaxEdge: AGENT_IMAGE_MAX_EDGE + 1 }]) {
+    { dataRoot: '/d', executePreviewEdge: 63 }, { dataRoot: '/d', executePreviewMaxEdge: AGENT_IMAGE_MAX_EDGE + 1 },
+    { dataRoot: '/d', modelTimeoutMs: 9999 }, { dataRoot: '/d', modelPictureEdge: 785 }, { dataRoot: '/d', sheetMaxPixels: 63_999 },
+    { dataRoot: '/d', sheetMaxPixels: AGENT_IMAGE_MAX_EDGE ** 2 + 1 }]) {
     expect(() => Blender.Config(invalid as never)).toThrow()
   }
 })

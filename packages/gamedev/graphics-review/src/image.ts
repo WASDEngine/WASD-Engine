@@ -9,6 +9,8 @@ import { readFile, stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 import type sharp from 'sharp'
 import { createLazyRequire } from '@deepseek-ai/dsh-lazy-require'
+import { HarnessError } from '@deepseek-ai/dsh-llm'
+import { GRAPHICS_REVIEW_ERROR } from './errors.ts'
 
 const requireSharp = createLazyRequire<typeof sharp>('sharp', import.meta.url)
 
@@ -51,9 +53,17 @@ export interface ReviewImage {
   readonly sentHeight: number
 }
 
-/** A file the review cannot read; the message says what to pass instead. */
-export class UnreadableImage extends Error {
+/** A file the review cannot read, with the code `GRAPHICS_REVIEW_IMAGE`; the message says what to pass instead. */
+export class UnreadableImage extends HarnessError {
   override name = 'UnreadableImage'
+
+  /**
+   * @param message - what is wrong with the file and what to pass instead.
+   * @param options - the failure that made the file unreadable.
+   */
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, GRAPHICS_REVIEW_ERROR.image, options)
+  }
 }
 
 /**

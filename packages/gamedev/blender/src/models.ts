@@ -1,0 +1,660 @@
+/**
+ * `build_models` of the Blender server: build a batch of 3D models from Python scripts that make each model with the
+ * `wasd_model` library, and finish every model the same way. The tool checks the paths, writes one spec JSON per model
+ * under `models/` in `dataRoot`, and runs `py/wasd_build_model.py` once per model in a single call of the server's
+ * script runs, so the runs of every agent's calls share the server's run slots. Each run starts from an empty scene,
+ * runs the model's script, and finishes the model with `wasd_model.finish`: it bakes the materials into one atlas,
+ * exports the .glb, saves the .blend with the measurements as JSON beside it, and puts `report.json` and the JPEG
+ * picture `picture.jpg` into the run's `files` folder, all of these files or none; a run whose script or finishing
+ * fails leaves only `error.json` there. With `sheet`, one more run renders one picture of the batch from the exported
+ * .glb files within what is left of the call's time; a sheet in a game project's `.wasdengine/sheets` folder first gives
+ * the folder the kit's `.gdignore` and `.gitignore`, which keep its pictures out of the game and out of git. Every run
+ * ends within the call's time, `toolCallTimeoutMs` less 30 s, counted from the start of the call. The result lists each
+ * model's measurements and shows the pictures; Blender's own output stays in the runs' `output.log` files.
+ * @module
+ */
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, extname, join, resolve } from 'node:path'
+import { z } from 'zod'
+import { AGENT_IMAGE_MAX_EDGE, defineAppTool, formatBytes, materializePayload } from '@deepseek-ai/dsh-app-mcp'
+import type { AppTool, AppToolDependencies, AppToolImage } from '@deepseek-ai/dsh-app-mcp'
+import { markSheetsFolder } from '@deepseek-ai/dsh-game-mcp/kit'
+import { MIN_MODEL_TIMEOUT_MS } from './environment.ts'
+import { absoluteFile } from './paths.ts'
+import type { BlenderScripts, ScriptRunReport } from './scripts.ts'
+import type { BlenderServerOptions } from './types.ts'
+
+/** The build driver in `py/`, which a packaged Desktop app keeps inside `app.asar`; runs use its copy under `dataRoot`. */
+export const BUILD_MODEL_SCRIPT = new URL('../py/wasd_build_model.py', import.meta.url)
+
+/** The `wasd_model` package in `py/`, a folder that `materializePayload` copies whole. */
+export const MODEL_LIBRARY = new URL('../py/wasd_model/', import.meta.url)
+
+/** Folder under `dataRoot` that holds each call's spec JSON files while its runs read them. */
+export const MODELS_FOLDER = 'models'
+
+/** Most models one call builds. */
+export const MAX_MODELS = 16
+
+/** Most arguments one model's script receives. */
+export const MAX_MODEL_ARGS = 16
+
+/** Most .glb files of earlier calls that one sheet shows besides the call's models. */
+export const MAX_SHEET_WITH = 24
+
+/** Most cells side by side on the sheet. */
+export const SHEET_COLUMNS = 4
+
+const ARG_MAX = 4096
+
+/** The sentence that says what a model's picture shows. */
+export const PICTURE_VIEWS = 'Each shows one model from the front left and from the back right above (top), from eye height in torchlight as the '
+  + 'player meets it (bottom left), and close up with its outline (bottom right).'
+
+/**
+ * Copy the `wasd_model` package out of the package, which a packaged Desktop app keeps inside `app.asar`, to
+ * `<dataRoot>/payload/<digest>/wasd_model`.
+ * @param dataRoot - the plugin's data directory.
+ * @returns the real path of the folder that holds the copy, which Python puts on `sys.path`.
+ */
+export async function materializeModelLibrary(dataRoot: string): Promise<string> {
+  return dirname(await materializePayload(MODEL_LIBRARY, dataRoot))
+}
+
+/**
+ * The server options that `build_models` reads: the time limit of a model whose call names none, the edge of each view
+ * of a model's picture, and the most pixels of a sheet.
+ */
+export type BuildModelsOptions = Pick<BlenderServerOptions, 'modelTimeoutMs' | 'modelPictureEdge' | 'sheetMaxPixels'>
+
+/**
+ * The arguments of `build_models`.
+ * @param maxTimeoutSeconds - the longest time limit a model may ask for: the call's whole budget.
+ * @param defaultTimeoutSeconds - the time limit of a model whose call names none.
+ * @returns the zod shape.
+ */
+function buildModelsInput(maxTimeoutSeconds: number, defaultTimeoutSeconds: number) {
+  const minTimeoutSeconds = MIN_MODEL_TIMEOUT_MS / 1000
+  return {
+    models: z.array(z.object({
+      script: absoluteFile('The model\'s Python script.', '.py'),
+      glb: absoluteFile('The .glb file to write; its name without .glb is the model\'s name.', '.glb'),
+      blend: absoluteFile('The .blend file to save; default: the script\'s path ending in .blend. The measurements go beside it as .json.', '.blend')
+        .optional(),
+      args: z.array(z.string().max(ARG_MAX)).max(MAX_MODEL_ARGS).optional().describe('Arguments the script reads from sys.argv after "--".'),
+    })).min(1).max(MAX_MODELS).describe('The models, one script each.'),
+    sheet: absoluteFile('A .png file for one picture of all the models, each in its own cell; a file there is replaced.', '.png').optional(),
+    sheet_with: z.array(absoluteFile('A .glb file.', '.glb')).max(MAX_SHEET_WITH).optional()
+      .describe('.glb files from earlier calls to show on the sheet too.'),
+    pictures: z.boolean().optional().describe('Return each model\'s picture (default true); false returns only the sheet.'),
+    timeout_seconds: z.int().min(minTimeoutSeconds).max(Math.max(minTimeoutSeconds, maxTimeoutSeconds)).optional()
+      .describe(`Seconds one model may take before it is stopped (default ${String(defaultTimeoutSeconds)}).`),
+  }
+}
+
+/** The arguments of `build_models`. */
+export type BuildModelsArgs = z.infer<z.ZodObject<ReturnType<typeof buildModelsInput>>>
+
+/** One model of a call, with every path filled in. */
+export interface PlannedModel {
+  /** The .glb file's name without its extension. */
+  readonly name: string
+  readonly script: string
+  readonly glb: string
+  readonly blend: string
+  /** The measurements' JSON file: the .blend file's path ending in .json, which differs whenever the .blend path does. */
+  readonly report: string
+  readonly args: readonly string[]
+}
+
+/** A path without its extension, as the paths of a model's files derive from each other. */
+function stem(path: string): string {
+  return path.slice(0, path.length - extname(path).length)
+}
+
+/**
+ * The models of a call with every path filled in, or why the call cannot run: two models that would write the same
+ * .glb or .blend file, however their paths spell it. Two models whose .blend paths differ also write different .json
+ * files.
+ * @param args - the tool's arguments.
+ * @returns the models in the order of `models`.
+ * @throws Error that names the path and the fix.
+ */
+export function planModels(args: Pick<BuildModelsArgs, 'models'>): PlannedModel[] {
+  const models = args.models.map((model): PlannedModel => {
+    const blend = model.blend ?? `${stem(model.script)}.blend`
+    return {
+      name: basename(stem(model.glb)), script: model.script, glb: model.glb, blend, report: `${stem(blend)}.json`, args: model.args ?? [],
+    }
+  })
+  for (const field of ['glb', 'blend'] as const) {
+    const seen = new Set<string>()
+    for (const model of models) {
+      // Letter case is compared too: a file system that ignores it would write both models into one file.
+      const key = resolve(model[field]).toLowerCase()
+      if (seen.has(key)) {
+        throw new Error(field === 'glb'
+          ? `Two models have the same .glb path ${model.glb}: give each model its own.`
+          : `Two models would save the same .blend file ${model.blend}: give each model its own blend path.`)
+      }
+      seen.add(key)
+    }
+  }
+  return models
+}
+
+/**
+ * The `sheet_with` files that the sheet shows after the call's models: each file once, in the order given, without the
+ * call's own .glb files, since a model of the call shows only when it is built and its earlier file must not stand in
+ * for it.
+ * @param models - the call's models.
+ * @param sheetWith - the `sheet_with` files.
+ * @returns the files of earlier calls.
+ */
+export function earlierFiles(models: readonly PlannedModel[], sheetWith: readonly string[]): string[] {
+  const seen = new Set(models.map(model => resolve(model.glb).toLowerCase()))
+  return sheetWith.filter((glb) => {
+    const key = resolve(glb).toLowerCase()
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+/**
+ * Check that the scripts and the `sheet_with` files of earlier calls exist.
+ * @param models - the call's models.
+ * @param sheetWith - the `.glb` files of earlier calls that the sheet shows.
+ * @throws Error that lists the missing files.
+ */
+async function checkFiles(models: readonly PlannedModel[], sheetWith: readonly string[]): Promise<void> {
+  const missing = async (paths: readonly string[]): Promise<string[]> => {
+    const found = await Promise.all(paths.map(async (path) => {
+      try {
+        return (await stat(path)).isFile()
+      } catch {
+        // A path that cannot be read names no file: the message lists it.
+        return false
+      }
+    }))
+    return [...new Set(paths.filter((_path, index) => found[index] !== true))]
+  }
+  const scripts = await missing(models.map(model => model.script))
+  if (scripts.length > 0) throw new Error(`These scripts do not exist: ${scripts.join(', ')}.`)
+  const earlier = await missing(sheetWith)
+  if (earlier.length > 0) throw new Error(`These sheet_with files do not exist: ${earlier.join(', ')}.`)
+}
+
+/** What `py/wasd_build_model.py` reads for one model. */
+export interface ModelSpec {
+  readonly mode: 'model'
+  readonly name: string
+  readonly script: string
+  readonly args: readonly string[]
+  readonly glb: string
+  readonly blend: string
+  readonly report: string
+  readonly picture: { readonly edge: number }
+}
+
+/** What `py/wasd_build_model.py` reads for a sheet. */
+export interface SheetSpec {
+  readonly mode: 'sheet'
+  /** The models in reading order; a model without `size` is measured from its .glb file. */
+  readonly models: readonly { readonly name: string; readonly glb: string; readonly size?: readonly number[] }[]
+  readonly png: string
+  readonly max_edge: number
+  readonly max_pixels: number
+  readonly columns: number
+}
+
+/**
+ * The spec of one model's run.
+ * @param model - the model with its paths.
+ * @param pictureEdge - the edge in pixels of each view of the model's picture.
+ * @returns the spec.
+ */
+export function modelSpec(model: PlannedModel, pictureEdge: number): ModelSpec {
+  return {
+    mode: 'model', name: model.name, script: model.script, args: model.args, glb: model.glb, blend: model.blend,
+    report: model.report, picture: { edge: pictureEdge },
+  }
+}
+
+const Point = z.tuple([z.number(), z.number(), z.number()])
+
+const ModelReport = z.object({
+  name: z.string(),
+  seconds: z.number(),
+  blender: z.string(),
+  size: Point,
+  lowest: z.number(),
+  triangles: z.int(),
+  glb_bytes: z.int(),
+  textures: z.array(z.object({
+    name: z.string(), size: z.int(), maps: z.array(z.string()), pixels_per_meter: z.number().optional(), strength: z.number().optional(),
+  })),
+  materials: z.array(z.object({ name: z.string(), kind: z.string() })),
+  colors: z.array(z.object({ material: z.string(), kind: z.string(), asked: z.array(z.string()), baked: z.string() })),
+  parts: z.array(z.object({ name: z.string(), parent: z.string().nullable(), pivot: Point, triangles: z.int() })),
+  empties: z.array(z.object({ name: z.string(), parent: z.string().nullable(), position: Point })),
+  collisions: z.array(z.object({ name: z.string(), size: Point, position: Point })),
+  tile: z.tuple([z.number(), z.number()]).nullable(),
+  animations: z.array(z.string()),
+  notes: z.array(z.string()),
+})
+
+/** The measurements of one finished model, as `report.json` and the JSON file beside its .blend file hold them. */
+export type ModelReport = z.infer<typeof ModelReport>
+
+const ModelError = z.object({
+  type: z.string(),
+  message: z.string(),
+  file: z.string().nullable(),
+  line: z.int().nullable(),
+  code: z.string().nullable(),
+})
+
+/** Why a model's script or its finishing failed, as `error.json` holds it. */
+export type ModelError = z.infer<typeof ModelError>
+
+const SheetReport = z.object({ png: z.string(), width: z.int(), height: z.int(), columns: z.int(), models: z.array(z.string()) })
+
+/**
+ * A run stopped at its time limit, after `seconds`: the limit of each model, or with `limit` `call`, what was left of
+ * the call's time when the run started.
+ */
+export interface RunTimeout {
+  readonly status: 'timed-out'
+  readonly seconds: number
+  readonly limit: 'model' | 'call'
+  readonly lastLine?: string | undefined
+}
+
+/** How one model's run ended. */
+export type ModelOutcome = { readonly name: string } & (
+  | { readonly status: 'built'; readonly report: ModelReport }
+  | { readonly status: 'failed'; readonly error: ModelError }
+  | RunTimeout
+  /** The run ended without `report.json` or `error.json`: Blender crashed or was stopped; `end` says how, after "Blender". */
+  | { readonly status: 'stopped'; readonly end: string; readonly lastLine?: string | undefined }
+  | { readonly status: 'not-started'; readonly reason: string }
+)
+
+/** How the sheet came out: made at its path, or not made, with why. */
+export type SheetOutcome = { readonly made: true; readonly path: string } | { readonly made: false; readonly reason: string }
+
+/** What the result text says besides each model. */
+export interface BuildSummary {
+  /** Wall time of the call in milliseconds. */
+  readonly durationMs: number
+  /** Most models that the call's runs built at once. */
+  readonly parallel: number
+  /** The time that the call may take, in seconds. */
+  readonly callSeconds: number
+  /** The names of the models whose pictures the result shows, in order. */
+  readonly pictures: readonly string[]
+  /** The sheet, when the call asked for one. */
+  readonly sheet?: SheetOutcome | undefined
+}
+
+/**
+ * A coordinate as the result prints it: up to 3 decimals, without trailing zeros or a negative zero.
+ * @param value - meters.
+ * @returns the text.
+ */
+function coordinate(value: number): string {
+  const text = value.toFixed(3).replace(/\.?0+$/u, '')
+  return text === '-0' ? '0' : text
+}
+
+function position(values: readonly number[]): string {
+  return values.map(coordinate).join(' ')
+}
+
+function count(value: number): string {
+  return value.toLocaleString('en-US')
+}
+
+function owned(name: string, parent: string | null): string {
+  return parent === null ? name : `${name}<${parent}`
+}
+
+/**
+ * The lines of one built model.
+ * @param report - its measurements.
+ * @returns the lines, the first unindented.
+ */
+function builtLines(report: ModelReport): string[] {
+  const [width, height, depth] = report.size
+  const lines = [`${report.name}  ${width.toFixed(2)} x ${height.toFixed(2)} x ${depth.toFixed(2)} m (w x h x d)  `
+    + `${count(report.triangles)} triangles  .glb ${formatBytes(report.glb_bytes)}`]
+  if (report.textures.length > 0) {
+    lines.push(`  textures: ${report.textures.map(texture => `${texture.name} ${String(texture.size)} (${texture.maps.join(', ')}`
+      + (texture.strength === undefined ? ')' : ` x${coordinate(texture.strength)})`)
+      + (texture.pixels_per_meter === undefined ? '' : ` at ${String(Math.round(texture.pixels_per_meter))} px/m`)).join('; ')}`)
+  }
+  const kinds = new Map<string, string[]>()
+  for (const material of report.materials) kinds.set(material.kind, [...kinds.get(material.kind) ?? [], material.name])
+  if (report.materials.length > 1 || kinds.has('flat')) {
+    lines.push(`  materials: ${[...kinds].map(([kind, names]) => `${names.join(', ')} (${kind})`).join('; ')}`)
+  }
+  if (report.colors.length > 0) {
+    lines.push(`  baked colors: ${report.colors.map(color => `${color.kind} ${color.baked}`
+      + (color.asked.length === 0 ? '' : ` (asked ${color.asked.join(', ')})`)
+      + (color.material === report.name ? '' : ` in ${color.material}`)).join(' | ')}`)
+  }
+  const simplified = report.notes.some(note => note.startsWith('Simplified'))
+  if (report.parts.length > 0) {
+    lines.push(`  parts: ${report.parts.map(part => `${owned(part.name, part.parent)} ${position(part.pivot)}`
+      + (simplified ? ` (${count(part.triangles)} tris)` : '')).join(' | ')}`)
+  }
+  if (report.empties.length > 0) {
+    lines.push(`  empties: ${report.empties.map(empty => `${owned(empty.name, empty.parent)} ${position(empty.position)}`).join(' | ')}`)
+  }
+  if (report.collisions.length > 0) {
+    lines.push(`  collisions: ${report.collisions.map(box => `${box.name} ${box.size.map(coordinate).join(' x ')} at ${position(box.position)}`)
+      .join(' | ')}`)
+  }
+  if (report.tile !== null) {
+    const along = report.tile.flatMap((period, index) => period === 0 ? [] : [`${coordinate(period)} m along ${index === 0 ? 'x' : 'z'}`])
+    if (along.length > 0) lines.push(`  tile: repeats every ${along.join(' and ')}`)
+  }
+  if (report.animations.length > 0) lines.push(`  animations: ${report.animations.join(', ')}`)
+  if (report.notes.length > 0) lines.push(`  notes: ${report.notes.join(' ')}`)
+  return lines
+}
+
+/**
+ * The lines of one model.
+ * @param outcome - how its run ended.
+ * @param callSeconds - the time that the call may take.
+ * @returns the lines, the first unindented.
+ */
+function modelLines(outcome: ModelOutcome, callSeconds: number): string[] {
+  const last = (line: string | undefined): string => line === undefined ? '' : `; last line: ${line}`
+  switch (outcome.status) {
+    case 'built':
+      return builtLines(outcome.report)
+    case 'failed': {
+      const { error } = outcome
+      const where = error.file === null ? '' : ` at ${basename(error.file)}${error.line === null ? '' : ` line ${String(error.line)}`}`
+      return [
+        `${outcome.name}  FAILED${where}: ${error.type}: ${error.message}`,
+        ...error.code === null ? [] : [`    ${error.code}`],
+        '  No file was written for this model.',
+      ]
+    }
+    case 'timed-out':
+      return [outcome.limit === 'model'
+        ? `${outcome.name}  TIMED OUT after ${String(outcome.seconds)} s${last(outcome.lastLine)}`
+        : `${outcome.name}  STOPPED after ${String(outcome.seconds)} s, when the call's ${String(callSeconds)} seconds ran out${last(outcome.lastLine)}`]
+    case 'stopped':
+      return [`${outcome.name}  FAILED: Blender ${outcome.end} before the model was finished${last(outcome.lastLine)}`]
+    case 'not-started':
+      return [`${outcome.name}  NOT BUILT: ${outcome.reason}`]
+  }
+}
+
+/**
+ * The result text of a `build_models` call.
+ * @param outcomes - each model's outcome in the order of `models`.
+ * @param summary - the call's duration, its runs at once, its time limit, the pictures shown, and the sheet.
+ * @returns the text: a summary line, each model, where the files are, and what the pictures show.
+ */
+export function buildModelsText(outcomes: readonly ModelOutcome[], summary: BuildSummary): string {
+  const built = outcomes.flatMap(outcome => outcome.status === 'built' ? [outcome.report] : [])
+  const version = built[0] === undefined ? '' : ` (Blender ${built[0].blender})`
+  const lines = [
+    `Built ${String(built.length)} of ${String(outcomes.length)} ${outcomes.length === 1 ? 'model' : 'models'} in `
+    + `${String(Math.round(summary.durationMs / 1000))} s, ${String(summary.parallel)} at a time${version}. Sizes and positions are in meters in `
+    + 'Godot\'s axes (x right, y up, the model\'s front toward +z); a part\'s position is its pivot in the model.',
+    '',
+    ...outcomes.flatMap(outcome => modelLines(outcome, summary.callSeconds)),
+    '',
+  ]
+  const closing: string[] = []
+  if (built.length > 0) {
+    closing.push('Each .glb is at its glb path; its .blend is at its blend path, by default beside the script, with a .json of these '
+      + 'measurements beside it.')
+  }
+  if (outcomes.some(outcome => outcome.status === 'timed-out' && outcome.limit === 'call')) {
+    closing.push('Build the stopped models again in a call with fewer models.')
+  }
+  if (summary.pictures.length > 0) closing.push(`Pictures follow in this order: ${summary.pictures.join(', ')}. ${PICTURE_VIEWS}`)
+  const { sheet } = summary
+  if (sheet?.made === true) {
+    closing.push(`${summary.pictures.length > 0 ? 'The last picture' : 'The picture'} is the sheet, saved to ${sheet.path}: pass that file to `
+      + 'graphics_review once the whole batch looks right.')
+  } else if (sheet !== undefined) {
+    closing.push(`The sheet was not made: ${sheet.reason}`)
+  }
+  lines.push(closing.join(' '))
+  return lines.join('\n').trimEnd()
+}
+
+/** How a run that left neither a report nor an error ended, as a clause after `Blender`. */
+function exitClause(run: ScriptRunReport): string {
+  if (run.exitCode !== undefined) return `exited with code ${String(run.exitCode)}`
+  return `was stopped by ${run.signal ?? 'a signal'}`
+}
+
+/**
+ * Read a JSON file that a run wrote into its `files` folder.
+ * @param files - the run's `files` folder.
+ * @param name - the file's name.
+ * @returns the parsed value, or undefined when the run did not write the file.
+ */
+async function readRunJson(files: string, name: string): Promise<unknown> {
+  let text: string
+  try {
+    text = await readFile(join(files, name), 'utf8')
+  } catch {
+    // A run writes one of report.json and error.json; the other is absent.
+    return undefined
+  }
+  return JSON.parse(text)
+}
+
+/** How a driver run ended: with its report, its error, at a time limit, without either file, or not at all. */
+type RunEnd =
+  | { readonly status: 'done'; readonly report: unknown }
+  | { readonly status: 'failed'; readonly error: ModelError }
+  | RunTimeout
+  | { readonly status: 'stopped'; readonly end: string; readonly lastLine?: string | undefined }
+  | { readonly status: 'not-started'; readonly reason: string }
+
+/**
+ * How a driver run ended, from its report and the files it left. The driver's files appear only together: a model's
+ * `report.json` and picture with its other files, and a sheet's `report.json` and JPEG copy before its PNG moves into
+ * place; `error.json` only on failure. So either JSON file decides the end whatever the process did afterwards.
+ * @param run - the run's report.
+ * @param timeoutMs - the time limit of each run of its call.
+ * @returns the end, with the parsed `report.json` or `error.json`.
+ */
+async function runEnd(run: ScriptRunReport, timeoutMs: number): Promise<RunEnd> {
+  if (run.status === 'not-started') return { status: 'not-started', reason: run.reason ?? 'no reason was given' }
+  const files = join(run.folder, 'files')
+  const error = await readRunJson(files, 'error.json')
+  if (error !== undefined) return { status: 'failed', error: ModelError.parse(error) }
+  const report = await readRunJson(files, 'report.json')
+  if (report !== undefined) return { status: 'done', report }
+  if (run.status === 'timed-out') {
+    return { status: 'timed-out', seconds: Math.round(run.limitMs / 1000), limit: run.limitMs < timeoutMs ? 'call' : 'model', lastLine: run.lastLine }
+  }
+  return { status: 'stopped', end: exitClause(run), lastLine: run.lastLine }
+}
+
+/**
+ * How one model's run ended.
+ * @param name - the model's name.
+ * @param run - the run's report.
+ * @param timeoutMs - the time limit of each model.
+ * @returns the outcome, with the model's measurements when it was built.
+ */
+async function modelOutcome(name: string, run: ScriptRunReport, timeoutMs: number): Promise<ModelOutcome> {
+  const end = await runEnd(run, timeoutMs)
+  return end.status === 'done' ? { name, status: 'built', report: ModelReport.parse(end.report) } : { name, ...end }
+}
+
+/**
+ * Build `build_models`.
+ * @param dependencies - the data directory and the time limits.
+ * @param scripts - the server's script runs, which build the models.
+ * @param options - the time limit of a model whose call names none, the picture's edge, and the sheet's pixels.
+ * @returns the tool.
+ */
+export function buildModelsTool(
+  dependencies: AppToolDependencies, scripts: Pick<BlenderScripts, 'run'>, options: BuildModelsOptions,
+): AppTool<z.ZodRawShape> {
+  const maxTimeoutSeconds = Math.max(1, Math.floor(dependencies.maxTimeoutMs / 1000))
+  const defaultTimeoutSeconds = Math.round(options.modelTimeoutMs / 1000)
+  return defineAppTool({
+    name: 'build_models',
+    title: 'Build models',
+    description: 'Build 3D models from Python scripts and finish them, many at once. Each script runs in a new Blender process and only '
+      + 'makes the model with the wasd_model library: shapes, materials, parts, and empties (the Blender guide lists the functions). The '
+      + 'tool then finishes every model the same way: it bakes all materials into one texture atlas, keeps glowing materials with their '
+      + 'strength, exports the .glb, saves the .blend, measures the model, and renders one picture of it: two views from above, one from '
+      + 'eye height in torchlight, and a close-up. The result lists for each model its size, triangles, parts and empties with their '
+      + 'positions, textures, and notes on what looks wrong, followed by the pictures. A script that fails reports its error and line, '
+      + 'and the other models are still built. To change a model, edit its script and call this tool again with only that model. Set '
+      + 'sheet to also get one picture of all the models, each in its own cell with its name and size, which is the picture to pass to '
+      + 'graphics_review. This tool does not use or change the Blender session\'s scene.',
+    input: buildModelsInput(maxTimeoutSeconds, defaultTimeoutSeconds),
+    async run(args, signal) {
+      const started = Date.now()
+      const models = planModels(args)
+      const listed = args.sheet_with ?? []
+      if (args.sheet === undefined && listed.length > 0) throw new Error('sheet_with adds models to the sheet: set sheet too.')
+      const sheetWith = earlierFiles(models, listed)
+      await checkFiles(models, sheetWith)
+      const timeoutMs = (args.timeout_seconds ?? defaultTimeoutSeconds) * 1000
+      const driver = await materializePayload(BUILD_MODEL_SCRIPT, dependencies.dataRoot)
+      const folder = join(dependencies.dataRoot, MODELS_FOLDER, randomUUID())
+      await mkdir(folder, { recursive: true })
+      try {
+        const specs = await Promise.all(models.map(async (model, index) => {
+          const path = join(folder, `${String(index + 1)}.json`)
+          await writeFile(path, JSON.stringify(modelSpec(model, options.modelPictureEdge)))
+          return path
+        }))
+        // A sheet that a failed call leaves must not pass for one of this batch.
+        if (args.sheet !== undefined) await rm(args.sheet, { force: true })
+        const batch = await scripts.run({
+          script: driver,
+          runs: models.map((model, index) => ({ args: [specs[index] as string], name: model.name })),
+          timeoutMs,
+          callTimeoutMs: dependencies.maxTimeoutMs,
+          startedAt: started,
+        }, signal)
+        const outcomes = await Promise.all(models.map(async (model, index) =>
+          await modelOutcome(model.name, batch.runs[index] as ScriptRunReport, timeoutMs)))
+        const images: AppToolImage[] = []
+        const pictures: string[] = []
+        if (args.pictures !== false) {
+          for (const [index, outcome] of outcomes.entries()) {
+            if (outcome.status !== 'built') continue
+            const run = batch.runs[index] as ScriptRunReport
+            images.push({ data: await readFile(join(run.folder, 'files', 'picture.jpg')), mimeType: 'image/jpeg' })
+            pictures.push(outcome.name)
+          }
+        }
+        let sheet: SheetOutcome | undefined
+        if (args.sheet !== undefined) {
+          const made = await makeSheet(args.sheet, models, outcomes, sheetWith, {
+            scripts, driver, folder, started, callMs: dependencies.maxTimeoutMs, maxPixels: options.sheetMaxPixels, signal,
+          })
+          sheet = made.outcome
+          if (made.image !== undefined) images.push(made.image)
+        }
+        const callSeconds = Math.round(dependencies.maxTimeoutMs / 1000)
+        const text = buildModelsText(outcomes, { durationMs: Date.now() - started, parallel: batch.parallel, callSeconds, pictures, sheet })
+        const built = outcomes.some(outcome => outcome.status === 'built')
+        return { text: [...batch.notes, text].join('\n\n'), images, ...built ? {} : { isError: true } }
+      } finally {
+        await rm(folder, { recursive: true, force: true })
+      }
+    },
+  })
+}
+
+/** What the sheet's run needs from the call. */
+interface SheetRun {
+  readonly scripts: Pick<BlenderScripts, 'run'>
+  readonly driver: string
+  /** The call's folder of spec files. */
+  readonly folder: string
+  /** When the call began, as `Date.now()` gave it. */
+  readonly started: number
+  /** The time that the call may take, in milliseconds. */
+  readonly callMs: number
+  /** Most pixels of the sheet. */
+  readonly maxPixels: number
+  readonly signal: AbortSignal
+}
+
+/** What follows each reason why the sheet was not made, except that no model was built. */
+const SHEET_AGAIN = ' To make it, call build_models again with one of these models, sheet, and the other .glb files in sheet_with.'
+
+/**
+ * Render the sheet of the models that were built and of the `sheet_with` files, in one more run that may take what is
+ * left of the call's time. A sheet in a game project's `.wasdengine/sheets` folder first gets the folder made with the
+ * files that keep its pictures, and the work file of a run that was stopped, out of the game and out of git.
+ * @param path - the sheet's .png file.
+ * @param models - the call's models.
+ * @param outcomes - each model's outcome, in the same order.
+ * @param sheetWith - the .glb files of earlier calls, from {@link earlierFiles}, shown after the call's models.
+ * @param run - the driver, the spec folder, the call's time, and the sheet's pixels.
+ * @returns how the sheet came out, and its JPEG copy for the result when it was made.
+ */
+async function makeSheet(
+  path: string, models: readonly PlannedModel[], outcomes: readonly ModelOutcome[], sheetWith: readonly string[], run: SheetRun,
+): Promise<{ readonly outcome: SheetOutcome; readonly image?: AppToolImage }> {
+  const entries: { name: string; glb: string; size?: readonly number[] }[] = outcomes.flatMap((outcome, index) => outcome.status === 'built'
+    ? [{ name: outcome.name, glb: (models[index] as PlannedModel).glb, size: outcome.report.size }] : [])
+  if (entries.length === 0) return { outcome: { made: false, reason: 'no model was built.' } }
+  const callSeconds = String(Math.round(run.callMs / 1000))
+  const notMade = (reason: string): { readonly outcome: SheetOutcome } => ({ outcome: { made: false, reason: `${reason}${SHEET_AGAIN}` } })
+  if (Date.now() >= run.started + run.callMs) return notMade(`the models used all of the call's ${callSeconds} seconds.`)
+  for (const glb of sheetWith) entries.push({ name: basename(stem(glb)), glb })
+  const spec: SheetSpec = {
+    mode: 'sheet', models: entries, png: path, max_edge: AGENT_IMAGE_MAX_EDGE, max_pixels: run.maxPixels, columns: SHEET_COLUMNS,
+  }
+  const specPath = join(run.folder, 'sheet.json')
+  await writeFile(specPath, JSON.stringify(spec))
+  const sheets = dirname(path)
+  if (basename(sheets) === 'sheets' && basename(dirname(sheets)) === '.wasdengine') {
+    await mkdir(sheets, { recursive: true })
+    await markSheetsFolder(sheets)
+  }
+  const report = await run.scripts.run({
+    script: run.driver,
+    runs: [{ args: [specPath], name: 'sheet' }],
+    // The sheet's run may take the rest of the call's time, which ends it.
+    timeoutMs: run.callMs,
+    callTimeoutMs: run.callMs,
+    startedAt: run.started,
+  }, run.signal)
+  const sheetRun = report.runs[0] as ScriptRunReport
+  const end = await runEnd(sheetRun, run.callMs)
+  switch (end.status) {
+    case 'done':
+      SheetReport.parse(end.report)
+      return { outcome: { made: true, path }, image: { data: await readFile(join(sheetRun.folder, 'files', 'sheet.jpg')), mimeType: 'image/jpeg' } }
+    case 'failed':
+      return notMade(sentence(`${end.error.type}: ${end.error.message}`))
+    case 'timed-out':
+      return notMade(`its run was stopped after ${String(end.seconds)} s, when the call's ${callSeconds} seconds ran out.`)
+    case 'stopped':
+      return notMade(`Blender ${end.end}.`)
+    case 'not-started':
+      return notMade(sentence(end.reason))
+  }
+}
+
+/** A text that ends in a period, as one sentence among others. */
+function sentence(text: string): string {
+  return /[.!?]$/u.test(text) ? text : `${text}.`
+}

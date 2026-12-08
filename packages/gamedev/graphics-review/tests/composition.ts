@@ -66,6 +66,12 @@ export interface Composition {
   readonly work: string
   /** The calling Agent. */
   readonly agent: Agent
+  /**
+   * Register another Agent, of a Session of its own.
+   * @param id - the Session's id.
+   * @returns the Agent.
+   */
+  addAgent(id: string): Promise<Agent>
   /** Dispose the graphics review plugin's fiber. */
   unload(): Promise<void>
   cleanup(): Promise<void>
@@ -186,7 +192,7 @@ export async function compose(config: Partial<GraphicsReview.Config> = {}, optio
   await ctx.plugin(LlmRuntime)
   const models: FakeModels = {
     models: [{ id: 'reviewer', images: true }], listFailure: undefined, reasoning: ACCOUNT_REASONING, refusals: {}, requests: [],
-    reply: textReply('**How to make it better:** Model the trees in Blender.'), stored: [],
+    reply: textReply('**Fix first:** Model the trees in Blender.'), stored: [],
   }
   ctx.llm.registerAdapter(['deepseek-account'], new ScriptedRoute(models))
   const account: FakeAccount = { signedIn: true, unreadable: false }
@@ -239,6 +245,7 @@ export async function compose(config: Partial<GraphicsReview.Config> = {}, optio
   const agent = await fakeAgent(ctx, 'owner')
   return {
     ctx, models, account, providers, work, agent,
+    addAgent: id => fakeAgent(ctx, id),
     unload: () => fiber.dispose(),
     async cleanup() {
       await ctx.fiber.dispose()
@@ -250,17 +257,22 @@ export async function compose(config: Partial<GraphicsReview.Config> = {}, optio
 let calls = 0
 
 /**
- * Call the tool, as the composition's Agent unless `withAgent` is false.
+ * Call the tool, as the composition's Agent unless `caller` names another or is false.
  * @param composition - composition.
  * @param args - arguments.
- * @param withAgent - whether the call comes from the composition's Agent.
+ * @param caller - the calling Agent; true, the composition's; false, a call without an Agent, as a connected agent's.
  * @returns the settled result.
  */
-export function review(composition: Composition, args: Record<string, unknown>, withAgent = true): Promise<ToolExecutionResult> {
+export function review(
+  composition: Composition,
+  args: Record<string, unknown>,
+  caller: Agent | boolean = true,
+): Promise<ToolExecutionResult> {
   calls += 1
+  const agent = caller === true ? composition.agent : caller === false ? undefined : caller
   return executeToolFixture(composition.ctx, {
     signal: new AbortController().signal, callId: ToolCallId(`review-${calls}`), name: 'graphics_review', arguments: args,
-    ...withAgent ? { agent: composition.agent } : {},
+    ...agent === undefined ? {} : { agent },
   })
 }
 

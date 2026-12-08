@@ -2,8 +2,9 @@
  * Helpers for the plugins that offer game tools through this server: the account's access to the gateway, the files a
  * call names and writes, the parts of a tool result, the tools a connected agent calls with a game project's folder,
  * what the plugins that download from an asset library share, the runner of a set of paid generations, and the numbered
- * sheets of pictures. The kit imports only Node built-ins and types, so a plugin that imports it bundles it without this
- * plugin's server, which `tests/kit.spec.ts` checks.
+ * sheets of pictures with the files that keep a game project's sheets folder out of the game and out of git. The kit
+ * imports only Node built-ins and types, so a plugin that imports it bundles it without this plugin's server, which
+ * `tests/kit.spec.ts` checks.
  * @module @deepseek-ai/dsh-game-mcp/kit
  */
 export {
@@ -19,11 +20,11 @@ export {
   type PreviewImage, type PreviewMediaType, type PreviewStore, type PreviewSurface, type ShownPreview, type WrittenAssetFile,
 } from './asset-library.ts'
 export {
-  createLimiter, runSet,
-  type NotStartedReason, type RunSetOptions, type SetFailure, type SetLimiter, type SetOutcome, type SetRun,
+  createLimiter, gatewayStatusFailure, retryAfterSeconds, runSet,
+  type GatewayPauses, type NotStartedReason, type RunSetOptions, type SetFailure, type SetLimiter, type SetOutcome, type SetRun,
 } from './run-set.ts'
 export {
-  cellOrigin, cellPlacements, checkerboard, drawLabel, drawSheet, fitInto, SHEET_GAP, sheetGrid,
+  cellOrigin, cellPlacements, checkerboard, drawLabel, drawSheet, fitInto, markSheetsFolder, SHEET_GAP, sheetGrid, SHEETS_GITIGNORE,
   type CellOptions, type DrawnSheet, type DrawSheetOptions, type Fit, type NotDrawnCell, type Placement, type RawPicture,
   type SheetCell, type SheetColor, type SheetGrid, type SheetGridOptions, type SheetImage, type SheetLimits, type SheetSharp,
   type SmallCopies,

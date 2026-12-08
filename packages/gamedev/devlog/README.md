@@ -1,5 +1,5 @@
 ---
-description: "The game's devlog for the agent: devlog_add adds a dated entry for one substantive change to devlog/DEVLOG.md in the game project's folder and files the videos and images that show it in devlog/videos/ and devlog/images/, named by date, so the user can make devlogs later; a system prompt section asks for one short entry for each substantive change, with a godot_record video of each change that shows on screen, for every Session and for connected agents; the Create devlog button turns chosen entries and clips into a devlog video, made by a new Session, or, in the projects view, by another agent from the prompt the dialog writes."
+description: "The game's devlog for the agent: devlog_add adds a dated entry for one substantive change to devlog/DEVLOG.md in the game project's folder and files the videos and images that show it in devlog/videos/ and devlog/images/, named by date, so the user can make devlogs later; a system prompt section asks for one short entry for each substantive change, and for a new game one entry once it plays from start to end, with one godot_record video of ordinary play for each entry that shows on screen, for every Session and for connected agents; the Create devlog button turns chosen entries and clips into a devlog video, made by a new Session, or, in the projects view, by another agent from the prompt the dialog writes."
 kind: "package-reference"
 ---
 
@@ -131,7 +131,7 @@ A video moves by a hard link to its new name, which fails while another file has
 
 These pages cover the recordings an entry keeps and where the game project's other files go.
 
-- [godot](../godot/README.md) — `godot_record`, which records the videos, and `godot_screenshot`, whose saved screenshot stands in when a recording fails.
+- [godot](../godot/README.md) — `godot_record`, which records the videos with events or code that play the game, and the screenshots that Godot tools save with `save`, which stand in when a recording fails.
 - [art-references](../art-references/README.md) — reference images, which the project keeps in `references/`, out of the game.
 - [game-mcp](../game-mcp/README.md) — the MCP server for agents on this computer.
 - [blender](../blender/README.md) — `edit_video`, which cuts a devlog video's clips, narration, and music into the video.
@@ -147,7 +147,7 @@ These pages cover the recordings an entry keeps and where the game project's oth
 
 #### What the model sees
 
-While the Session has `devlog_add`, the `devlog` section, under `# Devlog`, says what the devlog is for; to add an entry for each substantive change once it works, before the turn ends, and to make it the last item of a todo list; what counts and what to leave out; to leave the devlog to the agent that gave a helper its task; how short an entry is; and to skip the devlog when the user or the project's instructions say so. While the Session also has `godot_record`, it asks for a 5 to 15 second video of each change that shows on screen or in play, with a screenshot when recording fails; without it, for a video or screenshot when the agent can capture one. As the Web and Desktop profiles compose it, with the Godot tools:
+While the Session has `devlog_add`, the `devlog` section, under `# Devlog`, says what the devlog is for; to add an entry for each substantive change once it works, before the turn ends, and to make it the last item of a todo list; what counts, that a new game gets one entry when the whole game first plays from start to end and none while it is built, and what to leave out; to leave the devlog to the agent that gave a helper its task; how short an entry is; and to skip the devlog when the user or the project's instructions say so. While the Session also has `godot_record`, it asks for one 5 to 15 second video of ordinary play for each entry that shows on screen or in play, taken once with events or code, with no script, scene, or cheat added to the game for it, and for a screenshot when recording fails; without it, for a video or screenshot when the agent can capture one. As the Web and Desktop profiles compose it, with the Godot tools:
 
 ##### The `devlog` section
 
@@ -156,16 +156,16 @@ While the Session has `devlog_add`, the `devlog` section, under `# Devlog`, says
 
 Keep the game's devlog, from which the user makes devlogs later: devlog/DEVLOG.md in the project folder, where devlog_add puts each entry under the date it was added and files its videos and images beside it.
 
-- After each substantive change to the game, once it works, add an entry with devlog_add: a new or changed mechanic, control, level, character, enemy, item, menu, HUD, art, animation, lighting, effect, sound, or music; a fix that players would notice; a performance gain; or a release. The parts of one feature make one entry, and separate features one entry each. Add it before you end your turn; when you keep a todo list, make the devlog its last item.
+- After each substantive change to the game, once it works, add an entry with devlog_add: a new or changed mechanic, control, level, character, enemy, item, menu, HUD, art, animation, lighting, effect, sound, or music; a fix that players would notice; a performance gain; or a release. The parts of one feature make one entry, and separate features one entry each. A new game is one change: add one entry for it when the whole game first plays from start to end, and none while you build it. Add it before you end your turn; when you keep a todo list, make the devlog its last item.
 - Leave out what a devlog would not tell: small tweaks, refactors, setup, fixes of problems you caused earlier in the same task, and attempts you undid. When another agent gave you your task, leave the devlog to that agent.
 - Keep each entry short: a title of a few words that names the change, and two to six lines of details on what changed and why, with the specifics worth telling, such as how it plays, tuning values, the tools and assets used, and the problem it solved.
-- Show each change that can be seen on screen or in play: once the game runs it, record 5 to 15 seconds with godot_record at max_width 1280, with events that show the change in action, such as the new jump or the boss's attack, and pass the video's path in media. When recording fails, pass a screenshot that godot_screenshot saved with save set to true instead. Recordings have no sound, so name the sound and music files in details.
+- Show each change that can be seen on screen or in play: once the game runs it, record 5 to 15 seconds of ordinary play with godot_record at max_width 1280, one recording for each entry, with events or code that show the change in action, such as the new jump or the boss's attack, and pass the video's path in media. Take each recording once, and add no script, scene, or cheat to the game for it: godot_record takes the code that plays the game while it records. When recording fails, pass a screenshot that a Godot tool saved with save instead. Recordings have no sound, so name the sound and music files in details.
 - Skip the devlog when the user or the project's instructions say not to keep one.
 ```
 
 #### Token effect
 
-The section comes to about 1,650 characters, or 1,350 without `godot_record`.
+The section comes to about 2,000 characters, or 1,500 without `godot_record`.
 
 #### KV Cache effect
 
@@ -179,7 +179,7 @@ The section changes only when `godot_record` joins or leaves the Session's tools
 
 #### Token effect
 
-The declaration comes to about 1,250 characters of JSON, 1,400 for connected agents; the provider's line adds 82 characters to the MCP server's instructions, and its guide, about 1,650, comes in the result of `search_game_tools` with `plugin` `devlog`.
+The declaration comes to about 1,250 characters of JSON, 1,400 for connected agents; the provider's line adds 82 characters to the MCP server's instructions, and its guide, about 1,950, comes in the result of `search_game_tools` with `plugin` `devlog`.
 
 #### KV Cache effect
 
@@ -230,7 +230,7 @@ Append-only: it is the new Session's first message.
 These limits define what the devlog offers; they are current package constraints.
 
 - **A short line for connected agents** — the MCP server's instructions, which have to fit in the 4,096 characters that Claude Code passes to its model, hold just the provider's one-line request; an agent reads how to record and what to leave out in the guide, through `search_game_tools`, before its first call.
-- **Entries by instruction** — the section asks for an entry for each substantive change and a video of each change that shows on screen; the plugin cannot tell whether a change was substantive, recorded, or logged, and a turn that ends without an entry leaves none.
+- **Entries by instruction** — the section asks for an entry for each substantive change, one for a new game once it plays from start to end, and one recording of each change that shows on screen; the plugin cannot tell whether a change was substantive, recorded, or logged, or whether a new game plays yet, and a turn that ends without an entry leaves none.
 - **Today's date** — an entry takes the date of the call, so a change logged after midnight carries the next day's date, and older changes go into the devlog by editing `DEVLOG.md` directly.
 - **One process at a time** — the writer orders the entries of one WASD Engine process; another program that writes `DEVLOG.md` at the same moment can interleave with an entry.
 - **Media in version control** — the videos and images stay in the project's git repository, so that they merge with their branch, which makes the repository grow by a few megabytes per video unless the user ignores `devlog/videos/` or tracks it with Git LFS.

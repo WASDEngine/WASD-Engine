@@ -5,7 +5,8 @@
  * `graphics-review` row through the vendored Loader. A scripted Session model calls `graphics_review` on a pixel-art
  * checkerboard: the loopback API receives the image the attachment store saved, uploaded through its Files API, and one
  * Messages request with the reviewer's instructions, the image, the agent's words, a low reasoning effort, and no
- * temperature, and the review reaches the Session model as the tool result. Signed out, or signed in while the listing
+ * temperature, and the review reaches the Session model as the tool result, with the line that says it was the work's
+ * first review. Signed out, or signed in while the listing
  * holds the reviewer back for a newer WASD Engine, the tool result says so before any Messages request.
  */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -46,7 +47,7 @@ const GAME_TOOLS_OVERLAY = fileURLToPath(new URL('../../../bundle/web-app/wasden
 const TOKEN = 'wasd-account-token'
 
 /** The review the loopback API's model writes. */
-const REVIEW = '**How to make it better:** Outline the knight in one darker shade.\n**Tools and add-ons to consider:** GIMP for the outline.'
+const REVIEW = '**Fix first:** Outline the knight in one darker shade with GIMP.\n**Could polish:**\n- Add a highlight to the helmet.'
 
 /** The listing's text-only model, which the review passes over. */
 const PRO = { id: 'deepseek-v4-pro', input_modalities: ['text'], output_modalities: ['text'], api_capabilities: { anthropic_messages: {} } }
@@ -296,7 +297,7 @@ describe('graphics_review in a Loader-booted composition with the account route'
     const booted = await boot()
     await writeCheckerboard(join(booted.work, 'knight.png'), 32, 16)
     const [, followUp] = await reviewTurn(booted, 'review', {
-      image: 'knight.png', subject: 'the knight\'s idle sprite', goal: '16-bit pixel art',
+      image: 'knight.png', work: 'knight sprite', subject: 'the knight\'s idle sprite', goal: '16-bit pixel art',
     })
 
     const { api } = booted
@@ -320,23 +321,26 @@ describe('graphics_review in a Loader-booted composition with the account route'
     expect(image).toEqual({ type: 'image', source: { type: 'file', file_id: 'file-1' } })
     expect(words).toEqual({
       type: 'text',
-      text: 'Image: knight.png, 32x16 px, shown at 800x400 px.\nWhat it shows: the knight\'s idle sprite\nThe look the game is going for: 16-bit pixel art',
+      text: 'Image: knight.png, 32x16 px, shown at 800x400 px.\nWork under review: knight sprite\nWhat it shows: the knight\'s idle sprite\n'
+        + 'The look the game is going for: 16-bit pixel art',
     })
 
-    expect(toolResult(followUp)).toBe(`Graphics review of ${join(booted.work, 'knight.png')}:\n\n${REVIEW}`)
+    expect(toolResult(followUp)).toBe(`Graphics review of ${join(booted.work, 'knight.png')}:\n\n${REVIEW}\n\nReview 1 of 2 of "knight sprite". `
+      + 'Make its Fix first changes in one pass, then move on; review this work a second time, its last, only when a new image leaves you '
+      + 'unsure that a change worked: pass that image, the same work, and previous.')
   })
 
   it('asks for a sign-in while signed out, and says a reviewer held back for a newer WASD Engine is not available, before any Messages request', async () => {
     const booted = await boot()
     await writeCheckerboard(join(booted.work, 'knight.png'), 32, 16)
     booted.account.signedIn = false
-    const [, signedOut] = await reviewTurn(booted, 'signed-out', { image: 'knight.png', subject: 'the knight\'s idle sprite' })
+    const [, signedOut] = await reviewTurn(booted, 'signed-out', { image: 'knight.png', work: 'knight sprite', subject: 'the knight\'s idle sprite' })
     expect(toolResult(signedOut)).toBe('Error: The graphics reviewer needs WASD Engine to be signed in. Ask the user to sign in to WASD Engine, '
       + 'then try again.')
 
     booted.account.signedIn = true
     booted.api.listing = { data: [PRO, vision('99.0.0')] }
-    const [, heldBack] = await reviewTurn(booted, 'held-back', { image: 'knight.png', subject: 'the knight\'s idle sprite' })
+    const [, heldBack] = await reviewTurn(booted, 'held-back', { image: 'knight.png', work: 'knight sprite', subject: 'the knight\'s idle sprite' })
     expect(toolResult(heldBack)).toBe('Error: The graphics reviewer is not available in this WASD Engine, and calling it again will not help. Go '
       + 'on without a review and tell the user; updating WASD Engine may bring it back.')
     expect(booted.api.paths).toEqual(['GET /models'])

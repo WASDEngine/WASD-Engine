@@ -1,5 +1,6 @@
 /**
- * The model-facing asset tools: `asset_search` lists the game project's 2D art and 3D models, and `asset_view` has a
+ * The model-facing asset tools: `asset_search` lists the game project's 2D art and 3D models; `asset_sheet` draws many
+ * of its images on one numbered picture on the Host, saves it as a new file, and returns it; and `asset_view` has a
  * WASD Engine window draw one asset the way its Assets tab does and reports the asset's details: a model from any
  * side, in its materials, as clay, or as wireframe, with its skeleton and frames across a clip; an image at a readable
  * scale with its transparency, colors, and the 2D animations it plays or takes part in. One set of definitions serves
@@ -8,7 +9,7 @@
  * @module @deepseek-ai/dsh-game-assets/src/tools
  */
 import { realpath } from 'node:fs/promises'
-import { isAbsolute, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -16,16 +17,21 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool, type InferValue, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { describeDetails, describeSearch, describeSummary, sizeText, type ListedAsset, type ListedFolder } from './describe.ts'
-import { exportOf, formatOf, isBlendFormat, NAME_ORDER } from './formats.ts'
+import { describeDetails, describeSearch, describeSheet, describeSummary, sizeText, type ListedAsset, type ListedFolder } from './describe.ts'
+import { exportOf, extensionOf, formatOf, isBlendFormat, NAME_ORDER } from './formats.ts'
 import { MAX_NAMED_FILES, type ModelCosts } from './model-cost.ts'
 import { ANSWER_LIMITS, parseDetails } from './result.ts'
 import { scanProject, type ScanLimits } from './scan.ts'
+import {
+  assetSheetGrid, commonFolder, drawAssetSheet, makeSheetFolder, MAX_SHEET_NUMBER, measureSheetImages, saveNumberedSheet,
+  SHEET_FOLDER_EXTENSIONS, SHEETS_FOLDER, sheetsFolderFor, sheetStem, writeNewFile, type SheetLook, type SheetSource,
+} from './sheet.ts'
 import type {
   AssetDetails, AssetDrawOptions, AssetRenderedImage, AssetRenderRequest, AssetRenderResult, AssetReveal, AssetViewDirection,
 } from './types.ts'
 import {
   ATTACHED_IMAGE_SCHEMA, checkedInteger as integerWithin, folderRows, pathFolder, pathName, pathWithin, statOf, windowPath,
+  type SheetColor, type SheetGrid,
 } from '@deepseek-ai/dsh-game-mcp/kit'
 
 /** Results `asset_search` lists when the call names no limit. */
@@ -39,6 +45,12 @@ export const MAX_FRAMES = 16
 
 /** Smallest longest edge of a returned image. */
 export const MIN_IMAGE_EDGE = 256
+
+/** Fewest pixels of the small copies `asset_sheet` draws. */
+export const MIN_SMALL = 16
+
+/** Most pixels of the small copies `asset_sheet` draws. */
+export const MAX_SMALL = 128
 
 /** Directions a model is drawn from, in the order the tools name them. */
 export const VIEW_DIRECTIONS: readonly AssetViewDirection[] = ['iso', 'front', 'back', 'left', 'right', 'top', 'bottom']
@@ -62,8 +74,10 @@ export const ASSET_ERROR = {
   window: 'ASSET_NO_WINDOW',
   /** The window could not draw the asset. */
   draw: 'ASSET_DRAW',
-  /** The asset, with the files it loads, is larger than a window reads. */
+  /** The asset, with the files it loads, is larger than a window reads; or the images do not fit on one sheet. */
   tooLarge: 'ASSET_TOO_LARGE',
+  /** A file has the path of the sheet a call writes, or files have every numbered name a sheet without a name may take. */
+  exists: 'ASSET_EXISTS',
 } as const
 
 /** The message of a call that no window answered. */
@@ -83,6 +97,10 @@ export interface AssetToolHost {
   readonly maxImagePixels: number
   /** Largest file a window reads to draw it, in bytes. */
   readonly maxPreviewBytes: number
+  /** Most images one `asset_sheet` call draws. */
+  readonly maxSheetImages: number
+  /** Side in pixels toward which `asset_sheet` enlarges smaller images by whole multiples. */
+  readonly sheetEnlargeEdge: number
   /** What a window's draw of a model costs, which the tools tell the window. */
   readonly modelCosts: ModelCosts
   /**
@@ -186,6 +204,46 @@ const VIEW_SCHEMA = {
 
 /** Value of one `asset_view` call. */
 type ViewValue = InferValue<typeof VIEW_SCHEMA>
+
+const SHEET_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    project: STRING,
+    sheet: { type: 'string', required: true, description: 'Absolute path of the saved picture.' },
+    width: INTEGER,
+    height: INTEGER,
+    small: { type: 'integer' },
+    folder: { type: 'string', required: true, description: 'The deepest folder that holds every image, relative to the project folder.' },
+    found: { type: 'integer', description: 'Images the paths hold, when more than the picture draws.' },
+    entries: {
+      type: 'array',
+      required: true,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          path: STRING,
+          width: { type: 'integer' },
+          height: { type: 'integer' },
+          transparent: { type: 'boolean' },
+          notDrawn: { type: 'string', description: 'Why the image was not drawn.' },
+        },
+      },
+    },
+    images: { type: 'array', required: true, items: ATTACHED_IMAGE_SCHEMA },
+    imagesOmitted: { type: 'boolean', description: 'The caller\'s model does not accept images, so the picture is not attached.' },
+  },
+} as const
+
+/**
+ * The image blocks of a result: its stored images.
+ * @param images - the references that the attachment store returned, so their ids are stored attachment ids.
+ * @returns one image block per image.
+ */
+function imageBlocks(images: ViewValue['images']): ContentBlock[] {
+  return images.map(image => ({ type: 'image' as const, attachment: { ...image, attachmentId: brandString<AttachmentId>(image.attachmentId) } }))
+}
 
 /**
  * Copy details into the JSON a tool result stores.
@@ -375,18 +433,140 @@ function renderView(value: ViewValue, full: boolean): ContentBlock[] {
   if (value.imagesOmitted === true) lines.push('Your model does not accept images, so no picture was drawn.')
   else if (value.captions.length > 0) lines.push(`The image${value.captions.length === 1 ? ' shows' : 's show'}: ${value.captions.join('; ')}.`)
   if (value.shown) lines.push('It is open in the user\'s Assets panel.')
-  return [
-    ...textBlocks(lines.join('\n')),
-    // The value holds the references that the attachment store returned, so their ids are stored attachment ids.
-    ...value.images.map(image => ({ type: 'image' as const, attachment: { ...image, attachmentId: brandString<AttachmentId>(image.attachmentId) } })),
-  ]
+  return [...textBlocks(lines.join('\n')), ...imageBlocks(value.images)]
+}
+
+/**
+ * The background color a call names.
+ * @param color - `#rrggbb`.
+ * @returns the color.
+ * @throws {HarnessError} `ASSET_ARGUMENT` for any other text.
+ */
+function sheetColor(color: string): SheetColor {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/iu.exec(color.trim())
+  if (match === null) fail(`color must be #rrggbb, such as #1d2330, not ${color}.`, ASSET_ERROR.argument)
+  const [red, green, blue] = match.slice(1).map(hex => Number.parseInt(hex, 16))
+  return { r: red ?? 0, g: green ?? 0, b: blue ?? 0 }
+}
+
+/** The new file a call names for its sheet. */
+interface NamedSheet {
+  /** Absolute path. */
+  readonly absolute: string
+  /** `/`-separated path relative to the project folder. */
+  readonly path: string
+  readonly format: 'jpeg' | 'png'
+}
+
+/**
+ * The file a call names for its sheet, which must be new.
+ * @param project - absolute project folder.
+ * @param sheet - the path the call names.
+ * @returns the file.
+ * @throws {HarnessError} `ASSET_OUTSIDE_PROJECT` outside the project folder, `ASSET_ARGUMENT` for a file that is not a
+ * .jpg, .jpeg, or .png file, and `ASSET_EXISTS` when a file or folder has the path.
+ */
+async function namedSheet(project: string, sheet: string): Promise<NamedSheet> {
+  const target = workspacePath(project, sheet)
+  const extension = extensionOf(target.path)
+  const format = extension === 'png' ? 'png' : extension === 'jpg' || extension === 'jpeg' ? 'jpeg' : undefined
+  if (format === undefined) fail(`sheet must name a new .jpg file, such as review/icons.jpg, not ${target.path}.`, ASSET_ERROR.argument)
+  if ((await statOf(target.absolute)) !== undefined) fail(`${target.path} exists; pass another name.`, ASSET_ERROR.exists)
+  return { ...target, format }
+}
+
+/** The images of a sheet and how many the paths hold. */
+interface SheetSources {
+  /** The images the sheet draws, in number order: the first `maxSheetImages` the paths hold. */
+  readonly sources: readonly SheetSource[]
+  /** Images the paths hold, the drawn ones and the rest. */
+  readonly found: number
+}
+
+/**
+ * The images a call names: each image file, and the .png, .jpg, .jpeg, .webp, and .gif files of each folder and its
+ * folders, in name order as the project walk orders them, each once, in the order the call names them; the sheet
+ * draws the first `host.maxSheetImages` of them and reads none of the rest.
+ * @param project - absolute project folder.
+ * @param paths - the files and folders the call names, relative to the project folder or absolute inside it.
+ * @param host - the walk's caps and the most images of a sheet.
+ * @param signal - cancellation.
+ * @returns the images, from 1 to `host.maxSheetImages` of them, and how many the paths hold.
+ * @throws {HarnessError} `ASSET_OUTSIDE_PROJECT` for a path outside the project folder or a link that leads out of it,
+ * `ASSET_NOT_FOUND` for a path with nothing at it, `ASSET_FORMAT` for a file that is not an image, `ASSET_TOO_LARGE`
+ * for a folder with more files than one walk reads, and `ASSET_ARGUMENT` for no images.
+ */
+async function sheetSources(project: string, paths: readonly string[], host: AssetToolHost, signal: AbortSignal): Promise<SheetSources> {
+  const sources = new Map<string, SheetSource>()
+  const add = (source: SheetSource): void => {
+    if (!sources.has(source.path)) sources.set(source.path, source)
+  }
+  for (const named of paths) {
+    signal.throwIfAborted()
+    const absolute = resolve(project, named.trim())
+    const path = pathWithin(project, absolute)
+    if (path === undefined) fail(`${named} is not inside the project folder ${project}.`, ASSET_ERROR.outside)
+    const shown = path === '' ? 'The project folder' : path
+    const info = await statOf(absolute)
+    if (info === undefined) fail(`No file or folder at ${path} in ${project}. List the project's images with asset_search.`, ASSET_ERROR.missing)
+    if (path !== '' && !await insideByRealPath(project, absolute)) {
+      fail(`${path} leads outside the project folder ${project} through a link, so asset_sheet does not read it.`, ASSET_ERROR.outside)
+    }
+    if (info.isDirectory()) {
+      const scan = await scanProject(absolute, host.scanLimits, signal)
+      if (scan.truncated) fail(`${shown} holds more files than one walk reads; pass smaller folders.`, ASSET_ERROR.tooLarge)
+      for (const asset of scan.assets) {
+        if (SHEET_FOLDER_EXTENSIONS.has(extensionOf(asset.name))) {
+          add({ path: path === '' ? asset.path : `${path}/${asset.path}`, absolute: join(absolute, ...asset.path.split('/')) })
+        }
+      }
+      continue
+    }
+    const format = formatOf(path)
+    if (format?.kind === 'model') fail(`${path} is a 3D model; look at it with asset_view.`, ASSET_ERROR.format)
+    if (format === undefined || !info.isFile()) fail(`${path} is not an image; asset_sheet draws .png, .jpg, .jpeg, .webp, and .gif files.`, ASSET_ERROR.format)
+    add({ path, absolute })
+  }
+  if (sources.size === 0) {
+    fail(`${paths.length === 1 ? `${paths.join('')} holds` : `${paths.join(', ')} hold`} no .png, .jpg, .jpeg, .webp, or .gif images.`, ASSET_ERROR.argument)
+  }
+  return { sources: [...sources.values()].slice(0, host.maxSheetImages), found: sources.size }
+}
+
+/**
+ * Refuse a sheet on which no image could be drawn.
+ * @param entries - the images in number order, each with why it was not drawn.
+ * @throws {HarnessError} `ASSET_FORMAT`, which lists them.
+ */
+function noImageDrawn(entries: ReadonlyArray<{ readonly path: string; readonly notDrawn?: string | undefined }>): never {
+  fail(`No image could be drawn:\n${entries.map((entry, index) => `${String(index + 1)} ${entry.path} ${entry.notDrawn ?? ''}`).join('\n')}`, ASSET_ERROR.format)
+}
+
+/**
+ * Make the folder of a sheet's file.
+ * @param project - absolute project folder.
+ * @param folder - absolute folder.
+ * @param shown - the folder as the call's errors name it.
+ * @throws {HarnessError} `ASSET_OUTSIDE_PROJECT` when the folder leads outside the project folder through a link, and
+ * `ASSET_ARGUMENT` when a file has the name of one of its folders.
+ */
+async function sheetFolder(project: string, folder: string, shown: string): Promise<void> {
+  let inside: boolean
+  try {
+    inside = await makeSheetFolder(project, folder)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code !== 'ENOTDIR' && code !== 'EEXIST') throw error
+    throw new HarnessError(`${shown} cannot be written: a file has the name of one of its folders.`, ASSET_ERROR.argument, { cause: error })
+  }
+  if (!inside) fail(`${shown} leads outside the project folder ${project} through a link, so asset_sheet does not write there.`, ASSET_ERROR.outside)
 }
 
 /**
  * Build the asset tool definitions.
  * @param host - plugin operations the tools call.
  * @param surface - how the definitions hand drawn images to their callers.
- * @returns the definitions, not registered: `asset_search`, then `asset_view`.
+ * @returns the definitions, not registered: `asset_search`, `asset_sheet`, then `asset_view`.
  */
 export function assetToolDefinitions(host: AssetToolHost, surface: AssetToolSurface): ToolDefinition[] {
   return [defineTool({
@@ -437,6 +617,101 @@ export function assetToolDefinitions(host: AssetToolHost, surface: AssetToolSurf
         folders,
         truncated: scan.truncated,
         unreadable: scan.unreadable,
+      }
+    },
+  }), defineTool({
+    name: 'asset_sheet',
+    description: 'Draw many of the game project\'s images on one numbered picture, save it, and return it: look at a set of icons, sprites, or textures at once, and pass the saved file to graphics_review as image. '
+      + 'It needs no WASD Engine window. For a 3D model, or one image\'s details, use asset_view.',
+    parameters: {
+      paths: {
+        type: 'array',
+        required: true,
+        items: { type: 'string' },
+        description: `Images or folders, relative to the project folder, at most ${String(host.maxSheetImages)} images. A folder adds the .png, .jpg, .jpeg, .webp, and .gif files in it and below it, in name order.`,
+      },
+      sheet: { type: 'string', description: 'New .jpg file to write, relative to the project folder. Default: a new file in .wasdengine/sheets/, which Godot leaves out of the game.' },
+      small: { type: 'integer', description: `Also draw each image at this many pixels, from ${String(MIN_SMALL)} to ${String(MAX_SMALL)}: the size the game shows it at. Default: none.` },
+      color: { type: 'string', description: 'Color behind the images, as #rrggbb, such as the game\'s panel color. Default: a gray checkerboard.' },
+    },
+    output: {
+      schema: SHEET_SCHEMA,
+      render: (_args, value) => [...textBlocks(describeSheet(value)), ...imageBlocks(value.images)],
+    },
+    // Not concurrency-safe: it writes a new file, which a later call in the same turn, such as a review, reads.
+    async execute(args, exec) {
+      const small = args.small === undefined ? undefined : checkedInteger(args.small, MIN_SMALL, 'small', MIN_SMALL, MAX_SMALL)
+      const background = args.color === undefined ? 'checkerboard' as const : sheetColor(args.color)
+      if (args.paths.length === 0) fail('paths names no images: pass image files or folders, relative to the project folder.', ASSET_ERROR.argument)
+      if (args.paths.length > host.maxSheetImages) {
+        fail(`paths names ${String(args.paths.length)} files or folders, more than the ${String(host.maxSheetImages)} images one sheet draws.`, ASSET_ERROR.argument)
+      }
+      const project = await host.project(exec)
+      const named = args.sheet === undefined ? undefined : await namedSheet(project, args.sheet)
+      const { sources, found } = await sheetSources(project, args.paths, host, exec.signal)
+      const measured = await measureSheetImages(sources, exec.signal)
+      if (measured.every(image => image.size === undefined)) {
+        noImageDrawn(measured.map(image => ({ path: image.source.path, notDrawn: image.notDrawn })))
+      }
+      const look: SheetLook = {
+        limits: { maxEdge: host.maxImageEdge, maxPixels: host.maxImagePixels },
+        enlargeEdge: host.sheetEnlargeEdge,
+        small,
+        background,
+        format: named?.format ?? 'jpeg',
+      }
+      let grid: SheetGrid
+      try {
+        grid = assetSheetGrid(measured, look)
+      } catch (error) {
+        if (!(error instanceof RangeError)) throw error
+        const copies = small === undefined ? '' : ` with copies at ${String(small)} px`
+        throw new HarnessError(
+          `${String(sources.length)} images${copies} do not fit on one picture of at most ${String(host.maxImageEdge)} px a side and ${String(host.maxImagePixels)} pixels; pass fewer images${small === undefined ? '' : ' or a smaller small'}.`,
+          ASSET_ERROR.tooLarge,
+          { cause: error },
+        )
+      }
+      const drawn = await drawAssetSheet(measured, grid, look, exec.signal)
+      if (drawn.entries.every(entry => entry.notDrawn !== undefined)) noImageDrawn(drawn.entries)
+      const folder = commonFolder(sources.map(source => source.path))
+      exec.signal.throwIfAborted()
+      let saved: string
+      if (named === undefined) {
+        const sheets = await sheetsFolderFor(project, folder)
+        const shown = pathWithin(project, sheets) ?? SHEETS_FOLDER
+        const stem = sheetStem(folder)
+        await sheetFolder(project, sheets, shown)
+        const numbered = await saveNumberedSheet(sheets, stem, 'jpg', drawn.data)
+        if (numbered === undefined) {
+          fail(`${shown} holds ${String(MAX_SHEET_NUMBER)} sheets named ${stem}; pass sheet to name a new file.`, ASSET_ERROR.exists)
+        }
+        saved = numbered
+      } else {
+        await sheetFolder(project, dirname(named.absolute), named.path)
+        if (!await writeNewFile(named.absolute, drawn.data)) fail(`${named.path} exists; pass another name.`, ASSET_ERROR.exists)
+        saved = named.absolute
+      }
+      const sees = await surface.seesImages(exec)
+      const picture = {
+        data: drawn.data.toString('base64'),
+        mediaType: look.format === 'png' ? 'image/png' as const : 'image/jpeg' as const,
+        width: drawn.width,
+        height: drawn.height,
+        caption: `numbered sheet of ${String(drawn.entries.length)} images`,
+      }
+      const kept = sees ? await surface.keep(exec, [picture], basename(saved)) : []
+      return {
+        project,
+        sheet: saved,
+        width: drawn.width,
+        height: drawn.height,
+        ...small === undefined ? {} : { small },
+        folder,
+        ...found > sources.length ? { found } : {},
+        entries: drawn.entries.map(entry => ({ ...entry })),
+        images: kept,
+        ...sees ? {} : { imagesOmitted: true },
       }
     },
   }), defineTool({

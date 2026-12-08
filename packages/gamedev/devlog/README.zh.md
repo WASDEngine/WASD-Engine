@@ -1,5 +1,5 @@
 ---
-description: "面向 agent 的游戏开发日志：devlog_add 为一项重要改动在游戏项目文件夹的 devlog/DEVLOG.md 中添加一条带日期的条目，并把展示改动的视频和图片按日期命名放入 devlog/videos/ 和 devlog/images/，方便用户以后制作开发日志；一个系统提示词段落要求为每项重要改动写一条简短的条目，并为画面上可见的改动用 godot_record 录制视频，适用于每个 Session 和连接的 agent；“制作开发日志”按钮把选中的条目和片段交给新会话做成开发日志视频，在项目视图中则由其他 agent 根据对话框生成的提示词制作。"
+description: "面向 agent 的游戏开发日志：devlog_add 为一项重要改动在游戏项目文件夹的 devlog/DEVLOG.md 中添加一条带日期的条目，并把展示改动的视频和图片按日期命名放入 devlog/videos/ 和 devlog/images/，方便用户以后制作开发日志；一个系统提示词段落要求为每项重要改动写一条简短的条目，新游戏则在第一次能从头玩到尾时写一条，并为每条画面上可见的条目用 godot_record 录制一段正常游玩的视频，适用于每个 Session 和连接的 agent；“制作开发日志”按钮把选中的条目和片段交给新会话做成开发日志视频，在项目视图中则由其他 agent 根据对话框生成的提示词制作。"
 kind: "package-reference"
 ---
 
@@ -131,7 +131,7 @@ Video: [videos/2026-11-30-double-jump-and-coyote-time.mp4](videos/2026-11-30-dou
 
 这些页面介绍条目保存的录像，以及游戏项目中其他文件的去向。
 
-- [godot](../godot/README.zh.md)——录制视频的 `godot_record`，以及录制失败时可用其保存的截图代替的 `godot_screenshot`。
+- [godot](../godot/README.zh.md)——用事件或代码玩游戏并录制视频的 `godot_record`，以及录制失败时可以代替视频的、Godot 工具用 `save` 保存的截图。
 - [art-references](../art-references/README.zh.md)——参考图片，项目把它们放在 `references/` 中，不进入游戏。
 - [game-mcp](../game-mcp/README.zh.md)——面向这台电脑上其他 agent 的 MCP 服务器。
 - [blender](../blender/README.zh.md)——`edit_video`，把开发日志视频的片段、解说和音乐剪成视频。
@@ -147,7 +147,7 @@ Video: [videos/2026-11-30-double-jump-and-coyote-time.mp4](videos/2026-11-30-dou
 
 #### 模型可见内容
 
-当 Session 拥有 `devlog_add` 时，`devlog` 段落（标题为 `# Devlog`）说明开发日志的用途；要求每项重要改动完成后、在结束本轮之前添加一条条目，并把它作为待办列表的最后一项；说明哪些改动算数、哪些要省略；要求被派来完成任务的辅助 agent 把开发日志留给派任务的 agent；说明条目要多简短；并在用户或项目说明要求不记开发日志时跳过它。当 Session 同时拥有 `godot_record` 时，段落要求为画面上或玩法中可见的每项改动录一段 5 到 15 秒的视频，录制失败时改用截图；没有该工具时，则要求在能截取时附上视频或截图。Web 和 Desktop profile 在拥有 Godot 工具时组成的段落如下：
+当 Session 拥有 `devlog_add` 时，`devlog` 段落（标题为 `# Devlog`）说明开发日志的用途；要求每项重要改动完成后、在结束本轮之前添加一条条目，并把它作为待办列表的最后一项；说明哪些改动算数（新游戏在第一次能从头玩到尾时算一条，开发过程中不写），哪些要省略；要求被派来完成任务的辅助 agent 把开发日志留给派任务的 agent；说明条目要多简短；并在用户或项目说明要求不记开发日志时跳过它。当 Session 同时拥有 `godot_record` 时，段落要求为画面上或玩法中可见的每条条目录一段 5 到 15 秒的正常游玩视频，用事件或代码录一次，不为录制往游戏里添加脚本、场景或作弊，录制失败时改用截图；没有该工具时，则要求在能截取时附上视频或截图。Web 和 Desktop profile 在拥有 Godot 工具时组成的段落如下：
 
 ##### `devlog` 段落
 
@@ -156,16 +156,16 @@ Video: [videos/2026-11-30-double-jump-and-coyote-time.mp4](videos/2026-11-30-dou
 
 Keep the game's devlog, from which the user makes devlogs later: devlog/DEVLOG.md in the project folder, where devlog_add puts each entry under the date it was added and files its videos and images beside it.
 
-- After each substantive change to the game, once it works, add an entry with devlog_add: a new or changed mechanic, control, level, character, enemy, item, menu, HUD, art, animation, lighting, effect, sound, or music; a fix that players would notice; a performance gain; or a release. The parts of one feature make one entry, and separate features one entry each. Add it before you end your turn; when you keep a todo list, make the devlog its last item.
+- After each substantive change to the game, once it works, add an entry with devlog_add: a new or changed mechanic, control, level, character, enemy, item, menu, HUD, art, animation, lighting, effect, sound, or music; a fix that players would notice; a performance gain; or a release. The parts of one feature make one entry, and separate features one entry each. A new game is one change: add one entry for it when the whole game first plays from start to end, and none while you build it. Add it before you end your turn; when you keep a todo list, make the devlog its last item.
 - Leave out what a devlog would not tell: small tweaks, refactors, setup, fixes of problems you caused earlier in the same task, and attempts you undid. When another agent gave you your task, leave the devlog to that agent.
 - Keep each entry short: a title of a few words that names the change, and two to six lines of details on what changed and why, with the specifics worth telling, such as how it plays, tuning values, the tools and assets used, and the problem it solved.
-- Show each change that can be seen on screen or in play: once the game runs it, record 5 to 15 seconds with godot_record at max_width 1280, with events that show the change in action, such as the new jump or the boss's attack, and pass the video's path in media. When recording fails, pass a screenshot that godot_screenshot saved with save set to true instead. Recordings have no sound, so name the sound and music files in details.
+- Show each change that can be seen on screen or in play: once the game runs it, record 5 to 15 seconds of ordinary play with godot_record at max_width 1280, one recording for each entry, with events or code that show the change in action, such as the new jump or the boss's attack, and pass the video's path in media. Take each recording once, and add no script, scene, or cheat to the game for it: godot_record takes the code that plays the game while it records. When recording fails, pass a screenshot that a Godot tool saved with save instead. Recordings have no sound, so name the sound and music files in details.
 - Skip the devlog when the user or the project's instructions say not to keep one.
 ```
 
 #### Token 影响
 
-该段落约 1,650 个字符；没有 `godot_record` 时约 1,350 个字符。
+该段落约 2,000 个字符；没有 `godot_record` 时约 1,500 个字符。
 
 #### KV Cache 影响
 
@@ -179,7 +179,7 @@ Keep the game's devlog, from which the user makes devlogs later: devlog/DEVLOG.m
 
 #### Token 影响
 
-该声明约 1,250 个字符的 JSON，面向连接的 agent 时约 1,400 个；provider 的那一行为 MCP 服务器的指令增加 82 个字符，它的指南约 1,650 个字符，出现在 `plugin` 为 `devlog` 的 `search_game_tools` 结果中。
+该声明约 1,250 个字符的 JSON，面向连接的 agent 时约 1,400 个；provider 的那一行为 MCP 服务器的指令增加 82 个字符，它的指南约 1,950 个字符，出现在 `plugin` 为 `devlog` 的 `search_game_tools` 结果中。
 
 #### KV Cache 影响
 
@@ -230,7 +230,7 @@ My notes: <notes>
 这些限制界定了开发日志能提供什么；它们是本包当前的约束。
 
 - **给连接的 agent 的只有一行**——MCP 服务器的指令必须容纳在 Claude Code 交给模型的 4,096 个字符之内，其中只有 provider 那一行请求；如何录制、哪些改动要省略，由 agent 在第一次调用之前通过 `search_game_tools` 读取指南得知。
-- **按说明添加条目**——段落要求为每项重要改动添加条目，并为画面上可见的每项改动录制视频；插件无法判断改动是否重要、是否录了视频或是否记了日志，结束时没有添加条目的一轮就不会留下条目。
+- **按说明添加条目**——段落要求为每项重要改动添加条目，新游戏在第一次能从头玩到尾时添加一条，并为画面上可见的每项改动录制一段视频；插件无法判断改动是否重要、是否录了视频或是否记了日志，也无法判断新游戏是否已经能玩，结束时没有添加条目的一轮就不会留下条目。
 - **当天的日期**——条目使用调用当天的日期，因此午夜之后记录的改动会带上第二天的日期；较早的改动要直接编辑 `DEVLOG.md` 补进开发日志。
 - **一次一个进程**——写入器只为同一个 WASD Engine 进程中的条目排序；其他程序同时写入 `DEVLOG.md` 时可能与条目交错。
 - **媒体文件进入版本控制**——视频和图片保留在项目的 git 仓库中，以便随所在分支一起合并，因此每个视频会让仓库增大几 MB，除非用户忽略 `devlog/videos/` 或用 Git LFS 管理它。

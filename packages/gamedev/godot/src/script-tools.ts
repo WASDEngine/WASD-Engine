@@ -5,9 +5,69 @@ import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { MAX_FIXED_FPS } from './launch.ts'
 import { describeRunFolder, formatEngineIssue, formatScriptRuns, issueValue, runValue } from './run-text.ts'
 import { DEFAULT_SCRIPT_SECONDS, MAX_SCRIPT_CALL_SECONDS, MAX_SCRIPT_RUNS, MAX_SCRIPT_SECONDS, OUTPUT_DIR_VARIABLE } from './script.ts'
+import { ScriptLines } from './log-report.ts'
 import { DIGEST_SCHEMA, INTEGER, invoke, STRING } from './tool-parts.ts'
 import { clip, formatDigest, MESSAGE_CHARS, textResult } from './tool-text.ts'
 import type { GodotToolHost, GodotToolSurface } from './tools.ts'
+
+/** The error of a script that fails to compile only because a script it loads fails to. */
+const DEPENDED_SCRIPTS = 'Failed to compile depended scripts.'
+
+/** One problem of a checked script, as the result value holds it. */
+interface CheckedIssue {
+  readonly level: string
+  readonly file: string
+  readonly line?: number
+  readonly message: string
+  readonly lineText?: string
+}
+
+/** A checked script with problems, as the result value holds it. */
+interface CheckedFile {
+  readonly path: string
+  readonly issues: readonly CheckedIssue[]
+}
+
+/**
+ * The text of a check that found problems: each problem once, with its source line, and then the scripts that fail
+ * only because a script they load fails to compile, whether the check named them or reached them through another.
+ * @param scope - how many scripts were checked, as the summary names them.
+ * @param projectDir - the project folder.
+ * @param files - the checked scripts with problems.
+ * @returns the summary and the problems, one per line.
+ */
+function describeCheckProblems(scope: string, projectDir: string, files: readonly CheckedFile[]): string[] {
+  const unique = new Map<string, CheckedIssue>()
+  for (const file of files) {
+    for (const issue of file.issues) {
+      const key = JSON.stringify([issue.level, issue.file, issue.line ?? 0, issue.message])
+      if (!unique.has(key)) unique.set(key, issue)
+    }
+  }
+  // Each file whose problems all say that a script it loads failed to compile, in the order of its first problem.
+  const scripts = new Map<string, boolean>()
+  for (const issue of unique.values()) {
+    scripts.set(issue.file, (scripts.get(issue.file) ?? true) && issue.message.endsWith(DEPENDED_SCRIPTS))
+  }
+  const dependents = [...scripts].flatMap(([path, dependent]) => dependent ? [path] : [])
+  const skipped = new Set(dependents)
+  const listed = [...unique.values()].filter(issue => !skipped.has(issue.file))
+  const problems = listed.map((issue) => {
+    const line = issue.line === undefined ? '' : `:${issue.line}`
+    const source = issue.lineText === undefined || issue.line === undefined ? '' : `\n    ${issue.line}: ${issue.lineText}`
+    return `[${issue.level}] ${issue.file}${line}: ${clip(issue.message, MESSAGE_CHARS)}${source}`
+  })
+  const owners = scripts.size - dependents.length
+  const loaders = dependents.length === 1 ? 'script fails only because it loads' : 'scripts fail only because they load'
+  if (owners === 0) {
+    return [`Checked ${scope} scripts in ${projectDir}; ${dependents.length} ${loaders} scripts that fail to compile: ${dependents.join(', ')}.`]
+  }
+  return [
+    `Checked ${scope} scripts in ${projectDir}; ${owners} ${owners === 1 ? 'has errors of its own' : 'have errors of their own'}:`,
+    ...problems,
+    ...dependents.length === 0 ? [] : [`${dependents.length} more ${loaders} these: ${dependents.join(', ')}.`],
+  ]
+}
 
 /**
  * The tools that run the project outside a game: its checks and its scripts.
@@ -53,6 +113,7 @@ export function scriptTools(host: GodotToolHost, surface: GodotToolSurface): Too
                         file: STRING,
                         line: { type: 'integer' },
                         message: STRING,
+                        lineText: { type: 'string', description: 'The line of the project script the problem names.' },
                       },
                     },
                   },
@@ -64,27 +125,37 @@ export function scriptTools(host: GodotToolHost, surface: GodotToolSurface): Too
         },
         render: (_args, value) => {
           const scope = value.checked < value.total ? `${value.checked} of ${value.total}` : `${value.checked}`
-          const problems = value.files.flatMap(file => file.issues.map(issue => `[${issue.level}] ${issue.file}${issue.line === undefined ? '' : `:${issue.line}`}: ${clip(issue.message, MESSAGE_CHARS)}`))
-          const summary = value.files.length === 0 ? `Checked ${scope} scripts in ${value.projectDir}: no errors.` : `Checked ${scope} scripts in ${value.projectDir}; ${value.files.length} have problems:`
-          return textResult([...value.importWarning === undefined ? [] : [value.importWarning], summary, ...problems].join('\n'), formatDigest(value))
+          const lines = value.files.length === 0
+            ? [`Checked ${scope} scripts in ${value.projectDir}: no errors.`]
+            : describeCheckProblems(scope, value.projectDir, value.files)
+          return textResult([...value.importWarning === undefined ? [] : [value.importWarning], ...lines].join('\n'), formatDigest(value))
         },
       },
       async execute(args, exec) {
         return invoke(host, exec, async (agent) => {
+          const started = Date.now()
           const report = await host.check(agent, {
             ...args.project === undefined ? {} : { project: args.project },
             ...args.paths === undefined ? {} : { paths: args.paths },
           }, exec.signal)
+          const sources = new ScriptLines(report.projectDir)
+          const files = await Promise.all(report.scripts.filter(script => script.issues.length > 0).map(async script => ({
+            path: script.path,
+            issues: await Promise.all(script.issues.map(async (issue) => {
+              // A script that changed after the check started may no longer hold the line the check read.
+              const lineText = await sources.line(issue.file, issue.line, started)
+              return { ...issue, ...lineText === undefined ? {} : { lineText } }
+            })),
+          })))
           return {
             projectDir: report.projectDir,
             checked: report.scripts.length,
             total: report.total,
             ...report.importWarning === undefined ? {} : { importWarning: report.importWarning },
-            files: report.scripts
-              .filter(script => script.issues.length > 0)
-              .map(script => ({ path: script.path, issues: [...script.issues] })),
+            files,
           }
-        })
+        // A check does not act on the running game, so its result says nothing of a clean log.
+        }, { clean: false })
       },
     }),
     defineTool({
@@ -229,7 +300,8 @@ export function scriptTools(host: GodotToolHost, surface: GodotToolSurface): Too
             files: [...report.files],
             totalFiles: report.totalFiles,
           }
-        })
+        // A script does not act on the running game, so its result says nothing of a clean log.
+        }, { clean: false })
       },
     }),
   ]

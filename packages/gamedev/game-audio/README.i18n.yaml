@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/game-audio/README.md
 /:
-  en: 86c12ce1f926c6a9
-  zh: 86309f1b11aa162d
+  en: 6888e81498211d53
+  zh: fd32d18e1e9f8e0b
 /deepseek-ai-dsh-game-audio:
   en: bfb2c91d83c59d37
   zh: d553c97bac76d092
 /deepseek-ai-dsh-game-audio/summary:
-  en: 77004ec6fe0a4007
-  zh: 41e0e8fa35be935f
+  en: aa1e985f5695a1dc
+  zh: 90e408e9715b4fb3
 /deepseek-ai-dsh-game-audio/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,17 +18,17 @@
   en: bbff250eba0f1b89
   zh: 0a618f05cc88ee2b
 /deepseek-ai-dsh-game-audio/use-this-package/default-composition:
-  en: dcd5d4a379413c3c
-  zh: 02fa93053ef34467
+  en: c6af36c2d004ae5f
+  zh: 3be1e9ceb568669d
 /deepseek-ai-dsh-game-audio/use-this-package/the-tools:
-  en: 1e14d62dc0274971
-  zh: 7107b1d74a9b40a8
+  en: 59c40cdb2bb233eb
+  zh: e1de105d62809aec
 /deepseek-ai-dsh-game-audio/use-this-package/the-audio-module:
-  en: 15d437f0b1c80614
-  zh: 486b672d1b2a71a3
+  en: c367f093a7072387
+  zh: 8ed9a10622c8f911
 /deepseek-ai-dsh-game-audio/understand-the-implementation:
-  en: cd5fb10cd290f5a5
-  zh: 2b3847ad51143d0f
+  en: 3ee7e09905505995
+  zh: 26f793f9c17dd94a
 /deepseek-ai-dsh-game-audio/further-exploration:
   en: 9a5d664327576012
   zh: 4e6b39bad1097a0f
@@ -39,11 +39,11 @@
   en: 4569c30d38d0009c
   zh: 3db1377eb0f3c532
 /deepseek-ai-dsh-game-audio/model-experience/tool-declarations/what-the-model-sees:
-  en: 2f2f73d844dc93c8
-  zh: 3186ec80b4df97fe
+  en: 29d43ceb05b60ce2
+  zh: d3b7e79fa2789da7
 /deepseek-ai-dsh-game-audio/model-experience/tool-declarations/token-effect:
-  en: de85638e310e9567
-  zh: c821f75e9cda0ea3
+  en: 14d9f410f902636a
+  zh: 3a6fb8a7d501fcf5
 /deepseek-ai-dsh-game-audio/model-experience/tool-declarations/kv-cache-effect:
   en: 0c34b7e6e0e2f470
   zh: 55ed30e870b00f33
@@ -51,17 +51,17 @@
   en: beaabb79f229692a
   zh: 8573891441963be4
 /deepseek-ai-dsh-game-audio/model-experience/tool-results/what-the-model-sees:
-  en: 766022ee3d60689a
-  zh: 88bd2bc070849908
+  en: 18745fb6e04d8f48
+  zh: bfbaa25e6c17cbac
 /deepseek-ai-dsh-game-audio/model-experience/tool-results/token-effect:
-  en: 8ccf8a8a334a619d
-  zh: 47f0f663025c25bc
+  en: 0f249aeec1c5b927
+  zh: 36197b9da0453556
 /deepseek-ai-dsh-game-audio/model-experience/tool-results/kv-cache-effect:
   en: 49b9a70497a9d6bc
   zh: b5fe15ad16d14009
 /deepseek-ai-dsh-game-audio/known-limitations-and-deferred-work:
-  en: 7169d0c6e3ecfa82
-  zh: c2b323b169ccf2ec
+  en: 1d5103821b2f38fb
+  zh: 663b184aa37ed582
 /deepseek-ai-dsh-game-audio/known-limitations-and-deferred-work/dev-note:
-  en: e8b6952ff255489d
-  zh: 661cd66f8b40c9ea
+  en: efd19b35c660d017
+  zh: 98ea794ce5ccf934

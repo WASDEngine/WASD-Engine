@@ -1,24 +1,28 @@
 /**
- * The model-facing Godot tools. Every tool runs against the calling Session's game. Each result reports the
- * error-level entries the run logged since the Session's previous Godot tool call (up to `DIGEST_ENTRIES` of
- * `tool-parts.ts`, then a count), and its text stays within `TEXT_BUDGET` characters (`tool-text.ts`); complete
- * values remain available to programs. The tools come in groups: `run-tools.ts`, `play-tools.ts`, `inspect-tools.ts`,
- * and `script-tools.ts`. One set of definitions serves one {@link GodotToolSurface}: the Session's
- * own agent, whose screenshots become attachments for its model, or agents that reach the tools over WASD Engine's
- * MCP server, whose screenshots travel as image bytes.
+ * The model-facing Godot tools. Every tool runs against the calling Session's game. Each result ends with the errors
+ * and warnings the run logged since the Session's previous Godot tool call (up to `DIGEST_ENTRIES` groups of equal
+ * entries of `tool-parts.ts`, then a count), or, from a tool that acts on the running game, with the line that none
+ * were; its text stays within `TEXT_BUDGET` characters (`tool-text.ts`); complete values remain available to programs.
+ * The tools come in groups: `run-tools.ts`, `playtest-tools.ts`, `play-tools.ts`, `inspect-tools.ts`, and
+ * `script-tools.ts`. One set of definitions serves one {@link GodotToolSurface}: the Session's own agent, whose
+ * screenshots become attachments for its model, or agents that reach the tools over WASD Engine's MCP server, whose
+ * screenshots travel as image bytes.
  * @module @deepseek-ai/dsh-godot/src/tools
  */
 import { Buffer } from 'node:buffer'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { CheckReport, CheckRequest } from './check.ts'
-import type { GodotRun } from './run.ts'
+import type { GodotProject } from './project.ts'
+import type { GodotRun, ListedEntries } from './run.ts'
 import type { GodotScriptReport, GodotScriptRunsReport } from './script.ts'
 import type { GodotSessions } from './runs.ts'
 import type { GodotInputEvent, GodotRunRequest } from './types.ts'
 import { sessionPictures, sessionScreenshots, type ScreenshotTaker } from './screenshot-capture.ts'
 import { runTools } from './run-tools.ts'
+import { playtestTools } from './playtest-tools.ts'
 import { playTools } from './play-tools.ts'
 import { inspectTools } from './inspect-tools.ts'
 import { scriptTools } from './script-tools.ts'
@@ -72,6 +76,17 @@ export interface GodotToolHost {
    * @returns the absolute path.
    */
   resolvePath(agent: Agent, path: string, signal: AbortSignal): Promise<string>
+  /**
+   * The project that a call names, else the Session's running game's, else the nearest one to the working directory,
+   * as `run` and `check` find it.
+   * @param agent - calling Session.
+   * @param project - the folder holding `project.godot` as the model gave it, relative to the working directory or
+   *   absolute; undefined when the call names none.
+   * @param signal - cancellation.
+   * @returns the project.
+   * @throws {GodotProjectError} when the named folder holds no `project.godot`, or no project is found.
+   */
+  resolveProject(agent: Agent, project: string | undefined, signal: AbortSignal): Promise<GodotProject>
 }
 
 /** A recording as `godot_record` asks for it, its events already in window pixels. */
@@ -89,6 +104,11 @@ export interface GodotVideoRequest {
   readonly path?: string
   /** Input events the game receives from the recording's start, in window pixels. */
   readonly events?: readonly GodotInputEvent[]
+  /**
+   * GDScript statements, as `godot_eval` code takes them, that the game starts running when the recording starts, to
+   * play the game while it records; the recording does not wait for them, and they keep running after it.
+   */
+  readonly code?: string
   /** Frames in the sheet that shows the recording, from 0 to 24. */
   readonly sheetFrames: number
   /** Whether an existing file at `path` may be replaced. */
@@ -118,9 +138,21 @@ export interface GodotVideo {
   readonly fixedFps: boolean
   /** Why the input events failed, when the game refused one; the recording went on without the rest. */
   readonly inputError?: string
+  /** How the request's code ended, when it gave code. */
+  readonly code?: GodotVideoCode
   /** The frame sheet as a JPEG file, with the time of each frame in seconds; absent with no sheet frames. */
   readonly sheet?: { readonly data: Buffer; readonly width: number; readonly height: number; readonly times: readonly number[] }
 }
+
+/**
+ * How the code of a recording ended: the value it returned and the real seconds after the recording's start, the
+ * error it stopped at, with the log entries that the error's message lists, or that it still ran when the recording
+ * ended.
+ */
+export type GodotVideoCode =
+  | { readonly value: JsonValue; readonly valueType: string; readonly seconds: number }
+  | { readonly error: string; readonly listed?: ListedEntries }
+  | { readonly running: true }
 
 /** A script run as the model asked for it. */
 export interface GodotScriptRequest {
@@ -216,5 +248,8 @@ export function registerGodotTools(ctx: Context, host: GodotToolHost): void {
  * @returns the definitions, in catalog order.
  */
 export function godotToolDefinitions(host: GodotToolHost, surface: GodotToolSurface): ToolDefinition[] {
-  return [...runTools(host, surface), ...playTools(host, surface), ...inspectTools(host, surface), ...scriptTools(host, surface)]
+  return [
+    ...runTools(host, surface), ...playtestTools(host, surface), ...playTools(host, surface), ...inspectTools(host, surface),
+    ...scriptTools(host, surface),
+  ]
 }

@@ -1,10 +1,12 @@
 /**
  * The runner of sets of paid generations (`runSet` of the kit), on a fake clock: the order and number of the items
  * running, busy waits with narrowing and widening, the busy limits, stops, retries, the deadline, cancelling, and the
- * errors that reject a run.
+ * errors that reject a run; and what a gateway status and its retry-after header mean for the runner.
  */
 import { describe, expect, it } from 'vitest'
-import { createLimiter, runSet, type RunSetOptions, type SetFailure, type SetLimiter, type SetRun } from '../src/kit.ts'
+import {
+  createLimiter, gatewayStatusFailure, retryAfterSeconds, runSet, type RunSetOptions, type SetFailure, type SetLimiter, type SetRun,
+} from '../src/kit.ts'
 
 /** A clock whose time moves only when a test advances it; its sleeps end in time order and reject once aborted. */
 class FakeClock {
@@ -213,27 +215,54 @@ describe('runSet', () => {
     const run = started(runSet(items, make.make, { ...options(clock, createLimiter(1)), busyRetries: 2 }))
     await clock.advance(20_000)
     expect(make.log).toEqual(['0s a', '1s b', '3s a', '4s b', '6s a'])
+    // The four 2 s waits ran from 1 s to 3 s, 2 s to 4 s, 4 s to 6 s, and 5 s to 7 s: 6 s of busy waiting.
     expect(run.result()).toEqual({
       outcomes: [{ status: 'not_started', reason: 'busy' }, { status: 'not_started', reason: 'busy' }],
-      waits: { count: 4, seconds: 8 },
+      waits: { count: 4, seconds: 6 },
     })
   })
 
-  it('gives up once the busy waits of the call, added up, would pass busyWaitMs', async () => {
+  it('lets busy answers that come at once wait together, counting their waits once against busyWaitMs', async () => {
+    const clock = new FakeClock()
+    const items = ['a', 'b', 'c', 'd']
+    const make = generator(clock, { a: [busy(30)], b: [busy(30)], c: [busy(30)], d: [busy(30)] })
+    const run = started(runSet(items, make.make, { ...options(clock, createLimiter(4)), busyWaitMs: 60_000 }))
+    await clock.advance(60_000)
+    // Four busy answers narrowed the call to one item at once; three successes in a row widen it to two.
+    expect(make.log).toEqual(['0s a', '0s b', '0s c', '0s d', '31s a', '32s b', '33s c', '34s d'])
+    expect(run.result()).toEqual({
+      outcomes: items.map(item => ({ status: 'made', value: item.toUpperCase() })),
+      waits: { count: 4, seconds: 30 },
+    })
+  })
+
+  it('gives up once a wait would take the call’s busy waiting past busyWaitMs', async () => {
     const clock = new FakeClock()
     const items = ['a', 'b', 'c']
-    const make = generator(clock, { a: [busy(3)], b: [busy(3)] })
+    const make = generator(clock, { a: [busy(3), busy(3)], b: [busy(3)] })
     const run = started(runSet(items, make.make, { ...options(clock, createLimiter(2)), busyWaitMs: 5000 }))
     await clock.advance(20_000)
-    expect(make.log).toEqual(['0s a', '0s b'])
+    // a and b waited together from 1 s to 4 s; a's second wait, from 5 s, would have made 6 s of busy waiting.
+    expect(make.log).toEqual(['0s a', '0s b', '1s c', '4s a'])
     expect(run.result()).toEqual({
       outcomes: [
         { status: 'not_started', reason: 'busy' },
         { status: 'not_started', reason: 'busy' },
-        { status: 'not_started', reason: 'busy' },
+        { status: 'made', value: 'C' },
       ],
-      waits: { count: 1, seconds: 3 },
+      waits: { count: 2, seconds: 3 },
     })
+  })
+
+  it('allows busy waiting of exactly busyWaitMs, and ends the set at once on a wait that would pass it', async () => {
+    const clock = new FakeClock()
+    const make = generator(clock, { a: [busy(3)], b: [busy(3)] })
+    const exact = started(runSet(['a'], make.make, { ...options(clock, createLimiter(1)), busyWaitMs: 3000 }))
+    const under = started(runSet(['b'], make.make, { ...options(clock, createLimiter(1)), busyWaitMs: 2999 }))
+    await clock.advance(20_000)
+    expect(make.log).toEqual(['0s a', '0s b', '4s a'])
+    expect(exact.result()).toEqual({ outcomes: [{ status: 'made', value: 'A' }], waits: { count: 1, seconds: 3 } })
+    expect(under.result()).toEqual({ outcomes: [{ status: 'not_started', reason: 'busy' }], waits: { count: 0, seconds: 0 } })
   })
 
   it('on a stop lets the requests in flight finish, marks its item stopped, and leaves the rest not started, stopped', async () => {
@@ -340,7 +369,7 @@ describe('runSet', () => {
     ])
   })
 
-  it('cuts a busy wait at the deadline, and gives up a place in another call’s line', async () => {
+  it('cuts a busy wait at the deadline, counting the time it waited, and gives up a place in another call’s line', async () => {
     const clock = new FakeClock()
     const limiter = createLimiter(1)
     const make = generator(clock, { a: [busy(10)] }, { long: 10_000 })
@@ -348,7 +377,7 @@ describe('runSet', () => {
     const holding = started(runSet(['long'], make.make, options(clock, limiter)))
     const late = started(runSet(['late'], make.make, { ...options(clock, limiter), deadline: 3000 }))
     await clock.advance(5000)
-    expect(waiting.result()?.outcomes).toEqual([{ status: 'not_started', reason: 'time' }])
+    expect(waiting.result()).toEqual({ outcomes: [{ status: 'not_started', reason: 'time' }], waits: { count: 1, seconds: 4 } })
     expect(late.result()?.outcomes).toEqual([{ status: 'not_started', reason: 'time' }])
     expect(holding.result()).toBeUndefined()
     await clock.advance(6000)
@@ -377,12 +406,15 @@ describe('runSet', () => {
     await clock.advance(0)
     expect(make.signals.get('a')?.aborted).toBe(true)
     expect(make.log).toEqual(['0s a', '0s b', '0s c', '1s d'])
-    expect(run.result()?.outcomes).toEqual([
-      { status: 'not_started', reason: 'cancelled' },
-      { status: 'made', value: 'B' },
-      { status: 'not_started', reason: 'cancelled' },
-      { status: 'made', value: 'D' },
-    ])
+    expect(run.result()).toEqual({
+      outcomes: [
+        { status: 'not_started', reason: 'cancelled' },
+        { status: 'made', value: 'B' },
+        { status: 'not_started', reason: 'cancelled' },
+        { status: 'made', value: 'D' },
+      ],
+      waits: { count: 1, seconds: 1 },
+    })
   })
 
   it('keeps the value of a request that finishes although the call was cancelled', async () => {
@@ -496,7 +528,7 @@ describe('runSet', () => {
     const run = await runSet(['a'], async () => {
       tries++
       await Promise.resolve()
-      if (tries === 1) throw busy(0)
+      if (tries === 1) throw busy(0.05)
       return 'made'
     }, {
       limiter: createLimiter(1),
@@ -506,7 +538,11 @@ describe('runSet', () => {
       deadline: performance.now() + 60_000,
       signal: new AbortController().signal,
     })
-    expect(run).toEqual({ outcomes: [{ status: 'made', value: 'made' }], waits: { count: 1, seconds: 0 } })
+    expect(run.outcomes).toEqual([{ status: 'made', value: 'made' }])
+    expect(run.waits.count).toBe(1)
+    // The 50 ms wait, measured in seconds; a Node timer may fire a little early on the clock.
+    expect(run.waits.seconds).toBeGreaterThan(0.025)
+    expect(run.waits.seconds).toBeLessThan(5)
   })
 })
 
@@ -522,5 +558,31 @@ describe('createLimiter', () => {
     await expect(runSet(['a'], async () => 'a', { ...options(new FakeClock(), createLimiter(1)), limiter: { max: 1 } })).rejects.toThrow(
       new TypeError('runSet takes a limiter that createLimiter made.'),
     )
+  })
+})
+
+describe('gatewayStatusFailure', () => {
+  const pauses = { retryMs: 2000, unavailableMs: 5000 }
+
+  it('waits on a busy gateway, tries a 502 or 504 once more, a 503 once more before it stops, and stops on a refused sign-in or the usage limit', () => {
+    expect(gatewayStatusFailure(429, 7, pauses)).toEqual({ kind: 'busy', retryAfterSeconds: 7 })
+    expect(gatewayStatusFailure(429, undefined, pauses)).toEqual({ kind: 'busy', retryAfterSeconds: undefined })
+    expect(gatewayStatusFailure(503, undefined, pauses)).toEqual({ kind: 'retry_then_stop', afterMs: 5000 })
+    for (const status of [502, 504]) expect(gatewayStatusFailure(status, undefined, pauses)).toEqual({ kind: 'retry', afterMs: 2000, times: 1 })
+    for (const status of [401, 402, 403]) expect(gatewayStatusFailure(status, undefined, pauses)).toEqual({ kind: 'stop' })
+  })
+
+  it('fails the item alone for any other status and for none', () => {
+    for (const status of [400, 404, 413, 422, 500, undefined]) expect(gatewayStatusFailure(status, undefined, pauses)).toEqual({ kind: 'fail' })
+  })
+})
+
+describe('retryAfterSeconds', () => {
+  it('reads the delay-seconds form of the header, and nothing from a date, a negative or blank value, or no header', () => {
+    const answer = (value?: string): Response => new Response(null, { status: 429, headers: value === undefined ? {} : { 'retry-after': value } })
+    expect(retryAfterSeconds(answer('12'))).toBe(12)
+    expect(retryAfterSeconds(answer('0'))).toBe(0)
+    expect(retryAfterSeconds(answer('1.5'))).toBe(1.5)
+    for (const value of ['Wed, 21 Oct 2026 07:28:00 GMT', '-1', ' ', undefined]) expect(retryAfterSeconds(answer(value))).toBeUndefined()
   })
 })

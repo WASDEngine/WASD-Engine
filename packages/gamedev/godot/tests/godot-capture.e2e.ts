@@ -1,11 +1,11 @@
 /**
  * The capture tools against the real LibGodot runner, on a 3D scene: launch options that the game reads, GDScript code
- * with lambdas, engine singletons, autoloads, `await`, and its compile and script errors, an expression with
- * singletons, a screenshot of a window region at full size, saved where Godot's import leaves it alone, views of the
- * game camera's picture at another size, of a node from an angle, of a skeleton bone, of a node alone, and of a scene
- * loaded alone whose script sets its material, posed in an animation, and a recording whose frames a window reads and
- * whose upload becomes the video file, also one by game frames that a slow window reads, during which the Host stops
- * reading the game and the game waits for it.
+ * with lambdas, engine singletons, autoloads, `await`, the lines it prints, and its compile and script errors, an
+ * expression with singletons, a screenshot of a window region at full size, saved where Godot's import leaves it alone,
+ * views of the game camera's picture at another size, of a node from an angle, of a skeleton bone, of a node alone, and
+ * of a scene loaded alone whose script sets its material, posed in an animation, and a recording whose frames a window
+ * reads and whose upload becomes the video file, also one by game frames that a slow window reads, during which the
+ * Host stops reading the game and the game waits for it.
  *
  * Set WASD_LIBGODOT_DIR to a folder holding `godot_runner` and the LibGodot library under the name that
  * `wasdengine/libgodot/build.sh` installs: `libgodot.<macos|linuxbsd|windows>.editor.<arm64|x86_64>.<dylib|so|dll>`.
@@ -21,7 +21,7 @@ import { ProjectImports } from '../src/imports.ts'
 import { GodotRun } from '../src/run.ts'
 import type { GodotVideoEncodeEvent, GodotVideoEncodeResult } from '../src/types.ts'
 import { RECORDINGS_GITIGNORE } from '../src/video.ts'
-import { callTool, compose, text, type Composition } from './composition.ts'
+import { answer, callTool, compose, text, type Composition } from './composition.ts'
 
 const GODOT_PLATFORMS: Partial<Record<NodeJS.Platform, { readonly name: string; readonly suffix: string }>> = {
   darwin: { name: 'macos', suffix: 'dylib' },
@@ -176,17 +176,20 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     expect(started.isError, text(started)).toBe(false)
     expect(text(started)).toContain('Godot options --max-fps 30, game arguments ["--capture-mode","level=3"]')
     const args = await callTool(c, 'godot_eval', { code: 'return OS.get_cmdline_user_args().slice(0, 2)' })
-    expect(text(args)).toBe('PackedStringArray: ["--capture-mode","level=3"]')
+    expect(answer(args)).toBe('PackedStringArray: ["--capture-mode","level=3"]')
+    // The game sends the lines that code printed before its answer, so the result holds them.
+    const printed = await callTool(c, 'godot_eval', { code: 'print("first line")\nprinterr("second line")\nreturn 7' })
+    expect(text(printed)).toMatch(/^int: 7\n\nPrinted:\nfirst line\nsecond line\n\n/u)
     const code = [
       'var doubled = [1, 2, 3].map(func(value): return value * 2)',
       'await get_tree().process_frame',
       'return {"doubled": doubled, "fps": Engine.max_fps, "score": GameState.score, "hero": scene.get_node("Hero").position.x}',
     ].join('\n')
-    expect(text(await callTool(c, 'godot_eval', { code }))).toBe('Dictionary: {"doubled":[2,4,6],"fps":30,"hero":-1,"score":42}')
-    expect(text(await callTool(c, 'godot_eval', { code: '[4, 5].map(func(value): return value + node.position.y)', node: '/root/Main/Hero' }))).toBe('Array: [4.5,5.5]')
-    expect(text(await callTool(c, 'godot_eval', { expression: 'Engine.get_version_info()["major"] + GameState.score' }))).toBe('int: 46')
+    expect(answer(await callTool(c, 'godot_eval', { code }))).toBe('Dictionary: {"doubled":[2,4,6],"fps":30,"hero":-1,"score":42}')
+    expect(answer(await callTool(c, 'godot_eval', { code: '[4, 5].map(func(value): return value + node.position.y)', node: '/root/Main/Hero' }))).toBe('Array: [4.5,5.5]')
+    expect(answer(await callTool(c, 'godot_eval', { expression: 'Engine.get_version_info()["major"] + GameState.score' }))).toBe('int: 46')
     // The code may name its own variables after the names it is given.
-    expect(text(await callTool(c, 'godot_eval', { code: 'var names = []\nfor node in scene.get_children():\n\tnames.append(str(node.name))\nreturn names' })))
+    expect(answer(await callTool(c, 'godot_eval', { code: 'var names = []\nfor node in scene.get_children():\n\tnames.append(str(node.name))\nreturn names' })))
       .toBe('Array: ["Camera","Sun","World","Hero","Other"]')
     const broken = await callTool(c, 'godot_eval', { code: 'var value := 1\nreturn value +' })
     expect(broken.isError).toBe(true)
@@ -386,7 +389,7 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
       expect(holds).toHaveBeenCalled()
       expect(frames.map(frame => frame.index)).toEqual(Array.from({ length: 90 }, (_unused, index) => index))
       expect(frames.slice(0, 3).map(frame => frame.timeMs)).toEqual([0, 33, 67])
-      expect(text(await callTool(c, 'godot_eval', { expression: '1 + 1' }))).toBe('int: 2')
+      expect(answer(await callTool(c, 'godot_eval', { expression: '1 + 1' }))).toBe('int: 2')
     } finally {
       stop()
       holds.mockRestore()

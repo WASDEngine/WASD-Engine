@@ -34,7 +34,7 @@ const call = { client, signal: new AbortController().signal }
 
 /** What a creation that named no model adds about naming it. */
 const MODEL_HINT = ' The game\'s page credits the AI model that makes the game: pass model, the full name of the AI model you are, such as Claude Opus 5.5, '
-  + 'to godot_run when you first run the game.'
+  + 'to godot_run or godot_play when you first run the game.'
 
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-game-mcp-projects-')))
@@ -83,11 +83,16 @@ describe('create_game_project', () => {
     expect(result.isError).toBeUndefined()
     // The server instructions list every plugin, and a plugin's guide is read only before its tools are called, so the
     // result sends the agent to no search; add-ons install into a project.godot that the empty folder does not have yet;
+    // the Compatibility renderer can draw whole views black past its default of 32 omni and 32 spot lights in a frame;
     // and the Blender, GIMP, and SuperCollider tools refuse project without session.
     expect(text(result)).toBe(`Created the game project "Space Frogs" in ${path}, which WASD Engine lists among the user's game projects. `
       + 'The folder holds a Git repository with one empty commit and no game files yet. '
       + 'Before you write code, plan the game around the plugins that the server instructions list. '
-      + 'Make the game in this folder, and write its project.godot before you install add-ons into it. '
+      + 'Make the game in this folder, and write its project.godot before you install add-ons into it: config/features starting with "4.7", '
+      + 'renderer/rendering_method="gl_compatibility" and limits/opengl/max_renderable_lights=128 under [rendering], '
+      + '3d/physics_engine="Jolt Physics" under [physics], '
+      + 'window/size/viewport_width=1280, window/size/viewport_height=720, window/stretch/mode="canvas_items" ("viewport" for pixel art), '
+      + 'and window/stretch/aspect="expand" under [display], and the input actions the plan names, so that helpers need not edit it. '
       + 'Where a game tool takes project, pass this folder\'s absolute path; the blender_*, gimp_*, and supercollider_* tools take project '
       + `only together with session.${MODEL_HINT}`)
     expect(existsSync(path)).toBe(true)

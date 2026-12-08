@@ -23,7 +23,7 @@ function errorResult(text: string): McpCallResult {
 
 /** What the agent reads, after a creation that named no model, about naming the model it is. */
 const MODEL_HINT = ' The game\'s page credits the AI model that makes the game: pass model, the full name of the AI model you are, such as Claude Opus 5.5, '
-  + 'to godot_run when you first run the game.'
+  + 'to godot_run or godot_play when you first run the game.'
 
 /**
  * Report a created game project to the `game-mcp/project-created` listeners.
@@ -128,7 +128,13 @@ export async function createGameProject(
       // WASD Engine may keep the game's credits in the folder at once, so the folder is not said to be empty.
       + (git ? 'The folder holds a Git repository with one empty commit and no game files yet. ' : 'The folder holds no game files yet, and no Git repository. ')
       + 'Before you write code, plan the game around the plugins that the server instructions list. '
-      + 'Make the game in this folder, and write its project.godot before you install add-ons into it. '
+      + 'Make the game in this folder, and write its project.godot before you install add-ons into it: config/features starting with "4.7", '
+      // The Compatibility renderer draws at most 32 omni and 32 spot lights in a frame by default and past that can draw whole
+      // views black.
+      + 'renderer/rendering_method="gl_compatibility" and limits/opengl/max_renderable_lights=128 under [rendering], '
+      + '3d/physics_engine="Jolt Physics" under [physics], '
+      + 'window/size/viewport_width=1280, window/size/viewport_height=720, window/stretch/mode="canvas_items" ("viewport" for pixel art), '
+      + 'and window/stretch/aspect="expand" under [display], and the input actions the plan names, so that helpers need not edit it. '
       + 'Where a game tool takes project, pass this folder\'s absolute path; the blender_*, gimp_*, and supercollider_* tools take project '
       + `only together with session.${named === undefined ? MODEL_HINT : ''}`
     return { content: [{ type: 'text', text: guidance === '' ? text : `${text}\n\n${guidance}` }] }

@@ -5,11 +5,12 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { decodeWav } from '@deepseek-ai/dsh-game-audio/audio'
 import { afterEach, describe, expect, it } from 'vitest'
 import * as ElevenLabs from '../src/index.ts'
 import { callTool, compose, text, TOKEN, type Composition } from './composition.ts'
 import { CONSENT_STATEMENT } from '../src/consent.ts'
-import { CLONE_ID, MP3, WAV } from './fixtures.ts'
+import { CLONE_ID, MP3, take, WAV } from './fixtures.ts'
 
 const TOOLS = ['elevenlabs_voices', 'elevenlabs_speech', 'elevenlabs_sound_effect', 'elevenlabs_music', 'elevenlabs_clone_voice', 'elevenlabs_delete_voice']
 
@@ -150,18 +151,20 @@ describe('elevenlabs_speech', () => {
 })
 
 describe('elevenlabs_sound_effect and elevenlabs_music', () => {
-  it('saves a looping sound effect as WAV and says how Godot loops it', async () => {
+  it('saves a looping sound effect as WAV, leveled but not cut, and says how Godot loops it', async () => {
     const current = await composed()
+    current.api.sound = () => take({ steady: true, seconds: 2 })
     const result = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'rain on a tin roof', path: 'audio/sfx/rain.wav', duration_seconds: 2, loop: true, prompt_influence: 0.6 })
     expect(result.isError).toBe(false)
     expect(text(result)).toBe([
-      'Saved a 2.0 s sound effect (SFX v3, looping) to audio/sfx/rain.wav (1 KB).',
+      'Saved a 2.00 s sound effect (SFX v3, looping) to audio/sfx/rain.wav (375 KB): -20.0 LUFS, peak -21.4 dBFS, steady; gain -9.3 dB, seam ok.',
       'To loop it in Godot, set edit/loop_mode=2 under [params] in its .import file once Godot has imported it.',
     ].join('\n'))
     expect(current.api.requests).toEqual([{
       method: 'POST', path: '/v1/audio/sound-effects', token: TOKEN, body: { prompt: 'rain on a tin roof', loop: true, duration_seconds: 2, prompt_influence: 0.6, format: 'wav' },
     }])
-    expect(await readFile(join(current.work, 'audio/sfx/rain.wav'))).toEqual(WAV)
+    const saved = decodeWav(await readFile(join(current.work, 'audio/sfx/rain.wav')))
+    expect([saved.sampleRate, saved.channels, saved.frames]).toEqual([48_000, 2, 96_000])
     const short = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'blip', path: 'blip.wav', duration_seconds: 0.2 })
     expect(text(short)).toContain('duration_seconds must be from 0.5 to 30.')
   })
@@ -329,6 +332,18 @@ describe('the ElevenLabs plugin', () => {
     expect(() => { ElevenLabs.apply(ctx, ElevenLabs.Config({ apiOrigin: 'https://api.example/v1' })) })
       .toThrow('ElevenLabs plugin: apiOrigin must be an HTTP or HTTPS origin without a path, got "https://api.example/v1".')
     for (const apiOrigin of ['ftp://api.example', 'not a url']) expect(() => ElevenLabs.Config({ apiOrigin }), apiOrigin).toThrow()
-    expect(ElevenLabs.Config({})).toEqual({ apiOrigin: 'https://api.wasdengine.com', searchTimeoutMs: 30_000, generationTimeoutMs: 210_000, musicTimeoutMs: 660_000 })
+    expect(ElevenLabs.Config({})).toEqual({
+      apiOrigin: 'https://api.wasdengine.com', searchTimeoutMs: 30_000, generationTimeoutMs: 210_000, musicTimeoutMs: 660_000,
+      batchTimeoutMs: 600_000, maxItems: 64, maxConcurrent: 2, busyRetries: 5, busyWaitMs: 120_000, defaultLoudness: -20,
+    })
+  })
+
+  it('refuses a sound effect call\'s time limit that leaves no time to start a sound, and settings out of range', () => {
+    const ctx = new Context()
+    expect(() => { ElevenLabs.apply(ctx, ElevenLabs.Config({ batchTimeoutMs: 240_000 })) })
+      .toThrow('ElevenLabs plugin: batchTimeoutMs must be longer than generationTimeoutMs and 30000 ms together, got 240000 and 210000.')
+    for (const config of [{ maxConcurrent: 0 }, { maxItems: 0 }, { defaultLoudness: -5 }, { defaultLoudness: -41 }, { busyRetries: -1 }]) {
+      expect(() => ElevenLabs.Config(config), JSON.stringify(config)).toThrow()
+    }
   })
 })

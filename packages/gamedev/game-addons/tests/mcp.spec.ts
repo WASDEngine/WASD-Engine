@@ -18,7 +18,7 @@ async function host(): Promise<{ host: GameAddonToolHost; catalog: Awaited<Retur
   const catalog = await loadCatalog(await writeCatalog(dir.root))
   // The provider reads only the catalog; the calls below stop in preparation, before the manager would run.
   const guides = new Map([['test-look', { name: 'test-look', description: 'Make a game look finished.', body: '# Look\n', folder: dir.root }]])
-  return { catalog, host: { manager: { catalog } as GameAddonToolHost['manager'], guides, resultChars: 8192, project: requested => Promise.resolve(requested ?? '/none') } }
+  return { catalog, host: { manager: { catalog } as GameAddonToolHost['manager'], guides, resultChars: 8192, batchChars: 40_000, project: requested => Promise.resolve(requested ?? '/none') } }
 }
 
 describe('gameAddonMcpProvider', () => {

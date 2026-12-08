@@ -1,13 +1,13 @@
 /**
  * The model-facing reference tools. `reference_search` finds reference images on the web for art the agent is about
- * to make and numbers them on one contact sheet, a file the agent shows the user as a Markdown image and sees itself;
- * `reference_save` saves the chosen images with their sources into the game project's `references/` folder, which
- * Godot leaves out of the game, and shows the agent each one larger, or an animation's frames. One set of definitions
- * serves one {@link ReferenceToolSurface}: the Session's own agent, or agents connected through WASD Engine's MCP
- * server.
+ * to make and numbers them on one contact sheet, a file the agent sees itself and shows as a Markdown image to a user
+ * who reads its messages; `reference_save` saves the chosen images with their sources into the game project's
+ * `references/` folder, which Godot leaves out of the game, and shows the agent each one larger, or an animation's
+ * frames. One set of definitions serves one {@link ReferenceToolSurface}: the Session's own agent, or agents connected
+ * through WASD Engine's MCP server.
  * @module @deepseek-ai/dsh-art-references/src/tools
  */
-import { isAbsolute } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -62,7 +62,7 @@ export interface ReferenceToolHost {
   project(exec: ToolRunContext): Promise<string>
 }
 
-/** How one set of tool definitions hands images to its callers. */
+/** How one set of tool definitions reaches its callers: how it hands them images, and how a save names its files. */
 export interface ReferenceToolSurface {
   /**
    * Whether the caller of a call sees images.
@@ -77,6 +77,13 @@ export interface ReferenceToolSurface {
    * @returns the stored images that the result carries, or none when they reach the caller another way.
    */
   keep(exec: ToolRunContext, images: readonly ModelImage[]): Promise<ImageAttachmentRef[]>
+  /**
+   * The folder from which a save's result names its folder and files.
+   * @param args - the arguments that the save's execution received.
+   * @returns the game project's absolute folder, for callers whose other tools take absolute paths only; undefined to
+   * name them relative to the project folder.
+   */
+  pathsFrom(args: object): string | undefined
 }
 
 const STRING = { type: 'string', required: true } as const
@@ -207,7 +214,7 @@ export function formatSearch(value: SearchValue): string {
   const lines = [
     `Found ${value.candidates.length} reference ${value.candidates.length === 1 ? 'image' : 'images'} for ${asked} (${counts.join('; ')}).`,
     `Contact sheet, numbered as listed: ${value.sheet}`,
-    `Show the user these images in your next message, whether or not you ask about them, with this line: ![Reference images](${encodeURI(value.sheet)})`,
+    `To show the user these images, put this line in a message to them: ![Reference images](${encodeURI(value.sheet)})`,
     `Name an image as ${value.sheetId}#<number>, such as ${value.sheetId}#1: pass it to reference_save to save it, or in pages to search its page.`,
   ]
   if (value.imagesOmitted === true) lines.push('The sheet is not attached because your model does not take images; choose by the titles below.')
@@ -222,18 +229,21 @@ export function formatSearch(value: SearchValue): string {
 /**
  * The model-facing text of a save.
  * @param value - the save's value.
+ * @param project - the game project's absolute folder, from which the text names the folder and files, for a caller
+ * whose other tools take absolute paths only; absent, they are named relative to the project folder.
  * @returns the text.
  */
-export function formatSave(value: SaveValue): string {
-  const lines = [`Saved ${value.saved.length} ${value.saved.length === 1 ? 'reference' : 'references'} for ${value.subject} in ${value.folder}, with their sources in ${value.sources}:`]
+export function formatSave(value: SaveValue, project?: string): string {
+  const shown = (path: string): string => project === undefined ? path : join(project, path)
+  const lines = [`Saved ${value.saved.length} ${value.saved.length === 1 ? 'reference' : 'references'} for ${value.subject} in ${shown(value.folder)}, with their sources in ${shown(value.sources)}:`]
   for (const saved of value.saved) {
     const covered = saved.framesCovered === undefined ? 'its frames' : `its first ${saved.framesCovered} frames`
-    const frames = saved.framesFile === undefined ? '' : `; ${covered}, numbered with their timing: ${saved.framesFile}`
-    lines.push(`- ${saved.file} — ${describeImage(saved)}${frames}${saved.savedEarlier === true ? ' (saved earlier)' : ''}`)
+    const frames = saved.framesFile === undefined ? '' : `; ${covered}, numbered with their timing: ${shown(saved.framesFile)}`
+    lines.push(`- ${shown(saved.file)} — ${describeImage(saved)}${frames}${saved.savedEarlier === true ? ' (saved earlier)' : ''}`)
   }
   for (const failed of value.failed) lines.push(`- Not saved: ${failed.image} ${failed.reason}`)
   if (value.imagesOmitted === true) lines.push('The images are not attached because your model does not take images.')
-  lines.push('Work from them now: pass these files to image_generate in images, when you have it, and say what to take from each, such as the '
+  lines.push('Work from them now: pass this folder to image_generate in images, when you have it, and say what to take from them, such as the '
     + 'proportions and palette; compare what you make in Blender or GIMP with them; and follow a frames sheet\'s frame count and timing.')
   return lines.join('\n')
 }
@@ -377,7 +387,8 @@ export function referenceToolDefinitions(host: ReferenceToolHost, surface: Refer
       + 'Each query runs a web search and takes the main image of every page found, including GIF animations and video '
       + 'posters; pages takes every image of pages you name, such as one the user linked. Returns each image\'s number, '
       + 'title, site, size, and frames, the search\'s id, which names each image as <id>#<number>, and the contact sheet\'s '
-      + 'file, which you show the user as a Markdown image. Save the images you will use with reference_save.',
+      + 'file, which you show as a Markdown image to a user who reads your messages. '
+      + 'Save the images you will use with reference_save.',
     parameters: {
       queries: {
         type: 'array',
@@ -428,12 +439,16 @@ export function referenceToolDefinitions(host: ReferenceToolHost, surface: Refer
   }), defineTool({
     name: 'reference_save',
     description: `Save reference images into the game project's ${REFERENCES_FOLDER}/<subject>/ folder, with each `
-      + 'image\'s source in its SOURCES.md, to study them, pass them to image_generate in images when you have it, and compare your '
+      + 'image\'s source in its SOURCES.md, to study them, pass their folder to image_generate in images when you have it, and compare your '
       + 'work with them. A GIF or animated WebP also gets a sheet of its frames, numbered with each frame\'s timing. '
       + `Godot leaves ${REFERENCES_FOLDER}/ out of the game, so saving references adds no asset to it. Shows you each `
       + 'saved image larger, or an animation\'s frames.',
     parameters: {
-      subject: { type: 'string', required: true, description: 'What the references are for, which names their folder, such as knight or forest tiles.' },
+      subject: {
+        type: 'string',
+        required: true,
+        description: `What the references are for, which names their folder in lowercase letters and digits joined by hyphens, such as knight (${REFERENCES_FOLDER}/knight) or forest tiles (${REFERENCES_FOLDER}/forest-tiles).`,
+      },
       images: {
         type: 'array',
         required: true,
@@ -443,7 +458,7 @@ export function referenceToolDefinitions(host: ReferenceToolHost, surface: Refer
     },
     output: {
       schema: SAVE_SCHEMA,
-      render: (_args, value) => [{ type: 'text', text: formatSave(value) }, ...imageBlocks(value.images)],
+      render: (args, value) => [{ type: 'text', text: formatSave(value, surface.pathsFrom(args)) }, ...imageBlocks(value.images)],
     },
     timeoutMs: host.saveTimeoutMs,
     isConcurrencySafe: () => false,

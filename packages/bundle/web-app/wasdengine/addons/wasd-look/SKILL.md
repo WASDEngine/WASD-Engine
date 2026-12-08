@@ -5,7 +5,7 @@ description: WASD Look 1.0.0 is installed in this project. One WasdLook3D node i
 
 # WASD Look 1.0.0
 
-`res://addons/wasd_look/` (CC0, written by WASD Engine; global classes, no plugin to enable). `WasdLook3D` extends `WorldEnvironment`: it is the scene's environment and owns its sun (`look.sun`) and a light bounced up from the ground (`look.bounce`). Every value was tuned on the Compatibility renderer, which Web builds use, and measured against Forward+: sunlit and shaded surfaces agree within 0.05 of full brightness in every look, most within 0.03.
+`res://addons/wasd_look/` (CC0, written by WASD Engine; global classes, no plugin to enable). `WasdLook3D` extends `WorldEnvironment`: it is the scene's environment and owns its sun (`look.sun`) and a light bounced up from the ground (`look.bounce`). Every value was tuned on the Compatibility renderer, which Web builds use, to within 0.05 of Forward+.
 
 ## Add it
 
@@ -30,7 +30,7 @@ In a `.tscn`: a `WorldEnvironment` node with the script `res://addons/wasd_look/
 | `desert` | Hard sun, dusty horizon, warm bounce |
 | `snow` | Cold clear sky, blue shadows |
 | `studio` | Even backdrop, key light, strong fill: one model, a menu scene |
-| `interior` | No sun, dim even light: a room that its lamps light |
+| `interior` | No sun, too dim to play in: a room that its lamps light |
 
 `look.fade_to("night", 3.0)` moves everything to another look and returns the `Tween`; setting `look` or `hour`, or another fade, stops it where it is, and its `finished` comes right after. `look.set_values({"sky_top": Color(0.3, 0.2, 0.5), "fog": 0.01})` changes single values of the look that shows; `WasdLookPresets.BASE` in `look_presets.gd` names them all.
 
@@ -38,9 +38,9 @@ In a `.tscn`: a `WorldEnvironment` node with the script `res://addons/wasd_look/
 
 Setting `look` also sets the sun's place and `clouds`; change them after it.
 
-- `sun_azimuth`: compass direction the sun shines from, in degrees (0 from -Z, 90 from +X). `sun_elevation`: degrees above the horizon; under 5 the light fades, at 0 it is out. Put the sun to the side of or behind what the camera looks at, so that shadows show its shape.
+- `sun_azimuth`: compass direction the sun shines from, in degrees (0 from -Z, 90 from +X). `sun_elevation`: degrees above the horizon; under 5 the light fades, at 0 it is out. Put the sun beside or behind what the camera looks at, so shadows show its shape.
 - `clouds` 0 to 1; `cloud_drift` (1 a light wind, 0 still) and `cloud_heading`.
-- `sun_strength`, `ambient_strength`, `fog_strength`, `exposure`: multiply the look's values; 1 keeps them. Dark shadows: raise `ambient_strength`. Everything too dark or bright: `exposure`.
+- `sun_strength`, `ambient_strength`, `fog_strength`, `exposure`: multiply the look's values; 1 keeps them. Dark shadows outdoors: raise `ambient_strength`. Everything too dark or bright: `exposure`.
 - `view_distance`: meters at which the world has faded into the sky. Set it to where the terrain or level ends (and the camera's `far` beyond it), or the world's edge shows as a line against the sky.
 - `look.get_horizon_color()` is the color the far world fades into, and the signal `applied` fires whenever the picture's values change, also at every step of a fade or a running day: hand the color on there to whatever fades by its own means, such as a WASD Light fog bank. `look.get_haze_range()` is where such a fade begins and ends to keep step with the fog; the guide of `lite-terrain` has the two lines for its ground.
 - `overcast` (0 to 1) clouds any look or hour over: gray sky, weak sun, closed clouds. `added_fog` thickens the fog by a density per meter: 0.005 veils the distance, 0.03 hides everything beyond 80 meters, sky included. The `wasd-weather` add-on sets both, and its wind turns the clouds (`look.set_wind(wind)`); when it leaves, `cloud_drift` and `cloud_heading` apply again.
@@ -58,7 +58,7 @@ The sun rises at 6 and sets at 18, the moon takes the other half; the looks blen
 
 ## A photographed sky
 
-A real sky lights and reflects better than a drawn one. Get an HDRI with `polyhaven_search` and `polyhaven_download`, or with `ambientcg_search` and `ambientcg_download`, whose panorama is an `.exr` (type hdris; 1k or 2k for Web builds), then:
+Get an HDRI with `polyhaven_search` and `polyhaven_download`, or with `ambientcg_search` and `ambientcg_download`, whose panorama is an `.exr` (type hdris; 1k or 2k for Web builds), then:
 
 ```gdscript
 look.look = "golden_hour"                      # the look nearest the picture: it gives the sun's color, fog, exposure
@@ -70,13 +70,13 @@ A Web build reads the picture a frame after it is set, and the sun moves to its 
 
 ## Lamps
 
-Lights without shadows need nothing: set energy as usual. A light that casts shadows goes through the node:
+Color scales a light as `light_energy` does: keep the largest channel at 1. An `OmniLight3D` fades to nothing at `omni_range`. Lights without shadows need nothing: set energy as usual. A light that casts shadows goes through the node:
 
 ```gdscript
 look.set_shadowed_light($Lamp, 3.0, Color(1.0, 0.8, 0.6))   # node, energy, color
 ```
 
-In a Web build each such light is drawn as a picture of its own and added to the rest, which shows it brighter than its energy says, the more so the brighter the scene: by day as bright as a light of two to eight times the energy. The call sets the energy and color that show the same on every renderer; call it again after the look changes. Give shadows to the one or two lamps that matter: each costs a pass over what it lights, and where several overlap they still add up too bright.
+In a Web build each such light is drawn as a picture of its own and added to the rest, which shows it brighter than its energy says: by day two to eight times. The call sets the energy and color that show the same on every renderer; call it again after the look changes. Give shadows to the one or two lamps that matter: each costs a pass over what it lights, and overlapping ones still add up too bright.
 
 ## What the node owns
 
@@ -86,8 +86,8 @@ Do not set these on `look.environment`, `look.sun`, or `look.bounce`: the sky, t
 
 ## Pitfalls
 
-- A black or burnt-out picture after adding the node: another `WorldEnvironment` or sun is still in the scene, or a material is unshaded.
-- Web builds show the darkest tones darker than desktop Forward+ does. In `night` and `interior` keep what matters lit by the moon or a lamp.
+- A black or burnt-out picture after adding the node: another `WorldEnvironment` or sun is still in the scene, or a material is unshaded; after adding lamps, too many lights (see `wasd-light`'s Pitfalls).
+- Web builds show the darkest tones darker than desktop Forward+ does. In `night` and `interior` keep what matters lit by the moon or a lamp: more `exposure` leaves a dark floor without one near black.
 - Indoors under an outdoor look the sky's light comes through the ceiling: use `interior` and lamps.
 - Reflections on metal and water come from the sky; a level with a roof wants a `ReflectionProbe`.
 

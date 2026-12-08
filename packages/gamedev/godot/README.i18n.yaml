@@ -33,23 +33,26 @@
   en: 38f75051ed0a35df
   zh: 63174e6786c14920
 /deepseek-ai-dsh-godot/use-this-package/game-runs:
-  en: 4b6d05d3be57ebda
-  zh: 486377beb75c6d41
+  en: 20b8bd6a0d8e0ac0
+  zh: dbcfd0cb08dc3d6b
 /deepseek-ai-dsh-godot/use-this-package/the-harness:
-  en: 9a6fbdda54b2ab25
-  zh: 903f808d29440990
+  en: c2685e0228ec2177
+  zh: 1a9557dccd63482d
 /deepseek-ai-dsh-godot/use-this-package/tools:
-  en: 85a6e210a73e78eb
-  zh: 0b06192feead9bcc
+  en: 0a03a0a06c2b4f0d
+  zh: 7c577d704b5a5326
+/deepseek-ai-dsh-godot/use-this-package/play-tests:
+  en: bd8a3e9c05acb794
+  zh: f4affc582af097a0
 /deepseek-ai-dsh-godot/use-this-package/views-code-and-recordings:
-  en: 91eff81c59dde1ad
-  zh: 7f190f45b1fada39
+  en: c24838f660622231
+  zh: 2919c63efa06558a
 /deepseek-ai-dsh-godot/use-this-package/tools-for-connected-agents:
-  en: 50754d3d9a3059fb
-  zh: ea036372770efe56
+  en: a6ab1b6e99493e1e
+  zh: 850523b3d948cfb7
 /deepseek-ai-dsh-godot/use-this-package/game-tab:
-  en: 2ba8bd4b2882e52d
-  zh: 9a5a4653e0d5b194
+  en: a1fbcef6d8f44854
+  zh: 78093d0433b4d64a
 /deepseek-ai-dsh-godot/use-this-package/remote-methods-and-the-frame-route:
   en: 3f7973e7656ba8d0
   zh: 336ef8882e118534
@@ -87,8 +90,8 @@
   en: 22157c5a3bc5f044
   zh: 75f5fce2c05a08ce
 /deepseek-ai-dsh-godot/understand-the-implementation:
-  en: 654a41a6a22bf6ae
-  zh: 564f4d6ed04d3692
+  en: 3e46b8aac7498080
+  zh: 48e31b900b826728
 /deepseek-ai-dsh-godot/understand-the-implementation/verify-against-a-real-runtime:
   en: 2ec921da1f642393
   zh: 0ffce23d880c30b3
@@ -102,47 +105,47 @@
   en: 8cef82d4c83581ef
   zh: 9c723246bc91357d
 /deepseek-ai-dsh-godot/model-experience/godot-tool-declarations/what-the-model-sees:
-  en: a6decad37d54070d
-  zh: 838ba5c7a4009dd0
+  en: 38788b01d8cbaf33
+  zh: ce645e8d57acd697
 /deepseek-ai-dsh-godot/model-experience/godot-tool-declarations/token-effect:
-  en: 3a95767352c61295
-  zh: 7d944e6c20f5fd73
+  en: d31a8dead713095a
+  zh: bedac2451147ef5e
 /deepseek-ai-dsh-godot/model-experience/godot-tool-declarations/kv-cache-effect:
-  en: 42eba7700972d66c
-  zh: 923f5bfa6a121153
+  en: c3026da0f3beba62
+  zh: 943ba375412dee53
 /deepseek-ai-dsh-godot/model-experience/godot-section-in-the-system-prompt:
   en: 9a2a0228ccac0457
   zh: 9a9f0c1b1e0c17c9
 /deepseek-ai-dsh-godot/model-experience/godot-section-in-the-system-prompt/what-the-model-sees:
-  en: 2e62d4047755d79d
-  zh: d90d1819d48d8ae7
+  en: 16784f350c7198c5
+  zh: 1530ae6fe44d3511
 /deepseek-ai-dsh-godot/model-experience/godot-section-in-the-system-prompt/what-the-model-sees/godot-section-text:
   en: 5b7faaeb50336f4b
   zh: f1087c241f6734d3
 /deepseek-ai-dsh-godot/model-experience/godot-section-in-the-system-prompt/token-effect:
-  en: 122ef547b2d295cd
-  zh: a65c71c40e09a548
+  en: 34f381c8d77bbf3d
+  zh: 6c251e19c4833ed7
 /deepseek-ai-dsh-godot/model-experience/godot-section-in-the-system-prompt/kv-cache-effect:
   en: 7055ccc0a0c30685
   zh: fe72ad236b48d482
-/deepseek-ai-dsh-godot/model-experience/tool-results-screenshots-and-new-error-reports:
-  en: 28cf07c27a2e0041
-  zh: 5ef7b4bcef28cb98
-/deepseek-ai-dsh-godot/model-experience/tool-results-screenshots-and-new-error-reports/what-the-model-sees:
-  en: 5ef761ff0d39c0a9
-  zh: 1475b820db417c62
-/deepseek-ai-dsh-godot/model-experience/tool-results-screenshots-and-new-error-reports/what-the-model-sees/missing-runtime-message:
+/deepseek-ai-dsh-godot/model-experience/tool-results-images-and-new-errors-and-warnings:
+  en: 04566ee487510d95
+  zh: b138d95fc702ae73
+/deepseek-ai-dsh-godot/model-experience/tool-results-images-and-new-errors-and-warnings/what-the-model-sees:
+  en: 73cfffb04057f777
+  zh: 59f6dc2ab6ebaa79
+/deepseek-ai-dsh-godot/model-experience/tool-results-images-and-new-errors-and-warnings/what-the-model-sees/missing-runtime-message:
   en: 859d90af1f75cfb3
   zh: f75a462dc1106dbe
-/deepseek-ai-dsh-godot/model-experience/tool-results-screenshots-and-new-error-reports/token-effect:
-  en: 6f130771aa82fb65
-  zh: d49e808322f686b5
-/deepseek-ai-dsh-godot/model-experience/tool-results-screenshots-and-new-error-reports/kv-cache-effect:
+/deepseek-ai-dsh-godot/model-experience/tool-results-images-and-new-errors-and-warnings/token-effect:
+  en: b6103823a26d1963
+  zh: ec3502b6016432c0
+/deepseek-ai-dsh-godot/model-experience/tool-results-images-and-new-errors-and-warnings/kv-cache-effect:
   en: 00af0e13a5a63f94
   zh: d47c97c3223c19f5
 /deepseek-ai-dsh-godot/known-limitations-and-deferred-work:
-  en: 454e7d839cbcb812
-  zh: 0c238f52b1085634
+  en: 3aebb097b6888391
+  zh: 90eeecb7f2179039
 /deepseek-ai-dsh-godot/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 8ec3e73528ddb1a6

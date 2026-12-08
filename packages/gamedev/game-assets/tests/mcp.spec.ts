@@ -1,7 +1,7 @@
 /**
  * Agents connected through WASD Engine's MCP server use the asset tools: the whole chain from the official MCP client
  * over HTTP, through the game MCP server and the asset provider, to the connected agent's Session of the project it
- * names, with the window's drawn images sent as PNG bytes after the details.
+ * names, with the window's drawn images sent as PNG bytes after the details, and a sheet's picture as JPEG bytes.
  */
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -11,6 +11,7 @@ import GameMcpServer, { type GameMcpView } from '@deepseek-ai/dsh-game-mcp'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
+import sharp from 'sharp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MCP_INSTRUCTIONS, NO_WINDOW_STATUS } from '../src/mcp.ts'
 import { NO_WINDOW_MESSAGE } from '../src/tools.ts'
@@ -82,15 +83,15 @@ function text(result: CallResult): string {
 }
 
 describe('the asset tools over WASD Engine\'s MCP server', () => {
-  it('lists both tools as read-only, each needing the project folder, with the plugin\'s line in the server instructions and its guide in a search of the plugin', async () => {
+  it('lists the tools that only read as read-only and asset_sheet, which writes its picture, as not, each needing the project folder, with the plugin\'s line in the server instructions and its guide in a search of the plugin', async () => {
     const { client } = await connected()
     expect(client.getInstructions()).toContain('\n- asset: List a game\'s 2D art and 3D models and look at them.\n')
     expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
     const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('asset_'))
-    expect(tools.map(tool => [tool.name, tool.annotations?.readOnlyHint ?? false])).toEqual([['asset_search', true], ['asset_view', true]])
-    expect(tools.map(tool => tool.inputSchema.required)).toEqual([['project'], ['project', 'path']])
+    expect(tools.map(tool => [tool.name, tool.annotations?.readOnlyHint ?? false])).toEqual([['asset_search', true], ['asset_sheet', false], ['asset_view', true]])
+    expect(tools.map(tool => tool.inputSchema.required)).toEqual([['project'], ['project', 'paths'], ['project', 'path']])
     const plugin = text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'asset' } }))
-    expect(plugin).toContain('- Assets (asset_*, ready, 2 tools)')
+    expect(plugin).toContain('- Assets (asset_*, ready, 3 tools)')
     expect(plugin).toContain(`Assets guide (where it names one of the tools below without the asset_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n\n`)
   }, TIMEOUT)
 
@@ -100,7 +101,7 @@ describe('the asset tools over WASD Engine\'s MCP server', () => {
     ctx.provide('typertGateway', { hasLiveClient: () => open } as never)
     const listed = text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'asset' } }))
     const line = listed.split('\n').find(entry => entry.startsWith('- Assets ('))
-    expect(line).toMatch(/^- Assets \(asset_\*, ready, 2 tools\): /u)
+    expect(line).toMatch(/^- Assets \(asset_\*, ready, 3 tools\): /u)
     expect(line?.endsWith(` ${NO_WINDOW_STATUS}`)).toBe(true)
     const view = await client.callTool({ name: 'call_game_tool', arguments: { name: 'asset_view', arguments: { project: work, path: 'models/knight.glb' } } })
     expect(view.isError).toBe(true)
@@ -108,6 +109,28 @@ describe('the asset tools over WASD Engine\'s MCP server', () => {
     expect(requests).toEqual([])
     open = true
     expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'asset' } }))).not.toContain(NO_WINDOW_STATUS)
+  }, TIMEOUT)
+
+  it('draws a sheet without a window in the agent\'s own Session, saves it in the project, and sends the picture as JPEG bytes after the text', async () => {
+    const { client, ctx, work, saved } = await connected()
+    ctx.provide('typertGateway', { hasLiveClient: () => false } as never)
+    await mkdir(join(work, 'icons'))
+    for (const name of ['coin', 'gem']) {
+      await sharp({ create: { width: 64, height: 64, channels: 4, background: { r: 250, g: 200, b: 40, alpha: 0.5 } } }).png().toFile(join(work, 'icons', `${name}.png`))
+    }
+    const project = await realpath(work)
+    const sheet = await client.callTool({ name: 'call_game_tool', arguments: { name: 'asset_sheet', arguments: { project, paths: ['icons'], small: 32 } } })
+    expect(sheet.isError, text(sheet)).toBeFalsy()
+    const file = join(project, '.wasdengine', 'sheets', 'icons-1.jpg')
+    const bytes = await readFile(file)
+    const { width, height } = await sharp(bytes).metadata()
+    expect(text(sheet)).toBe([
+      `Drew 2 images of ${project}, all 64×64 with transparency, on ${file} (${String(width)}×${String(height)}), each again at 32 px below.`,
+      'In icons: 1 coin.png, 2 gem.png',
+    ].join('\n'))
+    expect(sheet.content).toEqual([expect.objectContaining({ type: 'text' }), { type: 'image', data: bytes.toString('base64'), mimeType: 'image/jpeg' }])
+    // The connected agent's picture is not stored for the Session's model.
+    expect(saved).toEqual([])
   }, TIMEOUT)
 
   it('searches the project the agent names, and refuses a relative project', async () => {

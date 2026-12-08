@@ -24,4 +24,7 @@ export interface BlenderServerOptions extends AppServerOptions {
   readonly scriptLogBytes: number
   readonly executePreviewEdge: number
   readonly executePreviewMaxEdge: number
+  readonly modelTimeoutMs: number
+  readonly modelPictureEdge: number
+  readonly sheetMaxPixels: number
 }

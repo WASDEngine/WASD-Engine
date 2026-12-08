@@ -4,7 +4,8 @@
  * its factory or its own `apply`, and with all of them the overview fits in the 4,096 characters that Claude Code passes
  * to its model, its first paragraph in the 512 that Codex reads on their own, what an agent must do comes before the
  * plugin list, and the line that says the instructions end there comes last. A mounted provider plugin that this spec
- * does not build fails it. `wasdengine/FORK.md` (repository root) lists this spec.
+ * does not build fails it. The `project.godot` settings that `create_game_project` gives name the Godot release that the
+ * Godot provider's description names. `wasdengine/FORK.md` (repository root) lists this spec.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -27,6 +28,7 @@ import { GameToolCatalog, OVERVIEW_LIMIT } from '@deepseek-ai/dsh-game-mcp/src/c
 import * as Gimp from '@deepseek-ai/dsh-gimp'
 import GodotController from '@deepseek-ai/dsh-godot'
 import { godotMcpProvider } from '@deepseek-ai/dsh-godot/src/mcp.ts'
+import * as GraphicsReview from '@deepseek-ai/dsh-graphics-review'
 import { graphicsReviewMcpProvider } from '@deepseek-ai/dsh-graphics-review/src/mcp.ts'
 import { imageMcpProvider } from '@deepseek-ai/dsh-image-generation/src/mcp.ts'
 import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
@@ -128,11 +130,21 @@ function godotRelease(): string | undefined {
 async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>> {
   // The hosts serve tool calls, which this spec makes none of; the providers' descriptions are what the overview lists.
   const host = {} as never
+  // The graphics review's host also sizes its tool's description, so it is the one the shipped configuration makes.
+  const review = GraphicsReview.Config({})
   const catalog = await loadCatalog(ADDONS)
   return new Map<string, GameMcpProvider>([
     ['@deepseek-ai/dsh-agent-feedback', feedbackMcpProvider(host)],
     ['@deepseek-ai/dsh-art-references', referenceMcpProvider(host)],
-    ['@deepseek-ai/dsh-graphics-review', graphicsReviewMcpProvider(host)],
+    ['@deepseek-ai/dsh-graphics-review', graphicsReviewMcpProvider({
+      limits: {
+        maxBytes: review.maxImageBytes, maxEdge: review.maxImageEdge, maxPixels: review.maxImagePixels, minPixels: review.minImagePixels,
+      },
+      timeoutMs: review.timeoutMs,
+      memoryMs: review.reviewMemoryMs,
+      now: Date.now,
+      review: () => Promise.reject(new Error('no review in this spec')),
+    })],
     ['@deepseek-ai/dsh-devlog', devlogMcpProvider(new Devlog({ maxMedia: 4, maxDetailsChars: 2000 }))],
     ['@deepseek-ai/dsh-elevenlabs', elevenLabsMcpProvider(host)],
     ['@deepseek-ai/dsh-image-generation', imageMcpProvider(host)],
@@ -187,4 +199,12 @@ it('fits the overview of the shipped providers in what Claude Code passes to its
   expect(overview.length, `the overview has ${String(overview.length)} characters`).toBeLessThanOrEqual(OVERVIEW_LIMIT)
   // The instructions are the overview alone: a guide after it would be cut, and an agent that sees a cut reads every guide.
   expect(catalog.instructions()).toBe(overview)
+})
+
+it('has create_game_project name the Godot release of the shipped runtime in the project.godot settings it gives', () => {
+  const release = godotRelease()
+  expect(release).toMatch(/^\d+\.\d+$/u)
+  // The Godot provider takes the release from its runtime; the text of create_game_project spells it out.
+  const projects = readFileSync(join(repoRoot, 'packages', 'gamedev', 'game-mcp', 'src', 'projects.ts'), 'utf8')
+  expect(projects).toContain(`config/features starting with "${String(release)}"`)
 })

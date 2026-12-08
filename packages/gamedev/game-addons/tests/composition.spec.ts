@@ -3,8 +3,10 @@
  * registry, skill registry, `skill` tool, and Remote registry: the system prompt lists the catalog, the Session's agent
  * installs and removes add-ons under the `ask` approval policy without a question to the user, a Session in a game
  * project sees an add-on's guide only once the add-on is installed and loads it through the `skill` tool, an add-on
- * that the user turned off stays out of the prompt, the tool, the guides, and the Blender index, and the plugin's tool,
- * prompt section, guides, and game MCP provider leave with its fiber.
+ * that the user turned off stays out of the prompt, the tool, the guides, and the Blender index, a call that installs
+ * several add-ons imports the project once, a `batchChars` below `resultChars` stops the plugin's start, the Config
+ * takes no `resultChars` below 1,024, and the plugin's tool, prompt section, guides, and game MCP provider leave with
+ * its fiber.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -47,12 +49,14 @@ const signal = new AbortController().signal
  * @param before - runs with the configuration before the plugin starts, such as to leave a store from an earlier version.
  * @param allowed - the user's switches; every add-on is on by default.
  * @param guides - the `SKILL.md` files of the guides that go with the add-ons; none by default.
+ * @param limits - the result limits; the Config's defaults by default.
  */
 async function compose(
   catalogDir?: string,
   before?: (config: { readonly blenderStore: string }) => Promise<void>,
   allowed?: Record<string, boolean>,
   guides?: readonly string[],
+  limits?: { readonly resultChars?: number; readonly batchChars?: number },
 ) {
   dir = await scratch('compose')
   const project = await writeProject(join(dir.root, 'work', 'game'))
@@ -85,7 +89,7 @@ async function compose(
   await before?.(config)
   // The fiber resolves the raw configuration, which turns `allowed` into its live reference.
   const fiber = ctx.plugin(GameAddons, {
-    ...config, ...allowed === undefined ? {} : { allowed }, ...guides === undefined ? {} : { guides: [...guides] },
+    ...config, ...allowed === undefined ? {} : { allowed }, ...guides === undefined ? {} : { guides: [...guides] }, ...limits,
   })
   await fiber
   const scope = ctx.plugin(() => {})
@@ -144,6 +148,25 @@ describe('game add-ons plugin', () => {
     expect((await call(context, agent, TOOL_NAME, { action: 'remove', id: 'test-camera' })).isError).toBe(false)
     expect(await guideNames(context, project, agent)).toEqual([])
     expect(asked).toEqual([])
+  })
+
+  it('installs several add-ons in one call with one import of the project, and lists each one\'s guide as a skill', async () => {
+    const { ctx: context, project, agent, imports, asked } = await compose()
+    const installed = await call(context, agent, TOOL_NAME, { action: 'install', ids: ['test-camera', 'test-rig', 'test-trees'] })
+    expect(installed.isError).toBe(false)
+    expect(text(installed)).toMatch(new RegExp(`^Installed 3 add-ons in ${project.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&')} and imported the project once\\.\n`, 'u'))
+    // The camera's entry asks for a second pass of the one import.
+    expect(imports).toEqual([project, project])
+    expect((await guideNames(context, project, agent)).sort()).toEqual(['test-camera', 'test-rig', 'test-trees'])
+    expect(asked).toEqual([])
+  })
+
+  it('does not start with a batchChars below its resultChars, and takes no resultChars below 1,024', async () => {
+    await expect(compose(undefined, undefined, undefined, undefined, { resultChars: 9000, batchChars: 8192 }))
+      .rejects.toThrow('Game add-ons plugin: batchChars (8192) must be at least resultChars (9000), since a result that joins several add-ons holds one whole result each.')
+    const required = { catalogDir: '/unused/catalog', dataRoot: '/unused/data', blenderStore: '/unused/store' }
+    expect(() => GameAddons.Config({ ...required, resultChars: 1023, batchChars: 2048 })).toThrow('$.resultChars expected number >= 1024 but got 1023')
+    expect(GameAddons.Config({ ...required, resultChars: 1024, batchChars: 2048 }).resultChars).toBe(1024)
   })
 
   it('serves the Add-ons dialog: every add-on with its switch, and its presence in the Workspace folder\'s project when there is one', async () => {

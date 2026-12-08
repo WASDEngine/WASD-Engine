@@ -1,25 +1,28 @@
 /**
  * `edit_video` of the Blender server: cut video clips, images, and color cards into one video with titles, captions,
  * narration, music, and sound effects in Blender's Video Sequence Editor. The tool checks the edit's fields and that
- * its files exist, fills in every default, writes the edit as JSON under `edits/` in `dataRoot`, and runs
- * `py/wasd_edit_video.py` on it through the server's script runs, in a Blender process of its own. The script measures
- * the files, lays the scenes out, renders the .mp4 file and the .srt file of its captions unless the edit is a draft,
- * and leaves `report.json` and JPEG sheets of frames in the run's `files` folder, or `error.json` for an edit that does
- * not fit together, such as narration longer than its scene. The result gives the timeline as text and shows the first
- * sheets.
+ * its files exist, fills in every default, writes the edit as JSON under `edits/` in `dataRoot`, and runs the copy of
+ * `py/wasd_edit_video.py` under `dataRoot` on it through the server's script runs, in a Blender process of its own.
+ * The script measures the files, lays the scenes out, renders the .mp4 file and the .srt file of its captions unless
+ * the edit is a draft, and leaves `report.json` and JPEG sheets of frames in the run's `files` folder, or `error.json`
+ * for an edit that does not fit together, such as narration longer than its scene. The result gives the timeline as
+ * text and shows the first sheets.
  * @module
  */
 import { randomUUID } from 'node:crypto'
 import type { BigIntStats } from 'node:fs'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
-import { defineAppTool, formatBytes, type AppTool, type AppToolDependencies } from '@deepseek-ai/dsh-app-mcp'
+import { defineAppTool, formatBytes, materializePayload, type AppTool, type AppToolDependencies } from '@deepseek-ai/dsh-app-mcp'
+import { absolutePath } from './paths.ts'
 import type { BlenderScripts, ScriptCallReport } from './scripts.ts'
 
-/** The renderer script, beside the worker script in `py/`; `src/` and the built `lib/` sit at the same depth. */
-export const EDIT_VIDEO_SCRIPT = fileURLToPath(new URL('../py/wasd_edit_video.py', import.meta.url))
+/**
+ * The renderer script, beside the worker script in `py/`; `src/` and the built `lib/` sit at the same depth. A packaged
+ * Desktop app keeps it inside `app.asar`, so the run uses its copy under `dataRoot`.
+ */
+export const EDIT_VIDEO_SCRIPT = new URL('../py/wasd_edit_video.py', import.meta.url)
 
 /** Folder under `dataRoot` that holds the edits while their runs read them. */
 export const EDITS_FOLDER = 'edits'
@@ -35,11 +38,6 @@ export const IMAGE_EXTENSIONS: readonly string[] = ['.png', '.jpg', '.jpeg', '.w
 
 /** File extensions of narration, music, and sounds. */
 export const AUDIO_EXTENSIONS: readonly string[] = ['.mp3', '.wav', '.ogg', '.flac', '.m4a']
-
-const PATH_MAX = 4096
-function absolutePath(description: string): z.ZodString {
-  return z.string().min(1).max(PATH_MAX).refine(value => isAbsolute(value), 'must be an absolute path').describe(description)
-}
 
 const Shot = z.object({
   file: absolutePath('Video or image file.').optional(),
@@ -437,7 +435,7 @@ export function editVideoTool(dependencies: AppToolDependencies, scripts: Pick<B
       let report: ScriptCallReport
       try {
         report = await scripts.run({
-          script: EDIT_VIDEO_SCRIPT,
+          script: await materializePayload(EDIT_VIDEO_SCRIPT, dependencies.dataRoot),
           runs: [{ args: [editPath], name: 'edit-video' }],
           timeoutMs: (args.timeout_seconds ?? defaultTimeoutSeconds) * 1000,
           callTimeoutMs: dependencies.maxTimeoutMs,

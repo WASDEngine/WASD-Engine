@@ -9,8 +9,8 @@
   en: 285f30e1329ff1bb
   zh: 0321ba961fa54bd5
 /deepseek-ai-dsh-elevenlabs/summary:
-  en: 2e00e8301ca2d462
-  zh: 95d0209ae4d72187
+  en: ccd460c9105014cf
+  zh: 8284179482068641
 /deepseek-ai-dsh-elevenlabs/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,14 +18,17 @@
   en: bbff250eba0f1b89
   zh: 0a618f05cc88ee2b
 /deepseek-ai-dsh-elevenlabs/use-this-package/default-composition:
-  en: 21fa7b6df909834a
-  zh: 7c3e4a9aa3d123e5
+  en: 3883d6f59a1b29f2
+  zh: e75cc4017a9cfa5a
 /deepseek-ai-dsh-elevenlabs/use-this-package/the-tools:
-  en: e4179b690e336529
-  zh: 3fc49286c9199069
+  en: d689ae450d0bea1f
+  zh: 459b54d42d5d5b77
+/deepseek-ai-dsh-elevenlabs/use-this-package/sound-effect-sets:
+  en: e9ccfe255f8b2a30
+  zh: e6382eb0053073c3
 /deepseek-ai-dsh-elevenlabs/use-this-package/prices-and-the-account:
-  en: 920663db337236bf
-  zh: 19a0bb650dcac044
+  en: 099b1c3b9bbe62d2
+  zh: cbb6a64252a190d4
 /deepseek-ai-dsh-elevenlabs/use-this-package/voice-clones:
   en: b63ca4f41ea46482
   zh: 3e735f8cbe2cd73b
@@ -33,8 +36,8 @@
   en: 2cf7378675c30363
   zh: 217bff4db8c771a4
 /deepseek-ai-dsh-elevenlabs/understand-the-implementation:
-  en: 77cc24aeddfeefdc
-  zh: a751ffef8f133db6
+  en: 72f1f8d95bf129f3
+  zh: ea2997acee4398af
 /deepseek-ai-dsh-elevenlabs/further-exploration:
   en: 205fdedd87a6a98f
   zh: 59ee7c1270db75fe
@@ -45,11 +48,11 @@
   en: 4569c30d38d0009c
   zh: 3db1377eb0f3c532
 /deepseek-ai-dsh-elevenlabs/model-experience/tool-declarations/what-the-model-sees:
-  en: d5c30dff53b76708
-  zh: b71a4845650c0fc9
+  en: ab796c13b25fc5c8
+  zh: 6b3f2d6e540e6a26
 /deepseek-ai-dsh-elevenlabs/model-experience/tool-declarations/token-effect:
-  en: c259505c5c4f215e
-  zh: 391f9fac818a1351
+  en: b7af6152a748a447
+  zh: 38a4b0154471de87
 /deepseek-ai-dsh-elevenlabs/model-experience/tool-declarations/kv-cache-effect:
   en: 0c34b7e6e0e2f470
   zh: 9fd227b419b111fb
@@ -57,17 +60,17 @@
   en: beaabb79f229692a
   zh: 8573891441963be4
 /deepseek-ai-dsh-elevenlabs/model-experience/tool-results/what-the-model-sees:
-  en: b3a74aa19c53266d
-  zh: 9c50d5042ddd485a
+  en: 456c95128e64495e
+  zh: 5e7e523aa7523674
 /deepseek-ai-dsh-elevenlabs/model-experience/tool-results/token-effect:
-  en: c0221febfbb84798
-  zh: 44f41f2843e297e7
+  en: b60af757b6be545d
+  zh: 7717168bc33534c2
 /deepseek-ai-dsh-elevenlabs/model-experience/tool-results/kv-cache-effect:
   en: 49b9a70497a9d6bc
   zh: 9c36aea51ad3bba1
 /deepseek-ai-dsh-elevenlabs/known-limitations-and-deferred-work:
-  en: a13c7eb68e420672
-  zh: 969aca191710f1fa
+  en: 50c96b51438049d6
+  zh: cd33b54132dc316e
 /deepseek-ai-dsh-elevenlabs/known-limitations-and-deferred-work/dev-note:
   en: fdc13bebbad43959
   zh: b2bed215775144b5

@@ -105,6 +105,24 @@ extends SceneTree
 ## main thread alone, while earlier runtimes record them on every thread without a lock, which can crash a game that
 ## runs scripts on other threads.
 ##
+## Every answer follows the log entries the game logged before it, so the lines that `eval` code printed and the errors
+## it logged reach the Host before its answer. The error answer of `eval` code that stopped at an error carries
+## `script`, the path under which the code was compiled: its message lists the entries of that file that the game
+## logged while the code ran, which the log holds too. Code compiled as one expression, whose value `run` returns, and
+## whose only error is VOID_VALUE_ERROR answers that it returned nothing, and the error stays out of the log: GDScript
+## logs it when a value comes from a native method without one that it resolves only while the code runs, such as
+## `hide()` on the node that `get_node()` returns, and only after the call ran.
+##
+## A `locate` request finds the visible Control in the game window that a click aims at: `target` is the control's
+## text, its `text` property or a RichTextLabel's text without tags, matched exactly and then without case, buttons
+## before other controls and the last in tree order among equals, or a node path that starts with "/". It answers
+## `found`, the control's node path (`path`), `class`, `text`, the center in window pixels (`x`, `y`), and `disabled`,
+## whether it is a disabled button; or `found` false and a `reason`: `no_match`, `missing`, `not_control`, `elsewhere`
+## (in a viewport that the game window does not show, such as a SubViewport), or `hidden`. Both list the texts of up to
+## LOCATE_MAX_BUTTONS visible buttons as `buttons`. It visits at most LOCATE_MAX_NODES nodes, internal children
+## included, and of the viewports below the root only the visible windows that the game window shows, such as dialogs
+## and popups, which Godot embeds in it unless the project turns that off.
+##
 ## A `pace` request with a positive `maxFps` caps Engine.max_fps at that rate, or at the game's own cap when that is
 ## lower; `maxFps` 0 restores the game's own cap. The Host caps a game that nobody shows or uses and lifts the cap
 ## before the requests it sends to a capped game. Godot applies no frame limit to a game with `--fixed-fps`, so while
@@ -175,6 +193,7 @@ const LAYER_CONTEXT_META := &"wasd_layer_context_id"
 const CODE_HEAD := "extends Node\n\n\nvar tree: SceneTree\nvar root: Window\nvar scene: Node\nvar node: Object\n\n\nfunc run():\n"
 const CODE_HEAD_LINES := 10
 const EVAL_PATH := "res://wasd_eval_%d.gd"
+const VOID_VALUE_ERROR := 'Trying to get a return value of a method that returns "void"'
 const REGION_MAX_FACTOR := 8  # largest whole factor by which a small screenshot region grows
 const VIEW_MAX_SIDE := 4096
 const VIEW_FRAMES := 8  # frames a view draws before its capture, so temporal antialiasing and other temporal effects settle
@@ -183,6 +202,8 @@ const VIEW_BONE_RADIUS := 0.25  # meters a view frames around a bone
 const VIEW_YAW := 30.0
 const VIEW_PITCH := 10.0
 const VIEW_MAX_NODES := 50000  # nodes a view visits to measure its subject
+const LOCATE_MAX_NODES := 50000  # nodes a locate request visits
+const LOCATE_MAX_BUTTONS := 20  # texts of visible buttons a locate answer lists
 const ISOLATE_LAYER := 20  # the render layer that an isolated view draws alone
 const RECORD_MAX_IN_FLIGHT := 6  # frames of a recording being copied or encoded at once
 const RECORD_MAX_OUTBOX := 48 * 1024 * 1024  # bytes waiting for the connection beyond which a real-time recording skips frames
@@ -321,6 +342,16 @@ class HarnessLogger extends Logger:
 			_swallow = ""
 		_mutex.unlock()
 		return entries
+
+	## Drops the entries of `path` that wait to be sent.
+	func discard(path: String) -> void:
+		_mutex.lock()
+		var kept: Array[Dictionary] = []
+		for entry in _pending:
+			if entry.get("file", "") != path:
+				kept.append(entry)
+		_pending = kept
+		_mutex.unlock()
 
 	func _log_message(message: String, error: bool) -> void:
 		_push({"level": "stderr" if error else "stdout", "message": bounded(message.trim_suffix("\n"), LOG_MAX_CHARS)})
@@ -829,6 +860,8 @@ func _handle(message: Dictionary, now: float) -> void:
 			_eval(id, message, now)
 		"tree":
 			_tree(id, message)
+		"locate":
+			_locate(id, message)
 		"performance":
 			_start_sample(id, message, now)
 		"audio":
@@ -1704,7 +1737,8 @@ func _add_global_names(names: PackedStringArray, values: Array) -> void:
 
 ## Runs `code` as the body of a GDScript function, which may use lambdas, the engine singletons, the autoloads, and
 ## `await`, and answers with the value it returns, or with its compile or script errors. Its answer waits for an
-## `await` until `deadline` (real seconds, 0 for none), when it answers that the code did not finish.
+## `await` until `deadline` (real seconds, 0 for none), when it answers that the code did not finish. The header says
+## how it answers an expression whose value comes from a native method without a return value.
 func _run_code(id, code: String, base: Object, deadline: float) -> void:
 	_eval_serial += 1
 	var path := EVAL_PATH % _eval_serial
@@ -1727,11 +1761,15 @@ func _run_code(id, code: String, base: Object, deadline: float) -> void:
 	var value = await runner.call("run")
 	var errors := _logger.unwatch(path)
 	runner.queue_free()
+	if compiled[1] == CODE_HEAD_LINES + 1 and errors.size() == 1 and str(errors[0].get("message", "")) == VOID_VALUE_ERROR:
+		# The expression's value comes from a native method without one, which GDScript checks after the call ran.
+		_logger.discard(path)
+		errors = []
 	if not _evals.has(id):
 		return
 	_evals.erase(id)
 	if not errors.is_empty():
-		_reply_error(id, "the code stopped at an error:\n%s" % _code_errors(errors, compiled[1]))
+		_reply_error(id, "the code stopped at an error:\n%s" % _code_errors(errors, compiled[1]), path)
 		return
 	_reply(id, {"value": _json_value(value), "valueType": type_string(typeof(value))})
 
@@ -1778,6 +1816,120 @@ func _advance_evals(now: float) -> void:
 		if deadline > 0.0 and now >= deadline:
 			_evals.erase(id)
 			_reply_error(id, "the code did not finish within its time limit; it keeps running in the game")
+
+
+## Answers `locate`: the visible Control in the game window that `target` names, by its text or by a node path that
+## starts with "/", with its node path, class, text, center in window pixels, and whether it is a disabled button; or
+## `found` false and why. Both list the texts of up to LOCATE_MAX_BUTTONS visible buttons.
+func _locate(id, message: Dictionary) -> void:
+	var target := str(message.get("target", ""))
+	if target.strip_edges().is_empty():
+		_reply_error(id, "locate.target must name a control's text or node path")
+		return
+	var controls: Array[Control] = []
+	var stack: Array[Node] = [root]
+	var visited := 0
+	while not stack.is_empty() and visited < LOCATE_MAX_NODES:
+		var node: Node = stack.pop_back()
+		visited += 1
+		if node is Control and node.is_visible_in_tree():
+			controls.append(node)
+		# A dialog's buttons are internal children of the dialog.
+		if node != root and node is Viewport and not (_embedded(node) and (node as Window).visible):
+			continue
+		var children := node.get_children(true)
+		for i in range(children.size() - 1, -1, -1):
+			stack.append(children[i])
+	var buttons := PackedStringArray()
+	for control in controls:
+		if control is BaseButton and buttons.size() < LOCATE_MAX_BUTTONS:
+			var label := _control_text(control)
+			if not label.is_empty() and not buttons.has(label):
+				buttons.append(label)
+	var found: Control = null
+	if target.begins_with("/"):
+		var node := root.get_node_or_null(NodePath(target))
+		var reason := ""
+		if node == null:
+			reason = "missing"
+		elif not node is Control:
+			reason = "not_control"
+		elif not _in_game_window(node):
+			reason = "elsewhere"
+		elif not (node as Control).is_visible_in_tree():
+			reason = "hidden"
+		if not reason.is_empty():
+			_reply(id, {"found": false, "reason": reason, "buttons": buttons})
+			return
+		found = node
+	else:
+		# Exact text first, then text without case; a button before another control; the last in tree order among equals.
+		var lowered := target.strip_edges().to_lower()
+		var best := 0
+		for control in controls:
+			var label := _control_text(control)
+			if label.is_empty():
+				continue
+			var rank := 0
+			if label == target.strip_edges():
+				rank = 4 if control is BaseButton else 3
+			elif label.to_lower() == lowered:
+				rank = 2 if control is BaseButton else 1
+			if rank > 0 and rank >= best:
+				best = rank
+				found = control
+		if found == null:
+			_reply(id, {"found": false, "reason": "no_match", "buttons": buttons})
+			return
+	var center := _window_point(found, found.size / 2.0)
+	_reply(id, {
+		"found": true, "path": str(found.get_path()), "class": found.get_class(), "text": _control_text(found),
+		"x": center.x, "y": center.y, "disabled": found is BaseButton and (found as BaseButton).disabled, "buttons": buttons,
+	})
+
+
+## Whether `viewport` is a window that Godot embeds in the viewport that shows it, as it embeds dialogs and popups.
+func _embedded(viewport: Viewport) -> bool:
+	return viewport is Window and (viewport as Window).is_embedded()
+
+
+## The viewport that shows an embedded window: the nearest viewport above it that embeds windows.
+func _embedder(window: Window) -> Viewport:
+	var viewport: Viewport = window.get_parent().get_viewport()
+	while viewport != root and not viewport.gui_embed_subwindows:
+		viewport = viewport.get_parent().get_viewport()
+	return viewport
+
+
+## Whether the game window shows `node`'s viewport when it is visible: the root viewport, or a window embedded in the
+## root viewport or in such a window.
+func _in_game_window(node: Node) -> bool:
+	var viewport := node.get_viewport()
+	while viewport != root:
+		if not _embedded(viewport):
+			return false
+		viewport = _embedder(viewport as Window)
+	return true
+
+
+## A point of `control`, in its own coordinates, in window pixels: through the canvas of its viewport, the place of each
+## embedded window that holds it within the viewport that shows the window, and the stretch of the root viewport.
+func _window_point(control: Control, point: Vector2) -> Vector2:
+	var at := control.get_global_transform_with_canvas() * point
+	var viewport := control.get_viewport()
+	while viewport != root and _embedded(viewport):
+		var window := viewport as Window
+		at = Vector2(window.position) + window.get_final_transform() * at
+		viewport = _embedder(window)
+	return root.get_final_transform() * at
+
+
+## The text a control shows: its `text` property, or a RichTextLabel's text without its tags, without surrounding space.
+func _control_text(control: Control) -> String:
+	if control is RichTextLabel:
+		return (control as RichTextLabel).get_parsed_text().strip_edges()
+	var text = control.get("text")
+	return text.strip_edges() if text is String else ""
 
 
 func _tree(id, message: Dictionary) -> void:
@@ -2655,17 +2807,24 @@ func _send_logs(entries: PackedStringArray) -> void:
 func _reply(id, body: Dictionary) -> void:
 	if id == null:
 		return
+	# The entries logged before the answer, such as the lines that `eval` code printed, reach the Host before it.
+	_flush_logs()
 	body["type"] = "result"
 	body["id"] = id
 	body["ok"] = true
 	_send_json(body)
 
 
-func _reply_error(id, message: String) -> void:
+## Answers a request with an error; `script_path` names the file whose log entries the message lists, if it lists any.
+func _reply_error(id, message: String, script_path := "") -> void:
 	if id == null:
 		push_warning("WASD Engine harness: " + message)
 		return
-	_send_json({"type": "result", "id": id, "ok": false, "error": message})
+	_flush_logs()
+	var body := {"type": "result", "id": id, "ok": false, "error": message}
+	if not script_path.is_empty():
+		body["script"] = script_path
+	_send_json(body)
 
 
 ## Sends a JSON message. One larger than MAX_MESSAGE_BYTES, which the Host would refuse, is not sent: an answer becomes

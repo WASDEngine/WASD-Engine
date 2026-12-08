@@ -6,7 +6,7 @@
  */
 import type { Stats } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { untilAborted } from './abort.ts'
 import { turnOffBlenderImport } from './blender-import.ts'
@@ -95,10 +95,41 @@ async function changedAfter(path: string, time: number): Promise<boolean> {
 }
 
 /**
- * Whether a file that Godot's import reads changed after a time. The walk skips what the import skips: hidden files
- * and folders, the project's data folder, and folders that hold a `.gdignore` file or another project's
- * `project.godot`. It also skips the `.import` and `.uid` files that the import writes beside the files it imports.
- * Symbolic links to folders are not followed.
+ * The files that Godot's import reads and that changed after a time, up to a number of them, in name order. The walk
+ * skips what the import skips: hidden files and folders, the project's data folder, and folders that hold a
+ * `.gdignore` file or another project's `project.godot`. It also skips the `.import` and `.uid` files that the import
+ * writes beside the files it imports. Symbolic links to folders are not followed.
+ * @param projectDir - absolute project folder.
+ * @param dataDirectory - name of the project's data folder.
+ * @param time - milliseconds since the epoch.
+ * @param limit - most files found; the walk stops at this many.
+ * @param signal - cancellation.
+ * @returns the absolute paths of such files.
+ */
+async function findChanged(projectDir: string, dataDirectory: string, time: number, limit: number, signal: AbortSignal): Promise<string[]> {
+  const found: string[] = []
+  const walk = async (directory: string): Promise<void> => {
+    signal.throwIfAborted()
+    const entries = await readDirectory(directory)
+    const top = directory === projectDir
+    if (!top && entries.some(entry => !entry.isDirectory() && (entry.name === '.gdignore' || entry.name === 'project.godot'))) return
+    for (const entry of entries) {
+      if (found.length >= limit) return
+      if (entry.name.startsWith('.') || (top && entry.name === dataDirectory)) continue
+      const path = join(directory, entry.name)
+      if (entry.isDirectory()) {
+        await walk(path)
+      } else if (!IMPORT_SIDECAR.test(entry.name) && await changedAfter(path, time)) {
+        found.push(path)
+      }
+    }
+  }
+  await walk(projectDir)
+  return found
+}
+
+/**
+ * Whether a file that Godot's import reads changed after a time, as {@link findChanged} walks the project.
  * @param projectDir - absolute project folder.
  * @param dataDirectory - name of the project's data folder.
  * @param time - milliseconds since the epoch.
@@ -106,23 +137,36 @@ async function changedAfter(path: string, time: number): Promise<boolean> {
  * @returns whether such a file changed after `time`.
  */
 async function changedSince(projectDir: string, dataDirectory: string, time: number, signal: AbortSignal): Promise<boolean> {
-  const walk = async (directory: string): Promise<boolean> => {
-    signal.throwIfAborted()
-    const entries = await readDirectory(directory)
-    const top = directory === projectDir
-    if (!top && entries.some(entry => !entry.isDirectory() && (entry.name === '.gdignore' || entry.name === 'project.godot'))) return false
-    for (const entry of entries) {
-      if (entry.name.startsWith('.') || (top && entry.name === dataDirectory)) continue
-      const path = join(directory, entry.name)
-      if (entry.isDirectory()) {
-        if (await walk(path)) return true
-      } else if (!IMPORT_SIDECAR.test(entry.name) && await changedAfter(path, time)) {
-        return true
-      }
-    }
-    return false
-  }
-  return await walk(projectDir)
+  return (await findChanged(projectDir, dataDirectory, time, 1, signal)).length > 0
+}
+
+/** The project files that changed after a time, as {@link changedProjectFiles} lists them. */
+export interface ChangedFiles {
+  /** Paths relative to the project folder, with forward slashes, in name order. */
+  readonly paths: readonly string[]
+  /** How many more files changed than `paths` lists. */
+  readonly more: number
+}
+
+/** Files that a game neither imports nor loads as resources, such as an agent's plan or notes, which do not count as changes. */
+const NOT_GAME_FILE = /\.md$/iu
+
+/**
+ * The files that Godot's import reads and that changed after a time, such as the start of a game, which then runs older
+ * versions of them. The walk skips what the import skips: hidden files and folders, the project's data folder, folders
+ * that hold a `.gdignore` file or another project's `project.godot`, and the `.import` and `.uid` files beside imported
+ * files; Markdown files do not count.
+ * @param projectDir - absolute project folder, holding `project.godot`.
+ * @param time - milliseconds since the epoch.
+ * @param limit - most paths listed.
+ * @param signal - cancellation.
+ * @returns the first `limit` such files and how many more there are.
+ */
+export async function changedProjectFiles(projectDir: string, time: number, limit: number, signal: AbortSignal): Promise<ChangedFiles> {
+  const dataDirectory = projectDataDirectory(await readFile(join(projectDir, 'project.godot'), 'utf8'))
+  const changed = await findChanged(projectDir, dataDirectory, time, Number.POSITIVE_INFINITY, signal)
+  const found = changed.filter(path => !NOT_GAME_FILE.test(path))
+  return { paths: found.slice(0, limit).map(path => relative(projectDir, path).split(sep).join('/')), more: Math.max(0, found.length - limit) }
 }
 
 /** An operation waiting for its turn on a project. */

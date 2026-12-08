@@ -1,18 +1,19 @@
 /**
  * Headless Blender tools for the agent. The Host plugin registers the `wasd_blender` MCP server with
  * the MCP server manager; the server process (`worker.ts`) starts a Session's Blender worker on its first
- * tool call, and runs `run_script` in Blender processes of their own. Activation never downloads, installs, or
- * starts Blender.
+ * tool call, and runs `run_script`, `build_models`, and `edit_video` in Blender processes of their own. Activation
+ * never downloads, installs, or starts Blender.
  *
  * Function plugin: named exports `name`, `inject`, `Config`, and `apply`.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { AGENT_IMAGE_MAX_EDGE, AppMcpConfig, registerAppMcpPlugin } from '@deepseek-ai/dsh-app-mcp'
+import { AGENT_IMAGE_MAX_EDGE, AppMcpConfig, TOOL_CALL_RESERVE_MS, registerAppMcpPlugin } from '@deepseek-ai/dsh-app-mcp'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import type {} from '@deepseek-ai/dsh-mcp-manager'
-import { BPY_VERSION_PATTERN, PYTHON_VERSION_PATTERN } from './environment.ts'
+import { BPY_VERSION_PATTERN, MIN_MODEL_TIMEOUT_MS, MIN_SHEET_PIXELS, PYTHON_VERSION_PATTERN } from './environment.ts'
 import { BLENDER_GAME_MCP_DESCRIPTION, BLENDER_INSTRUCTIONS, BLENDER_SERVER_NAME } from './instructions.ts'
+import { WASD_MODEL_REFERENCE } from './model-reference.ts'
 import type { BlenderBackend } from './types.ts'
 
 export type { BlenderBackend, BlenderServerOptions } from './types.ts'
@@ -53,21 +54,28 @@ export interface Config extends AppMcpConfig {
    * empty leaves `wasd_addons` without add-ons.
    */
   addonStore: string
-  /** Most `run_script` runs that run at once on any computer, whichever calls asked for them. */
+  /**
+   * Most script runs that run at once on any computer, whichever calls asked for them: the runs of `run_script`, one per
+   * model and one per sheet of `build_models`, and one per `edit_video` call.
+   */
   maxScripts: number
   /**
-   * Bytes of the computer's physical memory for each `run_script` run: at most the computer's memory divided by this,
+   * Bytes of the computer's physical memory for each script run: at most the computer's memory divided by this,
    * rounded to the nearest whole number, run at once; 0 leaves memory out of the limit.
    */
   scriptMemoryBytes: number
   /**
-   * Logical processors for each `run_script` run: at most the computer's logical processors divided by this, rounded
-   * down, run at once; 0 leaves processors out of the limit.
+   * Logical processors for each script run: at most the computer's logical processors divided by this, rounded down,
+   * run at once, and the `wasd_model` library bakes and renders with this many threads in a run; 0 leaves processors
+   * out of the limit, and the library then uses 2 threads.
    */
   scriptCores: number
-  /** Folders of `run_script` calls kept under `script-runs/` in `dataRoot`; a new call deletes the oldest beyond this. */
+  /**
+   * Folders of script calls kept under `script-runs/` in `dataRoot`, a `build_models` call with a sheet counting as two;
+   * a new call deletes the oldest beyond this.
+   */
   keptScriptResults: number
-  /** Most bytes of output that a `run_script` run keeps in its `output.log`; later output is left out. */
+  /** Most bytes of output that a script run keeps in its `output.log`; later output is left out. */
   scriptLogBytes: number
   /**
    * Edge in pixels of each view of the preview that `execute_python` renders after its code. Each image stays in the
@@ -76,6 +84,21 @@ export interface Config extends AppMcpConfig {
   executePreviewEdge: number
   /** Longest edge in pixels of the image of that preview, to which a preview of several views is scaled down. */
   executePreviewMaxEdge: number
+  /**
+   * Time limit of one model of a `build_models` call that names no `timeout_seconds`; at most `toolCallTimeoutMs` less
+   * 30 s, the time that one call may take.
+   */
+  modelTimeoutMs: number
+  /**
+   * Edge in pixels of each of the four views in the picture that `build_models` returns of each model, which is twice
+   * as wide and high. Each picture stays in the agent's context.
+   */
+  modelPictureEdge: number
+  /**
+   * Most pixels of a `build_models` sheet, whose longest edge is also at most 1568 pixels: keep it within what the
+   * graphics review reads at full detail, its `maxImagePixels`.
+   */
+  sheetMaxPixels: number
 }
 
 /** Validates the configuration when the plugin loads. */
@@ -95,6 +118,9 @@ export const Config: z<Partial<Config>, Config> = z.object({
   scriptLogBytes: z.natural().min(1).default(16 * 1024 ** 2),
   executePreviewEdge: z.natural().min(64).max(AGENT_IMAGE_MAX_EDGE).default(512),
   executePreviewMaxEdge: z.natural().min(64).max(AGENT_IMAGE_MAX_EDGE).default(768),
+  modelTimeoutMs: z.natural().min(MIN_MODEL_TIMEOUT_MS).max(MAX_TIMER_DELAY_MS).default(300_000),
+  modelPictureEdge: z.natural().min(64).max(AGENT_IMAGE_MAX_EDGE / 2).default(384),
+  sheetMaxPixels: z.natural().min(MIN_SHEET_PIXELS).max(AGENT_IMAGE_MAX_EDGE ** 2).default(1_150_000),
   // Schemastery erases object field types on dict; the shared Config declares their output types.
   ...AppMcpConfig.dict as { [Key in keyof AppMcpConfig]: z<unknown, AppMcpConfig[Key]> },
 })
@@ -103,9 +129,15 @@ export const Config: z<Partial<Config>, Config> = z.object({
  * Register the Blender MCP server for this plugin's lifetime.
  * @param ctx - plugin context with the MCP server manager.
  * @param config - validated configuration.
- * @throws Error when dataRoot, uvPath, blenderPath, or addonStore is not absolute.
+ * @throws Error when dataRoot, uvPath, blenderPath, or addonStore is not absolute, or when `modelTimeoutMs` is more
+ *   than one tool call may take; the errors of `registerAppMcpPlugin`.
  */
 export function apply(ctx: Context, config: Config): void {
+  const callMs = config.toolCallTimeoutMs - TOOL_CALL_RESERVE_MS
+  if (config.modelTimeoutMs > callMs) {
+    throw new Error(`Blender plugin: modelTimeoutMs (${String(config.modelTimeoutMs)}) must be at most toolCallTimeoutMs less `
+      + `${String(TOOL_CALL_RESERVE_MS)} (${String(callMs)}), the time that one build_models call may take`)
+  }
   registerAppMcpPlugin(ctx, config, {
     app: 'Blender',
     serverName: BLENDER_SERVER_NAME,
@@ -114,13 +146,15 @@ export function apply(ctx: Context, config: Config): void {
     options: [
       'backend', 'bpyVersion', 'pythonVersion', 'uvPath', 'blenderPath', 'startupTimeoutMs', 'addonStore',
       'maxScripts', 'scriptMemoryBytes', 'scriptCores', 'keptScriptResults', 'scriptLogBytes', 'executePreviewEdge',
-      'executePreviewMaxEdge',
+      'executePreviewMaxEdge', 'modelTimeoutMs', 'modelPictureEdge', 'sheetMaxPixels',
     ],
     gameMcp: {
       id: 'blender',
       title: 'Blender',
       description: BLENDER_GAME_MCP_DESCRIPTION,
-      instructions: BLENDER_INSTRUCTIONS,
+      // Connected agents read the complete library reference after the server instructions; Sessions read the server
+      // instructions alone (worker.ts).
+      instructions: `${BLENDER_INSTRUCTIONS}\n\n${WASD_MODEL_REFERENCE}`,
     },
   })
 }

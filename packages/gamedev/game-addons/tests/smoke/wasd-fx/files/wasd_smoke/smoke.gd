@@ -8,8 +8,9 @@ extends Node3D
 ## a thing's vertex colors, sRGB ones too, holes, and picture scale and stands still while the game is paused, the
 ## effects keep off a blob shadow of WASD Decals and take a sheet of WASD Cloth like any mesh, the wet cover of WASD
 ## Weather waits under them and goes with the weather, as the weather's wind does, a near effect shows over a far one,
-## a new wind carries smoke on without moving it at once, also in its first second, and every effect plays without an
-## error.
+## a new wind carries smoke on without moving it at once, also in its first second, a thing freed right after its
+## dissolve logs nothing when nothing else holds its materials, an effect whose parent was freed leaves the store, and
+## every effect plays without an error.
 
 const ID := "wasd-fx"
 
@@ -53,6 +54,22 @@ func _colored_box(color: Color, srgb: bool) -> MeshInstance3D:
 	var box := MeshInstance3D.new()
 	box.mesh = colored
 	return box
+
+
+## A ball of `shape` in paint that nothing but the ball holds, as an enemy's copy of a material tinted for it on the
+## imported mesh that every enemy of its kind shares: its surface's own material with a cover over it, or its material
+## override.
+func _ball_in_own_paint(shape: Mesh, override: bool) -> MeshInstance3D:
+	var ball := MeshInstance3D.new()
+	ball.mesh = shape
+	var paint := StandardMaterial3D.new()
+	paint.albedo_color = Color(0.2, 0.5, 0.9)
+	if override:
+		ball.material_override = paint
+	else:
+		ball.set_surface_override_material(0, paint)
+		ball.material_overlay = StandardMaterial3D.new()
+	return ball
 
 
 ## How many samples change at all from each picture to the next.
@@ -549,6 +566,41 @@ func _run() -> void:
 	if early[2] > maxi(early[0], early[1]) * 1.3 + 20:
 		return _fail("frames of a young smoke in the wind change %d and %d samples, the frame in which the wind steps %d" % [early[0], early[1], early[2]])
 	await _wait(0.3)
+
+	# 7d. A thing freed right after its dissolve logs no error, also when nothing but the thing holds its materials and
+	# its mesh outlives it: with the option `free`, and as `await WasdFx.dissolve(hull)` followed by `enemy.queue_free()`
+	# for the enemy that the hull is part of. The run's check of the log finds the errors that Godot prints.
+	var shape := SphereMesh.new()
+	for freed_by_option: bool in [true, false]:
+		var enemy := Node3D.new()
+		var hull := _ball_in_own_paint(shape, freed_by_option)
+		enemy.add_child(hull)
+		enemy.position = Vector3(-2.5, 3, 6)
+		add_child(enemy)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if freed_by_option:
+			await fx.dissolve(enemy, 0.2, {"free": true})
+		else:
+			await fx.dissolve(hull, 0.2)
+			enemy.queue_free()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if is_instance_valid(enemy):
+			return _fail("a dissolved thing was not freed")
+	# An effect played under a parent that is freed later, as sparks in a room go with the room, leaves the store: the
+	# next play of that effect gives one that works.
+	var room := Node3D.new()
+	add_child(room)
+	var in_room := fx.play("sparks", Vector3(0, 1, 0), {"parent": room, "scale": 0.2})
+	await in_room.finished
+	await get_tree().process_frame
+	room.queue_free()
+	await get_tree().process_frame
+	var after_room := fx.play("sparks", Vector3(0, 1, 0), {"scale": 0.2})
+	if after_room == null or after_room.get_parent() != fx:
+		return _fail("after the room of an effect was freed, the next one of its kind is %s" % [after_room])
+	await _wait(0.8)
 
 	# 8. Every effect plays, and the warm-up runs.
 	for name: String in fx.names():

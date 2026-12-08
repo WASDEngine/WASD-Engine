@@ -4,7 +4,7 @@ Each call returns its part, a node to keep and change; its class is global, as i
 
 ## Places
 
-`where` is `"top_left"`, `"top"`, `"top_right"`, `"left"`, `"center"`, `"right"`, `"bottom_left"`, `"bottom"`, or `"bottom_right"`. Corners and sides stack downward, and the middles of the top and the bottom fill sideways. Toasts come in under the top's middle and the prompt stands over the bottom's, clear of what is placed there.
+`where` is `"top_left"`, `"top"`, `"top_right"`, `"left"`, `"center"`, `"right"`, `"bottom_left"`, `"bottom"`, or `"bottom_right"`. Corners and sides stack downward, and the middles of the top and the bottom fill sideways. Toasts come in under the top's middle, between its corners or under the shorter one; a long one wraps, and the oldest gives way to what is below. A banner stands under them, its words clear of the HUD where there is room, and the prompt over the bottom's middle.
 
 - `WasdUi.place(control, where)` puts any Control into a place; a plain Label becomes a `"HudLabel"`.
 - `var line := WasdUi.row("top_right")` gives a row for things side by side: `WasdUi.stat("coins", 0, line)`, `WasdUi.place(control, line)`.

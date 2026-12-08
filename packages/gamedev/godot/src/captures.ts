@@ -17,13 +17,17 @@ export const WASD_ENGINE_FOLDER = '.wasdengine'
 
 /**
  * Folder in a project's {@link WASD_ENGINE_FOLDER} that holds the images that `godot_screenshot` and `godot_view` save
- * with `save`. Godot skips hidden folders, and a `.gdignore` file in this one keeps it from importing the images too,
- * so exports of the game leave them out; a `.gitignore` file keeps them out of git.
+ * with `save`, and the shots that the steps of `godot_play` save under their names. Godot skips hidden folders, and a
+ * `.gdignore` file in this one keeps it from importing the images too, so exports of the game leave them out; a
+ * `.gitignore` file keeps them out of git.
  */
 export const SCREENSHOTS_FOLDER = 'screenshots'
 
 /** What the `.gitignore` file of a project's screenshots folder holds: the images and the writes still in progress. */
-export const SCREENSHOTS_GITIGNORE = '# Images that WASD Engine saved with godot_screenshot and godot_view.\n*.png\n*.png.*.tmp\n'
+export const SCREENSHOTS_GITIGNORE = '# Images that WASD Engine saved with godot_screenshot, godot_view, and godot_play.\n*.png\n*.png.*.tmp\n'
+
+/** The names that a `godot_play` step's `save` gives its image: letters, digits, `-`, and `_`, at most 64. */
+export const SHOT_NAME = /^[A-Za-z0-9_-]{1,64}$/u
 
 /**
  * Most characters of the project's name in the name of a capture file, which keeps the name, with its time, number,
@@ -213,12 +217,47 @@ export async function holdNewPath(path: string): Promise<{ readonly path: string
  *   as a file or a link.
  */
 export async function newScreenshotFile(project: CaptureProject, now: Date): Promise<CaptureFile> {
+  const folder = await screenshotsFolder(project)
+  const { path, hold } = await holdNewPath(join(folder, `${captureStem(project, now)}.png`))
+  return { path, write: data => writeFileAtomic(path, data, { mode: 0o644 }), release: () => hold.release() }
+}
+
+/**
+ * The files `<name>.png` in the screenshots folder of a project's {@link WASD_ENGINE_FOLDER}, which the steps of a
+ * `godot_play` call save their shots to, each replacing the file of its name. The older files of these names are
+ * deleted first, so that a call that stops before a step leaves no older image under that step's name. The folders are
+ * made as {@link newScreenshotFile} makes them.
+ * @param project - the project of the game that the call plays, which it may still have to start.
+ * @param names - the names, each matching {@link SHOT_NAME}.
+ * @returns the files by name; their `release` keeps the saved file.
+ * @throws Error when the project's `.wasdengine` or `.wasdengine/screenshots` is something other than a folder, or
+ *   when an older file cannot be deleted.
+ */
+export async function namedScreenshotFiles(project: CaptureProject, names: readonly string[]): Promise<ReadonlyMap<string, CaptureFile>> {
+  const files = new Map<string, CaptureFile>()
+  if (names.length === 0) return files
+  const folder = await screenshotsFolder(project)
+  for (const name of names) {
+    const path = join(folder, `${name}.png`)
+    await rm(path, { force: true })
+    files.set(name, { path, write: data => writeFileAtomic(path, data, { mode: 0o644 }), release: () => Promise.resolve() })
+  }
+  return files
+}
+
+/**
+ * The screenshots folder of a project's {@link WASD_ENGINE_FOLDER}: each of the two folders that is missing is made,
+ * and the screenshots folder gets its marker files, so Godot never imports what it holds.
+ * @param project - the running game's project.
+ * @returns the folder's absolute path.
+ * @throws Error when the project's `.wasdengine` or `.wasdengine/screenshots` is something other than a folder.
+ */
+async function screenshotsFolder(project: CaptureProject): Promise<string> {
   const state = join(project.dir, WASD_ENGINE_FOLDER)
   const folder = join(state, SCREENSHOTS_FOLDER)
   for (const owned of [state, folder]) await ownFolder(owned, folder)
   await markCaptureFolder(folder, SCREENSHOTS_GITIGNORE)
-  const { path, hold } = await holdNewPath(join(folder, `${captureStem(project, now)}.png`))
-  return { path, write: data => writeFileAtomic(path, data, { mode: 0o644 }), release: () => hold.release() }
+  return folder
 }
 
 /**

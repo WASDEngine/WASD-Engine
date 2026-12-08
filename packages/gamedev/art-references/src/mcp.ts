@@ -1,7 +1,8 @@
 /**
  * The reference tools for agents connected through WASD Engine's MCP server: the Session's own tool definitions, which
- * need no Session. `reference_save` takes the game project's folder as `project`, an absolute path, and every image a
- * call returns is sent as image bytes after the call's text.
+ * need no Session. `reference_save` takes the game project's folder as `project`, an absolute path, and its result
+ * names the saved folder and files by their absolute paths; every image a call returns is sent as image bytes after
+ * the call's text.
  * @module @deepseek-ai/dsh-art-references/src/mcp
  */
 import { realpath, stat } from 'node:fs/promises'
@@ -29,17 +30,20 @@ type CapturedImages = WeakMap<ToolRunContext, readonly ModelImage[]>
 type CallFolders = WeakMap<object, string>
 
 /**
- * The images of connected agents: each call's images wait for its result, which sends them after its text.
+ * How the tools reach connected agents: each call's images wait for its result, which sends them after its text, and a
+ * save's result names its folder and files by their absolute paths, which the image tools of connected agents take.
  * @param images - images per call.
- * @returns the image surface.
+ * @param folders - the project folder per save.
+ * @returns the surface.
  */
-function mcpImages(images: CapturedImages): ReferenceToolSurface {
+function mcpSurface(images: CapturedImages, folders: CallFolders): ReferenceToolSurface {
   return {
     seesImages: () => Promise.resolve(true),
     keep(exec, kept) {
       images.set(exec, kept)
       return Promise.resolve([])
     },
+    pathsFrom: args => folders.get(args),
   }
 }
 
@@ -92,7 +96,7 @@ export function referenceMcpProvider(host: ReferenceToolHost): GameMcpProvider {
       return folder === undefined ? Promise.reject(new Error('Pass project, the game project\'s folder.')) : Promise.resolve(folder)
     },
   }
-  const tools = referenceToolDefinitions(named, mcpImages(images))
+  const tools = referenceToolDefinitions(named, mcpSurface(images, folders))
     .map(definition => mcpTool(definition, images, definition.name === 'reference_save' ? folders : undefined))
   return {
     id: 'reference',
