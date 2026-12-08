@@ -165,18 +165,7 @@ static func fonts(v: Dictionary, scale := 1.0, own: Font = null, own_display: Fo
 ## `state` is "normal", "hover", "pressed", "disabled", "focus", or "selected"; `tint` is the color of a fill; and
 ## `more` replaces parts of the frame's description, as ui_skin.gd lists them: `{"room": 4.0}` for less space inside.
 static func style(v: Dictionary, role: String, state := "normal", scale := 1.0, tint: Variant = null, more := {}) -> StyleBox:
-	var spec: Dictionary
-	match String(v["frame"]):
-		"ornate":
-			spec = _ornate(v, role, state, scale, tint)
-		"tech":
-			spec = _tech(v, role, state, scale, tint)
-		"sticker":
-			spec = _sticker(v, role, state, scale, tint)
-		"pixel":
-			spec = _pixel(v, role, state, scale, tint)
-		_:
-			spec = _soft(v, role, state, scale, tint)
+	var spec := _spec(v, role, state, scale, tint)
 	if not more.is_empty():
 		spec.merge(more, true)
 	if spec.get("empty", false):
@@ -190,6 +179,28 @@ static func style(v: Dictionary, role: String, state := "normal", scale := 1.0, 
 	if v["frame"] == "pixel":
 		return Frames.pixel_box(spec, unit(scale))
 	return Frames.box(spec)
+
+
+## The color that the frame of one part of a look is filled with, as `style()` draws it, halfway down a fill that
+## shades from one color to another: `on()` of it gives the color of text that stands on the part.
+static func fill(v: Dictionary, role: String, state := "normal", scale := 1.0) -> Color:
+	var spec := _spec(v, role, state, scale, null)
+	var top: Color = spec.get("fill", Color(0, 0, 0, 0))
+	return top.lerp(spec["fill_to"], 0.5) if spec.get("fill_to") is Color else top
+
+
+## The description of the frame of one part of a look, as ui_skin.gd draws it.
+static func _spec(v: Dictionary, role: String, state: String, scale: float, tint: Variant) -> Dictionary:
+	match String(v["frame"]):
+		"ornate":
+			return _ornate(v, role, state, scale, tint)
+		"tech":
+			return _tech(v, role, state, scale, tint)
+		"sticker":
+			return _sticker(v, role, state, scale, tint)
+		"pixel":
+			return _pixel(v, role, state, scale, tint)
+	return _soft(v, role, state, scale, tint)
 
 
 ## A Theme for a look: every common control styled, sizes multiplied by `scale`. `font` replaces the look's

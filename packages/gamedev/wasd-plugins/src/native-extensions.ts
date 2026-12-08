@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { FILE_RETRY_MS, retryWhileHeld, swapFolder } from './held-files.ts'
-import type { MultiplayerConfig } from './multiplayer-project.ts'
+import { linkedFolder, type MultiplayerConfig } from './multiplayer-project.ts'
 import { writeWhole } from './state.ts'
 
 /** The folder of the native extensions in a game. */
@@ -86,6 +86,7 @@ async function holdsExtensions(folder: string): Promise<boolean> {
 /**
  * The folder that holds `addons/wasd_native/` of the configured native extensions: the local folder, or the pinned
  * archive, downloaded into `<cacheDir>/<sha256>/` the first time and checked against its digest before it is unpacked.
+ * A cache folder that lacks an extension file, as one whose files were deleted in part, is downloaded again in place.
  * @param source - the configured folder and archive.
  * @param cacheDir - absolute folder of the downloaded archives.
  * @param fetchUrl - HTTP client.
@@ -133,9 +134,16 @@ export async function nativeExtensionsFolder(
     if (!await holdsExtensions(unpacked)) throw new NativeExtensionsError(`the native extensions archive holds no ${NATIVE_DIR}`)
     try {
       await rename(unpacked, folder)
-    } catch (error) {
+    } catch {
       // Another setup unpacked the same archive meanwhile; its folder serves both.
-      if (!await holdsExtensions(folder)) throw error
+      if (await holdsExtensions(folder)) return folder
+      // A folder that lacks the extensions, as one whose files were deleted in part, gives way to this one.
+      await rm(folder, { recursive: true, force: true })
+      try {
+        await rename(unpacked, folder)
+      } catch (error) {
+        if (!await holdsExtensions(folder)) throw error
+      }
     }
     return folder
   } finally {
@@ -148,12 +156,21 @@ export async function nativeExtensionsFolder(
  * Put the native extensions into a project: `addons/wasd_native/` replaces the project's copy, which only WASD Engine
  * writes, and `.godot/extension_list.cfg` names the extension files, as Godot's editor writes it when it finds them, so
  * that a run before the next import loads them too. The project's copy moves aside first and comes back when the new
- * copy cannot take its place, and renames that the system refuses for a moment run again.
+ * copy cannot take its place, and renames that the system refuses for a moment run again. Nothing is written through
+ * `addons/` when it is a link leading outside the project, as to a folder that several projects share.
  * @param projectDir - absolute folder holding `project.godot`.
  * @param folder - a folder holding `addons/wasd_native/` ({@link nativeExtensionsFolder}).
- * @throws {NativeExtensionsError} when the project's `addons/wasd_native` is a link.
+ * @throws {NativeExtensionsError} before anything changes when the project's `addons/wasd_native` is a link, or its
+ *   `addons/` a link leading outside the project or to no folder ({@link linkedFolder}).
  */
 export async function installNativeExtensions(projectDir: string, folder: string): Promise<void> {
+  const linked = await linkedFolder(projectDir, NATIVE_DIR)
+  if (linked !== undefined) {
+    const where = linked.outside
+      ? `that leads outside it, to ${linked.target}, where the extensions would change for every project that links there`
+      : `to ${linked.target}, where no folder exists`
+    throw new NativeExtensionsError(`the project's ${linked.folder} folder is a link ${where}`)
+  }
   const target = join(projectDir, NATIVE_DIR)
   const existing = await lstat(target).catch(() => undefined)
   if (existing?.isSymbolicLink() === true) throw new NativeExtensionsError(`${NATIVE_DIR} in the project is a link, which the setup leaves as it is`)

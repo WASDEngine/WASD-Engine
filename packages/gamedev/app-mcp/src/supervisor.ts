@@ -30,7 +30,8 @@ export interface WorkerSupervisorOptions {
 export interface WorkerCallOptions {
   /**
    * Milliseconds the call may take, counted from the call like the MCP client's own tool-call budget, so time spent
-   * waiting for earlier calls is spent; defaults to the supervisor's `requestTimeoutMs`.
+   * waiting for earlier calls is spent; the start of a worker for the call is not, and comes on top. Defaults to the
+   * supervisor's `requestTimeoutMs`.
    */
   readonly timeoutMs?: number | undefined
   /** Cancels the call; once the worker runs it, cancelling stops the worker. */

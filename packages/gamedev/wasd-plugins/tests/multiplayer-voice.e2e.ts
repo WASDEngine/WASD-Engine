@@ -7,7 +7,9 @@
  * peer 1 sets, a player's mute, and a dedicated server, which forwards without being a player. Inside one game,
  * stand-ins for the autoload, its connection, the voice backend, and TwoVoip's playback show what a session cannot:
  * voice turned off while it starts, a player still connecting, packets out of order, the party radio's mark on
- * forwarded packets, a new range for voices already playing, and a new desktop playback for each talk spurt.
+ * forwarded packets, a new range for voices already playing, peer 1's settings ending with its session, and on desktop
+ * a new playback for each talk spurt, a speaker's volume, a failed playback, microphone input that builds up over
+ * frames, and the game's sound at the microphone's rate.
  *
  * Set WASD_LIBGODOT_DIR to a folder holding `godot_runner` and the LibGodot library under the name that
  * `wasdengine/libgodot/build.sh` installs: `libgodot.<macos|linuxbsd|windows>.editor.<arm64|x86_64>.<dylib|so|dll>`.
@@ -96,6 +98,7 @@ const UNIT_SCRIPT = [
   '\tvar session := "none"',
   '\tvar _players := {}',
   '\tvar sent: Array = []',
+  '\tvar settings_sent: Array = []',
   '',
   '\tfunc role() -> String:',
   '\t\treturn session',
@@ -106,8 +109,8 @@ const UNIT_SCRIPT = [
   '\tfunc _voice_send_prefs(_prefs: Dictionary) -> void:',
   '\t\tpass',
   '',
-  '\tfunc _voice_send_settings(_settings: Dictionary) -> void:',
-  '\t\tpass',
+  '\tfunc _voice_send_settings(settings: Dictionary) -> void:',
+  '\t\tsettings_sent.append(settings.duplicate())',
   '',
   '',
   '# A multiplayer peer that is this game\'s connection: its peer id and whether it is open yet.',
@@ -290,6 +293,45 @@ const UNIT_SCRIPT = [
   '\t\treturn playbacks.back() if not playbacks.is_empty() else null',
   '',
   '',
+  '# An AudioStreamPlayer whose stream gives no playback.',
+  'class FakeBrokenPlayer extends Node:',
+  '\tfunc play() -> void:',
+  '\t\tpass',
+  '',
+  '\tfunc get_stream_playback() -> Object:',
+  '\t\treturn null',
+  '',
+  '',
+  '# TwoVoip\'s conditioner, with 40 ms chunks at 48 kHz: it records the first input frame of each chunk it takes.',
+  'class FakeConditioner extends RefCounted:',
+  '\tvar starts: Array = []',
+  '',
+  '\tfunc get_input_chunk_size() -> int:',
+  '\t\treturn 1920',
+  '',
+  '\tfunc condition(frames: PackedVector2Array, _played: PackedVector2Array) -> PackedVector2Array:',
+  '\t\tstarts.append(int(frames[0].x))',
+  '\t\treturn frames',
+  '',
+  '\tfunc get_rms() -> float:',
+  '\t\treturn 0.5',
+  '',
+  '',
+  '# TwoVoip\'s Opus encoder: one packet for each chunk.',
+  'class FakeEncoder extends RefCounted:',
+  '\tfunc encode_chunk(_frames: PackedVector2Array, _extra: PackedByteArray) -> PackedByteArray:',
+  '\t\treturn PackedByteArray([0xF8, 1, 2])',
+  '',
+  '',
+  '# The [wasd] settings that name voice, as config.gd gives them.',
+  'class FakeConfig extends RefCounted:',
+  '\tvar voice := "party"',
+  '\tvar voice_range := 0.0',
+  '\tvar voice_party_radio := false',
+  '\tvar voice_max_speakers := 4',
+  '\tvar voice_push_to_talk := "voice_talk"',
+  '',
+  '',
   'var host: FakeHost',
   'var peer: FakePeer',
   '',
@@ -338,6 +380,7 @@ const UNIT_SCRIPT = [
   'func voice_as(session: String, id: int, backend: FakeBackend) -> Voice:',
   '\thost.session = session',
   '\thost.sent.clear()',
+  '\thost.settings_sent.clear()',
   '\tpeer.id = id',
   '\tpeer.status = MultiplayerPeer.CONNECTION_CONNECTED',
   '\tvar voice := Voice.new(host)',
@@ -476,6 +519,20 @@ const UNIT_SCRIPT = [
   '\tresults["range_placed"] = backend.placed.duplicate()',
   '\tvoice.disable()',
   '',
+  '\t# Peer 1\'s settings last as long as its session: then this game\'s own come back, which it forwards as peer 1.',
+  '\tbackend = FakeBackend.new()',
+  '\tvoice = voice_as("client", 3, backend)',
+  '\tvoice.configure(FakeConfig.new())',
+  '\tvoice.set_range(12.0)',
+  '\tvoice.on_settings({"mode": "proximity", "range": 30.0, "party_radio": true, "max_speakers": 2})',
+  '\tvar own_settings := {"in_session": [voice.mode, voice.range_override, voice.party_radio, voice.max_speakers]}',
+  '\tvoice.session_ended()',
+  '\town_settings["after"] = [voice.mode, voice.range_override, voice.party_radio, voice.max_speakers]',
+  '\thost.session = "host"',
+  '\tvoice.roster_changed()',
+  '\town_settings["forwarded"] = host.settings_sent.duplicate()',
+  '\tresults["own_settings"] = own_settings',
+  '',
   '\t# Desktop playback: each talk spurt plays through a new playback of the speaker\'s player.',
   '\tvar native := VoiceNative.new(host)',
   '\tvar player := FakePlayer.new()',
@@ -483,7 +540,7 @@ const UNIT_SCRIPT = [
   '\tplayer.play()',
   '\tvar first: FakePlayback = player.get_stream_playback()',
   '\tfirst.initialize(48000, 1, 1920, 1.0, 1.0)',
-  '\tnative._speakers[5] = {"target": null, "reach": 0.0, "ms": 40, "seq": -1, "player": weakref(player),',
+  '\tnative._speakers[5] = {"target": null, "ms": 40, "seq": -1, "player": weakref(player),',
   '\t\t\t"playback": first}',
   '\tnative.play(5, 1, 1, forwarded(5, 1), 8)',
   '\tnative.play(5, 3, 1, forwarded(5, 3), 8)',
@@ -504,18 +561,100 @@ const UNIT_SCRIPT = [
   '\tnative.play(5, 10, 1, forwarded(5, 10), 8)',
   '\tresults["outside_tree"]["playbacks_back_in_tree"] = player.playbacks.size()',
   '',
-  '\t# Desktop playback: a new range changes the speaker\'s player in place.',
+  '\t# Desktop playback: a place under the same node keeps the speaker\'s player, which plays as loud as voice.gd\'s mix',
+  '\t# and the voice volume say, while Godot\'s 2D and 3D players only pan.',
   '\tvar body := emitter(Vector3(10, 0, 0), "Body")',
-  '\tvar positional := AudioStreamPlayer3D.new()',
+  '\tvar mixing := VoiceNative.new(host)',
+  '\tvar positional := VoiceNative._new_player(body) as AudioStreamPlayer3D',
   '\tbody.add_child(positional)',
   '\tvar playing := FakePlayback.new()',
   '\tplaying.initialize(48000, 1, 1920, 1.0, 1.0)',
-  '\tnative._speakers[6] = {"target": weakref(body), "reach": 20.0, "ms": 40, "seq": -1,',
-  '\t\t\t"player": weakref(positional), "playback": playing}',
-  '\tnative.place(6, body, 30.0)',
+  '\tmixing._speakers[6] = {"target": weakref(body), "ms": 40, "seq": -1, "gain": 1.0, "player": weakref(positional),',
+  '\t\t\t"playback": playing}',
+  '\tmixing.place(6, body, 30.0)',
   '\tvar kept := is_instance_valid(positional) and not positional.is_queued_for_deletion()',
-  '\tresults["reach_in_place"] = {"kept": kept, "max_distance": positional.max_distance if kept else 0.0,',
-  '\t\t\t"unit_size": positional.unit_size if kept else 0.0}',
+  '\tvar volumes: Array = []',
+  '\tmixing.set_mix(6, 0.25, 0.0)',
+  '\tvolumes.append(snappedf(positional.volume_db, 0.01))',
+  '\tmixing.set_volume(2.0)',
+  '\tvolumes.append(snappedf(positional.volume_db, 0.01))',
+  '\tmixing.set_mix(6, 0.0, 0.0)',
+  '\tvolumes.append(snappedf(positional.volume_db, 0.01))',
+  '\tvar plane := Node2D.new()',
+  '\tvar flat := VoiceNative._new_player(plane) as AudioStreamPlayer2D',
+  '\tresults["mix"] = {"kept": kept, "volumes": volumes,',
+  '\t\t\t"3d": [positional.attenuation_model == AudioStreamPlayer3D.ATTENUATION_DISABLED, positional.max_distance,',
+  '\t\t\t\t\tpositional.attenuation_filter_db, positional.max_db],',
+  '\t\t\t"2d": [flat.attenuation, is_inf(flat.max_distance)]}',
+  '\tflat.free()',
+  '\tplane.free()',
+  '',
+  '\t# Desktop playback that fails tells voice.gd whether the microphone still talks.',
+  '\tvar failing := VoiceNative.new(host)',
+  '\tvar talks: Array = []',
+  '\tfor microphone in [false, true]:',
+  '\t\tif microphone:',
+  '\t\t\tfailing._conditioner = FakeConditioner.new()',
+  '\t\tvar broken := FakeBrokenPlayer.new()',
+  '\t\tadd_child(broken)',
+  '\t\tfailing._speakers[7] = {"target": null, "ms": 40, "seq": -1, "gain": 1.0, "player": weakref(broken)}',
+  '\t\tfailing.play(7, 1, 1, forwarded(7, 1), 8)',
+  '\t\ttalks.append(failing.take_problem().get("talk"))',
+  '\tfailing._conditioner = null',
+  '\tresults["playback_failed_talk"] = talks',
+  '',
+  '\t# Desktop capture: microphone input builds up over frames into whole chunks, as Godot\'s input buffer holds less',
+  '\t# than one; of a backlog, only the newest MAX_CHUNKS chunks are encoded.',
+  '\tvar capturing := VoiceNative.new(host)',
+  '\tvar conditioner := FakeConditioner.new()',
+  '\tcapturing._conditioner = conditioner',
+  '\tcapturing._encoder = FakeEncoder.new()',
+  '\tcapturing.set_capture("on")',
+  '\tvar piece := PackedVector2Array()',
+  '\tpiece.resize(512)',
+  '\tvar per_frame: Array = []',
+  '\tfor _i in 15:',
+  '\t\tcapturing._input += piece',
+  '\t\tcapturing._encode_input(0.0)',
+  '\t\tper_frame.append(capturing.take_packets().size())',
+  '\tvar backlog := PackedVector2Array()',
+  '\tbacklog.resize(1920 * 10 + 100)',
+  '\tfor i in backlog.size():',
+  '\t\tbacklog[i] = Vector2(i, 0)',
+  '\tconditioner.starts.clear()',
+  '\tcapturing._input = backlog',
+  '\tcapturing._encode_input(0.0)',
+  '\tresults["capture"] = {"per_frame": per_frame, "backlog": conditioner.starts, "left": capturing._input.size(),',
+  '\t\t\t"sent": capturing.take_packets().size(), "sending": capturing.sending()}',
+  '\tcapturing._conditioner = null',
+  '',
+  '\t# Desktop echo cancellation: the game\'s sound comes to the conditioner at the microphone\'s rate.',
+  '\tvar ramp := PackedVector2Array()',
+  '\tramp.resize(1920)',
+  '\tfor i in ramp.size():',
+  '\t\tramp[i] = Vector2(i, -i)',
+  '\tvar down := VoiceNative._resample(ramp, 48000.0, 16000.0, 640)',
+  '\tvar up := VoiceNative._resample(ramp.slice(0, 1764), 44100.0, 48000.0, 1920)',
+  '\tvar resampled := {"down": [down.size(), down[1].x, down[639].x, down[639].y],',
+  '\t\t\t"up": [up.size(), snappedf(up[1].x, 0.001), up[1919].x],',
+  '\t\t\t"limited": VoiceNative._resample(ramp, 48000.0, 48000.0, 1000).size(),',
+  '\t\t\t"empty": VoiceNative._resample(PackedVector2Array(), 44100.0, 48000.0, 1920).size()}',
+  '\tvar game_sound := AudioEffectCapture.new()',
+  '\tgame_sound.buffer_length = 0.5',
+  '\tAudioServer.add_bus_effect(0, game_sound)',
+  '\tfor _i in 40:',
+  '\t\tif game_sound.get_frames_available() >= 4000:',
+  '\t\t\tbreak',
+  '\t\tawait get_tree().create_timer(0.05).timeout',
+  '\tvar echo := VoiceNative.new(host)',
+  '\techo._render = game_sound',
+  '\techo._input_rate = 16000.0',
+  '\tvar at_low_rate := echo._take_played(640).size()',
+  '\techo._input_rate = AudioServer.get_mix_rate()',
+  '\tresampled["played"] = [at_low_rate, echo._take_played(1000).size()]',
+  '\techo._render = null',
+  '\tAudioServer.remove_bus_effect(0, AudioServer.get_bus_effect_count(0) - 1)',
+  '\tresults["resample"] = resampled',
   '',
   '\tprint("VOICE_RESULT " + JSON.stringify(results))',
   '\tget_tree().quit()',
@@ -728,8 +867,48 @@ describe.skipIf(godot === undefined)('voice chat of the WASD Multiplayer add-on 
   it('gives a new proximity range to the voices a player already hears', () => {
     // [speaker, emitter name, range] of each place the backend heard of.
     expect(results['range_placed']).toEqual([[5, 'Ten', 20], [5, 'Ten', 30]])
-    // A desktop speaker's AudioStreamPlayer3D stays under its emitter and carries the new range.
-    expect(results['reach_in_place']).toEqual({ kept: true, max_distance: 30, unit_size: 3 })
+  })
+
+  it("takes peer 1's settings for its session only, and forwards with its own when it is peer 1 next", () => {
+    // [mode, range, party radio, most speakers]: the game's own are party voice and a range of 12 it set.
+    expect(results['own_settings']).toEqual({
+      in_session: ['proximity', 30, true, 2],
+      after: ['party', 12, false, 4],
+      forwarded: [{ mode: 'party', range: 12, party_radio: false, max_speakers: 4 }],
+    })
+  })
+
+  it("plays a desktop speaker as loud as its mix says, through Godot's players only for the pan", () => {
+    // A place under the same node keeps the player. Volumes in dB: a mix of 0.25, then a voice volume of 2, then a
+    // mix of 0. The 3D player: [attenuation disabled, max distance, filter dB, max dB]; the 2D player: [attenuation,
+    // max distance infinite].
+    expect(results['mix']).toEqual({ kept: true, volumes: [-12.04, -6.02, -80], '3d': [true, 0, 0, 6], '2d': [0, true] })
+  })
+
+  it('reports whether the microphone still talks when desktop playback fails', () => {
+    // Without the microphone, then with it.
+    expect(results['playback_failed_talk']).toEqual([false, true])
+  })
+
+  it('encodes desktop microphone input that builds up over frames, and only the newest chunks of a backlog', () => {
+    // Packets after each frame that brings 512 input frames, one CoreAudio callback's worth, for chunks of 1920.
+    // Of 10 chunks and 100 frames, numbered from 0, the first frame of each chunk encoded: the newest 8 chunks.
+    expect(results['capture']).toEqual({
+      per_frame: [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1],
+      backlog: [3940, 5860, 7780, 9700, 11620, 13540, 15460, 17380],
+      left: 0,
+      sent: 8,
+      sending: true,
+    })
+  })
+
+  it("gives the echo canceller the game's sound at the microphone's rate", () => {
+    // A ramp of 1920 frames at 48 kHz as 16 kHz: [frames, the second and the last frame]; 1764 frames at 44.1 kHz as
+    // 48 kHz; at the same rate, at most the frames asked for. Of Godot's mix: 640 frames for a 16 kHz microphone, and
+    // 1000 for one at the mix rate.
+    expect(results['resample']).toEqual({
+      down: [640, 3, 1917, -1917], up: [1920, 0.919, 1763], limited: 1000, empty: 0, played: [640, 1000],
+    })
   })
 
   it("plays each desktop talk spurt through a new playback of the speaker's player", () => {

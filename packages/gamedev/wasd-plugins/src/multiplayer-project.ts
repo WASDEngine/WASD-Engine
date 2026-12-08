@@ -8,7 +8,7 @@
  * older, unchanged copy up to date; neither overwrites an example or Markdown file the game changed, and neither writes
  * through a link in the add-on's folder, nor through `addons/` or the add-on's folder when that is a link leading
  * outside the project, where the setup reads nothing and a release only the version that `plugin.cfg` names
- * ({@link linkedAddonFolder}). The setup replaces the add-on's own files whatever their changes, and first keeps the
+ * ({@link linkedFolder}). The setup replaces the add-on's own files whatever their changes, and first keeps the
  * ones the game changed in a backup folder of the add-on ({@link ADDON_BACKUPS_DIR}); its refusals are
  * {@link MultiplayerSetupError}s.
  * @module @deepseek-ai/dsh-wasd-plugins/src/multiplayer-project
@@ -71,8 +71,9 @@ export interface MultiplayerConfig {
   /** The release the build belongs to; 0 for builds that were never released. */
   readonly version: number
   /**
-   * The game's voice chat: its {@link VoiceMode}, or `''` for none. Undefined leaves the file's `voice` key as it is,
-   * and a file without the key reads as undefined.
+   * The game's voice chat: its {@link VoiceMode}, or `''` for none. Undefined leaves the file's `voice` key as it is. A
+   * file's key reads as the add-on reads it ({@link voiceOf}), and a file without the key, or with an empty one, reads
+   * as undefined.
    */
   readonly voice?: VoiceMode | ''
   /** In proximity mode, whether the players of one party also hear each other at any distance; undefined leaves the key as it is. */
@@ -106,6 +107,8 @@ function quote(text: string): string {
  */
 export function parseMultiplayerConfig(text: string): MultiplayerConfig | undefined {
   const values = new Map<string, string | number | boolean>()
+  /** Each key's text, also where {@link configValue} reads no value from it. */
+  const texts = new Map<string, string>()
   let section = ''
   for (const raw of text.split(/\r?\n/u)) {
     const header = SECTION_LINE.exec(raw)
@@ -115,6 +118,7 @@ export function parseMultiplayerConfig(text: string): MultiplayerConfig | undefi
     }
     const item = section === 'wasd' ? KEY_LINE.exec(raw) : null
     const value = item === null ? undefined : configValue(item[2] as string)
+    if (item !== null) texts.set((item[1] as string).trim(), (item[2] as string).trim())
     if (item !== null && value !== undefined) values.set((item[1] as string).trim(), value)
   }
   const mode = values.get('mode')
@@ -127,7 +131,8 @@ export function parseMultiplayerConfig(text: string): MultiplayerConfig | undefi
     const value = values.get(key)
     return typeof value === 'string' ? value : ''
   }
-  const voice = values.get('voice')
+  // The add-on reads any value of the key as text, a fraction too.
+  const voice = values.get('voice') ?? (texts.get('voice') || undefined)
   const radio = values.get('voice_party_radio')
   return {
     mode,
@@ -136,9 +141,22 @@ export function parseMultiplayerConfig(text: string): MultiplayerConfig | undefi
     appOrigin: string('app_origin'),
     gameId: string('game_id'),
     version: number('version', 0),
-    ...typeof voice !== 'string' ? {} : { voice: isVoiceMode(voice.trim().toLowerCase()) ? voice.trim().toLowerCase() as VoiceMode : '' },
+    ...voice === undefined ? {} : { voice: voiceOf(voice) },
     ...typeof radio !== 'boolean' ? {} : { voicePartyRadio: radio },
   }
+}
+
+/**
+ * The voice chat that the add-on's `config.gd` gives a game for a `voice` value of its configuration: none for an
+ * empty value, `none`, or `off`, the {@link VoiceMode} that the value names, and lobby voice, with a warning, for any
+ * other value, such as a misspelt mode, `true`, or `1`. Case and surrounding spaces do not count.
+ * @param value - the value, as {@link configValue} reads it, or the text of one that it reads none from, such as `1.5`.
+ * @returns the mode, or `''` for none.
+ */
+function voiceOf(value: string | number | boolean): VoiceMode | '' {
+  const text = String(value).trim().toLowerCase()
+  if (text === '' || text === 'none' || text === 'off') return ''
+  return isVoiceMode(text) ? text : 'lobby'
 }
 
 /**
@@ -381,7 +399,7 @@ interface AddonEntries {
  * The add-on's entries in a folder, without hidden entries, the `.i18n.yaml` translation records of this repository's
  * documentation, and the files Godot keeps beside a project's files ({@link GODOT_SIDECARS}). Each entry is read as it
  * is: a link inside the folder is one of {@link AddonEntries.links}, and the walk never enters it, while the folder
- * itself may be a link, which a project's copy follows only inside the project ({@link linkedAddonFolder}). Reads go
+ * itself may be a link, which a project's copy follows only inside the project ({@link linkedFolder}). Reads go
  * through `node:fs/promises`, which Electron's `app.asar` support resolves, so the folder may sit inside a packaged
  * Desktop app.
  * @param folder - absolute folder.
@@ -581,9 +599,9 @@ async function backupFolders(projectDir: string): Promise<string[]> {
   return reals
 }
 
-/** A folder on the way to the add-on's that is a link leading outside the project or to no folder ({@link linkedAddonFolder}). */
-interface LinkedAddonFolder {
-  /** Its path in the project: `addons` or `addons/wasd_multiplayer`. */
+/** A folder on the way to a project's folder that is a link leading outside the project or to no folder ({@link linkedFolder}). */
+export interface LinkedFolder {
+  /** Its path in the project, with forward slashes, such as `addons` or `addons/wasd_multiplayer`. */
   readonly folder: string
   /** Where the link leads: its real path, or the absolute path of its target when no folder is there. */
   readonly target: string
@@ -592,34 +610,35 @@ interface LinkedAddonFolder {
 }
 
 /**
- * The first of the folders on the way to the add-on's, `addons` and then `addons/wasd_multiplayer`, that is a link leading
- * outside the project or to no folder. Each is checked by its real path, as {@link backupFolders} checks the backup's,
- * so a link that stays inside the project counts as a folder of the project. The check reads nothing through a link; a
- * copy outside the project may be one that other projects link to, which writing the add-on there would change for all
- * of them.
+ * The first of the folders on the way to a project's folder, such as `addons` and then `addons/wasd_multiplayer` for the
+ * add-on's, that is a link leading outside the project or to no folder. Each is checked by its real path, as
+ * {@link backupFolders} checks the backup's, so a link that stays inside the project counts as a folder of the project.
+ * The check reads nothing through a link; a folder outside the project may be one that other projects link to, which
+ * writing there would change for all of them.
  * @param projectDir - absolute folder holding `project.godot`.
+ * @param path - the folder's path in the project, with forward slashes, such as {@link ADDON_DIR}.
  * @returns the folder and where it leads, or undefined when each folder is the project's or absent.
  */
-async function linkedAddonFolder(projectDir: string): Promise<LinkedAddonFolder | undefined> {
+export async function linkedFolder(projectDir: string, path: string): Promise<LinkedFolder | undefined> {
   const root = await realpath(projectDir)
-  const segments = ADDON_DIR.split('/')
+  const segments = path.split('/')
   for (let end = 1; end <= segments.length; end++) {
     const folder = segments.slice(0, end).join('/')
-    const path = join(projectDir, ...segments.slice(0, end))
+    const absolute = join(projectDir, ...segments.slice(0, end))
     let real: string
     try {
-      real = await realpath(path)
+      real = await realpath(absolute)
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
       if (code !== 'ENOENT' && code !== 'ELOOP') throw error
       // Absent, the folder is the setup's to make in the project; a link to a missing path, or in a loop, leads to no
       // folder.
-      const absent = await lstat(path).then(() => false, (missing: unknown) => {
+      const absent = await lstat(absolute).then(() => false, (missing: unknown) => {
         if ((missing as NodeJS.ErrnoException).code === 'ENOENT') return true
         throw missing
       })
       if (absent) return undefined
-      return { folder, target: resolve(await realpath(dirname(path)), await readlink(path)), outside: false }
+      return { folder, target: resolve(await realpath(dirname(absolute)), await readlink(absolute)), outside: false }
     }
     if (leadsOutside(root, real)) return { folder, target: real, outside: true }
   }
@@ -722,7 +741,7 @@ async function newBackup(projectDir: string): Promise<string> {
  * links so that they lead where they led ({@link keepInBackup}), so the copy never writes through a link. Each file is
  * replaced whole, and `plugin.cfg` last, so a copy that stops part way still names the version it replaces and the next
  * one finishes it. The caller has checked that `addons/` and the add-on's folder lead nowhere outside the project
- * ({@link linkedAddonFolder}).
+ * ({@link linkedFolder}).
  * @param projectDir - absolute folder holding `project.godot`.
  * @param shipped - the shipped add-on's files ({@link addonEntries}).
  * @param present - the project's copy, empty for a project without one.
@@ -779,7 +798,7 @@ async function copyAddon(projectDir: string, shipped: ReadonlyMap<string, string
  * code whatever its version and changes, after keeping the files of it that the game changed in a backup folder, and
  * keeps the example and Markdown files the game changed and the files it added ({@link copyAddon}). It refuses
  * `addons/` or the add-on's folder when that is a link leading outside the project or to no folder
- * ({@link linkedAddonFolder}), before it reads anything there.
+ * ({@link linkedFolder}), before it reads anything there.
  * @param projectDir - absolute folder holding `project.godot`.
  * @param source - absolute folder of the shipped add-on.
  * @returns what was written, kept, and backed up.
@@ -789,7 +808,7 @@ async function copyAddon(projectDir: string, shipped: ReadonlyMap<string, string
  *   system refuses a link of the backup ({@link keepInBackup}).
  */
 export async function installMultiplayerAddon(projectDir: string, source: string): Promise<AddonCopy> {
-  const linked = await linkedAddonFolder(projectDir)
+  const linked = await linkedFolder(projectDir, ADDON_DIR)
   if (linked !== undefined) {
     const where = linked.outside
       ? `leads outside the project, to ${linked.target}, where the setup would write the add-on's files and change them for every project that links there`
@@ -824,7 +843,7 @@ export type AddonUpdate =
  * ({@link copyAddon}). The update thus replaces no file that the game changed, and needs no backup. A project whose
  * `addons/` or add-on folder is a link leading outside the project keeps its copy, of which the update reads only
  * `plugin.cfg`, as the builds do, so that it reports an older copy and says nothing of a current one
- * ({@link linkedAddonFolder}).
+ * ({@link linkedFolder}).
  * @param projectDir - absolute folder holding `project.godot`.
  * @param source - absolute folder of the shipped add-on.
  * @returns the update, or why the copy stayed; undefined when the project has no add-on or one as new as the shipped one.
@@ -840,7 +859,7 @@ export async function updateMultiplayerAddon(projectDir: string, source: string)
   if (from !== undefined && !olderAddonVersion(from, to)) return undefined
   const named = from === undefined ? {} : { from }
   // The main script is there, so a link on the way leads to a folder.
-  const linked = await linkedAddonFolder(projectDir)
+  const linked = await linkedFolder(projectDir, ADDON_DIR)
   if (linked !== undefined) return { outcome: 'linked', ...named, to, folder: linked.folder, target: linked.target }
   const present = await presentCopy(destination, from)
   const changed = [

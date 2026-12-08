@@ -25,6 +25,15 @@ describe('the multiplayer configuration', () => {
     expect(parseMultiplayerConfig('[wasd]\nmode="mmo"\n')).toBeUndefined()
   })
 
+  it('reads the voice key as the add-on does: a mode, none, or lobby voice for any other value', () => {
+    const voice = (value: string): MultiplayerConfig['voice'] => parseMultiplayerConfig(`[wasd]\nmode="dedicated"\nvoice=${value}\n`)?.voice
+    expect(voice('"proximity"')).toBe('proximity')
+    expect(voice('" Party "')).toBe('party')
+    expect(['""', '"None"', '" off "'].map(value => voice(value))).toEqual(['', '', ''])
+    expect(['"team"', 'true', 'false', '1', '1.5'].map(value => voice(value))).toEqual(['lobby', 'lobby', 'lobby', 'lobby', 'lobby'])
+    expect(parseMultiplayerConfig('[wasd]\nmode="dedicated"\n')).not.toHaveProperty('voice')
+  })
+
   it('sets the keys WASD Engine writes and keeps the file\'s other keys, sections, comments, and line ends', () => {
     const text = [
       '; Studio settings.', '[other]', 'mode="player_hosted"', '', '[wasd]', '', 'mode = "player_hosted"', 'max_players=40',

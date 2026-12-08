@@ -10,7 +10,8 @@ extends RefCounted
 ## window.__wasdVoice, installed once per page. Its states: off, starting, on (talks and listens), listening (the
 ## microphone failed; mic says why), and error (nothing plays; error says why). Each start() begins a run that stop()
 ## ends: a run that resumes after it ended, as when the browser's microphone prompt outlasts it, touches nothing of a
-## newer run and stops the microphone it was given.
+## newer run and stops the microphone it was given. A speaker's gain and pan outlast their decoder, which the page makes
+## anew once WebCodecs closed it on an error, so the speaker keeps the mix that GDScript sent last.
 const _SHIM := """
 (function () {
 	if (window.__wasdVoice) { return; }
@@ -237,22 +238,25 @@ const _SHIM := """
 
 	function speakerOf(id) {
 		var speaker = V.speakers[id];
-		if (speaker && speaker.decoder.state !== 'closed') { return speaker; }
-		if (speaker) { V.remove(id); }
-		if (!V.ctx) { return null; }
+		if (speaker || !V.ctx) { return speaker || null; }
 		speaker = { gain: V.ctx.createGain(), pan: V.ctx.createStereoPanner ? V.ctx.createStereoPanner() : null,
 			next: 0, ts: 0, decoder: null };
 		if (speaker.pan) { speaker.gain.connect(speaker.pan); speaker.pan.connect(V.master); }
 		else { speaker.gain.connect(V.master); }
+		V.speakers[id] = speaker;
+		return speaker;
+	}
+
+	function decoderOf(speaker) {
+		if (speaker.decoder && speaker.decoder.state !== 'closed') { return speaker.decoder; }
 		try {
 			speaker.decoder = new AudioDecoder({ output: function (audio) { onDecoded(speaker, audio); },
 				error: function () { speaker.next = 0; } });
 			speaker.decoder.configure({ codec: 'opus', sampleRate: RATE, numberOfChannels: 1 });
 		} catch (error) {
-			return null;
+			speaker.decoder = null;
 		}
-		V.speakers[id] = speaker;
-		return speaker;
+		return speaker.decoder;
 	}
 
 	V.receiveMany = function (list) {
@@ -260,11 +264,12 @@ const _SHIM := """
 		if (V.ctx.state === 'suspended') { V.ctx.resume().catch(function () {}); }
 		for (var i = 0; i < list.length; i++) {
 			var speaker = speakerOf(list[i][0]);
-			if (!speaker || speaker.decoder.state !== 'configured') { continue; }
+			var decoder = speaker && decoderOf(speaker);
+			if (!decoder || decoder.state !== 'configured') { continue; }
 			var raw = atob(list[i][1]), bytes = new Uint8Array(raw.length);
 			for (var j = 0; j < raw.length; j++) { bytes[j] = raw.charCodeAt(j); }
 			try {
-				speaker.decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp: speaker.ts, data: bytes }));
+				decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp: speaker.ts, data: bytes }));
 				speaker.ts += 20000;
 			} catch (error) {
 				speaker.next = 0;

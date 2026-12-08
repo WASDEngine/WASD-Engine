@@ -3,8 +3,8 @@
  * local date, shared by the entries of one day and never rewriting what the file holds; the entries' videos move and
  * their images are copied into `devlog/videos/` and `devlog/images/` under the date and title, linked from the entry by
  * their paths in the folder; Godot skips the folder and git merges `DEVLOG.md` by union; what the devlog does not take
- * is refused before anything is written, and an entry whose writing fails puts its files back; parallel entries are
- * written one at a time.
+ * is refused before anything is written, and an entry whose writing fails puts its files back, but never over a file
+ * that took a video's old path; parallel entries are written one at a time.
  */
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -15,6 +15,19 @@ import {
   appendedText, checkedDetails, checkedTitle, Devlog, DEVLOG_ERROR, DEVLOG_GITATTRIBUTES, DEVLOG_HEADER, entryText, lastDay, localDate,
   titleSlug, type DevlogEntryRequest,
 } from '../src/devlog.ts'
+
+/** What a spec does before each append to DEVLOG.md, such as failing it; nothing by default. */
+const before = vi.hoisted(() => ({ append: (): Promise<void> => Promise.resolve() }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    appendFile: async (...args: Parameters<typeof actual.appendFile>) => {
+      await before.append()
+      await actual.appendFile(...args)
+    },
+  }
+})
 
 let root: string
 let project: string
@@ -29,6 +42,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  before.append = () => Promise.resolve()
   vi.useRealTimers()
   await rm(root, { recursive: true, force: true })
 })
@@ -220,6 +234,22 @@ describe('Devlog.add', () => {
     expect(await readdir(join(project, 'devlog/images'))).toEqual([])
   })
 
+  it('leaves a moved video in devlog/ when another file took its old path before the devlog failed to be written', async () => {
+    const written = `${DEVLOG_HEADER}\n## 2026-11-29\n\n### Start\n\nA cube that moves.\n`
+    await file('devlog/DEVLOG.md', written)
+    const video = await file('recordings/clip.mp4', 'video')
+    const failed = Object.assign(new Error('EIO: i/o error, write'), { code: 'EIO' })
+    before.append = async () => {
+      // A new recording takes the video's old path, then the write fails.
+      await writeFile(video, 'new recording')
+      throw failed
+    }
+    await expect(new Devlog(LIMITS).add(project, entry('Double jump', ['recordings/clip.mp4']), signal)).rejects.toBe(failed)
+    expect(await readFile(video, 'utf8')).toBe('new recording')
+    expect(await readFile(join(project, 'devlog/videos/2026-11-30-double-jump.mp4'), 'utf8')).toBe('video')
+    expect(await devlogText()).toBe(written)
+  })
+
   it('writes nothing once the signal aborted', async () => {
     const controller = new AbortController()
     controller.abort(new Error('stopped'))
@@ -259,10 +289,21 @@ describe('the devlog\'s text', () => {
     expect(appendedText('## 2026-11-30\r\n\r\n### Start\r\n', '2026-11-30', block)).toBe('\r\n### Double jump\r\n\r\nHigher.\r\n')
   })
 
-  it('reads the last day from level-2 headings outside fenced code', () => {
+  it('reads the last day from the last level-1 or level-2 heading outside fenced code, when that heading is a day\'s', () => {
     expect(lastDay('# Devlog\n\n## 2026-11-29\n\n### A\n\n```md\n## 2026-12-25\n```\n')).toBe('2026-11-29')
     expect(lastDay('## 2026-11-29 ##\n~~~\n## Not this\n~~~\n')).toBe('2026-11-29')
     expect(lastDay('# Devlog\n\n### Only an entry\n')).toBeUndefined()
+    // Any other heading of those levels ends the day, as the Create devlog dialog reads it.
+    expect(lastDay('## 2026-12-08\n\n### Old entry\n\n# Roadmap\n\n- Grapple\n')).toBeUndefined()
+    expect(lastDay('## 2026-12-08 and later\n')).toBeUndefined()
+  })
+
+  it('links a file by its path, with whitespace of any kind, parentheses, angle brackets, and percent signs percent-encoded as UTF-8', () => {
+    expect(entryText('Odd names', 'Kept.', ['images/Shot 10.15.32 AM.png', 'videos/50%off (1).mp4', 'images/no break <2>.png'])).toBe(
+      '### Odd names\n\nKept.\n\n'
+      + 'Image: [images/Shot 10.15.32 AM.png](images/Shot%2010.15.32%E2%80%AFAM.png)\n\n'
+      + 'Video: [videos/50%off (1).mp4](videos/50%25off%20%281%29.mp4)\n\n'
+      + 'Image: [images/no break <2>.png](images/no%C2%A0break%20%3C2%3E.png)\n')
   })
 
   it('takes one heading line as the title and refuses an empty or overlong one', () => {

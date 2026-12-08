@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import { DEVLOG_HEADER, entryText } from '../src/devlog.ts'
+import { appendedText, Devlog, DEVLOG_HEADER, entryText } from '../src/devlog.ts'
 import { EPISODE_FILE, EPISODES_GITIGNORE, parseEntries, projectView, startEpisode } from '../src/episodes.ts'
 
 let base = ''
@@ -82,6 +82,24 @@ describe('parseEntries', () => {
       ['2026-12-06', 'Polish', 1, []],
     ])
   })
+
+  it('lists an entry that devlog_add appends to a devlog people edited under the date it was added', () => {
+    const block = entryText('New entry', 'Added today.', [])
+    for (const edited of [
+      '## 2026-12-08\n\n### Old entry\n\nA.\n\n# Roadmap\n\n- Grapple\n',
+      '## 2026-12-08 ##\n\n### Old entry\n\nA.\n',
+      '## 2026-12-08\n\n### Old entry\n\nA.\n\n## Ideas\n',
+    ]) {
+      const text = `${edited}${appendedText(edited, '2026-12-08', block)}`
+      expect(parseEntries(text).map(entry => [entry.date, entry.title])).toEqual([['2026-12-08', 'Old entry'], ['2026-12-08', 'New entry']])
+    }
+  })
+
+  it('reads back the links of files whose names hold whitespace of any kind, parentheses, angle brackets, or percent signs', () => {
+    const names = ['images/Screenshot 2026-11-30 at 10.15.32 AM.png', 'videos/50%off.mp4', 'videos/a%20b (2).mp4', 'images/no break <final>.png']
+    const [entry] = parseEntries(`## 2026-11-30\n\n${entryText('Odd names', 'Kept where they were.', names)}`)
+    expect(entry?.media.map(file => file.path)).toEqual(names.map(name => `devlog/${name}`))
+  })
 })
 
 describe('projectView', () => {
@@ -100,6 +118,28 @@ describe('projectView', () => {
     await mkdir(join(project, 'devlog', 'videos'), { recursive: true })
     await symlink(join(project, 'outside.mp4'), join(project, 'devlog', 'videos', '2026-11-28-double-jump.mp4'))
     expect((await projectView(project)).entries[0]?.media[0]?.exists).toBe(false)
+  })
+
+  it('finds the files of a devlog folder that a symbolic link in the project leads to, and starts a video of them', async () => {
+    await file('journal/devlog/DEVLOG.md', WRITTEN)
+    await file('journal/devlog/videos/2026-11-28-double-jump.mp4')
+    await symlink(join(project, 'journal', 'devlog'), join(project, 'devlog'), 'junction')
+    const view = await projectView(project)
+    expect(view.entries[0]?.media.map(media => [media.path, media.exists])).toEqual([
+      ['devlog/videos/2026-11-28-double-jump.mp4', true], ['devlog/images/2026-11-28-double-jump.png', false],
+    ])
+    const entries = [{ date: '2026-11-28', title: 'Double jump', media: ['devlog/videos/2026-11-28-double-jump.mp4'] }]
+    expect((await startEpisode(project, { entries, format: 'landscape', notes: '' }, new Date(2026, 11, 1, 18, 30))).entries).toEqual(entries)
+  })
+
+  it('finds the files an entry keeps where they were, whatever their names hold', async () => {
+    const names = ['devlog/images/Screenshot 2026-11-30 at 10.15.32 AM.png', 'devlog/videos/50%off (final).mp4']
+    for (const name of names) await file(name)
+    await new Devlog({ maxMedia: 4, maxDetailsChars: 400 }).add(project, { title: 'Odd names', details: 'Kept where they were.', media: names }, new AbortController().signal)
+    expect((await projectView(project)).entries[0]?.media).toEqual([
+      { path: names[0], kind: 'image', exists: true },
+      { path: names[1], kind: 'video', exists: true },
+    ])
   })
 
   it('marks the entries a rendered devlog video covers and lists the videos', async () => {

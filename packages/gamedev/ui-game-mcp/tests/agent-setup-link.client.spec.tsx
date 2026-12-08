@@ -2,7 +2,8 @@
 /**
  * The agent status row at the sidebar foot: Connected to the agent with a green check once an agent has called WASD
  * Engine, a prompt to reconnect until then, the server's start and stop, the label alone in the rail's tooltip, and a
- * dialog with the setup prompt that says how to reconnect while no agent is connected.
+ * dialog with the setup prompt that says how to reconnect while no agent is connected. An agent that named itself in
+ * none of its requests is named in the window's language, not by the Host's English stand-in.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
@@ -18,6 +19,8 @@ afterEach(cleanup)
 
 const t = makeTranslate(en)
 const CLAUDE = { id: 'claude-code', title: 'Claude Code', lastSeen: 1 }
+/** The Host's stand-in for an agent that named itself in none of its requests. */
+const UNNAMED = { id: 'agent', title: 'Connected agent', lastSeen: 1 }
 
 function server(clients: GameMcpView['clients'] = []): ServerSnapshot {
   return {
@@ -41,6 +44,7 @@ it('reads the state from the server: starting, stopped, waiting for a reconnect,
   expect(agentLinkState({ view: { state: 'failed', message: 'port held', clients: [] }, disconnected: false })).toEqual({ kind: 'failed' })
   expect(agentLinkState(server())).toEqual({ kind: 'reconnect' })
   expect(agentLinkState(server([CLAUDE]))).toEqual({ kind: 'connected', name: 'Claude Code' })
+  expect(agentLinkState(server([UNNAMED]))).toEqual({ kind: 'connected', name: null })
 })
 
 it('asks to reconnect the agent until one calls, then says it is connected', () => {
@@ -64,4 +68,13 @@ it('asks to reconnect the agent until one calls, then says it is connected', () 
 it('shows the icon alone in the rail', () => {
   view(false, server([CLAUDE]))
   expect(screen.getByRole('button', { name: 'Connected to Claude Code' }).textContent).toBe('')
+})
+
+it('names an agent that named itself in none of its requests in the window\'s language', () => {
+  view(true, server([UNNAMED]))
+  const connected = screen.getByRole('button', { name: en['link.connectedAgent'] })
+  expect(connected.textContent).toBe('Connected to your agent')
+  fireEvent.click(connected)
+  expect(screen.getByRole('status').textContent).toBe('Your agent is connected.')
+  expect(screen.queryByText(/Connected agent/)).toBeNull()
 })

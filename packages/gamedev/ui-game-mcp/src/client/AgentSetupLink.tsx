@@ -14,15 +14,18 @@ import type { SidebarFooterActionOwnerProps } from '@deepseek-ai/dsh-client-ui-s
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { PromptBox, type AgentSetupInjected } from './AgentSetup.tsx'
 import type { NS } from './locales.ts'
-import type { ServerSnapshot } from './source.ts'
+import { agentName, type ServerSnapshot } from './source.ts'
 import css from './AgentSetupLink.module.css'
 
 /** Props of {@link AgentSetupLink}: the sidebar foot's column state, the followed server, the clipboard, and copy. */
 export type AgentSetupLinkProps = SidebarFooterActionOwnerProps & PropsLocale<typeof NS> & InjectFace<AgentSetupInjected>
 
-/** What the row shows: an agent connected, none since the Host started, the server starting, or the server stopped. */
+/**
+ * What the row shows: an agent connected, by its name, or null for one that named itself in none of its requests; none
+ * since the Host started; the server starting; or the server stopped.
+ */
 export type AgentLinkState =
-  | { readonly kind: 'connected'; readonly name: string }
+  | { readonly kind: 'connected'; readonly name: string | null }
   | { readonly kind: 'reconnect' }
   | { readonly kind: 'starting' }
   | { readonly kind: 'failed' }
@@ -37,7 +40,7 @@ export function agentLinkState(snapshot: ServerSnapshot): AgentLinkState {
   if (snapshot.disconnected || view === null || view.state === 'starting') return { kind: 'starting' }
   if (view.state === 'failed') return { kind: 'failed' }
   const client = view.clients[0]
-  return client === undefined ? { kind: 'reconnect' } : { kind: 'connected', name: client.title }
+  return client === undefined ? { kind: 'reconnect' } : { kind: 'connected', name: agentName(client) }
 }
 
 /**
@@ -54,7 +57,7 @@ export function AgentSetupLink({ wide, useServer, copyText, t }: AgentSetupLinkP
   let icon: ReactNode
   switch (state.kind) {
     case 'connected':
-      label = t('link.connected', { name: state.name })
+      label = state.name === null ? t('link.connectedAgent') : t('link.connected', { name: state.name })
       icon = <IconCheckCircleFillRegular size={size} />
       break
     case 'reconnect':

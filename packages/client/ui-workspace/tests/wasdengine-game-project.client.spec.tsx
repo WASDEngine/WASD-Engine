@@ -5,11 +5,12 @@
  * Host's first use waits for one, replaces Add workspace while the Host serves game projects,
  * creates, adopts, and opens a project, and offers worktrees while the forge bundle is off and
  * Open existing folder while the sidebar has a directory flow, neither while the user builds
- * games with another agent.
+ * games with another agent, whose New Session shortcut then starts no Session.
  */
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Context } from '@deepseek-ai/cordis'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId, WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -481,5 +482,26 @@ describe('game project registration', () => {
     face().openExistingFolder()
     expect(add).not.toHaveBeenCalled()
     expect(shortcuts.state.getSnapshot().addRequested).toBe(false)
+  })
+  it('starts no Session from New Session\'s shortcut while the user builds games with another agent, and forks as before', async () => {
+    const { ctx, controls } = await bench()
+    const navigation = { startSession: vi.fn(), forkSession: vi.fn(async (_sessionId: SessionId) => 'child' as SessionId) }
+    const keyboard = controls.shortcutNavigation(navigation)
+    keyboard.startSession()
+    expect(navigation.startSession).toHaveBeenCalledExactlyOnceWith(undefined, undefined)
+    const form = createSnapshotStore<{ status: 'ready'; writable: boolean; value: { step: string; workflow: string } }>({
+      status: 'ready', writable: true, value: { step: 'done', workflow: 'agent' },
+    })
+    ctx.provide('configForms', { get: () => form })
+    await settle()
+    keyboard.startSession(project.workspaceId, { clearPreviousDraft: false })
+    expect(navigation.startSession).toHaveBeenCalledOnce()
+    const onCreated = vi.fn()
+    await expect(keyboard.forkSession('parent' as SessionId, onCreated, { atSeq: 3 })).resolves.toBe('child')
+    expect(navigation.forkSession).toHaveBeenCalledExactlyOnceWith('parent', onCreated, { atSeq: 3 })
+    // Choosing WASD Engine on its own in Settings brings New Session back.
+    form.set({ status: 'ready', writable: true, value: { step: 'done', workflow: 'standalone' } })
+    keyboard.startSession(project.workspaceId)
+    expect(navigation.startSession).toHaveBeenLastCalledWith(project.workspaceId, undefined)
   })
 })

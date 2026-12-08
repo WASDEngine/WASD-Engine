@@ -23,6 +23,21 @@ export interface ServerSnapshot {
   readonly disconnected: boolean
 }
 
+/**
+ * The id that the Host gives an agent that names itself in none of its requests, whose title is then the Host's English
+ * stand-in, `UNKNOWN_CLIENT` of `@deepseek-ai/dsh-game-mcp`.
+ */
+const UNNAMED_AGENT_ID = 'agent'
+
+/**
+ * The name of an agent that called the server.
+ * @param client - the agent as the server lists it.
+ * @returns its display name, or null for an agent that named itself in none of its requests, which the copy names.
+ */
+export function agentName(client: GameMcpView['clients'][number]): string | null {
+  return client.id === UNNAMED_AGENT_ID ? null : client.title
+}
+
 /** One item of a {@link ViewStream}. */
 export interface ViewDelivery {
   /** The view. */

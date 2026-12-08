@@ -9,18 +9,20 @@ extends Node3D
 ## them through builds of the look; keyboard focus shows on every kind of control that takes it, in every look; icons
 ## draw by their names and by the words of games, and follow the look.
 ## HUD: the parts of the guide's HUD stand in their places, clear of one another and inside the window, also when a
-## place is given as a Corner, as WASD UI 1 took it; a bar glides, shows on screen, tells when it is empty, and keeps
-## its value within its most, bars that stack begin at one line whatever the lengths of their words, a low bar's fill
-## pulses lighter and never white, also in a bar lower than the picture of its look's frame, and bars from a pixel high
-## up show their fill in every look; a stat chip counts to its value and writes a fraction as its format says; slots are
-## picked with the number keys and cool down, and while the game is paused their cooldowns wait and the keys pick
-## nothing; key hints that take more than a third of the window's width stand on lines under one another and leave the
-## bottom's middle to the hotbar; a panel's rows change by their ids; toasts come and go, also over the panels of a
-## theme of the game's own (the project's theme/custom, empty until the test fills it); the feed, the banner, the key
-## hints, and the prompt show and leave; numbers rise from places before the camera and not from behind it; a control
-## follows a node and goes with it; the hurt flash and the fades show and leave; the crosshair stands in the middle
-## wherever it is placed, and the radar draws and follows a center that turns only its model and looks through a camera
-## rig, as a WasdCharacter3D does.
+## place is given as a Corner, as WASD UI 1 took it, and a part placed again takes the size flags of its new place but
+## keeps a flag that the game set; a bar glides, shows on screen, tells when it is empty, and keeps its value within its
+## most, bars that stack begin at one line whatever the lengths of their words, a low bar's fill pulses lighter and
+## never white, also in a bar lower than the picture of its look's frame, and bars from a pixel high up show their fill
+## in every look; a stat chip counts to its value and writes a fraction as its format says; slots are picked with the
+## keys of the number row by their places, also on a French keyboard, and by an event made in code with a typed key
+## alone, and cool down, and while the game is paused their cooldowns wait and the keys pick nothing; key hints that
+## take more than a third of the window's width stand on lines under one another and leave the bottom's middle to the
+## hotbar, and hints set again for another place move there; a panel's rows change by their ids; toasts come and go,
+## also over the panels of a theme of the game's own (the project's theme/custom, empty until the test fills it); the
+## feed, the banner, the key hints, and the prompt show and leave, and the prompt's key reads light on a dark cap;
+## numbers rise from places before the camera and not from behind it; a control follows a node and goes with it; the
+## hurt flash and the fades show and leave; the crosshair stands in the middle wherever it is placed, and the radar
+## draws and follows a center that turns only its model and looks through a camera rig, as a WasdCharacter3D does.
 ## Messages beside a HUD, in four looks in the window and on canvases twice its size, of its size at a scale of 1, and
 ## of a phone held upright: toasts stand between the top's corners, or under the corner that ends higher where those
 ## leave less than a third of the width, a line too long for that room wraps, and the oldest gives way rather than reach
@@ -41,15 +43,19 @@ extends Node3D
 ## names, and when its scene leaves the tree it goes back into it while a menu made in code is freed; a panel filled a
 ## line at a time tells which button was pressed, and Escape presses its back button; its rows that the player chooses
 ## take the focus, hold their values inside them, clear of their words, change by their ids, and tell which was
-## chosen, but not one that cannot be chosen; labels of the game's own in a panel keep their text sizes.
+## chosen, but not one that cannot be chosen; labels of the game's own in a panel keep their text sizes; a button told
+## again by its id takes the old one's place and its focus, and a line that the game freed goes with `remove()`.
 ## Screens: the title screen gives its first item the focus, opens the settings panel over itself, and tells what was
-## chosen; Escape pauses the game under the pause screen and resumes it; the pause takes items of the game's own,
-## tells of a choice once its screen has closed and the game runs again, pauses on an input action of the game's own,
-## and on Escape in place of an action that the project lacks, until `pause_off()`; settings rows of the game's own,
-## once given, show on every later settings panel; the results screen tells of a retry without loading the scene again
-## while the game listens; a question, a choice of cards, and lines of dialogue return their answers; a gamepad pauses
-## with Start, moves the focus, accepts with A, and goes back with B, unless the game gave the action a button of its
-## own; Quit on a title screen ends the game, as the test ends.
+## chosen; through a change of the look it keeps the focus, and its words stay hidden under the settings, and a screen
+## kept out of the tree takes the look as it comes back; Escape pauses the game under the pause screen and resumes it;
+## the pause takes items of the game's own, tells of a choice once its screen has closed and the game runs again,
+## pauses and resumes on an input action of the game's own, and on Escape in place of an action that the project lacks,
+## until `pause_off()`; settings rows of the game's own, once given, show on every later settings panel; the results
+## screen tells of a retry without loading the scene again while the game listens; a question, a choice of cards, and
+## lines of dialogue return their answers, and a change of scene closes them and, once the scene is gone, answers no
+## or -1 to code that outlives it and to none of its own, while a line said meanwhile waits for an answer of its own;
+## a gamepad pauses with Start, moves the focus, accepts with A, and goes back with B, unless the game gave the action
+## a button of its own; Quit on a title screen ends the game, as the test ends.
 ## Sounds: they are made in code, and `cue` tells of what happens, also of a press on a button that was in the tree
 ## before WasdUi was ready (early.gd's), once, also after the button comes into the tree again.
 ## Check:nothing that WasdUi built in this test is cut off or overlaps, by its own check; two labels set over one
@@ -223,10 +229,13 @@ func _tap(action: StringName) -> void:
 		await _frames(3)
 
 
-func _tap_key(code: Key) -> void:
+## Presses and lets go of the key at the place of `code` on a US keyboard, which types `typed` where the layout makes
+## another key of it, as the 1 key types & on a French one. A `code` of KEY_NONE sends the typed key alone, as an event
+## that a game makes in code may.
+func _tap_key(code: Key, typed: Key = KEY_NONE) -> void:
 	for down: bool in [true, false]:
 		var event := InputEventKey.new()
-		event.keycode = code
+		event.keycode = typed if typed != KEY_NONE else code
 		event.physical_keycode = code
 		event.pressed = down
 		Input.parse_input_event(event)
@@ -542,7 +551,8 @@ func _icons() -> bool:
 
 
 ## 5. The parts of a HUD stand in their places, inside the window and clear of one another, and a place given as a
-## Corner, as WASD UI 1 took it, is that corner.
+## Corner, as WASD UI 1 took it, is that corner. A part placed again takes the size flags of its new place, but one
+## with a flag that the game set keeps its flags.
 func _hud_places() -> bool:
 	var made: Array[Node] = []
 	var health := ui.bar("HP", Color(0.86, 0.2, 0.22))
@@ -594,6 +604,17 @@ func _hud_places() -> bool:
 			score.theme_type_variation, corner, stamina.get_global_rect(), health.get_global_rect(), problems])
 	if _changed(plain, hud, Rect2i(hotbar.get_global_rect())) < 400 or _changed(plain, hud, Rect2i(goals.get_global_rect())) < 400:
 		return _fail("the slots or the objectives panel draw next to nothing")
+	# Placed again, a part takes the size flags of its new place, but a flag that the game set stays with the others.
+	var flags := [[time.size_flags_horizontal, time.size_flags_vertical]]
+	for place: String in ["top_left", "bottom_right"]:
+		ui.place(time, place)
+		flags.append([time.size_flags_horizontal, time.size_flags_vertical])
+	time.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ui.place(time, "top")
+	flags.append([time.size_flags_horizontal, time.size_flags_vertical])
+	if flags != [[Control.SIZE_FILL, Control.SIZE_SHRINK_BEGIN], [Control.SIZE_SHRINK_BEGIN, Control.SIZE_FILL], [Control.SIZE_SHRINK_END, Control.SIZE_FILL],
+			[Control.SIZE_SHRINK_END, Control.SIZE_EXPAND_FILL]]:
+		return _fail("a chip placed at the top, at the top left, at the bottom right, and at the top with a flag of the game's own has the size flags %s" % [flags])
 	for part: Node in made:
 		part.queue_free()
 	ui.hints([])
@@ -701,9 +722,10 @@ func _bar() -> bool:
 	return true
 
 
-## 7. A stat chip counts to its value and writes it as it is told, a fraction too; slots are picked with the number
-## keys and cool down, and while the game is paused their cooldowns wait and the keys pick nothing; a panel's lines
-## change by their ids.
+## 7. A stat chip counts to its value and writes it as it is told, a fraction too; slots are picked with the keys of
+## the number row by their places, also where the layout types another key, and by an event with a typed key alone,
+## and cool down, and while the game is paused their cooldowns wait and the keys pick nothing; a panel's lines change
+## by their ids.
 func _chips_slots_panel() -> bool:
 	var coins := ui.stat("coins", 0)
 	var words := coins.get(&"_value") as Label
@@ -739,6 +761,13 @@ func _chips_slots_panel() -> bool:
 	await _wait(0.6)
 	if picked != [1] or hotbar.selected != 1 or not cooling or hotbar.is_cooling(1):
 		return _fail("the 2 key picked %s and left slot %d in hand; a cooldown runs %s and then %s" % [picked, hotbar.selected, cooling, hotbar.is_cooling(1)])
+	# The keys pick by their places, whatever the layout types: the 1 key of a French keyboard types &. An event made in
+	# code with a typed key alone picks by that key.
+	await _tap_key(KEY_1, KEY_AMPERSAND)
+	var by_place := hotbar.selected
+	await _tap_key(KEY_NONE, KEY_2)
+	if picked != [1, 0, 1] or by_place != 0 or hotbar.selected != 1:
+		return _fail("the 1 key of a French keyboard and a 2 typed in code picked %s, leaving slot %d and then %d in hand" % [picked.slice(1), by_place, hotbar.selected])
 	hotbar.cooldown(0, 0.3)
 	get_tree().paused = true
 	await _wait(0.6)
@@ -746,7 +775,7 @@ func _chips_slots_panel() -> bool:
 	var paused := [hotbar.is_cooling(0), picked, hotbar.selected]
 	get_tree().paused = false
 	await _wait(0.6)
-	if paused != [true, [1], 1] or hotbar.is_cooling(0):
+	if paused != [true, [1, 0, 1], 1] or hotbar.is_cooling(0):
 		return _fail("while the game was paused a cooldown ran on %s and the 1 key picked %s, leaving slot %d in hand; after it the cooldown runs %s" % [
 			paused[0], paused[1], paused[2], hotbar.is_cooling(0)])
 	var goals := ui.panel("Objectives", "top_right")
@@ -771,8 +800,9 @@ func _chips_slots_panel() -> bool:
 
 ## 8. Toasts come and go, four at the most, also over the panels of a theme of the game's own: one drawn from a
 ## texture stays as it is, and over one that draws nothing the line reads over the game. The feed, the banner, the
-## key hints, and the prompt show and leave, and six key hints stand on lines under one another, beside a hotbar that
-## keeps the middle.
+## key hints, and the prompt show and leave; key hints set again for another place move there, and six stand on lines
+## under one another, beside a hotbar that keeps the middle; the prompt's key is dark on a light cap and light on a
+## dark one.
 func _messages() -> bool:
 	var toasts: Node = ui.get(&"_toasts")
 	# These stay a second: a slow renderer takes the picture below some frames after its wait ends.
@@ -824,10 +854,16 @@ func _messages() -> bool:
 	var two := hints.get_child_count()
 	ui.hints([["E", "Use"]])
 	var one := (ui.get(&"_hints") as Node).get_child_count()
+	# Set again with another place, they move there and begin at its edge.
+	ui.hints([["E", "Use"]], "bottom_right")
+	var moved := [ui.get(&"_hints") == hints, hints.get_parent() == ((ui.get(&"_hud") as Object).get(&"stacks") as Dictionary)["bottom_right"],
+			(hints as HFlowContainer).alignment, (hints as Control).size_flags_horizontal]
 	ui.hints([])
 	await _frames(2)
 	if two != 2 or one != 1 or ui.get(&"_hints") != null or is_instance_valid(hints):
 		return _fail("two key hints are %d, replaced by one they are %d, and taken away they stay %s" % [two, one, is_instance_valid(hints)])
+	if moved != [true, true, FlowContainer.ALIGNMENT_END, Control.SIZE_SHRINK_END]:
+		return _fail("key hints set again for the bottom right: the same %s, there %s, aligned %s, with the size flags %s" % moved)
 	# More hints than fit a third of the window's width stand on lines under one another, within that width, and what
 	# stands in the middle of the bottom stays in the middle.
 	ui.hints([["WASD", "Move"], ["Space", "Jump"], ["E", "Use"], ["Q", "Swap"], ["R", "Reload"], ["Esc", "Pause"]])
@@ -855,6 +891,16 @@ func _messages() -> bool:
 	if (not prompt.visible or prompt.modulate.a < 0.9 or (ui.get(&"_prompt_key") as Label).text != "E" or (ui.get(&"_prompt_text") as Label).text != "Open"
 			or absf(where.x - 320.0) > 2.0 or where.y < 240.0):
 		return _fail("the prompt is visible %s at %f, in the middle at %s" % [prompt.visible, prompt.modulate.a, where])
+	# The key's letter is dark on a light cap and light on a dark one, as on the scifi look's cap in a dark accent.
+	var cap := ui.get(&"_prompt_key") as Label
+	ui.look = "scifi"
+	var on_light := cap.get_theme_color(&"font_color")
+	ui.accent = Color(0.35, 0.1, 0.55)
+	var on_dark := cap.get_theme_color(&"font_color")
+	ui.accent = null
+	ui.look = "clean"
+	if on_light.get_luminance() > 0.3 or on_dark.get_luminance() < 0.7:
+		return _fail("a key cap's letter is %s on the scifi look's cap and %s on the cap in a dark accent" % [on_light, on_dark])
 	var gradient := GradientTexture2D.new()
 	gradient.width = 32
 	gradient.height = 32
@@ -1298,6 +1344,8 @@ func _scene_hud() -> bool:
 ## it at the right, clear of its words; a row told again by its id changes and adds none; Enter tells of the row that
 ## has the focus; and a row that cannot be chosen dims its value and tells of nothing. Labels of the game's own in a
 ## panel keep their text sizes, also through a build of the look, while the panel's own text takes the size of text.
+## A button told again by its id takes the old one's place and its focus, and `remove()` takes away the id of a line
+## that the game freed itself.
 func _panel_menu() -> bool:
 	var shop := ui.panel("Shop")
 	shop.row("potion", "Potion", "30", "flask-round")
@@ -1382,15 +1430,38 @@ func _panel_menu() -> bool:
 	await _frames(3)
 	if sizes != [30, false, true] or not _menus().is_empty():
 		return _fail("labels of the game's own in a panel: one set to 30 is %d, a header has a size set on it %s, and the panel's own text is as large as text %s" % sizes)
+
+	# A button told again by its id takes the old one's place and its focus, and a line that the game freed itself
+	# goes with `remove()`.
+	var menu := ui.panel("Menu")
+	var play := menu.button("play", "Play", "accent")
+	var quit := menu.button("quit", "Quit")
+	ui.open(menu)
+	await _wait(0.3)
+	var had := get_viewport().gui_get_focus_owner() == play
+	var again := menu.button("play", "Continue", "accent")
+	await _frames(2)
+	var shown: Array = (menu.get(&"_column") as Node).find_children("*", "Button", false, false).map(func(made: Button) -> String: return made.text)
+	var replaced := [had, shown, get_viewport().gui_get_focus_owner() == again, is_instance_valid(play)]
+	quit.free()
+	menu.remove("quit")
+	var ids: Array = (menu.get(&"_lines") as Dictionary).keys()
+	ui.close(menu)
+	await _frames(3)
+	if replaced != [true, ["Continue", "Quit"], true, false] or ids != ["play"] or not _menus().is_empty():
+		return _fail("a button told again by its id: the first had the focus %s, the panel shows %s, the new one has the focus %s, and the old one is still there %s; after a freed line was removed the ids are %s" % [
+			replaced[0], replaced[1], replaced[2], replaced[3], ids])
 	return true
 
 
 ## 16. The title screen gives its first item the focus and the accent, covers the game with its background, opens the
-## settings panel over itself, and tells what was chosen. Settings rows of the game's own show on a later panel that
-## was given none. Escape pauses the game under the pause screen and resumes it; the pause takes items of the game's
-## own and tells of a choice once its screen has closed and the game runs again; Escape pauses in place of an input
-## action that the project lacks, an action of the game's own pauses in place of Escape, and `pause_off()` ends it.
-## The results screen tells of a retry without loading the scene again while the game listens.
+## settings panel over itself, and tells what was chosen. A change of the look restyles it in place: the focus stays,
+## what the settings hide stays hidden, and a screen kept out of the tree takes the look as it comes back. Settings
+## rows of the game's own show on a later panel that was given none. Escape pauses the game under the pause screen and
+## resumes it; the pause takes items of the game's own and tells of a choice once its screen has closed and the game
+## runs again; Escape pauses in place of an input action that the project lacks, an action of the game's own pauses
+## and resumes in place of Escape, which still resumes, and `pause_off()` ends it. The results screen tells of a retry
+## without loading the scene again while the game listens.
 func _screens() -> bool:
 	var title := ui.title_screen({"title": "Ember Deep", "subtitle": "The mountain remembers.", "items": ["Play", "Options", "Quit"], "background": Color(0.09, 0.07, 0.06)})
 	var chosen := []
@@ -1404,6 +1475,16 @@ func _screens() -> bool:
 	if (first == null or first.text != "Play" or first.theme_type_variation != &"AccentButton" or absf(corner.r - 0.09) > 0.08 or absf(corner.g - 0.07) > 0.08
 			or not problems.is_empty() or _menus() != [title]):
 		return _fail("the title screen: the focus is on %s, its corner shows %s, and the check finds %s" % [first, corner, problems])
+	# A change of the look, as a window that changes its size makes one of its scale, restyles the screen in place, and
+	# the button that has the focus keeps it.
+	ui.look = "scifi"
+	var restyled := _has_words(title, "EMBER DEEP")
+	ui.look = "clean"
+	await _frames(2)
+	# A freed button would compare equal to no focus at all.
+	var holder := get_viewport().gui_get_focus_owner()
+	if not restyled or not _has_words(title, "Ember Deep") or holder == null or holder != first:
+		return _fail("the title screen through a change of the look: in capitals %s, and the focus is on %s" % [restyled, _focused()])
 	await _tap(&"ui_down")
 	var second := _focused()
 	await _tap(&"ui_accept")
@@ -1416,14 +1497,33 @@ func _screens() -> bool:
 		return _fail("Options on the title screen: the focus was on %s, %d menus are open, the screen told of %s, and the check finds %s" % [second, over.size(), chosen, settings_problems])
 	if _changed(shot, settings_shot, Rect2i(settings.get_global_rect())) < 3000:
 		return _fail("the settings panel draws next to nothing over the title screen")
+	# A change of the look while the settings stand over the screen leaves its words and buttons hidden under them.
+	ui.accent = Color(0.9, 0.3, 0.2)
+	ui.accent = null
+	await _frames(2)
+	var hidden := is_instance_valid(first) and not first.is_visible_in_tree() and not (title.get(&"_title") as Label).is_visible_in_tree()
 	await _tap(&"ui_cancel")
 	await _wait(0.3)
 	var back_on := _focused()
 	await _tap(&"ui_up")
 	await _tap(&"ui_accept")
 	await _wait(0.3)
-	if back_on != "Options" or chosen != ["play"] or is_instance_valid(title) or not _menus().is_empty():
-		return _fail("after the settings the focus is on %s; Play told of %s and left %d menus" % [back_on, chosen, _menus().size()])
+	if not hidden or back_on != "Options" or chosen != ["play"] or is_instance_valid(title) or not _menus().is_empty():
+		return _fail("after a change of the look under the settings the screen stayed hidden %s, and after them the focus is on %s; Play told of %s and left %d menus" % [
+			hidden, back_on, chosen, _menus().size()])
+	# A screen kept out of the tree takes a change of the look as it comes back.
+	var kept := ui.title_screen({"title": "Ember Deep", "items": ["Play"]})
+	await _wait(0.3)
+	ui.close(kept, true)
+	ui.look = "scifi"
+	ui.open(kept, 0.0)
+	await _frames(2)
+	var came_back := [kept.is_inside_tree(), _has_words(kept, "EMBER DEEP")]
+	ui.look = "clean"
+	ui.close(kept)
+	await _frames(2)
+	if came_back != [true, true] or not _menus().is_empty():
+		return _fail("a screen kept out of the tree through a change of the look: back in the tree %s, in capitals %s" % came_back)
 
 	ui.pause_on()
 	await _tap(&"ui_cancel")
@@ -1460,9 +1560,15 @@ func _screens() -> bool:
 	await _tap_key(KEY_P)
 	await _wait(0.3)
 	var on_own := [get_tree().paused, _menus().size(), _focused()]
-	await _tap(&"ui_cancel")
+	await _tap_key(KEY_P)
 	await _wait(0.3)
 	var resumed := [get_tree().paused, _menus().size()]
+	await _tap_key(KEY_P)
+	await _wait(0.3)
+	var again := [get_tree().paused, _menus().size()]
+	await _tap(&"ui_cancel")
+	await _wait(0.3)
+	var on_cancel := [get_tree().paused, _menus().size()]
 	ui.pause_off()
 	await _tap_key(KEY_P)
 	await _tap(&"ui_cancel")
@@ -1471,8 +1577,9 @@ func _screens() -> bool:
 	InputMap.erase_action(&"wasd_smoke_pause")
 	ui.pause_chosen.disconnect(listen)
 	ui.pause_on()
-	if on_escape != [false, 0] or on_own != [true, 1, "Resume"] or resumed != [false, 0] or off != [false, 0]:
-		return _fail("a pause on an action of the game's own: Escape gave %s, the action's key %s, Escape then %s, and after pause_off() both gave %s" % [on_escape, on_own, resumed, off])
+	if on_escape != [false, 0] or on_own != [true, 1, "Resume"] or resumed != [false, 0] or again != [true, 1] or on_cancel != [false, 0] or off != [false, 0]:
+		return _fail("a pause on an action of the game's own: Escape gave %s, the action's key %s, the key again %s, and once more %s, Escape then %s, and after pause_off() both gave %s" % [
+			on_escape, on_own, resumed, again, on_cancel, off])
 
 	var with_rows := ui.settings([{"id": "wasd_smoke_shake", "text": "Screen shake", "value": true}])
 	await _wait(0.3)
@@ -1505,7 +1612,8 @@ func _screens() -> bool:
 
 
 ## 17. A question returns yes on Enter and no on Escape, a choice of cards the card picked, and dialogue reads on and
-## returns the answer picked.
+## returns the answer picked. A change of scene closes them all at once, and once the scene is gone they answer code
+## that outlives it, no and -1, and none of the scene's own; a line said meanwhile waits for an answer of its own.
 func _dialogs() -> bool:
 	var answers := []
 	var ask := func() -> void: answers.append(await ui.confirm("Leave the level?", "Leave", "Stay"))
@@ -1554,6 +1662,51 @@ func _dialogs() -> bool:
 	await _wait(0.4)
 	if not typing or written != [false, true, 0] or asked != [[-1], "Yes", 1] or heard != [-1, 1] or not _menus().is_empty() or not say_problems.is_empty():
 		return _fail("dialogue: typing %s; after Enter %s; at the question %s; in the end %s with %d menus; the check finds %s" % [typing, written, asked, heard, _menus().size(), say_problems])
+
+	# A change of scene closes the dialogs at once. Once the scene that left is gone, code that outlives it hears a
+	# question answered no and cards and dialogue -1, and code of that scene does not go on; a line said in the next
+	# scene meanwhile waits for an answer of its own.
+	var smoke_scene := get_tree().current_scene
+	var level := Node.new()
+	var waiter := Node.new()
+	var waiting := GDScript.new()
+	waiting.source_code = "extends Node\n\n\nfunc wait_for(kit: Node, heard: Array) -> void:\n\theard.append(await kit.confirm(\"Quit?\"))\n"
+	waiting.reload()
+	waiter.set_script(waiting)
+	level.add_child(waiter)
+	get_tree().root.add_child(level)
+	get_tree().current_scene = level
+	var of_level := []
+	waiter.call(&"wait_for", ui, of_level)
+	var ended := {}
+	var question := func() -> void: ended["confirm"] = await ui.confirm("Leave the level?", "Leave", "Stay")
+	question.call()
+	var offer_again := func() -> void: ended["choose"] = await ui.choose("Level up", ["Swift", "Ironhide"])
+	offer_again.call()
+	var line := func() -> void: ended["say"] = await ui.say("Mira", "You came back.")
+	line.call()
+	await _wait(0.3)
+	var opened := _menus()
+	get_tree().root.remove_child(level)
+	await _frames(2)
+	var at_once := [_menus().size(), ended.size()]
+	get_tree().current_scene = smoke_scene
+	var reply := func() -> void: ended["next"] = await ui.say("Mira", "Welcome back to the valley, where the river has been waiting for you.")
+	reply.call()
+	await _frames(4)
+	# The first press writes the line out and the second reads on.
+	await _tap(&"ui_accept")
+	await _tap(&"ui_accept")
+	await _wait(0.3)
+	var before_gone := ended.duplicate()
+	level.free()
+	await _frames(4)
+	# A freed dialog is no Control to a typed parameter.
+	var left_open := opened.filter(func(menu: Variant) -> bool: return is_instance_valid(menu)).size()
+	if (opened.size() != 4 or at_once != [0, 0] or before_gone != {"next": -1} or ended != {"next": -1, "confirm": false, "choose": -1, "say": -1}
+			or not of_level.is_empty() or left_open != 0 or not _menus().is_empty()):
+		return _fail("dialogs through a change of scene: %d open, then %s menus and answers at once; answered %s before the scene was gone and %s after; its own code heard %s; %d dialogs and %d menus are left" % [
+			opened.size(), at_once, before_gone, ended, of_level, left_open, _menus().size()])
 	return true
 
 

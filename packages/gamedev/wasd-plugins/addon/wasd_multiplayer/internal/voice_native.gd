@@ -5,7 +5,8 @@
 # echo canceller hears what the game plays through an AudioEffectCapture this backend adds to the Master bus while it
 # runs. TwoVoip's classes are reached by name, so this script loads in builds without the extension, such as the Web
 # and server builds. Each speaker plays through an AudioStreamPlayer, or in proximity mode through an
-# AudioStreamPlayer2D or 3D under the node their voice comes from.
+# AudioStreamPlayer2D or 3D under the node their voice comes from, which pans the voice by where the camera has that
+# node; how loud it plays follows voice.gd's mix, by the distance from the listener's own node, as in Web builds.
 extends RefCounted
 
 const RATE := 48000
@@ -18,7 +19,7 @@ const BITRATE := 24000
 ## Open mic sends while the microphone's level (RMS) stays above this, and for VAD_HOLD seconds after.
 const VAD_LEVEL := 0.012
 const VAD_HOLD := 0.4
-## Input chunks read in one frame at most; older input is skipped, so a slow frame never builds up delay.
+## Input chunks kept at most; older input is skipped, so a slow frame never builds up delay.
 const MAX_CHUNKS := 8
 ## TwoVoipOpusEncoder.SIGNAL_VOICE.
 const SIGNAL_VOICE := 1
@@ -39,6 +40,12 @@ var _conditioner: Object
 var _encoder: Object
 ## What the game plays, which the echo canceller removes from the microphone's signal.
 var _render: AudioEffectCapture
+## The microphone's sample rate, at which the conditioner takes both the microphone's and the game's sound.
+var _input_rate := 0.0
+## Microphone input that makes no whole chunk yet. Godot's input buffer holds only a few audio callbacks, 2048 frames
+## (43 ms) with CoreAudio's usual 512, less than a chunk, and counts what it holds modulo its size, so each frame takes
+## all of it.
+var _input := PackedVector2Array()
 var _echo := "none"
 var _capture := "off"
 var _sending := false
@@ -77,6 +84,8 @@ func _open_microphone() -> Dictionary:
 	if AudioServer.set_input_device_active(true) != OK:
 		return {"error": "no_microphone", "message": "No microphone was found."}
 	var input_rate := int(AudioServer.get_input_mix_rate())
+	_input_rate = input_rate
+	_input.clear()
 	_echo = "none"
 	if ClassDB.class_exists("TwoVoipWebRTCConditioner"):
 		_conditioner = ClassDB.instantiate("TwoVoipWebRTCConditioner")
@@ -126,29 +135,36 @@ func _close_microphone() -> void:
 	_render = null
 	_conditioner = null
 	_encoder = null
+	_input.clear()
 	_echo = "none"
 
 
 func tick(now: float) -> void:
 	if not _running or _conditioner == null:
 		return
+	var waiting := AudioServer.get_input_frames_available()
+	if waiting > 0:
+		_input.append_array(AudioServer.get_input_frames(waiting))
+	_encode_input(now)
+
+
+## Conditions and encodes each whole chunk of the microphone input taken so far, and keeps the rest for the next frame.
+## Input beyond MAX_CHUNKS chunks goes, oldest first, with the game's sound of the same time.
+func _encode_input(now: float) -> void:
 	var chunk := int(_conditioner.call("get_input_chunk_size"))
 	if chunk <= 0:
 		return
-	var waiting := AudioServer.get_input_frames_available()
-	var skip := maxi(waiting / chunk - MAX_CHUNKS, 0)
-	if skip > 0:
-		AudioServer.get_input_frames(skip * chunk)
-	var sent := false
-	for i in mini(waiting / chunk, MAX_CHUNKS):
-		var frames := AudioServer.get_input_frames(chunk)
-		if frames.size() < chunk:
-			break
-		# The game's sound of the same moment, as far as the capture holds it, for the echo canceller.
-		var played := PackedVector2Array()
+	var excess := _input.size() - chunk * MAX_CHUNKS
+	if excess > 0:
+		_input = _input.slice(excess)
 		if _render != null:
-			played = _render.get_buffer(mini(_render.get_frames_available(), chunk))
-		var clean: PackedVector2Array = _conditioner.call("condition", frames, played)
+			_render.get_buffer(_played_frames(excess))
+	var sent := false
+	var used := 0
+	while _input.size() - used >= chunk:
+		var frames := _input.slice(used, used + chunk)
+		used += chunk
+		var clean: PackedVector2Array = _conditioner.call("condition", frames, _take_played(chunk))
 		var level := float(_conditioner.call("get_rms"))
 		_level = maxf(level, _level * 0.8)
 		if _capture == "vad" and level > VAD_LEVEL:
@@ -160,7 +176,38 @@ func tick(now: float) -> void:
 		if not packet.is_empty():
 			_packets.append(packet)
 			sent = true
+	_input = _input.slice(used)
 	_sending = sent or (_sending and (_capture == "on" or now < _vad_until))
+
+
+## The game's sound over the time of [param frames] microphone frames, as far as the capture holds it, at the
+## microphone's rate, for the echo canceller.
+func _take_played(frames: int) -> PackedVector2Array:
+	if _render == null:
+		return PackedVector2Array()
+	return _resample(_render.get_buffer(_played_frames(frames)), AudioServer.get_mix_rate(), _input_rate, frames)
+
+
+## How many frames of the capture, as far as it holds them, cover the time of [param frames] microphone frames: the
+## capture runs at Godot's mix rate, the output device's, which on macOS can differ from the microphone's.
+func _played_frames(frames: int) -> int:
+	return mini(roundi(frames * AudioServer.get_mix_rate() / _input_rate), _render.get_frames_available())
+
+
+## [param frames] at [param from] Hz as [param to] Hz, by linear interpolation, and at most [param limit] frames.
+static func _resample(frames: PackedVector2Array, from: float, to: float, limit: int) -> PackedVector2Array:
+	if from == to or frames.is_empty():
+		return frames.slice(0, limit)
+	var count := mini(roundi(frames.size() * to / from), limit)
+	var resampled := PackedVector2Array()
+	resampled.resize(count)
+	var step := from / to
+	var last := frames.size() - 1
+	for i in count:
+		var at := i * step
+		var index := mini(int(at), last)
+		resampled[i] = frames[index].lerp(frames[mini(index + 1, last)], at - index)
+	return resampled
 
 
 func take_problem() -> Dictionary:
@@ -195,7 +242,7 @@ func play(speaker: int, seq: int, flags: int, data: PackedByteArray, offset: int
 	var entry: Dictionary = _speakers.get(speaker, {})
 	# A speaker's player goes with the node it plays under, such as an emitter that the game freed.
 	if entry.is_empty() or int(entry.get("ms", 0)) != milliseconds or _node(entry.get("player")) == null:
-		entry = _open_speaker(speaker, _node(entry.get("target")), float(entry.get("reach", 0.0)), milliseconds)
+		entry = _open_speaker(speaker, _node(entry.get("target")), milliseconds)
 		if entry.is_empty():
 			return
 	var playback: Object = entry.get("playback")
@@ -216,41 +263,31 @@ func play(speaker: int, seq: int, flags: int, data: PackedByteArray, offset: int
 		playback.call("request_playout_recovery", queued - int(RATE * TARGET_QUEUE))
 
 
-## Moves one speaker's voice under [param target], or only gives it the new [param reach] while its player is already
-## there.
-func place(speaker: int, target: Node, reach: float) -> void:
+## Moves one speaker's voice under [param target], unless its player is there already. The range changes nothing here:
+## set_mix() gives the volume.
+func place(speaker: int, target: Node, _reach: float) -> void:
 	var entry: Dictionary = _speakers.get(speaker, {})
 	if entry.is_empty():
-		_speakers[speaker] = {"target": weakref(target) if target != null else null, "reach": reach}
+		_speakers[speaker] = {"target": weakref(target) if target != null else null}
 		return
-	var player := _node(entry.get("player"))
-	if player != null and _node(entry.get("target")) == target:
-		entry["reach"] = reach
-		_set_reach(player, reach)
+	if _node(entry.get("player")) != null and _node(entry.get("target")) == target:
 		return
-	_open_speaker(speaker, target, reach, int(entry.get("ms", 0)))
+	_open_speaker(speaker, target, int(entry.get("ms", 0)))
 
 
-## Creates the player of one speaker, under [param target] for proximity or under the add-on otherwise.
-func _open_speaker(speaker: int, target: Node, reach: float, milliseconds: int) -> Dictionary:
+## Creates the player of one speaker, under [param target] for proximity or under the add-on otherwise, at the gain of
+## the speaker's former player.
+func _open_speaker(speaker: int, target: Node, milliseconds: int) -> Dictionary:
+	var gain := float((_speakers.get(speaker, {}) as Dictionary).get("gain", 1.0))
 	remove(speaker)
-	var entry := {"target": weakref(target) if target != null else null, "reach": reach, "ms": milliseconds, "seq": -1}
+	var entry := {"target": weakref(target) if target != null else null, "ms": milliseconds, "seq": -1, "gain": gain}
 	if milliseconds <= 0:
 		_speakers[speaker] = entry
 		return entry
-	var player: Node
-	if target is Node3D:
-		var player_3d := AudioStreamPlayer3D.new()
-		player_3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
-		player = player_3d
-	elif target is Node2D:
-		player = AudioStreamPlayer2D.new()
-	else:
-		player = AudioStreamPlayer.new()
-	_set_reach(player, reach)
+	var player := _new_player(target)
 	player.name = "WasdVoice%d" % speaker
 	player.set("stream", ClassDB.instantiate("AudioStreamOpus"))
-	player.set("volume_db", linear_to_db(maxf(_volume, 0.0001)))
+	_set_player_volume(player, gain)
 	(target if target != null else _host).add_child(player)
 	entry["player"] = weakref(player)
 	_speakers[speaker] = entry
@@ -272,24 +309,48 @@ func _start_playback(speaker: int, entry: Dictionary) -> Object:
 	if playback == null or playback.call("initialize", RATE, 1, frame_size, BUFFER_SECONDS, STALE_SECONDS) != OK \
 			or playback.call("configure_playout_recovery", int(RATE * TARGET_QUEUE), RECOVERY_SPEED) != OK:
 		remove(speaker)
-		_problem = {"error": "playback_failed", "message": "Voice chat could not play.", "talk": true}
+		_problem = {"error": "playback_failed", "message": "Voice chat could not play.", "talk": _conditioner != null}
 		return null
 	entry["playback"] = playback
 	return playback
 
 
-## How far a proximity voice carries: [param player] fades it out toward [param reach] and is silent beyond it.
-static func _set_reach(player: Node, reach: float) -> void:
-	if player is AudioStreamPlayer3D:
-		(player as AudioStreamPlayer3D).unit_size = reach * 0.1
-		(player as AudioStreamPlayer3D).max_distance = reach
-	elif player is AudioStreamPlayer2D:
-		(player as AudioStreamPlayer2D).max_distance = reach
+## A player for one speaker's voice: an AudioStreamPlayer3D or 2D under a [param target] in the world, which pans the
+## voice by where the camera has the target, or else an AudioStreamPlayer. The 3D and 2D players attenuate nothing, as
+## Godot would measure the distance from the camera or the screen's center rather than from the listener's emitter;
+## set_mix() gives the volume.
+static func _new_player(target: Node) -> Node:
+	if target is Node3D:
+		var player_3d := AudioStreamPlayer3D.new()
+		player_3d.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED
+		player_3d.max_distance = 0.0
+		player_3d.attenuation_filter_db = 0.0
+		# Room for the loudest voice volume, 2 (6 dB).
+		player_3d.max_db = 6.0
+		return player_3d
+	if target is Node2D:
+		var player_2d := AudioStreamPlayer2D.new()
+		player_2d.attenuation = 0.0
+		player_2d.max_distance = INF
+		return player_2d
+	return AudioStreamPlayer.new()
 
 
-func set_mix(_speaker: int, _gain: float, _pan: float) -> void:
-	# Godot's AudioStreamPlayer2D and 3D place proximity voices themselves.
-	pass
+## Sets how loud one speaker plays: [param gain] is voice.gd's mix, which in proximity mode fades a voice out with the
+## distance between the speaker's emitter and the listener's, as in Web builds. Godot's AudioStreamPlayer2D and 3D pan
+## the voice themselves.
+func set_mix(speaker: int, gain: float, _pan: float) -> void:
+	var entry: Dictionary = _speakers.get(speaker, {})
+	if entry.is_empty() or float(entry.get("gain", 1.0)) == gain:
+		return
+	entry["gain"] = gain
+	_set_player_volume(_node(entry.get("player")), gain)
+
+
+## Plays [param player] at the voice volume times [param gain]; a gain of 0 silences it (-80 dB).
+func _set_player_volume(player: Node, gain: float) -> void:
+	if player != null:
+		player.set("volume_db", linear_to_db(maxf(_volume * gain, 0.0001)))
 
 
 func remove(speaker: int) -> void:
@@ -303,9 +364,7 @@ func remove(speaker: int) -> void:
 func set_volume(volume: float) -> void:
 	_volume = volume
 	for entry in _speakers.values():
-		var player := _node((entry as Dictionary).get("player"))
-		if player != null:
-			player.set("volume_db", linear_to_db(maxf(volume, 0.0001)))
+		_set_player_volume(_node((entry as Dictionary).get("player")), float((entry as Dictionary).get("gain", 1.0)))
 
 
 func status() -> Dictionary:

@@ -66,26 +66,45 @@ let revoked: string[] = []
 /** The Voice sound's files on the Host. */
 const VOICE_CLIPS = AREAS.flatMap(area => area.kind === 'listen' ? area.sounds : []).find(sound => sound.key === 'voice')!.clips
 
-/** Stub playback, and copying a file into memory, where the copies' URLs count up from `blob:copy-1`. */
+/**
+ * Stub playback, where a clip plays from its `play()` until its `pause()`, and copying a file into memory, where the
+ * copies' URLs count up from `blob:copy-1`. The `pause` event, which a browser sends later, is the spec's to send.
+ */
 function stubPlayback(): void {
   played = []
   copied = []
   revoked = []
+  const playing = new Set<HTMLMediaElement>()
   vi.stubGlobal('requestAnimationFrame', () => 1)
   vi.stubGlobal('cancelAnimationFrame', () => {})
   vi.stubGlobal('fetch', vi.fn((url: string) => {
     copied.push(url)
-    return Promise.resolve({ ok: true, status: 200, blob: () => Promise.resolve(new Blob([url])) } as Response)
+    return Promise.resolve(copyOf(url))
   }))
   let made = 0
   vi.spyOn(URL, 'createObjectURL').mockImplementation(() => { made += 1; return `blob:copy-${made}` })
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation((url) => { revoked.push(url) })
+  vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockImplementation(function (this: HTMLMediaElement) {
+    return !playing.has(this)
+  })
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
     played.push(this)
+    playing.add(this)
     return Promise.resolve()
   })
-  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {})
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(function (this: HTMLMediaElement) {
+    playing.delete(this)
+  })
   vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+}
+
+/**
+ * The answer to a request for a file to copy.
+ * @param url - the file.
+ * @returns a response whose body names the file.
+ */
+function copyOf(url: string): Response {
+  return { ok: true, status: 200, blob: () => Promise.resolve(new Blob([url])) } as Response
 }
 
 /** Let the files that the page asked for arrive. */
@@ -485,6 +504,39 @@ it('starts no version whose Pause came before its copy, plays a version from whe
   expect(revoked).toEqual([])
   cleanup()
   expect(revoked).toEqual([withClip!.src, withoutClip!.src])
+})
+
+it('keeps Pause on a version that waits for its copy when the version it took over from reports its pause', async () => {
+  stubPlayback()
+  // The Without version's copy arrives only when the spec lets it.
+  let arrive = (): void => {}
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    copied.push(url)
+    if (url !== VOICE_CLIPS.without) return Promise.resolve(copyOf(url))
+    return new Promise<Response>((resolve) => { arrive = () => { resolve(copyOf(url)) } })
+  }))
+  showcase()
+  const voice = screen.getByRole('tabpanel', { name: 'Voice' })
+  const withVoice = within(voice).getByRole('button', { name: 'Play Voice, made with WASD Engine' })
+  const withoutVoice = within(voice).getByRole('button', { name: 'Play Voice, made without WASD Engine' })
+  const [withoutClip, withClip] = Array.from(voice.querySelectorAll('audio'))
+  fireEvent.click(withVoice)
+  await copiesArrive()
+  expect(played).toEqual([withClip])
+  fireEvent.click(withoutVoice)
+  expect(withClip!.paused).toBe(true)
+  // The browser sends the With version's pause after the switch, while the Without version still waits for its copy.
+  fireEvent.pause(withClip!)
+  expect(withoutVoice.getAttribute('aria-pressed')).toBe('true')
+  expect(withVoice.getAttribute('aria-pressed')).toBe('false')
+  arrive()
+  await copiesArrive()
+  expect(played).toEqual([withClip, withoutClip])
+  expect(withoutVoice.getAttribute('aria-pressed')).toBe('true')
+  // A pause from elsewhere, such as the system's media keys, still reads Play.
+  withoutClip!.pause()
+  fireEvent.pause(withoutClip!)
+  expect(withoutVoice.getAttribute('aria-pressed')).toBe('false')
 })
 
 it('plays a version whose copy failed from its file on the Host', async () => {

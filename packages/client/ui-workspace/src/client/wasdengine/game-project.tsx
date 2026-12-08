@@ -14,7 +14,8 @@
  * builds games with another agent, it offers neither: that agent's Sessions never start a
  * turn and so never get a worktree, and the sidebar lists the game projects in place of the
  * Workspace browser, the only surface that shows the directory flow and settles its requests,
- * so no opener asks it for Add workspace then.
+ * so no opener asks it for Add workspace then, and New Session's shortcut starts no Session,
+ * since the window shows the game projects in place of the conversation.
  */
 import { useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
@@ -26,7 +27,7 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { Button, Checkbox, IconCloseOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { HostObservable, PropsHooks, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { StartSessionOptions } from '../navigation.ts'
+import type { StartSessionOptions, UiWorkspace } from '../navigation.ts'
 import type { WorkspaceShortcutState } from '../shortcuts.ts'
 import { de, en, es, fr, ja, pt, ru, zh, type GameProjectKey } from './locales.ts'
 import css from './game-project.module.css'
@@ -140,7 +141,10 @@ export interface GameProjectDependencies {
   readonly directoryFlow: HostObservable<boolean>
 }
 
-/** Openers of the dialog. */
+/** The navigation that the keyboard commands of `installWorkspaceShortcuts` call. */
+export type ShortcutNavigation = Pick<UiWorkspace, 'startSession' | 'forkSession'>
+
+/** Openers of the dialog, and the keyboard commands' navigation. */
 export interface GameProjectControls {
   /**
    * Open the dialog while the Host serves game projects. While the Host has not answered yet, the request waits for the
@@ -154,6 +158,13 @@ export interface GameProjectControls {
    * Add workspace, which runs only while the sidebar shows the browser with a directory flow.
    */
   readonly add: () => void
+  /**
+   * Wrap the navigation of the keyboard commands: New Session starts no Session while the user builds games with another
+   * agent, whose window shows the game projects in place of the conversation.
+   * @param navigation - the Workspace UI's navigation.
+   * @returns the navigation for `installWorkspaceShortcuts`.
+   */
+  readonly shortcutNavigation: (navigation: ShortcutNavigation) => ShortcutNavigation
 }
 
 /**
@@ -164,7 +175,7 @@ export interface GameProjectControls {
  * games with another agent.
  * @param ctx - ui-workspace plugin context.
  * @param dependencies - Workspace adoption, navigation, and the sidebar's directory flow.
- * @returns the dialog's opener.
+ * @returns the dialog's opener and the keyboard commands' navigation.
  */
 export function applyGameProjects(ctx: Context, dependencies: GameProjectDependencies): GameProjectControls {
   const state = createSnapshotStore<GameProjectState>({
@@ -313,6 +324,12 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
   return {
     request,
     add: () => { if (!request()) addWorkspace() },
+    shortcutNavigation: navigation => ({
+      startSession: (workspaceId, options) => {
+        if (!state.getSnapshot().otherAgent) navigation.startSession(workspaceId, options)
+      },
+      forkSession: (sessionId, onCreated, options) => navigation.forkSession(sessionId, onCreated, options),
+    }),
   }
 }
 

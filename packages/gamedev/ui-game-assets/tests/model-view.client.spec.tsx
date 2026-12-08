@@ -14,13 +14,15 @@ import { ModelView, type ModelViewProps } from '../src/client/ModelView.tsx'
 class FakeStage {
   posed = false
   readonly visible: boolean[] = []
+  /** The pixel ratio of each resize. */
+  readonly ratios: number[] = []
   show(): void {}
   setShading(): void {}
   setSkeleton(): void {}
   setPlaying(): void {}
   setClip(index: number | undefined): void { this.posed = index !== undefined }
   setVisible(visible: boolean): void { this.visible.push(visible) }
-  resize(): void {}
+  resize(_width: number, _height: number, ratio: number): void { this.ratios.push(ratio) }
   requestRender(): void {}
   clock(): undefined { return undefined }
   onClock(): () => void { return () => {} }
@@ -31,6 +33,9 @@ class FakeStage {
   setSpeed(): void {}
   dispose(): void {}
 }
+
+/** The pixel density queries that the view made, in order. */
+let densities: MediaQueryList[] = []
 
 const viewer = vi.hoisted(() => ({
   stages: [] as unknown[],
@@ -105,6 +110,21 @@ beforeEach(() => {
   viewer.tooLarge = false
   viewer.vox = undefined
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
+  densities = []
+  vi.stubGlobal('devicePixelRatio', 2)
+  vi.stubGlobal('matchMedia', (media: string): MediaQueryList => {
+    const events = new EventTarget()
+    const query: MediaQueryList = {
+      media, matches: true, onchange: null,
+      // oxlint-disable-next-line typescript/no-deprecated -- The platform interface requires both legacy members.
+      addListener: vi.fn(), removeListener: vi.fn(),
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+      dispatchEvent: events.dispatchEvent.bind(events),
+    }
+    densities.push(query)
+    return query
+  })
 })
 
 afterEach(() => {
@@ -127,6 +147,18 @@ describe('ModelView', () => {
     })
     expect(screen.getByText('1 × 2 × 1')).toBeTruthy()
     expect(screen.queryByText('9 × 9 × 9')).toBeNull()
+  })
+
+  it('measures the stage again at the new pixel ratio when the window moves to a screen of another density', async () => {
+    render(<ModelView {...props()} />)
+    await waitFor(() => { expect(viewer.stages).toHaveLength(1) })
+    const stage = viewer.stages[0] as FakeStage
+    await waitFor(() => { expect(stage.ratios).toEqual([2]) })
+    expect(densities.map(query => query.media)).toEqual(['(resolution: 2dppx)'])
+    vi.stubGlobal('devicePixelRatio', 1)
+    act(() => { densities[0]?.dispatchEvent(new Event('change')) })
+    expect(stage.ratios).toEqual([2, 1])
+    expect(densities.map(query => query.media)).toEqual(['(resolution: 2dppx)', '(resolution: 1dppx)'])
   })
 
   it('stops drawing while the view is off screen, and draws again when it shows', async () => {

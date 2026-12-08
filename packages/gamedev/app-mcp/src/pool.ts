@@ -126,7 +126,8 @@ export interface WorkerPoolOptions {
   readonly requestTimeoutMs: number
   /**
    * Longest budget, in milliseconds, that a call may name. A call's wait for a place may last what its budget leaves of
-   * this, so the wait and the call together take at most this long.
+   * this, so the wait and the call's budget together come to at most this; the start of the scope's worker, which such
+   * a call needs, comes on top.
    */
   readonly maxTimeoutMs: number
   /** Milliseconds each step of a worker shutdown waits before escalating. */
@@ -207,7 +208,10 @@ export class WorkerPool {
   private readonly notices = new Map<string, WorkerError>()
   /** Stops of released workers that have not finished yet. */
   private readonly stopping = new Set<Promise<void>>()
-  /** Settles when the latest worker start and the stops that the pool began before it have settled; it never rejects. */
+  /**
+   * Settles when every worker start begun so far, and every stop that the pool began when it released a worker, has
+   * settled; it never rejects.
+   */
   private starting: Promise<void> = Promise.resolve()
   private serial = 0
   private closed = false
@@ -255,7 +259,7 @@ export class WorkerPool {
    * in arrival order, until it has a place among the `maxWorkers` that the pool keeps, for at most what the call's
    * budget leaves of `maxTimeoutMs`; it may take the place of a scope whose worker has had no call for
    * `reclaimIdleMs`, which stops that worker. The call then runs with its whole budget, which the wait for the
-   * scope's earlier calls spends.
+   * scope's earlier calls spends and a start of the scope's worker does not.
    * @param scope - `session:<id>` or {@link SHARED_SCOPE}.
    * @param method - worker method name.
    * @param params - method parameters.
@@ -477,17 +481,21 @@ export class WorkerPool {
 
   private async startScoped(scope: AppWorkerScope, notes: string[], signal: AbortSignal): Promise<JsonLineWorker> {
     const previous = this.starting
-    let finished = (): void => {}
-    this.starting = new Promise<void>((resolve) => { finished = resolve })
+    const turn = Promise.withResolvers<void>()
+    // The next start waits for this one and for the starts before it, also when this one is cancelled while it waits.
+    this.starting = previous.then(() => turn.promise)
     try {
       await untilTurn(previous, signal)
-      await this.freeMemory(scope.key, signal)
-      await this.files.makeDirectory(scope.directory)
-      return await this.options.start(signal, scope)
+      try {
+        await this.freeMemory(scope.key, signal)
+        await this.files.makeDirectory(scope.directory)
+        return await this.options.start(signal, scope)
+      } finally {
+        // Starts run one at a time, so the notes gathered now belong to this scope's start.
+        notes.push(...this.options.takeNotes())
+      }
     } finally {
-      // Starts run one at a time, so the notes gathered now belong to this scope's start.
-      notes.push(...this.options.takeNotes())
-      finished()
+      turn.resolve()
     }
   }
 

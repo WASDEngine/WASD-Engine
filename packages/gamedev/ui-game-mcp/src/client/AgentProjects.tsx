@@ -21,6 +21,7 @@ import { AgentLogos, PromptBox, type AgentSetupInjected } from './AgentSetup.tsx
 import type { NS } from './locales.ts'
 import { ProjectButtons, type ProjectButtonsInjected } from './ProjectButtons.tsx'
 import { initial, PROJECT_ACTIONS_SLOT, PROJECT_AREAS_SLOT, PROJECT_COVER_SLOT, PROJECT_PLAY_SLOT, projectRows } from './projects.ts'
+import { agentName } from './source.ts'
 import css from './AgentProjects.module.css'
 import buttons from './ProjectButtons.module.css'
 
@@ -51,8 +52,7 @@ export function AgentProjects({
   const rows = useMemo(() => projectRows(workspaces, sessions), [workspaces, sessions])
   const client = snapshot.view?.clients[0]
   const connected = client !== undefined
-  // The Host names an agent that it does not recognize in English, so the copy's stand-in names it instead.
-  const agent = client === undefined || client.id === 'agent' ? t('develop.agent') : client.title
+  const agent = (client === undefined ? null : agentName(client)) ?? t('develop.agent')
   const headingId = useId()
   const currentTile = useRef<HTMLLIElement>(null)
   const current = rows.find(row => row.current)?.workspaceId

@@ -2,9 +2,10 @@
  * Remote contribution and registrations of the game MCP browser plugin: the setup for another agent as the Desktop
  * introduction's step after its With another agent choice, whose card shows the agents' logos, and as the Other agents
  * section of Settings, with the choice of how the user builds games; while that choice is With another agent, the
- * projects view in place of the conversation, the games as buttons in place of the sidebar's folders of Sessions, and
- * the agent status row at the sidebar foot; and the window opening each Session that a connected agent's call
- * asks it to show, such as the one whose game the agent started; the Session's Game tab then opens for the agent's run.
+ * projects view in place of the conversation, the games as buttons in place of the sidebar's folders of Sessions, a
+ * sidebar without New Session, and the agent status row at the sidebar foot; and the window opening each Session that a
+ * connected agent's call asks it to show, such as the one whose game the agent started; the Session's Game tab then
+ * opens for the agent's run.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -47,6 +48,21 @@ const SIDEBAR_SETUP_ID = 'game-mcp-setup'
 /** Order of that row: before the rows that keep the default order, such as Join Discord. */
 const SIDEBAR_SETUP_ORDER = -10
 
+/** Id of the sidebar's New Session layer that leaves New Session out. */
+const NEW_SESSION_LAYER_ID = 'game-mcp-no-new-session'
+
+/** Order of that layer: outside every other layer of New Session, whose controls it leaves out too. */
+const NEW_SESSION_LAYER_ORDER = -1000
+
+/**
+ * The sidebar's New Session while the user builds games with another agent: nothing. The agent starts its own Sessions,
+ * and New Session would only open a game project's Session under the projects view.
+ * @returns nothing in place of New Session.
+ */
+function NoNewSession(): null {
+  return null
+}
+
 function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-game-mcp: dictionaries')
   const t = ctx.locale.bind(NS)
@@ -60,7 +76,7 @@ function registerUi(ctx: Context): void {
    * @returns the disposer of the wait and the registration.
    */
   const whileAgentWorkflow = (
-    slot: 'main' | 'sidebar.footer.action' | 'sidebar.workspaces', register: () => () => void,
+    slot: 'main' | 'sidebar.footer.action' | 'sidebar.session.action' | 'sidebar.workspaces', register: () => () => void,
   ): () => void => ctx.slots.inject(slot, () => {
     let unregister: (() => void) | undefined
     const sync = (): void => {
@@ -93,6 +109,10 @@ function registerUi(ctx: Context): void {
   ctx.effect(() => whileAgentWorkflow('sidebar.workspaces', () => ctx.slots.register({
     name: 'sidebar.workspaces', priority: -1, locale: NS, inject: listInjected,
   }, AgentProjectList)), 'ui-game-mcp: sidebar game list')
+  // The sidebar offers no New Session either; the shortcut's counterpart is in ui-workspace's game projects.
+  ctx.effect(() => whileAgentWorkflow('sidebar.session.action', () => ctx.slots.register({
+    name: 'sidebar.session.action', id: NEW_SESSION_LAYER_ID, order: NEW_SESSION_LAYER_ORDER,
+  }, NoNewSession)), 'ui-game-mcp: sidebar without New Session')
   ctx.remoteAccess.whenAccess('gameMcp/watch', function* () {
     const source: ServerSource = createServerSource(() => ctx.remote.$stream<GameMcpView>({
       name: 'game MCP server',

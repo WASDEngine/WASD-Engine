@@ -113,6 +113,8 @@ var _voices: Array[AudioStreamPlayer] = []
 var _voice := 0
 var _pause_action := ""
 var _pause_options := {}
+## The instance id of the pause screen that `pause_on()` showed last.
+var _pause_shown := 0
 var _say_box: PanelContainer
 var _say_speaker: Label
 var _say_words: Label
@@ -362,16 +364,24 @@ func place(control: Control, where: Variant = CORNER_TOP_LEFT) -> void:
 		_plates.add_child(control)
 		control.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		return
+	# The size flags that a placing set, or none, are those of the new place; flags that the game set stay.
+	var given: Array = control.get_meta(&"wasd_flags", [Control.SIZE_FILL, Control.SIZE_FILL])
+	var ours: bool = control.size_flags_horizontal == given[0] and control.size_flags_vertical == given[1]
+	if ours:
+		control.size_flags_horizontal = Control.SIZE_FILL
+		control.size_flags_vertical = Control.SIZE_FILL
 	if where is Container:
 		(where as Container).add_child(control)
+		control.remove_meta(&"wasd_flags")
 		return
 	var name := _place_name(where)
-	if control.size_flags_horizontal == Control.SIZE_FILL and control.size_flags_vertical == Control.SIZE_FILL:
+	if ours:
 		# Against the screen's edge, at the size the control needs.
 		if name == "top" or name == "bottom":
 			control.size_flags_vertical = Control.SIZE_SHRINK_BEGIN if name == "top" else Control.SIZE_SHRINK_END
 		else:
 			control.size_flags_horizontal = Places.flags(name)
+		control.set_meta(&"wasd_flags", [control.size_flags_horizontal, control.size_flags_vertical])
 	_hud.stacks[name].add_child(control)
 
 
@@ -720,10 +730,10 @@ func prompt(key: Variant = "", text := "") -> void:
 
 
 ## The keys of the game in a place of the HUD, each as a key cap and a word: `WasdUi.hints([["WASD", "Move"],
-## ["Space", "Jump"], ["E", "Use"]])`. A key may be a picture, as for `prompt()`. Calling it again replaces them, and
-## an empty list takes them away. They go with the scene that set them last, as what `place()` puts into the HUD does.
-## More hints than fit a third of the screen's width stand on lines under one another, so that they stay a block in
-## their corner and leave the middle of the bottom to what stands there.
+## ["Space", "Jump"], ["E", "Use"]])`. A key may be a picture, as for `prompt()`. Calling it again replaces them and
+## moves them to its `where`, and an empty list takes them away. They go with the scene that set them last, as what
+## `place()` puts into the HUD does. More hints than fit a third of the screen's width stand on lines under one
+## another, so that they stay a block in their corner and leave the middle of the bottom to what stands there.
 func hints(pairs: Array, where: Variant = "bottom_left") -> void:
 	_hint_pairs = pairs
 	if pairs.is_empty():
@@ -734,6 +744,9 @@ func hints(pairs: Array, where: Variant = "bottom_left") -> void:
 	if _hints == null or not is_instance_valid(_hints):
 		_hints = HFlowContainer.new()
 		_hints.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not where is Container:
+		where = _place_name(where)
+	if _hints.get_parent() != (where if where is Container else _hud.stacks[where]):
 		place(_hints, where)
 		# Their lines begin at the screen's edge that their place is on.
 		var side := str(_hints.get_parent().name)
@@ -906,11 +919,11 @@ func results_screen(options := {}) -> WasdScreen:
 
 ## From now on Escape, and Start on a gamepad, pauses the game under `pause_screen(options)`: `WasdUi.pause_on()`, or
 ## with items of the game's own `WasdUi.pause_on({"items": ["Resume", "Options", "Main menu"]})`. The option `action`
-## names an input action of the project's to pause on in place of "ui_cancel", which is Escape: Start pauses with it
-## unless it has a gamepad's button of its own, and Escape pauses in place of an action that the project lacks. Every
-## choice but "resume" comes through `pause_chosen`, once the screen has closed and the game runs again; "restart"
-## loads the scene again when nothing listens to it. A call replaces what the call before it set, and `pause_off()`
-## ends it.
+## names an input action of the project's to pause on in place of "ui_cancel", which is Escape, and that resumes as
+## Escape still does: Start pauses with it unless it has a gamepad's button of its own, and Escape pauses in place of
+## an action that the project lacks. Every choice but "resume" comes through `pause_chosen`, once the screen has
+## closed and the game runs again; "restart" loads the scene again when nothing listens to it. A call replaces what
+## the call before it set, and `pause_off()` ends it.
 func pause_on(options := {}) -> void:
 	_pause_options = options
 	_pause_action = str(options.get("action", "ui_cancel"))
@@ -982,22 +995,26 @@ func setting(id: String, fallback: Variant = null) -> Variant:
 
 
 ## Asks a question over the game and returns the answer once the player gives it: `if await WasdUi.confirm("Leave the
-## level?", "Leave", "Stay"):`. Escape answers no.
+## level?", "Leave", "Stay"):`. Escape answers no. A change of scene closes the question, and it answers no once the
+## scene that left is gone.
 func confirm(text: String, yes := "OK", no := "Cancel", title := "") -> bool:
 	return await _ask(title, text, [no, yes]) == 1
 
 
-## Tells the player something and returns once it is read: `await WasdUi.alert("Saved.")`.
+## Tells the player something and returns once it is read, or once a change of scene has closed it and the scene
+## that left is gone: `await WasdUi.alert("Saved.")`.
 func alert(text: String, ok := "OK", title := "") -> void:
 	await _ask(title, text, [ok])
 
 
 ## Offers cards to pick one of, as for an upgrade, a class, or a reward, and returns the index of the one picked:
 ## `var pick: int = await WasdUi.choose("Level up", [{"title": "Swift", "text": "+20% speed", "icon": "zap"}, ...])`.
-## A card has a `title`, a `text`, an `icon`, and a `tone` for the icon's color.
+## A card has a `title`, a `text`, an `icon`, and a `tone` for the icon's color. A change of scene closes the cards,
+## and the call returns -1 once the scene that left is gone.
 func choose(title: String, cards: Array) -> int:
 	var column := VBoxContainer.new()
 	column.add_user_signal(&"picked", [{"name": "index", "type": TYPE_INT}])
+	column.set_meta(&"wasd_unanswered", column.emit_signal.bind(&"picked", -1))
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	column.add_theme_constant_override(&"separation", roundi(22.0 * _scale))
 	if title != "":
@@ -1049,13 +1066,15 @@ func choose(title: String, cards: Array) -> int:
 ## player reads on (Enter, Space, a click, or A on a gamepad): `await WasdUi.say("Mira", "You came
 ## back.")`. With `choices` it returns the index of the answer picked: `var answer: int = await WasdUi.say("Mira",
 ## "Will you help?", ["Yes", "Not now"])`. Lines one after another keep the box open. Options: `portrait` (a
-## Texture2D of the speaker).
+## Texture2D of the speaker). A change of scene closes the box, and the call returns -1 once the scene that left is
+## gone, while a line said after the change waits for an answer of its own.
 func say(speaker: String, text: String, choices: Array = [], options := {}) -> int:
 	_say_turn += 1
 	var turn := _say_turn
 	if _say_box == null or not is_instance_valid(_say_box):
 		_build_say()
 		open(_say_box, 0.0, "bottom")
+	var box := _say_box
 	_say_speaker.text = cased(speaker)
 	_say_speaker.visible = speaker != ""
 	_say_words.text = text
@@ -1073,7 +1092,7 @@ func say(speaker: String, text: String, choices: Array = [], options := {}) -> i
 	_say_words.visible_characters = 0 if motion else -1
 	if not motion:
 		_say_typed()
-	var picked: int = await said
+	var picked: int = await Signal(box, &"answered")
 	if turn == _say_turn:
 		_end_say.call_deferred(turn)
 	return picked
@@ -1181,7 +1200,7 @@ func _input(event: InputEvent) -> void:
 				_say_typed()
 			else:
 				_say_waiting = false
-				said.emit(-1)
+				_say_answer(-1)
 	elif top is WasdPanel and (top as WasdPanel).back != "" and event.is_action_pressed(&"ui_cancel"):
 		get_viewport().set_input_as_handled()
 		(top as WasdPanel).pressed.emit((top as WasdPanel).back)
@@ -1199,10 +1218,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	var start := pad != null and pad.pressed and pad.button_index == JOY_BUTTON_START and not _has_pad(action)
 	if not start and not event.is_action_pressed(action):
 		return
+	# The action resumes the game, as Escape does, while its pause screen is the uppermost menu.
+	var paused_by := instance_from_id(_pause_shown) as WasdScreen
+	if paused_by != null and paused_by.get_parent() == _stage and _stage.menus()[-1] == paused_by:
+		get_viewport().set_input_as_handled()
+		if str(paused_by.options.get("back", "")) != "":
+			paused_by.choose(str(paused_by.options["back"]))
+		return
 	if _stage.visible or get_tree().paused:
 		return
 	get_viewport().set_input_as_handled()
 	var shown := pause_screen(_pause_options)
+	_pause_shown = shown.get_instance_id()
 	shown.chosen.connect(func(id: String) -> void:
 		if id == "resume":
 			return
@@ -1402,12 +1429,13 @@ func _dress(made: Button) -> void:
 	made.set_meta(&"wasd_dressed", dressed)
 
 
-## Sets a label as a key cap of the look.
+## Sets a label as a key cap of the look, its letter dark on a light cap and light on a dark one, as on the scifi
+## look's cap in a dark accent.
 func _dress_key(cap: Label, small: bool) -> void:
 	cap.add_theme_stylebox_override(&"normal", style("key"))
 	cap.add_theme_font_override(&"font", face("strong"))
 	cap.add_theme_font_size_override(&"font_size", size_of("caption" if small else "button"))
-	cap.add_theme_color_override(&"font_color", Color(0.07, 0.07, 0.1))
+	cap.add_theme_color_override(&"font_color", WasdUiLooks.on(WasdUiLooks.fill(_look_values(), "key", "normal", _scale)))
 	cap.custom_minimum_size = Vector2.ONE * roundi((24.0 if small else 30.0) * _scale)
 
 
@@ -1467,6 +1495,7 @@ func _ask(title: String, text: String, answers: Array) -> int:
 	box.title = title
 	box.width = 400.0
 	box.back = "0"
+	box.set_meta(&"wasd_unanswered", box.pressed.emit.bind(box.back))
 	open(box, 0.6)
 	box.text(text)
 	var line := HBoxContainer.new()
@@ -1532,6 +1561,10 @@ func _put_volumes_back() -> void:
 
 func _build_say() -> void:
 	var box := PanelContainer.new()
+	# The lines that await this box hear their answer from it, and -1 if it closes with its scene unanswered: a box
+	# built after it awaits answers of its own.
+	box.add_user_signal(&"answered", [{"name": "index", "type": TYPE_INT}])
+	box.set_meta(&"wasd_unanswered", box.emit_signal.bind(&"answered", -1))
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override(&"separation", roundi(18.0 * _scale))
 	var portrait := TextureRect.new()
@@ -1580,9 +1613,17 @@ func _say_typed() -> void:
 	for index: int in _say_choices.size():
 		var made := button(str(_say_choices[index]))
 		made.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		made.pressed.connect(said.emit.bind(index))
+		made.pressed.connect(_say_answer.bind(index))
 		_say_answers.add_child(made)
 	(_say_answers.get_child(0) as Control).grab_focus.call_deferred()
+
+
+## The player read on, with -1, or picked the answer of an index. The lines that await the box go on before `said`
+## tells of it, so that a line said at once in reply awaits an answer of its own.
+func _say_answer(index: int) -> void:
+	if _say_box != null and is_instance_valid(_say_box):
+		_say_box.emit_signal(&"answered", index)
+	said.emit(index)
 
 
 func _end_say(turn: int) -> void:
@@ -1892,8 +1933,9 @@ func _untie(id: int) -> Dictionary:
 
 ## A node that an open menu is tied to, by instance id, has left the tree, as a scene does when the game changes to
 ## another: the menu closes. One that had a parent goes back there, as `close(menu, true)` puts it, and is freed with
-## that scene if it was in it; one made in code is freed, as `close(menu)` frees it. The pointer stays as it is when
-## the scene went: the scene the game changes to sets its own.
+## that scene if it was in it; one made in code is freed, as `close(menu)` frees it, and a dialog of WasdUi's that is
+## still awaited first answers as `_answer_later()` tells. The pointer stays as it is when the scene went: the scene
+## the game changes to sets its own.
 func _left(id: int, tie: int) -> void:
 	if not is_inside_tree():
 		# The game is quitting.
@@ -1909,7 +1951,31 @@ func _left(id: int, tie: int) -> void:
 		return
 	var record: Dictionary = _homes.get(id, {})
 	var scene := get_tree().current_scene
-	_close(menu, int(record.get("home", 0)) != 0, scene.get_instance_id() if scene != null else tie)
+	var unanswered := menu.has_meta(&"wasd_unanswered")
+	_close(menu, int(record.get("home", 0)) != 0 or unanswered, scene.get_instance_id() if scene != null else tie)
+	if unanswered:
+		if menu == _say_box:
+			# The next line builds a box of its own.
+			_say_box = null
+			_say_typing = false
+			_say_waiting = false
+		_answer_later(menu, tie)
+
+
+## Answers a dialog of WasdUi's that closed with its scene before the player answered it, as no answer does: a
+## question as Escape would, and cards and dialogue with -1; then frees it. It waits until that scene is freed, as a
+## change of scene frees it, or is back in the tree, so that the code that awaits the dialog goes on if it outlives
+## the scene, as an autoload's does, and never runs out of the tree if it went with it.
+func _answer_later(menu: Control, scene: int) -> void:
+	while is_inside_tree():
+		var gone := instance_from_id(scene) as Node
+		if gone == null or gone.is_inside_tree():
+			break
+		await get_tree().process_frame
+	if is_instance_valid(menu) and is_inside_tree():
+		(menu.get_meta(&"wasd_unanswered") as Callable).call()
+	if is_instance_valid(menu):
+		menu.queue_free()
 
 
 ## Gives the focus to the first control of an open menu that takes it, as `_give_focus()` does.

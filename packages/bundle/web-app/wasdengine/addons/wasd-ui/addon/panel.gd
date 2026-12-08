@@ -108,16 +108,26 @@ func line() -> void:
 
 
 ## A button that emits `pressed` with its id. `kind` is "accent" for the one that matters, "quiet" for one that is
-## only its words, or empty; `icon` is the name of an icon of WasdUi.
+## only its words, or empty; `icon` is the name of an icon of WasdUi. Calling it again with the same id puts the new
+## button in the place of the line that had the id, and gives it the focus if that line had it.
 func button(id: String, text: String, kind := "", icon := "") -> Button:
 	var kit := WasdUiKit.of(self)
 	var made: Button = kit.button(text, icon, kind) if kit != null else Button.new()
 	if kit == null:
 		made.text = text
-	made.name = "Button_" + id.validate_node_name()
 	made.pressed.connect(func() -> void: pressed.emit(id))
 	_column.add_child(made)
+	var old: Control = _lines[id] if _lines.has(id) and is_instance_valid(_lines[id]) else null
+	var focused := old != null and old.has_focus()
+	if old != null:
+		if old.get_parent() == _column:
+			_column.move_child(made, old.get_index())
+			_column.remove_child(old)
+		old.queue_free()
+	made.name = "Button_" + id.validate_node_name()
 	_lines[id] = made
+	if focused:
+		made.grab_focus()
 	return made
 
 
@@ -128,10 +138,11 @@ func add(control: Control) -> void:
 	_column.add_child(control)
 
 
-## Takes a line with an id away.
+## Takes a line with an id away, also one that the game freed itself.
 func remove(id: String) -> void:
 	if _lines.has(id):
-		_lines[id].queue_free()
+		if is_instance_valid(_lines[id]):
+			_lines[id].queue_free()
 		_lines.erase(id)
 
 

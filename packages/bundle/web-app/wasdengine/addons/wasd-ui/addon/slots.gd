@@ -86,7 +86,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if not keys or key == null or not key.pressed or key.echo or not is_visible_in_tree():
 		return
-	var index := key.keycode - KEY_1 if key.keycode >= KEY_1 and key.keycode <= KEY_9 else (9 if key.keycode == KEY_0 else -1)
+	# The key's place on the keyboard: on a French one the number row types & é " without Shift. An event that a game
+	# makes in code may set its keycode alone.
+	var code := key.physical_keycode if key.physical_keycode != KEY_NONE else key.keycode
+	var index := code - KEY_1 if code >= KEY_1 and code <= KEY_9 else (9 if code == KEY_0 else -1)
 	if index >= 0 and index < count:
 		selected = index
 		picked.emit(index)
