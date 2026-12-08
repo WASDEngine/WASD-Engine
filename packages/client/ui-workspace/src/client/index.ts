@@ -289,7 +289,9 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     },
     unarchiveSession,
   })
-  installWorkspaceShortcuts(ctx, uiWorkspace, { ...shortcutControls, add: requestAddWorkspace }, archiveInjected().archiveSession,
+  // WASD Engine: New Session's shortcut starts no Session while the user builds games with another agent.
+  const shortcutNavigation = gameProjects.shortcutNavigation(uiWorkspace)
+  installWorkspaceShortcuts(ctx, shortcutNavigation, { ...shortcutControls, add: requestAddWorkspace }, archiveInjected().archiveSession,
     (reason) => { notify({ kind: 'shortcutForkFailed', reason }) }, markSession)
   const archiveConfirmInjected = (): SessionArchiveConfirmInjected => ({
     hooks: { archiveRequest },

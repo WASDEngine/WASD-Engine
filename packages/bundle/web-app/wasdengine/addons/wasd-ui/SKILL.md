@@ -26,13 +26,13 @@ WasdUi.display_font = load("res://fonts/title.ttf")  # a typeface of the game's 
 
 ## HUD
 
-Every part stands in a place: `"top_left"`, `"top"`, `"top_right"`, `"left"`, `"center"`, `"right"`, `"bottom_left"`, `"bottom"`, `"bottom_right"`. Parts in one place stack, and the places keep clear of one another and of a phone's notch, in 2D and 3D games alike. A scene builds its HUD in `_ready()`: it is freed when the scene changes or reloads, or by `WasdUi.clear_hud()`.
+Every part stands in a place: `"top_left"`, `"top"`, `"top_right"`, `"left"`, `"center"`, `"right"`, `"bottom_left"`, `"bottom"`, `"bottom_right"`. Parts in one place stack, and the places keep clear of one another and of a phone's notch. A scene builds its HUD in `_ready()`: it is freed when the scene changes or reloads, or by `WasdUi.clear_hud()`; `set_meta("wasd_kept", true)` keeps a part, as WASD UI 1 kept all.
 
 ```gdscript
 var health := WasdUi.bar("HP", Color(0.86, 0.2, 0.22))  # top left
 health.icon = "heart"
 health.max_value = 120.0
-health.value = 120.0  # later health.value -= 25.0: it glides, shows the loss, and flashes
+health.value = 120.0  # later health.value -= 25.0 glides there
 var coins := WasdUi.stat("coins", 0)  # top right; coins.value = 120 counts up
 var time := WasdUi.stat("timer", "02:41", "top")
 var hotbar := WasdUi.slots(4)  # bottom; the number keys pick a slot (hotbar.picked)
@@ -40,7 +40,7 @@ hotbar.set_slot(0, "sword")
 hotbar.set_slot(1, "flask-round", 3)
 hotbar.selected = 0
 var goals := WasdUi.panel("Objectives", "top_right")
-goals.check("key", "Find the key")  # goals.check("key", "Find the key", true) once it is done
+goals.check("key", "Find the key")  # the same with true once it is done
 WasdUi.hints([["WASD", "Move"], ["Space", "Jump"]])  # bottom left
 WasdUi.place(my_control, "bottom_right")  # anything else; a plain Label gets a dark outline
 ```
@@ -80,6 +80,7 @@ var pick: int = await WasdUi.choose("Level up", [{"title": "Swift", "text": "+20
 	{"title": "Ironhide", "text": "+40 health", "icon": "shield"}])
 await WasdUi.say("Mira", "You came back.")
 var answer: int = await WasdUi.say("Mira", "Will you help?", ["Yes", "Not now"])
+# a change of scene makes confirm() return false, choose() and say() -1
 ```
 
 A menu of the game's own is a panel filled a line at a time:

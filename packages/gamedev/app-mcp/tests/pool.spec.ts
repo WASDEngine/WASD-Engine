@@ -1,7 +1,7 @@
 /**
  * The worker pool against real fixture workers: one worker per scope, parallel
- * scopes and ordered calls within one, one start at a time with each scope's own
- * setup notes, a folder per worker in the folder of its process, the idle stop and the lost-state notice,
+ * scopes and ordered calls within one, one start at a time, also around a start cancelled while it waits, with each
+ * scope's own setup notes, a folder per worker in the folder of its process, the idle stop and the lost-state notice,
  * the wait for a free place in arrival order with its bound, cancellation, and close, the places of scopes whose
  * worker is not running, the memory check before a start, close, and the cleanup of folders that exited processes
  * left behind.
@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { JsonLineWorker } from '../src/json-line-worker.ts'
 import { SHARED_SCOPE, WorkerPool, type AppWorkerScope, type WorkerPoolOptions } from '../src/pool.ts'
+import { untilTurn } from '../src/supervisor.ts'
 import { isAlive, temporaryDirectory, workerError, workerSpec } from './harness.ts'
 
 const STATE_LOST = 'its state (open files, scene, unsaved changes) was lost, and the next call starts a fresh worker'
@@ -113,6 +114,36 @@ describe('WorkerPool', () => {
     expect(pool.takeNotes('session:unknown')).toEqual([])
   })
 
+  it('keeps a start waiting for the starts before it when a start that waits between them is cancelled', async () => {
+    const events: string[] = []
+    const release = Promise.withResolvers<undefined>()
+    const { pool } = await pooled({
+      start: async (signal, scope) => {
+        events.push(`+${scope.key}`)
+        // a's start runs until the spec lets it finish, or until the pool closes.
+        if (scope.key === 'session:a') await untilTurn(release.promise, signal)
+        const worker = await JsonLineWorker.start(workerSpec('ready', { cwd: scope.directory }), signal)
+        events.push(`-${scope.key}`)
+        return worker
+      },
+    })
+    const a = pool.call('session:a', 'echo', { a: true })
+    await vi.waitFor(() => { expect(events).toEqual(['+session:a']) })
+    const cancel = new AbortController()
+    const b = pool.call('session:b', 'echo', {}, { signal: cancel.signal })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    const c = pool.call('session:c', 'echo', { c: true })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    cancel.abort(new Error('cancelled while its start waited'))
+    await expect(b).rejects.toThrow('cancelled while its start waited')
+    // c's start still waits for a's, which runs on.
+    await new Promise(resolve => setTimeout(resolve, 100))
+    expect(events).toEqual(['+session:a'])
+    release.resolve(undefined)
+    expect(await Promise.all([a, c])).toEqual([{ a: true }, { c: true }])
+    expect(events).toEqual(['+session:a', '-session:a', '+session:c', '-session:c'])
+  })
+
   it('gives each worker a fresh numbered folder in the folder of its process', async () => {
     const { pool, root, starts } = await pooled()
     await pool.call('session:a', 'echo', {})
@@ -201,13 +232,20 @@ describe('WorkerPool', () => {
       /^This computer runs 2 Fake workers at once, and other conversations hold them; a worker is freed after 1 minute without calls\./u)
   })
 
-  it('runs a call that waited for a place with its whole budget', async () => {
-    const { pool } = await pooled({ maxWorkers: 1, idleTimeoutMs: 800 })
+  it('runs a call that waited for a place with its whole budget, which the start of its worker does not spend', async () => {
+    const { pool } = await pooled({
+      maxWorkers: 1,
+      idleTimeoutMs: 800,
+      start: async (signal, scope) => {
+        if (scope.key === 'session:b') await new Promise(resolve => setTimeout(resolve, 700))
+        return await JsonLineWorker.start(workerSpec('ready', { cwd: scope.directory }), signal)
+      },
+    })
     await pool.call('session:a', 'echo', {})
     const asked = performance.now()
-    // b waits for a's idle stop, then sleeps longer than its budget less that wait.
+    // b waits for a's idle stop, then for its own start, then sleeps longer than its budget less either of them.
     expect(await pool.call('session:b', 'sleep', { ms: 900 }, { timeoutMs: 1500 })).toEqual({ slept: 900 })
-    expect(performance.now() - asked).toBeGreaterThanOrEqual(1600)
+    expect(performance.now() - asked).toBeGreaterThanOrEqual(2300)
   })
 
   it('stops a wait for a place when the call is cancelled or the pool closes', async () => {

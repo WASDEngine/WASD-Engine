@@ -68,7 +68,7 @@ WasdUi.follow(life, enemy, Vector3(0, 2.2, 0))   # in 2D a Vector2, such as Vect
 | `set_off(index, off)` | dims a slot that cannot be used now |
 | `cooldown(index, seconds)`, `is_cooling(index)` | runs a cooldown down over a slot |
 | `selected` | the slot in hand, from 0; -1 for none |
-| `keys` | true (as it is) shows 1, 2, 3 on the slots, and the number keys pick them |
+| `keys` | true (as it is) shows 1, 2, 3 on the slots, and the keys of the number row pick them, on any keyboard layout |
 | `clickable` | true lets a click or a touch pick a slot |
 | `slot_size` | 58 |
 | `picked(index)` | a signal: the player picked a slot, which is `selected` by then |
@@ -91,7 +91,7 @@ WasdUi.follow(life, enemy, Vector3(0, 2.2, 0))   # in 2D a Vector2, such as Vect
 | `WasdUi.pop(text, at, color, options)` | `at` is a node, a Vector3, or a Vector2 of the world, read at the call, so the node may be freed right after it; `size` (1, more for a critical hit), `seconds` (0.8) |
 | `WasdUi.follow(control, node, offset)` | the control is one made in code, with no parent; `offset` is a Vector3 in 3D and a Vector2 in 2D; the control is freed with the node and hides while the node is behind the camera |
 | `WasdUi.prompt(key, text)` | `key` is a letter or a Texture2D; `WasdUi.prompt()` takes it away |
-| `WasdUi.hints(pairs, where)` | each pair a key and a word; calling it again replaces them, and `[]` takes them away. More than fit a third of the screen's width stand on lines under one another |
+| `WasdUi.hints(pairs, where)` | each pair a key and a word, at the bottom left unless `where` says otherwise; calling it again replaces them and moves them to its `where`, and `[]` takes them away. More than fit a third of the screen's width stand on lines under one another |
 | `WasdUi.hurt(strength, color)` | `strength` from 0 to 1; green for poison, white for a flash of light |
 | `WasdUi.fade(color, seconds)`, `WasdUi.clear(seconds)` | each returns a Tween to await; the cover hides the HUD too and stays through a change of scene, until `clear()` |
 

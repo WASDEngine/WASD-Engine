@@ -18,6 +18,18 @@ var _done := false
 var _buttons: Array[Button] = []
 ## What the screen says, without what stands behind it: it hides while the settings stand over the screen.
 var _content: Array[Control] = []
+## The parts that take the look and the scale, made once.
+var _margin: MarginContainer
+var _column: VBoxContainer
+var _kicker: Label
+var _title: Label
+var _subtitle: Label
+var _star_row: HBoxContainer
+var _stars: Array[TextureRect] = []
+var _card: PanelContainer
+var _footer: Label
+## Whether the look changed while the screen stood out of the tree, as one that `WasdUi.close(screen, true)` keeps.
+var _stale := false
 
 
 func _ready() -> void:
@@ -30,7 +42,23 @@ func _ready() -> void:
 	_build()
 	var kit := WasdUiKit.of(self)
 	if kit != null:
-		kit.look_changed.connect(_build)
+		kit.look_changed.connect(_restyle)
+
+
+func _notification(what: int) -> void:
+	# Once its parts are back in the tree too, so that they read the sizes of the look that is on.
+	if what == NOTIFICATION_POST_ENTER_TREE and _stale:
+		_stale = false
+		_style()
+
+
+## The look or the scale changed: the screen takes them in place, so that its button with the focus keeps it and
+## what the settings hide stays hidden. A screen out of the tree takes them as it comes back.
+func _restyle() -> void:
+	if is_inside_tree():
+		_style()
+	else:
+		_stale = true
 
 
 func _exit_tree() -> void:
@@ -86,24 +114,14 @@ func _on_top() -> bool:
 	return stage == null or stage.get_child(stage.get_child_count() - 1) == self
 
 
+## Makes the screen's parts from its options, once: `_style()` gives them the look and the scale.
 func _build() -> void:
 	var kit := WasdUiKit.of(self)
 	if kit == null:
 		return
-	for child: Node in get_children():
-		remove_child(child)
-		child.queue_free()
-	_buttons.clear()
-	_content.clear()
-	var scale := kit.get_ui_scale()
-	var v := kit.values()
 	var background: Variant = options.get("background")
 	var boxed: bool = options.get("panel", false)
 	var left: bool = options.get("side", "center") == "left"
-	# What the words stand on decides their color: the look's own on a panel, dark or light on a color of the game's,
-	# and white with a dark outline over a picture or over the game itself.
-	var ink: Color = v["text"]
-	var outlined := false
 	if background is Color:
 		var sheet := TextureRect.new()
 		var shade := Gradient.new()
@@ -118,8 +136,6 @@ func _build() -> void:
 		sheet.texture = fall
 		sheet.stretch_mode = TextureRect.STRETCH_SCALE
 		_cover(sheet)
-		if not boxed:
-			ink = WasdUiLooks.on(background)
 	elif background is Texture2D:
 		var art := TextureRect.new()
 		art.texture = background
@@ -127,8 +143,6 @@ func _build() -> void:
 		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		_cover(art)
 	if not boxed and not background is Color:
-		ink = Color.WHITE
-		outlined = true
 		# A shade behind the words, so that they read over whatever is there.
 		var shade := Gradient.new()
 		shade.set_color(0, Color(0, 0, 0, 0.62 if left else 0.0))
@@ -144,81 +158,54 @@ func _build() -> void:
 		scrim.stretch_mode = TextureRect.STRETCH_SCALE
 		_cover(scrim)
 
-	var margin := MarginContainer.new()
-	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var whole := get_viewport_rect().size
-	var side_room := roundi(maxf(whole.x * (0.07 if left else 0.04), 24.0 * scale))
-	for side: String in ["margin_left", "margin_right"]:
-		margin.add_theme_constant_override(side, side_room)
-	for side: String in ["margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, roundi(maxf(whole.y * 0.06, 24.0 * scale)))
-	add_child(margin)
-	_content.append(margin)
-	var column := VBoxContainer.new()
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if left else Control.SIZE_SHRINK_CENTER
-	column.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	column.add_theme_constant_override(&"separation", roundi(10.0 * scale))
+	_margin = MarginContainer.new()
+	_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(_margin)
+	_content.append(_margin)
+	_column = VBoxContainer.new()
+	_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_column.alignment = BoxContainer.ALIGNMENT_CENTER
+	_column.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if left else Control.SIZE_SHRINK_CENTER
+	_column.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var across := HORIZONTAL_ALIGNMENT_LEFT if left else HORIZONTAL_ALIGNMENT_CENTER
 	if boxed:
 		var box := PanelContainer.new()
-		box.size_flags_horizontal = column.size_flags_horizontal
+		box.size_flags_horizontal = _column.size_flags_horizontal
 		box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		margin.add_child(box)
-		box.add_child(column)
+		_margin.add_child(box)
+		box.add_child(_column)
 	else:
-		margin.add_child(column)
+		_margin.add_child(_column)
 
-	var kicker: String = options.get("kicker", "")
-	if kicker != "":
-		var small := _words(column, kit.cased(kicker), &"Caption", across)
-		small.add_theme_color_override(&"font_color", kit.color("accent") if outlined or boxed else Color(ink, 0.8))
-		if outlined:
-			_outline(small, scale)
-	var title: String = options.get("title", "")
-	if title != "":
-		var big := _words(column, kit.cased(title), &"HeaderLarge" if boxed else &"Display", across)
-		if not boxed:
-			big.add_theme_color_override(&"font_color", ink)
-		if outlined:
-			_outline(big, scale)
+	if str(options.get("kicker", "")) != "":
+		_kicker = _words(&"Caption", across)
+	if str(options.get("title", "")) != "":
+		_title = _words(&"HeaderLarge" if boxed else &"Display", across)
 	var subtitle: String = options.get("subtitle", "")
 	if subtitle != "":
-		var under := _words(column, subtitle, &"MutedLabel" if boxed else &"", across)
-		under.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		under.custom_minimum_size.x = roundf(320.0 * scale)
-		if not boxed:
-			under.add_theme_color_override(&"font_color", Color(ink, 0.86))
-			under.add_theme_font_size_override(&"font_size", kit.size_of("small"))
-		if outlined:
-			_outline(under, scale)
-	_gap(column, 8.0 * scale)
+		_subtitle = _words(&"MutedLabel" if boxed else &"", across)
+		_subtitle.text = subtitle
+		_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_gap(8.0)
 
 	if options.has("stars"):
-		var row := HBoxContainer.new()
-		row.alignment = BoxContainer.ALIGNMENT_BEGIN if left else BoxContainer.ALIGNMENT_CENTER
-		row.add_theme_constant_override(&"separation", roundi(8.0 * scale))
-		var earned := int(options["stars"])
-		var side := roundf(54.0 * scale)
+		_star_row = HBoxContainer.new()
+		_star_row.alignment = BoxContainer.ALIGNMENT_BEGIN if left else BoxContainer.ALIGNMENT_CENTER
 		for index: int in int(options.get("stars_of", 3)):
 			var star := TextureRect.new()
-			star.custom_minimum_size = Vector2(side, side)
 			star.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			star.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			star.texture = kit.icon("star", kit.color("warn") if index < earned else Color(ink, 0.28), side / scale, outlined and index < earned, index < earned)
-			row.add_child(star)
-		column.add_child(row)
-		_gap(column, 4.0 * scale)
+			_star_row.add_child(star)
+			_stars.append(star)
+		_column.add_child(_star_row)
+		_gap(4.0)
 	var stats: Array = options.get("stats", [])
 	if not stats.is_empty():
-		var card := PanelContainer.new()
-		card.theme_type_variation = &"WellPanel" if boxed else &"CardPanel"
-		card.custom_minimum_size.x = roundf(340.0 * scale)
+		_card = PanelContainer.new()
+		_card.theme_type_variation = &"WellPanel" if boxed else &"CardPanel"
 		var rows := VBoxContainer.new()
-		rows.add_theme_constant_override(&"separation", roundi(8.0 * scale))
-		card.add_child(rows)
+		_card.add_child(rows)
 		for stat: Variant in stats:
 			var pair: Array = stat if stat is Array else [stat.get("text", ""), stat.get("value", "")]
 			var row := HBoxContainer.new()
@@ -232,8 +219,8 @@ func _build() -> void:
 			value.theme_type_variation = &"Number"
 			row.add_child(value)
 			rows.add_child(row)
-		column.add_child(card)
-		_gap(column, 8.0 * scale)
+		_column.add_child(_card)
+		_gap(8.0)
 
 	var items: Array = options.get("items", [])
 	var first := true
@@ -245,36 +232,98 @@ func _build() -> void:
 			continue
 		var kind: String = entry.get("kind", "accent" if first else "")
 		var made := kit.button(str(entry.get("text", id.capitalize())), entry.get("icon", ""), kind)
-		made.custom_minimum_size.x = roundf(float(options.get("width", 300.0)) * scale)
 		if left and str(entry.get("icon", "")) != "":
 			made.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		made.disabled = entry.get("disabled", false)
 		made.pressed.connect(choose.bind(id))
-		column.add_child(made)
+		_column.add_child(made)
 		_buttons.append(made)
 		first = false
 	var footer: String = options.get("footer", "")
 	if footer != "":
-		var last := Label.new()
-		last.text = footer
-		last.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		last.theme_type_variation = &"Caption"
-		last.add_theme_color_override(&"font_color", Color(ink, 0.6) if not boxed else kit.color("muted"))
-		last.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT if left else Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, roundi(18.0 * scale))
-		last.grow_horizontal = Control.GROW_DIRECTION_END if left else Control.GROW_DIRECTION_BOTH
-		if left:
-			last.offset_left = side_room
-			last.offset_right = side_room
-		add_child(last)
-		_content.append(last)
+		_footer = Label.new()
+		_footer.text = footer
+		_footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_footer.theme_type_variation = &"Caption"
+		_footer.grow_horizontal = Control.GROW_DIRECTION_END if left else Control.GROW_DIRECTION_BOTH
+		add_child(_footer)
+		_content.append(_footer)
+	_style()
 	if kit.motion and is_inside_tree():
 		# The lines come in one after another.
 		var wait := 0.0
-		for child: Node in column.get_children():
+		for child: Node in _column.get_children():
 			var line := child as Control
 			line.modulate.a = 0.0
 			create_tween().tween_property(line, ^"modulate:a", 1.0, 0.22).set_delay(wait)
 			wait += 0.045
+
+
+## Gives the parts the look and the scale that are on: the colors and the case of the words, the stars, and the room
+## around and between the parts.
+func _style() -> void:
+	var kit := WasdUiKit.of(self)
+	if kit == null or _column == null:
+		return
+	var scale := kit.get_ui_scale()
+	var v := kit.values()
+	var background: Variant = options.get("background")
+	var boxed: bool = options.get("panel", false)
+	var left: bool = options.get("side", "center") == "left"
+	# What the words stand on decides their color: the look's own on a panel, dark or light on a color of the game's,
+	# and white with a dark outline over a picture or over the game itself.
+	var ink: Color = v["text"]
+	var outlined := not boxed and not background is Color
+	if background is Color and not boxed:
+		ink = WasdUiLooks.on(background)
+	elif outlined:
+		ink = Color.WHITE
+	var whole := get_viewport_rect().size
+	var side_room := roundi(maxf(whole.x * (0.07 if left else 0.04), 24.0 * scale))
+	for side: String in ["margin_left", "margin_right"]:
+		_margin.add_theme_constant_override(side, side_room)
+	for side: String in ["margin_top", "margin_bottom"]:
+		_margin.add_theme_constant_override(side, roundi(maxf(whole.y * 0.06, 24.0 * scale)))
+	_column.add_theme_constant_override(&"separation", roundi(10.0 * scale))
+	if _kicker != null:
+		_kicker.text = kit.cased(str(options["kicker"]))
+		_kicker.add_theme_color_override(&"font_color", kit.color("accent") if outlined or boxed else Color(ink, 0.8))
+		if outlined:
+			_outline(_kicker, scale)
+	if _title != null:
+		_title.text = kit.cased(str(options["title"]))
+		if not boxed:
+			_title.add_theme_color_override(&"font_color", ink)
+		if outlined:
+			_outline(_title, scale)
+	if _subtitle != null:
+		_subtitle.custom_minimum_size.x = roundf(320.0 * scale)
+		if not boxed:
+			_subtitle.add_theme_color_override(&"font_color", Color(ink, 0.86))
+			_subtitle.add_theme_font_size_override(&"font_size", kit.size_of("small"))
+		if outlined:
+			_outline(_subtitle, scale)
+	for part: Node in _column.get_children():
+		if part.has_meta(&"wasd_gap"):
+			(part as Control).custom_minimum_size.y = roundf(float(part.get_meta(&"wasd_gap")) * scale)
+	if _star_row != null:
+		_star_row.add_theme_constant_override(&"separation", roundi(8.0 * scale))
+		var earned := int(options["stars"])
+		var side := roundf(54.0 * scale)
+		for index: int in _stars.size():
+			_stars[index].custom_minimum_size = Vector2(side, side)
+			_stars[index].texture = kit.icon("star", kit.color("warn") if index < earned else Color(ink, 0.28), side / scale, outlined and index < earned, index < earned)
+	if _card != null:
+		_card.custom_minimum_size.x = roundf(340.0 * scale)
+		(_card.get_child(0) as VBoxContainer).add_theme_constant_override(&"separation", roundi(8.0 * scale))
+	for made: Button in _buttons:
+		made.custom_minimum_size.x = roundf(float(options.get("width", 300.0)) * scale)
+	if _footer != null:
+		_footer.add_theme_color_override(&"font_color", Color(ink, 0.6) if not boxed else kit.color("muted"))
+		_footer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT if left else Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, roundi(18.0 * scale))
+		if left:
+			_footer.offset_left = side_room
+			_footer.offset_right = side_room
 
 
 func _cover(sheet: Control) -> void:
@@ -283,21 +332,21 @@ func _cover(sheet: Control) -> void:
 	add_child(sheet)
 
 
-func _words(column: VBoxContainer, text: String, variation: StringName, across: HorizontalAlignment) -> Label:
+func _words(variation: StringName, across: HorizontalAlignment) -> Label:
 	var made := Label.new()
-	made.text = text
 	made.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	made.theme_type_variation = variation
 	made.horizontal_alignment = across
-	column.add_child(made)
+	_column.add_child(made)
 	return made
 
 
-func _gap(column: VBoxContainer, high: float) -> void:
+## Room in the column, `high` pixels high at a scale of 1.
+func _gap(high: float) -> void:
 	var room := Control.new()
 	room.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	room.custom_minimum_size.y = roundf(high)
-	column.add_child(room)
+	room.set_meta(&"wasd_gap", high)
+	_column.add_child(room)
 
 
 ## A dark outline and a shadow for words that stand over a picture or over the game.

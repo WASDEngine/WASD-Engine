@@ -2,9 +2,9 @@
  * The game library installs a game's desktop build for this computer from the site, checks and unpacks it, keeps one
  * version per game and the newest build this computer can install apart from the latest version, updates an online
  * game before it starts and hands it a player token, refuses games the site no longer offers, starts a single-player
- * game at the version it has, plays a game from its page by installing it first when needed, counts each start as a
- * play on the site, replaces and deletes files so that a failure leaves working files, sweeps what interrupted work
- * left, and deletes games.
+ * game at the version it has, plays a game from its page by installing it first when needed and joins a Play of it that
+ * is under way, counts each start as a play on the site, replaces and deletes files so that a failure leaves working
+ * files, sweeps what interrupted work left, and deletes games.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -619,6 +619,43 @@ describe('GameLibrary', () => {
     releases.push({ version: 2, multiplayer: null, bytes: Buffer.from('second build') })
     expect(await games.play('sky-keep', undefined, signal)).toEqual({ ok: true })
     expect(started.at(-1)?.program).toBe(join(root, GAME_ID, '2', 'Sky Keep.app'))
+  })
+
+  it('joins a Play of the game that is under way, so a second click while it installs starts the game once and counts one play', async () => {
+    const { games, started, site: fake } = await library({ releases: [{ version: 1, multiplayer: null, bytes: Buffer.from('first build') }] })
+    const answer = gate()
+    fake.setHold(answer.opened)
+    const first = games.play('sky-keep', undefined, signal)
+    await vi.waitFor(() => { expect(fake.lookups()).toBe(1) })
+    const second = games.play('sky-keep', undefined, signal)
+    fake.setHold(undefined)
+    answer.open()
+    expect(await Promise.all([first, second])).toEqual([{ ok: true }, { ok: true }])
+    expect(started).toHaveLength(1)
+    expect(fake.downloads()).toEqual(['GET /games/sky-keep/download/macos?v=1'])
+    await vi.waitFor(() => { expect(fake.plays).toEqual(['account-token']) })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(fake.plays).toEqual(['account-token'])
+    // A Play once the joined one ended starts the game again.
+    expect(await games.play('sky-keep', undefined, signal)).toEqual({ ok: true })
+    expect(started).toHaveLength(2)
+  })
+
+  it('starts a joined Play for the caller that still waits when the caller that began it goes', async () => {
+    const { games, started, site: fake } = await library({ releases: [{ version: 1, multiplayer: null, bytes: Buffer.from('first build') }] })
+    const answer = gate()
+    fake.setHold(answer.opened)
+    const leaving = new AbortController()
+    const first = games.play('sky-keep', undefined, leaving.signal)
+    await vi.waitFor(() => { expect(fake.lookups()).toBe(1) })
+    const second = games.play('sky-keep', undefined, signal)
+    leaving.abort(new Error('the first caller went'))
+    await expect(first).rejects.toThrow('the first caller went')
+    fake.setHold(undefined)
+    answer.open()
+    expect(await second).toEqual({ ok: true })
+    expect(started).toHaveLength(1)
+    expect(fake.downloads()).toEqual(['GET /games/sky-keep/download/macos?v=1'])
   })
 
   it('starts the installed copy when Play cannot install the build the site offers, and says why when none is installed', async () => {

@@ -66,10 +66,22 @@ export function WelcomeArt({ className, pointerAreaClassName, colorScheme, reduc
       const bounds = box.getBoundingClientRect()
       diorama.resize(bounds.width, bounds.height, window.devicePixelRatio)
     }
-    measure()
+    // A move to a screen of another pixel density changes the ratio without resizing the box: the query of the old
+    // ratio stops matching, and the art measures again and waits on the query of the new one.
+    let density: MediaQueryList | undefined
+    const followDensity = (): void => {
+      measure()
+      density?.removeEventListener('change', followDensity)
+      density = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
+      density.addEventListener('change', followDensity)
+    }
+    followDensity()
     const observer = new ResizeObserver(measure)
     observer.observe(box)
-    return () => { observer.disconnect() }
+    return () => {
+      observer.disconnect()
+      density?.removeEventListener('change', followDensity)
+    }
   }, [diorama])
 
   // The diorama follows the pointer anywhere in the window, by the pointer's place relative to the art's box.

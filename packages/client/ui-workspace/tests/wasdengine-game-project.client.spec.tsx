@@ -5,11 +5,13 @@
  * Host's first use waits for one, replaces Add workspace while the Host serves game projects,
  * creates, adopts, and opens a project, and offers worktrees while the forge bundle is off and
  * Open existing folder while the sidebar has a directory flow, neither while the user builds
- * games with another agent.
+ * games with another agent. Then a request never falls back to Add workspace, waits for the
+ * Host's answer, and New Session's shortcut starts no Session.
  */
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Context } from '@deepseek-ai/cordis'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId, WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -225,6 +227,15 @@ describe('Create game project dialog', () => {
     expect(screen.getByRole('button', { name: 'Open existing folder…' })).toBeTruthy()
   })
 
+  it('ignores an unsettled Add workspace request while the user builds games with another agent, whose sidebar shows no browser', () => {
+    const { state, shortcuts } = dialog({ state: { otherAgent: true } })
+    act(() => { shortcuts.add() })
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    // With the Workspace browser back in the sidebar, the request is its pick again.
+    act(() => { state.set({ ...state.getSnapshot(), otherAgent: false }) })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('closes the dialog with Cancel, Close, or Escape, the first game project\'s as well', () => {
     const { state, settleGameProject } = dialog()
     expect(screen.getByRole('dialog', { name: 'Create a game project to get started' })).toBeTruthy()
@@ -239,7 +250,13 @@ describe('Create game project dialog', () => {
 })
 
 describe('game project registration', () => {
-  async function bench(options: { gameProject?: boolean; required?: boolean; bundle?: { enabled: boolean } | undefined } = {}) {
+  async function bench(options: {
+    gameProject?: boolean
+    required?: boolean
+    bundle?: { enabled: boolean } | undefined
+    /** Whether the Host's answer waits for the spec's `answer`. */
+    held?: boolean
+  } = {}) {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(SlotRegistry).await()
@@ -247,7 +264,12 @@ describe('game project registration', () => {
     slots.register({ name: 'root', children: { 'shell.overlay': { kind: 'list', scope: 'root' } } } as never, () => null)
     const locale = new LocaleRuntime(ctx)
     ctx.provide('locale', locale)
-    const defaults = vi.fn(async () => ({ ok: true as const, value: { directory: DOCUMENTS, required: options.required ?? true } }))
+    const reply = { ok: true as const, value: { directory: DOCUMENTS, required: options.required ?? true } }
+    // A held answer: `on` serves game projects, and `refused` stands for a Host without them.
+    let answer = (_given: 'on' | 'refused'): void => {}
+    const defaults = vi.fn(() => options.held !== true ? Promise.resolve(reply) : new Promise<typeof reply>((resolve, reject) => {
+      answer = (given) => { if (given === 'on') resolve(reply); else reject(new Error('the Host serves no game projects')) }
+    }))
     const create = vi.fn(async (request: { name: string; directory: string }) => ({
       ok: true as const, value: { workspace: { ...project, path: `${request.directory}/${request.name}` }, git: true },
     }))
@@ -275,7 +297,25 @@ describe('game project registration', () => {
       const injected: object = registration.inject()
       return injected as GameProjectDialogInjected
     }
-    return { ctx, slots, controls, defaults, create, listBundles, setBundleEnabled, adopt, startSession, add, face }
+    return {
+      ctx, slots, controls, defaults, create, listBundles, setBundleEnabled, adopt, startSession, add, face,
+      answer: (given: 'on' | 'refused') => { answer(given) },
+    }
+  }
+
+  /**
+   * Report through the settings service that the user builds games with another agent.
+   * @param ctx - the bench's context.
+   * @returns the introduction's form, whose workflow the spec may change.
+   */
+  function buildWithAgent(ctx: Context) {
+    const form = createSnapshotStore<{
+      status: 'loading' | 'ready' | 'unavailable'
+      writable: boolean
+      value: { step?: string; workflow?: string | null } | undefined
+    }>({ status: 'ready', writable: true, value: { step: 'done', workflow: 'agent' } })
+    ctx.provide('configForms', { get: () => form })
+    return form
   }
 
   it('keeps Add workspace while the composition serves no game projects', async () => {
@@ -355,6 +395,64 @@ describe('game project registration', () => {
     expect(otherAgent()).toBe(false)
     form.set({ status: 'ready', writable: true, value: { step: 'done', workflow: null } })
     expect(otherAgent()).toBe(false)
+  })
+
+  it('holds a request made before the Host answers while the user builds games with another agent, and never falls back', async () => {
+    const { ctx, controls, add, listBundles, face, answer } = await bench({ held: true, required: false, bundle: { enabled: false } })
+    const games = (): GameProjectState => face().hooks.gameProjects.getSnapshot()
+    buildWithAgent(ctx)
+    await settle()
+    expect(games()).toMatchObject({ host: { status: 'pending' }, requested: false, otherAgent: true })
+    expect(controls.request()).toBe(true)
+    expect(games().requested).toBe(true)
+    expect(listBundles).not.toHaveBeenCalled()
+    answer('on')
+    await settle()
+    expect(games()).toMatchObject({ host: { status: 'on', directory: DOCUMENTS, required: false }, requested: true, worktrees: 'offer' })
+    expect(listBundles).toHaveBeenCalledTimes(1)
+    expect(add).not.toHaveBeenCalled()
+  })
+
+  it('lets a held request lapse when the Host serves no game projects, still without Add workspace', async () => {
+    const { ctx, controls, add, face, answer } = await bench({ held: true })
+    const games = (): GameProjectState => face().hooks.gameProjects.getSnapshot()
+    buildWithAgent(ctx)
+    await settle()
+    controls.request()
+    answer('refused')
+    await settle()
+    expect(games()).toMatchObject({ host: { status: 'off' }, requested: false })
+    expect(controls.request()).toBe(true)
+    ctx.emit('workspace/game-project-request')
+    expect(games().requested).toBe(false)
+    expect(add).not.toHaveBeenCalled()
+  })
+
+  it('falls back to Add workspace before the Host answers while the user builds games with WASD Engine on its own', async () => {
+    const { controls, face, answer } = await bench({ held: true })
+    expect(controls.request()).toBe(false)
+    answer('on')
+    await settle()
+    expect(face().hooks.gameProjects.getSnapshot()).toMatchObject({ host: { status: 'on' }, requested: false })
+  })
+
+  it('starts no Session from New Session\'s shortcut while the user builds games with another agent, and forks as before', async () => {
+    const { ctx, controls } = await bench()
+    const navigation = { startSession: vi.fn(), forkSession: vi.fn(async (_sessionId: SessionId) => 'child' as SessionId) }
+    const keyboard = controls.shortcutNavigation(navigation)
+    keyboard.startSession()
+    expect(navigation.startSession).toHaveBeenCalledExactlyOnceWith(undefined, undefined)
+    const form = buildWithAgent(ctx)
+    await settle()
+    keyboard.startSession(project.workspaceId, { clearPreviousDraft: false })
+    expect(navigation.startSession).toHaveBeenCalledOnce()
+    const onCreated = vi.fn()
+    await expect(keyboard.forkSession('parent' as SessionId, onCreated, { atSeq: 3 })).resolves.toBe('child')
+    expect(navigation.forkSession).toHaveBeenCalledExactlyOnceWith('parent', onCreated, { atSeq: 3 })
+    // Choosing WASD Engine on its own in Settings brings New Session back.
+    form.set({ status: 'ready', writable: true, value: { step: 'done', workflow: 'standalone' } })
+    keyboard.startSession(project.workspaceId)
+    expect(navigation.startSession).toHaveBeenLastCalledWith(project.workspaceId, undefined)
   })
 
   it('hands Open existing folder to the sidebar flow', async () => {

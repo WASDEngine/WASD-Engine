@@ -10,7 +10,10 @@
  * Session in a project that already has Sessions starts in its own worktree. While the user
  * builds games with another agent, it offers neither: that agent's Sessions never start a
  * turn and so never get a worktree, and the sidebar lists the game projects in place of the
- * Workspace browser, the only surface that shows the directory flow.
+ * Workspace browser, the only surface that shows the directory flow. Then no request falls
+ * back to that flow, a request made before the Host answers waits for the answer, and New
+ * Session's shortcut starts no Session, since the window shows the game projects in place of
+ * the conversation.
  */
 import { useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
@@ -22,7 +25,7 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { Button, Checkbox, IconCloseOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { HostObservable, PropsHooks, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { StartSessionOptions } from '../navigation.ts'
+import type { StartSessionOptions, UiWorkspace } from '../navigation.ts'
 import type { WorkspaceShortcutState } from '../shortcuts.ts'
 import { de, en, es, fr, ja, pt, ru, zh, type GameProjectKey } from './locales.ts'
 import css from './game-project.module.css'
@@ -135,13 +138,25 @@ export interface GameProjectDependencies {
   readonly directoryFlow: HostObservable<boolean>
 }
 
-/** Openers of the dialog. */
+/** The navigation that the keyboard commands of `installWorkspaceShortcuts` call. */
+export type ShortcutNavigation = Pick<UiWorkspace, 'startSession' | 'forkSession'>
+
+/** Openers of the dialog, and the keyboard commands' navigation. */
 export interface GameProjectControls {
   /**
-   * Open the dialog while the Host serves game projects.
-   * @returns whether it opened; the caller falls back to Add workspace otherwise.
+   * Ask for the dialog, which opens while the Host serves game projects. While the user builds games with another agent,
+   * a request made before the Host answers waits for the answer, and the dialog opens if the Host serves game projects.
+   * @returns false when the caller falls back to Add workspace: the Host has not answered or does not serve game
+   * projects, and the sidebar shows the Workspace browser, the only surface that shows Add workspace's directory flow.
    */
   readonly request: () => boolean
+  /**
+   * Wrap the navigation of the keyboard commands: New Session starts no Session while the user builds games with another
+   * agent, whose window shows the game projects in place of the conversation.
+   * @param navigation - the Workspace UI's navigation.
+   * @returns the navigation for `installWorkspaceShortcuts`.
+   */
+  readonly shortcutNavigation: (navigation: ShortcutNavigation) => ShortcutNavigation
 }
 
 /**
@@ -152,7 +167,7 @@ export interface GameProjectControls {
  * games with another agent.
  * @param ctx - ui-workspace plugin context.
  * @param dependencies - Workspace adoption, navigation, and the sidebar's directory flow.
- * @returns the dialog's opener.
+ * @returns the dialog's opener and the keyboard commands' navigation.
  */
 export function applyGameProjects(ctx: Context, dependencies: GameProjectDependencies): GameProjectControls {
   const state = createSnapshotStore<GameProjectState>({
@@ -213,11 +228,13 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
       const current = ++generation
       remote.defaults().then((result) => {
         if (current !== generation) return
-        update({ host: result.ok ? { status: 'on', ...result.value } : { status: 'off' } })
-        if (result.ok && result.value.required) readWorktreeOffer()
+        // A request that waited for the answer opens the dialog now; a Host without game projects lets every request lapse.
+        const waiting = state.getSnapshot().requested
+        update(result.ok ? { host: { status: 'on', ...result.value } } : { host: { status: 'off' }, requested: false })
+        if (result.ok && (result.value.required || waiting)) readWorktreeOffer()
       }, (_reason: unknown) => {
         // A Host without game projects keeps Add workspace as upstream ships it.
-        if (current === generation) update({ host: { status: 'off' } })
+        if (current === generation) update({ host: { status: 'off' }, requested: false })
       })
     }
     readHost()
@@ -260,13 +277,25 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
     }, GameProjectDialog))
   })
   const request = (): boolean => {
-    if (state.getSnapshot().host.status !== 'on') return false
-    update({ requested: true })
-    readWorktreeOffer()
-    return true
+    const { host, otherAgent } = state.getSnapshot()
+    if (host.status === 'on') {
+      update({ requested: true })
+      readWorktreeOffer()
+      return true
+    }
+    // The game list that replaces the Workspace browser shows no directory flow, and only that browser settles the flow's
+    // request, which would otherwise hide the dialog from every later one; a request waits for the Host's answer instead.
+    if (otherAgent && host.status === 'pending') update({ requested: true })
+    return otherAgent
   }
   ctx.on('workspace/game-project-request', () => { request() })
-  return { request }
+  const shortcutNavigation = (navigation: ShortcutNavigation): ShortcutNavigation => ({
+    startSession: (workspaceId, options) => {
+      if (!state.getSnapshot().otherAgent) navigation.startSession(workspaceId, options)
+    },
+    forkSession: (sessionId, onCreated, options) => navigation.forkSession(sessionId, onCreated, options),
+  })
+  return { request, shortcutNavigation }
 }
 
 /**
@@ -284,11 +313,11 @@ export function GameProjectDialog({
   const host = useGameProjects(state => state.host)
   const requested = useGameProjects(state => state.requested)
   const offerWorktrees = useGameProjects(state => state.worktrees === 'offer' && !state.otherAgent)
-  const picking = useWorkspaceShortcuts(state => state.addRequested || state.directoryBusy)
   // Open existing folder needs the Workspace browser, which shows the directory flow and settles its request; while the
   // user builds games with another agent the sidebar shows the game list instead, and an unsettled request would hide
-  // the dialog from every later one.
+  // the dialog from every later one, so the flow's state hides the dialog only while the browser is in the sidebar.
   const browserShown = useGameProjects(state => !state.otherAgent)
+  const picking = useWorkspaceShortcuts(state => state.addRequested || state.directoryBusy) && browserShown
   const flowAvailable = useDirectoryFlow(occupied => occupied) && browserShown
   const empty = useWorkspaces(state => state.phase === 'ready' && state.items.length === 0)
   const mayCreate = useRemoteAccess('gameProject/create')

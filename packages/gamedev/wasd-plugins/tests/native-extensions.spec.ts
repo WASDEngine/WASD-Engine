@@ -1,6 +1,6 @@
 /** The native extensions come from a local folder or the pinned archive, checked against its digest, into a game. */
 import { createHash } from 'node:crypto'
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -92,6 +92,30 @@ describe('nativeExtensionsFolder', () => {
     await expect(nativeExtensionsFolder(source, cache, answer(200), () => Promise.resolve(), never)).rejects.toThrow(`holds no ${NATIVE_DIR}`)
     expect(await readdir(cache)).toEqual([])
   })
+
+  it('downloads again into a cache folder that lacks an extension file, and keeps one that another setup finished', async () => {
+    const cache = await folder()
+    const source = { path: '', archiveUrl: 'https://releases.test/a.zip', sha256: DIGEST }
+    const download: typeof fetch = () => Promise.resolve(new Response(ARCHIVE))
+    // A run that stopped while the cache folder was written, or files deleted from it, left one extension file.
+    await mkdir(join(cache, DIGEST, NATIVE_DIR), { recursive: true })
+    await writeFile(join(cache, DIGEST, NATIVE_DIR, 'twovoip.gdextension'), 'partial')
+    expect(await nativeExtensionsFolder(source, cache, download, async (_archive, into) => { await extensions(into, 'v1') }, never))
+      .toBe(join(cache, DIGEST))
+    expect(await readFile(join(cache, DIGEST, NATIVE_DIR, 'twovoip.gdextension'), 'utf8')).toBe('v1')
+    expect(await readFile(join(cache, DIGEST, NATIVE_DIR, 'webrtc.gdextension'), 'utf8')).toBe('v1')
+    expect(await readdir(cache)).toEqual([DIGEST])
+
+    // Another setup's folder, whole, appears while this one unpacks; it stays as it is.
+    await rm(join(cache, DIGEST), { recursive: true })
+    const unpack = async (_archive: string, into: string): Promise<void> => {
+      await extensions(into, 'mine')
+      await extensions(join(cache, DIGEST), 'theirs')
+    }
+    expect(await nativeExtensionsFolder(source, cache, download, unpack, never)).toBe(join(cache, DIGEST))
+    expect(await readFile(join(cache, DIGEST, NATIVE_DIR, 'twovoip.gdextension'), 'utf8')).toBe('theirs')
+    expect(await readdir(cache)).toEqual([DIGEST])
+  })
 })
 
 describe('installNativeExtensions', () => {
@@ -138,5 +162,22 @@ describe('installNativeExtensions', () => {
     await installNativeExtensions(project, source)
     expect(await readFile(join(target, 'twovoip.gdextension'), 'utf8')).toBe('v2')
     expect(await hidden()).toEqual([])
+  })
+
+  it('writes nothing through an addons folder that is a link leading outside the project or to no folder', async () => {
+    const source = await folder()
+    await extensions(source)
+    const shared = await folder()
+    const project = await folder()
+    await symlink(shared, join(project, 'addons'))
+    await expect(installNativeExtensions(project, source))
+      .rejects.toThrow(`the project's addons folder is a link that leads outside it, to ${await realpath(shared)}`)
+    expect(await readdir(shared)).toEqual([])
+
+    const gone = join(await folder(), 'gone')
+    const dangling = await folder()
+    await symlink(gone, join(dangling, 'addons'))
+    await expect(installNativeExtensions(dangling, source)).rejects.toThrow('where no folder exists')
+    await expect(lstat(gone)).rejects.toThrow()
   })
 })

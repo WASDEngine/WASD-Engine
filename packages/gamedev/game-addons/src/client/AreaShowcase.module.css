@@ -135,15 +135,18 @@
 
 /* With hover, the prompts and the part's name, pitch, and add-ons share one place, and the prompts show instead of the
    rest while `.below` sets `--area-prompts` to 1. The delay leaves the slide as it is while the pointer only crosses the
-   frame. */
+   frame: the pointer reaches the prompts or the rest, whichever shows, only once it ends, so a click in the meantime
+   lands on what shows. The prompts are as tall as their list, so a pointer below it leaves them. */
 @media (hover: hover) {
   .prompts,
   .about {
     grid-area: 1 / 1;
-    transition: opacity 0.15s ease 0.08s;
+    /* In the shorthand: minification moves a `transition-behavior` declaration before it, which the shorthand resets. */
+    transition: opacity 0.15s ease 0.08s, pointer-events 0s 0.08s allow-discrete;
   }
 
   .prompts {
+    align-self: start;
     opacity: var(--area-prompts, 0);
     pointer-events: var(--area-prompts-pointer, none);
   }

@@ -2,7 +2,8 @@
  * The page side of the WASD Multiplayer add-on's Web voice chat, `window.__wasdVoice`, which
  * `addon/wasd_multiplayer/internal/voice_web.gd` installs, in a stand-in browser: when voice goes off, and on again,
  * while the browser still asks about the microphone or loads the capture module, the older start's late answer stops
- * the microphone it was granted and leaves the newer start's microphone, capture, and encoder alone.
+ * the microphone it was granted and leaves the newer start's microphone, capture, and encoder alone; and a speaker whose
+ * decoder failed keeps its gain and pan.
  */
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
@@ -32,12 +33,25 @@ class FakeStream {
   getAudioTracks(): FakeTrack[] { return [this.track] }
 }
 
+/** A Web Audio parameter; it takes the value it was last sent at once. */
+class FakeParam {
+  value = 1
+  setTargetAtTime(target: number): void { this.value = target }
+}
+
 /** A Web Audio node of any kind. */
 class FakeNode {
-  readonly gain = { value: 1, setTargetAtTime: (): void => {} }
+  readonly gain = new FakeParam()
+  readonly pan = new FakeParam()
   readonly port = { onmessage: null, postMessage: (): void => {} }
   connect(): void {}
   disconnect(): void {}
+}
+
+/** A speaker of the page: the gain and pan nodes its voice plays through. */
+interface Speaker {
+  readonly gain: FakeNode
+  readonly pan: FakeNode | null
 }
 
 /** The parts of `window.__wasdVoice` that these tests drive and read. */
@@ -45,8 +59,22 @@ interface VoiceShim {
   readonly state: string
   readonly mic: string
   readonly stream: FakeStream | null
+  readonly speakers: Readonly<Record<string, Speaker>>
   start(): void
   stop(): void
+  /** Packets that arrived: each a speaker and the packet in Base64. */
+  receiveMany(list: readonly (readonly [number, string])[]): void
+  /** Each speaker's gain and pan. */
+  mix(list: readonly (readonly [number, number, number])[]): void
+}
+
+/** An Opus decoder that the page made. */
+interface Decoder {
+  readonly state: string
+  /** The chunks it was given, in order. */
+  readonly decoded: readonly object[]
+  /** Fails, as WebCodecs fails a decoder on a damaged packet: it closes and calls the page's error callback. */
+  fail(): void
 }
 
 /** A page running the shim, and what its browser was asked for. */
@@ -62,6 +90,8 @@ interface Page {
   readonly captures: object[]
   /** The state of each Opus encoder the page made. */
   readonly encoders: { readonly state: string }[]
+  /** Each Opus decoder the page made, in order. */
+  readonly decoders: Decoder[]
 }
 
 /**
@@ -76,6 +106,7 @@ function openPage(worklet: boolean): Page {
   const contexts: { readonly captured: FakeStream[] }[] = []
   const captures: object[] = []
   const encoders: { state: string }[] = []
+  const decoders: Decoder[] = []
   const ask = <T>(list: Pending<T>[]): Promise<T> => new Promise<T>((resolve, reject) => { list.push({ resolve, reject }) })
   class FakeContext {
     state = 'running'
@@ -86,6 +117,7 @@ function openPage(worklet: boolean): Page {
     readonly audioWorklet = worklet ? { addModule: (): Promise<undefined> => ask(modules) } : undefined
     constructor() { contexts.push(this) }
     createGain(): FakeNode { return new FakeNode() }
+    createStereoPanner(): FakeNode { return new FakeNode() }
     createMediaStreamSource(stream: FakeStream): FakeNode {
       this.captured.push(stream)
       return new FakeNode()
@@ -117,14 +149,28 @@ function openPage(worklet: boolean): Page {
     flush(): Promise<void> { return Promise.resolve() }
     encode(): void {}
   }
+  class FakeDecoder implements Decoder {
+    state = 'unconfigured'
+    readonly decoded: object[] = []
+    static isConfigSupported(): Promise<{ supported: boolean }> {
+      return Promise.resolve({ supported: true })
+    }
+    constructor(private readonly callbacks: { error(): void }) { decoders.push(this) }
+    configure(): void { this.state = 'configured' }
+    decode(chunk: object): void { this.decoded.push(chunk) }
+    close(): void { this.state = 'closed' }
+    fail(): void {
+      this.state = 'closed'
+      this.callbacks.error()
+    }
+  }
   const sandbox: Record<string, unknown> & { __wasdVoice?: VoiceShim } = {
     AudioContext: FakeContext,
     AudioWorkletNode: FakeWorkletNode,
     AudioEncoder: FakeEncoder,
+    AudioDecoder: FakeDecoder,
+    atob: (text: string): string => Buffer.from(text, 'base64').toString('latin1'),
     // Constructors that the page checks for, or makes without reading back.
-    AudioDecoder: Object.assign(function AudioDecoder(): void {}, {
-      isConfigSupported: (): Promise<{ supported: boolean }> => Promise.resolve({ supported: true }),
-    }),
     AudioData: function AudioData(): void {},
     EncodedAudioChunk: function EncodedAudioChunk(): void {},
     Blob: function Blob(): void {},
@@ -138,7 +184,7 @@ function openPage(worklet: boolean): Page {
   runInNewContext(SHIM, sandbox)
   const voice = sandbox.__wasdVoice
   if (voice === undefined) throw new Error('the shim installed no window.__wasdVoice')
-  return { voice, asks, modules, contexts, captures, encoders }
+  return { voice, asks, modules, contexts, captures, encoders, decoders }
 }
 
 /** Lets the page's pending promise callbacks run. */
@@ -215,5 +261,26 @@ describe('the Web voice chat page when voice goes off and on again while a start
     expect(page.voice.state).toBe('on')
     expect(page.captures).toEqual([page.contexts[1]])
     expect(page.encoders.map(encoder => encoder.state)).toEqual(['configured'])
+  })
+})
+
+describe('the Web voice chat page when a speaker\'s decoder fails', () => {
+  it('keeps the speaker\'s gain and pan, which GDScript sends only when they change, and decodes with a new decoder', async () => {
+    const page = openPage(false)
+    page.voice.start()
+    await settle()
+    page.voice.mix([[5, 0.25, -0.5]])
+    page.voice.receiveMany([[5, 'AAE=']])
+    const speaker = page.voice.speakers['5']
+    page.decoders[0]?.fail()
+    page.voice.receiveMany([[5, 'AAE=']])
+    expect(page.voice.speakers['5']).toBe(speaker)
+    expect([speaker?.gain.gain.value, speaker?.pan?.pan.value]).toEqual([0.25, -0.5])
+    expect(page.decoders.map(decoder => [decoder.state, decoder.decoded.length])).toEqual([['closed', 1], ['configured', 1]])
+    // A speaker that has a mix but no packet yet has no decoder to close.
+    page.voice.mix([[6, 1, 0]])
+    page.voice.stop()
+    expect(Object.keys(page.voice.speakers)).toEqual([])
+    expect(page.decoders.map(decoder => decoder.state)).toEqual(['closed', 'closed'])
   })
 })

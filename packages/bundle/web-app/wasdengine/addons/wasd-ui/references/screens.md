@@ -31,7 +31,7 @@ By the time `chosen` tells of a choice, the screen has closed and a game that it
 
 ## Pause
 
-`WasdUi.pause_on()`, called once, makes Escape, or Start on a gamepad, pause the game under the pause screen for as long as the game runs. It needs no input action of the game's own, and calling it again only replaces what the first call set. Other items go in as `WasdUi.pause_on({"items": ["Resume", "Options", "Main menu"]})`: the Dictionary takes the options above, and `"action"`, an input action of the project's that pauses in place of Escape. `WasdUi.pause_off()` ends it. The signal `WasdUi.pause_chosen(id)` gives every choice but "resume", once the screen has closed and the game runs again:
+`WasdUi.pause_on()`, called once, makes Escape, or Start on a gamepad, pause the game under the pause screen for as long as the game runs. It needs no input action of the game's own, and calling it again only replaces what the first call set. Other items go in as `WasdUi.pause_on({"items": ["Resume", "Options", "Main menu"]})`: the Dictionary takes the options above, and `"action"`, an input action of the project's that pauses in place of Escape and resumes. `WasdUi.pause_off()` ends it. The signal `WasdUi.pause_chosen(id)` gives every choice but "resume", once the screen has closed and the game runs again:
 
 ```gdscript
 WasdUi.pause_chosen.connect(func(id: String) -> void:
@@ -60,7 +60,7 @@ A bool makes a switch and a number a slider. The rows are remembered: given once
 - `await WasdUi.choose(title, cards)` returns the index of the card picked. A card has a `title`, a `text`, an `icon`, and a `tone` for the icon's color. Three cards read best.
 - `await WasdUi.say(speaker, text, choices, options)` writes a line of dialogue along the bottom and returns once the player reads on, or with `choices` the index of the answer. Lines one after another keep the box open. `{"portrait": texture}` shows the speaker.
 
-The game goes on behind all four. Where the world must wait, as behind a choice of upgrades, set `get_tree().paused = true` before the call and `false` after it: they answer while the game is paused.
+The game goes on behind all four. Where the world must wait, as behind a choice of upgrades, set `get_tree().paused = true` before the call and `false` after it: they answer while the game is paused. A change of scene closes them: code that outlives the scene then gets false, or -1 from `choose()` and `say()`.
 
 ## Menus of the game's own
 
@@ -73,7 +73,7 @@ The game goes on behind all four. Where the world must wait, as behind a choice 
 | `check(id, text, done)` | a thing to do with its mark |
 | `text(words, id)` | a paragraph, which wraps |
 | `line()` | a line across |
-| `button(id, text, kind, icon)` | a button that emits `pressed(id)`; `kind` is `"accent"`, `"quiet"`, or empty. It returns the Button |
+| `button(id, text, kind, icon)` | a button that emits `pressed(id)`; `kind` is `"accent"`, `"quiet"`, or empty. The same id again replaces it. It returns the Button |
 | `add(control)` | any Control of the game's own, such as a GridContainer of items, which keeps its own text sizes |
 | `remove(id)`, `clear()` | take a line, or all of them, away |
 | `width` | the panel's width; 0 lets what it holds decide |

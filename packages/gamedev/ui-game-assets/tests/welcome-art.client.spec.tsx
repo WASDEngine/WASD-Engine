@@ -2,8 +2,8 @@
 /**
  * The welcome step's art over a stand-in for its three.js chunk: the box it draws in, the page area it keeps from
  * dragging the window, the diorama it starts with the introduction's palette and reduced-motion setting, the size it
- * hands on and the pointer's place anywhere in the window, and the report to the introduction when the art cannot
- * draw: no WebGL, a lost WebGL context, or a chunk that does not load.
+ * hands on, again when the screen's pixel density changes, and the pointer's place anywhere in the window, and the report
+ * to the introduction when the art cannot draw: no WebGL, a lost WebGL context, or a chunk that does not load.
  */
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
@@ -38,6 +38,9 @@ vi.mock('../src/client/viewer/index.ts', () => ({ WelcomeDiorama: viewer.FakeDio
 /** The observers the art made of its box's size. */
 const observers: { callback: () => void; observed: Element[]; disconnected: boolean }[] = []
 
+/** The queries of the screen's pixel density that the art made, which jsdom does not offer, in order. */
+let densities: MediaQueryList[] = []
+
 /** The box's place in the window, which jsdom does not lay out. */
 let bounds = { left: 100, top: 50, width: 400, height: 200 }
 
@@ -66,8 +69,22 @@ beforeEach(() => {
   viewer.dioramas.length = 0
   viewer.fail = false
   observers.length = 0
+  densities = []
   bounds = { left: 100, top: 50, width: 400, height: 200 }
   vi.stubGlobal('devicePixelRatio', 2)
+  vi.stubGlobal('matchMedia', (media: string): MediaQueryList => {
+    const events = new EventTarget()
+    const query: MediaQueryList = {
+      media, matches: true, onchange: null,
+      // oxlint-disable-next-line typescript/no-deprecated -- The platform interface requires both legacy members.
+      addListener: vi.fn(), removeListener: vi.fn(),
+      addEventListener: events.addEventListener.bind(events),
+      removeEventListener: events.removeEventListener.bind(events),
+      dispatchEvent: events.dispatchEvent.bind(events),
+    }
+    densities.push(query)
+    return query
+  })
   vi.stubGlobal('ResizeObserver', class {
     readonly observed: Element[] = []
     disconnected = false
@@ -120,6 +137,27 @@ describe('WelcomeArt', () => {
     bounds = { left: 100, top: 50, width: 640, height: 768 }
     act(() => { observers[0]?.callback() })
     expect(diorama.calls.at(-1)).toEqual(['resize', 640, 768, 2])
+  })
+
+  it('fits the diorama again when the screen\'s pixel density changes, as on a move to another screen', async () => {
+    const view = render(<WelcomeArt {...props()} />)
+    const diorama = await started()
+    expect(densities.map(query => query.media)).toEqual(['(resolution: 2dppx)'])
+    diorama.calls.length = 0
+    vi.stubGlobal('devicePixelRatio', 1)
+    act(() => { densities[0]?.dispatchEvent(new Event('change')) })
+    expect(diorama.calls).toEqual([['resize', 400, 200, 1]])
+    vi.stubGlobal('devicePixelRatio', 1.5)
+    act(() => { densities[1]?.dispatchEvent(new Event('change')) })
+    expect(diorama.calls).toEqual([['resize', 400, 200, 1], ['resize', 400, 200, 1.5]])
+    expect(densities.map(query => query.media)).toEqual(['(resolution: 2dppx)', '(resolution: 1dppx)', '(resolution: 1.5dppx)'])
+    // Only the query of the current ratio is followed, and none once the art leaves the page.
+    act(() => { densities[0]?.dispatchEvent(new Event('change')) })
+    expect(diorama.calls).toHaveLength(2)
+    view.unmount()
+    act(() => { densities[2]?.dispatchEvent(new Event('change')) })
+    expect(diorama.calls.filter(call => call[0] === 'resize')).toHaveLength(2)
+    expect(densities).toHaveLength(3)
   })
 
   it('hands a new palette and a new reduced-motion setting to the diorama', async () => {

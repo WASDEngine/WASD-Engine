@@ -14,7 +14,7 @@
  * @module @deepseek-ai/dsh-devlog/src/devlog
  */
 import { constants } from 'node:fs'
-import { appendFile, copyFile, link, lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { appendFile, copyFile, link, lstat, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { extname, join, relative, resolve, sep } from 'node:path'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { insideFolder, isNetworkShare } from './paths.ts'
@@ -257,12 +257,14 @@ export function checkedDetails(details: string, maxChars: number): string {
 }
 
 /**
- * A `/`-separated path as a Markdown link target.
+ * A `/`-separated path as a Markdown link target, which `decodeURIComponent` turns back into the path.
  * @param path - the path.
- * @returns the target, with spaces, parentheses, and angle brackets escaped.
+ * @returns the target, with whitespace of any kind, parentheses, angle brackets, and percent signs percent-encoded as
+ * their UTF-8 bytes.
  */
 function linkTarget(path: string): string {
-  return path.replace(/[\s()<>]/gu, character => `%${(character.codePointAt(0) as number).toString(16).toUpperCase().padStart(2, '0')}`)
+  return path.replace(/[\s()<>%]/gu, character => [...new TextEncoder().encode(character)]
+    .map(byte => `%${byte.toString(16).toUpperCase().padStart(2, '0')}`).join(''))
 }
 
 /**
@@ -277,16 +279,36 @@ export function entryText(title: string, details: string, links: readonly string
   return [`### ${title}`, details, ...files].join('\n\n') + '\n'
 }
 
+/** A heading of a day, `## YYYY-MM-DD`, with or without CommonMark's closing `#`s. */
+const DATE_HEADING = /^ {0,3}##[ \t]+(\d{4}-\d{2}-\d{2})(?:[ \t]+#+)?[ \t]*$/u
+
+/** A level 1 or 2 heading. */
+const HIGHER_HEADING = /^ {0,3}#{1,2}(?:[ \t]|$)/u
+
 /**
- * The date of the devlog's last day: the text of its last level-2 heading outside fenced code.
+ * How a line of the devlog outside fenced code bears on the date of the entries after it, as both the writer and the
+ * Create devlog dialog read it: a `## YYYY-MM-DD` heading starts that day, and any other level 1 or 2 heading ends the
+ * day before it.
+ * @param line - the line.
+ * @returns undefined for a line that is no level 1 or 2 heading, which leaves the date as it is; else the date that the
+ * heading starts, undefined for a heading that ends the day.
+ */
+export function dayHeading(line: string): { readonly date: string | undefined } | undefined {
+  if (!HIGHER_HEADING.test(line)) return undefined
+  return { date: DATE_HEADING.exec(line)?.[1] }
+}
+
+/**
+ * The date of the devlog's last day: that of its last level 1 or 2 heading outside fenced code, when
+ * {@link dayHeading} reads that heading as a day's.
  * @param text - the devlog's content.
- * @returns the heading's text, or undefined when it has none.
+ * @returns the date, or undefined when the text ends under no day's heading.
  */
 export function lastDay(text: string): string | undefined {
   let day: string | undefined
   for (const line of linesOutsideFences(text)) {
-    const heading = /^ {0,3}##[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/u.exec(line)
-    if (heading !== null) day = heading[1]
+    const heading = dayHeading(line)
+    if (heading !== undefined) day = heading.date
   }
   return day
 }
@@ -436,19 +458,15 @@ async function moveExclusively(source: string, destination: string): Promise<boo
 }
 
 /**
- * Put a filed file back: a moved file returns to where it was, and a copy goes.
+ * Put a filed file back: a moved file returns to where it was unless another file has that path by then, which stays,
+ * and a copy goes.
  * @param filed - the file.
  */
 async function unfile(filed: Filed): Promise<void> {
   if (filed.action === 'copied') {
     await rm(filed.destination, { force: true })
   } else if (filed.action === 'moved') {
-    try {
-      await rename(filed.destination, filed.source.real)
-    } catch {
-      // EXDEV or a source path taken again: copy the file back, then remove the devlog's.
-      if (await copyExclusively(filed.destination, filed.source.real)) await rm(filed.destination, { force: true })
-    }
+    await moveExclusively(filed.destination, filed.source.real)
   }
 }
 

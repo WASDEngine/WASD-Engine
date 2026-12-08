@@ -14,8 +14,8 @@ import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node
 import { extname, join } from 'node:path'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import {
-  DEVLOG_FILE, DEVLOG_FOLDER, DEVLOG_GITATTRIBUTES, devlogFolder, IMAGE_EXTENSIONS, linesOutsideFences, localDate, markFolder, missing,
-  projectFolder, VIDEO_EXTENSIONS,
+  dayHeading, DEVLOG_FILE, DEVLOG_FOLDER, DEVLOG_GITATTRIBUTES, devlogFolder, IMAGE_EXTENSIONS, linesOutsideFences, localDate, markFolder,
+  missing, projectFolder, VIDEO_EXTENSIONS,
 } from './devlog.ts'
 import { insideFolder } from './paths.ts'
 import type {
@@ -38,10 +38,7 @@ export const MAX_NOTES = 2000
 /** Longest summary of an entry, in characters. */
 const MAX_SUMMARY = 160
 
-const DATE_HEADING = /^ {0,3}##[ \t]+(\d{4}-\d{2}-\d{2})[ \t]*$/u
 const TITLE_HEADING = /^ {0,3}###[ \t]+(.+?)[ \t]*$/u
-/** A level 1 or 2 heading, which ends the date before it. */
-const HIGHER_HEADING = /^ {0,3}#{1,2}(?:[ \t]|$)/u
 const MEDIA_LINK = /\]\(((?:videos|images)\/[^)\s]+)\)/gu
 /** A line that links one of the devlog's files. */
 const LINKS_MEDIA = /\]\((?:videos|images)\//u
@@ -98,14 +95,9 @@ export function parseEntries(text: string): ParsedEntry[] {
   let date: string | undefined
   let entry: { date: string; title: string; lines: string[] } | undefined
   for (const line of linesOutsideFences(text)) {
-    const day = DATE_HEADING.exec(line)?.[1]
-    if (day !== undefined) {
-      date = day
-      entry = undefined
-      continue
-    }
-    if (HIGHER_HEADING.test(line)) {
-      date = undefined
+    const heading = dayHeading(line)
+    if (heading !== undefined) {
+      date = heading.date
       entry = undefined
       continue
     }
@@ -134,15 +126,30 @@ export function parseEntries(text: string): ParsedEntry[] {
 }
 
 /**
+ * The real path of a project's devlog folder.
+ * @param project - the project folder's real path.
+ * @returns the real path, or undefined while the folder is missing.
+ */
+async function realDevlogFolder(project: string): Promise<string | undefined> {
+  try {
+    return await realpath(join(project, DEVLOG_FOLDER))
+  } catch (error) {
+    if (missing(error)) return undefined
+    throw error
+  }
+}
+
+/**
  * Whether a path in the project folder is a file inside its devlog folder, by real path.
  * @param project - the project folder's real path.
+ * @param devlog - the devlog folder's real path.
  * @param path - the path, with `/` separators.
  * @returns whether it is.
  */
-async function devlogFile(project: string, path: string): Promise<boolean> {
+async function devlogFile(project: string, devlog: string, path: string): Promise<boolean> {
   try {
     const real = await realpath(join(project, ...path.split('/')))
-    return insideFolder(join(project, DEVLOG_FOLDER), real) !== undefined && (await stat(real)).isFile()
+    return insideFolder(devlog, real) !== undefined && (await stat(real)).isFile()
   } catch (error) {
     if (missing(error)) return false
     throw error
@@ -247,6 +254,7 @@ function entryKey(entry: Pick<DevlogEpisodeEntry, 'date' | 'title' | 'occurrence
 export async function projectView(project: string): Promise<DevlogProjectView> {
   const real = await projectFolder(project)
   const text = await textOf(join(real, DEVLOG_FOLDER, DEVLOG_FILE))
+  const devlog = await realDevlogFolder(real)
   const episodes = await readEpisodes(real)
   const covered = new Map<string, string>()
   for (const episode of episodes) {
@@ -257,7 +265,10 @@ export async function projectView(project: string): Promise<DevlogProjectView> {
     const episode = covered.get(entryKey(entry))
     return {
       ...entry,
-      media: await Promise.all(entry.media.map(async file => ({ ...file, exists: await devlogFile(real, file.path) }))),
+      media: await Promise.all(entry.media.map(async file => ({
+        ...file,
+        exists: devlog !== undefined && await devlogFile(real, devlog, file.path),
+      }))),
       ...episode === undefined ? {} : { episode },
     }
   }))

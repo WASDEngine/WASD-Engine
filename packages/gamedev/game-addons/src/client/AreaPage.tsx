@@ -348,11 +348,13 @@ function SoundPanel({ sound, shown, panelId, tabId, t }: {
     play(side, Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * clipLength(clip))
   }
   // A clip paused from elsewhere, such as the system's media keys, leaves its button reading Play and keeps its moment.
+  // The pause of a version that the other took over from arrives after the switch, when the other may still wait for its
+  // copy, and changes nothing.
   const paused = (side: AreaSide): void => {
-    if (playingSide() !== null) return
+    if (side !== active.current || playingSide() !== null) return
     setPlaying(null)
     const clip = clipOf(side)
-    if (clip !== null && !clip.ended && active.current === side) moment.current = clip.currentTime
+    if (clip !== null && !clip.ended) moment.current = clip.currentTime
   }
   // Leaving the tab sends the sound back to its start; unmounting stops it and lets its copies go.
   useEffect(() => { if (!shown) reset() }, [shown])

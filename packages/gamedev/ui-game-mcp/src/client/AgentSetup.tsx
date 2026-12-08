@@ -19,7 +19,7 @@ import grok from './assets/ai-grok.svg'
 import kimi from './assets/ai-kimi.svg'
 import minimax from './assets/ai-minimax.svg'
 import type { NS } from './locales.ts'
-import type { ServerSnapshot } from './source.ts'
+import { agentName, type ServerSnapshot } from './source.ts'
 import css from './AgentSetup.module.css'
 
 /** How long the copy button says Copied, in milliseconds. */
@@ -118,7 +118,9 @@ export function Status({ snapshot, t }: { readonly snapshot: ServerSnapshot; rea
   if (view.state === 'failed') return <p className={css.status} data-failed="" role="status">{t('status.failed', { message: view.message ?? '' })}</p>
   const client = view.clients[0]
   if (client !== undefined) {
-    return <p className={css.status} data-connected="" role="status"><IconCheckOutlineRegular size={14} />{t('status.connected', { name: client.title })}</p>
+    const name = agentName(client)
+    const line = name === null ? t('status.connectedAgent') : t('status.connected', { name })
+    return <p className={css.status} data-connected="" role="status"><IconCheckOutlineRegular size={14} />{line}</p>
   }
   return <p className={css.status} role="status"><IconLoadingOutlineRegular className={css.spinner} size={14} />{t('status.waiting')}</p>
 }

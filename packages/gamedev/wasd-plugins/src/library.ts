@@ -278,6 +278,21 @@ function noted(game: InstalledGame, entry: LibraryJson, checkedAt: string): Inst
   }
 }
 
+/** What names a Play of a game from its page: the game's address and the version it asked for, as its link does. */
+function playKey(slug: string, version: number | undefined): string {
+  return version === undefined ? slug : `${slug}?v=${String(version)}`
+}
+
+/** A Play of a game from its page that is under way, which later Plays of the same game and version join. */
+interface PendingPlay {
+  /** Settles once the game started, or with why it did not. */
+  readonly done: Promise<WasdLibraryOutcome>
+  /** Aborts the Play once no caller waits for it. */
+  readonly stop: AbortController
+  /** How many callers wait for the Play. */
+  waiting: number
+}
+
 /** The library of one Desktop app. */
 export class GameLibrary {
   private readonly games = new Map<string, InstalledGame>()
@@ -288,6 +303,8 @@ export class GameLibrary {
   private readonly tasks = new Map<string, WasdLibraryTask>()
   /** The install of each game address under way, with the version it asked for; undefined asked for the latest. */
   private readonly running = new Map<string, { readonly version: number | undefined; readonly done: Promise<InstalledGame> }>()
+  /** The Play of each game address and version under way, by {@link playKey}. */
+  private readonly playing = new Map<string, PendingPlay>()
   /** The Uninstall of each game id under way. */
   private readonly removing = new Map<string, Promise<WasdLibraryOutcome>>()
   private readonly followers = new Set<() => void>()
@@ -343,15 +360,52 @@ export class GameLibrary {
   /**
    * Play a game from its page: install the build the site offers this computer, which downloads nothing when that
    * build is installed already, then start the game as {@link launch} does. When the install fails and the game is
-   * installed, the installed copy starts instead, as Play on it would, and the failed task leaves the view.
+   * installed, the installed copy starts instead, as Play on it would, and the failed task leaves the view. A Play of
+   * the same game and version that is under way is joined, so the game starts once and counts one play for both.
    * @param slug - the game's address on the site.
    * @param version - an earlier version of a single-player game; undefined plays the latest.
-   * @param signal - stops waiting; an install the call began goes on, and once it aborts the call begins none.
+   * @param signal - stops waiting; an install the call began goes on, and once it aborts and no other call waits for
+   * the Play, the Play begins nothing more.
    * @returns once the game started, or why it did not, with the refusal when the library refused to start it.
    */
   async play(slug: string, version: number | undefined, signal: AbortSignal): Promise<WasdLibraryOutcome> {
     const refused = this.refusedInstall(slug, version)
     if (refused !== undefined) return refused
+    signal.throwIfAborted()
+    const key = playKey(slug, version)
+    const pending = this.playing.get(key) ?? this.beginPlay(key, slug, version)
+    pending.waiting++
+    try {
+      return await withSignal(() => pending.done, signal)
+    } finally {
+      pending.waiting--
+      // A Play that no caller waits for any more stops, and the next Play of the game begins anew.
+      if (pending.waiting === 0 && signal.aborted) {
+        if (this.playing.get(key) === pending) this.playing.delete(key)
+        pending.stop.abort(signal.reason)
+      }
+    }
+  }
+
+  /** Begin a Play that later Plays of the same game and version join until it settles. */
+  private beginPlay(key: string, slug: string, version: number | undefined): PendingPlay {
+    const stop = new AbortController()
+    const pending: PendingPlay = {
+      done: this.playOnce(slug, version, stop.signal).finally(() => {
+        if (this.playing.get(key) === pending) this.playing.delete(key)
+      }),
+      stop,
+      waiting: 0,
+    }
+    this.playing.set(key, pending)
+    return pending
+  }
+
+  /**
+   * One Play: install the build the site offers this computer, then start the game.
+   * @param signal - aborts once no caller waits for the Play: an install it began goes on, and it begins nothing more.
+   */
+  private async playOnce(slug: string, version: number | undefined, signal: AbortSignal): Promise<WasdLibraryOutcome> {
     await this.load()
     const origin = await this.dependencies.siteOrigin()
     let game: InstalledGame

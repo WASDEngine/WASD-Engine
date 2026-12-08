@@ -46,11 +46,14 @@ var _backend: RefCounted
 var _backend_kind := ""
 ## The player turned voice on: their game plays what it receives and, with a microphone, talks.
 var enabled := false
-## "lobby", "party", or "proximity". On players' games, peer 1's settings replace these.
+## "lobby", "party", or "proximity". On players' games, peer 1's settings replace these until the session ends.
 var mode := "lobby"
 var range_override := 0.0
 var party_radio := false
 var max_speakers := 4
+## This game's own settings, from configure() and the setters, which session_ended() brings back: what this game
+## forwards with when it is peer 1 next.
+var _own := {}
 ## An input action held to talk; "" sends whenever the microphone hears speech (open mic).
 var push_to_talk := "voice_talk"
 var volume := 1.0
@@ -80,6 +83,7 @@ var _test_gain := {}
 
 func _init(host: Node) -> void:
 	_host = host
+	_own = _settings()
 
 
 ## Applies the [wasd] settings that name voice.
@@ -89,6 +93,7 @@ func configure(config: RefCounted) -> void:
 	party_radio = bool(config.voice_party_radio)
 	max_speakers = clampi(int(config.voice_max_speakers), 1, 16)
 	push_to_talk = str(config.voice_push_to_talk)
+	_own = _settings()
 
 
 ## In a test run that talks (WASD_TEST_VOICE), each player talks in turn with made-up packets.
@@ -180,17 +185,20 @@ func set_mode(value: String) -> bool:
 	if not MODES.has(value):
 		return false
 	mode = value
+	_own["mode"] = value
 	_broadcast_settings()
 	return true
 
 
 func set_range(value: float) -> void:
 	range_override = maxf(value, 0.0)
+	_own["range"] = range_override
 	_broadcast_settings()
 
 
 func set_party_radio(value: bool) -> void:
 	party_radio = value
+	_own["party_radio"] = value
 	_broadcast_settings()
 
 
@@ -280,6 +288,8 @@ func session_ended() -> void:
 	if _sending:
 		_sending = false
 		activity.emit(_host.multiplayer.get_unique_id(), false)
+	# Peer 1's settings last as long as its session.
+	_apply_settings(_own)
 
 
 ## Tells peer 1 whether this player listens and whom they muted.
@@ -307,8 +317,12 @@ func on_prefs(sender: int, prefs: Dictionary) -> void:
 
 ## A player's game takes peer 1's settings.
 func on_settings(settings: Dictionary) -> void:
-	if _is_forwarder():
-		return
+	if not _is_forwarder():
+		_apply_settings(settings)
+
+
+## Takes the voice settings that [param settings] holds, as _settings() gives them.
+func _apply_settings(settings: Dictionary) -> void:
 	if MODES.has(str(settings.get("mode", ""))):
 		mode = str(settings.get("mode"))
 	range_override = maxf(float(settings.get("range", 0.0)), 0.0)
@@ -316,10 +330,14 @@ func on_settings(settings: Dictionary) -> void:
 	max_speakers = clampi(int(settings.get("max_speakers", max_speakers)), 1, 16)
 
 
+## The settings peer 1 tells its players.
+func _settings() -> Dictionary:
+	return {"mode": mode, "range": range_override, "party_radio": party_radio, "max_speakers": max_speakers}
+
+
 func _broadcast_settings() -> void:
 	if _is_forwarder() and _in_session():
-		_host._voice_send_settings({"mode": mode, "range": range_override, "party_radio": party_radio,
-				"max_speakers": max_speakers})
+		_host._voice_send_settings(_settings())
 
 
 # Packets -------------------------------------------------------------------------------------------------------------
