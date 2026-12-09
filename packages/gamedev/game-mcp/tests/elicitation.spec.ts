@@ -1,7 +1,8 @@
 /**
  * A call that names a confirmation page reaches a 2026-07-28 client that declared URL-mode elicitation as an
  * input-required result; the client's retry returns the call's content and the user's answer without running the tool
- * again. Every other client gets the content alone.
+ * again, and a retry whose state does not verify gets an error result that asks for the call again. Every other client
+ * gets the content alone.
  */
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -29,6 +30,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await ctx.fiber.dispose()
+  vi.useRealTimers()
   await rm(root, { recursive: true, force: true })
 })
 
@@ -97,6 +99,25 @@ function text(result: Awaited<ReturnType<Client['callTool']>>): string {
 
 const MODERN = { versionNegotiation: { mode: { pin: '2026-07-28' } } } as const satisfies ClientOptions
 
+/** A client that shows pages and returns input-required results to the test instead of answering them. */
+const MANUAL = {
+  ...MODERN, capabilities: { elicitation: { url: {} } }, inputRequired: { autoFulfill: false },
+} as const satisfies ClientOptions
+
+const NO_LONGER_VALID = 'This confirmation is no longer valid; call the tool again.'
+
+/** Call the purchase and return the state its input-required result carries. */
+async function confirmationState(client: Client): Promise<string> {
+  const first: object = await client.callTool({ name: 'shop_buy', arguments: { size: 'small' } }, { allowInputRequired: true })
+  expect(first).toMatchObject({
+    resultType: 'input_required',
+    inputRequests: { confirm: { method: 'elicitation/create', params: { mode: 'url', url: PAGE } } },
+  })
+  const state = 'requestState' in first && typeof first.requestState === 'string' ? first.requestState : ''
+  expect(state).not.toBe('')
+  return state
+}
+
 describe('confirmation pages', () => {
   it('reach a client that declared URL elicitation as the page, then the content and the user\'s answer', async () => {
     const client = await connect({ ...MODERN, capabilities: { elicitation: { url: {} } } })
@@ -119,20 +140,43 @@ describe('confirmation pages', () => {
   }, TIMEOUT)
 
   it('refuse a retry whose state was changed, and answer one without state', async () => {
-    const client = await connect({ ...MODERN, capabilities: { elicitation: { url: {} } }, inputRequired: { autoFulfill: false } })
-    const first: object = await client.callTool({ name: 'shop_buy', arguments: { size: 'small' } }, { allowInputRequired: true })
-    expect(first).toMatchObject({ resultType: 'input_required', inputRequests: { confirm: { method: 'elicitation/create', params: { mode: 'url', url: PAGE } } } })
-    const state = 'requestState' in first && typeof first.requestState === 'string' ? first.requestState : ''
-    expect(state).not.toBe('')
+    const client = await connect(MANUAL)
+    const state = await confirmationState(client)
     const forged = { name: 'shop_buy', arguments: { size: 'small' }, inputResponses: { confirm: { action: 'accept' } }, requestState: `${state.slice(0, -4)}AAAA` }
-    await expect(client.callTool(forged)).rejects.toThrow()
+    const changed = await client.callTool(forged)
+    expect(changed.isError).toBe(true)
+    expect(text(changed)).toBe(NO_LONGER_VALID)
     const stateless = { name: 'shop_buy', arguments: { size: 'small' }, inputResponses: { confirm: { action: 'accept' } } }
     const refused = await client.callTool(stateless)
     expect(refused.isError).toBe(true)
-    expect(text(refused)).toBe('This confirmation is no longer valid; call the tool again.')
+    expect(text(refused)).toBe(NO_LONGER_VALID)
     const retry = { name: 'shop_buy', arguments: { size: 'small' }, inputResponses: { confirm: { action: 'cancel' } }, requestState: state }
     expect(text(await client.callTool(retry))).toContain('The user dismissed the confirmation page, so nothing was charged or changed.')
     expect(runs).toBe(1)
+  }, TIMEOUT)
+
+  it('refuse a retry that comes after WASD Engine restarted, or after 30 minutes, with a result that asks for the call again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const before = await confirmationState(await connect(MANUAL))
+    await ctx.fiber.dispose()
+    ctx = new Context()
+    await ctx.plugin(TypertRegistry)
+    const client = await connect(MANUAL)
+    const answer = { name: 'shop_buy', arguments: { size: 'small' }, inputResponses: { confirm: { action: 'accept' } } }
+    const afterRestart = { ...answer, requestState: before }
+    const restarted = await client.callTool(afterRestart)
+    expect(restarted.isError).toBe(true)
+    expect(text(restarted)).toBe(NO_LONGER_VALID)
+    const state = await confirmationState(client)
+    vi.setSystemTime(Date.now() + 1_801_000)
+    const afterExpiry = { ...answer, requestState: state }
+    const late = await client.callTool(afterExpiry)
+    expect(late.isError).toBe(true)
+    expect(text(late)).toBe(NO_LONGER_VALID)
+    // A call that carries a refused state without an answer runs as a new call.
+    const unanswered = { name: 'shop_buy', arguments: { size: 'none' }, requestState: state }
+    expect(text(await client.callTool(unanswered))).toBe('Declined.')
+    expect(runs).toBe(3)
   }, TIMEOUT)
 
   it('leave the page in the content for a client without URL elicitation and for a 2025 client', async () => {

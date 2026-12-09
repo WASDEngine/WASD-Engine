@@ -254,13 +254,15 @@ export class FreePlan {
 
   /**
    * Record that the user stays on Free until the usage refreshes, as the last reading says, or for a day without one;
-   * from then on connected agents are offered no provider that spends the usage. It never fails: a file that cannot be
+   * from then on connected agents are offered no provider that spends the usage. Without a reading, as when the user's
+   * answer reaches WASD Engine after a restart, it reads the account first. It never fails: a file that cannot be
    * written keeps the choice for this run of WASD Engine.
    * @returns once the choice is recorded.
    */
   async stayOnFree(): Promise<void> {
     await this.load()
-    const until = this.reading?.refreshesAt ?? this.now() + CHOICE_FALLBACK_MS
+    const reading = this.reading ?? await this.read()
+    const until = reading?.refreshesAt ?? this.now() + CHOICE_FALLBACK_MS
     this.until = until
     try {
       await writeFileAtomic(this.file, `${JSON.stringify({ version: 1, until: new Date(until).toISOString() })}\n`, { mode: 0o600, dirMode: 0o700 })

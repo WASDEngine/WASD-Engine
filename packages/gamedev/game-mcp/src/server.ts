@@ -15,15 +15,17 @@
  * client that declared URL-mode elicitation (`elicitation.url`) on the 2026-07-28 revision as an input-required
  * result with that page; the client shows it to the user and retries the call, which then returns the call's content
  * and how the user answered without running the tool again. The content travels in `requestState`, sealed with a
- * per-process HMAC key and bound to the method and the calling agent. Other clients, and every client of the
- * stateless 2025 revisions, get the content alone, which names the page.
+ * per-process HMAC key, bound to the method and the calling agent, and valid for 30 minutes; a retry whose state does
+ * not verify, as after a restart, gets an error result that asks the agent to call the tool again. Other clients, and
+ * every client of the stateless 2025 revisions, get the content alone, which names the page.
  *
  * A failed call of a tool that spends the account's AI usage, once the service finds a Free account whose usage is used
- * up (`free-plan.ts`), reaches such a client the same way, as the page that upgrades the account to Pro: declining it
- * keeps the user on Free, and the retry tells the agent only that the tool is not available now. Other clients get a
- * text the agent passes on to the user with the page, and the user stays on Free unless they upgrade. MCP sends the
- * server instructions once per connection, so the first tool result an agent gets after the providers that spend the
- * usage turned off, or on again, ends with a note that names them.
+ * up (`free-plan.ts`), reaches such a client the same way, as the page that upgrades the account to Pro, but without
+ * state, so the user's answer holds however late it comes: declining the page keeps the user on Free, and the retry
+ * tells the agent only that the tool is not available now. Other clients get a text the agent passes on to the user
+ * with the page, and the user stays on Free unless they upgrade. MCP sends the server instructions once per
+ * connection, so the first tool result an agent gets after the providers that spend the usage turned off, or on again,
+ * ends with a note that names them.
  * @module @deepseek-ai/dsh-game-mcp/src/server
  */
 import { randomBytes } from 'node:crypto'
@@ -58,13 +60,18 @@ interface ConfirmationState {
   readonly content: GameMcpContent[]
 }
 
-/** What a call that waits for the user's answer to the page that upgrades the account carries to its retry. */
-interface UsageState {
-  readonly usage: true
+/**
+ * What a retry reads in place of a state that did not verify: one that expired, was sealed before WASD Engine
+ * restarted, names another agent, or was changed.
+ */
+interface RefusedState {
+  readonly refused: true
 }
 
-/** What a call that waits for the user carries to its retry. */
-type CallState = ConfirmationState | UsageState
+/** The state a retry reads. */
+type RetryState = ConfirmationState | RefusedState
+
+const REFUSED: RefusedState = { refused: true }
 
 /** What the protocol face needs from the service. */
 export interface GameMcpServing {
@@ -259,19 +266,29 @@ async function callTool(serving: GameMcpServing, name: string, args: JsonObject,
  * @returns the web-standard handler.
  */
 export function createGameMcpHandler(serving: GameMcpServing, report: (error: Error) => void): McpHttpHandler {
-  // One key per server process: the retry of a call that waited for the user reaches this process.
-  const confirmations = createRequestStateCodec<CallState>({
+  // One key per server process: a retry that reaches another process, as after a restart, is refused.
+  const confirmations = createRequestStateCodec<ConfirmationState>({
     key: randomBytes(32),
     ttlSeconds: CONFIRMATION_SECONDS,
     bind: context => `${context.mcpReq.method}\0${context.http?.authInfo?.clientId ?? ''}`,
   })
+  // A state that fails verification reaches the handler as refused, which answers it with an error result the agent can
+  // act on; thrown, it would become the SDK's protocol error `Invalid or expired requestState`.
+  async function verify(state: string, context: ServerContext): Promise<RetryState> {
+    try {
+      return await confirmations.verify(state, context)
+    } catch (error) {
+      report(new Error(`requestState verification rejected ${context.mcpReq.method}: ${error instanceof Error ? error.message : String(error)}`))
+      return REFUSED
+    }
+  }
   return createMcpHandler(() => {
     const catalog = serving.catalog
     // oxlint-disable-next-line typescript/no-deprecated -- unlike McpServer, the low-level Server lists JSON Schemas unchanged.
     const server = new Server({ name: SERVER_NAME, title: 'WASD Engine', version: SERVER_VERSION }, {
       capabilities: { tools: { listChanged: true } },
       instructions: catalog.instructions(),
-      requestState: { verify: (...args: Parameters<typeof confirmations.verify>) => confirmations.verify(...args) },
+      requestState: { verify },
     })
     // Every listed schema is an object schema: the catalog's own, `defineTool`'s, or one an MCP server listed.
     server.setRequestHandler('tools/list', () => ({ tools: catalog.listing().map(tool => ({ ...tool, inputSchema: tool.inputSchema as Tool['inputSchema'] })) }))
@@ -290,18 +307,13 @@ export function createGameMcpHandler(serving: GameMcpServing, report: (error: Er
       const responses = context.mcpReq.inputResponses
       if (responses !== undefined && CONFIRM_INPUT in responses) {
         // The retry after the user answered the confirmation page: the call already ran.
-        const state = context.mcpReq.requestState<CallState>()
-        if (state === undefined || typeof state !== 'object' || !('content' in state)) {
-          return noted(errorResult('This confirmation is no longer valid; call the tool again.'))
-        }
+        const state = context.mcpReq.requestState<RetryState>()
+        if (state === undefined || 'refused' in state) return noted(errorResult('This confirmation is no longer valid; call the tool again.'))
         return noted({ content: [...state.content, { type: 'text', text: confirmationNote(responses[CONFIRM_INPUT]) }] })
       }
       if (responses !== undefined && USAGE_INPUT in responses) {
-        // The retry after the user answered the page that upgrades the account: the call already failed.
-        const state = context.mcpReq.requestState<CallState>()
-        if (state === undefined || typeof state !== 'object' || !('usage' in state)) {
-          return noted(errorResult('This question is no longer valid; call the tool again.'))
-        }
+        // The retry after the user answered the page that upgrades the account: the call already failed, and the
+        // answer needs no state, so it holds however late it comes.
         return noted(errorResult(await usageAnswer(serving, responses[USAGE_INPUT])))
       }
       // The SDK parsed the arguments from the request's JSON body.
@@ -312,10 +324,7 @@ export function createGameMcpHandler(serving: GameMcpServing, report: (error: Er
       if (result.usageOffer !== undefined) {
         const offer = result.usageOffer
         if (declaresUrlElicitation(context)) {
-          return inputRequired({
-            inputRequests: { [USAGE_INPUT]: inputRequired.elicitUrl({ message: offer.message, url: offer.url }) },
-            requestState: await confirmations.mint({ usage: true }, context),
-          })
+          return inputRequired({ inputRequests: { [USAGE_INPUT]: inputRequired.elicitUrl({ message: offer.message, url: offer.url }) } })
         }
         // Without a client that shows the page, the agent passes the offer on, and the user stays on Free unless they
         // upgrade.

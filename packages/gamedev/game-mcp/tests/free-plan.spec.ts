@@ -252,6 +252,31 @@ describe('a Free account whose usage is used up', () => {
     await expect(stat(join(root, 'data', FREE_PLAN_FILE))).rejects.toMatchObject({ code: 'ENOENT' })
   }, TIMEOUT)
 
+  it('holds the user\'s answer however late it comes, for calls made at once and after WASD Engine restarted', async () => {
+    // The user answers the pages of two calls an hour later.
+    const client = await connect(PAGES)
+    client.setRequestHandler('elicitation/create', () => {
+      vi.setSystemTime(new Date('2026-11-20T01:00:00Z'))
+      return Promise.resolve({ action: 'cancel' as const })
+    })
+    const calls = await Promise.all(['a door', 'a window'].map(what => client.callTool({ name: 'voices_make', arguments: { what } })))
+    expect(calls.map(text)).toEqual([DISMISSED, DISMISSED])
+    // The question carries no state, so the answer still holds when it reaches WASD Engine after a restart.
+    const manual = await connect({ ...PAGES, inputRequired: { autoFulfill: false } })
+    const question: object = await manual.callTool({ name: 'voices_make', arguments: { what: 'a door' } }, { allowInputRequired: true })
+    expect(question).toMatchObject({ resultType: 'input_required', inputRequests: { usage: { method: 'elicitation/create', params: { mode: 'url', url: UPGRADE } } } })
+    expect(question).not.toHaveProperty('requestState')
+    await ctx.fiber.dispose()
+    ctx = await composition()
+    const again = await connect(MODERN)
+    const decline = { name: 'voices_make', arguments: { what: 'a door' }, inputResponses: { usage: { action: 'decline' } } }
+    const answered = await again.callTool(decline)
+    expect(answered.isError).toBe(true)
+    expect(text(answered)).toBe(`${STAYING}\n${OFF}`)
+    expect(await names(again)).not.toContain('voices_make')
+    expect(JSON.parse(await readFile(join(root, 'data', FREE_PLAN_FILE), 'utf8'))).toEqual({ version: 1, until: '2026-12-01T00:00:00.000Z' })
+  }, TIMEOUT)
+
   it('gets the offer through the agent from a client that shows no pages, and stays on Free unless the user upgrades', async () => {
     const client = await connect()
     const result = await client.callTool({ name: 'voices_make', arguments: { what: 'a door' } })
