@@ -51,9 +51,12 @@ export interface Config {
   apiOrigin: string
   /** Time limit of one `elevenlabs_voices` call. */
   searchTimeoutMs: number
-  /** Time limit of one `elevenlabs_speech` or `elevenlabs_clone_voice` call, and of each sound of an `elevenlabs_sound_effect` call. */
+  /**
+   * Time limit of the audio of one `elevenlabs_speech` call, which has 30 s more to save it, of one
+   * `elevenlabs_clone_voice` call, and of each sound of an `elevenlabs_sound_effect` call.
+   */
   generationTimeoutMs: number
-  /** Time limit of one `elevenlabs_music` call. */
+  /** Time limit of the music of one `elevenlabs_music` call, which has 30 s more to save it. */
   musicTimeoutMs: number
   /**
    * Time limit of one `elevenlabs_sound_effect` call. No sound starts later than this less `generationTimeoutMs` and
@@ -79,8 +82,8 @@ export interface Config {
 export const Config: z<Partial<Config>, Config> = z.object({
   apiOrigin: z.string().pattern(/^https?:\/\/\S+$/u).default('https://api.wasdengine.com'),
   searchTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(30_000),
-  generationTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(210_000),
-  musicTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(660_000),
+  generationTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS - FINISH_MARGIN_MS).default(210_000),
+  musicTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS - FINISH_MARGIN_MS).default(660_000),
   batchTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(600_000),
   maxItems: z.natural().min(1).default(64),
   maxConcurrent: z.natural().min(1).default(2),

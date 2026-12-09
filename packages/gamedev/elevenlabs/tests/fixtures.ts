@@ -1,9 +1,9 @@
 /**
  * A fake WASD Engine API on loopback HTTP for the ElevenLabs specs: the audio routes and the clone routes, answering
- * with canned voices, audio, and clones, or with an error status a spec sets. A sound effect is a real WAV take, or
- * whatever a spec's `sound` returns; its answer may wait for the spec's `hold`, may break off after its first bytes, and
- * may never come, its connection closed, while the fake counts the sound requests in flight, until each is answered or
- * its client goes away. It
+ * with canned voices, audio, and clones, or with an error status a spec sets. Each audio answer may wait for the spec's
+ * `hold` while the fake counts the audio requests in flight, until each is answered or its client goes away. A sound
+ * effect is a real WAV take, or whatever a spec's `sound` returns, and its answer may break off after its first bytes
+ * or never come, its connection closed. It
  * records each request with its method, token, and body: the JSON object, or a clone's form fields with each file's
  * name, type, and size.
  */
@@ -44,7 +44,7 @@ export interface FakeAudioApi {
   fail: ((body: Record<string, unknown>) => FakeFailure | undefined) | undefined
   /** The file of a .wav sound effect, by its body. Default: {@link SOUND}. */
   sound: (body: Record<string, unknown>) => Buffer
-  /** Waited for before a sound effect request is answered. */
+  /** Waited for before an audio request is answered, by its body. */
   hold: ((body: Record<string, unknown>) => Promise<void>) | undefined
   /**
    * Whether a sound effect's answer breaks off after its status, its headers, and half of its file, as a dropped
@@ -53,9 +53,9 @@ export interface FakeAudioApi {
   breakOff: ((body: Record<string, unknown>) => boolean) | undefined
   /** Whether a sound effect request's connection closes once the request arrived, without an answer, by its body. */
   drop: ((body: Record<string, unknown>) => boolean) | undefined
-  /** Sound effect requests being answered now; a request whose client went away no longer counts. */
+  /** Audio requests being answered now; a request whose client went away no longer counts. */
   inFlight: number
-  /** Most sound effect requests answered at once. */
+  /** Most audio requests answered at once. */
   mostInFlight: number
   /** Stop listening. */
   close(): Promise<void>
@@ -252,7 +252,7 @@ export async function startFakeAudioApi(): Promise<FakeAudioApi> {
         body: await readBody(request),
       }
       fake.requests.push(recorded)
-      if (recorded.path !== SOUND_PATH) {
+      if (!Object.hasOwn(DURATIONS, recorded.path)) {
         answer(fake, recorded, response)
         return
       }

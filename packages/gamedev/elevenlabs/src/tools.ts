@@ -12,9 +12,9 @@ import { readFile } from 'node:fs/promises'
 import { basename, extname, resolve } from 'node:path'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { defineTool, type InferValue, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { AudioRequestError, type AudioApi, type CloneSample, type VoiceQuery } from './api.ts'
+import { AudioRequestError, generateWithin, type AudioApi, type CloneSample, type VoiceQuery } from './api.ts'
 import { CONSENT_STATEMENT_VERSION } from './consent.ts'
-import { soundEffectDefinition } from './sound-effect.ts'
+import { FINISH_MARGIN_MS, soundEffectDefinition } from './sound-effect.ts'
 import type { ElevenLabsAudioFormat, ElevenLabsAudioKind } from './types.ts'
 import { kilobytes, namedFileSize, replaceableFile, textBlocks, writeWhole, type SetLimiter } from '@deepseek-ai/dsh-game-mcp/kit'
 
@@ -111,9 +111,13 @@ export interface ElevenLabsToolHost {
   readonly api: AudioApi
   /** Time limit of one voice search in milliseconds. */
   readonly searchTimeoutMs: number
-  /** Time limit of one speech or clone call, and of each sound of a sound effect call, in milliseconds. */
+  /**
+   * Time limit in milliseconds of the audio of one speech call, of one clone call, and of each sound of a sound effect
+   * call. A speech call ends `FINISH_MARGIN_MS` later, so its audio's own limit comes first and says that the audio may
+   * have been charged.
+   */
   readonly generationTimeoutMs: number
-  /** Time limit of one music call in milliseconds. */
+  /** Time limit in milliseconds of the music of one music call, which ends `FINISH_MARGIN_MS` later. */
   readonly musicTimeoutMs: number
   /**
    * Time limit of one sound effect call in milliseconds. No sound of the call starts later than this less
@@ -263,13 +267,15 @@ function formatOf(path: string, allowed: readonly ElevenLabsAudioFormat[]): Elev
 }
 
 /**
- * Make one audio file and save it: the target is checked before the paid request, so a refused path costs nothing.
+ * Make one audio file within `limitMs` and save it: the target is checked before the paid request, so a refused path
+ * costs nothing.
  * @returns the fields every generated file reports.
  */
 async function generateFile(
   host: ElevenLabsToolHost,
   making: Set<string>,
   kind: ElevenLabsAudioKind,
+  limitMs: number,
   file: string,
   format: ElevenLabsAudioFormat,
   replace: boolean,
@@ -283,7 +289,7 @@ async function generateFile(
   making.add(key)
   try {
     const replaced = await replaceableFile(path, file, replace)
-    const audio = await host.api.generate(kind, { ...body, format }, exec.signal)
+    const audio = await generateWithin(host.api, kind, { ...body, format }, exec.signal, limitMs)
     await writeWhole(path, audio.data)
     return { path, file, format, durationMs: audio.durationMs, bytes: audio.data.byteLength, replaced }
   } finally {
@@ -438,7 +444,7 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
       schema: SPEECH_SCHEMA,
       render: (_args, value) => textBlocks(`Saved ${seconds(value.durationMs)} of speech in voice ${value.voiceId} (${MODEL_NAME.speech}, ${value.characters} characters) to ${saved(value)}.`),
     },
-    timeoutMs: host.generationTimeoutMs,
+    timeoutMs: host.generationTimeoutMs + FINISH_MARGIN_MS,
     async execute(args, exec) {
       const text = checkedText(args.text, 'text', MAX_SPEECH_CHARACTERS)
       const voiceId = args.voice_id.trim()
@@ -456,7 +462,7 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
         ...optional('previous_text', args.previous_text?.slice(0, 1000)),
         ...optional('next_text', args.next_text?.slice(0, 1000)),
       }
-      const value = await generateFile(host, making, 'speech', args.path, formatOf(args.path, ['mp3', 'wav']), args.replace === true, body, exec)
+      const value = await generateFile(host, making, 'speech', host.generationTimeoutMs, args.path, formatOf(args.path, ['mp3', 'wav']), args.replace === true, body, exec)
       return { ...value, voiceId, characters: text.length }
     },
   }), soundEffectDefinition(host, surface, making), defineTool({
@@ -473,12 +479,12 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
       schema: MUSIC_SCHEMA,
       render: (_args, value) => textBlocks(`Saved ${seconds(value.durationMs)} of music (${MODEL_NAME.music}${value.instrumental ? ', instrumental' : ''}) to ${saved(value)}. To repeat it in Godot, set loop=true under [params] in its .import file once Godot has imported it.`),
     },
-    timeoutMs: host.musicTimeoutMs,
+    timeoutMs: host.musicTimeoutMs + FINISH_MARGIN_MS,
     async execute(args, exec) {
       const prompt = checkedText(args.prompt, 'prompt', MAX_PROMPT_CHARACTERS)
       const instrumental = args.instrumental === true
       const body = { prompt, instrumental, ...optional('duration_seconds', inRange(args.duration_seconds, 'duration_seconds', 3, 300)) }
-      const value = await generateFile(host, making, 'music', args.path, formatOf(args.path, ['mp3']), args.replace === true, body, exec)
+      const value = await generateFile(host, making, 'music', host.musicTimeoutMs, args.path, formatOf(args.path, ['mp3']), args.replace === true, body, exec)
       return { ...value, instrumental }
     },
   }), defineTool({

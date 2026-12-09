@@ -9,6 +9,7 @@
  */
 import type { Dispatcher } from 'undici'
 import { z } from 'zod'
+import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { fetchFailureText, gatewayStatusFailure, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure } from '@deepseek-ai/dsh-game-mcp/kit'
 import type {
   ElevenLabsAudio, ElevenLabsAudioKind, ElevenLabsClone, ElevenLabsCloneChange, ElevenLabsVoicePage, ElevenLabsVoiceSource,
@@ -403,5 +404,33 @@ export class AudioApi {
     const response = await this.send('DELETE', `/v1/audio/voices/${encodeURIComponent(voiceId)}`, undefined, signal, 'application/json', 'delete this voice')
     const deleted = await this.json(response, DeletedJson, signal, 'the deletion')
     return { voiceId: deleted.deleted, name: deleted.name, clonesUsed: deleted.clones_used, clonesAllowed: deleted.clones_allowed }
+  }
+}
+
+/** The code of a sound's own time limit. */
+const GENERATION_TIMEOUT = 'ELEVENLABS_GENERATION_TIMEOUT'
+
+/**
+ * Make one sound within its own time limit.
+ * @param api - the WASD Engine audio API.
+ * @param kind - what the sound is.
+ * @param body - the request's fields.
+ * @param signal - the call's cancellation.
+ * @param limitMs - the sound's own time limit in milliseconds.
+ * @returns the sound.
+ * @throws {AudioRequestError} with kind `timeout` when `limitMs` ended the request, which the API may still have made
+ * and charged; otherwise what {@link AudioApi.generate} throws.
+ */
+export async function generateWithin(
+  api: AudioApi, kind: ElevenLabsAudioKind, body: Readonly<Record<string, unknown>>, signal: AbortSignal, limitMs: number,
+): Promise<ElevenLabsAudio> {
+  using bounded = deadline(signal, limitMs, GENERATION_TIMEOUT)
+  try {
+    return await api.generate(kind, body, bounded.signal)
+  } catch (error) {
+    if (!signal.aborted && timeoutOf(bounded.signal, GENERATION_TIMEOUT) !== undefined) {
+      throw new AudioRequestError(`ElevenLabs did not finish within ${Math.round(limitMs / 1000)} s. ${MAYBE_CHARGED}`, undefined, { kind: 'timeout' })
+    }
+    throw error
   }
 }
