@@ -18,6 +18,7 @@ import { referenceMcpProvider } from '@deepseek-ai/dsh-art-references/src/mcp.ts
 import * as Blender from '@deepseek-ai/dsh-blender'
 import { Devlog } from '@deepseek-ai/dsh-devlog/src/devlog.ts'
 import { devlogMcpProvider } from '@deepseek-ai/dsh-devlog/src/mcp.ts'
+import * as ElevenLabs from '@deepseek-ai/dsh-elevenlabs'
 import { elevenLabsMcpProvider } from '@deepseek-ai/dsh-elevenlabs/src/mcp.ts'
 import { loadCatalog, loadGuides } from '@deepseek-ai/dsh-game-addons/src/catalog.ts'
 import { gameAddonMcpProvider } from '@deepseek-ai/dsh-game-addons/src/mcp.ts'
@@ -132,6 +133,8 @@ async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>>
   const host = {} as never
   // The graphics review's host also sizes its tool's description, so it is the one the shipped configuration makes.
   const review = GraphicsReview.Config({})
+  // ElevenLabs' speech and music tools take their time limits from its host when they are defined.
+  const elevenLabs = ElevenLabs.Config({})
   const catalog = await loadCatalog(ADDONS)
   return new Map<string, GameMcpProvider>([
     ['@deepseek-ai/dsh-agent-feedback', feedbackMcpProvider(host)],
@@ -146,7 +149,9 @@ async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>>
       review: () => Promise.reject(new Error('no review in this spec')),
     })],
     ['@deepseek-ai/dsh-devlog', devlogMcpProvider(new Devlog({ maxMedia: 4, maxDetailsChars: 2000 }))],
-    ['@deepseek-ai/dsh-elevenlabs', elevenLabsMcpProvider(host)],
+    ['@deepseek-ai/dsh-elevenlabs', elevenLabsMcpProvider({
+      generationTimeoutMs: elevenLabs.generationTimeoutMs, musicTimeoutMs: elevenLabs.musicTimeoutMs,
+    } as never)],
     ['@deepseek-ai/dsh-image-generation', imageMcpProvider(host)],
     ['@deepseek-ai/dsh-polyhaven', polyHavenMcpProvider(host)],
     ['@deepseek-ai/dsh-ambientcg', ambientCgMcpProvider(host)],
