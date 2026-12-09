@@ -13,18 +13,19 @@
  * `.wasdengine/sheets` folder first gives the folder the kit's `.gdignore` and `.gitignore`, which keep its pictures
  * out of the game and out of git. Every run ends within the call's time, `toolCallTimeoutMs` less 30 s, counted from
  * the start of the call. A built model whose script lies outside the game project of its .glb gets a copy of its
- * sources in the project ({@link keepSources}). The result lists each model's measurements and shows the pictures; a
- * run's report or error that cannot be read fails only its own model. Blender's own output stays in the runs'
- * `output.log` files.
+ * sources in the project, which replaces only an earlier copy that is unchanged ({@link keepSources}); calls make
+ * their copies one at a time. The result lists each model's measurements and shows the pictures; a run's report or
+ * error that cannot be read fails only its own model. Blender's own output stays in the runs' `output.log` files.
  * @module
  */
-import { randomUUID } from 'node:crypto'
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { copyFile, lstat, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { z } from 'zod'
 import { AGENT_IMAGE_MAX_EDGE, defineAppTool, formatBytes, materializePayload } from '@deepseek-ai/dsh-app-mcp'
 import type { AppTool, AppToolDependencies, AppToolImage } from '@deepseek-ai/dsh-app-mcp'
-import { markSheetsFolder } from '@deepseek-ai/dsh-game-mcp/kit'
+import { markSheetsFolder, writeWhole } from '@deepseek-ai/dsh-game-mcp/kit'
 import { MIN_MODEL_TIMEOUT_MS } from './environment.ts'
 import { absoluteFile } from './paths.ts'
 import type { BlenderScripts, ScriptRunReport } from './scripts.ts'
@@ -192,6 +193,15 @@ async function checkFiles(models: readonly PlannedModel[], sheetWith: readonly s
 /** The folder of a game project, under its root, that keeps the copies of {@link keepSources}, one folder per script folder. */
 export const SOURCES_FOLDER = ['assets', 'blend'] as const
 
+/**
+ * The file of a game project, under its root, in which {@link keepSources} records the copies it made: in `copies`, the
+ * SHA-256 of each copy as it was written, by the copy's path in the project with `/` separators.
+ */
+export const COPIES_RECORD = ['.wasdengine', 'blend-copies.json'] as const
+
+/** The JSON of {@link COPIES_RECORD}. */
+const COPIES_FIELDS = z.object({ copies: z.record(z.string(), z.string().regex(/^[0-9a-f]{64}$/u)) })
+
 /** Matches an import at the start of a line: `from <module> import` or `import <modules>`, up to a comment. */
 const IMPORT_LINE = /^[ \t]*(?:from[ \t]+([A-Za-z_]\w*)[\w.]*[ \t]+import\b|import[ \t]+([^#\n]+))/gmu
 
@@ -266,39 +276,153 @@ async function scriptFiles(script: string): Promise<string[]> {
 export interface KeptSources {
   /** The folders that hold copies, each once, in the order of the models. */
   readonly folders: readonly string[]
-  /** A sentence for each file that could not be copied. */
+  /** A sentence for each model whose sources were not copied, and for a record of copies that could not be written. */
   readonly notes: readonly string[]
+}
+
+/** The SHA-256 of a file, as 64 hex digits. */
+async function sha256Of(path: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer)
+  return hash.digest('hex')
+}
+
+/**
+ * The copies that {@link keepSources} recorded in a game project.
+ * @param project - the project's folder.
+ * @returns the SHA-256 of each copy by its path in the project; none when the record is missing or holds anything else,
+ * so that every file found where a copy would go stays.
+ */
+async function readCopies(project: string): Promise<Map<string, string>> {
+  let data: unknown
+  try {
+    data = JSON.parse(await readFile(join(project, ...COPIES_RECORD), 'utf8'))
+  } catch {
+    // A record that is missing, cannot be read, or is not JSON names no copy.
+    data = undefined
+  }
+  const parsed = COPIES_FIELDS.safeParse(data)
+  return new Map(parsed.success ? Object.entries(parsed.data.copies) : [])
+}
+
+/**
+ * Write a game project's record of copies whole, its paths in order.
+ * @param project - the project's folder.
+ * @param copies - the SHA-256 of each copy by its path in the project.
+ */
+async function writeCopies(project: string, copies: ReadonlyMap<string, string>): Promise<void> {
+  const ordered = Object.fromEntries([...copies].sort(([a], [b]) => a < b ? -1 : 1))
+  await writeWhole(join(project, ...COPIES_RECORD), Buffer.from(`${JSON.stringify({ copies: ordered }, null, 2)}\n`))
+}
+
+/** Copy a file through a temporary file beside its target, so that the target never holds part of it. */
+async function copyWhole(file: string, target: string): Promise<void> {
+  const temporary = `${target}.${randomUUID()}.part`
+  try {
+    await copyFile(file, temporary)
+    await rename(temporary, target)
+  } catch (error) {
+    await rm(temporary, { force: true })
+    throw error
+  }
+}
+
+/** What {@link keepSources} does about one file of a model's sources: copy it, find the same bytes in place, or keep a file there. */
+type CopyAction =
+  | { readonly action: 'copy' }
+  | { readonly action: 'in place'; readonly digest: string }
+  | { readonly action: 'keep'; readonly why: string }
+
+/**
+ * What to do about one file of a model's sources. Its copy may replace only the file that the record shows an earlier
+ * copy wrote at the same path, unchanged since; a file there with the same bytes counts as the copy.
+ * @param file - the file.
+ * @param target - where its copy goes.
+ * @param recorded - the SHA-256 that the record holds for `target`.
+ * @returns the action, with why the file in the copy's place stays.
+ */
+async function copyAction(file: string, target: string, recorded: string | undefined): Promise<CopyAction> {
+  let found
+  try {
+    found = await lstat(target)
+  } catch {
+    // Nothing readable is in the copy's place: the copy goes there, or its failure becomes the model's note.
+    return { action: 'copy' }
+  }
+  if (found.isFile()) {
+    const digest = await sha256Of(target)
+    if (digest === await sha256Of(file)) return { action: 'in place', digest }
+    if (digest === recorded) return { action: 'copy' }
+    if (recorded !== undefined) return { action: 'keep', why: 'it changed after build_models copied it there' }
+  }
+  return { action: 'keep', why: 'build_models did not copy it there' }
 }
 
 /**
  * Keep the sources of each built model whose script lies outside the game project of its .glb, which agents write where
  * they keep temporary files that can be cleared: copy the script and the modules beside it that it imports, and the
  * .blend file with its measurements unless those lie in the project, into `assets/blend/<the script's folder's name>/`
- * of the project, so that a later change to the model starts from them. An empty `.gdignore` in `assets/blend/`, made
- * when missing, keeps the copies out of Godot's imports. A copy that fails becomes a note: the models are built either way.
+ * of the project, so that a later change to the model starts from them. A copy replaces only a file that an earlier
+ * copy wrote there and that is unchanged since, as the project's {@link COPIES_RECORD} shows, and a file there with the
+ * same bytes counts as the copy; while any other file is in the way, none of the model's files are copied and a note
+ * names each file that stayed. An empty `.gdignore` in `assets/blend/`, made when missing, keeps the copies out of
+ * Godot's imports. A copy that fails becomes a note: the models are built either way. Each call rewrites the records
+ * it read, so calls must not run this at once.
  * @param models - the call's models.
  * @param outcomes - each model's outcome, in the same order.
- * @returns the folders that hold copies, and a note on each copy that failed.
+ * @returns the folders that hold copies, and the notes.
  */
 export async function keepSources(models: readonly PlannedModel[], outcomes: readonly ModelOutcome[]): Promise<KeptSources> {
   const folders: string[] = []
   const notes: string[] = []
+  /** The record of copies of each project that the call copies into, and whether the call changed it. */
+  const records = new Map<string, { readonly copies: Map<string, string>; changed: boolean }>()
   for (const [index, outcome] of outcomes.entries()) {
     const model = models[index]
     if (outcome.status !== 'built' || model === undefined) continue
     const project = await projectOf(model.glb)
     if (project === undefined || within(project, resolve(model.script))) continue
     const sources = join(project, ...SOURCES_FOLDER)
-    const folder = join(sources, basename(dirname(resolve(model.script))))
+    const name = basename(dirname(resolve(model.script)))
+    const folder = join(sources, name)
     const outside = within(project, resolve(model.blend)) ? [] : [model.blend, model.report]
+    const record = records.get(project) ?? { copies: await readCopies(project), changed: false }
+    records.set(project, record)
     try {
+      const steps = []
+      for (const file of [...await scriptFiles(model.script), ...outside]) {
+        const target = join(folder, basename(file))
+        const path = [...SOURCES_FOLDER, name, basename(file)].join('/')
+        steps.push({ file, target, path, ...await copyAction(file, target, record.copies.get(path)) })
+      }
+      const kept = steps.flatMap(step => step.action === 'keep' ? [`Kept ${step.target}: ${step.why}.`] : [])
+      if (kept.length > 0) {
+        notes.push(`${kept.join(' ')} None of ${model.name}'s sources were copied: to keep them in the game, build ${model.name} from a `
+          + 'script in the game or in a folder of another name.')
+        continue
+      }
       await mkdir(folder, { recursive: true })
       // An existing .gdignore, empty or not, stays as the user made it.
       if (!await isFile(join(sources, '.gdignore'))) await writeFile(join(sources, '.gdignore'), '')
-      for (const file of [...await scriptFiles(model.script), ...outside]) await copyFile(file, join(folder, basename(file)))
+      for (const step of steps) {
+        if (step.action === 'copy') await copyWhole(step.file, step.target)
+        const digest = step.action === 'in place' ? step.digest : await sha256Of(step.target)
+        if (record.copies.get(step.path) === digest) continue
+        record.copies.set(step.path, digest)
+        record.changed = true
+      }
       if (!folders.includes(folder)) folders.push(folder)
     } catch (error) {
-      notes.push(`Could not keep a copy of ${model.name}'s sources in ${folder}: ${sentence(error instanceof Error ? error.message : String(error))}`)
+      notes.push(`Could not keep a copy of ${model.name}'s sources in ${folder}: ${sentence(messageOf(error))}`)
+    }
+  }
+  for (const [project, record] of records) {
+    if (!record.changed) continue
+    try {
+      await writeCopies(project, record.copies)
+    } catch (error) {
+      notes.push(`Could not record the copies in ${join(project, ...COPIES_RECORD)}, so later builds keep them as files they did not copy: `
+        + sentence(messageOf(error)))
     }
   }
   return { folders, notes }
@@ -609,7 +733,7 @@ async function readRunJson(files: string, name: string): Promise<RunJson> {
     return { status: 'parsed', value: JSON.parse(text) }
   } catch (error) {
     // A file that is not JSON fails only the model or the sheet of its run.
-    return { status: 'invalid', reason: error instanceof Error ? error.message : String(error) }
+    return { status: 'invalid', reason: messageOf(error) }
   }
 }
 
@@ -687,6 +811,8 @@ export function buildModelsTool(
 ): AppTool<z.ZodRawShape> {
   const maxTimeoutSeconds = Math.max(1, Math.floor(dependencies.maxTimeoutMs / 1000))
   const defaultTimeoutSeconds = Math.round(options.modelTimeoutMs / 1000)
+  // Calls keep their models' sources one at a time, so that each reads the records of copies that the call before wrote.
+  let copying: Promise<unknown> = Promise.resolve()
   return defineAppTool({
     name: 'build_models',
     title: 'Build models',
@@ -728,7 +854,9 @@ export function buildModelsTool(
         }, signal)
         const outcomes = await Promise.all(models.map(async (model, index) =>
           await modelOutcome(model.name, batch.runs[index] as ScriptRunReport, timeoutMs)))
-        const kept = await keepSources(models, outcomes)
+        const keeping = copying.then(async () => await keepSources(models, outcomes))
+        copying = Promise.allSettled([keeping])
+        const kept = await keeping
         const images: AppToolImage[] = []
         const pictures: string[] = []
         if (args.pictures !== false) {
@@ -835,6 +963,11 @@ async function makeSheet(
     case 'unreadable':
       return notMade(`its run's ${end.file} could not be read: ${sentence(end.reason)}`)
   }
+}
+
+/** The message of an error, or the text of a thrown value that is not an Error. */
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 /** A text that ends in a period, as one sentence among others. */

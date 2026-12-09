@@ -4,6 +4,7 @@
  * server's places. Most specs stand in for the script runs; the last ones run a Node stand-in of the driver through the
  * real script runs.
  */
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -536,11 +537,28 @@ describe('sources of models built from outside the game', () => {
   }
   /** A folder outside the game, such as one an agent keeps temporary files in. */
   let scratch = ''
+  /** The game's folder of the copies from `scratch`. */
+  let kept = ''
   beforeEach(async () => {
     await writeFile(join(root, 'game', 'project.godot'), 'config_version=5\n')
     scratch = join(root, 'scratch', 'beasts')
+    kept = join(root, 'game', 'assets', 'blend', 'beasts')
     await mkdir(scratch, { recursive: true })
   })
+  /** The game's record of the copies. */
+  async function record(): Promise<{ copies: Record<string, string> }> {
+    return JSON.parse(await readFile(join(root, 'game', '.wasdengine', 'blend-copies.json'), 'utf8')) as { copies: Record<string, string> }
+  }
+  /** The SHA-256 of a file's text, as the record holds it. */
+  function sha256(text: string): string {
+    return createHash('sha256').update(text).digest('hex')
+  }
+  /** A call that builds a model from its script in `scratch`. */
+  function fromScratch(...names: string[]): { models: { script: string; glb: string }[] } {
+    return { models: names.map(name => ({ script: join(scratch, `${name}.py`), glb: join(models, `${name}.glb`) })) }
+  }
+  /** What the result says after the folders that hold copies. */
+  const KEEPS = ': start later changes to those models there.'
 
   it('names the modules a script imports, by the first name of each dotted path, each once', () => {
     expect(importedModules([
@@ -559,14 +577,96 @@ describe('sources of models built from outside the game', () => {
     await writeFile(join(scratch, 'palette.py'), 'FUR = "#5f544a"\n')
     await writeFile(join(scratch, 'notes.py'), 'unrelated = True\n')
     await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\nfrom style import *\n')
-    const result = await run({ models: [{ script: join(scratch, 'rat.py'), glb: join(models, 'rat.glb') }] })
-    const kept = join(root, 'game', 'assets', 'blend', 'beasts')
+    const result = await run(fromScratch('rat'))
     expect((await readdir(kept)).sort()).toEqual(['palette.py', 'rat.blend', 'rat.json', 'rat.py', 'style.py'])
     expect(await readFile(join(kept, 'rat.blend'), 'utf8')).toBe('blend of rat')
     expect(await readFile(join(root, 'game', 'assets', 'blend', '.gdignore'), 'utf8')).toBe('')
     expect(result.isError).toBeUndefined()
-    expect(result.text).toContain(`The game keeps copies of the scripts outside it, with their modules and .blend files, in ${kept}: `
-      + 'start later changes to those models there.')
+    expect(result.text).toContain(`The game keeps copies of the scripts outside it, with their modules and .blend files, in ${kept}${KEEPS}`)
+    expect(await record()).toEqual({ copies: {
+      'assets/blend/beasts/palette.py': sha256('FUR = "#5f544a"\n'),
+      'assets/blend/beasts/rat.blend': sha256('blend of rat'),
+      'assets/blend/beasts/rat.json': sha256(JSON.stringify(report('rat'))),
+      'assets/blend/beasts/rat.py': sha256('from wasd_model import *\nfrom style import *\n'),
+      'assets/blend/beasts/style.py': sha256('from palette import FUR\n'),
+    } })
+  })
+
+  it('replaces the copies it made once their sources change, and records the copies in order', async () => {
+    const { run } = harness(saving)
+    await writeFile(join(scratch, 'style.py'), 'FUR = "#5f544a"\n')
+    await writeFile(join(scratch, 'rat.py'), 'from style import *\n')
+    await writeFile(join(scratch, 'elk.py'), 'from style import *\n')
+    await run(fromScratch('rat', 'elk'))
+    await writeFile(join(scratch, 'style.py'), 'FUR = "#6b5d50"\n')
+    const result = await run(fromScratch('rat', 'elk'))
+    expect(await readFile(join(kept, 'style.py'), 'utf8')).toBe('FUR = "#6b5d50"\n')
+    expect((await readdir(kept)).sort()).toEqual(['elk.blend', 'elk.json', 'elk.py', 'rat.blend', 'rat.json', 'rat.py', 'style.py'])
+    expect(result.text).toContain(`with their modules and .blend files, in ${kept}${KEEPS}`)
+    const { copies } = await record()
+    expect(Object.keys(copies)).toEqual(['elk.blend', 'elk.json', 'elk.py', 'rat.blend', 'rat.json', 'rat.py', 'style.py']
+      .map(file => `assets/blend/beasts/${file}`))
+    expect(copies['assets/blend/beasts/style.py']).toBe(sha256('FUR = "#6b5d50"\n'))
+  })
+
+  it('keeps a file or folder in a copy\'s place that it did not copy there, and then copies none of the model\'s sources', async () => {
+    const { run } = harness(saving)
+    await mkdir(join(kept, 'rat.json'), { recursive: true })
+    await writeFile(join(kept, 'rat.py'), 'the user\'s rat\n')
+    await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\n')
+    const result = await run(fromScratch('rat'))
+    expect((await readdir(kept)).sort()).toEqual(['rat.json', 'rat.py'])
+    expect(await readFile(join(kept, 'rat.py'), 'utf8')).toBe('the user\'s rat\n')
+    expect(existsSync(join(root, 'game', '.wasdengine'))).toBe(false)
+    expect(result.isError).toBeUndefined()
+    expect(result.text).toContain(`Kept ${join(kept, 'rat.py')}: build_models did not copy it there. Kept ${join(kept, 'rat.json')}: `
+      + 'build_models did not copy it there. None of rat\'s sources were copied: to keep them in the game, build rat from a script in the '
+      + 'game or in a folder of another name.')
+    expect(result.text).not.toContain(KEEPS)
+  })
+
+  it('keeps a copy that changed after it was copied, and every file in a copy\'s place while the record holds anything else', async () => {
+    const { run } = harness(saving)
+    await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\n')
+    await run(fromScratch('rat'))
+    await writeFile(join(kept, 'rat.py'), 'from wasd_model import *\n# changed in the game\n')
+    await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\n# changed outside it\n')
+    const changed = await run(fromScratch('rat'))
+    expect(await readFile(join(kept, 'rat.py'), 'utf8')).toBe('from wasd_model import *\n# changed in the game\n')
+    expect(changed.text).toContain(`Kept ${join(kept, 'rat.py')}: it changed after build_models copied it there. None of rat's sources`)
+    await writeFile(join(root, 'game', '.wasdengine', 'blend-copies.json'), '{"copies": {"assets/blend/beasts/rat.py": "unknown"}}')
+    const unreadable = await run(fromScratch('rat'))
+    expect(unreadable.text).toContain(`Kept ${join(kept, 'rat.py')}: build_models did not copy it there. None of rat's sources`)
+  })
+
+  it('counts a file with the bytes of its copy as the copy, which a later copy replaces', async () => {
+    const { run } = harness(saving)
+    await mkdir(kept, { recursive: true })
+    await writeFile(join(kept, 'rat.py'), 'from wasd_model import *\n')
+    await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\n')
+    expect((await run(fromScratch('rat'))).text).toContain(`in ${kept}${KEEPS}`)
+    await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\nbig = True\n')
+    expect((await run(fromScratch('rat'))).text).toContain(`in ${kept}${KEEPS}`)
+    expect(await readFile(join(kept, 'rat.py'), 'utf8')).toBe('from wasd_model import *\nbig = True\n')
+  })
+
+  it('records the copies of two calls at once', async () => {
+    const { run } = harness(saving)
+    await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\n')
+    await writeFile(join(scratch, 'elk.py'), 'from wasd_model import *\n')
+    await Promise.all([run(fromScratch('rat')), run(fromScratch('elk'))])
+    expect(Object.keys((await record()).copies)).toEqual(['elk.blend', 'elk.json', 'elk.py', 'rat.blend', 'rat.json', 'rat.py']
+      .map(file => `assets/blend/beasts/${file}`))
+  })
+
+  it('says when it cannot record its copies', async () => {
+    const { run } = harness(saving)
+    await writeFile(join(root, 'game', '.wasdengine'), 'a file in the place of the folder\n')
+    await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\n')
+    const result = await run(fromScratch('rat'))
+    expect(await readFile(join(kept, 'rat.py'), 'utf8')).toBe('from wasd_model import *\n')
+    expect(result.text).toContain(`in ${kept}${KEEPS} Could not record the copies in ${join(root, 'game', '.wasdengine', 'blend-copies.json')}, `
+      + 'so later builds keep them as files they did not copy: EEXIST')
   })
 
   it('copies only the scripts when the .blend lies in the game, and keeps a .gdignore that the user made', async () => {
@@ -576,7 +676,7 @@ describe('sources of models built from outside the game', () => {
     await writeFile(join(scratch, 'boar.py'), 'from wasd_model import *\n')
     const blend = join(source, 'boar.blend')
     await run({ models: [{ script: join(scratch, 'boar.py'), glb: join(models, 'boar.glb'), blend }] })
-    expect(await readdir(join(root, 'game', 'assets', 'blend', 'beasts'))).toEqual(['boar.py'])
+    expect(await readdir(kept)).toEqual(['boar.py'])
     expect(existsSync(blend)).toBe(true)
     expect(await readFile(join(root, 'game', 'assets', 'blend', '.gdignore'), 'utf8')).toBe('# mine\n')
   })
@@ -591,7 +691,7 @@ describe('sources of models built from outside the game', () => {
       { script: join(scratch, 'imp.py'), glb: join(models, 'imp.glb') },
       { script: join(scratch, 'elk.py'), glb: join(root, 'elsewhere', 'elk.glb') },
     ] })
-    expect(existsSync(join(root, 'game', 'assets', 'blend', 'beasts'))).toBe(false)
+    expect(existsSync(kept)).toBe(false)
     expect(existsSync(join(root, 'game', 'assets', 'blend', '.gdignore'))).toBe(false)
     expect(result.text).not.toContain('keeps copies')
   })
@@ -602,7 +702,7 @@ describe('sources of models built from outside the game', () => {
     // The stand-in run writes no .blend, so its copy fails.
     const result = await run({ models: [{ script: join(scratch, 'rat.py'), glb: join(models, 'rat.glb') }] })
     expect(result.isError).toBeUndefined()
-    expect(result.text).toContain(`Could not keep a copy of rat's sources in ${join(root, 'game', 'assets', 'blend', 'beasts')}: ENOENT`)
+    expect(result.text).toContain(`Could not keep a copy of rat's sources in ${kept}: ENOENT`)
     expect(result.text).not.toContain('keeps copies')
   })
 })
