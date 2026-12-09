@@ -8,7 +8,8 @@ import {
   decodeWav, decodeWavSteps, encodeWav16, findWavData, WAV_MAX_CHANNELS, WAV_SAMPLE_RATES, WAVE_FORMAT_IEEE_FLOAT, WAVE_FORMAT_PCM,
   WavDecodeError, type WavDecodeFailure,
 } from '../src/audio/wav.ts'
-import { Bytes, pcmWav } from './signals.ts'
+import { probeAudio } from '../src/audio/probe.ts'
+import { Bytes, memoryReader, pcmWav } from './signals.ts'
 
 /** A format chunk's fields. */
 interface Format {
@@ -198,5 +199,24 @@ describe('encodeWav16', () => {
     const decoded = decodeWav(bytes)
     expect(decoded).toMatchObject({ sampleRate: 22_050, channels: 2, frames: 4 })
     expect(decoded.samples[0]).toBe(0.5)
+  })
+
+  it('marks the whole sound as a forward loop in a sampler chunk after the samples when asked', async () => {
+    const audio = { sampleRate: 48_000, channels: 2, frames: 3, samples: new Float32Array([0.5, -0.5, 0.25, -0.25, 0, 0]) }
+    const plain = encodeWav16(audio)
+    const looped = encodeWav16(audio, { loop: true })
+    expect(looped.length).toBe(plain.length + 68)
+    expect(looped.subarray(8, plain.length)).toEqual(plain.subarray(8))
+    const view = new DataView(looped.buffer)
+    expect(view.getUint32(4, true)).toBe(looped.length - 8)
+    const at = plain.length
+    expect(String.fromCharCode(...looped.subarray(at, at + 4))).toBe('smpl')
+    // Chunk size, sample period in ns, MIDI unity note, loops, sampler data bytes, and the loop's id, type, start, end,
+    // fraction, and play count.
+    expect([4, 16, 20, 36, 40, 44, 48, 52, 56, 60, 64].map(offset => view.getUint32(at + offset, true)))
+      .toEqual([60, 20_833, 60, 1, 0, 0, 0, 0, 2, 0, 0])
+    expect(decodeWav(looped)).toEqual(decodeWav(plain))
+    expect((await probeAudio(memoryReader(looped).read, looped.length))?.loop).toEqual({ start: 0, end: 2 })
+    expect(encodeWav16({ ...audio, frames: 0, samples: new Float32Array(0) }, { loop: true }).length).toBe(44)
   })
 })

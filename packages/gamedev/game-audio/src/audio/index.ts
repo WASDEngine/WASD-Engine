@@ -29,7 +29,7 @@ export {
 } from './probe.ts'
 export {
   decodeWav, decodeWavSteps, encodeWav16, findWavData, WAV_MAX_CHANNELS, WAV_SAMPLE_RATES, WAVE_FORMAT_IEEE_FLOAT, WAVE_FORMAT_PCM,
-  WavDecodeError, type WavData, type WavDecodeFailure, type WavEncoding,
+  WavDecodeError, type Wav16Options, type WavData, type WavDecodeFailure, type WavEncoding,
 } from './wav.ts'
 export {
   drawWaveformSheet, WAVEFORM_COLUMNS, WAVEFORM_PANEL_HEIGHT, WAVEFORM_PANEL_WIDTH, waveformColumns, waveformColumnsSteps,

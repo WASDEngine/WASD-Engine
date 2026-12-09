@@ -161,18 +161,46 @@ function channelText(channels: number): string {
 }
 
 /**
- * The lines on how to loop the saved loops in Godot.
+ * How Godot loops a saved loop: `marked` for a finished .wav, whose sampler chunk Godot's import follows by default,
+ * and the file type of one saved as it came, which loops once its import is set to.
+ */
+type LoopKind = 'marked' | SoundRow['format']
+
+/**
+ * How Godot loops a sound.
+ * @param row - the sound.
+ * @returns its kind, or undefined for a sound that is not a saved loop or that is silent, whose row asks for it again.
+ */
+function loopKind(row: SoundRow): LoopKind | undefined {
+  if (!row.loop || row.status !== 'made' || row.finish?.silent === true) return undefined
+  return row.finish === undefined ? row.format : 'marked'
+}
+
+/** The line on how Godot loops each kind of saved loop, which names the loop as "it" or by its kind. */
+const LOOP_LINES: Readonly<Record<LoopKind, Readonly<Record<'one' | 'set', string>>>> = {
+  marked: {
+    one: 'It repeats in Godot with the default import settings: the file marks its loop, which edit/loop_mode=0 (Detect From WAV) follows.',
+    set: 'A looping .wav repeats in Godot with the default import settings: the file marks its loop, which edit/loop_mode=0 (Detect From WAV) follows.',
+  },
+  wav: {
+    one: 'To loop it in Godot, set edit/loop_mode=2 (Forward; the import counts Detect From WAV as 0) under [params] in its .import file once Godot has imported it.',
+    set: 'A .wav saved as it came marks no loop: to loop it in Godot, set edit/loop_mode=2 (Forward; the import counts Detect From WAV as 0) under [params] in its .import file once Godot has imported it.',
+  },
+  mp3: {
+    one: 'To loop it in Godot, set loop=true under [params] in its .import file once Godot has imported it.',
+    set: 'To loop an .mp3 in Godot, set loop=true under [params] in its .import file once Godot has imported it.',
+  },
+}
+
+/**
+ * The lines on how Godot loops the saved loops.
  * @param rows - the call's sounds.
  * @param one - whether the call made one sound, which the line names as "it".
- * @returns a line for each file type of the saved loops.
+ * @returns a line for each kind of saved loop.
  */
 function loopLines(rows: readonly SoundRow[], one: boolean): string[] {
-  const loops = rows.filter(row => row.loop && row.status === 'made')
-  return (['wav', 'mp3'] as const).filter(format => loops.some(row => row.format === format)).map((format) => {
-    const setting = format === 'wav' ? 'edit/loop_mode=2' : 'loop=true'
-    const what = one ? 'it' : format === 'wav' ? 'a .wav' : 'an .mp3'
-    return `To loop ${what} in Godot, set ${setting} under [params] in its .import file once Godot has imported it.`
-  })
+  const kinds = new Set(rows.map(loopKind))
+  return (['marked', 'wav', 'mp3'] as const).filter(kind => kinds.has(kind)).map(kind => LOOP_LINES[kind][one ? 'one' : 'set'])
 }
 
 /**

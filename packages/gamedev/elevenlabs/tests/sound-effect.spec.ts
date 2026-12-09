@@ -176,7 +176,7 @@ describe('a set of sound effects', () => {
       '45 rain_loop.wav 2.00 loop, -20.0, -21.4, steady | -9.3, seam ok',
       '46 jingle.mp3 2.00, not measured (.mp3)',
       '47 quiet.wav 0.14, -24.0, -8.7, 0.00 | +3.4, 0.10',
-      'To loop a .wav in Godot, set edit/loop_mode=2 under [params] in its .import file once Godot has imported it.',
+      'A looping .wav repeats in Godot with the default import settings: the file marks its loop, which edit/loop_mode=0 (Detect From WAV) follows.',
     ])
     expect(lines).toHaveLength(50)
 
@@ -307,7 +307,7 @@ describe('a set of sound effects', () => {
       '1 loud.wav 0.14, -13.4, -1.0, 0.00 | -0.5, 0.20; its peaks hold it at -13.4 LUFS',
       '2 silent.wav 0.60, silent; make it again',
       '3 hum_loop.wav 1.00 loop, -24.3, -1.0, 0.00 0.55 | +7.0, seam clicks; its peaks hold it at -24.3 LUFS',
-      'To loop a .wav in Godot, set edit/loop_mode=2 under [params] in its .import file once Godot has imported it.',
+      'A looping .wav repeats in Godot with the default import settings: the file marks its loop, which edit/loop_mode=0 (Detect From WAV) follows.',
     ].join('\n'))
     // A silent take is saved as it came.
     expect(await readFile(join(current.work, 'silent.wav'))).toEqual(take({ bursts: [] }))
@@ -378,6 +378,28 @@ describe('a set of sound effects', () => {
     const again = await callTool(current, 'elevenlabs_sound_effect', { items: items('a.wav', 'b.wav', 'c.wav') })
     expect(again.isError).toBe(false)
     expect((await readdir(current.work)).sort()).toEqual(['a.wav', 'b.wav', 'c.wav'])
+  })
+
+  it('says how Godot loops each kind of saved loop, and nothing of a silent one', async () => {
+    const current = await composed()
+    current.api.sound = (body) => {
+      if (body.prompt === 'odd') return WAV
+      if (body.prompt === 'jingle') return MP3
+      if (body.prompt === 'silent') return take({ bursts: [] })
+      return take({ steady: true, seconds: 1 })
+    }
+    const looping = items('hum.wav', 'odd.wav', 'jingle.mp3', 'silent.wav').map(item => ({ ...item, loop: true }))
+    const lines = setText(await callTool(current, 'elevenlabs_sound_effect', { items: looping })).split('\n')
+    expect(lines.filter(line => line.includes('Godot'))).toEqual([
+      'A looping .wav repeats in Godot with the default import settings: the file marks its loop, which edit/loop_mode=0 (Detect From WAV) follows.',
+      'A .wav saved as it came marks no loop: to loop it in Godot, set edit/loop_mode=2 (Forward; the import counts Detect From WAV as 0) '
+      + 'under [params] in its .import file once Godot has imported it.',
+      'To loop an .mp3 in Godot, set loop=true under [params] in its .import file once Godot has imported it.',
+    ])
+    expect(lines.slice(-3)).toEqual(lines.filter(line => line.includes('Godot')))
+    const single = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'odd', path: 'odd_again.wav', loop: true })
+    expect(text(single).split('\n')[1]).toBe('To loop it in Godot, set edit/loop_mode=2 (Forward; the import counts Detect From WAV as 0) '
+      + 'under [params] in its .import file once Godot has imported it.')
   })
 
   it('saves a WAV file it cannot read as it came, and says so in its row', async () => {

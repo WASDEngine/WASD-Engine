@@ -5,7 +5,7 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { decodeWav } from '@deepseek-ai/dsh-game-audio/audio'
+import { decodeWav, probeAudio } from '@deepseek-ai/dsh-game-audio/audio'
 import { afterEach, describe, expect, it } from 'vitest'
 import * as ElevenLabs from '../src/index.ts'
 import { callTool, compose, text, TOKEN, type Composition } from './composition.ts'
@@ -158,13 +158,17 @@ describe('elevenlabs_sound_effect and elevenlabs_music', () => {
     expect(result.isError).toBe(false)
     expect(text(result)).toBe([
       'Saved a 2.00 s sound effect (SFX v3, looping) to audio/sfx/rain.wav (375 KB): -20.0 LUFS, peak -21.4 dBFS, steady; gain -9.3 dB, seam ok.',
-      'To loop it in Godot, set edit/loop_mode=2 under [params] in its .import file once Godot has imported it.',
+      'It repeats in Godot with the default import settings: the file marks its loop, which edit/loop_mode=0 (Detect From WAV) follows.',
     ].join('\n'))
     expect(current.api.requests).toEqual([{
       method: 'POST', path: '/v1/audio/sound-effects', token: TOKEN, body: { prompt: 'rain on a tin roof', loop: true, duration_seconds: 2, prompt_influence: 0.6, format: 'wav' },
     }])
-    const saved = decodeWav(await readFile(join(current.work, 'audio/sfx/rain.wav')))
+    const file = await readFile(join(current.work, 'audio/sfx/rain.wav'))
+    const saved = decodeWav(file)
     expect([saved.sampleRate, saved.channels, saved.frames]).toEqual([48_000, 2, 96_000])
+    // The file's sampler chunk loops the whole sound, which Godot's import follows by default.
+    const probe = await probeAudio(async (offset, length) => file.subarray(offset, offset + length), file.length)
+    expect(probe?.loop).toEqual({ start: 0, end: 95_999 })
     const short = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'blip', path: 'blip.wav', duration_seconds: 0.2 })
     expect(text(short)).toContain('duration_seconds must be from 0.5 to 30.')
   })

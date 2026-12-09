@@ -3,7 +3,7 @@
  * WAVE file, integer PCM of 8, 16, 24, and 32 bits or 32-bit float, also as WAVE_FORMAT_EXTENSIBLE, from the chunks
  * before them, and reads them into interleaved 32-bit float samples: all of them at once, or the first frames a caller
  * measures in steps, from bytes of the file that a caller read up to those frames. The encoder writes integer PCM of 16
- * bits. Both work on bytes, without Node or browser APIs.
+ * bits, with a sampler chunk that loops the whole sound when asked. Both work on bytes, without Node or browser APIs.
  *
  * @module
  */
@@ -224,22 +224,40 @@ export function decodeWav(
 /** Bytes of the header {@link encodeWav16} writes before the samples. */
 const HEADER_BYTES = 44
 
+/** Bytes of the sampler chunk {@link encodeWav16} writes after the samples: its header, 36 bytes of fields, one loop. */
+const SAMPLER_BYTES = 8 + 36 + 24
+
+/** MIDI note of a sampler chunk's sound played at its own rate: 60, middle C, as samplers expect. */
+const SAMPLER_UNITY_NOTE = 60
+
+/** How {@link encodeWav16} writes a file. */
+export interface Wav16Options {
+  /**
+   * Whether a sampler (`smpl`) chunk after the samples marks the whole sound, from its first frame to its last, as a
+   * forward loop, which Godot's WAV import follows by default (`edit/loop_mode` 0, Detect From WAV). A sound of no
+   * frames gets no chunk.
+   */
+  readonly loop?: boolean
+}
+
 /**
  * Encode samples as a WAV file of 16-bit integer PCM at their rate and channels. Each sample is rounded to the nearest
  * step and held within full scale; a NaN or infinite sample becomes silence.
  * @param audio - interleaved samples, where 1 is full scale.
+ * @param options - whether the file marks the sound as a loop; none by default.
  * @returns the file.
  */
-export function encodeWav16(audio: AudioSamples): Uint8Array<ArrayBuffer> {
+export function encodeWav16(audio: AudioSamples, options: Wav16Options = {}): Uint8Array<ArrayBuffer> {
   const { channels, frames, sampleRate, samples } = audio
   const dataBytes = frames * channels * 2
-  const bytes = new Uint8Array(HEADER_BYTES + dataBytes)
+  const loop = options.loop === true && frames > 0
+  const bytes = new Uint8Array(HEADER_BYTES + dataBytes + (loop ? SAMPLER_BYTES : 0))
   const view = new DataView(bytes.buffer)
   const text = (at: number, value: string): void => {
     for (let index = 0; index < value.length; index++) view.setUint8(at + index, value.charCodeAt(index))
   }
   text(0, 'RIFF')
-  view.setUint32(4, HEADER_BYTES - 8 + dataBytes, true)
+  view.setUint32(4, bytes.length - 8, true)
   text(8, 'WAVE')
   text(12, 'fmt ')
   view.setUint32(16, 16, true)
@@ -255,6 +273,20 @@ export function encodeWav16(audio: AudioSamples): Uint8Array<ArrayBuffer> {
     const value = samples[index] ?? 0
     const step = Number.isFinite(value) ? Math.round(value * 32_768) : 0
     view.setInt16(HEADER_BYTES + index * 2, Math.max(-32_768, Math.min(32_767, step)), true)
+  }
+  if (loop) {
+    // The samples fill an even number of bytes, so the chunk needs no pad byte before it. Fields left 0: the maker and
+    // product, the pitch fraction, the SMPTE format and offset, the bytes of sampler-specific data, and of the loop, its
+    // id, its type (forward), its first frame, its fraction, and its play count (endless).
+    const at = HEADER_BYTES + dataBytes
+    text(at, 'smpl')
+    view.setUint32(at + 4, SAMPLER_BYTES - 8, true)
+    // Nanoseconds per frame.
+    view.setUint32(at + 16, Math.round(1e9 / sampleRate), true)
+    view.setUint32(at + 20, SAMPLER_UNITY_NOTE, true)
+    // One loop, which ends on the last frame, inclusive.
+    view.setUint32(at + 36, 1, true)
+    view.setUint32(at + 56, frames - 1, true)
   }
   return bytes
 }

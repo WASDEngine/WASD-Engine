@@ -3,8 +3,8 @@
  * whole and with every file held before anything is paid, and how a sound that arrives is finished. A call names a
  * set, `items` with an optional `folder` and `style`, or one sound, `prompt` and `path`. Each .wav is cut to its sound
  * unless it loops or the call passes `trim: false`, set to a loudness by gain alone with its peaks kept at or under
- * -1 dBFS, saved as 16-bit PCM at the take's rate and channels, and measured for its hits and, when it loops, its seam;
- * an .mp3 is saved as it came.
+ * -1 dBFS, saved as 16-bit PCM at the take's rate and channels, a loop with a sampler chunk that marks the whole sound
+ * as its loop, and measured for its hits and, when it loops, its seam; an .mp3 is saved as it came.
  * @module @deepseek-ai/dsh-elevenlabs/src/sound-set
  */
 import { stat } from 'node:fs/promises'
@@ -479,8 +479,9 @@ function seamOf(audio: AudioSamples): 'ok' | 'clicks' | undefined {
 
 /**
  * Finish a sound that arrived: a .wav is decoded, cut unless it loops or `trim` is false, set to its loudness by gain
- * held under the peak ceiling, encoded as 16-bit PCM, and measured; a silent .wav, a WAV file the decoder does not
- * read, and an .mp3 are saved as they came.
+ * held under the peak ceiling, encoded as 16-bit PCM, a loop with a sampler chunk that marks the whole sound as its
+ * loop, which Godot's import follows by default, and measured; a silent .wav, a WAV file the decoder does not read,
+ * and an .mp3 are saved as they came.
  * @param sound - the planned sound.
  * @param data - the file as WASD Engine returned it.
  * @param trim - whether to cut the silence at the ends.
@@ -515,5 +516,5 @@ export function finishSound(sound: PlannedSound, data: Uint8Array, trim: boolean
     steady: hits.steady,
     ...seam === undefined ? {} : { seam },
   }
-  return { data: leveled.silent ? data : encodeWav16(leveled.audio), finish, columns: waveformColumns(leveled.audio) }
+  return { data: leveled.silent ? data : encodeWav16(leveled.audio, { loop: sound.loop }), finish, columns: waveformColumns(leveled.audio) }
 }
