@@ -8,7 +8,7 @@
  * back. The page the introduction shows comes from the introduction, so coming back from its next step shows the last
  * page again.
  */
-import { useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -67,11 +67,11 @@ export function OnboardingAreas({ heading, headingId, busy, page, setPage, next,
       image.src = picture
     }
   }, [index])
-  const proceed = (): void => {
+  const proceed = useCallback((): void => {
     if (busy) return
     if (last) next()
     else setPage(index + 1)
-  }
+  }, [busy, index, last, next, setPage])
   return <>
     <div className={css.page}>
       <div className={`${classNames.copy} ${css.copy}`}>

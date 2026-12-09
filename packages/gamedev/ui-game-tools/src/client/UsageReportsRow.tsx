@@ -1,4 +1,5 @@
 /** The usage reports switch in Settings › General, and the notice of its last write. */
+import { useCallback } from 'react'
 import { Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -32,6 +33,7 @@ export type UsageReportsToastProps = PropsRuntime<'shell.overlay'> & Face
 export function UsageReportsRow({ useUsageReports, useMutation, setEnabled, t }: UsageReportsRowProps) {
   const settings = useUsageReports(value => value)
   const busy = useMutation(value => value.busy)
+  const change = useCallback((enabled: boolean): void => { void setEnabled(enabled) }, [setEnabled])
   return <div className={css.row}>
     <div>
       <div className={css.title}>{t('usageReportsTitle')}</div>
@@ -39,7 +41,7 @@ export function UsageReportsRow({ useUsageReports, useMutation, setEnabled, t }:
     </div>
     <Switch checked={settings.value?.usageReports !== false} label={t('usageReportsTitle')}
       disabled={busy || settings.status !== 'ready' || !settings.writable}
-      onChange={(enabled) => { void setEnabled(enabled) }} />
+      onChange={change} />
   </div>
 }
 

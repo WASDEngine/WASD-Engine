@@ -8,7 +8,7 @@
  * (`KeepDeveloping.tsx`). While the folder cannot be read the tile shows the Play button alone, and until the first read
  * settles it shows neither. A dialog stays open while the folder changes, and closes only when the user closes it.
  */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { IconEditOutlineRegular, IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { GameProjectState } from '@deepseek-ai/dsh-game-mcp/types'
@@ -95,7 +95,7 @@ export interface ProjectButtonsProps extends ProjectButtonsInjected {
 export function ProjectButtons({ project, agent, play, projectState, copyText, t }: ProjectButtonsProps) {
   const state = useProjectState(project.projectDir, projectState)
   const [dialog, setDialog] = useState<'start' | 'keep'>()
-  const close = (): void => { setDialog(undefined) }
+  const close = useCallback((): void => { setDialog(undefined) }, [])
   return <>
     {state === 'empty' && <button type="button" className={css.develop} aria-label={t('start.label', { title: project.title })}
       onClick={() => { setDialog('start') }}>

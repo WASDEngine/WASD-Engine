@@ -6,7 +6,7 @@
  * every agent's reach, the Session's and those connected through MCP, in every project. It shows only for a Session in a
  * Workspace.
  */
-import { useState } from 'react'
+import { useCallback, useState, type ChangeEvent } from 'react'
 import { IconAppsAddOutlineRegular, IconLoadingOutlineRegular, IconSearchOutlineRegular, Input, isMobileDevice, Modal, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -82,6 +82,17 @@ function found(addon: GameAddonView, heading: string, words: readonly string[]):
   return words.every(word => text.includes(word))
 }
 
+/** An add-on's switch, which says whether agents may use it. */
+function AddonSwitch({ addon, label, disabled, onChange }: {
+  readonly addon: GameAddonView
+  readonly label: string
+  readonly disabled: boolean
+  readonly onChange: (addon: GameAddonView, allowed: boolean) => Promise<void>
+}) {
+  const change = useCallback((allowed: boolean): void => { void onChange(addon, allowed) }, [addon, onChange])
+  return <Switch checked={addon.allowed} label={label} disabled={disabled} onChange={change} />
+}
+
 /**
  * Render the Add-ons button and its dialog.
  * @param props - composed slot props.
@@ -94,23 +105,17 @@ export function AddonsButton({ sessionId, useWorkspaces, t, readProject, setAllo
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<Notice>()
   const [query, setQuery] = useState('')
-  if (directory === undefined) return null
-
-  const refresh = async (): Promise<void> => {
+  // The handlers are memoized above the early return, which their hooks must precede, so the read checks the folder again.
+  const refresh = useCallback(async (): Promise<void> => {
+    /* v8 ignore next -- narrowing guard: the button and the dialog that call this render only with a folder. */
+    if (directory === undefined) return
     const result = await readProject(directory)
     setLoaded('value' in result ? { state: 'ready', view: result.value } : { state: 'failed', message: result.error })
-  }
-  const show = (): void => {
-    setOpen(true)
-    setNotice(undefined)
-    setQuery('')
-    setLoaded({ state: 'loading' })
-    void refresh()
-  }
-  const close = (): void => {
+  }, [directory, readProject])
+  const close = useCallback((): void => {
     if (!busy) setOpen(false)
-  }
-  const change = async (addon: GameAddonView, allowed: boolean): Promise<void> => {
+  }, [busy])
+  const change = useCallback(async (addon: GameAddonView, allowed: boolean): Promise<void> => {
     setBusy(true)
     setNotice(undefined)
     const result = await setAllowed(addon.id, allowed)
@@ -120,6 +125,16 @@ export function AddonsButton({ sessionId, useWorkspaces, t, readProject, setAllo
     // The switches show what the Host accepted, so a refused change leaves them as they were.
     await refresh()
     setBusy(false)
+  }, [refresh, setAllowed, t])
+  const changeQuery = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setQuery(event.currentTarget.value) }, [])
+  if (directory === undefined) return null
+
+  const show = (): void => {
+    setOpen(true)
+    setNotice(undefined)
+    setQuery('')
+    setLoaded({ state: 'loading' })
+    void refresh()
   }
 
   const words = searchWords(query)
@@ -159,12 +174,7 @@ export function AddonsButton({ sessionId, useWorkspaces, t, readProject, setAllo
           {addon.credit !== undefined && <p className={css.useWhen}>{t('addons.credit', { credit: addon.credit })}</p>}
         </div>
         <div className={css.itemAction}>
-          <Switch
-            checked={addon.allowed}
-            label={t('addons.allow', { title: addon.title })}
-            disabled={busy}
-            onChange={(allowed) => { void change(addon, allowed) }}
-          />
+          <AddonSwitch addon={addon} label={t('addons.allow', { title: addon.title })} disabled={busy} onChange={change} />
         </div>
       </li>
     )
@@ -195,7 +205,7 @@ export function AddonsButton({ sessionId, useWorkspaces, t, readProject, setAllo
               placeholder={t('addons.search')}
               spellCheck={false}
               value={query}
-              onChange={(event) => { setQuery(event.currentTarget.value) }}
+              onChange={changeQuery}
               {...searchFocus}
             />
           </div>

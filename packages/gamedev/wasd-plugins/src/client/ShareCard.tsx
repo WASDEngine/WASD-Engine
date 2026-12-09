@@ -5,7 +5,7 @@
  * game, without release notes, which the agent then writes, and without the Web build; once the prompt is sent, the
  * card records the choice and says what the user asked for. Not now says where to share the game later.
  */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import {
   Button, IconGlobeOutlineRegular, IconLinkOutlineRegular, IconLoadingOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -77,7 +77,7 @@ export function ShareCardBody({ decision, sessionId, summary, act, share, t }: S
   const status = statusKey(shared, decision)
   const open = decision === undefined && sent === undefined
   const busy = pending !== undefined
-  const choose = async (visibility: WasdVisibility) => {
+  const choose = useCallback(async (visibility: WasdVisibility) => {
     setPending(visibility)
     setProblem(undefined)
     try {
@@ -95,8 +95,8 @@ export function ShareCardBody({ decision, sessionId, summary, act, share, t }: S
     } finally {
       setPending(undefined)
     }
-  }
-  const dismiss = async () => {
+  }, [act, sessionId, share])
+  const dismiss = useCallback(async () => {
     setPending('dismiss')
     setProblem(undefined)
     try {
@@ -109,7 +109,10 @@ export function ShareCardBody({ decision, sessionId, summary, act, share, t }: S
     } finally {
       setPending(undefined)
     }
-  }
+  }, [act])
+  const onDismiss = useCallback((): void => { void dismiss() }, [dismiss])
+  const sharePrivate = useCallback((): void => { void choose('private') }, [choose])
+  const sharePublic = useCallback((): void => { void choose('public') }, [choose])
   const icon = (visibility: WasdVisibility) => pending === visibility
     ? <IconLoadingOutlineRegular size={16} className={css.spinner} />
     : visibility === 'public' ? <IconGlobeOutlineRegular size={16} /> : <IconLinkOutlineRegular size={16} />
@@ -120,11 +123,11 @@ export function ShareCardBody({ decision, sessionId, summary, act, share, t }: S
       {problem.key === 'share.failed' ? t(problem.key, { message: problem.message }) : t(problem.key)}
     </p>}
     {open && <footer className={css.footer}>
-      <Button variant="ghost" size="sm" disabled={busy} onClick={() => { void dismiss() }}>{t('card.dismiss')}</Button>
-      <Button variant="outline" size="sm" disabled={busy} icon={icon('private')} onClick={() => { void choose('private') }}>
+      <Button variant="ghost" size="sm" disabled={busy} onClick={onDismiss}>{t('card.dismiss')}</Button>
+      <Button variant="outline" size="sm" disabled={busy} icon={icon('private')} onClick={sharePrivate}>
         {t('share.private')}
       </Button>
-      <Button variant="primary" size="sm" disabled={busy} icon={icon('public')} onClick={() => { void choose('public') }}>
+      <Button variant="primary" size="sm" disabled={busy} icon={icon('public')} onClick={sharePublic}>
         {t('share.explore')}
       </Button>
     </footer>}

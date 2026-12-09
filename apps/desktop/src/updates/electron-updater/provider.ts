@@ -8,7 +8,7 @@ import type { DesktopUpdateChannel } from '../../update-channel.ts'
 import type { DesktopUpdateConfigVersion } from '../../update-settings.ts'
 import { GitHubFeedProvider, isGitHubUpdateFeed } from '../../wasdengine-update-feed.ts'
 
-/** Origin of the active update channel: locked default stable vs unlocked explicit user selection. */
+/** Nightly unlock eligibility: `default` before unlock, `explicit` afterward, regardless of selected channel. */
 export type DesktopChannelSource = 'default' | 'explicit'
 /** Platform identifier sent on feed metadata requests, matching Platform client headers. */
 export type DesktopFeedPlatform = 'desktop-mac' | 'desktop-win'

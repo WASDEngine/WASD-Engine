@@ -7,7 +7,7 @@
  * choice stays in the introduction's progress as `workflow`, which Settings › Other agents changes later. The With
  * another agent card shows the agents' logos, which the same plugin contributes, in place of its icon.
  */
-import type { KeyboardEvent, ReactNode, Ref } from 'react'
+import { useCallback, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { Button, IconLinkOutlineMedium, IconNewChatOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { OnboardingWorkflow } from '../onboarding-settings.ts'
 import type { AccountKey } from './locales.ts'
@@ -61,6 +61,7 @@ export function OnboardingWorkflowStep({ t, heading, busy, workflow, onSelect, o
     onSelect(next.value)
     event.currentTarget.parentElement?.querySelector<HTMLButtonElement>(`[data-workflow="${next.value}"]`)?.focus()
   }
+  const continueClick = useCallback((): void => { if (!busy) onContinue?.() }, [busy, onContinue])
   return <div className={`${css.content} ${css.purpose}`}>
     <div className={css.copy}>
       <h1 id="desktop-onboarding-title" ref={heading} tabIndex={-1}>{t('onboardingWorkflow')}</h1>
@@ -80,6 +81,6 @@ export function OnboardingWorkflowStep({ t, heading, busy, workflow, onSelect, o
         <span className={css.cardDescription}>{t(option.descriptionKey)}</span>
       </button>)}
     </div>
-    {onContinue !== undefined && <div className={css.primaryAction}>{workflow !== null && <Button className={css.action} variant="primary" aria-disabled={busy} onClick={() => { if (!busy) onContinue() }}>{t('onboardingContinue')}</Button>}</div>}
+    {onContinue !== undefined && <div className={css.primaryAction}>{workflow !== null && <Button className={css.action} variant="primary" aria-disabled={busy} onClick={continueClick}>{t('onboardingContinue')}</Button>}</div>}
   </div>
 }

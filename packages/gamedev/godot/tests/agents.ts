@@ -1,8 +1,8 @@
 /** Fake Agents registered in a real Agent registry, for the Godot Host specs. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, Model } from '@deepseek-ai/dsh-agent'
-import { createInboxStub } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { createInboxStub, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId } from '@deepseek-ai/dsh-session'
 
 /** A registered fake Agent and its lifetime controls. */
 export interface FakeAgent {
@@ -23,7 +23,7 @@ export async function fakeAgent(ctx: Context, id: string, route: { provider: str
   const sessionId = SessionId(id)
   const model: Model = { current: () => route ?? undefined, select: () => {} }
   const agent: Agent = {
-    id: sessionId, options: {}, session: Session.create(sessionId), model, inbox: createInboxStub(), status: 'idle', ctx: scope.ctx,
+    id: sessionId, options: {}, session: await createUnpublishedSession(ctx, { id: sessionId }), model, inbox: createInboxStub(), status: 'idle', ctx: scope.ctx,
     send: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, cancel() {},
     runMaintenance: job => job(new AbortController().signal),
     whenIdle: () => Promise.resolve(),

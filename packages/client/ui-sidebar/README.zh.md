@@ -47,7 +47,7 @@ root 作用域的 `sidebar.panellist.actions` list 有注册项时，导航区�
 
 产品可以在 root 作用域的 `sidebar.mode` single slot 中注册模式切换，例如“游玩”与“创作”，它接收 `wide`。该位置有占用者时，切换取代“新会话”栏的位置，“新会话”成为面板导航的第一行，样式与面板行相同，收起时在提示框中显示其快捷键；它仍像新会话栏一样开始会话，展开的品牌区域也仍然开始会话。
 
-侧边栏不显示 `src/client/wasdengine-hidden-panels.ts` 中 `WASDENGINE_HIDDEN_PANELS` 列出 id 的面板，即 WASD Engine 的自动化任务（`schedules`）与代码评审（`forge-review`）：它们既不作为面板行（连同其行内内容）显示，也不出现在更多菜单的 `entries` 中，在侧边栏之后注册时同样如此。它们的主面板保持注册，侧边栏中也没有控件选中它们。
+侧边栏不显示 `src/client/wasdengine-hidden-panels.ts` 中 `WASDENGINE_HIDDEN_PANELS` 列出 id 的面板，即 WASD Engine 的自动化任务（`schedules`）、代码评审（`forge-review`）与 IM 机器人（`im-bots`）：它们既不作为面板行（连同其行内内容）显示，也不出现在更多菜单的 `entries` 中，在侧边栏之后注册时同样如此。它们的主面板保持注册，侧边栏中也没有控件选中它们。
 
 引导流程保存的工作方式选择（`configForms` 中 `ui-settings-account` 条目的 `workflow`）为 `agent` 时，用户通过其他 agent 制作 WASD Engine 游戏，窗口以该 agent 的项目代替对话，因此 `src/client/wasdengine-new-session.ts` 中的 `wasdengineNewSessionOffer` 通过 `newSession` hook 收回新建会话：展开的品牌行只作展示，新建会话栏及其面板行都不渲染，窗口标题栏区域只保留侧边栏开关，外壳的 `startSession` 也不启动任何会话。选择改变后它们都会恢复。
 

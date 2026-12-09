@@ -13,7 +13,7 @@
  * navigator sends it. While the app is signed in, its first page opens through a one-time sign-in link the Host asks
  * the site for, so the site shows the app's account.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular, IconGlobeOutlineRegular,
   IconLayersOutlineRegular, IconLoadingOutlineRegular, IconRefreshOutlineRegular, IconRightUpOutlineRegular,
@@ -304,13 +304,15 @@ export function PlayPage(props: PlayPageProps) {
     else pending.current = navigation.url
   }, [navigation])
 
-  const go = (url: string | undefined): void => {
+  const go = useCallback((url: string | undefined): void => {
     if (url !== undefined && view.current !== undefined && ready.current) void view.current.loadURL(url).catch(() => undefined)
-  }
+  }, [])
   const external = guest.url.startsWith('http') && !atPath(guest.url, signInPath.current) ? guest.url : explore
-  const openPage = (slug: string): void => {
+  const openPage = useCallback((slug: string): void => {
     if (explore !== undefined) go(gamePage(new URL(explore).origin, { slug }))
-  }
+  }, [explore, go])
+  const openExplore = useCallback((): void => { if (explore !== undefined) openExternal(explore) }, [explore, openExternal])
+  const showLibrary = useCallback((): void => { setLibraryOpen(true) }, [])
 
   if (desktop === undefined) {
     return (
@@ -318,7 +320,7 @@ export function PlayPage(props: PlayPageProps) {
         <div className={css.fallback}>
           <h2 className={css.fallbackTitle}>{t('play.webTitle')}</h2>
           <p className={css.fallbackBody}>{t('play.webBody')}</p>
-          <Button variant="primary" disabled={explore === undefined} onClick={() => { if (explore !== undefined) openExternal(explore) }}>
+          <Button variant="primary" disabled={explore === undefined} onClick={openExplore}>
             {t('play.webOpen')}
           </Button>
           {failure !== undefined && <p className={css.warning} role="alert">{t('play.loadFailed', { message: failure })}</p>}
@@ -362,7 +364,7 @@ export function PlayPage(props: PlayPageProps) {
           library={library}
           t={t}
           dismiss={dismissPlay}
-          showLibrary={libraryOpen ? undefined : () => { setLibraryOpen(true) }}
+          showLibrary={libraryOpen ? undefined : showLibrary}
         />
       )}
       <div className={css.body}>

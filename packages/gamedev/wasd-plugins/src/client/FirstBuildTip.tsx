@@ -6,7 +6,7 @@
  * the viewport has no room below, just above it; a marker left in the seat hides it while the seat is not displayed or
  * sits in an inert region, such as behind the open sidebar drawer.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { IconCheckCircleFillRegular, IconLoadingOutlineRegular, IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-agent-team/client'
@@ -93,10 +93,9 @@ export function FirstBuildTip({
     return () => { clearTimeout(timer) }
   }, [applied])
 
-  if (!applies || menuOpen || locked) return null
-  if (!applied && (!needed || empty !== true || running)) return null
-
-  const apply = async (): Promise<void> => {
+  // The handlers precede the early returns, so each one re-checks the value those returns narrow.
+  const apply = useCallback(async (): Promise<void> => {
+    if (team === undefined) return
     setApplying(true)
     setFailure(undefined)
     const refused = (atMax ? undefined : await selectMaxEffort()) ?? (team.enabled ? undefined : await enableTeamwork())
@@ -106,7 +105,14 @@ export function FirstBuildTip({
       return
     }
     setApplied(true)
-  }
+  }, [atMax, enableTeamwork, selectMaxEffort, t, team])
+  const onApply = useCallback((): void => { void apply() }, [apply])
+  const onDismiss = useCallback((): void => {
+    if (project !== undefined) dismiss(project)
+  }, [dismiss, project])
+
+  if (!applies || menuOpen || locked) return null
+  if (!applied && (!needed || empty !== true || running)) return null
 
   return (
     <TipCard
@@ -114,8 +120,8 @@ export function FirstBuildTip({
       applied={applied}
       applying={applying}
       failure={failure}
-      onApply={() => { void apply() }}
-      onDismiss={() => { dismiss(project) }}
+      onApply={onApply}
+      onDismiss={onDismiss}
       t={t}
     />
   )

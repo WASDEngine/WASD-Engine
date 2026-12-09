@@ -7,7 +7,7 @@
  * latest version has no download for this computer yet. A game WASD Engine took down offers only Uninstall, and one its
  * creator removed says so and offers Play anyway beside Uninstall.
  */
-import { useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import {
   Button, IconCloseOutlineRegular, IconEllipsisOutlineRegular, IconGlobeOutlineRegular, IconInfoOutlineRegular,
   IconLayersOutlineRegular, IconLoadingOutlineRegular, IconPlayOutlineRegular, IconRefreshOutlineRegular,
@@ -93,6 +93,7 @@ function Cover({ title, url }: { readonly title: string; readonly url: string | 
 /** One download in progress, or a failed one. */
 function TaskRow({ task, t, install, dismiss }: { readonly task: WasdLibraryTask } & Pick<PlayLibraryProps, 't' | 'install' | 'dismiss'>) {
   const titleId = useId()
+  const retry = useCallback((): void => { void install(task.slug, 0) }, [install, task.slug])
   const title = task.title === '' ? task.slug : task.title
   if (task.state === 'failed') {
     return (
@@ -103,7 +104,7 @@ function TaskRow({ task, t, install, dismiss }: { readonly task: WasdLibraryTask
           <span className={css.failedMeta}><IconWarningOutlineRegular size={12} />{t('library.failed')}</span>
           {task.message !== undefined && <p className={css.warning} role="alert">{task.message}</p>}
           <div className={css.actions}>
-            <Button variant="outline" size="sm" aria-describedby={titleId} onClick={() => { void install(task.slug, 0) }}>
+            <Button variant="outline" size="sm" aria-describedby={titleId} onClick={retry}>
               {t('library.retry')}
             </Button>
             <Tooltip label={t('library.dismiss')} side="top" delayMs={500} portal>
@@ -152,11 +153,11 @@ function GameRow({ game, t, install, launch, remove, openPage }: { readonly game
   const [message, setMessage] = useState<string>()
   const [refusal, setRefusal] = useState<WasdLibraryRefusal>()
   useEffect(() => { setRefusal(undefined) }, [game.availability, game.unavailableVersion])
-  const settle = (done: Promise<string | undefined>): void => {
+  const settle = useCallback((done: Promise<string | undefined>): void => {
     setMessage(undefined)
     setRefusal(undefined)
     void done.then(setMessage, (error: unknown) => { setMessage((error as Error).message) })
-  }
+  }, [])
   const play = (anyway: boolean): void => {
     setStarting(true)
     setMessage(undefined)
@@ -167,7 +168,7 @@ function GameRow({ game, t, install, launch, remove, openPage }: { readonly game
       setMessage(failure?.refusal === undefined ? failure?.message : undefined)
     }, (error: unknown) => { setMessage((error as Error).message) }).finally(() => { setStarting(false) })
   }
-  const uninstall = (): void => { settle(remove(game.id)) }
+  const uninstall = useCallback((): void => { settle(remove(game.id)) }, [game.id, remove, settle])
   const online = game.multiplayer !== undefined
   const refused = refusal?.reason === 'taken_down' || refusal?.reason === 'removed' ? refusal.reason : undefined
   const availability = game.availability ?? refused
@@ -175,7 +176,7 @@ function GameRow({ game, t, install, launch, remove, openPage }: { readonly game
     ? game.unavailableVersion ?? (refusal?.reason === 'unavailable' ? refusal.version : undefined)
     : undefined
   const updateVersion = online || availability !== undefined ? undefined : game.updateVersion
-  const update = (): void => { settle(install(game.slug, 0)) }
+  const update = useCallback((): void => { settle(install(game.slug, 0)) }, [game.slug, install, settle])
   const platform = t(game.platform === 'macos' ? 'library.platform.macos' : 'library.platform.windows')
   let standing: string | undefined
   if (availability === 'taken_down') standing = t('library.takenDown')
@@ -187,12 +188,13 @@ function GameRow({ game, t, install, launch, remove, openPage }: { readonly game
     { type: 'separator', id: 'end' },
     { id: 'uninstall', label: t('library.uninstall'), icon: <IconTrashOutlineRegular size={14} />, danger: true },
   ]
-  const choose = (id: string): void => {
+  const closeMenu = useCallback((): void => { setMenuOpen(false) }, [])
+  const choose = useCallback((id: string): void => {
     setMenuOpen(false)
     if (id === 'page') openPage(game.slug)
     else if (id === 'update') update()
     else if (id === 'uninstall') uninstall()
-  }
+  }, [game.slug, openPage, uninstall, update])
   return (
     <li className={css.row} data-state="installed" data-availability={availability}>
       <Cover title={game.title} url={game.coverUrl} />
@@ -230,7 +232,7 @@ function GameRow({ game, t, install, launch, remove, openPage }: { readonly game
           )}
           <Menu
             open={menuOpen}
-            onClose={() => { setMenuOpen(false) }}
+            onClose={closeMenu}
             items={items}
             onSelect={choose}
             align="end"

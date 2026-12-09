@@ -17,7 +17,7 @@
  * so no opener asks it for Add workspace then, and New Session's shortcut starts no Session,
  * since the window shows the game projects in place of the conversation.
  */
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { IWorkspaces, WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -397,10 +397,10 @@ function GameProjectForm({ first, suggested, offerWorktrees, flowAvailable, crea
   const trimmedDirectory = directory.trim()
   const blocked = creating || !VISIBLE_CHARACTER.test(trimmedName) || trimmedDirectory === ''
   const title = first ? t('title.required') : t('title')
-  const dismiss = (): void => {
+  const dismiss = useCallback((): void => {
     if (!creating) close()
-  }
-  const submit = (): void => {
+  }, [close, creating])
+  const submit = useCallback((): void => {
     if (blocked) return
     setCreating(true)
     setError(null)
@@ -422,7 +422,7 @@ function GameProjectForm({ first, suggested, offerWorktrees, flowAvailable, crea
           setError(t('error.failed', { message: outcome.message }))
       }
     })
-  }
+  }, [blocked, createGameProject, isolate, offerWorktrees, t, trimmedDirectory, trimmedName])
   const enter = (event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.key === 'Enter' && !composing.current) {
       event.preventDefault()

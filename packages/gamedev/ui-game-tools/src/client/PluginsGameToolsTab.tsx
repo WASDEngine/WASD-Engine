@@ -1,5 +1,5 @@
 /** Plugins page → Game tools: the game tools with a switch each, writing the profile the Host manages. */
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, type ReactNode } from 'react'
 import type { PluginEntryId } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { StateDot, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -40,13 +40,13 @@ export type PluginsGameToolsTabProps =
  * ongoing dot and the live region names the change. Disabling the switch drops the focus of the person who flipped
  * it to the page, so the switch takes the focus back once the write ends, unless the focus has moved on.
  */
-function ToolSwitch({ entry, control, title, busy, t, onChange }: {
+function ToolSwitch({ entry, control, title, busy, t, onSetEnabled }: {
   readonly entry: GameToolEntry
   readonly control: ToolControl
   readonly title: string
   readonly busy: boolean
   readonly t: Translate
-  readonly onChange: (enabled: boolean) => void
+  readonly onSetEnabled: PluginsGameToolsTabInjected['setEnabled']
 }): ReactNode {
   const locked = control.kind === 'locked' ? lockedText(control.reason, t) : undefined
   const seat = useRef<HTMLSpanElement>(null)
@@ -56,6 +56,10 @@ function ToolSwitch({ entry, control, title, busy, t, onChange }: {
     refocus.current = false
     if (document.activeElement === document.body) seat.current?.querySelector<HTMLElement>('[role="switch"]')?.focus()
   }, [busy])
+  const change = useCallback((enabled: boolean): void => {
+    refocus.current = seat.current?.contains(document.activeElement) === true
+    onSetEnabled(entry.entryId, enabled)
+  }, [entry.entryId, onSetEnabled])
   return (
     <span ref={seat} className={css.toggle}>
       <span className={css.progress} role="status">
@@ -67,10 +71,7 @@ function ToolSwitch({ entry, control, title, busy, t, onChange }: {
         label={t('toggle', { name: title })}
         disabled={busy || locked !== undefined}
         title={locked}
-        onChange={(enabled) => {
-          refocus.current = seat.current?.contains(document.activeElement) === true
-          onChange(enabled)
-        }}
+        onChange={change}
       />
     </span>
   )
@@ -101,7 +102,7 @@ export function PluginsGameToolsTab({ t, useGameTools, resolveText, load, setEna
             title={toolText(tool, resolveText).title}
             busy={busy.includes(entry.entryId)}
             t={t}
-            onChange={(enabled) => { setEnabled(entry.entryId, enabled) }}
+            onSetEnabled={setEnabled}
           />
         )}
       />

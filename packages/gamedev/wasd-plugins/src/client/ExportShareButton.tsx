@@ -15,7 +15,7 @@
  * button shows instead the prompt that asks the other agent for the same work, written from the choices by fixed rules,
  * for the user to copy into that agent; it sends nothing.
  */
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   Button, Checkbox, IconCheckOutlineRegular, IconDownloadOutlineRegular, IconGlobeOutlineRegular, IconLinkOutlineRegular,
   IconLoadingOutlineRegular, IconShareOutlineRegular, Modal,
@@ -188,7 +188,7 @@ function toggled<P extends ExportPlatform>(order: readonly P[], platforms: reado
  * @param props.name - the platform's localized name.
  * @param props.hint - what the platform builds; absent in a list of names only.
  * @param props.checked - whether the platform is in the set.
- * @param props.onChange - receives the requested checked state.
+ * @param props.onChange - receives the requested checked state and the row's platform.
  * @param props.disabled - whether the row refuses changes.
  * @param props.id - unique prefix of the row's element ids.
  * @returns the row.
@@ -198,7 +198,7 @@ function PlatformOption({ platform, name, hint, checked, onChange, disabled, id 
   readonly name: string
   readonly hint?: string
   readonly checked: boolean
-  readonly onChange: (next: boolean) => void
+  readonly onChange: (next: boolean, platform: ExportPlatform) => void
   readonly disabled: boolean
   readonly id: string
 }) {
@@ -211,7 +211,7 @@ function PlatformOption({ platform, name, hint, checked, onChange, disabled, id 
         disabled={disabled}
         aria-labelledby={`${id}-name`}
         aria-describedby={hint === undefined ? undefined : `${id}-hint`}
-        onChange={(event) => { onChange(event.target.checked) }}
+        onChange={(event) => { onChange(event.target.checked, platform) }}
       />
       <PlatformLogo platform={platform} size={16} className={css.platformLogo} />
       <span className={css.platformText}>
@@ -312,15 +312,15 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
       if ('view' in result && result.view.game?.visibility === 'private') setChoice(current => current === 'explore' ? 'private' : current)
     })
   }
-  const close = (): void => {
+  const close = useCallback((): void => {
     if (!sending) setOpen(false)
-  }
+  }, [sending])
   const view = loaded.state === 'ready' ? loaded.view : undefined
   const game = view?.game
   const sharedWith = view?.sharedWith
   const notGodot = view !== undefined && !view.godot
   const sharing = choice !== 'export'
-  const confirm = async (): Promise<void> => {
+  const confirm = useCallback(async (): Promise<void> => {
     const target: ReleaseTarget = game === undefined ? 'linked' : newGame ? 'new' : sharedWith === undefined ? 'linked' : 'same'
     const action: ExportShareAction = sharing
       ? { kind: 'share', request: { visibility: choice === 'private' ? 'private' : 'public', notes: notes.trim(), target, web } }
@@ -340,8 +340,9 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
     }
     setNotes('')
     setOpen(false)
-  }
-  const copy = (): void => {
+  }, [choice, game, mode, newGame, notes, platforms, sharedWith, sharing, t, web])
+  const onConfirm = useCallback((): void => { void confirm() }, [confirm])
+  const copy = useCallback((): void => {
     if (prompt === undefined || mode.placement !== 'project') return
     void mode.copyText(prompt).then((accepted) => {
       setCopied(accepted ? 'agent.copied' : 'agent.copyFailed')
@@ -350,7 +351,14 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
       promptArea.current?.focus()
       promptArea.current?.select()
     })
-  }
+  }, [mode, prompt])
+  const back = useCallback((): void => {
+    returning.current = true
+    setPrompt(undefined)
+  }, [])
+  const togglePlatform = useCallback((on: boolean, platform: ExportPlatform): void => {
+    setPlatforms(current => toggled(EXPORT_PLATFORMS, current, platform, on))
+  }, [])
   // Releasing to the project's game changes who can find it when the choice differs from the game's visibility.
   const change = game === undefined || newGame
     ? undefined
@@ -377,7 +385,7 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
         footer={prompt !== undefined
           ? (
             <div className={css.footer}>
-              <Button variant="ghost" onClick={() => { returning.current = true; setPrompt(undefined) }}>{t('agent.back')}</Button>
+              <Button variant="ghost" onClick={back}>{t('agent.back')}</Button>
               <Button variant="primary" onClick={copy}>{t(copied ?? 'agent.copy')}</Button>
             </div>
           )
@@ -386,7 +394,7 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
               <Button variant="ghost" onClick={close} disabled={sending}>{t('share.cancel')}</Button>
               <Button
                 variant="primary"
-                onClick={() => { void confirm() }}
+                onClick={onConfirm}
                 disabled={blocked}
                 icon={sending ? <IconLoadingOutlineRegular size={16} className={css.spinner} /> : undefined}
               >
@@ -512,7 +520,7 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
                         name={t(PLATFORM_LABELS[platform])}
                         hint={t(PLATFORM_HINTS[platform])}
                         checked={platforms.includes(platform)}
-                        onChange={(on) => { setPlatforms(current => toggled(EXPORT_PLATFORMS, current, platform, on)) }}
+                        onChange={togglePlatform}
                         disabled={sending || notGodot}
                       />
                     ))}

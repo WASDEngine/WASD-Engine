@@ -7,7 +7,7 @@
  * while it has a referral link, a row shares it. None shows a dollar amount. On the Unlimited tier the amount reads
  * Unlimited, with no bar, and the row says the account has no monthly limit. `AccountSection` renders the parts.
  */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Button, Switch, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountReferral } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -117,7 +117,7 @@ export function WasdengineAutoRecharge({ recharge, t, setAutoRecharge, refreshAc
     window.addEventListener('focus', read)
     return () => { window.removeEventListener('focus', read) }
   }, [cardUrl, refreshAccount])
-  const change = (next: boolean): void => {
+  const change = useCallback((next: boolean): void => {
     setFailed(false)
     setRequested(next)
     void setAutoRecharge(next).then((outcome) => {
@@ -125,7 +125,7 @@ export function WasdengineAutoRecharge({ recharge, t, setAutoRecharge, refreshAc
       setCardUrl(outcome.cardUrl)
       if (outcome.cardUrl !== undefined) window.open(outcome.cardUrl, '_blank', 'noopener,noreferrer')
     }).catch(() => { setFailed(true) }).finally(() => { setRequested(undefined) })
-  }
+  }, [setAutoRecharge])
   return <>
     <div className={css.divider} />
     <div className={css.recharge}>

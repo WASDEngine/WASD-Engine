@@ -5,7 +5,7 @@
  * In the rail it shows the icon alone, named by a tooltip. A click opens a dialog with the setup prompt, its copy
  * button, and the server's status, which also says how to reconnect while no agent is connected.
  */
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import {
   IconCheckCircleFillRegular, IconLoadingOutlineRegular, IconRefreshOutlineRegular, IconWarningTriangleOutlineRegular, Modal,
   Tooltip,
@@ -51,6 +51,7 @@ export function agentLinkState(snapshot: ServerSnapshot): AgentLinkState {
 export function AgentSetupLink({ wide, useServer, copyText, t }: AgentSetupLinkProps) {
   const snapshot = useServer(value => value)
   const [open, setOpen] = useState(false)
+  const close = useCallback((): void => { setOpen(false) }, [])
   const state = agentLinkState(snapshot)
   const size = wide ? 16 : 18
   let label: string
@@ -82,7 +83,7 @@ export function AgentSetupLink({ wide, useServer, copyText, t }: AgentSetupLinkP
         {wide && <span className={css.label}>{label}</span>}
       </button>
     </Tooltip>
-    <Modal open={open} onClose={() => { setOpen(false) }} title={title} closeLabel={t('close')}
+    <Modal open={open} onClose={close} title={title} closeLabel={t('close')}
       description={state.kind === 'connected' ? t('description') : t('link.reconnectHint')} className={css.dialog ?? ''}>
       <PromptBox snapshot={snapshot} copyText={copyText} t={t} />
     </Modal>

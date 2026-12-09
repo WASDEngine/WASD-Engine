@@ -4,7 +4,7 @@
  * the latest walk is fresh; an agent's request to show a sound selects it.
  */
 import clsx from 'clsx'
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { audioCategoryOf, audioFormatOf } from '@deepseek-ai/dsh-game-audio/audio'
 import {
   Button, IconCloseFillRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular, Input, SegmentedControl, StateDot, Tooltip,
@@ -155,14 +155,14 @@ export function AudioTab(props: AudioTabProps): ReactNode {
   const selected = useMemo(() => selectedSound(view.selected, items), [view.selected, items])
   const [playRequest, setPlayRequest] = useState<PlayRequest>()
   const tokens = useRef(0)
-  const requestPlay = (path: string): void => {
+  const requestPlay = useCallback((path: string): void => {
     tokens.current += 1
     setPlayRequest({ path, token: tokens.current })
-  }
+  }, [])
   const onPlayed = useCallback((token: number) => {
     setPlayRequest(current => current?.token === token ? undefined : current)
   }, [])
-  const activate = (item: SoundItem): void => {
+  const activate = useCallback((item: SoundItem): void => {
     const path = item.entry.path
     if (path === playingPath && playingKey !== undefined) {
       playback.pause(playingKey)
@@ -170,13 +170,20 @@ export function AudioTab(props: AudioTabProps): ReactNode {
     }
     if (path !== view.selected) select(path)
     requestPlay(path)
-  }
-  const step = (direction: 1 | -1): void => {
+  }, [playback, playingKey, playingPath, requestPlay, select, view.selected])
+  const step = useCallback((direction: 1 | -1): void => {
     const next = stepSound(rows, view.selected, direction)
     if (next === undefined) return
     select(next.entry.path)
     if (playingPath !== undefined) requestPlay(next.entry.path)
-  }
+  }, [playingPath, requestPlay, rows, select, view.selected])
+  const changeQuery = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setQuery(event.target.value) }, [setQuery])
+  const clearQueryOnEscape = useCallback((event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'Escape' && view.query !== '') {
+      event.preventDefault()
+      setQuery('')
+    }
+  }, [setQuery, view.query])
 
   let content: ReactNode
   if (scan === undefined) {
@@ -271,13 +278,8 @@ export function AudioTab(props: AudioTabProps): ReactNode {
             spellCheck={false}
             autoComplete="off"
             value={view.query}
-            onChange={(event) => { setQuery(event.target.value) }}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && view.query !== '') {
-                event.preventDefault()
-                setQuery('')
-              }
-            }}
+            onChange={changeQuery}
+            onKeyDown={clearQueryOnEscape}
           />
           {view.query !== '' && (
             <button type="button" className={css.searchClear} aria-label={t('search.clear')} onClick={() => { setQuery('') }}>

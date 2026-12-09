@@ -20,6 +20,7 @@ import {
 import type { GodotFollowItem, GodotRuntimeView } from '../src/types.ts'
 import { fakeAgent } from './agents.ts'
 import { runSpec, scratch, until, writeProject, type Scratch } from './helpers.ts'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const posix = process.platform === 'win32' ? describe.skip : describe
 
@@ -34,6 +35,7 @@ async function setup(maxRuns = 4, admit: () => void = () => {}, idleStopMs = 0) 
   dir = await scratch('sessions')
   ctx = new Context()
   await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(LocalSubprocessRuntime)
   const sessions = new GodotSessions(ctx, maxRuns, admit, idleStopMs)

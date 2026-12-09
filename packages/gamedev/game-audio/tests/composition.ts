@@ -8,10 +8,10 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent, type Model } from '@deepseek-ai/dsh-agent'
-import { createInboxStub, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createInboxStub, createUnpublishedSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { AttachmentId, type ImageAttachmentRef, type SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { Session, SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
@@ -81,9 +81,7 @@ export async function fakeAgent(ctx: Context, id: string, model: string, cwd?: s
   const sessionId = SessionId(id)
   const route = { provider: 'test', model }
   const selection: Model = { current: () => route, select: () => {} }
-  const session = cwd === undefined
-    ? Session.create(sessionId)
-    : Session.create(sessionId, [], { version: SESSION_FORMAT_VERSION, id: sessionId, createdAt: 0, cwd, isSeeded: false })
+  const session = await createUnpublishedSession(ctx, { id: sessionId, ...cwd === undefined ? {} : { meta: { cwd, createdAt: 0 } } })
   const agent: Agent = {
     id: sessionId, options: {}, session, model: selection, inbox: createInboxStub(), status: 'idle', ctx: scope.ctx,
     send: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, cancel() {},
@@ -110,6 +108,7 @@ export async function compose(config: Partial<GameAudio.Config> = {}): Promise<C
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
   const saved: SaveImageAttachment[] = []

@@ -4,9 +4,10 @@
  */
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { AgentModel, modelSelectionProjectionDefinition, type Agent } from '@deepseek-ai/dsh-agent'
-import { createInboxStub } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createInboxStub, createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { type Session, type SessionId } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SessionPromptRequest, SessionRequestId } from '../src/types.ts'
@@ -33,9 +34,10 @@ async function modelFor(context: Context, session: Session): Promise<AgentModel>
 async function composed() {
   const context = ctx = new Context()
   await context.plugin(SessionStore)
+  await context.plugin(MemorySessionDataService)
   await context.plugin(SessionProjectionRegistry)
   await context.plugin(AgentRegistry)
-  const session = context.sessions.create('session-answer' as SessionId, { meta: { cwd: '/proj' } })
+  const session = await createLiveSession(context, { id: 'session-answer' as SessionId, meta: { cwd: '/proj' } })
   const steer = vi.fn<(message: UserMessage) => void>()
   const followup = vi.fn<(message: UserMessage) => void>()
   const agent: Agent = {

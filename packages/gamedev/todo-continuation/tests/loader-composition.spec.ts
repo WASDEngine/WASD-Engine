@@ -25,7 +25,8 @@ import { loadOverlayPatches } from '@deepseek-ai/dsh-app-boot'
 import * as Llm from '@deepseek-ai/dsh-llm'
 import { createUserMessage, type MessageSource, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import * as PlanMode from '@deepseek-ai/dsh-plan-mode'
-import * as SessionStore from '@deepseek-ai/dsh-session'
+import * as SessionStore from '@deepseek-ai/dsh-session-store'
+import * as PersistedSessionData from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import * as SessionProjection from '@deepseek-ai/dsh-session-projection'
 import * as SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -46,7 +47,8 @@ const PRESET_ROWS = ['planning', 'tool-todo', 'todo-continuation'] as const
 /** What the Loader imports for each row of the test composition, as the module namespace a real import returns. */
 const MODULES = new Map<string, unknown>([
   ['@deepseek-ai/dsh-llm', Llm],
-  ['@deepseek-ai/dsh-session', SessionStore],
+  ['@deepseek-ai/dsh-session-store', SessionStore],
+  ['@deepseek-ai/dsh-session-data-persisted', PersistedSessionData],
   ['@deepseek-ai/dsh-session-projection', SessionProjection],
   ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
   ['@deepseek-ai/dsh-tools', Tools],
@@ -107,7 +109,8 @@ async function boot(): Promise<Context> {
   ]
   await writeFile(configPath, [
     "- name: '@deepseek-ai/dsh-llm'",
-    "- name: '@deepseek-ai/dsh-session'",
+    "- name: '@deepseek-ai/dsh-session-store'",
+    "- name: '@deepseek-ai/dsh-session-data-persisted'",
     "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tools'",
