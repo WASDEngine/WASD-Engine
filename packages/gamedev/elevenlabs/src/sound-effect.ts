@@ -23,8 +23,8 @@ import type { ElevenLabsToolHost, ElevenLabsToolSurface } from './tools.ts'
 import type { ElevenLabsAudio } from './types.ts'
 
 /**
- * Milliseconds that a call keeps after its last sound may start: what finishing and saving need once a sound arrives,
- * so that the call's own time limit cuts off nothing that was paid for.
+ * Milliseconds that a call keeps after the time limit of its last sound, in a sound effect, speech, or music call: what
+ * finishing and saving need once a sound arrives, so that the call's own time limit cuts off nothing that was paid for.
  */
 export const FINISH_MARGIN_MS = 30_000
 
