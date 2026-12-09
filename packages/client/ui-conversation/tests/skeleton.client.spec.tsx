@@ -237,6 +237,7 @@ function mount(
       return (
         <ConversationSessionHeader
           hideChrome={(owner as Pick<ConversationSessionHeaderSlotProps, 'hideChrome'>).hideChrome}
+          trailing={(owner as Pick<ConversationSessionHeaderSlotProps, 'trailing'>).trailing}
           sessionId={SID}
           SessionProvider={({ children }) => children}
           useSession={useSession}
@@ -463,6 +464,22 @@ describe('ConversationRoot resident composer', () => {
     expect(b.slotCalls).not.toContain('conversation.session.header')
     expect(b.view.queryByRole('tablist')).toBeNull()
     expect(b.view.queryByTestId('view-conversation.session.header.corner')).toBeNull()
+  })
+
+  it('shows the trailing seat at the title row\'s end, before the corner, with or without a Session', () => {
+    const trailing = (b: ReturnType<typeof mount>) => b.view.getByTestId('view-conversation.header.trailing').parentElement
+    const none = mount(sessionSnapshotOf(), [], undefined, { sessionId: undefined })
+    expect(trailing(none)?.hasAttribute('data-conversation-header-trailing')).toBe(true)
+    expect(trailing(none)?.parentElement?.parentElement?.tagName).toBe('HEADER')
+    none.view.unmount()
+    const active = mount(sessionSnapshotOf())
+    expect(trailing(active)?.nextElementSibling?.hasAttribute('data-conversation-header-corner')).toBe(true)
+    expect(trailing(active)?.previousElementSibling?.contains(active.view.getByTestId('view-conversation.session.header.utilities'))).toBe(true)
+    active.view.unmount()
+    // A blank Session hides the title and utilities but keeps the seat.
+    const blank = mount(sessionSnapshotOf({ blank: true }))
+    expect(blank.slotCalls).not.toContain('conversation.session.header.utilities')
+    expect(trailing(blank)?.nextElementSibling?.hasAttribute('data-conversation-header-corner')).toBe(true)
   })
 
   it('does not redispatch composer child slots for an unrelated Session publication', () => {

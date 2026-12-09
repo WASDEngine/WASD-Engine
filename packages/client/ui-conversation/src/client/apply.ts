@@ -448,6 +448,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
     name: 'conversation.header',
     children: {
       'conversation.header.leading': { kind: 'single', scope: 'root' },
+      'conversation.header.trailing': { kind: 'list', scope: 'root' },
       'conversation.session.header': { kind: 'single', scope: 'session' },
     },
   }, ConversationHeader)

@@ -5,7 +5,8 @@
  * pill, and the actions under the title, over a placeholder with the title's first letter, with Start developing alone
  * in the tile's middle while a project's folder holds no game, and the Play pill and Keep developing once it holds one;
  * while no project exists, the New game tile that asks for the Create game project dialog, with the untitled box of the
- * prompt and what to ask the agent beside it; and under either, the section that another plugin fills.
+ * prompt and what to ask the agent beside it; under either, the section that another plugin fills; and in the top strip,
+ * the switch back to the built-in agent.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -13,6 +14,8 @@ import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/c
 import type { WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { OnboardingSettings } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { GameMcpView, GameProjectState } from '@deepseek-ai/dsh-game-mcp/types'
 import { AgentProjects, type AgentProjectsProps } from '../src/client/AgentProjects.tsx'
@@ -47,6 +50,11 @@ function view(
   const serverStore = createSnapshotStore<ServerSnapshot>(snapshot)
   const workspaceStore = createSnapshotStore<WorkspaceSnapshot>(workspaces(items))
   const sessionStore = createSnapshotStore<SessionListState>(sessions)
+  const onboardingStore = createSnapshotStore<ConfigFormSnapshot<OnboardingSettings>>({
+    status: 'ready', writable: true, base: {}, user: {}, revision: 1,
+    value: { version: 1, step: 'done', usage: 'compact', developerTools: false, workflow: 'agent' },
+  })
+  const setWorkflow = vi.fn(async () => true)
   const owners: AgentProjectOwner[] = []
   const newGame = vi.fn()
   const renderSlot = vi.fn((name: string, owner: AgentProjectOwner) => {
@@ -60,6 +68,7 @@ function view(
     useServer: bindSnapshotSelector(serverStore),
     useWorkspaces: bindSnapshotSelector(workspaceStore),
     useSessions: bindSnapshotSelector(sessionStore),
+    useOnboarding: bindSnapshotSelector(onboardingStore),
     copyText: async () => true,
     // A folder whose state a spec does not set is never read to the end, so its tile's middle stays empty.
     projectState: (projectDir: string) => {
@@ -67,11 +76,13 @@ function view(
       return state === undefined ? new Promise<GameProjectState>(() => {}) : Promise.resolve(state)
     },
     newGame,
+    setWorkflow,
+    focusHandoff: { request: () => {}, take: () => false },
     renderSlot,
     t,
   } as AgentProjectsProps
   render(<AgentProjects {...props} />)
-  return { serverStore, workspaceStore, sessionStore, owners, renderSlot, newGame }
+  return { serverStore, workspaceStore, sessionStore, owners, renderSlot, newGame, setWorkflow }
 }
 
 it('titles the main column and lists the projects most recently active first, each as a tile', async () => {
@@ -174,4 +185,14 @@ it('names an agent that the Host does not recognize with the copy\'s stand-in', 
     { '/Users/me/Games/Racer': 'empty' })
   fireEvent.click(await screen.findByRole('button', { name: 'Start developing Racer' }))
   expect(screen.getByRole('dialog', { name: 'Start developing Racer' }).textContent).toContain('paste it into your agent')
+})
+
+it('shows the switch back to the built-in agent in its top strip, which saves the choice', () => {
+  const { setWorkflow } = view([project('Racer', '2026-11-10T00:00:00.000Z')], sessionList([]))
+  const toggle = screen.getByRole('radiogroup', { name: en['workflow.label'] })
+  // The switch sits in the draggable strip above the heading.
+  expect(toggle.closest('[data-window-drag]')?.nextElementSibling?.contains(screen.getByRole('heading', { level: 1 }))).toBe(true)
+  expect(within(toggle).getByRole('radio', { name: en['workflow.switch.agent'] }).getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(within(toggle).getByRole('radio', { name: en['workflow.switch.builtIn'] }))
+  expect(setWorkflow).toHaveBeenCalledExactlyOnceWith('standalone')
 })

@@ -242,6 +242,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       owner: {
         /** Parent-owned visibility shared with the header container styling. */
         hideChrome: boolean
+        /**
+         * The resident header's `conversation.header.trailing` entries, which the title row shows before the corner even
+         * while it hides its chrome; absent where no resident header renders this one.
+         */
+        trailing?: ReactNode
       }
     }
     /** Optional replacement for one Session breadcrumb title; overlays must portal because the title area clips overflow. */
@@ -267,6 +272,15 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       kind: 'single'
       scope: 'root'
       owner: ConversationHeaderLeadingOwnerProps
+    }
+    /**
+     * Right-aligned controls in ascending order, available without a Session and on a blank one: the title row shows
+     * them after the Session utilities and before the corner (WASD Engine).
+     */
+    'conversation.header.trailing': {
+      kind: 'list'
+      scope: 'root'
+      owner: ConversationHeaderTrailingOwnerProps
     }
     /**
      * The header's far-right corner, past the utilities' edge and into the
@@ -442,6 +456,12 @@ export interface ConversationHeaderCornerOwnerProps {
 /** The leading seat exposes global navigation independently of a Session. */
 export interface ConversationHeaderLeadingOwnerProps {
   /** Marker field: the occupant receives no owner-specific values. */
+  children?: never
+}
+
+/** The trailing seat's entries derive their state independently of a Session. */
+export interface ConversationHeaderTrailingOwnerProps {
+  /** Marker field: entries receive no owner-specific values. */
   children?: never
 }
 
@@ -772,7 +792,7 @@ export type ConversationSessionSlotProps =
 /** Full props of the resident navigation header. */
 export type ConversationHeaderProps =
   PropsRuntime<'conversation.header'>
-  & PropsRenderSlots<'conversation.header.leading' | 'conversation.session.header'>
+  & PropsRenderSlots<'conversation.header.leading' | 'conversation.header.trailing' | 'conversation.session.header'>
 
 /** Full props of the strict Session header. */
 export type ConversationSessionHeaderSlotProps =

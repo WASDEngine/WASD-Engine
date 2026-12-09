@@ -58,6 +58,7 @@
 :global([data-platform='darwin']) .headerLeading,
 :global([data-platform='darwin']) .headerActions,
 :global([data-platform='darwin']) .headerUtilities,
+:global([data-platform='darwin']) .headerTrailing,
 :global([data-platform='darwin']) .headerCorner {
   -webkit-app-region: no-drag;
 }
@@ -191,6 +192,26 @@
 
 .headerUtilities:empty {
   display: none;
+}
+
+/* WASD Engine: the trailing seat sits at the row's end before the corner, 8px
+   after the utilities, and takes the row's free space while the chrome is
+   hidden or no Session exists; the corner then keeps the 8px gap after it. */
+.headerTrailing {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  padding-left: 8px;
+}
+
+.headerTrailing:empty {
+  display: none;
+}
+
+.headerTrailing:not(:empty) + .headerCorner {
+  margin-left: 8px;
 }
 
 /* The far-right corner seat reaches 16px into the header's 28px right padding,

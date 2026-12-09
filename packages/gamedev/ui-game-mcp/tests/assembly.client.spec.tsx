@@ -7,7 +7,8 @@
  * project's actions and the project folders read through the game MCP Remote for the tiles' buttons, the New game tile's
  * request for the Create game project dialog, which then offers no Open existing folder, the games as buttons in place of
  * the sidebar's Workspace browser, a sidebar without New Session, and the Connect another agent row above Join Discord at
- * the sidebar foot.
+ * the sidebar foot; and the switch between the built-in agent and the user's own agent in the conversation header's
+ * trailing seat, which shares its save and focus hand-off with the projects view's.
  */
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
@@ -21,6 +22,7 @@ import { AgentProjectList } from '../src/client/AgentProjectList.tsx'
 import { AgentProjects, type AgentProjectsInjected } from '../src/client/AgentProjects.tsx'
 import { AgentLogoRow, AgentSetupIcon, AgentSetupSection, AgentSetupStep } from '../src/client/AgentSetup.tsx'
 import { AgentSetupLink } from '../src/client/AgentSetupLink.tsx'
+import { WorkflowToggle, type WorkflowToggleInjected } from '../src/client/WorkflowToggle.tsx'
 
 const it = createClientTest({ roster: webApp })
 const mounted = createClientTest({ roster: webApp }, { mount: true })
@@ -182,4 +184,26 @@ mounted('shows no New Session in the sidebar while the user builds games with an
   mock.unary('settings/describe', onboardingServed('standalone'))
   mock.streams.push('$events', { type: 'emit', event: 'settings/document-updated', args: ['ui-settings-account', 2] })
   await vi.waitFor(() => { expect(bar()?.querySelector('button')?.getAttribute('aria-label')).toBe('New session') })
+}, 60_000)
+
+it('puts the switch between the built-in agent and the user\'s own agent in the conversation header', async ({ mock, start }) => {
+  mock.unary('settings/describe', onboardingServed('standalone'))
+  const c = await start()
+  const header = () => c.ctx.slots.entries('conversation.header.trailing').filter(entry => entry.component === WorkflowToggle)
+  await vi.waitFor(() => { expect(header().map(entry => entry.options.id)).toEqual(['game-mcp-workflow']) })
+  const headerInject = header()[0]?.inject
+  expect(headerInject).toBeDefined()
+  const headerFace = (headerInject as (() => WorkflowToggleInjected) & NonNullable<typeof headerInject>)()
+  await c.ctx.configForms.describe().ensure()
+  expect(headerFace.hooks.onboarding.getSnapshot().value?.workflow).toBe('standalone')
+  // With another agent, the projects view shadows the header and shows its own switch with the same save and hand-off.
+  mock.unary('settings/describe', onboardingServed('agent'))
+  mock.streams.push('$events', { type: 'emit', event: 'settings/document-updated', args: ['ui-settings-account', 2] })
+  const projects = () => c.ctx.slots.entries('main').find(entry => entry.component === AgentProjects)
+  await vi.waitFor(() => { expect(projects()).toBeDefined() })
+  const projectsInject = projects()?.inject
+  const projectsFace = (projectsInject as (() => AgentProjectsInjected) & NonNullable<typeof projectsInject>)()
+  expect(projectsFace.setWorkflow).toBe(headerFace.setWorkflow)
+  expect(projectsFace.focusHandoff).toBe(headerFace.focusHandoff)
+  expect(projectsFace.hooks.onboarding).toBe(headerFace.hooks.onboarding)
 }, 60_000)

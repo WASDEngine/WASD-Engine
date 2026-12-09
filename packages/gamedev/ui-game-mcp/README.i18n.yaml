@@ -3,26 +3,26 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/ui-game-mcp/README.md
 /:
-  en: ab852b8b696e3ffb
-  zh: ad27415bd1c77334
+  en: 103657b56fdab972
+  zh: f7d49caa9251799e
 /deepseek-ai-dsh-client-ui-game-mcp:
   en: 05fcf62d8f5568fc
   zh: 2daeeb0f76f67fbe
 /deepseek-ai-dsh-client-ui-game-mcp/summary:
-  en: e27bf3beadd139d7
-  zh: c7339e041c02ffbc
+  en: 69b459d90518c7e5
+  zh: 36be24328a970292
 /deepseek-ai-dsh-client-ui-game-mcp/table-of-contents:
   en: d152484eb41ac6b4
   zh: a134331a31395608
 /deepseek-ai-dsh-client-ui-game-mcp/use-this-package:
-  en: 9a59db7af1cd01d4
-  zh: 006cbecfd2a607ac
+  en: e6c4a04d0fb82732
+  zh: 274066b7f7739058
 /deepseek-ai-dsh-client-ui-game-mcp/use-this-package/default-composition:
-  en: 527baf512621e5ca
-  zh: b97c75e9cae88714
+  en: 171e30d3e347e33d
+  zh: 9ee939849153aa7f
 /deepseek-ai-dsh-client-ui-game-mcp/use-this-package/the-setup:
-  en: 6c72a6bcf2b1986e
-  zh: 9085f643ff093fcf
+  en: 1694d8081bf750ba
+  zh: 227426449609d724
 /deepseek-ai-dsh-client-ui-game-mcp/use-this-package/the-projects-view:
   en: 3a6348dd1bd21277
   zh: a56d945eed3a5064

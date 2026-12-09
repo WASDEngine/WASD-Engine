@@ -1,5 +1,5 @@
 ---
-description: "Browser half of WASD Engine's MCP server, for maintainers changing Set up with another agent, the Desktop introduction's setup step with the logos on its With another agent card and the Other agents section of Settings, with its agents' logos, setup prompt, connection state, and the choice of how the user builds games; the projects view that replaces the conversation while the user builds games with another agent, with the slots that fill each project's tile; or how the window opens the Session whose game a connected agent starts."
+description: "Browser half of WASD Engine's MCP server, for maintainers changing Set up with another agent, the Desktop introduction's setup step with the logos on its With another agent card and the Other agents section of Settings, with its agents' logos, setup prompt, connection state, and the choice of how the user builds games, which a switch at the top right of the main column also changes; the projects view that replaces the conversation while the user builds games with another agent, with the slots that fill each project's tile; or how the window opens the Session whose game a connected agent starts."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Let Claude Code, Codex, or another agent on this computer use WASD Engine's game tools. The Desktop introduction asks how the user builds games; With another agent, whose card shows the agents' logos, leads to the prompt to paste into the agent, and a signed-out user then signs in. Settings keeps the setup as Other agents. With that choice, the main column lists the game projects instead of the conversation, with Playtest, Start developing, and agent prompts. When a connected agent starts its game, the window opens its Session. The Host half, [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md), serves the tools and writes the prompt.
+Let Claude Code, Codex, or another agent on this computer use WASD Engine's game tools. The Desktop introduction asks how the user builds games; With another agent leads to the prompt to paste into the agent. Settings keeps the setup as Other agents, and a switch at the main column's top right changes the choice. With that choice, the main column lists the game projects instead of the conversation, with Playtest, Start developing, and agent prompts. When a connected agent starts its game, the window opens its Session. The Host half, [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.md), serves the tools and writes the prompt.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Let Claude Code, Codex, or another agent on this computer use WASD Engine's game
 <a id="use-this-package"></a>
 ## Use this package
 
-In the Desktop app, the introduction asks **How will you build your games?**, and **With another agent** leads to **Set up with another agent**; a signed-out user signs in to WASD Engine after it. Later, open **Settings → Other agents** to change the choice or see the setup. Copy the prompt, paste it into the other agent, and follow what the agent asks, such as restarting it.
+In the Desktop app, the introduction asks **How will you build your games?**, and **With another agent** leads to **Set up with another agent**; a signed-out user signs in to WASD Engine after it. Later, switch between **Built-in agent** and **Your agent** at the top right of the main column to change the choice, or open **Settings → Other agents** to change it or see the setup. Copy the prompt, paste it into the other agent, and follow what the agent asks, such as restarting it.
 
 ### Default composition
 
@@ -36,13 +36,15 @@ The fork patch file [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdeng
   name: '@deepseek-ai/dsh-client-ui-game-mcp'
 ```
 
-The row takes no configuration, and its Host half does nothing: the row exists so that the Host serves the browser half. The browser half mounts the `gameMcp` Remote of `@deepseek-ai/dsh-game-mcp` itself, fills the introduction's `settings.account.onboarding.agents` step and `settings.account.onboarding.agent-logos` row of [`ui-settings-account`](../../client/ui-settings-account/README.md), which then asks how the user builds games, adds the `other-agents` section to Settings, shows the projects view in the main column while the choice is With another agent, and opens Sessions through `uiWorkspace`. A profile patch entry `- id: ui-game-mcp` with `disabled: true` removes the step, the logos, the choice, the section, the projects view, and the window's opening of Sessions, and leaves the server running.
+The row takes no configuration, and its Host half does nothing: the row exists so that the Host serves the browser half. The browser half mounts the `gameMcp` Remote of `@deepseek-ai/dsh-game-mcp` itself, fills the introduction's `settings.account.onboarding.agents` step and `settings.account.onboarding.agent-logos` row of [`ui-settings-account`](../../client/ui-settings-account/README.md), which then asks how the user builds games, adds the `other-agents` section to Settings and the switch to the root-scoped `conversation.header.trailing` seat of [`ui-conversation`](../../client/ui-conversation/README.md), shows the projects view in the main column while the choice is With another agent, and opens Sessions through `uiWorkspace`. A profile patch entry `- id: ui-game-mcp` with `disabled: true` removes the step, the logos, the choice, the section, the switch, the projects view, and the window's opening of Sessions, and leaves the server running.
 
 ### The setup
 
 The step and the section show the same setup: the logos of ChatGPT, Claude, Gemini, Grok, MiniMax, DeepSeek, Kimi, and GLM on white tiles, in the website's order, the setup prompt, a Copy prompt button, and the server's state: starting, waiting for an agent, the name of the agent that connected, the reason the server does not run, or a lost connection to the Host. When the host refuses the clipboard, as an embedded browser does, the button selects the prompt so the user can copy it with the keyboard. The step takes the introduction's heading and classes. Continue finishes the introduction whether or not an agent connected: WASD Engine's introduction shows it at the right of the row under the page, opposite its Back, which returns to the choice before it, and the step shows a Continue of its own only when the introduction passes `next`.
 
 Below the setup, the section shows the choice as two options, WASD Engine on its own and With another agent. The choice is the `workflow` field of the introduction's progress in the `ui-settings-account` settings namespace, so it belongs to the installation; a failed save says so and keeps the saved choice.
+
+The same choice shows at the top right of the main column as a switch labeled **How you build games**, with **Built-in agent** and **Your agent**: in the conversation header, with or without a Session, while the user builds games in WASD Engine's Sessions, and in the projects view's top strip while they build them with another agent. A choice shows at once while it saves, and the main column follows the saved choice; a refused or failed save shows the saved choice again and says so under the switch for 5 seconds. While the choice loads or the Host takes no writes, the switch shows the saved choice and takes none. Where the row is under 520px wide, the switch shows only its icons and names each choice in its tooltip. The arrow keys move the choice, and a choice made from the keyboard hands the focus to the switch of the view that replaces this one.
 
 The step and the section exist only while the Peer may call `gameMcp/watch`, which LiveShare keeps for the owner. They read the server's view through `gameMcp.watch` while they show and reopen the stream after a break, waiting 1 second at first and up to 30 seconds. Each logo file in `src/client/assets/` names its trademark owner and source.
 

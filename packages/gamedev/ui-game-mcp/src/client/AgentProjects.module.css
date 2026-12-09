@@ -8,11 +8,20 @@
   color: var(--dsw-alias-label-primary);
 }
 
-/* The window's top strip, empty and draggable like the conversation header's: at least the frame's top clearance tall,
-   and clear of the window chrome that the frame publishes while macOS hides the collapsed sidebar (ui-layout AppFrame). */
+/* The window's top strip, draggable like the conversation header's: at least the frame's top clearance tall, and clear
+   of the window chrome that the frame publishes while macOS hides the collapsed sidebar (ui-layout AppFrame). Its right
+   end holds the switch back to the built-in agent at the place where the conversation header holds it: 10px down, in the
+   header's 28px right padding. Like the header's title row, it is the inline-size container whose width the switch
+   reads to drop its labels. */
 .toolbar {
   flex: none;
+  container-type: inline-size;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  box-sizing: border-box;
   min-height: max(28px, var(--dsh-frame-top-clearance, 0px));
+  padding: 10px 28px 0 20px;
 }
 
 .body {

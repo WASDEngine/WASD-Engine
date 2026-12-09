@@ -12,10 +12,11 @@ import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { OnboardingSettings } from '@deepseek-ai/dsh-client-ui-settings-account/client'
+import type { OnboardingSettings, OnboardingWorkflow } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-game-mcp/remote'
@@ -29,6 +30,7 @@ import {
 } from './AgentSetup.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { createServerSource, type ServerSource } from './source.ts'
+import { WorkflowToggle, type WorkflowToggleInjected } from './WorkflowToggle.tsx'
 
 /** Services required before the Remote contribution mounts. */
 export const inject = ['remote', 'slots', 'locale', 'remoteAccess', 'configForms']
@@ -41,6 +43,9 @@ const ONBOARDING_ENTRY = 'ui-settings-account'
 
 /** Key of the main column's Conversation, which the projects view shadows. */
 const CONVERSATION_PANEL = 'conversation'
+
+/** Id of the switch between the built-in agent and the user's own agent in the conversation header. */
+const WORKFLOW_TOGGLE_ID = 'game-mcp-workflow'
 
 /** Id of the agent status row at the sidebar foot. */
 const SIDEBAR_SETUP_ID = 'game-mcp-setup'
@@ -124,8 +129,26 @@ function registerUi(ctx: Context): void {
       hooks: { server: source.observable },
       copyText: writeClipboard,
     })
+    const setWorkflow = (workflow: OnboardingWorkflow): Promise<boolean> => onboarding.set('workflow', workflow)
+    // Only one switch shows at a time: the conversation header's or the projects view's.
+    let focusPending = false
+    const focusHandoff: WorkflowToggleInjected['focusHandoff'] = {
+      request: (pending) => { focusPending = pending },
+      take: () => {
+        const pending = focusPending
+        focusPending = false
+        return pending
+      },
+    }
+    const workflowInjected = (): WorkflowToggleInjected => ({
+      hooks: { onboarding },
+      setWorkflow,
+      focusHandoff,
+    })
     const projectsInjected = (): AgentProjectsInjected => ({
       ...injected(),
+      ...workflowInjected(),
+      hooks: { server: source.observable, onboarding },
       projectState: async (projectDir) => {
         const result = await ctx.remote.gameMcp.projectState(projectDir)
         // A read that failed offers no Start developing, as for a folder that cannot be read.
@@ -136,7 +159,7 @@ function registerUi(ctx: Context): void {
     const sectionInjected = (): AgentSetupSectionInjected => ({
       hooks: { server: source.observable, onboarding },
       copyText: writeClipboard,
-      setWorkflow: workflow => onboarding.set('workflow', workflow),
+      setWorkflow,
     })
     // The introduction shows the step and the logos before a signed-out user signs in; Settings, which only a signed-in
     // user reaches, keeps the section.
@@ -164,6 +187,11 @@ function registerUi(ctx: Context): void {
         'game-mcp.projects.areas': { kind: 'single', scope: 'root' },
       },
     }, AgentProjects))
+    // The Build page's switch between the built-in agent and the user's own agent: the conversation header shows it
+    // while the user builds in WASD Engine's Sessions, and the projects view, which shadows that header, its own.
+    yield ctx.slots.inject('conversation.header.trailing', () => ctx.slots.register({
+      name: 'conversation.header.trailing', id: WORKFLOW_TOGGLE_ID, locale: NS, inject: workflowInjected,
+    }, WorkflowToggle))
     yield ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
       name: 'settings.section.icon', id: SECTION_ID,
     }, AgentSetupIcon))
