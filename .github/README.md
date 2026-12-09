@@ -187,7 +187,7 @@ Ask your agent to "make this game multiplayer for up to 8 friends." It adds onli
 
 ## One game. Every screen.
 
-As soon as your game is playable, your agent offers to share it. **Export / Share** builds full-screen Windows and Mac apps on every release, and a web version whenever you want one.
+As soon as your game is playable, your agent offers to share it. **Export / Share** builds Windows and Mac apps on every release, full screen when your game scales to the window, and a web version whenever you want one.
 
 - **Its own page.** Players download your game from its page at wasdengine.com, install it in one click with WASD Engine, or play it in their browser. List it on [Explore](https://wasdengine.com/explore) or keep the link private.
 - **Steam and phones.** Upload the Windows and Mac builds to Steam through your Steamworks account, or export an Android APK, an Xcode project for iPhone and iPad, or a web build for itch.io.

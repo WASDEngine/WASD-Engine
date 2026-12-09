@@ -12,9 +12,8 @@ import { drawWaveformSheet, type WaveformColumns, type WaveformSound } from '@de
 import { encodePng } from '@deepseek-ai/dsh-game-audio/png'
 import { drawLabel, runSet, textBlocks, writeWhole, type SetOutcome } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { AudioRequestError, classifyFailure, MAYBE_CHARGED } from './api.ts'
+import { AudioRequestError, classifyFailure, generateWithin } from './api.ts'
 import {
   finishSound, holdFiles, LOUDNESS_RANGE, MAX_SOUND_PROMPT_CHARACTERS, PEAK_CEILING_DBFS, planSounds, soundBody, SOUND_EFFECT_SCHEMA,
   type FinishedSound, type PlannedSound, type SoundEffectValue, type SoundRow,
@@ -24,16 +23,13 @@ import type { ElevenLabsToolHost, ElevenLabsToolSurface } from './tools.ts'
 import type { ElevenLabsAudio } from './types.ts'
 
 /**
- * Milliseconds that a call keeps after its last sound may start: what finishing and saving need once a sound arrives,
- * so that the call's own time limit cuts off nothing that was paid for.
+ * Milliseconds that a call keeps after the time limit of its last sound, in a sound effect, speech, or music call: what
+ * finishing and saving need once a sound arrives, so that the call's own time limit cuts off nothing that was paid for.
  */
 export const FINISH_MARGIN_MS = 30_000
 
 /** A single sound within this many milliseconds of the last one adds a line on making sounds as a set. */
 const NUDGE_MS = 60_000
-
-/** The code of a sound's own time limit. */
-const GENERATION_TIMEOUT = 'ELEVENLABS_GENERATION_TIMEOUT'
 
 /** The name of a set's picture. */
 const PICTURE_NAME = 'sound-effects.png'
@@ -224,19 +220,13 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
 async function makeSound(
   host: ElevenLabsToolHost, sound: PlannedSound, replaced: boolean, trim: boolean, signal: AbortSignal,
 ): Promise<MadeSound> {
-  const bounded = deadline(signal, host.generationTimeoutMs, GENERATION_TIMEOUT)
   const named = { file: sound.file, path: sound.path, format: sound.format, loop: sound.loop } as const
   let audio: ElevenLabsAudio
   try {
-    audio = await host.api.generate('sound-effects', soundBody(sound), bounded.signal)
+    audio = await generateWithin(host.api, 'sound-effects', soundBody(sound), signal, host.generationTimeoutMs)
   } catch (error) {
-    if (!signal.aborted && timeoutOf(bounded.signal, GENERATION_TIMEOUT) !== undefined) {
-      throw new AudioRequestError(`ElevenLabs did not finish within ${Math.round(host.generationTimeoutMs / 1000)} s. ${MAYBE_CHARGED}`, undefined, { kind: 'timeout' })
-    }
     if (error instanceof AudioRequestError && error.kind === 'lost') return { row: { ...named, status: 'unsaved', reason: 'could not be saved: its download broke off.' } }
     throw error
-  } finally {
-    bounded[Symbol.dispose]()
   }
   const base = { ...named, durationMs: audio.durationMs } as const
   let finished: FinishedSound

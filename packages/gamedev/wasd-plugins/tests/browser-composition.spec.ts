@@ -98,10 +98,10 @@ function gamesSite(token: string) {
     return { id, slug: game.slug, title: game.title, url: `${SITE}/games/${game.slug}`, latest_version: game.versions, visibility: game.visibility }
   }
   /** Store a build as a version's download of `platform`, which the site offers once its malware scan passes. */
-  const store = async (id: string, platform: string, version: number, body: Blob) => {
+  const store = async (id: string, platform: string, version: number, body: BodyInit | null | undefined) => {
     const target = games.get(id)!
     target.downloads.push(`${platform} ${String(version)}`)
-    const bytes = (await body.arrayBuffer()).byteLength
+    const bytes = (await new Response(body).arrayBuffer()).byteLength
     return { platform, version, url: `${SITE}/games/${target.slug}/download/${platform}?v=${String(version)}`, bytes, status: 'pending' }
   }
   const fetchSite = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -111,7 +111,7 @@ function gamesSite(token: string) {
     if (download !== null && init?.method === 'PUT') {
       const [, id = '', version = '', platform = ''] = download
       if (!games.has(id)) return json(404, { error: { message: 'No such release.' } })
-      return json(200, { game: gameJson(id), download: await store(id, platform, Number(version), init.body as Blob) })
+      return json(200, { game: gameJson(id), download: await store(id, platform, Number(version), init.body) })
     }
     const [, id, part] = /^\/api\/v1\/games(?:\/([^/]+))?(\/releases|\/credits)?$/u.exec(url.pathname) ?? []
     if (id === undefined && init?.method === 'POST') {
@@ -134,7 +134,7 @@ function gamesSite(token: string) {
     // A version without a Web build is the desktop build its upload names.
     const platform = url.searchParams.get('platform')
     if (platform !== null) {
-      const download = await store(id, platform, game.versions, init?.body as Blob)
+      const download = await store(id, platform, game.versions, init?.body)
       return json(201, { game: gameJson(id), release: { ...release, play_url: null, total_bytes: 0 }, download })
     }
     return json(201, { game: gameJson(id), release: { ...release, play_url: `${SITE}/game-files/${id}/${game.versions}/index.html`, total_bytes: 4 } })

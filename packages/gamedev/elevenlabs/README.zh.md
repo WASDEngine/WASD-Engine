@@ -43,8 +43,8 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 |---|---|---|
 | `apiOrigin` | `https://api.wasdengine.com` | WASD Engine API 的源；账号登录只把令牌交给它的 `inferenceOrigin`，因此两者必须一致 |
 | `searchTimeoutMs` | `30000` | 一次 `elevenlabs_voices` 调用的时限 |
-| `generationTimeoutMs` | `210000` | 一次 `elevenlabs_speech` 或 `elevenlabs_clone_voice` 调用的时限，以及 `elevenlabs_sound_effect` 调用中每个声音的时限 |
-| `musicTimeoutMs` | `660000` | 一次 `elevenlabs_music` 调用的时限 |
+| `generationTimeoutMs` | `210000` | 一次 `elevenlabs_speech` 调用中音频的时限（调用另有 30 秒用于保存它）、一次 `elevenlabs_clone_voice` 调用的时限，以及 `elevenlabs_sound_effect` 调用中每个声音的时限 |
+| `musicTimeoutMs` | `660000` | 一次 `elevenlabs_music` 调用中音乐的时限，调用另有 30 秒用于保存它 |
 | `batchTimeoutMs` | `600000` | 一次 `elevenlabs_sound_effect` 调用的时限；任何声音都不会晚于它减去 `generationTimeoutMs` 和 30 秒之后开始，因此它必须比这两者之和更长 |
 | `maxItems` | `64` | 一次 `elevenlabs_sound_effect` 调用最多制作的声音数 |
 | `maxConcurrent` | `2` | 同时制作的最多声音数，由插件的所有调用共用 |
@@ -75,7 +75,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 ### 价格与账号
 
-WASD Engine API 按 ElevenLabs 的 API 价格，把每次生成的费用计入账号套餐的 AI 用量：语音按其文本的字符数计费，音效和音乐按返回音频的时长计费。查找声音、被拒绝的生成和从未发出的请求不产生费用；API 应答后下载中断的生成仍会计费，一组音效会把它列为已制作但未保存的声音。连接在请求发出后失败、应答中没有音频，或在时间上限内没有应答的生成可能已经计费。它的错误会这样说明，一组音效中未制作声音的列表也会；只有被自身时间上限停止的语音或音乐调用例外，它以通用的超时错误结束。请求经由进程的 HTTP 分发器发出，它遵循代理设置；请求等待应答和音频的每一部分，最多为 `searchTimeoutMs`、`generationTimeoutMs` 和 `musicTimeoutMs` 中最长的一个再加 60 秒，因此结束请求的是工具的时间上限，而不是 undici 自身 300 秒的上限。套餐的 AI 用量用完后，调用失败并附上 API 的 “Usage limit reached” 消息，并请 agent 让用户升级套餐或开启自动充值。WASD Engine 未登录时，每次调用都请 agent 让用户登录；API 拒绝的令牌（HTTP 401）会报告给账号服务，若它仍是已保存的令牌，账号服务会退出登录。
+WASD Engine API 按 ElevenLabs 的 API 价格，把每次生成的费用计入账号套餐的 AI 用量：语音按其文本的字符数计费，音效和音乐按返回音频的时长计费。查找声音、被拒绝的生成和从未发出的请求不产生费用；API 应答后下载中断的生成仍会计费，一组音效会把它列为已制作但未保存的声音。连接在请求发出后失败、应答中没有音频，或在时间上限内没有应答的生成可能已经计费。它的错误会这样说明，一组音效中未制作声音的列表也会。请求经由进程的 HTTP 分发器发出，它遵循代理设置；请求等待应答和音频的每一部分，最多为 `searchTimeoutMs`、`generationTimeoutMs` 和 `musicTimeoutMs` 中最长的一个再加 60 秒，因此结束请求的是工具的时间上限，而不是 undici 自身 300 秒的上限。套餐的 AI 用量用完后，调用失败并附上 API 的 “Usage limit reached” 消息，并请 agent 让用户升级套餐或开启自动充值。WASD Engine 未登录时，每次调用都请 agent 让用户登录；API 拒绝的令牌（HTTP 401）会报告给账号服务，若它仍是已保存的令牌，账号服务会退出登录。
 
 ### 克隆声音
 

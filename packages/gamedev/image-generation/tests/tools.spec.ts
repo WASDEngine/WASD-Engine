@@ -458,14 +458,14 @@ function brokenAnswer(status: number, headers: Record<string, string> = {}): () 
 describe('ImageApi', () => {
   it.each(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'])('names a request that %s kept from being sent, which costs nothing', async (code) => {
     const error = await generationError(imageApi(() => Promise.reject(fetchFailed(code))))
-    expect(error).toMatchObject({ kind: 'unsent', status: undefined, message: 'Cannot reach WASD Engine at https://api.example: fetch failed' })
+    expect(error).toMatchObject({ kind: 'unsent', status: undefined, message: `Cannot reach WASD Engine at https://api.example: fetch failed: ${code}` })
   })
 
   it.each(['ECONNRESET', 'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', undefined])('says that an image whose connection met %s may have been charged', async (code) => {
     const error = await generationError(imageApi(() => Promise.reject(code === undefined ? new TypeError('fetch failed') : fetchFailed(code))))
     expect(error).toMatchObject({
       kind: 'unanswered', status: undefined,
-      message: 'The connection to WASD Engine at https://api.example failed before it answered: fetch failed. The image may have been made and charged.',
+      message: `The connection to WASD Engine at https://api.example failed before it answered: fetch failed${code === undefined ? '' : `: ${code}`}. The image may have been made and charged.`,
     })
   })
 

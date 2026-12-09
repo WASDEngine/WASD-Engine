@@ -6,7 +6,8 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { decodeWav, probeAudio } from '@deepseek-ai/dsh-game-audio/audio'
-import { afterEach, describe, expect, it } from 'vitest'
+import * as TimeoutPolicy from '@deepseek-ai/dsh-tool-call-timeout-policy'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as ElevenLabs from '../src/index.ts'
 import { callTool, compose, text, TOKEN, type Composition } from './composition.ts'
 import { CONSENT_STATEMENT } from '../src/consent.ts'
@@ -17,6 +18,7 @@ const TOOLS = ['elevenlabs_voices', 'elevenlabs_speech', 'elevenlabs_sound_effec
 let composition: Composition | undefined
 
 afterEach(async () => {
+  vi.useRealTimers()
   await composition?.cleanup()
   composition = undefined
 })
@@ -205,6 +207,32 @@ describe('elevenlabs_sound_effect and elevenlabs_music', () => {
     const wav = await callTool(current, 'elevenlabs_music', { prompt: 'song', path: 'song.wav' })
     expect(text(wav)).toContain('path must end in .mp3; it names the file type.')
     expect(current.api.requests).toHaveLength(1)
+  })
+})
+
+describe('the time limits of elevenlabs_speech and elevenlabs_music', () => {
+  it.each([
+    ['elevenlabs_speech', { generationTimeoutMs: 1000 }, { text: 'Halt!', voice_id: 'LvmvHEBEmMJBJw9UuhwO', path: 'halt.mp3' }],
+    ['elevenlabs_music', { musicTimeoutMs: 1000 }, { prompt: 'calm lofi with soft piano', path: 'menu.mp3' }],
+  ] as const)('ends %s without audio in its own time limit with an error that says the audio may have been charged', async (tool, config, args) => {
+    const current = await composed(config)
+    // The executor's own time limit of each call, which a call that the audio's limit ends must not reach.
+    await current.ctx.plugin(TimeoutPolicy)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const reached = Promise.withResolvers<undefined>()
+    const answered = Promise.withResolvers<undefined>()
+    current.api.hold = async () => {
+      reached.resolve(undefined)
+      await answered.promise
+    }
+    const call = callTool(current, tool, args)
+    await reached.promise
+    await vi.advanceTimersByTimeAsync(1000)
+    const result = await call
+    answered.resolve(undefined)
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('ElevenLabs did not finish within 1 s. The audio may have been made and charged.')
+    expect(await files(current.work)).not.toContain(args.path)
   })
 })
 

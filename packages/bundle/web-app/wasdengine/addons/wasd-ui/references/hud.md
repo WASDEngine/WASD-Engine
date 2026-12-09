@@ -9,16 +9,16 @@ Each call returns its part, a node to keep and change; its class is global, as i
 - `WasdUi.place(control, where)` puts any Control into a place; a plain Label becomes a `"HudLabel"`.
 - `var line := WasdUi.row("top_right")` gives a row for things side by side: `WasdUi.stat("coins", 0, line)`, `WasdUi.place(control, line)`.
 
-What players expect: health and what the character spends at the top left, score or money at the top right, a timer or a boss's bar at the top, the hotbar at the bottom, key hints at the bottom left, objectives or a radar at the top right. Leave the middle to the game, and show a number only if the player acts on it.
+What players expect: health and what the character spends at the top left, score, money, objectives, or a radar at the top right, a timer or a boss's bar at the top, the hotbar at the bottom, key hints at the bottom left. Leave the middle to the game, and show a number only if the player acts on it.
 
 ## With the scene
 
 A part belongs to the scene that is current when it is placed. When the game changes to another scene or loads that one again, as `get_tree().reload_current_scene()` does, WasdUi frees the scene's parts, its hints, and its feed and hides its prompt, so each scene builds its HUD in `_ready()`, frees none of it, and never shows two.
 
-- `WasdUi.clear_hud()` frees the same at any time: call it before building the HUD anew in a game that starts over without loading its scene again. Menus, screens, and dialogs stay.
-- What an autoload of the game places in its own `_ready()`, as the game starts, stays for the whole game, and so do the key hints that it sets. The autoload may come before WasdUi or after it.
+- `WasdUi.clear_hud()` frees the same at any time: call it before building the HUD anew in a game that restarts without reloading its scene. Menus, screens, and dialogs stay.
+- What an autoload of the game places in its own `_ready()`, as the game starts, stays for the whole game, and so do the key hints it sets. The autoload may come before or after WasdUi.
 - A part with the meta `wasd_kept` stays too: `health.set_meta("wasd_kept", true)`.
-- A node that the scene outlives, such as a level that the scene swaps for the next, frees what it placed: `func _exit_tree() -> void: health.queue_free()`.
+- A node that the scene outlives, such as a level the scene swaps for the next, frees what it placed: `func _exit_tree() -> void: health.queue_free()`.
 
 ## Bar
 
@@ -59,7 +59,7 @@ WasdUi.follow(life, enemy, Vector3(0, 2.2, 0))   # in 2D a Vector2, such as Vect
 
 ## Slots
 
-`WasdUi.slots(count, where)` gives a WasdSlots of 1 to 12 slots, at the bottom unless `where` says otherwise. While the game is paused it stands still: its cooldowns wait, and neither the number keys nor clicks pick a slot. `hotbar.process_mode = Node.PROCESS_MODE_ALWAYS` keeps it going.
+`WasdUi.slots(count, where)` gives a WasdSlots of 1 to 12 slots, at the bottom unless `where` says otherwise. While the game is paused it stands still: cooldowns wait, and no key or click picks a slot. `hotbar.process_mode = Node.PROCESS_MODE_ALWAYS` keeps it going.
 
 | Member | What it does |
 |---|---|
@@ -68,7 +68,7 @@ WasdUi.follow(life, enemy, Vector3(0, 2.2, 0))   # in 2D a Vector2, such as Vect
 | `set_off(index, off)` | dims a slot that cannot be used now |
 | `cooldown(index, seconds)`, `is_cooling(index)` | runs a cooldown down over a slot |
 | `selected` | the slot in hand, from 0; -1 for none |
-| `keys` | true (as it is) shows 1, 2, 3 on the slots, and the number keys pick them |
+| `keys` | true (as it is) shows 1, 2, 3 on the slots, and the number row picks them on any layout |
 | `clickable` | true lets a click or a touch pick a slot |
 | `slot_size` | 58 |
 | `picked(index)` | a signal: the player picked a slot, which is `selected` by then |
@@ -89,9 +89,9 @@ WasdUi.follow(life, enemy, Vector3(0, 2.2, 0))   # in 2D a Vector2, such as Vect
 | `WasdUi.feed(text, options)` | `seconds` (5), `icon`, `tone`, and on the first call `where` (`"bottom_left"`); six lines at the most |
 | `WasdUi.banner(title, subtitle, options)` | `seconds` (2), `color`, `icon` |
 | `WasdUi.pop(text, at, color, options)` | `at` is a node, a Vector3, or a Vector2 of the world, read at the call, so the node may be freed after it; `size` (1, more for a critical hit), `seconds` (0.8) |
-| `WasdUi.follow(control, node, offset)` | the control is one made in code, with no parent; `offset` is a Vector3 in 3D and a Vector2 in 2D; the control is freed with the node and hides while the node is behind the camera |
+| `WasdUi.follow(control, node, offset)` | a control made in code, with no parent; `offset` is a Vector3 in 3D, a Vector2 in 2D; it is freed with the node and hides while the node is behind the camera |
 | `WasdUi.prompt(key, text)` | `key` is a letter or a Texture2D; `WasdUi.prompt()` takes it away |
-| `WasdUi.hints(pairs, where)` | each pair a key and a word; calling it again replaces them, and `[]` takes them away. More than fit a third of the screen's width stand on lines under one another |
+| `WasdUi.hints(pairs, where)` | each pair a key and a word, at the bottom left unless `where` says otherwise; a later call replaces and moves them to its `where`, and `[]` takes them away. More than fit a third of the screen's width stand on lines under one another |
 | `WasdUi.hurt(strength, color)` | `strength` from 0 to 1; green for poison, white for a flash of light |
 | `WasdUi.fade(color, seconds)`, `WasdUi.clear(seconds)` | each returns a Tween to await; the cover hides the HUD too and stays through a change of scene, until `clear()` |
 
@@ -101,4 +101,4 @@ Use a toast for what the player must not miss, the feed for what happened, and a
 
 `WasdUi.crosshair()` gives a WasdCrosshair: `shape` (`WasdCrosshair.Shape.DOT`, `CROSS`, `RING`, or `CROSS_AND_DOT`), `color`, `spread` (how far the aim has opened, in pixels from 0 at rest: set it each frame from movement and fire), `arm` (8), `gap` (5), and `hit(strong)`, the mark of a shot that landed.
 
-`WasdUi.radar(player, where)` gives a WasdRadar round a Node3D or a Node2D, at the top right unless `where` says otherwise: `reach` (40 meters, or pixels in 2D, to the rim), `turns` (true turns it so that what lies ahead is at the top; false keeps north there), `keeps_far` (true shows what lies beyond the rim on the rim), `width` (140), `track(node, color, large)`, and `untrack(node)`. A tracked node leaves the radar when it is freed.
+`WasdUi.radar(player, where)` gives a WasdRadar round a Node3D or a Node2D, at the top right unless `where` says otherwise: `reach` (40 meters, or pixels in 2D, to the rim), `turns` (true turns it so what lies ahead is at the top; false keeps north there), `keeps_far` (true shows what lies beyond the rim on the rim), `width` (140), `track(node, color, large)`, and `untrack(node)`. A tracked node leaves the radar when it is freed.

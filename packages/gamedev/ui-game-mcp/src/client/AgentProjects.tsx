@@ -11,7 +11,8 @@
  * game project dialog as the Build button's first click does, with the untitled setup prompt that connects an agent
  * beside it and as tall as its square, or under it where the column is narrow; otherwise the sidebar's agent status row
  * opens the prompt. Under the projects, or under the tile and the prompt, `game-mcp.projects.areas` holds a section on
- * what the agent can make with WASD Engine, such as the add-ons' pages on each part of a game.
+ * what the agent can make with WASD Engine, such as the add-ons' pages on each part of a game. The top strip's right end
+ * holds the switch back to the built-in agent (`WorkflowToggle.tsx`), where the conversation header shows it otherwise.
  */
 import { useEffect, useId, useMemo, useRef } from 'react'
 import { IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -20,16 +21,17 @@ import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@d
 import { AgentLogos, PromptBox, type AgentSetupInjected } from './AgentSetup.tsx'
 import type { NS } from './locales.ts'
 import { ProjectButtons, type ProjectButtonsInjected } from './ProjectButtons.tsx'
+import { WorkflowToggle, type WorkflowToggleInjected } from './WorkflowToggle.tsx'
 import { initial, PROJECT_ACTIONS_SLOT, PROJECT_AREAS_SLOT, PROJECT_COVER_SLOT, PROJECT_PLAY_SLOT, projectRows } from './projects.ts'
 import { agentName } from './source.ts'
 import css from './AgentProjects.module.css'
 import buttons from './ProjectButtons.module.css'
 
 /**
- * Registration-side dependencies of the projects view: the setup's, the tile buttons' read of a project's folder, and
- * the New game tile's request for the Create game project dialog.
+ * Registration-side dependencies of the projects view: the setup's, the tile buttons' read of a project's folder, the
+ * switch's progress and save, and the New game tile's request for the Create game project dialog.
  */
-export type AgentProjectsInjected = AgentSetupInjected & ProjectButtonsInjected & {
+export type AgentProjectsInjected = AgentSetupInjected & ProjectButtonsInjected & WorkflowToggleInjected & {
   /** Open the Create game project dialog, as the Build button's first click does while no project exists. */
   readonly newGame: () => void
 }
@@ -44,7 +46,8 @@ export type AgentProjectsProps = PropsRuntime<'main'> & PropsLocale<typeof NS> &
  * @returns the view, which fills the main column.
  */
 export function AgentProjects({
-  useServer, useWorkspaces, useSessions, copyText, projectState, newGame, renderSlot, t,
+  useServer, useWorkspaces, useSessions, useOnboarding, copyText, projectState, newGame, setWorkflow, focusHandoff,
+  renderSlot, t,
 }: AgentProjectsProps) {
   const snapshot = useServer(value => value)
   const workspaces = useWorkspaces(state => state.items)
@@ -59,7 +62,9 @@ export function AgentProjects({
   // A project opened from the sidebar's game list scrolls into view.
   useEffect(() => { currentTile.current?.scrollIntoView({ block: 'nearest' }) }, [current])
   return <div className={css.page}>
-    <div className={css.toolbar} data-window-drag />
+    <div className={css.toolbar} data-window-drag>
+      <WorkflowToggle useOnboarding={useOnboarding} setWorkflow={setWorkflow} focusHandoff={focusHandoff} t={t} />
+    </div>
     <div className={css.body}>
       <div className={css.column}>
         <h1 id={headingId} className={css.title}>{t('projects.title')}</h1>

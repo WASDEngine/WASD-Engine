@@ -103,7 +103,8 @@ function siteWith(options: SiteOptions, ...tokens: string[]) {
       const platform = download[3] as string
       if (options.refuseDownloads?.includes(platform)) return refusedDownload()
       expect(headers.get('content-type')).toBe('application/zip')
-      const bytes = (await (init?.body as Blob).arrayBuffer()).byteLength
+      const bytes = (await new Response(init?.body).arrayBuffer()).byteLength
+      expect(headers.get('content-length')).toBe(String(bytes))
       return json(200, { game: gameJson(target), download: storeDownload(target, platform, version, bytes) })
     }
     const match = /^\/api\/v1\/games(?:\/([^/]+))?(\/releases|\/cover|\/gif|\/webp|\/credits)?$/u.exec(url.pathname)
@@ -127,7 +128,8 @@ function siteWith(options: SiteOptions, ...tokens: string[]) {
       return json(200, { game: gameJson(game) })
     }
     if (method === 'POST' && game !== undefined && match?.[2] === '/releases') {
-      const body = new Uint8Array(await (init?.body as Blob).arrayBuffer())
+      const body = new Uint8Array(await new Response(init?.body).arrayBuffer())
+      expect(headers.get('content-length')).toBe(String(body.byteLength))
       // A site from before versions without a Web build reads every version as one.
       const platform = options.legacy === true ? null : url.searchParams.get('platform')
       if (platform === null) {

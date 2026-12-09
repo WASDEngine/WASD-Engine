@@ -193,6 +193,7 @@ export function SidebarRoot({
   useEntryPins,
   useEntryActions,
   useModeSwitch,
+  useNewSession,
   useShortcuts,
   usePanelInfo,
   t,
@@ -207,7 +208,10 @@ export function SidebarRoot({
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'sidebar.left.toggle'))
   const newShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.new'))
   // A page whose access snapshot excludes starting a Session offers no New Session affordance.
-  const canStartSession = useRemoteAccess('session/create')
+  const accessAllowsSession = useRemoteAccess('session/create')
+  // WASD Engine: nor does a window whose user builds games with another agent.
+  const newSessionOffered = useNewSession(offered => offered)
+  const canStartSession = accessAllowsSession && newSessionOffered
   const newSessionRow = hasModeSwitch && canStartSession
   const toggleLabel = collapsed ? t('toggle.open') : t('toggle.collapse')
   // Wide content stays mounted while the collapse animates (fading via

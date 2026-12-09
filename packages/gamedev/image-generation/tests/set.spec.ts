@@ -388,14 +388,14 @@ describe('image_generate with items', () => {
     expect(text(result).split('\n').slice(1, 6)).toEqual([
       'In icons: 1 i01.png',
       'Not made (may have been charged):',
-      `2 i02.png: The connection to WASD Engine at ${current.api.origin} failed before it answered: fetch failed. The image may have been made and charged.`,
+      `2 i02.png: The connection to WASD Engine at ${current.api.origin} failed before it answered: fetch failed: other side closed (UND_ERR_SOCKET). The image may have been made and charged.`,
       '3 i03.png: WASD Engine answered without an image file. The image may have been made and charged.',
       `4 i04.png: A server between this computer and WASD Engine at ${current.api.origin} answered HTTP 504 before WASD Engine did. The image may have been made and charged.`,
     ])
     expect(result.value).toMatchObject({ set: { items: [{ status: 'made' }, { status: 'unanswered' }, { status: 'unanswered' }, { status: 'unanswered' }] } })
     current.api.answer = () => ({ dropped: true })
     const single = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'coin.png' })
-    expect(text(single)).toBe(`Error: The connection to WASD Engine at ${current.api.origin} failed before it answered: fetch failed. The image may have been made and charged.`)
+    expect(text(single)).toBe(`Error: The connection to WASD Engine at ${current.api.origin} failed before it answered: fetch failed: other side closed (UND_ERR_SOCKET). The image may have been made and charged.`)
     expect(current.api.requests).toHaveLength(5)
   }, TIMEOUT)
 

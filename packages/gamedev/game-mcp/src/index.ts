@@ -51,7 +51,7 @@ export type * from './provider.ts'
 export interface Config {
   /** Absolute folder of the access token, of the connected agents' Session bindings, and of a choice to stay on Free. */
   dataRoot: string
-  /** Loopback port of the endpoint; while another program holds it, the server listens on a free port for that Host run. */
+  /** Loopback port of the endpoint, 0 for a free one; while another program holds it, the server stays off and its token changes. */
   port: number
   /**
    * Interval in milliseconds of the progress notifications a running tool call sends to an agent that asked for

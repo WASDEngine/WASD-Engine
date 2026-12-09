@@ -8,7 +8,6 @@
  * site, so the engine never states one of its own.
  * @module @deepseek-ai/dsh-wasd-plugins/src/multiplayer-api
  */
-import { openAsBlob } from 'node:fs'
 import { z } from 'zod'
 import { SiteClient, type SiteAccess } from './site-client.ts'
 
@@ -305,7 +304,7 @@ export class MultiplayerApi {
    */
   async uploadBuild(gameId: string, version: number, archive: string): Promise<ServerBuild> {
     const response = await this.site.call('POST', `/api/v1/games/${encodeURIComponent(gameId)}/server-builds?version=${String(version)}`, {
-      data: await openAsBlob(archive), type: 'application/zip',
+      file: archive, type: 'application/zip',
     })
     return (await this.site.json(response, z.object({ build: ServerBuild }), 'store the server build')).build
   }

@@ -36,7 +36,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import { basename, dirname, join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { stateChanges } from '@deepseek-ai/dsh-game-mcp/kit'
+import { fetchFailureText, stateChanges } from '@deepseek-ai/dsh-game-mcp/kit'
 import { z } from 'zod'
 import { errorCode, FILE_RETRY_MS, HELD_FILE_CODES, restoreFolder, retryWhileHeld, swapFolder } from './held-files.ts'
 import { MultiplayerApi } from './multiplayer-api.ts'
@@ -852,7 +852,7 @@ export class GameLibrary {
       text = await response.text()
     } catch (error) {
       signal.throwIfAborted()
-      return { kind: 'unreachable', message: `Cannot reach WASD Engine at ${origin}: ${(error as Error).message}` }
+      return { kind: 'unreachable', message: `Cannot reach WASD Engine at ${origin}: ${fetchFailureText(error)}` }
     }
     const parsed = LibraryJson.safeParse(parseJson(text))
     if (!parsed.success) return { kind: 'unreachable', message: 'WASD Engine answered in an unexpected way about the game\'s downloads.' }

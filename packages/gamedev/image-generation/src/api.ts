@@ -10,7 +10,7 @@
 import { z } from 'zod'
 import type { Dispatcher } from 'undici'
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import { gatewayStatusFailure, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure } from '@deepseek-ai/dsh-game-mcp/kit'
+import { fetchFailureText, gatewayStatusFailure, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure } from '@deepseek-ai/dsh-game-mcp/kit'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { IMAGE_ERROR, type ImageErrorCode } from './errors.ts'
 import type { GeneratedImage, ImageAspectRatio, ImageFormat, ImageSize, SentImage } from './types.ts'
@@ -301,7 +301,7 @@ export class ImageApi {
         const seconds = String(Math.round(this.options.generationTimeoutMs / 1000))
         throw new ImageRequestError(`Nano Banana did not answer within ${seconds} s. ${MAYBE_CHARGED}`, undefined, { kind: 'timeout' })
       }
-      const why = error instanceof Error ? error.message : String(error)
+      const why = fetchFailureText(error)
       if (requestNeverSent(error)) throw new ImageRequestError(`Cannot reach WASD Engine at ${this.options.apiOrigin}: ${why}`, undefined, { kind: 'unsent' })
       throw new ImageRequestError(`The connection to WASD Engine at ${this.options.apiOrigin} failed before it answered: ${why}. ${MAYBE_CHARGED}`, undefined, { kind: 'unanswered' })
     } finally {
@@ -318,7 +318,7 @@ export class ImageApi {
     } catch (error) {
       // The API charges an image when it answers with it, so the caller learns that this one was paid for, also when
       // the signal stopped its download.
-      const why = signal.aborted ? 'the download was stopped' : error instanceof Error ? error.message : String(error)
+      const why = signal.aborted ? 'the download was stopped' : fetchFailureText(error)
       throw new ImageRequestError(`The image was made, but its download broke off: ${why}`, response.status, { kind: 'lost' })
     }
     const width = dimension(response, 'x-image-width')

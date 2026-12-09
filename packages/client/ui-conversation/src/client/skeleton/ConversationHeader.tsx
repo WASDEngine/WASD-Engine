@@ -14,6 +14,10 @@ export function ConversationHeader({ sessionId, useSession, useConversation, ren
   const conversation = useConversation(s => s)
   const blank = session === undefined || conversation === undefined
     || (session.blank && conversationPhase(session, conversation) === 'blank')
+  // WASD Engine: the trailing seat shows in the title row with or without a Session.
+  const trailing = <div className={css.headerTrailing} data-conversation-header-trailing="">
+    {renderSlot('conversation.header.trailing', {})}
+  </div>
   return (
     <header className={clsx(css.header, blank && css.headerBlank)} data-window-drag>
       <div className={css.headerLeading} data-conversation-header-leading="">
@@ -22,8 +26,8 @@ export function ConversationHeader({ sessionId, useSession, useConversation, ren
       {sessionId === undefined
         // The empty title row keeps the blank-Session header height, so the
         // Hero centers its input card at the same offset before a Session exists.
-        ? <div className={css.titleRow} />
-        : renderSlot('conversation.session.header', { hideChrome: blank })}
+        ? <div className={css.titleRow}>{trailing}</div>
+        : renderSlot('conversation.session.header', { hideChrome: blank, trailing })}
     </header>
   )
 }

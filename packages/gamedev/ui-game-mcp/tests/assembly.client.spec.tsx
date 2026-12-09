@@ -7,7 +7,8 @@
  * project's actions and the project folders read through the game MCP Remote for the tiles' buttons, the New game tile's
  * request for the Create game project dialog, which then offers no Open existing folder, the games as buttons in place of
  * the sidebar's Workspace browser, a sidebar without New Session, and the Connect another agent row above Join Discord at
- * the sidebar foot.
+ * the sidebar foot; and the switch between the built-in agent and the user's own agent in the conversation header's
+ * trailing seat, which shares its save and focus hand-off with the projects view's.
  */
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
@@ -21,6 +22,7 @@ import { AgentProjectList } from '../src/client/AgentProjectList.tsx'
 import { AgentProjects, type AgentProjectsInjected } from '../src/client/AgentProjects.tsx'
 import { AgentLogoRow, AgentSetupIcon, AgentSetupSection, AgentSetupStep } from '../src/client/AgentSetup.tsx'
 import { AgentSetupLink } from '../src/client/AgentSetupLink.tsx'
+import { WorkflowToggle, type WorkflowToggleInjected } from '../src/client/WorkflowToggle.tsx'
 
 const it = createClientTest({ roster: webApp })
 const mounted = createClientTest({ roster: webApp }, { mount: true })
@@ -87,9 +89,6 @@ it('shows the projects view in place of the conversation while the user builds g
   expect(c.ctx.slots.entries('sidebar.workspaces')).toHaveLength(2)
   const footer = () => c.ctx.slots.entriesOfSlot('sidebar.footer.action').map(entry => entry.options.id)
   expect(footer().slice(0, 2)).toEqual(['game-mcp-setup', 'wasdengine-discord'])
-  // The outermost layer of New Session leaves it out, with the controls of every other layer.
-  const newSession = () => c.ctx.slots.entries('sidebar.session.action').map(entry => [entry.options.id, entry.options.order])
-  expect(newSession()).toEqual([['game-mcp-no-new-session', -1000]])
   expect(c.ctx.slots.entries('sidebar.footer.action').find(entry => entry.options.id === 'game-mcp-setup')?.component).toBe(AgentSetupLink)
   // The conversation stays registered under it, and the view's tile slots are declared for other plugins.
   const conversation = c.ctx.slots.entries('main').filter(entry => entry.options.key === 'conversation')
@@ -141,7 +140,6 @@ it('shows the projects view in place of the conversation while the user builds g
   await vi.waitFor(() => { expect(projects()).toEqual([]) })
   expect(footer()).not.toContain('game-mcp-setup')
   expect(sidebarList()).toBe(false)
-  expect(newSession()).toEqual([])
   expect(dialogFace.hooks.gameProjects.getSnapshot().otherAgent).toBe(false)
   expect(c.ctx.slots.spec('game-mcp.projects.actions')).toBeUndefined()
   expect(actions()).toEqual([])
@@ -173,13 +171,32 @@ mounted('shows no New Session in the sidebar while the user builds games with an
   mock.unary('gameAddons/catalog', { ok: true, value: { addons: [], icons: {} } })
   answer()
   await screen.findByRole('button', { name: 'Reconnect your agent' })
-  // The New Session bar under the brand; the brand itself, a New Session button outside macOS, is ui-sidebar's own.
-  const bar = (): Element | null => document.querySelector('[data-slot="sidebar.session.action"]')
-  await vi.waitFor(() => {
-    expect(bar()).not.toBeNull()
-    expect(bar()?.querySelector('button')).toBeNull()
-  })
+  // Neither the brand, a New Session button outside macOS, nor the New Session bar under it offers one.
+  const newSession = () => screen.queryAllByRole('button', { name: 'New session' })
+  await vi.waitFor(() => { expect(newSession()).toEqual([]) })
   mock.unary('settings/describe', onboardingServed('standalone'))
   mock.streams.push('$events', { type: 'emit', event: 'settings/document-updated', args: ['ui-settings-account', 2] })
-  await vi.waitFor(() => { expect(bar()?.querySelector('button')?.getAttribute('aria-label')).toBe('New session') })
+  await vi.waitFor(() => { expect(newSession()).toHaveLength(2) })
+}, 60_000)
+
+it('puts the switch between the built-in agent and the user\'s own agent in the conversation header', async ({ mock, start }) => {
+  mock.unary('settings/describe', onboardingServed('standalone'))
+  const c = await start()
+  const header = () => c.ctx.slots.entries('conversation.header.trailing').filter(entry => entry.component === WorkflowToggle)
+  await vi.waitFor(() => { expect(header().map(entry => entry.options.id)).toEqual(['game-mcp-workflow']) })
+  const headerInject = header()[0]?.inject
+  expect(headerInject).toBeDefined()
+  const headerFace = (headerInject as (() => WorkflowToggleInjected) & NonNullable<typeof headerInject>)()
+  await c.ctx.configForms.describe().ensure()
+  expect(headerFace.hooks.onboarding.getSnapshot().value?.workflow).toBe('standalone')
+  // With another agent, the projects view shadows the header and shows its own switch with the same save and hand-off.
+  mock.unary('settings/describe', onboardingServed('agent'))
+  mock.streams.push('$events', { type: 'emit', event: 'settings/document-updated', args: ['ui-settings-account', 2] })
+  const projects = () => c.ctx.slots.entries('main').find(entry => entry.component === AgentProjects)
+  await vi.waitFor(() => { expect(projects()).toBeDefined() })
+  const projectsInject = projects()?.inject
+  const projectsFace = (projectsInject as (() => AgentProjectsInjected) & NonNullable<typeof projectsInject>)()
+  expect(projectsFace.setWorkflow).toBe(headerFace.setWorkflow)
+  expect(projectsFace.focusHandoff).toBe(headerFace.focusHandoff)
+  expect(projectsFace.hooks.onboarding).toBe(headerFace.hooks.onboarding)
 }, 60_000)
