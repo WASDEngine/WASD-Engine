@@ -36,6 +36,7 @@ import { installProxyFromEnvironment } from '@deepseek-ai/dsh-http-proxy'
 import { DSH_LAUNCH_ENVIRONMENT_KEY, type LaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import { provideCmdline, type AppReady } from '@deepseek-ai/dsh-cmdline'
 import { createProcessShutdown, type ProcessShutdown } from './process-shutdown.ts'
+import { installH2IdleGuard } from './wasdengine-h2-idle.ts'
 
 const NAME = 'dsh'
 
@@ -289,6 +290,8 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     options.environment,
     (message) => { process.stderr.write(`${NAME}: ${message}\n`) },
   )
+  // Before the first request too, so every HTTP/2 stream gets the idle-teardown listener (wasdengine-h2-idle.ts).
+  const disposeH2IdleGuard = installH2IdleGuard()
 
   const app: { current?: Context } = {}
   let disposal: Promise<void> | undefined
@@ -297,6 +300,7 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     for (const release of [() => app.current?.fiber.dispose(), disposeProxy]) {
       try { await release() } catch (error) { failures.push(error) }
     }
+    disposeH2IdleGuard()
     if (failures.length === 1) throw failures[0]
     if (failures.length > 1) throw new AggregateError(failures, 'dsh: profile cleanup failed')
   })()
