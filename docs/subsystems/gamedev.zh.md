@@ -155,7 +155,7 @@ kind 5    u32 LE request id, LE f32 samples, left and right interleaved   harnes
 | `type` | 字段 | 发送时机 |
 |---|---|---|
 | `hello` | `protocol`（2）、`token`、`pid`、`godot`（Godot 版本字符串）、`project`（`application/config/name`）、`mainScene`、`displayServer`、`renderingDriver`、`renderingMethod`、`width`、`height`；游戏绘制到 macOS 嵌入式显示服务器的图层时，还有 `layer`：其 CAContext `context`，以及每个图层点对应的游戏窗口像素数 `scale`；`wasdRuntime`，即运行时是否带有 WASD Engine 的 LibGodot 构建中的 `WASDEngineRuntime` 单例 | 最先发送，仅一次 |
-| `status` | `frame`、`fps`、`paused`、`scene`（当前场景的 `res://` 文件，或为空）、`mouseMode`、`width`、`height`、`droppedLogs` | 每秒一次，以及当前场景或鼠标模式发生变化的那一帧 |
+| `status` | `frame`、`fps`、`paused`、`scene`（当前场景的 `res://` 文件；第一帧中，游戏打开的场景尚未成为当前场景时，为该场景的文件；否则为空）、`mouseMode`、`width`、`height`、`droppedLogs` | 每秒一次，以及当前场景或鼠标模式发生变化的那一帧 |
 | `busy` | `frame`，即最近一次开始 `_process` 的帧，以及 `ms`，即此后经过的毫秒数 | 主循环已有一秒没有进入 harness 的 `_process` 时，由 harness 的一个线程每秒发送一次；其余消息都来自主循环 |
 | `logs` | `entries`，每项含 `level`、`message`、`time_ms`，以及已知时的 `file`、`line`、`function`、`code`，和由 `function`、`file`、`line` 组成的 `backtrace` 帧 | 每个有新条目的帧；连接建立之前记录的条目在连接打开后发送 |
 | `result` | `id`、`ok`、`ok` 为 false 时的 `error`，以及该请求的结果字段 | 回答请求时 |

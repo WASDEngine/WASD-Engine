@@ -855,7 +855,8 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     const limited = await callTool(c, 'godot_play', { steps: [{ code: loop }], timeout_seconds: 5 })
     // The Host's time limit or the game's own, at the same moment, ends the code.
     expect([
-      '1. code: The time limit of 5 s for the steps passed, so the game stopped the code.',
+      '1. code: The time limit of 5 s for the steps passed, so the game stops the code where it awaits; code that never awaits holds the game '
+        + 'in one frame, and the next godot_play restarts the game if it is still stuck there.',
       '1. code did not finish within its time limit, so the game stopped it',
     ]).toContain(text(limited).split('\n')[1])
     // Stopping the code logs nothing.

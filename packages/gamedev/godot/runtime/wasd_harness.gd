@@ -548,6 +548,9 @@ var _hello_sent := false
 var _port := 0
 var _token := ""
 var _scene_override := ""
+# The file of the scene that `_initialize` opens, which change_scene_to_file makes the current scene only at the end of
+# the first frame: the first frame's `status` names it.
+var _opening_scene := ""
 var _rx := PackedByteArray()
 
 var _runtime: Object = null  # the WASDEngineRuntime singleton, when the runtime has it
@@ -643,6 +646,8 @@ func _initialize() -> void:
 	var err := change_scene_to_file(scene)
 	if err != OK:
 		push_error("WASD Engine harness: cannot open scene %s (%s)." % [scene, error_string(err)])
+		return
+	_opening_scene = ResourceUID.ensure_path(scene)
 
 
 func _finalize() -> void:
@@ -2790,7 +2795,11 @@ func _json_string(text: String, budget: Dictionary) -> String:
 
 func _send_status_if_changed() -> void:
 	var now := Time.get_ticks_msec()
-	var scene_name := str(current_scene.scene_file_path) if current_scene != null else ""
+	var scene_name := ""
+	if current_scene != null:
+		scene_name = current_scene.scene_file_path
+	elif _frame == 1:
+		scene_name = _opening_scene
 	var mouse_mode := Input.mouse_mode
 	if now - _last_status_ms < 1000 and mouse_mode == _last_mouse_mode and scene_name == _last_scene:
 		return
