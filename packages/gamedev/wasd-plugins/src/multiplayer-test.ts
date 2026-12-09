@@ -5,8 +5,10 @@
  * ticket key, and each client a ticket signed with it, as the site signs them. Every instance prints
  * `WASD_TEST_EVENT {json}` lines as it goes and one `WASD_TEST_STATS {json}` line at its end; the test turns the
  * host's or server's statistics into the game's traffic per player-hour, its memory, and its processor use, and saves
- * them in `.wasdengine/multiplayer-test.json`, which the server sizes are fitted to. The add-on counts multiplayer
- * payload alone, so the traffic adds {@link MESSAGE_OVERHEAD_BYTES} for each message's headers on the network.
+ * them in `.wasdengine/multiplayer-test.json`, which the server sizes are fitted to. In a game with voice chat, the
+ * players talk in turn with made-up voice, and voice chat worked when every player's started and, with two or more
+ * players, one heard another. The add-on counts multiplayer payload alone, so the traffic adds
+ * {@link MESSAGE_OVERHEAD_BYTES} for each message's headers on the network.
  * @module @deepseek-ai/dsh-wasd-plugins/src/multiplayer-test
  */
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
@@ -30,6 +32,12 @@ export const EVENT_PREFIX = 'WASD_TEST_EVENT '
 
 /** The events that report a problem: a failed start or join, a refused ticket, or a warning. */
 const PROBLEM_EVENTS: ReadonlySet<string> = new Set(['failed', 'rejected', 'warning'])
+
+/**
+ * The event that a player's game reports, with `ok`, once it tried to start voice chat in a test whose players talk:
+ * a problem when it did not start.
+ */
+const VOICE_EVENT = 'voice'
 
 /** Most problems a test lists per instance. */
 const MAX_PROBLEMS = 5
@@ -61,12 +69,14 @@ export const InstanceStats = z.object({
   tick_ms_max: z.number().min(0),
   rss_bytes: z.number().min(0),
   seconds: z.number().min(0).optional(),
+  /** Voice packets the instance's player heard, by the name of the player who talked. */
+  voice_heard: z.record(z.string(), z.number().min(0)).optional(),
 })
 /** One instance's statistics, as its `WASD_TEST_STATS` line reports them. */
 export type InstanceStats = z.infer<typeof InstanceStats>
 
 /** The fields of a `WASD_TEST_EVENT` line that the test reads. */
-const TestEvent = z.object({ event: z.string(), message: z.string().optional(), error: z.string().optional() })
+const TestEvent = z.object({ event: z.string(), ok: z.boolean().optional(), message: z.string().optional(), error: z.string().optional() })
 
 /** What a test measured, as `.wasdengine/multiplayer-test.json` keeps it. */
 export const TestRecord = z.object({
@@ -209,7 +219,8 @@ export function instanceStats(report: GodotInstanceReport): InstanceStats | unde
 }
 
 /**
- * The problems an instance reported: its `failed`, `rejected`, and `warning` events, each as `<event>: <message>`.
+ * The problems an instance reported: its `failed`, `rejected`, and `warning` events, and a `voice` event whose voice
+ * chat did not start, each as `<event>: <message>`.
  * @param report - how the instance ended.
  * @returns at most five problems, in the order the instance reported them.
  */
@@ -225,14 +236,41 @@ export function instanceProblems(report: GodotInstanceReport): string[] {
       // A damaged line reports nothing.
       continue
     }
-    if (!parsed.success || !PROBLEM_EVENTS.has(parsed.data.event)) continue
-    const { event, message, error } = parsed.data
+    if (!parsed.success) continue
+    const { event, ok, message, error } = parsed.data
+    if (!PROBLEM_EVENTS.has(event) && !(event === VOICE_EVENT && ok === false)) continue
     const detail = message !== undefined && message !== '' ? message : error ?? ''
     const problem = detail === '' ? event : `${event}: ${detail}`
     if (!problems.includes(problem)) problems.push(problem)
     if (problems.length === MAX_PROBLEMS) break
   }
   return problems
+}
+
+/** One instance of a test, as {@link voiceFailure} reads it. */
+export interface TestedInstance {
+  /** The instance's name, such as `host` or `player2`. */
+  readonly name: string
+  /** What {@link instanceProblems} found. */
+  readonly problems: readonly string[]
+  /** What {@link instanceStats} found. */
+  readonly stats: InstanceStats | undefined
+}
+
+/**
+ * Why voice chat did not work in a test whose players talk in turn: the first instance whose voice chat did not start,
+ * or, with two or more players in the session, that none of them heard another.
+ * @param instances - the test's instances, the host or server first.
+ * @param players - the players in the session: the clients that connected, and the host of a player-hosted game.
+ * @returns the reason, as `<instance>: voice: <error>` or `no player heard another`; undefined when voice chat worked.
+ */
+export function voiceFailure(instances: readonly TestedInstance[], players: number): string | undefined {
+  for (const { name, problems } of instances) {
+    const problem = problems.find(found => found === VOICE_EVENT || found.startsWith(`${VOICE_EVENT}: `))
+    if (problem !== undefined) return `${name}: ${problem}`
+  }
+  const heard = instances.some(({ stats }) => Object.values(stats?.voice_heard ?? {}).some(packets => packets > 0))
+  return players >= 2 && !heard ? 'no player heard another' : undefined
 }
 
 /**

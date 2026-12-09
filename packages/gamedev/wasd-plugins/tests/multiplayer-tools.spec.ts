@@ -82,6 +82,9 @@ async function call(definitions: readonly ToolDefinition[], name: string, args: 
 
 const stats = (fields: Record<string, unknown>) => `WASD_TEST_STATS ${JSON.stringify({ connected: true, bytes_in: 0, bytes_out: 0, packets_in: 0, packets_out: 0, tick_ms_avg: 0.5, tick_ms_max: 2, rss_bytes: 10 * 1024 * 1024, seconds: 30, ...fields })}\n`
 
+/** The event a test player's game prints once it tried to start voice chat: started, or not with `error`. */
+const voiceEvent = (role: string, error: string) => `WASD_TEST_EVENT ${JSON.stringify({ event: 'voice', role, ok: error === '', error })}\n`
+
 /**
  * A deletion said to end the server's billing outright, in each language: a paid server's unit can stay on the bill
  * for a suspended server that starts again in its place, and a free server has no billing.
@@ -328,7 +331,7 @@ describe('wasd_multiplayer_test', () => {
     expect(plans.text).toContain('- Small (small): $5 a month; about 10 players at once and 1,500 player-hours a month; 0.125 cores guaranteed, bursts to 1 core; 256 MB RAM; 150 GB bandwidth a month; 5 GB storage; with this game, bandwidth for about 505 player-hours a month')
   })
 
-  it('has the players of a game with voice chat talk in turn, and says the traffic includes it', async () => {
+  it('has the players of a game with voice chat talk in turn, and says the traffic includes it once they heard each other', async () => {
     const site = multiplayerSite()
     const dir = await multiplayerProject({ config: '[wasd]\nmode="player_hosted"\nvoice="lobby"\n', addon: true })
     const { host, runs } = toolHost(site, dir, {
@@ -337,13 +340,60 @@ describe('wasd_multiplayer_test', () => {
         importIssues: [],
         instances: request.instances.map((instance, index) => ({
           name: instance.name, exitCode: 0, timedOut: false, stderr: '',
-          stdout: index === 0 ? stats({ role: 'host', peers: 1, bytes_in: 100_000, bytes_out: 100_000 }) : stats({ role: 'client', peers: 1 }),
+          stdout: index === 0
+            ? `${voiceEvent('host', '')}${stats({ role: 'host', peers: 1, bytes_in: 100_000, bytes_out: 100_000, voice_heard: { player2: 50 } })}`
+            : `${voiceEvent('client', '')}${stats({ role: 'client', peers: 1, voice_heard: { host: 50 } })}`,
         })),
       }),
     })
-    const { text } = await call(multiplayerToolDefinitions(host, appSurface().surface), 'wasd_multiplayer_test', { clients: 1, seconds: 10 })
+    const { value, text } = await call(multiplayerToolDefinitions(host, appSurface().surface), 'wasd_multiplayer_test', { clients: 1, seconds: 10 })
+    expect(value).toMatchObject({ passed: true, connected: 1 })
     expect(text).toContain('MB of traffic per player-hour, voice chat included, with one player talking at all times.')
     for (const instance of runs[0]?.instances ?? []) expect(instance.env).toMatchObject({ WASD_TEST_VOICE: '1' })
+  })
+
+  it('fails a test of a game with voice chat that did not start or that no player heard, and says the traffic leaves it out', async () => {
+    const site = multiplayerSite()
+    const dir = await multiplayerProject({ config: '[wasd]\nmode="player_hosted"\nvoice="lobby"\n', addon: true })
+    let error = 'voice_not_set_up'
+    const { host } = toolHost(site, dir, {
+      instances: request => ({
+        projectDir: dir,
+        importIssues: [],
+        instances: request.instances.map((instance, index) => ({
+          name: instance.name, exitCode: 0, timedOut: false, stderr: '',
+          stdout: `${voiceEvent(index === 0 ? 'host' : 'client', error)}${stats({ role: index === 0 ? 'host' : 'client', peers: 1, voice_heard: {} })}`,
+        })),
+      }),
+    })
+    const definitions = multiplayerToolDefinitions(host, appSurface().surface)
+    const unstarted = await call(definitions, 'wasd_multiplayer_test', { clients: 1, seconds: 10 })
+    expect(unstarted.value).toMatchObject({ passed: false, connected: 1 })
+    expect(unstarted.text).toContain('The test player connected to the host.')
+    expect(unstarted.text).toContain('MB of traffic per player-hour. Voice chat did not work in the test (host: voice: voice_not_set_up), so that traffic leaves it out.')
+    expect(unstarted.text).not.toContain('First problem')
+    error = ''
+    const unheard = await call(definitions, 'wasd_multiplayer_test', { clients: 1, seconds: 10 })
+    expect(unheard.value).toMatchObject({ passed: false, connected: 1 })
+    expect(unheard.text).toContain('MB of traffic per player-hour. Voice chat did not work in the test (no player heard another), so that traffic leaves it out.')
+  })
+
+  it('passes voice chat that started in a test of one player, who has no one to hear', async () => {
+    const site = multiplayerSite()
+    const dir = await multiplayerProject({ config: '[wasd]\nmode="dedicated"\nvoice="proximity"\n', addon: true })
+    const { host } = toolHost(site, dir, {
+      instances: request => ({
+        projectDir: dir,
+        importIssues: [],
+        instances: request.instances.map((instance, index) => ({
+          name: instance.name, exitCode: 0, timedOut: false, stderr: '',
+          stdout: index === 0 ? stats({ role: 'server', peers: 1 }) : `${voiceEvent('client', '')}${stats({ role: 'client', peers: 1, voice_heard: {} })}`,
+        })),
+      }),
+    })
+    const { value, text } = await call(multiplayerToolDefinitions(host, appSurface().surface), 'wasd_multiplayer_test', { clients: 1, seconds: 10 })
+    expect(value).toMatchObject({ passed: true, connected: 1 })
+    expect(text).toContain('MB of traffic per player-hour, voice chat included, with one player talking at all times.')
   })
 
   it('reports a host that printed no results with the first problem it reported', async () => {

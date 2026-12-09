@@ -38,15 +38,16 @@ describe('AudioApi', () => {
     }), { status: 200, headers: { 'content-type': 'audio/wav', 'x-audio-duration-ms': '1000' } })
     const lost = await failureOf(broken)
     expect(lost).toMatchObject({ kind: 'lost', status: 200, message: 'The audio was made, but its download broke off. Make it again.' })
-    // Cancelling the call ends the download with the call's own reason.
+    // A signal that stops the download, such as a sound's own time limit, leaves the audio made and charged as well.
     const stopped = new AbortController()
-    const cancelled: unknown = await answering(() => new Response(new ReadableStream({
+    const cut: unknown = await answering(() => new Response(new ReadableStream({
       pull(controller) {
         controller.enqueue(new Uint8Array(1000))
-        stopped.abort(new Error('the turn was cancelled'))
+        stopped.abort(new Error('the time limit ran out'))
       },
     }), { status: 200 })).generate('sound-effects', {}, stopped.signal).catch((thrown: unknown) => thrown)
-    expect(cancelled).toEqual(new Error('the turn was cancelled'))
+    expect(cut).toBeInstanceOf(AudioRequestError)
+    expect(cut).toMatchObject({ kind: 'lost', status: 200, message: 'The audio was made, but its download was stopped.' })
   })
 })
 

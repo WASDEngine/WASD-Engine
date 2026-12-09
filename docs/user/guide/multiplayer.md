@@ -9,7 +9,7 @@ A game made with WASD Engine can go online in two ways: player-hosted, where one
 | | Player-hosted | Dedicated server |
 |---|---|---|
 | Cost | Free | A monthly price per server, by size |
-| Where the game runs | In one player's browser tab | On a WASD Engine server in Oregon, which sleeps while nobody plays and wakes when someone joins |
+| Where the game runs | In one player's game, in a browser tab or a desktop build | On a WASD Engine server in Oregon, which sleeps while nobody plays and wakes when someone joins |
 | Players | 2 to 8 play well, 16 at most | From about 10 to about 100 at once, by size |
 | When everyone leaves | The session ends | The world is saved and waits for the next player |
 | Cheating | The host can cheat | The server decides what happens |
@@ -19,7 +19,7 @@ In both modes, every player signs in with a WASD Engine account before joining.
 
 ## Player-hosted games
 
-One player hosts a lobby, and friends join it with a 6-letter code or pick it from the list of public lobbies. WASD Engine introduces the players to each other and relays the connection for players whose networks block a direct one, at no cost. The relay carries a fair-use amount of traffic per game each month; past it, the relay is off for that game until the next month, so players whose networks block a direct connection can't join until then, and the agent can tell you where your game stands. The host must keep the game's browser tab open and in front, because browsers pause hidden tabs, which pauses the game for everyone. When the host leaves, the session ends. A host can remove a player for good; a player the host's game could not connect to in time can simply join again.
+One player hosts a lobby, and friends join it with a 6-letter code or pick it from the list of public lobbies. WASD Engine introduces the players to each other and relays the connection for players whose networks block a direct one, at no cost. The relay carries a fair-use amount of traffic per game each month; past it, the relay is off for that game until the next month, so players whose networks block a direct connection can't join until then, and the agent can tell you where your game stands. A host playing in a browser must keep the game's tab open and in front, because browsers pause hidden tabs, which pauses the game for everyone. When the host leaves, the session ends. A host can remove a player for good; a player the host's game could not connect to in time can simply join again.
 
 ## Dedicated servers
 

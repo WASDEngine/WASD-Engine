@@ -53,6 +53,23 @@ export const BLEND_FILE_VARIABLE = 'WASD_BLENDER_FILE'
  */
 export const USER_RESOURCES_FOLDER = 'blender-user'
 
+/**
+ * Folder in a worker's own directory, and in each script run's folder, that holds the temporary files of Blender and of
+ * Python's `tempfile`, such as those of the `wasd_model` library's bakes: {@link tempEnvironment} names it, so the files
+ * go with the folder also when the process is killed before it deletes them.
+ */
+export const TEMP_FOLDER = 'tmp'
+
+/**
+ * The variables that name the folder for temporary files on POSIX (`TMPDIR`) and on Windows (`TEMP` and `TMP`), which
+ * Blender and Python's `tempfile` read.
+ * @param folder - absolute folder.
+ * @returns the variables.
+ */
+export function tempEnvironment(folder: string): NodeJS.ProcessEnv {
+  return { TMPDIR: folder, TEMP: folder, TMP: folder }
+}
+
 /** A Python minor version such as `3.13`. */
 export const PYTHON_VERSION_PATTERN = /^3\.\d+$/
 
@@ -569,13 +586,16 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
   private async startWorker(launch: WorkerLaunch, scope: AppWorkerScope, signal: AbortSignal): Promise<W> {
     const { host } = this.dependencies
     const userResources = pathsOf(host.platform).join(scope.directory, USER_RESOURCES_FOLDER)
+    const temp = pathsOf(host.platform).join(scope.directory, TEMP_FOLDER)
     await host.makeDirectory(userResources)
+    await host.makeDirectory(temp)
     const worker = await this.dependencies.start({
       argv: launch.argv,
       cwd: scope.directory,
       env: {
         ...launch.env,
         BLENDER_USER_RESOURCES: userResources,
+        ...tempEnvironment(temp),
         ...this.options.workerCores > 0 ? { [THREADS_VARIABLE]: String(this.options.workerCores) } : {},
       },
       readyTimeoutMs: this.options.startupTimeoutMs, logTailBytes: this.options.maxLogBytes,

@@ -5,7 +5,7 @@
  * returns it with each image's number; it enlarges no image past its own largest whole multiple and draws each small
  * copy from a picture at least its size, stops at the call's cancellation, and refuses what it may not read or write.
  */
-import { mkdir, mkdtemp, open, readdir, readFile, rm, stat, symlink, writeFile, type FileHandle } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, open, readdir, readFile, rm, stat, symlink, writeFile, type FileHandle } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -455,6 +455,47 @@ describe('asset_sheet', () => {
       await expect(readFile(join(outside, 'new', 'sheet.jpg'))).rejects.toThrow()
     } finally {
       await rm(outside, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('asset_sheet with links and folders it cannot read', () => {
+  it('draws the images that a link in a folder leads to elsewhere in the project, and none from outside it', async () => {
+    const c = await composed()
+    const outside = await mkdtemp(join(tmpdir(), 'dsh-game-assets-sheet-outside-'))
+    try {
+      await sharp({ create: { width: 8, height: 8, channels: 3, background: '#ffffff' } }).png().toFile(join(outside, 'secret.png'))
+      await image(c, 'shared/coin.png', 16, 16)
+      await image(c, 'sprites/hero.png', 16, 16)
+      await symlink(join('..', 'shared'), join(c.work, 'sprites', 'shared'))
+      await symlink(outside, join(c.work, 'sprites', 'elsewhere'))
+      const result = await callTool(c, 'asset_sheet', { paths: ['sprites'] })
+      expect(result.isError, text(result)).toBeFalsy()
+      expect(text(result).split('\n')[1]).toBe('In sprites: 1 hero.png, 2 shared/coin.png')
+    } finally {
+      await rm(outside, { recursive: true, force: true })
+    }
+  })
+
+  // POSIX permissions keep a folder from the user, though not from root.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says how many folders below the paths it could not read, and refuses a folder the call names that it cannot read', async () => {
+    const c = await composed()
+    await image(c, 'sprites/hero.png', 16, 16)
+    await image(c, 'sprites/locked/coin.png', 16, 16)
+    await chmod(join(c.work, 'sprites', 'locked'), 0o000)
+    try {
+      const result = await callTool(c, 'asset_sheet', { paths: ['sprites'] })
+      expect(result.isError, text(result)).toBeFalsy()
+      expect(text(result).split('\n').slice(1)).toEqual(['In sprites: 1 hero.png', '1 folder could not be read, so its images are not on the picture.'])
+      expect(result).toMatchObject({ value: { unreadable: 1 } })
+      const refused = await callTool(c, 'asset_sheet', { paths: ['sprites/locked'] })
+      expect(refused.isError).toBe(true)
+      expect(failure(refused)).toEqual({
+        message: 'sprites/locked cannot be read: permission denied; pass folders and images that WASD Engine may read.',
+        code: ASSET_ERROR.unreadable,
+      })
+    } finally {
+      await chmod(join(c.work, 'sprites', 'locked'), 0o700)
     }
   })
 })

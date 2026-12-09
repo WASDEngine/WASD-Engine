@@ -353,7 +353,8 @@ export class AudioApi {
    * @throws {AudioRequestError} when the app is signed out, the request is never sent (kind `unsent`), the connection
    * fails after it opened or the API answers without audio (kind `unanswered`, which the API may have charged), the API
    * refuses the request, and with kind `lost` when the download of the audio breaks off after the API answered with it,
-   * which the API charged when it answered; the signal's reason once it aborts.
+   * also when the signal stops it, which the API charged when it answered; the signal's reason once it aborts before the
+   * API answered.
    */
   async generate(kind: ElevenLabsAudioKind, body: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<ElevenLabsAudio> {
     const response = await this.post(AUDIO_PATHS[kind], body, signal, 'audio/*', 'make this audio')
@@ -361,9 +362,11 @@ export class AudioApi {
     try {
       data = await readBounded(response, MAX_AUDIO_BYTES, signal)
     } catch (error) {
-      signal.throwIfAborted()
-      // The API charges audio when it answers with it, so the error says that this audio was made.
-      const why = error instanceof AudioRequestError ? error.message : 'its download broke off. Make it again.'
+      // The API charges audio when it answers with it, so the error says that this audio was made, also when the signal
+      // stopped its download.
+      const why = signal.aborted
+        ? 'its download was stopped.'
+        : error instanceof AudioRequestError ? error.message : 'its download broke off. Make it again.'
       throw new AudioRequestError(`The audio was made, but ${why}`, response.status, { kind: 'lost' })
     }
     const durationMs = Number(response.headers.get('x-audio-duration-ms'))

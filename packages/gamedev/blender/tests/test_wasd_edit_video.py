@@ -245,6 +245,9 @@ class RenderTest(unittest.TestCase):
     def test_the_render_writes_a_temporary_file_whose_name_blender_reads_as_it_is(self):
         self.assertEqual(video.partial_path('/game/devlog/episode #1.mp4'), '/game/devlog/.episode _1.rendering.mp4')
         self.assertEqual(video.partial_path('/game/#dir/devlog.mp4'), '/game/#dir/.devlog.rendering.mp4')
+        self.assertEqual(video.partial_path('/game/devlog.MP4'), '/game/.devlog.rendering.mp4')
+        self.assertEqual(video.partial_path('/game/v1.2.mp4'), '/game/.v1.2.rendering.mp4')
+        self.assertEqual(video.partial_path('/game/.mp4'), '/game/..mp4.rendering.mp4')
 
 
 class AudioTest(unittest.TestCase):

@@ -10,6 +10,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { encodeWav16 } from '@deepseek-ai/dsh-game-audio/audio'
+import { vi } from 'vitest'
 
 /** One request the fake received. */
 export interface FakeRequest {
@@ -51,6 +52,11 @@ export interface FakeAudioApi {
    * connection ends it, by its body.
    */
   breakOff: ((body: Record<string, unknown>) => boolean) | undefined
+  /**
+   * Whether an audio answer stops after its status, its headers, and half of its file, and stays open until its client
+   * goes away, by its body.
+   */
+  stall: ((body: Record<string, unknown>) => boolean) | undefined
   /** Whether a sound effect request's connection closes once the request arrived, without an answer, by its body. */
   drop: ((body: Record<string, unknown>) => boolean) | undefined
   /** Sound effect requests being answered now; a request whose client went away no longer counts. */
@@ -216,6 +222,10 @@ function answer(fake: FakeAudioApi, request: FakeRequest, response: ServerRespon
     response.write(file.subarray(0, Math.floor(file.length / 2)), () => { response.destroy() })
     return
   }
+  if (fake.stall?.(request.body) === true) {
+    response.write(file.subarray(0, Math.floor(file.length / 2)))
+    return
+  }
   response.end(file)
 }
 
@@ -232,6 +242,7 @@ export async function startFakeAudioApi(): Promise<FakeAudioApi> {
     sound: () => SOUND,
     hold: undefined,
     breakOff: undefined,
+    stall: undefined,
     drop: undefined,
     inFlight: 0,
     mostInFlight: 0,
@@ -275,4 +286,24 @@ export async function startFakeAudioApi(): Promise<FakeAudioApi> {
   })
   await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
   return Object.assign(fake, { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}` })
+}
+
+/**
+ * Learn when the answer to one audio request reached the plugin: `fetch` is spied on until then.
+ * @param match - whether a request's JSON body is the one whose answer to wait for.
+ * @returns a promise that settles once the answer's status and headers arrived, before its file.
+ */
+export function answerArrived(match: (body: Record<string, unknown>) => boolean): Promise<undefined> {
+  const send = globalThis.fetch
+  const arrived = Promise.withResolvers<undefined>()
+  const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const response = await send(input, init)
+    const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
+    if (typeof body === 'object' && body !== null && match(body as Record<string, unknown>)) {
+      spy.mockRestore()
+      arrived.resolve(undefined)
+    }
+    return response
+  })
+  return arrived.promise
 }

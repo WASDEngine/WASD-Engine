@@ -33,7 +33,7 @@ export interface GraphicsReviewHost {
   /** The clock of that memory, in milliseconds. */
   readonly now: () => number
   /**
-   * The image file of a call.
+   * The image file of a call; the tool refuses a network path before it asks.
    * @param requested - the `image` argument.
    * @param exec - the call's execution.
    * @returns the file's absolute path.
@@ -213,6 +213,11 @@ export function graphicsReviewToolDefinition(host: GraphicsReviewHost, wording: 
         throw new HarnessError(
           'Pass work: a short name for the work under review, the same in each review of a batch.', GRAPHICS_REVIEW_ERROR.argument,
         )
+      }
+      // A Windows network path (`\\host\share`, `//host/share`) would connect to another computer with the user's
+      // credentials as soon as the tool looked it up.
+      if (/^[\\/]{2}/u.test(args.image)) {
+        throw new HarnessError(`${args.image} is a network path; pass an image on this computer.`, GRAPHICS_REVIEW_ERROR.argument)
       }
       const path = await host.image(args.image, exec)
       const owner = exec.agent === undefined ? `project:${await gameProject(path)}` : `session:${exec.agent.session.id}`

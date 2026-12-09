@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as api from '../src/api.ts'
 import type { SoundEffectValue } from '../src/sound-set.ts'
 import { callTool, compose, text, type ComposeOptions, type Composition } from './composition.ts'
-import { MP3, take, WAV, type FakeRequest } from './fixtures.ts'
+import { answerArrived, MP3, take, WAV, type FakeRequest } from './fixtures.ts'
 
 let composition: Composition | undefined
 
@@ -584,6 +584,26 @@ describe('what a set does when sounds are not made', () => {
       '2 b.wav: ElevenLabs did not finish within 1 s. The audio may have been made and charged.',
     ].join('\n'))
     expect(valueOf(result).sounds.map(row => row.status)).toEqual(['made', 'timed_out'])
+  })
+
+  it('lists a sound whose download its own time limit cut off as made but not saved, since the API charged it', async () => {
+    const current = await composed({ generationTimeoutMs: 1000, maxConcurrent: 1 })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    current.api.stall = body => body.prompt === 'b'
+    const arrived = answerArrived(body => body.prompt === 'b')
+    const call = callTool(current, 'elevenlabs_sound_effect', { items: items('a.wav', 'b.wav') })
+    // The API answered b with half of its file, and then b's time limit runs out on the fake clock.
+    await arrived
+    await vi.advanceTimersByTimeAsync(1000)
+    const result = await call
+    expect(setText(result)).toBe([
+      headline('1 of 2', 2, 1),
+      HEADER,
+      burstRow(1, 'a.wav'),
+      'Made but not saved:',
+      '2 b.wav: could not be saved: its download broke off.',
+    ].join('\n'))
+    expect(valueOf(result).sounds.map(row => row.status)).toEqual(['made', 'unsaved'])
   })
 
   it('lists a sound whose connection closed before an answer as one that may have been charged, without trying it again', async () => {

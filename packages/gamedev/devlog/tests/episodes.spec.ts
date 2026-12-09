@@ -6,10 +6,30 @@
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { appendedText, Devlog, DEVLOG_HEADER, entryText } from '../src/devlog.ts'
 import { EPISODE_FILE, EPISODES_GITIGNORE, parseEntries, projectView, startEpisode } from '../src/episodes.ts'
+
+/** What a spec does before each listing of a folder and each stat of a path, such as removing it; nothing by default. */
+const before = vi.hoisted(() => ({
+  list: (_path: string): Promise<void> => Promise.resolve(),
+  stat: (_path: string): Promise<void> => Promise.resolve(),
+}))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    readdir: async (...args: Parameters<typeof actual.readdir>) => {
+      await before.list(String(args[0]))
+      return await actual.readdir(...args)
+    },
+    stat: async (...args: Parameters<typeof actual.stat>) => {
+      await before.stat(String(args[0]))
+      return await actual.stat(...args)
+    },
+  }
+})
 
 let base = ''
 let project = ''
@@ -18,7 +38,11 @@ beforeEach(async () => {
   project = join(base, 'game')
   await mkdir(project)
 })
-afterEach(async () => { await rm(base, { recursive: true, force: true }) })
+afterEach(async () => {
+  before.list = () => Promise.resolve()
+  before.stat = () => Promise.resolve()
+  await rm(base, { recursive: true, force: true })
+})
 
 async function file(path: string, content = 'x'): Promise<void> {
   await mkdir(dirname(join(project, path)), { recursive: true })
@@ -161,6 +185,28 @@ describe('projectView', () => {
       { folder: 'devlog/episodes/2026-11-29', number: 1, created: '2026-11-29T10:00:00.000Z', video: 'devlog/episodes/2026-11-29/game-devlog-1.mp4' },
       { folder: 'devlog/episodes/2026-12-01', number: 2, created: '2026-12-01T09:00:00.000Z' },
     ])
+  })
+
+  it('leaves out a rendered video and a devlog video\'s folder that another program removes while it reads them', async () => {
+    await file('devlog/DEVLOG.md', WRITTEN)
+    const covered = { number: 1, created: '2026-11-29T10:00:00.000Z', format: 'landscape', notes: '', entries: [{ date: '2026-11-28', title: 'Double jump', media: [] }] }
+    await file(`devlog/episodes/2026-11-29/${EPISODE_FILE}`, JSON.stringify(covered))
+    await file('devlog/episodes/2026-11-29/game-devlog-1.mp4')
+    await file('devlog/episodes/2026-11-29/game-devlog-1-final.mp4')
+    await utimes(join(project, 'devlog/episodes/2026-11-29/game-devlog-1.mp4'), new Date(2020, 0, 1), new Date(2020, 0, 1))
+    const started = { ...covered, number: 2, created: '2026-12-01T09:00:00.000Z', entries: [{ date: '2026-11-30', title: 'Faster loading', media: [] }] }
+    await file(`devlog/episodes/2026-12-01/${EPISODE_FILE}`, JSON.stringify(started))
+    await file('devlog/episodes/2026-12-01/game-devlog-2.mp4')
+    // The newer video goes right before it is dated, and the second devlog video's folder right after its episode.json was read.
+    const video = join(project, 'devlog/episodes/2026-11-29/game-devlog-1-final.mp4')
+    before.stat = async (path) => { if (path === video) await rm(video) }
+    const folder = join(project, 'devlog/episodes/2026-12-01')
+    before.list = async (path) => { if (path === folder) await rm(folder, { recursive: true }) }
+    const view = await projectView(project)
+    expect(view.episodes).toEqual([
+      { folder: 'devlog/episodes/2026-11-29', number: 1, created: '2026-11-29T10:00:00.000Z', video: 'devlog/episodes/2026-11-29/game-devlog-1.mp4' },
+    ])
+    expect(view.entries.map(entry => entry.episode)).toEqual(['devlog/episodes/2026-11-29', undefined, undefined])
   })
 
   it('marks only the one of two entries with a date and a title that a rendered devlog video covers', async () => {

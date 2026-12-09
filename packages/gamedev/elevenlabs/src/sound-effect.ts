@@ -230,10 +230,11 @@ async function makeSound(
   try {
     audio = await host.api.generate('sound-effects', soundBody(sound), bounded.signal)
   } catch (error) {
+    // The API charged a sound it answered with, also when the sound's time limit stopped the download.
+    if (error instanceof AudioRequestError && error.kind === 'lost') return { row: { ...named, status: 'unsaved', reason: 'could not be saved: its download broke off.' } }
     if (!signal.aborted && timeoutOf(bounded.signal, GENERATION_TIMEOUT) !== undefined) {
       throw new AudioRequestError(`ElevenLabs did not finish within ${Math.round(host.generationTimeoutMs / 1000)} s. ${MAYBE_CHARGED}`, undefined, { kind: 'timeout' })
     }
-    if (error instanceof AudioRequestError && error.kind === 'lost') return { row: { ...named, status: 'unsaved', reason: 'could not be saved: its download broke off.' } }
     throw error
   } finally {
     bounded[Symbol.dispose]()

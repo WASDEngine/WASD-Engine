@@ -198,6 +198,27 @@ const OPENING_FENCE = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/u
 const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/u
 
 /**
+ * The fence with which a line opens a fenced code block.
+ * @param line - a line outside fenced code.
+ * @returns the fence, or undefined for a line that opens no block.
+ */
+function openingFence(line: string): string | undefined {
+  const opening = OPENING_FENCE.exec(line)
+  return opening?.[1] ?? opening?.[2]
+}
+
+/**
+ * Whether a line closes the fenced code block that a fence opened: a fence of the same character, at least as long.
+ * @param fence - the opening fence.
+ * @param line - a line inside the block.
+ * @returns whether the block ends at the line.
+ */
+function closesFence(fence: string, line: string): boolean {
+  const closing = CLOSING_FENCE.exec(line)?.[1]
+  return closing !== undefined && closing[0] === fence[0] && closing.length >= fence.length
+}
+
+/**
  * Markdown text's fenced code blocks as CommonMark reads them: a block opens at a line of three or more backticks or
  * tildes after up to three spaces, unless a backtick fence's info string holds a backtick, as a line that starts with
  * inline code does, and closes at a line of the same character, at least as many, with nothing after them but spaces
@@ -211,15 +232,177 @@ function fencedCode(text: string): { readonly outside: string[]; readonly open: 
   let open: string | undefined
   for (const line of text.split(/\r?\n/u)) {
     if (open === undefined) {
-      const opening = OPENING_FENCE.exec(line)
-      open = opening?.[1] ?? opening?.[2]
+      open = openingFence(line)
       if (open === undefined) outside.push(line)
-    } else {
-      const closing = CLOSING_FENCE.exec(line)?.[1]
-      if (closing !== undefined && closing[0] === open[0] && closing.length >= open.length) open = undefined
+    } else if (closesFence(open, line)) {
+      open = undefined
     }
   }
   return { outside, open }
+}
+
+/** An HTML block that CommonMark ends only at a line that holds its end marker, past any number of blank lines. */
+interface RawHtmlBlock {
+  /** Its first line, after up to three spaces, which also starts it right under a paragraph's line. */
+  readonly start: RegExp
+  /** What ends it anywhere in a line, its first line included. */
+  readonly end: RegExp
+  /**
+   * The end marker that a message names.
+   * @param start - the match of the block's first line.
+   * @returns the marker.
+   */
+  readonly marker: (start: RegExpExecArray) => string
+}
+
+/** CommonMark's HTML blocks of kinds 1 to 5, in its order; the blocks of kinds 6 and 7 end at a blank line. */
+const RAW_HTML_BLOCKS: readonly RawHtmlBlock[] = [
+  {
+    start: /^ {0,3}<(pre|script|style|textarea)(?:[ \t>]|$)/iu,
+    end: /<\/(?:pre|script|style|textarea)>/iu,
+    marker: start => `</${(start[1] ?? '').toLowerCase()}>`,
+  },
+  { start: /^ {0,3}<!--/u, end: /-->/u, marker: () => '-->' },
+  { start: /^ {0,3}<\?/u, end: /\?>/u, marker: () => '?>' },
+  { start: /^ {0,3}<![A-Za-z]/u, end: />/u, marker: () => '>' },
+  { start: /^ {0,3}<!\[CDATA\[/u, end: /\]\]>/u, marker: () => ']]>' },
+]
+
+/**
+ * The HTML block of kinds 1 to 5 that a line starts.
+ * @param line - a line outside fenced code and HTML blocks.
+ * @returns what ends the block and the end marker that a message names, or undefined for a line that starts none.
+ */
+function rawHtmlBlock(line: string): { readonly end: RegExp; readonly marker: string } | undefined {
+  for (const block of RAW_HTML_BLOCKS) {
+    const start = block.start.exec(line)
+    if (start !== null) return { end: block.end, marker: block.marker(start) }
+  }
+  return undefined
+}
+
+/** A line of only spaces or tabs. */
+const BLANK_LINE = /^[ \t]*$/u
+
+/** A line of `=` or `-` after its indentation, which underlines a paragraph right above it as a level 1 or 2 heading. */
+const UNDERLINE = /^( *)(?:=+|-+)[ \t]*$/u
+
+/** A thematic break: three or more `*`, `-`, or `_`, with spaces or tabs between them. */
+const THEMATIC_BREAK = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/u
+
+/** A heading of levels 1 to 6 that starts with `#`. */
+const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/u
+
+/** A line indented by four spaces or a tab, which is indented code unless it continues a paragraph. */
+const INDENTED_CODE = /^(?: {4}| {0,3}\t)/u
+
+/** A list item's marker after its indentation, with the number of an ordered item. */
+const LIST_MARKER = /^ {0,3}(?:[-+*]|(\d{1,9})[.)])(?=[ \t]|$)/u
+
+/** A block quote's marker, with the space after it. */
+const BLOCK_QUOTE = /^ {0,3}> ?/u
+
+/** The first line of a list item. */
+interface ListItem {
+  /** The column of the item's text. */
+  readonly column: number
+  /** Whether the line holds only the marker. */
+  readonly empty: boolean
+  /** The number of an ordered item. */
+  readonly number: number | undefined
+}
+
+/**
+ * The list item that a line starts.
+ * @param line - the line.
+ * @returns the item, or undefined for a line that starts none.
+ */
+function listItem(line: string): ListItem | undefined {
+  const marker = LIST_MARKER.exec(line)
+  if (marker === null) return undefined
+  const rest = line.slice(marker[0].length)
+  const spaces = /^ */u.exec(rest)?.[0].length ?? 0
+  const empty = BLANK_LINE.test(rest)
+  // After five or more spaces the text is indented code, and its column is one space past the marker, as for an
+  // empty item.
+  const column = marker[0].length + (spaces >= 1 && spaces <= 4 && !empty ? spaces : 1)
+  return { column, empty, number: marker[1] === undefined ? undefined : Number(marker[1]) }
+}
+
+/**
+ * The column from which a line of `=` or `-` underlines the paragraph that a line starts, through the list items and
+ * block quotes that the line opens.
+ * @param line - the line, outside fenced code and HTML blocks.
+ * @param column - the column of the line's first character.
+ * @returns the column; Infinity for a paragraph in a block quote, which only a quoted line underlines; undefined for a
+ * line that starts no paragraph.
+ */
+function paragraphColumn(line: string, column: number): number | undefined {
+  if (BLANK_LINE.test(line) || INDENTED_CODE.test(line) || THEMATIC_BREAK.test(line) || ATX_HEADING.test(line)) return undefined
+  if (openingFence(line) !== undefined || rawHtmlBlock(line) !== undefined) return undefined
+  const quote = BLOCK_QUOTE.exec(line)
+  if (quote !== null) return paragraphColumn(line.slice(quote[0].length), Number.POSITIVE_INFINITY)
+  const item = listItem(line)
+  return item === undefined ? column : paragraphColumn(line.slice(item.column), column + item.column)
+}
+
+/** What CommonMark reads in details beyond the fenced code that {@link fencedCode} reads. */
+interface DetailsBlocks {
+  /** A line of `=` or `-` right under a paragraph makes the paragraph a level 1 or 2 heading. */
+  readonly underlined: boolean
+  /** The end marker of an HTML block still open at the end, which would take in any text appended after it. */
+  readonly html: string | undefined
+  /** The opening fence of a fenced code block still open at the end, as fences open and close beside HTML blocks. */
+  readonly fence: string | undefined
+}
+
+/**
+ * Details as CommonMark reads their blocks where they bear on the devlog around them: fenced code, which opens and
+ * closes as {@link fencedCode} reads it but not inside an HTML block; the HTML blocks of kinds 1 to 5, inside which no
+ * fence opens; and paragraphs, also those that the first line of a list item or block quote starts, which a line of `=`
+ * or `-` right under them makes a heading when it is indented as far as their text, or up to three spaces more. Only a
+ * line indented up to three spaces opens a code or HTML block, so the blocks of a list item's deeper lines, which end
+ * with the item, are not read.
+ * @param text - the details, with `\n` line breaks.
+ * @returns what the details hold.
+ */
+function commonMarkBlocks(text: string): DetailsBlocks {
+  let fence: string | undefined
+  let html: { readonly end: RegExp; readonly marker: string } | undefined
+  // The column from which a line of `=` or `-` underlines the open paragraph; undefined while no paragraph is open.
+  let paragraph: number | undefined
+  let underlined = false
+  for (const line of text.split('\n')) {
+    if (fence !== undefined) {
+      if (closesFence(fence, line)) fence = undefined
+      continue
+    }
+    if (html !== undefined) {
+      if (html.end.test(line)) html = undefined
+      continue
+    }
+    // A line of `---` that underlines a paragraph is no thematic break.
+    const indent = UNDERLINE.exec(line)?.[1]?.length
+    if (paragraph !== undefined && indent !== undefined && indent >= paragraph && indent - paragraph <= 3) {
+      underlined = true
+      paragraph = undefined
+      continue
+    }
+    if (BLANK_LINE.test(line)) {
+      paragraph = undefined
+      continue
+    }
+    fence = openingFence(line)
+    const block = fence === undefined ? rawHtmlBlock(line) : undefined
+    if (block !== undefined && !block.end.test(line)) html = block
+    const item = listItem(line)
+    // A block quote interrupts a paragraph, and so does a list item with text that is a bullet or numbered from 1.
+    if (paragraph === undefined || block !== undefined || fence !== undefined || BLOCK_QUOTE.test(line)
+      || (item !== undefined && !item.empty && (item.number ?? 1) === 1) || THEMATIC_BREAK.test(line) || ATX_HEADING.test(line)) {
+      paragraph = paragraphColumn(line, 0)
+    }
+  }
+  return { underlined, html: html?.marker, fence }
 }
 
 /**
@@ -236,9 +419,10 @@ export function linesOutsideFences(text: string): string[] {
  * @param details - the details a call gives.
  * @param maxChars - the longest details.
  * @returns the details.
- * @throws {HarnessError} `DEVLOG_ARGUMENT` for empty or overlong details, details with a heading of levels 1 to 3
- * outside fenced code, which would break the devlog's own headings, or details that leave a fenced code block open,
- * which would take in the entries after them.
+ * @throws {HarnessError} `DEVLOG_ARGUMENT` for empty or overlong details; details with a heading of levels 1 to 3
+ * outside fenced code, or with a line of `=` or `-` right under a paragraph, which makes the paragraph a level 1 or 2
+ * heading, either of which would break the devlog's own headings; and details that leave a fenced code block or an HTML
+ * block of CommonMark's kinds 1 to 5, such as `<!--`, open, which would take in the entries after them.
  */
 export function checkedDetails(details: string, maxChars: number): string {
   const text = details.replace(/\r\n?/gu, '\n').trim()
@@ -250,8 +434,18 @@ export function checkedDetails(details: string, maxChars: number): string {
   if (outside.some(line => /^ {0,3}#{1,3}(?:[ \t]|$)/u.test(line))) {
     fail('details must not hold headings (lines starting with #, ##, or ###), which the devlog uses for its dates and titles; use short lines or bullets.', DEVLOG_ERROR.argument)
   }
-  if (open !== undefined) {
-    fail(`details must close each code block they open: end it with a line of ${open}, or the devlog's later entries would read as code.`, DEVLOG_ERROR.argument)
+  const blocks = commonMarkBlocks(text)
+  if (blocks.underlined) {
+    fail('details must not hold headings, which the devlog uses for its dates and titles: a line of only = or - right under text makes the text one; put a blank line between them, or use short lines or bullets.', DEVLOG_ERROR.argument)
+  }
+  // The devlog's own reading of fenced code, which appending the next entry relies on, and CommonMark's, which an HTML
+  // block changes, must both end outside a code block.
+  const fence = open ?? blocks.fence
+  if (fence !== undefined) {
+    fail(`details must close each code block they open: end it with a line of ${fence}, or the devlog's later entries would read as code.`, DEVLOG_ERROR.argument)
+  }
+  if (blocks.html !== undefined) {
+    fail(`details must close each HTML block they open: end it with ${blocks.html}, or the devlog's later entries would read as HTML.`, DEVLOG_ERROR.argument)
   }
   return text
 }

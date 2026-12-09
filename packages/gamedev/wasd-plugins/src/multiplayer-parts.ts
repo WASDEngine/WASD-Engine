@@ -11,7 +11,7 @@ import type { SizeEstimate } from './multiplayer-test.ts'
 import type { ApprovalAnswer, MultiplayerToolHost } from './multiplayer-tools.ts'
 import type { SiteAccess } from './site-client.ts'
 
-/** Most players a player-hosted session takes: the host's browser connects to every other player. */
+/** Most players a player-hosted session takes: the host's game connects to every other player. */
 export const MAX_LOBBY_PLAYERS = 16
 
 /** Most players one dedicated server may name in the add-on's configuration. */
@@ -321,9 +321,9 @@ export function modes(plans: ServerPlans | undefined): JsonValue[] {
       best_for: 'Co-op and party games with friends, such as Left 4 Dead or Age of Empires style lobbies.',
       players: `2 to 8 is comfortable, ${String(MAX_LOBBY_PLAYERS)} at most.`,
       tradeoffs: [
-        'One player\'s browser runs the game; WASD Engine introduces the players with a lobby code and relays connections that cannot go direct.',
+        'One player\'s game hosts the session, in a browser or a desktop build; WASD Engine introduces the players with a lobby code and relays connections that cannot go direct.',
         'The free relay has a monthly fair-use amount per game; past it, players whose networks block a direct connection cannot join until the next month.',
-        'The host\'s game tab has to stay open and in front: browsers pause hidden tabs, which pauses the game for everyone.',
+        'A host playing in a browser has to keep the game\'s tab open and in front: browsers pause hidden tabs, which pauses the game for everyone.',
         'The session ends when the host leaves.',
         'The host\'s upload speed limits how many can join.',
         'The host\'s game decides what happens, so the host can cheat; fine for co-op, not for ranked play.',
