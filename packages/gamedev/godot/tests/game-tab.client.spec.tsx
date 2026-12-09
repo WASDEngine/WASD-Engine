@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * Game tab body: connection states, runtime install states, the run toolbar,
- * run phases, action failures, the log drawer, the frame view, the layer that
- * the Desktop shell shows instead, and input capture.
+ * run phases, the Play pill, action failures, the log drawer, the frame view,
+ * the layer that the Desktop shell shows instead, and input capture.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -112,6 +112,20 @@ function button(name: string): HTMLButtonElement {
   return found
 }
 
+/** A toolbar button, apart from the Play pill that the game view centers while no game runs. */
+function tool(name: string): HTMLButtonElement {
+  const found = within(screen.getByRole('toolbar')).getByRole('button', { name })
+  if (!(found instanceof HTMLButtonElement)) throw new Error(`${name} is not a button`)
+  return found
+}
+
+/** The Play pill in the game view, or undefined while it is not shown. */
+function pill(): HTMLButtonElement | undefined {
+  const toolbar = screen.getByRole('toolbar')
+  return screen.queryAllByRole('button', { name: en['action.play'] })
+    .find((node): node is HTMLButtonElement => node instanceof HTMLButtonElement && !toolbar.contains(node))
+}
+
 function viewport(): HTMLElement {
   return screen.getByRole('application', { name: en['viewport.label'] })
 }
@@ -148,7 +162,8 @@ describe('GameTab runtime', () => {
   it('offers the install while the runtime is missing and disables Play', async () => {
     const h = tab(live(state({ runtime: { state: 'missing', message: 'no runtime' } })))
     expect(screen.getByText(en['runtime.missing'])).toBeTruthy()
-    expect(button(en['action.play']).disabled).toBe(true)
+    expect(tool(en['action.play']).disabled).toBe(true)
+    expect(pill()).toBeUndefined()
     fireEvent.click(button(en['action.install']))
     expect(h.install).toHaveBeenCalledOnce()
     await settle()
@@ -174,7 +189,8 @@ describe('GameTab runtime', () => {
     tab(live(state({ runtime })))
     expect(screen.getAllByText(text)).toHaveLength(2)
     expect(screen.queryByRole('button', { name: en['action.install'] })).toBeNull()
-    expect(button(en['action.play']).disabled).toBe(true)
+    expect(tool(en['action.play']).disabled).toBe(true)
+    expect(pill()).toBeUndefined()
   })
 })
 
@@ -184,7 +200,7 @@ describe('GameTab toolbar', () => {
     expect(screen.getByText(en['empty.title'])).toBeTruthy()
     expect(screen.getByText(en['empty.hint'])).toBeTruthy()
     expect([button(en['action.stop']).disabled, button(en['action.pause']).disabled, button(en['action.step']).disabled]).toEqual([true, true, true])
-    fireEvent.click(button(en['action.play']))
+    fireEvent.click(tool(en['action.play']))
     expect(h.play).toHaveBeenCalledExactlyOnceWith({})
     await settle()
   })
@@ -226,10 +242,10 @@ describe('GameTab toolbar', () => {
     const h = tab(live(state()))
     const pending = Promise.withResolvers<GameFailure | undefined>()
     h.play.mockReturnValueOnce(pending.promise)
-    fireEvent.click(button(en['action.play']))
-    expect(button(en['action.play']).disabled).toBe(true)
+    fireEvent.click(tool(en['action.play']))
+    expect(tool(en['action.play']).disabled).toBe(true)
     await act(async () => { pending.resolve(undefined); await pending.promise })
-    expect(button(en['action.play']).disabled).toBe(false)
+    expect(tool(en['action.play']).disabled).toBe(false)
   })
 
   it.each([
@@ -244,7 +260,7 @@ describe('GameTab toolbar', () => {
   ] satisfies [GameFailure, string][])('reports the failure %j until it is dismissed', async (failure, text) => {
     const h = tab(live(state()))
     h.play.mockResolvedValueOnce(failure)
-    fireEvent.click(button(en['action.play']))
+    fireEvent.click(tool(en['action.play']))
     await settle()
     expect(screen.getByRole('alert').textContent).toBe(text)
     fireEvent.click(button(en['action.dismiss']))
@@ -284,8 +300,8 @@ describe('GameTab run phases', () => {
     expect(within(alert).getByText('Exit code 139')).toBeTruthy()
     expect(within(alert).getByText('Signal SIGSEGV')).toBeTruthy()
     expect(within(alert).getByText('handle_crash: Program crashed').tagName).toBe('PRE')
-    expect(button(en['action.play']).disabled).toBe(false)
-    fireEvent.click(button(en['action.play']))
+    expect(tool(en['action.play']).disabled).toBe(false)
+    fireEvent.click(tool(en['action.play']))
     expect(h.play).toHaveBeenCalledExactlyOnceWith({ project: '/work/game' })
     await settle()
   })
@@ -298,6 +314,50 @@ describe('GameTab run phases', () => {
     tab(live(state({ run: run('r1', { phase: 'failed', exitCode: null, message: 'main scene missing' }) })))
     expect(within(screen.getByRole('alert')).getByText(en['ended.failed'])).toBeTruthy()
     expect(screen.queryByText(/Exit code/u)).toBeNull()
+  })
+})
+
+describe('GameTab Play pill', () => {
+  it('centers Play above the hint while no game ran, and plays the nearest project from it', async () => {
+    const h = tab(live(state()))
+    expect(pill()!.textContent).toBe(en['action.play'])
+    expect(pill()!.nextElementSibling?.textContent).toBe(`${en['empty.title']}${en['empty.hint']}`)
+    const pending = Promise.withResolvers<GameFailure | undefined>()
+    h.play.mockReturnValueOnce(pending.promise)
+    fireEvent.click(pill()!)
+    expect(h.play).toHaveBeenCalledExactlyOnceWith({})
+    // The pill spins until the request settles, and neither Play starts a second request meanwhile.
+    expect([pill()!.disabled, pill()!.getAttribute('aria-busy'), tool(en['action.play']).disabled]).toEqual([true, 'true', true])
+    await act(async () => { pending.resolve(undefined); await pending.promise })
+    expect([pill()!.disabled, pill()!.getAttribute('aria-busy'), tool(en['action.play']).disabled]).toEqual([false, 'false', false])
+  })
+
+  it.each([
+    ['exited', 'status'],
+    ['crashed', 'alert'],
+    ['failed', 'alert'],
+  ] as const)('centers Play above the end of a run that %s, and plays its project’s main scene from it', async (phase, role) => {
+    const h = tab(live(state({ run: run('r1', { phase, exitCode: 1, launch: { scene: 'res://boss.tscn' } }) })))
+    expect(pill()!.nextElementSibling?.getAttribute('role')).toBe(role)
+    fireEvent.click(pill()!)
+    expect(h.play).toHaveBeenCalledExactlyOnceWith({ project: '/work/game' })
+    await settle()
+  })
+
+  it('leaves Play to the toolbar while a game starts or runs, and while the runtime is not ready', () => {
+    const h = tab(live(state({ run: run('r1', { phase: 'preparing' }) })))
+    expect(pill()).toBeUndefined()
+    for (const phase of ['running', 'paused'] as const) {
+      h.set(live(state({ run: run('r1', { phase }) })))
+      expect(pill()).toBeUndefined()
+    }
+    const ended = run('r1', { phase: 'exited', exitCode: 0 })
+    for (const runtime of [{ state: 'missing' }, { state: 'installing' }, { state: 'failed' }] satisfies GodotRuntimeView[]) {
+      h.set(live(state({ run: ended, runtime })))
+      expect(pill()).toBeUndefined()
+    }
+    h.set(live(state({ run: ended })))
+    expect(pill()).toBeDefined()
   })
 })
 

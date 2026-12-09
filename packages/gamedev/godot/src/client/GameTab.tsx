@@ -3,8 +3,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconChevronUpOutlineRegular, IconCloseCircleFillRegular,
-  IconCloseOutlineRegular, IconDownloadOutlineRegular, IconPauseOutlineRegular, IconPlayOutlineRegular, IconRefreshOutlineRegular,
-  IconStopFillRegular, IconWarningTriangleOutlineRegular, StateDot, Tooltip,
+  IconCloseOutlineRegular, IconDownloadOutlineRegular, IconLoadingOutlineRegular, IconPauseOutlineRegular, IconPlayOutlineRegular,
+  IconRefreshOutlineRegular, IconStopFillRegular, IconWarningTriangleOutlineRegular, StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -119,7 +119,8 @@ const EMPTY_SIZE: PixelSize = { width: 0, height: 0 }
  * refuses the run's layer.
  * After the follow stream stops, the tab keeps the last state and offers Retry.
  * Restart starts the run's project with the scene and window size of its start
- * request; Play starts the main scene.
+ * request; Play starts the main scene. While no game runs and the runtime is
+ * ready, the game view also centers Play as a pill above its message.
  * @param props - tab information, the game state hook, run actions, and copy.
  * @returns the tab body.
  */
@@ -158,11 +159,12 @@ export function GameTab({
   const live = run !== null && LIVE_PHASES.has(run.phase)
   const paused = run?.phase === 'paused'
   const request: GodotRunRequest = run === null ? {} : active ? { project: run.projectDir, ...run.launch } : { project: run.projectDir }
+  const playable = runtime.state === 'ready'
+  const startPlay = (): void => { perform('play', () => play(request)) }
   return (
     <div className={css.root} data-godot-game="">
       <div className={css.toolbar} role="toolbar" aria-label={t('toolbar.label')}>
-        <ToolButton label={t(active ? 'action.restart' : 'action.play')} disabled={runtime.state !== 'ready' || pending.has('play')}
-          onClick={() => { perform('play', () => play(request)) }}>
+        <ToolButton label={t(active ? 'action.restart' : 'action.play')} disabled={!playable || pending.has('play')} onClick={startPlay}>
           {active ? <IconRefreshOutlineRegular /> : <IconPlayOutlineRegular />}
         </ToolButton>
         <ToolButton label={t('action.stop')} disabled={!active || pending.has('stop')} onClick={() => { perform('stop', stop) }}>
@@ -196,7 +198,8 @@ export function GameTab({
       <div className={css.stage}>
         <Viewport run={run} visible={tab.visible} connected={!snapshot.disconnected} input={input} openFrames={openFrames}
           showLayer={showLayer} holdView={holdView} captureKeyboard={captureKeyboard} commandModifier={commandModifier} t={t} />
-        <StageMessage state={state} t={t} />
+        <StageMessage state={state} t={t}
+          play={playable && <PlayPill busy={pending.has('play')} onClick={startPlay} t={t} />} />
       </div>
       <LogDrawer run={run} logs={state.logs} open={logsOpen} onToggle={() => { setLogsOpen(open => !open) }} t={t} />
     </div>
@@ -288,7 +291,16 @@ export function failureText(failure: GameFailure, t: Translate): string {
   }
 }
 
-function StageMessage({ state, t }: { readonly state: GameState; readonly t: Translate }): ReactNode {
+/**
+ * Cover the game view while it shows no game.
+ * @param props.play - the Play pill, shown above the end of the last run and above the hint to press Play; false while
+ * Play is unavailable.
+ */
+function StageMessage({ state, play, t }: {
+  readonly state: GameState
+  readonly play: ReactNode
+  readonly t: Translate
+}): ReactNode {
   const { run, runtime } = state
   if (run !== null && LIVE_PHASES.has(run.phase)) return null
   if ((run !== null && ACTIVE_PHASES.has(run.phase)) || runtime.state === 'installing') {
@@ -301,7 +313,7 @@ function StageMessage({ state, t }: { readonly state: GameState; readonly t: Tra
       </div>
     )
   }
-  if (run !== null) return <div className={css.overlay}><Ended run={run} t={t} /></div>
+  if (run !== null) return <div className={css.overlay}>{play}<Ended run={run} t={t} /></div>
   if (runtime.state === 'missing') {
     return <div className={css.overlay}><div className={css.message}><p>{t('runtime.missing')}</p></div></div>
   }
@@ -314,11 +326,21 @@ function StageMessage({ state, t }: { readonly state: GameState; readonly t: Tra
   }
   return (
     <div className={css.overlay}>
+      {play}
       <div className={css.message}>
         <p className={css.messageTitle}>{t('empty.title')}</p>
         <p>{t('empty.hint')}</p>
       </div>
     </div>
+  )
+}
+
+function PlayPill({ busy, onClick, t }: { readonly busy: boolean; readonly onClick: () => void; readonly t: Translate }): ReactNode {
+  return (
+    <button type="button" className={css.play} disabled={busy} aria-busy={busy} onClick={onClick}>
+      {busy ? <IconLoadingOutlineRegular size={18} className={css.spinner} /> : <IconPlayOutlineRegular size={18} />}
+      {t('action.play')}
+    </button>
   )
 }
 
