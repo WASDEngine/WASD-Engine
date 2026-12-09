@@ -774,6 +774,27 @@ def _raise_for_status(name: str, result: Gimp.ValueArray) -> None:
     raise GimpError(f'{name} failed ({nick}): {message}')
 
 
+def _load_image(path: str) -> Gimp.Image:
+    """Open an image file in any format GIMP reads, a vector file at its own size, as a new image.
+
+    Before GIMP 3.0.6, gimp-file-load gives every string argument of the file's load procedure the value '', which the
+    ``paths`` choice of file-svg-load refuses; there an SVG file runs file-svg-load with its defaults, as gimp-file-load
+    does from 3.0.6 on.
+    """
+    file = Gio.File.new_for_path(path)
+    if os.path.splitext(path)[1].lower() == '.svg' and _gimp_version() < (3, 0, 6):
+        return _run_procedure('file-svg-load', {'file': file}).index(1)
+    image = Gimp.file_load(NONINTERACTIVE, file)
+    if image is None or not image.is_valid():
+        raise GimpError(f'opening {path} failed: {_last_error()}')
+    return image
+
+
+def _gimp_version() -> Tuple[int, ...]:
+    """Return the numbers of the running GIMP's version, such as (3, 0, 4)."""
+    return tuple(int(number) for number in re.findall(r'\d+', Gimp.version())[:3])
+
+
 def _write_file(image: Gimp.Image, path: str, quality: Optional[float], spec: Dict[str, Any]) -> None:
     """Save or export ``image`` to ``path`` by extension, with an optional quality in 0..100."""
     file = Gio.File.new_for_path(path)
@@ -988,9 +1009,7 @@ class Worker:
         """Open an image file (any format GIMP reads, including XCF)."""
         path = _existing_file(p.raw('path'), 'path')
         already = [image.get_id() for image in self._open_images() if _file_path(image.get_file()) == path]
-        image = Gimp.file_load(NONINTERACTIVE, Gio.File.new_for_path(path))
-        if image is None or not image.is_valid():
-            raise GimpError(f'opening {path} failed: {_last_error()}')
+        image = _load_image(path)
         info = self._image_info(image)
         if already:
             info['also_open_as'] = already
@@ -1618,10 +1637,12 @@ class Worker:
         try:
             frames = []
             for path in paths:
-                frame = Gimp.file_load_layer(NONINTERACTIVE, sheet, Gio.File.new_for_path(path))
-                if frame is None:
-                    raise GimpError(f'loading {path} failed: {_last_error()}')
-                frames.append((path, frame))
+                # gimp-file-load-layer would render a vector file at the size of the 1x1 sheet.
+                image = _load_image(path)
+                try:
+                    frames.append((path, _ensure(Gimp.Layer.new_from_visible(image, sheet, os.path.basename(path)), f'copying {path}')))
+                finally:
+                    image.delete()
             frame_width = max(frame.get_width() for _, frame in frames)
             frame_height = max(frame.get_height() for _, frame in frames)
             cell_width, cell_height = frame_width + 2 * padding, frame_height + 2 * padding
@@ -1637,8 +1658,6 @@ class Worker:
                 y = row * cell_height + padding + (frame_height - frame.get_height()) // 2
                 frame.set_name(f'frame {index}: {os.path.basename(path)}')
                 _ensure(sheet.insert_layer(frame, None, 0), 'inserting a frame')
-                if not frame.has_alpha():
-                    _ensure(frame.add_alpha(), 'adding transparency to a frame')
                 _ensure(frame.set_offsets(x, y), 'placing a frame')
                 placed.append({'index': index, 'file': os.path.basename(path), 'x': x, 'y': y, 'width': frame.get_width(), 'height': frame.get_height()})
             exported = _export(sheet, output, None)

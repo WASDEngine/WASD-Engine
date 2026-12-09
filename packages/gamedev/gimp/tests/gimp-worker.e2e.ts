@@ -6,7 +6,7 @@
  * and every GIMP process it starts.
  */
 import { spawn } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -227,11 +227,27 @@ describe.skipIf(installation === undefined)('GIMP 3 worker', () => {
         await call('close_image', { image: frame })
         frames.push(path)
       }
+      // An SVG file opens at the size that it declares, also as a sprite sheet frame.
+      const svg = join(dataRoot, 'frames', 'frame3.svg')
+      await writeFile(svg, '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="10"><rect width="12" height="10" fill="#3366cc"/></svg>')
+      const vector = await call('open_image', { path: svg })
+      expect(vector).toMatchObject({ width: 12, height: 10 })
+      const vectorImage = ImageInfo.parse(vector)
+      expect(vectorImage.layers).toHaveLength(1)
+      await expect(pixel(vectorImage.id, 5, 5)).resolves.toEqual([51, 102, 204, 255])
+      await call('close_image', { image: vectorImage.id })
+      frames.push(svg)
       const sheet = join(dataRoot, 'game', 'art', 'sheet.png')
-      await expect(call('make_sprite_sheet', { paths: frames, columns: 2, output: sheet, padding: 1 })).resolves.toMatchObject({
-        width: 36, height: 44, rows: 2, frames: [{ index: 0, x: 1, y: 3 }, { index: 1, x: 19, y: 2 }, { index: 2, x: 1, y: 23 }],
+      const packed = await call('make_sprite_sheet', { paths: frames, columns: 2, output: sheet, padding: 1 })
+      expect(packed).toMatchObject({
+        width: 36, height: 44, rows: 2,
+        frames: [
+          { index: 0, x: 1, y: 3 }, { index: 1, x: 19, y: 2 }, { index: 2, x: 1, y: 23 }, { index: 3, x: 21, y: 28, width: 12, height: 10 },
+        ],
       })
       expect(pngSize(await readFile(sheet))).toEqual({ width: 36, height: 44 })
+      // The top layer is the last frame.
+      await expect(pixel(z.object({ image: z.int() }).parse(packed).image, 5, 5)).resolves.toEqual([51, 102, 204, 255])
 
       // After make_seamless, wrap-around neighbors of a diagonal gradient differ no more than neighbors inside it.
       const tile = ImageInfo.parse(await call('new_image', { width: 64, height: 32, fill: 'white' })).id

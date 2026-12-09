@@ -154,7 +154,7 @@ GIMP 运行时，`GIMP3_DIRECTORY` 环境变量被设为 `<dataRoot>/profile`，
 
 `execute_python` 在同一个命名空间中运行代码，该命名空间在调用之间保留已定义的名称。命名空间中有 `Gimp`、`Gegl`、`Gio`、`GLib`、`GObject` 与 `Babl`，每次调用前工具还会在其中设置 `images`，把每个打开图像的 id 映射到对应的 `Gimp.Image`。赋给 `result` 的值以 JSON 返回：图像为 `{"image": <id>}`，图层和其他条目为 `{"item": <id>, "name": <name>}`，颜色为十六进制字符串，文件为路径，枚举为名称，其他值为其 `repr`。工具把打印输出（标准输出与标准错误合在一起）截断为 20,000 个字符，保留开头和结尾，代码运行期间工作进程只保存输出的开头和结尾，少于 60,000 个字符，无论代码打印多少。JSON 超过 20,000 个字符的 `result` 会变成截断后的字符串。标准输入读出为空。代码抛出异常或调用 `exit()` 时返回错误结果，开头是 traceback 或退出提示，工作进程继续运行。`timeout_seconds` 默认为 `requestTimeoutMs`，最大为 `toolCallTimeoutMs` 减去 30 s，两者均以秒计；到期时 GIMP 停止，打开的图像丢失。
 
-`make_sprite_sheet` 把 1 到 256 个帧文件（GIMP 能读取的任何格式）载入为新图像的图层，并逐行排列，每行 `columns` 帧。每一帧居中放在一个单元格中，单元格尺寸为最大帧尺寸加上每边的 `padding`；任一边超过 8,192 像素的图集会失败。图集作为以输出文件命名的新图像保持打开，每帧一个图层，命名为 `frame <index>: <file name>`，结果列出每帧的序号、文件名和矩形。`make_seamless` 把整个图层与自身以环绕方式平移半个宽度的副本交叉淡化，再把结果与平移半个高度的副本交叉淡化，使纹理重复时每条边缘都与相对的边缘衔接。覆盖整个图层的升余弦权重使边缘显示平移后的副本、中间显示原图，并以预乘 alpha 混合颜色与透明度；因此远离中间的独特形状会出现两次并变淡，最适合噪声类纹理。
+`make_sprite_sheet` 把 1 到 256 个帧文件（GIMP 能读取的任何格式）载入为新图像的图层，并逐行排列，每行 `columns` 帧。每个图层是其文件显示的内容，尺寸为文件图像的完整尺寸；对 SVG 等矢量文件而言，即文件声明的尺寸。每一帧居中放在一个单元格中，单元格尺寸为最大帧尺寸加上每边的 `padding`；任一边超过 8,192 像素的图集会失败。图集作为以输出文件命名的新图像保持打开，每帧一个图层，命名为 `frame <index>: <file name>`，结果列出每帧的序号、文件名和矩形。`make_seamless` 把整个图层与自身以环绕方式平移半个宽度的副本交叉淡化，再把结果与平移半个高度的副本交叉淡化，使纹理重复时每条边缘都与相对的边缘衔接。覆盖整个图层的升余弦权重使边缘显示平移后的副本、中间显示原图，并以预乘 alpha 混合颜色与透明度；因此远离中间的独特形状会出现两次并变淡，最适合噪声类纹理。
 
 <a id="image-ids"></a>
 ### 图像与图层 id
@@ -339,6 +339,7 @@ GIMP 3 was not found: this installation of WASD Engine has no GIMP runtime for d
 - **只为 Apple 芯片的 macOS 与 Windows x64 自带** — Desktop 应用为这两个平台自带 GIMP，使安装后的 macOS 应用增加约 290 MB、其下载增加约 95 MB，并使 Windows 安装程序多出运行时的归档；Web、Linux 与 Intel Mac 使用已安装的 GIMP 3。
 - **Windows 在首次使用时解包** — Windows 上 GIMP 的首次启动会把运行时解包到 `dataRoot`，工具调用会等待解包完成；卸载 WASD Engine 后，解包出的运行时仍留在那里；换用新的运行时版本后，首次启动会删除旧版本。
 - **GIMP 搜索范围固定** — 搜索覆盖两项设置、自带的运行时、macOS 应用包、`PATH`，以及 Windows 上 `%ProgramFiles%` 与 `%LOCALAPPDATA%\Programs` 下的安装；安装在其他位置的 GIMP 需要 `gimpConsolePath` 或 `GIMP_CONSOLE`。`PATH` 上不带版本号的 `gimp-console` 不经版本检查即被使用，因此若在那里找到的是 GIMP 2，工作进程无法启动。
+- **GIMP 3.0.0 至 3.0.4 无法打开部分格式** — 这些版本的 `gimp-file-load` 会给格式载入过程的每个选项参数传入空值，载入过程会拒绝该值；GIMP 3.0.6 修复了此问题。在这些版本上，工作进程以默认参数运行 `file-svg-load` 来打开 SVG 文件，而 PCX、DCX、JPEG 2000 码流（`.j2k`、`.j2c`、`.jpc`）、PostScript、EPS 与 HGT 文件在 `open_image` 和 `make_sprite_sheet` 中会失败。
 - **Windows 上没有崩溃看门狗** — 工作进程只在 `os.name` 为 `posix` 时启动看门狗；在其他系统上，GIMP 的 Python 进程终止后，GIMP 继续运行并保持回复管道打开，因此正在运行的调用要等请求时限到期才会失败。
 - **部分过程值无法访问** — `pdb_run` 无法设置类型没有 JSON 形式的参数，并把整数数组和数值数组作为占位文本返回，因为 GIMP 的 Python 绑定无法读取它们。
 - **图像需要支持图像的路由** — 在不支持图像输入的模型路由上，模型收到的是诊断文本，而不是快照。
