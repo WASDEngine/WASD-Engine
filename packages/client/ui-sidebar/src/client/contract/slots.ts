@@ -250,6 +250,7 @@ export type SidebarRootInjected = {
    * Start a New Session: with a workspace, reuse-or-create its blank session
    * and open it; without one, inherit the current Session Workspace, then the
    * recent Workspace, or clear into the New Session pure view when none exist.
+   * Does nothing while `hooks.newSession` is false.
    */
   startSession: (workspaceId?: WorkspaceId) => void
   /** Toggle the sidebar column through the layout service. */
@@ -274,6 +275,11 @@ export type SidebarRootInjected = {
     entryActions: ObservableSnapshot<boolean>
     /** Whether `sidebar.mode` has an occupant. */
     modeSwitch: ObservableSnapshot<boolean>
+    /**
+     * WASD Engine: whether New Session is offered, false while the user builds games with another agent; the brand,
+     * the window-chrome seat, and the New Session bar and row then offer none.
+     */
+    newSession: ObservableSnapshot<boolean>
   }
 }
 

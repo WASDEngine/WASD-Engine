@@ -13,6 +13,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SidebarPanelMetadata, SidebarRootInjected, SidebarSectionInjected } from './contract/slots.ts'
 import { createPanelPins } from './panel-pins.ts'
 import { WASDENGINE_HIDDEN_PANELS } from './wasdengine-hidden-panels.ts'
+import { wasdengineNewSessionOffer } from './wasdengine-new-session.ts'
 import { HeaderLeadingControls } from './HeaderLeadingControls.tsx'
 import { SidebarRoot } from './SidebarRoot.tsx'
 import { PanelIcon, PanelTrailing } from './PanelIcon.tsx'
@@ -75,6 +76,7 @@ export function apply(ctx: ClientContext): void {
     getSnapshot: () => ctx.slots.entriesOfSlot('sidebar.panellist.actions').length > 0,
     subscribe: (listener: () => void) => ctx.slots.subscribe('sidebar.panellist.actions', listener),
   }
+  const newSession = wasdengineNewSessionOffer(ctx)
   const modeSwitch = {
     getSnapshot: () => ctx.slots.entriesOfSlot('sidebar.mode').length > 0,
     subscribe: (listener: () => void) => ctx.slots.subscribe('sidebar.mode', listener),
@@ -83,12 +85,12 @@ export function apply(ctx: ClientContext): void {
   const injectProps = (): SidebarRootInjected => ({
     // The shell's New Session button rides the Workspace UI's shared action
     // (current Session Workspace, then recent Workspace).
-    startSession: (workspaceId) => { workspaceNavigation.startSession(workspaceId) },
+    startSession: (workspaceId) => { if (newSession.getSnapshot()) workspaceNavigation.startSession(workspaceId) },
     toggleSidebar: () => { ctx.layout.toggleSidebar() },
     selectPanel: (id) => { ctx.layout.selectPanel(id) },
     setPinned: panelPins.setPinned,
     trackEntryClick: (attributes) => { ctx.get('productAnalytics')?.track('sidebar_menu_click', attributes) },
-    hooks: { panels, shortcuts: ctx.shortcuts.catalog, entryPins: panelPins.unpinned, entryActions, modeSwitch },
+    hooks: { panels, shortcuts: ctx.shortcuts.catalog, entryPins: panelPins.unpinned, entryActions, modeSwitch, newSession },
   })
   ctx.slots.inject('sidebar', function* () {
     yield ctx.slots.registerFactory({

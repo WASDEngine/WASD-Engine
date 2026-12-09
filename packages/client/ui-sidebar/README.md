@@ -49,6 +49,8 @@ A product may register a mode switch, such as Play and Build, in the root-scoped
 
 The sidebar leaves out the panels whose ids `WASDENGINE_HIDDEN_PANELS` in `src/client/wasdengine-hidden-panels.ts` lists, WASD Engine's Automation tasks (`schedules`) and Code review (`forge-review`): they show neither as rows, with their trailing content, nor among the More menu's `entries`, also when they register after the sidebar. Their main panels stay registered, and no sidebar control selects them.
 
+While the introduction's saved workflow choice, `workflow` in the `ui-settings-account` entry of `configForms`, is `agent`, the user builds WASD Engine games with another agent and the window shows that agent's projects in place of the conversation, so `wasdengineNewSessionOffer` in `src/client/wasdengine-new-session.ts` withdraws New Session through the `newSession` hook: the expanded brand stays a plain row, neither the New Session bar nor its panel row renders, the window-chrome seat keeps only the sidebar toggle, and the shell's `startSession` starts nothing. All of them come back once the choice changes.
+
 ### Collapse behavior
 
 The sidebar and conversation-header toggles show the effective shortcut from the command catalog in their hover and keyboard-focus tooltips and `aria-keyshortcuts`. An unbound command shows only the action label.

@@ -19,13 +19,17 @@ export type HeaderLeadingControlsProps =
  * The frame mounts this seat for hidden sidebars and owns its placement.
  * Web shows only the sidebar opener; Desktop also retains New Session.
  * @param props - Injected sidebar actions, the global access Hook, and the sidebar locale seat.
- * @returns the sidebar toggle, plus New Session on Desktop while access allows `session/create`.
+ * @returns the sidebar toggle, plus New Session on Desktop while access allows `session/create` and New Session is
+ *   offered.
  */
 export function HeaderLeadingControls({
-  toggleSidebar, startSession, trackEntryClick, useRemoteAccess, useShortcuts, t,
+  toggleSidebar, startSession, trackEntryClick, useRemoteAccess, useNewSession, useShortcuts, t,
 }: HeaderLeadingControlsProps) {
   // A page whose access snapshot excludes starting a Session keeps only the sidebar toggle here.
-  const canStartSession = useRemoteAccess('session/create')
+  const accessAllowsSession = useRemoteAccess('session/create')
+  // WASD Engine: so does a window whose user builds games with another agent.
+  const newSessionOffered = useNewSession(offered => offered)
+  const canStartSession = accessAllowsSession && newSessionOffered
   const desktop = document.documentElement.hasAttribute('data-platform')
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'sidebar.left.toggle'))
   const newShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.new'))

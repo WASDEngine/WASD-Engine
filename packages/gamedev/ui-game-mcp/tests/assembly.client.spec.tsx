@@ -89,9 +89,6 @@ it('shows the projects view in place of the conversation while the user builds g
   expect(c.ctx.slots.entries('sidebar.workspaces')).toHaveLength(2)
   const footer = () => c.ctx.slots.entriesOfSlot('sidebar.footer.action').map(entry => entry.options.id)
   expect(footer().slice(0, 2)).toEqual(['game-mcp-setup', 'wasdengine-discord'])
-  // The outermost layer of New Session leaves it out, with the controls of every other layer.
-  const newSession = () => c.ctx.slots.entries('sidebar.session.action').map(entry => [entry.options.id, entry.options.order])
-  expect(newSession()).toEqual([['game-mcp-no-new-session', -1000]])
   expect(c.ctx.slots.entries('sidebar.footer.action').find(entry => entry.options.id === 'game-mcp-setup')?.component).toBe(AgentSetupLink)
   // The conversation stays registered under it, and the view's tile slots are declared for other plugins.
   const conversation = c.ctx.slots.entries('main').filter(entry => entry.options.key === 'conversation')
@@ -143,7 +140,6 @@ it('shows the projects view in place of the conversation while the user builds g
   await vi.waitFor(() => { expect(projects()).toEqual([]) })
   expect(footer()).not.toContain('game-mcp-setup')
   expect(sidebarList()).toBe(false)
-  expect(newSession()).toEqual([])
   expect(dialogFace.hooks.gameProjects.getSnapshot().otherAgent).toBe(false)
   expect(c.ctx.slots.spec('game-mcp.projects.actions')).toBeUndefined()
   expect(actions()).toEqual([])
@@ -175,15 +171,12 @@ mounted('shows no New Session in the sidebar while the user builds games with an
   mock.unary('gameAddons/catalog', { ok: true, value: { addons: [], icons: {} } })
   answer()
   await screen.findByRole('button', { name: 'Reconnect your agent' })
-  // The New Session bar under the brand; the brand itself, a New Session button outside macOS, is ui-sidebar's own.
-  const bar = (): Element | null => document.querySelector('[data-slot="sidebar.session.action"]')
-  await vi.waitFor(() => {
-    expect(bar()).not.toBeNull()
-    expect(bar()?.querySelector('button')).toBeNull()
-  })
+  // Neither the brand, a New Session button outside macOS, nor the New Session bar under it offers one.
+  const newSession = () => screen.queryAllByRole('button', { name: 'New session' })
+  await vi.waitFor(() => { expect(newSession()).toEqual([]) })
   mock.unary('settings/describe', onboardingServed('standalone'))
   mock.streams.push('$events', { type: 'emit', event: 'settings/document-updated', args: ['ui-settings-account', 2] })
-  await vi.waitFor(() => { expect(bar()?.querySelector('button')?.getAttribute('aria-label')).toBe('New session') })
+  await vi.waitFor(() => { expect(newSession()).toHaveLength(2) })
 }, 60_000)
 
 it('puts the switch between the built-in agent and the user\'s own agent in the conversation header', async ({ mock, start }) => {
