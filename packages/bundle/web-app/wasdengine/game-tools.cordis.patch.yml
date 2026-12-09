@@ -35,8 +35,8 @@
 # and contact sheets cached under `dataRoot`; its system prompt section has the agent gather references before it makes
 # art. `graphics-review` gives the agent and connected agents `graphics_review`, which sends an image of the game's
 # graphics to the account's model route with a reviewer's instructions and returns its notes; its system prompt
-# section asks for one review of each batch of graphics the agent makes and of the running game, a second review of the
-# same work only to check the fixes of the first, and none of downloaded assets.
+# section asks for exactly three reviews of each batch of graphics the agent makes, each after it made the changes of
+# the one before, exactly one of the running game, and none of downloaded assets.
 # `devlog` gives the agent and connected agents `devlog_add`, which adds a dated entry for one substantive change to the
 # game project's devlog/DEVLOG.md and files the videos and images that show it beside it; its system prompt section asks
 # for one short entry for each substantive change, with a godot_record video of each change that shows on screen.

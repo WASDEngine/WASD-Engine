@@ -9,13 +9,15 @@
  * fails leaves only `error.json` there. With `sheet`, one more run renders one picture of the batch from the exported
  * .glb files within what is left of the call's time; a sheet in a game project's `.wasdengine/sheets` folder first gives
  * the folder the kit's `.gdignore` and `.gitignore`, which keep its pictures out of the game and out of git. Every run
- * ends within the call's time, `toolCallTimeoutMs` less 30 s, counted from the start of the call. The result lists each
- * model's measurements and shows the pictures; Blender's own output stays in the runs' `output.log` files.
+ * ends within the call's time, `toolCallTimeoutMs` less 30 s, counted from the start of the call. A built model whose
+ * script lies outside the game project of its .glb gets a copy of its sources in the project ({@link keepSources}). The
+ * result lists each model's measurements and shows the pictures; Blender's own output stays in the runs' `output.log`
+ * files.
  * @module
  */
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, extname, join, resolve } from 'node:path'
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { z } from 'zod'
 import { AGENT_IMAGE_MAX_EDGE, defineAppTool, formatBytes, materializePayload } from '@deepseek-ai/dsh-app-mcp'
 import type { AppTool, AppToolDependencies, AppToolImage } from '@deepseek-ai/dsh-app-mcp'
@@ -170,20 +172,128 @@ export function earlierFiles(models: readonly PlannedModel[], sheetWith: readonl
  */
 async function checkFiles(models: readonly PlannedModel[], sheetWith: readonly string[]): Promise<void> {
   const missing = async (paths: readonly string[]): Promise<string[]> => {
-    const found = await Promise.all(paths.map(async (path) => {
-      try {
-        return (await stat(path)).isFile()
-      } catch {
-        // A path that cannot be read names no file: the message lists it.
-        return false
-      }
-    }))
-    return [...new Set(paths.filter((_path, index) => found[index] !== true))]
+    const found = await Promise.all(paths.map(isFile))
+    return [...new Set(paths.filter((_path, index) => !found[index]))]
   }
   const scripts = await missing(models.map(model => model.script))
   if (scripts.length > 0) throw new Error(`These scripts do not exist: ${scripts.join(', ')}.`)
   const earlier = await missing(sheetWith)
   if (earlier.length > 0) throw new Error(`These sheet_with files do not exist: ${earlier.join(', ')}.`)
+}
+
+/** The folder of a game project, under its root, that keeps the copies of {@link keepSources}, one folder per script folder. */
+export const SOURCES_FOLDER = ['assets', 'blend'] as const
+
+/** Matches an import at the start of a line: `from <module> import` or `import <modules>`, up to a comment. */
+const IMPORT_LINE = /^[ \t]*(?:from[ \t]+([A-Za-z_]\w*)[\w.]*[ \t]+import\b|import[ \t]+([^#\n]+))/gmu
+
+/**
+ * The modules that a model script imports at the start of a line, by the first name of each dotted path: `import a, b.c
+ * as d` names `a` and `b`, and `from e.f import g` names `e`. A module beside the script is one file of that name.
+ * @param text - the script.
+ * @returns the names, each once, in the order the script first names them.
+ */
+export function importedModules(text: string): string[] {
+  const names = new Set<string>()
+  for (const match of text.matchAll(IMPORT_LINE)) {
+    const listed = match[1] === undefined ? (match[2] ?? '').split(',') : [match[1]]
+    for (const entry of listed) {
+      const name = /^\s*([A-Za-z_]\w*)/u.exec(entry)?.[1]
+      if (name !== undefined) names.add(name)
+    }
+  }
+  return [...names]
+}
+
+/** Whether a path names an existing file; a path that cannot be read names none. */
+async function isFile(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isFile()
+  } catch {
+    // A missing or unreadable path is no file.
+    return false
+  }
+}
+
+/** Whether `path` lies inside `folder`, below it rather than at it. */
+function within(folder: string, path: string): boolean {
+  const rest = relative(folder, path)
+  return rest !== '' && !rest.startsWith('..') && !isAbsolute(rest)
+}
+
+/**
+ * The game project that holds a file: the nearest folder above it that has a `project.godot` file.
+ * @param file - an absolute path.
+ * @returns the project's folder, or undefined when no folder above the file has one.
+ */
+async function projectOf(file: string): Promise<string | undefined> {
+  let folder = dirname(resolve(file))
+  for (;;) {
+    if (await isFile(join(folder, 'project.godot'))) return folder
+    const parent = dirname(folder)
+    if (parent === folder) return undefined
+    folder = parent
+  }
+}
+
+/**
+ * A script and the modules beside it that it imports, and theirs: the files a copy of the script needs to run again.
+ * @param script - the script's path.
+ * @returns the script first, then each imported module's file once.
+ */
+async function scriptFiles(script: string): Promise<string[]> {
+  const folder = dirname(script)
+  const files = [script]
+  for (let index = 0; index < files.length; index += 1) {
+    const text = await readFile(files[index] as string, 'utf8')
+    for (const name of importedModules(text)) {
+      const path = join(folder, `${name}.py`)
+      if (!files.includes(path) && await isFile(path)) files.push(path)
+    }
+  }
+  return files
+}
+
+/** Where {@link keepSources} put copies, and the copies it could not make. */
+export interface KeptSources {
+  /** The folders that hold copies, each once, in the order of the models. */
+  readonly folders: readonly string[]
+  /** A sentence for each file that could not be copied. */
+  readonly notes: readonly string[]
+}
+
+/**
+ * Keep the sources of each built model whose script lies outside the game project of its .glb, which agents write where
+ * they keep temporary files that can be cleared: copy the script and the modules beside it that it imports, and the
+ * .blend file with its measurements unless those lie in the project, into `assets/blend/<the script's folder's name>/`
+ * of the project, so that a later change to the model starts from them. An empty `.gdignore` in `assets/blend/`, made
+ * when missing, keeps the copies out of Godot's imports. A copy that fails becomes a note: the models are built either way.
+ * @param models - the call's models.
+ * @param outcomes - each model's outcome, in the same order.
+ * @returns the folders that hold copies, and a note on each copy that failed.
+ */
+export async function keepSources(models: readonly PlannedModel[], outcomes: readonly ModelOutcome[]): Promise<KeptSources> {
+  const folders: string[] = []
+  const notes: string[] = []
+  for (const [index, outcome] of outcomes.entries()) {
+    const model = models[index]
+    if (outcome.status !== 'built' || model === undefined) continue
+    const project = await projectOf(model.glb)
+    if (project === undefined || within(project, resolve(model.script))) continue
+    const sources = join(project, ...SOURCES_FOLDER)
+    const folder = join(sources, basename(dirname(resolve(model.script))))
+    const outside = within(project, resolve(model.blend)) ? [] : [model.blend, model.report]
+    try {
+      await mkdir(folder, { recursive: true })
+      // An existing .gdignore, empty or not, stays as the user made it.
+      if (!await isFile(join(sources, '.gdignore'))) await writeFile(join(sources, '.gdignore'), '')
+      for (const file of [...await scriptFiles(model.script), ...outside]) await copyFile(file, join(folder, basename(file)))
+      if (!folders.includes(folder)) folders.push(folder)
+    } catch (error) {
+      notes.push(`Could not keep a copy of ${model.name}'s sources in ${folder}: ${sentence(error instanceof Error ? error.message : String(error))}`)
+    }
+  }
+  return { folders, notes }
 }
 
 /** What `py/wasd_build_model.py` reads for one model. */
@@ -297,6 +407,8 @@ export interface BuildSummary {
   readonly pictures: readonly string[]
   /** The sheet, when the call asked for one. */
   readonly sheet?: SheetOutcome | undefined
+  /** The copies of the sources of models built from scripts outside their game project. */
+  readonly kept?: KeptSources | undefined
 }
 
 /**
@@ -419,6 +531,12 @@ export function buildModelsText(outcomes: readonly ModelOutcome[], summary: Buil
     closing.push('Each .glb is at its glb path; its .blend is at its blend path, by default beside the script, with a .json of these '
       + 'measurements beside it.')
   }
+  const { kept } = summary
+  if (kept !== undefined && kept.folders.length > 0) {
+    closing.push(`The game keeps copies of the scripts outside it, with their modules and .blend files, in ${kept.folders.join(', ')}: `
+      + 'start later changes to those models there.')
+  }
+  if (kept !== undefined) closing.push(...kept.notes)
   if (outcomes.some(outcome => outcome.status === 'timed-out' && outcome.limit === 'call')) {
     closing.push('Build the stopped models again in a call with fewer models.')
   }
@@ -551,6 +669,7 @@ export function buildModelsTool(
         }, signal)
         const outcomes = await Promise.all(models.map(async (model, index) =>
           await modelOutcome(model.name, batch.runs[index] as ScriptRunReport, timeoutMs)))
+        const kept = await keepSources(models, outcomes)
         const images: AppToolImage[] = []
         const pictures: string[] = []
         if (args.pictures !== false) {
@@ -570,7 +689,8 @@ export function buildModelsTool(
           if (made.image !== undefined) images.push(made.image)
         }
         const callSeconds = Math.round(dependencies.maxTimeoutMs / 1000)
-        const text = buildModelsText(outcomes, { durationMs: Date.now() - started, parallel: batch.parallel, callSeconds, pictures, sheet })
+        const summary = { durationMs: Date.now() - started, parallel: batch.parallel, callSeconds, pictures, sheet, kept }
+        const text = buildModelsText(outcomes, summary)
         const built = outcomes.some(outcome => outcome.status === 'built')
         return { text: [...batch.notes, text].join('\n\n'), images, ...built ? {} : { isError: true } }
       } finally {

@@ -4,11 +4,12 @@
  * tools and add-ons that would make it look better. The reviewer is the model route of the WASD Engine account,
  * `provider`, with the reviewer's instructions, so the account pays for each review as for any model call; the
  * model-facing texts call it a specialized graphics expert reviewer model and mention no cost. The Session's agent gets
- * the tool and a `graphics-review` system prompt section that asks for one review of each batch of graphics it makes
- * itself and of the running game, a second only when a new image leaves it unsure that a fix of the first's worked, and
- * none of the assets it downloads; agents connected through WASD Engine's MCP server get the same tool under the
- * provider `graphics`. The tool gives one piece of work two reviews at most, counted for each Session, or for each game
- * project on the MCP server, and remembers a work for `reviewMemoryMs` after its last review. The reviewer names only
+ * the tool and a `graphics-review` system prompt section that asks for exactly three reviews of each batch of graphics
+ * it makes itself, each after it made the changes of the one before, exactly one of the running game, and none of the
+ * assets it downloads on their own, which the running game's review judges with all else the player sees; agents
+ * connected through WASD Engine's MCP server get the same tool under the provider `graphics`. The tool gives a batch
+ * three reviews at most and a view of the running game one, counted for each Session, or for each game project on the
+ * MCP server, and remembers a work for `reviewMemoryMs` after its last review. The reviewer names only
  * the WASD Engine tools that the calling agent has. With the `gameAddons` service, the reviewer may name every catalog
  * add-on that the user has not turned off, while the agent has `game_addons`, and Blender's add-ons while it also has
  * the Blender tools; with the `deepseekAccount` service, a route that lists no model while no one is signed in asks for

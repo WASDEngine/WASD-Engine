@@ -64,18 +64,21 @@ const PURPOSE = 'WASD Engine is the game development app open on this computer, 
 /**
  * The overview's paragraph on what an agent reads and sends: each of its messages re-reads everything it has read so
  * far, so it reads the guide of a plugin only for tools it calls itself and sends the tool calls of one step in one
- * message. The paragraph also names the tool that calls a tool by name.
+ * message. The paragraph also names the tool that calls a tool by name, and asks for high effort for every helper agent,
+ * also one started after the first message: a helper left at max effort can think until its response is cut off at
+ * the output limit and thrown away.
  */
 const WORKING = 'Each message you send re-reads all you have read: read only what you need, and send a step\'s tool calls together. '
-  + `Read a plugin's guide, from ${SEARCH_TOOL} with plugin set to its id, before you use its tools yourself, not for work a helper agent does. `
-  + `${CALL_TOOL} calls a tool your tool list lacks.`
+  + `Read a plugin's guide, from ${SEARCH_TOOL} with plugin set to its id, before you use its tools yourself, not for a helper's work. `
+  + `${CALL_TOOL} calls a tool your tool list lacks. Start every helper agent at high effort.`
 
 /**
  * The overview's paragraph on how a new game is made, in three steps with the time each takes: a plan file that every
  * helper agent reads; helper agents that all start in one message, each on a batch of about 15 minutes, in the
- * background and at high effort where the agent's tool can set these, while the agent writes the code, which a helper
- * writes instead when the agent's tool makes it wait for its helpers; and one finish with the whole game running. Its
- * last line is for an agent that another agent gave a batch, which makes that batch once and starts no helpers.
+ * background where the agent's tool can run them there, with helpers that write the code beside those that make the
+ * assets, since an agent cannot tell ahead of time whether its tool makes it wait for its helpers; and one finish with
+ * the whole game running, where a helper remakes a model from its saved script. Its last line is for an agent that
+ * another agent gave a batch, which makes that batch once and starts no helpers.
  */
 const STEPS = [
   'A new game takes three steps, under an hour with helpers:',
@@ -83,12 +86,13 @@ const STEPS = [
   `1. Plan, 5 minutes: create the project with ${CREATE_PROJECT_TOOL} unless you have its folder, write project.godot, install the add-ons `
   + 'that fit from the index (game_addons action search), and write a plan file: the look, the rules all assets share, a line for each model '
   + '(with its parts and empties), image, and sound with its path, size, and look, and the code\'s files with the names they share.',
-  '2. Make, 25 minutes: start all helper agents in one message, in the background and at high effort if your agent tool can. '
-  + 'Write the code while they work; if you must wait for them, a helper writes it. A batch is 15 minutes of work: about 8 models, '
+  '2. Make, 25 minutes: start all helper agents in one message, in the background if your agent tool can; helpers write the code too. '
+  + 'A batch is 15 minutes of work: about 8 models, '
   + '4 characters, 45 images, all the sounds, or 2,000 lines of code. A brief names the plan file and the batch. '
   + 'Code shows a stand-in until a planned file exists. Without helpers, make the batches yourself, code first.',
-  '3. Finish, 20 minutes: run the game with every asset in it, play each feature the user asked for, fix what looks, plays, or sounds wrong, '
-  + 'review its graphics once, log it, and stop. Tell the user what you built, the tools and add-ons you used, and what is left.',
+  '3. Finish, 20 minutes: run the game with every asset in it, play each feature the user asked for, fix what looks, plays, or sounds wrong '
+  + '(a helper remakes a model from its script), review its graphics once, log it, and stop. Tell the user what you built, the tools and '
+  + 'add-ons you used, and what is left.',
   'Given a batch by another agent, make only that: read the plan and the guides of the tools you call, make each asset once, '
   + 'check the batch in one image or list, fix what is clearly wrong, start no helpers, and reply in at most 10 lines.',
 ].join('\n')

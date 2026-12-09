@@ -41,20 +41,26 @@ extends Node3D
 ## names, and when its scene leaves the tree it goes back into it while a menu made in code is freed; a panel filled a
 ## line at a time tells which button was pressed, and Escape presses its back button; its rows that the player chooses
 ## take the focus, hold their values inside them, clear of their words, change by their ids, and tell which was
-## chosen, but not one that cannot be chosen; labels of the game's own in a panel keep their text sizes.
+## chosen, but not one that cannot be chosen; labels of the game's own in a panel keep their text sizes. A menu taller
+## than the window stands inside it and scrolls to the focus; the buttons of a row or a grid of a menu take one width
+## while it is open; the places of the HUD and the prompt fade out under a menu that dims the game; a menu that the
+## game frees or moves closes.
 ## Screens: the title screen gives its first item the focus, opens the settings panel over itself, and tells what was
 ## chosen; Escape pauses the game under the pause screen and resumes it; the pause takes items of the game's own,
 ## tells of a choice once its screen has closed and the game runs again, pauses on an input action of the game's own,
 ## and on Escape in place of an action that the project lacks, until `pause_off()`; settings rows of the game's own,
 ## once given, show on every later settings panel; the results screen tells of a retry without loading the scene again
-## while the game listens; a question, a choice of cards, and lines of dialogue return their answers; a gamepad pauses
+## while the game listens; the title screen's buttons take their own width, not the title's, and its kicker and footer
+## read over a picture; a long value of a result wraps on a line of its own; a question, a choice of cards, and lines
+## of dialogue return their answers; a gamepad pauses
 ## with Start, moves the focus, accepts with A, and goes back with B, unless the game gave the action a button of its
 ## own; Quit on a title screen ends the game, as the test ends.
 ## Sounds: they are made in code, and `cue` tells of what happens, also of a press on a button that was in the tree
 ## before WasdUi was ready (early.gd's), once, also after the button comes into the tree again.
-## Check:nothing that WasdUi built in this test is cut off or overlaps, by its own check; two labels set over one
-## another and a button over the screen's edge are found by `audit()`, and the check that runs by itself reports them
-## once, as the error that smoke.json allows.
+## Check: nothing that WasdUi built in this test is cut off or overlaps, by its own check; two labels set over one
+## another, a button over the screen's edge, buttons of one row of two widths, long words set larger than their row,
+## words against their panel's edge, and a menu taller than the window are found by `audit()`, and the check that runs
+## by itself reports mistakes once, as the error that smoke.json allows.
 
 const ID := "wasd-ui"
 ## A tip too long for one line between the top's corners, and four toasts that a game shows at once, the third that tip.
@@ -305,7 +311,8 @@ func _run() -> void:
 	await _wait(0.2)
 	plain = await _picture("plain.png")
 	for part: Callable in [_looks, _accent_and_scale, _focus_rings, _icons, _hud_places, _bar, _chips_slots_panel, _messages, _marks, _crosshair_and_radar,
-			_menus_and_pointer, _hidden_first_button, _scene_menus, _scene_hud, _panel_menu, _screens, _dialogs, _gamepad, _sounds, _messages_clear, _check]:
+			_menus_and_pointer, _hidden_first_button, _scene_menus, _scene_hud, _panel_menu, _screens, _dialogs, _gamepad, _sounds, _messages_clear,
+			_menus_fit, _screens_fit, _audit_kinds, _check]:
 		if not await part.call():
 			return
 	# Quit on a title screen ends the game: the test ends so.
@@ -807,8 +814,15 @@ func _messages() -> bool:
 	for index: int in 8:
 		ui.feed("+%d arrows" % [index], {"icon": "bow-arrow", "seconds": 0.2})
 	var feed: Node = ui.get(&"_feed")
-	if feed == null or feed.get_child_count() != 6 or feed.get_parent() != ((ui.get(&"_hud") as Object).get(&"stacks") as Dictionary)["left"]:
-		return _fail("eight lines of the feed left %s on the left" % [feed.get_child_count() if feed != null else -1])
+	if feed == null or feed.get_child_count() != 6 or feed.get_parent() != ((ui.get(&"_hud") as Object).get(&"stacks") as Dictionary)["bottom_left"]:
+		return _fail("eight lines of the feed left %s at the bottom left" % [feed.get_child_count() if feed != null else -1])
+	# A line stands on a plate, with a picture of the game's own.
+	var cheese := ImageTexture.create_from_image(Image.create(8, 8, false, Image.FORMAT_RGBA8))
+	ui.feed("+1 Cheese", {"icon": cheese, "seconds": 0.2})
+	var newest := feed.get_child(feed.get_child_count() - 1)
+	var pictures := newest.find_children("*", "TextureRect", true, false)
+	if not newest is PanelContainer or pictures.size() != 1 or (pictures[0] as TextureRect).texture != cheese:
+		return _fail("a line of the feed with a picture of the game's own is a %s with %d pictures" % [newest.get_class(), pictures.size()])
 	ui.banner("Wave 3", "12 enemies", {"seconds": 1.0, "icon": "swords"})
 	var banners: Node = ui.get(&"_banners")
 	await _wait(0.35)
@@ -1979,7 +1993,245 @@ func _clashes(at: String, parts: Dictionary, others: Dictionary, whole: Rect2) -
 	return lines
 
 
-## 21. Nothing that WasdUi built so far was cut off or lay over another, by the check that runs by itself; mistakes
+## 21. Menus fit the window. One taller than the window stands inside it, clear of its edges, scrolls to the control
+## that takes the focus, and the check tells of it; the places of the HUD, the prompt, banners, and a toast that shows
+## fade out under it and come back as it closes, and stay under a menu that does not dim the game; a toast made while
+## it is open shows over it, at the top, under the cover. The buttons of a grid and of a row of a menu take the width
+## of the widest while it is open, also one added then, and get their own back as it closes. A menu that the game
+## frees, or moves out of WasdUi, closes, and one moved gets its own widths and size flags back.
+func _menus_fit() -> bool:
+	ui.checks = false
+	var whole := get_viewport().get_visible_rect()
+	var edge: float = (ui.get(&"_stage") as Object).get(&"edge")
+	var chip := ui.stat("coin", 5, "top_left")
+	ui.prompt("E", "Cook")
+	await _wait(0.3)
+	var stack := chip.get_parent() as Control
+	var prompt: Control = ui.get(&"_prompt")
+	var long := PanelContainer.new()
+	var rows := VBoxContainer.new()
+	long.add_child(rows)
+	for index: int in 24:
+		var item := Button.new()
+		item.text = "Recipe %d" % [index + 1]
+		rows.add_child(item)
+	ui.banner("Wave 2", "", {"seconds": 0.5})
+	ui.toast("Checkpoint reached", {"seconds": 3.0})
+	var toasts: Node = ui.get(&"_toasts")
+	var early := toasts.get_child(-1) as Control
+	ui.open(long)
+	await _wait(0.4)
+	ui.toast("Saved", {"seconds": 0.5})
+	var toast := toasts.get_child(-1) as Control
+	var toast_over := _drawn_z(toast) > _drawn_z(long) and _drawn_z(ui.get(&"_cover")) > _drawn_z(toast)
+	var banners: Control = ui.get(&"_banners")
+	var frame := long.get_parent() as ScrollContainer
+	var seen := frame.get_global_rect() if frame != null else long.get_global_rect()
+	var inside := whole.grow(1.0 - edge).encloses(seen) and long.size.y > seen.size.y + 1.0
+	var told := Array(_problems()).any(func(line: String) -> bool: return line.contains("needs") and line.contains("scrolls"))
+	var faded := [stack.modulate.a, prompt.modulate.a, banners.modulate.a, early.modulate.a if early.visible else 0.0]
+	var last := rows.get_child(rows.get_child_count() - 1) as Button
+	last.grab_focus()
+	await _wait(0.3)
+	var reached := seen.grow(1.0).encloses(last.get_global_rect())
+	toast_over = toast_over and toast.position.y < 1.0
+	ui.close(long)
+	await _wait(0.3)
+	var back := [stack.modulate.a, prompt.modulate.a, banners.modulate.a, early.modulate.a if early.visible else 0.0]
+	for holder: Node in toasts.get_children():
+		holder.queue_free()
+	if not inside or not told or not reached or faded.max() > 0.01 or back.min() < 0.99 or not toast_over:
+		return _fail("a menu taller than the window stands at %s in %s, the check tells of it %s, its last button is in sight with the focus %s, the HUD, the prompt, banners, and a toast are at %s under it and %s after it, and a toast made then stands over it at the top %s" % [
+			seen, whole, told, reached, faded, back, toast_over])
+
+	var cook := PanelContainer.new()
+	var column := VBoxContainer.new()
+	cook.add_child(column)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	column.add_child(grid)
+	for words: String in ["Egg", "Mushroom", "Cheese", "Rat tail", "Bread", "Slime jelly"]:
+		var made := Button.new()
+		made.text = words
+		grid.add_child(made)
+	var row := HBoxContainer.new()
+	column.add_child(row)
+	for words: String in ["Fry", "Empty pot", "Leave"]:
+		var made := Button.new()
+		made.text = words
+		row.add_child(made)
+	ui.open(cook, 0.0)
+	await _wait(0.3)
+	var shown := stack.modulate.a
+	var later := Button.new()
+	later.text = "Taste the soup"
+	row.add_child(later)
+	await _frames(3)
+	var widths := []
+	for box: Node in [grid, row]:
+		var across := []
+		for made: Button in box.get_children():
+			across.append(made.size.x)
+		widths.append(across)
+	var even: bool = widths.all(func(across: Array) -> bool: return across.max() - across.min() < 1.0)
+	var problems := _problems()
+	ui.close(cook, true)
+	await _frames(2)
+	var given_back := (grid.get_children() + row.get_children()).all(func(made: Button) -> bool: return made.custom_minimum_size.x == 0.0)
+	cook.free()
+	if not even or shown < 0.99 or not given_back or not problems.is_empty():
+		return _fail("buttons of a menu's grid and row are %s wide, the HUD under a menu that does not dim is at %s, the buttons have their own widths back %s, and the check finds %s" % [
+			widths, shown, given_back, problems])
+
+	var gone := PanelContainer.new()
+	gone.add_child(Button.new())
+	ui.open(gone)
+	await _frames(2)
+	gone.queue_free()
+	await _wait(0.3)
+	var stage := ui.get(&"_stage") as Control
+	var after_free := [_menus().size(), stage.visible, stage.get_child_count(), stack.modulate.a > 0.99]
+	var moved := PanelContainer.new()
+	moved.size_flags_horizontal = Control.SIZE_SHRINK_END
+	var answers := HBoxContainer.new()
+	moved.add_child(answers)
+	for words: String in ["Yes", "Not now"]:
+		var made := Button.new()
+		made.text = words
+		answers.add_child(made)
+	ui.open(moved)
+	await _frames(3)
+	moved.reparent(layer)
+	await _wait(0.3)
+	var after_move := [_menus().size(), stage.visible, stage.get_child_count(), is_instance_valid(moved) and moved.get_parent() == layer, moved.size_flags_horizontal == Control.SIZE_SHRINK_END,
+		answers.get_children().all(func(made: Button) -> bool: return made.custom_minimum_size.x == 0.0), stack.modulate.a > 0.99]
+	moved.free()
+	chip.queue_free()
+	ui.prompt()
+	ui.checks = true
+	await _frames(2)
+	if after_free != [0, false, 1, true] or after_move != [0, false, 1, true, true, true, true]:
+		return _fail("a menu that the game freed leaves %s, and one that it moved %s" % [after_free, after_move])
+	return true
+
+
+## How high a control is drawn among the others of its canvas layer: its z_index and those of its parents up to the
+## first that is not relative to its own.
+func _drawn_z(item: CanvasItem) -> int:
+	var z := 0
+	var at: Node = item
+	while at is CanvasItem:
+		z += (at as CanvasItem).z_index
+		if not (at as CanvasItem).z_as_relative:
+			break
+		at = at.get_parent()
+	return z
+
+
+## 22. The title screen's buttons take the width of the widest of them and not that of a title wider than they are,
+## and over a picture its kicker and its footer are as large as text and outlined. A result's value too long for a
+## number stands on a line of its own under its name, in text that wraps, and its panel keeps its width.
+func _screens_fit() -> bool:
+	ui.checks = false
+	var picture := ImageTexture.create_from_image(Image.create(16, 16, false, Image.FORMAT_RGBA8))
+	var title := ui.title_screen({"title": "Cook of the Deep", "kicker": "A dungeon kitchen", "items": ["Play", "Options", "Quit"], "footer": "Made with WASD Engine", "background": picture})
+	await _wait(0.5)
+	var big: Label = null
+	var kicker: Label = null
+	var footer: Label = null
+	for words: Label in title.find_children("*", "Label", true, false):
+		if words.theme_type_variation == &"Display":
+			big = words
+		elif words.text == ui.cased("A dungeon kitchen"):
+			kicker = words
+		elif words.text == "Made with WASD Engine":
+			footer = words
+	var buttons: Array = title.get(&"_buttons")
+	var across: Array = buttons.map(func(made: Button) -> float: return made.size.x)
+	var body := ui.size_of("body")
+	var fits := [big != null and across.max() - across.min() < 1.0 and across.max() < big.size.x * 0.8,
+		kicker != null and kicker.get_theme_font_size(&"font_size") >= body and kicker.get_theme_constant(&"outline_size") > 0,
+		footer != null and footer.get_theme_font_size(&"font_size") >= body and footer.get_theme_constant(&"outline_size") > 0]
+	var title_problems := _problems()
+	ui.close(title)
+	await _wait(0.2)
+	if fits != [true, true, true] or not title_problems.is_empty():
+		return _fail("the title screen's buttons are %s wide under a title %s wide, its kicker and footer read over a picture %s, and the check finds %s" % [
+			across, big.size.x if big != null else -1.0, fits, title_problems])
+
+	var dish := "Golden mushroom stew with roasted garlic and thyme"
+	var result := ui.results_screen({"title": "Victory", "stats": [["Score", 120], ["Best dish", dish]], "items": ["Next level", "Retry"]})
+	await _wait(0.5)
+	var value: Label = null
+	var card: Control = null
+	for words: Label in result.find_children("*", "Label", true, false):
+		if words.text == dish:
+			value = words
+	for panel: PanelContainer in result.find_children("*", "PanelContainer", true, false):
+		if panel.theme_type_variation == &"WellPanel":
+			card = panel
+	var wraps := value != null and card != null and value.theme_type_variation != &"Number" and value.get_line_count() >= 2 and card.size.x <= roundf(340.0 * ui.get_ui_scale()) + 1.0 \
+		and card.get_global_rect().encloses(value.get_global_rect())
+	var result_problems := _problems()
+	ui.close(result)
+	await _wait(0.2)
+	ui.checks = true
+	if not wraps or not result_problems.is_empty():
+		return _fail("a long value of a result is %s in %s lines, its panel %s wide, and the check finds %s" % [
+			value.theme_type_variation if value != null else &"missing", value.get_line_count() if value != null else 0, card.size.x if card != null else -1.0, result_problems])
+	return true
+
+
+## 23. What else the check finds in a game's own interface: buttons of one row of different widths, long words set
+## larger than the rest of their row, and words against the edge of the panel they are on.
+func _audit_kinds() -> bool:
+	ui.checks = false
+	var row := HBoxContainer.new()
+	row.position = Vector2(40, 40)
+	layer.add_child(row)
+	for words: String in ["Fry", "Empty the pot"]:
+		var made := Button.new()
+		made.text = words
+		row.add_child(made)
+	var line := HBoxContainer.new()
+	line.position = Vector2(40, 120)
+	layer.add_child(line)
+	var name := Label.new()
+	name.text = "Best dish"
+	line.add_child(name)
+	var value := Label.new()
+	value.text = "Golden mushroom stew"
+	value.theme_type_variation = &"HeaderLarge"
+	line.add_child(value)
+	var plate := PanelContainer.new()
+	var flat := StyleBoxFlat.new()
+	flat.bg_color = Color(0.1, 0.1, 0.12)
+	plate.add_theme_stylebox_override(&"panel", flat)
+	plate.position = Vector2(40, 220)
+	layer.add_child(plate)
+	var tight := Label.new()
+	tight.text = "Seven dishes cooked"
+	plate.add_child(tight)
+	await _frames(3)
+	var found := _problems()
+	var kinds := [0, 0, 0]
+	for problem: String in found:
+		if problem.contains("differ in width"):
+			kinds[0] += 1
+		if problem.contains("Golden mushroom stew") and problem.contains("long words"):
+			kinds[1] += 1
+		if problem.contains("Seven dishes cooked") and problem.contains("from the edge"):
+			kinds[2] += 1
+	for part: Node in [row, line, plate]:
+		part.free()
+	ui.checks = true
+	await _frames(2)
+	if kinds != [1, 1, 1] or found.size() != 3:
+		return _fail("of buttons of two widths in a row, long words larger than their row, and words against their panel's edge the check finds %s" % [found])
+	return true
+
+
+## 24. Nothing that WasdUi built so far was cut off or lay over another, by the check that runs by itself; mistakes
 ## made on purpose are found by `audit()` and reported once by that check.
 func _check() -> bool:
 	var told: Dictionary = ui.get(&"_told")

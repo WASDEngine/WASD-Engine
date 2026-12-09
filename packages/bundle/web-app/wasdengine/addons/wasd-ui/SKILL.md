@@ -48,7 +48,7 @@ WasdUi.place(my_control, "bottom_right")  # anything else; a plain Label gets a 
 | Call | What shows |
 |---|---|
 | `WasdUi.toast("Checkpoint reached", {"icon": "flag"})` | a card under the top that leaves by itself |
-| `WasdUi.feed("+3 arrows", {"icon": "bow-arrow"})` | a line in a list on the left, for what happens meanwhile |
+| `WasdUi.feed("+3 arrows", {"icon": "bow-arrow"})` | a line at the bottom left, for what happens meanwhile |
 | `WasdUi.banner("Wave 3", "12 enemies")` | large words across the screen for a moment |
 | `WasdUi.pop("-25", enemy, Color.YELLOW)` | a number that rises from a node or a point of the world |
 | `WasdUi.follow(label, enemy, Vector2(0, -60))` | keeps a control over a node, as a name or an enemy's bar |
@@ -110,7 +110,7 @@ Name a control's part and the look does the rest:
 
 ## Check it
 
-While the game runs, WasdUi logs an error that begins `WasdUi check:` for text or a button that the screen's edge cuts off, and for two that lie over one another. `WasdUi.audit()` returns that list and what is only likely: small buttons, tiny text, text that sticks out of its panel or has nothing behind it, a HUD that moves with the camera, a paused menu without focus. Check the HUD in play and every menu in one `godot_play` call, with a code step that returns `WasdUi.audit()` and a shot on each: one accent button a screen, and HUD text readable over the brightest and the darkest part of the level; there, `ui_down` and `ui_accept` events move the focus and press buttons.
+While the game runs, WasdUi logs an error that begins `WasdUi check:` for text or a button that the screen's edge cuts off, two that lie over one another, buttons of one row of uneven widths, long words set large, words at a panel's edge, and a menu taller than the screen. `WasdUi.audit()` returns that list and what is only likely: small buttons, tiny text, text that sticks out of its panel or has nothing behind it, a HUD that moves with the camera, a paused menu without focus. Check the HUD in play and every menu in one `godot_play` call, with a code step that returns `WasdUi.audit()` and a shot on each: one accent button a screen, and HUD text readable over the brightest and the darkest part of the level; there, `ui_down` and `ui_accept` events move the focus and press buttons.
 
 ## Pitfalls
 

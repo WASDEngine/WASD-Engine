@@ -1,8 +1,8 @@
 /**
  * The graphics review for agents connected through WASD Engine's MCP server: the Session's own tool definition, which
  * needs no Session, with the image named by absolute path, under the provider `graphics`, whose description in the
- * server instructions asks for one review of each batch of graphics the agent makes and one of the running game, none
- * of downloads, and another only to check fixes. A connected agent's call has no Session, so the tool counts the
+ * server instructions asks for three reviews of each batch of graphics the agent makes, each acted on before the next,
+ * and one of the running game with its downloads. A connected agent's call has no Session, so the tool counts the
  * reviews of each work under the game project of its image, which every connected agent working on that game shares,
  * helper agents included; the `work` description asks each agent for a name of its own.
  * @module @deepseek-ai/dsh-graphics-review/src/mcp

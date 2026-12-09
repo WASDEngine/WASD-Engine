@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: CC0-1.0
 # A whole screen of the game made from a few words: a title screen, a pause, the result of a level. It sets a
-# title, what there is to say under it, stars and numbers for a result, and the choices as buttons, over a backdrop
-# or over the game. `WasdUi.title_screen()`, `pause_screen()`, and `results_screen()` make one and show it.
+# title, what there is to say under it, stars and numbers for a result, and the choices as buttons of one width, over
+# a backdrop or over the game. A value of a result too long for a number stands on a line of its own and wraps. A
+# screen needs the room of what it says, so on a small screen it scrolls. `WasdUi.title_screen()`, `pause_screen()`,
+# and `results_screen()` make one and show it.
 class_name WasdScreen
 extends Control
 
@@ -18,6 +20,11 @@ var _done := false
 var _buttons: Array[Button] = []
 ## What the screen says, without what stands behind it: it hides while the settings stand over the screen.
 var _content: Array[Control] = []
+## What holds what the screen says, inside its margins.
+var _margin: MarginContainer
+## The room over and under what the screen says: as much as the screen can spare, from `_tight` up to `_roomy`.
+var _roomy := 0
+var _tight := 0
 
 
 func _ready() -> void:
@@ -80,10 +87,41 @@ func _show_content() -> void:
 			part.visible = true
 
 
-## Whether no other menu stands over this one.
+## Whether no other menu stands over this one. WasdUi holds a menu that it shows in a frame of its own, the uppermost
+## last.
 func _on_top() -> bool:
-	var stage := get_parent()
-	return stage == null or stage.get_child(stage.get_child_count() - 1) == self
+	var frame := get_parent()
+	if frame == null:
+		return true
+	var stage := frame.get_parent() if frame is ScrollContainer else null
+	if stage == null:
+		return frame.get_child(frame.get_child_count() - 1) == self
+	return stage.get_child(stage.get_child_count() - 1) == frame
+
+
+## What the screen says and the least room around it: a screen too small for that scrolls.
+func _get_minimum_size() -> Vector2:
+	if not is_instance_valid(_margin) or _margin.get_child_count() == 0:
+		return Vector2.ZERO
+	var page := (_margin.get_child(0) as Control).get_combined_minimum_size()
+	return Vector2(page.x + _margin.get_theme_constant(&"margin_left") + _margin.get_theme_constant(&"margin_right"), page.y + 2.0 * _tight)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED:
+		_fit()
+
+
+## Gives what the screen says as much room over and under it as the screen can spare.
+func _fit() -> void:
+	if not is_instance_valid(_margin) or _margin.get_child_count() == 0:
+		return
+	var page := (_margin.get_child(0) as Control).get_combined_minimum_size()
+	var room := clampi(floori((size.y - page.y) * 0.5), _tight, _roomy)
+	for side: StringName in [&"margin_top", &"margin_bottom"]:
+		if _margin.get_theme_constant(side) != room:
+			_margin.add_theme_constant_override(side, room)
+	update_minimum_size()
 
 
 func _build() -> void:
@@ -151,29 +189,41 @@ func _build() -> void:
 	var side_room := roundi(maxf(whole.x * (0.07 if left else 0.04), 24.0 * scale))
 	for side: String in ["margin_left", "margin_right"]:
 		margin.add_theme_constant_override(side, side_room)
+	_roomy = roundi(maxf(whole.y * 0.06, 24.0 * scale))
+	_tight = roundi(8.0 * scale)
 	for side: String in ["margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, roundi(maxf(whole.y * 0.06, 24.0 * scale)))
+		margin.add_theme_constant_override(side, _roomy)
 	add_child(margin)
 	_content.append(margin)
+	_margin = margin
+	# What the screen says, in the middle of what the footer leaves, and the footer under it.
+	var page := VBoxContainer.new()
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_theme_constant_override(&"separation", roundi(12.0 * scale))
+	margin.add_child(page)
+	margin.minimum_size_changed.connect(_fit)
 	var column := VBoxContainer.new()
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
 	column.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if left else Control.SIZE_SHRINK_CENTER
-	column.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	column.size_flags_vertical = Control.SIZE_EXPAND | Control.SIZE_SHRINK_CENTER
 	column.add_theme_constant_override(&"separation", roundi(10.0 * scale))
 	var across := HORIZONTAL_ALIGNMENT_LEFT if left else HORIZONTAL_ALIGNMENT_CENTER
 	if boxed:
 		var box := PanelContainer.new()
 		box.size_flags_horizontal = column.size_flags_horizontal
-		box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		margin.add_child(box)
+		box.size_flags_vertical = column.size_flags_vertical
+		column.size_flags_vertical = Control.SIZE_FILL
+		page.add_child(box)
 		box.add_child(column)
 	else:
-		margin.add_child(column)
+		page.add_child(column)
 
 	var kicker: String = options.get("kicker", "")
 	if kicker != "":
 		var small := _words(column, kit.cased(kicker), &"Caption", across)
+		# As large as body text, so that it reads over a picture.
+		small.add_theme_font_size_override(&"font_size", kit.size_of("body"))
 		small.add_theme_color_override(&"font_color", kit.color("accent") if outlined or boxed else Color(ink, 0.8))
 		if outlined:
 			_outline(small, scale)
@@ -215,13 +265,17 @@ func _build() -> void:
 	if not stats.is_empty():
 		var card := PanelContainer.new()
 		card.theme_type_variation = &"WellPanel" if boxed else &"CardPanel"
-		card.custom_minimum_size.x = roundf(340.0 * scale)
+		var wide := roundf(340.0 * scale)
+		card.custom_minimum_size.x = wide
 		var rows := VBoxContainer.new()
 		rows.add_theme_constant_override(&"separation", roundi(8.0 * scale))
 		card.add_child(rows)
+		# In the tree before the rows, so that a value can be measured in the look's fonts.
+		column.add_child(card)
 		for stat: Variant in stats:
 			var pair: Array = stat if stat is Array else [stat.get("text", ""), stat.get("value", "")]
 			var row := HBoxContainer.new()
+			rows.add_child(row)
 			var name := Label.new()
 			name.text = str(pair[0])
 			name.theme_type_variation = &"MutedLabel"
@@ -231,11 +285,23 @@ func _build() -> void:
 			value.text = WasdStat._grouped(pair[1]) if pair[1] is int else str(pair[1])
 			value.theme_type_variation = &"Number"
 			row.add_child(value)
-			rows.add_child(row)
-		column.add_child(card)
+			if pair[1] is String and value.get_minimum_size().x > wide * 0.45:
+				# Words, not a number: on a line of their own under the name, in body text that wraps.
+				row.remove_child(value)
+				value.theme_type_variation = &""
+				value.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				value.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				rows.add_child(value)
+				rows.move_child(value, row.get_index() + 1)
 		_gap(column, 8.0 * scale)
 
 	var items: Array = options.get("items", [])
+	# The buttons take the width of the widest of them, not that of the title over them; on a panel, its width.
+	var choices := VBoxContainer.new()
+	choices.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	choices.add_theme_constant_override(&"separation", roundi(10.0 * scale))
+	choices.size_flags_horizontal = Control.SIZE_FILL if boxed else column.size_flags_horizontal
+	column.add_child(choices)
 	var first := true
 	for item: Variant in items:
 		var entry: Dictionary = item if item is Dictionary else {"text": str(item)}
@@ -246,11 +312,12 @@ func _build() -> void:
 		var kind: String = entry.get("kind", "accent" if first else "")
 		var made := kit.button(str(entry.get("text", id.capitalize())), entry.get("icon", ""), kind)
 		made.custom_minimum_size.x = roundf(float(options.get("width", 300.0)) * scale)
-		if left and str(entry.get("icon", "")) != "":
+		if left:
+			# Words and icons at one line down the column, under the title's.
 			made.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		made.disabled = entry.get("disabled", false)
 		made.pressed.connect(choose.bind(id))
-		column.add_child(made)
+		choices.add_child(made)
 		_buttons.append(made)
 		first = false
 	var footer: String = options.get("footer", "")
@@ -259,18 +326,21 @@ func _build() -> void:
 		last.text = footer
 		last.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		last.theme_type_variation = &"Caption"
-		last.add_theme_color_override(&"font_color", Color(ink, 0.6) if not boxed else kit.color("muted"))
-		last.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT if left else Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, roundi(18.0 * scale))
-		last.grow_horizontal = Control.GROW_DIRECTION_END if left else Control.GROW_DIRECTION_BOTH
-		if left:
-			last.offset_left = side_room
-			last.offset_right = side_room
-		add_child(last)
-		_content.append(last)
+		# Under the panel, if there is one: on the color of the game's backdrop, or white with an outline over a
+		# picture or over the game, as large as body text.
+		last.add_theme_font_size_override(&"font_size", kit.size_of("body"))
+		last.add_theme_color_override(&"font_color", Color(WasdUiLooks.on(background) if background is Color else Color.WHITE, 0.86))
+		if not background is Color:
+			_outline(last, scale)
+		last.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN if left else Control.SIZE_SHRINK_CENTER
+		page.add_child(last)
 	if kit.motion and is_inside_tree():
 		# The lines come in one after another.
 		var wait := 0.0
-		for child: Node in column.get_children():
+		var lines: Array[Node] = column.get_children()
+		lines.remove_at(lines.find(choices))
+		lines.append_array(choices.get_children())
+		for child: Node in lines:
 			var line := child as Control
 			line.modulate.a = 0.0
 			create_tween().tween_property(line, ^"modulate:a", 1.0, 0.22).set_delay(wait)

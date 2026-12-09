@@ -2,8 +2,9 @@
  * `graphics_review` as the Session's agent calls it through the real tool and model runtimes: the image and the agent's
  * words go to the WASD Engine account's model route with the reviewer's instructions, the add-on catalog, a low
  * reasoning effort, and room for the reasoning; the reply comes back as the review, with a line that says which review
- * of the work it was; one piece of work gets two reviews, counted for each Session or, without one, for the game project
- * of the folder the image is really in, and its second sends the reviewer the first; and failures, which count as no
+ * of the work it was; a batch gets three reviews and a view of the running game one, counted for each Session or,
+ * without one, for the game project of the folder the image is really in, each tells the reviewer which of the work's
+ * reviews it is, and a later one sends the reviewer the one before; and failures, which count as no
  * review, come back as messages that name no model or provider and ask for a retry only when one can help, with their
  * class and code in the result.
  */
@@ -60,20 +61,28 @@ const PERMANENT = [
 /** A review in the form the reviewer's instructions ask for: the changes to make first, and those that could polish it. */
 const NOTES = '**Fix first:**\n1. The trees are cones: model them in Blender with sapling-tree-gen.\n**Could polish:**\n- Warm the dusk light a little.'
 
-/** The line that ends the result of a work's first review that lists something to fix first. */
-function firstNote(work: string): string {
-  return `Review 1 of 2 of "${work}". Make its Fix first changes in one pass, then move on; review this work a second time, its last, only `
-    + 'when a new image leaves you unsure that a change worked: pass that image, the same work, and previous.'
+/** What a batch's closing line asks for before its last review. */
+const AGAIN = 'then review this work again with a new image of all of it, the same work, and previous with what you changed and which notes '
+  + 'you left and why.'
+
+/**
+ * The line that ends the result of a batch's first or second review that lists something to fix first.
+ * @param work - the work's name.
+ * @param number - which review it was.
+ * @returns the line.
+ */
+function nextNote(work: string, number: 1 | 2): string {
+  return `Review ${String(number)} of 3 of "${work}". Make its Fix first changes in one pass, ${AGAIN}`
 }
 
-/** The line that ends the result of a work's second review. */
+/** The line that ends the result of a batch's third review. */
 function lastNote(work: string): string {
-  return `Review 2 of 2 of "${work}", its last. Finish what it says is still wrong and move on.`
+  return `Review 3 of 3 of "${work}", its last. Make its Fix first changes in one pass and move on.`
 }
 
-/** The refusal of a work's third review. */
+/** The refusal of a batch's fourth review. */
 function refusal(work: string): string {
-  return `"${work}" has had 2 graphics reviews, the most one piece of work gets. Finish what the last review says is still wrong, then move on.`
+  return `"${work}" has had 3 graphics reviews, all that a batch gets. Finish what the last review says is still wrong, then move on.`
 }
 
 async function png(path: string, width: number, height: number, alpha = true): Promise<void> {
@@ -92,7 +101,7 @@ describe('graphics_review', () => {
       focus: 'the lighting',
     })
     expect(result.isError).toBe(false)
-    expect(text(result)).toBe(`Graphics review of ${join(current.work, 'shots', 'forest.png')}:\n\n${NOTES}\n\n${firstNote('forest level')}`)
+    expect(text(result)).toBe(`Graphics review of ${join(current.work, 'shots', 'forest.png')}:\n\n${NOTES}\n\n${nextNote('forest level', 1)}`)
 
     const [request] = current.models.requests
     expect(request).toMatchObject({ provider: 'deepseek-account', model: 'reviewer', purpose: 'graphics-review', sessionId: current.agent.session.id })
@@ -109,13 +118,14 @@ describe('graphics_review', () => {
     expect(words.text).toBe([
       'Image: forest.png, 800x450 px.',
       'Work under review: forest level',
+      'Review of this work: 1 of 3',
       'What it shows: the forest level at dusk from the player\'s camera',
       'The look the game is going for: cozy low-poly',
       'Look most at: the lighting',
     ].join('\n'))
   })
 
-  it('sends the reviewer its first review of a work in the second, with what the agent says it changed and which notes it left', async () => {
+  it('sends the reviewer the review before in a later one, with what the agent says it changed and which notes it left', async () => {
     current = await compose()
     await png(join(current.work, 'hero.png'), 640, 360)
     const previous = 'Warmed the rim light and added hand bones; left the face notes, since the character is a stock MakeHuman model.'
@@ -125,13 +135,14 @@ describe('graphics_review', () => {
     current.models.reply = textReply('**Fix first:** Darken the cape.')
     expect((await review(current, { image: 'hero.png', work: 'Hero', subject: 'the hero on the balcony', previous: `  ${previous} ` })).isError).toBe(false)
     const [first, second] = words()
-    expect(first).not.toMatch(/first review|changed/u)
+    expect(first).not.toMatch(/previous review|changed/u)
     expect(second).toBe([
       'Image: hero.png, 640x360 px, shown at 1280x720 px.',
       'Work under review: Hero',
+      'Review of this work: 2 of 3',
       'What it shows: the hero on the balcony',
       'The look the game is going for: not given; judge it against the style the image itself sets.',
-      'Your notes from the first review of this work:',
+      'Your notes from the previous review of this work:',
       NOTES,
       `What the agent says it changed since then: ${previous}`,
     ].join('\n'))
@@ -140,22 +151,37 @@ describe('graphics_review', () => {
     await review(current, { image: 'hero.png', work: 'villain', subject: 'the villain', previous: ' ' })
     const [, , villain, again] = words()
     expect(villain?.split('\n').at(-1)).toBe(`What the agent says it changed since an earlier review: ${previous}`)
-    expect(again?.endsWith('Your notes from the first review of this work:\n**Fix first:** Darken the cape.\nThe agent did not say what it changed.')).toBe(true)
+    expect(again?.endsWith('Your notes from the previous review of this work:\n**Fix first:** Darken the cape.\nThe agent did not say what it changed.')).toBe(true)
   })
 
-  it('gives one piece of work two reviews, whatever its subject or the case and spacing of its name, and refuses a third before any request', async () => {
+  it('gives a batch three reviews, whatever its subject or the case and spacing of its name, and refuses a fourth before any request', async () => {
     current = await compose()
     await png(join(current.work, 'shots', 'forest.png'), 800, 450)
     current.models.reply = textReply(NOTES)
-    for (const [work, subject] of [['Forest level', 'the forest level at dusk'], [' forest\tlevel ', 'the forest level with warmer light']] as const) {
-      expect((await review(current, { image: 'shots/forest.png', work, subject })).isError).toBe(false)
-    }
-    const third = await review(current, { image: 'shots/forest.png', work: 'FOREST  LEVEL', subject: 'the forest level at night' })
-    expect(third.isError).toBe(true)
-    expect(text(third)).toContain(refusal('FOREST LEVEL'))
-    expect(current.models.requests).toHaveLength(2)
+    const subjects = [
+      ['Forest level', 'the forest level at dusk'], [' forest\tlevel ', 'the forest level with warmer light'], ['forest LEVEL', 'the forest level with less fog'],
+    ] as const
+    for (const [work, subject] of subjects) expect((await review(current, { image: 'shots/forest.png', work, subject })).isError).toBe(false)
+    const fourth = await review(current, { image: 'shots/forest.png', work: 'FOREST  LEVEL', subject: 'the forest level at night' })
+    expect(fourth.isError).toBe(true)
+    expect(text(fourth)).toContain(refusal('FOREST LEVEL'))
+    expect(current.models.requests).toHaveLength(3)
     // Another piece of work has reviews of its own.
     expect((await review(current, { image: 'shots/forest.png', work: 'knight sprite sheet', subject: 'the knight\'s sprite sheet' })).isError).toBe(false)
+  })
+
+  it('gives a view of the running game one review, counted apart from a batch of the same name', async () => {
+    current = await compose()
+    await png(join(current.work, 'shots', 'forest.png'), 800, 450)
+    current.models.reply = textReply(NOTES)
+    const view = { image: 'shots/forest.png', kind: 'game', work: 'forest level', subject: 'the forest level from the player\'s camera' }
+    expect(text(await review(current, view)))
+      .toContain('Review 1 of 1 of "forest level", its last. Make its Fix first changes in one pass and move on.')
+    expect(text(await review(current, view))).toContain('"forest level" has had 1 graphics review, all that a view of the running game gets. Finish what '
+      + 'the last review says is still wrong, then move on.')
+    expect(text(await review(current, { ...view, kind: 'batch' }))).toContain(nextNote('forest level', 1))
+    const sent = current.models.requests.map(request => ((request.messages[0]?.content ?? [])[1] as TextBlock).text)
+    expect(sent.map(words => words.split('\n')[2])).toEqual(['Review of this work: 1 of 1, its last', 'Review of this work: 1 of 3'])
   })
 
   it('ends each result with which review of the work it was and what to do next', async () => {
@@ -164,13 +190,19 @@ describe('graphics_review', () => {
     const heading = `Graphics review of ${join(current.work, 'props.png')}:\n\n`
     current.models.reply = textReply(NOTES)
     const first = await review(current, { image: 'props.png', work: ' Dungeon  props', subject: 'eight props on a neutral stage' })
-    expect(text(first)).toBe(`${heading}${NOTES}\n\n${firstNote('Dungeon props')}`)
+    expect(text(first)).toBe(`${heading}${NOTES}\n\n${nextNote('Dungeon props', 1)}`)
     const second = await review(current, { image: 'props.png', work: 'dungeon props', subject: 'eight props', previous: 'Beveled the crates.' })
-    expect(text(second)).toBe(`${heading}${NOTES}\n\n${lastNote('dungeon props')}`)
+    expect(text(second)).toBe(`${heading}${NOTES}\n\n${nextNote('dungeon props', 2)}`)
+    const third = await review(current, { image: 'props.png', work: 'dungeon props', subject: 'eight props', previous: 'Lit the shelf.' })
+    expect(text(third)).toBe(`${heading}${NOTES}\n\n${lastNote('dungeon props')}`)
     const clean = '**Fix first:** Nothing to fix first.\n**Could polish:**\n- Warm the torchlight.'
     current.models.reply = textReply(clean)
+    const polish = await review(current, { image: 'props.png', work: 'title screen', subject: 'the title screen' })
+    expect(text(polish)).toBe(`${heading}${clean}\n\nReview 1 of 3 of "title screen". It lists nothing to fix first: make its Could polish `
+      + `changes, ${AGAIN} If it lists none, this work is done.`)
+    await review(current, { image: 'props.png', work: 'title screen', subject: 'the title screen' })
     const done = await review(current, { image: 'props.png', work: 'title screen', subject: 'the title screen' })
-    expect(text(done)).toBe(`${heading}${clean}\n\nReview 1 of 2 of "title screen". It lists nothing to fix first: this work needs no second review.`)
+    expect(text(done)).toBe(`${heading}${clean}\n\nReview 3 of 3 of "title screen", its last, lists nothing to fix first: move on.`)
   })
 
   it('counts no call that fails, before or after the request', async () => {
@@ -181,10 +213,11 @@ describe('graphics_review', () => {
     expect((await call()).isError).toBe(true)
     expect((await call('gone.png')).isError).toBe(true)
     current.models.reply = textReply(NOTES)
-    expect(text(await call())).toContain(firstNote('crate'))
+    expect(text(await call())).toContain(nextNote('crate', 1))
+    expect(text(await call())).toContain(nextNote('crate', 2))
     expect(text(await call())).toContain(lastNote('crate'))
     expect(text(await call())).toContain(refusal('crate'))
-    expect(current.models.requests).toHaveLength(3)
+    expect(current.models.requests).toHaveLength(4)
   })
 
   it('records the class and code of each expected failure in the result, beside the message for the agent', async () => {
@@ -201,7 +234,7 @@ describe('graphics_review', () => {
     current.models.reply = failedReply('SERVER', 'DeepSeek Messages request failed (503)')
     expect(await info({ image: 'a.png' })).toEqual({ name: 'ReviewFailure', code: 'GRAPHICS_REVIEW_FAILED' })
     current.models.reply = textReply(NOTES)
-    for (const _review of [1, 2]) expect(await info({ image: 'a.png' })).toBeUndefined()
+    for (const _review of [1, 2, 3]) expect(await info({ image: 'a.png' })).toBeUndefined()
     expect(await info({ image: 'a.png' })).toEqual({ name: 'HarnessError', code: 'GRAPHICS_REVIEW_LIMIT' })
   })
 
@@ -211,10 +244,11 @@ describe('graphics_review', () => {
     const other = await current.addAgent('other')
     const call = async (caller: Agent | boolean): Promise<string> =>
       text(await review(current!, { image: join(current!.work, 'title.png'), work: 'title screen', subject: 'the title screen' }, caller))
-    for (const caller of [true, other, false]) expect(await call(caller)).toContain(firstNote('title screen'))
+    for (const caller of [true, other, false]) expect(await call(caller)).toContain(nextNote('title screen', 1))
+    for (const caller of [true, other, false]) expect(await call(caller)).toContain(nextNote('title screen', 2))
     for (const caller of [true, other, false]) expect(await call(caller)).toContain(lastNote('title screen'))
     for (const caller of [true, other, false]) expect(await call(caller)).toContain(refusal('title screen'))
-    expect(current.models.requests).toHaveLength(6)
+    expect(current.models.requests).toHaveLength(9)
   })
 
   it('counts the reviews of a call without a Session under the game project of its image, or the image\'s folder outside one', async () => {
@@ -227,12 +261,13 @@ describe('graphics_review', () => {
     }
     const call = async (image: string): Promise<string> =>
       text(await review(current!, { image: join(work, image), work: 'props', subject: 'the props' }, false))
-    expect(await call('game/shots/a.png')).toContain(firstNote('props'))
-    expect(await call('game/.wasdengine/sheets/b.png')).toContain(lastNote('props'))
-    expect(await call('game/c.png')).toContain(refusal('props'))
-    expect(await call('loose/a.png')).toContain(firstNote('props'))
-    expect(await call('loose/b.png')).toContain(lastNote('props'))
-    expect(await call('other/a.png')).toContain(firstNote('props'))
+    expect(await call('game/shots/a.png')).toContain(nextNote('props', 1))
+    expect(await call('game/.wasdengine/sheets/b.png')).toContain(nextNote('props', 2))
+    expect(await call('game/c.png')).toContain(lastNote('props'))
+    expect(await call('game/shots/a.png')).toContain(refusal('props'))
+    expect(await call('loose/a.png')).toContain(nextNote('props', 1))
+    expect(await call('loose/b.png')).toContain(nextNote('props', 2))
+    expect(await call('other/a.png')).toContain(nextNote('props', 1))
   })
 
   it('counts a call without a Session under the folders its image is really in, however the path spells them', async () => {
@@ -246,20 +281,20 @@ describe('graphics_review', () => {
     const call = async (image: string): Promise<string> =>
       text(await review(current!, { image, work: 'props', subject: 'the props' }, false))
     // One file, named through `.`, `..`, and a doubled separator.
-    expect(await call(join(work, 'game', 'shots', 'a.png'))).toContain(firstNote('props'))
-    expect(await call(`${work}/game/./shots/../shots/a.png`)).toContain(lastNote('props'))
-    expect(await call(`${work}/game//shots/a.png`)).toContain(refusal('props'))
+    expect(await call(join(work, 'game', 'shots', 'a.png'))).toContain(nextNote('props', 1))
+    expect(await call(`${work}/game/./shots/../shots/a.png`)).toContain(nextNote('props', 2))
+    expect(await call(`${work}/game//shots/a.png`)).toContain(lastNote('props'))
     // `b/../c/x.png` is in `c`, which holds no project, so the project `b` does not count it.
-    expect(await call(join(work, 'b', 'a.png'))).toContain(firstNote('props'))
-    expect(await call(join(work, 'b', 'a.png'))).toContain(lastNote('props'))
-    expect(await call(`${work}/b/../c/x.png`)).toContain(firstNote('props'))
-    expect(await call(join(work, 'c', 'x.png'))).toContain(lastNote('props'))
+    expect(await call(join(work, 'b', 'a.png'))).toContain(nextNote('props', 1))
+    expect(await call(join(work, 'b', 'a.png'))).toContain(nextNote('props', 2))
+    expect(await call(`${work}/b/../c/x.png`)).toContain(nextNote('props', 1))
+    expect(await call(join(work, 'c', 'x.png'))).toContain(nextNote('props', 2))
     // A link to the project's folder names the same project; Windows links need privileges.
     if (process.platform !== 'win32') {
       await symlink(join(work, 'game'), join(work, 'link'))
       expect(await call(join(work, 'link', 'shots', 'a.png'))).toContain(refusal('props'))
     }
-    expect(current.models.requests).toHaveLength(6)
+    expect(current.models.requests).toHaveLength(7)
   })
 
   it('asks for a low reasoning effort with room for the reasoning and the review, and sets no temperature', async () => {
@@ -309,7 +344,7 @@ describe('graphics_review', () => {
     scope.ctx.tools.restrict({ allow: ['graphics_review'] })
     await executeToolFixture(current.ctx, {
       signal: new AbortController().signal, callId: ToolCallId('review-step'), name: 'graphics_review',
-      arguments: { image: join(current.work, 'a.png'), work: 'dock', subject: 'the dock at dusk' }, agent: onlyReview,
+      arguments: { image: join(current.work, 'a.png'), kind: 'batch', work: 'dock', subject: 'the dock at dusk' }, agent: onlyReview,
     })
     // A connected agent's call, which has no Session, gets the tools that WASD Engine registers.
     const catalog = new GameToolCatalog(() => current?.providers ?? [], () => {})
@@ -318,7 +353,8 @@ describe('graphics_review', () => {
       client: { id: 'claude-code', title: 'Claude Code' }, signal: new AbortController().signal,
       session: () => Promise.reject(new Error('the review needs no Session')), reveal: () => {},
     }
-    expect(await catalog.run(entry!, { image: join(current.work, 'a.png'), work: 'dock', subject: 'the dock at dusk' }, call)).not.toHaveProperty('isError')
+    expect(await catalog.run(entry!, { image: join(current.work, 'a.png'), kind: 'batch', work: 'dock', subject: 'the dock at dusk' }, call))
+      .not.toHaveProperty('isError')
     const [none, both, admitted, connected] = current.models.requests.map(request => String(request.system))
     expect(none).toContain('the agent also has a catalog of tested add-ons.')
     expect(none).toContain('  - sky3d (Godot): day and night sky')
@@ -498,7 +534,7 @@ describe('graphics_review', () => {
     expect(text(await review(current, { image: 'loop.gif', work: 'x', subject: 'x' }))).toContain('is a gif file; pass a PNG, JPEG, or WebP image.')
     expect(text(await review(current, { image: 'gone.png', work: 'x', subject: '  ' }))).toContain('Pass subject: what the image shows and what it is for.')
     expect(text(await review(current, { image: 'gone.png', work: ' \t', subject: 'x' })))
-      .toContain('Pass work: a short name for the work under review, the same in its second review.')
+      .toContain('Pass work: a short name for the work under review, the same in each review of a batch.')
     expect(text(await review(current, { image: 'gone.png', subject: 'x' }))).toContain('"work"')
     expect(current.models.requests).toEqual([])
   })

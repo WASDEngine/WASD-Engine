@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: CC0-1.0
 # A check of the interface that is on screen now: text and buttons that the screen's edge cuts off or that lie over
-# one another, and, when asked for all of it, buttons too small to hit, text too small to read, text that sticks out
-# of the panel it stands on, text that stands over the game with nothing to set it off, a HUD that moves with the
-# camera, and a menu that a keyboard cannot reach. `WasdUi.audit()` returns it as text.
+# one another, buttons of one row, column, or grid that differ in width, long words set larger than the rest of their
+# row, and words against the edge of their panel; and, when asked for all of it, buttons too small to hit, text too
+# small to read, text that sticks out of the panel it stands on, text that stands over the game with nothing to set it
+# off, a list that leaves its menu a gap, a HUD that moves with the camera, and a menu that a keyboard cannot reach.
+# `WasdUi.audit()` returns it as text.
 extends RefCounted
 
 ## The most controls with words that are compared with one another.
@@ -21,9 +23,10 @@ static func run(root: Node, view: Rect2, scale: float, deep: bool, skip: Array[N
 	var found: Array[Dictionary] = []
 	var shown: Array[Dictionary] = []
 	var backs: Array[Dictionary] = []
+	var scrolls: Array[ScrollContainer] = []
 	# How many controls there are, how many nodes were drawn before the next, and whether a game is drawn under them.
 	var seen := [0, 0, false]
-	_gather(root, skip, shown, backs, seen, Rect2(-1e7, -1e7, 2e7, 2e7), 1.0, 0)
+	_gather(root, skip, shown, backs, scrolls, seen, Rect2(-1e7, -1e7, 2e7, 2e7), 1.0, 0)
 	var in_tree := root.is_inside_tree()
 	var camera_moves := in_tree and root.get_viewport().get_camera_2d() != null
 	var game_under: bool = seen[2] or (in_tree and root.get_viewport().get_camera_3d() != null)
@@ -62,6 +65,13 @@ static func run(root: Node, view: Rect2, scale: float, deep: bool, skip: Array[N
 					cuts[group] = []
 				cuts[group].append([control, "%s is cut off by the screen's edge (%s). Put it in a container, or in a place of WasdUi with WasdUi.place(), so that it stays on screen at every window size." % [name, ", ".join(sides)],
 					str(edged.position.round())])
+		if entry["words"] and (control is Label or control is RichTextLabel):
+			var cramped := _at_edge(control, words_at, view, scale)
+			if cramped != "":
+				found.append(_finding("edge", control, true, cramped))
+			var loud := _loud(control as Label) if control is Label else ""
+			if loud != "":
+				found.append(_finding("loud", control, true, loud))
 		if deep and entry["words"]:
 			# Words that stick out of the panel they stand on.
 			var under := _stands_on(control)
@@ -90,6 +100,25 @@ static func run(root: Node, view: Rect2, scale: float, deep: bool, skip: Array[N
 		else:
 			for member: Array in members:
 				found.append(_finding("cut", member[0], true, member[1], member[2]))
+	# Buttons that share a row, a column, or a grid, of different widths.
+	var holders: Dictionary[int, bool] = {}
+	for entry: Dictionary in shown:
+		if entry["control"] is Button and not entry["world"] and (entry["control"] as Control).get_parent() is Container:
+			holders[(entry["control"] as Control).get_parent().get_instance_id()] = true
+	for id: int in holders:
+		var holder := instance_from_id(id) as Container
+		if not (holder is BoxContainer or holder is GridContainer or holder is FlowContainer):
+			continue
+		var members := peers(holder)
+		var narrow := INF
+		var wide := 0.0
+		for made: Button in members:
+			var across := (made.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, made.size)).size.x
+			narrow = minf(narrow, across)
+			wide = maxf(wide, across)
+		if members.size() >= 2 and wide - narrow > maxf(8.0 * scale, wide * 0.1):
+			found.append(_finding("uneven", holder, true, "The %d buttons of %s differ in width, from %d to %d px. Give them one width, the widest one's, as custom_minimum_size.x of each, or cells of one size in a GridContainer; WasdUi.open() evens them in a menu that it shows." % [
+				members.size(), _name(holder), roundi(narrow), roundi(wide)]))
 	# Words that lie over other words, unless a panel or a shade between the two sets the upper ones off: a menu
 	# over a HUD is meant.
 	var worded: Array[Dictionary] = []
@@ -122,6 +151,17 @@ static func run(root: Node, view: Rect2, scale: float, deep: bool, skip: Array[N
 			if not set_off:
 				found.append(_finding("overlap", a, true, "%s and %s lie over one another. Put them in one container (a VBoxContainer or an HBoxContainer), or in different places of WasdUi." % [_name(a), _name(b)],
 					"%s|%s|%s" % [b.get_path(), (under["text_rect"] as Rect2).position.round(), (over["text_rect"] as Rect2).position.round()]))
+	if deep:
+		# A list whose set height leaves its menu a gap while it holds little.
+		for scroll: ScrollContainer in scrolls:
+			var held := scroll.get_child(0) as Control if scroll.get_child_count() > 0 else null
+			if held == null or not held.visible:
+				continue
+			var holds := held.get_combined_minimum_size().y
+			var given := scroll.custom_minimum_size.y
+			if given > holds + 40.0 * scale and scroll.size.y < given + 1.0:
+				found.append(_finding("gap", scroll, false, "%s is %d px tall and holds %d px, which leaves its menu a gap. Set vertical_scroll_mode = ScrollContainer.SCROLL_MODE_MAXIMIZE_FIRST and custom_maximum_size.y in place of custom_minimum_size.y: it then takes what it holds, up to that height, and scrolls past it." % [
+					_name(scroll), roundi(given), roundi(holds)]))
 	if deep and root.is_inside_tree():
 		var buttons := 0
 		for entry: Dictionary in shown:
@@ -132,6 +172,65 @@ static func run(root: Node, view: Rect2, scale: float, deep: bool, skip: Array[N
 				"text": "The game is paused under %d buttons and none has the focus, so a keyboard or a gamepad cannot reach them. Call grab_focus() on the first, or show the menu with WasdUi.open(), which does." % buttons})
 	found.append({"kind": "count", "controls": seen[0]})
 	return found
+
+
+## The buttons of a row, a column, or a grid that share one width: those that show words, but not a check box, a
+## switch, a list to pick from, or a button that a row stretches on purpose.
+static func peers(box: Container) -> Array[Button]:
+	var found: Array[Button] = []
+	var along := box is HBoxContainer or box is HFlowContainer
+	for child: Node in box.get_children():
+		var made := child as Button
+		if made == null or not made.visible or made.is_set_as_top_level() or made.is_queued_for_deletion() or made.text.strip_edges() == "" or made is CheckBox or made is CheckButton \
+				or made is OptionButton or made is ColorPickerButton:
+			continue
+		if along and made.size_flags_horizontal & Control.SIZE_EXPAND != 0:
+			continue
+		found.append(made)
+	return found
+
+
+## What is wrong with words that stand against the edge of the panel they are on, or "": not with a count or a mark,
+## which may stand in a corner on purpose.
+static func _at_edge(control: Control, words_at: Rect2, view: Rect2, scale: float) -> String:
+	var words := (control as Label).text if control is Label else (control as RichTextLabel).get_parsed_text()
+	if words.strip_edges().length() < 4 or words_at.size.x <= 0.0 or words_at.size.y <= 0.0:
+		return ""
+	var under := _stands_on(control)
+	if not (under is Panel or under is PanelContainer):
+		return ""
+	var base := under.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, under.size)
+	if base.grow(1.0).encloses(view) or not base.grow(1.0).encloses(words_at):
+		return ""
+	var room := minf(minf(words_at.position.x - base.position.x, base.end.x - words_at.end.x), minf(words_at.position.y - base.position.y, base.end.y - words_at.end.y))
+	if room >= maxf(3.0, 4.0 * scale):
+		return ""
+	return "%s stands %d px from the edge of the %s it is on, against its frame. Put it in a PanelContainer, whose StyleBox gives room inside, as the look's panels do, or in a MarginContainer within the panel." % [
+		_name(control), maxi(roundi(room), 0), under.get_class()]
+
+
+## What is wrong with a label of long words that is set larger than the other words of its row, after one of them, as
+## a value after its name, or "". A title at the head of its row is meant to be larger.
+static func _loud(label: Label) -> String:
+	var row := label.get_parent() as HBoxContainer
+	if row == null or label.text.strip_edges().length() < 20:
+		return ""
+	var high := label.get_theme_font_size(&"font_size")
+	var smallest := 0
+	var named := false
+	var others := 0.0
+	for child: Node in row.get_children():
+		var other := child as Label
+		if other == null or other == label or not other.visible or other.text.strip_edges() == "":
+			continue
+		var size := other.get_theme_font_size(&"font_size")
+		smallest = size if smallest == 0 else mini(smallest, size)
+		others += _text_rect(other).size.x
+		named = named or (other.get_index() < label.get_index() and float(size) * 1.2 <= float(high))
+	if not named or float(high) < float(smallest) * 1.2 or _text_rect(label).size.x <= others:
+		return ""
+	return "%s sets long words at %d px beside %d px words in its row: large type is for a number or a word or two. Set it at the row's size (theme_type_variation \"\" or \"MutedLabel\") with autowrap_mode on, or give it a line of its own." % [
+		_name(label), high, smallest]
 
 
 static func _finding(kind: String, control: Control, sure: bool, text: String, more := "") -> Dictionary:
@@ -159,11 +258,13 @@ static func _before(first: Dictionary, second: Dictionary) -> bool:
 	return int(first["order"]) < int(second["order"])
 
 
-## Gathers the controls under a node that show something of their own, each with where it is on screen, and those
-## that draw a back. `clip` is what the controls over the node leave to see of it, `alpha` how much they let through,
-## and `layer` the canvas layer it is drawn on.
-static func _gather(node: Node, skip: Array[Node], shown: Array[Dictionary], backs: Array[Dictionary], seen: Array, clip: Rect2, alpha: float, layer: int) -> void:
-	if skip.has(node) or node.has_meta(&"wasd_unchecked"):
+## Gathers the controls under a node that show something of their own, each with where it is on screen, those that
+## draw a back, and the ScrollContainers. `clip` is what the controls over the node leave to see of it, `alpha` how
+## much they let through, and `layer` the canvas layer it is drawn on.
+static func _gather(node: Node, skip: Array[Node], shown: Array[Dictionary], backs: Array[Dictionary], scrolls: Array[ScrollContainer], seen: Array, clip: Rect2, alpha: float,
+		layer: int) -> void:
+	if skip.has(node) or node.has_meta(&"wasd_unchecked") or node.is_queued_for_deletion():
+		# What the game frees at the end of this frame is gone before it is drawn again.
 		return
 	if node is CanvasItem and not (node as CanvasItem).visible:
 		return
@@ -198,12 +299,15 @@ static func _gather(node: Node, skip: Array[Node], shown: Array[Dictionary], bac
 			})
 		if _draws_back(control) and left.size.x > 0.0 and left.size.y > 0.0:
 			backs.append({"rect": left, "layer": layer, "order": seen[1]})
-		if control.clip_contents or control is ScrollContainer:
+		if control is ScrollContainer:
+			scrolls.append(control as ScrollContainer)
+		# A ScrollContainer clips what it holds unless it is told not to, as WasdUi's frame of a menu that fits is.
+		if control.clip_contents:
 			clip = left
 	for child: Node in node.get_children():
 		if child is Viewport:
 			continue
-		_gather(child, skip, shown, backs, seen, clip, alpha, layer)
+		_gather(child, skip, shown, backs, scrolls, seen, clip, alpha, layer)
 
 
 ## Where a control's words are within it: a Label's text takes only as much of the label as it needs, a button's
@@ -270,11 +374,11 @@ static func _laid_off(control: Control, view: Rect2) -> bool:
 	return false
 
 
-## Whether something over a control clips or scrolls it, so that being cut off is meant.
+## Whether something over a control clips it, as a ScrollContainer does, so that being cut off is meant.
 static func _clipped(control: Control) -> bool:
 	var above := control.get_parent()
 	while above is Control:
-		if (above as Control).clip_contents or above is ScrollContainer:
+		if (above as Control).clip_contents:
 			return true
 		above = above.get_parent()
 	return false
@@ -285,7 +389,7 @@ static func _clipped(control: Control) -> bool:
 static func _stands_on(control: Control) -> Control:
 	var above := control.get_parent()
 	while above is Control:
-		if above is ScrollContainer:
+		if above is ScrollContainer and (above as Control).clip_contents:
 			return null
 		if _draws_back(above as Control):
 			if above is Panel or above is PanelContainer or above is NinePatchRect or above is ColorRect or above is TextureRect:

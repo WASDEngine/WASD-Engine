@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import type { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -449,7 +449,7 @@ del compare_sheet
       }
     }, 240_000)
 
-    it('imports the wasd_model library in executed code, script runs, and build_models scripts, and builds models with it', async () => {
+    it('imports the wasd_model library in executed code, script runs, and build_models scripts, and builds models with it into a game that keeps their sources', async () => {
       const library = await materializeModelLibrary(dataRoot)
       const env = { ...childEnvironment(process.env), [MODEL_LIBRARY_VARIABLE]: library }
       const where = [join(library, 'wasd_model', '__init__.py'), 'wasd_model.shapes']
@@ -486,15 +486,24 @@ del compare_sheet
       }
       const build = blenderTools(dependencies, scripts, OPTIONS).find(tool => tool.name === 'build_models')!
       const sheet = join(folder, 'sheets', 'props.png')
-      const models = ['brazier', 'misspelled'].map(name => ({ script: join(folder, `${name}.py`), glb: join(folder, 'models', `${name}.glb`) }))
+      // The models go into a game, outside of which their scripts lie, so a built model's sources get a copy in the game.
+      const game = join(folder, 'game')
+      await mkdir(game)
+      await writeFile(join(game, 'project.godot'), '')
+      const models = ['brazier', 'misspelled'].map(name => ({ script: join(folder, `${name}.py`), glb: join(game, 'models', `${name}.glb`) }))
       const result = await build.run({ models, sheet }, new AbortController().signal)
       expect(result.isError, result.text).toBeUndefined()
       expect(result.text).toMatch(/^Built 1 of 2 models in \d+ s, 2 at a time \(Blender \d+\.\d+\.\d+\)\. /u)
       expect(result.text).toContain('Coals<Brazier 0 0.55 0')
       expect(result.text).toContain('\nmisspelled  FAILED at misspelled.py line 4: ValueError: material: unknown kind \'leathr\'')
       expect(result.images?.map(image => image.mimeType)).toEqual(['image/jpeg', 'image/jpeg'])
-      for (const file of ['models/brazier.glb', 'brazier.blend', 'brazier.json', 'sheets/props.png']) expect(existsSync(join(folder, file)), file).toBe(true)
-      expect(existsSync(join(folder, 'models', 'misspelled.glb'))).toBe(false)
+      for (const file of ['game/models/brazier.glb', 'brazier.blend', 'brazier.json', 'sheets/props.png']) expect(existsSync(join(folder, file)), file).toBe(true)
+      expect(existsSync(join(game, 'models', 'misspelled.glb'))).toBe(false)
+      const kept = join(game, 'assets', 'blend', basename(folder))
+      expect(result.text).toContain(`The game keeps copies of the scripts outside it, with their modules and .blend files, in ${kept}: `)
+      for (const file of ['brazier.py', 'brazier.blend', 'brazier.json']) expect(existsSync(join(kept, file)), file).toBe(true)
+      expect(existsSync(join(kept, 'misspelled.py'))).toBe(false)
+      await expect(readFile(join(game, 'assets', 'blend', '.gdignore'), 'utf8')).resolves.toBe('')
     }, 240_000)
 
     it('ends the mortar of a blocks() wall behind the stones at an opening, so the opening shows stone', async () => {

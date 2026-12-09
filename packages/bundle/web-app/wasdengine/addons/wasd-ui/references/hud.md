@@ -85,17 +85,17 @@ WasdUi.follow(life, enemy, Vector3(0, 2.2, 0))   # in 2D a Vector2, such as Vect
 
 | Call | Options |
 |---|---|
-| `WasdUi.toast(text, options)` | `seconds` (2.5), `icon`, `tone` (the icon's color, as a stat chip's), `color` (the text's); four show at the most |
-| `WasdUi.feed(text, options)` | `seconds` (5), `icon`, `tone`, and on the first call `where` (`"left"`); six lines at the most |
+| `WasdUi.toast(text, options)` | `seconds` (2.5), `icon` (a name or a Texture2D), `tone` (its color, as a stat chip's), `color` (the text's); four show at the most |
+| `WasdUi.feed(text, options)` | `seconds` (5), `icon`, `tone`, and on the first call `where` (`"bottom_left"`); six lines at the most |
 | `WasdUi.banner(title, subtitle, options)` | `seconds` (2), `color`, `icon` |
-| `WasdUi.pop(text, at, color, options)` | `at` is a node, a Vector3, or a Vector2 of the world, read at the call, so the node may be freed right after it; `size` (1, more for a critical hit), `seconds` (0.8) |
+| `WasdUi.pop(text, at, color, options)` | `at` is a node, a Vector3, or a Vector2 of the world, read at the call, so the node may be freed after it; `size` (1, more for a critical hit), `seconds` (0.8) |
 | `WasdUi.follow(control, node, offset)` | the control is one made in code, with no parent; `offset` is a Vector3 in 3D and a Vector2 in 2D; the control is freed with the node and hides while the node is behind the camera |
 | `WasdUi.prompt(key, text)` | `key` is a letter or a Texture2D; `WasdUi.prompt()` takes it away |
 | `WasdUi.hints(pairs, where)` | each pair a key and a word; calling it again replaces them, and `[]` takes them away. More than fit a third of the screen's width stand on lines under one another |
 | `WasdUi.hurt(strength, color)` | `strength` from 0 to 1; green for poison, white for a flash of light |
 | `WasdUi.fade(color, seconds)`, `WasdUi.clear(seconds)` | each returns a Tween to await; the cover hides the HUD too and stays through a change of scene, until `clear()` |
 
-Use a toast for what the player must not miss, the feed for what merely happened, and a banner for a moment of the whole game, such as a wave or a boss.
+Use a toast for what the player must not miss, the feed for what happened, and a banner for a moment of the whole game, such as a wave or a boss.
 
 ## Crosshair and radar
 

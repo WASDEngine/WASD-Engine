@@ -51,7 +51,7 @@ Every screen has one accent button, the choice most players want, first and focu
 
 ## 4. Menus of the game's own
 
-For an inventory, a shop, or a level list, fill `WasdUi.panel()` a line at a time, with `panel.item()` for each thing to choose, or build a scene from containers (`VBoxContainer`, `GridContainer`, a `ScrollContainer` for a list that grows) and show it with `WasdUi.open()`, which dims the game, gives a button the focus, and answers a gamepad. Set no positions. Put a header over each group, short words on buttons ("Play", "Buy", "Back"), and at most seven choices in a column.
+For an inventory, a shop, or a level list, fill `WasdUi.panel()` a line at a time, with `panel.item()` for each thing to choose, or build a scene from containers (`VBoxContainer`, `GridContainer`, a `ScrollContainer` with `vertical_scroll_mode = SCROLL_MODE_MAXIMIZE_FIRST` and a `custom_maximum_size.y` for a list that grows) and show it with `WasdUi.open()`, which dims the game and the HUD, gives a button the focus, answers a gamepad, keeps the menu inside the screen, and gives the buttons of a row or a grid one width. Set no positions. Put a header over each group, short words on buttons ("Play", "Buy", "Back"), one kind of button in a row, and at most seven choices in a column. A long name, such as a dish's or an item's, is body text that wraps on a line of its own, never a `"Number"` or a header, and sizes and effects go under it in a `"MutedLabel"`.
 
 ## 5. One size for every window
 
@@ -71,6 +71,8 @@ A new `project.godot` sets a base window and stretches it, so that the interface
 | Like a prototype | set the look and the accent; add step 2's screens; icons in place of words |
 | Crowded | fewer things in the HUD; messages in place of lasting text; one accent button a screen |
 | Unreadable over the game | the parts' own plates, or a `"HudLabel"`, in place of colored text |
-| Uneven | containers in place of positions; one width for the buttons of a column |
+| Uneven | containers in place of positions; one width and one kind for the buttons of a row, column, or grid |
+| Too tall, or with a gap | a list in a ScrollContainer that grows up to its `custom_maximum_size.y`; fewer things at a time |
+| Too large or at the edge | long words in body text that wraps; a PanelContainer, whose frame leaves room inside |
 | Different on each screen | no font, color, or StyleBox on single controls; one look, set once |
 | Cut off or overlapping | the HUD's places; a ScrollContainer; shorter words |

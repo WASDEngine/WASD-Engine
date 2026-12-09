@@ -297,7 +297,7 @@ describe('graphics_review in a Loader-booted composition with the account route'
     const booted = await boot()
     await writeCheckerboard(join(booted.work, 'knight.png'), 32, 16)
     const [, followUp] = await reviewTurn(booted, 'review', {
-      image: 'knight.png', work: 'knight sprite', subject: 'the knight\'s idle sprite', goal: '16-bit pixel art',
+      image: 'knight.png', kind: 'batch', work: 'knight sprite', subject: 'the knight\'s idle sprite', goal: '16-bit pixel art',
     })
 
     const { api } = booted
@@ -321,26 +321,27 @@ describe('graphics_review in a Loader-booted composition with the account route'
     expect(image).toEqual({ type: 'image', source: { type: 'file', file_id: 'file-1' } })
     expect(words).toEqual({
       type: 'text',
-      text: 'Image: knight.png, 32x16 px, shown at 800x400 px.\nWork under review: knight sprite\nWhat it shows: the knight\'s idle sprite\n'
+      text: 'Image: knight.png, 32x16 px, shown at 800x400 px.\nWork under review: knight sprite\nReview of this work: 1 of 3\n'
+        + 'What it shows: the knight\'s idle sprite\n'
         + 'The look the game is going for: 16-bit pixel art',
     })
 
-    expect(toolResult(followUp)).toBe(`Graphics review of ${join(booted.work, 'knight.png')}:\n\n${REVIEW}\n\nReview 1 of 2 of "knight sprite". `
-      + 'Make its Fix first changes in one pass, then move on; review this work a second time, its last, only when a new image leaves you '
-      + 'unsure that a change worked: pass that image, the same work, and previous.')
+    expect(toolResult(followUp)).toBe(`Graphics review of ${join(booted.work, 'knight.png')}:\n\n${REVIEW}\n\nReview 1 of 3 of "knight sprite". `
+      + 'Make its Fix first changes in one pass, then review this work again with a new image of all of it, the same work, and previous with '
+      + 'what you changed and which notes you left and why.')
   })
 
   it('asks for a sign-in while signed out, and says a reviewer held back for a newer WASD Engine is not available, before any Messages request', async () => {
     const booted = await boot()
     await writeCheckerboard(join(booted.work, 'knight.png'), 32, 16)
     booted.account.signedIn = false
-    const [, signedOut] = await reviewTurn(booted, 'signed-out', { image: 'knight.png', work: 'knight sprite', subject: 'the knight\'s idle sprite' })
+    const [, signedOut] = await reviewTurn(booted, 'signed-out', { image: 'knight.png', kind: 'batch', work: 'knight sprite', subject: 'the knight\'s idle sprite' })
     expect(toolResult(signedOut)).toBe('Error: The graphics reviewer needs WASD Engine to be signed in. Ask the user to sign in to WASD Engine, '
       + 'then try again.')
 
     booted.account.signedIn = true
     booted.api.listing = { data: [PRO, vision('99.0.0')] }
-    const [, heldBack] = await reviewTurn(booted, 'held-back', { image: 'knight.png', work: 'knight sprite', subject: 'the knight\'s idle sprite' })
+    const [, heldBack] = await reviewTurn(booted, 'held-back', { image: 'knight.png', kind: 'batch', work: 'knight sprite', subject: 'the knight\'s idle sprite' })
     expect(toolResult(heldBack)).toBe('Error: The graphics reviewer is not available in this WASD Engine, and calling it again will not help. Go '
       + 'on without a review and tell the user; updating WASD Engine may bring it back.')
     expect(booted.api.paths).toEqual(['GET /models'])

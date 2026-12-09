@@ -1,13 +1,13 @@
 /**
  * One review: the image saved as an attachment and sent, with the reviewer's instructions and the agent's description,
- * which names the work under review and, in its second review, holds the reviewer's first, to the model route of the
- * WASD Engine account, which pays for it as for any model call, and the reply's text returned. The request asks for a
- * low reasoning effort and leaves room for the reasoning, which the output limit counts. Failures become messages for
- * the agent that name no model or provider and ask for another call only when one can help: a used-up account's message
- * passes on where the user pays, and the account's own refusal what the user must do; a missing sign-in asks for one; a
- * route without a usable reviewer, a reviewer that needs a newer WASD Engine, and a request that fails the same way on
- * every try say to go on without a review; a reply without a review asks for a closer view or one more call; and other
- * failures ask to try again once.
+ * which names the work under review and which of its reviews this is and, in a later review, holds the reviewer's one
+ * before, to the model route of the WASD Engine account, which pays for it as for any model call, and the reply's text
+ * returned. The request asks for a low reasoning effort and leaves room for the reasoning, which the output limit
+ * counts. Failures become messages for the agent that name no model or provider and ask for another call only when one
+ * can help: a used-up account's message passes on where the user pays, and the account's own refusal what the user must
+ * do; a missing sign-in asks for one; a route without a usable reviewer, a reviewer that needs a newer WASD Engine, and
+ * a request that fails the same way on every try say to go on without a review; a reply without a review asks for a
+ * closer view or one more call; and other failures ask to try again once.
  * @module @deepseek-ai/dsh-graphics-review/src/review
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -40,6 +40,14 @@ export interface ReviewSettings {
   readonly reasoningEffort: string
 }
 
+/** Which review of its work a review is. */
+export interface ReviewCount {
+  /** Which review of the work it is, from 1. */
+  readonly number: number
+  /** How many reviews the work gets. */
+  readonly of: number
+}
+
 /** What one review sends. */
 export interface ReviewRequest {
   readonly image: ReviewImage
@@ -51,9 +59,11 @@ export interface ReviewRequest {
   readonly goal?: string
   /** What to look at most. */
   readonly focus?: string
-  /** For the second review of a work: what the agent changed since the first, and which of its notes it left and why. */
+  /** Which review of the work this is. */
+  readonly count: ReviewCount
+  /** For a later review of a work: what the agent changed since the one before, and which of its notes it left and why. */
   readonly previous?: string
-  /** For the second review of a work: the text of its first review, which the reviewer reads again. */
+  /** For a later review of a work: the text of the review before, which the reviewer reads again. */
   readonly earlier?: string
   /** The catalog add-ons that agents may use; the reviewer suggests those that the agent's tools install and run. */
   readonly addons: readonly ReviewAddon[]
@@ -174,7 +184,7 @@ function thrownMessage(error: unknown): string {
 }
 
 /**
- * What the reviewer reads of the agent's changes: in a second review, its own first review and what the agent says it
+ * What the reviewer reads of the agent's changes: in a later review, its own review before and what the agent says it
  * changed since then, and in a first review only what the agent says, if anything.
  * @param request - the review.
  * @returns the lines.
@@ -183,7 +193,7 @@ function changeLines(request: Pick<ReviewRequest, 'previous' | 'earlier'>): stri
   const { previous, earlier } = request
   if (earlier === undefined) return previous === undefined ? [] : [`What the agent says it changed since an earlier review: ${previous}`]
   return [
-    'Your notes from the first review of this work:',
+    'Your notes from the previous review of this work:',
     earlier,
     previous === undefined ? 'The agent did not say what it changed.' : `What the agent says it changed since then: ${previous}`,
   ]
@@ -194,11 +204,14 @@ function changeLines(request: Pick<ReviewRequest, 'previous' | 'earlier'>): stri
  * @param request - the review.
  * @returns the description.
  */
-export function describeRequest(request: Pick<ReviewRequest, 'image' | 'work' | 'subject' | 'goal' | 'focus' | 'previous' | 'earlier'>): string {
-  const { image } = request
+export function describeRequest(
+  request: Pick<ReviewRequest, 'image' | 'work' | 'count' | 'subject' | 'goal' | 'focus' | 'previous' | 'earlier'>,
+): string {
+  const { image, count } = request
   return [
     `Image: ${image.name}, ${String(image.width)}x${String(image.height)} px${image.sentWidth === image.width ? '' : `, shown at ${String(image.sentWidth)}x${String(image.sentHeight)} px`}.`,
     `Work under review: ${request.work}`,
+    `Review of this work: ${String(count.number)} of ${String(count.of)}${count.number >= count.of ? ', its last' : ''}`,
     `What it shows: ${request.subject}`,
     `The look the game is going for: ${request.goal ?? 'not given; judge it against the style the image itself sets.'}`,
     ...request.focus === undefined ? [] : [`Look most at: ${request.focus}`],

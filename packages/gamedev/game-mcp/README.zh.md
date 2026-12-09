@@ -95,7 +95,7 @@ tool_timeout_sec = 1800
 <a id="server-instructions"></a>
 ### 服务器指令
 
-服务器发给每个 agent 的指令就是一段概述，由 [`src/catalog.ts`](src/catalog.ts) 写成五段。第一段说明这些工具以用户的权限在这台计算机上运行，其作用是让用户游戏的质量超出单靠代码所能达到的水平，因此 agent 默认使用它们，只有当某个适合当前工作的工具做不到游戏所需的事情或会让游戏变差时才跳过它，绝不为了节省时间而跳过，并告诉用户原因。第二段说明 agent 发出的每条消息都会重新读取它读过的全部内容，因此它只读取需要的内容，把同一步骤的工具调用一起发出，并且在自己使用某个插件的工具之前阅读该插件的指南，而不为辅助 agent 承担的工作阅读指南；还说明 `call_game_tool` 用于调用其工具列表中没有的工具。第三段给出制作新游戏的三个步骤及各自所需的时间：规划，包括由 `create_game_project` 创建的项目、`project.godot`、适合的扩展（只能安装到已有它的文件夹中），以及一份列出每个模型（连同其部件和空物体）、图像、声音和代码文件的计划文件；制作，由在同一条消息中全部启动的辅助 agent 完成，每个辅助 agent 负责约 15 分钟工作量的一批任务，在 agent 的工具能设置时于后台以 `high` 推理强度运行，同时由 agent 编写代码，而当 agent 的工具让它一直等到辅助 agent 返回时，代码改由一个辅助 agent 编写；以及在整个游戏运行起来之后的一次收尾。该段的最后一行写给从另一个 agent 那里接到一批任务的 agent：它只完成这一批，每个素材只做一次，不启动辅助 agent，并以最多 10 行作答。第四段列出每个插件能带来什么，每个 provider 一行，包含它的 id（即其工具名称的开头）和 `description`。第五段只有一行：`These are the whole instructions.`。
+服务器发给每个 agent 的指令就是一段概述，由 [`src/catalog.ts`](src/catalog.ts) 写成五段。第一段说明这些工具以用户的权限在这台计算机上运行，其作用是让用户游戏的质量超出单靠代码所能达到的水平，因此 agent 默认使用它们，只有当某个适合当前工作的工具做不到游戏所需的事情或会让游戏变差时才跳过它，绝不为了节省时间而跳过，并告诉用户原因。第二段说明 agent 发出的每条消息都会重新读取它读过的全部内容，因此它只读取需要的内容，把同一步骤的工具调用一起发出，并且在自己使用某个插件的工具之前阅读该插件的指南，而不为辅助 agent 的工作阅读指南；还说明 `call_game_tool` 用于调用其工具列表中没有的工具，以及每个辅助 agent（包括之后启动的）都以 `high` 推理强度启动。第三段给出制作新游戏的三个步骤及各自所需的时间：规划，包括由 `create_game_project` 创建的项目、`project.godot`、适合的扩展（只能安装到已有它的文件夹中），以及一份列出每个模型（连同其部件和空物体）、图像、声音和代码文件的计划文件；制作，由在同一条消息中全部启动的辅助 agent 完成，在 agent 的工具能做到时于后台运行，每个辅助 agent 负责约 15 分钟工作量的一批任务，代码也包括在内，因此无论 agent 的工具是否让它等待辅助 agent，代码都在制作素材的同时写成；以及在整个游戏运行起来之后的一次收尾，其中看起来不对的模型由一个辅助 agent 从其脚本重新制作。该段的最后一行写给从另一个 agent 那里接到一批任务的 agent：它只完成这一批，每个素材只做一次，不启动辅助 agent，并以最多 10 行作答。第四段列出每个插件能带来什么，每个 provider 一行，包含它的 id（即其工具名称的开头）和 `description`。第五段只有一行：`These are the whole instructions.`。
 
 指令中不含任何 provider 的指南。agent 的 harness 可能截断过长的指令：Claude Code 只把前 4,096 个字符交给它的模型，OpenAI 也要求服务器让前 512 个字符对 Codex 自成一体。agent 看到指令在句子中间结束时，会认为指令被截断，转而读取它能找到的其余一切内容，包括每个插件的指南，而它此后发出的每条消息都会重新读取这些内容。因此第一段控制在 512 个字符以内，整段概述必须容纳在 4,096 个字符之内，概述的最后一行则让 agent 知道它拿到的指令是完整的。agent 通过带 `plugin` 且不带查询的 `search_game_tools` 阅读某个插件的指南，即该 provider 的 `instructions`：结果中的指南前面有一行，请 agent 在指南提到本插件自己的某个工具（结果在指南之后列出这些工具）而省略前缀时加上该插件的前缀。不带查询也不带插件时，`search_game_tools` 返回概述，供客户端不向其显示服务器指令的 agent 阅读，然后每个插件一行，给出其就绪状态和工具名称，最后一行说明如何阅读指南和查看工具的参数。概述不写明任何应用的会话数量上限：读到上限的 agent 会分批轮流启动辅助 agent，而不是一次全部启动。
 
@@ -225,7 +225,7 @@ MCP 没有能更改 agent 连接时所收到指令的消息：指令只在对 `i
 
 #### Token 影响
 
-Web 与 Desktop profile 的全部十六个 provider，即 Godot、Blender、GIMP、SuperCollider、Poly Haven、ambientCG、ElevenLabs、Nano Banana、素材工具、音频工具、美术参考、画面审查、开发日志、反馈工具、游戏扩展与 WASD Engine 插件都提供工具时，指令为 4,088 个字符，约 1,000 个 token，可以完整容纳在 Claude Code 交给其模型的 4,096 个字符之内；102 个工具声明约 163,800 个字符的 JSON，其中约 13,200 个是 43 个 Blender、GIMP 与 SuperCollider 工具的 `session` 与 `project` 参数。十六份指南共约 57,400 个字符，其中最大的 Blender 指南约 26,000 个字符，它们都不在指令之中：agent 用 `search_game_tools` 和 `plugin` 阅读某份指南时，指南才进入它的对话，该结果还包含该插件每个工具的第一句说明，从反馈工具的约 800 个字符到 Blender 的约 29,800 个字符不等。不带查询也不带插件的 `search_game_tools` 返回约 6,500 个字符，即概述和 99 个 provider 工具的名称。
+Web 与 Desktop profile 的全部十六个 provider，即 Godot、Blender、GIMP、SuperCollider、Poly Haven、ambientCG、ElevenLabs、Nano Banana、素材工具、音频工具、美术参考、画面审查、开发日志、反馈工具、游戏扩展与 WASD Engine 插件都提供工具时，指令为 4,090 个字符，约 1,000 个 token，可以完整容纳在 Claude Code 交给其模型的 4,096 个字符之内；102 个工具声明约 163,800 个字符的 JSON，其中约 13,200 个是 43 个 Blender、GIMP 与 SuperCollider 工具的 `session` 与 `project` 参数。十六份指南共约 57,400 个字符，其中最大的 Blender 指南约 26,000 个字符，它们都不在指令之中：agent 用 `search_game_tools` 和 `plugin` 阅读某份指南时，指南才进入它的对话，该结果还包含该插件每个工具的第一句说明，从反馈工具的约 800 个字符到 Blender 的约 29,800 个字符不等。不带查询也不带插件的 `search_game_tools` 返回约 6,500 个字符，即概述和 99 个 provider 工具的名称。
 
 #### KV Cache 影响
 
@@ -259,7 +259,7 @@ provider 工具的结果是其渲染出的文本，Godot 截图、Poly Haven 预
 - **只有新项目带有指引**——新游戏指引经由 `create_game_project` 的结果送达 agent，因此在 agent 或用户以其他方式创建的文件夹中制作游戏的 agent 收不到指引；agent 会把指引当作来自工具的文本，其分量低于其用户自己的指令。
 - **按位置判断临时**——服务器按文件夹所在的位置判断一次性工作：agent 存放在其他位置的文件夹仍会成为游戏项目，而用户保留在临时文件夹中的游戏只有在用户添加它之后才会成为游戏项目。不属于任何游戏项目的 Session 在打开其他 Session 后就会离开 Session 列表，其标题栏也不显示「扩展」「导出 / 分享」与「多人联机」按钮，因为这些按钮作用于游戏项目。
 - **没有对话记录**——已连接 agent 的工具调用显示在它自己的 harness 中，而不在 Session 里；Session 在「游戏」标签页中显示它的游戏。
-- **指令被 harness 截断**——Claude Code 只把指令的前 4,096 个字符交给它的模型，因此指令只有概述，指南只能通过 `search_game_tools` 到达 agent，而概述必须容纳在其中：在随附的十六个 provider 下，概述为 4,088 个字符（包括 `wasd` 那一行中的 Explore 地址和 `godot` 那一行中的 Godot 版本），不缩短其他描述，新 provider 的那一行只剩 8 个字符可用；某次注册使概述变长超限时，服务器会发出警告。概述超长时，先被截掉的是告诉 agent 指令完整的最后一行，然后是插件列表的末尾。
+- **指令被 harness 截断**——Claude Code 只把指令的前 4,096 个字符交给它的模型，因此指令只有概述，指南只能通过 `search_game_tools` 到达 agent，而概述必须容纳在其中：在随附的十六个 provider 下，概述为 4,090 个字符（包括 `wasd` 那一行中的 Explore 地址和 `godot` 那一行中的 Godot 版本），不缩短其他描述，新 provider 的那一行只剩 6 个字符可用；某次注册使概述变长超限时，服务器会发出警告。概述超长时，先被截掉的是告诉 agent 指令完整的最后一行，然后是插件列表的末尾。
 - **启动时的等待**——在 WASD Engine 启动期间连接的 agent 会等待插件加载，最多等待 `readyTimeoutMs`；更晚才加载完的插件不在该 agent 的概述中（MCP 只发送一次概述），它会通过其工具的 `tools/list_changed` 和 `search_game_tools` 到达该 agent。
 - **无状态服务**——同一 agent 的两个实例在每个项目中共用它的 Session、项目默认值与游戏，除非它们的 Godot 调用给出不同的 `session` 名称；它们对 Blender、GIMP 与 SuperCollider 工具的调用若未给出 `session`，则各共用一个 worker。
 - **2025 客户端的取消**——使用 2025 修订版的客户端以 `notifications/cancelled` 请求取消调用，该请求到达的是另一个独立的服务器，无法到达正在运行的调用，因此调用只会在其请求关闭或其工具的时限到达时结束。
