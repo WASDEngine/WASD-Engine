@@ -225,7 +225,7 @@ MCP 没有能更改 agent 连接时所收到指令的消息：指令只在对 `i
 
 #### Token 影响
 
-Web 与 Desktop profile 的全部十六个 provider，即 Godot、Blender、GIMP、SuperCollider、Poly Haven、ambientCG、ElevenLabs、Nano Banana、素材工具、音频工具、美术参考、画面审查、开发日志、反馈工具、游戏扩展与 WASD Engine 插件都提供工具时，指令为 4,069 个字符，约 1,000 个 token，可以完整容纳在 Claude Code 交给其模型的 4,096 个字符之内；102 个工具声明约 167,000 个字符的 JSON，其中约 13,200 个是 43 个 Blender、GIMP 与 SuperCollider 工具的 `session` 与 `project` 参数。十六份指南共约 58,000 个字符，其中最大的 Blender 指南约 26,300 个字符，它们都不在指令之中：agent 用 `search_game_tools` 和 `plugin` 阅读某份指南时，指南才进入它的对话，该结果还包含该插件每个工具的第一句说明，从反馈工具的约 800 个字符到 Blender 的约 30,000 个字符不等。不带查询也不带插件的 `search_game_tools` 返回约 6,400 个字符，即概述和 99 个 provider 工具的名称。
+Web 与 Desktop profile 的全部十六个 provider，即 Godot、Blender、GIMP、SuperCollider、Poly Haven、ambientCG、ElevenLabs、Nano Banana、素材工具、音频工具、美术参考、画面审查、开发日志、反馈工具、游戏扩展与 WASD Engine 插件都提供工具时，指令为 4,069 个字符，约 1,000 个 token，可以完整容纳在 Claude Code 交给其模型的 4,096 个字符之内；102 个工具声明约 167,000 个字符的 JSON，其中约 13,200 个是 43 个 Blender、GIMP 与 SuperCollider 工具的 `session` 与 `project` 参数。十六份指南共约 58,300 个字符，其中最大的 Blender 指南约 26,300 个字符，它们都不在指令之中：agent 用 `search_game_tools` 和 `plugin` 阅读某份指南时，指南才进入它的对话，该结果还包含该插件每个工具的第一句说明，从反馈工具的约 800 个字符到 Blender 的约 30,000 个字符不等。不带查询也不带插件的 `search_game_tools` 返回约 6,400 个字符，即概述和 99 个 provider 工具的名称。
 
 #### KV Cache 影响
 
