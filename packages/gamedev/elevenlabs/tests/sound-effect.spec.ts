@@ -595,7 +595,7 @@ describe('what a set does when sounds are not made', () => {
       HEADER,
       burstRow(1, 'a.wav'),
       'Not made (may have been charged):',
-      `2 b.wav: The connection to WASD Engine at ${current.api.origin} failed before it answered: fetch failed. The audio may have been made and charged.`,
+      `2 b.wav: The connection to WASD Engine at ${current.api.origin} failed before it answered: fetch failed: other side closed (UND_ERR_SOCKET). The audio may have been made and charged.`,
     ].join('\n'))
     expect(valueOf(result).sounds.map(row => row.status)).toEqual(['made', 'unanswered'])
     expect(current.api.requests.filter(request => request.body.prompt === 'b')).toHaveLength(1)

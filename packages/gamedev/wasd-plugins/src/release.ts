@@ -37,7 +37,6 @@
  * @module @deepseek-ai/dsh-wasd-plugins/src/release
  */
 import { randomUUID } from 'node:crypto'
-import { openAsBlob } from 'node:fs'
 import { readFile, rm, stat } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import type { GodotDesktopExport, GodotDesktopPlatform, GodotServerExport, GodotWebCheck, GodotWebExport } from '@deepseek-ai/dsh-godot'
@@ -245,7 +244,7 @@ class SiteApi {
     })
     const query = params.size === 0 ? '' : `?${params.toString()}`
     const file = body.kind === 'web' ? body.archive : join(body.build.outputDir, body.build.entry)
-    const response = await this.site.call('POST', `/api/v1/games/${encodeURIComponent(id)}/releases${query}`, { data: await openAsBlob(file), type: 'application/zip' })
+    const response = await this.site.call('POST', `/api/v1/games/${encodeURIComponent(id)}/releases${query}`, { file, type: 'application/zip' })
     if (response.status === 404) {
       await response.body?.cancel()
       return undefined
@@ -257,17 +256,17 @@ class SiteApi {
 
   async cover(id: string, image: string): Promise<GameJson> {
     const type = IMAGE_TYPES[extname(image).toLowerCase()] as string
-    const response = await this.site.call('PUT', `/api/v1/games/${encodeURIComponent(id)}/cover`, { data: await openAsBlob(image), type })
+    const response = await this.site.call('PUT', `/api/v1/games/${encodeURIComponent(id)}/cover`, { file: image, type })
     return (await this.site.json(response, z.object({ game: GameJson }), 'store the preview image')).game
   }
 
   async gif(id: string, gif: string): Promise<GameJson> {
-    const response = await this.site.call('PUT', `/api/v1/games/${encodeURIComponent(id)}/gif`, { data: await openAsBlob(gif), type: 'image/gif' })
+    const response = await this.site.call('PUT', `/api/v1/games/${encodeURIComponent(id)}/gif`, { file: gif, type: 'image/gif' })
     return (await this.site.json(response, z.object({ game: GameJson }), 'store the preview GIF')).game
   }
 
   async webp(id: string, webp: string): Promise<GameJson> {
-    const response = await this.site.call('PUT', `/api/v1/games/${encodeURIComponent(id)}/webp`, { data: await openAsBlob(webp), type: 'image/webp' })
+    const response = await this.site.call('PUT', `/api/v1/games/${encodeURIComponent(id)}/webp`, { file: webp, type: 'image/webp' })
     return (await this.site.json(response, z.object({ game: GameJson }), 'store the preview animation')).game
   }
 
@@ -278,7 +277,7 @@ class SiteApi {
 
   async download(id: string, version: number, platform: GodotDesktopPlatform, file: string): Promise<z.infer<typeof DownloadJson>> {
     const path = `/api/v1/games/${encodeURIComponent(id)}/releases/${version}/downloads/${platform}`
-    const response = await this.site.call('PUT', path, { data: await openAsBlob(file), type: 'application/zip' })
+    const response = await this.site.call('PUT', path, { file, type: 'application/zip' })
     return await this.site.json(response, DownloadJson, `store the ${PLATFORM_NAMES[platform]} download`)
   }
 }

@@ -129,7 +129,9 @@ export function multiplayerSite(options: SiteOptions = {}) {
     let body: unknown
     let files: string[] | undefined
     if (typeof init?.body === 'string') body = JSON.parse(init.body)
-    else if (init?.body instanceof Blob) files = Object.keys(unzipSync(new Uint8Array(await init.body.arrayBuffer()))).sort()
+    else if (init?.body instanceof ReadableStream) {
+      files = Object.keys(unzipSync(new Uint8Array(await new Response(init.body).arrayBuffer()))).sort()
+    }
     calls.push({ method, path: `${url.pathname}${url.search}`, authorized, ...body === undefined ? {} : { body }, ...files === undefined ? {} : { files } })
     if (init?.redirect !== 'error') throw new Error('the multiplayer API must not follow redirects')
     if (url.pathname === '/api/v1/servers/plans') {

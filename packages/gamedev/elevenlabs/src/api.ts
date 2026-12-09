@@ -9,7 +9,7 @@
  */
 import type { Dispatcher } from 'undici'
 import { z } from 'zod'
-import { gatewayStatusFailure, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure } from '@deepseek-ai/dsh-game-mcp/kit'
+import { fetchFailureText, gatewayStatusFailure, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure } from '@deepseek-ai/dsh-game-mcp/kit'
 import type {
   ElevenLabsAudio, ElevenLabsAudioKind, ElevenLabsClone, ElevenLabsCloneChange, ElevenLabsVoicePage, ElevenLabsVoiceSource,
 } from './types.ts'
@@ -261,7 +261,7 @@ export class AudioApi {
       })
     } catch (error) {
       signal.throwIfAborted()
-      const why = error instanceof Error ? error.message : String(error)
+      const why = fetchFailureText(error)
       if (requestNeverSent(error)) throw new AudioRequestError(`Cannot reach WASD Engine at ${this.options.apiOrigin}: ${why}`, undefined, { kind: 'unsent' })
       // Of the requests that may have reached the API, only a generation is charged.
       const charged = doing === 'make this audio' ? ` ${MAYBE_CHARGED}` : ''

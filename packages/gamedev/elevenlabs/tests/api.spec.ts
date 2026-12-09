@@ -133,7 +133,7 @@ function fetchFailed(code: string): TypeError {
 describe('AudioApi when the connection fails', () => {
   it.each(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'])('tries a request again that %s kept from being sent', async (code) => {
     const error = await thrownBy(failingWith(fetchFailed(code)).generate('sound-effects', {}, new AbortController().signal))
-    expect(error).toMatchObject({ kind: 'unsent', status: undefined, message: 'Cannot reach WASD Engine at https://api.example: fetch failed' })
+    expect(error).toMatchObject({ kind: 'unsent', status: undefined, message: `Cannot reach WASD Engine at https://api.example: fetch failed: ${code}` })
     expect(classifyFailure(error)).toEqual({ kind: 'retry', afterMs: 2000, times: 1 })
   })
 
@@ -141,7 +141,7 @@ describe('AudioApi when the connection fails', () => {
     const error = await thrownBy(failingWith(fetchFailed(code)).generate('sound-effects', {}, new AbortController().signal))
     expect(error).toMatchObject({
       kind: 'unanswered', status: undefined,
-      message: 'The connection to WASD Engine at https://api.example failed before it answered: fetch failed. The audio may have been made and charged.',
+      message: `The connection to WASD Engine at https://api.example failed before it answered: fetch failed: ${code}. The audio may have been made and charged.`,
     })
     expect(classifyFailure(error)).toEqual({ kind: 'fail' })
   })
@@ -150,7 +150,7 @@ describe('AudioApi when the connection fails', () => {
     const generation = await thrownBy(failingWith(new TypeError('fetch failed')).generate('music', {}, new AbortController().signal))
     expect(generation).toMatchObject({ kind: 'unanswered', message: expect.stringMatching(/The audio may have been made and charged\.$/u) as string })
     const search = await thrownBy(failingWith(fetchFailed('ECONNRESET')).voices({ query: 'knight' }, new AbortController().signal))
-    expect(search).toMatchObject({ kind: 'unanswered', message: 'The connection to WASD Engine at https://api.example failed before it answered: fetch failed.' })
+    expect(search).toMatchObject({ kind: 'unanswered', message: 'The connection to WASD Engine at https://api.example failed before it answered: fetch failed: ECONNRESET.' })
   })
 })
 

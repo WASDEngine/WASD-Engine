@@ -122,6 +122,27 @@ export function requestNeverSent(error: unknown): boolean {
   return typeof cause === 'object' && cause !== null && 'code' in cause && typeof cause.code === 'string' && UNSENT_CODES.has(cause.code)
 }
 
+/**
+ * What a failed `fetch` says, with the reasons it wraps: Node's `fetch` throws a `TypeError` that says only "fetch
+ * failed" and keeps the reason, such as a reset connection, a host name that does not resolve, or a file that could not
+ * be read, in its `cause`. Each reason adds its code when its message lacks it.
+ * @param error - what `fetch` threw, or what reading its answer threw.
+ * @returns such as `fetch failed: read ECONNRESET` or `fetch failed: other side closed (UND_ERR_SOCKET)`.
+ */
+export function fetchFailureText(error: unknown): string {
+  const parts: string[] = []
+  let current: unknown = error
+  // Four levels hold undici's chains; a cause that loops ends there too.
+  for (let depth = 0; depth < 4 && current !== undefined && current !== null; depth++) {
+    const message = current instanceof Error ? current.message : typeof current === 'string' ? current : ''
+    const code = typeof current === 'object' && 'code' in current && typeof current.code === 'string' ? current.code : undefined
+    const part = code === undefined || message.includes(code) ? message : message === '' ? code : `${message} (${code})`
+    if (part !== '' && !parts.includes(part)) parts.push(part)
+    current = current instanceof Error ? current.cause : undefined
+  }
+  return parts.join(': ')
+}
+
 /** How {@link runSet} runs a set. */
 export interface RunSetOptions<I> {
   /** The plugin's limiter, from {@link createLimiter}. */
