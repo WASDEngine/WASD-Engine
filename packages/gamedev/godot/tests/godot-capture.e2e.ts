@@ -312,7 +312,12 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
       expect(recorded.isError, text(recorded)).toBe(false)
       const path = join(c.project, 'recordings')
       expect(text(recorded)).toMatch(new RegExp(`^Recorded [\\d.]+ s at 20 fps, at real time: \\d+ frames of 640x360 px in H\\.264, saved to ${path.replaceAll('/', '\\/')}\\/CaptureTest_[\\d_-]+\\.mp4`, 'u'))
-      expect(read.length).toBeGreaterThanOrEqual(20)
+      // At real time a frame is taken at the first game frame past each 50 ms boundary, so a runner that draws the game
+      // slower than 20 fps records fewer frames; they still never outpace 20 a second, and they reach the recording's
+      // second half.
+      expect(read.length).toBeGreaterThan(1)
+      expect(read.length).toBeLessThanOrEqual(1.5 * 20 + 1)
+      expect((read.at(-1) as { readonly timeMs: number }).timeMs).toBeGreaterThan(750)
       expect(read.every((frame, index) => frame.index === index && frame.width === 640 && frame.height === 360)).toBe(true)
       expect(read.every((frame, index) => index === 0 || frame.timeMs > (read[index - 1] as { readonly timeMs: number }).timeMs)).toBe(true)
       expect(existsSync(join(path, '.gdignore'))).toBe(true)
