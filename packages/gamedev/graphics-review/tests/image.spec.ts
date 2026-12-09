@@ -3,7 +3,7 @@
  * limits, and the files it refuses before reading them, such as a device or a pipe that never ends.
  */
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
@@ -80,6 +80,38 @@ describe('readReviewImage', () => {
       const refused = readReviewImage(path, LIMITS, signal)
       await expect(refused).rejects.toBeInstanceOf(UnreadableImage)
       await expect(refused).rejects.toThrow(`${path} is a device, pipe, or socket, not an image file; pass the path of a PNG, JPEG, or WebP image.`)
+    }
+  })
+
+  // POSIX permissions keep the file from the user, though not from root.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('refuses a path through a file, a file or folder without permission, and a link that loops, before it reads them', async () => {
+    folder = await mkdtemp(join(tmpdir(), 'dsh-graphics-review-image-'))
+    const shot = join(folder, 'shot.png')
+    await writeFile(shot, await sharp({ create: { width: 64, height: 64, channels: 3, background: '#336699' } }).png().toBuffer())
+    const locked = join(folder, 'locked')
+    await mkdir(locked)
+    await writeFile(join(locked, 'shot.png'), await readFile(shot))
+    await symlink('loop.png', join(folder, 'loop.png'))
+    const hidden = join(folder, 'hidden.png')
+    await writeFile(hidden, await readFile(shot))
+    await chmod(hidden, 0o000)
+    await chmod(locked, 0o000)
+    try {
+      const signal = new AbortController().signal
+      const refusals: readonly (readonly [string, string])[] = [
+        [join(shot, 'more.png'), 'does not exist; pass the path of the image to review.'],
+        // A folder without permission stops the look at the file, and a file without permission stops its reading.
+        [join(locked, 'shot.png'), 'cannot be read: permission denied; pass an image that WASD Engine may read, such as a copy in the game project.'],
+        [hidden, 'cannot be read: permission denied; pass an image that WASD Engine may read, such as a copy in the game project.'],
+        [join(folder, 'loop.png'), 'is a symbolic link that loops; pass the path of the image file itself.'],
+      ]
+      for (const [path, message] of refusals) {
+        const refused = readReviewImage(path, LIMITS, signal)
+        await expect(refused, path).rejects.toBeInstanceOf(UnreadableImage)
+        await expect(refused, path).rejects.toThrow(`${path} ${message}`)
+      }
+    } finally {
+      await chmod(locked, 0o700)
     }
   })
 

@@ -74,7 +74,7 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 | `toolCallTimeoutMs` | `900,000` | 单次工具调用的时限，包括首次使用时的 bpy 安装；一个 Blender 请求（包括 `execute_python` 的超时）最多可用到其中除最后 30 s 以外的全部时间，这 30 s 留给工作进程启动和结果 |
 | `startupTimeoutMs` | `30,000` | MCP 服务器连接并列出工具的时限，也是每个 Blender 工作进程报告就绪的时限 |
 | `requestTimeoutMs` | `600,000` | 单个 Blender 请求的默认时限，至少比 `toolCallTimeoutMs` 少 30 s；到期时工作进程停止，未保存的更改丢失 |
-| `graceMs` | `3,000` | 工作进程在收到 `shutdown` 请求后、再在收到 SIGTERM 后各有这么长时间退出，之后收到 SIGKILL |
+| `graceMs` | `3,000` | 工作进程在收到 `shutdown` 请求后、再在收到 SIGTERM 后各有这么长时间退出，之后收到 SIGKILL；被停止的脚本运行的进程退出后，其输出也有这么长时间结束，之后服务器关闭它的管道 |
 | `maxLogBytes` | `65,536` | 为错误消息保留的最近工作进程与 uv 输出的字节数 |
 | `maxWorkers` | `4` | 同时运行的 Blender 工作进程上限，每个调用的 Session 一个，取值 1 到 16 |
 | `workerIdleTimeoutMs` | `600,000` | Session 的 Blender 工作进程在没有调用多长时间后停止，其未保存的场景随之丢失 |
@@ -176,7 +176,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 `args` 给出单次运行的参数；`runs` 是由包含 `args` 与 `name` 的 1 到 64 个条目组成的列表，改为按每个条目各运行一次脚本。所有调用的运行共享服务器的运行位置，数量为 `maxScripts`、`scriptMemoryBytes` 与 `scriptCores` 经 `processLimit` 得出的上限，按到达顺序分配：按默认设置，8 GiB 内存、8 个逻辑处理器的电脑同时运行四个，只有 4 个逻辑处理器的电脑运行两个。只有电脑可用内存不少于 `minAvailableMemoryBytes` 时运行才会启动；否则它不启动，其结果说明原因。`timeout_seconds` 限制每次运行，默认为 `requestTimeoutMs`；一次调用的所有运行都在 `toolCallTimeoutMs` 减去 30 s 之内结束：届时尚未开始的运行不再开始（包括仍在等待其他调用的运行所占位置的运行，结果会立即将其报告为 `not-started`），仍在运行的运行被停止。被取消的调用会停止其运行。
 
-每次调用把结果保存在 `dataRoot` 下的 `script-runs/<time>-<6 位十六进制数字>/` 中：`summary.json` 是该调用的报告；每次运行各有一个文件夹 `<n>` 或 `<n>-<name>`，其中 `output.log` 合并保存该运行的标准输出与标准错误（最多 `scriptLogBytes`），`files/` 用于存放运行写出的文件，运行从环境变量 `WASD_OUTPUT_DIR` 得到它的路径。每次运行还有一个 `blender-user` 文件夹作为其 `BLENDER_USER_RESOURCES`，运行结束时删除。结果说明每次运行的结束方式（`finished`、`failed`、`timed-out` 或 `not-started`），以及它的退出码或信号、最后一行输出和最多 5 个文件；单次运行时列出最多 50 个文件，并引用其输出的最后 6,000 个字符。没有任何运行完成时，结果为错误结果。
+每次调用把结果保存在 `dataRoot` 下的 `script-runs/<time>-<6 位十六进制数字>/` 中：`summary.json` 是该调用的报告；每次运行各有一个文件夹 `<n>` 或 `<n>-<name>`，其中 `output.log` 合并保存该运行的标准输出与标准错误（最多 `scriptLogBytes`），`files/` 用于存放运行写出的文件，运行从环境变量 `WASD_OUTPUT_DIR` 得到它的路径。每次运行还有一个 `blender-user` 文件夹作为其 `BLENDER_USER_RESOURCES`，以及一个 `tmp` 文件夹作为其 `TMPDIR`、`TEMP` 与 `TMP`，存放 Blender 和 Python 的 `tempfile` 的临时文件；两者都在运行结束时删除，运行被停止时也是如此，当时无法删除的文件夹随调用的文件夹一并删除。结果说明每次运行的结束方式（`finished`、`failed`、`timed-out` 或 `not-started`），以及它的退出码或信号、最后一行输出和最多 5 个文件；单次运行时列出最多 50 个文件，并引用其输出的最后 6,000 个字符。没有任何运行完成时，结果为错误结果。
 
 <a id="model-builds"></a>
 ### 模型构建
@@ -207,7 +207,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 - `music` 音乐从视频的第 `start` 秒播放到第 `end` 秒（默认整段视频），从文件的第 `from` 秒开始；每段音乐 1.5 秒淡入、2.5 秒淡出，解说期间降低 `duck_db`（默认 -12），短于约 2 秒的停顿中保持降低。`sounds` 各自在 `at` 秒处播放一次。
 - 音频统一电平：渲染器用每 400 毫秒一块的平均功率测量每个文件的电平，按 ITU-R BS.1770 的门限方式剔除安静块（但不做频率加权），把解说设为 -18、无解说时的音乐设为 -21、音效设为 -20 dB FS，再加上 `narration_db` 或该项的 `volume_db`，且不会把文件的峰值提高到 -1 dB 以上。
 
-视频为 `width` × `height`、`fps` 帧每秒，默认 1920x1080、30 帧，H.264 高画质，配 192 kb/s 的 AAC 声音；先渲染到 `output` 旁边的隐藏文件，再改名到位，因此 `output` 不会是半段视频；其文件夹会被创建，已有文件会被替换。`draft` 只排布剪辑并渲染帧拼图，不渲染视频。工具在启动 Blender 之前检查参数、每个文件是否存在，以及 `output` 不是其中任何一个文件，无论其路径如何指称该文件，例如经由 `..` 或链接；渲染器随后测量每个文件，对排不下的剪辑给出说明如何修改的消息并且不渲染：剪辑位置超出文件末尾、解说长于其场景或与下一段重叠、交叉淡入长于它连接的镜头、只有一个镜头的场景短于淡入它和淡出它的两次交叉淡入、音乐短于其区间、音效在视频结束之后，或字幕所在的场景太短。
+视频为 `width` × `height`、`fps` 帧每秒，默认 1920x1080、30 帧，H.264 高画质，配 192 kb/s 的 AAC 声音；先渲染到 `output` 旁边的隐藏文件 `.<name>.rendering.mp4`，再改名到位，因此 `output` 不会是半段视频，渲染未完成时（例如在时间限制处被停止、被取消或因服务器关闭而结束），工具会删除该隐藏文件；其文件夹会被创建，已有文件会被替换。`draft` 只排布剪辑并渲染帧拼图，不渲染视频。工具在启动 Blender 之前检查参数、每个文件是否存在，以及 `output` 不是其中任何一个文件，无论其路径如何指称该文件，例如经由 `..` 或链接；渲染器随后测量每个文件，对排不下的剪辑给出说明如何修改的消息并且不渲染：剪辑位置超出文件末尾、解说长于其场景或与下一段重叠、交叉淡入长于它连接的镜头、只有一个镜头的场景短于淡入它和淡出它的两次交叉淡入、音乐短于其区间、音效在视频结束之后，或字幕所在的场景太短。
 
 结果给出输出文件及其时长、大小和渲染耗时、字幕文件、每个场景和镜头的时间（以及每个片段的剪辑区间和速度）、音乐和警告，例如短于一秒的镜头或比解说长出 6 秒以上的场景。帧拼图是边长最多 1,568 像素的 JPEG 图片，拼接长边 480 像素的视频帧，每帧标有场景和镜头、在视频中的时间以及片段自身的时间：每个镜头的中间一帧；使用 `draft` 时每个镜头三帧（开头附近、中间、结尾附近），用来在剪辑之前了解片段的内容。结果显示前四张拼图，并给出其余拼图的路径，总数最多十二张，位于运行的 `files/` 文件夹中。
 
@@ -226,7 +226,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 | `workers/<pid>/<n>/` | 工作进程的工作目录 | 工作进程停止后删除；服务器启动时删除已退出的服务器进程的文件夹 |
 | `previews/` | `render_preview` 图像（包括 `execute_python` 的 `preview`）、拼合预览中每个视角的文件，以及 `render` 图像的缩小副本 | 调用返回时删除 |
 | `renders/<time>-<id>.png` | 未提供 `path` 的 `render` 调用的输出 | 保留 |
-| `script-runs/<time>-<id>/` | `run_script`、`build_models` 和 `edit_video` 的结果：`summary.json`，以及每次运行一个包含 `output.log` 与 `files/` 的文件夹；`build_models` 的 `files/` 中有 `report.json` 或 `error.json` 以及图片，`edit_video` 的 `files/` 中有 `report.json` 或 `error.json` 以及帧拼图 | 保留最新的 `keptScriptResults` 个调用文件夹；新调用删除更早的文件夹，仍在运行或其工具仍在读取其文件的调用的文件夹除外 |
+| `script-runs/<time>-<id>/` | `run_script`、`build_models` 和 `edit_video` 的结果：`summary.json`，以及每次运行一个包含 `output.log` 与 `files/` 的文件夹；`build_models` 的 `files/` 中有 `report.json` 或 `error.json` 以及图片，`edit_video` 的 `files/` 中有 `report.json` 或 `error.json` 以及帧拼图 | 保留最新的 `keptScriptResults` 个调用文件夹；新调用删除更早的文件夹，仍在运行或其工具仍在读取其文件的调用的文件夹除外，当时无法删除的文件夹留待之后的调用删除 |
 | `models/<uuid>/` | `build_models` 调用交给其运行的规格文件，每个模型一个，总览图一个 | 调用返回时删除 |
 | `edits/<uuid>.json` | `edit_video` 调用交给其运行的剪辑，所有默认值都已填入 | 调用返回时删除 |
 
@@ -249,9 +249,9 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 首次调用时，服务器确定后端，按需准备 bpy 环境，把工作脚本复制到包外，并启动一个 Python 工作进程。服务器与工作进程使用共享的 JSON 行协议：请求写入工作进程的标准输入，回复写到文件描述符 3，日志写到标准输出和标准错误。每个工具校验参数，向同名的工作进程方法发送一个请求，校验回复，并把它转换为简洁的文本和图像。监管器逐个执行调用，并在工作进程停止后启动新的工作进程。
 
-同一个工作脚本既在 bpy 模块下运行（应用内的运行时为 `<python> -I -X utf8 -B -u <script>`，Windows 应用解包的运行时与 uv 的环境为 `<python> -I -X utf8 -u <script>`），也在 Blender 内运行（`blender --background --factory-startup -noaudio --python-exit-code 1 --python <script>`）。在 bpy 模块下，工作进程以 UTF-8 模式（`-X utf8`）运行，Blender 也为自己的 Python 设置这一模式；否则 Windows 上的 Python 以 ANSI 代码页写出输出，遇到代码页之外的文本便会失败，例如 Blender 的 glTF 导出器打印的、位于非 ASCII 名称用户配置文件之下的路径。服务器从 uv 和工作进程的环境中移除 `PYTHONPATH`、`PYTHONHOME`、`PYTHONSTARTUP`、`VIRTUAL_ENV` 与 `ELECTRON_RUN_AS_NODE`，使用户的 Python 配置不影响 Blender。它把 `BLENDER_USER_RESOURCES` 设为工作进程自身目录中的 `blender-user` 文件夹，使 Blender 的扩展缓存、已启用扩展的 wheel、扩展的用户数据以及扩展写入 Blender 用户文件夹的文件，与用户自己的 Blender 和其他工作进程分开，并在工作进程停止时一并删除。工作进程在回复 `shutdown` 后以 `os._exit(0)` 退出，因为某些导出器运行之后，Blender 可能在自己的退出处理程序中崩溃。标准输入在没有 `shutdown` 请求的情况下关闭，或回复管道失去读取方，都表示服务器已不存在。工作进程中的一个线程每秒检查一次回复管道，因此即使在请求期间工作进程也能察觉；随后它终止自己的进程组（服务器在 POSIX 上为它创建了独立的进程组），执行的代码所启动的进程也随之结束。
+同一个工作脚本既在 bpy 模块下运行（应用内的运行时为 `<python> -I -X utf8 -B -u <script>`，Windows 应用解包的运行时与 uv 的环境为 `<python> -I -X utf8 -u <script>`），也在 Blender 内运行（`blender --background --factory-startup -noaudio --python-exit-code 1 --python <script>`）。在 bpy 模块下，工作进程以 UTF-8 模式（`-X utf8`）运行，Blender 也为自己的 Python 设置这一模式；否则 Windows 上的 Python 以 ANSI 代码页写出输出，遇到代码页之外的文本便会失败，例如 Blender 的 glTF 导出器打印的、位于非 ASCII 名称用户配置文件之下的路径。服务器从 uv 和工作进程的环境中移除 `PYTHONPATH`、`PYTHONHOME`、`PYTHONSTARTUP`、`VIRTUAL_ENV` 与 `ELECTRON_RUN_AS_NODE`，使用户的 Python 配置不影响 Blender。它把 `BLENDER_USER_RESOURCES` 设为工作进程自身目录中的 `blender-user` 文件夹，使 Blender 的扩展缓存、已启用扩展的 wheel、扩展的用户数据以及扩展写入 Blender 用户文件夹的文件，与用户自己的 Blender 和其他工作进程分开，并在工作进程停止时一并删除。它把 `TMPDIR`、`TEMP` 与 `TMP` 设为该目录中的 `tmp` 文件夹，使 Blender 和 Python 的 `tempfile` 的临时文件（例如 `wasd_model` 库烘焙时的临时文件）也随该目录删除，工作进程被强制终止时也是如此。工作进程在回复 `shutdown` 后以 `os._exit(0)` 退出，因为某些导出器运行之后，Blender 可能在自己的退出处理程序中崩溃。标准输入在没有 `shutdown` 请求的情况下关闭，或回复管道失去读取方，都表示服务器已不存在。工作进程中的一个线程每秒检查一次回复管道，因此即使在请求期间工作进程也能察觉；随后它终止自己的进程组（服务器在 POSIX 上为它创建了独立的进程组），执行的代码所启动的进程也随之结束。
 
-`run_script` 像启动工作进程一样准备 Blender（准备过程与工作进程启动一起逐个进行），然后为每次运行以脚本模式启动一次工作脚本：服务器把 `WASD_BLENDER_SCRIPT` 设为脚本，把 `WASD_BLENDER_FILE` 设为 `.blend` 文件，在命令行末尾追加 `--` 和该运行的参数，并在该运行的文件描述符 3 上持有一个管道的读取端；运行像工作进程监视回复管道一样监视它，因此服务器不存在后，运行在大约一秒内结束。服务器从 uv 和工作进程的环境中移除这两个变量，因此继承来的值不会把工作进程变成一次运行。在 POSIX 上，每次运行都领导自己的进程组，运行退出、达到时间限制或被取消时，服务器停止该进程组，因此脚本启动的进程随之结束。
+`run_script` 像启动工作进程一样准备 Blender（准备过程与工作进程启动一起逐个进行），然后为每次运行以脚本模式启动一次工作脚本：服务器把 `WASD_BLENDER_SCRIPT` 设为脚本，把 `WASD_BLENDER_FILE` 设为 `.blend` 文件，在命令行末尾追加 `--` 和该运行的参数，并在该运行的文件描述符 3 上持有一个管道的读取端；运行像工作进程监视回复管道一样监视它，因此服务器不存在后，运行在大约一秒内结束。服务器从 uv 和工作进程的环境中移除这两个变量，因此继承来的值不会把工作进程变成一次运行。在 POSIX 上，每次运行都领导自己的进程组，运行退出、达到时间限制或被取消时，服务器停止该进程组，因此脚本启动的进程随之结束。运行被停止（达到时间限制、被取消或服务器关闭）且其进程已退出后，服务器最多再读取 `graceMs` 的输出，然后关闭它的管道，因为进程组之外的进程（例如有自己会话的进程）可能让管道保持打开；进程自行退出、但输出仍被这样的进程保持打开的运行，保留其退出状态，并在时间限制处结束。进程退出之后，服务器不再向它发送信号，因为那时它的进程 ID 可能已属于另一个进程。
 
 每次启动工作进程和每次脚本运行都会像复制工作脚本一样，把 `wasd_model` 库复制到本包之外（未改变的副本直接复用），并在 `WASD_MODEL_LIBRARY` 中给出副本的父文件夹。以 `-I` 启动的 Python 会忽略 `PYTHONPATH`，因此工作进程（两种模式下都是如此）和构建驱动脚本在代码中把该文件夹加入 `sys.path`。`scriptCores` 大于 0 时，`WASD_BLENDER_THREADS` 让每次脚本运行以这么多线程进行库的烘焙和渲染；`workerCores` 大于 0 时，它让每个 Session 的工作进程使用这么多线程；服务器自身环境中的 `WASD_BLENDER_THREADS` 不会传给两者。`build_models` 和 `edit_video` 运行其驱动脚本在 `payload/` 下的副本，因为打包后的 Desktop 应用把本包的文件保存在 `app.asar` 中；它们把 `dataRoot` 下的一个规格文件或剪辑文件作为参数交给每次运行。`package.json` 的 `files` 发布库的模块和纹理集，Desktop 应用会把它们打包进去。
 
@@ -409,7 +409,7 @@ The other tools work on a Blender session, for rigs, animation, and changes to a
 - **模型构建不制作骨骼绑定** — `wasd_model` 库没有骨架和动画，收尾步骤会拒绝已绑定骨骼的模型，因此游戏通过转动部件来让构建出的模型动起来；需要蒙皮的角色要在 Session 中从其 `.blend` 绑定骨骼，再用 `export_gltf` 导出。
 - **Session 只读到精简列表** — WASD Engine 自己的 Session 读到的是服务器指令，其中的 `wasd_model` 函数列表省略了 `remesh` 与 `simplify`、大部分默认值和部分参数，也不含连接的 agent 读到的参考，因为参考会给每个 Session 的系统提示词增加约 19,500 个字符。
 - **视频剪辑不使用片段自带的声音** — 片段本身的音频会被略去，因为 `godot_record` 不录制声音；游戏音效以 `sounds` 加入。剪辑不支持画中画、分屏或淡入淡出之外的文字动画，字体为 Blender 的 Inter 和 Noto Sans CJK。
-- **Windows 上的脚本运行** — Windows 没有进程组，也不能对运行所监视的管道使用 `poll()`，因此脚本留下继续运行的进程会比该运行存活得更久，服务器在运行期间终止时，运行也会继续。
+- **Windows 上的脚本运行** — Windows 没有进程组，也不能对运行所监视的管道使用 `poll()`，因此脚本留下继续运行的进程会比该运行存活得更久，在它们让运行的输出保持打开期间，调用会一直等到该运行的时间限制；服务器在运行期间终止时，运行也会继续。
 - **重启会丢失未保存的工作** — 崩溃、`requestTimeoutMs` 或 `timeout_seconds` 到期，或正在运行的调用被取消，都会使工作进程停止；场景、Python 命名空间和检查点随之丢失，新的工作进程以 Blender 默认场景启动。
 - **只为 Apple 芯片 macOS 与 Windows x64 随附** — Desktop 应用为 Apple 芯片 macOS 随附 `bpy`，使安装后的应用增大约 770 MB，下载增大约 270 MB；为 Windows x64 随附时，安装程序与安装后的应用增大约 360 MB；Web 与 Linux 用 uv 安装 `bpy` 或使用已安装的 Blender。
 - **Windows 在首次使用时解包** — Windows 上首次启动 Blender 时会把约 1 GB 解包到 `dataRoot`，工具调用会等待解包完成；卸载 WASD Engine 后，解包的运行时仍留在原处；换用新的运行时版本后，首次启动会删除旧版本。EEVEE 渲染（例如 `material` 预览）需要支持 OpenGL 的 GPU，Windows 虚拟机和远程会话可能没有。

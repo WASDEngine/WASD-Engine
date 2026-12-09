@@ -354,7 +354,8 @@ export class AudioApi {
    * @throws {AudioRequestError} when the app is signed out, the request is never sent (kind `unsent`), the connection
    * fails after it opened or the API answers without audio (kind `unanswered`, which the API may have charged), the API
    * refuses the request, and with kind `lost` when the download of the audio breaks off after the API answered with it,
-   * which the API charged when it answered; the signal's reason once it aborts.
+   * also when the signal stops it, which the API charged when it answered; the signal's reason once it aborts before the
+   * API answered.
    */
   async generate(kind: ElevenLabsAudioKind, body: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<ElevenLabsAudio> {
     const response = await this.post(AUDIO_PATHS[kind], body, signal, 'audio/*', 'make this audio')
@@ -362,9 +363,11 @@ export class AudioApi {
     try {
       data = await readBounded(response, MAX_AUDIO_BYTES, signal)
     } catch (error) {
-      signal.throwIfAborted()
-      // The API charges audio when it answers with it, so the error says that this audio was made.
-      const why = error instanceof AudioRequestError ? error.message : 'its download broke off. Make it again.'
+      // The API charges audio when it answers with it, so the error says that this audio was made, also when the signal
+      // stopped its download.
+      const why = signal.aborted
+        ? 'its download was stopped.'
+        : error instanceof AudioRequestError ? error.message : 'its download broke off. Make it again.'
       throw new AudioRequestError(`The audio was made, but ${why}`, response.status, { kind: 'lost' })
     }
     const durationMs = Number(response.headers.get('x-audio-duration-ms'))
@@ -418,8 +421,9 @@ const GENERATION_TIMEOUT = 'ELEVENLABS_GENERATION_TIMEOUT'
  * @param signal - the call's cancellation.
  * @param limitMs - the sound's own time limit in milliseconds.
  * @returns the sound.
- * @throws {AudioRequestError} with kind `timeout` when `limitMs` ended the request, which the API may still have made
- * and charged; otherwise what {@link AudioApi.generate} throws.
+ * @throws {AudioRequestError} with kind `timeout` when `limitMs` ended the request before the API answered, which the
+ * API may still have made and charged; otherwise what {@link AudioApi.generate} throws, with kind `lost` also when
+ * `limitMs` stopped the download of audio that the API answered with and charged.
  */
 export async function generateWithin(
   api: AudioApi, kind: ElevenLabsAudioKind, body: Readonly<Record<string, unknown>>, signal: AbortSignal, limitMs: number,
@@ -428,6 +432,8 @@ export async function generateWithin(
   try {
     return await api.generate(kind, body, bounded.signal)
   } catch (error) {
+    // Audio whose download broke off was made and charged, so its error stays, also when this limit stopped it.
+    if (error instanceof AudioRequestError && error.kind === 'lost') throw error
     if (!signal.aborted && timeoutOf(bounded.signal, GENERATION_TIMEOUT) !== undefined) {
       throw new AudioRequestError(`ElevenLabs did not finish within ${Math.round(limitMs / 1000)} s. ${MAYBE_CHARGED}`, undefined, { kind: 'timeout' })
     }

@@ -1,32 +1,62 @@
 /**
- * `run_script` runs: one process per run with its own folder, output log, files, and Blender user folder; the runs of
- * every call within the server's places, their time limits, and the computer's available memory; cancellation and
- * shutdown; and the call folders kept. A Node stand-in plays the worker script's script mode.
+ * `run_script` runs: one process per run with its own folder, output log, files, Blender user folder, and folder for
+ * temporary files; the runs of every call within the server's places, their time limits, and the computer's available
+ * memory; cancellation and shutdown, also of runs whose output processes outside their process groups hold open; and
+ * the call folders kept. A Node stand-in plays the worker script's script mode.
  */
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { MachineResources } from '@deepseek-ai/dsh-app-mcp'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { signalProcessGroup, type MachineResources } from '@deepseek-ai/dsh-app-mcp'
 import type { WorkerLaunch } from '../src/environment.ts'
 import { BlenderScriptError, BlenderScripts, runFolderName, type ScriptCall, type ScriptCallReport } from '../src/scripts.ts'
 import type { BlenderServerOptions } from '../src/types.ts'
 
+vi.mock('@deepseek-ai/dsh-app-mcp', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@deepseek-ai/dsh-app-mcp')>()
+  return { ...actual, signalProcessGroup: vi.fn(actual.signalProcessGroup) }
+})
+
 const FAKE_RUN = fileURLToPath(new URL('fixtures/fake-run.mjs', import.meta.url))
 const GiB = 1024 ** 3
+/** Whether file permissions keep this process from deleting files, which they do not for root or on Windows. */
+const permissionsHold = process.platform !== 'win32' && process.getuid?.() !== 0
 
 let root = ''
 let dataRoot = ''
 let project = ''
+/** Processes that runs left in sessions of their own, which the server never signals; each test ends them. */
+const escapees: number[] = []
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-blender-scripts-'))
   dataRoot = join(root, 'data')
   project = join(root, 'game', 'tools')
   await mkdir(project, { recursive: true })
 })
-afterEach(async () => { await rm(root, { recursive: true, force: true }) })
+afterEach(async () => {
+  for (const pid of escapees.splice(0)) {
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch (_gone) {
+      // ESRCH: the process already ended.
+    }
+  }
+  await rm(root, { recursive: true, force: true })
+})
+
+/** Whether a process with the id exists. */
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+  } catch (_gone) {
+    // ESRCH: no process has the id.
+    return false
+  }
+  return true
+}
 
 function options(overrides: Partial<BlenderServerOptions> = {}): BlenderServerOptions {
   return {
@@ -66,6 +96,24 @@ async function received(folder: string): Promise<Record<string, unknown>> {
 }
 
 const signal = (): AbortSignal => new AbortController().signal
+
+/** What the first run of the only call under `dataRoot` received, once its process has ended and been reaped. */
+async function endedRun(): Promise<Record<string, unknown>> {
+  const calls = join(dataRoot, 'script-runs')
+  for (let tries = 0; tries < 400; tries += 1) {
+    const [folder] = existsSync(calls) ? await readdir(calls) : []
+    const file = folder === undefined ? '' : join(calls, folder, '1', 'files', 'received.json')
+    let got: Record<string, unknown> | undefined
+    try {
+      got = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>
+    } catch (_notYet) {
+      // ENOENT or a SyntaxError: the run has not written the file, or is still writing it.
+    }
+    if (got !== undefined && !alive(got.pid as number)) return got
+    await new Promise(resolve => setTimeout(resolve, 25))
+  }
+  throw new Error('The run did not end.')
+}
 
 describe('runFolderName', () => {
   it('keeps letters, digits, dots, underscores, and dashes of at most 40 characters', () => {
@@ -286,6 +334,70 @@ describe('BlenderScripts', () => {
     expect(report.runs[0]!.reason).toMatch(/^The run could not start: spawn .*no-such-blender ENOENT$/u)
   })
 
+  it('gives each run its own folder for temporary files, which goes with the run also when the run is stopped', async () => {
+    const script = await plan('temp.json', { runs: { quick: { tempFile: true }, slow: { tempFile: true, sleepMs: 30_000 } } })
+    const report = await scripts().run(call(script, { timeoutMs: 1500, runs: [{ args: ['quick'] }, { args: ['slow'] }] }), signal())
+    expect(report.runs.map(run => run.status)).toEqual(['finished', 'timed-out'])
+    for (const run of report.runs) {
+      const temp = join(run.folder, 'tmp')
+      const got = await received(run.folder)
+      try {
+        expect(got).toMatchObject({ temp: { TMPDIR: temp, TEMP: temp, TMP: temp }, tempFile: join(temp, `wasd-fake-run-${String(got.pid)}.tmp`) })
+        expect(existsSync(temp)).toBe(false)
+      } finally {
+        await rm(got.tempFile as string, { force: true })
+      }
+    }
+  })
+
+  it.skipIf(!permissionsHold)('reports a run whose Blender user folder it cannot delete as the run ended, and leaves the folder', async () => {
+    const script = await plan('locked.json', { lock: true, print: ['done'] })
+    const report = await scripts().run(call(script), signal())
+    const locked = join(report.runs[0]!.folder, 'blender-user', 'locked')
+    try {
+      expect(report.runs[0]).toMatchObject({ status: 'finished', exitCode: 0, lastLine: 'done' })
+      expect(existsSync(join(locked, 'held'))).toBe(true)
+    } finally {
+      await chmod(locked, 0o700)
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')('ends runs at their time limit while processes outside their process groups hold their output open', async () => {
+    const script = await plan('escape.json', { runs: { exits: { escape: 10_000, print: ['done'] }, sleeps: { escape: 10_000, sleepMs: 30_000 } } })
+    const started = Date.now()
+    const report = await scripts({ graceMs: 200 }).run(call(script, { timeoutMs: 1000, runs: [{ args: ['exits'] }, { args: ['sleeps'] }] }), signal())
+    for (const run of report.runs) escapees.push((await received(run.folder)).escaped as number)
+    expect(Date.now() - started).toBeLessThan(4000)
+    // The run whose process exited before its time limit keeps its exit's status and all of its output.
+    expect(report.runs[0]).toMatchObject({ status: 'finished', exitCode: 0, lastLine: 'done' })
+    expect(report.runs[1]).toMatchObject({ status: 'timed-out' })
+  })
+
+  it.skipIf(process.platform === 'win32')('settles a cancelled call whose run exited while a process outside its process group holds its output open', async () => {
+    const script = await plan('escape.json', { escape: 10_000 })
+    const controller = new AbortController()
+    const running = scripts({ graceMs: 200 }).run(call(script), controller.signal)
+    escapees.push((await endedRun()).escaped as number)
+    const cancelled = Date.now()
+    controller.abort(new Error('cancelled by the agent'))
+    await expect(running).rejects.toThrow('cancelled by the agent')
+    expect(Date.now() - cancelled).toBeLessThan(2000)
+  })
+
+  it.skipIf(process.platform === 'win32')('on close, signals no run whose process exited, and stops waiting for its output', async () => {
+    const script = await plan('escape.json', { escape: 10_000 })
+    const runner = scripts({ graceMs: 200 })
+    const running = runner.run(call(script), signal())
+    escapees.push((await endedRun()).escaped as number)
+    const signalled = vi.mocked(signalProcessGroup).mock.calls.length
+    const closed = Date.now()
+    runner.close()
+    expect((await running).runs[0]).toMatchObject({ status: 'finished', exitCode: 0 })
+    expect(Date.now() - closed).toBeLessThan(2000)
+    // A Windows process id is reused soon after its process exits, so signalling it could stop another program.
+    expect(vi.mocked(signalProcessGroup).mock.calls.length).toBe(signalled)
+  })
+
   it('keeps the newest keptScriptResults call folders', async () => {
     const script = await plan('quick.json', {})
     const runner = scripts({ keptScriptResults: 2 })
@@ -293,6 +405,25 @@ describe('BlenderScripts', () => {
     for (let index = 0; index < 3; index += 1) reports.push(await runner.run(call(script), signal()))
     const left = await readdir(join(dataRoot, 'script-runs'))
     expect(left.sort()).toEqual(reports.slice(1).map(report => report.resultsDir.slice(join(dataRoot, 'script-runs').length + 1)).sort())
+  })
+
+  it.skipIf(!permissionsHold)('runs a call while an old call folder cannot be deleted, and leaves the folder to a later call', async () => {
+    const calls = join(dataRoot, 'script-runs')
+    const locked = join(calls, '20000101T000000000Z-000000', '1', 'locked')
+    await mkdir(locked, { recursive: true })
+    await writeFile(join(locked, 'held'), '')
+    await chmod(locked, 0o500)
+    const script = await plan('quick.json', {})
+    const runner = scripts({ keptScriptResults: 1 })
+    try {
+      expect((await runner.run(call(script), signal())).runs[0]).toMatchObject({ status: 'finished' })
+      expect(existsSync(join(locked, 'held'))).toBe(true)
+    } finally {
+      await chmod(locked, 0o700)
+    }
+    // The later call deletes it, and the folder of the call before, which no call reads any more.
+    const later = await runner.run(call(script), signal())
+    expect(await readdir(calls)).toEqual([basename(later.resultsDir)])
   })
 
   it('keeps the folder of a call whose files its caller still reads, and deletes it on a newer call once they are read', async () => {

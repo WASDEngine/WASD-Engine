@@ -77,6 +77,12 @@ jobs:
           packages/web/tool-web/tests/tool-web.spec.ts
           packages/context/harness-dev-context/tests/harness-dev-context.spec.ts
           scripts/rescope-vendor.spec.ts
+          packages/subagent/subagent/tests/continuation-presets.spec.ts
+          packages/experimental/im/tests/tools.spec.ts
+          packages/web/web-deepseek-api/tests/transport.spec.ts
+          packages/web/web-deepseek-api/tests/credential-resolution.spec.ts
+          packages/web/web-deepseek-api/tests/composition.spec.ts
+          scripts/project-doc-site.spec.ts
           packages/client/ui-brand-official
           packages/client/ui-chat
           packages/client/ui-sidebar-right

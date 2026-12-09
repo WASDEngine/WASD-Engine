@@ -51,7 +51,7 @@ Voice travels over the game's own connections through peer 1, which forwards it 
 
 ## Test
 
-Run `wasd_multiplayer_test` after each networking change. It starts a host or server and 1 to 3 clients on this computer over a loopback connection, without WASD services or charges, and reports tick time, memory, and MB per player-hour, with the server size that fits. Player-hosted WebRTC itself runs only in Web builds, so the real online test is the released game in two browser windows.
+Run `wasd_multiplayer_test` after each networking change. It starts a host or server and 1 to 3 clients on this computer over a loopback connection, without WASD services or charges, and reports tick time, memory, and MB per player-hour, with the server size that fits. The test leaves out the WebRTC that player-hosted lobbies connect through, in Web and desktop builds alike, so the real online test is the released game in two windows.
 
 ## Release and run servers
 

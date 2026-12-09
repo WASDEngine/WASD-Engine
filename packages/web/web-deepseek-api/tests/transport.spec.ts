@@ -396,8 +396,8 @@ describe('DeepSeek web account authentication', () => {
 })
 
 describe('DeepSeek web credential withdrawal', () => {
-  const ACCOUNT_SIGNED_OUT = 'The DeepSeek account signed out before this web request finished. Guide the user to sign in to DeepSeek'
-    + ' again; the endpoint does not need changing.'
+  const ACCOUNT_SIGNED_OUT = 'The WASD Engine sign-in ended before this web request finished. Ask the user to sign in to WASD Engine'
+    + ' again, then try again.'
   const KEY_WITHDRAWN = 'The credential this web request carried was withdrawn before the request finished. Guide the user to check'
     + ' that credential on the Models page.'
 
@@ -459,7 +459,7 @@ describe('DeepSeek web credential withdrawal', () => {
   it('keeps reporting a failure of a request whose credential stays in force', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('connection refused'))))
     const error = await rejectedWebError(search([accountSource(async () => 'account-token', undefined, new AbortController().signal)]))
-    expect(error.message).toContain('DeepSeek web request failed: TypeError: connection refused')
+    expect(error.message).toContain('The web request could not reach the account service: TypeError: connection refused')
   })
 })
 

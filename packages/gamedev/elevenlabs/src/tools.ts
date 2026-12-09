@@ -292,6 +292,10 @@ async function generateFile(
     const audio = await generateWithin(host.api, kind, { ...body, format }, exec.signal, limitMs)
     await writeWhole(path, audio.data)
     return { path, file, format, durationMs: audio.durationMs, bytes: audio.data.byteLength, replaced }
+  } catch (error) {
+    // A cancelled call ends with its cancellation, also while its audio was arriving.
+    exec.signal.throwIfAborted()
+    throw error
   } finally {
     making.delete(key)
   }

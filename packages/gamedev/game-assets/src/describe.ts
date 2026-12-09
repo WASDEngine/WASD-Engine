@@ -147,6 +147,8 @@ export interface SheetValue {
   readonly folder: string
   /** Images the paths hold, when more than the picture draws. */
   readonly found?: number | undefined
+  /** Folders below the paths that could not be read, so their images are not on the picture; absent when none. */
+  readonly unreadable?: number | undefined
   /** The images in number order. */
   readonly entries: readonly SheetListedImage[]
   /** The caller's model does not accept images, so the picture is not attached. */
@@ -240,6 +242,9 @@ export function describeSheet(value: SheetValue): string {
   }
   if (value.found !== undefined && value.found > total) {
     lines.push(`The picture holds the first ${INTEGER.format(total)} of ${INTEGER.format(value.found)} images; pass the rest, or folders below these, in another call.`)
+  }
+  if (value.unreadable !== undefined && value.unreadable > 0) {
+    lines.push(`${plural(value.unreadable, 'folder', 'folders')} could not be read, so ${value.unreadable === 1 ? 'its' : 'their'} images are not on the picture.`)
   }
   if (value.imagesOmitted === true) lines.push('Your model does not accept images, so the picture is not attached.')
   return lines.join('\n')

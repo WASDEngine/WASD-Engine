@@ -72,4 +72,14 @@ describe('graphicsReviewMcpProvider', () => {
     const refused = await catalog.run(entry!, { image: 'shot.png', kind: 'batch', work: 'title screen', subject: 'the title screen' }, call)
     expect(refused).toEqual({ isError: true, content: [{ type: 'text', text: 'image must be an absolute path, got "shot.png".' }] })
   })
+
+  it('refuses a Windows network path, which would connect to another computer with the user\'s credentials, on any system', async () => {
+    const catalog = new GameToolCatalog(() => [provider], () => {})
+    const [entry] = catalog.tools()
+    for (const image of ['//fileserver/share/shot.png', '\\\\fileserver\\share\\shot.png']) {
+      const refused = await catalog.run(entry!, { image, kind: 'batch', work: 'menu', subject: 'the menu' }, call)
+      expect(refused).toEqual({ isError: true, content: [{ type: 'text', text: `${image} is a network path; pass an image on this computer.` }] })
+    }
+    expect(reviewed).not.toContain('the menu')
+  })
 })

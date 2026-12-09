@@ -7,7 +7,8 @@
  * `files`, the folder that `WASD_OUTPUT_DIR` names. The runs of every call share the server's run slots, as many as
  * the computer's memory and processors allow, and a run starts only while the computer has the memory available that a
  * worker start needs. On POSIX each run leads its own process group, so a run that ends, times out, or is cancelled
- * takes the processes it started with it.
+ * takes the processes it started with it; a run stopped by its time limit, by cancellation, or by the server's close
+ * also ends when processes outside its group hold its output open.
  * @module
  */
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -18,7 +19,9 @@ import { dirname, join } from 'node:path'
 import {
   abortError, listFolderFiles, lowMemoryMessage, memoryShortage, processLimit, signalProcessGroup, type MachineResources,
 } from '@deepseek-ai/dsh-app-mcp'
-import { BLEND_FILE_VARIABLE, SCRIPT_VARIABLE, THREADS_VARIABLE, USER_RESOURCES_FOLDER, type WorkerLaunch } from './environment.ts'
+import {
+  BLEND_FILE_VARIABLE, SCRIPT_VARIABLE, TEMP_FOLDER, tempEnvironment, THREADS_VARIABLE, USER_RESOURCES_FOLDER, type WorkerLaunch,
+} from './environment.ts'
 import type { BlenderServerOptions } from './types.ts'
 
 /** Environment variable that gives a run the absolute path of its `files` folder. */
@@ -183,6 +186,8 @@ interface RunSpec {
   readonly cwd: string
   readonly env: NodeJS.ProcessEnv
   readonly timeoutMs: number
+  /** Time that the output of a stopped run gets to end after its process exited. */
+  readonly graceMs: number
   readonly logFile: string
   readonly logBytes: number
   readonly tailBytes: number
@@ -212,13 +217,20 @@ function statusOf(outcome: RunOutcome): ScriptRunStatus {
  * Run one process to its end, its time limit, or cancellation. Its standard output and standard error go together
  * into the log file, up to `logBytes`, and their end stays in memory. File descriptor 3 is a pipe that the server holds
  * open and never reads, so the worker script notices when the server is gone.
- * @param spec - the command line, environment, time limit, log file, and byte limits.
- * @param signal - cancels the run, which stops its process group.
- * @param processes - the running processes, which the run joins until its process closes.
+ *
+ * The run ends when its pipes close. Its time limit, cancellation, and its function in `stops` stop it: a process that
+ * still runs gets SIGKILL with its process group, while a process that exited is never signalled, since its process id
+ * may belong to another process by then. Once a stopped run's process has exited, the server reads its output for
+ * `graceMs` at most and then closes the pipes, which processes outside its process group, and on Windows any process
+ * that it left running, may hold open. A process that exited before its time limit keeps its exit's status.
+ * @param spec - the command line, environment, time limit, grace, log file, and byte limits.
+ * @param signal - cancels the run.
+ * @param stops - the functions that stop the runs whose pipes are open; the run's function stays in it until its pipes
+ *   close.
  * @returns how the process ended and the end of its output.
  * @throws the spawn error when the process cannot start, and the abort reason after cancellation.
  */
-function runProcess(spec: RunSpec, signal: AbortSignal, processes: Set<ChildProcess>): Promise<RunOutcome> {
+function runProcess(spec: RunSpec, signal: AbortSignal, stops: Set<() => void>): Promise<RunOutcome> {
   const [command = '', ...args] = spec.argv
   const started = Date.now()
   return new Promise((resolve, reject) => {
@@ -236,7 +248,6 @@ function runProcess(spec: RunSpec, signal: AbortSignal, processes: Set<ChildProc
       reject(error instanceof Error ? error : new Error(String(error)))
       return
     }
-    processes.add(child)
     const log = createWriteStream(spec.logFile)
     log.on('error', () => {
       // A log that cannot be written stays short; the report still has the end of the output.
@@ -265,27 +276,43 @@ function runProcess(spec: RunSpec, signal: AbortSignal, processes: Set<ChildProc
     // The server's end of the pipe on file descriptor 3 stays open, unread, until the process closes. The run never
     // writes to it, so an error on it, such as a reset after the run exited, loses nothing.
     child.stdio[3]?.on('error', () => {})
+    // Node sets the exit code or the signal when it reaps the process, before 'exit'.
+    const exited = (): boolean => child.exitCode !== null || child.signalCode !== null
+    let stopped = false
+    let release: NodeJS.Timeout | undefined
+    const releasePipes = (): void => {
+      if (!stopped || !exited() || release !== undefined) return
+      release = setTimeout(() => {
+        for (const pipe of child.stdio.slice(1)) pipe?.destroy()
+      }, spec.graceMs)
+    }
+    const stop = (): void => {
+      if (!exited()) signalProcessGroup(child, 'SIGKILL')
+      stopped = true
+      releasePipes()
+    }
+    stops.add(stop)
     const timer = setTimeout(() => {
-      timedOut = true
-      signalProcessGroup(child, 'SIGKILL')
+      timedOut = !exited()
+      stop()
     }, spec.timeoutMs)
-    const onAbort = (): void => { signalProcessGroup(child, 'SIGKILL') }
-    signal.addEventListener('abort', onAbort, { once: true })
+    signal.addEventListener('abort', stop, { once: true })
     const settle = (): void => {
       clearTimeout(timer)
-      signal.removeEventListener('abort', onAbort)
+      clearTimeout(release)
+      signal.removeEventListener('abort', stop)
+      stops.delete(stop)
     }
     child.once('error', (error) => { failure = error })
     child.once('exit', () => {
-      settle()
       // Processes that the script left running belong to the group and would keep the output pipes open.
       /* v8 ignore else -- Windows has no process groups, and a Windows pid is reused too soon to signal it after exit */
       if (process.platform !== 'win32') signalProcessGroup(child, 'SIGKILL')
+      releasePipes()
     })
     // 'close' follows 'exit', or follows 'error' alone when the spawn failed.
     child.once('close', (exitCode: number | null, exitSignal: NodeJS.Signals | null) => {
       settle()
-      processes.delete(child)
       child.stdio[3]?.destroy()
       if (cut) log.write(`\n[WASD Engine left out the output after its first ${String(spec.logBytes)} bytes.]\n`)
       log.end(() => {
@@ -419,7 +446,8 @@ export class BlenderScripts {
   private readonly slots: RunSlots
   /** Folders of the calls that run or whose files {@link runAndRead} still reads, which pruning keeps. */
   private readonly calls = new Set<string>()
-  private readonly processes = new Set<ChildProcess>()
+  /** The functions that stop the runs whose pipes are open. */
+  private readonly stops = new Set<() => void>()
   private closed = false
 
   /**
@@ -463,8 +491,11 @@ export class BlenderScripts {
     await requireFile(call.script, 'script')
     if (call.blend !== undefined) await requireFile(call.blend, '.blend file')
     const launch = await this.dependencies.launch(signal)
-    const resultsDir = await this.createCallFolder(new Date(started))
+    const resultsDir = join(this.options.dataRoot, SCRIPT_RESULTS_FOLDER, callFolderName(new Date(started)))
+    // Other calls' pruning skips the folder from before it exists until `read` has read its files.
+    this.calls.add(resultsDir)
     try {
+      await this.createCallFolder(resultsDir)
       const parallel = Math.max(1, Math.min(this.limit, call.runs.length))
       const runs: ScriptRunReport[] = Array.from({ length: call.runs.length })
       let single: RunOutcome | undefined
@@ -505,10 +536,13 @@ export class BlenderScripts {
     }
   }
 
-  /** Stop every running run and refuse new calls; a stopped run's call reports it as failed. */
+  /**
+   * Stop every run and refuse new calls; a run stopped while its process ran is reported as failed, and one whose
+   * process had exited keeps its exit's status.
+   */
   close(): void {
     this.closed = true
-    for (const child of this.processes) signalProcessGroup(child, 'SIGKILL')
+    for (const stop of this.stops) stop()
   }
 
   /**
@@ -565,16 +599,17 @@ export class BlenderScripts {
   }
 
   /**
-   * Start one run's process in its folder, and delete its Blender user folder once it ends. With `scriptCores` above 0,
-   * {@link THREADS_VARIABLE} gives the run that many threads for the `wasd_model` library's bakes and renders.
+   * Start one run's process in its folder, and delete its Blender user folder and its folder for temporary files once
+   * it ends. With `scriptCores` above 0, {@link THREADS_VARIABLE} gives the run that many threads for the `wasd_model`
+   * library's bakes and renders.
    */
   private async startRun(
     call: ScriptCall, launch: WorkerLaunch, request: ScriptRunRequest, folder: string, timeoutMs: number, signal: AbortSignal,
   ): Promise<RunOutcome> {
     const files = join(folder, 'files')
     const user = join(folder, USER_RESOURCES_FOLDER)
-    await mkdir(files, { recursive: true })
-    await mkdir(user, { recursive: true })
+    const temp = join(folder, TEMP_FOLDER)
+    for (const made of [files, user, temp]) await mkdir(made, { recursive: true })
     try {
       return await runProcess({
         argv: [...launch.argv, '--', ...request.args],
@@ -585,36 +620,58 @@ export class BlenderScripts {
           ...call.blend === undefined ? {} : { [BLEND_FILE_VARIABLE]: call.blend },
           [OUTPUT_DIR_VARIABLE]: files,
           BLENDER_USER_RESOURCES: user,
+          ...tempEnvironment(temp),
           ...this.options.scriptCores > 0 ? { [THREADS_VARIABLE]: String(this.options.scriptCores) } : {},
         },
         timeoutMs,
+        graceMs: this.options.graceMs,
         logFile: join(folder, 'output.log'),
         logBytes: this.options.scriptLogBytes,
         tailBytes: this.options.maxLogBytes,
-      }, signal, this.processes)
+      }, signal, this.stops)
     } finally {
-      await rm(user, { recursive: true, force: true })
+      // A folder that stays goes with the call's folder.
+      for (const used of [user, temp]) await removeFolder(used)
     }
   }
 
   /**
    * Create the folder of a new call, and delete the oldest call folders beyond `keptScriptResults`, the new one
-   * included, except those of calls that still run or whose files their caller still reads.
-   * @param now - the time the call began, which names the folder.
-   * @returns the absolute folder.
+   * included, except those of calls that still run or whose files their caller still reads. A folder that cannot be
+   * deleted stays for a later call to delete.
+   * @param dir - the new call's folder in `script-runs/` under `dataRoot`, which {@link calls} holds.
    */
-  private async createCallFolder(now: Date): Promise<string> {
-    const root = join(this.options.dataRoot, SCRIPT_RESULTS_FOLDER)
-    const dir = join(root, `${now.toISOString().replace(/[-:.]/gu, '')}-${randomBytes(3).toString('hex')}`)
+  private async createCallFolder(dir: string): Promise<void> {
+    const root = dirname(dir)
     await mkdir(dir, { recursive: true })
-    this.calls.add(dir)
     const calls = (await readdir(root, { withFileTypes: true }))
       .filter(entry => entry.isDirectory() && CALL_FOLDER.test(entry.name))
       .map(entry => entry.name)
       .sort()
     for (const stale of calls.slice(0, Math.max(0, calls.length - this.options.keptScriptResults))) {
-      if (!this.calls.has(join(root, stale))) await rm(join(root, stale), { recursive: true, force: true })
+      if (!this.calls.has(join(root, stale))) await removeFolder(join(root, stale))
     }
-    return dir
+  }
+}
+
+/**
+ * The name of a call's folder, which {@link CALL_FOLDER} matches.
+ * @param now - the time the call began.
+ * @returns the name.
+ */
+function callFolderName(now: Date): string {
+  return `${now.toISOString().replace(/[-:.]/gu, '')}-${randomBytes(3).toString('hex')}`
+}
+
+/**
+ * Delete a folder and what it holds, or leave what cannot be deleted.
+ * @param folder - absolute folder.
+ */
+async function removeFolder(folder: string): Promise<void> {
+  try {
+    await rm(folder, { recursive: true, force: true })
+  } catch (_kept) {
+    // EACCES, EPERM, or EBUSY, as for a folder without write permission or a file that another program holds open on
+    // Windows: what stays waits for a later deletion.
   }
 }

@@ -16,7 +16,8 @@ import {
   withAudioInput, withMultiplayerAddon, writeMultiplayerConfig, type VoiceMode,
 } from './multiplayer-project.ts'
 import {
-  clientConnected, estimateSizes, freePort, instanceProblems, instanceStats, planTest, saveTestRecord, testRecord, type SizeEstimate,
+  clientConnected, estimateSizes, freePort, instanceProblems, instanceStats, planTest, saveTestRecord, testRecord, voiceFailure,
+  type SizeEstimate,
 } from './multiplayer-test.ts'
 import type { MultiplayerSurface, MultiplayerToolHost } from './multiplayer-tools.ts'
 import { missingExtensionsNote, NATIVE_DIR, nativeFeatures, putNativeExtensions, type NativeExtensionsOutcome } from './native-extensions.ts'
@@ -66,7 +67,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
 
   const guide = defineTool({
     name: 'wasd_multiplayer_guide',
-    description: 'Explain the two ways a Godot game goes online with WASD Engine, with the live server sizes and prices, and recommend one for this game. Player-hosted is free: one player\'s browser hosts and friends join with a code. A dedicated server runs the game\'s server build around the clock for a monthly price by size. Players sign in with a WASD Engine account in both. Also lists the voice chat options, lobby, party, and proximity, for the user to choose from. Call it before setting up multiplayer, and show the user its for_user text so they choose.',
+    description: 'Explain the two ways a Godot game goes online with WASD Engine, with the live server sizes and prices, and recommend one for this game. Player-hosted is free: one player\'s game hosts and friends join with a code. A dedicated server runs the game\'s server build around the clock for a monthly price by size. Players sign in with a WASD Engine account in both. Also lists the voice chat options, lobby, party, and proximity, for the user to choose from. Call it before setting up multiplayer, and show the user its for_user text so they choose.',
     parameters: {
       project: PROJECT,
       genre: { type: 'string', description: 'What kind of game it is, such as "co-op shooter" or "survival sandbox".' },
@@ -123,7 +124,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
       const free = plans === undefined ? undefined : freeServersLine(plans)
       const lines = [
         'There are two ways to put this game online, and players sign in with a WASD Engine account in both:',
-        '- Player-hosted (free): one player hosts from their browser and friends join with a code. 2 to 8 players works well. The session ends when the host leaves, and the host\'s game tab has to stay open and in front.',
+        '- Player-hosted (free): one player\'s game hosts and friends join with a code. 2 to 8 players works well. The session ends when the host leaves, and a host playing in a browser has to keep the game\'s tab open and in front.',
         plans === undefined
           ? `- Dedicated server (a monthly price by size): WASD Engine runs the game's server, and anyone can join at any time. ${SLEEP_FALLBACK}`
           : `- Dedicated server (from ${formatPrice(Math.min(...plans.sizes.map(size => size.price_cents)), plans.currency)} a month): WASD Engine runs the game's server in ${plans.region.name}, and anyone can join at any time. ${plans.sleep?.summary ?? SLEEP_FALLBACK} ${plans.bandwidth_policy.at_limit}`,
@@ -293,7 +294,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
           project_changed: after !== before,
           next_steps: nextSteps,
           for_user: (mode === 'player_hosted'
-            ? `The game is set up for player-hosted multiplayer, up to ${String(maxPlayers)} players. It costs nothing: one player hosts from their browser and friends join with a code, signed in with a WASD Engine account.`
+            ? `The game is set up for player-hosted multiplayer, up to ${String(maxPlayers)} players. It costs nothing: one player's game hosts and friends join with a code, signed in with a WASD Engine account.`
             : `The game is set up for a dedicated server, up to ${String(maxPlayers)} players. The server needs a monthly size, which you choose before anything is bought; players sign in with a WASD Engine account.`)
             + (voice === '' ? '' : ` It has ${VOICE_CHOICES.find(choice => choice.mode === voice)?.title.toLowerCase() ?? voice} voice chat, which each player turns on in the game, with push-to-talk on V at first.`),
         }
@@ -303,7 +304,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
 
   const test = defineTool({
     name: 'wasd_multiplayer_test',
-    description: 'Test the game\'s multiplayer on this computer: run the host, or the dedicated server, and 1 to 3 clients as headless instances that connect over loopback, with made-up players and no WASD Engine services or costs. In a game with voice chat, the players also talk in turn with made-up voice. Reports whether every client connected, the server\'s frame time, memory, processor use, and traffic per player-hour, voice included, and which server size holds the game. Needs wasd_multiplayer_setup first; the game\'s main scene must use WasdMultiplayer.',
+    description: 'Test the game\'s multiplayer on this computer: run the host, or the dedicated server, and 1 to 3 clients as headless instances that connect over loopback, with made-up players and no WASD Engine services or costs. In a game with voice chat, the players also talk in turn with made-up voice. Reports whether every client connected and any voice chat worked, the server\'s frame time, memory, processor use, and traffic per player-hour, voice included, and which server size holds the game. Needs wasd_multiplayer_setup first; the game\'s main scene must use WasdMultiplayer.',
     parameters: {
       project: PROJECT,
       clients: { type: 'integer', description: 'Clients to connect, 1 to 3. Default: 2.' },
@@ -352,7 +353,9 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
       const voice = config?.voice !== undefined && config.voice !== ''
       const plan = planTest(mode, clients, seconds, await freePort(), voice)
       const report = await host.runInstances({ projectDir, instances: plan.instances, timeoutMs: (seconds + 30) * 1000 }, exec.signal)
-      const reports = report.instances.map(instance => ({ instance, stats: instanceStats(instance), problems: instanceProblems(instance) }))
+      const reports = report.instances.map(instance => ({
+        instance, name: instance.name, stats: instanceStats(instance), problems: instanceProblems(instance),
+      }))
       const hostStats = reports[0]?.stats
       const connected = reports.slice(1).filter(entry => entry.stats !== undefined && clientConnected(entry.stats)).length
       const summary = reports.map(({ instance, stats, problems }) => ({
@@ -393,7 +396,8 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
       }
       const fits = estimates.find(estimate => estimate.holdsTest)?.size
       const fitting = sizes.find(size => size.id === fits)
-      const passed = connected === clients
+      const voiceProblem = voice ? voiceFailure(reports, connected + (mode === 'player_hosted' ? 1 : 0)) : undefined
+      const passed = connected === clients && voiceProblem === undefined
       return {
         project_dir: projectDir,
         mode,
@@ -411,12 +415,13 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
         instances: json(summary),
         import_issues: [...report.importIssues],
         for_user: [
-          `${passed ? clients === 1 ? 'The test player' : `All ${String(clients)} test players` : `${String(connected)} of ${String(clients)} test players`} connected to the ${mode === 'player_hosted' ? 'host' : 'server'}.`,
-          `The ${mode === 'player_hosted' ? 'host' : 'server'} used about ${String(record.memory_mb)} MB of memory, ${String(Math.round(record.cpu_cores * 100))}% of a processor core, and ${String(record.mb_per_player_hour)} MB of traffic per player-hour${voice ? ', voice chat included, with one player talking at all times' : ''}.`,
+          `${connected === clients ? clients === 1 ? 'The test player' : `All ${String(clients)} test players` : `${String(connected)} of ${String(clients)} test players`} connected to the ${mode === 'player_hosted' ? 'host' : 'server'}.`,
+          `The ${mode === 'player_hosted' ? 'host' : 'server'} used about ${String(record.memory_mb)} MB of memory, ${String(Math.round(record.cpu_cores * 100))}% of a processor core, and ${String(record.mb_per_player_hour)} MB of traffic per player-hour${voice && voiceProblem === undefined ? ', voice chat included, with one player talking at all times' : ''}.`,
+          ...voiceProblem === undefined ? [] : [`Voice chat did not work in the test (${voiceProblem}), so that traffic leaves it out.`],
           ...mode === 'dedicated' && fitting !== undefined
             ? [`At that rate a ${fitting.name} server (${formatPrice(fitting.price_cents, currency)} a month) holds it, and its bandwidth lasts about ${(estimates.find(estimate => estimate.size === fits)?.playerHoursPerMonth ?? 0).toLocaleString('en-US')} player-hours a month.`]
             : [],
-          ...passed || firstProblem === undefined ? [] : [`First problem: ${firstProblem}`],
+          ...passed || firstProblem === undefined || firstProblem === voiceProblem ? [] : [`First problem: ${firstProblem}`],
         ].join(' '),
       }
     },

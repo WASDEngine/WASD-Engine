@@ -67,6 +67,38 @@ export class UnreadableImage extends HarnessError {
 }
 
 /**
+ * Whether a failure is the file system's, which names its error code and the call that failed.
+ * @param error - the failure.
+ * @returns true for an error of a file system call, such as `EACCES` from `open`.
+ */
+function isDiskFailure(error: unknown): error is NodeJS.ErrnoException {
+  const { code, syscall } = error instanceof Error ? error as NodeJS.ErrnoException : {}
+  return typeof code === 'string' && typeof syscall === 'string'
+}
+
+/**
+ * The failure of looking up or reading an image file as the agent gets it.
+ * @param path - the path the call names.
+ * @param error - the file system's failure.
+ * @returns what is wrong with the path and what to pass instead.
+ */
+function unreadableFile(path: string, error: NodeJS.ErrnoException): UnreadableImage {
+  switch (error.code) {
+    case 'ENOENT':
+    case 'ENOTDIR':
+      return new UnreadableImage(`${path} does not exist; pass the path of the image to review.`, { cause: error })
+    case 'EACCES':
+    case 'EPERM':
+      return new UnreadableImage(`${path} cannot be read: permission denied; pass an image that WASD Engine may read, such as a copy in the game project.`, { cause: error })
+    case 'ELOOP':
+      return new UnreadableImage(`${path} is a symbolic link that loops; pass the path of the image file itself.`, { cause: error })
+    default:
+      // Any other code, such as EIO or EMFILE, may pass when the call is made again.
+      return new UnreadableImage(`${path} cannot be read (${String(error.code)}); try again, or pass another image.`, { cause: error })
+  }
+}
+
+/**
  * The size to send an image at.
  * @param width - upright width of the file's image.
  * @param height - upright height of the file's image.
@@ -93,15 +125,15 @@ export function sentSize(width: number, height: number, limits: ImageLimits): { 
  * @param limits - the review's limits.
  * @param signal - cancellation, which stops the read and the steps after it.
  * @returns the image to send.
- * @throws UnreadableImage when the path is missing, a folder, not a regular file, too large, or not a PNG, JPEG, or
- *   WebP image.
+ * @throws UnreadableImage when the path is missing, a folder, not a regular file, too large, not a PNG, JPEG, or WebP
+ *   image, or cannot be looked up or read, such as without permission or through a link that loops.
  */
 export async function readReviewImage(path: string, limits: ImageLimits, signal: AbortSignal): Promise<ReviewImage> {
   let found
   try {
     found = await stat(path)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new UnreadableImage(`${path} does not exist; pass the path of the image to review.`)
+    if (isDiskFailure(error)) throw unreadableFile(path, error)
     throw error
   }
   if (found.isDirectory()) throw new UnreadableImage(`${path} is a folder; pass the path of a PNG, JPEG, or WebP image.`)
@@ -117,6 +149,7 @@ export async function readReviewImage(path: string, limits: ImageLimits, signal:
   } catch (error) {
     // A cancelled read ends with the call's own reason.
     signal.throwIfAborted()
+    if (isDiskFailure(error)) throw unreadableFile(path, error)
     throw error
   }
   const load = requireSharp()

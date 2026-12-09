@@ -175,8 +175,8 @@ describe('web-deepseek-api over the real model routes', () => {
     signedOut.abort()
     await expect(search).rejects.toMatchObject({
       code: 'WEB_PROVIDER_ERROR',
-      message: 'The DeepSeek account signed out before this web request finished. Guide the user to sign in to DeepSeek again;'
-        + ' the endpoint does not need changing.',
+      message: 'The WASD Engine sign-in ended before this web request finished. Ask the user to sign in to WASD Engine again,'
+        + ' then try again.',
     })
     expect(request.aborted).toBe(true)
   })

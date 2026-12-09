@@ -2,8 +2,8 @@
  * The Host's walk of a game project for the asset tools: a breadth-first listing of the project folder that collects
  * every file of a listed format with its size. Like the Assets tab's scan, it skips hidden folders (a name starting
  * with `.`, such as `.godot` and `.git`) and `node_modules`, lists a folder reached again through a link once, and
- * stops at the folder and asset caps. A link is followed only when its real path lies inside the project folder's, so
- * that a link inside the project lists nothing outside it.
+ * stops at the folder and asset caps. A link is followed only when its real path lies inside the project folder's, also
+ * in a walk of a folder below the project folder, so that a link inside the project lists nothing outside it.
  * @module @deepseek-ai/dsh-game-assets/src/scan
  */
 import type { Dirent } from 'node:fs'
@@ -68,16 +68,19 @@ export function entersFolder(name: string): boolean {
 }
 
 /**
- * Walk a project folder.
- * @param root - absolute path of the project folder.
+ * Walk a project folder, or a folder in it.
+ * @param root - absolute path of the folder to walk.
+ * @param project - absolute path of the project folder, the walked folder or one above it, inside whose real path a link
+ * must lead to be followed.
  * @param limits - the walk's caps.
  * @param signal - cancellation.
- * @returns the assets found.
- * @throws when the project folder itself cannot be listed, or on cancellation.
+ * @returns the assets found, with paths relative to `root`.
+ * @throws the file system's error when the walked folder itself cannot be listed, or the abort reason on cancellation.
  */
-export async function scanProject(root: string, limits: ScanLimits, signal: AbortSignal): Promise<ProjectScan> {
+export async function scanProject(root: string, project: string, limits: ScanLimits, signal: AbortSignal): Promise<ProjectScan> {
   const assets: ProjectAsset[] = []
   const realRoot = await realpath(root)
+  const realProject = project === root ? realRoot : await realpath(project)
   const seen = new Set<string>([realRoot])
   let pending: string[] = ['']
   let listed = 0
@@ -112,7 +115,7 @@ export async function scanProject(root: string, limits: ScanLimits, signal: Abor
         if (entry.isSymbolicLink()) {
           try {
             // A link counts only where it leads inside the project.
-            if (!insideFolder(realRoot, await realpath(absolute))) continue
+            if (!insideFolder(realProject, await realpath(absolute))) continue
             const target = await stat(absolute)
             directory = target.isDirectory()
             file = target.isFile()

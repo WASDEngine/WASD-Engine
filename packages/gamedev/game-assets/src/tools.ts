@@ -21,7 +21,7 @@ import { describeDetails, describeSearch, describeSheet, describeSummary, sizeTe
 import { exportOf, extensionOf, formatOf, isBlendFormat, NAME_ORDER } from './formats.ts'
 import { MAX_NAMED_FILES, type ModelCosts } from './model-cost.ts'
 import { ANSWER_LIMITS, parseDetails } from './result.ts'
-import { scanProject, type ScanLimits } from './scan.ts'
+import { scanProject, type ProjectScan, type ScanLimits } from './scan.ts'
 import {
   assetSheetGrid, commonFolder, drawAssetSheet, makeSheetFolder, MAX_SHEET_NUMBER, measureSheetImages, saveNumberedSheet,
   SHEET_FOLDER_EXTENSIONS, SHEETS_FOLDER, sheetsFolderFor, sheetStem, writeNewFile, type SheetLook, type SheetSource,
@@ -78,6 +78,8 @@ export const ASSET_ERROR = {
   tooLarge: 'ASSET_TOO_LARGE',
   /** A file has the path of the sheet a call writes, or files have every numbered name a sheet without a name may take. */
   exists: 'ASSET_EXISTS',
+  /** A folder that a call names cannot be read, such as one without permission. */
+  unreadable: 'ASSET_UNREADABLE',
 } as const
 
 /** The message of a call that no window answered. */
@@ -216,6 +218,7 @@ const SHEET_SCHEMA = {
     small: { type: 'integer' },
     folder: { type: 'string', required: true, description: 'The deepest folder that holds every image, relative to the project folder.' },
     found: { type: 'integer', description: 'Images the paths hold, when more than the picture draws.' },
+    unreadable: { type: 'integer', description: 'Folders below the paths that could not be read, so their images are not on the picture.' },
     entries: {
       type: 'array',
       required: true,
@@ -481,6 +484,34 @@ interface SheetSources {
   readonly sources: readonly SheetSource[]
   /** Images the paths hold, the drawn ones and the rest. */
   readonly found: number
+  /** Folders below the named folders that could not be listed, so their images are missing. */
+  readonly unreadable: number
+}
+
+/**
+ * Whether a failure is the file system's, which names its error code and the call that failed.
+ * @param error - the failure.
+ * @returns true for an error of a file system call, such as `EACCES` from `scandir`.
+ */
+function isDiskFailure(error: unknown): error is NodeJS.ErrnoException {
+  const { code, syscall } = error instanceof Error ? error as NodeJS.ErrnoException : {}
+  return typeof code === 'string' && typeof syscall === 'string'
+}
+
+/**
+ * The failure of the walk of a folder that a call names, as the agent gets it.
+ * @param project - absolute project folder.
+ * @param path - the folder's path relative to the project folder.
+ * @param error - the file system's failure.
+ * @returns `ASSET_NOT_FOUND` for a folder that went away since the call looked it up, else `ASSET_UNREADABLE`.
+ */
+function unlistedFolder(project: string, path: string, error: NodeJS.ErrnoException): HarnessError {
+  if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+    return new HarnessError(`No file or folder at ${path} in ${project}. List the project's images with asset_search.`, ASSET_ERROR.missing, { cause: error })
+  }
+  const shown = path === '' ? 'The project folder' : path
+  const reason = error.code === 'EACCES' || error.code === 'EPERM' ? ': permission denied' : ` (${String(error.code)})`
+  return new HarnessError(`${shown} cannot be read${reason}; pass folders and images that WASD Engine may read.`, ASSET_ERROR.unreadable, { cause: error })
 }
 
 /**
@@ -491,16 +522,19 @@ interface SheetSources {
  * @param paths - the files and folders the call names, relative to the project folder or absolute inside it.
  * @param host - the walk's caps and the most images of a sheet.
  * @param signal - cancellation.
- * @returns the images, from 1 to `host.maxSheetImages` of them, and how many the paths hold.
+ * @returns the images, from 1 to `host.maxSheetImages` of them, how many the paths hold, and how many folders below
+ * them could not be listed. A link in a folder counts where it leads inside the project folder.
  * @throws {HarnessError} `ASSET_OUTSIDE_PROJECT` for a path outside the project folder or a link that leads out of it,
  * `ASSET_NOT_FOUND` for a path with nothing at it, `ASSET_FORMAT` for a file that is not an image, `ASSET_TOO_LARGE`
- * for a folder with more files than one walk reads, and `ASSET_ARGUMENT` for no images.
+ * for a folder with more files than one walk reads, `ASSET_UNREADABLE` for a folder that cannot be listed, and
+ * `ASSET_ARGUMENT` for no images.
  */
 async function sheetSources(project: string, paths: readonly string[], host: AssetToolHost, signal: AbortSignal): Promise<SheetSources> {
   const sources = new Map<string, SheetSource>()
   const add = (source: SheetSource): void => {
     if (!sources.has(source.path)) sources.set(source.path, source)
   }
+  let unreadable = 0
   for (const named of paths) {
     signal.throwIfAborted()
     const absolute = resolve(project, named.trim())
@@ -513,8 +547,15 @@ async function sheetSources(project: string, paths: readonly string[], host: Ass
       fail(`${path} leads outside the project folder ${project} through a link, so asset_sheet does not read it.`, ASSET_ERROR.outside)
     }
     if (info.isDirectory()) {
-      const scan = await scanProject(absolute, host.scanLimits, signal)
+      let scan: ProjectScan
+      try {
+        scan = await scanProject(absolute, project, host.scanLimits, signal)
+      } catch (error) {
+        if (!signal.aborted && isDiskFailure(error)) throw unlistedFolder(project, path, error)
+        throw error
+      }
       if (scan.truncated) fail(`${shown} holds more files than one walk reads; pass smaller folders.`, ASSET_ERROR.tooLarge)
+      unreadable += scan.unreadable
       for (const asset of scan.assets) {
         if (SHEET_FOLDER_EXTENSIONS.has(extensionOf(asset.name))) {
           add({ path: path === '' ? asset.path : `${path}/${asset.path}`, absolute: join(absolute, ...asset.path.split('/')) })
@@ -530,7 +571,7 @@ async function sheetSources(project: string, paths: readonly string[], host: Ass
   if (sources.size === 0) {
     fail(`${paths.length === 1 ? `${paths.join('')} holds` : `${paths.join(', ')} hold`} no .png, .jpg, .jpeg, .webp, or .gif images.`, ASSET_ERROR.argument)
   }
-  return { sources: [...sources.values()].slice(0, host.maxSheetImages), found: sources.size }
+  return { sources: [...sources.values()].slice(0, host.maxSheetImages), found: sources.size, unreadable }
 }
 
 /**
@@ -589,7 +630,7 @@ export function assetToolDefinitions(host: AssetToolHost, surface: AssetToolSurf
       const offset = checkedInteger(args.offset, 0, 'offset', 0, Number.MAX_SAFE_INTEGER)
       const project = await host.project(exec)
       const folder = args.folder === undefined ? undefined : workspaceFolder(project, args.folder)
-      const scan = await scanProject(project, host.scanLimits, exec.signal)
+      const scan = await scanProject(project, project, host.scanLimits, exec.signal)
       const kind = args.kind === undefined ? undefined : args.kind === '2d' ? 'image' : 'model'
       const listed: ListedAsset[] = scan.assets
         .filter(asset => kind === undefined || asset.format.kind === kind)
@@ -648,7 +689,7 @@ export function assetToolDefinitions(host: AssetToolHost, surface: AssetToolSurf
       }
       const project = await host.project(exec)
       const named = args.sheet === undefined ? undefined : await namedSheet(project, args.sheet)
-      const { sources, found } = await sheetSources(project, args.paths, host, exec.signal)
+      const { sources, found, unreadable } = await sheetSources(project, args.paths, host, exec.signal)
       const measured = await measureSheetImages(sources, exec.signal)
       if (measured.every(image => image.size === undefined)) {
         noImageDrawn(measured.map(image => ({ path: image.source.path, notDrawn: image.notDrawn })))
@@ -709,6 +750,7 @@ export function assetToolDefinitions(host: AssetToolHost, surface: AssetToolSurf
         ...small === undefined ? {} : { small },
         folder,
         ...found > sources.length ? { found } : {},
+        ...unreadable > 0 ? { unreadable } : {},
         entries: drawn.entries.map(entry => ({ ...entry })),
         images: kept,
         ...sees ? {} : { imagesOmitted: true },
@@ -782,7 +824,7 @@ export function assetToolDefinitions(host: AssetToolHost, surface: AssetToolSurf
       let drawn = info
       let requested: string | undefined
       if (isBlendFormat(format)) {
-        const scan = await scanProject(project, host.scanLimits, exec.signal)
+        const scan = await scanProject(project, project, host.scanLimits, exec.signal)
         const exported = exportOf({ path: target.path, name: pathName(target.path), folder: pathFolder(target.path), format }, scan.assets)
         if (exported === undefined) {
           fail(`${target.path} is a Blender file, which the viewer cannot read, and the project has no model of the same name exported from it. Export it as GLB beside it, or look at it with Blender's render_preview.`, ASSET_ERROR.blend)

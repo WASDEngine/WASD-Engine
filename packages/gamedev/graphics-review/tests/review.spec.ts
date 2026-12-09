@@ -494,7 +494,7 @@ describe('graphics_review', () => {
     expect(await sharp(current.models.stored[0]?.data).metadata()).toMatchObject({ format: 'jpeg', width: 1568, height: 733 })
   })
 
-  it('refuses a file above the size limit, one that cannot be converted, and a path the system cannot look up', async () => {
+  it('refuses a file above the size limit, one that cannot be converted, and links that loop', async () => {
     current = await compose({ maxImageBytes: 1024 * 1024 })
     await writeFile(join(current.work, 'huge.png'), Buffer.alloc(1024 * 1024 + 1))
     const whole = await sharp({ create: { width: 300, height: 300, channels: 3, background: '#000', noise: { type: 'gaussian', mean: 128, sigma: 30 } } })
@@ -502,11 +502,11 @@ describe('graphics_review', () => {
     await writeFile(join(current.work, 'cut.png'), whole.subarray(0, Math.floor(whole.byteLength / 2)))
     expect(text(await review(current, { image: 'huge.png', work: 'x', subject: 'x' }))).toContain('huge.png is larger than 1 MB; pass a smaller image, such as a screenshot.')
     expect(text(await review(current, { image: 'cut.png', work: 'x', subject: 'x' }))).toContain('cut.png could not be converted for the review; save it as PNG and try again.')
-    // Two links to each other fail the lookup with the system's own error; Windows links need privileges.
+    // Two links to each other fail the lookup, which the refusal names; Windows links need privileges.
     if (process.platform !== 'win32') {
       await symlink('b.png', join(current.work, 'a.png'))
       await symlink('a.png', join(current.work, 'b.png'))
-      expect(text(await review(current, { image: 'a.png', work: 'x', subject: 'x' }))).toContain('ELOOP')
+      expect(text(await review(current, { image: 'a.png', work: 'x', subject: 'x' }))).toContain('a.png is a symbolic link that loops; pass the path of the image file itself.')
     }
     expect(current.models.requests).toEqual([])
   })
@@ -523,7 +523,7 @@ describe('graphics_review', () => {
     expect(current.models.requests).toEqual([])
   })
 
-  it('refuses a missing file, a folder, a file that is not an image, and a GIF, before any request', async () => {
+  it('refuses a missing file, a folder, a file that is not an image, a GIF, and a network path, before any request', async () => {
     current = await compose()
     await mkdir(join(current.work, 'folder'))
     await writeFile(join(current.work, 'notes.png'), 'not an image')
@@ -532,6 +532,8 @@ describe('graphics_review', () => {
     expect(text(await review(current, { image: 'folder', work: 'x', subject: 'x' }))).toContain('is a folder; pass the path of a PNG, JPEG, or WebP image.')
     expect(text(await review(current, { image: 'notes.png', work: 'x', subject: 'x' }))).toContain('is not an image WASD Engine can read')
     expect(text(await review(current, { image: 'loop.gif', work: 'x', subject: 'x' }))).toContain('is a gif file; pass a PNG, JPEG, or WebP image.')
+    expect(text(await review(current, { image: '//fileserver/share/a.png', work: 'x', subject: 'x' })))
+      .toContain('//fileserver/share/a.png is a network path; pass an image on this computer.')
     expect(text(await review(current, { image: 'gone.png', work: 'x', subject: '  ' }))).toContain('Pass subject: what the image shows and what it is for.')
     expect(text(await review(current, { image: 'gone.png', work: ' \t', subject: 'x' })))
       .toContain('Pass work: a short name for the work under review, the same in each review of a batch.')

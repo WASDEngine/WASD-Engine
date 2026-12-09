@@ -225,6 +225,7 @@ async function makeSound(
   try {
     audio = await generateWithin(host.api, 'sound-effects', soundBody(sound), signal, host.generationTimeoutMs)
   } catch (error) {
+    // The API charged a sound it answered with, also when the sound's time limit stopped the download.
     if (error instanceof AudioRequestError && error.kind === 'lost') return { row: { ...named, status: 'unsaved', reason: 'could not be saved: its download broke off.' } }
     throw error
   }

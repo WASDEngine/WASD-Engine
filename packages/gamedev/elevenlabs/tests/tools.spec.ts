@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as ElevenLabs from '../src/index.ts'
 import { callTool, compose, text, TOKEN, type Composition } from './composition.ts'
 import { CONSENT_STATEMENT } from '../src/consent.ts'
-import { CLONE_ID, MP3, take, WAV } from './fixtures.ts'
+import { answerArrived, CLONE_ID, MP3, take, WAV } from './fixtures.ts'
 
 const TOOLS = ['elevenlabs_voices', 'elevenlabs_speech', 'elevenlabs_sound_effect', 'elevenlabs_music', 'elevenlabs_clone_voice', 'elevenlabs_delete_voice']
 
@@ -112,6 +112,19 @@ describe('elevenlabs_speech', () => {
     expect(current.api.requests.at(-1)?.body.format).toBe('wav')
     expect(await readFile(join(current.work, 'audio/line.wav'))).toEqual(WAV)
     expect(await files(current.work)).toEqual(['audio/line.wav'])
+  })
+
+  it('ends a call cancelled while its audio arrives with the cancellation, though the API made the audio', async () => {
+    const current = await composed()
+    current.api.stall = () => true
+    const arrived = answerArrived(body => body.text === 'Hi.')
+    const cancel = new AbortController()
+    const call = callTool(current, 'elevenlabs_speech', { text: 'Hi.', voice_id: 'JBFqnCBsd6RMkjVDRZzb', path: 'line.mp3' }, cancel.signal)
+    await arrived
+    cancel.abort()
+    const result = await call
+    expect(result.error?.info).toEqual({ name: 'AbortError', code: 'ABORTED' })
+    expect(await files(current.work)).toEqual([])
   })
 
   it.each([

@@ -136,10 +136,6 @@ export function apply(ctx: Context, config: Config): void {
   ctx.tools.register(graphicsReviewToolDefinition({
     ...base,
     async image(requested, exec) {
-      // A Windows network path (`\\host\share`, `//host/share`) would connect to another computer with the user's credentials.
-      if (/^[\\/]{2}/u.test(requested)) {
-        throw new HarnessError(`${requested} is a network path; pass an image on this computer.`, GRAPHICS_REVIEW_ERROR.argument)
-      }
       if (isAbsolute(requested)) return requested
       if (exec.agent === undefined) throw new HarnessError('Pass image as an absolute path.', GRAPHICS_REVIEW_ERROR.argument)
       return resolve(await ctx.workingDirectory.ensure(exec.agent, exec.signal), requested)

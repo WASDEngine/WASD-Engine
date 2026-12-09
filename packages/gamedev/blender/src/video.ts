@@ -6,13 +6,14 @@
  * The script measures the files, lays the scenes out, renders the .mp4 file and the .srt file of its captions unless
  * the edit is a draft, and leaves `report.json` and JPEG sheets of frames in the run's `files` folder, or `error.json`
  * for an edit that does not fit together, such as narration longer than its scene. The result gives the timeline as
- * text and shows the first sheets.
+ * text and shows the first sheets. The script renders the video into a hidden file beside the output, which the tool
+ * deletes when the run did not finish, since a stopped Blender cannot delete it.
  * @module
  */
 import { randomUUID } from 'node:crypto'
 import type { BigIntStats } from 'node:fs'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import { defineAppTool, formatBytes, materializePayload, type AppTool, type AppToolDependencies, type AppToolResult } from '@deepseek-ai/dsh-app-mcp'
 import { absolutePath } from './paths.ts'
@@ -75,6 +76,21 @@ const Sound = z.object({
   at: z.number().min(0).describe('Video second it plays at.'),
   volume_db: z.number().min(-30).max(12).optional().describe('Decibels from its even level. Default: 0.'),
 })
+
+/**
+ * The hidden file beside `output` that `partial_path` in `py/wasd_edit_video.py` names, which the render writes before
+ * renaming it to `output`: `.<name>.rendering.mp4`, where the name is the output's file name without its extension, as
+ * Python's `os.path.splitext` takes it off, with `_` for each `#`, which Blender reads as a frame number.
+ * @param output - the edit's output path.
+ * @returns the hidden file's path.
+ */
+export function partialVideoPath(output: string): string {
+  const name = basename(output)
+  const dot = name.lastIndexOf('.')
+  // A name whose only dots lead it has no extension.
+  const stem = /[^.]/u.test(name.slice(0, Math.max(0, dot))) ? name.slice(0, dot) : name
+  return join(dirname(output), `.${stem.replaceAll('#', '_')}.rendering.mp4`)
+}
 
 /** The arguments of `edit_video`. */
 export type EditVideoArgs = z.infer<z.ZodObject<ReturnType<typeof editVideoInput>>>
@@ -459,6 +475,8 @@ export function editVideoTool(dependencies: AppToolDependencies, scripts: Pick<B
       await mkdir(folder, { recursive: true })
       const editPath = join(folder, `${randomUUID()}.json`)
       await writeFile(editPath, JSON.stringify(spec))
+      // Set by the read: a run that finished renamed the hidden file into place.
+      const run = { finished: false }
       try {
         // The result reads the run's files while newer calls cannot prune its folder.
         return await scripts.runAndRead({
@@ -466,9 +484,15 @@ export function editVideoTool(dependencies: AppToolDependencies, scripts: Pick<B
           runs: [{ args: [editPath], name: 'edit-video' }],
           timeoutMs: (args.timeout_seconds ?? defaultTimeoutSeconds) * 1000,
           callTimeoutMs: dependencies.maxTimeoutMs,
-        }, signal, editResult)
+        }, signal, async (report) => {
+          run.finished = report.runs[0]?.status === 'finished'
+          return await editResult(report)
+        })
       } finally {
         await rm(editPath, { force: true })
+        // Blender stopped at its time limit, by cancellation, or by the server's close leaves the hidden file; a draft
+        // renders none, so a file there belongs to another call's render.
+        if (!run.finished && !spec.draft) await rm(partialVideoPath(spec.output), { force: true })
       }
     },
   })

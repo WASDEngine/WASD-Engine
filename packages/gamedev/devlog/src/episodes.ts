@@ -10,6 +10,7 @@
  * make them stay in. An entry counts as covered once a video was rendered in the folder of a devlog video that covers it.
  * @module @deepseek-ai/dsh-devlog/src/episodes
  */
+import type { Dirent } from 'node:fs'
 import { lstat, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
@@ -207,7 +208,8 @@ function episodeFile(text: string): EpisodeFile | undefined {
 }
 
 /**
- * The devlog videos started in a project, each with its covered entries.
+ * The devlog videos started in a project, each with its covered entries; a video's folder or a rendered video that goes
+ * away while they are read is left out.
  * @param project - the project folder's real path.
  * @returns the videos, oldest first.
  */
@@ -224,13 +226,25 @@ async function readEpisodes(project: string): Promise<(DevlogEpisodeView & { rea
     const file = await textOf(join(folder, name, EPISODE_FILE))
     const content = file === undefined ? undefined : episodeFile(file)
     if (content === undefined) return []
-    const videos = (await readdir(join(folder, name), { withFileTypes: true }))
-      .filter(item => item.isFile() && !item.name.startsWith('.') && extname(item.name).toLowerCase() === '.mp4')
+    let items: Dirent[]
+    try {
+      items = await readdir(join(folder, name), { withFileTypes: true })
+    } catch (error) {
+      // ENOENT: the folder went away after its episode.json was read, and with it the devlog video.
+      if (missing(error)) return []
+      throw error
+    }
+    const videos = items.filter(item => item.isFile() && !item.name.startsWith('.') && extname(item.name).toLowerCase() === '.mp4')
     const dated = await Promise.all(videos.map(async (item) => {
-      const info = await stat(join(folder, name, item.name))
-      return { name: item.name, time: info.mtimeMs }
+      try {
+        return [{ name: item.name, time: (await stat(join(folder, name, item.name))).mtimeMs }]
+      } catch (error) {
+        // ENOENT: the video went away after the folder was listed.
+        if (missing(error)) return []
+        throw error
+      }
     }))
-    const latest = dated.sort((left, right) => right.time - left.time)[0]
+    const latest = dated.flat().sort((left, right) => right.time - left.time)[0]
     const path = `${DEVLOG_FOLDER}/${EPISODES_FOLDER}/${name}`
     return [{
       folder: path, number: content.number, created: content.created, entries: content.entries,

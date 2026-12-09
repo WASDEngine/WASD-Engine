@@ -369,6 +369,48 @@ describe('the devlog\'s text', () => {
     expect(lastDay('## 2026-11-29\n\n```coyote_time``` is now 0.1 s.\n\n## 2026-11-30\n')).toBe('2026-11-30')
   })
 
+  it('refuses details that leave open an HTML block that runs until its end marker, as CommonMark reads them', () => {
+    const unclosed = (end: string): string => `details must close each HTML block they open: end it with ${end}, or the devlog's later entries would read as HTML.`
+    const open: readonly (readonly [string, string])[] = [
+      // Such a block also interrupts a paragraph, and its name is read in any case.
+      ['Higher jumps.\n<!-- tune the gravity next', '-->'],
+      ['<pre>\nvelocity.y = JUMP', '</pre>'],
+      ['  <Script type="module">\nlet jump = 4', '</script>'],
+      ['<style>', '</style>'],
+      ['<textarea\nnotes', '</textarea>'],
+      ['<?php echo $jump;', '?>'],
+      ['<!DOCTYPE html', '>'],
+      ['<![CDATA[\nx < y', ']]>'],
+    ]
+    for (const [details, end] of open) expect(() => checkedDetails(details, 200), details).toThrow(unclosed(end))
+    // Blocks that end, on their first line or a later one, by any of the four end tags, and HTML that ends at a blank line,
+    // inside a paragraph, a list item, or code, take in nothing after the details.
+    const closed = [
+      '<!-- tuning -->\nHigher jumps.', '<!--\nThe old jump.\n-->\nDone.', '<pre>\nvar a := 1\n</STYLE>', '<!DOCTYPE html>', '<?xml?>',
+      '<div>\nThe jump', 'Gravity <!-- was 9.8', '- <!-- the old jump', 'Code:\n\n    <!-- code', '```\n<!--\n```',
+    ]
+    for (const details of closed) expect(checkedDetails(details, 200)).toBe(details)
+    // A fence inside an HTML block opens no code block, so the fence after the block opens one, which stays open.
+    expect(() => checkedDetails('<!--\n```\n-->\n```', 200)).toThrow('details must close each code block they open: end it with a line of ```')
+  })
+
+  it('refuses a line of = or - right under a paragraph, which makes it a level 1 or 2 heading, as CommonMark reads it', () => {
+    const heading = 'details must not hold headings, which the devlog uses for its dates and titles: a line of only = or - right under text makes the text one; put a blank line between them, or use short lines or bullets.'
+    const underlined = [
+      'Higher jumps\n---', 'Summary\n=======', 'Higher jumps\n   -  ', 'Double jump.\nCoyote time 0.1 s.\n==', 'Higher.\n    Gravity 9.8.\n---',
+      '- Double jump\n  ---', 'Fixed the jump.\n\n> Tested.\n\nWorks\n---',
+    ]
+    for (const details of underlined) expect(() => checkedDetails(details, 200), details).toThrow(heading)
+    // A rule after a blank line, a list, a quote, code, or a heading, a lazy line in a list item, too deep a line, and a
+    // line in an HTML block underline nothing.
+    const plain = [
+      'Higher jumps\n\n---\nTuning next.', '- Double jump\n---', '- Double jump\n===', '> Tested\n---', '> Tested\nin the menu\n---',
+      '```\nvar a := 1\n```\n---', 'Code:\n\n    var a := 1\n---', '#### Tuning\n---', 'Higher.\n    ---', 'Higher.\n***', 'Higher.\n- - -',
+      '<!--\nThe old jump\n---\n-->',
+    ]
+    for (const details of plain) expect(checkedDetails(details, 200)).toBe(details)
+  })
+
   it('ends a code block that the devlog leaves open before the entry it appends', () => {
     const block = entryText('Double jump', 'Higher.', [])
     expect(appendedText('## 2026-11-30\n\n### Start\n\n```gdscript\nvar speed := 4\n', '2026-11-30', block)).toBe('```\n\n### Double jump\n\nHigher.\n')

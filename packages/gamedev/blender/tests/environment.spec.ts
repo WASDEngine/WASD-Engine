@@ -163,6 +163,8 @@ function workerDependencies<W extends { readonly ready: WorkerReady }>(
 
 /** The worker scope the pool would pass: a Session and its numbered folder. */
 const SCOPE = { key: 'session:spec', directory: '/data/blender/workers/1' }
+/** The variables that put the temporary files of Blender and of Python in the `tmp` folder of {@link SCOPE}'s directory. */
+const WORKER_TEMP = { TMPDIR: '/data/blender/workers/1/tmp', TEMP: '/data/blender/workers/1/tmp', TMP: '/data/blender/workers/1/tmp' }
 
 describe('parseServerOptions', () => {
   it('accepts the options the plugin sends and names invalid fields', () => {
@@ -668,7 +670,7 @@ describe('BlenderWorkers', () => {
       .rejects.toBe(appFailure)
   })
 
-  it('starts a worker from the resolved launch with its own Blender user folder, and reports setup notes once', async () => {
+  it('starts a worker from the resolved launch with its own Blender user folder and folder for temporary files, and reports setup notes once', async () => {
     const host = new FakeHost({ executables: ['/usr/bin/uv'] })
     const start = vi.fn(async () => ({ ready: { app: 'blender', version: '5.2.3', python: '3.13.16' } }))
     const workers = new BlenderWorkers(OPTIONS, workerDependencies(host, start))
@@ -677,12 +679,13 @@ describe('BlenderWorkers', () => {
     expect(start).toHaveBeenCalledWith({
       argv: [VENV_PYTHON, '-I', '-X', 'utf8', '-u', SCRIPT],
       cwd: '/data/blender/workers/1',
-      env: { PATH: '/usr/bin:/bin', WASD_MODEL_LIBRARY: LIBRARY, BLENDER_USER_RESOURCES: '/data/blender/workers/1/blender-user' },
+      env: { PATH: '/usr/bin:/bin', WASD_MODEL_LIBRARY: LIBRARY, BLENDER_USER_RESOURCES: '/data/blender/workers/1/blender-user', ...WORKER_TEMP },
       readyTimeoutMs: 30_000,
       logTailBytes: 65_536,
     }, signal)
     expect(host.made[0]).toBe('/data/blender')
     expect(host.made).toContain('/data/blender/workers/1/blender-user')
+    expect(host.made).toContain('/data/blender/workers/1/tmp')
     expect(workers.takeNotes()).toEqual([
       `Installed Python 3.13 and bpy 5.2.3 into ${VENV} (first use).`,
       'Blender 5.2.3 started (bpy module, Python 3.13.16) with its default scene.',
@@ -694,7 +697,9 @@ describe('BlenderWorkers', () => {
     const start = vi.fn(async () => ({ ready: { app: 'blender', version: '5.2.3', python: '3.13.16' } }))
     await new BlenderWorkers({ ...OPTIONS, workerCores: 4 }, workerDependencies(installedHost(), start)).start(signal, SCOPE)
     expect(start).toHaveBeenCalledWith(expect.objectContaining({
-      env: { PATH: '/usr/bin:/bin', WASD_MODEL_LIBRARY: LIBRARY, BLENDER_USER_RESOURCES: '/data/blender/workers/1/blender-user', WASD_BLENDER_THREADS: '4' },
+      env: {
+        PATH: '/usr/bin:/bin', WASD_MODEL_LIBRARY: LIBRARY, BLENDER_USER_RESOURCES: '/data/blender/workers/1/blender-user', ...WORKER_TEMP, WASD_BLENDER_THREADS: '4',
+      },
     }), signal)
   })
 
