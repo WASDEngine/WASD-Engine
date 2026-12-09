@@ -87,6 +87,8 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
     'sheetGrid',
     // Draws a sheet with the sharp module its caller passes, from its arguments alone, and keeps no module state.
     'drawSheet',
+    // Formats what a failed fetch threw, with the causes it wraps, from its argument alone; keeps no module state.
+    'fetchFailureText',
   ],
   // The shipped profile templates are plain data; a consumer reads their bundle names only.
   '@deepseek-ai/dsh-official-bundles': ['PROFILE_TEMPLATES'],
