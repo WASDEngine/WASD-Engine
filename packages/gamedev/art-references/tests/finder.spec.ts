@@ -157,16 +157,18 @@ describe('ReferenceFinder.find', () => {
     ])
   })
 
-  it('fills the sheet up to its limit, keeps going when one query\'s search fails, and fails when every search does', async () => {
+  it('fills the sheet up to its limit, and reports each query whose search fails without failing the search', async () => {
     const web = new FakeWeb()
     const hits: WebSearchHit[] = []
     for (let index = 0; index < 6; index++) {
       web.page(`https://site${index}.example/`, previewPage(`Page ${index}`, '/p.png')).image(`https://site${index}.example/p.png`, await patternImage(200, 200, 20 + index))
       hits.push({ url: `https://site${index}.example/` })
     }
-    const limited = await (await finder(web, searchOf({ ok: hits }), { maxCandidates: 4 })).find({ queries: ['ok', 'broken'], pages: [] }, new AbortController().signal)
+    const limited = await (await finder(web, searchOf({ ok: hits }), { maxCandidates: 4 })).find({ queries: ['broken', 'ok'], pages: [] }, new AbortController().signal)
     expect(limited.candidates.map(candidate => candidate.number)).toEqual([1, 2, 3, 4])
-    await expect((await finder(web, searchOf({}))).find({ queries: ['broken'], pages: [] }, new AbortController().signal)).rejects.toThrow('search failed for broken')
+    expect(limited.failedSearches).toEqual([{ query: 'broken', error: new Error('search failed for broken') }])
+    const none = await (await finder(web, searchOf({}))).find({ queries: ['broken'], pages: [] }, new AbortController().signal)
+    expect([none.candidates.length, none.pages, none.sheet, none.failedSearches.map(failed => failed.query)]).toEqual([0, 0, undefined, ['broken']])
   })
 
   it('reports no sheet when nothing usable is found', async () => {

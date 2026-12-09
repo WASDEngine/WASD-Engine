@@ -131,11 +131,47 @@ describe('reference_search', () => {
     expect(current.searches).toEqual([])
   })
 
-  it('fails with the web search\'s message when every search fails', async () => {
+  it('fails as a failed search, not an empty result, when every query\'s web search fails and no page is named', async () => {
     const current = await composed()
-    const result = await callTool(current, 'reference_search', { queries: ['knight'] })
-    expect(result.isError).toBe(true)
-    expect(text(result)).toContain('Web search is not available: sign in to WASD Engine.')
+    const after = 'This is a failed search, not an empty result. Pass pages instead, such as a page the user linked or one another '
+      + 'search tool found, to take their images, or save images by their addresses with reference_save.'
+    const failed = await callTool(current, 'reference_search', { queries: ['knight', 'knight walk'] })
+    expect(failed.isError).toBe(true)
+    expect(text(failed)).toContain([
+      'The web search for "knight", "knight walk" failed: Web search is not available: sign in to WASD Engine.',
+      after,
+    ].join('\n'))
+    // Without a search provider, the web service's own failure says that searching again cannot help.
+    current.unregisterSearch()
+    const unset = await callTool(current, 'reference_search', { queries: ['knight'] })
+    expect(unset.isError).toBe(true)
+    expect(text(unset)).toContain([
+      'Web search is not set up in this app, so "knight" was not searched: no usable web provider is registered. '
+        + 'Searching again fails the same way until the user sets up web search on the Web search and fetch settings page.',
+      after,
+    ].join('\n'))
+  })
+
+  it('names the queries whose web search failed beside what the other queries and the pages found', async () => {
+    const current = await composed()
+    await knightWeb(current)
+    const partial = await callTool(current, 'reference_search', { queries: ['knight pixel art sprite', 'knight shield'] })
+    expect(text(partial).split('\n').slice(0, 2)).toEqual([
+      'Found 2 reference images for "knight pixel art sprite", "knight shield" (1 page read).',
+      'The web search for "knight shield" failed: Web search is not available: sign in to WASD Engine.',
+    ])
+    expect(value(partial).failedSearches).toEqual([{ query: 'knight shield', reason: 'Web search is not available: sign in to WASD Engine.' }])
+    // A named page still runs without a search provider, and the result says the query was not searched.
+    current.web.page('https://bare.example/', '<title>Bare</title>')
+    current.unregisterSearch()
+    const bare = await callTool(current, 'reference_search', { queries: ['knight'], pages: ['https://bare.example/'] })
+    expect(text(bare)).toBe([
+      'No usable reference images for "knight", https://bare.example/ (1 page read; 1 gave no usable image).',
+      'Web search is not set up in this app, so "knight" was not searched: no usable web provider is registered. '
+        + 'Searching again fails the same way until the user sets up web search on the Web search and fetch settings page.',
+      'Pass other pages whose images you want, or save images by their addresses with reference_save.',
+    ].join('\n'))
+    expect(value(bare).failedSearches).toEqual([{ query: 'knight', reason: 'no usable web provider is registered', notSetUp: true }])
   })
 })
 

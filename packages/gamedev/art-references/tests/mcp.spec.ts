@@ -115,6 +115,15 @@ describe('the reference tools over WASD Engine\'s MCP server', () => {
     expect((await readdir(join(project, 'references', 'knight'))).sort()).toEqual(['01-pixel-knight-pack.png', '02-sword-slash.frames.png', '02-sword-slash.gif', 'SOURCES.md'])
   }, TIMEOUT)
 
+  it('tells a connected agent that web search is not set up when the app has no search provider', async () => {
+    const current = await connected()
+    current.unregisterSearch()
+    const found = await current.client.callTool({ name: 'reference_search', arguments: { queries: ['knight sprite'] } })
+    expect(found.isError).toBe(true)
+    expect(text(found)).toContain('Web search is not set up in this app, so "knight sprite" was not searched: no usable web provider is registered.')
+    expect(text(found)).toContain('This is a failed search, not an empty result.')
+  }, TIMEOUT)
+
   it('refuses a save without an absolute, existing project folder', async () => {
     const { client, work } = await connected()
     const relative = await client.callTool({ name: 'reference_save', arguments: { project: 'game', subject: 'knight', images: ['https://itch.example/cover.png'] } })

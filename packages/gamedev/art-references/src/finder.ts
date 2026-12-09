@@ -5,7 +5,8 @@
  * large enough to study, and only then kept in the plugin's cache folder, where a later save finds it without
  * downloading it again; a cached file that no longer decodes is dropped from the cache. The same picture found twice,
  * at another size or on another site, is kept once, and the rest are numbered on a contact sheet. A page or image that
- * fails in any way counts as unusable and never fails the search.
+ * fails in any way counts as unusable, and a query whose web search fails is reported with its failure; neither fails
+ * the search.
  * @module @deepseek-ai/dsh-art-references/src/finder
  */
 import { createHash, randomUUID } from 'node:crypto'
@@ -107,6 +108,13 @@ export interface SheetImage {
   readonly video?: string
 }
 
+/** A query whose web search failed. */
+export interface FailedSearch {
+  readonly query: string
+  /** What the web search threw. */
+  readonly error: unknown
+}
+
 /** The outcome of one reference search. */
 export interface FindResult {
   /** The images found, in number order. */
@@ -119,6 +127,8 @@ export interface FindResult {
   readonly unusable: number
   /** Images dropped because an earlier one shows the same picture. */
   readonly duplicates: number
+  /** Queries whose web search failed, in query order; the search went on with the other queries and the named pages. */
+  readonly failedSearches: readonly FailedSearch[]
 }
 
 /** The pages a call names directly, and the queries it searches for. */
@@ -535,11 +545,11 @@ export class ReferenceFinder {
    * Search for reference images.
    * @param request - the queries to search for and the pages to read.
    * @param signal - cancellation.
-   * @returns the numbered images and their contact sheet.
-   * @throws Error from the web search, such as a signed-out account; failures of single pages and images are counted.
+   * @returns the numbered images, their contact sheet, and the queries whose web search failed; failures of single
+   * pages and images are counted.
    */
   async find(request: FindRequest, signal: AbortSignal): Promise<FindResult> {
-    const sources = await this.sources(request, signal)
+    const { sources, failedSearches } = await this.sources(request, signal)
     const pages = sources.filter(source => source.kind !== 'image')
     const read = await eachLimited(sources, this.limits.concurrency, async (source): Promise<Offer[]> => {
       if (source.kind === 'image') return [{ image: source.url, page: source.url, title: source.title, site: siteOf(source.url) }]
@@ -614,7 +624,7 @@ export class ReferenceFinder {
       ...offer.video === undefined ? {} : { video: offer.video },
       format: cached.format, width: cached.width, height: cached.height, frames: cached.frames, delays: cached.delays,
     }))
-    if (candidates.length === 0) return { candidates, pages: pages.length, unusable, duplicates }
+    if (candidates.length === 0) return { candidates, pages: pages.length, unusable, duplicates, failedSearches }
     const drawn = await drawContactSheet(shown.map(({ cached, picture }, index) => ({
       picture,
       number: index + 1,
@@ -622,22 +632,21 @@ export class ReferenceFinder {
     })), { cell: this.limits.sheetCell, columns: this.limits.sheetColumns })
     signal.throwIfAborted()
     const { path, id } = await this.cache.keepSheet(drawn.data, candidates)
-    return { candidates, sheet: { path, id, ...drawn }, pages: pages.length, unusable, duplicates }
+    return { candidates, sheet: { path, id, ...drawn }, pages: pages.length, unusable, duplicates, failedSearches }
   }
 
   /**
    * The pages to read and the images found directly: the named pages first, then each query's results, taken in turn
-   * from every query so each query's best results come first. A query whose search fails adds nothing while another
-   * query or a named page gives sources.
-   * @throws Error from the web search when every query's search fails and the call names no page.
+   * from every query so each query's best results come first. A query whose search fails adds nothing.
+   * @returns the sources, and the queries whose search failed with what it threw, in query order.
    */
-  private async sources(request: FindRequest, signal: AbortSignal): Promise<Source[]> {
+  private async sources(request: FindRequest, signal: AbortSignal): Promise<{ sources: Source[]; failedSearches: FailedSearch[] }> {
     const sources: Source[] = request.pages.map(url => ({ kind: 'named', url, title: '' }))
     const settled = await Promise.allSettled(request.queries.map(query => this.search(query, this.limits.resultsPerQuery, signal)))
     signal.throwIfAborted()
     const searched = settled.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
-    const failed = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected')
-    if (failed !== undefined && searched.length === 0 && request.pages.length === 0) throw failed.reason
+    const failedSearches = settled.flatMap((result, index): FailedSearch[] =>
+      result.status === 'rejected' ? [{ query: request.queries[index] as string, error: result.reason }] : [])
     const seen = new Set(request.pages)
     for (let rank = 0; rank < this.limits.resultsPerQuery; rank++) {
       for (const hits of searched) {
@@ -648,7 +657,7 @@ export class ReferenceFinder {
         sources.push({ kind: IMAGE_PATH.test(path) ? 'image' : 'result', url: hit.url, title: hit.title ?? '' })
       }
     }
-    return sources
+    return { sources, failedSearches }
   }
 
   /**

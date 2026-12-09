@@ -1,8 +1,8 @@
 /**
- * A Host composition with the real Agent, tool, prompt, and executor services, a fake web search, a fake model that
- * takes images, a fake attachment store, and the art references plugin loaded with its validated configuration. The
- * plugin's own requests reach a {@link FakeWeb}, which each spec's mock of `src/transport.ts` hands the plugin through
- * {@link pluginWeb}: `.lan` hosts resolve to a private address, every other host to a public one.
+ * A Host composition with the real Agent, tool, prompt, executor, and web services, a fake web search provider, a fake
+ * model that takes images, a fake attachment store, and the art references plugin loaded with its validated
+ * configuration. The plugin's own requests reach a {@link FakeWeb}, which each spec's mock of `src/transport.ts` hands
+ * the plugin through {@link pluginWeb}: `.lan` hosts resolve to a private address, every other host to a public one.
  */
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -17,7 +17,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
-import type { WebSearchRequest, WebSearchResult } from '@deepseek-ai/dsh-web'
+import WebRuntime, { type WebSearchRequest, type WebSearchResult } from '@deepseek-ai/dsh-web'
 import * as ArtReferences from '../src/index.ts'
 import { FakeWeb, pluginWeb } from './fixtures.ts'
 
@@ -36,6 +36,8 @@ export interface Composition {
   readonly searches: WebSearchRequest[]
   /** Results of the fake web search by query; a missing query fails its search. */
   readonly results: Map<string, WebSearchResult>
+  /** Remove the fake web search provider, which leaves the web service none. */
+  unregisterSearch(): void
   /** The Agent's working directory, the game project. */
   readonly work: string
   /** The plugin's cache folder. */
@@ -79,15 +81,18 @@ export async function compose(config: Partial<ArtReferences.Config> = {}): Promi
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
+  await ctx.plugin(WebRuntime, {})
   const searches: WebSearchRequest[] = []
   const results = new Map<string, WebSearchResult>()
-  ctx.provide('web', {
-    search(request: WebSearchRequest) {
+  const unregisterSearch = ctx.web.registerSearchProvider({
+    id: 'test-search',
+    available: () => true,
+    search(request) {
       searches.push(request)
       const result = results.get(request.query)
       return result === undefined ? Promise.reject(new Error('Web search is not available: sign in to WASD Engine.')) : Promise.resolve(result)
     },
-  } as never)
+  })
   const model: FakeModel = { seesImages: true, stored: [] }
   ctx.provide('llm', { resolveModelInfo: () => Promise.resolve({ inputModalities: model.seesImages ? ['text', 'image'] : ['text'] }) } as never)
   let attachments = 0
@@ -110,7 +115,7 @@ export async function compose(config: Partial<ArtReferences.Config> = {}): Promi
   }
   const agent = await fakeAgent(ctx, 'owner')
   return {
-    ctx, web, model, searches, results, work, dataRoot, agent,
+    ctx, web, model, searches, results, unregisterSearch, work, dataRoot, agent,
     unload: () => fiber.dispose(),
     async cleanup() {
       await ctx.fiber.dispose()

@@ -13,7 +13,7 @@ import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachme
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool, type InferValue, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { siteOf, type CachedImage, type ImageOrigin, type ReferenceFinder, type SheetImage } from './finder.ts'
+import { siteOf, type CachedImage, type FailedSearch, type ImageOrigin, type ReferenceFinder, type SheetImage } from './finder.ts'
 import { modelCopy, UnreadableImage, type FramesLayout } from './images.ts'
 import { parseWebUrl, WebRequestError } from './net.ts'
 import { prepareReference, saveReferences, subjectFolder, REFERENCES_FOLDER, type PreparedReference } from './save.ts'
@@ -34,6 +34,19 @@ const SHEET_IMAGE = /^([0-9a-f]{8})#([1-9]\d{0,2})$/u
 
 /** The reason a save gives for an image name that no kept search holds. */
 const UNKNOWN_SHEET_IMAGE = 'names no image of a recent reference_search; search again, or pass the image\'s address.'
+
+/**
+ * Codes of the web search's failures while it can choose no search provider: none can run, the one the settings
+ * select is missing or cannot run, or several can run and the settings select none. Every search fails the same way
+ * until the user sets up web search.
+ */
+const NOT_SET_UP_CODES: ReadonlySet<string> = new Set([
+  'WEB_PROVIDER_UNAVAILABLE', 'WEB_PROVIDER_CONFIGURED_MISSING', 'WEB_PROVIDER_CONFIGURED_UNAVAILABLE', 'WEB_PROVIDER_AMBIGUOUS',
+])
+
+/** What a search whose every query failed can still do, after the failures. */
+const AFTER_FAILED_SEARCH = 'This is a failed search, not an empty result. Pass pages instead, such as a page the user linked or one '
+  + 'another search tool found, to take their images, or save images by their addresses with reference_save.'
 
 /** What the tools need from the plugin. */
 export interface ReferenceToolHost {
@@ -109,6 +122,16 @@ const CANDIDATE_SCHEMA = {
   },
 } as const
 
+const FAILED_SEARCH_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    query: STRING,
+    reason: STRING,
+    notSetUp: { type: 'boolean', description: 'Web search is not set up in this app, so every search fails the same way until the user sets it up.' },
+  },
+} as const
+
 const SEARCH_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -121,6 +144,7 @@ const SEARCH_SCHEMA = {
     pagesRead: INTEGER,
     unusable: INTEGER,
     duplicates: INTEGER,
+    failedSearches: { type: 'array', items: FAILED_SEARCH_SCHEMA, description: 'Queries whose web search failed; absent when every query was searched.' },
     images: { type: 'array', required: true, items: ATTACHED_IMAGE_SCHEMA },
     imagesOmitted: { type: 'boolean', description: 'The caller\'s model does not accept images, so the sheet was not attached.' },
   },
@@ -168,6 +192,9 @@ const SAVE_SCHEMA = {
 /** The value of `reference_search`. */
 export type SearchValue = InferValue<typeof SEARCH_SCHEMA>
 
+/** One query of `reference_search` whose web search failed. */
+type FailedSearchValue = InferValue<typeof FAILED_SEARCH_SCHEMA>
+
 /** The value of `reference_save`. */
 export type SaveValue = InferValue<typeof SAVE_SCHEMA>
 
@@ -196,9 +223,55 @@ function imageBlocks(images: SearchValue['images']): ContentBlock[] {
 }
 
 /**
- * The model-facing text of a search: what the tool did, the sheet's file, and how to name its images first, then the
- * external-content notice, and below it the titles and sites the pages supplied. The images and pages go by
- * `<id>#<number>`, not by their addresses.
+ * A query whose web search failed, as a search reports it.
+ * @param failed - the query and what its web search threw.
+ * @returns the query, the failure's message, and whether the failure means that web search is not set up in this app.
+ */
+function failedSearchValue(failed: FailedSearch): FailedSearchValue {
+  const { error } = failed
+  const code = error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined
+  return {
+    query: failed.query,
+    reason: error instanceof Error ? error.message : String(error),
+    ...code !== undefined && NOT_SET_UP_CODES.has(code) ? { notSetUp: true } : {},
+  }
+}
+
+/**
+ * Text that ends as a sentence does.
+ * @param text - a message.
+ * @returns the message, trimmed, with a full stop added when it ends without one.
+ */
+function sentence(text: string): string {
+  const trimmed = text.trim()
+  return /[.!?]$/u.test(trimmed) ? trimmed : `${trimmed}.`
+}
+
+/**
+ * Lines on the queries whose web search failed, one for each failure they share, which names them: web search that is
+ * not set up says that searching again fails the same way until the user sets it up.
+ * @param failed - the failed searches.
+ * @returns the lines, none without failed searches.
+ */
+function failedSearchLines(failed: readonly FailedSearchValue[]): string[] {
+  const groups = new Map<string, FailedSearchValue[]>()
+  for (const entry of failed) {
+    const key = `${entry.notSetUp === true ? 'not set up' : 'failed'}:${entry.reason}`
+    groups.set(key, [...groups.get(key) ?? [], entry])
+  }
+  return [...groups.values()].map((entries) => {
+    const { reason, notSetUp } = entries[0] as FailedSearchValue
+    const queries = entries.map(entry => `"${entry.query}"`).join(', ')
+    if (notSetUp !== true) return `The web search for ${queries} failed: ${sentence(reason)}`
+    return `Web search is not set up in this app, so ${queries} ${entries.length === 1 ? 'was' : 'were'} not searched: ${sentence(reason)} `
+      + 'Searching again fails the same way until the user sets up web search on the Web search and fetch settings page.'
+  })
+}
+
+/**
+ * The model-facing text of a search: what the tool did, the queries whose web search failed, the sheet's file, and how
+ * to name its images first, then the external-content notice, and below it the titles and sites the pages supplied.
+ * The images and pages go by `<id>#<number>`, not by their addresses.
  * @param value - the search's value.
  * @returns the text.
  */
@@ -207,12 +280,20 @@ export function formatSearch(value: SearchValue): string {
   const counts = [`${value.pagesRead} ${value.pagesRead === 1 ? 'page' : 'pages'} read`]
   if (value.unusable > 0) counts.push(`${value.unusable} gave no usable image`)
   if (value.duplicates > 0) counts.push(`${value.duplicates} repeated another picture`)
+  const failed = value.failedSearches ?? []
   if (value.sheet === undefined || value.sheetId === undefined || value.candidates.length === 0) {
-    return `No usable reference images for ${asked} (${counts.join('; ')}). Search again with other words, `
-      + 'such as the subject and its style named plainly, or pass pages whose images you want.'
+    const none = `No usable reference images for ${asked} (${counts.join('; ')}).`
+    const again = 'Search again with other words, such as the subject and its style named plainly, or pass pages whose images you want.'
+    if (failed.length === 0) return `${none} ${again}`
+    return [
+      none,
+      ...failedSearchLines(failed),
+      failed.length < value.queries.length ? again : 'Pass other pages whose images you want, or save images by their addresses with reference_save.',
+    ].join('\n')
   }
   const lines = [
     `Found ${value.candidates.length} reference ${value.candidates.length === 1 ? 'image' : 'images'} for ${asked} (${counts.join('; ')}).`,
+    ...failedSearchLines(failed),
     `Contact sheet, numbered as listed: ${value.sheet}`,
     `To show the user these images, put this line in a message to them: ![Reference images](${encodeURI(value.sheet)})`,
     `Name an image as ${value.sheetId}#<number>, such as ${value.sheetId}#1: pass it to reference_save to save it, or in pages to search its page.`,
@@ -417,6 +498,11 @@ export function referenceToolDefinitions(host: ReferenceToolHost, surface: Refer
       }))
       const { queries, pages } = searchArguments(host, { ...args, pages: named })
       const found = await host.finder.find({ queries, pages }, exec.signal)
+      const failedSearches = found.failedSearches.map(failedSearchValue)
+      // Every query failed and no page was named, so nothing was looked at: the failure is the result.
+      if (pages.length === 0 && failedSearches.length === queries.length) {
+        throw new Error([...failedSearchLines(failedSearches), AFTER_FAILED_SEARCH].join('\n'), { cause: found.failedSearches[0]?.error })
+      }
       const sees = found.sheet !== undefined && await surface.seesImages(exec)
       const images = found.sheet === undefined || !sees
         ? []
@@ -432,6 +518,7 @@ export function referenceToolDefinitions(host: ReferenceToolHost, surface: Refer
         pagesRead: found.pages,
         unusable: found.unusable,
         duplicates: found.duplicates,
+        ...failedSearches.length === 0 ? {} : { failedSearches },
         images: images.map(image => ({ ...image })),
         ...found.sheet !== undefined && !sees ? { imagesOmitted: true } : {},
       }
