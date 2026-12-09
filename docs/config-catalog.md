@@ -1513,9 +1513,12 @@ export interface Config {
   apiOrigin: string
   /** Time limit of one `elevenlabs_voices` call. */
   searchTimeoutMs: number
-  /** Time limit of one `elevenlabs_speech` or `elevenlabs_clone_voice` call, and of each sound of an `elevenlabs_sound_effect` call. */
+  /**
+   * Time limit of the audio of one `elevenlabs_speech` call, which has 30 s more to save it, of one
+   * `elevenlabs_clone_voice` call, and of each sound of an `elevenlabs_sound_effect` call.
+   */
   generationTimeoutMs: number
-  /** Time limit of one `elevenlabs_music` call. */
+  /** Time limit of the music of one `elevenlabs_music` call, which has 30 s more to save it. */
   musicTimeoutMs: number
   /**
    * Time limit of one `elevenlabs_sound_effect` call. No sound starts later than this less `generationTimeoutMs` and
@@ -2569,7 +2572,7 @@ export interface Config {
 export interface Config {
   /** Absolute folder of the access token, of the connected agents' Session bindings, and of a choice to stay on Free. */
   dataRoot: string
-  /** Loopback port of the endpoint; while another program holds it, the server listens on a free port for that Host run. */
+  /** Loopback port of the endpoint, 0 for a free one; while another program holds it, the server stays off and its token changes. */
   port: number
   /**
    * Interval in milliseconds of the progress notifications a running tool call sends to an agent that asked for
