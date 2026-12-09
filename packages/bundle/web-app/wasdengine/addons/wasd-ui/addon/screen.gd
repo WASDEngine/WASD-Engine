@@ -32,13 +32,18 @@ var _footer: Label
 var _stale := false
 
 
-func _ready() -> void:
-	set_meta(&"wasd_where", "fill")
-	mouse_filter = Control.MOUSE_FILTER_STOP
+## Pauses the game each time the screen shows, also when one that `WasdUi.close(screen, true)` kept opens again:
+## leaving the tree gave the game back as it was.
+func _enter_tree() -> void:
 	if options.get("pause", false) and not _did_pause:
 		_did_pause = true
 		_paused_before = get_tree().paused
 		get_tree().paused = true
+
+
+func _ready() -> void:
+	set_meta(&"wasd_where", "fill")
+	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build()
 	var kit := WasdUiKit.of(self)
 	if kit != null:

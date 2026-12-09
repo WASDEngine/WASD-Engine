@@ -178,7 +178,7 @@ harness 日志记录器至多保留 4,000 条未发送条目，超出时丢弃�
 | `locate` | `target`：控件的文本，或以 `/` 开头的节点路径 | `found` 及 `path`、`class`、`text`、`x` 与 `y`（控件中心的窗口像素坐标）和 `disabled`；或 `found: false` 及 `reason`（`no_match`、`missing`、`not_control`、`elsewhere`、`hidden`）；两者都带有 `buttons`，即至多 20 个可见按钮的文本 | `requestTimeoutMs` |
 | `performance` | 测量帧的 `seconds`（0.1 到 60），其后剖析脚本的 `scriptSeconds`（0 到 60）；可选的 `timeoutMs` | `seconds`、`frames`、`droppedFrames`、`pausedFrames`、`physicsSteps`、`streamedFrames`、逐帧的 `series`、`monitorsStart`、`monitorsEnd`、`custom`、`nodes`、`context`、`scriptProfiler`、`scripts`、`scriptSeconds`、`scriptFrames`、`timedOut`、`cancelled` | 无；它携带两个时间窗的 `timeoutMs` 再加 `requestTimeoutMs` |
 | `audio` | 音频的 `seconds`（0.05 到 120）；可选的 `timeoutMs` | `sampleRate`、`channels`（2）、`frames`、`seconds`、`droppedFrames`、`masterVolumes`、`masterBypassed`、`detached`、`driver`、`outputLatencyMs`、`startFrame`、`frame`、`buses`、`players`、`morePlayers`、`timedOut`、`cancelled`，以及带请求 id 的 kind 5 采集 | 无；它携带其秒数的 `timeoutMs` 再加 `requestTimeoutMs` |
-| `cancel` | `request`，即待处理的 `wait`、`step`、`input`、`performance` 或 `audio` 请求的 id | `cancelled` | 不等待 |
+| `cancel` | `request`，即待处理的 `wait`、`step`、`input`、`eval`、`performance` 或 `audio` 请求的 id | `cancelled` | 不等待 |
 | `quit` | `exitCode` | `quitting` | 不等待 |
 
 - 被拒绝的请求以 `ok: false` 回答，并附带 `error` 文本；未知的 `type` 会被拒绝。
@@ -189,7 +189,7 @@ harness 日志记录器至多保留 4,000 条未发送条目，超出时丢弃�
 - `performance` 先在 `seconds` 内测量帧；`scriptSeconds` 为正且运行时带有 `WASDEngineRuntime` 单例时，再用 `scriptSeconds` 剖析脚本，并以 `[签名, 调用次数, 总微秒数, 自身微秒数]` 条目回答 `scripts`，引擎方法的条目紧跟在调用它的函数之后，不含 harness 自身的函数。`audio` 用 Master 总线效果链末尾的 `AudioEffectCapture` 采集该总线的混音，采集在总线音量之前，`masterVolumes` 以 `[采集的帧, 音量 dB, 是否静音]` 列出开始时以及每次变化后的音量。两者都像 `wait` 一样在其 `timeoutMs` 到达或收到 `cancel` 时提前结束，并以截至当时测得或采集到的内容作答。
 - `ctx.godot` 以 `id` 0 发送 `quit`，并且不等待其回答。
 - `locate` 最多访问 50,000 个节点（包括内部子节点），范围是根视口以及 Godot 嵌入游戏窗口中的可见窗口（例如对话框和弹出菜单），并跳过其他视口，结果中用 `elsewhere` 指出；文本匹配的优先级依次为：完全匹配的按钮、完全匹配的控件、忽略大小写匹配的按钮、忽略大小写匹配的控件，同等匹配时以树顺序中的最后一个为准。
-- harness 在每次应答之前清空其日志缓冲区，因此请求的代码打印的行会先于其应答到达 Host。因错误而停止的 `eval` 代码，其错误应答带有 `script`，即消息中所列条目所属的 `res://wasd_eval_<n>.gd` 路径；工具在结尾报告中恰好略去这些条目。编译为单个表达式、且唯一错误为 `Trying to get a return value of a method that returns "void"` 的 `eval` 代码应答 null，该错误也不会留在日志中。
+- harness 在每次应答之前清空其日志缓冲区，因此请求的代码打印的行会先于其应答到达 Host。因错误而停止的 `eval` 代码，其错误应答带有 `script`，即消息中所列条目所属的 `res://wasd_eval_<n>.gd` 路径；工具在结尾报告中恰好略去这些条目。编译为单个表达式、且唯一错误为 `Trying to get a return value of a method that returns "void"` 的 `eval` 代码应答 null，该错误也不会留在日志中。等待中的 `eval` 代码在其 `timeoutMs` 过去或有 `cancel` 指名它时以错误作答，并继续运行，除非其请求带有 `stoppable: true`（`godot_play` 发送步骤的代码时即如此）：此时 harness 释放运行该代码的节点，代码在其等待处结束。
 - **无人显示的游戏的帧率。** 无窗口游戏连接后、其最后一个视图结束后，或其最后一个请求结束后经过 `hiddenDelayMs`（默认 30 秒），`ctx.godot` 会向它发送带 `hiddenFps`（默认 10）的 `pace`。视图是指“游戏”标签页显示运行画面期间持有的 `godot.view` 流，或帧流。新视图以及除 `pace` 与 `stream` 之外的任何请求都会先发送 `maxFps` 为 0 的 `pace`，因此请求以游戏自身的帧率运行。有窗口的游戏（Linux 与 Windows 上）从不受此限制。
 - **无人显示的游戏的呈现。** 无窗口游戏只在有显示器显示它时呈现其帧：显示器即“游戏”标签页显示运行画面期间持有的 `godot.view` 流。没有显示时，`ctx.godot` 发送带 `present: false` 的 `pace`，harness 把根视口从屏幕上分离，让它每帧更新到其纹理中（截图与帧流读取该纹理），并把 `Engine.max_fps` 限制为屏幕的刷新率，与呈现时的节奏相同。呈现要等待窗口服务器，而另一个进程大量呈现帧时，窗口服务器会迟迟才归还窗口的帧，因此在另一个呈现帧的游戏旁边呈现的游戏会一次卡顿数百毫秒。
 
@@ -232,7 +232,7 @@ harness 日志记录器至多保留 4,000 条未发送条目，超出时丢弃�
 | `backtrace` | 脚本调用帧，最近的调用在前 |
 | `time` | Host 接收时间，单位为自 epoch 起的毫秒数 |
 
-启动失败时，以及连接关闭之后，游戏进程的输出会成为 `process` 条目；harness 连接期间，由其日志记录器报告游戏的输出。`error`、`script_error` 与 `shader_error` 条目计入运行的 `errorCount`，`warning` 条目计入其 `warningCount`。每个 Godot 工具结果至多列出自该 Session 上一次 Godot 工具调用以来记录的 10 组相同的错误与警告（无论由导入步骤还是游戏记录），并统计其余条目的数量；游戏运行期间没有新条目时写明 `No new errors or warnings.`；`godot_stop` 不列出引擎在关闭时打印的内容；工具由[包 README](../../packages/gamedev/godot/README.zh.md) 说明。
+启动失败时，以及连接关闭之后，游戏进程的输出会成为 `process` 条目；harness 连接期间，由其日志记录器报告游戏的输出。`error`、`script_error` 与 `shader_error` 条目计入运行的 `errorCount`，`warning` 条目计入其 `warningCount`。每个 Godot 工具结果至多列出自该 Session 上一次 Godot 工具调用以来记录的 10 组相同的错误与警告（无论由导入步骤还是游戏记录），并统计其余条目的数量。它先列出某次运行在被重启替换之前记录、尚无结果给出的错误与警告，并统计运行的日志写满后丢弃、尚无结果给出的错误与警告的数量；只有既无可列也无可计时，游戏运行期间才写明 `No new errors or warnings.`；`godot_stop` 不列出引擎在关闭时打印的内容；工具由[包 README](../../packages/gamedev/godot/README.zh.md) 说明。
 
 ### 脚本检查
 

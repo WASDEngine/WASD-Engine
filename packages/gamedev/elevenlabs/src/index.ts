@@ -21,7 +21,7 @@ import { accountAccess, createLimiter, gatewayOrigin, modelSeesImages, sessionFi
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-working-directory'
-import { AudioApi } from './api.ts'
+import { AudioApi, waitingFetch } from './api.ts'
 import { consentPrompt } from './consent.ts'
 import { elevenLabsMcpProvider } from './mcp.ts'
 import { FINISH_MARGIN_MS } from './sound-effect.ts'
@@ -37,6 +37,13 @@ export const name = 'elevenlabs'
 
 /** Services the plugin needs. */
 export const inject = ['tools', 'workingDirectory']
+
+/**
+ * How much longer than the longest time limit of a tool its request waits for the API's answer and for each part of
+ * the audio, so that the time limit, and not undici's own limits of 300 s, ends a generation that the API may still
+ * charge.
+ */
+const ANSWER_MARGIN_MS = 60_000
 
 /** Deployment configuration of the ElevenLabs tools. */
 export interface Config {
@@ -134,9 +141,10 @@ export function apply(ctx: Context, config: Config): void {
   if (config.batchTimeoutMs <= config.generationTimeoutMs + FINISH_MARGIN_MS) {
     throw new Error(`ElevenLabs plugin: batchTimeoutMs must be longer than generationTimeoutMs and ${FINISH_MARGIN_MS} ms together, got ${config.batchTimeoutMs} and ${config.generationTimeoutMs}.`)
   }
+  const longest = Math.max(config.searchTimeoutMs, config.generationTimeoutMs, config.musicTimeoutMs)
   const api = new AudioApi({
     apiOrigin,
-    fetch: (input, init) => fetch(input, init),
+    fetch: waitingFetch(Math.min(MAX_TIMER_DELAY_MS, longest + ANSWER_MARGIN_MS)),
     access: accountAccess(ctx),
   })
   const host: ElevenLabsToolHost = {

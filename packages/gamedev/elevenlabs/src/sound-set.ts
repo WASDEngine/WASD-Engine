@@ -65,7 +65,7 @@ const SOUND_ROW_SCHEMA = {
     path: { type: 'string', required: true, description: 'Absolute path of the file.' },
     format: { type: 'string', enum: ['mp3', 'wav'], required: true },
     loop: BOOLEAN,
-    status: { type: 'string', enum: ['made', 'unsaved', 'failed', 'timed_out', 'stopped', 'not_started'], required: true },
+    status: { type: 'string', enum: ['made', 'unsaved', 'failed', 'unanswered', 'timed_out', 'stopped', 'not_started'], required: true },
     reason: { type: 'string', description: 'Why the sound was not made or not saved.' },
     durationMs: { type: 'integer', description: 'Length of the take as WASD Engine measured it, before finishing.' },
     bytes: { type: 'integer', description: 'Size of the saved file.' },

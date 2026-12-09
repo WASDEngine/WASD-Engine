@@ -29,7 +29,7 @@ import { defineTool, ToolArgsError, type InferValue, type ToolDefinition, type T
 import { declarationList, declaresNames, readAddonSource, referencedScript, scriptDeclarationList, scriptFiles } from './api.ts'
 import { CATEGORIES, GUIDE_FILE, guideReferences, parseGuide, queryTerms, type CatalogGuide } from './catalog.ts'
 import { batchFailure, type GameAddonFailure } from './errors.ts'
-import type { GameAddonManager } from './manager.ts'
+import { copyVersionNote, type GameAddonManager } from './manager.ts'
 import { CATEGORY_TITLES, GUIDES_HEADING } from './prompt.ts'
 import type { GameAddon, GameAddonBatchInstallResult, GameAddonCategory, GameAddonPresence, GameAddonStage, GameAddonView } from './types.ts'
 
@@ -717,7 +717,8 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
 
   /**
    * One guide as action guide shows it for one id: a guide that goes with the add-ons, which names the add-ons in it
-   * that the user turned off, or an add-on's guide, which notes when the project does not have the add-on.
+   * that the user turned off, or an add-on's guide, which notes when the project does not have the add-on or has a
+   * copy of it that may be another version (`copyVersionNote`).
    * @throws {GameAddonError} for an unknown id and an add-on that the user turned off.
    */
   async function guideValue(
@@ -735,7 +736,8 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
     const path = join(folder, GUIDE_FILE)
     const guide = parseGuide(await readFile(path, 'utf8'), path)
     const presence = await presenceOf(id)
-    const note = presence?.state === 'absent' ? `${addon.title} is not in this project; install it before following this guide.\n\n` : ''
+    const lead = presence?.state === 'absent' ? `${addon.title} is not in this project; install it before following this guide.` : copyVersionNote(addon, presence)
+    const note = lead === '' ? '' : `${lead}\n\n`
     const tail = await listsDeclarations(addon, projectDir) ? declarationsTail(id) : ''
     return {
       id,

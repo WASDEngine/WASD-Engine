@@ -2,8 +2,9 @@
  * A whole set of images in one `image_generate` call, as a Session's agent calls it: the real tool runtime and executor
  * run each call against a fake WASD Engine API, every path is taken before the first request, the plugin's places are
  * shared by every call, each image is cut out, fitted, and saved as it arrives, a cancelled call keeps what it saved,
- * the images of each request stay within what one request sends, and the result shows one numbered picture of the set,
- * with small images enlarged by whole multiples.
+ * the images of each request stay within what one request sends, an image that may have been charged without coming
+ * back is not tried again, a slow image is waited for past undici's own time limits, and the result shows one numbered
+ * picture of the set, with small images enlarged by whole multiples.
  */
 import { existsSync, statSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises'
@@ -11,7 +12,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import sharp from 'sharp'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Agent, getGlobalDispatcher, setGlobalDispatcher } from 'undici'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { SHEETS_GITIGNORE } from '@deepseek-ai/dsh-game-mcp/kit'
 import { MATCH_SENTENCE } from '../src/spec.ts'
 import { callTool, compose, text, type Composition } from './composition.ts'
@@ -338,7 +340,7 @@ describe('image_generate with items', () => {
     expect(text(single)).toBe('Error: The image was made but could not be saved: its download broke off.')
   }, TIMEOUT)
 
-  it('ends a generation at its time limit: no charge without an answer, made but not saved when the image was arriving', async () => {
+  it('ends a generation at its time limit: may have been charged without an answer, made but not saved when the image was arriving', async () => {
     const current = await composed({ generationTimeoutMs: 2_000, batchTimeoutMs: 40_000 })
     current.api.answer = request => ({ 'item 2': { stalled: 'headers' }, 'item 3': { stalled: 'body' } } as const)[itemPrompt(request)]
     const result = await callTool(current, 'image_generate', { folder: 'icons', items: numbered(3) })
@@ -346,12 +348,66 @@ describe('image_generate with items', () => {
     expect(current.api.requests).toHaveLength(3)
     expect(text(result).split('\n').slice(1, 6)).toEqual([
       'In icons: 1 i01.png',
-      'Not made (no charge):',
-      '2 i02.png: Nano Banana did not answer within 2 s. Try again.',
+      'Not made (may have been charged):',
+      '2 i02.png: Nano Banana did not answer within 2 s. The image may have been made and charged.',
       'Made but not saved:',
       '3 i03.png: its download broke off',
     ])
     expect(await files(join(current.work, 'icons'))).toEqual(['i01.png'])
+  }, TIMEOUT)
+
+  it('lists an image whose request may have reached the API without an image coming back as may have been charged, without trying it again', async () => {
+    const current = await composed()
+    current.api.answer = request => ({ 'item 2': { dropped: true }, 'item 3': { empty: true } } as const)[itemPrompt(request)]
+    const result = await callTool(current, 'image_generate', { folder: 'icons', items: numbered(3) })
+    expect(result.isError, text(result)).toBe(false)
+    expect(current.api.requests).toHaveLength(3)
+    expect(text(result).split('\n').slice(1, 5)).toEqual([
+      'In icons: 1 i01.png',
+      'Not made (may have been charged):',
+      `2 i02.png: The connection to WASD Engine at ${current.api.origin} failed before it answered: fetch failed. The image may have been made and charged.`,
+      '3 i03.png: WASD Engine answered without an image file. The image may have been made and charged.',
+    ])
+    expect(result.value).toMatchObject({ set: { items: [{ status: 'made' }, { status: 'unanswered' }, { status: 'unanswered' }] } })
+    current.api.answer = () => ({ dropped: true })
+    const single = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'coin.png' })
+    expect(text(single)).toBe(`Error: The connection to WASD Engine at ${current.api.origin} failed before it answered: fetch failed. The image may have been made and charged.`)
+    expect(current.api.requests).toHaveLength(4)
+  }, TIMEOUT)
+
+  it('tries again an image that Nano Banana answered without, which costs nothing', async () => {
+    const current = await composed()
+    let refused = false
+    current.api.answer = () => {
+      if (refused) return undefined
+      refused = true
+      return { failure: { status: 422, message: 'Nano Banana answered without an image (NO_IMAGE). Try again, or change the prompt.' } }
+    }
+    const result = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'coin.png' })
+    expect(result.isError, text(result)).toBe(false)
+    expect(current.api.requests).toHaveLength(2)
+  }, TIMEOUT)
+
+  it('waits for a slow image past the time limits of the process\'s HTTP dispatcher', async () => {
+    const current = await composed()
+    const previous = getGlobalDispatcher()
+    // undici checks these limits about every half second, so it ends a wait for an answer within a second.
+    const impatient = new Agent({ headersTimeout: 300, bodyTimeout: 300 })
+    setGlobalDispatcher(impatient)
+    onTestFinished(async () => {
+      setGlobalDispatcher(previous)
+      await impatient.close()
+    })
+    let release = (): void => {}
+    current.api.hold = new Promise<void>((resolve) => { release = resolve })
+    const plain: unknown = await fetch(`${current.api.origin}/v1/images/generate`, { method: 'POST', body: '{}' }).catch((thrown: unknown) => thrown)
+    expect(plain).toMatchObject({ cause: { code: 'UND_ERR_HEADERS_TIMEOUT' } })
+    current.api.hold = undefined
+    release()
+    current.api.delayMs = 2_000
+    const result = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'coin.png' })
+    expect(result.isError, text(result)).toBe(false)
+    expect(await files(current.work)).toEqual(['coin.png'])
   }, TIMEOUT)
 
   it('waits out a busy answer and says how long the service was busy', async () => {

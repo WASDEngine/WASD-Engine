@@ -1,6 +1,10 @@
-"""The measurements that ``finish`` reports, in Godot's axes, and the notes it adds to them. It needs neither Blender
-nor numpy: ``finish`` measures in Blender and passes plain numbers here, so plain Python tests the fields and notes."""
+"""The measurements that ``finish`` reports, in Godot's axes, the notes it adds to them, and which existing files it
+may replace. It needs neither Blender nor numpy: ``finish`` measures in Blender and passes plain numbers here, so plain
+Python tests the fields, the notes, and the rules."""
 
+import hashlib
+import json
+import math
 import os
 import re
 
@@ -23,6 +27,14 @@ BIG_GLB = 10 * 1024 * 1024
 """Size in bytes of a .glb above which the report says how to make it smaller."""
 
 RENAMED = re.compile(r'^(.+)\.\d{3}$')
+
+REPORT_FIELDS = ('name', 'seconds', 'blender', 'size', 'triangles', 'glb_bytes', 'parts', 'animations', 'notes')
+"""Fields that every report of ``finish`` has: a .json file with all of them is a report, which ``finish`` may
+replace."""
+
+OLD_REPORT_SLACK = 2.0
+"""Seconds by which a .glb or .blend file may be newer than a report without ``sha256``, which ``finish`` wrote after
+them, before the file counts as changed since."""
 
 
 def length(value):
@@ -242,3 +254,107 @@ def error_record(name, error, script):
     else:
         message = str(error) or type(error).__name__
     return {'name': name, 'type': type(error).__name__, 'message': message, **where}
+
+
+def non_finite(value, field=''):
+    """The first number in ``value``, a report's dicts and lists, that is not finite, as ``(field, number)`` with a
+    field such as ``size[1]`` or ``parts[0].pivot[1]``, or None."""
+    if isinstance(value, float):
+        return None if math.isfinite(value) else (field, value)
+    if isinstance(value, dict):
+        items = ((f'{field}.{key}' if field else str(key), item) for key, item in value.items())
+    elif isinstance(value, (list, tuple)):
+        items = ((f'{field}[{index}]', item) for index, item in enumerate(value))
+    else:
+        return None
+    for name, item in items:
+        found = non_finite(item, name)
+        if found is not None:
+            return found
+    return None
+
+
+def sha256_of(path):
+    """The SHA-256 of the file at ``path``, as 64 hex digits."""
+    digest = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _read_report(path):
+    """The report of ``finish`` in the .json file ``path``, or None when the file holds anything else."""
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and all(key in data for key in REPORT_FIELDS) else None
+
+
+def _kept(kind, path, found, holdings):
+    """Why ``finish`` must keep the existing ``kind`` file ('glb' or 'blend') at ``path``, as a clause, or None when
+    the reports in ``found``, ``(path, report)`` pairs, show that a build wrote it as it is now."""
+    recorded = [data['sha256'] for _, data in found if isinstance(data.get('sha256'), dict)]
+    if recorded:
+        if sha256_of(path) in [record.get(kind) for record in recorded]:
+            return None
+        if kind == 'blend':
+            try:
+                armatures = holdings(path)[0]
+            except OSError:
+                armatures = []
+            if armatures:
+                return f'it holds the armature {armatures[0]}, which builds do not make'
+        return f'it is not the .{kind} that the last build of this model wrote'
+    if not found:
+        return 'no build of this model wrote it'
+    report_path, data = found[0]
+    if os.path.getmtime(path) > os.path.getmtime(report_path) + OLD_REPORT_SLACK:
+        return 'it changed after the last build of this model'
+    if kind == 'glb':
+        if os.path.getsize(path) != data.get('glb_bytes'):
+            return 'it is not the .glb that the last build of this model wrote'
+        return None
+    try:
+        armatures, actions = holdings(path)
+    except OSError:
+        return 'Blender cannot read it as a .blend file'
+    if armatures:
+        return f'it holds the armature {armatures[0]}, which builds do not make'
+    made = set(data.get('animations') or [])
+    extra = [action for action in actions if action not in made]
+    if extra:
+        return f'it holds the action {extra[0]}, which the last build of this model did not make'
+    return None
+
+
+def refusal(glb, blend, reports, replace, holdings):
+    """Why ``finish`` must not write its files, as one message, or None when it may. It never replaces a file in
+    ``reports`` that is not a report of ``finish``, and unless ``replace`` it keeps an existing ``glb`` or ``blend``
+    file (either may be None) that a build of this model did not write or that changed since: one whose SHA-256 no
+    existing report among ``reports`` records in its ``sha256`` field, or, when those reports are older than that
+    field, one newer than the report, a .glb of another size than its ``glb_bytes``, or a .blend that holds an
+    armature or an action that its ``animations`` do not list. ``holdings(path)`` gives the names of the armatures and
+    of the actions in a .blend file, or raises OSError when Blender cannot read it."""
+    found = []
+    for path in reports:
+        if os.path.isfile(path):
+            data = _read_report(path)
+            if data is None:
+                return (f'Kept {path}: it is not a file of measurements that build_models wrote. Give this model '
+                        'another blend path, since its measurements go beside the .blend as .json.')
+            found.append((path, data))
+    if replace:
+        return None
+    kept = []
+    for kind, path in (('glb', glb), ('blend', blend)):
+        why = _kept(kind, path, found, holdings) if path and os.path.isfile(path) else None
+        if why:
+            kept.append(f'Kept {path}: {why}.')
+    if not kept:
+        return None
+    them = 'them' if len(kept) > 1 else 'it'
+    return (f'{" ".join(kept)} To keep {them}, give this model other glb and blend paths; to replace {them}, set '
+            'replace to true.')

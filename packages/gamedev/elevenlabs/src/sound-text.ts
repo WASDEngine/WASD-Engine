@@ -208,8 +208,9 @@ function setHeadline(value: SoundEffectValue, made: readonly SoundRow[]): string
 }
 
 /**
- * The lines on what a set did not save: sounds made but not saved, sounds that failed, a busy service, sounds without
- * an answer in time, a stop, and the call's time limit.
+ * The lines on what a set did not save: sounds made but not saved, sounds that failed without a charge and a busy
+ * service, sounds sent without audio coming back or without an answer in time, which may have been charged, a stop,
+ * and the call's time limit.
  * @param value - the call's value.
  * @returns the lines; none when every sound was saved.
  */
@@ -217,16 +218,17 @@ export function unmadeLines(value: SoundEffectValue): string[] {
   const numbered = value.sounds.map((row, index): Numbered => [index + 1, row])
   const madeCount = value.sounds.filter(row => row.status === 'made' || row.status === 'unsaved').length
   const lines: string[] = []
+  const reasons = (rows: readonly Numbered[]): string[] => rows.map(([number, row]) => `${number} ${row.file}: ${row.reason ?? ''}`)
   const unsaved = numbered.filter(([, row]) => row.status === 'unsaved')
-  if (unsaved.length > 0) lines.push('Made but not saved:', ...unsaved.map(([number, row]) => `${number} ${row.file}: ${row.reason ?? ''}`))
+  if (unsaved.length > 0) lines.push('Made but not saved:', ...reasons(unsaved))
   const failed = numbered.filter(([, row]) => row.status === 'failed')
   const busy = numbered.filter(([, row]) => row.status === 'not_started' && row.reason === 'busy')
   if (failed.length > 0 || busy.length > 0) {
-    lines.push('Not made (no charge):', ...failed.map(([number, row]) => `${number} ${row.file}: ${row.reason ?? ''}`))
+    lines.push('Not made (no charge):', ...reasons(failed))
     if (busy.length > 0) lines.push(`${listed(busy)}: the sound service stayed busy. Call again with only these items.`)
   }
-  const late = numbered.filter(([, row]) => row.status === 'timed_out')
-  if (late.length > 0) lines.push(`${listed(late)}: ${late[0]?.[1].reason ?? ''} Call again with only these items.`)
+  const unanswered = numbered.filter(([, row]) => row.status === 'unanswered' || row.status === 'timed_out')
+  if (unanswered.length > 0) lines.push('Not made (may have been charged):', ...reasons(unanswered))
   const stopped = numbered.filter(([, row]) => row.status === 'stopped' || (row.status === 'not_started' && row.reason === 'stopped'))
   if (stopped.length > 0) {
     const after = `Stopped after ${madeCount} sound${madeCount === 1 ? '' : 's'}:`
@@ -294,7 +296,7 @@ export function describeSingle(value: SoundEffectValue): string {
  * @returns the message: the one reason when every sound failed for it, else each line of what was not made.
  */
 export function nothingMade(value: SoundEffectValue): string {
-  const reasons = new Set(value.sounds.flatMap(row => ['failed', 'timed_out', 'stopped'].includes(row.status) ? [row.reason ?? ''] : []))
+  const reasons = new Set(value.sounds.flatMap(row => ['failed', 'unanswered', 'timed_out', 'stopped'].includes(row.status) ? [row.reason ?? ''] : []))
   const waiting = value.sounds.some(row => row.status === 'unsaved' || (row.status === 'not_started' && row.reason !== 'stopped'))
   const [only] = reasons
   if (reasons.size === 1 && !waiting && only !== undefined) return `No sound effect was made: ${only}`

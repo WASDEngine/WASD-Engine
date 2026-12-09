@@ -822,6 +822,43 @@ posix('new error reports', () => {
     expect(text(failed)).toBe('Error: fake eval failure\n\nNew errors and warnings since your last Godot call:\n[script_error] res://x.gd:2: late')
   })
 
+  it('counts the errors and warnings that a full log discarded before a result listed them, and never calls the log clean then', async () => {
+    const flood = Array.from({ length: 3 }, (_, index) => ({ level: 'stdout', message: `m${index}`, time_ms: 1 }))
+    const c = await setup({
+      game: {
+        game: {
+          logs: [{ level: 'error', message: 'early', time_ms: 1 }, ...flood],
+          logsOn: { tree: [{ level: 'error', message: 'lost', time_ms: 1 }, { level: 'warning', message: 'lost too', time_ms: 1 }, ...flood] },
+        },
+      },
+      config: { maxLogEntries: 3 },
+    })
+    const holds = 'that no result listed; godot_logs shows the entries it still holds.'
+    const run = await callTool(c, 'godot_run')
+    expect(text(run)).not.toContain('No errors or warnings were logged')
+    expect(text(run).endsWith(`\n\nThe log was full and discarded 1 error ${holds}`)).toBe(true)
+    const tree = await callTool(c, 'godot_scene_tree')
+    expect(value(tree)).toMatchObject({ dropped: { errors: 1, warnings: 1 } })
+    expect(value(tree)).not.toHaveProperty('clean')
+    expect(text(tree).endsWith(`\n\nThe log was full and discarded 1 error and 1 warning ${holds}`)).toBe(true)
+    expect(text(await callTool(c, 'godot_control', { action: 'pause' }))).toMatch(/\n\nNo new errors or warnings\.$/u)
+  })
+
+  it('reports what a game logged after the last result before a restart replaced it, apart from what the engine printed as it shut down', async () => {
+    const c = await started({
+      game: {
+        game: {
+          logsOn: { quit: [{ level: 'error', message: 'lost in the restart', file: 'res://p.gd', line: 3, time_ms: 1 }] },
+          quitStderr: 'WARNING: ObjectDB instances were leaked at exit.\n',
+        },
+      },
+    })
+    const restarted = await callTool(c, 'godot_run')
+    expect(value(restarted)).toMatchObject({ newErrorsBeforeRestart: [{ level: 'error', message: 'lost in the restart' }] })
+    expect(text(restarted).endsWith('\n\nNew errors and warnings that the game logged before it restarted:\n[error] res://p.gd:3: lost in the restart')).toBe(true)
+    expect(text(await callTool(c, 'godot_control', { action: 'pause' }))).toMatch(/\n\nNo new errors or warnings\.$/u)
+  })
+
   it('returns the lines that godot_eval code printed, and leaves the errors of code that failed to its failure', async () => {
     const printed = Array.from({ length: 22 }, (_, index) => ({ level: 'stdout', message: `line ${index}`, time_ms: 1 }))
     const failing = [
@@ -876,6 +913,8 @@ posix('new error reports', () => {
       'New errors and warnings since your last Godot call:',
       '[script_error] res://wasd_eval_3.gd:1: Out of bounds',
     ].join('\n'))
+    // The game does not stop the code of godot_eval at its time limit.
+    expect((await fakeRequests(c.project)).filter(request => request.type === 'eval').map(request => request.stoppable)).toEqual([undefined, undefined, undefined])
   })
 
   it('formats entries and reports compactly', () => {
@@ -884,6 +923,23 @@ posix('new error reports', () => {
     expect(formatLogEntry({ seq: 2, source: 'check', level: 'warning', message: 'm', file: 'res://a.gd' })).toBe('[warning, check] res://a.gd: m')
     expect(formatDigest({})).toBe('')
     expect(formatDigest({ newErrors: [{ seq: 1, source: 'game', level: 'error', message: 'm' }] })).toBe('New errors and warnings since your last Godot call:\n[error] m')
+    expect(formatDigest({
+      newErrorsBeforeRestart: [{ seq: 1, source: 'game', level: 'error', message: 'old' }],
+      moreNewErrorsBeforeRestart: 2,
+      droppedBeforeRestart: { errors: 0, warnings: 3 },
+      newErrors: [{ seq: 5, source: 'game', level: 'warning', message: 'new' }],
+      dropped: { errors: 2, warnings: 1 },
+      clean: false,
+    })).toBe([
+      'New errors and warnings that the game logged before it restarted:',
+      '[error] old',
+      '… and 2 more.',
+      'Before the restart, the log was full and discarded 3 warnings that no result listed.',
+      'New errors and warnings since your last Godot call:',
+      '[warning] new',
+      'The log was full and discarded 2 errors and 1 warning that no result listed; godot_logs shows the entries it still holds.',
+    ].join('\n'))
+    expect(formatDigest({ dropped: { errors: 1, warnings: 0 } })).toBe('The log was full and discarded 1 error that no result listed; godot_logs shows the entries it still holds.')
   })
 })
 

@@ -98,7 +98,7 @@ export function runTools(host: GodotToolHost, surface: GodotToolSurface): ToolDe
             ...value.args === undefined ? [] : [`game arguments ${JSON.stringify(value.args)}`],
           ].join(', ')
           const name = value.projectName === undefined ? value.projectDir : `${value.projectName} (${value.projectDir})`
-          const issues = formatStartupIssues(value.issues, value.moreIssues)
+          const issues = formatStartupIssues(value.issues, value.moreIssues, value.dropped !== undefined)
           return [
             ...textResult(`The game is ${value.phase}: ${name}; ${facts}.`, issues, describeStartWait(value.waited), describeOutcome(value, 'the start'), formatDigest(value)),
             ...value.screenshot === undefined ? [] : screenshotBlocks(value.screenshot),

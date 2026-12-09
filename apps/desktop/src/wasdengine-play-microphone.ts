@@ -1,8 +1,12 @@
 /**
  * WASD Engine: the microphone of the games on the Play page. Every Browser guest session refuses every permission; the
- * Play page's session instead lets a game frame have the microphone, audio alone, once the user allows that game's
- * origin in a dialog, for the rest of the application's run, so a Web game's voice chat works there as in a browser.
- * Each other permission, and the microphone of an origin the user refused, stays refused without a prompt.
+ * Play page's session instead asks the user in a dialog whether a game's origin may use the microphone, audio alone,
+ * and keeps the answer for the application's run, so a Web game's voice chat works there as in a browser. Only a
+ * request from an HTTPS page, or a plain-HTTP page on a loopback host, whose origin a frame directly inside the guest's
+ * page shows, as the site's game frame does, gets a dialog; the guest's page itself and frames of other origins that a
+ * game nests inside its own are refused without one. One dialog is open at a time, and after the user refuses one, the
+ * guest gets no dialog about another origin until its page navigates, so no page can stack dialogs over the window.
+ * Every other permission, and the microphone of an origin the user refused, stays refused without a dialog.
  */
 import { BrowserWindow, dialog, systemPreferences, type Session, type WebContents } from 'electron'
 import type { WasdPlayStorage } from '@deepseek-ai/dsh-wasd-plugins/types'
@@ -61,12 +65,36 @@ export function microphoneOrigin(
 }
 
 /**
+ * Whether a microphone request comes from a frame directly inside the guest's page, as the site's game frame is, and
+ * not from the page itself or from a frame nested deeper, such as one a game adds. A request names only its page's
+ * address, so a deeper frame with the origin of a frame directly inside the page counts as that frame; the user's
+ * answer covers the whole origin either way.
+ * @param contents - the guest that asked.
+ * @param origin - the asking page's origin, from {@link microphoneOrigin}.
+ * @param isMainFrame - whether the guest's page itself asked.
+ * @returns true when a frame directly inside the guest's page shows a page of that origin.
+ */
+export function gameFrameAsked(contents: Pick<WebContents, 'mainFrame'>, origin: string, isMainFrame: boolean): boolean {
+  return !isMainFrame && contents.mainFrame.frames.some(frame => URL.canParse(frame.url) && new URL(frame.url).origin === origin)
+}
+
+/** The dialog the user has open: the origin it asks about, and the user's answer. */
+interface Question {
+  readonly origin: string
+  readonly answer: Promise<boolean>
+}
+
+/**
  * Decides, and remembers for the application's run, which origins of the Play page may use the microphone: the user
- * answers once per origin, and an origin they allowed also needs the operating system's microphone access.
+ * answers once per origin, in one dialog at a time, and an origin they allowed also needs the operating system's
+ * microphone access. After the user refuses an origin, the guest that asked gets no dialog about another origin until
+ * its main frame navigates.
  */
 export class PlayMicrophone {
   private readonly answers = new Map<string, boolean>()
-  private readonly asking = new Map<string, Promise<boolean>>()
+  private question: Question | undefined
+  /** Guests whose user refused an origin since their main frame last navigated. */
+  private readonly quiet = new WeakSet<WebContents>()
 
   /**
    * @param ask - asks the user whether an origin may use the microphone, over the guest that asked.
@@ -94,7 +122,9 @@ export class PlayMicrophone {
         callback(false)
         return
       }
-      this.decide(origin, contents).then(callback, (error: unknown) => {
+      const allowed = async (): Promise<boolean> =>
+        gameFrameAsked(contents, origin, details.isMainFrame) && await this.decide(origin, contents)
+      allowed().then(callback, (error: unknown) => {
         console.error(error)
         callback(false)
       })
@@ -102,7 +132,9 @@ export class PlayMicrophone {
   }
 
   /**
-   * Whether an origin may use the microphone now.
+   * Whether an origin may use the microphone now. An origin the user has not answered gets a dialog, unless another
+   * origin's dialog is open or the user refused an origin in this guest since its main frame last navigated; then the
+   * request is refused without one, and nothing is remembered for the origin.
    * @param origin - the asking page's origin.
    * @param contents - the guest that asked.
    * @returns true once the user allowed the origin and the operating system allows the application.
@@ -110,15 +142,47 @@ export class PlayMicrophone {
   async decide(origin: string, contents: WebContents): Promise<boolean> {
     let allowed = this.answers.get(origin)
     if (allowed === undefined) {
-      let pending = this.asking.get(origin)
-      if (pending === undefined) {
-        pending = this.ask(origin, contents).finally(() => { this.asking.delete(origin) })
-        this.asking.set(origin, pending)
-      }
-      allowed = await pending
-      this.answers.set(origin, allowed)
+      const open = this.question
+      if (open === undefined ? this.quiet.has(contents) : open.origin !== origin) return false
+      allowed = await (open ?? this.open(origin, contents)).answer
+      if (!allowed) this.silence(contents)
     }
     return allowed && await this.systemAccess()
+  }
+
+  /**
+   * Open the dialog about an origin, whose answer the origin keeps for the application's run.
+   * @param origin - the asking page's origin.
+   * @param contents - the guest that asked, over whose window the dialog opens.
+   * @returns the open dialog.
+   */
+  private open(origin: string, contents: WebContents): Question {
+    const answer = this.ask(origin, contents).then((allowed) => {
+      this.answers.set(origin, allowed)
+      return allowed
+    }).finally(() => { this.question = undefined })
+    const question = { origin, answer }
+    this.question = question
+    return question
+  }
+
+  /**
+   * Give a guest no dialog about another origin until its main frame navigates, to another page or within its own.
+   * @param contents - the guest whose user refused an origin.
+   */
+  private silence(contents: WebContents): void {
+    if (this.quiet.has(contents)) return
+    this.quiet.add(contents)
+    const navigated = (): void => {
+      this.quiet.delete(contents)
+      contents.off('did-navigate', navigated)
+      contents.off('did-navigate-in-page', navigatedInPage)
+    }
+    const navigatedInPage = (_event: unknown, _url: string, isMainFrame: boolean): void => {
+      if (isMainFrame) navigated()
+    }
+    contents.on('did-navigate', navigated)
+    contents.on('did-navigate-in-page', navigatedInPage)
   }
 }
 

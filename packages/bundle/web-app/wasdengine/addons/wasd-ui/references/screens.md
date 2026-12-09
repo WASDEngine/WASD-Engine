@@ -82,7 +82,7 @@ The game goes on behind all four. Where the world must wait, as behind a choice 
 `WasdUi.open(menu, dim, where)` shows any Control as a menu. `dim` is how dark the game goes behind it (0.55), and `where` is `"center"`, `"fill"`, `"top"`, `"bottom"`, `"left"`, or `"right"`. While it is open:
 
 - No click reaches the game, a mouse pointer that the game hid or captured shows, and the first button has the focus.
-- The pad or the stick of a gamepad moves the focus, A accepts, and B and Start go back, unless the game gave `ui_accept` or `ui_cancel` gamepad buttons of its own.
+- The pad or the stick of a gamepad moves the focus, A accepts, and B and Start do what Escape does, unless the game gave `ui_accept` or `ui_cancel` gamepad buttons of its own.
 - The menu stands under WasdUi, so `$Menu` does not reach it: keep it in a variable. It works while the game is paused.
 - A menu or a dialog opened over another dims it, and the lower one gets the focus back when the upper one closes.
 - The game goes on behind it unless the game pauses itself.

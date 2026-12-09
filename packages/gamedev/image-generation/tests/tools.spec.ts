@@ -1,14 +1,15 @@
 /**
  * The image tool's single images as a Session's agent calls it: the real tool runtime and executor run each call
  * against a fake WASD Engine API with the account's token, the image lands in the Session's working directory, and
- * the result shows the image itself to a model that sees images.
+ * the result shows the image itself to a model that sees images. The API client tells a request that was never sent
+ * from one the API may have charged, and the set runner learns what each failure means.
  */
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import sharp from 'sharp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { classifyFailure, ImageRequestError } from '../src/api.ts'
+import { classifyFailure, ImageApi, ImageRequestError } from '../src/api.ts'
 import * as ImageGeneration from '../src/index.ts'
 import { closestAspectRatio } from '../src/spec.ts'
 import { callTool, compose, text, TOKEN, type Composition } from './composition.ts'
@@ -388,12 +389,57 @@ describe('classifyFailure', () => {
     expect(status(503)).toEqual({ kind: 'retry_then_stop', afterMs: 5000 })
     expect([502, 504].map(code => status(code))).toEqual([{ kind: 'retry', afterMs: 2000, times: 1 }, { kind: 'retry', afterMs: 2000, times: 1 }])
     expect([400, 413, 422, 500].map(code => status(code))).toEqual([{ kind: 'fail' }, { kind: 'fail' }, { kind: 'fail' }, { kind: 'fail' }])
-    expect(classifyFailure(new ImageRequestError('x', undefined))).toEqual({ kind: 'retry', afterMs: 2000, times: 1 })
+    expect(classifyFailure(new ImageRequestError('x', undefined, { kind: 'unsent' }))).toEqual({ kind: 'retry', afterMs: 2000, times: 1 })
     expect(classifyFailure(new ImageRequestError('x', 422, { kind: 'no-image' }))).toEqual({ kind: 'retry', afterMs: 2000, times: 1 })
+    // A request that may have reached the API without an image coming back may have been charged: trying it again could pay twice.
+    expect(classifyFailure(new ImageRequestError('x', undefined))).toEqual({ kind: 'fail' })
+    expect(classifyFailure(new ImageRequestError('x', 200, { kind: 'unanswered' }))).toEqual({ kind: 'fail' })
     expect(classifyFailure(new ImageRequestError('x', undefined, { kind: 'signed-out' }))).toEqual({ kind: 'stop' })
     expect(classifyFailure(new ImageRequestError('x', undefined, { kind: 'timeout' }))).toEqual({ kind: 'fail' })
     expect(classifyFailure(new ImageRequestError('x', 200, { kind: 'lost' }))).toEqual({ kind: 'fail' })
     // A failure on this computer after the image was made is not tried again, which would pay for the image twice.
     expect(classifyFailure(new Error('disk full'))).toEqual({ kind: 'fail' })
+  })
+})
+
+/** A client of the image API whose every request gets this answer, or fails with this error. */
+function imageApi(answer: () => Promise<Response>): ImageApi {
+  return new ImageApi({ apiOrigin: 'https://api.example', access: async () => ({ token: 'token', reject: async () => {} }), fetch: answer })
+}
+
+/** What one generation of the client throws. */
+async function generationError(api: ImageApi): Promise<ImageRequestError> {
+  const error: unknown = await api.generate({ prompt: 'a coin', images: [], aspectRatio: '1:1', size: '1K' }, new AbortController().signal)
+    .catch((thrown: unknown) => thrown)
+  if (!(error instanceof ImageRequestError)) throw new Error(`expected an ImageRequestError, got ${String(error)}`)
+  return error
+}
+
+/** The `TypeError` that `fetch` throws when its connection fails with this code. */
+function fetchFailed(code: string): TypeError {
+  return new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) })
+}
+
+describe('ImageApi', () => {
+  it.each(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'])('names a request that %s kept from being sent, which costs nothing', async (code) => {
+    const error = await generationError(imageApi(() => Promise.reject(fetchFailed(code))))
+    expect(error).toMatchObject({ kind: 'unsent', status: undefined, message: 'Cannot reach WASD Engine at https://api.example: fetch failed' })
+  })
+
+  it.each(['ECONNRESET', 'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', undefined])('says that an image whose connection met %s may have been charged', async (code) => {
+    const error = await generationError(imageApi(() => Promise.reject(code === undefined ? new TypeError('fetch failed') : fetchFailed(code))))
+    expect(error).toMatchObject({
+      kind: 'unanswered', status: undefined,
+      message: 'The connection to WASD Engine at https://api.example failed before it answered: fetch failed. The image may have been made and charged.',
+    })
+  })
+
+  it('takes only the API\'s 422 for an answer without an image, which costs nothing', async () => {
+    const refusal = (status: number) => async () => new Response(JSON.stringify({ error: { message: 'Nano Banana answered without an image (NO_IMAGE). Try again, or change the prompt.' } }), { status })
+    expect(await generationError(imageApi(refusal(422)))).toMatchObject({ kind: 'no-image', status: 422 })
+    expect(await generationError(imageApi(refusal(400)))).toMatchObject({ kind: 'status', status: 400 })
+    expect(await generationError(imageApi(async () => new Response('', { status: 200, headers: { 'content-type': 'image/png' } })))).toMatchObject({
+      kind: 'unanswered', status: 200, message: 'WASD Engine answered without an image file. The image may have been made and charged.',
+    })
   })
 })

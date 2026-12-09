@@ -805,6 +805,25 @@ export function addonView(addon: GameAddon, allowed: boolean, presence?: GameAdd
   }
 }
 
+/**
+ * What an add-on's guide says first when the project's copy of a Godot add-on is another version than the catalog's,
+ * whose guide it is, or a copy without a record whose version nothing names: the two versions, the call that lists
+ * what the copy declares, and the call that puts the catalog's version in its place, which keeps the old folder, with
+ * any changes made in it, in the add-on's backups. A Blender add-on has no copy in the project.
+ * @param addon - the catalog entry.
+ * @param presence - the add-on's presence in the project; undefined outside a project.
+ * @returns the note, or an empty string when there is nothing to note.
+ */
+export function copyVersionNote(addon: GameAddon, presence: GameAddonPresence | undefined): string {
+  if (addon.godot === undefined || presence === undefined || presence.state === 'absent' || presence.version === addon.version) return ''
+  const kept = `keeps the old folder, with any changes made in it, in ${BACKUPS_DIR}/${addon.id}/`
+  if (presence.state === 'installed') {
+    return `This project has ${addon.title} ${presence.version}; this guide is for ${addon.version}. game_addons action api, id ${addon.id}, lists what the project's copy declares; action install, id ${addon.id}, updates the copy and ${kept}.`
+  }
+  const copy = presence.version === undefined ? `a copy of ${addon.title} of unknown version` : `a copy of ${addon.title} ${presence.version}`
+  return `This project has ${copy} without a WASD Engine record; this guide is for ${addon.version}. game_addons action api, id ${addon.id}, lists what the copy declares; action install, id ${addon.id}, replace true, puts ${addon.version} in its place and ${kept}.`
+}
+
 /** Installs, removes, and reports catalog add-ons in game projects. */
 export class GameAddonManager {
   /** The last queued write of the store index; settles without a value, whatever the write's outcome. */

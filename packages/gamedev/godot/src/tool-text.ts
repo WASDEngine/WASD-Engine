@@ -5,6 +5,7 @@
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
+import type { IssueCounts } from './logs.ts'
 import type { CapturedScreenshot, ImageValue, ScreenshotValue } from './tool-parts.ts'
 import type { GodotLogEntry } from './types.ts'
 
@@ -40,15 +41,27 @@ export interface ReportedLogEntry extends ToolLogEntry {
 }
 
 /**
- * The closing report of a result: the errors and warnings logged since the Session's previous Godot call, or that none
- * were while a game runs.
+ * The closing report of a result: the errors and warnings logged since the Session's previous Godot call, first those
+ * of the games that restarts replaced, with how many of them a full log discarded before a result listed them; or that
+ * none were while a game runs.
  */
 export interface Digest {
-  /** The new errors and warnings, equal entries counted once; absent when none are new. */
+  /**
+   * The new errors and warnings that the games which restarts replaced logged, equal entries counted once; absent when
+   * there are none.
+   */
+  newErrorsBeforeRestart?: ReportedLogEntry[]
+  /** How many more of them the report leaves out. */
+  moreNewErrorsBeforeRestart?: number
+  /** How many new errors and warnings the full logs of those games discarded; absent when none. */
+  droppedBeforeRestart?: IssueCounts
+  /** The new errors and warnings of the current game, equal entries counted once; absent when none are new. */
   newErrors?: ReportedLogEntry[]
   /** How many more new errors and warnings the report leaves out. */
   moreNewErrors?: number
-  /** Whether the result says that nothing new was logged: true only when none are new and a game runs. */
+  /** How many new errors and warnings the current game's full log discarded before a result listed them; absent when none. */
+  dropped?: IssueCounts
+  /** Whether the result says that nothing new was logged: true only when none are new or discarded and a game runs. */
   clean?: boolean
 }
 
@@ -107,13 +120,39 @@ export function formatLogEntry(entry: ReportedLogEntry): string {
 /**
  * Format the closing report of a result.
  * @param digest - report fields.
- * @returns the new errors and warnings, `No new errors or warnings.` when the report says that none are new, or an
- *   empty string.
+ * @returns the new errors and warnings of the games that restarts replaced and of the current game, each list followed by
+ *   how many of its entries a full log discarded, `No new errors or warnings.` when the report says that none are new,
+ *   or an empty string.
  */
 export function formatDigest(digest: Digest): string {
-  if (digest.newErrors === undefined) return digest.clean === true ? 'No new errors or warnings.' : ''
-  const more = digest.moreNewErrors === undefined ? '' : `\n… and ${digest.moreNewErrors} more; read them with godot_logs.`
-  return `New errors and warnings since your last Godot call:\n${digest.newErrors.map(formatLogEntry).join('\n')}${more}`
+  const lines = [
+    ...digest.newErrorsBeforeRestart === undefined ? [] : [
+      'New errors and warnings that the game logged before it restarted:',
+      ...digest.newErrorsBeforeRestart.map(formatLogEntry),
+      ...digest.moreNewErrorsBeforeRestart === undefined ? [] : [`… and ${digest.moreNewErrorsBeforeRestart} more.`],
+    ],
+    ...digest.droppedBeforeRestart === undefined
+      ? []
+      : [`Before the restart, the log was full and discarded ${describeIssueCounts(digest.droppedBeforeRestart)} that no result listed.`],
+    ...digest.newErrors === undefined ? [] : [
+      'New errors and warnings since your last Godot call:',
+      ...digest.newErrors.map(formatLogEntry),
+      ...digest.moreNewErrors === undefined ? [] : [`… and ${digest.moreNewErrors} more; read them with godot_logs.`],
+    ],
+    ...digest.dropped === undefined
+      ? []
+      : [`The log was full and discarded ${describeIssueCounts(digest.dropped)} that no result listed; godot_logs shows the entries it still holds.`],
+  ]
+  if (lines.length === 0) return digest.clean === true ? 'No new errors or warnings.' : ''
+  return lines.join('\n')
+}
+
+/** A number of errors and warnings in words, such as `2 errors and 1 warning`; a count of 0 is left out. */
+function describeIssueCounts(counts: IssueCounts): string {
+  return [
+    ...counts.errors === 0 ? [] : [`${counts.errors} ${counts.errors === 1 ? 'error' : 'errors'}`],
+    ...counts.warnings === 0 ? [] : [`${counts.warnings} ${counts.warnings === 1 ? 'warning' : 'warnings'}`],
+  ].join(' and ')
 }
 
 /**
@@ -129,10 +168,12 @@ export function describeCodeError(message: string): string {
  * Format the errors and warnings of a game's start.
  * @param issues - the listed entries.
  * @param more - how many more groups of equal entries there are.
- * @returns the list, or the sentence that says none were logged.
+ * @param discarded - whether the full log discarded errors or warnings that the list lacks, which the closing report
+ *   counts.
+ * @returns the list; for an empty one, the sentence that says none were logged, or nothing when the log discarded some.
  */
-export function formatStartupIssues(issues: readonly ReportedLogEntry[], more: number): string {
-  if (issues.length === 0) return 'No errors or warnings were logged while importing and starting.'
+export function formatStartupIssues(issues: readonly ReportedLogEntry[], more: number, discarded = false): string {
+  if (issues.length === 0) return discarded ? '' : 'No errors or warnings were logged while importing and starting.'
   const rest = more > 0 ? `\n… and ${more} more; read them with godot_logs.` : ''
   return `Errors and warnings logged while importing and starting:\n${issues.map(formatLogEntry).join('\n')}${rest}`
 }

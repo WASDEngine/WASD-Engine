@@ -317,7 +317,7 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
             entries.push(reported)
           }
           session.logCursor = next
-          session.digestCursor = Math.max(session.digestCursor, next)
+          session.listed(run, next)
           return { entries, next, missed: page.missed }
         }, { clean: false })
       },

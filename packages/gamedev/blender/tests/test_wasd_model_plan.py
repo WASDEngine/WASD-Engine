@@ -1,7 +1,8 @@
 """The plain rules of the ``wasd_model`` library, ``py/wasd_model/plan.py``: the masks' ``smoothstep``, the spacing and
 radius of a ``limb``'s balls, the stone courses of ``blocks`` with wrapped stones, shared tones, and openings, the boards
 of ``planks``, the atlas size rule, the grid of the batch sheet, how ``pbr`` finds the maps of a downloaded texture
-set, and how much the finishing step brightens a preset's pattern toward its middle tone. They need no Blender, so any
+set, the colors and numbers that the functions take, refusing those that are not finite, and how much the finishing
+step brightens a preset's pattern toward its middle tone. They need no Blender, so any
 Python 3 runs them:
 ``python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests --pattern 'test_*.py'``."""
 
@@ -174,6 +175,10 @@ class LimbTest(unittest.TestCase):
             plan.limb_balls([(0, 0, 0), (1, 0, 0)], [0.1, 0.1, 0.1])
         with self.assertRaisesRegex(ValueError, '^limb: every radius must be above 0'):
             plan.limb_balls([(0, 0, 0), (1, 0, 0)], [0.1, 0.0])
+        with self.assertRaisesRegex(ValueError, r'^limb: every radius is a finite number; got \[0\.1, nan\]$'):
+            plan.limb_balls([(0, 0, 0), (1, 0, 0)], [0.1, math.nan])
+        with self.assertRaisesRegex(ValueError, '^limb: every point is 3 finite numbers; got '):
+            plan.limb_balls([(0, 0, 0), (1, 0, math.inf)], 0.1)
 
 
 def courses(stones):
@@ -388,6 +393,35 @@ class ColorTest(unittest.TestCase):
             plan.parse_color('#12345', 'eye: color')
         with self.assertRaisesRegex(ValueError, '^tint: color is \\(r, g, b\\)'):
             plan.parse_color(3, 'tint: color')
+
+    def test_a_channel_that_is_not_a_finite_number_is_refused(self):
+        for value in ((1, math.nan, 0), (0.5, 0.5, 0.5, math.inf)):
+            with self.assertRaisesRegex(ValueError, '^glow: color: a color channel is not a finite number; got '):
+                plan.parse_color(value, 'glow: color')
+
+
+class NumberTest(unittest.TestCase):
+    def test_a_number_that_is_not_finite_is_refused_with_what_it_is(self):
+        for value in (math.nan, math.inf, -math.inf, 'nan', 'inf'):
+            with self.assertRaisesRegex(ValueError, '^glow: strength is a finite number; got '):
+                plan.number(value, 'glow: strength', 1e-6)
+            with self.assertRaisesRegex(ValueError, '^cylinder: bevel is a finite number; got '):
+                plan.number(value, 'cylinder: bevel')
+        self.assertEqual(plan.number('2.5', 'glow: scale', 1e-3), 2.5)
+        with self.assertRaisesRegex(ValueError, '^tint: amount is a number from 0 to 1; got 2.0$'):
+            plan.number(2, 'tint: amount', 0.0, 1.0)
+        with self.assertRaisesRegex(ValueError, '^glow: name is a number; got None$'):
+            plan.number(None, 'glow: name')
+
+    def test_whole_numbers_and_seeds(self):
+        self.assertEqual(plan.whole(3.0, 'bevel: segments', 1), 3)
+        for value in (math.nan, math.inf, 2.5, 0, True, '3'):
+            with self.assertRaisesRegex(ValueError, '^bevel: segments must be a whole number of at least 1; got '):
+                plan.whole(value, 'bevel: segments', 1)
+        self.assertEqual(plan.seed_number(7, 'rock: seed'), 7)
+        for value in (math.nan, math.inf, 'stone', None):
+            with self.assertRaisesRegex(ValueError, '^rock: seed is a whole number; got '):
+                plan.seed_number(value, 'rock: seed')
 
 
 class ToneTest(unittest.TestCase):

@@ -67,8 +67,8 @@ it('pins the guide word for word', () => {
     + 'of a new look, make one image first and pass it in images. Pass sheet_small, the size the game shows the images at, and sheet_color, the '
     + 'color the game puts behind them. Look at the picture, then make again only the images that fall short, in one call with replace: true and '
     + 'a good image of the set in images. Then give graphics_review the picture\'s file as image: the first picture when nothing was made again, '
-    + 'else a new one from asset_sheet. An image that could not be made is listed with its reason and costs nothing. Use GIMP only for edits the '
-    + 'tool does not do, such as an outline or a glow on every image, in one script.')
+    + 'else a new one from asset_sheet. An image that could not be made is listed with its reason. Use GIMP only for edits the tool '
+    + 'does not do, such as an outline or a glow on every image, in one script.')
 })
 
 it('pins image_generate\'s description and parameters for a Session and for connected agents', async () => {

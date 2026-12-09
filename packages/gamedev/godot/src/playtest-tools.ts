@@ -525,9 +525,13 @@ class Playthrough {
       case 'code': {
         const remaining = Math.max(1, this.setup.deadline - Date.now())
         try {
-          const reply = await run.runCode(action.code, undefined, remaining, this.signal)
+          // The game stops the code at the time limit or a cancellation, so it does not run on into later calls.
+          const reply = await run.runCode(action.code, undefined, remaining, this.signal, { stoppable: true })
           return { value: reply.value, valueType: reply.valueType }
         } catch (error) {
+          if (this.setup.limit.aborted) {
+            throw new StepFailure('action', `The time limit of ${this.setup.seconds} s for the steps passed, so the game stopped the code`)
+          }
           throw this.failure('action', error)
         }
       }

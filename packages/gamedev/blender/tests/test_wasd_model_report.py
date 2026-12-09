@@ -1,10 +1,15 @@
 """The report of a finished model, ``py/wasd_model/report.py``: its fields in Godot's axes, the notes it adds when a
-measurement looks wrong, and the error.json of a model script that fails, with the frame it points at. It needs no
-Blender, so any Python 3 runs it:
+measurement looks wrong, the measurement that is not a finite number, the error.json of a model script that fails,
+with the frame it points at, and which existing .glb, .blend, and .json files ``finish`` keeps. It needs no Blender,
+so any Python 3 runs it:
 ``python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests --pattern 'test_*.py'``."""
 
+import hashlib
+import json
+import math
 import os
 import runpy
+import shutil
 import sys
 import tempfile
 import unittest
@@ -199,6 +204,113 @@ class NewFieldsTest(unittest.TestCase):
         self.assertIsNone(report.tuft_note(300, 300, 6000))
         self.assertEqual(report.tuft_note(900, 304, 5000), 'Kept 304 of 900 tufts, as many as fit in half of the 5,000 '
                          'triangles (9 each): raise options(tris=...) or lower count to keep them all.')
+
+
+class NonFiniteTest(unittest.TestCase):
+    def test_names_the_first_measurement_that_is_not_a_finite_number(self):
+        self.assertIsNone(report.non_finite({'size': [0.4, 0.5, 1.5], 'tile': None, 'triangles': 4, 'notes': ['x'],
+                                             'parts': [{'name': 'Body', 'pivot': [0.0, 0.0, 0.0]}], 'flag': True}))
+        field, value = report.non_finite({'size': [0.4, math.nan, 1.5]})
+        self.assertEqual(field, 'size[1]')
+        self.assertTrue(math.isnan(value))
+        self.assertEqual(report.non_finite({'parts': [{'name': 'Body', 'pivot': [0.0, -math.inf, 0.0]}]}),
+                         ('parts[0].pivot[1]', -math.inf))
+
+
+class RefusalTest(unittest.TestCase):
+    """Which files at a model's .glb, .blend, and measurements paths ``finish`` keeps, with stand-in .glb and .blend
+    files whose armatures and actions ``holdings`` reads from ``self.holdings``."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix='wasd_model_refusal_test_')
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.glb, self.blend, self.json = (os.path.join(self.folder, 'rat' + ext) for ext in ('.glb', '.blend', '.json'))
+        self.holdings = {}
+
+    def holdings_of(self, path):
+        found = self.holdings.get(path, ([], []))
+        if isinstance(found, OSError):
+            raise found
+        return found
+
+    def write(self, path, data, at=None):
+        with open(path, 'wb') as f:
+            f.write(data.encode() if isinstance(data, str) else data)
+        if at is not None:
+            os.utime(path, (at, at))
+
+    def build(self, hashes=True):
+        """The files of a build: a .glb, a .blend, and then the measurements, with their SHA-256 when ``hashes``."""
+        self.write(self.glb, b'glb')
+        self.write(self.blend, b'blend')
+        data = dict.fromkeys(report.REPORT_FIELDS, None)
+        data.update(glb_bytes=3, animations=[])
+        if hashes:
+            data['sha256'] = {'glb': hashlib.sha256(b'glb').hexdigest(), 'blend': hashlib.sha256(b'blend').hexdigest()}
+        self.write(self.json, json.dumps(data))
+        return data
+
+    def refusal(self, replace=False):
+        return report.refusal(self.glb, self.blend, [self.json, os.path.join(self.folder, 'run', 'report.json')],
+                              replace, self.holdings_of)
+
+    def kept(self, *clauses):
+        them = 'them' if len(clauses) > 1 else 'it'
+        return (' '.join(f'Kept {path}: {why}.' for path, why in clauses) + f' To keep {them}, give this model other '
+                f'glb and blend paths; to replace {them}, set replace to true.')
+
+    def test_writes_new_files_and_replaces_the_files_that_a_build_wrote(self):
+        self.assertIsNone(self.refusal())
+        self.build()
+        self.assertIsNone(self.refusal())
+        self.assertEqual(report.sha256_of(self.glb), hashlib.sha256(b'glb').hexdigest())
+
+    def test_keeps_a_glb_or_blend_that_changed_since_the_build_unless_it_may_replace_them(self):
+        self.build()
+        self.write(self.glb, b'rigged glb')
+        self.write(self.blend, b'rigged blend')
+        self.holdings[self.blend] = (['Rig'], ['Walk'])
+        self.assertEqual(self.refusal(), self.kept(
+            (self.glb, 'it is not the .glb that the last build of this model wrote'),
+            (self.blend, 'it holds the armature Rig, which builds do not make')))
+        self.holdings[self.blend] = ([], ['Walk'])
+        self.assertEqual(self.refusal(), self.kept(
+            (self.glb, 'it is not the .glb that the last build of this model wrote'),
+            (self.blend, 'it is not the .blend that the last build of this model wrote')))
+        self.assertIsNone(self.refusal(replace=True))
+
+    def test_keeps_a_file_that_no_build_wrote(self):
+        self.write(self.blend, b'blend')
+        self.assertEqual(self.refusal(), self.kept((self.blend, 'no build of this model wrote it')))
+
+    def test_never_replaces_a_json_file_that_holds_anything_but_measurements(self):
+        message = (f'Kept {self.json}: it is not a file of measurements that build_models wrote. Give this model '
+                   'another blend path, since its measurements go beside the .blend as .json.')
+        for text in (json.dumps({'height': 1.3}), '{not json', json.dumps([1, 2])):
+            self.write(self.json, text)
+            self.assertEqual(self.refusal(), message)
+            self.assertEqual(self.refusal(replace=True), message)
+
+    def test_measurements_without_hashes_show_files_no_newer_with_the_glb_size_and_no_rig(self):
+        data = self.build(hashes=False)
+        self.assertIsNone(self.refusal())
+        written = os.path.getmtime(self.json)
+        self.write(self.glb, b'glb', at=written + 10)
+        self.assertEqual(self.refusal(), self.kept((self.glb, 'it changed after the last build of this model')))
+        self.write(self.glb, b'glb!', at=written)
+        self.assertEqual(self.refusal(), self.kept((self.glb, 'it is not the .glb that the last build of this model '
+                                                              'wrote')))
+        self.write(self.glb, b'glb', at=written)
+        self.holdings[self.blend] = ([], ['Wave'])
+        self.assertEqual(self.refusal(), self.kept((self.blend, 'it holds the action Wave, which the last build of '
+                                                                'this model did not make')))
+        data['animations'] = ['Wave']
+        self.write(self.json, json.dumps(data), at=written)
+        self.assertIsNone(self.refusal())
+        self.holdings[self.blend] = (['Rig'], [])
+        self.assertEqual(self.refusal(), self.kept((self.blend, 'it holds the armature Rig, which builds do not make')))
+        self.holdings[self.blend] = OSError('not a .blend file')
+        self.assertEqual(self.refusal(), self.kept((self.blend, 'Blender cannot read it as a .blend file')))
 
 
 if __name__ == '__main__':

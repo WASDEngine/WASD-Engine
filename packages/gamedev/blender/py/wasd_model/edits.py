@@ -12,15 +12,18 @@ from . import common
 from .common import SHAPE, SOFT, TINTS, TONE
 from .materials import copy_tints
 from .plan import number as plan_number
+from .plan import seed_number, whole
 
 
 def bevel(ob, width, segments=2, angle=30):
     """Bevel the edges of ``ob`` sharper than ``angle`` degrees by ``width`` meters in ``segments`` steps."""
     common.mesh_object(ob, 'bevel')
     width = plan_number(width, 'bevel: width', 1e-6)
+    segments = whole(segments, 'bevel: segments', 1)
+    angle = plan_number(angle, 'bevel: angle')
     modifier = ob.modifiers.new('wasd_bevel', 'BEVEL')
     modifier.width = float(width)
-    modifier.segments = int(segments)
+    modifier.segments = segments
     modifier.limit_method = 'ANGLE'
     modifier.angle_limit = math.radians(angle)
     modifier.use_clamp_overlap = True
@@ -30,7 +33,8 @@ def bevel(ob, width, segments=2, angle=30):
 def smooth(ob, levels=1):
     """Subdivide the surface of ``ob`` ``levels`` times, 1 to 4, into a smoother, rounder one."""
     common.mesh_object(ob, 'smooth')
-    if int(levels) != levels or not 1 <= levels <= 4:
+    if (isinstance(levels, bool) or not isinstance(levels, (int, float)) or not math.isfinite(levels) or
+            int(levels) != levels or not 1 <= levels <= 4):
         raise ValueError(f'smooth: levels is a whole number from 1 to 4; got {levels!r}')
     modifier = ob.modifiers.new('wasd_smooth', 'SUBSURF')
     modifier.levels = int(levels)
@@ -73,8 +77,7 @@ def _renumber(ob, old):
 def simplify(ob, tris):
     """Reduce ``ob`` to about ``tris`` triangles."""
     common.mesh_object(ob, 'simplify')
-    if isinstance(tris, bool) or not isinstance(tris, (int, float)) or int(tris) != tris or tris < 4:
-        raise ValueError(f'simplify: tris is a whole number of at least 4; got {tris!r}')
+    tris = whole(tris, 'simplify: tris', 4)
     me = ob.data
     me.calc_loop_triangles()
     count = len(me.loop_triangles)
@@ -183,6 +186,7 @@ def dent(ob, amount, size=0.1, seed=0):
     common.mesh_object(ob, 'dent')
     amount = plan_number(amount, 'dent: amount')
     size = plan_number(size, 'dent: size', 1e-4)
+    seed = seed_number(seed, 'dent: seed')
     common.apply_modifiers(ob)
     _densify(ob, size / DENT_CELLS)
     me = ob.data
@@ -192,7 +196,7 @@ def dent(ob, amount, size=0.1, seed=0):
     normals = normals.reshape(-1, 3) @ np.array(ob.matrix_world)[:3, :3].T
     normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
     scaled = points / float(size)
-    k = (_value_noise(scaled, int(seed)) + 0.5 * _value_noise(scaled * 2.1 + 7.3, int(seed) + 1)) / 1.5
+    k = (_value_noise(scaled, seed) + 0.5 * _value_noise(scaled * 2.1 + 7.3, seed + 1)) / 1.5
     common.set_world_points(ob, points + normals * (float(amount) * k)[:, None])
     return ob
 
@@ -209,6 +213,8 @@ def warp(ob, fn):
     if moved.shape != points.shape:
         raise ValueError(f'warp: fn must return an array of shape {points.shape}; it returned one of shape '
                          f'{moved.shape}')
+    if not np.isfinite(moved).all():
+        raise ValueError('warp: fn returned a point that is not three finite numbers')
     common.set_world_points(ob, moved)
     return ob
 
@@ -217,7 +223,7 @@ def shade(ob, angle=35):
     """Shade ``ob`` smooth with the edges sharper than ``angle`` degrees kept sharp; 180 shades everything smooth.
     Shapes come shaded so, at angles that suit them, and bevel(), smooth(), remesh(), and cut() shade again: call it
     only to change that, after them."""
-    return common.shade(common.mesh_object(ob, 'shade'), angle)
+    return common.shade(common.mesh_object(ob, 'shade'), plan_number(angle, 'shade: angle'))
 
 
 def join(name, objs):

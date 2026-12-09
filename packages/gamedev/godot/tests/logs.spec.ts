@@ -45,6 +45,32 @@ describe('LogRing', () => {
     expect(empty.newestAfter(0, 1)).toEqual([])
   })
 
+  it('counts the errors and warnings it took and gives those that no report gave', () => {
+    const ring = new LogRing(3)
+    for (const [seq, level] of [[1, 'error'], [2, 'warning'], [3, 'stdout'], [4, 'shader_error'], [5, 'stdout'], [6, 'stdout']] as const) {
+      ring.push(entry(seq, level))
+    }
+    expect(ring.issues).toEqual({ errors: 2, warnings: 1 })
+    const start = { seq: 0, errors: 0, warnings: 0 }
+    expect(ring.unreported(start)).toEqual({ entries: [entry(4, 'shader_error')], dropped: { errors: 1, warnings: 1 } })
+    // A list of the entries that the ring holds leaves the evicted ones unreported.
+    const listed = ring.listed(start, 6)
+    expect(listed).toEqual({ seq: 6, errors: 1, warnings: 0 })
+    expect(ring.unreported(listed)).toEqual({ entries: [], dropped: { errors: 1, warnings: 1 } })
+    expect(ring.listed(listed, 5)).toBe(listed)
+    expect(ring.listed(start, 4)).toEqual({ seq: 4, errors: 1, warnings: 0 })
+    expect(ring.listed(start, 100)).toEqual(listed)
+    // A report that gives them all, listed or counted, leaves none.
+    const reported = ring.reported(listed)
+    expect(reported).toEqual({ seq: 6, errors: 2, warnings: 1 })
+    expect(ring.unreported(reported)).toEqual({ entries: [], dropped: { errors: 0, warnings: 0 } })
+    ring.push(entry(7, 'warning'))
+    ring.push(entry(8, 'stdout'))
+    ring.push(entry(9, 'stdout'))
+    ring.push(entry(10, 'error'))
+    expect(ring.unreported(reported)).toEqual({ entries: [entry(10, 'error')], dropped: { errors: 0, warnings: 1 } })
+  })
+
   it('issues increasing sequence numbers', () => {
     const sequence = new LogSequence()
     expect([sequence.next(), sequence.next()]).toEqual([1, 2])

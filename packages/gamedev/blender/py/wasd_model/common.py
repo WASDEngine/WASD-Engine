@@ -3,6 +3,8 @@ options, the identity of each shape's faces, and moving a mesh's points between 
 
 import math
 import os
+import shutil
+import tempfile
 import zlib
 
 import bmesh
@@ -45,7 +47,8 @@ SOFT = 'wasd_soft'
 
 
 def reset():
-    """Forget the options, tints, and counters of the previous model, as the driver does before each script."""
+    """Forget the options, tints, and counters of the previous model: the driver calls it before each script, and
+    ``_forget_model`` after Blender opens a file or starts a new scene."""
     OPT.clear()
     OPT.update(DEFAULTS, name=None)
     TINTS.clear()
@@ -55,20 +58,50 @@ def reset():
     STATE.pop('tile_from', None)
 
 
+@bpy.app.handlers.persistent
+def _forget_model(*_):
+    """Blender's ``load_post`` handler: a file was opened or a new scene started (new_scene, open_blend, or a script's
+    own read_factory_settings or open_mainfile), so the model being built is gone with its scene and the next one
+    starts with the default options. An undo keeps them, since the model goes on."""
+    reset()
+
+
+bpy.app.handlers.load_post.append(_forget_model)
+
+
+def blend_holdings(path):
+    """The names of the armatures and of the actions in the .blend file ``path``, read from the file without loading
+    anything into the current scene, also when it is the open file; an OSError when Blender cannot read it as a .blend
+    file."""
+    if bpy.data.filepath and os.path.isfile(path) and os.path.samefile(path, bpy.data.filepath):
+        # Blender reads nothing from the open file itself, so the names come from a copy of it.
+        with tempfile.TemporaryDirectory() as folder:
+            copy = os.path.join(folder, 'open.blend')
+            shutil.copyfile(path, copy)
+            return blend_holdings(copy)
+    with bpy.data.libraries.load(path) as (source, _):
+        armatures, actions = list(source.armatures), list(source.actions)
+    return armatures, actions
+
+
 def vector(value, length, what):
-    """A tuple of ``length`` floats from ``value``, or a ValueError that names ``what``."""
+    """A tuple of ``length`` finite floats from ``value``, or a ValueError that names ``what``."""
     try:
         out = tuple(float(v) for v in value)
     except (TypeError, ValueError):
         raise ValueError(f'{what} must be {length} numbers; got {value!r}') from None
     if len(out) != length:
         raise ValueError(f'{what} must be {length} numbers; got {len(out)}')
+    if not all(math.isfinite(v) for v in out):
+        raise ValueError(f'{what} must be finite numbers; got {value!r}')
     return out
 
 
 def radii3(value, what):
     """A radius given as one number or as (rx, ry, rz)."""
     if isinstance(value, (int, float)):
+        if not math.isfinite(value):
+            raise ValueError(f'{what} must be a finite number; got {value!r}')
         if value <= 0:
             raise ValueError(f'{what} must be above 0; got {value}')
         return (float(value),) * 3
@@ -105,6 +138,8 @@ def call_where(fn, points, normals, what):
     except ValueError:
         raise ValueError(f'{what}: where must return one value per point ({len(points)}); it returned an array of '
                          f'shape {np.shape(out)}') from None
+    if not np.isfinite(out).all():
+        raise ValueError(f'{what}: where returned a value that is not a finite number')
     return out
 
 

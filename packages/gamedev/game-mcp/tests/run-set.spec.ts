@@ -1,11 +1,15 @@
 /**
  * The runner of sets of paid generations (`runSet` of the kit), on a fake clock: the order and number of the items
  * running, busy waits with narrowing and widening, the busy limits, stops, retries, the deadline, cancelling, and the
- * errors that reject a run; and what a gateway status and its retry-after header mean for the runner.
+ * errors that reject a run; what a gateway status and its retry-after header mean for the runner; and which failures
+ * of `fetch` never sent the request.
  */
-import { describe, expect, it } from 'vitest'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import {
-  createLimiter, gatewayStatusFailure, retryAfterSeconds, runSet, type RunSetOptions, type SetFailure, type SetLimiter, type SetRun,
+  createLimiter, gatewayStatusFailure, requestNeverSent, retryAfterSeconds, runSet, type RunSetOptions, type SetFailure, type SetLimiter,
+  type SetRun,
 } from '../src/kit.ts'
 
 /** A clock whose time moves only when a test advances it; its sleeps end in time order and reject once aborted. */
@@ -584,5 +588,47 @@ describe('retryAfterSeconds', () => {
     expect(retryAfterSeconds(answer('0'))).toBe(0)
     expect(retryAfterSeconds(answer('1.5'))).toBe(1.5)
     for (const value of ['Wed, 21 Oct 2026 07:28:00 GMT', '-1', ' ', undefined]) expect(retryAfterSeconds(answer(value))).toBeUndefined()
+  })
+})
+
+describe('requestNeverSent', () => {
+  /** What `fetch` throws for a connection that failed with an error of this code. */
+  const failed = (code: string, cause: Error = Object.assign(new Error(`connect ${code}`), { code })): TypeError => new TypeError('fetch failed', { cause })
+
+  it('is true for a refused connection, a host name that does not resolve, and a connection that did not open in time', () => {
+    for (const code of ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']) expect(requestNeverSent(failed(code)), code).toBe(true)
+    // Connecting to each address of a name, as of localhost, fails with all of their errors under the code of the last.
+    const everyAddress = Object.assign(new AggregateError([new Error('connect ECONNREFUSED ::1:80')], 'connect ECONNREFUSED'), { code: 'ECONNREFUSED' })
+    expect(requestNeverSent(failed('ECONNREFUSED', everyAddress))).toBe(true)
+  })
+
+  it('is false for a failure that can come after the request was sent, and for any other error', () => {
+    for (const code of ['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT']) {
+      expect(requestNeverSent(failed(code)), code).toBe(false)
+    }
+    expect(requestNeverSent(new TypeError('fetch failed'))).toBe(false)
+    expect(requestNeverSent(Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }))).toBe(false)
+    expect(requestNeverSent(new DOMException('This operation was aborted', 'AbortError'))).toBe(false)
+  })
+
+  it('reads what fetch throws for a refused connection and for a server that closes the connection once it read the request', async () => {
+    const listening = async (server: ReturnType<typeof createServer>): Promise<number> => {
+      await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
+      return (server.address() as AddressInfo).port
+    }
+    const closed = createServer()
+    const free = await listening(closed)
+    await new Promise<void>((resolve) => { closed.close(() => { resolve() }) })
+    const refused: unknown = await fetch(`http://127.0.0.1:${String(free)}/`, { method: 'POST', body: '{}' }).catch((error: unknown) => error)
+    expect(requestNeverSent(refused)).toBe(true)
+    const hangingUp = createServer((request) => {
+      request.resume()
+      request.on('end', () => { request.socket.destroy() })
+    })
+    onTestFinished(() => new Promise<void>((resolve) => { hangingUp.close(() => { resolve() }) }))
+    const port = await listening(hangingUp)
+    const dropped: unknown = await fetch(`http://127.0.0.1:${String(port)}/`, { method: 'POST', body: '{}' }).catch((error: unknown) => error)
+    expect(dropped).toBeInstanceOf(TypeError)
+    expect(requestNeverSent(dropped)).toBe(false)
   })
 })

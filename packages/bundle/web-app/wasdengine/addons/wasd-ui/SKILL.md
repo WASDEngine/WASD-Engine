@@ -96,7 +96,7 @@ var pressed: String = await shop.pressed  # "potion", "bomb", or "close"
 WasdUi.close(shop)
 ```
 
-Any Control of the scene opens the same way. In every menu a gamepad moves the focus, A accepts, and B goes back. `references/screens.md` has the screens' options, the settings panel, and what `open()` and `close()` do.
+Any Control of the scene opens the same way. In every menu a gamepad moves the focus, A accepts, and B does what Escape does. `references/screens.md` has the screens' options, the settings panel, and what `open()` and `close()` do.
 
 ## Controls of the game's own
 

@@ -13,9 +13,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FOLLOW_LOG_ENTRIES, followSession, type FollowSources } from '../src/follow.ts'
 import { ProjectImports } from '../src/imports.ts'
 import { LogSequence } from '../src/logs.ts'
-import { GodotRun } from '../src/run.ts'
+import { GodotRun, type GodotRunSpec } from '../src/run.ts'
 import {
-  GodotSessionError, GodotSessions, LowMemoryError, TooManyRunsError, type SessionChange, type SessionWatcher,
+  GodotSessionError, GodotSessions, LowMemoryError, TooManyRunsError, UNREPORTED, type SessionChange, type SessionWatcher,
 } from '../src/runs.ts'
 import type { GodotFollowItem, GodotRuntimeView } from '../src/types.ts'
 import { fakeAgent } from './agents.ts'
@@ -40,10 +40,17 @@ async function setup(maxRuns = 4, admit: () => void = () => {}, idleStopMs = 0) 
   ctx.effect(() => () => sessions.dispose())
   const sequence = new LogSequence()
   let count = 0
-  const launch = async (config: Parameters<typeof writeProject>[1] = { game: {} }, startedBy: 'agent' | 'user' = 'agent', subprocess: SubprocessRuntime = ctx.subprocess) => {
+  const launch = async (
+    config: Parameters<typeof writeProject>[1] = { game: {} },
+    startedBy: 'agent' | 'user' = 'agent',
+    subprocess: SubprocessRuntime = ctx.subprocess,
+    spec: Partial<GodotRunSpec> = {},
+  ) => {
     count += 1
     const project = await writeProject(join(dir.root, `game-${count}`), config)
-    return () => GodotRun.launch(runSpec(dir.fakeGodot, project, { runId: `run-${count}`, startedBy }), { subprocess, sequence, imports: new ProjectImports(), warn: () => {} })
+    return () => GodotRun.launch(runSpec(dir.fakeGodot, project, { runId: `run-${count}`, startedBy, ...spec }), {
+      subprocess, sequence, imports: new ProjectImports(), warn: () => {},
+    })
   }
   return { sessions, sequence, launch }
 }
@@ -142,6 +149,36 @@ posix('GodotSessions', () => {
     expect(session.screenshot).toBe(frame)
     await sessions.stop(session)
     expect(second.terminal).toBe(true)
+    await sessions.stop(session)
+  })
+
+  it('keeps the errors and warnings that no result reported of a replaced run, apart from what the engine printed as it shut down', async () => {
+    const { sessions, launch } = await setup()
+    const { agent } = await fakeAgent(ctx, 'unreported')
+    const session = sessions.session(agent)
+    const logs = ['one', 'two', 'three'].map(message => ({ level: 'error', message, time_ms: 1 }))
+    const first = await sessions.replace(session, await launch({ game: { logs, quitStderr: 'WARNING: ObjectDB instances were leaked at exit.\n' } }))
+    await first.started()
+    await until(() => first.logs.issues.errors === 3)
+    session.listed(first, first.logs.filter(entry => entry.message === 'one')[0]?.seq ?? 0)
+    // The next run's log holds one entry, and so do the kept entries of the runs it replaced.
+    const second = await sessions.replace(session, await launch(undefined, 'agent', ctx.subprocess, { maxLogEntries: 1 }))
+    expect(first.logs.issues.warnings).toBe(1)
+    expect(session.reportMark).toEqual(UNREPORTED)
+    expect(session.replaced).toEqual([{
+      projectDir: first.project.dir,
+      spawnedAt: first.spawnedAt,
+      entries: [expect.objectContaining({ message: 'three' })],
+      dropped: { errors: 1, warnings: 0 },
+    }])
+    const taken = session.takeUnreported()
+    expect(taken.replaced).toHaveLength(1)
+    expect(taken.current?.entries).toEqual([])
+    expect(session.replaced).toEqual([])
+    // A run that a report covered leaves nothing to keep.
+    await second.started()
+    await sessions.replace(session, await launch())
+    expect(session.replaced).toEqual([])
     await sessions.stop(session)
   })
 

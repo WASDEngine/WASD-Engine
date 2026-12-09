@@ -1,10 +1,15 @@
 /**
  * The audio API client reads a response within a bound and names a larger one, whether or not it states its length,
- * says that audio whose download broke off was made, keeps what a refusal says for a set of sounds, and tells the set
- * runner what each failure means.
+ * says that audio whose download broke off was made, keeps what a refusal says for a set of sounds, tells a request
+ * that was never sent from one that the API may have charged, waits past undici's own time limits for a slow answer,
+ * and tells the set runner what each failure means.
  */
-import { describe, expect, it } from 'vitest'
-import { AudioApi, AudioRequestError, classifyFailure, MAX_AUDIO_BYTES } from '../src/api.ts'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { setTimeout as delay } from 'node:timers/promises'
+import { Agent, getGlobalDispatcher, setGlobalDispatcher } from 'undici'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { AudioApi, AudioRequestError, classifyFailure, MAX_AUDIO_BYTES, waitingFetch } from '../src/api.ts'
 
 /** A body that never ends, a mebibyte at a time, and states no length. */
 function endless(): ReadableStream<Uint8Array> {
@@ -73,15 +78,108 @@ describe('AudioRequestError for a set of sounds', () => {
     const limit = await failureOf(refusal(402, 'Usage limit reached: the AI usage of this month is used up.'))
     expect(limit).toMatchObject({ status: 402, apiMessage: 'Usage limit reached: the AI usage of this month is used up.' })
     expect(limit.message).toBe('Usage limit reached: the AI usage of this month is used up. Pass this on to the user, then try again once they have upgraded their WASD Engine plan or turned on auto recharge.')
-    expect(await failureOf(() => new Response('', { status: 200, headers: { 'x-audio-duration-ms': '1000' } }))).toMatchObject({ kind: 'no-audio' })
-    const unreachable: unknown = await new AudioApi({
-      apiOrigin: 'https://api.example', access: async () => ({ token: 'token', reject: async () => {} }), fetch: () => Promise.reject(new TypeError('fetch failed')),
-    }).generate('sound-effects', {}, new AbortController().signal).catch((thrown: unknown) => thrown)
-    expect(unreachable).toMatchObject({ kind: 'unreachable', status: undefined })
+    expect(await failureOf(() => new Response('', { status: 200, headers: { 'x-audio-duration-ms': '1000' } }))).toMatchObject({
+      kind: 'unanswered', status: 200, message: 'WASD Engine answered without audio. The audio may have been made and charged.',
+    })
     const signedOut: unknown = await new AudioApi({ apiOrigin: 'https://api.example', access: async () => undefined, fetch: () => Promise.reject(new Error('unused')) })
       .generate('sound-effects', {}, new AbortController().signal).catch((thrown: unknown) => thrown)
     expect(signedOut).toMatchObject({ kind: 'signed-out' })
   })
+})
+
+/** A client whose every request fails as `fetch` fails when its connection does. */
+function failingWith(error: Error): AudioApi {
+  return new AudioApi({ apiOrigin: 'https://api.example', access: async () => ({ token: 'token', reject: async () => {} }), fetch: () => Promise.reject(error) })
+}
+
+/** What a request of the client throws. */
+async function thrownBy(call: Promise<unknown>): Promise<AudioRequestError> {
+  const error: unknown = await call.catch((thrown: unknown) => thrown)
+  if (!(error instanceof AudioRequestError)) throw new Error(`expected an AudioRequestError, got ${String(error)}`)
+  return error
+}
+
+/** The `TypeError` that `fetch` throws when its connection fails with this code. */
+function fetchFailed(code: string): TypeError {
+  return new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) })
+}
+
+describe('AudioApi when the connection fails', () => {
+  it.each(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'])('tries a request again that %s kept from being sent', async (code) => {
+    const error = await thrownBy(failingWith(fetchFailed(code)).generate('sound-effects', {}, new AbortController().signal))
+    expect(error).toMatchObject({ kind: 'unsent', status: undefined, message: 'Cannot reach WASD Engine at https://api.example: fetch failed' })
+    expect(classifyFailure(error)).toEqual({ kind: 'retry', afterMs: 2000, times: 1 })
+  })
+
+  it.each(['ECONNRESET', 'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'])('says that a generation whose connection met %s may have been charged, and does not try it again', async (code) => {
+    const error = await thrownBy(failingWith(fetchFailed(code)).generate('sound-effects', {}, new AbortController().signal))
+    expect(error).toMatchObject({
+      kind: 'unanswered', status: undefined,
+      message: 'The connection to WASD Engine at https://api.example failed before it answered: fetch failed. The audio may have been made and charged.',
+    })
+    expect(classifyFailure(error)).toEqual({ kind: 'fail' })
+  })
+
+  it('takes a failure without a connection code for one that may have been charged, and names no charge for a voice search', async () => {
+    const generation = await thrownBy(failingWith(new TypeError('fetch failed')).generate('music', {}, new AbortController().signal))
+    expect(generation).toMatchObject({ kind: 'unanswered', message: expect.stringMatching(/The audio may have been made and charged\.$/u) as string })
+    const search = await thrownBy(failingWith(fetchFailed('ECONNRESET')).voices({ query: 'knight' }, new AbortController().signal))
+    expect(search).toMatchObject({ kind: 'unanswered', message: 'The connection to WASD Engine at https://api.example failed before it answered: fetch failed.' })
+  })
+})
+
+describe('waitingFetch', () => {
+  /**
+   * Start an API that answers a request with the account's token 2 s after it arrives and sends the audio 2 s after
+   * that, longer than a time limit of 300 ms, which undici, checking its limits about every half second, enforces within
+   * a second; a request without the token gets no answer.
+   */
+  async function slowApi(): Promise<string> {
+    const server = createServer((request, response) => {
+      if (request.headers['x-dsh-auth-token'] === undefined) return
+      void (async () => {
+        await delay(2_000)
+        response.writeHead(200, { 'content-type': 'audio/wav', 'x-audio-duration-ms': '1000' })
+        response.flushHeaders()
+        await delay(2_000)
+        response.end(Buffer.alloc(1000))
+      })()
+    })
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    onTestFinished(async () => {
+      server.closeAllConnections()
+      await new Promise(resolve => server.close(resolve))
+    })
+    return `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`
+  }
+
+  /** A client of the API at this origin that waits this long. */
+  function waiting(origin: string, waitMs: number): AudioApi {
+    return new AudioApi({ apiOrigin: origin, access: async () => ({ token: 'token', reject: async () => {} }), fetch: waitingFetch(waitMs) })
+  }
+
+  it('waits past the time limits of the process\'s dispatcher for the answer and for its body', async () => {
+    const origin = await slowApi()
+    const previous = getGlobalDispatcher()
+    const impatient = new Agent({ headersTimeout: 300, bodyTimeout: 300 })
+    setGlobalDispatcher(impatient)
+    onTestFinished(async () => {
+      setGlobalDispatcher(previous)
+      await impatient.close()
+    })
+    const [plain, audio] = await Promise.all([
+      fetch(`${origin}/v1/audio/sound-effects`, { method: 'POST' }).catch((thrown: unknown) => thrown),
+      waiting(origin, 10_000).generate('sound-effects', { text: 'boom' }, new AbortController().signal),
+    ])
+    expect(plain).toMatchObject({ cause: { code: 'UND_ERR_HEADERS_TIMEOUT' } })
+    expect(audio).toMatchObject({ durationMs: 1000 })
+    expect(audio.data.byteLength).toBe(1000)
+  }, 20_000)
+
+  it('gives up after its own time limit, on a generation that may have been charged', async () => {
+    const error = await thrownBy(waiting(await slowApi(), 300).generate('sound-effects', { text: 'boom' }, new AbortController().signal))
+    expect(error).toMatchObject({ kind: 'unanswered', message: expect.stringMatching(/The audio may have been made and charged\.$/u) as string })
+  }, 20_000)
 })
 
 describe('classifyFailure', () => {
@@ -90,14 +188,15 @@ describe('classifyFailure', () => {
     ['a service that is down, once more and then the set stops', new AudioRequestError('down', 503), { kind: 'retry_then_stop', afterMs: 5000 }],
     ['a bad gateway, once more', new AudioRequestError('bad gateway', 502), { kind: 'retry', afterMs: 2000, times: 1 }],
     ['a gateway timeout, once more', new AudioRequestError('gateway timeout', 504), { kind: 'retry', afterMs: 2000, times: 1 }],
-    ['no answer at all, once more', new AudioRequestError('unreachable'), { kind: 'retry', afterMs: 2000, times: 1 }],
+    ['a request that was never sent, once more', new AudioRequestError('unsent', undefined, { kind: 'unsent' }), { kind: 'retry', afterMs: 2000, times: 1 }],
+    ['a request without an answer, which may have been charged, for its item alone', new AudioRequestError('unanswered'), { kind: 'fail' }],
     ['a signed-out app, as a stop', new AudioRequestError('signed out', undefined, { kind: 'signed-out' }), { kind: 'stop' }],
     ['an expired sign-in, as a stop', new AudioRequestError('expired', 401), { kind: 'stop' }],
     ['the usage limit, as a stop', new AudioRequestError('limit', 402), { kind: 'stop' }],
     ['a refused account, as a stop', new AudioRequestError('refused', 403), { kind: 'stop' }],
     ['a refused prompt, for its item alone', new AudioRequestError('refused', 422), { kind: 'fail' }],
     ['a bad request, for its item alone', new AudioRequestError('bad', 400), { kind: 'fail' }],
-    ['an answer without audio, for its item alone', new AudioRequestError('empty', 200, { kind: 'no-audio' }), { kind: 'fail' }],
+    ['an answer without audio, for its item alone', new AudioRequestError('empty', 200, { kind: 'unanswered' }), { kind: 'fail' }],
     ['a sound past its own time limit, for its item alone', new AudioRequestError('late', undefined, { kind: 'timeout' }), { kind: 'fail' }],
     ['a download that broke off, for its item alone, since the API charged it', new AudioRequestError('lost', 200, { kind: 'lost' }), { kind: 'fail' }],
     ['a failure on this computer, for its item alone', new Error('disk full'), { kind: 'fail' }],

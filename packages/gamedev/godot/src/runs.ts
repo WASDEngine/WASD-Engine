@@ -1,5 +1,6 @@
 /**
- * Per-Session Godot state: at most one run per live Agent, the Session's log and error-digest cursors, and the
+ * Per-Session Godot state: at most one run per live Agent, the Session's log cursor, where the reports of errors and
+ * warnings to the Session stand, the errors and warnings of replaced runs that no result reported yet, and the
  * coordinate frame of its latest screenshot; and the watchers of the follow streams of each Session id, which need
  * no live Agent. Starts and stops of one Session are serialized, and the admission of starts across Sessions too; a
  * start that finds every run slot taken first stops the game that an agent started and that has gone unused longest,
@@ -10,6 +11,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { lowMemoryMessage, type MemoryShortage } from '@deepseek-ai/dsh-app-mcp'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import { addIssues, countIssues, type ReportMark, type UnreportedIssues } from './logs.ts'
 import type { GodotRun } from './run.ts'
 
 /** What a follow stream is woken for. */
@@ -45,6 +47,17 @@ export interface ScreenshotFrame {
   readonly regionWidth?: number
   /** Height in window pixels of the part of the window the image shows; the window height when absent. */
   readonly regionHeight?: number
+}
+
+/** The report mark of a run that no report covered: before every entry, with no errors and warnings given. */
+export const UNREPORTED: ReportMark = { seq: 0, errors: 0, warnings: 0 }
+
+/** The errors and warnings of a run that a start replaced, which no result reported. */
+export interface ReplacedRunIssues extends UnreportedIssues {
+  /** The run's project folder, in which `res://` paths resolve. */
+  readonly projectDir: string
+  /** When the run's game process started, in milliseconds since the epoch; undefined when it never started. */
+  readonly spawnedAt: number | undefined
 }
 
 /** The live Agent is not an active Session owner. */
@@ -92,8 +105,14 @@ export class GodotSession {
   run: GodotRun | undefined
   /** Cursor of the Session's last log read. */
   logCursor = 0
-  /** Sequence number through which errors and warnings were reported to the Session. */
-  digestCursor = 0
+  /** Where the reports of errors and warnings to the Session stand in the current run's log. */
+  reportMark: ReportMark = UNREPORTED
+  /**
+   * The errors and warnings of the runs that starts replaced since the Session's last report, which no result reported,
+   * oldest run first. Together they hold at most as many entries as the log of the run that replaced them; the oldest
+   * entries beyond that count as dropped.
+   */
+  replaced: ReplacedRunIssues[] = []
   /**
    * Frame of the latest screenshot, for input coordinates in screenshot pixels; a restart keeps it, and it serves the
    * new run while the window has the same size.
@@ -124,12 +143,18 @@ export class GodotSession {
   }
 
   /**
-   * Make a run the Session's current run.
+   * Make a run the Session's current run. The errors and warnings of the previous run that no result reported join
+   * {@link GodotSession.replaced}, except what the engine printed as it shut down after a stop, which follows from the
+   * stop itself.
    * @param run - new run.
+   * @param stoppedAt - sequence number of the previous run's newest entry when the start stopped it; undefined when
+   *   that run had ended by itself.
    */
-  attach(run: GodotRun): void {
+  attach(run: GodotRun, stoppedAt?: number): void {
+    if (this.run !== undefined) this.keepUnreported(this.run, stoppedAt, run.logs.capacity)
     this.unsubscribe?.()
     this.run = run
+    this.reportMark = UNREPORTED
     this.unsubscribe = run.subscribe((event) => { this.changed(event.type === 'logs' ? 'logs' : 'run') })
     this.changed('run')
   }
@@ -137,6 +162,46 @@ export class GodotSession {
   /** Stop observing the run. */
   detach(): void {
     this.unsubscribe?.()
+  }
+
+  /**
+   * Take the errors and warnings that no result reported, for a report that gives them all, listed or counted: those of
+   * the replaced runs, and those of the current run after the report mark, which then moves past every entry of the
+   * current run.
+   * @returns the replaced runs' errors and warnings, oldest run first, and the current run's, absent without a run.
+   */
+  takeUnreported(): { readonly replaced: readonly ReplacedRunIssues[]; readonly current?: UnreportedIssues } {
+    const replaced = this.replaced
+    this.replaced = []
+    if (this.run === undefined) return { replaced }
+    const current = this.run.logs.unreported(this.reportMark)
+    this.reportMark = this.run.logs.reported(this.reportMark)
+    return { replaced, current }
+  }
+
+  /**
+   * Note that a result listed the entries that a run's log holds through a sequence number; the errors and warnings
+   * that the full log discarded before them stay unreported, for the closing report to count.
+   * @param run - the run whose entries were listed; a run that is no longer the current one changes nothing.
+   * @param through - sequence number of the last listed entry.
+   */
+  listed(run: GodotRun, through: number): void {
+    if (run === this.run) this.reportMark = run.logs.listed(this.reportMark, through)
+  }
+
+  private keepUnreported(previous: GodotRun, stoppedAt: number | undefined, capacity: number): void {
+    const { entries, dropped } = previous.logs.unreported(this.reportMark)
+    const kept = stoppedAt === undefined ? entries : entries.filter(entry => entry.seq <= stoppedAt || entry.source !== 'process')
+    if (kept.length === 0 && dropped.errors === 0 && dropped.warnings === 0) return
+    this.replaced.push({ projectDir: previous.project.dir, spawnedAt: previous.spawnedAt, entries: kept, dropped })
+    let excess = this.replaced.reduce((sum, issues) => sum + issues.entries.length, 0) - capacity
+    this.replaced = this.replaced.map((issues) => {
+      const cut = Math.min(Math.max(excess, 0), issues.entries.length)
+      if (cut === 0) return issues
+      excess -= cut
+      const dropped = addIssues(issues.dropped, countIssues(issues.entries.slice(0, cut)))
+      return { ...issues, entries: issues.entries.slice(cut), dropped }
+    })
   }
 }
 
@@ -225,7 +290,8 @@ export class GodotSessions {
   /**
    * Replace the Session's run: stop the current one, then create the next. When the games of other Sessions use every
    * run slot, the start first stops the game that an agent started, that no view shows and no request uses, and that
-   * has gone unused longest, once it has gone unused for `idleStopMs`; that game's view then says why it stopped.
+   * has gone unused longest, once it has gone unused for `idleStopMs`; that game's view then says why it stopped. The
+   * errors and warnings of the replaced run that no result reported stay with the Session for the next report.
    * @param session - Session state.
    * @param create - launches the new run; called only when the limit allows it.
    * @returns the new run, launched but not necessarily started.
@@ -234,7 +300,9 @@ export class GodotSessions {
    */
   replace(session: GodotSession, create: () => GodotRun): Promise<GodotRun> {
     return session.serialize(async () => {
-      await session.run?.stop()
+      const previous = session.run
+      const stoppedAt = previous === undefined || previous.terminal ? undefined : previous.logs.lastSeq
+      await previous?.stop()
       if (session.closed) throw new GodotSessionError('This Session closed; reopen it and try again.')
       return await this.admitted(async () => {
         if (this.live.size >= this.maxRuns) await this.makeRoom()
@@ -242,7 +310,7 @@ export class GodotSessions {
         const run = create()
         this.live.add(run)
         void run.whenEnded().then(() => { this.live.delete(run) })
-        session.attach(run)
+        session.attach(run, stoppedAt)
         return run
       })
     })

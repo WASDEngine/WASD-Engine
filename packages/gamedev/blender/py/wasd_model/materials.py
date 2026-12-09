@@ -568,25 +568,26 @@ def middle_luminance(key):
     return luminance(_lerp(*_tones(args['kind'], args['color'], args['color2']), 0.5))
 
 
-_TURNED = {}
-
 GRAINED = ('wood', 'bark', 'fur', 'leather', 'iron', 'steel', 'brass', 'gold', 'cloth', 'meat')
-
 
 def with_axis(m, axis):
     """``m`` with its grain along ``axis``: the same material when it has no grain or already runs that way. The
-    turned copy keeps the name ``m`` exports under."""
+    turned copy keeps the name ``m`` exports under, and a later call for ``m`` and ``axis`` returns it while it is among
+    the scene's materials."""
     if m is None or 'wasd_args' not in m or m.get('wasd_maker') != 'material':
         return m
     args = json.loads(m['wasd_args'])
     if args.get('kind') not in GRAINED or args.get('axis') == axis:
         return m
-    key = (m.as_pointer(), axis)
-    if key not in _TURNED or _TURNED[key].name not in bpy.data.materials:
-        turned = material(**dict(args, axis=axis, name=None))
-        turned['wasd_source'] = m.get('wasd_source') or m
-        _TURNED[key] = turned
-    return _TURNED[key]
+    # Found by its properties, not kept in Python, which would hold a freed material after a new scene or an undo.
+    for turned in bpy.data.materials:
+        if turned.get('wasd_turned') == axis and turned.get('wasd_turned_from') == m:
+            return turned
+    turned = material(**dict(args, axis=axis, name=None))
+    turned['wasd_source'] = m.get('wasd_source') or m
+    turned['wasd_turned_from'] = m
+    turned['wasd_turned'] = axis
+    return turned
 
 
 def material(kind='plain', color=None, color2=None, scale=1.0, wear=0.3, dirt=0.5, rough=None, bump=1.0, axis='z',
@@ -865,9 +866,6 @@ def pbr(folder, scale=1.0, tint=None, wear=0.3, dirt=0.5, axis=None, name=None):
     return n.finish(col, rgh, met, height, 1.0, 0.01 * float(scale), normal)
 
 
-_GLOWS = {}
-
-
 def glow(kind='embers', color=(1.0, 0.33, 0.06), strength=5.0, scale=1.0, name=None):
     """An emissive material: ``kind`` is ``'embers'`` (glowing cracks and hot spots over charcoal) or ``'flat'`` (one
     glowing color), and it glows ``color`` times ``strength``, so the brighter it is, the paler it shows, in the picture
@@ -882,13 +880,15 @@ def glow(kind='embers', color=(1.0, 0.33, 0.06), strength=5.0, scale=1.0, name=N
     scale = number(scale, 'glow: scale', 1e-3)
     if name is not None and (not isinstance(name, str) or not name):
         raise ValueError(f'glow: name is a non-empty string; got {name!r}')
-    key = (kind, color, float(strength), float(scale), name)
-    if key in _GLOWS and _GLOWS[key].name in bpy.data.materials:
-        return _GLOWS[key]
+    key = json.dumps([kind, list(color), float(strength), float(scale), name])
+    # Found by its property, not kept in Python, which would hold a freed material after a new scene or an undo.
+    for m in bpy.data.materials:
+        if m.get('wasd_glow') == key:
+            return m
     n = Nodes(name or ('Glow' + kind.capitalize()), 'glow')
     n.m['strength'] = float(strength)
     n.m['wasd_kind'] = kind
-    _GLOWS[key] = n.m
+    n.m['wasd_glow'] = key
     s = float(scale)
     if kind == 'embers':
         cracks = n.step(0.07, 0.0, n.voronoi(8 * s, 'DISTANCE_TO_EDGE'))

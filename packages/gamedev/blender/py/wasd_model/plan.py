@@ -105,11 +105,15 @@ def limb_balls(points, radii):
     points = [tuple(float(v) for v in p) for p in points]
     if len(points) < 2:
         raise ValueError(f'limb: give at least two points; got {len(points)}')
+    if not all(math.isfinite(v) for p in points for v in p):
+        raise ValueError(f'limb: every point is 3 finite numbers; got {points!r}')
     if isinstance(radii, (int, float)):
         radii = [float(radii)] * len(points)
     radii = [float(r) for r in radii]
     if len(radii) != len(points):
         raise ValueError(f'limb: give one radius per point: {len(points)} points but {len(radii)} radii')
+    if not all(math.isfinite(r) for r in radii):
+        raise ValueError(f'limb: every radius is a finite number; got {radii!r}')
     if min(radii) <= 0:
         raise ValueError('limb: every radius must be above 0')
     runs = []
@@ -417,6 +421,8 @@ def parse_color(value, what):
         raise ValueError(f"{what} is (r, g, b) of linear light from 0 to 1, or '#rrggbb'; got {value!r}") from None
     if len(values) not in (3, 4):
         raise ValueError(f"{what} is (r, g, b) of linear light from 0 to 1, or '#rrggbb'; got {value!r}")
+    if not all(math.isfinite(v) for v in values):
+        raise ValueError(f'{what}: a color channel is not a finite number; got {value!r}')
     if min(values[:3]) < 0:
         raise ValueError(f'{what}: a color channel is below 0; got {value!r}')
     if max(values[:3]) > 1:
@@ -486,12 +492,31 @@ def unit(value, what):
 
 
 def number(value, what, low=None, high=None):
-    """``value`` as a float within [low, high] (either may be None), or a ValueError that names ``what``."""
+    """``value`` as a finite float within [low, high] (either may be None), or a ValueError that names ``what``."""
     try:
         value = float(value)
     except (TypeError, ValueError):
         raise ValueError(f'{what} is a number; got {value!r}') from None
-    if value != value or (low is not None and value < low) or (high is not None and value > high):
-        bounds = 'above ' + f'{low:g}' if high is None else f'from {low:g} to {high:g}' if low is not None else f'at most {high:g}'
+    if not math.isfinite(value):
+        raise ValueError(f'{what} is a finite number; got {value!r}')
+    if (low is not None and value < low) or (high is not None and value > high):
+        bounds = (f'from {low:g} to {high:g}' if low is not None and high is not None else
+                  f'above {low:g}' if low is not None else f'at most {high:g}')
         raise ValueError(f'{what} is a number {bounds}; got {value!r}')
     return value
+
+
+def whole(value, what, low):
+    """``value`` as a whole number of at least ``low``, or a ValueError that names ``what``."""
+    if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or
+            int(value) != value or value < low):
+        raise ValueError(f'{what} must be a whole number of at least {low}; got {value!r}')
+    return int(value)
+
+
+def seed_number(value, what):
+    """``value`` as the whole number that picks a random variation, or a ValueError that names ``what``."""
+    try:
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError(f'{what} is a whole number; got {value!r}') from None

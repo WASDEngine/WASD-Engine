@@ -1,5 +1,5 @@
 /** The add-on guides as skills: listed only for projects that have the add-on, and refreshed when that changes. */
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import type { SkillCandidate, SkillProviderObservation } from '@deepseek-ai/dsh-skill'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -61,7 +61,7 @@ describe('gameAddonSkillProvider', () => {
     await writeFile(join(project, 'addons', 'other_camera', 'plugin.cfg'), '[plugin]\nversion="0.0.9"\n')
     const listed = await provider.list({ cwd: join(project, 'scenes') })
     expect(candidatesOf(listed).map(skill => [skill.name, skill.description, skill.rank, skill.source])).toEqual([
-      ['other-camera', 'other-camera is installed in this project. Load before using it. This project\'s own copy is version 0.0.9, not 0.1; game_addons action api, id other-camera, lists what this copy declares.', ADDON_SKILL_RANK, 'game-addon'],
+      ['other-camera', 'This project has a copy of Other Camera 0.0.9 without a WASD Engine record; this guide is for 0.1. game_addons action api, id other-camera, lists what the copy declares; action install, id other-camera, replace true, puts 0.1 in its place and keeps the old folder, with any changes made in it, in .wasdengine/backups/other-camera/. other-camera is installed in this project. Load before using it.', ADDON_SKILL_RANK, 'game-addon'],
       ['test-camera', 'test-camera is installed in this project. Load before using it.', ADDON_SKILL_RANK, 'game-addon'],
     ])
     const camera = candidatesOf(listed).find(skill => skill.name === 'test-camera')!
@@ -69,6 +69,31 @@ describe('gameAddonSkillProvider', () => {
     expect(camera.invocation).toEqual({ modelInvocable: true, userInvocable: true })
     const loaded = await provider.get(camera, { cwd: project })
     expect(loaded).toMatchObject({ name: 'test-camera', provider: SKILL_PROVIDER_NAME, content: '\n# test-camera\n\nUse it like this.\n' })
+  })
+
+  it('starts the description of a Godot add-on\'s guide with the version of a recorded copy that is another, or of a copy without a record whose version nothing names', async () => {
+    const { manager, project, provider } = await setup()
+    await manager.install(project, 'test-camera', {}, signal)
+    // As WASD Engine recorded the add-ons that an earlier catalog installed.
+    await lockRecord(project, async (record) => {
+      await record.write([
+        ...record.entries.map(entry => ({ ...entry, version: '1.1.0' })),
+        { id: 'test-trees', title: 'Test Trees', host: 'blender', version: '1.0.0', license: 'MIT', paths: [], installedAt: 'now' },
+      ])
+    }, signal)
+    await mkdir(join(project, 'addons', 'other_camera'), { recursive: true })
+    const listed = candidatesOf(await provider.list({ cwd: project }))
+    expect(listed.map(skill => [skill.name, skill.description])).toEqual([
+      ['other-camera', 'This project has a copy of Other Camera of unknown version without a WASD Engine record; this guide is for 0.1. game_addons action api, id other-camera, lists what the copy declares; action install, id other-camera, replace true, puts 0.1 in its place and keeps the old folder, with any changes made in it, in .wasdengine/backups/other-camera/. other-camera is installed in this project. Load before using it.'],
+      ['test-camera', 'This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project\'s copy declares; action install, id test-camera, updates the copy and keeps the old folder, with any changes made in it, in .wasdengine/backups/test-camera/. test-camera is installed in this project. Load before using it.'],
+      // A Blender add-on keeps no copy in the project.
+      ['test-trees', 'test-trees is installed in this project. Load before using it.'],
+    ])
+    expect(await provider.get(listed[1]!, { cwd: project })).toMatchObject({ description: listed[1]!.description, content: '\n# test-camera\n\nUse it like this.\n' })
+    // The camera's update needs the other camera, which does the same job, out of the project.
+    await rm(join(project, 'addons', 'other_camera'), { recursive: true })
+    await manager.install(project, 'test-camera', {}, signal)
+    expect(candidatesOf(await provider.list({ cwd: project })).find(skill => skill.name === 'test-camera')?.description).toBe('test-camera is installed in this project. Load before using it.')
   })
 
   it('lists no guide of an add-on that the user turned off, and serves none listed before', async () => {

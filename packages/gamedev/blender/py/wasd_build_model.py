@@ -1,11 +1,12 @@
 """The driver of build_models: one run of this script builds one model or renders the sheet of a batch.
 
 It runs inside Blender through a script run and gets one argument after ``--``: the absolute path of a spec JSON.
-A model spec is ``{"mode": "model", "name", "script", "args", "glb", "blend", "report", "picture": {"edge"}}``: the
-driver starts from an empty factory scene, runs the script as ``__main__`` in its folder, which also comes first on
-``sys.path``, with ``sys.argv`` set to the script, ``--``, and ``args``, then finishes the model with
-``wasd_model.finish``. A sheet spec is ``{"mode": "sheet", "models": [{"name", "glb", "size"?}], "png", "max_edge",
-"max_pixels", "columns"}``.
+A model spec is ``{"mode": "model", "name", "script", "args", "glb", "blend", "report", "replace", "picture":
+{"edge"}}``: the driver starts from an empty factory scene, runs the script as ``__main__`` in its folder, which also
+comes first on ``sys.path``, with ``sys.argv`` set to the script, ``--``, and ``args``, then finishes the model with
+``wasd_model.finish``. Unless ``replace`` is true, it keeps a ``glb`` or ``blend`` file that the report at ``report``
+does not show a build wrote, as ``finish`` does, and it checks that before it runs the script too. A sheet spec is
+``{"mode": "sheet", "models": [{"name", "glb", "size"?}], "png", "max_edge", "max_pixels", "columns"}``.
 
 Results go into the folder named by ``WASD_OUTPUT_DIR``: ``report.json`` on success, and for a model ``picture.jpg``
 (and the same report at the spec's ``report`` path), for a sheet ``sheet.jpg``, a copy of the sheet's PNG; or only
@@ -35,7 +36,7 @@ def _write(path, data):
     temporary = f'{path}.wasd-{os.getpid()}.part'
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(temporary, 'w', encoding='utf-8') as f:
-        json.dump(data, f, indent=1)
+        json.dump(data, f, indent=1, allow_nan=False)
     os.replace(temporary, path)
 
 
@@ -43,12 +44,16 @@ def build(spec, out):
     """Run one model script and finish the model, whose picture and report go into ``out`` with its other files."""
     import bpy
     import wasd_model
-    from wasd_model import common, materials
+    from wasd_model import common
+    from wasd_model import report as reports
     started = time.time()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     common.reset()
-    materials._GLOWS.clear()
-    materials._TURNED.clear()
+    replace = spec.get('replace') is True
+    paths = [path for path in (spec.get('report'), os.path.join(out, 'report.json')) if path]
+    refused = reports.refusal(spec['glb'], spec.get('blend'), paths, replace, common.blend_holdings)
+    if refused is not None:
+        raise FileExistsError(refused)
     common.OPT['name'] = spec['name']
     common.STATE['started'] = started
     script = os.path.abspath(spec['script'])
@@ -67,8 +72,7 @@ def build(spec, out):
     if bpy.context.object is not None and bpy.context.object.mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
     edge = int((spec.get('picture') or {}).get('edge', 384))
-    reports = [path for path in (spec.get('report'), os.path.join(out, 'report.json')) if path]
-    wasd_model.finish(spec['glb'], spec.get('blend'), os.path.join(out, 'picture.jpg'), edge, reports)
+    wasd_model.finish(spec['glb'], spec.get('blend'), os.path.join(out, 'picture.jpg'), edge, paths, replace)
 
 
 def sheet(spec, out):

@@ -20,7 +20,7 @@ export {
   type PreviewImage, type PreviewMediaType, type PreviewStore, type PreviewSurface, type ShownPreview, type WrittenAssetFile,
 } from './asset-library.ts'
 export {
-  createLimiter, gatewayStatusFailure, retryAfterSeconds, runSet,
+  createLimiter, gatewayStatusFailure, requestNeverSent, retryAfterSeconds, runSet,
   type GatewayPauses, type NotStartedReason, type RunSetOptions, type SetFailure, type SetLimiter, type SetOutcome, type SetRun,
 } from './run-set.ts'
 export {

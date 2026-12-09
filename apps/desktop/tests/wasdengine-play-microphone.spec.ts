@@ -1,6 +1,11 @@
-/** The Play page's games get the microphone, audio alone, only from secure pages the user allowed. */
+/**
+ * The Play page's games get the microphone, audio alone, only for secure pages of a frame directly inside the guest's
+ * page that the user allowed, in one dialog at a time, and with no dialog about another origin after a refusal until
+ * the guest's page navigates.
+ */
+import { EventEmitter } from 'node:events'
 import type { Session, WebContents } from 'electron'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const electron = vi.hoisted(() => ({
   shown: [] as { message: string; detail: string; buttons: string[] }[],
@@ -25,26 +30,70 @@ vi.mock('electron', () => ({
   },
 }))
 
-const { askPlayMicrophone, microphoneOrigin, PLAY_STORAGE, PlayMicrophone } = await import('../src/wasdengine-play-microphone.ts')
+const { askPlayMicrophone, gameFrameAsked, microphoneOrigin, PLAY_STORAGE, PlayMicrophone } = await import('../src/wasdengine-play-microphone.ts')
 
-/** A Play page session whose installed handlers the test calls. */
-function playSession(ask: (origin: string) => Promise<boolean>) {
+/** The site's page that the guest shows, and pages of games in frames inside it. */
+const SITE = 'https://site.example/games/1234'
+const A = 'https://a.games.example/index.html'
+const B = 'https://b.games.example/index.html'
+const C = 'https://c.games.example/index.html'
+
+/** A Play page guest: the frames directly inside its page, and its navigation events. */
+class FakeGuest extends EventEmitter {
+  readonly mainFrame = { url: SITE, frames: [] as { url: string }[] }
+
+  /**
+   * Show pages in the frames directly inside the guest's page.
+   * @param pages - the frames' pages.
+   */
+  show(...pages: string[]): void {
+    this.mainFrame.frames = pages.map(url => ({ url }))
+  }
+}
+
+/** Let every pending promise callback run. */
+const settle = () => new Promise<void>((resolve) => { setImmediate(resolve) })
+
+/** Dialogs that stay open until the test answers them, oldest first. */
+function dialogs() {
+  const asked: string[] = []
+  const open: ((allowed: boolean) => void)[] = []
+  const ask = (origin: string) => new Promise<boolean>((resolve) => {
+    asked.push(origin)
+    open.push(resolve)
+  })
+  const answer = async (allowed: boolean) => {
+    open.shift()?.(allowed)
+    await settle()
+  }
+  return { ask, asked, answer }
+}
+
+/** A Play page session whose installed handlers the test calls, for a guest that shows pages in frames inside its page. */
+function playSession(ask: (origin: string) => Promise<boolean>, ...pages: string[]) {
   const setPermissionCheckHandler = vi.fn<Session['setPermissionCheckHandler']>()
   const setPermissionRequestHandler = vi.fn<Session['setPermissionRequestHandler']>()
   new PlayMicrophone(origin => ask(origin), () => Promise.resolve(true)).install({ setPermissionCheckHandler, setPermissionRequestHandler })
   const checkHandler = setPermissionCheckHandler.mock.calls[0]![0]!
   const requestHandler = setPermissionRequestHandler.mock.calls[0]![0]!
-  const guest = {} as WebContents
-  const request = (permission: string, details: { requestingUrl?: string; mediaTypes?: ('audio' | 'video')[] }) =>
+  const guest = new FakeGuest()
+  guest.show(...pages)
+  const contents = guest as object as WebContents
+  const request = (permission: string, details: { requestingUrl?: string; mediaTypes?: ('audio' | 'video')[]; isMainFrame?: boolean }) =>
     new Promise<boolean>((resolve) => {
-      requestHandler(guest, permission as 'media', resolve, { isMainFrame: false, requestingUrl: '', ...details })
+      requestHandler(contents, permission as 'media', resolve, { isMainFrame: false, requestingUrl: '', ...details })
     })
+  const microphone = (requestingUrl: string, isMainFrame = false) => request('media', { requestingUrl, mediaTypes: ['audio'], isMainFrame })
   const check = (permission: string, details: { mediaType?: 'audio' | 'video'; requestingUrl?: string }) =>
-    checkHandler(guest, permission as 'media', '', { isMainFrame: false, ...details })
-  return { request, check }
+    checkHandler(contents, permission as 'media', '', { isMainFrame: false, ...details })
+  return { guest, request, microphone, check }
 }
 
 describe('the Play page microphone', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   it('names the Play page storage the WASD plugins reserve', () => {
     expect(PLAY_STORAGE).toBe('wasd-engine-play')
   })
@@ -61,27 +110,99 @@ describe('the Play page microphone', () => {
     expect(microphoneOrigin('media', { requestingUrl: 'not a url', mediaTypes: ['audio'] })).toBeUndefined()
   })
 
-  it('asks once per origin, remembers the answer, and refuses every other permission without asking', async () => {
+  it('takes the origins of the frames directly inside the guest\'s page alone', () => {
+    const guest = { mainFrame: { frames: [{ url: A }, { url: 'about:blank' }, { url: '' }] } } as object as WebContents
+    expect(gameFrameAsked(guest, 'https://a.games.example', false)).toBe(true)
+    expect(gameFrameAsked(guest, 'https://a.games.example', true)).toBe(false)
+    expect(gameFrameAsked(guest, 'https://b.games.example', false)).toBe(false)
+  })
+
+  it('asks a voice game once per origin, remembers the answer, and refuses every other permission without asking', async () => {
     const asked: string[] = []
     let answer = true
-    const { request, check } = playSession((origin) => {
+    const { request, microphone, check } = playSession((origin) => {
       asked.push(origin)
       return Promise.resolve(answer)
-    })
-    const allowed = 'https://a.games.example/index.html'
-    const refused = 'https://b.games.example/index.html'
-    expect(check('media', { mediaType: 'audio', requestingUrl: allowed })).toBe(false)
+    }, A, B)
+    expect(check('media', { mediaType: 'audio', requestingUrl: A })).toBe(false)
     // Two requests while the user decides share one question.
-    expect(await Promise.all([request('media', { requestingUrl: allowed, mediaTypes: ['audio'] }), request('media', { requestingUrl: allowed, mediaTypes: ['audio'] })])).toEqual([true, true])
-    expect(check('media', { mediaType: 'audio', requestingUrl: allowed })).toBe(true)
-    expect(check('media', { mediaType: 'video', requestingUrl: allowed })).toBe(false)
+    expect(await Promise.all([microphone(A), microphone(A)])).toEqual([true, true])
+    expect(check('media', { mediaType: 'audio', requestingUrl: A })).toBe(true)
+    expect(check('media', { mediaType: 'video', requestingUrl: A })).toBe(false)
+    // A frame the game nests inside its own shares its origin's answer.
+    expect(await microphone('https://a.games.example/voice/index.html')).toBe(true)
     answer = false
-    expect(await request('media', { requestingUrl: refused, mediaTypes: ['audio'] })).toBe(false)
-    expect(await request('media', { requestingUrl: refused, mediaTypes: ['audio'] })).toBe(false)
-    expect(await request('media', { requestingUrl: allowed, mediaTypes: ['audio'] })).toBe(true)
-    expect(await request('notifications', { requestingUrl: allowed })).toBe(false)
-    expect(await request('media', { requestingUrl: allowed, mediaTypes: ['video'] })).toBe(false)
+    expect(await microphone(B)).toBe(false)
+    expect(await microphone(B)).toBe(false)
+    expect(await microphone(A)).toBe(true)
+    expect(await request('notifications', { requestingUrl: A })).toBe(false)
+    expect(await request('media', { requestingUrl: A, mediaTypes: ['video'] })).toBe(false)
     expect(asked).toEqual(['https://a.games.example', 'https://b.games.example'])
+  })
+
+  it('asks for no page but those of the frames directly inside the guest\'s page', async () => {
+    const { ask, asked } = dialogs()
+    const { microphone } = playSession(ask, A)
+    // The site's page itself, and frames of other origins that a game nests inside its own, however many.
+    const refused = [microphone(SITE, true), ...Array.from({ length: 20 }, (_, index) => microphone(`https://x${index}.example/`))]
+    await settle()
+    expect(asked).toEqual([])
+    expect(await Promise.all(refused)).toEqual(refused.map(() => false))
+  })
+
+  it('opens one dialog at a time', async () => {
+    const { ask, asked, answer } = dialogs()
+    const { microphone } = playSession(ask, A, B)
+    const first = [microphone(A), microphone(B), microphone(A)]
+    await settle()
+    expect(asked).toEqual(['https://a.games.example'])
+    // Another origin's request is refused while the dialog is open, and nothing is remembered for it.
+    expect(await first[1]).toBe(false)
+    await answer(true)
+    expect(await Promise.all(first)).toEqual([true, false, true])
+    const later = microphone(B)
+    await settle()
+    expect(asked).toEqual(['https://a.games.example', 'https://b.games.example'])
+    await answer(true)
+    expect(await later).toBe(true)
+  })
+
+  it('asks about no other origin after a refusal until the guest\'s page navigates', async () => {
+    const { ask, asked, answer } = dialogs()
+    const { guest, microphone } = playSession(ask, A, B, C)
+    const refused = microphone(A)
+    await answer(false)
+    expect(await refused).toBe(false)
+    const quiet = [microphone(B), microphone(C)]
+    await settle()
+    expect(asked).toEqual(['https://a.games.example'])
+    expect(await Promise.all(quiet)).toEqual([false, false])
+    // A frame's navigation within its page leaves the guest quiet; the page's own ends it.
+    guest.emit('did-navigate-in-page', {}, B, false)
+    expect(await microphone(B)).toBe(false)
+    guest.emit('did-navigate-in-page', {}, `${SITE}?version=2`, true)
+    expect([guest.listenerCount('did-navigate'), guest.listenerCount('did-navigate-in-page')]).toEqual([0, 0])
+    const asks = microphone(B)
+    await settle()
+    expect(asked).toEqual(['https://a.games.example', 'https://b.games.example'])
+    await answer(false)
+    expect(await asks).toBe(false)
+    // After the page loads again, an origin the user refused stays refused without a dialog, and a new one asks.
+    guest.emit('did-navigate', {}, SITE, 200, 'OK')
+    const again = [microphone(A), microphone(C)]
+    await answer(true)
+    expect(asked).toEqual(['https://a.games.example', 'https://b.games.example', 'https://c.games.example'])
+    expect(await Promise.all(again)).toEqual([false, true])
+  })
+
+  it('refuses a request whose dialog fails, and asks again on the next', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    let fail = true
+    const { microphone } = playSession(() => fail ? Promise.reject(new Error('no window')) : Promise.resolve(true), A)
+    expect(await microphone(A)).toBe(false)
+    expect(error).toHaveBeenCalledOnce()
+    fail = false
+    expect(await microphone(A)).toBe(true)
   })
 
   it('needs the operating system\'s access too', async () => {

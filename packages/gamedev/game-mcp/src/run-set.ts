@@ -101,6 +101,27 @@ export function retryAfterSeconds(response: Response): number | undefined {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined
 }
 
+/**
+ * The codes of the connection failures that come before a request is sent: a refused connection, a host name that does
+ * not resolve, for now or at all, and no connection within undici's connect timeout.
+ */
+const UNSENT_CODES: ReadonlySet<string> = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT'])
+
+/**
+ * Whether a failed `fetch` never sent its request, so that the server cannot have made or charged anything for it: true
+ * only for the `TypeError` whose cause is a refused connection, a host name that does not resolve, or a connection that
+ * did not open in time. Any other failure, such as a connection reset or closed before the answer, can come after the
+ * server read the request; a paid request that failed so may have been charged, and trying it again may pay for it
+ * twice.
+ * @param error - what `fetch` threw.
+ * @returns true when the request was never sent.
+ */
+export function requestNeverSent(error: unknown): boolean {
+  if (!(error instanceof TypeError)) return false
+  const { cause } = error
+  return typeof cause === 'object' && cause !== null && 'code' in cause && typeof cause.code === 'string' && UNSENT_CODES.has(cause.code)
+}
+
 /** How {@link runSet} runs a set. */
 export interface RunSetOptions<I> {
   /** The plugin's limiter, from {@link createLimiter}. */

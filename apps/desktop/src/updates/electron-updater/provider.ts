@@ -6,6 +6,7 @@ import { GenericProvider } from 'electron-updater/out/providers/GenericProvider.
 import type { ProviderRuntimeOptions } from 'electron-updater/out/providers/Provider.js'
 import type { DesktopUpdateChannel } from '../../update-channel.ts'
 import type { DesktopUpdateConfigVersion } from '../../update-settings.ts'
+import { GitHubFeedProvider, isGitHubUpdateFeed } from '../../wasdengine-update-feed.ts'
 
 /** Origin of the active update channel: locked default stable vs unlocked explicit user selection. */
 export type DesktopChannelSource = 'default' | 'explicit'
@@ -122,10 +123,12 @@ export function installDesktopUpdateProvider(
 ): void {
   // electron-updater declares clientPromise and runtime option construction private on AppUpdater.
   const owner = updater as object as DesktopProviderUpdater
-  const create = (configuration: DiskPublishConfiguration): DesktopUpdateProvider => {
+  const create = (configuration: DiskPublishConfiguration): GenericProvider => {
     if (configuration === null || configuration.provider !== 'generic' || !('url' in configuration)) {
       throw new Error(`desktop update: expected generic provider, got ${String(configuration?.provider)}`)
     }
+    // WASD Engine: GitHub's feed gets no identification headers (wasdengine-update-feed.ts).
+    if (isGitHubUpdateFeed(configuration)) return new GitHubFeedProvider(configuration, updater, owner.createProviderRuntimeOptions())
     return new DesktopUpdateProvider(
       configuration,
       updater,

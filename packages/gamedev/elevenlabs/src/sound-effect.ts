@@ -14,7 +14,7 @@ import { drawLabel, runSet, textBlocks, writeWhole, type SetOutcome } from '@dee
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
-import { AudioRequestError, classifyFailure } from './api.ts'
+import { AudioRequestError, classifyFailure, MAYBE_CHARGED } from './api.ts'
 import {
   finishSound, holdFiles, LOUDNESS_RANGE, MAX_SOUND_PROMPT_CHARACTERS, PEAK_CEILING_DBFS, planSounds, soundBody, SOUND_EFFECT_SCHEMA,
   type FinishedSound, type PlannedSound, type SoundEffectValue, type SoundRow,
@@ -47,15 +47,17 @@ interface MadeSound {
 }
 
 /**
- * The row of a sound that was not saved.
+ * The row of a sound that was not saved: `timed_out` past its own time limit and `unanswered` when no audio came back
+ * from a request that may have reached the API, both of which the API may have charged.
  * @param sound - the planned sound.
  * @param outcome - what the set made of it.
  * @param error - what its last attempt threw, if any.
  * @returns the row.
  */
 function unmadeRow(sound: PlannedSound, outcome: Exclude<SetOutcome<MadeSound>, { readonly status: 'made' }>, error: unknown): SoundRow {
-  const timedOut = outcome.status === 'failed' && error instanceof AudioRequestError && error.kind === 'timeout'
-  return { file: sound.file, path: sound.path, format: sound.format, loop: sound.loop, status: timedOut ? 'timed_out' : outcome.status, reason: outcome.reason }
+  const kind = outcome.status === 'failed' && error instanceof AudioRequestError ? error.kind : undefined
+  const status = kind === 'timeout' ? 'timed_out' : kind === 'unanswered' ? 'unanswered' : outcome.status
+  return { file: sound.file, path: sound.path, format: sound.format, loop: sound.loop, status, reason: outcome.reason }
 }
 
 /**
@@ -215,7 +217,7 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
  * @param signal - the set's cancellation.
  * @returns the saved sound, or the row of a sound that was made but not saved.
  * @throws {AudioRequestError} for a request that did not return the sound, with kind `timeout` when the sound's own
- * time limit ended it.
+ * time limit ended it, which the API may still have made and charged.
  */
 async function makeSound(
   host: ElevenLabsToolHost, sound: PlannedSound, replaced: boolean, trim: boolean, signal: AbortSignal,
@@ -227,7 +229,7 @@ async function makeSound(
     audio = await host.api.generate('sound-effects', soundBody(sound), bounded.signal)
   } catch (error) {
     if (!signal.aborted && timeoutOf(bounded.signal, GENERATION_TIMEOUT) !== undefined) {
-      throw new AudioRequestError(`ElevenLabs did not finish within ${Math.round(host.generationTimeoutMs / 1000)} s.`, undefined, { kind: 'timeout' })
+      throw new AudioRequestError(`ElevenLabs did not finish within ${Math.round(host.generationTimeoutMs / 1000)} s. ${MAYBE_CHARGED}`, undefined, { kind: 'timeout' })
     }
     if (error instanceof AudioRequestError && error.kind === 'lost') return { row: { ...named, status: 'unsaved', reason: 'could not be saved: its download broke off.' } }
     throw error

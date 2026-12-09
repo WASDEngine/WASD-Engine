@@ -21,7 +21,7 @@ from mathutils.bvhtree import BVHTree
 from . import common, materials, sheet
 from . import report as reports
 from .common import OPT, SHAPE, SOFT, TINTS, TONE
-from .plan import LUMINANCE, TONE_PEAK, atlas_size, pixels_per_meter, srgb_hex, takes_normals, tone_gain
+from .plan import LUMINANCE, TONE_PEAK, atlas_size, pixels_per_meter, srgb_hex, takes_normals, tone_gain, whole
 
 COLLISION = ('-colonly', '-convcolonly')
 GLOW_MARGIN = 0.02
@@ -1309,18 +1309,26 @@ def _clear(scene):
         bpy.data.objects.remove(ob, do_unlink=True)
     bpy.data.orphans_purge(do_local_ids=True, do_linked_ids=True, do_recursive=True)
     common.reset()
-    materials._GLOWS.clear()
-    materials._TURNED.clear()
 
 
 # ---------------------------------------------------------------- the step
 
-def finish(glb, blend=None, picture=None, edge=384, report=None):
+def _keep_changed(glb, blend, reports_to, replace):
+    """Raise FileExistsError when ``finish`` must not write its files, as ``report.refusal`` decides."""
+    message = reports.refusal(glb, blend, reports_to, replace, common.blend_holdings)
+    if message is not None:
+        raise FileExistsError(message)
+
+
+def finish(glb, blend=None, picture=None, edge=384, report=None, replace=True):
     """Finish the current scene as one model: bake, export ``glb``, save ``blend``, render a picture of four views
     into ``picture`` (a .png or .jpg file; each view ``edge`` pixels), and write the measurements as JSON to
     ``report`` (a path or a list of paths), each when given, all or none of them; returns the measurements in Godot's
     axes. Blender's default Cube, while the scene still has it as Blender made it, is left out. The scene is empty
-    afterwards. build_models calls it after each script; call it yourself only in an execute_python session."""
+    afterwards. It writes nothing and raises FileExistsError when a file at ``report`` holds anything but measurements,
+    or, with ``replace=False``, when the .glb or .blend is not the one that the measurements at ``report`` show it
+    wrote, such as a .blend rigged since. build_models calls it after each script; call it yourself only in an
+    execute_python session."""
     started = common.STATE.get('started') or time.time()
     reports_to = list(report) if isinstance(report, (list, tuple)) else [] if report is None else [report]
     files = [(glb, ('.glb',)), (blend, ('.blend',)), (picture, ('.png', '.jpg'))] + [(r, ('.json',)) for r in reports_to]
@@ -1331,6 +1339,9 @@ def finish(glb, blend=None, picture=None, edge=384, report=None):
             raise ValueError(f'finish: {path!r} must be an absolute path ending in {" or ".join(extensions)}')
         if os.path.isdir(path):
             raise ValueError(f'finish: {path} is a folder: give the path of a file')
+    if picture is not None:
+        edge = whole(edge, 'finish: edge', 64)
+    _keep_changed(glb, blend, reports_to, replace)
     scene = bpy.context.scene
     common.set_threads(scene)
     name = OPT.get('name') or os.path.splitext(os.path.basename(glb))[0]
@@ -1686,6 +1697,13 @@ def finish(glb, blend=None, picture=None, edge=384, report=None):
                                      triangles, os.path.getsize(work_glb), textures, parts, empties,
                                      [a.name for a in bpy.data.actions], notes, materials=material_rows,
                                      colors=color_list, collisions=boxes, tile=tile)
+        bad = reports.non_finite(result)
+        if bad is not None:
+            raise ValueError(f"finish: the model's {bad[0]} is {bad[1]!r}, not a finite number: check the numbers that "
+                             'the script gives its shapes, edits, empties, and parts.')
+        result['sha256'] = {'glb': reports.sha256_of(work_glb)}
+        if blend:
+            result['sha256']['blend'] = reports.sha256_of(work_blend)
 
         if picture:
             for ob in collisions:
@@ -1697,8 +1715,9 @@ def finish(glb, blend=None, picture=None, edge=384, report=None):
         if reports_to:
             work_report = os.path.join(work, 'report.json')
             with open(work_report, 'w', encoding='utf-8') as f:
-                json.dump(result, f, indent=1)
+                json.dump(result, f, indent=1, allow_nan=False)
             outputs.extend((work_report, path) for path in reports_to)
+        _keep_changed(glb, blend, reports_to, replace)
         _commit(outputs)
         _clear(scene)
         return result

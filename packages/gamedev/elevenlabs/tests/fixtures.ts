@@ -1,8 +1,9 @@
 /**
  * A fake WASD Engine API on loopback HTTP for the ElevenLabs specs: the audio routes and the clone routes, answering
  * with canned voices, audio, and clones, or with an error status a spec sets. A sound effect is a real WAV take, or
- * whatever a spec's `sound` returns; its answer may wait for the spec's `hold` and may break off after its first
- * bytes, while the fake counts the sound requests in flight, until each is answered or its client goes away. It
+ * whatever a spec's `sound` returns; its answer may wait for the spec's `hold`, may break off after its first bytes, and
+ * may never come, its connection closed, while the fake counts the sound requests in flight, until each is answered or
+ * its client goes away. It
  * records each request with its method, token, and body: the JSON object, or a clone's form fields with each file's
  * name, type, and size.
  */
@@ -50,6 +51,8 @@ export interface FakeAudioApi {
    * connection ends it, by its body.
    */
   breakOff: ((body: Record<string, unknown>) => boolean) | undefined
+  /** Whether a sound effect request's connection closes once the request arrived, without an answer, by its body. */
+  drop: ((body: Record<string, unknown>) => boolean) | undefined
   /** Sound effect requests being answered now; a request whose client went away no longer counts. */
   inFlight: number
   /** Most sound effect requests answered at once. */
@@ -178,6 +181,10 @@ function answer(fake: FakeAudioApi, request: FakeRequest, response: ServerRespon
     response.end(body)
     return
   }
+  if (request.path === SOUND_PATH && fake.drop?.(request.body) === true) {
+    response.socket?.destroy()
+    return
+  }
   if (request.path === '/v1/audio/voices/clone') {
     response.writeHead(200, { 'content-type': 'application/json' })
     response.end(JSON.stringify({ voice_id: CLONE_ID, name: request.body.name, clones_used: 1, clones_allowed: 3 }))
@@ -225,6 +232,7 @@ export async function startFakeAudioApi(): Promise<FakeAudioApi> {
     sound: () => SOUND,
     hold: undefined,
     breakOff: undefined,
+    drop: undefined,
     inFlight: 0,
     mostInFlight: 0,
     close: () => new Promise<void>((resolve, reject) => {

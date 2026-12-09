@@ -1,7 +1,8 @@
 /**
  * WASDEngine fork guard for updates through GitHub releases: `DSH_DESKTOP_AUTO_UPDATE_ENV=github` embeds the feed
  * `https://github.com/WASDEngine/WASD-Engine/releases/latest/download/` with single-range requests and no
- * mandatory-update policy, unsigned Windows builds carry it while unsigned macOS builds do not, and
+ * mandatory-update policy, unsigned Windows builds carry it while unsigned macOS builds do not, its feed requests
+ * carry no device id or other identification headers, and
  * `wasdengine-github-release.ts` stages feed files whose URLs name their own release and publishes only a complete
  * release whose tagged commit pins a Web template that downloads. `wasdengine/FORK.md` (repository root) runs this spec
  * after every upstream merge.
@@ -10,12 +11,14 @@
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import type { OutgoingHttpHeaders, RequestOptions } from 'node:http'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
-import type { AppUpdater } from 'electron-updater'
+import type { AppUpdater, UpdateInfo } from 'electron-updater'
+import { AppUpdater as LibraryAppUpdater } from 'electron-updater/out/AppUpdater.js'
 import type { ElectronHttpExecutor } from 'electron-updater/out/electronHttpExecutor.js'
 import { createClient } from 'electron-updater/out/providerFactory.js'
-import { Provider } from 'electron-updater/out/providers/Provider.js'
+import { Provider, type ProviderRuntimeOptions } from 'electron-updater/out/providers/Provider.js'
 import { newUrlFromBase } from 'electron-updater/out/util.js'
 import { dump, load } from 'js-yaml'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -31,11 +34,29 @@ import {
 import {
   GITHUB_UPDATE_SERVICE, githubReleaseFileUrl, githubUpdateFeedUrl, resolveWasdengineUpdateConfig, unsignedBuildCarriesUpdateFeed,
 } from '../scripts/wasdengine-update-service.mjs'
+import { installDesktopUpdateProvider } from '../src/updates/electron-updater/provider.ts'
 import { WASDENGINE_DESKTOP_BRAND as BRAND } from '../src/wasdengine-brand.ts'
+import { isGitHubUpdateFeed } from '../src/wasdengine-update-feed.ts'
 
 const FEED = 'https://github.com/WASDEngine/WASD-Engine/releases/latest/download/'
 const VERSION = '0.1.0-rc.3'
 const COMMIT = 'a'.repeat(40)
+
+/** The members of electron-updater's `AppUpdater` that its provider lookup and `installDesktopUpdateProvider` use. */
+interface FakeUpdater {
+  readonly channel: string
+  readonly isAddNoCacheQuery: boolean
+  readonly requestHeaders: OutgoingHttpHeaders | null
+  readonly app: { whenReady(): Promise<void> }
+  clientPromise: Promise<Provider<UpdateInfo>> | null
+  readonly configOnDisk: {
+    readonly value: Promise<{ provider: 'generic'; url: string; channel: string; useMultipleRangeRequest: boolean }>
+  }
+  readonly stagingUserIdPromise: { readonly value: Promise<string> }
+  createProviderRuntimeOptions(): ProviderRuntimeOptions
+  computeFinalHeaders(headers: OutgoingHttpHeaders): OutgoingHttpHeaders
+  getUpdateInfoAndProvider(): Promise<{ info: UpdateInfo; provider: Provider<UpdateInfo> }>
+}
 
 /** Signed release settings of a WASDEngine notarized macOS build of the GitHub feed. */
 const SIGNED_MACOS = {
@@ -198,6 +219,57 @@ describe('WASDEngine updates through GitHub releases', () => {
     const [publish] = createElectronBuilderConfig(UNSIGNED_WINDOWS, 'win32', 'x64').publish ?? []
     expect(publish).toBeDefined()
     expect(createClient({ ...publish, provider: 'generic' }, {} as AppUpdater, runtime).isUseMultipleRangeRequest).toBe(false)
+  })
+
+  it('sends the GitHub feed no device id and no header that identifies the app', async () => {
+    const deviceId = '11111111-2222-5333-8444-555555555555'
+    const requests: RequestOptions[] = []
+    const executor = {
+      request: vi.fn(async (options: RequestOptions) => {
+        requests.push(options)
+        return builderFeed(VERSION, { [`${BRAND.artifactBase}-${VERSION}-mac-arm64.zip`]: 'zip bytes' })
+      }),
+    } as object as ElectronHttpExecutor
+    // electron-updater keeps these members private; the updater runs its own getUpdateInfoAndProvider, which sends the
+    // `.updaterId` as `x-user-staging-id` through the provider's setRequestHeaders.
+    const library = LibraryAppUpdater.prototype as object as Pick<FakeUpdater, 'computeFinalHeaders' | 'getUpdateInfoAndProvider'>
+    const updater = (url: string): FakeUpdater => ({
+      channel: 'stable',
+      isAddNoCacheQuery: true,
+      requestHeaders: null,
+      app: { whenReady: async () => {} },
+      clientPromise: null,
+      configOnDisk: { value: Promise.resolve({ provider: 'generic', url, channel: 'stable', useMultipleRangeRequest: false }) },
+      stagingUserIdPromise: { value: Promise.resolve(deviceId) },
+      createProviderRuntimeOptions: () => ({ isUseMultipleRangeRequest: false, platform: 'darwin', executor }),
+      computeFinalHeaders: library.computeFinalHeaders,
+      getUpdateInfoAndProvider: library.getUpdateInfoAndProvider,
+    })
+    const metadata = () => ({
+      configVersion: '1', channel: 'stable', channelSource: 'default', clientVersion: VERSION, bundledDshVersion: VERSION,
+      platform: 'darwin', arch: 'arm64',
+    } as const)
+    const github = updater(FEED)
+    installDesktopUpdateProvider(github as object as AppUpdater, metadata)
+    expect((await github.getUpdateInfoAndProvider()).info.version).toBe(VERSION)
+    expect(requests).toHaveLength(1)
+    const [request] = requests
+    expect(request?.hostname).toBe('github.com')
+    expect(request?.path).toMatch(/^\/WASDEngine\/WASD-Engine\/releases\/latest\/download\/stable-mac\.yml\?/u)
+    const headers = Object.entries(request?.headers ?? {})
+    expect(JSON.stringify(headers)).not.toContain(deviceId)
+    expect(headers.filter(([name]) => name.toLowerCase().startsWith('x-'))).toEqual([])
+
+    // Another service's feed keeps upstream's headers.
+    const service = updater('https://updates.example.com/feeds/mac-arm64/')
+    installDesktopUpdateProvider(service as object as AppUpdater, metadata)
+    await service.getUpdateInfoAndProvider()
+    expect(requests[1]?.headers).toMatchObject({
+      'x-user-staging-id': deviceId, 'x-client-device-id': deviceId, 'x-client-version': VERSION,
+    })
+    expect([FEED, 'https://GitHub.com/a/b/releases/latest/download/'].map(url => isGitHubUpdateFeed({ url }))).toEqual([true, true])
+    expect(['http://github.com/a/b/', 'https://github.com.example/a/', 'https://updates.example.com/', 'not a url']
+      .map(url => isGitHubUpdateFeed({ url }))).toEqual([false, false, false, false])
   })
 
   it('validates release settings that name no mandatory-update origin', async () => {

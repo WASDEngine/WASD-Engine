@@ -14,10 +14,11 @@ const PIXEL_SIZE = { type: 'object', additionalProperties: false, properties: { 
 
 /**
  * What became of one image of a set: `made` and saved; `unsaved`, made and charged but not saved; `failed`, refused or
- * not answered, without a charge; or not started, because the service stayed `busy`, the call's `time` ran out, or the
- * set `stopped`. A cancelled call has no value: it ends with its cancellation.
+ * never sent, without a charge; `unanswered`, sent without an image coming back, which the API may have made and
+ * charged; or not started, because the service stayed `busy`, the call's `time` ran out, or the set `stopped`. A
+ * cancelled call has no value: it ends with its cancellation.
  */
-export const ITEM_STATUSES = ['made', 'unsaved', 'failed', 'busy', 'time', 'stopped'] as const
+export const ITEM_STATUSES = ['made', 'unsaved', 'failed', 'unanswered', 'busy', 'time', 'stopped'] as const
 
 /** What the tool did to an image, beside its file, as both forms of the value hold it. */
 const TREATMENT = {
@@ -209,6 +210,8 @@ export function unmadeLines(set: NonNullable<ImageValue['set']>, made: number): 
     ? { ...item, reason: 'the image service stayed busy. Call again with only these items.' }
     : item)
   if (failed.length > 0) lines.push('Not made (no charge):', ...reasonLines(failed))
+  const unanswered = of('unanswered')
+  if (unanswered.length > 0) lines.push('Not made (may have been charged):', ...reasonLines(unanswered))
   const late = of('time')
   if (late.length > 0) lines.push(`Not started before the call's time limit: ${listed(late)}. Call again with only these items.`)
   const stopped = of('stopped')

@@ -12,7 +12,8 @@
  * engine method timing only on request and only where the runtime does it safely, also in a game whose scripts run on
  * worker threads; a hidden game with `--fixed-fps`, which the harness holds to the hidden frame rate; a menu that one
  * `godot_play` call tests, with code, clicks on buttons by their text, a sheet of shots, and its warning by step, and
- * that later calls keep running or restart after a file changed; a dialog that the game window shows, whose OK button a
+ * that later calls keep running or restart after a file changed, whose time limit stops the code of a step, unlike the
+ * time limit of `godot_eval`; a dialog that the game window shows, whose OK button a
  * click finds by its text and by its node path, unlike a button in a SubViewport, opened and hidden by code that calls a
  * native method without a return value on a node that `get_node` returns; and a game whose frames block its main loop for
  * seconds, which the harness reports busy, so calls wait for such a frame up to the busy limit and the run warns of it.
@@ -847,6 +848,24 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     const [restartLine, clickLine] = text(restarted).split('\n')
     expect(restartLine).toMatch(/^Restarted the game: menu\.gd changed since it started\. MenuTest, scene res:\/\/main\.tscn, /u)
     expect(clickLine).toMatch(/^1\. click "Play": Button /u)
+    // The game stops the code of a step at the call's time limit, while code of godot_eval runs on past its own.
+    const loop = 'scene.set_meta("ticks", 0)\nwhile true:\n\tawait tree.process_frame\n\tscene.set_meta("ticks", scene.get_meta("ticks") + 1)'
+    const ticks = async (): Promise<number> => Number(answer(await callTool(c, 'godot_eval', { expression: 'scene.get_meta("ticks")' })).replace('int: ', ''))
+    const limited = await callTool(c, 'godot_play', { steps: [{ code: loop }], timeout_seconds: 5 })
+    // The Host's time limit or the game's own, at the same moment, ends the code.
+    expect([
+      '1. code: The time limit of 5 s for the steps passed, so the game stopped the code.',
+      '1. code did not finish within its time limit, so the game stopped it',
+    ]).toContain(text(limited).split('\n')[1])
+    // Stopping the code logs nothing.
+    const stoppedAt = await callTool(c, 'godot_eval', { expression: 'scene.get_meta("ticks")' })
+    expect(text(stoppedAt)).toMatch(/^int: [1-9]\d*\n\nNo new errors or warnings\.$/u)
+    expect(text(await callTool(c, 'godot_wait', { frames: 10 }))).toMatch(/\n\nNo new errors or warnings\.$/u)
+    expect(text(await callTool(c, 'godot_eval', { expression: 'scene.get_meta("ticks")' }))).toBe(text(stoppedAt))
+    expect(text(await callTool(c, 'godot_eval', { code: loop, timeout_seconds: 1 }))).toContain('it keeps running in the game')
+    const running = await ticks()
+    await callTool(c, 'godot_wait', { frames: 10 })
+    expect(await ticks()).toBeGreaterThan(running)
     expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')
   }, 240_000)
 

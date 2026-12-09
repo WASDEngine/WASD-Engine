@@ -22,8 +22,9 @@ import type { ApprovalOutcome, ApprovalRequest } from '@deepseek-ai/dsh-user-app
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { afterEach, describe, expect, it } from 'vitest'
 import { loadCatalog, loadGuides } from '../src/catalog.ts'
-import { GameAddonManager } from '../src/manager.ts'
+import { BACKUPS_DIR, GameAddonManager } from '../src/manager.ts'
 import { MCP_WORDING } from '../src/mcp.ts'
+import { lockRecord } from '../src/record.ts'
 import { gameAddonToolDefinition, SESSION_WORDING, TOOL_NAME, type GameAddonToolWording } from '../src/tools.ts'
 import { editableCatalogEntries, fakeDownloads, guideText, scratch, URLS, writeCatalog, writeProject, type Scratch } from './fixtures.ts'
 
@@ -325,6 +326,26 @@ describe('game_addons', () => {
     const noId = await call(state, { action: 'guide' })
     expect(text(noId)).toContain('action guide needs id')
     expect(failure(noId)).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
+  })
+
+  it('shows the guide of an add-on that the project has in another version after the versions and the calls that list and update its copy', async () => {
+    const state = await setup()
+    await call(state, { action: 'install', id: 'test-camera' })
+    // As WASD Engine recorded the add-on that an earlier catalog installed, which the developer then changed.
+    await lockRecord(state.project, async (record) => {
+      await record.write(record.entries.map(entry => ({ ...entry, version: '1.1.0' })))
+    }, new AbortController().signal)
+    await writeFile(join(state.project, 'addons', 'test_camera', 'own.gd'), 'extends Node\n')
+    const declared = 'Its classes, signals, functions, and properties with their types: game_addons action api, id test-camera.'
+    expect(text(await call(state, { action: 'guide', id: 'test-camera' }))).toBe([
+      `This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares; action install, id test-camera, updates the copy and keeps the old folder, with any changes made in it, in ${BACKUPS_DIR}/test-camera/.`,
+      '# test-camera\n\nUse it like this.',
+      declared,
+    ].join('\n\n'))
+    // The update does what the guide said.
+    expect(text(await call(state, { action: 'install', id: 'test-camera' }))).toContain(`The addons/test_camera folder it replaced is kept in ${BACKUPS_DIR}/test-camera/2026-11-11T12-00-00.000Z/addons/test_camera.`)
+    expect(await readFile(join(state.project, BACKUPS_DIR, 'test-camera', '2026-11-11T12-00-00.000Z', 'addons', 'test_camera', 'own.gd'), 'utf8')).toBe('extends Node\n')
+    expect(text(await call(state, { action: 'guide', id: 'test-camera' }))).toBe(`# test-camera\n\nUse it like this.\n\n${declared}`)
   })
 
   /** A Blender guide that links a file of its folder and names a Blender tool as a Session lists it. */
@@ -677,7 +698,10 @@ describe('game_addons', () => {
     await mkdir(join(elsewhere, 'test_camera'), { recursive: true })
     await symlink(elsewhere, join(state.project, 'addons'))
     const guide = await call(state, { action: 'guide', id: 'test-camera' })
-    expect(text(guide)).toBe('# test-camera\n\nUse it like this.\n\nIts classes, signals, functions, and properties with their types: game_addons action api, id test-camera.')
+    // The copy has no plugin.cfg that names its version.
+    const [note, ...shown] = text(guide).split('\n\n')
+    expect(note).toMatch(/^This project has a copy of Test Camera of unknown version without a WASD Engine record; /u)
+    expect(shown.join('\n\n')).toBe('# test-camera\n\nUse it like this.\n\nIts classes, signals, functions, and properties with their types: game_addons action api, id test-camera.')
     const api = await call(state, { action: 'api', id: 'test-camera' })
     expect(text(api)).toContain(`addons/test_camera in ${state.project} leads outside the project`)
     expect(failure(api)).toEqual({ name: 'GameAddonPathError', code: 'GAME_ADDON_OUTSIDE_PROJECT' })

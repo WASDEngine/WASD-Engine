@@ -1,13 +1,16 @@
 """``py/wasd_build_model.py`` in the Blender runtime: a model script built into a .glb, .blend, report, and picture,
 with the .glb's nodes and materials as the game reads them; a failing script, a failure while the files or the
 picture are written, or a .glb path that names a folder, each leaving only error.json, and a folder where the picture
-goes, which stays beside error.json; a script that opens a file beside it by a relative path; mirrored shapes that
-face outward; named materials; the same .glb from the same script; and the batch sheet. It runs only where the
+goes, which stays beside error.json; a number that is not finite, refused with the argument it was given for; a
+rebuild that keeps a .glb changed since the last build unless the spec sets replace, and a .json at the measurements'
+path that holds something else, which it never replaces; a script that opens a file beside it by a relative path;
+mirrored shapes that face outward; named materials; the same .glb from the same script; and the batch sheet. It runs only where the
 runtime is, in ``runtime/<platform>-<arch>/`` beside this folder or at the path in ``WASD_BLENDER_PYTHON``, and is
 skipped elsewhere:
 ``python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests --pattern 'test_*.py'``."""
 
 import glob
+import hashlib
 import json
 import os
 import shutil
@@ -313,6 +316,76 @@ class BuildModelTest(unittest.TestCase):
             report = json.load(file)
         for value in report['size']:
             self.assertAlmostEqual(value, 0.5, places=2)
+
+    def error_of(self, out):
+        self.assertEqual(os.listdir(out), ['error.json'])
+        with open(os.path.join(out, 'error.json')) as file:
+            return json.load(file)
+
+    def test_a_number_that_is_not_finite_fails_the_model_and_names_the_argument(self):
+        cases = [("box('Slab', (2, math.nan, 0.2), at=(0, 0, 0.1))", 'box: size must be finite numbers; got (2, nan, 0.2)'),
+                 ("box('Lamp', (0.4, 0.4, 0.6), mat=glow('flat', strength=math.inf))",
+                  'glow: strength is a finite number; got inf'),
+                 ("empty('Top', at=(0, 0, math.nan))", 'empty: at must be finite numbers; got (0, 0, nan)'),
+                 ('options(tile=(math.nan, 0))', 'options: tile must be finite numbers; got (nan, 0)')]
+        for index, (line, message) in enumerate(cases):
+            with self.subTest(line):
+                script = os.path.join(self.folder, f'odd{index}.py')
+                with open(script, 'w') as file:
+                    file.write(f'from wasd_model import *\n{line}\n')
+                spec = self.model_spec(f'odd{index}', script)
+                code, out, log = self.run_driver(spec, f'odd{index}')
+                self.assertEqual(code, 1, log[-3000:])
+                error = self.error_of(out)
+                self.assertEqual((error['type'], error['message'], error['line']), ('ValueError', message, 2))
+                for key in ('glb', 'blend', 'report'):
+                    self.assertFalse(os.path.exists(spec[key]), key)
+
+    def test_a_rebuild_keeps_a_glb_that_changed_since_unless_the_model_may_replace_it(self):
+        spec = self.model_spec('block', os.path.join(MODELS, 'beside.py'))
+        code, out, log = self.run_driver(spec, 'first')
+        self.assertEqual(code, 0, log[-3000:])
+
+        def sha256(path):
+            with open(path, 'rb') as file:
+                return hashlib.sha256(file.read()).hexdigest()
+
+        with open(spec['report']) as file:
+            self.assertEqual(json.load(file)['sha256'], {'glb': sha256(spec['glb']), 'blend': sha256(spec['blend'])})
+        code, out, log = self.run_driver(spec, 'again')
+        self.assertEqual(code, 0, log[-3000:])
+        # A .glb exported over the build's, as a session that rigged the model writes it.
+        with open(spec['glb'], 'ab') as file:
+            file.write(b'rigged')
+        exported = sha256(spec['glb'])
+        code, out, log = self.run_driver(spec, 'kept')
+        self.assertEqual(code, 1, log[-3000:])
+        self.assertEqual(self.error_of(out), {
+            'name': 'block', 'type': 'FileExistsError', 'file': None, 'line': None, 'code': None,
+            'message': f'Kept {spec["glb"]}: it is not the .glb that the last build of this model wrote. To keep it, '
+                       'give this model other glb and blend paths; to replace it, set replace to true.'})
+        self.assertEqual(sha256(spec['glb']), exported)
+        code, out, log = self.run_driver(dict(spec, replace=True), 'replaced')
+        self.assertEqual(code, 0, log[-3000:])
+        self.assertNotEqual(sha256(spec['glb']), exported)
+        with open(spec['report']) as file:
+            self.assertEqual(json.load(file)['sha256']['glb'], sha256(spec['glb']))
+
+    def test_measurements_never_replace_another_json_file(self):
+        spec = dict(self.model_spec('block', os.path.join(MODELS, 'beside.py')), replace=True)
+        os.makedirs(os.path.dirname(spec['report']))
+        with open(spec['report'], 'w') as file:
+            json.dump({'height': 1.3}, file)
+        code, out, log = self.run_driver(spec, 'data')
+        self.assertEqual(code, 1, log[-3000:])
+        error = self.error_of(out)
+        self.assertEqual((error['type'], error['message']), (
+            'FileExistsError', f'Kept {spec["report"]}: it is not a file of measurements that build_models wrote. Give '
+                               'this model another blend path, since its measurements go beside the .blend as .json.'))
+        with open(spec['report']) as file:
+            self.assertEqual(json.load(file), {'height': 1.3})
+        for key in ('glb', 'blend'):
+            self.assertFalse(os.path.exists(spec[key]), key)
 
     def test_a_failing_script_leaves_only_its_error(self):
         script = os.path.join(MODELS, 'misspelled.py')

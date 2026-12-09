@@ -181,17 +181,19 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 <a id="model-builds"></a>
 ### 模型构建
 
-`build_models` 在独立的 Blender 进程中构建一批游戏模型，每个模型来自一个简短的 Python 脚本：它不需要 Session 的工作进程，也从不读取或更改 Session 的场景。脚本以 `from wasd_model import *` 开头，只用本包的库 [`py/wasd_model/`](py/wasd_model/) 制作模型：`box`、`lathe`、`blob`、`blocks` 和 `planks` 等形状，`bevel`、`cut` 和 `dent` 等编辑，18 种 `material` 预设（它们烘焙程序化图案，或库在 `textures/` 中附带并按所要求颜色着色的 CC0 照片纹理），用于已下载纹理集的 `pbr`，发光材质，带枢轴点的部件，以及空物体。服务器指令列出大部分函数及其主要参数，[`tests/guide-library.spec.ts`](tests/guide-library.spec.ts) 检查这份列表只列出库的 `def` 行中存在的函数和参数。通过 WASD Engine 的 MCP 服务器连接的 agent 还会在服务器指令之后读到 `wasd_model` 参考：每个公开函数及其全部参数、默认值和文档字符串，由库生成到 [`src/model-reference.ts`](src/model-reference.ts)，并由 [`tests/model-reference.spec.ts`](tests/model-reference.spec.ts) 根据库检查；该 spec 还要求每个文档字符串写出参考开头段落未说明的每个参数。`execute_python` 的代码和 `run_script` 的脚本也能导入该库，库中的 `finish(glb, blend)` 可为 Session 中制作的模型收尾；只要 Session 的场景中仍保留着 Blender 原样创建的默认 Cube，它就不会被算进模型。
+`build_models` 在独立的 Blender 进程中构建一批游戏模型，每个模型来自一个简短的 Python 脚本：它不需要 Session 的工作进程，也从不读取或更改 Session 的场景。脚本以 `from wasd_model import *` 开头，只用本包的库 [`py/wasd_model/`](py/wasd_model/) 制作模型：`box`、`lathe`、`blob`、`blocks` 和 `planks` 等形状，`bevel`、`cut` 和 `dent` 等编辑，18 种 `material` 预设（它们烘焙程序化图案，或库在 `textures/` 中附带并按所要求颜色着色的 CC0 照片纹理），用于已下载纹理集的 `pbr`，发光材质，带枢轴点的部件，以及空物体。服务器指令列出大部分函数及其主要参数，[`tests/guide-library.spec.ts`](tests/guide-library.spec.ts) 检查这份列表只列出库的 `def` 行中存在的函数和参数。通过 WASD Engine 的 MCP 服务器连接的 agent 还会在服务器指令之后读到 `wasd_model` 参考：每个公开函数及其全部参数、默认值和文档字符串，由库生成到 [`src/model-reference.ts`](src/model-reference.ts)，并由 [`tests/model-reference.spec.ts`](tests/model-reference.spec.ts) 根据库检查；该 spec 还要求每个文档字符串写出参考开头段落未说明的每个参数。`execute_python` 的代码和 `run_script` 的脚本也能导入该库，库中的 `finish(glb, blend)` 可为 Session 中制作的模型收尾；只要 Session 的场景中仍保留着 Blender 原样创建的默认 Cube，它就不会被算进模型。新场景或打开的文件会让库以默认的 `options()` 重新开始，且没有色调，与每次构建一样；撤销则为进行中的模型保留它们。
 
 每个模型是构建驱动脚本 [`py/wasd_build_model.py`](py/wasd_build_model.py) 的一次运行，一次调用的全部模型构成脚本运行的一次调用，因此所有 agent 的调用中的模型按到达顺序共享服务器的运行位置（[脚本运行](#script-runs)）。驱动脚本从空场景开始，以 `__main__` 身份运行脚本，脚本所在的文件夹既是工作目录，也排在 `sys.path` 的最前面，因此同一文件夹中的脚本可以导入共享的 `style.py`；`sys.argv` 被设为脚本、`--` 和该模型的 `args`；然后驱动脚本为模型收尾。`timeout_seconds` 限制每个模型，默认为 `modelTimeoutMs`，即 300 s；一次调用的模型和总览图都在从调用开始算起的 `toolCallTimeoutMs` 减去 30 s 之内结束：届时仍在运行的模型被停止，尚未开始的模型不再开始，总览图的运行可以使用模型剩下的时间。被取消的调用会停止其运行，并在这些运行结束后返回。
 
-每个模型都由 `wasd_model.finish` 以同样的方式收尾：它为每个部件设置只做平移的枢轴点，移除每个部件中被它自己的面遮住的面，遵守 `options(tris=...)` 设定的三角面预算，把模型所有要烘焙的材质排进一张 256 到 2,048 像素的纹理图集，密度为每米 `options(density=...)` 像素（默认 512），并把颜色、粗糙度与金属度以及法线烘焙进去；发光材质保留自己的一张小纹理及其强度。在叠加色调和缝隙阴影之前，`finish` 把每个 `material` 预设的图案朝其中间色调的亮度提亮（给了 `color2` 时为两个色调在线性空间中的平均值），最多提亮到 2.5 倍，提亮多少按每种图案在一个没有磨损和污垢的平面上测量一次；它从不调暗图案，并在图案最亮的 2% 达到满亮度时停止，因此浅色或高饱和的颜色烘焙出来会更暗。`pbr` 纹理集保留其贴图的颜色。色调随后混合在烘焙出的颜色之上，缝隙阴影再把最深的缝隙和凹处按 `options(ao=...)` 调暗，默认调暗一半；`.glb` 把这层阴影带在颜色里，没有遮蔽纹理。然后 `finish` 导出 `.glb`、保存 `.blend`、按 Godot 的坐标轴测量模型，并渲染模型的图片。`.glb`、`.blend` 和测量数据一起就位：脚本抛出异常或模型无法收尾时，这些路径上的文件都不会改变，调用中的其他模型仍会构建。
+每个模型都由 `wasd_model.finish` 以同样的方式收尾：它为每个部件设置只做平移的枢轴点，移除每个部件中被它自己的面遮住的面，遵守 `options(tris=...)` 设定的三角面预算，把模型所有要烘焙的材质排进一张 256 到 2,048 像素的纹理图集，密度为每米 `options(density=...)` 像素（默认 512），并把颜色、粗糙度与金属度以及法线烘焙进去；发光材质保留自己的一张小纹理及其强度。在叠加色调和缝隙阴影之前，`finish` 把每个 `material` 预设的图案朝其中间色调的亮度提亮（给了 `color2` 时为两个色调在线性空间中的平均值），最多提亮到 2.5 倍，提亮多少按每种图案在一个没有磨损和污垢的平面上测量一次；它从不调暗图案，并在图案最亮的 2% 达到满亮度时停止，因此浅色或高饱和的颜色烘焙出来会更暗。`pbr` 纹理集保留其贴图的颜色。色调随后混合在烘焙出的颜色之上，缝隙阴影再把最深的缝隙和凹处按 `options(ao=...)` 调暗，默认调暗一半；`.glb` 把这层阴影带在颜色里，没有遮蔽纹理。然后 `finish` 导出 `.glb`、保存 `.blend`、按 Godot 的坐标轴测量模型，并渲染模型的图片。`.glb`、`.blend` 和测量数据一起就位：脚本抛出异常或模型无法收尾时，这些路径上的文件都不会改变，调用中的其他模型仍会构建。不是有限数的数字（NaN 或无穷大）会在脚本给出它的地方使模型失败，并抛出指明函数和参数的 `ValueError`，例如 `box: size must be finite numbers`；测量数据并非全是有限数时，`finish` 也会使模型失败，因此测量数据总是严格的 JSON。
 
-`models` 列出 1 到 16 个模型，每个模型有自己的 `script`、`glb` 路径（文件名去掉 `.glb` 即为模型名）、可选的 `blend` 路径（默认为脚本路径改以 `.blend` 结尾）以及最多 16 个 `args`；测量数据以 `.json` 文件保存在 `.blend` 旁边，因此其他 agent 不必构建模型就能读取它的尺寸、部件和空物体。在任何运行开始之前，工具会拒绝这些调用：两个模型会写入同一个 `.glb` 或 `.blend` 文件（仅大小写不同也算），脚本或 `sheet_with` 文件不存在，以及给出 `sheet_with` 却没有 `sheet`。
+`models` 列出 1 到 16 个模型，每个模型有自己的 `script`、`glb` 路径（文件名去掉 `.glb` 即为模型名）、可选的 `blend` 路径（默认为脚本路径改以 `.blend` 结尾）、最多 16 个 `args` 以及 `replace`；测量数据以 `.json` 文件保存在 `.blend` 旁边，并记录这次构建写出的 `.glb` 和 `.blend` 的 SHA-256，因此其他 agent 不必构建模型就能读取它的尺寸、部件和空物体。在任何运行开始之前，工具会拒绝这些调用：两个模型会写入同一个 `.glb` 或 `.blend` 文件（仅大小写不同也算），脚本或 `sheet_with` 文件不存在，以及给出 `sheet_with` 却没有 `sheet`。
+
+构建只替换由构建写出的文件。在脚本运行之前，以及文件就位之前，构建都会检查：测量数据路径上的 `.json` 含有测量数据以外的内容时（无论 `replace` 为何），或者模型未设置 `replace` 而其路径上的 `.glb` 或 `.blend` 不是那里的测量数据记录了其 SHA-256 的那个文件时（例如在会话中绑定了骨骼的 `.blend` 或从中导出的 `.glb`，或者那里没有测量数据），构建使模型失败，且不写出任何文件。其错误写明它保留的每个文件，并说明应给模型其他路径或设置 `replace`。构建开始记录 SHA-256 之前的测量数据，代表比它们新不超过 2 s 的 `.glb` 或 `.blend`、大小与其所记相同的 `.glb`，以及没有骨架、只含其所列动作的 `.blend`。在会话中调用的 `finish` 会替换 `.glb` 和 `.blend`，除非传入 `replace=False`，但从不替换这样的 `.json`。
 
 给出 `sheet`（一个 `.png` 路径）时，再用一次运行根据导出的 `.glb` 文件渲染一张总览图，包含构建成功的模型和 `sheet_with` 中先前调用的 `.glb` 文件（最多 24 个）：它是至多四列的网格，每个模型在自己的格子中取景，并标有名称、以米为单位的尺寸，以及把其尺寸与一个 1.8 m 人形相比较的标记；整张图长边不超过 1,568 像素，总计不超过 `sheetMaxPixels` 像素（默认 1,150,000），`graphics_review` 能以完整细节读取这一大小。工具在第一次运行开始之前删除 `sheet` 处已有的文件，因此没有生成总览图的调用不会在该名称下留下旧图。若 `sheet` 位于游戏项目的 `.wasdengine/sheets` 文件夹中（如指南所建议），在总览图的运行之前，工具会创建该文件夹，并用 `@deepseek-ai/dsh-game-mcp/kit` 的 `markSheetsFolder` 写入空的 `.gdignore` 和忽略其中 JPEG 与 PNG 图片的 `.gitignore`（文件夹已有时不写），因此 Godot 不导入任何总览图，git 也不列出它们，被停止的总览图运行留在总览图旁的工作文件也不例外。
 
-结果文本先给出调用耗时和同时运行的模型数，然后给出每个模型的尺寸、三角面数和 `.glb` 大小，带每米像素数的纹理，材质，与脚本所要求颜色并列的烘焙颜色，带枢轴点的部件，空物体、碰撞盒和平铺周期（均以米为单位，采用 Godot 的坐标轴），以及指出看起来有问题之处的提示；失败的模型给出其错误以及脚本的文件名、行号和代码，超过自身时限的模型给出 `TIMED OUT after <limit> s` 和其最后一行输出，因调用的时间用完而被停止的模型给出 `STOPPED after <seconds> s, when the call's <seconds> seconds ran out`，并有一句结尾说明应在模型更少的调用中重新构建被停止的模型。没有生成的总览图会给出原因和生成方法：用其中一个模型、`sheet` 以及放在 `sheet_with` 中的其他 `.glb` 文件再调用一次。收尾步骤对一个模型的 `.glb`、`.blend`、`.json` 以及该运行的 `report.json` 和图片要么全部写出，要么全不写出，因此只有在每个文件都已就位时模型才算构建成功，只有在没有任何文件改变时才算失败。Blender 自身的输出保留在每次运行的 `output.log` 中，每次运行在 `script-runs/` 下的文件夹保存驱动脚本写出的 `report.json` 或 `error.json` 以及图片。随后是图像：除非 `pictures` 为 `false`，否则按 `models` 的顺序给出每个构建成功的模型的 JPEG 图片，边长为 `modelPictureEdge` 的两倍（默认 768 像素）的正方形，包含从左前上方和右后上方看到的模型、玩家在火把光下以视线高度看到的模型，以及带轮廓的特写；最后是 JPEG 格式的总览图。没有任何模型构建成功时，结果为错误结果。
+结果文本先给出调用耗时和同时运行的模型数，然后给出每个模型的尺寸、三角面数和 `.glb` 大小，带每米像素数的纹理，材质，与脚本所要求颜色并列的烘焙颜色，带枢轴点的部件，空物体、碰撞盒和平铺周期（均以米为单位，采用 Godot 的坐标轴），以及指出看起来有问题之处的提示；失败的模型给出其错误以及脚本的文件名、行号和代码，运行留下工具无法读取的 `report.json` 或 `error.json` 的模型会说明这一点以及其文件是否已写出，超过自身时限的模型给出 `TIMED OUT after <limit> s` 和其最后一行输出，因调用的时间用完而被停止的模型给出 `STOPPED after <seconds> s, when the call's <seconds> seconds ran out`，并有一句结尾说明应在模型更少的调用中重新构建被停止的模型。没有生成的总览图会给出原因和生成方法：用其中一个模型、`sheet` 以及放在 `sheet_with` 中的其他 `.glb` 文件再调用一次。收尾步骤对一个模型的 `.glb`、`.blend`、`.json` 以及该运行的 `report.json` 和图片要么全部写出，要么全不写出，因此只有在每个文件都已就位时模型才算构建成功，只有在没有任何文件改变时才算失败。Blender 自身的输出保留在每次运行的 `output.log` 中，每次运行在 `script-runs/` 下的文件夹保存驱动脚本写出的 `report.json` 或 `error.json` 以及图片。随后是图像：除非 `pictures` 为 `false`，否则按 `models` 的顺序给出每个构建成功的模型的 JPEG 图片，边长为 `modelPictureEdge` 的两倍（默认 768 像素）的正方形，包含从左前上方和右后上方看到的模型、玩家在火把光下以视线高度看到的模型，以及带轮廓的特写；最后是 JPEG 格式的总览图。没有任何模型构建成功时，结果为错误结果。
 
 <a id="video-edits"></a>
 ### 视频剪辑
@@ -274,7 +276,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 ### 用真实 Blender 验证
 
-在仓库根目录运行端到端测试套件。其中 bpy 套件以离线方式运行 uv，因此只有 uv 缓存中已有 bpy 5.2.3 时才会运行；随附套件只有本包的 `runtime/` 文件夹中有本平台的运行时时才会运行，并检查工作进程没有改动运行时的任何文件；app 套件只有找到已安装的 Blender 时才会运行。缺少运行时的套件会被跳过。每个套件还通过 `run_script` 的运行执行脚本，包括在 `.blend` 文件上同时运行四次，在执行的代码和脚本运行中导入模型库，检查带开口的 `blocks()` 墙的灰浆在开口处留在石块后面，用 `build_models` 构建一个模型和一个会失败的脚本及其总览图，并用 `edit_video` 把一个片段、一张图片和一段解说剪成视频。渲染器的排布、字幕和音频电平，以及模型库的排布规则和测量，都不需要 Blender，因此任何 Python 都能运行它们的测试；本包的 `runtime/` 文件夹中有随附的运行时时，同一命令还会用它构建模型，并检查 `finish` 把 `material` 预设的图案提亮多少：
+在仓库根目录运行端到端测试套件。其中 bpy 套件以离线方式运行 uv，因此只有 uv 缓存中已有 bpy 5.2.3 时才会运行；随附套件只有本包的 `runtime/` 文件夹中有本平台的运行时时才会运行，并检查工作进程没有改动运行时的任何文件；app 套件只有找到已安装的 Blender 时才会运行。缺少运行时的套件会被跳过。每个套件还通过 `run_script` 的运行执行脚本，包括在 `.blend` 文件上同时运行四次，在执行的代码和脚本运行中导入模型库，检查带开口的 `blocks()` 墙的灰浆在开口处留在石块后面，用 `build_models` 构建一个模型和一个会失败的脚本及其总览图，并用 `edit_video` 把一个片段、一张图片和一段解说剪成视频。渲染器的排布、字幕和音频电平，以及模型库的排布规则和测量，都不需要 Blender，因此任何 Python 都能运行它们的测试；本包的 `runtime/` 文件夹中有随附的运行时时，同一命令还会用它构建模型，检查 `finish` 把 `material` 预设的图案提亮多少，并检查新场景、打开的文件和撤销之后的库：
 
 ```sh
 pnpm run test:e2e packages/gamedev/blender/tests/blender-worker.e2e.ts
@@ -308,7 +310,7 @@ python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests
 
 #### Token 影响
 
-18 个声明合计约 22,500 个字符的 JSON（含名称），其中 `edit_video` 约占 5,200 个，`build_models` 约占 2,700 个，在服务器的工具保持注册期间进入每个请求。
+18 个声明合计约 22,700 个字符的 JSON（含名称），其中 `edit_video` 约占 5,200 个，`build_models` 约占 2,900 个，在服务器的工具保持注册期间进入每个请求。
 
 #### KV Cache 影响
 
@@ -372,7 +374,7 @@ The other tools work on a Blender session, for rigs, animation, and changes to a
 
 #### Token 影响
 
-该指南约 26,000 个字符：服务器指令约 6,100 个，参考约 19,500 个，会话说明约 500 个。包含它以及每个 Blender 工具第一句说明的 `search_game_tools` 结果约 29,800 个字符，只有 agent 阅读它时才进入该 agent 的对话。
+该指南约 26,300 个字符：服务器指令约 6,100 个，参考约 19,700 个，会话说明约 500 个。包含它以及每个 Blender 工具第一句说明的 `search_game_tools` 结果约 30,100 个字符，只有 agent 阅读它时才进入该 agent 的对话。
 
 #### KV Cache 影响
 

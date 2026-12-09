@@ -19,7 +19,7 @@ import { accountAccess, createLimiter, gatewayOrigin, modelSeesImages, sessionFi
 import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
-import { ImageApi } from './api.ts'
+import { ImageApi, waitingFetch } from './api.ts'
 import { ImageDataFolder } from './data.ts'
 import { imageMcpProvider } from './mcp.ts'
 import { FINISH_MARGIN_MS } from './run.ts'
@@ -33,6 +33,12 @@ export const name = 'image-generation'
 
 /** Services the plugin needs. */
 export const inject = ['tools', 'workingDirectory']
+
+/**
+ * How much longer than a generation's time limit its request waits for the API's answer and for each part of the
+ * image, so that the time limit, and not undici's own limits of 300 s, ends a generation that the API may still charge.
+ */
+const ANSWER_MARGIN_MS = 60_000
 
 /** Deployment configuration of the image tool. */
 export interface Config {
@@ -124,7 +130,7 @@ export function apply(ctx: Context, config: Config): void {
   const apiOrigin = gatewayOrigin(config.apiOrigin, 'Image generation')
   const api = new ImageApi({
     apiOrigin,
-    fetch: (input, init) => fetch(input, init),
+    fetch: waitingFetch(Math.min(MAX_TIMER_DELAY_MS, config.generationTimeoutMs + ANSWER_MARGIN_MS)),
     access: accountAccess(ctx),
   })
   const data = new ImageDataFolder(config.dataRoot, config.keepDays)

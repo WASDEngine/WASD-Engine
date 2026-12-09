@@ -8,9 +8,10 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { InferValue, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { hasPointerEvents, hasPointerPositions, placeRelativeMotion, screenshotToWindow, type ToolInputEvent } from './input.ts'
 import { isReportedEntry, reportEntries, type EntryReport } from './log-report.ts'
+import { addIssues, type IssueCounts } from './logs.ts'
 import type { GodotRun, ScreenshotRegion } from './run.ts'
 import type { GodotSession, ScreenshotFrame } from './runs.ts'
-import { formatDigest, formatLogEntry, type Digest } from './tool-text.ts'
+import { formatDigest, formatLogEntry, type Digest, type ReportedLogEntry } from './tool-text.ts'
 import type { GodotToolHost, GodotToolWording } from './tools.ts'
 import type { GodotInputEvent, GodotLogEntry } from './types.ts'
 
@@ -92,13 +93,21 @@ export const REPORTED_ENTRY_SCHEMA = {
   },
 } as const
 
+/** The schema of a number of errors and of warnings. */
+const ISSUE_COUNTS_SCHEMA = { type: 'object', additionalProperties: false, properties: { errors: INTEGER, warnings: INTEGER } } as const
+
 /**
- * The schema of the closing report of a result: the errors and warnings a run logged since the Session's previous
- * Godot tool call, or that none were.
+ * The schema of the closing report of a result: the errors and warnings the Session's runs logged since its previous
+ * Godot tool call, first those of the runs that restarts replaced, with how many of them full logs discarded before a
+ * result listed them; or that none were.
  */
 export const DIGEST_SCHEMA = {
+  newErrorsBeforeRestart: { type: 'array', items: REPORTED_ENTRY_SCHEMA },
+  moreNewErrorsBeforeRestart: { type: 'integer' },
+  droppedBeforeRestart: ISSUE_COUNTS_SCHEMA,
   newErrors: { type: 'array', items: REPORTED_ENTRY_SCHEMA },
   moreNewErrors: { type: 'integer' },
+  dropped: ISSUE_COUNTS_SCHEMA,
   clean: { type: 'boolean' },
 } as const
 
@@ -172,19 +181,44 @@ export interface DigestOptions {
 }
 
 /**
- * The closing report of a call: the errors and warnings the Session's run logged after the Session's digest cursor,
- * which moves past every entry the run logged so far before the report reads any file.
+ * The closing report of a call: the errors and warnings that no result reported, which the Session counts as reported
+ * before the report reads any file. They are those of the runs that restarts replaced and those that the current run
+ * logged after the Session's report mark, each with how many of them a full log discarded; the current run's entries
+ * take the first of the `DIGEST_ENTRIES` places.
  */
 async function takeDigest(session: GodotSession, options: DigestOptions): Promise<Digest> {
   const run = session.run
-  if (run === undefined) return {}
-  const fresh = run.logs.filter(entry => entry.seq > session.digestCursor && isReportedEntry(entry) && options.omit?.(entry) !== true)
-  session.digestCursor = Math.max(session.digestCursor, run.logs.lastSeq)
-  if (fresh.length === 0) return options.clean !== false && !run.terminal ? { clean: true } : {}
-  const report = await reportEntries(fresh, DIGEST_ENTRIES, {
+  const { replaced, current } = session.takeUnreported()
+  const fresh = current?.entries.filter(entry => options.omit?.(entry) !== true) ?? []
+  const report = run === undefined || fresh.length === 0 ? { entries: [], more: 0 } : await reportEntries(fresh, DIGEST_ENTRIES, {
     projectDir: run.project.dir, spawnedAt: run.spawnedAt, stepOf: options.stepOf,
   })
-  return { newErrors: report.entries, ...report.more > 0 ? { moreNewErrors: report.more } : {} }
+  const before: ReportedLogEntry[] = []
+  let moreBefore = 0
+  for (const issues of replaced) {
+    if (issues.entries.length === 0) continue
+    const part = await reportEntries(issues.entries, DIGEST_ENTRIES - report.entries.length - before.length, {
+      projectDir: issues.projectDir, spawnedAt: issues.spawnedAt,
+    })
+    before.push(...part.entries)
+    moreBefore += part.more
+  }
+  const droppedBefore = addIssues(...replaced.map(issues => issues.dropped))
+  const digest: Digest = {
+    ...before.length + moreBefore === 0
+      ? {}
+      : { newErrorsBeforeRestart: before, ...moreBefore > 0 ? { moreNewErrorsBeforeRestart: moreBefore } : {} },
+    ...hasIssues(droppedBefore) ? { droppedBeforeRestart: droppedBefore } : {},
+    ...report.entries.length === 0 ? {} : { newErrors: report.entries, ...report.more > 0 ? { moreNewErrors: report.more } : {} },
+    ...current !== undefined && hasIssues(current.dropped) ? { dropped: current.dropped } : {},
+  }
+  if (Object.keys(digest).length > 0) return digest
+  return options.clean !== false && run !== undefined && !run.terminal ? { clean: true } : {}
+}
+
+/** Whether a count holds an error or a warning. */
+function hasIssues(counts: IssueCounts): boolean {
+  return counts.errors + counts.warnings > 0
 }
 
 function requireAgent(exec: ToolRunContext): Agent {
@@ -305,16 +339,16 @@ export async function awaitStartupLogs(run: GodotRun, signal: AbortSignal): Prom
 }
 
 /**
- * The errors and warnings that a run logged so far, as the result of a start lists them: equal entries counted once,
- * at most `STARTUP_ENTRIES`, with their source lines. The Session's digest cursor moves past every entry the run
- * logged, so the closing report does not repeat them.
+ * The errors and warnings that a run's log holds, as the result of a start lists them: equal entries counted once, at
+ * most `STARTUP_ENTRIES`, with their source lines. The Session's report mark moves past every entry the run logged,
+ * so the closing report does not repeat them, but counts those that the full log discarded.
  * @param run - the started run.
  * @param session - the calling Session's Godot state.
  * @returns the listed entries and how many more groups there are.
  */
 export async function startupIssues(run: GodotRun, session: GodotSession): Promise<EntryReport> {
   const entries = run.logs.filter(isReportedEntry)
-  session.digestCursor = Math.max(session.digestCursor, run.logs.lastSeq)
+  session.listed(run, run.logs.lastSeq)
   return await reportEntries(entries, STARTUP_ENTRIES, { projectDir: run.project.dir, spawnedAt: run.spawnedAt })
 }
 

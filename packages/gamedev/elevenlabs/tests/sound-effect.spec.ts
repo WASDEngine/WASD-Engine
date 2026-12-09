@@ -524,7 +524,7 @@ describe('what a set does when sounds are not made', () => {
     expect(text(none)).toContain('No sound effect was made: ElevenLabs could not make this audio: The prompt was refused.')
   })
 
-  it('names a sound without an answer in its own time limit apart from the sounds that cost nothing', async () => {
+  it('lists a sound without an answer in its own time limit as one that may have been charged', async () => {
     const current = await composed({ generationTimeoutMs: 1000, maxConcurrent: 1 })
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const late = holdPrompt(current, 'b')
@@ -538,9 +538,25 @@ describe('what a set does when sounds are not made', () => {
       headline('1 of 2', 2, 1),
       HEADER,
       burstRow(1, 'a.wav'),
-      '2 b.wav: ElevenLabs did not finish within 1 s. Call again with only these items.',
+      'Not made (may have been charged):',
+      '2 b.wav: ElevenLabs did not finish within 1 s. The audio may have been made and charged.',
     ].join('\n'))
     expect(valueOf(result).sounds.map(row => row.status)).toEqual(['made', 'timed_out'])
+  })
+
+  it('lists a sound whose connection closed before an answer as one that may have been charged, without trying it again', async () => {
+    const current = await composed()
+    current.api.drop = body => body.prompt === 'b'
+    const result = await callTool(current, 'elevenlabs_sound_effect', { items: items('a.wav', 'b.wav') })
+    expect(setText(result)).toBe([
+      headline('1 of 2', 2, 2),
+      HEADER,
+      burstRow(1, 'a.wav'),
+      'Not made (may have been charged):',
+      `2 b.wav: The connection to WASD Engine at ${current.api.origin} failed before it answered: fetch failed. The audio may have been made and charged.`,
+    ].join('\n'))
+    expect(valueOf(result).sounds.map(row => row.status)).toEqual(['made', 'unanswered'])
+    expect(current.api.requests.filter(request => request.body.prompt === 'b')).toHaveLength(1)
   })
 
   it('starts no sound once too little of the call\'s time is left to make it', async () => {

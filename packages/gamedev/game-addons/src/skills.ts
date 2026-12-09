@@ -2,8 +2,10 @@
  * The usage guides of a project's add-ons as skills. For a Session's working directory the provider finds the game
  * project as the Godot tools do, and lists the guide of each catalog add-on the project has installed or holds in its
  * `addons` folder, unless the user turned the add-on off; every other guide stays out of the model's skill catalog. A
- * watcher on the project's `addons` and `.wasdengine` folders, plus the manager's own change calls and the plugin's
- * call after a switch changed, make the next model step see an add-on that arrived, left, or was turned on or off.
+ * guide whose Godot add-on the project has in another version, or in a copy of unknown version, starts its description
+ * with a note on that copy (`copyVersionNote`). A watcher on the project's `addons` and `.wasdengine` folders, plus the
+ * manager's own change calls and the plugin's call after a switch changed, make the next model step see an add-on that
+ * arrived, left, or was turned on or off.
  * @module @deepseek-ai/dsh-game-addons/src/skills
  */
 import { watch, type FSWatcher } from 'node:fs'
@@ -11,7 +13,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { SkillCandidate, SkillDefinition, SkillLookupOptions, SkillProvider, SkillProviderControl } from '@deepseek-ai/dsh-skill'
 import { GUIDE_FILE, parseGuide } from './catalog.ts'
-import type { GameAddonManager } from './manager.ts'
+import { copyVersionNote, type GameAddonManager } from './manager.ts'
 import { STATE_DIR } from './record.ts'
 
 /** Provider name in the skill registry. */
@@ -136,13 +138,12 @@ export function gameAddonSkillProvider(
         const header = manager.catalog.guide(addon.id)
         if (state === undefined || state.state === 'absent' || header === undefined) continue
         const folder = manager.catalog.folder(addon.id)
-        const other = state.state === 'found' && state.version !== undefined && state.version !== addon.version
-          ? ` This project's own copy is version ${state.version}, not ${addon.version}; game_addons action api, id ${addon.id}, lists what this copy declares.`
-          : ''
+        // First, since the catalog cuts a long description at its end.
+        const note = copyVersionNote(addon, state)
         const locator: GuideLocator = { id: addon.id, projectDir }
         candidates.push({
           name: addon.id,
-          description: `${header.description}${other}`,
+          description: note === '' ? header.description : `${note} ${header.description}`,
           invocation: { modelInvocable: true, userInvocable: true },
           source: ADDON_SKILL_SOURCE,
           provider: SKILL_PROVIDER_NAME,

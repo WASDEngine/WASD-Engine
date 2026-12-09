@@ -14,7 +14,7 @@ from . import common
 from .common import OPT
 from .materials import material, paint, with_axis
 from .plan import BALL_FACTOR, METABALL_STIFFNESS, METABALL_THRESHOLD, course_layout, limb_balls, plank_layout
-from .plan import number
+from .plan import number, seed_number, whole
 
 HARD = 61
 """Shading angle of beveled shapes: the 45-degree steps of a two-segment bevel shade smooth, square corners stay
@@ -36,9 +36,7 @@ def _positive(value, what):
 
 
 def _count(value, low, what):
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or int(value) != value or value < low:
-        raise ValueError(f'{what} must be a whole number of at least {low}; got {value!r}')
-    return int(value)
+    return whole(value, what, low)
 
 
 def _chamfer(bevel, smallest, what):
@@ -76,10 +74,11 @@ def cylinder(name, r, h, at=(0, 0, 0), rot=(0, 0, 0), r2=None, sides=16, bevel=0
     the top radius (``r`` when None, 0 makes a cone) and ``bevel`` rounds the rims by that many meters."""
     r = _positive(r, 'cylinder: r')
     h = _positive(h, 'cylinder: h')
-    top = r if r2 is None else float(r2)
+    top = r if r2 is None else number(r2, 'cylinder: r2')
     if top < 0:
         raise ValueError(f'cylinder: r2 must be 0 or more; got {top:g}')
     sides = _count(sides, 3, 'cylinder: sides')
+    bevel = number(bevel, 'cylinder: bevel')
     bm = bmesh.new()
     rings = []
     for radius, z in ((r, -h / 2), (top, h / 2)):
@@ -95,8 +94,8 @@ def cylinder(name, r, h, at=(0, 0, 0), rot=(0, 0, 0), r2=None, sides=16, bevel=0
     if bevel > 0:
         rims = [e for e in bm.edges if abs(e.verts[0].co.z - e.verts[1].co.z) < 1e-7 and len(e.link_faces) == 2
                 and any(len(f.verts) == sides for f in e.link_faces)]
-        _bevel(bm, rims, min(float(bevel), 0.45 * min(r, h / 2)), 2)
-    return common.new_object(name, bm, mat, at, rot, ROUND)
+        _bevel(bm, rims, min(bevel, 0.45 * min(r, h / 2)), 2)
+    return common.new_object(name, bm, mat, at, rot, ROUND, what='cylinder')
 
 
 def _uv_sphere(bm, sides, rings):
@@ -151,6 +150,8 @@ def _profile(profile, what):
             out.append((float(radius), float(z)))
     except (TypeError, ValueError):
         raise ValueError(f'{what}: profile is a list of (radius, z) pairs; got {profile!r}') from None
+    if not all(math.isfinite(v) for point in out for v in point):
+        raise ValueError(f'{what}: profile has a point that is not two finite numbers; got {profile!r}')
     if len(out) < 2:
         raise ValueError(f'{what}: profile needs at least 2 points; got {len(out)}')
     if min(r for r, _ in out) < 0:
@@ -192,7 +193,7 @@ def lathe(name, profile, at=(0, 0, 0), rot=(0, 0, 0), sides=24, staves=0, mat=No
             c = f.calc_center_median()
             tones.append(tone_of[int((math.atan2(c.y, c.x) % (2 * math.pi)) / (2 * math.pi) * staves) % staves])
         tones = np.array(tones, np.float32)
-    return common.new_object(name, bm, mat, at, rot, 35 if staves else ROUND, tones=tones)
+    return common.new_object(name, bm, mat, at, rot, 35 if staves else ROUND, tones=tones, what='lathe')
 
 
 def _angles(sides, staves):
@@ -225,6 +226,8 @@ def tube(name, points, radii, sides=8, closed=False, mat=None):
     rad = [float(radii)] * n if isinstance(radii, (int, float)) else [float(r) for r in radii]
     if len(rad) != n:
         raise ValueError(f'tube: radii is one number or one per point: {n} points, {len(rad)} radii')
+    if not all(math.isfinite(r) for r in rad):
+        raise ValueError(f'tube: radii must be finite numbers; got {radii!r}')
     if min(rad) < 0:
         raise ValueError('tube: a radius is below 0')
     sides = _count(sides, 3, 'tube: sides')
@@ -294,7 +297,9 @@ def ball(at, r, hole=False, rot=None):
     ``rot`` degrees; ``hole=True`` carves instead of adding: a hollow about as deep as the ball reaches, but 1.5 ``r``
     in radius where it meets the surface and still two thirds of ``r`` deep at ``r`` from its center, so carve a socket
     or a mouth with a ball two thirds of its width."""
-    return {'at': common.vector(at, 3, 'ball: at'), 'r': r, 'hole': bool(hole), 'rot': rot}
+    radius = _positive(r, 'ball: r') if isinstance(r, (int, float)) else common.radii3(r, 'ball: r')
+    turn = None if rot is None else common.vector(rot, 3, 'ball: rot')
+    return {'at': common.vector(at, 3, 'ball: at'), 'r': radius, 'hole': bool(hole), 'rot': turn}
 
 
 def limb(points, radii):
@@ -469,6 +474,7 @@ def blocks(name, size, at=(0, 0, 0), rot=(0, 0, 0), rows=4, cols=3, gap=0.012, b
                          'several blocks(), since cut() takes away the mortar')
     rows = _count(rows, 1, 'blocks: rows')
     cols = _count(cols, 1, 'blocks: cols')
+    seed_number(seed, 'blocks: seed')
     gap = number(gap, 'blocks: gap', 0.0)
     bevel = number(bevel, 'blocks: bevel', 0.0)
     jitter = number(jitter, 'blocks: jitter', 0.0, 0.99)
@@ -629,11 +635,14 @@ def planks(name, size, n=4, at=(0, 0, 0), rot=(0, 0, 0), along='x', gap=0.006, b
     if along not in AXES:
         raise ValueError(f"planks: along is 'x', 'y', or 'z'; got {along!r}")
     n = _count(n, 1, 'planks: n')
+    gap = number(gap, 'planks: gap')
+    bevel = number(bevel, 'planks: bevel')
+    seed_number(seed, 'planks: seed')
     length_axis = AXES[along]
     others = [i for i in range(3) if i != length_axis]
     thick_axis = min(others, key=lambda i: size[i])
     across_axis = next(i for i in others if i != thick_axis)
-    boards = plank_layout(size[across_axis], n, float(gap), seed)
+    boards = plank_layout(size[across_axis], n, gap, seed)
     rng = random.Random(seed * 31 + n)
     bm = bmesh.new()
     tones = []
@@ -645,17 +654,19 @@ def planks(name, size, n=4, at=(0, 0, 0), rot=(0, 0, 0), along='x', gap=0.006, b
         extent[across_axis] = end - start
         extent[thick_axis] = size[thick_axis] * (1 - 0.12 * rng.random())
         bmesh.ops.scale(board, vec=Vector(extent), verts=board.verts)
-        _bevel(board, board.edges, min(float(bevel), 0.3 * min(extent)), 2)
+        _bevel(board, board.edges, min(bevel, 0.3 * min(extent)), 2)
         center = [0.0, 0.0, 0.0]
         center[across_axis] = (start + end) / 2 - size[across_axis] / 2
         center[thick_axis] = (size[thick_axis] - extent[thick_axis]) / 2 * (1 if rng.random() > 0.5 else -1)
         bmesh.ops.translate(board, vec=center, verts=board.verts)
         _merge(bm, board)
         tones.extend([tone] * (len(bm.faces) - len(tones)))
-    world_axis = Matrix(common.rotation(rot)).to_3x3() @ Vector([1.0 if i == length_axis else 0.0 for i in range(3)])
+    along_axis = Vector([1.0 if i == length_axis else 0.0 for i in range(3)])
+    world_axis = Matrix(common.rotation(rot, 'planks')).to_3x3() @ along_axis
     grain = 'xyz'[max(range(3), key=lambda i: abs(world_axis[i]))]
     chosen = mat if mat is not None else material('wood')
-    return common.new_object(name, bm, with_axis(chosen, grain), at, rot, HARD, tones=np.array(tones, np.float32))
+    return common.new_object(name, bm, with_axis(chosen, grain), at, rot, HARD, tones=np.array(tones, np.float32),
+                             what='planks')
 
 
 def _surface(on, what):
@@ -729,7 +740,7 @@ def scatter(name, on, piece, count, seed=0, scale=(0.7, 1.3), where=None, lean=0
         toward, lean = lean, 45.0
     lean = number(lean, 'scatter: lean', 0.0, 90.0)
     toward = common.vector(toward, 3, 'scatter: toward')
-    rng = np.random.default_rng(int(seed))
+    rng = np.random.default_rng(seed_number(seed, 'scatter: seed'))
     spots, up, _ = _spots(on, count, rng, where, 'scatter')
     shape = common.world_points(piece)
     if not len(shape):
@@ -789,7 +800,7 @@ def tufts(name, on, count, length, comb=(0, 1, -0.6), clump=4, where=None, seed=
     if comb.length < 1e-9:
         raise ValueError('tufts: comb is a direction and must not be (0, 0, 0)')
     half = (length / 6 if width is None else _positive(width, 'tufts: width')) / 2
-    rng = np.random.default_rng(int(seed))
+    rng = np.random.default_rng(seed_number(seed, 'tufts: seed'))
     centers, normals, values = _spots(on, -(-count // clump), rng, where, 'tufts')
     verts, faces, tones = [], [], []
     ring = [(math.cos(2 * math.pi * k / TUFT_SIDES), math.sin(2 * math.pi * k / TUFT_SIDES)) for k in range(TUFT_SIDES)]
@@ -855,7 +866,10 @@ def rock(name, size, at=(0, 0, 0), rot=(0, 0, 0), seed=0, mat=None):
     size = common.vector(size, 3, 'rock: size')
     if min(size) <= 0:
         raise ValueError(f'rock: every side of size must be above 0; got {size}')
-    rng = random.Random(int(seed) * 7919 + 17)
+    turn = np.array(common.rotation(rot, 'rock'))[:3, :3]
+    where = np.array(common.vector(at, 3, 'rock: at'))
+    seed = seed_number(seed, 'rock: seed')
+    rng = random.Random(seed * 7919 + 17)
     bm = bmesh.new()
     count = 28
     golden = math.pi * (3 - math.sqrt(5))
@@ -879,8 +893,6 @@ def rock(name, size, at=(0, 0, 0), rot=(0, 0, 0), seed=0, mat=None):
     _bevel(bm, list(bm.edges), 0.035 * min(size), 1)
     ob = common.new_object(name, bm, mat, (0, 0, 0), (0, 0, 0), 38, what='rock')
     from .edits import dent
-    dent(ob, 0.045 * min(size), 0.45 * max(size), int(seed))
-    points = common.world_points(ob)
-    common.set_world_points(ob, points @ np.array(common.rotation(rot, 'rock'))[:3, :3].T +
-                            np.array(common.vector(at, 3, 'rock: at')))
+    dent(ob, 0.045 * min(size), 0.45 * max(size), seed)
+    common.set_world_points(ob, common.world_points(ob) @ turn.T + where)
     return ob

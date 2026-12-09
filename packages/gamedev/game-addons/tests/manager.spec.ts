@@ -9,7 +9,7 @@ import { dirname, join, posix, win32 } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { loadCatalog } from '../src/catalog.ts'
 import { GameAddonError } from '../src/errors.ts'
-import { addonView, BACKUPS_DIR, GameAddonManager, STORE_INDEX, STORE_MARKER, STORE_SETUP_DIR, type ImportReport } from '../src/manager.ts'
+import { addonView, BACKUPS_DIR, copyVersionNote, GameAddonManager, STORE_INDEX, STORE_MARKER, STORE_SETUP_DIR, type ImportReport } from '../src/manager.ts'
 import { NOTICES_FILE } from '../src/notices.ts'
 import { GameAddonPathError, isProjectPath, within } from '../src/paths.ts'
 import { ProjectFile } from '../src/project-file.ts'
@@ -294,6 +294,26 @@ describe('GameAddonManager.install for Godot', () => {
     expect(await readFile(join(project, NOTICES_FILE), 'utf8')).toContain('- Credit required in the game: Other Camera by Other')
     // Its archive has no license file, so the notice carries the MIT License with the entry's copyright line.
     expect(await readFile(join(project, NOTICES_FILE), 'utf8')).toContain('```text\nMIT License\n\nCopyright (c) 2026 Other\n\nPermission is hereby granted, free of charge,')
+  })
+})
+
+describe('copyVersionNote', () => {
+  it('notes a Godot add-on\'s copy of another version, recorded or found, and a found copy of unknown version, with the calls that list and update it', async () => {
+    const { manager } = await setup()
+    const camera = manager.catalog.get('test-camera')!
+    const kept = `keeps the old folder, with any changes made in it, in ${BACKUPS_DIR}/test-camera/.`
+    expect(copyVersionNote(camera, { state: 'installed', version: '1.1.0' })).toBe(
+      `This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares; action install, id test-camera, updates the copy and ${kept}`,
+    )
+    expect(copyVersionNote(camera, { state: 'found', version: '1.1.0' })).toBe(
+      `This project has a copy of Test Camera 1.1.0 without a WASD Engine record; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the copy declares; action install, id test-camera, replace true, puts 1.2.0 in its place and ${kept}`,
+    )
+    expect(copyVersionNote(camera, { state: 'found' })).toMatch(/^This project has a copy of Test Camera of unknown version without a WASD Engine record; this guide is for 1\.2\.0\. /u)
+    // The catalog's version, no copy, and no project leave nothing to note, nor does a Blender add-on, which keeps no copy in the project.
+    for (const presence of [{ state: 'installed', version: '1.2.0' }, { state: 'found', version: '1.2.0' }, { state: 'absent' }, undefined] as const) {
+      expect(copyVersionNote(camera, presence)).toBe('')
+    }
+    expect(copyVersionNote(manager.catalog.get('test-trees')!, { state: 'installed', version: '1.0.0' })).toBe('')
   })
 })
 

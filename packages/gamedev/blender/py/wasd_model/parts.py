@@ -1,5 +1,7 @@
 """Parts, empties, and options of a model script."""
 
+import math
+
 import bpy
 from mathutils import Matrix, Vector
 
@@ -115,14 +117,15 @@ def options(density=UNCHANGED, atlas=UNCHANGED, max_atlas=UNCHANGED, tris=UNCHAN
         if value is UNCHANGED:
             continue
         if key == 'density':
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
                 raise ValueError(f'options: density is pixels per meter above 0; got {value!r}')
         elif key == 'atlas' and value is not None:
             _size(value, ATLAS_SIZES, 'atlas')
         elif key == 'max_atlas':
             _size(value, ATLAS_SIZES, 'max_atlas')
         elif key == 'tris' and value is not None:
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or int(value) != value or value < 12:
+            if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or
+                    int(value) != value or value < 12):
                 raise ValueError(f'options: tris is a whole number of at least 12, or None; got {value!r}')
             value = int(value)
         elif key == 'tile' and value is not None:

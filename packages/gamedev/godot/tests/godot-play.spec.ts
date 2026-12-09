@@ -246,7 +246,7 @@ posix('godot_play', () => {
             fail: { logs: [failed, running], error: 'the code stopped at an error:\nline 1: Invalid access', script: 'res://wasd_eval_4.gd' },
             late: {
               logs: [{ level: 'script_error', message: 'Out of bounds', file: 'res://wasd_eval_5.gd', line: 2, time_ms: 1 }],
-              error: 'the code did not finish within its time limit; it keeps running in the game',
+              error: 'the code did not finish within its time limit, so the game stopped it',
             },
           },
         },
@@ -275,7 +275,7 @@ posix('godot_play', () => {
     // A failure that lists no errors leaves the code's errors to the closing report.
     expect(text(await callTool(c, 'godot_play', { steps: [{ code: 'late' }] }))).toBe([
       'The game kept running: no project file changed since it started.',
-      '1. code did not finish within its time limit; it keeps running in the game',
+      '1. code did not finish within its time limit, so the game stopped it',
       '',
       'New errors and warnings since your last Godot call:',
       'step 1 [script_error] res://wasd_eval_5.gd:2: Out of bounds',
@@ -324,8 +324,15 @@ posix('godot_play', () => {
     expect((await stepRequests(c)).at(-1)).toMatchObject({ type: 'input', events: [{ wait: 0.05 }] })
     await callTool(c, 'godot_control', { action: 'resume' })
     const limited = await callTool(c, 'godot_play', { steps: [{ code: 'slow' }, { code: 'return 1' }], timeout_seconds: 5 })
-    expect(text(limited).split('\n').slice(1, 3)).toEqual(['1. code: The time limit of 5 s for the steps passed.', 'The steps stopped at step 1; step 2 did not run.'])
+    expect(text(limited).split('\n').slice(1, 3)).toEqual([
+      '1. code: The time limit of 5 s for the steps passed, so the game stopped the code.',
+      'The steps stopped at step 1; step 2 did not run.',
+    ])
     expect(value(limited)).toMatchObject({ timeoutSeconds: 5, stop: { step: 1, why: 'failed' } })
+    // The step's code may be stopped: the game stops it once the Host cancels it at the time limit.
+    const slow = (await stepRequests(c)).find(request => request.type === 'eval' && request.code === 'slow')
+    expect(slow).toMatchObject({ stoppable: true })
+    await until(async () => (await fakeRequests(c.project)).some(request => request.type === 'cancel' && request.request === slow?.id))
   }, 30_000)
 
   it('says which part of a step failed, and how its input and its wait ended', async () => {

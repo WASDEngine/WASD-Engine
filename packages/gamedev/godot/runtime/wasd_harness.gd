@@ -80,7 +80,12 @@ extends SceneTree
 ## times out or is cancelled pauses the game, and one that `resume` or a newer step ends leaves it running. An
 ## input sequence that ends early answers `events` as the number of its events that ran; one that ends early or
 ## fails releases the keys, buttons, and actions it pressed and did not release. `cancel` answers `cancelled`:
-## whether a `wait`, `step`, `input`, `performance`, or `audio` request with that id was pending.
+## whether a `wait`, `step`, `input`, `eval`, `performance`, or `audio` request with that id was pending.
+##
+## `eval` code that awaits answers once it returns, or with an error once its `timeoutMs` of real time has passed or a
+## `cancel` request names it. The code then keeps running, unless its request carried `stoppable: true`: the harness
+## then frees the node that runs the code, which ends the code where it awaits, while the signal connections that it
+## made and the functions of the game that it called keep running, as they do after code that returned.
 ##
 ## A `performance` request samples the game for `seconds` of real time, one sample at a time, and answers with a
 ## series per measured frame: its milliseconds from start to start (`frame`), in physics steps, in this harness's
@@ -597,6 +602,8 @@ var _recording := {}
 var _ended_recording := {}
 # `eval` code that awaits: {request id: real time in seconds at which its answer stops waiting, 0 for never}.
 var _evals := {}
+# `eval` code that stops at its deadline or cancellation: {request id: [the node that runs it, its script path]}.
+var _stoppable_evals := {}
 var _last_mouse_mode := -1
 var _last_scene := ""
 # The running performance sample, or empty: {id, started, end, deadline (real seconds), frames, droppedFrames,
@@ -1032,6 +1039,8 @@ func _cancel(request, now: float) -> bool:
 		return true
 	if _evals.has(request):
 		_evals.erase(request)
+		if _stoppable_evals.has(request):
+			_stop_eval(request)
 		_reply_error(request, "cancelled")
 		return true
 	for i in _waits.size():
@@ -1700,7 +1709,7 @@ func _eval(id, message: Dictionary, now: float) -> void:
 		var deadline := _deadline(id, message, now)
 		if deadline >= 0.0:
 			# A coroutine called through a Callable: the code may await, and its answer follows when it returns.
-			_run_code.call(id, str(message["code"]), base, deadline)
+			_run_code.call(id, str(message["code"]), base, deadline, bool(message.get("stoppable", false)))
 		return
 	var names := PackedStringArray(["tree", "root", "scene"])
 	var values: Array = [self, root, current_scene]
@@ -1737,9 +1746,10 @@ func _add_global_names(names: PackedStringArray, values: Array) -> void:
 
 ## Runs `code` as the body of a GDScript function, which may use lambdas, the engine singletons, the autoloads, and
 ## `await`, and answers with the value it returns, or with its compile or script errors. Its answer waits for an
-## `await` until `deadline` (real seconds, 0 for none), when it answers that the code did not finish. The header says
-## how it answers an expression whose value comes from a native method without a return value.
-func _run_code(id, code: String, base: Object, deadline: float) -> void:
+## `await` until `deadline` (real seconds, 0 for none), when it answers that the code did not finish; `stoppable` code
+## then stops, as it does on `cancel`. The header says how it answers an expression whose value comes from a native
+## method without a return value.
+func _run_code(id, code: String, base: Object, deadline: float, stoppable: bool) -> void:
 	_eval_serial += 1
 	var path := EVAL_PATH % _eval_serial
 	var compiled := _compile_code(code, path)
@@ -1757,8 +1767,12 @@ func _run_code(id, code: String, base: Object, deadline: float) -> void:
 	# An internal child is not one of the root's children, so the game's own lookups do not meet it.
 	root.add_child(runner, false, Node.INTERNAL_MODE_BACK)
 	_evals[id] = deadline
+	if stoppable:
+		_stoppable_evals[id] = [runner, path]
 	_logger.watch(path, false)
+	# Code that `_stop_eval` stops never returns here.
 	var value = await runner.call("run")
+	_stoppable_evals.erase(id)
 	var errors := _logger.unwatch(path)
 	runner.queue_free()
 	if compiled[1] == CODE_HEAD_LINES + 1 and errors.size() == 1 and str(errors[0].get("message", "")) == VOID_VALUE_ERROR:
@@ -1809,13 +1823,29 @@ func _code_errors(entries: Array, offset: int) -> String:
 	return "\n".join(lines) if not lines.is_empty() else "Godot reported no details."
 
 
-## Answers the `eval` code still awaiting past its deadline; the code keeps running, and its value is dropped.
+## Answers the `eval` code still awaiting past its deadline, whose value is dropped: `stoppable` code stops, and other
+## code keeps running.
 func _advance_evals(now: float) -> void:
 	for id in _evals.keys():
 		var deadline: float = _evals[id]
 		if deadline > 0.0 and now >= deadline:
 			_evals.erase(id)
-			_reply_error(id, "the code did not finish within its time limit; it keeps running in the game")
+			if _stoppable_evals.has(id):
+				_stop_eval(id)
+				_reply_error(id, "the code did not finish within its time limit, so the game stopped it")
+			else:
+				_reply_error(id, "the code did not finish within its time limit; it keeps running in the game")
+
+
+## Stops the `stoppable` code of request `id`: frees the node that runs it at once, which ends the code where it
+## awaits, so it does not run again even in this frame, and stops collecting the code's log entries.
+func _stop_eval(id) -> void:
+	var stopping: Array = _stoppable_evals[id]
+	_stoppable_evals.erase(id)
+	_logger.unwatch(stopping[1])
+	var runner: Node = stopping[0]
+	if is_instance_valid(runner):
+		runner.free()
 
 
 ## Answers `locate`: the visible Control in the game window that `target` names, by its text or by a node path that

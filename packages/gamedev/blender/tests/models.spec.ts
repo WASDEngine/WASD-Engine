@@ -162,6 +162,8 @@ describe('arguments', () => {
     expect(schema.safeParse({ models: [one], timeout_seconds: 871 }).success).toBe(false)
     expect(schema.safeParse({ models: [one], timeout_seconds: 30.5 }).success).toBe(false)
     expect(schema.safeParse({ models: [one], pictures: false }).success).toBe(true)
+    expect(schema.safeParse({ models: [{ ...one, replace: true }] }).success).toBe(true)
+    expect(schema.safeParse({ models: [{ ...one, replace: 'yes' }] }).success).toBe(false)
   })
 
   it('takes absolute paths that end in the right extension, in any letter case', () => {
@@ -183,16 +185,19 @@ describe('arguments', () => {
     expect(planModels({
       models: [
         { script: '/game/assets/blend/props/rat.py', glb: '/game/assets/models/enemies/rat.glb', args: ['--big'] },
-        { script: '/game/assets/blend/props/crate.py', glb: '/game/assets/models/props/Crate.v2.glb', blend: '/game/assets/blend/kit/crate.blend' },
+        {
+          script: '/game/assets/blend/props/crate.py', glb: '/game/assets/models/props/Crate.v2.glb', blend: '/game/assets/blend/kit/crate.blend',
+          replace: true,
+        },
       ],
     })).toEqual([
       {
         name: 'rat', script: '/game/assets/blend/props/rat.py', glb: '/game/assets/models/enemies/rat.glb', blend: '/game/assets/blend/props/rat.blend',
-        report: '/game/assets/blend/props/rat.json', args: ['--big'],
+        report: '/game/assets/blend/props/rat.json', args: ['--big'], replace: false,
       },
       {
         name: 'Crate.v2', script: '/game/assets/blend/props/crate.py', glb: '/game/assets/models/props/Crate.v2.glb',
-        blend: '/game/assets/blend/kit/crate.blend', report: '/game/assets/blend/kit/crate.json', args: [],
+        blend: '/game/assets/blend/kit/crate.blend', report: '/game/assets/blend/kit/crate.json', args: [], replace: true,
       },
     ])
   })
@@ -228,7 +233,7 @@ describe('runs', () => {
     const rat = await model('rat')
     const crate = await model('crate')
     const blend = join(root, 'game', 'assets', 'blend', 'kit', 'crate.blend')
-    const result = await run({ models: [{ ...rat, args: ['--big', ''] }, { ...crate, blend }] })
+    const result = await run({ models: [{ ...rat, args: ['--big', ''] }, { ...crate, blend, replace: true }] })
     expect(calls).toHaveLength(1)
     const { call, specs } = calls[0]!
     // The call's time counts from the start of the tool's call.
@@ -243,9 +248,12 @@ describe('runs', () => {
     expect(specs).toEqual([
       {
         mode: 'model', name: 'rat', script: rat.script, args: ['--big', ''], glb: rat.glb, blend: join(source, 'rat.blend'),
-        report: join(source, 'rat.json'), picture: { edge: 384 },
+        report: join(source, 'rat.json'), replace: false, picture: { edge: 384 },
       },
-      { mode: 'model', name: 'crate', script: crate.script, args: [], glb: crate.glb, blend, report: blend.replace(/\.blend$/u, '.json'), picture: { edge: 384 } },
+      {
+        mode: 'model', name: 'crate', script: crate.script, args: [], glb: crate.glb, blend, report: blend.replace(/\.blend$/u, '.json'), replace: true,
+        picture: { edge: 384 },
+      },
     ])
     // The spec files live only while their runs read them.
     expect(await readdir(join(dataRoot, MODELS_FOLDER))).toEqual([])
@@ -333,6 +341,51 @@ describe('runs', () => {
     const { run } = harness(raised('could not read the script', { file: '/g/assets/blend/props/rat.py', line: null, code: null }))
     const result = await run({ models: [await model('rat')] })
     expect(result.text).toContain('\nrat  FAILED at rat.py: ValueError: could not read the script\n')
+  })
+
+  it('fails only the model whose run left a report or error that is not the driver\'s JSON, and builds the others', async () => {
+    const ending: RunEnding = async (spec, files) => {
+      switch (spec.mode === 'model' ? spec.name : 'sheet') {
+        case 'nan':
+          // JSON.parse refuses the NaN that Python's json module writes by default.
+          await writeFile(join(files, 'report.json'), JSON.stringify(report('nan')).replace('[1,1,1]', '[NaN,1,1]'))
+          await writeFile(join(files, 'picture.jpg'), jpeg('nan'))
+          return { exitCode: 0 }
+        case 'short':
+          await writeFile(join(files, 'report.json'), JSON.stringify({ ...report('short'), size: [1, 1] }))
+          await writeFile(join(files, 'picture.jpg'), jpeg('short'))
+          return { exitCode: 0 }
+        case 'garbled':
+          await writeFile(join(files, 'error.json'), '{"type": "ValueError", "mess')
+          return { status: 'failed', exitCode: 1 }
+        case 'odd':
+          await writeFile(join(files, 'error.json'), JSON.stringify({ type: 'ValueError' }))
+          return { status: 'failed', exitCode: 1 }
+        default:
+          return await done(spec, files)
+      }
+    }
+    const { calls, run } = harness(ending)
+    const names = ['rat', 'nan', 'short', 'garbled', 'odd']
+    const result = await run({ models: await Promise.all(names.map(async name => await model(name))), sheet: join(root, 'sheet.png') })
+    expect(result.isError).toBeUndefined()
+    expect(shown(result.images)).toEqual(['rat', 'sheet'])
+    expect(calls[1]?.specs[0]).toMatchObject({ mode: 'sheet', models: [{ name: 'rat' }] })
+    const lines = result.text.split('\n')
+    expect(lines[0]).toMatch(/^Built 1 of 5 models in /u)
+    const first = lines.findIndex(line => line.startsWith('nan  '))
+    const failures = lines.slice(first, lines.indexOf('', first))
+    expect(failures).toHaveLength(8)
+    expect(failures[0]).toMatch(/^nan {2}FAILED: the build's report\.json could not be read: .*JSON/u)
+    expect(failures.slice(1)).toEqual([
+      '  Its .glb and .blend were written; its measurements are in the .json beside the .blend.',
+      'short  FAILED: the build\'s report.json could not be read: size: Too small: expected array to have >=3 items',
+      '  Its .glb and .blend were written; its measurements are in the .json beside the .blend.',
+      expect.stringMatching(/^garbled {2}FAILED: the build's error\.json could not be read: /u),
+      '  No file was written for this model.',
+      'odd  FAILED: the build\'s error.json could not be read: message: Invalid input: expected string, received undefined',
+      '  No file was written for this model.',
+    ])
   })
 
   it('is an error result when no model was built, and makes no sheet then', async () => {
@@ -446,6 +499,20 @@ describe('runs', () => {
       [
         async () => ({ status: 'not-started', reason: 'This computer has 0.5 GiB of memory available.', durationMs: 0, limitMs: 0 }),
         'The sheet was not made: This computer has 0.5 GiB of memory available.',
+      ],
+      [
+        async (_spec, files) => {
+          await writeFile(join(files, 'report.json'), '{"png": ')
+          return { exitCode: 0 }
+        },
+        'The sheet was not made: its run\'s report.json could not be read: Unexpected end of JSON input.',
+      ],
+      [
+        async (spec, files) => {
+          await writeFile(join(files, 'report.json'), JSON.stringify({ png: spec.mode === 'sheet' ? spec.png : '', width: 1500 }))
+          return { exitCode: 0 }
+        },
+        'The sheet was not made: its run\'s report.json could not be read: height: Invalid input: expected number, received undefined.',
       ],
     ]
     for (const [ending, sentence] of cases) {

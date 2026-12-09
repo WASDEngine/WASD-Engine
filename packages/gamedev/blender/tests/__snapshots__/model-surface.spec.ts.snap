@@ -70,6 +70,10 @@ exports[`pins the tool declarations > tool declarations 1`] = `
                 "minLength": 1,
                 "type": "string",
               },
+              "replace": {
+                "description": "Replace the model's .glb and .blend even when this tool did not write them or they changed since, such as a .blend rigged in a session (default false).",
+                "type": "boolean",
+              },
               "script": {
                 "description": "The model's Python script.",
                 "maxLength": 4096,

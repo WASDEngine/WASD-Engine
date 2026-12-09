@@ -19,7 +19,7 @@ import { z } from 'zod'
 import { AudioReply } from './audio.ts'
 import { importFailure, type GodotImportOutcome, type ProjectImports } from './imports.ts'
 import { fixedFps } from './launch.ts'
-import { isErrorEntry, LogRing, type LogSequence } from './logs.ts'
+import { LogRing, type LogSequence } from './logs.ts'
 import { describeEditorStall, describeExit, formatSeconds, lastLines, parseEngineOutput, type EngineOutputLine } from './output.ts'
 import { PerformanceReply } from './performance.ts'
 import type { GodotProject } from './project.ts'
@@ -524,8 +524,6 @@ export class GodotRun {
   private readonly handshake = Promise.withResolvers<void>()
   private readonly ended = Promise.withResolvers<void>()
   private nextRequestId = 0
-  private errorCount = 0
-  private warningCount = 0
   private window: { readonly width: number; readonly height: number } | undefined
   private progress: { readonly fps: number; readonly frame: number; readonly mouseMode: number } | undefined
   private currentScene: string | undefined
@@ -682,8 +680,8 @@ export class GodotRun {
       ...this.exitCode === undefined ? {} : { exitCode: this.exitCode },
       ...this.exitSignal === undefined ? {} : { signal: this.exitSignal },
       ...this.message === undefined ? {} : { message: this.message },
-      errorCount: this.errorCount,
-      warningCount: this.warningCount,
+      errorCount: this.logs.issues.errors,
+      warningCount: this.logs.issues.warnings,
       startedAt: this.startedAt,
     }
   }
@@ -978,11 +976,16 @@ export class GodotRun {
    * @param code - function body; a single expression returns its value.
    * @param node - node path of the object the code names `node`; the current scene when undefined.
    * @param timeoutMs - real time the answer waits for code that awaits.
-   * @param signal - cancellation; the game stops waiting for the code, which keeps running.
+   * @param signal - cancellation; the game stops waiting for the code.
+   * @param options - `stoppable` has the game stop the code where it awaits once `timeoutMs` passed or `signal` aborted;
+   *   other code keeps running in the game then. Signal connections that the code made and functions of the game that it
+   *   called keep running either way.
    * @returns the value as JSON and its Godot type name.
    */
-  async runCode(code: string, node: string | undefined, timeoutMs: number, signal: AbortSignal): Promise<EvalReply> {
-    const params = { code, timeoutMs, ...node === undefined ? {} : { node } }
+  async runCode(
+    code: string, node: string | undefined, timeoutMs: number, signal: AbortSignal, options: { readonly stoppable?: boolean } = {},
+  ): Promise<EvalReply> {
+    const params = { code, timeoutMs, ...node === undefined ? {} : { node }, ...options.stoppable === true ? { stoppable: true } : {} }
     return EvalReply.parse((await this.send('eval', params, { signal, bounded: false })).result)
   }
 
@@ -1322,8 +1325,6 @@ export class GodotRun {
     const message = line.message.length > MAX_LOG_MESSAGE_CHARS ? `${line.message.slice(0, MAX_LOG_MESSAGE_CHARS)}…` : line.message
     const entry: GodotLogEntry = { ...line, message, seq: this.deps.sequence.next(), runId: this.id, source, time: Date.now() }
     this.logs.push(entry)
-    if (isErrorEntry(entry)) this.errorCount += 1
-    else if (entry.level === 'warning') this.warningCount += 1
   }
 
   private logHost(level: 'error' | 'warning', message: string): void {

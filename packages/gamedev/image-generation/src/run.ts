@@ -15,7 +15,7 @@ import {
   markSheetsFolder, runSet, writeWhole, type DrawnSheet, type NotStartedReason, type RawPicture, type SetFailure, type SetLimiter,
   type SetOutcome, type SheetGrid,
 } from '@deepseek-ai/dsh-game-mcp/kit'
-import { classifyFailure, ImageRequestError, type ImageApi } from './api.ts'
+import { classifyFailure, ImageRequestError, MAYBE_CHARGED, type ImageApi } from './api.ts'
 import { cutOut, defaultMargin, hexColor, isAskedKey, KEY_IN_ART_NOTE_SHARE, type Cutout } from './cutout.ts'
 import type { ImageDataFolder } from './data.ts'
 import { codeOf, IMAGE_ERROR, imageError, ImageGenerationError, type ImageErrorCode } from './errors.ts'
@@ -242,9 +242,10 @@ async function finishImage(item: ItemSpec, image: GeneratedImage): Promise<Finis
 
 /**
  * Generate one image within the generation's time limit.
- * @throws ImageRequestError of kind `timeout` when the limit passed before the API answered; {@link SaveFailure} when
- * the API answered with the image, which it charged, but the image did not arrive whole, also when the limit cut its
- * download off; the call's cancellation once the call is cancelled; the API's errors otherwise.
+ * @throws ImageRequestError of kind `timeout` when the limit passed before the API answered, which the API may still
+ * have made and charged; {@link SaveFailure} when the API answered with the image, which it charged, but the image did
+ * not arrive whole, also when the limit cut its download off; the call's cancellation once the call is cancelled; the
+ * API's errors otherwise.
  */
 async function generate(host: RunHost, item: ItemSpec, images: readonly SentImage[], signal: AbortSignal): Promise<GeneratedImage> {
   const limit = deadline(signal, host.generationTimeoutMs, 'IMAGE_GENERATION_TIMEOUT')
@@ -256,7 +257,7 @@ async function generate(host: RunHost, item: ItemSpec, images: readonly SentImag
     if (error instanceof ImageRequestError && error.kind === 'lost') throw new SaveFailure('its download broke off', { cause: error })
     if (timeoutOf(limit.signal) === undefined) throw error
     const seconds = String(Math.round(host.generationTimeoutMs / 1000))
-    throw new ImageRequestError(`Nano Banana did not answer within ${seconds} s. Try again.`, undefined, { kind: 'timeout' })
+    throw new ImageRequestError(`Nano Banana did not answer within ${seconds} s. ${MAYBE_CHARGED}`, undefined, { kind: 'timeout' })
   } finally {
     limit[Symbol.dispose]()
   }
@@ -514,6 +515,9 @@ class CallRun {
       }
       case 'failed':
         if (error instanceof SaveFailure) return { ...base, status: 'unsaved', reason: error.detail }
+        if (error instanceof ImageRequestError && (error.kind === 'unanswered' || error.kind === 'timeout')) {
+          return { ...base, status: 'unanswered', reason: outcome.reason }
+        }
         // A refusal of the request names what to change in it, which the set lists after the image's file.
         if (error instanceof ImageRequestError && error.apiMessage !== undefined && [400, 413, 422].includes(error.status ?? 0)) {
           return { ...base, status: 'failed', reason: error.apiMessage }
@@ -604,6 +608,7 @@ class CallRun {
       const error = this.#errors.get(head)
       switch (first.status) {
         case 'failed':
+        case 'unanswered':
           return new ImageGenerationError(`No image was made: ${first.reason ?? SINGLE_NOT_STARTED.stopped}`, codeOf(error, IMAGE_ERROR.notMade), { cause: error })
         case 'unsaved':
           return new ImageGenerationError(`The images were made but could not be saved: ${sentence(first.reason ?? '')}`, IMAGE_ERROR.notSaved, { cause: error })

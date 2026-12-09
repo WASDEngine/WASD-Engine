@@ -1504,7 +1504,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-elevenlabs`
 
 - `inject`: `tools` · `workingDirectory`
-- `source`: [`packages/gamedev/elevenlabs/src/index.ts:42`](../packages/gamedev/elevenlabs/src/index.ts)
+- `source`: [`packages/gamedev/elevenlabs/src/index.ts:49`](../packages/gamedev/elevenlabs/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration of the ElevenLabs tools. */
@@ -3391,7 +3391,7 @@ export type SessionCommandsLocale = 'zh' | 'en'
 ## `@deepseek-ai/dsh-image-generation`
 
 - `inject`: `tools` · `workingDirectory`
-- `source`: [`packages/gamedev/image-generation/src/index.ts:38`](../packages/gamedev/image-generation/src/index.ts)
+- `source`: [`packages/gamedev/image-generation/src/index.ts:44`](../packages/gamedev/image-generation/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration of the image tool. */

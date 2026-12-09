@@ -6,11 +6,14 @@
  * runs the model's script, and finishes the model with `wasd_model.finish`: it bakes the materials into one atlas,
  * exports the .glb, saves the .blend with the measurements as JSON beside it, and puts `report.json` and the JPEG
  * picture `picture.jpg` into the run's `files` folder, all of these files or none; a run whose script or finishing
- * fails leaves only `error.json` there. With `sheet`, one more run renders one picture of the batch from the exported
- * .glb files within what is left of the call's time; a sheet in a game project's `.wasdengine/sheets` folder first gives
- * the folder the kit's `.gdignore` and `.gitignore`, which keep its pictures out of the game and out of git. Every run
- * ends within the call's time, `toolCallTimeoutMs` less 30 s, counted from the start of the call. The result lists each
- * model's measurements and shows the pictures; Blender's own output stays in the runs' `output.log` files.
+ * fails leaves only `error.json` there. Unless the model sets `replace`, the driver keeps a .glb or .blend that the
+ * measurements beside the .blend do not show a build wrote, such as one rigged in a session since, and fails that
+ * model; it never replaces a .json there that holds anything else. With `sheet`, one more run renders one picture of
+ * the batch from the exported .glb files within what is left of the call's time; a sheet in a game project's
+ * `.wasdengine/sheets` folder first gives the folder the kit's `.gdignore` and `.gitignore`, which keep its pictures out
+ * of the game and out of git. Every run ends within the call's time, `toolCallTimeoutMs` less 30 s, counted from the
+ * start of the call. The result lists each model's measurements and shows the pictures; a run's report or error that
+ * cannot be read fails only its own model. Blender's own output stays in the runs' `output.log` files.
  * @module
  */
 import { randomUUID } from 'node:crypto'
@@ -83,6 +86,8 @@ function buildModelsInput(maxTimeoutSeconds: number, defaultTimeoutSeconds: numb
       blend: absoluteFile('The .blend file to save; default: the script\'s path ending in .blend. The measurements go beside it as .json.', '.blend')
         .optional(),
       args: z.array(z.string().max(ARG_MAX)).max(MAX_MODEL_ARGS).optional().describe('Arguments the script reads from sys.argv after "--".'),
+      replace: z.boolean().optional().describe('Replace the model\'s .glb and .blend even when this tool did not write them or they changed since, '
+        + 'such as a .blend rigged in a session (default false).'),
     })).min(1).max(MAX_MODELS).describe('The models, one script each.'),
     sheet: absoluteFile('A .png file for one picture of all the models, each in its own cell; a file there is replaced.', '.png').optional(),
     sheet_with: z.array(absoluteFile('A .glb file.', '.glb')).max(MAX_SHEET_WITH).optional()
@@ -106,6 +111,8 @@ export interface PlannedModel {
   /** The measurements' JSON file: the .blend file's path ending in .json, which differs whenever the .blend path does. */
   readonly report: string
   readonly args: readonly string[]
+  /** Whether the run may replace a .glb or .blend that the measurements do not show a build wrote. */
+  readonly replace: boolean
 }
 
 /** A path without its extension, as the paths of a model's files derive from each other. */
@@ -126,6 +133,7 @@ export function planModels(args: Pick<BuildModelsArgs, 'models'>): PlannedModel[
     const blend = model.blend ?? `${stem(model.script)}.blend`
     return {
       name: basename(stem(model.glb)), script: model.script, glb: model.glb, blend, report: `${stem(blend)}.json`, args: model.args ?? [],
+      replace: model.replace ?? false,
     }
   })
   for (const field of ['glb', 'blend'] as const) {
@@ -195,6 +203,7 @@ export interface ModelSpec {
   readonly glb: string
   readonly blend: string
   readonly report: string
+  readonly replace: boolean
   readonly picture: { readonly edge: number }
 }
 
@@ -218,7 +227,7 @@ export interface SheetSpec {
 export function modelSpec(model: PlannedModel, pictureEdge: number): ModelSpec {
   return {
     mode: 'model', name: model.name, script: model.script, args: model.args, glb: model.glb, blend: model.blend,
-    report: model.report, picture: { edge: pictureEdge },
+    report: model.report, replace: model.replace, picture: { edge: pictureEdge },
   }
 }
 
@@ -280,7 +289,18 @@ export type ModelOutcome = { readonly name: string } & (
   /** The run ended without `report.json` or `error.json`: Blender crashed or was stopped; `end` says how, after "Blender". */
   | { readonly status: 'stopped'; readonly end: string; readonly lastLine?: string | undefined }
   | { readonly status: 'not-started'; readonly reason: string }
+  | Unreadable
 )
+
+/**
+ * The run left a `report.json` or `error.json` without the JSON fields that the driver writes, and `reason` says why:
+ * the model's files are in place after a `report.json`, and unchanged after an `error.json`.
+ */
+export interface Unreadable {
+  readonly status: 'unreadable'
+  readonly file: 'report.json' | 'error.json'
+  readonly reason: string
+}
 
 /** How the sheet came out: made at its path, or not made, with why. */
 export type SheetOutcome = { readonly made: true; readonly path: string } | { readonly made: false; readonly reason: string }
@@ -394,6 +414,13 @@ function modelLines(outcome: ModelOutcome, callSeconds: number): string[] {
       return [`${outcome.name}  FAILED: Blender ${outcome.end} before the model was finished${last(outcome.lastLine)}`]
     case 'not-started':
       return [`${outcome.name}  NOT BUILT: ${outcome.reason}`]
+    case 'unreadable':
+      return [
+        `${outcome.name}  FAILED: the build's ${outcome.file} could not be read: ${outcome.reason}`,
+        outcome.file === 'report.json'
+          ? '  Its .glb and .blend were written; its measurements are in the .json beside the .blend.'
+          : '  No file was written for this model.',
+      ]
   }
 }
 
@@ -440,30 +467,53 @@ function exitClause(run: ScriptRunReport): string {
   return `was stopped by ${run.signal ?? 'a signal'}`
 }
 
+/** A JSON file of a run: absent, its value, or why it is not JSON. */
+type RunJson =
+  | { readonly status: 'absent' }
+  | { readonly status: 'parsed'; readonly value: unknown }
+  | { readonly status: 'invalid'; readonly reason: string }
+
 /**
  * Read a JSON file that a run wrote into its `files` folder.
  * @param files - the run's `files` folder.
  * @param name - the file's name.
- * @returns the parsed value, or undefined when the run did not write the file.
+ * @returns the parsed value, absent when the run did not write the file, or why its text is not JSON.
  */
-async function readRunJson(files: string, name: string): Promise<unknown> {
+async function readRunJson(files: string, name: string): Promise<RunJson> {
   let text: string
   try {
     text = await readFile(join(files, name), 'utf8')
   } catch {
     // A run writes one of report.json and error.json; the other is absent.
-    return undefined
+    return { status: 'absent' }
   }
-  return JSON.parse(text)
+  try {
+    return { status: 'parsed', value: JSON.parse(text) }
+  } catch (error) {
+    // A file that is not JSON fails only the model or the sheet of its run.
+    return { status: 'invalid', reason: error instanceof Error ? error.message : String(error) }
+  }
 }
 
-/** How a driver run ended: with its report, its error, at a time limit, without either file, or not at all. */
+/**
+ * Why a run's JSON file does not have the fields of the driver's, as one line: the first problem and where it is.
+ * @param error - the failed parse.
+ * @returns the reason.
+ */
+function firstIssue(error: z.ZodError): string {
+  const issue = error.issues[0]
+  if (issue === undefined) return 'its fields are not the driver\'s'
+  return issue.path.length === 0 ? issue.message : `${issue.path.map(String).join('.')}: ${issue.message}`
+}
+
+/** How a driver run ended: with its report, its error, at a time limit, without either file, not at all, or unread. */
 type RunEnd =
   | { readonly status: 'done'; readonly report: unknown }
   | { readonly status: 'failed'; readonly error: ModelError }
   | RunTimeout
   | { readonly status: 'stopped'; readonly end: string; readonly lastLine?: string | undefined }
   | { readonly status: 'not-started'; readonly reason: string }
+  | Unreadable
 
 /**
  * How a driver run ended, from its report and the files it left. The driver's files appear only together: a model's
@@ -477,9 +527,15 @@ async function runEnd(run: ScriptRunReport, timeoutMs: number): Promise<RunEnd> 
   if (run.status === 'not-started') return { status: 'not-started', reason: run.reason ?? 'no reason was given' }
   const files = join(run.folder, 'files')
   const error = await readRunJson(files, 'error.json')
-  if (error !== undefined) return { status: 'failed', error: ModelError.parse(error) }
+  if (error.status === 'invalid') return { status: 'unreadable', file: 'error.json', reason: error.reason }
+  if (error.status === 'parsed') {
+    const parsed = ModelError.safeParse(error.value)
+    if (!parsed.success) return { status: 'unreadable', file: 'error.json', reason: firstIssue(parsed.error) }
+    return { status: 'failed', error: parsed.data }
+  }
   const report = await readRunJson(files, 'report.json')
-  if (report !== undefined) return { status: 'done', report }
+  if (report.status === 'invalid') return { status: 'unreadable', file: 'report.json', reason: report.reason }
+  if (report.status === 'parsed') return { status: 'done', report: report.value }
   if (run.status === 'timed-out') {
     return { status: 'timed-out', seconds: Math.round(run.limitMs / 1000), limit: run.limitMs < timeoutMs ? 'call' : 'model', lastLine: run.lastLine }
   }
@@ -495,7 +551,10 @@ async function runEnd(run: ScriptRunReport, timeoutMs: number): Promise<RunEnd> 
  */
 async function modelOutcome(name: string, run: ScriptRunReport, timeoutMs: number): Promise<ModelOutcome> {
   const end = await runEnd(run, timeoutMs)
-  return end.status === 'done' ? { name, status: 'built', report: ModelReport.parse(end.report) } : { name, ...end }
+  if (end.status !== 'done') return { name, ...end }
+  const parsed = ModelReport.safeParse(end.report)
+  if (!parsed.success) return { name, status: 'unreadable', file: 'report.json', reason: firstIssue(parsed.error) }
+  return { name, status: 'built', report: parsed.data }
 }
 
 /**
@@ -640,9 +699,11 @@ async function makeSheet(
   const sheetRun = report.runs[0] as ScriptRunReport
   const end = await runEnd(sheetRun, run.callMs)
   switch (end.status) {
-    case 'done':
-      SheetReport.parse(end.report)
+    case 'done': {
+      const parsed = SheetReport.safeParse(end.report)
+      if (!parsed.success) return notMade(`its run's report.json could not be read: ${sentence(firstIssue(parsed.error))}`)
       return { outcome: { made: true, path }, image: { data: await readFile(join(sheetRun.folder, 'files', 'sheet.jpg')), mimeType: 'image/jpeg' } }
+    }
     case 'failed':
       return notMade(sentence(`${end.error.type}: ${end.error.message}`))
     case 'timed-out':
@@ -651,6 +712,8 @@ async function makeSheet(
       return notMade(`Blender ${end.end}.`)
     case 'not-started':
       return notMade(sentence(end.reason))
+    case 'unreadable':
+      return notMade(`its run's ${end.file} could not be read: ${sentence(end.reason)}`)
   }
 }
 

@@ -35,7 +35,8 @@ extends Node3D
 ## places at once, with its hints, its feed, and its prompt; what a game's autoload placed and the key hints that it
 ## set as the game started (boot.gd, which override.cfg makes one) stay, also through a build of the look while a
 ## scene stands, as do what another scene placed and a part with the meta "wasd_kept"; and the next scene's hints,
-## feed, and prompt show.
+## feed, and prompt show. A part placed in the frame in which the game changes its scene goes with the scene that
+## comes in, and while there is no current scene, a part waits for one and `clear_hud()` takes it away.
 ## Menus: a menu over a dimmed game takes the focus, shows a captured mouse pointer, and gives the focus and the
 ## pointer back unless the game, another menu, or a change of scene takes them first; a menu whose first button is
 ## hidden gives the focus to its first button that shows, also when a menu over it closes; a hidden menu of a scene
@@ -47,15 +48,16 @@ extends Node3D
 ## again by its id takes the old one's place and its focus, and a line that the game freed goes with `remove()`.
 ## Screens: the title screen gives its first item the focus, opens the settings panel over itself, and tells what was
 ## chosen; through a change of the look it keeps the focus, and its words stay hidden under the settings, and a screen
-## kept out of the tree takes the look as it comes back; Escape pauses the game under the pause screen and resumes it;
-## the pause takes items of the game's own, tells of a choice once its screen has closed and the game runs again,
-## pauses and resumes on an input action of the game's own, and on Escape in place of an action that the project lacks,
-## until `pause_off()`; settings rows of the game's own, once given, show on every later settings panel; the results
-## screen tells of a retry without loading the scene again while the game listens; a question, a choice of cards, and
-## lines of dialogue return their answers, and a change of scene closes them and, once the scene is gone, answers no
-## or -1 to code that outlives it and to none of its own, while a line said meanwhile waits for an answer of its own;
-## a gamepad pauses with Start, moves the focus, accepts with A, and goes back with B, unless the game gave the action
-## a button of its own; Quit on a title screen ends the game, as the test ends.
+## kept out of the tree takes the look as it comes back, and a pause screen pauses the game again; Escape pauses the
+## game under the pause screen and resumes it; the pause takes items of the game's own, tells of a choice once its
+## screen has closed and the game runs again, pauses and resumes on an input action of the game's own, and on Escape in
+## place of an action that the project lacks, until `pause_off()`; settings rows of the game's own, once given, show on
+## every later settings panel; the results screen tells of a retry without loading the scene again while the game
+## listens; a question, a choice of cards, and lines of dialogue return their answers, a tap on a touch screen and a
+## click that Godot makes a touch of act on a line once, and a change of scene closes them and, once the scene is gone,
+## answers no or -1 to code that outlives it and to none of its own, while a line said meanwhile waits for an answer of
+## its own; a gamepad pauses with Start, moves the focus, accepts with A, and goes back with B, unless the game gave the
+## action a button of its own; Quit on a title screen ends the game, as the test ends.
 ## Sounds: they are made in code, and `cue` tells of what happens, also of a press on a button that was in the tree
 ## before WasdUi was ready (early.gd's), once, also after the button comes into the tree again.
 ## Check:nothing that WasdUi built in this test is cut off or overlaps, by its own check; two labels set over one
@@ -86,6 +88,10 @@ var failed := false
 static var loaded_again := false
 static var hud_before: Array = []
 var hud_after: Array = []
+## The instance id of the part that the scene placed in the frame in which it loaded itself again, and whether the
+## scene that came in took it.
+static var landed := 0
+var landed_tied := false
 ## Whether what a game's autoload placed as the game started, and the key hints that it set, were still in the HUD
 ## after that.
 var early_stayed := false
@@ -102,7 +108,8 @@ func _ready() -> void:
 
 ## A HUD as a game's first scene builds it, under the key hints that boot.gd set as the game started, and the look
 ## built again, as a change of the window's size builds it; then Retry on a results screen that no code listens to
-## loads the scene again. The call that chooses Retry is the last of this scene's.
+## loads the scene again, and a part placed in that frame goes with the scene that comes in. After Retry this scene is
+## out of the tree, and its code reaches only WasdUi.
 func _load_again() -> void:
 	var kit: WasdUiKit = get_node("/root/WasdUi")
 	kit.bar("HP")
@@ -120,6 +127,7 @@ func _load_again() -> void:
 	# Connected to this scene, which goes when Retry loads it again.
 	get_tree().create_timer(10.0).timeout.connect(_fail.bind("Retry on a results screen that nothing listens to left the scene as it was"))
 	defeat.choose("retry")
+	landed = kit.stat("coins", 1, "bottom").get_instance_id()
 
 
 ## How many parts stand in the places of the HUD, how many crosshairs and followers there are, and whether the prompt
@@ -252,6 +260,27 @@ func _tap_pad(button: JoyButton) -> void:
 		await _frames(4)
 
 
+## Touches the screen and lifts the finger, as a tap on a touch screen does.
+func _touch(at: Vector2) -> void:
+	for down: bool in [true, false]:
+		var event := InputEventScreenTouch.new()
+		event.position = at
+		event.pressed = down
+		Input.parse_input_event(event)
+		await _frames(3)
+
+
+## Presses the left mouse button and lets go of it.
+func _click(at: Vector2) -> void:
+	for down: bool in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.position = at
+		event.pressed = down
+		Input.parse_input_event(event)
+		await _frames(3)
+
+
 ## The menus that WasdUi shows now, the lowest first.
 func _menus() -> Array:
 	return (ui.get(&"_stage") as Node).call(&"menus")
@@ -312,6 +341,11 @@ func _run() -> void:
 	layer = CanvasLayer.new()
 	add_child(layer)
 	await _wait(0.2)
+	# The part that the scene before placed as it loaded this one went with this one; section 14 tells of it.
+	var came := instance_from_id(landed) as Control
+	landed_tied = came != null and came.get_meta(&"wasd_scene", 0) == get_instance_id()
+	if came != null:
+		came.free()
 	plain = await _picture("plain.png")
 	for part: Callable in [_looks, _accent_and_scale, _focus_rings, _icons, _hud_places, _bar, _chips_slots_panel, _messages, _marks, _crosshair_and_radar,
 			_menus_and_pointer, _hidden_first_button, _scene_menus, _scene_hud, _panel_menu, _screens, _dialogs, _gamepad, _sounds, _messages_clear, _check]:
@@ -1270,17 +1304,19 @@ func _scene_menus() -> bool:
 	return true
 
 
-## 14. The HUD goes with its scene. Loaded again, as the test's scene was before anything else, the scene found none
-## of the HUD it had built before, but what a game's autoload placed as the game started and the key hints that it
-## set, which a build of the look while the scene stood left the autoload's. When a scene leaves the tree, what it
-## placed is out of its places at once and freed, with a label in a row of its own, its crosshair, its hints, its
-## feed, and its prompt, while its own code still reaches a part in that frame; what the scene before it placed and a
-## part with the meta "wasd_kept" stay; and the hints, the feed, and the prompt of the next scene show. `clear_hud()`
-## takes the HUD away without a change of scene, also what was placed in the same frame, but for a part that is kept.
+## 14. The HUD goes with its scene. Loaded again, as the test's scene was before anything else, the scene found none of
+## the HUD it had built before, but what a game's autoload placed as the game started and the key hints that it set,
+## which a build of the look while the scene stood left the autoload's, and the part that the scene before placed in the
+## frame that loaded it, which went with the scene that came in. When a scene leaves the tree, what it placed is out of
+## its places at once and freed, with a label in a row of its own, its crosshair, its hints, its feed, and its prompt,
+## while its own code still reaches a part in that frame; what the scene before it placed and a part with the meta
+## "wasd_kept" stay; and the hints, the feed, and the prompt of the next scene show. `clear_hud()` takes the HUD away
+## without a change of scene, also what was placed in the same frame and a part that waits for a scene while there is no
+## current one, but for a part that is kept.
 func _scene_hud() -> bool:
-	if hud_before != [5, 1, true] or hud_after != [2, 0, false] or not early_stayed or not early_hints:
-		return _fail("the HUD held %s before the game loaded its scene again and %s after; what an autoload placed as the game started stayed %s, and the key hints it set %s" % [
-			hud_before, hud_after, early_stayed, early_hints])
+	if hud_before != [5, 1, true] or hud_after != [3, 0, false] or not landed_tied or not early_stayed or not early_hints:
+		return _fail("the HUD held %s before the game loaded its scene again and %s after; the part placed as it did went with the new scene %s; what an autoload placed as the game started stayed %s, and the key hints it set %s" % [
+			hud_before, hud_after, landed_tied, early_stayed, early_hints])
 	var stacks: Dictionary = (ui.get(&"_hud") as Object).get(&"stacks")
 	var plates: Node = ui.get(&"_plates")
 	var prompt: Control = ui.get(&"_prompt")
@@ -1335,6 +1371,16 @@ func _scene_hud() -> bool:
 	if next != [true, true, true] or cleared != [false, false, true, true, false, true] or after != [1, 0, false] or is_instance_valid(own) or is_instance_valid(late):
 		return _fail("the next scene's hints, feed, and prompt show %s; after clear_hud() parts are in the tree, the hints and the feed gone, the prompt shown, and a kept part there %s, and the HUD holds %s" % [
 			next, cleared, after])
+	# Between two scenes, while there is no current one, a part waits for the next scene in its place.
+	get_tree().current_scene = null
+	var waiting := ui.stat("coins", 1, "top")
+	await _frames(2)
+	var waited := [waiting.is_inside_tree(), waiting.has_meta(&"wasd_scene")]
+	ui.clear_hud()
+	get_tree().current_scene = smoke_scene
+	await _frames(2)
+	if waited != [true, false] or is_instance_valid(waiting):
+		return _fail("a part placed while there was no current scene: in the tree and tied %s, and still there after clear_hud() %s" % [waited, is_instance_valid(waiting)])
 	return true
 
 
@@ -1456,12 +1502,13 @@ func _panel_menu() -> bool:
 
 ## 16. The title screen gives its first item the focus and the accent, covers the game with its background, opens the
 ## settings panel over itself, and tells what was chosen. A change of the look restyles it in place: the focus stays,
-## what the settings hide stays hidden, and a screen kept out of the tree takes the look as it comes back. Settings
-## rows of the game's own show on a later panel that was given none. Escape pauses the game under the pause screen and
-## resumes it; the pause takes items of the game's own and tells of a choice once its screen has closed and the game
-## runs again; Escape pauses in place of an input action that the project lacks, an action of the game's own pauses
-## and resumes in place of Escape, which still resumes, and `pause_off()` ends it. The results screen tells of a retry
-## without loading the scene again while the game listens.
+## what the settings hide stays hidden, and a screen kept out of the tree takes the look as it comes back. A pause
+## screen kept out of the tree gives the game back and pauses it again as it comes back. Settings rows of the game's own
+## show on a later panel that was given none. Escape pauses the game under the pause screen and resumes it; the pause
+## takes items of the game's own and tells of a choice once its screen has closed and the game runs again; Escape pauses
+## in place of an input action that the project lacks, an action of the game's own pauses and resumes in place of
+## Escape, which still resumes, and `pause_off()` ends it. The results screen tells of a retry without loading the scene
+## again while the game listens.
 func _screens() -> bool:
 	var title := ui.title_screen({"title": "Ember Deep", "subtitle": "The mountain remembers.", "items": ["Play", "Options", "Quit"], "background": Color(0.09, 0.07, 0.06)})
 	var chosen := []
@@ -1524,6 +1571,21 @@ func _screens() -> bool:
 	await _frames(2)
 	if came_back != [true, true] or not _menus().is_empty():
 		return _fail("a screen kept out of the tree through a change of the look: back in the tree %s, in capitals %s" % came_back)
+	# A pause screen kept out of the tree pauses the game again as it comes back.
+	var held := ui.pause_screen({"keep": true})
+	await _wait(0.3)
+	var pauses := [get_tree().paused]
+	ui.close(held, true)
+	await _frames(2)
+	pauses.append(get_tree().paused)
+	ui.open(held)
+	await _frames(2)
+	pauses.append(get_tree().paused)
+	ui.close(held)
+	await _wait(0.3)
+	pauses.append(get_tree().paused)
+	if pauses != [true, false, true, false] or not _menus().is_empty():
+		return _fail("a kept pause screen: the game was paused %s as it showed, was kept, came back, and closed" % [pauses])
 
 	ui.pause_on()
 	await _tap(&"ui_cancel")
@@ -1612,8 +1674,10 @@ func _screens() -> bool:
 
 
 ## 17. A question returns yes on Enter and no on Escape, a choice of cards the card picked, and dialogue reads on and
-## returns the answer picked. A change of scene closes them all at once, and once the scene is gone they answer code
-## that outlives it, no and -1, and none of the scene's own; a line said meanwhile waits for an answer of its own.
+## returns the answer picked. A tap on a touch screen, and a click where the project makes a touch of each click, writes
+## out the line that is being typed or reads on, once, though Godot makes two events of it. A change of scene closes
+## them all at once, and once the scene is gone they answer code that outlives it, no and -1, and none of the scene's
+## own; a line said meanwhile waits for an answer of its own.
 func _dialogs() -> bool:
 	var answers := []
 	var ask := func() -> void: answers.append(await ui.confirm("Leave the level?", "Leave", "Stay"))
@@ -1662,6 +1726,37 @@ func _dialogs() -> bool:
 	await _wait(0.4)
 	if not typing or written != [false, true, 0] or asked != [[-1], "Yes", 1] or heard != [-1, 1] or not _menus().is_empty() or not say_problems.is_empty():
 		return _fail("dialogue: typing %s; after Enter %s; at the question %s; in the end %s with %d menus; the check finds %s" % [typing, written, asked, heard, _menus().size(), say_problems])
+
+	# A tap on a touch screen writes out the line that is being typed and the next tap reads on, though Godot makes a
+	# click of each tap; a click reads on once where the project makes a touch of each click.
+	var corner := Vector2(16, 344)
+	Input.emulate_mouse_from_touch = true
+	var tapped := []
+	var tell := func() -> void:
+		tapped.append(await ui.say("Mira", "The bridge is out, and the river runs high tonight, higher than it has run in years."))
+		tapped.append(await ui.say("Mira", "We go around by the old mine, and we keep to the lamps that still burn on its walls."))
+	tell.call()
+	await _frames(4)
+	await _touch(corner)
+	var on_tap := [bool(ui.get(&"_say_typing")), bool(ui.get(&"_say_waiting")), tapped.size()]
+	await _touch(corner)
+	var on_tap_again := [bool(ui.get(&"_say_typing")), tapped.size()]
+	await _tap(&"ui_accept")
+	await _tap(&"ui_accept")
+	await _wait(0.4)
+	var clicked := []
+	var click_line := func() -> void: clicked.append(await ui.say("Mira", "Something moves in the dark below the bridge, and it has heard us coming."))
+	Input.emulate_touch_from_mouse = true
+	click_line.call()
+	await _frames(4)
+	await _click(corner)
+	var on_click := [bool(ui.get(&"_say_typing")), bool(ui.get(&"_say_waiting")), clicked.size()]
+	await _click(corner)
+	Input.emulate_touch_from_mouse = false
+	await _wait(0.4)
+	if on_tap != [false, true, 0] or on_tap_again != [true, 1] or tapped != [-1, -1] or on_click != [false, true, 0] or clicked != [-1] or not _menus().is_empty():
+		return _fail("dialogue by touch: after a tap typing, waiting, and read on %s, after the next %s, in the end %s; by clicks that make touches %s and %s; %d menus are left" % [
+			on_tap, on_tap_again, tapped, on_click, clicked, _menus().size()])
 
 	# A change of scene closes the dialogs at once. Once the scene that left is gone, code that outlives it hears a
 	# question answered no and cards and dialogue -1, and code of that scene does not go on; a line said in the next

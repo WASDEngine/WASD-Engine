@@ -40,13 +40,16 @@ export interface FakeImage {
 
 /**
  * What the fake answers one request with: an error, an image, an image whose body breaks off halfway, no answer or half
- * of its image until the client stops waiting, or, undefined, its image.
+ * of its image until the client stops waiting, a connection closed without an answer, a 200 without an image file, or,
+ * undefined, its image.
  */
 export type FakeAnswer =
   | { readonly failure: FakeFailure }
   | { readonly image: FakeImage }
   | { readonly broken: FakeImage }
   | { readonly stalled: 'headers' | 'body' }
+  | { readonly dropped: true }
+  | { readonly empty: true }
   | undefined
 
 /** A running fake API. */
@@ -196,6 +199,15 @@ async function answer(fake: FakeImageApi, request: FakeRequest, response: Server
         response.write(fake.image.data.subarray(0, fake.image.data.byteLength >> 1))
       }
       await closed
+      return
+    }
+    if (chosen !== undefined && 'dropped' in chosen) {
+      response.socket?.destroy()
+      return
+    }
+    if (chosen !== undefined && 'empty' in chosen) {
+      response.writeHead(200, { 'content-type': 'text/plain' })
+      response.end()
       return
     }
     const image = chosen === undefined ? fake.image : 'broken' in chosen ? chosen.broken : chosen.image

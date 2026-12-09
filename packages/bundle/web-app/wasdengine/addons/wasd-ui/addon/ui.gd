@@ -100,6 +100,8 @@ var _made_buttons: Array[int] = []
 var _follows: Array[Array] = []
 ## The parts of the HUD, by instance id, that were placed and are not yet tied to the scene they go with.
 var _placed: Array[int] = []
+## Whether a call that ties them waits for the end of the frame.
+var _tie_queued := false
 var _hints: HFlowContainer
 var _hint_pairs: Array = []
 var _feed: VBoxContainer
@@ -343,10 +345,10 @@ func button(text: String, icon_name := "", kind := "") -> Button:
 ## outline, which reads over the game whatever the look. A crosshair stands in the middle of the screen wherever it
 ## is placed, and whatever else stands in the middle. Slots whose `process_mode` is left as it was made stop while the
 ## game is paused, as the game does.
-## What is placed goes with the scene that is current then: it is freed when the game changes to another scene or
-## loads that one again, so a scene builds its HUD in `_ready()` and never has two. What a game's autoload places as
-## the game starts, before a node of the first scene is ready, stays for the whole game, and so does a control with
-## the meta "wasd_kept".
+## What is placed goes with the scene that is current then, or with the next one when the game changes its scene in
+## that frame: it is freed when the game changes to another scene or loads that one again, so a scene builds its HUD in
+## `_ready()` and never has two. What a game's autoload places as the game starts, before a node of the first scene is
+## ready, stays for the whole game, and so does a control with the meta "wasd_kept".
 func place(control: Control, where: Variant = CORNER_TOP_LEFT) -> void:
 	if control.get_parent() != null:
 		control.get_parent().remove_child(control)
@@ -832,8 +834,9 @@ func hurt(strength := 0.6, color := Color(0.8, 0.05, 0.05)) -> void:
 
 ## Shows a menu of the game's own, such as a pause or settings panel, over a dimmed game and above the HUD, and gives
 ## its first button that shows the focus unless the game gives a control of the menu the focus first. While a menu is
-## open, a gamepad's A accepts and its B and Start go back, as Enter and Escape do, unless the game gave `ui_accept`
-## or `ui_cancel` a gamepad's button of its own. `where` is
+## open, a gamepad's A does what Enter does and its B and Start what Escape does, unless the game gave `ui_accept` or
+## `ui_cancel` a gamepad's button of its own; Escape presses the `back` of a WasdPanel and chooses the `back` option of
+## a WasdScreen, and a menu of the game's own goes back on it only where the game's code handles `ui_cancel`. `where` is
 ## "center" for the middle of the screen at the size the menu needs, "fill" for the whole screen, "top" or "bottom"
 ## for a band along that edge, or "left" or "right". A hidden menu shows. While it is open the menu stands under
 ## WasdUi, so a path from its scene, such as `$PauseMenu`, does not reach it. A mouse pointer that the game hid or
@@ -1063,7 +1066,7 @@ func choose(title: String, cards: Array) -> int:
 
 
 ## A line of dialogue in a box along the bottom of the screen, written a letter at a time. It returns once the
-## player reads on (Enter, Space, a click, or A on a gamepad): `await WasdUi.say("Mira", "You came
+## player reads on (Enter, Space, a click, a tap, or A on a gamepad): `await WasdUi.say("Mira", "You came
 ## back.")`. With `choices` it returns the index of the answer picked: `var answer: int = await WasdUi.say("Mira",
 ## "Will you help?", ["Yes", "Not now"])`. Lines one after another keep the box open. Options: `portrait` (a
 ## Texture2D of the speaker). A change of scene closes the box, and the call returns -1 once the scene that left is
@@ -1196,6 +1199,10 @@ func _input(event: InputEvent) -> void:
 		var touch := event as InputEventScreenTouch
 		if event.is_action_pressed(&"ui_accept") or (press != null and press.pressed and press.button_index == MOUSE_BUTTON_LEFT) or (touch != null and touch.pressed):
 			get_viewport().set_input_as_handled()
+			# Godot makes a click of each touch, and a touch of each click where the project asks it to; the event that it
+			# makes reads on nothing, so that one tap or click reads on once.
+			if (press != null or touch != null) and event.device == InputEvent.DEVICE_ID_EMULATION:
+				return
 			if _say_typing:
 				_say_typed()
 			else:
@@ -1731,22 +1738,29 @@ func _note_placed(part: Control) -> void:
 			first = first.get_child(0, true)
 		if not first.is_node_ready():
 			return
-	if _placed.is_empty():
+	if not _tie_queued:
+		_tie_queued = true
 		_tie_placed.call_deferred()
 	_placed.append(part.get_instance_id())
 
 
-## Ties the parts noted since the last time to the scene that is current now: they go when it leaves the tree.
+## Ties the parts noted since the last time to the scene that is current now: they go when it leaves the tree. While
+## the game changes its scene there is none, from the moment the old one leaves until the new one is in: the parts
+## wait for the new one, or for a part placed later, which ties them all to the scene that is current then.
 func _tie_placed() -> void:
-	var parts := _placed
-	_placed = []
-	var scene := get_tree().current_scene if is_inside_tree() else null
-	if scene == null or not scene.is_inside_tree():
+	_tie_queued = false
+	if not is_inside_tree() or _placed.is_empty():
 		return
-	for id: int in parts:
+	var scene := get_tree().current_scene
+	if scene == null or not scene.is_inside_tree():
+		if not get_tree().scene_changed.is_connected(_tie_placed):
+			get_tree().scene_changed.connect(_tie_placed, CONNECT_ONE_SHOT)
+		return
+	for id: int in _placed:
 		var part := instance_from_id(id) as Control
 		if part != null:
 			part.set_meta(&"wasd_scene", scene.get_instance_id())
+	_placed = []
 	if not scene.tree_exited.is_connected(_scene_left):
 		scene.tree_exited.connect(_scene_left)
 

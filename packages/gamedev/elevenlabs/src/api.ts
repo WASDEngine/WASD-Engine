@@ -4,11 +4,12 @@
  * voice clones: `POST /v1/audio/voices/clone` and `DELETE /v1/audio/voices/<voice id>`. Each call sends the
  * account's token in `x-dsh-auth-token` and never follows redirects. A failed call throws {@link AudioRequestError}
  * with a message that says what the agent or the user can do, and {@link classifyFailure} tells the set runner what
- * such a failure means for one sound of a set and for the set.
+ * such a failure means for one sound of a set and for the set. {@link waitingFetch} sends the requests.
  * @module @deepseek-ai/dsh-elevenlabs/src/api
  */
+import type { Dispatcher } from 'undici'
 import { z } from 'zod'
-import { gatewayStatusFailure, retryAfterSeconds, type GatewayPauses, type SetFailure } from '@deepseek-ai/dsh-game-mcp/kit'
+import { gatewayStatusFailure, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure } from '@deepseek-ai/dsh-game-mcp/kit'
 import type {
   ElevenLabsAudio, ElevenLabsAudioKind, ElevenLabsClone, ElevenLabsCloneChange, ElevenLabsVoicePage, ElevenLabsVoiceSource,
 } from './types.ts'
@@ -19,7 +20,13 @@ export const MAX_AUDIO_BYTES = 64 * 1024 * 1024
 /** Largest JSON or error body the client reads. */
 const MAX_JSON_BYTES = 4 * 1024 * 1024
 
-/** Pause before a sound is tried again after a failed connection, a 502, or a 504. */
+/**
+ * The sentence that ends the message of a generation that may have reached the API without audio coming back: the API
+ * charges audio once ElevenLabs made it, also when the answer does not arrive.
+ */
+export const MAYBE_CHARGED = 'The audio may have been made and charged.'
+
+/** Pause before a sound is tried again after a connection that never sent its request, a 502, or a 504. */
 const RETRY_PAUSE_MS = 2_000
 
 /** Pause before a sound is tried again after a 503; a second 503 stops the set. */
@@ -29,15 +36,16 @@ const UNAVAILABLE_PAUSE_MS = 5_000
 const PAUSES: GatewayPauses = { retryMs: RETRY_PAUSE_MS, unavailableMs: UNAVAILABLE_PAUSE_MS }
 
 /**
- * What a failed request met: an error status, no answer at all, a signed-out app, an answer without audio, no answer
- * within the generation's time limit, or audio whose download broke off after the API answered with it, which the API
- * charged when it answered.
+ * What a failed request met: an error status; a connection that never sent the request (`unsent`); no audio back from
+ * a request that may have reached the API, because the connection failed or the API answered without audio
+ * (`unanswered`); a signed-out app; no answer within the generation's time limit; or audio whose download broke off
+ * after the API answered with it, which the API charged when it answered.
  */
-export type AudioFailureKind = 'status' | 'unreachable' | 'signed-out' | 'no-audio' | 'timeout' | 'lost'
+export type AudioFailureKind = 'status' | 'unsent' | 'unanswered' | 'signed-out' | 'timeout' | 'lost'
 
 /** What an {@link AudioRequestError} carries beside its message and status. */
 export interface AudioFailureDetails {
-  /** What the request met. Default: `status` with a status, else `unreachable`. */
+  /** What the request met. Default: `status` with a status, else `unanswered`. */
   readonly kind?: AudioFailureKind | undefined
   /** Seconds the API asked to wait before trying again, from its `retry-after` header. */
   readonly retryAfterSeconds?: number | undefined
@@ -61,7 +69,7 @@ export class AudioRequestError extends Error {
    */
   constructor(message: string, readonly status?: number, details: AudioFailureDetails = {}) {
     super(message)
-    this.kind = details.kind ?? (status === undefined ? 'unreachable' : 'status')
+    this.kind = details.kind ?? (status === undefined ? 'unanswered' : 'status')
     this.retryAfterSeconds = details.retryAfterSeconds
     this.apiMessage = details.apiMessage
   }
@@ -69,11 +77,13 @@ export class AudioRequestError extends Error {
 
 /**
  * What a failed sound effect means for its item and for the set, as the set runner of `@deepseek-ai/dsh-game-mcp/kit`
- * reads it. A busy API (429) waits its retry-after and tries again. A failed connection, a 502, and a 504 are tried
- * once more; a 503 once more, and then the set stops. A signed-out app, a refused sign-in (401, 403), and the usage
- * limit (402) stop the set. Any other refusal, such as a prompt ElevenLabs rejects (400, 422), fails the item alone, as
- * do an answer without audio, a request without an answer in the generation's time limit, audio whose download broke
- * off, and a failure on this computer, which trying again could pay for twice.
+ * reads it. A busy API (429) waits its retry-after and tries again. A connection that never sent the request, a 502,
+ * and a 504 are tried once more; a 503 once more, and then the set stops. A signed-out app, a refused sign-in (401,
+ * 403), and the usage limit (402) stop the set. Any other refusal, such as a prompt ElevenLabs rejects (400, 422), fails
+ * the item alone. So do a request that may have reached the API without audio coming back, as when the connection
+ * failed, the API answered without audio, or no answer came in the generation's time limit, audio whose download broke
+ * off, and a failure on this computer: the API may have made and charged that sound, and trying again could pay for it
+ * twice.
  * @param error - what the generation threw.
  * @returns what the runner does.
  */
@@ -82,9 +92,9 @@ export function classifyFailure(error: unknown): SetFailure {
   switch (error.kind) {
     case 'signed-out':
       return { kind: 'stop' }
-    case 'unreachable':
+    case 'unsent':
       return { kind: 'retry', afterMs: RETRY_PAUSE_MS, times: 1 }
-    case 'no-audio':
+    case 'unanswered':
     case 'timeout':
     case 'lost':
       return { kind: 'fail' }
@@ -111,9 +121,31 @@ export interface AudioApiOptions {
    * @returns the credential, or undefined while signed out.
    */
   readonly access: (url: string) => Promise<AudioAccess | undefined>
-  /** HTTP client. */
+  /** HTTP client; the plugin passes {@link waitingFetch}. */
   readonly fetch: typeof fetch
 }
+
+/* jscpd:ignore-start -- the image generation plugin sends its requests to the same API the same way, and the two
+ * plugins share no runtime package that may load undici. */
+/**
+ * `fetch` through the process's undici dispatcher, which routes by the proxy settings, waiting up to `waitMs` for an
+ * answer's headers and for each part of its body. undici's own limits, 300 s each, are shorter than the API's longest
+ * generations, and a generation they cut off may still be made and charged.
+ * @param waitMs - how long a request waits for the answer's headers, and then for each part of its body.
+ * @returns the HTTP client.
+ */
+export function waitingFetch(waitMs: number): typeof fetch {
+  return async (input, init) => {
+    const { Dispatcher1Wrapper, getGlobalDispatcher } = await import('undici')
+    const limits = { headersTimeout: waitMs, bodyTimeout: waitMs }
+    const waiting = getGlobalDispatcher().compose(dispatch => (options, handler) => dispatch({ ...options, ...limits }, handler))
+    // Dispatcher1Wrapper lets the fetch of an older Node, whose undici is older than this one, use the dispatcher.
+    // proxy-exempt: the process's dispatcher, which routes by the proxy settings, with the time limits of these requests.
+    const request: RequestInit & { readonly dispatcher: Dispatcher } = { ...init, dispatcher: new Dispatcher1Wrapper(waiting) }
+    return await fetch(input, request)
+  }
+}
+/* jscpd:ignore-end */
 
 /** Fields of a voice search, as the API names them. */
 export interface VoiceQuery {
@@ -229,7 +261,11 @@ export class AudioApi {
       })
     } catch (error) {
       signal.throwIfAborted()
-      throw new AudioRequestError(`Cannot reach WASD Engine at ${this.options.apiOrigin}: ${(error as Error).message}`, undefined)
+      const why = error instanceof Error ? error.message : String(error)
+      if (requestNeverSent(error)) throw new AudioRequestError(`Cannot reach WASD Engine at ${this.options.apiOrigin}: ${why}`, undefined, { kind: 'unsent' })
+      // Of the requests that may have reached the API, only a generation is charged.
+      const charged = doing === 'make this audio' ? ` ${MAYBE_CHARGED}` : ''
+      throw new AudioRequestError(`The connection to WASD Engine at ${this.options.apiOrigin} failed before it answered: ${why}.${charged}`, undefined, { kind: 'unanswered' })
     }
     if (response.ok) return response
     if (response.status === 401) await access.reject()
@@ -315,9 +351,10 @@ export class AudioApi {
    * @param body - the route's fields.
    * @param signal - cancellation; a generation the API finished is still charged.
    * @returns the file and its length.
-   * @throws {AudioRequestError} when the app is signed out, the API cannot be reached, refuses the request, or answers
-   * without audio, and with kind `lost` when the download of the audio breaks off after the API answered with it, which
-   * the API charged when it answered; the signal's reason once it aborts.
+   * @throws {AudioRequestError} when the app is signed out, the request is never sent (kind `unsent`), the connection
+   * fails after it opened or the API answers without audio (kind `unanswered`, which the API may have charged), the API
+   * refuses the request, and with kind `lost` when the download of the audio breaks off after the API answered with it,
+   * which the API charged when it answered; the signal's reason once it aborts.
    */
   async generate(kind: ElevenLabsAudioKind, body: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<ElevenLabsAudio> {
     const response = await this.post(AUDIO_PATHS[kind], body, signal, 'audio/*', 'make this audio')
@@ -332,7 +369,7 @@ export class AudioApi {
     }
     const durationMs = Number(response.headers.get('x-audio-duration-ms'))
     if (data.byteLength === 0 || !Number.isInteger(durationMs) || durationMs <= 0) {
-      throw new AudioRequestError('WASD Engine answered without audio. Try again.', response.status, { kind: 'no-audio' })
+      throw new AudioRequestError(`WASD Engine answered without audio. ${MAYBE_CHARGED}`, response.status, { kind: 'unanswered' })
     }
     return { data, durationMs }
   }
