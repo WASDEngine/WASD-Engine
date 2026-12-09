@@ -4,10 +4,10 @@
  * site's section, a button for each slide of areas.ts' `SHOWCASE_AREAS`, which puts playing together online and
  * sharing before the parts of a game, and every slide in a row that runs to the view's edges and scrolls sideways. A
  * slide shows its frame, then its name and pitch and what does its work, add-ons, tools, or ways; prompts that ask the
- * user's agent for that part take their place while the pointer is on the frame or on the prompts, or a key moved the
- * focus to a prompt, and show above them on a screen without hover, so the user sees what the agent can do with WASD
- * Engine and how to ask for it. A slide's button scrolls the row to it, and the button of the slide in view shows as
- * current; a prompt's button puts the prompt on the clipboard.
+ * user's agent for that part take their place at once while the pointer is anywhere on the slide, unless a key moved
+ * the focus into what they replace, or while a key moved the focus to a prompt, and show above them on a screen without
+ * hover, so the user sees what the agent can do with WASD Engine and how to ask for it. A slide's button scrolls the
+ * row to it, and the button of the slide in view shows as current; a prompt's button puts the prompt on the clipboard.
  */
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { IconCheckOutlineRegular, IconCopyOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'

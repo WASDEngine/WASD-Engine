@@ -38,6 +38,7 @@ function workOf(area: ShowcaseArea): 'addons' | 'tools' | 'ways' {
     case 'callouts':
     case 'listen': return area.tools.length > 0 ? 'tools' : 'addons'
     case 'players':
+    case 'voice':
     case 'share': return 'ways'
     default: return assertNever(area, 'ShowcaseArea.kind')
   }

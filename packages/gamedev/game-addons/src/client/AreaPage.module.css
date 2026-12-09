@@ -657,6 +657,148 @@
   letter-spacing: 0.16em;
 }
 
+/* Voice chat: the map of a street at night seen from above, and over it, at the points of the map they name, the
+   players' names, the ways' names, and the rings of the talker's voice, with the key held to talk in the bottom right
+   corner. Everything is sized in em of the stage, which follows the frame's width. */
+.voice {
+  background: #12111b padding-box;
+  color: #ffffff;
+}
+
+.voiceName,
+.voiceWay,
+.voiceTalk {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  box-sizing: border-box;
+  border-radius: 999px;
+  corner-shape: round;
+  background: rgb(12 11 20 / 78%);
+  line-height: 1.2;
+  white-space: nowrap;
+  backdrop-filter: blur(6px);
+}
+
+/* A player's name, under the point where the map draws them, then a microphone in the talker's color or a speaker in
+   a listener's. */
+.voiceName {
+  padding: 0.32em 0.7em 0.32em 0.55em;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%);
+  font-size: 0.95em;
+  font-weight: 600;
+  translate: -50% 1.5em;
+}
+
+.voiceName svg {
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  color: var(--player);
+}
+
+/* The talker's level: three bars of their color. */
+.voiceLevel {
+  display: flex;
+  align-items: center;
+  gap: 0.14em;
+  height: 1em;
+}
+
+.voiceLevel span {
+  width: 0.18em;
+  height: 100%;
+  border-radius: 1em;
+  corner-shape: round;
+  background: var(--player);
+}
+
+.voiceLevel span:first-child { height: 45%; }
+.voiceLevel span:last-child { height: 65%; }
+
+/* A way's name, centered on what the map draws for it and ringed in its color: the circle's edge, in the talker's,
+   and the team link's highest point, in the teammate's. */
+.voiceWay {
+  padding: 0.38em 0.8em 0.38em 0.6em;
+  font-size: 0.82em;
+  font-weight: 600;
+  translate: -50% -50%;
+}
+
+.voiceWay[data-way='proximity'] { box-shadow: inset 0 0 0 1px rgb(255 140 66 / 70%); }
+.voiceWay[data-way='team'] { box-shadow: inset 0 0 0 1px rgb(155 123 255 / 70%); }
+
+.voiceWay svg {
+  flex: none;
+  width: 1.2em;
+  height: 1.2em;
+}
+
+.voiceTalk {
+  right: 3.5%;
+  bottom: 6%;
+  padding: 0.35em 0.8em 0.35em 0.35em;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 14%);
+  font-size: 0.82em;
+  font-weight: 600;
+}
+
+.voiceKey {
+  display: grid;
+  place-items: center;
+  min-width: 1.9em;
+  height: 1.9em;
+  box-sizing: border-box;
+  padding: 0 0.4em;
+  border-radius: 0.45em;
+  corner-shape: round;
+  background: #f4f2fb;
+  box-shadow: inset 0 -0.18em 0 #b9b4cc;
+  color: #12111b;
+  font: inherit;
+  font-weight: 750;
+}
+
+/* Rings of the talker's color that spread from the talker to the circle's edge and fade there, one after another;
+   without motion the map's own rings stand still. */
+.voiceWaves {
+  position: absolute;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.voiceWaves span {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  corner-shape: round;
+  box-shadow: inset 0 0 0 2px rgb(255 140 66 / 80%);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .voiceWaves span {
+    animation: voice-wave 3s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+  }
+
+  .voiceWaves span:nth-child(2) { animation-delay: 1s; }
+  .voiceWaves span:nth-child(3) { animation-delay: 2s; }
+}
+
+@keyframes voice-wave {
+  from {
+    opacity: 0.9;
+    scale: 0.08;
+  }
+
+  to {
+    opacity: 0;
+    scale: 1;
+  }
+}
+
 /* Export & sharing, on the WASD Engine site's night stage: the game's page at the site in a browser window, its Play
    disc over the game and its downloads in the bar under it, and the Share card over the window's right edge. Everything
    is sized in em of the stage, which follows the frame's width. */

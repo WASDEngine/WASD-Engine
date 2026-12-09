@@ -6,9 +6,10 @@
  * versions the user plays in turn and switches between at the same moment. Each add-on links to its homepage with its
  * summary as the tooltip, and a list longer than two rows shows those two until its button opens the rest. The pages
  * on what WASD Engine itself does, which Your games shows before the parts and the introduction after them, have frames
- * of their own, three players' screens of one game and a game's page beside the Share card, and list their ways in
- * place of add-ons. On macOS the introduction drags the window wherever nothing declines to, so every frame declines,
- * and the divider and the waveforms take the pointer.
+ * of their own, three players' screens of one game, a map where one player's voice reaches a player nearby and a
+ * teammate across it, and a game's page beside the Share card, and list their ways in place of add-ons. On macOS the
+ * introduction drags the window wherever nothing declines to, so every frame declines, and the divider and the
+ * waveforms take the pointer.
  */
 import {
   useEffect, useId, useLayoutEffect, useRef, useState,
@@ -16,7 +17,7 @@ import {
 } from 'react'
 import {
   IconCopyOutlineRegular, IconDownloadOutlineMedium, IconDownloadOutlineRegular, IconGlobeOutlineMedium, IconGlobeOutlineRegular,
-  IconLinkOutlineMedium, IconLinkOutlineRegular, IconUsersOutlineMedium,
+  IconLinkOutlineMedium, IconLinkOutlineRegular, IconMicrophoneOutlineRegular, IconSpeakerOutlineRegular, IconUsersOutlineMedium,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -25,8 +26,8 @@ import { tileLetter } from './AddonsButton.tsx'
 import type { AreaCatalogState } from './area-catalog.ts'
 import {
   AREA_PICTURE_SIZE, AREA_SIDES, AREA_SOUND_SECONDS,
-  type Area, type AreaSide, type AreaSound, type AreaWayIcon, type CalloutArea, type CompareArea, type ListenArea,
-  type PlayersArea, type ServiceArea, type ShareArea, type ShowcaseArea,
+  type Area, type AreaPoint, type AreaSide, type AreaSound, type AreaWayIcon, type CalloutArea, type CompareArea,
+  type ListenArea, type PlayersArea, type ServiceArea, type ShareArea, type ShowcaseArea, type VoiceArea,
 } from './areas.ts'
 import type { NS } from './locales.ts'
 import css from './AreaPage.module.css'
@@ -459,6 +460,43 @@ function PlayersFrame({ area, t }: { readonly area: PlayersArea; readonly t: Are
   </div>
 }
 
+/** Where a point of a frame's picture lies in the frame, which shows the whole picture. */
+function framePosition(point: AreaPoint): CSSProperties {
+  return { left: `${point.x / AREA_PICTURE_SIZE.width * 100}%`, top: `${point.y / AREA_PICTURE_SIZE.height * 100}%` }
+}
+
+/**
+ * The Voice chat frame, one picture: the map of a street at night seen from above, where the talker's voice reaches the
+ * player near them within its circle and their teammate across the map over the team link. Over the map lie each
+ * player's name under them, the talker's with a microphone and a level and the others' with a speaker; rings that
+ * spread from the talker to the circle's edge, while motion is allowed; each way's name at what the map draws for it;
+ * and the key held to talk. Screen readers read the frame's name in place of its parts.
+ */
+function VoiceFrame({ area, t }: { readonly area: VoiceArea; readonly t: AreaTranslate }) {
+  const waves = { ...framePosition(area.talker.at), width: `${2 * area.range / AREA_PICTURE_SIZE.width * 100}%` }
+  return <div className={`${css.frame} ${css.voice}`} role="img" aria-label={t('areas.voice.picture')} data-window-drag-exclude>
+    <img className={css.picture} src={area.picture} alt="" decoding="async" draggable={false} />
+    <div className={css.stage}>
+      <span className={css.voiceWaves} style={waves}><span /><span /><span /></span>
+      {[area.talker, area.near, area.teammate].map(({ player, at }) => <span key={player.key} className={css.voiceName}
+        data-player={player.key} style={framePosition(at)}>
+        <span className={css.playerDot} />
+        {player.name}
+        {player === area.talker.player
+          ? <><IconMicrophoneOutlineRegular size={12} /><span className={css.voiceLevel}><span /><span /><span /></span></>
+          : <IconSpeakerOutlineRegular size={12} />}
+      </span>)}
+      <span className={css.voiceWay} data-way="proximity" style={framePosition(area.labels.proximity)}>
+        <WayIcon icon="range" />{t('areas.voice.proximity')}
+      </span>
+      <span className={css.voiceWay} data-way="team" style={framePosition(area.labels.team)}>
+        <WayIcon icon="users" />{t('areas.voice.team')}
+      </span>
+      <span className={css.voiceTalk}><kbd className={css.voiceKey}>{area.talkKey}</kbd>{t('areas.voice.talk')}</span>
+    </div>
+  </div>
+}
+
 /**
  * The Export & sharing frame, one picture drawn on the WASD Engine site's night stage: the game's page at the site in a
  * browser window, with Play over the game and its downloads under it, and over the window's right edge the Share card,
@@ -534,6 +572,7 @@ export function AreaFrame({ area, catalog, t }: {
     case 'callouts': return <CalloutFrame area={area} catalog={catalog} t={t} />
     case 'listen': return <ListenFrame area={area} t={t} />
     case 'players': return <PlayersFrame area={area} t={t} />
+    case 'voice': return <VoiceFrame area={area} t={t} />
     case 'share': return <ShareFrame area={area} t={t} />
     default: return assertNever(area, 'ShowcaseArea.kind')
   }
@@ -627,7 +666,10 @@ function PartWork({ area, catalog, t }: { readonly area: Area; readonly catalog:
   </div>
 }
 
-/** A way's icon, at the size of its disc; WASD Engine's icons have no server, so it is drawn here at their stroke. */
+/**
+ * A way's icon, at the size of its disc; WASD Engine's icons have no server and no voice's range, so those are drawn
+ * here at their stroke.
+ */
 function WayIcon({ icon }: { readonly icon: AreaWayIcon }) {
   switch (icon) {
     case 'users': return <IconUsersOutlineMedium size={16} />
@@ -638,6 +680,11 @@ function WayIcon({ icon }: { readonly icon: AreaWayIcon }) {
       <rect x="2.4" y="2.4" width="11.2" height="4.6" rx="1.4" />
       <rect x="2.4" y="9" width="11.2" height="4.6" rx="1.4" />
       <path d="M5 4.7h.01M5 11.3h.01" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+    case 'range': return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.3">
+      <circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none" />
+      <circle cx="8" cy="8" r="3.9" />
+      <circle cx="8" cy="8" r="6.6" strokeDasharray="2.1 1.9" />
     </svg>
     default: return assertNever(icon, 'AreaWayIcon')
   }
@@ -682,6 +729,7 @@ export function AreaWork({ area, catalog, ways, t }: {
     case 'callouts':
     case 'listen': return <PartWork area={area} catalog={catalog} t={t} />
     case 'players':
+    case 'voice':
     case 'share': return <Ways area={area} layout={ways} t={t} />
     default: return assertNever(area, 'ShowcaseArea.kind')
   }

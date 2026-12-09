@@ -4,14 +4,15 @@
  * The Desktop introduction's page shows the parts in order, then the pages on playing together online and on sharing
  * with their ways side by side, turns to the next one, and leaves after the last, with its
  * Continue in the introduction's forward row when the introduction gives one; the Your games section shows the slides
- * on playing together online and on sharing, with their ways, then every part's slide, in a row that scrolls sideways,
+ * on playing together online, on voice chat, whose names lie over what its map draws for them, and on sharing, with
+ * their ways, then every part's slide, in a row that scrolls sideways,
  * with a pill for each slide that scrolls to it and shows which slide is in view, and on each slide prompts for the
  * agent that copy on a click. A compare frame's divider follows its range,
  * the Audio frame's sounds play one version at a time from copies of their files in memory, which a sound's first play
  * makes, or from the Host when a copy fails, and the add-ons wait for the catalog, which loads once and is
  * read again after a failure; a list longer than two rows folds until its button opens it.
  */
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRef, useState } from 'react'
@@ -252,8 +253,8 @@ it('shows the Your games section with every slide in a row, each with its frame 
   expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(en['areas.heading'])
   expect(screen.getByText(new RegExp(`and ${AREA_ADDON_COUNT} proven add-ons`))).toBeTruthy()
   const titles = SHOWCASE_AREAS.map(area => en[`areas.${area.key}.title`])
-  expect(titles.slice(0, 2)).toEqual([en['areas.multiplayer.title'], en['areas.sharing.title']])
-  expect(SHOWCASE_AREAS.slice(2)).toEqual(AREAS)
+  expect(titles.slice(0, 3)).toEqual([en['areas.multiplayer.title'], en['areas.voice.title'], en['areas.sharing.title']])
+  expect(SHOWCASE_AREAS.slice(3)).toEqual(AREAS)
   const parts = within(screen.getByRole('navigation', { name: en['areas.list'] })).getAllByRole('button')
   expect(parts.map(part => part.textContent)).toEqual(titles)
   expect(parts.map(part => part.getAttribute('aria-current'))).toEqual(titles.map((_title, index) => index === 0 ? 'true' : null))
@@ -377,7 +378,7 @@ it('offers prompts for the agent on each slide, after the frame and before the p
   expect(window.getSelection()?.toString()).toBe(en['areas.physics.prompt1'])
 })
 
-it('shows playing together online on three players\' screens and sharing on a game\'s page, each with its ways', () => {
+it('shows playing together online on three players\' screens, voice chat on a map, and sharing on a game\'s page, each with its ways', () => {
   showcase()
   // Each player's screen says whose view it is; the names under them and the lobby code repeat the pictures.
   const multiplayer = slide('multiplayer')
@@ -393,8 +394,15 @@ it('shows playing together online on three players\' screens and sharing on a ga
   expect(within(page).getAllByText('wasdengine.com/games/little-shrine-7hq2xm4kp9ta')).toHaveLength(2)
   expect(within(page).getByText(en['areas.sharing.private']).closest('[data-selected]')).toBeTruthy()
   expect(within(page).getByText(en['areas.sharing.explore']).closest('[data-selected]')).toBeNull()
+  // The voice chat frame is one picture too, named for screen readers: the map with the players' names on it, each
+  // in the player's color, the ways' names, and the key held to talk.
+  const voice = slide('voice')
+  const map = within(voice).getByRole('img', { name: en['areas.voice.picture'] })
+  expect(map.hasAttribute('data-window-drag-exclude')).toBe(true)
+  expect(map.textContent).toBe(`LeoMayaSam${en['areas.voice.proximity']}${en['areas.voice.team']}V${en['areas.voice.talk']}`)
+  expect(['Leo', 'Maya', 'Sam'].map(name => within(map).getByText(name).getAttribute('data-player'))).toEqual(['leo', 'maya', 'sam'])
   // Their ways take the add-ons' place: a name, the price where the slide says it, and what the way does.
-  const ways = (key: 'multiplayer' | 'sharing'): (string | null)[] => {
+  const ways = (key: 'multiplayer' | 'voice' | 'sharing'): (string | null)[] => {
     const label = within(slide(key)).getByText(en[`areas.${key}.ways`])
     return within(label.nextElementSibling as HTMLElement).getAllByRole('listitem').map(item => item.textContent)
   }
@@ -402,13 +410,38 @@ it('shows playing together online on three players\' screens and sharing on a ga
     `${en['areas.multiplayer.hosted']}${en['areas.price.free']}${en['areas.multiplayer.hosted.detail']}`,
     `${en['areas.multiplayer.dedicated']}${en['areas.price.monthly']}${en['areas.multiplayer.dedicated.detail']}`,
   ])
+  expect(ways('voice')).toEqual([
+    `${en['areas.voice.proximity']}${en['areas.voice.proximity.detail']}`,
+    `${en['areas.voice.team']}${en['areas.voice.team.detail']}`,
+  ])
   expect(ways('sharing')).toEqual([
     `${en['areas.sharing.apps']}${en['areas.sharing.apps.detail']}`,
     `${en['areas.sharing.web']}${en['areas.sharing.web.detail']}`,
     `${en['areas.sharing.link']}${en['areas.sharing.link.detail']}`,
   ])
-  expect(within(multiplayer).queryAllByRole('link')).toEqual([])
-  expect(within(sharing).queryAllByRole('link')).toEqual([])
+  for (const key of ['multiplayer', 'voice', 'sharing'] as const) expect(within(slide(key)).queryAllByRole('link')).toEqual([])
+})
+
+it('lays the voice chat frame\'s names over what its map draws for them', () => {
+  const voice = SHOWCASE_AREAS.find(area => area.kind === 'voice')!
+  const map = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../src/client/assets/areas/voice-chat-map.svg'), 'utf8')
+  const { talker, near, teammate } = voice
+  // Each player's marker, and the circle that the talker's voice carries to.
+  for (const { at } of [talker, near, teammate]) expect(map).toContain(`<circle cx="${at.x}" cy="${at.y}" r="16"`)
+  expect(map).toContain(`<circle cx="${talker.at.x}" cy="${talker.at.y}" r="${voice.range}" fill="none"`)
+  const outside = (at: { readonly x: number; readonly y: number }) => Math.hypot(at.x - talker.at.x, at.y - talker.at.y) > voice.range
+  expect([near, teammate].map(player => outside(player.at))).toEqual([false, true])
+  // Proximity chat's name lies on the circle's edge.
+  const { proximity, team } = voice.labels
+  expect(Math.abs(Math.hypot(proximity.x - talker.at.x, proximity.y - talker.at.y) - voice.range)).toBeLessThan(3)
+  // Team chat's name lies at the highest point of the curve from the talker to the teammate.
+  const link = /<path d="M(\d+) (\d+)Q(-?\d+) (-?\d+) (\d+) (\d+)" fill="none" stroke="url\(#link\)"/u.exec(map)
+  const [x0, y0, cx, cy, x1, y1] = (link?.slice(1) ?? []).map(Number) as [number, number, number, number, number, number]
+  expect([x0, y0, x1, y1]).toEqual([talker.at.x, talker.at.y, teammate.at.x, teammate.at.y])
+  const top = (y0 - cy) / (y0 - 2 * cy + y1)
+  const along = (from: number, control: number, to: number) => (1 - top) ** 2 * from + 2 * top * (1 - top) * control + top ** 2 * to
+  expect(Math.abs(along(x0, cx, x1) - team.x)).toBeLessThan(3)
+  expect(Math.abs(along(y0, cy, y1) - team.y)).toBeLessThan(3)
 })
 
 it('lines the ways up side by side on the introduction\'s page and one under another on a Your games slide', async () => {
