@@ -106,13 +106,12 @@
   display: flex;
   flex: 1;
   flex-direction: column;
+  gap: 20px;
   min-width: 0;
 }
 
-/* The frame with the space under it, so a pointer that moves from the frame down to the prompts stays on one of them. */
 .media {
   min-width: 0;
-  padding-bottom: 20px;
 }
 
 /* The prompts above the part's name, pitch, and add-ons, or with hover in their place (below). */
@@ -134,19 +133,14 @@
 }
 
 /* With hover, the prompts and the part's name, pitch, and add-ons share one place, and the prompts show instead of the
-   rest while `.below` sets `--area-prompts` to 1. The delay leaves the slide as it is while the pointer only crosses the
-   frame: the pointer reaches the prompts or the rest, whichever shows, only once it ends, so a click in the meantime
-   lands on what shows. The prompts are as tall as their list, so a pointer below it leaves them. */
+   rest, at once, while `.below` sets `--area-prompts` to 1. */
 @media (hover: hover) {
   .prompts,
   .about {
     grid-area: 1 / 1;
-    /* In the shorthand: minification moves a `transition-behavior` declaration before it, which the shorthand resets. */
-    transition: opacity 0.15s ease 0.08s, pointer-events 0s 0.08s allow-discrete;
   }
 
   .prompts {
-    align-self: start;
     opacity: var(--area-prompts, 0);
     pointer-events: var(--area-prompts-pointer, none);
   }
@@ -156,9 +150,10 @@
     pointer-events: var(--area-about-pointer, auto);
   }
 
-  /* The pointer is on the frame or on the prompts, or a key moved the focus to a prompt. */
-  .media:hover + .below,
-  .below:has(.prompts:hover, .prompts :focus-visible) {
+  /* The pointer is anywhere on the slide, the space under its content included, unless a key moved the focus into the
+     rest; or a key moved the focus to a prompt. */
+  .slideBody:hover > .below:not(:has(.about :focus-visible)),
+  .below:has(.prompts :focus-visible) {
     --area-prompts: 1;
     --area-prompts-pointer: auto;
     --area-about-pointer: none;
@@ -279,12 +274,6 @@
   .part,
   .prompt {
     transition: none;
-  }
-
-  /* The prompts and the rest still wait out the delay, then change at once. */
-  .prompts,
-  .about {
-    transition-duration: 0s;
   }
 
   .slides {
