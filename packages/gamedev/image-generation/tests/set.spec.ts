@@ -2,14 +2,15 @@
  * A whole set of images in one `image_generate` call, as a Session's agent calls it: the real tool runtime and executor
  * run each call against a fake WASD Engine API, every path is taken before the first request, the plugin's places are
  * shared by every call, each image is cut out, fitted, and saved as it arrives, a cancelled call keeps what it saved,
- * the images of each request stay within what one request sends, an image that may have been charged without coming
- * back is not tried again, a slow image is waited for past undici's own time limits, and the result shows one numbered
- * picture of the set, with small images enlarged by whole multiples.
+ * the images of each request stay within what one request sends, each file once, an image that may have been charged
+ * without coming back is not tried again, an image made but not saved stays in the data folder, a slow image is waited
+ * for past undici's own time limits and its download past the generation's, and the result shows one numbered picture
+ * of the set, with small images enlarged by whole multiples.
  */
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import sharp from 'sharp'
 import { Agent, getGlobalDispatcher, setGlobalDispatcher } from 'undici'
@@ -253,6 +254,25 @@ describe('image_generate with items', () => {
     expect(current.api.requests).toHaveLength(5)
   }, TIMEOUT)
 
+  it('sends and counts each image file once a request, where it is first named', async () => {
+    const current = await composed()
+    await mkdir(join(current.work, 'refs'), { recursive: true })
+    for (let index = 1; index <= 14; index++) await writeFile(join(current.work, 'refs', `r${String(index).padStart(2, '0')}.png`), await solidImage(16, 16, 'png', { r: index * 10, g: 0, b: 0 }))
+    const shared = Array.from({ length: 13 }, (_, index) => `refs/r${String(index + 1).padStart(2, '0')}.png`)
+    // The shared images name two files again; the first item names one of them again and one more, the second the
+    // folder of all 14.
+    const result = await callTool(current, 'image_generate', {
+      folder: 'icons', images: [...shared, 'refs/r01.png', `${current.work}/refs/./r02.png`],
+      items: [{ path: 'a.png', prompt: 'item 1', images: ['refs/r03.png', 'refs/r14.png'] }, { path: 'b.png', prompt: 'item 2', images: ['refs'] }],
+    })
+    expect(result.isError, text(result)).toBe(false)
+    const sentBy = (prompt: string): string[] => sentImages(current.api.requests.find(request => itemPrompt(request) === prompt))
+    const sharedImages = await Promise.all(shared.map(async name => (await readFile(join(current.work, name))).toString('base64')))
+    const last = (await readFile(join(current.work, 'refs', 'r14.png'))).toString('base64')
+    expect(sentBy('item 1')).toEqual([...sharedImages, last])
+    expect(sentBy('item 2')).toEqual([...sharedImages, last])
+  }, TIMEOUT)
+
   it('ends a cancelled call with its cancellation, keeping the images it saved and giving up the other paths', async () => {
     const current = await composed()
     current.api.answer = request => itemPrompt(request) === 'item 1' ? undefined : { stalled: 'headers' }
@@ -340,39 +360,73 @@ describe('image_generate with items', () => {
     expect(text(single)).toBe('Error: The image was made but could not be saved: its download broke off.')
   }, TIMEOUT)
 
-  it('ends a generation at its time limit: may have been charged without an answer, made but not saved when the image was arriving', async () => {
-    const current = await composed({ generationTimeoutMs: 2_000, batchTimeoutMs: 40_000 })
-    current.api.answer = request => ({ 'item 2': { stalled: 'headers' }, 'item 3': { stalled: 'body' } } as const)[itemPrompt(request)]
-    const result = await callTool(current, 'image_generate', { folder: 'icons', items: numbered(3) })
+  it('waits for an answer up to the generation\'s time limit and for a download up to the call\'s, so a slow download is saved', async () => {
+    // Answers by 2 s after each request, and downloads by 7 s after the call starts: 37 s of call, less 30 s to save.
+    const current = await composed({ generationTimeoutMs: 2_000, batchTimeoutMs: 37_000 })
+    current.api.answer = request => ({ 'item 2': { stalled: 'headers' }, 'item 3': { stalled: 'body' }, 'item 4': { slow: 3_500 } } as const)[itemPrompt(request)]
+    const result = await callTool(current, 'image_generate', { folder: 'icons', items: numbered(4) })
     expect(result.isError, text(result)).toBe(false)
-    expect(current.api.requests).toHaveLength(3)
+    expect(current.api.requests).toHaveLength(4)
     expect(text(result).split('\n').slice(1, 6)).toEqual([
-      'In icons: 1 i01.png',
+      'In icons: 1 i01.png, 4 i04.png',
       'Not made (may have been charged):',
       '2 i02.png: Nano Banana did not answer within 2 s. The image may have been made and charged.',
       'Made but not saved:',
       '3 i03.png: its download broke off',
     ])
-    expect(await files(join(current.work, 'icons'))).toEqual(['i01.png'])
+    expect(await files(join(current.work, 'icons'))).toEqual(['i01.png', 'i04.png'])
+    expect(await readFile(join(current.work, 'icons', 'i04.png'))).toEqual(current.api.image.data)
   }, TIMEOUT)
 
   it('lists an image whose request may have reached the API without an image coming back as may have been charged, without trying it again', async () => {
     const current = await composed()
-    current.api.answer = request => ({ 'item 2': { dropped: true }, 'item 3': { empty: true } } as const)[itemPrompt(request)]
-    const result = await callTool(current, 'image_generate', { folder: 'icons', items: numbered(3) })
+    // A 504 without the API's error JSON comes from a server on the way, which may have passed the request on.
+    current.api.answer = request => ({ 'item 2': { dropped: true }, 'item 3': { empty: true }, 'item 4': { failure: { status: 504 } } } as const)[itemPrompt(request)]
+    const result = await callTool(current, 'image_generate', { folder: 'icons', items: numbered(4) })
     expect(result.isError, text(result)).toBe(false)
-    expect(current.api.requests).toHaveLength(3)
-    expect(text(result).split('\n').slice(1, 5)).toEqual([
+    expect(current.api.requests).toHaveLength(4)
+    expect(text(result).split('\n').slice(1, 6)).toEqual([
       'In icons: 1 i01.png',
       'Not made (may have been charged):',
       `2 i02.png: The connection to WASD Engine at ${current.api.origin} failed before it answered: fetch failed. The image may have been made and charged.`,
       '3 i03.png: WASD Engine answered without an image file. The image may have been made and charged.',
+      `4 i04.png: A server between this computer and WASD Engine at ${current.api.origin} answered HTTP 504 before WASD Engine did. The image may have been made and charged.`,
     ])
-    expect(result.value).toMatchObject({ set: { items: [{ status: 'made' }, { status: 'unanswered' }, { status: 'unanswered' }] } })
+    expect(result.value).toMatchObject({ set: { items: [{ status: 'made' }, { status: 'unanswered' }, { status: 'unanswered' }, { status: 'unanswered' }] } })
     current.api.answer = () => ({ dropped: true })
     const single = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'coin.png' })
     expect(text(single)).toBe(`Error: The connection to WASD Engine at ${current.api.origin} failed before it answered: fetch failed. The image may have been made and charged.`)
-    expect(current.api.requests).toHaveLength(4)
+    expect(current.api.requests).toHaveLength(5)
+  }, TIMEOUT)
+
+  it('keeps an image that was made but could not be saved in the data folder, and says where', async () => {
+    const current = await composed()
+    // Something puts a folder where the image goes while it is made, so the finished image cannot take the path.
+    const blocked: Readonly<Record<string, string>> = { 'item 2': join(current.work, 'icons', 'i02.png'), 'a coin': join(current.work, 'coin.png') }
+    current.api.delayOf = (request) => {
+      const path = blocked[itemPrompt(request)]
+      if (path !== undefined) {
+        rmSync(path)
+        mkdirSync(path)
+        writeFileSync(join(path, 'inside.txt'), 'x')
+      }
+      return 0
+    }
+    const result = await callTool(current, 'image_generate', { folder: 'icons', items: numbered(2) })
+    expect(result.isError, text(result)).toBe(false)
+    const lines = text(result).split('\n')
+    expect(lines.slice(1, 3)).toEqual(['In icons: 1 i01.png', 'Made but not saved:'])
+    const kept = /^2 i02\.png: .+; it is kept 7 days at (.+)$/u.exec(lines[3] ?? '')?.[1] ?? ''
+    expect(dirname(dirname(kept))).toBe(join(current.data, 'raw'))
+    expect(basename(kept)).toBe('02-i02.png')
+    expect(await readFile(kept)).toEqual(current.api.image.data)
+    expect(result.value).toMatchObject({ set: { items: [{ status: 'made' }, { status: 'unsaved' }] } })
+    const single = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'coin.png' })
+    expect(single.error?.info).toEqual({ name: 'ImageGenerationError', code: 'IMAGE_NOT_SAVED' })
+    const singleKept = /^Error: The image was made but could not be saved: .+; it is kept 7 days at (.+)\.$/u.exec(text(single))?.[1] ?? ''
+    expect(basename(singleKept)).toBe('01-coin.png')
+    expect(await readFile(singleKept)).toEqual(current.api.image.data)
+    expect(current.api.requests).toHaveLength(3)
   }, TIMEOUT)
 
   it('tries again an image that Nano Banana answered without, which costs nothing', async () => {
@@ -529,10 +583,16 @@ describe('image_generate with items', () => {
     for (let index = 1; index <= 15; index++) await writeFile(join(current.work, 'refs', `r${String(index)}.png`), await solidImage(16, 16))
     const before = await files(current.work)
     const refs = Array.from({ length: 10 }, (_, index) => `refs/r${String(index + 1)}.png`)
+    const more = Array.from({ length: 5 }, (_, index) => `refs/r${String(index + 11)}.png`)
+    // Absolute paths, which reach the checks as they are named.
+    const icon = `${current.work}/icons/a.png`
     const cases: Array<[Record<string, unknown>, string]> = [
       [{ items: [{ path: 'a.png', prompt: 'x' }, { path: 'a.png', prompt: 'y' }], folder: 'icons' }, 'items[0] and items[1] name the same file.'],
+      [{ items: [{ path: icon, prompt: 'x' }, { path: `${current.work}/icons/./a.png`, prompt: 'y' }] }, 'items[0] and items[1] name the same file.'],
+      [{ items: [{ path: icon, prompt: 'x' }, { path: `${current.work}/refs/../icons//a.png`, prompt: 'y' }] }, 'items[0] and items[1] name the same file.'],
+      [{ items: [{ path: 'a.jpg', prompt: 'x' }], folder: 'icons', sheet: `${current.work}/icons/./a.jpg` }, 'sheet names the same file as items[0].'],
       [{ items: numbered(3).map((item, index) => ({ ...item, path: ['a.png', 'b.png', 'c.png'][index] })), folder: 'icons' }, '2 files exist: b.png, c.png. Pass replace: true or other paths.'],
-      [{ items: [{ path: 'a.png', prompt: 'x', images: refs.slice(0, 5) }], images: refs, folder: 'icons' }, 'items[0] sends 15 images with the shared ones; at most 14.'],
+      [{ items: [{ path: 'a.png', prompt: 'x', images: more }], images: refs, folder: 'icons' }, 'items[0] sends 15 images with the shared ones; at most 14.'],
       [{ items: [{ path: 'a.png', prompt: 'x' }], images: ['refs'], folder: 'icons' }, 'refs holds 15 images; pass at most 14 of them by path.'],
       [{ items: [{ path: 'a.png', prompt: 'x' }], folder: 'icons', sheet: 'shots/taken.jpg' }, 'sheet exists: shots/taken.jpg. Pass another name.'],
       [{ items: [{ path: 'a.png', prompt: 'x' }], folder: 'icons', sheet: 'shots/new.png' }, 'sheet must end in .jpg or .jpeg.'],

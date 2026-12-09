@@ -14,7 +14,7 @@ import {
   type AudioSamples, type WaveformColumns,
 } from '@deepseek-ai/dsh-game-audio/audio'
 import { ATTACHED_IMAGE_SCHEMA, isNetworkPath, replaceableFile } from '@deepseek-ai/dsh-game-mcp/kit'
-import type { InferValue } from '@deepseek-ai/dsh-tools'
+import { ToolArgsError, type InferValue } from '@deepseek-ai/dsh-tools'
 import type { ElevenLabsAudioFormat } from './types.ts'
 
 /** Longest prompt of a sound effect, its style included. */
@@ -174,16 +174,20 @@ export interface PlanOptions {
   readonly resolve: (requested: string) => Promise<string>
 }
 
-/** A call refused before anything was paid. */
-export class SoundRefusal extends Error {
+/**
+ * A call refused before anything was paid, for its arguments or the files they name. It is a `ToolArgsError`, so a tool
+ * result keeps its code, `INVALID_ARGS`; its message is its problems, one per line.
+ */
+export class SoundRefusal extends ToolArgsError {
   override name = 'SoundRefusal'
 
   /**
    * @param problems - what is wrong, one sentence each; a set's refusal lists every problem found.
    * @param set - whether the call named a set, whose refusal ends by saying that no sound was made.
    */
-  constructor(readonly problems: readonly string[], set: boolean) {
-    super([...problems, ...set ? ['Nothing was made.'] : []].join('\n'))
+  constructor(problems: readonly string[], set: boolean) {
+    super([...problems])
+    this.message = [...problems, ...set ? ['Nothing was made.'] : []].join('\n')
   }
 }
 

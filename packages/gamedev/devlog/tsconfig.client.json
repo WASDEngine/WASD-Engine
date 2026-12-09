@@ -30,6 +30,9 @@
       "path": "../../client/locale/tsconfig.client.json"
     },
     {
+      "path": "../../client/store"
+    },
+    {
       "path": "../../client/ui-conversation/tsconfig.client.json"
     },
     {

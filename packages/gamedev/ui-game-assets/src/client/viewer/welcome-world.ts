@@ -255,8 +255,9 @@ export class WelcomeWorld {
     return (Math.exp(-across * across * 14) * 0.5 + Math.exp(-across * across * 900)) * along * along
   })
   private readonly halos: SpriteMaterial[] = []
+  // three.js draws transparent things after the level, so the depth test keeps the glow behind the level's surfaces.
   private readonly backdrop = new SpriteMaterial({
-    map: this.soft, color: BRAND, transparent: true, depthWrite: false, depthTest: false, toneMapped: false,
+    map: this.soft, color: BRAND, transparent: true, depthWrite: false, depthTest: true, toneMapped: false,
   })
   private readonly beam = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({
     map: this.streak, transparent: true, blending: AdditiveBlending, depthTest: false, depthWrite: false, toneMapped: false,
@@ -391,7 +392,13 @@ export class WelcomeWorld {
    */
   setStill(still: boolean): void {
     this.still = still
-    if (still) this.time = SETTLED
+    if (still) {
+      // The clock goes to the settled time, which may come before the last selection or touch: both count as long past,
+      // so the selection keeps its settled size and the rings do not start again once the level moves.
+      this.time = SETTLED
+      this.pickedAt = -Infinity
+      this.pokedAt = -Infinity
+    }
     this.pose(still ? undefined : 0)
   }
 
@@ -549,7 +556,8 @@ export class WelcomeWorld {
     if (hit !== undefined && piece !== undefined && piece === this.water) this.touch(piece, hit.point)
     if (piece === undefined || piece.part.ground === true || piece === this.picked) return
     this.picked = piece
-    this.pickedAt = this.time
+    // A level that holds still shows a new selection settled, and keeps it so once the level moves.
+    this.pickedAt = this.still ? -Infinity : this.time
   }
 
   /**

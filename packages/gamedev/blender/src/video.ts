@@ -14,7 +14,7 @@ import type { BigIntStats } from 'node:fs'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
-import { defineAppTool, formatBytes, materializePayload, type AppTool, type AppToolDependencies } from '@deepseek-ai/dsh-app-mcp'
+import { defineAppTool, formatBytes, materializePayload, type AppTool, type AppToolDependencies, type AppToolResult } from '@deepseek-ai/dsh-app-mcp'
 import { absolutePath } from './paths.ts'
 import type { BlenderScripts, ScriptCallReport } from './scripts.ts'
 
@@ -408,12 +408,39 @@ async function runFile(folder: string, path: string): Promise<Uint8Array> {
 }
 
 /**
+ * The result of an edit from its run's report and files.
+ * @param report - the script call's report.
+ * @returns the timeline and the first sheets, or why the edit failed.
+ */
+async function editResult(report: ScriptCallReport): Promise<AppToolResult> {
+  const run = report.runs[0]
+  const files = run === undefined ? undefined : join(run.folder, 'files')
+  if (run === undefined || files === undefined || run.status === 'not-started') return { text: failureText(report), isError: true }
+  const read = async (name: string): Promise<string | undefined> => {
+    try {
+      return await readFile(join(files, name), 'utf8')
+    } catch {
+      // The run writes one of report.json and error.json; the other is absent.
+      return undefined
+    }
+  }
+  const problem = await read('error.json')
+  if (problem !== undefined) return { text: EditError.parse(JSON.parse(problem)).message, isError: true }
+  const written = await read('report.json')
+  if (written === undefined || run.status !== 'finished') return { text: failureText(report), isError: true }
+  const parsed = EditReport.parse(JSON.parse(written))
+  const shown = parsed.sheets.slice(0, SHOWN_SHEETS)
+  const images = await Promise.all(shown.map(async path => ({ data: await runFile(files, path), mimeType: 'image/jpeg' as const })))
+  return { text: [...report.notes, editReportText(parsed, shown.length)].join('\n\n'), images }
+}
+
+/**
  * Build `edit_video`.
  * @param dependencies - the data directory and the time limits.
  * @param scripts - the server's script runs, which render the edit.
  * @returns the tool.
  */
-export function editVideoTool(dependencies: AppToolDependencies, scripts: Pick<BlenderScripts, 'run'>): AppTool<z.ZodRawShape> {
+export function editVideoTool(dependencies: AppToolDependencies, scripts: Pick<BlenderScripts, 'runAndRead'>): AppTool<z.ZodRawShape> {
   const defaultTimeoutSeconds = Math.round(dependencies.requestTimeoutMs / 1000)
   const maxTimeoutSeconds = Math.max(1, Math.floor(dependencies.maxTimeoutMs / 1000))
   return defineAppTool({
@@ -432,36 +459,17 @@ export function editVideoTool(dependencies: AppToolDependencies, scripts: Pick<B
       await mkdir(folder, { recursive: true })
       const editPath = join(folder, `${randomUUID()}.json`)
       await writeFile(editPath, JSON.stringify(spec))
-      let report: ScriptCallReport
       try {
-        report = await scripts.run({
+        // The result reads the run's files while newer calls cannot prune its folder.
+        return await scripts.runAndRead({
           script: await materializePayload(EDIT_VIDEO_SCRIPT, dependencies.dataRoot),
           runs: [{ args: [editPath], name: 'edit-video' }],
           timeoutMs: (args.timeout_seconds ?? defaultTimeoutSeconds) * 1000,
           callTimeoutMs: dependencies.maxTimeoutMs,
-        }, signal)
+        }, signal, editResult)
       } finally {
         await rm(editPath, { force: true })
       }
-      const run = report.runs[0]
-      const files = run === undefined ? undefined : join(run.folder, 'files')
-      if (run === undefined || files === undefined || run.status === 'not-started') return { text: failureText(report), isError: true }
-      const read = async (name: string): Promise<string | undefined> => {
-        try {
-          return await readFile(join(files, name), 'utf8')
-        } catch {
-          // The run writes one of report.json and error.json; the other is absent.
-          return undefined
-        }
-      }
-      const problem = await read('error.json')
-      if (problem !== undefined) return { text: EditError.parse(JSON.parse(problem)).message, isError: true }
-      const written = await read('report.json')
-      if (written === undefined || run.status !== 'finished') return { text: failureText(report), isError: true }
-      const parsed = EditReport.parse(JSON.parse(written))
-      const shown = parsed.sheets.slice(0, SHOWN_SHEETS)
-      const images = await Promise.all(shown.map(async path => ({ data: await runFile(files, path), mimeType: 'image/jpeg' as const })))
-      return { text: [...report.notes, editReportText(parsed, shown.length)].join('\n\n'), images }
     },
   })
 }

@@ -294,10 +294,9 @@ export class AudioApi {
     try {
       const parsed = ErrorJson.safeParse(JSON.parse((await readBounded(response, MAX_JSON_BYTES, signal)).toString('utf8')))
       if (parsed.success) message = parsed.data.error.message
-    } catch (error) {
+    } catch {
       signal.throwIfAborted()
-      // A body that is not the API's error JSON: the status alone explains the failure.
-      if (!(error instanceof SyntaxError || error instanceof AudioRequestError)) throw error
+      // A body that is not the API's error JSON, or whose reading failed: the status alone explains the failure.
     }
     const status = response.status
     const details = { apiMessage: message }

@@ -1,15 +1,17 @@
 /**
  * The WASD Engine API's image route, which makes images with Google's Nano Banana 2.1 and prices them against the
  * signed-in account: `POST /v1/images/generate`. Each call sends the account's token in `x-dsh-auth-token` and never
- * follows redirects. A failed call throws {@link ImageRequestError} with a message that says what the agent or the user
- * can do and a code that says what failed, and {@link classifyFailure} tells the set runner what such a failure means
- * for the item and the set. {@link waitingFetch} sends the requests.
+ * follows redirects, and waits for the answer up to the generation's time limit; the image's download is not part of
+ * that limit. A failed call throws {@link ImageRequestError} with a message that says what the agent or the user can do
+ * and a code that says what failed, and {@link classifyFailure} tells the set runner what such a failure means for the
+ * item and the set. {@link waitingFetch} sends the requests.
  * @module @deepseek-ai/dsh-image-generation/src/api
  */
 import { z } from 'zod'
 import type { Dispatcher } from 'undici'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { gatewayStatusFailure, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure } from '@deepseek-ai/dsh-game-mcp/kit'
+import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { IMAGE_ERROR, type ImageErrorCode } from './errors.ts'
 import type { GeneratedImage, ImageAspectRatio, ImageFormat, ImageSize, SentImage } from './types.ts'
 
@@ -18,6 +20,15 @@ export const MAX_IMAGE_BYTES = 64 * 1024 * 1024
 
 /** Largest error body the client reads. */
 const MAX_ERROR_BYTES = 1024 * 1024
+
+/** The code of the time limit on the wait for the API's answer. */
+const ANSWER_TIMEOUT = 'IMAGE_GENERATION_TIMEOUT'
+
+/**
+ * The header the API sets on every answer it makes itself, its errors included, and that a proxy or load balancer
+ * answering in its place does not set.
+ */
+const REQUEST_ID_HEADER = 'x-request-id'
 
 /**
  * How the gateway's refusal (422) begins when Nano Banana answered without an image, which one more try may fix and
@@ -32,8 +43,8 @@ const NO_IMAGE_REFUSAL = 'Nano Banana answered without an image'
 export const MAYBE_CHARGED = 'The image may have been made and charged.'
 
 /**
- * Pause before an item is tried again after a connection that never sent its request, a 502, a 504, or the API's
- * refusal of an answer without an image.
+ * Pause before an item is tried again after a connection that never sent its request, the API's own 502 or 504, or the
+ * API's refusal of an answer without an image.
  */
 const RETRY_PAUSE_MS = 2_000
 
@@ -45,9 +56,10 @@ const PAUSES: GatewayPauses = { retryMs: RETRY_PAUSE_MS, unavailableMs: UNAVAILA
 
 /**
  * What a failed request met: an error status; a connection that never sent the request (`unsent`); no image back from
- * a request that may have reached the API, because the connection failed or the API answered without a file
- * (`unanswered`); a signed-out app; the API's refusal of an answer without an image (`no-image`); no answer within the
- * generation's time limit; or an image that the API answered with, and so charged, but that did not arrive whole.
+ * a request that may have reached the API, because the connection failed, a server on the way answered a 502 or 504
+ * before the API did, or the API answered without a file (`unanswered`); a signed-out app; the API's refusal of an
+ * answer without an image (`no-image`); no answer within the generation's time limit; or an image that the API answered
+ * with, and so charged, but that did not arrive whole.
  */
 export type ImageFailureKind = 'status' | 'unsent' | 'unanswered' | 'signed-out' | 'no-image' | 'timeout' | 'lost'
 
@@ -101,13 +113,14 @@ export class ImageRequestError extends HarnessError {
 
 /**
  * What a failed generation means for its item and for the set, as the set runner of `@deepseek-ai/dsh-game-mcp/kit`
- * reads it. A busy API (429) waits its retry-after and tries again. A connection that never sent the request, a 502 or
- * 504, and the API's refusal of an answer without an image (422) are tried once more; a 503 once more, and then the set
- * stops. A signed-out app, a refused sign-in (401, 403), and the usage limit (402) stop the set. Any other refusal, such
- * as Google's safety filters (422), fails the item alone. So does a request that may have reached the API without an
- * image coming back, as when the connection failed, the API answered without a file, or no answer came in the
- * generation's time limit, an image that did not arrive whole, and a failure on this computer: the API may have made and
- * charged that image, and trying again could pay for it twice.
+ * reads it. A busy API (429) waits its retry-after and tries again. A connection that never sent the request, the API's
+ * own 502 or 504, and the API's refusal of an answer without an image (422) are tried once more; a 503 once more, and
+ * then the set stops. A signed-out app, a refused sign-in (401, 403), and the usage limit (402) stop the set. Any other
+ * refusal, such as Google's safety filters (422), fails the item alone. So does a request that may have reached the API
+ * without an image coming back, as when the connection failed, a server on the way answered a 502 or 504 before the API
+ * did, the API answered without a file, or no answer came in the generation's time limit, an image that did not arrive
+ * whole, and a failure on this computer: the API may have made and charged that image, and trying again could pay for
+ * it twice.
  * @param error - what the generation threw.
  * @returns what the runner does.
  */
@@ -146,6 +159,8 @@ export interface ImageApiOptions {
    * @returns the credential, or undefined while signed out.
    */
   readonly access: (url: string) => Promise<ImageAccess | undefined>
+  /** Time limit of one generation: how long a request waits for the API's answer, before the image's download. */
+  readonly generationTimeoutMs: number
   /** HTTP client; the plugin passes {@link waitingFetch}. */
   readonly fetch: typeof fetch
 }
@@ -178,7 +193,8 @@ export interface GenerationRequest {
   readonly size: ImageSize
 }
 
-const ErrorJson = z.object({ error: z.object({ message: z.string() }) })
+/** The API's error answer, as it words every error it makes itself. */
+const ErrorJson = z.object({ type: z.literal('error'), error: z.object({ type: z.string(), message: z.string() }) })
 
 /** The file type of each image media type the API answers with. */
 const FORMATS: Readonly<Record<string, ImageFormat>> = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/webp': 'webp' }
@@ -211,6 +227,28 @@ function dimension(response: Response, name: string): number | undefined {
   return Number.isInteger(value) && value > 0 ? value : undefined
 }
 
+/**
+ * What the body of an answer with an error status says.
+ * @returns the API's message when the body is the API's error JSON, and whether the API made the answer itself: true
+ * for its error JSON, false for any other body, and, for a body that broke off, whether the answer has the header the
+ * API sets.
+ * @throws the signal's reason when it aborts while the body is read.
+ */
+async function errorBody(
+  response: Response, signal: AbortSignal,
+): Promise<{ readonly message: string | undefined; readonly fromApi: boolean }> {
+  try {
+    const parsed = ErrorJson.safeParse(JSON.parse((await readBounded(response, MAX_ERROR_BYTES, signal)).toString('utf8')))
+    return parsed.success ? { message: parsed.data.error.message, fromApi: true } : { message: undefined, fromApi: false }
+  } catch (error) {
+    signal.throwIfAborted()
+    // A body that is not JSON, or larger than the API's errors, is not the API's. One that broke off leaves the status
+    // to explain the failure.
+    const brokeOff = !(error instanceof SyntaxError || error instanceof ImageRequestError)
+    return { message: undefined, fromApi: brokeOff && response.headers.has(REQUEST_ID_HEADER) }
+  }
+}
+
 /** The WASD Engine image API as the tool calls it. */
 export class ImageApi {
   /** @param options - API origin, credential, and HTTP client. */
@@ -219,12 +257,15 @@ export class ImageApi {
   /**
    * Make one image.
    * @param request - the prompt, the images to send, and the image's shape and size.
-   * @param signal - cancellation; a generation the API finished is still charged.
+   * @param signal - cancellation, also of the image's download, which the generation's time limit does not cover; a
+   * generation the API finished is still charged.
    * @returns the image file as the API returned it.
    * @throws ImageRequestError when the app is signed out, the request is never sent (kind `unsent`), the connection
-   * fails after it opened or the API answers without an image file (kind `unanswered`, which the API may have charged),
-   * the API refuses the request, or the image's download breaks off after the API answered with it, also when the
-   * signal stops it (kind `lost`); the signal's reason when it aborts before the API answers with an image.
+   * fails after it opened, a server on the way answers a 502 or 504 before the API did, or the API answers without an
+   * image file (kind `unanswered`, which the API may have charged), no answer comes within the generation's time limit
+   * (kind `timeout`, which the API may have charged), the API refuses the request, or the image's download breaks off
+   * after the API answered with it, also when the signal stops it (kind `lost`); the signal's reason when it aborts
+   * before the API answers with an image.
    */
   async generate(request: GenerationRequest, signal: AbortSignal): Promise<GeneratedImage> {
     const url = new URL('/v1/images/generate', this.options.apiOrigin).href
@@ -239,19 +280,28 @@ export class ImageApi {
       size: request.size,
     }
     let response: Response
+    // The time limit covers the wait for the answer alone: its timer is cleared once the answer arrives, and the body,
+    // which the API charged when it answered with an image, then follows the caller's signal.
+    const answer = deadline(signal, this.options.generationTimeoutMs, ANSWER_TIMEOUT)
     try {
       response = await this.options.fetch(url, {
         method: 'POST',
         redirect: 'error',
-        signal,
+        signal: answer.signal,
         headers: { 'x-dsh-auth-token': access.token, 'accept': 'image/*', 'content-type': 'application/json' },
         body: JSON.stringify(body),
       })
     } catch (error) {
       signal.throwIfAborted()
+      if (timeoutOf(answer.signal, ANSWER_TIMEOUT) !== undefined) {
+        const seconds = String(Math.round(this.options.generationTimeoutMs / 1000))
+        throw new ImageRequestError(`Nano Banana did not answer within ${seconds} s. ${MAYBE_CHARGED}`, undefined, { kind: 'timeout' })
+      }
       const why = error instanceof Error ? error.message : String(error)
       if (requestNeverSent(error)) throw new ImageRequestError(`Cannot reach WASD Engine at ${this.options.apiOrigin}: ${why}`, undefined, { kind: 'unsent' })
       throw new ImageRequestError(`The connection to WASD Engine at ${this.options.apiOrigin} failed before it answered: ${why}. ${MAYBE_CHARGED}`, undefined, { kind: 'unanswered' })
+    } finally {
+      answer[Symbol.dispose]()
     }
     if (!response.ok) {
       if (response.status === 401) await access.reject()
@@ -275,17 +325,18 @@ export class ImageApi {
     return { data, format, width, height }
   }
 
+  /**
+   * The error of an answer with an error status, worded by its status and the API's message. A 502 or 504 that the API
+   * did not make itself, as a proxy's or a load balancer's that may have passed the request on, is kind `unanswered`.
+   * @throws the signal's reason when it aborts while the body is read.
+   */
   private async failure(response: Response, signal: AbortSignal): Promise<ImageRequestError> {
-    let message: string | undefined
-    try {
-      const parsed = ErrorJson.safeParse(JSON.parse((await readBounded(response, MAX_ERROR_BYTES, signal)).toString('utf8')))
-      if (parsed.success) message = parsed.data.error.message
-    } catch (error) {
-      signal.throwIfAborted()
-      // A body that is not the API's error JSON: the status alone explains the failure.
-      if (!(error instanceof SyntaxError || error instanceof ImageRequestError)) throw error
-    }
+    const { message, fromApi } = await errorBody(response, signal)
     const status = response.status
+    if ((status === 502 || status === 504) && !fromApi) {
+      return new ImageRequestError(`A server between this computer and WASD Engine at ${this.options.apiOrigin} answered HTTP ${String(status)} `
+        + `before WASD Engine did. ${MAYBE_CHARGED}`, status, { kind: 'unanswered' })
+    }
     const details: ImageFailureDetails = { retryAfterSeconds: retryAfterSeconds(response), apiMessage: message }
     switch (status) {
       case 401:

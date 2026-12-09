@@ -118,6 +118,12 @@ export class GodotSession {
    * new run while the window has the same size.
    */
   screenshot: ScreenshotFrame | undefined
+  /**
+   * The game in which the time limit of a `godot_play` call passed while it was stuck in one frame, with that frame,
+   * or while it had not answered a step's code, with the time the limit passed (milliseconds since the epoch): the next
+   * `godot_play` restarts the game while it is still stuck in that frame, or in a frame that began by that time.
+   */
+  stuck: { readonly run: GodotRun; readonly frame?: number; readonly at: number } | undefined
   /** Whether the Session closed. */
   closed = false
   private unsubscribe: (() => void) | undefined

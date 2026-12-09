@@ -64,7 +64,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 ### 音频模块
 
-`./audio` 导出是浏览器安全的，且没有依赖：客户端打包纯净性检查只把 `@deepseek-ai/dsh-game-audio/audio` 作为可内联的线路层放行，因此音频标签页内联它，而 Host 工具和 SuperCollider 导入它。
+`./audio` 导出是浏览器安全的，且没有依赖：客户端打包纯净性检查只把 `@deepseek-ai/dsh-game-audio/audio` 作为可内联的线路层放行，因此音频标签页内联它，而 Host 工具和 SuperCollider 导入它。出于这个原因，它的错误继承 `Error` 而不是 `HarnessError`：`WavDecodeError` 和 `DecodePlanError` 带有文件无法解码的原因，调用本模块的每个工具读取该原因，并用自己的措辞报告失败。
 
 | 导出 | 作用 |
 |---|---|
@@ -73,7 +73,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | `probeAudio` | 从几个较小的字节窗口读取文件头信息：WAV 和 AIFF 的块（包括 WAV 采样器块的第一个循环及其类型）、FLAC 的 STREAMINFO、MP3 的 Xing、Info 或 VBRI 帧数减去 LAME 编码器延迟和填充，或按第一帧的比特率估算，以及 Ogg 流最后的 granule 位置；精心构造的文件所述的内容可能少于它实际包含的 |
 | `decodePlan`、`DecodePlanError` | 浏览器的解码器能从文件中得到多少音频，在解码之前按解码器读取的方式从文件的全部字节计算：WAV 文件的采样一直到文件末尾，FLAC 中每个 CRC-8 匹配的帧头的采样（无论其 STREAMINFO 怎么写），解码器从第一帧开始跟随的 MP3 帧链，以及第一个音频流中 CRC-32 匹配的 Ogg 页（按每个 Opus 或 Vorbis 数据包最多能得到的长度计算）；计数到给定长度即停止。对于 MP3 与 Ogg，计划只保留它计入的帧和页，窗口只解码这些，因此解码器得到的音频不会超过计划所允许的 |
 | `openAiff`、`decodeAiff` | 浏览器不解码的 AIFF 和 AIFC 采样：任一字节序的 8 到 32 位整数 PCM、无符号 8 位，以及 32 位和 64 位浮点；`openAiff` 定位采样并逐个读取而不复制，`decodeAiff` 复制全部采样 |
-| `decodeWav`、`decodeWavSteps`、`findWavData`、`encodeWav16`、`WavDecodeError`、`WAV_MAX_CHANNELS`、`WAV_SAMPLE_RATES` | 把 8、16、24、32 位整数 PCM 或 32 位浮点的 WAV 文件（也包括扩展格式；1 到 64 个声道，采样率 1 到 768 kHz）解码为浮点采样，对无法解码的文件给出原因：`findWavData` 根据采样之前的块找到采样，对大文件也可只看其开头的字节，`decodeWav` 解码全部采样或前若干帧，`decodeWavSteps` 则分步完成同样的解码；以及从浮点采样写出 16 位 PCM 的 WAV 文件 |
+| `decodeWav`、`decodeWavSteps`、`findWavData`、`encodeWav16`、`WavDecodeError`、`WAV_MAX_CHANNELS`、`WAV_SAMPLE_RATES` | 把 8、16、24、32 位整数 PCM 或 32 位浮点的 WAV 文件（也包括扩展格式；1 到 64 个声道，采样率 1 到 768 kHz）解码为浮点采样，对无法解码的文件给出原因：`findWavData` 根据采样之前的块找到采样，对大文件也可只看其开头的字节，并把声明为 0 字节的数据块（流式写入程序会留下这种块）读到文件末尾，`decodeWav` 解码全部采样或前若干帧，`decodeWavSteps` 则分步完成同样的解码；以及从浮点采样写出 16 位 PCM 的 WAV 文件 |
 | `analyzeAudio`、`integratedLoudness`、`paddedLoudness`、`loopSeam`、`seamFrames`、`stereoImage`、`seamClicks`、`FAR_BEYOND_FULL_SCALE` | 对交错浮点采样的测量；为 NaN 或无穷大的采样会被计数并按静音读取，因此各项数值都保持有限；`paddedLoudness` 把短于一个 400 毫秒块的声音按包含它、其后为静音的那个块计算响度；`loopSeam` 根据 `seamFrames` 给出的循环跳转两侧的帧测量循环衔接；`FAR_BEYOND_FULL_SCALE` 即 +40 dBFS 的峰值，音频工具和 SuperCollider 的分析从这里起警告这是故障而非电平问题 |
 | `countHits` | 声音的击打：声道混合信号中每 5 毫秒一个的 10 毫秒窗口，其电平在最响窗口的 20 dB 以内、比之前 40 毫秒中最安静的窗口高出至少 9 dB，并且距上一个这样的窗口至少 80 毫秒；以及声音是否平稳，即各窗口的第 10 与第 90 百分位相差不到 8 dB |
 | `trimAndLevel` | 生成的音效如何定稿：除非它循环，否则把静音裁到声音之前 2 毫秒和之后 20 毫秒，并加 2 毫秒淡入和 10 毫秒淡出；然后仅用增益调到某一响度（按表格的方式测量），并限制增益使峰值保持在上限以下 |

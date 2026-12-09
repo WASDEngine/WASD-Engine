@@ -438,9 +438,9 @@ async function copyExclusively(source: string, destination: string): Promise<boo
  * hard links, after which the source goes.
  * @param source - the file.
  * @param destination - the name.
- * @returns false when another file has the name.
+ * @returns `moved`; `copied` when the source cannot be removed and stays; false when another file has the name.
  */
-async function moveExclusively(source: string, destination: string): Promise<boolean> {
+async function moveExclusively(source: string, destination: string): Promise<'moved' | 'copied' | false> {
   try {
     await link(source, destination)
   } catch (error) {
@@ -452,9 +452,12 @@ async function moveExclusively(source: string, destination: string): Promise<boo
   try {
     await rm(source)
   } catch (_sourceHeld) {
-    // EBUSY or EPERM, such as for a file another program holds open: the source stays as a second copy, and the entry has its own.
+    // EBUSY, EPERM, or EACCES, such as for a file another program holds open or one in a folder the user may not
+    // change: the source stays, after a hard link as a second name of the same file, so the file counts as copied, and
+    // an entry that fails removes only the new name.
+    return 'copied'
   }
-  return true
+  return 'moved'
 }
 
 /**
@@ -471,8 +474,8 @@ async function unfile(filed: Filed): Promise<void> {
 }
 
 /**
- * File one media file under the entry's date and title: a file in its folder already stays; a video moves and an image
- * is copied to the first free name.
+ * File one media file under the entry's date and title: a file in its folder already stays; a video moves, or is
+ * copied when its old name cannot be removed, and an image is copied, to the first free name.
  * @param project - the project folder's real path.
  * @param source - the file.
  * @param stem - the date and the title's slug.
@@ -485,9 +488,10 @@ async function fileMedia(project: string, source: MediaSource, stem: string): Pr
   for (let number = 1; ; number++) {
     const destination = join(directory, `${stem}${number === 1 ? '' : `-${String(number)}`}${source.extension}`)
     // Videos are recordings of the game, which no game file uses; an image may be one of the game's own assets.
-    if (source.kind === 'video' ? await moveExclusively(source.real, destination) : await copyExclusively(source.real, destination)) {
-      return { source, destination, action: source.kind === 'video' ? 'moved' : 'copied' }
-    }
+    const action = source.kind === 'video'
+      ? await moveExclusively(source.real, destination)
+      : await copyExclusively(source.real, destination) && 'copied'
+    if (action !== false) return { source, destination, action }
   }
 }
 

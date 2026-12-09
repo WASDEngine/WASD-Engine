@@ -3,10 +3,11 @@
 The server runs this file through its script runs, as ``blender --background --python wasd_edit_video.py -- <edit>``
 runs it, where ``<edit>`` is the path of a JSON file that holds the edit with every default filled in. The run
 measures each file with Blender, lays the scenes out on one timeline, renders the video to an .mp4 file (H.264 with
-AAC sound) unless the edit is a draft, writes the captions beside it as an .srt file, renders sheets of frames, and
-writes ``report.json`` into the folder that ``WASD_OUTPUT_DIR`` names. An edit that cannot be laid out, such as a
-shot that ends past the end of its file or narration longer than its scene, writes ``error.json`` with a message for
-the agent instead, prints that message after ``edit_video:``, and exits with code 2.
+AAC sound) unless the edit is a draft, writes the captions beside it as an .srt file, or without captions removes the
+one an earlier render left there, renders sheets of frames, and writes ``report.json`` into the folder that
+``WASD_OUTPUT_DIR`` names. An edit that cannot be laid out, such as a shot that ends past the end of its file or
+narration longer than its scene, writes ``error.json`` with a message for the agent instead, prints that message after
+``edit_video:``, and exits with code 2.
 
 The timeline counts whole frames from 0; Blender's frame is the timeline frame plus 1. Scenes play in order and the
 shots of a scene play in order with cuts between them. A scene that dissolves into the previous one starts
@@ -213,6 +214,24 @@ def srt_text(captions, fps):
     return '\n'.join(blocks)
 
 
+def write_captions(output, captions, fps):
+    """Write timed ``captions`` beside the video ``output`` as an .srt file of the same name, or, without captions,
+    remove the .srt file of that name, such as one that an earlier render left there, which video players would show
+    with this video.
+
+    Returns the path written and the path removed, each None when there is none.
+    """
+    srt = os.path.splitext(output)[0] + '.srt'
+    if captions:
+        with open(srt, 'w', encoding='utf-8') as handle:
+            handle.write(srt_text(captions, fps))
+        return srt, None
+    if os.path.isfile(srt):
+        os.remove(srt)
+        return None, srt
+    return None, None
+
+
 def gated_level(powers):
     """The level of audio in decibels of full scale from the mean power of its blocks: blocks below -70 dB are left
     out, then blocks more than 10 dB below the mean of the rest, as ITU-R BS.1770 gates loudness, without its frequency
@@ -255,7 +274,8 @@ def value_at(points, frame):
 
 
 def music_levels(bed, narrations, fps, duck_db):
-    """The volume keyframes of one music bed: its fades and its drop under narration, as ``(frame, factor)`` pairs."""
+    """The volume keyframes of one music bed: its fades and its drop under narration, as ``(frame, factor)`` pairs.
+    Narration that plays across the bed's start or end keeps the music down there too."""
     start, end = bed['start_frame'], bed['end_frame']
     length = end - start
     fade_in = min(frames(MUSIC_FADE_IN, fps), length // 4)
@@ -272,10 +292,12 @@ def music_levels(bed, narrations, fps, duck_db):
             spans[-1][1] = span[1]
         else:
             spans.append(span)
-    duck = [(start, full)]
+    duck = []
     for low, high in spans:
         duck += [(low - attack, full), (low, ducked), (high, ducked), (high + release, full)]
-    duck = envelope(duck + [(end, full)])
+    # No breakpoints at the bed's own ends, where one would lift a drop that is still under way: value_at holds the
+    # envelope's ends, and the fades' keys give the bed's ends their values.
+    duck = envelope(duck) or [(start, full)]
     keys = sorted({frame for frame, _ in fades} | {frame for frame, _ in duck if start <= frame <= end})
     return [(frame, value_at(fades, frame) * value_at(duck, frame)) for frame in keys]
 
@@ -1007,11 +1029,12 @@ def run(bpy, edit, folder):
     if not edit['draft']:
         report['output'] = edit['output']
         report['bytes'] = render_video(bpy, scene, edit, plan_value['total_frames'])
-        if plan_value['captions']:
-            srt = os.path.splitext(edit['output'])[0] + '.srt'
-            with open(srt, 'w', encoding='utf-8') as handle:
-                handle.write(srt_text(plan_value['captions'], plan_value['fps']))
-            report['srt'] = srt
+        written, removed = write_captions(edit['output'], plan_value['captions'], plan_value['fps'])
+        if written is not None:
+            report['srt'] = written
+        if removed is not None:
+            report['warnings'].append(f'Removed {removed}, the .srt file of the video\'s name, which players would show with it, as this edit '
+                                      'has no captions.')
     detail = edit['sheet'] == 'detail'
     sheets, shown = render_sheets(bpy, scene, builder, sheet_frames(plan_value, detail), 3 if detail else 6, folder)
     report['sheets'] = sheets

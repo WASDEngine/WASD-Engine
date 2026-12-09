@@ -6,7 +6,7 @@
  * @module @deepseek-ai/dsh-image-generation/src/spec
  */
 import { readFile, stat } from 'node:fs/promises'
-import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { InferArgs, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { kilobytes, namedFileSize, replaceableFile, statOf, type SheetGrid } from '@deepseek-ai/dsh-game-mcp/kit'
 import { IMAGE_ERROR, ImageGenerationError } from './errors.ts'
@@ -212,7 +212,7 @@ export interface ItemSpec {
   readonly format: ImageFormat
   /** The prompt as sent: style, the item's prompt, and the tool's own sentences, a blank line apart. */
   readonly prompt: string
-  /** Absolute paths of the image files sent with the item, in order: the shared ones, then its own. */
+  /** Absolute paths of the image files sent with the item, in order, each file once: the shared ones, then its own. */
   readonly images: readonly string[]
   readonly aspectRatio: ImageAspectRatio
   readonly size: ImageSize
@@ -379,6 +379,17 @@ function checkSettings(settings: ItemSettings, prefix: string): void {
 }
 
 /**
+ * The key that the absolute paths of one file share: the path with its `.`, `..`, and repeated separators resolved, on
+ * Windows with backslashes for its slashes, and in lowercase on macOS and Windows, whose file names ignore case by default.
+ * @param path - absolute path.
+ * @returns the key.
+ */
+function fileKey(path: string): string {
+  const resolved = resolve(path)
+  return process.platform === 'linux' ? resolved : resolved.toLowerCase()
+}
+
+/**
  * Where a path lies below a folder.
  * @param folder - absolute folder.
  * @param path - absolute path.
@@ -515,6 +526,28 @@ async function expandImages(named: readonly string[], host: ResolveHost, exec: T
 }
 
 /**
+ * The images of one request, each file once, where it is first named: a file named twice, as in a call's images and an
+ * item's own, or in a folder and by its own path, is counted, sized, and sent once.
+ * @param lists - the images in the order they are sent.
+ * @returns the files.
+ */
+function onceEach(...lists: readonly NamedImages[]): NamedImages {
+  const seen = new Set<string>()
+  const paths: string[] = []
+  const names: string[] = []
+  for (const list of lists) {
+    for (const [at, path] of list.paths.entries()) {
+      const key = fileKey(path)
+      if (seen.has(key)) continue
+      seen.add(key)
+      paths.push(path)
+      names.push(list.names[at] ?? path)
+    }
+  }
+  return { paths, names }
+}
+
+/**
  * Read an image file a call sends and fit it to what the API takes.
  * @param path - absolute path.
  * @param name - the path as the call named it.
@@ -551,9 +584,11 @@ function pictureGrid(items: readonly ItemSpec[], small: number | undefined, enla
 
 /**
  * Turn one call's arguments into what it makes, or refuse it before any image is paid for: the form, every item with
- * its defaults, prompt as sent, absolute path, and images, each image read and fitted once, the picture's place and
- * grid, and the checks that no two items name one file, that no file exists that the call may not replace, and that
- * the images of each request, with the first image of a `match_first` set, stay within what one request sends.
+ * its defaults, prompt as sent, absolute path, and images, each file once a request and read and fitted once, the
+ * picture's place and grid, and the checks that no two items and no item and the picture name one file, that no file
+ * exists that the call may not replace, and that the images of each request, with the first image of a `match_first`
+ * set, stay within what one request sends. Two paths name one file when they differ only in `.`, `..`, or repeated
+ * separators, or, on macOS and Windows, in case.
  * @param args - the call's arguments, valid against {@link imageParameters}.
  * @param host - the plugin's limits and the resolver of named files.
  * @param exec - the call.
@@ -583,16 +618,15 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
   }
   const seen = new Map<string, number>()
   for (const [index, path] of paths.entries()) {
-    // macOS and Windows file names ignore case by default, so two names that differ only in case are one file there.
-    const key = process.platform === 'linux' ? path : path.toLowerCase()
+    const key = fileKey(path)
     const earlier = seen.get(key)
     if (earlier !== undefined) refuse(`items[${String(earlier)}] and items[${String(index)}] name the same file.`)
     seen.set(key, index)
   }
   const sheetPath = form === 'set' && args.sheet !== undefined ? await host.file(args.sheet, exec) : undefined
   if (sheetPath !== undefined) {
-    const same = paths.findIndex(path => path === sheetPath)
-    if (same >= 0) refuse(`sheet names the same file as items[${String(same)}].`)
+    const same = seen.get(fileKey(sheetPath))
+    if (same !== undefined) refuse(`sheet names the same file as items[${String(same)}].`)
     if (await statOf(sheetPath) !== undefined) refuse(`sheet exists: ${args.sheet ?? sheetPath}. Pass another name.`)
   }
 
@@ -612,22 +646,26 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
       + `Pass replace: true or ${existing.length === 1 ? 'another path' : 'other paths'}.`)
   }
 
-  // Images: the shared ones once, then each item's own, every file read and fitted once.
-  const shared = await expandImages(args.images ?? [], host, exec)
-  const own: NamedImages[] = []
-  for (const item of form === 'set' ? requested : []) own.push(await expandImages(item.images ?? [], host, exec))
+  // Images: each request's, the shared ones then the item's own, each file once a request and read and fitted once.
+  const shared = onceEach(await expandImages(args.images ?? [], host, exec))
+  const itemImages: NamedImages[] = []
+  for (const item of form === 'set' ? requested : []) itemImages.push(onceEach(shared, await expandImages(item.images ?? [], host, exec)))
   const firstImage = matchFirst && requested.length > 1 ? 1 : 0
   if (shared.paths.length + firstImage > MAX_IMAGES) {
     refuse(`images sends ${String(shared.paths.length + firstImage)} images${firstImage === 1 ? ' with the first image' : ''}; at most ${String(MAX_IMAGES)}.`)
   }
-  for (const [index, images] of own.entries()) {
-    const count = shared.paths.length + images.paths.length + (index > 0 ? firstImage : 0)
+  for (const [index, images] of itemImages.entries()) {
+    const count = images.paths.length + (index > 0 ? firstImage : 0)
     if (count > MAX_IMAGES) refuse(`items[${String(index)}] sends ${String(count)} images with the shared ones; at most ${String(MAX_IMAGES)}.`)
   }
   const sent = new Map<string, SentImage>()
-  for (const { paths: files, names } of [shared, ...own]) {
+  const read = new Map<string, SentImage>()
+  for (const { paths: files, names } of [shared, ...itemImages]) {
     for (const [at, path] of files.entries()) {
-      if (!sent.has(path)) sent.set(path, await readImage(path, names[at] ?? path))
+      const key = fileKey(path)
+      const image = read.get(key) ?? await readImage(path, names[at] ?? path)
+      read.set(key, image)
+      sent.set(path, image)
     }
   }
 
@@ -637,7 +675,7 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
     const setting = settings[index]
     const path = paths[index]
     if (setting === undefined || path === undefined) continue
-    const images = [...shared.paths, ...own[index]?.paths ?? []]
+    const images = (form === 'set' ? itemImages[index] : shared)?.paths ?? []
     const total = images.reduce((sum, image) => sum + (sent.get(image)?.data.byteLength ?? 0), 0)
     // A later item of a `match_first` set also sends the first image, fitted to the bytes kept for it.
     const beside = matchFirst && index > 0

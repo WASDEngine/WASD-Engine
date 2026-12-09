@@ -374,6 +374,37 @@ class PbrFilesTest(unittest.TestCase):
         self.assertEqual(found['color'], '/sets/Wood060/Wood060_1K-PNG_Color.png')
         self.assertNotIn('color', plan.pbr_files(['bricks_rough_1k.jpg', 'bricks_preview.png']))
 
+    def test_a_set_whose_name_holds_the_name_of_a_map(self):
+        # Poly Haven's rusty_metal_02 as polyhaven_download saves it: the occlusion and the other maps are no
+        # metalness, which its arm map holds.
+        names = [f'rusty_metal_02_{m}_1k.jpg' for m in ('ao', 'arm', 'diff', 'disp', 'nor_gl', 'rough', 'spec')]
+        self.assertEqual(plan.pbr_files(names), {
+            'color': 'rusty_metal_02_diff_1k.jpg', 'normal': 'rusty_metal_02_nor_gl_1k.jpg',
+            'rough': 'rusty_metal_02_rough_1k.jpg', 'height': 'rusty_metal_02_disp_1k.jpg',
+            'arm': 'rusty_metal_02_arm_1k.jpg'})
+        found = plan.pbr_files(names + ['rusty_metal_02_metal_1k.jpg', 'rusty_metal_02.png'])
+        self.assertEqual(found['metal'], 'rusty_metal_02_metal_1k.jpg')
+        self.assertEqual(plan.pbr_files(['PaintedMetal009_1K-JPG_Color.jpg', 'PaintedMetal009_1K-JPG_Metalness.jpg',
+                                         'PaintedMetal009.png']),
+                         {'color': 'PaintedMetal009_1K-JPG_Color.jpg', 'metal': 'PaintedMetal009_1K-JPG_Metalness.jpg'})
+
+    def test_numbered_color_maps_and_a_roughness_map_with_occlusion(self):
+        # Poly Haven's fabric_pattern_05 has three color maps and no diff map; defense_wall_02 has a rough_ao map
+        # beside its rough map.
+        maps = ('ao', 'arm', 'col_01', 'col_02', 'col_03', 'nor_gl', 'rough')
+        names = [f'fabric_pattern_05_{m}_1k.jpg' for m in maps]
+        self.assertEqual(plan.pbr_files(names), {
+            'color': 'fabric_pattern_05_col_01_1k.jpg', 'arm': 'fabric_pattern_05_arm_1k.jpg',
+            'normal': 'fabric_pattern_05_nor_gl_1k.jpg', 'rough': 'fabric_pattern_05_rough_1k.jpg'})
+        self.assertEqual(plan.pbr_files(['defense_wall_02_rough_ao_1k.jpg', 'defense_wall_02_rough_1k.jpg']),
+                         {'rough': 'defense_wall_02_rough_1k.jpg'})
+        self.assertEqual(plan.pbr_files(['defense_wall_02_rough_ao_1k.jpg']),
+                         {'rough': 'defense_wall_02_rough_ao_1k.jpg'})
+
+    def test_other_separators_and_a_size_after_the_map(self):
+        self.assertEqual(plan.pbr_files(['Oak Planks-Albedo.png', 'Oak Planks-Roughness-2K.png']),
+                         {'color': 'Oak Planks-Albedo.png', 'rough': 'Oak Planks-Roughness-2K.png'})
+
 
 
 class ColorTest(unittest.TestCase):

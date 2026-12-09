@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /**
  * The welcome diorama's drawing over a stand-in for three.js's renderer: how it sets the renderer up, that it draws
- * nothing before its canvas has a size, a frame after every frame while the level moves and one per change while the
- * level holds still, the longest step of a frame, the report of a lost WebGL context, and disposal.
+ * nothing before its canvas has a size and resizes the drawing buffer only right before it draws, a frame after every
+ * frame while the level moves and one per change while the level holds still, the longest step of a frame, the report
+ * of a lost WebGL context, and disposal.
  */
 import { ACESFilmicToneMapping, PCFShadowMap, ShaderLib, SRGBColorSpace } from 'three'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -133,15 +134,37 @@ describe('WelcomeDiorama', () => {
     expect(aspect).not.toHaveBeenCalled()
 
     diorama.resize(600, 768, 3)
+    expect(frames.size).toBe(1)
+    frame(0)
     expect(renderer().of('setPixelRatio')).toEqual([[2]])
     // The canvas keeps the size its style sheet gives it.
     expect(renderer().of('setSize')).toEqual([[600, 768, false]])
     expect(aspect).toHaveBeenCalledExactlyOnceWith(600 / 768)
-    expect(frames.size).toBe(1)
+    diorama.dispose()
+  })
+
+  it('resizes the drawing buffer, which resizing blanks, in the frame that draws into it next, to the last size asked for', () => {
+    const aspect = vi.spyOn(WelcomeWorld.prototype, 'setAspect')
+    const { diorama } = mount(true)
+    diorama.resize(600, 768, 2)
+    frame(0)
+    aspect.mockClear()
+    const before = renderer().calls.length
+    diorama.resize(640, 768, 2)
     diorama.resize(300, 200, 1)
-    expect(renderer().of('setPixelRatio')).toEqual([[2], [1]])
-    expect(aspect).toHaveBeenLastCalledWith(1.5)
+    expect(renderer().calls).toHaveLength(before)
+    expect(aspect).not.toHaveBeenCalled()
     expect(frames.size).toBe(1)
+    frame(16)
+    expect(renderer().calls.slice(before).map(([method, ...values]) => (method === 'render' ? [method] : [method, ...values]))).toEqual([
+      ['setPixelRatio', 1], ['setSize', 300, 200, false], ['render'],
+    ])
+    expect(aspect).toHaveBeenCalledExactlyOnceWith(1.5)
+    // A frame without a new size leaves the drawing buffer as it is.
+    diorama.setPointer({ x: 0, y: 0 })
+    frame(32)
+    expect(renderer().of('setSize')).toEqual([[600, 768, false], [300, 200, false]])
+    expect(renderer().of('render')).toHaveLength(3)
     diorama.dispose()
   })
 
@@ -234,7 +257,7 @@ describe('WelcomeDiorama', () => {
     diorama.dispose()
     expect(frames.size).toBe(0)
     expect(renderer().of('render')).toEqual([])
-    expect(renderer().of('setSize')).toEqual([[600, 768, false]])
+    expect(renderer().of('setSize')).toEqual([])
     expect(renderer().of('dispose')).toHaveLength(1)
     expect(release).toHaveBeenCalledOnce()
   })

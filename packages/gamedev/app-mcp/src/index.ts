@@ -31,7 +31,9 @@ import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 export interface AppMcpConfig {
   /**
    * Budget of one tool call, including a worker start and its first-use setup; a worker request,
-   * including an `execute_python` timeout, may use it less 30 s.
+   * including an `execute_python` timeout, may use it less 30 s, and ends at least 5 s before this
+   * has passed since the call reached the worker pool, however long the wait for a worker and its
+   * start took.
    */
   toolCallTimeoutMs: number
   /**

@@ -16,7 +16,11 @@
  * may last what the call's budget leaves of `maxTimeoutMs`, so a call that
  * gets a place runs with its whole budget; a wait that runs out fails with
  * `WORKER_TIMEOUT` without running, and no worker that runs a call or ran one
- * within `reclaimIdleMs` is stopped to make room for another scope. Each start
+ * within `reclaimIdleMs` is stopped to make room for another scope. A worker
+ * start comes on top of the budget, but the worker must answer within
+ * `callDeadlineMs` of the call's arrival: a request that the waits and the
+ * start leave less time runs with what is left, and a call that they leave no
+ * time fails with `WORKER_TIMEOUT` without running. Each start
  * first checks the memory the computer has available: while it is below
  * `minAvailableMemoryBytes`, the start stops the least recently used running
  * worker of another scope that has no call running, and fails with
@@ -127,9 +131,17 @@ export interface WorkerPoolOptions {
   /**
    * Longest budget, in milliseconds, that a call may name. A call's wait for a place may last what its budget leaves of
    * this, so the wait and the call's budget together come to at most this; the start of the scope's worker, which such
-   * a call needs, comes on top.
+   * a call needs, comes on top, up to `callDeadlineMs`.
    */
   readonly maxTimeoutMs: number
+  /**
+   * Milliseconds after a call reaches the pool within which its worker must answer, at least `maxTimeoutMs`; a server
+   * sets what the client allows a whole tool call less the time that returning the result takes. When the call's waits
+   * and a start of the scope's worker, with the earlier starts and stops that the start waits for, leave less than the
+   * call's budget, its request runs with what is left, and a call that they leave no time fails with `WORKER_TIMEOUT`
+   * without running, its worker kept for the scope's next call. Omission sets no such time.
+   */
+  readonly callDeadlineMs?: number | undefined
   /** Milliseconds each step of a worker shutdown waits before escalating. */
   readonly closeGraceMs: number
   /** File-system effects; omission uses Node's. */
@@ -219,7 +231,8 @@ export class WorkerPool {
   /**
    * @param options - application, worker folder root, worker start, limits, and budgets.
    * @throws RangeError when `maxWorkers` is not a whole number of at least 1, `minAvailableMemoryBytes` is not a
-   *   whole number of at least 0, a budget is out of range, or `requestTimeoutMs` exceeds `maxTimeoutMs`.
+   *   whole number of at least 0, a budget is out of range, `requestTimeoutMs` exceeds `maxTimeoutMs`, or
+   *   `callDeadlineMs` is below it.
    */
   constructor(options: WorkerPoolOptions) {
     if (!Number.isInteger(options.maxWorkers) || options.maxWorkers < 1) {
@@ -233,6 +246,12 @@ export class WorkerPool {
     assertDelay('requestTimeoutMs', options.requestTimeoutMs)
     assertDelay('maxTimeoutMs', options.maxTimeoutMs)
     assertWithin('requestTimeoutMs', options.requestTimeoutMs, options.maxTimeoutMs)
+    if (options.callDeadlineMs !== undefined) {
+      assertDelay('callDeadlineMs', options.callDeadlineMs)
+      if (options.callDeadlineMs < options.maxTimeoutMs) {
+        throw new RangeError(`callDeadlineMs must be at least maxTimeoutMs (${String(options.maxTimeoutMs)}); got ${String(options.callDeadlineMs)}`)
+      }
+    }
     assertDelay('closeGraceMs', options.closeGraceMs, true)
     this.options = options
     this.files = options.files ?? NODE_POOL_FILES
@@ -259,20 +278,26 @@ export class WorkerPool {
    * in arrival order, until it has a place among the `maxWorkers` that the pool keeps, for at most what the call's
    * budget leaves of `maxTimeoutMs`; it may take the place of a scope whose worker has had no call for
    * `reclaimIdleMs`, which stops that worker. The call then runs with its whole budget, which the wait for the
-   * scope's earlier calls spends and a start of the scope's worker does not.
+   * scope's earlier calls spends and a start of the scope's worker does not, unless the start leaves less of
+   * `callDeadlineMs` since the call's arrival: the call then runs with what is left.
    * @param scope - `session:<id>` or {@link SHARED_SCOPE}.
    * @param method - worker method name.
    * @param params - method parameters.
    * @param options - budget and cancellation.
    * @returns the worker's result.
    * @throws WorkerError `WORKER_EXITED` once after the scope's worker stopped without a running call, and when the
-   *   pool closes; `WORKER_TIMEOUT` without running when the wait for a place runs out; `LOW_MEMORY` when a start
-   *   finds less than `minAvailableMemoryBytes` available after stopping the idle workers of other scopes; the errors
-   *   of {@link WorkerSupervisor.call}. A cancellation while the call waits rejects with the abort reason.
+   *   pool closes; `WORKER_TIMEOUT` without running when the wait for a place runs out, or when the waits and a start
+   *   of the scope's worker leave no time before `callDeadlineMs`; `LOW_MEMORY` when a start finds less than
+   *   `minAvailableMemoryBytes` available after stopping the idle workers of other scopes; the errors of
+   *   {@link WorkerSupervisor.call}. A cancellation while the call waits rejects with the abort reason.
    * @throws RangeError when `timeoutMs` is out of range or exceeds `maxTimeoutMs`.
    */
-  async call(scope: string, method: string, params: JsonObject, options: WorkerCallOptions = {}): Promise<JsonValue> {
+  async call(
+    scope: string, method: string, params: JsonObject, options: Pick<WorkerCallOptions, 'timeoutMs' | 'signal'> = {},
+  ): Promise<JsonValue> {
     if (this.closed) throw new WorkerError('WORKER_EXITED', `The ${this.options.app} server is shutting down.`)
+    // The supervisor compares the deadline with `performance.now()`, which the `now` option does not replace.
+    const arrived = performance.now()
     const timeoutMs = options.timeoutMs ?? this.options.requestTimeoutMs
     assertDelay('timeoutMs', timeoutMs)
     assertWithin('timeoutMs', timeoutMs, this.options.maxTimeoutMs)
@@ -282,9 +307,14 @@ export class WorkerPool {
       throw notice
     }
     const existing = this.entries.get(scope)
-    const entry = existing === undefined ? await this.waitForPlace(scope, method, timeoutMs, options.signal) : this.enter(existing)
+    const entry = existing === undefined
+      ? await this.waitForPlace(scope, method, timeoutMs, options.timeoutMs !== undefined, options.signal)
+      : this.enter(existing)
+    const { callDeadlineMs } = this.options
     try {
-      return await entry.supervisor.call(method, params, { signal: options.signal, timeoutMs })
+      return await entry.supervisor.call(method, params, {
+        signal: options.signal, timeoutMs, deadline: callDeadlineMs === undefined ? undefined : arrived + callDeadlineMs,
+      })
     } finally {
       this.leave(entry)
     }
@@ -374,12 +404,13 @@ export class WorkerPool {
    * @param key - the scope.
    * @param method - the waiting call's method, which the timeout error names.
    * @param timeoutMs - the call's budget; the wait may last what it leaves of `maxTimeoutMs`.
+   * @param named - whether the call named its budget, which the timeout error then says to shorten.
    * @param signal - cancels the wait.
    * @returns the scope's entry, which counts the call.
    * @throws WorkerError `WORKER_TIMEOUT` when the wait runs out first, `WORKER_EXITED` when the pool closes; the
    *   abort reason when `signal` aborts.
    */
-  private waitForPlace(key: string, method: string, timeoutMs: number, signal: AbortSignal | undefined): Promise<Entry> {
+  private waitForPlace(key: string, method: string, timeoutMs: number, named: boolean, signal: AbortSignal | undefined): Promise<Entry> {
     if (signal?.aborted === true) return Promise.reject(abortError(signal))
     const called = this.now()
     const { promise, resolve, reject } = Promise.withResolvers<Entry>()
@@ -397,7 +428,7 @@ export class WorkerPool {
       },
     }
     const timer = setTimeout(() => {
-      waiter.refuse(this.waitExpired(method, Math.round(this.now() - called), timeoutMs))
+      waiter.refuse(this.waitExpired(method, Math.round(this.now() - called), timeoutMs, named))
     }, this.options.maxTimeoutMs - timeoutMs)
     ended.signal.addEventListener('abort', () => { clearTimeout(timer) }, { once: true })
     if (signal !== undefined) signal.addEventListener('abort', () => { waiter.refuse(abortError(signal)) }, { once: true, signal: ended.signal })
@@ -446,14 +477,18 @@ export class WorkerPool {
     return this.createEntry(key)
   }
 
-  /** The error of a call whose wait for a place ran out. */
-  private waitExpired(method: string, waited: number, timeoutMs: number): WorkerError {
+  /**
+   * The error of a call whose wait for a place ran out. A call that named its budget, as the tools do from their
+   * `timeout_seconds`, is told that a shorter one lets it wait longer.
+   */
+  private waitExpired(method: string, waited: number, timeoutMs: number, named: boolean): WorkerError {
     const { app, maxWorkers, idleTimeoutMs, reclaimIdleMs, maxTimeoutMs } = this.options
     return new WorkerError('WORKER_TIMEOUT', `This computer runs ${counted(maxWorkers, `${app} worker`)} at once, and `
       + `${maxWorkers === 1 ? 'another conversation holds it' : 'other conversations hold them'}; a worker is freed for a `
       + `waiting call after ${describeDuration(Math.min(idleTimeoutMs, reclaimIdleMs))} without calls. Call "${method}" waited `
       + `${String(waited)} ms for a free one, as long as its ${String(timeoutMs)} ms budget leaves of the ${String(maxTimeoutMs)} ms `
-      + `that a call may take, so it did not run. Call the tool again later, or have fewer agents use ${app} at the same time.`)
+      + `that a call may take, so it did not run. ${named ? 'Pass a shorter timeout_seconds to let the call wait longer, call' : 'Call'} `
+      + `the tool again later, or have fewer agents use ${app} at the same time.`)
   }
 
   private createEntry(key: string): Entry {

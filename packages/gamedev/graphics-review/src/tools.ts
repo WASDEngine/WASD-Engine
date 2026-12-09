@@ -218,13 +218,15 @@ export function graphicsReviewToolDefinition(host: GraphicsReviewHost, wording: 
       const owner = exec.agent === undefined ? `project:${await gameProject(path)}` : `session:${exec.agent.session.id}`
       const most = REVIEWS[args.kind]
       // The place is given back unless the review arrives, so a call that fails does not count.
-      using turn = works.start(`${owner}\n${args.kind}\n${work.toLowerCase()}`, most)
-      if (turn === undefined) {
+      using place = works.start(`${owner}\n${args.kind}\n${work.toLowerCase()}`, most)
+      if (place === undefined) {
         throw new HarnessError(`"${work}" has had ${String(most)} graphics review${most === 1 ? '' : 's'}, all that ${KIND_NAMES[args.kind]} gets. `
           + 'Finish what the last review says is still wrong, then move on.', GRAPHICS_REVIEW_ERROR.limit)
       }
       const image = await readReviewImage(path, host.limits, exec.signal)
       exec.signal.throwIfAborted()
+      // Calls for one work at the same time review in turn, so each reads the review before it.
+      const turn = await place.turn(exec.signal)
       const goal = args.goal?.trim()
       const focus = args.focus?.trim()
       const previous = args.previous?.trim()
@@ -239,7 +241,7 @@ export function graphicsReviewToolDefinition(host: GraphicsReviewHost, wording: 
         ...turn.earlier === undefined ? {} : { earlier: turn.earlier },
         ...exec.agent === undefined ? {} : { sessionId: exec.agent.session.id },
       }, exec)
-      turn.given(review)
+      place.given(review)
       return { image: path, review, note: reviewNote(work, turn.number, most, review) }
     },
   })

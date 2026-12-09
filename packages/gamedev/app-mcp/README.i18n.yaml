@@ -21,8 +21,8 @@
   en: da8c7069522909ea
   zh: c936ab87fad3ba5d
 /deepseek-ai-dsh-app-mcp/use-this-package/configure-the-plugin:
-  en: ec34cb5c74134a5b
-  zh: 7244d86d4f10a227
+  en: bddfe88e58b04b92
+  zh: ad2b821c1cb44fc2
 /deepseek-ai-dsh-app-mcp/use-this-package/register-the-server:
   en: 52784341a9aee54f
   zh: 3640b429defb4fa2
@@ -39,17 +39,17 @@
   en: adc597c888f79e23
   zh: 75a4e1d23f96399d
 /deepseek-ai-dsh-app-mcp/use-this-package/run-the-worker:
-  en: 0424a3eeb54a1521
-  zh: ee2e3a395a349154
+  en: 08ae86fb80d1079b
+  zh: 765167596977e1ed
 /deepseek-ai-dsh-app-mcp/use-this-package/one-worker-per-session:
-  en: ab906a929dc9667e
-  zh: 7832f618bb1a3c7c
+  en: 91d843d8c6fdaeee
+  zh: f7a78b59b796f79b
 /deepseek-ai-dsh-app-mcp/use-this-package/connected-agents-sessions:
   en: 86220645f328f4dd
   zh: 3f8c265e73048901
 /deepseek-ai-dsh-app-mcp/use-this-package/restart-after-a-stop:
-  en: 63455166559dd01f
-  zh: 03ce60a5df56e5eb
+  en: 2a4d1a218d0a30ba
+  zh: 56cdb43e14bd85ba
 /deepseek-ai-dsh-app-mcp/use-this-package/copy-shipped-files-to-real-paths:
   en: 5157d7b20b74163c
   zh: 3f5a6b78dc744994
@@ -102,8 +102,8 @@
   en: 8d7c066c86220247
   zh: 36d2e1f5a741d0cb
 /deepseek-ai-dsh-app-mcp/model-experience/worker-failure-results/what-the-model-sees:
-  en: 6ba0938408bc9b3b
-  zh: 447b1d25ca509097
+  en: 699b677b173254b3
+  zh: 0d67d730daff27bb
 /deepseek-ai-dsh-app-mcp/model-experience/worker-failure-results/token-effect:
   en: a07c8f5dbc8c8856
   zh: bc15cb660c34058f
@@ -111,8 +111,8 @@
   en: c9ff5f25eab76338
   zh: e5ba6dc4b21859da
 /deepseek-ai-dsh-app-mcp/known-limitations-and-deferred-work:
-  en: 2aef72102efd5aae
-  zh: 7b02246b43cc163a
+  en: 7de3daa97f923565
+  zh: 30eb7179343d9d80
 /deepseek-ai-dsh-app-mcp/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

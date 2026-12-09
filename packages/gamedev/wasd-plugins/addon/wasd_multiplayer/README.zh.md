@@ -71,7 +71,7 @@ func _ready() -> void:
 
 ## 语音聊天
 
-有语音聊天的游戏在 `res://wasd_multiplayer.cfg` 中以 `voice` 写明其模式，WASD Engine 的多人游戏设置在被要求加入语音聊天时会写入它。语音通过游戏自己的连接传输：每名玩家把自己的声音发给 peer 1（大厅主机或专用服务器），由它在不解码的情况下转发给允许听到的玩家。Web 版本在浏览器中采集、编码和播放语音，使用 WebCodecs Opus 和 Web Audio，并请求浏览器对其全部声音做回声消除（`echoCancellation: "all"`）。桌面版本通过 Godot 的音频输入（`audio/driver/enable_input`）读取麦克风，并使用 TwoVoip 扩展：它借助 WebRTC 的音频处理消除游戏自身声音的回声、降低噪声、平衡音量，并编码 Opus；没有该扩展就无法播放语音。
+有语音聊天的游戏在 `res://wasd_multiplayer.cfg` 中以 `voice` 写明其模式（WASD Engine 的多人游戏设置在被要求加入语音聊天时会写入它），或写在项目设置的 `wasd_multiplayer/config/` 下。语音通过游戏自己的连接传输：每名玩家把自己的声音发给 peer 1（大厅主机或专用服务器），由它在不解码的情况下转发给允许听到的玩家。Web 版本在浏览器中采集、编码和播放语音，使用 WebCodecs Opus 和 Web Audio，并请求浏览器对其全部声音做回声消除（`echoCancellation: "all"`）。桌面版本通过 Godot 的音频输入（`audio/driver/enable_input`）读取麦克风，并使用 TwoVoip 扩展：它借助 WebRTC 的音频处理消除游戏自身声音的回声、降低噪声、平衡音量，并编码 Opus；没有该扩展就无法播放语音。
 
 ```gdscript
 # Settings menu: turn voice on from a button press, since a browser asks about the microphone then.
@@ -89,11 +89,11 @@ WasdMultiplayer.set_voice_party(peer_id, "red")
 - **模式。** 在 `lobby` 模式下，本局中的每个人都能听到每个人。在 `party` 模式下，玩家听到自己小队的玩家，小队由 peer 1 用 `set_voice_party()` 设置；不属于任何小队的玩家彼此能听到。在 `proximity` 模式下，玩家听到发声点（`set_voice_emitter()`）在 `voice_range` 范围内的玩家，默认在 3D 中为 20 个单位、在 2D 中为 640 像素，距离越远声音越小，也能听出声音来自哪一侧。没有发声点的玩家（例如在大厅界面中）只能听到彼此，且为全音量。发声点已被释放或已离开场景树的玩家（例如角色已死亡）也属于这类玩家；若要让这样的观战者听到其摄像机附近的玩家，请把摄像机设为其发声点。`voice_party_radio` 让同一小队不论距离都能以全音量互相听到。由 peer 1 决定谁能听到谁，玩家的游戏采用它的模式、范围和小队无线电设置。
 - **说话。** 语音在玩家打开之前一直关闭，打开后在各个大厅和服务器之间保持开启，直到调用 `disable_voice()`。玩家按住 `voice_push_to_talk` 动作时说话，默认是 `voice_talk`，游戏未映射它时插件会把它映射到 V 键。`set_voice_push_to_talk("")` 会在麦克风听到说话时发送，`set_voice_talking(true)` 通过屏幕按钮说话。每名玩家同时最多听到 `voice_max_speakers` 名玩家。
 - **静音。** `mute_player(peer_id)` 让 peer 1 不再把该玩家的声音发给这名玩家；在游戏运行期间，即使该玩家重新连接也依然有效。
-- **流量。** 语音是约 24 kbit/s、每帧 40 毫秒的 Opus，计入网络开销后每名说话的玩家约 5 KB/s。在玩家主机游戏中它计入中继的合理使用额度，在专用服务器上计入服务器的带宽，有人说话时每玩家小时约 20 MB。玩家的连接上还有数据等待发送时，服务器会跳过发给他的语音，因此语音永远不会排在游戏状态之后。
+- **流量。** 语音是约 24 kbit/s、每帧 40 毫秒的 Opus，计入网络开销后每名说话的玩家约 5 KB/s。在玩家主机游戏中它计入中继的合理使用额度，在专用服务器上计入服务器的带宽，有人说话时每玩家小时约 20 MB。玩家的连接上还有数据等待发送时，服务器会跳过发给他的语音；玩家的游戏到服务器的连接上还有数据等待发送时，游戏也会跳过自己的语音，因此语音永远不会排在游戏状态之后。
 
 ## 配置
 
-`res://wasd_multiplayer.cfg` 的 `[wasd]` 段会覆盖项目设置中 `wasd_multiplayer/config/` 下的同名键；WASD Engine 的设置和发布会向其中写入 `mode`、`max_players`、`api_origin`、`app_origin`、`game_id` 和 `version`，被要求加入语音聊天时设置还会写入 `voice` 和 `voice_party_radio`，并保留该文件的其他键、段和注释：
+`res://wasd_multiplayer.cfg` 的 `[wasd]` 段会覆盖项目设置中 `wasd_multiplayer/config/` 下的同名键，WASD Engine 也像扩展一样读取两者；它的设置和发布会向该文件写入 `mode`、`max_players`、`api_origin`、`app_origin`、`game_id` 和 `version`，被要求加入语音聊天时设置还会写入 `voice` 和 `voice_party_radio`，并保留该文件的其他键、段和注释：
 
 | 键 | 默认值 | 含义 |
 |---|---|---|

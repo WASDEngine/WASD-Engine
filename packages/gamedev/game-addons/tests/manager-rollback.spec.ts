@@ -1,6 +1,7 @@
 /**
  * Installations and removals that fail after they moved files, that fail or stop before they move any, or that a Stop
- * interrupts: each one leaves the project as it was, or names what it could not put back.
+ * interrupts: each one leaves the project as it was, or names what it could not put back, which ends a call of several
+ * add-ons there.
  */
 import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join, sep } from 'node:path'
@@ -9,7 +10,7 @@ import { loadCatalog } from '../src/catalog.ts'
 import { BACKUPS_DIR, GameAddonManager } from '../src/manager.ts'
 import { NOTICES_FILE } from '../src/notices.ts'
 import { GameAddonRecordError, readRecord } from '../src/record.ts'
-import { fakeDownloads, PROJECT_GODOT, scratch, writeCatalog, writeProject, type Scratch } from './fixtures.ts'
+import { entriesWithoutConflicts, fakeDownloads, PROJECT_GODOT, scratch, writeCatalog, writeProject, type Scratch } from './fixtures.ts'
 
 const flags = vi.hoisted(() => ({
   /** Renames that fail, as Windows fails one whose files another program holds. */
@@ -66,12 +67,17 @@ async function tree(root: string): Promise<string[]> {
 
 /**
  * @param beforeDownload - runs as each archive starts to download.
+ * @param entries - the catalog's entries; the test catalog by default.
+ * @returns the manager, the project, and the project folder of each import of the project, in order.
  */
-async function setup(beforeDownload?: () => Promise<void>): Promise<{ readonly manager: GameAddonManager; readonly project: string }> {
+async function setup(
+  beforeDownload?: () => Promise<void>, entries?: Record<string, unknown>,
+): Promise<{ readonly manager: GameAddonManager; readonly project: string; readonly imports: string[] }> {
   dir = await scratch('rollback')
   const served = fakeDownloads()
+  const imports: string[] = []
   const manager = new GameAddonManager({
-    catalog: await loadCatalog(await writeCatalog(dir.root)),
+    catalog: await loadCatalog(await writeCatalog(dir.root, entries)),
     downloads: {
       cacheDir: join(dir.root, 'archives'),
       fetch: async (url, fetchSignal) => {
@@ -81,12 +87,15 @@ async function setup(beforeDownload?: () => Promise<void>): Promise<{ readonly m
     },
     blenderStore: join(dir.root, 'store'),
     assetsDir: join(dir.root, 'assets'),
-    importProject: () => Promise.resolve({ issues: [] }),
+    importProject: (projectDir) => {
+      imports.push(projectDir)
+      return Promise.resolve({ issues: [] })
+    },
     now: () => new Date('2026-11-11T12:00:00Z'),
     changed: () => {},
     allowed: () => true,
   })
-  return { manager, project: await writeProject(join(dir.root, 'game')) }
+  return { manager, project: await writeProject(join(dir.root, 'game')), imports }
 }
 
 /** A copy of the camera add-on changed by hand, which an installation with replace takes out. */
@@ -126,6 +135,49 @@ describe('GameAddonManager.install after the files moved', () => {
     expect(await readdir(join(project, 'addons'))).toEqual([])
     const [trash] = await readdir(join(project, '.wasdengine', 'trash'))
     expect(await tree(join(project, '.wasdengine', 'trash', trash!))).toEqual(['mine.gd'])
+  })
+
+  it('ends a call of several add-ons at one that could not be undone completely, without the import of the project', async () => {
+    const { manager, project, imports } = await setup(undefined, entriesWithoutConflicts())
+    await handCopy(project)
+    // Once the camera's installation moved the hand-made copy to the trash, the record cannot be written, nor can the
+    // copy move back.
+    let replacing = false
+    flags.failRename = (from, to) => {
+      if (to.includes(`${sep}.wasdengine${sep}trash${sep}`)) replacing = true
+      if (!replacing) return undefined
+      return writesRecord(to) ? 'EIO' : from.includes(`${sep}.wasdengine${sep}trash${sep}`) ? 'EPERM' : undefined
+    }
+    const result = await manager.installAll(project, ['other-camera', 'test-camera', 'test-trees'], { replace: true }, signal)
+    const stays = /^test-camera: EIO: .* undone completely: the addons\/test_camera folder it replaced is in \.wasdengine\/trash\//u
+    expect(result.outcomes.map(outcome => outcome.state === 'failed' ? `${outcome.id}: ${outcome.error.message}` : outcome.id)).toEqual([
+      'other-camera',
+      expect.stringMatching(stays),
+      'test-trees: Not started, because the installation of test-camera could not be undone completely; install this add-on in another call once what that installation left in the project is dealt with.',
+    ])
+    expect(result.outcomes[1]).toMatchObject({ error: { name: 'GameAddonError', code: 'GAME_ADDON_UNDO_INCOMPLETE' } })
+    expect([result.imported, result.notes]).toEqual([false, ['The project was not imported, because the installation of test-camera could not be undone completely; godot_run imports it once what that installation left in the project is dealt with.']])
+    expect(imports).toEqual([])
+    expect((await readRecord(project)).map(addon => addon.id)).toEqual(['other-camera'])
+  })
+
+  it('names what an installation that could not be undone completely left in the project when the call stopped meanwhile', async () => {
+    const { manager, project } = await setup(undefined, entriesWithoutConflicts())
+    await handCopy(project)
+    const stop = new AbortController()
+    flags.failRename = (from, to) => {
+      if (writesRecord(to)) {
+        // The call's time limit passes as the record cannot be written.
+        stop.abort(new Error('The call ran out of time.'))
+        return 'EIO'
+      }
+      return from.includes(`${sep}.wasdengine${sep}trash${sep}`) ? 'EPERM' : undefined
+    }
+    const failure = await manager.installAll(project, ['test-camera', 'test-trees'], { replace: true }, stop.signal)
+      .then(() => undefined, (error: unknown) => error as Error)
+    expect(failure).toMatchObject({ name: 'GameAddonError', code: 'GAME_ADDON_BATCH_FAILED' })
+    expect(failure?.message).toMatch(new RegExp('^None of the 2 add-ons was installed:\n- test-camera: EIO: .* undone completely: the '
+      + 'addons/test_camera folder it replaced is in \\.wasdengine/trash/.*\n- test-trees: Not started, because the installation of test-camera ', 'su'))
   })
 })
 

@@ -83,9 +83,11 @@ def empty(name, at, parent=None):
 
 
 def _size(value, choices, what):
-    if value not in choices:
+    """``value`` as the int of ``choices`` that it equals, such as 1024 for 1024.0, or a ValueError that names the
+    option ``what``."""
+    if isinstance(value, bool) or value not in choices:
         raise ValueError(f'options: {what} is one of {", ".join(map(str, choices))}; got {value!r}')
-    return value
+    return int(value)
 
 
 class _Unchanged:
@@ -120,9 +122,9 @@ def options(density=UNCHANGED, atlas=UNCHANGED, max_atlas=UNCHANGED, tris=UNCHAN
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
                 raise ValueError(f'options: density is pixels per meter above 0; got {value!r}')
         elif key == 'atlas' and value is not None:
-            _size(value, ATLAS_SIZES, 'atlas')
+            value = _size(value, ATLAS_SIZES, 'atlas')
         elif key == 'max_atlas':
-            _size(value, ATLAS_SIZES, 'max_atlas')
+            value = _size(value, ATLAS_SIZES, 'max_atlas')
         elif key == 'tris' and value is not None:
             if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or
                     int(value) != value or value < 12):
@@ -143,7 +145,7 @@ def options(density=UNCHANGED, atlas=UNCHANGED, max_atlas=UNCHANGED, tris=UNCHAN
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 1:
                 raise ValueError(f'options: ao is from 0 to 1; got {value!r}')
         elif key == 'glow_size':
-            _size(value, GLOW_SIZES, 'glow_size')
+            value = _size(value, GLOW_SIZES, 'glow_size')
         elif key == 'cull':
             value = bool(value)
         OPT[key] = value

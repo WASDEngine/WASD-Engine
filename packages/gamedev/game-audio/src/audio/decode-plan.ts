@@ -40,7 +40,10 @@ export interface DecodePlan {
   readonly cut: boolean
 }
 
-/** Why a file has no plan: no container the plan reads, or one that holds no audio it counts. */
+/**
+ * Why a file has no plan: no container the plan reads, or one that holds no audio it counts. Like `WavDecodeError`, it
+ * extends `Error` with a reason rather than `HarnessError`, since this module has no dependencies.
+ */
 export class DecodePlanError extends Error {
   /**
    * @param reason - `unsupported` for content the plan does not read, `no-audio` for a file without a frame.

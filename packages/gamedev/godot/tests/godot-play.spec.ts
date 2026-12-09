@@ -325,7 +325,8 @@ posix('godot_play', () => {
     await callTool(c, 'godot_control', { action: 'resume' })
     const limited = await callTool(c, 'godot_play', { steps: [{ code: 'slow' }, { code: 'return 1' }], timeout_seconds: 5 })
     expect(text(limited).split('\n').slice(1, 3)).toEqual([
-      '1. code: The time limit of 5 s for the steps passed, so the game stopped the code.',
+      '1. code: The time limit of 5 s for the steps passed, so the game stops the code where it awaits; code that never awaits holds the game '
+        + 'in one frame, and the next godot_play restarts the game if it is still stuck there.',
       'The steps stopped at step 1; step 2 did not run.',
     ])
     expect(value(limited)).toMatchObject({ timeoutSeconds: 5, stop: { step: 1, why: 'failed' } })
@@ -333,6 +334,55 @@ posix('godot_play', () => {
     const slow = (await stepRequests(c)).find(request => request.type === 'eval' && request.code === 'slow')
     expect(slow).toMatchObject({ stoppable: true })
     await until(async () => (await fakeRequests(c.project)).some(request => request.type === 'cancel' && request.request === slow?.id))
+  }, 30_000)
+
+  it('says when code holds the game in one frame past the time limit, and the next call restarts the game while it is still held', async () => {
+    // The game's main loop stays in the frame of the code from its arrival on, as code that never awaits keeps it.
+    const c = await started({ game: { game: { busy: { on: 'eval' } } } })
+    const held = await callTool(c, 'godot_play', { steps: [{ code: 'while true:\n\tpass' }, { shot: 'after' }], timeout_seconds: 5 })
+    expect(text(held).split('\n').slice(1, 3)).toEqual([
+      expect.stringMatching(new RegExp('^1\\. code: The time limit of 5 s for the steps passed while the game was stuck in frame \\d+, so the game could '
+        + 'not stop the code\\. Code that never awaits holds the game in one frame, and the game answers nothing until that frame ends; the next '
+        + 'godot_play restarts the game if it is still stuck there\\.$', 'u')),
+      'The steps stopped at step 1; step 2 did not run.',
+    ])
+    expect(value(held)).toMatchObject({ stop: { step: 1, why: 'failed' } })
+    // The restarted game runs code at once.
+    await configureFake(c.project, { game: {} })
+    const restarted = await callTool(c, 'godot_play', { steps: [{ code: 'return 1' }], restart: false })
+    expect(text(restarted).split('\n').slice(0, 2)).toEqual([
+      'Restarted the game: it was still stuck in the frame in which the time limit of an earlier call passed. Fake game, scene res://main.tscn, window 640x360.',
+      '1. code: returned nothing.',
+    ])
+    expect(value(restarted)).toMatchObject({ start: 'restarted', reason: 'stuck' })
+    expect(await games(c)).toHaveLength(2)
+    expect(value(await callTool(c, 'godot_play', { steps: [{ code: 'return 1' }] }))).toMatchObject({ start: 'kept', reason: 'unchanged' })
+  }, 30_000)
+
+  it('restarts a game whose code began a stuck frame too late in the call for the game to report it before the time limit', async () => {
+    // The harness reports a frame only once it lasted a second; the code arrives about half a second before the limit.
+    const c = await started({ game: { game: { statusIntervalMs: 200, busy: { on: 'eval', reportAfterMs: 1000 } } } })
+    const held = await callTool(c, 'godot_play', { steps: [{ events: [{ wait: 4.5 }] }, { code: 'while true:\n\tpass' }], timeout_seconds: 5 })
+    expect(text(held).split('\n')[2]).toBe('2. code: The time limit of 5 s for the steps passed, so the game stops the code where it awaits; code that '
+      + 'never awaits holds the game in one frame, and the next godot_play restarts the game if it is still stuck there.')
+    // The game reports the frame from about half a second after the limit on.
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    await configureFake(c.project, { game: {} })
+    const restarted = await callTool(c, 'godot_play', { steps: [{ code: 'return 1' }], restart: false })
+    expect(value(restarted)).toMatchObject({ start: 'restarted', reason: 'stuck' })
+    expect(await games(c)).toHaveLength(2)
+  }, 30_000)
+
+  it('names the stuck frame when the time limit passes during a wait, and keeps a game whose frame ended before the next call', async () => {
+    // A frame of 6 s from the arrival of the step's first wait, during which the call's time limit of 5 s passes.
+    const c = await started({ game: { game: { busy: { on: 'wait', ms: 6000 } } } })
+    const held = await callTool(c, 'godot_play', { steps: [{ wait: 0.1 }], timeout_seconds: 5 })
+    expect(text(held).split('\n')[1]).toMatch(new RegExp('^1\\. The time limit of 5 s for the steps passed while the game was stuck in frame \\d+, where it '
+      + 'answers nothing until the frame ends; the next godot_play restarts the game if it is still stuck there\\.$', 'u'))
+    await new Promise(resolve => setTimeout(resolve, 2500))
+    const kept = await callTool(c, 'godot_play', { steps: [{ code: 'return 1' }] })
+    expect(value(kept)).toMatchObject({ start: 'kept', reason: 'unchanged', steps: [{ action: 'code', valueType: 'Nil' }] })
+    expect(await games(c)).toHaveLength(1)
   }, 30_000)
 
   it('says which part of a step failed, and how its input and its wait ended', async () => {
@@ -446,6 +496,10 @@ posix('godot_play', () => {
     [{ steps: [{ shot: ' ' }] }, 'step 1: shot must be a label, not empty.'],
     [{ steps: [{ shot: 'a', save: 'no/slash' }] }, 'step 1: save must be 1 to 64 letters, digits, - and _.'],
     [{ steps: [{ save: 'a' }, { save: 'a' }] }, 'step 2: save "a" names the file of an earlier step; give each shot its own name.'],
+    [
+      { steps: [{ save: 'Menu' }, { shot: 'b' }, { save: 'menu' }] },
+      'step 3: save "menu" names the file of an earlier step, "Menu", on a file system that ignores case; give each shot its own name.',
+    ],
     [{ steps: [{ region: { x: 0, y: 0, width: 1, height: 1 } }] }, 'step 1: region needs shot or save in the same step.'],
     [{ steps: [{ shot: 'a', region: { x: -1, y: 0, width: 1, height: 1 } }] }, 'step 1: region needs x and y of 0 or more and a width and height of at least 1.'],
     [{ steps: Array.from({ length: 17 }, () => ({ shot: 'a' })) }, 'A call takes at most 16 shots; step 17 would take shot 17.'],
@@ -456,7 +510,8 @@ posix('godot_play', () => {
     const c = await setup()
     const result = await callTool(c, 'godot_play', args)
     expect(result.isError).toBe(true)
-    expect(text(result)).toContain(message)
+    expect(text(result)).toBe(`Error: invalid arguments: ${message}`)
+    expect(result.isError ? result.error.info : undefined).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
     expect(await games(c)).toEqual([])
   })
 
@@ -503,6 +558,21 @@ posix('godot_play', () => {
       'A script failed to load, so the step did not run.',
     ].join('\n'))
     expect(value(result)).toMatchObject({ loadFailed: true, issues: [{ source: 'game', count: 2 }] })
+  })
+
+  it('runs the steps when only the import step logged a script\'s parse error, such as an editor plugin\'s, and lists it at the start', async () => {
+    const c = await started({ config: { importBeforeRun: true } })
+    await configureFake(c.project, { import: { stderr: 'SCRIPT ERROR: Parse Error: Expected ":".\n   at: GDScript::reload (res://addons/tool/plugin.gd:1)\n' } })
+    await writeFile(join(c.project, 'player.gd'), 'extends Node\n')
+    const result = await callTool(c, 'godot_play', { steps: [{ code: 'return 1' }] })
+    expect(text(result).split('\n').slice(0, 4)).toEqual([
+      'Restarted the game: player.gd changed since it started. Fake game, scene res://main.tscn, window 640x360.',
+      'Errors and warnings logged while importing and starting:',
+      '[script_error, import] res://addons/tool/plugin.gd:1 (GDScript::reload): Parse Error: Expected ":".',
+      '1. code: returned nothing.',
+    ])
+    expect(value(result)).not.toHaveProperty('loadFailed')
+    expect(value(result)).toMatchObject({ issues: [{ source: 'import' }], steps: [{ action: 'code', valueType: 'Nil' }] })
   })
 
   it('quotes 10 printed lines of a step and 30 of a call, cuts a step\'s printed text at 1,000 characters, and a shot label at 80', async () => {

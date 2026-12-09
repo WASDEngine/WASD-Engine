@@ -26,14 +26,21 @@ export interface WorkerSupervisorOptions {
   readonly onExit?: (() => void) | undefined
 }
 
-/** Budget and cancellation of one supervised call. */
+/** Budget, deadline, and cancellation of one supervised call. */
 export interface WorkerCallOptions {
   /**
    * Milliseconds the call may take, counted from the call like the MCP client's own tool-call budget, so time spent
-   * waiting for earlier calls is spent; the start of a worker for the call is not, and comes on top. Defaults to the
-   * supervisor's `requestTimeoutMs`.
+   * waiting for earlier calls is spent; the start of a worker for the call is not, and comes on top, up to `deadline`.
+   * Defaults to the supervisor's `requestTimeoutMs`.
    */
   readonly timeoutMs?: number | undefined
+  /**
+   * Time, on the clock of `performance.now()`, by which the worker must have answered, so that a start of a worker for
+   * the call cannot push the answer past it: a request that the time before it leaves less than its budget runs with
+   * what is left, and a call that it leaves no time fails with `WORKER_TIMEOUT` without running, and the worker keeps
+   * running. Omission sets no such time.
+   */
+  readonly deadline?: number | undefined
   /** Cancels the call; once the worker runs it, cancelling stops the worker. */
   readonly signal?: AbortSignal | undefined
 }
@@ -119,14 +126,15 @@ export class WorkerSupervisor {
    * Calls run one at a time in call order.
    * @param method - worker method name.
    * @param params - method parameters.
-   * @param options - answer budget and cancellation.
+   * @param options - answer budget, the time by which the worker must answer, and cancellation.
    * @returns the worker's result.
    * @throws WorkerError `WORKER_REMOTE` for an exception the worker reported;
    *   `WORKER_START_FAILED` when the worker could not start; `WORKER_TIMEOUT`,
    *   `WORKER_PROTOCOL`, or `WORKER_EXITED` when the worker stopped, with a
    *   message saying its state was lost; `WORKER_TIMEOUT` without running, the
-   *   worker untouched, when waiting for earlier calls spent the whole budget;
-   *   `WORKER_EXITED` after {@link WorkerSupervisor.close}. A cancellation
+   *   worker untouched, when waiting for earlier calls spent the whole budget,
+   *   and with the worker running when waiting and a worker start reached
+   *   `deadline`; `WORKER_EXITED` after {@link WorkerSupervisor.close}. A cancellation
    *   rejects with the abort reason.
    * @throws RangeError when `timeoutMs` is out of range.
    */
@@ -141,7 +149,7 @@ export class WorkerSupervisor {
         throw new WorkerError('WORKER_TIMEOUT', `call "${method}" waited ${waited} ms for earlier calls to finish, which spent `
           + `its ${timeoutMs} ms budget; it did not run, and the worker kept its state`)
       }
-      return await this.run(method, params, timeoutMs - waited, signal)
+      return await this.run(method, params, timeoutMs - waited, options.deadline, signal)
     })
   }
 
@@ -202,16 +210,23 @@ export class WorkerSupervisor {
     }
   }
 
-  private async run(method: string, params: JsonObject, timeoutMs: number, signal: AbortSignal): Promise<JsonValue> {
+  private async run(
+    method: string, params: JsonObject, timeoutMs: number, deadline: number | undefined, signal: AbortSignal,
+  ): Promise<JsonValue> {
     const notice = this.notice
     this.notice = undefined
     if (notice !== undefined) throw notice
     const worker = this.worker ?? await this.launch(signal)
     // An abort before dispatch leaves the worker untouched; only a dispatched request stops it.
     if (signal.aborted) throw abortError(signal)
+    const budget = deadline === undefined ? timeoutMs : Math.min(timeoutMs, Math.floor(deadline - performance.now()))
+    if (budget <= 0) {
+      throw new WorkerError('WORKER_TIMEOUT', `call "${method}" did not run: waiting for its worker and starting it took the time `
+        + 'that the call had; the worker keeps running for the next call')
+    }
     this.calling = true
     try {
-      return await worker.request(method, params, { timeoutMs, signal })
+      return await worker.request(method, params, { timeoutMs: budget, signal })
     } catch (error) {
       if (error instanceof WorkerError && error.code === 'WORKER_REMOTE') throw error
       // Every other failure stopped the worker; wait until its process is gone.

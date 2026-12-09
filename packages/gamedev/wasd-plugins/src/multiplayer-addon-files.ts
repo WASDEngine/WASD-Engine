@@ -121,13 +121,13 @@ export const SHIPPED_ADDON_FILES: Readonly<Record<string, readonly Readonly<Reco
       'internal/signal_client.gd': '645bba006c8a2e27869710c23452e2c6db148cfb713fdfee1c849fbea919936f',
       'internal/tokens.gd': '44f7cd8a2725ad85e8ff48d3357913d2a98caab6e66cdb246edf415c5d8f9826',
       'internal/voice.gd': '308cb83449f67c2621ca97e6b6eed9fe9e55e129eaba871942ff517bceaa440b',
-      'internal/voice_native.gd': '3983ac33ad08147b8dff7f07826edac6a8e093e8bfc1a71ff3515a377694bfda',
+      'internal/voice_native.gd': '40141df631a675e3f32fe0cac42a5b535e5402c382de290f43db8c3113aed4b6',
       'internal/voice_test.gd': '7bdeb23bd80dc909168d7eacfa4497374787c6caf1091a9f5a869ed68f3b5dc2',
       'internal/voice_web.gd': 'e8dcebef82d12ef16854f0a8afb2597c9074a9a24a683f6c2c578d28011d5597',
       'internal/web_bridge.gd': 'fe466bd7bdcefefe49880f266b7a97946049db03bace164cbf662606d709ee84',
       'plugin.cfg': '1bbc09de22d69b6794a16c19baaf176f134f735748a7cd0ee42e15003d4acfb0',
       'plugin.gd': '51251ff3e0555ad127ebb75bd4aac328ef08ea824e445a59a273a5dcc9664b1e',
-      'wasd_multiplayer.gd': 'dedb73b20905709179833baba9ea52222080d23b9e4cc46a3e3715452febc8d1',
+      'wasd_multiplayer.gd': 'a8b3771e96f85f1e517e0f59be303586ccb2030a45b4ab7ab8434f2b88654074',
     },
   ],
 }
@@ -148,6 +148,7 @@ export const SHIPPED_ADDON_DOCS: Readonly<Record<string, readonly string[]>> = {
     '2c2b9bc51928bb04c68de3bd9be15c948fd518f3071e7a477e08fd71c0778d64',
     '1d45cb16235a85253f17db11239e395b5767f99f42a10631e8207553cc719de9',
     'de28e89c50ab2f5e142632168e8b24de7b799667a3e6a07bd951466c69d3f8ae',
+    'de4e198f4ce3d9a2b1a5cbf54038ace89fba9247759f6bacebc9eb2a080de474',
   ],
   'README.zh.md': [
     '69a4b42c89bcd3fb3b7e106a8b36f0959e625275be29affbb81488604c8a1f2b',
@@ -159,6 +160,7 @@ export const SHIPPED_ADDON_DOCS: Readonly<Record<string, readonly string[]>> = {
     'fad40a9407ad3216a443eb28e5c68c4bf108f6f9ca1a9534aa419ec925ca280e',
     '3ffad0da1fbf1e7f159d3697ccbf302cc55e44cd257696bad22c54df261808f1',
     '9dd4b7bf76a602e37e94a87538554eaee2f1e8db0f6e8daa6dea6e61117f1609',
+    '574192151899c7b26f6e21b93e928452c7e18a4d8b6fd0679a0b047cb55f78e2',
   ],
 }
 

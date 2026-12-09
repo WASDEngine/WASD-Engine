@@ -3,9 +3,11 @@
  * {@link REVIEWS} of its kind and each later review shows the reviewer the one before: for each work, by the key the
  * tool makes from the calling Session, or the image's game project, the work's kind, and its name, the reviews given,
  * the text and time of the last one, and the calls making one now. A call takes its place before it asks for a review,
- * so calls at the same time cannot pass the limit, and a call that fails gives its place back. A work whose last review
- * is older than the memory is forgotten, so a later request can review it again; past {@link REMEMBERED_WORKS} works,
- * the work reviewed longest ago is forgotten first.
+ * so calls at the same time cannot pass the limit, and a call that fails gives its place back. The calls of one work
+ * take their turns in the order they took their places, each once the calls before it have ended, so each review is
+ * numbered after those given and reads the last of them. A work whose last review is older than the memory is
+ * forgotten, so a later request can review it again; past {@link REMEMBERED_WORKS} works, the work reviewed longest
+ * ago is forgotten first.
  * @module @deepseek-ai/dsh-graphics-review/src/works
  */
 
@@ -32,14 +34,26 @@ interface Work {
   making: number
   /** The last review given, with its time on the memory's clock; absent before the first. */
   last: { readonly text: string; readonly at: number } | undefined
+  /** Settles once every call that has taken a place in the work has ended. */
+  ended: Promise<void>
 }
 
-/** One call's place among the reviews of a work; disposing it before {@link WorkReview.given} gives the place back. */
-export interface WorkReview extends Disposable {
-  /** Which review of the work the call makes, from 1, counting the reviews given and those being made. */
+/** Which review of a work a call makes, once its turn comes. */
+export interface WorkTurn {
+  /** Which review of the work the call makes, from 1: the one after the reviews given. */
   readonly number: number
   /** The text of the work's last review, which the reviewer reads in the next; absent in a first review. */
   readonly earlier: string | undefined
+}
+
+/** One call's place among the reviews of a work; disposing it before {@link WorkPlace.given} gives the place back. */
+export interface WorkPlace extends Disposable {
+  /**
+   * Wait until the calls that took their places in the work before this one have ended.
+   * @param signal - the call's cancellation; a wait it aborts ends with its reason.
+   * @returns which review of the work the call makes.
+   */
+  turn(signal: AbortSignal): Promise<WorkTurn>
   /**
    * Count the review the call received, and keep its text and time.
    * @param text - the review.
@@ -58,34 +72,41 @@ export class ReviewedWorks {
   constructor(private readonly memoryMs: number, private readonly now: () => number) {}
 
   /**
-   * Take a place for one review of a work.
+   * Take a place for one review of a work, behind the calls that took theirs before.
    * @param key - the work's key.
    * @param most - the most reviews the work gets.
    * @returns the call's place, or undefined when the work has had, or is having, `most` reviews.
    */
-  start(key: string, most: number): WorkReview | undefined {
+  start(key: string, most: number): WorkPlace | undefined {
     const known = this.works.get(key)
     const forgotten = known !== undefined && known.making === 0 && known.last !== undefined && this.now() - known.last.at > this.memoryMs
-    const work: Work = known === undefined || forgotten ? { given: 0, making: 0, last: undefined } : known
+    const work: Work = known === undefined || forgotten ? { given: 0, making: 0, last: undefined, ended: Promise.resolve() } : known
     if (work.given + work.making >= most) return undefined
     work.making += 1
     if (work !== known) this.works.set(key, work)
+    const before = work.ended
+    const end = Promise.withResolvers<undefined>()
+    work.ended = Promise.all([before, end.promise]).then(() => undefined)
     let open = true
     return {
-      number: work.given + work.making,
-      earlier: work.last?.text,
+      turn: async (signal) => {
+        await settledOrAborted(before, signal)
+        return { number: work.given + 1, earlier: work.last?.text }
+      },
       given: (text) => {
         open = false
         work.making -= 1
         work.given += 1
         work.last = { text, at: this.now() }
         this.remember(key, work)
+        end.resolve(undefined)
       },
       [Symbol.dispose]: () => {
         if (!open) return
         open = false
         work.making -= 1
         if (work.given === 0 && work.making === 0) this.works.delete(key)
+        end.resolve(undefined)
       },
     }
   }
@@ -103,5 +124,22 @@ export class ReviewedWorks {
       if (this.works.size <= REMEMBERED_WORKS) break
       if (old.making === 0) this.works.delete(oldest)
     }
+  }
+}
+
+/**
+ * Wait for a promise that does not reject, or for an abort.
+ * @param settled - what to wait for.
+ * @param signal - cancellation; once it aborts, the wait ends with its reason.
+ */
+async function settledOrAborted(settled: Promise<void>, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted()
+  const aborted = Promise.withResolvers<never>()
+  const abort = (): void => { aborted.reject(signal.reason) }
+  signal.addEventListener('abort', abort, { once: true })
+  try {
+    await Promise.race([settled, aborted.promise])
+  } finally {
+    signal.removeEventListener('abort', abort)
   }
 }

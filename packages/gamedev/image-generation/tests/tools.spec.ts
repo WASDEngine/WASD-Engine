@@ -2,13 +2,15 @@
  * The image tool's single images as a Session's agent calls it: the real tool runtime and executor run each call
  * against a fake WASD Engine API with the account's token, the image lands in the Session's working directory, and
  * the result shows the image itself to a model that sees images. The API client tells a request that was never sent
- * from one the API may have charged, and the set runner learns what each failure means.
+ * from one the API may have charged, and a 502 or 504 that the API made itself from one that a server on the way
+ * answered, also when an error's body breaks off; its time limit covers the wait for the answer and not the image's
+ * download; and the set runner learns what each failure means.
  */
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import sharp from 'sharp'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { classifyFailure, ImageApi, ImageRequestError } from '../src/api.ts'
 import * as ImageGeneration from '../src/index.ts'
 import { closestAspectRatio } from '../src/spec.ts'
@@ -139,13 +141,14 @@ describe('image_generate with prompt and path', () => {
     expect(svg).toMatchObject({ type: 'image/png', format: 'png', width: 1024 })
   })
 
-  it('sends every image of a folder named in images, in name order', async () => {
+  it('sends every image of a folder named in images, in name order, and each file once', async () => {
     const current = await composed()
     await mkdir(join(current.work, 'references', 'icons', 'more'), { recursive: true })
     for (const name of ['icon10.png', 'icon2.png', 'icon1.jpg', '.hidden.png', 'notes.txt', 'more/deep.png']) {
       await writeFile(join(current.work, 'references', 'icons', name), name.endsWith('.txt') ? 'text' : await solidImage(32, 32, name.endsWith('.jpg') ? 'jpeg' : 'png'))
     }
-    const result = await callTool(current, 'image_generate', { prompt: 'A coin in this style', path: 'art/coin.png', images: ['references/icons'] })
+    const images = ['references/icons', 'references/icons/icon2.png', `${current.work}/references/icons/./icon10.png`]
+    const result = await callTool(current, 'image_generate', { prompt: 'A coin in this style', path: 'art/coin.png', images })
     expect(result.isError).toBe(false)
     expect(result.value).toMatchObject({ images: ['references/icons/icon1.jpg', 'references/icons/icon2.png', 'references/icons/icon10.png'] })
     expect(await sent(current.api.requests[0]?.body ?? {})).toHaveLength(3)
@@ -189,6 +192,8 @@ describe('image_generate with prompt and path', () => {
     await mkdir(join(current.work, 'art', 'folder.png'), { recursive: true })
     await writeFile(join(current.work, 'art', 'taken.png'), 'old')
     await writeFile(join(current.work, 'art', 'notes.png'), 'not an image')
+    const fifteen = Array.from({ length: 15 }, (_, index) => `art/ref${String(index + 1)}.png`)
+    for (const ref of fifteen) await writeFile(join(current.work, ref), 'x')
     const cases: Array<[Record<string, unknown>, string]> = [
       [{ prompt: 'a coin', path: 'art/coin.gif' }, 'path must end in .png, .jpg, .jpeg, or .webp'],
       [{ prompt: '   ', path: 'art/coin.png' }, 'prompt must not be empty.'],
@@ -197,7 +202,7 @@ describe('image_generate with prompt and path', () => {
       [{ prompt: 'a coin', path: 'art/folder.png', replace: true }, 'art/folder.png is a folder'],
       [{ prompt: 'a coin', path: 'art/coin.png', images: ['art/missing.png'] }, 'art/missing.png does not exist.'],
       [{ prompt: 'a coin', path: 'art/coin.png', images: ['art/notes.png'] }, 'art/notes.png is not an image file WASD Engine can read'],
-      [{ prompt: 'a coin', path: 'art/coin.png', images: Array.from({ length: 15 }, () => 'art/taken.png') }, 'images sends 15 images; at most 14.'],
+      [{ prompt: 'a coin', path: 'art/coin.png', images: fifteen }, 'images sends 15 images; at most 14.'],
       [{ prompt: 'a coin', path: 'art/coin.jpg', transparent: true }, 'transparent needs a .png or .webp path.'],
       [{ prompt: 'a coin', path: 'art/coin.png', width: 64 }, 'width and height go together; pass both.'],
       [{ prompt: 'a coin', path: 'art/coin.png', width: 64, height: 8 }, 'height must be an integer from 16 to 4096.'],
@@ -332,7 +337,11 @@ describe('image_generate with prompt and path', () => {
         { name: 'ImageGenerationError', code: 'IMAGE_BUSY' }],
       [503, 'The image service is temporarily unavailable. Try again later.', 'WASD Engine could not make this image (HTTP 503): The image service is temporarily unavailable. Try again later.', 2,
         request('IMAGE_REQUEST')],
-      [502, undefined, 'WASD Engine could not make this image (HTTP 502). Try again later.', 2, request('IMAGE_REQUEST')],
+      // The API's own 504 costs nothing and is tried again; one that a server on the way answered may have been charged.
+      [504, 'The image service timed out. Try again.', 'WASD Engine could not make this image (HTTP 504): The image service timed out. Try again.', 2,
+        request('IMAGE_REQUEST')],
+      [502, undefined, `A server between this computer and WASD Engine at ${current.api.origin} answered HTTP 502 before WASD Engine did. `
+        + 'The image may have been made and charged.', 1, request('IMAGE_REQUEST')],
       [401, 'Invalid token.', 'The WASD Engine sign-in has expired. Ask the user to sign in to WASD Engine again, then try again.', 1, request('IMAGE_ACCOUNT')],
     ]
     for (const [status, message, expected, tries, info] of cases) {
@@ -394,6 +403,7 @@ describe('classifyFailure', () => {
     // A request that may have reached the API without an image coming back may have been charged: trying it again could pay twice.
     expect(classifyFailure(new ImageRequestError('x', undefined))).toEqual({ kind: 'fail' })
     expect(classifyFailure(new ImageRequestError('x', 200, { kind: 'unanswered' }))).toEqual({ kind: 'fail' })
+    expect([502, 504].map(code => classifyFailure(new ImageRequestError('x', code, { kind: 'unanswered' })))).toEqual([{ kind: 'fail' }, { kind: 'fail' }])
     expect(classifyFailure(new ImageRequestError('x', undefined, { kind: 'signed-out' }))).toEqual({ kind: 'stop' })
     expect(classifyFailure(new ImageRequestError('x', undefined, { kind: 'timeout' }))).toEqual({ kind: 'fail' })
     expect(classifyFailure(new ImageRequestError('x', 200, { kind: 'lost' }))).toEqual({ kind: 'fail' })
@@ -403,14 +413,18 @@ describe('classifyFailure', () => {
 })
 
 /** A client of the image API whose every request gets this answer, or fails with this error. */
-function imageApi(answer: () => Promise<Response>): ImageApi {
-  return new ImageApi({ apiOrigin: 'https://api.example', access: async () => ({ token: 'token', reject: async () => {} }), fetch: answer })
+function imageApi(answer: typeof fetch, generationTimeoutMs = 330_000): ImageApi {
+  return new ImageApi({
+    apiOrigin: 'https://api.example', access: async () => ({ token: 'token', reject: async () => {} }), generationTimeoutMs, fetch: answer,
+  })
 }
+
+/** One generation's request. */
+const COIN = { prompt: 'a coin', images: [], aspectRatio: '1:1', size: '1K' } as const
 
 /** What one generation of the client throws. */
 async function generationError(api: ImageApi): Promise<ImageRequestError> {
-  const error: unknown = await api.generate({ prompt: 'a coin', images: [], aspectRatio: '1:1', size: '1K' }, new AbortController().signal)
-    .catch((thrown: unknown) => thrown)
+  const error: unknown = await api.generate(COIN, new AbortController().signal).catch((thrown: unknown) => thrown)
   if (!(error instanceof ImageRequestError)) throw new Error(`expected an ImageRequestError, got ${String(error)}`)
   return error
 }
@@ -418,6 +432,26 @@ async function generationError(api: ImageApi): Promise<ImageRequestError> {
 /** The `TypeError` that `fetch` throws when its connection fails with this code. */
 function fetchFailed(code: string): TypeError {
   return new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) })
+}
+
+/** The API's error answer, as its gateway words every error it makes itself, with the header it sets. */
+function apiError(status: number, message: string): () => Promise<Response> {
+  const body = JSON.stringify({ type: 'error', error: { type: 'api_error', message } })
+  return async () => new Response(body, { status, headers: { 'content-type': 'application/json', 'x-request-id': 'req_1' } })
+}
+
+/** An answer with this status and these headers whose body breaks off after its first bytes. */
+function brokenAnswer(status: number, headers: Record<string, string> = {}): () => Promise<Response> {
+  return async () => {
+    const parts = [new TextEncoder().encode('{"type":"error",')]
+    return new Response(new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const part = parts.shift()
+        if (part === undefined) controller.error(new TypeError('terminated'))
+        else controller.enqueue(part)
+      },
+    }), { status, headers })
+  }
 }
 
 describe('ImageApi', () => {
@@ -435,11 +469,89 @@ describe('ImageApi', () => {
   })
 
   it('takes only the API\'s 422 for an answer without an image, which costs nothing', async () => {
-    const refusal = (status: number) => async () => new Response(JSON.stringify({ error: { message: 'Nano Banana answered without an image (NO_IMAGE). Try again, or change the prompt.' } }), { status })
+    const refusal = (status: number) => apiError(status, 'Nano Banana answered without an image (NO_IMAGE). Try again, or change the prompt.')
     expect(await generationError(imageApi(refusal(422)))).toMatchObject({ kind: 'no-image', status: 422 })
     expect(await generationError(imageApi(refusal(400)))).toMatchObject({ kind: 'status', status: 400 })
     expect(await generationError(imageApi(async () => new Response('', { status: 200, headers: { 'content-type': 'image/png' } })))).toMatchObject({
       kind: 'unanswered', status: 200, message: 'WASD Engine answered without an image file. The image may have been made and charged.',
     })
+  })
+
+  it('tries again only the 502 and 504 that the API made itself, and says that another may have been charged', async () => {
+    const own = await generationError(imageApi(apiError(504, 'The image service timed out. Try again.')))
+    expect(own).toMatchObject({ kind: 'status', status: 504, message: 'WASD Engine could not make this image (HTTP 504): The image service timed out. Try again.' })
+    expect(classifyFailure(own)).toEqual({ kind: 'retry', afterMs: 2000, times: 1 })
+    // A load balancer's page, and a proxy's JSON with a request id of its own.
+    const others: Array<[number, string, Record<string, string>]> = [
+      [502, '<html><body>502 Bad Gateway</body></html>', { 'content-type': 'text/html' }],
+      [504, JSON.stringify({ error: { message: 'upstream timed out' } }), { 'content-type': 'application/json', 'x-request-id': 'proxy' }],
+    ]
+    for (const [status, body, headers] of others) {
+      const error = await generationError(imageApi(async () => new Response(body, { status, headers })))
+      expect(error, String(status)).toMatchObject({
+        kind: 'unanswered', status, code: 'IMAGE_REQUEST',
+        message: `A server between this computer and WASD Engine at https://api.example answered HTTP ${String(status)} before WASD Engine did. `
+          + 'The image may have been made and charged.',
+      })
+      expect(classifyFailure(error), String(status)).toEqual({ kind: 'fail' })
+    }
+  })
+
+  it('words an error by its status alone when its body breaks off, a 502 or 504 as the API\'s own only with its request id', async () => {
+    const limit = await generationError(imageApi(brokenAnswer(402)))
+    expect(limit).toMatchObject({
+      kind: 'status', status: 402, code: 'IMAGE_USAGE_LIMIT',
+      message: 'Usage limit reached. Pass this on to the user, then try again once they have upgraded their WASD Engine plan or turned on auto recharge.',
+    })
+    expect(classifyFailure(limit)).toEqual({ kind: 'stop' })
+    expect(classifyFailure(await generationError(imageApi(brokenAnswer(429, { 'retry-after': '3' }))))).toEqual({ kind: 'busy', retryAfterSeconds: 3 })
+    expect(classifyFailure(await generationError(imageApi(brokenAnswer(503))))).toEqual({ kind: 'retry_then_stop', afterMs: 5000 })
+    const own = await generationError(imageApi(brokenAnswer(502, { 'x-request-id': 'req_1' })))
+    expect(own).toMatchObject({ kind: 'status', status: 502, message: 'WASD Engine could not make this image (HTTP 502). Try again later.' })
+    expect(classifyFailure(own)).toEqual({ kind: 'retry', afterMs: 2000, times: 1 })
+    expect(await generationError(imageApi(brokenAnswer(504)))).toMatchObject({ kind: 'unanswered', status: 504 })
+  })
+
+  it('ends with the caller\'s cancellation while the body of an error is read', async () => {
+    const controller = new AbortController()
+    const answered = Promise.withResolvers<undefined>()
+    // As fetch does, the request's signal errors the body of its answer.
+    const api = imageApi(async (_url, init) => new Response(new ReadableStream<Uint8Array>({
+      start(stream) {
+        const signal = init?.signal
+        signal?.addEventListener('abort', () => { stream.error(signal.reason) })
+        answered.resolve(undefined)
+      },
+    }), { status: 502 }))
+    const generation = api.generate(COIN, controller.signal)
+    await answered.promise
+    controller.abort(new Error('cancelled'))
+    await expect(generation).rejects.toThrow('cancelled')
+  })
+
+  it('waits for the answer up to the generation\'s time limit, and for the image\'s download past it', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const unanswered = generationError(imageApi(async (_url, init) => await new Promise<Response>((_resolve, reject) => {
+      const signal = init?.signal
+      signal?.addEventListener('abort', () => { reject(signal.reason as Error) })
+    }), 30_000))
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(await unanswered).toMatchObject({
+      kind: 'timeout', status: undefined, code: 'IMAGE_REQUEST', message: 'Nano Banana did not answer within 30 s. The image may have been made and charged.',
+    })
+    const image = await solidImage(16, 16)
+    const slow = imageApi(async () => new Response(new ReadableStream<Uint8Array>({
+      start(stream) {
+        stream.enqueue(new Uint8Array(image.subarray(0, 8)))
+        setTimeout(() => {
+          stream.enqueue(new Uint8Array(image.subarray(8)))
+          stream.close()
+        }, 60_000)
+      },
+    }), { headers: { 'content-type': 'image/png', 'x-image-width': '16', 'x-image-height': '16' } }), 30_000)
+    const made = slow.generate(COIN, new AbortController().signal)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(await made).toEqual({ data: image, format: 'png', width: 16, height: 16 })
   })
 })

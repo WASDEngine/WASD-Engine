@@ -387,8 +387,9 @@ export type TreeReply = z.infer<typeof TreeReply>
 export type LocateReply = z.infer<typeof LocateReply>
 
 /** A frame in which the game's main loop is busy, and the real time from which, by the Host's clock. */
-interface BusyFrame {
+export interface BusyFrame {
   readonly frame: number
+  /** Milliseconds since the epoch. */
   readonly since: number
 }
 
@@ -630,6 +631,15 @@ export class GodotRun {
   /** Godot version the harness reported, once connected. */
   get godotVersion(): string | undefined {
     return this.godot
+  }
+
+  /**
+   * The frame in which the game's main loop is busy, as the harness reports once the frame has taken a second, such as
+   * a frame in which code runs without awaiting; undefined while the main loop runs and once the game accepts no more
+   * requests.
+   */
+  get busyFrame(): BusyFrame | undefined {
+    return this.connected ? this.busy : undefined
   }
 
   /**

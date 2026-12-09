@@ -5,6 +5,7 @@
 // count as project changes. Modes follow the Host's command lines: `--import` runs the import step, which writes the
 // class cache `.godot/global_script_class_cache.cfg` unless `classCache` is false and records `imported` at its end,
 // `--export-release` writes the configured export files next to the requested page, in subfolders as their names say,
+// its `partialFiles` before its `delayMs` and its `files` after it,
 // records the export presets, the `project.godot` it saw, the size of the boot splash image it names, and the Android
 // export's environment variables, appends the configured `appendProject` text to `project.godot` and `appendPresets` text
 // to `export_presets.cfg` when there are, and
@@ -169,15 +170,20 @@ async function runGame(section) {
   if (section.status !== false) json(status())
   // `busy` holds the main loop in one frame, as a long frame of a real game does: from the start, or with `on` from the
   // arrival of a request of that type, for `ms` milliseconds or, without them, until the process ends. Meanwhile the
-  // game sends `busy` every 40 ms and nothing else, and handles the requests that arrive once the frame ends.
+  // game sends `busy` every 40 ms from `reportAfterMs` on (0 by default; the harness waits a second) and nothing else,
+  // and handles the requests that arrive once the frame ends.
   let busyUntil
   const beBusy = () => {
     state.frozen = true
     const since = Date.now()
-    const reporter = setInterval(() => json({ type: 'busy', frame: state.frame, ms: Date.now() - since }), 40)
+    let reporter
+    const reporting = setTimeout(() => {
+      reporter = setInterval(() => json({ type: 'busy', frame: state.frame, ms: Date.now() - since }), 40)
+    }, section.busy.reportAfterMs ?? 0)
     busyUntil = new Promise((resolve) => {
       if (section.busy.ms === undefined) return
       setTimeout(() => {
+        clearTimeout(reporting)
         clearInterval(reporter)
         state.frozen = false
         busyUntil = undefined
@@ -483,11 +489,16 @@ async function runExport(section) {
   if (section.appendProject !== undefined) appendFileSync(join(project, 'project.godot'), section.appendProject)
   if (section.appendPresets !== undefined) appendFileSync(presets, section.appendPresets)
   await emitOutput(section)
-  if (section.delayMs !== undefined) await sleep(section.delayMs)
-  for (const [name, text] of Object.entries(section.files ?? {})) {
-    mkdirSync(dirname(join(dirname(page), name)), { recursive: true })
-    writeFileSync(join(dirname(page), name), text)
+  const writeFiles = (files) => {
+    for (const [name, text] of Object.entries(files ?? {})) {
+      mkdirSync(dirname(join(dirname(page), name)), { recursive: true })
+      writeFileSync(join(dirname(page), name), text)
+    }
   }
+  // As files that Godot is still writing when the Host's deadline stops it.
+  writeFiles(section.partialFiles)
+  if (section.delayMs !== undefined) await sleep(section.delayMs)
+  writeFiles(section.files)
   record({ exported: true })
   await finish(section)
 }

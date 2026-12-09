@@ -594,7 +594,8 @@ function requireVisibility(game: GameJson, visibility: WasdVisibility | undefine
 }
 
 /**
- * Point a multiplayer project's configuration at a game and the site, when it names another.
+ * Point a multiplayer project's configuration at a game and the site, when it names another. The file gets the keys
+ * that a release writes, and keeps its voice keys as they are, so voice chat set in Project Settings stays there.
  * @param projectDir - absolute project folder.
  * @param config - the project's configuration.
  * @param gameId - the game's id.
@@ -603,9 +604,9 @@ function requireVisibility(game: GameJson, visibility: WasdVisibility | undefine
  */
 async function pointConfig(projectDir: string, config: MultiplayerConfig, gameId: string, origin: string): Promise<MultiplayerConfig> {
   if (config.gameId === gameId && config.apiOrigin === origin && config.appOrigin === origin) return config
-  const updated = { ...config, gameId, apiOrigin: origin, appOrigin: origin }
-  await writeMultiplayerConfig(projectDir, updated)
-  return updated
+  const { mode, maxPlayers, version } = config
+  await writeMultiplayerConfig(projectDir, { mode, maxPlayers, apiOrigin: origin, appOrigin: origin, gameId, version })
+  return { ...config, gameId, apiOrigin: origin, appOrigin: origin }
 }
 
 /** A dedicated server build zipped for upload, and the game its configuration named when it was exported. */

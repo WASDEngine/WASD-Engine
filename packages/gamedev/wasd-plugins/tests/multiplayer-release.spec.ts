@@ -3,7 +3,7 @@
  * up to date unless its folder leads outside the project, give a project the native extensions its desktop builds need,
  * tell the site which add-on the builds carry, and store a dedicated game's server build.
  */
-import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { appendFile, cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -12,6 +12,7 @@ import { ReleaseFolders } from '../src/folders.ts'
 import { parseMultiplayerConfig, pluginVersion } from '../src/multiplayer-project.ts'
 import { ReleaseError, releaseGame, type ReleaseDependencies } from '../src/release.ts'
 import { ADDON_SOURCE, GAME, multiplayerProject, multiplayerSite, olderAddon, ORIGIN, PLUGIN_1_2_0, removeProjects, TOKEN } from './multiplayer-site.ts'
+import { nativeLibraries, writeNativeExtensions } from './native-extensions-fixture.ts'
 
 const scratch: string[] = []
 afterEach(async () => {
@@ -232,6 +233,17 @@ describe('releases of multiplayer games', () => {
     expect(site.voices).toEqual(['proximity', null, null, null])
   })
 
+  it('take the mode and the voice chat that Project Settings set, under the file\'s keys, and write no voice key into the file', async () => {
+    const site = releaseSite()
+    const dir = await multiplayerProject({ config: '[wasd]\nmax_players=6\n' })
+    await appendFile(join(dir, 'project.godot'), '\n[wasd_multiplayer]\n\nconfig/mode="player_hosted"\nconfig/max_players=4\nconfig/voice="party"\n')
+    const { deps, configs } = await dependencies(site.fetch)
+    await releaseGame({ projectDir: dir }, deps, signal)
+    expect(site.modes).toEqual(['player_hosted'])
+    expect(site.voices).toEqual(['party'])
+    expect(parseMultiplayerConfig(configs.desktop ?? '')).toEqual({ mode: 'player_hosted', maxPlayers: 6, apiOrigin: ORIGIN, appOrigin: ORIGIN, gameId: GAME.id, version: 0 })
+  })
+
   it('say in the failure of a later step that the release updated the add-on, which the next release no longer says', async () => {
     const version = pluginVersion(await readFile(join(ADDON_SOURCE, 'plugin.cfg'), 'utf8')) ?? ''
     const note = `This project's WASD Multiplayer add-on was 1.2.0; the release updated it to ${version} before the export.`
@@ -273,8 +285,7 @@ describe('releases of multiplayer games', () => {
   it('give a player-hosted game without voice chat the native extensions its desktop builds lack, and release no desktop-only version without them', async () => {
     const extensions = await mkdtemp(join(tmpdir(), 'dsh-wasd-native-release-'))
     scratch.push(extensions)
-    await mkdir(join(extensions, 'addons', 'wasd_native'), { recursive: true })
-    for (const file of ['twovoip.gdextension', 'webrtc.gdextension']) await writeFile(join(extensions, 'addons', 'wasd_native', file), file)
+    await writeNativeExtensions(extensions)
     const dir = await multiplayerProject({ config: '[wasd]\nmode="player_hosted"\n' })
     const site = releaseSite()
     const { deps } = await dependencies(site.fetch)
@@ -297,6 +308,12 @@ describe('releases of multiplayer games', () => {
     const kept = await releaseGame({ projectDir: dir }, { ...watched, nativeExtensions: () => Promise.reject(new Error('not asked')) }, signal)
     expect(kept.warnings).toEqual([])
     expect(exported).toEqual([true, true, true, true])
+    // A copy without a library that its extension files name, as a Windows DLL that a repository left out, is replaced.
+    const dll = join(dir, 'addons', 'wasd_native', nativeLibraries('webrtc')[1])
+    await rm(dll)
+    const repaired = await releaseGame({ projectDir: dir }, watched, signal)
+    expect(repaired.warnings).toEqual(released.warnings)
+    expect(await readFile(dll, 'utf8')).toBe('pe')
 
     // Without them, a version without its Web build would have no online play, so nothing is released.
     const bare = await multiplayerProject({ config: '[wasd]\nmode="player_hosted"\nvoice="lobby"\n' })
@@ -307,12 +324,12 @@ describe('releases of multiplayer games', () => {
     await expect(releaseGame({ projectDir: bare }, failing, signal)).rejects.toThrow(new ReleaseError(
       'Nothing was released: desktop builds of this player-hosted game need the native extensions in addons/wasd_native for online play, and they could not be added, since the native extensions archive did not download (HTTP 404), so no player could play this version online. Release again later, or, if the user agrees, with web set to true, so that players play online in the Web build.',
     ))
-    expect(site.modes).toEqual(['player_hosted', 'player_hosted'])
+    expect(site.modes).toEqual(['player_hosted', 'player_hosted', 'player_hosted'])
     // With its Web build, players play the version online there.
     const web = await releaseGame({ projectDir: bare, web: true }, failing, signal)
     expect(web.warnings).toEqual([
       'Desktop builds of this game get no online play or voice chat for now, since the native extensions archive did not download (HTTP 404); Web builds have them.',
     ])
-    expect(site.modes).toEqual(['player_hosted', 'player_hosted', 'player_hosted'])
+    expect(site.modes).toEqual(['player_hosted', 'player_hosted', 'player_hosted', 'player_hosted'])
   })
 })

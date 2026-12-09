@@ -343,7 +343,10 @@ export type GameAddonBatchOutcome =
     readonly state: 'failed'
     /** The catalog id that the call named. */
     readonly id: string
-    /** Why it was not installed; its installation left the project as it was. */
+    /**
+     * Why it was not installed. Its installation left the project as it was, unless the error has the code
+     * `GAME_ADDON_UNDO_INCOMPLETE`, whose message names what stays; the add-ons after that one did not start.
+     */
     readonly error: Error
   }
 
@@ -353,7 +356,10 @@ export interface GameAddonBatchInstallResult {
   readonly projectDir: string
   /** Each add-on that the call named, once, in the order named. */
   readonly outcomes: readonly GameAddonBatchOutcome[]
-  /** Whether the project was imported after the installations; false when no Godot add-on is in place or no Godot runtime is installed. */
+  /**
+   * Whether the project was imported after the installations; false when no Godot add-on is in place, and when the
+   * import was skipped, stopped, or failed, which a note says.
+   */
   readonly imported: boolean
   /** Problems the import reported, at most 20. */
   readonly importIssues: readonly string[]

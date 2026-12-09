@@ -1,10 +1,11 @@
 /**
  * What `graphics_review` remembers of the works it reviewed: the reviews its caller allows a work, which review each
- * call makes, and the text of the last; places that calls at the same time take and a failed call gives back; a work
- * forgotten once its last review is older than the memory, six hours by default, but never while a call reviews it;
- * and the bound on the works remembered. The tool for connected agents shows the same under an injected clock, with
- * three reviews of a batch and one of a view of the running game, counted apart, with four calls of one batch at once,
- * and with calls that their agent cancels or that run out of time while the reviewer works.
+ * call makes, and the text of the last; places that calls at the same time take and a failed call gives back, and the
+ * turns those calls take; a work forgotten once its last review is older than the memory, six hours by default, but
+ * never while a call reviews it; and the bound on the works remembered. The tool for connected agents shows the same
+ * under an injected clock, with three reviews of a batch and one of a view of the running game, counted apart, with
+ * four calls of one batch at once, and with calls that their agent cancels or that run out of time while the reviewer
+ * works.
  */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -80,49 +81,92 @@ function text(result: McpCallResult): string {
   return result.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
 }
 
+/** The signal of a call that is never cancelled. */
+const LIVE = new AbortController().signal
+
 describe('ReviewedWorks', () => {
-  it('gives a work the reviews its caller allows, numbers each, and keeps the text of the last for the next', () => {
+  it('gives a work the reviews its caller allows, numbers each, and keeps the text of the last for the next', async () => {
     expect(REVIEWS).toEqual({ batch: 3, game: 1 })
     const works = new ReviewedWorks(60_000, () => 0)
     for (const [number, earlier] of [[1, undefined], [2, 'notes 1'], [3, 'notes 2']] as const) {
-      const review = works.start('props', 3)!
-      expect([review.number, review.earlier]).toEqual([number, earlier])
-      review.given(`notes ${String(number)}`)
+      const place = works.start('props', 3)!
+      expect(await place.turn(LIVE)).toEqual({ number, earlier })
+      place.given(`notes ${String(number)}`)
     }
     expect(works.start('props', 3)).toBeUndefined()
     const view = works.start('dungeon', 1)!
-    expect([view.number, view.earlier]).toEqual([1, undefined])
+    expect(await view.turn(LIVE)).toEqual({ number: 1, earlier: undefined })
     view.given('view notes')
     expect(works.start('dungeon', 1)).toBeUndefined()
   })
 
-  it('lets calls at the same time take only the places left, and gives back the place of a call that fails', () => {
+  it('lets calls at the same time take only the places left, and gives back the place of a call that fails', async () => {
     const works = new ReviewedWorks(60_000, () => 0)
     const one = works.start('props', 2)!
     const failed = works.start('props', 2)!
-    expect([one.number, failed.number]).toEqual([1, 2])
     expect(works.start('props', 2)).toBeUndefined()
     failed[Symbol.dispose]()
     const two = works.start('props', 2)!
-    expect(two.number).toBe(2)
+    const second = two.turn(LIVE)
+    expect(await one.turn(LIVE)).toEqual({ number: 1, earlier: undefined })
     one.given('one')
+    expect(await second).toEqual({ number: 2, earlier: 'one' })
     two.given('two')
     // A place whose review was counted stays taken.
     one[Symbol.dispose]()
     expect(works.start('props', 2)).toBeUndefined()
   })
 
-  it('forgets a work once its last review is older than the memory, but never while a call reviews it', () => {
+  it('gives each call its turn once the calls before it end, with the number of a call before it that failed', async () => {
+    const works = new ReviewedWorks(60_000, () => 0)
+    const failing = works.start('props', 3)!
+    const next = works.start('props', 3)!
+    const last = works.start('props', 3)!
+    const turns: string[] = []
+    const nextTurn = next.turn(LIVE).then((turn) => {
+      turns.push('next')
+      return turn
+    })
+    const lastTurn = last.turn(LIVE).then((turn) => {
+      turns.push('last')
+      return turn
+    })
+    expect(await failing.turn(LIVE)).toEqual({ number: 1, earlier: undefined })
+    turns.push('failing')
+    failing[Symbol.dispose]()
+    expect(await nextTurn).toEqual({ number: 1, earlier: undefined })
+    next.given('notes 1')
+    expect(await lastTurn).toEqual({ number: 2, earlier: 'notes 1' })
+    expect(turns).toEqual(['failing', 'next', 'last'])
+  })
+
+  it('ends the wait of a call that is cancelled with its reason, and gives its place back once it ends', async () => {
+    const works = new ReviewedWorks(60_000, () => 0)
+    const one = works.start('props', 2)!
+    const waiting = works.start('props', 2)!
+    const cancel = new AbortController()
+    const turn = waiting.turn(cancel.signal)
+    cancel.abort(new Error('The agent cancelled the call.'))
+    await expect(turn).rejects.toThrow('The agent cancelled the call.')
+    await expect(waiting.turn(cancel.signal)).rejects.toThrow('The agent cancelled the call.')
+    waiting[Symbol.dispose]()
+    const again = works.start('props', 2)!
+    expect(await one.turn(LIVE)).toEqual({ number: 1, earlier: undefined })
+    one.given('one')
+    expect(await again.turn(LIVE)).toEqual({ number: 2, earlier: 'one' })
+  })
+
+  it('forgets a work once its last review is older than the memory, but never while a call reviews it', async () => {
     let clock = 0
     const works = new ReviewedWorks(1000, () => clock)
     works.start('props', 2)!.given('notes')
     clock = 1000
     const kept = works.start('props', 2)!
-    expect([kept.number, kept.earlier]).toEqual([2, 'notes'])
+    expect(await kept.turn(LIVE)).toEqual({ number: 2, earlier: 'notes' })
     kept[Symbol.dispose]()
     clock = 1001
     const anew = works.start('props', 2)!
-    expect([anew.number, anew.earlier]).toEqual([1, undefined])
+    expect(await anew.turn(LIVE)).toEqual({ number: 1, earlier: undefined })
     anew.given('new notes')
     const reviewing = works.start('props', 2)!
     clock = 10_000
@@ -131,20 +175,18 @@ describe('ReviewedWorks', () => {
     expect(works.start('props', 2)).toBeUndefined()
   })
 
-  it('forgets the work reviewed longest ago past a thousand works, but never one under review', () => {
+  it('forgets the work reviewed longest ago past a thousand works, but never one under review', async () => {
     const works = new ReviewedWorks(60_000, () => 0)
     const reviewing = works.start('reviewing', 2)!
     for (let index = 0; index < 1000; index += 1) works.start(`work ${String(index)}`, 2)!.given('notes')
     const oldest = works.start('work 0', 2)!
-    expect(oldest.earlier).toBeUndefined()
+    expect((await oldest.turn(LIVE)).earlier).toBeUndefined()
     oldest[Symbol.dispose]()
     const next = works.start('work 1', 2)!
-    expect(next.earlier).toBe('notes')
+    expect((await next.turn(LIVE)).earlier).toBe('notes')
     next[Symbol.dispose]()
     // The work under review is still remembered with its place taken.
-    const again = works.start('reviewing', 2)!
-    expect(again.number).toBe(2)
-    again[Symbol.dispose]()
+    expect(works.start('reviewing', 1)).toBeUndefined()
     reviewing.given('late notes')
   })
 })
@@ -242,26 +284,31 @@ describe('graphics_review\'s count for connected agents', () => {
     expect(started).toHaveLength(5)
   })
 
-  it('lets four calls of one batch at the same time take its three places, and refuses the fourth before any request', async () => {
-    let release!: () => void
-    const gate = new Promise<void>((resolve) => { release = resolve })
-    let started = 0
+  it('lets four calls of one batch at the same time take its three places, refuses the fourth before any request, and reviews the three in turn', async () => {
+    const requests: Omit<ReviewRequest, 'addons' | 'tools'>[] = []
+    const answers: Array<(review: string) => void> = []
     const run = await connected({
       memoryMs: 60_000,
       now: () => 0,
-      review: async () => {
-        started += 1
-        await gate
-        return '**Fix first:** Bevel the crates.'
+      review: (request) => {
+        requests.push(request)
+        return new Promise<string>((resolve) => { answers.push(resolve) })
       },
     })
     const runs = [run('props'), run('props'), run('props'), run('props')]
-    await vi.waitFor(() => { expect(started).toBe(3) })
     const refused = await Promise.race(runs)
     expect(refused).toEqual({ isError: true, content: [{ type: 'text', text: REFUSAL }] })
-    release()
+    // Each review is asked for once the one before it has arrived.
+    for (const number of [1, 2, 3]) {
+      await vi.waitFor(() => { expect(requests).toHaveLength(number) })
+      answers[number - 1]!(`**Fix first:** note ${String(number)}`)
+    }
     const lines = (await Promise.all(runs)).filter(result => result.isError !== true).map(result => text(result).split('\n').at(-1))
     expect(lines.toSorted()).toEqual([FIRST, SECOND, LAST])
-    expect(started).toBe(3)
+    expect(requests.map(request => [request.count, request.earlier])).toEqual([
+      [{ number: 1, of: 3 }, undefined],
+      [{ number: 2, of: 3 }, '**Fix first:** note 1'],
+      [{ number: 3, of: 3 }, '**Fix first:** note 2'],
+    ])
   })
 })

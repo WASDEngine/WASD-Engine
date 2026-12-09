@@ -2,9 +2,10 @@
  * Making what one `image_generate` call asks for: every path taken before the first request, one request per image
  * through the set runner of `@deepseek-ai/dsh-game-mcp/kit` (as many at once as the plugin's limiter allows across all
  * of its calls, busy answers waited out, failures sorted by what they mean), each image cut out, fitted, or cropped and
- * saved as it arrives, the image as generated kept in the data folder when the tool changed it, and the numbered
- * picture of a set or the preview of a single image drawn at the end. A cancelled call ends with its cancellation and
- * keeps the files it saved; a call that made no image ends with an {@link ImageGenerationError} that says why.
+ * saved as it arrives, the image as generated kept in the data folder when the tool changed it, an image paid for but
+ * not saved kept there too, and the numbered picture of a set or the preview of a single image drawn at the end. A
+ * cancelled call ends with its cancellation and keeps the files it saved; a call that made no image ends with an
+ * {@link ImageGenerationError} that says why.
  * @module @deepseek-ai/dsh-image-generation/src/run
  */
 import { writeFile } from 'node:fs/promises'
@@ -26,10 +27,16 @@ import { drawPreview, drawSetPicture } from './picture.ts'
 import { releaseAll, reserveNumbered, reservePath, type Reservation } from './reserve.ts'
 import { unmadeLines, type ImageValue, type SetItemValue } from './result.ts'
 import type { CallSpec, ItemSpec } from './spec.ts'
-import type { GeneratedImage, SentImage } from './types.ts'
+import type { GeneratedImage, ImageFormat, SentImage } from './types.ts'
 
-/** Time a call keeps after the last generation's time limit, to save the files and draw the picture. */
+/**
+ * Time a call keeps at its end to save the files and draw the picture: no image starts later than the call's time limit
+ * less this and a generation's, and no download runs past the call's time limit less this.
+ */
 export const FINISH_MARGIN_MS = 30_000
+
+/** The code of the end of the time a call keeps for its images to arrive. */
+const CALL_TIME = 'IMAGE_CALL_TIME'
 
 /** The note of an image whose background was not one flat color. */
 const NOT_FLAT = 'the background is not one flat color, so it was not removed. Make it again.'
@@ -241,23 +248,29 @@ async function finishImage(item: ItemSpec, image: GeneratedImage): Promise<Finis
 }
 
 /**
- * Generate one image within the generation's time limit.
- * @throws ImageRequestError of kind `timeout` when the limit passed before the API answered, which the API may still
- * have made and charged; {@link SaveFailure} when the API answered with the image, which it charged, but the image did
- * not arrive whole, also when the limit cut its download off; the call's cancellation once the call is cancelled; the
- * API's errors otherwise.
+ * Generate one image, which the API answers within the generation's time limit and which downloads by `end`.
+ * @param end - the `performance.now()` by which the image has arrived: the call's time limit less the time it keeps to
+ * save the files.
+ * @throws {@link SaveFailure} when the API answered with the image, which it charged, but the image did not arrive
+ * whole, also when `end` cut its download off; ImageRequestError of kind `timeout` when `end` came before the API
+ * answered, which the API may still have made and charged; the call's cancellation once the call is cancelled; the
+ * API's errors otherwise, its `timeout` among them.
  */
-async function generate(host: RunHost, item: ItemSpec, images: readonly SentImage[], signal: AbortSignal): Promise<GeneratedImage> {
-  const limit = deadline(signal, host.generationTimeoutMs, 'IMAGE_GENERATION_TIMEOUT')
+async function generate(
+  host: RunHost, item: ItemSpec, images: readonly SentImage[], signal: AbortSignal, end: number,
+): Promise<GeneratedImage> {
+  const limit = deadline(signal, Math.max(1, end - performance.now()), CALL_TIME)
   try {
     return await host.api.generate({ prompt: item.prompt, images, aspectRatio: item.aspectRatio, size: item.size }, limit.signal)
   } catch (error) {
     // A cancelled call ends with its cancellation, also while an image was arriving.
     signal.throwIfAborted()
-    if (error instanceof ImageRequestError && error.kind === 'lost') throw new SaveFailure('its download broke off', { cause: error })
-    if (timeoutOf(limit.signal) === undefined) throw error
-    const seconds = String(Math.round(host.generationTimeoutMs / 1000))
-    throw new ImageRequestError(`Nano Banana did not answer within ${seconds} s. ${MAYBE_CHARGED}`, undefined, { kind: 'timeout' })
+    if (error instanceof ImageRequestError) {
+      if (error.kind === 'lost') throw new SaveFailure('its download broke off', { cause: error })
+      throw error
+    }
+    if (timeoutOf(limit.signal, CALL_TIME) === undefined) throw error
+    throw new ImageRequestError(`The call ran out of time before Nano Banana answered. ${MAYBE_CHARGED}`, undefined, { kind: 'timeout' })
   } finally {
     limit[Symbol.dispose]()
   }
@@ -365,16 +378,22 @@ class CallRun {
 
   /** Make, save, and keep one image; the runner calls it for each attempt. */
   readonly #make = async (item: ItemSpec, _index: number, signal: AbortSignal): Promise<MadeImage> => {
-    const { spec } = this
+    const { spec, host, clock } = this
     const own = item.images.flatMap(path => spec.sent.get(path) ?? [])
-    const generated = await generate(this.host, item, this.#first !== undefined && item.index > 0 ? [this.#first, ...own] : own, signal)
-    let finished: FinishedImage
+    const images = this.#first !== undefined && item.index > 0 ? [this.#first, ...own] : own
+    const generated = await generate(host, item, images, signal, clock.started + host.batchTimeoutMs - FINISH_MARGIN_MS)
+    let finished: FinishedImage | undefined
     try {
       finished = await finishImage(item, generated)
       if (spec.matchFirst && item.index === 0) this.#first = await fitWithin(generated.data, MATCH_IMAGE_BYTES)
       await writeWhole(item.path, finished.saved.data)
     } catch (error) {
-      throw new SaveFailure(error instanceof Error ? error.message : String(error), { cause: error })
+      // The image is paid for: the file it was to be, else the image as generated, stays in the data folder.
+      const kept = finished === undefined
+        ? await this.#keep(item, generated.data, generated.format)
+        : await this.#keep(item, finished.saved.data, item.format)
+      const why = error instanceof Error ? error.message : String(error)
+      throw new SaveFailure(kept === undefined ? why : `${why}; it is kept ${String(host.data.keepDays)} days at ${kept}`, { cause: error })
     }
     const { saved } = finished
     return {
@@ -385,24 +404,29 @@ class CallRun {
       generated: { width: generated.width, height: generated.height },
       removed: finished.removed,
       note: finished.note,
-      raw: item.key !== undefined || item.frame !== undefined ? await this.#keepRaw(item, generated) : undefined,
+      raw: item.key !== undefined || item.frame !== undefined ? await this.#keep(item, generated.data, generated.format) : undefined,
       thumb: this.#grid === undefined ? undefined : await this.#thumbnail(saved.data, this.#grid),
     }
   }
 
   /**
-   * Keep an image as generated in this call's folder of the data folder, as `NN-name.ext`.
+   * Keep a file of an image in this call's folder of the data folder, as `NN-name.ext`: the image as generated of an
+   * image the tool changed, or the image of one that could not be saved.
+   * @param item - the image's item.
+   * @param data - the file's bytes.
+   * @param format - the file's type, which names its extension.
    * @returns its path, or undefined when the data folder refused it.
    */
-  async #keepRaw(item: ItemSpec, image: GeneratedImage): Promise<string | undefined> {
+  async #keep(item: ItemSpec, data: Buffer, format: ImageFormat): Promise<string | undefined> {
     try {
       this.#rawFolder ??= this.host.data.rawFolder(this.clock.at)
-      const name = `${String(item.number).padStart(2, '0')}-${basename(item.path, extname(item.path))}.${EXTENSIONS[image.format]}`
+      const name = `${String(item.number).padStart(2, '0')}-${basename(item.path, extname(item.path))}.${EXTENSIONS[format]}`
       const path = join(await this.#rawFolder, name)
-      await writeFile(path, image.data)
+      await writeFile(path, data)
       return path
     } catch {
-      // The images as generated only spare a new generation for a later edit by hand: the saved file stands without them.
+      // The data folder only spares a new generation: a saved file stands without its image as generated, and the
+      // line of an image that could not be saved says why without naming a copy.
       return undefined
     }
   }

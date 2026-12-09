@@ -1,7 +1,7 @@
 /**
  * The worker supervisor against real fixture workers: lazy start, serialized
- * calls, restarts after a stop, the lost-state report for every way a worker
- * stops, cancellation, and close.
+ * calls, budgets and the call deadline, restarts after a stop, the lost-state
+ * report for every way a worker stops, cancellation, and close.
  */
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { JsonLineWorker, WorkerError } from '../src/json-line-worker.ts'
@@ -166,6 +166,29 @@ describe('WorkerSupervisor', () => {
     expect(error.code).toBe('WORKER_TIMEOUT')
     const [, granted] = /within (\d+) ms/u.exec(error.message) ?? []
     expect(Number(granted)).toBeLessThanOrEqual(700)
+  })
+
+  it('ends a request by the call\'s deadline, and refuses a call that the start left no time, keeping the worker', async () => {
+    let starts = 0
+    const supervisor = new WorkerSupervisor(async (signal) => {
+      starts++
+      await new Promise(resolve => setTimeout(resolve, 300))
+      return await JsonLineWorker.start(workerSpec(), signal)
+    }, OPTIONS)
+    onTestFinished(() => supervisor.close())
+    expect(await workerError(supervisor.call('echo', {}, { timeoutMs: 1_000, deadline: performance.now() + 200 }))).toMatchObject({
+      code: 'WORKER_TIMEOUT',
+      message: 'call "echo" did not run: waiting for its worker and starting it took the time that the call had; the worker keeps running '
+        + 'for the next call',
+    })
+    expect(supervisor.running).toBe(true)
+    const error = await workerError(supervisor.call('sleep', { ms: 60_000 }, { timeoutMs: 1_000, deadline: performance.now() + 400 }))
+    expect(error.code).toBe('WORKER_TIMEOUT')
+    const [, granted] = /within (\d+) ms/u.exec(error.message) ?? []
+    expect(Number(granted)).toBeGreaterThan(0)
+    expect(Number(granted)).toBeLessThanOrEqual(400)
+    expect(await supervisor.call('echo', { late: true }, { deadline: performance.now() + 60_000 })).toEqual({ late: true })
+    expect(starts).toBe(2)
   })
 
   it('rejects an already cancelled call without starting a worker', async () => {

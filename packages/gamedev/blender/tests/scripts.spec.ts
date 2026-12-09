@@ -294,4 +294,23 @@ describe('BlenderScripts', () => {
     const left = await readdir(join(dataRoot, 'script-runs'))
     expect(left.sort()).toEqual(reports.slice(1).map(report => report.resultsDir.slice(join(dataRoot, 'script-runs').length + 1)).sort())
   })
+
+  it('keeps the folder of a call whose files its caller still reads, and deletes it on a newer call once they are read', async () => {
+    const script = await plan('slow-reader.json', { files: { 'report.json': '{"built": true}' } })
+    const runner = scripts({ keptScriptResults: 1 })
+    const folder = Promise.withResolvers<string>()
+    const reading = Promise.withResolvers<undefined>()
+    const first = runner.runAndRead(call(script), signal(), async (report) => {
+      folder.resolve(report.resultsDir)
+      await reading.promise
+      return await readFile(join(report.runs[0]!.folder, 'files', 'report.json'), 'utf8')
+    })
+    const kept = await folder.promise
+    await runner.run(call(script), signal())
+    expect(existsSync(kept)).toBe(true)
+    reading.resolve(undefined)
+    expect(await first).toBe('{"built": true}')
+    await runner.run(call(script), signal())
+    expect(existsSync(kept)).toBe(false)
+  })
 })

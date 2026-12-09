@@ -32,14 +32,17 @@ afterAll(async () => { await rm(root, { recursive: true, force: true }) })
 const signal = new AbortController().signal
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0])
 
-/** The tool with script runs that record each call and end it as `end` says, writing the run's files first. */
+/**
+ * The tool with script runs that record each call and end it as `end` says, writing the run's files first. The script
+ * runs delete the run's folder once the tool has read it, as a newer call may.
+ */
 function harness(end?: (call: ScriptCall, files: string) => Promise<Partial<ScriptRunReport>>) {
   const calls: { call: ScriptCall; edit: string }[] = []
   const dependencies: AppToolDependencies = {
     call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot: join(root, 'data'), requestTimeoutMs: 600_000, maxTimeoutMs: 900_000,
   }
   const tool = editVideoTool(dependencies, {
-    async run(call: ScriptCall): Promise<ScriptCallReport> {
+    async runAndRead<T>(call: ScriptCall, _signal: AbortSignal, read: (report: ScriptCallReport) => Promise<T>): Promise<T> {
       calls.push({ call, edit: await readFile(call.runs[0]!.args[0]!, 'utf8') })
       if (end === undefined) throw new Error('no script runs in this spec')
       await mkdir(join(root, 'runs'), { recursive: true })
@@ -49,9 +52,13 @@ function harness(end?: (call: ScriptCall, files: string) => Promise<Partial<Scri
       const run: ScriptRunReport = {
         args: call.runs[0]!.args, folder, status: 'finished', durationMs: 1000, limitMs: call.timeoutMs, files: [], totalFiles: 0, ...await end(call, files),
       }
-      return {
-        script: call.script, runtime: 'the bpy module that WASD Engine ships', resultsDir: join(root, 'runs'), parallel: 1, durationMs: 1000,
-        notes: [], runs: [run], ...run.status === 'finished' ? {} : { output: 'Traceback (most recent call last):\nMemoryError', omittedLines: 0 },
+      try {
+        return await read({
+          script: call.script, runtime: 'the bpy module that WASD Engine ships', resultsDir: join(root, 'runs'), parallel: 1, durationMs: 1000,
+          notes: [], runs: [run], ...run.status === 'finished' ? {} : { output: 'Traceback (most recent call last):\nMemoryError', omittedLines: 0 },
+        })
+      } finally {
+        await rm(folder, { recursive: true, force: true })
       }
     },
   })

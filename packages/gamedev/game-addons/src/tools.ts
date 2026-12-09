@@ -15,9 +15,10 @@
  * asked for (`api.ts`), from the project's copy or the catalog's own. guide, api, and install take up to
  * {@link MOST_IDS} add-ons in one call: the guides and lists join while the result stays within the host's
  * `batchChars`, and the add-ons that did not fit are named for the next call; the installations run one after another
- * with one import of the project after the last, and one that fails does not stop the others. The guides that go with
- * the add-ons without being one's, such as the order in which a 3D game's look is built, show by
- * name and close the index. The agent decides when to install or remove an add-on: neither action asks the user. An
+ * with one import of the project after the last, and one that fails does not stop the others unless its undo failed
+ * too. An installation stops at its own time limit, a minute before the call's, so that its result still names what it
+ * installed. The guides that go with the add-ons without being one's, such as the order in which a 3D game's look is
+ * built, show by name and close the index. The agent decides when to install or remove an add-on: neither action asks the user. An
  * add-on that the user turned off in the Add-ons dialog is missing from searches, its guide, list, and installation are
  * refused, the list marks it, and a guide that goes with the add-ons names it as turned off.
  * @module @deepseek-ai/dsh-game-addons/src/tools
@@ -28,7 +29,7 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool, ToolArgsError, type InferValue, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { declarationList, declaresNames, readAddonSource, referencedScript, scriptDeclarationList, scriptFiles } from './api.ts'
 import { CATEGORIES, GUIDE_FILE, guideReferences, parseGuide, queryTerms, type CatalogGuide, type ParsedGuide } from './catalog.ts'
-import { batchFailure, type GameAddonFailure } from './errors.ts'
+import { batchFailure, GameAddonError, type GameAddonFailure } from './errors.ts'
 import { copyVersionNote, type GameAddonManager } from './manager.ts'
 import { CATEGORY_TITLES, GUIDES_HEADING } from './prompt.ts'
 import type { GameAddon, GameAddonBatchInstallResult, GameAddonCategory, GameAddonPresence, GameAddonStage, GameAddonView } from './types.ts'
@@ -50,6 +51,27 @@ export const SEARCH_LIMIT = 8
 
 /** Time limit of an installation or removal: a download, unpacking, and an import of the project. */
 const CHANGE_TIMEOUT_MS = 15 * 60_000
+
+/**
+ * Time that an installation leaves between the end of its own time limit, counted from the start of the call, and the
+ * end of {@link CHANGE_TIMEOUT_MS}, which the executor counts from a moment before: time to stop the import of the
+ * project, put back an add-on that was taking its place, and return what the call installed, which a result that the
+ * executor's time limit replaces would lose.
+ */
+const STOP_MARGIN_MS = 60_000
+
+/**
+ * The time limit of an installation, which ends {@link STOP_MARGIN_MS} before the call's.
+ * @param started - `performance.now()` at the start of the call.
+ * @returns the signal that the limit aborts with a `GAME_ADDON_TIMED_OUT` error, and the disposal that clears its timer.
+ */
+function installTimeLimit(started: number): Disposable & { readonly signal: AbortSignal } {
+  const limit = new AbortController()
+  const timer = setTimeout(() => {
+    limit.abort(new GameAddonError('The call ran out of time; install the add-ons that it did not install in another call.', 'GAME_ADDON_TIMED_OUT'))
+  }, Math.max(0, started + CHANGE_TIMEOUT_MS - STOP_MARGIN_MS - performance.now()))
+  return { signal: limit.signal, [Symbol.dispose]: () => { clearTimeout(timer) } }
+}
 
 /** What the tool needs from the plugin. */
 export interface GameAddonToolHost {
@@ -821,7 +843,7 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
       id: { type: 'string', description: 'For guide, api, install, and remove: the add-on id from search; for guide also the name of a guide that a search without words lists.' },
       ids: { type: 'array', items: { type: 'string' }, description: `For guide, api, and install: up to ${String(MOST_IDS)} add-on ids in place of id, which one call reads or installs together.` },
       reference: { type: 'string', description: 'For guide: a file that the guide links, such as references/asset-packs.md, when its result says the file did not fit there; the result is that file. For api: a script of the add-on, such as ui_icons.gd, when its list says the script did not fit or was shortened; the result is that script\'s list.' },
-      replace: { type: 'boolean', description: 'For install: replace a copy of the add-on that is already in addons/ without a WASD Engine record. Default: false.' },
+      replace: { type: 'boolean', description: 'For install, applying to every add-on that the call names: replace a copy of it that is already in addons/ without a WASD Engine record, or a newer version of it than the catalog\'s. Default: false.' },
       project: { type: 'string', description: wording.project },
     },
     output: {
@@ -831,6 +853,7 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
     timeoutMs: CHANGE_TIMEOUT_MS,
     isConcurrencySafe: args => (args as { action?: unknown }).action !== 'install' && (args as { action?: unknown }).action !== 'remove',
     async execute(args, exec): Promise<ToolValue> {
+      const started = performance.now()
       if (args.ids !== undefined && (args.action === 'search' || args.action === 'remove' || args.action === 'list')) {
         throw new ToolArgsError([`action ${args.action} takes no ids; ${args.action === 'remove' ? 'remove one add-on per call, with id' : 'ids goes with guide, api, and install'}.`])
       }
@@ -912,8 +935,9 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
         case 'install': {
           const ids = requireIds(args, 'install')
           const projectDir = await host.project(args.project, exec)
-          const deadline = AbortSignal.any([exec.signal, AbortSignal.timeout(CHANGE_TIMEOUT_MS)])
-          const result = await manager.installAll(projectDir, ids, { replace: args.replace === true }, deadline)
+          using limit = installTimeLimit(started)
+          const signal = AbortSignal.any([exec.signal, limit.signal])
+          const result = await manager.installAll(projectDir, ids, { replace: args.replace === true }, signal)
           return { action: 'install', projectDir, install: installValue(result, wording) }
         }
         case 'remove': {

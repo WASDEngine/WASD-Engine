@@ -85,6 +85,32 @@ describe('AudioRequestError for a set of sounds', () => {
       .generate('sound-effects', {}, new AbortController().signal).catch((thrown: unknown) => thrown)
     expect(signedOut).toMatchObject({ kind: 'signed-out' })
   })
+
+  it('names a refusal whose body breaks off by its status alone, so that a set still stops at the usage limit and waits when busy', async () => {
+    const breaking = (status: number): () => Response => () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"type":"error","error":'))
+        controller.error(new TypeError('terminated'))
+      },
+    }), { status, headers: { 'content-type': 'application/json', 'retry-after': '4' } })
+    const limit = await failureOf(breaking(402))
+    expect(limit).toMatchObject({
+      status: 402, kind: 'status', apiMessage: undefined,
+      message: 'Usage limit reached. Pass this on to the user, then try again once they have upgraded their WASD Engine plan or turned on auto recharge.',
+    })
+    expect(classifyFailure(limit)).toEqual({ kind: 'stop' })
+    expect(classifyFailure(await failureOf(breaking(429)))).toEqual({ kind: 'busy', retryAfterSeconds: 4 })
+    expect(classifyFailure(await failureOf(breaking(503)))).toEqual({ kind: 'retry_then_stop', afterMs: 5000 })
+    // Cancelling the call while it reads the refusal ends it with the call's own reason.
+    const stopped = new AbortController()
+    const cancelled: unknown = await answering(() => new Response(new ReadableStream({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(10))
+        stopped.abort(new Error('the turn was cancelled'))
+      },
+    }), { status: 402 })).generate('sound-effects', {}, stopped.signal).catch((thrown: unknown) => thrown)
+    expect(cancelled).toEqual(new Error('the turn was cancelled'))
+  })
 })
 
 /** A client whose every request fails as `fetch` fails when its connection does. */

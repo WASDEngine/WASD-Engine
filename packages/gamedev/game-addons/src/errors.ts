@@ -8,8 +8,8 @@
  *   ask the user to turn it on.
  * - `GAME_ADDON_CONFLICT`: an add-on that does the same job, or a script under the autoload name the add-on needs, is
  *   in the project; keep it, or remove or rename it first.
- * - `GAME_ADDON_ALREADY_EXISTS`: a copy of the add-on is in `addons/` without a WASD Engine record; install with
- *   `replace`, or keep the copy.
+ * - `GAME_ADDON_ALREADY_EXISTS`: a copy of the add-on is in `addons/` without a WASD Engine record, or the project
+ *   has a newer version of it than the catalog's; install with `replace`, or keep the copy.
  * - `GAME_ADDON_NOT_INSTALLED`: the project does not have the add-on that a removal names.
  * - `GAME_ADDON_PROJECT_NOT_FOUND`: the folder holds no `project.godot`.
  * - `GAME_ADDON_OUTSIDE_PROJECT`: a folder of the project leads outside it, so nothing changes there.
@@ -26,6 +26,8 @@
  *   the project, and `cause` holds the failure.
  * - `GAME_ADDON_BATCH_FAILED`: every one of the add-ons that one call named failed; the message gives each one's
  *   reason, and `cause` holds their errors as an `AggregateError`.
+ * - `GAME_ADDON_TIMED_OUT`: an installation call ran out of time before it installed the add-on; install the add-ons
+ *   that it did not install in another call.
  * @module @deepseek-ai/dsh-game-addons/src/errors
  */
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -47,6 +49,7 @@ export const GAME_ADDON_ERROR_CODES = [
   'GAME_ADDON_CATALOG_INVALID',
   'GAME_ADDON_UNDO_INCOMPLETE',
   'GAME_ADDON_BATCH_FAILED',
+  'GAME_ADDON_TIMED_OUT',
 ] as const
 
 /** One code of {@link GAME_ADDON_ERROR_CODES}. */

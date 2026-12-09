@@ -2,14 +2,15 @@
  * Blender MCP server process entry: serves the Blender tools over stdio with the options that the
  * Host plugin passed in argv; a Session's Blender worker starts on its first tool call, `run_script`, `build_models`,
  * and `edit_video` runs start Blender processes of their own, and both stop when the server closes. Every launch copies
- * the `wasd_model` library out of the package and names the copy to Blender. Wiring only: the modules it connects
- * carry the behavior and their tests.
+ * the `wasd_model` library out of the package and names the copy to Blender. The script runs and the copies of models'
+ * sources live as long as the server, so that the tool set of every call shares them. Wiring only: the modules it
+ * connects carry the behavior and their tests.
  */
 import { fileURLToPath } from 'node:url'
 import { nodeMachine, runAppMcpServer, shippedRuntimeRoot, type AppWorkerScope } from '@deepseek-ai/dsh-app-mcp'
 import { BlenderWorkers, nodeBlenderSetupHost, parseServerOptions } from './environment.ts'
 import { BLENDER_INSTRUCTIONS, BLENDER_SERVER_NAME } from './instructions.ts'
-import { materializeModelLibrary } from './models.ts'
+import { materializeModelLibrary, SourceCopies } from './models.ts'
 import { BlenderScripts } from './scripts.ts'
 import { blenderTools } from './tools.ts'
 
@@ -36,9 +37,10 @@ async function main(): Promise<void> {
           takeNotes: () => workers.takeNotes(),
           close: () => { scripts.close() },
           scripts,
+          copies: new SourceCopies(),
         }
       },
-      tools: (dependencies, { scripts }, options) => blenderTools(dependencies, scripts, options),
+      tools: (dependencies, { scripts, copies }, options) => blenderTools(dependencies, scripts, options, copies),
     }, process.argv)
   } catch (error) {
     process.stderr.write(`${BLENDER_SERVER_NAME}: the MCP server could not start: ${error instanceof Error ? error.message : String(error)}\n`)

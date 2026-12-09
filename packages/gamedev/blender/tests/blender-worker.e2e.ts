@@ -20,7 +20,7 @@ import {
 } from '../src/environment.ts'
 import type { WorkerLaunch } from '../src/environment.ts'
 import { Config } from '../src/index.ts'
-import { materializeModelLibrary } from '../src/models.ts'
+import { SourceCopies, materializeModelLibrary } from '../src/models.ts'
 import { BlenderScripts } from '../src/scripts.ts'
 import { blenderTools } from '../src/tools.ts'
 import type { BlenderBackend, BlenderServerOptions } from '../src/types.ts'
@@ -409,7 +409,9 @@ del compare_sheet
         dataRoot,
         requestTimeoutMs: options.requestTimeoutMs,
         maxTimeoutMs: options.toolCallTimeoutMs,
-      }, { run: () => Promise.reject(new Error('no script runs in this test')) }, options).map(tool => [tool.name, tool]))
+      }, {
+        run: () => Promise.reject(new Error('no script runs in this test')), runAndRead: () => Promise.reject(new Error('no script runs in this test')),
+      }, options, new SourceCopies()).map(tool => [tool.name, tool]))
       const run = async (tool: string, args: Record<string, unknown> = {}) => await tools.get(tool)!.run(args, new AbortController().signal)
       try {
         const started = new RegExp(`^Blender \\d+\\.\\d+\\.\\d+ started \\(${runtime}, Python 3\\.\\d+\\.\\d+\\) with its default scene\\.\\n\\n`, 'u')
@@ -484,7 +486,7 @@ del compare_sheet
         call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot, requestTimeoutMs: 120_000,
         maxTimeoutMs: 240_000,
       }
-      const build = blenderTools(dependencies, scripts, OPTIONS).find(tool => tool.name === 'build_models')!
+      const build = blenderTools(dependencies, scripts, OPTIONS, new SourceCopies()).find(tool => tool.name === 'build_models')!
       const sheet = join(folder, 'sheets', 'props.png')
       // The models go into a game, outside of which their scripts lie, so a built model's sources get a copy in the game.
       const game = join(folder, 'game')
@@ -1289,7 +1291,7 @@ result = errors`
       expect(made.runs[0]).toMatchObject({ status: 'finished', exitCode: 0 })
       const limits = { requestTimeoutMs: 120_000, maxTimeoutMs: 240_000 }
       const dependencies = { call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot, ...limits }
-      const tools = blenderTools(dependencies, scripts, OPTIONS)
+      const tools = blenderTools(dependencies, scripts, OPTIONS, new SourceCopies())
       const edit = tools.find(tool => tool.name === 'edit_video')!
       const output = join(media, 'episode', 'devlog.mp4')
       const scenes = [

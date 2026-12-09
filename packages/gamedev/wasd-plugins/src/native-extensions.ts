@@ -70,30 +70,85 @@ async function isDirectory(path: string): Promise<boolean> {
   }
 }
 
-/** Whether a folder holds the native extensions: `addons/wasd_native/` with both extension files. */
-async function holdsExtensions(folder: string): Promise<boolean> {
+const SECTION_LINE = /^\s*\[([^\]\r\n]+)\]\s*$/u
+const LIBRARY_LINE = /^\s*[^=;#\s[][^=]*?\s*=\s*"((?:[^"\\]|\\.)*)"\s*$/u
+
+/**
+ * The library paths that a `.gdextension` file's `[libraries]` section names, one for each platform and build it loads
+ * on: relative to the file's folder, or from the project's folder after `res://`.
+ * @param text - the file's text.
+ * @returns the paths as the file writes them.
+ */
+function libraryPaths(text: string): string[] {
+  const paths: string[] = []
+  let section = ''
+  for (const line of text.split(/\r?\n/u)) {
+    const header = SECTION_LINE.exec(line)
+    if (header !== null) {
+      section = (header[1] as string).trim()
+      continue
+    }
+    const entry = section === 'libraries' ? LIBRARY_LINE.exec(line) : null
+    if (entry !== null) paths.push((entry[1] as string).replace(/\\(.)/gu, '$1'))
+  }
+  return paths
+}
+
+/** Whether a library exists: a file, or for macOS a `.framework` folder. */
+async function isLibrary(path: string): Promise<boolean> {
+  try {
+    const found = await stat(path)
+    return path.endsWith('.framework') ? found.isDirectory() : found.isFile()
+  } catch {
+    // A missing library is one the extensions lack.
+    return false
+  }
+}
+
+/**
+ * What a folder lacks of the native extensions: `addons/wasd_native/` with both extension files and every library that
+ * their `[libraries]` sections name, without which Godot loads no extension on that library's platform.
+ * @param folder - absolute folder holding `addons/`.
+ * @returns the first thing it lacks, such as a library's path in the folder, or undefined when it lacks nothing.
+ */
+async function lackedExtensionPart(folder: string): Promise<string | undefined> {
   for (const file of NATIVE_EXTENSIONS) {
+    const descriptor = `${NATIVE_DIR}/${file}`
+    let text: string
     try {
-      if (!(await stat(join(folder, NATIVE_DIR, file))).isFile()) return false
+      text = await readFile(join(folder, descriptor), 'utf8')
     } catch {
-      // A missing file is a folder without the extensions.
-      return false
+      // A missing extension file is one the folder lacks.
+      return descriptor
+    }
+    const libraries = libraryPaths(text)
+    if (libraries.length === 0) return `the libraries of ${descriptor}, which names none`
+    for (const library of libraries) {
+      const path = library.startsWith('res://') ? library.slice('res://'.length) : `${NATIVE_DIR}/${library}`
+      if (!await isLibrary(join(folder, path))) return `${path}, which ${descriptor} names`
     }
   }
-  return true
+  return undefined
+}
+
+/** Whether a folder holds the native extensions ({@link lackedExtensionPart}). */
+async function holdsExtensions(folder: string): Promise<boolean> {
+  return await lackedExtensionPart(folder) === undefined
 }
 
 /**
  * The folder that holds `addons/wasd_native/` of the configured native extensions: the local folder, or the pinned
  * archive, downloaded into `<cacheDir>/<sha256>/` the first time and checked against its digest before it is unpacked.
- * A cache folder that lacks an extension file, as one whose files were deleted in part, is downloaded again in place.
+ * A cache folder that lacks an extension file or a library one names, as one whose files were deleted in part, is
+ * downloaded again in place.
  * @param source - the configured folder and archive.
  * @param cacheDir - absolute folder of the downloaded archives.
  * @param fetchUrl - HTTP client.
  * @param unpack - unpacks a ZIP file into an empty folder.
  * @param signal - cancellation.
  * @returns the folder, or undefined when neither a folder nor an archive is configured.
- * @throws {NativeExtensionsError} when the folder lacks the extensions, the download fails, or its digest differs.
+ * @throws {NativeExtensionsError} when the folder or the archive lacks an extension file or a library one names
+ *   ({@link lackedExtensionPart}), the download fails, or its digest differs.
  */
 export async function nativeExtensionsFolder(
   source: NativeExtensionsSource,
@@ -103,7 +158,8 @@ export async function nativeExtensionsFolder(
   signal: AbortSignal,
 ): Promise<string | undefined> {
   if (source.path !== '') {
-    if (!await holdsExtensions(source.path)) throw new NativeExtensionsError(`${source.path} holds no ${NATIVE_DIR} with ${NATIVE_EXTENSIONS.join(' and ')}`)
+    const lacked = await lackedExtensionPart(source.path)
+    if (lacked !== undefined) throw new NativeExtensionsError(`${source.path} lacks ${lacked}`)
     return source.path
   }
   if (source.archiveUrl === '' || source.sha256 === '') return undefined
@@ -131,7 +187,8 @@ export async function nativeExtensionsFolder(
     if (got !== source.sha256) throw new NativeExtensionsError(`the native extensions archive has SHA-256 ${got}, not the pinned ${source.sha256}`)
     await mkdir(unpacked)
     await unpack(archive, unpacked, signal)
-    if (!await holdsExtensions(unpacked)) throw new NativeExtensionsError(`the native extensions archive holds no ${NATIVE_DIR}`)
+    const lacked = await lackedExtensionPart(unpacked)
+    if (lacked !== undefined) throw new NativeExtensionsError(`the native extensions archive lacks ${lacked}`)
     try {
       await rename(unpacked, folder)
     } catch {
@@ -239,7 +296,7 @@ export async function putNativeExtensions(
  * @param find - finds the extensions' folder.
  * @param signal - cancellation.
  * @returns what the builds need them for and whether the project got them; undefined when the builds need none or the
- *   project holds both extension files.
+ *   project holds both extension files and the libraries they name.
  * @throws the signal's reason once it aborts.
  */
 export async function addLackedExtensions(

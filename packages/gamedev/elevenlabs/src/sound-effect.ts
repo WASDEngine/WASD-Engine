@@ -146,6 +146,8 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
       })
       const held = await holdFiles(plan, making, args.replace === true)
       try {
+        // Asked before anything is paid, so that a failure here costs nothing.
+        const sees = plan.form === 'set' && await surface.seesImages(exec)
         const trim = args.trim ?? true
         const errors = new Map<number, unknown>()
         const run = await runSet(plan.sounds, async (sound, index, signal) => {
@@ -199,7 +201,7 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
           images: [],
         }
         if (made.every(sound => sound === undefined)) throw new Error(nothingMade(value))
-        return { ...value, images: await setPicture(surface, exec, made) }
+        return { ...value, images: sees ? await setPicture(surface, exec, made) : [] }
       } finally {
         held.release()
       }
@@ -262,17 +264,23 @@ async function makeSound(
 }
 
 /**
- * The picture of a set: a numbered panel per item with the waveform of each saved .wav and a tick at each hit, kept
- * for a caller that sees images.
+ * The picture of a set, for a caller that sees images: a numbered panel per item with the waveform of each saved .wav
+ * and a tick at each hit. The set's sounds are paid for and saved by then, so a picture that cannot be drawn or kept
+ * is left out, and the result keeps its table.
  * @param surface - how the tool reaches its callers.
  * @param exec - the call.
  * @param made - each item's saved sound, or undefined.
- * @returns the stored images the result carries.
+ * @returns the stored images the result carries; none without a saved .wav or when the picture could not be kept.
  */
 async function setPicture(
   surface: ElevenLabsToolSurface, exec: ToolRunContext, made: ReadonlyArray<MadeSound | undefined>,
 ): Promise<ImageAttachmentRef[]> {
-  if (!made.some(sound => sound?.columns !== undefined) || !await surface.seesImages(exec)) return []
+  if (!made.some(sound => sound?.columns !== undefined)) return []
   const panels = made.map((sound): WaveformSound => sound?.columns === undefined ? {} : { columns: sound.columns, hits: sound.hits ?? [] })
-  return await surface.keep(exec, encodePng(drawWaveformSheet(panels, drawLabel)), PICTURE_NAME)
+  try {
+    return await surface.keep(exec, encodePng(drawWaveformSheet(panels, drawLabel)), PICTURE_NAME)
+  } catch {
+    // The table names every sound and its file, which the caller can measure again with audio_review.
+    return []
+  }
 }

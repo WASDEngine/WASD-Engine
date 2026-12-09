@@ -13,7 +13,8 @@
  * worker threads; a hidden game with `--fixed-fps`, which the harness holds to the hidden frame rate; a menu that one
  * `godot_play` call tests, with code, clicks on buttons by their text, a sheet of shots, and its warning by step, and
  * that later calls keep running or restart after a file changed, whose time limit stops the code of a step, unlike the
- * time limit of `godot_eval`; a dialog that the game window shows, whose OK button a
+ * time limit of `godot_eval`, and which restart a game that code that never awaits still holds in one frame; a dialog
+ * that the game window shows, whose OK button a
  * click finds by its text and by its node path, unlike a button in a SubViewport, opened and hidden by code that calls a
  * native method without a return value on a node that `get_node` returns; and a game whose frames block its main loop for
  * seconds, which the harness reports busy, so calls wait for such a frame up to the busy limit and the run warns of it.
@@ -866,6 +867,18 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     const running = await ticks()
     await callTool(c, 'godot_wait', { frames: 10 })
     expect(await ticks()).toBeGreaterThan(running)
+    // Code that never awaits holds the game in one frame, where the time limit cannot stop it; the next call restarts the game.
+    const held = await callTool(c, 'godot_play', { steps: [{ code: 'while true:\n\tpass' }], timeout_seconds: 5 })
+    expect(text(held).split('\n')[1]).toMatch(new RegExp(
+      '^1\\. code: The time limit of 5 s for the steps passed while the game was stuck in frame \\d+, so the game could not stop the code\\. ', 'u',
+    ))
+    const freed = await callTool(c, 'godot_play', { steps: [{ code: 'return 1' }] })
+    expect(text(freed).split('\n').slice(0, 2)).toEqual([
+      expect.stringMatching(new RegExp(
+        '^Restarted the game: it was still stuck in the frame in which the time limit of an earlier call passed\\. MenuTest, ', 'u',
+      )),
+      '1. code: int: 1.',
+    ])
     expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')
   }, 240_000)
 

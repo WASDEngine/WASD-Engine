@@ -417,7 +417,7 @@ export class BlenderScripts {
   /** Most runs that run at once on this computer: `processLimit` of `maxScripts`, `scriptMemoryBytes`, and `scriptCores`. */
   readonly limit: number
   private readonly slots: RunSlots
-  /** Folders of the calls that run, which pruning keeps. */
+  /** Folders of the calls that run or whose files {@link runAndRead} still reads, which pruning keeps. */
   private readonly calls = new Set<string>()
   private readonly processes = new Set<ChildProcess>()
   private closed = false
@@ -435,7 +435,8 @@ export class BlenderScripts {
 
   /**
    * Run every run of a call, as many at once as the server's places allow, each within its time limit and within the
-   * call's, and write `summary.json` into the call's folder.
+   * call's, and write `summary.json` into the call's folder. Once this returns, a newer call may delete the folder as
+   * one of the oldest beyond `keptScriptResults`; a caller that reads the runs' files uses {@link runAndRead}.
    * @param call - the script, the .blend file, the runs, and the time limits.
    * @param signal - cancels the call and stops its runs.
    * @returns the runs in request order; a run that could not start says why.
@@ -444,6 +445,18 @@ export class BlenderScripts {
    *   call has ended.
    */
   async run(call: ScriptCall, signal: AbortSignal): Promise<ScriptCallReport> {
+    return await this.runAndRead(call, signal, report => Promise.resolve(report))
+  }
+
+  /**
+   * Run a call as {@link run} does, and keep its folder from newer calls' pruning until `read` has read the runs' files.
+   * @param call - the script, the .blend file, the runs, and the time limits.
+   * @param signal - cancels the call and stops its runs.
+   * @param read - reads what the caller needs from the call's report and the runs' files.
+   * @returns what `read` returns.
+   * @throws what {@link run} throws, and what `read` throws.
+   */
+  async runAndRead<T>(call: ScriptCall, signal: AbortSignal, read: (report: ScriptCallReport) => Promise<T>): Promise<T> {
     if (this.closed) throw new BlenderScriptError('The Blender server is shutting down.')
     const started = Date.now()
     const deadline = (call.startedAt ?? started) + call.callTimeoutMs
@@ -486,7 +499,7 @@ export class BlenderScripts {
         ...single === undefined ? {} : outputEnd(single),
       }
       await writeFile(join(resultsDir, 'summary.json'), `${JSON.stringify(report, null, 2)}\n`)
-      return report
+      return await read(report)
     } finally {
       this.calls.delete(resultsDir)
     }
@@ -586,7 +599,7 @@ export class BlenderScripts {
 
   /**
    * Create the folder of a new call, and delete the oldest call folders beyond `keptScriptResults`, the new one
-   * included, except those of calls that still run.
+   * included, except those of calls that still run or whose files their caller still reads.
    * @param now - the time the call began, which names the folder.
    * @returns the absolute folder.
    */

@@ -1231,14 +1231,24 @@ def _box_distance(point, low, high):
 def _commit(pairs):
     """Move each finished work file to its destination, all or none: every file is first copied beside its
     destination, then each replaces its destination; when one step fails, the destinations already replaced get
-    their old files back (or are removed) and the error is raised."""
+    their old files back (or are removed) and the error is raised. A destination given twice, by the same path or by
+    another path to the same file, such as its name in another case where the file system ignores case, gets the
+    last of its files, once."""
     tag = f'.wasd-{os.getpid()}'
     staged = []
+    seen = set()
     try:
         for source, destination in pairs:
             os.makedirs(os.path.dirname(destination), exist_ok=True)
             temporary = destination + tag + '.part'
             shutil.copyfile(source, temporary)
+            # Two paths to one destination name one temporary file, which this copy has just overwritten. Where a file
+            # system gives no file number (0, as some Windows file systems do), the path tells the files apart.
+            made = os.stat(temporary)
+            identity = (made.st_dev, made.st_ino) if made.st_ino else os.path.normcase(os.path.abspath(temporary))
+            if identity in seen:
+                continue
+            seen.add(identity)
             staged.append((temporary, destination))
     except BaseException:
         for temporary, _ in staged:

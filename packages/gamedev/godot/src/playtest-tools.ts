@@ -7,7 +7,7 @@
  */
 import type { Buffer } from 'node:buffer'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { defineTool, type InferValue, type ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { defineTool, ToolArgsError, type InferValue, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { untilAborted } from './abort.ts'
 import { namedScreenshotFiles, SHOT_NAME, type CaptureFile } from './captures.ts'
@@ -16,7 +16,7 @@ import { GodotInputError, parseToolInputEvents, type ToolInputEvent } from './in
 import { isListedEntry, isReportedEntry, printedLines, type EntryReport } from './log-report.ts'
 import { drawPlaySheet, playSheetGrid } from './play-sheet.ts'
 import type { GodotProject } from './project.ts'
-import { GodotCodeError, MAX_INPUT_EVENTS, type GodotRun, type ListedEntries } from './run.ts'
+import { GodotCodeError, MAX_INPUT_EVENTS, type BusyFrame, type GodotRun, type ListedEntries } from './run.ts'
 import type { GodotSession } from './runs.ts'
 import { captureScreenshot, type ScreenshotTaker } from './screenshot-capture.ts'
 import {
@@ -163,7 +163,7 @@ const PLAY_OUTPUT_SCHEMA = {
   additionalProperties: false,
   properties: {
     start: { type: 'string', enum: ['started', 'restarted', 'kept'], required: true },
-    reason: { type: 'string', enum: ['no_game', 'project', 'not_running', 'asked', 'changed', 'unchanged', 'kept'], required: true },
+    reason: { type: 'string', enum: ['no_game', 'project', 'not_running', 'stuck', 'asked', 'changed', 'unchanged', 'kept'], required: true },
     phase: { type: 'string', description: 'The phase of the game that was not running.' },
     changed: { type: 'array', items: { type: 'string' }, description: 'Project files that changed since the game started.' },
     moreChanged: { type: 'integer' },
@@ -174,7 +174,7 @@ const PLAY_OUTPUT_SCHEMA = {
     height: { type: 'integer' },
     issues: { type: 'array', items: REPORTED_ENTRY_SCHEMA, description: 'Errors and warnings logged while importing and starting.' },
     moreIssues: { type: 'integer' },
-    loadFailed: { type: 'boolean', description: 'Whether a script failed to load at the start, so that no step ran.' },
+    loadFailed: { type: 'boolean', description: 'Whether the game failed to load a script as it started, so that no step ran.' },
     stepCount: INTEGER,
     steps: { type: 'array', items: STEP_RESULT_SCHEMA, required: true },
     stop: {
@@ -251,48 +251,55 @@ interface PlayStep {
  * Check the steps of a call before the game is touched.
  * @param steps - the call's steps.
  * @returns the checked steps.
- * @throws {Error} that names the step and what is wrong with it.
+ * @throws {ToolArgsError} that names the step and what is wrong with it.
  */
 function checkSteps(steps: readonly StepArgs[]): PlayStep[] {
-  if (steps.length < 1 || steps.length > MAX_STEPS) throw new Error(`steps must hold 1 to ${MAX_STEPS} steps.`)
-  const saves = new Set<string>()
+  if (steps.length < 1 || steps.length > MAX_STEPS) throw new ToolArgsError([`steps must hold 1 to ${MAX_STEPS} steps.`])
+  // The saves by their names in lower case, since the screenshots folder may be on a file system that ignores case.
+  const saves = new Map<string, string>()
   let shots = 0
   return steps.map((step, index): PlayStep => {
     const name = `step ${index + 1}`
     const given = [step.code, step.events, step.click].filter(action => action !== undefined).length
-    if (given > 1) throw new Error(`${name} gives more than one of code, events, and click; a step does one of them.`)
+    if (given > 1) throw new ToolArgsError([`${name} gives more than one of code, events, and click; a step does one of them.`])
     let action: PlayAction | undefined
     if (step.code !== undefined) {
-      if (step.code.trim() === '') throw new Error(`${name}: code must not be empty.`)
+      if (step.code.trim() === '') throw new ToolArgsError([`${name}: code must not be empty.`])
       action = { kind: 'code', code: step.code }
     } else if (step.events !== undefined) {
       try {
         action = { kind: 'events', events: parseToolInputEvents(step.events, MAX_INPUT_EVENTS) }
       } catch (error) {
-        if (error instanceof GodotInputError) throw new GodotInputError(`${name}: ${error.message}`, { cause: error })
+        if (error instanceof GodotInputError) throw new ToolArgsError([`${name}: ${error.message}`])
         throw error
       }
     } else if (step.click !== undefined) {
-      if (step.click.trim() === '') throw new Error(`${name}: click must name a control's text or node path.`)
+      if (step.click.trim() === '') throw new ToolArgsError([`${name}: click must name a control's text or node path.`])
       action = { kind: 'click', target: step.click }
     }
     const wait = step.wait ?? 0
-    if (!(wait >= 0 && Number.isFinite(wait))) throw new Error(`${name}: wait must be 0 or more seconds.`)
-    if (step.shot !== undefined && step.shot.trim() === '') throw new Error(`${name}: shot must be a label, not empty.`)
+    if (!(wait >= 0 && Number.isFinite(wait))) throw new ToolArgsError([`${name}: wait must be 0 or more seconds.`])
+    if (step.shot !== undefined && step.shot.trim() === '') throw new ToolArgsError([`${name}: shot must be a label, not empty.`])
     if (step.save !== undefined) {
-      if (!SHOT_NAME.test(step.save)) throw new Error(`${name}: save must be 1 to 64 letters, digits, - and _.`)
-      if (saves.has(step.save)) throw new Error(`${name}: save ${JSON.stringify(step.save)} names the file of an earlier step; give each shot its own name.`)
-      saves.add(step.save)
+      if (!SHOT_NAME.test(step.save)) throw new ToolArgsError([`${name}: save must be 1 to 64 letters, digits, - and _.`])
+      const earlier = saves.get(step.save.toLowerCase())
+      if (earlier !== undefined) {
+        const differs = earlier === step.save ? '' : `, ${JSON.stringify(earlier)}, on a file system that ignores case`
+        throw new ToolArgsError([`${name}: save ${JSON.stringify(step.save)} names the file of an earlier step${differs}; give each shot its own name.`])
+      }
+      saves.set(step.save.toLowerCase(), step.save)
     }
     const label = step.shot ?? step.save
     if (step.region !== undefined) {
-      if (label === undefined) throw new Error(`${name}: region needs shot or save in the same step.`)
+      if (label === undefined) throw new ToolArgsError([`${name}: region needs shot or save in the same step.`])
       const { x, y, width, height } = step.region
-      if (x < 0 || y < 0 || width < 1 || height < 1) throw new Error(`${name}: region needs x and y of 0 or more and a width and height of at least 1.`)
+      if (x < 0 || y < 0 || width < 1 || height < 1) {
+        throw new ToolArgsError([`${name}: region needs x and y of 0 or more and a width and height of at least 1.`])
+      }
     }
     if (label === undefined) return { ...action === undefined ? {} : { action }, wait }
     shots += 1
-    if (shots > MAX_SHOTS) throw new Error(`A call takes at most ${MAX_SHOTS} shots; ${name} would take shot ${shots}.`)
+    if (shots > MAX_SHOTS) throw new ToolArgsError([`A call takes at most ${MAX_SHOTS} shots; ${name} would take shot ${shots}.`])
     const shot: PlannedShot = {
       number: shots,
       label,
@@ -331,8 +338,9 @@ function launchRequest(launch: GodotRunLaunch): Omit<GodotRunRequest, 'project' 
 
 /**
  * Begin a call: start the game when none ran in the Session or the call names another project, restart it when it is
- * not running, when `restart` is true, or, unless `restart` is false, when a project file changed since it started,
- * and otherwise keep it.
+ * not running, when it is still stuck where the time limit of an earlier call found it ({@link GodotSession.stuck}),
+ * even when `restart` is false, when `restart` is true, or, unless `restart` is false, when a project file changed
+ * since it started, and otherwise keep it.
  * @param host - plugin operations.
  * @param agent - calling Session.
  * @param session - the calling Session's Godot state.
@@ -345,16 +353,21 @@ async function beginPlay(
   host: GodotToolHost, agent: Agent, session: GodotSession, project: GodotProject, restart: boolean | undefined, signal: AbortSignal,
 ): Promise<PlayStart> {
   const current = session.run
+  const { stuck } = session
+  session.stuck = undefined
   if (current === undefined || project.dir !== current.project.dir) {
     const run = await host.run(agent, { project: project.dir, muted: host.agentRunsMuted }, signal)
     return { run, start: 'started', reason: current === undefined ? 'no_game' : 'project' }
   }
   // A game that is starting, such as after the Game tab's restart, is waited for.
   if (!current.terminal && !current.connected) await untilAborted(current.started(), signal)
-  let reason: 'not_running' | 'asked' | 'changed'
+  let reason: 'not_running' | 'stuck' | 'asked' | 'changed'
   let changed: PlayStart['changed']
   if (current.terminal || !current.connected) {
     reason = 'not_running'
+  } else if (stuck?.run === current && stillStuck(stuck, current.busyFrame)) {
+    // A game stuck in one frame runs no step, and code that never awaits keeps it there.
+    reason = 'stuck'
   } else if (restart === true) {
     reason = 'asked'
   } else {
@@ -373,6 +386,18 @@ async function beginPlay(
     ...reason === 'not_running' && current.terminal ? { phase: view.phase } : {},
     ...changed === undefined ? {} : { changed },
   }
+}
+
+/**
+ * Whether a game is still stuck where the time limit of an earlier call found it: in the same frame, or, when the limit
+ * passed before the game answered a step's code and no frame was known yet, in a frame that began by then.
+ * @param stuck - where the limit found the game.
+ * @param busy - the frame in which the game's main loop is now stuck, if any.
+ * @returns whether the game is still stuck there.
+ */
+function stillStuck(stuck: NonNullable<GodotSession['stuck']>, busy: BusyFrame | undefined): boolean {
+  if (busy === undefined) return false
+  return stuck.frame === undefined ? busy.since <= stuck.at : busy.frame === stuck.frame
 }
 
 /** The log entries of one step: those after `from` through `to`. */
@@ -508,14 +533,33 @@ class Playthrough {
    * @param at - the part of the step.
    * @param error - the request's error.
    * @param partial - what the step's action did before it failed.
-   * @returns the failure, which names the time limit once it passed, and otherwise the request's message with the log
-   *   entries that it lists.
+   * @returns the failure, which names the time limit once it passed, with the frame in which the game is stuck then,
+   *   and otherwise the request's message with the log entries that it lists.
    */
   private failure(at: StepFailureValue['at'], error: unknown, partial?: Partial<StepValue>): StepFailure {
     const details = partial === undefined ? {} : { partial }
-    if (this.setup.limit.aborted) return new StepFailure(at, `The time limit of ${this.setup.seconds} s for the steps passed`, details)
+    if (this.setup.limit.aborted) {
+      const frame = this.stuckFrame()
+      const stuck = frame === undefined
+        ? ''
+        : ` while the game was stuck in frame ${frame}, where it answers nothing until the frame ends; the next godot_play restarts the game if it is still stuck there`
+      return new StepFailure(at, `The time limit of ${this.setup.seconds} s for the steps passed${stuck}`, details)
+    }
     if (error instanceof GodotCodeError) return new StepFailure(at, error.message, { ...details, listed: error.listed })
     return new StepFailure(at, error instanceof Error ? error.message : String(error), details)
+  }
+
+  /**
+   * The frame in which the game's main loop is stuck once the time limit passed, which the Session keeps
+   * ({@link GodotSession.stuck}) so that its next `godot_play` restarts the game while it is still stuck there.
+   * @returns the frame, or undefined while the main loop runs.
+   */
+  private stuckFrame(): number | undefined {
+    const { run, session } = this.setup
+    const busy = run.busyFrame
+    if (busy === undefined) return undefined
+    session.stuck = { run, frame: busy.frame, at: Date.now() }
+    return busy.frame
   }
 
   private async act(action: PlayAction | undefined): Promise<Partial<StepValue>> {
@@ -530,7 +574,18 @@ class Playthrough {
           return { value: reply.value, valueType: reply.valueType }
         } catch (error) {
           if (this.setup.limit.aborted) {
-            throw new StepFailure('action', `The time limit of ${this.setup.seconds} s for the steps passed, so the game stopped the code`)
+            const limit = `The time limit of ${this.setup.seconds} s for the steps passed`
+            const frame = this.stuckFrame()
+            if (frame === undefined) {
+              // The game stops the code where it awaits. Code that never awaits holds the game in its frame, which the game
+              // reports only once it lasted a second: the next call restarts the game if it is stuck in a frame that began by now.
+              session.stuck = { run, at: Date.now() }
+              throw new StepFailure('action', `${limit}, so the game stops the code where it awaits; code that never awaits holds the game in one `
+                + 'frame, and the next godot_play restarts the game if it is still stuck there')
+            }
+            throw new StepFailure('action', `${limit} while the game was stuck in frame ${frame}, so the game could not stop the code. Code that never `
+              + 'awaits holds the game in one frame, and the game answers nothing until that frame ends; the next godot_play restarts the game if it is '
+              + 'still stuck there')
           }
           throw this.failure('action', error)
         }
@@ -687,6 +742,7 @@ function describePlayStart(value: PlayValue): string {
     case 'no_game':
     case 'project': return `Started the game. ${facts}`
     case 'not_running': return `Restarted the game: it was not running${value.phase === undefined ? '' : ` (${value.phase})`}. ${facts}`
+    case 'stuck': return `Restarted the game: it was still stuck in the frame in which the time limit of an earlier call passed. ${facts}`
     case 'asked': return `Restarted the game, as restart true asked. ${facts}`
     case 'changed': return `Restarted the game: ${files} changed since it started. ${facts}`
     /* v8 ignore next -- the reasons are closed; this retains compile-time exhaustiveness. */
@@ -862,8 +918,8 @@ export function playtestTools(host: GodotToolHost, surface: GodotToolSurface): T
         steps: { type: 'array', required: true, items: STEP_SCHEMA, description: 'Steps in order.' },
         restart: {
           type: 'boolean',
-          description: 'true restarts the game first; false keeps it running. Default: restart only when a project file changed since the game started, '
-            + 'or start it when none runs.',
+          description: 'true restarts the game first; false keeps it running, unless it is still stuck in the frame in which an earlier call\'s time '
+            + 'limit passed. Default: restart only when a project file changed since the game started, or start it when none runs.',
         },
         timeout_seconds: { type: 'number', description: 'Real seconds for all steps; the steps stop when they pass. Default: 120.' },
       },
@@ -892,7 +948,7 @@ export function playtestTools(host: GodotToolHost, surface: GodotToolSurface): T
         const steps = checkSteps(args.steps)
         const seconds = args.timeout_seconds ?? PLAY_SECONDS.default
         if (!(seconds >= PLAY_SECONDS.min && seconds <= PLAY_SECONDS.max)) {
-          throw new Error(`timeout_seconds must be from ${PLAY_SECONDS.min} to ${PLAY_SECONDS.max}.`)
+          throw new ToolArgsError([`timeout_seconds must be from ${PLAY_SECONDS.min} to ${PLAY_SECONDS.max}.`])
         }
         const saves = steps.flatMap(step => step.shot?.save === undefined ? [] : [step.shot.save])
         const shotCount = steps.filter(step => step.shot !== undefined).length
@@ -923,7 +979,9 @@ export function playtestTools(host: GodotToolHost, surface: GodotToolSurface): T
             ...startValue(begun, run, steps.length, seconds),
             ...issues === undefined ? {} : { issues: issues.entries, ...issues.more > 0 ? { moreIssues: issues.more } : {} },
           }
-          if (begun.start !== 'kept' && run.logs.filter(isReportedEntry).some(entry => entry.level === 'script_error' && LOAD_FAILURE.test(entry.message))) {
+          // A script that only the import step failed to load, such as an editor plugin's, leaves the game itself running.
+          if (begun.start !== 'kept' && run.logs.filter(isReportedEntry)
+            .some(entry => entry.source !== 'import' && entry.level === 'script_error' && LOAD_FAILURE.test(entry.message))) {
             // The start's list shows the error, so a clean closing report would contradict it.
             report.clean = false
             return { ...base, loadFailed: true }

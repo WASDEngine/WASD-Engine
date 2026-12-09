@@ -13,7 +13,7 @@ import { JsonLineWorker, type JsonLineWorkerSpec, type WorkerReady } from './jso
 import { nodeMachine, processLimit, type MachineResources } from './machine.ts'
 import { materializePayload } from './materialize.ts'
 import { serveAppMcp, type AppMcpProcess, type AppTool } from './mcp-server.ts'
-import { TOOL_CALL_RESERVE_MS, decodeServerOptions, type AppServerOptions } from './options.ts'
+import { RESULT_RESERVE_MS, TOOL_CALL_RESERVE_MS, decodeServerOptions, type AppServerOptions } from './options.ts'
 import { SHARED_SCOPE, WorkerPool, type AppWorkerScope, type WorkerPoolFiles } from './pool.ts'
 import type { AppToolDependencies } from './tools.ts'
 import type { JsonObject } from './types.ts'
@@ -91,7 +91,9 @@ export interface AppMcpServerDefinition<O extends AppServerOptions, W extends Ap
  * the Session's first call, after copying the worker script with `materializePayload`, and gives it
  * a numbered folder in `<dataRoot>/workers/<pid>/`, the folder of the server process. The pool and the tools get
  * `toolCallTimeoutMs` less `TOOL_CALL_RESERVE_MS` as their `maxTimeoutMs`, which bounds a call's wait for a free worker
- * and its request together, and the tools get `dataRoot`, `requestTimeoutMs`, the worker starter, and the options. Shutdown closes
+ * and its request together, the pool gets `toolCallTimeoutMs` less `RESULT_RESERVE_MS` as its `callDeadlineMs`, by
+ * which a call's request ends however long the start of its worker took, and the tools get `dataRoot`,
+ * `requestTimeoutMs`, the worker starter, and the options. Shutdown closes
  * the pool, which stops every worker and deletes the worker folders.
  * @param definition - the application's name, instructions, worker script, options, workers, and tools.
  * @param argv - the server process's `process.argv`.
@@ -124,6 +126,7 @@ export async function runAppMcpServer<O extends AppServerOptions, W extends AppW
     reclaimIdleMs: options.workerReclaimIdleMs,
     requestTimeoutMs: options.requestTimeoutMs,
     maxTimeoutMs,
+    callDeadlineMs: options.toolCallTimeoutMs - RESULT_RESERVE_MS,
     closeGraceMs: options.graceMs,
     files,
   })

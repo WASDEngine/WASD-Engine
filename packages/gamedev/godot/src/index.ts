@@ -662,7 +662,7 @@ export default class GodotController extends TypertRemoteService {
    * @returns the exported files.
    * @throws {GodotProjectError} without `project.godot` in the project folder.
    * @throws {GodotTemplateError} when the Web template cannot be downloaded.
-   * @throws {GodotExportError} when the export writes no playable build.
+   * @throws {GodotExportError} when the export writes no playable build or does not finish within `exportTimeoutMs`.
    * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
    */
   async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<GodotWebExport> {
@@ -717,17 +717,18 @@ export default class GodotController extends TypertRemoteService {
   /**
    * Export a project for one desktop platform with the built-in runtime: one ZIP file named after the game, holding the
    * 64-bit x86 Windows executable with the game's pack embedded, or the universal macOS application bundle signed ad
-   * hoc. The build opens full screen unless the project sets `display/window/size/mode` or makes the window borderless,
-   * transparent, or always on top. The first export for a platform downloads its template, about 38 MB for Windows and
-   * 123 MB for macOS. While the export runs, the project imports the VRAM compression formats the platform needs. The
-   * export, which imports the project, waits until the project's import steps and checks in this Host have ended. For
-   * other plugins on the Host; the Game tab does not call it.
+   * hoc. The build opens full screen when the project's stretch mode, `display/window/stretch/mode`, is `canvas_items` or
+   * `viewport`, unless the project sets `display/window/size/mode` or makes the window borderless, transparent, or always
+   * on top; otherwise it opens the project's window. The first export for a platform downloads its template, about 38 MB
+   * for Windows and 123 MB for macOS. While the export runs, the project imports the VRAM compression formats the
+   * platform needs. The export, which imports the project, waits until the project's import steps and checks in this
+   * Host have ended. For other plugins on the Host; the Game tab does not call it.
    * @param request - absolute project folder, platform, and output folder.
    * @param signal - cancellation; it stops the export process.
    * @returns the exported ZIP file.
    * @throws {GodotProjectError} without `project.godot` in the project folder.
    * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
-   * @throws {GodotExportError} when the export writes no ZIP file.
+   * @throws {GodotExportError} when the export writes no ZIP file or does not finish within `exportTimeoutMs`.
    * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
    */
   async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport> {
@@ -757,7 +758,7 @@ export default class GodotController extends TypertRemoteService {
    * @throws {GodotProjectError} without `project.godot` in the project folder.
    * @throws {GodotAndroidToolchainError} when an Android export finds no JDK or Android SDK, or cannot make or read its key.
    * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
-   * @throws {GodotExportError} when the export writes no build.
+   * @throws {GodotExportError} when the export writes no build or does not finish within `exportTimeoutMs`.
    * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
    */
   async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Promise<GodotMobileExport> {
@@ -814,7 +815,7 @@ export default class GodotController extends TypertRemoteService {
    * @returns the executable.
    * @throws {GodotProjectError} without `project.godot` in the project folder.
    * @throws {GodotTemplateError} when the Linux template cannot be downloaded.
-   * @throws {GodotExportError} when the export writes no executable.
+   * @throws {GodotExportError} when the export writes no executable or does not finish within `exportTimeoutMs`.
    * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
    */
   async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Promise<GodotServerExport> {

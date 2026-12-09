@@ -1,12 +1,15 @@
 /**
- * WASD Engine: the microphone of the games on the Play page. Every Browser guest session refuses every permission; the
+ * WASD Engine: the permissions of the games on the Play page. Every Browser guest session refuses every permission; the
  * Play page's session instead asks the user in a dialog whether a game's origin may use the microphone, audio alone,
  * and keeps the answer for the application's run, so a Web game's voice chat works there as in a browser. Only a
  * request from an HTTPS page, or a plain-HTTP page on a loopback host, whose origin a frame directly inside the guest's
  * page shows, as the site's game frame does, gets a dialog; the guest's page itself and frames of other origins that a
  * game nests inside its own are refused without one. One dialog is open at a time, and after the user refuses one, the
  * guest gets no dialog about another origin until its page navigates, so no page can stack dialogs over the window.
- * Every other permission, and the microphone of an origin the user refused, stays refused without a dialog.
+ * The guest's page and the frames directly inside it, on the same secure pages, may also capture the mouse and go full
+ * screen without a dialog, as in a browser, since Electron asks the session's handlers for both. Every other
+ * permission, and the microphone of an origin the user refused, stays refused without a dialog, and the session's
+ * permission check answers as a request would without one.
  */
 import { BrowserWindow, dialog, systemPreferences, type Session, type WebContents } from 'electron'
 import type { WasdPlayStorage } from '@deepseek-ai/dsh-wasd-plugins/types'
@@ -45,6 +48,21 @@ const COPY: Readonly<Record<string, MicrophoneCopy>> = {
 /** Loopback hosts, whose plain-HTTP pages may ask too, as a local site in development serves its games. */
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
 
+/** Permissions that the guest's page and its game frames get without a dialog: capturing the mouse and filling the screen. */
+const GAME_PERMISSIONS: ReadonlySet<string> = new Set(['pointerLock', 'fullscreen'])
+
+/**
+ * The origin of a page that may ask for a permission: an HTTPS page, or a plain-HTTP page on a loopback host.
+ * @param url - the page's address.
+ * @returns the page's origin, or undefined for any other page.
+ */
+function secureOrigin(url: string | undefined): string | undefined {
+  if (url === undefined || !URL.canParse(url)) return undefined
+  const page = new URL(url)
+  const secure = page.protocol === 'https:' || (page.protocol === 'http:' && LOOPBACK.has(page.hostname))
+  return secure ? page.origin : undefined
+}
+
 /**
  * The origin that a permission request asks the microphone for: a request for audio alone from an HTTPS page, or a
  * plain-HTTP page on a loopback host.
@@ -58,19 +76,35 @@ export function microphoneOrigin(
   if (permission !== 'media') return undefined
   const types = details.mediaTypes ?? []
   if (types.length !== 1 || types[0] !== 'audio') return undefined
-  if (details.requestingUrl === undefined || !URL.canParse(details.requestingUrl)) return undefined
-  const url = new URL(details.requestingUrl)
-  const secure = url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK.has(url.hostname))
-  return secure ? url.origin : undefined
+  return secureOrigin(details.requestingUrl)
 }
 
 /**
- * Whether a microphone request comes from a frame directly inside the guest's page, as the site's game frame is, and
- * not from the page itself or from a frame nested deeper, such as one a game adds. A request names only its page's
- * address, so a deeper frame with the origin of a frame directly inside the page counts as that frame; the user's
- * answer covers the whole origin either way.
+ * Whether the Play page lets a page capture the mouse or go full screen without a dialog: `pointerLock` or
+ * `fullscreen` for the guest's page itself or a frame directly inside it, as {@link gameFrameAsked} counts frames, on
+ * an HTTPS page or a plain-HTTP page on a loopback host. A pointer lock request always names the guest's page, whichever
+ * frame asked; a full screen request names the frame that asked.
+ * @param contents - the guest that asked, or null for a check that no guest made.
+ * @param permission - Electron's permission name.
+ * @param details - the asking page, and whether it is the guest's page.
+ * @returns true when the permission is granted.
+ */
+export function gamePermission(
+  contents: Pick<WebContents, 'mainFrame'> | null, permission: string,
+  details: { readonly requestingUrl?: string; readonly isMainFrame: boolean },
+): boolean {
+  if (contents === null || !GAME_PERMISSIONS.has(permission)) return false
+  const origin = secureOrigin(details.requestingUrl)
+  return origin !== undefined && (details.isMainFrame || gameFrameAsked(contents, origin, false))
+}
+
+/**
+ * Whether a request comes from a frame directly inside the guest's page, as the site's game frame is, and not from the
+ * page itself or from a frame nested deeper, such as one a game adds. A request names only its page's address, so a
+ * deeper frame with the origin of a frame directly inside the page counts as that frame; the user's answer about the
+ * microphone covers the whole origin either way.
  * @param contents - the guest that asked.
- * @param origin - the asking page's origin, from {@link microphoneOrigin}.
+ * @param origin - the asking page's origin, from {@link microphoneOrigin} or a page that {@link gamePermission} checks.
  * @param isMainFrame - whether the guest's page itself asked.
  * @returns true when a frame directly inside the guest's page shows a page of that origin.
  */
@@ -95,6 +129,11 @@ export class PlayMicrophone {
   private question: Question | undefined
   /** Guests whose user refused an origin since their main frame last navigated. */
   private readonly quiet = new WeakSet<WebContents>()
+  /**
+   * The operating system's answer when a request for an origin the user allowed last asked it, which the permission
+   * check, unable to wait for the system, gives; false until a request asked.
+   */
+  private systemAllowed = false
 
   /**
    * @param ask - asks the user whether an origin may use the microphone, over the guest that asked.
@@ -107,16 +146,25 @@ export class PlayMicrophone {
   ) {}
 
   /**
-   * Install the handlers on the Play page's session, in place of the Browser guests' refusals.
+   * Install the handlers on the Play page's session, in place of the Browser guests' refusals: they grant the
+   * microphone as {@link PlayMicrophone.decide} decides and pointer lock and full screen as {@link gamePermission}
+   * does, and the permission check grants what a request would get without a dialog.
    * @param browserSession - the Play page guest's session.
    */
   install(browserSession: Pick<Session, 'setPermissionCheckHandler' | 'setPermissionRequestHandler'>): void {
-    browserSession.setPermissionCheckHandler((_contents, permission, origin, details) => {
-      if (permission !== 'media' || details.mediaType !== 'audio') return false
-      const page = details.requestingUrl ?? origin
-      return URL.canParse(page) && this.answers.get(new URL(page).origin) === true
+    browserSession.setPermissionCheckHandler((contents, permission, origin, details) => {
+      const requestingUrl = details.requestingUrl ?? origin
+      if (gamePermission(contents, permission, { requestingUrl, isMainFrame: details.isMainFrame })) return true
+      const mediaTypes = details.mediaType === undefined ? [] : [details.mediaType]
+      const microphone = microphoneOrigin(permission, { requestingUrl, mediaTypes })
+      return microphone !== undefined && contents !== null && gameFrameAsked(contents, microphone, details.isMainFrame)
+        && this.answers.get(microphone) === true && this.systemAllowed
     })
     browserSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+      if (gamePermission(contents, permission, details)) {
+        callback(true)
+        return
+      }
       const origin = microphoneOrigin(permission, details)
       if (origin === undefined) {
         callback(false)
@@ -147,7 +195,9 @@ export class PlayMicrophone {
       allowed = await (open ?? this.open(origin, contents)).answer
       if (!allowed) this.silence(contents)
     }
-    return allowed && await this.systemAccess()
+    if (!allowed) return false
+    this.systemAllowed = await this.systemAccess()
+    return this.systemAllowed
   }
 
   /**

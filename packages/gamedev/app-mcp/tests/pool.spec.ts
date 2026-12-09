@@ -2,10 +2,10 @@
  * The worker pool against real fixture workers: one worker per scope, parallel
  * scopes and ordered calls within one, one start at a time, also around a start cancelled while it waits, with each
  * scope's own setup notes, a folder per worker in the folder of its process, the idle stop and the lost-state notice,
- * the wait for a free place in arrival order with its bound, cancellation, and close, the places of scopes whose
- * worker is not running, the place that a waiting call takes from the least recently used scope whose worker has had
- * no call for the reclaim time, the memory check before a start, close, and the cleanup of folders that exited
- * processes left behind.
+ * the wait for a free place in arrival order with its bound, cancellation, and close, the call deadline that bounds a
+ * call's waits and its worker's start, the places of scopes whose worker is not running, the place that a waiting call
+ * takes from the least recently used scope whose worker has had no call for the reclaim time, the memory check before a
+ * start, close, and the cleanup of folders that exited processes left behind.
  */
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -267,20 +267,71 @@ describe('WorkerPool', () => {
     const error = await workerError(pool.call('session:b', 'echo', {}, { timeoutMs: MAX_TIMEOUT_MS - 300 }))
     expect(performance.now() - asked).toBeGreaterThanOrEqual(250)
     expect(error.code).toBe('WORKER_TIMEOUT')
-    // The message names the shorter of the idle stop and the reclaim time.
+    // The message names the shorter of the idle stop and the reclaim time, and a call that named its budget is told to shorten it.
     expect(error.message).toMatch(new RegExp('^This computer runs 1 Fake worker at once, and another conversation holds it; a worker is freed '
       + 'for a waiting call after 20 seconds without calls\\. Call "echo" waited \\d+ ms for a free one, as long as its 29700 ms budget leaves '
-      + 'of the 30000 ms that a call may take, so it did not run\\. Call the tool again later, or have fewer agents use Fake at the same time\\.$', 'u'))
+      + 'of the 30000 ms that a call may take, so it did not run\\. Pass a shorter timeout_seconds to let the call wait longer, call the tool '
+      + 'again later, or have fewer agents use Fake at the same time\\.$', 'u'))
     expect(starts.map(scope => scope.key)).toEqual(['session:a'])
     expect(await pidOf(pool, 'session:a')).toBe(a)
     // A call with the longest budget gets a place only when one is free at once.
-    expect((await workerError(pool.call('session:b', 'echo', {}, { timeoutMs: MAX_TIMEOUT_MS }))).code).toBe('WORKER_TIMEOUT')
+    const longest = await workerError(pool.call('session:b', 'echo', {}, { timeoutMs: MAX_TIMEOUT_MS }))
+    expect(longest.code).toBe('WORKER_TIMEOUT')
+    expect(longest.message).toMatch(new RegExp('waited \\d+ ms for a free one, as long as its 30000 ms budget leaves of the 30000 ms that a call '
+      + 'may take, so it did not run\\. Pass a shorter timeout_seconds to let the call wait longer, ', 'u'))
     await expect(pool.call('session:b', 'echo', {}, { timeoutMs: MAX_TIMEOUT_MS + 1 })).rejects.toThrow(RangeError)
-    const two = await pooled({ maxWorkers: 2 })
+    // A call that names no budget, as a tool call without timeout_seconds does, is not told to shorten one.
+    const two = await pooled({ maxWorkers: 2, requestTimeoutMs: MAX_TIMEOUT_MS - 100 })
     await Promise.all([pidOf(two.pool, 'session:a'), pidOf(two.pool, 'session:b')])
-    expect((await workerError(two.pool.call('session:c', 'echo', {}, { timeoutMs: MAX_TIMEOUT_MS - 100 }))).message).toMatch(new RegExp(
+    expect((await workerError(two.pool.call('session:c', 'echo', {}))).message).toMatch(new RegExp(
       '^This computer runs 2 Fake workers at once, and other conversations hold them; a worker is freed for a waiting call after 1 minute '
-      + 'without calls\\.', 'u'))
+      + 'without calls\\. Call "echo" waited \\d+ ms for a free one, as long as its 29900 ms budget leaves of the 30000 ms that a call may '
+      + 'take, so it did not run\\. Call the tool again later, or have fewer agents use Fake at the same time\\.$', 'u'))
+  })
+
+  it('ends the request of a call by the call deadline from its arrival, which its wait for a place and its worker\'s start spend', async () => {
+    const { pool } = await pooled({
+      maxWorkers: 1,
+      requestTimeoutMs: 1000,
+      maxTimeoutMs: 3000,
+      callDeadlineMs: 3000,
+      start: async (signal, scope) => {
+        if (scope.key === 'session:b') await new Promise(resolve => setTimeout(resolve, 800))
+        return await JsonLineWorker.start(workerSpec('ready', { cwd: scope.directory }), signal)
+      },
+    })
+    await pool.call('session:a', 'echo', {})
+    const waiting = workerError(pool.call('session:b', 'sleep', { ms: 60_000 }, { timeoutMs: 2000 }))
+    await new Promise(resolve => setTimeout(resolve, 300))
+    expect(await pool.stopWorker('session:a')).toBe(true)
+    // b waited at least 300 ms for a's place and 800 ms for its start, which leave it at most 1900 ms of the 3000 ms since
+    // its arrival, less than its 2000 ms budget.
+    const error = await waiting
+    expect(error.code).toBe('WORKER_TIMEOUT')
+    const [, granted] = /did not answer "sleep" within (\d+) ms/u.exec(error.message) ?? []
+    expect(Number(granted)).toBeGreaterThan(0)
+    expect(Number(granted)).toBeLessThanOrEqual(1900)
+  })
+
+  it('refuses a call whose worker\'s start leaves no time before the call deadline, and keeps the worker for the next call', async () => {
+    let starts = 0
+    const { pool } = await pooled({
+      requestTimeoutMs: 500,
+      maxTimeoutMs: 1000,
+      callDeadlineMs: 1000,
+      start: async (signal, scope) => {
+        starts += 1
+        await new Promise(resolve => setTimeout(resolve, 1200))
+        return await JsonLineWorker.start(workerSpec('ready', { cwd: scope.directory }), signal)
+      },
+    })
+    expect(await workerError(pool.call('session:a', 'echo', { ran: true }))).toMatchObject({
+      code: 'WORKER_TIMEOUT',
+      message: 'call "echo" did not run: waiting for its worker and starting it took the time that the call had; the worker keeps running '
+        + 'for the next call',
+    })
+    expect(await pool.call('session:a', 'echo', { ran: true })).toEqual({ ran: true })
+    expect(starts).toBe(1)
   })
 
   it('runs a call that waited for a place with its whole budget, which the start of its worker does not spend', async () => {
@@ -498,5 +549,8 @@ describe('WorkerPool', () => {
     expect(() => new WorkerPool({ ...options, reclaimIdleMs: 0 })).toThrow(RangeError)
     expect(() => new WorkerPool({ ...options, maxTimeoutMs: 0 })).toThrow(RangeError)
     expect(() => new WorkerPool({ ...options, maxTimeoutMs: 999 })).toThrow('requestTimeoutMs must be at most maxTimeoutMs (999); got 1000')
+    expect(() => new WorkerPool({ ...options, callDeadlineMs: 0 })).toThrow(RangeError)
+    expect(() => new WorkerPool({ ...options, callDeadlineMs: 999 })).toThrow('callDeadlineMs must be at least maxTimeoutMs (1000); got 999')
+    expect(() => new WorkerPool({ ...options, callDeadlineMs: 1000 })).not.toThrow()
   })
 })

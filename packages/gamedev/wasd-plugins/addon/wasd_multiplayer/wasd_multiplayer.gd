@@ -63,8 +63,8 @@ const _AUTH_SECONDS := 10.0
 # How long a stopping server waits for the saves that handlers announced with delay_stop(), within the 20 seconds that
 # WASD gives a server between asking it to stop and stopping it.
 const _STOP_WAIT_SECONDS := 15.0
-# A peer 1 on WebSockets skips a player's voice while this much is waiting to go to them, so voice never queues up
-# behind game state on a slow connection.
+# On WebSockets, peer 1 skips a player's voice while this much is waiting to go to them, and a player's game skips its
+# own while this much is waiting to go to peer 1, so voice never queues up behind game state on a slow connection.
 const _VOICE_BACKLOG_BYTES := 16384
 # The input action voice chat talks with by default, and its key when the game maps none.
 const _TALK_ACTION := "voice_talk"
@@ -169,8 +169,9 @@ var _stats_printed := false
 var _webrtc_checked := false
 var _webrtc_works := false
 var _voice: Voice
-# The WebSocket server peer of a dedicated server or a test host, whose per-player backlog voice checks.
-var _socket_server: WebSocketMultiplayerPeer
+# The WebSocket peer of a dedicated server, a test host, or a player connected to either, whose backlog to each peer
+# voice checks.
+var _socket: WebSocketMultiplayerPeer
 var _test_voice := false
 
 
@@ -561,7 +562,7 @@ func serve() -> Dictionary:
 		return _done(_failure("listen_failed", "The server could not listen on port %d (error %d)." % [port, error]))
 	_role = _Role.SERVER
 	_install_peer(socket, true)
-	_socket_server = socket
+	_socket = socket
 	_files = ServerFiles.new(OS.get_environment("WASD_STATUS_FILE").strip_edges(),
 			OS.get_environment("WASD_CONTROL_FILE").strip_edges(), _started_at)
 	_original_fps = Engine.max_fps
@@ -738,11 +739,13 @@ func _add_talk_action() -> void:
 	InputMap.action_add_event(_TALK_ACTION, key)
 
 
-## Sends one voice packet to a player, unless their WebSocket is closing or still holds more than
-## _VOICE_BACKLOG_BYTES.
+## Sends one voice packet to a player, or from a player's game to peer 1, unless the WebSocket to them is closing or
+## still holds more than _VOICE_BACKLOG_BYTES.
 func _voice_send(peer_id: int, data: PackedByteArray) -> void:
-	if _socket_server != null:
-		var socket := _socket_server.get_peer(peer_id)
+	if _socket != null:
+		if _socket.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+			return
+		var socket := _socket.get_peer(peer_id)
 		if socket == null or socket.get_ready_state() != WebSocketPeer.STATE_OPEN \
 				or socket.get_current_outbound_buffered_amount() > _VOICE_BACKLOG_BYTES:
 			return
@@ -1352,6 +1355,7 @@ func _connect_socket(url: String, hello: String, as_role: _Role, seconds := _JOI
 	_role = as_role
 	_connect_result = {}
 	_install_peer(socket, true)
+	_socket = socket
 	var result := await _await_connection(seconds)
 	if not result.get("ok", false):
 		_teardown()
@@ -1559,7 +1563,7 @@ func _wasd_warning(seconds: int, reason: String, text: String) -> void:
 func _teardown() -> void:
 	_leaving = true
 	_voice.session_ended()
-	_socket_server = null
+	_socket = null
 	var departed := _players.keys()
 	_role = _Role.NONE
 	if _signal != null:
@@ -1769,7 +1773,7 @@ func _test_host_lobby(options: Dictionary) -> Dictionary:
 		return _failure("listen_failed", "The test host could not listen on port %d (error %d)." % [port, error])
 	_role = _Role.HOST
 	_install_peer(socket, true)
-	_socket_server = socket
+	_socket = socket
 	_me = _test_identity()
 	_lobby = {"id": "test", "code": "TEST", "name": str(options.get("name", "Test lobby")), "public": false,
 			"locked": false, "max_players": config.max_players, "players": 1, "version": _version,

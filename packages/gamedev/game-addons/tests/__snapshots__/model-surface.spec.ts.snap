@@ -67,7 +67,7 @@ exports[`pins the declaration that a Session's agent reads > session declaration
         "type": "string",
       },
       "replace": {
-        "description": "For install: replace a copy of the add-on that is already in addons/ without a WASD Engine record. Default: false.",
+        "description": "For install, applying to every add-on that the call names: replace a copy of it that is already in addons/ without a WASD Engine record, or a newer version of it than the catalog's. Default: false.",
         "type": "boolean",
       },
       "stage": {
@@ -156,7 +156,7 @@ exports[`pins the declaration that connected agents read > connected declaration
         "type": "string",
       },
       "replace": {
-        "description": "For install: replace a copy of the add-on that is already in addons/ without a WASD Engine record. Default: false.",
+        "description": "For install, applying to every add-on that the call names: replace a copy of it that is already in addons/ without a WASD Engine record, or a newer version of it than the catalog's. Default: false.",
         "type": "boolean",
       },
       "stage": {

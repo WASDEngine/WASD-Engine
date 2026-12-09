@@ -27,6 +27,7 @@ import { UNCLAIMED_MESSAGE } from '../src/browser.ts'
 import { accountKey } from '../src/game-link.ts'
 import { MULTIPLAYER_PROMPT, MULTIPLAYER_TOOLS } from '../src/multiplayer-tools.ts'
 import { GAME, multiplayerProject, multiplayerSite, ORIGIN, removeProjects, TOKEN } from './multiplayer-site.ts'
+import { writeNativeExtensions } from './native-extensions-fixture.ts'
 
 const BROWSER_TOOLS = ['browser_click', 'browser_open', 'browser_read', 'browser_screenshot', 'browser_type']
 const RELEASE_TOOLS = ['wasd_export_desktop', 'wasd_export_mobile', 'wasd_export_web', 'wasd_record_preview', 'wasd_release_game']
@@ -606,8 +607,7 @@ describe('WASD Engine Plugins composition', () => {
       await rm(extensions, { recursive: true, force: true })
       await removeProjects()
     })
-    await mkdir(join(extensions, 'addons', 'wasd_native'), { recursive: true })
-    for (const file of ['twovoip.gdextension', 'webrtc.gdextension']) await writeFile(join(extensions, 'addons', 'wasd_native', file), file)
+    await writeNativeExtensions(extensions)
     const { ctx, toolNames, call } = await compose({ voiceExtensionsPath: extensions })
     // Whether each export found webrtc-native, which the lobbies of a desktop build connect through.
     const found: boolean[] = []

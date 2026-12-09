@@ -1,7 +1,8 @@
 /**
  * The Play page's games get the microphone, audio alone, only for secure pages of a frame directly inside the guest's
  * page that the user allowed, in one dialog at a time, and with no dialog about another origin after a refusal until
- * the guest's page navigates.
+ * the guest's page navigates; the guest's page and those frames capture the mouse and go full screen without a dialog,
+ * and the permission check answers as a request would.
  */
 import { EventEmitter } from 'node:events'
 import type { Session, WebContents } from 'electron'
@@ -30,7 +31,7 @@ vi.mock('electron', () => ({
   },
 }))
 
-const { askPlayMicrophone, gameFrameAsked, microphoneOrigin, PLAY_STORAGE, PlayMicrophone } = await import('../src/wasdengine-play-microphone.ts')
+const { askPlayMicrophone, gameFrameAsked, gamePermission, microphoneOrigin, PLAY_STORAGE, PlayMicrophone } = await import('../src/wasdengine-play-microphone.ts')
 
 /** The site's page that the guest shows, and pages of games in frames inside it. */
 const SITE = 'https://site.example/games/1234'
@@ -71,9 +72,14 @@ function dialogs() {
 
 /** A Play page session whose installed handlers the test calls, for a guest that shows pages in frames inside its page. */
 function playSession(ask: (origin: string) => Promise<boolean>, ...pages: string[]) {
+  return systemPlaySession(ask, () => Promise.resolve(true), ...pages)
+}
+
+/** {@link playSession} with the operating system's microphone access that `systemAccess` reports. */
+function systemPlaySession(ask: (origin: string) => Promise<boolean>, systemAccess: () => Promise<boolean>, ...pages: string[]) {
   const setPermissionCheckHandler = vi.fn<Session['setPermissionCheckHandler']>()
   const setPermissionRequestHandler = vi.fn<Session['setPermissionRequestHandler']>()
-  new PlayMicrophone(origin => ask(origin), () => Promise.resolve(true)).install({ setPermissionCheckHandler, setPermissionRequestHandler })
+  new PlayMicrophone(origin => ask(origin), systemAccess).install({ setPermissionCheckHandler, setPermissionRequestHandler })
   const checkHandler = setPermissionCheckHandler.mock.calls[0]![0]!
   const requestHandler = setPermissionRequestHandler.mock.calls[0]![0]!
   const guest = new FakeGuest()
@@ -84,8 +90,10 @@ function playSession(ask: (origin: string) => Promise<boolean>, ...pages: string
       requestHandler(contents, permission as 'media', resolve, { isMainFrame: false, requestingUrl: '', ...details })
     })
   const microphone = (requestingUrl: string, isMainFrame = false) => request('media', { requestingUrl, mediaTypes: ['audio'], isMainFrame })
-  const check = (permission: string, details: { mediaType?: 'audio' | 'video'; requestingUrl?: string }) =>
-    checkHandler(contents, permission as 'media', '', { isMainFrame: false, ...details })
+  const check = (
+    permission: string, details: { mediaType?: 'audio' | 'video'; requestingUrl?: string; isMainFrame?: boolean },
+    checked: WebContents | null = contents,
+  ) => checkHandler(checked, permission as 'media', '', { isMainFrame: false, ...details })
   return { guest, request, microphone, check }
 }
 
@@ -203,6 +211,53 @@ describe('the Play page microphone', () => {
     expect(error).toHaveBeenCalledOnce()
     fail = false
     expect(await microphone(A)).toBe(true)
+  })
+
+  it('answers a microphone check as a request without a dialog would', async () => {
+    let system = true
+    const { microphone, check } = systemPlaySession(() => Promise.resolve(true), () => Promise.resolve(system), A)
+    expect(await microphone(A)).toBe(true)
+    expect(check('media', { mediaType: 'audio', requestingUrl: A })).toBe(true)
+    expect(check('media', { mediaType: 'audio', requestingUrl: 'https://a.games.example/voice/index.html' })).toBe(true)
+    // The guest's page itself, a frame of another origin, a page off the loopback host, and a check that no guest made.
+    expect(check('media', { mediaType: 'audio', requestingUrl: A, isMainFrame: true })).toBe(false)
+    expect(check('media', { mediaType: 'audio', requestingUrl: 'https://x.example/' })).toBe(false)
+    expect(check('media', { mediaType: 'audio', requestingUrl: 'http://a.games.example/index.html' })).toBe(false)
+    expect(check('media', { mediaType: 'audio', requestingUrl: A }, null)).toBe(false)
+    expect(check('media', { requestingUrl: A })).toBe(false)
+    // Once the operating system refuses the application, so does the check, until a request finds access again.
+    system = false
+    expect(await microphone(A)).toBe(false)
+    expect(check('media', { mediaType: 'audio', requestingUrl: A })).toBe(false)
+    system = true
+    expect(await microphone(A)).toBe(true)
+    expect(check('media', { mediaType: 'audio', requestingUrl: A })).toBe(true)
+  })
+
+  it('lets the guest\'s page and its game frames capture the mouse and go full screen on secure pages, without a dialog', async () => {
+    const { ask, asked } = dialogs()
+    const local = 'http://127.0.0.1:8000/game-files/x/index.html'
+    const { request, check } = playSession(ask, A, local, 'http://games.example/x')
+    for (const permission of ['pointerLock', 'fullscreen']) {
+      // A pointer lock request names the guest's page, whichever frame asked; a full screen request names the frame.
+      expect(await request(permission, { requestingUrl: SITE, isMainFrame: true })).toBe(true)
+      expect(await request(permission, { requestingUrl: A })).toBe(true)
+      expect(await request(permission, { requestingUrl: local })).toBe(true)
+      expect(check(permission, { requestingUrl: SITE, isMainFrame: true })).toBe(true)
+      expect(check(permission, { requestingUrl: A })).toBe(true)
+      // Plain-HTTP pages off the loopback host, a frame of another origin that a game nests inside its own, and a check
+      // without a page or a guest.
+      expect(await request(permission, { requestingUrl: 'http://site.example/games/1234', isMainFrame: true })).toBe(false)
+      expect(await request(permission, { requestingUrl: 'http://games.example/x' })).toBe(false)
+      expect(await request(permission, { requestingUrl: 'https://ads.example/' })).toBe(false)
+      expect(check(permission, { requestingUrl: 'https://ads.example/' })).toBe(false)
+      expect(check(permission, { isMainFrame: true })).toBe(false)
+      expect(check(permission, { requestingUrl: A }, null)).toBe(false)
+    }
+    expect(await request('keyboardLock', { requestingUrl: SITE, isMainFrame: true })).toBe(false)
+    expect(check('keyboardLock', { requestingUrl: SITE, isMainFrame: true })).toBe(false)
+    expect(gamePermission(null, 'fullscreen', { requestingUrl: SITE, isMainFrame: true })).toBe(false)
+    expect(asked).toEqual([])
   })
 
   it('needs the operating system\'s access too', async () => {

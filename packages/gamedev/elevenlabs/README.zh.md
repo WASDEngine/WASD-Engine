@@ -67,9 +67,9 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 ### 成组的音效
 
-`elevenlabs_sound_effect` 在一次调用中制作一组音效中的每个声音。`items` 最多有 `maxItems` 项，每一项给出其 `path`（调用给出 `folder` 时相对于它）和 `prompt`，还可以设置自己的 `duration_seconds`、`loop`、`prompt_influence` 和 `loudness`，以取代调用的设置。在第一个请求之前，调用会检查每一项并占住每个文件，因此错误的路径或参数不产生费用，两个调用也不会写同一个文件。声音由 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 工具包的成组运行器每次制作 `maxConcurrent` 个，这个数量由插件的所有调用共用：繁忙应答会在 `busyWaitMs` 内最多重试 `busyRetries` 次，从未发出的请求（连接被拒绝、主机名无法解析或未能及时连上）会再试一次，可能已到达 API、却没有音频返回的声音则不再重试，因为那可能为它付两次费，用完的套餐会停止这一组并保留已在制作的声音，调用的时限所剩时间不够制作某个声音时，就不再开始它。
+`elevenlabs_sound_effect` 在一次调用中制作一组音效中的每个声音。`items` 最多有 `maxItems` 项，每一项给出其 `path`（调用给出 `folder` 时相对于它）和 `prompt`，还可以设置自己的 `duration_seconds`、`loop`、`prompt_influence` 和 `loudness`，以取代调用的设置。在第一个请求之前，调用会检查每一项并占住每个文件，因此错误的路径或参数不产生费用，两个调用也不会写同一个文件；在这里被拒绝的调用以一个 `ToolArgsError`（`INVALID_ARGS`）失败，其中列出发现的每个问题。声音由 [`@deepseek-ai/dsh-game-mcp`](../game-mcp/README.zh.md) 工具包的成组运行器每次制作 `maxConcurrent` 个，这个数量由插件的所有调用共用：繁忙应答会在 `busyWaitMs` 内最多重试 `busyRetries` 次，从未发出的请求（连接被拒绝、主机名无法解析或未能及时连上）会再试一次，可能已到达 API、却没有音频返回的声音则不再重试，因为那可能为它付两次费，用完的套餐会停止这一组并保留已在制作的声音，调用的时限所剩时间不够制作某个声音时，就不再开始它。
 
-每个 `.wav` 声音到达后即定稿：除非它循环或 `trim` 为 false，否则把静音裁到声音之前 2 毫秒和之后 20 毫秒，并加 2 毫秒淡入和 10 毫秒淡出；然后仅用增益把它调到所要求的响度（调用或该项未指定时为 `defaultLoudness`），并限制增益使峰值不超过 -1 dBFS；最后以原声音的采样率和声道数保存为 16 位 PCM。响度在定稿后的声音上测量，方式与 `audio_review` 的表格测量文件相同：按 ITU-R BS.1770 计算积分响度，短于 0.4 秒的声音则按包含它的 400 毫秒计算。`.mp3` 声音、静音的声音以及解码器无法读取的 WAV 文件按原样保存。结果是一张表格：每个已保存的声音一行，列出其时长、响度、峰值、击打以及增益和裁剪量（循环声音则说明其衔接是否有咔哒声），然后说明哪些声音已制作但未保存（例如 API 应答后下载中断的声音）、哪些声音没有制作及其原因，可能已收费的声音单独列在一个标题下；模型接受图像时，随后附上一张按行号编号的波形图。根据 `prompt` 和 `path` 制作的单个声音，结果是一句给出同样数值的话。
+每个 `.wav` 声音到达后即定稿：除非它循环或 `trim` 为 false，否则把静音裁到声音之前 2 毫秒和之后 20 毫秒，并加 2 毫秒淡入和 10 毫秒淡出；然后仅用增益把它调到所要求的响度（调用或该项未指定时为 `defaultLoudness`），并限制增益使峰值不超过 -1 dBFS；最后以原声音的采样率和声道数保存为 16 位 PCM。响度在定稿后的声音上测量，方式与 `audio_review` 的表格测量文件相同：按 ITU-R BS.1770 计算积分响度，短于 0.4 秒的声音则按包含它的 400 毫秒计算。`.mp3` 声音、静音的声音以及解码器无法读取的 WAV 文件按原样保存。结果是一张表格：每个已保存的声音一行，列出其时长、响度、峰值、击打以及增益和裁剪量（循环声音则说明其衔接是否有咔哒声），然后说明哪些声音已制作但未保存（例如 API 应答后下载中断的声音）、哪些声音没有制作及其原因，可能已收费的声音单独列在一个标题下；模型接受图像时（工具在第一个请求之前确认这一点），随后附上一张按行号编号的波形图，波形图无法绘制或保存时，结果只有表格。根据 `prompt` 和 `path` 制作的单个声音，结果是一句给出同样数值的话。
 
 通过 WASD Engine 的 MCP 服务器连接的 agent 在 provider `elevenlabs` 下使用这些工具，不需要会话：`elevenlabs_voices` 标记为只读，语音和音乐工具以及单个音效要求 `path` 为绝对路径，一组音效要求 `folder` 为绝对路径，没有 `folder` 时要求各项的路径为绝对路径，`elevenlabs_clone_voice` 要求 `samples` 为绝对路径并传入 `consent: true`。它们的音频费用计入 WASD Engine 已登录的账号；未登录时，服务器拒绝每次调用。服务器指令概述中的 provider 描述及其指南要求 agent 制作音效和音乐时优先使用这些工具，而不是 SuperCollider。该 provider 会消耗账号的 AI 用量（`spendsUsage`），因此用量已用完的 Free 账号继续使用 Free 期间，服务器不向连接的 agent 提供它的任何工具（[用完 AI 用量的 Free 账号](../game-mcp/README.zh.md#free-accounts-whose-usage-is-used-up)）。
 
@@ -96,7 +96,7 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 <details>
 <summary>实现细节——点击展开</summary>
 
-每次调用以及一组音效中的每个声音都向 API 发送一个 JSON 对象：`apiOrigin` 上的 `POST /v1/audio/voices`、`/v1/audio/speech`、`/v1/audio/sound-effects` 或 `/v1/audio/music`；克隆以 multipart 表单数据发送到 `POST /v1/audio/voices/clone`，删除调用 `DELETE /v1/audio/voices/<voice id>`；每个请求都把 `deepseekAccount.resolveRequestCredential` 为该 URL 交出的令牌放在其 `x-dsh-auth-token` 请求头中，从不跟随重定向。生成的应答是音频文件，其时长（毫秒）位于 `x-audio-duration-ms`；客户端最多读取 64 MiB 的音频和 4 MiB 的 JSON。错误应答带有 API 的消息，客户端按状态码为 agent 组织措辞。
+每次调用以及一组音效中的每个声音都向 API 发送一个 JSON 对象：`apiOrigin` 上的 `POST /v1/audio/voices`、`/v1/audio/speech`、`/v1/audio/sound-effects` 或 `/v1/audio/music`；克隆以 multipart 表单数据发送到 `POST /v1/audio/voices/clone`，删除调用 `DELETE /v1/audio/voices/<voice id>`；每个请求都把 `deepseekAccount.resolveRequestCredential` 为该 URL 交出的令牌放在其 `x-dsh-auth-token` 请求头中，从不跟随重定向。生成的应答是音频文件，其时长（毫秒）位于 `x-audio-duration-ms`；客户端最多读取 64 MiB 的音频和 4 MiB 的 JSON。错误应答带有 API 的消息，客户端按状态码为 agent 组织措辞；读不出正文的错误应答只按状态码组织措辞。
 
 | 文件 | 作用 |
 |---|---|

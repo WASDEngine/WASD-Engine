@@ -215,11 +215,12 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
       const exclusive = host.exclusive ?? (<T>(_project: string, _signal: AbortSignal, change: () => Promise<T>) => change())
       return await exclusive(projectDir, exec.signal, async () => {
         const installed = await installMultiplayerAddon(projectDir, host.addonSource)
-        const existing = await readMultiplayerConfig(projectDir)
-        // Without a voice argument the file keeps its voice keys, or goes without them.
-        const written: VoiceMode | '' | undefined = args.voice === undefined ? existing?.voice : args.voice === 'none' ? '' : args.voice
-        const voice = written ?? ''
-        const radio = args.voice_party_radio ?? existing?.voicePartyRadio
+        const existing = await readMultiplayerConfig(projectDir, mode)
+        // Without voice arguments the game keeps its voice chat: the file keeps its voice keys, or goes without them, and
+        // Project Settings keep theirs.
+        const written: VoiceMode | '' | undefined = args.voice === undefined ? undefined : args.voice === 'none' ? '' : args.voice
+        const voice = written ?? existing?.voice ?? ''
+        const radio = args.voice_party_radio
         const projectFile = join(projectDir, 'project.godot')
         const before = await readFile(projectFile, 'utf8')
         // A desktop build's voice chat reads the microphone through Godot's audio input.

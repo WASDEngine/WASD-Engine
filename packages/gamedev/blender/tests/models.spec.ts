@@ -1,8 +1,8 @@
 /**
  * `build_models`: its argument checks and default paths, the spec that each run reads, the result of each way a run
- * ends, the pictures and the sheet, the call's time, cancellation, and the runs of two calls at once within the
- * server's places. Most specs stand in for the script runs; the last ones run a Node stand-in of the driver through the
- * real script runs.
+ * ends, the pictures and the sheet, the copies of sources from outside the game, the call's time, cancellation, and the
+ * runs of two calls at once within the server's places. Most specs stand in for the script runs; the last ones run a
+ * Node stand-in of the driver through the real script runs.
  */
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -16,8 +16,8 @@ import { TOOL_CALL_RESERVE_MS, type AppToolDependencies, type MachineResources }
 import { SHEETS_GITIGNORE } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { WorkerLaunch } from '../src/environment.ts'
 import {
-  BUILD_MODEL_SCRIPT, MODELS_FOLDER, PICTURE_VIEWS, buildModelsText, buildModelsTool, importedModules, planModels,
-  type BuildModelsOptions, type ModelOutcome, type ModelReport, type ModelSpec, type SheetSpec,
+  BUILD_MODEL_SCRIPT, MODELS_FOLDER, PICTURE_VIEWS, SourceCopies, buildModelsText, buildModelsTool, importedModules, placeCopies,
+  planModels, type BuildModelsOptions, type ModelOutcome, type ModelReport, type ModelSpec, type SheetSpec,
 } from '../src/models.ts'
 import { BlenderScripts, type ScriptCall, type ScriptCallReport, type ScriptRunReport } from '../src/scripts.ts'
 import type { BlenderServerOptions } from '../src/types.ts'
@@ -110,12 +110,15 @@ function toolDependencies(maxTimeoutMs = MAX_TIMEOUT_MS): AppToolDependencies {
 
 /**
  * The tool with script runs that read each run's spec, end each run as `ending` says for its spec, and record every
- * call with the specs its runs read.
+ * call with the specs its runs read. The script runs delete a call's run folders once the tool has read them, as a newer
+ * call may. The tools of one server share `copies`.
  */
-function harness(ending: RunEnding = done, notes: readonly string[] = [], options: BuildModelsOptions = OPTIONS) {
+function harness(
+  ending: RunEnding = done, notes: readonly string[] = [], options: BuildModelsOptions = OPTIONS, copies = new SourceCopies(),
+) {
   const calls: { call: ScriptCall; specs: RunSpec[] }[] = []
   const tool = buildModelsTool(toolDependencies(), {
-    async run(call: ScriptCall): Promise<ScriptCallReport> {
+    async runAndRead<T>(call: ScriptCall, _signal: AbortSignal, read: (report: ScriptCallReport) => Promise<T>): Promise<T> {
       const specs = await Promise.all(call.runs.map(async run => JSON.parse(await readFile(run.args[0]!, 'utf8')) as RunSpec))
       calls.push({ call, specs })
       const runs: ScriptRunReport[] = []
@@ -128,12 +131,16 @@ function harness(ending: RunEnding = done, notes: readonly string[] = [], option
           limitMs: call.timeoutMs, files: [], totalFiles: 0, ...await ending(spec, join(folder, 'files')),
         })
       }
-      return {
-        script: call.script, runtime: 'the bpy module that WASD Engine ships', resultsDir: root, parallel: Math.min(4, call.runs.length),
-        durationMs: 1000, notes, runs, output: 'Blender 5.2.3 (hash 1e2b4a) Read prefs: BLENDER OUTPUT', omittedLines: 0,
+      try {
+        return await read({
+          script: call.script, runtime: 'the bpy module that WASD Engine ships', resultsDir: root, parallel: Math.min(4, call.runs.length),
+          durationMs: 1000, notes, runs, output: 'Blender 5.2.3 (hash 1e2b4a) Read prefs: BLENDER OUTPUT', omittedLines: 0,
+        })
+      } finally {
+        await Promise.all(runs.map(async (run) => { await rm(run.folder, { recursive: true, force: true }) }))
       }
     },
-  }, options)
+  }, options, copies)
   const schema = z.object(tool.input)
   return { calls, schema, tool, run: async (args: Record<string, unknown>) => await tool.run(args, signal) }
 }
@@ -546,8 +553,12 @@ describe('sources of models built from outside the game', () => {
     await mkdir(scratch, { recursive: true })
   })
   /** The game's record of the copies. */
-  async function record(): Promise<{ copies: Record<string, string> }> {
+  async function record(): Promise<{ copies: Record<string, string>; sources?: Record<string, string> }> {
     return JSON.parse(await readFile(join(root, 'game', '.wasdengine', 'blend-copies.json'), 'utf8')) as { copies: Record<string, string> }
+  }
+  /** The game's file of the record of the copies. */
+  function recordFile(): string {
+    return join(root, 'game', '.wasdengine', 'blend-copies.json')
   }
   /** The SHA-256 of a file's text, as the record holds it. */
   function sha256(text: string): string {
@@ -583,13 +594,16 @@ describe('sources of models built from outside the game', () => {
     expect(await readFile(join(root, 'game', 'assets', 'blend', '.gdignore'), 'utf8')).toBe('')
     expect(result.isError).toBeUndefined()
     expect(result.text).toContain(`The game keeps copies of the scripts outside it, with their modules and .blend files, in ${kept}${KEEPS}`)
-    expect(await record()).toEqual({ copies: {
-      'assets/blend/beasts/palette.py': sha256('FUR = "#5f544a"\n'),
-      'assets/blend/beasts/rat.blend': sha256('blend of rat'),
-      'assets/blend/beasts/rat.json': sha256(JSON.stringify(report('rat'))),
-      'assets/blend/beasts/rat.py': sha256('from wasd_model import *\nfrom style import *\n'),
-      'assets/blend/beasts/style.py': sha256('from palette import FUR\n'),
-    } })
+    expect(await record()).toEqual({
+      copies: {
+        'assets/blend/beasts/palette.py': sha256('FUR = "#5f544a"\n'),
+        'assets/blend/beasts/rat.blend': sha256('blend of rat'),
+        'assets/blend/beasts/rat.json': sha256(JSON.stringify(report('rat'))),
+        'assets/blend/beasts/rat.py': sha256('from wasd_model import *\nfrom style import *\n'),
+        'assets/blend/beasts/style.py': sha256('from palette import FUR\n'),
+      },
+      sources: { 'assets/blend/beasts': sha256(await realpath(scratch)) },
+    })
   })
 
   it('replaces the copies it made once their sources change, and records the copies in order', async () => {
@@ -634,7 +648,7 @@ describe('sources of models built from outside the game', () => {
     const changed = await run(fromScratch('rat'))
     expect(await readFile(join(kept, 'rat.py'), 'utf8')).toBe('from wasd_model import *\n# changed in the game\n')
     expect(changed.text).toContain(`Kept ${join(kept, 'rat.py')}: it changed after build_models copied it there. None of rat's sources`)
-    await writeFile(join(root, 'game', '.wasdengine', 'blend-copies.json'), '{"copies": {"assets/blend/beasts/rat.py": "unknown"}}')
+    await writeFile(recordFile(), '{"copies": {"assets/blend/beasts/rat.py": "unknown"}}')
     const unreadable = await run(fromScratch('rat'))
     expect(unreadable.text).toContain(`Kept ${join(kept, 'rat.py')}: build_models did not copy it there. None of rat's sources`)
   })
@@ -650,23 +664,144 @@ describe('sources of models built from outside the game', () => {
     expect(await readFile(join(kept, 'rat.py'), 'utf8')).toBe('from wasd_model import *\nbig = True\n')
   })
 
-  it('records the copies of two calls at once', async () => {
-    const { run } = harness(saving)
+  it('records the copies of calls that two tool sets of the server copy at the same time', async () => {
+    // The server builds a tool set for each call; its sets share its copies.
+    const copies = new SourceCopies()
+    let arrived = 0
+    const both = Promise.withResolvers<undefined>()
+    /** A run that ends once the other call's run has started too, so that both calls copy their sources at the same time. */
+    const meeting: RunEnding = async (spec, files) => {
+      arrived += 1
+      if (arrived === 2) both.resolve(undefined)
+      await both.promise
+      return await saving(spec, files)
+    }
+    const first = harness(meeting, [], OPTIONS, copies)
+    const second = harness(meeting, [], OPTIONS, copies)
     await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\n')
     await writeFile(join(scratch, 'elk.py'), 'from wasd_model import *\n')
-    await Promise.all([run(fromScratch('rat')), run(fromScratch('elk'))])
+    const results = await Promise.all([first.run(fromScratch('rat')), second.run(fromScratch('elk'))])
+    for (const result of results) expect(result.text).toContain(`in ${kept}${KEEPS}`)
     expect(Object.keys((await record()).copies)).toEqual(['elk.blend', 'elk.json', 'elk.py', 'rat.blend', 'rat.json', 'rat.py']
       .map(file => `assets/blend/beasts/${file}`))
   })
 
-  it('says when it cannot record its copies', async () => {
+  it('says once when it cannot record its copies', async () => {
     const { run } = harness(saving)
     await writeFile(join(root, 'game', '.wasdengine'), 'a file in the place of the folder\n')
     await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\n')
-    const result = await run(fromScratch('rat'))
+    await writeFile(join(scratch, 'elk.py'), 'from wasd_model import *\n')
+    const result = await run(fromScratch('rat', 'elk'))
     expect(await readFile(join(kept, 'rat.py'), 'utf8')).toBe('from wasd_model import *\n')
-    expect(result.text).toContain(`in ${kept}${KEEPS} Could not record the copies in ${join(root, 'game', '.wasdengine', 'blend-copies.json')}, `
+    expect(await readFile(join(kept, 'elk.py'), 'utf8')).toBe('from wasd_model import *\n')
+    expect(result.text).toContain(`in ${kept}${KEEPS} Could not record the copies in ${recordFile()}, `
       + 'so later builds keep them as files they did not copy: EEXIST')
+    expect(result.text.split('Could not record').length).toBe(2)
+  })
+
+  it('copies the sources of another folder of the same name into a folder named after its path, and keeps the first folder\'s copies', async () => {
+    const { run } = harness(saving)
+    const other = join(root, 'other', 'beasts')
+    await mkdir(other, { recursive: true })
+    await writeFile(join(scratch, 'parts.py'), '# parts of rat\n')
+    await writeFile(join(scratch, 'rat.py'), 'from parts import *\n')
+    await writeFile(join(other, 'parts.py'), '# parts of elk\n')
+    await writeFile(join(other, 'elk.py'), 'from parts import *\n')
+    const elk = { script: join(other, 'elk.py'), glb: join(models, 'elk.glb') }
+    // The models of one call: the second finds the folder that the first's copies took.
+    const result = await run({ models: [...fromScratch('rat').models, elk] })
+    const tag = sha256(await realpath(other)).slice(0, 8)
+    const tagged = `${kept}-${tag}`
+    expect(await readFile(join(kept, 'parts.py'), 'utf8')).toBe('# parts of rat\n')
+    expect(await readFile(join(tagged, 'parts.py'), 'utf8')).toBe('# parts of elk\n')
+    expect((await readdir(tagged)).sort()).toEqual(['elk.blend', 'elk.json', 'elk.py', 'parts.py'])
+    expect(result.text).toContain(`in ${kept}, ${tagged}${KEEPS}`)
+    expect((await record()).sources).toEqual({
+      'assets/blend/beasts': sha256(await realpath(scratch)), [`assets/blend/beasts-${tag}`]: sha256(await realpath(other)),
+    })
+    // A later call puts each folder's sources where they went before.
+    await writeFile(join(other, 'parts.py'), '# parts of elk, longer\n')
+    expect((await run({ models: [elk] })).text).toContain(`in ${tagged}${KEEPS}`)
+    expect(await readFile(join(tagged, 'parts.py'), 'utf8')).toBe('# parts of elk, longer\n')
+    expect(await readFile(join(kept, 'parts.py'), 'utf8')).toBe('# parts of rat\n')
+  })
+
+  it('copies none of a model\'s sources while both folders of its folder\'s name keep other folders\' copies', async () => {
+    const { run } = harness(saving)
+    await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\n')
+    const tag = sha256(await realpath(scratch)).slice(0, 8)
+    await mkdir(join(root, 'game', '.wasdengine'))
+    await writeFile(recordFile(), JSON.stringify({
+      copies: {}, sources: { 'assets/blend/beasts': sha256('/elsewhere/beasts'), [`assets/blend/beasts-${tag}`]: sha256('/somewhere/beasts') },
+    }))
+    const result = await run(fromScratch('rat'))
+    expect(existsSync(kept)).toBe(false)
+    expect(result.isError).toBeUndefined()
+    expect(result.text).toContain(`${kept} and ${kept}-${tag} keep the copies of other folders named beasts. None of rat's sources were `
+      + 'copied: to keep them in the game, build rat from a script in the game or in a folder of another name.')
+  })
+
+  it('gives the copies that a record without script folders lists to the first script folder that copies there', async () => {
+    const { run } = harness(saving)
+    await mkdir(kept, { recursive: true })
+    await writeFile(join(kept, 'rat.py'), 'from wasd_model import *\n')
+    await mkdir(join(root, 'game', '.wasdengine'))
+    await writeFile(recordFile(), JSON.stringify({ copies: { 'assets/blend/beasts/rat.py': sha256('from wasd_model import *\n') } }))
+    await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\nbig = True\n')
+    expect((await run(fromScratch('rat'))).text).toContain(`in ${kept}${KEEPS}`)
+    expect(await readFile(join(kept, 'rat.py'), 'utf8')).toBe('from wasd_model import *\nbig = True\n')
+    expect((await record()).sources).toEqual({ 'assets/blend/beasts': sha256(await realpath(scratch)) })
+  })
+
+  it('finds the copies of a script folder named in other letter case where the file system ignores letter case', async (context) => {
+    // Elsewhere the folder's name in other letter case names no folder.
+    if (!existsSync(join(root, 'GAME'))) context.skip()
+    const { run } = harness(saving)
+    await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\n')
+    await run(fromScratch('rat'))
+    await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\nbig = True\n')
+    const result = await run({ models: [{ script: join(root, 'scratch', 'BEASTS', 'rat.py'), glb: join(models, 'rat.glb') }] })
+    expect(result.text).not.toContain('Kept ')
+    expect(result.text).toContain(`in ${join(root, 'game', 'assets', 'blend', 'BEASTS')}${KEEPS}`)
+    expect(await readFile(join(kept, 'rat.py'), 'utf8')).toBe('from wasd_model import *\nbig = True\n')
+    expect(await record()).toEqual({
+      copies: {
+        'assets/blend/beasts/rat.blend': sha256('blend of rat'),
+        'assets/blend/beasts/rat.json': sha256(JSON.stringify(report('rat'))),
+        'assets/blend/beasts/rat.py': sha256('from wasd_model import *\nbig = True\n'),
+      },
+      sources: { 'assets/blend/beasts': sha256(await realpath(scratch)) },
+    })
+  })
+
+  it('puts no copy into place while a file in a copy\'s place changed since it was checked', async () => {
+    await mkdir(kept, { recursive: true })
+    await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\n')
+    await writeFile(join(scratch, 'style.py'), 'FUR = "#5f544a"\n')
+    // The checks found an earlier copy at rat.py, and nothing at style.py.
+    const steps = [
+      { file: join(scratch, 'style.py'), target: join(kept, 'style.py'), path: 'assets/blend/beasts/style.py', action: 'copy', found: undefined },
+      { file: join(scratch, 'rat.py'), target: join(kept, 'rat.py'), path: 'assets/blend/beasts/rat.py', action: 'copy', found: sha256('# copied\n') },
+    ] as const
+    await writeFile(join(kept, 'rat.py'), '# changed since\n')
+    const placed = new Map<string, string>()
+    expect(await placeCopies(steps, placed)).toEqual([join(kept, 'rat.py')])
+    expect(await readdir(kept)).toEqual(['rat.py'])
+    expect(await readFile(join(kept, 'rat.py'), 'utf8')).toBe('# changed since\n')
+    expect(placed.size).toBe(0)
+    // A file that came where nothing was stays too.
+    await writeFile(join(kept, 'rat.py'), '# copied\n')
+    await writeFile(join(kept, 'style.py'), '# the user\'s style\n')
+    expect(await placeCopies(steps, placed)).toEqual([join(kept, 'style.py')])
+    expect(await readFile(join(kept, 'style.py'), 'utf8')).toBe('# the user\'s style\n')
+    // Unchanged, both go into place.
+    await rm(join(kept, 'style.py'))
+    expect(await placeCopies(steps, placed)).toEqual([])
+    expect((await readdir(kept)).sort()).toEqual(['rat.py', 'style.py'])
+    expect(await readFile(join(kept, 'rat.py'), 'utf8')).toBe('from wasd_model import *\n')
+    expect(placed).toEqual(new Map([
+      ['assets/blend/beasts/style.py', sha256('FUR = "#5f544a"\n')], ['assets/blend/beasts/rat.py', sha256('from wasd_model import *\n')],
+    ]))
   })
 
   it('copies only the scripts when the .blend lies in the game, and keeps a .gdignore that the user made', async () => {
@@ -815,7 +950,7 @@ describe('through the script runs', () => {
 
   it('builds the models and the sheet through the script runs and writes each model\'s files', async () => {
     const runs = scriptRuns(join(root, 'runs.log'), 2)
-    const tool = buildModelsTool(toolDependencies(), runs, OPTIONS)
+    const tool = buildModelsTool(toolDependencies(), runs, OPTIONS, new SourceCopies())
     const rat = await model('rat', { report: { size: [0.41, 0.5, 1.53] } })
     const cleaver = await model('cleaver', { error: 'material: unknown kind \'leathr\'.' })
     const sheet = join(root, 'game', '.wasdengine', 'sheets', 'props.png')
@@ -833,9 +968,9 @@ describe('through the script runs', () => {
   it('never runs more models at once than the server has places, across calls made at the same time', async () => {
     const log = join(root, 'runs.log')
     const runs = scriptRuns(log, 2)
-    // Two agents' calls reach the one tool of the server, as the helpers of one game do.
-    const tool = buildModelsTool(toolDependencies(), runs, OPTIONS)
-    const batch = async (prefix: string) => await tool.run({
+    // Two agents' calls, as the helpers of one game make, reach two tool sets that share the server's script runs.
+    const copies = new SourceCopies()
+    const batch = async (prefix: string) => await buildModelsTool(toolDependencies(), runs, OPTIONS, copies).run({
       models: await Promise.all(['a', 'b', 'c'].map(async name => await model(`${prefix}-${name}`, { sleepMs: 250 }))),
       sheet: join(root, `${prefix}.png`),
     }, signal)
@@ -861,7 +996,7 @@ describe('through the script runs', () => {
   it('stops a model when the call\'s time runs out, starts none after it, and makes no sheet then', async () => {
     const log = join(root, 'runs.log')
     const runs = scriptRuns(log, 1)
-    const tool = buildModelsTool(toolDependencies(6000), runs, OPTIONS)
+    const tool = buildModelsTool(toolDependencies(6000), runs, OPTIONS, new SourceCopies())
     const models = [await model('quick', { sleepMs: 200 }), await model('slow', { sleepMs: 60_000 }), await model('late')]
     const result = await tool.run({ models, sheet: join(root, 'sheet.png') }, signal)
     const lines = result.text.split('\n')
@@ -879,7 +1014,7 @@ describe('through the script runs', () => {
   it('stops every run when the call is cancelled, renders no sheet, and settles once the runs ended and its spec files are gone', async () => {
     const log = join(root, 'runs.log')
     const runs = scriptRuns(log, 2)
-    const tool = buildModelsTool(toolDependencies(), runs, OPTIONS)
+    const tool = buildModelsTool(toolDependencies(), runs, OPTIONS, new SourceCopies())
     const controller = new AbortController()
     const models = await Promise.all(['a', 'b', 'c'].map(async name => await model(name, { sleepMs: 30_000 })))
     const running = tool.run({ models, sheet: join(root, 'sheet.png') }, controller.signal)
@@ -895,7 +1030,7 @@ describe('through the script runs', () => {
   }, 30_000)
 
   it('removes its spec files when the script runs fail', async () => {
-    const tool = buildModelsTool(toolDependencies(), { run: () => Promise.reject(new Error('Blender could not be prepared.')) }, OPTIONS)
+    const tool = buildModelsTool(toolDependencies(), { runAndRead: () => Promise.reject(new Error('Blender could not be prepared.')) }, OPTIONS, new SourceCopies())
     await expect(tool.run({ models: [await model('rat')] }, signal)).rejects.toThrow('Blender could not be prepared.')
     expect(await readdir(join(dataRoot, MODELS_FOLDER))).toEqual([])
   })

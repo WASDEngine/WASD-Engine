@@ -51,7 +51,10 @@ const FAILURE_MESSAGES: Readonly<Record<WavDecodeFailure, string>> = {
   'no-data': 'the file has no data chunk',
 }
 
-/** A WAV file that does not decode. */
+/**
+ * A WAV file that does not decode. It extends `Error` with a reason code rather than `HarnessError`: this module is
+ * browser-safe and has no dependencies, so each caller reads the reason and reports the failure as its own.
+ */
 export class WavDecodeError extends Error {
   override name = 'WavDecodeError'
 
@@ -79,7 +82,7 @@ export interface WavData {
   readonly encoding: WavEncoding
   /** Offset of the first sample in the file. */
   readonly offset: number
-  /** Whole frames of the data chunk's stated size that lie within the file. */
+  /** Whole frames of the data chunk's stated size within the file, or of the rest of the file for a size of 0. */
   readonly frames: number
   /** Bytes of one frame. */
   readonly frameBytes: number
@@ -130,8 +133,9 @@ function sampleAt(view: DataView, at: number, encoding: WavEncoding): number {
 /**
  * Find a WAV file's samples. The chunks are read in order: each format chunk of at least 16 bytes names the encoding of
  * the data after it, and the first data chunk holds the samples, as many whole frames as its stated size holds within
- * the file. A caller that holds only the start of a large file passes its size, and reads more when the start ends
- * before the data chunk's header.
+ * the file, where a stated size of 0, which a writer that streams leaves, runs to the end of the file. A caller that
+ * holds only the start of a large file passes its size, and reads more when the start ends before the data chunk's
+ * header.
  * @param head - the file, or at least its first 12 bytes.
  * @param size - the file's size in bytes; default: the length of `head`, the whole file.
  * @param accept - whether the caller takes the samples a format chunk names, asked of each format chunk the decoder
@@ -165,7 +169,8 @@ export function findWavData(
     } else if (id === 'data') {
       if (encoding === undefined || !plausible(encoding)) throw new WavDecodeError('no-format')
       const frameBytes = encoding.bits / 8 * encoding.channels
-      return { encoding, offset: body, frames: Math.floor(Math.min(length, Math.max(0, size - body)) / frameBytes), frameBytes }
+      const rest = Math.max(0, size - body)
+      return { encoding, offset: body, frames: Math.floor((length === 0 ? rest : Math.min(length, rest)) / frameBytes), frameBytes }
     }
     offset = body + length + (length % 2)
   }

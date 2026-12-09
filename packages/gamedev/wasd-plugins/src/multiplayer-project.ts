@@ -2,7 +2,8 @@
  * A Godot project's multiplayer setup: the WASD Multiplayer add-on in `res://addons/wasd_multiplayer/`, which this
  * package ships in its `addon/wasd_multiplayer/` folder, its `WasdMultiplayer` autoload and editor plugin in
  * `project.godot`, and the add-on's configuration `res://wasd_multiplayer.cfg`, whose `[wasd]` section names the
- * mode (`player_hosted` or `dedicated`), the most players, the site's origins, and the released game's id. Edits of
+ * mode (`player_hosted` or `dedicated`), the most players, the site's origins, and the released game's id; a read
+ * takes them over the same keys under `wasd_multiplayer/config/` in Project Settings, as the add-on does. Edits of
  * `project.godot` change only the two keys they own, and edits of `res://wasd_multiplayer.cfg` only the `[wasd]` keys
  * WASD Engine writes; both keep every other line byte for byte. The setup installs the add-on and a release brings an
  * older, unchanged copy up to date; neither overwrites an example or Markdown file the game changed, and neither writes
@@ -56,7 +57,10 @@ export const VOICE_MODES = ['lobby', 'party', 'proximity'] as const
 /** One of {@link VOICE_MODES}. */
 export type VoiceMode = (typeof VOICE_MODES)[number]
 
-/** The `[wasd]` section of `res://wasd_multiplayer.cfg`. */
+/**
+ * A game's multiplayer configuration: the `[wasd]` section of `res://wasd_multiplayer.cfg`, or, as the add-on reads it
+ * ({@link readMultiplayerConfig}), that section over the same keys under `wasd_multiplayer/config/` in Project Settings.
+ */
 export interface MultiplayerConfig {
   /** How the game goes online. */
   readonly mode: MultiplayerMode
@@ -72,8 +76,8 @@ export interface MultiplayerConfig {
   readonly version: number
   /**
    * The game's voice chat: its {@link VoiceMode}, or `''` for none. Undefined leaves the file's `voice` key as it is. A
-   * file's key reads as the add-on reads it ({@link voiceOf}), and a file without the key, or with an empty one, reads
-   * as undefined.
+   * key reads as the add-on reads it ({@link voiceOf}), and a configuration without the key, or with an empty one,
+   * reads as undefined.
    */
   readonly voice?: VoiceMode | ''
   /** In proximity mode, whether the players of one party also hear each other at any distance; undefined leaves the key as it is. */
@@ -82,6 +86,12 @@ export interface MultiplayerConfig {
 
 const SECTION_LINE = /^\[([^\]\r\n]+)\]\s*$/u
 const KEY_LINE = /^([^=;\s[][^=]*?)\s*=(.*)$/u
+
+/** The `project.godot` section of the add-on's Project Settings, which holds `wasd_multiplayer/config/<key>` as `config/<key>`. */
+const SETTINGS_SECTION = 'wasd_multiplayer'
+
+/** The start of the add-on's keys in {@link SETTINGS_SECTION}. */
+const SETTINGS_PREFIX = 'config/'
 
 /**
  * Read a Godot ConfigFile value this package writes: a quoted string, an integer, or a boolean.
@@ -101,13 +111,14 @@ function quote(text: string): string {
 }
 
 /**
- * Parse the `[wasd]` section of `res://wasd_multiplayer.cfg`.
+ * Each key's value text in the sections of one name of a ConfigFile, such as `project.godot`; a key's last line wins,
+ * as Godot reads the file.
  * @param text - the file's text.
- * @returns the configuration, or undefined when the file has no usable mode.
+ * @param name - the sections' name.
+ * @param prefix - the start of the keys to take, which their names in the result leave out.
+ * @returns each key's text after `=`, trimmed.
  */
-export function parseMultiplayerConfig(text: string): MultiplayerConfig | undefined {
-  const values = new Map<string, string | number | boolean>()
-  /** Each key's text, also where {@link configValue} reads no value from it. */
+function sectionTexts(text: string, name: string, prefix = ''): Map<string, string> {
   const texts = new Map<string, string>()
   let section = ''
   for (const raw of text.split(/\r?\n/u)) {
@@ -116,24 +127,50 @@ export function parseMultiplayerConfig(text: string): MultiplayerConfig | undefi
       section = (header[1] as string).trim()
       continue
     }
-    const item = section === 'wasd' ? KEY_LINE.exec(raw) : null
-    const value = item === null ? undefined : configValue(item[2] as string)
-    if (item !== null) texts.set((item[1] as string).trim(), (item[2] as string).trim())
-    if (item !== null && value !== undefined) values.set((item[1] as string).trim(), value)
+    const item = section === name ? KEY_LINE.exec(raw) : null
+    const key = item === null ? '' : (item[1] as string).trim()
+    if (item !== null && key.startsWith(prefix)) texts.set(key.slice(prefix.length), (item[2] as string).trim())
   }
-  const mode = values.get('mode')
+  return texts
+}
+
+/**
+ * Parse the `[wasd]` section of `res://wasd_multiplayer.cfg`.
+ * @param text - the file's text.
+ * @returns the configuration, or undefined when the file has no usable mode.
+ */
+export function parseMultiplayerConfig(text: string): MultiplayerConfig | undefined {
+  return configOf(sectionTexts(text, 'wasd'))
+}
+
+/**
+ * The configuration that the add-on's keys give.
+ * @param texts - each key's value text.
+ * @returns the configuration, or undefined without a usable mode.
+ */
+function configOf(texts: ReadonlyMap<string, string>): MultiplayerConfig | undefined {
+  const value = (key: string): string | number | boolean | undefined => {
+    const text = texts.get(key)
+    return text === undefined ? undefined : configValue(text)
+  }
+  const mode = value('mode')
   if (mode !== 'player_hosted' && mode !== 'dedicated') return undefined
+  // As the add-on's int() reads a value: a fraction without its fractional part, and text as String.to_int() reads it.
   const number = (key: string, fallback: number): number => {
-    const value = values.get(key)
-    return typeof value === 'number' ? value : fallback
+    const found = value(key)
+    if (typeof found === 'number') return found
+    if (typeof found === 'string') return textInt(found)
+    if (typeof found === 'boolean') return Number(found)
+    const text = texts.get(key)?.trim() ?? ''
+    return /^-?\d+(?:\.\d*)?(?:e[-+]?\d+)?$/iu.test(text) ? Math.trunc(Number(text)) : fallback
   }
   const string = (key: string): string => {
-    const value = values.get(key)
-    return typeof value === 'string' ? value : ''
+    const found = value(key)
+    return typeof found === 'string' ? found : ''
   }
   // The add-on reads any value of the key as text, a fraction too.
-  const voice = values.get('voice') ?? (texts.get('voice') || undefined)
-  const radio = values.get('voice_party_radio')
+  const voice = value('voice') ?? (texts.get('voice') || undefined)
+  const radio = value('voice_party_radio')
   return {
     mode,
     maxPlayers: number('max_players', 8),
@@ -144,6 +181,23 @@ export function parseMultiplayerConfig(text: string): MultiplayerConfig | undefi
     ...voice === undefined ? {} : { voice: voiceOf(voice) },
     ...typeof radio !== 'boolean' ? {} : { voicePartyRadio: radio },
   }
+}
+
+/**
+ * The integer that Godot's `String.to_int()` reads from a text: its digits before the first `.`, negative for each `-`
+ * that precedes them.
+ * @param text - the text.
+ * @returns the integer, 0 for a text without digits.
+ */
+function textInt(text: string): number {
+  const end = text.indexOf('.')
+  let integer = 0
+  let sign = 1
+  for (const char of end < 0 ? text : text.slice(0, end)) {
+    if (char >= '0' && char <= '9') integer = integer * 10 + Number(char)
+    else if (integer === 0 && char === '-') sign = -sign
+  }
+  return integer * sign
 }
 
 /**
@@ -210,13 +264,14 @@ export function renderMultiplayerConfig(config: MultiplayerConfig): string {
 }
 
 /**
- * The text of a project's `res://wasd_multiplayer.cfg`.
+ * The text of a file of a project, such as its `res://wasd_multiplayer.cfg`.
  * @param projectDir - absolute folder holding `project.godot`.
+ * @param file - the file's path in the project.
  * @returns the text, or undefined when the project has no such file.
  */
-async function configText(projectDir: string): Promise<string | undefined> {
+async function projectText(projectDir: string, file: string): Promise<string | undefined> {
   try {
-    return await readFile(join(projectDir, CONFIG_FILE), 'utf8')
+    return await readFile(join(projectDir, file), 'utf8')
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
@@ -224,13 +279,17 @@ async function configText(projectDir: string): Promise<string | undefined> {
 }
 
 /**
- * Read a project's multiplayer configuration.
+ * Read a project's multiplayer configuration as the add-on reads it: each key of the `[wasd]` section of
+ * `res://wasd_multiplayer.cfg` over the same key under `wasd_multiplayer/config/` in Project Settings, which
+ * `project.godot` holds.
  * @param projectDir - absolute folder holding `project.godot`.
- * @returns the configuration, or undefined when the project has no usable `res://wasd_multiplayer.cfg`.
+ * @param mode - a mode in place of the one they name, as for a setup that writes it.
+ * @returns the configuration, or undefined when neither names a usable mode and `mode` is undefined.
  */
-export async function readMultiplayerConfig(projectDir: string): Promise<MultiplayerConfig | undefined> {
-  const text = await configText(projectDir)
-  return text === undefined ? undefined : parseMultiplayerConfig(text)
+export async function readMultiplayerConfig(projectDir: string, mode?: MultiplayerMode): Promise<MultiplayerConfig | undefined> {
+  const settings = sectionTexts(await projectText(projectDir, 'project.godot') ?? '', SETTINGS_SECTION, SETTINGS_PREFIX)
+  const file = sectionTexts(await projectText(projectDir, CONFIG_FILE) ?? '', 'wasd')
+  return configOf(new Map([...settings, ...file, ...mode === undefined ? [] : [['mode', quote(mode)] as const]]))
 }
 
 /**
@@ -241,7 +300,7 @@ export async function readMultiplayerConfig(projectDir: string): Promise<Multipl
  * @param config - the configuration.
  */
 export async function writeMultiplayerConfig(projectDir: string, config: MultiplayerConfig): Promise<void> {
-  const text = await configText(projectDir)
+  const text = await projectText(projectDir, CONFIG_FILE)
   const written = text === undefined || text.trim() === '' ? renderMultiplayerConfig(config) : withMultiplayerConfig(text, config)
   // Replaced whole, so an export that reads it meanwhile never packs part of it.
   if (written !== text) await writeWhole(join(projectDir, CONFIG_FILE), written)

@@ -3,14 +3,19 @@
  * The Create devlog button of the Session header and the New Session row: shown for a game project's Session the Peer
  * may prompt, in the New Session row only while the Session is blank, it opens a dialog that lists the devlog's
  * entries newest first with their clips, previewed from the media route and chosen with checkboxes, entries that a
- * devlog video covers left unchecked, then the format and notes; Next starts the devlog video with the chosen entries
- * and clips. The prompt it sends names the skill, the folder, the shape, each change with its clips, and the notes, in
- * the user's language. In the projects view the button names its project, and Create prompt shows the prompt for the
- * agent that builds the game instead, which names the project folder and the skill's steps with WASD Engine's tools; the
- * same choice reuses its prompt, and the prompt copies or, where the window refuses the clipboard, is selected.
+ * devlog video covers left unchecked, then the format and notes, and a read of an earlier opening never replaces a later
+ * one's; Next starts the devlog video with the chosen entries and clips, opening the Session before the video's folder
+ * is made, so a Session that does not open leaves no folder. A refusal shows in the dialog while the dialog is on the
+ * page; once navigation took it away, the button of the Session that opened shows the refusal in a toast until it fades,
+ * and no other Session's button does. The prompt it sends names the skill, the folder, the shape,
+ * each change with its clips, and the notes, in the user's language. In the projects view the button names its
+ * project, and Create prompt shows the prompt for the agent that builds the game instead, which names the project folder
+ * and the skill's steps with WASD Engine's tools; the same choice reuses its prompt, and the prompt copies or, where the
+ * window refuses the clipboard, is selected.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -18,16 +23,18 @@ import { bindSnapshotSelector, makeTranslate, sessionSnapshot } from '@deepseek-
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
   CreateDevlogButton, ProjectCreateDevlogButton, type CreateDevlogButtonProps, type CreateDevlogInjected, type CreateDevlogPlacement,
-  type ProjectCreateDevlogButtonProps, type ProjectCreateDevlogInjected,
+  type DevlogStartRefusal, type ProjectCreateDevlogButtonProps, type ProjectCreateDevlogInjected,
 } from '../src/client/CreateDevlogButton.tsx'
 import { de, en, es, fr, ja, pt, ru, zh, type DevlogUiKey } from '../src/client/locales.ts'
-import { CREATE_DEVLOG_ORDER, devlogAgentPrompt, devlogPrompt, mediaUrl } from '../src/client/mount.ts'
-import type { DevlogEntryView, DevlogProjectView } from '../src/types.ts'
+import { CREATE_DEVLOG_ORDER, devlogAgentPrompt, devlogPrompt, mediaUrl, refusalNotices, sessionStart } from '../src/client/mount.ts'
+import type { DevlogEntryView, DevlogEpisodeRequest, DevlogEpisodeStart, DevlogProjectView } from '../src/types.ts'
 
 afterEach(() => { cleanup() })
 
 const t = makeTranslate(en)
 const SESSION = brandString<SessionId>('session-1')
+/** The blank Session that navigation opens for a devlog video from {@link SESSION}'s header. */
+const OPENED = brandString<SessionId>('session-2')
 const WORKSPACE = brandString<WorkspaceId>('workspace-1')
 const PROJECT = '/games/cube'
 
@@ -50,34 +57,49 @@ const VIEW: DevlogProjectView = {
   episodes: [{ folder: 'devlog/episodes/2026-11-21', number: 1, created: '2026-11-21T10:00:00.000Z', video: 'devlog/episodes/2026-11-21/cube-devlog-1.mp4' }],
 }
 
+/**
+ * One Create devlog button of a Session of the project's Workspace.
+ * @param options - the Session, whether it has a game project, whether its Peer may prompt it, the placement, whether
+ * it is blank, the devlog read, Next's start, and the refusals the buttons share.
+ * @returns the injected operations, and the unmount that navigation away from the Session does.
+ */
 function setup(options: {
+  readonly sessionId?: SessionId
   readonly project?: boolean
   readonly mayPrompt?: boolean
   readonly placement?: CreateDevlogPlacement
   readonly blank?: boolean
   readonly read?: CreateDevlogInjected['readDevlog']
   readonly start?: CreateDevlogInjected['start']
+  readonly refusals?: ReturnType<typeof refusalNotices>
 } = {}) {
+  const sessionId = options.sessionId ?? SESSION
   const items = options.project === false ? [] : [{
-    workspaceId: WORKSPACE, path: PROJECT, title: 'Cube', sessionIds: [SESSION], createdAt: '2026-11-20T00:00:00Z', updatedAt: '2026-11-30T00:00:00Z',
+    workspaceId: WORKSPACE, path: PROJECT, title: 'Cube', sessionIds: [SESSION, OPENED], createdAt: '2026-11-20T00:00:00Z', updatedAt: '2026-11-30T00:00:00Z',
   }]
   const workspaces = createSnapshotStore<WorkspaceSnapshot>({ items, archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null })
   const readDevlog = vi.fn<CreateDevlogInjected['readDevlog']>(options.read ?? (() => Promise.resolve({ view: VIEW })))
   const start = vi.fn<CreateDevlogInjected['start']>(options.start ?? (() => Promise.resolve(undefined)))
+  const refusals = options.refusals ?? refusalNotices()
+  const reportRefusal = vi.fn<CreateDevlogInjected['reportRefusal']>(refusals.reportRefusal)
+  const dismissRefusal = vi.fn<CreateDevlogInjected['dismissRefusal']>(refusals.dismissRefusal)
   const props: CreateDevlogButtonProps = {
     ...({} as CreateDevlogButtonProps),
-    sessionId: SESSION,
+    sessionId,
     useWorkspaces: bindSnapshotSelector(workspaces),
     useAccess: () => options.mayPrompt ?? true,
-    useSession: bindSnapshotSelector(createSnapshotStore({ ...sessionSnapshot(SESSION), blank: options.blank ?? false })),
+    useSession: bindSnapshotSelector(createSnapshotStore({ ...sessionSnapshot(sessionId), blank: options.blank ?? false })),
+    useRefusal: bindSnapshotSelector(refusals.hooks.refusal),
     t,
     placement: options.placement ?? 'header',
     readDevlog,
     mediaUrl: (projectDir, path) => `https://host/api/devlog.media?root=${projectDir}&path=${path}`,
     start,
+    reportRefusal,
+    dismissRefusal,
   }
-  render(<CreateDevlogButton {...props} />)
-  return { readDevlog, start }
+  const { unmount } = render(<CreateDevlogButton {...props} />)
+  return { readDevlog, start, reportRefusal, dismissRefusal, unmount }
 }
 
 async function openDialog(): Promise<HTMLElement> {
@@ -187,16 +209,102 @@ describe('CreateDevlogButton', () => {
     expect(start).toHaveBeenCalledWith(WORKSPACE, PROJECT, { entries: [], format: 'landscape', notes: '' })
   })
 
+  it('keeps the devlog and the choice of a reopened dialog when the read of an earlier opening finishes late', async () => {
+    let late: ((result: Awaited<ReturnType<CreateDevlogInjected['readDevlog']>>) => void) | undefined
+    let reads = 0
+    setup({ read: () => ++reads === 1 ? new Promise((resolve) => { late = resolve }) : Promise.resolve({ view: VIEW }) })
+    const loading = await openDialog()
+    await act(async () => { fireEvent.click(within(loading).getByRole('button', { name: en['devlog.cancel'] })) })
+    const dialog = await openDialog()
+    await act(async () => { fireEvent.click(entryBox(dialog, 'Double jump')) })
+    expect(within(dialog).getByText('1 of 3 selected')).toBeTruthy()
+    await act(async () => { late?.({ view: { ...VIEW, entries: VIEW.entries.slice(2) } }) })
+    expect(within(dialog).getAllByRole('listitem')).toHaveLength(3)
+    expect(entryBox(dialog, 'Double jump').checked).toBe(false)
+    expect(within(dialog).getByText('1 of 3 selected')).toBeTruthy()
+  })
+
   it('says why the devlog could not be read or the video could not start, and stays open', async () => {
     setup({ read: () => Promise.resolve({ error: 'The disk is gone.' }) })
     const unreadable = await openDialog()
     expect(within(unreadable).getByRole('alert').textContent).toBe('Could not read the devlog. The disk is gone.')
     expect(within(unreadable).getByRole('button', { name: en['devlog.next'] }).hasAttribute('disabled')).toBe(true)
     cleanup()
-    setup({ start: () => Promise.resolve('No Session opened.') })
+    // In the New Session row, navigation reuses the dialog's own blank Session, so the dialog stays to say why.
+    const { reportRefusal } = setup({
+      placement: 'newSession', blank: true, start: () => Promise.resolve({ message: 'The disk is full.', sessionId: SESSION }),
+    })
     const dialog = await openDialog()
     await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: en['devlog.next'] })) })
-    expect(within(dialog).getByRole('alert').textContent).toBe('Could not start the devlog video. No Session opened.')
+    expect(within(dialog).getByRole('alert').textContent).toBe('Could not start the devlog video. The disk is full.')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(reportRefusal).not.toHaveBeenCalled()
+  })
+
+  it('shows a refusal that comes after navigation took the dialog away in a toast over the Session that opened, until it fades', async () => {
+    let finish: ((refusal: DevlogStartRefusal | undefined) => void) | undefined
+    const refusals = refusalNotices()
+    const asking = setup({ refusals, start: () => new Promise((resolve) => { finish = resolve }) })
+    const dialog = await openDialog()
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: en['devlog.next'] })) })
+    // Navigation to the blank Session that opened for the video takes the header and its dialog away.
+    asking.unmount()
+    setup({ refusals, sessionId: OPENED, placement: 'newSession', blank: true })
+    setup({ refusals })
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    await act(async () => { finish?.({ message: 'The disk is full.', sessionId: OPENED }) })
+    expect(asking.reportRefusal).toHaveBeenCalledExactlyOnceWith(OPENED, 'The disk is full.')
+    const [toast, ...others] = screen.getAllByRole('alert')
+    expect(others).toEqual([])
+    expect(toast?.textContent).toBe('Could not start the devlog video. The disk is full.')
+    await act(async () => { vi.advanceTimersByTime(9_000) })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(refusals.hooks.refusal.getSnapshot()).toBeNull()
+  })
+
+  it('shows a refusal once: a toast that the user leaves before it fades does not come back', async () => {
+    const refusals = refusalNotices()
+    refusals.reportRefusal(OPENED, 'The disk is full.')
+    // The user leaves the Session that opened while its toast shows.
+    const opened = setup({ refusals, sessionId: OPENED, placement: 'newSession', blank: true })
+    expect(screen.getByRole('alert').textContent).toBe('Could not start the devlog video. The disk is full.')
+    expect(refusals.hooks.refusal.getSnapshot()).toBeNull()
+    opened.unmount()
+    setup({ refusals, sessionId: OPENED, placement: 'newSession', blank: true })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('keeps a refusal for a Session whose button is not shown until one is', () => {
+    const refusals = refusalNotices()
+    refusals.reportRefusal(OPENED, 'The disk is full.')
+    // The New Session row of a Session that is no longer blank shows no button.
+    setup({ refusals, sessionId: OPENED, placement: 'newSession', blank: false })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(refusals.hooks.refusal.getSnapshot()).toMatchObject({ sessionId: OPENED })
+    setup({ refusals, sessionId: OPENED })
+    expect(screen.getByRole('alert').textContent).toBe('Could not start the devlog video. The disk is full.')
+  })
+
+  it('leaves no refusal when navigation opened no Session for the video after the dialog left', async () => {
+    let finish: ((refusal: DevlogStartRefusal | undefined) => void) | undefined
+    const asking = setup({ start: () => new Promise((resolve) => { finish = resolve }) })
+    const dialog = await openDialog()
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: en['devlog.next'] })) })
+    asking.unmount()
+    await act(async () => { finish?.({ message: en['devlog.sessionTaken'], sessionId: undefined }) })
+    expect(asking.reportRefusal).not.toHaveBeenCalled()
+  })
+
+  it('keeps a newer refusal when the toast of an older one fades', () => {
+    const { hooks, reportRefusal, dismissRefusal } = refusalNotices()
+    reportRefusal(OPENED, 'The disk is full.')
+    const older = hooks.refusal.getSnapshot()?.seq
+    reportRefusal(OPENED, 'The devlog is gone.')
+    dismissRefusal(older ?? 0)
+    expect(hooks.refusal.getSnapshot()).toMatchObject({ sessionId: OPENED, message: 'The devlog is gone.' })
+    dismissRefusal(hooks.refusal.getSnapshot()?.seq ?? 0)
+    expect(hooks.refusal.getSnapshot()).toBeNull()
   })
 })
 
@@ -293,6 +401,93 @@ describe('ProjectCreateDevlogButton', () => {
     const field = promptField(dialog)
     expect(within(dialog).getByRole('button', { name: en['devlog.copyFailed'] })).toBeTruthy()
     expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length])
+  })
+})
+
+const REQUEST: DevlogEpisodeRequest = { entries: [], format: 'landscape', notes: '' }
+const STARTED: DevlogEpisodeStart = { folder: 'devlog/episodes/2026-12-01', number: 3, entries: [] }
+
+/**
+ * Next's start over stand-ins of the Workspace navigation, the Sessions, and the devlog Remote.
+ * @param options - how the navigation ends, whether the Session opens with its conversation, why the Remote refuses the
+ * video's folder, how sending ends, and the copy.
+ * @returns the start, each step it took in order, and the prompts it sent.
+ */
+function startBench(options: {
+  readonly navigation?: 'superseded' | Error
+  readonly conversation?: boolean
+  readonly refused?: string
+  readonly send?: () => Promise<void>
+  readonly t?: Parameters<typeof sessionStart>[1]
+} = {}) {
+  const steps: string[] = []
+  const sent: string[] = []
+  const ctx = new Context()
+  onTestFinished(async () => { await ctx.fiber.dispose() })
+  ctx.provide('uiWorkspace', {
+    openWorkspace: (workspaceId: WorkspaceId, beforeOpen: (sessionId: SessionId) => void): Promise<void> => {
+      steps.push(`open ${workspaceId}`)
+      if (options.navigation instanceof Error) return Promise.reject(options.navigation)
+      if (options.navigation === undefined) beforeOpen(SESSION)
+      return Promise.resolve()
+    },
+  })
+  const conversation = {
+    send: (text: string): Promise<void> => {
+      steps.push('send the prompt')
+      sent.push(text)
+      return options.send?.() ?? Promise.resolve()
+    },
+  }
+  ctx.provide('sessions', {
+    using: async (
+      target: SessionId,
+      retain: { readonly source: string },
+      operation: (reference: { readonly ready: Promise<void> }) => Promise<DevlogStartRefusal | undefined>,
+    ): Promise<DevlogStartRefusal | undefined> => {
+      steps.push(`hold ${target} for ${retain.source}`)
+      return await operation({ ready: Promise.resolve() })
+    },
+    scope: () => options.conversation === false ? undefined : { get: (name: string) => name === 'conversation' ? conversation : undefined },
+  })
+  ctx.provide('remote', {
+    devlog: {
+      startEpisode: (projectDir: string) => {
+        steps.push(`make the folder in ${projectDir}`)
+        const { refused } = options
+        return Promise.resolve(refused === undefined ? { ok: true, value: STARTED } : { ok: false, error: { message: refused } })
+      },
+    },
+  })
+  return { start: sessionStart(ctx, options.t ?? t), steps, sent }
+}
+
+describe('the devlog video\'s Session', () => {
+  it('opens the Session before the video\'s folder is made, holds it until the prompt is sent, and sends the prompt there', async () => {
+    const { start, steps, sent } = startBench()
+    expect(await start(WORKSPACE, PROJECT, REQUEST)).toBeUndefined()
+    expect(steps).toEqual(['open workspace-1', 'hold session-1 for devlogVideo', 'make the folder in /games/cube', 'send the prompt'])
+    expect(sent).toEqual([devlogPrompt(t, PROJECT, STARTED, REQUEST)])
+  })
+
+  it('makes no folder for a Session that does not open, and says why in the user\'s language, with the Session that opened', async () => {
+    const taken = startBench({ navigation: 'superseded' })
+    expect(await taken.start(WORKSPACE, PROJECT, REQUEST)).toEqual({ message: en['devlog.sessionTaken'], sessionId: undefined })
+    expect(taken.steps).toEqual(['open workspace-1'])
+    const refused = startBench({ navigation: new Error('The Workspace folder is gone.') })
+    expect(await refused.start(WORKSPACE, PROJECT, REQUEST)).toEqual({ message: 'The Workspace folder is gone.', sessionId: undefined })
+    expect(refused.steps).toEqual(['open workspace-1'])
+    const closed = startBench({ conversation: false, t: makeTranslate(zh) })
+    expect(await closed.start(WORKSPACE, PROJECT, REQUEST)).toEqual({ message: zh['devlog.sessionNotOpen'], sessionId: SESSION })
+    expect(closed.steps).toEqual(['open workspace-1', 'hold session-1 for devlogVideo'])
+  })
+
+  it('says why the video\'s folder could not be made, sending nothing, or why the prompt could not be sent, with the Session that opened', async () => {
+    const refused = startBench({ refused: 'The disk is full.' })
+    expect(await refused.start(WORKSPACE, PROJECT, REQUEST)).toEqual({ message: 'The disk is full.', sessionId: SESSION })
+    expect(refused.steps).toEqual(['open workspace-1', 'hold session-1 for devlogVideo', 'make the folder in /games/cube'])
+    const { start } = startBench({ send: () => Promise.reject(new Error('conversation.send failed: busy: The Session is busy.')) })
+    expect(await start(WORKSPACE, PROJECT, REQUEST)).toEqual({ message: 'conversation.send failed: busy: The Session is busy.', sessionId: SESSION })
   })
 })
 

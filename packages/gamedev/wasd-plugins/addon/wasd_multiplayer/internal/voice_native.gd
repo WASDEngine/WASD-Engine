@@ -21,14 +21,23 @@ const VAD_LEVEL := 0.012
 const VAD_HOLD := 0.4
 ## Input chunks kept at most; older input is skipped, so a slow frame never builds up delay.
 const MAX_CHUNKS := 8
+## The echo canceller cancels only the sound it hears no later than the microphone hears its echo. Input comes one
+## audio callback at a time, so a frame may bring up to a callback less microphone input than the time since the last
+## frame; one that brought more than half of Godot's input buffer less lost whole laps of that buffer, whose sound the
+## capture still holds, so the capture then drops what it holds beyond the input waiting. Each ALIGN_SECONDS, it also
+## drops the least it held beyond the input waiting during that time, when that exceeds ALIGN_MARGIN seconds, as an
+## output clock faster than the microphone's adds to it.
+const ALIGN_SECONDS := 1.0
+const ALIGN_MARGIN := 0.005
 ## TwoVoipOpusEncoder.SIGNAL_VOICE.
 const SIGNAL_VOICE := 1
 ## TwoVoipWebRTCConditioner.DENOISING_MODERATE.
 const DENOISING_MODERATE := 2
 ## A speaker's playback holds up to BUFFER_SECONDS of voice and ends a talk spurt after STALE_SECONDS without packets,
-## after which it takes no packets: the next spurt plays through a new playback of the same player. Past MAX_QUEUE
-## seconds of queued voice it plays faster, up to RECOVERY_SPEED, until TARGET_QUEUE seconds remain, so a burst of late
-## packets never leaves a speaker behind.
+## after which it takes no packets: the next spurt plays through a new playback of the same player. Each playback starts
+## with TARGET_QUEUE seconds of silence queued, so packets that come up to that much late play without a gap. Past
+## MAX_QUEUE seconds of queued voice it plays faster, up to RECOVERY_SPEED, until TARGET_QUEUE seconds remain, so a
+## burst of late packets never leaves a speaker behind.
 const BUFFER_SECONDS := 1.0
 const STALE_SECONDS := 1.0
 const TARGET_QUEUE := 0.1
@@ -38,14 +47,26 @@ const RECOVERY_SPEED := 1.5
 var _host: Node
 var _conditioner: Object
 var _encoder: Object
-## What the game plays, which the echo canceller removes from the microphone's signal.
-var _render: AudioEffectCapture
+## What the game plays, through an AudioEffectCapture on the Master bus, which the echo canceller removes from the
+## microphone's signal.
+var _render: Object
 ## The microphone's sample rate, at which the conditioner takes both the microphone's and the game's sound.
 var _input_rate := 0.0
 ## Microphone input that makes no whole chunk yet. Godot's input buffer holds only a few audio callbacks, 2048 frames
 ## (43 ms) with CoreAudio's usual 512, less than a chunk, and counts what it holds modulo its size, so each frame takes
 ## all of it.
 var _input := PackedVector2Array()
+## When a frame last took microphone input, in Time.get_ticks_usec() microseconds; -1 before the microphone's first
+## input.
+var _input_usec := -1
+## The length of Godot's input buffer in microphone frames, as the frame that last took input read it.
+var _input_ring := 0
+## The frames the capture discarded so far: a full capture keeps its old sound and discards the new.
+var _render_discarded := 0
+## The least the capture held beyond the input waiting since the alignment window began, in frames at the mix rate,
+## and when that window ends, in microseconds (see ALIGN_SECONDS).
+var _least_surplus := 0
+var _window_end := 0
 var _echo := "none"
 var _capture := "off"
 var _sending := false
@@ -86,6 +107,8 @@ func _open_microphone() -> Dictionary:
 	var input_rate := int(AudioServer.get_input_mix_rate())
 	_input_rate = input_rate
 	_input.clear()
+	_input_usec = -1
+	_render_discarded = 0
 	_echo = "none"
 	if ClassDB.class_exists("TwoVoipWebRTCConditioner"):
 		_conditioner = ClassDB.instantiate("TwoVoipWebRTCConditioner")
@@ -93,9 +116,10 @@ func _open_microphone() -> Dictionary:
 			_conditioner.call("set_echo_cancel_enabled", true)
 			_conditioner.call("set_denoising_level", DENOISING_MODERATE)
 			_conditioner.call("set_agc_enabled", true)
-			_render = AudioEffectCapture.new()
-			_render.buffer_length = 0.5
-			AudioServer.add_bus_effect(0, _render)
+			var render := AudioEffectCapture.new()
+			render.buffer_length = 0.5
+			AudioServer.add_bus_effect(0, render)
+			_render = render
 			_echo = "webrtc"
 		else:
 			_conditioner = null
@@ -142,10 +166,55 @@ func _close_microphone() -> void:
 func tick(now: float) -> void:
 	if not _running or _conditioner == null:
 		return
+	_input_ring = AudioServer.get_input_buffer_length_frames()
 	var waiting := AudioServer.get_input_frames_available()
-	if waiting > 0:
-		_input.append_array(AudioServer.get_input_frames(waiting))
+	var arrived := AudioServer.get_input_frames(waiting) if waiting > 0 else PackedVector2Array()
+	_take_input(arrived, Time.get_ticks_usec(), now)
+
+
+## Adds the microphone input that [param arrived] by [param usec] (Time.get_ticks_usec()) and encodes what makes whole
+## chunks.
+func _take_input(arrived: PackedVector2Array, usec: int, now: float) -> void:
+	_input.append_array(arrived)
+	if _render != null:
+		_align_render(arrived.size(), usec)
 	_encode_input(now)
+
+
+## Keeps the game's sound in the capture no older than the microphone input waiting (see ALIGN_SECONDS), after
+## [param arrived] input frames came by [param usec]. Until the microphone's first input the capture keeps nothing, and
+## that input drops what the capture holds beyond it; a capture that discarded sound, as one that filled up during a
+## long frame, starts over.
+func _align_render(arrived: int, usec: int) -> void:
+	var discarded: int = _render.get_discarded_frames()
+	if discarded != _render_discarded:
+		_render_discarded = discarded
+		_render.clear_buffer()
+	if _input_usec < 0 and arrived <= 0:
+		_render.clear_buffer()
+		return
+	var surplus: int = _render.get_frames_available() - _mix_frames(_input.size())
+	var missing := (usec - _input_usec) * _input_rate / 1000000.0 - arrived
+	var lost := _input_usec < 0 or (_input_ring > 0 and missing > _input_ring / 2.0)
+	_input_usec = usec
+	if lost:
+		if surplus > 0:
+			_render.get_buffer(surplus)
+		_start_window(mini(surplus, 0), usec)
+		return
+	_least_surplus = mini(_least_surplus, surplus)
+	if usec < _window_end:
+		return
+	var drift := _least_surplus if _least_surplus > roundi(ALIGN_MARGIN * AudioServer.get_mix_rate()) else 0
+	if drift > 0:
+		_render.get_buffer(drift)
+	_start_window(surplus - drift, usec)
+
+
+## Starts an ALIGN_SECONDS window at [param usec] whose least surplus so far is [param surplus] capture frames.
+func _start_window(surplus: int, usec: int) -> void:
+	_least_surplus = surplus
+	_window_end = usec + roundi(ALIGN_SECONDS * 1000000.0)
 
 
 ## Conditions and encodes each whole chunk of the microphone input taken so far, and keeps the rest for the next frame.
@@ -188,10 +257,15 @@ func _take_played(frames: int) -> PackedVector2Array:
 	return _resample(_render.get_buffer(_played_frames(frames)), AudioServer.get_mix_rate(), _input_rate, frames)
 
 
-## How many frames of the capture, as far as it holds them, cover the time of [param frames] microphone frames: the
-## capture runs at Godot's mix rate, the output device's, which on macOS can differ from the microphone's.
+## How many frames of the capture, as far as it holds them, cover the time of [param frames] microphone frames.
 func _played_frames(frames: int) -> int:
-	return mini(roundi(frames * AudioServer.get_mix_rate() / _input_rate), _render.get_frames_available())
+	return mini(_mix_frames(frames), _render.get_frames_available())
+
+
+## How many frames at Godot's mix rate, the output device's and the capture's, cover the time of [param frames]
+## microphone frames; on macOS the two rates can differ.
+func _mix_frames(frames: int) -> int:
+	return roundi(frames * AudioServer.get_mix_rate() / _input_rate)
 
 
 ## [param frames] at [param from] Hz as [param to] Hz, by linear interpolation, and at most [param limit] frames.
@@ -306,8 +380,10 @@ func _start_playback(speaker: int, entry: Dictionary) -> Object:
 	player.call("play")
 	var playback: Object = player.call("get_stream_playback")
 	var frame_size := RATE * int(entry.get("ms", FRAME_MS)) / 1000
+	var queue := int(RATE * TARGET_QUEUE)
 	if playback == null or playback.call("initialize", RATE, 1, frame_size, BUFFER_SECONDS, STALE_SECONDS) != OK \
-			or playback.call("configure_playout_recovery", int(RATE * TARGET_QUEUE), RECOVERY_SPEED) != OK:
+			or playback.call("configure_playout_recovery", queue, RECOVERY_SPEED) != OK \
+			or int(playback.call("push_silence", queue)) != queue:
 		remove(speaker)
 		_problem = {"error": "playback_failed", "message": "Voice chat could not play.", "talk": _conditioner != null}
 		return null

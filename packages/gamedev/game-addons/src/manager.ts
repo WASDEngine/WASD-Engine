@@ -6,12 +6,14 @@
  * enables it in `project.godot` the way the editor's plugin switch does, a setting of `[importer_defaults]` by adding
  * its entries to the project's own Dictionary and any other setting whole, writes its license into the project's
  * notices, records it in `.wasdengine/addons.json`, and keeps the settings it wrote, with the project's own values that
- * they replaced, in `.wasdengine/addon-settings.json`; a note of the result names each replaced value. An update first
- * takes out what the installed version wrote, also settings that the catalog's version no longer sets. Afterwards the
- * installer imports the project so the add-on's errors show at once; several add-ons that one call names install one
- * after another, each undone alone when it fails, with one import after the last. Installing the version that the
- * project has, with its folder in place, only puts back what `project.godot` lost of the add-on, and rewrites no value
- * that the project holds. `project.godot` and the notices are read and written at the moment each changes, and a step
+ * they replaced, in `.wasdengine/addon-settings.json`; a note of the result names each replaced value. An installation
+ * over another recorded version first takes out what that version wrote, also settings that the catalog's version no
+ * longer sets, and replaces a newer version than the catalog's only with `replace`. Afterwards the installer imports
+ * the project so the add-on's errors show at once; an import that fails or is stopped leaves the add-on in place and
+ * becomes a note of the result. Several add-ons that one call names install one after another, each undone alone when
+ * it fails, with one import after the last; one whose undo fails too ends the call without the import. Installing the
+ * version that the project has, with its folder in place, only puts back what `project.godot` lost of the add-on, and
+ * rewrites no value that the project holds. `project.godot` and the notices are read and written at the moment each changes, and a step
  * that fails puts back only what the change itself did, keeping what others changed meanwhile; what it cannot put
  * back, it names. A removal scans the project for files that use the add-on first, then, holding the record's lock,
  * takes out only paths in the add-on's own folder in the same way, gives each setting that still holds the add-on's
@@ -175,6 +177,8 @@ export interface GameAddonManagerOptions {
    * @param projectDir - absolute project folder.
    * @param signal - cancellation.
    * @returns the problems it reported, or undefined when no Godot runtime is installed.
+   * @throws when the import cannot run, such as with too little free memory, or was stopped; an installation, whose
+   *   add-ons are in place by then, reports it in a note.
    */
   readonly importProject: (projectDir: string, signal: AbortSignal) => Promise<ImportReport | undefined>
   /** Current time. */
@@ -194,7 +198,10 @@ export interface GameAddonManagerOptions {
 
 /** Options of one installation. */
 export interface InstallOptions {
-  /** Replace an add-on folder that is in the project without a record, such as one copied in by hand. */
+  /**
+   * Replace an add-on folder that is in the project without a record, such as one copied in by hand, and a newer
+   * version of the add-on than the catalog's.
+   */
   readonly replace?: boolean
 }
 
@@ -750,8 +757,90 @@ class Rollback {
 /** The note of an installation that found no Godot runtime to import the project with. */
 const NO_RUNTIME_NOTE = 'No Godot runtime is installed, so the project was not imported; godot_run imports it once Godot is installed.'
 
-/** The note of an installation of several add-ons that was stopped after some of them took their places. */
+/** The note of an installation that was stopped after its add-ons took their places, before their import finished. */
 const STOPPED_NOTE = 'The call was stopped before it imported the project; godot_run imports it.'
+
+/**
+ * The note of an installation whose import of the project failed after its add-ons took their places, where they stay.
+ * @param error - the import's failure, such as too little free memory to start Godot.
+ */
+function importFailedNote(error: unknown): string {
+  return `The project was not imported; godot_run imports it. The import failed: ${error instanceof Error ? error.message : String(error)}`
+}
+
+/**
+ * The note of an installation of several add-ons that stopped at one whose installation could not be undone
+ * completely, without importing the project over what that installation left.
+ * @param id - the id of that add-on.
+ */
+function undoIncompleteNote(id: string): string {
+  return `The project was not imported, because the installation of ${id} could not be undone completely; godot_run imports it once what that installation left in the project is dealt with.`
+}
+
+/**
+ * Why an add-on of an installation of several did not start after the installation of another could not be undone
+ * completely.
+ * @param id - the id of the add-on whose installation could not be undone completely.
+ */
+function notStartedAfter(id: string): Error {
+  return new Error(`Not started, because the installation of ${id} could not be undone completely; install this add-on in another call once what that installation left in the project is dealt with.`)
+}
+
+/** An add-on version's parts that order it: its release numbers and its pre-release identifiers. */
+interface VersionOrder {
+  readonly release: readonly number[]
+  readonly prerelease: readonly string[]
+}
+
+/** The order of a version such as `1.2.0`, `2.0.0-beta6`, or `2.9.3+wasd.1`, or undefined for text that is none. */
+function versionOrder(version: string): VersionOrder | undefined {
+  const match = /^v?(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]*)?$/u.exec(version.trim())
+  if (match === null) return undefined
+  return { release: (match[1] as string).split('.').map(Number), prerelease: match[2] === undefined ? [] : match[2].split('.') }
+}
+
+/** Compare two pre-release identifiers as semantic versions do: numbers by value and before words, words by text. */
+function compareIdentifiers(a: string, b: string): number {
+  const numeric = /^\d+$/u
+  if (numeric.test(a) && numeric.test(b)) return Number(a) - Number(b)
+  if (numeric.test(a) !== numeric.test(b)) return numeric.test(a) ? -1 : 1
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+/**
+ * Compare two versions of an add-on as semantic versions are compared, with any number of release numbers: `1.2` is
+ * `1.2.0`, a pre-release such as `2.0.0-beta6` comes before its release, and build metadata after `+`, such as a
+ * pinned commit, orders nothing.
+ * @param a - one version, such as a project's.
+ * @param b - the other, such as the catalog's.
+ * @returns a negative number when `a` is older, a positive one when it is newer, 0 when neither is, and undefined when
+ *   either is no such version.
+ */
+function compareVersions(a: string, b: string): number | undefined {
+  const first = versionOrder(a)
+  const second = versionOrder(b)
+  if (first === undefined || second === undefined) return undefined
+  for (let index = 0; index < Math.max(first.release.length, second.release.length); index += 1) {
+    const difference = (first.release[index] ?? 0) - (second.release[index] ?? 0)
+    if (difference !== 0) return difference
+  }
+  // A release comes after its pre-releases.
+  if (first.prerelease.length === 0 || second.prerelease.length === 0) return second.prerelease.length - first.prerelease.length
+  for (let index = 0; index < Math.min(first.prerelease.length, second.prerelease.length); index += 1) {
+    const difference = compareIdentifiers(first.prerelease[index] as string, second.prerelease[index] as string)
+    if (difference !== 0) return difference
+  }
+  return first.prerelease.length - second.prerelease.length
+}
+
+/**
+ * Whether a project's copy of an add-on is a newer version than the catalog's.
+ * @param version - the copy's version, if anything names it.
+ * @param addon - the catalog entry.
+ */
+function newerThanCatalog(version: string | undefined, addon: GameAddon): boolean {
+  return version !== undefined && (compareVersions(version, addon.version) ?? 0) > 0
+}
 
 /** The note on the credit that an add-on's license requires, if it requires one. */
 function creditNotes(addon: GameAddon): string[] {
@@ -807,9 +896,10 @@ export function addonView(addon: GameAddon, allowed: boolean, presence?: GameAdd
 
 /**
  * What an add-on's guide says first when the project's copy of a Godot add-on is another version than the catalog's,
- * whose guide it is, or a copy without a record whose version nothing names: the two versions, the call that lists
- * what the copy declares, and the call that puts the catalog's version in its place, which keeps the old folder, with
- * any changes made in it, in the add-on's backups. A Blender add-on has no copy in the project.
+ * whose guide it is, or a copy without a record whose version nothing names: the two versions, saying when the guide's
+ * is the older one, the call that lists what the copy declares, and the call that puts the catalog's version in its
+ * place, which keeps the old folder, with any changes made in it, in the add-on's backups and needs `replace` for a
+ * copy without a record or a newer one. A Blender add-on has no copy in the project.
  * @param addon - the catalog entry.
  * @param presence - the add-on's presence in the project; undefined outside a project.
  * @returns the note, or an empty string when there is nothing to note.
@@ -817,11 +907,13 @@ export function addonView(addon: GameAddon, allowed: boolean, presence?: GameAdd
 export function copyVersionNote(addon: GameAddon, presence: GameAddonPresence | undefined): string {
   if (addon.godot === undefined || presence === undefined || presence.state === 'absent' || presence.version === addon.version) return ''
   const kept = `keeps the old folder, with any changes made in it, in ${BACKUPS_DIR}/${addon.id}/`
+  const newer = newerThanCatalog(presence.version, addon)
+  const guide = `this guide is for ${newer ? 'the older ' : ''}${addon.version}`
   if (presence.state === 'installed') {
-    return `This project has ${addon.title} ${presence.version}; this guide is for ${addon.version}. game_addons action api, id ${addon.id}, lists what the project's copy declares; action install, id ${addon.id}, updates the copy and ${kept}.`
+    return `This project has ${addon.title} ${presence.version}; ${guide}. game_addons action api, id ${addon.id}, lists what the project's copy declares; action install, id ${addon.id}, ${newer ? 'replace true, ' : ''}replaces ${presence.version} with ${addon.version} and ${kept}.`
   }
   const copy = presence.version === undefined ? `a copy of ${addon.title} of unknown version` : `a copy of ${addon.title} ${presence.version}`
-  return `This project has ${copy} without a WASD Engine record; this guide is for ${addon.version}. game_addons action api, id ${addon.id}, lists what the copy declares; action install, id ${addon.id}, replace true, puts ${addon.version} in its place and ${kept}.`
+  return `This project has ${copy} without a WASD Engine record; ${guide}. game_addons action api, id ${addon.id}, lists what the copy declares; action install, id ${addon.id}, replace true, puts ${addon.version} in its place and ${kept}.`
 }
 
 /** Installs, removes, and reports catalog add-ons in game projects. */
@@ -926,13 +1018,14 @@ export class GameAddonManager {
    * its files.
    * @param projectDir - absolute folder that holds `project.godot`.
    * @param id - catalog id.
-   * @param options - whether to replace a folder copied in by hand.
+   * @param options - whether to replace a folder copied in by hand or a newer version than the catalog's.
    * @param signal - cancellation; until the add-on takes its place it leaves the project as it was, afterwards it stops
    *   only the import of the project.
-   * @returns the recorded add-on, the import's problems, and notes.
+   * @returns the recorded add-on, the import's problems, and notes, such as one on an import that was skipped,
+   *   stopped, or failed, which leaves the add-on in place.
    * @throws {GameAddonError} for an unknown id, an add-on that the user turned off, a conflicting add-on, an occupied
-   *   folder or autoload name, or a failed step; a failed step is undone, and the message names what could not be put
-   *   back.
+   *   folder or autoload name, a newer version in the project without `replace`, or a failed step; a failed step is
+   *   undone, and the message names what could not be put back.
    */
   async install(projectDir: string, id: string, options: InstallOptions, signal: AbortSignal): Promise<GameAddonInstallResult> {
     const addon = this.usableEntry(id)
@@ -947,24 +1040,32 @@ export class GameAddonManager {
 
   /**
    * Install several catalog add-ons into a project one after another, as {@link install} installs one, and import the
-   * project once after the last. An add-on that fails is undone as one installation is and does not stop the others.
+   * project once after the last. An add-on that fails is undone as one installation is and does not stop the others,
+   * unless its undo failed too (`GAME_ADDON_UNDO_INCOMPLETE`): then the add-ons after it do not start, and the project
+   * is not imported over what its installation left.
    * @param projectDir - absolute folder that holds `project.godot`.
    * @param ids - catalog ids in the order to install them; an id named twice installs once.
-   * @param options - whether to replace folders copied in by hand.
+   * @param options - whether to replace folders copied in by hand and newer versions than the catalog's.
    * @param signal - cancellation of the whole call: an add-on that has not started once it fires is not installed, and
-   *   the project is not imported.
+   *   the import of the project does not start, or stops.
    * @returns each add-on's outcome in the order named, whether the project was imported, the import's problems, and the
-   *   call's notes.
+   *   call's notes, such as one on an import that was skipped, stopped, or failed.
    * @throws the add-on's own error when the call named one add-on and it failed, a {@link GameAddonError}
-   *   `GAME_ADDON_BATCH_FAILED` when every one of several failed, the signal's reason when it fired before any add-on
-   *   was installed, and the import's error.
+   *   `GAME_ADDON_BATCH_FAILED` when every one of several failed, and the signal's reason when it fired before any
+   *   add-on was installed.
    */
   async installAll(
     projectDir: string, ids: readonly string[], options: InstallOptions, signal: AbortSignal,
   ): Promise<GameAddonBatchInstallResult> {
     const outcomes: GameAddonBatchOutcome[] = []
     const placed: GameAddon[] = []
+    // The add-on whose installation left part of it in the project, after which no other one starts.
+    let leftover: string | undefined
     for (const id of new Set(ids)) {
+      if (leftover !== undefined) {
+        outcomes.push({ state: 'failed', id, error: notStartedAfter(leftover) })
+        continue
+      }
       if (signal.aborted) {
         outcomes.push({ state: 'failed', id, error: abortReason(signal) })
         continue
@@ -972,16 +1073,21 @@ export class GameAddonManager {
       try {
         outcomes.push(await this.installOne(projectDir, id, options, signal, placed))
       } catch (error) {
-        // The add-on's installation undid its own steps; the next add-on goes on in the same project.
-        outcomes.push({ state: 'failed', id, error: error instanceof Error ? error : new Error(String(error)) })
+        // A failed installation undid its own steps, so the next add-on goes on in the same project; one whose undo
+        // failed too left part of itself there, which ends the call.
+        const failure = error instanceof Error ? error : new Error(String(error))
+        outcomes.push({ state: 'failed', id, error: failure })
+        if (failure instanceof GameAddonError && failure.code === 'GAME_ADDON_UNDO_INCOMPLETE') leftover = id
       }
     }
     const failed = outcomes.flatMap(outcome => outcome.state === 'failed' ? [outcome] : [])
     if (failed.length === outcomes.length) {
-      signal.throwIfAborted()
+      // What an installation that could not be undone completely left in the project outweighs a stop.
+      if (leftover === undefined) signal.throwIfAborted()
       throw batchFailure(`None of the ${outcomes.length} add-ons was installed`, failed)
     }
     if (placed.length === 0) return { projectDir, outcomes, imported: false, importIssues: [], notes: [] }
+    if (leftover !== undefined) return { projectDir, outcomes, imported: false, importIssues: [], notes: [undoIncompleteNote(leftover)] }
     if (signal.aborted) return { projectDir, outcomes, imported: false, importIssues: [], notes: [STOPPED_NOTE] }
     const imported = await this.importAfter(projectDir, placed, signal)
     return { projectDir, outcomes, imported: imported.imported, importIssues: imported.issues, notes: imported.notes }
@@ -1130,18 +1236,28 @@ export class GameAddonManager {
   }
 
   /**
-   * Import a project after Godot add-ons took their places, twice when one of them needs a second pass.
+   * Import a project after Godot add-ons took their places, twice when one of them needs a second pass. The add-ons
+   * stay in place whatever the import does.
    * @param projectDir - absolute project folder.
    * @param addons - the Godot add-ons in place; at least one.
    * @param signal - cancellation of the import.
-   * @returns whether the project was imported, the last pass's problems, and the note on a skipped import.
+   * @returns whether the project was imported, the last pass's problems, and the note on an import that was skipped,
+   *   stopped, or failed.
    */
   private async importAfter(
     projectDir: string, addons: readonly GameAddon[], signal: AbortSignal,
   ): Promise<{ imported: boolean; issues: string[]; notes: string[] }> {
     const passes = addons.some(addon => addon.godot?.importTwice === true) ? 2 : 1
     for (let pass = 0; ; pass += 1) {
-      const report = await this.options.importProject(projectDir, signal)
+      let report: ImportReport | undefined
+      try {
+        report = await this.options.importProject(projectDir, signal)
+      } catch (error) {
+        // The add-ons took their places, which the result must report, so a failed import is a note of it.
+        return { imported: false, issues: [], notes: [signal.aborted ? STOPPED_NOTE : importFailedNote(error)] }
+      }
+      // An import that a stop cut short may still report what it logged, but did not import the project completely.
+      if (signal.aborted) return { imported: false, issues: [], notes: [STOPPED_NOTE] }
       if (report === undefined) return { imported: false, issues: [], notes: [NO_RUNTIME_NOTE] }
       if (pass === passes - 1) return { imported: true, issues: report.issues.slice(0, LISTED_ISSUES), notes: [] }
     }
@@ -1151,8 +1267,9 @@ export class GameAddonManager {
    * Check that a Godot installation may change the project as it is now.
    * @returns the add-on's record entry when the project has the catalog's version with its folder in place, else
    *   undefined.
-   * @throws {GameAddonError} for a conflicting add-on, a project without `project.godot`, a copy without a record when
-   *   `replace` is not set, or an autoload name that another script holds.
+   * @throws {GameAddonError} for a conflicting add-on, a project without `project.godot`, a copy without a record or a
+   *   recorded newer version than the catalog's when `replace` is not set, or an autoload name that another script
+   *   holds.
    */
   private async checkGodotInstall(
     projectDir: string,
@@ -1170,6 +1287,9 @@ export class GameAddonManager {
     if (own.state === 'found' && options.replace !== true) {
       const version = own.version === undefined ? '' : ` (version ${own.version})`
       throw new GameAddonError(`${folderPath}${version} is already in the project without a WASD Engine record. Install with replace: true to replace it with ${addon.title} ${addon.version}, or keep it: its guide is listed either way.`, 'GAME_ADDON_ALREADY_EXISTS')
+    }
+    if (own.state === 'installed' && options.replace !== true && newerThanCatalog(own.version, addon)) {
+      throw new GameAddonError(`The project has ${addon.title} ${own.version}, which is newer than the catalog's ${addon.version}. Install with replace: true to replace it with the older ${addon.version}, or keep it: its guide, written for ${addon.version}, is listed either way.`, 'GAME_ADDON_ALREADY_EXISTS')
     }
     const project = new ProjectFile(projectText)
     for (const autoload of godot.autoloads ?? []) {

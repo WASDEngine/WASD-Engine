@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { AGENT_IMAGE_MAX_BYTES, AGENT_IMAGE_MAX_EDGE, WorkerReplyError } from '@deepseek-ai/dsh-app-mcp'
 import type { AppToolDependencies, JsonObject } from '@deepseek-ai/dsh-app-mcp'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { SourceCopies } from '../src/models.ts'
 import type { ScriptCall, ScriptCallReport, ScriptRunReport } from '../src/scripts.ts'
 import { OBJECT_LIST_LIMIT, RENDER_MAX_EDGE, blenderTools, formatScriptCall, renderSamplingSeconds } from '../src/tools.ts'
 
@@ -25,13 +26,16 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 /** Script runs that record each call and answer with `report`, or fail without one. */
 function scriptRuns(report?: (call: ScriptCall) => ScriptCallReport) {
   const calls: ScriptCall[] = []
+  const run = async (call: ScriptCall): Promise<ScriptCallReport> => {
+    calls.push(call)
+    if (report === undefined) throw new Error('no script runs in this spec')
+    return report(call)
+  }
   return {
     calls,
-    run: async (call: ScriptCall): Promise<ScriptCallReport> => {
-      calls.push(call)
-      if (report === undefined) throw new Error('no script runs in this spec')
-      return report(call)
-    },
+    run,
+    runAndRead: async <T>(call: ScriptCall, _signal: AbortSignal, read: (report: ScriptCallReport) => Promise<T>): Promise<T> =>
+      await read(await run(call)),
   }
 }
 
@@ -59,7 +63,7 @@ function harness(replies: Record<string, Reply>, notes: string[] = [], scripts =
     requestTimeoutMs: 600_000,
     maxTimeoutMs: 900_000,
   }
-  const tools = new Map(blenderTools(dependencies, scripts, preview).map(tool => [tool.name, tool]))
+  const tools = new Map(blenderTools(dependencies, scripts, preview, new SourceCopies()).map(tool => [tool.name, tool]))
   const tool = (name: string) => {
     const found = tools.get(name)
     if (found === undefined) throw new Error(`missing tool ${name}`)
@@ -87,7 +91,7 @@ const image = (path: string, mime = 'image/png', width = 768, height = 768): Jso
 
 describe('tool set', () => {
   it('lists the Blender tools in a stable order with titles and descriptions', () => {
-    const tools = blenderTools({ call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot: '/data', requestTimeoutMs: 1000, maxTimeoutMs: 1000 }, scriptRuns(), PREVIEW)
+    const tools = blenderTools({ call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot: '/data', requestTimeoutMs: 1000, maxTimeoutMs: 1000 }, scriptRuns(), PREVIEW, new SourceCopies())
     expect(tools.map(tool => tool.name)).toEqual([
       'build_models', 'scene_info', 'object_info', 'execute_python', 'new_scene', 'open_blend', 'save_blend', 'import_file',
       'export_gltf', 'export_file', 'render_preview', 'render', 'python_api', 'run_script', 'edit_video', 'checkpoint', 'undo',

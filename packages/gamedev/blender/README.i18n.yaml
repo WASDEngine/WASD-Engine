@@ -24,8 +24,8 @@
   en: b7315842930901ed
   zh: b174e87ae23c0616
 /deepseek-ai-dsh-blender/use-this-package/configuration:
-  en: 5b43657e02574446
-  zh: 8615a527aa868afd
+  en: 6cf384f21bdbdf31
+  zh: 46a4a554319738a1
 /deepseek-ai-dsh-blender/use-this-package/backends:
   en: 74ed2ac1bd8838f6
   zh: 44d5482f1dfe28e0
@@ -51,14 +51,14 @@
   en: 68eadad18215c424
   zh: 0b061f2aa77fa670
 /deepseek-ai-dsh-blender/use-this-package/model-builds:
-  en: 51de1a456bf7b185
-  zh: ba9b062fcf0214d8
+  en: da2cc95aac2a5a43
+  zh: 661fc5fbaa2e6057
 /deepseek-ai-dsh-blender/use-this-package/video-edits:
-  en: 7c90cec23f8f451d
-  zh: fadb0c8e50fe0ac9
+  en: 1eff73a3eba8feb6
+  zh: b892898227a1f884
 /deepseek-ai-dsh-blender/use-this-package/files-under-the-data-directory:
-  en: d359fa7d833afd90
-  zh: 2d6596025cb743fb
+  en: ec469f61080942e0
+  zh: d9a0b60e9f6e1082
 /deepseek-ai-dsh-blender/use-this-package/plugin-icon:
   en: 331d47b2103c4b00
   zh: 3d82f878b21b5a06
@@ -66,8 +66,8 @@
   en: b2fa04add9749fe5
   zh: 7b0ec64c4309ce95
 /deepseek-ai-dsh-blender/understand-the-implementation/verify-against-real-blender:
-  en: 321b3e2dafb97e29
-  zh: 218a322b1417e647
+  en: bc3aa854c79034b5
+  zh: e6bf579a946d5174
 /deepseek-ai-dsh-blender/further-exploration:
   en: cfc48c6f5a5b8af3
   zh: d6db5fb082326c28

@@ -1,16 +1,17 @@
 /** Exports write a temporary preset, restore the project's presets, and report the build or why there is none. */
 import { readFileSync } from 'node:fs'
-import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { access, appendFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, parse } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   androidVersionCode, customBootSplash, customWindow, DESKTOP_EXPORT_PRESETS, desktopFileName, EXPORT_SPLASH_PATH, exportDesktop,
-  exportMobile, exportWarnings, exportWeb, FEATURE_SCAN_BYTES, GodotExportError, LARGE_PACK_BYTES, MOBILE_EXPORT_PRESETS, packNotes,
-  pendingExportRestores, replayExportRestore, textureImports, WASD_SPLASH_IMAGES, wasdSplash, WEB_EXPORT_PRESET, WEB_RENDERER_NOTE,
-  WEB_SPLASH_FILE, webFeatureNotes, webNotes, withDesktopPreset, withExportFullScreen, withExportSplash, withMobilePreset, withoutPreset,
-  withTextureImports, withWebPreset, MICROPHONE_USAGE, usesMicrophone, withServerPreset, DESKTOP_ONLY_FILTER, type WebExportOptions,
+  exportMobile, exportWarnings, exportWeb, FEATURE_SCAN_BYTES, GodotExportError, LARGE_PACK_BYTES, MOBILE_EXPORT_PRESETS, opensFullScreen,
+  packNotes, pendingExportRestores, replayExportRestore, textureImports, WASD_SPLASH_IMAGES, wasdSplash, WEB_EXPORT_PRESET,
+  WEB_RENDERER_NOTE, WEB_SPLASH_FILE, webFeatureNotes, webNotes, withDesktopPreset, withExportFullScreen, withExportSplash,
+  withMobilePreset, withoutPreset, withTextureImports, withWebPreset, MICROPHONE_USAGE, usesMicrophone, withServerPreset,
+  DESKTOP_ONLY_FILTER, type WebExportOptions,
 } from '../src/export.ts'
 import { storedAppIdentifier, withAppIdentifier, type AppIdentifierPlatform } from '../src/identifiers.ts'
 import { IOS_SPLASH_SETTING_WARNING, UNSET_TEAM_ID } from '../src/ios.ts'
@@ -39,6 +40,8 @@ const splashFile = (project: string): string => join(project, '.godot', 'wasd_en
 const exists = (path: string): Promise<boolean> => access(path).then(() => true, () => false)
 /** The line that makes exported builds, and only them, open full screen: Godot's `WINDOW_MODE_FULLSCREEN` for the `template` feature. */
 const FULL_SCREEN = 'window/size/mode.template=3'
+/** A stretch mode that scales the game to the window, so that a desktop build may open full screen. */
+const STRETCH = 'window/stretch/mode="canvas_items"'
 
 /** What the fake recorded as an export started: the preset, the presets and `project.godot` it saw, and the boot splash's size. */
 type ExportEntry = {
@@ -193,6 +196,22 @@ describe('customWindow', () => {
     expect(customWindow('[display]\nwindow/size/viewport_width=1280\nwindow/stretch/mode="canvas_items"\nwindow/size/mode_x=1\nwindow/size/resizable=false\n')).toBe(false)
     expect(customWindow('[rendering]\nwindow/size/mode=3\nwindow/size/transparent=true\n')).toBe(false)
     expect(customWindow('[display]\n;window/size/mode=0\n')).toBe(false)
+  })
+})
+
+describe('opensFullScreen', () => {
+  it('opens full screen when the stretch mode scales the game to the window and the project does not describe its window', () => {
+    expect(opensFullScreen(`[display]\n\n${STRETCH}\n`)).toBe(true)
+    expect(opensFullScreen('[display]\n\nwindow/stretch/mode="viewport"\nwindow/stretch/aspect="expand"\n')).toBe(true)
+    expect(opensFullScreen(`[display]\n\n${STRETCH}\nwindow/size/mode=0\n`)).toBe(false)
+    expect(opensFullScreen(`[display]\n\n${STRETCH}\nwindow/size/borderless=true\n`)).toBe(false)
+  })
+
+  it('keeps the window of a project whose stretch mode is disabled, Godot\'s default', () => {
+    expect(opensFullScreen('config_version=5\n\n[application]\n\nconfig/name="x"\n')).toBe(false)
+    expect(opensFullScreen('[display]\n\nwindow/size/viewport_width=320\nwindow/stretch/mode="disabled"\n')).toBe(false)
+    // The setting counts only in the display section, where Godot keeps it.
+    expect(opensFullScreen(`[rendering]\n\n${STRETCH}\n`)).toBe(false)
   })
 })
 
@@ -479,6 +498,12 @@ posix('exportWeb', () => {
       'u',
     ))
   })
+
+  it('fails an export that reached its deadline after Godot wrote every file, without replacing its splash image', async () => {
+    const { outputDir, run } = await prepare({ export: { partialFiles: BUILD, delayMs: 10_000 } }, undefined, { timeoutMs: 1500 })
+    await expect(run()).rejects.toThrow(/^The Godot Web export did not finish within 1\.5 s, so the files it wrote may be incomplete\. /u)
+    expect(await readFile(join(outputDir, WEB_SPLASH_FILE), 'utf8')).toBe('png')
+  })
 })
 
 describe('withoutPreset', () => {
@@ -579,18 +604,29 @@ describe('textureImports and withTextureImports', () => {
 })
 
 posix('exportDesktop', () => {
-  async function prepareDesktop(platform: GodotDesktopPlatform, config: FakeGodotConfig, before?: (project: string) => Promise<void>) {
+  /**
+   * A project to export, with a stretch mode that scales the game to the window unless `scaled` is false, so that its
+   * builds open full screen unless the project describes its window.
+   */
+  async function prepareDesktop(
+    platform: GodotDesktopPlatform,
+    config: FakeGodotConfig,
+    before?: (project: string) => Promise<void>,
+    options: { readonly scaled?: boolean; readonly timeoutMs?: number } = {},
+  ) {
     const dir = await scratch('export-desktop')
     folders.push(dir)
     const host = await subprocessFixture()
     hosts.push(host)
     const project = await writeProject(join(dir.root, 'game'), config)
+    if (options.scaled !== false) await appendFile(join(project, 'project.godot'), `\n[display]\n\n${STRETCH}\n`)
     await before?.(project)
     const outputDir = join(project, '.wasdengine', 'desktop', platform)
     const restoreDir = join(dir.root, 'data', 'export-restore')
     const run = () => exportDesktop({
       subprocess: host.subprocess, runtime: { kind: 'libgodot', runner: dir.fakeGodot, library: dir.fakeLibrary }, projectDir: project, outputDir,
-      platform, template: `/templates/${platform}`, hostPid: process.pid, timeoutMs: 5000, graceMs: 500, outputBytes: 64 * 1024, signal, restoreDir,
+      platform, template: `/templates/${platform}`, hostPid: process.pid, timeoutMs: options.timeoutMs ?? 5000, graceMs: 500, outputBytes: 64 * 1024, signal,
+      restoreDir,
     })
     return { project, outputDir, restoreDir, run }
   }
@@ -638,7 +674,7 @@ posix('exportDesktop', () => {
     expect(during.presets).toContain(DESKTOP_EXPORT_PRESETS.macos)
     expect(textureImports(during.project)).toEqual({ s3tc_bptc: 'true', etc2_astc: 'true' })
     expect(during.project).toContain(`boot_splash/image="${EXPORT_SPLASH_PATH}"`)
-    expect(during.project).toContain(`[display]\n\n${FULL_SCREEN}\n`)
+    expect(during.project).toContain(`[display]\n\n${STRETCH}\n${FULL_SCREEN}\n`)
     expect(during.splash).toEqual(SPLASH.dark)
     expect(await pendingExportRestores(restoreDir)).toEqual([project])
     expect(await replayExportRestore(restoreDir, project)).toBe(true)
@@ -715,9 +751,9 @@ posix('exportDesktop', () => {
     expect(exportEntry.project).toContain(`boot_splash/image="${EXPORT_SPLASH_PATH}"`)
     expect(exportEntry.splashBytes).toBe(SPLASH.dark.length)
     expect(await exists(splashFile(project))).toBe(false)
-    // The build opens full screen: the project, which sets no window mode, named it for the export alone.
-    expect(customWindow(settings)).toBe(false)
-    expect(exportEntry.project).toContain(`[display]\n\n${FULL_SCREEN}\n`)
+    // The build opens full screen: the project, which scales the game to the window and sets no window mode, named it for the export alone.
+    expect(opensFullScreen(settings)).toBe(true)
+    expect(exportEntry.project).toContain(`[display]\n\n${STRETCH}\n${FULL_SCREEN}\n`)
     const argv = (log[0] as { argv: string[] }).argv
     expect(argv.slice(0, 5)).toEqual(['--headless', '--path', project, '--export-release', DESKTOP_EXPORT_PRESETS.macos])
     expect(argv[5]).toBe(join(outputDir, 'Fake game.zip'))
@@ -795,6 +831,37 @@ posix('exportDesktop', () => {
     const hiddenEntry = (await fakeLog(hidden.project)).find(entry => entry.preset !== undefined) as ExportEntry
     expect(hiddenEntry.project).not.toContain('boot_splash/image')
     expect(hiddenEntry.splashBytes).toBeNull()
+  })
+
+  it('keeps the window of a project whose stretch mode is disabled, as Godot\'s default is, and leaves its project.godot as it was', async () => {
+    const unset = await prepareDesktop('windows', { export: { files: { 'Fake game.zip': 'zip' } } }, undefined, { scaled: false })
+    const disabled = await prepareDesktop('macos', { export: { files: { 'Fake game.zip': 'zip' } } }, async (dir) => {
+      await appendFile(join(dir, 'project.godot'), '\n[display]\n\nwindow/size/viewport_width=320\nwindow/stretch/mode="disabled"\n')
+    }, { scaled: false })
+    for (const { project, run } of [unset, disabled]) {
+      const settings = await readFile(join(project, 'project.godot'), 'utf8')
+      await run()
+      const exportEntry = (await fakeLog(project)).find(entry => entry.preset !== undefined) as ExportEntry
+      expect(exportEntry.project).not.toContain('window/size/mode')
+      expect(await readFile(join(project, 'project.godot'), 'utf8')).not.toContain('window/size/mode')
+      expect(textureImports(await readFile(join(project, 'project.godot'), 'utf8'))).toEqual(textureImports(settings))
+    }
+  })
+
+  it('fails an export that reached its deadline after Godot began writing the ZIP file', async () => {
+    const stdout = '[  50% ] \u001b[90m\u001b[1mexport\u001b[22m | Storing File: res://main.tscn\u001b[39m\u001b[0m\n'
+    const { outputDir, run } = await prepareDesktop('windows', { export: { partialFiles: { 'Fake game.zip': 'PK' }, stdout, delayMs: 10_000 } }, undefined, {
+      timeoutMs: 1500,
+    })
+    const failure = run()
+    await expect(failure).rejects.toBeInstanceOf(GodotExportError)
+    await expect(failure).rejects.toThrow(new RegExp(
+      '^The Godot Windows export did not finish within 1\\.5 s, so the files it wrote may be incomplete\\. '
+      + 'Godot\'s last progress line was "export \\| Storing File: res://main\\.tscn", and it printed nothing in its last [\\d.]+ s\\. '
+      + 'The godot plugin\'s exportTimeoutMs setting sets the time limit\\.\\n',
+      'u',
+    ))
+    expect(await readdir(outputDir)).toEqual(['Fake game.zip'])
   })
 
   it('reports Godot\'s errors when the export writes no ZIP file, and empties the folder of an earlier build', async () => {

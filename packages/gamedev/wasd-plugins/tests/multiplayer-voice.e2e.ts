@@ -9,7 +9,8 @@
  * voice turned off while it starts, a player still connecting, packets out of order, the party radio's mark on
  * forwarded packets, a new range for voices already playing, peer 1's settings ending with its session, and on desktop
  * a new playback for each talk spurt, a speaker's volume, a failed playback, microphone input that builds up over
- * frames, and the game's sound at the microphone's rate.
+ * frames, the game's sound at the microphone's rate, and that sound kept as new as the microphone's input after frames
+ * that lose input.
  *
  * Set WASD_LIBGODOT_DIR to a folder holding `godot_runner` and the LibGodot library under the name that
  * `wasdengine/libgodot/build.sh` installs: `libgodot.<macos|linuxbsd|windows>.editor.<arm64|x86_64>.<dylib|so|dll>`.
@@ -250,6 +251,7 @@ const UNIT_SCRIPT = [
   '\tvar receiving := false',
   '\tvar used := false',
   '\tvar pushes: Array = []',
+  '\tvar silence: Array = []',
   '\tvar setup: Array = []',
   '',
   '\tfunc initialize(rate: int, channels: int, frame_size: int, buffer: float, stale: float) -> Error:',
@@ -264,7 +266,11 @@ const UNIT_SCRIPT = [
   '\t\treturn OK',
   '',
   '\tfunc push_silence(frames: int) -> int:',
-  '\t\treturn frames if receiving and frames >= 0 else -1',
+  '\t\tif not receiving or frames < 0:',
+  '\t\t\treturn -1',
+  '\t\tif frames > 0:',
+  '\t\t\tsilence.append(frames)',
+  '\t\treturn frames',
   '',
   '\tfunc push_opus_packet(data: PackedByteArray, begin: int, fec: int) -> int:',
   '\t\tif not receiving:',
@@ -321,6 +327,55 @@ const UNIT_SCRIPT = [
   'class FakeEncoder extends RefCounted:',
   '\tfunc encode_chunk(_frames: PackedVector2Array, _extra: PackedByteArray) -> PackedByteArray:',
   '\t\treturn PackedByteArray([0xF8, 1, 2])',
+  '',
+  '',
+  '# Godot\'s AudioEffectCapture: it holds up to 32767 frames of what the game played, and discards a step of the mix that',
+  '# does not fit.',
+  'class FakeCapture extends RefCounted:',
+  '\tvar frames := PackedVector2Array()',
+  '\tvar discarded := 0',
+  '',
+  '\tfunc mix(step: PackedVector2Array) -> void:',
+  '\t\tif 32767 - frames.size() >= step.size():',
+  '\t\t\tframes.append_array(step)',
+  '\t\telse:',
+  '\t\t\tdiscarded += step.size()',
+  '',
+  '\tfunc get_frames_available() -> int:',
+  '\t\treturn frames.size()',
+  '',
+  '\tfunc get_discarded_frames() -> int:',
+  '\t\treturn discarded',
+  '',
+  '\tfunc get_buffer(count: int) -> PackedVector2Array:',
+  '\t\tif count <= 0 or count > frames.size():',
+  '\t\t\treturn PackedVector2Array()',
+  '\t\tvar taken := frames.slice(0, count)',
+  '\t\tframes = frames.slice(count)',
+  '\t\treturn taken',
+  '',
+  '\tfunc clear_buffer() -> void:',
+  '\t\tframes.clear()',
+  '',
+  '',
+  '# TwoVoip\'s WebRTC conditioner, with 40 ms chunks at 48 kHz: it records how far the game\'s sound that comes with each',
+  '# chunk runs ahead of the chunk\'s microphone input, by the times their last frames hold, as TwoVoip lines up a short',
+  '# piece of the game\'s sound with the chunk\'s end.',
+  'class FakeEchoConditioner extends RefCounted:',
+  '\tvar leads: Array = []',
+  '\tvar chunk := 1920',
+  '',
+  '\tfunc get_input_chunk_size() -> int:',
+  '\t\treturn chunk',
+  '',
+  '\tfunc condition(frames: PackedVector2Array, played: PackedVector2Array) -> PackedVector2Array:',
+  '\t\tif not played.is_empty():',
+  '\t\t\tleads.append(played[played.size() - 1].x - frames[frames.size() - 1].x)',
+  '\t\treturn frames',
+  '',
+  '\tfunc get_rms() -> float:',
+  '\t\treturn 0.0',
+  '',
   '',
   '',
   '# The [wasd] settings that name voice, as config.gd gives them.',
@@ -549,7 +604,8 @@ const UNIT_SCRIPT = [
   '\tnative.play(5, 5, 1, forwarded(5, 5), 8)',
   '\tvar second: FakePlayback = player.get_stream_playback()',
   '\tresults["spurts"] = {"playbacks": player.playbacks.size(), "first": first.pushes,',
-  '\t\t\t"second": second.pushes if second != first else [], "setup": second.setup if second != first else []}',
+  '\t\t\t"second": second.pushes if second != first else [], "setup": second.setup if second != first else [],',
+  '\t\t\t"silence": second.silence if second != first else []}',
   '',
   '\t# Desktop playback: a player out of the scene tree, under an emitter that left it, starts no playback and reports',
   '\t# no problem; back in the tree, it plays the next talk spurt.',
@@ -655,6 +711,98 @@ const UNIT_SCRIPT = [
   '\techo._render = null',
   '\tAudioServer.remove_bus_effect(0, AudioServer.get_bus_effect_count(0) - 1)',
   '\tresults["resample"] = resampled',
+  '',
+  '\t# Desktop echo cancellation: the game\'s sound reaches the echo canceller no later than the microphone input it goes',
+  '\t# with, from the microphone\'s first input, 300 ms after the capture started, on, and after frames that stall 50 ms or',
+  '\t# 300 ms, which lose input from Godot\'s input buffer of 2048 frames, or 1 second, which also fills the capture. Sound',
+  '\t# holds the time it was heard or played, in frames; the audio device takes and gives 512 frames at a time.',
+  '\tvar aligning := VoiceNative.new(host)',
+  '\tvar leads := FakeEchoConditioner.new()',
+  '\tvar game_sound_capture := FakeCapture.new()',
+  '\taligning._conditioner = leads',
+  '\taligning._encoder = FakeEncoder.new()',
+  '\taligning._render = game_sound_capture',
+  '\tvar rate := AudioServer.get_mix_rate()',
+  '\taligning._input_rate = rate',
+  '\taligning._input_ring = 2048',
+  '\tvar stalls := {60: 0.05, 120: 0.3, 180: 1.0}',
+  '\tvar heard_from := roundi(rate * 0.3)',
+  '\tvar clock := 0.0',
+  '\tvar mixed := 0',
+  '\tvar heard := 0',
+  '\tvar phases: Array = [[], [], [], []]',
+  '\tfor frame in 240:',
+  '\t\tclock += rate / 60.0 + rate * float(stalls.get(frame, 0.0))',
+  '\t\twhile mixed <= clock:',
+  '\t\t\tvar step := PackedVector2Array()',
+  '\t\t\tstep.resize(512)',
+  '\t\t\tfor i in 512:',
+  '\t\t\t\tstep[i] = Vector2(mixed + i, 0)',
+  '\t\t\tgame_sound_capture.mix(step)',
+  '\t\t\tmixed += 512',
+  '\t\tvar spoken := maxi(floori((clock - heard_from) / 512.0), 0) * 512',
+  '\t\tvar waiting := (spoken - heard) % 2048',
+  '\t\tvar arrived := PackedVector2Array()',
+  '\t\tarrived.resize(waiting)',
+  '\t\tfor i in waiting:',
+  '\t\t\tarrived[i] = Vector2(heard_from + spoken - waiting + i, 0)',
+  '\t\theard = spoken',
+  '\t\tvar before := leads.leads.size()',
+  '\t\taligning._take_input(arrived, roundi(clock / rate * 1000000.0), clock / rate)',
+  '\t\tphases[frame / 60].append_array(leads.leads.slice(before))',
+  '\tvar alignment: Array = []',
+  '\tfor phase: Array in phases:',
+  '\t\tvar least: float = phase.min()',
+  '\t\tvar most: float = phase.max()',
+  '\t\talignment.append([phase.size(), snappedf(least / rate * 1000.0, 0.1), snappedf(most / rate * 1000.0, 0.1)])',
+  '\taligning._render = null',
+  '\taligning._conditioner = null',
+  '\tresults["alignment"] = alignment',
+  '',
+  '\t# A microphone of 16 kHz that gives 512 frames every 32 ms, longer than the game\'s frames of 25 ms, into Godot\'s input',
+  '\t# buffer of 1024 frames loses no input, so once the first alignment window closed, 1.3 s in, the game\'s sound runs the',
+  '\t# same time ahead of each chunk of 640 frames.',
+  '\tvar slow := VoiceNative.new(host)',
+  '\tvar slow_leads := FakeEchoConditioner.new()',
+  '\tslow_leads.chunk = 640',
+  '\tvar slow_capture := FakeCapture.new()',
+  '\tslow._conditioner = slow_leads',
+  '\tslow._encoder = FakeEncoder.new()',
+  '\tslow._render = slow_capture',
+  '\tslow._input_rate = 16000.0',
+  '\tslow._input_ring = 1024',
+  '\tvar slow_clock := 0.0',
+  '\tvar slow_mixed := 0',
+  '\tvar slow_heard := 0',
+  '\tvar slow_phases: Array = [[], [], []]',
+  '\tfor frame in 120:',
+  '\t\tslow_clock += 0.025',
+  '\t\twhile slow_mixed <= slow_clock * rate:',
+  '\t\t\tvar slow_step := PackedVector2Array()',
+  '\t\t\tslow_step.resize(512)',
+  '\t\t\tfor i in 512:',
+  '\t\t\t\tslow_step[i] = Vector2(slow_mixed + i, 0)',
+  '\t\t\tslow_capture.mix(slow_step)',
+  '\t\t\tslow_mixed += 512',
+  '\t\tvar slow_spoken := maxi(floori((slow_clock - 0.3) * 16000.0 / 512.0), 0) * 512',
+  '\t\tvar slow_waiting := (slow_spoken - slow_heard) % 1024',
+  '\t\tvar slow_arrived := PackedVector2Array()',
+  '\t\tslow_arrived.resize(slow_waiting)',
+  '\t\tfor i in slow_waiting:',
+  '\t\t\tslow_arrived[i] = Vector2((4800 + slow_spoken - slow_waiting + i) * rate / 16000.0, 0)',
+  '\t\tslow_heard = slow_spoken',
+  '\t\tvar slow_before := slow_leads.leads.size()',
+  '\t\tslow._take_input(slow_arrived, roundi(slow_clock * 1000000.0), slow_clock)',
+  '\t\tslow_phases[frame / 40].append_array(slow_leads.leads.slice(slow_before))',
+  '\tvar steady: Array = []',
+  '\tfor phase: Array in slow_phases:',
+  '\t\tvar slow_least: float = phase.min()',
+  '\t\tvar slow_most: float = phase.max()',
+  '\t\tsteady.append([phase.size(), snappedf(slow_least / rate * 1000.0, 0.1), snappedf(slow_most / rate * 1000.0, 0.1)])',
+  '\tslow._render = null',
+  '\tslow._conditioner = null',
+  '\tresults["slow_alignment"] = steady',
+  '',
   '',
   '\tprint("VOICE_RESULT " + JSON.stringify(results))',
   '\tget_tree().quit()',
@@ -911,11 +1059,40 @@ describe.skipIf(godot === undefined)('voice chat of the WASD Multiplayer add-on 
     })
   })
 
+  it("gives the echo canceller the game's sound no later than the microphone's input, also after frames that lose input", () => {
+    // By second of 60 frames: [chunks, the least and the most ms that the game's sound ran ahead of each chunk's input].
+    // The microphone starts 300 ms after the capture, and the second, third, and fourth seconds start with frames of
+    // 50 ms, 300 ms, and 1 second.
+    const alignment = results['alignment'] as [number, number, number][]
+    expect(alignment).toHaveLength(4)
+    for (const [chunks, least, most] of alignment) {
+      expect(chunks).toBeGreaterThan(10)
+      expect(least).toBeGreaterThanOrEqual(0)
+      expect(most).toBeLessThanOrEqual(25)
+    }
+  })
+
+  it("keeps the game's sound the same time ahead of a microphone whose audio callbacks last longer than the game's frames", () => {
+    // By second of 40 frames, as above: the microphone gives 512 frames at 16 kHz every 32 ms, from 300 ms after the
+    // capture started, and the first alignment window closes 1.3 s in; a check of lost input by time alone, without
+    // Godot's input buffer, leaves the third second's lead swinging by some 30 ms.
+    const alignment = results['slow_alignment'] as [number, number, number][]
+    expect(alignment).toHaveLength(3)
+    for (const [chunks, least, most] of alignment) {
+      expect(chunks).toBeGreaterThan(10)
+      expect(least).toBeGreaterThanOrEqual(0)
+      expect(most).toBeLessThanOrEqual(45)
+    }
+    const steady = alignment[2] ?? [0, 0, Number.POSITIVE_INFINITY]
+    expect(steady[2] - steady[1]).toBeLessThanOrEqual(0.5)
+  })
+
   it("plays each desktop talk spurt through a new playback of the speaker's player", () => {
     // [sequence byte, FEC] of each push: packet 2 went missing, so packet 3 also rebuilds it; packet 4 came after
     // the first playback ended.
+    // The new playback starts with 0.1 seconds of silence queued, so packets that come up to that much late play on.
     expect(results['spurts']).toEqual({
-      playbacks: 2, first: [[1, 0], [3, 1], [3, 0]], second: [[4, 0], [5, 0]], setup: [48000, 1, 1920, 1, 1],
+      playbacks: 2, first: [[1, 0], [3, 1], [3, 0]], second: [[4, 0], [5, 0]], setup: [48000, 1, 1920, 1, 1], silence: [4800],
     })
     // Out of the scene tree, as under an emitter that left it, the player starts no playback and reports no problem;
     // back in the tree, it starts the next one.

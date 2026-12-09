@@ -225,6 +225,42 @@ describe('a set of sound effects', () => {
     expect((await savedWav(join(current.work, 'audio/sfx/door_close.wav'))).audio.frames).toBe(6816)
   })
 
+  it('asks whether the model sees images before its first request, and keeps the table when the picture cannot be kept', async () => {
+    const current = await composed()
+    let asked = 0
+    current.ctx.provide('llm', {
+      async resolveModelInfo(_provider: string, model: string) {
+        asked += 1
+        if (asked === 1) throw new Error('The model list could not be read.')
+        return { id: model, inputModalities: ['text', 'image'] }
+      },
+    } as never)
+    current.ctx.provide('attachments', {
+      async saveImages(): Promise<never> {
+        throw new Error('The attachment store is full.')
+      },
+    } as never)
+    const failed = await callTool(current, 'elevenlabs_sound_effect', { items: items('a.wav', 'b.wav') })
+    expect(failed.isError).toBe(true)
+    expect(text(failed)).toContain('The model list could not be read.')
+    expect(current.api.requests).toEqual([])
+    // The failed call held its files until it ended.
+    const result = await callTool(current, 'elevenlabs_sound_effect', { items: items('a.wav', 'b.wav') })
+    expect(result.isError).toBe(false)
+    expect(setText(result)).toBe([headline('2', 2, 2), HEADER, burstRow(1, 'a.wav'), burstRow(2, 'b.wav')].join('\n'))
+    expect(result.content.filter(block => block.type === 'image')).toEqual([])
+    expect(valueOf(result).sounds.map(row => row.status)).toEqual(['made', 'made'])
+    expect(prompts(current)).toEqual(['a', 'b'])
+  })
+
+  it('keeps no picture of a set without a saved .wav for an agent whose model sees images', async () => {
+    const current = await composed({}, { images: true })
+    const result = await callTool(current, 'elevenlabs_sound_effect', { items: items('jingle.mp3', 'chime.mp3') })
+    expect(valueOf(result).sounds.map(row => row.status)).toEqual(['made', 'made'])
+    expect(result.content.filter(block => block.type === 'image')).toEqual([])
+    expect(current.saved).toEqual([])
+  })
+
   it('makes at most two sounds at once across two calls at the same time', async () => {
     const current = await composed()
     pairFirstRequests(current)
@@ -357,6 +393,9 @@ describe('a set of sound effects', () => {
   })
 })
 
+/** What a tool result records of a call refused before anything was paid. */
+const REFUSED = { name: 'SoundRefusal', code: 'INVALID_ARGS' }
+
 describe('the checks before a set\'s first request', () => {
   it('refuses a set with every problem it finds, and holds nothing afterwards', async () => {
     const current = await composed()
@@ -373,6 +412,7 @@ describe('the checks before a set\'s first request', () => {
       prompt_influence: 2,
     })
     expect(refused.isError).toBe(true)
+    expect(refused.error?.info).toEqual(REFUSED)
     expect(text(refused)).toContain([
       'prompt_influence must be from 0 to 1.',
       'items[1] has no prompt.',
@@ -402,6 +442,7 @@ describe('the checks before a set\'s first request', () => {
     const current = await composed({ maxItems: 3 })
     const refused = await callTool(current, 'elevenlabs_sound_effect', args)
     expect(refused.isError).toBe(true)
+    expect(refused.error?.info).toEqual(REFUSED)
     expect(text(refused)).toContain(message)
     expect(current.api.requests).toEqual([])
   })
@@ -435,6 +476,7 @@ describe('the checks before a set\'s first request', () => {
     await vi.waitFor(() => { expect(current.api.inFlight).toBe(1) })
     const single = await callTool(current, 'elevenlabs_sound_effect', { prompt: 'c', path: 'C.wav' })
     expect(text(single)).toContain('Another call is making C.wav now; wait for it, or choose another path.')
+    expect(single.error?.info).toEqual(REFUSED)
     const other = await callTool(current, 'elevenlabs_sound_effect', { items: items('d.wav', 'B.wav') })
     expect(text(other)).toContain('Another call is making B.wav now; wait for it, or choose another path.\nNothing was made.')
     release()

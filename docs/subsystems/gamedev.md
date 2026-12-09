@@ -324,7 +324,7 @@ The `game-addons` row mounts [`@deepseek-ai/dsh-game-addons`](../../packages/gam
 | Switches | The Add-ons dialog's switch beside each add-on writes the row's volatile `allowed` through the Settings service, without a restart; every add-on is on until the user turns it off, and one that is off leaves the section, searches, and guides, and neither the Session's agent nor a connected one can install it, read its guide, or enable it in Blender. A game that has it keeps it |
 | Discovery | The `game-addons` section lists every catalog add-on that the user has not turned off under its category, with a cue of a few words; `game_addons` `search` without words returns the same index, and with an id, a category, or words it ranks the catalog for the game's need and shows when each match helps, when to skip it, its size, and its conflicts; `guide` returns a guide before installation; `api` lists what an add-on's GDScript declares, from the project's copy or the catalog's own, and `guide`, `api`, and `install` take up to 12 add-ons with `ids`, the joined guides and lists within the row's `batchChars` (40,000). The Add-ons dialog shows the user the same categories below a search field |
 | Decision | The agent installs or removes an add-on when it decides that the game needs it, without asking the user under any approval policy; the section tells it when an add-on is worth installing, to install every add-on that the work needs in one call, to read their guides and declarations in one message before it writes the code that uses them, and to tell the user what it added, with the license |
-| Godot installation | The archive comes from the Desktop app's `archives/` folder for a bundled entry and otherwise downloads once into `<dataRoot>/archives/<sha256>.zip`, and must match its pin; one folder of it unpacks through `.wasdengine/staging/` into `res://addons/<folder>/`, together with the files of the entry's overlay folders in the catalog, such as the import settings and `retarget.gd` of the Universal Animation Library packs; `project.godot` gets the editor plugin, autoloads, and settings that the plugin's `_enable_plugin()` would add; `THIRD_PARTY_NOTICES.md` gets the license; `.wasdengine/addons.json` records the add-on; and `ctx.godot.importProject` imports the project; a call with several add-ons imports the project once, after the last |
+| Godot installation | The archive comes from the Desktop app's `archives/` folder for a bundled entry and otherwise downloads once into `<dataRoot>/archives/<sha256>.zip`, and must match its pin; one folder of it unpacks through `.wasdengine/staging/` into `res://addons/<folder>/`, together with the files of the entry's overlay folders in the catalog, such as the import settings and `retarget.gd` of the Universal Animation Library packs; `project.godot` gets the editor plugin, autoloads, and settings that the plugin's `_enable_plugin()` would add; `THIRD_PARTY_NOTICES.md` gets the license; `.wasdengine/addons.json` records the add-on; and `ctx.godot.importProject` imports the project; a call with several add-ons imports the project once, after the last; an import that fails or is stopped leaves the add-ons installed, and the result says that `godot_run` imports the project; an installation that cannot be undone completely ends the call, so the add-ons after it do not start and the project is not imported |
 | Blender installation | The extension unpacks once into `<blenderStore>/<module>/` and its asset pack, if any, into `<dataRoot>/blender-assets/<id>/`, the store's `catalog.json` lists every catalog Blender add-on with the store copy of its setup script (`<blenderStore>/.wasd-setup/<id>/`, written at every start) and its asset folder, and the project's record lists it; a worker's `wasd_addons.enable("<id>")` enables it and runs its setup script, and does both again after factory settings load |
 | Guides | The skill provider `game-addons` lists, for a Session's working directory, the guide of each catalog add-on that its Godot project has installed or holds in `addons/` and that the user has not turned off, at rank 550, and a watcher on `addons/` and `.wasdengine/` and each change of `allowed` refresh the list |
 | Removal | The recorded paths, the add-on's `project.godot` entries, and its notice go; settings that another installed add-on also sets stay; the result names the files that still use the add-on |
@@ -771,7 +771,7 @@ Host owner of Godot runs: tools for the agent, a Remote for the Game tab, and th
  * @returns the exported files.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the Web template cannot be downloaded.
- * @throws {GodotExportError} when the export writes no playable build.
+ * @throws {GodotExportError} when the export writes no playable build or does not finish within `exportTimeoutMs`.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
  */
 async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<GodotWebExport>
@@ -795,17 +795,18 @@ async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<Godo
 /**
  * Export a project for one desktop platform with the built-in runtime: one ZIP file named after the game, holding the
  * 64-bit x86 Windows executable with the game's pack embedded, or the universal macOS application bundle signed ad
- * hoc. The build opens full screen unless the project sets `display/window/size/mode` or makes the window borderless,
- * transparent, or always on top. The first export for a platform downloads its template, about 38 MB for Windows and
- * 123 MB for macOS. While the export runs, the project imports the VRAM compression formats the platform needs. The
- * export, which imports the project, waits until the project's import steps and checks in this Host have ended. For
- * other plugins on the Host; the Game tab does not call it.
+ * hoc. The build opens full screen when the project's stretch mode, `display/window/stretch/mode`, is `canvas_items` or
+ * `viewport`, unless the project sets `display/window/size/mode` or makes the window borderless, transparent, or always
+ * on top; otherwise it opens the project's window. The first export for a platform downloads its template, about 38 MB
+ * for Windows and 123 MB for macOS. While the export runs, the project imports the VRAM compression formats the
+ * platform needs. The export, which imports the project, waits until the project's import steps and checks in this
+ * Host have ended. For other plugins on the Host; the Game tab does not call it.
  * @param request - absolute project folder, platform, and output folder.
  * @param signal - cancellation; it stops the export process.
  * @returns the exported ZIP file.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
- * @throws {GodotExportError} when the export writes no ZIP file.
+ * @throws {GodotExportError} when the export writes no ZIP file or does not finish within `exportTimeoutMs`.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
  */
 async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport>
@@ -826,7 +827,7 @@ async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Pr
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotAndroidToolchainError} when an Android export finds no JDK or Android SDK, or cannot make or read its key.
  * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
- * @throws {GodotExportError} when the export writes no build.
+ * @throws {GodotExportError} when the export writes no build or does not finish within `exportTimeoutMs`.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
  */
 async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Promise<GodotMobileExport>
@@ -842,7 +843,7 @@ async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Prom
  * @returns the executable.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the Linux template cannot be downloaded.
- * @throws {GodotExportError} when the export writes no executable.
+ * @throws {GodotExportError} when the export writes no executable or does not finish within `exportTimeoutMs`.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
  */
 async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Promise<GodotServerExport>

@@ -1,6 +1,6 @@
 /** The multiplayer tools, as the Session's agent and connected agents call them, against an in-memory WASD Engine site. */
 import { createHmac } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,6 +17,7 @@ import {
 import type { SiteAccess } from '../src/site-client.ts'
 import { wasdMcpProvider } from '../src/tools.ts'
 import { GAME, multiplayerProject, multiplayerSite, olderAddon, ORIGIN, PLANS, removeProjects, TOKEN } from './multiplayer-site.ts'
+import { writeNativeExtensions } from './native-extensions-fixture.ts'
 
 const ADDON = fileURLToPath(new URL('../addon/wasd_multiplayer', import.meta.url))
 const exec = { signal: new AbortController().signal } as ToolRunContext
@@ -188,20 +189,31 @@ describe('wasd_multiplayer_setup', () => {
     expect(await readFile(join(dir, 'project.godot'), 'utf8')).toBe(project)
   })
 
+  it('keeps the voice chat that Project Settings set, and names it, without writing voice keys into the file', async () => {
+    const site = multiplayerSite()
+    const dir = await multiplayerProject()
+    await appendFile(join(dir, 'project.godot'), '\n[wasd_multiplayer]\n\nconfig/voice="proximity"\n')
+    const definitions = multiplayerToolDefinitions(toolHost(site, dir).host, appSurface().surface)
+    const { value, text } = await call(definitions, 'wasd_multiplayer_setup', { mode: 'dedicated' })
+    expect(value).toMatchObject({ mode: 'dedicated', voice: 'proximity', project_changed: true })
+    expect(text).toContain('It has proximity voice chat')
+    expect(await readFile(join(dir, 'project.godot'), 'utf8')).toContain('[audio]\n\ndriver/enable_input=true\n')
+    expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).not.toContain('voice')
+    const guide = await call(definitions, 'wasd_multiplayer_guide', {})
+    expect(guide.value).toMatchObject({ current_mode: 'dedicated', current_voice: 'proximity' })
+  })
+
   it('puts the native extensions into a player-hosted game and a game with voice chat, and says why when it cannot', async () => {
     const site = multiplayerSite()
     const dir = await multiplayerProject()
     await mkdir(join(dir, '.godot'))
     const extensions = await mkdtemp(join(tmpdir(), 'dsh-wasd-native-'))
-    await mkdir(join(extensions, 'addons', 'wasd_native', 'twovoip', 'lib'), { recursive: true })
-    for (const file of ['twovoip.gdextension', 'webrtc.gdextension', 'twovoip/lib/libtwovoip.macos.template_release.universal.framework']) {
-      await writeFile(join(extensions, 'addons', 'wasd_native', file), file)
-    }
+    await writeNativeExtensions(extensions, 'installed')
     const installing = toolHost(site, dir, { nativeExtensions: () => Promise.resolve(extensions) })
     const definitions = multiplayerToolDefinitions(installing.host, appSurface().surface)
     const { value } = await call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted', voice: 'lobby' })
     expect(value).toMatchObject({ voice: 'lobby', desktop_extensions: 'installed' })
-    expect(await readFile(join(dir, 'addons', 'wasd_native', 'twovoip.gdextension'), 'utf8')).toBe('twovoip.gdextension')
+    expect(await readFile(join(dir, 'addons', 'wasd_native', 'README.md'), 'utf8')).toBe('installed')
     expect(await readFile(join(dir, '.godot', 'extension_list.cfg'), 'utf8'))
       .toBe('res://addons/wasd_native/twovoip.gdextension\nres://addons/wasd_native/webrtc.gdextension\n')
     // A later setup replaces the copy and lists each extension once.
@@ -220,7 +232,7 @@ describe('wasd_multiplayer_setup', () => {
     await rm(join(dir, 'addons', 'wasd_native'), { recursive: true })
     const lobbies = await call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted', voice: 'none' })
     expect(lobbies.value).toMatchObject({ voice: 'none', desktop_extensions: 'installed' })
-    expect(await readFile(join(dir, 'addons', 'wasd_native', 'webrtc.gdextension'), 'utf8')).toBe('webrtc.gdextension')
+    expect(await readFile(join(dir, 'addons', 'wasd_native', 'README.md'), 'utf8')).toBe('installed')
     const offline = await call(failing, 'wasd_multiplayer_setup', { mode: 'player_hosted' })
     expect(offline.value).toMatchObject({ desktop_extensions: 'unavailable' })
     expect(offline.text).toContain('Desktop builds of this game get no online play for now, since the native extensions archive did not download (HTTP 404); Web builds have it. Call wasd_multiplayer_setup again later to add it.')

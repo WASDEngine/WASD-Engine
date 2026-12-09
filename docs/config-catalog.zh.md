@@ -3400,11 +3400,17 @@ export type SessionCommandsLocale = 'zh' | 'en'
 export interface Config {
   /** Origin of the WASD Engine API, the inference origin that the account sign-in releases its token to. */
   apiOrigin: string
-  /** The plugin's data folder: the images as generated of the images the tool changed, and pictures of sets outside game projects. */
+  /**
+   * The plugin's data folder: the images as generated of the images the tool changed, images made but not saved, and
+   * pictures of sets outside game projects.
+   */
   dataRoot: string
-  /** Time limit of one generation; the API waits up to 300 s for Google. */
+  /** How long one request waits for the API's answer; the API waits up to 300 s for Google. */
   generationTimeoutMs: number
-  /** Time limit of one `image_generate` call; no image starts later than this less one generation's limit and 30 s. */
+  /**
+   * Time limit of one `image_generate` call; no image starts later than this less one generation's limit and 30 s, and
+   * no download runs past this less 30 s.
+   */
   batchTimeoutMs: number
   /** Most images of one set. */
   maxItems: number

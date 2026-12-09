@@ -474,7 +474,7 @@ def blocks(name, size, at=(0, 0, 0), rot=(0, 0, 0), rows=4, cols=3, gap=0.012, b
                          'several blocks(), since cut() takes away the mortar')
     rows = _count(rows, 1, 'blocks: rows')
     cols = _count(cols, 1, 'blocks: cols')
-    seed_number(seed, 'blocks: seed')
+    seed = seed_number(seed, 'blocks: seed')
     gap = number(gap, 'blocks: gap', 0.0)
     bevel = number(bevel, 'blocks: bevel', 0.0)
     jitter = number(jitter, 'blocks: jitter', 0.0, 0.99)
@@ -637,7 +637,7 @@ def planks(name, size, n=4, at=(0, 0, 0), rot=(0, 0, 0), along='x', gap=0.006, b
     n = _count(n, 1, 'planks: n')
     gap = number(gap, 'planks: gap')
     bevel = number(bevel, 'planks: bevel')
-    seed_number(seed, 'planks: seed')
+    seed = seed_number(seed, 'planks: seed')
     length_axis = AXES[along]
     others = [i for i in range(3) if i != length_axis]
     thick_axis = min(others, key=lambda i: size[i])

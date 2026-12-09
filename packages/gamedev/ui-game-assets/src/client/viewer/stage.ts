@@ -218,6 +218,8 @@ export class ModelStage {
   private shading: AssetShading = 'material'
   private showSkeleton = false
   private selectedBone: number | undefined
+  /** The size the next frame gives the drawing buffer and the camera, in CSS pixels, with the device pixels per CSS pixel. */
+  private size: { readonly width: number; readonly height: number; readonly pixelRatio: number } | undefined
   private pending = 0
   private home: View | undefined
   /** Whether the reader moved the camera since the model was framed; until then a resize frames it again. */
@@ -398,21 +400,16 @@ export class ModelStage {
   }
 
   /**
-   * Match the drawing buffer to the canvas's size; a model the reader has not moved is framed again.
+   * Match the drawing buffer to the canvas's size; a model the reader has not moved is framed again. The next frame
+   * resizes the buffer right before it draws, since a resized buffer is blank until something draws into it; until then
+   * the canvas shows the last picture.
    * @param width - CSS pixels.
    * @param height - CSS pixels.
    * @param pixelRatio - device pixels per CSS pixel.
    */
   resize(width: number, height: number, pixelRatio: number): void {
     if (width <= 0 || height <= 0) return
-    this.renderer.setPixelRatio(pixelRatio)
-    this.renderer.setSize(width, height, false)
-    this.camera.aspect = width / height
-    this.camera.updateProjectionMatrix()
-    if (!this.moved && this.model !== undefined) {
-      const bounds = finiteBounds(this.model.root)
-      if (!bounds.isEmpty()) this.fit(bounds)
-    }
+    this.size = { width, height, pixelRatio }
     this.requestRender()
   }
 
@@ -455,6 +452,18 @@ export class ModelStage {
   private readonly tick = (): void => {
     this.pending = 0
     if (this.disposed) return
+    const size = this.size
+    if (size !== undefined) {
+      this.size = undefined
+      this.renderer.setPixelRatio(size.pixelRatio)
+      this.renderer.setSize(size.width, size.height, false)
+      this.camera.aspect = size.width / size.height
+      this.camera.updateProjectionMatrix()
+      if (!this.moved && this.model !== undefined) {
+        const bounds = finiteBounds(this.model.root)
+        if (!bounds.isEmpty()) this.fit(bounds)
+      }
+    }
     // A long pause between frames would jump the animation; it resumes where it stopped.
     this.timer.update()
     const delta = Math.min(this.timer.getDelta(), 0.1)

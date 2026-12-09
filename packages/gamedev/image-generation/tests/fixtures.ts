@@ -1,9 +1,9 @@
 /**
  * A fake WASD Engine API on loopback HTTP for the image specs: the image route, answering with an image a spec sets,
  * with an error status a spec sets, or as a spec's function of each request decides, which may also break off an
- * image halfway, after a delay a spec sets or once a spec stops holding the answers. It records each request with its
- * method, token, and JSON body, and how many generations ran at once; and images for the specs: one color, a flat key
- * color with art on it, noise that compresses badly, and a PNG file of an exact size.
+ * image halfway or send its second half late, after a delay a spec sets or once a spec stops holding the answers. It
+ * records each request with its method, token, and JSON body, and how many generations ran at once; and images for the
+ * specs: one color, a flat key color with art on it, noise that compresses badly, and a PNG file of an exact size.
  */
 import { randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -40,14 +40,15 @@ export interface FakeImage {
 
 /**
  * What the fake answers one request with: an error, an image, an image whose body breaks off halfway, no answer or half
- * of its image until the client stops waiting, a connection closed without an answer, a 200 without an image file, or,
- * undefined, its image.
+ * of its image until the client stops waiting, its image with the second half this many milliseconds after the first,
+ * a connection closed without an answer, a 200 without an image file, or, undefined, its image.
  */
 export type FakeAnswer =
   | { readonly failure: FakeFailure }
   | { readonly image: FakeImage }
   | { readonly broken: FakeImage }
   | { readonly stalled: 'headers' | 'body' }
+  | { readonly slow: number }
   | { readonly dropped: true }
   | { readonly empty: true }
   | undefined
@@ -199,6 +200,14 @@ async function answer(fake: FakeImageApi, request: FakeRequest, response: Server
         response.write(fake.image.data.subarray(0, fake.image.data.byteLength >> 1))
       }
       await closed
+      return
+    }
+    if (chosen !== undefined && 'slow' in chosen) {
+      const half = fake.image.data.byteLength >> 1
+      response.writeHead(200, imageHeaders(fake.image))
+      response.write(fake.image.data.subarray(0, half))
+      await delay(chosen.slow)
+      response.end(fake.image.data.subarray(half))
       return
     }
     if (chosen !== undefined && 'dropped' in chosen) {

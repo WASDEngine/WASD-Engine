@@ -102,6 +102,10 @@ var _made_buttons: Array[int] = []
 var _follows: Array[Array] = []
 ## The parts of the HUD, by instance id, that were placed and are not yet tied to the scene they go with.
 var _placed: Array[int] = []
+## The parts of the HUD that wait out of the tree for the scene they are tied to, which the game took out of the tree,
+## by the scene's instance id, in the order they were taken out: each the instance ids of the part and of the node it
+## stood in, its place among that node's children, "hints" or "feed" for those, and the pairs that the hints show.
+var _away: Dictionary[int, Array] = {}
 ## Whether a call that ties them waits for the end of the frame.
 var _tie_queued := false
 var _hints: HFlowContainer
@@ -357,8 +361,10 @@ func button(text: String, icon_name := "", kind := "") -> Button:
 ## game is paused, as the game does.
 ## What is placed goes with the scene that is current then, or with the next one when the game changes its scene in
 ## that frame: it is freed when the game changes to another scene or loads that one again, so a scene builds its HUD in
-## `_ready()` and never has two. What a game's autoload places as the game starts, before a node of the first scene is
-## ready, stays for the whole game, and so does a control with the meta "wasd_kept".
+## `_ready()` and never has two. A scene that the game takes out of the tree and adds again, as a level kept in memory,
+## takes its parts out of their places and back with it, and they are freed once it is. What a game's autoload places
+## as the game starts, before a node of the first scene is ready, stays for the whole game, and so does a control with
+## the meta "wasd_kept".
 func place(control: Control, where: Variant = CORNER_TOP_LEFT) -> void:
 	if control.get_parent() != null:
 		control.get_parent().remove_child(control)
@@ -733,7 +739,8 @@ func follow(control: Control, target: Node, offset: Variant = null) -> void:
 ## Shows what a key does at the bottom of the screen, as a key cap and a word: `WasdUi.prompt("E", "Open")`. `key` is
 ## the cap's letter, or a picture of the key or button, such as a ControllerIconTexture of the controller-icons
 ## add-on, which changes with the device the player uses. Without arguments it takes the prompt away, and it goes
-## with the scene, as what `place()` puts into the HUD does.
+## with the scene, as what `place()` puts into the HUD does, but a scene that comes back into the tree gets it back only
+## once the game shows it again.
 func prompt(key: Variant = "", text := "") -> void:
 	if _prompt_fade != null:
 		_prompt_fade.kill()
@@ -840,9 +847,10 @@ func _wrap_hints() -> void:
 
 ## Takes away the HUD that the game built: every part that stands in a place, the crosshair, the hints, the feed,
 ## and the prompt. A change of scene does this by itself; call it where a game starts over without loading its scene
-## again. What a game's autoload placed as the game started stays, and so does a part with the meta "wasd_kept".
+## again. What a game's autoload placed as the game started stays, and so do a part with the meta "wasd_kept" and the
+## parts of a scene that the game took out of the tree, which wait for it.
 func clear_hud() -> void:
-	_free_parts(true)
+	_take_parts(true)
 
 
 ## A flash at the screen's edges, as when the player is hurt: `strength` from 0 to 1, in red or another color
@@ -872,8 +880,8 @@ func hurt(strength := 0.6, color := Color(0.8, 0.05, 0.05)) -> void:
 ## stands under WasdUi, so a path from its scene, such as `$PauseMenu`, does not reach it. A mouse pointer that the
 ## game hid or captured shows while menus are open. `close()` takes the menu away again, and the menu closes by itself
 ## when the scene that was current as it opened, or the parent it had, leaves the tree: one that had a parent goes back
-## to it, and one made in code is freed. A menu that the game frees or moves elsewhere is closed with it. The game
-## goes on behind it unless the game pauses itself.
+## to it, and one made in code is freed. A menu that the game frees or moves elsewhere closes as well, and the focus and
+## the pointer go back as `close()` gives them back. The game goes on behind it unless the game pauses itself.
 func open(menu: Control, dim := 0.55, where := "center") -> void:
 	var id := menu.get_instance_id()
 	if not _focus_before.has(id):
@@ -1221,6 +1229,19 @@ func _process(delta: float) -> void:
 			var point: Vector2 = found
 			control.reset_size()
 			control.position = (point - Vector2(control.size.x * 0.5, control.size.y)).round()
+	# A scene that the game took out of the tree may be freed by now, and its parts with it.
+	if not _away.is_empty():
+		_end_waits()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		# The parts that still wait for their scene as the game quits go with WasdUi.
+		for waiting: Array in _away.values():
+			for waits: Array in waiting:
+				var part := instance_from_id(int(waits[0])) as Node
+				if part != null and part.get_parent() == null:
+					part.free()
 
 
 func _input(event: InputEvent) -> void:
@@ -1803,9 +1824,10 @@ func _note_placed(part: Control) -> void:
 	_placed.append(part.get_instance_id())
 
 
-## Ties the parts noted since the last time to the scene that is current now: they go when it leaves the tree. While
-## the game changes its scene there is none, from the moment the old one leaves until the new one is in: the parts
-## wait for the new one, or for a part placed later, which ties them all to the scene that is current then.
+## Ties the parts noted since the last time to the scene that is current now: they leave when it leaves the tree, and
+## come back if it does. While the game changes its scene there is none, from the moment the old one leaves until the
+## new one is in: the parts wait for the new one, or for a part placed later, which ties them all to the scene that is
+## current then.
 func _tie_placed() -> void:
 	_tie_queued = false
 	if not is_inside_tree() or _placed.is_empty():
@@ -1822,44 +1844,91 @@ func _tie_placed() -> void:
 	_placed = []
 	if not scene.tree_exited.is_connected(_scene_left):
 		scene.tree_exited.connect(_scene_left)
+	if not scene.tree_entered.is_connected(_end_waits):
+		scene.tree_entered.connect(_end_waits)
 
 
-## A scene that parts of the HUD are tied to has left the tree, as it does when the game changes to another or loads
-## it again: its parts go with it. Not while the game quits.
+## A scene that parts of the HUD are tied to has left the tree: as it does when the game changes to another or loads it
+## again, which frees it, or when the game takes it out to add it again later. Its parts leave their places at once
+## and wait out of the tree until it is back or freed. Not while the game quits.
 func _scene_left() -> void:
 	if is_inside_tree():
-		_free_parts(false)
+		_take_parts(false)
 
 
-## Frees the parts of the HUD whose scene has left the tree, or with `all` those of every scene and those not yet
-## tied to one: they are out of their places at once, so that what is placed next stands there alone, and the prompt
-## hides. A part with the meta "wasd_kept" stays, and so does what was never tied to a scene.
-func _free_parts(all: bool) -> void:
+## Takes parts of the HUD out of their places at once, so that what is placed next stands there alone, and hides the
+## prompt: with `all`, those of every scene and those not yet tied to one, which are freed, and otherwise those whose
+## scene has left the tree, which wait out of the tree for it. A part with the meta "wasd_kept" stays, and so does what
+## was never tied to a scene.
+func _take_parts(all: bool) -> void:
 	for part: Node in _root.find_children("*", "Control", true, false):
 		var tied := part.has_meta(&"wasd_scene")
 		var noted := _placed.has(part.get_instance_id())
 		if part.has_meta(&"wasd_kept") or not (tied or (all and noted)):
 			continue
+		var scene := int(part.get_meta(&"wasd_scene", 0))
 		if not all:
-			var scene := instance_from_id(int(part.get_meta(&"wasd_scene"))) as Node
-			if scene != null and scene.is_inside_tree():
+			var left := instance_from_id(scene) as Node
+			if left != null and left.is_inside_tree():
 				continue
-		if tied:
-			part.remove_meta(&"wasd_scene")
 		if all and noted:
 			_placed.erase(part.get_instance_id())
 		if part == _prompt:
+			# It shows again when the game shows it.
+			_prompt.remove_meta(&"wasd_scene")
 			if _prompt_fade != null:
 				_prompt_fade.kill()
 			_prompt.hide()
 			continue
+		var holder := part.get_parent()
+		var waits := [part.get_instance_id(), holder.get_instance_id(), part.get_index(), "", []]
 		if part == _hints:
+			waits[3] = "hints"
+			waits[4] = _hint_pairs
 			_hints = null
 			_hint_pairs = []
 		elif part == _feed:
+			waits[3] = "feed"
 			_feed = null
-		part.get_parent().remove_child(part)
-		part.queue_free()
+		holder.remove_child(part)
+		if all:
+			part.queue_free()
+		elif _away.has(scene):
+			_away[scene].append(waits)
+		else:
+			_away[scene] = [waits]
+
+
+## Ends the wait of the parts of the HUD whose scene left the tree, where the scene is back or freed: they go back where
+## they stood, in their order, or are freed with it. The hints and the feed come back unless the game has set others
+## since that still show. A part that the game freed or placed elsewhere meanwhile stays as it is.
+func _end_waits() -> void:
+	for scene: int in _away.keys():
+		var waited := instance_from_id(scene) as Node
+		if waited != null and not waited.is_inside_tree():
+			continue
+		var waiting: Array = _away[scene]
+		_away.erase(scene)
+		# The last one taken out goes back first, so that each finds its place among those that stood before it.
+		for index: int in range(waiting.size() - 1, -1, -1):
+			var waits: Array = waiting[index]
+			var part := instance_from_id(int(waits[0])) as Control
+			if part == null or part.get_parent() != null:
+				continue
+			var holder := instance_from_id(int(waits[1])) as Node
+			var replaced: bool = (waits[3] == "hints" and is_instance_valid(_hints)) or (waits[3] == "feed" and is_instance_valid(_feed))
+			if waited == null or holder == null or replaced:
+				part.queue_free()
+				continue
+			holder.add_child(part)
+			holder.move_child(part, mini(int(waits[2]), holder.get_child_count() - 1))
+			if waits[3] == "hints":
+				_hints = part as HFlowContainer
+				_hint_pairs = waits[4]
+				# In the look that is on now.
+				_fill_hints()
+			elif waits[3] == "feed":
+				_feed = part as VBoxContainer
 
 
 ## Moves a menu under WasdUi, and remembers where it came from and what closes it: the scene that is current now, and
@@ -1908,8 +1977,6 @@ func _close(menu: Control, keep: bool, scene: int) -> void:
 	var id := menu.get_instance_id()
 	var held := get_viewport().gui_get_focus_owner()
 	var was_in_menu := held == null or held == menu or menu.is_ancestor_of(held)
-	var back := instance_from_id(_focus_before.get(id, 0)) as Control
-	_focus_before.erase(id)
 	var record := _untie(id)
 	_stop_arriving(id)
 	if _stage.holds(menu):
@@ -1919,8 +1986,19 @@ func _close(menu: Control, keep: bool, scene: int) -> void:
 			menu.queue_free()
 		elif int(record.get("home", 0)) != 0:
 			_put_back(menu, record)
-	_dims.erase(id)
 	_free_focus(menu)
+	_closed(id, was_in_menu, scene)
+
+
+## Ends the closing of a menu, by its instance id, once it is out of its frame: the menus left take their order; once
+## none is left, the mouse pointer goes back for the scene whose instance id is `scene`; and if the focus was in the
+## menu or nowhere (`refocus`), it goes to the control that had it before the menu opened, or else to the first
+## control of the menu still open beneath.
+func _closed(id: int, refocus: bool, scene: int) -> void:
+	var back := instance_from_id(_focus_before.get(id, 0)) as Control
+	_focus_before.erase(id)
+	_dims.erase(id)
+	_focus_rules.erase(id)
 	_rank()
 	var left := _stage.menus()
 	if left.is_empty():
@@ -1928,7 +2006,7 @@ func _close(menu: Control, keep: bool, scene: int) -> void:
 			_give_pointer_back.call_deferred(scene)
 	elif not _focusable(back) or not _stage.is_ancestor_of(back):
 		back = _first_focus(left[-1])
-	if was_in_menu and back != null:
+	if refocus and back != null:
 		_give_focus.call_deferred(back.get_instance_id(), 0)
 
 
@@ -2057,27 +2135,27 @@ func _menu_left(id: int) -> void:
 
 
 ## A node that an open menu is tied to, by instance id, has left the tree, as a scene does when the game changes to
-## another: the menu closes. One that had a parent goes back there, as `close(menu, true)` puts it, and is freed with
-## that scene if it was in it; one made in code is freed, as `close(menu)` frees it, and a dialog of WasdUi's that is
-## still awaited first answers as `_answer_later()` tells. The pointer stays as it is when the scene went: the scene
-## the game changes to sets its own.
+## another, or the menu left its frame without `close()` (`tie` 0): the menu closes. One that had a parent goes back
+## there, as `close(menu, true)` puts it, and is freed with that scene if it was in it; one made in code is freed, as
+## `close(menu)` frees it, and a dialog of WasdUi's that is still awaited first answers as `_answer_later()` tells. One
+## that the game freed gives back the focus that was in it and the pointer, as `close()` does. The pointer stays as it
+## is when the scene went: the scene the game changes to sets its own.
 func _left(id: int, tie: int) -> void:
 	if not is_inside_tree():
 		# The game is quitting.
 		return
+	var scene := get_tree().current_scene
+	var scene_id := scene.get_instance_id() if scene != null else tie
 	var menu := instance_from_id(id) as Control
 	if menu == null:
-		# The game freed the menu while it was open.
+		# The game freed the menu while it was open, and with it the focus if that was in the menu.
 		_untie(id)
-		_focus_before.erase(id)
-		_dims.erase(id)
-		_focus_rules.erase(id)
-		_rank()
+		_stop_arriving(id)
+		_closed(id, get_viewport().gui_get_focus_owner() == null, scene_id)
 		return
 	var record: Dictionary = _homes.get(id, {})
-	var scene := get_tree().current_scene
 	var unanswered := menu.has_meta(&"wasd_unanswered")
-	_close(menu, int(record.get("home", 0)) != 0 or unanswered, scene.get_instance_id() if scene != null else tie)
+	_close(menu, int(record.get("home", 0)) != 0 or unanswered, scene_id)
 	if unanswered:
 		if menu == _say_box:
 			# The next line builds a box of its own.
@@ -2117,38 +2195,47 @@ func _focus_first(id: int) -> void:
 
 ## The control of a menu that takes the focus first: the next in focus order if the menu itself takes the focus, and
 ## otherwise the first of its controls that shows and takes the focus, a button, a slider, or a field, but no button
-## that is disabled.
-func _first_focus(menu: Control) -> Control:
-	var first := menu.find_next_valid_focus() if menu.focus_mode != Control.FOCUS_NONE else null
-	if first != null:
+## that is disabled; none of `refused`.
+func _first_focus(menu: Control, refused: Array[Control] = []) -> Control:
+	var first := menu.find_next_valid_focus() if _focusable(menu) else null
+	if first != null and not refused.has(first):
 		return first
 	for part: Node in menu.find_children("*", "Control", true, false):
 		var control := part as Control
-		if _focusable(control) and not (control is BaseButton and (control as BaseButton).disabled):
+		if _focusable(control) and not refused.has(control) and not (control is BaseButton and (control as BaseButton).disabled):
 			return control
 	return null
 
 
-## Whether a control can take the focus: it is there, in the tree, shown, and focusable, and in no menu that
-## another stands over.
+## Whether a control can take the focus: it is there, in the tree, shown, and takes the focus, and in no menu that
+## another stands over. A control that takes it only for a screen reader, as a RichTextLabel, a LinkButton, a
+## MenuButton, and a scroll bar do unless the game sets them otherwise, takes it only while a screen reader runs.
 func _focusable(control: Control) -> bool:
-	return control != null and control.is_inside_tree() and control.is_visible_in_tree() and control.get_focus_mode_with_override() != Control.FOCUS_NONE
+	if control == null or not control.is_inside_tree() or not control.is_visible_in_tree():
+		return false
+	var mode := control.get_focus_mode_with_override()
+	return mode == Control.FOCUS_ALL or mode == Control.FOCUS_CLICK or (mode == Control.FOCUS_ACCESSIBILITY and control.get_tree().is_accessibility_enabled())
 
 
 ## Gives the focus to a control, by its instance id, if it can still take it, if the game has not given the focus
 ## meanwhile (to a control of the menu whose instance id is `menu`, or, for 0, to any control), and if, while menus
-## are open, the control is in one of them.
+## are open, the control is in one of them. A control that does not keep the focus, as one that lets it go as it gets
+## it, passes it on to the next control of the uppermost menu that takes it, unless the focus went to another control.
 func _give_focus(id: int, menu: int) -> void:
 	var held := get_viewport().gui_get_focus_owner()
 	var opened := instance_from_id(menu) as Node
 	if held != null and (opened == null or opened == held or opened.is_ancestor_of(held)):
 		return
 	var control := instance_from_id(id) as Control
-	if not _focusable(control):
-		return
-	if _stage.visible and not _stage.is_ancestor_of(control):
-		return
-	control.grab_focus()
+	var refused: Array[Control] = []
+	while _focusable(control) and (not _stage.visible or _stage.is_ancestor_of(control)):
+		control.grab_focus()
+		var now := get_viewport().gui_get_focus_owner()
+		if control.has_focus() or (now != null and now != held):
+			return
+		refused.append(control)
+		var open_now := _stage.menus()
+		control = _first_focus(open_now[-1], refused) if not open_now.is_empty() else null
 
 
 ## Gives the mouse pointer back as the game had it before the first menu showed it, as `close()` describes; `scene` is

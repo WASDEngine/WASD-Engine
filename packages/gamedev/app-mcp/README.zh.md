@@ -37,7 +37,7 @@ Blender、GIMP 与 SuperCollider 包依赖本库构建各自的 MCP 服务器；
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `toolCallTimeoutMs` | `900,000` | 一次工具调用的预算，包括工作进程启动及其首次使用时的安装；一次工作进程请求（包括 `execute_python` 的超时）最多可用到其中除最后 30 s 以外的全部时间 |
+| `toolCallTimeoutMs` | `900,000` | 一次工具调用的预算，包括工作进程启动及其首次使用时的安装；一次工作进程请求（包括 `execute_python` 的超时）最多可用到其中除最后 30 s 以外的全部时间，并且无论等待工作进程及其启动用了多久，都最晚在调用到达[工作进程池](#one-worker-per-session)后此预算到期前 5 s 结束 |
 | `requestTimeoutMs` | `600,000` | 一次工作进程请求的默认预算，至少比 `toolCallTimeoutMs` 少 30 s；到期时工作进程停止，其状态丢失 |
 | `graceMs` | `3,000` | 工作进程在收到 `shutdown` 请求后、以及收到 SIGTERM 后各有的退出时间，之后发送 SIGKILL |
 | `maxLogBytes` | `65,536` | 为错误消息保留的最近工作进程输出及安装命令输出的字节数；取正整数 |
@@ -173,7 +173,7 @@ fd 3   failure   {"id": 1, "ok": false, "error": {"type": "<exception class>", "
 | `code` | 原因 | 之后的工作进程 |
 |---|---|---|
 | `WORKER_REMOTE` | 工作进程回复 `ok: false`；错误携带 `remoteType` 与 `traceback` | 继续运行并保留状态 |
-| `WORKER_TIMEOUT` | 在请求的 `timeoutMs` 内没有回复，调用在等待之前的调用时用完了它，或调用等待空闲工作进程（[每个 Session 一个工作进程](#one-worker-per-session)）的时间耗尽；这样的调用没有执行 | 被终止且状态丢失，调用没有执行时除外 |
+| `WORKER_TIMEOUT` | 在请求的 `timeoutMs` 内没有回复，调用在等待之前的调用时用完了它，调用等待空闲工作进程（[每个 Session 一个工作进程](#one-worker-per-session)）的时间耗尽，或调用的等待与工作进程启动在其 `deadline` 之前没有留下时间；这样的调用没有执行 | 被终止且状态丢失，调用没有执行时除外 |
 | `WORKER_PROTOCOL` | 某行不是有效回复、回复了不在等待中的 id，或某行超过 32 MiB | 被终止；状态丢失 |
 | `WORKER_EXITED` | 工作进程已退出、已关闭，或在已派发的请求被取消后被停止 | 已不存在；状态丢失 |
 | `WORKER_START_FAILED` | 工作进程无法 spawn，或其在 fd 3 上的第一行不是按时写出的有效就绪行 | 被终止 |
@@ -182,12 +182,12 @@ fd 3   failure   {"id": 1, "ok": false, "error": {"type": "<exception class>", "
 <a id="one-worker-per-session"></a>
 ### 每个 Session 一个工作进程
 
-`WorkerPool({ app, root, start, takeNotes, maxWorkers, minAvailableMemoryBytes, idleTimeoutMs, reclaimIdleMs, requestTimeoutMs, maxTimeoutMs, closeGraceMs })` 为每个作用域保留一个 `WorkerSupervisor`，`call(scope, method, params, options)` 在该作用域的工作进程上执行一个工作进程方法。对于指明其 Session 的调用（[提供工具](#serve-the-tools)），`runAppMcpServer` 把作用域命名为 `session:<id>`，对于未指明的调用命名为 `shared`，把 `<dataRoot>/workers/` 作为池的 `root`，把 `toolCallTimeoutMs` 减去 30 s 作为池的 `maxTimeoutMs`，即调用可指定的最长预算，并把按电脑内存与处理器确定的工作进程上限作为 `maxWorkers`（[运行服务器进程](#run-the-server-process)）。按默认设置，8 GiB 内存的电脑每个应用程序运行一个工作进程，16 GiB 内存、8 个逻辑处理器的电脑运行两个，32 GiB 内存、16 个逻辑处理器的电脑运行四个。可选的 `availableMemory()` 读取当前可用内存，默认为 `process.availableMemory()`。
+`WorkerPool({ app, root, start, takeNotes, maxWorkers, minAvailableMemoryBytes, idleTimeoutMs, reclaimIdleMs, requestTimeoutMs, maxTimeoutMs, callDeadlineMs, closeGraceMs })` 为每个作用域保留一个 `WorkerSupervisor`，`call(scope, method, params, options)` 在该作用域的工作进程上执行一个工作进程方法。对于指明其 Session 的调用（[提供工具](#serve-the-tools)），`runAppMcpServer` 把作用域命名为 `session:<id>`，对于未指明的调用命名为 `shared`，把 `<dataRoot>/workers/` 作为池的 `root`，把 `toolCallTimeoutMs` 减去 30 s 作为池的 `maxTimeoutMs`，即调用可指定的最长预算，把 `toolCallTimeoutMs` 减去 5 s 作为池的 `callDeadlineMs`，并把按电脑内存与处理器确定的工作进程上限作为 `maxWorkers`（[运行服务器进程](#run-the-server-process)）。按默认设置，8 GiB 内存的电脑每个应用程序运行一个工作进程，16 GiB 内存、8 个逻辑处理器的电脑运行两个，32 GiB 内存、16 个逻辑处理器的电脑运行四个。可选的 `availableMemory()` 读取当前可用内存，默认为 `process.availableMemory()`。
 
 - 同一作用域的调用按顺序执行；不同作用域的调用同时执行。
 - 作用域的第一次调用会创建其 supervisor，后者启动时先在池所在进程的文件夹中建立编号文件夹 `<root>/<pid>/<n>`，再调用 `start(signal, { key, directory })`。各作用域的启动一次只运行一个，并且每次启动都等到池在它之前停止的工作进程退出之后，因此工作进程不会与被它占用位置的工作进程同时运行；启动结束后 `takeNotes` 立即交出的说明属于该作用域；`takeNotes(scope)` 把它们交给该作用域的下一个结果。
 - 已有 `idleTimeoutMs` 没有运行调用的工作进程会停止，其文件夹在它退出后删除。
-- 同时最多有 `maxWorkers` 个作用域占有工作进程的位置。其他作用域的调用排在先到的调用之后等待，直到有位置空出：空闲停止或内存检查停止了某个作用域的工作进程；某个没有运行调用、且工作进程没有在运行的作用域立即让出了位置，无论该工作进程是从未启动（例如启动失败）、自行退出，还是已被 `stopWorker` 停止；否则，工作进程已有 `reclaimIdleMs` 没有调用的作用域中最久未用的那个让出位置，其工作进程像空闲停止那样停止。工作进程一旦达到这么久没有调用，等待的调用就会占用这样的位置；正在运行调用、或在 `reclaimIdleMs` 内运行过调用的工作进程，不会为了给其他作用域腾出位置而停止。等待最长可达调用的 `timeoutMs` 与 `maxTimeoutMs` 之差，得到位置的调用以完整的 `timeoutMs` 执行，因此等待与调用的 `timeoutMs` 合计不超过 `maxTimeoutMs`；这样的调用需要启动该作用域的工作进程，与任何调用中的工作进程启动一样，启动时间另外计算，占用 `toolCallTimeoutMs` 中 `maxTimeoutMs` 以外的 30 s。等待耗尽的调用以 `WORKER_TIMEOUT` 失败，不会执行，指定的 `timeoutMs` 超过 `maxTimeoutMs` 的调用抛出 `RangeError`。被取消的调用以其中止原因停止等待，`close()` 以 `WORKER_EXITED` 拒绝正在等待的调用。
+- 同时最多有 `maxWorkers` 个作用域占有工作进程的位置。其他作用域的调用排在先到的调用之后等待，直到有位置空出：空闲停止或内存检查停止了某个作用域的工作进程；某个没有运行调用、且工作进程没有在运行的作用域立即让出了位置，无论该工作进程是从未启动（例如启动失败）、自行退出，还是已被 `stopWorker` 停止；否则，工作进程已有 `reclaimIdleMs` 没有调用的作用域中最久未用的那个让出位置，其工作进程像空闲停止那样停止。工作进程一旦达到这么久没有调用，等待的调用就会占用这样的位置；正在运行调用、或在 `reclaimIdleMs` 内运行过调用的工作进程，不会为了给其他作用域腾出位置而停止。等待最长可达调用的 `timeoutMs` 与 `maxTimeoutMs` 之差，得到位置的调用以完整的 `timeoutMs` 执行，因此等待与调用的 `timeoutMs` 合计不超过 `maxTimeoutMs`；这样的调用需要启动该作用域的工作进程，与任何调用中的工作进程启动一样，启动时间另外计算，占用 `toolCallTimeoutMs` 中 `maxTimeoutMs` 以外的 30 s。设置了 `callDeadlineMs` 的池也限制这段时间：调用的工作进程必须在调用到达后的 `callDeadlineMs` 内回答，因此，若调用的等待与工作进程启动（连同该启动所等待的先前启动与停止）留下的时间少于其 `timeoutMs`，调用以剩余的时间执行；若没有留下时间，调用以 `WORKER_TIMEOUT` 失败、不会执行，其工作进程留给该作用域的下一次调用。等待耗尽的调用以 `WORKER_TIMEOUT` 失败，不会执行，指定的 `timeoutMs` 超过 `maxTimeoutMs` 的调用抛出 `RangeError`。被取消的调用以其中止原因停止等待，`close()` 以 `WORKER_EXITED` 拒绝正在等待的调用。
 - `stopWorker(scope, signal)` 应作用域自身工具的请求，在该作用域先前的调用之后停止它的工作进程，并返回该工作进程当时是否在运行。随后，其他作用域正在等待的调用会立即占用该作用域的位置，除非该作用域还有后续调用；这些调用会在该作用域的文件夹中启动新的工作进程。该作用域的调用既不会被告知状态丢失，也不会得知它尚未听说的工作进程停止。取消 `signal` 只结束对先前调用的等待；`close()` 之后，停止以 `WORKER_EXITED` 拒绝。
 - 每次启动（作用域的第一次启动，或其工作进程停止后的启动）都先读取可用内存。可用内存少于 `minAvailableMemoryBytes` 时，启动会停止另一个作用域中最久未使用、正在运行且没有运行调用的工作进程，等它退出后再次读取；没有这样的工作进程时，调用以 `LOW_MEMORY` 失败，不启动任何进程。该数值涵盖整台电脑，因此其他应用程序服务器的进程、Godot 的游戏与其他程序都计入其中。`minAvailableMemoryBytes` 为 0 时不读取。
 - 工作进程因上述任一原因停止后，该作用域的下一次调用以 `WORKER_EXITED` 失败，消息说明原因并以 `; its state (open files, scene, unsaved changes) was lost, and the next call starts a fresh worker.` 结尾；之后的调用会启动新的工作进程。工作进程在两次调用之间自行退出，或因正在运行的调用被取消而停止的作用域，会由其 supervisor 以同样方式告知，让出位置之后也是如此。池为最近 256 个这样的作用域记住这一点。
@@ -200,9 +200,9 @@ fd 3   failure   {"id": 1, "ok": false, "error": {"type": "<exception class>", "
 
 ### 停止后重启
 
-`WorkerSupervisor(start, { requestTimeoutMs, closeGraceMs })` 拥有一个作用域的工作进程，`call(method, params, { timeoutMs, signal })` 通过它执行一个工作进程方法：
+`WorkerSupervisor(start, { requestTimeoutMs, closeGraceMs })` 拥有一个作用域的工作进程，`call(method, params, { timeoutMs, deadline, signal })` 通过它执行一个工作进程方法：
 
-- 调用按调用顺序逐个执行；没有工作进程在运行时，调用通过 `start(signal)` 启动一个工作进程。`timeoutMs` 默认为 `requestTimeoutMs`，并像 MCP 客户端的工具调用预算一样从调用时开始计算：等待过先前调用的调用只得到剩余的时间；等待耗尽全部预算的调用以 `WORKER_TIMEOUT` 拒绝且不执行，工作进程及其状态保持不变。
+- 调用按调用顺序逐个执行；没有工作进程在运行时，调用通过 `start(signal)` 启动一个工作进程。`timeoutMs` 默认为 `requestTimeoutMs`，并像 MCP 客户端的工具调用预算一样从调用时开始计算：等待过先前调用的调用只得到剩余的时间；等待耗尽全部预算的调用以 `WORKER_TIMEOUT` 拒绝且不执行，工作进程及其状态保持不变。`deadline` 是 `performance.now()` 时钟上的一个时间，也限制请求：到达工作进程时距 `deadline` 的时间少于其 `timeoutMs` 所剩时间的调用以这段时间执行，没有剩余时间的调用以 `WORKER_TIMEOUT` 拒绝且不执行，工作进程继续运行。
 - `WORKER_REMOTE` 原样传出，工作进程保留其状态。
 - 正在运行的调用遇到其他任何 `WorkerError` 时，会等到工作进程完全退出，再以相同的 code 拒绝，其消息以 `; its state (open files, scene, unsaved changes) was lost, and the next call starts a fresh worker` 结尾。
 - 当工作进程在两次调用之间退出，或正在运行的调用被取消时，下一次调用不会执行：它以同样结尾的 `WORKER_EXITED` 消息失败，再下一次调用才启动新的工作进程。
@@ -318,7 +318,7 @@ fd 3   failure   {"id": 1, "ok": false, "error": {"type": "<exception class>", "
 
 #### 模型看到什么
 
-失败的调用以失败的工具调用形式到达模型，携带错误消息；若为工作进程失败，还携带工作进程 traceback 的末尾、`Recent worker output:` 及其 stdout 与 stderr 的末尾，以及 `Error code: <code>`，各部分以空行分隔。工作进程已停止时，消息以 `; its state (open files, scene, unsaved changes) was lost, and the next call starts a fresh worker` 结尾。工作进程在两次调用之间退出，或正在运行的调用被取消之后，下一次调用不会执行，而是以这样的 `WORKER_EXITED` 消息失败，再下一次调用才启动新的工作进程。等待空闲工作进程的时间耗尽的调用以 `WORKER_TIMEOUT` 失败，不会执行：`This computer runs <n> <app> worker(s) at once, and other conversations hold them; a worker is freed for a waiting call after <duration> without calls. Call "<method>" waited <ms> ms for a free one, as long as its <timeoutMs> ms budget leaves of the <maxTimeoutMs> ms that a call may take, so it did not run. Call the tool again later, or have fewer agents use <app> at the same time.`，其中 `<duration>` 是以分钟或秒表示的 `workerIdleTimeoutMs` 与 `workerReclaimIdleMs` 中较短的一个，`<maxTimeoutMs>` 是 `toolCallTimeoutMs` 减去 30 s，只运行一个工作进程的电脑上则写作 `1 <app> worker at once, and another conversation holds it`。内存检查拒绝的启动以 `LOW_MEMORY` 失败：`The computer has <available> of memory available, less than the <required> that starting a <app> worker needs, so it did not start.`，后接建议：停止不需要的游戏、等待其他工作结束，或请用户关闭程序。
+失败的调用以失败的工具调用形式到达模型，携带错误消息；若为工作进程失败，还携带工作进程 traceback 的末尾、`Recent worker output:` 及其 stdout 与 stderr 的末尾，以及 `Error code: <code>`，各部分以空行分隔。工作进程已停止时，消息以 `; its state (open files, scene, unsaved changes) was lost, and the next call starts a fresh worker` 结尾。工作进程在两次调用之间退出，或正在运行的调用被取消之后，下一次调用不会执行，而是以这样的 `WORKER_EXITED` 消息失败，再下一次调用才启动新的工作进程。等待空闲工作进程的时间耗尽的调用以 `WORKER_TIMEOUT` 失败，不会执行：`This computer runs <n> <app> worker(s) at once, and other conversations hold them; a worker is freed for a waiting call after <duration> without calls. Call "<method>" waited <ms> ms for a free one, as long as its <timeoutMs> ms budget leaves of the <maxTimeoutMs> ms that a call may take, so it did not run. Pass a shorter timeout_seconds to let the call wait longer, call the tool again later, or have fewer agents use <app> at the same time.`，其中 `<duration>` 是以分钟或秒表示的 `workerIdleTimeoutMs` 与 `workerReclaimIdleMs` 中较短的一个，`<maxTimeoutMs>` 是 `toolCallTimeoutMs` 减去 30 s，只运行一个工作进程的电脑上写作 `1 <app> worker at once, and another conversation holds it`，未指定预算的调用（例如不带 `timeout_seconds` 的 `execute_python` 调用）则以 `Call the tool again later, or have fewer agents use <app> at the same time.` 结尾。等待工作进程及其启动用完整个工具调用预算的调用以 `WORKER_TIMEOUT` 失败，不会执行：`call "<method>" did not run: waiting for its worker and starting it took the time that the call had; the worker keeps running for the next call`。内存检查拒绝的启动以 `LOW_MEMORY` 失败：`The computer has <available> of memory available, less than the <required> that starting a <app> worker needs, so it did not start.`，后接建议：停止不需要的游戏、等待其他工作结束，或请用户关闭程序。
 
 #### Token 影响
 
@@ -348,7 +348,7 @@ traceback 部分最多增加 4,000 个字符，工作进程输出部分最多增
 - **固定的连接策略**：消费方不能更改 15 s 的关闭预算或重连策略。连续 5 次重连尝试失败后，MCP 客户端会移除该服务器的工具，直到通过 MCP 管理器重启该服务器、插件重新加载或宿主重启。
 - **载荷副本不断累积**：随包文件的每个内容版本都在 `<dataRoot>/payload/` 下保留各自的目录；本库从不删除较早的版本。
 - **源码入口需要检出中的 tsx**：`.ts` 服务器入口从仓库的 `node_modules` 解析 `tsx/esm`，并读取仓库的 `tsconfig.base.json`，因此只有 harness 的源码检出才能注册这种入口；已构建或打包的 harness 注册 `.js` 入口。
-- **等待时间计入工具调用预算**：工作进程请求为 `toolCallTimeoutMs` 留出的 30 s 涵盖工作进程启动和结果，但不涵盖先排在其他调用之后、或先等待耗时较长的首次安装的调用。这样的调用仍可能达到 MCP 客户端的预算，客户端随即取消它。
+- **较长的等待与启动会缩短请求**：工作进程请求最晚在调用到达工作进程池后、`toolCallTimeoutMs` 到期前 5 s 结束，因此，若调用等待空闲工作进程与启动工作进程（连同该启动所等待的其他 Session 工作进程的启动与停止）所用的时间，超过其 `timeout_seconds` 在其中留下的时间，调用的执行时间就少于其 `timeout_seconds`，需要全部时间的代码会被停止，并丢失工作进程的状态。这一限制只覆盖一次工作进程调用：在同一次工具调用中再发出一次工作进程调用的工具（例如 Blender 的 `execute_python` 为预览所做的那样）仍可能达到 MCP 客户端的预算，客户端随即取消该调用。
 - **Windows 进程树**：Windows 没有进程组。停止工作进程会对其进程树运行 `taskkill /T /F`，因此关闭流程中的 SIGTERM 步骤已经是强制终止；工作进程自行退出后仍在运行的、由它启动的进程不会被停止。
 
 <a id="dev-note"></a>

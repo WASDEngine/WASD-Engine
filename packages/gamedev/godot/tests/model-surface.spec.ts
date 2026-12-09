@@ -57,8 +57,8 @@ it('pins godot_play\'s description and the descriptions of its parameters and st
   expect(Object.fromEntries(Object.entries(properties).map(([name, schema]) => [name, schema.description]))).toEqual({
     project: 'Folder containing project.godot, relative to the working directory. Default: the running game\'s project, or the nearest project.godot.',
     steps: 'Steps in order.',
-    restart: 'true restarts the game first; false keeps it running. Default: restart only when a project file changed since the game started, '
-      + 'or start it when none runs.',
+    restart: 'true restarts the game first; false keeps it running, unless it is still stuck in the frame in which an earlier call\'s time limit '
+      + 'passed. Default: restart only when a project file changed since the game started, or start it when none runs.',
     timeout_seconds: 'Real seconds for all steps; the steps stop when they pass. Default: 120.',
   })
   const step = properties.steps?.items?.properties ?? {}

@@ -1,10 +1,13 @@
 """The planning half of ``py/wasd_edit_video.py``, the renderer of the ``edit_video`` tool: timeline layout, the checks
-that reject an edit, captions, music levels, and sheet frames, with how a strip keeps its channel, against a stand-in for
-Blender's strips, and the name of the file that the render writes first. It needs no Blender, so any Python 3 runs it:
+that reject an edit, captions and their .srt file, music levels, and sheet frames, with how a strip keeps its channel,
+against a stand-in for Blender's strips, and the name of the file that the render writes first. It needs no Blender, so
+any Python 3 runs it:
 ``python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests --pattern 'test_*.py'``."""
 
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'py'))
@@ -278,9 +281,43 @@ class AudioTest(unittest.TestCase):
         self.assertAlmostEqual(level[460], video.gain(-12.0))
         self.assertEqual((level[525], level[600]), (1.0, 0.0))
 
+    def test_music_stays_down_under_narration_that_runs_to_the_end_of_the_bed(self):
+        laid = video.plan(edit(scene(video_shot(end=4.0)),
+                               scene(video_shot(end=2.8), narration=VOICE, transition='cut'), music=[bed()]), MEDIA)
+        spoken, music = laid['narrations'][0], laid['music'][0]
+        self.assertEqual((spoken['end_frame'], music['end_frame']), (204, 204))
+        span = range(spoken['start_frame'], spoken['end_frame'] + 1)
+        levels = [video.value_at(music['levels'], frame) for frame in span]
+        self.assertAlmostEqual(levels[0], video.gain(music['volume_db'] - 12.0))
+        # From the drop on, the music only fades out.
+        for before, after in zip(levels, levels[1:]):
+            self.assertLessEqual(after, before + 1e-12)
+
+    def test_music_that_starts_under_narration_fades_in_to_its_drop(self):
+        laid = video.plan(edit(scene(video_shot(end=4.0), narration=VOICE),
+                               scene(video_shot(end=4.0), transition='cut'), music=[bed(start=1.0)]), MEDIA)
+        spoken, music = laid['narrations'][0], laid['music'][0]
+        self.assertEqual((spoken['start_frame'], music['start_frame'], spoken['end_frame']), (9, 30, 84))
+        ducked = video.gain(music['volume_db'] - 12.0)
+        for frame in range(music['start_frame'], spoken['end_frame'] + 1):
+            self.assertLessEqual(video.value_at(music['levels'], frame), ducked + 1e-12)
+        self.assertAlmostEqual(video.value_at(music['levels'], spoken['end_frame']), ducked)
+
     def test_srt_times_each_caption(self):
         self.assertEqual(video.srt_text([(0, 45, 'Hello.'), (45, 3600 * 30 + 15, 'Bye.')], FPS),
                          '1\n00:00:00,000 --> 00:00:01,500\nHello.\n\n2\n00:00:01,500 --> 01:00:00,500\nBye.\n')
+
+    def test_captions_go_beside_the_video_and_a_render_without_them_removes_the_earlier_ones(self):
+        folder = tempfile.mkdtemp(prefix='wasd_edit_video_test_')
+        self.addCleanup(shutil.rmtree, folder, True)
+        output, srt = os.path.join(folder, 'devlog.mp4'), os.path.join(folder, 'devlog.srt')
+        self.assertEqual(video.write_captions(output, [(0, 45, 'Hello.')], FPS), (srt, None))
+        with open(srt, encoding='utf-8') as handle:
+            self.assertEqual(handle.read(), '1\n00:00:00,000 --> 00:00:01,500\nHello.\n')
+        # Players would show the earlier render's captions with the new video.
+        self.assertEqual(video.write_captions(output, [], FPS), (None, srt))
+        self.assertEqual(os.listdir(folder), [])
+        self.assertEqual(video.write_captions(output, [], FPS), (None, None))
 
 
 class CaptionTest(unittest.TestCase):

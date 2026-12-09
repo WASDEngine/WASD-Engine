@@ -43,9 +43,19 @@ export interface AppServerOptions {
 /**
  * Milliseconds of each tool call's budget that no worker request may use: the time a worker start
  * and the return of the result take. A request that runs out of time then fails with its own error
- * before the MCP client gives up on the call, which would cancel it with a generic timeout.
+ * before the MCP client gives up on the call, which would cancel it with a generic timeout; when a
+ * wait for a worker and its start take longer than this allows, the request is shortened so that it
+ * still ends {@link RESULT_RESERVE_MS} before the budget.
  */
 export const TOOL_CALL_RESERVE_MS = 30_000
+
+/**
+ * Milliseconds at the end of each tool call's budget that no worker request uses: a request ends at the latest this
+ * long before `toolCallTimeoutMs` has passed since the call reached the worker pool, however long the wait for its
+ * worker and the worker's start took, which leaves the time that returning the result, or stopping a worker that ran
+ * out of time, takes.
+ */
+export const RESULT_RESERVE_MS = 5000
 
 /** Zod fields of {@link AppServerOptions}; a server spreads them into its strict options schema. */
 export const AppServerOptionFields = {

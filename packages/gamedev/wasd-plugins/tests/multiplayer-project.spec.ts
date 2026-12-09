@@ -1,11 +1,11 @@
 /** Multiplayer setup edits `project.godot` and `res://wasd_multiplayer.cfg`; local tests turn instance output into a measurement. */
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { GodotInstanceReport } from '@deepseek-ai/dsh-godot'
 import {
-  parseMultiplayerConfig, renderMultiplayerConfig, withMultiplayerAddon, withMultiplayerConfig, writeMultiplayerConfig,
-  type MultiplayerConfig,
+  parseMultiplayerConfig, readMultiplayerConfig, renderMultiplayerConfig, withMultiplayerAddon, withMultiplayerConfig,
+  writeMultiplayerConfig, type MultiplayerConfig,
 } from '../src/multiplayer-project.ts'
 import {
   clientConnected, estimateSizes, instanceProblems, instanceStats, MESSAGE_OVERHEAD_BYTES, planTest, readTestRecord, testRecord, TEST_FILE,
@@ -23,6 +23,10 @@ describe('the multiplayer configuration', () => {
     expect(parseMultiplayerConfig(`[other]\nmode="player_hosted"\n\n${text}server_fps=20\n`)).toEqual(CONFIG)
     expect(parseMultiplayerConfig('[wasd]\r\nmode="player_hosted"\r\n')).toEqual({ mode: 'player_hosted', maxPlayers: 8, apiOrigin: '', appOrigin: '', gameId: '', version: 0 })
     expect(parseMultiplayerConfig('[wasd]\nmode="mmo"\n')).toBeUndefined()
+    // Numbers as the add-on's int() reads them: a fraction loses its fractional part, and text gives its digits.
+    expect(parseMultiplayerConfig('[wasd]\nmode="dedicated"\nmax_players=12.0\nversion="3"\n')).toMatchObject({ maxPlayers: 12, version: 3 })
+    expect(parseMultiplayerConfig('[wasd]\nmode="dedicated"\nmax_players=1.5e1\nversion="-2.9"\n')).toMatchObject({ maxPlayers: 15, version: -2 })
+    expect(parseMultiplayerConfig('[wasd]\nmode="dedicated"\nmax_players=true\nversion=[1]\n')).toMatchObject({ maxPlayers: 1, version: 0 })
   })
 
   it('reads the voice key as the add-on does: a mode, none, or lobby voice for any other value', () => {
@@ -32,6 +36,25 @@ describe('the multiplayer configuration', () => {
     expect(['""', '"None"', '" off "'].map(value => voice(value))).toEqual(['', '', ''])
     expect(['"team"', 'true', 'false', '1', '1.5'].map(value => voice(value))).toEqual(['lobby', 'lobby', 'lobby', 'lobby', 'lobby'])
     expect(parseMultiplayerConfig('[wasd]\nmode="dedicated"\n')).not.toHaveProperty('voice')
+  })
+
+  it('reads a project\'s keys under wasd_multiplayer/config/ in Project Settings, which the file\'s keys override, as the add-on does', async () => {
+    const dir = await multiplayerProject()
+    expect(await readMultiplayerConfig(dir)).toBeUndefined()
+    await appendFile(join(dir, 'project.godot'), [
+      '', '[wasd_multiplayer]', '', 'config/mode="dedicated"', 'config/max_players=20', 'config/voice="Party"', 'config/voice_party_radio=true',
+      'mode="player_hosted"', '', '[network]', '', 'config/voice="lobby"', '',
+    ].join('\n'))
+    // Without the file, Project Settings alone set the game up.
+    const settings = { mode: 'dedicated', maxPlayers: 20, apiOrigin: '', appOrigin: '', gameId: '', version: 0, voice: 'party', voicePartyRadio: true }
+    expect(await readMultiplayerConfig(dir)).toEqual(settings)
+    await writeFile(join(dir, 'wasd_multiplayer.cfg'), '[wasd]\nmode="player_hosted"\nvoice=""\ngame_id="game-1"\n')
+    expect(await readMultiplayerConfig(dir)).toEqual({ ...settings, mode: 'player_hosted', voice: '', gameId: 'game-1' })
+    // A file without a usable mode leaves the mode to Project Settings, and one with an unusable mode takes it away.
+    await writeFile(join(dir, 'wasd_multiplayer.cfg'), '[wasd]\nmax_players=6\n')
+    expect(await readMultiplayerConfig(dir)).toEqual({ ...settings, maxPlayers: 6 })
+    await writeFile(join(dir, 'wasd_multiplayer.cfg'), '[wasd]\nmode="mmo"\n')
+    expect(await readMultiplayerConfig(dir)).toBeUndefined()
   })
 
   it('sets the keys WASD Engine writes and keeps the file\'s other keys, sections, comments, and line ends', () => {

@@ -1,5 +1,6 @@
 /**
- * Installing, reinstalling, and removing add-ons in a game project, several add-ons in one call with one import, the
+ * Installing, reinstalling, and removing add-ons in a game project, several add-ons in one call with one import, an
+ * import that fails or is stopped after the add-ons took their places, a recorded version newer than the catalog's, the
  * backups of what removals and replacements take out, installations and removals that run at once or beside other
  * writers of `project.godot`, the project settings that updates, reinstallations, and removals take out, put back, or
  * keep, changes that stay inside the project, the Blender add-on store, and add-ons that the user turned off.
@@ -15,8 +16,8 @@ import { GameAddonPathError, isProjectPath, within } from '../src/paths.ts'
 import { ProjectFile } from '../src/project-file.ts'
 import { GameAddonRecordError, readRecord } from '../src/record.ts'
 import {
-  catalogEntries, editableCatalogEntries, entriesWithTreeAssets, fakeDownloads, PROJECT_GODOT, scratch, TREE_ASSETS_ARCHIVE, TREES_ARCHIVE,
-  URLS, writeCatalog, writeProject, type FakeDownloads, type Scratch,
+  catalogEntries, editableCatalogEntries, entriesWithoutConflicts, entriesWithTreeAssets, fakeDownloads, PROJECT_GODOT, scratch,
+  TREE_ASSETS_ARCHIVE, TREES_ARCHIVE, URLS, writeCatalog, writeProject, type FakeDownloads, type Scratch,
 } from './fixtures.ts'
 
 let dir: Scratch | undefined
@@ -51,6 +52,12 @@ const CAMERA_ENTRIES = `${CAMERA_PLUGIN}\n[test_camera]\n\ngeneral/smoothing=tru
 /** A fetch in front of the test archives, with which a spec acts while an archive downloads. */
 type FetchHook = (url: string, signal: AbortSignal, serve: FakeDownloads['fetch']) => Promise<Response>
 
+/** An import of the project that a spec runs in place of one that reports at once. */
+type ImportStep = (projectDir: string, signal: AbortSignal) => Promise<ImportReport | undefined>
+
+/** The note of an installation that was stopped before the import of the project finished. */
+const STOPPED = 'The call was stopped before it imported the project; godot_run imports it.'
+
 interface Setup {
   readonly manager: GameAddonManager
   readonly project: string
@@ -63,13 +70,13 @@ interface Setup {
 }
 
 /**
- * @param importReport - what each import reports; null for a Host without a Godot runtime.
+ * @param importReport - what each import reports; null for a Host without a Godot runtime; or the import itself.
  * @param entries - the catalog's entries; the test catalog by default.
  * @param files - more catalog files by path.
  * @param hook - runs in front of each download.
  */
 async function setup(
-  importReport: ImportReport | null = { issues: [] },
+  importReport: ImportReport | null | ImportStep = { issues: [] },
   entries?: Record<string, unknown>,
   files: Readonly<Record<string, string>> = {},
   hook?: FetchHook,
@@ -95,9 +102,9 @@ async function setup(
     },
     blenderStore: store,
     assetsDir: join(dir.root, 'assets'),
-    importProject: (projectDir) => {
+    importProject: (projectDir, importSignal) => {
       imports.push(projectDir)
-      return Promise.resolve(importReport ?? undefined)
+      return typeof importReport === 'function' ? importReport(projectDir, importSignal) : Promise.resolve(importReport ?? undefined)
     },
     now: () => new Date('2026-11-11T12:00:00Z'),
     changed: (projectDir) => { changed.push(projectDir) },
@@ -108,13 +115,6 @@ async function setup(
 
 /** Catalog files of the camera add-on's two overlay folders: one in its own folder, one beside the entries. */
 const OVERLAY_FILES = { 'test-camera/overlay/rig.gd.import': '[remap]\n', 'camera-tools/tools/framing.gd': 'extends SceneTree\n' }
-
-/** The test catalog's entries without the conflict between the two camera add-ons. */
-function entriesWithoutConflicts(): Record<string, Record<string, unknown>> {
-  const entries = editableCatalogEntries()
-  for (const id of ['test-camera', 'other-camera']) delete (entries[id] as { conflicts?: unknown }).conflicts
-  return entries
-}
 
 /** The test catalog's entries with the camera add-on naming both overlay folders. */
 function overlayEntries(): Record<string, Record<string, unknown>> {
@@ -258,6 +258,27 @@ describe('GameAddonManager.install for Godot', () => {
     expect((await readdir(join(project, '.wasdengine'))).sort()).toEqual(['addon-settings.json', 'addons.json', 'backups'])
   })
 
+  it('refuses to replace a recorded version newer than the catalog\'s without replace, and replaces it with replace', async () => {
+    const { manager, project, downloads } = await setup()
+    await manager.install(project, 'test-camera', {}, signal)
+    // A newer WASD Engine gave the project Test Camera 1.10.0, which is newer than 1.2.0 though it sorts before it as text.
+    const recordPath = join(project, '.wasdengine', 'addons.json')
+    await writeFile(recordPath, (await readFile(recordPath, 'utf8')).replace('"version": "1.2.0"', '"version": "1.10.0"'))
+    expect((await manager.presence(project)).get('test-camera')).toEqual({ state: 'installed', version: '1.10.0' })
+    await expect(manager.install(project, 'test-camera', {}, signal)).rejects.toMatchObject({
+      name: 'GameAddonError',
+      code: 'GAME_ADDON_ALREADY_EXISTS',
+      message: 'The project has Test Camera 1.10.0, which is newer than the catalog\'s 1.2.0. Install with replace: true to replace it with the older 1.2.0, or keep it: its guide, written for 1.2.0, is listed either way.',
+    })
+    expect((await manager.presence(project)).get('test-camera')).toEqual({ state: 'installed', version: '1.10.0' })
+    const replaced = await manager.install(project, 'test-camera', { replace: true }, signal)
+    expect(replaced.unchanged).toBe(false)
+    expect(replaced.notes).toContain(`The addons/test_camera folder it replaced is kept in ${BACKUPS_DIR}/test-camera/${STAMP}/addons/test_camera.`)
+    expect((await manager.presence(project)).get('test-camera')).toEqual({ state: 'installed', version: '1.2.0' })
+    // The refusal comes before any download, and the replacement unpacks the archive that the first installation cached.
+    expect(downloads.requests).toEqual([URLS.camera])
+  })
+
   it('refuses an add-on that does the job of one already in the project, and an autoload name in use', async () => {
     const { manager, project } = await setup()
     await manager.install(project, 'other-camera', {}, signal)
@@ -298,17 +319,32 @@ describe('GameAddonManager.install for Godot', () => {
 })
 
 describe('copyVersionNote', () => {
-  it('notes a Godot add-on\'s copy of another version, recorded or found, and a found copy of unknown version, with the calls that list and update it', async () => {
+  it('notes a Godot add-on\'s copy of another version, recorded or found, and a found copy of unknown version, with the calls that list it and put the catalog\'s version in its place', async () => {
     const { manager } = await setup()
     const camera = manager.catalog.get('test-camera')!
     const kept = `keeps the old folder, with any changes made in it, in ${BACKUPS_DIR}/test-camera/.`
     expect(copyVersionNote(camera, { state: 'installed', version: '1.1.0' })).toBe(
-      `This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares; action install, id test-camera, updates the copy and ${kept}`,
+      `This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares; action install, id test-camera, replaces 1.1.0 with 1.2.0 and ${kept}`,
     )
     expect(copyVersionNote(camera, { state: 'found', version: '1.1.0' })).toBe(
       `This project has a copy of Test Camera 1.1.0 without a WASD Engine record; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the copy declares; action install, id test-camera, replace true, puts 1.2.0 in its place and ${kept}`,
     )
     expect(copyVersionNote(camera, { state: 'found' })).toMatch(/^This project has a copy of Test Camera of unknown version without a WASD Engine record; this guide is for 1\.2\.0\. /u)
+    // A newer copy than the catalog's needs replace, which the note asks for. Versions compare by their numbers, a
+    // pre-release comes before its release, and build metadata orders nothing.
+    expect(copyVersionNote(camera, { state: 'installed', version: '1.10.0' })).toBe(
+      `This project has Test Camera 1.10.0; this guide is for the older 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares; action install, id test-camera, replace true, replaces 1.10.0 with 1.2.0 and ${kept}`,
+    )
+    expect(copyVersionNote(camera, { state: 'found', version: 'v1.3' })).toBe(
+      `This project has a copy of Test Camera v1.3 without a WASD Engine record; this guide is for the older 1.2.0. game_addons action api, id test-camera, lists what the copy declares; action install, id test-camera, replace true, puts 1.2.0 in its place and ${kept}`,
+    )
+    for (const version of ['1.2.0-rc.2', '1.2', '1.2.0+wasd.1', '1.1.9.9', 'unknown']) {
+      expect(copyVersionNote(camera, { state: 'installed', version })).toBe(
+        `This project has Test Camera ${version}; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares; action install, id test-camera, replaces ${version} with 1.2.0 and ${kept}`,
+      )
+    }
+    expect(copyVersionNote(camera, { state: 'installed', version: '1.2.0.1' })).toMatch(/; this guide is for the older 1\.2\.0\. .* replace true, replaces 1\.2\.0\.1 with 1\.2\.0 /u)
+    expect(copyVersionNote({ ...camera, version: '2.0.0-beta.6' }, { state: 'installed', version: '2.0.0-beta.10' })).toMatch(/; this guide is for the older 2\.0\.0-beta\.6\. /u)
     // The catalog's version, no copy, and no project leave nothing to note, nor does a Blender add-on, which keeps no copy in the project.
     for (const presence of [{ state: 'installed', version: '1.2.0' }, { state: 'found', version: '1.2.0' }, { state: 'absent' }, undefined] as const) {
       expect(copyVersionNote(camera, presence)).toBe('')
@@ -447,11 +483,52 @@ describe('GameAddonManager.installAll', () => {
       'test-camera: The user stopped the call.',
       'test-trees: The user stopped the call.',
     ])
-    expect([result.imported, result.notes]).toEqual([false, ['The call was stopped before it imported the project; godot_run imports it.']])
+    expect([result.imported, result.notes]).toEqual([false, [STOPPED]])
     expect(imports).toEqual([])
     expect((await readRecord(project)).map(addon => addon.id)).toEqual(['other-camera'])
     // Stopped before any add-on was installed, the call fails with the stop's reason.
     await expect(manager.installAll(project, ['test-rig'], {}, stop.signal)).rejects.toThrow('The user stopped the call.')
+  })
+
+  it('keeps what it installed when the call is stopped during the import, in one call and in several, and leaves the import to godot_run', async () => {
+    let stop = new AbortController()
+    let cutShort = false
+    const { manager, project, imports } = await setup((_projectDir, importSignal) => {
+      // The call is stopped while Godot imports: an import that waits for its turn ends with the stop's reason, and one
+      // whose process the stop ends reports what it logged.
+      stop.abort(new Error('The user stopped the call.'))
+      return cutShort
+        ? Promise.resolve({ issues: ['The Godot import step ended abnormally; imported resources may be incomplete.'] })
+        : Promise.reject(importSignal.reason as Error)
+    }, entriesWithoutConflicts())
+    const result = await manager.installAll(project, ['other-camera', 'test-camera'], {}, stop.signal)
+    expect(result.outcomes.map(outcome => [outcome.id, outcome.state])).toEqual([['other-camera', 'installed'], ['test-camera', 'installed']])
+    expect([result.imported, result.importIssues, result.notes]).toEqual([false, [], [STOPPED]])
+    expect((await readRecord(project)).map(addon => addon.id)).toEqual(['other-camera', 'test-camera'])
+    stop = new AbortController()
+    cutShort = true
+    const one = await manager.install(project, 'test-camera', {}, stop.signal)
+    expect([one.unchanged, one.importIssues, one.notes]).toEqual([true, [], [STOPPED]])
+    // The camera asks for a second pass, which neither call starts once the first one was stopped.
+    expect(imports).toEqual([project, project])
+  })
+
+  it('keeps what it installed and the notes of each add-on when the import of the project fails, in one call and in several', async () => {
+    const memory = new Error('The computer has 700.0 MiB of memory available, less than the 1.0 GiB that starting a Godot import needs, so it did not start. Stop games you no longer need, then try again.')
+    const { manager, project, imports } = await setup(() => Promise.reject(memory), entriesWithoutConflicts())
+    await mkdir(join(project, 'addons', 'test_camera'), { recursive: true })
+    await writeFile(join(project, 'addons', 'test_camera', 'old.gd'), 'extends Node\n')
+    const failed = `The project was not imported; godot_run imports it. The import failed: ${memory.message}`
+    const result = await manager.installAll(project, ['other-camera', 'test-camera'], { replace: true }, signal)
+    expect(result.outcomes.map(outcome => outcome.state === 'installed' ? [outcome.id, ...outcome.notes] : [outcome.id, outcome.error.message])).toEqual([
+      ['other-camera', 'Its license requires this credit in the game: Other Camera by Other'],
+      ['test-camera', `The addons/test_camera folder it replaced is kept in ${BACKUPS_DIR}/test-camera/${STAMP}/addons/test_camera.`],
+    ])
+    expect([result.imported, result.importIssues, result.notes]).toEqual([false, [], [failed]])
+    expect((await readRecord(project)).map(addon => addon.id)).toEqual(['other-camera', 'test-camera'])
+    const one = await manager.install(project, 'other-camera', {}, signal)
+    expect([one.unchanged, one.notes]).toEqual([true, [failed, 'Its license requires this credit in the game: Other Camera by Other']])
+    expect(imports).toEqual([project, project])
   })
 
   it('gives a stop whose reason is not an error as an error, for the add-on it stopped and for those it skipped', async () => {

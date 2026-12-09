@@ -15,7 +15,7 @@ import type { AppTool, AppToolDependencies, JsonObject } from '@deepseek-ai/dsh-
 import {
   LISTED_RUN_FILES, MAX_RUN_NAME_CHARS, MAX_SCRIPT_ARGS, MAX_SCRIPT_RUNS, type BlenderScripts, type ScriptCallReport, type ScriptRunReport,
 } from './scripts.ts'
-import { buildModelsTool, type BuildModelsOptions } from './models.ts'
+import { buildModelsTool, type BuildModelsOptions, type SourceCopies } from './models.ts'
 import { absoluteFile, absolutePath } from './paths.ts'
 import type { BlenderServerOptions } from './types.ts'
 import { editVideoTool } from './video.ts'
@@ -266,11 +266,12 @@ export function formatScriptCall(report: ScriptCallReport): string {
  * @param dependencies - worker access, setup notes, data directory, and timeout budgets.
  * @param scripts - the server's script runs, which `run_script`, `build_models`, and `edit_video` start.
  * @param options - the size of the preview that `execute_python` renders after its code, and the options of `build_models`.
+ * @param copies - the server's copies of models' sources, which keep the `build_models` calls of every tool set one at a time.
  * @returns the tools in the order the server lists them.
  */
 export function blenderTools(
-  dependencies: AppToolDependencies, scripts: Pick<BlenderScripts, 'run'>,
-  options: Pick<BlenderServerOptions, 'executePreviewEdge' | 'executePreviewMaxEdge'> & BuildModelsOptions,
+  dependencies: AppToolDependencies, scripts: Pick<BlenderScripts, 'run' | 'runAndRead'>,
+  options: Pick<BlenderServerOptions, 'executePreviewEdge' | 'executePreviewMaxEdge'> & BuildModelsOptions, copies: Pick<SourceCopies, 'keep'>,
 ): readonly AppTool<z.ZodRawShape>[] {
   const { call, dataRoot, requestTimeoutMs } = dependencies
   const previews = join(dataRoot, 'previews')
@@ -321,7 +322,7 @@ export function blenderTools(
       + 'raises no exception, it renders the scene as render_preview does with those arguments, such as {"views": ["front", "iso"]}.',
   })
   return [
-    buildModelsTool(dependencies, scripts, options),
+    buildModelsTool(dependencies, scripts, options, copies),
     defineAppTool({
       name: 'scene_info',
       title: 'Scene summary',

@@ -105,9 +105,10 @@ export interface WorkerErrorDetails {
  * A worker failure. `WORKER_REMOTE` is an exception the worker caught while
  * handling a request; the worker keeps running and keeps its state.
  * `LOW_MEMORY` refuses a start: no worker started. A `WORKER_TIMEOUT` whose
- * call spent its budget waiting, for earlier calls or for a free worker, did
- * not run and stopped nothing. Every other failure means the worker is
- * stopped or stopping and its state is lost.
+ * call spent its budget waiting, for earlier calls or for a free worker, or
+ * whose waits and worker start reached its deadline, did not run and stopped
+ * nothing. Every other failure means the worker is stopped or stopping and its
+ * state is lost.
  */
 export class WorkerError extends Error {
   override name = 'WorkerError'

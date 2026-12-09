@@ -3,18 +3,21 @@
  * Share button of each Session header, in the New Session row of a blank Session, and among each project's actions in
  * the projects view that replaces the conversation while the user builds games with another agent, whose tile of each
  * project the devlog's latest clip fills. The button and the clip exist while the Peer may read the `devlog` Remote's
- * project view; LiveShare keeps them for the owner. In a Session, Next makes the devlog video's folder through the
- * Remote, opens a Session of the project's Workspace, a blank one that navigation reuses or a new one, and sends it the
- * prompt in the user's language, which names the `devlog-video` skill, the folder, the shape, the chosen entries with
- * their clips, and the notes, each file and folder by its absolute path in the project folder, which a Session that
- * works in a worktree of the project still writes to. In the projects view, Create prompt makes the folder the same way
- * and shows the prompt for the other agent, which fixed rules write from the same choice.
+ * project view; LiveShare keeps them for the owner. In a Session, Next opens a Session of the project's Workspace, a
+ * blank one that navigation reuses or a new one, makes the devlog video's folder through the Remote once that Session is
+ * open, and sends it the prompt in the user's language, which names the `devlog-video` skill, the folder, the shape, the
+ * chosen entries with their clips, and the notes, each file and folder by its absolute path in the project folder, which
+ * a Session that works in a worktree of the project still writes to. A refusal that comes after navigation took the
+ * dialog away waits for the button of the Session that opened, which shows it in a toast. In the projects view, Create
+ * prompt makes the folder the same way and shows the prompt for the other agent, which fixed rules write from the same
+ * choice.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-game-mcp/client'
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -25,7 +28,8 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type { DevlogEpisodeRequest, DevlogEpisodeStart } from '../types.ts'
 import {
-  CreateDevlogButton, ProjectCreateDevlogButton, type CreateDevlogInjected, type CreateDevlogPlacement, type ProjectCreateDevlogInjected,
+  CreateDevlogButton, ProjectCreateDevlogButton, type CreateDevlogInjected, type CreateDevlogPlacement, type DevlogRefusalNotice,
+  type DevlogStartRefusal, type ProjectCreateDevlogInjected,
 } from './CreateDevlogButton.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type DevlogUiKey } from './locales.ts'
 import { ProjectCover, type ProjectCoverInjected } from './ProjectCover.tsx'
@@ -149,24 +153,68 @@ export function devlogAgentPrompt(
   return parts.join('\n\n')
 }
 
+/**
+ * What Next does in a Session: open a Session of the project's Workspace, a blank one that navigation reuses or a new
+ * one, then, holding it until its prompt is queued, have the `devlog` Remote make the video's folder and send the Session
+ * the prompt. The folder is made only once the Session and its conversation are open, so a Session that does not open
+ * leaves no folder behind; a folder whose prompt fails to send stays, since the Host may have queued the prompt all the
+ * same.
+ * @param ctx - the browser half's Context, with the `devlog` Remote, the Sessions, and the Workspace navigation.
+ * @param t - the devlog's copy in the user's language.
+ * @returns the start: it resolves to undefined once the Session got its prompt, else to why not, with the Session that
+ * opened for the video when navigation opened one.
+ */
+export function sessionStart(ctx: Context, t: Translate): CreateDevlogInjected['start'] {
+  const remote = ctx.remote.devlog
+  return async (workspaceId, projectDir, request) => {
+    let sessionId: SessionId | undefined
+    try {
+      await ctx.uiWorkspace.openWorkspace(workspaceId, (id) => { sessionId = id })
+    } catch (error) {
+      return { message: (error as Error).message, sessionId: undefined }
+    }
+    if (sessionId === undefined) return { message: t('devlog.sessionTaken'), sessionId }
+    const opened = sessionId
+    const refused = (message: string): DevlogStartRefusal => ({ message, sessionId: opened })
+    try {
+      return await ctx.sessions.using(opened, { source: 'devlogVideo' }, async (reference) => {
+        await reference.ready
+        const conversation = ctx.sessions.scope(opened)?.get('conversation')
+        if (conversation === undefined) return refused(t('devlog.sessionNotOpen'))
+        const started = await remote.startEpisode(projectDir, request)
+        if (!started.ok) return refused(started.error.message)
+        await conversation.send(devlogPrompt(t, projectDir, started.value, request))
+        return undefined
+      })
+    } catch (error) {
+      return refused((error as Error).message)
+    }
+  }
+}
+
+/**
+ * The refusals left for the Create devlog button of the Session that opened for a devlog video, once navigation to that
+ * Session took away the dialog that asked. The latest refusal waits until a button of that Session shows its toast.
+ * @returns the refusal's source for the buttons, and the operations that leave and drop a refusal.
+ */
+export function refusalNotices(): Pick<CreateDevlogInjected, 'hooks' | 'reportRefusal' | 'dismissRefusal'> {
+  const refusal = createSnapshotStore<DevlogRefusalNotice | null>(null)
+  let count = 0
+  return {
+    hooks: { refusal },
+    reportRefusal: (sessionId, message) => { refusal.set({ sessionId, message, seq: ++count }) },
+    dismissRefusal: (seq) => {
+      if (refusal.getSnapshot()?.seq === seq) refusal.set(null)
+    },
+  }
+}
+
 function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'devlog: dictionaries')
   const t = ctx.locale.bind(NS)
   const remote = ctx.remote.devlog
-  /** Queue the prompt in a Session, holding it until the prompt is queued; undefined once queued, else why not. */
-  const send = async (sessionId: SessionId, text: string): Promise<string | undefined> => {
-    try {
-      await ctx.sessions.using(sessionId, { source: 'devlogVideo' }, async (reference) => {
-        await reference.ready
-        const conversation = ctx.sessions.scope(sessionId)?.get('conversation')
-        if (conversation === undefined) throw new Error('The Session is not open.')
-        await conversation.send(text)
-      })
-      return undefined
-    } catch (error) {
-      return (error as Error).message
-    }
-  }
+  const start = sessionStart(ctx, t)
+  const refusals = refusalNotices()
   ctx.remoteAccess.whenAccess('devlog/project', function* () {
     const readDevlog: CreateDevlogInjected['readDevlog'] = async (projectDir) => {
       const result = await remote.project(projectDir)
@@ -174,21 +222,11 @@ function registerUi(ctx: Context): void {
     }
     const previewUrl: CreateDevlogInjected['mediaUrl'] = (projectDir, path) => mediaUrl(document.baseURI, projectDir, path)
     const injected = (placement: CreateDevlogPlacement) => (): CreateDevlogInjected => ({
+      ...refusals,
       placement,
       readDevlog,
       mediaUrl: previewUrl,
-      async start(workspaceId, projectDir, request) {
-        const started = await remote.startEpisode(projectDir, request)
-        if (!started.ok) return started.error.message
-        let sessionId: SessionId | undefined
-        try {
-          await ctx.uiWorkspace.openWorkspace(workspaceId, (id) => { sessionId = id })
-        } catch (error) {
-          return (error as Error).message
-        }
-        if (sessionId === undefined) return 'Another Session opened first; start the devlog video again.'
-        return await send(sessionId, devlogPrompt(t, projectDir, started.value, request))
-      },
+      start,
     })
     yield ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
       name: 'conversation.session.header.actions',

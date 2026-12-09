@@ -1,10 +1,10 @@
 /**
- * The welcome diorama's scene without a renderer: the level's parts, their entrance, the line between the finished
- * level and the blockout and how it follows the pointer over and beside the picture, the selection the pointer moves,
- * the water's gel and how it moves, the settled pose for reduced motion, the fit of the level into pictures of different
- * proportions, the two color schemes, and disposal.
+ * The welcome diorama's scene without a renderer: the level's parts, their entrance, the glow behind the level, the line
+ * between the finished level and the blockout and how it follows the pointer over and beside the picture, the selection
+ * the pointer moves, the water's gel and how it moves, the settled pose for reduced motion and the motion after it, the
+ * fit of the level into pictures of different proportions, the two color schemes, and disposal.
  */
-import { Mesh, MeshBasicMaterial, Raycaster, Vector3, type Object3D } from 'three'
+import { Mesh, MeshBasicMaterial, Raycaster, Sprite, Vector3, type Object3D } from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { dioramaParts, seeded } from '../src/client/viewer/welcome-parts.ts'
 import { byCourse, GelMaterial, type GelUniforms } from '../src/client/viewer/welcome-water.ts'
@@ -43,6 +43,15 @@ function stage(world: WelcomeWorld): Object3D {
   const found = part(world, 'island').parent
   if (found === null) throw new Error('the island has no parent')
   return found
+}
+
+/** The editor's selection box, which takes the size of the selected part, from a little larger while it settles. */
+function selectionBox(world: WelcomeWorld): Object3D {
+  // The selection's move handles are the only things drawn in that order.
+  const selection = stage(world).children.find(child => child.children.some(handle => handle.renderOrder === 12))
+  const box = selection?.children[0]
+  if (box === undefined) throw new Error('no selection box')
+  return box
 }
 
 /** The gel material of a part's finished surface. */
@@ -235,6 +244,19 @@ describe('welcome diorama scene', () => {
     expect(sun.y).toBeGreaterThan(0.6)
     expect(sun.z).toBeGreaterThan(0.3)
     expect(back.dot(world.camera.getWorldDirection(new Vector3()))).toBeGreaterThan(0.8)
+    world.dispose()
+  })
+
+  it('draws the glow behind the level, where the level\'s surfaces hide it', () => {
+    const world = new WelcomeWorld('dark')
+    const glows = world.scene.children.filter((child): child is Sprite => child instanceof Sprite)
+    expect(glows).toHaveLength(1)
+    const [glow] = glows
+    // three.js draws it after the level, as it is transparent; the depth test keeps it out of the level's way.
+    expect(glow?.material).toMatchObject({ transparent: true, depthTest: true, depthWrite: false })
+    world.scene.updateMatrixWorld(true)
+    const eye = world.camera.position
+    expect(glow?.position.distanceTo(eye)).toBeGreaterThan(part(world, 'island').getWorldPosition(new Vector3()).distanceTo(eye) + 4)
     world.dispose()
   })
 
@@ -469,6 +491,43 @@ describe('welcome diorama scene', () => {
     world.advance(0.7)
     expect(hero?.position).not.toEqual(before)
     expect(part(world, 'island').visible).toBe(true)
+    world.dispose()
+  })
+
+  it('keeps the selection settled and starts no old rings again once the level moves after holding still', () => {
+    const world = new WelcomeWorld('dark')
+    const poke = gelValues(world).gelPoke.value
+    // Past the settled time of the still level, at a moment the level hardly sways, so the pointer meets what it is put over.
+    world.advance(69.8)
+    world.setPointer(onScreen(world, 'chest'))
+    world.advance(1 / 60)
+    world.setPointer(onPond(world, 0.5, -0.1))
+    world.advance(1 / 60)
+    world.setPointer(undefined)
+    expect(world.selected).toBe('chest')
+    expect(poke.w).toBeLessThan(0.1)
+    const box = selectionBox(world)
+    run(world, 0.5)
+    const settled = box.scale.clone()
+    // The still level's clock goes back to its settled time, before the selection and the touch.
+    world.setStill(true)
+    world.setStill(false)
+    expect(box.scale).toEqual(settled)
+    world.advance(10.5)
+    expect(box.scale).toEqual(settled)
+    expect(poke.w).toBe(1000)
+    // A touch at another place starts rings at once.
+    world.setPointer(onPond(world, 0.95, 0.12))
+    world.advance(1 / 60)
+    expect(poke.w).toBe(0)
+    // A part selected while the level holds still shows its settled box, also once the level moves again.
+    world.setStill(true)
+    world.setPointer(onScreen(world, 'hero'))
+    expect(world.selected).toBe('hero')
+    const hero = box.scale.clone()
+    world.setPointer(undefined)
+    world.setStill(false)
+    expect(box.scale).toEqual(hero)
     world.dispose()
   })
 

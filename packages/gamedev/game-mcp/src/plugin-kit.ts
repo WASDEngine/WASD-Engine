@@ -13,6 +13,15 @@ import type { Context } from '@deepseek-ai/cordis'
 /** The header that carries the account's token, as the account plugin's request credential names it. */
 const ACCOUNT_TOKEN_HEADER = 'x-dsh-auth-token'
 
+/**
+ * Waits in milliseconds between the attempts of a rename that Windows refuses for a moment, as while an antivirus scan,
+ * the search indexer, or a program that is still closing holds the file: about 3 s in all.
+ */
+const HELD_RENAME_WAITS_MS: readonly number[] = [50, 100, 200, 400, 800, 1600]
+
+/** Error codes of a rename that Windows refuses while another program holds the file. */
+const HELD_FILE_CODES: ReadonlySet<string> = new Set(['EPERM', 'EBUSY', 'EACCES'])
+
 /** The token a gateway call carries, and how a call that the gateway refused hands it back. */
 export interface GatewayAccess {
   /** The signed-in account's token. */
@@ -99,19 +108,41 @@ export function kilobytes(bytes: number): string {
 }
 
 /**
- * Write a file in place of any earlier one, through a temporary file beside it, so a reader never meets part of it.
+ * Write a file in place of any earlier one, through a temporary file beside it, so a reader never meets part of it. On
+ * Windows, a rename that another program's hold on either file refuses is tried again for about 3 s.
  * @param path - the file.
  * @param data - its bytes.
+ * @throws the file system's error once the file cannot be written; the temporary file is removed first.
  */
 export async function writeWhole(path: string, data: Uint8Array): Promise<void> {
   await mkdir(dirname(path), { recursive: true })
   const temporary = `${path}.${randomUUID()}.part`
   try {
     await writeFile(temporary, data)
-    await rename(temporary, path)
+    await renameWhenFree(temporary, path)
   } catch (error) {
     await rm(temporary, { force: true })
     throw error
+  }
+}
+
+/**
+ * Rename a file, and on Windows again after each of {@link HELD_RENAME_WAITS_MS} while another program holds it.
+ * @param from - the file.
+ * @param to - its new path.
+ * @throws the rename's error: at once for any other failure, else after the last wait.
+ */
+async function renameWhenFree(from: string, to: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(from, to)
+      return
+    } catch (error) {
+      const wait = HELD_RENAME_WAITS_MS[attempt]
+      const held = process.platform === 'win32' && HELD_FILE_CODES.has((error as NodeJS.ErrnoException | undefined)?.code ?? '')
+      if (!held || wait === undefined) throw error
+      await new Promise(resolve => setTimeout(resolve, wait))
+    }
   }
 }
 

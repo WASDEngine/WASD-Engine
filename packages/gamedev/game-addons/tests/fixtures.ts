@@ -94,6 +94,16 @@ export function editableCatalogEntries(): Record<string, Record<string, unknown>
   return JSON.parse(JSON.stringify(catalogEntries())) as Record<string, Record<string, unknown>>
 }
 
+/**
+ * The test catalog's entries without the conflict between the two camera add-ons, so one project can have both.
+ * @returns a fresh copy of {@link catalogEntries} without that conflict.
+ */
+export function entriesWithoutConflicts(): Record<string, Record<string, unknown>> {
+  const entries = editableCatalogEntries()
+  for (const id of ['test-camera', 'other-camera']) delete (entries[id] as { conflicts?: unknown }).conflicts
+  return entries
+}
+
 /** The test catalog's entries, by folder. */
 export function catalogEntries(): Record<string, GameAddon> {
   return {

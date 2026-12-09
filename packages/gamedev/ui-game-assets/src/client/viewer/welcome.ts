@@ -25,6 +25,8 @@ export class WelcomeDiorama {
   private readonly lost: () => void
   private still: boolean
   private sized = false
+  /** The size the next frame gives the drawing buffer, in CSS pixels, with the device pixels per CSS pixel it draws at. */
+  private size: { readonly width: number; readonly height: number; readonly pixelRatio: number } | undefined
   private pending = 0
   private last: number | undefined
   private disposed = false
@@ -56,16 +58,15 @@ export class WelcomeDiorama {
   }
 
   /**
-   * Fit the drawing buffer to the canvas's box.
+   * Fit the drawing buffer to the canvas's box. The next frame resizes the buffer right before it draws, since a resized
+   * buffer is blank until something draws into it; until then the canvas shows the last picture.
    * @param width - the box's width in CSS pixels.
    * @param height - the box's height in CSS pixels.
    * @param pixelRatio - device pixels per CSS pixel.
    */
   resize(width: number, height: number, pixelRatio: number): void {
     if (this.disposed || width <= 0 || height <= 0) return
-    this.renderer.setPixelRatio(Math.min(pixelRatio, 2))
-    this.renderer.setSize(width, height, false)
-    this.world.setAspect(width / height)
+    this.size = { width, height, pixelRatio: Math.min(pixelRatio, 2) }
     this.sized = true
     this.requestFrame()
   }
@@ -121,6 +122,13 @@ export class WelcomeDiorama {
   private readonly frame = (now: number): void => {
     this.pending = 0
     if (this.disposed) return
+    const size = this.size
+    if (size !== undefined) {
+      this.size = undefined
+      this.renderer.setPixelRatio(size.pixelRatio)
+      this.renderer.setSize(size.width, size.height, false)
+      this.world.setAspect(size.width / size.height)
+    }
     this.world.advance(this.last === undefined ? 0 : Math.min(MAX_STEP, (now - this.last) / 1000))
     this.last = now
     this.renderer.render(this.world.scene, this.world.camera)

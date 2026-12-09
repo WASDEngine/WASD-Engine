@@ -6,6 +6,7 @@ modules that build in Blender call these and only apply their numbers to meshes 
 import math
 import os
 import random
+import re
 
 METABALL_THRESHOLD = 0.6
 """Field value at a blob's surface."""
@@ -373,28 +374,34 @@ def sheet_grid(count, columns=4, max_edge=1568, max_pixels=1150000):
 # Downloaded texture sets: Poly Haven names maps like rock_01_diff_2k.jpg, ambientCG like Wood060_2K-JPG_Color.jpg.
 PBR_IMAGE = ('.jpg', '.jpeg', '.png', '.tif', '.tiff', '.exr', '.webp')
 PBR_KEYS = (
-    ('color', ('_diff_', '_diffuse', '_col_', '_color', '_albedo', '_basecolor', '_base_color', 'basecolor')),
+    ('color', ('_diff', '_diffuse', '_col', '_color', '_albedo', '_base_color', 'basecolor')),
     ('normal', ('_nor_gl', '_normalgl', '_normal_gl')),
     ('normal_dx', ('_nor_dx', '_normaldx', '_normal_dx')),
-    ('rough', ('_rough', '_roughness')),
+    ('arm', ('_arm',)),
+    ('rough', ('_rough', '_roughness', '_rough_ao')),
     ('metal', ('_metal', '_metalness', '_metallic')),
     ('height', ('_disp', '_displacement', '_height')),
-    ('arm', ('_arm_', '_arm.')),
 )
+"""The endings of each map's file names, with ``_`` for any separator, before a size such as ``_2k``; a color map may
+also end in a number, as Poly Haven's fabric_pattern_05_col_01_1k.jpg does."""
 
 
 def pbr_files(names):
     """Which file of a downloaded Poly Haven or ambientCG texture set is which map: a dict from ``color``, ``normal``
     (OpenGL), ``normal_dx``, ``rough``, ``metal``, ``height``, and ``arm`` (occlusion, roughness, metalness in one
-    image) to a file name of ``names``. A name that fits two keys counts for the first; preview images match none."""
+    image) to a file name of ``names``. A map's name counts only where it ends the file's name, before a size such as
+    ``_2k``, not inside the name of the set, as in Poly Haven's rusty_metal_02_ao_1k.jpg; of two files of one map,
+    such as the numbered color maps of a Poly Haven set, the first in sorted order counts, and preview images match
+    none."""
     found = {}
     for name in sorted(names):
         low = os.path.basename(name).lower()
         if not low.endswith(PBR_IMAGE):
             continue
-        stem = low.rsplit('.', 1)[0] + '.'
-        for key, patterns in PBR_KEYS:
-            if any(p in stem for p in patterns):
+        stem = re.sub(r'_\d+k$', '', re.sub(r'[-. ]', '_', low.rsplit('.', 1)[0]))
+        stem = re.sub(r'_col_\d+$', '_col', stem)
+        for key, endings in PBR_KEYS:
+            if stem.endswith(endings):
                 if key not in found:
                     found[key] = name
                 break

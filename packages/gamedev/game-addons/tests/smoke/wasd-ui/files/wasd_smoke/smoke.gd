@@ -31,24 +31,26 @@ extends Node3D
 ## never up for those that leave, and shrinks a title too wide for a phone; a toast moves neither sideways while others
 ## come and go nor down while a corner grows.
 ## With its scene: what a scene placed in the HUD is freed when the game loads that scene again, as Retry on a results
-## screen that nothing listens to does once before anything else, and when the scene leaves the tree, out of its
-## places at once, with its hints, its feed, and its prompt; what a game's autoload placed and the key hints that it
-## set as the game started (boot.gd, which override.cfg makes one) stay, also through a build of the look while a
-## scene stands, as do what another scene placed and a part with the meta "wasd_kept"; and the next scene's hints,
-## feed, and prompt show. A part placed in the frame in which the game changes its scene goes with the scene that
-## comes in, and while there is no current scene, a part waits for one and `clear_hud()` takes it away.
-## Menus: a menu over a dimmed game takes the focus, shows a captured mouse pointer, and gives the focus and the
-## pointer back unless the game, another menu, or a change of scene takes them first; a menu whose first button is
-## hidden gives the focus to its first button that shows, also when a menu over it closes; a hidden menu of a scene
-## shows while it is open and, kept, goes back to its place there, hidden, laid out as it was, with the scene's `%`
-## names, and when its scene leaves the tree it goes back into it while a menu made in code is freed; a panel filled a
-## line at a time tells which button was pressed, and Escape presses its back button; its rows that the player chooses
-## take the focus, hold their values inside them, clear of their words, change by their ids, and tell which was
-## chosen, but not one that cannot be chosen; labels of the game's own in a panel keep their text sizes; a button told
-## again by its id takes the old one's place and its focus, and a line that the game freed goes with `remove()`. A menu
-## taller than the window stands inside it and scrolls to the focus; the buttons of a row or a grid of a menu take one
-## width while it is open; the places of the HUD and the prompt fade out under a menu that dims the game; a menu that
-## the game frees or moves closes.
+## screen that nothing listens to does once before anything else; when the scene leaves the tree, it is out of its
+## places at once, with its hints, its feed, and its prompt, and is freed with the scene, or stands where it stood again
+## when the game adds the scene back, but for the prompt and for hints set meanwhile; what a game's autoload placed and
+## the key hints that it set as the game started (boot.gd, which override.cfg makes one) stay, also through a build of
+## the look while a scene stands, as do what another scene placed and a part with the meta "wasd_kept"; and the next
+## scene's hints, feed, and prompt show. A part placed in the frame in which the game changes its scene goes with the
+## scene that comes in, and while there is no current scene, a part waits for one and `clear_hud()` takes it away.
+## Menus: a menu over a dimmed game takes the focus, shows a captured mouse pointer, and gives the focus and the pointer
+## back, also when the game frees it, unless the game, another menu, or a change of scene takes them first; a menu whose
+## first button is hidden gives the focus to its first button that shows, also when a menu over it closes, and so does
+## one whose first controls take the focus only for a screen reader or let it go; a hidden menu of a scene shows while
+## it is open and, kept, goes back to its place there, hidden, laid out as it was, with the scene's `%` names, and when
+## its scene leaves the tree it goes back into it while a menu made in code is freed; a panel filled a line at a time
+## tells which button was pressed, and Escape presses its back button; its rows that the player chooses take the focus,
+## hold their values inside them, clear of their words, change by their ids, and tell which was chosen, but not one that
+## cannot be chosen; labels of the game's own in a panel keep their text sizes; a button told again by its id takes the
+## old one's place and its focus, and a line that the game freed goes with `remove()`. A menu taller than the window
+## stands inside it and scrolls to the focus; the buttons of a row or a grid of a menu take one width while it is open;
+## the places of the HUD and the prompt fade out under a menu that dims the game; a menu that the game frees or moves
+## closes.
 ## Screens: the title screen gives its first item the focus, opens the settings panel over itself, and tells what was
 ## chosen; through a change of the look it keeps the focus, and its words stay hidden under the settings, and a screen
 ## kept out of the tree takes the look as it comes back, and a pause screen pauses the game again; Escape pauses the
@@ -1100,8 +1102,10 @@ func _crosshair_and_radar() -> bool:
 ## 11. A menu opens in the middle over a dimmed game, takes the focus, and shows the mouse pointer that the game
 ## captured. A menu opened from it takes the focus unless the game gives it to one of its controls, and gives it back
 ## to its button when it closes unless the game gives it elsewhere; the last one closed gives the focus and the
-## captured pointer back to the game. A menu that gives way to another in one go leaves the pointer shown, and a scene
-## changed to after the last close, as a title screen, keeps the pointer as it is.
+## captured pointer back to the game. Menus that the game frees give them back so too: the focus to the button of the
+## menu beneath that had it, and then the focus and the captured pointer to the game. A menu that gives way to another
+## in one go leaves the pointer shown, and a scene changed to after the last close, as a title screen, keeps the pointer
+## as it is.
 func _menus_and_pointer() -> bool:
 	var middle := Vector2i(get_viewport().get_visible_rect().size * 0.5)
 	var corner := Vector2i(20, middle.y * 2 - 20)
@@ -1159,6 +1163,33 @@ func _menus_and_pointer() -> bool:
 		return _fail("the closed menu or its dim stayed")
 	if get_viewport().gui_get_focus_owner() != playing or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return _fail("after the last menu the focus is on %s and the mouse mode is %d" % [get_viewport().gui_get_focus_owner(), Input.mouse_mode])
+	# Menus that the game frees in place of `close()`, as a pause menu that its Resume button frees.
+	var paused := PanelContainer.new()
+	var paused_rows := VBoxContainer.new()
+	paused.add_child(paused_rows)
+	for words: String in ["Resume", "Bag"]:
+		var made := Button.new()
+		made.text = words
+		paused_rows.add_child(made)
+	ui.open(paused)
+	await _frames(2)
+	(paused_rows.get_child(1) as Button).grab_focus()
+	var bag := PanelContainer.new()
+	var drop := Button.new()
+	drop.text = "Drop"
+	bag.add_child(drop)
+	ui.open(bag)
+	await _frames(2)
+	var in_bag := _focused()
+	bag.queue_free()
+	await _frames(3)
+	var bag_freed := _focused()
+	paused.queue_free()
+	await _frames(3)
+	var all_freed := [_focused(), Input.mouse_mode, _menus().size()]
+	if in_bag != "Drop" or bag_freed != "Bag" or all_freed != ["Map", Input.MOUSE_MODE_CAPTURED, 0]:
+		return _fail("menus that the game freed: the focus is on %s in the upper one, on %s once the game freed it, and on %s with the mouse mode %d and %d menus open once it freed the last" % [
+			in_bag, bag_freed, all_freed[0], all_freed[1], all_freed[2]])
 	var pause := PanelContainer.new()
 	pause.add_child(Button.new())
 	ui.open(pause)
@@ -1197,7 +1228,9 @@ func _menus_and_pointer() -> bool:
 
 ## 12. A menu whose first button is hidden, as a Continue with no save to continue, gives the focus to its first
 ## button that shows, and ui_down moves it on; a menu closed over it gives the focus to that button again when no
-## control had the focus as it opened, and when the button that had it is hidden by then.
+## control had the focus as it opened, and when the button that had it is hidden by then. A menu that begins with a
+## text, a link, and a menu button, which take the focus only for a screen reader, and a button that lets the focus go
+## as it gets it, gives the focus to the first button after them, also when a menu over it closes.
 func _hidden_first_button() -> bool:
 	var title_menu := PanelContainer.new()
 	var title_rows := VBoxContainer.new()
@@ -1241,6 +1274,46 @@ func _hidden_first_button() -> bool:
 	await _frames(2)
 	if [first_shown, moved_on, beneath, instead_of_hidden] != ["New game", "Quit", "New game", "New game"]:
 		return _fail("a menu whose first button is hidden gave the focus to %s, ui_down to %s, a menu closed over it to %s, and one closed after the button that had the focus was hidden to %s" % [first_shown, moved_on, beneath, instead_of_hidden])
+	# Godot gives a text, a link, and a menu button the focus only while a screen reader runs.
+	var shop := PanelContainer.new()
+	var shop_rows := VBoxContainer.new()
+	shop.add_child(shop_rows)
+	var blurb := RichTextLabel.new()
+	blurb.text = "A sword for 10 coins."
+	blurb.fit_content = true
+	blurb.custom_minimum_size = Vector2(240, 0)
+	shop_rows.add_child(blurb)
+	var link := LinkButton.new()
+	link.text = "Read more"
+	shop_rows.add_child(link)
+	var sort := MenuButton.new()
+	sort.text = "Sort"
+	shop_rows.add_child(sort)
+	var shy := Button.new()
+	shy.text = "Shy"
+	shy.focus_entered.connect(shy.release_focus)
+	shop_rows.add_child(shy)
+	var buy := Button.new()
+	buy.text = "Buy"
+	shop_rows.add_child(buy)
+	var wanted: Control = blurb if get_tree().is_accessibility_enabled() else buy
+	ui.open(shop)
+	await _frames(2)
+	var first_given := get_viewport().gui_get_focus_owner()
+	get_viewport().gui_release_focus()
+	var note := PanelContainer.new()
+	note.add_child(Button.new())
+	ui.open(note)
+	await _frames(2)
+	ui.close(note)
+	await _frames(2)
+	var again_given := get_viewport().gui_get_focus_owner()
+	var given := [first_given == wanted, again_given == wanted]
+	var named := [str(first_given), str(again_given), str(wanted)]
+	ui.close(shop)
+	await _frames(2)
+	if given != [true, true]:
+		return _fail("a menu that begins with a text, a link, a menu button, and a button that lets the focus go gave the focus to %s, and a menu closed over it to %s, not to %s" % named)
 	return true
 
 
@@ -1322,11 +1395,12 @@ func _scene_menus() -> bool:
 ## the HUD it had built before, but what a game's autoload placed as the game started and the key hints that it set,
 ## which a build of the look while the scene stood left the autoload's, and the part that the scene before placed in the
 ## frame that loaded it, which went with the scene that came in. When a scene leaves the tree, what it placed is out of
-## its places at once and freed, with a label in a row of its own, its crosshair, its hints, its feed, and its prompt,
-## while its own code still reaches a part in that frame; what the scene before it placed and a part with the meta
-## "wasd_kept" stay; and the hints, the feed, and the prompt of the next scene show. `clear_hud()` takes the HUD away
-## without a change of scene, also what was placed in the same frame and a part that waits for a scene while there is no
-## current one, but for a part that is kept.
+## its places at once, with a label in a row of its own, its crosshair, its hints, its feed, and its prompt, while its
+## own code still reaches a part; what the scene before it placed and a part with the meta "wasd_kept" stay. Added
+## again, the scene finds its parts where they stood, its hints, and its feed, but its prompt hidden, and hints set
+## while it was out stay in place of its own; once it is freed, so is what it placed; and the hints, the feed, and the
+## prompt of the next scene show. `clear_hud()` takes the HUD away without a change of scene, also what was placed in
+## the same frame and a part that waits for a scene while there is no current one, but for a part that is kept.
 func _scene_hud() -> bool:
 	if hud_before != [5, 1, true] or hud_after != [3, 0, false] or not landed_tied or not early_stayed or not early_hints:
 		return _fail("the HUD held %s before the game loaded its scene again and %s after; the part placed as it did went with the new scene %s; what an autoload placed as the game started stayed %s, and the key hints it set %s" % [
@@ -1357,19 +1431,43 @@ func _scene_hud() -> bool:
 	var feed: Control = ui.get(&"_feed")
 	var crosshairs := plates.get_child_count()
 	var built := [health.get_parent() == stacks["top_left"], line.get_parent() == stacks["top_right"], word.get_parent() == line, hints.is_inside_tree(), feed.is_inside_tree(), prompt.visible]
+	var places_now := func() -> Array:
+		return [health.get_parent(), health.get_index(), coins.get_parent(), coins.get_index(), line.get_parent(), line.get_index(), word.get_parent(), aim.get_parent(),
+				hints.get_parent(), hints.get_index(), feed.get_parent(), feed.get_index()]
+	var stood: Array = places_now.call()
 	get_tree().root.remove_child(level)
 	var at_once := [health.is_inside_tree(), coins.is_inside_tree(), line.is_inside_tree(), aim.is_inside_tree(), hints.is_inside_tree(), feed.is_inside_tree(), prompt.visible,
 			stacks["top_left"].get_child_count(), stacks["top_right"].get_child_count(), crosshairs - plates.get_child_count()]
 	health.value = 10.0
 	var stayed := [own.is_inside_tree(), kept.is_inside_tree(), ui.get(&"_hints") == null, ui.get(&"_feed") == null]
+	# The game adds the scene again, as an overworld kept while a battle played: its HUD comes back as it stood.
+	await _frames(2)
+	var while_out := [is_instance_valid(health), is_instance_valid(line), is_instance_valid(word), is_instance_valid(aim), is_instance_valid(hints), is_instance_valid(feed)]
+	if while_out.has(false):
+		get_tree().current_scene = smoke_scene
+		level.free()
+		return _fail("the HUD of a scene that the game took out of the tree is gone before the scene is: still there %s" % [while_out])
+	get_tree().root.add_child(level)
+	get_tree().current_scene = level
+	await _frames(2)
+	var back := [places_now.call() == stood, ui.get(&"_hints") == hints and _has_words(hints, "Use"), ui.get(&"_feed") == feed, health.value, prompt.visible]
+	# Hints that the battle set meanwhile stay, in place of the scene's own.
+	get_tree().root.remove_child(level)
+	ui.hints([["Q", "Map"]])
+	var battle: Control = ui.get(&"_hints")
+	get_tree().root.add_child(level)
+	get_tree().current_scene = level
+	await _frames(2)
+	var kept_hints := [ui.get(&"_hints") == battle, _has_words(battle, "Map"), battle.is_inside_tree(), is_instance_valid(hints), health.is_inside_tree()]
+	get_tree().root.remove_child(level)
 	get_tree().current_scene = smoke_scene
 	level.free()
 	await _frames(3)
 	var freed := [is_instance_valid(health), is_instance_valid(coins), is_instance_valid(line), is_instance_valid(word), is_instance_valid(aim), is_instance_valid(hints), is_instance_valid(feed)]
 	if (built != [true, true, true, true, true, true] or at_once != [false, false, false, false, false, false, false, 0, 0, 1]
-			or stayed != [true, true, true, true] or freed.has(true)):
-		return _fail("the HUD of a scene: built %s; as the scene left, in the tree and counted %s; of another scene and kept %s; still there afterwards %s" % [
-			built, at_once, stayed, freed])
+			or stayed != [true, true, true, true] or back != [true, true, true, 10.0, false] or kept_hints != [true, true, true, false, true] or freed.has(true)):
+		return _fail("the HUD of a scene: built %s; as the scene left, in the tree and counted %s; of another scene and kept %s; back with it %s; with hints set meanwhile %s; still there once it was freed %s" % [
+			built, at_once, stayed, back, kept_hints, freed])
 	ui.hints([["Space", "Jump"]])
 	ui.feed("Door opened", {"seconds": 0.1})
 	ui.prompt("F", "Talk")

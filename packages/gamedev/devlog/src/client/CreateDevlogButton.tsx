@@ -5,18 +5,24 @@
  * that lists the devlog's entries, newest first, each with a checkbox and the videos and images it links, each
  * previewed with a checkbox of its own; a video plays while the pointer rests on it. Entries that a rendered devlog
  * video covers start unchecked, the others checked with their clips. The dialog also takes the video's shape and the
- * user's notes. In a Session, Next starts the devlog video: the devlog Remote makes its folder, and a Session of the
- * project gets the prompt to make it; the button shows only for a Session of a game project whose Peer may prompt it.
+ * user's notes. In a Session, Next starts the devlog video: a Session of the project opens, the devlog Remote makes the
+ * video's folder, and that Session gets the prompt to make it; the button shows only for a Session of a game project
+ * whose Peer may prompt it. When the video does not start after navigation to that Session took the dialog away, that
+ * Session's own button shows why in a toast.
  * In the projects view, Create prompt makes the folder the same way and shows the prompt that asks the other agent to
  * make the video, written from the choices by fixed rules, for the user to copy into that agent; it sends nothing.
  */
 import { useEffect, useId, useRef, useState } from 'react'
-import { Button, IconLoadingOutlineRegular, IconPlayOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  Button, IconLoadingOutlineRegular, IconPlayOutlineRegular, IconWarningOutlineRegular, Modal, Toast,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-game-mcp/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
   DevlogEntryView, DevlogEpisodeEntry, DevlogEpisodeRequest, DevlogMediaView, DevlogProjectView, DevlogVideoFormat,
 } from '../types.ts'
@@ -35,8 +41,28 @@ export const FORMATS: readonly DevlogVideoFormat[] = ['landscape', 'vertical']
  */
 export type CreateDevlogPlacement = 'header' | 'newSession'
 
+/** Why Next started no devlog video. */
+export interface DevlogStartRefusal {
+  /** The reason, which follows "Could not start the devlog video." */
+  readonly message: string
+  /** The Session that navigation opened for the video, left without its prompt, or undefined when it opened none. */
+  readonly sessionId: SessionId | undefined
+}
+
+/** A refusal left for the Create devlog button of the Session that opened for the video. */
+export interface DevlogRefusalNotice {
+  readonly sessionId: SessionId
+  readonly message: string
+  /** Counts the refusals, so that each one shows its own toast. */
+  readonly seq: number
+}
+
 /** Registration-side placement and operations of the Create devlog button. */
 export interface CreateDevlogInjected {
+  readonly hooks: {
+    /** The refusal that waits for its Session's Create devlog button, or null; bound as `useRefusal`. */
+    readonly refusal: ObservableSnapshot<DevlogRefusalNotice | null>
+  }
   /** The registration's slot. */
   readonly placement: CreateDevlogPlacement
   /**
@@ -57,9 +83,20 @@ export interface CreateDevlogInjected {
    * @param workspaceId - the project's Workspace.
    * @param projectDir - absolute game project folder.
    * @param request - the entries and clips, the shape, and the notes.
-   * @returns undefined once the Session got its prompt, else why not.
+   * @returns undefined once the Session got its prompt, else why not, with the Session that opened for the video.
    */
-  readonly start: (workspaceId: WorkspaceId, projectDir: string, request: DevlogEpisodeRequest) => Promise<string | undefined>
+  readonly start: (workspaceId: WorkspaceId, projectDir: string, request: DevlogEpisodeRequest) => Promise<DevlogStartRefusal | undefined>
+  /**
+   * Leave a refusal for the Create devlog button of the Session that opened for the video, which shows it in a toast.
+   * @param sessionId - the Session that opened for the video.
+   * @param message - why the video did not start.
+   */
+  readonly reportRefusal: (sessionId: SessionId, message: string) => void
+  /**
+   * Drop a refusal once a button shows its toast; a newer refusal stays.
+   * @param seq - the refusal's count.
+   */
+  readonly dismissRefusal: (seq: number) => void
 }
 
 /** Props of {@link CreateDevlogButton}; the New Session options pass the same Session props as the header actions. */
@@ -95,11 +132,25 @@ export type ProjectCreateDevlogButtonProps = PropsRuntime<'game-mcp.projects.act
 const COPIED_MS = 2000
 
 /**
+ * How long a refusal's toast holds before it fades, in milliseconds: time to read its text, from 3 to 8 seconds.
+ * @param text - the toast's text.
+ * @returns the hold.
+ */
+function readingHold(text: string): number {
+  return Math.min(8_000, Math.max(3_000, text.length * 80))
+}
+
+/**
  * What Next does: in a Session, start the devlog video there and return undefined once its Session got the prompt,
- * else why not; in the projects view, make the video's folder and write the prompt for the agent that builds the game.
+ * else why not, and hand a refusal that comes after the dialog left the page to the Session that opened for the video;
+ * in the projects view, make the video's folder and write the prompt for the agent that builds the game.
  */
 type DialogMode =
-  | { readonly placement: CreateDevlogPlacement; readonly send: (request: DevlogEpisodeRequest) => Promise<string | undefined> }
+  | {
+    readonly placement: CreateDevlogPlacement
+    readonly send: (request: DevlogEpisodeRequest) => Promise<DevlogStartRefusal | undefined>
+    readonly report: (refusal: DevlogStartRefusal) => void
+  }
   | {
     readonly placement: 'project'
     readonly title: string
@@ -196,21 +247,54 @@ function Preview({ url, file, label }: { readonly url: string | undefined; reado
 }
 
 /**
- * Render the Create devlog button of a Session and its dialog.
+ * Render the Create devlog button of a Session and its dialog, and the toast of a refusal left for the Session.
  * @param props - composed slot props.
  * @returns the button, or null when the Session has no game project, its Peer may not prompt it, or the New Session
  * row shows a Session that is no longer blank, whose header has the button.
  */
 export function CreateDevlogButton({
-  sessionId, useWorkspaces, useAccess, useSession, t, placement, readDevlog, mediaUrl, start,
+  sessionId, useWorkspaces, useAccess, useSession, useRefusal, t, placement, readDevlog, mediaUrl, start, reportRefusal, dismissRefusal,
 }: CreateDevlogButtonProps) {
   const projectDir = useWorkspaces(state => state.items.find(workspace => workspace.sessionIds.includes(sessionId))?.path)
   const workspaceId = useWorkspaces(state => state.items.find(workspace => workspace.sessionIds.includes(sessionId))?.workspaceId)
   const mayPrompt = useAccess('session/prompt')
   const blank = useSession(state => state.blank)
-  if (projectDir === undefined || workspaceId === undefined || !mayPrompt || (placement === 'newSession' && !blank)) return null
-  const send = (request: DevlogEpisodeRequest): Promise<string | undefined> => start(workspaceId, projectDir, request)
-  return <CreateDevlogDialog projectDir={projectDir} mode={{ placement, send }} readDevlog={readDevlog} mediaUrl={mediaUrl} t={t} />
+  const refusal = useRefusal(state => state?.sessionId === sessionId ? state : null)
+  const visible = projectDir !== undefined && workspaceId !== undefined && mayPrompt && !(placement === 'newSession' && !blank)
+  // A shown button takes the refusal as its toast shows, so a toast that the user leaves before it fades does not come back.
+  const [shown, setShown] = useState<DevlogRefusalNotice | null>(null)
+  useEffect(() => {
+    if (!visible || refusal === null) return
+    setShown(refusal)
+    dismissRefusal(refusal.seq)
+  }, [visible, refusal, dismissRefusal])
+  if (!visible) return null
+  const send = (request: DevlogEpisodeRequest): Promise<DevlogStartRefusal | undefined> => start(workspaceId, projectDir, request)
+  const report = (refused: DevlogStartRefusal): void => {
+    if (refused.sessionId !== undefined) reportRefusal(refused.sessionId, refused.message)
+  }
+  return (
+    <>
+      <CreateDevlogDialog projectDir={projectDir} mode={{ placement, send, report }} readDevlog={readDevlog} mediaUrl={mediaUrl} t={t} />
+      {shown !== null && <RefusalToast key={shown.seq} refusal={shown} done={() => { setShown(null) }} t={t} />}
+    </>
+  )
+}
+
+/**
+ * The toast of a refusal left for a Session, held long enough to read the reason.
+ * @param props.refusal - the refusal.
+ * @param props.done - called once the toast has faded.
+ * @param props.t - copy.
+ * @returns the toast.
+ */
+function RefusalToast({ refusal, done, t }: {
+  readonly refusal: DevlogRefusalNotice
+  readonly done: () => void
+  readonly t: CreateDevlogButtonProps['t']
+}) {
+  const text = t('devlog.failed', { message: refusal.message })
+  return <Toast text={text} icon={<IconWarningOutlineRegular />} holdMs={readingHold(text)} onDone={done} />
 }
 
 /**
@@ -255,6 +339,16 @@ function CreateDevlogDialog({ projectDir, mode, readDevlog, mediaUrl, t }: {
   const [copied, setCopied] = useState<'devlog.copied' | 'devlog.copyFailed'>()
   // The last prompt of this opening, by its request, so that Back and Create prompt again make no second folder.
   const written = useRef<{ readonly request: string; readonly prompt: string }>(undefined)
+  // Counts the openings and closings: a devlog read applies only while the opening that started it is the open one, so
+  // a slow read never replaces a later opening's devlog or resets the choice made there.
+  const opening = useRef(0)
+  // Whether the dialog is on the page: navigation to the video's Session takes away a dialog of another Session while
+  // Next waits, and that Session shows the refusal instead.
+  const present = useRef(false)
+  useEffect(() => {
+    present.current = true
+    return () => { present.current = false }
+  }, [])
   const promptArea = useRef<HTMLTextAreaElement>(null)
   const options = useRef<HTMLDivElement>(null)
   // Set by Back, so that the dialog's fields take the focus from the prompt view's buttons, which leave with it.
@@ -276,12 +370,14 @@ function CreateDevlogDialog({ projectDir, mode, readDevlog, mediaUrl, t }: {
   }, [prompt])
 
   const show = (): void => {
+    const turn = ++opening.current
     setOpen(true)
     setFailure(undefined)
     setPrompt(undefined)
     written.current = undefined
     setLoaded({ state: 'loading' })
     void readDevlog(projectDir).then((result) => {
+      if (turn !== opening.current) return
       if ('view' in result) {
         setLoaded({ state: 'ready', view: result.view })
         setChoice(initialChoice(result.view.entries))
@@ -290,8 +386,12 @@ function CreateDevlogDialog({ projectDir, mode, readDevlog, mediaUrl, t }: {
       }
     })
   }
+  const hide = (): void => {
+    opening.current += 1
+    setOpen(false)
+  }
   const close = (): void => {
-    if (!sending) setOpen(false)
+    if (!sending) hide()
   }
   const entries = loaded.state === 'ready' ? loaded.view.entries : []
   const toggleEntry = (entry: DevlogEntryView, on: boolean): void => {
@@ -337,13 +437,17 @@ function CreateDevlogDialog({ projectDir, mode, readDevlog, mediaUrl, t }: {
     setSending(true)
     setFailure(undefined)
     const refused = await mode.send(request)
+    if (!present.current) {
+      if (refused !== undefined) mode.report(refused)
+      return
+    }
     setSending(false)
     if (refused !== undefined) {
-      setFailure(t('devlog.failed', { message: refused }))
+      setFailure(t('devlog.failed', { message: refused.message }))
       return
     }
     setNotes('')
-    setOpen(false)
+    hide()
   }
   const copy = (): void => {
     if (prompt === undefined || mode.placement !== 'project') return

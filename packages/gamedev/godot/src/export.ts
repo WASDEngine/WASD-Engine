@@ -19,9 +19,10 @@
  * the 64-bit x86 executable with the pack embedded, so the game is one `.exe` file; for macOS, a universal `.app`
  * bundle for Intel and Apple silicon, signed ad hoc, since an Apple silicon Mac runs no unsigned code. Neither build
  * carries a publisher's signature, so Windows SmartScreen and macOS Gatekeeper ask before a downloaded copy first runs.
- * A desktop build opens full screen unless the project describes its main window itself ({@link customWindow}): for its
- * run, the export names full screen in `project.godot` for export templates only, so runs of the project in WASD
- * Engine keep their window ({@link withExportFullScreen}).
+ * A desktop build opens full screen when the project's stretch mode scales the game to the window and the project does
+ * not describe its main window itself ({@link opensFullScreen}): for its run, the export names full screen in
+ * `project.godot` for export templates only, so runs of the project in WASD Engine keep their window
+ * ({@link withExportFullScreen}). Other builds open the project's window.
  *
  * A mobile export (`WASD Engine Android`, `WASD Engine iOS`) builds for phones and tablets. For Android, it writes one
  * APK file named after the game for 64-bit ARM devices, signed with the key the caller names through the environment of
@@ -68,6 +69,7 @@ import { turnOffBlenderImport } from './blender-import.ts'
 import { runGodotCommand, type GodotCommandOutcome } from './command.ts'
 import { nameIdentifier, newAppIdentifier, storedAppIdentifier, withAppIdentifier, type AppIdentifierPlatform } from './identifiers.ts'
 import { IOS_SPLASH_SETTING_WARNING, iosBinaryName, removeTeam, UNSET_TEAM_ID } from './ios.ts'
+import { parseProjectWindow } from './launch.ts'
 import { consoleLines, describeEditorStall, describeExit, formatSeconds, lastLines } from './output.ts'
 import { FAILURE_OUTPUT_LINES } from './run.ts'
 import { parseProjectSettings } from './project.ts'
@@ -386,6 +388,18 @@ export function customWindow(projectText: string): boolean {
 }
 
 /**
+ * Whether a project's desktop builds open full screen: its stretch mode, `display/window/stretch/mode`, scales the game
+ * to the window (`canvas_items` or `viewport`), and it does not describe its main window itself ({@link customWindow}).
+ * With the stretch mode `disabled`, Godot's default, a full screen window would show the game's 2D content at its own
+ * size in the screen's top-left corner, so the builds of such a project keep its window.
+ * @param projectText - `project.godot` text.
+ * @returns whether a desktop export names full screen as the build's window mode ({@link withExportFullScreen}).
+ */
+export function opensFullScreen(projectText: string): boolean {
+  return parseProjectWindow(projectText).stretch !== 'disabled' && !customWindow(projectText)
+}
+
+/**
  * Add a line to a `project.godot` section, after the section's own lines, so that Godot reads it last, or remove that
  * line again; no other line changes.
  * @param projectText - `project.godot` text.
@@ -428,8 +442,8 @@ export function withExportSplash(projectText: string, named: boolean): string {
 
 /**
  * Name full screen as the window mode of a project's exported builds ({@link EXPORT_FULL_SCREEN_LINE}), or remove that
- * line again; no other line changes. An export names it only for a project that does not describe its main window
- * itself ({@link customWindow}), and removes it only after naming it, since a project may set the same line.
+ * line again; no other line changes. An export names it only for a project whose builds open full screen
+ * ({@link opensFullScreen}), and removes it only after naming it, since a project may set the same line.
  * @param projectText - `project.godot` text.
  * @param named - whether the text names the mode.
  * @returns the new text; a `[display]` section is added at the end when the project has none.
@@ -1130,10 +1144,11 @@ export function errorLines(lines: readonly string[]): string[] {
 }
 
 /**
- * The failure of an export whose Godot run wrote no build: how the run ended, and after its deadline where Godot stood
- * then and the setting that sets the deadline, followed by Godot's errors, else the end of its output.
+ * The failure of an export whose Godot run wrote no build or reached its deadline, which may have stopped Godot while it
+ * wrote a file: how the run ended, and after its deadline where Godot stood then and the setting that sets the
+ * deadline, followed by Godot's errors, else the end of its output.
  * @param label - what the message calls the export, such as `Web`.
- * @param missing - the files the export did not write.
+ * @param missing - the files the export did not write; empty for a run that wrote them all before its deadline.
  * @param outcome - how Godot's run ended.
  * @param lines - Godot's output lines, stderr first.
  * @param timeoutMs - the run's deadline.
@@ -1142,10 +1157,11 @@ export function errorLines(lines: readonly string[]): string[] {
 function exportFailure(
   label: string, missing: string, outcome: GodotCommandOutcome, lines: readonly string[], timeoutMs: number,
 ): GodotExportError {
+  const unwritten = missing === '' ? ', so the files it wrote may be incomplete' : ` without writing ${missing}`
   const ended = outcome.timedOut
-    ? `did not finish within ${formatSeconds(timeoutMs)} without writing ${missing}. ${describeEditorStall(outcome.stdout, outcome.silentMs)} `
+    ? `did not finish within ${formatSeconds(timeoutMs)}${unwritten}. ${describeEditorStall(outcome.stdout, outcome.silentMs)} `
       + 'The godot plugin\'s exportTimeoutMs setting sets the time limit.'
-    : `ended (${describeExit(outcome.exit)}) without writing ${missing}.`
+    : `ended (${describeExit(outcome.exit)})${unwritten}.`
   const errors = errorLines(lines).slice(-FAILURE_OUTPUT_LINES).join('\n')
   const tail = errors || lastLines(outcome.stderr, FAILURE_OUTPUT_LINES) || lastLines(outcome.stdout, FAILURE_OUTPUT_LINES)
   return new GodotExportError(`The Godot ${label} export ${ended}${tail === '' ? '' : `\nLast output:\n${tail}`}`)
@@ -1164,7 +1180,7 @@ interface ExportOutcome {
  * @param options - process parameters, project, template, and output folder.
  * @param plan - the preset, the target file, and the files it must write.
  * @returns the exported files, the note about the Blender importer, and Godot's export warnings.
- * @throws {GodotExportError} when the process ends without writing the required files.
+ * @throws {GodotExportError} when the process ends without writing the required files or reaches its deadline.
  */
 async function runExport(options: ExportOptions, plan: ExportPlan): Promise<ExportOutcome> {
   requireOwnOutputDir(options.projectDir, options.outputDir)
@@ -1198,7 +1214,7 @@ async function runExport(options: ExportOptions, plan: ExportPlan): Promise<Expo
       await rm(restoreRecordPath(options.restoreDir, options.projectDir), { force: true })
     }
     options.signal.throwIfAborted()
-    await plan.finish?.()
+    if (!outcome.timedOut) await plan.finish?.()
     const files: { path: string; bytes: number }[] = []
     for (const entry of await readdir(options.outputDir, { withFileTypes: true })) {
       if (entry.isFile()) files.push({ path: entry.name, bytes: (await stat(join(options.outputDir, entry.name))).size })
@@ -1206,7 +1222,8 @@ async function runExport(options: ExportOptions, plan: ExportPlan): Promise<Expo
     files.sort((left, right) => left.path.localeCompare(right.path))
     const missing = plan.required.filter(name => !files.some(file => file.path === name))
     const lines = [...consoleLines(outcome.stderr), ...consoleLines(outcome.stdout)]
-    if (missing.length > 0) throw exportFailure(plan.label, missing.join(', '), outcome, lines, options.timeoutMs)
+    // The deadline may have stopped Godot while it wrote a file, so an export that reached it fails whatever it wrote.
+    if (outcome.timedOut || missing.length > 0) throw exportFailure(plan.label, missing.join(', '), outcome, lines, options.timeoutMs)
     const warnings = [...new Set(lines.filter(line => line.startsWith('WARNING:')).map(line => line.slice('WARNING:'.length).trim()))]
     return { files, blenderNote, warnings }
   }, { signal: options.signal, waitMs: options.timeoutMs })
@@ -1220,7 +1237,7 @@ async function runExport(options: ExportOptions, plan: ExportPlan): Promise<Expo
  * warnings follow, with the places {@link exportWarnings} keeps for them.
  * @param options - process parameters, project, template, and output folder.
  * @returns the exported files.
- * @throws {GodotExportError} when the process ends without writing the page, engine, and pack.
+ * @throws {GodotExportError} when the process ends without writing the page, engine, and pack, or reaches its deadline.
  */
 export async function exportWeb(options: WebExportOptions): Promise<GodotWebExport> {
   const project = await readFile(join(options.projectDir, PROJECT_FILE), 'utf8')
@@ -1261,7 +1278,7 @@ export async function exportWeb(options: WebExportOptions): Promise<GodotWebExpo
  * output folder run one at a time, across Hosts too.
  * @param options - process parameters, project, the Linux x86_64 release template, and output folder.
  * @returns the executable.
- * @throws {GodotExportError} when the process ends without writing the executable.
+ * @throws {GodotExportError} when the process ends without writing the executable or reaches its deadline.
  */
 export async function exportServer(options: ExportOptions): Promise<GodotServerExport> {
   const outcome = await runExport(options, {
@@ -1318,10 +1335,7 @@ interface PackagedExportPlan {
   readonly label: string
   /** The VRAM compression formats the build needs imported. */
   readonly formats: readonly TextureFormat[]
-  /**
-   * Whether the build opens full screen when the project does not describe its main window itself
-   * ({@link customWindow}).
-   */
+  /** Whether the build opens full screen when the project's settings let it ({@link opensFullScreen}). */
   readonly fullScreen: boolean
   /** The `export_presets.cfg` text of the export, from the project's own text, the game's name, and its identifier. */
   readonly presets: (original: string | undefined, name: string | undefined, identifier: string | undefined) => string
@@ -1414,15 +1428,15 @@ async function holdsEntry(directory: string, suffix: string): Promise<boolean> {
  * time, across Hosts too. While it runs, the export turns on the import of the platform's VRAM compression formats in
  * `project.godot`, for a project without a boot splash image of its own names WASD Engine's ({@link wasdSplash}) at
  * {@link EXPORT_SPLASH_PATH} as the boot splash, and, when the plan asks for it, names full screen as the build's
- * window mode for a project that does not describe its main window itself ({@link withExportFullScreen}). Afterwards
- * it deletes that image and restores `project.godot`, also when the file changed meanwhile, in which case only those
- * settings return to their earlier values. The app identifier that the plan's platform gets
+ * window mode for a project whose builds open full screen ({@link opensFullScreen}, {@link withExportFullScreen}).
+ * Afterwards it deletes that image and restores `project.godot`, also when the file changed meanwhile, in which case
+ * only those settings return to their earlier values. The app identifier that the plan's platform gets
  * ({@link projectAppIdentifier}) stays in `project.godot`.
  * @param options - process parameters, project, template, and output folder.
  * @param plan - the preset, the formats, and where the build goes.
  * @returns the build.
- * @throws {GodotExportError} when the process ends without writing the build, or when `project.godot` keeps an app
- * identifier that the platform does not accept.
+ * @throws {GodotExportError} when the process ends without writing the build or reaches its deadline, or when
+ * `project.godot` keeps an app identifier that the platform does not accept.
  */
 async function runPackagedExport(options: ExportOptions, plan: PackagedExportPlan): Promise<PackagedExportOutcome> {
   requireOwnOutputDir(options.projectDir, options.outputDir)
@@ -1446,7 +1460,7 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
     const before = textureImports(projectText)
     const missing = plan.formats.filter(format => before[format] !== 'true')
     const splash = wasdSplash(projectText)
-    const fullScreen = plan.fullScreen && !customWindow(projectText)
+    const fullScreen = plan.fullScreen && opensFullScreen(projectText)
     const imported = withTextureImports(projectText, Object.fromEntries(missing.map(format => [format, 'true'])))
     const splashed = withExportSplash(imported, splash !== undefined)
     const exportText = fullScreen ? withExportFullScreen(splashed, true) : splashed
@@ -1493,7 +1507,8 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
     options.signal.throwIfAborted()
     const lines = [...consoleLines(outcome.stderr), ...consoleLines(outcome.stdout)]
     const built = await stat(join(options.outputDir, target.required)).then(found => found.isFile(), () => false)
-    if (!built) throw exportFailure(plan.label, target.entry, outcome, lines, options.timeoutMs)
+    // The deadline may have stopped Godot while it wrote the build, so an export that reached it fails whatever it wrote.
+    if (outcome.timedOut || !built) throw exportFailure(plan.label, built ? '' : target.entry, outcome, lines, options.timeoutMs)
     await plan.finish?.(target)
     const entry = await stat(join(options.outputDir, target.entry))
     const warnings = [...new Set(lines.filter(line => line.startsWith('WARNING:')).map(line => line.slice('WARNING:'.length).trim()))]
@@ -1509,10 +1524,11 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
 
 /**
  * Export a project for one desktop platform into one ZIP file named after the game, as {@link runPackagedExport} runs
- * an export. The build opens full screen unless the project describes its main window itself ({@link customWindow}).
+ * an export. The build opens full screen when the project's stretch mode scales the game to the window, unless the
+ * project describes its main window itself ({@link opensFullScreen}), and otherwise opens the project's window.
  * @param options - process parameters, project, platform, template, and output folder.
  * @returns the exported ZIP file.
- * @throws {GodotExportError} when the process ends without writing the ZIP file.
+ * @throws {GodotExportError} when the process ends without writing the ZIP file or reaches its deadline.
  */
 export async function exportDesktop(options: DesktopExportOptions): Promise<GodotDesktopExport> {
   const microphone = usesMicrophone(await readFile(join(options.projectDir, PROJECT_FILE), 'utf8'))
@@ -1540,7 +1556,8 @@ export async function exportDesktop(options: DesktopExportOptions): Promise<Godo
  * platform ({@link projectAppIdentifier}).
  * @param options - process parameters, project, platform, template, output folder, and the platform's signing.
  * @returns the build.
- * @throws {GodotExportError} when the process ends without writing the APK file or the Xcode project.
+ * @throws {GodotExportError} when the process ends without writing the APK file or the Xcode project, or reaches its
+ * deadline.
  */
 export async function exportMobile(options: MobileExportOptions): Promise<GodotMobileExport> {
   const common = {

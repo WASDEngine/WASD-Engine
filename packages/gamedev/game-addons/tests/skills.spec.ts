@@ -85,7 +85,7 @@ describe('gameAddonSkillProvider', () => {
     const listed = candidatesOf(await provider.list({ cwd: project }))
     expect(listed.map(skill => [skill.name, skill.description])).toEqual([
       ['other-camera', 'This project has a copy of Other Camera of unknown version without a WASD Engine record; this guide is for 0.1. game_addons action api, id other-camera, lists what the copy declares; action install, id other-camera, replace true, puts 0.1 in its place and keeps the old folder, with any changes made in it, in .wasdengine/backups/other-camera/. other-camera is installed in this project. Load before using it.'],
-      ['test-camera', 'This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project\'s copy declares; action install, id test-camera, updates the copy and keeps the old folder, with any changes made in it, in .wasdengine/backups/test-camera/. test-camera is installed in this project. Load before using it.'],
+      ['test-camera', 'This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project\'s copy declares; action install, id test-camera, replaces 1.1.0 with 1.2.0 and keeps the old folder, with any changes made in it, in .wasdengine/backups/test-camera/. test-camera is installed in this project. Load before using it.'],
       // A Blender add-on keeps no copy in the project.
       ['test-trees', 'test-trees is installed in this project. Load before using it.'],
     ])

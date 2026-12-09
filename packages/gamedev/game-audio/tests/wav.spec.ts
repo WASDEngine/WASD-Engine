@@ -95,6 +95,22 @@ describe('decodeWav', () => {
     expect(decodeWav(cut.subarray(0, cut.length - 2)).frames).toBe(1)
   })
 
+  it('reads a data chunk that states 0 bytes, as a writer that streams leaves it, to the end of the file', () => {
+    const format = formatChunk({ code: WAVE_FORMAT_PCM, bits: 16, channels: 2 })
+    const frames = new Bytes().int(1, 2).int(2, 2).int(3, 2).int(4, 2).bytes
+    const streamed = riff([['fmt ', format], ['data', frames]])
+    const view = new DataView(streamed.buffer, streamed.byteOffset)
+    view.setUint32(4, 0, true)
+    view.setUint32(streamed.length - frames.length - 4, 0, true)
+    const audio = decodeWav(streamed)
+    expect(audio.frames).toBe(2)
+    expect([...audio.samples].map(sample => sample * 32_768)).toEqual([1, 2, 3, 4])
+    // From the start of the file, the frames count to the end of the whole file, without a half frame at its end.
+    const head = streamed.subarray(0, streamed.length - frames.length)
+    expect(findWavData(head, streamed.length + 3)?.frames).toBe(2)
+    expect(decodeWav(head).frames).toBe(0)
+  })
+
   it('names why a file does not decode, and refuses an encoding the caller does not take', () => {
     const pcm = formatChunk({ code: WAVE_FORMAT_PCM, bits: 16 })
     expect(failure(new Uint8Array(8))).toBe('not-wave')

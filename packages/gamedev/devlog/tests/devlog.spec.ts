@@ -2,7 +2,8 @@
  * The devlog's folder: `devlog/DEVLOG.md` starts with its heading and gets each entry under a heading of the computer's
  * local date, shared by the entries of one day and never rewriting what the file holds; the entries' videos move and
  * their images are copied into `devlog/videos/` and `devlog/images/` under the date and title, linked from the entry by
- * their paths in the folder; Godot skips the folder and git merges `DEVLOG.md` by union; what the devlog does not take
+ * their paths in the folder, and a video whose old name cannot be removed counts as copied; Godot skips the folder and
+ * git merges `DEVLOG.md` by union; what the devlog does not take
  * is refused before anything is written, and an entry whose writing fails puts its files back, but never over a file
  * that took a video's old path; parallel entries are written one at a time.
  */
@@ -16,8 +17,11 @@ import {
   titleSlug, type DevlogEntryRequest,
 } from '../src/devlog.ts'
 
-/** What a spec does before each append to DEVLOG.md, such as failing it; nothing by default. */
-const before = vi.hoisted(() => ({ append: (): Promise<void> => Promise.resolve() }))
+/** What a spec does before each append to DEVLOG.md and before each removal of a path, such as failing it; nothing by default. */
+const before = vi.hoisted(() => ({
+  append: (): Promise<void> => Promise.resolve(),
+  remove: (_path: string): Promise<void> => Promise.resolve(),
+}))
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
   return {
@@ -25,6 +29,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     appendFile: async (...args: Parameters<typeof actual.appendFile>) => {
       await before.append()
       await actual.appendFile(...args)
+    },
+    rm: async (...args: Parameters<typeof actual.rm>) => {
+      await before.remove(String(args[0]))
+      await actual.rm(...args)
     },
   }
 })
@@ -43,6 +51,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   before.append = () => Promise.resolve()
+  before.remove = () => Promise.resolve()
   vi.useRealTimers()
   await rm(root, { recursive: true, force: true })
 })
@@ -248,6 +257,26 @@ describe('Devlog.add', () => {
     expect(await readFile(video, 'utf8')).toBe('new recording')
     expect(await readFile(join(project, 'devlog/videos/2026-11-30-double-jump.mp4'), 'utf8')).toBe('video')
     expect(await devlogText()).toBe(written)
+  })
+
+  it('counts a video whose old name cannot be removed as copied, and takes back only its new name when the devlog fails to be written', async () => {
+    await file('devlog/DEVLOG.md', `${DEVLOG_HEADER}\n## 2026-11-29\n\n### Start\n\nA cube that moves.\n`)
+    const video = await file('recordings/clip.mp4', 'video')
+    // Another program holds the recording open, so its old name cannot be removed.
+    const held = await realpath(video)
+    const busy = Object.assign(new Error('EBUSY: resource busy or locked, unlink'), { code: 'EBUSY' })
+    before.remove = path => path === held ? Promise.reject(busy) : Promise.resolve()
+    const devlog = new Devlog(LIMITS)
+    const added = await devlog.add(project, entry('Double jump', ['recordings/clip.mp4']), signal)
+    expect(added.media).toEqual([{ path: 'devlog/videos/2026-11-30-double-jump.mp4', from: 'recordings/clip.mp4', action: 'copied' }])
+    expect(await readFile(video, 'utf8')).toBe('video')
+    expect(await readFile(join(project, 'devlog/videos/2026-11-30-double-jump.mp4'), 'utf8')).toBe('video')
+
+    const failed = Object.assign(new Error('EIO: i/o error, write'), { code: 'EIO' })
+    before.append = () => Promise.reject(failed)
+    await expect(devlog.add(project, entry('Wall slide', ['recordings/clip.mp4']), signal)).rejects.toBe(failed)
+    expect(await readFile(video, 'utf8')).toBe('video')
+    expect(await exists('devlog/videos/2026-11-30-wall-slide.mp4')).toBe(false)
   })
 
   it('writes nothing once the signal aborted', async () => {

@@ -15,12 +15,13 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { Session, SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import * as TimeoutPolicy from '@deepseek-ai/dsh-tool-call-timeout-policy'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { type ToolErrorInfo, type ToolExecutionResult, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { ApprovalOutcome, ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadCatalog, loadGuides } from '../src/catalog.ts'
 import { BACKUPS_DIR, GameAddonManager } from '../src/manager.ts'
 import { MCP_WORDING } from '../src/mcp.ts'
@@ -38,6 +39,7 @@ const RESULT_CHARS = 8192
 const BATCH_CHARS = 40_000
 
 afterEach(async () => {
+  vi.useRealTimers()
   await ctx?.fiber.dispose()
   ctx = undefined
   await dir?.cleanup()
@@ -68,8 +70,10 @@ interface SetupOptions {
   readonly batchChars?: number
   /** What each import of the project reports; default one parse error, and null for no Godot runtime. */
   readonly importIssues?: readonly string[] | null
-  /** Runs before each download with its URL, as when the user stops the call while an archive downloads. */
-  readonly onDownload?: (url: string) => void
+  /** Runs before each download with its URL and signal, as a download that lasts until the call runs out of time. */
+  readonly onDownload?: (url: string, signal: AbortSignal) => Promise<void>
+  /** Runs as each import of the project starts, with its signal, as an import that lasts until the call runs out of time. */
+  readonly onImport?: (signal: AbortSignal) => Promise<void>
 }
 
 async function setup(wording: GameAddonToolWording = SESSION_WORDING, options: SetupOptions = {}): Promise<Setup> {
@@ -87,16 +91,17 @@ async function setup(wording: GameAddonToolWording = SESSION_WORDING, options: S
     downloads: {
       cacheDir: join(dir.root, 'archives'),
       fetch: async (url, signal) => {
-        options.onDownload?.(url)
+        await options.onDownload?.(url, signal)
         return await downloads.fetch(url, signal)
       },
     },
     blenderStore: join(dir.root, 'store'),
     assetsDir: join(dir.root, 'assets'),
-    importProject: (projectDir) => {
+    importProject: async (projectDir, signal) => {
       imports.push(projectDir)
+      await options.onImport?.(signal)
       const issues = options.importIssues === undefined ? ['res://player.gd:4: Parse Error: x'] : options.importIssues
-      return Promise.resolve(issues === null ? undefined : { issues })
+      return issues === null ? undefined : { issues }
     },
     now: () => new Date('2026-11-11T12:00:00Z'),
     changed: () => {},
@@ -106,6 +111,8 @@ async function setup(wording: GameAddonToolWording = SESSION_WORDING, options: S
   provideWorkingDirectoryFixture(ctx, join(dir.root, 'work'))
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
+  // The time limit that the tool declares, enforced as a Session's calls have it enforced.
+  await ctx.plugin(TimeoutPolicy)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
@@ -160,6 +167,28 @@ function failure(result: ToolExecutionResult): ToolErrorInfo | undefined {
 /** The length of a text in Unicode code points. */
 function codePoints(value: string): number {
   return Array.from(value).length
+}
+
+/** Wait until a signal fires, then fail with its reason, as a download or a Godot import that it stops does. */
+function untilAborted(signal: AbortSignal): Promise<void> {
+  return new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => { reject(signal.reason as Error) }, { once: true })
+  })
+}
+
+/**
+ * Make a call while time passes on a fake clock: once `reached` settles, as when a download or the import of the
+ * project starts to wait, the clock moves on to just before the end of the time limit that the tool declares, which
+ * the executor counts from before the call starts.
+ * @returns the call's result.
+ */
+async function callUntilLimit(state: Setup, args: Record<string, unknown>, reached: Promise<void>): Promise<ToolExecutionResult> {
+  const timeoutMs = ctx!.tools.get(TOOL_NAME)?.timeoutMs as number
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+  const pending = call(state, args)
+  await reached
+  await vi.advanceTimersByTimeAsync(timeoutMs - 1)
+  return await pending
 }
 
 describe('game_addons', () => {
@@ -328,7 +357,7 @@ describe('game_addons', () => {
     expect(failure(noId)).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
   })
 
-  it('shows the guide of an add-on that the project has in another version after the versions and the calls that list and update its copy', async () => {
+  it('shows the guide of an add-on that the project has in another version after the versions and the calls that list its copy and replace it', async () => {
     const state = await setup()
     await call(state, { action: 'install', id: 'test-camera' })
     // As WASD Engine recorded the add-on that an earlier catalog installed, which the developer then changed.
@@ -338,7 +367,7 @@ describe('game_addons', () => {
     await writeFile(join(state.project, 'addons', 'test_camera', 'own.gd'), 'extends Node\n')
     const declared = 'Its classes, signals, functions, and properties with their types: game_addons action api, id test-camera.'
     expect(text(await call(state, { action: 'guide', id: 'test-camera' }))).toBe([
-      `This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares; action install, id test-camera, updates the copy and keeps the old folder, with any changes made in it, in ${BACKUPS_DIR}/test-camera/.`,
+      `This project has Test Camera 1.1.0; this guide is for 1.2.0. game_addons action api, id test-camera, lists what the project's copy declares; action install, id test-camera, replaces 1.1.0 with 1.2.0 and keeps the old folder, with any changes made in it, in ${BACKUPS_DIR}/test-camera/.`,
       '# test-camera\n\nUse it like this.',
       declared,
     ].join('\n\n'))
@@ -596,7 +625,7 @@ describe('game_addons', () => {
     ].join('\n'))
   })
 
-  it('says when a call of several add-ons left the import to godot_run: without a Godot runtime, or stopped before the import', async () => {
+  it('says when a call of several add-ons left the import to godot_run without a Godot runtime', async () => {
     const state = await setup(SESSION_WORDING, { catalog: interfaceAddons, importIssues: null })
     expect(text(await call(state, { action: 'install', ids: ['test-hud', 'test-menu'] }))).toBe([
       `Installed 2 add-ons in ${state.project}.`,
@@ -605,34 +634,57 @@ describe('game_addons', () => {
       'No Godot runtime is installed, so the project was not imported; godot_run imports it once Godot is installed.',
       'Their guides are now the skills test-hud, test-menu. Whoever writes the code that uses them reads two things first, in one message: those skills and what their scripts declare (action api, ids). Do not search an add-on\'s source for names.',
     ].join('\n'))
-    await ctx?.fiber.dispose()
-    await dir?.cleanup()
-    const stop = new AbortController()
-    const stopped = await setup(SESSION_WORDING, {
+  })
+
+  it('names what a call of several add-ons installed when its time runs out during a download, before the executor\'s time limit would replace the result, and fails with its own time limit when it installed nothing', async () => {
+    let downloading!: () => void
+    let reached = new Promise<void>((resolve) => { downloading = resolve })
+    const state = await setup(SESSION_WORDING, {
       catalog: interfaceAddons,
-      onDownload: (url) => {
-        // The call's deadline passes while the camera's archive downloads.
-        if (url === URLS.camera) stop.abort(new Error('The call ran out of time.'))
+      onDownload: async (url, signal) => {
+        if (url !== URLS.camera) return
+        // The camera's archive downloads until the call's time runs out.
+        downloading()
+        await untilAborted(signal)
       },
     })
-    // A deadline, unlike the user's Stop, which the executor reports as an aborted call, leaves the result to the model.
-    const definition = gameAddonToolDefinition({
-      manager: stopped.manager,
-      guides: new Map(),
-      resultChars: RESULT_CHARS,
-      batchChars: BATCH_CHARS,
-      project: () => Promise.resolve(stopped.project),
-    }, SESSION_WORDING)
-    const value = await definition.execute({ action: 'install', ids: ['test-hud', 'test-camera', 'test-trees'] }, { signal: stop.signal } as ToolRunContext) as JsonValue
-    expect(definition.output.render({}, value).map(block => block.type === 'text' ? block.text : '').join('')).toBe([
-      `Installed 1 add-on in ${stopped.project}.`,
+    const result = await callUntilLimit(state, { action: 'install', ids: ['test-hud', 'test-camera', 'test-trees'] }, reached)
+    const late = 'The call ran out of time; install the add-ons that it did not install in another call.'
+    expect([result.isError, text(result)]).toEqual([false, [
+      `Installed 1 add-on in ${state.project}.`,
       '- Test HUD 0.1 (MIT): addons/test_hud.',
-      'Not installed: test-camera: The call ran out of time.',
-      'Not installed: test-trees: The call ran out of time.',
+      `Not installed: test-camera: ${late}`,
+      `Not installed: test-trees: ${late}`,
       'The call was stopped before it imported the project; godot_run imports it.',
       'Its guide is now the skill test-hud. Whoever writes the code that uses it reads two things first, in one message: that skill and what its scripts declare (action api, id). Do not search an add-on\'s source for names.',
-    ].join('\n'))
-    expect(stopped.imports).toEqual([])
+    ].join('\n')])
+    expect(state.imports).toEqual([])
+    vi.useRealTimers()
+    reached = new Promise<void>((resolve) => { downloading = resolve })
+    const none = await callUntilLimit(state, { action: 'install', id: 'test-camera' }, reached)
+    expect([failure(none), text(none)]).toEqual([{ name: 'GameAddonError', code: 'GAME_ADDON_TIMED_OUT' }, expect.stringContaining(late)])
+  })
+
+  it('names what a call installed when its time runs out during the import of the project', async () => {
+    let importing!: () => void
+    const reached = new Promise<void>((resolve) => { importing = resolve })
+    const state = await setup(SESSION_WORDING, {
+      catalog: interfaceAddons,
+      onImport: async (signal) => {
+        // The import lasts until the call's time runs out, which ends it as it ends a Godot import that waits for its turn.
+        importing()
+        await untilAborted(signal)
+      },
+    })
+    const result = await callUntilLimit(state, { action: 'install', ids: ['test-hud', 'test-menu'] }, reached)
+    expect([result.isError, text(result)]).toEqual([false, [
+      `Installed 2 add-ons in ${state.project}.`,
+      '- Test HUD 0.1 (MIT): addons/test_hud.',
+      '- Test Menu 0.1 (MIT): addons/test_menu.',
+      'The call was stopped before it imported the project; godot_run imports it.',
+      'Their guides are now the skills test-hud, test-menu. Whoever writes the code that uses them reads two things first, in one message: those skills and what their scripts declare (action api, ids). Do not search an add-on\'s source for names.',
+    ].join('\n')])
+    expect(state.imports).toEqual([state.project])
   })
 
   it('keeps a result of several declaration lists within batchChars, naming the lists that did not fit for the next call', async () => {
