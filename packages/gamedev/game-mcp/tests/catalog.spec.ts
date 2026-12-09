@@ -118,24 +118,26 @@ describe('GameToolCatalog.instructions', () => {
     + 'tested add-ons, and a game you run and look at. Use them by default: skip one that fits the work only when it cannot do what the game '
     + 'needs or would make it worse, never to save time, and tell the user why.'
 
-  // Each message an agent sends re-reads its whole context, so it reads only the guides of the tools it calls itself.
+  // Each message an agent sends re-reads its whole context, so it reads only the guides of the tools it calls itself; every
+  // helper it starts, also later ones, runs at high effort.
   const WORKING = 'Each message you send re-reads all you have read: read only what you need, and send a step\'s tool calls together. '
-    + 'Read a plugin\'s guide, from search_game_tools with plugin set to its id, before you use its tools yourself, not for work a helper '
-    + 'agent does. call_game_tool calls a tool your tool list lacks.'
+    + 'Read a plugin\'s guide, from search_game_tools with plugin set to its id, before you use its tools yourself, not for a helper\'s '
+    + 'work. call_game_tool calls a tool your tool list lacks. Start every helper agent at high effort.'
 
-  // Helpers start in one message, in the background where the agent's tool can, while the agent writes the code, and an agent
-  // given a batch makes it once.
+  // Helpers start in one message, in the background where the agent's tool can, helpers write the code beside the assets, a
+  // helper remakes a model from its script, and an agent given a batch makes it once.
   const STEPS = [
     'A new game takes three steps, under an hour with helpers:',
     '1. Plan, 5 minutes: create the project with create_game_project unless you have its folder, write project.godot, install the add-ons '
     + 'that fit from the index (game_addons action search), and write a plan file: the look, the rules all assets share, a line for each '
     + 'model (with its parts and empties), image, and sound with its path, size, and look, and the code\'s files with the names they share.',
-    '2. Make, 25 minutes: start all helper agents in one message, in the background and at high effort if your agent tool can. '
-    + 'Write the code while they work; if you must wait for them, a helper writes it. A batch is 15 minutes of work: about 8 models, '
+    '2. Make, 25 minutes: start all helper agents in one message, in the background if your agent tool can; helpers write the code too. '
+    + 'A batch is 15 minutes of work: about 8 models, '
     + '4 characters, 45 images, all the sounds, or 2,000 lines of code. A brief names the plan file and the batch. '
     + 'Code shows a stand-in until a planned file exists. Without helpers, make the batches yourself, code first.',
     '3. Finish, 20 minutes: run the game with every asset in it, play each feature the user asked for, fix what looks, plays, or sounds '
-    + 'wrong, review its graphics once, log it, and stop. Tell the user what you built, the tools and add-ons you used, and what is left.',
+    + 'wrong (a helper remakes a model from its script), review its graphics once, log it, and stop. Tell the user what you built, the '
+    + 'tools and add-ons you used, and what is left.',
     'Given a batch by another agent, make only that: read the plan and the guides of the tools you call, make each asset once, check the '
     + 'batch in one image or list, fix what is clearly wrong, start no helpers, and reply in at most 10 lines.',
   ].join('\n')

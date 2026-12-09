@@ -2,14 +2,14 @@
  * What a Godot add-on's GDScript declares, as action api lists it, made from the source when it is asked for, so it
  * cannot lag behind the source and reads third-party add-ons too. The list covers every script that an agent reaches by
  * name: one with a `class_name`, one registered as an autoload, and one that a listed script preloads under a public
- * constant. For each it gives the file, the class and what it extends, then each signal, enum with its names, public
- * constant and property (exported ones marked), and public function with its parameters' types and defaults, each
- * followed by the first sentence of the `##` comment above it. The keys of a constant dictionary come with it: each
- * key with its `##` comment and any entry of it that is a short one-line dictionary, or, for a dictionary of short
- * strings such as aliases, its pairs. A list that does not fit drops comment sentences, then those keys, then exported
- * properties, the longest scripts' first, and ends with a line that names the scripts it shortened; when that is not
- * enough, a line names the scripts it leaves out; both say how to read one script's whole list. Reading never throws on
- * GDScript it does not understand: a line it cannot read is left out.
+ * constant, those that the add-on's guide names first. For each it gives the file, the class and what it extends, then
+ * each signal, enum with its names, public constant and property (exported ones marked), and public function with its
+ * parameters' types and defaults, each followed by the first sentence of the `##` comment above it. The keys of a
+ * constant dictionary come with it: each key with its `##` comment and any entry of it that is a short one-line
+ * dictionary, or, for a dictionary of short strings such as aliases, its pairs. A list that does not fit drops comment
+ * sentences, then those keys, then exported properties, the longest scripts' first, and ends with a line that names the
+ * scripts it shortened; when that is not enough, a line names the scripts it leaves out; both say how to read one
+ * script's whole list. Reading never throws on GDScript it does not understand: a line it cannot read is left out.
  * @module @deepseek-ai/dsh-game-addons/src/api
  */
 import { lstat, readdir, readFile } from 'node:fs/promises'
@@ -863,16 +863,27 @@ function fitLists(heading: string, scripts: readonly ListedScript[], limit: numb
   return headOf(heading, limit)
 }
 
+/** Whether a guide's words hold a name of a listed script: its autoload name, its `class_name`, or the constant that preloads it. */
+function namedIn(words: ReadonlySet<string>, script: ListedScript): boolean {
+  return [script.autoload, script.info.className, script.preloadedBy?.name].some(name => name !== undefined && words.has(name))
+}
+
 /**
- * The list of what an add-on's scripts declare, as action api shows it.
+ * The list of what an add-on's scripts declare, as action api shows it: the scripts that the add-on's guide names come
+ * first, so that a list too long for its limit leaves out the scripts that the guide never uses, such as the data
+ * classes of many effects behind the nodes that a game adds.
  * @param id - the add-on's catalog id.
  * @param source - its scripts.
  * @param limit - most code points of the list, the host's `resultChars`.
+ * @param guide - the text of the add-on's guide; without it, the scripts keep their order.
  * @returns the list under its heading, within the limit; a list without scripts says that no script is reached by name.
  */
-export function declarationList(id: string, source: AddonSource, limit: number): string {
+export function declarationList(id: string, source: AddonSource, limit: number, guide = ''): string {
   const heading = `What ${id} declares (names that start with _ are left out):`
-  const scripts = listedScripts(readScripts(source), source.autoloads)
+  const listed = listedScripts(readScripts(source), source.autoloads)
+  const words = new Set(guide.match(/[\p{L}\p{N}_]+/gu))
+  const named = listed.filter(script => namedIn(words, script))
+  const scripts = [...named, ...listed.filter(script => !named.includes(script))]
   if (scripts.length === 0) {
     return headOf(`${heading}\nNo script of ${id} has a class_name, an autoload, or a preload under a constant of one that has; its guide says how to use it.`, limit)
   }

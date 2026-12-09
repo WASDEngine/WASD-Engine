@@ -27,7 +27,7 @@ import { readFile } from 'node:fs/promises'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool, ToolArgsError, type InferValue, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { declarationList, declaresNames, readAddonSource, referencedScript, scriptDeclarationList, scriptFiles } from './api.ts'
-import { CATEGORIES, GUIDE_FILE, guideReferences, parseGuide, queryTerms, type CatalogGuide } from './catalog.ts'
+import { CATEGORIES, GUIDE_FILE, guideReferences, parseGuide, queryTerms, type CatalogGuide, type ParsedGuide } from './catalog.ts'
 import { batchFailure, type GameAddonFailure } from './errors.ts'
 import { copyVersionNote, type GameAddonManager } from './manager.ts'
 import { CATEGORY_TITLES, GUIDES_HEADING } from './prompt.ts'
@@ -715,6 +715,12 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
     return source === undefined || declaresNames(source)
   }
 
+  /** The guide of an add-on of the catalog. */
+  async function addonGuide(id: string): Promise<ParsedGuide> {
+    const path = join(manager.catalog.folder(id), GUIDE_FILE)
+    return parseGuide(await readFile(path, 'utf8'), path)
+  }
+
   /**
    * One guide as action guide shows it for one id: a guide that goes with the add-ons, which names the add-ons in it
    * that the user turned off, or an add-on's guide, which notes when the project does not have the add-on or has a
@@ -733,8 +739,7 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
     }
     const addon = manager.usableEntry(id)
     const folder = manager.catalog.folder(id)
-    const path = join(folder, GUIDE_FILE)
-    const guide = parseGuide(await readFile(path, 'utf8'), path)
+    const guide = await addonGuide(id)
     const presence = await presenceOf(id)
     const lead = presence?.state === 'absent' ? `${addon.title} is not in this project; install it before following this guide.` : copyVersionNote(addon, presence)
     const note = lead === '' ? '' : `${lead}\n\n`
@@ -755,15 +760,13 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
     const own = host.guides.get(id)
     if (own !== undefined) return { id, title: id, reference, text: await referenceText(own.folder, own.body, id, reference, wording) }
     const addon = manager.usableEntry(id)
-    const folder = manager.catalog.folder(id)
-    const path = join(folder, GUIDE_FILE)
-    const guide = parseGuide(await readFile(path, 'utf8'), path)
-    return { id, title: addon.title, reference, text: await referenceText(folder, guide.body, id, reference, wording) }
+    const guide = await addonGuide(id)
+    return { id, title: addon.title, reference, text: await referenceText(manager.catalog.folder(id), guide.body, id, reference, wording) }
   }
 
   /**
    * What an add-on's scripts declare, as action api shows it for one id: the project's copy, else the catalog's own,
-   * or a line on why there is no list, within `resultChars`.
+   * with the scripts that its guide names first, or a line on why there is no list, within `resultChars`.
    * @throws {GameAddonError} for an unknown id, an add-on that the user turned off, and a project's copy that leads
    *   outside the project.
    * @throws {ToolArgsError} for a reference to a script that the add-on does not have.
@@ -778,7 +781,7 @@ export function gameAddonToolDefinition(host: GameAddonToolHost, wording: GameAd
         ? `${addon.title} (${id}) has its scripts only in a project that has it installed: install it with action install, then call action api with that project.`
         : `${addon.title} (${id}) is not installed in ${projectDir}, and its scripts come with its download: install it with action install first.`, limit)
     }
-    if (reference === undefined) return declarationList(id, source, limit)
+    if (reference === undefined) return declarationList(id, source, limit, (await addonGuide(id)).body)
     const script = referencedScript(source, reference)
     if (script === undefined) throw new ToolArgsError([`${id} has no script ${JSON.stringify(reference)}; its scripts are ${scriptFiles(source).join(', ')}.`])
     return scriptDeclarationList(id, source, script, limit)

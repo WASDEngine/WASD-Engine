@@ -393,7 +393,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 <a id="graphics-review"></a>
 ## 画面审查
 
-`graphics-review` 行挂载 [`@deepseek-ai/dsh-graphics-review`](../../packages/gamedev/graphics-review/README.zh.md)，它的 `graphics_review` 工具为会话的 agent 和连接的 agent 点评游戏画面的图片（例如 `godot_play` 某一步按其 `save` 给出的名称保存、并在同一条消息中随该调用传入的截图，或 `godot_screenshot`、`godot_view` 用 `save` 保存的截图）：给出至多三项优先修改和三项可选润色，附上要使用的 WASD Engine 工具和扩展，不给评分或结论。它的 `graphics-review` 系统提示词段落要求对 agent 自己制作的每批画面（放在一张图上，例如一批模型的总览图）以及运行中的游戏各审查一次，只为检查第一次审查要求的修改才对同一项工作进行第二次审查，并且不审查它下载的素材，例如来自 Poly Haven 的素材；该工具对用 `work` 命名的一项工作至多审查两次，按 Session 计数，经由 MCP 服务器时按游戏项目计数，并在最后一次审查之后记住该工作 `reviewMemoryMs` 的时长。面向模型的文字把审查者称为专门的画面专家审查模型；它是 WASD Engine 账号的模型路由 `deepseek-account`，配合点名 agent 所拥有的游戏工具和用户未关闭的目录扩展的审查者说明。
+`graphics-review` 行挂载 [`@deepseek-ai/dsh-graphics-review`](../../packages/gamedev/graphics-review/README.zh.md)，它的 `graphics_review` 工具为会话的 agent 和连接的 agent 点评游戏画面的图片（例如 `godot_play` 某一步按其 `save` 给出的名称保存、并在同一条消息中随该调用传入的截图，或 `godot_screenshot`、`godot_view` 用 `save` 保存的截图）：给出至多三项优先修改和三项可选润色，附上要使用的 WASD Engine 工具和扩展，不给评分或结论。它的 `graphics-review` 系统提示词段落要求对 agent 自己制作的每批画面（放在一张图上，例如一批模型的总览图）恰好审查三次，每次都在 agent 按上一次审查完成修改之后进行，对运行中的游戏恰好审查一次，并且不审查它下载的素材，例如来自 Poly Haven 的素材；该工具按 `kind` 和 `work` 命名，对一批画面至多审查三次，对运行中游戏的一个画面至多审查一次，按 Session 计数，经由 MCP 服务器时按游戏项目计数，并在一项工作最后一次审查之后记住它 `reviewMemoryMs` 的时长。面向模型的文字把审查者称为专门的画面专家审查模型；它是 WASD Engine 账号的模型路由 `deepseek-account`，配合点名 agent 所拥有的游戏工具和用户未关闭的目录扩展的审查者说明。
 
 | 数据 | 通道 | 时机 |
 |---|---|---|

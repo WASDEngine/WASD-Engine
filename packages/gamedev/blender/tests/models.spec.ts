@@ -15,7 +15,7 @@ import { TOOL_CALL_RESERVE_MS, type AppToolDependencies, type MachineResources }
 import { SHEETS_GITIGNORE } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { WorkerLaunch } from '../src/environment.ts'
 import {
-  BUILD_MODEL_SCRIPT, MODELS_FOLDER, PICTURE_VIEWS, buildModelsText, buildModelsTool, planModels,
+  BUILD_MODEL_SCRIPT, MODELS_FOLDER, PICTURE_VIEWS, buildModelsText, buildModelsTool, importedModules, planModels,
   type BuildModelsOptions, type ModelOutcome, type ModelReport, type ModelSpec, type SheetSpec,
 } from '../src/models.ts'
 import { BlenderScripts, type ScriptCall, type ScriptCallReport, type ScriptRunReport } from '../src/scripts.ts'
@@ -522,6 +522,88 @@ describe('runs', () => {
       expect(shown(result.images)).toEqual(['rat'])
       expect(result.text.endsWith(`${PICTURE_VIEWS} ${sentence}${AGAIN}`)).toBe(true)
     }
+  })
+})
+
+describe('sources of models built from outside the game', () => {
+  /** A run that also writes the .blend and the measurements at the spec's paths, as the driver does. */
+  const saving: RunEnding = async (spec, files) => {
+    if (spec.mode === 'model') {
+      await writeFile(spec.blend, `blend of ${spec.name}`)
+      await writeFile(spec.report, JSON.stringify(report(spec.name)))
+    }
+    return await done(spec, files)
+  }
+  /** A folder outside the game, such as one an agent keeps temporary files in. */
+  let scratch = ''
+  beforeEach(async () => {
+    await writeFile(join(root, 'game', 'project.godot'), 'config_version=5\n')
+    scratch = join(root, 'scratch', 'beasts')
+    await mkdir(scratch, { recursive: true })
+  })
+
+  it('names the modules a script imports, by the first name of each dotted path, each once', () => {
+    expect(importedModules([
+      'from wasd_model import *',
+      'from style import turn, turn_point',
+      'import math, os.path as p  # comment, not_a_module',
+      '    import numpy as np',
+      'x = 1  # import later',
+      'from style import fur',
+    ].join('\n'))).toEqual(['wasd_model', 'style', 'math', 'os', 'numpy'])
+  })
+
+  it('copies the script, the modules beside it that it imports, and the .blend with its measurements into assets/blend', async () => {
+    const { run } = harness(saving)
+    await writeFile(join(scratch, 'style.py'), 'from palette import FUR\n')
+    await writeFile(join(scratch, 'palette.py'), 'FUR = "#5f544a"\n')
+    await writeFile(join(scratch, 'notes.py'), 'unrelated = True\n')
+    await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\nfrom style import *\n')
+    const result = await run({ models: [{ script: join(scratch, 'rat.py'), glb: join(models, 'rat.glb') }] })
+    const kept = join(root, 'game', 'assets', 'blend', 'beasts')
+    expect((await readdir(kept)).sort()).toEqual(['palette.py', 'rat.blend', 'rat.json', 'rat.py', 'style.py'])
+    expect(await readFile(join(kept, 'rat.blend'), 'utf8')).toBe('blend of rat')
+    expect(await readFile(join(root, 'game', 'assets', 'blend', '.gdignore'), 'utf8')).toBe('')
+    expect(result.isError).toBeUndefined()
+    expect(result.text).toContain(`The game keeps copies of the scripts outside it, with their modules and .blend files, in ${kept}: `
+      + 'start later changes to those models there.')
+  })
+
+  it('copies only the scripts when the .blend lies in the game, and keeps a .gdignore that the user made', async () => {
+    const { run } = harness(saving)
+    await mkdir(join(root, 'game', 'assets', 'blend'), { recursive: true })
+    await writeFile(join(root, 'game', 'assets', 'blend', '.gdignore'), '# mine\n')
+    await writeFile(join(scratch, 'boar.py'), 'from wasd_model import *\n')
+    const blend = join(source, 'boar.blend')
+    await run({ models: [{ script: join(scratch, 'boar.py'), glb: join(models, 'boar.glb'), blend }] })
+    expect(await readdir(join(root, 'game', 'assets', 'blend', 'beasts'))).toEqual(['boar.py'])
+    expect(existsSync(blend)).toBe(true)
+    expect(await readFile(join(root, 'game', 'assets', 'blend', '.gdignore'), 'utf8')).toBe('# mine\n')
+  })
+
+  it('copies nothing for scripts in the game, for models that were not built, or for a .glb outside any game', async () => {
+    const { run } = harness(async (spec, files) => spec.mode === 'model' && spec.name === 'imp'
+      ? await raised('bad shape')(spec, files) : await saving(spec, files))
+    await writeFile(join(scratch, 'imp.py'), 'from wasd_model import *\n')
+    await writeFile(join(scratch, 'elk.py'), 'from wasd_model import *\n')
+    const result = await run({ models: [
+      await model('rat'),
+      { script: join(scratch, 'imp.py'), glb: join(models, 'imp.glb') },
+      { script: join(scratch, 'elk.py'), glb: join(root, 'elsewhere', 'elk.glb') },
+    ] })
+    expect(existsSync(join(root, 'game', 'assets', 'blend', 'beasts'))).toBe(false)
+    expect(existsSync(join(root, 'game', 'assets', 'blend', '.gdignore'))).toBe(false)
+    expect(result.text).not.toContain('keeps copies')
+  })
+
+  it('says which copy failed and still returns the built model', async () => {
+    const { run } = harness()
+    await writeFile(join(scratch, 'rat.py'), 'from wasd_model import *\n')
+    // The stand-in run writes no .blend, so its copy fails.
+    const result = await run({ models: [{ script: join(scratch, 'rat.py'), glb: join(models, 'rat.glb') }] })
+    expect(result.isError).toBeUndefined()
+    expect(result.text).toContain(`Could not keep a copy of rat's sources in ${join(root, 'game', 'assets', 'blend', 'beasts')}: ENOENT`)
+    expect(result.text).not.toContain('keeps copies')
   })
 })
 

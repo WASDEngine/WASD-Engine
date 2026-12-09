@@ -1,13 +1,15 @@
 /**
- * The model-facing `graphics_review` tool: one image that the agent captured or made, the name of the work under review,
- * what the image shows, and the look the game is going for, reviewed by the graphics reviewer. One definition serves
- * the Session's own agent, whose paths are relative to its working directory or absolute, and agents connected through
- * WASD Engine's MCP server, which name the image by absolute path. One piece of work gets at most {@link MAX_REVIEWS}
- * reviews, counted by its name and the calling Session, or, for a call without one, the game project of the folder
- * that the image is really in; its second review sends the reviewer the first, and each result ends with a line that
- * says which review of the work it was and what to do next. Its expected failures are `HarnessError`s with the codes of
- * `GRAPHICS_REVIEW_ERROR`. Its texts call the reviewer a specialized graphics expert reviewer model and never mention a
- * cost.
+ * The model-facing `graphics_review` tool: one image that the agent captured or made, the kind and name of the work
+ * under review, what the image shows, and the look the game is going for, reviewed by the graphics reviewer. One
+ * definition serves the Session's own agent, whose paths are relative to its working directory or absolute, and agents
+ * connected through WASD Engine's MCP server, which name the image by absolute path. Its texts ask for exactly the
+ * {@link REVIEWS} of each kind of work: three of a batch of graphics, each after the agent made the changes of the one
+ * before, and one of a view of the running game. It refuses a review past them, counted by the work's kind and name and
+ * the calling Session, or, for a call without one, the game project of the folder that the image is really in. Each
+ * review tells the reviewer which of the work's reviews it is, a later one sends the reviewer the one before, and each
+ * result ends with a line that says which review of the work it was and what to do next. Its expected failures are
+ * `HarnessError`s with the codes of `GRAPHICS_REVIEW_ERROR`. Its texts call the reviewer a specialized graphics expert
+ * reviewer model and never mention a cost.
  * @module @deepseek-ai/dsh-graphics-review/src/tools
  */
 import { realpath, stat } from 'node:fs/promises'
@@ -18,7 +20,7 @@ import { GRAPHICS_REVIEW_ERROR } from './errors.ts'
 import { readReviewImage, type ImageLimits } from './image.ts'
 import { NOTHING_TO_FIX, TOOL_NAME } from './prompt.ts'
 import type { ReviewRequest } from './review.ts'
-import { MAX_REVIEWS, ReviewedWorks } from './works.ts'
+import { REVIEW_KINDS, REVIEWS, ReviewedWorks, type ReviewKind } from './works.ts'
 
 /** What the tool needs from the plugin on one surface. */
 export interface GraphicsReviewHost {
@@ -58,8 +60,8 @@ export interface GraphicsReviewWording {
 }
 
 /** The description of the `work` parameter, which a surface whose agents share the count of a work adds to. */
-export const WORK_DESCRIPTION = 'A short name for the work under review, such as "dungeon props" or "title screen". Pass the same name for '
-  + 'its second review.'
+export const WORK_DESCRIPTION = 'A short name for the work under review, such as "dungeon props" or "title screen". Pass the same name in '
+  + 'each review of a batch.'
 
 /** Wording of the Session's own tool. */
 export const SESSION_WORDING: GraphicsReviewWording = {
@@ -127,19 +129,28 @@ function seenSize(limits: Pick<ImageLimits, 'maxEdge' | 'maxPixels'>): string {
     + `${(limits.maxPixels / 1_000_000).toFixed(2)} megapixels: send one view, or one sheet that shows a whole batch.`
 }
 
+/** What a refusal calls each kind of work. */
+const KIND_NAMES: Readonly<Record<ReviewKind, string>> = { batch: 'a batch', game: 'a view of the running game' }
+
 /**
  * The line that ends a review's result: which review of the work it was, and what to do next.
  * @param work - the work's name as the call gave it.
- * @param count - the reviews the work has had, this one included.
+ * @param number - which review of the work it was, from 1.
+ * @param most - how many reviews the work gets.
  * @param review - the review.
  * @returns the line.
  */
-function reviewNote(work: string, count: number, review: string): string {
-  const which = `Review ${String(count)} of ${String(MAX_REVIEWS)} of "${work}"`
-  if (count >= MAX_REVIEWS) return `${which}, its last. Finish what it says is still wrong and move on.`
-  if (review.includes(NOTHING_TO_FIX)) return `${which}. It lists nothing to fix first: this work needs no second review.`
-  return `${which}. Make its Fix first changes in one pass, then move on; review this work a second time, its last, only when a new image `
-    + 'leaves you unsure that a change worked: pass that image, the same work, and previous.'
+function reviewNote(work: string, number: number, most: number, review: string): string {
+  const which = `Review ${String(number)} of ${String(most)} of "${work}"`
+  const nothing = review.includes(NOTHING_TO_FIX)
+  if (number >= most) {
+    return nothing ? `${which}, its last, lists nothing to fix first: move on.` : `${which}, its last. Make its Fix first changes in one pass and move on.`
+  }
+  const next = 'then review this work again with a new image of all of it, the same work, and previous with what you changed and which notes '
+    + 'you left and why.'
+  return nothing
+    ? `${which}. It lists nothing to fix first: make its Could polish changes, ${next} If it lists none, this work is done.`
+    : `${which}. Make its Fix first changes in one pass, ${next}`
 }
 
 /**
@@ -154,14 +165,21 @@ export function graphicsReviewToolDefinition(host: GraphicsReviewHost, wording: 
     name: TOOL_NAME,
     description: 'Have a specialized graphics expert reviewer model critique an image of the game\'s graphics, the way a game art director '
       + 'and technical artist would: readability, art direction, lighting, materials, shapes, composition, UI, and technical flaws. Use it '
-      + 'only for graphics you build, draw, or generate, never for assets you download, such as from Poly Haven, ambientCG, or the web, or '
-      + 'for work that only adds them to the game. Call it once for each batch of related work, with one image that shows the whole batch, '
-      + 'and once for each view of the running game. Call it a second time for the same work only when a new image leaves you unsure that '
-      + 'your fixes of its Fix first list worked, with that image, the same work, and previous: a piece of work gets two reviews at most. '
-      + 'Returns the changes to make first, at most three, the most important first, each with where it applies, how, and the tool or '
-      + 'add-on to use, and up to three optional ones.',
+      + 'only for graphics you build, draw, or generate, never for assets you download, such as from Poly Haven, ambientCG, or the web, on '
+      + 'their own or for work that only adds them to the game. Review each batch of related work exactly three times, with kind batch, '
+      + 'each time with a new image that shows the whole batch: when it exists, then after you make the changes of each review, with the '
+      + 'same work and previous. Review the running game exactly once, with kind game and one view from the player\'s camera, which reviews '
+      + 'all that the player sees, downloads too. Returns the changes to make first, at most three, the most important first, each with '
+      + 'where it applies, how, and the tool or add-on to use, and up to three optional ones.',
     parameters: {
       image: { type: 'string', required: true, description: `${wording.image} ${seenSize(host.limits)}` },
+      kind: {
+        type: 'string',
+        enum: REVIEW_KINDS,
+        required: true,
+        description: 'batch: graphics you made, such as models, images, or UI, which get three reviews; game: a view of the running game, '
+          + 'which gets one.',
+      },
       work: { type: 'string', required: true, description: wording.work },
       subject: {
         type: 'string',
@@ -177,8 +195,8 @@ export function graphicsReviewToolDefinition(host: GraphicsReviewHost, wording: 
       focus: { type: 'string', description: 'What to look at most, such as the lighting, the character\'s silhouette, or the HUD\'s legibility.' },
       previous: {
         type: 'string',
-        description: 'For the second review of the same work: what you changed since the first, and which of its notes you left and why, '
-          + 'such as a stock character\'s face that you cannot remodel.',
+        description: 'For each later review of a batch: what you changed since the review before, and which of its notes you left and '
+          + 'why, such as a stock character\'s face that you cannot remodel.',
       },
     },
     output: {
@@ -193,16 +211,17 @@ export function graphicsReviewToolDefinition(host: GraphicsReviewHost, wording: 
       const work = args.work.trim().replaceAll(/\s+/gu, ' ')
       if (work === '') {
         throw new HarnessError(
-          'Pass work: a short name for the work under review, the same in its second review.', GRAPHICS_REVIEW_ERROR.argument,
+          'Pass work: a short name for the work under review, the same in each review of a batch.', GRAPHICS_REVIEW_ERROR.argument,
         )
       }
       const path = await host.image(args.image, exec)
       const owner = exec.agent === undefined ? `project:${await gameProject(path)}` : `session:${exec.agent.session.id}`
+      const most = REVIEWS[args.kind]
       // The place is given back unless the review arrives, so a call that fails does not count.
-      using turn = works.start(`${owner}\n${work.toLowerCase()}`)
+      using turn = works.start(`${owner}\n${args.kind}\n${work.toLowerCase()}`, most)
       if (turn === undefined) {
-        throw new HarnessError(`"${work}" has had ${String(MAX_REVIEWS)} graphics reviews, the most one piece of work gets. Finish what the `
-          + 'last review says is still wrong, then move on.', GRAPHICS_REVIEW_ERROR.limit)
+        throw new HarnessError(`"${work}" has had ${String(most)} graphics review${most === 1 ? '' : 's'}, all that ${KIND_NAMES[args.kind]} gets. `
+          + 'Finish what the last review says is still wrong, then move on.', GRAPHICS_REVIEW_ERROR.limit)
       }
       const image = await readReviewImage(path, host.limits, exec.signal)
       exec.signal.throwIfAborted()
@@ -216,10 +235,12 @@ export function graphicsReviewToolDefinition(host: GraphicsReviewHost, wording: 
         ...goal === undefined || goal === '' ? {} : { goal },
         ...focus === undefined || focus === '' ? {} : { focus },
         ...previous === undefined || previous === '' ? {} : { previous },
+        count: { number: turn.number, of: most },
         ...turn.earlier === undefined ? {} : { earlier: turn.earlier },
         ...exec.agent === undefined ? {} : { sessionId: exec.agent.session.id },
       }, exec)
-      return { image: path, review, note: reviewNote(work, turn.given(review), review) }
+      turn.given(review)
+      return { image: path, review, note: reviewNote(work, turn.number, most, review) }
     },
   })
 }

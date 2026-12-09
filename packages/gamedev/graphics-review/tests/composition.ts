@@ -259,7 +259,7 @@ let calls = 0
 /**
  * Call the tool, as the composition's Agent unless `caller` names another or is false.
  * @param composition - composition.
- * @param args - arguments.
+ * @param args - arguments; `kind` is `batch` unless they give one.
  * @param caller - the calling Agent; true, the composition's; false, a call without an Agent, as a connected agent's.
  * @returns the settled result.
  */
@@ -271,7 +271,7 @@ export function review(
   calls += 1
   const agent = caller === true ? composition.agent : caller === false ? undefined : caller
   return executeToolFixture(composition.ctx, {
-    signal: new AbortController().signal, callId: ToolCallId(`review-${calls}`), name: 'graphics_review', arguments: args,
+    signal: new AbortController().signal, callId: ToolCallId(`review-${calls}`), name: 'graphics_review', arguments: { kind: 'batch', ...args },
     ...agent === undefined ? {} : { agent },
   })
 }

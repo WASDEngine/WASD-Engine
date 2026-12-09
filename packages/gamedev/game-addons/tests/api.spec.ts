@@ -1,10 +1,10 @@
 /**
- * What action api lists of a Godot add-on's GDScript: the scripts an agent reaches by name, each with its public
- * declarations, their types and defaults, the first sentence of their comments, and the keys of constant dictionaries;
- * the cuts that keep a list within its limit and the lines that name what they cut, at exact and tiny limits; the
- * GDScript forms it reads and the ones it leaves out; the copy it reads, the project's or the catalog's, without the
- * add-on's tests and examples; and every shipped WASD Engine add-on's list within the result limit, with WASD FX's
- * pinned.
+ * What action api lists of a Godot add-on's GDScript: the scripts an agent reaches by name, those that the guide names
+ * first, each with its public declarations, their types and defaults, the first sentence of their comments, and the
+ * keys of constant dictionaries; the cuts that keep a list within its limit and the lines that name what they cut, at
+ * exact and tiny limits; the GDScript forms it reads and the ones it leaves out; the copy it reads, the project's or
+ * the catalog's, without the add-on's tests and examples; and every shipped WASD Engine add-on's list within the result
+ * limit, with WASD FX's pinned.
  */
 import { chmod, mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -329,6 +329,16 @@ describe('the declaration list of action api', () => {
     }
     expect(codePoints(declarationList('test-one', one, 8192))).toBe(227)
     expect(declarationList('test-one', one, 226)).toBe('What test-one declares (names that start with _ are left out):\none.gd: class_name One\n  func short() -> void\n… and 1 more declaration of one.gd: read it in res://addons/test_one/one.gd')
+  })
+
+  it('puts first the scripts whose autoload name, class_name, or preloading constant the guide has as a word, so that a list too long leaves out the others', () => {
+    // TestBodyPart is a word of its own, not the name TestBody.
+    expect(declarationList('test-fx', SOURCE, Number.MAX_SAFE_INTEGER, 'Add a `TestBody` node.')).toBe([HEADING, BODY_WHOLE, FX_WHOLE, PRESETS_WHOLE].join('\n'))
+    expect(declarationList('test-fx', SOURCE, Number.MAX_SAFE_INTEGER, 'TestBodyPart')).toBe(FULL)
+    expect(declarationList('test-fx', SOURCE, Number.MAX_SAFE_INTEGER, 'Read TestFx.Presets.LOOKS.')).toBe([HEADING, FX_WHOLE, PRESETS_WHOLE, BODY_WHOLE].join('\n'))
+    expect(declarationList('test-fx', SOURCE, Number.MAX_SAFE_INTEGER, 'Presets and TestBody')).toBe([HEADING, BODY_WHOLE, PRESETS_WHOLE, FX_WHOLE].join('\n'))
+    expect(declarationList('test-fx', SOURCE, 450, 'TestBody'))
+      .toBe([HEADING, BODY_WHOLE, '… and 2 more scripts (fx.gd, presets.gd): game_addons action api, id test-fx, reference <script file>'].join('\n'))
   })
 
   it('lists one script by its path or its res:// path, also one that no name reaches, in full or shortened to fit with where the rest is', () => {

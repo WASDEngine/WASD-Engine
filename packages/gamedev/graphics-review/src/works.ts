@@ -1,16 +1,25 @@
 /**
- * What `graphics_review` remembers of the pieces of work it reviewed, so that one piece gets at most
- * {@link MAX_REVIEWS} reviews and its second review shows the reviewer the first: for each work, by the key the tool
- * makes from the calling Session, or the image's game project, and the work's name, the reviews given, the text and
- * time of the last one, and the calls making one now. A call takes its place before it asks for a review, so calls at
- * the same time cannot pass the limit, and a call that fails gives its place back. A work whose last review is older
- * than the memory is forgotten, so a later request can review it again; past {@link REMEMBERED_WORKS} works, the work
- * reviewed longest ago is forgotten first.
+ * What `graphics_review` remembers of the pieces of work it reviewed, so that one piece gets at most the
+ * {@link REVIEWS} of its kind and each later review shows the reviewer the one before: for each work, by the key the
+ * tool makes from the calling Session, or the image's game project, the work's kind, and its name, the reviews given,
+ * the text and time of the last one, and the calls making one now. A call takes its place before it asks for a review,
+ * so calls at the same time cannot pass the limit, and a call that fails gives its place back. A work whose last review
+ * is older than the memory is forgotten, so a later request can review it again; past {@link REMEMBERED_WORKS} works,
+ * the work reviewed longest ago is forgotten first.
  * @module @deepseek-ai/dsh-graphics-review/src/works
  */
 
-/** Most reviews one piece of work gets; the tool's texts state it. */
-export const MAX_REVIEWS = 2
+/** What one review looks at: a batch of graphics that the agent made, or the running game. */
+export type ReviewKind = 'batch' | 'game'
+
+/** The kinds of work, in the order the tool's `kind` parameter lists them. */
+export const REVIEW_KINDS: readonly ReviewKind[] = ['batch', 'game']
+
+/**
+ * How many reviews each kind of work gets: a batch exactly three, each after the agent acted on the one before, and
+ * the running game one. The tool refuses a review past them, and its texts ask for exactly these many.
+ */
+export const REVIEWS: Readonly<Record<ReviewKind, number>> = { batch: 3, game: 1 }
 
 /** Most pieces of work remembered; past them, the work reviewed longest ago is forgotten first. */
 const REMEMBERED_WORKS = 1000
@@ -27,14 +36,15 @@ interface Work {
 
 /** One call's place among the reviews of a work; disposing it before {@link WorkReview.given} gives the place back. */
 export interface WorkReview extends Disposable {
-  /** The text of the work's last review, which the reviewer reads in the second; absent in a first review. */
+  /** Which review of the work the call makes, from 1, counting the reviews given and those being made. */
+  readonly number: number
+  /** The text of the work's last review, which the reviewer reads in the next; absent in a first review. */
   readonly earlier: string | undefined
   /**
    * Count the review the call received, and keep its text and time.
    * @param text - the review.
-   * @returns how many reviews the work has had, this one included.
    */
-  given(text: string): number
+  given(text: string): void
 }
 
 /** The pieces of work that one surface's `graphics_review` reviewed. */
@@ -50,17 +60,19 @@ export class ReviewedWorks {
   /**
    * Take a place for one review of a work.
    * @param key - the work's key.
-   * @returns the call's place, or undefined when the work has had, or is having, {@link MAX_REVIEWS} reviews.
+   * @param most - the most reviews the work gets.
+   * @returns the call's place, or undefined when the work has had, or is having, `most` reviews.
    */
-  start(key: string): WorkReview | undefined {
+  start(key: string, most: number): WorkReview | undefined {
     const known = this.works.get(key)
     const forgotten = known !== undefined && known.making === 0 && known.last !== undefined && this.now() - known.last.at > this.memoryMs
     const work: Work = known === undefined || forgotten ? { given: 0, making: 0, last: undefined } : known
-    if (work.given + work.making >= MAX_REVIEWS) return undefined
+    if (work.given + work.making >= most) return undefined
     work.making += 1
     if (work !== known) this.works.set(key, work)
     let open = true
     return {
+      number: work.given + work.making,
       earlier: work.last?.text,
       given: (text) => {
         open = false
@@ -68,7 +80,6 @@ export class ReviewedWorks {
         work.given += 1
         work.last = { text, at: this.now() }
         this.remember(key, work)
-        return work.given
       },
       [Symbol.dispose]: () => {
         if (!open) return

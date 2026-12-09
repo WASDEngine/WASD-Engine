@@ -56,8 +56,10 @@ var display_font: Font = null: set = _set_display_font
 var scale_by := 0.0: set = _set_scale_by
 ## Whether things move as they come and change: menus grow into place, numbers count, buttons answer the pointer.
 var motion := true
-## Whether, in a debug build, text and buttons that the screen cuts off or that lie over one another are reported
-## as errors, once each. `audit()` reports them whenever it is called.
+## Whether, in a debug build, what `audit()` calls a problem is reported as an error, once each: text and buttons
+## that the screen cuts off or that lie over one another, buttons of one row or grid that differ in width, long words
+## set larger than their row, words against their panel's edge, and a menu that needs more room than the screen has.
+## `audit()` reports them whenever it is called.
 var checks := true
 ## Whether WasdUi plays small sounds of its own for what `cue` tells of: a tick, a click, two notes as a menu opens.
 ## They are made in code, in a voice that fits the look, and go to the audio bus "UI" if the game has one.
@@ -146,6 +148,10 @@ var _dims: Dictionary[int, float] = {}
 var _focus_rules: Dictionary[int, Control.FocusBehaviorRecursive] = {}
 ## The control that takes the focus first in a menu that WasdUi fills itself, by the menu's instance id.
 var _focus_wanted: Dictionary[int, int] = {}
+## Whether the places of the HUD and the prompt are faded out under a menu that dims the game, and the Tween that fades
+## them.
+var _hud_hidden := false
+var _hud_fade: Tween
 ## Whether menus show a mouse pointer that the game had hidden or captured, until it goes back after the last one
 ## closes; the mode the game had; and the mode that shows the pointer.
 var _pointer_shown := false
@@ -173,8 +179,10 @@ func _init() -> void:
 	_root.add_child(_plates)
 	_root.add_child(_pops)
 	_root.add_child(_hud)
-	# Messages come in under the top's middle, and the prompt stands over the bottom's.
+	# Messages come in under the top's middle, and the prompt stands over the bottom's. Messages are drawn over the
+	# menus as well, so that no menu dims one or hides part of it, and under the cover.
 	_toasts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toasts.z_index = 1
 	_hud.add_child(_toasts)
 	_hud.under_top = _toasts
 	_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -206,7 +214,9 @@ func _init() -> void:
 	_stage.add_child(_dim)
 	_stage.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_stage.visible = false
+	_stage.left.connect(_menu_left)
 	_root.add_child(_stage)
+	_cover.z_index = 2
 	_root.add_child(_cover)
 	# What the player set in earlier runs, which `setting()` reads also before WasdUi is ready.
 	_config.load(SAVED)
@@ -456,9 +466,11 @@ func radar(center: Node, where: Variant = "top_right") -> WasdRadar:
 ## A line that slides in under the top of the screen and leaves by itself: "Checkpoint reached", "Key found". It stands
 ## in the middle, or as near to it as the top's corners leave room, and where they leave less than a third of the
 ## screen's width, under the corner that ends higher; a line longer than that room wraps. Four show at the most, fewer
-## where what is placed under them, the screen's edge, or a banner leaves less room: the oldest gives way. Options:
-## `seconds` (float, 2.5); `icon` (the name of an icon); `tone` (the icon's color: a Color, or "good", "warn", "bad",
-## "info"); `color` (Color) of the text.
+## where what is placed under them, the screen's edge, or a banner leaves less room: the oldest gives way. Toasts stand
+## over open menus, so that a menu's own buttons can tell the player of something with one; those that show as a menu
+## that dims the game opens wait out of sight until it closes, if their time is not up. Options:
+## `seconds` (float, 2.5); `icon` (the name of an icon, or a Texture2D); `tone` (the icon's color: a Color, or "good",
+## "warn", "bad", "info"); `color` (Color) of the text.
 func toast(text: String, options := {}) -> void:
 	var card := PanelContainer.new()
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -516,36 +528,50 @@ func toast(text: String, options := {}) -> void:
 
 
 ## A line in a corner that leaves by itself, for what happens while the game goes on: "+3 arrows", "Mira joined".
-## Lines stack, six at the most. Options: `icon`, `tone`, `seconds` (float, 5), and, the first time, `where` (a place
-## of the HUD, "left"). The list goes with the scene that wrote to it last.
+## Each line stands on a plate of its own, the newest under the others, six at the most. Options: `icon` (the name of
+## an icon, or a Texture2D), `tone`, `seconds` (float, 5), and, the first time, `where` (a place of the HUD,
+## "bottom_left", where the list stands over what else is there). The list goes with the scene that wrote to it last.
 func feed(text: String, options := {}) -> void:
 	if _feed == null or not is_instance_valid(_feed):
 		_feed = VBoxContainer.new()
 		_feed.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_feed.add_theme_constant_override(&"separation", roundi(3.0 * _scale))
-		place(_feed, options.get("where", "left"))
+		_feed.add_theme_constant_override(&"separation", roundi(4.0 * _scale))
+		place(_feed, options.get("where", "bottom_left"))
+		# In a place at the bottom, over the parts there, so that they keep still while lines come and go.
+		var home := _feed.get_parent()
+		if home != null and str(home.name).begins_with("bottom"):
+			home.move_child(_feed, 0)
 	_note_placed(_feed)
+	var plate := PanelContainer.new()
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.theme_type_variation = &"HudPanel"
+	# Against the side of the place that the list stands in.
+	var stack := _feed.get_parent()
+	plate.size_flags_horizontal = _feed.size_flags_horizontal if _feed.size_flags_horizontal != Control.SIZE_FILL or stack == null else Places.flags(str(stack.name))
 	var line := HBoxContainer.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	line.add_theme_constant_override(&"separation", roundi(6.0 * _scale))
-	var picture := _picture(options.get("icon", ""), options.get("tone", Color.WHITE), float(size_of("hud")) * 1.1 / _scale, true)
+	line.add_theme_constant_override(&"separation", roundi(7.0 * _scale))
+	var picture := _picture(options.get("icon", ""), options.get("tone", "accent"), float(size_of("body")) * 1.15 / _scale)
 	if picture != null:
 		line.add_child(picture)
 	var words := Label.new()
 	words.text = text
-	words.theme_type_variation = &"HudLabel"
 	line.add_child(words)
-	_feed.add_child(line)
+	plate.add_child(line)
+	_feed.add_child(plate)
+	# Over a panel of a Theme of the game's own that draws nothing, the words read over the game, as a toast's do.
+	if plate.get_theme_stylebox(&"panel") is StyleBoxEmpty:
+		words.theme_type_variation = &"HudLabel"
 	while _feed.get_child_count() > 6:
 		var oldest := _feed.get_child(0)
 		_feed.remove_child(oldest)
 		oldest.queue_free()
-	line.modulate.a = 0.0
-	var life := line.create_tween()
-	life.tween_property(line, ^"modulate:a", 1.0, 0.15)
+	plate.modulate.a = 0.0
+	var life := plate.create_tween()
+	life.tween_property(plate, ^"modulate:a", 1.0, 0.15)
 	life.tween_interval(float(options.get("seconds", 5.0)))
-	life.tween_property(line, ^"modulate:a", 0.0, 0.6)
-	life.tween_callback(line.queue_free)
+	life.tween_property(plate, ^"modulate:a", 0.0, 0.6)
+	life.tween_callback(plate.queue_free)
 
 
 ## Large words across the screen for a moment: "WAVE 3", "LEVEL UP", "BOSS DEFEATED". The banner stands a sixth of the
@@ -728,7 +754,8 @@ func prompt(key: Variant = "", text := "") -> void:
 		_prompt.modulate.a = 0.0
 		_prompt.show()
 	_note_placed(_prompt)
-	_prompt_fade.tween_property(_prompt, ^"modulate:a", 1.0, 0.12)
+	# Under a menu that dims the game it waits, faded out with the HUD, until the menu closes.
+	_prompt_fade.tween_property(_prompt, ^"modulate:a", 0.0 if _hud_hidden else 1.0, 0.12)
 
 
 ## The keys of the game in a place of the HUD, each as a key cap and a word: `WasdUi.hints([["WASD", "Move"],
@@ -838,11 +865,15 @@ func hurt(strength := 0.6, color := Color(0.8, 0.05, 0.05)) -> void:
 ## `ui_cancel` a gamepad's button of its own; Escape presses the `back` of a WasdPanel and chooses the `back` option of
 ## a WasdScreen, and a menu of the game's own goes back on it only where the game's code handles `ui_cancel`. `where` is
 ## "center" for the middle of the screen at the size the menu needs, "fill" for the whole screen, "top" or "bottom"
-## for a band along that edge, or "left" or "right". A hidden menu shows. While it is open the menu stands under
-## WasdUi, so a path from its scene, such as `$PauseMenu`, does not reach it. A mouse pointer that the game hid or
-## captured shows while menus are open. `close()` takes the menu away again, and the menu closes by itself when the
-## scene that was current as it opened, or the parent it had, leaves the tree: one that had a parent goes back to it,
-## and one made in code is freed. The game goes on behind it unless the game pauses itself.
+## for a band along that edge, or "left" or "right". A hidden menu shows. A menu stays inside the screen, clear of its
+## edges unless it fills it, and one that needs more room scrolls, following the focus; the buttons that share a row,
+## a column, or a grid of the menu take one width, that of the widest, until it closes. While a menu with a `dim`
+## over 0 is open, the places of the HUD and the prompt fade out, and toasts still show. While it is open the menu
+## stands under WasdUi, so a path from its scene, such as `$PauseMenu`, does not reach it. A mouse pointer that the
+## game hid or captured shows while menus are open. `close()` takes the menu away again, and the menu closes by itself
+## when the scene that was current as it opened, or the parent it had, leaves the tree: one that had a parent goes back
+## to it, and one made in code is freed. A menu that the game frees or moves elsewhere is closed with it. The game
+## goes on behind it unless the game pauses itself.
 func open(menu: Control, dim := 0.55, where := "center") -> void:
 	var id := menu.get_instance_id()
 	if not _focus_before.has(id):
@@ -856,23 +887,25 @@ func open(menu: Control, dim := 0.55, where := "center") -> void:
 		Input.mouse_mode = _pointer_while
 	if not menu.has_meta(&"wasd_where") or where != "center":
 		menu.set_meta(&"wasd_where", where)
-	if menu.get_parent() == _stage:
+	if _stage.holds(menu):
 		# Open already: it comes to the top.
-		_stage.move_child(menu, -1)
+		_stage.move_child(_stage.frame_of(menu), -1)
 	else:
 		_take(menu)
 	_dims[id] = dim
 	menu.show()
 	_rank()
-	menu.scale = Vector2.ONE
-	menu.modulate.a = 0.0
+	# The menu's frame comes in, which a container would not let the menu itself do.
+	var frame := _stage.frame_of(menu)
+	frame.scale = Vector2.ONE
+	frame.modulate.a = 0.0
 	_stop_arriving(id)
-	var arrive := menu.create_tween().set_parallel(true)
+	var arrive := frame.create_tween().set_parallel(true)
 	_arriving[id] = arrive
-	arrive.tween_property(menu, ^"modulate:a", 1.0, 0.14)
+	arrive.tween_property(frame, ^"modulate:a", 1.0, 0.14)
 	if motion and str(menu.get_meta(&"wasd_where", "center")) == "center":
-		menu.scale = Vector2.ONE * 0.94
-		arrive.tween_property(menu, ^"scale", Vector2.ONE, 0.2).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+		frame.scale = Vector2.ONE * 0.94
+		arrive.tween_property(frame, ^"scale", Vector2.ONE, 0.2).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 	cue.emit("open")
 	# Once the input that opened the menu is done, so that it does not press the new button as well, and once the game
 	# has filled a menu that it opened empty.
@@ -1102,11 +1135,14 @@ func say(speaker: String, text: String, choices: Array = [], options := {}) -> i
 
 
 ## What is wrong with the interface that is on screen now, as text: words and buttons that the screen's edge cuts
-## off or that lie over one another, and what is only likely: buttons too small to hit, text too small to read, text
-## that sticks out of its panel, text over the game with nothing to set it off, a HUD that moves with the camera, a
-## menu that a keyboard cannot reach. Call it while the screen to check shows.
+## off or that lie over one another, buttons of one row, column, or grid that differ in width, long words set larger
+## than the rest of their row, words against the edge of their panel, and a menu that needs more room than the screen
+## leaves it; and what is only likely: buttons too small to hit, text too small to read, text that sticks out of its
+## panel, text over the game with nothing to set it off, a list that leaves its menu a gap, a HUD that moves with the
+## camera, a menu that a keyboard cannot reach. Call it while the screen to check shows.
 func audit() -> String:
-	var found := Audit.run(get_tree().root, get_viewport().get_visible_rect(), _scale, true, _unchecked())
+	var found := _crowded()
+	found.append_array(Audit.run(get_tree().root, get_viewport().get_visible_rect(), _scale, true, _unchecked()))
 	var lines := PackedStringArray()
 	var noted := PackedStringArray()
 	var controls := 0
@@ -1227,7 +1263,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	# The action resumes the game, as Escape does, while its pause screen is the uppermost menu.
 	var paused_by := instance_from_id(_pause_shown) as WasdScreen
-	if paused_by != null and paused_by.get_parent() == _stage and _stage.menus()[-1] == paused_by:
+	var menus := _stage.menus()
+	if paused_by != null and not menus.is_empty() and menus[-1] == paused_by:
 		get_viewport().set_input_as_handled()
 		if str(paused_by.options.get("back", "")) != "":
 			paused_by.choose(str(paused_by.options["back"]))
@@ -1379,11 +1416,14 @@ func _paint_icon(entry: Array) -> void:
 	texture.set_size_override(Vector2i(pixels, pixels))
 
 
-## A picture of an icon for a line of the HUD, `size` pixels at a scale of 1, or null for no icon.
+## A picture for a line of the HUD, `size` pixels at a scale of 1: an icon by its name, or a Texture2D of the game's
+## own; null for none.
 func _picture(icon_name: Variant, tone: Variant, size: float, shaded := false) -> TextureRect:
-	if not icon_name is String or icon_name == "":
-		return null
-	var drawn := icon(icon_name, tone, size, shaded)
+	var drawn: Texture2D = icon_name if icon_name is Texture2D else null
+	if drawn == null:
+		if not icon_name is String or icon_name == "":
+			return null
+		drawn = icon(icon_name, tone, size, shaded)
 	if drawn == null:
 		return null
 	var made := TextureRect.new()
@@ -1642,6 +1682,9 @@ func _end_say(turn: int) -> void:
 ## A button of the game, as it comes into the tree or as WasdUi gets ready: it tells of the pointer and the press, and
 ## answers them with a small movement.
 func _on_node_added(node: Node) -> void:
+	if node is Container and _stage.visible:
+		# A row or a grid that a menu that is open fills anew.
+		_stage.adopt(node as Container)
 	var made := node as BaseButton
 	# A button that comes into the tree again, as one of a menu that opens a second time, is heard already, and its
 	# signals stay connected once.
@@ -1703,12 +1746,28 @@ func _unchecked() -> Array[Node]:
 	return [_hurt, _cover, _pops, _banners, _plates]
 
 
+## The open menus that need more room than the screen leaves them, which their frames scroll, as findings of the check.
+func _crowded() -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	for entry: Array in _stage.crowded():
+		var menu: Control = entry[0]
+		var needs: Vector2 = entry[1]
+		var room: Vector2 = entry[2]
+		var path := str(menu.get_path()).trim_prefix("/root/")
+		var tall := needs.y > room.y + 0.5
+		found.append({"kind": "crowded", "path": path, "sure": true, "key": "crowded|" + path,
+			"text": "%s needs %d px of %s, and the screen leaves it %d, so it scrolls and part of it is out of sight. Make it smaller: give the part that grows, such as a list or a grid, a ScrollContainer with vertical_scroll_mode = SCROLL_MODE_MAXIMIZE_FIRST and a custom_maximum_size, show fewer things at a time, or set groups side by side." % [
+				Audit._name(menu), roundi(needs.y if tall else needs.x), "height" if tall else "width", roundi(room.y if tall else room.x)]})
+	return found
+
+
 ## In a debug build, reports as an error what has been wrong on screen for two checks in a row: once each, and three
 ## at the most at a time.
 func _check() -> void:
 	if not checks or not is_inside_tree():
 		return
-	var found := Audit.run(get_tree().root, get_viewport().get_visible_rect(), _scale, false, _unchecked())
+	var found := _crowded()
+	found.append_array(Audit.run(get_tree().root, get_viewport().get_visible_rect(), _scale, false, _unchecked()))
 	var now := {}
 	var told := 0
 	for finding: Dictionary in found:
@@ -1830,7 +1889,7 @@ func _take(menu: Control) -> void:
 			"layout": layout, "ties": [],
 		}
 		home.remove_child(menu)
-	_stage.add_child(menu)
+	_stage.hold(menu)
 	var ties: Array[Node] = []
 	for tie: Node in [get_tree().current_scene, home]:
 		if tie != null and tie.is_inside_tree() and not ties.has(tie):
@@ -1853,10 +1912,8 @@ func _close(menu: Control, keep: bool, scene: int) -> void:
 	_focus_before.erase(id)
 	var record := _untie(id)
 	_stop_arriving(id)
-	if menu.get_parent() == _stage:
-		menu.modulate.a = 1.0
-		menu.scale = Vector2.ONE
-		_stage.remove_child(menu)
+	if _stage.holds(menu):
+		_stage.let_go(menu)
 		cue.emit("close")
 		if not keep:
 			menu.queue_free()
@@ -1881,11 +1938,12 @@ func _close(menu: Control, keep: bool, scene: int) -> void:
 func _rank() -> void:
 	var open_now := _stage.menus()
 	_stage.visible = not open_now.is_empty()
+	_shade_hud()
 	if open_now.is_empty():
 		return
 	var top := open_now[-1]
 	_stage.move_child(_dim, -1)
-	_stage.move_child(top, -1)
+	_stage.move_child(_stage.frame_of(top), -1)
 	_dim.color = Color(0, 0, 0, _dims.get(top.get_instance_id(), 0.55))
 	for menu: Control in open_now:
 		if menu == top:
@@ -1893,6 +1951,54 @@ func _rank() -> void:
 		elif not _focus_rules.has(menu.get_instance_id()):
 			_focus_rules[menu.get_instance_id()] = menu.focus_behavior_recursive
 			menu.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+
+
+## Fades the places of the HUD, the prompt, banners, and the toasts that show out while a menu that dims the game is
+## open, so that none of them stands beside the menu or half under it, and in again once none is. The toasts leave
+## their column until then, so that those that come while the menu is open, over it, stand at its top.
+func _shade_hud() -> void:
+	var under := false
+	for menu: Control in _stage.menus():
+		under = under or float(_dims.get(menu.get_instance_id(), 0.0)) > 0.0
+	if under == _hud_hidden:
+		return
+	_hud_hidden = under
+	if _hud_fade != null:
+		_hud_fade.kill()
+	var to := 0.0 if under else 1.0
+	var parts: Array[Control] = [_banners]
+	parts.append_array(_hud.stacks.values())
+	if _prompt.visible:
+		parts.append(_prompt)
+	var toasts: Array[Control] = []
+	for holder: Node in _toasts.get_children():
+		if holder.is_queued_for_deletion() or holder.has_meta(&"wasd_shaded") == under:
+			continue
+		toasts.append(holder as Control)
+		if under:
+			holder.set_meta(&"wasd_shaded", true)
+		else:
+			holder.remove_meta(&"wasd_shaded")
+			(holder as Control).visible = true
+	parts.append_array(toasts)
+	if not motion:
+		for part: Control in parts:
+			part.modulate.a = to
+		if under:
+			_tuck(toasts)
+		return
+	_hud_fade = create_tween().set_parallel(true)
+	for part: Control in parts:
+		_hud_fade.tween_property(part, ^"modulate:a", to, 0.15)
+	if under:
+		_hud_fade.chain().tween_callback(_tuck.bind(toasts))
+
+
+## Takes faded toasts out of their column, while those whose time is up are freed by their own tween.
+func _tuck(toasts: Array[Control]) -> void:
+	for holder: Variant in toasts:
+		if is_instance_valid(holder) and (holder as Control).has_meta(&"wasd_shaded"):
+			(holder as Control).visible = false
 
 
 ## Lets a menu take the focus again as it did before another stood over it.
@@ -1945,6 +2051,11 @@ func _untie(id: int) -> Dictionary:
 	return record
 
 
+## A menu left its frame without `close()`: the game freed it or moved it. It closes once that is done.
+func _menu_left(id: int) -> void:
+	_left.call_deferred(id, 0)
+
+
 ## A node that an open menu is tied to, by instance id, has left the tree, as a scene does when the game changes to
 ## another: the menu closes. One that had a parent goes back there, as `close(menu, true)` puts it, and is freed with
 ## that scene if it was in it; one made in code is freed, as `close(menu)` frees it, and a dialog of WasdUi's that is
@@ -1995,7 +2106,7 @@ func _answer_later(menu: Control, scene: int) -> void:
 ## Gives the focus to the first control of an open menu that takes it, as `_give_focus()` does.
 func _focus_first(id: int) -> void:
 	var menu := instance_from_id(id) as Control
-	if menu == null or menu.get_parent() != _stage:
+	if menu == null or not _stage.holds(menu):
 		return
 	var wanted := instance_from_id(_focus_wanted.get(id, 0)) as Control
 	_focus_wanted.erase(id)

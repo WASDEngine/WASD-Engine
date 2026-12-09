@@ -59,17 +59,17 @@ describe('graphicsReviewMcpProvider', () => {
     await writeFile(image, await sharp({ create: { width: 64, height: 64, channels: 3, background: '#336699' } }).png().toBuffer())
     const catalog = new GameToolCatalog(() => [provider], () => {})
     const [entry] = catalog.tools()
-    const done = await catalog.run(entry!, { image, work: 'title screen', subject: 'the title screen' }, call)
+    const done = await catalog.run(entry!, { image, kind: 'batch', work: 'title screen', subject: 'the title screen' }, call)
     expect(done).toEqual({
       content: [{
         type: 'text',
-        text: `Graphics review of ${image}:\n\n**Fix first:** Raise the title's contrast against the sky.\n\nReview 1 of 2 of "title screen". Make `
-          + 'its Fix first changes in one pass, then move on; review this work a second time, its last, only when a new image leaves you unsure '
-          + 'that a change worked: pass that image, the same work, and previous.',
+        text: `Graphics review of ${image}:\n\n**Fix first:** Raise the title's contrast against the sky.\n\nReview 1 of 3 of "title screen". Make `
+          + 'its Fix first changes in one pass, then review this work again with a new image of all of it, the same work, and previous with what '
+          + 'you changed and which notes you left and why.',
       }],
     })
     expect(reviewed).toEqual(['the title screen'])
-    const refused = await catalog.run(entry!, { image: 'shot.png', work: 'title screen', subject: 'the title screen' }, call)
+    const refused = await catalog.run(entry!, { image: 'shot.png', kind: 'batch', work: 'title screen', subject: 'the title screen' }, call)
     expect(refused).toEqual({ isError: true, content: [{ type: 'text', text: 'image must be an absolute path, got "shot.png".' }] })
   })
 })
