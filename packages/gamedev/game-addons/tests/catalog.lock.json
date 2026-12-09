@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "release": "0.2.6",
+  "release": "1.0.0",
   "addons": {
     "active-ragdoll": {
       "version": "0.2.0",
@@ -159,8 +159,8 @@
       "sha256": "7623f4e1bce8c30e78702646f63d89862eaf914b6844cb91e8b2d803c35fb376"
     },
     "wasd-fx": {
-      "version": "1.0.0",
-      "sha256": "041481845b65145b18cef326846b5e15f3022edcc82708b8df531391ea9eb3f4"
+      "version": "1.0.1",
+      "sha256": "312a3a3a613417813fda3ce0e6ab733297ba197543cd41a28692d6ceaf38cc42"
     },
     "wasd-light": {
       "version": "1.0.0",
@@ -183,8 +183,8 @@
       "sha256": "ada19e846ffe92b69fd8d9910f66c768151f7c34ffbeb4e1a86ccbc75f69a8b7"
     },
     "wasd-ui": {
-      "version": "1.0.0",
-      "sha256": "927fb9c14fe5eeda6689b94683450bc7bbea1b8338828ca8989818a6191ba205"
+      "version": "2.0.0",
+      "sha256": "c7c1ea68642e67fe07f9156ad81f42678dab3e667838b30d120257796952aa29"
     },
     "wasd-water": {
       "version": "1.0.1",

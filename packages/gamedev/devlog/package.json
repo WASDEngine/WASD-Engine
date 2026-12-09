@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-devlog",
   "description": "The game's devlog for the agent: a dated entry in devlog/DEVLOG.md for each substantive change to the game, with videos and images of the changes that show on screen filed beside it, for every Session and for connected agents, and the Create devlog button, which starts a Session that makes a devlog video of chosen changes",
-  "version": "0.2.6",
+  "version": "1.0.0",
   "publishConfig": {
     "access": "public"
   },
