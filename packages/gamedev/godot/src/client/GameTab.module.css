@@ -208,11 +208,75 @@
   position: absolute;
   inset: 0;
   display: flex;
+  flex-direction: column;
+  gap: 16px;
   align-items: center;
-  justify-content: center;
   box-sizing: border-box;
   padding: 24px;
+  overflow: auto;
   background: var(--dsw-alias-bg-layer-1);
+}
+
+/* Auto margins center the column; unlike centered alignment, they keep its top, where Play is, in reach of the scroll
+   when the view is shorter than the column. */
+.overlay > :first-child {
+  margin-top: auto;
+}
+
+.overlay > :last-child {
+  margin-bottom: auto;
+}
+
+/* Play while no game runs: the projects view's Play pill, in the primary button colors of the theme. */
+.play {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 6px;
+  align-items: center;
+  height: 40px;
+  padding: 0 20px 0 16px;
+  color: var(--dsw-alias-label-primary-foreground);
+  font: inherit;
+  font-weight: 500;
+  font-size: 15px;
+  line-height: 20px;
+  white-space: nowrap;
+  background: var(--dsw-alias-button-primary-fill);
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .play:hover:not(:disabled) {
+    background: var(--dsw-alias-button-primary-hover);
+  }
+}
+
+.play:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: 3px;
+}
+
+.play:disabled {
+  cursor: progress;
+}
+
+.spinner {
+  animation: play-spin 0.9s linear infinite;
+}
+
+@keyframes play-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
 }
 
 .message {
