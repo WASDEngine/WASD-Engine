@@ -1,6 +1,6 @@
 /**
- * The plugin's data folder, `dataRoot`: `raw/<time>/` holds, for each call whose images the tool cut out, fitted, or
- * cropped, the images as generated, so an agent can edit one by hand without a new generation; `sheets/` holds the
+ * The plugin's data folder, `dataRoot`: `raw/<time>/` holds, for each call whose images the tool fitted or cropped to a
+ * size, the images as generated, so an agent can edit one by hand without a new generation; `sheets/` holds the
  * pictures of sets that lie in no game project. Both keep what they hold for `keepDays` days: the sweep at the plugin's
  * start removes what is older.
  * @module @deepseek-ai/dsh-image-generation/src/data

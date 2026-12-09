@@ -64,8 +64,8 @@ const LIMIT = 'Usage limit reached: the AI usage that the WASD Engine Free plan 
 /** What a refused call's result carries in place of a value. */
 const REFUSED = { name: 'ImageGenerationError', code: 'IMAGE_REFUSED' }
 
-/** A red disc on flat magenta, as Nano Banana draws an icon on the key color. */
-async function discOnMagenta(size = 1024): Promise<Buffer> {
+/** A red disc on a transparent background, as Nano Banana draws an icon asked to be transparent. */
+async function transparentDisc(size = 1024): Promise<Buffer> {
   return await drawnImage(size, size, `<circle cx="${String(size / 2)}" cy="${String(size / 2)}" r="${String(size * 0.3)}" fill="#c81e28"/>`)
 }
 
@@ -76,7 +76,7 @@ describe('image_generate with prompt and path', () => {
     expect(result.isError).toBe(false)
     const saved = await readFile(join(current.work, 'art', 'items', 'potion.png'))
     expect(saved).toEqual(current.api.image.data)
-    expect(text(result)).toBe(`Saved a 1024×1024 image (Nano Banana 2.1, 1K, 1:1) to art/items/potion.png (${kilobytes(saved.byteLength)}).`)
+    expect(text(result)).toBe(`Saved a 1024×1024 image (Nano Banana 3, 1K, 1:1) to art/items/potion.png (${kilobytes(saved.byteLength)}).`)
     expect(result.value).toMatchObject({ format: 'png', width: 1024, height: 1024, replaced: false, images: [], aspectRatio: '1:1', size: '1K' })
     expect(current.api.requests).toEqual([{
       method: 'POST', path: '/v1/images/generate', token: TOKEN,
@@ -132,6 +132,8 @@ describe('image_generate with prompt and path', () => {
     expect(result.value).toMatchObject({ images: ['art/scene.png', 'art/photo.jpg', 'art/anim.gif', join(current.work, 'art', 'logo.svg')] })
     const body = current.api.requests[0]?.body ?? {}
     expect(body.aspect_ratio).toBe('16:9')
+    // An opaque image leaves the field out, which an API that predates it would refuse.
+    expect(body).not.toHaveProperty('transparent')
     const [scene, photo, gif, svg] = await sent(body)
     expect(scene).toMatchObject({ type: 'image/png', data: wide })
     expect(photo).toMatchObject({ type: 'image/jpeg', format: 'jpeg', width: 2048 })
@@ -154,20 +156,20 @@ describe('image_generate with prompt and path', () => {
     expect(await sent(current.api.requests[0]?.body ?? {})).toHaveLength(3)
   })
 
-  it('removes a flat key color, fits the art to an exact size, and keeps the image as generated', async () => {
+  it('asks for a transparent background, fits the art to an exact size, and keeps the image as generated', async () => {
     const current = await composed()
-    current.api.image = await fakeImage(await discOnMagenta())
+    current.api.image = await fakeImage(await transparentDisc())
     const result = await callTool(current, 'image_generate', { prompt: 'A red gem icon', path: 'icons/gem.png', transparent: true, width: 256, height: 256 })
     expect(result.isError).toBe(false)
     const saved = await readFile(join(current.work, 'icons', 'gem.png'))
-    expect(text(result)).toBe(`Saved a 256×256 image with a transparent background (Nano Banana 2.1, 1K, 1:1, art fitted from 1024×1024) to icons/gem.png (${kilobytes(saved.byteLength)}).`)
+    expect(text(result)).toBe(`Saved a 256×256 image with a transparent background (Nano Banana 3, 1K, 1:1, art fitted from 1024×1024) to icons/gem.png (${kilobytes(saved.byteLength)}).`)
     const meta = await sharp(saved).metadata()
     expect([meta.format, meta.width, meta.height, meta.hasAlpha]).toEqual(['png', 256, 256, true])
     const { data } = await sharp(saved).raw().toBuffer({ resolveWithObject: true })
     expect([data[3], data[(128 * 256 + 128) * 4 + 3]]).toEqual([0, 255])
-    expect(String(current.api.requests[0]?.body.prompt)).toBe('A red gem icon\n\nBackground: one perfectly flat pure magenta (#FF00FF) that fills the whole image, with no gradient, '
-      + 'vignette, ground, cast shadow, glow, smoke, steam, sparkles, or particles. The subject uses no magenta and touches no edge of the image.')
-    expect(result.value).toMatchObject({ key: '#ff00ff', removed: true, frame: { width: 256, height: 256 }, generated: { width: 1024, height: 1024 } })
+    expect(current.api.requests[0]?.body).toMatchObject({ prompt: 'A red gem icon\n\nThe subject touches no edge of the image.', transparent: true })
+    expect(result.value).toMatchObject({ transparent: true, frame: { width: 256, height: 256 }, generated: { width: 1024, height: 1024 } })
+    expect(result.value).not.toHaveProperty('asGenerated')
     const raw = (result.value as { raw?: { path: string; days: number } }).raw
     expect(raw?.days).toBe(7)
     expect(await readFile(raw?.path ?? '')).toEqual(current.api.image.data)
@@ -181,7 +183,7 @@ describe('image_generate with prompt and path', () => {
     expect(text(refused)).toBe('Error: width 2560 × height 1440 needs size 2K. Nothing was made.')
     const result = await callTool(current, 'image_generate', { prompt: 'A title background', path: 'art/title_bg.jpg', width: 2560, height: 1440, size: '2K' })
     expect(result.isError).toBe(false)
-    expect(text(result)).toMatch(new RegExp('^Saved a 2560×1440 image \\(Nano Banana 2\\.1, 2K, 16:9, cropped and scaled from 2752×1536\\) to art/title_bg\\.jpg \\(\\d+ KB\\)\\.$', 'u'))
+    expect(text(result)).toMatch(new RegExp('^Saved a 2560×1440 image \\(Nano Banana 3, 2K, 16:9, cropped and scaled from 2752×1536\\) to art/title_bg\\.jpg \\(\\d+ KB\\)\\.$', 'u'))
     const meta = await sharp(await readFile(join(current.work, 'art', 'title_bg.jpg'))).metadata()
     expect([meta.format, meta.width, meta.height]).toEqual(['jpeg', 2560, 1440])
     expect(current.api.requests.map(request => request.body.aspect_ratio)).toEqual(['16:9'])
@@ -206,7 +208,6 @@ describe('image_generate with prompt and path', () => {
       [{ prompt: 'a coin', path: 'art/coin.jpg', transparent: true }, 'transparent needs a .png or .webp path.'],
       [{ prompt: 'a coin', path: 'art/coin.png', width: 64 }, 'width and height go together; pass both.'],
       [{ prompt: 'a coin', path: 'art/coin.png', width: 64, height: 8 }, 'height must be an integer from 16 to 4096.'],
-      [{ prompt: 'a coin', path: 'art/coin.png', transparent: true, key_color: 'pink' }, 'key_color must be a color as #rrggbb, such as #ff00ff.'],
       [{ prompt: 'a coin', path: 'art/coin.png', folder: 'art' }, 'folder goes with items, not with prompt and path.'],
       [{ prompt: 'a coin' }, 'Pass items for a set, or prompt and path for a single image.'],
     ]
@@ -286,7 +287,7 @@ describe('image_generate with prompt and path', () => {
     current.api.image = { data: Buffer.from('not a picture'), type: 'image/png', width: 1024, height: 1024 }
     const result = await callTool(current, 'image_generate', { prompt: 'a coin', path: 'art/coin.png' })
     expect(result.isError, text(result)).toBe(false)
-    expect(text(result)).toBe('Saved a 1024×1024 image (Nano Banana 2.1, 1K, 1:1) to art/coin.png (1 KB).')
+    expect(text(result)).toBe('Saved a 1024×1024 image (Nano Banana 3, 1K, 1:1) to art/coin.png (1 KB).')
     expect(result.content.map(block => block.type)).toEqual(['text'])
     expect(current.saved).toEqual([])
     expect(await readFile(join(current.work, 'art', 'coin.png'))).toEqual(current.api.image.data)
@@ -420,7 +421,7 @@ function imageApi(answer: typeof fetch, generationTimeoutMs = 330_000): ImageApi
 }
 
 /** One generation's request. */
-const COIN = { prompt: 'a coin', images: [], aspectRatio: '1:1', size: '1K' } as const
+const COIN = { prompt: 'a coin', images: [], aspectRatio: '1:1', size: '1K', transparent: false } as const
 
 /** What one generation of the client throws. */
 async function generationError(api: ImageApi): Promise<ImageRequestError> {

@@ -14,25 +14,22 @@ import { fitForSending, folderImages, MATCH_IMAGE_BYTES, MAX_READ_BYTES, MAX_SEN
 import { setGrid } from './picture.ts'
 import type { ImageAspectRatio, ImageFormat, ImageSize, Rgb, SentImage } from './types.ts'
 
-/** Nano Banana 2.1's image shapes, width to height. */
+/** Nano Banana 3's image shapes, width to height. */
 export const IMAGE_ASPECT_RATIOS = [
   '1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9', '1:4', '4:1', '1:8', '8:1',
 ] as const satisfies readonly ImageAspectRatio[]
 
-/** Nano Banana 2.1's resolutions. */
+/** The resolutions of Nano Banana 3 that the tool offers. */
 export const IMAGE_SIZES = ['1K', '2K', '4K'] as const satisfies readonly ImageSize[]
 
 /** Longest prompt the API takes, with style and the tool's own sentences. */
 export const MAX_PROMPT_CHARACTERS = 10_000
 
-/** Most images one request sends: Nano Banana 2.1 takes up to 10 of objects and 4 of characters. */
+/** Most images one request sends: Nano Banana 3 takes up to 10 of objects and 4 of characters. */
 export const MAX_IMAGES = 14
 
 /** The model that makes the images, as results name it. */
-export const MODEL_NAME = 'Nano Banana 2.1'
-
-/** The background color a transparent image is drawn on unless the call names another. */
-export const DEFAULT_KEY_COLOR = '#ff00ff'
+export const MODEL_NAME = 'Nano Banana 3'
 
 /** Smallest and largest side of a saved file that a call sets with width and height. */
 const SIDE_RANGE = [16, 4096] as const
@@ -49,11 +46,8 @@ const SIZE_TOLERANCE = 1.05
 /** The file type of each extension a path may end in. */
 const FORMATS: Readonly<Record<string, ImageFormat>> = { '.png': 'png', '.jpg': 'jpeg', '.jpeg': 'jpeg', '.webp': 'webp' }
 
-/** The names of the key colors that a prompt names in words; other colors it names by their code alone. */
-const COLOR_NAMES: Readonly<Record<string, string>> = {
-  '#ff00ff': 'magenta', '#00ff00': 'green', '#0000ff': 'blue', '#00ffff': 'cyan', '#ffff00': 'yellow', '#ff0000': 'red',
-  '#ffffff': 'white', '#000000': 'black',
-}
+/** The sentence added to the prompt of an image made on a transparent background, so its art keeps clear of the edges. */
+export const EDGE_SENTENCE = 'The subject touches no edge of the image.'
 
 /** The sentence added to every item after the first of a set made with `match_first`. */
 export const MATCH_SENTENCE = 'The first image is another image of this set. Match its art style, line weight, lighting, and framing exactly, '
@@ -92,7 +86,7 @@ function parameterSchema(texts: ParameterTexts, limits: ParameterLimits) {
       type: 'array',
       description: `The images of a set, at most ${String(limits.maxItems)}, made in about ${String(limits.secondsPerImage)} seconds an image: `
         + 'each with path and prompt, what this one image shows. An item may also set images, aspect_ratio, size, transparent, '
-        + 'key_color, width, height, and margin for itself.',
+        + 'width, height, and margin for itself.',
       items: {
         type: 'object',
         additionalProperties: false,
@@ -103,7 +97,6 @@ function parameterSchema(texts: ParameterTexts, limits: ParameterLimits) {
           aspect_ratio: { type: 'string', enum: IMAGE_ASPECT_RATIOS },
           size: { type: 'string', enum: IMAGE_SIZES },
           transparent: { type: 'boolean' },
-          key_color: { type: 'string' },
           width: { type: 'integer' },
           height: { type: 'integer' },
           margin: { type: 'integer' },
@@ -139,12 +132,8 @@ function parameterSchema(texts: ParameterTexts, limits: ParameterLimits) {
     size: { type: 'string', enum: IMAGE_SIZES, description: '1K (about 1 megapixel), 2K (about 4), or 4K (about 16). Default: 1K.' },
     transparent: {
       type: 'boolean',
-      description: 'Save with a transparent background, as .png or .webp: the tool adds a flat key_color background to the prompt, removes '
-        + 'that color with clean edges, and with width and height trims to the art. Default: false.',
-    },
-    key_color: {
-      type: 'string',
-      description: `Background color to ask for and remove, as #rrggbb: one the art does not use. Default: ${DEFAULT_KEY_COLOR}.`,
+      description: 'Make the image with a transparent background, saved as .png or .webp; with width and height, the tool trims it to the '
+        + 'art. Default: false.',
     },
     width: {
       type: 'integer',
@@ -216,8 +205,8 @@ export interface ItemSpec {
   readonly images: readonly string[]
   readonly aspectRatio: ImageAspectRatio
   readonly size: ImageSize
-  /** The background color to remove, as lowercase #rrggbb, when the image is saved transparent. */
-  readonly key: string | undefined
+  /** Whether the image is made on a transparent background. */
+  readonly transparent: boolean
   /** The exact size of the saved file, when the call set one. */
   readonly frame: ItemFrame | undefined
 }
@@ -329,26 +318,12 @@ export function parseColor(value: string): Rgb | undefined {
   return { r: Number.parseInt(r, 16), g: Number.parseInt(g, 16), b: Number.parseInt(b, 16) }
 }
 
-/**
- * The sentence that asks for a flat background of the key color, which the cutout then removes.
- * @param key - the key color as lowercase #rrggbb.
- * @returns the sentence.
- */
-export function backgroundSentence(key: string): string {
-  const name = COLOR_NAMES[key]
-  const hex = key.toUpperCase()
-  const color = name === undefined ? `color ${hex}` : `pure ${name} (${hex})`
-  return `Background: one perfectly flat ${color} that fills the whole image, with no gradient, vignette, ground, cast shadow, glow, smoke, `
-    + `steam, sparkles, or particles. The subject uses no ${name ?? 'color close to it'} and touches no edge of the image.`
-}
-
 /** The settings that an item may set for itself and that the call sets for every item. */
 interface ItemSettings {
   readonly images?: readonly string[] | undefined
   readonly aspect_ratio?: ImageAspectRatio | undefined
   readonly size?: ImageSize | undefined
   readonly transparent?: boolean | undefined
-  readonly key_color?: string | undefined
   readonly width?: number | undefined
   readonly height?: number | undefined
   readonly margin?: number | undefined
@@ -373,9 +348,6 @@ function checkSettings(settings: ItemSettings, prefix: string): void {
     }
   }
   if (settings.margin !== undefined && settings.margin < 0) refuse(`${prefix}margin must be 0 or more.`)
-  if (settings.key_color !== undefined && parseColor(settings.key_color) === undefined) {
-    refuse(`${prefix}key_color must be a color as #rrggbb, such as ${DEFAULT_KEY_COLOR}.`)
-  }
 }
 
 /**
@@ -469,11 +441,8 @@ function itemSettings(args: ImageArgs, requested: RequestedItem, index: number, 
   if (width !== undefined && height !== undefined && margin !== undefined && margin * 2 >= Math.min(width, height)) {
     refuse(`${about}margin ${String(margin)} leaves no room for the art in ${String(width)}×${String(height)}.`)
   }
-  const key = transparent ? (own.key_color ?? args.key_color ?? DEFAULT_KEY_COLOR).toLowerCase() : undefined
   const style = args.style?.trim() ?? ''
-  const sentences = [
-    style, prompt, matchFirst && index > 0 ? MATCH_SENTENCE : '', key === undefined ? '' : backgroundSentence(key),
-  ].filter(part => part !== '')
+  const sentences = [style, prompt, matchFirst && index > 0 ? MATCH_SENTENCE : '', transparent ? EDGE_SENTENCE : ''].filter(part => part !== '')
   const sent = sentences.join('\n\n')
   // oxlint-disable-next-line typescript/no-misused-spread -- the API counts code points, as Python does: an emoji is one character.
   const characters = [...sent].length
@@ -482,7 +451,7 @@ function itemSettings(args: ImageArgs, requested: RequestedItem, index: number, 
       + `tool's own sentences; it has ${String(characters)}.`)
   }
   const frame = width === undefined || height === undefined ? undefined : { width, height, margin }
-  return { format, prompt: sent, key, frame, about, named }
+  return { format, prompt: sent, transparent, frame, about, named }
 }
 
 /** An image or folder a call names among its images, expanded to the files it stands for. */
@@ -704,7 +673,7 @@ export async function resolveCall(args: ImageArgs, host: ResolveHost, exec: Tool
         ?? path
     items.push({
       index, number: index + 1, listed, path, format: setting.format, prompt: setting.prompt, images, aspectRatio, size,
-      key: setting.key, frame: setting.frame,
+      transparent: setting.transparent, frame: setting.frame,
     })
   }
 

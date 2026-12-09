@@ -1,8 +1,8 @@
 /**
  * The image files of the image tool: each image a call sends, fitted to what the WASD Engine API takes, and the first
  * image of a `match_first` set fitted to the bytes its later requests keep for it; the folders a call names among its
- * images; and each generated image as the tool saves it, in the file type its path names, cut out, fitted, or cropped
- * to the size the call asked for. Sharp loads at the first call that reads or converts an image.
+ * images; and each generated image as the tool saves it, in the file type its path names, with its art fitted, or
+ * cropped, to the size the call asked for. Sharp loads at the first call that reads or converts an image.
  * @module @deepseek-ai/dsh-image-generation/src/files
  */
 import { readdir } from 'node:fs/promises'
@@ -11,7 +11,7 @@ import type sharp from 'sharp'
 import type { Metadata, Sharp } from 'sharp'
 import { createLazyRequire } from '@deepseek-ai/dsh-lazy-require'
 import type { RawPicture } from '@deepseek-ai/dsh-game-mcp/kit'
-import type { Cutout, PixelBox, RgbPixels } from './cutout.ts'
+import type { PixelBox, RgbaPixels } from './art.ts'
 import type { GeneratedImage, ImageFormat, SentImage } from './types.ts'
 
 const requireSharp = createLazyRequire<typeof sharp>('sharp', import.meta.url)
@@ -201,41 +201,33 @@ export async function encodeForSaving(image: GeneratedImage, format: ImageFormat
 }
 
 /**
- * A generated image's RGB pixels, for the cutout.
+ * A generated image's pixels, for finding its art: 8-bit sRGB with alpha, which is opaque everywhere in an image without
+ * an alpha channel.
  * @param image - the image the API returned.
- * @returns its pixels, without any alpha channel.
+ * @returns its RGBA pixels.
  */
-export async function rgbPixels(image: GeneratedImage): Promise<RgbPixels> {
+export async function rgbaPixels(image: GeneratedImage): Promise<RgbaPixels> {
   const { data, info } = await requireSharp()(image.data, { limitInputPixels: MAX_INPUT_PIXELS })
-    .removeAlpha()
+    .toColourspace('srgb')
+    .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true })
   return { data, width: info.width, height: info.height }
 }
 
 /**
- * A cut-out image at its own size, in a file type with transparency.
- * @param cut - the cut-out image.
- * @param format - `png` or `webp`.
- * @returns the file's bytes and its pixel size.
- */
-export async function encodeCutout(cut: Cutout, format: ImageFormat): Promise<SavedImage> {
-  return await encode(requireSharp()(cut.data, { raw: { width: cut.width, height: cut.height, channels: 4 } }), format)
-}
-
-/**
- * Cut-out art trimmed to its rectangle, scaled with Lanczos to fit inside a size less a margin on each side, and
- * centered on a transparent image of that size.
- * @param cut - the cut-out image.
- * @param box - the art's rectangle ({@link Cutout.box}).
+ * Art on a transparent background trimmed to its rectangle, scaled with Lanczos to fit inside a size less a margin on
+ * each side, and centered on a transparent image of that size.
+ * @param image - the image's RGBA pixels.
+ * @param box - the art's rectangle, as `findArt` of `art.ts` finds it.
  * @param width - the saved file's width.
  * @param height - the saved file's height.
  * @param margin - transparent pixels on each side, less than half the smaller side.
  * @param format - `png` or `webp`.
  * @returns the file's bytes and its pixel size, `width` × `height`.
  */
-export async function fitCutout(
-  cut: Cutout, box: PixelBox, width: number, height: number, margin: number, format: ImageFormat,
+export async function fitArt(
+  image: RgbaPixels, box: PixelBox, width: number, height: number, margin: number, format: ImageFormat,
 ): Promise<SavedImage> {
   const roomWidth = Math.max(1, width - 2 * margin)
   const roomHeight = Math.max(1, height - 2 * margin)
@@ -244,7 +236,7 @@ export async function fitCutout(
   const artHeight = Math.min(roomHeight, Math.max(1, Math.round(box.height * scale)))
   const left = Math.floor((width - artWidth) / 2)
   const top = Math.floor((height - artHeight) / 2)
-  const fitted = requireSharp()(cut.data, { raw: { width: cut.width, height: cut.height, channels: 4 } })
+  const fitted = requireSharp()(image.data, { raw: { width: image.width, height: image.height, channels: 4 } })
     .extract(box)
     .resize({ width: artWidth, height: artHeight, kernel: 'lanczos3', fit: 'fill' })
     .extend({ left, right: width - artWidth - left, top, bottom: height - artHeight - top, background: { r: 0, g: 0, b: 0, alpha: 0 } })

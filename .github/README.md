@@ -57,7 +57,7 @@ Describe the game you want. Your agent plans it, writes the code, makes the mode
   </tr>
   <tr>
     <td align="center"><img src="../packages/gamedev/image-generation/icon.svg" width="40" height="40" alt="Nano Banana logo"></td>
-    <td><b>Nano Banana 2.1</b><br>Google's image model makes and edits game art, UI pieces, and textures from your references.</td>
+    <td><b>Nano Banana 3</b><br>Google's image model makes and edits game art, UI pieces, and textures from your references, with transparent backgrounds for sprites and icons.</td>
   </tr>
   <tr>
     <td align="center"><a href="https://polyhaven.com"><img src="../packages/gamedev/polyhaven/icon.svg" width="40" height="40" alt="Poly Haven logo"></a></td>

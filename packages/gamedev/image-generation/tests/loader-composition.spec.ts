@@ -3,7 +3,7 @@
  * filesystem, working directory, and local attachment rows, a fake account sign-in, and the `image-generation` row with
  * a loopback WASD Engine API and a data folder through the vendored Loader. A scripted Session model that sees images
  * calls `image_generate` with a set of two transparent icons in a Godot project: the API receives one request per image
- * with the account's token, the icons land in the project cut out and fitted, the picture of the set lands in the
+ * with the account's token and a transparent background, the icons land in the project fitted, the picture of the set lands in the
  * project's `.wasdengine/sheets` beside the files that keep it out of the game and of git, and the Session model
  * receives the result's text and the picture. Signed out, the tool result asks for a sign-in before any request.
  */
@@ -207,7 +207,7 @@ describe('image_generate in a Loader-booted composition', () => {
     const result = toolMessage(followUp)
     expect(result.types).toEqual(['text', 'image'])
     expect(result.text.replace(/ in \d+ s, /u, ' in <time>, ')).toBe([
-      'Made 2 images (Nano Banana 2.1, 1K, 1:1) in <time>, 2 at a time. Each had its #ff00ff background removed and its art fitted to 64×64.',
+      'Made 2 images (Nano Banana 3, 1K, 1:1) in <time>, 2 at a time. Each has a transparent background, with its art fitted to 64×64.',
       'In assets/icons: 1 coin.png, 2 gem.png',
       `Picture: ${join(sheets, 'icons-1.jpg')} (272×536), numbered as above.`,
     ].join('\n'))

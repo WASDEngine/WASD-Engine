@@ -11,7 +11,7 @@ export const GIMP_SERVER_NAME = 'wasd_gimp'
  * look at a set to `image_generate` and `asset_sheet`, the tools of other plugins, and keeps GIMP for the edits they
  * do not make.
  */
-export const GIMP_INSTRUCTIONS = `image_generate, when you have it, makes new 2D art and already removes the background, trims, and resizes what it makes, and asset_sheet draws a set of images on one picture. Use GIMP for the edits they do not do: recolor, outline, glow, clean up, make textures seamless, and pack sprite sheets. Edit a set of images in one execute_python call that loops over the files, not one call per image.
+export const GIMP_INSTRUCTIONS = `image_generate, when you have it, makes new 2D art on a transparent background and already trims and resizes what it makes, and asset_sheet draws a set of images on one picture. Use GIMP for the edits they do not do: recolor, outline, glow, clean up, make textures seamless, and pack sprite sheets. Edit a set of images in one execute_python call that loops over the files, not one call per image.
 
 GIMP 3 runs headless behind these tools: there is no window. GIMP keeps one session for each conversation: its open images persist between calls until close_image. Refer to an image by the integer id that new_image, open_image, or list_images returns, and to a layer by id or exact name (image_info lists them); call list_images before relying on earlier state. If GIMP restarts after a crash or a timeout, or stops after a long pause in the calls, open images and unsaved changes are lost: save .xcf files at milestones. The first result after a start names the GIMP version.
 

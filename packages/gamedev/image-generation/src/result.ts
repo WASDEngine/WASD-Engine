@@ -22,9 +22,12 @@ export const ITEM_STATUSES = ['made', 'unsaved', 'failed', 'unanswered', 'busy',
 
 /** What the tool did to an image, beside its file, as both forms of the value hold it. */
 const TREATMENT = {
-  key: { type: 'string', description: 'The background color asked for and removed, as #rrggbb, for an image asked to be transparent.' },
-  removed: { type: 'boolean', description: 'Whether the background was removed.' },
+  transparent: { type: 'boolean', description: 'Whether the image was asked for with a transparent background.' },
   frame: { ...PIXEL_SIZE, description: 'The exact size asked for.' },
+  asGenerated: {
+    type: 'boolean',
+    description: 'Whether the image was saved as generated, in place of the transparent background and size asked for; its note says why.',
+  },
   generated: { ...PIXEL_SIZE, description: 'The image as generated, when the tool changed it.' },
   note: { type: 'string', description: 'What to check in the image.' },
 } as const
@@ -113,7 +116,7 @@ export type ImageValue = InferValue<typeof IMAGE_VALUE_SCHEMA>
 export type SetItemValue = NonNullable<ImageValue['set']>['items'][number]
 
 /** What the tool did to an image. */
-type Treatment = Pick<SetItemValue, 'key' | 'removed' | 'frame'>
+type Treatment = Pick<SetItemValue, 'transparent' | 'frame'>
 
 /**
  * A length of time as results say it, such as `9 s` or `3 min 9 s`.
@@ -145,12 +148,12 @@ function listed(items: readonly SetItemValue[]): string {
 
 /** Whether two images were treated alike. */
 function sameTreatment(left: Treatment, right: Treatment): boolean {
-  return left.key === right.key && left.frame?.width === right.frame?.width && left.frame?.height === right.frame?.height
+  return left.transparent === right.transparent && left.frame?.width === right.frame?.width && left.frame?.height === right.frame?.height
 }
 
-/** Whether an image asked to be transparent was saved as generated, because its background could not be removed. */
+/** Whether an image asked to be transparent was saved as generated, because it came back without art on a transparent background. */
 function asGenerated(item: SetItemValue): boolean {
-  return item.key !== undefined && item.removed !== true
+  return item.asGenerated === true
 }
 
 /**
@@ -159,19 +162,19 @@ function asGenerated(item: SetItemValue): boolean {
  * @param except - whether some images were saved as generated instead.
  */
 function treatmentSentence(treatment: Treatment, except: boolean): string {
-  const { key, frame } = treatment
+  const { transparent, frame } = treatment
   const but = except ? ', except those marked as generated' : ''
-  if (key !== undefined && frame !== undefined) return ` Each had its ${key} background removed and its art fitted to ${pixels(frame)}${but}.`
-  if (key !== undefined) return ` Each had its ${key} background removed${but}.`
+  if (transparent === true && frame !== undefined) return ` Each has a transparent background, with its art fitted to ${pixels(frame)}${but}.`
+  if (transparent === true) return ` Each has a transparent background${but}.`
   if (frame !== undefined) return ` Each was cropped around its center and scaled to ${pixels(frame)}.`
   return ''
 }
 
 /** What the tool did to one image of a set whose images it treated differently, or empty when it did nothing. */
 function treatmentTag(treatment: Treatment): string {
-  const { key, frame } = treatment
-  if (key !== undefined && frame !== undefined) return ` (${key} removed, fitted to ${pixels(frame)})`
-  if (key !== undefined) return ` (${key} removed)`
+  const { transparent, frame } = treatment
+  if (transparent === true && frame !== undefined) return ` (transparent, fitted to ${pixels(frame)})`
+  if (transparent === true) return ' (transparent)'
   if (frame !== undefined) return ` (cropped to ${pixels(frame)})`
   return ''
 }
@@ -271,15 +274,16 @@ function renderSingle(value: ImageValue): string {
   const width = value.width ?? 0
   const height = value.height ?? 0
   const generated = value.generated
-  const changed = generated === undefined ? '' : value.removed === true && value.frame !== undefined
+  const transparent = value.transparent === true && value.asGenerated !== true
+  const changed = generated === undefined || value.asGenerated === true ? '' : transparent
     ? `, art fitted from ${pixels(generated)}`
-    : value.key === undefined && value.frame !== undefined ? `, cropped and scaled from ${pixels(generated)}` : ''
+    : `, cropped and scaled from ${pixels(generated)}`
   const sent = value.images?.length ?? 0
   const made = sent === 0 ? '' : ` Made from ${sent === 1 ? '1 image' : `${String(sent)} images`}.`
   const check = value.note === undefined ? '' : ` Check: ${value.note}`
   const raw = value.note !== undefined && value.raw !== undefined ? ` The image as generated is kept ${String(value.raw.days)} days in ${value.raw.path}.` : ''
   const nudge = value.nudge === undefined ? '' : ` To make several images, pass them as items in one call: ${String(value.nudge)} are made at a time.`
-  return `Saved a ${String(width)}×${String(height)} image${value.removed === true ? ' with a transparent background' : ''} `
+  return `Saved a ${String(width)}×${String(height)} image${transparent ? ' with a transparent background' : ''} `
     + `(${MODEL_NAME}, ${value.size ?? ''}, ${value.aspectRatio ?? ''}${changed}) to ${value.file ?? ''} `
     + `(${kilobytes(value.bytes ?? 0)}${value.replaced === true ? ', replaced' : ''}).${made}${check}${raw}${waitsText(value.waits)}${nudge}`
 }

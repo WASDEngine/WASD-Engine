@@ -3,7 +3,8 @@
  * with an error status a spec sets, or as a spec's function of each request decides, which may also break off an
  * image halfway or send its second half late, after a delay a spec sets or once a spec stops holding the answers. It
  * records each request with its method, token, and JSON body, and how many generations ran at once; and images for the
- * specs: one color, a flat key color with art on it, noise that compresses badly, and a PNG file of an exact size.
+ * specs: one color, art on a transparent or a flat background, noise that compresses badly, and a PNG file of an exact
+ * size.
  */
 import { randomBytes } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -94,17 +95,19 @@ export async function solidImage(
 }
 
 /**
- * An image drawn from SVG shapes on a flat background, as Nano Banana draws art on a key color, without transparency.
+ * An image drawn from SVG shapes, as Nano Banana draws art: on a transparent background, as a PNG with alpha, or on a
+ * flat background color, without an alpha channel.
  * @param width - width in pixels.
  * @param height - height in pixels.
  * @param shapes - SVG elements drawn over the background.
- * @param background - the background color, such as `#ff00ff`.
+ * @param background - the background color, such as `#ffffff`, or undefined for a transparent background.
  * @returns the PNG's bytes.
  */
-export async function drawnImage(width: number, height: number, shapes: string, background = '#ff00ff'): Promise<Buffer> {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${String(width)}" height="${String(height)}">`
-    + `<rect width="${String(width)}" height="${String(height)}" fill="${background}"/>${shapes}</svg>`
-  return await sharp(Buffer.from(svg)).removeAlpha().png().toBuffer()
+export async function drawnImage(width: number, height: number, shapes: string, background?: string): Promise<Buffer> {
+  const fill = background === undefined ? '' : `<rect width="${String(width)}" height="${String(height)}" fill="${background}"/>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${String(width)}" height="${String(height)}">${fill}${shapes}</svg>`
+  const drawn = sharp(Buffer.from(svg))
+  return await (background === undefined ? drawn.ensureAlpha() : drawn.removeAlpha()).png().toBuffer()
 }
 
 /**

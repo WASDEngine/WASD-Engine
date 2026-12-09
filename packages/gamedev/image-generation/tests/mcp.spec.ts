@@ -93,7 +93,7 @@ describe('the image tool over WASD Engine\'s MCP server', () => {
       arguments: { name: 'image_generate', arguments: { prompt: 'The same hero, running', path, images: [reference] } },
     })
     expect(made.isError).toBeFalsy()
-    expect(text(made)).toBe(`Saved a 1024×1024 image (Nano Banana 2.1, 1K, 2:3) to ${path} (${Math.max(1, Math.round(api.image.data.byteLength / 1024))} KB). Made from 1 image.`)
+    expect(text(made)).toBe(`Saved a 1024×1024 image (Nano Banana 3, 1K, 2:3) to ${path} (${Math.max(1, Math.round(api.image.data.byteLength / 1024))} KB). Made from 1 image.`)
     expect(await images(made)).toEqual([{ mimeType: 'image/jpeg', format: 'jpeg', width: 1024, height: 1024 }])
     expect(await readFile(path)).toEqual(api.image.data)
     expect(api.requests.map(request => [request.path, request.token, request.body.aspect_ratio])).toEqual([['/v1/images/generate', TOKEN, '2:3']])

@@ -1,7 +1,7 @@
 /**
  * The model-facing image tool: `image_generate` makes a whole set of images in one call, or a single image, with
- * Google's Nano Banana 2.1, from prompts and up to 14 images to edit or to match each, and saves each as a PNG, JPEG,
- * or WebP file, with its background removed and its exact pixel size when the call asks; a set's result shows one
+ * Google's Nano Banana 3, from prompts and up to 14 images to edit or to match each, and saves each as a PNG, JPEG,
+ * or WebP file, with a transparent background and its exact pixel size when the call asks; a set's result shows one
  * numbered picture of all its images, and a single image's result the image itself. Every image comes from the WASD
  * Engine API, which makes it with Google's Gemini API and charges the signed-in account's plan, one request per image.
  * One set of definitions serves one {@link ImageToolSurface}: the Session's own agent, or agents connected through WASD
@@ -71,10 +71,10 @@ function description(atOnce: number): string {
     + 'icons, portraits, backgrounds, and tiles; UI art such as buttons, panels, frames, and HUD pieces; mockups and concept art; and textures '
     + 'for 3D models. Make every image of a set in one call: put each image in items, the look they share in style, and references in images. '
     + `The tool makes ${String(atOnce)} at a time and returns one numbered picture of them all, so never send one call per image. For a single `
-    + 'image, pass prompt and path. Describe the subject, art style, view, lighting, and colors. transparent removes the background, and width '
-    + 'and height give the saved file its exact pixel size, so icons, sprites, and UI pieces need no GIMP. For a texture, ask for a flat, evenly '
-    + 'lit, top-down texture without shadows, then make it seamless with GIMP. Judge the images from the picture in the result, and make again '
-    + 'only those that fall short: the same call with those items, better prompts, and replace: true.'
+    + 'image, pass prompt and path. Describe the subject, art style, view, lighting, and colors. transparent makes the background transparent, '
+    + 'and width and height give the saved file its exact pixel size, so icons, sprites, and UI pieces need no GIMP. For a texture, ask for a '
+    + 'flat, evenly lit, top-down texture without shadows, then make it seamless with GIMP. Judge the images from the picture in the result, and '
+    + 'make again only those that fall short: the same call with those items, better prompts, and replace: true.'
 }
 
 /**

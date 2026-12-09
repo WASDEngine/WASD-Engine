@@ -187,7 +187,7 @@ describe('the graphics review in the agents\' instructions', () => {
     expect(prompt).toContain('preferring an asset to download when one suits the game\'s art style, then generated 2D art over art drawn by hand or in code')
     expect(prompt).toContain('- ambientcg_* (ambientCG): more than 2,000 free CC0 PBR materials, with decals, leaf atlases, and HDRI skies, for surfaces that Poly Haven lacks.')
     expect(prompt).toContain('- image_generate (Nano Banana): concept art, sprites, textures, UI pieces, icons, and backgrounds, made from '
-      + 'references, a whole set in one call with backgrounds removed and exact sizes. Prefer it to painting 2D art in GIMP or drawing it in code.')
+      + 'references, a whole set in one call with transparent backgrounds and exact sizes. Prefer it to painting 2D art in GIMP or drawing it in code.')
     expect(prompt).toContain('- GIMP: recolor, outline, and clean up textures and sprites, make textures seamless, and build sprite sheets.')
     expect(prompt).toContain('- reference_search: references for a style or subject before redoing art.')
     const order = ['- polyhaven_* (Poly Haven):', '- ambientcg_* (ambientCG):', '- image_generate (Nano Banana):', '- Blender:', '- GIMP:'].map(item => prompt.indexOf(item))
@@ -262,8 +262,8 @@ describe('the graphics review in the agents\' instructions', () => {
     expect(some).toContain('For each note, say how to make the change with WASD Engine\'s tools, preferring an asset to download when one suits '
       + 'the game\'s art style, then generated 2D art over art drawn by hand or in code:\n- ambientcg_* (ambientCG): more than 2,000 free CC0 PBR '
       + 'materials, with decals, leaf atlases, and HDRI skies, the first choice when one suits the game\'s art style.\n- image_generate (Nano Banana): '
-      + 'concept art, sprites, textures, UI pieces, icons, and backgrounds, made from references, a whole set in one call with backgrounds '
-      + 'removed and exact sizes. Prefer it to painting 2D art or drawing it in code.\n- Godot:')
+      + 'concept art, sprites, textures, UI pieces, icons, and backgrounds, made from references, a whole set in one call with transparent '
+      + 'backgrounds and exact sizes. Prefer it to painting 2D art or drawing it in code.\n- Godot:')
     expect(some).not.toMatch(/polyhaven|Poly Haven lacks|Blender|GIMP|reference_search/u)
     // Image generation alone sets the only preference; Blender and GIMP count by the names a Session calls their MCP tools.
     expect(reviewerPrompt([], ['image_generate'])).toContain('WASD Engine\'s tools, preferring generated 2D art over art drawn by hand or in code:\n')

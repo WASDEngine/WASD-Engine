@@ -1,5 +1,5 @@
 ---
-description: "游戏开发包组：通过 MCP 为智能体提供无界面的 Blender、GIMP 与 SuperCollider，通过 LibGodot 运行、测试和游玩 Godot 游戏，查找 Poly Haven 与 ambientCG 的 CC0 素材并下载到项目中，用 ElevenLabs 制作角色配音、音效和音乐，用 Google 的 Nano Banana 2.1 制作游戏美术、界面元素和贴图，在网上为智能体要制作的美术查找参考图像，把精选的 Godot 与 Blender 扩展安装到项目中并提供只有该项目会话可见的使用指南，在「插件」页面的「游戏工具」标签页中列出它们，在「素材」标签页中显示项目的美术素材，通过「音频」标签页和音频工具让用户试听项目的声音、让智能体测量它们，通过 MCP 服务器把它们提供给这台电脑上的其他智能体，通过待办续行让智能体按待办列表把工作做完，通过新游戏指引在用户为新游戏发出的第一条提示之后加入指引，并通过开发日志为游戏的每项重要改动在 devlog/DEVLOG.md 中记一条带日期的条目，画面上可见的改动还附有视频，“制作开发日志”按钮可以把它们做成开发日志视频。"
+description: "游戏开发包组：通过 MCP 为智能体提供无界面的 Blender、GIMP 与 SuperCollider，通过 LibGodot 运行、测试和游玩 Godot 游戏，查找 Poly Haven 与 ambientCG 的 CC0 素材并下载到项目中，用 ElevenLabs 制作角色配音、音效和音乐，用 Google 的 Nano Banana 3 制作游戏美术、界面元素和贴图，在网上为智能体要制作的美术查找参考图像，把精选的 Godot 与 Blender 扩展安装到项目中并提供只有该项目会话可见的使用指南，在「插件」页面的「游戏工具」标签页中列出它们，在「素材」标签页中显示项目的美术素材，通过「音频」标签页和音频工具让用户试听项目的声音、让智能体测量它们，通过 MCP 服务器把它们提供给这台电脑上的其他智能体，通过待办续行让智能体按待办列表把工作做完，通过新游戏指引在用户为新游戏发出的第一条提示之后加入指引，并通过开发日志为游戏的每项重要改动在 devlog/DEVLOG.md 中记一条带日期的条目，画面上可见的改动还附有视频，“制作开发日志”按钮可以把它们做成开发日志视频。"
 kind: "package-group"
 ---
 
@@ -40,7 +40,7 @@ kind: "package-group"
 | [`godot/`](godot/README.zh.md) | 通过 LibGodot 运行 Godot 游戏：`godot_*` 工具、`godot` Remote、画面路由与 Game 标签页 |
 | [`godot-protocol/`](godot-protocol/README.zh.md) | Godot 插件的 Host 请 WASD Engine 窗口把录制编码为视频的 `godot/record` 请求及窗口的答复，与 Remote 事件列表共用 |
 | [`game-addons/`](game-addons/README.zh.md) | 游戏扩展：精选并固定到已测试版本的 Godot 与 Blender 扩展目录、列出该目录的系统提示词部分、搜索目录、列出扩展脚本所声明的内容，并在智能体判断游戏需要时安装扩展（一次调用可安装多个）或移除一个扩展的 `game_addons` 工具、只有该项目的会话能以技能形式看到的使用指南，以及会话标题栏中的“扩展”对话框 |
-| [`image-generation/`](image-generation/README.zh.md) | 图像生成工具：用 Google 的 Nano Banana 2.1 制作游戏美术、界面元素、概念图和贴图，一次调用制作整套图像，可使用最多 14 张用于编辑或参照的图像，按要求去除背景并输出精确的像素尺寸，以 PNG、JPEG 或 WebP 保存到游戏项目中，并附一张带编号的整套总览图；图像由 WASD Engine API 制作，费用计入已登录账号的套餐 |
+| [`image-generation/`](image-generation/README.zh.md) | 图像生成工具：用 Google 的 Nano Banana 3 制作游戏美术、界面元素、概念图和贴图，一次调用制作整套图像，可使用最多 14 张用于编辑或参照的图像，按要求使用透明背景并输出精确的像素尺寸，以 PNG、JPEG 或 WebP 保存到游戏项目中，并附一张带编号的整套总览图；图像由 WASD Engine API 制作，费用计入已登录账号的套餐 |
 | [`new-game-guidance/`](new-game-guidance/README.zh.md) | 新游戏指引：当顶层 Session 中用户的第一条提示进入一个步骤、而项目文件夹只含隐藏条目和系统文件时，配置的指引会作为一条单独记录的消息紧随其后，WASD Engine 插件的浏览器部分不会在 Chat 中显示它 |
 | [`polyhaven/`](polyhaven/README.zh.md) | Poly Haven 工具：搜索 Poly Haven 中 CC0 的 HDRI、纹理和 3D 模型资源库，显示素材的文件与预览图，并把一种格式和分辨率下载到游戏项目中，每个文件的摘要都经过校验 |
 | [`ambientcg/`](ambientcg/README.zh.md) | ambientCG 工具：按关键词搜索 ambientCG 中 CC0 的 PBR 材质、贴花、图集和 HDRI 资源库，显示素材的大小与预览图，并把一种分辨率的纹理贴图从校验过的压缩包中解出，下载到游戏项目中 |

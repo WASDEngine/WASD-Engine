@@ -46,8 +46,8 @@ const LIMIT = 'Usage limit reached: the AI usage that the WASD Engine Free plan 
 
 const SAFETY = 'Google\'s safety filters blocked this image (IMAGE_SAFETY). Change the prompt or the images.'
 
-/** A red disc on flat magenta, as Nano Banana draws an icon on the key color. */
-async function discOnMagenta(size: number): Promise<Buffer> {
+/** A red disc on a transparent background, as Nano Banana draws an icon asked to be transparent. */
+async function transparentDisc(size: number): Promise<Buffer> {
   return await drawnImage(size, size, `<circle cx="${String(size / 2)}" cy="${String(size / 2)}" r="${String(size * 0.3)}" fill="#c81e28"/>`)
 }
 
@@ -79,7 +79,7 @@ describe('image_generate with items', () => {
     await writeFile(join(game, 'project.godot'), '')
     await writeFile(join(game, 'references', 'icons', 'a.png'), await solidImage(64, 64))
     await writeFile(join(game, 'references', 'icons', 'b.png'), await solidImage(64, 64, 'png', { r: 20, g: 120, b: 220 }))
-    current.api.image = await fakeImage(await discOnMagenta(512))
+    current.api.image = await fakeImage(await transparentDisc(512))
     const folder = join(game, 'assets', 'icons')
     const sheet = join(game, '.wasdengine', 'sheets', 'icons-1.jpg')
     const names = Array.from({ length: 46 }, (_, index) => `${index < 20 ? 'dishes' : 'weapons'}/item_${String(index + 1).padStart(2, '0')}.png`)
@@ -115,8 +115,8 @@ describe('image_generate with items', () => {
     }
 
     const lines = text(result).split('\n')
-    expect(lines[0]).toMatch(new RegExp('^Made 46 images \\(Nano Banana 2\\.1, 1K, 1:1\\) in \\d+ s, 4 at a time\\. '
-      + 'Each had its #ff00ff background removed and its art fitted to 256×256\\.$', 'u'))
+    expect(lines[0]).toMatch(new RegExp('^Made 46 images \\(Nano Banana 3, 1K, 1:1\\) in \\d+ s, 4 at a time\\. '
+      + 'Each has a transparent background, with its art fitted to 256×256\\.$', 'u'))
     expect(lines[1]).toBe(`In game/assets/icons: ${names.map((name, index) => `${String(index + 1)} ${name}`).join(', ')}`)
     const picture = await sharp(await readFile(sheet)).metadata()
     expect(lines.slice(2)).toEqual([`Picture: ${sheet} (${String(picture.width)}×${String(picture.height)}), numbered as above, each image again at 48 px below.`])
@@ -132,7 +132,7 @@ describe('image_generate with items', () => {
 
     const value = result.value as { set: { items: Array<{ status: string; generated?: unknown }> }; raw?: { path: string; days: number } }
     expect(value.set.items.every(item => item.status === 'made')).toBe(true)
-    expect(value.set.items[0]).toMatchObject({ number: 1, file: names[0], path: join(folder, names[0] ?? ''), key: '#ff00ff', removed: true, generated: { width: 512, height: 512 } })
+    expect(value.set.items[0]).toMatchObject({ number: 1, file: names[0], path: join(folder, names[0] ?? ''), transparent: true, generated: { width: 512, height: 512 } })
     expect(value.raw?.path.startsWith(join(current.data, 'raw'))).toBe(true)
     expect((await readdir(value.raw?.path ?? '')).sort()).toEqual(names.map((name, index) => `${String(index + 1).padStart(2, '0')}-${name.slice(name.indexOf('/') + 1)}`).sort())
     const shown = { folder: 'game/assets/icons', items: names.map(path => ({ path, prompt: 'x' })) }
@@ -190,7 +190,7 @@ describe('image_generate with items', () => {
       expect([meta.width, meta.height]).toEqual([1024, 1024])
       expect(String(request.body.prompt)).toContain(`\n\n${MATCH_SENTENCE}`)
     }
-    expect(text(result).split('\n')[0]).toMatch(/^Made 5 images \(Nano Banana 2\.1, 1K, 1:1\) in \d+ s, 4 at a time\.$/u)
+    expect(text(result).split('\n')[0]).toMatch(/^Made 5 images \(Nano Banana 3, 1K, 1:1\) in \d+ s, 4 at a time\.$/u)
   }, TIMEOUT)
 
   it('ends a match_first set whose first image was not made, before the others are paid for', async () => {
@@ -316,7 +316,7 @@ describe('image_generate with items', () => {
     const sheet = join(current.data, 'sheets', 'icons-1.jpg')
     const picture = await sharp(await readFile(sheet)).metadata()
     const lines = text(result).split('\n')
-    expect(lines[0]).toMatch(/^Made 3 of 10 images \(Nano Banana 2\.1, 1K, 1:1\) in \d+ s, 4 at a time\.$/u)
+    expect(lines[0]).toMatch(/^Made 3 of 10 images \(Nano Banana 3, 1K, 1:1\) in \d+ s, 4 at a time\.$/u)
     expect(lines.slice(1)).toEqual([
       'In game/icons: 1 i01.png, 3 i03.png, 4 i04.png',
       `Stopped after 3 images: ${LIMIT} Pass this on to the user, then make the other 7 once they have upgraded their WASD Engine plan or turned on `
@@ -334,7 +334,7 @@ describe('image_generate with items', () => {
     expect(result.isError, text(result)).toBe(false)
     expect(current.api.requests).toHaveLength(3)
     const lines = text(result).split('\n')
-    expect(lines[0]).toMatch(/^Made 2 of 3 images \(Nano Banana 2\.1, 1K, 1:1\) in \d+ s, 3 at a time\.$/u)
+    expect(lines[0]).toMatch(/^Made 2 of 3 images \(Nano Banana 3, 1K, 1:1\) in \d+ s, 3 at a time\.$/u)
     const sheet = join(current.work, 'shots', 'icons.jpg')
     const picture = await sharp(await readFile(sheet)).metadata()
     expect(lines.slice(1)).toEqual([
@@ -475,7 +475,7 @@ describe('image_generate with items', () => {
     const result = await callTool(current, 'image_generate', { folder: 'icons', items: numbered(2) })
     expect(result.isError, text(result)).toBe(false)
     expect(current.api.requests).toHaveLength(3)
-    expect(text(result).split('\n')[0]).toMatch(/^Made 2 images \(Nano Banana 2\.1, 1K, 1:1\) in \d+ s, 2 at a time\. The service was busy: 1 wait, 0 s\.$/u)
+    expect(text(result).split('\n')[0]).toMatch(/^Made 2 images \(Nano Banana 3, 1K, 1:1\) in \d+ s, 2 at a time\. The service was busy: 1 wait, 0 s\.$/u)
     expect(result.value).toMatchObject({ waits: { count: 1 } })
   }, TIMEOUT)
 
@@ -529,7 +529,7 @@ describe('image_generate with items', () => {
 
   it('enlarges small images by whole multiples on the picture, so that their numbers leave them room', async () => {
     const current = await composed()
-    current.api.image = await fakeImage(await discOnMagenta(512))
+    current.api.image = await fakeImage(await transparentDisc(512))
     type Picture = { readonly line: string; readonly data: Buffer; readonly width: number; readonly height: number }
     const pictureOf = async (small: number): Promise<Picture> => {
       const result = await callTool(current, 'image_generate', {

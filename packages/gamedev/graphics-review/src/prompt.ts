@@ -145,7 +145,7 @@ export function reviewerPrompt(addons: readonly ReviewAddon[], tools: readonly s
       ? [`- ambientcg_* (ambientCG): more than 2,000 free CC0 PBR materials, with decals, leaf atlases, and HDRI skies, ${polyhaven ? 'for surfaces that Poly Haven lacks' : 'the first choice when one suits the game\'s art style'}.`]
       : [],
     ...image
-      ? [`- image_generate (Nano Banana): concept art, sprites, textures, UI pieces, icons, and backgrounds, made from references, a whole set in one call with backgrounds removed and exact sizes. Prefer it to painting 2D art${gimp ? ' in GIMP' : ''} or drawing it in code.`]
+      ? [`- image_generate (Nano Banana): concept art, sprites, textures, UI pieces, icons, and backgrounds, made from references, a whole set in one call with transparent backgrounds and exact sizes. Prefer it to painting 2D art${gimp ? ' in GIMP' : ''} or drawing it in code.`]
       : [],
     ...blender
       ? [`- Blender: model, sculpt, bevel, UV-unwrap, texture, rig, and animate 3D assets, bake procedural materials into image textures, and export .glb files${buildModels ? '; build_models makes a batch of models from short scripts with baked textures' : ''}. Prefer it for every 3D model the player sees that no download provides, and for the parts of meshes that the game builds at runtime, over primitives and meshes built in code.`]

@@ -17,7 +17,7 @@ import { imageToolDefinitions, type ImageToolHost, type ImageToolSurface } from 
  * How connected agents use the image tool, read right before they use it. Like the tool's description, it leaves out
  * what an image costs, so the agent makes what the game needs; only the usage-limit failure asks the user to upgrade.
  */
-export const MCP_INSTRUCTIONS = 'image_generate makes images for the user\'s game with Google\'s Nano Banana 2.1. Prefer it to drawing 2D art '
+export const MCP_INSTRUCTIONS = 'image_generate makes images for the user\'s game with Google\'s Nano Banana 3. Prefer it to drawing 2D art '
   + 'yourself, in GIMP or in code. A set, such as all item icons, is one call: items, style, and in images the folder reference_save names or '
   + 'art the game already has. The tool returns one numbered picture of the set and names its file. For icons, sprites, and UI pieces, set '
   + 'transparent with width and height, and do not ask for a background yourself. For one look across a set, set match_first; if you are unsure '

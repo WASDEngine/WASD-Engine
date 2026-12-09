@@ -60,7 +60,7 @@ function about(count: number): string {
 }
 
 it('pins the guide word for word', () => {
-  expect(MCP_INSTRUCTIONS).toBe('image_generate makes images for the user\'s game with Google\'s Nano Banana 2.1. Prefer it to drawing 2D art '
+  expect(MCP_INSTRUCTIONS).toBe('image_generate makes images for the user\'s game with Google\'s Nano Banana 3. Prefer it to drawing 2D art '
     + 'yourself, in GIMP or in code. A set, such as all item icons, is one call: items, style, and in images the folder reference_save names or '
     + 'art the game already has. The tool returns one numbered picture of the set and names its file. For icons, sprites, and UI pieces, set '
     + 'transparent with width and height, and do not ask for a background yourself. For one look across a set, set match_first; if you are unsure '
@@ -73,14 +73,14 @@ it('pins the guide word for word', () => {
 
 it('pins image_generate\'s description and parameters for a Session and for connected agents', async () => {
   const { session, connected } = await declarations()
-  expect(session.description).toBe('Make images with Google\'s Nano Banana 2.1 and save them as .png, .jpg, or .webp files: game art such as sprites, characters, items, '
+  expect(session.description).toBe('Make images with Google\'s Nano Banana 3 and save them as .png, .jpg, or .webp files: game art such as sprites, characters, items, '
     + 'icons, portraits, backgrounds, and tiles; UI art such as buttons, panels, frames, and HUD pieces; mockups and concept art; and textures '
     + 'for 3D models. Make every image of a set in one call: put each image in items, the look they share in style, and references in images. '
     + 'The tool makes 4 at a time and returns one numbered picture of them all, so never send one call per image. For a single '
-    + 'image, pass prompt and path. Describe the subject, art style, view, lighting, and colors. transparent removes the background, and width '
-    + 'and height give the saved file its exact pixel size, so icons, sprites, and UI pieces need no GIMP. For a texture, ask for a flat, evenly '
-    + 'lit, top-down texture without shadows, then make it seamless with GIMP. Judge the images from the picture in the result, and make again '
-    + 'only those that fall short: the same call with those items, better prompts, and replace: true.')
+    + 'image, pass prompt and path. Describe the subject, art style, view, lighting, and colors. transparent makes the background transparent, '
+    + 'and width and height give the saved file its exact pixel size, so icons, sprites, and UI pieces need no GIMP. For a texture, ask for a '
+    + 'flat, evenly lit, top-down texture without shadows, then make it seamless with GIMP. Judge the images from the picture in the result, and '
+    + 'make again only those that fall short: the same call with those items, better prompts, and replace: true.')
   expect(connected.description).toBe(session.description)
   expect(session).toMatchSnapshot('session declaration')
   expect(connected).toMatchSnapshot('connected declaration')

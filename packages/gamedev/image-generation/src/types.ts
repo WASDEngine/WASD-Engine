@@ -1,13 +1,13 @@
 /**
- * Types of the image generation plugin: the shapes, sizes, and file types of Nano Banana 2.1's images, the images a
+ * Types of the image generation plugin: the shapes, sizes, and file types of Nano Banana 3's images, the images a
  * generation sends, the image it returns, and the colors a call names.
  * @module @deepseek-ai/dsh-image-generation/src/types
  */
 
-/** Nano Banana 2.1's image shapes, width to height. */
+/** Nano Banana 3's image shapes, width to height. */
 export type ImageAspectRatio = '1:1' | '2:3' | '3:2' | '3:4' | '4:3' | '4:5' | '5:4' | '9:16' | '16:9' | '21:9' | '1:4' | '4:1' | '1:8' | '8:1'
 
-/** Nano Banana 2.1's resolutions: about 1, 4, and 16 megapixels. */
+/** The resolutions of Nano Banana 3 that the tool offers: about 1, 4, and 16 megapixels. */
 export type ImageSize = '1K' | '2K' | '4K'
 
 /** The file types the plugin sends and writes. */

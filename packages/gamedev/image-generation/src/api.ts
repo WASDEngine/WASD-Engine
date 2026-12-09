@@ -1,5 +1,5 @@
 /**
- * The WASD Engine API's image route, which makes images with Google's Nano Banana 2.1 and prices them against the
+ * The WASD Engine API's image route, which makes images with Google's Nano Banana 3 and prices them against the
  * signed-in account: `POST /v1/images/generate`. Each call sends the account's token in `x-dsh-auth-token` and never
  * follows redirects, and waits for the answer up to the generation's time limit; the image's download is not part of
  * that limit. A failed call throws {@link ImageRequestError} with a message that says what the agent or the user can do
@@ -191,6 +191,8 @@ export interface GenerationRequest {
   readonly images: readonly SentImage[]
   readonly aspectRatio: ImageAspectRatio
   readonly size: ImageSize
+  /** Whether the image is made on a transparent background. */
+  readonly transparent: boolean
 }
 
 /** The API's error answer, as it words every error it makes itself. */
@@ -278,6 +280,8 @@ export class ImageApi {
       images: request.images.map(image => ({ mime_type: image.mimeType, data: image.data.toString('base64') })),
       aspect_ratio: request.aspectRatio,
       size: request.size,
+      // Left out when false, the API's default, so an opaque image is also made by an API that predates the field.
+      ...request.transparent ? { transparent: true } : {},
     }
     let response: Response
     // The time limit covers the wait for the answer alone: its timer is cleared once the answer arrives, and the body,
