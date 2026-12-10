@@ -10,7 +10,7 @@ The Godot plugin (`@deepseek-ai/dsh-godot`) runs and tests games through LibGodo
 | [runtime.py](runtime.py) | Packages, installs, merges, and verifies runtime archives for `build.sh` and the release workflow. |
 | [test_runtime.py](test_runtime.py) | Tests of `runtime.py`. |
 | [test_runner.py](test_runner.py) | Tests of the runner, which run it with [stub_libgodot.c](stub_libgodot.c), a stand-in for LibGodot. |
-| [test_patches.py](test_patches.py) | Tests of the patch series: its order, each hunk's line counts, and what patch 0004 guarantees the harness. |
+| [test_patches.py](test_patches.py) | Tests of the patch series: its order, each hunk's line counts, what patch 0004 guarantees the harness, and the escaped executable name of patch 0005. |
 | [wasd-libgodot.yml](../../.github/workflows/wasd-libgodot.yml) | Builds every platform and publishes the release. |
 
 ## The runner
@@ -40,6 +40,8 @@ The embedded display server draws into a Core Animation layer that it shares thr
 - **Documentation work after the editor quits.** The headless editor of `--import` and the exports loads its documentation on a thread, which defers its next steps to the main thread. When the editor quit first, those steps ran after it and started a thread that read the editor's freed file system, so an import sometimes crashed at exit. The patch makes them do nothing once the editor has cleaned up its documentation.
 
 [0004-gdscript-native-call-profiling-on-main-thread.patch](patches/0004-gdscript-native-call-profiling-on-main-thread.patch) makes GDScript's profiler time native calls, the engine methods that script functions call, on the main thread alone. Each function keeps its native calls in a map without a lock, which the main thread copies and clears every frame while profiling runs; a function running on another thread, such as a `WorkerThreadPool` task, wrote its calls into that map at the same time, so a game that ran scripts on other threads could crash while `godot_performance` timed engine methods. A function on another thread is now timed as when native calls are not profiled. A call that began before profiling started, which only a function on another thread can make, no longer adds the time since the engine started to its function. The patch is part of runtime `4.7.2-wasd.4` and later; the `WASDEngineRuntime` singleton reports the change through `is_native_call_profiling_thread_safe`, and the harness times engine methods only on runtimes that have that method.
+
+[0005-macos-export-escape-executable-name.patch](patches/0005-macos-export-escape-executable-name.patch) escapes the executable's name for XML where the macOS export writes it into `Info.plist` as `CFBundleExecutable`, as upstream already escapes the game's name in `CFBundleName` and `CFBundleDisplayName`. The executable is named after the game, with only the characters that file names cannot hold replaced, so upstream gave a game named with an `&`, such as `Salt & Pepper`, an `Info.plist` that does not parse: the build's code signature then fails to verify, and macOS asks the player about the microphone again after they allowed it. Upstream's master branch still writes the name unescaped.
 
 The patches apply to Godot 4.7.2-stable; another Godot version needs rebased patches and a new runtime version.
 

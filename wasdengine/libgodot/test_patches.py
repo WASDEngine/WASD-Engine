@@ -1,5 +1,5 @@
-"""Tests for patches/: the series that build.sh applies in file-name order, each hunk's line counts, and the GDScript
-profiling changes of patch 0004 that the harness relies on.
+"""Tests for patches/: the series that build.sh applies in file-name order, each hunk's line counts, the GDScript
+profiling changes of patch 0004 that the harness relies on, and the macOS export's escaped executable name of patch 0005.
 
 Run with: python3 -B -m unittest discover --start-directory wasdengine/libgodot --pattern 'test_*.py'
 """
@@ -18,6 +18,7 @@ HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 # Lines of a file section between its diff --git line and its first hunk.
 SECTION_LINES = re.compile(r"^(?:(?:new|deleted) file mode \d+|index [0-9a-f]+\.\.[0-9a-f]+(?: \d+)?|--- (?:a/\S+|/dev/null)|\+\+\+ (?:b/\S+|/dev/null))\Z")
 VM = "modules/gdscript/gdscript_vm.cpp"
+MACOS_EXPORT = "platform/macos/export/export_plugin.cpp"
 
 
 class Hunk(NamedTuple):
@@ -83,7 +84,7 @@ def parse(text: str) -> Dict[str, List[Hunk]]:
 class PatchSeriesTest(unittest.TestCase):
     def test_the_patches_are_numbered_in_the_order_build_sh_applies_them(self) -> None:
         names = patch_names()
-        self.assertGreaterEqual(len(names), 4)
+        self.assertGreaterEqual(len(names), 5)
         numbers = []
         for name in names:
             match = NAME.match(name)
@@ -134,6 +135,20 @@ class NativeCallProfilingPatchTest(unittest.TestCase):
         source = "".join(self.changed("modules/wasd_runtime/wasd_engine_runtime.cpp", "+"))
         self.assertIn("bool is_native_call_profiling_thread_safe() const { return true; }", header)
         self.assertIn('D_METHOD("is_native_call_profiling_thread_safe")', source)
+
+
+class MacOSExecutableNamePatchTest(unittest.TestCase):
+    def test_the_macos_export_escapes_the_executable_name_in_info_plist(self) -> None:
+        # Unescaped, a game named with an ampersand gets an Info.plist that does not parse, so its code signature fails to
+        # verify and macOS asks the player about the microphone again after they allowed it.
+        names = [name for name in patch_names() if name.startswith("0005-")]
+        self.assertEqual(len(names), 1)
+        files = parse(read_patch(names[0]))
+        self.assertEqual(list(files), [MACOS_EXPORT])
+        removed = [line[1:] for hunk in files[MACOS_EXPORT] for line in hunk.lines if line.startswith("-")]
+        added = [line[1:] for hunk in files[MACOS_EXPORT] for line in hunk.lines if line.startswith("+")]
+        self.assertEqual(removed, ['\t\t\tstrnew += lines[i].replace("$binary", p_binary) + "\\n";'])
+        self.assertEqual(added, ['\t\t\tstrnew += lines[i].replace("$binary", p_binary.xml_escape(true)) + "\\n";'])
 
 
 if __name__ == "__main__":
