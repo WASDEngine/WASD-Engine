@@ -41,7 +41,7 @@ export interface StagedRelease {
   readonly directory: string
   /** Installers and blockmaps, uploaded before the feed files. */
   readonly files: readonly string[]
-  /** The stable feed file and its nightly copy. */
+  /** The stable feed file and its develop and nightly copies. */
   readonly feeds: readonly string[]
   /** Commit the build was packaged from, as its release record names it. */
   readonly commit: string | undefined
