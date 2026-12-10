@@ -20,11 +20,12 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
-import { Session, type SessionId } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import type { Config } from '../src/index.ts'
 import { failureMessage } from '../src/review.ts'
 import { compose, failedReply, fixtureTool, review, text, textReply, type ComposeOptions, type Composition } from './composition.ts'
 import { checkerboardDifference, writeCheckerboard } from './pixels.ts'
+import { createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 let current: Composition | undefined
 
@@ -338,7 +339,7 @@ describe('graphics_review', () => {
     await review(current, { image: 'a.png', work: 'dock', subject: 'the dock at dusk' })
     // An agent that sees only the review names none of them and no add-on, as after the user switched those plugins off.
     const onlyReviewId = brandString<SessionId>('only-review')
-    const onlyReview = { id: onlyReviewId, session: Session.create(onlyReviewId) } as Agent
+    const onlyReview = { id: onlyReviewId, session: await createUnpublishedSession(current.ctx, { id: onlyReviewId }) as Session } as Agent
     let scope!: Scope
     await current.ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, onlyReview) }, { inject: ['tools'] }))
     scope.ctx.tools.restrict({ allow: ['graphics_review'] })

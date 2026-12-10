@@ -5,7 +5,10 @@
  * arrow keys move through the rows and Enter opens a folder or picks an asset.
  */
 import clsx from 'clsx'
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import {
+  useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type KeyboardEvent, type MouseEvent,
+  type ReactNode,
+} from 'react'
 import { createPortal } from 'react-dom'
 import {
   FileTypeIcon, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconCloseFillRegular, IconSearchOutlineRegular,
@@ -49,6 +52,11 @@ type PickerRow = TreeRow | { readonly kind: 'result'; readonly asset: AssetEntry
 
 function rowKey(row: PickerRow): string {
   return row.kind === 'folder' ? `folder:${row.node.path}` : `asset:${row.asset.path}`
+}
+
+/** A press on the dropdown's rows and tabs keeps the keyboard in the search field; the field itself takes the caret. */
+function keepSearchFocus(event: MouseEvent<HTMLDivElement>): void {
+  if (event.target instanceof HTMLElement && event.target.closest('input') === null) event.preventDefault()
 }
 
 /**
@@ -135,16 +143,16 @@ export function AssetPicker({
     listRef.current?.ownerDocument.getElementById(rowId(active))?.scrollIntoView({ block: 'nearest' })
   }, [open, active, rows, rowId])
 
-  const toggle = (key: string): void => {
+  const toggle = useCallback((key: string): void => {
     const next = new Set(openKeys)
     if (!next.delete(key)) next.add(key)
     onOpenFolders([...next])
-  }
-  const close = (focusTrigger: boolean): void => {
+  }, [onOpenFolders, openKeys])
+  const close = useCallback((focusTrigger: boolean): void => {
     onOpenChange(false)
     if (focusTrigger) triggerRef.current?.focus()
-  }
-  const activate = (row: PickerRow): void => {
+  }, [onOpenChange])
+  const activate = useCallback((row: PickerRow): void => {
     if (row.kind === 'folder') {
       toggle(row.node.path)
       setActive(rowKey(row))
@@ -152,14 +160,14 @@ export function AssetPicker({
     }
     onSelect(row.asset.path)
     close(true)
-  }
-  const move = (step: 1 | -1): void => {
+  }, [close, onSelect, toggle])
+  const move = useCallback((step: 1 | -1): void => {
     if (rows.length === 0) return
     const index = activeRow === undefined ? -1 : rows.indexOf(activeRow)
     const next = index === -1 ? (step === 1 ? 0 : rows.length - 1) : Math.min(rows.length - 1, Math.max(0, index + step))
     setActive(rowKey(rows[next] as PickerRow))
-  }
-  const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+  }, [activeRow, rows])
+  const onSearchKeyDown = useCallback((event: KeyboardEvent<HTMLInputElement>): void => {
     if (event.nativeEvent.isComposing) return
     switch (event.key) {
       case 'ArrowDown':
@@ -192,7 +200,15 @@ export function AssetPicker({
       }
       default:
     }
-  }
+  }, [activate, activeRow, move, query, rows, toggle])
+  const changeQuery = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setQuery(event.target.value)
+    setActive(undefined)
+  }, [])
+  const changeFilter = useCallback((next: KindFilter): void => {
+    onFilter(next)
+    setActive(undefined)
+  }, [onFilter])
 
   const triggerLabel = selected === undefined ? t('picker.choose') : selected.name
   const anchorStyle = { '--dsh-asset-picker-anchor': `--dsh-asset-picker-${id}` } as CSSProperties
@@ -245,10 +261,7 @@ export function AssetPicker({
           aria-label={t('picker.dialog')}
           className={css.menu}
           style={anchorStyle}
-          onMouseDown={(event) => {
-            // Rows and tabs keep the keyboard in the search field; the field itself takes the caret.
-            if (event.target instanceof HTMLElement && event.target.closest('input') === null) event.preventDefault()
-          }}
+          onMouseDown={keepSearchFocus}
         >
           <div className={css.searchRow}>
             <Input
@@ -266,10 +279,7 @@ export function AssetPicker({
               spellCheck={false}
               autoComplete="off"
               value={query}
-              onChange={(event) => {
-                setQuery(event.target.value)
-                setActive(undefined)
-              }}
+              onChange={changeQuery}
               onKeyDown={onSearchKeyDown}
             />
             {query !== '' && (
@@ -292,10 +302,7 @@ export function AssetPicker({
               { value: 'image', label: t('filter.image') },
               { value: 'model', label: t('filter.model') },
             ]}
-            onChange={(next) => {
-              onFilter(next)
-              setActive(undefined)
-            }}
+            onChange={changeFilter}
           />
           <div id={panelId} role="tabpanel" aria-labelledby={`${id}-filter-${filter}`} className={css.panel}>
             {scan === undefined && scanState.status !== 'failed' && (

@@ -28,7 +28,8 @@ import * as LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import * as Llm from '@deepseek-ai/dsh-llm'
 import { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm'
 import * as AccountRoute from '@deepseek-ai/dsh-llm-deepseek-account'
-import * as SessionStore from '@deepseek-ai/dsh-session'
+import * as SessionStore from '@deepseek-ai/dsh-session-store'
+import * as PersistedSessionData from '@deepseek-ai/dsh-session-data-persisted'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import * as SessionProjection from '@deepseek-ai/dsh-session-projection'
 import * as SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -210,7 +211,8 @@ async function boot(): Promise<Booted> {
   }
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-llm', Llm],
-    ['@deepseek-ai/dsh-session', SessionStore],
+    ['@deepseek-ai/dsh-session-store', SessionStore],
+    ['@deepseek-ai/dsh-session-data-persisted', PersistedSessionData],
     ['@deepseek-ai/dsh-session-projection', SessionProjection],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', Tools],
@@ -230,7 +232,8 @@ async function boot(): Promise<Booted> {
   const row = (name: string, config?: unknown): string[] => [`- name: '${name}'`, ...config === undefined ? [] : [`  config: ${JSON.stringify(config)}`]]
   await writeFile(configPath, [
     ...row('@deepseek-ai/dsh-llm'),
-    ...row('@deepseek-ai/dsh-session'),
+    ...row('@deepseek-ai/dsh-session-store'),
+    ...row('@deepseek-ai/dsh-session-data-persisted'),
     ...row('@deepseek-ai/dsh-session-projection'),
     ...row('@deepseek-ai/dsh-system-prompt'),
     ...row('@deepseek-ai/dsh-tools'),

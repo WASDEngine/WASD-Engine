@@ -2,6 +2,9 @@
   - navigation "Session hierarchy": Use the read tool twice
   - button "Session panel"
   - button "More actions"
+  - radiogroup "How you build games":
+    - radio "Built-in agent" [checked]
+    - radio "Your agent"
   - button "Open right sidebar"
   - tablist:
     - tab "Chat" [selected]

@@ -5,7 +5,7 @@
  * A card owns every call of its tool, so running, failed, interrupted, and
  * image-free results render as a row whose body shows the result text.
  */
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { DisclosureRow, ImageLightbox } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
@@ -155,6 +155,7 @@ function Screenshot({ image, loadImage, t }: {
     void loadImage(image).then((loaded) => { if (live) setUrl(loaded) }, () => { if (live) setFailed(true) })
     return () => { live = false }
   }, [image, loadImage, attempt])
+  const close = useCallback((): void => { setOpen(false) }, [])
   if (failed) {
     return (
       <button type="button" className={css.retry} onClick={() => { setAttempt(count => count + 1) }}>
@@ -171,7 +172,7 @@ function Screenshot({ image, loadImage, t }: {
       </button>
       {open && url !== null && (
         <ImageLightbox src={url} alt={t('card.screenshot')} labels={{ dialog: t('card.preview'), close: t('card.close') }}
-          onClose={() => { setOpen(false) }} />
+          onClose={close} />
       )}
     </>
   )

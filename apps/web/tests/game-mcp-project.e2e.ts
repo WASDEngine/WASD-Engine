@@ -68,9 +68,10 @@ it('creates a game project for a connected agent, which the window lists as a ga
   // An add-on installs only into a folder that has project.godot, so the plan writes it first.
   expect(overview).toContain('write project.godot, install the add-ons that fit from the index (game_addons action search)')
   // The overview limits no application's sessions, so an agent starts all its helper agents in one message, in the
-  // background where its agent tool can, and writes the code while they work.
+  // background where its agent tool can, at high effort, and helpers write the code too.
   expect(overview).not.toMatch(/sessions? at once/u)
-  expect(overview).toContain('\n2. Make, 25 minutes: start all helper agents in one message, in the background and at high effort if your agent tool can. ')
+  expect(overview).toContain('\n2. Make, 25 minutes: start all helper agents in one message, in the background if your agent tool can; helpers write the code too. ')
+  expect(overview).toContain(' Start every helper agent at high effort.\n')
   // Each asset comes from a fitting download first, then from Nano Banana and ElevenLabs.
   for (const preference of [
     'and 3D models to download. Look here before you make an asset.\n',

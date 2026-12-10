@@ -47,24 +47,33 @@ const HOST: TableHost = {
 
 /**
  * Hold every file the Host opens until a gate opens, recording the names it opened and how many handles it closed.
- * @returns the names in the order the Host opened them, the count of closed handles, and the gate.
+ * @returns the names in the order the Host opened them, the count of closed handles, how many files had opened when
+ * each file's handle closed, and the gate.
  */
-function holdOpens(): { readonly asked: string[]; readonly closed: () => number; readonly gate: PromiseWithResolvers<undefined> } {
+function holdOpens(): {
+  readonly asked: string[]
+  readonly closed: () => number
+  readonly openedAtClose: ReadonlyMap<string, number>
+  readonly gate: PromiseWithResolvers<undefined>
+} {
   const asked: string[] = []
+  const openedAtClose = new Map<string, number>()
   let closed = 0
   const gate = Promise.withResolvers<undefined>()
   vi.mocked(fs.open).mockImplementation(async (path, flags) => {
-    asked.push(basename(String(path)))
+    const name = basename(String(path))
+    asked.push(name)
     await gate.promise
     const handle = await realOpen(path, flags)
     const close = handle.close.bind(handle)
     handle.close = async () => {
       closed += 1
+      openedAtClose.set(name, asked.length)
       await close()
     }
     return handle
   })
-  return { asked, closed: () => closed, gate }
+  return { asked, closed: () => closed, openedAtClose, gate }
 }
 
 /**
@@ -79,7 +88,7 @@ function review(signal: AbortSignal): ReturnType<typeof reviewTable> {
 }
 
 it('reads four small files at once and a large file alone beside them', async () => {
-  const { asked, gate } = holdOpens()
+  const { asked, openedAtClose, gate } = holdOpens()
   const table = review(new AbortController().signal)
   await vi.waitFor(() => { expect(asked).toHaveLength(5) })
   await new Promise((resolve) => { setImmediate(resolve) })
@@ -91,8 +100,8 @@ it('reads four small files at once and a large file alone beside them', async ()
     ['x.wav', undefined, true],
     ['y.wav', undefined, true],
   ])
-  // The second large file waited until the first one was measured.
-  expect(asked.indexOf('y.wav')).toBe(7)
+  // The second large file opened only once the first one's file closed; small files may open before or after it.
+  expect(asked.indexOf('y.wav')).toBeGreaterThanOrEqual(openedAtClose.get('x.wav') ?? Number.POSITIVE_INFINITY)
 })
 
 it('starts no file once its call ends, and rejects after the reads in progress stopped', async () => {

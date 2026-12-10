@@ -3,7 +3,7 @@
  * and hands the bytes to the image or model view. A Blender file shows a model exported from it, found by its name
  * among the project's models, or a notice when there is none.
  */
-import type { ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import { Button, fileSizeText, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-files/client'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
@@ -81,13 +81,23 @@ export function AssetViewer(props: AssetViewerProps): ReactNode {
   }
   return (
     <div className={css.column}>
-      <div className={css.notice} role="status">
-        <span className={css.noticeText}>{t('blend.export', { name: exported.name })}</span>
-        <Button size="sm" variant="outline" className={css.noticeAction} onClick={() => { onSelect(exported.path) }}>
-          {t('blend.open')}
-        </Button>
-      </div>
+      <ExportNotice exported={exported} onSelect={onSelect} t={t} />
       <LoadedAsset key={exported.path} {...props} asset={exported} />
+    </div>
+  )
+}
+
+/** The notice above a Blender file's export: its name and a button that selects the export. */
+function ExportNotice({
+  exported, onSelect, t,
+}: Pick<AssetViewerProps, 'onSelect' | 't'> & { readonly exported: AssetEntry }): ReactNode {
+  const open = useCallback((): void => { onSelect(exported.path) }, [exported.path, onSelect])
+  return (
+    <div className={css.notice} role="status">
+      <span className={css.noticeText}>{t('blend.export', { name: exported.name })}</span>
+      <Button size="sm" variant="outline" className={css.noticeAction} onClick={open}>
+        {t('blend.open')}
+      </Button>
     </div>
   )
 }

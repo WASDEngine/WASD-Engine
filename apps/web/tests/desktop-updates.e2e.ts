@@ -1,5 +1,6 @@
 /** Built workspace chrome with a controlled Desktop carrier; no Electron or installer is exercised. */
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
@@ -18,7 +19,11 @@ type FixtureWindow = Window & typeof globalThis & { updateFixture: CarrierFixtur
 
 describe('web e2e: Desktop update workspace chrome', () => {
   it.each(['zh-CN', 'en-US'])('renders update states and routes explicit actions in %s', async (locale) => {
-    const scaffold = await launchWebScaffold({})
+    // WASD Engine's introduction covers the workspace chrome until it is done, so the scenario starts after it.
+    const overlayRoot = await mkdtemp(join(tmpdir(), 'dsh-desktop-updates-'))
+    const overlay = join(overlayRoot, 'introduction-done.overlay.yml')
+    await writeFile(overlay, '- id: ui-settings-account\n  config:\n    step: done\n    completion: completed\n')
+    const scaffold = await launchWebScaffold({ extraOverlayPath: overlay })
     try {
       const browser = await chromium.launch()
       try {
@@ -139,6 +144,9 @@ describe('web e2e: Desktop update workspace chrome', () => {
           throw error
         }
       } finally { await browser.close() }
-    } finally { await scaffold.close() }
+    } finally {
+      await scaffold.close()
+      await rm(overlayRoot, { recursive: true, force: true })
+    }
   })
 })

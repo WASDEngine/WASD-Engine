@@ -44,13 +44,13 @@ it('classifies the current workspace and shares only runtime patch bytes', () =>
   const lockDigest = (): string => createHash('sha256').update(readFileSync(join(repository, 'pnpm-lock.yaml'))).digest('hex')
   const before = lockDigest()
   const plan = prepareRuntimePatches(project, repository)
-  expect(plan.patches.map(entry => entry.spec)).toEqual(['@earendil-works/pi-ai@1.3.0', 'node-pty@1.2.0-beta.15'])
+  expect(plan.patches.map(entry => entry.spec)).toEqual(['@earendil-works/pi-ai@1.8.0', 'node-pty@1.2.0-beta.15'])
   expect(plan.workspaceOnly).toHaveLength(10)
   expect(plan.workspaceOnly).toContain('@botiverse/oar')
   expect(plan.workspaceOnly).toContain('lexical')
   const settings = yaml.load(readFileSync(join(project, 'pnpm-workspace.yaml'), 'utf8')) as { overrides: Record<string, string> }
   expect(settings.overrides['@earendil-works/pi-ai']).toBeUndefined()
-  expect(settings.overrides['@earendil-works/pi-ai@^1.3.0']).toBe('1.3.0')
+  expect(settings.overrides['@earendil-works/pi-ai@^1.8.0']).toBe('1.8.0')
   expect(lockDigest()).toBe(before)
   writeFileSync(join(project, 'pnpm-lock.yaml'), yaml.dump({
     patchedDependencies: Object.fromEntries(plan.patches.map(entry => [entry.spec, entry.hash])),
@@ -61,6 +61,16 @@ it('classifies the current workspace and shares only runtime patch bytes', () =>
   }))
   expect(() => { verifyRuntimePatches(project, plan) })
     .toThrow('workspace-only dependency entered the runtime: @botiverse/oar@0.67.0')
+  expect(plan.workspaceOnly).not.toContain('@earendil-works/pi-ai')
+  writeFileSync(join(project, 'pnpm-lock.yaml'), yaml.dump({
+    patchedDependencies: Object.fromEntries(plan.patches.map(entry => [entry.spec, entry.hash])),
+    packages: {
+      ...Object.fromEntries(plan.patches.map(entry => [entry.spec, {}])),
+      '@earendil-works/pi-ai@1.3.0': {},
+    },
+  }))
+  expect(() => { verifyRuntimePatches(project, plan) })
+    .toThrow('@earendil-works/pi-ai@1.3.0 has no matching patch')
 })
 
 it('does not infer version overrides from selected patches', () => {

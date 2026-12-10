@@ -5,6 +5,7 @@
  * only end a browser attempt. The introduction ends once the sign-in is stored. `WasdengineDesktopOnboardingEntry`
  * hands `DesktopOnboarding` the `renderSignIn` that draws it.
  */
+import { useCallback } from 'react'
 import type { SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import type { AccountKey } from './locales.ts'
@@ -33,14 +34,15 @@ export interface OnboardingSignInProps {
  * @returns the dialog, or nothing once the sign-in is stored.
  */
 export function OnboardingSignInStep({ account, colorScheme, start, cancel, showLogin, t }: OnboardingSignInProps) {
-  if (account.view?.status === 'credential-stored') return null
-  const startHere = async (): Promise<void> => {
+  const startHere = useCallback(async (): Promise<void> => {
     try {
       await start()
     } finally {
       showLogin(false)
     }
-  }
+  }, [showLogin, start])
+  const close = useCallback((): void => { showLogin(false) }, [showLogin])
+  if (account.view?.status === 'credential-stored') return null
   return <SignInDialog account={account} colorScheme={colorScheme} start={startHere} cancel={cancel} t={t}
-    close={() => { showLogin(false) }} required />
+    close={close} required />
 }

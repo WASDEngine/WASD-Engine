@@ -8,7 +8,7 @@
  * screen, the stage draws nothing and the playing clip waits.
  */
 import clsx from 'clsx'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   fileSizeText, IconChevronDownOutlineRegular, IconPauseOutlineRegular, IconPlayOutlineRegular, Menu, StateDot,
   Tooltip,
@@ -145,6 +145,12 @@ function Timeline({ stage, t }: { readonly stage: ModelStage; readonly t: Transl
       if (frame !== 0) cancelAnimationFrame(frame)
     }
   }, [stage])
+  const closeMenu = useCallback((): void => { setMenuOpen(false) }, [])
+  const chooseSpeed = useCallback((id: string): void => {
+    setMenuOpen(false)
+    setSpeed(Number(id))
+    stage.setSpeed(Number(id))
+  }, [stage])
   if (clock === undefined) return null
   return (
     <div className={css.timeline}>
@@ -174,12 +180,8 @@ function Timeline({ stage, t }: { readonly stage: ModelStage; readonly t: Transl
         )}
         items={SPEEDS.map(value => ({ id: String(value), label: t('model.speedValue', { speed: String(value) }) }))}
         selectedId={String(speed)}
-        onClose={() => { setMenuOpen(false) }}
-        onSelect={(id) => {
-          setMenuOpen(false)
-          setSpeed(Number(id))
-          stage.setSpeed(Number(id))
-        }}
+        onClose={closeMenu}
+        onSelect={chooseSpeed}
       />
     </div>
   )
@@ -355,12 +357,12 @@ export function ModelView({ asset, file, relatedUrl, maxBytes, maxDecodedPixels,
   }, [stage, file, path, format, relatedUrl, maxBytes, maxDecodedPixels, asset.format.label])
 
   const drawn = stage?.kind === 'ready' ? stage.stage : undefined
-  const clips = details?.animations.map(animation => animation.name) ?? settings.current.clips
-  const chooseClip = (next: number | undefined): void => {
+  const clips = useMemo(() => details?.animations.map(animation => animation.name), [details]) ?? settings.current.clips
+  const chooseClip = useCallback((next: number | undefined): void => {
     settings.current.clip = next
     setClip(next)
     drawn?.setClip(next)
-  }
+  }, [drawn])
 
   // A clip an agent asked for plays once the model it belongs to shows.
   useEffect(() => {
@@ -394,16 +396,41 @@ export function ModelView({ asset, file, relatedUrl, maxBytes, maxDecodedPixels,
   else if (phase === 'refused') status = <div className={css.status} role="alert">{refusalText(refusal, maxBytes, numbers, t)}</div>
   else if (stage?.kind === 'failed' || phase === 'failed') status = <div className={css.status} role="alert">{t('viewer.unreadable')}</div>
   else if (phase === 'loading') status = <div className={css.status} role="status" aria-label={t('viewer.loading', { name: asset.name })}><StateDot state="ongoing" /></div>
-  const chooseShading = (next: 'material' | 'solid' | 'wireframe'): void => {
+  const chooseShading = useCallback((next: 'material' | 'solid' | 'wireframe'): void => {
     settings.current.shading = next
     setShading(next)
     drawn?.setShading(next)
-  }
-  const chooseSkeleton = (on: boolean): void => {
+  }, [drawn])
+  const chooseSkeleton = useCallback((on: boolean): void => {
     settings.current.skeleton = on
     setSkeleton(on)
     drawn?.setSkeleton(on)
-  }
+  }, [drawn])
+  const closeMenu = useCallback((): void => { setMenuOpen(false) }, [])
+  const selectClip = useCallback((id: string): void => {
+    setMenuOpen(false)
+    chooseClip(id === 'none' ? undefined : Number(id))
+  }, [chooseClip])
+  const playClip = useCallback((name: string): void => {
+    const index = clips.indexOf(name)
+    if (index < 0) return
+    settings.current.playing = true
+    setPlaying(true)
+    drawn?.setPlaying(true)
+    chooseClip(index)
+  }, [chooseClip, clips, drawn])
+  const selectBone = useCallback((index: number | undefined): void => {
+    setBone(index)
+    if (index !== undefined && !skeleton) chooseSkeleton(true)
+    drawn?.selectBone(index)
+  }, [chooseSkeleton, drawn, skeleton])
+  const changeMorph = useCallback((key: string, index: number, value: number): void => {
+    drawn?.setMorph(key, index, value)
+    setMorphs(current => current.map((entry) => {
+      if (entry.key !== key) return entry
+      return { ...entry, values: entry.values.map((old, at) => (at === index ? value : old)) }
+    }))
+  }, [drawn])
   const hasBones = (details?.boneCount ?? 0) > 0
 
   return (
@@ -444,11 +471,8 @@ export function ModelView({ asset, file, relatedUrl, maxBytes, maxDecodedPixels,
                 ...clips.map((_, index) => ({ id: String(index), label: clipLabel(index) })),
               ]}
               selectedId={clip === undefined ? 'none' : String(clip)}
-              onClose={() => { setMenuOpen(false) }}
-              onSelect={(id) => {
-                setMenuOpen(false)
-                chooseClip(id === 'none' ? undefined : Number(id))
-              }}
+              onClose={closeMenu}
+              onSelect={selectClip}
             />
             <Tooltip label={playing ? t('model.pause') : t('model.play')} side="top" delayMs={500}>
               <button type="button" className={css.tool} aria-label={playing ? t('model.pause') : t('model.play')} disabled={clip === undefined}
@@ -493,28 +517,11 @@ export function ModelView({ asset, file, relatedUrl, maxBytes, maxDecodedPixels,
           details={details}
           t={t}
           playing={clip === undefined ? undefined : clips[clip]}
-          onPlay={(name) => {
-            const index = clips.indexOf(name)
-            if (index < 0) return
-            settings.current.playing = true
-            setPlaying(true)
-            drawn?.setPlaying(true)
-            chooseClip(index)
-          }}
+          onPlay={playClip}
           selectedBone={bone}
-          onSelectBone={(index) => {
-            setBone(index)
-            if (index !== undefined && !skeleton) chooseSkeleton(true)
-            drawn?.selectBone(index)
-          }}
+          onSelectBone={selectBone}
           morphs={morphs}
-          onMorph={(key, index, value) => {
-            drawn?.setMorph(key, index, value)
-            setMorphs(current => current.map((entry) => {
-              if (entry.key !== key) return entry
-              return { ...entry, values: entry.values.map((old, at) => (at === index ? value : old)) }
-            }))
-          }}
+          onMorph={changeMorph}
         />
       )}
     </div>

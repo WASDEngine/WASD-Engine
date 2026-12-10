@@ -12,7 +12,7 @@
  * In the projects view, Create prompt makes the folder the same way and shows the prompt that asks the other agent to
  * make the video, written from the choices by fixed rules, for the user to copy into that agent; it sends nothing.
  */
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   Button, IconLoadingOutlineRegular, IconPlayOutlineRegular, IconWarningOutlineRegular, Modal, Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -268,6 +268,7 @@ export function CreateDevlogButton({
     setShown(refusal)
     dismissRefusal(refusal.seq)
   }, [visible, refusal, dismissRefusal])
+  const toastDone = useCallback((): void => { setShown(null) }, [])
   if (!visible) return null
   const send = (request: DevlogEpisodeRequest): Promise<DevlogStartRefusal | undefined> => start(workspaceId, projectDir, request)
   const report = (refused: DevlogStartRefusal): void => {
@@ -276,7 +277,7 @@ export function CreateDevlogButton({
   return (
     <>
       <CreateDevlogDialog projectDir={projectDir} mode={{ placement, send, report }} readDevlog={readDevlog} mediaUrl={mediaUrl} t={t} />
-      {shown !== null && <RefusalToast key={shown.seq} refusal={shown} done={() => { setShown(null) }} t={t} />}
+      {shown !== null && <RefusalToast key={shown.seq} refusal={shown} done={toastDone} t={t} />}
     </>
   )
 }
@@ -386,13 +387,13 @@ function CreateDevlogDialog({ projectDir, mode, readDevlog, mediaUrl, t }: {
       }
     })
   }
-  const hide = (): void => {
+  const hide = useCallback((): void => {
     opening.current += 1
     setOpen(false)
-  }
-  const close = (): void => {
+  }, [])
+  const close = useCallback((): void => {
     if (!sending) hide()
-  }
+  }, [hide, sending])
   const entries = loaded.state === 'ready' ? loaded.view.entries : []
   const toggleEntry = (entry: DevlogEntryView, on: boolean): void => {
     setChoice((current) => {
@@ -412,7 +413,7 @@ function CreateDevlogDialog({ projectDir, mode, readDevlog, mediaUrl, t }: {
       return next
     })
   }
-  const confirm = async (): Promise<void> => {
+  const confirm = useCallback(async (): Promise<void> => {
     const request: DevlogEpisodeRequest = { entries: chosenEntries(entries, choice), format, notes: notes.trim() }
     if (mode.placement === 'project') {
       const key = JSON.stringify(request)
@@ -448,8 +449,9 @@ function CreateDevlogDialog({ projectDir, mode, readDevlog, mediaUrl, t }: {
     }
     setNotes('')
     hide()
-  }
-  const copy = (): void => {
+  }, [choice, entries, format, hide, mode, notes, t])
+  const onConfirm = useCallback((): void => { void confirm() }, [confirm])
+  const copy = useCallback((): void => {
     if (prompt === undefined || mode.placement !== 'project') return
     void mode.copyText(prompt).then((accepted) => {
       setCopied(accepted ? 'devlog.copied' : 'devlog.copyFailed')
@@ -458,7 +460,11 @@ function CreateDevlogDialog({ projectDir, mode, readDevlog, mediaUrl, t }: {
       promptArea.current?.focus()
       promptArea.current?.select()
     })
-  }
+  }, [mode, prompt])
+  const back = useCallback((): void => {
+    returning.current = true
+    setPrompt(undefined)
+  }, [])
   const blocked = sending || loaded.state !== 'ready' || (entries.length > 0 && choice.size === 0)
   const formatLabels: Readonly<Record<DevlogVideoFormat, readonly [DevlogUiKey, DevlogUiKey]>> = {
     landscape: ['devlog.landscape', 'devlog.landscapeHint'],
@@ -483,7 +489,7 @@ function CreateDevlogDialog({ projectDir, mode, readDevlog, mediaUrl, t }: {
         footer={prompt !== undefined
           ? (
             <div className={css.footer}>
-              <Button variant="ghost" onClick={() => { returning.current = true; setPrompt(undefined) }}>{t('devlog.back')}</Button>
+              <Button variant="ghost" onClick={back}>{t('devlog.back')}</Button>
               <Button variant="primary" onClick={copy}>{t(copied ?? 'devlog.copy')}</Button>
             </div>
           )
@@ -492,7 +498,7 @@ function CreateDevlogDialog({ projectDir, mode, readDevlog, mediaUrl, t }: {
               <Button variant="ghost" onClick={close} disabled={sending}>{t('devlog.cancel')}</Button>
               <Button
                 variant="primary"
-                onClick={() => { void confirm() }}
+                onClick={onConfirm}
                 disabled={blocked}
                 icon={sending ? <IconLoadingOutlineRegular size={16} className={css.spinner} /> : undefined}
               >

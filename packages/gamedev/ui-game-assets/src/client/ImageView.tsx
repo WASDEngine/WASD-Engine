@@ -149,7 +149,10 @@ export function ImageView({
     setFrame(0)
   }, [file])
 
-  const imageSize = sprite === undefined ? natural : { width: sprite.picture.width, height: sprite.picture.height }
+  const imageSize = useMemo<Size | undefined>(
+    () => (sprite === undefined ? natural : { width: sprite.picture.width, height: sprite.picture.height }),
+    [natural, sprite],
+  )
   const animations = useMemo<readonly SpriteAnimation[]>(() => {
     const found = sprite?.animations ?? []
     if (grid === undefined || imageSize === undefined) return found
@@ -256,15 +259,26 @@ export function ImageView({
     : []
   const details = sprite === undefined || player === undefined ? undefined : player.details(sprite, animations, file.data.byteLength)
   const detailsSwitch = useDetailsSwitch(details !== undefined, css.tool, t)
-  const choose = (name: string | undefined): void => {
+  const choose = useCallback((name: string | undefined): void => {
     setActive(name)
     setFrame(0)
     setPlaying(true)
-  }
-  const openGrid = (): void => {
+  }, [])
+  const openGrid = useCallback((): void => {
     if (grid === undefined && imageSize !== undefined) setGrid(stripGuess(imageSize.width, imageSize.height) ?? { columns: 1, rows: 1 })
     setGridOpen(true)
-  }
+  }, [grid, imageSize])
+  const closeSpeedMenu = useCallback((): void => { setSpeedOpen(false) }, [])
+  const chooseSpeed = useCallback((id: string): void => {
+    setSpeedOpen(false)
+    setSpeed(Number(id))
+  }, [])
+  const closeMenu = useCallback((): void => { setMenuOpen(false) }, [])
+  const selectAnimation = useCallback((id: string): void => {
+    setMenuOpen(false)
+    if (id === GRID_ITEM) openGrid()
+    else choose(id === STILL_ITEM ? undefined : id)
+  }, [choose, openGrid])
   const setGridField = (field: 'columns' | 'rows' | 'count', value: number): void => {
     setGrid((currentGrid) => {
       const base = currentGrid ?? { columns: 1, rows: 1 }
@@ -372,11 +386,8 @@ export function ImageView({
             )}
             items={SPEEDS.map(value => ({ id: String(value), label: t('model.speedValue', { speed: String(value) }) }))}
             selectedId={String(speed)}
-            onClose={() => { setSpeedOpen(false) }}
-            onSelect={(id) => {
-              setSpeedOpen(false)
-              setSpeed(Number(id))
-            }}
+            onClose={closeSpeedMenu}
+            onSelect={chooseSpeed}
           />
         </div>
       )}
@@ -439,12 +450,8 @@ export function ImageView({
               { id: GRID_ITEM, label: t('image.grid.open') },
             ]}
             selectedId={active ?? STILL_ITEM}
-            onClose={() => { setMenuOpen(false) }}
-            onSelect={(id) => {
-              setMenuOpen(false)
-              if (id === GRID_ITEM) openGrid()
-              else choose(id === STILL_ITEM ? undefined : id)
-            }}
+            onClose={closeMenu}
+            onSelect={selectAnimation}
           />
         )}
         <Tooltip label={t('image.zoomOut')} side="top" delayMs={500}>
@@ -468,7 +475,7 @@ export function ImageView({
         {detailsSwitch.button}
       </div>
       {detailsSwitch.shown && details !== undefined && (
-        <DetailsPanel details={details} t={t} playing={active} onPlay={(name) => { choose(name) }} />
+        <DetailsPanel details={details} t={t} playing={active} onPlay={choose} />
       )}
     </div>
   )

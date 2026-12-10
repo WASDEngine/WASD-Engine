@@ -3,7 +3,7 @@
  * intake onto the card, the shown question's thumbnails, and the steered
  * message that carries the images just before the answer batch.
  */
-import { useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react'
+import { useCallback, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react'
 import { IconPaperclipOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PendingQuestion, QuestionComposerProps } from './contract/slots.ts'
 import {
@@ -128,6 +128,7 @@ export function useAnswerImages(input: AnswerImagesInput): AnswerImages {
   }
 
   const shown = images.filter(image => image.question === index)
+  const remove = useCallback((id: string): void => { intake?.remove(pending.key, id) }, [intake, pending.key])
   return {
     count: question => images.filter(image => image.question === question && image.status !== 'failed').length,
     blocker: images.some(image => image.status === 'uploading')
@@ -191,7 +192,7 @@ export function useAnswerImages(input: AnswerImagesInput): AnswerImages {
         images={shown}
         locked={locked}
         labels={labels}
-        onRemove={(id) => { intake?.remove(pending.key, id) }}
+        onRemove={remove}
       />
     ),
     button: !takesImages ? null : (

@@ -19,8 +19,8 @@ function usable(bundle: BundleInfo): boolean {
   return bundle.availability !== 'missing' && bundle.readOnlyReason === undefined && bundle.error === undefined
 }
 
-/** Shipped optional plugins only; no arbitrary install target is accepted. WASDEngine fork: a bundle that the Plugins
- * page hides through `HIDDEN_BUNDLES` is not offered either (wasdengine/FORK.md).
+/** Shipped optional plugins only; no arbitrary install target is accepted, and none that Plugins hides, which a
+ * person could not switch off again there.
  * @param bundle - a profile bundle as the plugin manager reports it.
  * @returns whether a card may offer and enable it.
  */

@@ -1,7 +1,7 @@
 /** Resolved fields required to embed a macOS updater feed. */
 export interface MacOSAppUpdateFeed {
   readonly publicUrl: string
-  readonly channel?: 'nightly' | 'stable'
+  readonly channel?: 'nightly' | 'stable' | 'develop'
   /** False for a feed whose server refuses requests for several byte ranges; absent keeps electron-updater's default. */
   readonly useMultipleRangeRequest?: boolean
 }
@@ -10,7 +10,7 @@ export interface MacOSAppUpdateFeed {
 export interface MacOSAppUpdateConfig {
   readonly provider: 'generic'
   readonly url: string
-  readonly channel: 'nightly' | 'stable'
+  readonly channel: 'nightly' | 'stable' | 'develop'
   readonly updaterCacheDirName: string
   readonly useMultipleRangeRequest?: boolean
 }

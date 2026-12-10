@@ -15,8 +15,8 @@
   en: 127ea90553cb6af7
   zh: 7b1c5aec8558c684
 /wasd-engine-desktop/application-overview:
-  en: 517a159d63e84981
-  zh: 72a6682eae261310
+  en: 9df2fd9ddb293c91
+  zh: ce254e12bdc014d3
 /wasd-engine-desktop/terminal-command:
   en: 988bf8bb84cf7c9a
   zh: 28cefc949c7f52ce
@@ -27,8 +27,8 @@
   en: 19642526da04f108
   zh: 506ea427d46bb38f
 /wasd-engine-desktop/key-technical-decisions/bundled-workspace-dependencies:
-  en: 238f59b85ded21d4
-  zh: 0f9a07e440594d10
+  en: 2a78ce533d2a9a2b
+  zh: b8d94edf93bbd089
 /wasd-engine-desktop/bundled-command-runtime:
   en: 372297005b57a08b
   zh: 074a635ac17e4362
@@ -57,14 +57,14 @@
   en: 80f8f18b571864b6
   zh: 45af1d593b7e1b64
 /wasd-engine-desktop/updates:
-  en: e786e4a253786978
-  zh: 127352984ada8236
+  en: 67f615edb169c8c9
+  zh: a03f706c65005486
 /wasd-engine-desktop/updates/local-desktop-settings:
-  en: 6782695647f032fa
-  zh: cc38ee72ffaef5ae
+  en: 4309fec655fed1a7
+  zh: 776a10e90a9ce5da
 /wasd-engine-desktop/updates/mandatory-update-policy:
-  en: 6aa60c616822f03a
-  zh: 5050f169b0e1940e
+  en: 27992faa0c2fc30b
+  zh: d0fcf60a3c776553
 /wasd-engine-desktop/updates/local-updater-qualification:
   en: 46e16d14db4d3382
   zh: 661c49dda2706a8b

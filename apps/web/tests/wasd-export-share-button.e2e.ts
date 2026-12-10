@@ -34,7 +34,7 @@ const EXPORT_PROMPT = [
   'Export this game as it is now with these tool calls, one after another, without changing any of its files, then tell me where each file is, how to open, install, or upload it, and what any Web check found:',
   '- `wasd_export_desktop` {"platforms":["windows","macos"]}', '- `wasd_export_web` {"zip":true}', '- `wasd_export_mobile` {"platforms":["android"]}',
 ].join('\n')
-const NEW_GAME_PROMPT = `Release this game on WASD Engine as a new game. ${AS_IS} ${RECORD} Then call wasd_release_game with the arguments {"visibility":"public","new_game":true} and short release notes about what is in this version, and give me the share link.`
+const NEW_GAME_PROMPT = `Release this game on WASD Engine as a new game. ${AS_IS} ${RECORD} Then call wasd_release_game with the arguments {"visibility":"public","web":true,"new_game":true} and short release notes about what is in this version, and give me the share link.`
 
 /**
  * Answers the first conversation request of the card's Session with a share card and every other request with one

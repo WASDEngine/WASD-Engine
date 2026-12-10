@@ -5,7 +5,7 @@
  * prompt as the user wrote it.
  */
 import type { ConversationNodeDefinition } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/surface'
+import { isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/types'
 
 /** The message source kind that `@deepseek-ai/dsh-new-game-guidance` writes. */
 export const NEW_GAME_GUIDANCE_SOURCE = 'new-game-guidance'

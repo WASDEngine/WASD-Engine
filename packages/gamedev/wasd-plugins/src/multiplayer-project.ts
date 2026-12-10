@@ -968,7 +968,8 @@ export async function installMultiplayerAddon(projectDir: string, source: string
   const present = await presentCopy(destination, await copyVersion(destination))
   const had = present.files.has(MAIN_SCRIPT) || present.links.has(MAIN_SCRIPT)
   const copied = await copyAddon(projectDir, (await addonEntries(source)).files, present)
-  return { ...copied, ...had ? { before: present.version === undefined ? {} : { version: present.version } } : {} }
+  if (!had) return copied
+  return { ...copied, before: present.version === undefined ? {} : { version: present.version } }
 }
 
 /** What the setup's install of the add-on did ({@link installMultiplayerAddon}). */

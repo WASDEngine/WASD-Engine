@@ -4,7 +4,7 @@
  * agent, and finish the sentence there, and the buttons that close the dialog and copy the prompt. A host that refuses
  * the clipboard write gets the prompt selected for a keyboard copy instead.
  */
-import { useEffect, useId, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { Button, IconCheckOutlineRegular, IconCopyOutlineRegular, IconEditOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { promptText, type DevelopPrompt } from './develop-prompt.ts'
@@ -100,7 +100,7 @@ export function PromptFooter({ prompt, agent, copyText, onClose, t }: PromptFoot
     const timer = setTimeout(() => { setCopied(undefined) }, COPIED_MS)
     return () => { clearTimeout(timer) }
   }, [copied])
-  const copy = (): void => {
+  const copy = useCallback((): void => {
     void copyText(promptText(prompt)).then((accepted) => {
       setCopied(accepted ? 'develop.copied' : 'develop.copyFailed')
       const tools = toolsRef.current
@@ -114,7 +114,7 @@ export function PromptFooter({ prompt, agent, copyText, onClose, t }: PromptFoot
       selection.removeAllRanges()
       selection.addRange(range)
     })
-  }
+  }, [copyText, prompt])
   return <div className={css.footer}>
     <PromptPreview prompt={prompt} agent={agent} toolsRef={toolsRef} sentenceRef={sentenceRef} t={t} />
     <div className={css.footerRow}>

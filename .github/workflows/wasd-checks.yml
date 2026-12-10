@@ -1,7 +1,7 @@
 # The fork's checks on every push to main and every pull request: the build, the vitest runs that steps 3 to 7 of
 # the merge checklist name (wasdengine/FORK.md), the recorded-session snapshot replays, the runtime script tests, the
-# documentation checks of step 10, and, in jobs of their own, the hygiene gates and lint of step 8 and the game tools'
-# end-to-end suites.
+# documentation checks of step 10, and, in jobs of their own, the hygiene gates and lint of step 8, the fork's Web e2e
+# of step 9, and the game tools' end-to-end suites.
 # Upstream's CI targets DeepSeek's runners and secrets, so the fork deletes it; this workflow runs the part the fork
 # relies on, on macOS, where the fork is developed.
 #
@@ -208,6 +208,54 @@ jobs:
       - name: Lint
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm run lint
+
+  # The fork's Web e2e of step 9 of the merge checklist against the built Web UI, in Playwright's headless Chromium. It
+  # builds the fork a third time, in a job of its own, because the two jobs that build already come close to their
+  # 60 minutes. No spec needs a model key.
+  web-e2e:
+    name: Web e2e
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Installs the pnpm release that package.json's packageManager names.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm run build
+
+      # Every spec launches Playwright's Chromium headless, which runs its headless shell alone: the job installs that,
+      # at the version of the Web frontend's Playwright.
+      - name: Install Playwright's headless Chromium
+        run: pnpm --filter @deepseek-ai/dsh-web-frontend exec playwright install --only-shell chromium
+
+      - name: Run the Web e2e
+        run: >-
+          pnpm exec vitest run --config vitest.web.config.ts
+          apps/web/tests/pwa-manifest.e2e.ts
+          apps/web/tests/desktop-updates.e2e.ts
+          apps/web/tests/interrupted-turn.e2e.ts
+          apps/web/tests/wasd-export-share-button.e2e.ts
+          apps/web/tests/game-addons.e2e.ts
+          apps/web/tests/game-assets.e2e.ts
+          apps/web/tests/game-mcp-project.e2e.ts
+          apps/web/tests/devlog-create-button.e2e.ts
 
   # The game tools' end-to-end suites against the runtimes that the Desktop app ships for macOS, LibGodot, Blender's bpy,
   # GIMP, and SuperCollider, downloaded from their pinned releases and checked against their digests

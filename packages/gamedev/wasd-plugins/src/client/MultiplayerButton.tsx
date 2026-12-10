@@ -6,7 +6,7 @@
  * chooses and confirms in the conversation; the dialog itself changes nothing. It shows only for a Session of a game
  * project whose Peer may prompt it.
  */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Button, IconLoadingOutlineRegular, IconUsersOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -67,20 +67,10 @@ export function MultiplayerButton({ sessionId, useWorkspaces, useAccess, t, read
   const [loaded, setLoaded] = useState<Loaded>({ state: 'loading' })
   const [sending, setSending] = useState(false)
   const [failure, setFailure] = useState<string>()
-  if (projectDir === undefined || !mayPrompt) return null
-
-  const show = (): void => {
-    setOpen(true)
-    setFailure(undefined)
-    setLoaded({ state: 'loading' })
-    void readMultiplayer(projectDir).then((result) => {
-      setLoaded('view' in result ? { state: 'ready', view: result.view } : { state: 'failed', message: result.error })
-    })
-  }
-  const close = (): void => {
+  const close = useCallback((): void => {
     if (!sending) setOpen(false)
-  }
-  const request = async (step: MultiplayerRequest): Promise<void> => {
+  }, [sending])
+  const request = useCallback(async (step: MultiplayerRequest): Promise<void> => {
     setSending(true)
     setFailure(undefined)
     const refused = await ask(sessionId, step)
@@ -90,6 +80,19 @@ export function MultiplayerButton({ sessionId, useWorkspaces, useAccess, t, read
       return
     }
     setOpen(false)
+  }, [ask, sessionId, t])
+  const requestTest = useCallback((): void => { void request('test') }, [request])
+  const requestServer = useCallback((): void => { void request('server') }, [request])
+  const requestSetup = useCallback((): void => { void request('setup') }, [request])
+  if (projectDir === undefined || !mayPrompt) return null
+
+  const show = (): void => {
+    setOpen(true)
+    setFailure(undefined)
+    setLoaded({ state: 'loading' })
+    void readMultiplayer(projectDir).then((result) => {
+      setLoaded('view' in result ? { state: 'ready', view: result.view } : { state: 'failed', message: result.error })
+    })
   }
   const view = loaded.state === 'ready' ? loaded.view : undefined
   const notGodot = view !== undefined && !view.godot
@@ -122,15 +125,15 @@ export function MultiplayerButton({ sessionId, useWorkspaces, useAccess, t, read
           <div className={css.footer}>
             <Button variant="ghost" onClick={close} disabled={sending}>{t('multiplayer.close')}</Button>
             {view?.mode !== undefined && (
-              <Button variant="outline" onClick={() => { void request('test') }} disabled={sending}>{t('multiplayer.test')}</Button>
+              <Button variant="outline" onClick={requestTest} disabled={sending}>{t('multiplayer.test')}</Button>
             )}
             {view?.mode === 'dedicated' && (
-              <Button variant="primary" onClick={() => { void request('server') }} disabled={sending}>{t('multiplayer.addServer')}</Button>
+              <Button variant="primary" onClick={requestServer} disabled={sending}>{t('multiplayer.addServer')}</Button>
             )}
             {view !== undefined && view.mode === undefined && !notGodot && (
               <Button
                 variant="primary"
-                onClick={() => { void request('setup') }}
+                onClick={requestSetup}
                 disabled={sending}
                 icon={sending ? <IconLoadingOutlineRegular size={16} className={css.spinner} /> : undefined}
               >

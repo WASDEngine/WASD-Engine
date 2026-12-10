@@ -5,7 +5,7 @@
  * as the Other agents section ({@link AgentSetupSection}), with the choice of how the user builds games, which the
  * introduction asks first.
  */
-import { useEffect, useId, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
 import { Button, IconCheckOutlineRegular, IconLinkOutlineMedium, IconLoadingOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { OnboardingSettings, OnboardingWorkflow } from '@deepseek-ai/dsh-client-ui-settings-account/client'
@@ -148,7 +148,7 @@ export function PromptBox({ snapshot, copyText, fill = false, t }: {
     return () => { clearTimeout(timer) }
   }, [copied])
   const prompt = snapshot.view?.prompt
-  const copy = (): void => {
+  const copy = useCallback((): void => {
     if (prompt === undefined) return
     void copyText(prompt).then((accepted) => {
       setCopied(accepted ? 'copied' : 'copyFailed')
@@ -157,7 +157,7 @@ export function PromptBox({ snapshot, copyText, fill = false, t }: {
       promptArea.current?.focus()
       promptArea.current?.select()
     })
-  }
+  }, [copyText, prompt])
   return <div className={css.box} data-fill={fill ? '' : undefined}>
     <textarea ref={promptArea} className={css.prompt} readOnly rows={5} value={prompt ?? ''} aria-label={t('prompt.label')}
       onFocus={(event) => { event.currentTarget.select() }} />
@@ -177,6 +177,8 @@ export function PromptBox({ snapshot, copyText, fill = false, t }: {
  */
 export function AgentSetupStep({ heading, headingId, busy, next, classNames, useServer, copyText, t }: AgentSetupStepProps) {
   const snapshot = useServer(value => value)
+  // Continue, which calls this, shows only with `next`.
+  const proceed = useCallback((): void => { if (!busy) next?.() }, [busy, next])
   return <div className={classNames.content}>
     <div className={classNames.copy}>
       <h1 id={headingId} ref={heading} tabIndex={-1}>{t('title')}</h1>
@@ -187,7 +189,7 @@ export function AgentSetupStep({ heading, headingId, busy, next, classNames, use
       <PromptBox snapshot={snapshot} copyText={copyText} t={t} />
     </div>
     {next !== undefined && <div className={classNames.primaryAction}>
-      <Button className={classNames.action} variant="primary" aria-disabled={busy} onClick={() => { if (!busy) next() }}>
+      <Button className={classNames.action} variant="primary" aria-disabled={busy} onClick={proceed}>
         {t('continue')}
       </Button>
     </div>}

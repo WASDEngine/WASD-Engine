@@ -1,5 +1,5 @@
 /** Body and chip title of the Game tab: the run toolbar, the game view that takes keyboard and mouse input, and the log drawer. */
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import {
   Button, IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconChevronUpOutlineRegular, IconCloseCircleFillRegular,
@@ -139,8 +139,11 @@ export function GameTab({
       <Button size="sm" variant="outline" onClick={reconnect}>{t('action.retry')}</Button>
     </div>
   )
-  if (state === null) return <div className={css.centered}>{reconnectNotice || <StateDot state="ongoing" />}</div>
-  const perform = (action: GameAction, operation: () => Promise<GameFailure | undefined>): void => {
+  const run = state?.run ?? null
+  const active = run !== null && ACTIVE_PHASES.has(run.phase)
+  const paused = run?.phase === 'paused'
+  // The handlers are memoized above the early return, which their hooks must precede.
+  const perform = useCallback((action: GameAction, operation: () => Promise<GameFailure | undefined>): void => {
     setFailure(undefined)
     setPending(current => new Set([...current, action]))
     const settled = (): void => { setPending(current => new Set([...current].filter(entry => entry !== action))) }
@@ -151,37 +154,45 @@ export function GameTab({
       settled()
       setFailure({ issue: 'failed', message: error instanceof Error ? error.message : String(error) })
     })
-  }
-  const { run, runtime } = state
+  }, [])
+  const startPlay = useCallback((): void => {
+    const request: GodotRunRequest = run === null ? {} : active ? { project: run.projectDir, ...run.launch } : { project: run.projectDir }
+    perform('play', () => play(request))
+  }, [active, perform, play, run])
+  const stopGame = useCallback((): void => { perform('stop', stop) }, [perform, stop])
+  const pauseOrResume = useCallback((): void => {
+    perform('control', () => control({ action: paused ? 'resume' : 'pause' }))
+  }, [control, paused, perform])
+  const stepFrame = useCallback((): void => { perform('control', () => control({ action: 'step', frames: 1 })) }, [control, perform])
+  const installRuntime = useCallback((): void => { perform('install', install) }, [install, perform])
+  const toggleLogs = useCallback((): void => { setLogsOpen(open => !open) }, [])
+  if (state === null) return <div className={css.centered}>{reconnectNotice || <StateDot state="ongoing" />}</div>
+  const { runtime } = state
   // The Host runs the game, and its ready runtime reports the modifier its Command-or-Control shortcuts take.
   const commandModifier = runtime.commandModifier ?? 'ctrl'
-  const active = run !== null && ACTIVE_PHASES.has(run.phase)
   const live = run !== null && LIVE_PHASES.has(run.phase)
-  const paused = run?.phase === 'paused'
-  const request: GodotRunRequest = run === null ? {} : active ? { project: run.projectDir, ...run.launch } : { project: run.projectDir }
   const playable = runtime.state === 'ready'
-  const startPlay = (): void => { perform('play', () => play(request)) }
   return (
     <div className={css.root} data-godot-game="">
       <div className={css.toolbar} role="toolbar" aria-label={t('toolbar.label')}>
         <ToolButton label={t(active ? 'action.restart' : 'action.play')} disabled={!playable || pending.has('play')} onClick={startPlay}>
           {active ? <IconRefreshOutlineRegular /> : <IconPlayOutlineRegular />}
         </ToolButton>
-        <ToolButton label={t('action.stop')} disabled={!active || pending.has('stop')} onClick={() => { perform('stop', stop) }}>
+        <ToolButton label={t('action.stop')} disabled={!active || pending.has('stop')} onClick={stopGame}>
           <IconStopFillRegular />
         </ToolButton>
         <ToolButton label={t(paused ? 'action.resume' : 'action.pause')} disabled={!live || pending.has('control')}
-          onClick={() => { perform('control', () => control({ action: paused ? 'resume' : 'pause' })) }}>
+          onClick={pauseOrResume}>
           {paused ? <IconPlayOutlineRegular /> : <IconPauseOutlineRegular />}
         </ToolButton>
         <ToolButton label={t('action.step')} disabled={!paused || pending.has('control')}
-          onClick={() => { perform('control', () => control({ action: 'step', frames: 1 })) }}>
+          onClick={stepFrame}>
           <IconChevronRightOutlineRegular />
         </ToolButton>
         <Status run={run} runtime={runtime} t={t} />
         {(runtime.state === 'missing' || runtime.state === 'failed') && (
           <Button size="sm" variant="outline" icon={<IconDownloadOutlineRegular />} disabled={pending.has('install')}
-            onClick={() => { perform('install', install) }}>
+            onClick={installRuntime}>
             {t('action.install')}
           </Button>
         )}
@@ -201,7 +212,7 @@ export function GameTab({
         <StageMessage state={state} t={t}
           play={playable && <PlayPill busy={pending.has('play')} onClick={startPlay} t={t} />} />
       </div>
-      <LogDrawer run={run} logs={state.logs} open={logsOpen} onToggle={() => { setLogsOpen(open => !open) }} t={t} />
+      <LogDrawer run={run} logs={state.logs} open={logsOpen} onToggle={toggleLogs} t={t} />
     </div>
   )
 }

@@ -27,20 +27,20 @@ id: 2026-12-01-wasdengine-sources
 baseline: false
 changes:
   - root: "event:agent/inbox/spliced"
-    previous: "2026-11-24-todo-reminder-source"
-    after: "d48d7a4cb9d9ddaefc6f98de99a737faab63fd091890d09a2fafca5c22ec4a50"
+    previous: "2026-11-24-session-auto-resume-source"
+    after: "d63a4e8f8fa168aac273168a5dde4b2e5961bb66976ca059fdd2adb1d50cc6ec"
     decision: same-version
   - root: "event:developer/message"
-    previous: "2026-11-24-todo-reminder-source"
-    after: "ad5060ce4fa1f7e16866e9fa0d05e5bb4dfd732d8858ac02497d165cd40241ad"
+    previous: "2026-11-24-session-auto-resume-source"
+    after: "e15a81a9a86cac8132ee8aa1bd7bbac8dc7cf95513242aae25d8fb587202d3be"
     decision: same-version
   - root: "event:session/title-llm-request"
-    previous: "2026-11-24-todo-reminder-source"
-    after: "906f1cb20a26a1d796c71da4b1cd4866c442cb3ed80eb8fbeb7b38b3faf6d893"
+    previous: "2026-11-24-session-auto-resume-source"
+    after: "3dd561f5d5009d10512e4ed76c07f0c3f9c0c3a70f62eb0cd7279408fe05423b"
     decision: same-version
   - root: "event:user/message"
-    previous: "2026-11-24-todo-reminder-source"
-    after: "dcb02660ecec87f169a70ca943b47721d72728b97301fce7275c958eaaf1abcf"
+    previous: "2026-11-24-session-auto-resume-source"
+    after: "b679c73af13a9526868474fd8c089f532e22cff53f6f38a1babc4faad31c2450"
     decision: same-version
 ```
 

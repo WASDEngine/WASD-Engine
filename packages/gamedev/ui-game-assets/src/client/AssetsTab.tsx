@@ -140,10 +140,11 @@ export function AssetsTab({
   }, [navigation, select, tabId, takeNavigation])
   const scan = scanState.scan
   const selected = useMemo(() => selectedAsset(view.selected, scan), [view.selected, scan])
-  const openPicker = (open: boolean): void => {
+  const openPicker = useCallback((open: boolean): void => {
     setPickerOpen(open)
     if (open) refresh()
-  }
+  }, [refresh])
+  const browse = useCallback((): void => { openPicker(true) }, [openPicker])
 
   let content: ReactNode
   if (scan === undefined) {
@@ -171,7 +172,7 @@ export function AssetsTab({
           <p className={css.message}>
             {t(scan.assets.length === 1 ? 'state.count.one' : 'state.count.other', { count: scan.assets.length })}
           </p>
-          <Button size="sm" variant="outline" onClick={() => { openPicker(true) }}>{t('action.browse')}</Button>
+          <Button size="sm" variant="outline" onClick={browse}>{t('action.browse')}</Button>
         </div>
       )
   } else {
@@ -191,7 +192,7 @@ export function AssetsTab({
         visible={visible}
         requested={requested}
         onMissingAnimation={onMissingAnimation}
-        onSelect={(path) => { select(path) }}
+        onSelect={select}
         t={t}
       />
     )

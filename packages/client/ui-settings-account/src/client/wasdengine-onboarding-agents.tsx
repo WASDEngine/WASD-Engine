@@ -15,7 +15,7 @@
  * introduction offers no Skip and shows each step's action, the setup's Continue and the pages' included, at the right
  * of the row under the page, opposite Back, so the user goes through every step.
  */
-import type { RefObject } from 'react'
+import { useCallback, useMemo, type RefObject } from 'react'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { AccountSectionInjected } from './AccountSection.tsx'
@@ -105,16 +105,23 @@ export function WasdengineDesktopOnboardingEntry({ agentsStep, agentLogos, areas
     | 'settings.account.onboarding.areas'>) {
   const account = props.useAccount(value => value)
   const colorScheme = props.useTheme(snapshot => snapshot.active.colorScheme)
+  const { t } = props
   const agents = agentsStep()
-  const logos = agentLogos() ? () => renderSlot(AGENT_LOGOS_SLOT, {}) : undefined
-  const renderAgents = agents ? (owner: OnboardingAgentsOwner) => renderSlot(AGENTS_STEP_SLOT, owner) : undefined
-  const renderAreas = areasStep() ? (owner: OnboardingAreasOwner) => renderSlot(AREAS_STEP_SLOT, owner) : undefined
-  const renderWorkflow = agents
-    ? (owner: OnboardingWorkflowOwner) => <OnboardingWorkflowStep {...owner} agentLogos={logos} t={props.t} />
-    : undefined
-  const renderSignIn = () => <OnboardingSignInStep account={account}
-    colorScheme={colorScheme} start={start} cancel={cancel} showLogin={showLogin} t={props.t} />
-  const renderWelcomeArt: RenderOnboardingWelcomeArt = (owner, still) => renderSlot(WELCOME_ART_SLOT, owner, { fallback: still })
+  const hasLogos = agentLogos()
+  const hasAreas = areasStep()
+  const logos = useMemo(() => hasLogos ? () => renderSlot(AGENT_LOGOS_SLOT, {}) : undefined, [hasLogos, renderSlot])
+  const renderAgents = useMemo(
+    () => agents ? (owner: OnboardingAgentsOwner) => renderSlot(AGENTS_STEP_SLOT, owner) : undefined, [agents, renderSlot])
+  const renderAreas = useMemo(
+    () => hasAreas ? (owner: OnboardingAreasOwner) => renderSlot(AREAS_STEP_SLOT, owner) : undefined, [hasAreas, renderSlot])
+  const renderWorkflow = useMemo(() => agents
+    ? (owner: OnboardingWorkflowOwner) => <OnboardingWorkflowStep {...owner} agentLogos={logos} t={t} />
+    : undefined, [agents, logos, t])
+  const renderSignIn = useCallback(() => <OnboardingSignInStep account={account}
+    colorScheme={colorScheme} start={start} cancel={cancel} showLogin={showLogin} t={t} />,
+  [account, cancel, colorScheme, showLogin, start, t])
+  const renderWelcomeArt = useCallback<RenderOnboardingWelcomeArt>(
+    (owner, still) => renderSlot(WELCOME_ART_SLOT, owner, { fallback: still }), [renderSlot])
   return <DesktopOnboardingEntry {...props} renderAgents={renderAgents} renderAreas={renderAreas} renderWorkflow={renderWorkflow}
     renderSignIn={renderSignIn} renderWelcomeArt={renderWelcomeArt} forwardInNavigation />
 }

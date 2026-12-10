@@ -5,12 +5,12 @@
  * to the user. The prompt shows under the choices as they change and ends mid-sentence, where the user goes on in the
  * agent after pasting it; the dialog says so beside the prompt and in its steps (`PromptFooter.tsx`).
  */
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { IconCheckOutlineRegular, Modal, SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   cameraOption, camerasOf, chooseDimension, START_DIMENSIONS, startPrompt, stylesOf,
-  type DevelopProject, type StartCamera, type StartChoice, type StartStyle,
+  type DevelopProject, type StartCamera, type StartChoice, type StartDimension, type StartStyle,
 } from './develop-prompt.ts'
 import type { NS } from './locales.ts'
 import { PromptFooter, type PromptFooterProps } from './PromptFooter.tsx'
@@ -77,8 +77,11 @@ function QuickStart({ choice, setChoice, t }: {
   readonly t: Translate
 }) {
   const dimension = choice.dimension
+  const pickDimension = useCallback((value: StartDimension): void => { setChoice(chooseDimension(choice, value)) }, [choice, setChoice])
+  const pickCamera = useCallback((camera: StartCamera): void => { setChoice({ ...choice, camera }) }, [choice, setChoice])
+  const pickStyle = useCallback((style: StartStyle): void => { setChoice({ ...choice, style }) }, [choice, setChoice])
   return <div className={css.choices}>
-    <ChoiceCards legend={t('start.dimension')} value={dimension} onChange={(value) => { setChoice(chooseDimension(choice, value)) }}
+    <ChoiceCards legend={t('start.dimension')} value={dimension} onChange={pickDimension}
       cards={START_DIMENSIONS.map(value => ({
         value, label: t(`start.dimension.${value}`), hint: t(`start.dimension.${value}.hint`), picture: DIMENSION_ART[value],
       }))} />
@@ -87,7 +90,7 @@ function QuickStart({ choice, setChoice, t }: {
       // A new dimension is a new set of cards, which come in afresh.
       : <div key={dimension} className={css.follow}>
         <ChoiceCards<StartCamera> legend={t('start.camera')} value={choice.camera}
-          onChange={(camera) => { setChoice({ ...choice, camera }) }}
+          onChange={pickCamera}
           cards={camerasOf(dimension).flatMap((camera) => {
             const option = cameraOption(dimension, camera)
             return option === undefined
@@ -95,7 +98,7 @@ function QuickStart({ choice, setChoice, t }: {
               : [{ value: camera, label: t(`start.camera.${option}`), hint: t(`start.camera.${option}.hint`), picture: CAMERA_ART[option] }]
           })} />
         <ChoiceCards<StartStyle> legend={t('start.style')} value={choice.style}
-          onChange={(style) => { setChoice({ ...choice, style }) }}
+          onChange={pickStyle}
           cards={stylesOf(dimension).map(style => ({
             value: style, label: t(`start.style.${style}`), hint: t(`start.style.${style}.hint`), picture: STYLE_ART[style],
           }))} />

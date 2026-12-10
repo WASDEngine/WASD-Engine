@@ -1,7 +1,8 @@
 /** Coordinates onboarding navigation, transitions and the shared native recharge page. */
 import type { ProductEventMap } from '@deepseek-ai/dsh-client-product-analytics/client'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { OnboardingProcess, OnboardingPurpose } from '../onboarding-settings.ts'
 import { hasOnboardingCredit } from './onboarding-balance.ts'
 import { OnboardingSurface } from './OnboardingSurface.tsx'
 import type { DesktopOnboardingProps } from './onboarding-contract.ts'
@@ -83,13 +84,12 @@ export function DesktopOnboarding({
     shownPopup.current = dialog
     track?.('onboarding_popup_view', { popup_name: dialog === 'skip' ? 'skip_setting' : 'skip_charge' })
   }, [dialog, track, state.visible, state.status, step])
-  const popupClick = (button_name: ProductEventMap['onboarding_popup_click']['button_name']) => {
-    track?.('onboarding_popup_click', { popup_name: dialog === 'skip' ? 'skip_setting' : 'skip_charge', button_name })
-  }
+  // Handlers are memoized above the early returns their hooks must precede, so each one
+  // re-checks the state an early return would have narrowed.
   // WASD Engine: a signed-out user signs in after the choices, so the last choice leads to the sign-in, and signing in
   // ends the introduction with the outcome chosen before it.
   const signedIn = account.view?.status === 'credential-stored'
-  const finish = () => { void (signedIn ? complete('completed') : update({ step: 'signin' })) }
+  const finish = useCallback((): void => { void (signedIn ? complete('completed') : update({ step: 'signin' })) }, [complete, signedIn, update])
   const signInDone = state.visible && state.status === 'ready' && targetStep === 'signin' && signedIn
   const signInOutcome = progress.completion === 'skipped' ? 'skipped' : 'completed'
   useEffect(() => { if (signInDone) void complete(signInOutcome) }, [signInDone, signInOutcome, complete])
@@ -105,50 +105,71 @@ export function DesktopOnboarding({
   useEffect(() => { if (workflowGone) void update({ step: 'purpose', workflow: null }) }, [workflowGone, update])
   const areasGone = state.visible && state.status === 'ready' && targetStep === 'areas' && renderAreas === undefined
   useEffect(() => { if (areasGone) void update({ step: choices }) }, [areasGone, choices, update])
-  if (state.visible && state.status === 'loading') return <OnboardingSurface>
-    <div className={css.loading} role="status">{t('onboardingLoading')}</div>
-  </OnboardingSurface>
-  if (!state.visible || step === 'done') return null
-  const click = (button_name: ProductEventMap['onboarding_page_click']['button_name']) => {
+  const go = useCallback((next: 'welcome' | 'areas' | 'credit' | 'workflow' | 'purpose' | 'process' | 'agents'): void => {
+    void update({ step: next })
+  }, [update])
+  const canRecharge = openPlatformPage !== undefined
+  const recharge = useCallback((): void => {
+    setDialog(null)
+    releaseRecharge.current?.()
+    // Every control that reaches this is disabled without the callback.
+    releaseRecharge.current = openPlatformPage?.('top-up', () => { releaseRecharge.current = undefined })
+  }, [openPlatformPage])
+  const popupClick = useCallback((button_name: ProductEventMap['onboarding_popup_click']['button_name']) => {
+    track?.('onboarding_popup_click', { popup_name: dialog === 'skip' ? 'skip_setting' : 'skip_charge', button_name })
+  }, [dialog, track])
+  const onPurposeSelect = useCallback((purpose: OnboardingPurpose | null): void => { void update({ purpose }) }, [update])
+  const onProcessSelect = useCallback((process: OnboardingProcess): void => { void update({ process }) }, [update])
+  const onRetry = useCallback((): void => { void retry() }, [retry])
+  const popupClose = useCallback((): void => { popupClick('close'); setDialog(null) }, [popupClick])
+  const popupContinueSetup = useCallback((): void => { popupClick('setting'); setDialog(null) }, [popupClick])
+  const popupContinue = useCallback((): void => {
+    popupClick('know')
+    setDialog(null)
+    go(choices)
+  }, [choices, go, popupClick])
+  const popupRecharge = useCallback((): void => { popupClick('charge'); recharge() }, [popupClick, recharge])
+  const popupSkip = useCallback((): void => {
+    popupClick(dialog === 'skip' ? 'enter' : 'know')
+    // WASD Engine: a signed-out user's Skip waits for the sign-in.
+    void (signedIn ? complete('skipped') : update({ step: 'signin', completion: 'skipped' })).then(() => { setDialog(null) })
+  }, [complete, dialog, popupClick, signedIn, update])
+  const click = useCallback((button_name: ProductEventMap['onboarding_page_click']['button_name']): void => {
     if (pageName === undefined) return
     const selected_content = step === 'purpose' && progress.purpose !== null ? ({ office: 'office', development: 'code', both: 'code_office' } as const)[progress.purpose]
       : step === 'process' && progress.process !== null ? ({ compact: 'focus_result', standard: 'key_detail', detailed: 'full_process' } as const)[progress.process] : undefined
     track?.('onboarding_page_click', { page_name: pageName, button_name, ...selected_content === undefined ? {} : { selected_content } })
-  }
-  const go = (next: 'welcome' | 'areas' | 'credit' | 'workflow' | 'purpose' | 'process' | 'agents') => { void update({ step: next }) }
+  }, [pageName, progress.process, progress.purpose, step, track])
+  const later = useCallback((): void => {
+    const balance = account.details?.balance
+    if (balance?.status === 'ready' && !hasOnboardingCredit(balance)) setDialog('credit')
+    else go(choices)
+  }, [account.details?.balance, choices, go])
   // WASD Engine: the pages on each part of a game, while drawn, come between the welcome and the choices. Back turns
   // them back one page, and Back from the first choice shows their last page.
-  const back = () => {
+  const back = useCallback((): void => {
     if (step === 'areas' && areaPage > 0) setAreaPage(areaPage - 1)
     else if (step === 'areas' || step === 'credit') go('welcome')
     else if (step === 'workflow' || (step === 'purpose' && choices === 'purpose')) {
       setAreaPage(Number.POSITIVE_INFINITY)
       go(renderAreas !== undefined ? 'areas' : 'welcome')
     } else go(step === 'purpose' || step === 'agents' ? 'workflow' : 'purpose')
-  }
-  const workflowNext = () => {
+  }, [areaPage, choices, go, renderAreas, step])
+  const workflowNext = useCallback((): void => {
     if (progress.workflow !== 'agent') go('purpose')
     else if (renderAgents !== undefined) go('agents')
     else finish()
-  }
-  const canRecharge = openPlatformPage !== undefined
-  const recharge = () => {
-    setDialog(null)
-    releaseRecharge.current?.()
-    // Every control that reaches this is disabled without the callback.
-    releaseRecharge.current = openPlatformPage?.('top-up', () => { releaseRecharge.current = undefined })
-  }
-  const later = () => {
-    const balance = account.details?.balance
-    if (balance?.status === 'ready' && !hasOnboardingCredit(balance)) setDialog('credit')
-    else go(choices)
-  }
-  const purposeNext = () => {
+  }, [finish, go, progress.workflow, renderAgents])
+  const purposeNext = useCallback((): void => {
     if (progress.purpose === 'office') finish()
     else go('process')
-  }
-  const purposeContinue = () => { click('next'); purposeNext() }
-  const processEnter = () => { click('next'); finish() }
+  }, [finish, go, progress.purpose])
+  const purposeContinue = useCallback((): void => { click('next'); purposeNext() }, [click, purposeNext])
+  const processEnter = useCallback((): void => { click('next'); finish() }, [click, finish])
+  const startOnboarding = useCallback((): void => { click('next'); go(renderAreas !== undefined ? 'areas' : choices) }, [choices, click, go, renderAreas])
+  const continueFromCredit = useCallback((): void => { click('continue'); go(choices) }, [choices, click, go])
+  const rechargeCredit = useCallback((): void => { click('charge'); recharge() }, [click, recharge])
+  const laterCredit = useCallback((): void => { click('later'); later() }, [click, later])
   // WASD Engine: with `forwardInNavigation`, the steps show no action of their own, and the row under the page shows the
   // step's action at its right, in place of Skip, once the step has its choice.
   const forward = !forwardInNavigation ? null
@@ -156,10 +177,16 @@ export function DesktopOnboarding({
       : step === 'purpose' && progress.purpose !== null ? { label: t('onboardingContinue'), run: purposeContinue }
         : step === 'process' && progress.process !== null ? { label: t('onboardingEnter'), run: processEnter }
           : step === 'agents' && renderAgents !== undefined ? { label: t('onboardingContinue'), run: finish } : null
+  const runForward = forward?.run
+  const forwardClick = useCallback((): void => { if (!busy) runForward?.() }, [busy, runForward])
+  if (state.visible && state.status === 'loading') return <OnboardingSurface>
+    <div className={css.loading} role="status">{t('onboardingLoading')}</div>
+  </OnboardingSurface>
+  if (!state.visible || step === 'done') return null
   return <>
     <OnboardingSurface exiting={exiting}>
       <section key={step} ref={page} className={`${css.page} ${dialog !== null ? css.blurred : ''}`} data-desktop-onboarding={step} lang={locale} aria-labelledby="desktop-onboarding-title" aria-busy={busy}>
-        {step === 'welcome' && <OnboardingWelcomeStep t={t} locale={locale} colorScheme={colorScheme} heading={heading} busy={busy} onStart={() => { click('next'); go(renderAreas !== undefined ? 'areas' : choices) }}
+        {step === 'welcome' && <OnboardingWelcomeStep t={t} locale={locale} colorScheme={colorScheme} heading={heading} busy={busy} onStart={startOnboarding}
           renderWelcomeArt={renderWelcomeArt} reducedMotion={reducedMotion} />}
         {step === 'areas' && renderAreas?.({
           heading, headingId: 'desktop-onboarding-title', busy, page: areaPage, setPage: setAreaPage, next: () => { go(choices) },
@@ -169,15 +196,16 @@ export function DesktopOnboarding({
           },
         })}
         {step === 'credit' && <OnboardingCreditStep t={t} locale={locale} colorScheme={colorScheme} heading={heading} busy={busy}
-          funded={state.creditFunded} canRecharge={canRecharge} onContinue={() => { click('continue'); go(choices) }} onRecharge={() => { click('charge'); recharge() }} onLater={() => { click('later'); later() }} />}
+          funded={state.creditFunded} canRecharge={canRecharge} onContinue={continueFromCredit}
+          onRecharge={rechargeCredit} onLater={laterCredit} />}
         {step === 'workflow' && renderWorkflow?.({
           heading, busy, workflow: progress.workflow, onSelect: (workflow) => { void update({ workflow }) },
           onContinue: forwardInNavigation ? undefined : workflowNext,
         })}
         {step === 'purpose' && <OnboardingPurposeStep t={t} heading={heading} busy={busy} purpose={progress.purpose}
-          onSelect={(purpose) => { void update({ purpose }) }} onContinue={forwardInNavigation ? undefined : purposeContinue} />}
+          onSelect={onPurposeSelect} onContinue={forwardInNavigation ? undefined : purposeContinue} />}
         {step === 'process' && <OnboardingProcessStep t={t} heading={heading} busy={busy} process={progress.process}
-          onSelect={(process) => { void update({ process }) }} onComplete={forwardInNavigation ? undefined : processEnter} />}
+          onSelect={onProcessSelect} onComplete={forwardInNavigation ? undefined : processEnter} />}
         {step === 'agents' && renderAgents?.({
           heading, headingId: 'desktop-onboarding-title', busy, next: forwardInNavigation ? undefined : finish,
           classNames: {
@@ -186,7 +214,7 @@ export function DesktopOnboarding({
           },
         })}
         {step === 'signin' && renderSignIn?.()}
-        {state.error !== null && <div className={css.status} role="alert">{t('onboardingSaveFailed')}<Button disabled={busy} onClick={() => { void retry() }}>{t('onboardingRetry')}</Button></div>}
+        {state.error !== null && <div className={css.status} role="alert">{t('onboardingSaveFailed')}<Button disabled={busy} onClick={onRetry}>{t('onboardingRetry')}</Button></div>}
         {/* WASD Engine: the sign-in dialog covers the page, and its Close goes back. */}
         {step !== 'welcome' && step !== 'signin' && <footer className={css.navigation}>
           <button type="button" disabled={busy} onClick={() => { click('back'); back() }}><span className={css.backIcon} style={{ maskImage: `url(${backIcon})` }} aria-hidden="true" />{t('onboardingBack')}</button>
@@ -194,16 +222,12 @@ export function DesktopOnboarding({
           {step !== 'agents' && !forwardInNavigation && <button type="button" disabled={busy} onClick={() => { click('skip'); setDialog(step === 'credit' ? 'credit-skip' : 'skip') }}>{t('onboardingSkip')}</button>}
         </footer>}
         {forward !== null && <div className={fork.forward}>
-          <Button className={css.action} variant="primary" aria-disabled={busy} onClick={() => { if (!busy) forward.run() }}>{forward.label}</Button>
+          <Button className={css.action} variant="primary" aria-disabled={busy} onClick={forwardClick}>{forward.label}</Button>
         </div>}
       </section>
     </OnboardingSurface>
     {dialog !== null && <OnboardingConfirmation kind={dialog} t={t} busy={busy} canRecharge={canRecharge}
-      onClose={() => { popupClick('close'); setDialog(null) }} onContinueSetup={() => { popupClick('setting'); setDialog(null) }} onContinue={() => { popupClick('know'); setDialog(null); go(choices) }} onRecharge={() => { popupClick('charge'); recharge() }}
-      onSkip={() => {
-        popupClick(dialog === 'skip' ? 'enter' : 'know')
-        // WASD Engine: a signed-out user's Skip waits for the sign-in.
-        void (signedIn ? complete('skipped') : update({ step: 'signin', completion: 'skipped' })).then(() => { setDialog(null) })
-      }} />}
+      onClose={popupClose} onContinueSetup={popupContinueSetup} onContinue={popupContinue} onRecharge={popupRecharge}
+      onSkip={popupSkip} />}
   </>
 }
