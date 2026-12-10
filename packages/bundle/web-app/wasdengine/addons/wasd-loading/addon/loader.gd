@@ -40,7 +40,6 @@ var warm_up_seconds := 1.0
 var _busy := false
 var _layer := CanvasLayer.new()
 var _screen: Control
-var _held: Array[Resource] = []
 ## The scenes named in `also`, kept loaded while the scene they came with is the current one: a shader is compiled
 ## for as long as something holds it, and no longer.
 var _kept: Array[Resource] = []
@@ -85,15 +84,16 @@ func change_scene(path: String, also: PackedStringArray = []) -> Node:
 	await tree.process_frame
 	var wanted := PackedStringArray([path])
 	wanted.append_array(also)
-	await _load_in_steps(wanted, 0.0, 0.8)
+	var held: Array[Resource] = []
+	await _load_in_steps(wanted, 0.0, 0.8, held)
 	var scene := _instantiate(path)
 	var changed := scene != null
 	if not changed:
-		_held.clear()
+		held.clear()
 		also = PackedStringArray()
 		if left != "" and left != path:
 			push_error("WasdLoader: %s did not load; back to %s." % [path, left])
-			await _load_in_steps(PackedStringArray([left]), 0.8, 0.84)
+			await _load_in_steps(PackedStringArray([left]), 0.8, 0.84, held)
 			scene = _instantiate(left)
 		else:
 			push_error("WasdLoader: %s did not load." % [path])
@@ -117,7 +117,7 @@ func change_scene(path: String, also: PackedStringArray = []) -> Node:
 			guests.append(kept)
 	if warm_up:
 		await _warm_up(scene, guests)
-	_held.clear()
+	held.clear()
 	_report(1.0)
 	while Time.get_ticks_msec() - began < min_seconds * 1000.0:
 		await tree.process_frame
@@ -142,16 +142,16 @@ func load_resource(path: String) -> Resource:
 	if not ResourceLoader.exists(path):
 		push_error("WasdLoader: there is nothing at %s." % [path])
 		return null
-	var kept := _held.size()
-	await _load_in_steps(PackedStringArray([path]), -1.0, -1.0)
-	var resource := ResourceLoader.load(path)
-	_held.resize(mini(kept, _held.size()))
-	return resource
+	var held: Array[Resource] = []
+	await _load_in_steps(PackedStringArray([path]), -1.0, -1.0, held)
+	return ResourceLoader.load(path)
 
 
-## Loads everything the resources at `paths` are made of, what others depend on first, a few files a frame. The
-## bar moves from `from` to `to`; a negative `from` moves no bar.
-func _load_in_steps(paths: PackedStringArray, from: float, to: float) -> void:
+## Loads everything the resources at `paths` are made of, what others depend on first, a few files a frame, and puts
+## each file in `held`: a file that nothing holds is freed, and the next file that needs it loads it again in the same
+## frame. Each caller holds its own files, so that loads that overlap, as one that a new scene's `_ready` starts while
+## the change runs, never let go of one another's. The bar moves from `from` to `to`; a negative `from` moves no bar.
+func _load_in_steps(paths: PackedStringArray, from: float, to: float, held: Array[Resource]) -> void:
 	var tree := get_tree()
 	var slice := Time.get_ticks_msec()
 	# The list: every file once, each after the files it needs.
@@ -186,7 +186,7 @@ func _load_in_steps(paths: PackedStringArray, from: float, to: float) -> void:
 		if ResourceLoader.exists(path):
 			var resource := ResourceLoader.load(path)
 			if resource != null:
-				_held.append(resource)
+				held.append(resource)
 		if from >= 0.0:
 			_report(lerpf(from, to, float(index + 1) / order.size()))
 		if Time.get_ticks_msec() - slice >= frame_budget_ms:

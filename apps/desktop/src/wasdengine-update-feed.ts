@@ -7,7 +7,9 @@
  * whose feed requests carry neither.
  */
 import type { OutgoingHttpHeaders } from 'node:http'
+import type { AppUpdater } from 'electron-updater'
 import { GenericProvider } from 'electron-updater/out/providers/GenericProvider.js'
+import type { ProviderRuntimeOptions } from 'electron-updater/out/providers/Provider.js'
 
 /** The header in which electron-updater sends its persistent `.updaterId` with each feed request. */
 const STAGING_ID_HEADER = 'x-user-staging-id'
@@ -23,8 +25,24 @@ export function isGitHubUpdateFeed(configuration: { readonly url: string }): boo
   return url.protocol === 'https:' && url.hostname === 'github.com'
 }
 
-/** electron-updater's generic provider, without the `.updaterId` that electron-updater adds to each feed request. */
+/**
+ * electron-updater's generic provider, without the `.updaterId` that electron-updater adds to each feed request, and
+ * with the feed's `useMultipleRangeRequest`: `AppUpdater`'s runtime options always ask for multi-range requests
+ * (electron-updater applies the feed's setting only in its own provider factory), and GitHub answers them with HTTP 501,
+ * so every differential download would fall back to the whole installer.
+ */
 export class GitHubFeedProvider extends GenericProvider {
+  constructor(
+    configuration: ConstructorParameters<typeof GenericProvider>[0],
+    updater: AppUpdater,
+    runtimeOptions: ProviderRuntimeOptions,
+  ) {
+    super(configuration, updater, {
+      ...runtimeOptions,
+      isUseMultipleRangeRequest: configuration.useMultipleRangeRequest !== false,
+    })
+  }
+
   override setRequestHeaders(value: OutgoingHttpHeaders | null): void {
     super.setRequestHeaders(value === null
       ? null

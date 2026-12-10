@@ -1,7 +1,7 @@
 /** Recordings on the Host: the frame stream a window reads, its upload, the saved video, and the failures on the way. */
 import { Buffer } from 'node:buffer'
 import { existsSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -258,6 +258,52 @@ describe('GodotVideoRecorder', () => {
     }
   })
 
+  /** A window that reads every frame and uploads `body` as the video, keeping the upload's answer. */
+  function uploader(recorder: GodotVideoRecorder, body: () => ReadableStream<Uint8Array> | Uint8Array) {
+    const answers: Array<Promise<Response>> = []
+    const encode = async (request: GodotVideoEncodeRequest): Promise<GodotVideoEncodeResult> => {
+      const url = `http://127.0.0.1/api/godot.recording?session=s1&run=run-1&recording=${request.recording}`
+      await recorder.serve(new Request(url)).arrayBuffer()
+      // A body that arrives as a stream needs half duplex, which the DOM's RequestInit does not name.
+      const init = { method: 'POST', body: body(), duplex: 'half' } as RequestInit & { duplex: 'half' }
+      answers.push(recorder.receive(new Request(url.replace('godot.recording', 'godot.video'), init)))
+      await answers[0]
+      return { codec: 'H.264', frames: 1, seconds: 0.05, width: 64, height: 36, bytes: 9 }
+    }
+    return { encode, answers }
+  }
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('fails the recording with the file system\'s error when the video cannot be written into its folder', async () => {
+    const folder = join(root, 'locked')
+    await mkdir(folder)
+    await chmod(folder, 0o555)
+    const recorder = new GodotVideoRecorder(LIMITS)
+    const screen = uploader(recorder, () => new TextEncoder().encode('mp4 bytes'))
+    try {
+      const recording = recorder.record(context(fakeRun([frame(0, 0)]).run, screen.encode, join(folder, 'clip.mp4'), { replace: true }), REQUEST, new AbortController().signal)
+      await expect(recording).rejects.toThrow(GodotVideoError)
+      await expect(recording).rejects.toThrow(`The video could not be saved in ${folder}: EACCES`)
+      expect((await screen.answers[0])?.status).toBe(500)
+      expect(await readdir(folder)).toEqual([])
+    } finally {
+      await chmod(folder, 0o755)
+    }
+  })
+
+  it('removes the part of a video whose upload broke off, and fails the recording', async () => {
+    const folder = join(root, 'films')
+    await mkdir(folder)
+    const recorder = new GodotVideoRecorder(LIMITS)
+    const screen = uploader(recorder, () => new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode('mp4')) },
+      pull(controller) { controller.error(new Error('the upload broke off')) },
+    }))
+    await expect(recorder.record(context(fakeRun([frame(0, 0)]).run, screen.encode, join(folder, 'clip.mp4'), { replace: true }), REQUEST, new AbortController().signal))
+      .rejects.toThrow(new GodotVideoError(`The video could not be saved in ${folder}: the upload broke off`))
+    expect((await screen.answers[0])?.status).toBe(500)
+    expect(await readdir(folder)).toEqual([])
+  })
+
   it('gives up the path it held for a recording that saved nothing, and the folders it made for it', async () => {
     const path = join(root, 'game', 'films', 'clip.mp4')
     const failing = async (): Promise<GodotVideoEncodeResult> => { throw new Error('This WASD Engine window has no H.264 or VP9 video encoder.') }
@@ -288,6 +334,8 @@ describe('GodotVideoRecorder', () => {
     }
     await expect(recorder.record(context(fakeRun([frame(0, 0)]).run, greedy), REQUEST, new AbortController().signal)).rejects.toThrow('answered without uploading')
     expect(statuses).toEqual([409, 413, 409])
+    // The large upload left no part of itself beside the video's path.
+    expect(existsSync(join(root, 'game'))).toBe(false)
   })
 })
 

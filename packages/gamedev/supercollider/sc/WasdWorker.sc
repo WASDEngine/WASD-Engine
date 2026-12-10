@@ -10,7 +10,8 @@
 //
 // Requests run one at a time inside a Routine on the AppClock, so a handler can wait for an offline render.
 // sclang's JSON parser returns every scalar as a String, so the handlers convert numbers and booleans themselves.
-// Real-time servers stay off: there is no audio device, and every render runs scsynth in non-real-time mode.
+// Real-time servers stay off: there is no audio device, and every render runs scsynth in non-real-time mode. The Server
+// extension at the end refuses to boot one and to message, quit, or kill another program's.
 
 WasdWorker {
 	classvar token, scsynth, plugins, scratch, helpSource, count = 0;
@@ -23,6 +24,8 @@ WasdWorker {
 		scratch = params["scratch"];
 		helpSource = params["helpSource"] ?? { SCDoc.helpSourceDir };
 		Score.program = this.prExec ++ this.prShellPath(scsynth);
+		// SynthDef:store and SynthDef.removeAt send to the library's servers, Server.default unless changed: none runs.
+		SynthDescLib.global.servers = IdentitySet.new;
 		this.prPost("READY", nil, (version: Main.version, helpSource: helpSource));
 	}
 
@@ -428,9 +431,42 @@ WasdWorker {
 	loadStartupFiles { }
 }
 
-// No audio device: refuse to boot a real-time server instead of opening the machine's audio output.
+// No audio device, so no real-time server runs: refuse to boot one instead of opening the machine's audio output, and
+// refuse what would reach another program's scsynth, such as one the user runs at the default address 127.0.0.1:57110:
+// messages, which could play sound there, and quitting or killing it. Pattern:asScore plays a pattern on a
+// ScoreStreamPlayer, a Server whose events add their messages to a Score through schedBundle and schedBundleArray
+// instead of sending them; events of the types that send to their server themselves, \Synth, \Group, and \tree, fail.
 + Server {
-	boot { |startAliveThread = true, recover = false, onFailure|
-		Error("This SuperCollider runs without an audio device, so a real-time server cannot boot. Render sound to a file with render_audio, which runs scsynth offline.").throw
+	*prNoRealTime { |what|
+		Error("This SuperCollider runs without an audio device, so %. Render sound to a file with render_audio, which runs scsynth offline.".format(what)).throw
 	}
+
+	boot { |startAliveThread = true, recover = false, onFailure|
+		Server.prNoRealTime("a real-time server cannot boot")
+	}
+
+	quit { |onComplete, onFailure, watchShutDown = true|
+		Server.prNoRealTime("no real-time server runs to quit")
+	}
+
+	*killAll {
+		Server.prNoRealTime("no real-time server runs to kill")
+	}
+
+	// Main:shutdown calls quitAll as sclang exits or recompiles: no server of this interpreter runs, so it quits none.
+	*quitAll { |watchShutDown = true| }
+
+	sendMsg { |... msg| Server.prNoRealTime("no real-time server runs to send messages to") }
+
+	sendBundle { |time ... msgs| Server.prNoRealTime("no real-time server runs to send messages to") }
+
+	sendRaw { |rawArray| Server.prNoRealTime("no real-time server runs to send messages to") }
+
+	listSendMsg { |msg| Server.prNoRealTime("no real-time server runs to send messages to") }
+
+	listSendBundle { |time, msgs| Server.prNoRealTime("no real-time server runs to send messages to") }
+
+	sendMsgSync { |condition ... args| Server.prNoRealTime("no real-time server runs to send messages to") }
+
+	sync { |condition, bundles, latency| Server.prNoRealTime("no real-time server runs to send messages to") }
 }

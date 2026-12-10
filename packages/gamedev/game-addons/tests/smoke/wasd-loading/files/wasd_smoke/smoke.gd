@@ -4,8 +4,9 @@ extends Node3D
 ## scene wakes paused and runs once the screen has gone, what the game spawns later is shown once and stays loaded
 ## until the next change, a screen of the game's own is told the progress and a tip, a 2D scene loads the same
 ## way and shows a 2D guest where its camera looks, far from the origin, a second change is refused while one runs,
-## a path without a scene changes nothing, a scene that does not load brings back the scene that was left, and a
-## resource loads in steps on its own.
+## a path without a scene changes nothing, a scene that does not load brings back the scene that was left, a
+## resource loads in steps on its own, and loads that overlap a change, one that began before it and one that the new
+## scene's `_ready()` starts, load each file once and leave none held once they have ended.
 
 const ID := "wasd-loading"
 
@@ -131,5 +132,70 @@ class Runner extends Node:
 		var packed := await loader.load_resource("res://wasd_smoke/level.tscn") as PackedScene
 		if packed == null or not packed.can_instantiate():
 			return _fail("load_resource gave %s" % [packed])
+
+		# 7. Loads that overlap a change hold their own files: one that begins while the change loads and ends before it,
+		# and one that the new scene's `_ready()` starts (deep.gd). Each file loads once, and once the loads have ended
+		# and nothing holds what they gave, none of their files stays loaded. With no time a frame, each load takes one
+		# file a frame, so the loads overlap the same way on every renderer.
+		var early_files := _write_files("early", 4, "")
+		var deep_files := _write_files("deep", 16, "res://wasd_smoke/deep.gd")
+		var late_files := _write_files("late", 16, "")
+		Engine.set_meta(&"counted_loads", 0)
+		loader.frame_budget_ms = 0.0
+		var early_started := [false]
+		var early_scene: Array[Resource] = [null]
+		var start_early := func(part: float) -> void:
+			if part > 0.0 and not early_started[0]:
+				early_started[0] = true
+				(func() -> void: early_scene[0] = await loader.load_resource("res://wasd_smoke/counted/early.tscn")).call()
+		loader.progress_changed.connect(start_early)
+		var deep: Node = await loader.change_scene("res://wasd_smoke/counted/deep.tscn")
+		loader.progress_changed.disconnect(start_early)
+		while is_instance_valid(deep) and ((early_started[0] and early_scene[0] == null) or not tree.root.has_meta(&"late_loaded")):
+			await tree.process_frame
+		loader.frame_budget_ms = 8.0
+		var loads := int(Engine.get_meta(&"counted_loads", 0))
+		var gave := [early_scene[0] is PackedScene, is_instance_valid(deep) and deep.get(&"cave") is PackedScene]
+		early_scene[0] = null
+		if is_instance_valid(deep):
+			deep.set(&"cave", null)
+		var still := 0
+		for file: String in early_files + late_files:
+			if ResourceLoader.has_cached(file):
+				still += 1
+		if gave != [true, true] or loads != early_files.size() + deep_files.size() + late_files.size() or still != 0:
+			return _fail("loads that overlapped a change gave scenes %s, loaded %d files %d times, and %d of them stay loaded once nothing holds them" % [
+				gave, early_files.size() + deep_files.size() + late_files.size(), loads, still])
+		for file: String in DirAccess.get_files_at("res://wasd_smoke/counted"):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path("res://wasd_smoke/counted/" + file))
 		print("SMOKE_PASS ", ID)
 		get_tree().quit(0)
+
+	## Writes `count` files that count their loads, and a scene beside them named `name` that is made of them, with
+	## `script` on its root and a camera when it has a script; returns the files' paths.
+	func _write_files(name: String, count: int, script: String) -> PackedStringArray:
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://wasd_smoke/counted"))
+		var files := PackedStringArray()
+		var scene := "[gd_scene load_steps=%d format=3]\n\n" % [count + 2]
+		for index: int in count:
+			var path := "res://wasd_smoke/counted/%s_%d.tres" % [name, index]
+			var file := FileAccess.open(path, FileAccess.WRITE)
+			file.store_string("[gd_resource type=\"Resource\" load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://wasd_smoke/counted.gd\" id=\"1\"]\n\n[resource]\nscript = ExtResource(\"1\")\n")
+			file.close()
+			files.append(path)
+			scene += "[ext_resource type=\"Resource\" path=\"%s\" id=\"d%d\"]\n" % [path, index]
+		if script != "":
+			scene += "[ext_resource type=\"Script\" path=\"%s\" id=\"s\"]\n" % [script]
+		scene += "\n[node name=\"%s\" type=\"Node3D\"]\n" % [name.capitalize()]
+		if script != "":
+			scene += "script = ExtResource(\"s\")\n"
+		var listed := PackedStringArray()
+		for index: int in count:
+			listed.append("ExtResource(\"d%d\")" % [index])
+		scene += "metadata/files = [%s]\n" % [", ".join(listed)]
+		if script != "":
+			scene += "\n[node name=\"Camera\" type=\"Camera3D\" parent=\".\"]\n"
+		var out := FileAccess.open("res://wasd_smoke/counted/%s.tscn" % [name], FileAccess.WRITE)
+		out.store_string(scene)
+		out.close()
+		return files

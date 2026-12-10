@@ -6,6 +6,7 @@
  * the end of the file. An edit can be undone later in the file as it is then, keeping what others changed meanwhile.
  * @module @deepseek-ai/dsh-game-addons/src/project-file
  */
+import { GameAddonError } from './errors.ts'
 
 /** Section of the editor plugin list. */
 const PLUGINS_SECTION = 'editor_plugins'
@@ -101,18 +102,54 @@ export function godotString(text: string): string {
   return `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
 }
 
+/** The escapes of Godot's text format that stand for another character; any other escaped character stands for itself. */
+const ESCAPES: Readonly<Record<string, string>> = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r' }
+
 /**
- * The strings of a `PackedStringArray(...)` value.
+ * The strings of a value that Godot reads as a PackedStringArray: `PackedStringArray(...)`, its older spellings
+ * `PoolStringArray(...)` and `StringArray(...)`, or an Array of strings, `[...]` or `Array[String]([...])`, in each a
+ * comma after the last string or not.
  * @param value - the value text.
- * @returns its strings in order; empty for another kind of value.
+ * @returns its strings in order; undefined for another kind of value, and for a string with a `\u` or `\U` escape,
+ *   which this reader does not decode.
  */
-export function packedStrings(value: string): string[] {
-  const match = /^\s*PackedStringArray\(([\s\S]*)\)\s*$/u.exec(value)
-  if (match === null) return []
+export function packedStrings(value: string): string[] | undefined {
+  const list = /^(?:(?:Packed|Pool)?StringArray\s*\((.*)\)|Array\s*\[\s*String\s*\]\s*\(\s*\[(.*)\]\s*\)|\[(.*)\])$/su.exec(value.trim())
+  if (list === null) return undefined
+  const items = splitTopLevel(list[1] ?? list[2] ?? (list[3] as string), char => char === ',').map(item => item.trim())
+  // Godot takes a comma after the last string, and no other empty item.
+  if (items.at(-1) === '') items.pop()
   const strings: string[] = []
-  const literal = /"((?:[^"\\]|\\.)*)"/gu
-  for (const found of (match[1] as string).matchAll(literal)) strings.push((found[1] as string).replace(/\\(.)/gu, '$1'))
+  for (const item of items) {
+    const literal = /^"((?:[^"\\]|\\[\s\S])*)"$/u.exec(item)
+    if (literal === null) return undefined
+    const body = literal[1] as string
+    // Without its escaped backslashes, a backslash left before a `u` or `U` starts an escape by character code.
+    if (/\\[uU]/u.test(body.replaceAll('\\\\', ''))) return undefined
+    strings.push(body.replace(/\\([\s\S])/gu, (_escape, escaped: string) => ESCAPES[escaped] ?? escaped))
+  }
   return strings
+}
+
+/**
+ * The plugins of an `[editor_plugins] enabled` value.
+ * @param value - the value text; undefined without the key.
+ * @returns the `res://` paths of the plugins' `plugin.cfg` files in order; empty without the key.
+ * @throws {GameAddonError} `GAME_ADDON_CONFLICT` for a value that is no list of strings ({@link packedStrings}), whose
+ *   plugins an edit of the list would lose.
+ */
+function enabledPlugins(value: string | undefined): string[] {
+  if (value === undefined) return []
+  const plugins = packedStrings(value)
+  if (plugins === undefined) {
+    throw new GameAddonError(
+      `[${PLUGINS_SECTION}] ${PLUGINS_KEY} in project.godot is not a list of plugin paths that WASD Engine reads, so it cannot change `
+        + 'without losing the editor plugins it enables; write it as a PackedStringArray of their plugin.cfg paths, as Godot\'s editor does, '
+        + 'and try again.',
+      'GAME_ADDON_CONFLICT',
+    )
+  }
+  return plugins
 }
 
 function packedStringArray(strings: readonly string[]): string {
@@ -313,16 +350,18 @@ export class ProjectFile {
 
   /**
    * The editor plugins the project enables.
-   * @returns the `res://` plugin configurations in `[editor_plugins] enabled`.
+   * @returns the `res://` plugin configurations in `[editor_plugins] enabled`; empty without the key.
+   * @throws {GameAddonError} `GAME_ADDON_CONFLICT` when the key holds no list of strings, which an edit would lose.
    */
   editorPlugins(): string[] {
-    return packedStrings(this.get(PLUGINS_SECTION, PLUGINS_KEY) ?? '')
+    return enabledPlugins(this.get(PLUGINS_SECTION, PLUGINS_KEY))
   }
 
   /**
    * Add a plugin configuration to `[editor_plugins] enabled`, keeping the others.
    * @param path - `res://` path of its `plugin.cfg`.
    * @returns whether the list changed.
+   * @throws {GameAddonError} `GAME_ADDON_CONFLICT` when the key holds no list of strings ({@link editorPlugins}).
    */
   enablePlugin(path: string): boolean {
     const plugins = this.editorPlugins()
@@ -335,6 +374,7 @@ export class ProjectFile {
    * Remove a plugin configuration from `[editor_plugins] enabled`, and the key when the list becomes empty.
    * @param path - `res://` path of its `plugin.cfg`.
    * @returns whether the list changed.
+   * @throws {GameAddonError} `GAME_ADDON_CONFLICT` when the key holds no list of strings ({@link editorPlugins}).
    */
   disablePlugin(path: string): boolean {
     const plugins = this.editorPlugins()
@@ -405,14 +445,16 @@ export function projectChanges(before: string, after: string): ProjectChange[] {
  * @param before - the text before the edit.
  * @param after - the text the edit wrote.
  * @returns the text with the edit undone.
+ * @throws {GameAddonError} `GAME_ADDON_CONFLICT` when the edit changed the plugin list and the file now holds a value
+ *   there that is no list of strings, which the undo would lose.
  */
 export function revertEdit(current: string, before: string, after: string): string {
   if (current === after) return before
   const project = new ProjectFile(current)
   for (const change of projectChanges(before, after).reverse()) {
     if (change.section === PLUGINS_SECTION && change.key === PLUGINS_KEY) {
-      const old = packedStrings(change.before ?? '')
-      const edited = packedStrings(change.after ?? '')
+      const old = enabledPlugins(change.before)
+      const edited = enabledPlugins(change.after)
       for (const plugin of edited) if (!old.includes(plugin)) project.disablePlugin(plugin)
       for (const plugin of old) if (!edited.includes(plugin)) project.enablePlugin(plugin)
       continue

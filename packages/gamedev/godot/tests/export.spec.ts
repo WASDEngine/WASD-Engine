@@ -486,6 +486,23 @@ posix('exportWeb', () => {
     expect(await readFile(join(project, 'export_presets.cfg'), 'utf8')).toBe('kept')
   })
 
+  it('fails an export that Godot reports failed after it wrote the files, and removes them', async () => {
+    const stderr = [
+      'WARNING: Screen-space AA is only available when using the Forward+ or Mobile renderer.',
+      '     at: add_message (editor/export/editor_export_platform.h:267)',
+      'ERROR: Cannot save file "index.wasm".', '   at: export_project (platform/web/export/export_plugin.cpp:812)',
+      `ERROR: Project export for preset "${WEB_EXPORT_PRESET}" failed.`, '   at: _fs_changed (editor/editor_node.cpp:1416)', '',
+    ].join('\n')
+    const { project, outputDir, run } = await prepare({ export: { files: BUILD, stderr } })
+    await expect(run()).rejects.toThrow(new GodotExportError([
+      'The Godot Web export failed, so the export removed the files Godot wrote.', 'Last output:',
+      'WARNING: Screen-space AA is only available when using the Forward+ or Mobile renderer.', 'ERROR: Cannot save file "index.wasm".',
+      `ERROR: Project export for preset "${WEB_EXPORT_PRESET}" failed.`,
+    ].join('\n')))
+    expect(await readdir(outputDir)).toEqual([])
+    await expect(readFile(join(project, 'export_presets.cfg'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('stops an export that outlives its deadline and says where Godot stood and how long it printed nothing', async () => {
     const stdout = 'Godot Engine v4.7.2.stable.wasd.4 - https://godotengine.org\n'
       + '[   0% ] \u001b[90m\u001b[1mfirst_scan_filesystem\u001b[22m | Started Project initialization (5 steps)\u001b[39m\u001b[0m\n'
@@ -864,6 +881,22 @@ posix('exportDesktop', () => {
     expect(await readdir(outputDir)).toEqual(['Fake game.zip'])
   })
 
+  it('fails a macOS build that Godot could not sign, which no Apple silicon Mac runs, and removes it', async () => {
+    const stderr = [
+      'WARNING: Code Signing: Built-in CodeSign failed with error "Can\'t sign the executable.".',
+      '     at: add_message (editor/export/editor_export_platform.h:267)',
+      `WARNING: Project export for preset "${DESKTOP_EXPORT_PRESETS.macos}" completed with warnings.`,
+      '     at: _fs_changed (editor/editor_node.cpp:1418)', '',
+    ].join('\n')
+    const { outputDir, run } = await prepareDesktop('macos', { export: { files: { 'Fake game.zip': 'zip!' }, stderr } })
+    await expect(run()).rejects.toThrow(new GodotExportError([
+      'The Godot macOS export could not sign the build, so the export removed the files Godot wrote.', 'Last output:',
+      'WARNING: Code Signing: Built-in CodeSign failed with error "Can\'t sign the executable.".',
+      `WARNING: Project export for preset "${DESKTOP_EXPORT_PRESETS.macos}" completed with warnings.`,
+    ].join('\n')))
+    expect(await readdir(outputDir)).toEqual([])
+  })
+
   it('reports Godot\'s errors when the export writes no ZIP file, and empties the folder of an earlier build', async () => {
     const { outputDir, run } = await prepareDesktop('macos', { export: { files: {}, stderr: 'ERROR: Cannot export for universal or arm64 if ETC2 ASTC texture format is disabled.\n' } })
     await mkdir(outputDir, { recursive: true })
@@ -1013,6 +1046,47 @@ posix('exportMobile', () => {
     const exportEntry = (await fakeLog(project)).find(entry => entry.preset !== undefined) as ExportEntry
     expect(exportEntry.presets).toContain('application/app_store_team_id="ABCDE12345"')
     expect(await readFile(join(outputDir, 'Fakegame.xcodeproj', 'project.pbxproj'), 'utf8')).toBe(pbxproj)
+  })
+
+  it('fails an APK that Godot wrote but could not sign, and removes it', async () => {
+    const exportApk = async (stderr: string) => {
+      const { project, common } = await prepareMobile({ export: { files: { 'Fake game.apk': 'apk!' }, stderr } })
+      const outputDir = join(project, '.wasdengine', 'mobile', 'android')
+      const failure = await exportMobile({
+        ...common, outputDir, platform: 'android', template: '/templates/android.apk', env: ANDROID_ENV,
+        keystore: '/keys/release.keystore', keystoreCreated: false, now: new Date(),
+      }).then(() => undefined, (error: unknown) => error)
+      expect(failure).toBeInstanceOf(GodotExportError)
+      return { message: (failure as Error).message, files: await readdir(outputDir) }
+    }
+    // The signing tool refused the key: Godot reports the export failed, and the APK it wrote stays unsigned.
+    const refused = await exportApk([
+      'WARNING: Code Signing: \'apksigner\' returned with error #1', '     at: add_message (editor/export/editor_export_platform.h:267)',
+      'WARNING: Code Signing: output: ', 'Failed to load signer "signer #1"', '     at: add_message (editor/export/editor_export_platform.h:267)',
+      `ERROR: Project export for preset "${MOBILE_EXPORT_PRESETS.android}" failed.`, '   at: _fs_changed (editor/editor_node.cpp:1416)', '',
+    ].join('\n'))
+    expect(refused).toEqual({
+      message: [
+        'The Godot Android export failed, so the export removed the files Godot wrote.', 'Last output:',
+        'WARNING: Code Signing: \'apksigner\' returned with error #1', 'WARNING: Code Signing: output: ', 'Failed to load signer "signer #1"',
+        `ERROR: Project export for preset "${MOBILE_EXPORT_PRESETS.android}" failed.`,
+      ].join('\n'),
+      files: [],
+    })
+    // No signing tool runs: Godot writes the APK unsigned and reports the export complete.
+    const notice = 'WARNING: Code Signing: \'apksigner\' could not be found. Please check that the command is available in the Android SDK '
+      + 'build-tools directory. The resulting APK is unsigned.'
+    const unsigned = await exportApk([
+      notice, '     at: add_message (editor/export/editor_export_platform.h:267)',
+      `WARNING: Project export for preset "${MOBILE_EXPORT_PRESETS.android}" completed with warnings.`, '',
+    ].join('\n'))
+    expect(unsigned).toEqual({
+      message: [
+        'The Godot Android export could not sign the build, so the export removed the files Godot wrote.', 'Last output:', notice,
+        `WARNING: Project export for preset "${MOBILE_EXPORT_PRESETS.android}" completed with warnings.`,
+      ].join('\n'),
+      files: [],
+    })
   })
 
   it('reports Godot\'s errors when the export writes no APK file', async () => {

@@ -186,6 +186,18 @@ describe('wasd_multiplayer_setup', () => {
     await expect(call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted', max_players: 17 })).rejects.toThrow('max_players must be a whole number from 2 to 16 for player_hosted.')
   })
 
+  it('refuses a project.godot whose enabled editor plugins it cannot read before it changes any file', async () => {
+    const site = multiplayerSite()
+    const dir = await multiplayerProject()
+    const project = join(dir, 'project.godot')
+    const text = `${await readFile(project, 'utf8')}\n[editor_plugins]\n\nenabled=PoolStringArray("res://addons/mine/plugin.cfg",\n`
+    await writeFile(project, text)
+    const definitions = multiplayerToolDefinitions(toolHost(site, dir).host, appSurface().surface)
+    await expect(call(definitions, 'wasd_multiplayer_setup', { mode: 'dedicated' })).rejects.toMatchObject({ name: 'MultiplayerSetupError', code: 'WASD_MULTIPLAYER_EDITOR_PLUGINS_UNREADABLE' })
+    expect(await readFile(project, 'utf8')).toBe(text)
+    expect((await readdir(dir)).sort()).toEqual(['.wasdengine', 'project.godot'])
+  })
+
   it('sets voice chat up in the configuration, turns on the microphone input, and keeps it until told otherwise', async () => {
     const site = multiplayerSite()
     const dir = await multiplayerProject()
@@ -608,6 +620,31 @@ describe('dedicated server tools in a Session', () => {
     await expect(call(definitions, 'wasd_server_change', { size: 'small' })).rejects.toThrow('Main is already Small.')
   })
 
+  it('opens the page of the game\'s purchase of the size that still awaits confirmation instead of starting another', async () => {
+    const site = multiplayerSite()
+    const { surface, asked, links } = appSurface()
+    const definitions = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, surface)
+    const first = await call(definitions, 'wasd_server_create', { size: 'small', name: 'West 1' })
+    const again = await call(definitions, 'wasd_server_create', { size: 'small', name: 'West 2' })
+    expect(again.value).toEqual({
+      status: 'awaiting_confirmation', server_id: first.value.server_id, size: 'small', price: '$5', confirm_url: first.value.confirm_url,
+      expires_at: '2026-11-13T00:00:00Z', opened: true,
+      confirm_message: 'Confirm the Small game server for Defenders at $5 a month on the WASD Engine site; nothing is charged until you confirm there.',
+      for_user: `WASD Engine opened a page on site.test in the browser. This is the Small server for Defenders whose purchase was started earlier and still awaits confirmation, so WASD Engine started no other. It costs $5 a month. Nothing happens until you confirm there. If it did not open, use this link: ${first.value.confirm_url as string}`,
+    })
+    expect(asked).toHaveLength(1)
+    expect(links).toEqual([first.value.confirm_url, first.value.confirm_url])
+    // Another size is another purchase; so is the size once its purchase was cancelled or expired.
+    await call(definitions, 'wasd_server_create', { size: 'medium' })
+    const [small] = [...site.servers.values()]
+    await call(definitions, 'wasd_server_change', { server: small?.id, delete: true })
+    const afterCancel = await call(definitions, 'wasd_server_create', { size: 'small' })
+    expect(afterCancel.value.server_id).not.toBe(first.value.server_id)
+    Object.assign(site.servers.get(afterCancel.value.server_id as string) ?? {}, { pending: null })
+    expect((await call(definitions, 'wasd_server_create', { size: 'small' })).value.server_id).not.toBe(afterCancel.value.server_id)
+    expect(site.calls.filter(entry => entry.method === 'POST' && entry.path === '/api/v1/servers').map(entry => (entry.body as { size: string }).size)).toEqual(['small', 'medium', 'small', 'small'])
+  })
+
   it('cancels a purchase still awaiting confirmation, which never ran and was never charged, instead of deleting a server', async () => {
     const site = multiplayerSite()
     const { surface, asked } = appSurface('approved', false)
@@ -693,6 +730,11 @@ describe('multiplayer tools of connected agents', () => {
     const context = { client: { id: 'claude-code', title: 'Claude Code' }, signal: new AbortController().signal, session: vi.fn(), reveal: vi.fn() }
     await expect(byName.get('wasd_server_create')?.prepare?.({ project: 'game', size: 'small' }, context)).rejects.toThrow('project must be an absolute path.')
     await expect(byName.get('wasd_server_create')?.prepare?.({ size: 'small' }, context)).rejects.toThrow('project must be an absolute path.')
+    for (const tool of tools) {
+      for (const project of ['//host/share/game', '\\\\host\\share\\game']) {
+        await expect(tool.prepare?.({ project, size: 'small' }, context)).rejects.toThrow(`${project} is a network path; pass a folder on this computer.`)
+      }
+    }
     expect(await byName.get('wasd_multiplayer_guide')?.prepare?.({}, context)).toEqual({ args: {} })
     const manage = byName.get('wasd_server_manage')
     expect(manage?.inputSchema?.properties).toHaveProperty('confirm')
@@ -733,7 +775,7 @@ describe('free servers WASD Engine gave the account', () => {
     const signedIn = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, appSurface().surface)
     const plans = await call(signedIn, 'wasd_server_plans')
     expect(plans.text).toContain('Free servers WASD Engine gave this account: 2 Small (1 left), 1 Large (0 left). A server of a size with one left is free while one is still left when the user confirms it on the site.')
-    expect(plans.value.free_servers).toEqual(GRANTS)
+    expect(plans.value.free_servers).toEqual(GRANTS.map(grant => ({ ...grant, reserved: 0 })))
     expect((await call(signedIn, 'wasd_multiplayer_guide')).text).toContain('Free servers WASD Engine gave this account: 2 Small (1 left)')
     const signedOut = multiplayerToolDefinitions(toolHost(site, await multiplayerProject(), { access: null }).host, appSurface().surface)
     const anonymous = await call(signedOut, 'wasd_server_plans')
@@ -760,8 +802,13 @@ describe('free servers WASD Engine gave the account', () => {
     expect(asked[1]?.prompt.en).toBe('Create a Large game server for "Defenders" at $20 a month? WASD Engine then opens a page on site.test where you confirm and pay; nothing is charged before that.')
     expect(paid.value.free).toBeUndefined()
     expect(paid.text).toContain('This is a Large server for Defenders at $20 a month.')
-    // The pending free Small server holds the last free one, so another Small server is a purchase.
-    expect((await call(definitions, 'wasd_server_create', { size: 'small' })).value.free).toBeUndefined()
+    // Asked again while its purchase awaits confirmation, the free Small server's page opens again, still free: a second
+    // purchase would find the last free one held by the first, and cost the monthly price.
+    const again = await call(definitions, 'wasd_server_create', { size: 'small' })
+    expect(again.value).toMatchObject({ status: 'awaiting_confirmation', server_id: free.value.server_id, confirm_url: free.value.confirm_url, free: true })
+    expect(again.text).toContain('This is the Small server for Defenders whose purchase was started earlier and still awaits confirmation, so WASD Engine started no other. It is free while one of the free Small servers WASD Engine gave this account is left when you confirm; if none is left by then, the page shows its price, $5 a month, instead.')
+    expect(asked).toHaveLength(2)
+    expect(site.calls.filter(entry => entry.method === 'POST' && entry.path === '/api/v1/servers').map(entry => (entry.body as { size: string }).size)).toEqual(['small', 'large'])
     const declined = multiplayerToolDefinitions(toolHost(multiplayerSite({ grants: GRANTS }), await multiplayerProject()).host, appSurface('declined').surface)
     expect((await call(declined, 'wasd_server_create', { size: 'small' })).value).toEqual({
       status: 'declined', size: 'small', price: '$5', free: true, for_user: 'The user declined, so nothing was created or charged.',
@@ -798,12 +845,27 @@ describe('free servers WASD Engine gave the account', () => {
     const definitions = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, surface)
     await call(definitions, 'wasd_server_change', { size: 'medium' })
     // The unconfirmed resize holds the free Medium server, which the sizes then count as taken.
-    expect((await call(definitions, 'wasd_server_plans')).value.free_servers).toEqual([{ size: 'medium', granted: 1, in_use: 0, available: 0 }])
+    expect((await call(definitions, 'wasd_server_plans')).value.free_servers).toEqual([{ size: 'medium', granted: 1, in_use: 0, reserved: 1, available: 0 }])
     // A new request replaces the server's own one, so the site covers it with the same free server.
     const again = await call(definitions, 'wasd_server_change', { size: 'medium' })
     expect(asked[1]?.prompt.en).toBe(asked[0]?.prompt.en)
     expect(again.value).toMatchObject({ status: 'awaiting_confirmation', size: 'medium', free: true })
     expect(again.text).toContain('This changes Main from Small (free) to Medium, free while one of the free Medium servers WASD Engine gave this account is left')
+  })
+
+  it('says which free servers requests awaiting confirmation hold, and that a server they leave paid is free once one of them goes', async () => {
+    const site = multiplayerSite({ grants: [{ size: 'small', granted: 1, in_use: 0, available: 1 }] })
+    site.addServer({ size: 'medium' })
+    const { surface } = appSurface('approved', false)
+    const definitions = multiplayerToolDefinitions(toolHost(site, await multiplayerProject()).host, surface)
+    // The game's Medium server asks to become Small, which holds the free Small server until it is confirmed.
+    await call(definitions, 'wasd_server_change', { size: 'small' })
+    const plans = await call(definitions, 'wasd_server_plans')
+    expect(plans.value.free_servers).toEqual([{ size: 'small', granted: 1, in_use: 0, reserved: 1, available: 0 }])
+    expect(plans.text).toContain('Free servers WASD Engine gave this account: 1 Small (0 left; 1 held by a request awaiting confirmation). A server of a size with one left is free while one is still left when the user confirms it on the site. A request awaiting confirmation holds a free server of its size until it is confirmed, cancelled, or expires.')
+    const created = await call(definitions, 'wasd_server_create', { size: 'small' })
+    expect(created.value.free).toBeUndefined()
+    expect(created.text).toContain('This is a Small server for Defenders at $5 a month. The free Small servers WASD Engine gave this account are held by other requests that await confirmation; if one of them is cancelled or expires before you confirm, the page shows this server as free.')
   })
 
   it('deletes a free server without a change to the bill', async () => {
@@ -839,7 +901,7 @@ describe('free servers WASD Engine gave the account', () => {
 describe('wasd_server_create and wasd_server_change descriptions', () => {
   it('say that only the site decides a free server when the user confirms, and what a change does to a paid and a free server\'s bill', () => {
     const definitions = multiplayerToolDefinitions(toolHost(multiplayerSite(), '/game').host, appSurface().surface)
-    expect(tool(definitions, 'wasd_server_create').description).toBe('Create a dedicated server for the released game, of a size the user chose from wasd_server_plans. It never charges by itself: it returns a page on the WASD Engine site where the user confirms and pays, which needs a valid payment method on their account; a size of which wasd_server_plans lists free servers left for the account is free while one is left when the user confirms, and then needs no card. Tell the user the size\'s monthly price, or that it is free while one of those free servers is left, and what it includes before calling it. The server then runs the server build of the game\'s latest release.')
+    expect(tool(definitions, 'wasd_server_create').description).toBe('Create a dedicated server for the released game, of a size the user chose from wasd_server_plans. It never charges by itself: it returns a page on the WASD Engine site where the user confirms and pays, which needs a valid payment method on their account; a size of which wasd_server_plans lists free servers left for the account is free while one is left when the user confirms, and then needs no card. While the game\'s purchase of that size still awaits confirmation, it returns that purchase\'s page again instead of starting another. Tell the user the size\'s monthly price, or that it is free while one of those free servers is left, and what it includes before calling it. The server then runs the server build of the game\'s latest release.')
     expect(tool(definitions, 'wasd_server_change').description).toBe('Change a dedicated server\'s size, or delete the server. It never changes the bill by itself: it returns a page on the WASD Engine site where the user confirms. For a paid server, a bigger size is charged from the confirmation, prorated, and a smaller one credited. A free server (wasd_server_status marks it) moved to a size without free servers left becomes a new purchase at that size\'s monthly price, with no credit. A size with free servers left for the account (wasd_server_plans lists them) is free while one is left when the user confirms. Deleting stops the server and deletes its world 7 days later; a paid server\'s monthly price comes off the bill unless the confirmation page says another of the account\'s servers keeps it, and a free one changes no bill. Deleting a server whose purchase still awaits confirmation cancels that purchase, which never ran or charged anything. Tell the user the price difference or what deleting loses before calling it.')
   })
 })

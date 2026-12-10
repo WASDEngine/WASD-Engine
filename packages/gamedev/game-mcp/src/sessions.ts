@@ -21,6 +21,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Workspace } from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-workspace'
+import { isNetworkPath } from './plugin-kit.ts'
 import type { GameMcpClient } from './provider.ts'
 import { inTemporaryFolder, within } from './temporary-folders.ts'
 
@@ -132,10 +133,11 @@ export class ExternalSessions {
    *   unnamed Session. Names that differ only in case pick the same Session.
    * @returns the live Agent.
    * @throws {GameMcpSessionError} when the path or the name is unusable, the Host keeps no game projects, or the
-   * Session cannot be created or resumed.
+   * Session cannot be created or resumed; a network path ({@link isNetworkPath}) is refused before the Host opens it.
    */
   async agent(client: GameMcpClient, directory: string, signal: AbortSignal, name?: string): Promise<Agent> {
     const named = name === undefined ? undefined : sessionName(name)
+    if (isNetworkPath(directory)) throw new GameMcpSessionError(`${directory} is a network path; pass a folder on this computer.`)
     if (!isAbsolute(directory)) throw new GameMcpSessionError(`The project path must be absolute, got ${JSON.stringify(directory)}.`)
     let canonical: string
     try {
@@ -219,8 +221,9 @@ export class ExternalSessions {
         this.ctx.logger.warn(`game-mcp: ${this.file} is not JSON; connected agents get new Sessions`)
         return bindings
       }
-      const entries = (parsed as { sessions?: unknown }).sessions
-      if (typeof parsed !== 'object' || parsed === null || (parsed as { version?: unknown }).version !== FILE_VERSION || !Array.isArray(entries)) {
+      const fields = typeof parsed === 'object' && parsed !== null ? parsed as { version?: unknown; sessions?: unknown } : undefined
+      const entries = fields?.sessions
+      if (fields?.version !== FILE_VERSION || !Array.isArray(entries)) {
         this.ctx.logger.warn(`game-mcp: ${this.file} has an unknown format; connected agents get new Sessions`)
         return bindings
       }

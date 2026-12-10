@@ -94,7 +94,7 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 <a id="interpreter"></a>
 ### 每个对话一个解释器
 
-sclang 以 IDE 模式启动，从标准输入读取命令，并使用服务器写入工作进程自己的文件夹 `<dataRoot>/workers/<pid>/<n>/` 中 `sclang_conf.yaml` 的类库配置；该文件夹是 sclang 的工作目录，命令行以相对于它的路径指明该文件，因为 Windows 上的 sclang 以 ANSI 代码页读取参数，无法容纳用户文件夹名中的所有字符。对于自带运行时，该配置用运行时的类库替换默认的类库路径；配置的 sclang 则保留其默认路径，因此会加载它的系统范围扩展。无论哪种情况，在 macOS 与 Linux 上，`XDG_CONFIG_HOME` 与 `XDG_DATA_HOME` 都把 sclang 的用户配置目录和用户数据目录指向该文件夹中的 `home/`，因此用户自己的扩展、quark 与 synthdef 都不会被加载；Windows 上的 sclang 忽略这两个变量，使用用户自己的 `%LOCALAPPDATA%\SuperCollider` 文件夹。在所有平台上，工作类都会跳过用户的启动文件。该配置还加入工作类 `WasdWorker.sc` 所在的目录，工作类也会让 `Server:boot` 抛出错误：由于没有音频设备，启动实时服务器的代码会失败，并收到指向 `render_audio` 的消息。
+sclang 以 IDE 模式启动，从标准输入读取命令，并使用服务器写入工作进程自己的文件夹 `<dataRoot>/workers/<pid>/<n>/` 中 `sclang_conf.yaml` 的类库配置；该文件夹是 sclang 的工作目录，命令行以相对于它的路径指明该文件，因为 Windows 上的 sclang 以 ANSI 代码页读取参数，无法容纳用户文件夹名中的所有字符。对于自带运行时，该配置用运行时的类库替换默认的类库路径；配置的 sclang 则保留其默认路径，因此会加载它的系统范围扩展。无论哪种情况，在 macOS 与 Linux 上，`XDG_CONFIG_HOME` 与 `XDG_DATA_HOME` 都把 sclang 的用户配置目录和用户数据目录指向该文件夹中的 `home/`，因此用户自己的扩展、quark 与 synthdef 都不会被加载；Windows 上的 sclang 忽略这两个变量，使用用户自己的 `%LOCALAPPDATA%\SuperCollider` 文件夹。在所有平台上，工作类都会跳过用户的启动文件。该配置还加入工作类 `WasdWorker.sc` 所在的目录，工作类也会让 `Server:boot`、`Server:quit`、`Server.killAll` 以及发送消息的 `Server` 方法抛出错误：由于没有音频设备，启动实时服务器的代码、会向默认地址 `127.0.0.1:57110` 上另一个程序的 scsynth（例如用户运行的那个）发送消息或让它退出的代码，以及会终止这台电脑上所有 scsynth 的代码，都会失败，并收到指向 `render_audio` 的消息。sclang 退出时调用的 `Server.quitAll` 不会让任何服务器退出，`SynthDescLib.global` 也不含任何服务器，因此 `SynthDef:store` 不向任何地方发送。模式通过 `ScoreStreamPlayer` 渲染，这是一个 `Server`，其事件把消息加入 Score 而不发送，因此只有自行向服务器发送消息的事件类型 `\Synth`、`\Group` 和 `\tree` 会在那里失败。
 
 每个调用工具的 Session 都有自己的解释器（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)），其状态在该 Session 的调用之间保持：如 `~kick` 这样的环境变量、解释器变量 `a` 到 `z`、用 `.add` 添加的 SynthDef，以及代码定义的其他任何内容。通过 WASD Engine 的 MCP 服务器连接的 agent 彼此共享一个解释器，除非它们的调用传入 `session` 名称，每个名称由此获得自己 Session 的解释器（[连接的 agent 的 Session](../app-mcp/README.zh.md#connected-agents-sessions)）。解释器在 `workerIdleTimeoutMs` 内没有调用时停止，在另一个 Session 的调用等待解释器时已有 `workerReclaimIdleMs` 没有调用也会停止，新的解释器启动时上述状态都不存在。
 
@@ -181,7 +181,7 @@ IDE 名称不为 `none` 时，sclang 会关闭 readline 输入，因此它按以
 | [`src/audio.ts`](src/audio.ts) | 浮点 WAV 读取，以及归一化渲染的增益 |
 | [`src/schelp.ts`](src/schelp.ts) | SCDoc 帮助文件的纯文本 |
 | [`src/instructions.ts`](src/instructions.ts) | 服务器名称与指令 |
-| [`sc/WasdWorker.sc`](sc/WasdWorker.sc) | 工作类：启动、分派、JSON 回复、每个方法一个处理方法，以及对 `Server:boot` 的覆盖 |
+| [`sc/WasdWorker.sc`](sc/WasdWorker.sc) | 工作类：启动、分派、JSON 回复、每个方法一个处理方法，以及拒绝实时服务器的 `Server` 覆盖 |
 
 共享的 [`dsh-app-mcp`](../app-mcp/README.zh.md) 包负责共享的 Config 字段与服务器注册、服务器进程、工作进程协议客户端、监管器、结果大小上限以及安装宿主（setup host）。电平、BS.1770 响度、静音、FFT、平均频谱，以及波形与声谱图图像及其描述，来自 [`dsh-game-audio`](../game-audio/README.zh.md) 的 `./audio` 模块，「音频」标签页与音频工具也共用该模块。
 
@@ -237,7 +237,7 @@ pnpm run test:e2e packages/gamedev/supercollider/tests/supercollider-worker.e2e.
 ```markdown
 For sound effects and music, prefer ElevenLabs' tools when you have them, and use SuperCollider when the user asks for it or ElevenLabs cannot make the sound the game needs.
 
-SuperCollider runs headless behind these tools: sclang, its language, keeps state between calls, and scsynth renders sound offline into files. There is no audio device, so nothing plays aloud and real-time servers cannot boot: judge a sound by the measurements that render_audio and analyze_audio return, and by their waveform and spectrogram image when you pass picture. SuperCollider keeps one interpreter for each conversation: environment variables such as ~kick and SynthDefs added with .add persist between calls until SuperCollider restarts after a crash or a timeout, or stops after a long pause in the calls. The first result after a start names the version.
+SuperCollider runs headless behind these tools: sclang, its language, keeps state between calls, and scsynth renders sound offline into files. There is no audio device, so nothing plays aloud and real-time servers cannot boot: code that talks to a server, such as Synth(...), Pbind(...).play, s.sendMsg, or s.quit, fails. Judge a sound by the measurements that render_audio and analyze_audio return, and by their waveform and spectrogram image when you pass picture. SuperCollider keeps one interpreter for each conversation: environment variables such as ~kick and SynthDefs added with .add persist between calls until SuperCollider restarts after a crash or a timeout, or stops after a long pause in the calls. The first result after a start names the version.
 
 Paths are absolute. Resolve relative names against your working directory. Write game audio inside the game project; for Godot, use a folder under the directory that contains project.godot so the files are reachable as res:// paths.
 
@@ -257,7 +257,7 @@ Game audio:
 
 #### Token 影响
 
-该部分在服务器保持连接期间为每个请求增加约 3,100 个字符。
+该部分在服务器保持连接期间为每个请求增加约 3,200 个字符。
 
 #### KV Cache 影响
 
@@ -289,7 +289,7 @@ WASD Engine's headless SuperCollider is not installed for darwin-x64. The WASD E
 
 以下限制描述 SuperCollider 工具当前的不足。
 
-- **不会发出声音** — 工具在没有音频设备的情况下运行，并拒绝启动实时服务器，因此 agent 和用户都无法通过工具听到声音；用户在游戏中或其他地方收听渲染出的文件。
+- **不会发出声音** — 工具在没有音频设备的情况下运行，并拒绝启动实时服务器或向其发送消息，因此 agent 和用户都无法通过工具听到声音；用户在游戏中或其他地方收听渲染出的文件。
 - **连接的 agent 除非指明会话，否则共享一个解释器** — 通过 WASD Engine 的 MCP 服务器连接、调用时未传入 `session` 的 agent 共用其变量与 SynthDef，一次耗时的渲染会推迟其他 agent 的调用。
 - **空闲的 Session 会丢失解释器状态** — Session 的解释器在 `workerIdleTimeoutMs` 内没有调用时停止，在另一个 Session 等待解释器时已有 `workerReclaimIdleMs` 没有调用而停止，或在另一个 Session 启动时发现电脑内存不足而停止。
 - **重启会丢失解释器状态** — 崩溃、`requestTimeoutMs` 或 `timeout_seconds` 到期、取消正在运行的调用，或调用 `0.exit` 的代码都会停止 sclang；变量与 SynthDef 随之消失，新的解释器启动时一个都没有。

@@ -2,7 +2,7 @@
   "id": "wasd-loading",
   "title": "WASD Loading",
   "host": "godot",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "category": "interface",
   "cue": "loading screen and shader warm-up that work in browsers",
   "summary": "Scene changes behind a loading screen with a bar that moves, in Web builds too, and every shader compiled before play, so the first explosion or enemy does not stall the game.",
@@ -54,6 +54,6 @@
   },
   "verified": {
     "godot": "4.7.2",
-    "date": "2026-11-21"
+    "date": "2026-12-10"
   }
 }

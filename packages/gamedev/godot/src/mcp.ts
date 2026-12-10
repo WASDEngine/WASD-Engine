@@ -226,6 +226,9 @@ function mcpTool(definition: ToolDefinition, images: CapturedImages, projects: M
       const key = projectKey(call.client.id, session)
       const requested = project ?? projects.get(key) ?? projects.get(call.client.id)
       if (requested === undefined) throw new Error('Pass project: the absolute path of the folder that holds project.godot.')
+      // Two slashes of either kind start a path on another computer, such as `\\host\share`; opening one on Windows
+      // connects to that computer with the user's credentials.
+      if (/^[\\/]{2}/u.test(requested)) throw new Error(`${requested} is a network path; pass a folder on this computer.`)
       if (!isAbsolute(requested)) throw new Error(`project must be an absolute path, got ${JSON.stringify(requested)}.`)
       const folder = basename(requested) === 'project.godot' ? dirname(requested) : requested
       const found = await resolveGodotProject(folder, undefined, call.signal)

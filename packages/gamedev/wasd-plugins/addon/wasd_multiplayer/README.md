@@ -51,7 +51,7 @@ Coroutines resolve to `{"ok": true, ...}` or to `{"ok": false, "error": <code>, 
 | `join_server(server_id)` | Joins the named server, or this release's running server with the fewest players, or else a sleeping one, which the connection wakes: `server_waking()` fires, and the join takes a few seconds longer. |
 | `list_servers()` | Lists this game's dedicated servers, as `servers`; a `sleeping` server wakes when a player joins it. |
 | `serve()` | In a dedicated server, listens on `WASD_PORT` and admits only players with a valid join ticket, each ticket once, up to `max_players` at a time; a player who connects again replaces their earlier connection. A refused player's join resolves with `server_full` or `ticket_used`. |
-| `leave()` | Leaves the lobby or the server; a host's lobby closes for everyone. |
+| `leave()` | Leaves the lobby or the server; a host's lobby closes for everyone. A `host_lobby()`, `join_lobby()`, or `join_server()` call that has not resolved yet resolves with `cancelled` and opens nothing. |
 | `delay_stop()`, `stop_ready()` | In a dedicated server's `server_stopping()` handler, keep the server running while a save that awaits finishes, for up to 15 seconds. |
 | `is_server()`, `is_signed_in()`, `player()`, `role()`, `lobby()`, `players()`, `player_info(peer_id)` | Read the current state. |
 | `stats()` | Traffic in bytes and packets, connected peers, and time per frame. |

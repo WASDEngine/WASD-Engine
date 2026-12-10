@@ -43,7 +43,10 @@ import type { GodotDesktopExport, GodotDesktopPlatform, GodotServerExport, Godot
 import { z } from 'zod'
 import { creditNames, type GameCredits } from './credits.ts'
 import { folderOf, type ReleaseFolders } from './folders.ts'
-import { accountGame, copyQuestion, linksTo, projectName, readLinks, rememberGame, siteGames, Visibility, type AccountGame } from './game-link.ts'
+import {
+  accountGame, copyQuestion, DamagedLinkFile, LINK_FILE, linksTo, projectName, readLinks, rememberGame, siteGames, Visibility,
+  type AccountGame, type LinkFile,
+} from './game-link.ts'
 import { MultiplayerApi } from './multiplayer-api.ts'
 import {
   keptVoiceNote, multiplayerAddonVersion, readMultiplayerConfig, updateMultiplayerAddon, writeMultiplayerConfig, type AddonUpdate,
@@ -283,6 +286,24 @@ class SiteApi {
 }
 
 /**
+ * The project's link file as a release reads it. A damaged one ({@link DamagedLinkFile}) holds the only record of the
+ * project's games and their visibility, so it stops the release, unless the release makes a new game of a visibility
+ * it names, which needs neither, and {@link rememberGame} then moves the damaged file aside.
+ * @param request - the release.
+ * @returns the link file; an empty one for a new game in place of a damaged file.
+ * @throws {ReleaseError} for a damaged link file, before anything changed.
+ */
+async function releaseLinks(request: ReleaseRequest): Promise<LinkFile> {
+  try {
+    return await readLinks(request.projectDir)
+  } catch (error) {
+    if (!(error instanceof DamagedLinkFile)) throw error
+    if (request.newGame === true && request.visibility !== undefined) return { format: 1, games: {} }
+    throw new ReleaseError(`Nothing was released. ${error.message} Ask the user to repair it, or whether to release this project as a new game instead: then call wasd_release_game again with new_game true and the visibility the user chose, and the damaged file stays beside the new link as ${LINK_FILE}.damaged-<time>.`, { cause: error })
+  }
+}
+
+/**
  * The game the signed-in account released a project to, as the site has it. The site answers only for the account's
  * own games, so the first linked game it answers for is the account's.
  */
@@ -325,7 +346,7 @@ export interface ReleaseRequest {
    * `true` releases the build as version 1 of a new game, which the project releases to from then on; `false` adds it
    * to the account's game the project released to before, also when another folder on this computer releases that
    * game, as a copy does. Undefined adds it to that game, but refuses such a folder with {@link copyQuestion}, so the
-   * user decides.
+   * user decides. While the project's link file is damaged, only `true` with a {@link visibility} releases.
    */
   readonly newGame?: boolean
   /**
@@ -654,7 +675,8 @@ async function exportServerArchive(
  *   and the credits.
  * @param signal - cancellation; a version the site already stored stays released.
  * @returns the release, its share links, its downloads, its credits, and its Web check.
- * @throws {ReleaseError} while signed out, for unusable arguments, for a folder that shares its game with another one
+ * @throws {ReleaseError} while signed out, for unusable arguments, for a damaged link file unless the release makes a
+ * new game of a visibility it names (before the export), for a folder that shares its game with another one
  * and has not said which game it releases ({@link copyQuestion}, before the export), for a private release to a site
  * without private games (before the upload), for a dedicated game whose server build cannot be exported (before the
  * upload), for a player-hosted game without the Web build whose project lacks the native extensions and cannot get them
@@ -686,7 +708,7 @@ export async function releaseGame(request: ReleaseRequest, dependencies: Release
   if (access === undefined) throw new ReleaseError('WASD Engine is signed out, and releasing a game needs a signed-in account. Ask the user to sign in to WASD Engine, then release again.')
   const api = new SiteApi(access, dependencies.fetch, signal)
   const here = await folderOf(request.projectDir)
-  const siteLinks = siteGames(await readLinks(request.projectDir), access.origin)
+  const siteLinks = siteGames(await releaseLinks(request), access.origin)
   let game = request.newGame === true ? undefined : await ownedGame(api, siteLinks, access.account)
   if (game !== undefined) {
     requireVisibility(game, request.visibility)

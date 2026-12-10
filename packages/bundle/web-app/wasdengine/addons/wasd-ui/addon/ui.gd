@@ -358,7 +358,8 @@ func button(text: String, icon_name := "", kind := "") -> Button:
 ## place stack, and the places keep clear of one another. A plain Label becomes a "HudLabel": white with a dark
 ## outline, which reads over the game whatever the look. A crosshair stands in the middle of the screen wherever it
 ## is placed, and whatever else stands in the middle. Slots whose `process_mode` is left as it was made stop while the
-## game is paused, as the game does.
+## game is paused, as the game does. A control of a scene that places itself in its own `_ready()` moves once its
+## parent is ready.
 ## What is placed goes with the scene that is current then, or with the next one when the game changes its scene in
 ## that frame: it is freed when the game changes to another scene or loads that one again, so a scene builds its HUD in
 ## `_ready()` and never has two. A scene that the game takes out of the tree and adds again, as a level kept in memory,
@@ -366,6 +367,8 @@ func button(text: String, icon_name := "", kind := "") -> Button:
 ## as the game starts, before a node of the first scene is ready, stays for the whole game, and so does a control with
 ## the meta "wasd_kept".
 func place(control: Control, where: Variant = CORNER_TOP_LEFT) -> void:
+	if _wait_for_parent(control, place.bind(control, where)):
+		return
 	if control.get_parent() != null:
 		control.get_parent().remove_child(control)
 	_note_placed(control)
@@ -725,15 +728,23 @@ func pop(text: String, at: Variant, tone := Color.WHITE, options := {}) -> void:
 
 ## Keeps a control over a node of the game as both move: a name over a character, a bar over an enemy. `offset` is
 ## how far over the node it stands: a Vector3 in a 3D world, a Vector2 in a 2D one. The control is freed with the
-## node, and hides while the node is behind the camera.
+## node, and hides while the node is behind the camera. Told to follow another node, it follows that one alone, as a
+## lock-on mark that moves to the next enemy. A control of a scene that follows from its own `_ready()` moves once its
+## parent is ready.
 func follow(control: Control, target: Node, offset: Variant = null) -> void:
+	if _wait_for_parent(control, follow.bind(control, target, offset)):
+		return
 	if control.get_parent() != null:
 		control.get_parent().remove_child(control)
 	if control is Label and (control as Label).theme_type_variation == &"":
 		(control as Label).theme_type_variation = &"HudLabel"
 	control.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_plates.add_child(control)
-	_follows.append([control.get_instance_id(), target.get_instance_id(), offset])
+	var id := control.get_instance_id()
+	for index: int in range(_follows.size() - 1, -1, -1):
+		if _follows[index][0] == id:
+			_follows.remove_at(index)
+	_follows.append([id, target.get_instance_id(), offset])
 
 
 ## Shows what a key does at the bottom of the screen, as a key cap and a word: `WasdUi.prompt("E", "Open")`. `key` is
@@ -881,8 +892,12 @@ func hurt(strength := 0.6, color := Color(0.8, 0.05, 0.05)) -> void:
 ## game hid or captured shows while menus are open. `close()` takes the menu away again, and the menu closes by itself
 ## when the scene that was current as it opened, or the parent it had, leaves the tree: one that had a parent goes back
 ## to it, and one made in code is freed. A menu that the game frees or moves elsewhere closes as well, and the focus and
-## the pointer go back as `close()` gives them back. The game goes on behind it unless the game pauses itself.
+## the pointer go back as `close()` gives them back. The game goes on behind it unless the game pauses itself. A
+## control of a scene that opens itself in its own `_ready()`, also the root of the game's first scene, opens once its
+## parent is ready.
 func open(menu: Control, dim := 0.55, where := "center") -> void:
+	if _wait_for_parent(menu, open.bind(menu, dim, where)):
+		return
 	var id := menu.get_instance_id()
 	if not _focus_before.has(id):
 		var had := get_viewport().gui_get_focus_owner()
@@ -900,11 +915,17 @@ func open(menu: Control, dim := 0.55, where := "center") -> void:
 		_stage.move_child(_stage.frame_of(menu), -1)
 	else:
 		_take(menu)
+	var frame := _stage.frame_of(menu)
+	if frame == null:
+		# Its parent kept it, and Godot told why: the menu does not open, and the pointer goes back.
+		_focus_before.erase(id)
+		var scene := get_tree().current_scene
+		_give_pointer_back(scene.get_instance_id() if scene != null else 0)
+		return
 	_dims[id] = dim
 	menu.show()
 	_rank()
 	# The menu's frame comes in, which a container would not let the menu itself do.
-	var frame := _stage.frame_of(menu)
 	frame.scale = Vector2.ONE
 	frame.modulate.a = 0.0
 	_stop_arriving(id)
@@ -1507,6 +1528,22 @@ func _dress_key(cap: Label, small: bool) -> void:
 	cap.custom_minimum_size = Vector2.ONE * roundi((24.0 if small else 30.0) * _scale)
 
 
+## Puts `then` off until the parent of a control is ready, if the parent is getting its children ready, as the nodes of
+## a scene that enters the tree are: a parent cannot let a child go until then. True if it puts `then` off. `then` does
+## not run if what it was given was freed meanwhile.
+func _wait_for_parent(control: Control, then: Callable) -> bool:
+	var parent := control.get_parent()
+	if parent == null or not parent.is_inside_tree() or parent.is_node_ready():
+		return false
+	var go_on := func() -> void:
+		for given: Variant in then.get_bound_arguments():
+			if typeof(given) == TYPE_OBJECT and not is_instance_valid(given):
+				return
+		then.call()
+	parent.ready.connect(go_on, CONNECT_ONE_SHOT)
+	return true
+
+
 ## The name of a place of the HUD for what `place()` was given: a name, however it is written, or a Corner.
 func _place_name(where: Variant) -> String:
 	if where is int:
@@ -1958,6 +1995,9 @@ func _take(menu: Control) -> void:
 			"layout": layout, "ties": [],
 		}
 		home.remove_child(menu)
+		if menu.get_parent() != null:
+			# A parent that is getting its children ready keeps them, as Godot's error says.
+			return
 	_stage.hold(menu)
 	var ties: Array[Node] = []
 	for tie: Node in [get_tree().current_scene, home]:

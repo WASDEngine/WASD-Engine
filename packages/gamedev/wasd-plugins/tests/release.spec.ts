@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { GodotDesktopExport, GodotDesktopPlatform, GodotWebCheck, GodotWebExport } from '@deepseek-ai/dsh-godot'
 import { ReleaseFolders } from '../src/folders.ts'
 import { PREVIEW_DIR } from '../src/preview.ts'
-import { accountKey, copyQuestion, LINK_FILE, linkedGame, projectName, projectView } from '../src/game-link.ts'
+import { accountKey, copyQuestion, DamagedLinkFile, LINK_FILE, linkedGame, projectName, projectView } from '../src/game-link.ts'
 import {
   NO_DESCRIPTION_NOTE, releaseGame, ReleaseError, siteDescription, STATE_DIR, WebCheckRefusal, type ReleaseDependencies,
 } from '../src/release.ts'
@@ -637,6 +637,39 @@ describe('releaseGame', () => {
     expect(await releaseGame({ projectDir: dir }, deps, signal)).toMatchObject({ version: 2, gameUrl: gameUrl(1) })
     expect(server.games.size).toBe(1)
     expect((await link(dir)).accounts?.[ORIGIN]).toEqual([expect.objectContaining({ account: 'account-1', id: 'game-1', version: 2 })])
+  })
+
+  it('releases nothing while the link file holds no link file, as a merge with conflicts leaves it, unless it makes a new game of a named visibility', async () => {
+    const dir = await project()
+    const server = site()
+    const deps = dependencies(server.fetch)
+    await releaseGame({ projectDir: dir, visibility: 'private' }, deps, signal)
+    const file = join(dir, STATE_DIR, LINK_FILE)
+    // Two branches that each released this game, merged.
+    const ours = (await readFile(file, 'utf8')).split('\n')
+    const theirs = ours.map(line => line.replace('"version": 1', '"version": 2'))
+    const conflicted = ours.flatMap((line, index) => line === theirs[index] ? [line] : ['<<<<<<< HEAD', line, '=======', theirs[index] as string, '>>>>>>> other']).join('\n')
+    await writeFile(file, conflicted)
+    const exports = deps.exports.length
+    const refusal = 'Nothing was released. .wasdengine/game.json, which links this project to its games on WASD Engine, can\'t be read: it is not JSON, as when a version-control merge left conflict markers in it.'
+    await expect(releaseGame({ projectDir: dir }, deps, signal)).rejects.toThrow(refusal)
+    await expect(releaseGame({ projectDir: dir, newGame: true }, deps, signal)).rejects.toThrow(refusal)
+    await expect(releaseGame({ projectDir: dir, visibility: 'public' }, deps, signal)).rejects.toThrow(refusal)
+    await expect(projectView(dir, ORIGIN, deps.folders, 'account-1')).rejects.toThrow(DamagedLinkFile)
+    await expect(linkedGame(dir, ORIGIN, 'account-1')).rejects.toThrow(DamagedLinkFile)
+    await writeFile(file, '{"format":2,"games":{}}')
+    await expect(releaseGame({ projectDir: dir }, deps, signal)).rejects.toThrow('can\'t be read: its JSON is not a link file this version of WASD Engine reads.')
+    expect(await readFile(file, 'utf8')).toBe('{"format":2,"games":{}}')
+    expect(server.calls.filter(call => call.method === 'POST' && call.path === '/api/v1/games')).toHaveLength(1)
+    expect(deps.exports).toHaveLength(exports)
+
+    // A new game needs none of the file's links; the damaged file stays beside the new link.
+    await writeFile(file, conflicted)
+    expect(await releaseGame({ projectDir: dir, newGame: true, visibility: 'private' }, deps, signal)).toMatchObject({ version: 1, gameUrl: gameUrl(2), visibility: 'private' })
+    expect((await link(dir)).accounts?.[ORIGIN]).toEqual([expect.objectContaining({ id: 'game-2', version: 1, visibility: 'private' })])
+    const kept = (await readdir(join(dir, STATE_DIR))).filter(name => name.startsWith(`${LINK_FILE}.damaged-`))
+    expect(kept).toHaveLength(1)
+    expect(await readFile(join(dir, STATE_DIR, kept[0] as string), 'utf8')).toBe(conflicted)
   })
 
   it('asks before a copied folder adds to the game of the folder it was copied from, and new_game answers', async () => {

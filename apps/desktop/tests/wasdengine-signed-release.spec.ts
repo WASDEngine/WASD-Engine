@@ -1,11 +1,12 @@
 /**
  * WASDEngine fork guard for notarized macOS releases without an update service: `DSH_DESKTOP_AUTO_UPDATE_ENV=none`
  * packages a signed build with no update feed or mandatory-update policy, the macOS lanes name their files after the
- * brand, a signed build carries every bundled runtime in its pinned version, the bundled runtimes get the signing steps
+ * brand, a signed build carries every bundled runtime from its pinned release, the bundled runtimes get the signing steps
  * that upstream's per-file pass leaves, and official client builds carry the WASD Engine title. `wasdengine/FORK.md`
  * (repository root) runs this spec after every upstream merge.
  */
 
+import { createHash } from 'node:crypto'
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -20,7 +21,7 @@ import { applyWasdengineBrand } from '../scripts/wasdengine-builder-config.mjs'
 import { BLENDER_MANIFEST_URL, BLENDER_RUNTIME } from '../scripts/wasdengine-blender.ts'
 import { GIMP_MANIFEST_URL, GIMP_RUNTIME } from '../scripts/wasdengine-gimp.ts'
 import { LIBGODOT_MANIFEST_URL, LIBGODOT_RUNTIME } from '../scripts/wasdengine-libgodot.ts'
-import type { PinnedRuntime } from '../scripts/wasdengine-runtime-archive.ts'
+import { replacementManifest, type PinnedRuntime } from '../scripts/wasdengine-runtime-archive.ts'
 import {
   GODOT_RUNNER_ENTITLEMENTS, WASDENGINE_PINNED_RUNTIMES, checkWasdengineRuntimes, wasdengineRuntimeMismatches, wasdengineRuntimeSigningPlan,
 } from '../scripts/wasdengine-runtime-signing.ts'
@@ -184,10 +185,18 @@ describe('the runtimes of a signed build', () => {
     }
   })
 
+  /** Write a local runtime folder, as `build.sh --out` does, holding a `manifest.json` of the given text and its SHA-256. */
+  async function localBuild(manifest: string) {
+    const folder = await mkdtemp(join(tmpdir(), 'wasdengine-runtime-out-'))
+    roots.push(folder)
+    await writeFile(join(folder, 'manifest.json'), manifest)
+    return { folder, manifest: join(folder, 'manifest.json'), sha256: createHash('sha256').update(manifest).digest('hex') }
+  }
+
   it('accepts a tree that holds every pinned runtime, unpacked or as its archive', async () => {
     await expect(checkWasdengineRuntimes(await tree(MAC, pinned()), MAC, {})).resolves.toBeUndefined()
     const windows = await tree(WINDOWS, pinned(), new Set([GIMP_RUNTIME, BLENDER_RUNTIME]))
-    expect(await wasdengineRuntimeMismatches(windows, WINDOWS)).toEqual([])
+    expect(await wasdengineRuntimeMismatches(windows, WINDOWS, {})).toEqual([])
   })
 
   it.each([{}, { DSH_DESKTOP_UNSIGNED: '0' }])('stops a signed build that lacks a pinned runtime or holds another version (%j)', async (env) => {
@@ -195,13 +204,60 @@ describe('the runtimes of a signed build', () => {
     versions.set(GIMP_RUNTIME, '3.2.8-wasd.1')
     versions.delete(BLENDER_RUNTIME)
     const root = await tree(MAC, versions)
-    expect(await wasdengineRuntimeMismatches(root, MAC)).toEqual([
+    expect(await wasdengineRuntimeMismatches(root, MAC, env)).toEqual([
       { runtime: GIMP_RUNTIME, shipped: '3.2.8-wasd.1' }, { runtime: BLENDER_RUNTIME, shipped: undefined },
     ])
     await expect(checkWasdengineRuntimes(root, MAC, env)).rejects.toThrow(
-      `desktop runtime: a signed build ships every runtime in its pinned version, but it ships GIMP 3.2.8-wasd.1, not the pinned ${GIMP_RUNTIME.version}; `
+      `desktop runtime: a signed build ships every runtime from its pinned release, but it ships GIMP 3.2.8-wasd.1, not the pinned ${GIMP_RUNTIME.version}; `
       + `it ships no Blender runtime, whose pinned version is ${BLENDER_RUNTIME.version}. Unset WASD_GIMP_DIR, WASD_GIMP_MANIFEST_URL, `
       + 'WASD_GIMP_BUNDLE, WASD_BLENDER_DIR, WASD_BLENDER_MANIFEST_URL, WASD_BLENDER_BUNDLE to package the pinned releases.')
+  })
+
+  it('stops a signed build that holds a pinned version from a local folder or a manifest URL without the pinned SHA-256', async () => {
+    // build.sh builds the pinned version by default, so a leftover WASD_<RUNTIME>_DIR stages the pinned version from another manifest.
+    const local = await localBuild(JSON.stringify({ format: 1, version: LIBGODOT_RUNTIME.version, artifacts: {} }))
+    const url = 'https://example.com/runtime/manifest.json'
+    const other = '0'.repeat(64)
+    const env = {
+      WASD_LIBGODOT_DIR: local.folder, WASD_GIMP_MANIFEST_URL: url, WASD_BLENDER_MANIFEST_URL: url, WASD_BLENDER_MANIFEST_SHA256: other,
+    }
+    const root = await tree(MAC, pinned())
+    expect(await wasdengineRuntimeMismatches(root, MAC, env)).toEqual([
+      { runtime: LIBGODOT_RUNTIME, shipped: LIBGODOT_RUNTIME.version, manifest: { source: local.manifest, sha256: local.sha256 } },
+      { runtime: GIMP_RUNTIME, shipped: GIMP_RUNTIME.version, manifest: { source: url, sha256: undefined } },
+      { runtime: BLENDER_RUNTIME, shipped: BLENDER_RUNTIME.version, manifest: { source: url, sha256: other } },
+    ])
+    await expect(checkWasdengineRuntimes(root, MAC, env)).rejects.toThrow(
+      `desktop runtime: a signed build ships every runtime from its pinned release, but it ships LibGodot ${LIBGODOT_RUNTIME.version} from the manifest `
+      + `${local.manifest}, whose SHA-256 ${local.sha256} is not the pinned ${LIBGODOT_RUNTIME.manifestSha256}; it ships GIMP ${GIMP_RUNTIME.version} `
+      + `from the manifest ${url}, which no WASD_GIMP_MANIFEST_SHA256 checked against the pinned ${GIMP_RUNTIME.manifestSha256}; it ships Blender `
+      + `${BLENDER_RUNTIME.version} from the manifest ${url}, whose SHA-256 ${other} is not the pinned ${BLENDER_RUNTIME.manifestSha256}. `
+      + 'Unset WASD_LIBGODOT_DIR, WASD_LIBGODOT_MANIFEST_URL, WASD_LIBGODOT_BUNDLE, WASD_GIMP_DIR, WASD_GIMP_MANIFEST_URL, WASD_GIMP_BUNDLE, '
+      + 'WASD_BLENDER_DIR, WASD_BLENDER_MANIFEST_URL, WASD_BLENDER_BUNDLE to package the pinned releases.')
+  })
+
+  it('accepts a local folder or a manifest URL with the pinned manifest, and reads no manifest of a runtime left out', async () => {
+    const local = await localBuild(JSON.stringify({ format: 1, version: LIBGODOT_RUNTIME.version, artifacts: {} }))
+    // A runtime pinned to the local folder's manifest, as a copy of its release's files would be.
+    const copied: PinnedRuntime = { ...LIBGODOT_RUNTIME, manifestSha256: local.sha256 }
+    const root = await tree(MAC, new Map([[copied, copied.version], [GIMP_RUNTIME, GIMP_RUNTIME.version]]))
+    const url = 'https://example.com/runtime/manifest.json'
+    const env = { WASD_LIBGODOT_DIR: local.folder, WASD_GIMP_MANIFEST_URL: url, WASD_GIMP_MANIFEST_SHA256: GIMP_RUNTIME.manifestSha256 }
+    expect(await wasdengineRuntimeMismatches(root, MAC, env, [copied, GIMP_RUNTIME])).toEqual([])
+    const missing = join(local.folder, 'missing')
+    expect(await replacementManifest(BLENDER_RUNTIME, { WASD_BLENDER_DIR: missing, WASD_BLENDER_BUNDLE: '0' })).toBeUndefined()
+    expect(await wasdengineRuntimeMismatches(root, MAC, { WASD_BLENDER_DIR: missing }, [BLENDER_RUNTIME])).toEqual([
+      { runtime: BLENDER_RUNTIME, shipped: undefined },
+    ])
+  })
+
+  it('lets an unsigned build continue with a warning for a runtime from another manifest', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const local = await localBuild(JSON.stringify({ format: 1, version: LIBGODOT_RUNTIME.version, artifacts: {} }))
+    const env = { DSH_DESKTOP_UNSIGNED: '1', WASD_LIBGODOT_DIR: local.folder }
+    await expect(checkWasdengineRuntimes(await tree(MAC, pinned()), MAC, env)).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalledExactlyOnceWith(`desktop runtime: this unsigned build continues, but it ships LibGodot ${LIBGODOT_RUNTIME.version} `
+      + `from the manifest ${local.manifest}, whose SHA-256 ${local.sha256} is not the pinned ${LIBGODOT_RUNTIME.manifestSha256}; a signed build stops here`)
   })
 
   it('lets an unsigned build continue with a warning for each runtime that differs from its pin', async () => {

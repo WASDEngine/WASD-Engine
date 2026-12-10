@@ -149,6 +149,22 @@ describe('findGimp', () => {
     await expect(search({ gimpConsolePath: '' }, macHost(['gimp-console-3.2'], { env: { GIMP_CONSOLE: '' } }))).resolves.toBe(CONSOLE)
   })
 
+  it('rejects a configured executable that is not a gimp-console, such as the graphical gimp, which opens a window', async () => {
+    const mac = macHost(['gimp-console-3.2'], { env: { GIMP_CONSOLE: `${MACOS}/gimp` }, executables: ['/opt/homebrew/bin/gimp', `${MACOS}/gimp`] })
+    await expect(search({ gimpConsolePath: '/opt/homebrew/bin/gimp' }, mac)).rejects.toMatchObject({
+      code: 'GIMP_NOT_FOUND',
+      message: 'The GIMP plugin setting gimpConsolePath (/opt/homebrew/bin/gimp) is not a gimp-console executable. WASD Engine runs GIMP only as gimp-console, '
+        + 'because other GIMP executables, such as gimp, open a window. Set it to the gimp-console of a GIMP 3 installation, or clear it to search the standard locations.',
+    })
+    await expect(search({ gimpConsolePath: '' }, mac))
+      .rejects.toMatchObject({ code: 'GIMP_NOT_FOUND', message: expect.stringMatching(/^The GIMP_CONSOLE environment variable \(.+\/gimp\) is not a gimp-console executable\..+ or unset it /u) as string })
+    const bin = 'C:\\Program Files\\GIMP 3\\bin'
+    const windows = new FakeHost({ platform: 'win32', env: {}, executables: [`${bin}\\gimp-3.2.exe`, `${bin}\\GIMP-CONSOLE-3.2.EXE`, `${bin}\\gimp-console-3.2`] })
+    await expect(search({ gimpConsolePath: `${bin}\\gimp-3.2.exe` }, windows)).rejects.toMatchObject({ code: 'GIMP_NOT_FOUND' })
+    await expect(search({ gimpConsolePath: `${bin}\\gimp-console-3.2` }, windows)).rejects.toMatchObject({ code: 'GIMP_NOT_FOUND' })
+    await expect(search({ gimpConsolePath: `${bin}\\GIMP-CONSOLE-3.2.EXE` }, windows)).resolves.toBe(`${bin}\\GIMP-CONSOLE-3.2.EXE`)
+  })
+
   it('picks the newest versioned console in GIMP application bundles', async () => {
     await expect(search({ gimpConsolePath: '' }, macHost(['gimp-console', 'gimp-console-3', 'gimp-console-3.2', 'gimp-console-3.0']))).resolves.toBe(CONSOLE)
     const personal = '/Users/dev/Applications/GIMP 3.4.app/Contents/MacOS'
@@ -332,12 +348,12 @@ describe('worker command line and environment', () => {
     expect(gimpProfileDirectory('C:\\data\\gimp', 'win32')).toBe('C:\\data\\gimp\\profile')
   })
 
-  it('runs the worker script as a python-fu-eval batch command with a Python string literal path', () => {
+  it('runs the worker script as a python-fu-eval batch command with a Python string literal path, without a user interface', () => {
     expect(gimpWorkerArgv(CONSOLE, SCRIPT)).toEqual([
-      CONSOLE, '-n', '-s', '-c', '--batch-interpreter=python-fu-eval', '-b',
+      CONSOLE, '-n', '-i', '-s', '-c', '--batch-interpreter=python-fu-eval', '-b',
       `import runpy; runpy.run_path("${SCRIPT}", run_name="__main__")`, '--quit',
     ])
-    expect(gimpWorkerArgv('C:\\GIMP 3\\bin\\gimp-console-3.2.exe', 'C:\\data\\it\'s "here"\\w.py')[6])
+    expect(gimpWorkerArgv('C:\\GIMP 3\\bin\\gimp-console-3.2.exe', 'C:\\data\\it\'s "here"\\w.py')[7])
       .toBe('import runpy; runpy.run_path("C:\\\\data\\\\it\'s \\"here\\"\\\\w.py", run_name="__main__")')
   })
 

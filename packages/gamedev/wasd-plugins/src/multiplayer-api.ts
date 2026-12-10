@@ -50,6 +50,8 @@ export const ServerGrant = z.object({
   size: z.string(),
   granted: z.number().int(),
   in_use: z.number().int(),
+  // How many of them the account's requests awaiting confirmation hold, oldest first; sites before such holds send none.
+  reserved: z.number().int().optional(),
   // How many more servers of the size the account creates free.
   available: z.number().int(),
 })

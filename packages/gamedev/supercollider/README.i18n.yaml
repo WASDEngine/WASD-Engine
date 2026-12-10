@@ -30,8 +30,8 @@
   en: c18bddb5cfb4cb51
   zh: 324ece34847dc711
 /deepseek-ai-dsh-supercollider/use-this-package/one-interpreter-per-conversation:
-  en: 7954e8054b7baed1
-  zh: 7bf0990c948fc803
+  en: 136c010d21ff60e5
+  zh: aee5e48885ceed8b
 /deepseek-ai-dsh-supercollider/use-this-package/tools:
   en: 745abdd61fbed175
   zh: 7f436e51bbf556fc
@@ -42,8 +42,8 @@
   en: 8dc5541d4f0657a4
   zh: 192289a21fc8dafa
 /deepseek-ai-dsh-supercollider/understand-the-implementation:
-  en: 76ca4e8cf5dcf82c
-  zh: 0786a7d6177cc5ec
+  en: 5cb63817ed505449
+  zh: f5be8cfa25f54bdd
 /deepseek-ai-dsh-supercollider/understand-the-implementation/verify-against-real-supercollider:
   en: 9d282332fc26a718
   zh: 1276de4184994268
@@ -75,8 +75,8 @@
   en: 613bbca94bb8e6ea
   zh: 87bfbb3163379d76
 /deepseek-ai-dsh-supercollider/model-experience/server-instructions-in-the-system-prompt/token-effect:
-  en: 4b0e4ff72c39e01b
-  zh: 26e2cb0bb0ab1d10
+  en: 8eb53c5c70c594fa
+  zh: bfc8a1ee39f61da3
 /deepseek-ai-dsh-supercollider/model-experience/server-instructions-in-the-system-prompt/kv-cache-effect:
   en: 457158b3658aae47
   zh: c47906e0ef5d401d
@@ -96,8 +96,8 @@
   en: 00af0e13a5a63f94
   zh: 21a0433bbdc9d3c0
 /deepseek-ai-dsh-supercollider/known-limitations-and-deferred-work:
-  en: b171a259248976e3
-  zh: 82315f0d8b71aaf4
+  en: 62a3c1971f0d8643
+  zh: c204eef05bfb9820
 /deepseek-ai-dsh-supercollider/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 8ec3e73528ddb1a6

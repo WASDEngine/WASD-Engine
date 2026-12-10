@@ -201,6 +201,9 @@ describe('create_game_project', () => {
       [{ name: '\u200b', location: root }, 'The name "\u200b" has no visible characters. Pass a name that shows letters, digits, or symbols.'],
       [{ name: '.git', location: root }, '".git" is the name of Git\'s own folder. Pass another name.'],
       [{ name: 'Game', location: 'games' }, 'location must be the absolute path of a folder, got "games".'],
+      // Refused before the Host opens it, which on Windows connects to that computer with the user's credentials.
+      [{ name: 'Game', location: '//host/share/games' }, '//host/share/games is a network path; pass a folder on this computer.'],
+      [{ name: 'Game', location: String.raw`\\host\share\games` }, String.raw`\\host\share\games is a network path; pass a folder on this computer.`],
       [{ name: 'Taken', location: root }, `${join(root, 'Taken')} already exists; pass another name or location.`],
     ]
     for (const [args, message] of cases) {

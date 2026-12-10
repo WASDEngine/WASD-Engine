@@ -5,9 +5,9 @@
 import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { formatPrice, MultiplayerError } from './multiplayer-api.ts'
 import {
-  BOOLEAN, chooseServer, estimatesJson, findSize, FOR_USER, freeLeft, freeOnConfirm, freeServersLine, freeWhileLeft, holdsFree, hostOf,
-  json, JSON_VALUE, notApproved, readPlans, releasedGame, releasedGameOf, SERVER, serverJson, serverLine, signedIn, sizeLine, STRING,
-  text,
+  BOOLEAN, chooseServer, estimatesJson, findSize, FOR_USER, freeLeft, freeOnConfirm, freeServersLine, freeWhileLeft, heldFree, holdsFree,
+  hostOf, json, JSON_VALUE, notApproved, readPlans, releasedGame, releasedGameOf, SERVER, serverJson, serverLine, signedIn, sizeLine,
+  STRING, text,
 } from './multiplayer-parts.ts'
 import {
   createFreePrompt, createPrompt, deletePrompt, resizePrompt, restorePrompt, sizeLabels, type DeletedServer, type PromptSize,
@@ -121,7 +121,7 @@ export function serverTools(host: MultiplayerToolHost, surface: MultiplayerSurfa
 
   const create = defineTool({
     name: 'wasd_server_create',
-    description: 'Create a dedicated server for the released game, of a size the user chose from wasd_server_plans. It never charges by itself: it returns a page on the WASD Engine site where the user confirms and pays, which needs a valid payment method on their account; a size of which wasd_server_plans lists free servers left for the account is free while one is left when the user confirms, and then needs no card. Tell the user the size\'s monthly price, or that it is free while one of those free servers is left, and what it includes before calling it. The server then runs the server build of the game\'s latest release.',
+    description: 'Create a dedicated server for the released game, of a size the user chose from wasd_server_plans. It never charges by itself: it returns a page on the WASD Engine site where the user confirms and pays, which needs a valid payment method on their account; a size of which wasd_server_plans lists free servers left for the account is free while one is left when the user confirms, and then needs no card. While the game\'s purchase of that size still awaits confirmation, it returns that purchase\'s page again instead of starting another. Tell the user the size\'s monthly price, or that it is free while one of those free servers is left, and what it includes before calling it. The server then runs the server build of the game\'s latest release.',
     parameters: {
       project: PROJECT,
       size: { type: 'string', required: true, description: 'Size id from wasd_server_plans, such as small.' },
@@ -137,24 +137,50 @@ export function serverTools(host: MultiplayerToolHost, surface: MultiplayerSurfa
       if (!plans.available) throw new MultiplayerError('WASD Engine does not sell dedicated servers yet. Player-hosted multiplayer works without them.', 'servers_unavailable')
       const size = findSize(plans, args.size)
       const price = formatPrice(size.price_cents, plans.currency)
-      const free = freeLeft(plans, size.id) > 0
-      const what = free
-        ? `This is a ${size.name} server for ${game.title}, ${freeWhileLeft(size.name, price)}`
-        : `This is a ${size.name} server for ${game.title} at ${price} a month.`
-      const site = hostOf(access.origin)
-      const prompt = free ? createFreePrompt(size.name, game.title, site) : createPrompt(size.name, price, game.title, site)
-      const answer = await surface.approve(exec, 'wasd_server_create', prompt)
-      if (answer !== 'approved') return { status: answer, size: size.id, price, ...free ? { free } : {}, for_user: notApproved(answer, 'created or charged') }
-      const pending = await api.create(game.id, size.id, args.name?.trim())
-      const shown = await confirmation(pending.confirm_url, what, exec)
+      // The game's purchase of this size that still awaits confirmation is the one to confirm: another would wait beside
+      // it and find the free server that the first one holds taken.
+      const waiting = (await api.servers(game.id)).find(server => server.size === size.id && server.pending?.kind === 'create')
+      let started: {
+        readonly id: string
+        readonly confirm_url: string
+        readonly expires_at: string
+        readonly free: boolean
+        readonly what: string
+      }
+      if (waiting?.pending != null) {
+        const free = waiting.pending.granted === true
+        started = {
+          id: waiting.id,
+          confirm_url: waiting.pending.confirm_url,
+          expires_at: waiting.pending.expires_at,
+          free,
+          what: `This is the ${size.name} server for ${game.title} whose purchase was started earlier and still awaits confirmation, so WASD Engine started no other. ${free ? `It is ${freeWhileLeft(size.name, price)}` : `It costs ${price} a month.`}`,
+        }
+      } else {
+        const free = freeLeft(plans, size.id) > 0
+        const held = !free && heldFree(plans, size.id) > 0
+          ? ` The free ${size.name} servers WASD Engine gave this account are held by other requests that await confirmation; if one of them is cancelled or expires before you confirm, the page shows this server as free.`
+          : ''
+        const what = free
+          ? `This is a ${size.name} server for ${game.title}, ${freeWhileLeft(size.name, price)}`
+          : `This is a ${size.name} server for ${game.title} at ${price} a month.${held}`
+        const site = hostOf(access.origin)
+        const prompt = free ? createFreePrompt(size.name, game.title, site) : createPrompt(size.name, price, game.title, site)
+        const answer = await surface.approve(exec, 'wasd_server_create', prompt)
+        if (answer !== 'approved') return { status: answer, size: size.id, price, ...free ? { free } : {}, for_user: notApproved(answer, 'created or charged') }
+        const pending = await api.create(game.id, size.id, args.name?.trim())
+        started = { id: pending.server.id, confirm_url: pending.confirm_url, expires_at: pending.expires_at, free, what }
+      }
+      const free = started.free
+      const shown = await confirmation(started.confirm_url, started.what, exec)
       return {
         status: 'awaiting_confirmation' as const,
-        server_id: pending.server.id,
+        server_id: started.id,
         size: size.id,
         price,
         ...free ? { free } : {},
-        confirm_url: pending.confirm_url,
-        expires_at: pending.expires_at,
+        confirm_url: started.confirm_url,
+        expires_at: started.expires_at,
         opened: shown.opened,
         confirm_message: free
           ? `Confirm the ${size.name} game server for ${game.title} on the WASD Engine site; ${freeOnConfirm(size.name)}`

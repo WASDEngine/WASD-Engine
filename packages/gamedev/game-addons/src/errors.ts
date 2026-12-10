@@ -7,7 +7,8 @@
  * - `GAME_ADDON_PERMISSION_DENIED`: the user turned the add-on off in the Add-ons dialog; do the work without it, or
  *   ask the user to turn it on.
  * - `GAME_ADDON_CONFLICT`: an add-on that does the same job, or a script under the autoload name the add-on needs, is
- *   in the project; keep it, or remove or rename it first.
+ *   in the project; keep it, or remove or rename it first. Also when `project.godot`'s `[editor_plugins] enabled` holds
+ *   no list of strings in a form Godot reads; write it as `PackedStringArray(...)` first.
  * - `GAME_ADDON_ALREADY_EXISTS`: a copy of the add-on is in `addons/` without a WASD Engine record, or the project
  *   has a newer version of it than the catalog's; install with `replace`, or keep the copy.
  * - `GAME_ADDON_NOT_INSTALLED`: the project does not have the add-on that a removal names.

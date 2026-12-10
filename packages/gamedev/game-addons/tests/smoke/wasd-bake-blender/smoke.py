@@ -1,16 +1,16 @@
-"""Smoke test for the wasd-bake-blender catalog entry (WASD Bake 1.0.0 on bpy 5.2.5). Assumes the extension is enabled.
+"""Smoke test for the wasd-bake-blender catalog entry (WASD Bake 1.0.1 on bpy 5.2.5). Assumes the extension is enabled.
 
-Bakes a crate of two node materials, one of them metal, into images and one material; bakes a bumpy ball onto a
-smooth one of few faces, twice; bakes occlusion into vertex colors; and exports each to a .glb, checking what each
-function returns, what the images hold, and what the files carry. A second bake of a baked crate and a color bake of a
-material without a Principled BSDF are refused, a second bake onto the ball bakes every map of the first again, a ball
-that textures() baked keeps its own colors under the detail's relief and takes the detail's creases on them once, and
-the occlusion of one object goes into no material that another object without it shows, while objects baked one after
-another share one copy. Every function restores the scene's bake settings, a bake that fails leaves its object as it
-was, at the limit of UV maps too, where one that does not lays the earlier bake's map out anew, and a folder gets the
-darkened colors while the material keeps the color as it baked packed. A model whose material takes its color from its
-vertex colors, through a node group too, is refused occlusion in vertex colors, and one whose vertex colors only mask
-its color is not.
+Bakes a crate of two node materials, one of them metal, into images and one material; bakes a bumpy ball onto a smooth
+one of few faces, twice; bakes occlusion into vertex colors; and exports each to a .glb, checking what each function
+returns, what the images hold, and what the files carry. A second bake of a baked crate, a color bake of a material
+without a Principled BSDF, and a bake that would make see-through materials opaque are refused, a second bake onto the
+ball bakes every map of the first again, a ball that textures() baked keeps its own colors under the detail's relief and
+takes the detail's creases on them once, and the occlusion of one object goes into no material that another object
+without it shows, while objects baked one after another share one copy. Every function restores the scene's bake
+settings, a bake that fails leaves its object as it was, at the limit of UV maps too, where one that does not lays the
+earlier bake's map out anew, and a folder gets the darkened colors while the material keeps the color as it baked
+packed. A model whose material takes its color from its vertex colors, through a node group too, is refused occlusion in
+vertex colors, and one whose vertex colors only mask its color is not.
 """
 
 import importlib
@@ -186,6 +186,54 @@ def main(folder):
         check(False, "a color bake of a Diffuse BSDF material raised no error")
     except bake.BakeError as error:
         check("Clay" in str(error) and [layer.name for layer in pot.data.uv_layers] == ["UVMap"], f"the refused color bake: {error}")
+
+    # A see-through material, glass of Alpha 0.25 or a leaf cut out of an image's alpha, is refused before anything
+    # changes: the baked material is opaque, and glTF would export the model without its transparency. The images alone
+    # are made, and an Alpha of 1 from a Value node is not see-through. from_high() refuses a see-through low model and
+    # the color of a see-through detailed one, and bakes the relief of that one.
+    def cube(name, x, material):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(x, 0.0, 0.0))
+        obj = bpy.context.active_object
+        obj.name = name
+        if material is not None:
+            obj.data.materials.append(material)
+        return obj
+
+    def alpha(material):
+        return next(node for node in material.node_tree.nodes if node.type == "BSDF_PRINCIPLED").inputs["Alpha"]
+
+    glass = bpy.data.materials.new("Glass")
+    alpha(glass).default_value = 0.25
+    leaf = bpy.data.materials.new("Leaf")
+    cutout = leaf.node_tree.nodes.new("ShaderNodeTexImage")
+    cutout.image = bpy.data.images.new("LeafCutout", 8, 8, alpha=True)
+    leaf.node_tree.links.new(cutout.outputs["Alpha"], alpha(leaf))
+    solid = bpy.data.materials.new("Solid")
+    one = solid.node_tree.nodes.new("ShaderNodeValue")
+    one.outputs["Value"].default_value = 1.0
+    solid.node_tree.links.new(one.outputs["Value"], alpha(solid))
+    pane, card, plain = cube("Pane", 16.0, glass), cube("Card", 20.0, leaf), cube("Plain", 24.0, None)
+    attempts = ((pane, "Glass", lambda: bake.textures(pane, size=16, maps=("color",), samples=1)),
+                (card, "Leaf", lambda: bake.textures(card, size=16, maps=("normal", "ao"), samples=1, ao_samples=1)),
+                (pane, "Glass", lambda: bake.from_high(pane, plain, size=16, maps=("normal",), samples=1)),
+                (plain, "Glass", lambda: bake.from_high(plain, pane, size=16, maps=("normal", "color"), samples=1)))
+    for obj, name, attempt in attempts:
+        before = ([slot.material for slot in obj.material_slots], [layer.name for layer in obj.data.uv_layers], len(bpy.data.images))
+        try:
+            attempt()
+            check(False, f"a bake of {obj.name} with the see-through {name} raised no error")
+        except bake.BakeError as error:
+            after = ([slot.material for slot in obj.material_slots], [layer.name for layer in obj.data.uv_layers], len(bpy.data.images))
+            check(f"{name} is see-through" in str(error) and after == before, f"the refused bake of {obj.name} ({error}) left {after} where there was {before}")
+    try:
+        alone = bake.textures(pane, size=16, maps=("color",), samples=1, replace_materials=False)
+        relief = bake.from_high(plain, pane, size=16, maps=("normal",), samples=1)
+        opaque = bake.textures(cube("Block", 28.0, solid), size=16, maps=("color",), samples=1)
+        check("material" not in alone and pane.data.materials[0] == glass and relief["material"] == "Plain_baked" and opaque["material"] == "Block_baked",
+              f"the images alone of the glass made {alone.get('material', 'no material')}, the glass's relief {relief['material']}, and an Alpha "
+              f"of 1 from a Value node {opaque['material']}")
+    except bake.BakeError as error:
+        check(False, f"the images alone of the glass, its relief, or a bake of an Alpha of 1 from a Value node was refused: {error}")
 
     # A bake that fails, here of an object that renders nothing, leaves the object as it was: its UV maps, the one
     # that is active and the one that renders, no material where it had none, and no images.

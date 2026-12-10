@@ -2,7 +2,7 @@
   "id": "wasd-bake-blender",
   "title": "WASD Bake for Blender",
   "host": "blender",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "category": "assets",
   "cue": "bake materials, occlusion, and high-poly detail to textures",
   "summary": "Texture baking in one call: node materials become color, roughness, metal, and normal images with shaded creases; a detailed model's surface goes onto a simple one; occlusion goes into vertex colors.",

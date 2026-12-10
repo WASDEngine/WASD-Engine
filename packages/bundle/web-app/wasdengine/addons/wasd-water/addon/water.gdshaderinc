@@ -386,7 +386,8 @@ void fragment() {
 	}
 
 	// The size of a pixel on the water, from the camera and not from the mesh, whose triangles each tilt their own way.
-	// The projection's vertical scale is negative where the renderer draws the picture upside down.
+	// The projection's vertical scale is negative where the renderer draws the picture upside down, as Forward+,
+	// Mobile, and Compatibility each draw a viewport's.
 	vec3 to_eye = CAMERA_POSITION_WORLD - world_position;
 	float eye_distance = length(to_eye);
 	to_eye /= eye_distance;

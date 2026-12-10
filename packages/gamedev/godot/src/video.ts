@@ -15,9 +15,11 @@
  */
 import { Buffer } from 'node:buffer'
 import { randomBytes } from 'node:crypto'
-import { createWriteStream, type WriteStream } from 'node:fs'
+import { createWriteStream } from 'node:fs'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { z } from 'zod'
 import { delay } from './abort.ts'
 import { captureStem, holdNewPath, holdPath, markCaptureFolder, type CaptureProject, type PathHold } from './captures.ts'
@@ -267,7 +269,7 @@ export function encodeRecordFrame(frame: HarnessRecordFrame): Uint8Array {
   return record
 }
 
-function refusal(status: 400 | 404 | 409 | 413, text: string): Response {
+function refusal(status: 400 | 404 | 409 | 413 | 500, text: string): Response {
   return new Response(text, { status, headers: { ...COMMON_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' } })
 }
 
@@ -456,9 +458,10 @@ export class GodotVideoRecorder {
 
   /**
    * Receive the window's `POST /api/godot.video` of a recording's video into a temporary file in the folder of the
-   * video's path, from which the recording moves it to the path.
+   * video's path, from which the recording moves it to the path. A video that cannot be written there, such as into a
+   * read-only folder or onto a full disk, fails the recording with the file system's error.
    * @param request - authenticated owner request whose body is the video.
-   * @returns 204 once the video is stored, or 400, 404, 409, or 413.
+   * @returns 204 once the video is stored, or 400, 404, 409, 413, or 500 for a video that cannot be written.
    */
   async receive(request: Request): Promise<Response> {
     const recording = this.find(request)
@@ -466,29 +469,24 @@ export class GodotVideoRecorder {
     if (recording.uploading) return refusal(409, 'the recording already has an upload')
     if (request.body === null) return refusal(400, 'the upload has no body')
     recording.uploading = true
-    await mkdir(recording.folder, { recursive: true })
     const file = join(recording.folder, `.wasd-recording-${randomBytes(8).toString('hex')}.part`)
-    const output = createWriteStream(file)
+    const { maxBytes } = this.limits
     let bytes = 0
+    const limit = new Transform({
+      transform(chunk: Buffer, _encoding, callback) {
+        bytes += chunk.length
+        if (bytes > maxBytes) callback(new GodotVideoError(`the video is larger than ${maxBytes} bytes`))
+        else callback(null, chunk)
+      },
+    })
     try {
-      const reader = request.body.getReader()
-      for (;;) {
-        const { done, value } = await reader.read()
-        if (done) break
-        bytes += value.byteLength
-        if (bytes > this.limits.maxBytes) {
-          await reader.cancel()
-          await closeStream(output)
-          await rm(file, { force: true })
-          return refusal(413, `the video is larger than ${this.limits.maxBytes} bytes`)
-        }
-        if (!output.write(value)) await new Promise<void>((resolve) => { output.once('drain', resolve) })
-      }
-      await closeStream(output)
+      await mkdir(recording.folder, { recursive: true })
+      await pipeline(request.body, limit, createWriteStream(file, { flags: 'wx' }))
     } catch (error) {
-      await closeStream(output).catch(() => {})
       await rm(file, { force: true })
-      throw error
+      if (bytes > maxBytes) return refusal(413, `the video is larger than ${maxBytes} bytes`)
+      recording.fail(new GodotVideoError(`The video could not be saved in ${recording.folder}: ${asError(error).message}`))
+      return refusal(500, 'the video could not be saved')
     }
     if (recording.failed !== undefined && !this.recordings.has(recordingKey(recording.sessionId, recording.runId, recording.id))) {
       await rm(file, { force: true })
@@ -514,12 +512,6 @@ function recordingKey(sessionId: string, runId: string, id: number): string {
 
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new GodotVideoError(String(error))
-}
-
-function closeStream(stream: WriteStream): Promise<void> {
-  return new Promise((resolve, reject) => {
-    stream.end((error?: Error | null) => { if (error) reject(error); else resolve() })
-  })
 }
 
 /**

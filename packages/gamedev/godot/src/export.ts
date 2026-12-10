@@ -1122,16 +1122,19 @@ interface ExportPlan {
 }
 
 /**
- * Godot's error messages in an export's output, each with the lines that continue it, such as the reasons Godot lists
- * after `due to configuration errors:`; Godot ends a message at an empty line, its `at:` line, or the next message.
+ * Godot's error messages in an export's output, and on request its warnings, each with the lines that continue it, such
+ * as the reasons Godot lists after `due to configuration errors:`; Godot ends a message at an empty line, its `at:` line,
+ * or the next message.
  * @param lines - the output's lines.
+ * @param warnings - whether to keep the warnings too, which carry the reasons of a failed signing, such as the output of
+ *   Android's signing tool.
  * @returns the messages' lines, in output order.
  */
-export function errorLines(lines: readonly string[]): string[] {
+export function errorLines(lines: readonly string[], warnings: boolean): string[] {
   const kept: string[] = []
   let continuing = false
   for (const line of lines) {
-    if (/\bERROR\b/u.test(line)) {
+    if (/\bERROR\b/u.test(line) || (warnings && line.startsWith('WARNING:'))) {
       kept.push(line)
       continuing = true
     } else if (continuing && line.trim() !== '' && !/^(?:WARNING:|\s+at: )/u.test(line)) {
@@ -1162,9 +1165,69 @@ function exportFailure(
     ? `did not finish within ${formatSeconds(timeoutMs)}${unwritten}. ${describeEditorStall(outcome.stdout, outcome.silentMs)} `
       + 'The godot plugin\'s exportTimeoutMs setting sets the time limit.'
     : `ended (${describeExit(outcome.exit)})${unwritten}.`
-  const errors = errorLines(lines).slice(-FAILURE_OUTPUT_LINES).join('\n')
-  const tail = errors || lastLines(outcome.stderr, FAILURE_OUTPUT_LINES) || lastLines(outcome.stdout, FAILURE_OUTPUT_LINES)
+  const tail = failureOutput(lines, outcome, false)
   return new GodotExportError(`The Godot ${label} export ${ended}${tail === '' ? '' : `\nLast output:\n${tail}`}`)
+}
+
+/**
+ * The output that the failure of an export quotes: Godot's errors, and on request its warnings, else the end of its output.
+ * @param lines - Godot's output lines, stderr first.
+ * @param outcome - how Godot's run ended.
+ * @param warnings - whether to quote Godot's warnings too.
+ * @returns at most {@link FAILURE_OUTPUT_LINES} lines; empty when Godot printed nothing.
+ */
+function failureOutput(lines: readonly string[], outcome: GodotCommandOutcome, warnings: boolean): string {
+  const messages = errorLines(lines, warnings).slice(-FAILURE_OUTPUT_LINES).join('\n')
+  return messages || lastLines(outcome.stderr, FAILURE_OUTPUT_LINES) || lastLines(outcome.stdout, FAILURE_OUTPUT_LINES)
+}
+
+/**
+ * Godot's notices that it wrote a build without signing it, after which it reports the export complete: Android's,
+ * when its signing tool cannot run, and the macOS export's, when its built-in ad hoc signing fails. Neither build runs,
+ * since Android installs no unsigned APK and an Apple silicon Mac runs no unsigned code.
+ */
+const UNSIGNED_BUILD_NOTICES: readonly string[] = ['The resulting APK is unsigned.', 'Built-in CodeSign failed with error']
+
+/**
+ * How Godot's output reports that an export failed after Godot wrote its files, which the runner, exiting with 0
+ * whenever the export ends, does not report otherwise.
+ * @param lines - Godot's output lines.
+ * @param preset - the export preset's name.
+ * @returns `failed` for the line with which Godot ends a failed export, `unsigned` for one of
+ *   {@link UNSIGNED_BUILD_NOTICES}, and undefined for an export that Godot reports complete.
+ */
+function reportedFailure(lines: readonly string[], preset: string): 'failed' | 'unsigned' | undefined {
+  const failed = `Project export for preset "${preset}" failed.`
+  if (lines.some(line => line.trimEnd().endsWith(failed))) return 'failed'
+  if (lines.some(line => UNSIGNED_BUILD_NOTICES.some(notice => line.includes(notice)))) return 'unsigned'
+  return undefined
+}
+
+/**
+ * The failure of an export that Godot reports failed after it wrote its files. The output folder is emptied first, so
+ * that no broken or unsigned build stays where a build is looked for.
+ * @param label - what the message calls the export, such as `Android`.
+ * @param reported - how Godot reported the failure ({@link reportedFailure}).
+ * @param outputDir - the export's output folder.
+ * @param outcome - how Godot's run ended.
+ * @param lines - Godot's output lines, stderr first.
+ * @returns the error: how Godot reported the failure, followed by Godot's errors and warnings.
+ */
+async function reportedExportFailure(
+  label: string, reported: 'failed' | 'unsigned', outputDir: string, outcome: GodotCommandOutcome, lines: readonly string[],
+): Promise<GodotExportError> {
+  await emptyFolder(outputDir)
+  const failed = reported === 'failed' ? 'failed' : 'could not sign the build'
+  return new GodotExportError(`The Godot ${label} export ${failed}, so the export removed the files Godot wrote.\nLast output:\n${failureOutput(lines, outcome, true)}`)
+}
+
+/**
+ * Empty a folder, creating it when it does not exist.
+ * @param folder - the folder.
+ */
+async function emptyFolder(folder: string): Promise<void> {
+  await rm(folder, { recursive: true, force: true })
+  await mkdir(folder, { recursive: true })
 }
 
 /** The files an export wrote, the note about the Blender importer, and Godot's export warnings. */
@@ -1180,7 +1243,8 @@ interface ExportOutcome {
  * @param options - process parameters, project, template, and output folder.
  * @param plan - the preset, the target file, and the files it must write.
  * @returns the exported files, the note about the Blender importer, and Godot's export warnings.
- * @throws {GodotExportError} when the process ends without writing the required files or reaches its deadline.
+ * @throws {GodotExportError} when the process ends without writing the required files or reaches its deadline, or Godot
+ * reports that the export failed.
  */
 async function runExport(options: ExportOptions, plan: ExportPlan): Promise<ExportOutcome> {
   requireOwnOutputDir(options.projectDir, options.outputDir)
@@ -1190,8 +1254,7 @@ async function runExport(options: ExportOptions, plan: ExportPlan): Promise<Expo
   const blenderNote = await turnOffBlenderImport(options.projectDir, options.signal)
   await mkdir(options.outputDir, { recursive: true })
   return await withFileLock(options.outputDir, async () => {
-    await rm(options.outputDir, { recursive: true, force: true })
-    await mkdir(options.outputDir, { recursive: true })
+    await emptyFolder(options.outputDir)
     const presetsPath = join(options.projectDir, PRESETS_FILE)
     const original = await readOptional(presetsPath)
     const written = plan.presets(original?.toString('utf8'))
@@ -1224,6 +1287,8 @@ async function runExport(options: ExportOptions, plan: ExportPlan): Promise<Expo
     const lines = [...consoleLines(outcome.stderr), ...consoleLines(outcome.stdout)]
     // The deadline may have stopped Godot while it wrote a file, so an export that reached it fails whatever it wrote.
     if (outcome.timedOut || missing.length > 0) throw exportFailure(plan.label, missing.join(', '), outcome, lines, options.timeoutMs)
+    const reported = reportedFailure(lines, plan.preset)
+    if (reported !== undefined) throw await reportedExportFailure(plan.label, reported, options.outputDir, outcome, lines)
     const warnings = [...new Set(lines.filter(line => line.startsWith('WARNING:')).map(line => line.slice('WARNING:'.length).trim()))]
     return { files, blenderNote, warnings }
   }, { signal: options.signal, waitMs: options.timeoutMs })
@@ -1237,7 +1302,8 @@ async function runExport(options: ExportOptions, plan: ExportPlan): Promise<Expo
  * warnings follow, with the places {@link exportWarnings} keeps for them.
  * @param options - process parameters, project, template, and output folder.
  * @returns the exported files.
- * @throws {GodotExportError} when the process ends without writing the page, engine, and pack, or reaches its deadline.
+ * @throws {GodotExportError} when the process ends without writing the page, engine, and pack, or reaches its deadline,
+ * or Godot reports that the export failed.
  */
 export async function exportWeb(options: WebExportOptions): Promise<GodotWebExport> {
   const project = await readFile(join(options.projectDir, PROJECT_FILE), 'utf8')
@@ -1278,7 +1344,8 @@ export async function exportWeb(options: WebExportOptions): Promise<GodotWebExpo
  * output folder run one at a time, across Hosts too.
  * @param options - process parameters, project, the Linux x86_64 release template, and output folder.
  * @returns the executable.
- * @throws {GodotExportError} when the process ends without writing the executable or reaches its deadline.
+ * @throws {GodotExportError} when the process ends without writing the executable or reaches its deadline, or Godot
+ * reports that the export failed.
  */
 export async function exportServer(options: ExportOptions): Promise<GodotServerExport> {
   const outcome = await runExport(options, {
@@ -1435,8 +1502,9 @@ async function holdsEntry(directory: string, suffix: string): Promise<boolean> {
  * @param options - process parameters, project, template, and output folder.
  * @param plan - the preset, the formats, and where the build goes.
  * @returns the build.
- * @throws {GodotExportError} when the process ends without writing the build or reaches its deadline, or when
- * `project.godot` keeps an app identifier that the platform does not accept.
+ * @throws {GodotExportError} when the process ends without writing the build or reaches its deadline, when Godot
+ * reports that the export failed or could not sign the build, or when `project.godot` keeps an app identifier that the
+ * platform does not accept.
  */
 async function runPackagedExport(options: ExportOptions, plan: PackagedExportPlan): Promise<PackagedExportOutcome> {
   requireOwnOutputDir(options.projectDir, options.outputDir)
@@ -1452,8 +1520,7 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
     const identifier = planned === undefined
       ? undefined
       : await projectAppIdentifier(projectPath, name, planned.platform, () => planned.earlierBuild(options.outputDir))
-    await rm(options.outputDir, { recursive: true, force: true })
-    await mkdir(options.outputDir, { recursive: true })
+    await emptyFolder(options.outputDir)
     const presetsPath = join(options.projectDir, PRESETS_FILE)
     const originalPresets = await readOptional(presetsPath)
     const projectText = await readFile(projectPath, 'utf8')
@@ -1509,6 +1576,8 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
     const built = await stat(join(options.outputDir, target.required)).then(found => found.isFile(), () => false)
     // The deadline may have stopped Godot while it wrote the build, so an export that reached it fails whatever it wrote.
     if (outcome.timedOut || !built) throw exportFailure(plan.label, built ? '' : target.entry, outcome, lines, options.timeoutMs)
+    const reported = reportedFailure(lines, plan.preset)
+    if (reported !== undefined) throw await reportedExportFailure(plan.label, reported, options.outputDir, outcome, lines)
     await plan.finish?.(target)
     const entry = await stat(join(options.outputDir, target.entry))
     const warnings = [...new Set(lines.filter(line => line.startsWith('WARNING:')).map(line => line.slice('WARNING:'.length).trim()))]
@@ -1528,7 +1597,8 @@ async function runPackagedExport(options: ExportOptions, plan: PackagedExportPla
  * project describes its main window itself ({@link opensFullScreen}), and otherwise opens the project's window.
  * @param options - process parameters, project, platform, template, and output folder.
  * @returns the exported ZIP file.
- * @throws {GodotExportError} when the process ends without writing the ZIP file or reaches its deadline.
+ * @throws {GodotExportError} when the process ends without writing the ZIP file or reaches its deadline, or Godot
+ * reports that the export failed or could not sign the macOS app.
  */
 export async function exportDesktop(options: DesktopExportOptions): Promise<GodotDesktopExport> {
   const microphone = usesMicrophone(await readFile(join(options.projectDir, PROJECT_FILE), 'utf8'))
@@ -1557,7 +1627,7 @@ export async function exportDesktop(options: DesktopExportOptions): Promise<Godo
  * @param options - process parameters, project, platform, template, output folder, and the platform's signing.
  * @returns the build.
  * @throws {GodotExportError} when the process ends without writing the APK file or the Xcode project, or reaches its
- * deadline.
+ * deadline, or when Godot reports that the export failed or could not sign the APK.
  */
 export async function exportMobile(options: MobileExportOptions): Promise<GodotMobileExport> {
   const common = {

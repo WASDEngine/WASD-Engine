@@ -155,10 +155,12 @@ func clear() -> void:
 	_lines.clear()
 
 
-## The line with an id, made if there is none: a "row" of a picture, a word, and a value, or a "text".
+## The line with an id, made if there is none: a "row" of a picture, a word, and a value, or a "text". A line of
+## another kind that has the id, such as an item, a button, or a text asked for as a row, gives its place to a new one.
 func _line(id: String, kind: String) -> Control:
-	if id != "" and _lines.has(id) and is_instance_valid(_lines[id]):
-		return _lines[id]
+	var old: Control = _lines[id] if id != "" and _lines.has(id) and is_instance_valid(_lines[id]) else null
+	if old != null and old.has_meta(&"wasd_line") and (old is Label) == (kind == "text"):
+		return old
 	var made: Control
 	if kind == "text":
 		var words := Label.new()
@@ -187,6 +189,11 @@ func _line(id: String, kind: String) -> Control:
 	# The panel's own, which `_fit()` sizes; a control that the game added keeps its sizes.
 	made.set_meta(&"wasd_line", true)
 	_column.add_child(made)
+	if old != null:
+		if old.get_parent() == _column:
+			_column.move_child(made, old.get_index())
+			_column.remove_child(old)
+		old.queue_free()
 	if id != "":
 		_lines[id] = made
 	_size_line(made)

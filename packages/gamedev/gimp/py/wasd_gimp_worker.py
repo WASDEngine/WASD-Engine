@@ -2,7 +2,7 @@
 
 The MCP server starts GIMP with this file as a python-fu-eval batch command::
 
-    GIMP3_DIRECTORY=<profile> gimp-console-3.x -n -s -c --batch-interpreter=python-fu-eval \\
+    GIMP3_DIRECTORY=<profile> gimp-console-3.x -n -i -s -c --batch-interpreter=python-fu-eval \\
         -b 'import runpy; runpy.run_path("<this file>", run_name="__main__")' --quit
 
 The batch command runs in GIMP's Python plug-in process, which inherits the

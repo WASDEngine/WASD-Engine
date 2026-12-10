@@ -11,7 +11,7 @@ import type { GameMcpContent, GameMcpProvider, GameMcpTool, JsonObject } from '@
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { MCP_INSTRUCTIONS } from './prompt.ts'
-import { referenceToolDefinitions, type ReferenceToolHost, type ReferenceToolSurface } from './tools.ts'
+import { isNetworkPath, referenceToolDefinitions, type ReferenceToolHost, type ReferenceToolSurface } from './tools.ts'
 import type { ModelImage } from './types.ts'
 
 /** Description of the project folder for connected agents. */
@@ -70,6 +70,7 @@ function mcpTool(definition: ToolDefinition, images: CapturedImages, folders: Ca
     async prepare(args) {
       const { project, ...rest } = args
       if (typeof project !== 'string' || !isAbsolute(project)) throw new Error('project must be the absolute path of the game project\'s folder.')
+      if (isNetworkPath(project)) throw new Error(`project ${project} is a network path; pass a folder on this computer.`)
       const folder = await realpath(project).catch((error: unknown) => {
         throw new Error(`project ${project} does not exist.`, { cause: error })
       })

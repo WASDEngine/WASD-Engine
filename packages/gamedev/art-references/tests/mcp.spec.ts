@@ -124,7 +124,7 @@ describe('the reference tools over WASD Engine\'s MCP server', () => {
     expect(text(found)).toContain('This is a failed search, not an empty result.')
   }, TIMEOUT)
 
-  it('refuses a save without an absolute, existing project folder', async () => {
+  it('refuses a save without an absolute, existing project folder on this computer', async () => {
     const { client, work } = await connected()
     const relative = await client.callTool({ name: 'reference_save', arguments: { project: 'game', subject: 'knight', images: ['https://itch.example/cover.png'] } })
     expect(relative.isError).toBe(true)
@@ -132,5 +132,9 @@ describe('the reference tools over WASD Engine\'s MCP server', () => {
     const missing = await client.callTool({ name: 'reference_save', arguments: { project: join(work, 'nowhere'), subject: 'knight', images: ['https://itch.example/cover.png'] } })
     expect(missing.isError).toBe(true)
     expect(text(missing)).toContain('does not exist.')
+    // Refused before the provider opens it, which on Windows connects to that computer with the user's credentials.
+    const network = await client.callTool({ name: 'reference_save', arguments: { project: '//host/share/game', subject: 'knight', images: ['https://itch.example/cover.png'] } })
+    expect(network.isError).toBe(true)
+    expect(text(network)).toContain('project //host/share/game is a network path; pass a folder on this computer.')
   }, TIMEOUT)
 })

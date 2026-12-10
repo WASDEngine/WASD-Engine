@@ -38,6 +38,7 @@ It gives the object a new UV map without overlaps (Smart UV Project), bakes each
 - `folder="/abs/path"` also saves the images as `<object>_<map>.png`.
 - `unwrap=False` bakes into the object's own UV map, which must not overlap: leftover UVs of joined primitives do.
 - `replace_materials=False` only makes the images.
+- A see-through material, whose Principled BSDF Alpha is below 1 or comes from a node, such as glass or leaves cut out of an image, is refused: the baked material is opaque, and a glTF material has one alpha mode, which would send the model's opaque parts through the game's transparent pass too. Separate the faces that wear it into an object of their own (separate by material), which keeps its material and its transparency in the file, and bake the rest; `replace_materials=False` still makes the images.
 - The dict's `range` gives each image's darkest and brightest value: `metallic` at `(0, 0)` means nothing is metal, and a `normal` that barely leaves 0.5 means the materials have no relief, so leave such maps out next time.
 
 Bake one object at a time. Join parts that share a texture first, and apply modifiers that change the shape. Bake each model once, with every map it needs: its own materials are gone afterwards, and a second `textures()` on it is refused. Take a `checkpoint` before baking: `undo` is the way back to them.
@@ -53,6 +54,7 @@ The simple model must lie where the detailed one does. Its relief becomes a norm
 - `extrusion` (0.05 m): how far outside the low model the rays start. Raise it when parts of the detail are missed and come out flat; lower it when neighboring parts bleed in.
 - Give the low model smooth shading first (`bpy.ops.object.shade_smooth()`), or its facets show through the normal map.
 - `high` may be a list of objects.
+- A low model of see-through materials is refused, as `textures()` refuses it, and so is a `color` bake of a detailed model of them.
 - A low model baked before keeps the maps of that bake that `maps` leaves out. Those of an earlier `from_high` come again from the detailed model, so run it again to change `extrusion`; those of `textures()` stay as they are, on their UV map. `textures(low, maps=("color",))` and then `from_high(low, high, maps=("normal", "ao"))` give a model its own colors, darkened by the detail's creases in place of its own, and the detail's relief; the dict's `kept` names what stayed, and with a `folder` its `files` has the darkened color.
 
 ## Occlusion in vertex colors

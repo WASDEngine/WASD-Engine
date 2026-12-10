@@ -481,39 +481,145 @@ function withValues(text: string, values: ReadonlyMap<string, string>): string {
   return joined.endsWith(newline) ? joined : `${joined}${newline}`
 }
 
+/** The result of {@link stringList} for a value whose text ends inside the list, as when the next line continues it. */
+const UNFINISHED = Symbol('unfinished')
+
+/** The escapes of Godot's text format that stand for another character; any other escaped character stands for itself. */
+const ESCAPES: Readonly<Record<string, string>> = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r' }
+
 /**
- * The strings of a `PackedStringArray(...)` value.
- * @param value - the value text.
- * @returns its strings in order; empty for another kind of value.
+ * The strings of a list of strings in Godot's text format, as `[editor_plugins] enabled` holds them: a
+ * `PackedStringArray(...)`, its Godot 3 names `PoolStringArray(...)` and `StringArray(...)`, an array `[...]`, or a typed
+ * array `Array[String]([...])`, with any whitespace between the parts and an optional comma after the last string.
+ * @param value - the value text after `=`, its lines joined with `\n`.
+ * @returns the strings in order; {@link UNFINISHED} when the text ends inside the list; undefined for any other value,
+ *   text after the list, and a `\u` or `\U` escape.
  */
-function packedStrings(value: string): string[] {
-  const match = /^\s*PackedStringArray\(([\s\S]*)\)\s*$/u.exec(value)
-  if (match === null) return []
-  return [...(match[1] as string).matchAll(/"((?:[^"\\]|\\.)*)"/gu)].map(found => (found[1] as string).replace(/\\(.)/gu, '$1'))
+function stringList(value: string): string[] | typeof UNFINISHED | undefined {
+  let at = 0
+  // Whether a character other than whitespace is left, at `at`.
+  const more = (): boolean => {
+    while (at < value.length && /\s/u.test(value[at] as string)) at++
+    return at < value.length
+  }
+  const quoted = (): string | typeof UNFINISHED | undefined => {
+    let text = ''
+    for (at++; at < value.length; at++) {
+      const char = value[at] as string
+      if (char === '"') {
+        at++
+        return text
+      }
+      if (char !== '\\') {
+        text += char
+        continue
+      }
+      at++
+      const escaped = value[at]
+      if (escaped === undefined) return UNFINISHED
+      if (escaped === 'u' || escaped === 'U') return undefined
+      text += ESCAPES[escaped] ?? escaped
+    }
+    return UNFINISHED
+  }
+  const items = (close: string): string[] | typeof UNFINISHED | undefined => {
+    const found: string[] = []
+    for (;;) {
+      if (!more()) return UNFINISHED
+      if (value[at] === close) break
+      if (value[at] !== '"') return undefined
+      const item = quoted()
+      if (typeof item !== 'string') return item
+      found.push(item)
+      if (!more()) return UNFINISHED
+      if (value[at] === ',') at++
+      else if (value[at] !== close) return undefined
+    }
+    at++
+    return found
+  }
+  // Each of `parts` in turn, each after any whitespace: true when all follow, undefined when another text does.
+  const take = (...parts: string[]): true | typeof UNFINISHED | undefined => {
+    for (const part of parts) {
+      if (!more()) return UNFINISHED
+      if (!value.startsWith(part, at)) return undefined
+      at += part.length
+    }
+    return true
+  }
+  if (!more()) return UNFINISHED
+  const name = /^[A-Za-z_]\w*/u.exec(value.slice(at))?.[0] ?? ''
+  at += name.length
+  let list: string[] | typeof UNFINISHED | undefined
+  if (name === '') {
+    const opened = take('[')
+    list = opened === true ? items(']') : opened
+  } else if (name === 'PackedStringArray' || name === 'PoolStringArray' || name === 'StringArray') {
+    const opened = take('(')
+    list = opened === true ? items(')') : opened
+  } else if (name === 'Array') {
+    const opened = take('[', 'String', ']', '(', '[')
+    list = opened === true ? items(']') : opened
+    const closed = Array.isArray(list) ? take(')') : true
+    if (closed !== true) return closed
+  } else {
+    return undefined
+  }
+  if (!Array.isArray(list)) return list
+  return more() ? undefined : list
 }
 
-function keyValue(lines: readonly string[], name: string, key: string): string | undefined {
-  const section = findSection(lines, name)
-  if (section === undefined) return undefined
+/**
+ * The refusal of a `project.godot` whose `[editor_plugins] enabled` {@link stringList} cannot read.
+ * @returns the error.
+ */
+function unreadablePlugins(): MultiplayerSetupError {
+  return new MultiplayerSetupError('The setup changed nothing: [editor_plugins] enabled in project.godot is not a list of plugin paths that the setup reads, so adding the add-on\'s plugin could lose the plugins it enables. Make it a list such as PackedStringArray("res://addons/a/plugin.cfg", "res://addons/b/plugin.cfg"), then call wasd_multiplayer_setup again.', 'WASD_MULTIPLAYER_EDITOR_PLUGINS_UNREADABLE')
+}
+
+/**
+ * The plugins that `[editor_plugins] enabled` turns on, and the lines that hold the key, whose value may go on over
+ * further lines, including one that reads like a section header, as Godot reads them.
+ * @param lines - the file's lines.
+ * @returns the plugins, with the first line and the line after the last; no lines when the file lacks the key.
+ * @throws {MultiplayerSetupError} `WASD_MULTIPLAYER_EDITOR_PLUGINS_UNREADABLE` when the value is not a list of strings
+ *   that {@link stringList} reads, or the file ends before the list does.
+ */
+function enabledPlugins(lines: readonly string[]): { readonly plugins: readonly string[]; readonly lines?: readonly [number, number] } {
+  const section = findSection(lines, 'editor_plugins')
+  if (section === undefined) return { plugins: [] }
   for (let index = section.header + 1; index < section.end; index++) {
     const item = KEY_LINE.exec(lines[index] as string)
-    if (item !== null && (item[1] as string).trim() === key) return item[2]
+    if (item === null || (item[1] as string).trim() !== 'enabled') continue
+    let value = item[2] as string
+    for (let end = index + 1; ; end++) {
+      const plugins = stringList(value)
+      if (Array.isArray(plugins)) return { plugins, lines: [index, end] }
+      if (plugins === undefined || end === lines.length) throw unreadablePlugins()
+      value = `${value}\n${lines[end] as string}`
+    }
   }
-  return undefined
+  return { plugins: [] }
 }
 
 /**
- * Turn the add-on on in a `project.godot` text: the `WasdMultiplayer` autoload and the editor plugin.
+ * Turn the add-on on in a `project.godot` text: the `WasdMultiplayer` autoload and the editor plugin. The plugins that
+ * `[editor_plugins] enabled` already turns on stay, in any form of a list of strings that Godot reads, written on one
+ * line as a `PackedStringArray` when the add-on's plugin joins them.
  * @param text - the file's text.
  * @returns the new text, which equals `text` when both were on already.
+ * @throws {MultiplayerSetupError} `WASD_MULTIPLAYER_EDITOR_PLUGINS_UNREADABLE` when `[editor_plugins] enabled` holds
+ *   another value, which the add-on's plugin would replace.
  */
 export function withMultiplayerAddon(text: string): string {
   const newline = text.includes('\r\n') ? '\r\n' : '\n'
   const lines = text.split(/\r?\n/u)
   setKey(lines, 'autoload', AUTOLOAD_NAME, AUTOLOAD_VALUE)
-  const plugins = packedStrings(keyValue(lines, 'editor_plugins', 'enabled') ?? '')
-  if (!plugins.includes(PLUGIN_PATH)) {
-    setKey(lines, 'editor_plugins', 'enabled', `PackedStringArray(${[...plugins, PLUGIN_PATH].map(quote).join(', ')})`)
+  const enabled = enabledPlugins(lines)
+  if (!enabled.plugins.includes(PLUGIN_PATH)) {
+    const value = `PackedStringArray(${[...enabled.plugins, PLUGIN_PATH].map(quote).join(', ')})`
+    if (enabled.lines === undefined) setKey(lines, 'editor_plugins', 'enabled', value)
+    else lines.splice(enabled.lines[0], enabled.lines[1] - enabled.lines[0], `enabled=${value}`)
   }
   const joined = lines.join(newline)
   return joined.endsWith(newline) ? joined : `${joined}${newline}`
@@ -690,8 +796,10 @@ export interface AddonCopy {
  * - `WASD_MULTIPLAYER_LINK_REFUSED`: the system refused to make the link that keeps one of the game's links in the
  *   backup, as Windows does outside Developer Mode; turn that on, or replace the game's link with a copy of what it
  *   leads to.
+ * - `WASD_MULTIPLAYER_EDITOR_PLUGINS_UNREADABLE`: `[editor_plugins] enabled` in `project.godot` is not a list of plugin
+ *   paths that {@link withMultiplayerAddon} reads; make it a `PackedStringArray` of them.
  */
-export type MultiplayerSetupErrorCode = 'WASD_MULTIPLAYER_OUTSIDE_PROJECT' | 'WASD_MULTIPLAYER_LINK_REFUSED'
+export type MultiplayerSetupErrorCode = 'WASD_MULTIPLAYER_OUTSIDE_PROJECT' | 'WASD_MULTIPLAYER_LINK_REFUSED' | 'WASD_MULTIPLAYER_EDITOR_PLUGINS_UNREADABLE'
 
 /** A setup that refused to install the add-on, with a message for the model that says what to do. */
 export class MultiplayerSetupError extends HarnessError {

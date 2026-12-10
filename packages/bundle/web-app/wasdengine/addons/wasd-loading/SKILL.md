@@ -1,9 +1,9 @@
 ---
 name: wasd-loading
-description: WASD Loading 1.0.0 is installed in this project. The autoload WasdLoader changes scenes behind a loading screen whose bar moves in Web builds too, and compiles every shader of the new scene and of what it will spawn before the player sees a frame. Load before changing scenes, adding a loading screen, or fixing a stall when an effect, an enemy, or a material first shows.
+description: WASD Loading 1.0.1 is installed in this project. The autoload WasdLoader changes scenes behind a loading screen whose bar moves in Web builds too, and compiles every shader of the new scene and of what it will spawn before the player sees a frame. Load before changing scenes, adding a loading screen, or fixing a stall when an effect, an enemy, or a material first shows.
 ---
 
-# WASD Loading 1.0.0
+# WASD Loading 1.0.1
 
 `res://addons/wasd_loading/` (CC0, written by WASD Engine). The installation adds the autoload `WasdLoader`.
 
