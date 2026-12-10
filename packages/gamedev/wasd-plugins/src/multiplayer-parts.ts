@@ -317,11 +317,11 @@ export function modes(plans: ServerPlans | undefined): JsonValue[] {
     {
       id: 'player_hosted',
       name: 'Player-hosted',
-      cost: 'Free for the developer and the players.',
+      cost: 'Free for the developer and the players; WASD Engine brokers the connection as a free service.',
       best_for: 'Co-op and party games with friends, such as Left 4 Dead or Age of Empires style lobbies.',
       players: `2 to 8 is comfortable, ${String(MAX_LOBBY_PLAYERS)} at most.`,
       tradeoffs: [
-        'One player\'s game hosts the session, in a browser or a desktop build; WASD Engine introduces the players with a lobby code and relays connections that cannot go direct.',
+        'One player\'s game hosts the session, in a browser or a desktop build; WASD Engine still brokers the connection: it runs the lobbies and their codes, connects each player to the host, and relays connections that cannot go direct.',
         'The free relay has a monthly fair-use amount per game; past it, players whose networks block a direct connection cannot join until the next month.',
         'A host playing in a browser has to keep the game\'s tab open and in front: browsers pause hidden tabs, which pauses the game for everyone.',
         'The session ends when the host leaves.',

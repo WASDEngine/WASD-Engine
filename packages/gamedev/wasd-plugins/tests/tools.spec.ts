@@ -383,16 +383,17 @@ describe('wasdToolDefinitions', () => {
     expect(own.output.render({}, seen).map(block => block.type)).toEqual(['text'])
   })
 
-  it('tells the agent that a release builds for desktop first, checks a Web build before it uploads it, and changes nothing in the game', () => {
+  it('tells the agent that a release builds for desktop first, asks the user where to share it and which builds, recommending Explore and the Web, checks a Web build before it uploads it, and changes nothing in the game', () => {
     const definitions = wasdToolDefinitions(host(), LENGTHS)
     const release = definitions.find(definition => definition.name === 'wasd_release_game')!
     expect(release.description).toContain('Release the Godot game on WASD Engine: build it for Windows and macOS, upload both builds as the game\'s next version (1, 2, 3, ...) with its preview, and return its share link.')
-    expect(release.description).toContain('desktop is the main way to play, so pass web true only when the user asks for browser play.')
+    expect(release.description).toContain('Unless the user already chose, as a request that names the arguments does, first ask them where to share the game, Explore page link (recommended) or Private link, and which builds to release, Windows / Mac / Web (recommended) or Windows / Mac download only.')
     expect(release.description).toContain('With web true, a Web check opens the Web build in a browser before anything is uploaded: when the game does not start, crashes, stops answering, or prints errors there, the call publishes nothing and fails with what the check saw and a screenshot of the page.')
     expect(release.description).toContain('release the game as it is: do not change it in the same turn.')
     expect(release.parameters).toMatchObject({
       properties: {
-        web: { description: expect.stringContaining('Pass true only when the user asks for the game to play in a browser.') as string },
+        visibility: { description: expect.stringContaining('Pass the user\'s choice: public for Explore page link, the recommended one, or private for Private link.') as string },
+        web: { description: expect.stringContaining('Pass the user\'s choice: true for Windows / Mac / Web, the recommended one, or false for Windows / Mac download only.') as string },
         check: { description: expect.stringContaining('Pass false only when the user, told what the check found, asks to release the build as it is.') as string },
       },
     })
@@ -452,8 +453,10 @@ describe('wasdMcpProvider', () => {
     // The overview lists the description, which asks the agent to suggest a release and links Explore.
     expect(provider.description).toBe('Export the game and release it with a share link, private or public on Explore '
       + '(https://wasdengine.test/explore). Suggest a release when the game first plays and after big changes.')
-    expect(provider.instructions).toContain('When the game first plays, and after each substantial change, suggest a release as your next step, '
-      + 'with a private link or public on Explore (https://wasdengine.test/explore), but release only when the user asks to;')
+    expect(provider.instructions).toContain('When the game first plays, and after each substantial change, suggest a release as your next step, but release only when the user asks to. '
+      + 'Unless they already chose, first ask them two questions, each with the recommended option first: where to share the game, Explore page link (recommended), '
+      + 'which lists it on Explore (https://wasdengine.test/explore), or Private link, which only people with the link can open; and which builds to release, '
+      + 'Windows / Mac / Web (recommended), whose page also plays the game in a browser, or Windows / Mac download only. Pass their answers as visibility and web,')
     expect(provider.instructions).toContain('wasd_export_mobile builds it for Android and iOS into its .wasdengine/mobile folder')
     expect(release.inputSchema?.required).toEqual(['project'])
     const agent = { id: 'session' }
@@ -500,7 +503,7 @@ describe('wasdMcpProvider', () => {
     await writeFile(join(dir, 'web-check.jpg'), 'SHOT')
     const provider = wasdMcpProvider(wasdToolDefinitions(host(), LENGTHS, 'connected'), credits(), EXPLORE)
     expect(provider.instructions).toContain('wasd_release_game builds the project for Windows and macOS and publishes both builds as the game\'s next numbered version on WASD Engine with the recorded preview')
-    expect(provider.instructions).toContain('web true also publishes a Web build, which the page then also plays in a browser, so pass it only when the user asks for browser play')
+    expect(provider.instructions).toContain('web true also publishes a Web build, which the page then also plays in a browser; visibility public also lists the game on Explore, and private keeps it off.')
     expect(provider.instructions).toContain('Release the game as it is: with web true, wasd_release_game first checks the Web build in a browser and publishes nothing when the game does not start, crashes, stops answering, or prints errors there; then tell the user what the check found, and change the game only when they ask.')
     const exporter = provider.tools().find(tool => tool.name === 'wasd_export_web')!
     const release = provider.tools().find(tool => tool.name === 'wasd_release_game')!
