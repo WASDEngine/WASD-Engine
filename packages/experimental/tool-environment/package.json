@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-tool-environment",
   "description": "Lets the model switch the host that tool calls run on among registered execution environments",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publishConfig": {
     "access": "public"
   },

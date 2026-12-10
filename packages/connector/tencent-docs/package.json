@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-tencent-docs",
   "description": "Tencent Docs plugin: Tencent Docs' hosted MCP server, authorized through the shared MCP manager",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"

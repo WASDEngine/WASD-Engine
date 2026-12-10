@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-environment",
   "description": "Runs tool-owned functions in provider-managed execution processes, with calls back to host handlers",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publishConfig": {
     "access": "public"
   },

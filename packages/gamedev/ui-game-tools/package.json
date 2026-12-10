@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-game-tools",
   "description": "Game tools tab on the Web Plugins page: the game tools with their logos, Loader state, and profile switches",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publishConfig": {
     "access": "public"
   },

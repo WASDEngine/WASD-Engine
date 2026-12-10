@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-cua-bundle",
   "description": "Optional Computer Use for macOS and Windows",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"

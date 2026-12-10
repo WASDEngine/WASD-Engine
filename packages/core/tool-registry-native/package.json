@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-tool-registry-native",
   "description": "Native tool registry plugin",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publishConfig": {
     "access": "public"
   },

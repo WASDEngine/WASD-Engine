@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "release": "1.0.0",
+  "release": "1.1.0",
   "addons": {
     "active-ragdoll": {
       "version": "0.2.0",
@@ -143,8 +143,8 @@
       "sha256": "f952f439364cc891fac14e7c022a6f4b53d85d22653f90697258673f02665936"
     },
     "wasd-cloth": {
-      "version": "1.1.0",
-      "sha256": "263dca9ec902bc06808fe387c4b3aff138dbe43c5f3fc3ebe813d71fa465b264"
+      "version": "1.1.1",
+      "sha256": "44a0affdd45c925bc51b3e70fbccc86306cf72fa8a5afaf08f51bffed1a34c1c"
     },
     "wasd-crowd": {
       "version": "1.0.0",
@@ -167,12 +167,12 @@
       "sha256": "ef1f5741c4c9aeaa7a8f55d4b57adfe34fa1ac1b54c773f0c747b7946cfe4c4f"
     },
     "wasd-loading": {
-      "version": "1.0.0",
-      "sha256": "030dc3b6b27506a1c0fcfc310a92e1aedb869222572f233486bce9082a2a8ae5"
+      "version": "1.0.1",
+      "sha256": "82b73e84b88f156c2a94b710386bbfb2eabef1b5465dfd8d2ee0a08f2d3acc3b"
     },
     "wasd-look": {
-      "version": "1.0.0",
-      "sha256": "d07634a4a67a7be58aa3a61fd50657a7ec2778b34e4f1e25747ed0abb1cda46b"
+      "version": "1.0.1",
+      "sha256": "79d2681f229bacfac220eaca7245055c2036c36285a422fee73a35968dfb92f0"
     },
     "wasd-materials": {
       "version": "1.1.0",
@@ -183,12 +183,12 @@
       "sha256": "ada19e846ffe92b69fd8d9910f66c768151f7c34ffbeb4e1a86ccbc75f69a8b7"
     },
     "wasd-ui": {
-      "version": "2.0.0",
-      "sha256": "c7c1ea68642e67fe07f9156ad81f42678dab3e667838b30d120257796952aa29"
+      "version": "2.0.1",
+      "sha256": "274d11674576c6e5659ecc9aff7dfbcda3d486ebda8e29e31d0ebd8c0a6a6205"
     },
     "wasd-water": {
-      "version": "1.0.1",
-      "sha256": "13da50e395632de9c30e2d59b44ecdc39159bc60f59d7b345d7c4f9784cb84ae"
+      "version": "1.0.2",
+      "sha256": "69779d71c57adfd28b931a77c75d7ce0d4c591a11e4652aa3fe3b3e472c38e5a"
     },
     "wasd-weather": {
       "version": "1.0.0",
