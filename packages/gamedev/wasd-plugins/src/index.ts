@@ -18,7 +18,7 @@
  * connected agent is credited by the model it names when it creates the project, runs the game, or releases it, and
  * until then by its application's name.
  * While the Godot plugin and the action card service exist, the `share` section has the Session's agent offer a
- * release when the game first plays and after each substantial change, as a `share_game` card whose body in the window
+ * release when the game first plays and after every later change, as a `share_game` card whose body in the window
  * asks the agent to share the game with a private link or on the Explore page that `exploreUrl` names.
  * With `browser` on, as in the Desktop app, the Session's agent also gets the `browser_*` tools, which the window
  * carries out on a Browser tab in the right Sidebar through the same Remote.
@@ -569,7 +569,7 @@ export default class WasdPlugins extends TypertRemoteService {
       scope.inject(['systemPrompt'], (inner) => {
         inner.systemPrompt.section({ name: 'multiplayer', order: inner.systemPrompt.getSectionOrder(SECTION_ANCHOR), text: MULTIPLAYER_PROMPT })
       })
-      // The agent offers a release with a share card when the game first plays and after each substantial change.
+      // The agent offers a release with a share card when the game first plays and after every later change.
       scope.inject(['systemPrompt', 'actionCards'], (inner) => {
         inner.systemPrompt.section({
           name: 'share', order: inner.systemPrompt.getSectionOrder(SECTION_ANCHOR), text: sharePrompt(config.exploreUrl), interpolate: false,

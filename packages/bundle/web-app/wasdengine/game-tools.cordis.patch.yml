@@ -18,7 +18,7 @@
 # `create_game_project` with `newGameGuidance`; `ui-game-mcp` mounts its browser half, the sign-in dialog's setup
 # panel. `wasd-plugins` is WASD Engine Plugins, WASD Engine's own features: the Web export and release tools, which
 # record under `dataRoot` which project folders released each game, the Export / Share and Multiplayer buttons, the
-# share card that its system prompt section has the agent offer when a game first plays and after each substantial
+# share card that its system prompt section has the agent offer when a game first plays and after every later
 # change, the Play page and its Play and Build switch, and, in the Desktop profile, whose Browser tabs the window can
 # drive (the `ui-sidebar-browser` row's condition), the agent's `browser_*` tools and the game library, which installs
 # games from the site under `dataRoot` and starts them. The plugin manager refuses to switch it off (official-bundles
