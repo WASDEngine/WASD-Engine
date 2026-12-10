@@ -911,11 +911,13 @@ def output_format(settings, video):
     settings.file_format = 'FFMPEG' if video else 'PNG'
 
 
-def partial_path(output):
-    """The temporary file beside ``output`` that the render writes first. Blender reads a run of ``#`` in a file name
-    as a frame number, so the temporary file's name has ``_`` in their place."""
+def partial_path(output, token):
+    """The temporary file beside ``output`` that the render writes first, ``.<name>.<token>.rendering.mp4``, where
+    ``token`` is the edit's ``render_token``, random for each call of the tool, so calls that render one output never
+    share the file. Blender reads a run of ``#`` in a file name as a frame number, so the temporary file's name has
+    ``_`` in their place."""
     stem = os.path.splitext(os.path.basename(output))[0].replace('#', '_')
-    return os.path.join(os.path.dirname(output), f'.{stem}.rendering.mp4')
+    return os.path.join(os.path.dirname(output), f'.{stem}.{token}.rendering.mp4')
 
 
 def render_video(bpy, scene, edit, total):
@@ -923,7 +925,7 @@ def render_video(bpy, scene, edit, total):
     render = scene.render
     output = edit['output']
     os.makedirs(os.path.dirname(output), exist_ok=True)
-    partial = partial_path(output)
+    partial = partial_path(output, edit['render_token'])
     scene.frame_start, scene.frame_end = 1, total
     output_format(render.image_settings, True)
     ffmpeg = render.ffmpeg
