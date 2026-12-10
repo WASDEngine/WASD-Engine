@@ -1,4 +1,4 @@
-"""Smoke test for the mpfb catalog entry (MPFB 2.0.18 on bpy 5.2.3). Assumes MPFB is enabled.
+"""Smoke test for the mpfb catalog entry (MPFB 2.0.18 on bpy 5.2.5). Assumes MPFB is enabled.
 
 Creates humans with MPFB's HumanService, adds the game_engine skeleton, bakes the body for export, decimates it,
 exports a skinned .glb and imports it back. Then dresses a human from the MakeHuman system assets that WASD Engine

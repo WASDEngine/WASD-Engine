@@ -452,8 +452,9 @@ describe('wasdMcpProvider', () => {
     await expect(mobile.prepare!({ project: 'relative' }, { session: vi.fn() } as never)).rejects.toThrow(/project must be an absolute path/u)
     // The overview lists the description, which asks the agent to suggest a release and links Explore.
     expect(provider.description).toBe('Export the game and release it with a share link, private or public on Explore '
-      + '(https://wasdengine.test/explore). Suggest a release when the game first plays and after big changes.')
-    expect(provider.instructions).toContain('When the game first plays, and after each substantial change, suggest a release as your next step, but release only when the user asks to. '
+      + '(https://wasdengine.test/explore). Suggest a release when the game first plays and after every change.')
+    expect(provider.instructions).toContain('When the game first plays, and again after every later change, however small, suggest a release as your next step, '
+      + 'even when the user declined the last one, but release only when the user asks to. '
       + 'Unless they already chose, first ask them two questions, each with the recommended option first: where to share the game, Explore page link (recommended), '
       + 'which lists it on Explore (https://wasdengine.test/explore), or Private link, which only people with the link can open; and which builds to release, '
       + 'Windows / Mac / Web (recommended), whose page also plays the game in a browser, or Windows / Mac download only. Pass their answers as visibility and web,')

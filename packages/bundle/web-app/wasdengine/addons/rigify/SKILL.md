@@ -1,9 +1,9 @@
 ---
 name: rigify
-description: Rigify 0.6.10, Blender 5.2.3's built-in auto-rigger, is enabled for this project's Blender and gives human and animal meta-rigs, generated control rigs with DEF- deform bones, automatic weights, and a deform-only skeleton for Godot. Load before rigging, skinning or animating a character in Blender.
+description: Rigify 0.6.10, Blender 5.2.5's built-in auto-rigger, is enabled for this project's Blender and gives human and animal meta-rigs, generated control rigs with DEF- deform bones, automatic weights, and a deform-only skeleton for Godot. Load before rigging, skinning or animating a character in Blender.
 ---
 
-# Rigify 0.6.10 (Blender 5.2.3, headless)
+# Rigify 0.6.10 (Blender 5.2.5, headless)
 
 In each Blender Session, first run `import wasd_addons; wasd_addons.enable("rigify")` with `mcp__wasd_blender__execute_python`. It is idempotent, survives `new_scene`, and must be repeated after a tool result says the worker's state was lost. All code below runs in `execute_python` (set `result` to return values).
 

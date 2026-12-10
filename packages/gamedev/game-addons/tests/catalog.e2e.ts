@@ -10,7 +10,7 @@
  * its smoke test names, and its guide then says what the add-on does on the Web; no folder that a `.gdignore` file
  * hides from Godot holds a script, scene, resource, or shader, which an export would leave out; and no two add-ons
  * that install together declare the same global class, which would stop both from loading.
- * Godot add-ons need `WASD_LIBGODOT_DIR`, an installed runtime folder; Blender add-ons need uv's cached bpy 5.2.3; the
+ * Godot add-ons need `WASD_LIBGODOT_DIR`, an installed runtime folder; Blender add-ons need uv's cached bpy 5.2.5; the
  * archives download from their pinned URLs, into `WASD_ADDON_ARCHIVES` when it is set so that later runs reuse them.
  * Where the Compatibility renderer draws on the processor, as on GitHub's macOS runners, whose OpenGL is Apple's
  * software renderer, a rendering smoke test gets `SOFTWARE_RENDER_BUDGET` times its time.
@@ -45,7 +45,7 @@ const godotReady = process.platform === 'darwin' && runner !== undefined && libr
 const WORKER = fileURLToPath(new URL('../../blender/py/wasd_blender_worker.py', import.meta.url))
 const CHECK_SCRIPT = fileURLToPath(new URL('../../godot/runtime/wasd_check.gd', import.meta.url))
 const uv = await findUv({ uvPath: '' }, nodeBlenderSetupHost(64 * 1024))
-const uvRun = (uvPath: string): string[] => [uvPath, 'run', '--offline', '--python', '3.13', '--no-project', '--with', 'bpy==5.2.3', 'python', '-I']
+const uvRun = (uvPath: string): string[] => [uvPath, 'run', '--offline', '--python', '3.13', '--no-project', '--with', 'bpy==5.2.5', 'python', '-I']
 const bpyReady = uv !== undefined && spawnSync(uv, [...uvRun(uv).slice(1), '-c', 'import bpy'], { stdio: 'ignore', timeout: 300_000 }).status === 0
 
 const TEMPLATE = 'config_version=5\n\n[application]\n\nconfig/name="Add-on smoke"\nconfig/features=PackedStringArray("4.7")\n'
@@ -275,7 +275,7 @@ describe('the shipped catalog on Godot 4.7.2', () => {
 
 const blenderAddons = catalog.entries.filter(addon => addon.host === 'blender')
 
-describe.runIf(blenderAddons.length > 0)('the shipped catalog on bpy 5.2.3', () => {
+describe.runIf(blenderAddons.length > 0)('the shipped catalog on bpy 5.2.5', () => {
   for (const entry of blenderAddons) {
     it.skipIf(!bpyReady)(`${entry.id} installs into the store, enables in a Blender worker, passes its smoke test, and stays enabled after new_scene`, async () => {
       const spec = SmokeSpec.parse(JSON.parse(await readFile(join(SMOKE_DIR, entry.id, 'smoke.json'), 'utf8')))

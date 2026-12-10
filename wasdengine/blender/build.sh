@@ -14,7 +14,7 @@
 #
 #   --out <dir>                 output directory (required); the Python archive, the wheels, and the stage go under it
 #   --target <target>           darwin-arm64 (default) or win32-x64
-#   --version <version>         runtime version (default 5.2.3-wasd.1)
+#   --version <version>         runtime version (default 5.2.5-wasd.1)
 #   --install <root>            install the archive into <root>/<target>/, such as
 #                               packages/gamedev/blender/runtime
 #   --repository <owner/name>   GitHub repository whose release blender-<version> hosts
@@ -31,8 +31,8 @@ darwin_arm64_python_sha256=8392b6ea51d94391befb2c31ebe75463f045d0b69dfcf5e1bb323
 win32_x64_python_sha256=7369f7a35f261222a6ac8b3a87c1c88eeebee8af945d85346202591a64038dd3
 # The bpy version that the requirements files pin, and the tag and commit of the same Blender in Blender's source
 # repository, which SOURCE.txt names.
-bpy_version=5.2.3
-blender_commit=e13b728c6880d3084d9d57c30031ed5df8b39dee
+bpy_version=5.2.5
+blender_commit=5f2fd03c4701bff02694e06c861d9a4658155710
 # The oldest macOS that the Desktop app supports (its LSMinimumSystemVersion); every program and library must run on it.
 minimum_macos=13.0
 
@@ -42,7 +42,7 @@ source "$script_dir/../lib.sh"
 
 out_dir=
 key=darwin-arm64
-version=5.2.3-wasd.1
+version=5.2.5-wasd.1
 install_root=
 repository=WASDEngine/WASD-Engine
 while [ "$#" -gt 0 ]; do

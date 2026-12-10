@@ -3,7 +3,7 @@ name: mpfb
 description: MPFB 2.0.18 (MakeHuman Plugin for Blender) is installed for this project's Blender with MakeHuman's CC0 system assets. One call makes a rigged, dressed human with a good-looking face that looks natural in a game, by gender, age, ethnicity, eye and hair color, hair, and clothes; a second gives it a face that a game can move, and a third writes the .glb. Load before making human characters in Blender.
 ---
 
-# MPFB 2.0.18 (MakeHuman) on Blender 5.2.3, headless
+# MPFB 2.0.18 (MakeHuman) on Blender 5.2.5, headless
 
 In each Blender Session, first run `import wasd_addons; wasd_addons.enable("mpfb")` with `mcp__wasd_blender__execute_python`. It points MPFB at MakeHuman's system assets, offers the module `wasd_mpfb`, is idempotent, survives `new_scene`, and must be repeated after a tool result says the worker's state was lost. All code below runs in `execute_python` (set `result` to return values).
 

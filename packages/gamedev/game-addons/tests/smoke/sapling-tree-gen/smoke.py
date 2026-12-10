@@ -1,4 +1,4 @@
-"""Smoke test for the sapling-tree-gen catalog entry (Sapling Tree Gen 1.0.0 on bpy 5.2.3). Assumes it is enabled.
+"""Smoke test for the sapling-tree-gen catalog entry (Sapling Tree Gen 1.0.0 on bpy 5.2.5). Assumes it is enabled.
 
 Generates a low-poly tree from a built-in preset with overrides, checks seeds, converts it to one mesh within a
 triangle budget, exports a .glb and imports it back.
