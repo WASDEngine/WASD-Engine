@@ -25,6 +25,7 @@ import type {
   GodotViewItem,
 } from '../src/types.ts'
 import { GodotToolCard } from '../src/client/cards.tsx'
+import { GameGuideCard } from '../src/client/GameGuideCard.tsx'
 import { GameTab, GameTabTitle, type GameTabInjected } from '../src/client/GameTab.tsx'
 import { en, NS, zh } from '../src/client/locales.ts'
 import { inject, mountGame, TAB_ID, TAB_KIND } from '../src/client/mount.ts'
@@ -149,6 +150,7 @@ async function base() {
     children: {
       'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
       'sidebar.right.pane.tab.title': { kind: 'keyed', scope: 'session' },
+      'sidebar.right.tab.guide.entry': { kind: 'keyed', scope: 'session' },
       'tool.call.toolview': { kind: 'keyed', scope: 'session' },
       'game-mcp.projects.play': { kind: 'single', scope: 'root' },
     },
@@ -160,7 +162,7 @@ async function fixture() {
   const b = await base()
   const fiber = b.ctx.plugin({ inject: [...inject], apply: (plugin: Context) => mountGame(plugin, REMOTE) })
   await fiber
-  const entry = (slot: 'sidebar.right.pane.tab' | 'sidebar.right.pane.tab.title' | 'tool.call.toolview', key: string) =>
+  const entry = (slot: 'sidebar.right.pane.tab' | 'sidebar.right.pane.tab.title' | 'sidebar.right.tab.guide.entry' | 'tool.call.toolview', key: string) =>
     b.ctx.slots.entries(slot).find(candidate => candidate.options.key === key)
   const face = (sessionId: SessionId): GameTabInjected => {
     const factory = entry('sidebar.right.pane.tab', TAB_ID)?.inject
@@ -178,14 +180,14 @@ describe('mountGame registration', () => {
     expect(inject).toEqual(['remote', 'slots', 'locale', 'sidebarRightTabs', 'sidebarRight', 'sessions', 'shortcuts'])
   })
 
-  it('registers the Game tab type with its guide entry, its body and title, the tool cards, and the copy', async () => {
+  it('registers the Game tab type with its guide entry and card, its body and title, the tool cards, and the copy', async () => {
     const f = await fixture()
     const type = f.kinds.get(TAB_KIND)
     expect(type).toMatchObject({ id: TAB_ID, kind: 'godot', priority: 'builtin', keepMounted: true })
     expect([en['tab.title'], zh['tab.title']]).toContain(type?.title('sidebar://godot'))
     expect(type?.guide).toHaveLength(1)
     const guide = type?.guide?.[0]
-    expect(guide).toMatchObject({ id: 'play', order: 40 })
+    expect(guide).toMatchObject({ id: 'play', order: 1 })
     expect([en['guide.title'], zh['guide.title']]).toContain(guide?.title())
     expect([en['guide.description'], zh['guide.description']]).toContain(guide?.description?.())
     const Icon = guide?.icon
@@ -194,6 +196,7 @@ describe('mountGame registration', () => {
     expect(renderToStaticMarkup(createElement(Icon))).toContain('width="16"')
     expect(f.entry('sidebar.right.pane.tab', TAB_ID)).toMatchObject({ component: GameTab, locale: NS })
     expect(f.entry('sidebar.right.pane.tab.title', TAB_ID)).toMatchObject({ component: GameTabTitle, locale: NS })
+    expect(f.entry('sidebar.right.tab.guide.entry', TAB_ID)).toMatchObject({ component: GameGuideCard })
     expect(f.ctx.slots.entries('tool.call.toolview').map(item => [item.options.key, item.component, item.locale])).toEqual([
       ['godot_screenshot', GodotToolCard, NS],
       ['godot_play', GodotToolCard, NS],
@@ -213,6 +216,7 @@ describe('mountGame registration', () => {
     expect(f.kinds.has(TAB_KIND)).toBe(false)
     expect(f.ctx.slots.entries('sidebar.right.pane.tab')).toEqual([])
     expect(f.ctx.slots.entries('sidebar.right.pane.tab.title')).toEqual([])
+    expect(f.ctx.slots.entries('sidebar.right.tab.guide.entry')).toEqual([])
     expect(f.ctx.slots.entries('tool.call.toolview')).toEqual([])
     expect(f.ctx.slots.entries('game-mcp.projects.play')).toEqual([])
     expect(f.ctx.locale.bind(NS)('tab.title')).toBe('tab.title')

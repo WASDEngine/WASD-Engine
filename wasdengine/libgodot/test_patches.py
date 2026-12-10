@@ -1,5 +1,6 @@
 """Tests for patches/: the series that build.sh applies in file-name order, each hunk's line counts, the GDScript
-profiling changes of patch 0004 that the harness relies on, and the macOS export's escaped executable name of patch 0005.
+profiling changes of patch 0004 that the harness relies on, the macOS export's escaped executable name of patch 0005, and
+the XML escaping of Godot's PList class in patch 0006, through which Godot's code signer reads that name back.
 
 Run with: python3 -B -m unittest discover --start-directory wasdengine/libgodot --pattern 'test_*.py'
 """
@@ -19,6 +20,7 @@ HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 SECTION_LINES = re.compile(r"^(?:(?:new|deleted) file mode \d+|index [0-9a-f]+\.\.[0-9a-f]+(?: \d+)?|--- (?:a/\S+|/dev/null)|\+\+\+ (?:b/\S+|/dev/null))\Z")
 VM = "modules/gdscript/gdscript_vm.cpp"
 MACOS_EXPORT = "platform/macos/export/export_plugin.cpp"
+PLIST = "core/io/plist.cpp"
 
 
 class Hunk(NamedTuple):
@@ -84,7 +86,7 @@ def parse(text: str) -> Dict[str, List[Hunk]]:
 class PatchSeriesTest(unittest.TestCase):
     def test_the_patches_are_numbered_in_the_order_build_sh_applies_them(self) -> None:
         names = patch_names()
-        self.assertGreaterEqual(len(names), 5)
+        self.assertGreaterEqual(len(names), 6)
         numbers = []
         for name in names:
             match = NAME.match(name)
@@ -149,6 +151,23 @@ class MacOSExecutableNamePatchTest(unittest.TestCase):
         added = [line[1:] for hunk in files[MACOS_EXPORT] for line in hunk.lines if line.startswith("+")]
         self.assertEqual(removed, ['\t\t\tstrnew += lines[i].replace("$binary", p_binary) + "\\n";'])
         self.assertEqual(added, ['\t\t\tstrnew += lines[i].replace("$binary", p_binary.xml_escape(true)) + "\\n";'])
+
+
+class PlistXmlEscapingPatchTest(unittest.TestCase):
+    def test_plist_escapes_the_keys_and_strings_it_writes_and_unescapes_the_ones_it_reads(self) -> None:
+        # Godot's code signer reads CFBundleExecutable, which patch 0005 escapes, through PList, and writes the file names of
+        # _CodeSignature/CodeResources with it; without this patch it leaves the build of a game named with an & unsigned.
+        names = [name for name in patch_names() if name.startswith("0006-")]
+        self.assertEqual(len(names), 1)
+        files = parse(read_patch(names[0]))
+        self.assertEqual(list(files), [PLIST])
+        added = [line[1:].strip() for hunk in files[PLIST] for line in hunk.lines if line.startswith("+")]
+        self.assertEqual(added, [
+            "p_stream += String::utf8(data_string).xml_escape();",
+            "p_stream += E.key.xml_escape();",
+            "key = value.xml_unescape();",
+            "var = PListNode::new_string(value.xml_unescape());",
+        ])
 
 
 if __name__ == "__main__":

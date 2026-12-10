@@ -19,8 +19,9 @@ export function browserDefinition(t: TranslateNS<'sidebarBrowser'>): SidebarRigh
     multiple: true,
     priority: 'builtin',
     title: () => t('type.label'),
+    // WASD Engine: the Browser card follows the game cards (orders 1 to 3) and precedes Workspace files (10).
     guide: [{
-      id: 'new', commandId: 'browser.new' as ShortcutCommandId, order: 30, title: () => t('guide.title'),
+      id: 'new', commandId: 'browser.new' as ShortcutCommandId, order: 5, title: () => t('guide.title'),
       description: () => t('guide.description'), icon: GuideArtworkBrowser,
     }],
   }

@@ -1,10 +1,12 @@
 /**
  * The main column while the user builds games through another agent, in place of the conversation: the Your games
- * heading over the game projects, most recently active first, as square tiles in a left-aligned grid. Other plugins fill
- * each tile: `game-mcp.projects.cover` with its picture, the devlog's latest clip, over a placeholder that shows while it
- * has none; `game-mcp.projects.play` with the Play pill in its middle, which shows the game in the right column's Game
- * tab; and `game-mcp.projects.actions` with the labeled buttons under its title, such as Export / Share and Create
- * devlog, which give a prompt for the agent. The middle of the tile follows the project's folder (`ProjectButtons.tsx`):
+ * heading over the game projects, most recently active first, as square tiles in a left-aligned grid. A click on a
+ * tile's square outside its pills opens the project as its button in the sidebar's game list does: the window shows its
+ * Session and expands the Session's right column (`open-game.ts`). Other plugins fill each tile:
+ * `game-mcp.projects.cover` with its picture, the devlog's latest clip, over a placeholder that shows while it has none;
+ * `game-mcp.projects.play` with the Play pill in its middle, which shows the game in the right column's Game tab; and
+ * `game-mcp.projects.actions` with the labeled buttons under its title, such as Export / Share and Create devlog, which
+ * give a prompt for the agent. The middle of the tile follows the project's folder (`ProjectButtons.tsx`):
  * while it holds no game yet, Start developing alone opens a dialog that writes the start of a prompt for the agent;
  * once it holds one, Keep developing beside the Play pill opens a dialog with a prompt that continues the game. While
  * the window lists no project, the view shows the New game tile, which looks like a project's tile and opens the Create
@@ -18,6 +20,7 @@ import { useEffect, useId, useMemo, useRef } from 'react'
 import { IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { AgentProjectListInjected } from './AgentProjectList.tsx'
 import { AgentLogos, PromptBox, type AgentSetupInjected } from './AgentSetup.tsx'
 import type { NS } from './locales.ts'
 import { ProjectButtons, type ProjectButtonsInjected } from './ProjectButtons.tsx'
@@ -29,9 +32,10 @@ import buttons from './ProjectButtons.module.css'
 
 /**
  * Registration-side dependencies of the projects view: the setup's, the tile buttons' read of a project's folder, the
- * switch's progress and save, and the New game tile's request for the Create game project dialog.
+ * switch's progress and save, the opening of a project that the sidebar's game list shares, and the New game tile's
+ * request for the Create game project dialog.
  */
-export type AgentProjectsInjected = AgentSetupInjected & ProjectButtonsInjected & WorkflowToggleInjected & {
+export type AgentProjectsInjected = AgentSetupInjected & ProjectButtonsInjected & WorkflowToggleInjected & AgentProjectListInjected & {
   /** Open the Create game project dialog, as the Build button's first click does while no project exists. */
   readonly newGame: () => void
 }
@@ -46,7 +50,7 @@ export type AgentProjectsProps = PropsRuntime<'main'> & PropsLocale<typeof NS> &
  * @returns the view, which fills the main column.
  */
 export function AgentProjects({
-  useServer, useWorkspaces, useSessions, useOnboarding, copyText, projectState, newGame, setWorkflow, focusHandoff,
+  useServer, useWorkspaces, useSessions, useOnboarding, copyText, projectState, open, newGame, setWorkflow, focusHandoff,
   renderSlot, t,
 }: AgentProjectsProps) {
   const snapshot = useServer(value => value)
@@ -100,6 +104,8 @@ export function AgentProjects({
                 <div className={css.tile}>
                   <span className={css.placeholder} aria-hidden="true">{initial(row.title)}</span>
                   <div className={css.cover}>{renderSlot(PROJECT_COVER_SLOT, owner)}</div>
+                  <button type="button" className={css.open} aria-label={t('projects.open', { title: row.title })}
+                    aria-current={row.current ? 'true' : undefined} onClick={() => { open(row.workspaceId) }} />
                   <div className={css.play}>
                     <div className={css.playRow}>
                       <ProjectButtons project={owner} agent={agent} projectState={projectState} copyText={copyText} t={t}

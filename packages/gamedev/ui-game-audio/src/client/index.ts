@@ -174,7 +174,7 @@ export function apply(ctx: Context, config: Required<Config> = Config({})): void
     kind: TAB_KIND,
     priority: 'builtin',
     title: () => t('tab.title'),
-    guide: [{ id: 'listen', order: 46, title: () => t('guide.title'), description: () => t('guide.description'), icon: AudioGlyph }],
+    guide: [{ id: 'listen', order: 3, title: () => t('guide.title'), description: () => t('guide.description'), icon: AudioGlyph }],
   }), 'ui-game-audio: Audio tab type')
   ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab', key: TAB_ID, locale: NS, inject: tabFace,

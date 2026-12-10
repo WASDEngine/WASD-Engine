@@ -23,6 +23,7 @@
     { "path": "../../client/ui-settings/tsconfig.client.json" },
     { "path": "../../client/ui-settings-account" },
     { "path": "../../client/ui-sidebar" },
+    { "path": "../../client/ui-sidebar-right" },
     { "path": "../../client/ui-slots" },
     { "path": "../../client/ui-workspace/tsconfig.client.json" },
     { "path": "../../core/session" },

@@ -7,18 +7,20 @@
  * project's actions and the project folders read through the game MCP Remote for the tiles' buttons, the New game tile's
  * request for the Create game project dialog, which then offers no Open existing folder, the games as buttons in place of
  * the sidebar's Workspace browser, a sidebar without New Session, and the Connect another agent row above Join Discord at
- * the sidebar foot; and the switch between the built-in agent and the user's own agent in the conversation header's
- * trailing seat, which shares its save and focus hand-off with the projects view's.
+ * the sidebar foot, where a game opened from its tile or the sidebar list expands the right column of its Session; and
+ * the switch between the built-in agent and the user's own agent in the conversation header's trailing seat, which
+ * shares its save and focus hand-off with the projects view's.
  */
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import { Config as OnboardingConfig } from '@deepseek-ai/dsh-client-ui-settings-account'
 import type { OnboardingWorkflow } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type { GameProjectDialogInjected } from '@deepseek-ai/dsh-client-ui-workspace/src/client/wasdengine/game-project.tsx'
+import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { cleanup, screen } from '@testing-library/react'
 import { afterEach, expect, vi } from 'vitest'
-import { AgentProjectList } from '../src/client/AgentProjectList.tsx'
+import { AgentProjectList, type AgentProjectListInjected } from '../src/client/AgentProjectList.tsx'
 import { AgentProjects, type AgentProjectsInjected } from '../src/client/AgentProjects.tsx'
 import { AgentLogoRow, AgentSetupIcon, AgentSetupSection, AgentSetupStep } from '../src/client/AgentSetup.tsx'
 import { AgentSetupLink } from '../src/client/AgentSetupLink.tsx'
@@ -146,6 +148,40 @@ it('shows the projects view in place of the conversation while the user builds g
   expect(occupant('game-mcp.projects.cover')).toEqual([])
   expect(occupant('game-mcp.projects.play')).toEqual([])
   expect(c.ctx.slots.entriesOfSlot('main').find(entry => entry.options.key === 'conversation')?.component).not.toBe(AgentProjects)
+}, 60_000)
+
+it('opens a game from its tile or from the sidebar list and expands the right column of the Session the window shows', async ({ mock, start }) => {
+  mock.unary('settings/describe', onboardingServed('agent'))
+  const c = await start()
+  const tiles = () => c.ctx.slots.entries('main').find(entry => entry.component === AgentProjects)?.inject
+  await vi.waitFor(() => { expect(tiles()).toBeDefined() })
+  const tilesInject = tiles()
+  const tilesFace = (tilesInject as (() => AgentProjectsInjected) & NonNullable<typeof tilesInject>)()
+  const listInject = c.ctx.slots.entries('sidebar.workspaces').find(entry => entry.component === AgentProjectList)?.inject
+  const listFace = (listInject as (() => AgentProjectListInjected) & NonNullable<typeof listInject>)()
+  const workspace = c.ctx.get('uiWorkspace')
+  const sidebar = c.ctx.get('sidebarRight')
+  if (workspace === undefined || sidebar === undefined) throw new Error('the composition has no Workspace navigation or right column')
+  // Opening connects the Workspace through the Host; the stand-in names the Session it opens, as a real opening does.
+  const racer = brandString<SessionId>('session-racer')
+  const openWorkspace = vi.spyOn(workspace, 'openWorkspace').mockImplementation(async (_workspaceId, beforeOpen) => { beforeOpen?.(racer) })
+  // The window draws the Session's column, which the column's state comes with, in a render after the Session shows.
+  const onScreen = vi.spyOn(sidebar.mounted, 'getSnapshot').mockReturnValue(undefined)
+  let expanded = false
+  const expandIn = vi.spyOn(sidebar, 'expandIn').mockImplementation(() => { expanded = true })
+  vi.spyOn(sidebar, 'isExpanded').mockImplementation(() => expanded)
+  const racerWorkspace = brandString<WorkspaceId>('workspace-racer')
+  tilesFace.open(racerWorkspace)
+  await vi.waitFor(() => { expect(openWorkspace).toHaveBeenCalledWith(racerWorkspace, expect.any(Function)) })
+  expect(expandIn).not.toHaveBeenCalled()
+  onScreen.mockReturnValue(racer)
+  await vi.waitFor(() => { expect(expandIn).toHaveBeenCalledWith(racer) })
+  // The user collapsed the column; picking the game in the sidebar expands it again.
+  expanded = false
+  expandIn.mockClear()
+  listFace.open(racerWorkspace)
+  await vi.waitFor(() => { expect(expandIn).toHaveBeenCalledExactlyOnceWith(racer) })
+  expect(openWorkspace).toHaveBeenCalledTimes(2)
 }, 60_000)
 
 it('keeps the conversation for a user who builds games with WASD Engine on its own', async ({ mock, start }) => {
