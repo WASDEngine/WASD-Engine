@@ -1,11 +1,13 @@
 /**
- * WASD Engine's AI usage row (fork-owned; `wasdengine/FORK.md` lists the fork changes). The WASD Engine account
- * service reports how much of the plan's monthly AI usage is left instead of a dollar balance, and Settings › Account
- * shows it the way the website's account page does: the balance row's amount is the whole percent left, and under the
- * row a bar shows the exact share left, with the day the usage refreshes and the credits left, as a share of a month's
- * usage. While the account can use auto recharge, a row under the bar has the plans page's auto recharge switch, and
- * while it has a referral link, a row shares it. None shows a dollar amount. On the Unlimited tier the amount reads
- * Unlimited, with no bar, and the row says the account has no monthly limit. `AccountSection` renders the parts.
+ * WASD Engine's AI usage row (fork-owned; `wasdengine/FORK.md` lists the fork changes). The WASD Engine account service
+ * reports how much of the plan's monthly AI usage is left instead of a dollar balance, and Settings › Account shows it
+ * the way the website's account page does: the balance row's amount is the whole percent left, and under the row a bar
+ * shows the exact share left, with the day the usage refreshes and the credits left, as a share of a month's usage. On
+ * Free, which includes no monthly AI usage, the service reports the credits left as a share of the free credits every
+ * account gets once, without a refresh day, and the row says they do not refresh. While the account can use auto
+ * recharge, a row under the bar has the plans page's auto recharge switch, and while it has a referral link, a row
+ * shares it. None shows a dollar amount. On the Unlimited tier the amount reads Unlimited, with no bar, and the row
+ * says the account has no monthly limit. `AccountSection` renders the parts.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Button, Switch, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -58,8 +60,21 @@ function creditsLabel(creditsPercent: number, t: Translate): string {
 }
 
 /**
- * The bar of the share left, amber once nothing is, the day the usage refreshes, in UTC as the service counts it, and
- * the credits left, while any are; on the Unlimited tier, only that the account has no monthly limit.
+ * When the usage refreshes, as the day in UTC as the service counts it, or, for a Free account's credits, which the
+ * service reports without a refresh time, that they do not refresh.
+ * @param refreshesAt - the reported refresh time, absent when the usage does not refresh.
+ * @param t - the account copy.
+ * @returns the refresh line.
+ */
+function refreshLabel(refreshesAt: string | undefined, t: Translate): string {
+  if (refreshesAt === undefined) return t('allowanceNoRefresh')
+  const day = new Intl.DateTimeFormat(pageLanguage(), { month: 'long', day: 'numeric', timeZone: 'UTC' })
+  return t('allowanceRefreshes', { date: day.format(new Date(refreshesAt)) })
+}
+
+/**
+ * The bar of the share left, amber once nothing is, the day the usage refreshes or that a Free account's credits do
+ * not, and the credits left, while any are; on the Unlimited tier, only that the account has no monthly limit.
  * @param props - what the account service reported, and the account copy.
  * @returns the part of the AI usage row under its amount.
  */
@@ -67,14 +82,13 @@ export function WasdengineAllowanceMeter({ allowance, t }: { allowance: AccountA
   if (allowance.unlimited === true) {
     return <div className={css.allowance}><div className={css.details}><span>{t('allowanceNoLimit')}</span></div></div>
   }
-  const day = new Intl.DateTimeFormat(pageLanguage(), { month: 'long', day: 'numeric', timeZone: 'UTC' })
   return (
     <div className={css.allowance}>
       <div className={css.meter} data-empty={allowance.remainingShare === 0 ? '' : undefined} aria-hidden="true">
         <div className={css.fill} style={{ width: `${allowance.remainingShare * 100}%` }} />
       </div>
       <div className={css.details}>
-        <span>{t('allowanceRefreshes', { date: day.format(new Date(allowance.refreshesAt)) })}</span>
+        <span>{refreshLabel(allowance.refreshesAt, t)}</span>
         {allowance.creditsPercent !== undefined && <span>{creditsLabel(allowance.creditsPercent, t)}</span>}
       </div>
     </div>

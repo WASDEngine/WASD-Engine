@@ -1,9 +1,10 @@
 /**
  * WASD Engine's allowance and referral link (fork-owned drift spec; `wasdengine/FORK.md` lists the fork changes): the
  * balance read projects the `allowance` that the WASD Engine account service reports beside the wallets, with the
- * credits and the auto recharge switch, and the `referral` link, and drops a malformed one, or a malformed member,
- * without failing the wallet read. Neither carries a dollar amount. The referral link and the auto recharge switch's
- * reply may name only the service's own pages.
+ * credits and the auto recharge switch, and without a refresh time for a Free account's credits, which do not refresh,
+ * and the `referral` link, and drops a malformed one, or a malformed member, without failing the wallet read. Neither
+ * carries a dollar amount. The referral link and the auto recharge switch's reply may name only the service's own
+ * pages.
  */
 import { afterEach, expect, it, vi } from 'vitest'
 import { readAccountDetail } from '../src/details.ts'
@@ -31,10 +32,19 @@ it('projects the allowance beside the wallets', async () => {
   expect(requestAccount).toHaveBeenCalledWith('https://platform.example', '/api/v0/users/get_user_summary', 'token', expect.any(AbortSignal), {})
 })
 
+it('projects a Free account\'s credits, which the service reports without a refresh time', async () => {
+  const allowance = { remaining_percent: 80, remaining_share: 0.8, plan: 'free', used_up: false }
+  await expect(readBalance({ normal_wallets: [], bonus_wallets: [], allowance })).resolves.toEqual({
+    status: 'ready', value: [], bonusWallets: [],
+    allowance: { remainingPercent: 80, remainingShare: 0.8, plan: 'free', usedUp: false },
+  })
+})
+
 it.each([
   { remaining_percent: 38.5, remaining_share: 0.385, refreshes_at: '2026-12-01T00:00:00Z' },
   { remaining_percent: 38, remaining_share: 1.5, refreshes_at: '2026-12-01T00:00:00Z' },
   { remaining_percent: 38, remaining_share: 0.383, refreshes_at: 'December 1' },
+  { remaining_percent: 38, remaining_share: 0.383, refreshes_at: null },
   'all of it',
 ])('drops a malformed allowance and keeps the wallets: %j', async (allowance) => {
   const wallets = [{ currency: 'USD', balance: '2.00' }]

@@ -1,9 +1,11 @@
 /**
  * WASD Engine's allowance, auto recharge, and referral link (fork-owned; `wasdengine/FORK.md` lists the fork changes).
- * The WASD Engine account service reports beside the wallets how much of the plan's monthly AI usage is left, the
- * credits left as a share of that allowance, the auto recharge switch, whether the account is on the Unlimited tier,
- * the account's plan and whether its AI usage is used up, and the account's referral link, never a dollar amount; and
- * it switches auto recharge at `set_auto_recharge`. A malformed report is dropped, so it never fails the wallet read.
+ * The WASD Engine account service reports beside the wallets how much of the plan's monthly AI usage is left and when
+ * it refreshes, the credits left as a share of that allowance, the auto recharge switch, whether the account is on the
+ * Unlimited tier, the account's plan and whether its AI usage is used up, and the account's referral link, never a
+ * dollar amount; and it switches auto recharge at `set_auto_recharge`. On Free, which includes no monthly AI usage, it
+ * reports the credits left as a share of the free credits every account gets once, without a refresh time, because
+ * they do not refresh. A malformed report is dropped, so it never fails the wallet read.
  */
 import { z } from 'zod'
 import type { AccountAllowance, AccountAutoRechargeChange, AccountReferral } from './types.ts'
@@ -16,11 +18,14 @@ export const REFERRAL_PAGE_PATH = '/'
 
 const autoRecharge = z.object({ enabled: z.boolean(), failure: z.string().nullable() }).optional().catch(undefined)
 
-/** The `allowance` of a user summary; a malformed one parses as absent, and so does a malformed optional member. */
+/**
+ * The `allowance` of a user summary; a malformed one parses as absent, and so does a malformed optional member except
+ * `refreshes_at`, whose absence means the usage does not refresh, so a malformed one drops the whole allowance.
+ */
 export const allowance = z.object({
   remaining_percent: z.number().int().min(0).max(100),
   remaining_share: z.number().min(0).max(1),
-  refreshes_at: z.iso.datetime({ offset: true }),
+  refreshes_at: z.iso.datetime({ offset: true }).optional(),
   credits_allowance_percent: z.number().int().min(0).optional().catch(undefined),
   auto_recharge: autoRecharge,
   unlimited: z.boolean().optional().catch(undefined),
@@ -39,7 +44,8 @@ export const referral = z.object({ url: z.string(), joined: z.number().int().min
 export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefined>): AccountAllowance {
   const recharge = left.auto_recharge
   return {
-    remainingPercent: left.remaining_percent, remainingShare: left.remaining_share, refreshesAt: left.refreshes_at,
+    remainingPercent: left.remaining_percent, remainingShare: left.remaining_share,
+    ...(left.refreshes_at === undefined ? {} : { refreshesAt: left.refreshes_at }),
     ...(left.credits_allowance_percent === undefined ? {} : { creditsPercent: left.credits_allowance_percent }),
     ...(recharge === undefined ? {} : { autoRecharge: {
       enabled: recharge.enabled, ...(recharge.failure === null ? {} : { failure: recharge.failure }),
