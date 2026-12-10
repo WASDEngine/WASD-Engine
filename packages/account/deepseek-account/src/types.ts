@@ -65,15 +65,19 @@ export interface AccountWallet {
 }
 /**
  * WASD Engine: how much of the plan's monthly AI usage is left, which the WASD Engine account service reports with
- * the wallets in place of a dollar balance; other services report none.
+ * the wallets in place of a dollar balance; other services report none. On Free, which includes no monthly AI usage,
+ * the service reports the credits left as a share of the free credits every account gets once, which do not refresh.
  */
 export interface AccountAllowance {
   /** Whole percent left, from 0 to 100, rounded down so it never shows more than is left. */
   readonly remainingPercent: number
   /** Exact share left, from 0 to 1; above 0 while anything is left, even when {@link remainingPercent} is 0. */
   readonly remainingShare: number
-  /** When the allowance refreshes, as an ISO 8601 timestamp. */
-  readonly refreshesAt: string
+  /**
+   * When the allowance refreshes, as an ISO 8601 timestamp; absent when the usage does not refresh: the credits of a
+   * Free account.
+   */
+  readonly refreshesAt?: string
   /**
    * Credits left, from referrals and auto recharge, which the account spends once the allowance is used up, as the
    * whole percent of the plan's monthly allowance, rounded down: 0 while they come to less than 1% of it, above 100

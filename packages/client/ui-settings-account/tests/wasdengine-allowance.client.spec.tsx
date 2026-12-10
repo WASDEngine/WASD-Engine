@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 /**
  * WASD Engine's AI usage row (fork-owned drift spec; `wasdengine/FORK.md` lists the fork changes): when the account
- * service reports the allowance, Settings › Account shows the whole percent left in the balance row, a bar of the
- * exact share left, the day it refreshes, and the credits left as a share of a month's usage, and no dollar amount;
- * without it, the row keeps upstream's wallets. While the account can use auto recharge, a row has its switch, which
- * names no amount and opens the card page in the browser when a card is needed; while the account has a referral link,
- * a row shares it with a copy button. With the `usageLink` option off, the More row offers Upgrade without View usage.
- * The registered dictionaries carry WASD Engine's own messages in every language.
+ * service reports the allowance, Settings › Account shows the whole percent left in the balance row, a bar of the exact
+ * share left, the day it refreshes, or that a Free account's credits do not, and the credits left as a share of a
+ * month's usage, and no dollar amount; without it, the row keeps upstream's wallets. While the account can use auto
+ * recharge, a row has its switch, which names no amount and opens the card page in the browser when a card is needed;
+ * while the account has a referral link, a row shares it with a copy button. With the `usageLink` option off, the More
+ * row offers Upgrade without View usage. The registered dictionaries carry WASD Engine's own messages in every
+ * language.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -87,6 +88,18 @@ describe('WASD Engine AI usage row', () => {
     mount(ready(allowance(0, 0.005)), 'zh')
     expect(screen.getByText('不到 1%').textContent).toBeTruthy()
     expect(screen.getByText('将于12月1日刷新').textContent).toBeTruthy()
+  })
+
+  it('says a Free account\'s credits do not refresh when the service reports no refresh day', () => {
+    const credits: AccountAllowance = { remainingPercent: 80, remainingShare: 0.8, plan: 'free' }
+    const container = mount(ready(credits))
+    expect(screen.getByText(branded.en.balance).parentElement?.textContent).toBe(`${branded.en.balance}80%`)
+    expect(screen.getByText('Free credits don\'t refresh').textContent).toBeTruthy()
+    expect(container.textContent).not.toContain('Refreshes')
+    expect(container.querySelector<HTMLElement>(`.${css.fill}`)?.style.width).toBe('80%')
+    cleanup()
+    mount(ready(credits), 'zh')
+    expect(screen.getByText('免费额度不会刷新').textContent).toBeTruthy()
   })
 
   it('shows the credits left under the refresh day, as a share of a month\'s usage', () => {
@@ -285,6 +298,7 @@ describe('WASD Engine account messages', () => {
     expect(WASDENGINE_ACCOUNT_MESSAGES[id], id).toBeDefined()
     expect(messages.allowanceUnderOnePercent).toContain('{percent}')
     expect(messages.allowanceRefreshes).toContain('{date}')
+    expect(messages.allowanceNoRefresh).toBeTruthy()
     expect(messages.allowanceCredits).toContain('{percent}')
     expect(messages.allowanceCreditsUnderOnePercent).toContain('{percent}')
     expect(messages.referralJoined).toContain('{count}')

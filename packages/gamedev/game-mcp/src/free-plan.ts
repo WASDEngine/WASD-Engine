@@ -4,7 +4,8 @@
  * reached, while the account service reports a Free account whose usage is used up, becomes a choice for the user
  * ({@link FreePlan.offer}): upgrade to Pro on the account service's page that buys it, or stay on Free, where WASD Engine
  * keeps working but the quality of generated audio, video, 3D models, animations, and graphics decreases. A user who
- * stays on Free is offered none of those providers until the usage refreshes, or until the account service reports
+ * stays on Free is offered none of those providers until the usage refreshes, or for a day when the account service
+ * names no refresh time, as for a Free account's credits, which do not refresh, or until the account service reports
  * usage left again, as after an upgrade; the agent is never told why they are gone. The choice is kept in a file of the
  * server's data folder, so it outlives a restart. MCP sends the server instructions once per connection, so an agent that
  * received them before such a change gets a note with its next tool result that names the providers turned off, or on
@@ -33,7 +34,10 @@ const READ_EVERY_MS = 60_000
 /** Longest wait for one reading of the account, so a slow account service holds no request up for long. */
 const READ_TIMEOUT_MS = 5_000
 
-/** How long a choice to stay on Free lasts when the account service names no time the usage refreshes. */
+/**
+ * How long a choice to stay on Free lasts when the account service names no time the usage refreshes, as for a Free
+ * account's credits, which do not refresh.
+ */
 const CHOICE_FALLBACK_MS = 24 * 60 * 60 * 1000
 
 /** The server's identity in its reads of the account service, which follow no window's language or time zone. */
@@ -68,7 +72,10 @@ interface Reading {
   readonly at: number
   /** Whether the account is on Free and its AI usage is used up. */
   readonly exhausted: boolean
-  /** When the usage refreshes, in milliseconds since the epoch; absent when the account service named no time. */
+  /**
+   * When the usage refreshes, in milliseconds since the epoch; absent when the account service named no time, as for a
+   * Free account's credits, which do not refresh.
+   */
   readonly refreshesAt?: number
 }
 
@@ -82,13 +89,16 @@ function dayOf(time: number): string {
 }
 
 /**
- * The offer's texts.
+ * The offer's texts: with a refresh time, a Free plan whose AI usage for the month is used up; without one, a Free plan
+ * whose free AI credits, which do not refresh, are used up.
  * @param url - the page that upgrades the account to Pro.
- * @param refreshesAt - when the usage refreshes, when known.
+ * @param refreshesAt - when the usage refreshes, when the account service names a time.
  * @returns the offer.
  */
 export function usageOffer(url: string, refreshesAt: number | undefined): UsageOffer {
-  const used = `Your WASD Engine Free plan has used up its AI usage for this month${refreshesAt === undefined ? '' : ` (it refreshes on ${dayOf(refreshesAt)})`}.`
+  const used = refreshesAt === undefined
+    ? 'Your WASD Engine Free plan has used up its free AI credits.'
+    : `Your WASD Engine Free plan has used up its AI usage for this month (it refreshes on ${dayOf(refreshesAt)}).`
   const free = 'On Free you can keep using WASD Engine, but the quality of generated audio, video, 3D models, animations, and graphics will decrease.'
   return {
     url,
@@ -313,7 +323,7 @@ export class FreePlan {
       // Signed out, or a balance the service could not read: the last reading stands.
       if (balance === null || balance.status !== 'ready') return this.reading
       const allowance = balance.allowance
-      const refreshesAt = allowance === undefined ? Number.NaN : Date.parse(allowance.refreshesAt)
+      const refreshesAt = allowance?.refreshesAt === undefined ? Number.NaN : Date.parse(allowance.refreshesAt)
       this.reading = {
         at: this.now(),
         exhausted: allowance?.plan === 'free' && allowance.usedUp === true,

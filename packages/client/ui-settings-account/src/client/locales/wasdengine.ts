@@ -2,17 +2,18 @@
  * WASD Engine's `settings.account` copy (fork-owned; `wasdengine/FORK.md` lists the fork changes): the messages that
  * replace upstream's, and WASD Engine's own messages, which upstream's dictionaries do not have: the AI usage row of
  * Settings › Account, which shows how much of the plan's monthly AI usage is left as a percent and the day it
- * refreshes, or that the account is Unlimited, the credits left as a share of a month's usage, the auto recharge
- * switch, and the referral link, none with a dollar amount, and the Desktop introduction's workflow step, which asks
- * whether the user builds games with WASD Engine on its own or with another agent. `{percent}` is a formatted percent,
- * `{date}` a formatted month and day, `{count}` a formatted number, and `{reason}` the account service's English
- * sentence on why a charge failed.
+ * refreshes, or that a Free account's credits do not refresh, or that the account is Unlimited, the credits left as a
+ * share of a month's usage, the auto recharge switch, and the referral link, none with a dollar amount, and the Desktop
+ * introduction's workflow step, which asks whether the user builds games with WASD Engine on its own or with another
+ * agent. `{percent}` is a formatted percent, `{date}` a formatted month and day, `{count}` a formatted number, and
+ * `{reason}` the account service's English sentence on why a charge failed.
  */
 
 /** English messages; every language has the same keys. */
 const en = {
   allowanceUnderOnePercent: 'Less than {percent}',
   allowanceRefreshes: 'Refreshes {date}',
+  allowanceNoRefresh: "Free credits don't refresh",
   allowanceUnlimited: 'Unlimited',
   allowanceNoLimit: 'No monthly limit on AI usage',
   allowanceCredits: "Credits: {percent} of a month's AI usage",
@@ -45,6 +46,7 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
   zh: {
     allowanceUnderOnePercent: '不到 {percent}',
     allowanceRefreshes: '将于{date}刷新',
+    allowanceNoRefresh: '免费额度不会刷新',
     allowanceUnlimited: '无限制',
     allowanceNoLimit: 'AI 用量没有每月上限',
     allowanceCredits: '额度：相当于每月 AI 用量的 {percent}',
@@ -69,6 +71,7 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
   ja: {
     allowanceUnderOnePercent: '{percent}未満',
     allowanceRefreshes: '{date}にリセット',
+    allowanceNoRefresh: '無料クレジットはリセットされません',
     allowanceUnlimited: '無制限',
     allowanceNoLimit: 'AI 使用量に月間の上限はありません',
     allowanceCredits: 'クレジット: 月間 AI 使用量の {percent}',
@@ -93,6 +96,7 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
   es: {
     allowanceUnderOnePercent: 'Menos del {percent}',
     allowanceRefreshes: 'Se renueva el {date}',
+    allowanceNoRefresh: 'Los créditos gratuitos no se renuevan',
     allowanceUnlimited: 'Ilimitado',
     allowanceNoLimit: 'Sin límite mensual de uso de IA',
     allowanceCredits: 'Créditos: el {percent} del uso mensual de IA',
@@ -117,6 +121,7 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
   fr: {
     allowanceUnderOnePercent: 'Moins de {percent}',
     allowanceRefreshes: 'Se renouvelle le {date}',
+    allowanceNoRefresh: 'Les crédits gratuits ne se renouvellent pas',
     allowanceUnlimited: 'Illimité',
     allowanceNoLimit: "Aucune limite mensuelle d'utilisation de l'IA",
     allowanceCredits: "Crédits : {percent} de l'utilisation mensuelle de l'IA",
@@ -141,6 +146,7 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
   de: {
     allowanceUnderOnePercent: 'Weniger als {percent}',
     allowanceRefreshes: 'Wird am {date} erneuert',
+    allowanceNoRefresh: 'Kostenloses Guthaben wird nicht erneuert',
     allowanceUnlimited: 'Unbegrenzt',
     allowanceNoLimit: 'Kein monatliches Limit für die KI-Nutzung',
     allowanceCredits: 'Guthaben: {percent} der monatlichen KI-Nutzung',
@@ -165,6 +171,7 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
   ru: {
     allowanceUnderOnePercent: 'Менее {percent}',
     allowanceRefreshes: 'Обновится {date}',
+    allowanceNoRefresh: 'Бесплатные кредиты не обновляются',
     allowanceUnlimited: 'Без ограничений',
     allowanceNoLimit: 'Нет месячного лимита на использование ИИ',
     allowanceCredits: 'Кредиты: {percent} от месячного использования ИИ',
@@ -189,6 +196,7 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
   pt: {
     allowanceUnderOnePercent: 'Menos de {percent}',
     allowanceRefreshes: 'Renova em {date}',
+    allowanceNoRefresh: 'Os créditos gratuitos não se renovam',
     allowanceUnlimited: 'Ilimitado',
     allowanceNoLimit: 'Sem limite mensal de uso de IA',
     allowanceCredits: 'Créditos: {percent} do uso mensal de IA',
