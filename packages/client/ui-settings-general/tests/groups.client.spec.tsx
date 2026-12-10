@@ -146,7 +146,7 @@ it('assembles ordered localized groups, legacy and targeted rows, and restores c
   expect(within(custom).getByText('Custom child preference')).toBeTruthy()
   expect(within(screen.getByRole('region', { name: '常规' })).getByText('Legacy general preference')).toBeTruthy()
   expect(within(screen.getByRole('region', { name: '会话偏好' })).getByText('Targeted display preference')).toBeTruthy()
-  expect(screen.getAllByRole('heading', { level: 3 }).map(row => row.textContent))
+  expect(within(screen.getByRole('dialog')).getAllByRole('heading', { level: 3 }).map(row => row.textContent))
     .toEqual(['常规', '扩展偏好', '会话偏好', '交互与快捷键', '通知', '数据管理', '版本与更新'])
 
   let removeShadow = () => {}

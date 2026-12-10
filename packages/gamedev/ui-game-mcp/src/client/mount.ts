@@ -3,9 +3,9 @@
  * introduction's step after its With another agent choice, whose card shows the agents' logos, and as the Other agents
  * section of Settings, with the choice of how the user builds games; while that choice is With another agent, the
  * projects view in place of the conversation, the games as buttons in place of the sidebar's folders of Sessions, and
- * the agent status row at the sidebar foot; and the window opening each Session that a
- * connected agent's call asks it to show, such as the one whose game the agent started; the Session's Game tab then
- * opens for the agent's run.
+ * the agent status row at the sidebar foot, where opening a game from the list or from its tile also expands the right
+ * column of its Session; and the window opening each Session that a connected agent's call asks it to show, such as the
+ * one whose game the agent started; the Session's Game tab then opens for the agent's run.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -16,6 +16,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { OnboardingSettings, OnboardingWorkflow } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -29,6 +30,7 @@ import {
   AgentLogoRow, AgentSetupIcon, AgentSetupSection, AgentSetupStep, type AgentSetupInjected, type AgentSetupSectionInjected,
 } from './AgentSetup.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
+import { openGame } from './open-game.ts'
 import { createServerSource, type ServerSource } from './source.ts'
 import { WorkflowToggle, type WorkflowToggleInjected } from './WorkflowToggle.tsx'
 
@@ -86,16 +88,37 @@ function registerUi(ctx: Context): void {
       unregister?.()
     }
   })
+  // Opening a game, from the sidebar's game list or from its tile in the projects view, shows its Session and expands
+  // the Session's right column, which the projects view offers no other way to open; a later opening ends the wait of
+  // the one before it for its column.
+  let opening: AbortController | undefined
+  ctx.effect(() => () => { opening?.abort() }, 'ui-game-mcp: end the last game opening')
+  const open: AgentProjectListInjected['open'] = (workspaceId) => {
+    const workspace = ctx.get('uiWorkspace')
+    if (workspace === undefined) return
+    opening?.abort()
+    const current = new AbortController()
+    opening = current
+    void openGame({
+      open: (id, opened) => workspace.openWorkspace(id, opened),
+      expand: (sessionId) => {
+        const sidebar = ctx.get('sidebarRight')
+        // A window without the right column has none to expand.
+        if (sidebar === undefined) return true
+        if (sidebar.mounted.getSnapshot() !== sessionId) return false
+        sidebar.expandIn(sessionId)
+        return sidebar.isExpanded()
+      },
+      now: () => Date.now(),
+      pause: ms => new Promise((resolve) => { setTimeout(resolve, ms) }),
+    }, workspaceId, current.signal).catch((error: unknown) => {
+      // openWorkspace reports a refused Session creation through the Workspace notice.
+      ctx.logger.warn('ui-game-mcp: opening the game project failed', error)
+    })
+  }
   // The sidebar lists the games as buttons in place of the Workspace browser's folders of Sessions, which stays
   // registered and shows again when the choice changes back.
-  const listInjected = (): AgentProjectListInjected => ({
-    open: (workspaceId) => {
-      // openWorkspace reports a refused Session creation through the Workspace notice.
-      ctx.get('uiWorkspace')?.openWorkspace(workspaceId).catch((error: unknown) => {
-        ctx.logger.warn('ui-game-mcp: opening the game project failed', error)
-      })
-    },
-  })
+  const listInjected = (): AgentProjectListInjected => ({ open })
   ctx.effect(() => whileAgentWorkflow('sidebar.workspaces', () => ctx.slots.register({
     name: 'sidebar.workspaces', priority: -1, locale: NS, inject: listInjected,
   }, AgentProjectList)), 'ui-game-mcp: sidebar game list')
@@ -129,6 +152,7 @@ function registerUi(ctx: Context): void {
     const projectsInjected = (): AgentProjectsInjected => ({
       ...injected(),
       ...workflowInjected(),
+      ...listInjected(),
       hooks: { server: source.observable, onboarding },
       projectState: async (projectDir) => {
         const result = await ctx.remote.gameMcp.projectState(projectDir)

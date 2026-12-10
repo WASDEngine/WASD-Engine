@@ -7,7 +7,8 @@
  * button after Export / Share and Add-ons in the header, the Play and Build switch in the sidebar's mode seat with the
  * Play page as the main panel {@link PLAY_PANEL} and the game library it shows, the first build tip beside the
  * composer's model seat, the Chat Definition that leaves the new game guidance after a game's first prompt out of the
- * conversation, and, where the Desktop Browser tabs can be driven, the window half of the agent's Browser. A Desktop
+ * conversation, the right Sidebar's preview of MP4, M4V, MOV, and WebM videos while the document preview runs
+ * (`video.ts`), and, where the Desktop Browser tabs can be driven, the window half of the agent's Browser. A Desktop
  * window also opens the confirmation pages the multiplayer tools ask for, and opens the game links the shell hands the
  * app in the Play page, where the Play button of a game's page installs the game when needed and starts it. The
  * Export / Share button and the share card's body exist while the Peer may read the `wasdPlugins` Remote's project
@@ -33,6 +34,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-wasd-plugins/remote'
@@ -58,6 +60,7 @@ import type { LaunchFailure } from './PlayLibrary.tsx'
 import { PlayBuildToggle, type PlayBuildToggleInjected } from './PlayBuildToggle.tsx'
 import { PlayPage, type PlayPageInjected } from './PlayPage.tsx'
 import { SHARE_CARD_ACTION, ShareCardBody } from './ShareCard.tsx'
+import { registerVideoPreview } from './video.ts'
 
 /** Services required before the Remote contribution mounts. */
 export const inject = ['remote', 'slots', 'locale', 'remoteAccess', 'sessions']
@@ -479,6 +482,8 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
       warn: (message, error) => { ctx.logger.warn(message, error) },
     }))
   })
+  // The Host plugin behind the Remote also serves the videos the preview plays.
+  ctx.inject(['documentPreviews'], (inner) => { registerVideoPreview(inner, () => t('video.title')) })
 }
 
 /**

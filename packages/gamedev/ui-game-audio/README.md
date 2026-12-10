@@ -34,7 +34,7 @@ The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasd
   name: '@deepseek-ai/dsh-client-ui-game-audio'
 ```
 
-The row's Host half is empty; the Loader row exists so the Host serves the `./client` bundle. The browser plugin registers the right Sidebar's `audio` page type with a guide entry at order 46, after the Assets tab's.
+The row's Host half is empty; the Loader row exists so the Host serves the `./client` bundle. The browser plugin registers the right Sidebar's `audio` page type with a guide entry at order 3, after the Assets tab's.
 
 | Field | Default | Meaning |
 |---|---|---|

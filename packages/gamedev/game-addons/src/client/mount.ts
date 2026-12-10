@@ -1,8 +1,9 @@
 /**
  * Remote contribution and registration of the game add-ons' browser half: the Add-ons button after the Export /
  * Share button of each Session header, while the Peer may read the `gameAddons` Remote's project view; and the add-ons'
- * pages on each part of a game, in the Desktop introduction after its welcome and in the Your games view of a user who
- * builds games with another agent, while the Peer may read the Remote's catalog. LiveShare keeps both for the owner.
+ * pages on each part of a game, in the Desktop introduction after its welcome, in the Your games view of a user who
+ * builds games with another agent, and under the blank home's composer of a user who builds them with the built-in
+ * agent, while the Peer may read the Remote's catalog. LiveShare keeps both for the owner.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -17,6 +18,7 @@ import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { AddonsButton, type AddonsButtonInjected, type Outcome } from './AddonsButton.tsx'
 import { createAreaCatalog } from './area-catalog.ts'
 import { AreaShowcase, type AreaShowcaseInjected } from './AreaShowcase.tsx'
+import { HomeShowcase } from './HomeShowcase.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { type AreaPagesInjected, OnboardingAreas } from './OnboardingAreas.tsx'
 
@@ -25,6 +27,9 @@ export const inject = ['remote', 'slots', 'locale', 'remoteAccess']
 
 /** Order of the Add-ons button in the header actions: right after the Export / Share button (-9). */
 export const ADDONS_ORDER = -8
+
+/** Order of the blank home's section among the home's frame layers: outside the click animation's (0), the outermost. */
+export const HOME_SHOWCASE_ORDER = -1
 
 type RemoteResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: { readonly message: string } }
 
@@ -69,6 +74,9 @@ function registerUi(ctx: Context): void {
     yield ctx.slots.inject('game-mcp.projects.areas', () => ctx.slots.register({
       name: 'game-mcp.projects.areas', locale: NS, inject: showcaseInjected,
     }, AreaShowcase))
+    yield ctx.slots.inject('conversation.hero.frame', () => ctx.slots.register({
+      name: 'conversation.hero.frame', id: 'game-addons-areas', order: HOME_SHOWCASE_ORDER, locale: NS, inject: showcaseInjected,
+    }, HomeShowcase))
   })
 }
 

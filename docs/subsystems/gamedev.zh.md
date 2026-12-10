@@ -284,7 +284,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 包的 `./client` 导出是一个 Web 平台插件，它先挂载生成的 `godot` Remote，再注册以下内容：
 
-- 右侧 Sidebar 标签页类型 `godot-game`，其 kind 为 `godot`，具有内置优先级，隐藏时保持挂载，并带有一个顺序为 40 的引导条目；其主体与标题填入[右侧 Sidebar](sidebar-right.zh.md) 的 `sidebar.right.pane.tab` 与 `sidebar.right.pane.tab.title` slot；
+- 右侧 Sidebar 标签页类型 `godot-game`，其 kind 为 `godot`，具有内置优先级，隐藏时保持挂载，并带有一个顺序为 1 的引导条目，即引导页的第一张卡片，由 `GameGuideCard` 在 `sidebar.right.tab.guide.entry` slot 中绘制，外加一圈环绕流动的紫色边框；其主体与标题填入[右侧 Sidebar](sidebar-right.zh.md) 的 `sidebar.right.pane.tab` 与 `sidebar.right.pane.tab.title` slot；
 - `godot_screenshot`、`godot_play`、`godot_input` 与 `godot_wait` 的 `tool.call.toolview` 卡片，用于显示结果中的截图或拼合多张截图的总览图；
 - 其界面文案，位于 `godot` locale 命名空间中。
 
@@ -334,7 +334,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 <a id="assets-tab"></a>
 ## 「素材」标签页
 
-`ui-game-assets` 行挂载 [`@deepseek-ai/dsh-client-ui-game-assets`](../../packages/gamedev/ui-game-assets/README.zh.md)：一个 Host 半区为空的浏览器插件，注册右侧栏的 `assets` 页面类型，其引导项顺序为 45，位于「游戏」标签页的引导项之后。它的主体显示 Session 所在游戏项目的 2D 与 3D 美术素材：一个按项目文件夹归类、带搜索与「全部 / 2D / 3D」筛选的下拉列表，下方是所选素材及其详细信息的视图。图片显示在可缩放的视图中，并播放它们参与的 2D 动画：图片自身的帧、与它并列的编号图片、名称指向它的 Godot 场景与资源中的 SpriteFrames 动画和 Sprite2D 帧网格、同名的精灵表 JSON，或用户给出的网格。模型显示在 three.js 舞台上，可旋转、缩放、平移，在时间轴上播放其动画片段，绘制其骨架，并切换为白模或线框；Blender 文件显示项目中同名的模型，例如 Blender 工具导出的 GLB。
+`ui-game-assets` 行挂载 [`@deepseek-ai/dsh-client-ui-game-assets`](../../packages/gamedev/ui-game-assets/README.zh.md)：一个 Host 半区为空的浏览器插件，注册右侧栏的 `assets` 页面类型，其引导项顺序为 2，位于「游戏」标签页的引导项之后。它的主体显示 Session 所在游戏项目的 2D 与 3D 美术素材：一个按项目文件夹归类、带搜索与「全部 / 2D / 3D」筛选的下拉列表，下方是所选素材及其详细信息的视图。图片显示在可缩放的视图中，并播放它们参与的 2D 动画：图片自身的帧、与它并列的编号图片、名称指向它的 Godot 场景与资源中的 SpriteFrames 动画和 Sprite2D 帧网格、同名的精灵表 JSON，或用户给出的网格。模型显示在 three.js 舞台上，可旋转、缩放、平移，在时间轴上播放其动画片段，绘制其骨架，并切换为白模或线框；Blender 文件显示项目中同名的模型，例如 Blender 工具导出的 GLB。
 
 | 数据 | 通道 | 时机 |
 |---|---|---|
@@ -361,7 +361,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 <a id="audio-tab"></a>
 ## 「音频」标签页与音频工具
 
-`ui-game-audio` 行挂载 [`@deepseek-ai/dsh-client-ui-game-audio`](../../packages/gamedev/ui-game-audio/README.zh.md)：一个 Host 半区为空的浏览器插件，注册右侧栏的 `audio` 页面类型，其引导项顺序为 46，位于「素材」标签页的引导项之后。它的主体按文件夹列出 Session 所在游戏项目的音效、对白和音乐及其时长，带搜索与「全部 / 音效 / 对白 / 音乐」筛选，并播放所选声音：提供可拖动的波形、按采样精确循环的重复播放、音量控件，以及格式、响度和峰值等详细信息。整个窗口共用一个 `AudioContext`，因此同一时间只播放一个声音。
+`ui-game-audio` 行挂载 [`@deepseek-ai/dsh-client-ui-game-audio`](../../packages/gamedev/ui-game-audio/README.zh.md)：一个 Host 半区为空的浏览器插件，注册右侧栏的 `audio` 页面类型，其引导项顺序为 3，位于「素材」标签页的引导项之后。它的主体按文件夹列出 Session 所在游戏项目的音效、对白和音乐及其时长，带搜索与「全部 / 音效 / 对白 / 音乐」筛选，并播放所选声音：提供可拖动的波形、按采样精确循环的重复播放、音量控件，以及格式、响度和峰值等详细信息。整个窗口共用一个 `AudioContext`，因此同一时间只播放一个声音。
 
 `game-audio` 行挂载 [`@deepseek-ai/dsh-game-audio`](../../packages/gamedev/game-audio/README.zh.md)，其 `audio_search` 与 `audio_review` 工具让无法收听的 Session agent 与已连接的 agent 列出声音，并深入测量其中一个或在一张表中测量多个。Host 读取文件及其文件头，只用 `./audio` 的 WAV 解码器解码表格中的 `.wav` 文件：对于 `path` 的那一个声音，以及表格中的其他声音（每次一个），`audio_review` 通过以发起调用的 Session 为作用域、被转发的 waterfall 事件 `game-audio/measure` 请求一个窗口，由浏览器解码 MP3、Ogg 和 FLAC，并在答复成为结果之前校验它；带 `show` 时，它发出 `game-audio/reveal`，在该 Session 的「音频」标签页中打开该声音。该包浏览器安全的 `./audio` 导出（客户端打包纯净性检查把它作为可内联的线路层放行）包含格式、文件头探测、在解码之前限定窗口解码量的解码计划、WAV 与 AIFF 解码器和 16 位 WAV 编码器、测量、声音的击打、为生成的音效收尾的剪裁与增益，以及图像，因此标签页的详细信息、agent 得到的数值、ElevenLabs 生成的音效，以及 SuperCollider 的 `render_audio` 与 `analyze_audio` 以同样的方式测量声音。
 
@@ -449,7 +449,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 **窗口。** `godot_run` 与 `godot_play` 携带 Session id 发出 Host 事件 `game-mcp/reveal`。Remote 事件白名单把它转发给每个可以读取该 Session 的窗口，`ui-game-mcp` 行的浏览器插件 [`@deepseek-ai/dsh-client-ui-game-mcp`](../../packages/gamedev/ui-game-mcp/README.zh.md) 随即在其中打开该 Session；之后 Game 标签页会像对待任何由 agent 启动的运行一样为这次运行打开。
 
-**搭配其他智能体。** 桌面引导会询问用户如何制作游戏；选择「搭配其他智能体」时，`ui-settings-account` 的进度保存 `workflow` 为 `agent`，之后可在 设置 › 其他智能体 中更改。该值为 `agent` 期间，`ui-game-mcp` 以[项目视图](../../packages/gamedev/ui-game-mcp/README.zh.md#the-projects-view)代替对话：按最近活动由近到远列出游戏项目，每个项目带有 `game-mcp.projects.actions` slot 的条目。`godot` 添加「试玩」，显示项目的 Session 及其「游戏」标签页并启动游戏；`wasd-plugins` 添加「导出 / 分享」，`devlog` 添加「制作开发日志」，它们的对话框不向 Session 发送提示，而是按固定规则为已连接的 agent 生成提示词，并以项目文件夹作为工具的 `project`。
+**搭配其他智能体。** 桌面引导会询问用户如何制作游戏；选择「搭配其他智能体」时，`ui-settings-account` 的进度保存 `workflow` 为 `agent`，之后可在 设置 › 其他智能体 中更改。该值为 `agent` 期间，`ui-game-mcp` 以[项目视图](../../packages/gamedev/ui-game-mcp/README.zh.md#the-projects-view)代替对话：按最近活动由近到远列出游戏项目，每个项目带有 `game-mcp.projects.actions` slot 的条目。点击项目的方块或侧栏中的游戏会打开其 Session 并展开该 Session 的右栏，因为视图遮住了对话标题栏，而展开已收起右栏的按钮就在标题栏中。`godot` 添加「试玩」，显示项目的 Session 及其「游戏」标签页并启动游戏；`wasd-plugins` 添加「导出 / 分享」，`devlog` 添加「制作开发日志」，它们的对话框不向 Session 发送提示，而是按固定规则为已连接的 agent 生成提示词，并以项目文件夹作为工具的 `project`。
 
 **设置。** 每位用户都要登录 WASD Engine，桌面应用中在引导末尾登录；账号插件报告没有已存储的登录时，服务器拒绝工具调用。AI 用量已用完的 Free 账号在消耗该用量的工具失败时会收到升级到 Pro 的提议；其用户继续使用 Free 期间，服务器不向连接的 agent 提供工具会消耗该用量的 provider，即 ElevenLabs、Nano Banana、画面审查和美术参考，之前已连接的 agent 会在下一个工具结果中收到提示（[用完 AI 用量的 Free 账号](../../packages/gamedev/game-mcp/README.zh.md#free-accounts-whose-usage-is-used-up)）。同一个浏览器插件在两处提供「使用其他智能体设置」：桌面引导中位于登录之前的设置步骤 `settings.account.onboarding.agents`，以及设置中的「其他智能体」分区。两处都显示 AI 智能体的标志（引导的「搭配其他智能体」卡片也通过 `settings.account.onboarding.agent-logos` 显示这些标志），并在显示期间跟随 `gameMcp.watch` 流：服务器状态、端点、带令牌的设置提示词，以及 Host 启动以来见过的 agent。[LiveShare](liveshare.zh.md) 把 `gameMcp/watch` 归为仅所有者可用，并且从不把 `gameMcp` 命名空间提供给分享的观看者。
 
@@ -487,6 +487,10 @@ fork 的 [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine
 | `screenshot` | `element` | 截取智能体标签页中页面的可见部分，没有智能体标签页时截取用户打开的浏览器标签页中页面的可见部分；给出控件时先把它滚动到视野中 |
 
 `WasdBrowserOutcome` 要么是 `{ ok: true, page, note?, image? }`，要么是 `{ ok: false, message }`。`page` 包含页面的 `url`、`title` 和 `text`、文本是否被截断（`truncated`）、页面是否仍在加载（`loading`），以及可选的加载错误 `error`；`note` 说明窗口如何执行了该命令，例如通过脚本点击；`image` 包含截图的 base64 `data`、`mediaType`、`width` 和 `height`，以及它所显示视口的 CSS 像素尺寸 `viewportWidth` 与 `viewportHeight`，工具据此把截图像素换算回页面坐标。Host 拒绝文本超过 `maxChars` 或图像数据超过 32 MiB 的结果。[LiveShare](liveshare.zh.md) 把这三个端点都归为仅所有者可用，并且从不向共享观看者提供 `wasdPlugins` 命名空间。
+
+## 视频预览
+
+`GET /api/wasd-plugins.video?path=<绝对路径>&v=<版本>` 提供右侧边栏文档预览在 `<video>` 元素中播放的视频。只要 Connection 服务和 `ctx.fs` 存在，`wasd-plugins` 就把它注册为 `GET` 和 `HEAD` 的精确 `ctx.connection.fetch` 路由，Connection 对非所有者的 Peer 回应 403。路由经由 `ctx.fs` 读取文件，受 Host 的访问策略约束；它忽略 `v`，`v` 只让文件的每个版本有自己的地址。`path` 缺失、是相对路径、含有 NUL 字符，或者指向 `.mp4`、`.m4v`、`.mov`、`.webm` 以外的文件时，回应 400；该位置没有文件时回应 404；对文件夹或文件系统拒绝读取的文件回应 403；`Range` 不是单个可满足的字节范围时，回应 416 并带 `Content-Range: bytes */<大小>`。否则回应 200 和整个文件，或回应 206、该范围及其 `Content-Range`，并带扩展名对应的媒体类型、`Accept-Ranges: bytes` 和 `Content-Length`。每个回应都带 `Cache-Control: private, no-store` 和 `X-Content-Type-Options: nosniff`。响应体在读取方请求时以 1 MiB 的窗口读取文件，请求中止时停止，文件在读取期间变短时失败。
 
 ## Remote 类型
 

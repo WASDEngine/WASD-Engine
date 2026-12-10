@@ -4,8 +4,9 @@
  * and among the New Session options, which a blank Session shows while its header has no actions, the Play and Build
  * switch in the sidebar's mode seat with the Play page as its main panel, the first build tip among the model seat's
  * callouts, the Chat Definition that leaves the new game guidance out of the conversation, and the share card's body,
- * whose Share on Explore asks the Session's agent to release the game; unloading the plugin removes all of them. A
- * Desktop window opens on the Play page when it starts, and a Web window on the Conversation.
+ * whose Share on Explore asks the Session's agent to release the game, and the right Sidebar's video preview; unloading
+ * the plugin removes all of them. A Desktop window opens on the Play page when it starts, and a Web window on the
+ * Conversation.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { LayoutController } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -24,6 +25,9 @@ import { ExportShareButton } from '../src/client/ExportShareButton.tsx'
 import { newGameGuidanceDefinition } from '../src/client/new-game-guidance.ts'
 import { en } from '../src/client/locales.ts'
 import { SHARE_CARD_ACTION } from '../src/client/ShareCard.tsx'
+import { VIDEO_PREVIEW_ID } from '../src/client/video.ts'
+import { VideoPreview } from '../src/client/VideoPreview.tsx'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client'
 
 const it = createClientTest({ roster: webApp })
 
@@ -70,6 +74,21 @@ it('registers the Export / Share button, the Play page and its switch, the first
   expect(play()).toEqual([])
   expect(tips()).toEqual([])
   expect(guidance()).toEqual([])
+}, 60_000)
+
+it('previews MP4, M4V, MOV, and WebM files in the right Sidebar, and stops on unload', async ({ mock, start }) => {
+  mock.unary('agentTeams/setEnabled', undefined)
+  const c = await start()
+  const chosen = () => ['clip.mp4', 'clip.M4V', 'clip.mov', 'clip.webm'].map(path => c.ctx.documentPreviews.candidates(path)[0]?.id)
+  expect(chosen()).toEqual([VIDEO_PREVIEW_ID, VIDEO_PREVIEW_ID, VIDEO_PREVIEW_ID, VIDEO_PREVIEW_ID])
+  expect(c.ctx.documentPreviews.candidates('clip.mp4')[0]?.title()).toBe('Video')
+  const bodies = () => c.ctx.slots.entries('sidebar.right.tab.document')
+    .filter(entry => entry.component === VideoPreview)
+    .map(entry => entry.options.key)
+  expect(bodies()).toEqual([VIDEO_PREVIEW_ID])
+  await c.unload(SELF)
+  expect(chosen()).toEqual([undefined, undefined, undefined, undefined])
+  expect(bodies()).toEqual([])
 }, 60_000)
 
 it('opens a Desktop window on the Play page once, behind the navigation under way, and leaves later choices alone', async ({ mock, start }) => {

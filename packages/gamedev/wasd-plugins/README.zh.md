@@ -1,5 +1,5 @@
 ---
-description: "WASD Engine 插件，即 WASD Engine 自带且始终开启的功能：每个会话和 WASD Engine 的 MCP 服务器都提供 wasd_export_web、wasd_export_desktop、wasd_export_mobile、wasd_record_preview 与 wasd_release_game 工具，用于把 Godot 游戏导出为网页版、Windows 版、macOS 版、Android 版和 iOS 版，录制其预览 GIF 与静态图，并把它们的 Windows 版和 macOS 版构建作为带分享链接的编号版本发布到 WASD Engine 网站，可公开在探索页上或设为私密，并可附带网页版构建；多人联机工具，借助 WASD Multiplayer 插件让游戏免费由玩家主持上线，或使用由用户在网站上确认的专用服务器上线；桌面应用中智能体的 browser_* 工具，在右侧边栏的浏览器标签页中操作；wasdPlugins Remote；会话标题栏、新会话页面与项目视图中的“导出 / 分享”按钮，它在项目视图中为其他智能体生成提示词；会话标题栏中的“多人联机”按钮；游戏首次可玩及每次较大改动后，会话的智能体在回答下方提供的分享卡片；侧边栏顶部的“游玩”与“创作”切换及“游玩”页面，即应用内的 WASD Engine 网站游戏，以及桌面应用中安装、更新并启动其桌面版构建的游戏库；输入框推理等级选择器旁的首次构建提示；以及不在对话中显示新游戏指引的 Chat Definition。"
+description: "WASD Engine 插件，即 WASD Engine 自带且始终开启的功能：每个会话和 WASD Engine 的 MCP 服务器都提供 wasd_export_web、wasd_export_desktop、wasd_export_mobile、wasd_record_preview 与 wasd_release_game 工具，用于把 Godot 游戏导出为网页版、Windows 版、macOS 版、Android 版和 iOS 版，录制其预览 GIF 与静态图，并把它们的 Windows 版和 macOS 版构建作为带分享链接的编号版本发布到 WASD Engine 网站，可公开在探索页上或设为私密，并可附带网页版构建；多人联机工具，借助 WASD Multiplayer 插件让游戏免费由玩家主持上线，或使用由用户在网站上确认的专用服务器上线；桌面应用中智能体的 browser_* 工具，在右侧边栏的浏览器标签页中操作；wasdPlugins Remote；会话标题栏、新会话页面与项目视图中的“导出 / 分享”按钮，它在项目视图中为其他智能体生成提示词；会话标题栏中的“多人联机”按钮；游戏首次可玩及每次较大改动后，会话的智能体在回答下方提供的分享卡片；侧边栏顶部的“游玩”与“创作”切换及“游玩”页面，即应用内的 WASD Engine 网站游戏，以及桌面应用中安装、更新并启动其桌面版构建的游戏库；输入框推理等级选择器旁的首次构建提示；不在对话中显示新游戏指引的 Chat Definition；以及右侧边栏中 MP4、M4V、MOV 和 WebM 视频的预览，和为其流式传输视频的 Host 路由。"
 kind: "package-reference"
 ---
 
@@ -185,6 +185,11 @@ Godot 游戏可以通过两种方式之一上线，两种方式中玩家都需�
 
 每次调用为该会话排入一条命令。当某个会话在窗口中显示，或窗口持有该会话的智能体标签页时，窗口会接手该会话的命令；即使用户转到另一个会话，持有的标签页也继续工作。窗口会立即认领它接手的每条命令，按顺序执行同一会话的命令，并用页面文本或截图结束每条命令。页面上的每个操作（例如脚本、截图或输入事件）最多等待 `browserOperationTimeoutMs`，因此主线程被阻塞的页面会让该命令带着一条消息失败，同一会话的下一条命令随即运行。当调用因超时或轮次被停止而结束时，窗口会在该命令对页面的下一个动作（例如输入后按下回车）之前停止它。在 `browserClaimTimeoutMs` 内没有窗口接手的命令（例如来自子智能体或来自未显示的会话的命令）会失败，并附带一条消息：请用户显示该对话，或让智能体改用 `web_search` 与 `web_fetch`。接手命令的窗口在结束该命令之前关闭、重新加载或断开连接时，该命令会立即失败，并附带一条消息，让智能体重新读取页面。智能体的标签页是 `browser_open` 打开的那个，`browser_open` 从不加载到用户打开的标签页中。智能体没有自己的标签页时，`browser_read` 与 `browser_screenshot` 在每次调用时查看用户当时打开的浏览器标签页（当前活动的那个，否则为最新的那个），窗口不会继续占用它：之后的调用读取用户那时打开的标签页，而用户转到另一个会话后，没有窗口会接手该调用。`browser_click` 与 `browser_type` 只在智能体自己的标签页中操作；否则会失败，并附带一条消息，让智能体用 `browser_open` 打开该页面，其标签页与用户的标签页登录着相同的网站。显示智能体的标签页时（`browser_open` 与 `browser_screenshot` 都会这样做），窗口会展开折叠的右侧栏，但不会夺走键盘焦点，因此用户在输入框中输入的内容仍留在那里。Chromium 只在浏览器标签页显示在屏幕上时才能截取它，否则会一直等到它再次显示，因此对一个保持隐藏的标签页（例如用户没有在看的会话中智能体的标签页）截图会立即失败，并附带一条提到 `browser_read` 的消息。Electron 丢弃一次截取时（GPU 进程重启期间就会这样），窗口会在一秒后再截取一次页面，截图会附带一条说明：这次重启可能清空了页面的 WebGL 画布，用 `browser_open` 重新加载页面即可重新绘制；第二次截取也被丢弃时，该调用失败。在 `browserOperationTimeoutMs` 内没有得到画面的截取会失败，其消息说明 WASD Engine 窗口当时是否被最小化或被遮挡。点击会先把控件滚动到视野中，再在控件中心发出可信的鼠标输入；被其他内容（例如 Cookie 横幅）遮挡的控件由脚本点击，结果会说明遮挡它的是什么。输入时先点击输入框、选中其文本，再以键盘输入的方式插入新文本。窗口从不在密码或支付字段中输入：即 `<input type="password">`，或其 `autocomplete` 指明密码、一次性验证码或支付卡信息的字段；页面把焦点移到这类字段时，窗口同样不输入任何内容。窗口能编码 JPEG 时截图为 JPEG 图像，否则为 PNG 图像；截图会成为会话模型可见的附件。之后点击的 `x` 与 `y` 是最新截图中的像素，工具会把它们换算为页面的 CSS 像素。
 
+<a id="the-video-preview"></a>
+### 视频预览
+
+右侧边栏的文档预览可以播放 MP4、M4V、MOV 和 WebM 文件。浏览器端在 [`ui-sidebar-documentpreview`](../../client/ui-sidebar-documentpreview/README.zh.md) 的文档预览注册表中注册实现 `@deepseek-ai/dsh-wasd-plugins/video`，与产品自带的预览同级排序，因此已安装扩展为这些扩展名注册的预览排在它前面；其正文注册在键控插槽 `sidebar.right.tab.document` 中。正文用带浏览器控件的 `<video>` 元素播放文件，数据来自 Host 的 `GET /api/wasd-plugins.video` 路由：该路由以 1 MiB 的窗口流式传输文件，并以所请求的单个字节范围回应 `Range` 请求，因此任意大小的视频都能播放和跳转。与其他预览一样，每次重新加载都播放当时的文件版本：文件改动后，工具栏会提示，直到用户重新加载。窗口无法播放的视频会显示一行说明和“重试”按钮；隐藏的标签页会暂停其视频。路由接收文件的绝对路径，只提供这四种扩展名的文件及其媒体类型，并经由 Host 组合的文件系统及其访问策略读取。连接服务验证每个请求，而 Live Share 的观看者无法访问任何 fetch 路由，因此只有所有者能在预览中播放视频。
+
 ### `wasdPlugins` Remote
 
 | 方法 | 返回 |
@@ -254,6 +259,8 @@ LiveShare 把每个方法都保留给所有者，因为发布是以所有者的�
 | [`src/exports.ts`](src/exports.ts) | 移动端构建与网页版构建 ZIP 文件所在的文件夹，以及该 ZIP 文件的打包 |
 | [`src/library.ts`](src/library.ts)、[`src/library-process.ts`](src/library-process.ts) | 游戏库：安装、更新、启动和移除，以及解压构建和启动游戏的系统工具 |
 | [`src/share-card.ts`](src/share-card.ts)、[`src/client/ShareCard.tsx`](src/client/ShareCard.tsx) | `share` 提示段落、分享卡片的类型，以及窗口中的卡片正文 |
+| [`src/video.ts`](src/video.ts) | `GET /api/wasd-plugins.video` 路由，为右侧边栏的预览流式传输视频 |
+| [`src/client/video.ts`](src/client/video.ts)、[`src/client/VideoPreview.tsx`](src/client/VideoPreview.tsx)、[`src/client/VideoPreview.module.css`](src/client/VideoPreview.module.css) | 视频预览的注册、路由地址及预览正文 |
 | [`src/client/`](src/client/) | “导出 / 分享”与“多人联机”按钮、分享卡片正文、“游玩”与“创作”切换、带游戏库和游戏链接的“游玩”页面、首次构建提示、新游戏指引的 Chat Definition、它们的文案、提示语和 Remote 挂载 |
 
 Remote 的 `browserRequests` 流每次都给出尚未被接手的完整命令列表，因此重新连接的窗口能看到所有等待中的命令，同时给出已被接手、其调用仍在等待的命令 id；当两个列表都不再包含某条命令时，接手它的窗口会停止该命令。每个流都有自己的 `follower` id，窗口接手命令时会给出它；流结束时，Host 让通过该流接手的命令失败；流重新打开后，窗口通过新的 id 接手命令，接手被拒绝之后也是如此。窗口通过标签页的 `executeJavaScript`，在页面的主环境中按源代码文本运行每个页面脚本；页面文本把编号控件保存在一个按窗口随机命名的页面属性中。由于页面可以改变其脚本看到的内容，窗口会检查脚本返回的每个值。各脚本不共享代码，因此页面文本、字段填写和焦点检查都在各自的 JSON 参数中接收同一条保密字段规则 `SECRET_FIELDS`。[侧边栏浏览器](../../client/ui-sidebar-browser/README.zh.md)为标签页的 Electron `<webview>` 提供自动化接口；Web 的 iframe 载体没有该接口，因此 Web 窗口从不接手命令。
@@ -468,6 +475,7 @@ Write the sentence, `title`, which names the game, and `brief`, one sentence on 
 - **已安装的游戏不经过系统的下载检查** — 游戏库自己写入游戏的文件，因此 Gatekeeper 的首次运行检查和 SmartScreen 都不适用于它们；网站在提供构建之前进行的恶意软件扫描就是这道检查。
 - **已安装的游戏只看到会话的环境** — 游戏在 macOS 上获得用户会话的环境，在 Windows 上获得 Windows 程序所需的条目，外加它的 `WASD_*` 条目，因此从 shell 读取其他变量（例如代理设置）的游戏得不到它们。
 - **Windows 与 macOS 游戏** — 网站没有其他系统的桌面版构建，因此游戏库在其他系统上拒绝安装；在 Linux 上，游戏只能在浏览器中游玩，而且只限有网页版构建的版本。
+- **只能播放窗口能解码的视频** — 视频预览只能播放窗口的 Chromium 在这些容器中能解码的视频，例如 H.264、VP9 和 AV1；ProRes 编码的 MOV，或使用其他无法解码的编码的文件，会显示无法播放的说明。
 - **首次发布的网页版构建** — 玩家主持的项目首次发布时，游戏 id 要在网页导出之后的上传中才能得知，因此该网页版构建根据它在网站上的地址找到自己的游戏，而之后的发布则从配置中读取；专用服务器项目首次发布时会先创建游戏。
 
 <a id="dev-note"></a>

@@ -18,6 +18,9 @@ export const remoteDefaultResponses: RemoteTable = {
     // ui-workspace Create game project dialog (WASD Engine) at apply and on `connection/reset`:
     // a Host that keeps the first-use default Workspace, so the dialog stays closed.
     'gameProject/defaults': ok({ directory: null, required: false }),
+    // game-addons section on each part of a game under the blank home's composer (WASD Engine), when it first shows:
+    // a catalog without add-ons.
+    'gameAddons/catalog': ok({ addons: [], icons: {} }),
     // ui-settings `mirror.ensure()` at apply and again on `connection/reset`.
     'settings/describe': ok({ writable: true, hasDocument: false, namespaces: [] }),
     // remote-connection reads the advertised address when its settings section registers.

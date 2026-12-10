@@ -147,7 +147,7 @@ describe('Assets tab registration', () => {
     expect(type?.patterns).toBeUndefined()
     expect([en['tab.title'], zh['tab.title']]).toContain(type?.title('sidebar://assets'))
     const guide = type?.guide?.[0]
-    expect(guide).toMatchObject({ id: 'browse', order: 45 })
+    expect(guide).toMatchObject({ id: 'browse', order: 2 })
     expect([en['guide.description'], zh['guide.description']]).toContain(guide?.description?.())
     const Icon = guide?.icon
     assert(Icon !== undefined)
