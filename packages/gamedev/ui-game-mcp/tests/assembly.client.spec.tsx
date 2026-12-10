@@ -8,8 +8,8 @@
  * request for the Create game project dialog, which then offers no Open existing folder, the games as buttons in place of
  * the sidebar's Workspace browser, a sidebar without New Session, and the Connect another agent row above Join Discord at
  * the sidebar foot, where a game opened from its tile or the sidebar list expands the right column of its Session; and
- * the switch between the built-in agent and the user's own agent in the conversation header's trailing seat, which
- * shares its save and focus hand-off with the projects view's.
+ * the switch between the built-in agent and the user's own agent in the conversation header's trailing seats, without a
+ * Session and with one, which share its save and focus hand-off with the projects view's.
  */
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
@@ -215,14 +215,26 @@ mounted('shows no New Session in the sidebar while the user builds games with an
   await vi.waitFor(() => { expect(newSession()).toHaveLength(2) })
 }, 60_000)
 
-it('puts the switch between the built-in agent and the user\'s own agent in the conversation header', async ({ mock, start }) => {
+it('puts the switch between the built-in agent and the user\'s own agent in the conversation header, with or without a Session', async ({ mock, start }) => {
   mock.unary('settings/describe', onboardingServed('standalone'))
   const c = await start()
-  const header = () => c.ctx.slots.entries('conversation.header.trailing').filter(entry => entry.component === WorkflowToggle)
-  await vi.waitFor(() => { expect(header().map(entry => entry.options.id)).toEqual(['game-mcp-workflow']) })
-  const headerInject = header()[0]?.inject
-  expect(headerInject).toBeDefined()
-  const headerFace = (headerInject as (() => WorkflowToggleInjected) & NonNullable<typeof headerInject>)()
+  // The title row shows the resident header's trailing seat without a Session and the Session header's with one.
+  type Seat = 'conversation.header.trailing' | 'conversation.session.header.trailing'
+  const seat = (name: Seat) => c.ctx.slots.entries(name).filter(entry => entry.component === WorkflowToggle)
+  await vi.waitFor(() => {
+    expect(seat('conversation.header.trailing').map(entry => entry.options.id)).toEqual(['game-mcp-workflow'])
+    expect(seat('conversation.session.header.trailing').map(entry => entry.options.id)).toEqual(['game-mcp-workflow'])
+  })
+  const faceOf = (name: Seat): WorkflowToggleInjected => {
+    const inject = seat(name)[0]?.inject
+    expect(inject).toBeDefined()
+    return (inject as (() => WorkflowToggleInjected) & NonNullable<typeof inject>)()
+  }
+  const headerFace = faceOf('conversation.header.trailing')
+  const sessionFace = faceOf('conversation.session.header.trailing')
+  expect(sessionFace.setWorkflow).toBe(headerFace.setWorkflow)
+  expect(sessionFace.focusHandoff).toBe(headerFace.focusHandoff)
+  expect(sessionFace.hooks.onboarding).toBe(headerFace.hooks.onboarding)
   await c.ctx.configForms.describe().ensure()
   expect(headerFace.hooks.onboarding.getSnapshot().value?.workflow).toBe('standalone')
   // With another agent, the projects view shadows the header and shows its own switch with the same save and hand-off.

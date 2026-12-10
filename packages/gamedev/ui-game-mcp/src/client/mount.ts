@@ -193,9 +193,13 @@ function registerUi(ctx: Context): void {
       },
     }, AgentProjects))
     // The Build page's switch between the built-in agent and the user's own agent: the conversation header shows it
-    // while the user builds in WASD Engine's Sessions, and the projects view, which shadows that header, its own.
+    // while the user builds in WASD Engine's Sessions, in its title row's trailing seat without a Session and in the
+    // Session header's with one, and the projects view, which shadows that header, its own.
     yield ctx.slots.inject('conversation.header.trailing', () => ctx.slots.register({
       name: 'conversation.header.trailing', id: WORKFLOW_TOGGLE_ID, locale: NS, inject: workflowInjected,
+    }, WorkflowToggle))
+    yield ctx.slots.inject('conversation.session.header.trailing', () => ctx.slots.register({
+      name: 'conversation.session.header.trailing', id: WORKFLOW_TOGGLE_ID, locale: NS, inject: workflowInjected,
     }, WorkflowToggle))
     yield ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
       name: 'settings.section.icon', id: SECTION_ID,

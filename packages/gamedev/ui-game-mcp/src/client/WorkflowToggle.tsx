@@ -1,6 +1,6 @@
 /**
  * The switch between WASD Engine's built-in agent and the user's own agent at the top right of the Build page: in the
- * conversation header's trailing seat while the user builds games in WASD Engine's Sessions, and in the projects view's
+ * conversation header's trailing seats while the user builds games in WASD Engine's Sessions, and in the projects view's
  * top strip while they build them with another agent. It saves the same `workflow` choice as Settings › Other agents,
  * and the main column follows the saved choice.
  */
@@ -41,7 +41,10 @@ export interface WorkflowToggleInjected {
 /** What the switch reads: the progress hook, the save, and copy. */
 export type WorkflowToggleFace = Pick<WorkflowToggleProps, 'useOnboarding' | 'setWorkflow' | 'focusHandoff' | 't'>
 
-/** Props of {@link WorkflowToggle} in the conversation header's trailing seat. */
+/**
+ * Props of {@link WorkflowToggle} in the conversation header's trailing seats: `conversation.header.trailing` and
+ * `conversation.session.header.trailing` share their owner props and root scope.
+ */
 export type WorkflowToggleProps = PropsRuntime<'conversation.header.trailing'> & PropsLocale<typeof NS>
   & InjectFace<WorkflowToggleInjected>
 
