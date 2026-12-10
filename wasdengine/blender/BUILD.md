@@ -95,7 +95,7 @@ In `runtime.json`, `format` is the file format that the plugin and Desktop packa
   "artifacts": {
     "darwin-arm64": {
       "url": "https://github.com/WASDEngine/WASD-Engine/releases/download/blender-5.2.5-wasd.1/blender-5.2.5-wasd.1-darwin-arm64.tar.gz",
-      "bytes": 272647164,
+      "bytes": 272647103,
       "sha256": "<SHA-256 digest of the archive>"
     }
   }
