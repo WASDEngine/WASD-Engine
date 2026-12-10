@@ -38,6 +38,23 @@ const VOICE_CHOICES: readonly { readonly mode: VoiceMode; readonly title: string
 const VOICE_COSTS = 'Voice goes from player to player through the lobby host or the dedicated server, which forwards it without decoding it: player-hosted it costs nothing, and on a dedicated server it uses about 20 MB of the server\'s monthly bandwidth per player-hour while someone talks. Voice turns on as each player hosts or joins, with an open microphone that the player can mute or switch to push-to-talk (V), and each player can mute anyone.'
 
 /**
+ * The setup's sentence for the user on the game's voice chat.
+ * @param voice - the game's voice mode, or `''` for a game without voice chat.
+ * @param autoStart - whether voice chat turns on by itself as the player hosts or joins (`voice_auto_start`).
+ * @param pushToTalk - the input action players hold to talk, or `''` for an open microphone (`voice_push_to_talk`).
+ * @returns the sentence with its leading space, or `''` without voice chat.
+ */
+function voiceSentence(voice: VoiceMode | '', autoStart: boolean, pushToTalk: string): string {
+  if (voice === '') return ''
+  const title = VOICE_CHOICES.find(choice => choice.mode === voice)?.title.toLowerCase() ?? voice
+  const start = autoStart ? 'which turns on as each player hosts or joins' : 'which each player turns on in the game'
+  let microphone = 'push-to-talk'
+  if (pushToTalk === '') microphone = 'an open microphone'
+  else if (pushToTalk === 'voice_talk') microphone = 'push-to-talk on V'
+  return ` It has ${title} voice chat, ${start}, with ${microphone}.`
+}
+
+/**
  * The setup's next steps for a game with voice chat.
  * @param voice - the game's voice mode.
  * @param autoStart - whether voice chat turns on by itself as the player hosts or joins (`voice_auto_start`).
@@ -309,7 +326,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
           for_user: (mode === 'player_hosted'
             ? `The game is set up for player-hosted multiplayer, up to ${String(maxPlayers)} players. It costs nothing: one player's game hosts and friends join with a code, signed in with a WASD Engine account, and WASD Engine brokers the connection as a free service.`
             : `The game is set up for a dedicated server, up to ${String(maxPlayers)} players. The server needs a monthly size, which you choose before anything is bought; players sign in with a WASD Engine account.`)
-            + (voice === '' ? '' : ` It has ${VOICE_CHOICES.find(choice => choice.mode === voice)?.title.toLowerCase() ?? voice} voice chat, ${autoStart ? 'which turns on as each player hosts or joins' : 'which each player turns on in the game'}, with ${pushToTalk === '' ? 'an open microphone' : pushToTalk === 'voice_talk' ? 'push-to-talk on V' : 'push-to-talk'}.`),
+            + voiceSentence(voice, autoStart, pushToTalk),
         }
       })
     },
