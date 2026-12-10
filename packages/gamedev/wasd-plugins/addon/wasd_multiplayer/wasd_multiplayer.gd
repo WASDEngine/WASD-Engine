@@ -14,7 +14,7 @@
 # Test mode (environment WASD_MULTIPLAYER_TEST = host, client, or server) runs over a loopback WebSocket on
 # WASD_TEST_PORT without WASD services, starts itself, prints WASD_TEST_EVENT lines as it goes, and after
 # WASD_TEST_SECONDS prints one WASD_TEST_STATS line and quits. With WASD_TEST_VOICE=1 in a game with voice chat, its
-# players also talk in turn with made-up packets.
+# players' voice chat turns on, and they talk in turn with made-up packets.
 extends Node
 
 ## The player signed in to WASD. [param player] is {"id", "name"}.
@@ -45,11 +45,12 @@ signal server_waking()
 signal server_stopping()
 ## A player started or stopped talking in voice chat, this game's own player included.
 signal voice_activity(peer_id: int, talking: bool)
-## Voice chat lost the microphone or stopped while it was on. [param reason] is an error code; [param message] is
-## written for players.
+## Voice chat could not start as the player hosted or joined, can't use the microphone, as when the browser blocked
+## it, or lost the microphone or stopped while it was on. [param reason] is an error code; [param message] is written
+## for players.
 signal voice_unavailable(reason: String, message: String)
 
-const ADDON_VERSION := "1.4.0"
+const ADDON_VERSION := "1.5.0"
 const Tokens := preload("internal/tokens.gd")
 const Config := preload("internal/config.gd")
 const Api := preload("internal/api.gd")
@@ -66,7 +67,7 @@ const _STOP_WAIT_SECONDS := 15.0
 # On WebSockets, peer 1 skips a player's voice while this much is waiting to go to them, and a player's game skips its
 # own while this much is waiting to go to peer 1, so voice never queues up behind game state on a slow connection.
 const _VOICE_BACKLOG_BYTES := 16384
-# The input action voice chat talks with by default, and its key when the game maps none.
+# The input action that push-to-talk holds, and its key when the game maps none.
 const _TALK_ACTION := "voice_talk"
 const _TALK_KEY := KEY_V
 # What a dedicated server sends a player it turns away, before it closes the connection, followed by the reason.
@@ -173,6 +174,9 @@ var _voice: Voice
 # voice checks.
 var _socket: WebSocketMultiplayerPeer
 var _test_voice := false
+# Voice chat turns on as this player's game hosts or joins: config.voice_auto_start, until disable_voice() turns voice
+# off and enable_voice() on.
+var _voice_auto := true
 
 
 func _ready() -> void:
@@ -187,6 +191,7 @@ func _ready() -> void:
 	_test = OS.get_environment("WASD_MULTIPLAYER_TEST").strip_edges().to_lower()
 	_voice = Voice.new(self)
 	_voice.configure(config)
+	_voice_auto = config.voice_auto_start
 	_voice.activity.connect(func(peer_id: int, talking: bool) -> void: voice_activity.emit(peer_id, talking))
 	_voice.unavailable.connect(_on_voice_unavailable)
 	_test_voice = _test != "" and OS.get_environment("WASD_TEST_VOICE").strip_edges() == "1"
@@ -609,19 +614,21 @@ func stats() -> Dictionary:
 # Voice chat ---------------------------------------------------------------------------------------------------------
 
 
-## Turns voice chat on for this player. Call it from a button press: a browser asks the player about the microphone
-## first. It plays the other players' voices, opens the microphone, and stays on across lobbies and servers until
-## disable_voice(). Resolves to {"ok": true, "talk": bool}, where "talk" is false, with "error" and "message", when
-## this player can only listen, as without a microphone or when the browser refused it. Fails with "voice_not_set_up"
-## in a game whose configuration names no voice mode, "server_build" in a dedicated server, "voice_unavailable" or
-## "unsupported_browser" where this build can't play voice, and "cancelled", with voice left off, when disable_voice()
-## came before voice started, as while the browser asks about the microphone.
+## Turns voice chat on for this player now, as a voice switch does; voice chat also turns on by itself as the player's
+## game hosts or joins (voice_auto_start), unless disable_voice() turned it off. A browser, or the computer, asks the
+## player about the microphone first. It plays the other players' voices, opens the microphone, and stays on across
+## lobbies and servers until disable_voice(). Resolves to {"ok": true, "talk": bool}, where "talk" is false, with
+## "error" and "message", when this player can only listen, as without a microphone or when the browser refused it.
+## Fails with "voice_not_set_up" in a game whose configuration names no voice mode, "server_build" in a dedicated
+## server, "voice_unavailable" or "unsupported_browser" where this build can't play voice, and "cancelled", with voice
+## left off, when disable_voice() came before voice started, as while the browser asks about the microphone.
 func enable_voice() -> Dictionary:
 	if is_server():
 		return _failure("server_build", "A game server has no voice chat.")
 	if config.voice == "":
 		return _failure("voice_not_set_up", "This game has no voice chat.", {}, "Set voice to lobby, party, or " \
 				+ "proximity in res://wasd_multiplayer.cfg; WASD Engine's multiplayer setup does so when asked for voice.")
+	_voice_auto = true
 	var result: Dictionary = await _voice.enable()
 	var advice := str(result.get("advice", ""))
 	result.erase("advice")
@@ -633,14 +640,27 @@ func enable_voice() -> Dictionary:
 	return result
 
 
-## Turns voice chat off for this player: closes the microphone and stops playing voices.
+## Turns voice chat off for this player: closes the microphone and stops playing voices. It stays off, also as the
+## player hosts or joins again, until enable_voice().
 func disable_voice() -> void:
+	_voice_auto = false
 	_voice.disable()
 
 
 ## True while voice chat is on for this player.
 func is_voice_enabled() -> bool:
 	return _voice.enabled
+
+
+## Mutes or unmutes this player's own microphone: while it is muted, nothing they say goes out, whatever the
+## push-to-talk setting, and they still hear the others. It lasts while this game runs.
+func mute_microphone(muted := true) -> void:
+	_voice.mic_muted = muted
+
+
+## True while this player's own microphone is muted.
+func is_microphone_muted() -> bool:
+	return _voice.mic_muted
 
 
 ## Who hears whom: "lobby" (everyone in the session), "party" (players of the same party, see set_voice_party), or
@@ -685,8 +705,9 @@ func set_voice_emitter(peer_id: int, node: Node) -> void:
 	_voice.set_emitter(peer_id, node)
 
 
-## The input action this player holds to talk, "voice_talk" by default (on V unless the game maps it), or "" to talk
-## whenever the microphone hears speech, which needs headphones where the game can't cancel its own sound.
+## The input action this player holds to talk, such as "voice_talk", which is on V unless the game maps it, or "", the
+## default, to talk whenever the microphone hears speech (open mic), which needs headphones where the game can't cancel
+## its own sound.
 func set_voice_push_to_talk(action: String) -> void:
 	_voice.push_to_talk = action.strip_edges()
 
@@ -717,11 +738,14 @@ func set_voice_volume(volume: float) -> void:
 	_voice.set_volume(volume)
 
 
-## Voice chat's state: "enabled", "talk" (whether this player can talk), "talking", "mode", "push_to_talk", "backend"
+## Voice chat's state: "enabled", "talk" (whether this player can talk), "talking", "muted" (mute_microphone),
+## "auto_start" (whether voice turns on by itself as the player hosts or joins), "mode", "push_to_talk", "backend"
 ## ("web", "native", or "test"), "echo_cancellation" (what the browser applies, such as "all"), and "level" (the
 ## microphone's loudness, 0 to 1).
 func voice_status() -> Dictionary:
-	return _voice.status()
+	var status := _voice.status()
+	status["auto_start"] = _voice_auto
+	return status
 
 
 func _on_voice_unavailable(reason: String, message: String) -> void:
@@ -729,9 +753,10 @@ func _on_voice_unavailable(reason: String, message: String) -> void:
 	voice_unavailable.emit(reason, message)
 
 
-## Maps the default push-to-talk action to V in a game with voice chat that maps no such action.
+## Maps the push-to-talk action "voice_talk" to V in a game with voice chat that maps no such action, unless the game
+## talks with another action, so that a player can switch to push-to-talk from the game's open microphone.
 func _add_talk_action() -> void:
-	if config.voice == "" or config.voice_push_to_talk != _TALK_ACTION or InputMap.has_action(_TALK_ACTION):
+	if config.voice == "" or not (config.voice_push_to_talk in ["", _TALK_ACTION]) or InputMap.has_action(_TALK_ACTION):
 		return
 	InputMap.add_action(_TALK_ACTION)
 	var key := InputEventKey.new()
@@ -1321,7 +1346,21 @@ func _start_session() -> Dictionary:
 
 func _done(result: Dictionary) -> Dictionary:
 	_busy = false
+	if bool(result.get("ok", false)) and (_role == _Role.HOST or _role == _Role.JOINER or _role == _Role.CLIENT):
+		_auto_voice()
 	return result
+
+
+## Turns voice chat on as this player's game hosted or joined, in a game with voice chat whose player did not turn it
+## off (voice_auto_start). No button press awaits this start, so voice_unavailable reports what keeps it from starting
+## or from the microphone. Test runs start voice only with WASD_TEST_VOICE, which plays made-up voice.
+func _auto_voice() -> void:
+	if not _voice_auto or config.voice == "" or _voice.enabled or _voice._starting or (_test != "" and not _test_voice):
+		return
+	var result := await enable_voice()
+	var error := str(result.get("error", ""))
+	if error != "" and error != "cancelled":
+		voice_unavailable.emit(error, str(result.get("message", "")))
 
 
 func _scene_multiplayer() -> SceneMultiplayer:
@@ -1751,8 +1790,11 @@ func _start_test() -> void:
 	if not result.get("ok", false) and str(result.get("error", "")) != "busy":
 		_test_event("failed", {"error": str(result.get("error", "")), "message": str(result.get("message", ""))})
 	elif _test_voice and _test != "server":
+		# Voice turned on as the session started (voice_auto_start); in a game that keeps it off until the player turns
+		# it on, the run turns it on as the game's voice switch would. "auto" says which.
+		var auto := is_voice_enabled()
 		var voice := await enable_voice()
-		_test_event("voice", {"ok": bool(voice.get("ok", false)), "error": str(voice.get("error", ""))})
+		_test_event("voice", {"ok": bool(voice.get("ok", false)), "error": str(voice.get("error", "")), "auto": auto})
 
 
 func _arm_test_end() -> void:

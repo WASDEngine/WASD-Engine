@@ -1,16 +1,17 @@
 /**
  * Voice chat of the WASD Multiplayer add-on in real Godot. In sessions, a lobby host or a dedicated server and two or
- * three players run as LibGodot processes over the add-on's loopback test mode, and with WASD_TEST_VOICE each player
- * talks in turn with made-up packets. Peer 1 forwards each packet to the players allowed to hear it, so what each player
- * heard, and how loud, shows the voice modes at work: lobby (everyone), party (the same party only), proximity (within
- * range, and players without an emitter only with each other), the party radio of proximity mode with parties that only
- * peer 1 sets, a player's mute, and a dedicated server, which forwards without being a player. Inside one game,
- * stand-ins for the autoload, its connection, the voice backend, and TwoVoip's playback show what a session cannot:
- * voice turned off while it starts, a player still connecting, packets out of order, the party radio's mark on
- * forwarded packets, a new range for voices already playing, peer 1's settings ending with its session, and on desktop
- * a new playback for each talk spurt, a speaker's volume, a failed playback, microphone input that builds up over
- * frames, the game's sound at the microphone's rate, and that sound kept as new as the microphone's input after frames
- * that lose input.
+ * three players run as LibGodot processes over the add-on's loopback test mode, and with WASD_TEST_VOICE each player's
+ * voice chat turns on by itself as it hosts or joins, and each player talks in turn with made-up packets. Peer 1
+ * forwards each packet to the players allowed to hear it, so what each player heard, and how loud, shows the voice
+ * modes at work: lobby (everyone), party (the same party only), proximity (within range, and players without an emitter
+ * only with each other), the party radio of proximity mode with parties that only peer 1 sets, a player's mute, and a
+ * dedicated server, which forwards without being a player. Inside one game, stand-ins for the autoload, its connection,
+ * the voice backend, and TwoVoip's playback show what a session cannot: voice turned off while it starts, a player
+ * still connecting, a muted microphone, the open microphone that listens for speech by default, packets out of order,
+ * the party radio's mark on forwarded packets, a new range for voices already playing, peer 1's settings ending with
+ * its session, and on desktop a new playback for each talk spurt, a speaker's volume, a failed playback, microphone
+ * input that builds up over frames, the game's sound at the microphone's rate, and that sound kept as new as the
+ * microphone's input after frames that lose input.
  *
  * Set WASD_LIBGODOT_DIR to a folder holding `godot_runner` and the LibGodot library under the name that
  * `wasdengine/libgodot/build.sh` installs: `libgodot.<macos|linuxbsd|windows>.editor.<arm64|x86_64>.<dylib|so|dll>`.
@@ -495,6 +496,19 @@ const UNIT_SCRIPT = [
   '\tvoice.tick()',
   '\tvoice.tick()',
   '\tresults["connected"] = {"capture": backend.capture, "sent": host.sent.size(), "activity": activity.duplicate()}',
+  '\t# A muted microphone sends nothing, even while the player holds the talk button; unmuted and let go, the open',
+  '\t# microphone, the default, listens for speech.',
+  '\tvoice.mic_muted = true',
+  '\tvoice.tick()',
+  '\tvar sent_muted := host.sent.size()',
+  '\tfor _i in 3:',
+  '\t\tvoice.tick()',
+  '\tresults["muted"] = {"capture": backend.capture, "sent": host.sent.size() - sent_muted,',
+  '\t\t\t"activity": activity.duplicate(), "status": voice.status().get("muted")}',
+  '\tvoice.mic_muted = false',
+  '\tvoice.talk_held = false',
+  '\tvoice.tick()',
+  '\tresults["open_mic"] = {"capture": backend.capture, "push_to_talk": voice.push_to_talk}',
   '\tvoice.disable()',
   '',
   '\t# A packet older than the last one heard from that speaker in the same talk spurt is dropped.',
@@ -816,6 +830,8 @@ interface Instance {
 
 interface Heard {
   readonly role: string
+  /** Whether the instance's voice chat was on by itself once it hosted or joined, as its `voice` event says. */
+  readonly auto?: boolean
   /** Packets heard, by speaker name. */
   readonly heard: Readonly<Record<string, number>>
   /** The loudest each speaker played, from 0 to 1, by speaker name. */
@@ -903,7 +919,13 @@ async function scenario(
       voice_heard?: Record<string, number>
       voice_gain?: Record<string, number>
     }
-    result[instance.name] = { role: stats.role, heard: stats.voice_heard ?? {}, gain: stats.voice_gain ?? {} }
+    const voice = output.split('\n').filter(entry => entry.startsWith('WASD_TEST_EVENT '))
+      .map(entry => JSON.parse(entry.slice('WASD_TEST_EVENT '.length)) as { event?: string; auto?: boolean })
+      .find(event => event.event === 'voice')
+    result[instance.name] = {
+      role: stats.role, heard: stats.voice_heard ?? {}, gain: stats.voice_gain ?? {},
+      ...voice?.auto === undefined ? {} : { auto: voice.auto },
+    }
   })
   return result
 }
@@ -935,6 +957,11 @@ describe.skipIf(godot === undefined)('voice chat of the WASD Multiplayer add-on 
       Object.fromEntries(Object.entries(result).map(([name, entry]) => [name, speakers(entry)]))
     const gains = (result: Record<string, Heard>): Record<string, Readonly<Record<string, number>>> =>
       Object.fromEntries(Object.entries(result).map(([name, entry]) => [name, entry.gain]))
+    const autos = (result: Record<string, Heard>): Record<string, boolean | undefined> =>
+      Object.fromEntries(Object.entries(result).map(([name, entry]) => [name, entry.auto]))
+    // Each player's voice chat was on as soon as it hosted or joined, with no voice switch pressed.
+    expect(autos(lobby)).toEqual({ host: true, p2: true, p3: true })
+    expect(autos(server)).toEqual({ server: undefined, host: true, p2: true, p3: true })
     // Everyone hears everyone else in a lobby.
     expect(heard(lobby)).toEqual({ host: ['p2', 'p3'], p2: ['host', 'p3'], p3: ['host', 'p2'] })
     // The host and p2 share the red party; p3 is alone in blue.
@@ -981,6 +1008,11 @@ describe.skipIf(godot === undefined)('voice chat of the WASD Multiplayer add-on 
   it('neither talks nor sends while the connection to peer 1 is still opening', () => {
     expect(results['connecting']).toEqual({ capture: 'off', sent: 0, activity: [] })
     expect(results['connected']).toEqual({ capture: 'on', sent: 1, activity: [[3, true]] })
+  })
+
+  it('sends nothing while the player muted their microphone, and listens for speech with the open microphone by default', () => {
+    expect(results['muted']).toEqual({ capture: 'off', sent: 0, activity: [[3, true], [3, false]], status: true })
+    expect(results['open_mic']).toEqual({ capture: 'vad', push_to_talk: '' })
   })
 
   it('drops a packet no newer than the last one heard from its speaker within a talk spurt', () => {

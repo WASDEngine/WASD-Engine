@@ -125,8 +125,8 @@ it('registers the share card\'s body, whose Share on Explore asks the Session\'s
     proposal, decision: undefined, sessionId, summary: proposal.title, fallback: null, Folded: () => null, act: actCard,
   }, c.ctx.locale.bind(registered.locale))}</>)
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['share.explore'] })) })
-  // The prompt the Export / Share dialog sends for a share on Explore of the project's game, without notes or the Web build.
-  expect(send).toHaveBeenCalledWith(en['share.prompt'].replace('{arguments}', JSON.stringify({ visibility: 'public' })))
+  // The prompt the Export / Share dialog sends for a share on Explore of the project's game, without notes, with the Web build.
+  expect(send).toHaveBeenCalledWith(en['share.prompt'].replace('{arguments}', JSON.stringify({ visibility: 'public', web: true })))
   expect(actCard).toHaveBeenCalledWith('share', { visibility: 'public' })
   await c.unload(SELF)
   expect(body()).toBeUndefined()

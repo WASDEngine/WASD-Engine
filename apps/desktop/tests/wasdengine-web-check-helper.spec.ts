@@ -10,6 +10,13 @@ import { webCheckHelperBundle, webCheckHelperExecutable } from '../src/wasdengin
 
 const PRODUCT = WASDENGINE_DESKTOP_BRAND.productName
 const roots: string[] = []
+/**
+ * The budget of a case that builds a fake application: cc compiles its executable, and the helper runs otool,
+ * install_name_tool, and plutil on it. On a computer that has not run them yet, the first run of each Xcode tool
+ * through its /usr/bin shim looks the tool up again, about 1.4 s each on an idle Mac, so the first such case spends
+ * seconds starting processes. The value is the 90 s that the repository's other suites bound by process creation carry.
+ */
+const BUILDS_APPLICATION = { timeout: 90_000 }
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
@@ -55,7 +62,7 @@ function fakeApplication(helper: string, rpath = '@executable_path/../Frameworks
   return bundle
 }
 
-describe.skipIf(process.platform !== 'darwin')('createWebCheckHelper', () => {
+describe.skipIf(process.platform !== 'darwin')('createWebCheckHelper', BUILDS_APPLICATION, () => {
   it('copies the main executable into a bundle that macOS keeps out of the Dock and Electron reads as part of the application', () => {
     const bundle = fakeApplication(PRODUCT)
     const executable = createWebCheckHelper(bundle, { productName: PRODUCT, executable: PRODUCT, bundleId: 'com.example.app.helper.WebCheck' })
@@ -107,7 +114,7 @@ describe('applyWasdengineWebCheckHelper', () => {
     readonly packager: { readonly appInfo: { readonly productFilename: string; readonly macBundleIdentifier: string } }
   }
 
-  it.skipIf(process.platform !== 'darwin')('adds the bundle to a macOS package after the configuration\'s own hook', async () => {
+  it.skipIf(process.platform !== 'darwin')('adds the bundle to a macOS package after the configuration\'s own hook', BUILDS_APPLICATION, async () => {
     const calls: string[] = []
     const record = async (context: PackContext): Promise<void> => { calls.push(context.electronPlatformName) }
     const config = applyWasdengineWebCheckHelper({ afterPack: record })

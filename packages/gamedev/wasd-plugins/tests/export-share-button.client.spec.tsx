@@ -127,10 +127,9 @@ describe('ExportShareButton', () => {
     const notes = within(dialog).getByRole('textbox', { name: en['share.notes'] })
     expect(notes.getAttribute('aria-describedby')).toBeTruthy()
     fireEvent.change(notes, { target: { value: '  New boss  ' } })
-    // The Web build starts unchecked.
+    // The Web build starts checked, as recommended.
     const web = within(dialog).getByRole<HTMLInputElement>('checkbox', { name: en['share.web'] })
-    expect(web.checked).toBe(false)
-    fireEvent.click(web)
+    expect(web.checked).toBe(true)
     await confirm(dialog, en['share.confirmExplore'])
     expect(startShare).toHaveBeenCalledWith(SESSION, { visibility: 'public', notes: 'New boss', target: 'linked', web: true })
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -143,7 +142,7 @@ describe('ExportShareButton', () => {
     fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(en['share.private'], 'u') }))
     expect(within(dialog).getByText(t('share.toPrivate', { title: 'Neon Drift' }))).toBeTruthy()
     await confirm(dialog, en['share.confirmPrivate'])
-    expect(shared.startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'private', notes: '', target: 'linked', web: false })
+    expect(shared.startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'private', notes: '', target: 'linked', web: true })
     cleanup()
 
     // A private game's dialog starts on the private link, and Explore says the game joins it.
@@ -154,7 +153,7 @@ describe('ExportShareButton', () => {
     fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(en['share.explore'], 'u') }))
     expect(within(dialog).getByText(t('share.toPublic', { title: 'Neon Drift' }))).toBeTruthy()
     await confirm(dialog, en['share.confirmExplore'])
-    expect(unlisted.startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'linked', web: false })
+    expect(unlisted.startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'linked', web: true })
   })
 
   it('exports for the checked platforms, the two desktop ones at first, and needs at least one', async () => {
@@ -205,7 +204,7 @@ describe('ExportShareButton', () => {
     let dialog = await openDialog()
     expect(within(dialog).queryByRole('checkbox', { name: en['share.newGame'] })).toBeNull()
     await confirm(dialog, en['share.confirmExplore'])
-    expect(startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'linked', web: false })
+    expect(startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'linked', web: true })
     cleanup()
 
     const released = button({ path: '/games/neon', view: PUBLIC_GAME })
@@ -214,17 +213,18 @@ describe('ExportShareButton', () => {
     expect(newGame.checked).toBe(false)
     expect(within(dialog).getByText(t('share.newGameHint', { title: 'Neon Drift' }))).toBeTruthy()
     fireEvent.click(newGame)
+    // Unchecking the Web build releases the downloads only.
     fireEvent.click(within(dialog).getByRole('checkbox', { name: en['share.web'] }))
     // A new game starts with the visibility chosen, so nothing changes for the existing game.
     fireEvent.click(within(dialog).getByRole('radio', { name: new RegExp(en['share.private'], 'u') }))
     expect(within(dialog).queryByText(t('share.toPrivate', { title: 'Neon Drift' }))).toBeNull()
     await confirm(dialog, en['share.confirmPrivate'])
-    expect(released.startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'private', notes: '', target: 'new', web: true })
-    // The choices start over each time the dialog opens, the Web build unchecked again.
+    expect(released.startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'private', notes: '', target: 'new', web: false })
+    // The choices start over each time the dialog opens, the Web build checked again.
     dialog = await openDialog()
     expect(within(dialog).getByRole<HTMLInputElement>('checkbox', { name: en['share.newGame'] }).checked).toBe(false)
     expect(within(dialog).getByRole<HTMLInputElement>('radio', { name: new RegExp(en['share.explore'], 'u') }).checked).toBe(true)
-    expect(within(dialog).getByRole<HTMLInputElement>('checkbox', { name: en['share.web'] }).checked).toBe(false)
+    expect(within(dialog).getByRole<HTMLInputElement>('checkbox', { name: en['share.web'] }).checked).toBe(true)
   })
 
   it('says when the folder shares its game with another, and sends the choice of the same game unless a new game is checked', async () => {
@@ -233,11 +233,11 @@ describe('ExportShareButton', () => {
     let dialog = await openDialog()
     expect(within(dialog).getByText(t('share.copy', { folder: '/games/neon' }))).toBeTruthy()
     await confirm(dialog, en['share.confirmExplore'])
-    expect(startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'same', web: false })
+    expect(startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'same', web: true })
     dialog = await openDialog()
     fireEvent.click(within(dialog).getByRole('checkbox', { name: en['share.newGame'] }))
     await confirm(dialog, en['share.confirmExplore'])
-    expect(startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'new', web: false })
+    expect(startShare).toHaveBeenLastCalledWith(SESSION, { visibility: 'public', notes: '', target: 'new', web: true })
   })
 
   it('keeps the dialog open with the reason when the prompt is refused, and refuses a project without project.godot', async () => {
@@ -292,7 +292,7 @@ describe('ProjectExportShareButton', () => {
     expect(readProject).toHaveBeenCalledWith('/games/neon')
     fireEvent.change(within(dialog).getByRole('textbox', { name: en['share.notes'] }), { target: { value: '  New boss  ' } })
     await confirm(dialog, en['agent.createPrompt'])
-    const share = { kind: 'share', request: { visibility: 'public', notes: 'New boss', target: 'linked', web: false } } as const
+    const share = { kind: 'share', request: { visibility: 'public', notes: 'New boss', target: 'linked', web: true } } as const
     expect(prompt).toHaveBeenCalledExactlyOnceWith('/games/neon', share)
     const field = within(dialog).getByRole<HTMLTextAreaElement>('textbox', { name: en['agent.prompt'] })
     expect(field.readOnly).toBe(true)
@@ -341,11 +341,11 @@ describe('prompt copy', () => {
 })
 
 describe('prompt arguments', () => {
-  it('quote the visibility, the Web build when it is checked, and the game choice of a project that has a game', () => {
-    expect(shareArguments({ visibility: 'public', notes: '', target: 'linked', web: false })).toBe('{"visibility":"public"}')
+  it('quote the visibility, whether the Web build is checked, and the game choice of a project that has a game', () => {
+    expect(shareArguments({ visibility: 'public', notes: '', target: 'linked', web: false })).toBe('{"visibility":"public","web":false}')
     expect(shareArguments({ visibility: 'private', notes: 'x', target: 'new', web: true })).toBe('{"visibility":"private","web":true,"new_game":true}')
-    expect(shareArguments({ visibility: 'public', notes: '', target: 'same', web: false })).toBe('{"visibility":"public","new_game":false}')
-    expect(shareArguments({ visibility: 'public', notes: '', target: 'linked', web: false }, '/games/neon')).toBe('{"project":"/games/neon","visibility":"public"}')
+    expect(shareArguments({ visibility: 'public', notes: '', target: 'same', web: false })).toBe('{"visibility":"public","web":false,"new_game":false}')
+    expect(shareArguments({ visibility: 'public', notes: '', target: 'linked', web: false }, '/games/neon')).toBe('{"project":"/games/neon","visibility":"public","web":false}')
   })
 
   it('name the project folder first for an agent outside WASD Engine, in the user\'s language', () => {
@@ -355,7 +355,7 @@ describe('prompt arguments', () => {
     )
     const share = { kind: 'share', request: { visibility: 'private', notes: 'x', target: 'linked', web: false } } as const
     expect(agentPrompt(makeTranslate(ja), '/games/neon', share)).toMatch(/^\/games\/neon にあるゲームプロジェクト/u)
-    expect(agentPrompt(t, '/games/neon', share)).toContain('{"project":"/games/neon","visibility":"private"}')
+    expect(agentPrompt(t, '/games/neon', share)).toContain('{"project":"/games/neon","visibility":"private","web":false}')
   })
 
   it('list the export\'s tool calls with their arguments, one line each, desktop then Web then mobile', () => {
