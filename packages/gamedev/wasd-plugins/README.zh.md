@@ -1,5 +1,5 @@
 ---
-description: "WASD Engine 插件，即 WASD Engine 自带且始终开启的功能：每个会话和 WASD Engine 的 MCP 服务器都提供 wasd_export_web、wasd_export_desktop、wasd_export_mobile、wasd_record_preview 与 wasd_release_game 工具，用于把 Godot 游戏导出为网页版、Windows 版、macOS 版、Android 版和 iOS 版，录制其预览 GIF 与静态图，并把它们的 Windows 版和 macOS 版构建作为带分享链接的编号版本发布到 WASD Engine 网站，可公开在探索页上或设为私密，并可附带网页版构建；多人联机工具，借助 WASD Multiplayer 插件让游戏免费由玩家主持上线，或使用由用户在网站上确认的专用服务器上线；桌面应用中智能体的 browser_* 工具，在右侧边栏的浏览器标签页中操作；wasdPlugins Remote；会话标题栏、新会话页面与项目视图中的“导出 / 分享”按钮，它在项目视图中为其他智能体生成提示词；会话标题栏中的“多人联机”按钮；游戏首次可玩及每次较大改动后，会话的智能体在回答下方提供的分享卡片；侧边栏顶部的“游玩”与“创作”切换及“游玩”页面，即应用内的 WASD Engine 网站游戏，以及桌面应用中安装、更新并启动其桌面版构建的游戏库；输入框推理等级选择器旁的首次构建提示；不在对话中显示新游戏指引的 Chat Definition；以及右侧边栏中 MP4、M4V、MOV 和 WebM 视频的预览，和为其流式传输视频的 Host 路由。"
+description: "WASD Engine 插件，即 WASD Engine 自带且始终开启的功能：每个会话和 WASD Engine 的 MCP 服务器都提供 wasd_export_web、wasd_export_desktop、wasd_export_mobile、wasd_record_preview 与 wasd_release_game 工具，用于把 Godot 游戏导出为网页版、Windows 版、macOS 版、Android 版和 iOS 版，录制其预览 GIF 与静态图，并把它们的 Windows 版和 macOS 版构建作为带分享链接的编号版本发布到 WASD Engine 网站，可公开在探索页上或设为私密，并可附带网页版构建；多人联机工具，借助 WASD Multiplayer 插件让游戏免费由玩家主持上线，或使用由用户在网站上确认的专用服务器上线；桌面应用中智能体的 browser_* 工具，在右侧边栏的浏览器标签页中操作；wasdPlugins Remote；会话标题栏、新会话页面与项目视图中的“导出 / 分享”按钮，它在项目视图中为其他智能体生成提示词；会话标题栏中的“多人联机”按钮；游戏首次可玩及之后每次改动后，会话的智能体在回答下方提供的分享卡片；侧边栏顶部的“游玩”与“创作”切换及“游玩”页面，即应用内的 WASD Engine 网站游戏，以及桌面应用中安装、更新并启动其桌面版构建的游戏库；输入框推理等级选择器旁的首次构建提示；不在对话中显示新游戏指引的 Chat Definition；以及右侧边栏中 MP4、M4V、MOV 和 WebM 视频的预览，和为其流式传输视频的 Host 路由。"
 kind: "package-reference"
 ---
 
@@ -143,9 +143,9 @@ Godot 游戏可以通过两种方式之一上线，两种方式中玩家都需�
 <a id="share-card"></a>
 ### 分享卡片
 
-游戏首次可玩时，以及之后每次较大改动后，会话的智能体都会在回答下方提议发布：[`share` 段落](#model-experience)要求它在回答末尾写一句邀请用户分享游戏并链接“探索”页面的话，再写一个 `share_game` 类型的 `action-card` 代码块，由 [`@deepseek-ai/dsh-action-cards`](../../interaction/action-cards/README.zh.md) 接纳，并由 [`@deepseek-ai/dsh-client-ui-action-cards`](../../client/ui-action-cards/README.zh.md) 显示在回答下方。卡片显示智能体写的标题和简介，以及“暂不需要”“私密链接”和“分享到探索页”。选择分享后，卡片向会话的智能体发送“导出 / 分享”对话框为项目的游戏以该可见性发送的同一条提示词，不带发布说明（由智能体自行撰写），并包含推荐的网页版构建；随后卡片通过该类型的 `share` 动作记录这次选择，只记录一次，并显示用户请求了什么。提示词未能发送时，卡片保留选项并显示原因；“暂不需要”记录卡片的忽略，并指向“导出 / 分享”。下一次请求的卡片状态会告诉智能体用户的选择、发布要等用户的那条消息（仍在工作的会话要等当前轮次结束后才会收到它），并要求它在游戏有较大改动之前不再提供分享卡片。卡片正文与“导出 / 分享”按钮同时存在；没有正文时，卡片只提供“暂不需要”。
+游戏首次可玩时，以及之后每次改动（无论大小）后，会话的智能体都会在回答下方提议发布：[`share` 段落](#model-experience)要求它在回答末尾写一句邀请用户分享游戏并链接“探索”页面的话，再写一个 `share_game` 类型的 `action-card` 代码块，由 [`@deepseek-ai/dsh-action-cards`](../../interaction/action-cards/README.zh.md) 接纳，并由 [`@deepseek-ai/dsh-client-ui-action-cards`](../../client/ui-action-cards/README.zh.md) 显示在回答下方。卡片显示智能体写的标题和简介，以及“暂不需要”“私密链接”和“分享到探索页”。选择分享后，卡片向会话的智能体发送“导出 / 分享”对话框为项目的游戏以该可见性发送的同一条提示词，不带发布说明（由智能体自行撰写），并包含推荐的网页版构建；随后卡片通过该类型的 `share` 动作记录这次选择，只记录一次，并显示用户请求了什么。提示词未能发送时，卡片保留选项并显示原因；“暂不需要”记录卡片的忽略，并指向“导出 / 分享”。下一次请求的卡片状态会告诉智能体用户的选择、发布要等用户的那条消息（仍在工作的会话要等当前轮次结束后才会收到它），并要求它在游戏下一次改动后再次提供分享卡片，用户选择分享时则要等那次发布完成之后。卡片正文与“导出 / 分享”按钮同时存在；没有正文时，卡片只提供“暂不需要”。
 
-通过 WASD Engine 的 MCP 服务器连接的智能体不会看到卡片，而是得到同样的建议：`wasd` 提供者的描述（服务器的说明会列出）要求它们在游戏首次可玩及较大改动之后建议发布（私密链接或公开在探索页上），它的指南则要求把发布作为下一步建议、只在用户要求时才发布，并在用户尚未选择时先询问分享到哪里（探索页链接（推荐）或私密链接）以及发布哪些构建（Windows / Mac / Web（推荐）或仅 Windows / Mac 下载）。
+通过 WASD Engine 的 MCP 服务器连接的智能体不会看到卡片，而是得到同样的建议：`wasd` 提供者的描述（服务器的说明会列出）要求它们在游戏首次可玩及每次改动之后建议发布（私密链接或公开在探索页上），它的指南则要求把发布作为下一步建议（即使用户拒绝了上一次建议）、只在用户要求时才发布，并在用户尚未选择时先询问分享到哪里（探索页链接（推荐）或私密链接）以及发布哪些构建（Windows / Mac / Web（推荐）或仅 Windows / Mac 下载）。
 
 <a id="play-page"></a>
 ### “游玩”页面与游戏库
@@ -414,25 +414,25 @@ Godot 插件加载期间，声明和段落都是静态的，因此保留在已�
 
 #### 模型可见内容
 
-有 Godot 插件和操作卡片服务时，会话的智能体会读到下面的 `share` 段落，其中写明配置的“探索”页面；段落在两部分之间给出一个示例代码块，即内容为 `{"action":"share_game","title":"Share Neon Drift","brief":"Get a link anyone can play: list the game on Explore, or keep it private.","details":{}}` 的 `action-card` 围栏代码块。卡片上的分享选择以用户消息的形式到达智能体，即对应可见性的“导出 / 分享”提示词；仍在工作的会话要等当前轮次结束后才会收到它。下一次请求的卡片状态会报告卡片的决定（带 `visibility` 的 `shared`，或 `dismissed`），可能早于那条消息，并附上这段指引：`Share cards: dismissed means not now; shared means the user chose to share the game with that visibility and asks for the release in a message of their own, which can arrive after this status. Release the game only for that message, and only once. Offer no share card again until the game has changed substantially.`
+有 Godot 插件和操作卡片服务时，会话的智能体会读到下面的 `share` 段落，其中写明配置的“探索”页面；段落在两部分之间给出一个示例代码块，即内容为 `{"action":"share_game","title":"Share Neon Drift","brief":"Get a link anyone can play: list the game on Explore, or keep it private.","details":{}}` 的 `action-card` 围栏代码块。卡片上的分享选择以用户消息的形式到达智能体，即对应可见性的“导出 / 分享”提示词；仍在工作的会话要等当前轮次结束后才会收到它。下一次请求的卡片状态会报告卡片的决定（带 `visibility` 的 `shared`，或 `dismissed`），可能早于那条消息，并附上这段指引：`Share cards: dismissed means not now; shared means the user chose to share the game with that visibility and asks for the release in a message of their own, which can arrive after this status. Release the game only for that message, and only once. Offer a share card again after the game's next change, but after a shared card, only once its release is done.`
 
 ##### 示例代码块之前的 `share` 段落
 
 ```markdown
 # Sharing the game
 
-A release on WASD Engine gives the game a link anyone can play: a private link, which only the people the user sends it to can open, or a public game listed on WASD Engine's Explore page, https://wasdengine.com/explore. When the game first plays, and again after each substantial change, such as a new level, mode, or look, offer the user a release with a share card once the turn's work is done and the game runs. End your final answer with one short sentence that invites the user to share the game from the card below and links the Explore page, then with one fenced block whose language is `action-card` and whose content is one JSON object, such as:
+A release on WASD Engine gives the game a link anyone can play: a private link, which only the people the user sends it to can open, or a public game listed on WASD Engine's Explore page, https://wasdengine.com/explore. When the game first plays, and again after every later change, however small, such as a fix, a tweak, or a new level, offer the user a release with a share card once the turn's work is done and the game runs. End your final answer with one short sentence that invites the user to share the game from the card below and links the Explore page, then with one fenced block whose language is `action-card` and whose content is one JSON object, such as:
 ```
 
 ##### 示例代码块之后的 `share` 段落
 
 ```markdown
-Write the sentence, `title`, which names the game, and `brief`, one sentence on what sharing gives, in the user's language, and leave `details` empty. The user sees a card with Share on Explore, Private link, and Not now instead of the block, and a choice to share arrives as their next message. Once the user shares the game or chooses Not now, offer the card again only after another substantial change. Offer none in an answer that releases the game; helper agents offer none.
+Write the sentence, `title`, which names the game, and `brief`, one sentence on what sharing gives, in the user's language, and leave `details` empty. The user sees a card with Share on Explore, Private link, and Not now instead of the block, and a choice to share arrives as their next message. Once the user shares the game or chooses Not now, offer the card again after the game's next change. Offer none in an answer that releases the game or changes nothing in it, such as one that only answers a question; helper agents offer none.
 ```
 
 #### Token 影响
 
-该段落约 1,320 个字符；提供卡片的回答会加上卡片代码块，约 150 个字符；报告分享卡片决定的卡片状态会增加约 320 个字符的指引。
+该段落约 1,400 个字符；提供卡片的回答（每次改动游戏后都会有）会加上卡片代码块，约 150 个字符；报告分享卡片决定的卡片状态会增加约 360 个字符的指引。
 
 #### KV Cache 影响
 
@@ -463,7 +463,7 @@ Write the sentence, `title`, which names the game, and `brief`, one sentence on 
 - **只能截取显示在屏幕上的标签页** — 隐藏的浏览器标签页（例如用户没有在看的会话中智能体的标签页）无法截取，其页面也不再绘制帧，因此其中的游戏会暂停，直到该标签页再次显示；`browser_read` 仍能读取它。
 - **页面文本来自 DOM** — 页面文本不包含框架、画布绘图和图片中的文字，而且页面自己的脚本可以改变窗口脚本读到的内容；截图能显示文本遗漏的部分。
 - **共享浏览器存储** — 智能体的标签页使用该会话所属游戏项目的浏览器存储，因此在应用退出之前，它能看到用户在该项目的浏览器标签页中登录过的网站。
-- **分享卡片不受开关控制** — 设置中的“个性化推荐”开关会隐藏操作卡片技能提供的卡片，但分享卡片的说明是 `share` 段落，只要 Godot 插件和操作卡片服务保持加载就会存在；不想看到提议的用户可以选择“暂不需要”，智能体只会在下一次较大改动后再次提供卡片。
+- **分享卡片不受开关控制** — 设置中的“个性化推荐”开关会隐藏操作卡片技能提供的卡片，但分享卡片的说明是 `share` 段落，只要 Godot 插件和操作卡片服务保持加载就会存在；“暂不需要”只拒绝这一次提议，智能体会在游戏下一次改动后再次提供卡片。
 - **首次构建提示按浏览器记录** — “暂不”保存在当前浏览器的 localStorage 中，因此在其他浏览器中或清除网站数据后，仍为空的游戏项目会再次显示提示。
 - **插件版本以记录为准** — 发布只依据项目插件的 `plugin.cfg` 版本和 `src/multiplayer-addon-files.ts` 中的文件摘要来更新它，因此 WASD Engine 的某次发布所附带的插件会永久记录在该版本下，此后插件文件的任何改动都要使用新版本；在已发布的文件记录到其版本之下、插件的 Markdown 文件记录到 `SHIPPED_ADDON_DOCS`（修改它们只需添加摘要，无需新版本）之前，`tests/multiplayer-addon-files.spec.ts` 会失败。游戏改动过自身代码的副本会停留在原版本，直到有人合并这些改动或再次运行设置；设置会把它所替换文件的游戏版本保留在备份文件夹中，直到有人删除。
 - **Windows 上的相对链接** — 对于目标为相对路径的游戏链接，设置会在备份中新建一个链接来保留它，而 Windows 只允许在开发者模式下或由管理员创建链接；没有这项权限时，设置会拒绝执行，不作任何改动。

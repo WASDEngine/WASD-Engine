@@ -1,5 +1,5 @@
 /**
- * The share card: when a game first plays, and again after each substantial change, the Session's agent ends its answer
+ * The share card: when a game first plays, and again after every later change, the Session's agent ends its answer
  * with an `action-card` block that offers to release the game on WASD Engine, and the window shows the card below the
  * answer with Share on Explore, Private link, and Not now (`client/ShareCard.tsx`). This module holds the `share` system
  * prompt section, which tells the agent when to offer the card and how to write its block, and the card's kind for the
@@ -26,13 +26,13 @@ export const SHARED_PHASE: WasdShareCardSharedPhase = 'shared'
 export function sharePrompt(exploreUrl: string): string {
   return `# Sharing the game
 
-A release on WASD Engine gives the game a link anyone can play: a private link, which only the people the user sends it to can open, or a public game listed on WASD Engine's Explore page, ${exploreUrl}. When the game first plays, and again after each substantial change, such as a new level, mode, or look, offer the user a release with a share card once the turn's work is done and the game runs. End your final answer with one short sentence that invites the user to share the game from the card below and links the Explore page, then with one fenced block whose language is \`action-card\` and whose content is one JSON object, such as:
+A release on WASD Engine gives the game a link anyone can play: a private link, which only the people the user sends it to can open, or a public game listed on WASD Engine's Explore page, ${exploreUrl}. When the game first plays, and again after every later change, however small, such as a fix, a tweak, or a new level, offer the user a release with a share card once the turn's work is done and the game runs. End your final answer with one short sentence that invites the user to share the game from the card below and links the Explore page, then with one fenced block whose language is \`action-card\` and whose content is one JSON object, such as:
 
 \`\`\`action-card
 {"action":"${SHARE_CARD_ACTION}","title":"Share Neon Drift","brief":"Get a link anyone can play: list the game on Explore, or keep it private.","details":{}}
 \`\`\`
 
-Write the sentence, \`title\`, which names the game, and \`brief\`, one sentence on what sharing gives, in the user's language, and leave \`details\` empty. The user sees a card with Share on Explore, Private link, and Not now instead of the block, and a choice to share arrives as their next message. Once the user shares the game or chooses Not now, offer the card again only after another substantial change. Offer none in an answer that releases the game; helper agents offer none.`
+Write the sentence, \`title\`, which names the game, and \`brief\`, one sentence on what sharing gives, in the user's language, and leave \`details\` empty. The user sees a card with Share on Explore, Private link, and Not now instead of the block, and a choice to share arrives as their next message. Once the user shares the game or chooses Not now, offer the card again after the game's next change. Offer none in an answer that releases the game or changes nothing in it, such as one that only answers a question; helper agents offer none.`
 }
 
 /** The action card service's methods that the kind uses. */
@@ -81,7 +81,7 @@ export function shareCardKind(cards: ShareCardService): ActionCardKind<z.infer<t
     verbs: { share: {} },
     statusGuidance: 'Share cards: dismissed means not now; shared means the user chose to share the game with that visibility and asks for the '
       + 'release in a message of their own, which can arrive after this status. Release the game only for that message, and only once. '
-      + 'Offer no share card again until the game has changed substantially.',
+      + 'Offer a share card again after the game\'s next change, but after a shared card, only once its release is done.',
     statusFields: ['visibility'],
     act: (agent, proposal, _verb, payload) => Promise.resolve(share(cards, agent, proposal.cardId, payload)),
   }
