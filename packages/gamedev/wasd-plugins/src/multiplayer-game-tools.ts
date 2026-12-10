@@ -35,7 +35,7 @@ const VOICE_CHOICES: readonly { readonly mode: VoiceMode; readonly title: string
 ]
 
 /** What voice chat costs and how players use it, as the guide says it. */
-const VOICE_COSTS = 'Voice goes from player to player through the lobby host or the dedicated server, which forwards it without decoding it: player-hosted it costs nothing, and on a dedicated server it uses about 20 MB of the server\'s monthly bandwidth per player-hour while someone talks. Voice turns on as each player hosts or joins, with an open microphone that the player can mute or switch to push-to-talk (V), and each player can mute anyone.'
+const VOICE_COSTS = 'Voice goes from player to player through the lobby host or the dedicated server, which forwards it without decoding it: player-hosted it costs nothing, and on a dedicated server it uses about 22 MB of the server\'s monthly bandwidth per player-hour while someone talks. Voice turns on as each player hosts or joins, with an open microphone that the player can mute or switch to push-to-talk (V), and each player can mute anyone.'
 
 /**
  * The setup's sentence for the user on the game's voice chat.
