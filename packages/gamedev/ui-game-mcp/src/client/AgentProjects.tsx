@@ -65,6 +65,7 @@ export function AgentProjects({
   const current = rows.find(row => row.current)?.workspaceId
   // A project opened from the sidebar's game list scrolls into view.
   useEffect(() => { currentTile.current?.scrollIntoView({ block: 'nearest' }) }, [current])
+  const emptyHint = connected ? 'projects.emptyConnected' : 'projects.emptyHint'
   return <div className={css.page}>
     <div className={css.toolbar} data-window-drag>
       <WorkflowToggle useOnboarding={useOnboarding} setWorkflow={setWorkflow} focusHandoff={focusHandoff} t={t} />
@@ -91,7 +92,7 @@ export function AgentProjects({
               </span>
             </button>
             <section className={css.empty} aria-label={t('title')}>
-              <p className={css.emptyHint}>{t(connected ? 'projects.emptyConnected' : 'projects.emptyHint')}</p>
+              <p className={css.emptyHint}>{t(emptyHint)}</p>
               <AgentLogos label={t('logos.label')} />
               <PromptBox snapshot={snapshot} copyText={copyText} fill t={t} />
             </section>

@@ -3023,9 +3023,6 @@
   "packages/gamedev/ui-game-audio/tests/audio-tab.client.spec.tsx": {
     "d9d62d0689d07422b3f2b29af255d415e4ab83cb58022789c68384edacda9d36": 1
   },
-  "packages/gamedev/ui-game-mcp/src/client/AgentProjects.tsx": {
-    "54dcee4765592dd3a52280a11316501e82e4a1fdfdc1386c716f9c1581059d18": 1
-  },
   "packages/gamedev/ui-game-mcp/src/client/PromptFooter.tsx": {
     "2058ed7b40bd6d40f1de5ce8360fb672faae2a6e0ccad32b11a7a3732cbeaf92": 1
   },
