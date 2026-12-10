@@ -2,7 +2,7 @@
   "id": "wasd-cloth-blender",
   "title": "WASD Cloth for Blender",
   "host": "blender",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "category": "physics",
   "cue": "drape, bake wind loops, add cape and skirt chains",
   "summary": "Cloth made with Blender's Cloth modifier from scripts: drapes settled onto props, wind loops baked into shape keys, and bone chains for capes and skirts.",

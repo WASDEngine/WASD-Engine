@@ -1,9 +1,9 @@
 ---
 name: wasd-look
-description: WASD Look 1.0.0 is installed in this project. One WasdLook3D node is the scene's whole lighting, with a sky and clouds, a sun with shadows, bounce light, fog, exposure, and glow, set by ten looks by name, by the hour of a day that runs, or around an HDRI sky, and it shows the same picture on Forward+, Mobile, and in Web builds. Load before lighting any 3D scene or adding a sky, a sun, fog, or a day and night.
+description: WASD Look 1.0.1 is installed in this project. One WasdLook3D node is the scene's whole lighting, with a sky and clouds, a sun with shadows, bounce light, fog, exposure, and glow, set by ten looks by name, by the hour of a day that runs, or around an HDRI sky, and it shows the same picture on Forward+, Mobile, and in Web builds. Load before lighting any 3D scene or adding a sky, a sun, fog, or a day and night.
 ---
 
-# WASD Look 1.0.0
+# WASD Look 1.0.1
 
 `res://addons/wasd_look/` (CC0, written by WASD Engine; global classes, no plugin to enable). `WasdLook3D` extends `WorldEnvironment`: it is the scene's environment and owns its sun (`look.sun`) and a light bounced up from the ground (`look.bounce`). Every value was tuned on the Compatibility renderer, which Web builds use, to within 0.05 of Forward+.
 

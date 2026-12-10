@@ -1,9 +1,9 @@
 ---
 name: wasd-ui
-description: WASD UI 2.0.0 is installed in this project. The autoload WasdUi dresses every control in one of six looks with their own typefaces, frames, and icons, and builds the interface from single calls, a HUD of bars, stat chips, hotbar slots, key hints, toasts, and damage numbers in places that keep clear of one another, and title, pause, settings, results, dialog, and dialogue screens. WasdUi.audit() reports text that is cut off or overlaps. Load before building any menu, HUD, or on-screen message.
+description: WASD UI 2.0.1 is installed in this project. The autoload WasdUi dresses every control in one of six looks with their own typefaces, frames, and icons, and builds the interface from single calls, a HUD of bars, stat chips, hotbar slots, key hints, toasts, and damage numbers in places that keep clear of one another, and title, pause, settings, results, dialog, and dialogue screens. WasdUi.audit() reports text that is cut off or overlaps. Load before building any menu, HUD, or on-screen message.
 ---
 
-# WASD UI 2.0.0
+# WASD UI 2.0.1
 
 `res://addons/wasd_ui/`: CC0 code by WASD Engine with typefaces under the SIL Open Font License and Lucide icons under ISC; `licenses/` has the texts. The autoload `WasdUi` gives every control the `clean` look from the first frame, sizes everything to the window, and builds the parts below. Write no Theme and place no HUD label by hand.
 

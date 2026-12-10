@@ -252,20 +252,21 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
           // Without an account plugin, the add-on keeps its default origins.
           origin = undefined
         }
-        // Read before the install, so that a failure to read the sign-in or the link file changes no files.
+        // Read before the install, so that a failure to read the sign-in, the link file, or project.godot's enabled editor
+        // plugins changes no files.
         const access = origin === undefined ? undefined : await host.access()
         const account = access !== undefined && access.origin === origin ? access.account : undefined
         const game = origin === undefined ? undefined : await linkedGame(projectDir, origin, account)
+        const projectFile = join(projectDir, 'project.godot')
+        const before = await readFile(projectFile, 'utf8')
+        // A desktop build's voice chat reads the microphone through Godot's audio input.
+        const after = voice === '' ? withMultiplayerAddon(before) : withAudioInput(withMultiplayerAddon(before))
         // A game that keeps the voice chat it had with an earlier add-on keeps it as that add-on ran it: the install
         // writes the keys into res://wasd_multiplayer.cfg before it changes the add-on, so a later failure keeps them.
         const installed = await installMultiplayerAddon(projectDir, host.addonSource, voice === '' ? undefined : existing)
         const keptVoice = installed.keptVoice ?? {}
         const autoStart = keptVoice.voiceAutoStart ?? existing?.voiceAutoStart ?? true
         const pushToTalk = keptVoice.voicePushToTalk ?? existing?.voicePushToTalk ?? ''
-        const projectFile = join(projectDir, 'project.godot')
-        const before = await readFile(projectFile, 'utf8')
-        // A desktop build's voice chat reads the microphone through Godot's audio input.
-        const after = voice === '' ? withMultiplayerAddon(before) : withAudioInput(withMultiplayerAddon(before))
         if (after !== before) await writeWhole(projectFile, after)
         await writeMultiplayerConfig(projectDir, {
           mode,

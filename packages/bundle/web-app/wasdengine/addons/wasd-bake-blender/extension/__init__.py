@@ -222,6 +222,27 @@ def _check_colors(materials, asked=True):
                         f'each material\'s Principled BSDF Base Color, and {names}: {build}.')
 
 
+def _see_through(material):
+    """Whether a material lets light through: its Principled BSDF Alpha is below 1, or comes from a node other than a
+    constant one, such as an image's alpha."""
+    shader = _principled(material)
+    alpha = _constant(shader.inputs['Alpha'], ()) if shader is not None else 1.0
+    return not isinstance(alpha, float) or alpha < 1.0
+
+
+def _check_opaque(materials, other):
+    """Refuse a bake that replaces see-through materials (_see_through), such as glass or leaves cut out of an image, or
+    bakes their color. The baked material is opaque, and a glTF material has one alpha mode: transparency baked into it
+    would send the model's opaque parts through the game's transparent pass too. In an object of their own, their faces
+    keep their material, which glTF exports with its transparency. other ends the refusal with another way out."""
+    clear = [material.name for material in dict.fromkeys(materials) if material is not None and _see_through(material)]
+    if clear:
+        one = len(clear) == 1
+        raise BakeError(f'{", ".join(clear)} {"is" if one else "are"} see-through: {"its" if one else "their"} Principled BSDF Alpha is below 1 or '
+                        f'comes from a node, and the baked material is opaque. Separate the faces that wear {"it" if one else "them"} into an '
+                        f'object of their own, which keeps {"its" if one else "their"} material and transparency, and bake the rest{other}.')
+
+
 def _materials(obj, undo=None):
     """The object's materials, each with nodes; an object without one, and each empty slot, gets a plain gray material.
     undo, if given, gets a step that takes the plain materials back off, for a bake that fails."""
@@ -468,8 +489,9 @@ def textures(obj, size=1024, maps=('color', 'roughness', 'normal', 'ao'), *, fol
     as it baked, before `ao` darkened it, in an image node linked to nothing, for a later from_high() whose detail's
     creases take the place of the model's own. An object that wears the material of an earlier bake is refused: its
     own materials are gone, and a second bake would bake that material's images over again, their creases darkened
-    twice. A bake that fails leaves the object as it was. Returns the images, their files, each one's darkest and
-    brightest value, and the seconds it took.
+    twice. So is an object of see-through materials, unless `replace_materials=False`: the baked material is opaque
+    (_check_opaque). A bake that fails leaves the object as it was. Returns the images, their files, each one's darkest
+    and brightest value, and the seconds it took.
     """
     obj = _object(obj)
     unknown = [name for name in maps if name not in MAPS]
@@ -480,6 +502,8 @@ def textures(obj, size=1024, maps=('color', 'roughness', 'normal', 'ao'), *, fol
         raise BakeError(f'{obj.name} wears {worn}, the material of an earlier bake, which replaced its own: a second bake would '
                         'bake its images over again, their creases darkened twice. To bake it again, undo to a checkpoint '
                         'taken before the bake, or make its materials anew, and bake once with every map it needs.')
+    if replace_materials:
+        _check_opaque([slot.material for slot in obj.material_slots], ', or make the images alone with replace_materials=False')
     if 'color' in maps:
         _check_colors([slot.material for slot in obj.material_slots])
     started = time.time()
@@ -547,8 +571,9 @@ def from_high(low, high, size=2048, maps=('normal', 'ao', 'color'), *, folder=No
     textures() baked from the low model's own materials stay as they are, on the UV map they were baked into, which
     this bake then bakes into too. A color that textures() baked takes the occlusion of this bake as a color baked
     here does, in place of the model's own: `ao_into_color` darkens a copy of it as it baked, which `folder` saves
-    with the maps as `<low>_color.png`, and which a later bake darkens anew. A bake that fails leaves the objects as
-    they were. Returns as textures() does, with the maps it kept as `kept`.
+    with the maps as `<low>_color.png`, and which a later bake darkens anew. A low model of see-through materials is
+    refused, and so is a color bake of a detailed one, as textures() refuses them (_check_opaque). A bake that fails
+    leaves the objects as they were. Returns as textures() does, with the maps it kept as `kept`.
     """
     low = _object(low)
     highs = [_object(item) for item in (high if isinstance(high, (list, tuple)) else [high])]
@@ -563,6 +588,10 @@ def from_high(low, high, size=2048, maps=('normal', 'ao', 'color'), *, folder=No
     maps = [name for name in MAPS if name in asked or earlier.get(name) == 'from_high']
     if 'color' in maps:
         _check_colors([slot.material for item in highs for slot in item.material_slots], asked='color' in asked)
+    _check_opaque([slot.material for slot in low.material_slots], '')
+    if 'color' in maps:
+        _check_opaque([slot.material for item in highs for slot in item.material_slots],
+                      ', or leave "color" out of maps' if 'color' in asked else '')
     started = time.time()
     # What the bake changes on the objects, taken back if it fails: a failed bake leaves them as they were.
     undo = []

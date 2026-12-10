@@ -94,7 +94,7 @@ The runtime that the Desktop apps for macOS on Apple silicon and Windows x64 shi
 <a id="interpreter"></a>
 ### One interpreter per conversation
 
-sclang starts in its IDE mode, which reads commands from its standard input, with a class library configuration that the server writes to `sclang_conf.yaml` in the worker's own folder, `<dataRoot>/workers/<pid>/<n>/`, which is sclang's working directory; the command line names the file relative to it, because sclang on Windows reads its arguments in the ANSI code page, which cannot hold every character of a user's folder name. For the shipped runtime, the configuration replaces the default class library paths with the runtime's class library; a configured sclang keeps its default paths, so its system-wide extensions load. Either way, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` point sclang's user configuration and user data folders into `home/` in that folder on macOS and Linux, so the user's own extensions, quarks, and synthdefs stay out; sclang on Windows ignores both and uses the user's own `%LOCALAPPDATA%\SuperCollider` folder. On every platform the worker class skips the user's startup files. The configuration adds the folder of `WasdWorker.sc`, the worker class, which also makes `Server:boot` throw: there is no audio device, so code that boots a real-time server fails with a message that points to `render_audio`.
+sclang starts in its IDE mode, which reads commands from its standard input, with a class library configuration that the server writes to `sclang_conf.yaml` in the worker's own folder, `<dataRoot>/workers/<pid>/<n>/`, which is sclang's working directory; the command line names the file relative to it, because sclang on Windows reads its arguments in the ANSI code page, which cannot hold every character of a user's folder name. For the shipped runtime, the configuration replaces the default class library paths with the runtime's class library; a configured sclang keeps its default paths, so its system-wide extensions load. Either way, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` point sclang's user configuration and user data folders into `home/` in that folder on macOS and Linux, so the user's own extensions, quarks, and synthdefs stay out; sclang on Windows ignores both and uses the user's own `%LOCALAPPDATA%\SuperCollider` folder. On every platform the worker class skips the user's startup files. The configuration adds the folder of `WasdWorker.sc`, the worker class, which also makes `Server:boot`, `Server:quit`, `Server.killAll`, and the `Server` methods that send messages throw: there is no audio device, so code that boots a real-time server, would message or quit another program's scsynth at the default address `127.0.0.1:57110`, such as one the user runs, or would kill every scsynth on the computer fails with a message that points to `render_audio`. `Server.quitAll`, which sclang calls as it exits, quits nothing, and `SynthDescLib.global` holds no server, so `SynthDef:store` sends nowhere. A pattern renders through a `ScoreStreamPlayer`, a `Server` whose events add their messages to the Score instead of sending them, so only events of the types that send to their server themselves, `\Synth`, `\Group`, and `\tree`, fail there.
 
 Each Session that calls the tools gets its own interpreter ([one worker per Session](../app-mcp/README.md#one-worker-per-session)), and its state persists between that Session's calls: environment variables such as `~kick`, interpreter variables `a` to `z`, SynthDefs added with `.add`, and anything else that code defines. Agents connected through WASD Engine's MCP server share one interpreter among themselves, unless their calls pass `session` names, which give each name the interpreter of a Session of its own ([connected agents' Sessions](../app-mcp/README.md#connected-agents-sessions)). An interpreter stops after `workerIdleTimeoutMs` without calls, or after `workerReclaimIdleMs` without calls while another Session's call waits for an interpreter, and a fresh interpreter starts with none of that state.
 
@@ -181,7 +181,7 @@ The bridge leads the worker's process group and keeps sclang in it, and sclang r
 | [`src/audio.ts`](src/audio.ts) | Float WAV reading and the gain of a normalized render |
 | [`src/schelp.ts`](src/schelp.ts) | Plain text of SCDoc help files |
 | [`src/instructions.ts`](src/instructions.ts) | Server name and instructions |
-| [`sc/WasdWorker.sc`](sc/WasdWorker.sc) | Worker class: boot, dispatch, JSON replies, one handler per method, and the `Server:boot` override |
+| [`sc/WasdWorker.sc`](sc/WasdWorker.sc) | Worker class: boot, dispatch, JSON replies, one handler per method, and the `Server` overrides that refuse real-time servers |
 
 The shared [`dsh-app-mcp`](../app-mcp/README.md) package owns the shared Config fields and the server registration, the server process, the worker protocol client, the supervisor, the result size bounds, and the setup host. The levels, BS.1770 loudness, silence, FFT, average spectrum, and the waveform and spectrogram image with its description come from the `./audio` module of [`dsh-game-audio`](../game-audio/README.md), which the Audio tab and the audio tools share.
 
@@ -237,7 +237,7 @@ After the server connects, the MCP client adds the instructions from [`src/instr
 ```markdown
 For sound effects and music, prefer ElevenLabs' tools when you have them, and use SuperCollider when the user asks for it or ElevenLabs cannot make the sound the game needs.
 
-SuperCollider runs headless behind these tools: sclang, its language, keeps state between calls, and scsynth renders sound offline into files. There is no audio device, so nothing plays aloud and real-time servers cannot boot: judge a sound by the measurements that render_audio and analyze_audio return, and by their waveform and spectrogram image when you pass picture. SuperCollider keeps one interpreter for each conversation: environment variables such as ~kick and SynthDefs added with .add persist between calls until SuperCollider restarts after a crash or a timeout, or stops after a long pause in the calls. The first result after a start names the version.
+SuperCollider runs headless behind these tools: sclang, its language, keeps state between calls, and scsynth renders sound offline into files. There is no audio device, so nothing plays aloud and real-time servers cannot boot: code that talks to a server, such as Synth(...), Pbind(...).play, s.sendMsg, or s.quit, fails. Judge a sound by the measurements that render_audio and analyze_audio return, and by their waveform and spectrogram image when you pass picture. SuperCollider keeps one interpreter for each conversation: environment variables such as ~kick and SynthDefs added with .add persist between calls until SuperCollider restarts after a crash or a timeout, or stops after a long pause in the calls. The first result after a start names the version.
 
 Paths are absolute. Resolve relative names against your working directory. Write game audio inside the game project; for Godot, use a folder under the directory that contains project.godot so the files are reachable as res:// paths.
 
@@ -257,7 +257,7 @@ Game audio:
 
 #### Token effect
 
-The section adds about 3,100 characters to every request while the server is connected.
+The section adds about 3,200 characters to every request while the server is connected.
 
 #### KV Cache effect
 
@@ -289,7 +289,7 @@ Append-only: calls and their results follow the existing request prefix and do n
 
 These limits describe current gaps in the SuperCollider tools.
 
-- **Nothing plays aloud** — the tools run without an audio device and refuse to boot a real-time server, so neither the agent nor the user hears a sound through the tools; the user listens to the rendered files, in the game or elsewhere.
+- **Nothing plays aloud** — the tools run without an audio device and refuse to boot a real-time server or to message one, so neither the agent nor the user hears a sound through the tools; the user listens to the rendered files, in the game or elsewhere.
 - **Connected agents share one interpreter unless they name sessions** — agents connected through WASD Engine's MCP server whose calls pass no `session` share its variables and SynthDefs, and a long render delays the others' calls.
 - **An idle Session loses its interpreter state** — a Session's interpreter stops after `workerIdleTimeoutMs` without calls, after `workerReclaimIdleMs` without calls while another Session waits for an interpreter, or when a start of another Session finds the computer short of memory.
 - **Restarts lose interpreter state** — a crash, an expired `requestTimeoutMs` or `timeout_seconds`, a cancelled running call, or code that calls `0.exit` stops sclang; the variables and SynthDefs are gone, and the fresh interpreter starts with none.

@@ -75,7 +75,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 ### 价格与账号
 
-WASD Engine API 按 ElevenLabs 的 API 价格，把每次生成的费用计入账号套餐的 AI 用量：语音按其文本的字符数计费，音效和音乐按返回音频的时长计费。查找声音、被拒绝的生成和从未发出的请求不产生费用；API 应答后下载中断的生成仍会计费，一组音效会把它列为已制作但未保存的声音。连接在请求发出后失败、应答中没有音频，或在时间上限内没有应答的生成可能已经计费。它的错误会这样说明，一组音效中未制作声音的列表也会。请求经由进程的 HTTP 分发器发出，它遵循代理设置；请求等待应答和音频的每一部分，最多为 `searchTimeoutMs`、`generationTimeoutMs` 和 `musicTimeoutMs` 中最长的一个再加 60 秒，因此结束请求的是工具的时间上限，而不是 undici 自身 300 秒的上限。套餐的 AI 用量用完后，调用失败并附上 API 的 “Usage limit reached” 消息，并请 agent 让用户升级套餐或开启自动充值。WASD Engine 未登录时，每次调用都请 agent 让用户登录；API 拒绝的令牌（HTTP 401）会报告给账号服务，若它仍是已保存的令牌，账号服务会退出登录。
+WASD Engine API 按 ElevenLabs 的 API 价格，把每次生成的费用计入账号套餐的 AI 用量：语音按其文本的字符数计费，音效和音乐按返回音频的时长计费。查找声音、被拒绝的生成和从未发出的请求不产生费用；API 应答后下载中断的生成仍会计费，一组音效会把它列为已制作但未保存的声音。连接在请求发出后失败、途中的服务器代替 API 返回了 502 或 504、应答中没有音频，或在时间上限内没有应答的生成可能已经计费。它的错误会这样说明，一组音效中未制作声音的列表也会。请求经由进程的 HTTP 分发器发出，它遵循代理设置；请求等待应答和音频的每一部分，最多为 `searchTimeoutMs`、`generationTimeoutMs` 和 `musicTimeoutMs` 中最长的一个再加 60 秒，因此结束请求的是工具的时间上限，而不是 undici 自身 300 秒的上限。套餐的 AI 用量用完后，调用失败并附上 API 的 “Usage limit reached” 消息，并请 agent 让用户升级套餐或开启自动充值。WASD Engine 未登录时，每次调用都请 agent 让用户登录；API 拒绝的令牌（HTTP 401）会报告给账号服务，若它仍是已保存的令牌，账号服务会退出登录。
 
 ### 克隆声音
 
@@ -96,7 +96,7 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 <details>
 <summary>实现细节——点击展开</summary>
 
-每次调用以及一组音效中的每个声音都向 API 发送一个 JSON 对象：`apiOrigin` 上的 `POST /v1/audio/voices`、`/v1/audio/speech`、`/v1/audio/sound-effects` 或 `/v1/audio/music`；克隆以 multipart 表单数据发送到 `POST /v1/audio/voices/clone`，删除调用 `DELETE /v1/audio/voices/<voice id>`；每个请求都把 `deepseekAccount.resolveRequestCredential` 为该 URL 交出的令牌放在其 `x-dsh-auth-token` 请求头中，从不跟随重定向。生成的应答是音频文件，其时长（毫秒）位于 `x-audio-duration-ms`；客户端最多读取 64 MiB 的音频和 4 MiB 的 JSON。错误应答带有 API 的消息，客户端按状态码为 agent 组织措辞；读不出正文的错误应答只按状态码组织措辞。
+每次调用以及一组音效中的每个声音都向 API 发送一个 JSON 对象：`apiOrigin` 上的 `POST /v1/audio/voices`、`/v1/audio/speech`、`/v1/audio/sound-effects` 或 `/v1/audio/music`；克隆以 multipart 表单数据发送到 `POST /v1/audio/voices/clone`，删除调用 `DELETE /v1/audio/voices/<voice id>`；每个请求都把 `deepseekAccount.resolveRequestCredential` 为该 URL 交出的令牌放在其 `x-dsh-auth-token` 请求头中，从不跟随重定向。生成的应答是音频文件，其时长（毫秒）位于 `x-audio-duration-ms`；客户端最多读取 64 MiB 的音频和 4 MiB 的 JSON。API 自己给出的错误应答是 JSON，`type` 为 `error`，`error` 对象中有 `type` 和 `message`，并带有 `x-request-id` 响应头，客户端按状态码为 agent 组织其消息的措辞；读不出正文的错误应答只按状态码组织措辞。没有这种 JSON 的 502 或 504，或正文中断且没有该响应头的 502 或 504，来自途中的服务器（例如代理），它可能已把请求转给 API：客户端不再重试。
 
 | 文件 | 作用 |
 |---|---|

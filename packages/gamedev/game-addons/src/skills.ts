@@ -50,7 +50,9 @@ export class ProjectWatcher {
   constructor(private readonly refresh: () => void) {}
 
   /**
-   * Watch a project, forgetting the least recently listed one beyond {@link WATCHED_PROJECTS}.
+   * Watch a project, forgetting the least recently listed one beyond {@link WATCHED_PROJECTS}. A project whose folders
+   * the system refuses to watch, such as a folder without read permission or a system out of watches, stays unwatched
+   * until the next call tries again; the call never throws, since an event that a watcher reports calls it too.
    * @param projectDir - absolute project folder.
    */
   watch(projectDir: string): void {
@@ -63,19 +65,22 @@ export class ProjectWatcher {
     const watchers: FSWatcher[] = []
     // The project folder itself shows `addons` or `.wasdengine` appearing; each of them shows its own entries.
     for (const folder of [projectDir, join(projectDir, 'addons'), join(projectDir, STATE_DIR)]) {
+      let watcher: FSWatcher
       try {
-        const watcher = watch(folder, { persistent: false }, (_event, name) => {
+        watcher = watch(folder, { persistent: false }, (_event, name) => {
           if (folder === projectDir && name !== 'addons' && name !== STATE_DIR) return
           if (folder === join(projectDir, STATE_DIR) && name !== 'addons.json') return
           if (folder === projectDir) this.rearm(projectDir)
           this.schedule()
         })
-        watcher.on('error', () => { this.forget(projectDir) })
-        watchers.push(watcher)
       } catch (error) {
         // A folder that does not exist yet is seen through its parent's events.
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
+        for (const made of watchers) made.close()
+        return
       }
+      watcher.on('error', () => { this.forget(projectDir) })
+      watchers.push(watcher)
     }
     this.projects.set(projectDir, watchers)
     while (this.projects.size > WATCHED_PROJECTS) {

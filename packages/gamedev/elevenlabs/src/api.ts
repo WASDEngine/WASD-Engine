@@ -22,12 +22,18 @@ export const MAX_AUDIO_BYTES = 64 * 1024 * 1024
 const MAX_JSON_BYTES = 4 * 1024 * 1024
 
 /**
+ * The header the API sets on every answer it makes itself, its errors included, and that a proxy or load balancer
+ * answering in its place does not set.
+ */
+const REQUEST_ID_HEADER = 'x-request-id'
+
+/**
  * The sentence that ends the message of a generation that may have reached the API without audio coming back: the API
  * charges audio once ElevenLabs made it, also when the answer does not arrive.
  */
 export const MAYBE_CHARGED = 'The audio may have been made and charged.'
 
-/** Pause before a sound is tried again after a connection that never sent its request, a 502, or a 504. */
+/** Pause before a sound is tried again after a connection that never sent its request, or the API's own 502 or 504. */
 const RETRY_PAUSE_MS = 2_000
 
 /** Pause before a sound is tried again after a 503; a second 503 stops the set. */
@@ -38,9 +44,10 @@ const PAUSES: GatewayPauses = { retryMs: RETRY_PAUSE_MS, unavailableMs: UNAVAILA
 
 /**
  * What a failed request met: an error status; a connection that never sent the request (`unsent`); no audio back from
- * a request that may have reached the API, because the connection failed or the API answered without audio
- * (`unanswered`); a signed-out app; no answer within the generation's time limit; or audio whose download broke off
- * after the API answered with it, which the API charged when it answered.
+ * a request that may have reached the API, because the connection failed, a server on the way answered a 502 or 504
+ * before the API did, or the API answered without audio (`unanswered`); a signed-out app; no answer within the
+ * generation's time limit; or audio whose download broke off after the API answered with it, which the API charged
+ * when it answered.
  */
 export type AudioFailureKind = 'status' | 'unsent' | 'unanswered' | 'signed-out' | 'timeout' | 'lost'
 
@@ -78,13 +85,13 @@ export class AudioRequestError extends Error {
 
 /**
  * What a failed sound effect means for its item and for the set, as the set runner of `@deepseek-ai/dsh-game-mcp/kit`
- * reads it. A busy API (429) waits its retry-after and tries again. A connection that never sent the request, a 502,
- * and a 504 are tried once more; a 503 once more, and then the set stops. A signed-out app, a refused sign-in (401,
- * 403), and the usage limit (402) stop the set. Any other refusal, such as a prompt ElevenLabs rejects (400, 422), fails
- * the item alone. So do a request that may have reached the API without audio coming back, as when the connection
- * failed, the API answered without audio, or no answer came in the generation's time limit, audio whose download broke
- * off, and a failure on this computer: the API may have made and charged that sound, and trying again could pay for it
- * twice.
+ * reads it. A busy API (429) waits its retry-after and tries again. A connection that never sent the request, and the
+ * API's own 502 and 504, are tried once more; a 503 once more, and then the set stops. A signed-out app, a refused
+ * sign-in (401, 403), and the usage limit (402) stop the set. Any other refusal, such as a prompt ElevenLabs rejects
+ * (400, 422), fails the item alone. So do a request that may have reached the API without audio coming back, as when
+ * the connection failed, a server on the way answered a 502 or 504 in the API's place, the API answered without audio,
+ * or no answer came in the generation's time limit, audio whose download broke off, and a failure on this computer: the
+ * API may have made and charged that sound, and trying again could pay for it twice.
  * @param error - what the generation threw.
  * @returns what the runner does.
  */
@@ -178,7 +185,7 @@ const VoicesJson = z.object({
   })),
 })
 
-const ErrorJson = z.object({ error: z.object({ message: z.string() }) })
+const ErrorJson = z.object({ type: z.literal('error'), error: z.object({ type: z.string(), message: z.string() }) })
 
 const ClonesJson = z.object({ name: z.string(), clones_used: z.number().int().min(0), clones_allowed: z.number().int().min(0) })
 const CloneJson = ClonesJson.extend({ voice_id: z.string() })
@@ -237,6 +244,31 @@ async function readBounded(response: Response, limit: number, signal: AbortSigna
   return Buffer.concat(chunks, size)
 }
 
+/* jscpd:ignore-start -- the image generation plugin tells the same API's own error answers from a proxy's the same way,
+ * by its error JSON and its request id header. */
+/**
+ * What the body of an answer with an error status says.
+ * @returns the API's message when the body is the API's error JSON, and whether the API made the answer itself: true
+ * for its error JSON, false for any other body, and, for a body that broke off, whether the answer has the header the
+ * API sets.
+ * @throws the signal's reason when it aborts while the body is read.
+ */
+async function errorBody(
+  response: Response, signal: AbortSignal,
+): Promise<{ readonly message: string | undefined; readonly fromApi: boolean }> {
+  try {
+    const parsed = ErrorJson.safeParse(JSON.parse((await readBounded(response, MAX_JSON_BYTES, signal)).toString('utf8')))
+    return parsed.success ? { message: parsed.data.error.message, fromApi: true } : { message: undefined, fromApi: false }
+  } catch (error) {
+    signal.throwIfAborted()
+    // A body that is not JSON, or larger than the API's errors, is not the API's. One that broke off leaves the status
+    // to explain the failure.
+    const brokeOff = !(error instanceof SyntaxError || error instanceof AudioRequestError)
+    return { message: undefined, fromApi: brokeOff && response.headers.has(REQUEST_ID_HEADER) }
+  }
+}
+/* jscpd:ignore-end */
+
 /** The WASD Engine audio API as the tools call it. */
 export class AudioApi {
   /** @param options - API origin, credential, and HTTP client. */
@@ -290,16 +322,20 @@ export class AudioApi {
     return parsed.data
   }
 
+  /**
+   * The error of an answer with an error status, worded by its status and the API's message. A 502 or 504 that the API
+   * did not make itself, as a proxy's or a load balancer's that may have passed the request on, is kind `unanswered`.
+   * @throws the signal's reason when it aborts while the body is read.
+   */
   private async failure(response: Response, signal: AbortSignal, doing: Doing): Promise<AudioRequestError> {
-    let message: string | undefined
-    try {
-      const parsed = ErrorJson.safeParse(JSON.parse((await readBounded(response, MAX_JSON_BYTES, signal)).toString('utf8')))
-      if (parsed.success) message = parsed.data.error.message
-    } catch {
-      signal.throwIfAborted()
-      // A body that is not the API's error JSON, or whose reading failed: the status alone explains the failure.
-    }
+    const { message, fromApi } = await errorBody(response, signal)
     const status = response.status
+    if ((status === 502 || status === 504) && !fromApi) {
+      // Of the requests that may have reached the API, only a generation is charged.
+      const charged = doing === 'make this audio' ? ` ${MAYBE_CHARGED}` : ''
+      return new AudioRequestError(`A server between this computer and WASD Engine at ${this.options.apiOrigin} answered HTTP ${String(status)} `
+        + `before WASD Engine did.${charged}`, status, { kind: 'unanswered' })
+    }
     const details = { apiMessage: message }
     switch (status) {
       case 401:
@@ -352,10 +388,10 @@ export class AudioApi {
    * @param signal - cancellation; a generation the API finished is still charged.
    * @returns the file and its length.
    * @throws {AudioRequestError} when the app is signed out, the request is never sent (kind `unsent`), the connection
-   * fails after it opened or the API answers without audio (kind `unanswered`, which the API may have charged), the API
-   * refuses the request, and with kind `lost` when the download of the audio breaks off after the API answered with it,
-   * also when the signal stops it, which the API charged when it answered; the signal's reason once it aborts before the
-   * API answered.
+   * fails after it opened, a server on the way answers a 502 or 504 before the API did, or the API answers without audio
+   * (kind `unanswered`, which the API may have charged), the API refuses the request, and with kind `lost` when the
+   * download of the audio breaks off after the API answered with it, also when the signal stops it, which the API
+   * charged when it answered; the signal's reason once it aborts before the API answered.
    */
   async generate(kind: ElevenLabsAudioKind, body: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<ElevenLabsAudio> {
     const response = await this.post(AUDIO_PATHS[kind], body, signal, 'audio/*', 'make this audio')

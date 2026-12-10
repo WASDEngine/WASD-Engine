@@ -135,12 +135,26 @@ function isRecord(value: JsonValue | undefined): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * The start of a text, cut before a UTF-16 unit, one unit earlier where the cut would split a surrogate pair, such as
+ * an emoji's.
+ * @param text - the text.
+ * @param end - the index of the first unit to leave out.
+ * @returns the text before the cut.
+ */
+function head(text: string, end: number): string {
+  const unit = text.charCodeAt(end - 1)
+  return text.slice(0, unit >= 0xd800 && unit <= 0xdbff ? end - 1 : end)
+}
+
 function clip(text: string, limit: number): string {
-  return text.length > limit ? `${text.slice(0, limit - 1)}…` : text
+  return text.length > limit ? `${head(text, limit - 1)}…` : text
 }
 
 function boundText(text: string): string {
-  return text.length > MAX_TEXT_CHARS ? `${text.slice(0, MAX_TEXT_CHARS)}\n[output truncated: ${text.length - MAX_TEXT_CHARS} more characters]` : text
+  if (text.length <= MAX_TEXT_CHARS) return text
+  const kept = head(text, MAX_TEXT_CHARS)
+  return `${kept}\n[output truncated: ${text.length - kept.length} more characters]`
 }
 
 /** The first sentence of a description. */

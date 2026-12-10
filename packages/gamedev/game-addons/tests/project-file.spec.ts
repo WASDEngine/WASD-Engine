@@ -3,6 +3,7 @@
  * while keeping what others changed meanwhile.
  */
 import { describe, expect, it } from 'vitest'
+import { GameAddonError } from '../src/errors.ts'
 import { dictionaryEntries, dictionaryLiteral, godotString, packedStrings, projectChanges, ProjectFile, revertEdit } from '../src/project-file.ts'
 import { PROJECT_GODOT } from './fixtures.ts'
 
@@ -51,6 +52,36 @@ describe('ProjectFile', () => {
     expect(file.get('input', 'jump')).toBe('{\n"deadzone": 0.5,\n"events": [Object(InputEventKey,"keycode":32)]\n}')
     file.disablePlugin('res://addons/y/plugin.cfg')
     expect(file.editorPlugins()).toEqual(['res://addons/x/plugin.cfg'])
+  })
+
+  it('keeps the other plugins of every list form that Godot reads, and writes the list as the editor does', () => {
+    const forms = [
+      'PackedStringArray("res://addons/x/plugin.cfg")', 'PackedStringArray(\n"res://addons/x/plugin.cfg",\n)', 'PoolStringArray( "res://addons/x/plugin.cfg" )',
+      'StringArray("res://addons/x/plugin.cfg")', '["res://addons/x/plugin.cfg"]', '[ "res://addons/x/plugin.cfg", ]', 'Array[String](["res://addons/x/plugin.cfg"])',
+    ]
+    for (const form of forms) {
+      const file = new ProjectFile(`${PROJECT_GODOT}\n[editor_plugins]\n\nenabled=${form}\n`)
+      expect(file.enablePlugin('res://addons/y/plugin.cfg')).toBe(true)
+      expect(file.get('editor_plugins', 'enabled')).toBe('PackedStringArray("res://addons/x/plugin.cfg", "res://addons/y/plugin.cfg")')
+    }
+  })
+
+  it('refuses to change, or to undo a change of, a plugin list that it cannot read, which an edit would lose', () => {
+    const unreadable = `${PROJECT_GODOT}\n[editor_plugins]\n\nenabled=PackedStringArray("res://addons/x/plugin.cfg" "res://addons/z/plugin.cfg")\n`
+    const refusal = new GameAddonError(
+      '[editor_plugins] enabled in project.godot is not a list of plugin paths that WASD Engine reads, so it cannot change without losing '
+        + 'the editor plugins it enables; write it as a PackedStringArray of their plugin.cfg paths, as Godot\'s editor does, and try again.',
+      'GAME_ADDON_CONFLICT',
+    )
+    const file = new ProjectFile(unreadable)
+    expect(() => file.enablePlugin('res://addons/y/plugin.cfg')).toThrow(refusal)
+    expect(() => file.disablePlugin('res://addons/x/plugin.cfg')).toThrow(refusal)
+    expect(() => file.editorPlugins()).toThrow(expect.objectContaining({ name: 'GameAddonError', code: 'GAME_ADDON_CONFLICT' }))
+    expect(file.toString()).toBe(unreadable)
+    // Someone wrote such a list after an installation enabled its plugin: undoing the installation leaves the list alone.
+    const enabled = edited(PROJECT_GODOT, (edit) => { edit.enablePlugin('res://addons/y/plugin.cfg') })
+    const theirs = enabled.replace('enabled=PackedStringArray("res://addons/y/plugin.cfg")', 'enabled=PackedStringArray("res://addons/y/plugin.cfg" "res://addons/z/plugin.cfg")')
+    expect(() => revertEdit(theirs, PROJECT_GODOT, enabled)).toThrow(refusal)
   })
 
   it('replaces a key\'s value in place and keeps CRLF line ends', () => {
@@ -130,10 +161,23 @@ describe('Undoing an edit', () => {
 })
 
 describe('Godot literals', () => {
-  it('quotes strings and reads PackedStringArray values with escapes', () => {
+  it('quotes strings and reads the string lists that Godot reads as a PackedStringArray, with escapes', () => {
     expect(godotString('a "b" \\c')).toBe('"a \\"b\\" \\\\c"')
     expect(packedStrings('PackedStringArray("a", "b \\"q\\"")')).toEqual(['a', 'b "q"'])
-    expect(packedStrings('["a"]')).toEqual([])
+    expect(packedStrings('PackedStringArray("a, (b)", )')).toEqual(['a, (b)'])
+    expect(packedStrings(' PackedStringArray() ')).toEqual([])
+    expect(packedStrings('PoolStringArray("a")')).toEqual(['a'])
+    expect(packedStrings('["a", "b"]')).toEqual(['a', 'b'])
+    expect(packedStrings('[]')).toEqual([])
+    expect(packedStrings('Array[ String ]( [ "a" ] )')).toEqual(['a'])
+    expect(packedStrings('["a\\tb", "c\\\\u", "\\q"]')).toEqual(['a\tb', 'c\\u', 'q'])
+    // Godot reads none of these as a list of strings, so they hold no plugin list that an edit could keep.
+    for (const value of ['', '"a"', 'PackedStringArray("a" "b")', 'PackedStringArray("a",, "b")', 'PackedStringArray(,)', '[1]', '[&"a"]', 'Array[StringName]([&"a"])', 'PackedInt32Array(1)']) {
+      expect(packedStrings(value)).toBeUndefined()
+    }
+    // A character named by its code, with `\u` or `\U`, is refused rather than written back as other text.
+    expect(packedStrings('PackedStringArray("res://addons/\\u00e9/plugin.cfg")')).toBeUndefined()
+    expect(packedStrings('["\\U0000e9"]')).toBeUndefined()
   })
 
   it('reads a Dictionary\'s entries on one line or several, past commas and colons inside strings and brackets', () => {

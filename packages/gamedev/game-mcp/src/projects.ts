@@ -14,6 +14,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { GameProjectNameProblem } from '@deepseek-ai/dsh-api-workspace-controller'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import type { McpCallResult } from './catalog.ts'
+import { isNetworkPath } from './plugin-kit.ts'
 import type { GameMcpCall, GameMcpProjectCreated, JsonObject } from './provider.ts'
 import { inTemporaryFolder } from './temporary-folders.ts'
 
@@ -115,6 +116,8 @@ export async function createGameProject(
   const requested = typeof location === 'string' ? location.trim() : ''
   const projects = ctx.get('gameProjectController')
   if (projects === undefined) return errorResult('This WASD Engine keeps no game projects, so it cannot create one.')
+  // The temporary folders' lookup resolves the path, which for a network path connects to that computer.
+  if (isNetworkPath(requested)) return errorResult(`${requested} is a network path; pass a folder on this computer.`)
   // A relative location is the game project controller's to refuse.
   if (isAbsolute(requested) && await inTemporaryFolder(temporaryFolders, requested)) return errorResult(temporaryLocationText(requested))
   try {

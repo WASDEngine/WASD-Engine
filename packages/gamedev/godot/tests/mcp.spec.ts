@@ -319,6 +319,11 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     expect(text(missing)).toBe('Pass project: the absolute path of the folder that holds project.godot.')
     expect(text(await client.callTool({ name: 'godot_check', arguments: { project: 'game' } }))).toBe('project must be an absolute path, got "game".')
     expect(text(await client.callTool({ name: 'godot_logs', arguments: { project: 42 } }))).toBe('project must be a string.')
+    for (const network of ['\\\\host\\share\\game', '//host/share/game']) {
+      const refused = await client.callTool({ name: 'godot_check', arguments: { project: network } })
+      expect(refused.isError).toBe(true)
+      expect(text(refused)).toBe(`${network} is a network path; pass a folder on this computer.`)
+    }
     await mkdir(join(dir.root, 'empty'))
     const empty = await client.callTool({ name: 'godot_run', arguments: { project: join(dir.root, 'empty') } })
     expect(empty.isError).toBe(true)

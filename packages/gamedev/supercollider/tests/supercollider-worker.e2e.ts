@@ -104,6 +104,19 @@ describe.each(runtimes)('SuperCollider tools with the $name', ({ bundledRoot, sc
     expect(first.text).toMatch(/\n\nresult \(Integer\): 3\n\noutput:\nadded$/u)
     await expect(run('execute_sclang', { code: '0.1.wait; ~x * 2' })).resolves.toEqual({ text: 'result (Integer): 14', isError: false })
     await expect(run('execute_sclang', { code: 's.boot' })).resolves.toMatchObject({ isError: true, text: expect.stringContaining('real-time server cannot boot') as string })
+    // Nor does code reach another program's server at the default address, such as a scsynth that the user runs.
+    const noServer = expect.stringContaining('no real-time server runs to send messages to') as string
+    for (const code of ['Synth(\\blip)', 's.sendMsg(\\n_free, 1000)', 'Buffer.alloc(s, 1024)', 's.sync']) {
+      await expect(run('execute_sclang', { code }), code).resolves.toMatchObject({ isError: true, text: noServer })
+    }
+    await expect(run('execute_sclang', { code: 's.quit' })).resolves.toMatchObject({ isError: true, text: expect.stringContaining('no real-time server runs to quit') as string })
+    await expect(run('execute_sclang', { code: 'Server.killAll' })).resolves.toMatchObject({ isError: true, text: expect.stringContaining('no real-time server runs to kill') as string })
+    // A pattern played in real time stops at its first event, whose error the output of the call shows.
+    const played = await run('execute_sclang', { code: '~player = Pbind(\\instrument, \\blip, \\dur, 0.05).play(quant: 0); 0.5.wait; ~player.isPlaying' })
+    expect(played.text).toContain('no real-time server runs to send messages to')
+    // SynthDef.removeAt frees a SynthDef on the library's servers, of which there are none.
+    await expect(run('execute_sclang', { code: 'SynthDef(\\gone, { Out.ar(0, SinOsc.ar) }).add; SynthDef.removeAt(\\gone); SynthDescLib.global[\\gone]' }))
+      .resolves.toEqual({ text: 'Done. The code returned nil and posted nothing.', isError: false })
     await expect(run('execute_sclang', { code: '1.foo' })).resolves.toMatchObject({ isError: true, text: expect.stringContaining("Message 'foo' not understood.") as string })
     await expect(run('execute_sclang', { code: '1 +* ' })).resolves.toMatchObject({ isError: true, text: expect.stringContaining('syntax error') as string })
 

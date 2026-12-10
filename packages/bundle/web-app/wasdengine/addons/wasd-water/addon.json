@@ -2,7 +2,7 @@
   "id": "wasd-water",
   "title": "WASD Water",
   "host": "godot",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "category": "environment",
   "cue": "water: sea, lake, river, waterfall, lava; floating",
   "summary": "Water for 3D games: a node with ocean waves, light through crests, trailing foam, depth colors, refraction, caustics, mirrored scenery, and 16 looks from sea to toon and lava; rivers; floating bodies.",
@@ -50,6 +50,6 @@
   },
   "verified": {
     "godot": "4.7.2",
-    "date": "2026-11-30"
+    "date": "2026-12-10"
   }
 }

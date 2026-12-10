@@ -485,6 +485,22 @@ describe('wasdMcpProvider', () => {
     expect(await provider.status(new AbortController().signal)).toEqual({ state: 'ready' })
   })
 
+  it('refuses network paths from connected agents before it credits the project or opens a Session', async () => {
+    const ledger = credits()
+    const tools = wasdMcpProvider(wasdToolDefinitions(host(), LENGTHS, 'connected'), ledger, EXPLORE).tools()
+    const call = { client: { id: 'claude-code', title: 'Claude Code' }, signal: new AbortController().signal, session: vi.fn(() => Promise.resolve({ id: 'session' })), reveal: vi.fn() }
+    for (const tool of tools) {
+      for (const project of ['//host/share/game', '\\\\host\\share\\game']) {
+        await expect(tool.prepare!({ project }, call as never)).rejects.toThrow(`${project} is a network path; pass a folder on this computer.`)
+      }
+    }
+    const release = tools.find(tool => tool.name === 'wasd_release_game')!
+    await expect(release.prepare!({ project: '/game', preview_image: '//host/share/cover.png' }, call as never)).rejects.toThrow('//host/share/cover.png is a network path; pass a file on this computer.')
+    await expect(release.prepare!({ project: '/game', preview_gif: '\\\\host\\share\\clip.gif' }, call as never)).rejects.toThrow('\\\\host\\share\\clip.gif is a network path; pass a file on this computer.')
+    expect(ledger.claim).not.toHaveBeenCalled()
+    expect(call.session).not.toHaveBeenCalled()
+  })
+
   it('returns the recorded still to connected agents from its file', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dsh-wasd-tools-'))
     folders.push(dir)

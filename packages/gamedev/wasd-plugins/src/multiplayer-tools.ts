@@ -9,6 +9,7 @@ import type { NativeExtensionsFinder } from './native-extensions.ts'
 import type { SiteAccess } from './site-client.ts'
 import { gameTools } from './multiplayer-game-tools.ts'
 import { serverTools } from './server-tools.ts'
+import { networkPathError } from './tools.ts'
 
 /** The tools' names, in the order the agent sees them. */
 export const MULTIPLAYER_TOOLS = [
@@ -166,6 +167,8 @@ export function multiplayerMcpTools(definitions: readonly ToolDefinition[]): Gam
       readOnly: READ_ONLY.has(definition.name),
       prepare(args) {
         const project = args.project
+        const refused = networkPathError(project, 'folder')
+        if (refused !== undefined) return Promise.reject(refused)
         if (project === undefined ? !optional : typeof project !== 'string' || !isAbsolute(project)) return Promise.reject(new Error('project must be an absolute path.'))
         if (!manage) return Promise.resolve({ args })
         const { confirm, ...rest } = args

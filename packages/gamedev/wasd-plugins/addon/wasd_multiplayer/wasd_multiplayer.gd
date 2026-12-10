@@ -114,6 +114,9 @@ var _web: WebBridge
 var _signal: SignalClient
 var _role := _Role.NONE
 var _busy := false
+# Counts leave() calls. A host or join call notes the count it started with, and once leave() changed it, the call
+# resolves with "cancelled" at its next step and changes nothing, since a later session may own the state by then.
+var _session := 0
 var _leaving := false
 var _test := ""
 var _token := ""
@@ -336,6 +339,7 @@ func host_lobby(options := {}) -> Dictionary:
 	var blocked := _start_session()
 	if not blocked.is_empty():
 		return blocked
+	var session := _session
 	if is_server():
 		return _done(_failure("server_build", "A game server can't host a player lobby; call serve() instead."))
 	if _test == "host":
@@ -343,6 +347,8 @@ func host_lobby(options := {}) -> Dictionary:
 	if _test != "":
 		return _done(_failure("test_mode", "This test run's %s can't host a lobby." % _test))
 	var auth := await _ensure_token(true)
+	if session != _session:
+		return _left_early()
 	if not auth.get("ok", false):
 		return _done(auth)
 	if not _webrtc_available():
@@ -357,24 +363,31 @@ func host_lobby(options := {}) -> Dictionary:
 	if options.get("data") is Dictionary:
 		body["data"] = options.get("data")
 	var response := await _api.request(HTTPClient.METHOD_POST, "/api/v1/play/lobbies", body, _token)
+	var data: Dictionary = response.get("data", {}) if response.get("ok", false) else {}
+	var made: Dictionary = data.get("lobby", {}) if data.get("lobby") is Dictionary else {}
+	if session != _session:
+		# The player left while the lobby service made the lobby, which nobody hosts now.
+		_close_lobby_remote(made)
+		return _left_early()
 	if not response.get("ok", false):
 		return _done(_report(response))
-	var data: Dictionary = response.get("data", {})
-	_lobby = data.get("lobby", {}) if data.get("lobby") is Dictionary else {}
+	_lobby = made
 	# The lobby service sends the ICE servers, relay credentials among them, over the signal socket (welcome).
 	_forget_ice()
 	_peer_id = 1
 	_rtc = WebRTCMultiplayerPeer.new()
 	var error := _rtc.create_server()
 	if error != OK:
-		_close_lobby_remote()
+		_close_lobby_remote(_lobby)
 		_teardown()
 		return _done(_failure("webrtc_failed", "The lobby host could not start WebRTC (error %d)." % error))
 	_role = _Role.HOST
 	_install_peer(_rtc, false)
-	var opened := await _open_signal(str(data.get("signal_url", "")), str(data.get("signal_ticket", "")))
+	var opened := await _open_signal(str(data.get("signal_url", "")), str(data.get("signal_ticket", "")), session)
+	if session != _session:
+		return _left_early()
 	if not opened.get("ok", false):
-		_close_lobby_remote()
+		_close_lobby_remote(_lobby)
 		_teardown()
 		return _done(opened)
 	_players = {1: _me.duplicate()}
@@ -389,19 +402,25 @@ func join_lobby(code: String) -> Dictionary:
 	var blocked := _start_session()
 	if not blocked.is_empty():
 		return blocked
+	var session := _session
 	if is_server():
 		return _done(_failure("server_build", "A game server can't join a player lobby."))
 	if _test == "client":
-		return _done(await _test_join_lobby())
+		var tested := await _test_join_lobby(session)
+		return _done(tested) if session == _session else _left_early()
 	if _test != "":
 		return _done(_failure("test_mode", "This test run's %s can't join a lobby." % _test))
 	var auth := await _ensure_token(true)
+	if session != _session:
+		return _left_early()
 	if not auth.get("ok", false):
 		return _done(auth)
 	if not _webrtc_available():
 		return _done(_webrtc_failure())
 	var body := {"code": code.strip_edges().to_upper(), "version": _version}
 	var response := await _api.request(HTTPClient.METHOD_POST, "/api/v1/play/lobbies/join", body, _token)
+	if session != _session:
+		return _left_early()
 	if not response.get("ok", false):
 		return _done(_report(response))
 	var data: Dictionary = response.get("data", {})
@@ -417,11 +436,15 @@ func join_lobby(code: String) -> Dictionary:
 	_role = _Role.JOINER
 	_connect_result = {}
 	_install_peer(_rtc, false)
-	var opened := await _open_signal(str(data.get("signal_url", "")), str(data.get("signal_ticket", "")))
+	var opened := await _open_signal(str(data.get("signal_url", "")), str(data.get("signal_ticket", "")), session)
+	if session != _session:
+		return _left_early()
 	if not opened.get("ok", false):
 		_teardown()
 		return _done(opened)
-	var result := await _await_connection(_JOIN_SECONDS)
+	var result := await _await_connection(_JOIN_SECONDS, session)
+	if session != _session:
+		return _left_early()
 	if not result.get("ok", false):
 		_teardown()
 		connection_failed.emit(str(result.get("error", "connection_failed")))
@@ -492,19 +515,25 @@ func join_server(server_id := "") -> Dictionary:
 	var blocked := _start_session()
 	if not blocked.is_empty():
 		return blocked
+	var session := _session
 	if is_server():
 		return _done(_failure("server_build", "A game server can't join another server."))
 	if _test == "client":
-		return _done(await _test_join_server())
+		var tested := await _test_join_server(session)
+		return _done(tested) if session == _session else _left_early()
 	if _test != "":
 		return _done(_failure("test_mode", "This test run's %s can't join a server." % _test))
 	var auth := await _ensure_token(true)
+	if session != _session:
+		return _left_early()
 	if not auth.get("ok", false):
 		return _done(auth)
 	var body := {"version": _version}
 	if server_id != "":
 		body["server_id"] = server_id
 	var response := await _api.request(HTTPClient.METHOD_POST, "/api/v1/play/servers/join", body, _token)
+	if session != _session:
+		return _left_early()
 	if not response.get("ok", false):
 		return _done(_report(response))
 	var data: Dictionary = response.get("data", {})
@@ -515,7 +544,9 @@ func join_server(server_id := "") -> Dictionary:
 	var waking := bool(data.get("waking", false))
 	if waking:
 		server_waking.emit()
-	var result := await _connect_socket(url, ticket, _Role.CLIENT, _WAKE_SECONDS if waking else _JOIN_SECONDS)
+	var result := await _connect_socket(url, ticket, _Role.CLIENT, session, _WAKE_SECONDS if waking else _JOIN_SECONDS)
+	if session != _session:
+		return _left_early()
 	if result.get("ok", false):
 		_server = data.get("server", {}) if data.get("server") is Dictionary else {}
 		result["server"] = _server.duplicate()
@@ -581,11 +612,14 @@ func serve() -> Dictionary:
 	return _done({"ok": true, "port": port})
 
 
-## Leaves the lobby or the server, or stops serving. A host's lobby closes for everyone.
+## Leaves the lobby or the server, or stops serving. A host's lobby closes for everyone. A host_lobby(), join_lobby(),
+## or join_server() call that has not resolved yet resolves with "cancelled" and opens nothing.
 func leave() -> void:
+	_session += 1
+	_busy = false
 	var was := _role
 	if was == _Role.HOST and _test == "":
-		_close_lobby_remote()
+		_close_lobby_remote(_lobby)
 	_teardown()
 	if was == _Role.HOST or was == _Role.JOINER:
 		lobby_closed.emit("left")
@@ -1071,7 +1105,7 @@ func _webrtc_failure() -> Dictionary:
 			+ "on this computer, test with a multiplayer test run.")
 
 
-func _open_signal(base_url: String, ticket: String) -> Dictionary:
+func _open_signal(base_url: String, ticket: String, session: int) -> Dictionary:
 	if base_url == "" or ticket == "":
 		return _failure("signal_failed", "The lobby service sent no signal address.")
 	_signal_url = base_url + ("&" if base_url.contains("?") else "?") + "ticket=" + ticket.uri_encode()
@@ -1083,8 +1117,11 @@ func _open_signal(base_url: String, ticket: String) -> Dictionary:
 	if _signal.open(_signal_url) != OK:
 		return _failure("signal_failed", "The lobby service could not be reached.")
 	var deadline := Time.get_ticks_msec() + 10000
-	while _signal != null and not _signal.is_open() and _signal.is_active() and Time.get_ticks_msec() < deadline:
+	while session == _session and _signal != null and not _signal.is_open() and _signal.is_active() \
+			and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
+	if session != _session:
+		return _left_early()
 	if _signal != null and _signal.is_open():
 		return {"ok": true}
 	return _failure("signal_failed", "The lobby service could not be reached.")
@@ -1325,8 +1362,8 @@ func _relay_note() -> String:
 	return " " + str(_relay.get("message"))
 
 
-func _close_lobby_remote() -> void:
-	var id := str(_lobby.get("id", ""))
+func _close_lobby_remote(lobby: Dictionary) -> void:
+	var id := str(lobby.get("id", ""))
 	if id == "" or _token == "":
 		return
 	await _api.request(HTTPClient.METHOD_DELETE, "/api/v1/play/lobbies/" + id.uri_encode(), null, _token)
@@ -1342,6 +1379,11 @@ func _start_session() -> Dictionary:
 		return _failure("busy", "Leave the current lobby or server first.")
 	_busy = true
 	return {}
+
+
+## What a host or join call resolves to once leave() ended its session: the player's own choice, so no warning.
+func _left_early() -> Dictionary:
+	return {"ok": false, "error": "cancelled", "message": "Left before the connection opened."}
 
 
 func _done(result: Dictionary) -> Dictionary:
@@ -1383,7 +1425,7 @@ func _install_peer(inner: MultiplayerPeer, authenticate: bool) -> void:
 	multiplayer.multiplayer_peer = peer
 
 
-func _connect_socket(url: String, hello: String, as_role: _Role, seconds := _JOIN_SECONDS) -> Dictionary:
+func _connect_socket(url: String, hello: String, as_role: _Role, session: int, seconds := _JOIN_SECONDS) -> Dictionary:
 	var socket := WebSocketMultiplayerPeer.new()
 	# A sleeping server's host answers the handshake only once the server is up.
 	socket.handshake_timeout = 10.0 if seconds <= _JOIN_SECONDS else seconds - 5.0
@@ -1395,7 +1437,9 @@ func _connect_socket(url: String, hello: String, as_role: _Role, seconds := _JOI
 	_connect_result = {}
 	_install_peer(socket, true)
 	_socket = socket
-	var result := await _await_connection(seconds)
+	var result := await _await_connection(seconds, session)
+	if session != _session:
+		return result
 	if not result.get("ok", false):
 		_teardown()
 		connection_failed.emit(str(result.get("error", "connection_failed")))
@@ -1403,10 +1447,12 @@ func _connect_socket(url: String, hello: String, as_role: _Role, seconds := _JOI
 	return {"ok": true}
 
 
-func _await_connection(seconds: float) -> Dictionary:
+func _await_connection(seconds: float, session: int) -> Dictionary:
 	var deadline := Time.get_ticks_msec() + int(seconds * 1000.0)
-	while _connect_result.is_empty() and Time.get_ticks_msec() < deadline:
+	while _connect_result.is_empty() and session == _session and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
+	if session != _session:
+		return _left_early()
 	if _connect_result.is_empty():
 		var note := _relay_note() if _role == _Role.JOINER else ""
 		return _failure("timeout", "The connection did not open in time. A strict network or firewall may block " \
@@ -1827,7 +1873,7 @@ func _test_host_lobby(options: Dictionary) -> Dictionary:
 	return {"ok": true, "lobby": _lobby.duplicate(true), "code": "TEST"}
 
 
-func _test_join_lobby() -> Dictionary:
+func _test_join_lobby(session: int) -> Dictionary:
 	var port := _env_int("WASD_TEST_PORT", 0)
 	if port <= 0:
 		return _failure("test_port", "WASD_TEST_PORT is not set.")
@@ -1835,7 +1881,7 @@ func _test_join_lobby() -> Dictionary:
 	var url := OS.get_environment("WASD_TEST_URL").strip_edges()
 	if url == "":
 		url = "ws://127.0.0.1:%d" % port
-	var result := await _connect_socket(url, "test:" + str(_me.get("name")), _Role.JOINER)
+	var result := await _connect_socket(url, "test:" + str(_me.get("name")), _Role.JOINER, session)
 	if not result.get("ok", false):
 		return result
 	_lobby = {"id": "test", "code": "TEST", "name": "Test lobby", "public": false, "locked": false,
@@ -1846,7 +1892,7 @@ func _test_join_lobby() -> Dictionary:
 	return {"ok": true, "lobby": _lobby.duplicate(true)}
 
 
-func _test_join_server() -> Dictionary:
+func _test_join_server(session: int) -> Dictionary:
 	var port := _env_int("WASD_TEST_PORT", 0)
 	var url := OS.get_environment("WASD_TEST_URL").strip_edges()
 	if url == "":
@@ -1855,7 +1901,8 @@ func _test_join_server() -> Dictionary:
 		url = "ws://127.0.0.1:%d/s/test" % port
 	_me = _test_identity()
 	var ticket := OS.get_environment("WASD_TEST_TICKET").strip_edges()
-	var result := await _connect_socket(url, ticket if ticket != "" else "test:" + str(_me.get("name")), _Role.CLIENT)
+	var result := await _connect_socket(url, ticket if ticket != "" else "test:" + str(_me.get("name")), _Role.CLIENT,
+			session)
 	if result.get("ok", false):
 		connected.emit()
 		result["server"] = {"id": "test", "name": "Test server"}

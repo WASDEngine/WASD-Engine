@@ -55,9 +55,10 @@ void vertex() {
 	// A loose end closes to a point over the last thickness, behind a narrow band of whipping.
 	float left = rope_length - meters;
 	wide *= mix(1.0, sqrt(clamp(left / (radius * 1.2), 0.0, 1.0)) * (1.0 + 0.18 * smoothstep(radius * 3.0, radius * 3.6, left) * (1.0 - smoothstep(radius * 5.4, radius * 6.0, left))), loose_end);
-	// Never thinner on the screen than a pixel and a half.
+	// Never thinner on the screen than a pixel and a half. The projection's vertical scale is negative where the
+	// renderer draws the picture upside down, as Forward+, Mobile, and Compatibility each draw a viewport's.
 	float depth = -(MODELVIEW_MATRIX * vec4(centre, 1.0)).z;
-	float pixel = (PROJECTION_MATRIX[3][3] > 0.5 ? 1.0 : max(depth, 0.0)) * 2.0 / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+	float pixel = (PROJECTION_MATRIX[3][3] > 0.5 ? 1.0 : max(depth, 0.0)) * 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
 	wide = max(wide, pixel * 0.75);
 	VERTEX = centre + outward * wide;
 	NORMAL = outward;

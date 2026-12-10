@@ -37,10 +37,19 @@ between cotton and denim for flags and sails. Mass is per vertex, as the modifie
 CHAIN_PREFIX = 'cloth_'
 """Start of the bone names that add_chains() makes and WasdClothChains3D finds: cloth_<group>_<column>_<row>."""
 
+THICKNESS = 'WasdClothThickness'
+"""Name of the Solidify modifier that drape() gives cloth for its `thickness`, which a later drape takes off before the
+cloth falls again."""
+
 # Wind field strength per (m/s)² of wind and per kg/m² of the cloth's vertex mass over its area. Measured on a 1.5 m by
 # 1 m flag hung from its left edge, the free corner settles at about 40 degrees below level in a 3 m/s wind, 24 in
 # 5 m/s, and 10 in 8 m/s, for every fabric, and the same at any mesh density.
 _WIND_PER_SPEED_SQUARED = 0.46
+
+_FRAME_RATE = 24
+"""Frames a second of the scene while cloth simulates, at which the fabrics and the wind here were measured. Blender's
+cloth moves as far in a frame at any frame rate, while force fields push it less at a higher one; a function's `fps`
+sets how much of a second each frame simulates instead (_add_cloth)."""
 
 
 class ClothError(RuntimeError):
@@ -108,15 +117,15 @@ def _area(obj):
 
 
 class _Frames:
-    """Scene frame rate and range set for a simulation, put back afterwards."""
+    """Scene frame rate (_FRAME_RATE) and range set for a simulation, put back afterwards."""
 
-    def __init__(self, scene, fps, last):
-        self.scene, self.fps, self.last = scene, fps, last
+    def __init__(self, scene, last):
+        self.scene, self.last = scene, last
 
     def __enter__(self):
         scene = self.scene
         self.saved = (scene.render.fps, scene.render.fps_base, scene.frame_start, scene.frame_end, scene.frame_current)
-        scene.render.fps, scene.render.fps_base = self.fps, 1.0
+        scene.render.fps, scene.render.fps_base = _FRAME_RATE, 1.0
         scene.frame_start, scene.frame_end = 1, max(self.last, 2)
         return self
 
@@ -126,7 +135,7 @@ class _Frames:
         scene.frame_set(current)
 
 
-def _add_cloth(obj, fabric, *, pin_group, frames, self_collision, collision_distance):
+def _add_cloth(obj, fabric, *, pin_group, frames, fps, self_collision, collision_distance):
     preset = _fabric(fabric)
     for modifier in obj.modifiers:
         if modifier.type == 'CLOTH':
@@ -135,7 +144,11 @@ def _add_cloth(obj, fabric, *, pin_group, frames, self_collision, collision_dist
         raise ClothError(f'{obj.name} has no vertex group {pin_group!r}; make it with pin().')
     modifier = obj.modifiers.new('Cloth', 'CLOTH')
     settings = modifier.settings
-    settings.quality = preset['quality']
+    # Each frame simulates 1/fps seconds as _FRAME_RATE measures them, so that the cloth moves as fast at any `fps`, in
+    # steps no longer than at _FRAME_RATE.
+    speed = _FRAME_RATE / fps
+    settings.time_scale = speed
+    settings.quality = math.ceil(preset['quality'] * max(1.0, speed))
     settings.mass = preset['mass']
     settings.tension_stiffness = settings.compression_stiffness = preset['tension']
     settings.shear_stiffness = preset['shear']
@@ -226,24 +239,38 @@ def pin(cloth, edges=('top',), rows=1, group='pin'):
 def drape(cloth, colliders=(), fabric='cotton', *, frames=150, settle=0.05, self_collision=True,
           collision_distance=0.005, thickness=0.0, pin_group=None, apply=True, fps=24):
     """Drop `cloth` onto `colliders` (meshes) and simulate until it settles: 98% of its points move slower than
-    `settle` m/s for 8 frames in a row, or `frames` frames pass. Start the cloth just above the colliders, not
-    touching them. With `apply`, the settled shape replaces the mesh, the Cloth modifier goes, and the cloth is an
-    ordinary mesh again; `thickness` adds a Solidify modifier of that many meters. Self-collision keeps folds from
-    passing through each other and costs about three times the time. Returns frames, seconds, whether it settled,
+    `settle` m/s for 8 frames in a row, or `frames` frames of 1/`fps` seconds pass. Start the cloth just above the
+    colliders, not touching them. With `apply`, the settled shape replaces the mesh, the Cloth modifier goes, and the
+    cloth is an ordinary mesh again; `thickness` adds a Solidify modifier of that many meters (THICKNESS). The Solidify
+    of an earlier drape comes off before the cloth falls, so that it falls as one sheet. With `apply`, other modifiers
+    are refused: apply would bake them into the mesh, and they would then run on it again. Self-collision keeps folds
+    from passing through each other and costs about three times the time. Returns frames, seconds, whether it settled,
     and check()'s measurements."""
     _refresh()
     obj = _mesh_object(cloth)
     targets = [_mesh_object(item) for item in colliders]
+    if fps <= 0:
+        raise ClothError('fps must be positive.')
+    thick = next((m for m in obj.modifiers if m.name == THICKNESS and m.type == 'SOLIDIFY'), None)
+    # Collision modifiers change no shape, and a Cloth modifier is refused with its own message.
+    others = [m.name for m in obj.modifiers if m != thick and m.type not in ('CLOTH', 'COLLISION')]
+    if apply and others:
+        many = len(others) > 1
+        raise ClothError(f'{obj.name} has the modifier{"s" if many else ""} {", ".join(others)}, which apply would '
+                         f'bake into the mesh and then run on it again: apply or remove {"them" if many else "it"} '
+                         'first, or drape with apply=False.')
     added = [target for target in targets if not any(modifier.type == 'COLLISION' for modifier in target.modifiers)]
     for target in targets:
         _make_collider(target, collision_distance)
     rest = _coords(obj.data)
     scene = bpy.context.scene
-    modifier = _add_cloth(obj, fabric, pin_group=pin_group, frames=frames, self_collision=self_collision,
+    modifier = _add_cloth(obj, fabric, pin_group=pin_group, frames=frames, fps=fps, self_collision=self_collision,
                           collision_distance=collision_distance)
+    if thick is not None:
+        obj.modifiers.remove(obj.modifiers[THICKNESS])
     started = time.perf_counter()
     calm, frame, speed = 0, 0, float('inf')
-    with _Frames(scene, fps, frames):
+    with _Frames(scene, frames):
         previous = None
         for frame in range(1, frames + 1):
             scene.frame_set(frame)
@@ -277,7 +304,7 @@ def drape(cloth, colliders=(), fabric='cotton', *, frames=150, settle=0.05, self
             for modifier in [m for m in target.modifiers if m.type == 'COLLISION']:
                 target.modifiers.remove(modifier)
     if apply and thickness > 0:
-        solidify = obj.modifiers.new('Solidify', 'SOLIDIFY')
+        solidify = obj.modifiers.new(THICKNESS, 'SOLIDIFY')
         solidify.thickness = thickness
         solidify.offset = 0.0
     return result
@@ -290,12 +317,16 @@ def bake_loop(cloth, *, pin_group='pin', fabric='canvas', wind_speed=5.0, wind_d
     pin()); the wind blows at `wind_speed` m/s along `wind_direction`, which should cross the sheet: wind along the
     surface does not push cloth. `turbulence` (0 to 1) adds flutter. The first `warmup` seconds let the cloth start
     moving, and the last `blend` seconds fade into the first frames so the end meets the start. The source object
-    stays as it was. Every frame becomes a shape key: keep loops short and meshes light (glTF stores about 24 bytes per
-    vertex per frame). Returns the loop object's name, frames, and check()'s measurements."""
+    stays as it was. Every frame becomes a shape key, `fps` of them a second: keep loops short and meshes light (glTF
+    stores about 24 bytes per vertex per frame). The cloth moves as fast at any `fps`, and the action lasts `seconds`
+    at the scene's own frame rate, by which the glTF exporter times and samples it: an `fps` above that rate only makes
+    the file larger. Returns the loop object's name, frames, and check()'s measurements."""
     _refresh()
     source = _mesh_object(cloth)
     if seconds <= 0 or blend < 0 or blend >= seconds:
         raise ClothError('seconds must be positive and blend smaller than it.')
+    if fps <= 0:
+        raise ClothError('fps must be positive.')
     scene = bpy.context.scene
     loop_frames = max(2, round(seconds * fps))
     blend_frames = round(blend * fps)
@@ -308,7 +339,8 @@ def bake_loop(cloth, *, pin_group='pin', fabric='canvas', wind_speed=5.0, wind_d
     fields = []
     started = time.perf_counter()
     try:
-        _add_cloth(sim, fabric, pin_group=pin_group, frames=last, self_collision=False, collision_distance=0.005)
+        _add_cloth(sim, fabric, pin_group=pin_group, frames=last, fps=fps, self_collision=False,
+                   collision_distance=0.005)
         preset = _fabric(fabric)
         weight = preset['mass'] * len(sim.data.vertices) / max(_area(sim), 1e-6)
         direction = Vector(wind_direction).normalized()
@@ -328,7 +360,7 @@ def bake_loop(cloth, *, pin_group='pin', fabric='canvas', wind_speed=5.0, wind_d
         gusts.field.size = 0.6
         gusts.field.flow = 0.0
         frames = {}
-        with _Frames(scene, fps, last):
+        with _Frames(scene, last):
             for frame in range(1, last + 1):
                 scene.frame_set(frame)
                 if frame >= first:
@@ -363,11 +395,16 @@ def bake_loop(cloth, *, pin_group='pin', fabric='canvas', wind_speed=5.0, wind_d
         key = loop.shape_key_add(name=f'F{k:03d}', from_mix=False)
         key.data.foreach_set('co', shapes[k].ravel())
         keys.append(key)
-    # Frame 0 and frame loop_frames both show the basis, so the action is exactly the loop long and wraps without a stop.
+    # The action lasts the loop at the scene's own frame rate, by which glTF times it: frame k of the loop goes on scene
+    # frame k * span / loop_frames, where span is whole scene frames, the last of which the exporter's whole-frame
+    # samples reach. Scene frames 0 and span both show the basis, so the action is exactly the loop long and wraps
+    # without a stop.
+    rate = scene.render.fps / scene.render.fps_base
+    span = max(1, round(loop_frames * rate / fps))
     for k, key in enumerate(keys, start=1):
         for frame, value in ((k - 1, 0.0), (k, 1.0), (k + 1, 0.0)):
             key.value = value
-            key.keyframe_insert('value', frame=frame)
+            key.keyframe_insert('value', frame=frame * span / loop_frames)
     action = loop.data.shape_keys.animation_data.action
     action.name = loop.name if loop.name.lower().endswith('loop') else f'{loop.name}_loop'
     for curve in _fcurves(action):

@@ -4,8 +4,9 @@ extends Node3D
 ## energy this renderer needs; the day's clock, fades, the view distance, a photographed sky, and the lamp helper do
 ## what they say; values given as whole numbers fade; a look, an hour, or a fade stops a running fade, whose waiters
 ## go on; a sky with no light above 1, as Web builds hand every picture back, is read whole through a pass of its
-## own; when the wind stops, the clouds drift as they did before it; and a look out of the tree takes a quality that
-## it sets once it is back.
+## own; when the wind stops, the clouds drift as they did before it; a look out of the tree takes a quality that it
+## sets once it is back; and with no clock running, a look or a fade that brings the night or ends it tells
+## night_changed, and clouds over a night look leave it night.
 
 const ID := "wasd-look"
 
@@ -112,6 +113,10 @@ func _run() -> void:
 		by_look[name] = picture
 		if look.look != name:
 			return _fail("look %s did not stay set" % [name])
+	# The night look's stars tell night_changed that the moon took over, and the next look that the sun did.
+	if changes != ["night", "day"]:
+		return _fail("going through the looks, night_changed told %s" % [changes])
+	changes.clear()
 	var noon: Image = by_look["noon"]
 	var night: Image = by_look["night"]
 	if _mean(noon, floor_part) < _mean(night, floor_part) + 0.2:
@@ -332,5 +337,18 @@ func _run() -> void:
 	for quality: int in 4:
 		look.quality = quality
 		await get_tree().process_frame
+
+	# 12. With no clock running, a look or a fade that brings the night or ends it tells night_changed, and clouds over
+	# a night look, as a weather's, leave it night.
+	changes.clear()
+	look.look = "noon"
+	look.overcast = 0.9
+	look.look = "night"
+	if not look.is_night() or changes != ["night"]:
+		return _fail("a night look under clouds is night: %s, and night_changed told %s" % [look.is_night(), changes])
+	await look.fade_to("noon", 0.1).finished
+	if look.is_night() or changes != ["night", "day"]:
+		return _fail("after a fade from night to noon, night is %s and night_changed told %s" % [look.is_night(), changes])
+	look.overcast = 0.0
 	print("SMOKE_PASS ", ID)
 	get_tree().quit(0)

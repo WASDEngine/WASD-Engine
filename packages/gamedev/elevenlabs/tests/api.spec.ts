@@ -112,6 +112,42 @@ describe('AudioRequestError for a set of sounds', () => {
     }), { status: 402 })).generate('sound-effects', {}, stopped.signal).catch((thrown: unknown) => thrown)
     expect(cancelled).toEqual(new Error('the turn was cancelled'))
   })
+
+  it('tries again only the 502 and 504 that the API made itself, and says that another may have been charged', async () => {
+    const own = await failureOf(refusal(504, 'The audio service timed out. Try again.'))
+    expect(own).toMatchObject({ kind: 'status', status: 504, message: 'WASD Engine could not make this audio (HTTP 504): The audio service timed out. Try again. Try again later.' })
+    expect(classifyFailure(own)).toEqual({ kind: 'retry', afterMs: 2000, times: 1 })
+    // A load balancer's page, and a proxy's JSON with a request id of its own.
+    const others: Array<[number, string, Record<string, string>]> = [
+      [502, '<html><body>502 Bad Gateway</body></html>', { 'content-type': 'text/html' }],
+      [504, JSON.stringify({ error: { message: 'upstream timed out' } }), { 'content-type': 'application/json', 'x-request-id': 'proxy' }],
+    ]
+    for (const [status, body, headers] of others) {
+      const error = await failureOf(() => new Response(body, { status, headers }))
+      expect(error, String(status)).toMatchObject({
+        kind: 'unanswered', status,
+        message: `A server between this computer and WASD Engine at https://api.example answered HTTP ${String(status)} before WASD Engine did. `
+          + 'The audio may have been made and charged.',
+      })
+      expect(classifyFailure(error), String(status)).toEqual({ kind: 'fail' })
+    }
+    // A voice search costs nothing, so its error names no charge.
+    const search = await thrownBy(answering(() => new Response('Bad Gateway', { status: 502 })).voices({ query: 'knight' }, new AbortController().signal))
+    expect(search).toMatchObject({ kind: 'unanswered', message: 'A server between this computer and WASD Engine at https://api.example answered HTTP 502 before WASD Engine did.' })
+  })
+
+  it('takes a 502 or 504 whose body breaks off for the API\'s own only with its request id', async () => {
+    const breaking = (status: number, headers: Record<string, string>): () => Response => () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"type":"error","error":'))
+        controller.error(new TypeError('terminated'))
+      },
+    }), { status, headers })
+    const own = await failureOf(breaking(502, { 'x-request-id': 'req_1' }))
+    expect(own).toMatchObject({ kind: 'status', status: 502, message: 'WASD Engine could not make this audio (HTTP 502). Try again later.' })
+    expect(classifyFailure(own)).toEqual({ kind: 'retry', afterMs: 2000, times: 1 })
+    expect(await failureOf(breaking(504, {}))).toMatchObject({ kind: 'unanswered', status: 504 })
+  })
 })
 
 /** A client whose every request fails as `fetch` fails when its connection does. */
@@ -213,8 +249,9 @@ describe('classifyFailure', () => {
   it.each([
     ['a busy answer, after its retry-after', new AudioRequestError('busy', 429, { retryAfterSeconds: 3 }), { kind: 'busy', retryAfterSeconds: 3 }],
     ['a service that is down, once more and then the set stops', new AudioRequestError('down', 503), { kind: 'retry_then_stop', afterMs: 5000 }],
-    ['a bad gateway, once more', new AudioRequestError('bad gateway', 502), { kind: 'retry', afterMs: 2000, times: 1 }],
-    ['a gateway timeout, once more', new AudioRequestError('gateway timeout', 504), { kind: 'retry', afterMs: 2000, times: 1 }],
+    ['the API\'s own bad gateway, once more', new AudioRequestError('bad gateway', 502), { kind: 'retry', afterMs: 2000, times: 1 }],
+    ['the API\'s own gateway timeout, once more', new AudioRequestError('gateway timeout', 504), { kind: 'retry', afterMs: 2000, times: 1 }],
+    ['a proxy\'s gateway timeout, which may have been charged, for its item alone', new AudioRequestError('proxy', 504, { kind: 'unanswered' }), { kind: 'fail' }],
     ['a request that was never sent, once more', new AudioRequestError('unsent', undefined, { kind: 'unsent' }), { kind: 'retry', afterMs: 2000, times: 1 }],
     ['a request without an answer, which may have been charged, for its item alone', new AudioRequestError('unanswered'), { kind: 'fail' }],
     ['a signed-out app, as a stop', new AudioRequestError('signed out', undefined, { kind: 'signed-out' }), { kind: 'stop' }],

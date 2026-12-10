@@ -45,20 +45,28 @@ const SECRET_NAMES = [
   'token', 'secret', 'password', 'passwd', 'pwd',
 ].join('|')
 
-/** A name of a secret followed by `:` or `=` and its value, such as `api_key=...` or `"password": "..."`. */
-const NAMED_SECRET = new RegExp(String.raw`\b((?:${SECRET_NAMES})["']?\s*[:=]\s*["']?)([^\s"',;]{6,})`, 'giu')
+/**
+ * A name of a secret, also as the end of a longer name, followed by `:` or `=` and its value, such as `api_key=...`,
+ * `DB_PASSWORD=...`, or `"password": "..."`.
+ */
+const NAMED_SECRET = new RegExp(String.raw`((?:${SECRET_NAMES})["']?\s*[:=]\s*["']?)([^\s"',;]{6,})`, 'giu')
+
+/** A run of 32 hexadecimal digits or more, also where other letters, `0x`, or `NAME=` adjoin it. */
+const HEX_RUN = /(?<![0-9a-f])[0-9a-f]{32,}(?![0-9a-f])/giu
 
 /** A run of letters, digits, and the characters of encoded keys, long enough to be one. */
 const LONG_RUN = /[A-Za-z0-9+/=_-]{24,}/gu
 
+/** A run that is a name, `=`, and a value of at least 16 characters, such as `SIGNING_KEY=...`. */
+const NAMED_RUN = /^([^=]+=)([^=].{15,})$/u
+
 /**
- * Whether a long run of letters and digits looks like a key or a token rather than a word or an identifier: hexadecimal
- * of 32 digits or more, or digits and letters that change kind on most characters, as random text does.
+ * Whether a long run of letters and digits looks like a key or a token rather than a word or an identifier: digits and
+ * letters that change kind on most characters, as random text does.
  * @param run - the run.
  * @returns true for a secret-like run.
  */
 function secretLike(run: string): boolean {
-  if (/^[0-9a-f]{32,}$/iu.test(run)) return true
   if (!/[0-9]/u.test(run) || !/[A-Za-z]/u.test(run)) return false
   const kind = (character: string): number => /[0-9]/u.test(character) ? 0 : /[a-z]/u.test(character) ? 1 : /[A-Z]/u.test(character) ? 2 : 3
   let changes = 0
@@ -66,6 +74,18 @@ function secretLike(run: string): boolean {
     if (kind(run.charAt(index)) !== kind(run.charAt(index - 1))) changes++
   }
   return changes / (run.length - 1) >= 0.45
+}
+
+/**
+ * A long run without its secret: the value of a `NAME=value` run when the value looks like a secret, so that the name
+ * stays and does not dilute the test, else the whole run when it looks like one.
+ * @param run - the run.
+ * @returns the run, with `<redacted>` in place of what looks like a secret.
+ */
+function scrubRun(run: string): string {
+  const named = NAMED_RUN.exec(run)
+  if (named !== null && secretLike(named[2] as string)) return `${named[1] as string}<redacted>`
+  return secretLike(run) ? '<redacted>' : run
 }
 
 /**
@@ -96,7 +116,8 @@ export function scrubFeedback(text: string, traces: UserTraces, ignoreCase: bool
   scrubbed = scrubbed.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/gu, '<email>')
   const home = pathPattern(traces.home, ignoreCase)
   if (home !== undefined) scrubbed = scrubbed.replace(home, '~')
-  scrubbed = scrubbed.replace(LONG_RUN, run => secretLike(run) ? '<redacted>' : run)
+  scrubbed = scrubbed.replace(HEX_RUN, '<redacted>')
+  scrubbed = scrubbed.replace(LONG_RUN, scrubRun)
   const name = traces.userName.trim()
   if (name.length >= 2 && !GENERIC_NAMES.has(name.toLowerCase())) {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')

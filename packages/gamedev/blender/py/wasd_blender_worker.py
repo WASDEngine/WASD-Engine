@@ -2169,17 +2169,19 @@ class Worker:
                     f'undo: no earlier checkpoint is kept; the scene is at checkpoint {oldest}, the oldest one left, '
                     f'because Blender keeps only its {bpy.context.preferences.edit.undo_steps} most recent undo steps')
             self._step_back()
-            self.unsaved = True
         self.clean = True
         self.restored = True
         return {'checkpoint': self.steps[self.position]}
 
     def _step_back(self):
+        """Undo one step of Blender's undo stack, after which the scene may differ from the file last saved, so it
+        counts as changed."""
         with _undo_context():
             if not bpy.ops.ed.undo.poll():
                 raise RuntimeError('undo: Blender has no earlier undo step')
             bpy.ops.ed.undo()
         self.position -= 1
+        self.unsaved = True
 
     def shutdown(self, params):
         Args('shutdown', params, ())

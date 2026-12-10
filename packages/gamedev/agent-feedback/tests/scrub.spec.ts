@@ -38,6 +38,33 @@ describe('scrubFeedback', () => {
     for (const [text, scrubbed] of cases) expect(scrubFeedback(text, MAC, true), text).toBe(scrubbed)
   })
 
+  it('replaces the value of a secret\'s name that ends a longer name, in any case', () => {
+    const cases: Array<[string, string]> = [
+      ['DB_PASSWORD=hunter2hunter2', 'DB_PASSWORD=<redacted>'],
+      ['keystore/release_password="MyKeystorePass2024"', 'keystore/release_password="<redacted>"'],
+      ['GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=MyKeystorePass2024', 'GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=<redacted>'],
+      ['JWT_SECRET=mysupersecretjwtkey MY_API_KEY=abcdefghijklmnop X_AUTH_TOKEN=abcdefghijklmnopq', 'JWT_SECRET=<redacted> MY_API_KEY=<redacted> X_AUTH_TOKEN=<redacted>'],
+      ['aws_secret_access_key = notARealSecret/forThisTest', 'aws_secret_access_key = <redacted>'],
+      ['"db_password": "hunter2hunter2", dbPassword=hunter2hunter2, userPassword: hunter2hunter2', '"db_password": "<redacted>", dbPassword=<redacted>, userPassword: <redacted>'],
+      ['passwordless sign-in broke the password_reset_link', 'passwordless sign-in broke the password_reset_link'],
+    ]
+    for (const [text, scrubbed] of cases) expect(scrubFeedback(text, MAC, true), text).toBe(scrubbed)
+  })
+
+  it('replaces hexadecimal runs that other characters adjoin, and the value of a name=value run that looks random', () => {
+    const cases: Array<[string, string]> = [
+      ['wallet 0xfe578c930c1be4fefd31f17bd57ef35adf2bfd74b9da3a731d14977939129392 and 0x0f8690f473d9550e368d3a7bb67d191907760573', 'wallet 0x<redacted> and 0x<redacted>'],
+      ['key sk_9095d5479ed27432338a2a9fce82ccf8', 'key sk_<redacted>'],
+      ['NAME=2c65b78371b86332f551ac912429b491 KEY=c279a205636be534e5305461a37c203a43911ede251f439ae76b149b06078165', 'NAME=<redacted> KEY=<redacted>'],
+      ['https://example.com/keys/bfa5daaf63237eb21783d9775a1d21fb', 'https://example.com/keys/<redacted>'],
+      ['res://.godot/imported/icon.svg-218a8f2b3dc1c3b8d8a4f9e5c7b6a1d2.ctex', 'res://.godot/imported/icon.svg-<redacted>.ctex'],
+      ['SIGNING_MATERIAL_FOR_THE_RELEASE_BUILD=NKnB3B0lksmgN96K9Hmlz36KSoNjosMU', 'SIGNING_MATERIAL_FOR_THE_RELEASE_BUILD=<redacted>'],
+      // A value that changes kind on few characters is an identifier.
+      ['export_preset_platform_name=WindowsDesktop64', 'export_preset_platform_name=WindowsDesktop64'],
+    ]
+    for (const [text, scrubbed] of cases) expect(scrubFeedback(text, MAC, true), text).toBe(scrubbed)
+  })
+
   it('keeps tool names, identifiers, and ordinary words about secrets', () => {
     const text = 'godot_run on godot_4.7.2_stable_linux.x86_64 broke PlayerAnimationTreeController2D_v2 and '
       + 'CharacterBody3DMovementController; the token expiration is wrong and the password field is empty.'

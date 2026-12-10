@@ -1,12 +1,17 @@
-"""Smoke test for the wasd-cloth-blender catalog entry (WASD Cloth 1.0.0 on bpy 5.2.5). Assumes the extension is enabled.
+"""Smoke test for the wasd-cloth-blender catalog entry (WASD Cloth 1.0.1 on bpy 5.2.5). Assumes the extension is enabled.
 
 Drapes a tablecloth over a table, bakes a flag's wind loop into shape keys, rigs a cape and a skirt with bone chains on
-a small armature, and exports each to a .glb, checking the measurements that each function returns.
+a small armature, and exports each to a .glb, checking the measurements that each function returns. A cloth draped
+with thickness and draped again keeps one sheet under one Solidify, and one with another modifier is refused before
+anything changes. A loop lasts its seconds in a .glb of a 30 fps scene, and a flag in a steady wind is where it is at
+24 fps at the same time at 48 and 12.
 """
 
 import importlib
+import json
 import os
 import shutil
+import struct
 import tempfile
 
 import bmesh
@@ -34,6 +39,13 @@ def export(objects, path):
     with bpy.context.temp_override(scene=bpy.context.scene, view_layer=bpy.context.scene.view_layers[0]):
         bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_apply=False)
     return os.path.getsize(path)
+
+
+def gltf(path):
+    with open(path, "rb") as source:
+        source.seek(12)
+        length, _kind = struct.unpack("<II", source.read(8))
+        return json.loads(source.read(length))
 
 
 def box(name, size, center):
@@ -64,6 +76,29 @@ def main(folder):
     check(low < 0.7, f"the tablecloth did not hang over the table's sides (lowest point {low:.2f} m)")
     check(export([sheet, table], os.path.join(folder, "tablecloth.glb")) > 0, "tablecloth.glb is empty")
 
+    # Draped with thickness, then again, as the guide says to when the frames ran out: the cloth falls as one sheet each
+    # time and keeps one Solidify, which doubles its points only where it is evaluated.
+    clear()
+    table = box("Table", (1.0, 1.0, 0.8), (0.0, 0.0, 0.4))
+    sheet = cloth.sheet("Thick", size=(1.4, 1.4), cell=0.1, facing="HORIZONTAL", location=(0.0, 0.0, 0.84))
+    points = len(sheet.data.vertices)
+    cloth.drape(sheet, [table], "cotton", frames=20, thickness=0.01)
+    again = cloth.drape(sheet, [table], "cotton", frames=60, thickness=0.01)
+    evaluated = len(sheet.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.vertices)
+    stack = [m.name for m in sheet.modifiers]
+    check(len(sheet.data.vertices) == points and stack == ["WasdClothThickness"] and evaluated == 2 * points and again["crossing_faces"] == 0,
+          f"a second drape with thickness left {len(sheet.data.vertices)} of {points} points, the modifiers {stack}, {evaluated} evaluated points, "
+          f"and {again['crossing_faces']} crossing faces")
+    # A modifier that apply would bake into the mesh and then run again is refused before anything changes.
+    subdivided = cloth.sheet("Subdivided", size=(1.4, 1.4), cell=0.1, facing="HORIZONTAL", location=(0.0, 0.0, 0.84))
+    subdivided.modifiers.new("Subdivision", "SUBSURF")
+    try:
+        cloth.drape(subdivided, [table], "cotton", frames=5)
+        check(False, "a drape of cloth with a Subdivision modifier raised no error")
+    except cloth.ClothError as error:
+        check("Subdivision" in str(error) and [m.type for m in subdivided.modifiers] == ["SUBSURF"] and not table.modifiers,
+              f"the refused drape ({error}) left the cloth {[m.type for m in subdivided.modifiers]} and the table {[m.type for m in table.modifiers]}")
+
     clear()
     flag = cloth.sheet("Flag", size=(1.0, 0.7), cell=0.05, location=(0.53, 0.0, 2.0))
     check(cloth.pin(flag, "left", rows=2) == 30, "pin() did not take 2 columns of 15 points")
@@ -78,6 +113,36 @@ def main(folder):
         check(loop["not_numbers"] == 0, f"the loop has points that are not numbers: {loop}")
         check(export([looped], os.path.join(folder, "flag_loop.glb")) > 0, "flag_loop.glb is empty")
     check(not any(m.type == "CLOTH" for m in flag.modifiers) and bpy.data.objects.get("Flag_simulating") is None, "bake_loop left its simulation behind")
+
+    # The loop lasts its seconds in the .glb of a scene of another frame rate, by which glTF times its keys.
+    scene = bpy.context.scene
+    rate = scene.render.fps, scene.render.fps_base
+    scene.render.fps, scene.render.fps_base = 30, 1.0
+    try:
+        clear()
+        flag = cloth.sheet("Flag", size=(1.0, 0.6), cell=0.1, location=(0.53, 0.0, 2.0))
+        cloth.pin(flag, "left")
+        timed = cloth.bake_loop(flag, seconds=1.0, warmup=0.5, blend=0.25)
+        path = os.path.join(folder, "flag_30fps.glb")
+        export([bpy.data.objects[timed["object"]]], path)
+        written = gltf(path)
+        last = written["accessors"][written["animations"][0]["samplers"][0]["input"]]["max"][0]
+        check(timed["frames"] == 24 and abs(last - 1.0) < 1e-3, f"a 1 s loop of {timed['frames']} frames lasts {last:.3f} s in a 30 fps scene's .glb")
+    finally:
+        scene.render.fps, scene.render.fps_base = rate
+    # fps sets only how many shape keys a second holds: in a steady wind, the free corner of a flag lies 1.5 s into the
+    # simulation at 48 and 12 fps where it lies at 24. The loop starts a second in, and its frame k shows the cloth
+    # (fps + k - 1) / fps seconds in, since the simulation's first frame is its start.
+    corners = {}
+    for fps in (24, 48, 12):
+        clear()
+        flag = cloth.sheet("Flag", size=(1.0, 0.6), cell=0.1, location=(0.53, 0.0, 2.0))
+        cloth.pin(flag, "left")
+        corner = max(range(len(flag.data.vertices)), key=lambda index: flag.data.vertices[index].co.x - flag.data.vertices[index].co.z)
+        steady = cloth.bake_loop(flag, turbulence=0.0, seconds=1.0, warmup=1.0, blend=0.1, fps=fps)
+        corners[fps] = bpy.data.objects[steady["object"]].data.shape_keys.key_blocks[fps // 2 + 1].data[corner].co.copy()
+    away = {fps: round((corners[fps] - corners[24]).length, 3) for fps in (48, 12)}
+    check(max(away.values()) < 0.05, f"1.5 s in, the flag's free corner lies {away[48]} m at 48 fps and {away[12]} m at 12 from where it lies at 24")
 
     clear()
     data = bpy.data.armatures.new("Hero")

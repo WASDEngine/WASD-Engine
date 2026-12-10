@@ -71,6 +71,10 @@ extends Node3D
 ## another, a button over the screen's edge, buttons of one row of two widths, long words set larger than their row,
 ## words against their panel's edge, and a menu taller than the window are found by `audit()`, and the check that runs
 ## by itself reports mistakes once, as the error that smoke.json allows.
+## Parts that hand themselves over: controls of a scene that place themselves, follow a node, or open as a menu in
+## their own `_ready()` (self_moving.tscn) do so once their parent is ready, and none stays in the scene; a control
+## told to follow another node follows that one alone; and a panel's line asked for again by its id as another kind
+## gives way to one of that kind in its place.
 
 const ID := "wasd-ui"
 ## A tip too long for one line between the top's corners, and four toasts that a game shows at once, the third that tip.
@@ -357,7 +361,7 @@ func _run() -> void:
 	plain = await _picture("plain.png")
 	for part: Callable in [_looks, _accent_and_scale, _focus_rings, _icons, _hud_places, _bar, _chips_slots_panel, _messages, _marks, _crosshair_and_radar,
 			_menus_and_pointer, _hidden_first_button, _scene_menus, _scene_hud, _panel_menu, _screens, _dialogs, _gamepad, _sounds, _messages_clear,
-			_menus_fit, _screens_fit, _audit_kinds, _check]:
+			_menus_fit, _screens_fit, _audit_kinds, _check, _self_moving_parts, _panel_ids]:
 		if not await part.call():
 			return
 	# Quit on a title screen ends the game: the test ends so.
@@ -2639,4 +2643,71 @@ func _check() -> bool:
 	ui.call(&"_check")
 	if at_first != 0 or then != 2 or told.size() != 2:
 		return _fail("the check that runs by itself told of %d mistakes at first sight, %d at the second, and %d once it was turned off" % [at_first, then, told.size()])
+	return true
+
+
+## 25. Controls of a scene that hand themselves to WasdUi in their own `_ready()`, while Godot readies the scene and
+## their parent cannot let them go yet (self_moving.tscn): one takes a place, one follows a node, and one opens as a
+## menu with the focus once their parent is ready, and none stays in the scene. Told to follow another node, the
+## control follows that one alone, and stays when the first one goes.
+func _self_moving_parts() -> bool:
+	var level := (load("res://wasd_smoke/self_moving.tscn") as PackedScene).instantiate() as Node3D
+	var gems := level.get_node(^"Gems") as Control
+	var name_plate := level.get_node(^"Box/Name") as Control
+	var menu := level.get_node(^"Box/Menu") as Control
+	var target := level.get_node(^"Target") as Node3D
+	var smoke_scene := get_tree().current_scene
+	get_tree().root.add_child(level)
+	get_tree().current_scene = level
+	await _frames(3)
+	var stacks: Dictionary = (ui.get(&"_hud") as Object).get(&"stacks")
+	var plates: Node = ui.get(&"_plates")
+	var foot_of := func(control: Control) -> Vector2:
+		return control.get_global_rect().position + Vector2(control.size.x * 0.5, control.size.y)
+	var over_target := (foot_of.call(name_plate) as Vector2).distance_to(camera.unproject_position(target.global_position + Vector3(0, 0.4, 0)))
+	var moved := [gems.get_parent() == stacks["top_right"], name_plate.get_parent() == plates, over_target <= 3.0, _menus() == [menu], _focused(), level.get_node(^"Box").get_child_count()]
+	ui.follow(name_plate, marker, Vector3(0, 0.4, 0))
+	target.free()
+	await _frames(3)
+	var followed := [is_instance_valid(name_plate), -1.0]
+	if is_instance_valid(name_plate):
+		followed[1] = (foot_of.call(name_plate) as Vector2).distance_to(camera.unproject_position(marker.position + Vector3(0, 0.4, 0)))
+	if is_instance_valid(menu):
+		ui.close(menu)
+	get_tree().current_scene = smoke_scene
+	level.free()
+	for part: Variant in [gems, name_plate]:
+		if is_instance_valid(part):
+			(part as Node).free()
+	await _frames(3)
+	if moved != [true, true, true, true, "Play", 0] or not followed[0] or followed[1] > 3.0 or not _menus().is_empty():
+		return _fail("controls of a scene that place, follow, and open themselves as it is readied: placed, following, %f px from their node, open, with the focus on %s, and %d left in the scene: %s; told to follow another node, the name stayed %s and stands %f px from it" % [
+			over_target, moved[4], moved[5], moved, followed[0], followed[1]])
+	return true
+
+
+## 26. A panel's line asked for again by its id as another kind gives way to a line of that kind in its place: a row
+## where a chosen row and a button were, a thing to do where a text was, and a text where a row was.
+func _panel_ids() -> bool:
+	var shop := ui.panel("Shop")
+	shop.item("sword", "Sword", 100)
+	shop.button("buy", "Buy")
+	shop.text("A fine shop", "note")
+	shop.row("sword", "Sword", "Owned")
+	shop.row("buy", "Bought", 1)
+	shop.check("note", "Read the note", true)
+	shop.text("Gold is heavy", "sword")
+	var lines := []
+	for line: Node in (shop.get(&"_column") as Node).get_children():
+		if line == shop.get(&"_title"):
+			continue
+		if line is Label:
+			lines.append("text " + (line as Label).text)
+		elif line is HBoxContainer:
+			lines.append("row " + (line.get_node(^"Text") as Label).text)
+		else:
+			lines.append(line.get_class())
+	shop.free()
+	if lines != ["text Gold is heavy", "row Bought", "row Read the note"]:
+		return _fail("a panel's lines asked for again by their ids as other kinds are %s" % [lines])
 	return true

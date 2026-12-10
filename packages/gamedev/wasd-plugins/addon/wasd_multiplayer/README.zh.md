@@ -51,7 +51,7 @@ func _ready() -> void:
 | `join_server(server_id)` | 加入指定服务器；未指定时加入本版本中玩家最少、正在运行的服务器，没有时加入一台休眠中的服务器，连接会唤醒它：此时触发 `server_waking()`，加入会多花几秒。 |
 | `list_servers()` | 以 `servers` 列出这款游戏的专用服务器；处于 `sleeping` 状态的服务器会在玩家加入时唤醒。 |
 | `serve()` | 在专用服务器中监听 `WASD_PORT`，只接纳持有有效加入票据的玩家，每张票据只能用一次，同时最多接纳 `max_players` 名玩家；再次连接的玩家会取代其之前的连接。被拒绝的玩家，其加入以 `server_full` 或 `ticket_used` 结束。 |
-| `leave()` | 离开大厅或服务器；主机离开时大厅对所有人关闭。 |
+| `leave()` | 离开大厅或服务器；主机离开时大厅对所有人关闭。尚未完成的 `host_lobby()`、`join_lobby()` 或 `join_server()` 调用以 `cancelled` 结束，不会打开任何连接。 |
 | `delay_stop()`, `stop_ready()` | 在专用服务器的 `server_stopping()` 处理函数中，让服务器继续运行，直到需要等待的保存完成，最长 15 秒。 |
 | `is_server()`, `is_signed_in()`, `player()`, `role()`, `lobby()`, `players()`, `player_info(peer_id)` | 读取当前状态。 |
 | `stats()` | 以字节和包计的流量、已连接的 peer 数，以及每帧耗时。 |

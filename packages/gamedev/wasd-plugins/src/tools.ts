@@ -912,7 +912,20 @@ async function screenshotContent(path: string): Promise<GameMcpContent[]> {
 }
 
 /**
- * Offer one tool to agents connected through WASD Engine's MCP server, which name paths absolutely. A release first
+ * The refusal of a path on another computer that a call names, one that starts with two slashes of either kind, such as
+ * `\\host\share` or `\\?\UNC\host\share`: opening one on Windows connects to that computer with the user's credentials, so
+ * the tools refuse it on every platform before anything opens it.
+ * @param path - the argument.
+ * @param what - what the path names.
+ * @returns the error for a network path; undefined for any other value.
+ */
+export function networkPathError(path: unknown, what: 'folder' | 'file'): Error | undefined {
+  return typeof path === 'string' && /^[\\/]{2}/u.test(path) ? new Error(`${path} is a network path; pass a ${what} on this computer.`) : undefined
+}
+
+/**
+ * Offer one tool to agents connected through WASD Engine's MCP server, which name paths absolutely, and none on another
+ * computer ({@link networkPathError}): the refusal comes before the release credits the project. A release first
  * credits the project with the agent, by the model it names, and with the tools the agent used before it named a
  * project, and reports the named model with the call.
  * @param definition - the tool, as {@link wasdToolDefinitions} builds it for connected agents.
@@ -930,6 +943,8 @@ function mcpTool(definition: ToolDefinition, credits: ConnectedCredits): GameMcp
     async prepare(args, call) {
       for (const name of Object.keys(paths)) {
         const value = args[name]
+        const refused = networkPathError(value, name === 'project' ? 'folder' : 'file')
+        if (refused !== undefined) throw refused
         if (name === 'project' ? typeof value !== 'string' || !isAbsolute(value) : value !== undefined && (typeof value !== 'string' || !isAbsolute(value))) {
           throw new Error(`${name} must be an absolute path.`)
         }

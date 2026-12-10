@@ -3,11 +3,13 @@
  * site from the moment the site creates the game, before the upload, so later releases add versions to the same game,
  * also after a release whose upload failed or was cut off, and another account signed in to the same site gets a game
  * of its own. A copy of a project folder carries that link, so a release from a folder that shares its game with
- * another folder on this computer asks first ({@link copyQuestion}).
+ * another folder on this computer asks first ({@link copyQuestion}). A link file that holds no link file, as a
+ * version-control merge with conflicts leaves it, stops the reads of the project's games until it is repaired
+ * ({@link DamagedLinkFile}), so no release replaces the links it holds unread.
  * @module @deepseek-ai/dsh-wasd-plugins/src/game-link
  */
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, stat } from 'node:fs/promises'
+import { mkdir, readFile, rename, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { folderOf, type ReleaseFolders } from './folders.ts'
@@ -51,10 +53,30 @@ function linkPath(projectDir: string): string {
 }
 
 /**
+ * A project's link file that holds no link file this version reads, such as one that a version-control merge left with
+ * conflict markers. It may hold the project's only link to its games, so nothing replaces it unread; the message says
+ * what is wrong and how to repair it.
+ */
+export class DamagedLinkFile extends Error {
+  override name = 'DamagedLinkFile'
+}
+
+/**
+ * The failure of a link file that holds no link file.
+ * @param why - what the file holds instead.
+ * @param options - the parse failure.
+ * @returns the failure.
+ */
+function damaged(why: string, options?: ErrorOptions): DamagedLinkFile {
+  return new DamagedLinkFile(`${STATE_DIR}/${LINK_FILE}, which links this project to its games on WASD Engine, can't be read: ${why}. Repair it so that it holds the newest version of each game, then try again.`, options)
+}
+
+/**
  * A project's link file, or an empty one when the project has none.
  * @param projectDir - absolute project folder.
  * @returns the link file.
- * @throws {Error} when the file holds no link file.
+ * @throws {DamagedLinkFile} when the file holds no link file.
+ * @throws {Error} when the file cannot be read.
  */
 export async function readLinks(projectDir: string): Promise<LinkFile> {
   let text: string
@@ -64,14 +86,15 @@ export async function readLinks(projectDir: string): Promise<LinkFile> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { format: 1, games: {} }
     throw error
   }
+  let json: unknown
   try {
-    const parsed = LinkFile.safeParse(JSON.parse(text))
-    // A damaged link file only means the next release creates a new game.
-    return parsed.success ? parsed.data : { format: 1, games: {} }
-  } catch {
-    // Not JSON: as damaged.
-    return { format: 1, games: {} }
+    json = JSON.parse(text)
+  } catch (error) {
+    throw damaged('it is not JSON, as when a version-control merge left conflict markers in it', { cause: error })
   }
+  const parsed = LinkFile.safeParse(json)
+  if (!parsed.success) throw damaged('its JSON is not a link file this version of WASD Engine reads')
+  return parsed.data
 }
 
 /**
@@ -113,6 +136,7 @@ export function accountGame(games: readonly AccountGame[], account: string | und
  * @param origin - site origin.
  * @param account - {@link accountKey} of the account; undefined picks the game of the latest release.
  * @returns the remembered game, or undefined before the account's first release there.
+ * @throws {DamagedLinkFile} when the link file holds no link file.
  */
 export async function linkedGame(projectDir: string, origin: string, account?: string): Promise<GameRecord | undefined> {
   return accountGame(siteGames(await readLinks(projectDir), origin), account)
@@ -137,13 +161,22 @@ export async function linksTo(projectDir: string, origin: string, gameId: string
 /**
  * Keep an account's game in the project's link file: it becomes the site's latest and replaces the account's earlier
  * game and the game's earlier entry. The file is replaced whole, so an interrupted write leaves the earlier link, never
- * a damaged one.
+ * a damaged one. A damaged link file ({@link DamagedLinkFile}) moves aside to `game.json.damaged-<time>` with the links
+ * it holds, and a new link file holds the game.
  * @param projectDir - absolute project folder.
  * @param origin - the site's origin.
  * @param record - the account's game.
  */
 export async function rememberGame(projectDir: string, origin: string, record: AccountGame): Promise<void> {
-  const links = await readLinks(projectDir)
+  let links: LinkFile
+  try {
+    links = await readLinks(projectDir)
+  } catch (error) {
+    if (!(error instanceof DamagedLinkFile)) throw error
+    const path = linkPath(projectDir)
+    await rename(path, `${path}.damaged-${new Date().toISOString().replace(/[:.]/gu, '-')}`)
+    links = { format: 1, games: {} }
+  }
   const replaces = (game: AccountGame) => game.id === record.id || (record.account !== undefined && game.account === record.account)
   const others = siteGames(links, origin).filter(game => !replaces(game))
   const latest: GameRecord = { id: record.id, slug: record.slug, title: record.title, url: record.url, version: record.version }
@@ -181,6 +214,7 @@ export function projectName(text: string): string | undefined {
  * @param folders - which folders on this computer released each game.
  * @param account - {@link accountKey} of the signed-in account; undefined shows the game of the latest release.
  * @returns whether it is a Godot project, the account's game on that site, and the folder this one shares it with.
+ * @throws {DamagedLinkFile} when the link file holds no link file.
  */
 export async function projectView(projectDir: string, origin: string, folders: ReleaseFolders, account?: string): Promise<WasdProjectView> {
   let godot = false

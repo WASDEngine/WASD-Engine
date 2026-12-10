@@ -252,7 +252,18 @@ export function holdsFree(server: ServerRecord, size: string): boolean {
 }
 
 /**
- * The line of a result that says which sizes the account's free servers cover.
+ * How many of the account's free servers of a size its requests awaiting confirmation hold.
+ * @param plans - the plans.
+ * @param size - the size id.
+ * @returns 0 also for a site that does not say.
+ */
+export function heldFree(plans: ServerPlans, size: string): number {
+  return plans.grants?.find(grant => grant.size === size)?.reserved ?? 0
+}
+
+/**
+ * The line of a result that says which sizes the account's free servers cover, and how many of them requests awaiting
+ * confirmation hold.
  * @param plans - the plans.
  * @returns the line, or undefined when WASD Engine gave the account no free servers.
  */
@@ -260,8 +271,17 @@ export function freeServersLine(plans: ServerPlans): string | undefined {
   const grants = (plans.grants ?? []).filter(grant => grant.granted > 0)
   if (grants.length === 0) return undefined
   const names = new Map(plans.sizes.map(size => [size.id, size.name]))
-  const parts = grants.map(grant => `${String(grant.granted)} ${names.get(grant.size) ?? grant.size} (${String(grant.available)} left)`)
-  return `Free servers WASD Engine gave this account: ${parts.join(', ')}. A server of a size with one left is free while one is still left when the user confirms it on the site.`
+  const parts = grants.map((grant) => {
+    const held = grant.reserved ?? 0
+    let holds = ''
+    if (held === 1) holds = '; 1 held by a request awaiting confirmation'
+    else if (held > 1) holds = `; ${String(held)} held by requests awaiting confirmation`
+    return `${String(grant.granted)} ${names.get(grant.size) ?? grant.size} (${String(grant.available)} left${holds})`
+  })
+  const holding = grants.some(grant => (grant.reserved ?? 0) > 0)
+    ? ' A request awaiting confirmation holds a free server of its size until it is confirmed, cancelled, or expires.'
+    : ''
+  return `Free servers WASD Engine gave this account: ${parts.join(', ')}. A server of a size with one left is free while one is still left when the user confirms it on the site.${holding}`
 }
 
 /**

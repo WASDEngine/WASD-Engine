@@ -999,6 +999,16 @@ del compare_sheet
         await expect(call('open_blend', { path: blend })).resolves.toMatchObject({ file: blend, cleared: ['kept'], cleared_count: 1 })
         expect(await dirty()).toBe(false)
 
+        // Undoing changes that a save wrote to the file leaves the scene unlike the file.
+        await expect(call('checkpoint')).resolves.toEqual({ checkpoint: 1 })
+        await python('bpy.context.scene.frame_end = 77')
+        await call('save_blend')
+        expect(await dirty()).toBe(false)
+        await expect(call('undo')).resolves.toEqual({ checkpoint: 1 })
+        expect(await dirty()).toBe(true)
+        await expect(python('result = bpy.context.scene.frame_end')).resolves.toBe(250)
+        await call('open_blend', { path: blend })
+
         // Blender keeps 32 undo steps, so 34 checkpoints push the opened state and checkpoint 1 out.
         for (let index = 1; index <= 34; index++) await call('checkpoint')
         const restored: JsonValue[] = []

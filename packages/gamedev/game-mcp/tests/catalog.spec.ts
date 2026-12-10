@@ -389,6 +389,30 @@ describe('GameToolCatalog.run', () => {
     expect(text.length).toBeLessThan(110_000)
     expect(text).toMatch(/\[output truncated: \d+ more characters\]$/u)
   })
+
+  it('cuts a long text and a long parameter description before an emoji that the cut would split', async () => {
+    const tool: GameMcpTool = {
+      name: 'alpha_echo',
+      definition: defineTool({
+        name: 'echo',
+        description: 'Echo the text back.',
+        parameters: { text: { type: 'string', required: true, description: `${'d'.repeat(158)}🎮 and more` } },
+        output: {
+          schema: { type: 'object', additionalProperties: false, properties: { echoed: { type: 'string', required: true } } },
+          render: (_args, value) => [{ type: 'text', text: value.echoed }],
+        },
+        execute: async args => ({ echoed: args.text }),
+      }),
+    }
+    const alpha = provider('alpha', [tool])
+    const catalog = new GameToolCatalog(() => [alpha], () => {})
+    // The emoji's first unit would be the last one kept, so the cut leaves the whole emoji out.
+    const result = await catalog.run({ provider: alpha, tool }, { text: `${'x'.repeat(99_999)}🎮y` }, call())
+    expect(result.content).toEqual([{ type: 'text', text: `${'x'.repeat(99_999)}\n[output truncated: 3 more characters]` }])
+    const search = await catalog.search('echo', undefined, new AbortController().signal)
+    expect(search.endsWith(`  - text (string, required): ${'d'.repeat(158)}…`)).toBe(true)
+    expect(search.isWellFormed()).toBe(true)
+  })
 })
 
 describe('GameToolCatalog.owner', () => {

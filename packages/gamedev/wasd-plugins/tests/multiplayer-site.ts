@@ -73,7 +73,8 @@ export interface SiteOptions {
   readonly lobbies?: 'paused' | 'unavailable'
   /**
    * The free servers the account was given, which the sizes list only for a signed-in call; `available` is how many
-   * are left before pending purchases and resizes, which each hold one while a free server of their size is left.
+   * are left before pending purchases and resizes, which each hold one while a free server of their size is left. The
+   * sizes report those held as `reserved`, and `available` without them.
    */
   readonly grants?: readonly { size: string; granted: number; in_use: number; available: number }[]
 }
@@ -106,11 +107,12 @@ export function multiplayerSite(options: SiteOptions = {}) {
   const calls: SiteCall[] = []
   const builds: { game: string; version: string | null; files: string[] }[] = []
   let next = 1
-  // Free servers of a size left for a request: a server's new request replaces its own pending one.
+  // Free servers of a size that pending requests hold, and those left for a request: a server's new request replaces
+  // its own pending one.
+  const held = (size: string, without?: string): number => [...servers.values()]
+    .filter(server => server.id !== without && server.pending?.granted === true && server.pending.size === size).length
   const left = (size: string, without?: string): number => {
-    const held = [...servers.values()]
-      .filter(server => server.id !== without && server.pending?.granted === true && server.pending.size === size).length
-    return Math.max(0, (options.grants?.find(grant => grant.size === size)?.available ?? 0) - held)
+    return Math.max(0, (options.grants?.find(grant => grant.size === size)?.available ?? 0) - held(size, without))
   }
   const pending = (server: SiteServer, kind: string, size: string | null) => {
     const claims = kind === 'create' || kind === 'resize'
@@ -136,7 +138,7 @@ export function multiplayerSite(options: SiteOptions = {}) {
     if (init?.redirect !== 'error') throw new Error('the multiplayer API must not follow redirects')
     if (url.pathname === '/api/v1/servers/plans') {
       if (options.plans === 'error') return json(500, {})
-      const grants = options.grants?.map(grant => ({ ...grant, available: left(grant.size) }))
+      const grants = options.grants?.map(grant => ({ ...grant, reserved: held(grant.size), available: left(grant.size) }))
       return json(200, { ...options.plans ?? PLANS, ...authorized && grants !== undefined ? { grants } : {} })
     }
     if (!authorized) return failure(401, 'authentication_error', 'Missing, invalid, or expired WASD Engine token.')

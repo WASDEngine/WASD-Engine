@@ -2,7 +2,7 @@
   "id": "wasd-ui",
   "title": "WASD UI",
   "host": "godot",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "category": "interface",
   "cue": "menus and HUD in one look: screens, bars, icons, dialogue",
   "summary": "Six looks with their own typefaces, frames, and icons for every control, HUD parts that keep clear of one another, title, pause, settings, results, and dialogue screens, and a check for broken layout.",
@@ -75,6 +75,6 @@
   },
   "verified": {
     "godot": "4.7.2",
-    "date": "2026-12-03"
+    "date": "2026-12-10"
   }
 }

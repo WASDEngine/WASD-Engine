@@ -565,6 +565,17 @@ describe('WASD Engine Plugins composition', () => {
       .toEqual({ format: 1, models: [{ builtin: true }], tools: ['godot'] })
   })
 
+  it('refuses a network path that a Session\'s agent names before it opens the folder', async () => {
+    const { ctx, toolNames, call } = await compose({})
+    ctx.provide('godot', { exportWeb: () => Promise.reject(new Error('not used')) } as never)
+    await expect.poll(toolNames).toContain('wasd_export_web')
+    for (const project of ['//host/share/game', '\\\\host\\share\\game']) {
+      const refused = await call('wasd_export_web', { project, check: false })
+      expect(refused.isError).toBe(true)
+      expect(refused.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')).toContain(`${project} is a network path; pass a folder on this computer.`)
+    }
+  })
+
   it('leaves the Browser tools out when browser is off', async () => {
     const { toolNames } = await compose({})
     expect(toolNames()).toEqual([])

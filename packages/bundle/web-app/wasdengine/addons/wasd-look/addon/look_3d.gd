@@ -13,7 +13,8 @@ class_name WasdLook3D
 extends WorldEnvironment
 
 ## The moon took over from the sun as the light, or the sun from the moon: the moment to switch lamps on or off. The
-## first hour of a day's clock tells which light is up, too.
+## day's clock tells it, and so do a look, a fade, and `set_values()` that bring a night's stars or take them away
+## while no clock runs; clouds and weather do not. The first hour of a day's clock tells which light is up, too.
 signal night_changed(is_night: bool)
 ## The picture's values were set again: after a look, each step of a fade or of the day's clock, or a property. The
 ## moment to hand `get_horizon_color()` to whatever else fades into the sky.
@@ -101,6 +102,8 @@ var _cloud_offset := Vector2.ZERO
 var _wind_drives := false
 var _own_drift := Vector2.ZERO
 var _compatibility := RenderingServer.get_current_rendering_method() == "gl_compatibility"
+## Whether the moon is the light, as the day's clock or the stars of the look's own values, which no overcast thins,
+## told it last.
 var _night := false
 ## True while several values change at once, so that the picture is worked out once at the end.
 var _holding := false
@@ -214,6 +217,7 @@ func set_look(value: String) -> void:
 	_values = WasdLookPresets.values(value)
 	_take_place_from_values()
 	_apply()
+	_tell_night()
 
 
 ## Changes single values of the look that shows, by the names in WasdLookPresets.BASE, such as
@@ -237,6 +241,8 @@ func set_values(changes: Dictionary) -> void:
 			set(key, _values[key])
 	_holding = false
 	_apply()
+	if hour < 0.0 and changes.has("stars"):
+		_tell_night()
 
 
 ## Fades to another look over `seconds`: colors, energies, the sun's place, and the clouds move from their values now to
@@ -254,6 +260,7 @@ func fade_to(next: String, seconds: float) -> Tween:
 		_values = WasdLookPresets.blend(from, to, weight)
 		_take_place_from_values()
 		_apply()
+		_tell_night()
 	_fade = create_tween()
 	_fade.tween_method(step, 0.0, 1.0, seconds)
 	_fade.tween_callback(func() -> void:
@@ -307,6 +314,15 @@ func set_hour(value: float) -> void:
 		night_changed.emit(_night)
 
 
+## Tells `night_changed` when the look's own stars, which say whether the moon is the light while no clock runs, bring
+## the night or take it away.
+func _tell_night() -> void:
+	var night := float(_values["stars"]) > 0.5
+	if night != _night:
+		_night = night
+		night_changed.emit(night)
+
+
 ## The color the far world fades into: the fog's, which is the sky's at the horizon and a little darker. For
 ## materials that fade into the distance by their own means, such as a terrain's haze.
 func get_horizon_color() -> Color:
@@ -340,9 +356,9 @@ func get_light_level() -> float:
 	return clampf((sunlight * 0.5 + skylight) * environment.tonemap_exposure, 0.12, 1.0)
 
 
-## Whether the moon is the light now: by the day's clock, or by a look with stars.
+## Whether the moon is the light now: by the day's clock, or by a look with stars, also under clouds and weather.
 func is_night() -> bool:
-	return _night if hour >= 0.0 else float(_shown["stars"]) > 0.5
+	return _night
 
 
 ## Shows a photographed sky, or with null the drawn one again. The picture must be a wide equirectangular one, twice

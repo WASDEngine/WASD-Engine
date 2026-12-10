@@ -71,7 +71,8 @@ static func payload(token: String) -> Dictionary:
 
 
 ## The payload of a token whose prefix, signature, and expiry check out, or {} when any of them does not.
-## [param key] is the raw HMAC key; [param now] is the current Unix time in seconds.
+## [param key] is the raw HMAC key; [param now] is the current Unix time in seconds. Only the signature's own encoding
+## counts, so each valid token has one text, by which a server tells a join ticket it admitted already.
 static func verify(token: String, prefix: String, key: PackedByteArray, now: float) -> Dictionary:
 	if key.is_empty() or token.length() > 4096:
 		return {}
@@ -79,6 +80,9 @@ static func verify(token: String, prefix: String, key: PackedByteArray, now: flo
 	if parts.size() != 3 or parts[0] != prefix:
 		return {}
 	var given := b64url_decode(parts[2])
+	# Decoding ignores the spare low bits of the last character, which another text of the same signature sets.
+	if b64url_encode(given) != parts[2]:
+		return {}
 	var crypto := Crypto.new()
 	var expected := crypto.hmac_digest(HashingContext.HASH_SHA256, key, (parts[0] + "." + parts[1]).to_utf8_buffer())
 	if given.size() != expected.size() or not crypto.constant_time_compare(expected, given):

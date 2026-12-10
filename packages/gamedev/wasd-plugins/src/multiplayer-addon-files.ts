@@ -139,7 +139,7 @@ export const SHIPPED_ADDON_FILES: Readonly<Record<string, readonly Readonly<Reco
       'internal/counting_peer.gd': '7e0361de6b987c4af0aa25e1a5d90b1fccbb9b35fc4dc4b2dc814aaef864a136',
       'internal/server_files.gd': 'd0f186f421b838b3e5f82e318e93a15d3f1c1e78a1ef92b8e14078a313bb20be',
       'internal/signal_client.gd': '645bba006c8a2e27869710c23452e2c6db148cfb713fdfee1c849fbea919936f',
-      'internal/tokens.gd': '44f7cd8a2725ad85e8ff48d3357913d2a98caab6e66cdb246edf415c5d8f9826',
+      'internal/tokens.gd': 'fdb82161fa6f2ec8300af19b2c271bab3b02dbf3ce44be5e067954396630f6a0',
       'internal/voice.gd': '04085049e3bfa8cbca7d173e4636cbb5eaf4375d98129efda06f3cbcbe355090',
       'internal/voice_native.gd': '3fe3b5f7add1a973008e2e546d25c9b748a02e33090dc0925484e1fd4401fd12',
       'internal/voice_test.gd': 'dbbae29c3af5614f46ee20a3db610d6b91dd80448539c6fa2c78052525ff07df',
@@ -147,7 +147,7 @@ export const SHIPPED_ADDON_FILES: Readonly<Record<string, readonly Readonly<Reco
       'internal/web_bridge.gd': 'fe466bd7bdcefefe49880f266b7a97946049db03bace164cbf662606d709ee84',
       'plugin.cfg': '292734d27ddbb10e9e1c764a7c4098ab02ddc6feef517a6267db4a18000bcdca',
       'plugin.gd': '51251ff3e0555ad127ebb75bd4aac328ef08ea824e445a59a273a5dcc9664b1e',
-      'wasd_multiplayer.gd': 'f7a9521250032945e8acb47fe4459e21f4a7cdf5fa30ec6337cd196d4a9df707',
+      'wasd_multiplayer.gd': 'b18b2f58714f8b73eda3176d16e5f5e1607ffdffa92702bfc725c8eabf00abc3',
     },
   ],
 }
@@ -171,6 +171,7 @@ export const SHIPPED_ADDON_DOCS: Readonly<Record<string, readonly string[]>> = {
     'de4e198f4ce3d9a2b1a5cbf54038ace89fba9247759f6bacebc9eb2a080de474',
     '693068c49f41bf0662b3af8bee491c05adb7c2739d90c5fdf6ab610d03e57918',
     '49967a9ae73dfc7e45ff5ba00d38c1bffff9aa251a70afd32400ac91cb62cdfc',
+    '89166d571459010f0d930f7430c7d4cab3923b11ee694c4c573b13413d79b230',
   ],
   'README.zh.md': [
     '69a4b42c89bcd3fb3b7e106a8b36f0959e625275be29affbb81488604c8a1f2b',
@@ -185,6 +186,7 @@ export const SHIPPED_ADDON_DOCS: Readonly<Record<string, readonly string[]>> = {
     '574192151899c7b26f6e21b93e928452c7e18a4d8b6fd0679a0b047cb55f78e2',
     '287674ebf290f789bd749cfd735e91bdd7e36882a121107c8bc35195ab384879',
     '9d94369db44ff4a795ed6a9f5b22cc5f24688b82066f6c3943708fcdcce4dbbc',
+    '3d5831a2d4666f3611b54df5a1d11c5bf1f009b959875db6cba9cfeec8c86e55',
   ],
 }
 

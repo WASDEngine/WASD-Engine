@@ -27,7 +27,8 @@
  * the old folder aside and puts it back when the move fails, Uninstall moves the game's folder aside before it forgets
  * the game, renames and deletions that the system refuses for a moment are tried again, and the library's first read
  * deletes what interrupted work left behind. `games.json` is read entry by entry: an entry this version cannot read
- * stays in the file as it is, and a file it cannot read at all is kept beside the new one.
+ * stays in the file as it is, and a file it cannot read at all is kept beside the new one, and so are the game folders
+ * while it stays there.
  * @module @deepseek-ai/dsh-wasd-plugins/src/library
  */
 import { createHash, randomUUID } from 'node:crypto'
@@ -66,6 +67,9 @@ const UNFINISHED_SAVE = /^games\.json\.[0-9a-f-]{36}\.tmp$/u
 
 /** Name of a game folder that an interrupted Uninstall moved aside. */
 const TRASH = /^\.trash-[0-9a-f-]{36}$/u
+
+/** Name of a `games.json` that the library could not read and kept beside the new one. */
+const UNREADABLE_LIST = /^games\.json\.unreadable-/u
 
 /** A SHA-256 digest as the library records it. */
 const SHA256 = /^[0-9a-f]{64}$/u
@@ -298,8 +302,6 @@ export class GameLibrary {
   private readonly games = new Map<string, InstalledGame>()
   /** Entries of `games.json` this version cannot read, which every save keeps as they are. */
   private readonly unreadable = new Map<string, unknown>()
-  /** Whether `games.json` could be read, so that a game folder no entry names is a leftover. */
-  private listed = true
   private readonly tasks = new Map<string, WasdLibraryTask>()
   /** The install of each game address under way, with the version it asked for; undefined asked for the latest. */
   private readonly running = new Map<string, { readonly version: number | undefined; readonly done: Promise<InstalledGame> }>()
@@ -1003,7 +1005,7 @@ export class GameLibrary {
   /**
    * Read `games.json` entry by entry. An entry this version cannot read stays in the file as it is, and its game's
    * folder stays; a file it cannot read at all moves to `games.json.unreadable-<time>`, so the next save does not
-   * erase it, and the library starts empty.
+   * erase it, and the library starts empty, keeping the game folders while that file stays ({@link sweep}).
    */
   private async read(): Promise<void> {
     const file = join(this.dependencies.root, 'games.json')
@@ -1016,7 +1018,6 @@ export class GameLibrary {
     }
     const parsed = GamesFile.safeParse(parseJson(text))
     if (!parsed.success) {
-      this.listed = false
       const stamp = this.dependencies.now().toISOString().replace(/[:.]/gu, '-')
       await this.retrying(() => rename(file, `${file}.unreadable-${stamp}`))
       return
@@ -1032,11 +1033,14 @@ export class GameLibrary {
    * Delete what interrupted work left in the library's folder: unfinished saves of `games.json`, game folders an
    * Uninstall moved aside, downloads, unpacked builds, and folders a swap moved aside, the earlier versions of installed
    * games, and the folders of games the library does not list. Folders of entries it cannot read stay, and so do the
-   * game folders while `games.json` could not be read.
+   * game folders while a `games.json` it could not read lies beside the library's, at this start or an earlier one.
    */
   private async sweep(): Promise<void> {
     const root = this.dependencies.root
-    for (const entry of await readdir(root, { withFileTypes: true }).catch((): Dirent[] => [])) {
+    const entries = await readdir(root, { withFileTypes: true }).catch((): Dirent[] => [])
+    // The kept file may list the games of folders that no entry names now.
+    const listed = !entries.some(entry => UNREADABLE_LIST.test(entry.name))
+    for (const entry of entries) {
       const path = join(root, entry.name)
       if (TRASH.test(entry.name) || UNFINISHED_SAVE.test(entry.name)) {
         await this.discard(path)
@@ -1044,13 +1048,13 @@ export class GameLibrary {
       }
       if (!entry.isDirectory() || !GAME_ID.test(entry.name) || this.unreadable.has(entry.name)) continue
       const game = this.games.get(entry.name)
-      if (game === undefined && this.listed) {
+      if (game === undefined && listed) {
         await this.discard(path)
         continue
       }
       const keep = game === undefined ? undefined : basename(game.folder)
       for (const inner of await readdir(path).catch(() => [] as string[])) {
-        // A game the library does not know of keeps its folders while games.json could not be read; its temporaries go.
+        // A game the library does not know of keeps its folders while an unreadable games.json is kept; its temporaries go.
         if (inner !== keep && (game !== undefined || inner.startsWith('.'))) await this.discard(join(path, inner))
       }
     }

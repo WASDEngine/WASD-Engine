@@ -48,10 +48,11 @@ script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 source "$script_dir/../lib.sh"
 
 out_dir=
-godot_ref=4.7.2-stable
-# The commit the default tag names; a clone of the default tag that checks out another commit, such as after the tag
-# moved, stops the build.
+# The default tag and the commit it names. A clone of that tag that checks out another commit, such as after the tag
+# moved, stops the build, whether --godot-ref names the tag or not and whether the clone is new or an earlier build's.
+godot_tag=4.7.2-stable
 godot_commit=ed1daf0bf001b61586d9930840f2f1394092c079
+godot_ref=$godot_tag
 godot_ref_given=false
 source_dir=
 emsdk_dir=
@@ -142,13 +143,16 @@ else
   src=$out/godot-${godot_ref//\//-}
   if [ -d "$src" ]; then
     log "reusing the Godot clone in $src"
+    if [ "$godot_ref" = "$godot_tag" ] && [ "$(git_in_source rev-parse HEAD)" != "$godot_commit" ]; then
+      die "the Godot clone in $src does not check out $godot_commit, the pinned commit of the tag $godot_tag; delete it to clone the tag again"
+    fi
   else
     partial=$src.partial
     rm -rf -- "$partial"
     cleanup_paths+=("$partial")
     log "cloning Godot $godot_ref into $src"
     git -c advice.detachedHead=false clone --quiet --depth 1 --branch "$godot_ref" -- "$godot_repository_url" "$partial"
-    if [ "$godot_ref_given" = false ] && [ "$(git -C "$partial" rev-parse HEAD)" != "$godot_commit" ]; then
+    if [ "$godot_ref" = "$godot_tag" ] && [ "$(git -C "$partial" rev-parse HEAD)" != "$godot_commit" ]; then
       die "the Godot tag $godot_ref names $(git -C "$partial" rev-parse HEAD), not the pinned commit $godot_commit"
     fi
     mv -- "$partial" "$src"

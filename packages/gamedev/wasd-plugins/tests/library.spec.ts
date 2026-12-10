@@ -776,6 +776,24 @@ describe('GameLibrary', () => {
     expect(await readdir(join(root, GAME_ID))).toEqual(['1'])
   })
 
+  it('keeps the folders of games it lost track of at later starts too, while the games.json it could not read is kept', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-wasd-library-'))
+    const lost = '44444444-4444-4444-8444-444444444444'
+    await writeFile(join(root, 'games.json'), `{"format":1,"games":{"${lost}":`)
+    await mkdir(join(root, lost, '3'), { recursive: true })
+    const releases = [{ version: 1, multiplayer: null, bytes: Buffer.from('game') }]
+    expect((await (await library({ root, releases })).games.view()).games).toEqual([])
+    // The next start finds no games.json, and the one after that finds the game it installed in between.
+    const second = await library({ root, releases })
+    expect((await second.games.view()).games).toEqual([])
+    expect(await readdir(join(root, lost))).toEqual(['3'])
+    expect(await second.games.install('sky-keep')).toEqual({ ok: true })
+    await settled(second.games)
+    expect((await (await library({ root, releases })).games.view()).games.map(game => game.id)).toEqual([GAME_ID])
+    expect(await readdir(join(root, lost))).toEqual(['3'])
+    expect((await readdir(root)).filter(name => name.startsWith('games.json.unreadable-'))).toHaveLength(1)
+  })
+
   it('streams the library after each change until the stream ends', async () => {
     const { games } = await library({ releases: [{ version: 1, multiplayer: null, bytes: Buffer.from('streamed') }] })
     const following = new AbortController()

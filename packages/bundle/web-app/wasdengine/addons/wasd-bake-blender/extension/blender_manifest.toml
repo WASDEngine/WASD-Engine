@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "wasd_bake"
-version = "1.0.0"
+version = "1.0.1"
 name = "WASD Bake"
 tagline = "Bake textures for Godot games: color, roughness, normals, and ambient occlusion in one call"
 maintainer = "WASD Engine"

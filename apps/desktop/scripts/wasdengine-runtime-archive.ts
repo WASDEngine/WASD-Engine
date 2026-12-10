@@ -8,8 +8,9 @@
  * kind pins, so a release whose manifest and archives changed after the pin ships nothing; manifests and archives
  * download over HTTPS only, or plain HTTP from this computer. For a platform where the kind ships the archive
  * itself, that folder holds the checked archive and an `archive.json` instead, and the plugin unpacks the archive on
- * first use. `shippedRuntimeVersion` reads which version of a runtime a prepared tree holds, which
- * `checkWasdengineRuntimes` in `wasdengine-runtime-signing.ts` compares with the version the kind pins.
+ * first use. `shippedRuntimeVersion` reads which version of a runtime a prepared tree holds, and `replacementManifest`
+ * names the manifest that the environment gives staging in place of the default one; `checkWasdengineRuntimes` in
+ * `wasdengine-runtime-signing.ts` compares them with the version and the manifest SHA-256 that the kind pins.
  *
  * Environment, for a kind whose prefix is `WASD_X`: `WASD_X_DIR` names a local folder holding `manifest.json` and its
  * archives; `WASD_X_MANIFEST_URL` replaces the default manifest, which then must have the SHA-256 that
@@ -402,6 +403,11 @@ async function* watchedChunks(body: ReadableStream<Uint8Array>, arrived: () => v
   }
 }
 
+/** The local folder and the manifest URL that the environment names for a runtime; '' for an unset one. */
+function manifestSources(runtime: PinnedRuntime, env: NodeJS.ProcessEnv): { readonly local: string; readonly override: string } {
+  return { local: env[`${runtime.environmentPrefix}_DIR`] ?? '', override: env[`${runtime.environmentPrefix}_MANIFEST_URL`] ?? '' }
+}
+
 /**
  * Put a runtime of the packaged platform into its plugin package in the prepared dsh tree.
  * @param kind - the runtime's manifest format, checks, package, and environment variables.
@@ -418,8 +424,7 @@ export async function stageRuntimeArchive<A extends RuntimeArchive, M extends Ru
     console.log(`desktop runtime: ${kind.environmentPrefix}_BUNDLE=0, so the app ships without ${kind.label}`)
     return undefined
   }
-  const local = env[`${kind.environmentPrefix}_DIR`] ?? ''
-  const override = env[`${kind.environmentPrefix}_MANIFEST_URL`] ?? ''
+  const { local, override } = manifestSources(kind, env)
   const source = local !== '' ? join(local, 'manifest.json') : override !== '' ? override : kind.manifestUrl
   let raw: unknown
   if (local === '') {
@@ -522,4 +527,34 @@ export async function shippedRuntimeVersion(dshRoot: string, runtime: PinnedRunt
     throw new Error(`desktop runtime: the ${runtime.label} runtime in ${directory} names no version`)
   }
   return described.version
+}
+
+/** A manifest that the environment gives a runtime's staging in place of the default one. */
+export interface ReplacementManifest {
+  /** `manifest.json` of the folder that `<prefix>_DIR` names, or the URL that `<prefix>_MANIFEST_URL` names. */
+  readonly source: string
+  /** SHA-256 of its bytes; undefined for a URL without `<prefix>_MANIFEST_SHA256`, whose bytes staging does not check. */
+  readonly sha256: string | undefined
+}
+
+/**
+ * Name the manifest that {@link stageRuntimeArchive} reads for a runtime in place of the default one, whose SHA-256 the
+ * runtime pins.
+ * @param runtime - The runtime's environment prefix.
+ * @param env - Environment that selects the runtime source.
+ * @returns The `manifest.json` of the folder that `<prefix>_DIR` names, with the SHA-256 of its bytes, or else the URL
+ *   that `<prefix>_MANIFEST_URL` names, with the `<prefix>_MANIFEST_SHA256` that staging checks its bytes against;
+ *   undefined when staging reads the default manifest or, with `<prefix>_BUNDLE=0`, none.
+ * @throws When the folder's manifest cannot be read.
+ */
+export async function replacementManifest(runtime: PinnedRuntime, env: NodeJS.ProcessEnv): Promise<ReplacementManifest | undefined> {
+  if (env[`${runtime.environmentPrefix}_BUNDLE`] === '0') return undefined
+  const { local, override } = manifestSources(runtime, env)
+  if (local !== '') {
+    const source = join(local, 'manifest.json')
+    return { source, sha256: await fileSha256(source) }
+  }
+  if (override === '') return undefined
+  const sha256 = env[`${runtime.environmentPrefix}_MANIFEST_SHA256`] ?? ''
+  return { source: override, sha256: sha256 === '' ? undefined : sha256 }
 }

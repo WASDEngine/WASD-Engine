@@ -151,7 +151,7 @@ exports[`pins the multiplayer tool declarations and instructions connected agent
     "name": "wasd_server_plans",
   },
   {
-    "description": "Create a dedicated server for the released game, of a size the user chose from wasd_server_plans. It never charges by itself: it returns a page on the WASD Engine site where the user confirms and pays, which needs a valid payment method on their account; a size of which wasd_server_plans lists free servers left for the account is free while one is left when the user confirms, and then needs no card. Tell the user the size's monthly price, or that it is free while one of those free servers is left, and what it includes before calling it. The server then runs the server build of the game's latest release.",
+    "description": "Create a dedicated server for the released game, of a size the user chose from wasd_server_plans. It never charges by itself: it returns a page on the WASD Engine site where the user confirms and pays, which needs a valid payment method on their account; a size of which wasd_server_plans lists free servers left for the account is free while one is left when the user confirms, and then needs no card. While the game's purchase of that size still awaits confirmation, it returns that purchase's page again instead of starting another. Tell the user the size's monthly price, or that it is free while one of those free servers is left, and what it includes before calling it. The server then runs the server build of the game's latest release.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -464,7 +464,7 @@ exports[`pins the multiplayer tool declarations and the multiplayer section a Se
     },
   },
   {
-    "description": "Create a dedicated server for the released game, of a size the user chose from wasd_server_plans. It never charges by itself: it returns a page on the WASD Engine site where the user confirms and pays, which needs a valid payment method on their account; a size of which wasd_server_plans lists free servers left for the account is free while one is left when the user confirms, and then needs no card. Tell the user the size's monthly price, or that it is free while one of those free servers is left, and what it includes before calling it. The server then runs the server build of the game's latest release.",
+    "description": "Create a dedicated server for the released game, of a size the user chose from wasd_server_plans. It never charges by itself: it returns a page on the WASD Engine site where the user confirms and pays, which needs a valid payment method on their account; a size of which wasd_server_plans lists free servers left for the account is free while one is left when the user confirms, and then needs no card. While the game's purchase of that size still awaits confirmation, it returns that purchase's page again instead of starting another. Tell the user the size's monthly price, or that it is free while one of those free servers is left, and what it includes before calling it. The server then runs the server build of the game's latest release.",
     "name": "wasd_server_create",
     "parameters": {
       "properties": {

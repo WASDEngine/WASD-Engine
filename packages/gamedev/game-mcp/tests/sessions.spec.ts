@@ -220,6 +220,17 @@ describe('ExternalSessions.agent', () => {
     await bare.fiber.dispose()
   })
 
+  it('refuses a network path before it opens the path, which on Windows connects to that computer', async () => {
+    const store = sessions()
+    for (const path of ['//host/share/game', String.raw`\\host\share\game`, String.raw`\\?\UNC\host\share\game`]) {
+      const refused = store.agent(CLAUDE, path, signal)
+      await expect(refused).rejects.toThrow(GameMcpSessionError)
+      await expect(refused).rejects.toThrow(`${path} is a network path; pass a folder on this computer.`)
+    }
+    expect(fakes.registry.create).not.toHaveBeenCalled()
+    expect(fakes.controller.create).not.toHaveBeenCalled()
+  })
+
   it('starts over when the bindings file is not JSON or has another format', async () => {
     const file = join(root, 'sessions.json')
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
@@ -228,6 +239,16 @@ describe('ExternalSessions.agent', () => {
     await writeFile(file, JSON.stringify({ version: 99, sessions: [] }))
     expect((await sessions(file).agent(CLAUDE, join(root, 'game'), signal)).id).toBe('session-2')
     expect(warn).toHaveBeenCalledTimes(2)
+  })
+
+  it('starts over when the bindings file holds JSON without fields, such as null', async () => {
+    const file = join(root, 'sessions.json')
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    for (const [index, value] of ['null', '7', '"sessions"', '[]'].entries()) {
+      await writeFile(file, value)
+      expect((await sessions(file).agent(CLAUDE, join(root, 'game'), signal)).id, value).toBe(`session-${index + 1}`)
+    }
+    expect(warn.mock.calls).toEqual(Array.from({ length: 4 }, () => [`game-mcp: ${file} has an unknown format; connected agents get new Sessions`]))
   })
 
   it('skips remembered Sessions it cannot read, and keeps the ones it can', async () => {

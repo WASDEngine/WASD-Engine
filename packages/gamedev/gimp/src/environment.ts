@@ -217,8 +217,8 @@ async function windowsInstallDirectories(host: SetupHost): Promise<string[]> {
  * @param host - file-system and process effects.
  * @param signal - cancels a running unpack.
  * @returns the GIMP to run, or undefined when no runtime is shipped and GIMP 3 is not installed.
- * @throws GimpSetupError `GIMP_NOT_FOUND` when `gimpConsolePath` or `GIMP_CONSOLE` is set but not executable, and the
- *   errors of {@link findShippedGimp} and {@link findPackedGimp}.
+ * @throws GimpSetupError `GIMP_NOT_FOUND` when `gimpConsolePath` or `GIMP_CONSOLE` is set but not executable or not a
+ *   `gimp-console`, and the errors of {@link findShippedGimp} and {@link findPackedGimp}.
  */
 export async function findGimp(
   options: Pick<GimpServerOptions, 'gimpConsolePath' | 'dataRoot'>, bundledRoot: string, host: GimpSetupHost, signal: AbortSignal,
@@ -238,16 +238,32 @@ function otherGimp(console: string): GimpInstallation {
 
 /** `gimpConsolePath`, then `GIMP_CONSOLE`; undefined when neither is set. */
 async function configuredConsole(options: Pick<GimpServerOptions, 'gimpConsolePath'>, host: SetupHost): Promise<string | undefined> {
-  if (options.gimpConsolePath !== '') {
-    if (await host.isExecutable(options.gimpConsolePath)) return options.gimpConsolePath
-    throw new GimpSetupError('GIMP_NOT_FOUND', `The GIMP plugin setting gimpConsolePath (${options.gimpConsolePath}) is not an executable file. Correct it, or clear it to search the standard locations.`)
-  }
+  if (options.gimpConsolePath !== '') return await checkedConsole(options.gimpConsolePath, 'The GIMP plugin setting gimpConsolePath', 'clear', host)
   const fromEnvironment = host.env.GIMP_CONSOLE
-  if (fromEnvironment !== undefined && fromEnvironment !== '') {
-    if (await host.isExecutable(fromEnvironment)) return fromEnvironment
-    throw new GimpSetupError('GIMP_NOT_FOUND', `The GIMP_CONSOLE environment variable (${fromEnvironment}) is not an executable file. Correct it, or unset it to search the standard locations.`)
-  }
+  if (fromEnvironment !== undefined && fromEnvironment !== '') return await checkedConsole(fromEnvironment, 'The GIMP_CONSOLE environment variable', 'unset', host)
   return undefined
+}
+
+/**
+ * A configured console: an executable file whose name starts with `gimp-console`, and on Windows ends in `.exe`. Any
+ * other GIMP executable, such as the graphical `gimp`, opens a window, and on macOS a Dock icon.
+ * @param console - the configured path.
+ * @param setting - the setting that names it, as the error says.
+ * @param reset - how the user stops the setting from applying.
+ * @param host - file checks and the platform.
+ * @returns the console.
+ * @throws GimpSetupError `GIMP_NOT_FOUND` when the path is not an executable file or not a console.
+ */
+async function checkedConsole(console: string, setting: string, reset: 'clear' | 'unset', host: SetupHost): Promise<string> {
+  if (!await host.isExecutable(console)) {
+    throw new GimpSetupError('GIMP_NOT_FOUND', `${setting} (${console}) is not an executable file. Correct it, or ${reset} it to search the standard locations.`)
+  }
+  const name = pathsOf(host.platform).basename(console)
+  if (!(host.platform === 'win32' ? /^gimp-console.*\.exe$/iu : /^gimp-console/iu).test(name)) {
+    throw new GimpSetupError('GIMP_NOT_FOUND', `${setting} (${console}) is not a gimp-console executable. WASD Engine runs GIMP only as gimp-console, `
+      + `because other GIMP executables, such as gimp, open a window. Set it to the gimp-console of a GIMP 3 installation, or ${reset} it to search the standard locations.`)
+  }
+  return console
 }
 
 /** The console of an installed GIMP 3, in the order that {@link findGimp} documents. */
@@ -278,8 +294,8 @@ export function gimpProfileDirectory(dataRoot: string, platform: NodeJS.Platform
 }
 
 /**
- * The worker command line: a new `gimp-console` instance (`-n`) without a splash screen (`-s`)
- * and with messages on the console (`-c`), running the worker script as a python-fu-eval batch
+ * The worker command line: a new `gimp-console` instance (`-n`) without a user interface (`-i`), without a splash
+ * screen (`-s`), and with messages on the console (`-c`), running the worker script as a python-fu-eval batch
  * command, then quitting once the script returns.
  * @param gimpConsole - the console executable.
  * @param workerScript - real path of `wasd_gimp_worker.py`.
@@ -288,7 +304,7 @@ export function gimpProfileDirectory(dataRoot: string, platform: NodeJS.Platform
 export function gimpWorkerArgv(gimpConsole: string, workerScript: string): CommandArgv {
   // A JSON string literal is also a valid Python string literal.
   const batch = `import runpy; runpy.run_path(${JSON.stringify(workerScript)}, run_name="__main__")`
-  return [gimpConsole, '-n', '-s', '-c', '--batch-interpreter=python-fu-eval', '-b', batch, '--quit']
+  return [gimpConsole, '-n', '-i', '-s', '-c', '--batch-interpreter=python-fu-eval', '-b', batch, '--quit']
 }
 
 const REDIRECTING_VARIABLES = new Set(['PYTHONPATH', 'PYTHONHOME', 'PYTHONSTARTUP', 'VIRTUAL_ENV', 'ELECTRON_RUN_AS_NODE'])

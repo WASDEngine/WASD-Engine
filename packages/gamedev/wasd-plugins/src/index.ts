@@ -73,7 +73,7 @@ import { shareCardKind, sharePrompt } from './share-card.ts'
 import type { SiteAccess } from './site-client.ts'
 import { signInLink } from './site-sign-in.ts'
 import { ProjectQueue } from './state.ts'
-import { wasdMcpProvider, wasdToolDefinitions, type PreviewRequest, type WasdToolHost } from './tools.ts'
+import { networkPathError, wasdMcpProvider, wasdToolDefinitions, type PreviewRequest, type WasdToolHost } from './tools.ts'
 import { serveVideo, VIDEO_ROUTE } from './video.ts'
 import type {
   WasdBrowserOutcome, WasdBrowserRequests, WasdLibraryOutcome, WasdLibraryView, WasdLinkRequests, WasdMobileBuild, WasdMobileFailure,
@@ -422,10 +422,16 @@ export default class WasdPlugins extends TypertRemoteService {
       // Session's agent and connected agents, which share these operations, never overlap on one project.
       const host: WasdToolHost = {
         project: async (requested, exec) => {
+          const refused = networkPathError(requested, 'folder')
+          if (refused !== undefined) throw refused
           const base = await this.base(requested, exec)
           return (await resolveGodotProject(base, requested, exec.signal)).dir
         },
-        file: async (requested, exec) => resolve(await this.base(requested, exec), requested),
+        file: async (requested, exec) => {
+          const refused = networkPathError(requested, 'file')
+          if (refused !== undefined) throw refused
+          return resolve(await this.base(requested, exec), requested)
+        },
         exportWeb: (projectDir, zip, signal) => this.projects.run(projectDir, signal, async () => {
           const outputDir = resolve(projectDir, STATE_DIR, WEB_BUILD_DIR)
           const exported = await scope.godot.exportWeb({ projectDir, outputDir }, signal)

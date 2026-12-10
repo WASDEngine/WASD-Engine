@@ -126,6 +126,57 @@ describe('withMultiplayerAddon', () => {
       + 'enabled=PackedStringArray("res://addons/dialogue_manager/plugin.cfg", "res://addons/wasd_multiplayer/plugin.cfg")\r\n\r\n[rendering]\r\n\r\nx=1\r\n',
     )
   })
+
+  // The file after the add-on's autoload went in, with `enabled` set to a value.
+  const withEnabled = (value: string) => `[editor_plugins]\n\nenabled=${value}\n\n[rendering]\n\nx=1\n`
+  const AUTOLOAD = '\n[autoload]\n\nWasdMultiplayer="*res://addons/wasd_multiplayer/wasd_multiplayer.gd"\n'
+
+  it('keeps the enabled plugins of every list form Godot reads, on one line or several, and writes them as a PackedStringArray', () => {
+    const forms = [
+      'PackedStringArray("res://addons/mine/plugin.cfg", "res://addons/other/plugin.cfg")',
+      'PackedStringArray( "res://addons/mine/plugin.cfg",\n\t"res://addons/other/plugin.cfg", )',
+      'PoolStringArray("res://addons/mine/plugin.cfg", "res://addons/other/plugin.cfg")',
+      '["res://addons/mine/plugin.cfg", "res://addons/other/plugin.cfg"]',
+      '[\n"res://addons/mine/plugin.cfg",\n"res://addons/other/plugin.cfg"\n]',
+      'Array[String](["res://addons/mine/plugin.cfg", "res://addons/other/plugin.cfg"])',
+      // A line of a value that reads like a section header is still the value's.
+      'Array[String](\n[ "res://addons/mine/plugin.cfg", "res://addons/other/plugin.cfg" ]\n)',
+      'StringArray ("res://addons/mine/plugin.cfg", "res://addons/other/plugin.cfg")',
+    ]
+    for (const form of forms) {
+      expect(withMultiplayerAddon(withEnabled(form))).toBe(
+        `${withEnabled('PackedStringArray("res://addons/mine/plugin.cfg", "res://addons/other/plugin.cfg", "res://addons/wasd_multiplayer/plugin.cfg")')}${AUTOLOAD}`,
+      )
+    }
+    for (const empty of ['PackedStringArray()', '[]', 'Array[String]([])']) {
+      expect(withMultiplayerAddon(withEnabled(empty))).toBe(`${withEnabled('PackedStringArray("res://addons/wasd_multiplayer/plugin.cfg")')}${AUTOLOAD}`)
+    }
+    expect(withMultiplayerAddon(withEnabled('["res://addons/say \\"hi\\"/plugin.cfg", "res://addons/back\\\\slash/plugin.cfg"]'))).toBe(
+      `${withEnabled('PackedStringArray("res://addons/say \\"hi\\"/plugin.cfg", "res://addons/back\\\\slash/plugin.cfg", "res://addons/wasd_multiplayer/plugin.cfg")')}${AUTOLOAD}`,
+    )
+    // A list that enables the plugin already stays as it is.
+    const enabled = withEnabled('[\n"res://addons/wasd_multiplayer/plugin.cfg"\n]')
+    expect(withMultiplayerAddon(enabled)).toBe(`${enabled}${AUTOLOAD}`)
+  })
+
+  it('refuses an enabled value that it cannot read as a list of plugin paths, naming the key, instead of replacing the plugins', async () => {
+    const values = [
+      'PackedStringArray("res://addons/mine/plugin.cfg"',
+      'PackedStringArray("res://addons/mine/plugin.cfg",\n\n[rendering]\n\ny=2',
+      'PackedStringArray("res://addons/mine/plugin.cfg") ; mine',
+      '[1, 2]',
+      '"res://addons/mine/plugin.cfg"',
+      'Array[StringName]([&"res://addons/mine/plugin.cfg"])',
+      'null',
+    ]
+    for (const value of values) {
+      await expect((async () => withMultiplayerAddon(withEnabled(value)))()).rejects.toMatchObject({
+        name: 'MultiplayerSetupError',
+        code: 'WASD_MULTIPLAYER_EDITOR_PLUGINS_UNREADABLE',
+        message: 'The setup changed nothing: [editor_plugins] enabled in project.godot is not a list of plugin paths that the setup reads, so adding the add-on\'s plugin could lose the plugins it enables. Make it a list such as PackedStringArray("res://addons/a/plugin.cfg", "res://addons/b/plugin.cfg"), then call wasd_multiplayer_setup again.',
+      })
+    }
+  })
 })
 
 function report(name: string, stdout: string, stderr = ''): GodotInstanceReport {
