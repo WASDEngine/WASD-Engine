@@ -3,17 +3,17 @@
  * row before the branch controls while the Session is blank, since the header shows no actions until the first prompt,
  * and among each project's actions in the projects view, which replaces the conversation while the user builds games
  * with another agent. It opens a dialog with three choices: share the game on WASD Engine's Explore page, share it with
- * a private link that stays off Explore, or export it on this computer for Windows, macOS, the Web, Android, and iOS, as
- * files to share or upload anywhere, each platform listed with its mark (`PlatformLogo.tsx`). Sharing names the
+ * a private link that stays off Explore, or export it on this computer for Windows, macOS, the Web, Android, and iOS,
+ * as files to share or upload anywhere, each platform listed with its mark (`PlatformLogo.tsx`). Sharing names the
  * project's last release and whether the choice changes who can find the game, and takes optional release notes; it
  * lists the Windows and macOS builds that every share includes, which players install with the WASD Engine app, as
- * fixed rows, and offers the Web build, which the game's page then also plays in browsers, as the one checkbox,
- * unchecked each time the dialog opens. It offers to release as a new game once the project has a game, and says when
- * the folder releases the same game as another folder, as a copy does. In a Session, each choice asks the Session's
- * agent to do the work, so the recording, the builds, and the upload run as a turn the user watches in the chat; the
- * button shows only for a Session of a game project whose Peer may prompt it. In the projects view, the dialog's last
- * button shows instead the prompt that asks the other agent for the same work, written from the choices by fixed rules,
- * for the user to copy into that agent; it sends nothing.
+ * fixed rows, and offers the Web build, which the game's page then also plays in browsers, as the one checkbox, checked
+ * each time the dialog opens, since the Web build is recommended. It offers to release as a new game once the project
+ * has a game, and says when the folder releases the same game as another folder, as a copy does. In a Session, each
+ * choice asks the Session's agent to do the work, so the recording, the builds, and the upload run as a turn the user
+ * watches in the chat; the button shows only for a Session of a game project whose Peer may prompt it. In the projects
+ * view, the dialog's last button shows instead the prompt that asks the other agent for the same work, written from the
+ * choices by fixed rules, for the user to copy into that agent; it sends nothing.
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
@@ -272,7 +272,7 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
   const [choice, setChoice] = useState<Choice>('explore')
   const [notes, setNotes] = useState('')
   const [newGame, setNewGame] = useState(false)
-  const [web, setWeb] = useState(false)
+  const [web, setWeb] = useState(true)
   const [platforms, setPlatforms] = useState<readonly ExportPlatform[]>(DEFAULT_EXPORT_PLATFORMS)
   const [sending, setSending] = useState(false)
   const [failure, setFailure] = useState<string>()
@@ -303,7 +303,7 @@ function ExportShareDialog({ projectDir, mode, readProject, t }: {
     setFailure(undefined)
     setPrompt(undefined)
     setNewGame(false)
-    setWeb(false)
+    setWeb(true)
     setChoice('explore')
     setLoaded({ state: 'loading' })
     void readProject(projectDir).then((result) => {

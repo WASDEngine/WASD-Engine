@@ -46,8 +46,8 @@ import { folderOf, type ReleaseFolders } from './folders.ts'
 import { accountGame, copyQuestion, linksTo, projectName, readLinks, rememberGame, siteGames, Visibility, type AccountGame } from './game-link.ts'
 import { MultiplayerApi } from './multiplayer-api.ts'
 import {
-  multiplayerAddonVersion, readMultiplayerConfig, updateMultiplayerAddon, writeMultiplayerConfig, type AddonUpdate, type MultiplayerConfig,
-  type VoiceMode,
+  keptVoiceNote, multiplayerAddonVersion, readMultiplayerConfig, updateMultiplayerAddon, writeMultiplayerConfig, type AddonUpdate,
+  type MultiplayerConfig, type VoiceMode,
 } from './multiplayer-project.ts'
 import { addLackedExtensions, lackedExtensionsNote, NATIVE_DIR, type NativeExtensionsFinder } from './native-extensions.ts'
 import { fileDigest, savedPreview, type PreviewFiles } from './preview.ts'
@@ -430,7 +430,8 @@ export function addonNote(update: AddonUpdate): string {
     case 'updated': {
       const was = update.from === undefined ? 'named no version' : `was ${update.from}`
       const kept = update.kept.length === 0 ? '' : ` The add-on files the game changed or added stayed as they were: ${update.kept.join(', ')}.`
-      return `This project's WASD Multiplayer add-on ${was}; the release updated it to ${update.to} before the export.${kept}`
+      const voice = update.keptVoice === undefined ? '' : ` ${keptVoiceNote(update.keptVoice, 'the release')}`
+      return `This project's WASD Multiplayer add-on ${was}; the release updated it to ${update.to} before the export.${kept}${voice}`
     }
     case 'changed': {
       const is = update.from === undefined ? 'names no version' : `is ${update.from}`

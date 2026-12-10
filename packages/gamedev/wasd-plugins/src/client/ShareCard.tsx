@@ -1,9 +1,10 @@
 /**
  * Body of the share card, which the Session's agent offers below its answer when the game first plays and after each
- * substantial change: the agent's title and brief, then Not now, Private link, and Share on Explore. A share choice asks
- * the Session's agent to release the game with that visibility, as the Export / Share dialog does for the project's
- * game, without release notes, which the agent then writes, and without the Web build; once the prompt is sent, the
- * card records the choice and says what the user asked for. Not now says where to share the game later.
+ * substantial change: the agent's title and brief, then Not now, Private link, and Share on Explore. A share choice
+ * asks the Session's agent to release the game with that visibility, as the Export / Share dialog does for the
+ * project's game, without release notes, which the agent then writes, and with the recommended Web build; once the
+ * prompt is sent, the card records the choice and says what the user asked for. Not now says where to share the game
+ * later.
  */
 import { useCallback, useState } from 'react'
 import {

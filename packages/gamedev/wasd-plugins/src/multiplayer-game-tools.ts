@@ -12,8 +12,8 @@ import {
   readPlans, releasedGameOf, sizeLine, SLEEP_FALLBACK, STRING, TEST_TIMEOUT_MS, text,
 } from './multiplayer-parts.ts'
 import {
-  ADDON_DIR, hasMultiplayerAddon, installMultiplayerAddon, MULTIPLAYER_MODES, pluginVersion, readMultiplayerConfig, VOICE_MODES,
-  withAudioInput, withMultiplayerAddon, writeMultiplayerConfig, type VoiceMode,
+  ADDON_DIR, earlierVoiceKeys, hasMultiplayerAddon, installMultiplayerAddon, keptVoiceNote, MULTIPLAYER_MODES, pluginVersion,
+  readMultiplayerConfig, VOICE_MODES, withAudioInput, withMultiplayerAddon, writeMultiplayerConfig, type VoiceMode,
 } from './multiplayer-project.ts'
 import {
   clientConnected, estimateSizes, freePort, instanceProblems, instanceStats, planTest, saveTestRecord, testRecord, voiceFailure,
@@ -35,17 +35,24 @@ const VOICE_CHOICES: readonly { readonly mode: VoiceMode; readonly title: string
 ]
 
 /** What voice chat costs and how players use it, as the guide says it. */
-const VOICE_COSTS = 'Voice goes from player to player through the lobby host or the dedicated server, which forwards it without decoding it: player-hosted it costs nothing, and on a dedicated server it uses about 20 MB of the server\'s monthly bandwidth per player-hour while someone talks. Each player turns voice on in the game, talks with push-to-talk (V) or an open microphone, and can mute anyone.'
+const VOICE_COSTS = 'Voice goes from player to player through the lobby host or the dedicated server, which forwards it without decoding it: player-hosted it costs nothing, and on a dedicated server it uses about 20 MB of the server\'s monthly bandwidth per player-hour while someone talks. Voice turns on as each player hosts or joins, with an open microphone that the player can mute or switch to push-to-talk (V), and each player can mute anyone.'
 
 /**
  * The setup's next steps for a game with voice chat.
  * @param voice - the game's voice mode.
+ * @param autoStart - whether voice chat turns on by itself as the player hosts or joins (`voice_auto_start`).
+ * @param pushToTalk - the input action players hold to talk, or `''` for an open microphone (`voice_push_to_talk`).
  * @returns the steps.
  */
-function voiceSteps(voice: VoiceMode): string[] {
+function voiceSteps(voice: VoiceMode, autoStart: boolean, pushToTalk: string): string[] {
+  const held = pushToTalk === 'voice_talk' ? '"voice_talk" input action, V unless the game maps it' : `"${pushToTalk}" input action, which the game maps`
   return [
-    'Add a voice chat switch to the menu or settings that calls `await WasdMultiplayer.enable_voice()` from the button press, since a browser asks about the microphone then, and `WasdMultiplayer.disable_voice()`; when the result\'s `talk` is false, show its `message` (the player can listen but not talk), and show who talks from `WasdMultiplayer.voice_activity(peer_id, talking)`.',
-    'Players talk while holding the "voice_talk" input action, V unless the game maps it; offer an open microphone with `WasdMultiplayer.set_voice_push_to_talk("")`, a mute button per player with `WasdMultiplayer.mute_player(peer_id)`, and a voice volume slider with `WasdMultiplayer.set_voice_volume(volume)`.',
+    autoStart
+      ? 'Voice chat turns on by itself as the player hosts or joins, and the browser or the computer asks about the microphone then. Add a voice chat switch to the menu or settings with `WasdMultiplayer.disable_voice()` and `await WasdMultiplayer.enable_voice()`, show the message of `WasdMultiplayer.voice_unavailable(reason, message)`, as when the player can listen but not talk, and show who talks from `WasdMultiplayer.voice_activity(peer_id, talking)`.'
+      : 'Add a voice chat switch to the menu or settings that calls `await WasdMultiplayer.enable_voice()` from the button press, since a browser asks about the microphone then, and `WasdMultiplayer.disable_voice()`; when the result\'s `talk` is false, show its `message` (the player can listen but not talk), and show who talks from `WasdMultiplayer.voice_activity(peer_id, talking)`.',
+    pushToTalk === ''
+      ? 'Players talk with an open microphone, whenever it hears speech: add a button that mutes it, `WasdMultiplayer.mute_microphone(muted)`, a push-to-talk choice in the settings, `WasdMultiplayer.set_voice_push_to_talk("voice_talk")`, held on V unless the game maps it, or `""` for the open microphone again, a mute button per player with `WasdMultiplayer.mute_player(peer_id)`, and a voice volume slider with `WasdMultiplayer.set_voice_volume(volume)`.'
+      : `Players talk while holding the ${held}; offer an open microphone with \`WasdMultiplayer.set_voice_push_to_talk("")\`, a button that mutes it with \`WasdMultiplayer.mute_microphone(muted)\`, a mute button per player with \`WasdMultiplayer.mute_player(peer_id)\`, and a voice volume slider with \`WasdMultiplayer.set_voice_volume(volume)\`.`,
     ...voice === 'party'
       ? ['On peer 1, the host or the server, put each player in a party as teams form: `WasdMultiplayer.set_voice_party(peer_id, "red")`; players of the same party hear each other, and players of no party hear each other.']
       : [],
@@ -67,7 +74,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
 
   const guide = defineTool({
     name: 'wasd_multiplayer_guide',
-    description: 'Explain the two ways a Godot game goes online with WASD Engine, with the live server sizes and prices, and recommend one for this game. Player-hosted is free: one player\'s game hosts and friends join with a code. A dedicated server runs the game\'s server build around the clock for a monthly price by size. Players sign in with a WASD Engine account in both. Also lists the voice chat options, lobby, party, and proximity, for the user to choose from. Call it before setting up multiplayer, and show the user its for_user text so they choose.',
+    description: 'Explain the two ways a Godot game goes online with WASD Engine, with the live server sizes and prices, and recommend one for this game. Player-hosted is free: one player\'s game hosts, friends join with a code, and WASD Engine brokers the connection as a free service. A dedicated server runs the game\'s server build around the clock for a monthly price by size. Players sign in with a WASD Engine account in both. Also lists the voice chat options, lobby, party, and proximity, for the user to choose from. Call it before setting up multiplayer, and show the user its for_user text so they choose.',
     parameters: {
       project: PROJECT,
       genre: { type: 'string', description: 'What kind of game it is, such as "co-op shooter" or "survival sandbox".' },
@@ -124,7 +131,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
       const free = plans === undefined ? undefined : freeServersLine(plans)
       const lines = [
         'There are two ways to put this game online, and players sign in with a WASD Engine account in both:',
-        '- Player-hosted (free): one player\'s game hosts and friends join with a code. 2 to 8 players works well. The session ends when the host leaves, and a host playing in a browser has to keep the game\'s tab open and in front.',
+        '- Player-hosted (free): one player\'s game hosts and friends join with a code. WASD Engine still brokers the connection, as a free service: it runs the lobbies, connects each player to the host, and relays the connection for players whose networks block a direct one, up to a monthly fair-use amount per game. 2 to 8 players works well. The session ends when the host leaves, and a host playing in a browser has to keep the game\'s tab open and in front.',
         plans === undefined
           ? `- Dedicated server (a monthly price by size): WASD Engine runs the game's server, and anyone can join at any time. ${SLEEP_FALLBACK}`
           : `- Dedicated server (from ${formatPrice(Math.min(...plans.sizes.map(size => size.price_cents)), plans.currency)} a month): WASD Engine runs the game's server in ${plans.region.name}, and anyone can join at any time. ${plans.sleep?.summary ?? SLEEP_FALLBACK} ${plans.bandwidth_policy.at_limit}`,
@@ -222,6 +229,10 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
         const written: VoiceMode | '' | undefined = args.voice === undefined ? undefined : args.voice === 'none' ? '' : args.voice
         const voice = written ?? existing?.voice ?? ''
         const radio = args.voice_party_radio
+        // A game that keeps the voice chat it had with an earlier add-on keeps it as that add-on ran it.
+        const keptVoice = voice === '' || installed.before === undefined ? {} : earlierVoiceKeys(existing, installed.before.version)
+        const autoStart = keptVoice.voiceAutoStart ?? existing?.voiceAutoStart ?? true
+        const pushToTalk = keptVoice.voicePushToTalk ?? existing?.voicePushToTalk ?? ''
         const projectFile = join(projectDir, 'project.godot')
         const before = await readFile(projectFile, 'utf8')
         // A desktop build's voice chat reads the microphone through Godot's audio input.
@@ -246,6 +257,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
           version: existing?.version ?? 0,
           ...written === undefined ? {} : { voice: written },
           ...radio === undefined ? {} : { voicePartyRadio: radio },
+          ...keptVoice,
         })
         let version: string | undefined
         try {
@@ -267,7 +279,8 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
             'Save on WasdMultiplayer.server_stopping(), calling WasdMultiplayer.delay_stop() before a save that awaits and stop_ready() after it, and warn players on server_warning(seconds, reason, message).',
             'Call wasd_multiplayer_test, then wasd_release_game, which uploads the server build; a server needs the user to pick a size from wasd_server_plans.',
           ]
-        if (voice !== '') nextSteps.push(...voiceSteps(voice))
+        if (keptVoice.voiceAutoStart !== undefined || keptVoice.voicePushToTalk !== undefined) nextSteps.push(keptVoiceNote(keptVoice, 'the setup'))
+        if (voice !== '') nextSteps.push(...voiceSteps(voice, autoStart, pushToTalk))
         // Desktop builds load native extensions: webrtc-native for player-hosted online play, TwoVoip for voice chat.
         const features = nativeFeatures(mode, voice)
         let extensions: NativeExtensionsOutcome | undefined
@@ -294,9 +307,9 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
           project_changed: after !== before,
           next_steps: nextSteps,
           for_user: (mode === 'player_hosted'
-            ? `The game is set up for player-hosted multiplayer, up to ${String(maxPlayers)} players. It costs nothing: one player's game hosts and friends join with a code, signed in with a WASD Engine account.`
+            ? `The game is set up for player-hosted multiplayer, up to ${String(maxPlayers)} players. It costs nothing: one player's game hosts and friends join with a code, signed in with a WASD Engine account, and WASD Engine brokers the connection as a free service.`
             : `The game is set up for a dedicated server, up to ${String(maxPlayers)} players. The server needs a monthly size, which you choose before anything is bought; players sign in with a WASD Engine account.`)
-            + (voice === '' ? '' : ` It has ${VOICE_CHOICES.find(choice => choice.mode === voice)?.title.toLowerCase() ?? voice} voice chat, which each player turns on in the game, with push-to-talk on V at first.`),
+            + (voice === '' ? '' : ` It has ${VOICE_CHOICES.find(choice => choice.mode === voice)?.title.toLowerCase() ?? voice} voice chat, ${autoStart ? 'which turns on as each player hosts or joins' : 'which each player turns on in the game'}, with ${pushToTalk === '' ? 'an open microphone' : pushToTalk === 'voice_talk' ? 'push-to-talk on V' : 'push-to-talk'}.`),
         }
       })
     },

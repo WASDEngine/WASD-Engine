@@ -170,6 +170,26 @@ describe('releases of multiplayer games', () => {
     expect(site.addons).toEqual([version, null])
   })
 
+  it('keep the voice chat of a game made with an add-on before 1.5.0 as that add-on ran it, and say how to change it', async () => {
+    const dir = await multiplayerProject({ config: '[wasd]\nmode="player_hosted"\nvoice="lobby"\n' })
+    await olderAddon(dir)
+    const site = releaseSite()
+    const { deps, configs } = await dependencies(site.fetch)
+    const released = await releaseGame({ projectDir: dir }, { ...deps, addonSource: ADDON_SOURCE }, signal)
+    const version = pluginVersion(await readFile(join(ADDON_SOURCE, 'plugin.cfg'), 'utf8')) ?? ''
+    expect(released.warnings).toContain(`This project's WASD Multiplayer add-on was 1.2.0; the release updated it to ${version} before the export. Since WASD Multiplayer 1.5.0, voice chat turns on by itself as a player hosts or joins, with an open microphone. This game was made with an earlier add-on, so the release kept its voice chat as it was by writing voice_auto_start=false and voice_push_to_talk="voice_talk" into res://wasd_multiplayer.cfg. To use the new defaults, make the game's voice controls fit them, such as its push-to-talk hint, then remove those keys.`)
+    // The builds carry the keys, and a later release has nothing to keep.
+    expect(parseMultiplayerConfig(configs.desktop ?? '')).toMatchObject({ voice: 'lobby', voiceAutoStart: false, voicePushToTalk: 'voice_talk' })
+    const again = await dependencies(site.fetch)
+    expect((await releaseGame({ projectDir: dir }, { ...again.deps, addonSource: ADDON_SOURCE }, signal)).warnings).toEqual([])
+    // A game without voice chat gets no voice keys.
+    const quiet = await multiplayerProject({ config: '[wasd]\nmode="player_hosted"\n' })
+    await olderAddon(quiet)
+    const plain = await dependencies(site.fetch)
+    await releaseGame({ projectDir: quiet }, { ...plain.deps, addonSource: ADDON_SOURCE }, signal)
+    expect(plain.configs.desktop).not.toContain('voice')
+  })
+
   it('build with an older add-on whose own code the game changed, and say what to ask the user', async () => {
     const dir = await multiplayerProject({ config: '[wasd]\nmode="player_hosted"\n' })
     const addon = await olderAddon(dir)

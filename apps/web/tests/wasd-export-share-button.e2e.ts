@@ -28,8 +28,8 @@ const CARD = { action: 'share_game', title: 'Share Neon', brief: 'Get a link any
 const OFFER = `The asteroids split when shot now. Share the game from the card below; [Explore](https://wasdengine.com/explore) lists public games.\n\n\`\`\`action-card\n${JSON.stringify(CARD)}\n\`\`\`\n`
 const AS_IS = 'Keep the game as it is: change none of its files, and if wasd_release_game stops because its Web check found problems, tell me what the check found instead of fixing them.'
 const RECORD = 'First run it with godot_run, bring it to its gameplay, and record its preview with wasd_record_preview, with input events that show the game in action; check the still it returns, and record again when it does not show the game well.'
-const SHARE_PROMPT = `Release this game on WASD Engine. ${AS_IS} ${RECORD} Then call wasd_release_game with the arguments {"visibility":"public"} and short release notes about what changed since the last release, and give me the share link.`
-const PRIVATE_PROMPT = `Release this game on WASD Engine. ${AS_IS} ${RECORD} Then call wasd_release_game with the arguments {"visibility":"private","web":true} and these release notes, and give me the share link.\n\nRelease notes: Friends only`
+const SHARE_PROMPT = `Release this game on WASD Engine. ${AS_IS} ${RECORD} Then call wasd_release_game with the arguments {"visibility":"public","web":true} and short release notes about what changed since the last release, and give me the share link.`
+const PRIVATE_PROMPT = `Release this game on WASD Engine. ${AS_IS} ${RECORD} Then call wasd_release_game with the arguments {"visibility":"private","web":false} and these release notes, and give me the share link.\n\nRelease notes: Friends only`
 const EXPORT_PROMPT = [
   'Export this game as it is now with these tool calls, one after another, without changing any of its files, then tell me where each file is, how to open, install, or upload it, and what any Web check found:',
   '- `wasd_export_desktop` {"platforms":["windows","macos"]}', '- `wasd_export_web` {"zip":true}', '- `wasd_export_mobile` {"platforms":["android"]}',
@@ -144,19 +144,19 @@ describe('web e2e: Export / Share button of a game project Session', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 120_000)
 
-  it('asks the agent for a private link that also plays in browsers when the user checks Web, and for an export to desktop, the Web, and Android', async () => {
+  it('asks the agent for a private link with the downloads only when the user unchecks Web, and for an export to desktop, the Web, and Android', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-wasd-export-share-private'))
     const headerButton = page.locator('button[data-placement="header"]', { hasText: 'Export / Share' })
     await headerButton.click({ timeout: 30_000 })
     let dialog = page.getByRole('dialog', { name: 'Export / Share' })
     await dialog.getByRole('radio', { name: /Private link/u }).check()
     await dialog.getByRole('textbox', { name: 'Release notes' }).fill('Friends only')
-    // Every share includes Windows and macOS; the Web build starts unchecked, and the user adds it.
+    // Every share includes Windows and macOS; the Web build starts checked, as recommended, and the user takes it out.
     expect(await dialog.getByRole('checkbox', { name: /Windows|macOS/u }).count()).toBe(0)
     expect(await dialog.getByText('Always included').count()).toBe(2)
     const web = dialog.getByRole('checkbox', { name: 'Web', exact: true })
-    expect(await web.isChecked()).toBe(false)
-    await web.check()
+    expect(await web.isChecked()).toBe(true)
+    await web.uncheck()
     let settled = scaffold.whenTurnSettled()
     await dialog.getByRole('button', { name: 'Create private link', exact: true }).click()
     expect(await settled).toBe(SESSION)

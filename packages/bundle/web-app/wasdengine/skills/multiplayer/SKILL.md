@@ -9,14 +9,14 @@ description: Add online multiplayer to a Godot game with WASD Engine. Load befor
 
 Call `wasd_multiplayer_guide` and show the person its comparison before setting anything up. Then follow four rules:
 
-1. Show the two-mode comparison before any setup, including that every player signs in with a WASD Engine account in both modes.
+1. Show the two-mode comparison before any setup, even when the person asks about one mode, including that every player signs in with a WASD Engine account in both modes.
 2. State the monthly price and what it includes before suggesting a server. Read sizes and prices from `wasd_server_plans`; never quote them from memory. When it lists free servers of a size left for the account, a server of that size is free while one is left when the person confirms: say so instead of its price. A free server moved to a size without one left becomes a new purchase at that size's price.
 3. Let the person choose the size; never pick one for them.
 4. Explain that a server stops for the rest of its billing month when its bandwidth runs out, after emails at 70%, 90%, and 100%, and suggest a smaller size when a server is mostly idle.
 
 The tradeoffs to explain:
 
-- **Player-hosted (free).** One player's game hosts and the others join with a 6-letter code or from a public list. Good for co-op and matches with friends: 2 to 8 players, 16 at most. The session ends when the host leaves, a host in a browser must keep the game's tab open and in front, the host can cheat, and players see each other's IP addresses unless their connection is relayed. The relay has a monthly fair-use amount per game; past it, players whose networks block a direct connection can't join until the next month, and `wasd_lobby_stats` says so.
+- **Player-hosted (free).** One player's game hosts and the others join with a 6-letter code or from a public list; WASD Engine still brokers the connection, its codes, list, and relay, as a free service. Good for co-op and matches with friends: 2 to 8 players, 16 at most. The session ends when the host leaves, a host in a browser must keep the game's tab open and in front, the host can cheat, and players see each other's IP addresses unless their connection is relayed. The relay has a monthly fair-use amount per game; past it, players whose networks block a direct connection can't join until the next month, and `wasd_lobby_stats` says so.
 - **Dedicated server (monthly price per server).** WASD runs the game's server build in Oregon. The world persists, players join any time, the server decides what happens, and players' IP addresses stay hidden. Each size has fixed CPU, memory, monthly bandwidth, and storage.
 
 `wasd_server_create` and `wasd_server_change` never charge anything: they return a link that the person opens to confirm on wasdengine.com. Give the person the link, and report a server as created only after `wasd_server_status` shows it.
@@ -41,7 +41,7 @@ Write host-authoritative Godot multiplayer. Peer 1 (the lobby host or the dedica
 Voice travels over the game's own connections through peer 1, which forwards it without decoding it: free player-hosted, about 20 MB of a server's bandwidth per player-hour while someone talks.
 
 1. Never pick the voice mode yourself. Show the three modes from `wasd_multiplayer_guide`, lobby (everyone hears everyone), party (only teammates), and proximity (nearby players, optionally with a party radio), and ask which fits the game.
-2. Run `wasd_multiplayer_setup` with `voice` and `voice_party_radio`, then follow its next steps: a voice switch that calls `enable_voice()` from a button press, push-to-talk on V, a mute per player, and the parties or emitters that party and proximity modes need. Suggest headphones with an open microphone.
+2. Run `wasd_multiplayer_setup` with `voice` and `voice_party_radio`, then follow its next steps. Voice chat turns on as a player hosts or joins, with an open microphone, so players need no button to start it: add a voice switch to the settings, a microphone mute, push-to-talk on V as a choice, a mute per player, and the parties or emitters that party and proximity modes need. Suggest headphones with the open microphone.
 
 ## Keep it fast and within bandwidth
 

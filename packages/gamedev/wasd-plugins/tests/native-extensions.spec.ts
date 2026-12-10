@@ -193,8 +193,10 @@ describe('installNativeExtensions', () => {
     const shared = await folder()
     const project = await folder()
     await symlink(shared, join(project, 'addons'))
+    // The link's target is read before the install starts, so the install's rejection is handled as soon as it happens.
+    const target = await realpath(shared)
     await expect(installNativeExtensions(project, source))
-      .rejects.toThrow(`the project's addons folder is a link that leads outside it, to ${await realpath(shared)}`)
+      .rejects.toThrow(`the project's addons folder is a link that leads outside it, to ${target}`)
     expect(await readdir(shared)).toEqual([])
 
     const gone = join(await folder(), 'gone')
