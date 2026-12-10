@@ -27,8 +27,11 @@ export const ADDON_DIR = 'addons/wasd_multiplayer'
 /** The add-on's autoload name. */
 export const AUTOLOAD_NAME = 'WasdMultiplayer'
 
+/** The add-on's main script, as a path in its folder. */
+const MAIN_SCRIPT = 'wasd_multiplayer.gd'
+
 /** The add-on's autoload value in `project.godot`: a singleton of the add-on's main script. */
-export const AUTOLOAD_VALUE = `"*res://${ADDON_DIR}/wasd_multiplayer.gd"`
+export const AUTOLOAD_VALUE = `"*res://${ADDON_DIR}/${MAIN_SCRIPT}"`
 
 /** The add-on's editor plugin. */
 export const PLUGIN_PATH = `res://${ADDON_DIR}/plugin.cfg`
@@ -82,6 +85,16 @@ export interface MultiplayerConfig {
   readonly voice?: VoiceMode | ''
   /** In proximity mode, whether the players of one party also hear each other at any distance; undefined leaves the key as it is. */
   readonly voicePartyRadio?: boolean
+  /**
+   * Whether voice chat turns on by itself as a player's game hosts or joins (`voice_auto_start`); undefined leaves the
+   * key as it is, and a configuration without the key, or with a value other than a boolean, reads as undefined.
+   */
+  readonly voiceAutoStart?: boolean
+  /**
+   * The input action players hold to talk, or `''` for an open microphone (`voice_push_to_talk`); undefined leaves the
+   * key as it is, and a configuration without the key reads as undefined.
+   */
+  readonly voicePushToTalk?: string
 }
 
 const SECTION_LINE = /^\[([^\]\r\n]+)\]\s*$/u
@@ -171,6 +184,8 @@ function configOf(texts: ReadonlyMap<string, string>): MultiplayerConfig | undef
   // The add-on reads any value of the key as text, a fraction too.
   const voice = value('voice') ?? (texts.get('voice') || undefined)
   const radio = value('voice_party_radio')
+  const autoStart = value('voice_auto_start')
+  const talk = value('voice_push_to_talk') ?? texts.get('voice_push_to_talk')
   return {
     mode,
     maxPlayers: number('max_players', 8),
@@ -180,6 +195,9 @@ function configOf(texts: ReadonlyMap<string, string>): MultiplayerConfig | undef
     version: number('version', 0),
     ...voice === undefined ? {} : { voice: voiceOf(voice) },
     ...typeof radio !== 'boolean' ? {} : { voicePartyRadio: radio },
+    ...typeof autoStart !== 'boolean' ? {} : { voiceAutoStart: autoStart },
+    // As the add-on's str() reads the value, without the spaces around it.
+    ...talk === undefined ? {} : { voicePushToTalk: String(talk).trim() },
   }
 }
 
@@ -222,25 +240,68 @@ export function isVoiceMode(text: string): text is VoiceMode {
   return (VOICE_MODES as readonly string[]).includes(text)
 }
 
-/** The keys of the `[wasd]` section that WASD Engine writes, in the order it writes them; the section's other keys are the game's. */
-const CONFIG_KEYS = ['mode', 'max_players', 'api_origin', 'app_origin', 'game_id', 'version', 'voice', 'voice_party_radio'] as const
+/**
+ * The first add-on version whose voice chat turns on by itself as a player's game hosts or joins (`voice_auto_start`)
+ * and talks with an open microphone (`voice_push_to_talk` `""`). Before it, voice chat stayed off until the game turned
+ * it on, and players talked while holding `voice_talk`.
+ */
+export const VOICE_ON_VERSION = '1.5.0'
+
+/** The voice keys that keep a game's voice chat as an add-on before {@link VOICE_ON_VERSION} ran it ({@link earlierVoiceKeys}). */
+export type EarlierVoice = Pick<MultiplayerConfig, 'voiceAutoStart' | 'voicePushToTalk'>
 
 /**
- * The value text of each key that WASD Engine writes ({@link CONFIG_KEYS}), without the voice keys the configuration
- * leaves undefined.
- * @param config - the configuration.
+ * The voice keys that keep a game's voice chat as its add-on before {@link VOICE_ON_VERSION} ran it, for a copy of the
+ * shipped add-on over that one: `voice_auto_start=false` and `voice_push_to_talk="voice_talk"`, each unless the
+ * configuration sets it, so that the game's code, written for voice chat that the game turns on and for push-to-talk,
+ * still fits it.
+ * @param config - the project's configuration before the copy.
+ * @param version - the version the project's add-on named, or undefined when it named none.
+ * @returns the keys; none when the configuration names no voice chat, or the add-on is {@link VOICE_ON_VERSION} or later.
+ */
+export function earlierVoiceKeys(config: MultiplayerConfig | undefined, version: string | undefined): EarlierVoice {
+  if (config?.voice === undefined || config.voice === '') return {}
+  if (version !== undefined && !olderAddonVersion(version, VOICE_ON_VERSION)) return {}
+  return {
+    ...config.voiceAutoStart === undefined ? { voiceAutoStart: false } : {},
+    ...config.voicePushToTalk === undefined ? { voicePushToTalk: 'voice_talk' } : {},
+  }
+}
+
+/**
+ * What a setup's or a release's result says once it kept a game's voice chat as the game's earlier add-on ran it.
+ * @param kept - the keys it wrote ({@link earlierVoiceKeys}), at least one.
+ * @param by - what wrote them, such as `the release`.
+ * @returns the note.
+ */
+export function keptVoiceNote(kept: EarlierVoice, by: string): string {
+  const keys = [...configValues(kept)].map(([key, value]) => `${key}=${value}`)
+  return `Since WASD Multiplayer ${VOICE_ON_VERSION}, voice chat turns on by itself as a player hosts or joins, with an open microphone. This game was made with an earlier add-on, so ${by} kept its voice chat as it was by writing ${keys.join(' and ')} into res://${CONFIG_FILE}. To use the new defaults, make the game's voice controls fit them, such as its push-to-talk hint, then remove ${keys.length === 1 ? 'that key' : 'those keys'}.`
+}
+
+/** The keys of the `[wasd]` section that WASD Engine writes, in the order it writes them; the section's other keys are the game's. */
+const CONFIG_KEYS = [
+  'mode', 'max_players', 'api_origin', 'app_origin', 'game_id', 'version', 'voice', 'voice_party_radio', 'voice_auto_start', 'voice_push_to_talk',
+] as const
+
+/**
+ * The value text of each key that WASD Engine writes ({@link CONFIG_KEYS}) and the configuration sets: a whole
+ * configuration sets all but the voice keys it leaves undefined.
+ * @param config - the configuration, or some of its keys.
  * @returns each key's text after `=`, in the order of {@link CONFIG_KEYS}.
  */
-function configValues(config: MultiplayerConfig): ReadonlyMap<string, string> {
+function configValues(config: Partial<MultiplayerConfig>): ReadonlyMap<string, string> {
   const values: Record<(typeof CONFIG_KEYS)[number], string | undefined> = {
-    mode: quote(config.mode),
-    max_players: String(config.maxPlayers),
-    api_origin: quote(config.apiOrigin),
-    app_origin: quote(config.appOrigin),
-    game_id: quote(config.gameId),
-    version: String(config.version),
+    mode: config.mode === undefined ? undefined : quote(config.mode),
+    max_players: config.maxPlayers === undefined ? undefined : String(config.maxPlayers),
+    api_origin: config.apiOrigin === undefined ? undefined : quote(config.apiOrigin),
+    app_origin: config.appOrigin === undefined ? undefined : quote(config.appOrigin),
+    game_id: config.gameId === undefined ? undefined : quote(config.gameId),
+    version: config.version === undefined ? undefined : String(config.version),
     voice: config.voice === undefined ? undefined : quote(config.voice),
     voice_party_radio: config.voicePartyRadio === undefined ? undefined : String(config.voicePartyRadio),
+    voice_auto_start: config.voiceAutoStart === undefined ? undefined : String(config.voiceAutoStart),
+    voice_push_to_talk: config.voicePushToTalk === undefined ? undefined : quote(config.voicePushToTalk),
   }
   return new Map(CONFIG_KEYS.flatMap((key) => {
     const value = values[key]
@@ -254,11 +315,20 @@ function configValues(config: MultiplayerConfig): ReadonlyMap<string, string> {
  * @returns the file's text.
  */
 export function renderMultiplayerConfig(config: MultiplayerConfig): string {
+  return renderValues(configValues(config))
+}
+
+/**
+ * Render a new `res://wasd_multiplayer.cfg` of some keys.
+ * @param values - each key's text after `=` ({@link configValues}).
+ * @returns the file's text.
+ */
+function renderValues(values: ReadonlyMap<string, string>): string {
   return [
     '; WASD Multiplayer: how this game goes online. WASD Engine sets the keys below and keeps any others; Release fills in game_id.',
     '[wasd]',
     '',
-    ...[...configValues(config)].map(([key, value]) => `${key}=${value}`),
+    ...[...values].map(([key, value]) => `${key}=${value}`),
     '',
   ].join('\n')
 }
@@ -300,8 +370,18 @@ export async function readMultiplayerConfig(projectDir: string, mode?: Multiplay
  * @param config - the configuration.
  */
 export async function writeMultiplayerConfig(projectDir: string, config: MultiplayerConfig): Promise<void> {
+  await writeValues(projectDir, configValues(config))
+}
+
+/**
+ * Write some keys into a project's `res://wasd_multiplayer.cfg` as {@link writeMultiplayerConfig} writes a
+ * configuration's.
+ * @param projectDir - absolute folder holding `project.godot`.
+ * @param values - each key's text after `=` ({@link configValues}).
+ */
+async function writeValues(projectDir: string, values: ReadonlyMap<string, string>): Promise<void> {
   const text = await projectText(projectDir, CONFIG_FILE)
-  const written = text === undefined || text.trim() === '' ? renderMultiplayerConfig(config) : withMultiplayerConfig(text, config)
+  const written = text === undefined || text.trim() === '' ? renderValues(values) : withValues(text, values)
   // Replaced whole, so an export that reads it meanwhile never packs part of it.
   if (written !== text) await writeWhole(join(projectDir, CONFIG_FILE), written)
 }
@@ -365,9 +445,19 @@ function setKey(lines: string[], name: string, key: string, value: string): bool
  * @returns the new text, which equals `text` when it held the configuration already.
  */
 export function withMultiplayerConfig(text: string, config: MultiplayerConfig): string {
+  return withValues(text, configValues(config))
+}
+
+/**
+ * Write some keys into the text of a `res://wasd_multiplayer.cfg` as {@link withMultiplayerConfig} writes a
+ * configuration's.
+ * @param text - the file's text.
+ * @param values - each key's text after `=` ({@link configValues}).
+ * @returns the new text.
+ */
+function withValues(text: string, values: ReadonlyMap<string, string>): string {
   const newline = text.includes('\r\n') ? '\r\n' : '\n'
   const lines = text.split(/\r?\n/u)
-  const values = configValues(config)
   const found = new Set<string>()
   let section = ''
   for (let index = 0; index < lines.length; index++) {
@@ -860,13 +950,13 @@ async function copyAddon(projectDir: string, shipped: ReadonlyMap<string, string
  * ({@link linkedFolder}), before it reads anything there.
  * @param projectDir - absolute folder holding `project.godot`.
  * @param source - absolute folder of the shipped add-on.
- * @returns what was written, kept, and backed up.
+ * @returns what was written, kept, and backed up, and the version of the copy it replaced.
  * @throws {MultiplayerSetupError} with the project as it was: `WASD_MULTIPLAYER_OUTSIDE_PROJECT` when `addons/` or the
  *   add-on's folder is a link leading outside the project or to no folder, or when the files the game changed need a
  *   backup and `.wasdengine/backups/wasd_multiplayer/` leads outside the project; `WASD_MULTIPLAYER_LINK_REFUSED` when the
  *   system refuses a link of the backup ({@link keepInBackup}).
  */
-export async function installMultiplayerAddon(projectDir: string, source: string): Promise<AddonCopy> {
+export async function installMultiplayerAddon(projectDir: string, source: string): Promise<AddonInstall> {
   const linked = await linkedFolder(projectDir, ADDON_DIR)
   if (linked !== undefined) {
     const where = linked.outside
@@ -876,13 +966,28 @@ export async function installMultiplayerAddon(projectDir: string, source: string
   }
   const destination = join(projectDir, ADDON_DIR)
   const present = await presentCopy(destination, await copyVersion(destination))
-  return await copyAddon(projectDir, (await addonEntries(source)).files, present)
+  const had = present.files.has(MAIN_SCRIPT) || present.links.has(MAIN_SCRIPT)
+  const copied = await copyAddon(projectDir, (await addonEntries(source)).files, present)
+  return { ...copied, ...had ? { before: present.version === undefined ? {} : { version: present.version } } : {} }
+}
+
+/** What the setup's install of the add-on did ({@link installMultiplayerAddon}). */
+export interface AddonInstall extends AddonCopy {
+  /**
+   * The project's add-on before the install, absent when the project had none: `version` is the version its
+   * `plugin.cfg` named, absent when it named none.
+   */
+  readonly before?: { readonly version?: string }
 }
 
 /** What a release's update of a project's older add-on did ({@link updateMultiplayerAddon}). */
 export type AddonUpdate =
-  /** The project has the shipped add-on now; `kept` names the game's own files that stayed ({@link AddonCopy.kept}). */
-  | { readonly outcome: 'updated'; readonly from?: string; readonly to: string; readonly kept: readonly string[] }
+  /**
+   * The project has the shipped add-on now; `kept` names the game's own files that stayed ({@link AddonCopy.kept}), and
+   * `keptVoice` the voice keys the update wrote to keep the game's voice chat as its earlier add-on ran it
+   * ({@link earlierVoiceKeys}).
+   */
+  | { readonly outcome: 'updated'; readonly from?: string; readonly to: string; readonly kept: readonly string[]; readonly keptVoice?: EarlierVoice }
   /**
    * The project's copy stayed as it was, because the game changed or added the entries `changed` of the add-on's own
    * code: files, or links in place of a file or a folder.
@@ -899,7 +1004,9 @@ export type AddonUpdate =
  * Bring a project's add-on up to the shipped one when its `plugin.cfg` names an older version, or none, and every entry
  * of its own code is a file that WASD Engine shipped ({@link isShippedAddonFile}), never a link; the examples and the
  * Markdown files do not count, and the copy keeps the ones the game changed, and the examples it removed
- * ({@link copyAddon}). The update thus replaces no file that the game changed, and needs no backup. A project whose
+ * ({@link copyAddon}). The update thus replaces no file that the game changed, and needs no backup. Over an add-on
+ * before {@link VOICE_ON_VERSION}, it first writes the voice keys that keep the game's voice chat as that add-on ran
+ * it ({@link earlierVoiceKeys}). A project whose
  * `addons/` or add-on folder is a link leading outside the project keeps its copy, of which the update reads only
  * `plugin.cfg`, as the builds do, so that it reports an older copy and says nothing of a current one
  * ({@link linkedFolder}).
@@ -926,8 +1033,12 @@ export async function updateMultiplayerAddon(projectDir: string, source: string)
     ...[...present.links].filter(path => !isAdaptable(path)),
   ].sort()
   if (changed.length > 0) return { outcome: 'changed', ...named, to, changed }
+  const keptVoice = earlierVoiceKeys(await readMultiplayerConfig(projectDir), from)
+  const voiceKeys = configValues(keptVoice)
+  // Before the copy, which writes the new version last: the keys change nothing for the earlier add-on.
+  if (voiceKeys.size > 0) await writeValues(projectDir, voiceKeys)
   const { kept } = await copyAddon(projectDir, (await addonEntries(source)).files, present)
-  return { outcome: 'updated', ...named, to, kept }
+  return { outcome: 'updated', ...named, to, kept, ...voiceKeys.size === 0 ? {} : { keptVoice } }
 }
 
 /**
@@ -937,7 +1048,7 @@ export async function updateMultiplayerAddon(projectDir: string, source: string)
  */
 export async function hasMultiplayerAddon(projectDir: string): Promise<boolean> {
   try {
-    return (await stat(join(projectDir, ADDON_DIR, 'wasd_multiplayer.gd'))).isFile()
+    return (await stat(join(projectDir, ADDON_DIR, MAIN_SCRIPT))).isFile()
   } catch {
     // A project without the add-on's folder has no add-on.
     return false

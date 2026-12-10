@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: CC0-1.0
-# Voice chat for WasdMultiplayer: who hears whom (lobby, party, or proximity), forwarding on peer 1, push-to-talk and
-# open mic, mutes, and each speaker's volume and pan. Players send their voice only to peer 1, the lobby host or the
-# dedicated server, which forwards each packet to the players allowed to hear it and never decodes it. The audio itself
-# runs in a backend: the browser in a Web build (voice_web.gd), the TwoVoip extension in a desktop build
-# (voice_native.gd), or made-up packets in a test run (voice_test.gd).
+# Voice chat for WasdMultiplayer: who hears whom (lobby, party, or proximity), forwarding on peer 1, open mic and
+# push-to-talk, the player's own microphone mute, mutes of other players, and each speaker's volume and pan. Players
+# send their voice only to peer 1, the lobby host or the dedicated server, which forwards each packet to the players
+# allowed to hear it and never decodes it. The audio itself runs in a backend: the browser in a Web build
+# (voice_web.gd), the TwoVoip extension in a desktop build (voice_native.gd), or made-up packets in a test run
+# (voice_test.gd).
 extends RefCounted
 
 ## A player started or stopped talking; this game's own player included.
@@ -54,10 +55,13 @@ var max_speakers := 4
 ## This game's own settings, from configure() and the setters, which session_ended() brings back: what this game
 ## forwards with when it is peer 1 next.
 var _own := {}
-## An input action held to talk; "" sends whenever the microphone hears speech (open mic).
-var push_to_talk := "voice_talk"
+## An input action held to talk, such as "voice_talk"; "" sends whenever the microphone hears speech (open mic).
+var push_to_talk := ""
 var volume := 1.0
 var talk_held := false
+## The player muted their own microphone: nothing they say goes out, whatever push_to_talk and talk_held say, and they
+## still hear the others.
+var mic_muted := false
 var _can_talk := false
 var _starting := false
 ## Counts disable() calls, so that an enable() still starting knows that voice was turned off meanwhile.
@@ -172,6 +176,7 @@ func status() -> Dictionary:
 		"enabled": enabled,
 		"talk": _can_talk,
 		"talking": _sending,
+		"muted": mic_muted,
 		"mode": mode,
 		"push_to_talk": push_to_talk,
 		"backend": _backend_kind,
@@ -493,7 +498,7 @@ func tick() -> void:
 
 
 func _capture_mode(now: float) -> String:
-	if not _can_talk or not _can_send():
+	if not _can_talk or not _can_send() or mic_muted:
 		return "off"
 	if _test_schedule:
 		# The wall clock, which every instance of a test run shares.
