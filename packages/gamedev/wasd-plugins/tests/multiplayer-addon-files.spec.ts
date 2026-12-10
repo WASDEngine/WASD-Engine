@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { addonFileDigest, SHIPPED_ADDON_DOCS, SHIPPED_ADDON_FILES } from '../src/multiplayer-addon-files.ts'
 import {
-  ADDON_BACKUPS_DIR, installMultiplayerAddon, olderAddonVersion, pluginVersion, updateMultiplayerAddon,
+  ADDON_BACKUPS_DIR, installMultiplayerAddon, olderAddonVersion, pluginVersion, readMultiplayerConfig, updateMultiplayerAddon,
 } from '../src/multiplayer-project.ts'
 import { ADDON_SOURCE as ADDON, multiplayerProject, olderAddon, PLUGIN_1_2_0, removeProjects } from './multiplayer-site.ts'
 
@@ -320,8 +320,12 @@ describe('an install of the add-on', () => {
     expect((await lstat(join(addon, 'internal'))).isDirectory()).toBe(true)
   })
 
-  it('changes nothing when the system refuses the link that would keep a relative link in the backup, as Windows does outside Developer Mode', async () => {
+  it('changes nothing when the system refuses the link that would keep a relative link in the backup, as Windows does outside Developer Mode, and writes the voice keys only after the backup', async () => {
     const { dir, addon } = await olderProject()
+    // Voice chat that the install keeps as the earlier add-on ran it.
+    const config = '[wasd]\nmode="player_hosted"\nvoice="lobby"\n'
+    await writeFile(join(dir, 'wasd_multiplayer.cfg'), config)
+    const existing = await readMultiplayerConfig(dir)
     // In the backup's order, a link with an absolute target and a changed file come before the relative link.
     const own = join(dir, 'own')
     await cp(join(addon, 'internal'), own, { recursive: true })
@@ -333,7 +337,7 @@ describe('an install of the add-on', () => {
     await symlink(join('..', '..', 'main.gd'), join(addon, 'wasd_multiplayer.gd'))
     const before = await entriesOf(addon)
     system.refusesLinks = true
-    const refused = await installMultiplayerAddon(dir, ADDON).catch((error: unknown) => error)
+    const refused = await installMultiplayerAddon(dir, ADDON, existing).catch((error: unknown) => error)
     system.refusesLinks = false
     expect(refused).toBeInstanceOf(HarnessError)
     expect(refused).toMatchObject({
@@ -341,9 +345,17 @@ describe('an install of the add-on', () => {
       code: 'WASD_MULTIPLAYER_LINK_REFUSED',
       message: `The setup changed nothing: the system refused to make the link in the backup folder that keeps addons/wasd_multiplayer/wasd_multiplayer.gd, the game's link to ${join(await realpath(dir), 'main.gd')}. On Windows, turn on Developer Mode, which lets programs make links, or replace addons/wasd_multiplayer/wasd_multiplayer.gd with a copy of what it leads to; then call wasd_multiplayer_setup again.`,
     })
-    // Nothing left the add-on folder, and the backup folder is gone.
+    // Nothing left the add-on folder, the backup folder is gone, and the configuration has no voice keys.
     expect(await entriesOf(addon)).toEqual(before)
     expect(await readdir(join(dir, ADDON_BACKUPS_DIR))).toEqual([])
+    expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toBe(config)
+    // Once the system makes the link, the backup keeps the game's entries and the configuration gets the keys.
+    const installed = await installMultiplayerAddon(dir, ADDON, existing)
+    expect(installed).toMatchObject({
+      backup: { files: ['internal', 'plugin.gd', 'wasd_multiplayer.gd'] },
+      keptVoice: { voiceAutoStart: false, voicePushToTalk: 'voice_talk' },
+    })
+    expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toBe(`${config}voice_auto_start=false\nvoice_push_to_talk="voice_talk"\n`)
   })
 
   it('refuses an add-on folder or an addons folder that is a link leading outside the project, or to no folder, before it reads or changes anything', async () => {

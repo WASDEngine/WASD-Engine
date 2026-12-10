@@ -36,7 +36,7 @@ fork 补丁文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengin
   name: '@deepseek-ai/dsh-client-ui-game-mcp'
 ```
 
-该行不接受配置，其 Host 部分不做任何事：这一行的存在只是为了让 Host 提供浏览器部分。浏览器部分自行挂载 `@deepseek-ai/dsh-game-mcp` 的 `gameMcp` Remote，填充 [`ui-settings-account`](../../client/ui-settings-account/README.zh.md) 引导的 `settings.account.onboarding.agents` 步骤与 `settings.account.onboarding.agent-logos` 标志行（引导随之询问用户如何制作游戏），在设置中加入 `other-agents` 分区，在 [`ui-conversation`](../../client/ui-conversation/README.zh.md) 根作用域的 `conversation.header.trailing` 位置加入切换器，在选择「搭配其他智能体」期间于主栏显示项目视图，并通过 `uiWorkspace` 打开会话。profile 补丁中带 `disabled: true` 的 `- id: ui-game-mcp` 条目会移除该步骤、标志、这一选择、该分区、切换器、项目视图以及窗口打开会话的行为，服务器仍继续运行。
+该行不接受配置，其 Host 部分不做任何事：这一行的存在只是为了让 Host 提供浏览器部分。浏览器部分自行挂载 `@deepseek-ai/dsh-game-mcp` 的 `gameMcp` Remote，填充 [`ui-settings-account`](../../client/ui-settings-account/README.zh.md) 引导的 `settings.account.onboarding.agents` 步骤与 `settings.account.onboarding.agent-logos` 标志行（引导随之询问用户如何制作游戏），在设置中加入 `other-agents` 分区，在 [`ui-conversation`](../../client/ui-conversation/README.zh.md) 根作用域的尾部位置加入切换器（无会话时为 `conversation.header.trailing`，有会话时为 `conversation.session.header.trailing`），在选择「搭配其他智能体」期间于主栏显示项目视图，并通过 `uiWorkspace` 打开会话。profile 补丁中带 `disabled: true` 的 `- id: ui-game-mcp` 条目会移除该步骤、标志、这一选择、该分区、切换器、项目视图以及窗口打开会话的行为，服务器仍继续运行。
 
 ### 设置内容
 

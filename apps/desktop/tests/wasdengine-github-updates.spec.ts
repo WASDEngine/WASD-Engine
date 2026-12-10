@@ -3,9 +3,9 @@
  * `https://github.com/WASDEngine/WASD-Engine/releases/latest/download/` with single-range requests and no
  * mandatory-update policy, unsigned Windows builds carry it while unsigned macOS builds do not, its feed requests
  * carry no device id or other identification headers, and
- * `wasdengine-github-release.ts` stages feed files whose URLs name their own release and publishes only a complete
- * release whose tagged commit pins a Web template that downloads. `wasdengine/FORK.md` (repository root) runs this spec
- * after every upstream merge.
+ * `wasdengine-github-release.ts` stages feed files whose URLs name their own release, with a copy for every update
+ * channel that Settings offers, and publishes only a complete release whose tagged commit pins a Web template that
+ * downloads. `wasdengine/FORK.md` (repository root) runs this spec after every upstream merge.
  */
 
 import { createHash } from 'node:crypto'
@@ -36,7 +36,7 @@ import {
 } from '../scripts/wasdengine-update-service.mjs'
 import { installDesktopUpdateProvider } from '../src/updates/electron-updater/provider.ts'
 import { WASDENGINE_DESKTOP_BRAND as BRAND } from '../src/wasdengine-brand.ts'
-import { isGitHubUpdateFeed } from '../src/wasdengine-update-feed.ts'
+import { GitHubFeedProvider, isGitHubUpdateFeed } from '../src/wasdengine-update-feed.ts'
 
 const FEED = 'https://github.com/WASDEngine/WASD-Engine/releases/latest/download/'
 const VERSION = '0.1.0-rc.3'
@@ -332,15 +332,27 @@ describe('WASDEngine updates through GitHub releases', () => {
     expect((await readdir(artifactsRoot)).sort()).toEqual([`${base}.dmg`, `${base}.zip`, `${base}.zip.blockmap`, 'mac-arm64', 'stable-mac.yml'])
   })
 
-  it('stages feed files whose URLs name their own release, with a nightly copy', async () => {
+  it('stages feed files whose URLs name their own release, with a copy for every channel that Settings offers', async () => {
     const root = await temporary()
     const base = await packagedMac(join(root, 'artifacts'))
     const staged = await stageGitHubRelease({
       target: 'mac-arm64', unsigned: false, version: VERSION, artifactsDirectory: join(root, 'artifacts'), outputDirectory: join(root, 'staged'),
     })
-    expect(staged).toMatchObject({ files: [`${base}.zip`, `${base}.zip.blockmap`, `${base}.dmg`], feeds: ['stable-mac.yml', 'nightly-mac.yml'], commit: COMMIT, dirty: false })
+    expect(staged).toMatchObject({
+      files: [`${base}.zip`, `${base}.zip.blockmap`, `${base}.dmg`], feeds: ['stable-mac.yml', 'develop-mac.yml', 'nightly-mac.yml'], commit: COMMIT, dirty: false,
+    })
     const stable = await readFile(join(root, 'staged', 'stable-mac.yml'), 'utf8')
+    expect(await readFile(join(root, 'staged', 'develop-mac.yml'), 'utf8')).toBe(stable)
     expect(await readFile(join(root, 'staged', 'nightly-mac.yml'), 'utf8')).toBe(stable)
+    // Stable, Development, and the unlocked nightly channel each read the feed file that electron-updater names after them.
+    const executor = {
+      request: async ({ path }: RequestOptions) => await readFile(join(root, 'staged', path?.split('/').at(-1) ?? ''), 'utf8'),
+    } as object as ElectronHttpExecutor
+    for (const channel of ['stable', 'develop', 'nightly']) {
+      const provider = new GitHubFeedProvider({ provider: 'generic', url: FEED }, { channel, isAddNoCacheQuery: false } as object as AppUpdater,
+        { isUseMultipleRangeRequest: false, platform: 'darwin', executor })
+      expect((await provider.getLatestVersion()).version).toBe(VERSION)
+    }
     const feed = parseFeed(stable, 'stable-mac.yml')
     const zipUrl = `https://github.com/WASDEngine/WASD-Engine/releases/download/v${VERSION}/${base}.zip`
     expect(feed.files.map(file => file.url)).toEqual([zipUrl])
@@ -405,10 +417,11 @@ describe('WASDEngine updates through GitHub releases', () => {
     const create = gh.calls.find(call => call[1] === 'create')
     expect(create).toEqual(['release', 'create', `v${VERSION}`, '--repo', BRAND.releaseRepository, '--draft', '--title', `WASD Engine ${VERSION}`, '--notes', '', '--target', COMMIT])
     const uploads = gh.calls.filter(call => call[1] === 'upload').map(call => call.slice(3).filter(argument => argument.startsWith(root)).map(path => path.slice(join(root, 'staged').length + 1)))
-    expect(uploads).toEqual([[installer, `${installer}.blockmap`], ['stable.yml', 'nightly.yml'], [SHA256SUMS]])
+    expect(uploads).toEqual([[installer, `${installer}.blockmap`], ['stable.yml', 'develop.yml', 'nightly.yml'], [SHA256SUMS]])
     expect(gh.release()?.assets.get(SHA256SUMS)).toBe(mergeSha256Sums('', new Map([
       [installer, sha256('exe bytes')], [`${installer}.blockmap`, sha256('exe blockmap')],
       ['stable.yml', sha256(await readFile(join(root, 'staged', 'stable.yml'), 'utf8'))],
+      ['develop.yml', sha256(await readFile(join(root, 'staged', 'develop.yml'), 'utf8'))],
       ['nightly.yml', sha256(await readFile(join(root, 'staged', 'nightly.yml'), 'utf8'))],
     ])))
   })
@@ -498,19 +511,23 @@ describe('WASDEngine updates through GitHub releases', () => {
     const stable = await readFile(join(root, 'staged', 'stable.yml'), 'utf8')
     const assets: ReleaseAsset[] = [
       { name: installer, size: Buffer.byteLength('exe bytes') }, { name: `${installer}.blockmap`, size: 12 },
-      { name: 'stable.yml', size: stable.length }, { name: 'nightly.yml', size: stable.length }, { name: SHA256SUMS, size: 1 },
+      { name: 'stable.yml', size: stable.length }, { name: 'develop.yml', size: stable.length }, { name: 'nightly.yml', size: stable.length },
+      { name: SHA256SUMS, size: 1 },
     ]
     const sums = mergeSha256Sums('', new Map(assets.filter(asset => asset.name !== SHA256SUMS).map(asset => [asset.name, '0'.repeat(64)])))
-    const texts = new Map([['stable.yml', stable], ['nightly.yml', stable], [SHA256SUMS, sums]])
+    const texts = new Map([['stable.yml', stable], ['develop.yml', stable], ['nightly.yml', stable], [SHA256SUMS, sums]])
     const check = { version: VERSION, targets: ['win-x64'] as const, assets, texts }
     expect(verifyReleaseFeeds(check)).toEqual([])
-    expect(verifyReleaseFeeds({ ...check, texts: new Map([...texts, ['nightly.yml', 'version: other']]) })).toEqual(['win-x64: nightly.yml differs from stable.yml'])
+    expect(verifyReleaseFeeds({ ...check, texts: new Map([...texts, ['develop.yml', 'version: other'], ['nightly.yml', 'version: other']]) }))
+      .toEqual(['win-x64: develop.yml differs from stable.yml', 'win-x64: nightly.yml differs from stable.yml'])
+    expect(verifyReleaseFeeds({ ...check, texts: new Map([...texts].filter(([name]) => name !== 'develop.yml')) })).toEqual(['win-x64: the release lacks develop.yml'])
     expect(verifyReleaseFeeds({ ...check, assets: assets.map(asset => asset.name === installer ? { ...asset, size: 1 } : asset) }))
       .toEqual([`win-x64: ${installer} has 1 bytes, but stable.yml lists 9`])
     expect(verifyReleaseFeeds({ ...check, assets: assets.filter(asset => asset.name !== `${installer}.blockmap`) })).toEqual([`win-x64: the release lacks ${installer}.blockmap`])
     expect(verifyReleaseFeeds({ ...check, texts: new Map([...texts, [SHA256SUMS, mergeSha256Sums('', new Map())]]) }))
-      .toEqual([installer, `${installer}.blockmap`, 'stable.yml', 'nightly.yml'].map(name => `${SHA256SUMS} has no line for ${name}`))
-    expect(verifyReleaseFeeds({ ...check, targets: ['mac-arm64', 'win-x64'] })).toEqual(['mac-arm64: the release lacks stable-mac.yml'])
+      .toEqual([installer, `${installer}.blockmap`, 'stable.yml', 'develop.yml', 'nightly.yml'].map(name => `${SHA256SUMS} has no line for ${name}`))
+    expect(verifyReleaseFeeds({ ...check, targets: ['mac-arm64', 'win-x64'] }))
+      .toEqual(['stable-mac.yml', 'develop-mac.yml', 'nightly-mac.yml'].map(name => `mac-arm64: the release lacks ${name}`))
     expect(existsSync(join(root, 'staged', SHA256SUMS))).toBe(false)
   })
 })

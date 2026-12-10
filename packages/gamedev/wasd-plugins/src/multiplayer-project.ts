@@ -798,19 +798,23 @@ export async function linkedFolder(projectDir: string, path: string): Promise<Li
  * Keep the entries of the add-on's folder that a copy replaces in a new backup folder ({@link newBackup}), in two steps,
  * so that a backup that fails leaves the add-on's folder as it was. First the backup gets a copy of each file, and for
  * each link with a relative target, which would lead elsewhere from the backup's folder, a link to that target resolved
- * against the real folder that holds the game's link. Only then do the other entries that are neither files nor
- * folders, such as a link with an absolute target, move to the backup as they are, and the game's links that the backup
- * made again go. Files stay in place until the shipped ones replace them whole, so a copy that stops part way leaves no
- * file out.
+ * against the real folder that holds the game's link; then `beforeChange` runs. Only then do the other entries that are
+ * neither files nor folders, such as a link with an absolute target, move to the backup as they are, and the game's
+ * links that the backup made again go. Files stay in place until the shipped ones replace them whole, so a copy that
+ * stops part way leaves no file out.
  * @param projectDir - absolute folder holding `project.godot`.
  * @param backup - the project-relative backup folder, which is empty.
  * @param paths - forward-slash paths in the add-on's folder to keep.
  * @param links - the add-on folder's entries that are neither files nor folders ({@link AddonEntries.links}).
+ * @param beforeChange - the end of the first step, which runs once the backup can no longer refuse and changes nothing
+ *   when it fails.
  * @throws {MultiplayerSetupError} `WASD_MULTIPLAYER_LINK_REFUSED` when the system refuses to make a link, as Windows does
  *   outside Developer Mode. On that and any other failure of the first step, the backup folder goes and the add-on's
  *   folder stays as it was.
  */
-async function keepInBackup(projectDir: string, backup: string, paths: readonly string[], links: ReadonlySet<string>): Promise<void> {
+async function keepInBackup(
+  projectDir: string, backup: string, paths: readonly string[], links: ReadonlySet<string>, beforeChange: () => Promise<void>,
+): Promise<void> {
   const destination = join(projectDir, ADDON_DIR)
   const moves: (readonly [string, string])[] = []
   const remade: string[] = []
@@ -827,6 +831,7 @@ async function keepInBackup(projectDir: string, backup: string, paths: readonly 
         remade.push(from)
       }
     }
+    await beforeChange()
   } catch (error) {
     // The new backup folder is all that changed, so it goes too.
     await rm(join(projectDir, ...backup.split('/')), { recursive: true, force: true })
@@ -890,16 +895,22 @@ async function newBackup(projectDir: string): Promise<string> {
  * links so that they lead where they led ({@link keepInBackup}), so the copy never writes through a link. Each file is
  * replaced whole, and `plugin.cfg` last, so a copy that stops part way still names the version it replaces and the next
  * one finishes it. The caller has checked that `addons/` and the add-on's folder lead nowhere outside the project
- * ({@link linkedFolder}).
+ * ({@link linkedFolder}). The voice keys that keep the game's voice chat as its earlier add-on ran it go into
+ * `res://wasd_multiplayer.cfg` once nothing can refuse the copy, before it changes the add-on's folder: they change
+ * nothing for the earlier add-on, and a failure of the copy, or of a step after it, leaves them in place, where a later
+ * copy that finds the shipped version would write none.
  * @param projectDir - absolute folder holding `project.godot`.
  * @param shipped - the shipped add-on's files ({@link addonEntries}).
  * @param present - the project's copy, empty for a project without one.
+ * @param voice - the voice keys to write ({@link earlierVoiceKeys}), none for a game that keeps no earlier voice chat.
  * @returns what was written, kept, and backed up.
  * @throws {MultiplayerSetupError} when the copy needs a backup and its folder leads outside the project
- *   ({@link backupFolders}), or the system refuses a link of the backup ({@link keepInBackup}); the add-on folder stays
- *   as it was then.
+ *   ({@link backupFolders}), or the system refuses a link of the backup ({@link keepInBackup}); the add-on folder and
+ *   `res://wasd_multiplayer.cfg` stay as they were then.
  */
-async function copyAddon(projectDir: string, shipped: ReadonlyMap<string, string>, present: PresentCopy): Promise<AddonCopy> {
+async function copyAddon(
+  projectDir: string, shipped: ReadonlyMap<string, string>, present: PresentCopy, voice: EarlierVoice,
+): Promise<AddonCopy> {
   const destination = join(projectDir, ADDON_DIR)
   const kept = new Set<string>()
   const replaced = new Set<string>()
@@ -919,8 +930,13 @@ async function copyAddon(projectDir: string, shipped: ReadonlyMap<string, string
     else if (digest !== undefined && !isShippedAddonFile(path, digest)) replaced.add(path)
     writes.push([path, file])
   }
+  const voiceKeys = configValues(voice)
+  const keepVoice = async (): Promise<void> => {
+    if (voiceKeys.size > 0) await writeValues(projectDir, voiceKeys)
+  }
   const backup = replaced.size === 0 ? undefined : await newBackup(projectDir)
-  if (backup !== undefined) await keepInBackup(projectDir, backup, [...replaced].sort(), present.links)
+  if (backup === undefined) await keepVoice()
+  else await keepInBackup(projectDir, backup, [...replaced].sort(), present.links, keepVoice)
   const written: string[] = []
   for (const [path, file] of writes) {
     const target = join(destination, ...path.split('/'))
@@ -945,18 +961,22 @@ async function copyAddon(projectDir: string, shipped: ReadonlyMap<string, string
 /**
  * Install the shipped add-on into a project, over any copy it has: the setup's copy, which replaces the add-on's own
  * code whatever its version and changes, after keeping the files of it that the game changed in a backup folder, and
- * keeps the example and Markdown files the game changed and the files it added ({@link copyAddon}). It refuses
- * `addons/` or the add-on's folder when that is a link leading outside the project or to no folder
- * ({@link linkedFolder}), before it reads anything there.
+ * keeps the example and Markdown files the game changed and the files it added ({@link copyAddon}). Over an add-on
+ * before {@link VOICE_ON_VERSION}, it writes the voice keys that keep the game's voice chat as that add-on ran it
+ * ({@link earlierVoiceKeys}) before it changes the add-on's folder, as a release's update does. It refuses `addons/` or
+ * the add-on's folder when that is a link leading outside the project or to no folder ({@link linkedFolder}), before it
+ * reads anything there.
  * @param projectDir - absolute folder holding `project.godot`.
  * @param source - absolute folder of the shipped add-on.
- * @returns what was written, kept, and backed up, and the version of the copy it replaced.
+ * @param config - the project's configuration before the setup, for a game that keeps voice chat; absent for a game
+ *   that the setup leaves without voice chat, which keeps no earlier voice keys.
+ * @returns what was written, kept, and backed up, and the voice keys it wrote.
  * @throws {MultiplayerSetupError} with the project as it was: `WASD_MULTIPLAYER_OUTSIDE_PROJECT` when `addons/` or the
  *   add-on's folder is a link leading outside the project or to no folder, or when the files the game changed need a
  *   backup and `.wasdengine/backups/wasd_multiplayer/` leads outside the project; `WASD_MULTIPLAYER_LINK_REFUSED` when the
  *   system refuses a link of the backup ({@link keepInBackup}).
  */
-export async function installMultiplayerAddon(projectDir: string, source: string): Promise<AddonInstall> {
+export async function installMultiplayerAddon(projectDir: string, source: string, config?: MultiplayerConfig): Promise<AddonInstall> {
   const linked = await linkedFolder(projectDir, ADDON_DIR)
   if (linked !== undefined) {
     const where = linked.outside
@@ -966,19 +986,20 @@ export async function installMultiplayerAddon(projectDir: string, source: string
   }
   const destination = join(projectDir, ADDON_DIR)
   const present = await presentCopy(destination, await copyVersion(destination))
+  // A folder without the main script holds no add-on whose voice chat the game could keep.
   const had = present.files.has(MAIN_SCRIPT) || present.links.has(MAIN_SCRIPT)
-  const copied = await copyAddon(projectDir, (await addonEntries(source)).files, present)
-  if (!had) return copied
-  return { ...copied, before: present.version === undefined ? {} : { version: present.version } }
+  const keptVoice = had ? earlierVoiceKeys(config, present.version) : {}
+  const copied = await copyAddon(projectDir, (await addonEntries(source)).files, present, keptVoice)
+  return { ...copied, ...configValues(keptVoice).size === 0 ? {} : { keptVoice } }
 }
 
 /** What the setup's install of the add-on did ({@link installMultiplayerAddon}). */
 export interface AddonInstall extends AddonCopy {
   /**
-   * The project's add-on before the install, absent when the project had none: `version` is the version its
-   * `plugin.cfg` named, absent when it named none.
+   * The voice keys the install wrote to keep the game's voice chat as its earlier add-on ran it
+   * ({@link earlierVoiceKeys}); absent when it wrote none.
    */
-  readonly before?: { readonly version?: string }
+  readonly keptVoice?: EarlierVoice
 }
 
 /** What a release's update of a project's older add-on did ({@link updateMultiplayerAddon}). */
@@ -1035,11 +1056,8 @@ export async function updateMultiplayerAddon(projectDir: string, source: string)
   ].sort()
   if (changed.length > 0) return { outcome: 'changed', ...named, to, changed }
   const keptVoice = earlierVoiceKeys(await readMultiplayerConfig(projectDir), from)
-  const voiceKeys = configValues(keptVoice)
-  // Before the copy, which writes the new version last: the keys change nothing for the earlier add-on.
-  if (voiceKeys.size > 0) await writeValues(projectDir, voiceKeys)
-  const { kept } = await copyAddon(projectDir, (await addonEntries(source)).files, present)
-  return { outcome: 'updated', ...named, to, kept, ...voiceKeys.size === 0 ? {} : { keptVoice } }
+  const { kept } = await copyAddon(projectDir, (await addonEntries(source)).files, present, keptVoice)
+  return { outcome: 'updated', ...named, to, kept, ...configValues(keptVoice).size === 0 ? {} : { keptVoice } }
 }
 
 /**

@@ -1,12 +1,17 @@
-/** The HTTP/2 idle guard keeps a process running through undici's idle-session teardown and other unheard stream errors fatal. */
+/**
+ * The HTTP/2 idle guard keeps a process running through undici's idle-session teardown and through any error of a stream
+ * that Node creates for the response of an aborted request, which it also drains, and keeps the other unheard errors of
+ * request streams fatal.
+ */
 
 import diagnosticsChannel from 'node:diagnostics_channel'
-import { EventEmitter } from 'node:events'
+import { once } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createSecureServer, type Http2SecureServer } from 'node:http2'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { execa } from 'execa'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -22,10 +27,19 @@ function idleTimeout(): Error {
   return Object.assign(new Error('socket idle timeout'), { name: 'InformationalError', code: 'UND_ERR_INFO' })
 }
 
-/** A stream as Node announces it; the guard uses only its `error` listeners. */
-function announceStream(): EventEmitter {
-  const stream = new EventEmitter()
-  streamCreated.publish({ stream, headers: {} })
+/** Headers with which Node announces a stream that `ClientHttp2Session.request()` creates. */
+const REQUEST_HEADERS = { ':method': 'GET', ':path': '/' }
+
+/** Headers with which Node announces the stream it creates for response HEADERS on a stream id it no longer tracks. */
+const RESPONSE_HEADERS = { ':status': 200 }
+
+/** Headers with which Node announces the stream it creates for trailers that come after the request's stream left. */
+const TRAILERS = { 'grpc-status': '0' }
+
+/** A stream as Node announces it; the guard uses its `error` listeners and, for an orphan, `resume`. */
+function announceStream(headers: Readonly<Record<string, unknown>>): PassThrough {
+  const stream = new PassThrough()
+  streamCreated.publish({ stream, headers })
   return stream
 }
 
@@ -64,7 +78,7 @@ describe('HTTP/2 idle guard', () => {
       return { exitCode, stdout, stderr }
     }
 
-    it('ends an unguarded process with the teardown error emitted on the aborted request\'s stream', async () => {
+    it('ends an unguarded process with the teardown error emitted on the stream Node created for the aborted request\'s response', async () => {
       const result = await runChild('unguarded')
       expect(result.exitCode).toBe(1)
       expect(result.stderr).toContain('InformationalError: socket idle timeout')
@@ -88,10 +102,10 @@ describe('HTTP/2 idle guard', () => {
     expect(isH2IdleTimeout(null)).toBe(false)
   })
 
-  it('consumes the teardown and throws any other error that the stream has no other listener for', () => {
+  it('consumes the teardown on a request stream and throws any other error that the stream has no other listener for', () => {
     const uninstall = installH2IdleGuard()
     try {
-      const stream = announceStream()
+      const stream = announceStream(REQUEST_HEADERS)
       expect(() => stream.emit('error', idleTimeout())).not.toThrow()
       const failure = new Error('read ECONNRESET')
       expect(() => stream.emit('error', failure)).toThrow(failure)
@@ -100,10 +114,10 @@ describe('HTTP/2 idle guard', () => {
     }
   })
 
-  it('leaves every error to the stream\'s own listeners', () => {
+  it('leaves every error to the request stream\'s own listeners', () => {
     const uninstall = installH2IdleGuard()
     try {
-      const stream = announceStream()
+      const stream = announceStream(REQUEST_HEADERS)
       const received: unknown[] = []
       stream.on('error', (error: unknown) => { received.push(error) })
       const failure = new Error('read ECONNRESET')
@@ -116,17 +130,47 @@ describe('HTTP/2 idle guard', () => {
     }
   })
 
+  it.each([
+    { received: 'response headers', headers: RESPONSE_HEADERS },
+    { received: 'trailers', headers: TRAILERS },
+  ])('consumes every error of a stream that Node creates for the $received of an aborted request', ({ headers }) => {
+    const uninstall = installH2IdleGuard()
+    try {
+      const stream = announceStream(headers)
+      expect(stream.listenerCount('error')).toBe(1)
+      expect(() => stream.emit('error', new Error('read ECONNRESET'))).not.toThrow()
+      expect(() => stream.emit('error', idleTimeout())).not.toThrow()
+    } finally {
+      uninstall()
+    }
+  })
+
+  it('resumes that stream so it reads its response to the end, and leaves a request stream paused', async () => {
+    const uninstall = installH2IdleGuard()
+    try {
+      expect(announceStream(REQUEST_HEADERS).readableFlowing).toBe(null)
+      const orphan = announceStream(RESPONSE_HEADERS)
+      expect(orphan.readableFlowing).toBe(true)
+      orphan.end('the response body')
+      await once(orphan, 'end')
+    } finally {
+      uninstall()
+    }
+  })
+
   it('adds one listener per stream while installs overlap, and none once the last install ends', () => {
     const uninstallFirst = installH2IdleGuard()
     const uninstallSecond = installH2IdleGuard()
     try {
-      expect(announceStream().listenerCount('error')).toBe(1)
+      expect(announceStream(REQUEST_HEADERS).listenerCount('error')).toBe(1)
+      expect(announceStream(RESPONSE_HEADERS).listenerCount('error')).toBe(1)
       uninstallFirst()
-      expect(announceStream().listenerCount('error')).toBe(1)
+      expect(announceStream(REQUEST_HEADERS).listenerCount('error')).toBe(1)
     } finally {
       uninstallFirst()
       uninstallSecond()
     }
-    expect(announceStream().listenerCount('error')).toBe(0)
+    expect(announceStream(REQUEST_HEADERS).listenerCount('error')).toBe(0)
+    expect(announceStream(RESPONSE_HEADERS).readableFlowing).toBe(null)
   })
 })
