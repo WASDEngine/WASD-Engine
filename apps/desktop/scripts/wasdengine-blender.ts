@@ -23,9 +23,13 @@ import {
   type ShippedRuntime, type ShippedRuntimeKind,
 } from './wasdengine-runtime-archive.ts'
 
-/** The Blender runtime that the Desktop app ships, pinned at the version that `wasdengine/blender/build.sh` builds by default. */
+/**
+ * The Blender runtime that the Desktop app ships, pinned at the version that `wasdengine/blender/build.sh` builds by default.
+ * Until `blender-5.2.5-wasd.1` is published, `manifestSha256` is still the digest of `blender-5.2.3-wasd.1`'s manifest, which
+ * packaging from the release refuses: replace it with the SHA-256 of the published `manifest.json`.
+ */
 export const BLENDER_RUNTIME: PinnedRuntime = {
-  label: 'Blender', environmentPrefix: 'WASD_BLENDER', packageName: '@deepseek-ai/dsh-blender', folder: 'runtime', version: '5.2.3-wasd.1',
+  label: 'Blender', environmentPrefix: 'WASD_BLENDER', packageName: '@deepseek-ai/dsh-blender', folder: 'runtime', version: '5.2.5-wasd.1',
   manifestSha256: '232d4b482209901df85dd062a3c080cf9c03474231fcbbb4fb103f401ab7bc1c',
 }
 

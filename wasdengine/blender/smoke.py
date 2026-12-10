@@ -280,7 +280,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--runtime", required=True, help="runtime directory")
     parser.add_argument("--work", required=True, help="directory for the test's files; it is replaced")
     parser.add_argument("--executable", help="Python program path relative to the runtime, before runtime.json exists")
-    parser.add_argument("--bpy", help="Blender version the runtime must report, such as 5.2.3")
+    parser.add_argument("--bpy", help="Blender version the runtime must report, such as 5.2.5")
     args = parser.parse_args(argv)
     runtime = os.path.abspath(args.runtime)
     work = os.path.abspath(args.work)

@@ -19,7 +19,7 @@ import type {
 } from '@deepseek-ai/dsh-app-mcp'
 import type { BlenderServerOptions } from './types.ts'
 
-/** A `bpy` package version such as `5.2.3`. */
+/** A `bpy` package version such as `5.2.5`. */
 export const BPY_VERSION_PATTERN = /^\d+\.\d+\.\d+$/
 
 /** Environment variable that names the game add-on store to the worker. */
@@ -212,7 +212,7 @@ export interface ShippedBpy {
   readonly directory: string
   /** The runtime's Python executable. */
   readonly python: string
-  /** Version of its bpy module, such as `5.2.3`. */
+  /** Version of its bpy module, such as `5.2.5`. */
   readonly bpy: string
 }
 

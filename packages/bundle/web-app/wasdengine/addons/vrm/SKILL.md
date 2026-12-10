@@ -3,7 +3,7 @@ name: vrm
 description: VRM Add-on for Blender 4.10.4 is installed for this project's Blender and imports and exports VRM 1.0 and 0.x humanoid avatars (.vrm) with humanoid bone mapping and metadata, so VRoid-style avatars can be converted to .glb for Godot. Load before reading or writing .vrm files in Blender.
 ---
 
-# VRM Add-on 4.10.4 on Blender 5.2.3, headless
+# VRM Add-on 4.10.4 on Blender 5.2.5, headless
 
 In each Blender Session, first run `import wasd_addons; wasd_addons.enable("vrm")` with `mcp__wasd_blender__execute_python`. It is idempotent, survives `new_scene`, and must be repeated after a tool result says the worker's state was lost. All code below runs in `execute_python` (set `result` to return values).
 
