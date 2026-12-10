@@ -412,14 +412,16 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
           site: async () => new URL(await explore()).origin,
           open: async (link) => {
             inner.layout.selectPanel(PLAY_PANEL)
+            // The site's Install and Play buttons are on the game's page, which the Play page shows already: loading it
+            // again would blank the page the player clicked on.
             if (link.play) {
-              // The Play page shows the game's page already. The start runs on, so later links wait for none of it.
+              // The start runs on, so later links wait for none of it.
               void play(link)
               return undefined
             }
+            if (link.install) return await outcome(remote.installGame(link.slug, link.version ?? 0))
             navigator.go(gamePage(new URL(await explore()).origin, link))
-            if (!link.install) return undefined
-            return await outcome(remote.installGame(link.slug, link.version ?? 0))
+            return undefined
           },
           warn: (message, error) => { ctx.logger.warn(message, error) },
         })

@@ -6,7 +6,8 @@
  * callouts, the Chat Definition that leaves the new game guidance out of the conversation, and the share card's body,
  * whose Share on Explore asks the Session's agent to release the game, and the right Sidebar's video preview; unloading
  * the plugin removes all of them. A Desktop window opens on the Play page when it starts, and a Web window on the
- * Conversation.
+ * Conversation. A Desktop window installs a game from the site's Install button in the Play page without loading the
+ * page again, and opens the game's page for every other game link.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { LayoutController } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -16,10 +17,10 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ActionCardId } from '@deepseek-ai/dsh-action-cards/types'
 import type {} from '@deepseek-ai/dsh-client-ui-action-cards/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { DesktopWasdLinksBridge } from '../src/types.ts'
+import type { DesktopWasdLink, DesktopWasdLinksBridge } from '../src/types.ts'
 import { PLAY_PANEL } from '../src/client/play.ts'
 import { PlayBuildToggle } from '../src/client/PlayBuildToggle.tsx'
-import { PlayPage } from '../src/client/PlayPage.tsx'
+import { PlayPage, type PlayPageInjected } from '../src/client/PlayPage.tsx'
 import { FirstBuildTip } from '../src/client/FirstBuildTip.tsx'
 import { ExportShareButton } from '../src/client/ExportShareButton.tsx'
 import { newGameGuidanceDefinition } from '../src/client/new-game-guidance.ts'
@@ -32,6 +33,11 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client'
 const it = createClientTest({ roster: webApp })
 
 const SELF = '@deepseek-ai/dsh-wasd-plugins'
+
+// Whether a `main` entry's injected face is the Play page's, which the plugin registers with its `hooks`.
+function isPlayPageFace(face: unknown): face is PlayPageInjected {
+  return typeof face === 'object' && face !== null && 'hooks' in face
+}
 
 afterEach(() => {
   cleanup()
@@ -104,6 +110,39 @@ it('opens a Desktop window on the Play page once, behind the navigation under wa
   await c.reload('@deepseek-ai/dsh-client-ui-layout')
   expect(c.ctx.slots.entries('main').filter(entry => entry.component === PlayPage).map(entry => entry.options.key)).toEqual([PLAY_PANEL])
   expect(c.ctx.layout.panelInfo.getSnapshot().activePanelId).toBeNull()
+}, 60_000)
+
+it('installs from the site\'s Install button in the Play page without loading the page again, and opens the game\'s page for every other link', async ({ mock, start }) => {
+  mock.unary('agentTeams/setEnabled', undefined)
+  mock.unary('wasdPlugins/links', { ok: true, value: { explore: 'https://site.test/explore' } })
+  mock.unary('wasdPlugins/installGame', { ok: true, value: { ok: true } })
+  const waiting: DesktopWasdLink[][] = [[{ url: 'wasdengine://games/sky-keep?install=1', source: { kind: 'play', origin: 'https://site.test' } }]]
+  let notify = (): void => {}
+  const links: DesktopWasdLinksBridge = {
+    take: () => Promise.resolve(waiting.shift() ?? []),
+    subscribe: (listener) => {
+      notify = listener
+      return () => { notify = () => {} }
+    },
+  }
+  vi.stubGlobal('dshDesktop', { wasdLinks: links })
+  const c = await start()
+  // The address the Play page was last asked to show.
+  const shown = () => {
+    const entry = c.ctx.slots.entries('main').find(item => item.component === PlayPage)
+    const face: unknown = typeof entry?.inject === 'function' ? entry.inject() : undefined
+    if (!isPlayPageFace(face)) throw new Error('the Play page is not registered')
+    return face.hooks.navigation.getSnapshot()?.url
+  }
+  const installs = () => mock.log.calls('wasdPlugins/installGame').map(call => call.args)
+  await vi.waitFor(() => { expect(installs()).toEqual([[{ slug: 'sky-keep', version: 0 }]]) })
+  // The Play page stays at the page the player clicked Install on.
+  expect(shown()).toBeUndefined()
+  // A link from the system browser opens the game's page, where the player chooses Install.
+  waiting.push([{ url: 'wasdengine://games/sky-keep?install=1&v=2', source: { kind: 'system' } }])
+  notify()
+  await vi.waitFor(() => { expect(shown()).toBe('https://site.test/games/sky-keep?v=2') })
+  expect(installs()).toHaveLength(1)
 }, 60_000)
 
 it('registers the share card\'s body, whose Share on Explore asks the Session\'s agent to release the game, and removes it on unload', async ({ mock, start }) => {

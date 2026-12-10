@@ -2,9 +2,10 @@
  * The window half of the game library: the Host's library stream, which the Play page shows, and, in the Desktop app,
  * the game links the shell hands the app (`dshDesktop.wasdLinks`), from the site's Install and Play buttons in the Play
  * page or the system browser, and from any other page in the app. A window takes the waiting links when it starts and
- * whenever the shell has new ones, and opens each at its game's page. It installs or starts the game only for a link
- * the Play page's own guest followed in its main frame while that frame showed the site, as the site's Install and
- * Play buttons there do; a link from anywhere else opens the game's page, where the player chooses Install or Play.
+ * whenever the shell has new ones, and opens each in the Play page. It installs or starts the game only for a link the
+ * Play page's own guest followed in its main frame while that frame showed the site, as the site's Install and Play
+ * buttons there do, and leaves the page the player clicked on as it is; a link from anywhere else opens the game's
+ * page, where the player chooses Install or Play.
  */
 import type { DesktopBrowserBridge } from '@deepseek-ai/dsh-client-ui-sidebar-browser/types'
 import type { DesktopWasdLink, DesktopWasdLinksBridge, WasdLibraryView } from '../types.ts'
@@ -64,8 +65,9 @@ export interface GameLinkServices {
   /** @returns the origin of the site the Play page shows. */
   readonly site: () => Promise<string>
   /**
-   * Show a linked game, install it when `link.install` says to, and start it when `link.play` says to, which the
-   * follower allows only for the site's Install and Play buttons in the Play page. A start goes on after it returns.
+   * Install a linked game when `link.install` says to and start it when `link.play` says to, which the follower allows
+   * only for the site's Install and Play buttons in the Play page, whose page stays as it is; show the game's page for
+   * any other link. A start goes on after it returns.
    * @param link - the link.
    * @returns undefined once done or once the start began, or why the install did not start.
    */
@@ -89,8 +91,9 @@ export function linkInstalls(link: DesktopWasdLink, site: string): boolean {
 }
 
 /**
- * Take and open the shell's game links, oldest first, until the returned disposer runs. Each opens its game's page;
- * one that asks to install or start its game does so only when {@link linkInstalls} allows it.
+ * Take and open the shell's game links, oldest first, until the returned disposer runs. A link that asks to install or
+ * start its game does so where {@link linkInstalls} allows it, on the page it came from; any other link opens its
+ * game's page.
  * @param services - the shell's links, the site's origin, the opener, and the warning sink.
  * @returns the disposer that stops following.
  */

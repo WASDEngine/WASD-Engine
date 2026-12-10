@@ -6,9 +6,11 @@
  * Desktop app the site shows in a sandboxed `<webview>` guest of the Desktop Browser's kind (the shell admits it
  * through `dshDesktop.browser`), whose user agent carries {@link IN_APP_AGENT}, so the site shows its in-app
  * presentation; a link the site opens in a new window opens there when it is on the site and in the system browser
- * otherwise, and the shell hands the app the `wasdengine://` game links the site's Install and Play buttons write. While
- * a game page's Play installs and starts its game, a status row under the toolbar shows the download and then why the
- * game did not start, if it did not. A browser cannot frame the site, so the Web UI offers to open Explore in a new tab
+ * otherwise, and the shell hands the app the `wasdengine://` game links the site's Install and Play buttons write. The
+ * site's page of a game hears that game's {@link SiteInstallStatus} when it loads, when the site shows it without
+ * loading a page, and whenever the library changes it, so its Install button shows the download. While a game page's
+ * Play installs and starts its game, a status row under the toolbar shows the download and then why the game did not
+ * start, if it did not. A browser cannot frame the site, so the Web UI offers to open Explore in a new tab
  * instead. The page starts at the address it showed last, the Explore page the first time, and goes wherever the
  * navigator sends it. While the app is signed in, its first page opens through a one-time sign-in link the Host asks
  * the site for, so the site shows the app's account.
@@ -25,7 +27,9 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { WasdLibraryView, WasdPlayStorage } from '../types.ts'
 import type { NS } from './locales.ts'
-import { gamePage, IN_APP_AGENT, type PlayNavigation, type PlayRequest } from './play.ts'
+import {
+  gamePage, IN_APP_AGENT, siteInstallScript, siteInstallStatus, type PlayNavigation, type PlayRequest, type SiteInstallStatus,
+} from './play.ts'
 import { PlayLibrary, type PlayLibraryActions } from './PlayLibrary.tsx'
 import css from './PlayPage.module.css'
 
@@ -46,6 +50,7 @@ interface PlayWebview extends HTMLElement {
   goForward(): void
   reload(): void
   setUserAgent(userAgent: string): void
+  executeJavaScript(code: string): Promise<unknown>
 }
 
 /** Registration-side state and operations of the Play page. */
@@ -208,8 +213,16 @@ export function PlayPage(props: PlayPageProps) {
   // The path of the sign-in link the guest opened first: a step on the way to its page, never a page to show again.
   const signInPath = useRef<string | undefined>(undefined)
   const shownSeq = useRef(navigation?.seq ?? 0)
+  // The library as the guest's listeners read it, and how the guest's page hears its game's status.
+  const libraryNow = useRef(library)
+  const tellSite = useRef<(() => void) | undefined>(undefined)
 
   useEffect(() => watchLibrary(), [watchLibrary])
+
+  useEffect(() => {
+    libraryNow.current = library
+    tellSite.current?.()
+  }, [library])
 
   useEffect(() => {
     let current = true
@@ -277,6 +290,29 @@ export function PlayPage(props: PlayPageProps) {
       for (const name of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-stop-loading']) {
         guestElement.addEventListener(name, observe, { signal })
       }
+      // The site's page of a game hears the game's status once it loads, once the site shows it without loading a
+      // page, and whenever the status changes; a page hears the same status once.
+      const site = new URL(explore).origin
+      let told: string | undefined
+      const tell = (): void => {
+        const latest = libraryNow.current
+        if (!ready.current || latest === undefined) return
+        const status: SiteInstallStatus | undefined = siteInstallStatus(guestElement.getURL(), site, latest)
+        if (status === undefined) return
+        const script = siteInstallScript(site, status)
+        if (script === told) return
+        told = script
+        void guestElement.executeJavaScript(script).catch(() => {
+          // A page that went away meanwhile was replaced by one that hears the status when it loads.
+        })
+      }
+      guestElement.addEventListener('dom-ready', () => {
+        told = undefined
+        tell()
+      }, { signal })
+      guestElement.addEventListener('did-navigate-in-page', tell, { signal })
+      tellSite.current = tell
+      signal.addEventListener('abort', () => { if (tellSite.current === tell) tellSite.current = undefined }, { once: true })
       const unsubscribe = desktop.onOpenRequested(reservation.lease, (url) => {
         if (onSite(url, explore)) void guestElement.loadURL(url).catch(() => undefined)
         else openExternal(url)
