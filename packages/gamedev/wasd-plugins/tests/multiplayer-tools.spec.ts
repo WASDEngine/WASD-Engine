@@ -143,7 +143,7 @@ describe('wasd_multiplayer_setup', () => {
     const dir = await multiplayerProject()
     const definitions = multiplayerToolDefinitions(toolHost(site, dir).host, appSurface().surface)
     const { value, text } = await call(definitions, 'wasd_multiplayer_setup', { mode: 'dedicated' })
-    expect(value).toMatchObject({ project_dir: dir, mode: 'dedicated', max_players: 32, project_changed: true, addon_version: '1.4.0', voice: 'none' })
+    expect(value).toMatchObject({ project_dir: dir, mode: 'dedicated', max_players: 32, project_changed: true, addon_version: '1.5.0', voice: 'none' })
     expect(value.addon_files).toBeGreaterThan(5)
     expect(text).toContain('The game is set up for a dedicated server, up to 32 players.')
     expect(text).toContain('Next steps:\n- In the main scene: `if WasdMultiplayer.is_server(): WasdMultiplayer.serve()`')
@@ -172,8 +172,11 @@ describe('wasd_multiplayer_setup', () => {
     const { value, text } = await call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted', voice: 'proximity', voice_party_radio: true })
     expect(value).toMatchObject({ mode: 'player_hosted', voice: 'proximity', project_changed: true, desktop_extensions: 'unavailable' })
     expect(text).toContain('Desktop builds of this game get no online play or voice chat for now, since this WASD Engine has no native extensions to install; Web builds have them. Call wasd_multiplayer_setup again later to add them.')
-    expect(text).toContain('It has proximity voice chat, which each player turns on in the game, with push-to-talk on V at first.')
+    expect(text).toContain('It has proximity voice chat, which turns on as each player hosts or joins, with an open microphone.')
+    expect(text).toContain('Voice chat turns on by itself as the player hosts or joins')
     expect(text).toContain('`await WasdMultiplayer.enable_voice()`')
+    expect(text).toContain('`WasdMultiplayer.mute_microphone(muted)`')
+    expect(text).toContain('`WasdMultiplayer.set_voice_push_to_talk("voice_talk")`')
     expect(text).toContain('`WasdMultiplayer.set_voice_emitter(peer_id, character)`')
     expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toContain('version=0\nvoice="proximity"\nvoice_party_radio=true\n')
     const project = await readFile(join(dir, 'project.godot'), 'utf8')
@@ -193,6 +196,40 @@ describe('wasd_multiplayer_setup', () => {
     expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toContain('voice=""\nvoice_party_radio=true\n')
     // Turning voice off leaves the microphone setting, which the game may use for more.
     expect(await readFile(join(dir, 'project.godot'), 'utf8')).toBe(project)
+  })
+
+  it('keeps the voice chat of a game made with an add-on before 1.5.0 as that add-on ran it, and says how to change it', async () => {
+    const site = multiplayerSite()
+    const dir = await multiplayerProject({ config: '[wasd]\nmode="player_hosted"\nvoice="proximity"\n' })
+    await olderAddon(dir)
+    const definitions = multiplayerToolDefinitions(toolHost(site, dir).host, appSurface().surface)
+    const { value, text } = await call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted' })
+    expect(value).toMatchObject({ addon_version: '1.5.0', voice: 'proximity' })
+    expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toContain('version=0\nvoice_auto_start=false\nvoice_push_to_talk="voice_talk"\n')
+    expect(text).toContain('- Since WASD Multiplayer 1.5.0, voice chat turns on by itself as a player hosts or joins, with an open microphone. This game was made with an earlier add-on, so the setup kept its voice chat as it was by writing voice_auto_start=false and voice_push_to_talk="voice_talk" into res://wasd_multiplayer.cfg. To use the new defaults, make the game\'s voice controls fit them, such as its push-to-talk hint, then remove those keys.\n')
+    expect(text).toContain('It has proximity voice chat, which each player turns on in the game, with push-to-talk on V.')
+    expect(text).toContain('calls `await WasdMultiplayer.enable_voice()` from the button press')
+    expect(text).toContain('Players talk while holding the "voice_talk" input action, V unless the game maps it;')
+
+    // With the add-on at 1.5.0, the keys stay as the game sets them, and the setup says nothing more of them.
+    await writeFile(join(dir, 'wasd_multiplayer.cfg'), '[wasd]\nmode="player_hosted"\nvoice="proximity"\nvoice_auto_start=false\n')
+    const again = await call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted' })
+    expect(again.text).not.toContain('Since WASD Multiplayer')
+    expect(again.text).toContain('It has proximity voice chat, which each player turns on in the game, with an open microphone.')
+    expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).not.toContain('voice_push_to_talk')
+
+    // A game that sets one key keeps it, and gets the other; a game that gets voice chat only now takes the new defaults.
+    const one = await multiplayerProject({ config: '[wasd]\nmode="dedicated"\nvoice="lobby"\nvoice_push_to_talk=""\n' })
+    await olderAddon(one)
+    const onlyAuto = await call(multiplayerToolDefinitions(toolHost(site, one).host, appSurface().surface), 'wasd_multiplayer_setup', { mode: 'dedicated', voice: 'party' })
+    expect(onlyAuto.text).toContain('by writing voice_auto_start=false into res://wasd_multiplayer.cfg. To use the new defaults, make the game\'s voice controls fit them, such as its push-to-talk hint, then remove that key.')
+    expect(onlyAuto.text).toContain('It has party voice chat, which each player turns on in the game, with an open microphone.')
+    const fresh = await multiplayerProject({ config: '[wasd]\nmode="dedicated"\n' })
+    await olderAddon(fresh)
+    const added = await call(multiplayerToolDefinitions(toolHost(site, fresh).host, appSurface().surface), 'wasd_multiplayer_setup', { mode: 'dedicated', voice: 'lobby' })
+    expect(added.text).not.toContain('Since WASD Multiplayer')
+    expect(added.text).toContain('It has lobby voice chat, which turns on as each player hosts or joins, with an open microphone.')
+    expect(await readFile(join(fresh, 'wasd_multiplayer.cfg'), 'utf8')).not.toContain('voice_auto_start')
   })
 
   it('keeps the voice chat that Project Settings set, and names it, without writing voice keys into the file', async () => {

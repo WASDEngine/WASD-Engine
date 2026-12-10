@@ -38,6 +38,19 @@ describe('the multiplayer configuration', () => {
     expect(parseMultiplayerConfig('[wasd]\nmode="dedicated"\n')).not.toHaveProperty('voice')
   })
 
+  it('reads and writes whether voice chat starts by itself and the push-to-talk action, and keeps them where the file lacks them', () => {
+    const read = (keys: string) => parseMultiplayerConfig(`[wasd]\nmode="dedicated"\n${keys}`)
+    expect(read('voice_auto_start=false\nvoice_push_to_talk=" voice_talk "\n')).toMatchObject({ voiceAutoStart: false, voicePushToTalk: 'voice_talk' })
+    expect(read('voice_push_to_talk=""\n')).toMatchObject({ voicePushToTalk: '' })
+    // The add-on reads 1 as true, which a configuration of WASD Engine's leaves to the game.
+    expect(read('voice_auto_start=1\n')).not.toHaveProperty('voiceAutoStart')
+    expect(read('')).not.toHaveProperty('voicePushToTalk')
+    const kept = { ...CONFIG, voiceAutoStart: false, voicePushToTalk: 'voice_talk' }
+    expect(renderMultiplayerConfig(kept)).toContain('version=3\nvoice_auto_start=false\nvoice_push_to_talk="voice_talk"\n')
+    expect(parseMultiplayerConfig(renderMultiplayerConfig(kept))).toEqual(kept)
+    expect(withMultiplayerConfig('[wasd]\nvoice_push_to_talk=""\n', CONFIG)).toContain('voice_push_to_talk=""\n')
+  })
+
   it('reads a project\'s keys under wasd_multiplayer/config/ in Project Settings, which the file\'s keys override, as the add-on does', async () => {
     const dir = await multiplayerProject()
     expect(await readMultiplayerConfig(dir)).toBeUndefined()

@@ -44,8 +44,11 @@ var voice_range := 0.0
 var voice_party_radio := false
 ## Speakers one player hears at once.
 var voice_max_speakers := 4
-## The input action held to talk; "" sends whenever the microphone hears speech (open mic).
-var voice_push_to_talk := "voice_talk"
+## The input action held to talk, such as "voice_talk"; "" sends whenever the microphone hears speech (open mic).
+var voice_push_to_talk := ""
+## Voice chat turns on by itself as the player's game hosts or joins a session, unless the player turned it off with
+## disable_voice(); false leaves it off until enable_voice().
+var voice_auto_start := true
 
 
 ## Reads every source in order. Later sources override earlier ones.
@@ -83,7 +86,7 @@ func is_site_origin(origin: String) -> bool:
 func _load_project_settings() -> void:
 	for key in ["mode", "max_players", "api_origin", "app_origin", "site_origins", "game_id", "version",
 			"count_traffic", "server_fps", "server_idle_fps", "voice", "voice_range", "voice_party_radio",
-			"voice_max_speakers", "voice_push_to_talk"]:
+			"voice_max_speakers", "voice_push_to_talk", "voice_auto_start"]:
 		var setting: String = "wasd_multiplayer/config/" + key
 		if ProjectSettings.has_setting(setting):
 			_set_value(key, ProjectSettings.get_setting(setting))
@@ -159,6 +162,8 @@ func _set_value(key: String, value: Variant) -> void:
 			voice_max_speakers = int(value)
 		"voice_push_to_talk":
 			voice_push_to_talk = str(value).strip_edges()
+		"voice_auto_start":
+			voice_auto_start = bool(value)
 
 
 func _normalize() -> void:
