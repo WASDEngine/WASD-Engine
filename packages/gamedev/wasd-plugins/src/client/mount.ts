@@ -90,8 +90,9 @@ const SHARE_PROMPTS = {
 
 /**
  * The `wasd_release_game` arguments a share asks for, as the prompt quotes them: the game project's folder in a prompt
- * for an agent outside WASD Engine, the visibility, the Web build when the share adds one, and the game choice of a
- * project that has a game. The release builds Windows and macOS every time.
+ * for an agent outside WASD Engine, the visibility and whether the share adds the Web build, both named every time since
+ * the agent asks the user for a choice that a request leaves out, and the game choice of a project that has a game. The
+ * release builds Windows and macOS every time.
  * @param request - the share.
  * @param project - absolute game project folder, which another agent passes to WASD Engine's tools; absent for the
  * agent of the project's Session, whose tools know it.
@@ -101,7 +102,7 @@ export function shareArguments(request: ShareRequest, project?: string): string 
   return JSON.stringify({
     ...project === undefined ? {} : { project },
     visibility: request.visibility,
-    ...request.web ? { web: true } : {},
+    web: request.web,
     ...request.target === 'linked' ? {} : { new_game: request.target === 'new' },
   })
 }
@@ -228,7 +229,7 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
       Body: props => createElement(ShareCardBody, {
         ...props,
         share: (sessionId, visibility) => send(sessionId, actionPrompt(t, {
-          kind: 'share', request: { visibility, notes: '', target: 'linked', web: false },
+          kind: 'share', request: { visibility, notes: '', target: 'linked', web: true },
         })),
       }),
     }))
