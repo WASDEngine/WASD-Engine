@@ -1,8 +1,8 @@
 /**
  * Browser half of WASD Engine Plugins: the Export / Share button in Session headers and in the New Session row of a
  * blank Session, the Multiplayer button in Session headers, the sidebar's Play and Build switch with the Play page of
- * the site's games and the game library, and, in the Desktop app, the confirmation pages the multiplayer tools open and
- * the game links of the site's Install buttons.
+ * the site's games and the game library, the right Sidebar's video preview, and, in the Desktop app, the confirmation
+ * pages the multiplayer tools open and the game links of the site's Install buttons.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import remote from '@deepseek-ai/dsh-wasd-plugins/remote'
@@ -14,6 +14,7 @@ export type { MultiplayerButtonInjected, MultiplayerButtonProps, MultiplayerRequ
 export type { PlayBuildToggleInjected, PlayBuildToggleProps } from './PlayBuildToggle.tsx'
 export type { PlayLibraryActions, PlayLibraryProps } from './PlayLibrary.tsx'
 export type { PlayPageInjected, PlayPageProps } from './PlayPage.tsx'
+export type { VideoPreviewInjected, VideoPreviewProps } from './VideoPreview.tsx'
 export type { WasdPluginsUiKey } from './locales.ts'
 
 /**

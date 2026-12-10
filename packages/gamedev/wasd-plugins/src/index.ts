@@ -22,6 +22,8 @@
  * asks the agent to share the game with a private link or on the Explore page that `exploreUrl` names.
  * With `browser` on, as in the Desktop app, the Session's agent also gets the `browser_*` tools, which the window
  * carries out on a Browser tab in the right Sidebar through the same Remote.
+ * While the connection and the filesystem exist, the `GET /api/wasd-plugins.video` route streams the video files the
+ * right Sidebar's preview plays (`video.ts`).
  * @module @deepseek-ai/dsh-wasd-plugins
  */
 import type { Buffer } from 'node:buffer'
@@ -35,8 +37,11 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { resolveGodotProject } from '@deepseek-ai/dsh-godot'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-action-cards'
+import type {} from '@deepseek-ai/dsh-api-gateway'
 import type {} from '@deepseek-ai/dsh-attachment'
+import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
+import type {} from '@deepseek-ai/dsh-fs'
 import type { GameMcpClient } from '@deepseek-ai/dsh-game-mcp'
 import type {} from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-system-prompt'
@@ -69,6 +74,7 @@ import type { SiteAccess } from './site-client.ts'
 import { signInLink } from './site-sign-in.ts'
 import { ProjectQueue } from './state.ts'
 import { wasdMcpProvider, wasdToolDefinitions, type PreviewRequest, type WasdToolHost } from './tools.ts'
+import { serveVideo, VIDEO_ROUTE } from './video.ts'
 import type {
   WasdBrowserOutcome, WasdBrowserRequests, WasdLibraryOutcome, WasdLibraryView, WasdLinkRequests, WasdMobileBuild, WasdMobileFailure,
   WasdMultiplayerView, WasdProjectView, WasdSiteLinks,
@@ -326,6 +332,15 @@ export default class WasdPlugins extends TypertRemoteService {
     })
     ctx.on('game-mcp/project-created', (created) => {
       this.track(this.credits.created(connectedAgent(created.client), created.path, created.model))
+    })
+    // The videos the right Sidebar's preview plays, which the window names by absolute path.
+    ctx.inject(['connection', 'fs'], (inner) => {
+      inner.effect(() => inner.connection.fetch.register({
+        path: VIDEO_ROUTE,
+        methods: ['GET', 'HEAD'],
+        requestBody: 'buffered',
+        fetch: request => serveVideo(request, inner.fs),
+      }), 'wasd-plugins: /api/wasd-plugins.video')
     })
     this.browserRequestQueue = new BrowserRequestQueue(config.browserClaimTimeoutMs, this.lifetime.signal)
     this.linkQueue = new LinkRequests(config.linkClaimTimeoutMs, this.lifetime.signal)

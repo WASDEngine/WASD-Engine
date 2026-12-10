@@ -6,7 +6,7 @@
  * in the tile's middle while a project's folder holds no game, and the Play pill and Keep developing once it holds one;
  * while no project exists, the New game tile that asks for the Create game project dialog, with the untitled box of the
  * prompt and what to ask the agent beside it; under either, the section that another plugin fills; and in the top strip,
- * the switch back to the built-in agent.
+ * the switch back to the built-in agent. A click on a tile's square outside its pills opens the project.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -57,6 +57,7 @@ function view(
   const setWorkflow = vi.fn(async () => true)
   const owners: AgentProjectOwner[] = []
   const newGame = vi.fn()
+  const open = vi.fn()
   const renderSlot = vi.fn((name: string, owner: AgentProjectOwner) => {
     if (name === 'game-mcp.projects.areas') return <section aria-label="Parts of a game" />
     owners.push(owner)
@@ -76,13 +77,14 @@ function view(
       return state === undefined ? new Promise<GameProjectState>(() => {}) : Promise.resolve(state)
     },
     newGame,
+    open,
     setWorkflow,
     focusHandoff: { request: () => {}, take: () => false },
     renderSlot,
     t,
   } as AgentProjectsProps
   render(<AgentProjects {...props} />)
-  return { serverStore, workspaceStore, sessionStore, owners, renderSlot, newGame, setWorkflow }
+  return { serverStore, workspaceStore, sessionStore, owners, renderSlot, newGame, open, setWorkflow }
 }
 
 it('titles the main column and lists the projects most recently active first, each as a tile', async () => {
@@ -178,6 +180,25 @@ it('offers Start developing alone while a folder holds no game, and Play with Ke
   fireEvent.click(within(startDialog).getAllByRole('button', { name: en['develop.close'] })[0]!)
   fireEvent.click(keep)
   expect(screen.getByRole('dialog', { name: 'Keep developing Asteroids' }).textContent).toContain('paste it into Claude Code')
+})
+
+it('opens a project when its square is clicked outside its pills, and marks the current project\'s square', async () => {
+  const { open } = view([
+    project('Racer', '2026-11-10T00:00:00.000Z', ['session-r']),
+    project('Asteroids', '2026-11-20T00:00:00.000Z'),
+  ], sessionList([['session-r', Date.parse('2026-11-11T00:00:00.000Z'), true]]), server(), {
+    '/Users/me/Games/Asteroids': 'started',
+  })
+  const keep = await screen.findByRole('button', { name: 'Keep developing Asteroids' })
+  fireEvent.click(keep)
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Keep developing Asteroids' })).getAllByRole('button', { name: en['develop.close'] })[0]!)
+  expect(open).not.toHaveBeenCalled()
+  const squares = ['Asteroids', 'Racer'].map(title => screen.getByRole('button', { name: `Open ${title}` }))
+  expect(squares.map(square => square.getAttribute('aria-current'))).toEqual([null, 'true'])
+  // The square's button holds no text, so the title and folder under it keep their own tooltips and selection.
+  expect(squares.map(square => square.textContent)).toEqual(['', ''])
+  fireEvent.click(squares[0]!)
+  expect(open).toHaveBeenCalledExactlyOnceWith('workspace-Asteroids')
 })
 
 it('names an agent that the Host does not recognize with the copy\'s stand-in', async () => {

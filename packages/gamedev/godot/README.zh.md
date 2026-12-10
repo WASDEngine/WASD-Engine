@@ -301,7 +301,7 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 <a id="game-tab"></a>
 ### “游戏”标签页
 
-浏览器半侧在右侧栏中添加“游戏”标签页。从侧栏[引导页](../../client/ui-sidebar-right/README.zh.md#the-guide)的“游戏”卡片打开它。屏幕上的 Session 中有 agent 启动的运行正在进行时，只要页面未重新加载，标签页会自动打开，每次运行一次；用户之后切换到该 Session 时也会打开。关闭标签页会像 **停止** 一样停止 Session 的游戏，无论游戏由谁启动；折叠侧栏或切换到其他 Session 时，游戏继续运行。标签页跟随 Session 的游戏，无论由谁启动；没有活动 Agent 的 Session（例如宿主重启后）也是如此，在运行开始前它显示没有运行。
+浏览器半侧在右侧栏中添加“游戏”标签页。从侧栏[引导页](../../client/ui-sidebar-right/README.zh.md#the-guide)的第一张卡片“游戏”打开它；本插件在引导页的 `sidebar.right.tab.guide.entry` 位置绘制这张卡片：与标准卡片相同，外加一圈环绕流动的紫色边框，系统要求减少动态效果时边框静止。屏幕上的 Session 中有 agent 启动的运行正在进行时，只要页面未重新加载，标签页会自动打开，每次运行一次；用户之后切换到该 Session 时也会打开。关闭标签页会像 **停止** 一样停止 Session 的游戏，无论游戏由谁启动；折叠侧栏或切换到其他 Session 时，游戏继续运行。标签页跟随 Session 的游戏，无论由谁启动；没有活动 Agent 的 Session（例如宿主重启后）也是如此，在运行开始前它显示没有运行。
 
 - **运行** 运行 Session 上一次运行所用项目的主场景，Session 还没有运行时则运行最近项目的主场景；Session 没有活动 Agent 时，它会像发送消息那样先恢复该 Session。有运行正在进行时，它显示为 **重新运行**，并以该运行启动时的场景和窗口大小再次运行项目。在有可用运行时之前，它处于禁用状态。有可用运行时且没有游戏正在启动或运行时，游戏画面中央还会以胶囊按钮显示 **运行**，位于画面的消息之上；请求进行期间，该按钮的图标转动。
 - **停止** 停止正在进行的运行。
@@ -493,6 +493,7 @@ Client 侧先挂载生成的 `godot` Remote，再挂载 UI；撤下时先撤 UI�
 | [`src/follow.ts`](src/follow.ts)、[`src/frames.ts`](src/frames.ts) | 跟随流和帧路由 |
 | [`src/client/index.ts`](src/client/index.ts) | 浏览器入口：Remote、“游戏”标签页、工具卡片和自动打开 |
 | [`src/client/GameTab.tsx`](src/client/GameTab.tsx) | “游戏”标签页正文：工具栏、游戏画面和日志抽屉 |
+| [`src/client/GameGuideCard.tsx`](src/client/GameGuideCard.tsx) | 右侧栏引导页的“游戏”卡片 |
 | [`src/client/PlaytestAction.tsx`](src/client/PlaytestAction.tsx)、[`src/client/playtest.ts`](src/client/playtest.ts) | 项目视图中的“试玩”：按钮，以及显示 Session 的“游戏”标签页并启动游戏的步骤 |
 | [`src/client/input.ts`](src/client/input.ts)、[`src/client/frames.ts`](src/client/frames.ts) | 键盘与鼠标捕获；帧的读取与绘制 |
 | [`src/client/layer.ts`](src/client/layer.ts) | macOS 桌面应用显示的图层：其适配矩形、应用根元素的挖空区域，以及对画面边框的跟踪 |
