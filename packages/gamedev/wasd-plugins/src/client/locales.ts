@@ -1,6 +1,6 @@
 /**
- * Copy of the Export / Share and Multiplayer buttons, the share card, Explore Games, and the first build tip, owned by
- * the locale dictionaries.
+ * Copy of the Export / Share and Multiplayer buttons, the share card, Explore Games, the first build tip, and the video
+ * preview, owned by the locale dictionaries.
  */
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
@@ -173,6 +173,11 @@ export const en = {
   'multiplayer.state.stoppedBandwidth': 'stopped: bandwidth used up',
   'multiplayer.state.suspended': 'suspended',
   'multiplayer.state.crashed': 'restarting after a crash',
+  'video.title': 'Video',
+  'video.loading': 'Loading video…',
+  'video.unplayable': 'This video cannot play here. Its format may not be supported.',
+  'video.unreachable': 'This window cannot play videos.',
+  'video.retry': 'Retry',
 } satisfies Record<string, string>
 
 /** Keys of WASD Engine Plugins' browser copy. */
@@ -180,7 +185,7 @@ export type WasdPluginsUiKey = keyof typeof en
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** The Export / Share and Multiplayer buttons, the share card, Explore Games, and the first build tip. */
+    /** The Export / Share and Multiplayer buttons, the share card, Explore Games, the first build tip, and the video preview. */
     wasdPlugins: WasdPluginsUiKey
   }
 }
@@ -351,6 +356,11 @@ export const zh = {
   'multiplayer.state.stoppedBandwidth': '已停止：带宽已用完',
   'multiplayer.state.suspended': '已暂停',
   'multiplayer.state.crashed': '崩溃后正在重启',
+  'video.title': '视频',
+  'video.loading': '正在加载视频…',
+  'video.unplayable': '此视频无法在这里播放，可能不支持它的格式。',
+  'video.unreachable': '此窗口无法播放视频。',
+  'video.retry': '重试',
 } satisfies Record<WasdPluginsUiKey, string>
 
 /** Japanese copy. */
@@ -519,6 +529,11 @@ export const ja = {
   'multiplayer.state.stoppedBandwidth': '停止中：帯域幅を使い切りました',
   'multiplayer.state.suspended': '一時停止',
   'multiplayer.state.crashed': 'クラッシュ後に再起動中',
+  'video.title': '動画',
+  'video.loading': '動画を読み込み中…',
+  'video.unplayable': 'この動画はここでは再生できません。形式に対応していない可能性があります。',
+  'video.unreachable': 'このウィンドウでは動画を再生できません。',
+  'video.retry': '再試行',
 } satisfies Record<WasdPluginsUiKey, string>
 
 /** Spanish copy. */
@@ -687,6 +702,11 @@ export const es = {
   'multiplayer.state.stoppedBandwidth': 'detenido: ancho de banda agotado',
   'multiplayer.state.suspended': 'suspendido',
   'multiplayer.state.crashed': 'reiniciando tras un fallo',
+  'video.title': 'Vídeo',
+  'video.loading': 'Cargando vídeo…',
+  'video.unplayable': 'Este vídeo no se puede reproducir aquí. Puede que su formato no sea compatible.',
+  'video.unreachable': 'Esta ventana no puede reproducir vídeos.',
+  'video.retry': 'Reintentar',
 } satisfies Record<WasdPluginsUiKey, string>
 
 /** French copy. */
@@ -855,6 +875,11 @@ export const fr = {
   'multiplayer.state.stoppedBandwidth': 'arrêté : bande passante épuisée',
   'multiplayer.state.suspended': 'suspendu',
   'multiplayer.state.crashed': 'redémarrage après un plantage',
+  'video.title': 'Vidéo',
+  'video.loading': 'Chargement de la vidéo…',
+  'video.unplayable': 'Cette vidéo ne peut pas être lue ici. Son format n’est peut-être pas pris en charge.',
+  'video.unreachable': 'Cette fenêtre ne peut pas lire de vidéos.',
+  'video.retry': 'Réessayer',
 } satisfies Record<WasdPluginsUiKey, string>
 
 /** German copy. */
@@ -1023,6 +1048,11 @@ export const de = {
   'multiplayer.state.stoppedBandwidth': 'gestoppt: Bandbreite aufgebraucht',
   'multiplayer.state.suspended': 'ausgesetzt',
   'multiplayer.state.crashed': 'startet nach einem Absturz neu',
+  'video.title': 'Video',
+  'video.loading': 'Video wird geladen…',
+  'video.unplayable': 'Dieses Video kann hier nicht abgespielt werden. Sein Format wird möglicherweise nicht unterstützt.',
+  'video.unreachable': 'Dieses Fenster kann keine Videos abspielen.',
+  'video.retry': 'Erneut versuchen',
 } satisfies Record<WasdPluginsUiKey, string>
 
 /** Russian copy. */
@@ -1191,6 +1221,11 @@ export const ru = {
   'multiplayer.state.stoppedBandwidth': 'остановлен: трафик закончился',
   'multiplayer.state.suspended': 'приостановлен',
   'multiplayer.state.crashed': 'перезапускается после сбоя',
+  'video.title': 'Видео',
+  'video.loading': 'Загрузка видео…',
+  'video.unplayable': 'Это видео нельзя воспроизвести здесь. Возможно, его формат не поддерживается.',
+  'video.unreachable': 'В этом окне нельзя воспроизводить видео.',
+  'video.retry': 'Повторить',
 } satisfies Record<WasdPluginsUiKey, string>
 
 /** Portuguese copy. */
@@ -1359,4 +1394,9 @@ export const pt = {
   'multiplayer.state.stoppedBandwidth': 'parado: largura de banda esgotada',
   'multiplayer.state.suspended': 'suspenso',
   'multiplayer.state.crashed': 'reiniciando após uma falha',
+  'video.title': 'Vídeo',
+  'video.loading': 'Carregando vídeo…',
+  'video.unplayable': 'Este vídeo não pode ser reproduzido aqui. O formato dele pode não ser compatível.',
+  'video.unreachable': 'Esta janela não pode reproduzir vídeos.',
+  'video.retry': 'Tentar novamente',
 } satisfies Record<WasdPluginsUiKey, string>

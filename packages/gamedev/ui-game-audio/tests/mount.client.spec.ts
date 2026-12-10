@@ -135,7 +135,7 @@ describe('Audio tab registration', () => {
     expect(type).toMatchObject({ id: TAB_ID, kind: 'audio', priority: 'builtin' })
     expect([en['tab.title'], zh['tab.title']]).toContain(type?.title('sidebar://audio'))
     const guide = type?.guide?.[0]
-    expect(guide).toMatchObject({ id: 'listen', order: 46 })
+    expect(guide).toMatchObject({ id: 'listen', order: 3 })
     expect([en['guide.description'], zh['guide.description']]).toContain(guide?.description?.())
     const Icon = guide?.icon
     assert(Icon !== undefined)

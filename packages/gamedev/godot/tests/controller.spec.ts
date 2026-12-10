@@ -76,9 +76,9 @@ describe('configuration', () => {
 
   it('applies the documented defaults', () => {
     expect(GodotController.Config({ dataRoot: '/data' })).toEqual({
-      dataRoot: '/data', runtimeVersion: '4.7.2-wasd.4',
-      runtimeManifestUrl: 'https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.7.2-wasd.4/manifest.json',
-      runtimeManifestSha256: 'c75b17d2258380ae304f9ca9dd6d35b99d6b5b60f37a8d2b5b921ab5df5d4f0a',
+      dataRoot: '/data', runtimeVersion: '4.7.2-wasd.6',
+      runtimeManifestUrl: 'https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.7.2-wasd.6/manifest.json',
+      runtimeManifestSha256: '598d11f785749c69dd3760df7796d85545c9f29af922c147736d44f8c0791ae4',
       libgodotPath: '', runnerPath: '', streamFps: 30, streamQuality: 0.9, streamLossless: true, streamMaxWidth: 1280,
       importBeforeRun: true, importTimeoutMs: 180_000, startTimeoutMs: 60_000, requestTimeoutMs: 15_000, busyTimeoutMs: 120_000,
       stopGraceMs: 3000, processOutputBytes: 1024 * 1024, maxLogEntries: 5000, maxRuns: 4, runMemoryBytes: 8 * 1024 ** 3, runCores: 4,

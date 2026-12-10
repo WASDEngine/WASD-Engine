@@ -34,7 +34,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
   name: '@deepseek-ai/dsh-client-ui-game-audio'
 ```
 
-该行的 Host 部分为空；Loader 行的存在是为了让 Host 提供 `./client` 包。浏览器插件注册右侧栏的 `audio` 页面类型，其引导条目的顺序为 46，位于素材标签页之后。
+该行的 Host 部分为空；Loader 行的存在是为了让 Host 提供 `./client` 包。浏览器插件注册右侧栏的 `audio` 页面类型，其引导条目的顺序为 3，位于素材标签页之后。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|

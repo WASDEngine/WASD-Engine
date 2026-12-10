@@ -45,8 +45,8 @@
   en: 475c15c349002e4d
   zh: d9c2759956ef57ed
 /game-tools/game-tab:
-  en: bcee382554985bba
-  zh: 8f26e37e40a4d2fb
+  en: 4b542a02c57e737d
+  zh: 941381309ae0b68e
 /game-tools/game-tools-tabs:
   en: 3ff2f42548045d4a
   zh: 00f7a0852f65efb8
@@ -54,11 +54,11 @@
   en: 095baf44e33c590f
   zh: e94294125c2310e3
 /game-tools/assets-tab:
-  en: 8f568bfd5f6199c7
-  zh: ddc3f906e843eded
+  en: 893f3e9f28961588
+  zh: a78b8f8d65ca3461
 /game-tools/audio-tab-and-audio-tools:
-  en: 2870e2841447285f
-  zh: 77909627ed553ebc
+  en: 6ba1c5c35f4badc4
+  zh: b1156bd4a0c416ca
 /game-tools/art-references:
   en: f9e8ece8a7015811
   zh: 747c12fe219e4512
@@ -69,14 +69,17 @@
   en: 0968a4fb3df0486f
   zh: 2a21563f4cdfe8c9
 /game-tools/mcp-server-for-other-agents:
-  en: b2d48ca9d1dc27a9
-  zh: 357d92d9caf6fc9f
+  en: ad3e16bd80fd6f9a
+  zh: 83953799f56d90ed
 /game-tools/agent-feedback-and-mcp-usage:
   en: 0b3933640d2876f7
   zh: 2a5f7da74e738198
 /game-tools/agent-s-browser:
   en: f5bb3430cfa3433f
   zh: 84102920f1c0753b
+/game-tools/video-preview:
+  en: 8a47f72dac0b10d6
+  zh: 31108460c9e79a6d
 /game-tools/remote-types:
   en: d209163eb146109c
   zh: a4093965bf359da5

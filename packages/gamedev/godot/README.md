@@ -66,9 +66,9 @@ A disabled row withdraws the tools, the prompt section, the Remote, the frame ro
 | Field | Default | Meaning |
 |---|---|---|
 | `dataRoot` | required | Absolute directory for the managed runtime and the copies of the harness scripts |
-| `runtimeVersion` | `4.7.2-wasd.4` | Version of the managed runtime: its folder name under `runtime/` and the version its manifest must describe; the system prompt names the Godot release it starts with, such as `4.7` |
-| `runtimeManifestUrl` | `https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.7.2-wasd.4/manifest.json` | Release manifest that the install downloads |
-| `runtimeManifestSha256` | `c75b17d2258380ae304f9ca9dd6d35b99d6b5b60f37a8d2b5b921ab5df5d4f0a` | SHA-256 that the release manifest must have, which pins every archive it lists; empty accepts any manifest, for one served without a pin |
+| `runtimeVersion` | `4.7.2-wasd.6` | Version of the managed runtime: its folder name under `runtime/` and the version its manifest must describe; the system prompt names the Godot release it starts with, such as `4.7` |
+| `runtimeManifestUrl` | `https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.7.2-wasd.6/manifest.json` | Release manifest that the install downloads |
+| `runtimeManifestSha256` | `598d11f785749c69dd3760df7796d85545c9f29af922c147736d44f8c0791ae4` | SHA-256 that the release manifest must have, which pins every archive it lists; empty accepts any manifest, for one served without a pin |
 | `libgodotPath` | `''` | Absolute LibGodot library; set together with `runnerPath` |
 | `runnerPath` | `''` | Absolute `godot_runner` executable; set together with `libgodotPath` |
 | `streamFps` | `30` | Frames per second streamed to the Game tab, 1 to 60 |
@@ -301,7 +301,7 @@ Agents on the computer that connect through WASD Engine's MCP server, [`@deepsee
 <a id="game-tab"></a>
 ### Game tab
 
-The browser half adds the Game tab to the right sidebar. Open it from the Game card of the sidebar's [guide](../../client/ui-sidebar-right/README.md#the-guide). When a run that the agent started is in progress in the Session on screen, the tab opens by itself once per run while the page stays loaded, also when the user switches to that Session later. Closing the tab stops the Session's game, whoever started it, as **Stop** does; collapsing the sidebar or switching to another Session leaves the game running. The tab follows the Session's game, whoever started it, also in a Session without a live Agent, for example after a Host restart, where it shows no run until one starts.
+The browser half adds the Game tab to the right sidebar. Open it from the Game card, the first card of the sidebar's [guide](../../client/ui-sidebar-right/README.md#the-guide), which the plugin draws in the guide's `sidebar.right.tab.guide.entry` seat as the standard card with a purple border that sweeps around it; under reduced motion the border holds still. When a run that the agent started is in progress in the Session on screen, the tab opens by itself once per run while the page stays loaded, also when the user switches to that Session later. Closing the tab stops the Session's game, whoever started it, as **Stop** does; collapsing the sidebar or switching to another Session leaves the game running. The tab follows the Session's game, whoever started it, also in a Session without a live Agent, for example after a Host restart, where it shows no run until one starts.
 
 - **Play** runs the main scene of the project of the Session's last run, or of the nearest project when the Session has no run, and resumes a Session without a live Agent first, as sending a message does. While a run is in progress it reads **Restart** and runs the project again with the scene and window size that the run was started with. It is disabled until a runtime resolves. While a runtime has resolved and no game is starting or running, the game view also shows **Play** as a pill in its middle, above its message; the pill's icon spins while its request runs.
 - **Stop** stops the run in progress.
@@ -493,6 +493,7 @@ In the macOS Desktop app, the page has `dshDesktop.gameLayer`, and a run that th
 | [`src/follow.ts`](src/follow.ts), [`src/frames.ts`](src/frames.ts) | Follow stream and frame route |
 | [`src/client/index.ts`](src/client/index.ts) | Browser entry: the Remote, the Game tab, the tool cards, and the automatic opening |
 | [`src/client/GameTab.tsx`](src/client/GameTab.tsx) | Game tab body: toolbar, game view, and log drawer |
+| [`src/client/GameGuideCard.tsx`](src/client/GameGuideCard.tsx) | The Game card of the right sidebar's guide |
 | [`src/client/PlaytestAction.tsx`](src/client/PlaytestAction.tsx), [`src/client/playtest.ts`](src/client/playtest.ts) | Playtest in the projects view: the button, and the steps that show the Session's Game tab and start the game |
 | [`src/client/input.ts`](src/client/input.ts), [`src/client/frames.ts`](src/client/frames.ts) | Keyboard and mouse capture; frame reading and drawing |
 | [`src/client/layer.ts`](src/client/layer.ts) | The layer that the macOS Desktop app shows: its fitted rectangle, the application root's holes, and the tracking of the view's box |
@@ -504,7 +505,7 @@ In the macOS Desktop app, the page has `dshDesktop.gameLayer`, and a run that th
 From the repository root, run the end-to-end suite with `WASD_LIBGODOT_DIR` set to a folder that holds `godot_runner` and the LibGodot library under the name that `wasdengine/libgodot/build.sh` installs, `libgodot.<macos|linuxbsd|windows>.editor.<arm64|x86_64>.<dylib|so|dll>`, such as an installed macOS or Linux runtime. It checks a project that was never imported, whose scripts use each other's `class_name` classes, imports a test project, runs it, windowless on macOS, calls the screenshot, input, wait, log, evaluation, scene tree, performance, control, check, and stop tools, checks that `godot_eval` values and printed lines too large for a message come back cut short while the game keeps running, follows the game's presentation while a Game tab view opens and closes, checks that a hidden game started with `--fixed-fps` keeps to the hidden frame rate, reads the frame route, runs a second project whose stretch mode letterboxes the game, profiles a game whose scripts call engine methods on worker threads, and captures a third project's tone with `godot_audio`, beside a player and a bus at -inf dB; on WASD Engine's own runtime it also checks GPU time and the script profile. Without the variable, the suite is skipped.
 
 ```sh
-WASD_LIBGODOT_DIR="$HOME/.wasdengine/godot/runtime/4.7.2-wasd.4" \
+WASD_LIBGODOT_DIR="$HOME/.wasdengine/godot/runtime/4.7.2-wasd.6" \
 pnpm run test:e2e packages/gamedev/godot/tests/godot-runner.e2e.ts
 ```
 
@@ -602,7 +603,7 @@ Append-only: calls and their results follow the existing request prefix and do n
 These limits describe current gaps of the Godot runs, the Game tab, and the runtime.
 
 - **Games run with the Host user's full access** — the game, the import step, and `godot_check` run as ordinary child processes of the Host. The [sandbox](../../sandbox/sandbox-policy/README.md) of the Session's permission mode, such as `read-only` or `workspace-write`, does not confine them, and they never ask for [approval](../../interaction/user-approval/README.md) the way that `bash` commands can. Game code that `godot_run` starts, the scripts that `godot_check` loads, and the expressions and code that `godot_eval` runs, which can run any GDScript including `OS.execute`, can read and write every file that the Host user can and start other programs. `project` accepts an absolute path or a path outside the working directory, so `godot_run` and `godot_check` run any project that the Host user can read.
-- **The managed runtime needs a published release** — **Install Godot** downloads the manifest and the archive from the GitHub release that `runtimeManifestUrl` names, `libgodot-4.7.2-wasd.4` of `WASDEngine/WASD-Engine` by default. The [LibGodot runtime workflow](../../../wasdengine/libgodot/BUILD.md#release) must publish that release first; until then the install fails with the manifest's HTTP status, and a Host without access to GitHub needs `runnerPath` and `libgodotPath`.
+- **The managed runtime needs a published release** — **Install Godot** downloads the manifest and the archive from the GitHub release that `runtimeManifestUrl` names, `libgodot-4.7.2-wasd.6` of `WASDEngine/WASD-Engine` by default. The [LibGodot runtime workflow](../../../wasdengine/libgodot/BUILD.md#release) must publish that release first; until then the install fails with the manifest's HTTP status, and a Host without access to GitHub needs `runnerPath` and `libgodotPath`.
 - **Three platforms** — the release workflow builds macOS arm64, Linux x64, and Windows x64. On another platform, such as an Intel Mac, the install fails because the manifest has no build for it, and games run only through a local LibGodot build that `runnerPath` and `libgodotPath` name.
 - **A window outside macOS** — the LibGodot patch renders without a window only on macOS. On Linux and Windows, each run, including each agent run, opens a game window on the Host's desktop.
 - **No gamepads in the Game tab** — the tab forwards keyboard and mouse input only, so a gamepad connected to the browser's computer does not reach the game; the agent can send joypad button and axis events with `godot_input`.
