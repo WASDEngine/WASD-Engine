@@ -24,11 +24,11 @@
   en: b7315842930901ed
   zh: b174e87ae23c0616
 /deepseek-ai-dsh-blender/use-this-package/configuration:
-  en: d9b5788158329947
-  zh: 709e95370373ce25
+  en: 5abd99d483391ded
+  zh: d082e5638bb9497f
 /deepseek-ai-dsh-blender/use-this-package/backends:
-  en: 74ed2ac1bd8838f6
-  zh: 44d5482f1dfe28e0
+  en: 2fd10cd45ce17965
+  zh: 0c75f7a63a89d727
 /deepseek-ai-dsh-blender/use-this-package/bpy-in-the-desktop-app:
   en: ac3ad30d803ff095
   zh: 7aba42eacfc2325c
@@ -66,8 +66,8 @@
   en: bf99bef5918f7c5a
   zh: 2537fbb04f80fda6
 /deepseek-ai-dsh-blender/understand-the-implementation/verify-against-real-blender:
-  en: bc3aa854c79034b5
-  zh: e6bf579a946d5174
+  en: 2d1b1bc351cd73db
+  zh: ccd4a822a573ff87
 /deepseek-ai-dsh-blender/further-exploration:
   en: cfc48c6f5a5b8af3
   zh: d6db5fb082326c28
@@ -126,8 +126,8 @@
   en: 00af0e13a5a63f94
   zh: d47c97c3223c19f5
 /deepseek-ai-dsh-blender/known-limitations-and-deferred-work:
-  en: 98adc7de3b6b9658
-  zh: 0e38914416a3eccc
+  en: 972c320bf03a3589
+  zh: bbb3c384d7df8ae4
 /deepseek-ai-dsh-blender/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 8ec3e73528ddb1a6

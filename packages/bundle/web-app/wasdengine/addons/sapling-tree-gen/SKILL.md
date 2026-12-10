@@ -3,7 +3,7 @@ name: sapling-tree-gen
 description: Sapling Tree Gen 1.0.0 is installed for this project's Blender and makes parametric trees and bushes from 29 species presets with seeds and leaves, baked to meshes for .glb export. Load before generating trees, bushes or palms in Blender.
 ---
 
-# Sapling Tree Gen 1.0.0 on Blender 5.2.3, headless
+# Sapling Tree Gen 1.0.0 on Blender 5.2.5, headless
 
 In each Blender Session, first run `import wasd_addons; wasd_addons.enable("sapling-tree-gen")` with `mcp__wasd_blender__execute_python`. It is idempotent, survives `new_scene`, and must be repeated after a tool result says the worker's state was lost. All code below runs in `execute_python` (set `result` to return values).
 

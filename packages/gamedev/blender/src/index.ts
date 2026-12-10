@@ -105,7 +105,7 @@ export interface Config extends AppMcpConfig {
 export const Config: z<Partial<Config>, Config> = z.object({
   dataRoot: z.string().min(1).required(),
   backend: z.union(['auto', 'bpy', 'app']).default('auto'),
-  bpyVersion: z.string().pattern(BPY_VERSION_PATTERN).default('5.2.3'),
+  bpyVersion: z.string().pattern(BPY_VERSION_PATTERN).default('5.2.5'),
   pythonVersion: z.string().pattern(PYTHON_VERSION_PATTERN).default('3.13'),
   uvPath: z.string().default(''),
   blenderPath: z.string().default(''),

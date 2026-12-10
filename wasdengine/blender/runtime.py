@@ -61,7 +61,7 @@ from runtime_archive import (  # noqa: E402
 )
 
 RUNTIME_FIELDS = ("format", "version", "bpy", "python", "platform", "arch", "executable", "sha256")
-# The bpy package version, which is the Blender version: 5.2.3.
+# The bpy package version, which is the Blender version: 5.2.5.
 BPY_PATTERN = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+\Z")
 PYTHON_PATTERN = re.compile(r"^3\.[0-9]+\.[0-9]+\Z")
 # One part of a runtime path: a file or folder name that does not start with a dot. Blender's camera presets also use

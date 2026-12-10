@@ -1,4 +1,4 @@
-"""Smoke test for the vrm catalog entry (VRM Add-on for Blender 4.10.4 on bpy 5.2.3). Assumes the add-on is enabled.
+"""Smoke test for the vrm catalog entry (VRM Add-on for Blender 4.10.4 on bpy 5.2.5). Assumes the add-on is enabled.
 
 Builds the add-on's own VRM humanoid armature, skins a mesh to it, exports VRM 1.0, checks the humanoid bone
 mapping and metadata inside the .vrm file, then imports the file back and checks the mapping in Blender.

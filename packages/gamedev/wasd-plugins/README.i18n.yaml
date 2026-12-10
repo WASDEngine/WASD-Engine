@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/wasd-plugins/README.md
 /:
-  en: 7fa2c2f48f735dfb
-  zh: acf4ee3b9081df5b
+  en: ef844906191fea0c
+  zh: f8d0fdfcd383eab8
 /deepseek-ai-dsh-wasd-plugins:
   en: cb5ec703da430be8
   zh: d206a2431aaa3c7e
@@ -30,8 +30,8 @@
   en: 9fe61177f3dc2e63
   zh: 2287f0a787574722
 /deepseek-ai-dsh-wasd-plugins/use-this-package/the-share-card:
-  en: 100acd30f74ae21e
-  zh: d2508b96d80b6785
+  en: f8d58ffe11a5e5f0
+  zh: 34ea37abc80aa428
 /deepseek-ai-dsh-wasd-plugins/use-this-package/the-play-page-and-the-game-library:
   en: 7c92b903add197db
   zh: aba8e9a7c3e77955
@@ -153,8 +153,8 @@
   en: 64c08668efcf9e61
   zh: 9262155d6d453b0a
 /deepseek-ai-dsh-wasd-plugins/model-experience/the-share-section-and-the-share-card/what-the-model-sees:
-  en: b07c6c191ba8274e
-  zh: 3db8ce13aea449f3
+  en: 706e3a20d5f59a01
+  zh: 2d8375cab6415101
 /deepseek-ai-dsh-wasd-plugins/model-experience/the-share-section-and-the-share-card/what-the-model-sees/the-share-section-before-its-example-block:
   en: 0f5e5cbc5a28d88d
   zh: 6359b726be84d71a
@@ -162,14 +162,14 @@
   en: 6d33f7fe830e5426
   zh: 6bf153869c60c5c8
 /deepseek-ai-dsh-wasd-plugins/model-experience/the-share-section-and-the-share-card/token-effect:
-  en: f5dbe1f7c5ef8ed7
-  zh: 172eac84576b82c5
+  en: b9217a449a8f8685
+  zh: a71659167d54c241
 /deepseek-ai-dsh-wasd-plugins/model-experience/the-share-section-and-the-share-card/kv-cache-effect:
   en: 4364aa0cc25cfd05
   zh: 3f72ae8327d26a6e
 /deepseek-ai-dsh-wasd-plugins/known-limitations-and-deferred-work:
-  en: 2de8353cb3d524e4
-  zh: 85fd12f25bbb6e1a
+  en: 7c3ea7f937e002c6
+  zh: 43ffe267050d09b9
 /deepseek-ai-dsh-wasd-plugins/known-limitations-and-deferred-work/dev-note:
   en: 40634518ba5c4d88
   zh: 9e28d2c464e5e2c7

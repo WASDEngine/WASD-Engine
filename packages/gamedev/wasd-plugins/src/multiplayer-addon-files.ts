@@ -141,9 +141,9 @@ export const SHIPPED_ADDON_FILES: Readonly<Record<string, readonly Readonly<Reco
       'internal/signal_client.gd': '645bba006c8a2e27869710c23452e2c6db148cfb713fdfee1c849fbea919936f',
       'internal/tokens.gd': '44f7cd8a2725ad85e8ff48d3357913d2a98caab6e66cdb246edf415c5d8f9826',
       'internal/voice.gd': '04085049e3bfa8cbca7d173e4636cbb5eaf4375d98129efda06f3cbcbe355090',
-      'internal/voice_native.gd': '40141df631a675e3f32fe0cac42a5b535e5402c382de290f43db8c3113aed4b6',
-      'internal/voice_test.gd': '7bdeb23bd80dc909168d7eacfa4497374787c6caf1091a9f5a869ed68f3b5dc2',
-      'internal/voice_web.gd': 'e8dcebef82d12ef16854f0a8afb2597c9074a9a24a683f6c2c578d28011d5597',
+      'internal/voice_native.gd': '3fe3b5f7add1a973008e2e546d25c9b748a02e33090dc0925484e1fd4401fd12',
+      'internal/voice_test.gd': 'dbbae29c3af5614f46ee20a3db610d6b91dd80448539c6fa2c78052525ff07df',
+      'internal/voice_web.gd': 'cc2f5e1671785dda349686d821ea110449cbc2b51db690f6027141e07adfc848',
       'internal/web_bridge.gd': 'fe466bd7bdcefefe49880f266b7a97946049db03bace164cbf662606d709ee84',
       'plugin.cfg': '292734d27ddbb10e9e1c764a7c4098ab02ddc6feef517a6267db4a18000bcdca',
       'plugin.gd': '51251ff3e0555ad127ebb75bd4aac328ef08ea824e445a59a273a5dcc9664b1e',
@@ -170,6 +170,7 @@ export const SHIPPED_ADDON_DOCS: Readonly<Record<string, readonly string[]>> = {
     'de28e89c50ab2f5e142632168e8b24de7b799667a3e6a07bd951466c69d3f8ae',
     'de4e198f4ce3d9a2b1a5cbf54038ace89fba9247759f6bacebc9eb2a080de474',
     '693068c49f41bf0662b3af8bee491c05adb7c2739d90c5fdf6ab610d03e57918',
+    '49967a9ae73dfc7e45ff5ba00d38c1bffff9aa251a70afd32400ac91cb62cdfc',
   ],
   'README.zh.md': [
     '69a4b42c89bcd3fb3b7e106a8b36f0959e625275be29affbb81488604c8a1f2b',
@@ -183,6 +184,7 @@ export const SHIPPED_ADDON_DOCS: Readonly<Record<string, readonly string[]>> = {
     '9dd4b7bf76a602e37e94a87538554eaee2f1e8db0f6e8daa6dea6e61117f1609',
     '574192151899c7b26f6e21b93e928452c7e18a4d8b6fd0679a0b047cb55f78e2',
     '287674ebf290f789bd749cfd735e91bdd7e36882a121107c8bc35195ab384879',
+    '9d94369db44ff4a795ed6a9f5b22cc5f24688b82066f6c3943708fcdcce4dbbc',
   ],
 }
 

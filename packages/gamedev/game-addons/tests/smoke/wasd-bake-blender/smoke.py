@@ -1,4 +1,4 @@
-"""Smoke test for the wasd-bake-blender catalog entry (WASD Bake 1.0.0 on bpy 5.2.3). Assumes the extension is enabled.
+"""Smoke test for the wasd-bake-blender catalog entry (WASD Bake 1.0.0 on bpy 5.2.5). Assumes the extension is enabled.
 
 Bakes a crate of two node materials, one of them metal, into images and one material; bakes a bumpy ball onto a
 smooth one of few faces, twice; bakes occlusion into vertex colors; and exports each to a .glb, checking what each

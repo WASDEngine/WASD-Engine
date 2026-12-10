@@ -3,7 +3,7 @@
  * that ships inside Blender, runs an add-on's setup script with its asset folder, names what it enabled, enables them
  * and runs the setup again after `new_scene` or executed code loaded factory settings, keeps Blender's user resources in
  * the folder the Host names, and explains an add-on it cannot enable, such as one that the user turned off in the
- * Add-ons dialog. Runs with uv's cached bpy 5.2.3 and skips without it.
+ * Add-ons dialog. Runs with uv's cached bpy 5.2.5 and skips without it.
  */
 import { spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -17,7 +17,7 @@ import { ADDON_STORE_VARIABLE, childEnvironment, findUv, nodeBlenderSetupHost } 
 
 const WORKER = fileURLToPath(new URL('../py/wasd_blender_worker.py', import.meta.url))
 const uv = await findUv({ uvPath: '' }, nodeBlenderSetupHost(64 * 1024))
-const uvRun = (uvPath: string): string[] => [uvPath, 'run', '--offline', '--python', '3.13', '--no-project', '--with', 'bpy==5.2.3', 'python', '-I']
+const uvRun = (uvPath: string): string[] => [uvPath, 'run', '--offline', '--python', '3.13', '--no-project', '--with', 'bpy==5.2.5', 'python', '-I']
 const bpyCached = uv !== undefined && spawnSync(uv, [...uvRun(uv).slice(1), '-c', 'import bpy'], { stdio: 'ignore', timeout: 300_000 }).status === 0
 
 const MANIFEST = 'schema_version = "1.0.0"\nid = "probe_ext"\nversion = "1.0.0"\nname = "Probe"\ntagline = "Probe extension"\nmaintainer = "Test"\ntype = "add-on"\nblender_version_min = "4.2.0"\nlicense = ["SPDX:GPL-3.0-or-later"]\n'
@@ -63,9 +63,9 @@ describe.skipIf(!bpyCached)('wasd_addons in the Blender worker', () => {
       format: 1,
       addons: {
         'probe-ext': { module: 'probe_ext', kind: 'extension', version: '1.0.0', setup, assets: join(root, 'assets', 'probe-ext') },
-        'rigify': { module: 'rigify', kind: 'core', version: '5.2.3' },
+        'rigify': { module: 'rigify', kind: 'core', version: '5.2.5' },
         'missing-ext': { module: 'missing_ext', kind: 'extension', version: '1.0.0' },
-        'lost-assets': { module: 'rigify', kind: 'core', version: '5.2.3', setup, assets: join(root, 'assets', 'nowhere') },
+        'lost-assets': { module: 'rigify', kind: 'core', version: '5.2.5', setup, assets: join(root, 'assets', 'nowhere') },
         'turned-off': { module: 'off_ext', kind: 'extension', version: '1.0.0', allowed: false, message: TURNED_OFF },
       },
     }))

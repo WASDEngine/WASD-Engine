@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: CC0-1.0
 # The voice backend of test runs (WASD_TEST_VOICE): while its player's turn to talk lasts, it makes one packet of
-# PACKET_BYTES every 40 ms, the size of 40 ms of speech at 24 kbit/s, and it plays nothing. It lets a test run measure
+# PACKET_BYTES every 40 ms, the size of 40 ms of speech at 32 kbit/s, and it plays nothing. It lets a test run measure
 # what voice costs and check who hears whom without a microphone or speakers.
 extends RefCounted
 
-const PACKET_BYTES := 120
+const PACKET_BYTES := 160
 const FRAME_SECONDS := 0.04
 ## The frame flags of 40 ms packets (voice_native.gd).
 const FLAGS_40MS := 1

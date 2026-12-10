@@ -235,7 +235,7 @@ export function nodeRuntimeUnpackHost(outputLimit: number): RuntimeUnpackHost {
  * The folder that a packed runtime unpacks into: `<dataRoot>/runtime/<version>`, where even a long user name leaves
  * the deepest files of a runtime well inside Windows' path length limit.
  * @param dataRoot - the plugin's data directory.
- * @param version - the runtime version, such as `5.2.3-wasd.1`.
+ * @param version - the runtime version, such as `5.2.5-wasd.1`.
  * @param platform - selects the path syntax.
  * @returns the folder.
  */
