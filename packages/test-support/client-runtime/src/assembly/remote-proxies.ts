@@ -28,6 +28,7 @@ const SELF_MOUNTED_NAMESPACES: Readonly<Record<string, string>> = {
   gameAddons: '@deepseek-ai/dsh-game-addons',
   pluginEvents: '@deepseek-ai/dsh-client-hmr',
   remoteConnection: '@deepseek-ai/dsh-client-remote-connection',
+  wasdPlugins: '@deepseek-ai/dsh-wasd-plugins',
 }
 
 /**

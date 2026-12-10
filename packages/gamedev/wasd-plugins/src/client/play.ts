@@ -2,10 +2,12 @@
  * The Play page's shared parts: its main panel id, the WASD Engine game links that the site's Install and in-app Play
  * buttons write (`wasdengine://games/<slug>`, with `install=1` or `play=1` and, for an earlier version of a
  * single-player game, `v=<n>`), the navigator through which the sidebar's Play button and the app's game links send the
- * page to an address on the site, and the Play request that a game page's Play button started.
+ * page to an address on the site, the Play request that a game page's Play button started, and the status of a game in
+ * the library that the Play page tells the site's page of that game, whose Install button shows it.
  */
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { WasdLibraryTask, WasdLibraryView } from '../types.ts'
 import type { LaunchFailure } from './PlayLibrary.tsx'
 
 /** The main panel of the Play page. */
@@ -128,4 +130,64 @@ export function createPlayNavigator(): PlayNavigator {
     },
     last: () => shown,
   }
+}
+
+/**
+ * What the Play page tells the site's page of a game about that game in the library, so the page's Install button
+ * shows it: the library's download of the game while it runs or after it failed, and the version installed. It names
+ * nothing else of the library, and no failure's message, which can carry the computer's folders.
+ */
+export interface SiteInstallStatus {
+  /** The game's address on the site, `/games/<slug>`. */
+  readonly slug: string
+  /** Where the library's download of the game stands; absent while it has none. */
+  readonly task?: WasdLibraryTask['state']
+  /** How much of the download arrived, in whole percent, while it downloads and its size is known. */
+  readonly percent?: number
+  /** The version installed on this computer; absent while the game is not installed. */
+  readonly installed?: number
+}
+
+/** The window event through which the site's page of a game hears its {@link SiteInstallStatus}, as `detail`. */
+export const SITE_INSTALL_EVENT = 'wasdengine-install'
+
+/**
+ * The status the Play page tells the site's page at an address.
+ * @param url - the address the Play page shows.
+ * @param site - the site's origin.
+ * @param library - the library.
+ * @returns the status of the game whose page the address is, or undefined for any other page.
+ */
+export function siteInstallStatus(url: string, site: string, library: WasdLibraryView): SiteInstallStatus | undefined {
+  let page: URL
+  try {
+    page = new URL(url)
+  } catch {
+    // Not an address: no game's page.
+    return undefined
+  }
+  const [, games, slug, ...rest] = page.pathname.split('/')
+  if (page.origin !== site || games !== 'games' || slug === undefined || !SLUG.test(slug) || rest.length > 0) return undefined
+  const task = library.tasks.find(item => item.slug === slug)
+  const game = library.games.find(item => item.slug === slug)
+  const sized = task?.state === 'downloading' && task.totalBytes > 0
+  return {
+    slug,
+    ...task === undefined ? {} : { task: task.state },
+    ...sized ? { percent: Math.min(100, Math.floor(task.receivedBytes / task.totalBytes * 100)) } : {},
+    ...game === undefined ? {} : { installed: game.version },
+  }
+}
+
+/**
+ * The script that tells the site's page a status: run in the Play page's guest, it dispatches
+ * {@link SITE_INSTALL_EVENT} on the page's window, with the status as `detail`, only while the guest shows the site,
+ * so a page that replaced it meanwhile hears nothing.
+ * @param site - the site's origin.
+ * @param status - the status.
+ * @returns the script.
+ */
+export function siteInstallScript(site: string, status: SiteInstallStatus): string {
+  const event = `new CustomEvent(${JSON.stringify(SITE_INSTALL_EVENT)}, { detail: ${JSON.stringify(status)} })`
+  return `location.origin === ${JSON.stringify(site)} && window.dispatchEvent(${event})`
 }

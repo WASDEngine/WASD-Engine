@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /**
  * The Play page's window half: game links, the navigator, the sidebar's Play and Build switch, the Play page in a
- * browser and in the Desktop app, with the status of a game page's Play and the game library that opens beside it, and
- * the follower that opens the Desktop shell's game links.
+ * browser and in the Desktop app, with the status of a game page's Play, the game library that opens beside it, and the
+ * status of its game that a game's page on the site hears, and the follower that opens the Desktop shell's game links.
  */
+import { runInNewContext } from 'node:vm'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -12,7 +13,10 @@ import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-worksp
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { followGameLinks, linkInstalls } from '../src/client/library.ts'
 import { en } from '../src/client/locales.ts'
-import { createPlayNavigator, gamePage, parseGameLink, PLAY_PANEL, type PlayNavigation, type PlayRequest } from '../src/client/play.ts'
+import {
+  createPlayNavigator, gamePage, parseGameLink, PLAY_PANEL, SITE_INSTALL_EVENT, siteInstallScript, siteInstallStatus,
+  type PlayNavigation, type PlayRequest, type SiteInstallStatus,
+} from '../src/client/play.ts'
 import { PlayBuildToggle, type PlayBuildToggleProps } from '../src/client/PlayBuildToggle.tsx'
 import { PlayPage, type PlayPageProps } from '../src/client/PlayPage.tsx'
 import { PlayLibrary, type LaunchFailure } from '../src/client/PlayLibrary.tsx'
@@ -118,6 +122,49 @@ describe('game links', () => {
       expect(opened).toEqual(['sky-keep:false:false:2', 'sky-keep:false:false:2', 'sky-keep:false:false:2', 'sky-keep:true:false:2'])
     })
     stop()
+  })
+
+  it('tells the site\'s page of a game about its download and installed version, and tells no other page', () => {
+    const library: WasdLibraryView = {
+      supported: true,
+      tasks: [
+        { slug: 'sky-keep', title: 'Sky Keep', version: 2, state: 'downloading', receivedBytes: 999, totalBytes: 1000 },
+        { slug: 'new-one', title: 'new-one', version: 0, state: 'downloading', receivedBytes: 0, totalBytes: 0 },
+        { slug: 'packing', title: 'Packing', version: 3, state: 'installing', receivedBytes: 10, totalBytes: 10 },
+        {
+          slug: 'broken', title: 'Broken', version: 1, state: 'failed', receivedBytes: 0, totalBytes: 0,
+          message: 'The download of Broken could not be unpacked: /Users/someone/Library/broken.zip',
+        },
+      ],
+      games: [{ id: 'g1', slug: 'sky-keep', title: 'Sky Keep', version: 1, latestVersion: 2, platform: 'macos', bytes: 10, installedAt: '2026-11-13T00:00:00Z' }],
+    }
+    expect(siteInstallStatus('https://site.test/games/sky-keep?v=1#top', SITE, library))
+      .toEqual({ slug: 'sky-keep', task: 'downloading', percent: 99, installed: 1 })
+    // Before the site named the download's size, the page hears no progress.
+    expect(siteInstallStatus('https://site.test/games/new-one', SITE, library)).toEqual({ slug: 'new-one', task: 'downloading' })
+    expect(siteInstallStatus('https://site.test/games/packing', SITE, library)).toEqual({ slug: 'packing', task: 'installing' })
+    // A failure's message, which can name the computer's folders, stays in the app.
+    expect(siteInstallStatus('https://site.test/games/broken', SITE, library)).toEqual({ slug: 'broken', task: 'failed' })
+    expect(siteInstallStatus('https://site.test/games/quiet', SITE, library)).toEqual({ slug: 'quiet' })
+    const others = [
+      'https://site.test/explore', 'https://site.test/games', 'https://site.test/games/sky-keep/more', 'https://site.test/games/Sky',
+      'https://ads.example/games/sky-keep', 'about:blank#lease-1', 'not a url',
+    ]
+    for (const other of others) expect(siteInstallStatus(other, SITE, library), other).toBeUndefined()
+  })
+
+  it('tells a status through an event on the page\'s window, only while the guest shows the site', () => {
+    const status: SiteInstallStatus = { slug: 'sky-keep', task: 'downloading', percent: 40, installed: 1 }
+    const heard: unknown[] = []
+    const run = (origin: string): void => {
+      const page = new EventTarget()
+      page.addEventListener(SITE_INSTALL_EVENT, (event) => { heard.push((event as CustomEvent<unknown>).detail) })
+      runInNewContext(siteInstallScript(SITE, status), { location: { origin }, window: page, CustomEvent })
+    }
+    run('https://ads.example')
+    expect(heard).toEqual([])
+    run(SITE)
+    expect(heard).toEqual([status])
   })
 })
 
@@ -268,15 +315,17 @@ describe('PlayPage in the Desktop app', () => {
     let shown = 'about:blank#lease-1'
     const loadURL = vi.fn((url: string) => { shown = url; return Promise.resolve() })
     const setUserAgent = vi.fn()
+    const executeJavaScript = vi.fn((_code: string) => Promise.resolve<unknown>(true))
     Object.assign(guest, {
-      setUserAgent, loadURL, getURL: () => shown, getTitle: () => 'Explore games',
+      setUserAgent, loadURL, executeJavaScript, getURL: () => shown, getTitle: () => 'Explore games',
       canGoBack: () => false, canGoForward: () => false, goBack: vi.fn(), goForward: vi.fn(), reload: vi.fn(),
     })
-    const arrive = (url: string): void => {
+    /** The guest shows `url`: by loading a page, or, with `did-navigate-in-page`, as the site shows it without loading one. */
+    const arrive = (url: string, event: 'did-navigate' | 'did-navigate-in-page' = 'did-navigate'): void => {
       shown = url
-      guest.dispatchEvent(new Event('did-navigate'))
+      guest.dispatchEvent(new Event(event))
     }
-    return { props, guest, loadURL, setUserAgent, navigation, library, playing, remember, openExternal, arrive }
+    return { props, guest, loadURL, setUserAgent, executeJavaScript, navigation, library, playing, remember, openExternal, arrive }
   }
 
   it('gives the site the page, with the game library closed until the toolbar opens it', async () => {
@@ -353,6 +402,39 @@ describe('PlayPage in the Desktop app', () => {
     await vi.waitFor(() => { expect(page.loadURL).toHaveBeenCalledTimes(1) })
     expect(page.props.signIn).toHaveBeenLastCalledWith('/games/sky-keep?v=2')
     expect(page.loadURL).toHaveBeenCalledWith('https://site.test/games/sky-keep?v=2')
+  })
+
+  it('tells the site\'s page of a game its download as the library changes it, once each, and tells no other page', async () => {
+    const page = await desktopPage(() => Promise.resolve(undefined))
+    const told = (status: SiteInstallStatus): string => siteInstallScript('https://site.test', status)
+    const downloading = (slug: string, receivedBytes: number) => ({
+      slug, title: slug, version: 2, state: 'downloading' as const, receivedBytes, totalBytes: 100,
+    })
+    page.guest.dispatchEvent(new Event('dom-ready'))
+    await vi.waitFor(() => { expect(page.loadURL).toHaveBeenCalledWith('https://site.test/explore') })
+    // Explore loads: no game's page, so nothing to tell.
+    page.guest.dispatchEvent(new Event('dom-ready'))
+    expect(page.executeJavaScript).not.toHaveBeenCalled()
+    // The site shows a game's page without loading one.
+    await act(async () => { page.arrive('https://site.test/games/sky-keep', 'did-navigate-in-page') })
+    expect(page.executeJavaScript.mock.calls).toEqual([[told({ slug: 'sky-keep' })]])
+    await act(async () => { page.library.set({ supported: true, tasks: [downloading('sky-keep', 40)], games: [] }) })
+    expect(page.executeJavaScript).toHaveBeenLastCalledWith(told({ slug: 'sky-keep', task: 'downloading', percent: 40 }))
+    // Another game's download leaves this page's status as it was, so the page hears nothing new.
+    await act(async () => { page.library.set({ supported: true, tasks: [downloading('sky-keep', 40), downloading('other', 5)], games: [] }) })
+    expect(page.executeJavaScript).toHaveBeenCalledTimes(2)
+    // A page that loads again hears the status again.
+    page.guest.dispatchEvent(new Event('dom-ready'))
+    expect(page.executeJavaScript).toHaveBeenCalledTimes(3)
+    const game: WasdLibraryGame = {
+      id: 'g1', slug: 'sky-keep', title: 'Sky Keep', version: 2, latestVersion: 2, platform: 'macos', bytes: 100, installedAt: '2026-12-10T00:00:00Z',
+    }
+    await act(async () => { page.library.set({ supported: true, tasks: [], games: [game] }) })
+    expect(page.executeJavaScript).toHaveBeenLastCalledWith(told({ slug: 'sky-keep', installed: 2 }))
+    // A page that went away while it was told changes nothing.
+    page.executeJavaScript.mockRejectedValueOnce(new Error('the page went away'))
+    await act(async () => { page.arrive('https://site.test/games/other', 'did-navigate-in-page') })
+    expect(page.executeJavaScript).toHaveBeenLastCalledWith(told({ slug: 'other' }))
   })
 })
 
