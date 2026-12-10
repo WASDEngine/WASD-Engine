@@ -1,9 +1,9 @@
 /**
  * The sidebar's game list while the user builds games with another agent, in place of the Workspace browser with its
  * folders of Sessions: the Game Projects heading over one button per game project, most recently active first, with
- * the project whose Session the window shows marked as current. A button opens the project's Session, so the projects
- * view in the main column marks its tile and the right column shows its Game tab. In the rail, each game shows as its
- * initial, named by a tooltip.
+ * the project whose Session the window shows marked as current. A button opens the project's Session and expands its
+ * right column (`open-game.ts`), so the projects view in the main column marks its tile and the right column shows the
+ * project's tabs, such as its Game tab. In the rail, each game shows as its initial, named by a tooltip.
  */
 import { useMemo } from 'react'
 import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -14,10 +14,10 @@ import type { NS } from './locales.ts'
 import { initial, projectRows } from './projects.ts'
 import css from './AgentProjectList.module.css'
 
-/** Registration-side operations of {@link AgentProjectList}. */
+/** Registration-side operations of {@link AgentProjectList}, which the projects view shares for its tiles. */
 export interface AgentProjectListInjected {
   /**
-   * Open the game project's Session in the main column.
+   * Open the game project: the window shows its Session and expands the Session's right column.
    * @param workspaceId - the project.
    */
   readonly open: (workspaceId: WorkspaceId) => void

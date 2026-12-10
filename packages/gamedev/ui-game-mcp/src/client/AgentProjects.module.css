@@ -114,6 +114,42 @@
   display: none;
 }
 
+/* The square's button, over the picture and under the pills in its middle, which opens the project. The tile shows its
+   focus ring as the New game tile does, and outlines the square while the pointer is on the button. */
+.open {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.open:focus-visible {
+  outline: none;
+}
+
+.project .tile {
+  transition: border-color 120ms ease;
+}
+
+.tile:has(> .open:focus-visible) {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .tile:has(> .open:hover) {
+    border-color: var(--dsw-alias-state-business-primary);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .project .tile {
+    transition: none;
+  }
+}
+
 .play {
   position: absolute;
   inset: 0;

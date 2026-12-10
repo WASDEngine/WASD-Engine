@@ -25,6 +25,7 @@ const PREFIX = 'remote.'
 
 /** Namespaces a roster package mounts through its own generated Remote client; a proxy would collide with that mount. */
 const SELF_MOUNTED_NAMESPACES: Readonly<Record<string, string>> = {
+  gameAddons: '@deepseek-ai/dsh-game-addons',
   pluginEvents: '@deepseek-ai/dsh-client-hmr',
   remoteConnection: '@deepseek-ai/dsh-client-remote-connection',
 }

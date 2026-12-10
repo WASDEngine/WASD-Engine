@@ -219,7 +219,7 @@ export function apply(ctx: Context, config: Required<Config> = Config({})): void
     kind: TAB_KIND,
     priority: 'builtin',
     title: () => t('tab.title'),
-    guide: [{ id: 'browse', order: 45, title: () => t('guide.title'), description: () => t('guide.description'), icon: AssetsGlyph }],
+    guide: [{ id: 'browse', order: 2, title: () => t('guide.title'), description: () => t('guide.description'), icon: AssetsGlyph }],
   }), 'ui-game-assets: Assets tab type')
   ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab', key: TAB_ID, locale: NS, inject: tabFace,

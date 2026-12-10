@@ -108,7 +108,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 <details>
 <summary>实现细节——点击展开</summary>
 
-浏览器插件在右侧栏的标签页注册表中注册 `assets` 页面类型，带一个顺序为 45 的引导项（位于「游戏」标签页的引导项之后），并以该类型的 id 在 `sidebar.right.pane.tab` 座位中注册其主体与标签标题。每个 Session 的状态是一个 `AssetsSource`，它在两个快照存储中保存扫描结果与读者的选择，主体以 `useScan` 与 `useView` 读取；它在主体第一次取得 face 时创建，并随 Session 的作用域或插件一起释放。主体不会保持挂载，因此隐藏的标签页会释放其 WebGL 上下文，标签页回来时状态会再次显示。一次选择可以带上要播放的动画和一个请求编号，因此 agent 的每次请求只播放一次。
+浏览器插件在右侧栏的标签页注册表中注册 `assets` 页面类型，带一个顺序为 2 的引导项（位于「游戏」标签页的引导项之后），并以该类型的 id 在 `sidebar.right.pane.tab` 座位中注册其主体与标签标题。每个 Session 的状态是一个 `AssetsSource`，它在两个快照存储中保存扫描结果与读者的选择，主体以 `useScan` 与 `useView` 读取；它在主体第一次取得 face 时创建，并随 Session 的作用域或插件一起释放。主体不会保持挂载，因此隐藏的标签页会释放其 WebGL 上下文，标签页回来时状态会再次显示。一次选择可以带上要播放的动画和一个请求编号，因此 agent 的每次请求只播放一次。
 
 扫描通过 `workspaceFiles.list` 以广度优先方式遍历工作区，同时最多列出六个文件夹。它记录 Host 报告的文件夹路径集合，这些路径指向链接解析到的文件夹，因此指向已列出文件夹的链接或循环只会列出一次。以 `workspace-file/not-found` 失败的列出属于遍历期间被删除的文件夹；其他失败计为无法读取的文件夹。
 

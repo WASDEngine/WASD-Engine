@@ -85,6 +85,12 @@
     },
     {
       "path": "../../interaction/action-cards"
+    },
+    {
+      "path": "../../client/resources"
+    },
+    {
+      "path": "../../client/ui-sidebar-documentpreview/tsconfig.client.json"
     }
   ]
 }

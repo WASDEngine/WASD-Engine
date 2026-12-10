@@ -21,6 +21,7 @@ import type { DesktopGameLayerBridge, GodotFollowItem, GodotViewItem } from '../
 import { failureOf, type GameFailure } from './actions.ts'
 import { GODOT_CARD_TOOLS, GodotToolCard } from './cards.tsx'
 import { nextFrame } from './frames.ts'
+import { GameGuideCard } from './GameGuideCard.tsx'
 import { GameTab, GameTabTitle, type GameTabInjected } from './GameTab.tsx'
 import { GameControllerIcon } from './icon.tsx'
 import { LayerHoles, presentLayer, type LayerPresentation } from './layer.ts'
@@ -187,7 +188,8 @@ function registerUi(ctx: Context): void {
     priority: 'builtin',
     keepMounted: true,
     title: () => t('tab.title'),
-    guide: [{ id: 'play', order: 40, title: () => t('guide.title'), description: () => t('guide.description'), icon: GameControllerIcon }],
+    // The guide's first card, before the Assets and Audio cards (2 and 3) and the Browser and Workspace files cards (5 and 10).
+    guide: [{ id: 'play', order: 1, title: () => t('guide.title'), description: () => t('guide.description'), icon: GameControllerIcon }],
   }), 'godot: Game tab type')
   // Closing the tab stops the Session's game, as Stop does; a game left running keeps rendering and using the CPU.
   ctx.effect(() => ctx.sidebarRight.registerCloseHandler(TAB_KIND, (sessionId) => {
@@ -201,6 +203,9 @@ function registerUi(ctx: Context): void {
   ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab.title', key: TAB_ID, locale: NS,
   }, GameTabTitle))
+  ctx.slots.inject('sidebar.right.tab.guide.entry', () => ctx.slots.register({
+    name: 'sidebar.right.tab.guide.entry', key: TAB_ID,
+  }, GameGuideCard))
   ctx.slots.inject('tool.call.toolview', function* () {
     for (const key of GODOT_CARD_TOOLS) yield ctx.slots.register({ name: 'tool.call.toolview', key, locale: NS }, GodotToolCard)
   })
