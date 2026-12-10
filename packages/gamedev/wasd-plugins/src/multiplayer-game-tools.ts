@@ -74,7 +74,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
 
   const guide = defineTool({
     name: 'wasd_multiplayer_guide',
-    description: 'Explain the two ways a Godot game goes online with WASD Engine, with the live server sizes and prices, and recommend one for this game. Player-hosted is free: one player\'s game hosts and friends join with a code. A dedicated server runs the game\'s server build around the clock for a monthly price by size. Players sign in with a WASD Engine account in both. Also lists the voice chat options, lobby, party, and proximity, for the user to choose from. Call it before setting up multiplayer, and show the user its for_user text so they choose.',
+    description: 'Explain the two ways a Godot game goes online with WASD Engine, with the live server sizes and prices, and recommend one for this game. Player-hosted is free: one player\'s game hosts, friends join with a code, and WASD Engine brokers the connection as a free service. A dedicated server runs the game\'s server build around the clock for a monthly price by size. Players sign in with a WASD Engine account in both. Also lists the voice chat options, lobby, party, and proximity, for the user to choose from. Call it before setting up multiplayer, and show the user its for_user text so they choose.',
     parameters: {
       project: PROJECT,
       genre: { type: 'string', description: 'What kind of game it is, such as "co-op shooter" or "survival sandbox".' },
@@ -131,7 +131,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
       const free = plans === undefined ? undefined : freeServersLine(plans)
       const lines = [
         'There are two ways to put this game online, and players sign in with a WASD Engine account in both:',
-        '- Player-hosted (free): one player\'s game hosts and friends join with a code. 2 to 8 players works well. The session ends when the host leaves, and a host playing in a browser has to keep the game\'s tab open and in front.',
+        '- Player-hosted (free): one player\'s game hosts and friends join with a code. WASD Engine still brokers the connection, as a free service: it runs the lobbies, connects each player to the host, and relays the connection for players whose networks block a direct one, up to a monthly fair-use amount per game. 2 to 8 players works well. The session ends when the host leaves, and a host playing in a browser has to keep the game\'s tab open and in front.',
         plans === undefined
           ? `- Dedicated server (a monthly price by size): WASD Engine runs the game's server, and anyone can join at any time. ${SLEEP_FALLBACK}`
           : `- Dedicated server (from ${formatPrice(Math.min(...plans.sizes.map(size => size.price_cents)), plans.currency)} a month): WASD Engine runs the game's server in ${plans.region.name}, and anyone can join at any time. ${plans.sleep?.summary ?? SLEEP_FALLBACK} ${plans.bandwidth_policy.at_limit}`,
@@ -307,7 +307,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
           project_changed: after !== before,
           next_steps: nextSteps,
           for_user: (mode === 'player_hosted'
-            ? `The game is set up for player-hosted multiplayer, up to ${String(maxPlayers)} players. It costs nothing: one player's game hosts and friends join with a code, signed in with a WASD Engine account.`
+            ? `The game is set up for player-hosted multiplayer, up to ${String(maxPlayers)} players. It costs nothing: one player's game hosts and friends join with a code, signed in with a WASD Engine account, and WASD Engine brokers the connection as a free service.`
             : `The game is set up for a dedicated server, up to ${String(maxPlayers)} players. The server needs a monthly size, which you choose before anything is bought; players sign in with a WASD Engine account.`)
             + (voice === '' ? '' : ` It has ${VOICE_CHOICES.find(choice => choice.mode === voice)?.title.toLowerCase() ?? voice} voice chat, ${autoStart ? 'which turns on as each player hosts or joins' : 'which each player turns on in the game'}, with ${pushToTalk === '' ? 'an open microphone' : pushToTalk === 'voice_talk' ? 'push-to-talk on V' : 'push-to-talk'}.`),
         }

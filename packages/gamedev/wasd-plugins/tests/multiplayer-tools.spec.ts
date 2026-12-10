@@ -108,9 +108,11 @@ describe('wasd_multiplayer_guide', () => {
     const { value, text } = await call(multiplayerToolDefinitions(host, appSurface().surface), 'wasd_multiplayer_guide', { persistent_world: true })
     expect(value.recommendation).toEqual({ mode: 'dedicated', reason: 'The world has to last between sessions, open to every player, which a dedicated server does: it saves the world while nobody plays and wakes when a player joins.' })
     expect((value.modes as { id: string; cost: string }[]).map(mode => [mode.id, mode.cost])).toEqual([
-      ['player_hosted', 'Free for the developer and the players.'],
+      ['player_hosted', 'Free for the developer and the players; WASD Engine brokers the connection as a free service.'],
       ['dedicated', 'From $5 a month per server, by size.'],
     ])
+    // A player-hosted game still connects through WASD Engine, which the comparison says costs nothing.
+    expect(text).toContain('- Player-hosted (free): one player\'s game hosts and friends join with a code. WASD Engine still brokers the connection, as a free service: it runs the lobbies, connects each player to the host, and relays the connection for players whose networks block a direct one, up to a monthly fair-use amount per game.')
     // The site says how servers sleep and which sizes stay on.
     expect(text).toContain('- Dedicated server (from $5 a month): WASD Engine runs the game\'s server in Oregon, and anyone can join at any time. A server with no players for 15 minutes sleeps, keeping its world, and wakes in a few seconds when a player joins. Medium, Large, and XL servers can stay on instead')
     expect(text).toContain('- Small (small): $5 a month; about 10 players at once and 1,500 player-hours a month; 0.125 cores guaranteed, bursts to 1 core; 256 MB RAM; 150 GB bandwidth a month; 5 GB storage')
@@ -157,6 +159,7 @@ describe('wasd_multiplayer_setup', () => {
 
     const again = await call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted', max_players: 4 })
     expect(again.value).toMatchObject({ mode: 'player_hosted', max_players: 4, project_changed: false })
+    expect(again.value.for_user).toBe('The game is set up for player-hosted multiplayer, up to 4 players. It costs nothing: one player\'s game hosts and friends join with a code, signed in with a WASD Engine account, and WASD Engine brokers the connection as a free service.')
     expect(await readFile(join(dir, 'project.godot'), 'utf8')).toBe(project)
     expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toContain('mode="player_hosted"\nmax_players=4\n')
     await expect(call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted', max_players: 17 })).rejects.toThrow('max_players must be a whole number from 2 to 16 for player_hosted.')
@@ -639,6 +642,8 @@ describe('multiplayer tools of connected agents', () => {
     expect(provider.tools().map(entry => entry.name)).toEqual([...MULTIPLAYER_TOOLS])
     expect(provider.instructions).toContain(MULTIPLAYER_MCP_INSTRUCTIONS)
     expect(provider.description).toMatch(/^Export the game, add online multiplayer, and release it with a share link, /u)
+    expect(MULTIPLAYER_MCP_INSTRUCTIONS).toContain('When your user asks for multiplayer, tell them about both, player-hosted co-op and dedicated servers, even when they ask about one:')
+    expect(MULTIPLAYER_MCP_INSTRUCTIONS).toContain('explain that WASD Engine still brokers a player-hosted game\'s connection, its lobbies, codes, and relay, as a free service.')
     expect(MULTIPLAYER_MCP_INSTRUCTIONS).toContain('State the monthly price and what it includes before suggesting a server, or that it is free while one is left when your user confirms, if wasd_server_plans lists free servers of that size left for your user\'s account,')
   })
 })
@@ -764,7 +769,7 @@ describe('wasd_server_create and wasd_server_change descriptions', () => {
 
 describe('MULTIPLAYER_PROMPT', () => {
   it('states the four rules the agent follows before any cost', () => {
-    expect(MULTIPLAYER_PROMPT).toContain('1. Call wasd_multiplayer_guide first and show the user its comparison with the costs before setting anything up')
+    expect(MULTIPLAYER_PROMPT).toContain('1. Tell them about both ways, player-hosted co-op and dedicated servers, even when they ask about one: call wasd_multiplayer_guide first and show the user its comparison with the costs before setting anything up, and explain that WASD Engine brokers a player-hosted game\'s connection for free.')
     expect(MULTIPLAYER_PROMPT).toContain('2. State the monthly price and what it includes before suggesting a server; when wasd_server_plans lists free servers of a size left for the account, a server of that size is free while one is left when the user confirms, so say that instead.')
     expect(MULTIPLAYER_PROMPT).toContain('3. Let the user choose the size from wasd_server_plans; never pick one for them.')
     expect(MULTIPLAYER_PROMPT).toContain('4. Explain that the owner gets emails at 70%, 90%, and 100% of a server\'s monthly bandwidth, and that at 100% the server stops until its next billing month')

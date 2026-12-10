@@ -7,11 +7,13 @@
  * so the pages together list the whole catalog. The copy of each part is in the `gameAddons` dictionaries under
  * `areas.<key>`.
  *
- * Two more pages are on what WASD Engine itself does for a game rather than its add-ons: playing it together online,
- * whose frame shows one moment of one game on three players' screens, and exporting and sharing it, whose frame shows
- * the game's page at WASD Engine's site beside the Share card. Each lists its ways in place of add-ons. They follow the
- * parts in the Desktop introduction (`INTRODUCTION_AREAS`) and come before them in Your games (`SHOWCASE_AREAS`). Their
- * pictures come from the WASD Engine site's Ship it and Export sections.
+ * More pages are on what WASD Engine itself does for a game rather than its add-ons: playing it together online,
+ * whose frame shows one moment of one game on three players' screens; voice chat, whose frame is a map of a street seen
+ * from above, where one player's voice reaches a player near them and a teammate across the map; and exporting and
+ * sharing it, whose frame shows the game's page at WASD Engine's site beside the Share card. Each lists its ways in
+ * place of add-ons. All three come before the parts in Your games (`SHOWCASE_AREAS`), and all but voice chat follow
+ * them in the Desktop introduction (`INTRODUCTION_AREAS`). Their pictures are also on the WASD Engine site, in its Ship
+ * it and Export sections.
  */
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import audioBackdrop from './assets/areas/audio.webp'
@@ -46,6 +48,7 @@ import physicsWithout from './assets/areas/physics-without.webp'
 import sharingGame from './assets/areas/sharing-little-shrine.webp'
 import elevenLabsLogo from './assets/areas/tool-elevenlabs.svg'
 import superColliderLogo from './assets/areas/tool-supercollider.svg'
+import voiceMap from './assets/areas/voice-chat-map.svg'
 
 /** A version of a scene or a sound: made without WASD Engine, or with it. */
 export type AreaSide = 'without' | 'with'
@@ -152,11 +155,25 @@ export interface AreaView {
   readonly picture: string
 }
 
-/** Key of a way that a page on what WASD Engine itself does lists in place of add-ons; its name is the copy `areas.<key>`. */
-export type AreaWayKey = 'multiplayer.hosted' | 'multiplayer.dedicated' | 'sharing.apps' | 'sharing.web' | 'sharing.link'
+/** A point on a frame's picture, in the picture's pixels (`AREA_PICTURE_SIZE`). */
+export interface AreaPoint {
+  readonly x: number
+  readonly y: number
+}
 
-/** The icon beside a way. */
-export type AreaWayIcon = 'users' | 'server' | 'download' | 'globe' | 'link'
+/** A player on the Voice chat map, at the point where the map draws them. */
+export interface AreaMapPlayer {
+  readonly player: AreaPlayer
+  readonly at: AreaPoint
+}
+
+/** Key of a way that a page on what WASD Engine itself does lists in place of add-ons; its name is the copy `areas.<key>`. */
+export type AreaWayKey =
+  | 'multiplayer.hosted' | 'multiplayer.dedicated' | 'voice.proximity' | 'voice.team' | 'sharing.apps' | 'sharing.web'
+  | 'sharing.link'
+
+/** The icon beside a way; `range` is a dot inside the dashed circle that the Voice chat map draws around a voice. */
+export type AreaWayIcon = 'users' | 'server' | 'range' | 'download' | 'globe' | 'link'
 
 /** What a way costs, where its page says: its copy is `areas.price.<price>`. */
 export type AreaWayPrice = 'free' | 'monthly'
@@ -182,6 +199,31 @@ export interface PlayersArea {
 }
 
 /**
+ * The page on voice chat. Its frame is a map, without text, of a street at night seen from above, where one player
+ * talks: their voice reaches the players within the circle the map draws around them, quieter toward its edge, and a
+ * teammate across the map over the team link the map draws to them.
+ */
+export interface VoiceArea {
+  readonly kind: 'voice'
+  readonly key: 'voice'
+  /** The 16:9 map. */
+  readonly picture: string
+  /** The player who talks, at the circle's center. */
+  readonly talker: AreaMapPlayer
+  /** The player within the circle, who hears the talker because they are near. */
+  readonly near: AreaMapPlayer
+  /** The teammate outside the circle, who hears the talker over the team link. */
+  readonly teammate: AreaMapPlayer
+  /** The circle's radius, in the picture's pixels. */
+  readonly range: number
+  /** Where the map draws what the ways' names label: a point on the circle's edge, and the team link's highest point. */
+  readonly labels: { readonly proximity: AreaPoint; readonly team: AreaPoint }
+  /** The key held to talk, which no language translates: the multiplayer add-on's default. */
+  readonly talkKey: string
+  readonly ways: readonly AreaWay[]
+}
+
+/**
  * The page on exporting and sharing a game. Its frame shows the game's page at WASD Engine's site in a browser, which
  * plays the game and offers its downloads, beside the Share card, whose private link reaches three friends and whose
  * other way lists the game on Explore.
@@ -202,7 +244,7 @@ export interface ShareArea {
 }
 
 /** A page on what WASD Engine itself does for a game, which Your games shows before the parts and the introduction after them. */
-export type ServiceArea = PlayersArea | ShareArea
+export type ServiceArea = PlayersArea | VoiceArea | ShareArea
 
 /** A page of the introduction or a slide of Your games: a part of a game, or a page on what WASD Engine itself does. */
 export type ShowcaseArea = ServiceArea | Area
@@ -302,6 +344,7 @@ export function areaPictures(area: ShowcaseArea): readonly string[] {
     case 'callouts': return [area.picture]
     case 'listen': return [area.backdrop]
     case 'players': return area.views.map(view => view.picture)
+    case 'voice':
     case 'share': return [area.picture]
     default: return assertNever(area, 'ShowcaseArea.kind')
   }
@@ -327,6 +370,23 @@ const MULTIPLAYER: PlayersArea = {
   ],
 }
 
+/** Voice chat: Leo talks, and Maya hears Leo nearby, and Sam, Leo's teammate across the map, over the team link. */
+const VOICE: VoiceArea = {
+  kind: 'voice',
+  key: 'voice',
+  picture: voiceMap,
+  talker: { player: LEO, at: { x: 560, y: 500 } },
+  near: { player: MAYA, at: { x: 742, y: 444 } },
+  teammate: { player: SAM, at: { x: 1352, y: 524 } },
+  range: 250,
+  labels: { proximity: { x: 435, y: 717 }, team: { x: 931, y: 196 } },
+  talkKey: 'V',
+  ways: [
+    { key: 'voice.proximity', icon: 'range' },
+    { key: 'voice.team', icon: 'users' },
+  ],
+}
+
 /** Exporting and sharing: Little Shrine, a game made with WASD Engine, on its page with a private link. */
 const SHARING: ShareArea = {
   kind: 'share',
@@ -349,8 +409,8 @@ const SHARING_INTRODUCTION: ShareArea = { ...SHARING, ways: SHARING.ways.filter(
 /** The pages of the Desktop introduction, in order: the parts of a game, then playing together online and sharing. */
 export const INTRODUCTION_AREAS: readonly [ShowcaseArea, ...ShowcaseArea[]] = [...AREAS, MULTIPLAYER, SHARING_INTRODUCTION]
 
-/** The slides of Your games, in order: playing together online and sharing, then the parts of a game. */
-export const SHOWCASE_AREAS: readonly [ShowcaseArea, ...ShowcaseArea[]] = [MULTIPLAYER, SHARING, ...AREAS]
+/** The slides of Your games, in order: playing together online, voice chat, and sharing, then the parts of a game. */
+export const SHOWCASE_AREAS: readonly [ShowcaseArea, ...ShowcaseArea[]] = [MULTIPLAYER, VOICE, SHARING, ...AREAS]
 
 /** How many add-ons the pages list: the whole catalog, as each add-on belongs to one part. */
 export const AREA_ADDON_COUNT = AREAS.reduce((count, area) => count + area.addons.length, 0)

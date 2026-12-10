@@ -62,8 +62,9 @@ export async function patternImage(width: number, height: number, seed: number, 
  */
 export async function animatedGif(width: number, height: number, delays: readonly number[], seed: number): Promise<Buffer> {
   const frames = Buffer.concat(delays.map((_, index) => pattern(width, height, seed + index)))
+  // A frame's 64 flat colors fit its palette exactly, so dithering would change no pixel and only slow the encoder.
   return await sharp(frames, { raw: { width, height: height * delays.length, channels: 4, pageHeight: height } })
-    .gif({ delay: [...delays], loop: 0 }).toBuffer()
+    .gif({ delay: [...delays], loop: 0, dither: 0 }).toBuffer()
 }
 
 /** One response of the fake web. */
