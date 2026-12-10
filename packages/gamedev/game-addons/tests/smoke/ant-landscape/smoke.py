@@ -1,4 +1,4 @@
-"""Smoke test for the ant-landscape catalog entry (A.N.T. Landscape 0.2.0 on bpy 5.2.3). Assumes it is enabled.
+"""Smoke test for the ant-landscape catalog entry (A.N.T. Landscape 0.2.0 on bpy 5.2.5). Assumes it is enabled.
 
 Generates a seeded terrain grid, checks its size, height range and determinism, bakes the heights into a float EXR
 heightmap and reads it back, exports the mesh to .glb and imports it back.

@@ -67,7 +67,7 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 |---|---|---|
 | `dataRoot` | 必填 | 存放托管的 bpy 环境及其 Python、Windows 版 Desktop 应用解包的运行时、预览、默认渲染结果、`run_script` 的结果和工作脚本副本的绝对目录 |
 | `backend` | `auto` | 由哪种 Blender 运行工具：`auto`、`bpy` 或 `app`（见[后端](#backends)） |
-| `bpyVersion` | `5.2.3` | `bpy` 包的版本，格式为 `major.minor.patch`：[随附的运行时](#shipped-bpy)只在其版本与此相同时运行，uv 也把这个版本安装到托管环境中 |
+| `bpyVersion` | `5.2.5` | `bpy` 包的版本，格式为 `major.minor.patch`：[随附的运行时](#shipped-bpy)只在其版本与此相同时运行，uv 也把这个版本安装到托管环境中 |
 | `pythonVersion` | `3.13` | 托管环境的 Python 次版本号，格式为 `3.<minor>`；所用 bpy 版本必须支持它。随附的运行时自带 Python |
 | `uvPath` | `''` | uv 可执行文件的绝对路径；为空时先搜索 `PATH`，再依次查找 `~/.local/bin/uv`、`/opt/homebrew/bin/uv` 与 `/usr/local/bin/uv`（Windows 上为 `%USERPROFILE%\.local\bin\uv.exe`） |
 | `blenderPath` | `''` | Blender 可执行文件的绝对路径；为空时先使用 `BLENDER_PATH` 环境变量，再查找标准安装位置 |
@@ -96,7 +96,7 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 
 插件在每次启动工作进程时选择后端：首次工具调用时，以及工作进程停止后的那次调用时。因安装错误而安装 uv 或 Blender 后，再次调用工具即可，无需重启宿主。
 
-- **`bpy`** 运行 Blender Python 模块：其 bpy 版本为 `bpyVersion` 时运行 [Desktop 应用随附的运行时](#shipped-bpy)，否则从 uv 在 `dataRoot` 下管理的虚拟环境中运行。首次启动时，uv 把 Python `pythonVersion` 安装到 `uv-python/`，并用 `bpy==<bpyVersion>` 构建 `venv-py<pythonVersion>-bpy<bpyVersion>/`，默认即 `venv-py3.13-bpy5.2.3/`。在 macOS arm64 上使用默认版本时，该环境约占 740 MB，Python 约占 70 MB，uv 还会在自己的缓存中保存下载的包。首次工具调用会等待安装完成，并在结果中报告；之后的启动复用该环境。环境路径上的目录若其 Python 不可执行（例如它在 `uv-python/` 下的解释器已被删除），会被一次全新的安装替换。bpy 模块无法启动时，调用失败并建议删除环境所在的文件夹，以便下一次启动重新安装。没有 uv 时，此后端失败并给出安装步骤。
+- **`bpy`** 运行 Blender Python 模块：其 bpy 版本为 `bpyVersion` 时运行 [Desktop 应用随附的运行时](#shipped-bpy)，否则从 uv 在 `dataRoot` 下管理的虚拟环境中运行。首次启动时，uv 把 Python `pythonVersion` 安装到 `uv-python/`，并用 `bpy==<bpyVersion>` 构建 `venv-py<pythonVersion>-bpy<bpyVersion>/`，默认即 `venv-py3.13-bpy5.2.5/`。在 macOS arm64 上使用默认版本时，该环境约占 740 MB，Python 约占 70 MB，uv 还会在自己的缓存中保存下载的包。首次工具调用会等待安装完成，并在结果中报告；之后的启动复用该环境。环境路径上的目录若其 Python 不可执行（例如它在 `uv-python/` 下的解释器已被删除），会被一次全新的安装替换。bpy 模块无法启动时，调用失败并建议删除环境所在的文件夹，以便下一次启动重新安装。没有 uv 时，此后端失败并给出安装步骤。
 - **`app`** 以后台模式和出厂设置运行已安装的 Blender，因此不会加载用户的启动文件和偏好设置。搜索顺序为 `blenderPath`、`BLENDER_PATH`、macOS 上的 `/Applications/Blender.app` 与 `~/Applications/Blender.app`、`PATH` 上的 `blender`，以及 Windows 上 `%ProgramFiles%\Blender Foundation` 下最新的 `Blender*` 文件夹。
 - **`auto`** 在 Desktop 应用随附 bpy 或插件找到 uv 时使用 `bpy`，否则使用 `app`。uv 无法安装 bpy，或随附的、已安装的 bpy 模块无法启动时，`auto` 回退到已安装的 Blender，并在下一个工具结果中说明并引用失败信息；两者都不可用时，结果会说明如何安装 uv 或 Blender，或如何修复随附的运行时。
 
@@ -276,7 +276,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 ### 用真实 Blender 验证
 
-在仓库根目录运行端到端测试套件。其中 bpy 套件以离线方式运行 uv，因此只有 uv 缓存中已有 bpy 5.2.3 时才会运行；随附套件只有本包的 `runtime/` 文件夹中有本平台的运行时时才会运行，并检查工作进程没有改动运行时的任何文件；app 套件只有找到已安装的 Blender 时才会运行。缺少运行时的套件会被跳过。每个套件还通过 `run_script` 的运行执行脚本，包括在 `.blend` 文件上同时运行四次，在执行的代码和脚本运行中导入模型库，检查带开口的 `blocks()` 墙的灰浆在开口处留在石块后面，用 `build_models` 构建一个模型和一个会失败的脚本及其总览图，并用 `edit_video` 把一个片段、一张图片和一段解说剪成视频。渲染器的排布、字幕和音频电平，以及模型库的排布规则和测量，都不需要 Blender，因此任何 Python 都能运行它们的测试；本包的 `runtime/` 文件夹中有随附的运行时时，同一命令还会用它构建模型，检查 `finish` 把 `material` 预设的图案提亮多少，检查新场景、打开的文件和撤销之后的库，并检查以其他形式给出的种子和 `options` 尺寸，以及给出两次的报告路径：
+在仓库根目录运行端到端测试套件。其中 bpy 套件以离线方式运行 uv，因此只有 uv 缓存中已有 bpy 5.2.5 时才会运行；随附套件只有本包的 `runtime/` 文件夹中有本平台的运行时时才会运行，并检查工作进程没有改动运行时的任何文件；app 套件只有找到已安装的 Blender 时才会运行。缺少运行时的套件会被跳过。每个套件还通过 `run_script` 的运行执行脚本，包括在 `.blend` 文件上同时运行四次，在执行的代码和脚本运行中导入模型库，检查带开口的 `blocks()` 墙的灰浆在开口处留在石块后面，用 `build_models` 构建一个模型和一个会失败的脚本及其总览图，并用 `edit_video` 把一个片段、一张图片和一段解说剪成视频。渲染器的排布、字幕和音频电平，以及模型库的排布规则和测量，都不需要 Blender，因此任何 Python 都能运行它们的测试；本包的 `runtime/` 文件夹中有随附的运行时时，同一命令还会用它构建模型，检查 `finish` 把 `material` 预设的图案提亮多少，检查新场景、打开的文件和撤销之后的库，并检查以其他形式给出的种子和 `options` 尺寸，以及给出两次的报告路径：
 
 ```sh
 pnpm run test:e2e packages/gamedev/blender/tests/blender-worker.e2e.ts
@@ -414,7 +414,7 @@ The other tools work on a Blender session, for rigs, animation, and changes to a
 - **只为 Apple 芯片 macOS 与 Windows x64 随附** — Desktop 应用为 Apple 芯片 macOS 随附 `bpy`，使安装后的应用增大约 770 MB，下载增大约 270 MB；为 Windows x64 随附时，安装程序与安装后的应用增大约 360 MB；Web 与 Linux 用 uv 安装 `bpy` 或使用已安装的 Blender。
 - **Windows 在首次使用时解包** — Windows 上首次启动 Blender 时会把约 1 GB 解包到 `dataRoot`，工具调用会等待解包完成；卸载 WASD Engine 后，解包的运行时仍留在原处；换用新的运行时版本后，首次启动会删除旧版本。EEVEE 渲染（例如 `material` 预览）需要支持 OpenGL 的 GPU，Windows 虚拟机和远程会话可能没有。
 - **首次使用耗时且占用空间大** — 没有随附的运行时时，`bpy` 后端在首次工具调用期间安装，该调用会等待安装完成；调用超过 `toolCallTimeoutMs` 时，uv 停止，未完成的环境被删除，下一次调用重新开始安装。新的 `bpyVersion` 或 `pythonVersion` 会安装另一个环境，插件不删除任何可用的环境。
-- **bpy 只覆盖四个平台** — PyPI 只为 macOS arm64、Linux x86_64 以及 Windows x64 与 arm64 发布 bpy 5.2.3；在其他平台上 `bpy` 后端失败，`auto` 需要已安装的 Blender。
+- **bpy 只覆盖四个平台** — PyPI 只为 macOS arm64、Linux x86_64 以及 Windows x64 与 arm64 发布 bpy 5.2.5；在其他平台上 `bpy` 后端失败，`auto` 需要已安装的 Blender。
 - **检查点数量有限** — `undo_steps` 偏好设置（出厂设置为 32）限制 `undo` 能回退多远，`new_scene` 与 `open_blend` 会清除检查点。
 - **图像需要支持图像的路由** — 在不支持图像输入的模型路由上，模型收到的是诊断文本，而不是预览和渲染图像。
 - **耗时的原生调用会推迟服务器检查** — 察觉服务器终止的工作进程线程需要 Python 的锁，因此当代码处于一次持有该锁的耗时原生调用中（例如运行数分钟的单个操作符）时，Blender 会一直运行到该调用返回。

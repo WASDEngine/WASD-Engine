@@ -50,7 +50,7 @@ it('registers the wasd_blender stdio server with its options and removes it when
     const [importFlag, loader, script = '', encoded = ''] = entry?.args ?? []
     expect([importFlag, loader, script]).toEqual(['--import', import.meta.resolve('tsx/esm'), WORKER_ENTRY])
     expect(parseServerOptions(decodeServerOptions([process.execPath, script, encoded]))).toEqual({
-      dataRoot: '/data/blender', backend: 'app', bpyVersion: '5.2.3', pythonVersion: '3.13', uvPath: '', blenderPath: '/opt/blender/blender',
+      dataRoot: '/data/blender', backend: 'app', bpyVersion: '5.2.5', pythonVersion: '3.13', uvPath: '', blenderPath: '/opt/blender/blender',
       startupTimeoutMs: 30_000, requestTimeoutMs: 120_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536,
       maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 600_000,
       workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
@@ -109,7 +109,7 @@ it('refuses a model time limit longer than one tool call may take before registe
 
 it('validates versions, backends, budgets, preview sizes, and the options of build_models', () => {
   expect(Blender.Config({ dataRoot: '/d' })).toEqual({
-    dataRoot: '/d', backend: 'auto', bpyVersion: '5.2.3', pythonVersion: '3.13', uvPath: '', blenderPath: '', startupTimeoutMs: 30_000,
+    dataRoot: '/d', backend: 'auto', bpyVersion: '5.2.5', pythonVersion: '3.13', uvPath: '', blenderPath: '', startupTimeoutMs: 30_000,
     toolCallTimeoutMs: 900_000, requestTimeoutMs: 600_000, graceMs: 3000, maxLogBytes: 65_536, maxWorkers: 4,
     workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 600_000,
     workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,

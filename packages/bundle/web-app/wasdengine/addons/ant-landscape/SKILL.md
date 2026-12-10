@@ -3,7 +3,7 @@ name: ant-landscape
 description: A.N.T. Landscape 0.2.0 is installed for this project's Blender and makes noise-based terrain grids and planets with seeds, height clamps, edge falloff and erosion, exported as a terrain .glb plus an EXR heightmap for Godot collision. Load before generating terrain in Blender.
 ---
 
-# A.N.T. Landscape 0.2.0 on Blender 5.2.3, headless
+# A.N.T. Landscape 0.2.0 on Blender 5.2.5, headless
 
 In each Blender Session, first run `import wasd_addons; wasd_addons.enable("ant-landscape")` with `mcp__wasd_blender__execute_python`. It is idempotent, survives `new_scene`, and must be repeated after a tool result says the worker's state was lost. All code below runs in `execute_python` (set `result` to return values).
 

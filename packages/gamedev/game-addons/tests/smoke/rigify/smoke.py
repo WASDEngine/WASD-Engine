@@ -1,4 +1,4 @@
-"""Smoke test for the rigify catalog entry (Rigify 0.6.10 in bpy 5.2.3). Assumes Rigify is enabled.
+"""Smoke test for the rigify catalog entry (Rigify 0.6.10 in bpy 5.2.5). Assumes Rigify is enabled.
 
 Generates the basic human meta-rig, skins a mesh with automatic weights, re-parents the DEF- bones into one
 hierarchy, exports only the deform bones to .glb and imports that file back.

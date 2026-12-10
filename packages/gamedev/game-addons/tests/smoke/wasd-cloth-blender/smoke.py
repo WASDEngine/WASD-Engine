@@ -1,4 +1,4 @@
-"""Smoke test for the wasd-cloth-blender catalog entry (WASD Cloth 1.0.0 on bpy 5.2.3). Assumes the extension is enabled.
+"""Smoke test for the wasd-cloth-blender catalog entry (WASD Cloth 1.0.0 on bpy 5.2.5). Assumes the extension is enabled.
 
 Drapes a tablecloth over a table, bakes a flag's wind loop into shape keys, rigs a cape and a skirt with bone chains on
 a small armature, and exports each to a .glb, checking the measurements that each function returns.

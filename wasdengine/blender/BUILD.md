@@ -1,6 +1,6 @@
 # Blender runtime
 
-The Blender plugin (`@deepseek-ai/dsh-blender`) runs Blender without a window as the `bpy` Python module. The Desktop apps for macOS on Apple silicon and Windows x64 ship a Blender runtime inside the plugin package, so their users install nothing: CPython 3.13 from python-build-standalone with Blender 5.2.3's `bpy` module and the packages that `bpy` requires. The macOS app ships the runtime's files; the Windows app ships the runtime's archive, which the plugin unpacks on first use (see [Windows](#windows)). Elsewhere the plugin installs `bpy` with uv on first use or runs an installed Blender.
+The Blender plugin (`@deepseek-ai/dsh-blender`) runs Blender without a window as the `bpy` Python module. The Desktop apps for macOS on Apple silicon and Windows x64 ship a Blender runtime inside the plugin package, so their users install nothing: CPython 3.13 from python-build-standalone with Blender 5.2.5's `bpy` module and the packages that `bpy` requires. The macOS app ships the runtime's files; the Windows app ships the runtime's archive, which the plugin unpacks on first use (see [Windows](#windows)). Elsewhere the plugin installs `bpy` with uv on first use or runs an installed Blender.
 
 | Path | Role |
 |---|---|
@@ -16,7 +16,7 @@ The Blender plugin (`@deepseek-ai/dsh-blender`) runs Blender without a window as
 
 `build.sh --target <target>` builds `darwin-arm64`, the default, or `win32-x64`. It downloads python-build-standalone's `install_only_stripped` CPython 3.13.18 for `aarch64-apple-darwin` or `x86_64-pc-windows-msvc` and checks it against the SHA-256 that the script pins from the release's asset digests. That Python is relocatable: it finds its library and standard library relative to its program, so the runtime runs from any folder, including one whose path holds characters outside ASCII. `runtime.py install-wheels` then installs exactly the wheels that `requirements-<target>.txt` lists: it downloads each into `<out>/wheels/`, or reuses one there, checks its SHA-256, and unpacks it into site-packages as the wheel format lays it out, without its console scripts, recording `wasd-engine` as the installer. Installing without the target's pip lets the build make the Windows runtime on macOS or Linux. Where the build runs the target's Python, on macOS for `darwin-arm64`, the pip that the Python archive brings checks that the wheels satisfy each other's requirements before `prepare` removes it.
 
-The wheels are bpy 5.2.3 and the packages that it requires: attrs, cattrs, certifi, charset-normalizer, Cython, idna, numpy, requests, typing-extensions, urllib3, and zstandard, at the same versions for both targets. numpy's macOS wheel is the `macosx_11_0_arm64` one, which brings OpenBLAS in `numpy/.dylibs`, because the `macosx_14_0_arm64` wheel links Apple's Accelerate and needs macOS 14, newer than the Desktop app's minimum of macOS 13. Cython and charset-normalizer come as their pure-Python wheels, which add no native code. To update a package, pick its wheel for `cp313` and `macosx_*_arm64` no newer than macOS 13 or `win_amd64`, or its `py3-none-any` wheel, and copy the URL and SHA-256 from its PyPI page into both files.
+The wheels are bpy 5.2.5 and the packages that it requires: attrs, cattrs, certifi, charset-normalizer, Cython, idna, numpy, requests, typing-extensions, urllib3, and zstandard, at the same versions for both targets. numpy's macOS wheel is the `macosx_11_0_arm64` one, which brings OpenBLAS in `numpy/.dylibs`, because the `macosx_14_0_arm64` wheel links Apple's Accelerate and needs macOS 14, newer than the Desktop app's minimum of macOS 13. Cython and charset-normalizer come as their pure-Python wheels, which add no native code. To update a package, pick its wheel for `cp313` and `macosx_*_arm64` no newer than macOS 13 or `win_amd64`, or its `py3-none-any` wheel, and copy the URL and SHA-256 from its PyPI page into both files.
 
 `runtime.py prepare` then removes what the tools never use: on macOS the program aliases and scripts in `bin` except `python3.13`, the manual pages, and the pkg-config files; on Windows the pip launchers of `Scripts`, the import libraries of `libs`, and the windowless `pythonw.exe`; and on both the headers, Tcl and Tk with `tkinter` and `turtle`, IDLE, `ensurepip` and pip, numpy's test suites, and every bytecode cache. A runtime without Tk can open no window. The runtime holds no symbolic links, because the Desktop runtime tree accepts none; the links of the macOS installation are the program aliases, manual pages, and pkg-config files, which `prepare` drops.
 
@@ -24,12 +24,12 @@ The runtime ships no bytecode: the plugin runs the macOS runtime's Python with `
 
 The macOS wheels and Python archive carry ad hoc signatures, which `prepare` leaves alone; `build.sh` verifies each with `codesign --verify --strict`, because macOS refuses arm64 code without a valid one. `runtime.py check-binaries` then requires every library that a program, library, or module loads to resolve to a file inside the runtime or to a system library, and every Mach-O file to run on macOS 13. An `@rpath` name resolves through the file's own rpath folders, the rpath folders of the runtime's other files, or the install name of another file: Blender's glTF add-on loads `libdraco.dylib` that `bpy` loaded before, and MaterialX's modules load the core module that its package imports first. A signed Desktop build signs every Mach-O file again with its identity, with hardened runtime and without entitlements, in the `sign:dsh-native` step; `bpy` needs no JIT or unsigned-memory entitlement for the tools, and the release identity's team satisfies library validation. Cycles' Open Shading Language backend compiles shaders with LLVM at render time and stays off, as it is by default.
 
-`COPYING` holds the GNU General Public License, version 3, Blender's license, and `SOURCE.txt` names the corresponding source: Blender's tag `v5.2.3`, CPython's source release with python-build-standalone's recipes, and the source distributions beside the pinned wheels on PyPI. Python's license stays in `python/lib/python3.13/LICENSE.txt` and each package's license in its `.dist-info` folder.
+`COPYING` holds the GNU General Public License, version 3, Blender's license, and `SOURCE.txt` names the corresponding source: Blender's tag `v5.2.5`, CPython's source release with python-build-standalone's recipes, and the source distributions beside the pinned wheels on PyPI. Python's license stays in `python/lib/python3.13/LICENSE.txt` and each package's license in its `.dist-info` folder.
 
 <a id="windows"></a>
 ## Windows
 
-The Windows runtime is the same Python and the same packages for `win32-x64`. It cannot ship as files below the app's install folder: that folder, `C:\Users\<name>\AppData\Local\Programs\WASD Engine\resources\app.asar.unpacked\dsh\node_modules\@deepseek-ai\dsh-blender\runtime\win32-x64\`, takes 133 characters before the user name, and the runtime's deepest file, a MaterialX shader library of `bpy`, 130 more, past the 259 characters that Windows allows a path without long path support. Desktop packaging ships the checked archive instead, with an `archive.json` that names it, its size and SHA-256, and the fields of its `runtime.json`. On first use the plugin unpacks it with Windows' own `tar.exe` into `runtime/<version>/` under its data folder, `%USERPROFILE%\.wasdengine\blender`, where the deepest path stays under 210 characters for a 20-character user name. The Windows runtime holds 4,372 files: about 1 GB unpacked and 361 MB as an archive.
+The Windows runtime is the same Python and the same packages for `win32-x64`. It cannot ship as files below the app's install folder: that folder, `C:\Users\<name>\AppData\Local\Programs\WASD Engine\resources\app.asar.unpacked\dsh\node_modules\@deepseek-ai\dsh-blender\runtime\win32-x64\`, takes 133 characters before the user name, and the runtime's deepest file, a MaterialX shader library of `bpy`, 130 more, past the 259 characters that Windows allows a path without long path support. Desktop packaging ships the checked archive instead, with an `archive.json` that names it, its size and SHA-256, and the fields of its `runtime.json`. On first use the plugin unpacks it with Windows' own `tar.exe` into `runtime/<version>/` under its data folder, `%USERPROFILE%\.wasdengine\blender`, where the deepest path stays under 210 characters for a 20-character user name. The Windows runtime holds 4,371 files: about 1 GB unpacked and 361 MB as an archive.
 
 `build.sh --target win32-x64` builds the runtime on any computer with curl, tar, and Python 3.8 or newer, because it runs no Windows program; it smoke-tests the runtime only on Windows, and the release workflow smoke-tests it on a Windows runner. `smoke.py` renders with EEVEE only on macOS, because EEVEE needs a GPU, which the Windows runners lack.
 
@@ -68,8 +68,8 @@ The plugin package's `runtime/` folder is ignored by Git. With a runtime install
 ```json
 {
   "format": 1,
-  "version": "5.2.3-wasd.1",
-  "bpy": "5.2.3",
+  "version": "5.2.5-wasd.1",
+  "bpy": "5.2.5",
   "python": "3.13.18",
   "platform": "darwin",
   "arch": "arm64",
@@ -90,12 +90,12 @@ In `runtime.json`, `format` is the file format that the plugin and Desktop packa
 ```json
 {
   "format": 1,
-  "version": "5.2.3-wasd.1",
-  "bpy": "5.2.3",
+  "version": "5.2.5-wasd.1",
+  "bpy": "5.2.5",
   "artifacts": {
     "darwin-arm64": {
-      "url": "https://github.com/WASDEngine/WASD-Engine/releases/download/blender-5.2.3-wasd.1/blender-5.2.3-wasd.1-darwin-arm64.tar.gz",
-      "bytes": 273874822,
+      "url": "https://github.com/WASDEngine/WASD-Engine/releases/download/blender-5.2.5-wasd.1/blender-5.2.5-wasd.1-darwin-arm64.tar.gz",
+      "bytes": 272647164,
       "sha256": "<SHA-256 digest of the archive>"
     }
   }
@@ -104,7 +104,7 @@ In `runtime.json`, `format` is the file format that the plugin and Desktop packa
 
 `url` is the archive's download URL in the GitHub release `blender-<version>` of the repository that `--repository` names (default `WASDEngine/WASD-Engine`), `bytes` is the archive size, and `sha256` is the archive's digest. Building the other target into the same output directory adds its entry. `build.sh` stops when the existing manifest in the output directory lists another runtime or bpy version.
 
-The macOS arm64 runtime holds 4,248 files: about 770 MB unpacked and 274 MB as an archive.
+The macOS arm64 runtime holds 4,245 files: about 770 MB unpacked and 273 MB as an archive.
 
 ## Test
 
@@ -122,12 +122,12 @@ The Blender plugin's end-to-end suite, `packages/gamedev/blender/tests/blender-w
 
 ## Release
 
-The Blender runtime workflow, [wasd-blender.yml](../../.github/workflows/wasd-blender.yml), runs only when dispatched, from the Actions tab or with `gh workflow run wasd-blender.yml -f version=5.2.3-wasd.1`. Its `check` job runs `bash -n` and ShellCheck on `build.sh` and the tests in this directory.
+The Blender runtime workflow, [wasd-blender.yml](../../.github/workflows/wasd-blender.yml), runs only when dispatched, from the Actions tab or with `gh workflow run wasd-blender.yml -f version=5.2.5-wasd.1`. Its `check` job runs `bash -n` and ShellCheck on `build.sh` and the tests in this directory.
 
 The `build` job runs `build.sh` for `darwin-arm64` on macOS 26 (arm64) and for `win32-x64` on Ubuntu, installs each runtime into a directory whose name holds characters outside ASCII, smoke-tests the macOS one there, and uploads each archive with its one-entry `manifest.json` as a workflow artifact that is kept for seven days. The `smoke-windows` job installs the Windows archive on Windows Server 2025 and runs `smoke.py` on it.
 
 When the workflow runs on the default branch and both runtimes pass, the `release` job merges the manifests and checks every archive against the merged manifest: URL, size, digest, and the files and platform inside. It then creates the release `blender-<version>` as a draft at the run's commit, or moves a draft that an earlier failed run left to that commit, attaches the archives and then `manifest.json`, and publishes the release as a pre-release, so that it never becomes the repository's latest release, which the Desktop update feed and the front page's Download link reach through `releases/latest`. A published release is never changed; the job fails instead.
 
-Desktop packaging reads the release's `manifest.json` to ship the runtime inside the app; to package with a local build instead, set `WASD_BLENDER_DIR` to its `--out` folder, and `WASD_BLENDER_BUNDLE=0` packages without the runtime. A published runtime version never changes, so publish a new one, such as `5.2.3-wasd.2`, whenever `prepare`, the Python archives, or the pinned wheels change, and update the `version` default of `build.sh` and `BLENDER_MANIFEST_URL` in `apps/desktop/scripts/wasdengine-blender.ts` to match. To move to a new Blender release, update the bpy wheels in both requirements files, `bpy_version` and `blender_commit` in `build.sh`, the plugin's `bpyVersion` default in `packages/gamedev/blender/src/index.ts`, whose value the plugin runs the shipped runtime for, and the runtime version, then run the smoke test and the end-to-end suite.
+Desktop packaging reads the release's `manifest.json` to ship the runtime inside the app; to package with a local build instead, set `WASD_BLENDER_DIR` to its `--out` folder, and `WASD_BLENDER_BUNDLE=0` packages without the runtime. A published runtime version never changes, so publish a new one, such as `5.2.5-wasd.2`, whenever `prepare`, the Python archives, or the pinned wheels change, and update the `version` default of `build.sh` and the version and `manifestSha256` of `BLENDER_RUNTIME` in `apps/desktop/scripts/wasdengine-blender.ts`, whose version `BLENDER_MANIFEST_URL` names, to match: `manifestSha256` is the SHA-256 of the published release's `manifest.json`, which packaging checks before it reads the manifest. To move to a new Blender release, update the bpy wheels in both requirements files, `bpy_version` and `blender_commit` in `build.sh`, the plugin's `bpyVersion` default in `packages/gamedev/blender/src/index.ts`, whose value the plugin runs the shipped runtime for, and the runtime version, then run the smoke test and the end-to-end suite.
 
-No Linux or macOS x64 runtime is built: bpy 5.2.3 publishes no macOS x64 wheel, and WASD Engine publishes no Linux Desktop app. Where no runtime is shipped, the plugin installs `bpy` with uv or runs an installed Blender. The Windows runtime is smoke-tested only on the release workflow's Windows runner, without a GPU, so EEVEE renders on Windows are untested there.
+No Linux or macOS x64 runtime is built: bpy 5.2.5 publishes no macOS x64 wheel, and WASD Engine publishes no Linux Desktop app. Where no runtime is shipped, the plugin installs `bpy` with uv or runs an installed Blender. The Windows runtime is smoke-tested only on the release workflow's Windows runner, without a GPU, so EEVEE renders on Windows are untested there.
