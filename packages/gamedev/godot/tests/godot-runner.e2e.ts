@@ -373,10 +373,16 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     return route
   }
   const counted = async (): Promise<number> => Number(answer(await callTool(c, 'godot_eval', { expression: 'scene.get_node("Counter").frames' })).replace('int: ', ''))
-  const addProject = async (name: string, files: Record<string, string>): Promise<void> => {
-    const dir = join(c.dir.root, 'work', name)
+  // Each call adds the project in a folder of its own, which the Session has not run, so the test starts its game; a retry
+  // after an attempt that failed with the game running would otherwise restart that game.
+  let projects = 0
+  const addProject = async (name: string, files: Record<string, string>): Promise<string> => {
+    projects += 1
+    const folder = `${name}-${projects}`
+    const dir = join(c.dir.root, 'work', folder)
     await mkdir(dir, { recursive: true })
     for (const [file, content] of Object.entries(files)) await writeFile(join(dir, file), content)
+    return folder
   }
   const endedRun = async (): Promise<GodotRunView> => {
     const following = new AbortController()
@@ -811,9 +817,9 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
   }, 240_000)
 
   it('tests a menu in one call: code that prints, a click on a button by its text, shots on one sheet, and the warning by its step', async () => {
-    await addProject('menu', MENU_PROJECT)
+    const menu = await addProject('menu', MENU_PROJECT)
     const played = await callTool(c, 'godot_play', {
-      project: 'menu',
+      project: menu,
       steps: [
         { code: 'print("hello from code")\nreturn str(scene.name)', shot: 'menu' },
         { click: 'Play', wait: 0.2, shot: 'after play' },
@@ -844,7 +850,7 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     // The game keeps running while no project file changed, and restarts once one did.
     const kept = await callTool(c, 'godot_play', { steps: [{ code: 'return 1' }] })
     expect(text(kept)).toBe(['The game kept running: no project file changed since it started.', '1. code: int: 1.', '', 'No new errors or warnings.'].join('\n'))
-    await writeFile(join(c.dir.root, 'work', 'menu', 'menu.gd'), MENU_PROJECT['menu.gd'])
+    await writeFile(join(c.dir.root, 'work', menu, 'menu.gd'), MENU_PROJECT['menu.gd'])
     const restarted = await callTool(c, 'godot_play', { steps: [{ click: 'Play' }] })
     const [restartLine, clickLine] = text(restarted).split('\n')
     expect(restartLine).toMatch(/^Restarted the game: menu\.gd changed since it started\. MenuTest, scene res:\/\/main\.tscn, /u)
@@ -884,11 +890,11 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
   }, 240_000)
 
   it('clicks the OK button of a dialog that the game window shows, and runs code that calls a native method without a return value', async () => {
-    await addProject('dialog', DIALOG_PROJECT)
+    const dialog = await addProject('dialog', DIALOG_PROJECT)
     // popup_centered() and hide() are native methods without a return value, which GDScript resolves while the code runs.
     const popup = 'scene.get_node("Dialog").popup_centered()'
     const played = await callTool(c, 'godot_play', {
-      project: 'dialog',
+      project: dialog,
       steps: [{ code: popup }, { click: 'OK', wait: 0.1 }, { code: 'return scene.get_node("Dialog").visible' }],
     })
     const lines = text(played).split('\n')
@@ -924,8 +930,8 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
   }, 240_000)
 
   it('times the engine methods of a game whose scripts call them on worker threads as frames end, and the game keeps running', async () => {
-    await addProject('threads', THREADS_PROJECT)
-    const started = await callTool(c, 'godot_run', { project: 'threads', width: 320, height: 180 })
+    const threads = await addProject('threads', THREADS_PROJECT)
+    const started = await callTool(c, 'godot_run', { project: threads, width: 320, height: 180 })
     expect(started.isError, text(started)).toBe(false)
     const safe = await engineCallsSafe(c)
     for (let round = 0; round < 3; round += 1) {
@@ -1017,16 +1023,16 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
   }, 240_000)
 
   it('ends a game that quits by itself while its own reads of frames from the GPU are in flight as exited', async () => {
-    await addProject('downloads', DOWNLOADS_PROJECT)
-    const started = await callTool(c, 'godot_run', { project: 'downloads', width: 640, height: 360 })
+    const downloads = await addProject('downloads', DOWNLOADS_PROJECT)
+    const started = await callTool(c, 'godot_run', { project: downloads, width: 640, height: 360 })
     expect(started.isError, text(started)).toBe(false)
     await callTool(c, 'godot_eval', { expression: 'scene.finish()' })
     expect(await endedRun()).toMatchObject({ phase: 'exited', exitCode: 0 })
   }, 240_000)
 
   it('ends a Compatibility renderer game that turns VSync off and then quits by itself as exited', async () => {
-    await addProject('vsync', VSYNC_PROJECT)
-    const started = await callTool(c, 'godot_run', { project: 'vsync', width: 640, height: 360 })
+    const vsync = await addProject('vsync', VSYNC_PROJECT)
+    const started = await callTool(c, 'godot_run', { project: vsync, width: 640, height: 360 })
     expect(started.isError, text(started)).toBe(false)
     // While a Game tab displays the game, each frame's swap waits for the display.
     const viewing = new AbortController()

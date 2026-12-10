@@ -345,8 +345,7 @@ describe('reference_save', () => {
     setTimeout(() => { controller.abort(new Error('reference_save timed out')) }, 40)
     const result = await callTool(current, 'reference_save', { subject: 'dance', images: ['https://gifs.example/long.gif'] }, controller.signal)
     expect(result.isError).toBe(true)
-    // The call's work goes on in the background until it sees the timeout; it must leave no file behind.
-    await new Promise(resolve => setTimeout(resolve, 2000))
+    // The call returns once its work has seen the stop, after the frames it was decoding, and it left no file behind.
     await expect(readdir(join(current.work, 'references', 'dance'))).rejects.toThrow('ENOENT')
   })
 })

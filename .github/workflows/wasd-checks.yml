@@ -53,7 +53,12 @@ jobs:
       - name: Build
         run: pnpm run build
 
+      # About 970 spec files share one hosted runner, whose load delays cases that render a client or start processes
+      # past Vitest's 5 s default; vitest.config.ts gives every case, hook, and expect.poll this budget instead, as
+      # upstream's lanes on shared hosts do.
       - name: Fork specs and the upstream specs the fork edits
+        env:
+          DSH_COVERAGE_TEST_TIMEOUT_MS: '90000'
         run: >-
           pnpm exec vitest run
           packages/bundle
