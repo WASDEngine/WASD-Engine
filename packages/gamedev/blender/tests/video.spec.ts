@@ -1,6 +1,6 @@
 /**
  * `edit_video`: its argument checks and defaults, the edit it hands the renderer, the result of each way a run ends, and
- * the renderer's hidden file of a video whose render did not finish.
+ * the renderer's hidden file of a video whose render did not finish, which is each call's own.
  */
 import { existsSync } from 'node:fs'
 import { link, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
@@ -77,6 +77,16 @@ function harness(end?: (call: ScriptCall, files: string) => Promise<Partial<Scri
   }
 }
 
+/**
+ * The hidden file that a call's render writes, as the edit that the call hands its run names it.
+ * @param call - a call whose run has not ended, so its edit file exists.
+ * @returns the file's path.
+ */
+async function partialOf(call: ScriptCall): Promise<string> {
+  const edit = z.object({ output: z.string(), render_token: z.string() }).parse(JSON.parse(await readFile(call.runs[0]!.args[0]!, 'utf8')))
+  return partialVideoPath(edit.output, edit.render_token)
+}
+
 const REPORT: EditVideoReport = {
   draft: false, width: 1920, height: 1080, fps: 30, seconds: 75.5, output: '/game/devlog/episodes/1/devlog.mp4', bytes: 50 * 1024 * 1024,
   srt: '/game/devlog/episodes/1/devlog.srt',
@@ -121,8 +131,8 @@ describe('arguments', () => {
       sounds: [{ file: '/v/blip.wav', at: 3 }],
     }))
     expect(spec).toEqual({
-      output: '/v/devlog.mp4', draft: false, sheet: 'overview', width: 1920, height: 1080, fps: 30, burn_captions: false,
-      narration_db: 0, duck_db: -12, end_fade: 1,
+      output: '/v/devlog.mp4', render_token: expect.stringMatching(/^[0-9a-f]{8}$/u) as string, draft: false, sheet: 'overview',
+      width: 1920, height: 1080, fps: 30, burn_captions: false, narration_db: 0, duck_db: -12, end_fade: 1,
       scenes: [
         {
           transition: 'fade', label: null, title: null, subtitle: null, caption: 'Two jumps.', narration: { file: '/v/voice.mp3', delay: 0.3 },
@@ -239,35 +249,89 @@ describe('runs', () => {
 
   it('deletes the hidden file of a video whose render did not finish', async () => {
     const output = join(media, 'episode #1.mp4')
-    const partial = join(media, '.episode _1.rendering.mp4')
     const scenes = [{ shots: [{ file: clip }] }]
+    const partials: string[] = []
     // Blender stopped at the time limit or on the server's close, and Blender cancelled, ends before it deletes the file.
-    const stopped = async (): Promise<Partial<ScriptRunReport>> => {
+    const stopped = async (call: ScriptCall): Promise<Partial<ScriptRunReport>> => {
+      const partial = await partialOf(call)
+      partials.push(partial)
       await writeFile(partial, 'half a video')
       return { status: 'timed-out' }
     }
-    for (const end of [stopped, async () => ({ ...await stopped(), status: 'failed' as const, signal: 'SIGKILL' })]) {
+    for (const end of [stopped, async (call: ScriptCall) => ({ ...await stopped(call), status: 'failed' as const, signal: 'SIGKILL' })]) {
       expect((await harness(end).run({ output, scenes })).isError).toBe(true)
-      expect(existsSync(partial)).toBe(false)
     }
-    const cancelled = harness(async () => {
-      await stopped()
+    const cancelled = harness(async (call) => {
+      await stopped(call)
       throw new Error('cancelled by the agent')
     })
     await expect(cancelled.run({ output, scenes })).rejects.toThrow('cancelled by the agent')
-    expect(existsSync(partial)).toBe(false)
-    // A draft renders no video, so a file there is another call's render.
-    await writeFile(partial, 'another call renders')
-    await harness(async () => ({ status: 'timed-out' })).run({ output, scenes, draft: true })
-    expect(existsSync(partial)).toBe(true)
-    await rm(partial)
+    expect(partials).toHaveLength(3)
+    for (const partial of partials) {
+      expect(dirname(partial)).toBe(media)
+      expect(basename(partial)).toMatch(/^\.episode _1\.[0-9a-f]{8}\.rendering\.mp4$/u)
+      expect(existsSync(partial)).toBe(false)
+    }
+  })
+
+  it('gives each call to one output a hidden file of its own, which the other call\'s end leaves alone', async () => {
+    const output = join(media, 'trailer.mp4')
+    const scenes = [{ shots: [{ file: clip }] }]
+    let first = ''
+    let second = ''
+    let refusal = ''
+    let kept = false
+    // The second call's edit does not fit together, so its run ends before rendering while the first call's renders.
+    const refused = harness(async (call, files) => {
+      second = await partialOf(call)
+      await writeFile(join(files, 'error.json'), JSON.stringify({ message: 'Scene 1: its narration lasts 9.0 s.' }))
+      return { status: 'failed', exitCode: 2 }
+    })
+    const rendering = harness(async (call) => {
+      first = await partialOf(call)
+      await writeFile(first, 'half a video')
+      refusal = (await refused.run({ output, scenes })).text
+      kept = existsSync(first)
+      return { status: 'timed-out' }
+    })
+    expect((await rendering.run({ output, scenes })).isError).toBe(true)
+    expect(refusal).toBe('Scene 1: its narration lasts 9.0 s.')
+    expect([dirname(first), dirname(second)]).toEqual([media, media])
+    expect(second).not.toBe(first)
+    expect(kept).toBe(true)
+    expect(existsSync(first)).toBe(false)
+  })
+
+  it('keeps the call\'s own result or error when its hidden file cannot be deleted', async () => {
+    const output = join(media, 'held.mp4')
+    const scenes = [{ shots: [{ file: clip }] }]
+    const held: string[] = []
+    // A folder in the hidden file's place fails the deletion, as a file that another program holds open does on Windows.
+    const stopped = async (call: ScriptCall): Promise<Partial<ScriptRunReport>> => {
+      const partial = await partialOf(call)
+      held.push(partial)
+      await mkdir(partial)
+      return { status: 'timed-out' }
+    }
+    expect((await harness(stopped).run({ output, scenes })).text).toContain('was stopped at its time limit')
+    const cancelled = harness(async (call) => {
+      await stopped(call)
+      throw new Error('cancelled by the agent')
+    })
+    await expect(cancelled.run({ output, scenes })).rejects.toThrow('cancelled by the agent')
+    expect(held).toHaveLength(2)
+    for (const partial of held) {
+      expect(existsSync(partial)).toBe(true)
+      await rm(partial, { recursive: true })
+    }
   })
 
   it('names the hidden file as the renderer does', () => {
-    expect(partialVideoPath(join(sep, 'game', 'devlog', 'episode #1.mp4'))).toBe(join(sep, 'game', 'devlog', '.episode _1.rendering.mp4'))
-    expect(partialVideoPath(join(sep, 'game', '#dir', 'devlog.MP4'))).toBe(join(sep, 'game', '#dir', '.devlog.rendering.mp4'))
-    expect(partialVideoPath(join(sep, 'game', 'v1.2.mp4'))).toBe(join(sep, 'game', '.v1.2.rendering.mp4'))
-    expect(partialVideoPath(join(sep, 'game', '.mp4'))).toBe(join(sep, 'game', '..mp4.rendering.mp4'))
+    const named = (...parts: string[]): string => partialVideoPath(join(sep, ...parts), '0a1b2c3d')
+    expect(named('game', 'devlog', 'episode #1.mp4')).toBe(join(sep, 'game', 'devlog', '.episode _1.0a1b2c3d.rendering.mp4'))
+    expect(named('game', '#dir', 'devlog.MP4')).toBe(join(sep, 'game', '#dir', '.devlog.0a1b2c3d.rendering.mp4'))
+    expect(named('game', 'v1.2.mp4')).toBe(join(sep, 'game', '.v1.2.0a1b2c3d.rendering.mp4'))
+    expect(named('game', '.mp4')).toBe(join(sep, 'game', '..mp4.0a1b2c3d.rendering.mp4'))
   })
 
   it('refuses sheets outside the run\'s folder', async () => {

@@ -2,9 +2,9 @@
  * WASD Engine's allowance and referral link (fork-owned drift spec; `wasdengine/FORK.md` lists the fork changes): the
  * balance read projects the `allowance` that the WASD Engine account service reports beside the wallets, with the
  * credits and the auto recharge switch, and without a refresh time for a Free account's credits, which do not refresh,
- * and the `referral` link, and drops a malformed one, or a malformed member, without failing the wallet read. Neither
- * carries a dollar amount. The referral link and the auto recharge switch's reply may name only the service's own
- * pages.
+ * also when the service sends one for apps released before Free changed, and the `referral` link, and drops a malformed
+ * one, or a malformed member, without failing the wallet read. Neither carries a dollar amount. The referral link and
+ * the auto recharge switch's reply may name only the service's own pages.
  */
 import { afterEach, expect, it, vi } from 'vitest'
 import { readAccountDetail } from '../src/details.ts'
@@ -38,6 +38,19 @@ it('projects a Free account\'s credits, which the service reports without a refr
     status: 'ready', value: [], bonusWallets: [],
     allowance: { remainingPercent: 80, remainingShare: 0.8, plan: 'free', usedUp: false },
   })
+})
+
+it('leaves out the refresh time that the service sends for earlier apps when the usage does not refresh', async () => {
+  const allowance = { remaining_percent: 80, remaining_share: 0.8, refreshes_at: '2027-01-01T00:00:00+00:00', refreshes: false, plan: 'free' }
+  await expect(readBalance({ normal_wallets: [], bonus_wallets: [], allowance })).resolves.toEqual({
+    status: 'ready', value: [], bonusWallets: [],
+    allowance: { remainingPercent: 80, remainingShare: 0.8, plan: 'free' },
+  })
+  // `refreshes: true`, and a malformed flag, which drops only itself, keep the refresh time.
+  for (const refreshes of [true, 'no']) {
+    const balance = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance: { ...allowance, refreshes } })
+    expect(balance.status === 'ready' && balance.allowance?.refreshesAt, String(refreshes)).toBe('2027-01-01T00:00:00+00:00')
+  }
 })
 
 it.each([

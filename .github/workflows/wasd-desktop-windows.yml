@@ -1,7 +1,8 @@
 # Package the WASD Engine Desktop app for Windows x64 from a release tag and upload it to that tag's GitHub release
-# (wasdengine/FORK.md, Releases): the unsigned NSIS installer, its blockmap, and the stable.yml and nightly.yml feed
-# files that installed Windows apps read through releases/latest/download. The release is created as a draft when it
-# does not exist yet; wasdengine-github-release.ts publish makes it the latest release once the macOS files are in.
+# (wasdengine/FORK.md, Releases): the unsigned NSIS installer, its blockmap, and the stable.yml, develop.yml, and
+# nightly.yml feed files that installed Windows apps read through releases/latest/download. The release is created as a
+# draft when it does not exist yet; wasdengine-github-release.ts publish makes it the latest release once the macOS
+# files are in.
 # Every installer bundles LibGodot, Blender's bpy runtime, GIMP, and SuperCollider, so the job stops at its start
 # until the LibGodot, Blender, GIMP, and SuperCollider releases that apps/desktop/scripts/wasdengine-libgodot.ts,
 # wasdengine-blender.ts, wasdengine-gimp.ts, and wasdengine-supercollider.ts name list a win32-x64 build; publish them

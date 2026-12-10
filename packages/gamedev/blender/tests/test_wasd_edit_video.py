@@ -1,13 +1,14 @@
 """The planning half of ``py/wasd_edit_video.py``, the renderer of the ``edit_video`` tool: timeline layout, the checks
 that reject an edit, captions and their .srt file, music levels, and sheet frames, with how a strip keeps its channel,
-against a stand-in for Blender's strips, and the name of the file that the render writes first. It needs no Blender, so
-any Python 3 runs it:
+against a stand-in for Blender's strips, and the file that the render writes first, its name and how it stays apart
+from other calls' renders, against a stand-in for Blender's render. It needs no Blender, so any Python 3 runs it:
 ``python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests --pattern 'test_*.py'``."""
 
 import os
 import shutil
 import sys
 import tempfile
+import types
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'py'))
@@ -242,12 +243,42 @@ class StripTest(unittest.TestCase):
 
 
 class RenderTest(unittest.TestCase):
+    @staticmethod
+    def render(output, token, fail):
+        """``render_video`` against a stand-in for Blender whose render writes the file that ``render.filepath`` names,
+        and then fails when ``fail`` says so."""
+        render = types.SimpleNamespace(image_settings=types.SimpleNamespace(), ffmpeg=types.SimpleNamespace())
+
+        def render_animation(animation):
+            with open(render.filepath, 'w', encoding='utf-8') as handle:
+                handle.write('frames')
+            if fail:
+                raise RuntimeError('Error: the render failed')
+
+        bpy = types.SimpleNamespace(ops=types.SimpleNamespace(render=types.SimpleNamespace(render=render_animation)))
+        return video.render_video(bpy, types.SimpleNamespace(render=render), {'output': output, 'fps': FPS, 'render_token': token}, 90)
+
     def test_the_render_writes_a_temporary_file_whose_name_blender_reads_as_it_is(self):
-        self.assertEqual(video.partial_path('/game/devlog/episode #1.mp4'), '/game/devlog/.episode _1.rendering.mp4')
-        self.assertEqual(video.partial_path('/game/#dir/devlog.mp4'), '/game/#dir/.devlog.rendering.mp4')
-        self.assertEqual(video.partial_path('/game/devlog.MP4'), '/game/.devlog.rendering.mp4')
-        self.assertEqual(video.partial_path('/game/v1.2.mp4'), '/game/.v1.2.rendering.mp4')
-        self.assertEqual(video.partial_path('/game/.mp4'), '/game/..mp4.rendering.mp4')
+        self.assertEqual(video.partial_path('/game/devlog/episode #1.mp4', '0a1b2c3d'), '/game/devlog/.episode _1.0a1b2c3d.rendering.mp4')
+        self.assertEqual(video.partial_path('/game/#dir/devlog.mp4', '0a1b2c3d'), '/game/#dir/.devlog.0a1b2c3d.rendering.mp4')
+        self.assertEqual(video.partial_path('/game/devlog.MP4', '0a1b2c3d'), '/game/.devlog.0a1b2c3d.rendering.mp4')
+        self.assertEqual(video.partial_path('/game/v1.2.mp4', '0a1b2c3d'), '/game/.v1.2.0a1b2c3d.rendering.mp4')
+        self.assertEqual(video.partial_path('/game/.mp4', '0a1b2c3d'), '/game/..mp4.0a1b2c3d.rendering.mp4')
+
+    def test_calls_to_one_output_render_into_temporary_files_of_their_own(self):
+        folder = tempfile.mkdtemp(prefix='wasd_edit_video_test_')
+        self.addCleanup(shutil.rmtree, folder, True)
+        output = os.path.join(folder, 'devlog.mp4')
+        other = video.partial_path(output, 'ffff0000')
+        self.assertNotEqual(video.partial_path(output, '0000ffff'), other)
+        with open(other, 'w', encoding='utf-8') as handle:
+            handle.write('another call renders')
+        # A render that fails removes its own temporary file and leaves the other call's.
+        with self.assertRaises(RuntimeError):
+            self.render(output, '0000ffff', fail=True)
+        self.assertEqual(os.listdir(folder), [os.path.basename(other)])
+        self.assertEqual(self.render(output, '0000ffff', fail=False), len('frames'))
+        self.assertEqual(sorted(os.listdir(folder)), sorted([os.path.basename(other), 'devlog.mp4']))
 
 
 class AudioTest(unittest.TestCase):

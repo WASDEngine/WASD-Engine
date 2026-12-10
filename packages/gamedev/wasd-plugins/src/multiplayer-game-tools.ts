@@ -12,7 +12,7 @@ import {
   readPlans, releasedGameOf, sizeLine, SLEEP_FALLBACK, STRING, TEST_TIMEOUT_MS, text,
 } from './multiplayer-parts.ts'
 import {
-  ADDON_DIR, earlierVoiceKeys, hasMultiplayerAddon, installMultiplayerAddon, keptVoiceNote, MULTIPLAYER_MODES, pluginVersion,
+  ADDON_DIR, hasMultiplayerAddon, installMultiplayerAddon, keptVoiceNote, MULTIPLAYER_MODES, pluginVersion,
   readMultiplayerConfig, VOICE_MODES, withAudioInput, withMultiplayerAddon, writeMultiplayerConfig, type VoiceMode,
 } from './multiplayer-project.ts'
 import {
@@ -239,22 +239,12 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
       if (!await isFile(join(host.addonSource, 'wasd_multiplayer.gd'))) throw new MultiplayerError('This WASD Engine has no WASD Multiplayer add-on to install; update WASD Engine.')
       const exclusive = host.exclusive ?? (<T>(_project: string, _signal: AbortSignal, change: () => Promise<T>) => change())
       return await exclusive(projectDir, exec.signal, async () => {
-        const installed = await installMultiplayerAddon(projectDir, host.addonSource)
         const existing = await readMultiplayerConfig(projectDir, mode)
         // Without voice arguments the game keeps its voice chat: the file keeps its voice keys, or goes without them, and
         // Project Settings keep theirs.
         const written: VoiceMode | '' | undefined = args.voice === undefined ? undefined : args.voice === 'none' ? '' : args.voice
         const voice = written ?? existing?.voice ?? ''
         const radio = args.voice_party_radio
-        // A game that keeps the voice chat it had with an earlier add-on keeps it as that add-on ran it.
-        const keptVoice = voice === '' || installed.before === undefined ? {} : earlierVoiceKeys(existing, installed.before.version)
-        const autoStart = keptVoice.voiceAutoStart ?? existing?.voiceAutoStart ?? true
-        const pushToTalk = keptVoice.voicePushToTalk ?? existing?.voicePushToTalk ?? ''
-        const projectFile = join(projectDir, 'project.godot')
-        const before = await readFile(projectFile, 'utf8')
-        // A desktop build's voice chat reads the microphone through Godot's audio input.
-        const after = voice === '' ? withMultiplayerAddon(before) : withAudioInput(withMultiplayerAddon(before))
-        if (after !== before) await writeWhole(projectFile, after)
         let origin: string | undefined
         try {
           origin = await host.siteOrigin()
@@ -262,9 +252,21 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
           // Without an account plugin, the add-on keeps its default origins.
           origin = undefined
         }
+        // Read before the install, so that a failure to read the sign-in or the link file changes no files.
         const access = origin === undefined ? undefined : await host.access()
         const account = access !== undefined && access.origin === origin ? access.account : undefined
         const game = origin === undefined ? undefined : await linkedGame(projectDir, origin, account)
+        // A game that keeps the voice chat it had with an earlier add-on keeps it as that add-on ran it: the install
+        // writes the keys into res://wasd_multiplayer.cfg before it changes the add-on, so a later failure keeps them.
+        const installed = await installMultiplayerAddon(projectDir, host.addonSource, voice === '' ? undefined : existing)
+        const keptVoice = installed.keptVoice ?? {}
+        const autoStart = keptVoice.voiceAutoStart ?? existing?.voiceAutoStart ?? true
+        const pushToTalk = keptVoice.voicePushToTalk ?? existing?.voicePushToTalk ?? ''
+        const projectFile = join(projectDir, 'project.godot')
+        const before = await readFile(projectFile, 'utf8')
+        // A desktop build's voice chat reads the microphone through Godot's audio input.
+        const after = voice === '' ? withMultiplayerAddon(before) : withAudioInput(withMultiplayerAddon(before))
+        if (after !== before) await writeWhole(projectFile, after)
         await writeMultiplayerConfig(projectDir, {
           mode,
           maxPlayers,
@@ -274,7 +276,6 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
           version: existing?.version ?? 0,
           ...written === undefined ? {} : { voice: written },
           ...radio === undefined ? {} : { voicePartyRadio: radio },
-          ...keptVoice,
         })
         let version: string | undefined
         try {
@@ -296,7 +297,7 @@ export function gameTools(host: MultiplayerToolHost, surface: MultiplayerSurface
             'Save on WasdMultiplayer.server_stopping(), calling WasdMultiplayer.delay_stop() before a save that awaits and stop_ready() after it, and warn players on server_warning(seconds, reason, message).',
             'Call wasd_multiplayer_test, then wasd_release_game, which uploads the server build; a server needs the user to pick a size from wasd_server_plans.',
           ]
-        if (keptVoice.voiceAutoStart !== undefined || keptVoice.voicePushToTalk !== undefined) nextSteps.push(keptVoiceNote(keptVoice, 'the setup'))
+        if (installed.keptVoice !== undefined) nextSteps.push(keptVoiceNote(installed.keptVoice, 'the setup'))
         if (voice !== '') nextSteps.push(...voiceSteps(voice, autoStart, pushToTalk))
         // Desktop builds load native extensions: webrtc-native for player-hosted online play, TwoVoip for voice chat.
         const features = nativeFeatures(mode, voice)

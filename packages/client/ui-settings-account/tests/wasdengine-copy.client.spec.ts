@@ -1,8 +1,8 @@
 /**
  * WASDEngine fork guard for the account copy: the registered dictionaries name WASD Engine
  * in every language, the onboarding introduces game development, the balance and top-up copy
- * speak of the plan's monthly AI usage and its upgrade, and the upstream dictionaries stay as
- * upstream ships them.
+ * speak of the account's AI usage and the plan's upgrade without a monthly refresh, which Free's
+ * credits never have, and the upstream dictionaries stay as upstream ships them.
  */
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
@@ -41,6 +41,20 @@ describe('WASD Engine account copy', () => {
     }
     expect(messages.quotaDescription).toContain(WASDENGINE_PRODUCT_NAME)
     expect(messages.quotaDescription).toContain('MCP')
+  })
+
+  /** A month or a refresh, in each language's words. */
+  const monthly = {
+    en: /month|refresh/iu, zh: /月|刷新/u, ja: /月|リセット/u, es: /\bmes\b|mensual|renuev/iu,
+    fr: /mois|mensuel|renouvel/iu, de: /Monat|erneuer/iu, ru: /месяц|месяч|обнов/iu, pt: /mês|mensal|renova/iu,
+  } as const
+
+  it.each(Object.keys(dictionaries))('promises no monthly refresh in the balance or the quota notice in %s', (id) => {
+    const messages = branded[id as keyof typeof branded]
+    // Free's credits never refresh, and the same words serve every plan.
+    for (const key of ['balance', 'quotaTitle', 'quotaDescription'] as const) {
+      expect(messages[key], key).not.toMatch(monthly[id as keyof typeof monthly])
+    }
   })
 
   it('keeps model names and leaves the upstream dictionaries unchanged', () => {

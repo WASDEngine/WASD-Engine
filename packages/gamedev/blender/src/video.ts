@@ -6,11 +6,12 @@
  * The script measures the files, lays the scenes out, renders the .mp4 file and the .srt file of its captions unless
  * the edit is a draft, and leaves `report.json` and JPEG sheets of frames in the run's `files` folder, or `error.json`
  * for an edit that does not fit together, such as narration longer than its scene. The result gives the timeline as
- * text and shows the first sheets. The script renders the video into a hidden file beside the output, which the tool
- * deletes when the run did not finish, since a stopped Blender cannot delete it.
+ * text and shows the first sheets. The script renders the video into a hidden file beside the output whose name carries
+ * a random token of the call, so calls that render one output never share it, and the tool deletes the file of a run
+ * that did not finish, since a stopped Blender cannot delete it.
  * @module
  */
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import type { BigIntStats } from 'node:fs'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -79,17 +80,18 @@ const Sound = z.object({
 
 /**
  * The hidden file beside `output` that `partial_path` in `py/wasd_edit_video.py` names, which the render writes before
- * renaming it to `output`: `.<name>.rendering.mp4`, where the name is the output's file name without its extension, as
- * Python's `os.path.splitext` takes it off, with `_` for each `#`, which Blender reads as a frame number.
+ * renaming it to `output`: `.<name>.<token>.rendering.mp4`, where the name is the output's file name without its
+ * extension, as Python's `os.path.splitext` takes it off, with `_` for each `#`, which Blender reads as a frame number.
  * @param output - the edit's output path.
+ * @param token - the edit's `render_token`, which keeps the files of calls that render one output apart.
  * @returns the hidden file's path.
  */
-export function partialVideoPath(output: string): string {
+export function partialVideoPath(output: string, token: string): string {
   const name = basename(output)
   const dot = name.lastIndexOf('.')
   // A name whose only dots lead it has no extension.
   const stem = /[^.]/u.test(name.slice(0, Math.max(0, dot))) ? name.slice(0, dot) : name
-  return join(dirname(output), `.${stem.replaceAll('#', '_')}.rendering.mp4`)
+  return join(dirname(output), `.${stem.replaceAll('#', '_')}.${token}.rendering.mp4`)
 }
 
 /** The arguments of `edit_video`. */
@@ -121,6 +123,8 @@ function editVideoInput(maxTimeoutSeconds: number, defaultTimeoutSeconds: number
 /** What `py/wasd_edit_video.py` reads: the edit with every default filled in and each shot's kind. */
 export interface EditSpec {
   readonly output: string
+  /** Eight random hexadecimal digits of the call, which the name of its render's hidden file carries. */
+  readonly render_token: string
   readonly draft: boolean
   readonly sheet: 'detail' | 'overview'
   readonly width: number
@@ -204,7 +208,8 @@ function shotSpec(shot: z.infer<typeof Shot>, where: string): ShotSpec {
 }
 
 /**
- * Check an edit's fields and fill in every default, without touching files.
+ * Check an edit's fields, fill in every default, and draw the token that names the hidden file of the call's render,
+ * without touching files.
  * @param args - the tool's arguments.
  * @returns the edit as the renderer reads it.
  * @throws Error that names the field and the fix.
@@ -236,6 +241,7 @@ export function editSpec(args: EditVideoArgs): EditSpec {
   const draft = args.draft ?? false
   return {
     output: args.output,
+    render_token: randomBytes(4).toString('hex'),
     draft,
     sheet: draft ? 'detail' : 'overview',
     width: args.width ?? 1920,
@@ -451,6 +457,19 @@ async function editResult(report: ScriptCallReport): Promise<AppToolResult> {
 }
 
 /**
+ * Delete a file that a call leaves, as far as the disk allows.
+ * @param path - absolute path.
+ */
+async function removeLeftover(path: string): Promise<void> {
+  try {
+    await rm(path, { force: true })
+  } catch (_leftoverKept) {
+    // EACCES, EPERM, or EBUSY, as for a folder without write permission or a file that another program holds open on
+    // Windows: the file stays, and the call's own result or error stands.
+  }
+}
+
+/**
  * Build `edit_video`.
  * @param dependencies - the data directory and the time limits.
  * @param scripts - the server's script runs, which render the edit.
@@ -475,8 +494,6 @@ export function editVideoTool(dependencies: AppToolDependencies, scripts: Pick<B
       await mkdir(folder, { recursive: true })
       const editPath = join(folder, `${randomUUID()}.json`)
       await writeFile(editPath, JSON.stringify(spec))
-      // Set by the read: a run that finished renamed the hidden file into place.
-      const run = { finished: false }
       try {
         // The result reads the run's files while newer calls cannot prune its folder.
         return await scripts.runAndRead({
@@ -484,15 +501,12 @@ export function editVideoTool(dependencies: AppToolDependencies, scripts: Pick<B
           runs: [{ args: [editPath], name: 'edit-video' }],
           timeoutMs: (args.timeout_seconds ?? defaultTimeoutSeconds) * 1000,
           callTimeoutMs: dependencies.maxTimeoutMs,
-        }, signal, async (report) => {
-          run.finished = report.runs[0]?.status === 'finished'
-          return await editResult(report)
-        })
+        }, signal, editResult)
       } finally {
-        await rm(editPath, { force: true })
-        // Blender stopped at its time limit, by cancellation, or by the server's close leaves the hidden file; a draft
-        // renders none, so a file there belongs to another call's render.
-        if (!run.finished && !spec.draft) await rm(partialVideoPath(spec.output), { force: true })
+        await removeLeftover(editPath)
+        // Blender stopped at its time limit, by cancellation, or by the server's close leaves the hidden file, which only
+        // this call's render writes; a render that finished renamed it into place, and a draft writes none.
+        await removeLeftover(partialVideoPath(spec.output, spec.render_token))
       }
     },
   })

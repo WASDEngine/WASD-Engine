@@ -4,8 +4,9 @@
  * it refreshes, the credits left as a share of that allowance, the auto recharge switch, whether the account is on the
  * Unlimited tier, the account's plan and whether its AI usage is used up, and the account's referral link, never a
  * dollar amount; and it switches auto recharge at `set_auto_recharge`. On Free, which includes no monthly AI usage, it
- * reports the credits left as a share of the free credits every account gets once, without a refresh time, because
- * they do not refresh. A malformed report is dropped, so it never fails the wallet read.
+ * reports the credits left as a share of the free credits every account gets once, and that they do not refresh
+ * (`refreshes: false`), beside the end of the month as a refresh time, which apps released before Free changed need to
+ * read the report and which the projection leaves out. A malformed report is dropped, so it never fails the wallet read.
  */
 import { z } from 'zod'
 import type { AccountAllowance, AccountAutoRechargeChange, AccountReferral } from './types.ts'
@@ -21,11 +22,13 @@ const autoRecharge = z.object({ enabled: z.boolean(), failure: z.string().nullab
 /**
  * The `allowance` of a user summary; a malformed one parses as absent, and so does a malformed optional member except
  * `refreshes_at`, whose absence means the usage does not refresh, so a malformed one drops the whole allowance.
+ * `refreshes: false` also means the usage does not refresh, whatever `refreshes_at` says.
  */
 export const allowance = z.object({
   remaining_percent: z.number().int().min(0).max(100),
   remaining_share: z.number().min(0).max(1),
   refreshes_at: z.iso.datetime({ offset: true }).optional(),
+  refreshes: z.boolean().optional().catch(undefined),
   credits_allowance_percent: z.number().int().min(0).optional().catch(undefined),
   auto_recharge: autoRecharge,
   unlimited: z.boolean().optional().catch(undefined),
@@ -45,7 +48,7 @@ export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefi
   const recharge = left.auto_recharge
   return {
     remainingPercent: left.remaining_percent, remainingShare: left.remaining_share,
-    ...(left.refreshes_at === undefined ? {} : { refreshesAt: left.refreshes_at }),
+    ...(left.refreshes_at === undefined || left.refreshes === false ? {} : { refreshesAt: left.refreshes_at }),
     ...(left.credits_allowance_percent === undefined ? {} : { creditsPercent: left.credits_allowance_percent }),
     ...(recharge === undefined ? {} : { autoRecharge: {
       enabled: recharge.enabled, ...(recharge.failure === null ? {} : { failure: recharge.failure }),

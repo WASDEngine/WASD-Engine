@@ -1,5 +1,6 @@
 /** The multiplayer tools, as the Session's agent and connected agents call them, against an in-memory WASD Engine site. */
 import { createHmac } from 'node:crypto'
+import type { PathLike } from 'node:fs'
 import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -16,13 +17,33 @@ import {
 } from '../src/multiplayer-tools.ts'
 import type { SiteAccess } from '../src/site-client.ts'
 import { wasdMcpProvider } from '../src/tools.ts'
-import { GAME, multiplayerProject, multiplayerSite, olderAddon, ORIGIN, PLANS, removeProjects, TOKEN } from './multiplayer-site.ts'
+import { GAME, multiplayerProject, multiplayerSite, olderAddon, ORIGIN, PLANS, PLUGIN_1_2_0, removeProjects, TOKEN } from './multiplayer-site.ts'
 import { writeNativeExtensions } from './native-extensions-fixture.ts'
+
+/**
+ * The renames a spec refuses, such as the one that replaces a project's `project.godot`: an error for a rename the
+ * system refuses, undefined to let the rename happen.
+ */
+const refuse = vi.hoisted(() => ({ rename: (_from: string, _to: string): Error | undefined => undefined }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    rename: async (from: PathLike, to: PathLike): Promise<void> => {
+      const error = refuse.rename(String(from), String(to))
+      if (error !== undefined) throw error
+      await actual.rename(from, to)
+    },
+  }
+})
 
 const ADDON = fileURLToPath(new URL('../addon/wasd_multiplayer', import.meta.url))
 const exec = { signal: new AbortController().signal } as ToolRunContext
 
-afterEach(removeProjects)
+afterEach(async () => {
+  refuse.rename = () => undefined
+  await removeProjects()
+})
 
 type Site = ReturnType<typeof multiplayerSite>
 
@@ -205,7 +226,8 @@ describe('wasd_multiplayer_setup', () => {
     const definitions = multiplayerToolDefinitions(toolHost(site, dir).host, appSurface().surface)
     const { value, text } = await call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted' })
     expect(value).toMatchObject({ addon_version: '1.5.0', voice: 'proximity' })
-    expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toContain('version=0\nvoice_auto_start=false\nvoice_push_to_talk="voice_talk"\n')
+    // The voice keys go in before the copy, ahead of the keys the setup writes after it.
+    expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toContain('voice="proximity"\nvoice_auto_start=false\nvoice_push_to_talk="voice_talk"\nmax_players=8\n')
     expect(text).toContain('- Since WASD Multiplayer 1.5.0, voice chat turns on by itself as a player hosts or joins, with an open microphone. This game was made with an earlier add-on, so the setup kept its voice chat as it was by writing voice_auto_start=false and voice_push_to_talk="voice_talk" into res://wasd_multiplayer.cfg. To use the new defaults, make the game\'s voice controls fit them, such as its push-to-talk hint, then remove those keys.\n')
     expect(text).toContain('It has proximity voice chat, which each player turns on in the game, with push-to-talk on V.')
     expect(text).toContain('calls `await WasdMultiplayer.enable_voice()` from the button press')
@@ -230,6 +252,61 @@ describe('wasd_multiplayer_setup', () => {
     expect(added.text).not.toContain('Since WASD Multiplayer')
     expect(added.text).toContain('It has lobby voice chat, which turns on as each player hosts or joins, with an open microphone.')
     expect(await readFile(join(fresh, 'wasd_multiplayer.cfg'), 'utf8')).not.toContain('voice_auto_start')
+  })
+
+  it('keeps the voice chat of a game made with an add-on before 1.5.0 when a step after the copy fails, and for the setup after it', async () => {
+    const site = multiplayerSite()
+    const config = '[wasd]\nmode="player_hosted"\nvoice="proximity"\n'
+    const dir = await multiplayerProject({ config })
+    const addon = await olderAddon(dir)
+    const definitions = multiplayerToolDefinitions(toolHost(site, dir).host, appSurface().surface)
+    const projectFile = join(dir, 'project.godot')
+    const project = await readFile(projectFile, 'utf8')
+    // The system refuses the new project.godot, which the setup writes once the add-on is copied.
+    refuse.rename = (_from, to) => (to === projectFile ? Object.assign(new Error(`EIO: i/o error, rename '${to}'`), { code: 'EIO' }) : undefined)
+    await expect(call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted' })).rejects.toThrow(/^EIO: /u)
+    refuse.rename = () => undefined
+    expect(await readFile(join(addon, 'plugin.cfg'), 'utf8')).toBe(await readFile(join(ADDON, 'plugin.cfg'), 'utf8'))
+    expect(await readFile(projectFile, 'utf8')).toBe(project)
+    expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toBe(`${config}voice_auto_start=false\nvoice_push_to_talk="voice_talk"\n`)
+    // The next setup finds add-on 1.5.0 and the keys in place, so the voice chat stays as the earlier add-on ran it.
+    const { text } = await call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted' })
+    expect(text).toContain('It has proximity voice chat, which each player turns on in the game, with push-to-talk on V.')
+    expect(text).toContain('Players talk while holding the "voice_talk" input action, V unless the game maps it;')
+    expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toBe(
+      `${config}voice_auto_start=false\nvoice_push_to_talk="voice_talk"\nmax_players=8\napi_origin="${ORIGIN}"\napp_origin="${ORIGIN}"\ngame_id="${GAME.id}"\nversion=0\n`,
+    )
+  })
+
+  it('changes no file when it cannot read the sign-in or the project\'s link file, so a later setup still keeps the voice chat of an earlier add-on', async () => {
+    const site = multiplayerSite()
+    const config = '[wasd]\nmode="player_hosted"\nvoice="lobby"\n'
+    const dir = await multiplayerProject({ config })
+    const addon = await olderAddon(dir)
+    const project = await readFile(join(dir, 'project.godot'), 'utf8')
+    const unchanged = async (): Promise<void> => {
+      expect(await readFile(join(addon, 'plugin.cfg'), 'utf8')).toBe(PLUGIN_1_2_0)
+      expect(await readFile(join(dir, 'project.godot'), 'utf8')).toBe(project)
+      expect(await readFile(join(dir, 'wasd_multiplayer.cfg'), 'utf8')).toBe(config)
+    }
+    const { host } = toolHost(site, dir)
+    const signInFails = { ...host, access: () => Promise.reject(new Error('WASD Engine could not read its sign-in.')) }
+    await expect(call(multiplayerToolDefinitions(signInFails, appSurface().surface), 'wasd_multiplayer_setup', { mode: 'player_hosted' }))
+      .rejects.toThrow('WASD Engine could not read its sign-in.')
+    await unchanged()
+    // A folder in place of the link file fails the read of the linked game the same way.
+    const definitions = multiplayerToolDefinitions(host, appSurface().surface)
+    const link = join(dir, '.wasdengine', 'game.json')
+    const links = await readFile(link, 'utf8')
+    await rm(link)
+    await mkdir(link)
+    await expect(call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted' })).rejects.toThrow(/EISDIR/u)
+    await unchanged()
+    await rm(link, { recursive: true })
+    await writeFile(link, links)
+    const { text } = await call(definitions, 'wasd_multiplayer_setup', { mode: 'player_hosted' })
+    expect(text).toContain('This game was made with an earlier add-on, so the setup kept its voice chat as it was by writing voice_auto_start=false and voice_push_to_talk="voice_talk" into res://wasd_multiplayer.cfg.')
+    expect(text).toContain('It has lobby voice chat, which each player turns on in the game, with push-to-talk on V.')
   })
 
   it('keeps the voice chat that Project Settings set, and names it, without writing voice keys into the file', async () => {

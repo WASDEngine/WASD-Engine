@@ -12,7 +12,8 @@
  *
  * - `stage <target> [--unsigned]` checks a packaged target's files against its feed file and its release record and
  *   writes the release files to `.desktop-build/github-release/v<version>/<target>/`: the installers, their blockmaps,
- *   and the stable feed file with a nightly copy, so the Development choice in Settings reads the same release.
+ *   and the stable feed file with a develop and a nightly copy, so every channel that Settings offers reads the same
+ *   release (`githubFeedFilenames`).
  * - `upload <target> [--unsigned] [--published] [--allow-dirty]` stages, then uploads to the release `v<version>`,
  *   which it creates as a draft on the build's commit when it does not exist: installers and blockmaps first, feed
  *   files next, and SHA256SUMS, merged with the lines of the other targets, last.
@@ -64,15 +65,29 @@ export function parseGitHubReleaseTarget(value: string): GitHubReleaseTarget {
   throw new Error(`github release: unsupported target ${JSON.stringify(value)}; expected mac-arm64 or win-x64`)
 }
 
+/** The feed files of one target in a GitHub release: the stable feed file and its copies, which hold the same text. */
+export interface GitHubFeedFilenames {
+  /** The feed file that electron-builder writes, which the Stable choice in Settings reads. */
+  readonly stable: string
+  /** The copy that the Development choice in Settings reads. */
+  readonly develop: string
+  /** The copy that the unlocked nightly channel reads, as the Development choice of apps up to 1.0.0 does. */
+  readonly nightly: string
+}
+
 /**
- * Name the stable feed file of a target and the nightly copy that the Development channel reads.
+ * Name the stable feed file of a target and its copies for the other update channels.
  * @param version - Release version.
  * @param target - Release target.
- * @returns The two feed file names.
+ * @returns The three feed file names.
  */
-export function githubFeedFilenames(version: string, target: GitHubReleaseTarget): { readonly stable: string; readonly nightly: string } {
+export function githubFeedFilenames(version: string, target: GitHubReleaseTarget): GitHubFeedFilenames {
   const { platform } = TARGETS[target]
-  return { stable: desktopUpdateMetadataFilename(version, platform, 'stable'), nightly: desktopUpdateMetadataFilename(version, platform, 'nightly') }
+  return {
+    stable: desktopUpdateMetadataFilename(version, platform, 'stable'),
+    develop: desktopUpdateMetadataFilename(version, platform, 'develop'),
+    nightly: desktopUpdateMetadataFilename(version, platform, 'nightly'),
+  }
 }
 
 /** One file of an electron-updater feed file; electron-builder adds fields that staging keeps. */
@@ -246,8 +261,8 @@ export async function stageGitHubRelease(options: StageOptions): Promise<StagedR
   await mkdir(destination, { recursive: true })
   for (const name of files) await copyFile(join(directory, name), join(destination, name), constants.COPYFILE_FICLONE)
   const rewritten = rewriteFeed(feed, options.fileUrl ?? (name => githubReleaseFileUrl(version, name)))
-  for (const name of [names.stable, names.nightly]) await writeFile(join(destination, name), rewritten)
-  const feeds = [names.stable, names.nightly]
+  const feeds = [names.stable, names.develop, names.nightly]
+  for (const name of feeds) await writeFile(join(destination, name), rewritten)
   const staged = { version, target, directory: destination, files, feeds, commit: record.commit, dirty: record.dirty }
   await writeStagedRelease(staged)
   return staged
@@ -278,13 +293,15 @@ export function verifyReleaseFeeds(check: ReleaseCheck): string[] {
   const problems: string[] = []
   for (const target of check.targets) {
     const names = githubFeedFilenames(version, target)
+    const missing = [names.stable, names.develop, names.nightly].filter(name => !texts.has(name))
     const stable = texts.get(names.stable)
-    const nightly = texts.get(names.nightly)
-    if (stable === undefined || nightly === undefined) {
-      problems.push(`${target}: the release lacks ${stable === undefined ? names.stable : names.nightly}`)
+    if (stable === undefined || missing.length > 0) {
+      problems.push(...missing.map(name => `${target}: the release lacks ${name}`))
       continue
     }
-    if (stable !== nightly) problems.push(`${target}: ${names.nightly} differs from ${names.stable}`)
+    for (const copy of [names.develop, names.nightly]) {
+      if (texts.get(copy) !== stable) problems.push(`${target}: ${copy} differs from ${names.stable}`)
+    }
     let feed: Feed
     try {
       feed = parseFeed(stable, names.stable)

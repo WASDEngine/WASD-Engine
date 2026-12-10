@@ -242,11 +242,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       owner: {
         /** Parent-owned visibility shared with the header container styling. */
         hideChrome: boolean
-        /**
-         * The resident header's `conversation.header.trailing` entries, which the title row shows before the corner even
-         * while it hides its chrome; absent where no resident header renders this one.
-         */
-        trailing?: ReactNode
       }
     }
     /** Optional replacement for one Session breadcrumb title; overlays must portal because the title area clips overflow. */
@@ -274,10 +269,20 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       owner: ConversationHeaderLeadingOwnerProps
     }
     /**
-     * Right-aligned controls in ascending order, available without a Session and on a blank one: the title row shows
-     * them after the Session utilities and before the corner (WASD Engine).
+     * Right-aligned controls in ascending order in the title row while no Session exists (WASD Engine). With a Session,
+     * the Session header shows `conversation.session.header.trailing` instead, so a control for both states registers
+     * in both.
      */
     'conversation.header.trailing': {
+      kind: 'list'
+      scope: 'root'
+      owner: ConversationHeaderTrailingOwnerProps
+    }
+    /**
+     * Right-aligned controls in ascending order after the Session utilities and before the corner, shown also on a
+     * blank Session, whose title row hides its other chrome (WASD Engine).
+     */
+    'conversation.session.header.trailing': {
       kind: 'list'
       scope: 'root'
       owner: ConversationHeaderTrailingOwnerProps
@@ -463,7 +468,7 @@ export interface ConversationHeaderLeadingOwnerProps {
   children?: never
 }
 
-/** The trailing seat's entries derive their state independently of a Session. */
+/** Entries of both trailing seats derive their state independently of a Session. */
 export interface ConversationHeaderTrailingOwnerProps {
   /** Marker field: entries receive no owner-specific values. */
   children?: never
@@ -808,6 +813,7 @@ export type ConversationSessionHeaderSlotProps =
     | 'conversation.session.header.utilities'
     | 'conversation.session.header.corner'
     | 'conversation.session.header.views.actions'
+    | 'conversation.session.header.trailing'
   >
   & PropsStore<ConversationStore>
   & InjectFace<ConversationSessionHeaderInjected>
