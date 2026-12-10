@@ -12,11 +12,21 @@ extends RefCounted
 ## ends: a run that resumes after it ended, as when the browser's microphone prompt outlasts it, touches nothing of a
 ## newer run and stops the microphone it was given. A speaker's gain and pan outlast their decoder, which the page makes
 ## anew once WebCodecs closed it on an error, so the speaker keeps the mix that GDScript sent last.
+##
+## The encoder's settings match voice_native.gd's: at BITRATE with in-band FEC for FEC_LOSS percent loss, Opus keeps the
+## full band of speech, where less would make it drop to wideband (8 kHz), which muffles consonants. The open microphone
+## sends the PREROLL chunks it held back before the chunk whose level opened it, so a talk spurt keeps its soft start.
+## Each speaker's decoded 48 kHz voice is resampled to the AudioContext's rate across frames before it plays, since a
+## browser resamples each AudioBuffer of another rate alone, which spoils the sample at every frame's start.
 const _SHIM := """
 (function () {
 	if (window.__wasdVoice) { return; }
 	var RATE = 48000;
 	var CHUNK = 960;
+	var BITRATE = 32000;
+	var COMPLEXITY = 9;
+	var FEC_LOSS = 10;
+	var PREROLL = 2;
 	var JITTER = 0.08;
 	var MAX_AHEAD = 0.4;
 	var VAD_LEVEL = 0.012;
@@ -30,7 +40,7 @@ const _SHIM := """
 	var V = {
 		state: 'off', error: '', mic: '', echo: '', problem: '', frameMs: 40, ctx: null, master: null,
 		stream: null, source: null, node: null, sink: null, encoder: null, pending: new Float32Array(CHUNK),
-		filled: 0, prev: 0, pos: 0, ts: 0, out: [], capture: 'off', sending: false, vadUntil: 0, level: 0,
+		filled: 0, toRate: null, ts: 0, out: [], recent: [], capture: 'off', sending: false, vadUntil: 0, level: 0,
 		speakers: {}, run: 0
 	};
 	window.__wasdVoice = V;
@@ -41,6 +51,28 @@ const _SHIM := """
 	});
 
 	function named(code) { var error = new Error(code); error.wasd = code; return error; }
+
+	// A resampler from one rate to another, or null for the same rate: step is input samples per output sample. It
+	// interpolates with Catmull-Rom splines over the input that resample() gave it so far, so blocks join without a seam,
+	// two input samples late.
+	function resampler(from, to) {
+		return Math.abs(from / to - 1) > 0.000001 ? { step: from / to, pos: 1, last: new Float32Array(3) } : null;
+	}
+
+	function resample(state, input) {
+		var last = state.last, n = input.length, p = state.pos, count = 0;
+		var out = new Float32Array(Math.max(0, Math.ceil((n + 1 - p) / state.step)) + 1);
+		function at(j) { return j < 3 ? last[j] : input[j - 3]; }
+		while (p < n + 1) {
+			var k = Math.floor(p), t = p - k, y0 = at(k - 1), y1 = at(k), y2 = at(k + 1), y3 = at(k + 2);
+			out[count++] = y1 + 0.5 * t * (y2 - y0 + t * (2 * y0 - 5 * y1 + 4 * y2 - y3 + t * (3 * (y1 - y2) + y3 - y0)));
+			p += state.step;
+		}
+		var tail = [at(n), at(n + 1), at(n + 2)];
+		last.set(tail);
+		state.pos = p - n;
+		return out.subarray(0, count);
+	}
 
 	V.start = function () {
 		if (V.state !== 'off' && V.state !== 'error') { return; }
@@ -116,8 +148,9 @@ const _SHIM := """
 	async function encoderConfig() {
 		var durations = [40000, 20000];
 		for (var i = 0; i < durations.length; i++) {
-			var config = { codec: 'opus', sampleRate: RATE, numberOfChannels: 1, bitrate: 24000,
-				opus: { frameDuration: durations[i], complexity: 5, usedtx: true, useinbandfec: true, packetlossperc: 10 } };
+			var config = { codec: 'opus', sampleRate: RATE, numberOfChannels: 1, bitrate: BITRATE,
+				opus: { frameDuration: durations[i], complexity: COMPLEXITY, application: 'voip', signal: 'voice', usedtx: true,
+					useinbandfec: true, packetlossperc: FEC_LOSS } };
 			try {
 				var support = await AudioEncoder.isConfigSupported(config);
 				if (support && support.supported) { return support.config || config; }
@@ -127,6 +160,7 @@ const _SHIM := """
 	}
 
 	async function openCapture(run) {
+		V.toRate = resampler(V.ctx.sampleRate, RATE);
 		V.sink = V.ctx.createGain();
 		V.sink.gain.value = 0;
 		V.sink.connect(V.ctx.destination);
@@ -155,20 +189,7 @@ const _SHIM := """
 
 	function onInput(samples) {
 		if (!V.ctx) { return; }
-		var ratio = V.ctx.sampleRate / RATE;
-		var input = samples;
-		if (Math.abs(ratio - 1) > 0.000001) {
-			var out = [];
-			while (V.pos < samples.length - 1) {
-				var index = Math.floor(V.pos);
-				var a = index < 0 ? V.prev : samples[index];
-				out.push(a + (samples[index + 1] - a) * (V.pos - index));
-				V.pos += ratio;
-			}
-			V.pos -= samples.length;
-			V.prev = samples[samples.length - 1];
-			input = out;
-		}
+		var input = V.toRate ? resample(V.toRate, samples) : samples;
 		for (var i = 0; i < input.length; i++) {
 			V.pending[V.filled++] = input[i];
 			if (V.filled === CHUNK) { encodeChunk(V.pending); V.pending = new Float32Array(CHUNK); V.filled = 0; }
@@ -184,8 +205,23 @@ const _SHIM := """
 		if (V.capture === 'vad' && level > VAD_LEVEL) { V.vadUntil = now + VAD_HOLD; }
 		var send = V.capture === 'on' || (V.capture === 'vad' && now < V.vadUntil);
 		if (V.sending && !send && V.encoder && V.encoder.state === 'configured') { V.encoder.flush().catch(function () {}); }
+		var opened = send && !V.sending;
 		V.sending = send;
-		if (!send || !V.encoder || V.encoder.state !== 'configured') { return; }
+		if (!send || !V.encoder || V.encoder.state !== 'configured') {
+			if (V.capture === 'vad') {
+				V.recent.push(frame);
+				if (V.recent.length > PREROLL) { V.recent.shift(); }
+			} else {
+				V.recent = [];
+			}
+			return;
+		}
+		if (opened && V.capture === 'vad') { V.recent.forEach(encodeFrame); }
+		V.recent = [];
+		encodeFrame(frame);
+	}
+
+	function encodeFrame(frame) {
 		var data = new AudioData({ format: 'f32-planar', sampleRate: RATE, numberOfFrames: frame.length,
 			numberOfChannels: 1, timestamp: V.ts, data: frame });
 		V.ts += Math.round(frame.length * 1000000 / RATE);
@@ -216,6 +252,7 @@ const _SHIM := """
 	V.poll = function (mode) {
 		if (mode !== V.capture) {
 			V.capture = mode;
+			V.recent = [];
 			if (mode === 'off') {
 				if (V.sending && V.encoder && V.encoder.state === 'configured') { V.encoder.flush().catch(function () {}); }
 				V.sending = false;
@@ -240,7 +277,7 @@ const _SHIM := """
 		var speaker = V.speakers[id];
 		if (speaker || !V.ctx) { return speaker || null; }
 		speaker = { gain: V.ctx.createGain(), pan: V.ctx.createStereoPanner ? V.ctx.createStereoPanner() : null,
-			next: 0, ts: 0, decoder: null };
+			next: 0, ts: 0, decoder: null, from: 0, toRate: null };
 		if (speaker.pan) { speaker.gain.connect(speaker.pan); speaker.pan.connect(V.master); }
 		else { speaker.gain.connect(V.master); }
 		V.speakers[id] = speaker;
@@ -285,8 +322,14 @@ const _SHIM := """
 			var options = { planeIndex: 0 };
 			if (audio.format !== 'f32' && audio.format !== 'f32-planar') { options.format = 'f32-planar'; }
 			audio.copyTo(samples, options);
-			var buffer = V.ctx.createBuffer(1, frames, audio.sampleRate);
-			buffer.copyToChannel(samples, 0);
+			if (speaker.from !== audio.sampleRate) {
+				speaker.from = audio.sampleRate;
+				speaker.toRate = resampler(audio.sampleRate, V.ctx.sampleRate);
+			}
+			var played = speaker.toRate ? resample(speaker.toRate, samples) : samples;
+			if (played.length === 0) { return; }
+			var buffer = V.ctx.createBuffer(1, played.length, V.ctx.sampleRate);
+			buffer.copyToChannel(played, 0);
 			var now = V.ctx.currentTime;
 			if (speaker.next < now + 0.01) { speaker.next = now + JITTER; }
 			else if (speaker.next - now > MAX_AHEAD) { return; }
@@ -342,7 +385,7 @@ const _SHIM := """
 		}
 		if (V.source) { try { V.source.disconnect(); } catch (error) { V.source = null; } }
 		if (V.encoder && V.encoder.state !== 'closed') { try { V.encoder.close(); } catch (error) { V.encoder = null; } }
-		V.stream = null; V.node = null; V.source = null; V.encoder = null; V.sending = false; V.filled = 0;
+		V.stream = null; V.node = null; V.source = null; V.encoder = null; V.sending = false; V.filled = 0; V.recent = [];
 	}
 
 	V.stop = function () {

@@ -15,8 +15,15 @@ const FRAME_MS := 40
 ## Frame flags (the low two bits of a packet's flags): how long each Opus frame of the packet lasts.
 const FLAGS_BY_MS := {20: 0, 40: 1, 60: 2, 10: 3}
 const MS_BY_FLAGS := {0: 20, 1: 40, 2: 60, 3: 10}
-const BITRATE := 24000
-## Open mic sends while the microphone's level (RMS) stays above this, and for VAD_HOLD seconds after.
+## Opus at BITRATE with in-band FEC for FEC_LOSS percent loss keeps the full band of speech, to 20 kHz; at 24 kbit/s
+## that FEC made Opus drop to wideband, 8 kHz, which muffles consonants. COMPLEXITY is Opus's default, at which its
+## speech coder takes its best analysis. Web builds encode alike.
+const BITRATE := 32000
+const COMPLEXITY := 9
+const FEC_LOSS := 10
+## Open mic sends while the microphone's level (RMS) stays above this, and for VAD_HOLD seconds after. It holds back the
+## newest chunk it did not send, and sends it before the chunk whose level opened it, so a talk spurt keeps the soft
+## start of its first word, as in Web builds.
 const VAD_LEVEL := 0.012
 const VAD_HOLD := 0.4
 ## Input chunks kept at most; older input is skipped, so a slow frame never builds up delay.
@@ -35,14 +42,18 @@ const SIGNAL_VOICE := 1
 const DENOISING_MODERATE := 2
 ## A speaker's playback holds up to BUFFER_SECONDS of voice and ends a talk spurt after STALE_SECONDS without packets,
 ## after which it takes no packets: the next spurt plays through a new playback of the same player. Each playback starts
-## with TARGET_QUEUE seconds of silence queued, so packets that come up to that much late play without a gap. Past
-## MAX_QUEUE seconds of queued voice it plays faster, up to RECOVERY_SPEED, until TARGET_QUEUE seconds remain, so a
-## burst of late packets never leaves a speaker behind.
+## with TARGET_QUEUE seconds of silence queued, so packets that come up to that much late play without a gap, and so does
+## a packet that finds the queue run dry, as after a pause shorter than STALE_SECONDS. Past MAX_QUEUE seconds of queued
+## voice it plays faster, up to RECOVERY_SPEED, until TARGET_QUEUE seconds remain, so a burst of late packets never
+## leaves a speaker behind.
 const BUFFER_SECONDS := 1.0
 const STALE_SECONDS := 1.0
 const TARGET_QUEUE := 0.1
 const MAX_QUEUE := 0.3
 const RECOVERY_SPEED := 1.5
+## A gap of up to this many lost packets plays as Opus's concealment of all but the last, which the next packet's
+## in-band copy rebuilds, so speech keeps its time instead of skipping ahead; a longer gap plays nothing in its place.
+const MAX_CONCEALED := 3
 
 var _host: Node
 var _conditioner: Object
@@ -71,6 +82,8 @@ var _echo := "none"
 var _capture := "off"
 var _sending := false
 var _vad_until := 0.0
+## The conditioned chunk that the open microphone held back last, or nothing (see VAD_LEVEL).
+var _preroll := PackedVector2Array()
 var _level := 0.0
 var _packets: Array[PackedByteArray] = []
 var _speakers := {}
@@ -132,10 +145,10 @@ func _open_microphone() -> Dictionary:
 		_close_microphone()
 		return {"error": "microphone_failed", "message": "The microphone could not start."}
 	_encoder.call("set_bitrate", BITRATE)
-	_encoder.call("set_complexity", 5)
+	_encoder.call("set_complexity", COMPLEXITY)
 	_encoder.call("set_signal_type", SIGNAL_VOICE)
-	# Lets a listener rebuild one lost packet from the next one (voice.gd passes the gap on).
-	_encoder.call("set_inband_perc", 10)
+	# Lets a listener rebuild a lost packet from the next one (play()).
+	_encoder.call("set_inband_perc", FEC_LOSS)
 	return {}
 
 
@@ -160,6 +173,7 @@ func _close_microphone() -> void:
 	_conditioner = null
 	_encoder = null
 	_input.clear()
+	_preroll = PackedVector2Array()
 	_echo = "none"
 
 
@@ -217,8 +231,9 @@ func _start_window(surplus: int, usec: int) -> void:
 	_window_end = usec + roundi(ALIGN_SECONDS * 1000000.0)
 
 
-## Conditions and encodes each whole chunk of the microphone input taken so far, and keeps the rest for the next frame.
-## Input beyond MAX_CHUNKS chunks goes, oldest first, with the game's sound of the same time.
+## Conditions and encodes each whole chunk of the microphone input taken so far, and keeps the rest for the next frame;
+## the open microphone sends the chunk it held back before the chunk whose level opened it (see VAD_LEVEL). Input beyond
+## MAX_CHUNKS chunks goes, oldest first, with the game's sound of the same time.
 func _encode_input(now: float) -> void:
 	var chunk := int(_conditioner.call("get_input_chunk_size"))
 	if chunk <= 0:
@@ -240,13 +255,23 @@ func _encode_input(now: float) -> void:
 			_vad_until = now + VAD_HOLD
 		var send := _capture == "on" or (_capture == "vad" and now < _vad_until)
 		if not send:
+			_preroll = clean if _capture == "vad" else PackedVector2Array()
 			continue
-		var packet: PackedByteArray = _encoder.call("encode_chunk", clean, PackedByteArray())
-		if not packet.is_empty():
-			_packets.append(packet)
-			sent = true
+		if not _preroll.is_empty():
+			sent = _encode(_preroll) or sent
+			_preroll = PackedVector2Array()
+		sent = _encode(clean) or sent
 	_input = _input.slice(used)
 	_sending = sent or (_sending and (_capture == "on" or now < _vad_until))
+
+
+## Encodes one conditioned chunk into the packets to send; false when the encoder made no packet.
+func _encode(clean: PackedVector2Array) -> bool:
+	var packet: PackedByteArray = _encoder.call("encode_chunk", clean, PackedByteArray())
+	if packet.is_empty():
+		return false
+	_packets.append(packet)
+	return true
 
 
 ## The game's sound over the time of [param frames] microphone frames, as far as the capture holds it, at the
@@ -291,6 +316,8 @@ func take_problem() -> Dictionary:
 
 
 func set_capture(mode: String) -> void:
+	if mode != _capture:
+		_preroll = PackedVector2Array()
 	_capture = mode
 	if mode == "off":
 		_sending = false
@@ -310,7 +337,9 @@ func frame_flags() -> int:
 	return int(FLAGS_BY_MS[FRAME_MS])
 
 
-## Plays one packet of [param speaker]: their Opus frame starts at [param offset] in [param data].
+## Plays one packet of [param speaker]: their Opus frame starts at [param offset] in [param data]. A packet that finds
+## the queue run dry plays after TARGET_QUEUE seconds of silence, and one that follows up to MAX_CONCEALED packets lost
+## since the last one its playback took plays after Opus's stand-ins for them.
 func play(speaker: int, seq: int, flags: int, data: PackedByteArray, offset: int) -> void:
 	var milliseconds := int(MS_BY_FLAGS.get(flags & 3, FRAME_MS))
 	var entry: Dictionary = _speakers.get(speaker, {})
@@ -326,9 +355,14 @@ func play(speaker: int, seq: int, flags: int, data: PackedByteArray, offset: int
 		playback = _start_playback(speaker, entry)
 		if playback == null:
 			return
+	if int(playback.call("queue_length_frames")) <= 0:
+		playback.call("push_silence", int(RATE * TARGET_QUEUE))
 	var last := int(entry.get("seq", -1))
-	if last >= 0 and seq == ((last + 2) & 0xFFFF):
-		# One packet went missing: this packet carries a copy of it for Opus to rebuild.
+	var missing := ((seq - last) & 0xFFFF) - 1 if last >= 0 else 0
+	if missing >= 1 and missing <= MAX_CONCEALED:
+		# Opus conceals all but the last missing packet (2), and rebuilds that one from this packet's copy of it (1).
+		for _i in missing - 1:
+			playback.call("push_opus_packet", data, offset, 2)
 		playback.call("push_opus_packet", data, offset, 1)
 	playback.call("push_opus_packet", data, offset, 0)
 	entry["seq"] = seq
@@ -388,6 +422,8 @@ func _start_playback(speaker: int, entry: Dictionary) -> Object:
 		_problem = {"error": "playback_failed", "message": "Voice chat could not play.", "talk": _conditioner != null}
 		return null
 	entry["playback"] = playback
+	# The new playback conceals no packet lost before its first (see play()).
+	entry["seq"] = -1
 	return playback
 
 

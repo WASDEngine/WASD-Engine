@@ -38,7 +38,7 @@ Write host-authoritative Godot multiplayer. Peer 1 (the lobby host or the dedica
 
 ## Voice chat
 
-Voice travels over the game's own connections through peer 1, which forwards it without decoding it: free player-hosted, about 20 MB of a server's bandwidth per player-hour while someone talks.
+Voice travels over the game's own connections through peer 1, which forwards it without decoding it: free player-hosted, about 22 MB of a server's bandwidth per player-hour while someone talks.
 
 1. Never pick the voice mode yourself. Show the three modes from `wasd_multiplayer_guide`, lobby (everyone hears everyone), party (only teammates), and proximity (nearby players, optionally with a party radio), and ask which fits the game.
 2. Run `wasd_multiplayer_setup` with `voice` and `voice_party_radio`, then follow its next steps. Voice chat turns on as a player hosts or joins, with an open microphone, so players need no button to start it: add a voice switch to the settings, a microphone mute, push-to-talk on V as a choice, a mute per player, and the parties or emitters that party and proximity modes need. Suggest headphones with the open microphone.
