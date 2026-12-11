@@ -126,12 +126,6 @@ git_in_source() {
   GIT_CEILING_DIRECTORIES=$(dirname "$src") git -C "$src" "$@"
 }
 
-# emsdk and Emscripten run under Python 3.10 or newer, which macOS's own python3 is not, so they get the uv-managed
-# CPython that runs SCons.
-uv python install "$scons_python" >&2 || die "uv cannot install CPython $scons_python"
-EMSDK_PYTHON=$(uv python find --managed-python "$scons_python") || die "uv finds no managed CPython $scons_python"
-export EMSDK_PYTHON
-
 # Installs and activates Emscripten $emscripten_version in an emsdk clone at $1.
 install_emsdk() {
   local dir=$1 partial
@@ -172,6 +166,12 @@ else
 fi
 [ -f "$src/SConstruct" ] || die "$src has no SConstruct; it is not a Godot source tree"
 godot=$(template_py godot-version --source "$src")
+
+# emsdk and Emscripten run under Python 3.10 or newer, which macOS's own python3 is not, so they get the uv-managed
+# CPython that runs SCons.
+uv python install "$scons_python" >&2 || die "uv cannot install CPython $scons_python"
+EMSDK_PYTHON=$(uv python find --managed-python "$scons_python") || die "uv finds no managed CPython $scons_python"
+export EMSDK_PYTHON
 
 if [ -n "$emsdk_dir" ]; then
   emsdk=$(cd -- "$emsdk_dir" 2>/dev/null && pwd -P) || die "--emsdk $emsdk_dir is not a directory"
