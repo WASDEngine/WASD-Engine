@@ -164,6 +164,8 @@ interface LibraryOptions {
   readonly startError?: Error
   /** What a start waits for after the game started, as a slow system does; nothing by default. */
   readonly startWait?: () => Promise<void>
+  /** Whether a program from the library's folder runs, or why the system's list of processes cannot be read; none runs by default. */
+  readonly running?: (folder: string) => boolean
 
   /** A library folder the spec prepared; a new one by default. */
   readonly root?: string
@@ -197,6 +199,7 @@ async function library(options: LibraryOptions) {
       started.push(command)
       await options.startWait?.()
     },
+    running: async folder => options.running?.(folder) ?? false,
     now: () => clock.now,
     retryDelaysMs: [0, 0, 0],
   }
@@ -458,7 +461,7 @@ describe('GameLibrary', () => {
     }
     const other = new GameLibrary({
       root: damaged.root, siteOrigin: () => Promise.resolve(ORIGIN), access: () => Promise.resolve(undefined), fetch: tampered,
-      system: 'darwin', unpack: () => Promise.resolve(), start: () => Promise.resolve(), now: () => new Date(),
+      system: 'darwin', unpack: () => Promise.resolve(), start: () => Promise.resolve(), running: () => Promise.resolve(false), now: () => new Date(),
     }, lifetime())
     await other.install('sky-keep')
     expect((await settled(other)).tasks[0]).toMatchObject({ state: 'failed', message: 'The download of Sky Keep is damaged. Try again.' })
@@ -478,7 +481,7 @@ describe('GameLibrary', () => {
     }
     const failing = new GameLibrary({
       root, siteOrigin: () => Promise.resolve(ORIGIN), access: () => Promise.resolve(undefined), fetch: tampered,
-      system: 'darwin', unpack: () => Promise.resolve(), start: () => Promise.resolve(), now: () => new Date(),
+      system: 'darwin', unpack: () => Promise.resolve(), start: () => Promise.resolve(), running: () => Promise.resolve(false), now: () => new Date(),
     }, lifetime())
     await failing.install('sky-keep')
     expect((await settled(failing)).tasks).toEqual([expect.objectContaining({ state: 'failed', title: 'Sky Keep', coverUrl: first })])
@@ -792,6 +795,40 @@ describe('GameLibrary', () => {
     expect((await (await library({ root, releases })).games.view()).games.map(game => game.id)).toEqual([GAME_ID])
     expect(await readdir(join(root, lost))).toEqual(['3'])
     expect((await readdir(root)).filter(name => name.startsWith('games.json.unreadable-'))).toHaveLength(1)
+  })
+
+  it('counts the library as busy while a download runs or a game from its folder runs, and asks the system only when no work runs', async () => {
+    const asked: string[] = []
+    let gameRuns = false
+    const { games, root, site: fake } = await library({
+      releases: [{ version: 1, multiplayer: null, bytes: Buffer.from('build') }],
+      running: (folder) => { asked.push(folder); return gameRuns },
+    })
+    expect(await games.busy(signal)).toBe(false)
+    expect(asked).toEqual([root])
+    const lookup = Promise.withResolvers<undefined>()
+    fake.setHold(lookup.promise)
+    await games.install('sky-keep')
+    expect(await games.busy(signal)).toBe(true)
+    expect(asked).toHaveLength(1)
+    fake.setHold(undefined)
+    lookup.resolve(undefined)
+    await settled(games)
+    expect(await games.busy(signal)).toBe(false)
+    gameRuns = true
+    expect(await games.busy(signal)).toBe(true)
+    expect(asked).toEqual([root, root, root])
+  })
+
+  it('does not count a failed download as busy, never asks the system on one without builds, and passes on a failed read', async () => {
+    const failed = await library({ releases: [{ version: 1, multiplayer: null, bytes: Buffer.from('x'), status: 'pending' }] })
+    await failed.games.install('sky-keep')
+    expect((await settled(failed.games)).tasks).toEqual([expect.objectContaining({ state: 'failed' })])
+    expect(await failed.games.busy(signal)).toBe(false)
+    const linux = await library({ system: 'linux', releases: [], running: () => { throw new Error('no process list here') } })
+    expect(await linux.games.busy(signal)).toBe(false)
+    const unreadable = await library({ releases: [], running: () => { throw new Error('ps: Operation not permitted') } })
+    await expect(unreadable.games.busy(signal)).rejects.toThrow('ps: Operation not permitted')
   })
 
   it('streams the library after each change until the stream ends', async () => {

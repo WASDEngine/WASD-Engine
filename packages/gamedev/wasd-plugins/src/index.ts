@@ -63,8 +63,8 @@ import {
   MCP_SURFACE, MULTIPLAYER_MCP_INSTRUCTIONS, MULTIPLAYER_PROMPT, multiplayerMcpTools, multiplayerToolDefinitions, SESSION_PROJECT,
   type ApprovalAnswer, type MultiplayerSurface, type MultiplayerToolHost,
 } from './multiplayer-tools.ts'
-import { GameLibrary } from './library.ts'
-import { startDetached, systemUnpack } from './library-process.ts'
+import { GameLibrary, LIBRARY_ACTIVITY } from './library.ts'
+import { startDetached, systemRunning, systemUnpack } from './library-process.ts'
 import { addLackedExtensions, lackedExtensionsNote, nativeExtensionsFolder, type NativeExtensionsFinder } from './native-extensions.ts'
 import { encodePreview, savePreview } from './preview.ts'
 import { accountKey, linkedGame, projectView } from './game-link.ts'
@@ -353,9 +353,11 @@ export default class WasdPlugins extends TypertRemoteService {
         system: process.platform,
         unpack: systemUnpack(process.platform),
         start: startDetached,
+        running: systemRunning(process.platform),
         now: () => new Date(),
       }, this.lifetime.signal)
       : undefined
+    if (this.games !== undefined) this.reportLibraryActivity(this.games)
     if (config.browser) {
       if (config.browserOperationTimeoutMs >= config.browserTimeoutMs) {
         throw new TypeError('wasd-plugins: browserOperationTimeoutMs must be shorter than browserTimeoutMs')
@@ -817,6 +819,24 @@ export default class WasdPlugins extends TypertRemoteService {
   settleBrowserRequest(id: string, outcome: WasdBrowserOutcome, signal: AbortSignal): boolean {
     signal.throwIfAborted()
     return this.browserRequestQueue.settle(id, outcome)
+  }
+
+  /**
+   * Add the library's entry to the `game-mcp/activity` waterfall: busy while {@link GameLibrary.busy} holds, and last
+   * busy when a read last found it busy. A read of the system's processes that fails counts as busy, so the Desktop
+   * app does not restart while a game may run.
+   * @param games - the library.
+   */
+  private reportLibraryActivity(games: GameLibrary): void {
+    let lastBusy: number | undefined
+    this.ctx.on('game-mcp/activity', async (next) => {
+      const busy = await games.busy(this.lifetime.signal).catch((error: unknown) => {
+        this.ctx.logger.warn(`wasd-plugins: whether a game of the library runs could not be read, so the library counts as busy: ${error instanceof Error ? error.message : String(error)}`)
+        return true
+      })
+      if (busy) lastBusy = Date.now()
+      return [{ source: LIBRARY_ACTIVITY, busy, ...lastBusy === undefined ? {} : { lastBusyAt: lastBusy } }, ...await next()]
+    })
   }
 
   /** Run a credits change in the background; a change that fails credits nothing and leaves the call's result alone. */

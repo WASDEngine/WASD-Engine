@@ -96,6 +96,26 @@ describe('desktop update coordinator', () => {
     expect(f.coordinator.state).toMatchObject({ phase: 'error', failedOperation: 'install', message: 'installer could not start' })
   })
 
+  it('tells the restart preparation what authorizes the installation, and joins a second call in the first call’s mode', async () => {
+    const f = fixture()
+    await f.coordinator.check()
+    await f.coordinator.download('1.1.0-rc.2')
+    const preparation = Promise.withResolvers<boolean>()
+    f.beforeRestart.mockReturnValueOnce(preparation.promise)
+    const automatic = f.coordinator.install('1.1.0-rc.2', undefined, 'automatic')
+    const joined = f.coordinator.install('1.1.0-rc.2')
+    preparation.resolve(false)
+    expect(await Promise.all([automatic, joined])).toEqual([
+      { phase: 'ready', version: '1.1.0-rc.2' }, { phase: 'ready', version: '1.1.0-rc.2' }])
+    expect(f.beforeRestart).toHaveBeenCalledExactlyOnceWith('automatic')
+    f.beforeRestart.mockResolvedValueOnce(false)
+    await f.coordinator.install('1.1.0-rc.2')
+    expect(f.beforeRestart).toHaveBeenLastCalledWith('confirmed')
+    await f.coordinator.install('1.1.0-rc.2', undefined, 'launch')
+    expect(f.beforeRestart).toHaveBeenLastCalledWith('launch')
+    expect(f.quitAndInstall).toHaveBeenCalledExactlyOnceWith(true, true)
+  })
+
   it('waits for platform preparation after its downloaded event and rejects stale download approval', async () => {
     const f = fixture()
     const prepared = Promise.withResolvers<string[]>()

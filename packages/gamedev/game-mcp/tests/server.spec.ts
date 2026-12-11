@@ -73,6 +73,7 @@ interface Started {
   view: GameMcpView
   views: GameMcpView[]
   stop: AbortController
+  fiber: ReturnType<Context['plugin']>
 }
 
 /** Start the server and wait until its view settles in a state other than `starting`. */
@@ -87,7 +88,7 @@ async function start(config: Partial<Config> = {}): Promise<Started> {
   })()
   ctx.effect(() => () => { stop.abort() })
   await vi.waitFor(() => { expect(views.at(-1)?.state ?? 'starting').not.toBe('starting') }, { timeout: TIMEOUT })
-  return { server, view: views.at(-1) as GameMcpView, views, stop }
+  return { server, view: views.at(-1) as GameMcpView, views, stop, fiber }
 }
 
 async function connect(url: string, token: string, name = 'claude-code'): Promise<Client> {
@@ -310,6 +311,43 @@ describe('GameMcpServer', () => {
     const count = updates.length
     await new Promise(resolve => setTimeout(resolve, 100))
     expect(updates).toHaveLength(count)
+  }, TIMEOUT)
+
+  it('reports the connected agents\' tool calls through activity() while they run, and stops listening once the server stops', async () => {
+    let finish = (): void => {}
+    const finished = new Promise<void>((resolve) => { finish = resolve })
+    const slow = defineTool({
+      name: 'slow',
+      description: 'Wait until the test lets the call end.',
+      parameters: {},
+      output: {
+        schema: { type: 'object', additionalProperties: false, properties: { done: { type: 'boolean', required: true } } },
+        render: () => [{ type: 'text', text: 'done' }],
+      },
+      execute: async () => {
+        await finished
+        return { done: true }
+      },
+    })
+    const listeners = () => ctx.waterfall('game-mcp/activity', () => Promise.resolve([]))
+    expect(await listeners()).toEqual([])
+    const { server, view, fiber } = await start()
+    expect(await server.activity()).toEqual([{ source: 'connected-agents', busy: false }])
+    ctx.effect(() => server.provide({ ...alpha, tools: () => [{ name: 'alpha_slow', definition: slow }] }))
+    const token = (await readFile(join(root, 'data', 'token'), 'utf8')).trim()
+    const client = await connect(view.url as string, token)
+    const before = Date.now()
+    const call = client.callTool({ name: 'alpha_slow', arguments: {} })
+    await vi.waitFor(async () => {
+      expect(await server.activity()).toEqual([{ source: 'connected-agents', busy: true, lastBusyAt: expect.any(Number) as number }])
+    }, { timeout: TIMEOUT })
+    finish()
+    expect(text(await call)).toBe('done')
+    const [entry] = await server.activity()
+    expect(entry).toMatchObject({ source: 'connected-agents', busy: false })
+    expect(entry?.lastBusyAt).toBeGreaterThanOrEqual(before)
+    await fiber.dispose()
+    expect(await listeners()).toEqual([])
   }, TIMEOUT)
 
   it('refuses every tool call while WASD Engine is signed out, and runs them once someone signs in', async () => {

@@ -83,6 +83,12 @@ export interface GameMcpServing {
    */
   refusal(): Promise<string | undefined>
   /**
+   * Count one `tools/call` request as running, from its arrival until the returned value is disposed, refused calls and
+   * the retries after a confirmation page included, for the connected agents' entry of `game-mcp/activity`.
+   * @returns the disposable that ends the count.
+   */
+  running(): Disposable
+  /**
    * Bind one call to its agent and cancellation.
    * @param client - calling agent.
    * @param signal - the request's cancellation.
@@ -296,6 +302,7 @@ export function createGameMcpHandler(serving: GameMcpServing, report: (error: Er
       return server.projectCallToolResult({ ...result.isError === true ? { isError: true } : {}, content: [...result.content] }, undefined)
     }
     server.setRequestHandler('tools/call', async (request, context): Promise<CallToolResult | InputRequiredResult> => {
+      using _running = serving.running()
       const refused = await serving.refusal()
       if (refused !== undefined) return answer(errorResult(refused))
       const client = clientOf(context.http?.authInfo)

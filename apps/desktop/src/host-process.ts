@@ -66,6 +66,14 @@ type DesktopHostEvent = ReadyEvent | FatalEvent | PlatformSessionEvent | {
   readonly activeTasks: boolean
   readonly scheduledTasks: boolean
   readonly error?: string
+} | (DesktopIdleInspection & {
+  readonly type: 'idle-inspection'
+  readonly requestId: number
+  readonly error?: undefined
+}) | {
+  readonly type: 'idle-inspection'
+  readonly requestId: number
+  readonly error: string
 }
 
 /** Correlated answer to one shell control request. */
@@ -79,6 +87,46 @@ export interface DesktopQuitInspection {
 
 /** Quit inspection deadline; a slower Host counts as unknown work and the shell asks before quitting. */
 export const QUIT_INSPECTION_DEADLINE_MS = 2_000
+
+/** One game tool entry of {@link DesktopIdleInspection}, as `game-mcp/activity` reports it in the Host. */
+export interface DesktopIdleActivity {
+  /** What the entry counts, such as `connected-agents` or `library`. */
+  readonly source: string
+  /** Whether the work runs now. */
+  readonly busy: boolean
+  /** Milliseconds since the work last ran; absent when it has not run since the Host started. */
+  readonly quietMs?: number
+}
+
+/** WASD Engine: what stopping the Host now would interrupt, for the automatic update restart. */
+export interface DesktopIdleInspection {
+  /** Running agents, queued messages, or live jobs. */
+  readonly activeTasks: boolean
+  /** Milliseconds since an agent last started or finished running. */
+  readonly agentsQuietMs: number
+  /** The game tools' entries. */
+  readonly games: readonly DesktopIdleActivity[]
+}
+
+/**
+ * Idle inspection deadline: the Host reads the system's process list, which PowerShell on Windows takes seconds to
+ * start for; a slower Host counts as busy.
+ */
+export const IDLE_INSPECTION_DEADLINE_MS = 20_000
+
+/** Most game tool entries an idle inspection may carry. */
+const MAX_IDLE_ACTIVITIES = 64
+
+function isQuietTime(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+function isIdleActivity(value: unknown): value is DesktopIdleActivity {
+  if (typeof value !== 'object' || value === null) return false
+  const entry = value as Record<string, unknown>
+  return typeof entry.source === 'string' && entry.source.length > 0 && entry.source.length <= 64
+    && typeof entry.busy === 'boolean' && (entry.quietMs === undefined || isQuietTime(entry.quietMs))
+}
 
 const MAX_HOST_DIAGNOSTIC_CHARS = 64 * 1024
 const runIdSchema = z.uuid()
@@ -139,6 +187,11 @@ function isDesktopHostEvent(message: unknown): message is DesktopHostEvent {
     case 'quit-inspection':
       return Number.isSafeInteger(candidate.requestId) && typeof candidate.activeTasks === 'boolean'
         && typeof candidate.scheduledTasks === 'boolean' && (candidate.error === undefined || typeof candidate.error === 'string')
+    case 'idle-inspection':
+      if (!Number.isSafeInteger(candidate.requestId)) return false
+      if (candidate.error !== undefined) return typeof candidate.error === 'string'
+      return typeof candidate.activeTasks === 'boolean' && isQuietTime(candidate.agentsQuietMs)
+        && Array.isArray(candidate.games) && candidate.games.length <= MAX_IDLE_ACTIVITIES && candidate.games.every(isIdleActivity)
     default:
       return false
   }
@@ -362,6 +415,18 @@ export class DesktopHostProcess {
   }
 
   /**
+   * WASD Engine: ask the Host what stopping it now would interrupt, for the automatic update restart.
+   * @returns Active tasks, how long the agents have been quiet, and the game tools' activity; rejects when the Host is
+   * unavailable, reports a failure, or misses {@link IDLE_INSPECTION_DEADLINE_MS}, and the shell then does not restart.
+   */
+  async inspectIdle(): Promise<DesktopIdleInspection> {
+    const response = await this.control({ type: 'idle-inspection' }, IDLE_INSPECTION_DEADLINE_MS, 'desktop idle: inspection timed out', 'desktop idle')
+    if (response.type !== 'idle-inspection') throw new Error('desktop idle: Host answered with a different control response')
+    if (response.error !== undefined) throw new Error(response.error)
+    return { activeTasks: response.activeTasks, agentsQuietMs: response.agentsQuietMs, games: response.games }
+  }
+
+  /**
    * @param address - Session-scoped file reference.
    * @param signal - preparation cancellation.
    * @returns privately authorized local resource, or null when nonlocal.
@@ -376,7 +441,7 @@ export class DesktopHostProcess {
 
   private async control(
     request: { readonly type: 'update-tasks'; readonly action: 'inspect' | 'lock' | 'unlock' } | { readonly type: 'quit-inspection' }
-      | { readonly type: 'file-drag-resource'; readonly address: string },
+      | { readonly type: 'idle-inspection' } | { readonly type: 'file-drag-resource'; readonly address: string },
     deadlineMs: number, deadlineMessage: string, operation: string, signal?: AbortSignal,
   ): Promise<DesktopHostControlResponse> {
     const child = this.child

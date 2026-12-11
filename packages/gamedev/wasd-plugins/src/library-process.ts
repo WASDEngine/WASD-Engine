@@ -15,12 +15,16 @@
  * `WASD_*` entries, and none of the variables WASD Engine read from the login shell, such as API keys. On Windows a
  * game starts detached from the app's process, with the entries Windows programs need ({@link WINDOWS_ENVIRONMENT})
  * plus its `WASD_*` entries.
+ *
+ * Whether a game from the library runs is read from the system's list of processes (`ps` on macOS, PowerShell's
+ * `Get-Process` on Windows): a game runs while a process's executable lies inside the library's folder.
  * @module @deepseek-ai/dsh-wasd-plugins/src/library-process
  */
 import { execFile, spawn, type ExecFileOptions } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import type { GameCommand } from './library.ts'
 
 /** How long the file that hands a macOS game its player token stays when the game never reads it, in milliseconds. */
@@ -78,6 +82,93 @@ export function systemUnpack(system: NodeJS.Platform): (archive: string, folder:
     const [program, args] = command(archive, folder)
     await runToEnd(program, args, { signal, windowsHide: true })
   }
+}
+
+/** Longest wait in milliseconds for the system's list of processes. */
+export const PROCESS_LIST_TIMEOUT_MS = 15_000
+
+/** Most bytes of the system's list of processes that a read keeps. */
+const MAX_PROCESS_LIST_BYTES = 16 * 1024 * 1024
+
+/**
+ * The command that writes the executable path of each of this computer's processes on a line of its own: `ps` on
+ * macOS, and on Windows the PowerShell that Windows ships, by its full path so that another `powershell` on PATH does
+ * not run in its place, which leaves a line empty for a process whose path it may not read.
+ * @param system - this computer's system, as `process.platform` names it.
+ * @param environment - the process environment, for Windows' system folder.
+ * @returns the program and its arguments, or undefined on a system whose library holds no games.
+ */
+export function processListCommand(
+  system: NodeJS.Platform, environment: NodeJS.ProcessEnv,
+): readonly [string, readonly string[]] | undefined {
+  if (system === 'darwin') return ['/bin/ps', ['-axo', 'comm=']]
+  if (system === 'win32') {
+    const powershell = join(environment.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    return [powershell, ['-NoProfile', '-NonInteractive', '-Command', 'Get-Process | ForEach-Object { $_.Path }']]
+  }
+  return undefined
+}
+
+/**
+ * Whether one of the listed executables lies inside one of the folders: on Windows without regard to case and to the
+ * direction of slashes, as Windows compares paths.
+ * @param listing - executable paths, one per line, as {@link processListCommand} writes them.
+ * @param folders - absolute folders, such as the library's folder and its real path.
+ * @param system - this computer's system.
+ * @returns true when an executable's path starts with a folder and a separator.
+ */
+export function runsInside(listing: string, folders: readonly string[], system: NodeJS.Platform): boolean {
+  const windows = system === 'win32'
+  const normal = (path: string): string => windows ? path.replaceAll('/', '\\').toLowerCase() : path
+  const separator = windows ? '\\' : sep
+  const prefixes = folders.map(folder => normal(folder.endsWith(separator) ? folder : `${folder}${separator}`))
+  return listing.split(/\r?\n/u).some((line) => {
+    const path = normal(line.trim())
+    return path !== '' && prefixes.some(prefix => path.startsWith(prefix))
+  })
+}
+
+/**
+ * Find whether a program from a folder runs, from the system's list of processes.
+ * @param system - this computer's system.
+ * @returns the check of the library's dependencies: false on a system without a list command, and a rejection when
+ *   the list cannot be read within {@link PROCESS_LIST_TIMEOUT_MS}.
+ */
+export function systemRunning(system: NodeJS.Platform): (folder: string, signal: AbortSignal) => Promise<boolean> {
+  const command = processListCommand(system, process.env)
+  return async (folder, signal) => {
+    if (command === undefined) return false
+    const [program, args] = command
+    const listing = await runForOutput(program, args, { signal, windowsHide: true, timeout: PROCESS_LIST_TIMEOUT_MS })
+    return runsInside(listing, [...new Set([folder, realFolder(folder)])], system)
+  }
+}
+
+/** A folder's real path, or the folder itself when it does not exist yet. */
+function realFolder(folder: string): string {
+  try {
+    return realpathSync.native(folder)
+  } catch {
+    // A library that installed no game yet has no folder, and no game of it can run.
+    return folder
+  }
+}
+
+/**
+ * Run a program to its end and read what it wrote to standard output.
+ * @throws {Error} when it fails, with the end of what it wrote to standard error, else with why it failed.
+ */
+function runForOutput(program: string, args: readonly string[], options: ExecFileOptions): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(program, [...args], { ...options, maxBuffer: MAX_PROCESS_LIST_BYTES, encoding: 'utf8' }, (error, stdout, stderr) => {
+      if (error === null) {
+        resolve(stdout)
+        return
+      }
+      const output = stderr.trim().slice(-MAX_ERROR_OUTPUT)
+      reject(new Error(output === '' ? error.message : output))
+    })
+  })
 }
 
 /**

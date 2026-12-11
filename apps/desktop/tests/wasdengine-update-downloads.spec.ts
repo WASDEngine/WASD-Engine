@@ -323,6 +323,18 @@ describe('the free-space check of automatic downloads', () => {
     expect(presented(downloads)).toEqual({ phase: 'error', version: VERSION, failure: 'download-space' })
   })
 
+  it('tells the launch update whether the version fits, as the last check that published it measured', () => {
+    space.measure.mockReturnValue({ needed: 3 * GIB, free: GIB })
+    const downloads = create()
+    expect(downloads.fits(VERSION)).toBe(true)
+    publish(downloads, { phase: 'available', version: VERSION })
+    expect(downloads.fits(VERSION)).toBe(false)
+    expect(downloads.fits('9.9.9')).toBe(true)
+    space.measure.mockReturnValue({ needed: 3 * GIB, free: 4 * GIB })
+    publish(downloads, { phase: 'available', version: VERSION })
+    expect(downloads.fits(VERSION)).toBe(true)
+  })
+
   it('measures again at each check that publishes the update, and downloads once it fits', async () => {
     space.measure.mockReturnValue({ needed: 3 * GIB, free: 2 * GIB })
     const downloads = create()
