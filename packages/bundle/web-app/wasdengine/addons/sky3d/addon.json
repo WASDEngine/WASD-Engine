@@ -39,7 +39,7 @@
     "copyright": "Copyright (c) 2023-2025 Cory Petkovsek and Contributors, (c) 2021 J. Cuéllar"
   },
   "verified": {
-    "godot": "4.7.2",
-    "date": "2026-11-10"
+    "godot": "4.8",
+    "date": "2026-12-10"
   }
 }

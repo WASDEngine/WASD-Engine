@@ -43,7 +43,7 @@ bpy.ops.export_scene.gltf(filepath="/abs/game/assets/terrain.glb", export_format
 result = {"vertices": len(land.data.vertices), "min": float(rows.min()), "max": float(rows.max())}
 ```
 
-The same seed and settings give the same terrain. In Godot 4.7.2 the EXR imports as a float texture; build the collision with:
+The same seed and settings give the same terrain. In Godot 4.8 the EXR imports as a float texture; build the collision with:
 
 ```gdscript
 var img: Image = (load("res://assets/terrain_height.exr") as Texture2D).get_image()
@@ -55,7 +55,7 @@ $Terrain/StaticBody3D/CollisionShape3D.shape = shape
 
 Checked: the map is 65 x 65, its heights equal the mesh's, and row 10 / column 20 is the vertex at x = -12, z = -22 of `terrain.glb`, so collision and mesh line up when both nodes sit at the same origin. Keep `mesh_size_x = subdivision_x - 1` (and the same for Y) so that the samples stay 1 m apart.
 
-Do not use a 16-bit PNG heightmap: Godot 4.7.2 loads 16-bit PNGs as 8-bit (`FORMAT_L8`), about 3 cm steps on a 7 m range.
+Do not use a 16-bit PNG heightmap: Godot 4.8 loads 16-bit PNGs as 8-bit (`FORMAT_L8`), about 3 cm steps on a 7 m range.
 
 ## Verify
 

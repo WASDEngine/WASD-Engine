@@ -1,8 +1,8 @@
 diff --git a/core/io/plist.cpp b/core/io/plist.cpp
-index 219926d..50f2f4d 100644
+index e6974fc..bc804f8 100644
 --- a/core/io/plist.cpp
 +++ b/core/io/plist.cpp
-@@ -398,7 +398,7 @@ void PListNode::store_text(String &p_stream, uint8_t p_indent) const {
+@@ -422,7 +422,7 @@ void PListNode::store_text(String &p_stream, uint8_t p_indent) const {
  		case PList::PLNodeType::PL_NODE_TYPE_STRING: {
  			p_stream += String("\t").repeat(p_indent);
  			p_stream += "<string>";
@@ -11,7 +11,7 @@ index 219926d..50f2f4d 100644
  			p_stream += "</string>\n";
  		} break;
  		case PList::PLNodeType::PL_NODE_TYPE_BOOLEAN: {
-@@ -436,7 +436,7 @@ void PListNode::store_text(String &p_stream, uint8_t p_indent) const {
+@@ -460,7 +460,7 @@ void PListNode::store_text(String &p_stream, uint8_t p_indent) const {
  			for (const KeyValue<String, Ref<PListNode>> &E : data_dict) {
  				p_stream += String("\t").repeat(p_indent + 1);
  				p_stream += "<key>";
@@ -20,7 +20,7 @@ index 219926d..50f2f4d 100644
  				p_stream += "</key>\n";
  				E.value->store_text(p_stream, p_indent + 1);
  			}
-@@ -782,7 +782,7 @@ bool PList::load_string(const String &p_string, String &r_err_out) {
+@@ -806,7 +806,7 @@ bool PList::load_string(const String &p_string, String &r_err_out) {
  			value = p_string.substr(open_token_e + 1, end_token_s - open_token_e - 1);
  		}
  		if (token == "key") {
@@ -29,7 +29,7 @@ index 219926d..50f2f4d 100644
  		} else {
  			Ref<PListNode> var = nullptr;
  			if (token == "true") {
-@@ -794,7 +794,7 @@ bool PList::load_string(const String &p_string, String &r_err_out) {
+@@ -818,7 +818,7 @@ bool PList::load_string(const String &p_string, String &r_err_out) {
  			} else if (token == "real") {
  				var = PListNode::new_real(value.to_float());
  			} else if (token == "string") {

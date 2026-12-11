@@ -221,7 +221,7 @@ export const PROJECT_GODOT = [
   '[application]',
   '',
   'config/name="Test Game"',
-  'config/features=PackedStringArray("4.7")',
+  'config/features=PackedStringArray("4.8")',
   '',
   '[input]',
   '',

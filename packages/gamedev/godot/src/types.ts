@@ -25,7 +25,7 @@ export interface GodotRuntimeView {
   readonly state: 'ready' | 'missing' | 'installing' | 'failed'
   /** Resolved runtime kind while `ready`. */
   readonly kind?: GodotRuntimeKind
-  /** Godot version string of the resolved runtime (for example `4.7.2`), when known. */
+  /** Godot version string of the resolved runtime (for example `4.8-stable`), when known. */
   readonly version?: string
   /** Whether runs render without a window (macOS LibGodot embedded mode). */
   readonly windowless?: boolean

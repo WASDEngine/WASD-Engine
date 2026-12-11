@@ -68,7 +68,7 @@ import { z } from 'zod'
 import { turnOffBlenderImport } from './blender-import.ts'
 import { runGodotCommand, type GodotCommandOutcome } from './command.ts'
 import { nameIdentifier, newAppIdentifier, storedAppIdentifier, withAppIdentifier, type AppIdentifierPlatform } from './identifiers.ts'
-import { IOS_SPLASH_SETTING_WARNING, iosBinaryName, removeTeam, UNSET_TEAM_ID } from './ios.ts'
+import { iosBinaryName, removeTeam, UNSET_TEAM_ID } from './ios.ts'
 import { parseProjectWindow } from './launch.ts'
 import { consoleLines, describeEditorStall, describeExit, formatSeconds, lastLines } from './output.ts'
 import { FAILURE_OUTPUT_LINES } from './run.ts'
@@ -792,7 +792,7 @@ export function withTextureImports(projectText: string, values: Partial<Record<T
 export const LARGE_PACK_BYTES = 100 * 1024 * 1024
 
 /** The note of a project whose desktop renderer is not the Compatibility renderer that Web builds use. */
-export const WEB_RENDERER_NOTE = 'The Web build renders with the Compatibility renderer (WebGL 2), not the project\'s desktop renderer: SSR, SSIL, SDFGI, volumetric fog, depth of field, Decal nodes, TAA, and FSR are missing there, SSAO draws only thin contact shading, shaders read `source_color` textures as sRGB values and scene depth in another range, and instance uniforms fit far fewer objects. godot_run with web set to true shows the game as the Web build draws it.'
+export const WEB_RENDERER_NOTE = 'The Web build renders with the Compatibility renderer (WebGL 2), not the project\'s desktop renderer: SSR, SSIL, SDFGI, volumetric fog, depth of field, Decal nodes, TAA, and FSR are missing there, SSAO draws only thin contact shading, and shaders read `source_color` textures as sRGB values and scene depth in another range. godot_run with web set to true shows the game as the Web build draws it.'
 
 /**
  * Notes about how the Web build of a project differs from its desktop runs.
@@ -1670,6 +1670,6 @@ export async function exportMobile(options: MobileExportOptions): Promise<GodotM
   })
   return {
     projectDir: options.projectDir, platform: 'ios', outputDir: options.outputDir, entry, bytes, identifier: identifier as string,
-    ...team === undefined ? {} : { appleTeamId: team }, warnings: warnings.filter(warning => warning !== IOS_SPLASH_SETTING_WARNING),
+    ...team === undefined ? {} : { appleTeamId: team }, warnings,
   }
 }

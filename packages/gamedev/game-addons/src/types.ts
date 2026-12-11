@@ -144,7 +144,7 @@ export interface BlenderAddonSpec {
 
 /** The runtime versions a catalog entry was verified with. */
 export interface GameAddonVerification {
-  /** Godot version, such as `4.7.2`. */
+  /** Godot version, such as `4.8`. */
   readonly godot?: string
   /** Blender `bpy` version, such as `5.2.5`. */
   readonly bpy?: string

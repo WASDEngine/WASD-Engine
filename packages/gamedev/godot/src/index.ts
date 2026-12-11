@@ -295,9 +295,9 @@ export default class GodotController extends TypertRemoteService {
   static inject = ['tools', 'systemPrompt', 'workingDirectory', 'subprocess', 'agents', 'typert']
   static Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.object({
     dataRoot: z.string().required(),
-    runtimeVersion: z.string().pattern(/^[0-9A-Za-z][0-9A-Za-z.+-]*$/u).default('4.7.2-wasd.6'),
-    runtimeManifestUrl: z.string().default('https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.7.2-wasd.6/manifest.json'),
-    runtimeManifestSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default('598d11f785749c69dd3760df7796d85545c9f29af922c147736d44f8c0791ae4'),
+    runtimeVersion: z.string().pattern(/^[0-9A-Za-z][0-9A-Za-z.+-]*$/u).default('4.8-wasd.1'),
+    runtimeManifestUrl: z.string().default('https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.1/manifest.json'),
+    runtimeManifestSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default('75177655bd6a306d626aee887996c4a6734a4d287cc21e442d2e3db77096fa6f'),
     libgodotPath: z.string().default(''),
     runnerPath: z.string().default(''),
     streamFps: z.number().min(1).max(60).default(30),
@@ -329,29 +329,29 @@ export default class GodotController extends TypertRemoteService {
     recordQuality: z.number().min(0.1).max(1).default(0.92),
     recordBufferBytes: z.number().step(1).min(1024 * 1024).default(1024 ** 3),
     maxVideoBytes: z.number().step(1).min(1024 * 1024).default(4 * 1024 ** 3),
-    webTemplateArchiveUrl: z.string().default('https://github.com/WASDEngine/WASD-Engine/releases/download/web-template-4.7.2-wasd.2/web-template-4.7.2-wasd.2.tpz'),
+    webTemplateArchiveUrl: z.string().default('https://github.com/WASDEngine/WASD-Engine/releases/download/web-template-4.8-wasd.1/web-template-4.8-wasd.1.tpz'),
     webTemplateEntry: z.string().default('templates/web_nothreads_release.zip'),
-    webTemplateSha256: z.string().pattern(/^[0-9a-f]{64}$/u).default('65287ea6e59ae67ad10f440ed07016ce994ccc5d6970e63cc28b1543e7c72c2a'),
+    webTemplateSha256: z.string().pattern(/^[0-9a-f]{64}$/u).default('c8a415636a4d9342260851c6923c649197b75e69ee96bc8835279c7ca6aa4e25'),
     webTemplatePath: z.string().default(''),
-    windowsTemplateArchiveUrl: z.string().default('https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz'),
+    windowsTemplateArchiveUrl: z.string().default('https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz'),
     windowsTemplateEntry: z.string().default('templates/windows_release_x86_64.exe'),
-    windowsTemplateSha256: z.string().pattern(/^[0-9a-f]{64}$/u).default('d34d36f3be1a6c49c56525ae86469b92e4f417ddf0b43cf00dd80c385c4b0562'),
+    windowsTemplateSha256: z.string().pattern(/^[0-9a-f]{64}$/u).default('582330ed96d4981bc408e6db5cf2c46033c5e46c43254f229a6ab1ee1711f9eb'),
     windowsTemplatePath: z.string().default(''),
-    macosTemplateArchiveUrl: z.string().default('https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz'),
+    macosTemplateArchiveUrl: z.string().default('https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz'),
     macosTemplateEntry: z.string().default('templates/macos.zip'),
-    macosTemplateSha256: z.string().pattern(/^[0-9a-f]{64}$/u).default('88df5e2e6fee99088699be66e6d42e4da4fb0c5619d054297d755a49558a4792'),
+    macosTemplateSha256: z.string().pattern(/^[0-9a-f]{64}$/u).default('f96640cbbf5c126cd32f021459a08635e184aa04a7d98aabf10cbaec97946197'),
     macosTemplatePath: z.string().default(''),
-    serverTemplateArchiveUrl: z.string().default('https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz'),
+    serverTemplateArchiveUrl: z.string().default('https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz'),
     serverTemplateEntry: z.string().default('templates/linux_release.x86_64'),
-    serverTemplateSha256: z.string().pattern(/^[0-9a-f]{64}$/u).default('d9f79ab89b5ae369aeed11c6052d402e8218cd503bf85b4a235f9c30c46a7c63'),
+    serverTemplateSha256: z.string().pattern(/^[0-9a-f]{64}$/u).default('b82e14a8372e07ac58abf333459175bbe2c156e2c66258390dcc7adb4900a535'),
     serverTemplatePath: z.string().default(''),
-    androidTemplateArchiveUrl: z.string().default('https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz'),
+    androidTemplateArchiveUrl: z.string().default('https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz'),
     androidTemplateEntry: z.string().default('templates/android_release.apk'),
-    androidTemplateSha256: z.string().pattern(/^[0-9a-f]{64}$/u).default('6d1bb2cfa126a1b1c87e064a35b3cbd181bef0ec784dec1efd1d64dffa8be6cb'),
+    androidTemplateSha256: z.string().pattern(/^[0-9a-f]{64}$/u).default('6318a9e7dc145a42da13f5223402efc3012dac2bafab33844ffcf4b876e34e48'),
     androidTemplatePath: z.string().default(''),
-    iosTemplateArchiveUrl: z.string().default('https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz'),
+    iosTemplateArchiveUrl: z.string().default('https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz'),
     iosTemplateEntry: z.string().default('templates/ios.zip'),
-    iosTemplateSha256: z.string().pattern(/^[0-9a-f]{64}$/u).default('fd3280d10dc75356dded006f6f8813f40a5aebd32d128592b781256d8ffbdff4'),
+    iosTemplateSha256: z.string().pattern(/^[0-9a-f]{64}$/u).default('03c70ecf0ae27885ca93ce942e74dd4c0d5f7354370f7fa2152ba68c24174d1e'),
     iosTemplatePath: z.string().default(''),
     androidJavaPath: z.string().default(''),
     androidSdkPath: z.string().default(''),
@@ -719,8 +719,8 @@ export default class GodotController extends TypertRemoteService {
    * 64-bit x86 Windows executable with the game's pack embedded, or the universal macOS application bundle signed ad
    * hoc. The build opens full screen when the project's stretch mode, `display/window/stretch/mode`, is `canvas_items` or
    * `viewport`, unless the project sets `display/window/size/mode` or makes the window borderless, transparent, or always
-   * on top; otherwise it opens the project's window. The first export for a platform downloads its template, about 38 MB
-   * for Windows and 123 MB for macOS. While the export runs, the project imports the VRAM compression formats the
+   * on top; otherwise it opens the project's window. The first export for a platform downloads its template, about 37 MB
+   * for Windows and 118 MB for macOS. While the export runs, the project imports the VRAM compression formats the
    * platform needs. The export, which imports the project, waits until the project's import steps and checks in this
    * Host have ended. For other plugins on the Host; the Game tab does not call it.
    * @param request - absolute project folder, platform, and output folder.
@@ -748,7 +748,7 @@ export default class GodotController extends TypertRemoteService {
    * generates; for iOS, an Xcode project that builds the app on a Mac, signed for the request's Team ID, else the one
    * team of the Mac's Apple Development certificates, else none, so that Xcode asks. An Android export first finds a
    * JDK and the Android SDK (`androidJavaPath`, `androidSdkPath`). The first export for a platform downloads its
-   * template, about 99 MB for Android and 189 MB for iOS. While the export runs, the project imports the ETC2/ASTC
+   * template, about 102 MB for Android and 193 MB for iOS. While the export runs, the project imports the ETC2/ASTC
    * textures mobile builds need. The export, which imports the project, waits until the project's import steps and
    * checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.
    * @param request - absolute project folder, platform, output folder, and for iOS the Team ID.

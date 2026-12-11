@@ -153,7 +153,6 @@ describe('summarizeWebCheck', () => {
       'It drew about 2915 meshes per frame (WebGL draw calls, up to 5193); a browser spends far longer on each draw call than a desktop driver, so above about 1,500 the frame rate falls. Merge static meshes, draw repeated objects with MultiMeshInstance3D, and give small distant objects visibility ranges.',
       // Six frames in 1083 ms: one slow frame pulls the rate down, as players feel it.
       'It ran at 6 frames per second in a 1280x720 page.',
-      'Some objects render with zeros for their `instance uniform` values: browsers keep every object\'s instance uniforms in one uniform buffer of 16 to 64 KB, 16 values per object, so only about 60 to 250 objects get theirs and the rest read zeros. Give fewer objects instance uniforms: share materials, or pack per-object values into MultiMesh custom data or vertex colors.',
       'GPUParticles3D.emit_particle() does nothing on the Web, where the Compatibility renderer draws, so particles emitted with it never appear: give each effect its own one-shot CPUParticles3D or GPUParticles3D node and restart() it instead.',
       'FogVolume shaders (`shader_type fog`) do not run on the Web, so that fog is missing there.',
       'TAA and FSR exist only in Forward+, so on the Web the edges they smoothed, such as alpha-tested leaves and shadow edges, show their raw pixels.',

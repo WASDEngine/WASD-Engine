@@ -44,7 +44,7 @@ const godot = runner !== undefined && library !== undefined && existsSync(runner
 const ADDON = fileURLToPath(new URL('../addon/wasd_multiplayer', import.meta.url))
 
 // Each instance runs at 30 frames per second, so a scenario's four instances leave a runner's cores to the others.
-const PROJECT = 'config_version=5\n\n[application]\n\nconfig/name="VoiceTest"\nrun/main_scene="res://main.tscn"\nrun/max_fps=30\nconfig/features=PackedStringArray("4.7")\n\n[autoload]\n\nWasdMultiplayer="*res://addons/wasd_multiplayer/wasd_multiplayer.gd"\n'
+const PROJECT = 'config_version=5\n\n[application]\n\nconfig/name="VoiceTest"\nrun/main_scene="res://main.tscn"\nrun/max_fps=30\nconfig/features=PackedStringArray("4.8")\n\n[autoload]\n\nWasdMultiplayer="*res://addons/wasd_multiplayer/wasd_multiplayer.gd"\n'
 const SCENE = '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node3D"]\nscript = ExtResource("1")\n'
 
 // The game's side of each scenario (VOICE_SCENARIO): its voice mode and where each player stands, set on every game as
@@ -84,7 +84,7 @@ const MAIN_SCRIPT = [
 ].join('\n')
 
 // One game without the autoload, whose script drives voice.gd and voice_native.gd.
-const UNIT_PROJECT = 'config_version=5\n\n[application]\n\nconfig/name="VoiceUnit"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7")\n'
+const UNIT_PROJECT = 'config_version=5\n\n[application]\n\nconfig/name="VoiceUnit"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.8")\n'
 const UNIT_SCENE = '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node"]\nscript = ExtResource("1")\n'
 
 // Drives voice.gd and voice_native.gd through stand-ins and prints one VOICE_RESULT line of JSON.

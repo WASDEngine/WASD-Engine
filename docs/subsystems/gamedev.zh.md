@@ -801,8 +801,8 @@ async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<Godo
  * 64-bit x86 Windows executable with the game's pack embedded, or the universal macOS application bundle signed ad
  * hoc. The build opens full screen when the project's stretch mode, `display/window/stretch/mode`, is `canvas_items` or
  * `viewport`, unless the project sets `display/window/size/mode` or makes the window borderless, transparent, or always
- * on top; otherwise it opens the project's window. The first export for a platform downloads its template, about 38 MB
- * for Windows and 123 MB for macOS. While the export runs, the project imports the VRAM compression formats the
+ * on top; otherwise it opens the project's window. The first export for a platform downloads its template, about 37 MB
+ * for Windows and 118 MB for macOS. While the export runs, the project imports the VRAM compression formats the
  * platform needs. The export, which imports the project, waits until the project's import steps and checks in this
  * Host have ended. For other plugins on the Host; the Game tab does not call it.
  * @param request - absolute project folder, platform, and output folder.
@@ -821,7 +821,7 @@ async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Pr
  * generates; for iOS, an Xcode project that builds the app on a Mac, signed for the request's Team ID, else the one
  * team of the Mac's Apple Development certificates, else none, so that Xcode asks. An Android export first finds a
  * JDK and the Android SDK (`androidJavaPath`, `androidSdkPath`). The first export for a platform downloads its
- * template, about 99 MB for Android and 189 MB for iOS. While the export runs, the project imports the ETC2/ASTC
+ * template, about 102 MB for Android and 193 MB for iOS. While the export runs, the project imports the ETC2/ASTC
  * textures mobile builds need. The export, which imports the project, waits until the project's import steps and
  * checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.
  * @param request - absolute project folder, platform, output folder, and for iOS the Team ID.

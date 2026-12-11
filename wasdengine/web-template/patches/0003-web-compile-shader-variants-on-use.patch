@@ -1,8 +1,8 @@
 diff --git a/drivers/gles3/shader_gles3.cpp b/drivers/gles3/shader_gles3.cpp
-index 4fe333e..b745fa3 100644
+index 968cd15..9707041 100644
 --- a/drivers/gles3/shader_gles3.cpp
 +++ b/drivers/gles3/shader_gles3.cpp
-@@ -709,10 +709,16 @@ void ShaderGLES3::_initialize_version(Version *p_version) {
+@@ -722,10 +722,16 @@ void ShaderGLES3::_initialize_version(Version *p_version) {
  	p_version->variants.reserve(variant_count);
  	for (int i = 0; i < variant_count; i++) {
  		p_version->variants.push_back(AHashMap<uint64_t, Version::Specialization>());

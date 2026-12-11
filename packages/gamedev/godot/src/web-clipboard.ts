@@ -3,7 +3,7 @@
  * ({@link WEB_CLIPBOARD_HEAD_INCLUDE}), so that a player pastes into a game's text fields, and copies from them, in any
  * browser and in a page that frames the game.
  *
- * Godot 4.7's Web runtime, which the Web export template builds, cancels the default action of every key press that
+ * Godot 4.8's Web runtime, which the Web export template builds, cancels the default action of every key press that
  * reaches its canvas or its text input element, so the browser never pastes: Ctrl+V (Command+V where Godot's Web
  * runtime counts the device as Apple's, by `Mac`, `iPhone`, `iPad`, or `iPod` in the user agent) reaches the game,
  * whose text field pastes the text that Godot last saw and then asks the asynchronous Clipboard API for newer text,
@@ -23,7 +23,7 @@
  *   browsers allow shortly after a key press or click. Without the Clipboard API, the script provides its `readText`
  *   and `writeText`.
  *
- * The script follows the listeners of Godot 4.7's Web runtime; a template of another Godot version needs it checked.
+ * The script follows the listeners of Godot 4.8's Web runtime; a template of another Godot version needs it checked.
  * @module @deepseek-ai/dsh-godot/src/web-clipboard
  */
 

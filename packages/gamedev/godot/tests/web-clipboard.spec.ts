@@ -1,4 +1,4 @@
-/** The Web export's clipboard script in a page whose listeners follow Godot 4.7's Web runtime. */
+/** The Web export's clipboard script in a page whose listeners follow Godot 4.8's Web runtime. */
 import { JSDOM } from 'jsdom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WEB_CLIPBOARD_HEAD_INCLUDE, WEB_CLIPBOARD_SCRIPT } from '../src/web-clipboard.ts'

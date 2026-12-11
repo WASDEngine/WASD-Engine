@@ -445,7 +445,7 @@ const HOST_WORDS: ReadonlyMap<string, GameAddonHost> = new Map([['godot', 'godot
  */
 const ADD_ON = /\badd[\s\p{Pd}]?ons?\b/gu
 
-/** A word of digits alone, such as a version in "Blender 5" or "Godot 4.7", which ranks nothing. */
+/** A word of digits alone, such as a version in "Blender 5" or "Godot 4.8", which ranks nothing. */
 const NUMBER = /^\p{N}+$/u
 
 /** A possessive ending, as in "Blender's", whose "s" the split would leave as a word. */

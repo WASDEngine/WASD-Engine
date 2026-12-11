@@ -29,7 +29,7 @@ const library = runtimeDir === undefined || platform === undefined || arch === u
   : join(runtimeDir, `libgodot.${platform.name}.editor.${arch}.${platform.suffix}`)
 const runner = runtimeDir === undefined ? undefined : join(runtimeDir, process.platform === 'win32' ? 'godot_runner.exe' : 'godot_runner')
 
-const PROJECT_HEAD = 'config_version=5\n\n[application]\n\nconfig/name="ScriptsTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7")\n'
+const PROJECT_HEAD = 'config_version=5\n\n[application]\n\nconfig/name="ScriptsTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.8")\n'
 
 // Every file compiles with every GDScript warning treated as an error.
 const FILES = {

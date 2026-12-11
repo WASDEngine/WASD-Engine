@@ -21,7 +21,6 @@ Start new games on the Compatibility renderer: put `renderer/rendering_method="g
 - Light adds up differently there. Each light that casts shadows is drawn as a picture of its own and added to the rest, which shows it brighter than its energy says, by day several times; a sky lights the scene too darkly, and at night not at all; and see-through layers blend as color values, so an added glow over a lit wall comes out too bright. The `wasd-look` add-on sets a scene's sky, sun, and lamps, and `wasd-light` its glows, so they show the same on every renderer.
 - At most 32 omni and 32 spot lights shine in a frame there, or 128 of each with the setting above (set no higher); past that, whole views can go black: hide lamps far from the player, behind walls too. Each mesh takes at most 8: build floors and walls of pieces of 8 m or less.
 - The `SOFT_VERY_LOW` shadow filter takes a single shadow sample there, so shadows look blocky without Forward+'s softening; use `SOFT_LOW` or better.
-- Browsers keep the instance uniforms of all objects in one buffer of 16 to 64 KB, enough for about 60 to 250 objects; past that, objects read zeros. Give per-object values through shared materials, vertex colors, or MultiMesh custom data instead.
 
 ## Stand in for desktop-only effects
 

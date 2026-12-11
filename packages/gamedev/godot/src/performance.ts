@@ -547,7 +547,7 @@ function describeRendering(summary: PerformanceSummary): string[] {
   const cpu = summary.renderCpuMs
   const { context } = summary
   const noGpuTime = context.renderingDriver.startsWith('metal') && !context.wasdRuntime
-    ? 'GPU time: this Godot runtime takes no GPU timestamps on Metal; WASD Engine\'s own LibGodot builds from 4.7.2-wasd.3 do.'
+    ? 'GPU time: this Godot runtime takes no GPU timestamps on Metal; Godot from 4.8 and WASD Engine\'s own LibGodot builds from 4.7.2-wasd.3 do.'
     : 'GPU time: this renderer reports none.'
   return [
     summary.gpuMs === undefined ? noGpuTime : `GPU time per frame (ms): ${spreadText(summary.gpuMs)}.`,

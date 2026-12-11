@@ -14,7 +14,7 @@ import {
   DESKTOP_ONLY_FILTER, type WebExportOptions,
 } from '../src/export.ts'
 import { storedAppIdentifier, withAppIdentifier, type AppIdentifierPlatform } from '../src/identifiers.ts'
-import { IOS_SPLASH_SETTING_WARNING, UNSET_TEAM_ID } from '../src/ios.ts'
+import { UNSET_TEAM_ID } from '../src/ios.ts'
 import type { GodotDesktopPlatform } from '../src/types.ts'
 import { WEB_CLIPBOARD_HEAD_INCLUDE } from '../src/web-clipboard.ts'
 import { compose } from './composition.ts'
@@ -1010,13 +1010,13 @@ posix('exportMobile', () => {
     )
   })
 
-  it('exports an Xcode project that asks for the team when it has none, without Godot\'s stray splash warning', async () => {
+  it('exports an Xcode project that asks for the team when it has none', async () => {
     const pbxproj = ['\t\t\t\t\t\tDevelopmentTeam = WASDNOTEAM;', '\t\t\t\tDEVELOPMENT_TEAM = WASDNOTEAM;', '\t\t\t\tPRODUCT_NAME = Fakegame;', ''].join('\n')
     const plist = '<dict>\n    <key>method</key>\n    <string>app-store</string>\n\n    <key>teamID</key>\n    <string>WASDNOTEAM</string>\n</dict>\n'
     const { project, common } = await prepareMobile({
       export: {
         files: { 'Fakegame.xcodeproj/project.pbxproj': pbxproj, 'Fakegame/export_options.plist': plist, 'Fakegame.pck': 'pck' },
-        stderr: `WARNING: ${IOS_SPLASH_SETTING_WARNING}\nWARNING: Icon is small.\n`,
+        stderr: 'WARNING: Icon is small.\n',
       },
     })
     const outputDir = join(project, '.wasdengine', 'mobile', 'ios')

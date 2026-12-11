@@ -1,5 +1,5 @@
 extends SceneTree
-## Smoke test of the wasd-cloth catalog entry on Godot 4.7.2 with Jolt Physics: a flag pinned to a pole in wind, a
+## Smoke test of the wasd-cloth catalog entry on Godot 4.8 with Jolt Physics: a flag pinned to a pole in wind, a
 ## tablecloth dropped onto a table, a spring-bone cape on a skeleton that runs, a banner with the flag shader, a custom
 ## sheet whose scene sets its own soft-body settings before its script, a sail in a wind zone turned half around, a
 ## turned curtain that gets a new size, cell, pinned edge, pin rows, and pin target while it hangs, and an awning that

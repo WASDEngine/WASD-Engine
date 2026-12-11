@@ -18,12 +18,6 @@ export const APPLE_TEAM_ID = /^[A-Z0-9]{10}$/u
 /** The Team ID an iOS export without a team gives Godot, and then removes from the Xcode project. */
 export const UNSET_TEAM_ID = 'WASDNOTEAM'
 
-/**
- * The warning every iOS export of Godot 4.7.2 prints, because its launch screen reads `application/boot_splash/fullsize`,
- * a project setting Godot 4 no longer has; it says nothing about the project, so results leave it out.
- */
-export const IOS_SPLASH_SETTING_WARNING = 'Property not found: application/boot_splash/fullsize'
-
 /** The Common Name prefix of the certificates Xcode creates to sign apps during development. */
 const DEVELOPMENT_CERTIFICATE = 'Apple Development'
 

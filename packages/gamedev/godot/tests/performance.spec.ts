@@ -208,7 +208,7 @@ describe('performance summary', () => {
     const metal = (wasdRuntime: boolean): string => formatPerformance(summarizePerformance(reply({
       series: { ...reply().series, gpu: [0, 0, 0, 0] }, context: { ...reply().context, renderingDriver: 'metal', wasdRuntime },
     }), true))
-    expect(metal(false)).toContain('GPU time: this Godot runtime takes no GPU timestamps on Metal; WASD Engine\'s own LibGodot builds from 4.7.2-wasd.3 do.')
+    expect(metal(false)).toContain('GPU time: this Godot runtime takes no GPU timestamps on Metal; Godot from 4.8 and WASD Engine\'s own LibGodot builds from 4.7.2-wasd.3 do.')
     expect(metal(true)).toContain('GPU time: this renderer reports none.')
   })
 
