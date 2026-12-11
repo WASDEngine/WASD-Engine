@@ -72,6 +72,14 @@ process.on('message', message => {
     process.send({ type: 'update-tasks', requestId: message.requestId, active: message.action === 'lock' })
     return
   }
+  if (message.type === 'idle-inspection') {
+    // Odd ids report the Host's activity; even ids report a Host failure.
+    process.send(message.requestId % 2 === 1
+      ? { type: 'idle-inspection', requestId: message.requestId, activeTasks: false, agentsQuietMs: 1200,
+        games: [{ source: 'connected-agents', busy: false, quietMs: 50 }, { source: 'library', busy: true }] }
+      : { type: 'idle-inspection', requestId: message.requestId, error: 'Host jobs service is unavailable' })
+    return
+  }
   if (message.type === 'quit-inspection') {
     // Ids divisible by three never answer; the others report scheduled work for odd ids.
     if (message.requestId % 3 === 0) return
@@ -285,6 +293,34 @@ ${HTTP_HOST}`)
     expect(Date.now() - started).toBeGreaterThanOrEqual(QUIT_INSPECTION_DEADLINE_MS - 50)
     expect(await host.inspectQuit()).toEqual({ activeTasks: false, scheduledTasks: false })
   }, 15_000)
+
+  it('reports the Host activity that the automatic update restart reads, and the Host failure that keeps it waiting', async () => {
+    const host = hostProcess(projectWithHost())
+    await expect(host.inspectIdle()).rejects.toThrow('desktop idle: Host is unavailable')
+    await host.start()
+    expect(await host.inspectIdle()).toEqual({ activeTasks: false, agentsQuietMs: 1200,
+      games: [{ source: 'connected-agents', busy: false, quietMs: 50 }, { source: 'library', busy: true }] })
+    await expect(host.inspectIdle()).rejects.toThrow('Host jobs service is unavailable')
+  })
+
+  it.each([
+    ['a negative quiet time', '{ activeTasks: false, agentsQuietMs: -1, games: [] }'],
+    ['a game entry without a source', "{ activeTasks: false, agentsQuietMs: 0, games: [{ source: '', busy: false }] }"],
+    ['more game entries than the Desktop reads', "{ activeTasks: false, agentsQuietMs: 0, games: Array.from({ length: 65 }, () => ({ source: 'x', busy: false })) }"],
+  ])('stops a Host whose idle report has %s', async (_name, report) => {
+    const failures: Error[] = []
+    const host = hostProcess(projectWithHost(`
+      process.send({ type: 'starting', runId: 'c254ab28-97c9-4382-95e6-2db9c66f98c8' })
+      process.on('message', message => {
+        if (message.type === 'desktop-auth') process.send({ type: 'ready', url: 'http://127.0.0.1:3080/' })
+        if (message.type === 'idle-inspection') process.send({ type: 'idle-inspection', requestId: message.requestId, ...${report} })
+        if (message.type === 'shutdown') process.send({ type: 'shutdown-complete' }, () => process.disconnect())
+      })
+    `), undefined, (error) => { failures.push(error) })
+    await host.start()
+    await expect(host.inspectIdle()).rejects.toThrow()
+    expect(failures.map(error => error.message)).toContain('dsh desktop host sent an invalid IPC event')
+  })
 
   it.each([
     'process.exit(17)',

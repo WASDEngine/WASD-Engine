@@ -16,7 +16,8 @@
  * project's folder holds a game yet (`projectState`), the `game-mcp/reveal` event asks the window to show a Session, the
  * `game-mcp/tool-result` event reports each finished call of a provider tool, and the `game-mcp/project-created` event
  * reports each game project an agent created. Both events carry the AI model the agent named in the call, when the tool
- * takes one.
+ * takes one. `activity` collects the `game-mcp/activity` waterfall, whose server entry counts the tool calls that run
+ * and when the latest one started or ended.
  * @module @deepseek-ai/dsh-game-mcp
  */
 import { isAbsolute, join } from 'node:path'
@@ -29,6 +30,7 @@ import type {} from '@deepseek-ai/dsh-deepseek-account'
 import { deadline, MAX_TIMER_DELAY_MS, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type {} from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { CallActivity } from './activity.ts'
 import { GameToolCatalog, OVERVIEW_LIMIT, PROVIDER_ID_PATTERN } from './catalog.ts'
 import { ClientDirectory } from './clients.ts'
 import { FREE_PLAN_FILE, FreePlan, ProviderNotes } from './free-plan.ts'
@@ -37,7 +39,7 @@ import { listenLoopback, LOOPBACK_HOST, type HttpListener } from './http.ts'
 import { readProjectState } from './project-state.ts'
 import { createGameProject } from './projects.ts'
 import { setupPrompt } from './prompt.ts'
-import type { GameMcpCall, GameMcpClient, GameMcpProvider, GameMcpToolOwner } from './provider.ts'
+import type { GameActivity, GameMcpCall, GameMcpClient, GameMcpProvider, GameMcpToolOwner } from './provider.ts'
 import { authInfoFor, createGameMcpHandler } from './server.ts'
 import { ExternalSessions } from './sessions.ts'
 import { systemTemporaryFolders } from './temporary-folders.ts'
@@ -139,6 +141,7 @@ export default class GameMcpServer extends TypertRemoteService {
 
   private readonly providers: GameMcpProvider[] = []
   private readonly clients = new ClientDirectory()
+  private readonly calls = new CallActivity()
   private readonly freePlan: FreePlan
   private readonly notes = new ProviderNotes()
   private readonly catalog: GameToolCatalog
@@ -180,6 +183,7 @@ export default class GameMcpServer extends TypertRemoteService {
     this.handler = createGameMcpHandler({
       catalog: this.catalog,
       refusal: () => this.refusal(),
+      running: () => this.calls.begin(),
       call: (client, signal) => this.bindCall(client, signal),
       createProject: (args, call) => createGameProject(ctx, args, call, config.temporaryFolders, config.newGameGuidance),
       usageOffer: failure => this.freePlan.offer(failure),
@@ -190,6 +194,7 @@ export default class GameMcpServer extends TypertRemoteService {
       progressIntervalMs: config.progressIntervalMs,
     }, (error) => { ctx.logger.debug(`game-mcp: ${error.message}`) })
     ctx.on('tools/change', () => { this.toolsChanged() })
+    ctx.on('game-mcp/activity', async next => [this.calls.report(), ...await next()])
     ctx.effect(() => {
       let listener: HttpListener | undefined
       let closed = false
@@ -243,6 +248,15 @@ export default class GameMcpServer extends TypertRemoteService {
    */
   toolOwner(name: string): GameMcpToolOwner | undefined {
     return this.catalog.owner(name)
+  }
+
+  /**
+   * Collect the work of the game tools that stopping the Host would interrupt, for the Desktop app's automatic update
+   * restart: the entries of every `game-mcp/activity` listener, this server's own included.
+   * @returns the entries, in the order the listeners put them.
+   */
+  async activity(): Promise<readonly GameActivity[]> {
+    return await this.ctx.waterfall('game-mcp/activity', () => Promise.resolve([]))
   }
 
   /**

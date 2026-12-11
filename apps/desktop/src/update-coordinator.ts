@@ -16,6 +16,12 @@ import { discardDesktopUpdate } from './updates/electron-updater/discard.ts'
 
 const { autoUpdater } = electronUpdater
 
+/**
+ * What authorized an installation: the user's confirmation (`confirmed`), or WASD Engine's restarts that ask no one,
+ * the restart once the app is idle (`automatic`) and the update of a launch before the Host starts (`launch`).
+ */
+export type DesktopUpdateInstallMode = 'confirmed' | 'automatic' | 'launch'
+
 /** Owns one updater target until its download and installation settle. */
 export class DesktopUpdateCoordinator {
   private current: DesktopUpdateState = { phase: 'idle' }
@@ -51,7 +57,8 @@ export class DesktopUpdateCoordinator {
 
   /**
    * @param publish - Receives observable states for every Desktop window.
-   * @param beforeRestart - Completes task authorization, admission locking, and owned-process shutdown.
+   * @param beforeRestart - Completes task authorization, admission locking, and owned-process shutdown for the
+   *   installation's mode; false keeps the downloaded target ready.
    * @param updater - Process-owned Electron updater, replaceable at the network/platform test boundary.
    * @param enabled - Whether this process has a packaged update source.
    * @param currentVersion - Actual installed application version.
@@ -62,7 +69,7 @@ export class DesktopUpdateCoordinator {
    */
   constructor(
     private readonly publish: (state: DesktopUpdateState) => DesktopUpdateState,
-    private readonly beforeRestart: () => Promise<boolean>,
+    private readonly beforeRestart: (mode: DesktopUpdateInstallMode) => Promise<boolean>,
     private readonly updater: AppUpdater = autoUpdater,
     private readonly enabled: () => boolean = () => app.isPackaged && existsSync(join(process.resourcesPath, 'app-update.yml')),
     private readonly currentVersion: () => string = () => app.getVersion(),
@@ -221,12 +228,14 @@ export class DesktopUpdateCoordinator {
   }
 
   /**
-   * Install a prepared target after a separate user confirmation.
+   * Install a prepared target after a separate user confirmation, or after WASD Engine's own restart decision.
    * @param version - Exact version displayed in the confirmation, never a renderer-selected URL.
    * @param revision - Revision captured when the confirmation began; omitted uses the current target.
+   * @param mode - What authorizes the installation, passed to `beforeRestart`; a call that joins an installation in
+   *   progress joins it in that installation's mode.
    * @returns Installation handoff or a recoverable preparation error.
    */
-  async install(version: string, revision = this.generation): Promise<DesktopUpdateState> {
+  async install(version: string, revision = this.generation, mode: DesktopUpdateInstallMode = 'confirmed'): Promise<DesktopUpdateState> {
     this.assertLive()
     if (revision !== this.generation) return this.current
     if (this.configurationError !== undefined || this.switching > 0) throw new Error('desktop update: channel selection is not ready')
@@ -234,7 +243,7 @@ export class DesktopUpdateCoordinator {
     this.installOperation ??= Promise.resolve().then(async () => {
       this.setState({ phase: 'installing', version })
       try {
-        if (!await this.beforeRestart()) return this.setState({ phase: 'ready', version })
+        if (!await this.beforeRestart(mode)) return this.setState({ phase: 'ready', version })
         this.assertLive()
         this.release = { kind: 'handed-off', version }
         this.updater.quitAndInstall(true, true)

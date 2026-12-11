@@ -1,5 +1,5 @@
 ---
-description: "把 WASD Engine 的游戏工具提供给同一台电脑上的其他 agent（智能体），例如 Claude Code 或 Codex：回环 Streamable HTTP 端点及其令牌、由游戏工具插件与 WASD Engine 插件填充的 provider 注册表、搜索与按名调用工具、创建不含 Session 的游戏项目的工具、已连接 agent 的游戏所在的 Session、gameMcp Remote、game-mcp/reveal、game-mcp/tool-result 与 game-mcp/project-created 事件、桌面引导与设置显示的设置提示词，以及 WASD Engine 未登录时对工具调用的拒绝。"
+description: "把 WASD Engine 的游戏工具提供给同一台电脑上的其他 agent（智能体），例如 Claude Code 或 Codex：回环 Streamable HTTP 端点及其令牌、由游戏工具插件与 WASD Engine 插件填充的 provider 注册表、搜索与按名调用工具、创建不含 Session 的游戏项目的工具、已连接 agent 的游戏所在的 Session、gameMcp Remote、game-mcp/reveal、game-mcp/tool-result 与 game-mcp/project-created 事件、game-mcp/activity waterfall（瀑布式事件）、桌面引导与设置显示的设置提示词，以及 WASD Engine 未登录时对工具调用的拒绝。"
 kind: "package-reference"
 ---
 
@@ -141,6 +141,11 @@ agent 会在一次性文件夹中测试和试验，例如 Claude Code 位于 `/t
 
 一次工具调用可能持续数分钟，例如上传大型构建的发布。对每个请求的响应都是一个事件流，请求一到达即开始，并每 15 秒发送一条保活注释，因此等待固定时长让响应开始的 agent 会继续等待：Claude Code 对响应在 60 秒后仍未开始的 HTTP MCP 请求会放弃，并报告 `The operation timed out.`。调用运行期间，请求了进度的 agent（Claude Code 即是如此）每隔 `progressIntervalMs` 收到一条进度通知，其消息给出已用时间，因此对长时间没有任何报告的调用会放弃的 agent（Claude Code 在 5 分钟后放弃）也会继续等待。Codex 把每次调用限制在其 `tool_timeout_sec` 以内，设置提示词中的 Codex 条目会设置该值。
 
+<a id="activity"></a>
+### 活动
+
+`game-mcp/activity` waterfall（瀑布式事件）汇集停止 Host 会打断的游戏工具工作，供桌面应用的自动更新重启读取：只有每个条目都已安静满其空闲时间，它才会安装已就绪的更新（[Releases](../../../wasdengine/FORK.md#releases)）。每个监听器把自己的条目 `{ source, busy, lastBusyAt? }` 放在 `next()` 返回的条目之前，并且必须调用 `next()`；`ctx.gameMcp.activity()` 分发该 waterfall 并返回这些条目，供桌面 Host 的空闲检查读取。服务器加入 `connected-agents`：从 `tools/call` 请求到达起直到其响应生成为止都处于忙碌状态，被拒绝的调用和确认页面之后的重试也计入其中，并附上最近一次调用开始或结束的时间；它的监听器随服务器一同移除。[WASD Engine 插件](../wasd-plugins/README.zh.md#play-page)加入游戏库的条目。
+
 <a id="confirmation-pages"></a>
 ### 确认页面
 
@@ -169,7 +174,7 @@ MCP 没有能更改 agent 连接时所收到指令的消息：指令只在对 `i
 
 | 文件 | 作用 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `GameMcpServer`：Config、provider 注册表、监听器生命周期、请求检查、对组合的等待、`gameMcp.watch` 流与 `gameMcp.projectState` |
+| [`src/index.ts`](src/index.ts) | `GameMcpServer`：Config、provider 注册表、监听器生命周期、请求检查、对组合的等待、`gameMcp.watch` 流、`gameMcp.projectState` 与 `gameMcp.activity` |
 | [`src/http.ts`](src/http.ts) | 回环监听器，以及 Node 请求与 Web 标准请求、响应之间的转换 |
 | [`src/server.ts`](src/server.ts) | MCP 处理器、`tools/list` 与 `tools/call` 处理函数，以及确认页面的 URL 征询 |
 | [`src/catalog.ts`](src/catalog.ts) | 工具收集、列出、返回工具名称或插件指南的搜索、作为指令的概述，以及执行单次调用 |
@@ -180,7 +185,8 @@ MCP 没有能更改 agent 连接时所收到指令的消息：指令只在对 `i
 | [`src/kit.ts`](src/kit.ts)、[`src/plugin-kit.ts`](src/plugin-kit.ts)、[`src/project-tools.ts`](src/project-tools.ts)、[`src/asset-library.ts`](src/asset-library.ts)、[`src/run-set.ts`](src/run-set.ts)、[`src/sheet.ts`](src/sheet.ts) | 供游戏工具插件使用的 `/kit` 入口：网关访问、调用的文件、结果的组成部分、以游戏项目文件夹为参数的工具、资源库插件共用的部分、一组付费生成的运行器，以及编号联系表 |
 | [`src/temporary-folders.ts`](src/temporary-folders.ts) | 默认的临时文件夹，以及某个路径是否位于其中 |
 | [`src/token.ts`](src/token.ts)、[`src/prompt.ts`](src/prompt.ts) | 令牌文件与校验，以及设置提示词 |
-| [`src/provider.ts`](src/provider.ts)、[`src/types.ts`](src/types.ts) | provider 契约与 `game-mcp/tool-result`、`game-mcp/project-created` 事件、浏览器安全的视图类型与 `game-mcp/reveal` 事件 |
+| [`src/provider.ts`](src/provider.ts)、[`src/types.ts`](src/types.ts) | provider 契约与 `game-mcp/tool-result`、`game-mcp/project-created` 事件、`game-mcp/activity` waterfall（瀑布式事件）、浏览器安全的视图类型与 `game-mcp/reveal` 事件 |
+| [`src/activity.ts`](src/activity.ts) | 已连接 agent 在 `game-mcp/activity` 中的条目：正在运行的工具调用，以及最近一次调用开始或结束的时间 |
 
 </details>
 

@@ -24,6 +24,7 @@ import {
   screen,
   session,
   shell,
+  webContents,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
@@ -76,6 +77,8 @@ import { WASD_LINKS_IPC } from './wasdengine-links-names.ts'
 import { runWebCheckMode, webCheckCommand, webCheckRequest } from './wasdengine-web-check.ts'
 import { WasdengineUpdateDownloads } from './wasdengine-update-downloads.ts'
 import { WasdengineUpdateSpace } from './wasdengine-update-space.ts'
+import { discardRestartMarker, resolveWasdengineIdleRestartConfig, takeRestartMarker, WasdengineIdleRestart, writeRestartMarker } from './wasdengine-update-restart.ts'
+import { openLaunchUpdateWindow, resolveWasdengineLaunchUpdateConfig, WasdengineLaunchUpdate } from './wasdengine-launch-update.ts'
 import { openMaximized } from './wasdengine-window-size.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
@@ -451,6 +454,9 @@ async function main(): Promise<void> {
   let enteredWorkspace = false
   // NSIS passes --updated when it launches the application after installation.
   let raiseAfterUpdate = process.platform === 'win32' && process.argv.includes('--updated')
+  // WASD Engine: the launch that follows an automatic update restart opens as the user left the app (wasdengine-update-restart.ts).
+  let quietLaunch = takeRestartMarker(app.getPath('userData'), app.getVersion())
+  if (quietLaunch !== undefined) raiseAfterUpdate = false
   let shellInstallerOwnsQuit = false
   let requireCleanStop = false
   let updateStoppedHost = false
@@ -658,6 +664,7 @@ async function main(): Promise<void> {
       },
       updateTasks: (action: 'inspect' | 'lock' | 'unlock') => host.updateTasks(action),
       inspectQuit: () => host.inspectQuit(),
+      inspectIdle: () => host.inspectIdle(),
       resolveDragResource: (address: string, signal?: AbortSignal) => host.resolveDragResource(address, signal),
     }
   }, (state) => {
@@ -683,10 +690,13 @@ async function main(): Promise<void> {
     updateState = state
     mandatoryUI?.sync()
     automaticDownloads.published(state)
+    idleRestart.published(state)
+    launchUpdate.published(state)
     for (const window of BrowserWindow.getAllWindows()) {
       window.webContents.send(DESKTOP_IPC.updatesPresentation, updatePresentation(state))
     }
     if (state.phase === 'error' && state.failedOperation !== 'check' && state.failedOperation !== 'configuration') {
+      if (state.failedOperation === 'install') discardRestartMarker(app.getPath('userData'))
       if (state.failedOperation === 'install' && fileDragStopped && !quitting) {
         fileDragCleanups.add(installFileDrag())
         fileDragStopped = false
@@ -767,36 +777,93 @@ async function main(): Promise<void> {
   const updateScheduleConfig = resolveDesktopUpdateScheduleConfig(process.env)
   const automaticDownloads = new WasdengineUpdateDownloads(() => updates, updateScheduleConfig,
     () => !quitting && !shuttingDown && !isMandatory(), () => updateSchedule.check(true), new WasdengineUpdateSpace())
+  // WASD Engine: the launch installs an update that its check finds before the workspace opens, and a ready update
+  // installs by itself once nothing has used the app for a while (wasdengine-launch-update.ts, wasdengine-update-restart.ts).
+  const launchUpdate = new WasdengineLaunchUpdate({
+    updates: () => updates,
+    fits: version => automaticDownloads.fits(version),
+    config: resolveWasdengineLaunchUpdateConfig(process.env),
+    locale: () => locale.id,
+    productName: WASDENGINE_DESKTOP_BRAND.productName,
+    open: openLaunchUpdateWindow,
+    log: (message) => { console.info(message) },
+  })
+  const idleRestart = new WasdengineIdleRestart({
+    updates: () => updates,
+    config: resolveWasdengineIdleRestartConfig(process.env),
+    allowed: () => !quitting && !shuttingDown && !isMandatory() && startup === undefined && workspaceRecovery === undefined
+      && backend.host !== undefined && !updateDialog.isOpen && ordinaryDialogs.size === 0 && !launchUpdate.open,
+    inputIdleMs: () => {
+      const input = powerMonitor.getSystemIdleState(1)
+      if (input === 'locked') return Infinity
+      return input === 'unknown' ? 0 : powerMonitor.getSystemIdleTime() * 1000
+    },
+    audible: () => webContents.getAllWebContents().some(contents => !contents.isDestroyed() && contents.isCurrentlyAudible()),
+    inspect: () => backend.host?.inspectIdle(),
+    log: (message) => { console.info(message) },
+  })
+  /** WASD Engine: the launch installs before the Host starts, so it stops only what runs without the Host. */
+  const prepareLaunchInstall = async (): Promise<boolean> => {
+    if (quitting || startup !== undefined || backend.host !== undefined) return false
+    await disposeFileDrag().catch((error: unknown) => { console.error(error) })
+    await stopOperationReports()
+    await operationJournal?.drain(500)
+    updateJournal?.action('install-launch')
+    shellInstallerOwnsQuit = true
+    return true
+  }
+  /** WASD Engine: the next launch opens the main window as the automatic restart found it. */
+  const recordAutomaticRestart = (): void => {
+    const window = mainWindow
+    try {
+      writeRestartMarker(app.getPath('userData'), { version: updates.state.version ?? '', at: Date.now(),
+        visible: window !== undefined && !window.isDestroyed() && window.isVisible() && !window.isMinimized() })
+    } catch (error) {
+      // Without the marker the next launch shows and focuses the window, as any launch does.
+      console.error('desktop update: could not record the automatic restart', error)
+    }
+  }
   const updates = new DesktopUpdateCoordinator(
     publishUpdate,
-    async () => {
+    async (mode) => {
       await commandManager.idle()
+      if (mode === 'launch') return prepareLaunchInstall()
       await workspaceRecovery
       await startup?.catch(() => undefined)
       const host = backend.host
+      // WASD Engine: an automatic restart asks no one and gives up, without an error, wherever it would stop work.
+      if (host === undefined && mode === 'automatic') return false
       if (host === undefined) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
       const active = await host.updateTasks('inspect')
-      const parent = currentDialogWindow()
-      if (parent === undefined || !await prepareDesktopUpdateWindow(parent, locale.messages.updateFullscreenTimeout)) return false
-      const ready = desktopUpdateReadyConfirmation(locale.messages, updates.state.version ?? '', process.platform)
-      const confirmation: Electron.MessageBoxOptions = {
-        type: active ? 'warning' : 'info', title: locale.messages.updateTitle,
-        message: active ? locale.messages.updateActiveTasks : ready.message,
-        detail: active ? locale.messages.updateActiveTasksDetail : ready.detail,
-        buttons: active ? [locale.messages.updateStopTasks, locale.messages.updateLater] : [locale.messages.installAndRestart],
-        defaultId: 1, cancelId: 1,
+      if (mode === 'automatic' && active) return false
+      if (mode === 'confirmed') {
+        const parent = currentDialogWindow()
+        if (parent === undefined || !await prepareDesktopUpdateWindow(parent, locale.messages.updateFullscreenTimeout)) return false
+        const ready = desktopUpdateReadyConfirmation(locale.messages, updates.state.version ?? '', process.platform)
+        const confirmation: Electron.MessageBoxOptions = {
+          type: active ? 'warning' : 'info', title: locale.messages.updateTitle,
+          message: active ? locale.messages.updateActiveTasks : ready.message,
+          detail: active ? locale.messages.updateActiveTasksDetail : ready.detail,
+          buttons: active ? [locale.messages.updateStopTasks, locale.messages.updateLater] : [locale.messages.installAndRestart],
+          defaultId: 1, cancelId: 1,
+        }
+        if (isMandatory()) {
+          if (!await mandatoryUI?.confirm(updates.state.version ?? '', active)) return false
+        } else {
+          const result = await updateDialog.show(parent, confirmation)
+          if (result.response !== 0 || isMandatory()) return false
+        }
+        // The update lock rejects new HTTP requests, including analytics intake.
+        await track('desktop_upgrade_install_restart_click', {})
       }
-      if (isMandatory()) {
-        if (!await mandatoryUI?.confirm(updates.state.version ?? '', active)) return false
-      } else {
-        const result = await updateDialog.show(parent, confirmation)
-        if (result.response !== 0 || isMandatory()) return false
-      }
-      // The update lock rejects new HTTP requests, including analytics intake.
-      await track('desktop_upgrade_install_restart_click', {})
+      if (backend.host !== host && mode === 'automatic') return false
       if (backend.host !== host) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
       try {
         const stillActive = await host.updateTasks('lock')
+        if (stillActive && mode === 'automatic') {
+          await host.updateTasks('unlock')
+          return false
+        }
         if (stillActive && !active) throw new DesktopUpdatePreparationError('tasks-changed', locale.messages.updateTasksChanged)
         mandatoryUI?.preparingRestart(stillActive)
         // The embedded Platform document holds credentials issued by the Host that is about to stop.
@@ -810,7 +877,8 @@ async function main(): Promise<void> {
         const stopFailure = updateStopFailure as DesktopHostUncleanExitError | undefined
         if (stopFailure !== undefined) throw new DesktopUpdatePreparationError('stop-failed', locale.messages.updateStopFailed, stopFailure.message)
         await operationJournal?.drain(500)
-        updateJournal?.action('install-confirmed')
+        updateJournal?.action(mode === 'automatic' ? 'install-automatic' : 'install-confirmed')
+        if (mode === 'automatic') recordAutomaticRestart()
         shellInstallerOwnsQuit = true
       } catch (error) {
         operationReportsStopping = shuttingDown
@@ -1271,6 +1339,8 @@ async function main(): Promise<void> {
   app.on('will-quit', () => {
     updateSchedule.dispose()
     automaticDownloads.dispose()
+    idleRestart.dispose()
+    launchUpdate.dispose()
     powerMonitor.off('resume', automaticCheck)
     updates.dispose()
   })
@@ -1507,7 +1577,12 @@ async function main(): Promise<void> {
     await navigateMain(applicationUrl)
     if (isQuitting() || recovery.active || window.isDestroyed()) return
     if (process.platform === 'win32') window.setBackgroundColor(chromeFallbackFill())
-    if (activate) window.show()
+    // WASD Engine: after an automatic update restart, the window shows only if it was shown, and without the focus.
+    const quiet = quietLaunch
+    quietLaunch = undefined
+    if (quiet !== undefined) {
+      if (quiet.visible) window.showInactive()
+    } else if (activate) window.show()
     else window.showInactive()
     const wasInWorkspace = enteredWorkspace
     enteredWorkspace = true
@@ -1610,6 +1685,7 @@ async function main(): Promise<void> {
   focusPrimaryWindow = () => {
     if (quitting) return
     if (isMandatory()) { mandatoryUI?.focus(); return }
+    if (launchUpdate.focus()) return
     const window = welcomeWindow ?? mainWindow
     if (window === undefined || window.isDestroyed()) {
       try { createMainWindow() } catch (error) { reportFatal(error, 'main'); return }
@@ -1647,6 +1723,8 @@ async function main(): Promise<void> {
     if (welcomeWindow !== undefined && !welcomeWindow.isDestroyed()) welcomeWindow.hide()
     if (mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.hide()
     updateSchedule.dispose()
+    idleRestart.dispose()
+    launchUpdate.dispose()
     updateDialog.dispose()
     mandatoryUI?.dispose()
     void Promise.all([stopOperationReports(), Promise.resolve(mandatoryPolicy?.dispose()).then(() => policyAuth?.dispose()),
@@ -1732,6 +1810,12 @@ async function main(): Promise<void> {
     }).catch((error: unknown) => { console.error(error) })
   }
   automaticCheck()
+  // WASD Engine: the launch update runs before the Host starts, except after an automatic restart and under a mandatory
+  // update policy, whose window offers the update itself.
+  if (quietLaunch === undefined && mandatoryPolicy === undefined) {
+    const launch = await launchUpdate.run(updateSchedule.check())
+    if (launch === 'restarting' || isQuitting()) return
+  }
   await reconcileBackend().catch(() => undefined)
   // Window lifecycle callbacks run while backend startup is pending.
   if (isQuitting()) return

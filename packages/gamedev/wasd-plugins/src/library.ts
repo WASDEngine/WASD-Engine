@@ -215,6 +215,14 @@ export interface LibraryDependencies {
    * @returns once the game started.
    */
   readonly start: (command: GameCommand) => Promise<void>
+  /**
+   * Find whether a program from a folder runs, such as a game from the library that the player started.
+   * @param folder - absolute folder of the library.
+   * @param signal - cancellation.
+   * @returns whether a process's executable lies inside the folder.
+   * @throws when the system's list of processes cannot be read.
+   */
+  readonly running: (folder: string, signal: AbortSignal) => Promise<boolean>
   /** @returns the current time. */
   readonly now: () => Date
   /**
@@ -297,6 +305,9 @@ interface PendingPlay {
   waiting: number
 }
 
+/** Source of the library's entry in the `game-mcp/activity` waterfall. */
+export const LIBRARY_ACTIVITY = 'library'
+
 /** The library of one Desktop app. */
 export class GameLibrary {
   private readonly games = new Map<string, InstalledGame>()
@@ -330,6 +341,21 @@ export class GameLibrary {
       .sort((left, right) => (right.startedAt ?? right.installedAt).localeCompare(left.startedAt ?? left.installedAt))
       .map(present)
     return { games, tasks: [...this.tasks.values()], supported: platformOf(this.dependencies.system) !== undefined }
+  }
+
+  /**
+   * Whether the library is busy in a way that a restart of the app would disturb: a download, unpacking, Play, or
+   * Uninstall runs, which stopping the Host interrupts, or a game from the library runs, which outlives the app but
+   * whose player the app's window, opening again after the restart, would interrupt.
+   * @param signal - cancellation of the read of the system's processes.
+   * @returns true while any of those holds; false on a system without desktop builds.
+   * @throws when the system's list of processes cannot be read.
+   */
+  async busy(signal: AbortSignal): Promise<boolean> {
+    if (this.running.size > 0 || this.playing.size > 0 || this.removing.size > 0) return true
+    if ([...this.tasks.values()].some(task => task.state !== 'failed')) return true
+    if (platformOf(this.dependencies.system) === undefined) return false
+    return await this.dependencies.running(this.dependencies.root, signal)
   }
 
   /**

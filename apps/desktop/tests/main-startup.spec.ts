@@ -1,5 +1,5 @@
 import { parsePluginOperationRecord } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
-import type { DesktopHostProcessOptions } from '../src/host-process.ts'
+import type { DesktopHostProcessOptions, DesktopIdleInspection } from '../src/host-process.ts'
 import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from '../src/windows-layout.ts'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -14,6 +14,8 @@ import { MANDATORY_IPC } from '../src/mandatory-update-ipc.ts'
 import { DesktopHostFatalError, DesktopHostUncleanExitError } from '../src/host-process.ts'
 import { en, zh } from '../src/locale.ts'
 import { DesktopUpdatePreparationError } from '../src/update-error.ts'
+import type { DesktopUpdateInstallMode } from '../src/update-coordinator.ts'
+import type { WasdengineLaunchUpdateView } from '../src/wasdengine-launch-update.ts'
 import { writeCrashReport } from '../src/crash-report.ts'
 import { runOperationReportJob } from '../src/operation-report-job.ts'
 
@@ -58,11 +60,39 @@ const harness = await vi.hoisted(async () => {
   }
   const windows: FakeWindow[] = []
   let windowFailure: Error | undefined
-  const powerMonitor = new EventEmitter()
+  // WASD Engine: the automatic update restart reads how long the user has not used the computer.
+  const powerMonitor = Object.assign(new EventEmitter(), {
+    getSystemIdleState: vi.fn<(threshold: number) => 'active' | 'idle' | 'locked' | 'unknown'>(() => 'active'),
+    getSystemIdleTime: vi.fn<() => number>(() => 0),
+  })
+  // WASD Engine: the automatic update restart waits while any page plays sound.
+  const allWebContents = vi.fn<() => { isDestroyed(): boolean; isCurrentlyAudible(): boolean }[]>(() => [])
+  // WASD Engine: the launch update's window, which records what the launch update draws.
+  class FakeLaunchWindow {
+    readonly views: WasdengineLaunchUpdateView[]
+    private readonly closedListeners: (() => void)[] = []
+    open = true
+    readonly render = vi.fn((view: WasdengineLaunchUpdateView) => { this.views.push(view) })
+    readonly focus = vi.fn()
+    readonly setClosable = vi.fn()
+    readonly close = vi.fn(() => {
+      if (!this.open) return
+      this.open = false
+      for (const listener of this.closedListeners.splice(0)) listener()
+    })
+    constructor(view: WasdengineLaunchUpdateView) { this.views = [view] }
+    onClosed(listener: () => void) { this.closedListeners.push(listener) }
+  }
+  const launchWindows: FakeLaunchWindow[] = []
+  const openLaunchWindow = vi.fn((view: WasdengineLaunchUpdateView) => {
+    const window = new FakeLaunchWindow(view)
+    launchWindows.push(window)
+    return window
+  })
   const hosts: FakeHost[] = []
   const handlers = new Map<string, InvokeHandler>()
   let pluginsEnabled = false
-  let prepareUpdate: (() => Promise<boolean>) | undefined
+  let prepareUpdate: ((mode?: DesktopUpdateInstallMode) => Promise<boolean>) | undefined
   let publishUpdate: ((state: DesktopUpdateState) => DesktopUpdateState) | undefined
   let feedStateOnSwitch: {
     readonly configVersion: string
@@ -91,7 +121,8 @@ const harness = await vi.hoisted(async () => {
   const loginShell = vi.fn((base: NodeJS.ProcessEnv, _config: unknown, _options: { signal?: AbortSignal }) => readLoginShell(base))
   const updateCheck = vi.fn(async (_manual?: boolean): Promise<DesktopUpdateState> => updateState)
   const updateDownload = vi.fn(async (_version: string, _revision?: number): Promise<DesktopUpdateState> => updateState)
-  const updateInstall = vi.fn(async (_version: string, _revision?: number): Promise<DesktopUpdateState> => updateState)
+  const updateInstall = vi.fn(
+    async (_version: string, _revision?: number, _mode?: DesktopUpdateInstallMode): Promise<DesktopUpdateState> => updateState)
   // WASD Engine: what the free-space check of an automatic download measures; undefined downloads without the check.
   const updateSpace = vi.fn<(version: string) => { needed: number; free: number } | undefined>(() => undefined)
   const popup = vi.fn<(options: { window: FakeWindow; x?: number; y?: number; callback?: () => void }) => void>()
@@ -120,6 +151,7 @@ const harness = await vi.hoisted(async () => {
     })
     readonly shown = deferred()
     readonly show = vi.fn(() => { this.shown.resolve() })
+    readonly showInactive = vi.fn(() => { this.shown.resolve() })
     readonly hide = vi.fn()
     readonly focus = vi.fn()
     readonly moveTop = vi.fn()
@@ -180,6 +212,8 @@ const harness = await vi.hoisted(async () => {
   class FakeHost {
     readonly updateTasks = vi.fn(async (_action: 'inspect' | 'lock' | 'unlock') => false)
     readonly inspectQuit = vi.fn(async () => ({ activeTasks: false, scheduledTasks: false }))
+    // WASD Engine: what the automatic update restart reads; by default an agent ran a minute ago.
+    readonly inspectIdle = vi.fn(async (): Promise<DesktopIdleInspection> => ({ activeTasks: false, agentsQuietMs: 60_000, games: [] }))
     url = 'http://127.0.0.1:3080/'
     fetch = vi.fn(async () => Response.json({ hasApiKey: true, writable: true, localePreference: null, themePreference: 'system' }))
     readonly ready = deferred()
@@ -242,7 +276,8 @@ const harness = await vi.hoisted(async () => {
   const shellDialog = { isOpen: false, focus: vi.fn() }
   return {
     failWindow(error: Error) { windowFailure = error },
-    windows, views, hosts, handlers, app, FakeWindow, FakeView, FakeHost, powerMonitor, nativeTheme, analytics,
+    windows, views, hosts, handlers, app, FakeWindow, FakeView, FakeHost, powerMonitor, allWebContents, launchWindows, openLaunchWindow,
+    nativeTheme, analytics,
     trays, FakeTray, backgroundNotice, shellDialog,
     menu, popup, socketHeaders: vi.fn(), connectWelcome: vi.fn(), removeLegacyHostCookies: vi.fn(async () => {}), hostCookies: {},
     loginShell, readLoginShell, updateCheck, updateDownload, updateInstall, updateSpace,
@@ -264,7 +299,7 @@ const harness = await vi.hoisted(async () => {
     get updateState() { return updateState },
     set updateState(value: DesktopUpdateState) { updateState = value },
     get prepareUpdate() { return prepareUpdate! },
-    set prepareUpdate(value: () => Promise<boolean>) { prepareUpdate = value },
+    set prepareUpdate(value: (mode?: DesktopUpdateInstallMode) => Promise<boolean>) { prepareUpdate = value },
     get publishUpdate() { return publishUpdate! },
     set publishUpdate(value: (state: DesktopUpdateState) => DesktopUpdateState) { publishUpdate = value },
     get feedStateOnSwitch() { return feedStateOnSwitch },
@@ -304,6 +339,11 @@ const harness = await vi.hoisted(async () => {
       backgroundNotice.markerPath = undefined
       shellDialog.isOpen = false
       powerMonitor.removeAllListeners()
+      powerMonitor.getSystemIdleState.mockReset().mockReturnValue('active')
+      powerMonitor.getSystemIdleTime.mockReset().mockReturnValue(0)
+      allWebContents.mockReset().mockReturnValue([])
+      launchWindows.length = 0
+      openLaunchWindow.mockClear()
       app.isPackaged = true
       windowFailure = undefined
       pluginsEnabled = false
@@ -363,6 +403,7 @@ vi.mock('electron', () => ({
   } },
   protocol: { registerSchemesAsPrivileged: vi.fn(), handle: harness.protocolHandle },
   powerMonitor: harness.powerMonitor,
+  webContents: { getAllWebContents: harness.allWebContents },
   screen: {
     getCursorScreenPoint: () => ({ x: 0, y: 0 }),
     getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 25, width: 1512, height: 920 } }),
@@ -421,7 +462,8 @@ vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class
     readonly unlocked: boolean
     readonly bundledDshVersion?: string
   }) | undefined
-  constructor(publish: (state: DesktopUpdateState) => DesktopUpdateState, beforeRestart: () => Promise<boolean>,
+  constructor(publish: (state: DesktopUpdateState) => DesktopUpdateState,
+    beforeRestart: (mode: DesktopUpdateInstallMode) => Promise<boolean>,
     _updater: unknown, _enabled: unknown, _version: unknown, _downloadResult: unknown, channel: 'nightly' | 'stable' | 'develop',
     _discard?: unknown, feedState?: () => {
       readonly configVersion: string
@@ -430,7 +472,8 @@ vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class
     }) {
     this.selectedChannel = channel
     this.feedState = feedState
-    harness.prepareUpdate = beforeRestart
+    // Upstream's cases prepare the restart that the user confirms; WASD Engine's cases name the automatic and launch modes.
+    harness.prepareUpdate = (mode = 'confirmed') => beforeRestart(mode)
     harness.publishUpdate = publish
   }
   async switchChannel(channel: 'nightly' | 'stable' | 'develop', persist: () => Promise<void>) {
@@ -453,6 +496,10 @@ vi.mock('../src/update-coordinator.ts', () => ({ DesktopUpdateCoordinator: class
   readonly install = harness.updateInstall
   readonly dispose = vi.fn()
 } }))
+vi.mock('../src/wasdengine-launch-update.ts', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/wasdengine-launch-update.ts')>(),
+  openLaunchUpdateWindow: harness.openLaunchWindow,
+}))
 vi.mock('../src/wasdengine-update-space.ts', () => ({ WasdengineUpdateSpace: class {
   measure(version: string) { return harness.updateSpace(version) }
   dispose() {}
@@ -3385,6 +3432,196 @@ describe('desktop main startup', () => {
     expect(harness.updateDownload).toHaveBeenCalledExactlyOnceWith('1.0.1', 0)
     const shown = harness.dialog.showMessageBox.mock.calls.map(call => call.at(-1) as Electron.MessageBoxOptions)
     expect(shown.map(options => options.message)).toEqual([en.updateDownloadPermissionFailed])
+  })
+
+  // WASD Engine: an update that the launch check finds installs before the workspace opens (wasdengine-launch-update.ts).
+  /** Answer the launch installation as the coordinator does: prepare the restart, then hand off to the installer. */
+  function installAtHandoff(version: string) {
+    let prepared: Promise<boolean> | undefined
+    harness.updateInstall.mockImplementation(async (_version, _revision, mode) => {
+      prepared = harness.prepareUpdate(mode)
+      if (!await prepared) return harness.updateState
+      harness.updateState = { phase: 'installing', version }
+      return harness.updateState
+    })
+    return { get prepared() { return prepared } }
+  }
+
+  it('installs an update that the launch check finds before the Host starts, in a window that shows the download', async () => {
+    harness.updateState = { phase: 'available', version: '1.0.1' }
+    const downloaded = Promise.withResolvers<DesktopUpdateState>()
+    harness.updateDownload.mockImplementation(() => downloaded.promise)
+    const install = installAtHandoff('1.0.1')
+    await import('../src/main.ts')
+    await vi.waitFor(() => { expect(harness.launchWindows).toHaveLength(1) })
+    const launch = harness.launchWindows[0]!
+    expect(launch.views.at(-1)).toMatchObject({ title: 'Updating WASD Engine', status: 'Downloading version 1.0.1…', percent: 0 })
+    expect(harness.updateDownload).toHaveBeenCalledWith('1.0.1', 0)
+    harness.updateState = { phase: 'downloading', version: '1.0.1', percent: 55 }
+    harness.publishUpdate(harness.updateState)
+    expect(launch.views.at(-1)).toMatchObject({ percent: 55 })
+    harness.updateState = { phase: 'ready', version: '1.0.1' }
+    downloaded.resolve(harness.updateState)
+    await vi.waitFor(() => { expect(harness.updateInstall).toHaveBeenCalledExactlyOnceWith('1.0.1', 0, 'launch') })
+    await expect(install.prepared).resolves.toBe(true)
+    expect(launch.views.at(-1)).toMatchObject({ status: 'Restarting into version 1.0.1…', restarting: true })
+    expect(launch.setClosable).toHaveBeenCalledWith(false)
+    expect(fileDrag.dispose).toHaveBeenCalledOnce()
+    // Nothing of the workspace started: no project release, no Host, and no main window on screen.
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(harness.applyRelease).not.toHaveBeenCalled()
+    expect(harness.hosts).toHaveLength(0)
+    expect(harness.windows[0]!.show).not.toHaveBeenCalled()
+    expect(launch.open).toBe(true)
+  })
+
+  it('opens the workspace when the user chooses Later, and leaves the download running', async () => {
+    harness.updateState = { phase: 'available', version: '1.0.1' }
+    harness.updateDownload.mockImplementation(() => new Promise(() => {}))
+    await import('../src/main.ts')
+    await vi.waitFor(() => { expect(harness.launchWindows).toHaveLength(1) })
+    expect(harness.applyRelease).not.toHaveBeenCalled()
+    // A second launch of the app brings the launch window to the front.
+    harness.app.emit('second-instance', {}, ['desktop'])
+    expect(harness.launchWindows[0]!.focus).toHaveBeenCalled()
+    harness.launchWindows[0]!.close()
+    await harness.preparing.promise
+    harness.prepared.resolve()
+    await harness.hostStarted.promise
+    harness.hosts[0]!.ready.resolve()
+    await harness.windows[0]!.shown.promise
+    expect(harness.windows[0]!.show).toHaveBeenCalledOnce()
+    expect(harness.updateInstall).not.toHaveBeenCalled()
+  })
+
+  it('opens the workspace when the launch installer fails after it started', async () => {
+    harness.updateState = { phase: 'available', version: '1.0.1' }
+    harness.updateDownload.mockImplementation(async () => {
+      harness.updateState = { phase: 'ready', version: '1.0.1' }
+      return harness.updateState
+    })
+    const install = installAtHandoff('1.0.1')
+    await import('../src/main.ts')
+    await vi.waitFor(() => { expect(harness.updateInstall).toHaveBeenCalledOnce() })
+    await expect(install.prepared).resolves.toBe(true)
+    harness.publishUpdate({ phase: 'error', version: '1.0.1', failedOperation: 'install', message: 'Installer failed' })
+    await harness.preparing.promise
+    harness.prepared.resolve()
+    await harness.hostStarted.promise
+    harness.hosts[0]!.ready.resolve()
+    await harness.windows[0]!.shown.promise
+    expect(harness.launchWindows[0]!.open).toBe(false)
+    // The failure restores the file drag that the launch installation stopped.
+    expect(fileDrag.install).toHaveBeenCalledTimes(2)
+  })
+
+  it('opens the workspace without a launch window when the launch check finds no update', async () => {
+    await readyForUpdate()
+    expect(harness.updateCheck).toHaveBeenCalled()
+    expect(harness.openLaunchWindow).not.toHaveBeenCalled()
+  })
+
+  // WASD Engine: a ready update installs by itself once nothing has used the app for a while (wasdengine-update-restart.ts).
+  const QUIET: DesktopIdleInspection = { activeTasks: false, agentsQuietMs: 3_600_000, games: [] }
+
+  /** A workspace whose user, agents, and games have been away for an hour, with an update ready to install. */
+  async function quietWorkspace() {
+    const host = await readyForUpdate()
+    harness.dialog.showMessageBox.mockClear()
+    harness.powerMonitor.getSystemIdleState.mockReturnValue('idle')
+    harness.powerMonitor.getSystemIdleTime.mockReturnValue(3_600)
+    host.inspectIdle.mockResolvedValue(QUIET)
+    return host
+  }
+
+  it('restarts by itself into a ready update once nothing has used the app for ten minutes, without asking', async () => {
+    const host = await quietWorkspace()
+    const install = installAtHandoff('1.0.1')
+    harness.updateState = { phase: 'ready', version: '1.0.1' }
+    harness.publishUpdate(harness.updateState)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(harness.updateInstall).toHaveBeenCalledExactlyOnceWith('1.0.1', 0, 'automatic')
+    await host.stopping.promise
+    host.exited.resolve()
+    await expect(install.prepared).resolves.toBe(true)
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+    expect(host.updateTasks.mock.calls).toEqual([['inspect'], ['lock']])
+    // The next launch opens the window as this restart found it.
+    const marker: unknown = JSON.parse(readFileSync(join(harness.app.getPath('userData'), 'wasdengine-update-restart.json'), 'utf8'))
+    expect(marker).toEqual({ version: '1.0.1', at: expect.any(Number) as number, visible: true })
+  })
+
+  it('waits while the user works, a page plays sound, or a game or agent of the Host works', async () => {
+    const host = await quietWorkspace()
+    installAtHandoff('1.0.1')
+    harness.powerMonitor.getSystemIdleState.mockReturnValue('active')
+    harness.powerMonitor.getSystemIdleTime.mockReturnValue(5)
+    harness.updateState = { phase: 'ready', version: '1.0.1' }
+    harness.publishUpdate(harness.updateState)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(harness.updateInstall).not.toHaveBeenCalled()
+    // A locked screen counts as away, however briefly it has been locked.
+    harness.powerMonitor.getSystemIdleState.mockReturnValue('locked')
+    harness.allWebContents.mockReturnValue([{ isDestroyed: () => false, isCurrentlyAudible: () => true }])
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(harness.updateInstall).not.toHaveBeenCalled()
+    harness.allWebContents.mockReturnValue([{ isDestroyed: () => true, isCurrentlyAudible: () => true }])
+    host.inspectIdle.mockResolvedValue({ ...QUIET, games: [{ source: 'library', busy: true }] })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(harness.updateInstall).not.toHaveBeenCalled()
+    host.inspectIdle.mockResolvedValue({ ...QUIET, agentsQuietMs: 30_000 })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(harness.updateInstall).not.toHaveBeenCalled()
+    host.inspectIdle.mockResolvedValue(QUIET)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(harness.updateInstall).toHaveBeenCalledExactlyOnceWith('1.0.1', 0, 'automatic')
+  })
+
+  it.each([
+    ['inspects', 'inspect', [['inspect']]],
+    ['locks', 'lock', [['inspect'], ['lock'], ['unlock']]],
+  ] as const)('gives up an automatic restart without an error when a task runs as it %s the tasks', async (_when, busyAt, calls) => {
+    const host = await quietWorkspace()
+    const install = installAtHandoff('1.0.1')
+    host.updateTasks.mockImplementation(async action => action === busyAt)
+    harness.updateState = { phase: 'ready', version: '1.0.1' }
+    harness.publishUpdate(harness.updateState)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(harness.updateInstall).toHaveBeenCalledOnce()
+    await expect(install.prepared).resolves.toBe(false)
+    expect(host.updateTasks.mock.calls).toEqual(calls)
+    expect(host.stop).not.toHaveBeenCalled()
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+    expect(existsSync(join(harness.app.getPath('userData'), 'wasdengine-update-restart.json'))).toBe(false)
+  })
+
+  it.each([true, false])('opens the workspace after an automatic restart without the focus or the launch update, shown: %s', async (visible) => {
+    vi.stubGlobal('process', { ...process, platform: 'win32', arch: 'x64', resourcesPath: 'desktop-test-resources', argv: ['desktop', '--updated'] })
+    const marker = join(harness.app.getPath('userData'), 'wasdengine-update-restart.json')
+    // The harness's app runs 1.0.0, the version the restart installed.
+    writeFileSync(marker, JSON.stringify({ version: '1.0.0', at: Date.now(), visible }))
+    // A newer update than the one just installed: only the background download takes it.
+    harness.updateState = { phase: 'available', version: '1.0.2' }
+    await readyForUpdate()
+    const window = harness.windows[0]!
+    await vi.waitFor(() => { expect(window.setBackgroundColor).toHaveBeenCalled() })
+    expect(window.show).not.toHaveBeenCalled()
+    expect(window.showInactive).toHaveBeenCalledTimes(visible ? 1 : 0)
+    expect(window.moveTop).not.toHaveBeenCalled()
+    expect(window.focus).not.toHaveBeenCalled()
+    expect(harness.openLaunchWindow).not.toHaveBeenCalled()
+    expect(existsSync(marker)).toBe(false)
+  })
+
+  it('opens as any launch does when the marker names a version that did not install', async () => {
+    const marker = join(harness.app.getPath('userData'), 'wasdengine-update-restart.json')
+    writeFileSync(marker, JSON.stringify({ version: '1.0.1', at: Date.now(), visible: false }))
+    await readyForUpdate()
+    const window = harness.windows[0]!
+    await window.shown.promise
+    expect(window.show).toHaveBeenCalledOnce()
+    expect(window.showInactive).not.toHaveBeenCalled()
+    expect(existsSync(marker)).toBe(false)
   })
 
   it('offers Retry update instead of downloading an update that does not fit on the disk', async () => {

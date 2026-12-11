@@ -70,6 +70,7 @@ jobs:
           packages/account/deepseek-account/tests/wasdengine-harness-origin.spec.ts
           packages/web/web-deepseek-api/tests/wasdengine-usage-limit.spec.ts
           apps/desktop/tests
+          apps/desktop-host/tests/wasdengine-idle-inspection.spec.ts
           packages/util/home-paths/tests
           packages/shell/shell-env/tests
           packages/context/agent-instructions/tests
