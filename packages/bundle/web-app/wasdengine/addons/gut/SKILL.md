@@ -81,7 +81,7 @@ Asserts             3/4
 
 Helpers: `watch_signals(object)` (before the signal fires), `add_child_autofree(node)` and `autofree(object)` (freed after the test), `await wait_process_frames(n)`, `await wait_physics_frames(n)`, `await wait_seconds(s)`, `await wait_for_signal(object.signal_name, max_seconds)` (returns true when it fired), `await wait_until(callable, max_seconds)`, `simulate(node, times, delta)`. Parameterized test: `func test_hits(p = use_parameters([[1, 9], [5, 5]])) -> void:`.
 
-Doubles: `var d = double(Health).new()` replaces every method with a stub that does nothing; `stub(d, "roll").to_return(6)`; `assert_called(d, "hit")`, `assert_called(d, "hit", [3])`. `partial_double(Health).new()` keeps the real methods and still records calls. On Godot 4.7 a stubbed typed method returns that type's default (0, "", false) instead of null.
+Doubles: `var d = double(Health).new()` replaces every method with a stub that does nothing; `stub(d, "roll").to_return(6)`; `assert_called(d, "hit")`, `assert_called(d, "hit", [3])`. `partial_double(Health).new()` keeps the real methods and still records calls. On Godot 4.8 a stubbed typed method returns that type's default (0, "", false) instead of null.
 
 ## Pitfalls
 

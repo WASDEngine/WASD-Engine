@@ -1,3 +1,28 @@
+diff --git a/main/main.cpp b/main/main.cpp
+index a1352e6..0ff7698 100644
+--- a/main/main.cpp
++++ b/main/main.cpp
+@@ -2060,7 +2060,10 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
+ 	}
+ #endif
+ 
+-#if defined(MACOS_ENABLED) && defined(TOOLS_ENABLED)
++#if defined(MACOS_ENABLED) && defined(TOOLS_ENABLED) && !defined(LIBGODOT_ENABLED)
++	// A LibGodot host runs the embedded display server without an editor, to render without a window: the display
++	// server then works without the editor's debugger, and the host shows its layer and sends it input. So LibGodot
++	// builds need neither these arguments nor, below, a debugger connection.
+ 	if (display_driver == EMBEDDED_DISPLAY_DRIVER && (debug_uri.is_empty() || editor_pid == 0 || init_embed_parent_window_id == 0)) {
+ 		OS::get_singleton()->print("Error: \"--embedded\" requires \"--remote-debug <uri>\", \"--wid <window_id>\", and \"--editor-pid <pid>\" arguments. Aborting.\n");
+ 		goto error;
+@@ -2296,7 +2299,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
+ 		}
+ #endif
+ 	});
+-#if MACOS_ENABLED
++#if defined(MACOS_ENABLED) && !defined(LIBGODOT_ENABLED)
+ 	if (display_driver == EMBEDDED_DISPLAY_DRIVER && !EngineDebugger::get_singleton()) {
+ 		OS::get_singleton()->print("Error: Connection to debug server failed. Aborting.\n");
+ 		goto error;
 diff --git a/platform/macos/display_server_macos_embedded.h b/platform/macos/display_server_macos_embedded.h
 index b2d2f62..080287a 100644
 --- a/platform/macos/display_server_macos_embedded.h
@@ -21,10 +46,10 @@ index b2d2f62..080287a 100644
  	// Convert source pixel size to render pixel size, accounting for the
  	// difference between display scale and render scale when hiDPI is disabled.
 diff --git a/platform/macos/display_server_macos_embedded.mm b/platform/macos/display_server_macos_embedded.mm
-index fd990ec..e8a5c06 100644
+index 83fdb6f..95181c9 100644
 --- a/platform/macos/display_server_macos_embedded.mm
 +++ b/platform/macos/display_server_macos_embedded.mm
-@@ -202,8 +202,10 @@
+@@ -209,8 +209,10 @@
  	CGFloat display_scale = state.screen_max_scale;
  	CGFloat render_scale = screen_get_max_scale();
  	layer.contentsScale = render_scale;
@@ -37,7 +62,7 @@ index fd990ec..e8a5c06 100644
  	transparent = ((p_flags & DisplayServerEnums::WINDOW_FLAG_TRANSPARENT_BIT) == DisplayServerEnums::WINDOW_FLAG_TRANSPARENT_BIT);
  	layer.opaque = !(OS::get_singleton()->is_layered_allowed() && transparent);
  	layer.actions = @{ @"contents" : [NSNull null] }; // Disable implicit animations for contents.
-@@ -215,8 +217,10 @@
+@@ -222,8 +224,10 @@
  	CGSConnectionID connection_id = CGSMainConnectionID();
  	ca_context = [CAContext contextWithCGSConnection:connection_id options:@{ kCAContextCIFilterBehavior : @"ignore" }];
  	ca_context.layer = layer;
@@ -49,7 +74,7 @@ index fd990ec..e8a5c06 100644
  		Array arr = { ca_context.contextId };
  		EngineDebugger::get_singleton()->send_message("game_view:set_context_id", arr);
  	}
-@@ -277,7 +281,9 @@
+@@ -284,7 +288,9 @@
  // MARK: - Mouse
  
  void DisplayServerMacOSEmbedded::_mouse_apply_mode(DisplayServerEnums::MouseMode p_prev_mode, DisplayServerEnums::MouseMode p_new_mode) {
@@ -60,7 +85,7 @@ index fd990ec..e8a5c06 100644
  }
  
  void DisplayServerMacOSEmbedded::warp_mouse(const Point2i &p_position) {
-@@ -285,12 +291,18 @@
+@@ -292,12 +298,18 @@
  	Input::get_singleton()->set_mouse_position(p_position);
  	// Convert from game pixels to points for the editor.
  	float inv_scale = 1.0f / screen_get_max_scale();
@@ -80,7 +105,7 @@ index fd990ec..e8a5c06 100644
  	const NSPoint mouse_pos = [NSEvent mouseLocation];
  	const float scale = screen_get_max_scale();
  
-@@ -309,6 +321,10 @@
+@@ -316,6 +328,10 @@
  }
  
  BitField<MouseButtonMask> DisplayServerMacOSEmbedded::mouse_get_button_state() const {
@@ -91,7 +116,7 @@ index fd990ec..e8a5c06 100644
  	BitField<MouseButtonMask> last_button_state = MouseButtonMask::NONE;
  
  	NSUInteger buttons = [NSEvent pressedMouseButtons];
-@@ -352,6 +368,15 @@
+@@ -359,6 +375,15 @@
  }
  
  void DisplayServerMacOSEmbedded::process_events() {
@@ -107,7 +132,7 @@ index fd990ec..e8a5c06 100644
  	Input *input = Input::get_singleton();
  	input->flush_buffered_events();
  }
-@@ -367,6 +392,13 @@
+@@ -374,6 +399,13 @@
  }
  
  void DisplayServerMacOSEmbedded::send_input_event(const Ref<InputEvent> &p_event, DisplayServerEnums::WindowID p_id) const {
@@ -121,7 +146,7 @@ index fd990ec..e8a5c06 100644
  	if (p_id != DisplayServerEnums::INVALID_WINDOW_ID) {
  		const Callable *cb = input_event_callbacks.getptr(p_id);
  		if (cb) {
-@@ -689,14 +721,18 @@
+@@ -697,14 +729,18 @@
  }
  
  void DisplayServerMacOSEmbedded::window_set_ime_active(const bool p_active, DisplayServerEnums::WindowID p_window) {
@@ -142,7 +167,7 @@ index fd990ec..e8a5c06 100644
  	ime_last_position = p_pos;
  }
  
-@@ -792,7 +828,9 @@
+@@ -795,7 +831,9 @@
  
  void DisplayServerMacOSEmbedded::cursor_set_shape(DisplayServerEnums::CursorShape p_shape) {
  	cursor_shape = p_shape;
@@ -153,7 +178,7 @@ index fd990ec..e8a5c06 100644
  }
  
  void DisplayServerMacOSEmbedded::cursor_set_custom_image(const Ref<Resource> &p_cursor, DisplayServerEnums::CursorShape p_shape, const Vector2 &p_hotspot) {
-@@ -803,7 +841,9 @@
+@@ -806,7 +844,9 @@
  			data = image->save_png_to_buffer();
  		}
  	}

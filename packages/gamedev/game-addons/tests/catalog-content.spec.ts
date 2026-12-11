@@ -50,12 +50,12 @@ const NO_IMAGE_PUBLISHED: readonly string[] = [
 ]
 
 describe('the shipped add-on catalog', () => {
-  it('loads, with each entry verified on Godot 4.7.2 or bpy 5.2.5 and a smoke test of its own', async () => {
+  it('loads, with each entry verified on Godot 4.8 or bpy 5.2.5 and a smoke test of its own', async () => {
     const catalog = await loadCatalog(CATALOG_DIR)
     expect(catalog.entries.length).toBeGreaterThan(0)
     const smokes = new Set(await readdir(SMOKE_DIR))
     for (const entry of catalog.entries) {
-      if (entry.host === 'godot') expect(entry.verified.godot, entry.id).toBe('4.7.2')
+      if (entry.host === 'godot') expect(entry.verified.godot, entry.id).toBe('4.8')
       else expect(entry.verified.bpy, entry.id).toBe('5.2.5')
       expect(smokes.has(entry.id), `${entry.id} smoke test`).toBe(true)
       const spec = SmokeSpec.parse(JSON.parse(await readFile(join(SMOKE_DIR, entry.id, 'smoke.json'), 'utf8')))

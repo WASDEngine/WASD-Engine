@@ -14,8 +14,8 @@ extends SceneTree
 	"enum_variable_without_default", "empty_file", "deprecated_keyword", "confusable_identifier",
 	"confusable_local_declaration", "confusable_local_usage", "confusable_capture_reassignment",
 	"confusable_temporary_modification", "inference_on_variant", "native_method_override",
-	"get_node_default_without_onready", "onready_with_export", "property_used_as_function", "constant_used_as_function",
-	"function_used_as_property"
+	"get_node_default_without_onready", "onready_with_export", "onready_with_cast", "property_used_as_function",
+	"constant_used_as_function", "function_used_as_property"
 )
 ## WASD Engine game harness.
 ##

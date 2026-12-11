@@ -27,7 +27,7 @@ describe('parseProjectSettings', () => {
   it('reads the name and main scene of the application section', () => {
     const text = [
       '; Engine configuration file.', 'config_version=5', '', '[application]', '',
-      'config/name="Say \\"hi\\"\\tnow\\nplease \\\\ok"', 'run/main_scene="uid://b12"', 'config/features=PackedStringArray("4.7")', '',
+      'config/name="Say \\"hi\\"\\tnow\\nplease \\\\ok"', 'run/main_scene="uid://b12"', 'config/features=PackedStringArray("4.8")', '',
       '[input]', 'run/main_scene="res://elsewhere.tscn"', 'ui_left={', '"deadzone": 0.5', '}',
     ].join('\r\n')
     expect(parseProjectSettings(text)).toEqual({ name: 'Say "hi"\tnow\nplease \\ok', mainScene: 'uid://b12' })

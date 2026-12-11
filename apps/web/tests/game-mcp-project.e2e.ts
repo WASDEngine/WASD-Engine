@@ -113,7 +113,7 @@ it('creates a game project for a connected agent, which the window lists as a ga
   expect(text).toBe(`Created the game project "${NAME}" in ${path}, which WASD Engine lists among the user's game projects. `
     + 'The folder holds a Git repository with one empty commit and no game files yet. '
     + 'Before you write code, plan the game around the plugins that the server instructions list. '
-    + 'Make the game in this folder, and write its project.godot before you install add-ons into it: config/features starting with "4.7", '
+    + 'Make the game in this folder, and write its project.godot before you install add-ons into it: config/features starting with "4.8", '
     + 'renderer/rendering_method="gl_compatibility" and limits/opengl/max_renderable_lights=128 under [rendering], '
     + '3d/physics_engine="Jolt Physics" under [physics], '
     + 'window/size/viewport_width=1280, window/size/viewport_height=720, window/stretch/mode="canvas_items" ("viewport" for pixel art), '

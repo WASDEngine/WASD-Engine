@@ -181,7 +181,7 @@ describe('the graphics review in the agents\' instructions', () => {
 
   it('gives the reviewer the tools in the agents\' order of preference and the add-ons by id', () => {
     const prompt = reviewerPrompt([{ id: 'sky3d', host: 'godot', cue: 'day and night sky' }], EVERY_TOOL)
-    expect(prompt).toContain('each game is a Godot 4.7 project, and the agent also has a headless Blender, a headless GIMP, image generation, '
+    expect(prompt).toContain('each game is a Godot 4.8 project, and the agent also has a headless Blender, a headless GIMP, image generation, '
       + 'and a catalog of tested add-ons. The agent sends you one image')
     expect(prompt).toContain('- Blender: model, sculpt, bevel, UV-unwrap, texture, rig, and animate 3D assets')
     expect(prompt).toContain('preferring an asset to download when one suits the game\'s art style, then generated 2D art over art drawn by hand or in code')
@@ -253,12 +253,12 @@ describe('the graphics review in the agents\' instructions', () => {
 
   it('names only the tools the agent has, so a plugin switched off is never suggested', () => {
     const bare = reviewerPrompt([], ['graphics_review', 'read', 'godot_screenshot'])
-    expect(bare).toContain('each game is a Godot 4.7 project. The agent sends you one image')
+    expect(bare).toContain('each game is a Godot 4.8 project. The agent sends you one image')
     expect(bare).toContain('For each note, say how to make the change with WASD Engine\'s tools:\n- Godot: WorldEnvironment')
     expect(bare).not.toMatch(/polyhaven|ambientcg|image_generate|Blender|GIMP|reference_search|preferring|game_addons/u)
     // Without Poly Haven, ambientCG comes first, and without GIMP the image tool's line names no GIMP.
     const some = reviewerPrompt([], ['ambientcg_search', 'ambientcg_download', 'image_generate'])
-    expect(some).toContain('each game is a Godot 4.7 project, and the agent also has image generation. The agent sends you')
+    expect(some).toContain('each game is a Godot 4.8 project, and the agent also has image generation. The agent sends you')
     expect(some).toContain('For each note, say how to make the change with WASD Engine\'s tools, preferring an asset to download when one suits '
       + 'the game\'s art style, then generated 2D art over art drawn by hand or in code:\n- ambientcg_* (ambientCG): more than 2,000 free CC0 PBR '
       + 'materials, with decals, leaf atlases, and HDRI skies, the first choice when one suits the game\'s art style.\n- image_generate (Nano Banana): '
@@ -279,7 +279,7 @@ describe('the graphics review in the agents\' instructions', () => {
     expect(withoutInstaller).toContain('the agent also has a headless Blender. The agent sends you')
     expect(withoutInstaller).not.toMatch(/catalog|game_addons|sky3d|sapling-tree-gen/u)
     const godotOnly = reviewerPrompt(addons, ['game_addons'])
-    expect(godotOnly).toContain('each game is a Godot 4.7 project, and the agent also has a catalog of tested add-ons. The agent sends you')
+    expect(godotOnly).toContain('each game is a Godot 4.8 project, and the agent also has a catalog of tested add-ons. The agent sends you')
     expect(godotOnly).toContain('- game_addons installs tested add-ons, by id:\n  - sky3d (Godot): day and night sky\nName the tool')
     expect(godotOnly).not.toContain('sapling-tree-gen')
     expect(reviewerPrompt(addons, ['game_addons', 'mcp__wasd_blender__execute_python']))

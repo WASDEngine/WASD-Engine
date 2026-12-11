@@ -45,7 +45,7 @@ const runner = runtimeDir === undefined ? undefined : join(runtimeDir, process.p
  */
 const PROJECT = {
   'project.godot': [
-    'config_version=5', '', '[application]', '', 'config/name="CaptureTest"', 'run/main_scene="res://main.tscn"', 'config/features=PackedStringArray("4.7")', '',
+    'config_version=5', '', '[application]', '', 'config/name="CaptureTest"', 'run/main_scene="res://main.tscn"', 'config/features=PackedStringArray("4.8")', '',
     '[autoload]', '', 'GameState="*res://game_state.gd"', '',
     '[display]', '', 'window/size/viewport_width=640', 'window/size/viewport_height=360', '',
   ].join('\n'),
@@ -83,7 +83,7 @@ const PROJECT = {
 
 /** A 1920x1080 window of per-pixel value noise, whose JPEG frames are large. */
 const NOISE_PROJECT = {
-  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="NoiseTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7")\n',
+  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="NoiseTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.8")\n',
   'main.gd': [
     'extends Node2D', 'func _ready():', '\tvar noise := FastNoiseLite.new()', '\tnoise.noise_type = FastNoiseLite.TYPE_VALUE', '\tnoise.frequency = 1.0',
     '\tvar rect := TextureRect.new()', '\trect.texture = ImageTexture.create_from_image(noise.get_image(1920, 1080))', '\tadd_child(rect)', '',

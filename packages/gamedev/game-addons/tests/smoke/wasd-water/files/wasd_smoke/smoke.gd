@@ -1,5 +1,5 @@
 extends Node3D
-## Smoke test of the wasd-water catalog entry on Godot 4.7.2 (render run on the Compatibility renderer, which Web
+## Smoke test of the wasd-water catalog entry on Godot 4.8 (render run on the Compatibility renderer, which Web
 ## builds use). The scene holds a tropical lagoon with a property changed after its preset, a disc pond, a river along
 ## a path with a waterfall, and a crate with a floater. Over a sloping sea bed it draws every preset with the full
 ## shader and the fast one and checks that each colors the picture, that lava glows and toon water has few colors,

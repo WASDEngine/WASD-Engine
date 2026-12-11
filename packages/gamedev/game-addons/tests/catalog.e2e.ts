@@ -2,7 +2,7 @@
  * Every add-on of the shipped catalog, end to end: the manager downloads its pinned archive, installs it into a fresh
  * Godot project and imports the project with the LibGodot runtime, or unpacks it into the Blender add-on store; every
  * script of a Godot add-on passes `godot_check`'s script loader in the order that a whole-project check uses and in the
- * reverse one; then the add-on's smoke test runs on Godot 4.7.2 (headless, or rendering without a window, after its
+ * reverse one; then the add-on's smoke test runs on Godot 4.8 (headless, or rendering without a window, after its
  * prepare script between two imports of its files when it has one, and beside the add-ons it asks for) or in a real
  * Blender worker after `wasd_addons.enable`, and a removal takes the add-on's plugin, autoloads, and settings out of
  * `project.godot` again (Godot rewrites the file when an editor plugin saves project settings during the import, so its
@@ -48,7 +48,7 @@ const uv = await findUv({ uvPath: '' }, nodeBlenderSetupHost(64 * 1024))
 const uvRun = (uvPath: string): string[] => [uvPath, 'run', '--offline', '--python', '3.13', '--no-project', '--with', 'bpy==5.2.5', 'python', '-I']
 const bpyReady = uv !== undefined && spawnSync(uv, [...uvRun(uv).slice(1), '-c', 'import bpy'], { stdio: 'ignore', timeout: 300_000 }).status === 0
 
-const TEMPLATE = 'config_version=5\n\n[application]\n\nconfig/name="Add-on smoke"\nconfig/features=PackedStringArray("4.7")\n'
+const TEMPLATE = 'config_version=5\n\n[application]\n\nconfig/name="Add-on smoke"\nconfig/features=PackedStringArray("4.8")\n'
 
 const catalog = await loadCatalog(CATALOG_DIR)
 const root = await mkdtemp(join(tmpdir(), 'dsh-game-addons-e2e-'))
@@ -205,7 +205,7 @@ async function enabled(project: string, entry: GameAddon): Promise<{ plugin: boo
   }
 }
 
-describe('the shipped catalog on Godot 4.7.2', () => {
+describe('the shipped catalog on Godot 4.8', () => {
   for (const entry of catalog.entries.filter(addon => addon.host === 'godot')) {
     it.skipIf(!godotReady)(`${entry.id} installs, imports, passes its smoke test, and leaves no trace when removed`, async () => {
       const spec = SmokeSpec.parse(JSON.parse(await readFile(join(SMOKE_DIR, entry.id, 'smoke.json'), 'utf8')))

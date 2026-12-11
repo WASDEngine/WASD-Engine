@@ -30,7 +30,7 @@ The Blender rows need the wasd-cloth-blender add-on.
 
 ## WasdClothSheet3D
 
-It needs Jolt Physics, which runs SoftBody3D in Godot 4.7: `project.godot` must have `3d/physics_engine="Jolt Physics"` under `[physics]`; with Godot Physics, soft bodies fall through static bodies. In a game that already exists, ask the user first: the switch changes how its rigid bodies behave.
+It needs Jolt Physics, which runs SoftBody3D in Godot 4.8: `project.godot` must have `3d/physics_engine="Jolt Physics"` under `[physics]`; with Godot Physics, soft bodies fall through static bodies. In a game that already exists, ask the user first: the switch changes how its rigid bodies behave.
 
 ```
 [ext_resource type="Script" path="res://addons/wasd_cloth/cloth_sheet_3d.gd" id="1_sheet"]

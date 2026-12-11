@@ -50,7 +50,7 @@ export interface RuntimeTarget {
 
 /** The runtime one packaging run ships. */
 export interface ShippedRuntime {
-  /** Runtime version, such as `4.7.2-wasd.1`. */
+  /** Runtime version, such as `4.8-wasd.1`. */
   readonly version: string
   /** Absolute folder holding the unpacked runtime and its `runtime.json`. */
   readonly directory: string
@@ -66,7 +66,7 @@ export interface PinnedRuntime {
   readonly packageName: string
   /** Folder of the package that holds one `<platform>-<arch>` folder per runtime. */
   readonly folder: string
-  /** Runtime version that the default manifest URL names and that every signed build ships, such as `4.7.2-wasd.3`. */
+  /** Runtime version that the default manifest URL names and that every signed build ships, such as `4.8-wasd.1`. */
   readonly version: string
   /** SHA-256 of the default manifest's bytes, which pins the manifest and through it every archive it lists. */
   readonly manifestSha256: string
@@ -99,7 +99,7 @@ export interface ShippedRuntimeKind<A extends RuntimeArchive, M extends RuntimeM
   /**
    * Name the shipped runtime in the packaging log.
    * @param manifest - the validated manifest.
-   * @returns text such as `LibGodot 4.7.2-wasd.1 (Godot 4.7.2-stable)`.
+   * @returns text such as `LibGodot 4.8-wasd.1 (Godot 4.8-stable)`.
    */
   describe(manifest: M): string
   /**

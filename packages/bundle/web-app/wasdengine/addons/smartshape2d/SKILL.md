@@ -135,7 +135,7 @@ Without `normal_range` an edge material covers every edge. To limit it, add a `n
 - Use `godot_run` and `godot_screenshot` to see the fill and edges.
 - With `godot_eval`: `scene.get_node("Ground").get_point_array().get_point_count()` and `scene.get_node("Body/Collision").polygon.size()` (0: no collision). The built meshes are `shape._mesh_cache.meshes` (`SS2D_Mesh` with `mesh: ArrayMesh`); read them only for checks.
 
-## Pitfalls (seen on Godot 4.7.2)
+## Pitfalls (seen on Godot 4.8)
 
 - The default `collision_update_mode` (Editor) generates no collision when the game runs: the polygon stays empty. Set 1 (Runtime).
 - Point changes are rebuilt one frame later. Call `shape.force_update()` to rebuild at once.

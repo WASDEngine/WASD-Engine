@@ -14,12 +14,12 @@ on:
       version:
         description: Runtime version; the release is tagged libgodot-<version>
         required: true
-        default: 4.7.2-wasd.6
+        default: 4.8-wasd.1
         type: string
       godot_ref:
         description: Godot tag or branch to build
         required: true
-        default: 4.7.2-stable
+        default: 4.8-stable
         type: string
 
 permissions: {}

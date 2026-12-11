@@ -1,8 +1,8 @@
 diff --git a/editor/doc/editor_help.cpp b/editor/doc/editor_help.cpp
-index a469a50..68d63b9 100644
+index 04396c0..9f6c9ab 100644
 --- a/editor/doc/editor_help.cpp
 +++ b/editor/doc/editor_help.cpp
-@@ -3081,6 +3081,10 @@ void EditorHelp::_gen_doc_thread(void *p_udata) {
+@@ -3156,6 +3156,10 @@ void EditorHelp::_gen_doc_thread(void *p_udata) {
  }
  
  void EditorHelp::_gen_extensions_docs() {
@@ -13,7 +13,7 @@ index a469a50..68d63b9 100644
  	doc->generate((DocTools::GENERATE_FLAG_SKIP_BASIC_TYPES | DocTools::GENERATE_FLAG_EXTENSION_CLASSES_ONLY));
  
  	// Append extra doc data, as it gets overridden by the generation step.
-@@ -3093,6 +3097,10 @@ static void _load_script_doc_cache(bool p_changes) {
+@@ -3168,6 +3172,10 @@ static void _load_script_doc_cache(bool p_changes) {
  }
  
  void EditorHelp::load_script_doc_cache() {
@@ -24,7 +24,7 @@ index a469a50..68d63b9 100644
  	if (!ProjectSettings::get_singleton()->is_project_loaded()) {
  		print_verbose("Skipping loading script doc cache since no project is open.");
  		return;
-@@ -3167,6 +3175,10 @@ static void _regenerate_script_doc_cache(bool p_changes) {
+@@ -3242,6 +3250,10 @@ static void _regenerate_script_doc_cache(bool p_changes) {
  }
  
  void EditorHelp::regenerate_script_doc_cache() {
@@ -35,7 +35,7 @@ index a469a50..68d63b9 100644
  	if (EditorFileSystem::get_singleton()->is_scanning()) {
  		// Wait until EditorFileSystem scanning is complete to use updated filesystem structure.
  		EditorFileSystem::get_singleton()->connect(SNAME("sources_changed"), callable_mp_static(_regenerate_script_doc_cache), CONNECT_ONE_SHOT);
-@@ -3252,6 +3264,10 @@ void EditorHelp::save_script_doc_cache() {
+@@ -3327,6 +3339,10 @@ void EditorHelp::save_script_doc_cache() {
  }
  
  void EditorHelp::generate_doc(bool p_use_cache, bool p_use_script_cache) {
@@ -46,7 +46,7 @@ index a469a50..68d63b9 100644
  	doc_generation_count++;
  	OS::get_singleton()->benchmark_begin_measure("EditorHelp", vformat("Generate Documentation (Run %d)", doc_generation_count));
  
-@@ -3363,6 +3379,7 @@ void EditorHelp::update_doc() {
+@@ -3445,6 +3461,7 @@ Dictionary EditorHelp::get_state() {
  }
  
  void EditorHelp::cleanup_doc() {
@@ -55,7 +55,7 @@ index a469a50..68d63b9 100644
  	memdelete(doc);
  	doc = nullptr;
 diff --git a/editor/doc/editor_help.h b/editor/doc/editor_help.h
-index 8b5786a..3e415e3 100644
+index 2634566..2bd03ec 100644
 --- a/editor/doc/editor_help.h
 +++ b/editor/doc/editor_help.h
 @@ -113,6 +113,9 @@ class EditorHelp : public VBoxContainer {
@@ -88,7 +88,7 @@ index 8247ab0..92e940a 100644
  	create_display_link();
  
 diff --git a/main/main.cpp b/main/main.cpp
-index 2fc62fd..ba5261e 100644
+index 0ff7698..b89194a 100644
 --- a/main/main.cpp
 +++ b/main/main.cpp
 @@ -48,6 +48,7 @@
@@ -99,7 +99,7 @@ index 2fc62fd..ba5261e 100644
  #include "core/object/class_db.h"
  #include "core/object/message_queue.h"
  #include "core/object/script_language.h"
-@@ -5267,6 +5268,14 @@ void Main::cleanup(bool p_force) {
+@@ -5323,6 +5324,14 @@ void Main::cleanup(bool p_force) {
  
  	WorkerThreadPool::get_singleton()->exit_languages_threads();
  
@@ -113,4 +113,4 @@ index 2fc62fd..ba5261e 100644
 +
  	ScriptServer::finish_languages();
  
- 	// Sync pending commands that may have been queued from a different thread during ScriptServer finalization
+ 	if (rendering_server) {

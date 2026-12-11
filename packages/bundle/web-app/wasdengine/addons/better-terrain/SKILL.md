@@ -102,7 +102,7 @@ metadata/_better_terrain = {
 - Run the game with `godot_run`, then read cells with `godot_eval`: `root.get_node("BetterTerrain").get_cell(scene.get_node("Ground"), Vector2i(2, 0))` and `scene.get_node("Ground").get_cell_atlas_coords(Vector2i(2, 0))`. Look for seams with `godot_screenshot`.
 - Game scripts and `godot_eval` expressions in the running game know the global name `BetterTerrain`. A `godot_script` (SceneTree script) does not: there it fails with "Identifier not found", so use `root.get_node("BetterTerrain")`.
 
-## Pitfalls (seen on Godot 4.7.2)
+## Pitfalls (seen on Godot 4.8)
 
 - After `set_cells()`, always call an update function, or the cells keep an arbitrary tile.
 - A changeset solves only the cells in `paint`. Add the neighbours with their current terrain if they need re-solving too. Either poll `is_terrain_changeset_ready()` each frame and then apply, or call `wait_for_terrain_changeset()` and then apply. Calling `is_terrain_changeset_ready()` after a wait fails with "Invalid Group ID".

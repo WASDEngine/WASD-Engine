@@ -22,8 +22,8 @@ import {
 
 /** The LibGodot runtime that the Desktop app ships, pinned at the version that `wasdengine/libgodot/build.sh` builds by default. */
 export const LIBGODOT_RUNTIME: PinnedRuntime = {
-  label: 'LibGodot', environmentPrefix: 'WASD_LIBGODOT', packageName: '@deepseek-ai/dsh-godot', folder: 'libgodot', version: '4.7.2-wasd.6',
-  manifestSha256: '598d11f785749c69dd3760df7796d85545c9f29af922c147736d44f8c0791ae4',
+  label: 'LibGodot', environmentPrefix: 'WASD_LIBGODOT', packageName: '@deepseek-ai/dsh-godot', folder: 'libgodot', version: '4.8-wasd.1',
+  manifestSha256: '75177655bd6a306d626aee887996c4a6734a4d287cc21e442d2e3db77096fa6f',
 }
 
 /** The Godot plugin's default `runtimeManifestUrl`; `wasdengine-libgodot.spec.ts` keeps the two equal. */

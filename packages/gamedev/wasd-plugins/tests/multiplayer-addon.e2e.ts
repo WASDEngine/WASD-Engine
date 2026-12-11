@@ -40,7 +40,7 @@ const godot = runner !== undefined && library !== undefined && existsSync(runner
 
 const ADDON = fileURLToPath(new URL('../addon/wasd_multiplayer', import.meta.url))
 
-const PROJECT = 'config_version=5\n\n[application]\n\nconfig/name="AddonTest"\nrun/main_scene="res://test.tscn"\nconfig/features=PackedStringArray("4.7")\n\n[autoload]\n\nWasdMultiplayer="*res://addons/wasd_multiplayer/wasd_multiplayer.gd"\n'
+const PROJECT = 'config_version=5\n\n[application]\n\nconfig/name="AddonTest"\nrun/main_scene="res://test.tscn"\nconfig/features=PackedStringArray("4.8")\n\n[autoload]\n\nWasdMultiplayer="*res://addons/wasd_multiplayer/wasd_multiplayer.gd"\n'
 const SCENE = '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://test.gd" id="1"]\n\n[node name="Test" type="Node"]\nscript = ExtResource("1")\n'
 // The site's pages answer on its app_origin and on pages.site.test; the entry without a scheme is not an origin.
 const CONFIG = '[wasd]\n\napi_origin="https://site.test"\napp_origin="https://site.test"\nsite_origins=PackedStringArray("https://Pages.Site.test/", "pages.site.test")\n'

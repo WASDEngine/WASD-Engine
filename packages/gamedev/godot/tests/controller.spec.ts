@@ -76,38 +76,38 @@ describe('configuration', () => {
 
   it('applies the documented defaults', () => {
     expect(GodotController.Config({ dataRoot: '/data' })).toEqual({
-      dataRoot: '/data', runtimeVersion: '4.7.2-wasd.6',
-      runtimeManifestUrl: 'https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.7.2-wasd.6/manifest.json',
-      runtimeManifestSha256: '598d11f785749c69dd3760df7796d85545c9f29af922c147736d44f8c0791ae4',
+      dataRoot: '/data', runtimeVersion: '4.8-wasd.1',
+      runtimeManifestUrl: 'https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.1/manifest.json',
+      runtimeManifestSha256: '75177655bd6a306d626aee887996c4a6734a4d287cc21e442d2e3db77096fa6f',
       libgodotPath: '', runnerPath: '', streamFps: 30, streamQuality: 0.9, streamLossless: true, streamMaxWidth: 1280,
       importBeforeRun: true, importTimeoutMs: 180_000, startTimeoutMs: 60_000, requestTimeoutMs: 15_000, busyTimeoutMs: 120_000,
       stopGraceMs: 3000, processOutputBytes: 1024 * 1024, maxLogEntries: 5000, maxRuns: 4, runMemoryBytes: 8 * 1024 ** 3, runCores: 4,
       idleRunStopMs: 300_000, maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20,
       maxHeadlessProcesses: 2, minAvailableMemoryBytes: 1024 ** 3, hiddenFps: 10, hiddenDelayMs: 30_000, agentRunsMuted: true,
       minWindowHeight: 720, recordQuality: 0.92, recordBufferBytes: 1024 ** 3, maxVideoBytes: 4 * 1024 ** 3,
-      webTemplateArchiveUrl: 'https://github.com/WASDEngine/WASD-Engine/releases/download/web-template-4.7.2-wasd.2/web-template-4.7.2-wasd.2.tpz',
+      webTemplateArchiveUrl: 'https://github.com/WASDEngine/WASD-Engine/releases/download/web-template-4.8-wasd.1/web-template-4.8-wasd.1.tpz',
       webTemplateEntry: 'templates/web_nothreads_release.zip',
-      webTemplateSha256: '65287ea6e59ae67ad10f440ed07016ce994ccc5d6970e63cc28b1543e7c72c2a',
+      webTemplateSha256: 'c8a415636a4d9342260851c6923c649197b75e69ee96bc8835279c7ca6aa4e25',
       webTemplatePath: '',
-      windowsTemplateArchiveUrl: 'https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz',
+      windowsTemplateArchiveUrl: 'https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz',
       windowsTemplateEntry: 'templates/windows_release_x86_64.exe',
-      windowsTemplateSha256: 'd34d36f3be1a6c49c56525ae86469b92e4f417ddf0b43cf00dd80c385c4b0562',
+      windowsTemplateSha256: '582330ed96d4981bc408e6db5cf2c46033c5e46c43254f229a6ab1ee1711f9eb',
       windowsTemplatePath: '',
-      macosTemplateArchiveUrl: 'https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz',
+      macosTemplateArchiveUrl: 'https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz',
       macosTemplateEntry: 'templates/macos.zip',
-      macosTemplateSha256: '88df5e2e6fee99088699be66e6d42e4da4fb0c5619d054297d755a49558a4792',
+      macosTemplateSha256: 'f96640cbbf5c126cd32f021459a08635e184aa04a7d98aabf10cbaec97946197',
       macosTemplatePath: '',
-      serverTemplateArchiveUrl: 'https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz',
+      serverTemplateArchiveUrl: 'https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz',
       serverTemplateEntry: 'templates/linux_release.x86_64',
-      serverTemplateSha256: 'd9f79ab89b5ae369aeed11c6052d402e8218cd503bf85b4a235f9c30c46a7c63',
+      serverTemplateSha256: 'b82e14a8372e07ac58abf333459175bbe2c156e2c66258390dcc7adb4900a535',
       serverTemplatePath: '',
-      androidTemplateArchiveUrl: 'https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz',
+      androidTemplateArchiveUrl: 'https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz',
       androidTemplateEntry: 'templates/android_release.apk',
-      androidTemplateSha256: '6d1bb2cfa126a1b1c87e064a35b3cbd181bef0ec784dec1efd1d64dffa8be6cb',
+      androidTemplateSha256: '6318a9e7dc145a42da13f5223402efc3012dac2bafab33844ffcf4b876e34e48',
       androidTemplatePath: '',
-      iosTemplateArchiveUrl: 'https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz',
+      iosTemplateArchiveUrl: 'https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_export_templates.tpz',
       iosTemplateEntry: 'templates/ios.zip',
-      iosTemplateSha256: 'fd3280d10dc75356dded006f6f8813f40a5aebd32d128592b781256d8ffbdff4',
+      iosTemplateSha256: '03c70ecf0ae27885ca93ce942e74dd4c0d5f7354370f7fa2152ba68c24174d1e',
       iosTemplatePath: '',
       androidJavaPath: '',
       androidSdkPath: '',
@@ -472,9 +472,9 @@ posix('system prompt', () => {
     // No runtime paths: the shipped or installed runtime of the default runtimeVersion runs the games.
     const c = await setup({ config: { runnerPath: '', libgodotPath: '' } })
     const text = await godotSection(c)
-    const lead = '# Godot games\n\nGodot 4.7 is built in: the godot_* tools run it, so making, checking, and running a game need '
-      + 'no Godot editor or godot command. Do not look for one or download one. Write code for Godot 4.7. For a new game, first '
-      + 'write project.godot, whose config/features starts with "4.7" and whose [physics] section sets '
+    const lead = '# Godot games\n\nGodot 4.8 is built in: the godot_* tools run it, so making, checking, and running a game need '
+      + 'no Godot editor or godot command. Do not look for one or download one. Write code for Godot 4.8. For a new game, first '
+      + 'write project.godot, whose config/features starts with "4.8" and whose [physics] section sets '
       + '3d/physics_engine="Jolt Physics", a main scene, and its scripts.\n\n'
     expect(text?.slice(0, lead.length)).toBe(lead)
     const english = await readFile(new URL('../README.md', import.meta.url), 'utf8')

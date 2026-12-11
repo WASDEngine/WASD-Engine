@@ -1,5 +1,5 @@
 diff --git a/drivers/gles3/rasterizer_scene_gles3.cpp b/drivers/gles3/rasterizer_scene_gles3.cpp
-index 3f51a57..282c206 100644
+index ea72f6f..4948fdd 100644
 --- a/drivers/gles3/rasterizer_scene_gles3.cpp
 +++ b/drivers/gles3/rasterizer_scene_gles3.cpp
 @@ -52,6 +52,10 @@
@@ -13,7 +13,7 @@ index 3f51a57..282c206 100644
  RasterizerSceneGLES3 *RasterizerSceneGLES3::singleton = nullptr;
  
  RenderGeometryInstance *RasterizerSceneGLES3::geometry_instance_create(RID p_base) {
-@@ -4616,6 +4620,13 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
+@@ -4765,6 +4769,13 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
  			global_defines += "\n#define SPECULAR_OCCLUSION_DISABLED\n";
  		}
  		material_storage->shaders.scene_shader.initialize(global_defines);
@@ -28,10 +28,10 @@ index 3f51a57..282c206 100644
  		material_storage->shaders.scene_shader.version_bind_shader(scene_globals.shader_default_version, SceneShaderGLES3::MODE_COLOR);
  	}
 diff --git a/drivers/gles3/shader_gles3.cpp b/drivers/gles3/shader_gles3.cpp
-index b745fa3..da0d011 100644
+index 9707041..eb0e920 100644
 --- a/drivers/gles3/shader_gles3.cpp
 +++ b/drivers/gles3/shader_gles3.cpp
-@@ -40,6 +40,11 @@
+@@ -41,6 +41,11 @@
  #ifndef WEB_ENABLED
  #include "core/io/file_access.h"
  #endif
@@ -43,7 +43,7 @@ index b745fa3..da0d011 100644
  
  static String _mkid(const String &p_id) {
  	String id = "m_" + p_id.replace("__", "_dus_");
-@@ -469,6 +474,103 @@ void ShaderGLES3::_compile_specialization(Version::Specialization &spec, uint32_
+@@ -482,6 +487,103 @@ void ShaderGLES3::_compile_specialization(Version::Specialization &spec, uint32_
  	spec.ok = true;
  }
  
@@ -148,7 +148,7 @@ index b745fa3..da0d011 100644
  	Version *version = version_owner.get_or_null(p_version);
  	RenderingServerTypes::ShaderNativeSourceCode source_code;
 diff --git a/drivers/gles3/shader_gles3.h b/drivers/gles3/shader_gles3.h
-index 4ff35c1..86ed962 100644
+index d7155a7..2b2ebad 100644
 --- a/drivers/gles3/shader_gles3.h
 +++ b/drivers/gles3/shader_gles3.h
 @@ -107,6 +107,12 @@ private:
@@ -164,7 +164,7 @@ index 4ff35c1..86ed962 100644
  
  	void _clear_version(Version *p_version);
  	void _initialize_version(Version *p_version);
-@@ -191,7 +197,12 @@ protected:
+@@ -193,7 +199,12 @@ protected:
  		}
  
  		Version::Specialization *spec = version->variants[p_variant].getptr(p_specialization);
@@ -178,7 +178,7 @@ index 4ff35c1..86ed962 100644
  			if (false) {
  				// Queue load this specialization and use defaults in the meantime (TODO)
  
-@@ -241,6 +252,12 @@ public:
+@@ -243,6 +254,12 @@ public:
  
  	bool version_is_valid(RID p_version);
  

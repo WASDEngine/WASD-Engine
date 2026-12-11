@@ -50,7 +50,7 @@ const runner = runtimeDir === undefined ? undefined : join(runtimeDir, process.p
 const AUTOLOAD_MARKER = 'autoload_ran.txt'
 
 const PROJECT = {
-  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="RunnerTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7")\n\n[autoload]\n\nGameState="*res://game_state.gd"\n',
+  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="RunnerTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.8")\n\n[autoload]\n\nGameState="*res://game_state.gd"\n',
   'game_state.gd': [
     'extends Node', 'var score := 42', 'func _init():', `\tFileAccess.open("res://${AUTOLOAD_MARKER}", FileAccess.WRITE).store_string("ran")`,
     'func _ready():', '\tprint("GameState autoload ready")', '',
@@ -90,7 +90,7 @@ const PROJECT = {
 // between 175-pixel bars, and the red target at (40, 30, 20, 20) at window pixels (100, 250) to (150, 300).
 const STRETCH_PROJECT = {
   'project.godot': [
-    'config_version=5', '', '[application]', '', 'config/name="StretchTest"', 'run/main_scene="res://main.tscn"', 'config/features=PackedStringArray("4.7")', '',
+    'config_version=5', '', '[application]', '', 'config/name="StretchTest"', 'run/main_scene="res://main.tscn"', 'config/features=PackedStringArray("4.8")', '',
     '[display]', '', 'window/size/viewport_width=320', 'window/size/viewport_height=180', 'window/stretch/mode="canvas_items"', 'window/stretch/aspect="keep"', '',
   ].join('\n'),
   'main.gd': [
@@ -105,7 +105,7 @@ const STRETCH_PROJECT = {
 const COMPATIBILITY_PROJECT = {
   'project.godot': [
     'config_version=5', '', '[application]', '', 'config/name="CompatibilityTest"', 'run/main_scene="res://main.tscn"',
-    'config/features=PackedStringArray("4.7", "GL Compatibility")', '', '[rendering]', '', 'renderer/rendering_method="gl_compatibility"', '',
+    'config/features=PackedStringArray("4.8", "GL Compatibility")', '', '[rendering]', '', 'renderer/rendering_method="gl_compatibility"', '',
   ].join('\n'),
   'main.gd': ['extends Node2D', 'func _draw():', '\tdraw_rect(Rect2(0, 0, 640, 360), Color(0, 0, 1))', '\tdraw_rect(Rect2(500, 40, 60, 60), Color(1, 0, 0))', ''].join('\n'),
   'main.tscn': '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://main.gd" id="1"]\n\n[node name="Main" type="Node2D"]\nscript = ExtResource("1")\n',
@@ -114,7 +114,7 @@ const COMPATIBILITY_PROJECT = {
 // A game whose finish() reads its frame back from the GPU with a GDScript lambda in each of the next 10 frames, as a
 // game script may, and then quits while the latest reads are still in flight.
 const DOWNLOADS_PROJECT = {
-  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="DownloadsTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7")\n',
+  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="DownloadsTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.8")\n',
   'main.gd': [
     'extends Node2D', 'class Pixels extends RefCounted:', '\tvar data := PackedByteArray()', 'var left := 0', 'func finish():', '\tleft = 10',
     'func _process(_delta):', '\tif left == 0:', '\t\treturn', '\tvar pixels := Pixels.new()',
@@ -129,7 +129,7 @@ const DOWNLOADS_PROJECT = {
 const VSYNC_PROJECT = {
   'project.godot': [
     'config_version=5', '', '[application]', '', 'config/name="VSyncTest"', 'run/main_scene="res://main.tscn"',
-    'config/features=PackedStringArray("4.7", "GL Compatibility")', '', '[rendering]', '', 'renderer/rendering_method="gl_compatibility"', '',
+    'config/features=PackedStringArray("4.8", "GL Compatibility")', '', '[rendering]', '', 'renderer/rendering_method="gl_compatibility"', '',
   ].join('\n'),
   'main.gd': [
     'extends Node2D', 'var left := 0', 'func finish():', '\tDisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)', '\tleft = 10',
@@ -141,7 +141,7 @@ const VSYNC_PROJECT = {
 // A 1280x720 window of per-pixel value noise: a PNG encode of one frame takes far longer than the 33 ms between
 // frames at the default 30 frames per second, so the stream keeps sending JPEG frames.
 const NOISE_PROJECT = {
-  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="NoiseTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7")\n',
+  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="NoiseTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.8")\n',
   'main.gd': [
     'extends Node2D', 'func _ready():', '\tvar noise := FastNoiseLite.new()', '\tnoise.noise_type = FastNoiseLite.TYPE_VALUE', '\tnoise.frequency = 1.0',
     '\tvar rect := TextureRect.new()', '\trect.texture = ImageTexture.create_from_image(noise.get_image(1280, 720))', '\tadd_child(rect)', '',
@@ -154,7 +154,7 @@ const NOISE_PROJECT = {
 // looping AudioStreamWAV can hold one stray sample that would set the measured peak. A second player plays the tone at a
 // volume_linear of 0, -inf dB, on a bus whose volume_linear is 0 too, so it adds nothing to the mix.
 const AUDIO_PROJECT = {
-  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="AudioTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7")\n',
+  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="AudioTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.8")\n',
   'tone.gd': [
     'extends AudioStreamPlayer', 'func _ready():', '\tvar wav := AudioStreamWAV.new()', '\twav.format = AudioStreamWAV.FORMAT_16_BITS', '\twav.mix_rate = 44100',
     '\tvar data := PackedByteArray()', '\tdata.resize(44100 * 4 * 2)', '\tfor i in 44100 * 4:', '\t\tdata.encode_s16(i * 2, int(sin(TAU * 440.0 * i / 44100.0) * 8000.0))',
@@ -169,7 +169,7 @@ const AUDIO_PROJECT = {
 // Two scripts whose classes Godot finds only through the class cache that an import writes: player.gd extends Node2D
 // and uses art.gd's Art class.
 const CLASS_PROJECT = {
-  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="ClassTest"\nconfig/features=PackedStringArray("4.7")\n',
+  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="ClassTest"\nconfig/features=PackedStringArray("4.8")\n',
   'art.gd': ['class_name Art', 'extends RefCounted', '', 'static func tint() -> Color:', '\treturn Color.RED', ''].join('\n'),
   'player.gd': ['class_name Player', 'extends Node2D', '', 'var tint: Color = Art.tint()', ''].join('\n'),
 }
@@ -181,7 +181,7 @@ const CLASS_PROJECT = {
  * search also finds its `plugin.cfg`.
  */
 const ADDON_PROJECT = {
-  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="AddonTest"\nconfig/features=PackedStringArray("4.7")\n\n[editor_plugins]\n\nenabled=PackedStringArray("res://addons/views/plugin.cfg")\n',
+  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="AddonTest"\nconfig/features=PackedStringArray("4.8")\n\n[editor_plugins]\n\nenabled=PackedStringArray("res://addons/views/plugin.cfg")\n',
   'addons/views/plugin.cfg': '[plugin]\n\nname="Views"\ndescription="Views"\nauthor="Test"\nversion="1.0"\nscript="views_plugin.gd"\n',
   'addons/views/views_plugin.gd': ['@tool', 'class_name ViewsPlugin', 'extends EditorPlugin', '', 'const View: PackedScene = preload("./view.tscn")', ''].join('\n'),
   'addons/views/code_edit.gd': ['@tool', 'class_name ViewsCodeEdit', 'extends Control', '', 'func host() -> void:', '\tprint(ViewsPlugin)', ''].join('\n'),
@@ -200,7 +200,7 @@ const ADDON_PROJECT = {
 // games that build or simulate on WorkerThreadPool do, so the tasks run while each frame ends, when the profiler moves
 // and clears every function's engine method calls.
 const THREADS_PROJECT = {
-  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="ThreadsTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7")\n',
+  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="ThreadsTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.8")\n',
   'main.gd': [
     'extends Node2D', 'var frames := 0', 'var task := -1', 'func _process(_delta):', '\tframes += 1',
     '\tif task >= 0:', '\t\tWorkerThreadPool.wait_for_group_task_completion(task)', '\ttask = WorkerThreadPool.add_group_task(_work, 64)',
@@ -218,7 +218,7 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 // later frame after a K press, half a second after an M press, or for twice as long after an L press.
 const STALL_MS = 5000
 const STALL_PROJECT = {
-  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="StallTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7")\n',
+  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="StallTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.8")\n',
   'main.gd': [
     'extends Node2D', 'var stall_ms := 0', 'var stall_at := 0', 'func _ready():', `\tOS.delay_msec(${STALL_MS})`, 'func _unhandled_input(event):',
     '\tif event is InputEventKey and event.pressed and event.keycode == KEY_K:', `\t\tstall_ms = ${STALL_MS}`,
@@ -232,7 +232,7 @@ const STALL_PROJECT = {
 
 // A menu whose Play button prints, warns, and hides itself, for a play test that clicks it by its text.
 const MENU_PROJECT = {
-  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="MenuTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7")\n',
+  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="MenuTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.8")\n',
   'menu.gd': [
     'extends Control', 'func _ready():', '\t$Play.pressed.connect(_on_play_pressed)', 'func _on_play_pressed():', '\tprint("started")',
     '\tpush_warning("menu warning")', '\t$Play.hide()', '',
@@ -248,7 +248,7 @@ const MENU_PROJECT = {
 // A menu whose Start button stays behind a dialog that Godot embeds in the game window; the dialog prints when its OK
 // button confirms it.
 const DIALOG_PROJECT = {
-  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="DialogTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.7")\n',
+  'project.godot': 'config_version=5\n\n[application]\n\nconfig/name="DialogTest"\nrun/main_scene="res://main.tscn"\nconfig/features=PackedStringArray("4.8")\n',
   'dialog.gd': ['extends Control', 'func _ready():', '\t$Dialog.confirmed.connect(_on_confirmed)', 'func _on_confirmed():', '\tprint("confirmed")', ''].join('\n'),
   'main.tscn': [
     '[gd_scene format=3]', '', '[ext_resource type="Script" path="res://dialog.gd" id="1"]', '',
@@ -743,7 +743,7 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     await rm(join(c.project, AUTOLOAD_MARKER), { force: true })
     const checked = await callTool(c, 'godot_check')
     expect(checked.isError, text(checked)).toBe(false)
-    expect(text(checked)).toContain('[script_error] res://broken.gd:3: Parse Error: Expected ":" after "if" condition.')
+    expect(text(checked)).toContain('[script_error] res://broken.gd:3: Parse Error: Expected ":" after "if" condition, found "Newline" instead.')
     expect(checked.value).toMatchObject({ checked: 6, total: 6, files: [{ path: 'res://broken.gd' }] })
     expect(existsSync(join(c.project, AUTOLOAD_MARKER))).toBe(false)
     expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')

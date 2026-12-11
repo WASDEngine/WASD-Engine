@@ -82,12 +82,12 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
   it('names the Godot release of the shipped or installed runtime in the instructions, and with Jolt for a new project in the guide', async () => {
     const { client } = await connected({}, { runnerPath: '', libgodotPath: '' })
     expect(client.getInstructions()).toContain(
-      '\n- godot: Run the Godot 4.7 game in WASD Engine\'s window, where the user watches and plays it, and see, play, and measure it yourself.\n')
+      '\n- godot: Run the Godot 4.8 game in WASD Engine\'s window, where the user watches and plays it, and see, play, and measure it yourself.\n')
     // The server instructions hold no guide: an agent reads it in a search of the plugin.
     expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
     expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'godot' } }))).toContain(
       `Godot guide (where it names one of the tools below without the godot_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n`
-      + 'The godot_* tools run Godot 4.7: write code for it, and in a new project.godot, start config/features with "4.7" '
+      + 'The godot_* tools run Godot 4.8: write code for it, and in a new project.godot, start config/features with "4.8" '
       + 'and set 3d/physics_engine="Jolt Physics" under [physics].\n\n')
   }, TIMEOUT)
 

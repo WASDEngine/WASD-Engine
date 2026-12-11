@@ -74,10 +74,6 @@ const UNRESPONSIVE_FINDING = 'The browser reported the page unresponsive during 
 /** Godot's messages that mean the Web build lacks something the project uses, and what that does to the game. */
 const MESSAGE_FINDINGS: readonly { readonly match: RegExp; readonly finding: string }[] = [
   {
-    match: /Too many instances using shader instance variables/u,
-    finding: 'Some objects render with zeros for their `instance uniform` values: browsers keep every object\'s instance uniforms in one uniform buffer of 16 to 64 KB, 16 values per object, so only about 60 to 250 objects get theirs and the rest read zeros. Give fewer objects instance uniforms: share materials, or pack per-object values into MultiMesh custom data or vertex colors.',
-  },
-  {
     match: /does not support manually emitting particles/u,
     finding: 'GPUParticles3D.emit_particle() does nothing on the Web, where the Compatibility renderer draws, so particles emitted with it never appear: give each effect its own one-shot CPUParticles3D or GPUParticles3D node and restart() it instead.',
   },

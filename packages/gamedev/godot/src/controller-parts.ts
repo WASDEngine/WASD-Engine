@@ -16,7 +16,7 @@ import type { GodotDesktopPlatform, GodotMobilePlatform } from './types.ts'
 
 /**
  * The Godot release, `major.minor`, of the runtime that the plugin ships or installs: the start of `runtimeVersion`,
- * such as `4.7` for `4.7.2-wasd.4`, which the shipped and managed runtimes must match.
+ * such as `4.8` for `4.8-wasd.1`, which the shipped and managed runtimes must match.
  * @param config - the plugin configuration.
  * @returns the release, or undefined when `libgodotPath` and `runnerPath` name another runtime or `runtimeVersion` does not start with one.
  */

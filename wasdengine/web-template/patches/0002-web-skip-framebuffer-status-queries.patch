@@ -1,8 +1,8 @@
 diff --git a/drivers/gles3/storage/render_scene_buffers_gles3.cpp b/drivers/gles3/storage/render_scene_buffers_gles3.cpp
-index 296206a..921d701 100644
+index 4be73c5..b464556 100644
 --- a/drivers/gles3/storage/render_scene_buffers_gles3.cpp
 +++ b/drivers/gles3/storage/render_scene_buffers_gles3.cpp
-@@ -308,7 +308,8 @@ void RenderSceneBuffersGLES3::_check_render_buffers() {
+@@ -320,7 +320,8 @@ void RenderSceneBuffersGLES3::_check_render_buffers() {
  			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, msaa3d.color);
  			glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, msaa3d.depth);
  

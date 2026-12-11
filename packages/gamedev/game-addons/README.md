@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The agent gets Godot and Blender add-ons, WASD Engine's own and third-party ones, tested with WASD Engine's Godot 4.7.2 and Blender 5.2.5. The system prompt lists each under its category in a few words; a search says when to use it. The agent installs what the game needs with the `game_addons` tool, without asking, and tells the user; their guides become skills of that project's Sessions, and the tool lists what their scripts declare. Agents connected through WASD Engine's MCP server get it too. In the Session header's Add-ons dialog, the user can turn any add-on off for every agent.
+The agent gets Godot and Blender add-ons, WASD Engine's own and third-party ones, tested with WASD Engine's Godot 4.8 and Blender 5.2.5. The system prompt lists each under its category in a few words; a search says when to use it. The agent installs what the game needs with the `game_addons` tool, without asking, and tells the user; their guides become skills of that project's Sessions, and the tool lists what their scripts declare. Agents connected through WASD Engine's MCP server get it too. In the Session header's Add-ons dialog, the user can turn any add-on off for every agent.
 
 ## Table of Contents
 
@@ -265,7 +265,7 @@ These limits define what the plugin offers; they are current package constraints
 - **Dropped autoloads stay** — an update takes out the settings that the installed version wrote and the catalog's version no longer sets, but an autoload or editor plugin that the catalog's version no longer has stays in `project.godot` until someone takes it out.
 - **Development add-ons ship** — the Web export packs every resource, so a test add-on such as GUT, about 3 MB, ships inside the released game until it is removed. An entry's `archive.exclude` keeps demos and examples out of the project, as ProtonScatter's 12 MB of demos, but not files the add-on needs.
 - **The Web scan reads text** — the Web export names an add-on's file for a feature that browsers lack whenever the file spells that feature, also in code that a game never runs, such as an editor panel's preview; the entry's smoke test lists those notes and its guide says what they mean.
-- **Editor settings** — editor plugins load during the import step with the user's Godot editor settings; Importality adds empty `importality/*` keys to `editor_settings-4.7.tres` there.
+- **Editor settings** — editor plugins load during the import step with the user's Godot editor settings; Importality adds empty `importality/*` keys to `editor_settings-4.8.tres` there.
 - **Add-ons that crash headless** — Sprite Sheet Generator 2.2.3 ends a headless Blender with a segmentation fault after it writes its sheet, so the catalog leaves it out; the agent renders sprite frames with `bpy` instead.
 - **Other writers of `project.godot`** — an installation or removal reads and writes `project.godot` within moments while it holds the record's lock, but the Godot editor, the agent's file tools, and other programs do not take that lock, so a change that one of them saves between that read and that write is lost.
 - **Backups take space** — each removal and replacement of an add-on adds a backup folder in `.wasdengine/backups/<id>/`, which stays until someone deletes it; deleting a backup folder frees its space.

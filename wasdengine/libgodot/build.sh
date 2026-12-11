@@ -12,10 +12,10 @@
 # Usage: wasdengine/libgodot/build.sh --out <dir> [options]
 #
 #   --out <dir>                 output directory (required); a clone goes to <out>/godot-<ref>
-#   --godot-ref <ref>           Godot tag or branch to clone (default 4.7.2-stable)
+#   --godot-ref <ref>           Godot tag or branch to clone (default 4.8-stable)
 #   --source <dir>              build this Godot checkout instead of cloning; patches
 #                               missing from it are applied, and it is never re-cloned or reset
-#   --version <version>         runtime version (default 4.7.2-wasd.6)
+#   --version <version>         runtime version (default 4.8-wasd.1)
 #   --install <dataRoot>        install the archive into <dataRoot>/runtime/<version>/
 #   --jobs <n>                  parallel SCons jobs (default: Godot's choice from the CPU count)
 #   --scons-cache <dir>         SCons cache directory (Godot's cache_path option)
@@ -25,8 +25,11 @@
 set -euo pipefail
 
 godot_repository_url=https://github.com/godotengine/godot.git
-# The SCons release that uvx runs; Godot 4.7 needs SCons 4.4 or newer.
+# The SCons release that uvx runs; Godot 4.8 needs SCons 4.4 or newer.
 scons_version=4.11.1
+# The zstandard release that uvx gives SCons: Godot 4.8's build compresses the data that it embeds with zstd, through
+# Python's compression.zstd from Python 3.14 and through the zstandard package on older Pythons.
+zstandard_version=0.26.0
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=../lib.sh
@@ -35,12 +38,12 @@ source "$script_dir/../lib.sh"
 out_dir=
 # The default tag and the commit it names. A clone of that tag that checks out another commit, such as after the tag
 # moved, stops the build, whether --godot-ref names the tag or not and whether the clone is new or an earlier build's.
-godot_tag=4.7.2-stable
-godot_commit=ed1daf0bf001b61586d9930840f2f1394092c079
+godot_tag=4.8-stable
+godot_commit=6b1d9928daae3867beddb1110a99468b4b09cf34
 godot_ref=$godot_tag
 godot_ref_given=false
 source_dir=
-version=4.7.2-wasd.6
+version=4.8-wasd.1
 install_root=
 jobs=
 scons_cache=
@@ -137,7 +140,8 @@ runtime_py() { "${python_cmd[@]}" -I "$(native_path "$script_dir/runtime.py")" "
 
 run_scons() {
   if command -v uvx >/dev/null 2>&1; then
-    uvx --from "scons==$scons_version" scons "$@"
+    # Godot 4.8's SConstruct needs Python 3.10 or newer, which macOS's own python3 is not.
+    uvx --python '>=3.10' --from "scons==$scons_version" --with "zstandard==$zstandard_version" scons "$@"
   else
     "${python_cmd[@]}" -m SCons "$@"
   fi
@@ -197,7 +201,7 @@ compile_runner() {
       # The deployment targets of Godot's own macOS builds (platform/macos/detect.py).
       # Metal's default shader language version, which Godot adopts as its
       # maximum, follows the host executable's target: macOS 27 raises it to
-      # 4.1, past 4.0, the newest version Godot 4.7.2 handles.
+      # 4.1, past 4.0, the newest version Godot 4.8 handles.
       case $godot_arch in
         arm64) macos_minimum=11.0 ;;
         x86_64) macos_minimum=10.13 ;;
@@ -215,8 +219,16 @@ compile_runner() {
 }
 
 find_python || die "Python 3.8 or newer is required: install it, or install uv (https://docs.astral.sh/uv/)"
-if ! command -v uvx >/dev/null 2>&1 && ! "${python_cmd[@]}" -c 'import SCons' >/dev/null 2>&1; then
-  die "SCons is missing: install uv (https://docs.astral.sh/uv/), or run: ${python_cmd[*]} -m pip install 'scons>=4.4'"
+if ! command -v uvx >/dev/null 2>&1; then
+  "${python_cmd[@]}" -c 'import sys; sys.exit(sys.version_info < (3, 10))' >/dev/null 2>&1 \
+    || die "Godot 4.8's build needs Python 3.10 or newer: install it, or install uv (https://docs.astral.sh/uv/)"
+  "${python_cmd[@]}" -c 'import SCons' >/dev/null 2>&1 \
+    || die "SCons is missing: install uv (https://docs.astral.sh/uv/), or run: ${python_cmd[*]} -m pip install 'scons>=4.4'"
+  # Python 3.14 compresses zstd itself; older releases need the zstandard package.
+  "${python_cmd[@]}" -c 'import sys
+if sys.version_info < (3, 14):
+    import zstandard' >/dev/null 2>&1 \
+    || die "the zstandard module is missing: install uv (https://docs.astral.sh/uv/), or run: ${python_cmd[*]} -m pip install zstandard"
 fi
 command -v git >/dev/null 2>&1 || die "git is required"
 
@@ -246,7 +258,7 @@ fi
 godot=$(runtime_py godot-version --source "$(native_path "$src")")
 log "building the $node_platform-$node_arch runtime $version from Godot $godot in $src"
 
-apply_patches "Godot 4.7.2-stable"
+apply_patches "Godot 4.8-stable"
 
 stage=$out/.stage-$node_platform-$node_arch
 rm -rf -- "$stage"
