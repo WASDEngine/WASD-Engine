@@ -68,7 +68,7 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 | `dataRoot` | 必填 | 存放托管运行时和 harness 脚本副本的绝对目录 |
 | `runtimeVersion` | `4.8-wasd.1` | 托管运行时的版本：即它在 `runtime/` 下的文件夹名，也是其 manifest（元数据清单）必须描述的版本；系统提示词会写明它开头的 Godot 版本，例如 `4.8` |
 | `runtimeManifestUrl` | `https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.1/manifest.json` | 安装时下载的发布 manifest |
-| `runtimeManifestSha256` | `75177655bd6a306d626aee887996c4a6734a4d287cc21e442d2e3db77096fa6f` | 发布 manifest 必须具有的 SHA-256，它锁定了 manifest 列出的每个归档；为空时接受任何 manifest，供未锁定的 manifest 使用 |
+| `runtimeManifestSha256` | `221002218c9cf3d6c0278a244dd1c615d9bb0085326e78a2b9c3b3b259bae7ae` | 发布 manifest 必须具有的 SHA-256，它锁定了 manifest 列出的每个归档；为空时接受任何 manifest，供未锁定的 manifest 使用 |
 | `libgodotPath` | `''` | LibGodot 库的绝对路径；须与 `runnerPath` 一起设置 |
 | `runnerPath` | `''` | `godot_runner` 可执行文件的绝对路径；须与 `libgodotPath` 一起设置 |
 | `streamFps` | `30` | 向“游戏”标签页推流的每秒帧数，1 到 60 |

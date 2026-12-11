@@ -68,7 +68,7 @@ A disabled row withdraws the tools, the prompt section, the Remote, the frame ro
 | `dataRoot` | required | Absolute directory for the managed runtime and the copies of the harness scripts |
 | `runtimeVersion` | `4.8-wasd.1` | Version of the managed runtime: its folder name under `runtime/` and the version its manifest must describe; the system prompt names the Godot release it starts with, such as `4.8` |
 | `runtimeManifestUrl` | `https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.1/manifest.json` | Release manifest that the install downloads |
-| `runtimeManifestSha256` | `75177655bd6a306d626aee887996c4a6734a4d287cc21e442d2e3db77096fa6f` | SHA-256 that the release manifest must have, which pins every archive it lists; empty accepts any manifest, for one served without a pin |
+| `runtimeManifestSha256` | `221002218c9cf3d6c0278a244dd1c615d9bb0085326e78a2b9c3b3b259bae7ae` | SHA-256 that the release manifest must have, which pins every archive it lists; empty accepts any manifest, for one served without a pin |
 | `libgodotPath` | `''` | Absolute LibGodot library; set together with `runnerPath` |
 | `runnerPath` | `''` | Absolute `godot_runner` executable; set together with `libgodotPath` |
 | `streamFps` | `30` | Frames per second streamed to the Game tab, 1 to 60 |
