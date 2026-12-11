@@ -54,9 +54,11 @@ class GodotCloneTest(unittest.TestCase):
         self.bin = os.path.join(directory.name, "bin")
         self.out = os.path.join(directory.name, "out")
         os.mkdir(self.bin)
-        # build.sh asks uvx, which runs SCons, for its version before it clones; no build gets as far as running SCons.
+        # build.sh asks uvx, which runs SCons, for its version before it clones, and runs uv, which installs the Python
+        # that Emscripten runs under, only after its clone checks; no build gets as far as running SCons or uv.
         uvx = f"#!/bin/sh\necho 'uv {script_value('uv_version')}'\n"
-        for name, text in (("git", FAKE_GIT), ("uvx", uvx)):
+        uv = "#!/bin/sh\necho \"uv stand-in: no build should run uv $*\" >&2\nexit 1\n"
+        for name, text in (("git", FAKE_GIT), ("uvx", uvx), ("uv", uv)):
             with open(os.path.join(self.bin, name), "w", encoding="utf-8") as stub:
                 stub.write(text)
             os.chmod(os.path.join(self.bin, name), 0o755)
