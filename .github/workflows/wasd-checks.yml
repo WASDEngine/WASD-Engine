@@ -28,7 +28,8 @@ jobs:
   checks:
     name: Build and fork checks
     runs-on: macos-15
-    timeout-minutes: 60
+    # About 35 minutes as a rule, and more than an hour on a slow macOS runner.
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
@@ -169,7 +170,8 @@ jobs:
   static:
     name: Lint and package gates
     runs-on: macos-15
-    timeout-minutes: 60
+    # About 40 minutes as a rule, and more than an hour on a slow macOS runner.
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
@@ -210,8 +212,8 @@ jobs:
         run: pnpm run lint
 
   # The fork's Web e2e of step 9 of the merge checklist against the built Web UI, in Playwright's headless Chromium. It
-  # builds the fork a third time, in a job of its own, because the two jobs that build already come close to their
-  # 60 minutes. No spec needs a model key.
+  # builds the fork a third time, in a job of its own, so that the two jobs that build stay within their time limits.
+  # No spec needs a model key.
   web-e2e:
     name: Web e2e
     runs-on: macos-15
