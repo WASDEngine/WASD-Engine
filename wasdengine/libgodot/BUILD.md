@@ -108,7 +108,7 @@ In `runtime.json`, `format` is the file format the Godot plugin reads (1), `vers
   "artifacts": {
     "darwin-arm64": {
       "url": "https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.1/libgodot-4.8-wasd.1-darwin-arm64.tar.gz",
-      "bytes": 71547525,
+      "bytes": 60567981,
       "sha256": "<SHA-256 digest of the archive>",
       "runner": "godot_runner",
       "library": "libgodot.macos.editor.arm64.dylib"

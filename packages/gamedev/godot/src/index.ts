@@ -297,7 +297,7 @@ export default class GodotController extends TypertRemoteService {
     dataRoot: z.string().required(),
     runtimeVersion: z.string().pattern(/^[0-9A-Za-z][0-9A-Za-z.+-]*$/u).default('4.8-wasd.1'),
     runtimeManifestUrl: z.string().default('https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.1/manifest.json'),
-    runtimeManifestSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default('75177655bd6a306d626aee887996c4a6734a4d287cc21e442d2e3db77096fa6f'),
+    runtimeManifestSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default('221002218c9cf3d6c0278a244dd1c615d9bb0085326e78a2b9c3b3b259bae7ae'),
     libgodotPath: z.string().default(''),
     runnerPath: z.string().default(''),
     streamFps: z.number().min(1).max(60).default(30),
