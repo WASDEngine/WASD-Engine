@@ -1055,6 +1055,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   GodotRecording: 'gamedev.md',
   GameMcpToolResult: 'gamedev.md',
   GameMcpProjectCreated: 'gamedev.md',
+  GameActivity: 'gamedev.md',
   GameMcpToolOwner: 'gamedev.md',
   GodotServerExport: 'gamedev.md',
   GodotServerExportRequest: 'gamedev.md',

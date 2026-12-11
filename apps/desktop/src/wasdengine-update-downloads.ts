@@ -129,6 +129,15 @@ export class WasdengineUpdateDownloads {
       : { phase: 'idle' }
   }
 
+  /**
+   * Whether the download of a version fits on the disk, as {@link published} measured it for the last available state.
+   * @param version - Version of an available update.
+   * @returns false only for the version of the last available state, when its download did not fit.
+   */
+  fits(version: string): boolean {
+    return version !== this.unfit
+  }
+
   /** Cancel a pending start or retry and stop measuring space; a download already running stays with the coordinator. */
   dispose(): void {
     this.disposed = true

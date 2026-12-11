@@ -675,6 +675,13 @@ provide(provider: GameMcpProvider): () => void
 toolOwner(name: string): GameMcpToolOwner | undefined
 
 /**
+ * Collect the work of the game tools that stopping the Host would interrupt, for the Desktop app's automatic update
+ * restart: the entries of every `game-mcp/activity` listener, this server's own included.
+ * @returns the entries, in the order the listeners put them.
+ */
+async activity(): Promise<readonly GameActivity[]>
+
+/**
  * Follow the server for the window: its state, endpoint, and setup prompt, and the agents seen.
  * @param signal - stream cancellation.
  * @returns the current view, then the view after each change, until cancelled or the plugin is disposed.
@@ -1133,6 +1140,25 @@ Source: [`packages/gamedev/game-audio/src/types.ts`](../../packages/gamedev/game
 <a id="game-mcp-events"></a>
 
 ### `game-mcp/*` events
+
+<a id="game-mcpactivity--waterfall"></a>
+
+#### `game-mcp/activity` — waterfall
+
+Collect the work of the game tools that stopping the Host would interrupt, as the Desktop app's automatic update restart reads it through `ctx.gameMcp.activity()` before it restarts the app: each listener puts its own entries before the entries of `next()`. This package adds the tool calls of connected agents (`connected-agents`).
+
+```ts cordis-catalog
+/**
+ * Collect the work of the game tools that stopping the Host would interrupt, as the Desktop app's automatic
+ * update restart reads it through `ctx.gameMcp.activity()` before it restarts the app: each listener puts its own
+ * entries before the entries of `next()`. This package adds the tool calls of connected agents (`connected-agents`).
+ * @mode waterfall
+ * @param next - the entries of the remaining listeners.
+ */
+'game-mcp/activity'(next: () => Promise<readonly GameActivity[]>): Promise<readonly GameActivity[]>
+```
+
+Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/game-mcp/src/provider.ts)
 
 <a id="game-mcpproject-created--emit"></a>
 

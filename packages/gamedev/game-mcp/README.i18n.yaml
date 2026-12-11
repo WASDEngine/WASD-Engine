@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/game-mcp/README.md
 /:
-  en: 8ea0f7ec18f99507
-  zh: 8809717cafa57c2e
+  en: f893acb91a1dd9c5
+  zh: 1ae6116b424c0568
 /deepseek-ai-dsh-game-mcp:
   en: 4a67c43c872058b4
   zh: 38f22a58909bf07b
@@ -45,8 +45,11 @@
   en: eb24250820ea206d
   zh: b605fbe7eeb950e3
 /deepseek-ai-dsh-game-mcp/use-this-package/long-calls:
-  en: 657bca21a4f7cded
-  zh: 1fea7f3492ad2621
+  en: 0266328b30766699
+  zh: de4ca683a203dcff
+/deepseek-ai-dsh-game-mcp/use-this-package/activity:
+  en: 86e992c20a5dfadc
+  zh: 88b61f1d8a21e13e
 /deepseek-ai-dsh-game-mcp/use-this-package/confirmation-pages:
   en: 552b2352d4b25c52
   zh: cef8b71875e8ecce
@@ -54,8 +57,8 @@
   en: 5393691171900be2
   zh: f5394497de28ac60
 /deepseek-ai-dsh-game-mcp/understand-the-implementation:
-  en: c40724298d9bc3f1
-  zh: 07c4e6ae401767c5
+  en: 08ae3946aee384f7
+  zh: b2a5df05d48f79a9
 /deepseek-ai-dsh-game-mcp/further-exploration:
   en: 1a07bf592f9be374
   zh: 51ba9e326a697e4f

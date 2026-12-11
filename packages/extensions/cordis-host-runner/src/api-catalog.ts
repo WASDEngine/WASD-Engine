@@ -2475,6 +2475,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the provider\'s id and display name and the tool\'s name for connected agents, or undefined when no provider offers the tool.',
       },
       {
+        signature: 'async activity(): Promise<readonly GameActivity[]>',
+        description: 'Collect the work of the game tools that stopping the Host would interrupt, for the Desktop app\'s automatic update restart: the entries of every `game-mcp/activity` listener, this server\'s own included.',
+        parameters: [],
+        returns: 'the entries, in the order the listeners put them.',
+      },
+      {
         signature: '@Remote({ mode: \'stream\' }) async* watch(signal: AbortSignal): AsyncIterable<GameMcpView>',
         description: 'Follow the server for the window: its state, endpoint, and setup prompt, and the agents seen.',
         parameters: [{ name: 'signal', description: 'stream cancellation.' }],
@@ -7011,6 +7017,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'reveal', description: 'the Session and the sound.' }],
   },
   {
+    name: 'game-mcp/activity',
+    mode: 'waterfall',
+    signature: '\'game-mcp/activity\'(next: () => Promise<readonly GameActivity[]>): Promise<readonly GameActivity[]>',
+    summary: 'Collect the work of the game tools that stopping the Host would interrupt, as the Desktop app\'s automatic update restart reads it through `ctx.gameMcp.activity()` before it restarts the app: each listener puts its own entries before the entries of `next()`.',
+    description: 'Collect the work of the game tools that stopping the Host would interrupt, as the Desktop app\'s automatic update restart reads it through `ctx.gameMcp.activity()` before it restarts the app: each listener puts its own entries before the entries of `next()`. This package adds the tool calls of connected agents (`connected-agents`).',
+    parameters: [{ name: 'next', description: 'the entries of the remaining listeners.' }],
+  },
+  {
     name: 'game-mcp/project-created',
     mode: 'emit',
     signature: '\'game-mcp/project-created\'(created: GameMcpProjectCreated): void',
@@ -9637,6 +9651,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'FsWriteOutcome',
     declaration: 'export interface FsWriteOutcome {\n    operation: \'create\' | \'update\';\n    version: FsVersion;\n    before: string | null;\n    after: string;\n}',
+  },
+  {
+    name: 'GameActivity',
+    declaration: 'export interface GameActivity {\n    readonly source: string;\n    readonly busy: boolean;\n    readonly lastBusyAt?: number;\n}',
   },
   {
     name: 'GameAddon',

@@ -1,5 +1,5 @@
 ---
-description: "Serve WASD Engine's game tools to other agents on the same computer, such as Claude Code or Codex: the loopback Streamable HTTP endpoint and its token, the provider registry that the game tool plugins and WASD Engine Plugins fill, the search and call tools, the tool that creates game projects without a Session, the Sessions that connected agents' games run in, the gameMcp Remote, the game-mcp/reveal, game-mcp/tool-result, and game-mcp/project-created events, the setup prompt that the Desktop introduction and Settings show, and the refusal of tool calls while WASD Engine is signed out."
+description: "Serve WASD Engine's game tools to other agents on the same computer, such as Claude Code or Codex: the loopback Streamable HTTP endpoint and its token, the provider registry that the game tool plugins and WASD Engine Plugins fill, the search and call tools, the tool that creates game projects without a Session, the Sessions that connected agents' games run in, the gameMcp Remote, the game-mcp/reveal, game-mcp/tool-result, and game-mcp/project-created events, the game-mcp/activity waterfall, the setup prompt that the Desktop introduction and Settings show, and the refusal of tool calls while WASD Engine is signed out."
 kind: "package-reference"
 ---
 
@@ -141,6 +141,11 @@ The asset library helpers raise no error class of their own. A plugin passes its
 
 A tool call may run for minutes, as a release that uploads a large build does. The response to every request is an event stream that starts as soon as the request arrives and carries a keep-alive comment every 15 seconds, so an agent that waits a fixed time for a response to begin keeps waiting: Claude Code gives up on an HTTP MCP request whose response has not begun after 60 seconds, with `The operation timed out.`. While a call runs, an agent that asked for progress, as Claude Code does, gets a progress notification every `progressIntervalMs` whose message gives the time so far, so an agent that gives up on a call that reports nothing, as Claude Code does after 5 minutes, keeps waiting too. Codex limits each call to its `tool_timeout_sec`, which the Codex entry of the setup prompt sets.
 
+<a id="activity"></a>
+### Activity
+
+The `game-mcp/activity` waterfall collects the work of the game tools that stopping the Host would interrupt, for the Desktop app's automatic update restart, which installs a ready update only once every entry has been quiet for its idle time ([Releases](../../../wasdengine/FORK.md#releases)). Each listener puts its own entries, `{ source, busy, lastBusyAt? }`, before the entries of `next()`, which it must call, and `ctx.gameMcp.activity()` dispatches the waterfall and returns the entries, which the Desktop Host's idle inspection reads. The server adds `connected-agents`: busy from the arrival of a `tools/call` request until its response is made, a refused call and the retry after a confirmation page included, with the time the latest call started or ended; its listener goes with the server. [WASD Engine Plugins](../wasd-plugins/README.md#play-page) adds the game library's entry.
+
 <a id="confirmation-pages"></a>
 ### Confirmation pages
 
@@ -169,7 +174,7 @@ Stateless serving keeps no connection, so the server names each request's agent 
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `GameMcpServer`: Config, the provider registry, the listener lifecycle, the request checks, the wait for the composition, the `gameMcp.watch` stream, and `gameMcp.projectState` |
+| [`src/index.ts`](src/index.ts) | `GameMcpServer`: Config, the provider registry, the listener lifecycle, the request checks, the wait for the composition, the `gameMcp.watch` stream, `gameMcp.projectState`, and `gameMcp.activity` |
 | [`src/http.ts`](src/http.ts) | Loopback listener and the conversion between Node requests and web-standard requests and responses |
 | [`src/server.ts`](src/server.ts) | The MCP handler, the `tools/list` and `tools/call` handlers, and the confirmation pages' URL elicitation |
 | [`src/catalog.ts`](src/catalog.ts) | Tool collection, listing, search with the tools' names or a plugin's guide, the overview that is the instructions, and running one call |
@@ -180,7 +185,8 @@ Stateless serving keeps no connection, so the server names each request's agent 
 | [`src/kit.ts`](src/kit.ts), [`src/plugin-kit.ts`](src/plugin-kit.ts), [`src/project-tools.ts`](src/project-tools.ts), [`src/asset-library.ts`](src/asset-library.ts), [`src/run-set.ts`](src/run-set.ts), [`src/sheet.ts`](src/sheet.ts) | The `/kit` entry for game tool plugins: gateway access, call files, result parts, the tools that take a game project's folder, what the asset library plugins share, the runner of a set of paid generations, and numbered sheets of pictures |
 | [`src/temporary-folders.ts`](src/temporary-folders.ts) | The default temporary folders and whether a path is in one |
 | [`src/token.ts`](src/token.ts), [`src/prompt.ts`](src/prompt.ts) | The token file and check, and the setup prompt |
-| [`src/provider.ts`](src/provider.ts), [`src/types.ts`](src/types.ts) | The provider contract with the `game-mcp/tool-result` and `game-mcp/project-created` events, the browser-safe view types, and the `game-mcp/reveal` event |
+| [`src/provider.ts`](src/provider.ts), [`src/types.ts`](src/types.ts) | The provider contract with the `game-mcp/tool-result` and `game-mcp/project-created` events, the `game-mcp/activity` waterfall, the browser-safe view types, and the `game-mcp/reveal` event |
+| [`src/activity.ts`](src/activity.ts) | The connected agents' entry of `game-mcp/activity`: the tool calls that run and when the latest one started or ended |
 
 </details>
 

@@ -1,8 +1,9 @@
 /**
  * What a game tool plugin contributes to WASD Engine's MCP server through `ctx.gameMcp.provide()`: its identity, its
  * readiness, and its tools, each backed by a harness tool definition that the server runs for connected agents; the
- * `game-mcp/tool-result` event, which reports each finished call of those tools; and the `game-mcp/project-created`
- * event, which reports each game project that `create_game_project` created.
+ * `game-mcp/tool-result` event, which reports each finished call of those tools; the `game-mcp/project-created`
+ * event, which reports each game project that `create_game_project` created; and the `game-mcp/activity` waterfall,
+ * which collects the work of the game tools that stopping the Host would interrupt.
  * @module @deepseek-ai/dsh-game-mcp/src/provider
  */
 import type {} from '@deepseek-ai/cordis'
@@ -208,8 +209,29 @@ export interface GameMcpProjectCreated {
   readonly model?: string
 }
 
+/**
+ * Work of the game tools that stopping the Host would interrupt, one entry per source of the `game-mcp/activity`
+ * waterfall, such as the tool calls of connected agents or the games of the library that run.
+ */
+export interface GameActivity {
+  /** What the entry counts, such as `connected-agents`; logs name a source that keeps the Host busy by it. */
+  readonly source: string
+  /** Whether the work runs now. */
+  readonly busy: boolean
+  /** When the work last ran, in milliseconds since the epoch; absent when it has not run since the Host started. */
+  readonly lastBusyAt?: number
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Events {
+    /**
+     * Collect the work of the game tools that stopping the Host would interrupt, as the Desktop app's automatic
+     * update restart reads it through `ctx.gameMcp.activity()` before it restarts the app: each listener puts its own
+     * entries before the entries of `next()`. This package adds the tool calls of connected agents (`connected-agents`).
+     * @mode waterfall
+     * @param next - the entries of the remaining listeners.
+     */
+    'game-mcp/activity'(next: () => Promise<readonly GameActivity[]>): Promise<readonly GameActivity[]>
     /**
      * A connected agent's call of a provider tool finished, after its result was made; `search_game_tools`,
      * `create_game_project`, a refused call, and a call of an unknown tool do not emit it.
