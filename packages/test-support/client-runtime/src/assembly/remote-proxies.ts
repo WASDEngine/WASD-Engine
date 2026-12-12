@@ -27,6 +27,7 @@ const PREFIX = 'remote.'
 const SELF_MOUNTED_NAMESPACES: Readonly<Record<string, string>> = {
   gameAddons: '@deepseek-ai/dsh-game-addons',
   pluginEvents: '@deepseek-ai/dsh-client-hmr',
+  projectHistory: '@deepseek-ai/dsh-project-history',
   remoteConnection: '@deepseek-ai/dsh-client-remote-connection',
   wasdPlugins: '@deepseek-ai/dsh-wasd-plugins',
 }

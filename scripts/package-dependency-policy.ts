@@ -199,6 +199,9 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   // pictures match the audio_review answer for the same sound from the installed game-audio plugin.
   '@deepseek-ai/dsh-game-audio/audio': ['analyzeAudio', 'describeAudioImage', 'drawAudioImage'],
   '@deepseek-ai/dsh-game-audio/png': ['encodePng'],
+  // The Desktop app's Git sits in the runtime folder of the one installed copy that its build staged, so project
+  // history finds it only through that copy.
+  '@deepseek-ai/dsh-git-runtime': ['resolveGit'],
 } as const satisfies HostDependencyExports
 
 /** Exact import specifier to reviewed runtime exports. */

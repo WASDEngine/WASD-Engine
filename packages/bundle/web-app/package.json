@@ -234,6 +234,8 @@
     "@deepseek-ai/dsh-art-references": "workspace:*",
     "@deepseek-ai/dsh-graphics-review": "workspace:*",
     "@deepseek-ai/dsh-devlog": "workspace:*",
+    "@deepseek-ai/dsh-project-history": "workspace:*",
+    "@deepseek-ai/dsh-git-runtime": "workspace:*",
     "@deepseek-ai/dsh-agent-feedback": "workspace:*",
     "@deepseek-ai/dsh-game-addons": "workspace:*",
     "@deepseek-ai/dsh-polyhaven": "workspace:*",

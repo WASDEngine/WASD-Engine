@@ -7,6 +7,7 @@
  * Open existing folder while the sidebar has a directory flow, neither while the user builds
  * games with another agent, whose New Session shortcut then starts no Session.
  */
+import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Context } from '@deepseek-ai/cordis'
@@ -21,12 +22,22 @@ import {
 } from '@deepseek-ai/dsh-client-test-runtime'
 import { createWorkspaceShortcutControls } from '../src/client/shortcuts.ts'
 import {
-  applyGameProjects, GameProjectDialog, WORKTREE_BUNDLE,
-  type GameProjectDialogInjected, type GameProjectOutcome, type GameProjectState,
+  applyGameProjects, GAME_PROJECT_ACTIONS_SLOT, GameProjectDialog, WORKTREE_BUNDLE,
+  type GameProjectActionsOwner, type GameProjectDialogInjected, type GameProjectDialogProps, type GameProjectOutcome, type GameProjectState,
 } from '../src/client/wasdengine/game-project.tsx'
 import { en } from '../src/client/wasdengine/locales.ts'
 
 afterEach(cleanup)
+
+/**
+ * The dialog's render of its one child slot, handing each owner it renders with to the spec's actions.
+ * @param actions - what the spec renders for an owner.
+ * @returns the render function.
+ */
+function renderActions(actions: ((owner: GameProjectActionsOwner) => ReactNode) | undefined): GameProjectDialogProps['renderSlot'] {
+  const render = (_name: typeof GAME_PROJECT_ACTIONS_SLOT, owner: GameProjectActionsOwner): ReactNode => actions?.(owner) ?? null
+  return render as GameProjectDialogProps['renderSlot']
+}
 
 const t = makeTranslate(en) as never
 const DOCUMENTS = '/home/dev/Documents/WASD Engine'
@@ -62,6 +73,8 @@ interface DialogOptions {
   readonly access?: boolean
   readonly flow?: boolean
   readonly outcome?: GameProjectOutcome
+  /** The entries that plugins add to `workspace.game-project.actions`. */
+  readonly actions?: (owner: GameProjectActionsOwner) => ReactNode
 }
 
 function dialog(options: DialogOptions = {}) {
@@ -83,6 +96,7 @@ function dialog(options: DialogOptions = {}) {
       createGameProject={createGameProject}
       openExistingFolder={openExistingFolder}
       settleGameProject={settleGameProject}
+      renderSlot={renderActions(options.actions)}
     />,
   )
   return { state, shortcuts, createGameProject, openExistingFolder, settleGameProject }
@@ -93,6 +107,26 @@ const createButton = (): HTMLElement => screen.getByRole('button', { name: 'Crea
 const settle = (): Promise<void> => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0) }) })
 
 describe('Create game project dialog', () => {
+  it('offers the other ways to start that plugins add, which close the dialog and wait while a creation runs', async () => {
+    let resolve: (outcome: GameProjectOutcome) => void = () => {}
+    const owners: GameProjectActionsOwner[] = []
+    const { createGameProject, settleGameProject } = dialog({
+      actions: (owner) => {
+        owners.push(owner)
+        return <button type="button" disabled={owner.busy} onClick={owner.close}>Continue from your account…</button>
+      },
+    })
+    expect(screen.getByRole('button', { name: 'Continue from your account…' })).toHaveProperty('disabled', false)
+    createGameProject.mockImplementation(() => new Promise((done) => { resolve = done }))
+    fireEvent.change(nameField(), { target: { value: 'Space Frogs' } })
+    fireEvent.click(createButton())
+    expect(screen.getByRole('button', { name: 'Continue from your account…' })).toHaveProperty('disabled', true)
+    await act(async () => { resolve({ ok: false, code: 'gameProject/create-failed', message: 'disk full' }) })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue from your account…' }))
+    expect(settleGameProject).toHaveBeenCalledOnce()
+    expect(owners.at(-1)?.busy).toBe(false)
+  })
+
   it('asks for the first game project while first use waits for one and none is registered', () => {
     dialog()
     expect(screen.getByRole('dialog', { name: 'Create a game project to get started' })).toBeTruthy()
@@ -316,6 +350,7 @@ describe('game project registration', () => {
         createGameProject={injected.createGameProject}
         openExistingFolder={injected.openExistingFolder}
         settleGameProject={injected.settleGameProject}
+        renderSlot={() => null}
       />,
     )
   }

@@ -186,6 +186,8 @@ flowchart LR
   svc_gameAddons["ctx.gameAddons<br/>Game add-ons: catalog, installs, and project guides"]
   pkg_devlog["devlog"]
   svc_devlog["ctx.devlog<br/>Devlog: entries, clips, and devlog videos"]
+  pkg_project_history["project-history"]
+  svc_projectHistory["ctx.projectHistory<br/>Project history: versions, restores, and backups"]
   pkg_typert_registry["typert-registry"]
   svc_typert["ctx.typert<br/>Runtime type registry"]
   pkg_typert_loader["typert-loader"]
@@ -521,6 +523,7 @@ flowchart LR
   pkg_plugin_market --> svc_pluginMarket
   pkg_plugin_package_inventory_deepseek --> svc_deepseekLlmApiExtensions
   pkg_plugin_recommendations --> svc_pluginRecommendations
+  pkg_project_history --> svc_projectHistory
   pkg_ptc_runtime --> svc_ptcRuntime
   pkg_ptc_runtime_node --> svc_ptcRuntime
   pkg_pwsh_local --> svc_shell
@@ -869,6 +872,7 @@ flowchart LR
 | `ctx.wasdPlugins` | `service` | [`wasd-plugins`](../packages/gamedev/wasd-plugins) | - | - | - | 通过每个会话与游戏 MCP 服务器的工具，把 Godot 游戏导出为网页版，并作为带分享链接的编号版本发布到 WASD Engine 网站；并告诉窗口每个项目发布了什么。 |
 | `ctx.gameAddons` | `service` | [`game-addons`](../packages/gamedev/game-addons) | - | - | - | 在系统提示词中列出随附目录里精选的 Godot 与 Blender 扩展，并在智能体判断游戏需要时，通过每个会话与游戏 MCP 服务器的 game_addons 工具把扩展安装到游戏项目中，只把已安装扩展的指南列为该项目会话的技能，并提供“扩展”对话框使用的 Remote。 |
 | `ctx.devlog` | `service` | [`devlog`](../packages/gamedev/devlog) | - | - | - | 通过每个会话与游戏 MCP 服务器的 devlog_add 工具，为每项重要改动在游戏项目的 devlog/DEVLOG.md 中追加一条条目，把条目的视频和图片放在旁边，并提供“制作开发日志”对话框使用的 Remote 和片段预览。 |
+| `ctx.projectHistory` | `service` | [`project-history`](../packages/gamedev/project-history) | - | - | - | 在自己的 Git 存储中于每个 agent 回合前后保存每个游戏项目文件的一个版本，从「历史」标签页恢复版本和撤销回合，并在账号开启备份时把版本上传到账号、带来另一台电脑的较新版本；这些都通过「历史」标签页和“继续游戏”使用的 Remote 完成。 |
 | `ctx.typert` | `core` | [`typert-registry`](../packages/typert/registry) | - | [`typert-loader`](../packages/typert/loader), [`api-gateway`](../packages/api/gateway) | - | 插件直接或通过 dsh-typert-loader 注册实时 zod 贡献；API 网关消费调用描述符和提供方，其他运行时消费方则在各自边界查询 schema 与反射元数据。 |
 | `ctx.typertGateway` | `core` | [`api-gateway`](../packages/api/gateway) | - | - | - | 将生成的 Remote 描述符与实时 Cordis 服务关联，解析已注册的身份，并通过共享的 Connection RPC 载体提供一元调用。 |
 | `ctx.remoteAccess` | `core` | [`api-remote-access`](../packages/api/remote-access) | - | [`api-gateway`](../packages/api/gateway), [`api-session-controller`](../packages/api/session-controller), [`api-workspace-controller`](../packages/api/workspace-controller) | - | 通过业务方注册的基于 role 的 policy 判定非 owner Peer 可调用哪些 Remote 方法，过滤列表结果，并为每个 Peer 推送访问快照。 |

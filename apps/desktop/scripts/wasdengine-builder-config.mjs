@@ -1,4 +1,4 @@
-/** Apply the WASDEngine product identity, the unpacked LibGodot, SuperCollider, GIMP, and Blender runtimes, the unpacked Web export template and add-on archives, the game layer module, and the Web check bundle to the ordinary Desktop release configuration. */
+/** Apply the WASDEngine product identity, the unpacked LibGodot, SuperCollider, GIMP, Blender, and Git runtimes, the unpacked Web export template and add-on archives, the game layer module, and the Web check bundle to the ordinary Desktop release configuration. */
 
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -83,6 +83,20 @@ export const BLENDER_ASAR_UNPACK = '**/node_modules/@deepseek-ai/dsh-blender/run
  */
 export function applyWasdengineBlender(config) {
   return { ...config, asarUnpack: [...config.asarUnpack, BLENDER_ASAR_UNPACK] }
+}
+
+/** `asarUnpack` pattern of the Git runtime that `wasdengine-git.ts` ships in the `@deepseek-ai/dsh-git-runtime` package. */
+export const GIT_ASAR_UNPACK = '**/node_modules/@deepseek-ai/dsh-git-runtime/runtime/**/*'
+
+/**
+ * Keep the shipped Git runtime on disk, outside `app.asar`: Git starts as a process and starts its transports and
+ * reads its templates by path, which none of them can do inside the archive.
+ * @template {{ readonly asarUnpack: readonly string[] }} T
+ * @param {T} config - Configuration from `createElectronBuilderConfig` or another `applyWasdengine*` function.
+ * @returns {T} A new configuration whose `asarUnpack` also lists the runtime folder.
+ */
+export function applyWasdengineGit(config) {
+  return { ...config, asarUnpack: [...config.asarUnpack, GIT_ASAR_UNPACK] }
 }
 
 /**

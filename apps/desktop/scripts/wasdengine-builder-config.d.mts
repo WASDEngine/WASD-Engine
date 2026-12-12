@@ -73,6 +73,17 @@ export const BLENDER_ASAR_UNPACK: string
  */
 export function applyWasdengineBlender<T extends { readonly asarUnpack: readonly string[] }>(config: T): T
 
+/** `asarUnpack` pattern of the Git runtime that `wasdengine-git.ts` ships in the `@deepseek-ai/dsh-git-runtime` package. */
+export const GIT_ASAR_UNPACK: string
+
+/**
+ * Keep the shipped Git runtime on disk, outside `app.asar`: Git starts as a process and starts its transports and
+ * reads its templates by path, which none of them can do inside the archive.
+ * @param config - Configuration from `createElectronBuilderConfig` or another `applyWasdengine*` function.
+ * @returns A new configuration whose `asarUnpack` also lists the runtime folder.
+ */
+export function applyWasdengineGit<T extends { readonly asarUnpack: readonly string[] }>(config: T): T
+
 /**
  * `asarUnpack` patterns of the files that `wasdengine-web-template.ts` and `wasdengine-addon-archives.ts` ship: the
  * Godot plugin package's Web export template and the add-on plugin package's archives of the catalog's bundled entries.
