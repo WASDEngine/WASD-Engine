@@ -31,7 +31,10 @@
 # host, would receive the sign-in token and sign the user out on its 401). The
 # account token is released for model and file requests only to
 # inferenceOrigin. At startup the provider deletes a stored sign-in whose issuer
-# is not platformOrigin.
+# is not platformOrigin. The account requests ask for the Pro offer
+# (x-wasd-offers: pro-offer), which the sidebar shows under the AI usage row
+# (ui-settings-account's wasdengine-pro-offer.tsx); the service makes it only
+# to an app that asks, so apps that cannot show it never receive it.
 - id: deepseek-account
   config:
     platformOrigin: &wasdengine-platform-origin !!js >-
@@ -44,6 +47,8 @@
     allowLoopbackHttp: true
     # Restated from dsh-base's cordis.patch.yml.
     desktopPlatform: !!js "ctx.get('profileContext')?.name === 'desktop' && ['darwin', 'win32'].includes(process.platform) ? process.platform : null"
+    accountRequestHeaders:
+      x-wasd-offers: pro-offer
 
 # Account route: x-dsh-auth-token to <API origin>/v1/messages; the model list
 # follows GET <API origin>/models.

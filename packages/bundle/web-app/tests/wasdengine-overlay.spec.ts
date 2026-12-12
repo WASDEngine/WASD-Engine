@@ -685,6 +685,8 @@ describe.each([...profiles.keys()])('%s profile', (name) => {
       // Account notifications carry the sign-in token, so they stay on the Platform origin.
       expect(expression(config.harnessOrigin, 'deepseek-account.harnessOrigin')).toBe(platform)
       expect(config.allowLoopbackHttp).toBe(true)
+      // The account reads ask for the Pro offer that the sidebar shows.
+      expect(config.accountRequestHeaders).toEqual({ 'x-wasd-offers': 'pro-offer' })
     }
     if (mounts('llm-deepseek-account')) {
       expect(expression(configOf(row(fork.rows, 'llm-deepseek-account')).baseURL, 'llm-deepseek-account.baseURL')).toBe(api)
