@@ -7,7 +7,9 @@
  * more usage would add to the game it is making, naming those providers, and to give the user the account service's
  * page that gets it. For a Free account the failure becomes a choice for the user: upgrade to Pro on the page that buys
  * it, or stay on Free, where WASD Engine keeps working but the quality of generated audio, video, 3D models,
- * animations, and graphics decreases. A user who stays on Free is offered none of those providers until the usage
+ * animations, and graphics decreases. When the account service offers the Free account Pro, as its A/B test does, the
+ * page is the offer's, the choice states the offer's terms, and the agent is asked to quote them word for word with the
+ * link. A user who stays on Free is offered none of those providers until the usage
  * refreshes, or for a day when the account service names no refresh time, as for a Free account's credits, which do
  * not refresh, or until the account service reports usage left again, as after an upgrade. The choice is kept in a file
  * of the server's data folder, so it outlives a restart. A paid plan's failure becomes the text alone, with the plans
@@ -20,13 +22,14 @@ import { readFile, rm } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
-import type { AccountAllowance, AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountAllowance, AccountClientMetadata, AccountProOffer } from '@deepseek-ai/dsh-deepseek-account/types'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 
 /** Name of the file in the server's data folder that keeps the choice to stay on Free. */
 export const FREE_PLAN_FILE = 'free-plan.json'
 
-/** Path of the account service's page that buys Pro as soon as it loads. */
+/** Path of the account service's page that buys Pro as soon as it loads, for a Free account the service offers no Pro offer. */
 export const UPGRADE_PATH = '/upgrade?plan=pro'
 
 /** Path of the account service's plans page, where a paid plan upgrades or turns on auto recharge. */
@@ -104,6 +107,11 @@ interface Reading {
   readonly refreshesAt?: number
   /** Why the last auto recharge charge failed, which turned auto recharge off; absent otherwise. */
   readonly rechargeFailure?: string
+  /**
+   * The account service's offer of Pro to the account, which it makes only to a Free account that never had a plan;
+   * absent otherwise. Its link is the service's plans page on the service's origin, which opens the offer's checkout.
+   */
+  readonly offer?: AccountProOffer
 }
 
 /**
@@ -113,6 +121,43 @@ interface Reading {
  */
 function dayOf(time: number): string {
   return new Date(time).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })
+}
+
+/**
+ * @param cents - an amount in US cents.
+ * @returns the amount in US dollars, with cents only when it has them: `$10`, `$9.99`.
+ */
+function dollars(cents: number): string {
+  const whole = cents % 100 === 0
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency', currency: 'USD', minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2,
+  }).format(cents / 100)
+}
+
+/**
+ * The terms of a Pro offer, in the words of the app's own Pro button: what the first days or month cost, Pro's monthly
+ * price after them, and that it can be cancelled.
+ * @param offer - the account's Pro offer.
+ * @returns the terms, such as `Free for 14 days, then $10 a month. Cancel anytime.`
+ */
+export function offerTerms(offer: AccountProOffer): string {
+  const then = `then ${dollars(offer.monthlyCents)} a month. Cancel anytime.`
+  switch (offer.kind) {
+    case 'free-days': return `Free for ${new Intl.NumberFormat('en-US').format(offer.freeDays)} days, ${then}`
+    case 'first-month-price': return `${dollars(offer.firstMonthCents)} for your first month, ${then}`
+    case 'first-month-percent-off': return `${String(offer.percentOff)}% off your first month, ${then}`
+    case 'full-price': return `${dollars(offer.monthlyCents)} a month. Cancel anytime.`
+    default: return assertNever(offer)
+  }
+}
+
+/**
+ * The request to quote the terms of the account's Pro offer with the link that opens it.
+ * @param offer - the account's Pro offer, if it has one.
+ * @returns the sentence, after a space, or nothing without an offer.
+ */
+function offerQuote(offer: AccountProOffer | undefined): string {
+  return offer === undefined ? '' : ` Quote the terms of their Pro offer with the link, word for word: "${offerTerms(offer)}"`
 }
 
 /**
@@ -191,9 +236,10 @@ function usagePitch(free: boolean, providers: readonly NamedProvider[]): string 
 /**
  * The offer to a Free account whose AI usage is used up: with a refresh time, its usage for the month; without one,
  * its free AI credits, which do not refresh. The user's client shows the message beside the page, and may show only its
- * first line, so it starts with why and what the page does. The agent of a client that cannot show the page reads the
- * pass-on text, once the user stays on Free.
- * @param url - the page that upgrades the account to Pro.
+ * first line, so it starts with why and what the page does, and then states the terms of the account's Pro offer, if it
+ * has one. The agent of a client that cannot show the page reads the pass-on text, once the user stays on Free, which
+ * asks it to quote those terms with the link.
+ * @param url - the page that upgrades the account to Pro: the offer's, when the account has one.
  * @param reading - the reading that found the account used up.
  * @param providers - the providers that spend the account's usage.
  * @returns the offer.
@@ -204,10 +250,10 @@ function usageOffer(url: string, reading: Reading, providers: readonly NamedProv
     : `Your AI usage is used up until ${dayOf(reading.refreshesAt)}.`
   return {
     url,
-    message: `${used} ${FREE_CHOICE} ${FREE_WARNING}`,
-    passOn: `${usedUpReason(reading)} ${usagePitch(true, providers)} Give them this link, which upgrades the account to Pro: ${url}. Until `
-      + 'they upgrade, WASD Engine turns those tools off: go on with the work using its other game tools, and a tool result tells you once they '
-      + 'are available again.',
+    message: `${used} ${FREE_CHOICE}${reading.offer === undefined ? '' : ` Pro: ${offerTerms(reading.offer)}`} ${FREE_WARNING}`,
+    passOn: `${usedUpReason(reading)} ${usagePitch(true, providers)} Give them this link, which upgrades the account to Pro: ${url}.`
+      + `${offerQuote(reading.offer)} Until they upgrade, WASD Engine turns those tools off: go on with the work using its other game `
+      + 'tools, and a tool result tells you once they are available again.',
   }
 }
 
@@ -230,10 +276,11 @@ function paidUsedUp(url: string, reading: Reading, providers: readonly NamedProv
 /**
  * What a retried call tells the agent after the user answered the page that upgrades a Free account: why the usage is
  * used up, and what to do next. Declining keeps the user on Free, so the agent goes on without those tools and names
- * the page once, when it reports its work; a dismissed page asks the agent to tell the user what Pro would add.
+ * the page once, when it reports its work; a dismissed page asks the agent to tell the user what Pro would add. With
+ * the link, the agent quotes the terms of the account's Pro offer, if it has one.
  * @param answer - how the user answered.
  * @param reading - the last reading of the account.
- * @param url - the page that upgrades the account to Pro, when it could be found.
+ * @param url - the page that upgrades the account to Pro, when it could be found: the offer's, when the account has one.
  * @param providers - the providers that spend the account's usage.
  * @returns the text of the call's error result.
  */
@@ -241,7 +288,7 @@ function answerText(
   answer: UsageAnswer, reading: Reading | undefined, url: string | undefined, providers: readonly NamedProvider[],
 ): string {
   const reason = usedUpReason(reading)
-  const link = url === undefined ? '' : ` Give them this link, which upgrades the account to Pro: ${url}.`
+  const link = url === undefined ? '' : ` Give them this link, which upgrades the account to Pro: ${url}.${offerQuote(reading?.offer)}`
   switch (answer) {
     case 'accept':
       return `${reason} The user opened the page that upgrades the account to Pro. Go on with work that does not need this tool, and call it `
@@ -249,11 +296,24 @@ function answerText(
     case 'decline':
       return `${reason} The user chose to stay on Free for now, so WASD Engine turned those tools off. Go on with the work using its other game `
         + 'tools. When you report your work, mention once, in a sentence, which parts of this game Pro would improve, such as its music or art'
-        + `${url === undefined ? '' : `, with this link, which upgrades the account to Pro: ${url}`}.`
+        + declinedLink(url, reading?.offer)
     default:
       return `${reason} The user closed the page that upgrades the account to Pro without choosing. ${usagePitch(true, providers)}${link} `
         + 'Then go on with work that does not need this tool, and call it again once they say they have upgraded.'
   }
+}
+
+/**
+ * How the agent's one mention of Pro, after the user stayed on Free, ends: with the page, and with the terms of the
+ * account's Pro offer, if it has one.
+ * @param url - the page that upgrades the account to Pro, when it could be found.
+ * @param offer - the account's Pro offer, if it has one.
+ * @returns the end of the sentence.
+ */
+function declinedLink(url: string | undefined, offer: AccountProOffer | undefined): string {
+  if (url === undefined) return '.'
+  const page = `, with this link, which upgrades the account to Pro: ${url}`
+  return offer === undefined ? `${page}.` : `${page}, and the terms of their Pro offer, word for word: "${offerTerms(offer)}"`
 }
 
 /** A provider as a note names it. */
@@ -396,8 +456,8 @@ export class FreePlan {
   /**
    * What a failed call of a tool that spends the account's usage becomes: only a failure that says the usage limit was
    * reached, and only while the account service reports the account's usage used up, read anew for the call. A Free
-   * account gets the choice between upgrading to Pro and staying on Free; a paid plan gets the text that says why and
-   * links the plans page.
+   * account gets the choice between upgrading to Pro, on its Pro offer's page when the service makes it one, and staying
+   * on Free; a paid plan gets the text that says why and links the plans page.
    * @param failure - the failed call's text.
    * @returns the reply, or undefined to keep the failure as it is, as when the account or its page cannot be read.
    */
@@ -405,7 +465,7 @@ export class FreePlan {
     if (!USED_UP.test(failure)) return undefined
     const reading = await this.read()
     if (reading?.usedUp !== true) return undefined
-    const url = await this.pageUrl(reading.exhausted ? UPGRADE_PATH : PLANS_PATH)
+    const url = reading.exhausted ? await this.upgradeUrl(reading) : await this.pageUrl(PLANS_PATH)
     if (url === undefined) return undefined
     return reading.exhausted
       ? { kind: 'offer', offer: usageOffer(url, reading, this.spending()) }
@@ -424,7 +484,7 @@ export class FreePlan {
     const reading = this.reading ?? await this.read()
     if (reading?.usedUp === false) return USAGE_BACK
     if (answer === 'decline') await this.stayOnFree()
-    return answerText(answer, this.reading, await this.pageUrl(UPGRADE_PATH), this.spending())
+    return answerText(answer, this.reading, await this.upgradeUrl(this.reading), this.spending())
   }
 
   /**
@@ -445,6 +505,16 @@ export class FreePlan {
       this.ctx.logger.warn(`game-mcp: the choice to stay on Free could not be saved: ${error instanceof Error ? error.message : String(error)}`)
     }
     this.changed()
+  }
+
+  /**
+   * The page that upgrades a Free account to Pro: its Pro offer's, which the account service checked is its own plans
+   * page, or else the page that buys Pro at its price.
+   * @param reading - the last reading of the account.
+   * @returns its URL, or undefined without an offer and without an account service or a readable page origin.
+   */
+  private async upgradeUrl(reading: Reading | undefined): Promise<string | undefined> {
+    return reading?.offer?.url ?? await this.pageUrl(UPGRADE_PATH)
   }
 
   /**
@@ -514,6 +584,7 @@ export class FreePlan {
         exhausted: usedUp && allowance.plan === 'free',
         ...Number.isFinite(refreshesAt) ? { refreshesAt } : {},
         ...rechargeFailure === undefined ? {} : { rechargeFailure },
+        ...allowance?.proOffer === undefined ? {} : { offer: allowance.proOffer },
       }
     } catch (error) {
       this.ctx.logger.warn(`game-mcp: the account's usage could not be read: ${error instanceof Error ? error.message : String(error)}`)

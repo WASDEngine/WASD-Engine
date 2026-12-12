@@ -35,6 +35,7 @@ import {
   type WasdengineQuotaHandoffInjected, type WasdengineUsageTileInjected,
 } from './wasdengine-usage-tile.tsx'
 import { wasdengineSidebarProOffer, wasdengineSidebarUsage, wasdengineUsageReads } from './wasdengine-sidebar-usage.ts'
+import { proOfferLabel, proOfferTerms } from './wasdengine-pro-offer-copy.ts'
 import { DESKTOP_ONBOARDING_NAMESPACE, type OnboardingSettings } from '../onboarding-settings.ts'
 import { DesktopOnboardingController } from './onboarding-state.ts'
 import { readOnboardingApiKeyPresence } from './onboarding-credentials.ts'
@@ -352,7 +353,7 @@ export function apply(ctx: Context): void {
     }),
   }, WasdengineQuotaHandoff)))
   // WASD Engine: a turn the gateway refused because the account's AI usage is used up ends in the transcript with the
-  // out-of-usage tile, in place of Chat's failure row and Failed status.
+  // out-of-usage tile, in place of Chat's failure row and Failed status. A Free account's Pro offer has the sidebar's words.
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('conversation.chat.turn-failure.row', () => ctx.slots.register({
     name: 'conversation.chat.turn-failure.row', locale: 'settings.account',
     select: owner => owner.code === 'ACCOUNT_QUOTA' ? owner : null,
@@ -360,6 +361,9 @@ export function apply(ctx: Context): void {
       hooks: { account: operations.hooks.account },
       ...nativePlatform === undefined ? {} : { openPlatformPage: platformPageOpener(refreshAccount) },
       refreshAccount,
+      offerOf: ({ proOffer }, t) => proOffer === undefined ? undefined : {
+        label: proOfferLabel(proOffer, t), terms: proOfferTerms(proOffer, t), url: proOffer.url,
+      },
     }),
   }, WasdengineUsageTile)))
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('conversation.chat.turn-failure.status', () => ctx.slots.register({

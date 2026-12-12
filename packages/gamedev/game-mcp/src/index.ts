@@ -11,8 +11,8 @@
  * Every user signs in to WASD Engine, so while the account plugin reports no stored sign-in the server refuses each tool
  * call with a message that asks the user to sign in; a Host without the account plugin runs every call. Once the
  * account's AI usage is used up, a failed call of a tool that spends it tells the agent why and gives the page that gets
- * more, a Free account is offered the upgrade to Pro, and a user who stays on Free is offered no such tool until the
- * usage refreshes (`free-plan.ts`). The `gameMcp`
+ * more, a Free account is offered the upgrade to Pro, on the terms of its Pro offer when the account service makes it
+ * one, and a user who stays on Free is offered no such tool until the usage refreshes (`free-plan.ts`). The `gameMcp`
  * Remote streams the endpoint, the setup prompt, and the agents seen to the window and tells it whether a game
  * project's folder holds a game yet (`projectState`), the `game-mcp/reveal` event asks the window to show a Session, the
  * `game-mcp/tool-result` event reports each finished call of a provider tool, and the `game-mcp/project-created` event

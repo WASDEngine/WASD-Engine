@@ -28,7 +28,10 @@ type Translate = PropsLocale<'settings.account'>['t']
 export interface UsageTileOffer {
   /** The button's label, such as "Try Pro for free". */
   readonly label: string
-  /** The offer's terms, shown under the text, such as "14 days free, then $10 a month"; absent when the label says all. */
+  /**
+   * The offer's terms, shown under the text, such as "Free for 14 days, then $10 a month. Cancel anytime."; absent when
+   * the label says all.
+   */
   readonly terms?: string
   /** The account service's page that opens the offer's checkout, opened in the browser. */
   readonly url: string

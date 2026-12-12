@@ -23,10 +23,11 @@
  * up (`free-plan.ts`), reaches such a client the same way, as the page that upgrades the account to Pro, but without
  * state, so the user's answer holds however late it comes: declining the page keeps the user on Free, and every retry
  * tells the agent why the usage is used up and what to do next. Other clients get a text that says why, asks the agent
- * to tell the user what Pro would add to their game, and gives the page, and the user stays on Free unless they
- * upgrade. A paid plan's failure becomes such a text with the plans page, for every client. MCP sends the server
- * instructions once per connection, so the first tool result an agent gets after the providers that spend the usage
- * turned off, or on again, ends with a note that names them.
+ * to tell the user what Pro would add to their game, and gives the page, with the terms of the account's Pro offer when
+ * the account service makes it one, and the user stays on Free unless they upgrade. A paid plan's failure becomes such
+ * a text with the plans page, for every client. MCP sends the server instructions once per connection, so the first
+ * tool result an agent gets after the providers that spend the usage turned off, or on again, ends with a note that
+ * names them.
  * @module @deepseek-ai/dsh-game-mcp/src/server
  */
 import { randomBytes } from 'node:crypto'
