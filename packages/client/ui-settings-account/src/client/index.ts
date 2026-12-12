@@ -30,7 +30,10 @@ import {
   AGENT_LOGOS_SLOT, AGENTS_STEP_SLOT, WasdengineDesktopOnboardingEntry, type WasdengineDesktopOnboardingInjected,
 } from './wasdengine-onboarding-agents.tsx'
 import { AREAS_STEP_SLOT } from './wasdengine-onboarding-areas.ts'
-import { AccountQuotaNotice, type AccountQuotaNoticeInjected } from './AccountQuotaNotice.tsx'
+import {
+  WasdengineQuotaHandoff, WasdengineUsageStatus, WasdengineUsageTile,
+  type WasdengineQuotaHandoffInjected, type WasdengineUsageTileInjected,
+} from './wasdengine-usage-tile.tsx'
 import { DESKTOP_ONBOARDING_NAMESPACE, type OnboardingSettings } from '../onboarding-settings.ts'
 import { DesktopOnboardingController } from './onboarding-state.ts'
 import { readOnboardingApiKeyPresence } from './onboarding-credentials.ts'
@@ -336,14 +339,32 @@ export function apply(ctx: Context): void {
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.models.sign-in', () => ctx.slots.register({
     name: 'settings.models.sign-in', locale: 'settings.account', inject: () => operations,
   }, AccountOnboarding)))
+  // WASD Engine: the out-of-usage tile speaks for the quota notice of an account whose service reports its allowance;
+  // the handoff falls back to upstream's AccountQuotaNotice otherwise.
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('shell.quota-notice', () => ctx.slots.register({
     name: 'shell.quota-notice', locale: 'settings.account',
     select: owner => owner.code === 'ACCOUNT_QUOTA' ? owner : null,
-    inject: (): AccountQuotaNoticeInjected => ({
+    inject: (): WasdengineQuotaHandoffInjected => ({
       hooks: { account: operations.hooks.account, platformPage: platformPages },
       ...nativePlatform === undefined ? {} : { openPlatformPage: platformPageOpener(refreshAccount) },
+      refreshAccount,
     }),
-  }, AccountQuotaNotice)))
+  }, WasdengineQuotaHandoff)))
+  // WASD Engine: a turn the gateway refused because the account's AI usage is used up ends in the transcript with the
+  // out-of-usage tile, in place of Chat's failure row and Failed status.
+  ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('conversation.chat.turn-failure.row', () => ctx.slots.register({
+    name: 'conversation.chat.turn-failure.row', locale: 'settings.account',
+    select: owner => owner.code === 'ACCOUNT_QUOTA' ? owner : null,
+    inject: (): WasdengineUsageTileInjected => ({
+      hooks: { account: operations.hooks.account },
+      ...nativePlatform === undefined ? {} : { openPlatformPage: platformPageOpener(refreshAccount) },
+      refreshAccount,
+    }),
+  }, WasdengineUsageTile)))
+  ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('conversation.chat.turn-failure.status', () => ctx.slots.register({
+    name: 'conversation.chat.turn-failure.status', locale: 'settings.account',
+    select: owner => owner.code === 'ACCOUNT_QUOTA' ? owner : null,
+  }, WasdengineUsageStatus)))
   if (nativePlatform !== undefined) {
     ctx.slots.inject('shell.overlay', () => ctx.slots.register({
       name: 'shell.overlay', id: 'account.platform-page', locale: 'settings.account',

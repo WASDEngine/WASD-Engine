@@ -134,10 +134,13 @@ describe('Chat apply wiring', () => {
       expect(notice.getSnapshot()).toBeNull()
       ;(face.dismissNotice as QuotaNoticeInjected['dismissNotice'])()
       expect(notice.getSnapshot()).toBeNull()
-      // The turn-error row carries neither a transient notice nor a chain child.
+      // The turn-error row carries no transient notice; WASD Engine: its only chain child is the failure seat, and the
+      // turn-process row's is the Failed status seat.
       const row = b.runtime.slots.entries('conversation.chat.node').find(entry => entry.options.key === 'turn-error')!
       expect(row.inject).toBeUndefined()
-      expect(row.children).toBeUndefined()
+      expect(row.children).toEqual({ 'conversation.chat.turn-failure.row': { kind: 'chain', scope: 'session' } })
+      const process = b.runtime.slots.entries('conversation.chat.node').find(entry => entry.options.key === 'turn-process')!
+      expect(process.children).toEqual({ 'conversation.chat.turn-failure.status': { kind: 'chain', scope: 'session' } })
     } finally {
       await b.runtime.dispose()
     }

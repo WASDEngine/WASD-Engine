@@ -1,15 +1,23 @@
 import { memo } from 'react'
 import { IconChevronDownOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ChatNodeViewProps } from '../contract/slots.ts'
 import { turnProcessAlwaysOpen } from '../contract/turn-process.ts'
+import { displayFailure } from '../conversation-nodes/event-projection.ts'
 import { formatRunDuration } from './message-chrome.ts'
 import a11yCss from './accessibility.module.css'
 import css from './TurnProcessNodeView.module.css'
 
-/** Settled Turn duration and process disclosure above its content. */
+/**
+ * Settled Turn duration and process disclosure above its content.
+ * WASD Engine: for a failed Turn, an entry of `conversation.chat.turn-failure.status` that the failure elects renders in
+ * place of the status and its announcement.
+ */
 export const TurnProcessNodeView = memo(function TurnProcessNodeView({
-  node, turnProcess, t,
-}: ChatNodeViewProps<'turn-process'>) {
+  node, turnProcess, renderSlotChain, t,
+}: ChatNodeViewProps<'turn-process'> & {
+  renderSlotChain: PropsRenderSlots<'conversation.chat.turn-failure.status'>['renderSlotChain']
+}) {
   if (turnProcess === undefined) throw new Error('turn-process node requires Turn process owner state')
   const open = !turnProcess.foldable || turnProcess.open
   const turn = node.location.kind === 'turn' || node.location.kind === 'step'
@@ -31,7 +39,7 @@ export const TurnProcessNodeView = memo(function TurnProcessNodeView({
   const announcement = stopped ? t('message.stopped')
     : reason === 'error' ? t('message.turnProcess.failed')
       : t('message.turnProcess.worked')
-  return (
+  const status = (
     <>
       <span className={a11yCss.visuallyHidden} role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
       <button
@@ -59,4 +67,10 @@ export const TurnProcessNodeView = memo(function TurnProcessNodeView({
       </button>
     </>
   )
+  const ended = turn.end?.data.reason
+  if (ended?.kind !== 'error') return status
+  const failure = displayFailure(ended.error)
+  return renderSlotChain('conversation.chat.turn-failure.status', {
+    turn: node.data.turn, message: failure.message, ...failure.code === undefined ? {} : { code: failure.code },
+  }, { fallback: status })
 })

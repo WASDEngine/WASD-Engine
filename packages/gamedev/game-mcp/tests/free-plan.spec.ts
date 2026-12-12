@@ -1,11 +1,13 @@
 /**
- * A Free account whose AI usage is used up, as agents connected through WASD Engine's MCP server meet it: a failed call
- * of a tool that spends the usage becomes the page that upgrades the account to Pro for a client that shows pages, where
- * declining stays on Free, or a text the agent passes on for every other client. A user who stays on Free is offered no
- * provider that spends the usage, with nothing telling the agent why, until the account has usage again or the usage
- * refreshes; the choice outlives a restart. A Free account whose free credits, which do not refresh, are used up is told
- * so, and its choice lasts a day. An agent that received the server instructions before such a change gets a note, once,
- * that names the providers turned off or on. A paid plan's used-up usage, and other failures, stay as they are.
+ * A WASD Engine account whose AI usage is used up, as agents connected through WASD Engine's MCP server meet it. For a
+ * Free account, a failed call of a tool that spends the usage becomes the page that upgrades the account to Pro for a
+ * client that shows pages, where declining stays on Free, or a text for every other client; every text tells the agent
+ * why the tool cannot run, asks it to tell the user what Pro would add to their game, and gives the page. A user who
+ * stays on Free is offered no provider that spends the usage until the account has usage again or the usage refreshes;
+ * the choice outlives a restart. A Free account whose free credits, which do not refresh, are used up is told so, and
+ * its choice lasts a day. A paid plan's failure becomes such a text with the plans page, and its providers stay. An
+ * agent that received the server instructions before such a change gets a note, once, that names the providers turned
+ * off or on. A failure that is not about usage, or that the account service no longer reports, stays as it is.
  */
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -16,19 +18,43 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DISMISSED, FREE_PLAN_FILE, providersNote, STAYING, UPGRADING } from '../src/free-plan.ts'
+import { FREE_PLAN_FILE, providersNote } from '../src/free-plan.ts'
 import GameMcpServer, { type GameMcpProvider, type GameMcpView } from '../src/index.ts'
 
 const TIMEOUT = 30_000
 const SITE = 'https://site.test'
 const UPGRADE = `${SITE}/upgrade?plan=pro`
+const PLANS = `${SITE}/upgrade`
 const USED_UP = 'Usage limit reached: the AI usage that the WASD Engine Free plan includes this month, and your credits, are used up. '
   + 'Pass this on to the user, then try again once they have upgraded their WASD Engine plan or turned on auto recharge.'
+
+/** What the agent reads of the account and what more usage gives its game, as the texts below start and continue. */
+const MONTH = 'The user\'s WASD Engine Free plan has used up its AI usage for this month, so WASD Engine\'s tools that spend AI usage cannot run '
+  + 'until the usage refreshes on December 1.'
+const CREDITS = 'The user\'s WASD Engine Free plan has used up its free AI credits, which do not refresh, so WASD Engine\'s tools that spend AI '
+  + 'usage cannot run.'
+const GAIN = 'WASD Engine\'s Voices (voices_*) tools, which give a game full-quality voices, sound effects, music, and art; without them, its '
+  + 'audio and art come from procedural tools and sound and look simpler. Name the parts of this game that would gain from them.'
+const PRO_PITCH = `Tell the user, in a sentence or two, what upgrading to Pro would add to the game you are making: Pro includes AI usage every month for ${GAIN}`
+const LINK = `Give them this link, which upgrades the account to Pro: ${UPGRADE}.`
+
+/** What a retried call tells the agent after the user answered the page that upgrades the account. */
+const OPENED = `${MONTH} The user opened the page that upgrades the account to Pro. Go on with work that does not need this tool, and call it `
+  + 'again once they say they have upgraded.'
+const DECLINED = (reason: string): string => `${reason} The user chose to stay on Free for now, so WASD Engine turned those tools off. Go on `
+  + 'with the work using its other game tools. When you report your work, mention once, in a sentence, which parts of this game Pro would '
+  + `improve, such as its music or art, with this link, which upgrades the account to Pro: ${UPGRADE}.`
+const DISMISSED = `${MONTH} The user closed the page that upgrades the account to Pro without choosing. ${PRO_PITCH} ${LINK} Then go on with `
+  + 'work that does not need this tool, and call it again once they say they have upgraded.'
+
+/** What the agent of a client that shows no pages reads, once the user stays on Free. */
+const PASS_ON = (reason: string): string => `${reason} ${PRO_PITCH} ${LINK} Until they upgrade, WASD Engine turns those tools off: go on with the `
+  + 'work using its other game tools, and a tool result tells you once they are available again.'
 
 let root: string
 let ctx: Context
 let started: { readonly server: GameMcpServer; readonly url: string; readonly token: string } | undefined
-let usage: { plan: 'free' | 'pro'; usedUp: boolean; refreshesAt?: string }
+let usage: { plan?: 'free' | 'pro' | 'max'; usedUp: boolean; refreshesAt?: string; failure?: string }
 let reads: number
 
 beforeEach(async () => {
@@ -59,7 +85,8 @@ async function composition(): Promise<Context> {
         status: 'ready', value: [], bonusWallets: [],
         allowance: {
           remainingPercent: 0, remainingShare: 0, ...(usage.refreshesAt === undefined ? {} : { refreshesAt: usage.refreshesAt }),
-          plan: usage.plan, usedUp: usage.usedUp,
+          ...(usage.plan === undefined ? {} : { plan: usage.plan }), usedUp: usage.usedUp,
+          ...(usage.failure === undefined ? {} : { autoRecharge: { enabled: false, failure: usage.failure } }),
         },
       })
     },
@@ -78,7 +105,7 @@ const make = defineTool({
   },
   execute: (args) => {
     if (args.what === 'nothing') throw new Error('what must name a sound.')
-    if (usage.usedUp) throw new Error(USED_UP)
+    if (usage.usedUp || args.what === 'a late refusal') throw new Error(USED_UP)
     return Promise.resolve({ made: args.what })
   },
 })
@@ -170,14 +197,14 @@ describe('a Free account whose usage is used up', () => {
     expect(await names(client)).toEqual(['search_game_tools', 'call_game_tool', 'create_game_project', 'voices_make', 'free_echo'])
     const result = await client.callTool({ name: 'voices_make', arguments: { what: 'a door' } })
     expect(asked).toEqual([expect.objectContaining({ mode: 'url', url: UPGRADE })])
-    const message = (asked[0] as { readonly message: string }).message
-    expect(message).toContain('Your WASD Engine Free plan has used up its AI usage for this month (it refreshes on December 1).')
-    expect(message).toContain('decline to stay on Free')
-    expect(message).toContain('the quality of generated audio, video, 3D models, animations, and graphics will decrease')
-    // The agent learns only that the tool is not available now, and which tools are off: nothing names the plan or a price.
+    // The user's client may show only the first line of the message: it starts with why and what the page does.
+    expect((asked[0] as { readonly message: string }).message).toBe('Your AI usage is used up until December 1. Upgrade to Pro for full-quality '
+      + 'audio and art, or decline to stay on Free. On Free you can keep using WASD Engine, but the quality of generated audio, video, 3D models, '
+      + 'animations, and graphics will decrease.')
+    // The agent learns why, which tools are off, and the page to mention once; no text names a price, which the page states.
     expect(result.isError).toBe(true)
-    expect(text(result)).toBe(`${STAYING}\n${OFF}`)
-    expect(text(result)).not.toMatch(/free|pro\b|plan|paid|pay|price|usage|upgrade/iu)
+    expect(text(result)).toBe(`${DECLINED(MONTH)}\n${OFF}`)
+    expect(text(result)).not.toMatch(/\$|price/iu)
 
     // The provider is gone from the list, the search, and calls by name; the other tools stay.
     expect(await names(client)).toEqual(['search_game_tools', 'call_game_tool', 'create_game_project', 'free_echo'])
@@ -211,7 +238,7 @@ describe('a Free account whose usage is used up', () => {
     const { client: asker } = await asking('decline')
     const other = await connect(MODERN, 'codex')
     expect(text(await other.callTool({ name: 'free_echo', arguments: { text: 'hi' } }))).toBe('echo: hi')
-    expect(text(await asker.callTool({ name: 'voices_make', arguments: { what: 'a door' } }))).toBe(`${STAYING}\n${OFF}`)
+    expect(text(await asker.callTool({ name: 'voices_make', arguments: { what: 'a door' } }))).toBe(`${DECLINED(MONTH)}\n${OFF}`)
     // The other agent received its instructions before: its next result tells it, once.
     expect(text(await other.callTool({ name: 'free_echo', arguments: { text: 'hi' } }))).toBe(`echo: hi\n${OFF}`)
     expect(text(await other.callTool({ name: 'free_echo', arguments: { text: 'hi' } }))).toBe('echo: hi')
@@ -244,9 +271,9 @@ describe('a Free account whose usage is used up', () => {
     expect(asked).toHaveLength(2)
   }, TIMEOUT)
 
-  it('keeps the providers when the user opens the page or dismisses it, and says only what the agent should do', async () => {
+  it('keeps the providers when the user opens the page or dismisses it, and asks the agent to make the case once dismissed', async () => {
     const opened = await asking('accept')
-    expect(text(await opened.client.callTool({ name: 'voices_make', arguments: { what: 'a door' } }))).toBe(UPGRADING)
+    expect(text(await opened.client.callTool({ name: 'voices_make', arguments: { what: 'a door' } }))).toBe(OPENED)
     expect(await names(opened.client)).toContain('voices_make')
     await ctx.fiber.dispose()
     ctx = await composition()
@@ -276,7 +303,7 @@ describe('a Free account whose usage is used up', () => {
     const decline = { name: 'voices_make', arguments: { what: 'a door' }, inputResponses: { usage: { action: 'decline' } } }
     const answered = await again.callTool(decline)
     expect(answered.isError).toBe(true)
-    expect(text(answered)).toBe(`${STAYING}\n${OFF}`)
+    expect(text(answered)).toBe(`${DECLINED(MONTH)}\n${OFF}`)
     expect(await names(again)).not.toContain('voices_make')
     expect(JSON.parse(await readFile(join(root, 'data', FREE_PLAN_FILE), 'utf8'))).toEqual({ version: 1, until: '2026-12-01T00:00:00.000Z' })
   }, TIMEOUT)
@@ -285,10 +312,7 @@ describe('a Free account whose usage is used up', () => {
     const client = await connect()
     const result = await client.callTool({ name: 'voices_make', arguments: { what: 'a door' } })
     expect(result.isError).toBe(true)
-    expect(text(result)).toBe('Pass this on to the user, with its link, then go on with the work without this tool: Your WASD Engine Free plan has '
-      + 'used up its AI usage for this month (it refreshes on December 1). To upgrade to Pro, open https://site.test/upgrade?plan=pro. Or stay '
-      + 'on Free: On Free you can keep using WASD Engine, but the quality of generated audio, video, 3D models, animations, and graphics will '
-      + `decrease.\n${OFF}`)
+    expect(text(result)).toBe(`${PASS_ON(MONTH)}\n${OFF}`)
     expect(await names(client)).not.toContain('voices_make')
   }, TIMEOUT)
 
@@ -297,9 +321,10 @@ describe('a Free account whose usage is used up', () => {
     const { client, asked } = await asking('decline')
     const result = await client.callTool({ name: 'voices_make', arguments: { what: 'a door' } })
     const message = (asked[0] as { readonly message: string }).message
-    expect(message).toContain('Your WASD Engine Free plan has used up its free AI credits. Open the page to upgrade to Pro, or decline to stay on Free.')
+    expect(message.startsWith('Your free AI credits are used up. Upgrade to Pro for full-quality audio and art, or decline to stay on Free. '))
+      .toBe(true)
     expect(message).not.toMatch(/month|refresh/iu)
-    expect(text(result)).toBe(`${STAYING}\n${OFF}`)
+    expect(text(result)).toBe(`${DECLINED(CREDITS)}\n${OFF}`)
     // The credits do not refresh: the choice lasts a day, and then a failed call asks again.
     const stored = JSON.parse(await readFile(join(root, 'data', FREE_PLAN_FILE), 'utf8')) as { readonly version: number; readonly until: string }
     expect(stored.version).toBe(1)
@@ -316,9 +341,7 @@ describe('a Free account whose usage is used up', () => {
     usage = { plan: 'free', usedUp: true }
     const client = await connect()
     const result = await client.callTool({ name: 'voices_make', arguments: { what: 'a door' } })
-    expect(text(result)).toBe('Pass this on to the user, with its link, then go on with the work without this tool: Your WASD Engine Free plan has '
-      + 'used up its free AI credits. To upgrade to Pro, open https://site.test/upgrade?plan=pro. Or stay on Free: On Free you can keep using '
-      + `WASD Engine, but the quality of generated audio, video, 3D models, animations, and graphics will decrease.\n${OFF}`)
+    expect(text(result)).toBe(`${PASS_ON(CREDITS)}\n${OFF}`)
   }, TIMEOUT)
 
   it('stays on Free after a restart, until the usage refreshes', async () => {
@@ -332,18 +355,60 @@ describe('a Free account whose usage is used up', () => {
     vi.setSystemTime(new Date('2026-12-01T00:00:01Z'))
     expect(await names(again)).toContain('voices_make')
   }, TIMEOUT)
+
+  it('is told to call the tool again when the account has usage by the time an answer reaches WASD Engine after a restart', async () => {
+    const manual = await connect({ ...PAGES, inputRequired: { autoFulfill: false } })
+    await manual.callTool({ name: 'voices_make', arguments: { what: 'a door' } }, { allowInputRequired: true })
+    await ctx.fiber.dispose()
+    usage = { ...usage, plan: 'pro', usedUp: false }
+    ctx = await composition()
+    const again = await connect(MODERN)
+    const decline = { name: 'voices_make', arguments: { what: 'a door' }, inputResponses: { usage: { action: 'decline' } } }
+    expect(text(await again.callTool(decline))).toBe('The user\'s WASD Engine account has AI usage again. Call the tool again.')
+    await expect(stat(join(root, 'data', FREE_PLAN_FILE))).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await names(again)).toContain('voices_make')
+  }, TIMEOUT)
+})
+
+describe('a paid plan whose usage is used up', () => {
+  it('tells the agent why, asks it to make the case for more usage, and gives the plans page, keeping the providers', async () => {
+    usage = { ...usage, plan: 'pro' }
+    const { client, asked } = await asking('decline')
+    const result = await client.callTool({ name: 'voices_make', arguments: { what: 'a door' } })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toBe('The AI usage that the user\'s WASD Engine Pro plan includes this month, and their credits, are used up, so WASD '
+      + 'Engine\'s tools that spend AI usage cannot run until the usage refreshes on December 1. Tell the user, in a sentence or two, what more AI '
+      + `usage would add to the game you are making: it runs ${GAIN} Give them this link to the plans page, where they can upgrade the plan or `
+      + `turn on auto recharge: ${PLANS}. Then go on with work that does not need this tool, and call it again once they say they have upgraded `
+      + 'or turned on auto recharge.')
+    // No page is put to the user, and no choice is recorded: the providers stay for the agent to call again.
+    expect(asked).toEqual([])
+    await expect(stat(join(root, 'data', FREE_PLAN_FILE))).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await names(client)).toContain('voices_make')
+  }, TIMEOUT)
+
+  it('offers the top plan only auto recharge, and says why auto recharge turned off', async () => {
+    usage = { usedUp: true, refreshesAt: '2026-12-01T00:00:00Z', failure: 'Your card was declined' }
+    const client = await connect()
+    expect(text(await client.callTool({ name: 'voices_make', arguments: { what: 'a door' } }))).toBe('The AI usage that the user\'s WASD Engine '
+      + 'plan includes this month, and their credits, are used up, so WASD Engine\'s tools that spend AI usage cannot run until the usage '
+      + 'refreshes on December 1. Auto recharge is off because its last charge failed: Your card was declined. Tell the user, in a sentence or '
+      + `two, what more AI usage would add to the game you are making: it runs ${GAIN} Give them this link to the plans page, where they can `
+      + `turn on auto recharge: ${PLANS}. Then go on with work that does not need this tool, and call it again once they say they have turned `
+      + 'on auto recharge.')
+  }, TIMEOUT)
 })
 
 describe('failures that stay as they are', () => {
-  it('a paid plan\'s used-up usage, and a failure that is not about usage', async () => {
-    usage = { ...usage, plan: 'pro' }
+  it('a failure that is not about usage, and a refusal the account service no longer reports', async () => {
+    usage = { ...usage, usedUp: false }
     const { client, asked } = await asking('decline')
-    expect(text(await client.callTool({ name: 'voices_make', arguments: { what: 'a door' } }))).toBe(USED_UP)
-    usage = { ...usage, plan: 'free' }
     const before = reads
     expect(text(await client.callTool({ name: 'voices_make', arguments: { what: 'nothing' } }))).toBe('what must name a sound.')
     // Only a failure that says the limit was reached reads the account.
     expect(reads).toBe(before)
+    expect(text(await client.callTool({ name: 'voices_make', arguments: { what: 'a late refusal' } }))).toBe(USED_UP)
+    expect(reads).toBe(before + 1)
     expect(asked).toEqual([])
     expect(await names(client)).toContain('voices_make')
   }, TIMEOUT)
