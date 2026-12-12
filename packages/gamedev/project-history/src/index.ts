@@ -1,0 +1,758 @@
+/**
+ * Version history and account backup of game projects. A version of a game project folder is saved when an agent
+ * turn starts and when it ends, and between turns while the project is in use, in a version store of its own outside
+ * the project, so the user's own Git repository stays untouched. The `projectHistory` Remote lists the versions,
+ * restores a version or some of its files, and undoes a turn; after a change the agents of the project's Sessions get a
+ * note naming the changed files. With the signed-in account's backups on, versions upload to the account and a newer
+ * version saved on another computer replaces the files here, so a game continues on another computer.
+ * @module @deepseek-ai/dsh-project-history
+ */
+import { realpath } from 'node:fs/promises'
+import { basename, isAbsolute, relative } from 'node:path'
+import type { Context } from '@deepseek-ai/cordis'
+import z from '@deepseek-ai/schemastery'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type {} from '@deepseek-ai/dsh-deepseek-account'
+import { resolveGit } from '@deepseek-ai/dsh-git-runtime'
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-tools'
+import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import type {} from '@deepseek-ai/dsh-working-directory'
+import type {} from '@deepseek-ai/dsh-workspace'
+import { AccountApiError, type AccountAccess } from './account-api.ts'
+import { gitAtLeast } from './git.ts'
+import { HistoryError, Project, ProjectHistory, versionId, Work } from './history.ts'
+import { handoffMessage, noteMessage, type NoteCause } from './notes.ts'
+import { accountFingerprint, projectName } from './project-file.ts'
+import { UndoConflictError, type StoredVersion } from './store.ts'
+import { SyncEngine, SyncError } from './sync.ts'
+import type {
+  AccountProjectsView, BackupSettingsView, ChangedFileView, DownloadedProjectView, HistoryPage, ProjectId,
+  ProjectStatusView, RestoreResultView, SyncChoice, SyncView, VersionView,
+} from './types.ts'
+
+export type * from './types.ts'
+
+/** Configuration of the `project-history` row; every field but `dataRoot` has a default. */
+export interface Config {
+  /** Folder of the version stores, this computer's id, and temporary pack files. */
+  dataRoot: string
+  /** Git exclude patterns of what stays out of versions, besides each project's own `.gitignore` files. */
+  excludes: string[]
+  /** Bytes a file not yet in a version may hold; a larger one stays out until it shrinks. */
+  maxFileBytes: number
+  /** Files a project may hold when its first version is saved; a larger project keeps no versions. */
+  maxProjectFiles: number
+  /** Bytes a project may hold when its first version is saved. */
+  maxProjectBytes: number
+  /** Milliseconds between the versions that save changes made between turns, in projects in use. */
+  snapshotIntervalMs: number
+  /** Milliseconds after its last turn, version, or view in the app during which a project counts as in use. */
+  activeMs: number
+  /**
+   * Milliseconds after its last turn or view in the app during which this computer keeps holding a backed-up project,
+   * so other computers show it open here; the account lets another computer take it some minutes after that.
+   */
+  holdMs: number
+  /** Milliseconds a turn's first tool waits for a newer version from another computer to replace the project's files. */
+  turnSyncWaitMs: number
+  /** Days during which every version is kept. */
+  keepAllDays: number
+  /** Days during which the newest version of each hour is kept; older versions keep the newest of each day. */
+  keepHourlyDays: number
+  /** Absolute path of the Git program the stores use, instead of the shipped Git or the computer's own. */
+  gitPath?: string
+  /** Milliseconds one Git command may run. */
+  gitTimeoutMs: number
+  /** Bytes of output one Git command may return. */
+  gitOutputMaxBytes: number
+  /** Milliseconds after the plugin starts before the first sync of every project. */
+  syncStartDelayMs: number
+  /** Milliseconds between syncs of every project. */
+  syncIntervalMs: number
+  /** Milliseconds after a turn's version before its project syncs. */
+  syncAfterTurnMs: number
+  /** Milliseconds one request to the WASD Engine site may take. */
+  requestTimeoutMs: number
+  /** Most of the account's newest versions a download lists in History. */
+  downloadVersions: number
+  /** Most files one note to an agent names; the rest are counted. */
+  noteMaxFiles: number
+  /** Most of the latest prompts that the first conversation in a downloaded project is told about. */
+  handoffPrompts: number
+  /** Most versions one History page holds. */
+  pageSize: number
+}
+
+/** What stays out of versions by default: Godot's caches and exports, WASD Engine's build files, and system files. */
+const DEFAULT_EXCLUDES = [
+  '/.godot/',
+  '/.import/',
+  '/android/',
+  '/.wasdengine/*',
+  '!/.wasdengine/project.json',
+  '!/.wasdengine/game.json',
+  '.DS_Store',
+  'Thumbs.db',
+  'desktop.ini',
+  'node_modules/',
+  '__pycache__/',
+  '*.pyc',
+  '.venv/',
+  '*.tmp',
+]
+
+/** The oldest Git a version store runs with. */
+const MINIMUM_GIT = '2.26'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Version history and account backup of game projects. */
+    projectHistory: ProjectHistoryService
+  }
+}
+
+/** A note about changed files, kept for Sessions that resume later in this run. */
+interface PendingNote {
+  readonly at: number
+  readonly directory: string
+  readonly cause: NoteCause
+  readonly changed: readonly ChangedFileView[]
+  readonly delivered: Set<string>
+}
+
+/** Most notes a project keeps for Sessions that resume later. */
+const KEPT_NOTES = 20
+
+/** Owner of the versions saved around agent turns, the `projectHistory` Remote, and the account backup. */
+export default class ProjectHistoryService extends TypertRemoteService {
+  static inject = ['typert']
+  static Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.object({
+    dataRoot: z.string().required(),
+    excludes: z.array(z.string()).default(DEFAULT_EXCLUDES),
+    maxFileBytes: z.natural().min(1).default(100 * 1024 * 1024),
+    maxProjectFiles: z.natural().min(1).default(50_000),
+    maxProjectBytes: z.natural().min(1).default(4 * 1024 * 1024 * 1024),
+    snapshotIntervalMs: z.natural().min(1000).default(5 * 60_000),
+    activeMs: z.natural().min(1000).default(30 * 60_000),
+    holdMs: z.natural().min(1000).default(5 * 60_000),
+    turnSyncWaitMs: z.natural().default(15_000),
+    keepAllDays: z.natural().min(1).default(14),
+    keepHourlyDays: z.natural().min(1).default(60),
+    gitPath: z.string(),
+    gitTimeoutMs: z.natural().min(1000).default(5 * 60_000),
+    gitOutputMaxBytes: z.natural().min(1024 * 1024).default(256 * 1024 * 1024),
+    syncStartDelayMs: z.natural().default(10_000),
+    syncIntervalMs: z.natural().min(1000).default(2 * 60_000),
+    syncAfterTurnMs: z.natural().default(2_000),
+    requestTimeoutMs: z.natural().min(1000).default(30_000),
+    downloadVersions: z.natural().min(1).default(500),
+    noteMaxFiles: z.natural().min(1).default(30),
+    handoffPrompts: z.natural().min(1).default(10),
+    pageSize: z.natural().min(1).default(50),
+  })
+
+  private readonly history: ProjectHistory
+  private readonly sync: SyncEngine
+  private readonly config: Config
+  /** The project of each Session's open turn, once opened. */
+  private readonly turns = new Map<string, Promise<Project | undefined>>()
+  /** The first line of each open turn's prompt, by Session id. */
+  private readonly labels = new Map<string, string>()
+  private readonly notes: PendingNote[] = []
+  private readonly syncTimers = new Map<string, NodeJS.Timeout>()
+  /** The store and sync work this plugin started, which its disposal waits for. */
+  private readonly work = new Work()
+  /** Set once disposal starts: no new turn, version, or sync work starts. */
+  private closing = false
+
+  /**
+   * Observe turns, save versions on a timer, and sync on a timer, for the plugin's lifetime.
+   * @param ctx - plugin context; the listeners, timers, and Remote live as long as it.
+   * @param config - validated configuration.
+   */
+  constructor(ctx: Context, config: Config) {
+    super(ctx, 'projectHistory', { namespace: 'projectHistory' })
+    this.config = config
+    if (!isAbsolute(config.dataRoot)) throw new Error(`project-history: dataRoot must be an absolute path, not ${config.dataRoot}`)
+    let git: Promise<string | undefined> | undefined
+    const warn = (message: string): void => { ctx.logger.warn(message) }
+    this.history = new ProjectHistory({
+      dataRoot: config.dataRoot,
+      git: () => git ??= findGit(config).catch((error: unknown) => {
+        warn(`project-history: no Git for version stores: ${messageOf(error)}`)
+        return undefined
+      }),
+      excludes: { patterns: config.excludes, maxFileBytes: config.maxFileBytes },
+      limits: { timeoutMs: config.gitTimeoutMs, outputMaxBytes: config.gitOutputMaxBytes },
+      maxProjectFiles: config.maxProjectFiles,
+      maxProjectBytes: config.maxProjectBytes,
+      retention: { keepAllMs: config.keepAllDays * DAY_MS, keepHourlyMs: config.keepHourlyDays * DAY_MS },
+      account: async () => (await this.access())?.account,
+      warn,
+      work: this.work,
+    })
+    this.sync = new SyncEngine({
+      history: this.history,
+      dataRoot: config.dataRoot,
+      access: () => this.access(),
+      requestTimeoutMs: config.requestTimeoutMs,
+      accountRefreshMs: Math.min(config.syncIntervalMs, 60_000),
+      holdMs: config.holdMs,
+      downloadVersions: config.downloadVersions,
+      warn,
+      filesChanged: (project, cause, changed) => { this.filesChanged(project, cause, changed) },
+      work: this.work,
+    })
+    ctx.on('session/event', (session, event) => { this.observe(session, event) })
+    ctx.on('session/disposed', (session) => { void this.forget(session) })
+    // A tool of a turn runs once the version that starts the turn is saved, so the version holds the files before it.
+    ctx.on('tools/pre-execute', async (exec, next) => {
+      const session = exec.agent?.session
+      const started = session === undefined || exec.environment !== undefined ? undefined : this.turns.get(session.id)
+      if (started !== undefined) await started
+      return next()
+    })
+    // Creation waits for the notes, so the conversation's first request carries them; neither throws.
+    ctx.on('agent/created', async ({ agent, source }) => {
+      if (source === 'resume') await this.deliverPending(agent)
+      await this.handoff(agent)
+      return undefined
+    })
+    // Disposal waits until no version, restore, or sync work runs, so nothing writes to the stores, the projects, or the
+    // sync records once it settles; work that ends can start more, as a turn's ending version starts its sync.
+    ctx.effect(() => {
+      const versions = setInterval(() => { this.background(this.saveChanges(), 'saving the versions between turns') }, config.snapshotIntervalMs)
+      const start = setTimeout(() => { this.background(this.sync.passAll(), 'the sync of every project') }, config.syncStartDelayMs)
+      const passes = setInterval(() => { this.background(this.sync.passAll(), 'the sync of every project') }, config.syncIntervalMs)
+      return async () => {
+        this.closing = true
+        clearInterval(versions)
+        clearTimeout(start)
+        clearInterval(passes)
+        for (const pending of this.syncTimers.values()) clearTimeout(pending)
+        this.syncTimers.clear()
+        this.sync.dispose()
+        await this.work.idle()
+      }
+    }, 'project-history: versions, sync, and their end')
+  }
+
+  /**
+   * A folder's history and sync state; a game project's first call starts its first sync of this run.
+   * @param directory - absolute path of the folder.
+   * @param signal - cancellation.
+   * @returns whether the folder keeps versions, and how it stands against the account.
+   */
+  @Remote
+  async status(directory: string, signal: AbortSignal): Promise<ProjectStatusView> {
+    signal.throwIfAborted()
+    const opened = await this.history.open(absolute(directory))
+    if (!(opened instanceof Project)) return { directory, projectId: null, name: basename(directory), history: opened.state, sync: { state: 'off' }, revision: 0 }
+    opened.lastViewed = Date.now()
+    let sync = this.sync.view(opened)
+    if (sync === undefined) {
+      sync = { state: 'checking' }
+      void this.sync.sync(opened)
+    }
+    return statusView(opened, sync)
+  }
+
+  /**
+   * One page of a game project's versions, newest first.
+   * @param directory - absolute path of the project folder.
+   * @param before - only versions saved before this time, in milliseconds since the epoch; null for the newest.
+   * @param signal - cancellation.
+   * @returns the versions and whether older ones follow.
+   * @throws RemoteError `projectHistory/not-a-project` for a folder whose versions this computer does not keep.
+   */
+  @Remote
+  async versions(directory: string, before: number | null, signal: AbortSignal): Promise<HistoryPage> {
+    const project = await this.project(directory)
+    project.lastViewed = Date.now()
+    signal.throwIfAborted()
+    const [all, device, backup] = await Promise.all([project.store.list(), this.history.device(), this.sync.backup(project)])
+    const listed = new Set(all.map(version => version.id))
+    const older = before === null ? all : all.filter(version => version.createdAt < before)
+    const page = older.slice(0, this.config.pageSize)
+    return {
+      versions: page.map(version => versionView(version, device.id, backup, listed)),
+      more: older.length > page.length,
+    }
+  }
+
+  /**
+   * The files a version changed since the version it was based on.
+   * @param directory - absolute path of the project folder.
+   * @param version - the version's id.
+   * @param signal - cancellation.
+   * @returns the changed files, sorted by path.
+   * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version` for a version the project lacks.
+   */
+  @Remote
+  async changes(directory: string, version: string, signal: AbortSignal): Promise<ChangedFileView[]> {
+    const project = await this.project(directory)
+    signal.throwIfAborted()
+    const stored = await project.store.get(version)
+    if (stored === undefined) throw new RemoteError('projectHistory/unknown-version', `This project has no version ${version}.`, { version })
+    return await project.store.changes(stored)
+  }
+
+  /**
+   * Restore a version of a game project, or some of its files, after saving the current files as a version.
+   * @param directory - absolute path of the project folder.
+   * @param version - the version's id.
+   * @param paths - the files to restore, with `/` separators; null restores every file.
+   * @param signal - cancellation.
+   * @returns the version the folder now holds and the files that changed.
+   * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version`; `projectHistory/busy` while a
+   * turn runs in the project.
+   */
+  @Remote
+  async restore(directory: string, version: string, paths: readonly string[] | null, signal: AbortSignal): Promise<RestoreResultView> {
+    const project = await this.project(directory)
+    signal.throwIfAborted()
+    const result = await remoteErrors(project.directory, () => this.history.restore(project, version, paths ?? undefined))
+    if (result.changed.length > 0) {
+      this.filesChanged(project, { kind: 'restore', savedAt: result.target.createdAt, label: result.target.label, files: paths !== null }, result.changed)
+      this.syncSoon(project)
+    }
+    return { version: result.version.id, changed: result.changed }
+  }
+
+  /**
+   * Undo the changes of the turn a version ended, keeping later changes that combine with the undo, after saving the
+   * current files as a version.
+   * @param directory - absolute path of the project folder.
+   * @param version - the id of the version that ended the turn.
+   * @param signal - cancellation.
+   * @returns the version the folder now holds and the files that changed.
+   * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version`; `projectHistory/busy`;
+   * `projectHistory/conflict` when files changed after the turn in ways the undo cannot combine; nothing changes then.
+   */
+  @Remote
+  async undoTurn(directory: string, version: string, signal: AbortSignal): Promise<RestoreResultView> {
+    const project = await this.project(directory)
+    signal.throwIfAborted()
+    const result = await remoteErrors(project.directory, () => this.history.undoTurn(project, version))
+    if (result.changed.length > 0) {
+      this.filesChanged(project, { kind: 'undo', label: result.target.label }, result.changed)
+      this.syncSoon(project)
+    }
+    return { version: result.version.id, changed: result.changed }
+  }
+
+  /**
+   * The signed-in account's backup choice and storage, for the backup question and settings.
+   * @param signal - cancellation.
+   * @returns them; `signedIn` false when no account is signed in.
+   * @throws RemoteError `projectHistory/account` when the site refuses or cannot be reached.
+   */
+  @Remote
+  async backupSettings(signal: AbortSignal): Promise<BackupSettingsView> {
+    signal.throwIfAborted()
+    return await remoteErrors('', () => this.sync.settings())
+  }
+
+  /**
+   * Turn the signed-in account's backups on or off; turning them on records the account's consent.
+   * @param enabled - whether backups are on.
+   * @param signal - cancellation.
+   * @returns the choice and storage afterwards.
+   * @throws RemoteError `projectHistory/signed-out`; `projectHistory/account`.
+   */
+  @Remote
+  async setBackup(enabled: boolean, signal: AbortSignal): Promise<BackupSettingsView> {
+    signal.throwIfAborted()
+    return await remoteErrors('', () => this.sync.setBackup(enabled))
+  }
+
+  /**
+   * Leave a game project out of backups, or back it up again.
+   * @param directory - absolute path of the project folder.
+   * @param included - whether the project is backed up.
+   * @param signal - cancellation.
+   * @returns the project's state afterwards.
+   * @throws RemoteError `projectHistory/not-a-project`.
+   */
+  @Remote
+  async setProjectBackup(directory: string, included: boolean, signal: AbortSignal): Promise<ProjectStatusView> {
+    const project = await this.project(directory)
+    signal.throwIfAborted()
+    return statusView(project, await this.sync.include(project, included))
+  }
+
+  /**
+   * Sync a game project now.
+   * @param directory - absolute path of the project folder.
+   * @param signal - cancellation.
+   * @returns its state afterwards.
+   * @throws RemoteError `projectHistory/not-a-project`.
+   */
+  @Remote
+  async syncNow(directory: string, signal: AbortSignal): Promise<ProjectStatusView> {
+    const project = await this.project(directory)
+    signal.throwIfAborted()
+    return statusView(project, await this.sync.sync(project))
+  }
+
+  /**
+   * Take a game project from the computer that holds it, so this computer's versions become the latest.
+   * @param directory - absolute path of the project folder.
+   * @param signal - cancellation.
+   * @returns its state afterwards.
+   * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/signed-out`; `projectHistory/account`.
+   */
+  @Remote
+  async takeOver(directory: string, signal: AbortSignal): Promise<ProjectStatusView> {
+    const project = await this.project(directory)
+    signal.throwIfAborted()
+    return statusView(project, await remoteErrors(project.directory, () => this.sync.takeOver(project)))
+  }
+
+  /**
+   * Settle a game project that this computer and another changed since they last agreed.
+   * @param directory - absolute path of the project folder.
+   * @param choice - keep this computer's version, use the account's latest, or combine them.
+   * @param signal - cancellation.
+   * @returns the files that changed here and the project's state afterwards.
+   * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/busy`; `projectHistory/no-base` to combine
+   * without a shared earlier version; `projectHistory/conflict` when the versions do not combine, which changes nothing;
+   * `projectHistory/signed-out`; `projectHistory/account`.
+   */
+  @Remote
+  async resolve(
+    directory: string, choice: SyncChoice, signal: AbortSignal,
+  ): Promise<{ readonly status: ProjectStatusView; readonly changed: readonly ChangedFileView[] }> {
+    const project = await this.project(directory)
+    signal.throwIfAborted()
+    const { view, changed } = await remoteErrors(project.directory, () => this.sync.resolve(project, choice))
+    return { status: statusView(project, view), changed }
+  }
+
+  /**
+   * Back up a game project that belongs to another account as a game of the signed-in account, under a new id.
+   * @param directory - absolute path of the project folder.
+   * @param signal - cancellation.
+   * @returns the project's state under its new id.
+   * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/busy`; `projectHistory/signed-out`.
+   */
+  @Remote
+  async backUpAsMine(directory: string, signal: AbortSignal): Promise<ProjectStatusView> {
+    const project = await this.project(directory)
+    signal.throwIfAborted()
+    const copy = await remoteErrors(project.directory, () => this.sync.adoptCopy(project))
+    return statusView(copy, this.sync.view(copy) ?? { state: 'checking' })
+  }
+
+  /**
+   * Delete a game project from the account, which keeps it in its trash until the purge; no computer uploads it
+   * meanwhile, and this computer keeps its copy and its versions.
+   * @param projectId - the project's id.
+   * @param signal - cancellation.
+   * @throws RemoteError `projectHistory/not-found`; `projectHistory/signed-out`; `projectHistory/account`.
+   */
+  @Remote
+  async deleteBackup(projectId: string, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const id = projectIdOf(projectId)
+    await remoteErrors(projectId, () => this.sync.trash(id, true))
+  }
+
+  /**
+   * Restore a game project from the account's trash, so that it backs up again.
+   * @param projectId - the project's id.
+   * @param signal - cancellation.
+   * @throws RemoteError `projectHistory/not-found`, also once the trash period ended; `projectHistory/signed-out`;
+   * `projectHistory/account`.
+   */
+  @Remote
+  async restoreBackup(projectId: string, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const id = projectIdOf(projectId)
+    await remoteErrors(projectId, () => this.sync.trash(id, false))
+  }
+
+  /**
+   * The signed-in account's game projects, with where each is on this computer.
+   * @param signal - cancellation.
+   * @returns them, newest first.
+   * @throws RemoteError `projectHistory/account`.
+   */
+  @Remote
+  async accountProjects(signal: AbortSignal): Promise<AccountProjectsView> {
+    signal.throwIfAborted()
+    return await remoteErrors('', () => this.sync.accountProjects())
+  }
+
+  /**
+   * Download one of the account's game projects into a new folder and register it as a Workspace.
+   * @param projectId - the project's id.
+   * @param parent - absolute path of the folder that receives it, such as `<Documents>/WASD Engine`.
+   * @param signal - cancellation.
+   * @returns the project folder and its Workspace.
+   * @throws RemoteError `projectHistory/not-found`; `projectHistory/exists` when this computer already holds it;
+   * `projectHistory/no-space`; `projectHistory/signed-out`; `projectHistory/account`.
+   */
+  @Remote
+  async download(projectId: string, parent: string, signal: AbortSignal): Promise<DownloadedProjectView> {
+    signal.throwIfAborted()
+    const id = projectIdOf(projectId)
+    const directory = await remoteErrors(projectId, () => this.sync.download(id, absolute(parent)))
+    const registry = this.ctx.get('workspaceRegistry')
+    if (registry === undefined) throw new Error('This WASD Engine has no Workspaces to open the downloaded game in.')
+    const workspace = await registry.create(directory, projectName(directory))
+    return { directory, workspaceId: workspace.id }
+  }
+
+  /** The open game project of a folder, or the Remote's `not-a-project` failure. */
+  private async project(directory: string): Promise<Project> {
+    const opened = await this.history.open(absolute(directory))
+    if (opened instanceof Project) return opened
+    if (opened.state === 'git-missing') throw new RemoteError('projectHistory/git-missing', 'No Git runs on this computer.', { directory })
+    throw new RemoteError('projectHistory/not-a-project', `${directory} keeps no versions.`, { directory })
+  }
+
+  private observe(session: Session, event: SessionEvent): void {
+    if (this.closing) return
+    switch (event.type) {
+      case 'turn/start':
+        this.turnStarted(session, event.data.turn)
+        return
+      case 'user/message': {
+        // The turn's prompt is its first user message; notes and later steering do not label it.
+        const started = this.turns.get(session.id)
+        if (event.data.source.kind !== 'user' || this.labels.has(session.id) || started === undefined) return
+        this.labels.set(session.id, event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n'))
+        // The user's own prompt continues the game on this computer, taking it from another computer that holds it.
+        void started.then((project) => {
+          if (project !== undefined) this.sync.claim(project, true)
+        })
+        return
+      }
+      case 'turn/end':
+        this.turnEnded(session, event.data.turn)
+        return
+      default:
+        // Other Session events do not change versions.
+        return
+    }
+  }
+
+  private turnStarted(session: Session, turn: number): void {
+    const directory = this.directoryOf(session)
+    if (directory === undefined) return
+    this.labels.delete(session.id)
+    const started = this.history.open(directory).then(async (opened) => {
+      if (!(opened instanceof Project)) return undefined
+      // A newer version from another computer replaces a copy that fell behind before the turn's first tool runs.
+      await this.sync.catchUp(opened, this.config.turnSyncWaitMs)
+      await this.history.turnStarted(opened, session.id, turn)
+      this.sync.claim(opened, false)
+      return opened
+    }).catch((error: unknown) => {
+      this.ctx.logger.warn(`project-history: the turn in ${directory} has no versions: ${messageOf(error)}`)
+      return undefined
+    })
+    this.turns.set(session.id, started)
+    void this.work.track(started)
+  }
+
+  private turnEnded(session: Session, turn: number): void {
+    const started = this.turns.get(session.id)
+    if (started === undefined) return
+    this.turns.delete(session.id)
+    const label = this.labels.get(session.id) ?? ''
+    this.labels.delete(session.id)
+    this.background(started.then(async (project) => {
+      if (project === undefined) return
+      this.history.prompted(project, session.id, label)
+      if (await this.history.turnEnded(project, session.id, turn) !== undefined) this.syncSoon(project)
+    }), 'saving the version at the end of a turn')
+  }
+
+  /** A Session that ends while its turn is open leaves no turn open in its project. */
+  private async forget(session: Session): Promise<void> {
+    const started = this.turns.get(session.id)
+    this.turns.delete(session.id)
+    this.labels.delete(session.id)
+    for (const note of this.notes) note.delivered.delete(session.id)
+    const project = await started
+    project?.turns.delete(session.id)
+  }
+
+  /** Save the changes made between turns in projects in use. */
+  private async saveChanges(): Promise<void> {
+    const now = Date.now()
+    for (const project of await this.history.opened()) {
+      if (this.closing) return
+      if (project.busy || now - Math.max(project.lastActivity, project.lastViewed) > this.config.activeMs) continue
+      try {
+        const saved = await project.run(async () => project.busy ? undefined : await this.history.snapshot(project, { kind: 'timer', label: '' }))
+        if (saved?.created === true) this.syncSoon(project)
+      } catch (error) {
+        this.ctx.logger.warn(`project-history: the version of ${project.directory} was not saved: ${messageOf(error)}`)
+      }
+    }
+  }
+
+  private syncSoon(project: Project): void {
+    if (this.closing) return
+    clearTimeout(this.syncTimers.get(project.id))
+    this.syncTimers.set(project.id, setTimeout(() => {
+      this.syncTimers.delete(project.id)
+      void this.sync.sync(project)
+    }, this.config.syncAfterTurnMs))
+  }
+
+  /** Run work that nothing waits for, which disposal waits for, and report its failure. */
+  private background(work: Promise<unknown>, what: string): void {
+    this.work.track(work).catch((error: unknown) => {
+      this.ctx.logger.warn(`project-history: ${what} failed: ${messageOf(error)}`)
+    })
+  }
+
+  /** Tell the live agents of a project's Sessions which files changed, and keep the note for Sessions that resume. */
+  private filesChanged(project: Project, cause: NoteCause, changed: readonly ChangedFileView[]): void {
+    const note: PendingNote = { at: Date.now(), directory: project.directory, cause, changed, delivered: new Set() }
+    this.notes.push(note)
+    const kept = this.notes.filter(entry => entry.directory === project.directory)
+    if (kept.length > KEPT_NOTES) this.notes.splice(this.notes.indexOf(kept[0] as PendingNote), 1)
+    for (const agent of this.ctx.get('agents')?.list() ?? []) void this.deliver(agent, note)
+  }
+
+  /** Deliver the notes a resumed Session has not received. */
+  private async deliverPending(agent: Agent): Promise<void> {
+    for (const note of [...this.notes]) await this.deliver(agent, note)
+  }
+
+  private async deliver(agent: Agent, note: PendingNote): Promise<void> {
+    const directory = this.directoryOf(agent.session)
+    if (directory === undefined || note.delivered.has(agent.session.id)) return
+    const real = await realpath(directory).catch(() => directory)
+    if (!inside(real, note.directory)) return
+    note.delivered.add(agent.session.id)
+    agent.inject(noteMessage(note.cause, note.changed, this.config.noteMaxFiles))
+  }
+
+  /** Tell the first conversation in a project downloaded from the account the latest prompts that changed it. */
+  private async handoff(agent: Agent): Promise<void> {
+    const directory = this.directoryOf(agent.session)
+    if (directory === undefined) return
+    try {
+      const opened = await this.history.open(directory)
+      if (!(opened instanceof Project) || !await this.history.takeHandoff(opened)) return
+      const prompts = (await opened.store.list())
+        .filter(version => version.kind === 'turn' && version.label !== '')
+        .map(version => ({ label: version.label, savedAt: version.createdAt, deviceName: version.deviceName }))
+      agent.inject(handoffMessage(prompts, this.config.handoffPrompts))
+    } catch (error) {
+      this.ctx.logger.warn(`project-history: the first conversation in ${directory} was not told where its work came from: ${messageOf(error)}`)
+    }
+  }
+
+  /** The folder of a top-level Session; Sessions of subagents run inside their parent's turn. */
+  private directoryOf(session: Session): string | undefined {
+    const { cwd, origin, delegationDepth } = session.header
+    if (origin === 'subagent' || (delegationDepth ?? 0) > 0) return undefined
+    return this.ctx.get('workingDirectory')?.get(session) ?? cwd
+  }
+
+  private async access(): Promise<AccountAccess | undefined> {
+    const session = await this.ctx.get('deepseekAccount')?.getPlatformSession()
+    if (session === null || session === undefined || session.userId === null) return undefined
+    return { origin: new URL(session.origin).origin, token: session.token, account: accountFingerprint(session.userId) }
+  }
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** A project id: the UUID of its identity file. */
+const PROJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u
+
+/** A project id from a Remote caller, or the Remote's `not-found` failure. */
+function projectIdOf(projectId: string): ProjectId {
+  if (!PROJECT_ID.test(projectId)) throw new RemoteError('projectHistory/not-found', `${projectId} is not a project id.`, { projectId })
+  return brandString<ProjectId>(projectId)
+}
+
+/** The Git the version stores use: the configured one, else the shipped Git, else the computer's, if new enough. */
+async function findGit(config: Config): Promise<string | undefined> {
+  if (config.gitPath !== undefined) return config.gitPath
+  const found = await resolveGit(['shipped', 'system'])
+  if (found === undefined) return undefined
+  if (found.source === 'system' && !await gitAtLeast(found.path, MINIMUM_GIT, config.gitTimeoutMs)) return undefined
+  return found.path
+}
+
+/** Run history and sync work, reporting their failures as the Remote's codes. */
+async function remoteErrors<T>(subject: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work()
+  } catch (error) {
+    if (error instanceof HistoryError) {
+      switch (error.code) {
+        case 'busy':
+          throw new RemoteError('projectHistory/busy', error.message, { directory: subject }, { cause: error })
+        case 'unknown-version':
+          throw new RemoteError('projectHistory/unknown-version', error.message, { version: '' }, { cause: error })
+        case 'git-missing':
+          throw new RemoteError('projectHistory/git-missing', error.message, { directory: subject }, { cause: error })
+      }
+    }
+    if (error instanceof UndoConflictError) throw new RemoteError('projectHistory/conflict', error.message, { paths: error.paths }, { cause: error })
+    if (error instanceof SyncError) {
+      switch (error.code) {
+        case 'signed-out':
+          throw new RemoteError('projectHistory/signed-out', error.message, { directory: subject }, { cause: error })
+        case 'not-found':
+          throw new RemoteError('projectHistory/not-found', error.message, { projectId: subject }, { cause: error })
+        case 'no-base':
+          throw new RemoteError('projectHistory/no-base', error.message, { directory: subject }, { cause: error })
+        case 'exists':
+          throw new RemoteError('projectHistory/exists', error.message, { path: error.details.path ?? '' }, { cause: error })
+        case 'no-space':
+          throw new RemoteError('projectHistory/no-space', error.message, { needed: error.details.needed ?? 0, available: error.details.available ?? 0 }, { cause: error })
+      }
+    }
+    if (error instanceof AccountApiError) throw new RemoteError('projectHistory/account', error.message, { status: error.status, code: error.code }, { cause: error })
+    throw error
+  }
+}
+
+function statusView(project: Project, sync: SyncView): ProjectStatusView {
+  return { directory: project.directory, projectId: project.id, name: projectName(project.directory), history: 'on', sync, revision: project.store.revision }
+}
+
+function versionView(
+  version: StoredVersion, deviceId: string,
+  backup: { readonly held: ReadonlySet<string>; readonly current: string | null }, listed: ReadonlySet<string>,
+): VersionView {
+  return {
+    id: versionId(version.id),
+    kind: version.kind,
+    label: version.label,
+    createdAt: version.createdAt,
+    filesChanged: version.filesChanged,
+    deviceName: version.deviceName,
+    here: version.deviceId === deviceId,
+    ...(version.turnStart !== undefined && listed.has(version.turnStart) ? { turnStart: version.turnStart } : {}),
+    backedUp: backup.held.has(version.id),
+    latest: backup.current === version.id,
+  }
+}
+
+function absolute(directory: string): string {
+  if (!isAbsolute(directory)) throw new Error('directory must be an absolute path.')
+  return directory
+}
+
+function inside(child: string, parent: string): boolean {
+  const path = relative(parent, child)
+  return path === '' || (!path.startsWith('..') && !isAbsolute(path))
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}

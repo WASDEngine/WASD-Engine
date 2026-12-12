@@ -52,6 +52,8 @@ export const remoteDefaultResponses: RemoteTable = {
     'account/getNotifications': ok(null),
     'account/getNotificationContent': ok(null),
     'account/reportNotificationEvent': ok(true),
+    // project-history backup question at apply (WASD Engine): no account is signed in, so the question stays closed.
+    'projectHistory/backupSettings': ok({ signedIn: false, enabled: false, decided: false, usedBytes: 0, quotaBytes: 0, localBytes: 0 }),
   },
   // Stream endpoints the roster opens later than boot; declared so a spec that forgets the script gets a stream miss.
   streams: [

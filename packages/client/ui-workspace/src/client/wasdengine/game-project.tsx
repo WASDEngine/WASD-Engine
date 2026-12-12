@@ -15,10 +15,12 @@
  * turn and so never get a worktree, and the sidebar lists the game projects in place of the
  * Workspace browser, the only surface that shows the directory flow and settles its requests,
  * so no opener asks it for Add workspace then, and New Session's shortcut starts no Session,
- * since the window shows the game projects in place of the conversation.
+ * since the window shows the game projects in place of the conversation. Other plugins add ways
+ * to start, such as continuing a game from the account, through `workspace.game-project.actions`
+ * at the start of the dialog's footer.
  */
 import { useCallback, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { IWorkspaces, WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { GameProjectDefaults, GameProjectNameProblem } from '@deepseek-ai/dsh-api-workspace-controller/types'
@@ -26,7 +28,7 @@ import type { GameProjectDefaults, GameProjectNameProblem } from '@deepseek-ai/d
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { Button, Checkbox, IconCloseOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { HostObservable, PropsHooks, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { HostObservable, PropsHooks, PropsLocale, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { StartSessionOptions, UiWorkspace } from '../navigation.ts'
 import type { WorkspaceShortcutState } from '../shortcuts.ts'
 import { de, en, es, fr, ja, pt, ru, zh, type GameProjectKey } from './locales.ts'
@@ -37,6 +39,25 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     /** The Create game project dialog. */
     gameProject: GameProjectKey
   }
+
+  interface SlotMap {
+    /**
+     * Other ways to start, in `order` at the start of the Create game project dialog's footer, such as continuing a
+     * game from the account; declared while the dialog is.
+     */
+    'workspace.game-project.actions': { kind: 'list'; scope: 'root'; owner: GameProjectActionsOwner }
+  }
+}
+
+/** Key of the list of other ways to start in the Create game project dialog's footer. */
+export const GAME_PROJECT_ACTIONS_SLOT = 'workspace.game-project.actions'
+
+/** What an entry of `workspace.game-project.actions` gets from the dialog. */
+export interface GameProjectActionsOwner {
+  /** Close the dialog, as Cancel does. */
+  readonly close: () => void
+  /** Whether a creation runs; an entry stays disabled meanwhile. */
+  readonly busy: boolean
 }
 
 /** Dictionary namespace of the dialog. */
@@ -131,6 +152,7 @@ export type GameProjectDialogProps =
   & PropsLocale<typeof NS>
   & Omit<GameProjectDialogInjected, 'hooks'>
   & PropsHooks<GameProjectDialogInjected['hooks']>
+  & PropsRenderSlots<typeof GAME_PROJECT_ACTIONS_SLOT>
 
 /** Services and requests the dialog builds on. */
 export interface GameProjectDependencies {
@@ -302,6 +324,7 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
     })
     inner.slots.inject('shell.overlay', () => inner.slots.register({
       name: 'shell.overlay', id: 'workspace.game-project', locale: NS, inject: injected,
+      children: { 'workspace.game-project.actions': { kind: 'list', scope: 'root' } },
     }, GameProjectDialog))
   })
   /**
@@ -343,7 +366,7 @@ export function applyGameProjects(ctx: Context, dependencies: GameProjectDepende
  */
 export function GameProjectDialog({
   useGameProjects, useWorkspaceShortcuts, useDirectoryFlow, useWorkspaces, useRemoteAccess,
-  createGameProject, openExistingFolder, settleGameProject, t,
+  createGameProject, openExistingFolder, settleGameProject, renderSlot, t,
 }: GameProjectDialogProps) {
   const host = useGameProjects(state => state.host)
   const requested = useGameProjects(state => state.requested)
@@ -357,6 +380,10 @@ export function GameProjectDialog({
   const empty = useWorkspaces(state => state.phase === 'ready' && state.items.length === 0)
   const mayCreate = useRemoteAccess('gameProject/create')
   const mayAdopt = useRemoteAccess('workspace/create')
+  const renderActions = useCallback(
+    (busy: boolean) => renderSlot(GAME_PROJECT_ACTIONS_SLOT, { close: settleGameProject, busy }),
+    [renderSlot, settleGameProject],
+  )
   if (host.status !== 'on' || !mayCreate || !mayAdopt || picking || !requested) return null
   return (
     <GameProjectForm
@@ -367,13 +394,14 @@ export function GameProjectDialog({
       createGameProject={createGameProject}
       openExistingFolder={openExistingFolder}
       close={settleGameProject}
+      actions={renderActions}
       t={t}
     />
   )
 }
 
 /** One opening of the dialog: the draft and the in-flight attempt live and die with it. */
-function GameProjectForm({ first, suggested, offerWorktrees, flowAvailable, createGameProject, openExistingFolder, close, t }: {
+function GameProjectForm({ first, suggested, offerWorktrees, flowAvailable, createGameProject, openExistingFolder, close, actions, t }: {
   /** Whether this is the first game project, which the title asks for to get started. */
   first: boolean
   suggested: string | null
@@ -384,6 +412,8 @@ function GameProjectForm({ first, suggested, offerWorktrees, flowAvailable, crea
   createGameProject: GameProjectDialogInjected['createGameProject']
   openExistingFolder: () => void
   close: () => void
+  /** The entries of `workspace.game-project.actions`, given whether a creation runs. */
+  actions: (busy: boolean) => ReactNode
   t: GameProjectDialogProps['t']
 }) {
   const [name, setName] = useState('')
@@ -476,6 +506,7 @@ function GameProjectForm({ first, suggested, offerWorktrees, flowAvailable, crea
         {error !== null && <div className={css.error} role="alert">{error}</div>}
       </div>
       <div className={css.footer}>
+        {actions(creating)}
         {flowAvailable && (
           <Button variant="ghost" className={css.secondary} disabled={creating} onClick={openExistingFolder}>
             {t('action.openExisting')}

@@ -2,11 +2,11 @@
 
 [English](gamedev.md) | 中文
 
-fork 自有的 [`packages/gamedev/`](../../packages/gamedev/README.zh.md) 包组让 agent（智能体）用 Blender、GIMP 与 SuperCollider 制作游戏素材，并运行、测试和游玩 Session 的 Godot 游戏。Blender、GIMP 与 SuperCollider 在 MCP 服务器之后无窗口运行；每个服务器把自己的工具提供给每个 Session，并为每个调用这些工具的 Session 运行一个长期运行的应用工作进程。Godot 通过 LibGodot（从不通过已安装的 Godot 编辑器）把每个 Session 的游戏作为独立进程运行，为 agent 提供原生 `godot_*` 工具，并把游戏画面推送到右侧 Sidebar 的 Game 标签页，用户在其中观看和游玩；旁边的「素材」标签页显示项目的图片与模型及其动画和详细信息，原生 `asset_*` 工具让 agent 查找这些素材，并看到该标签页为它们绘制的画面；「音频」标签页播放项目的音效、对白和音乐，原生 `audio_*` 工具让 agent 列出并测量这些声音。原生 `polyhaven_*` 工具在 Poly Haven 资源库中查找 CC0 的 HDRI、纹理和 3D 模型，并把它们下载到游戏项目中；原生 `ambientcg_*` 工具对 ambientCG 的 CC0 PBR 材质、贴花、图集和 HDRI 做同样的事。原生 `elevenlabs_*` 工具为角色查找或克隆声音，并把语音、一次调用制作的全部游戏音效和音乐保存到游戏项目中；音频由 WASDEngine API 用 ElevenLabs 制作，费用计入已登录账号的套餐。原生 `image_generate` 工具用 Google 的 Nano Banana 3 制作游戏美术、界面元素、概念图和贴图，一次调用即可制作一整套，并可按要求使用透明背景、输出精确尺寸，再保存到游戏项目中，并给出一张带编号的整套总览图；图像由 WASDEngine API 制作，费用同样计入该套餐。原生 `reference_*` 工具在网上为 agent 即将制作的美术查找参考图像、动画和视频封面，并把选中的保存到游戏项目中，一个系统提示词段落让 agent 在制作美术之前收集它们。原生 `devlog_add` 工具维护游戏的开发日志：为每项重要改动在项目的 `devlog/DEVLOG.md` 中记一条带日期的条目，并附上画面上可见改动的视频，一个系统提示词段落要求 agent 在每项这样的改动之后添加一条；“制作开发日志”按钮把选中的条目和片段做成开发日志视频，由新会话用 Blender 的 `edit_video` 完成解说、配乐和剪辑。`game_addons` 工具把精选的第三方 Godot 与 Blender 扩展安装到游戏项目中，只有该项目的 Session 才能以技能形式看到它们的使用指南。一个专门的 MCP 服务器把同样的工具提供给这台电脑上的其他 agent（例如 Claude Code 或 Codex），它们的游戏在同一个 Game 标签页中播放。`feedback_send` 工具让 Session 的 agent 和连接的 agent 向 WASD Engine 团队发送关于 WASD Engine 的反馈，用量报告统计 agent 调用每个游戏工具的频率，并把用户添加的 MCP 服务器的工具作为一个总数统计，用户可以在「设置 › 通用」中关闭它；两者都以已登录账号的身份发送到 WASDEngine 网站。本页说明这些包如何相互连接，以及它们的进程之间交换的格式；配置、工具目录、模型可见文本与限制由各包的 README 说明。
+fork 自有的 [`packages/gamedev/`](../../packages/gamedev/README.zh.md) 包组让 agent（智能体）用 Blender、GIMP 与 SuperCollider 制作游戏素材，并运行、测试和游玩 Session 的 Godot 游戏。Blender、GIMP 与 SuperCollider 在 MCP 服务器之后无窗口运行；每个服务器把自己的工具提供给每个 Session，并为每个调用这些工具的 Session 运行一个长期运行的应用工作进程。Godot 通过 LibGodot（从不通过已安装的 Godot 编辑器）把每个 Session 的游戏作为独立进程运行，为 agent 提供原生 `godot_*` 工具，并把游戏画面推送到右侧 Sidebar 的 Game 标签页，用户在其中观看和游玩；旁边的「素材」标签页显示项目的图片与模型及其动画和详细信息，原生 `asset_*` 工具让 agent 查找这些素材，并看到该标签页为它们绘制的画面；「音频」标签页播放项目的音效、对白和音乐，原生 `audio_*` 工具让 agent 列出并测量这些声音。原生 `polyhaven_*` 工具在 Poly Haven 资源库中查找 CC0 的 HDRI、纹理和 3D 模型，并把它们下载到游戏项目中；原生 `ambientcg_*` 工具对 ambientCG 的 CC0 PBR 材质、贴花、图集和 HDRI 做同样的事。原生 `elevenlabs_*` 工具为角色查找或克隆声音，并把语音、一次调用制作的全部游戏音效和音乐保存到游戏项目中；音频由 WASDEngine API 用 ElevenLabs 制作，费用计入已登录账号的套餐。原生 `image_generate` 工具用 Google 的 Nano Banana 3 制作游戏美术、界面元素、概念图和贴图，一次调用即可制作一整套，并可按要求使用透明背景、输出精确尺寸，再保存到游戏项目中，并给出一张带编号的整套总览图；图像由 WASDEngine API 制作，费用同样计入该套餐。原生 `reference_*` 工具在网上为 agent 即将制作的美术查找参考图像、动画和视频封面，并把选中的保存到游戏项目中，一个系统提示词段落让 agent 在制作美术之前收集它们。原生 `devlog_add` 工具维护游戏的开发日志：为每项重要改动在项目的 `devlog/DEVLOG.md` 中记一条带日期的条目，并附上画面上可见改动的视频，一个系统提示词段落要求 agent 在每项这样的改动之后添加一条；“制作开发日志”按钮把选中的条目和片段做成开发日志视频，由新会话用 Blender 的 `edit_video` 完成解说、配乐和剪辑。`game_addons` 工具把精选的第三方 Godot 与 Blender 扩展安装到游戏项目中，只有该项目的 Session 才能以技能形式看到它们的使用指南。项目历史在 agent 回合前后保存每个游戏项目的版本，可在「历史」标签页中恢复版本和撤销回合；用户开启备份后，它通过已登录账号同步游戏，使游戏可以在另一台电脑上继续。一个专门的 MCP 服务器把同样的工具提供给这台电脑上的其他 agent（例如 Claude Code 或 Codex），它们的游戏在同一个 Game 标签页中播放。`feedback_send` 工具让 Session 的 agent 和连接的 agent 向 WASD Engine 团队发送关于 WASD Engine 的反馈，用量报告统计 agent 调用每个游戏工具的频率，并把用户添加的 MCP 服务器的工具作为一个总数统计，用户可以在「设置 › 通用」中关闭它；两者都以已登录账号的身份发送到 WASDEngine 网站。本页说明这些包如何相互连接，以及它们的进程之间交换的格式；配置、工具目录、模型可见文本与限制由各包的 README 说明。
 
 ## 组成
 
-WASDEngine 的 patch 文件 [`game-tools.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/game-tools.cordis.patch.yml) 是 `@deepseek-ai/dsh-web-app` 组合包 `dsh.bundle.patch` 列表的最后一项，因此每个 Web 与 Desktop profile 都会插入其中的各行：下表中的九个工具行、挂载[「游戏工具」标签页](#game-tools-tabs)且不接受配置的 `ui-game-tools`、挂载[「素材」标签页与素材工具](#assets-tab)的 `ui-game-assets` 与 `game-assets`、挂载[「音频」标签页与音频工具](#audio-tab)的 `ui-game-audio` 与 `game-audio`、挂载[参考工具](#art-references)的 `art-references`、挂载[画面审查](#graphics-review)的 `graphics-review`，挂载[开发日志](#devlog)的 `devlog`，以及[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents) `game-mcp` 与其浏览器部分 `ui-game-mcp`。每个应用行把 `dataRoot` 设为 `dshHomePath('<row>')`：该行在 harness 主目录下的文件夹，即 `~/.wasdengine/<row>`；设置了 `DSH_HOME` 时为 `$DSH_HOME/<row>`；`ambientcg` 与 `polyhaven` 行不在那里保存文件，也不设置任何配置；`elevenlabs` 行不在那里保存文件，只设置 `apiOrigin`，即账号登录的 `inferenceOrigin` 的表达式；`image-generation` 行设置同一个 `apiOrigin` 和它的 `dataRoot`，并在其中把经它修改的图像的原始生成结果，以及游戏项目之外的整套总览图保存 7 天。`game-addons` 行还会指定其目录，即 `@deepseek-ai/dsh-web-app` 包的 `wasdengine/addons/`，以及其 Blender 扩展存储目录 `dshHomePath('game-addons', 'blender')`，`blender` 行的 `addonStore` 也指向它。profile patch 用 `- id: <row>` 和 `disabled: true` 关闭某一行，「插件」页面「游戏工具」标签页上的开关写入的也是这一条目。[FORK.md](../../wasdengine/FORK.md#game-tools) 记录这项 fork 改动，以及合并上游后需要检查的内容。
+WASDEngine 的 patch 文件 [`game-tools.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/game-tools.cordis.patch.yml) 是 `@deepseek-ai/dsh-web-app` 组合包 `dsh.bundle.patch` 列表的最后一项，因此每个 Web 与 Desktop profile 都会插入其中的各行：下表中的九个工具行、挂载[「游戏工具」标签页](#game-tools-tabs)且不接受配置的 `ui-game-tools`、挂载[「素材」标签页与素材工具](#assets-tab)的 `ui-game-assets` 与 `game-assets`、挂载[「音频」标签页与音频工具](#audio-tab)的 `ui-game-audio` 与 `game-audio`、挂载[参考工具](#art-references)的 `art-references`、挂载[画面审查](#graphics-review)的 `graphics-review`，挂载[开发日志](#devlog)的 `devlog`、挂载[项目历史](#project-history)的 `project-history`，以及[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents) `game-mcp` 与其浏览器部分 `ui-game-mcp`。每个应用行把 `dataRoot` 设为 `dshHomePath('<row>')`：该行在 harness 主目录下的文件夹，即 `~/.wasdengine/<row>`；设置了 `DSH_HOME` 时为 `$DSH_HOME/<row>`；`ambientcg` 与 `polyhaven` 行不在那里保存文件，也不设置任何配置；`elevenlabs` 行不在那里保存文件，只设置 `apiOrigin`，即账号登录的 `inferenceOrigin` 的表达式；`image-generation` 行设置同一个 `apiOrigin` 和它的 `dataRoot`，并在其中把经它修改的图像的原始生成结果，以及游戏项目之外的整套总览图保存 7 天。`game-addons` 行还会指定其目录，即 `@deepseek-ai/dsh-web-app` 包的 `wasdengine/addons/`，以及其 Blender 扩展存储目录 `dshHomePath('game-addons', 'blender')`，`blender` 行的 `addonStore` 也指向它。profile patch 用 `- id: <row>` 和 `disabled: true` 关闭某一行，「插件」页面「游戏工具」标签页上的开关写入的也是这一条目。[FORK.md](../../wasdengine/FORK.md#game-tools) 记录这项 fork 改动，以及合并上游后需要检查的内容。
 
 | 行 | 包 | agent 工具 | 应用进程 |
 |---|---|---|---|
@@ -419,6 +419,19 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 |---|---|---|
 | 开发日志视频的请求 | `<project>/devlog/episodes/<date>/episode.json`：编号、开始时间、格式、备注，以及介绍的条目和片段；旁边是该文件夹的 `.gitignore`，它让渲染出的 `.mp4` 文件不进入 git | 每次在“制作开发日志”对话框中点“下一步” |
 | 视频的制作 | 会话把 `footage/`、`audio/`、`script.md`、渲染出的视频及其 `.srt` 字幕写进同一个文件夹：用 `godot_record` 录制，用 ElevenLabs 工具配音和配乐，用 `edit_video` 剪辑 | 会话制作视频期间 |
+
+<a id="project-history"></a>
+## 项目历史
+
+`project-history` 行挂载 [`@deepseek-ai/dsh-project-history`](../../packages/gamedev/project-history/README.zh.md)，它在每个顶层 agent 回合开始和结束时，以及项目使用期间的回合之间，把游戏项目文件的一个版本保存到该行 `dataRoot`（即 `dshHomePath('project-history')`）下它自己的 Git 存储中；存储位于项目及其自己的 Git 仓库之外，因此用户的 Git 从不改变版本，版本也从不改变用户的 Git。存储运行 [`@deepseek-ai/dsh-git-runtime`](../../packages/gamedev/git-runtime/README.zh.md) 找到的 Git：Desktop 应用附带的 Git，否则是 `PATH` 上的 Git。插件的浏览器部分在游戏项目会话的标题栏中放一个“历史”按钮，它打开右侧 Sidebar 的「历史」标签页；该标签页通过插件的 `projectHistory` Remote 恢复一个版本或其中的文件，并撤销一个 agent 回合，之后项目的 agent 会收到一条说明，写明改动的文件。备份在用户为账号开启之前一直关闭，备份问题只询问一次；开启后，版本上传到账号的游戏项目 API，同一时间只有一台电脑持有一个游戏，另一台电脑的较新版本会在没有回合运行时替换文件。“创建游戏项目”对话框的“继续游戏”把账号中这台电脑没有的游戏下载到新文件夹，其中的第一个会话会收到一条交接说明。`projectHistory` Remote 的每个方法在 LiveShare 中都是 `owner-only`，共享也不包含 `projectHistory` 命名空间。
+
+| 数据 | 通道 | 时机 |
+|---|---|---|
+| 版本 | `<dataRoot>/stores/<project id>/` 中的提交；这是一个拥有自己的索引和配置的 Git 文件夹 | 顶层回合开始和结束时、项目使用期间每隔 `snapshotIntervalMs`，以及每次改动文件的恢复、撤销和同步前后 |
+| 项目 id | `<project>/.wasdengine/project.json`，它是项目的文件之一，因此 id 随版本和副本一起移动 | 插件第一次打开游戏项目时 |
+| 同步状态 | 存储中的 `sync.json`；在账号记录包中的版本之前还有 `upload.pack`，在下载的项目的第一个会话开始之前还有 `handoff.json` | 每次同步和下载 |
+| 包 | 发送到账号的游戏项目 API 返回的一小时有效链接，或从中读取 | 开启备份后的每次同步，以及每次下载 |
+| 给 agent 的说明 | 在项目每个运行中的顶层会话中写入一条带 `project-history` notice 来源的 `user/message` | 恢复、撤销或另一台电脑的版本改动文件之后，以及下载的项目的第一个会话中 |
 
 <a id="mcp-server-for-other-agents"></a>
 ## 供其他 agent 使用的 MCP 服务器
@@ -909,6 +922,171 @@ async importProject(projectDir: string, signal: AbortSignal): Promise<GodotImpor
 Types: [Agent](core.zh.md) · [SessionId](core.zh.md)
 
 Source: [`packages/gamedev/godot/src/index.ts`](../../packages/gamedev/godot/src/index.ts)
+
+<a id="ctxprojecthistory--projecthistoryservice"></a>
+
+### `ctx.projectHistory` — `ProjectHistoryService`
+
+Owner of the versions saved around agent turns, the `projectHistory` Remote, and the account backup.
+
+```ts cordis-catalog
+/**
+ * A folder's history and sync state; a game project's first call starts its first sync of this run.
+ * @param directory - absolute path of the folder.
+ * @param signal - cancellation.
+ * @returns whether the folder keeps versions, and how it stands against the account.
+ */
+@Remote async status(directory: string, signal: AbortSignal): Promise<ProjectStatusView>
+
+/**
+ * One page of a game project's versions, newest first.
+ * @param directory - absolute path of the project folder.
+ * @param before - only versions saved before this time, in milliseconds since the epoch; null for the newest.
+ * @param signal - cancellation.
+ * @returns the versions and whether older ones follow.
+ * @throws RemoteError `projectHistory/not-a-project` for a folder whose versions this computer does not keep.
+ */
+@Remote async versions(directory: string, before: number | null, signal: AbortSignal): Promise<HistoryPage>
+
+/**
+ * The files a version changed since the version it was based on.
+ * @param directory - absolute path of the project folder.
+ * @param version - the version's id.
+ * @param signal - cancellation.
+ * @returns the changed files, sorted by path.
+ * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version` for a version the project lacks.
+ */
+@Remote async changes(directory: string, version: string, signal: AbortSignal): Promise<ChangedFileView[]>
+
+/**
+ * Restore a version of a game project, or some of its files, after saving the current files as a version.
+ * @param directory - absolute path of the project folder.
+ * @param version - the version's id.
+ * @param paths - the files to restore, with `/` separators; null restores every file.
+ * @param signal - cancellation.
+ * @returns the version the folder now holds and the files that changed.
+ * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version`; `projectHistory/busy` while a
+ * turn runs in the project.
+ */
+@Remote async restore(directory: string, version: string, paths: readonly string[] | null, signal: AbortSignal): Promise<RestoreResultView>
+
+/**
+ * Undo the changes of the turn a version ended, keeping later changes that combine with the undo, after saving the
+ * current files as a version.
+ * @param directory - absolute path of the project folder.
+ * @param version - the id of the version that ended the turn.
+ * @param signal - cancellation.
+ * @returns the version the folder now holds and the files that changed.
+ * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version`; `projectHistory/busy`;
+ * `projectHistory/conflict` when files changed after the turn in ways the undo cannot combine; nothing changes then.
+ */
+@Remote async undoTurn(directory: string, version: string, signal: AbortSignal): Promise<RestoreResultView>
+
+/**
+ * The signed-in account's backup choice and storage, for the backup question and settings.
+ * @param signal - cancellation.
+ * @returns them; `signedIn` false when no account is signed in.
+ * @throws RemoteError `projectHistory/account` when the site refuses or cannot be reached.
+ */
+@Remote async backupSettings(signal: AbortSignal): Promise<BackupSettingsView>
+
+/**
+ * Turn the signed-in account's backups on or off; turning them on records the account's consent.
+ * @param enabled - whether backups are on.
+ * @param signal - cancellation.
+ * @returns the choice and storage afterwards.
+ * @throws RemoteError `projectHistory/signed-out`; `projectHistory/account`.
+ */
+@Remote async setBackup(enabled: boolean, signal: AbortSignal): Promise<BackupSettingsView>
+
+/**
+ * Leave a game project out of backups, or back it up again.
+ * @param directory - absolute path of the project folder.
+ * @param included - whether the project is backed up.
+ * @param signal - cancellation.
+ * @returns the project's state afterwards.
+ * @throws RemoteError `projectHistory/not-a-project`.
+ */
+@Remote async setProjectBackup(directory: string, included: boolean, signal: AbortSignal): Promise<ProjectStatusView>
+
+/**
+ * Sync a game project now.
+ * @param directory - absolute path of the project folder.
+ * @param signal - cancellation.
+ * @returns its state afterwards.
+ * @throws RemoteError `projectHistory/not-a-project`.
+ */
+@Remote async syncNow(directory: string, signal: AbortSignal): Promise<ProjectStatusView>
+
+/**
+ * Take a game project from the computer that holds it, so this computer's versions become the latest.
+ * @param directory - absolute path of the project folder.
+ * @param signal - cancellation.
+ * @returns its state afterwards.
+ * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/signed-out`; `projectHistory/account`.
+ */
+@Remote async takeOver(directory: string, signal: AbortSignal): Promise<ProjectStatusView>
+
+/**
+ * Settle a game project that this computer and another changed since they last agreed.
+ * @param directory - absolute path of the project folder.
+ * @param choice - keep this computer's version, use the account's latest, or combine them.
+ * @param signal - cancellation.
+ * @returns the files that changed here and the project's state afterwards.
+ * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/busy`; `projectHistory/no-base` to combine
+ * without a shared earlier version; `projectHistory/conflict` when the versions do not combine, which changes nothing;
+ * `projectHistory/signed-out`; `projectHistory/account`.
+ */
+@Remote async resolve( directory: string, choice: SyncChoice, signal: AbortSignal, ): Promise<{ readonly status: ProjectStatusView; readonly changed: readonly ChangedFileView[] }>
+
+/**
+ * Back up a game project that belongs to another account as a game of the signed-in account, under a new id.
+ * @param directory - absolute path of the project folder.
+ * @param signal - cancellation.
+ * @returns the project's state under its new id.
+ * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/busy`; `projectHistory/signed-out`.
+ */
+@Remote async backUpAsMine(directory: string, signal: AbortSignal): Promise<ProjectStatusView>
+
+/**
+ * Delete a game project from the account, which keeps it in its trash until the purge; no computer uploads it
+ * meanwhile, and this computer keeps its copy and its versions.
+ * @param projectId - the project's id.
+ * @param signal - cancellation.
+ * @throws RemoteError `projectHistory/not-found`; `projectHistory/signed-out`; `projectHistory/account`.
+ */
+@Remote async deleteBackup(projectId: string, signal: AbortSignal): Promise<void>
+
+/**
+ * Restore a game project from the account's trash, so that it backs up again.
+ * @param projectId - the project's id.
+ * @param signal - cancellation.
+ * @throws RemoteError `projectHistory/not-found`, also once the trash period ended; `projectHistory/signed-out`;
+ * `projectHistory/account`.
+ */
+@Remote async restoreBackup(projectId: string, signal: AbortSignal): Promise<void>
+
+/**
+ * The signed-in account's game projects, with where each is on this computer.
+ * @param signal - cancellation.
+ * @returns them, newest first.
+ * @throws RemoteError `projectHistory/account`.
+ */
+@Remote async accountProjects(signal: AbortSignal): Promise<AccountProjectsView>
+
+/**
+ * Download one of the account's game projects into a new folder and register it as a Workspace.
+ * @param projectId - the project's id.
+ * @param parent - absolute path of the folder that receives it, such as `<Documents>/WASD Engine`.
+ * @param signal - cancellation.
+ * @returns the project folder and its Workspace.
+ * @throws RemoteError `projectHistory/not-found`; `projectHistory/exists` when this computer already holds it;
+ * `projectHistory/no-space`; `projectHistory/signed-out`; `projectHistory/account`.
+ */
+@Remote async download(projectId: string, parent: string, signal: AbortSignal): Promise<DownloadedProjectView>
+```
+
+Source: [`packages/gamedev/project-history/src/index.ts`](../../packages/gamedev/project-history/src/index.ts)
 
 <a id="ctxwasdplugins--wasdplugins"></a>
 

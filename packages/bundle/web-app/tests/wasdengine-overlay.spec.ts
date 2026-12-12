@@ -97,6 +97,9 @@ const GRAPHICS_REVIEW = { id: 'graphics-review', name: '@deepseek-ai/dsh-graphic
 /** The row the fork inserts after the graphics review: the game's devlog, a dated entry for each substantive change. */
 const DEVLOG = { id: 'devlog', name: '@deepseek-ai/dsh-devlog' } as const
 
+/** The row the fork inserts after the devlog: versions of each game project, their restore and undo, and their backups to the account. */
+const PROJECT_HISTORY = { id: 'project-history', name: '@deepseek-ai/dsh-project-history' } as const
+
 /** The row the fork inserts after the reference tools: the MCP server through which other agents on the computer use the game tools. */
 const GAME_MCP = { id: 'game-mcp', name: '@deepseek-ai/dsh-game-mcp' } as const
 
@@ -354,10 +357,10 @@ describe('WASDEngine overlay', () => {
     expect(manifest(webAppDir).files).toContain('wasdengine/addons')
   })
 
-  it('patches exactly the target rows and inserts only agent feedback, the gamedev preset, the game tools, their tabs, the Assets tab and tools, the Audio tab and tools, the reference tools, the graphics review, the devlog, their MCP server, and WASD Engine Plugins', () => {
+  it('patches exactly the target rows and inserts only agent feedback, the gamedev preset, the game tools, their tabs, the Assets tab and tools, the Audio tab and tools, the reference tools, the graphics review, the devlog, project history, their MCP server, and WASD Engine Plugins', () => {
     expect([...new Set(rowPatches.map(patch => patch.id))].sort()).toEqual(Object.keys(TARGETS).sort())
     expect(allPatches.flatMap(patch => patch.insert ?? []).map(entry => entry.id))
-      .toEqual([AGENT_FEEDBACK.id, 'preset-gamedev', ...Object.keys(GAME_TOOLS), GAME_TOOLS_UI.id, GAME_ASSETS_UI.id, GAME_ASSETS.id, GAME_AUDIO_UI.id, GAME_AUDIO.id, ART_REFERENCES.id, GRAPHICS_REVIEW.id, DEVLOG.id, GAME_MCP.id, GAME_MCP_UI.id, WASD_PLUGINS.id])
+      .toEqual([AGENT_FEEDBACK.id, 'preset-gamedev', ...Object.keys(GAME_TOOLS), GAME_TOOLS_UI.id, GAME_ASSETS_UI.id, GAME_ASSETS.id, GAME_AUDIO_UI.id, GAME_AUDIO.id, ART_REFERENCES.id, GRAPHICS_REVIEW.id, DEVLOG.id, PROJECT_HISTORY.id, GAME_MCP.id, GAME_MCP_UI.id, WASD_PLUGINS.id])
   })
 
   it('mounts agent feedback from a web-app dependency with the app\'s version, and the Plugins page can switch it off', () => {
@@ -404,6 +407,20 @@ describe('WASDEngine overlay', () => {
     expect(meta?.error).toBeUndefined()
     const title = meta?.title
     expect(typeof title === 'object' ? title.en : title).toBe('Devlog')
+  })
+
+  it('mounts project history from a web-app dependency with its data folder, with the title the plugin lists show, and the Plugins page may switch it off', () => {
+    const entry = forkLayer('@deepseek-ai/dsh-web-app').flatMap(patch => patch.insert ?? []).find(row => row.id === PROJECT_HISTORY.id)
+    expect(entry?.name).toBe(PROJECT_HISTORY.name)
+    expect(entry?.disabled).toBeUndefined()
+    expect(Object.keys(configOf(entry))).toEqual(['dataRoot'])
+    expect(expression(configOf(entry).dataRoot, 'project-history.dataRoot')).toBe(`dshHomePath('${PROJECT_HISTORY.id}')`)
+    expect(manifest(webAppDir).dependencies?.[PROJECT_HISTORY.name]).toBe('workspace:*')
+    expect(PROTECTED_PLUGINS.has(PROJECT_HISTORY.name)).toBe(false)
+    const meta = readPluginMeta(PROJECT_HISTORY.name, pathToFileURL(join(webAppDir, 'package.json')).href)
+    expect(meta?.error).toBeUndefined()
+    const title = meta?.title
+    expect(typeof title === 'object' ? title.en : title).toBe('History and backups')
   })
 
   it('mounts WASD Engine Plugins from a web-app dependency, with its data folder, the Explore link, the agent\'s Browser tools where the Browser row mounts, and the plugin manager keeps it on', () => {

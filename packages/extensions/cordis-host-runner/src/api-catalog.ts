@@ -3927,6 +3927,122 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'projectHistory',
+    summary: 'Owner of the versions saved around agent turns, the `projectHistory` Remote, and the account backup.',
+    description: 'Owner of the versions saved around agent turns, the `projectHistory` Remote, and the account backup.',
+    methods: [
+      {
+        signature: '@Remote async status(directory: string, signal: AbortSignal): Promise<ProjectStatusView>',
+        description: 'A folder\'s history and sync state; a game project\'s first call starts its first sync of this run.',
+        parameters: [{ name: 'directory', description: 'absolute path of the folder.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'whether the folder keeps versions, and how it stands against the account.',
+      },
+      {
+        signature: '@Remote async versions(directory: string, before: number | null, signal: AbortSignal): Promise<HistoryPage>',
+        description: 'One page of a game project\'s versions, newest first.',
+        parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'before', description: 'only versions saved before this time, in milliseconds since the epoch; null for the newest.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the versions and whether older ones follow.',
+        throws: ['RemoteError `projectHistory/not-a-project` for a folder whose versions this computer does not keep.'],
+      },
+      {
+        signature: '@Remote async changes(directory: string, version: string, signal: AbortSignal): Promise<ChangedFileView[]>',
+        description: 'The files a version changed since the version it was based on.',
+        parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'version', description: 'the version\'s id.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the changed files, sorted by path.',
+        throws: ['RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version` for a version the project lacks.'],
+      },
+      {
+        signature: '@Remote async restore(directory: string, version: string, paths: readonly string[] | null, signal: AbortSignal): Promise<RestoreResultView>',
+        description: 'Restore a version of a game project, or some of its files, after saving the current files as a version.',
+        parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'version', description: 'the version\'s id.' }, { name: 'paths', description: 'the files to restore, with `/` separators; null restores every file.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the version the folder now holds and the files that changed.',
+        throws: ['RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version`; `projectHistory/busy` while a turn runs in the project.'],
+      },
+      {
+        signature: '@Remote async undoTurn(directory: string, version: string, signal: AbortSignal): Promise<RestoreResultView>',
+        description: 'Undo the changes of the turn a version ended, keeping later changes that combine with the undo, after saving the current files as a version.',
+        parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'version', description: 'the id of the version that ended the turn.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the version the folder now holds and the files that changed.',
+        throws: ['RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version`; `projectHistory/busy`; `projectHistory/conflict` when files changed after the turn in ways the undo cannot combine; nothing changes then.'],
+      },
+      {
+        signature: '@Remote async backupSettings(signal: AbortSignal): Promise<BackupSettingsView>',
+        description: 'The signed-in account\'s backup choice and storage, for the backup question and settings.',
+        parameters: [{ name: 'signal', description: 'cancellation.' }],
+        returns: 'them; `signedIn` false when no account is signed in.',
+        throws: ['RemoteError `projectHistory/account` when the site refuses or cannot be reached.'],
+      },
+      {
+        signature: '@Remote async setBackup(enabled: boolean, signal: AbortSignal): Promise<BackupSettingsView>',
+        description: 'Turn the signed-in account\'s backups on or off; turning them on records the account\'s consent.',
+        parameters: [{ name: 'enabled', description: 'whether backups are on.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the choice and storage afterwards.',
+        throws: ['RemoteError `projectHistory/signed-out`; `projectHistory/account`.'],
+      },
+      {
+        signature: '@Remote async setProjectBackup(directory: string, included: boolean, signal: AbortSignal): Promise<ProjectStatusView>',
+        description: 'Leave a game project out of backups, or back it up again.',
+        parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'included', description: 'whether the project is backed up.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the project\'s state afterwards.',
+        throws: ['RemoteError `projectHistory/not-a-project`.'],
+      },
+      {
+        signature: '@Remote async syncNow(directory: string, signal: AbortSignal): Promise<ProjectStatusView>',
+        description: 'Sync a game project now.',
+        parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'its state afterwards.',
+        throws: ['RemoteError `projectHistory/not-a-project`.'],
+      },
+      {
+        signature: '@Remote async takeOver(directory: string, signal: AbortSignal): Promise<ProjectStatusView>',
+        description: 'Take a game project from the computer that holds it, so this computer\'s versions become the latest.',
+        parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'its state afterwards.',
+        throws: ['RemoteError `projectHistory/not-a-project`; `projectHistory/signed-out`; `projectHistory/account`.'],
+      },
+      {
+        signature: '@Remote async resolve( directory: string, choice: SyncChoice, signal: AbortSignal, ): Promise<{ readonly status: ProjectStatusView; readonly changed: readonly ChangedFileView[] }>',
+        description: 'Settle a game project that this computer and another changed since they last agreed.',
+        parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'choice', description: 'keep this computer\'s version, use the account\'s latest, or combine them.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the files that changed here and the project\'s state afterwards.',
+        throws: ['RemoteError `projectHistory/not-a-project`; `projectHistory/busy`; `projectHistory/no-base` to combine without a shared earlier version; `projectHistory/conflict` when the versions do not combine, which changes nothing; `projectHistory/signed-out`; `projectHistory/account`.'],
+      },
+      {
+        signature: '@Remote async backUpAsMine(directory: string, signal: AbortSignal): Promise<ProjectStatusView>',
+        description: 'Back up a game project that belongs to another account as a game of the signed-in account, under a new id.',
+        parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the project\'s state under its new id.',
+        throws: ['RemoteError `projectHistory/not-a-project`; `projectHistory/busy`; `projectHistory/signed-out`.'],
+      },
+      {
+        signature: '@Remote async deleteBackup(projectId: string, signal: AbortSignal): Promise<void>',
+        description: 'Delete a game project from the account, which keeps it in its trash until the purge; no computer uploads it meanwhile, and this computer keeps its copy and its versions.',
+        parameters: [{ name: 'projectId', description: 'the project\'s id.' }, { name: 'signal', description: 'cancellation.' }],
+        throws: ['RemoteError `projectHistory/not-found`; `projectHistory/signed-out`; `projectHistory/account`.'],
+      },
+      {
+        signature: '@Remote async restoreBackup(projectId: string, signal: AbortSignal): Promise<void>',
+        description: 'Restore a game project from the account\'s trash, so that it backs up again.',
+        parameters: [{ name: 'projectId', description: 'the project\'s id.' }, { name: 'signal', description: 'cancellation.' }],
+        throws: ['RemoteError `projectHistory/not-found`, also once the trash period ended; `projectHistory/signed-out`; `projectHistory/account`.'],
+      },
+      {
+        signature: '@Remote async accountProjects(signal: AbortSignal): Promise<AccountProjectsView>',
+        description: 'The signed-in account\'s game projects, with where each is on this computer.',
+        parameters: [{ name: 'signal', description: 'cancellation.' }],
+        returns: 'them, newest first.',
+        throws: ['RemoteError `projectHistory/account`.'],
+      },
+      {
+        signature: '@Remote async download(projectId: string, parent: string, signal: AbortSignal): Promise<DownloadedProjectView>',
+        description: 'Download one of the account\'s game projects into a new folder and register it as a Workspace.',
+        parameters: [{ name: 'projectId', description: 'the project\'s id.' }, { name: 'parent', description: 'absolute path of the folder that receives it, such as `<Documents>/WASD Engine`.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the project folder and its Workspace.',
+        throws: ['RemoteError `projectHistory/not-found`; `projectHistory/exists` when this computer already holds it; `projectHistory/no-space`; `projectHistory/signed-out`; `projectHistory/account`.'],
+      },
+    ],
+  },
+  {
     key: 'ptcRuntime',
     summary: 'Registers one `ctx.ptcRuntime` implementation.',
     description: 'Registers one `ctx.ptcRuntime` implementation. Program, budget, abort, and substrate failures resolve in PtcRunResult; only Service Definition contract misuse rejects, with PtcRuntimeError. Implementations bridge structured-cloneable bindings, materialize each declared namespace rejection class, treat programs as hostile peers, isolate distinct state owners, and terminate and await in-flight runs during disposal.',
@@ -7661,6 +7777,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface AccountProfile {\n    readonly id: AccountUserId | null;\n    readonly name: string | null;\n    readonly contact: string | null;\n    readonly avatarUrl?: string | null;\n}',
   },
   {
+    name: 'AccountProjectsView',
+    declaration: 'export interface AccountProjectsView {\n    readonly signedIn: boolean;\n    readonly projects: readonly AccountProjectView[];\n}',
+  },
+  {
+    name: 'AccountProjectView',
+    declaration: 'export interface AccountProjectView {\n    readonly id: ProjectId;\n    readonly name: string;\n    readonly bytes: number;\n    readonly latest: LatestVersionView | null;\n    readonly directory: string | null;\n    readonly deletedAt: number | null;\n    readonly purgeAt: number | null;\n    readonly waiting: readonly {\n        readonly deviceName: string;\n        readonly bytes: number;\n        readonly since: number;\n    }[];\n}',
+  },
+  {
     name: 'AccountProOffer',
     declaration: 'export type AccountProOffer = AccountProOfferLink & ({\n    readonly kind: \'free-days\';\n    readonly freeDays: number;\n} | {\n    readonly kind: \'first-month-price\';\n    readonly firstMonthCents: number;\n} | {\n    readonly kind: \'first-month-percent-off\';\n    readonly percentOff: number;\n} | {\n    readonly kind: \'full-price\';\n});',
   },
@@ -8129,6 +8253,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface BackoffConfig {\n    initialDelayMs?: number;\n    maxDelayMs?: number;\n    jitterRatio?: number;\n}',
   },
   {
+    name: 'BackupSettingsView',
+    declaration: 'export interface BackupSettingsView {\n    readonly signedIn: boolean;\n    readonly enabled: boolean;\n    readonly decided: boolean;\n    readonly usedBytes: number;\n    readonly quotaBytes: number;\n    readonly localBytes: number;\n}',
+  },
+  {
     name: 'BashEnvContributor',
     declaration: 'export interface BashEnvContributor {\n    name: string;\n    variables: Readonly<Record<DshEnvironmentKey, BashEnvVariable>>;\n    resolve(execution: ToolExecution): Readonly<Partial<Record<DshEnvironmentKey, string>>>;\n}',
   },
@@ -8187,6 +8315,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ButtonProps',
     declaration: 'export interface ButtonProps {\n    readonly label: string;\n    readonly hotkey?: string | undefined;\n    readonly disabled?: boolean | undefined;\n    readonly onPress?: (() => unknown) | undefined;\n}',
+  },
+  {
+    name: 'ChangedFileView',
+    declaration: 'export interface ChangedFileView {\n    readonly path: string;\n    readonly change: \'added\' | \'modified\' | \'deleted\';\n}',
   },
   {
     name: 'ChangeRequestActivity',
@@ -8983,6 +9115,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DomainTableSpec',
     declaration: 'export interface DomainTableSpec<K extends string = string, V = unknown> {\n    readonly valueSchema: ZodType<V>;\n    readonly __key?: K;\n}',
+  },
+  {
+    name: 'DownloadedProjectView',
+    declaration: 'export interface DownloadedProjectView {\n    readonly directory: string;\n    readonly workspaceId: string;\n}',
   },
   {
     name: 'DraftRow',
@@ -10049,6 +10185,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export class HarnessError extends Error {\n    readonly code: string;\n    constructor(message: string, code: string, options?: ErrorOptions);\n}',
   },
   {
+    name: 'HistoryPage',
+    declaration: 'export interface HistoryPage {\n    readonly versions: readonly VersionView[];\n    readonly more: boolean;\n}',
+  },
+  {
+    name: 'HistoryState',
+    declaration: 'export type HistoryState = \'on\' | \'not-a-project\' | \'too-large\' | \'git-missing\';',
+  },
+  {
     name: 'HookBudget',
     declaration: 'export interface HookBudget {\n    readonly ms: number;\n    readonly remainingMs: number;\n}',
   },
@@ -10675,6 +10819,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'KvUnitDescriptor',
     declaration: 'export interface KvUnitDescriptor {\n    readonly name: string;\n    readonly version: number;\n    readonly tables: readonly string[];\n    readonly hasGlobal: boolean;\n    readonly layout?: \'single\' | \'per-record\';\n    readonly compatibleVersions?: readonly number[];\n}',
+  },
+  {
+    name: 'LatestVersionView',
+    declaration: 'export interface LatestVersionView {\n    readonly id: VersionId;\n    readonly label: string;\n    readonly createdAt: number;\n    readonly deviceName: string;\n}',
   },
   {
     name: 'ListVersionsOptions',
@@ -11649,6 +11797,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ProfileReconciliation {\n    warnings: string[];\n    pending: PendingModule[];\n    restartReason?: \'module-comparison\' | \'package-moved\';\n}',
   },
   {
+    name: 'ProjectId',
+    declaration: 'export type ProjectId = Branded<\'ProjectId\'>;',
+  },
+  {
     name: 'ProjectionChangeListener',
     declaration: 'export type ProjectionChangeListener = (session: Session, key: Extract<keyof SessionProjectionMap, string>, value: unknown, seq: SessionSeq) => void;',
   },
@@ -11679,6 +11831,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ProjectionSnapshot',
     declaration: 'export interface ProjectionSnapshot {\n    asOfSeq: SessionSeqCursor;\n    values: Partial<SessionProjectionMap>;\n}',
+  },
+  {
+    name: 'ProjectStatusView',
+    declaration: 'export interface ProjectStatusView {\n    readonly directory: string;\n    readonly projectId: ProjectId | null;\n    readonly name: string;\n    readonly history: HistoryState;\n    readonly sync: SyncView;\n    readonly revision: number;\n}',
   },
   {
     name: 'PromptAssembly',
@@ -12051,6 +12207,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RestoredWorktree',
     declaration: 'export interface RestoredWorktree {\n    path: string;\n    branchRecreated: boolean;\n}',
+  },
+  {
+    name: 'RestoreResultView',
+    declaration: 'export interface RestoreResultView {\n    readonly version: VersionId;\n    readonly changed: readonly ChangedFileView[];\n}',
   },
   {
     name: 'RestoreWorktreeRequest',
@@ -13565,6 +13725,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SurfaceSnapshot {\n    readonly generation: number;\n    readonly tree: readonly SerializedNode[] | null;\n}',
   },
   {
+    name: 'SyncChoice',
+    declaration: 'export type SyncChoice = \'keep-mine\' | \'use-latest\' | \'combine\';',
+  },
+  {
     name: 'SyncedConfig',
     declaration: 'export type SyncedConfig<C> = {\n    readonly [K in keyof C as NonNullable<C[K]> extends Volatile<unknown> ? K : never]-?: NonNullable<C[K]> extends Volatile<infer V> ? SyncedConfigRef<V | undefined> : never;\n};',
   },
@@ -13575,6 +13739,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SyncedConfigValues',
     declaration: 'export type SyncedConfigValues = {\n    readonly [field: string]: JsonValue;\n};',
+  },
+  {
+    name: 'SyncErrorCode',
+    declaration: 'export type SyncErrorCode = \'storage-full\' | \'offline\' | \'refused\' | \'damaged\' | \'failed\';',
+  },
+  {
+    name: 'SyncState',
+    declaration: 'export type SyncState = \'checking\' | \'off\' | \'signed-out\' | \'other-account\' | \'uploading\' | \'up-to-date\' | \'newer\' | \'diverged\' | \'held-elsewhere\' | \'deleted\' | \'error\';',
+  },
+  {
+    name: 'SyncView',
+    declaration: 'export interface SyncView {\n    readonly state: SyncState;\n    readonly holder?: {\n        readonly deviceName: string;\n        readonly activeAt: number;\n    };\n    readonly latest?: LatestVersionView;\n    readonly waitingBytes?: number;\n    readonly error?: SyncErrorCode;\n    readonly canCombine?: boolean;\n    readonly purgeAt?: number;\n}',
   },
   {
     name: 'SynthesisAudioFormat',
@@ -14279,6 +14455,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'VerifiedWebhookDelivery',
     declaration: 'export interface VerifiedWebhookDelivery<K extends string = string> {\n    readonly kind: K;\n    readonly source: WebhookSourceId;\n    readonly deliveryId: WebhookDeliveryId;\n    readonly event: WebhookEventOf<K>;\n    readonly receivedAt: number;\n}',
+  },
+  {
+    name: 'VersionId',
+    declaration: 'export type VersionId = Branded<\'ProjectVersionId\'>;',
+  },
+  {
+    name: 'VersionKind',
+    declaration: 'export type VersionKind = \'turn-start\' | \'turn\' | \'timer\' | \'restore\' | \'undo\' | \'sync\';',
+  },
+  {
+    name: 'VersionView',
+    declaration: 'export interface VersionView {\n    readonly id: VersionId;\n    readonly kind: VersionKind;\n    readonly label: string;\n    readonly createdAt: number;\n    readonly filesChanged: number;\n    readonly deviceName: string;\n    readonly here: boolean;\n    readonly turnStart?: VersionId;\n    readonly backedUp: boolean;\n    readonly latest: boolean;\n}',
   },
   {
     name: 'ViewerPluginAccess',

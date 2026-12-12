@@ -626,6 +626,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Appends an entry for each substantive change to the game project\'s devlog/DEVLOG.md through the devlog_add tool of every Session and of the game MCP server, files the entries\' videos and images beside it, and serves the Create devlog dialog\'s Remote and clip previews.',
   },
   {
+    key: 'projectHistory',
+    pkg: 'project-history',
+    title: 'Project history: versions, restores, and backups',
+    mode: 'service',
+    note: 'Saves a version of each game project\'s files around every agent turn in a Git store of its own, restores versions and undoes turns from the History tab, and, with the account\'s backups on, uploads the versions to the account and brings a newer version from another computer, through the History tab\'s and Continue a game\'s Remote.',
+  },
+  {
     key: 'typert',
     pkg: 'typert-registry',
     title: 'Runtime type registry',

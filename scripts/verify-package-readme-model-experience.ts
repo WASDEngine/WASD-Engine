@@ -221,6 +221,7 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/gamedev/ui-game-audio': { kind: 'indirect', reason: 'Browser-side Audio tab; the measurements and picture it makes for dsh-game-audio reach models only through that package\'s audio_review result.' },
   'packages/gamedev/ui-game-tools': { kind: 'none', reason: 'Browser-side Game tools tabs; registers nothing model-facing.' },
   'packages/gamedev/godot-protocol': { kind: 'none', reason: 'Type declarations of the godot/record request only; registers nothing model-facing.' },
+  'packages/gamedev/git-runtime': { kind: 'none', reason: 'Finds the Git program that other packages run; registers nothing model-facing.' },
   'packages/client/locale': { kind: 'none', reason: 'Browser-side UI plugin layer; registers nothing model-facing.' },
   'packages/client/web': { kind: 'none', reason: 'Browser-side UI plugin layer; registers nothing model-facing.' },
   'packages/context/file-reference': { kind: 'indirect', reason: 'The discovery seam and grammar delegate model guidance to the composed provider.' },
