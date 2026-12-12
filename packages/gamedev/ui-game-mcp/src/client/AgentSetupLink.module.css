@@ -1,4 +1,4 @@
-/* The agent status row at the sidebar foot, in the Join Discord row's geometry: 32px tall in the wide column,
+/* The agent status row at the sidebar foot, in the geometry of the sidebar's panel rows: 32px tall in the wide column,
    the 36x36 box of the other rail controls in the rail. The sidebar root defines the --dsh-sidebar-* properties. */
 .link {
   flex: 1;

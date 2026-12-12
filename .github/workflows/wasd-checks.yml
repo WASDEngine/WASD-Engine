@@ -129,6 +129,8 @@ jobs:
           packages/extensions/plugin-recommendations
           scripts/optional-bundles.spec.ts
           scripts/wasdengine-absent-paths.spec.ts
+          scripts/install-lefthook.spec.ts
+          scripts/wasdengine-install-lefthook.spec.ts
           scripts/verify-client-packages.spec.ts
           packages/experimental/webworker-packer/tests/profile-image.spec.ts
           packages/client/ui-theme/tests
