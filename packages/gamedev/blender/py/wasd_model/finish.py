@@ -831,9 +831,30 @@ def _masks(baker, baked, size, margin):
     return mask
 
 
+def _margin_sources(covered, steps):
+    """For each texel of a square atlas, the flat index of the baked texel whose shape and material it takes, or -1:
+    each texel of ``covered`` (a square boolean array, True where a face baked) takes its own, and each texel that a
+    bake's Extend margin of ``steps`` texels fills takes a side neighbor's, growing one texel a step as that margin
+    does. Where the margins of two islands meet, the bake's margin mixes the islands' values, and a texel here takes
+    one island's."""
+    flat = np.arange(covered.size, dtype=np.int32).reshape(covered.shape)
+    source = np.where(covered, flat, -1)
+    for _ in range(steps):
+        grown = source.copy()
+        for target, near in ((grown[:, 1:], source[:, :-1]), (grown[:, :-1], source[:, 1:]), (grown[1:], source[:-1]),
+                             (grown[:-1], source[1:])):
+            take = (target < 0) & (near >= 0)
+            target[take] = near[take]
+        if np.array_equal(grown, source):
+            break
+        source = grown
+    return source.ravel()
+
+
 def _texel_maps(baker, baked, size, margin, low, high):
     """What each texel of the atlas belongs to: its shape id and its baked material (the index in ``baked``, -1 for
-    none), and, for the texels of tinted shapes, their positions and (when a tint asks) normals in the model.
+    none), and, for the texels of tinted shapes, their positions and (when a tint asks) normals in the model. A texel
+    of the ``margin`` takes all of these from one texel that a face baked beside it (_margin_sources).
     Returns a dict of flat arrays: ``ids``, ``mats``, and ``texels``, ``points``, ``normals`` (None when unused)."""
     ids_image = _image('wasd_ids', size, True, True)
     baker.target(lambda m: ids_image if m in baked else None)
@@ -845,12 +866,18 @@ def _texel_maps(baker, baked, size, margin, low, high):
         attribute.attribute_name = 'wasd_id'
         return _channels(tree, attribute.outputs['Fac'], (baked.index(m) + 1) / 1024.0, 0.0)
 
-    baker.emit(which, 1, margin)
+    # No margin: where the margins of two islands meet, the bake's margin mixes their numbers, and a mix of shapes 5
+    # and 7 reads as shape 6.
+    baker.emit(which, 1, 0)
     pixels = _pixels(ids_image).reshape(-1, 4)
     ids = np.rint(pixels[:, 0] * 4096.0).astype(np.int32)
     mats = (np.rint(pixels[:, 1] * 1024.0) - 1).astype(np.int32)
     del pixels
     bpy.data.images.remove(ids_image)
+    source = _margin_sources((mats >= 0).reshape(size, size), margin)
+    reached = source >= 0
+    ids = np.where(reached, ids[np.maximum(source, 0)], 0)
+    mats = np.where(reached, mats[np.maximum(source, 0)], -1)
     out = {'ids': ids, 'mats': mats, 'texels': None, 'points': None, 'normals': None}
     if not TINTS:
         return out
@@ -864,8 +891,8 @@ def _texel_maps(baker, baked, size, margin, low, high):
     def bake_vector(name, vector):
         image = _image(name, size, True, True)
         baker.target(lambda m: image if m in baked else None)
-        baker.emit(lambda m, tree: vector(tree) if m in baked else None, 1, margin)
-        values = _pixels(image).reshape(-1, 4)[texels, :3].copy()
+        baker.emit(lambda m, tree: vector(tree) if m in baked else None, 1, 0)
+        values = _pixels(image).reshape(-1, 4)[source[texels], :3].copy()
         bpy.data.images.remove(image)
         return values
 
