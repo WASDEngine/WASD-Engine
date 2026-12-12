@@ -6,8 +6,8 @@
  * introduction's workflow choice is With another agent, with Playtest, Export / Share, and Create devlog among each
  * project's actions and the project folders read through the game MCP Remote for the tiles' buttons, the New game tile's
  * request for the Create game project dialog, which then offers no Open existing folder, the games as buttons in place of
- * the sidebar's Workspace browser, a sidebar without New Session, and the Connect another agent row above Join Discord at
- * the sidebar foot, where a game opened from its tile or the sidebar list expands the right column of its Session; and
+ * the sidebar's Workspace browser, a sidebar without New Session, and the Connect another agent row first in the
+ * sidebar foot, where a game opened from its tile or the sidebar list expands the right column of its Session; and
  * the switch between the built-in agent and the user's own agent in the conversation header's trailing seats, without a
  * Session and with one, which share its save and focus hand-off with the projects view's.
  */
@@ -90,7 +90,7 @@ it('shows the projects view in place of the conversation while the user builds g
   expect(sidebarList()).toBe(true)
   expect(c.ctx.slots.entries('sidebar.workspaces')).toHaveLength(2)
   const footer = () => c.ctx.slots.entriesOfSlot('sidebar.footer.action').map(entry => entry.options.id)
-  expect(footer().slice(0, 2)).toEqual(['game-mcp-setup', 'wasdengine-discord'])
+  expect(footer()[0]).toBe('game-mcp-setup')
   expect(c.ctx.slots.entries('sidebar.footer.action').find(entry => entry.options.id === 'game-mcp-setup')?.component).toBe(AgentSetupLink)
   // The conversation stays registered under it, and the view's tile slots are declared for other plugins.
   const conversation = c.ctx.slots.entries('main').filter(entry => entry.options.key === 'conversation')

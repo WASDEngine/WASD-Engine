@@ -61,7 +61,7 @@ const queries: { [K in keyof AccountDetails]: {
     const link = shared === undefined ? undefined : projectReferral(shared, origin)
     return {
       status: 'ready', value: parsed.normal_wallets, bonusWallets: parsed.bonus_wallets,
-      ...(left === undefined ? {} : { allowance: projectAllowance(left) }),
+      ...(left === undefined ? {} : { allowance: projectAllowance(left, origin) }),
       ...(link === undefined ? {} : { referral: link }),
     }
   } },

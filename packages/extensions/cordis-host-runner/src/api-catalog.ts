@@ -7614,7 +7614,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountAllowance',
-    declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\';\n    readonly usedUp?: boolean;\n}',
+    declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly usedUp?: boolean;\n    readonly proOffer?: AccountProOffer;\n}',
   },
   {
     name: 'AccountAutoRecharge',
@@ -7659,6 +7659,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountProfile',
     declaration: 'export interface AccountProfile {\n    readonly id: AccountUserId | null;\n    readonly name: string | null;\n    readonly contact: string | null;\n    readonly avatarUrl?: string | null;\n}',
+  },
+  {
+    name: 'AccountProOffer',
+    declaration: 'export type AccountProOffer = AccountProOfferLink & ({\n    readonly kind: \'free-days\';\n    readonly freeDays: number;\n} | {\n    readonly kind: \'first-month-price\';\n    readonly firstMonthCents: number;\n} | {\n    readonly kind: \'first-month-percent-off\';\n    readonly percentOff: number;\n} | {\n    readonly kind: \'full-price\';\n});',
+  },
+  {
+    name: 'AccountProOfferLink',
+    declaration: 'export interface AccountProOfferLink {\n    readonly url: string;\n    readonly monthlyCents: number;\n}',
   },
   {
     name: 'AccountReferral',

@@ -6,18 +6,32 @@
  * dollar amount; and it switches auto recharge at `set_auto_recharge`. On Free, which includes no monthly AI usage, it
  * reports the credits left as a share of the free credits every account gets once, and that they do not refresh
  * (`refreshes: false`), beside the end of the month as a refresh time, which apps released before Free changed need to
- * read the report and which the projection leaves out. A malformed report is dropped, so it never fails the wallet read.
+ * read the report and which the projection leaves out. For an app whose summary request names the Pro offer, the
+ * allowance of a Free account that never had a plan carries the offer the service makes it, with a link to the plans
+ * page that opens its checkout. A malformed report is dropped, so it never fails the wallet read.
  */
 import { z } from 'zod'
-import type { AccountAllowance, AccountAutoRechargeChange, AccountReferral } from './types.ts'
+import type { AccountAllowance, AccountAutoRechargeChange, AccountProOffer, AccountReferral } from './types.ts'
 import { browserUrl, PlatformAuthError } from './protocol.ts'
 
 /** Path of the account service's page that sends the browser on to the page that saves a card. */
 export const CARD_PAGE_PATH = '/billing/checkout'
 /** Path of a referral link: the account service's front page, which keeps the link's code for its sign-up form. */
 export const REFERRAL_PAGE_PATH = '/'
+/** Path of the Pro offer's link: the account service's plans page, which opens the offer's checkout. */
+export const OFFER_PAGE_PATH = '/upgrade'
 
 const autoRecharge = z.object({ enabled: z.boolean(), failure: z.string().nullable() }).optional().catch(undefined)
+
+const cents = z.number().int().positive()
+const offerLink = { url: z.string(), monthly_cents: cents }
+/** The `pro_offer` of an allowance; a malformed one parses as absent. {@link projectAllowance} checks its link. */
+const proOffer = z.discriminatedUnion('kind', [
+  z.object({ ...offerLink, kind: z.literal('free_days'), free_days: z.number().int().min(1).max(366) }),
+  z.object({ ...offerLink, kind: z.literal('first_month_price'), first_month_cents: z.number().int().min(0) }),
+  z.object({ ...offerLink, kind: z.literal('first_month_percent_off'), percent_off: z.number().int().min(1).max(100) }),
+  z.object({ ...offerLink, kind: z.literal('full_price') }),
+]).optional().catch(undefined)
 
 /**
  * The `allowance` of a user summary; a malformed one parses as absent, and so does a malformed optional member except
@@ -32,20 +46,24 @@ export const allowance = z.object({
   credits_allowance_percent: z.number().int().min(0).optional().catch(undefined),
   auto_recharge: autoRecharge,
   unlimited: z.boolean().optional().catch(undefined),
-  plan: z.enum(['free', 'pro', 'max']).optional().catch(undefined),
+  plan: z.enum(['free', 'pro', 'max', 'ultra']).optional().catch(undefined),
   used_up: z.boolean().optional().catch(undefined),
+  pro_offer: proOffer,
 }).optional().catch(undefined)
 
 /** The `referral` of a user summary; a malformed one parses as absent. {@link projectReferral} checks its link. */
 export const referral = z.object({ url: z.string(), joined: z.number().int().min(0) }).optional().catch(undefined)
 
 /**
- * Project a parsed `allowance` for account UI consumers.
+ * Project a parsed `allowance` for account UI consumers. The Pro offer stays only when its link is the account
+ * service's own plans page on `origin`, so the offer cannot send the browser anywhere else.
  * @param left - the parsed allowance.
+ * @param origin - configured account service origin.
  * @returns the allowance with only the members the service sent.
  */
-export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefined>): AccountAllowance {
+export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefined>, origin: string): AccountAllowance {
   const recharge = left.auto_recharge
+  const offer = left.pro_offer === undefined ? undefined : projectProOffer(left.pro_offer, origin)
   return {
     remainingPercent: left.remaining_percent, remainingShare: left.remaining_share,
     ...(left.refreshes_at === undefined || left.refreshes === false ? {} : { refreshesAt: left.refreshes_at }),
@@ -56,6 +74,25 @@ export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefi
     ...(left.unlimited === true ? { unlimited: true as const } : {}),
     ...(left.plan === undefined ? {} : { plan: left.plan }),
     ...(left.used_up === undefined ? {} : { usedUp: left.used_up }),
+    ...(offer === undefined ? {} : { proOffer: offer }),
+  }
+}
+
+/**
+ * Project a parsed `pro_offer`, keeping it only when its link is the account service's plans page on `origin`.
+ * @param offer - the parsed offer.
+ * @param origin - configured account service origin.
+ * @returns the offer, or undefined when its link is another page or another site's.
+ */
+function projectProOffer(offer: Exclude<z.infer<typeof proOffer>, undefined>, origin: string): AccountProOffer | undefined {
+  let url: string
+  try { url = browserUrl(offer.url, origin, OFFER_PAGE_PATH) } catch { return undefined }
+  const link = { url, monthlyCents: offer.monthly_cents }
+  switch (offer.kind) {
+    case 'free_days': return { ...link, kind: 'free-days', freeDays: offer.free_days }
+    case 'first_month_price': return { ...link, kind: 'first-month-price', firstMonthCents: offer.first_month_cents }
+    case 'first_month_percent_off': return { ...link, kind: 'first-month-percent-off', percentOff: offer.percent_off }
+    case 'full_price': return { ...link, kind: 'full-price' }
   }
 }
 

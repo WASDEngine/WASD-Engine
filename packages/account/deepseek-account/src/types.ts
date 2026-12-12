@@ -92,12 +92,35 @@ export interface AccountAllowance {
    */
   readonly unlimited?: true
   /** The account's plan; absent from services that do not report it. */
-  readonly plan?: 'free' | 'pro' | 'max'
+  readonly plan?: 'free' | 'pro' | 'max' | 'ultra'
   /**
    * Whether the service refuses the account's AI usage now: the allowance and the credits are used up. Absent from
    * services that do not report it.
    */
   readonly usedUp?: boolean
+  /**
+   * The service's offer of Pro to a Free account that never had a plan, for apps whose summary request names the
+   * offer; absent otherwise.
+   */
+  readonly proOffer?: AccountProOffer
+}
+/**
+ * WASD Engine: the offer of Pro that the service makes the account, with the terms the app words: Pro free for some
+ * days, the first month at a price or a percent off, or Pro at its price from the start. Every offer's checkout asks
+ * for a card, and Pro renews at {@link AccountProOfferLink.monthlyCents} after the offer until it is cancelled.
+ */
+export type AccountProOffer = AccountProOfferLink & (
+  | { readonly kind: 'free-days'; readonly freeDays: number }
+  | { readonly kind: 'first-month-price'; readonly firstMonthCents: number }
+  | { readonly kind: 'first-month-percent-off'; readonly percentOff: number }
+  | { readonly kind: 'full-price' }
+)
+/** What every {@link AccountProOffer} has. */
+export interface AccountProOfferLink {
+  /** The service's plans page that opens the offer's checkout, on the configured account service origin. */
+  readonly url: string
+  /** Pro's monthly price once the offer ends, in US cents. */
+  readonly monthlyCents: number
 }
 /**
  * WASD Engine: auto recharge, which charges the account's saved card for more credits each time its AI usage and

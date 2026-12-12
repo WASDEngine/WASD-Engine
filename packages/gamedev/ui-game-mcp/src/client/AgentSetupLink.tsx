@@ -1,5 +1,5 @@
 /**
- * The agent status row at the sidebar foot, above Join Discord, while the user builds games with another agent. It
+ * The agent status row at the top of the sidebar foot, while the user builds games with another agent. It
  * shows a green check and Connected to the agent once an agent has called WASD Engine since the Host started; until
  * then, a prompt to reconnect the agent; and while the server starts, stops, or the window loses the Host, that state.
  * In the rail it shows the icon alone, named by a tooltip. A click opens a dialog with the setup prompt, its copy
