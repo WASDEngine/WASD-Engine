@@ -347,6 +347,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-image-generation` | yes | Image generation for the agent: game art, UI pieces, and textures made by Google's Nano Banana 3, saved into the game project and charged to the WASD Engine plan |
 | `@deepseek-ai/dsh-new-game-guidance` | yes | End the user's first prompt for a new game with the deployment's guidance, which the conversation leaves out |
 | `@deepseek-ai/dsh-polyhaven` | yes | Poly Haven for the agent: search CC0 HDRIs, textures, and 3D models and download them into the game project |
+| `@deepseek-ai/dsh-project-history` | yes | Version history and account backup of game projects: a version of the project at each agent turn and between turns, restore and undo, and backup and sync through the signed-in account, so a game continues on another computer |
 | `@deepseek-ai/dsh-supercollider` | yes | Headless SuperCollider for the agent: an MCP server that designs sounds with sclang and renders them offline with scsynth |
 | `@deepseek-ai/dsh-todo-continuation` | yes | Keep the agent's turn going while the todo list it wrote in that turn has unfinished items |
 | `@deepseek-ai/dsh-wasd-plugins` | yes | WASD Engine's own features, always on: export games for the Web, Windows, macOS, Android, and iOS, record their previews, share them on WASD Engine publicly or by private link with desktop downloads, put them online player-hosted or on dedicated servers, the Export / Share and Multiplayer buttons, and Explore Games |

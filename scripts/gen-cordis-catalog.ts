@@ -193,6 +193,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   wasdPlugins: 'gamedev.md',
   gameAddons: 'gamedev.md',
   devlog: 'gamedev.md',
+  projectHistory: 'gamedev.md',
 }
 
 /**
@@ -1077,6 +1078,14 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   DevlogProjectView: 'gamedev.md',
   DevlogEpisodeRequest: 'gamedev.md',
   DevlogEpisodeStart: 'gamedev.md',
+  ProjectStatusView: 'gamedev.md',
+  HistoryPage: 'gamedev.md',
+  ChangedFileView: 'gamedev.md',
+  RestoreResultView: 'gamedev.md',
+  BackupSettingsView: 'gamedev.md',
+  SyncChoice: 'gamedev.md',
+  AccountProjectsView: 'gamedev.md',
+  DownloadedProjectView: 'gamedev.md',
   GodotImportReport: 'gamedev.md',
   AssetRenderEvent: 'gamedev.md',
   AssetRenderResult: 'gamedev.md',

@@ -3,12 +3,16 @@
  * Host half of the Create game project dialog. A game project is a Workspace over a folder
  * this controller creates, by default under `<Documents>/WASD Engine`, holding a Git
  * repository with one empty commit, so that a Session in it can start in its own worktree.
+ * The repository is made with the computer's own Git when one runs, and otherwise with the
+ * Git that the Desktop app ships (`@deepseek-ai/dsh-git-runtime`); macOS's `/usr/bin/git`
+ * without developer tools, which opens Apple's installer instead, never runs.
  */
 
 import { execFile } from 'node:child_process'
 import { mkdir, rm } from 'node:fs/promises'
 import { posix, win32 } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import { resolveGit } from '@deepseek-ai/dsh-git-runtime'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { defaultWorkspaceDirectory } from './default-directory.ts'
 import { workspaceView } from './feed.ts'
@@ -230,16 +234,25 @@ function projectDirectory(directory: string, paths: typeof posix): string {
   return paths.normalize(directory)
 }
 
-const runGit: GitRunner = (args, cwd, signal) => new Promise((resolve, reject) => {
+const runGit: GitRunner = async (args, cwd, signal) => {
+  const git = await resolveGit(['system', 'shipped'], { signal })
+  if (git === undefined) throw new Error('no Git runs on this computer')
+  return await runGitAt(git.path, args, cwd, signal)
+}
+
+/** Run the Git at `executable` without the variables that point Git at another repository. */
+function runGitAt(executable: string, args: readonly string[], cwd: string, signal: AbortSignal): Promise<string> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !GIT_SELECTORS.has(key)))
-  execFile('git', [...args], { cwd, env, encoding: 'utf8', signal, windowsHide: true }, (error: Error | null, stdout) => {
-    if (error !== null) {
-      reject(error)
-      return
-    }
-    resolve(stdout)
+  return new Promise((resolve, reject) => {
+    execFile(executable, [...args], { cwd, env, encoding: 'utf8', signal, windowsHide: true }, (error: Error | null, stdout) => {
+      if (error !== null) {
+        reject(error)
+        return
+      }
+      resolve(stdout)
+    })
   })
-})
+}
 
 function codeOf(error: unknown): unknown {
   return error instanceof Error && 'code' in error ? error.code : undefined

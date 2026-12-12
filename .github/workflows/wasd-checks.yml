@@ -151,6 +151,7 @@ jobs:
           python3 -B -m unittest discover --start-directory wasdengine/supercollider --pattern 'test_*.py'
           python3 -B -m unittest discover --start-directory wasdengine/gimp --pattern 'test_*.py'
           python3 -B -m unittest discover --start-directory wasdengine/blender --pattern 'test_*.py'
+          python3 -B -m unittest discover --start-directory wasdengine/git --pattern 'test_*.py'
           python3 -B -m unittest discover --start-directory wasdengine/web-template --pattern 'test_*.py'
           python3 -B -m unittest discover --start-directory packages/gamedev/blender/tests --pattern 'test_*.py'
           python3 -B -m unittest discover --start-directory wasdengine/voice-extensions --pattern 'test_*.py'

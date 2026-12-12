@@ -146,6 +146,7 @@
     "@deepseek-ai/dsh-game-addons": "workspace:*",
     "@deepseek-ai/dsh-game-mcp": "workspace:*",
     "@deepseek-ai/dsh-godot": "workspace:*",
+    "@deepseek-ai/dsh-project-history": "workspace:*",
     "@deepseek-ai/dsh-host-webserver": "workspace:*",
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-sandbox": "workspace:*",

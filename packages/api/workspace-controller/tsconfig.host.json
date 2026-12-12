@@ -19,6 +19,7 @@
     { "path": "../../util/brand" },
     { "path": "../../../vendor/cordis" },
     { "path": "../../../vendor/schemastery" },
+    { "path": "../../gamedev/git-runtime" },
     { "path": "../../core/session" },
     { "path": "../../core/session-store" },
     { "path": "../../host/directory-picker" },

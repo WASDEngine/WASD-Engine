@@ -4549,6 +4549,68 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-polyhaven -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-project-history -->
+<a id="deepseek-aidsh-project-history"></a>
+
+## `@deepseek-ai/dsh-project-history`
+
+- `inject`: `typert`
+- `source`: [`packages/gamedev/project-history/src/index.ts:38`](../packages/gamedev/project-history/src/index.ts)
+
+```ts config-catalog
+/** Configuration of the `project-history` row; every field but `dataRoot` has a default. */
+export interface Config {
+  /** Folder of the version stores, this computer's id, and temporary pack files. */
+  dataRoot: string
+  /** Git exclude patterns of what stays out of versions, besides each project's own `.gitignore` files. */
+  excludes: string[]
+  /** Bytes a file not yet in a version may hold; a larger one stays out until it shrinks. */
+  maxFileBytes: number
+  /** Files a project may hold when its first version is saved; a larger project keeps no versions. */
+  maxProjectFiles: number
+  /** Bytes a project may hold when its first version is saved. */
+  maxProjectBytes: number
+  /** Milliseconds between the versions that save changes made between turns, in projects in use. */
+  snapshotIntervalMs: number
+  /** Milliseconds after its last turn, version, or view in the app during which a project counts as in use. */
+  activeMs: number
+  /**
+   * Milliseconds after its last turn or view in the app during which this computer keeps holding a backed-up project,
+   * so other computers show it open here; the account lets another computer take it some minutes after that.
+   */
+  holdMs: number
+  /** Milliseconds a turn's first tool waits for a newer version from another computer to replace the project's files. */
+  turnSyncWaitMs: number
+  /** Days during which every version is kept. */
+  keepAllDays: number
+  /** Days during which the newest version of each hour is kept; older versions keep the newest of each day. */
+  keepHourlyDays: number
+  /** Absolute path of the Git program the stores use, instead of the shipped Git or the computer's own. */
+  gitPath?: string
+  /** Milliseconds one Git command may run. */
+  gitTimeoutMs: number
+  /** Bytes of output one Git command may return. */
+  gitOutputMaxBytes: number
+  /** Milliseconds after the plugin starts before the first sync of every project. */
+  syncStartDelayMs: number
+  /** Milliseconds between syncs of every project. */
+  syncIntervalMs: number
+  /** Milliseconds after a turn's version before its project syncs. */
+  syncAfterTurnMs: number
+  /** Milliseconds one request to the WASD Engine site may take. */
+  requestTimeoutMs: number
+  /** Most of the account's newest versions a download lists in History. */
+  downloadVersions: number
+  /** Most files one note to an agent names; the rest are counted. */
+  noteMaxFiles: number
+  /** Most of the latest prompts that the first conversation in a downloaded project is told about. */
+  handoffPrompts: number
+  /** Most versions one History page holds. */
+  pageSize: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-project-history -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-ptc-runtime-node -->
 <a id="deepseek-aidsh-ptc-runtime-node"></a>
 
@@ -7563,6 +7625,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@deepseek-ai/dsh-experimental-webworker-runtime` | — | [`packages/experimental/webworker-runtime/src/index.ts`](../packages/experimental/webworker-runtime/src/index.ts) |
 | `@deepseek-ai/dsh-fs-env` | — | [`packages/fs/fs-env/src/index.ts`](../packages/fs/fs-env/src/index.ts) |
 | `@deepseek-ai/dsh-fs-patch` | — | [`packages/fs/fs-patch/src/index.ts`](../packages/fs/fs-patch/src/index.ts) |
+| `@deepseek-ai/dsh-git-runtime` | — | [`packages/gamedev/git-runtime/src/index.ts`](../packages/gamedev/git-runtime/src/index.ts) |
 | `@deepseek-ai/dsh-godot-protocol` | — | [`packages/gamedev/godot-protocol/src/index.ts`](../packages/gamedev/godot-protocol/src/index.ts) |
 | `@deepseek-ai/dsh-home-paths` | — | [`packages/util/home-paths/src/index.ts`](../packages/util/home-paths/src/index.ts) |
 | `@deepseek-ai/dsh-hook-protocol` | — | [`packages/experimental/hook-protocol/src/index.ts`](../packages/experimental/hook-protocol/src/index.ts) |

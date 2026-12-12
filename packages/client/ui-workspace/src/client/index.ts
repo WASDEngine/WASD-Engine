@@ -75,6 +75,7 @@ export type {
   WorkspacePickerInjected, WorkspacePickerInput, WorkspacePickerProps,
 } from './contract/slots.ts'
 export type { WorkspaceKey } from './locales.ts'
+export type { GameProjectActionsOwner } from './wasdengine/game-project.tsx'
 
 /** Localized follow-up text for the existing archive notice. */
 export interface ArchiveNotice {
