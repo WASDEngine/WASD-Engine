@@ -637,6 +637,20 @@ async function main() {
   const commonConfigPath = join(commonDirectory, 'config')
   const worktreeConfigPath = join(gitDirectory, 'config.worktree')
   const hooksPath = join(gitDirectory, HOOKS_DIRECTORY)
+  // WASDEngine fork: a submodule's checkouts skip with the reason instead of failing the install (wasdengine/FORK.md).
+  const superproject = stripGitLineTerminator(git(['rev-parse', '--show-superproject-working-tree'], root).stdout)
+  const submoduleWorktree = superproject === ''
+    ? undefined
+    : assertSingle(directFileConfigValues(root, commonConfigPath, 'core.worktree'), 'core.worktree')
+  if (submoduleWorktree !== undefined) {
+    console.warn(
+      `[install-lefthook] skipped: no Git hooks are installed in this submodule checkout of ${superproject}, `
+      + 'so commits and pushes from it do not run lefthook.yml; Git keeps the submodule\'s core.worktree '
+      + `in the common config (file:${commonConfigPath}: ${JSON.stringify(submoduleWorktree)}), and enabling `
+      + 'extensions.worktreeConfig, which worktree-local hooks need, would apply that value to every worktree',
+    )
+    return
+  }
   const releaseLock = await acquireInstallLock(commonDirectory)
   let installationError
 
