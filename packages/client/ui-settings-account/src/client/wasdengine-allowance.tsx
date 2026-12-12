@@ -22,7 +22,7 @@ type Translate = PropsLocale<'settings.account'>['t']
  * language; absent until it is set, which formats in the runtime's default.
  * @returns a BCP 47 language tag, or undefined.
  */
-function pageLanguage(): string | undefined {
+export function pageLanguage(): string | undefined {
   return document.documentElement.lang || undefined
 }
 
@@ -61,12 +61,12 @@ function creditsLabel(creditsPercent: number, t: Translate): string {
 
 /**
  * When the usage refreshes, as the day in UTC as the service counts it, or, for a Free account's credits, which the
- * service reports without a refresh time, that they do not refresh.
+ * service reports without a refresh time, that they do not refresh. The sidebar's AI usage row shows the same line.
  * @param refreshesAt - the reported refresh time, absent when the usage does not refresh.
  * @param t - the account copy.
  * @returns the refresh line.
  */
-function refreshLabel(refreshesAt: string | undefined, t: Translate): string {
+export function refreshLabel(refreshesAt: string | undefined, t: Translate): string {
   if (refreshesAt === undefined) return t('allowanceNoRefresh')
   const day = new Intl.DateTimeFormat(pageLanguage(), { month: 'long', day: 'numeric', timeZone: 'UTC' })
   return t('allowanceRefreshes', { date: day.format(new Date(refreshesAt)) })

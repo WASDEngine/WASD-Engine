@@ -24,6 +24,9 @@
       "path": "../ui-settings/tsconfig.client.json"
     },
     {
+      "path": "../ui-sidebar"
+    },
+    {
       "path": "../ui-primitives"
     },
     {
@@ -61,6 +64,9 @@
     },
     {
       "path": "../product-analytics/tsconfig.client.json"
+    },
+    {
+      "path": "../../util/values"
     }
   ]
 }

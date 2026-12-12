@@ -31,6 +31,7 @@ import {
 } from './wasdengine-onboarding-agents.tsx'
 import { AREAS_STEP_SLOT } from './wasdengine-onboarding-areas.ts'
 import { AccountQuotaNotice, type AccountQuotaNoticeInjected } from './AccountQuotaNotice.tsx'
+import { wasdengineSidebarProOffer, wasdengineSidebarUsage, wasdengineUsageReads } from './wasdengine-sidebar-usage.ts'
 import { DESKTOP_ONBOARDING_NAMESPACE, type OnboardingSettings } from '../onboarding-settings.ts'
 import { DesktopOnboardingController } from './onboarding-state.ts'
 import { readOnboardingApiKeyPresence } from './onboarding-credentials.ts'
@@ -356,6 +357,10 @@ export function apply(ctx: Context): void {
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('settings.launcher', () => ctx.slots.register({
     name: 'settings.launcher', locale: 'settings.account', inject: () => operations,
   }, AccountMenu)))
+  // WASD Engine: the Pro offer and the AI usage row above the account launcher, and the balance reads that keep them current.
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarUsage(ctx, operations.hooks.account))
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarProOffer(ctx, operations.hooks.account))
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineUsageReads(ctx, refresh))
   ctx.remoteAccess.whenAccess('account/watch', () => {
     const withdraw = ctx.reflect.provide('accountSignIn', { open: () => { void operations.start().catch((_shownInDialog: unknown) => {
       // start() already published loginFailed, which the sign-in dialog renders for this attempt.

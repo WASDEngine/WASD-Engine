@@ -1,0 +1,117 @@
+/* WASD Engine's AI usage row at the sidebar foot (fork-owned; wasdengine/FORK.md lists the fork changes). In the wide
+   column it is a row of two lines 44px tall, the account row's height below it, or of three where the second wraps,
+   with the inline geometry of the sidebar's panel rows: the sidebar's row padding inside its 3px paint inset, the 16px
+   leading visual, the label gap, and the 12px rounding, so its words start where theirs do. In the rail it is the
+   36x36 box of the other rail controls. The fill and the amber are the Settings › Account bar's: the brand mark's
+   purple, and an amber track once nothing is left; the track otherwise takes the composer context ring's border
+   color, which a thin ring needs to read as whole in the light theme. The sidebar root defines the --dsh-sidebar-*
+   properties. */
+.link {
+  --usage-fill: light-dark(#8e63ff, #a585ff);
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--dsh-sidebar-label-gap);
+  min-height: 44px;
+  margin: 0;
+  padding: 5px calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));
+  box-sizing: border-box;
+  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
+  border-radius: var(--dsw-radius-md);
+  background: transparent;
+  background-clip: padding-box;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .link:hover {
+    background-color: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.link:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.link[data-collapsed='true'] {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  border-inline: 0;
+  background-clip: border-box;
+}
+
+.ring {
+  flex: none;
+}
+
+.track,
+.arc {
+  fill: none;
+  stroke-width: 2px;
+}
+
+.track {
+  stroke: var(--dsw-alias-border-l3);
+}
+
+.ring[data-empty] .track {
+  stroke: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 45%, transparent);
+}
+
+.arc {
+  stroke: var(--usage-fill);
+  stroke-linecap: round;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.value {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* The refresh day fits one line in every language; the Free and Unlimited statements take a second line in French,
+   German, and Russian. */
+.refresh {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}

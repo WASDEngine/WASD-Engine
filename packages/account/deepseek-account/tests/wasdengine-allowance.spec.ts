@@ -3,8 +3,8 @@
  * balance read projects the `allowance` that the WASD Engine account service reports beside the wallets, with the
  * credits and the auto recharge switch, and without a refresh time for a Free account's credits, which do not refresh,
  * also when the service sends one for apps released before Free changed, and the `referral` link, and drops a malformed
- * one, or a malformed member, without failing the wallet read. Neither carries a dollar amount. The referral link and
- * the auto recharge switch's reply may name only the service's own pages.
+ * one, or a malformed member, without failing the wallet read. Neither carries a dollar amount. The referral link, the
+ * Pro offer's link, and the auto recharge switch's reply may name only the service's own pages.
  */
 import { afterEach, expect, it, vi } from 'vitest'
 import { readAccountDetail } from '../src/details.ts'
@@ -120,6 +120,42 @@ it('projects the plan and whether the usage is used up, and drops malformed ones
   const malformed = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance: { ...allowance, plan: 'gold', used_up: 'yes' } })
   expect(malformed.status === 'ready' ? malformed.allowance : undefined)
     .toEqual({ remainingPercent: 0, remainingShare: 0, refreshesAt: '2026-12-01T00:00:00Z' })
+  const ultra = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance: { ...allowance, plan: 'ultra' } })
+  expect(ultra.status === 'ready' ? ultra.allowance?.plan : undefined).toBe('ultra')
+})
+
+const offerLink = { url: 'https://platform.example/upgrade?plan=pro_offer', monthly_cents: 1000 }
+const freeAllowance = { remaining_percent: 80, remaining_share: 0.8, plan: 'free' }
+
+it.each([
+  [{ kind: 'free_days', free_days: 14 }, { kind: 'free-days', freeDays: 14 }],
+  [{ kind: 'first_month_price', first_month_cents: 100 }, { kind: 'first-month-price', firstMonthCents: 100 }],
+  [{ kind: 'first_month_percent_off', percent_off: 50 }, { kind: 'first-month-percent-off', percentOff: 50 }],
+  [{ kind: 'full_price' }, { kind: 'full-price' }],
+])('projects the Pro offer %j', async (offer, projected) => {
+  const allowance = { ...freeAllowance, pro_offer: { ...offerLink, ...offer } }
+  await expect(readBalance({ normal_wallets: [], bonus_wallets: [], allowance })).resolves.toEqual({
+    status: 'ready', value: [], bonusWallets: [],
+    allowance: {
+      remainingPercent: 80, remainingShare: 0.8, plan: 'free',
+      proOffer: { url: 'https://platform.example/upgrade?plan=pro_offer', monthlyCents: 1000, ...projected },
+    },
+  })
+})
+
+it.each([
+  { ...offerLink, url: 'https://elsewhere.example/upgrade?plan=pro_offer', kind: 'full_price' },
+  { ...offerLink, url: 'https://platform.example/account', kind: 'full_price' },
+  { ...offerLink, url: 'https://platform.example/upgrade#pay', kind: 'full_price' },
+  { ...offerLink, kind: 'two_for_one' },
+  { ...offerLink, kind: 'free_days' },
+  { ...offerLink, kind: 'first_month_percent_off', percent_off: 150 },
+  { ...offerLink, monthly_cents: 0, kind: 'full_price' },
+  'free',
+])('drops a Pro offer elsewhere or malformed, and keeps the allowance: %j', async (offer) => {
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  const balance = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance: { ...freeAllowance, pro_offer: offer } })
+  expect(balance.status === 'ready' ? balance.allowance : undefined).toEqual({ remainingPercent: 80, remainingShare: 0.8, plan: 'free' })
 })
 
 it.each([
