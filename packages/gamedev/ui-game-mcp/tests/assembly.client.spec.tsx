@@ -202,7 +202,7 @@ mounted('shows no New Session in the sidebar while the user builds games with an
   await start()
   // The server waits for an agent, and the projects view's section on each part of a game lists no add-on.
   mock.stream('gameMcp/watch', (_args, stream) => {
-    stream.push({ state: 'listening', url: 'http://127.0.0.1:9273/mcp', prompt: 'Set up the WASD Engine MCP server…', clients: [] })
+    stream.push({ state: 'listening', url: 'http://127.0.0.1:9273/mcp', prompt: 'Set up the WASD Engine MCP server…', clients: [], outdated: [] })
   })
   mock.unary('gameAddons/catalog', { ok: true, value: { addons: [], icons: {} } })
   answer()

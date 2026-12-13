@@ -5,8 +5,12 @@
 import type {} from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
-/** Whether the server accepts connections: `starting` until it listens, `failed` when it cannot. */
-export type GameMcpServerState = 'starting' | 'listening' | 'failed'
+/**
+ * Whether the server accepts connections: `starting` until it listens; `standby` while another WASD Engine whose server
+ * holds the same token listens on the port, which then serves the agents, until the port is free; `failed` when it
+ * cannot listen, also while another program holds the port.
+ */
+export type GameMcpServerState = 'starting' | 'listening' | 'standby' | 'failed'
 
 /**
  * Whether a game project's folder holds a game yet: `empty` while it holds only hidden entries, such as Git's folder,
@@ -14,13 +18,16 @@ export type GameMcpServerState = 'starting' | 'listening' | 'failed'
  */
 export type GameProjectState = 'empty' | 'started' | 'unreadable'
 
-/** One agent that called the server since the Host started. */
+/** One agent that called the server. */
 export interface GameMcpClientView {
   /** Lowercase id, such as `claude-code`. */
   readonly id: string
   /** Display name, such as Claude Code. */
   readonly title: string
-  /** Milliseconds since the epoch of the agent's latest request. */
+  /**
+   * Milliseconds since the epoch of the agent's latest request; for an agent of an earlier run, of its latest request
+   * when the order of the agents last changed in that run.
+   */
   readonly lastSeen: number
 }
 
@@ -28,14 +35,22 @@ export interface GameMcpClientView {
 export interface GameMcpView {
   /** Whether the server accepts connections. */
   readonly state: GameMcpServerState
-  /** MCP endpoint while listening, such as `http://127.0.0.1:9273/mcp`. */
+  /** MCP endpoint while listening or on standby, such as `http://127.0.0.1:9273/mcp`. */
   readonly url?: string
-  /** Prompt that sets another agent up to use the server, with its access token, while listening. */
+  /** Prompt that sets another agent up to use the server, with its access token, while listening or on standby. */
   readonly prompt?: string
-  /** Why the server failed, or why it listens on another port than configured. */
+  /** Why the server failed. */
   readonly message?: string
-  /** Agents that called the server since the Host started, most recent first. */
+  /**
+   * Agents that called the server with its current token, also in earlier runs of the Host, most recent first; the list
+   * empties when the token changes.
+   */
   readonly clients: readonly GameMcpClientView[]
+  /**
+   * Agents whose latest request since the Host started carried an earlier token of the server, as an agent set up
+   * before the token changed sends, most recent first.
+   */
+  readonly outdated: readonly GameMcpClientView[]
 }
 
 declare module '@deepseek-ai/cordis' {

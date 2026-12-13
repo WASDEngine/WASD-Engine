@@ -46,8 +46,8 @@
   background-clip: border-box;
 }
 
-/* The state's icon: a green check while an agent is connected, an amber prompt to reconnect, and red when the server
-   stopped. */
+/* The state's icon: a green check while an agent is connected, amber prompts to reconnect or to set up an agent that
+   sent an earlier token again, and red when the server stopped. */
 .icon {
   display: inline-flex;
   flex: none;
@@ -58,7 +58,8 @@
   color: var(--dsw-alias-state-success-primary);
 }
 
-.link[data-state='reconnect'] .icon {
+.link[data-state='reconnect'] .icon,
+.link[data-state='outdated'] .icon {
   color: var(--dsw-alias-state-warn-primary);
 }
 

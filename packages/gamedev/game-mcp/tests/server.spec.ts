@@ -1,6 +1,7 @@
 /**
  * The server with real services: it listens on loopback with a token, serves the providers' tools to the official
- * MCP client over Streamable HTTP, streams its view to the window, and withdraws a provider's tools with it.
+ * MCP client over Streamable HTTP, streams its view to the window, and withdraws a provider's tools with it. It waits
+ * for its port while another program or another WASD Engine holds it, and keeps the agents that called with its token.
  */
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
@@ -20,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import GameMcpServer, {
   SIGNED_OUT_MESSAGE, type Config, type GameMcpProjectCreated, type GameMcpProvider, type GameMcpToolResult, type GameMcpView,
 } from '../src/index.ts'
+import { tokenProof } from '../src/token.ts'
 
 const TIMEOUT = 30_000
 
@@ -76,19 +78,42 @@ interface Started {
   fiber: ReturnType<Context['plugin']>
 }
 
-/** Start the server and wait until its view settles in a state other than `starting`. */
-async function start(config: Partial<Config> = {}): Promise<Started> {
-  const fiber = ctx.plugin(GameMcpServer, GameMcpServer.Config({ dataRoot: join(root, 'data'), port: 0, ...config }))
+/** Start the server, in the test's Host or another one, and wait until its view settles in a state other than `starting`. */
+async function start(config: Partial<Config> = {}, host: Context = ctx): Promise<Started> {
+  const fiber = host.plugin(GameMcpServer, GameMcpServer.Config({ dataRoot: join(root, 'data'), port: 0, ...config }))
   await fiber
-  const server = ctx.get('gameMcp') as GameMcpServer
+  const server = host.get('gameMcp') as GameMcpServer
   const stop = new AbortController()
   const views: GameMcpView[] = []
   void (async () => {
     for await (const view of server.watch(stop.signal)) views.push(view)
   })()
-  ctx.effect(() => () => { stop.abort() })
+  host.effect(() => () => { stop.abort() })
   await vi.waitFor(() => { expect(views.at(-1)?.state ?? 'starting').not.toBe('starting') }, { timeout: TIMEOUT })
   return { server, view: views.at(-1) as GameMcpView, views, stop, fiber }
+}
+
+/** A second Host, as another WASD Engine on the computer runs, which the test stops. */
+async function otherHost(): Promise<Context> {
+  const other = new Context()
+  onTestFinished(() => other.fiber.dispose())
+  await other.plugin(TypertRegistry)
+  return other
+}
+
+/** A loopback server of another program, which answers every request with `answer`, until the test ends. */
+async function otherProgram(answer: string, asked: string[]): Promise<{ server: Server; port: number }> {
+  const server: Server = createServer((request, response) => {
+    asked.push(request.url ?? '')
+    response.end(answer)
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  onTestFinished(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+  return { server, port: (server.address() as AddressInfo).port }
 }
 
 async function connect(url: string, token: string, name = 'claude-code'): Promise<Client> {
@@ -111,6 +136,20 @@ function raw(url: string, headers: Record<string, string>): Promise<number> {
     })
     sent.on('error', reject)
     sent.end('{}')
+  })
+}
+
+/** Send one raw GET and read its answer. */
+function get(url: string, headers: Record<string, string> = {}): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const sent = httpRequest(url, { method: 'GET', headers }, (response) => {
+      const chunks: Buffer[] = []
+      response.on('data', (chunk: Buffer) => { chunks.push(chunk) })
+      response.on('end', () => { resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }) })
+      response.on('error', reject)
+    })
+    sent.on('error', reject)
+    sent.end()
   })
 }
 
@@ -508,23 +547,124 @@ describe('GameMcpServer', () => {
     expect(text(await client.callTool({ name: 'search_game_tools', arguments: {} }))).toBe('WASD Engine offers no game tools right now.')
   }, TIMEOUT)
 
-  it('stays off and changes its token when another program holds the configured port', async () => {
-    const holder: Server = createServer()
-    holder.listen(0, '127.0.0.1')
-    await once(holder, 'listening')
-    ctx.effect(() => () => { holder.close() })
-    const taken = (holder.address() as AddressInfo).port
+  it('changes its token once while another program holds the configured port, and listens on the port once it is free', async () => {
+    const asked: string[] = []
+    // The program answers the server's question, as every request, without the proof of the token.
+    const holder = await otherProgram('not a proof', asked)
     const earlier = 'a'.repeat(43)
     await mkdir(join(root, 'data'), { recursive: true })
     await writeFile(join(root, 'data', 'token'), `${earlier}\n`)
-    const { view } = await start({ port: taken })
-    expect(view).toMatchObject({ state: 'failed', clients: [] })
-    expect(view.message).toBe(`Port ${taken} is in use by another program. Quit that program and restart WASD Engine. The server's token changed, so set up your agents again with the new prompt.`)
+    const { view, views } = await start({ port: holder.port, portRetryMs: 20 })
+    expect(view).toMatchObject({ state: 'failed', clients: [], outdated: [] })
+    expect(view.message).toBe(`Port ${holder.port} is in use by another program. Quit that program, and WASD Engine starts its MCP server once the port is `
+      + 'free. The server\'s token changed, so set up your agents again with the new prompt.')
     expect(view.url).toBeUndefined()
     expect(view.prompt).toBeUndefined()
     const renewed = (await readFile(join(root, 'data', 'token'), 'utf8')).trim()
     expect(renewed).toMatch(/^[A-Za-z0-9_-]{43}$/u)
     expect(renewed).not.toBe(earlier)
+    // The server asks at every attempt, with a challenge and no token, and the token changes only the first time.
+    await vi.waitFor(() => { expect(asked.length).toBeGreaterThanOrEqual(3) }, { timeout: TIMEOUT })
+    for (const path of asked) expect(path).toMatch(/^\/token-proof\?challenge=[A-Za-z0-9_-]{43}$/u)
+    expect((await readFile(join(root, 'data', 'token'), 'utf8')).trim()).toBe(renewed)
+
+    holder.server.closeAllConnections()
+    holder.server.close()
+    await vi.waitFor(() => { expect(views.at(-1)?.state).toBe('listening') }, { timeout: TIMEOUT })
+    const url = `http://127.0.0.1:${holder.port}/mcp`
+    expect(views.at(-1)).toMatchObject({ url, prompt: expect.stringContaining(`Bearer ${renewed}`) as string })
+    expect(views.at(-1)?.message).toBeUndefined()
+    const client = await connect(url, renewed)
+    expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(['search_game_tools', 'call_game_tool', 'create_game_project'])
+  }, TIMEOUT)
+
+  it('stands by with its token while another WASD Engine that holds it serves the port, and serves the same agents once that one stops', async () => {
+    const serving = await start({}, await otherHost())
+    const url = serving.view.url as string
+    const port = Number(new URL(url).port)
+    const token = (await readFile(join(root, 'data', 'token'), 'utf8')).trim()
+    const { server, view, views } = await start({ port, portRetryMs: 20 })
+    expect(view).toMatchObject({ state: 'standby', url, clients: [], outdated: [] })
+    expect(view.prompt).toBe(serving.view.prompt)
+    expect(view.message).toBeUndefined()
+    // An agent calls the serving WASD Engine, and the server on standby names it from the agents that one saves.
+    const client = await connect(url, token, 'codex-mcp-client')
+    await vi.waitFor(() => { expect(views.at(-1)?.clients).toMatchObject([{ id: 'codex-mcp-client', title: 'Codex' }]) }, { timeout: TIMEOUT })
+    expect(views.at(-1)?.state).toBe('standby')
+
+    await serving.fiber.dispose()
+    await vi.waitFor(() => { expect(views.at(-1)?.state).toBe('listening') }, { timeout: TIMEOUT })
+    expect(views.at(-1)).toMatchObject({ url, prompt: view.prompt, clients: [{ id: 'codex-mcp-client' }] })
+    // The agent keeps its setup: the same endpoint and token reach the server that took over.
+    ctx.effect(() => server.provide(alpha))
+    expect(text(await client.callTool({ name: 'call_game_tool', arguments: { name: 'alpha_echo', arguments: { text: 'hi' } } }))).toBe('echo: hi')
+    expect((await readFile(join(root, 'data', 'token'), 'utf8')).trim()).toBe(token)
+  }, TIMEOUT)
+
+  it('proves its token to a server that asks with a challenge, without sending the token', async () => {
+    const { view } = await start()
+    const port = Number(new URL(view.url as string).port)
+    const token = (await readFile(join(root, 'data', 'token'), 'utf8')).trim()
+    const challenge = 'c'.repeat(43)
+    const proof = await get(`http://127.0.0.1:${port}/token-proof?challenge=${challenge}`)
+    expect(proof).toEqual({ status: 200, body: tokenProof(token, challenge) })
+    expect((await get(`http://127.0.0.1:${port}/token-proof?challenge=short`)).status).toBe(400)
+    expect((await get(`http://127.0.0.1:${port}/token-proof`)).status).toBe(400)
+    expect(await raw(`http://127.0.0.1:${port}/token-proof?challenge=${challenge}`, {})).toBe(400)
+    expect((await get(`http://127.0.0.1:${port}/token-proof?challenge=${challenge}`, { host: 'attacker.example:80' })).status).toBe(403)
+    expect((await get(`http://127.0.0.1:${port}/token-proof?challenge=${challenge}`, { origin: 'https://attacker.example' })).status).toBe(403)
+  }, TIMEOUT)
+
+  it('names the agents that call with an earlier token until they call with the current one', async () => {
+    const { view, views } = await start()
+    const url = view.url as string
+    const token = (await readFile(join(root, 'data', 'token'), 'utf8')).trim()
+    const claude = 'claude-code/2.1.0 (cli)'
+    expect(await raw(url, { authorization: `Bearer ${'b'.repeat(43)}`, 'user-agent': claude })).toBe(401)
+    // A header without a value in the token's format names no agent.
+    expect(await raw(url, { authorization: 'Bearer wrong', 'user-agent': 'codex-cli-rs/0.40.0' })).toBe(401)
+    expect(await raw(url, { 'user-agent': 'codex-cli-rs/0.40.0' })).toBe(401)
+    await vi.waitFor(() => { expect(views.at(-1)?.outdated).toMatchObject([{ id: 'claude-code', title: 'Claude Code' }]) }, { timeout: TIMEOUT })
+    expect(views.at(-1)?.clients).toEqual([])
+
+    // The agent, set up again, calls with the current token.
+    await raw(url, { authorization: `Bearer ${token}`, 'user-agent': claude })
+    await vi.waitFor(() => { expect(views.at(-1)?.outdated).toEqual([]) }, { timeout: TIMEOUT })
+    expect(views.at(-1)?.clients).toMatchObject([{ id: 'claude-code', title: 'Claude Code' }])
+  }, TIMEOUT)
+
+  it('lists the agents that called with its token in earlier runs, and none once the token changes', async () => {
+    const first = await start()
+    const token = (await readFile(join(root, 'data', 'token'), 'utf8')).trim()
+    await connect(first.view.url as string, token, 'codex-mcp-client')
+    await vi.waitFor(() => { expect(first.views.at(-1)?.clients).toMatchObject([{ id: 'codex-mcp-client' }]) }, { timeout: TIMEOUT })
+    await first.fiber.dispose()
+
+    const second = await start()
+    expect(second.view).toMatchObject({ state: 'listening', clients: [{ id: 'codex-mcp-client', title: 'Codex', lastSeen: expect.any(Number) as number }] })
+    await second.fiber.dispose()
+
+    // Another WASD Engine sharing the data folder changed the token.
+    await writeFile(join(root, 'data', 'token'), `${'c'.repeat(43)}\n`)
+    const third = await start()
+    expect(third.view).toMatchObject({ state: 'listening', clients: [] })
+  }, TIMEOUT)
+
+  it('announces no change of its tool list, and answers an agent of an earlier run on the same port without a new connection', async () => {
+    const first = await start()
+    ctx.effect(() => first.server.provide(alpha))
+    const token = (await readFile(join(root, 'data', 'token'), 'utf8')).trim()
+    const client = await connect(first.view.url as string, token)
+    // An agent subscribes to list changes, with a request it holds open between its calls, only for a server that announces them.
+    expect(client.getServerCapabilities()?.tools).toEqual({})
+    expect(text(await client.callTool({ name: 'alpha_echo', arguments: { text: 'before' } }))).toBe('echo: before')
+    await first.fiber.dispose()
+
+    // WASD Engine opens again: the server listens on the same port with the token of the data folder.
+    const second = await start({ port: Number(new URL(first.view.url as string).port) })
+    ctx.effect(() => second.server.provide(alpha))
+    expect(second.view.url).toBe(first.view.url)
+    expect(text(await client.callTool({ name: 'alpha_echo', arguments: { text: 'after' } }))).toBe('echo: after')
   }, TIMEOUT)
 
   it('reports a server that cannot start', async () => {
