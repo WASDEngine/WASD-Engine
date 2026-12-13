@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -7,7 +7,7 @@ import { findSystemGit } from '@deepseek-ai/dsh-git-runtime'
 import { Project, ProjectHistory, Work } from '../src/history.ts'
 import type { NoteCause } from '../src/notes.ts'
 import { accountFingerprint, readProjectFile, writeProjectFile } from '../src/project-file.ts'
-import { SyncEngine } from '../src/sync.ts'
+import { SyncEngine, SyncError } from '../src/sync.ts'
 import type { ChangedFileView } from '../src/types.ts'
 import { FakeSite } from './fake-site.ts'
 
@@ -392,5 +392,70 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     const copy = await desktop.sync.download(project.id, join(root, 'Desktop games'))
     expect(await readFile(join(copy, 'player.gd'), 'utf8')).toBe('jump\n')
     expect(site.versionLimits).toEqual([200, 200])
+  })
+
+  it('downloads a read-only copy of a game the site lets the account open, which keeps no history and changes nothing on the site', async () => {
+    const laptop = await computer('Laptop')
+    const reviewer = await computer('Reviewer')
+    const folder = await gameFolder('Space Frogs')
+    await mkdir(join(folder, 'art'))
+    await writeFile(join(folder, 'art', 'frog.png'), 'png\n')
+    await writeFile(join(folder, 'art', 'frog.png.import'), '[remap]\n')
+    const project = await open(laptop, folder)
+    await turn(laptop, project, 'Make the frog jump', () => writeFile(join(folder, 'player.gd'), 'jump\n'))
+    await laptop.sync.sync(project)
+    const record = site.projects.get(project.id)
+    const standing = () => ({
+      current: record?.current, holder: { ...record?.holder }, devices: site.devices.size, versions: record?.versions.size,
+    })
+    const before = standing()
+    site.copiesAllowed = true
+    const asked = site.requests.length
+    const parent = join(root, 'Copies')
+
+    const copy = await reviewer.sync.playtest(project.id, parent)
+    expect(copy).toBe(join(await realpath(parent), 'Space Frogs'))
+    expect(await readFile(join(copy, 'player.gd'), 'utf8')).toBe('jump\n')
+    expect(await readFile(join(copy, 'art', 'frog.png'), 'utf8')).toBe('png\n')
+    // The game's files are read-only; Godot's import settings, folders, and WASD Engine's folder stay writable.
+    expect((await stat(join(copy, 'player.gd'))).mode & 0o222).toBe(0)
+    expect((await stat(join(copy, 'art', 'frog.png'))).mode & 0o222).toBe(0)
+    expect((await stat(join(copy, 'art', 'frog.png.import'))).mode & 0o200).toBe(0o200)
+    expect((await stat(join(copy, 'art'))).mode & 0o200).toBe(0o200)
+    expect(await readdir(join(copy, '.wasdengine'))).toEqual(['copy.json'])
+    expect(await reviewer.history.open(copy)).toEqual({ state: 'read-only-copy' })
+    await expect(access(reviewer.history.storeDir(project.id))).rejects.toThrow()
+    expect(await readdir(join(root, 'data-Reviewer', 'tmp'))).toEqual([])
+    expect(await readdir(parent)).toEqual(['Space Frogs'])
+    // The copy asked the site for itself and read the packs, and nothing else.
+    expect(site.requests.slice(asked).filter(request => !request.startsWith('GET /packs/'))).toEqual([`POST /api/v1/projects/${project.id}/playtest`])
+    expect(standing()).toEqual(before)
+
+    expect(await reviewer.sync.playtest(project.id, parent)).toBe(join(await realpath(parent), 'Space Frogs 2'))
+  })
+
+  it('opens no copy of a game the site refuses, one without a version, or while signed out', async () => {
+    const laptop = await computer('Laptop')
+    const reviewer = await computer('Reviewer')
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    await laptop.sync.sync(project)
+    const parent = join(root, 'Copies')
+    await expect(reviewer.sync.playtest(project.id, parent)).rejects.toMatchObject({ code: 'not-found' })
+
+    site.copiesAllowed = true
+    const record = site.projects.get(project.id)
+    if (record === undefined) throw new Error('the site lacks the project')
+    const current = record.current
+    record.current = null
+    await expect(reviewer.sync.playtest(project.id, parent)).rejects.toMatchObject({ code: 'not-found' })
+    record.current = current
+    record.deleted_at = Date.now()
+    await expect(reviewer.sync.playtest(project.id, parent)).rejects.toMatchObject({ code: 'not-found' })
+    record.deleted_at = null
+    signedIn = false
+    await expect(reviewer.sync.playtest(project.id, parent)).rejects.toBeInstanceOf(SyncError)
+    await expect(reviewer.sync.playtest(project.id, parent)).rejects.toMatchObject({ code: 'signed-out' })
+    await expect(access(parent)).rejects.toThrow()
   })
 })

@@ -204,7 +204,7 @@ export function failureText(
     case 'projectHistory/no-base': return t('error.noBase')
     case 'projectHistory/no-space': return t('continue.noSpace')
     case 'projectHistory/exists': return t('continue.exists')
-    // The Continue a game dialog's own failure: the Host names no folder for new games.
+    // The Continue a game and copy dialogs' own failure: the Host names no folder for new games.
     case 'projectHistory/no-folder': return t('continue.noFolder')
     default: return t('error.failed', { message: failure.message })
   }

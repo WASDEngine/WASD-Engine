@@ -71,7 +71,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 
 ### 哪些目录保存版本
 
-一个目录在以下情况下保存版本：它是 Godot 项目（含 `project.godot`），含有身份文件 `.wasdengine/project.json`，或是“创建游戏项目”对话框刚建好的空项目目录。主目录、驱动器根目录、主目录下的直接子目录（如“文稿”）以及项目 `.agents/worktrees` 中的目录都不算。只有顶层 Session 保存版本：子智能体在其父级的回合之内工作。Session 的目录是它的工作目录，否则是其 Workspace 的目录。
+一个目录在以下情况下保存版本：它是 Godot 项目（含 `project.godot`），含有身份文件 `.wasdengine/project.json`，或是“创建游戏项目”对话框刚建好的空项目目录，但游戏的[只读副本](#read-only-copies)除外。主目录、驱动器根目录、主目录下的直接子目录（如“文稿”）以及项目 `.agents/worktrees` 中的目录都不算。只有顶层 Session 保存版本：子智能体在其父级的回合之内工作。Session 的目录是它的工作目录，否则是其 Workspace 的目录。
 
 插件首次打开一个游戏项目时会写入身份文件：项目的 id，以及当时已登录账户的指纹。该文件是项目文件之一，因此 id 会随版本、用户自己的 Git 仓库以及目录副本一起流转。原目录仍在时，它的副本会得到自己的 id；原目录已不在时，该目录接管原来的版本库。保存首个版本时含有超过 `maxProjectFiles` 个文件或 `maxProjectBytes` 字节的项目不保存版本，“历史”标签页会说明它过大。
 
@@ -106,6 +106,11 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 
 账户备份游戏时，“创建游戏项目”对话框会提供“继续游戏”：它按从新到旧列出账户的游戏，以及每个游戏的最新版本和保存它的电脑。“下载”会把本机没有的游戏放进游戏目录下的新目录并作为 Workspace 打开，其中的第一个对话会收到一条交接说明；“打开”显示本机已有的游戏；“恢复”会把已删除的游戏从账户的回收站中取回。“删除备份”把游戏移入账户的回收站，账户会在回收站保留期结束后将其永久删除，本机保留自己的副本与版本。由另一个账户备份的游戏不会进入本账户的备份，直到用户以新 id 把它作为本账户的游戏备份。对话不会同步：每台电脑保留自己的对话。
 
+<a id="read-only-copies"></a>
+### 只读副本
+
+在 Desktop 应用中，链接 `wasdengine://playtest/<project id>` 请求打开某个游戏项目的只读副本，也可以是其他账号备份的项目；哪些项目可由某个账号复制由网站决定，其他项目网站一律答复为不存在。应用先弹出对话框询问，随后把项目的当前版本下载到游戏目录下的新目录，并将其作为 Workspace 打开。副本的 `.wasdengine/` 目录只含标记 `copy.json`，取代身份文件和指向已发布游戏的链接，因此副本不保存版本、不属于任何账号、从不备份，也无法替换已发布的游戏；历史标签页会说明这一点。副本的文件均为只读，Godot 的导入设置（`*.import`）除外；其目录保持可写，因此 Godot、构建和智能体可以添加文件。用于填充该目录的临时版本库随后会被删除，网站上的项目不会有任何改动。
+
 ### `projectHistory` Remote
 
 浏览器一侧通过 `projectHistory` Remote 读取和更改所有内容；它的方法在 LiveShare 中都是 `owner-only`，共享也不包含该命名空间。每个方法都会因其 `AbortSignal` 提前结束；除 `status` 外，所有接受目录的方法在目录不保存版本时以 `not-a-project` 失败，在没有可运行的 Git 时以 `git-missing` 失败：
@@ -127,6 +132,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 | `deleteBackup(projectId)`、`restoreBackup(projectId)` | 把游戏移入账户的回收站或移回 | `not-found`、`signed-out`、`account` |
 | `accountProjects()` | 账户的游戏，以及每个游戏在本机上的位置 | `account` |
 | `download(projectId, parent)` | 把游戏下载到 `parent` 下的新目录并注册其 Workspace | `not-found`、`exists`、`no-space`、`signed-out`、`account` |
+| `downloadCopy(projectId, parent)` | 把游戏的[只读副本](#read-only-copies)下载到 `parent` 下的新目录并注册其 Workspace | `not-found`、`no-space`、`signed-out`、`account` |
 
 每个代码的完整形式为 `projectHistory/<code>`。方法未抛出的同步失败会显示在游戏的状态中；`account` 带有网站的状态码、错误代码及其消息。
 

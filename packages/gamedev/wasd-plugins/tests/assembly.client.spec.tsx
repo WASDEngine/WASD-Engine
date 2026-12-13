@@ -99,7 +99,9 @@ it('previews MP4, M4V, MOV, and WebM files in the right Sidebar, and stops on un
 
 it('opens a Desktop window on the Play page once, behind the navigation under way, and leaves later choices alone', async ({ mock, start }) => {
   mock.unary('agentTeams/setEnabled', undefined)
-  const links: DesktopWasdLinksBridge = { take: () => Promise.resolve([]), subscribe: () => () => {} }
+  const links: DesktopWasdLinksBridge = {
+    take: () => Promise.resolve([]), takePlaytests: () => Promise.resolve([]), subscribe: () => () => {},
+  }
   vi.stubGlobal('dshDesktop', { wasdLinks: links })
   const select = vi.spyOn(LayoutController.prototype, 'selectPanel')
   const c = await start()
@@ -120,6 +122,7 @@ it('installs from the site\'s Install button in the Play page without loading th
   let notify = (): void => {}
   const links: DesktopWasdLinksBridge = {
     take: () => Promise.resolve(waiting.shift() ?? []),
+    takePlaytests: () => Promise.resolve([]),
     subscribe: (listener) => {
       notify = listener
       return () => { notify = () => {} }

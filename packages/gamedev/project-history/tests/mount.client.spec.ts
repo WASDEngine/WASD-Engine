@@ -2,8 +2,9 @@
 /**
  * Registration of project history's browser half: the `projectHistory` Remote, then, while the Peer may read statuses,
  * the History tab type with its guide entry, its body and chip title, the header's History button, the banner above the
- * message box, the backup question and Continue a game dialogs, and the Continue a game button of the Create game
- * project dialog; disposing the plugin withdraws all of them before the Remote.
+ * message box, the backup question, Continue a game, and read-only copy dialogs, the Continue a game button of the
+ * Create game project dialog, and, in the Desktop app, the following of its read-only copy links; disposing the plugin
+ * withdraws all of them before the Remote.
  */
 import { Context } from '@deepseek-ai/cordis'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
@@ -12,7 +13,10 @@ import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { BackupQuestionDialog, ContinueButton, ContinueDialog, type BackupQuestionInjected, type ContinueButtonInjected, type ContinueDialogInjected } from '../src/client/AccountDialogs.tsx'
+import {
+  BackupQuestionDialog, ContinueButton, ContinueDialog, CopyDialog,
+  type BackupQuestionInjected, type ContinueButtonInjected, type ContinueDialogInjected, type CopyDialogInjected,
+} from '../src/client/AccountDialogs.tsx'
 import { HistoryTab, HistoryTabTitle, type HistoryTabInjected } from '../src/client/HistoryTab.tsx'
 import { en, NS } from '../src/client/locales.ts'
 import { inject, mountProjectHistory, TAB_ID, TAB_KIND } from '../src/client/mount.ts'
@@ -49,6 +53,7 @@ async function bench(allows: (action: string) => boolean = () => true) {
     setBackup: vi.fn(async (enabled: boolean) => ({ ok: true as const, value: { ...SETTINGS_ON, enabled } })),
     accountProjects: vi.fn(async () => ({ ok: true as const, value: { signedIn: true, projects: [] } })),
     download: vi.fn(async () => ({ ok: true as const, value: { directory: '/games/racer', workspaceId: 'workspace-9' } })),
+    downloadCopy: vi.fn(async () => ({ ok: true as const, value: { directory: '/games/racer 2', workspaceId: 'workspace-copy' } })),
     restoreBackup: vi.fn(async () => ({ ok: true as const, value: undefined })),
   }
   const gameProject = { defaults: vi.fn(async () => ({ ok: true as const, value: { directory: '/Users/me/Documents/WASD Engine', required: false } })) }
@@ -108,7 +113,7 @@ describe('project history browser plugin', () => {
     expect(f.entries('sidebar.right.pane.tab.title')[0]).toMatchObject({ component: HistoryTabTitle, locale: NS })
     expect(f.entries('conversation.session.header.utilities')[0]).toMatchObject({ component: HistoryButton, locale: NS })
     expect(f.entries('conversation.input.dock')[0]).toMatchObject({ component: SyncBanner, locale: NS })
-    expect(f.entries('shell.overlay').map(entry => entry.component)).toEqual([BackupQuestionDialog, ContinueDialog])
+    expect(f.entries('shell.overlay').map(entry => entry.component)).toEqual([BackupQuestionDialog, ContinueDialog, CopyDialog])
     expect(f.entries('workspace.game-project.actions')[0]).toMatchObject({ component: ContinueButton, locale: NS })
 
     // The tab's face reads the Session's folder status through the Remote, and the button opens the tab.
@@ -145,6 +150,31 @@ describe('project history browser plugin', () => {
     dialog.openHere('id-cube', DIRECTORY)
     await vi.waitFor(() => { expect(f.openWorkspace).toHaveBeenLastCalledWith(`workspace-of-${DIRECTORY}`) })
     expect(f.create).toHaveBeenCalledWith({ path: DIRECTORY })
+  })
+
+  it('follows the Desktop app\'s read-only copy links, opens a copy in the games folder after asking, and stops when withdrawn', async () => {
+    const project = '0b9c7a52-3f1e-4c8d-9a6b-2e5f7d1c4a90'
+    const waiting = [`wasdengine://playtest/${project}`]
+    const listeners = new Set<() => void>()
+    const wasdLinks = {
+      takePlaytests: vi.fn(async () => waiting.splice(0)),
+      subscribe: vi.fn((listener: () => void) => {
+        listeners.add(listener)
+        return () => { listeners.delete(listener) }
+      }),
+    }
+    vi.stubGlobal('dshDesktop', { wasdLinks })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const f = await bench()
+    const dialog = face(f.entries('shell.overlay')[2]?.inject?.()) as CopyDialogInjected
+    await vi.waitFor(() => { expect(dialog.hooks.copy.getSnapshot().projectId).toBe(project) })
+    dialog.open()
+    await vi.waitFor(() => { expect(f.openWorkspace).toHaveBeenCalledWith('workspace-copy') })
+    expect(f.projectHistory.downloadCopy).toHaveBeenCalledWith(project, '/Users/me/Documents/WASD Engine')
+    expect(dialog.hooks.copy.getSnapshot().projectId).toBeUndefined()
+    expect(listeners.size).toBe(1)
+    await f.fiber.dispose()
+    expect(listeners.size).toBe(0)
   })
 
   it('registers no UI while the Peer may not read statuses', async () => {

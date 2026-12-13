@@ -1,8 +1,8 @@
 /**
- * The account's dialogs: the backup question, asked once, and Continue a game, which the Create game project dialog
- * offers while the account backs up games. Continue a game lists the account's games, newest first, each with its
- * latest version and the computer that saved it, warns of changes another computer has not uploaded, and opens,
- * downloads, or restores each game.
+ * The account's dialogs: the backup question, asked once; Continue a game, which the Create game project dialog
+ * offers while the account backs up games; and the dialog that opens a read-only copy of a game from a link. Continue a
+ * game lists the account's games, newest first, each with its latest version and the computer that saved it, warns of
+ * changes another computer has not uploaded, and opens, downloads, or restores each game.
  */
 import { useCallback, useEffect, type ReactNode } from 'react'
 import { Button, fileSizeText, IconDownloadOutlineRegular, IconWarningOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -10,6 +10,7 @@ import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@dee
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { AccountProjectView } from '../types.ts'
 import type { ContinueState } from './continue.ts'
+import type { CopyState } from './copy-links.ts'
 import type { NS } from './locales.ts'
 import { agoText, dateText, failureText, type Translate } from './model.ts'
 import type { QuestionState } from './question.ts'
@@ -252,4 +253,61 @@ function GameRow({ project, now, working, failure, openHere, download, restore, 
       {failure !== undefined && <p className={css.failure} role="alert">{failure}</p>}
     </li>
   )
+}
+
+/** Registration-side face of the dialog that opens a read-only copy of a game from a link. */
+export interface CopyDialogInjected {
+  readonly hooks: {
+    /** What the dialog shows; bound as `useCopy`. */
+    readonly copy: HostObservable<CopyState>
+  }
+  /** Download the copy and show it. */
+  readonly open: () => void
+  /** Close the dialog. */
+  readonly close: () => void
+}
+
+/** Props of {@link CopyDialog}. */
+export type CopyDialogProps = InjectFace<CopyDialogInjected> & PropsLocale<typeof NS>
+
+/**
+ * Render the dialog while a link asks to open a read-only copy of a game: what the copy is, Open copy, and why the
+ * last try failed.
+ * @param props - the dialog's state, its actions, and copy.
+ * @returns the dialog, or null.
+ */
+export function CopyDialog({ useCopy, open, close, t }: CopyDialogProps): ReactNode {
+  const state = useCopy(value => value)
+  if (state.projectId === undefined) return null
+  return (
+    <Modal
+      open
+      onClose={close}
+      title={t('copy.title')}
+      closeLabel={t('confirm.close')}
+      description={t('copy.description')}
+      footer={(
+        <>
+          <Button variant="ghost" disabled={state.working} onClick={close}>{t('confirm.cancel')}</Button>
+          <Button variant="primary" disabled={state.working} data-modal-autofocus="" onClick={open}>
+            {state.working ? t('copy.opening') : t('copy.open')}
+          </Button>
+        </>
+      )}
+    >
+      <div className={css.question}>
+        <p>{t('copy.details')}</p>
+        {state.failed !== undefined && <p className={css.failure} role="alert">{copyFailureText(state.failed, t)}</p>}
+      </div>
+    </Modal>
+  )
+}
+
+/** The message of a failed copy: the copy's own for a game this account cannot copy and for a signed-out app. */
+function copyFailureText(failure: { readonly code: string; readonly message: string }, t: Translate): string {
+  switch (failure.code) {
+    case 'projectHistory/not-found': return t('copy.notFound')
+    case 'projectHistory/signed-out': return t('copy.signedOut')
+    default: return failureText(failure, t)
+  }
 }

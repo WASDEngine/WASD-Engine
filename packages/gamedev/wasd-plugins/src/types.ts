@@ -372,13 +372,17 @@ export interface DesktopWasdLink {
  * site's Install buttons, which carry `install=1` and, for an earlier version of a single-player game, `v=<n>`. The
  * shell keeps them, each with its source, until the page takes them, also the one that started the app. It passes a
  * link that repeats one of the same source within seconds once, and a few links of one source a minute at most, so no
- * page can keep pulling the window to the Play page.
+ * page can keep pulling the window to the Play page. It keeps the read-only copy links the operating system hands the
+ * app, `wasdengine://playtest/<project id>`, apart from game links, and drops those that a page in the app asks for.
  */
 export interface DesktopWasdLinksBridge {
-  /** @returns the links that waited, oldest first; each is handed out once. */
+  /** @returns the game links that waited, oldest first; each is handed out once. */
   take(): Promise<DesktopWasdLink[]>
+  /** @returns the read-only copy links that waited, oldest first; each is handed out once. */
+  takePlaytests(): Promise<string[]>
   /**
-   * Hear about new links, which {@link DesktopWasdLinksBridge.take} then returns.
+   * Hear about new links, which {@link DesktopWasdLinksBridge.take} and {@link DesktopWasdLinksBridge.takePlaytests}
+   * then return.
    * @param listener - called after links arrive.
    * @returns the function that stops listening.
    */

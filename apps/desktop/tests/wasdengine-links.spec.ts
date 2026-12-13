@@ -2,7 +2,7 @@
  * WASD Engine game links wait in the main process until the application page takes them, each with its source: only
  * the Play page's own guest, navigating its main frame itself, gives a link that may install or start a game; every
  * other source's link loses `install` and `play`. Repeats and floods of one source drop, so no page can keep pulling the
- * window to the Play page.
+ * window to the Play page. Read-only copy links wait apart from game links, and only the operating system's.
  */
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
@@ -20,12 +20,13 @@ vi.mock('electron', () => ({
   },
 }))
 const { DesktopBrowserGuests } = await import('../src/browser-guests.ts')
-const { gameLink, guestLinkSource, registerWasdengineLinks, SYSTEM_LINK, WasdLinkInbox } = await import('../src/wasdengine-links.ts')
+const { gameLink, guestLinkSource, playtestLink, registerWasdengineLinks, SYSTEM_LINK, WasdLinkInbox } = await import('../src/wasdengine-links.ts')
 type DesktopGuestLink = import('../src/wasdengine-links.ts').DesktopGuestLink
 
 const SITE = 'https://wasdengine.test'
 const PLAY: DesktopWasdLinkSource = { kind: 'play', origin: SITE }
 const PAGE: DesktopWasdLinkSource = { kind: 'page' }
+const PROJECT = '0b9c7a52-3f1e-4c8d-9a6b-2e5f7d1c4a90'
 
 /** An inbox on a clock the spec moves. */
 function inbox() {
@@ -41,6 +42,18 @@ describe('gameLink', () => {
       'wasdengine://open', 'wasdengine://games/', 'wasdengine://games/Sky_Keep', 'wasdengine://games/a/b',
       'https://wasdengine.com/games/sky-keep', 'other://games/sky-keep', `wasdengine://games/${'a'.repeat(81)}`, 42, undefined,
     ]) expect(gameLink(other, 'wasdengine'), String(other)).toBeUndefined()
+  })
+})
+
+describe('playtestLink', () => {
+  it('accepts a read-only copy link of a project id and refuses everything else', () => {
+    expect(playtestLink(`wasdengine://playtest/${PROJECT}`, 'wasdengine')).toBe(`wasdengine://playtest/${PROJECT}`)
+    expect(playtestLink(`WASDENGINE://playtest/${PROJECT}`, 'wasdengine')).toBe(`wasdengine://playtest/${PROJECT}`)
+    for (const other of [
+      'wasdengine://playtest/', `wasdengine://playtest/${PROJECT.toUpperCase()}`, `wasdengine://playtest/${PROJECT}/more`,
+      `wasdengine://playtest/${PROJECT}?version=1`, `wasdengine://playtest/${PROJECT}#top`, `wasdengine://games/${PROJECT}`,
+      `other://playtest/${PROJECT}`, `https://wasdengine.test/playtest/${PROJECT}`, 'wasdengine://playtest/not-a-project', 42,
+    ]) expect(playtestLink(other, 'wasdengine'), String(other)).toBeUndefined()
   })
 })
 
@@ -114,6 +127,32 @@ describe('WasdLinkInbox', () => {
     expect(links.take()).toEqual([{ url: 'wasdengine://games/page-9', source: PAGE }])
   })
 
+  it('keeps the operating system\'s read-only copy links apart from game links, and drops those of pages in the app', () => {
+    const { links, clock } = inbox()
+    const notify = vi.fn()
+    links.listen(notify)
+    expect(links.deliver(`wasdengine://playtest/${PROJECT}`, SYSTEM_LINK)).toBe(true)
+    expect(notify).toHaveBeenCalledOnce()
+    // A page, even the Play page's guest, cannot ask for a copy, and its link does not navigate the guest.
+    for (const source of [PAGE, PLAY]) expect(links.deliver(`wasdengine://playtest/${PROJECT.replace('0b', '1b')}`, source)).toBe(true)
+    expect(notify).toHaveBeenCalledOnce()
+    expect(links.deliverArguments(['WASD Engine.exe', `wasdengine://playtest/${PROJECT.replace('0b', '2b')}`])).toBe(true)
+    // A repeat within seconds passes once.
+    links.deliver(`wasdengine://playtest/${PROJECT}`, SYSTEM_LINK)
+    expect(links.take()).toEqual([])
+    expect(links.takePlaytests()).toEqual([`wasdengine://playtest/${PROJECT}`, `wasdengine://playtest/${PROJECT.replace('0b', '2b')}`])
+    expect(links.takePlaytests()).toEqual([])
+    clock.now += 5000
+    links.deliver(`wasdengine://playtest/${PROJECT}`, SYSTEM_LINK)
+    expect(links.takePlaytests()).toEqual([`wasdengine://playtest/${PROJECT}`])
+    // A copy link waiting when the page starts listening is announced at once.
+    const { links: waiting } = inbox()
+    waiting.deliver(`wasdengine://playtest/${PROJECT}`, SYSTEM_LINK)
+    const late = vi.fn()
+    waiting.listen(late)
+    expect(late).toHaveBeenCalledOnce()
+  })
+
   it('keeps only the newest sixteen links while no page takes them', () => {
     const { links } = inbox()
     for (let index = 0; index < 20; index++) links.deliver(`wasdengine://games/game-${String(index)}`, { kind: 'play', origin: `https://site-${String(index)}.test` })
@@ -133,6 +172,10 @@ describe('WasdLinkInbox', () => {
     const take = handlers.get(WASD_LINKS_IPC.take)!
     expect(() => take({ sender: 'stranger' } as never)).toThrow('rejected')
     expect(take({ sender: 'owner' } as never)).toEqual([{ url: 'wasdengine://games/sky-keep', source: SYSTEM_LINK }])
+    links.deliver(`wasdengine://playtest/${PROJECT}`, SYSTEM_LINK)
+    const takePlaytests = handlers.get(WASD_LINKS_IPC.takePlaytests)!
+    expect(() => takePlaytests({ sender: 'stranger' } as never)).toThrow('rejected')
+    expect(takePlaytests({ sender: 'owner' } as never)).toEqual([`wasdengine://playtest/${PROJECT}`])
   })
 })
 

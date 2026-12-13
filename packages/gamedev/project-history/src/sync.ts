@@ -12,17 +12,18 @@
  * identity file holds. All work on one project's sync runs in order, and so do passes over all projects.
  */
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises'
+import { mkdir, readFile, realpath, rename, rm, stat, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { z } from 'zod'
 import {
   AccountApiError, ProjectsApi,
   type AccountAccess, type AccountProject, type AccountSettings, type AccountVersion, type LeaseAnswer, type NewVersion,
+  type PlaytestCopy,
 } from './account-api.ts'
 import { HistoryError, Project, type ProjectHistory, type Work } from './history.ts'
 import type { NoteCause } from './notes.ts'
-import { DamagedProjectFile, projectName, readProjectFile, writeProjectFile } from './project-file.ts'
+import { DamagedProjectFile, markReadOnlyCopy, projectName, readProjectFile, writeProjectFile } from './project-file.ts'
 import { writeAtomic, type StoredVersion, type VersionStore } from './store.ts'
 import type {
   AccountProjectView, AccountProjectsView, BackupSettingsView, ChangedFileView, LatestVersionView, ProjectId,
@@ -513,6 +514,71 @@ export class SyncEngine {
     await this.options.history.markHandoff(project)
     this.views.set(id, { state: 'up-to-date' })
     return project.directory
+  }
+
+  /**
+   * Download a read-only copy of a game project that the site lets this account open, also another account's, into a
+   * new folder: `<parent>/<name>`, or `<name> 2` and so on when that folder exists. The project's current version
+   * arrives in a hidden folder beside it through a store of its own, which is deleted afterwards, so the copy keeps no
+   * history, belongs to no account, and is never backed up; its files are read-only ({@link markReadOnlyCopy}). Nothing
+   * of the project changes on the site.
+   * @param id - the project's id.
+   * @param parent - the folder that receives it.
+   * @returns the copy's folder.
+   * @throws {@link SyncError} `signed-out` while no account is signed in; `not-found` when the site lets this account
+   * open no copy of the project, or the project has no version; `no-space` when the disk lacks the space.
+   */
+  playtest(id: ProjectId, parent: string): Promise<string> {
+    return this.options.work.track(this.playtestNow(id, parent))
+  }
+
+  private async playtestNow(id: ProjectId, parent: string): Promise<string> {
+    const access = await this.options.access()
+    if (access === undefined) throw new SyncError('signed-out', 'Sign in to WASD Engine to open a copy of a game.')
+    const api = new ProjectsApi(access, this.options.requestTimeoutMs, this.options.fetcher)
+    let copy: PlaytestCopy
+    try {
+      copy = await api.playtest(id)
+    } catch (error) {
+      if (error instanceof AccountApiError && (error.status === 404 || error.status === 409)) {
+        throw new SyncError('not-found', error.message, {}, { cause: error })
+      }
+      throw error
+    }
+    await mkdir(parent, { recursive: true })
+    // Packs and their unpacked files take about twice the packs' bytes.
+    const needed = copy.packs.reduce((sum, pack) => sum + pack.bytes, 0) * 2 + 64 * 1024 * 1024
+    const disk = await statfs(parent)
+    const available = disk.bavail * disk.bsize
+    if (available < needed) throw new SyncError('no-space', 'The disk lacks the space this game needs.', { needed, available })
+    const name = folderName(copy.project.name)
+    const temporary = join(parent, `.${name}.copy-${randomUUID().slice(0, 8)}`)
+    const storeDir = join(this.temporaryDir(), `copy-${randomUUID()}`)
+    await mkdir(this.temporaryDir(), { recursive: true })
+    await mkdir(temporary)
+    try {
+      const store = await this.options.history.openStoreIn(storeDir, temporary)
+      for (const pack of copy.packs) {
+        const file = join(this.temporaryDir(), `${randomUUID()}.pack`)
+        try {
+          await api.download(pack.url, file, pack, this.controller.signal)
+          await store.readPack(file)
+        } finally {
+          await rm(file, { force: true })
+        }
+      }
+      await store.adopt([copy.version.id])
+      const version = await store.get(copy.version.id)
+      if (version === undefined) throw new Error(`The account's packs of this game lack its version ${copy.version.id}.`)
+      await store.restore(version)
+      await markReadOnlyCopy(temporary)
+      return await realpath(await this.moveToFreeName(temporary, parent, name))
+    } catch (error) {
+      await rm(temporary, { recursive: true, force: true })
+      throw error
+    } finally {
+      await rm(storeDir, { recursive: true, force: true })
+    }
   }
 
   private async passAllNow(): Promise<void> {

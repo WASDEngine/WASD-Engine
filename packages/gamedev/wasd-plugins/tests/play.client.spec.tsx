@@ -54,6 +54,7 @@ describe('game links', () => {
     let notify = (): void => {}
     const links: DesktopWasdLinksBridge = {
       take: vi.fn(() => Promise.resolve(waiting.shift() ?? [])),
+      takePlaytests: () => Promise.resolve([]),
       subscribe: (listener) => {
         notify = listener
         return () => { notify = () => {} }

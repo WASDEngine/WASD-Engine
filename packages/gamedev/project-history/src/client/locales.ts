@@ -1,7 +1,7 @@
 /**
- * Copy of the History tab, the History button, the backup banner, the backup question, and the Continue a game dialog,
- * owned by the locale dictionaries. `format.locale` is the BCP 47 tag that dates, times, and relative times are
- * written in.
+ * Copy of the History tab, the History button, the backup banner, the backup question, the Continue a game dialog, and
+ * the dialog that opens a read-only copy of a game, owned by the locale dictionaries. `format.locale` is the BCP 47 tag
+ * that dates, times, and relative times are written in.
  */
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
@@ -26,6 +26,7 @@ export const en = {
   'state.deleted': 'deleted from your account',
   'state.error': 'the backup failed',
   'project.notAProject': 'History keeps versions of game projects. This folder is not a game project.',
+  'project.readOnlyCopy': 'This folder is a read-only copy of a game. History keeps no versions of it, and it is never backed up.',
   'project.tooLarge': 'This game has too many files, or files too large, to keep versions of.',
   'project.gitMissing': 'History needs Git, which this computer lacks. Reinstall WASD Engine to get it back.',
   'project.noFolder': 'This conversation has no game folder.',
@@ -162,6 +163,13 @@ export const en = {
   'continue.deleted': 'Deleted. You can restore it until {date}.',
   'continue.restore': 'Restore',
   'continue.close': 'Close',
+  'copy.title': 'Open a read-only copy?',
+  'copy.description': 'A link asks to download a copy of a game and open it here.',
+  'copy.details': 'The copy goes in a new folder beside your games. Its files are read-only, it keeps no history, and it is never backed up. The game it copies doesn\'t change.',
+  'copy.open': 'Open copy',
+  'copy.opening': 'Downloading the game…',
+  'copy.notFound': 'This account can\'t open a copy of this game, or the game no longer exists.',
+  'copy.signedOut': 'Sign in to WASD Engine to open a copy of a game.',
 } satisfies Record<string, string>
 
 /** Keys of project history's browser copy. */
@@ -169,7 +177,7 @@ export type ProjectHistoryKey = keyof typeof en
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** The History tab and button, the backup banner and question, and the Continue a game dialog. */
+    /** The History tab and button, the backup banner and question, the Continue a game dialog, and the copy dialog. */
     projectHistory: ProjectHistoryKey
   }
 }
@@ -192,6 +200,7 @@ export const zh = {
   'state.deleted': '已从账号中删除',
   'state.error': '备份失败',
   'project.notAProject': '历史会保存游戏项目的各个版本。这个文件夹不是游戏项目。',
+  'project.readOnlyCopy': '这个文件夹是游戏的只读副本。历史不会保存它的版本，它也不会被备份。',
   'project.tooLarge': '这个游戏的文件太多或太大，无法保存版本。',
   'project.gitMissing': '历史需要 Git，但这台电脑上没有。重新安装 WASD Engine 即可恢复。',
   'project.noFolder': '这个对话没有游戏文件夹。',
@@ -328,6 +337,13 @@ export const zh = {
   'continue.deleted': '已删除。在 {date} 之前都可以恢复。',
   'continue.restore': '恢复',
   'continue.close': '关闭',
+  'copy.title': '打开只读副本？',
+  'copy.description': '一个链接请求下载某个游戏的副本并在这里打开。',
+  'copy.details': '副本会放在你的游戏旁边的新文件夹中。它的文件是只读的，不保留历史，也不会被备份。被复制的游戏不会改变。',
+  'copy.open': '打开副本',
+  'copy.opening': '正在下载游戏…',
+  'copy.notFound': '这个账号无法打开这个游戏的副本，或者这个游戏已不存在。',
+  'copy.signedOut': '请登录 WASD Engine 以打开游戏的副本。',
 } satisfies Record<ProjectHistoryKey, string>
 
 /** Japanese copy. */
@@ -348,6 +364,7 @@ export const ja = {
   'state.deleted': 'アカウントから削除済み',
   'state.error': 'バックアップに失敗',
   'project.notAProject': '履歴はゲームプロジェクトのバージョンを保存します。このフォルダーはゲームプロジェクトではありません。',
+  'project.readOnlyCopy': 'このフォルダーはゲームの読み取り専用コピーです。履歴はバージョンを保存せず、バックアップもされません。',
   'project.tooLarge': 'このゲームはファイルが多すぎるか大きすぎるため、バージョンを保存できません。',
   'project.gitMissing': '履歴には Git が必要ですが、このコンピューターにはありません。WASD Engine を再インストールすると元に戻ります。',
   'project.noFolder': 'この会話にはゲームのフォルダーがありません。',
@@ -484,6 +501,13 @@ export const ja = {
   'continue.deleted': '削除済みです。{date} まで復元できます。',
   'continue.restore': '復元',
   'continue.close': '閉じる',
+  'copy.title': '読み取り専用コピーを開きますか？',
+  'copy.description': 'リンクが、ゲームのコピーをダウンロードしてここで開くよう求めています。',
+  'copy.details': 'コピーはゲームと同じ場所の新しいフォルダーに保存されます。ファイルは読み取り専用で、履歴は残らず、バックアップもされません。コピー元のゲームは変わりません。',
+  'copy.open': 'コピーを開く',
+  'copy.opening': 'ゲームをダウンロードしています…',
+  'copy.notFound': 'このアカウントではこのゲームのコピーを開けないか、ゲームがもう存在しません。',
+  'copy.signedOut': 'ゲームのコピーを開くには WASD Engine にサインインしてください。',
 } satisfies Record<ProjectHistoryKey, string>
 
 /** Spanish copy. */
@@ -504,6 +528,7 @@ export const es = {
   'state.deleted': 'eliminado de tu cuenta',
   'state.error': 'falló la copia',
   'project.notAProject': 'El historial guarda versiones de los proyectos de juego. Esta carpeta no es un proyecto de juego.',
+  'project.readOnlyCopy': 'Esta carpeta es una copia de solo lectura de un juego. El historial no guarda versiones de ella y nunca se hace copia de seguridad.',
   'project.tooLarge': 'Este juego tiene demasiados archivos, o archivos demasiado grandes, para guardar sus versiones.',
   'project.gitMissing': 'El historial necesita Git, que falta en este equipo. Vuelve a instalar WASD Engine para recuperarlo.',
   'project.noFolder': 'Esta conversación no tiene carpeta de juego.',
@@ -640,6 +665,13 @@ export const es = {
   'continue.deleted': 'Eliminado. Puedes restaurarlo hasta el {date}.',
   'continue.restore': 'Restaurar',
   'continue.close': 'Cerrar',
+  'copy.title': '¿Abrir una copia de solo lectura?',
+  'copy.description': 'Un enlace pide descargar una copia de un juego y abrirla aquí.',
+  'copy.details': 'La copia va a una carpeta nueva junto a tus juegos. Sus archivos son de solo lectura, no guarda historial y nunca se hace copia de seguridad de ella. El juego que copia no cambia.',
+  'copy.open': 'Abrir copia',
+  'copy.opening': 'Descargando el juego…',
+  'copy.notFound': 'Esta cuenta no puede abrir una copia de este juego, o el juego ya no existe.',
+  'copy.signedOut': 'Inicia sesión en WASD Engine para abrir una copia de un juego.',
 } satisfies Record<ProjectHistoryKey, string>
 
 /** French copy. */
@@ -660,6 +692,7 @@ export const fr = {
   'state.deleted': 'supprimé de votre compte',
   'state.error': 'la sauvegarde a échoué',
   'project.notAProject': 'L\'historique conserve les versions des projets de jeu. Ce dossier n\'est pas un projet de jeu.',
+  'project.readOnlyCopy': 'Ce dossier est une copie en lecture seule d\'un jeu. L\'historique n\'en conserve aucune version et il n\'est jamais sauvegardé.',
   'project.tooLarge': 'Ce jeu a trop de fichiers, ou des fichiers trop volumineux, pour en conserver les versions.',
   'project.gitMissing': 'L\'historique a besoin de Git, absent de cet ordinateur. Réinstallez WASD Engine pour le récupérer.',
   'project.noFolder': 'Cette conversation n\'a pas de dossier de jeu.',
@@ -796,6 +829,13 @@ export const fr = {
   'continue.deleted': 'Supprimé. Vous pouvez le restaurer jusqu\'au {date}.',
   'continue.restore': 'Restaurer',
   'continue.close': 'Fermer',
+  'copy.title': 'Ouvrir une copie en lecture seule ?',
+  'copy.description': 'Un lien demande de télécharger une copie d\'un jeu et de l\'ouvrir ici.',
+  'copy.details': 'La copie va dans un nouveau dossier à côté de vos jeux. Ses fichiers sont en lecture seule, elle ne garde aucun historique et n\'est jamais sauvegardée. Le jeu copié ne change pas.',
+  'copy.open': 'Ouvrir la copie',
+  'copy.opening': 'Téléchargement du jeu…',
+  'copy.notFound': 'Ce compte ne peut pas ouvrir de copie de ce jeu, ou le jeu n\'existe plus.',
+  'copy.signedOut': 'Connectez-vous à WASD Engine pour ouvrir une copie d\'un jeu.',
 } satisfies Record<ProjectHistoryKey, string>
 
 /** German copy. */
@@ -816,6 +856,7 @@ export const de = {
   'state.deleted': 'aus deinem Konto gelöscht',
   'state.error': 'Sicherung fehlgeschlagen',
   'project.notAProject': 'Der Verlauf speichert Versionen von Spielprojekten. Dieser Ordner ist kein Spielprojekt.',
+  'project.readOnlyCopy': 'Dieser Ordner ist eine schreibgeschützte Kopie eines Spiels. Der Verlauf speichert keine Versionen davon, und er wird nie gesichert.',
   'project.tooLarge': 'Dieses Spiel hat zu viele oder zu große Dateien, um Versionen davon zu speichern.',
   'project.gitMissing': 'Der Verlauf braucht Git, das auf diesem Computer fehlt. Installiere WASD Engine neu, um es zurückzubekommen.',
   'project.noFolder': 'Diese Unterhaltung hat keinen Spielordner.',
@@ -952,6 +993,13 @@ export const de = {
   'continue.deleted': 'Gelöscht. Du kannst es bis zum {date} wiederherstellen.',
   'continue.restore': 'Wiederherstellen',
   'continue.close': 'Schließen',
+  'copy.title': 'Schreibgeschützte Kopie öffnen?',
+  'copy.description': 'Ein Link möchte eine Kopie eines Spiels herunterladen und hier öffnen.',
+  'copy.details': 'Die Kopie kommt in einen neuen Ordner neben deinen Spielen. Ihre Dateien sind schreibgeschützt, sie hat keinen Verlauf und wird nie gesichert. Das kopierte Spiel ändert sich nicht.',
+  'copy.open': 'Kopie öffnen',
+  'copy.opening': 'Das Spiel wird heruntergeladen…',
+  'copy.notFound': 'Dieses Konto kann keine Kopie dieses Spiels öffnen, oder das Spiel existiert nicht mehr.',
+  'copy.signedOut': 'Melde dich bei WASD Engine an, um eine Kopie eines Spiels zu öffnen.',
 } satisfies Record<ProjectHistoryKey, string>
 
 /** Russian copy. */
@@ -972,6 +1020,7 @@ export const ru = {
   'state.deleted': 'удалена из аккаунта',
   'state.error': 'копирование не удалось',
   'project.notAProject': 'История хранит версии игровых проектов. Эта папка не игровой проект.',
+  'project.readOnlyCopy': 'Эта папка — копия игры только для чтения. История не хранит её версии, и для неё не создаются резервные копии.',
   'project.tooLarge': 'В этой игре слишком много файлов или они слишком большие, чтобы хранить её версии.',
   'project.gitMissing': 'Для истории нужен Git, которого нет на этом компьютере. Переустановите WASD Engine, чтобы вернуть его.',
   'project.noFolder': 'У этого разговора нет папки игры.',
@@ -1108,6 +1157,13 @@ export const ru = {
   'continue.deleted': 'Удалена. Её можно восстановить до {date}.',
   'continue.restore': 'Восстановить',
   'continue.close': 'Закрыть',
+  'copy.title': 'Открыть копию только для чтения?',
+  'copy.description': 'Ссылка просит скачать копию игры и открыть её здесь.',
+  'copy.details': 'Копия сохраняется в новую папку рядом с вашими играми. Её файлы доступны только для чтения, у неё нет истории, и для неё не создаются резервные копии. Исходная игра не меняется.',
+  'copy.open': 'Открыть копию',
+  'copy.opening': 'Скачивание игры…',
+  'copy.notFound': 'Этот аккаунт не может открыть копию этой игры, или игры больше нет.',
+  'copy.signedOut': 'Войдите в WASD Engine, чтобы открыть копию игры.',
 } satisfies Record<ProjectHistoryKey, string>
 
 /** Portuguese copy. */
@@ -1128,6 +1184,7 @@ export const pt = {
   'state.deleted': 'excluído da sua conta',
   'state.error': 'o backup falhou',
   'project.notAProject': 'O histórico guarda versões de projetos de jogo. Esta pasta não é um projeto de jogo.',
+  'project.readOnlyCopy': 'Esta pasta é uma cópia somente leitura de um jogo. O histórico não guarda versões dela, e ela nunca recebe backup.',
   'project.tooLarge': 'Este jogo tem arquivos demais, ou grandes demais, para guardar versões dele.',
   'project.gitMissing': 'O histórico precisa do Git, que não está neste computador. Reinstale o WASD Engine para recuperá-lo.',
   'project.noFolder': 'Esta conversa não tem uma pasta de jogo.',
@@ -1264,4 +1321,11 @@ export const pt = {
   'continue.deleted': 'Excluído. Você pode restaurá-lo até {date}.',
   'continue.restore': 'Restaurar',
   'continue.close': 'Fechar',
+  'copy.title': 'Abrir uma cópia somente leitura?',
+  'copy.description': 'Um link pede para baixar uma cópia de um jogo e abri-la aqui.',
+  'copy.details': 'A cópia fica em uma pasta nova ao lado dos seus jogos. Os arquivos dela são somente leitura, ela não guarda histórico e nunca recebe backup. O jogo copiado não muda.',
+  'copy.open': 'Abrir cópia',
+  'copy.opening': 'Baixando o jogo…',
+  'copy.notFound': 'Esta conta não pode abrir uma cópia deste jogo, ou o jogo não existe mais.',
+  'copy.signedOut': 'Entre no WASD Engine para abrir uma cópia de um jogo.',
 } satisfies Record<ProjectHistoryKey, string>

@@ -119,6 +119,7 @@ export interface ProjectHistoryRemote {
   status(directory: string): Promise<RemoteResult<ProjectStatusView>>
   accountProjects(): Promise<RemoteResult<AccountProjectsView>>
   download(projectId: string, parent: string): Promise<RemoteResult<DownloadedProjectView>>
+  downloadCopy(projectId: string, parent: string): Promise<RemoteResult<DownloadedProjectView>>
 }
 
 /**

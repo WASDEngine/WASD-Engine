@@ -6344,6 +6344,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'session-auto-resume RecoveryCard id \'session-auto-resume.card\'',
       'project-history BackupQuestionDialog id \'project-history.question\'',
       'project-history ContinueDialog id \'project-history.continue\'',
+      'project-history CopyDialog id \'project-history.copy\'',
       'client-ui-game-tools GameToolsNoticeToast id \'game-tools.toast\'',
       'client-ui-game-tools UsageReportsToast',
       'session-log-export SessionMarkdownCopyToast id \'session-log-download.copy-toast\'',

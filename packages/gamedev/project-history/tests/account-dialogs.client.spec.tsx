@@ -1,20 +1,22 @@
 // @vitest-environment jsdom
 /**
  * The account's dialogs: the backup question, asked once per run of an account that has not answered and has games
- * here, and Continue a game, which opens a game this computer holds, downloads one it lacks, or restores a deleted one,
- * and which the Create game project dialog offers while the account backs up games.
+ * here; Continue a game, which opens a game this computer holds, downloads one it lacks, or restores a deleted one,
+ * and which the Create game project dialog offers while the account backs up games; and the dialog that asks before it
+ * downloads and opens a read-only copy of a game that a Desktop link names.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { fileSizeText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BackupQuestionDialog, ContinueButton, ContinueDialog } from '../src/client/AccountDialogs.tsx'
+import { BackupQuestionDialog, ContinueButton, ContinueDialog, CopyDialog } from '../src/client/AccountDialogs.tsx'
 import { ContinueGames, type ContinueDependencies } from '../src/client/continue.ts'
+import { CopyLinks, copyLinkProject, type CopyDependencies, type DesktopCopyLinks } from '../src/client/copy-links.ts'
 import { en } from '../src/client/locales.ts'
 import type { Outcome } from '../src/client/model.ts'
 import { BackupQuestion } from '../src/client/question.ts'
-import type { AccountProjectView, AccountProjectsView, BackupSettingsView, ProjectId, VersionId } from '../src/types.ts'
+import type { AccountProjectView, AccountProjectsView, BackupSettingsView, DownloadedProjectView, ProjectId, VersionId } from '../src/types.ts'
 import { SETTINGS_ON } from './support.client.ts'
 
 const t = makeTranslate(en)
@@ -241,5 +243,120 @@ describe('Continue a game', () => {
     act(() => { games.readOffer() })
     await vi.waitFor(() => { expect(screen.queryByRole('button', { name: en['continue.button'] })).toBeNull() })
     rerender(<></>)
+  })
+})
+
+describe('read-only copy dialog', () => {
+  const FIRST = '0b9c7a52-3f1e-4c8d-9a6b-2e5f7d1c4a90'
+  const SECOND = '5d2e8f41-7a3b-4c6d-8e9f-0a1b2c3d4e5f'
+
+  /** Desktop links that wait until taken, and the listeners told when more arrive. */
+  function desktopLinks(...waiting: string[]) {
+    const listeners = new Set<() => void>()
+    const takePlaytests = vi.fn(async () => waiting.splice(0))
+    const links: DesktopCopyLinks = {
+      takePlaytests,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener)
+        return () => { listeners.delete(listener) }
+      },
+    }
+    const arrive = (...more: string[]): void => {
+      waiting.push(...more)
+      for (const listener of listeners) listener()
+    }
+    return { links, takePlaytests, arrive, listeners }
+  }
+
+  function copies(downloadCopy: CopyDependencies['downloadCopy'] = async () => ({ ok: true, value: { directory: '/games/Space Frogs', workspaceId: 'workspace-copy' } })) {
+    const dependencies = {
+      gamesFolder: vi.fn(async (): Promise<string | undefined> => '/Users/me/Documents/WASD Engine'),
+      downloadCopy: vi.fn(downloadCopy),
+      openWorkspace: vi.fn(async (_workspaceId: string) => {}),
+      warn: vi.fn(),
+    }
+    const controller = new CopyLinks(dependencies)
+    const open = (): void => { controller.open() }
+    const close = (): void => { controller.close() }
+    const show = () => render(<CopyDialog useCopy={bindSnapshotSelector(controller.state)} open={open} close={close} t={t} />)
+    return { controller, dependencies, show }
+  }
+
+  it('reads the project of a read-only copy link and nothing else', () => {
+    expect(copyLinkProject(`wasdengine://playtest/${FIRST}`)).toBe(FIRST)
+    expect(copyLinkProject(`wasdengine://play/${FIRST}`)).toBeUndefined()
+    expect(copyLinkProject('wasdengine://playtest/not-a-project')).toBeUndefined()
+    expect(copyLinkProject(`wasdengine://playtest/${FIRST.toUpperCase()}`)).toBeUndefined()
+    expect(copyLinkProject('not a link')).toBeUndefined()
+  })
+
+  it('asks before it downloads a linked game into the games folder, then opens it and shows the next link', async () => {
+    const { controller, dependencies, show } = copies()
+    const { links, takePlaytests, arrive } = desktopLinks(`wasdengine://playtest/${FIRST}`)
+    const stop = controller.follow(links)
+    await vi.waitFor(() => { expect(controller.state.getSnapshot().projectId).toBe(FIRST) })
+    // A link for the game shown, or for one that already waits, shows once.
+    arrive(`wasdengine://playtest/${SECOND}`, `wasdengine://playtest/${FIRST}`, `wasdengine://playtest/${SECOND}`)
+    await vi.waitFor(() => { expect(takePlaytests).toHaveBeenCalledTimes(2) })
+    show()
+    const dialog = screen.getByRole('dialog', { name: en['copy.title'] })
+    expect(dialog.textContent).toContain(en['copy.details'])
+    expect(dependencies.downloadCopy).not.toHaveBeenCalled()
+
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: en['copy.open'] })) })
+    await vi.waitFor(() => { expect(dependencies.openWorkspace).toHaveBeenCalledWith('workspace-copy') })
+    expect(dependencies.downloadCopy).toHaveBeenCalledWith(FIRST, '/Users/me/Documents/WASD Engine')
+    expect(controller.state.getSnapshot()).toEqual({ projectId: SECOND, working: false, failed: undefined })
+    await act(async () => { fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en['confirm.cancel'] })) })
+    expect(controller.state.getSnapshot().projectId).toBeUndefined()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(dependencies.downloadCopy).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('says why a copy failed and keeps the dialog open', async () => {
+    const answers: Outcome<DownloadedProjectView>[] = [
+      { ok: false, code: 'projectHistory/not-found', message: 'No such project.' },
+      { ok: false, code: 'projectHistory/signed-out', message: 'Sign in.' },
+      { ok: false, code: 'projectHistory/no-space', message: 'The disk is full.' },
+    ]
+    const { controller, show } = copies(async () => answers.shift() ?? { ok: false, code: 'projectHistory/account', message: 'Try again.' })
+    const { links } = desktopLinks(`wasdengine://playtest/${FIRST}`)
+    controller.follow(links)
+    await vi.waitFor(() => { expect(controller.state.getSnapshot().projectId).toBe(FIRST) })
+    show()
+    for (const text of [en['copy.notFound'], en['copy.signedOut'], en['continue.noSpace'], 'Something went wrong. Try again.']) {
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['copy.open'] })) })
+      await vi.waitFor(() => { expect(screen.getByRole('alert').textContent).toBe(text) })
+      expect(screen.getByRole('dialog', { name: en['copy.title'] })).toBeTruthy()
+    }
+  })
+
+  it('says when the Host names no folder for games', async () => {
+    const { controller, dependencies, show } = copies()
+    dependencies.gamesFolder.mockResolvedValue(undefined)
+    controller.follow(desktopLinks(`wasdengine://playtest/${FIRST}`).links)
+    await vi.waitFor(() => { expect(controller.state.getSnapshot().projectId).toBe(FIRST) })
+    show()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['copy.open'] })) })
+    await vi.waitFor(() => { expect(screen.getByRole('alert').textContent).toBe(en['continue.noFolder']) })
+    expect(dependencies.downloadCopy).not.toHaveBeenCalled()
+  })
+
+  it('stops following links when told, and follows none outside the Desktop app', async () => {
+    const { controller, dependencies } = copies()
+    const { links, takePlaytests, arrive, listeners } = desktopLinks()
+    const stop = controller.follow(links)
+    await vi.waitFor(() => { expect(takePlaytests).toHaveBeenCalledTimes(1) })
+    stop()
+    expect(listeners.size).toBe(0)
+    arrive(`wasdengine://playtest/${FIRST}`)
+    expect(takePlaytests).toHaveBeenCalledTimes(1)
+    expect(controller.state.getSnapshot().projectId).toBeUndefined()
+    controller.follow(undefined)()
+    takePlaytests.mockRejectedValueOnce(new Error('the app is closing'))
+    const again = controller.follow(links)
+    await vi.waitFor(() => { expect(dependencies.warn).toHaveBeenCalledWith('project-history: read-only copy links could not be taken', expect.any(Error)) })
+    again()
   })
 })

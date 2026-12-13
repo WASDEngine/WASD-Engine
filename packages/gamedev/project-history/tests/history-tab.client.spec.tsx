@@ -66,6 +66,9 @@ describe('History tab', () => {
     cleanup()
     renderTab({ entry: { status: projectStatus({ state: 'off' }, { history: 'not-a-project' }), failed: undefined } })
     expect(screen.getByText(en['project.notAProject'])).toBeTruthy()
+    cleanup()
+    renderTab({ entry: { status: projectStatus({ state: 'off' }, { history: 'read-only-copy' }), failed: undefined } })
+    expect(screen.getByText(en['project.readOnlyCopy'])).toBeTruthy()
   })
 
   it('offers to read the status again when it could not be read', async () => {

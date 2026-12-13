@@ -14,7 +14,7 @@ import { join } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { z } from 'zod'
 import {
-  isGameProject, newProjectId, readProjectFile, writeProjectFile,
+  isGameProject, isReadOnlyCopy, newProjectId, readProjectFile, writeProjectFile,
 } from './project-file.ts'
 import { VersionStore, writeAtomic, type RetentionPolicy, type StoreExcludes, type StoredVersion, type VersionMeta } from './store.ts'
 import type { GitLimits } from './git.ts'
@@ -443,12 +443,24 @@ export class ProjectHistory {
    * @returns the store.
    */
   async openStore(id: ProjectId, workTree: string): Promise<VersionStore> {
+    return await this.openStoreIn(this.storeDir(id), workTree)
+  }
+
+  /**
+   * Open a store in a folder of the caller's over another folder, as a read-only copy of a game fills a temporary
+   * folder from a store that is deleted afterwards.
+   * @param storeDir - the store's Git folder.
+   * @param workTree - the folder.
+   * @returns the store.
+   */
+  async openStoreIn(storeDir: string, workTree: string): Promise<VersionStore> {
     const git = await this.options.git()
     if (git === undefined) throw new HistoryError('git-missing')
-    return await VersionStore.open(git, this.storeDir(id), workTree, this.options.excludes, this.options.limits)
+    return await VersionStore.open(git, storeDir, workTree, this.options.excludes, this.options.limits)
   }
 
   private async load(directory: string): Promise<Project | Unavailable> {
+    if (await isReadOnlyCopy(directory)) return { state: 'read-only-copy' }
     if (!await isGameProject(directory)) return { state: 'not-a-project' }
     const git = await this.options.git()
     if (git === undefined) return { state: 'git-missing' }
