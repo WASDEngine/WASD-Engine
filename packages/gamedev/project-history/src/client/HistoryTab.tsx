@@ -100,6 +100,7 @@ function ProjectHistory({ directory, useStatus, t, ...operations }: HistoryTabPr
   }
   switch (status.history) {
     case 'not-a-project': return <p className={css.message}>{t('project.notAProject')}</p>
+    case 'read-only-copy': return <p className={css.message}>{t('project.readOnlyCopy')}</p>
     case 'too-large': return <p className={css.message}>{t('project.tooLarge')}</p>
     case 'git-missing': return <p className={css.message}>{t('project.gitMissing')}</p>
     case 'on': break

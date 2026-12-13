@@ -500,10 +500,34 @@ export default class ProjectHistoryService extends TypertRemoteService {
     signal.throwIfAborted()
     const id = projectIdOf(projectId)
     const directory = await remoteErrors(projectId, () => this.sync.download(id, absolute(parent)))
+    return { directory, workspaceId: await this.workspaceOf(directory) }
+  }
+
+  /**
+   * Download a read-only copy of a game project that the site lets the signed-in account open, also another account's,
+   * into a new folder, and register it as a Workspace. The copy keeps no history, is never backed up, and changes
+   * nothing of the project.
+   * @param projectId - the project's id.
+   * @param parent - absolute path of the folder that receives it, such as `<Documents>/WASD Engine`.
+   * @param signal - cancellation.
+   * @returns the copy's folder and its Workspace.
+   * @throws RemoteError `projectHistory/not-found` when the site lets this account open no copy of the project, or it
+   * has no version; `projectHistory/no-space`; `projectHistory/signed-out`; `projectHistory/git-missing`;
+   * `projectHistory/account`.
+   */
+  @Remote
+  async downloadCopy(projectId: string, parent: string, signal: AbortSignal): Promise<DownloadedProjectView> {
+    signal.throwIfAborted()
+    const id = projectIdOf(projectId)
+    const directory = await remoteErrors(projectId, () => this.sync.playtest(id, absolute(parent)))
+    return { directory, workspaceId: await this.workspaceOf(directory) }
+  }
+
+  /** The id of a new Workspace of a folder that a download made. */
+  private async workspaceOf(directory: string): Promise<string> {
     const registry = this.ctx.get('workspaceRegistry')
     if (registry === undefined) throw new Error('This WASD Engine has no Workspaces to open the downloaded game in.')
-    const workspace = await registry.create(directory, projectName(directory))
-    return { directory, workspaceId: workspace.id }
+    return (await registry.create(directory, projectName(directory))).id
   }
 
   /** The open game project of a folder, or the Remote's `not-a-project` failure. */

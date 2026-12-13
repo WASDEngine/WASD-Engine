@@ -1084,6 +1084,20 @@ Owner of the versions saved around agent turns, the `projectHistory` Remote, and
  * `projectHistory/no-space`; `projectHistory/signed-out`; `projectHistory/account`.
  */
 @Remote async download(projectId: string, parent: string, signal: AbortSignal): Promise<DownloadedProjectView>
+
+/**
+ * Download a read-only copy of a game project that the site lets the signed-in account open, also another account's,
+ * into a new folder, and register it as a Workspace. The copy keeps no history, is never backed up, and changes
+ * nothing of the project.
+ * @param projectId - the project's id.
+ * @param parent - absolute path of the folder that receives it, such as `<Documents>/WASD Engine`.
+ * @param signal - cancellation.
+ * @returns the copy's folder and its Workspace.
+ * @throws RemoteError `projectHistory/not-found` when the site lets this account open no copy of the project, or it
+ * has no version; `projectHistory/no-space`; `projectHistory/signed-out`; `projectHistory/git-missing`;
+ * `projectHistory/account`.
+ */
+@Remote async downloadCopy(projectId: string, parent: string, signal: AbortSignal): Promise<DownloadedProjectView>
 ```
 
 Source: [`packages/gamedev/project-history/src/index.ts`](../../packages/gamedev/project-history/src/index.ts)

@@ -2,7 +2,8 @@
  * The WASD Engine site's game projects API as project history calls it: requests under `/api/v1/projects` that carry
  * the signed-in account's token in `x-dsh-auth-token` and never follow a redirect, answers checked against their
  * fields, and the uploads and downloads of pack files through the links the site signs. The site keeps each
- * project's versions and packs for the account that registered it first; a pack's bytes go straight to storage.
+ * project's versions and packs for the account that registered it first, and decides which other projects an account
+ * may download a read-only copy of; a pack's bytes go straight to storage.
  */
 import { createHash } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
@@ -133,6 +134,17 @@ const VersionAnswer = z.object({
 
 /** Whether a new version became the account's latest, and the latest afterwards. */
 export type VersionAnswer = z.output<typeof VersionAnswer>
+
+const PackLink = z.object({ sha256: Sha256, bytes: z.number().int().positive(), url: z.url() })
+
+const PlaytestCopy = z.object({
+  project: z.object({ id: Id, name: z.string() }),
+  version: z.object({ id: CommitId, label: z.string().default(''), created_at: Time }),
+  packs: z.array(PackLink),
+})
+
+/** A read-only copy of a project: its name, the version to open, and links to the packs that hold it. */
+export type PlaytestCopy = z.output<typeof PlaytestCopy>
 
 const LeaseAnswer = z.object({ granted: z.boolean(), holder: Holder.nullable().default(null), previous: Holder.nullable().default(null) })
 
@@ -293,9 +305,19 @@ export class ProjectsApi {
    * @returns each pack's SHA-256, size, and link.
    */
   async packs(projectId: string): Promise<{ readonly sha256: string; readonly bytes: number; readonly url: string }[]> {
-    const answer = await this.request('GET', `${encodeURIComponent(projectId)}/packs`, undefined,
-      z.object({ packs: z.array(z.object({ sha256: Sha256, bytes: z.number().int().positive(), url: z.url() })) }))
+    const answer = await this.request('GET', `${encodeURIComponent(projectId)}/packs`, undefined, z.object({ packs: z.array(PackLink) }))
     return answer.packs
+  }
+
+  /**
+   * A read-only copy of a project that the site lets this account open, also one of another account, as the site
+   * decides: the project's name, its current version, and links to its packs. The site answers 404 for a project this
+   * account may not copy, and 409 `project_empty` for one without a version.
+   * @param projectId - the project's id.
+   * @returns the copy.
+   */
+  async playtest(projectId: string): Promise<PlaytestCopy> {
+    return await this.request('POST', `${encodeURIComponent(projectId)}/playtest`, {}, PlaytestCopy)
   }
 
   /**

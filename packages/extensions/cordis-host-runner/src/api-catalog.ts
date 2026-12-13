@@ -4040,6 +4040,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the project folder and its Workspace.',
         throws: ['RemoteError `projectHistory/not-found`; `projectHistory/exists` when this computer already holds it; `projectHistory/no-space`; `projectHistory/signed-out`; `projectHistory/account`.'],
       },
+      {
+        signature: '@Remote async downloadCopy(projectId: string, parent: string, signal: AbortSignal): Promise<DownloadedProjectView>',
+        description: 'Download a read-only copy of a game project that the site lets the signed-in account open, also another account\'s, into a new folder, and register it as a Workspace. The copy keeps no history, is never backed up, and changes nothing of the project.',
+        parameters: [{ name: 'projectId', description: 'the project\'s id.' }, { name: 'parent', description: 'absolute path of the folder that receives it, such as `<Documents>/WASD Engine`.' }, { name: 'signal', description: 'cancellation.' }],
+        returns: 'the copy\'s folder and its Workspace.',
+        throws: ['RemoteError `projectHistory/not-found` when the site lets this account open no copy of the project, or it has no version; `projectHistory/no-space`; `projectHistory/signed-out`; `projectHistory/git-missing`; `projectHistory/account`.'],
+      },
     ],
   },
   {
@@ -10190,7 +10197,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'HistoryState',
-    declaration: 'export type HistoryState = \'on\' | \'not-a-project\' | \'too-large\' | \'git-missing\';',
+    declaration: 'export type HistoryState = \'on\' | \'not-a-project\' | \'read-only-copy\' | \'too-large\' | \'git-missing\';',
   },
   {
     name: 'HookBudget',

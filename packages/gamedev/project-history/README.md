@@ -71,7 +71,7 @@ Times are milliseconds, and every number is a whole number. `snapshotIntervalMs`
 
 ### Which folders keep versions
 
-A folder keeps versions when it is a Godot project (`project.godot`), holds the identity file `.wasdengine/project.json`, or is a new, empty project folder as the Create game project dialog leaves it. The home folder, a drive's root, the home folder's direct folders such as Documents, and folders inside a project's `.agents/worktrees` never count. Only top-level Sessions save versions: a subagent works inside its parent's turn. The Session's folder is its working folder, or else its Workspace's folder.
+A folder keeps versions when it is a Godot project (`project.godot`), holds the identity file `.wasdengine/project.json`, or is a new, empty project folder as the Create game project dialog leaves it, unless it is a [read-only copy](#read-only-copies) of a game. The home folder, a drive's root, the home folder's direct folders such as Documents, and folders inside a project's `.agents/worktrees` never count. Only top-level Sessions save versions: a subagent works inside its parent's turn. The Session's folder is its working folder, or else its Workspace's folder.
 
 When the plugin first opens a game project, it writes the identity file: the project's id and a fingerprint of the account signed in then. The file is one of the project's files, so the id travels with versions, the user's own Git repository, and copies of the folder. A copy of a folder whose original is still here gets an id of its own; a folder whose original is gone takes over its store. A project that holds more than `maxProjectFiles` files or `maxProjectBytes` bytes when its first version would be saved keeps no versions, and the History tab says it is too large.
 
@@ -106,6 +106,10 @@ One computer holds a project at a time, so two computers never both make the lat
 
 The Create game project dialog offers Continue a game while the account backs up games: it lists the account's games, newest first, with each one's latest version and the computer that saved it. Download puts a game this computer lacks into a new folder of the games folder and opens it as a Workspace, and the first conversation there gets a hand-off note; Open shows a game this computer holds; Restore brings a deleted game back from the account's trash. Delete backup moves a game to the account's trash, from which the account deletes it for good after its trash period, and this computer keeps its copy and versions. A game that another account backs up stays out of this account's backups until the user backs it up as a game of this account, under a new id. Conversations do not sync: each computer keeps its own.
 
+### Read-only copies
+
+In the Desktop app, a link `wasdengine://playtest/<project id>` asks to open a read-only copy of a game project, also of one that another account backs up; the site decides which projects an account may copy and answers others as missing. A dialog asks first, then the copy downloads the project's current version into a new folder of the games folder and opens it as a Workspace. The copy's `.wasdengine/` folder holds only the mark `copy.json`, in place of the identity file and the link to a released game, so the copy keeps no versions, belongs to no account, is never backed up, and cannot replace the released game; the History tab says so. Its files are read-only, except Godot's import settings (`*.import`), and its folders stay writable, so Godot, builds, and the agent can add files. The temporary version store that fills the folder is deleted afterwards, and nothing of the project changes on the site.
+
 ### The `projectHistory` Remote
 
 The browser half reads and changes everything through the `projectHistory` Remote, whose methods are all `owner-only` in LiveShare, whose shares leave the namespace out. Each method ends early on its `AbortSignal`, and each but `status` that takes a folder fails with `not-a-project` for a folder that keeps no versions and with `git-missing` when no Git runs:
@@ -127,6 +131,7 @@ The browser half reads and changes everything through the `projectHistory` Remot
 | `deleteBackup(projectId)`, `restoreBackup(projectId)` | Moves a game to the account's trash or back | `not-found`, `signed-out`, `account` |
 | `accountProjects()` | The account's games and where each is on this computer | `account` |
 | `download(projectId, parent)` | Downloads a game into a new folder of `parent` and registers its Workspace | `not-found`, `exists`, `no-space`, `signed-out`, `account` |
+| `downloadCopy(projectId, parent)` | Downloads a [read-only copy](#read-only-copies) of a game into a new folder of `parent` and registers its Workspace | `not-found`, `no-space`, `signed-out`, `account` |
 
 Each code is `projectHistory/<code>`. A sync failure that a method does not throw shows in the game's status instead, and `account` carries the site's status and error code with its message.
 

@@ -251,6 +251,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'projectHistory/restoreBackup': 'owner-only', // owner restores a game's backup from the owner's account trash (WASD Engine)
   'projectHistory/accountProjects': 'owner-only', // owner lists the games the owner's account backs up (WASD Engine)
   'projectHistory/download': 'owner-only', // owner downloads a game from the owner's account into a new folder (WASD Engine)
+  'projectHistory/downloadCopy': 'owner-only', // owner downloads a read-only copy of a game the site lets the account open (WASD Engine)
   'gameAddons/setAllowed': 'owner-only', // owner chooses which third-party add-ons agents may put into the owner's projects (WASD Engine)
   'cuaAccess/applicationIcons': 'owner-only', // owner computer-use permissions
   'cuaAccess/applications': 'owner-only', // owner computer-use permissions

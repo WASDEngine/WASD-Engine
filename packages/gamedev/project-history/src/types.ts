@@ -86,8 +86,11 @@ export interface HistoryPage {
   readonly more: boolean
 }
 
-/** Whether this computer keeps versions of a folder, and if not, why. */
-export type HistoryState = 'on' | 'not-a-project' | 'too-large' | 'git-missing'
+/**
+ * Whether this computer keeps versions of a folder, and if not, why: `read-only-copy` for a read-only copy of a game,
+ * which no history is kept of.
+ */
+export type HistoryState = 'on' | 'not-a-project' | 'read-only-copy' | 'too-large' | 'git-missing'
 
 /**
  * How a game project's files on this computer stand against the account's latest version:

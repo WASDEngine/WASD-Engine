@@ -1830,7 +1830,7 @@ async function main(): Promise<void> {
 const webCheck = webCheckRequest(process.argv)
 if (webCheck !== undefined) runWebCheckMode(app, BrowserWindow, webCheck)
 
-/** WASD Engine: game links (`wasdengine://games/<slug>`) wait here until the application page takes them. */
+/** WASD Engine: game links and read-only copy links (`wasdengine://games/<slug>`, `wasdengine://playtest/<project id>`) wait here until the application page takes them. */
 const wasdLinks = new WasdLinkInbox(WASDENGINE_DESKTOP_BRAND.urlScheme)
 
 // Electron hands the owner a later launch's command line, where Windows puts the game link that launch was for. A Web

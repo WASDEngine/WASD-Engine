@@ -1,8 +1,9 @@
 /**
  * Remote contribution and registrations of project history's browser half: the right Sidebar's History tab with its
  * guide entry, the History button among each Session header's utilities, the backup banner above the message box, the
- * backup question, and the Continue a game button of the Create game project dialog with its dialog. They exist while
- * the Peer may read the `projectHistory` Remote's statuses; LiveShare keeps them for the owner.
+ * backup question, the Continue a game button of the Create game project dialog with its dialog, and, in the Desktop
+ * app, the dialog that opens a read-only copy of a game from a link. They exist while the Peer may read the
+ * `projectHistory` Remote's statuses; LiveShare keeps them for the owner.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
@@ -22,10 +23,11 @@ import type {} from '@deepseek-ai/dsh-project-history/remote'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import {
-  BackupQuestionDialog, ContinueButton, ContinueDialog,
-  type BackupQuestionInjected, type ContinueButtonInjected, type ContinueDialogInjected,
+  BackupQuestionDialog, ContinueButton, ContinueDialog, CopyDialog,
+  type BackupQuestionInjected, type ContinueButtonInjected, type ContinueDialogInjected, type CopyDialogInjected,
 } from './AccountDialogs.tsx'
 import { ContinueGames } from './continue.ts'
+import { CopyLinks, type DesktopCopyLinks } from './copy-links.ts'
 import { HistoryTab, HistoryTabTitle, type HistoryTabInjected, type StatusHooks } from './HistoryTab.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { historyOperations, outcome, type ProjectHistoryRemote } from './operations.ts'
@@ -82,20 +84,28 @@ function registerUi(ctx: Context): void {
   const question = new BackupQuestion(operations.backupSettings, operations.setBackup, SIGNED_OUT_POLL_MS, warn)
   ctx.effect(() => () => { question.dispose() }, 'project-history: backup question')
 
+  const gamesFolder = async (): Promise<string | undefined> => {
+    const answer = await outcome(() => ctx.remote.gameProject.defaults())
+    return answer.ok ? answer.value.directory ?? undefined : undefined
+  }
+  const openWorkspace = (workspaceId: string): Promise<void> => ctx.uiWorkspace.openWorkspace(brandString<WorkspaceId>(workspaceId))
   const continueGames = new ContinueGames({
     accountProjects: () => outcome(() => remote.accountProjects()),
     backupSettings: operations.backupSettings,
-    async gamesFolder() {
-      const answer = await outcome(() => ctx.remote.gameProject.defaults())
-      return answer.ok ? answer.value.directory ?? undefined : undefined
-    },
+    gamesFolder,
     download: (projectId, parent) => outcome(() => remote.download(projectId, parent)),
     restoreBackup: async (projectId) => {
       const answer = await outcome(() => remote.restoreBackup(projectId))
       return answer.ok ? { ok: true, value: null } : answer
     },
     workspaceOf: async directory => (await ctx.workspaces.create({ path: directory })).workspaceId,
-    openWorkspace: workspaceId => ctx.uiWorkspace.openWorkspace(brandString<WorkspaceId>(workspaceId)),
+    openWorkspace,
+  })
+  const copyLinks = new CopyLinks({
+    gamesFolder,
+    downloadCopy: (projectId, parent) => outcome(() => remote.downloadCopy(projectId, parent)),
+    openWorkspace,
+    warn,
   })
 
   ctx.remoteAccess.whenAccess('projectHistory/status', function* () {
@@ -165,8 +175,27 @@ function registerUi(ctx: Context): void {
         restore: (projectId) => { continueGames.restore(projectId) },
       }),
     }, ContinueDialog))
+    yield ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+      name: 'shell.overlay',
+      id: 'project-history.copy',
+      locale: NS,
+      inject: (): CopyDialogInjected => ({
+        hooks: { copy: copyLinks.state },
+        open: () => { copyLinks.open() },
+        close: () => { copyLinks.close() },
+      }),
+    }, CopyDialog))
+    yield copyLinks.follow(desktopCopyLinks())
     question.start()
   })
+}
+
+/**
+ * The Desktop app's read-only copy links, which only its application page has.
+ * @returns them, or undefined outside the Desktop app.
+ */
+function desktopCopyLinks(): DesktopCopyLinks | undefined {
+  return (globalThis as typeof globalThis & { dshDesktop?: { readonly wasdLinks?: DesktopCopyLinks } }).dshDesktop?.wasdLinks
 }
 
 /**

@@ -3,8 +3,8 @@
  * its signed links point at, answering the requests of `ProjectsApi` as the site does: a new computer and a new
  * project or version need backups on, a computer the account does not know gets `device_not_found`, a deleted project
  * takes no pack or version until it is restored, a pack larger than `partBytes` uploads in parts, of which asking
- * again lists the parts storage holds, version lists answer at most 200, and errors carry the site's
- * `{ type: 'error', error: { type, code, message } }` fields.
+ * again lists the parts storage holds, version lists answer at most 200, a read-only copy of a project is answered
+ * only while `copiesAllowed`, and errors carry the site's `{ type: 'error', error: { type, code, message } }` fields.
  */
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
@@ -83,6 +83,8 @@ export class FakeSite {
   offline = false
   /** When the account turned backups on. */
   consentedAt: string | null = null
+  /** Whether the site lets the account open read-only copies of the projects it holds. */
+  copiesAllowed = false
 
   /** The `fetch` that answers the site's and storage's requests. */
   readonly fetch: typeof fetch = async (input, init) => {
@@ -148,6 +150,14 @@ export class FakeSite {
       return json(200, { project: this.projectView(project) })
     }
     const [, resource, item, action] = parts
+    if (resource === 'playtest' && method === 'POST') {
+      if (!this.copiesAllowed || project.deleted_at !== null) return error(404, 'not_found_error', 'No such project.')
+      const version = project.current === null ? undefined : project.versions.get(project.current)
+      if (version === undefined) return error(409, 'project_empty', 'This project has no version yet.')
+      const packs = [...project.packs].filter(([, pack]) => pack.complete).map(([sha256, pack]) => ({ sha256, bytes: pack.bytes, url: `https://storage.test/packs/${sha256}` }))
+      const current = { id: version.id, label: version.label, created_at: version.created_at }
+      return json(200, { project: { id: project.id, name: project.name }, version: current, packs })
+    }
     if (resource === 'restore' && method === 'POST') {
       project.deleted_at = null
       project.updated_at = Date.now()
