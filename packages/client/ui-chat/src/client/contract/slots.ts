@@ -243,6 +243,21 @@ export interface UserBeforeOwnerProps {
   readonly kind: 'user' | 'steering'
 }
 
+/**
+ * Owner currency of a closed Turn's terminal failure, for the entries that present it in Chat's place.
+ *
+ * Entry selectors receive the failure that Chat's row would show. A non-null selection elects the component and
+ * reaches it as `matched`, and the component renders at that site instead of Chat's failure row or Failed status.
+ */
+export interface TurnFailureOwnerProps {
+  /** Turn that ended with the failure. */
+  readonly turn: number
+  /** Stable failure code retained in the Session log, such as `ACCOUNT_QUOTA`. */
+  readonly code?: string
+  /** Recorded failure message; empty for an `AUTH` failure, whose message may echo a credential. */
+  readonly message: string
+}
+
 /** Stable owner currency delivered to a keyed Chat renderer. */
 export interface ChatNodeOwnerProps {
   /** Renderer-owned Node portion selected by the grouping Definition. */
@@ -486,6 +501,26 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       kind: 'chain'
       scope: 'session'
       owner: UserBeforeOwnerProps
+    }
+    /**
+     * Terminal failure row owned and rendered by the `turn-error` Node entry, for every failure that row shows.
+     * Selectors elect one component from the failure; it renders in place of the shipped row. No match renders the
+     * shipped row.
+     */
+    'conversation.chat.turn-failure.row': {
+      kind: 'chain'
+      scope: 'session'
+      owner: TurnFailureOwnerProps
+    }
+    /**
+     * Failed status owned and rendered by the `turn-process` Node entry for a Turn that ended with an error. Selectors
+     * elect one component from the failure; it renders in place of the status, and rendering nothing removes it. No
+     * match renders the shipped Failed status.
+     */
+    'conversation.chat.turn-failure.status': {
+      kind: 'chain'
+      scope: 'session'
+      owner: TurnFailureOwnerProps
     }
     /**
      * Renderer for one consecutive group of durable message images. The owner

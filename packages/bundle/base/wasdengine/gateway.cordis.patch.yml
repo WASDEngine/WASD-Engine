@@ -33,8 +33,10 @@
 # inferenceOrigin. At startup the provider deletes a stored sign-in whose issuer
 # is not platformOrigin. The account requests ask for the Pro offer
 # (x-wasd-offers: pro-offer), which the sidebar shows under the AI usage row
-# (ui-settings-account's wasdengine-pro-offer.tsx); the service makes it only
-# to an app that asks, so apps that cannot show it never receive it.
+# (ui-settings-account's wasdengine-pro-offer.tsx), the out-of-usage tile shows
+# on a turn the used-up usage stopped, and WASD Engine's MCP server quotes to
+# connected agents (game-mcp's free-plan.ts); the service makes it only to an
+# app that asks, so apps that cannot show it never receive it.
 - id: deepseek-account
   config:
     platformOrigin: &wasdengine-platform-origin !!js >-

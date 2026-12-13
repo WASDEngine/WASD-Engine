@@ -287,6 +287,9 @@ type ToolOwner = Pick<ChatNodeOwnerProps, 'openFile' | 'inspectCall'> & {
 const renderCommandSlot: React.ComponentProps<typeof CommandNodeView>['renderSlot'] =
   (_key, _owner, opts) => opts?.fallback ?? null
 const renderTurnTailSlot: React.ComponentProps<typeof TurnTailNodeView>['renderSlot'] = () => null
+/** WASD Engine: no entry elects a Turn failure here, so Chat's own failure row and Failed status render. */
+const renderTurnFailureSlot: PropsRenderSlots<'conversation.chat.turn-failure.row' | 'conversation.chat.turn-failure.status'>['renderSlotChain'] =
+  (_key, _owner, opts) => opts?.fallback ?? null
 
 function HarnessChatFlow({ standard, owner, hookContext, renderSlot, useConnectionState }: {
   readonly standard: HarnessStandardProps
@@ -353,13 +356,13 @@ function HarnessChatNode({
     case 'model-retry':
       return <RetryNodeView {...nodeProps} node={owner.node} />
     case 'turn-error':
-      return <TurnErrorNodeView {...nodeProps} node={owner.node} />
+      return <TurnErrorNodeView {...nodeProps} node={owner.node} renderSlotChain={renderTurnFailureSlot} />
     case 'turn-max-tokens':
       return <TurnMaxTokensNodeView {...nodeProps} node={owner.node} />
     case 'inherited-history':
       return <InheritedHistoryNodeView {...nodeProps} node={owner.node} />
     case 'turn-process':
-      return <TurnProcessNodeView {...nodeProps} node={owner.node} />
+      return <TurnProcessNodeView {...nodeProps} node={owner.node} renderSlotChain={renderTurnFailureSlot} />
     case 'system-prompt':
       return <SystemPromptNodeView {...nodeProps} node={owner.node} />
     case 'turn-tail':

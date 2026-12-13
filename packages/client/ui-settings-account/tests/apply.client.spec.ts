@@ -19,7 +19,7 @@ import type { AccountSectionInjected } from '../src/client/AccountSection.tsx'
 import { CONTACT_CONFIG_GLOBAL } from '../src/contact-config.ts'
 import { AccountPlatformHost } from '../src/client/AccountPlatformHost.tsx'
 import type { AccountPlatformHostInjected } from '../src/client/AccountPlatformHost.tsx'
-import { AccountQuotaNotice } from '../src/client/AccountQuotaNotice.tsx'
+import { WasdengineQuotaHandoff } from '../src/client/wasdengine-usage-tile.tsx'
 import type { AccountQuotaNoticeInjected } from '../src/client/AccountQuotaNotice.tsx'
 
 const it = createClientTest({ roster: webApp })
@@ -37,7 +37,7 @@ function operations(c: TestClient): AccountSectionInjected {
 }
 /** The account take-over registered into the Chat-owned frame-wide quota notice chain. */
 function quotaNoticeEntry(c: TestClient) {
-  return c.ctx.slots.entries('shell.quota-notice').find(entry => entry.component === AccountQuotaNotice)
+  return c.ctx.slots.entries('shell.quota-notice').find(entry => entry.component === WasdengineQuotaHandoff)
 }
 /** The account feature's one shared native Platform page host. */
 function platformHostEntry(c: TestClient) {

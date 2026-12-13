@@ -240,6 +240,10 @@ Factory: conversation.content [ConversationContent]
 │     │        │  └─ calls Factory: conversation.user.text
 │     │        ├─ key=command [CommandNodeView]
 │     │        │  └─ conversation.chat.commandview
+│     │        ├─ key=turn-error [TurnErrorNodeView]
+│     │        │  └─ conversation.chat.turn-failure.row [chain]
+│     │        ├─ key=turn-process [TurnProcessNodeView]
+│     │        │  └─ conversation.chat.turn-failure.status [chain]
 │     │        └─ key=turn-tail [TurnTailNodeView]
 │     │           ├─ conversation.chat.turnTail
 │     │           └─ conversation.chat.assistant-actions

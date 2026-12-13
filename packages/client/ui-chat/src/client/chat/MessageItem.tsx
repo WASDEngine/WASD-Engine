@@ -453,9 +453,17 @@ export const RetryNodeView = memo(function RetryNodeView({ node, inspectRequest,
   return <ModelRetryItem node={current} active={current.retryState === 'scheduled'} inFlight={inFlight} failed={failed} grouped={stepRunsGrouped === true} inspect={inspect} t={t} />
 })
 
-/** Terminal turn-error keyed Chat renderer. */
-export const TurnErrorNodeView = memo(function TurnErrorNodeView({ node, t }: ChatNodeViewProps<'turn-error'>) {
-  return <TurnErrorItem node={node.data} t={t} />
+/**
+ * Terminal turn-error keyed Chat renderer.
+ * WASD Engine: an entry of `conversation.chat.turn-failure.row` that the failure elects renders in place of the row.
+ */
+export const TurnErrorNodeView = memo(function TurnErrorNodeView({ node, renderSlotChain, t }: ChatNodeViewProps<'turn-error'> & {
+  renderSlotChain: PropsRenderSlots<'conversation.chat.turn-failure.row'>['renderSlotChain']
+}) {
+  const { turn, code, message } = node.data
+  return renderSlotChain('conversation.chat.turn-failure.row', { turn, message, ...code === undefined ? {} : { code } }, {
+    fallback: <TurnErrorItem node={node.data} t={t} />,
+  })
 })
 
 /** Max-tokens turn-end notice keyed Chat renderer. */
