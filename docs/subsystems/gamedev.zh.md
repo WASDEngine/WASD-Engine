@@ -436,7 +436,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 <a id="mcp-server-for-other-agents"></a>
 ## 供其他 agent 使用的 MCP 服务器
 
-`game-mcp` 行挂载 [`@deepseek-ai/dsh-game-mcp`](../../packages/gamedev/game-mcp/README.zh.md)，这台电脑上的其他 agent（例如 Claude Code 或 Codex）通过它使用游戏工具。它的 Host 插件在 `127.0.0.1` 的 `/mcp` 上监听，默认端口为 9273，并提供 2026-07-28 MCP 修订版的 Streamable HTTP 传输，同时以无状态方式提供 2025 年各修订版的传输。每个请求都必须通过 MCP SDK 的 localhost Host 与 Origin 检查，并携带 `Authorization: Bearer <token>`，即 `<dataRoot>/token` 中的令牌。
+`game-mcp` 行挂载 [`@deepseek-ai/dsh-game-mcp`](../../packages/gamedev/game-mcp/README.zh.md)，这台电脑上的其他 agent（例如 Claude Code 或 Codex）通过它使用游戏工具。它的 Host 插件在 `127.0.0.1` 的 `/mcp` 上监听，默认端口为 9273，并提供 2026-07-28 MCP 修订版的 Streamable HTTP 传输，同时以无状态方式提供 2025 年各修订版的传输。每个请求都必须通过 MCP SDK 的 localhost Host 与 Origin 检查，发往 `/mcp` 的请求还必须携带 `Authorization: Bearer <token>`，即 `<dataRoot>/token` 中的令牌。
 
 | 工具 | provider | 调用如何执行 |
 |---|---|---|
@@ -464,7 +464,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 **搭配其他智能体。** 桌面引导会询问用户如何制作游戏；选择「搭配其他智能体」时，`ui-settings-account` 的进度保存 `workflow` 为 `agent`，之后可在 设置 › 其他智能体 中更改。该值为 `agent` 期间，`ui-game-mcp` 以[项目视图](../../packages/gamedev/ui-game-mcp/README.zh.md#the-projects-view)代替对话：按最近活动由近到远列出游戏项目，每个项目带有 `game-mcp.projects.actions` slot 的条目。点击项目的方块或侧栏中的游戏会打开其 Session 并展开该 Session 的右栏，因为视图遮住了对话标题栏，而展开已收起右栏的按钮就在标题栏中。`godot` 添加「试玩」，显示项目的 Session 及其「游戏」标签页并启动游戏；`wasd-plugins` 添加「导出 / 分享」，`devlog` 添加「制作开发日志」，它们的对话框不向 Session 发送提示，而是按固定规则为已连接的 agent 生成提示词，并以项目文件夹作为工具的 `project`。
 
-**设置。** 每位用户都要登录 WASD Engine，桌面应用中在引导末尾登录；账号插件报告没有已存储的登录时，服务器拒绝工具调用。账号的 AI 用量用完后，消耗该用量的工具调用失败时会告诉 agent 原因，请它告诉用户更多用量会为游戏带来什么，并给出获得该用量的页面（[用完 AI 用量的账号](../../packages/gamedev/game-mcp/README.zh.md#accounts-whose-usage-is-used-up)）。Free 账号还会收到升级到 Pro 的提议；其用户继续使用 Free 期间，服务器不向连接的 agent 提供工具会消耗该用量的 provider，即 ElevenLabs、Nano Banana、画面审查和美术参考，之前已连接的 agent 会在下一个工具结果中收到提示（[用完 AI 用量的 Free 账号](../../packages/gamedev/game-mcp/README.zh.md#free-accounts-whose-usage-is-used-up)）。同一个浏览器插件在两处提供「使用其他智能体设置」：桌面引导中位于登录之前的设置步骤 `settings.account.onboarding.agents`，以及设置中的「其他智能体」分区。两处都显示 AI 智能体的标志（引导的「搭配其他智能体」卡片也通过 `settings.account.onboarding.agent-logos` 显示这些标志），并在显示期间跟随 `gameMcp.watch` 流：服务器状态、端点、带令牌的设置提示词，以及 Host 启动以来见过的 agent。[LiveShare](liveshare.zh.md) 把 `gameMcp/watch` 归为仅所有者可用，并且从不把 `gameMcp` 命名空间提供给分享的观看者。
+**设置。** 每位用户都要登录 WASD Engine，桌面应用中在引导末尾登录；账号插件报告没有已存储的登录时，服务器拒绝工具调用。账号的 AI 用量用完后，消耗该用量的工具调用失败时会告诉 agent 原因，请它告诉用户更多用量会为游戏带来什么，并给出获得该用量的页面（[用完 AI 用量的账号](../../packages/gamedev/game-mcp/README.zh.md#accounts-whose-usage-is-used-up)）。Free 账号还会收到升级到 Pro 的提议；其用户继续使用 Free 期间，服务器不向连接的 agent 提供工具会消耗该用量的 provider，即 ElevenLabs、Nano Banana、画面审查和美术参考，之前已连接的 agent 会在下一个工具结果中收到提示（[用完 AI 用量的 Free 账号](../../packages/gamedev/game-mcp/README.zh.md#free-accounts-whose-usage-is-used-up)）。同一个浏览器插件在两处提供「使用其他智能体设置」：桌面引导中位于登录之前的设置步骤 `settings.account.onboarding.agents`，以及设置中的「其他智能体」分区。两处都显示 AI 智能体的标志（引导的「搭配其他智能体」卡片也通过 `settings.account.onboarding.agent-logos` 显示这些标志），并在显示期间跟随 `gameMcp.watch` 流：服务器状态、端点、带令牌的设置提示词、用该令牌调用过的 agent（包括 Host 上次启动之前调用的），以及用旧令牌调用的 agent。[LiveShare](liveshare.zh.md) 把 `gameMcp/watch` 归为仅所有者可用，并且从不把 `gameMcp` 命名空间提供给分享的观看者。
 
 <a id="agent-feedback"></a>
 ## agent 反馈与 MCP 用量

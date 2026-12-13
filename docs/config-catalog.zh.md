@@ -2629,15 +2629,33 @@ export interface Config {
 ## `@deepseek-ai/dsh-game-mcp`
 
 - `inject`: `typert`
-- `source`: [`packages/gamedev/game-mcp/src/index.ts:54`](../packages/gamedev/game-mcp/src/index.ts)
+- `source`: [`packages/gamedev/game-mcp/src/index.ts:61`](../packages/gamedev/game-mcp/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
 export interface Config {
-  /** Absolute folder of the access token, of the connected agents' Session bindings, and of a choice to stay on Free. */
+  /**
+   * Absolute folder of the access token, of the agents that called with it, of the connected agents' Session bindings,
+   * and of a choice to stay on Free.
+   */
   dataRoot: string
-  /** Loopback port of the endpoint, 0 for a free one; while another program holds it, the server stays off and its token changes. */
+  /**
+   * Loopback port of the endpoint, 0 for a free one. While another WASD Engine whose server holds the same token
+   * listens on it, the server stands by; while another program holds it, the server's token changes; either way the
+   * server listens once the port is free.
+   */
   port: number
+  /**
+   * Interval in milliseconds between the attempts to listen on the configured port while another WASD Engine or another
+   * program holds it.
+   */
+  portRetryMs: number
+  /**
+   * Longest time in milliseconds that the server waits for the program that holds its port to prove that it holds the
+   * same token, after which the server takes it for another program and changes its token; a Host that loads its
+   * plugins can keep its server from answering for seconds.
+   */
+  portHolderTimeoutMs: number
   /**
    * Interval in milliseconds of the progress notifications a running tool call sends to an agent that asked for
    * progress; agents such as Claude Code give up on a call that reports nothing for 5 minutes.

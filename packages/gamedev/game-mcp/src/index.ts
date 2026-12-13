@@ -5,7 +5,8 @@
  * project, which opens no Session in it and whose result ends with the deployment's guidance for building the new game
  * (`newGameGuidance`). The listener starts with the plugin, before the other plugins that provide game
  * tools have loaded, so the server answers requests only once the Loader's tree has settled, or after `readyTimeoutMs`:
- * MCP has no way to send an agent new instructions, and an agent keeps the overview it received when it connected. Games
+ * MCP has no way to send an agent new instructions, and the server announces no change of its tool list, so an agent
+ * keeps the overview and the tool list it received when it connected. Games
  * that a connected agent starts run in a Session of the WASD Engine window, which the server asks the window to show.
  * A folder in a temporary folder, such as an agent's scratch folder, never becomes a game project through the server.
  * Every user signs in to WASD Engine, so while the account plugin reports no stored sign-in the server refuses each tool
@@ -18,10 +19,14 @@
  * `game-mcp/tool-result` event reports each finished call of a provider tool, and the `game-mcp/project-created` event
  * reports each game project an agent created. Both events carry the AI model the agent named in the call, when the tool
  * takes one. `activity` collects the `game-mcp/activity` waterfall, whose server entry counts the tool calls that run
- * and when the latest one started or ended.
+ * and when the latest one started or ended. While its port is held, the server asks the holder to prove that it holds
+ * the same token, as the server of another WASD Engine sharing the data folder does: then it stands by, keeping the
+ * token, and otherwise the token changes; either way it listens once the port is free. The agents that called with the
+ * token are kept in the data folder for the window of the next run, and the agents that send an earlier token are named.
  * @module @deepseek-ai/dsh-game-mcp
  */
 import { isAbsolute, join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { localhostAllowedHostnames, localhostAllowedOrigins, hostHeaderValidationResponse, originValidationResponse, type McpHttpHandler } from '@modelcontextprotocol/server'
@@ -37,6 +42,8 @@ import { ClientDirectory } from './clients.ts'
 import { FREE_PLAN_FILE, FreePlan, ProviderNotes } from './free-plan.ts'
 import { stateChanges } from './plugin-kit.ts'
 import { listenLoopback, LOOPBACK_HOST, type HttpListener } from './http.ts'
+import { AGENTS_FILE, readKnownAgents, writeKnownAgents } from './known-agents.ts'
+import { askPortHolder, PROOF_PATH } from './port-holder.ts'
 import { readProjectState } from './project-state.ts'
 import { createGameProject } from './projects.ts'
 import { setupPrompt } from './prompt.ts'
@@ -44,18 +51,36 @@ import type { GameActivity, GameMcpCall, GameMcpClient, GameMcpProvider, GameMcp
 import { authInfoFor, createGameMcpHandler } from './server.ts'
 import { ExternalSessions } from './sessions.ts'
 import { systemTemporaryFolders } from './temporary-folders.ts'
-import { authorizes, loadToken, renewToken } from './token.ts'
-import type { GameMcpServerState, GameMcpView, GameProjectState } from './types.ts'
+import { authorizes, carriesToken, isChallenge, loadToken, renewToken, tokenProof } from './token.ts'
+import type { GameMcpClientView, GameMcpServerState, GameMcpView, GameProjectState } from './types.ts'
 
 export type * from './types.ts'
 export type * from './provider.ts'
 
 /** Plugin configuration. */
 export interface Config {
-  /** Absolute folder of the access token, of the connected agents' Session bindings, and of a choice to stay on Free. */
+  /**
+   * Absolute folder of the access token, of the agents that called with it, of the connected agents' Session bindings,
+   * and of a choice to stay on Free.
+   */
   dataRoot: string
-  /** Loopback port of the endpoint, 0 for a free one; while another program holds it, the server stays off and its token changes. */
+  /**
+   * Loopback port of the endpoint, 0 for a free one. While another WASD Engine whose server holds the same token
+   * listens on it, the server stands by; while another program holds it, the server's token changes; either way the
+   * server listens once the port is free.
+   */
   port: number
+  /**
+   * Interval in milliseconds between the attempts to listen on the configured port while another WASD Engine or another
+   * program holds it.
+   */
+  portRetryMs: number
+  /**
+   * Longest time in milliseconds that the server waits for the program that holds its port to prove that it holds the
+   * same token, after which the server takes it for another program and changes its token; a Host that loads its
+   * plugins can keep its server from answering for seconds.
+   */
+  portHolderTimeoutMs: number
   /**
    * Interval in milliseconds of the progress notifications a running tool call sends to an agent that asked for
    * progress; agents such as Claude Code give up on a call that reports nothing for 5 minutes.
@@ -109,6 +134,34 @@ function plainResponse(status: number, text: string, headers: Record<string, str
 }
 
 /**
+ * The answer at {@link PROOF_PATH}, through which another start of the server asks whether this one holds its token.
+ * @param method - the request's method.
+ * @param url - the request's URL, whose `challenge` parameter holds the challenge.
+ * @param token - the server's token.
+ * @returns the proof of the token for a GET with a challenge, or 400.
+ */
+function proofResponse(method: string, url: URL, token: string | undefined): Response {
+  const challenge = url.searchParams.get('challenge') ?? ''
+  if (method !== 'GET' || token === undefined || !isChallenge(challenge)) return plainResponse(400, 'Bad request')
+  return plainResponse(200, tokenProof(token, challenge))
+}
+
+/**
+ * Wait unless cancelled.
+ * @param ms - the wait.
+ * @param signal - cancellation.
+ * @returns true after the wait, or false once the signal aborts.
+ */
+function pause(ms: number, signal: AbortSignal): Promise<boolean> {
+  return delay(ms, undefined, { signal }).then(() => true, () => false)
+}
+
+/** The ids of agents, in order, to tell whether a list changed. */
+function idsOf(clients: readonly GameMcpClientView[]): string {
+  return clients.map(client => client.id).join('\n')
+}
+
+/**
  * Whether a request's answer carries the server instructions, which an agent keeps for its connection.
  * @param parsed - the request's JSON body.
  * @returns true for `initialize` and `server/discover`.
@@ -134,6 +187,8 @@ export default class GameMcpServer extends TypertRemoteService {
   static Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.object({
     dataRoot: z.string().required(),
     port: z.natural().max(65_535).default(9273),
+    portRetryMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(2_000),
+    portHolderTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(5_000),
     progressIntervalMs: z.natural().min(1).default(30_000),
     readyTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(8_000),
     temporaryFolders: z.array(z.string()).default(systemTemporaryFolders()),
@@ -154,9 +209,10 @@ export default class GameMcpServer extends TypertRemoteService {
   private url: string | undefined
   private token: string | undefined
   private message: string | undefined
-  private toolNames = ''
   /** The wait for the composition, which the first request that reaches the MCP handler starts. */
   private composition: Promise<void> | undefined
+  /** The latest write of the agents file; writes run one at a time. */
+  private saving: Promise<void> = Promise.resolve()
 
   /**
    * @param ctx - plugin context; the listener lives as long as it.
@@ -171,7 +227,7 @@ export default class GameMcpServer extends TypertRemoteService {
     if (config.newGameGuidance !== '' && config.newGameGuidance.trim() === '') {
       throw new Error('Game MCP plugin: newGameGuidance must be empty or hold more than whitespace.')
     }
-    this.freePlan = new FreePlan(ctx, join(config.dataRoot, FREE_PLAN_FILE), () => { this.toolsChanged() }, () => this.spendingUsage())
+    this.freePlan = new FreePlan(ctx, join(config.dataRoot, FREE_PLAN_FILE), () => this.spendingUsage())
     this.catalog = new GameToolCatalog(() => this.providers, (message) => { ctx.logger.warn(message) }, (result) => {
       try {
         ctx.emit('game-mcp/tool-result', result)
@@ -193,7 +249,6 @@ export default class GameMcpServer extends TypertRemoteService {
       note: client => this.notes.note(client.id, this.freePlan.hiding(), () => this.spendingUsage()),
       progressIntervalMs: config.progressIntervalMs,
     }, (error) => { ctx.logger.debug(`game-mcp: ${error.message}`) })
-    ctx.on('tools/change', () => { this.toolsChanged() })
     ctx.on('game-mcp/activity', async next => [this.calls.report(), ...await next()])
     ctx.effect(() => {
       let listener: HttpListener | undefined
@@ -207,6 +262,8 @@ export default class GameMcpServer extends TypertRemoteService {
         this.lifetime.abort()
         await listener?.close()
         await this.handler.close()
+        // A write of the agents file that a request started ends before the data folder is released.
+        await this.saving
       }
     }, 'game-mcp: listener')
   }
@@ -229,10 +286,8 @@ export default class GameMcpServer extends TypertRemoteService {
         this.ctx.logger.warn(`game-mcp: with ${provider.title}, the overview of the server instructions comes to ${overview} characters, more than the `
           + `${OVERVIEW_LIMIT} that Claude Code passes to its model; shorten the providers' descriptions`)
       }
-      this.toolsChanged()
       return () => {
         this.providers.splice(this.providers.indexOf(provider), 1)
-        this.toolsChanged()
       }
     }, 'gameMcp.provide()')
     return () => void dispose()
@@ -291,6 +346,7 @@ export default class GameMcpServer extends TypertRemoteService {
       ...this.url === undefined || this.token === undefined ? {} : { prompt: setupPrompt(this.url, this.token) },
       ...this.message === undefined ? {} : { message: this.message },
       clients: this.clients.list(),
+      outdated: this.clients.outdated(),
     }
   }
 
@@ -303,59 +359,133 @@ export default class GameMcpServer extends TypertRemoteService {
     return this.providers.filter(provider => provider.spendsUsage === true)
   }
 
-  /** Tell subscribed agents when the tool names change. */
-  private toolsChanged(): void {
-    const names = this.catalog.tools().map(entry => entry.tool.name).join('\n')
-    if (names === this.toolNames) return
-    this.toolNames = names
-    this.handler.notify.toolsChanged()
-  }
-
+  /**
+   * Listen on the configured port, trying again every `portRetryMs` while it is held, until the plugin stops. Each
+   * attempt listens with the token in the file, which another WASD Engine sharing the data folder may have changed.
+   * While the port's holder proves that it holds the same token, the server stands by with the token. Once a holder does
+   * not prove it, the token changes, and changes again only after a holder proved it, because agents set up earlier
+   * send the token to whatever program holds the port; the server never listens on another port, which a setup prompt
+   * would name only until the next start.
+   * @returns the listener, or undefined when the server cannot listen or the plugin stopped first.
+   */
   private async start(): Promise<HttpListener | undefined> {
     const logger = this.ctx.logger
-    let listener: HttpListener
+    const port = this.config.port
+    const tokenFile = join(this.config.dataRoot, 'token')
+    const admit = (request: Request): Response | undefined => this.admit(request)
+    const handle = (request: Request, body: Uint8Array<ArrayBuffer> | undefined): Promise<Response> => this.handle(request, body)
+    const report = (error: unknown): void => { logger.warn(`game-mcp: request failed: ${String(error)}`) }
+    // Whether the latest holder of the port did not prove the token, after which the token changed.
+    let otherHolder = false
+    let askedAgain = false
     try {
-      const tokenFile = join(this.config.dataRoot, 'token')
-      this.token = await loadToken(tokenFile)
-      const admit = (request: Request): Response | undefined => this.admit(request)
-      const handle = (request: Request, body: Uint8Array<ArrayBuffer> | undefined): Promise<Response> => this.handle(request, body)
-      const report = (error: unknown): void => { logger.warn(`game-mcp: request failed: ${String(error)}`) }
-      try {
-        listener = await listenLoopback(this.config.port, admit, handle, report)
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE' || this.config.port === 0) throw error
-        // Agents set up earlier send the token to whatever program holds the port, so the token changes and the
-        // server stays off: a prompt naming another port would hold only until the next start.
-        this.token = await renewToken(tokenFile)
-        this.state = 'failed'
-        this.message = `Port ${this.config.port} is in use by another program. Quit that program and restart WASD Engine. The server's token changed, so set up your agents again with the new prompt.`
-        logger.warn(`game-mcp: ${this.message}`)
-        this.changed()
-        return undefined
+      for (;;) {
+        const token = await loadToken(tokenFile)
+        await this.adoptToken(token, this.state === 'standby')
+        try {
+          const listener = await listenLoopback(port, admit, handle, report)
+          this.enter('listening', `http://${LOOPBACK_HOST}:${listener.port}${MCP_PATH}`)
+          logger.info(`game-mcp: listening on ${this.url ?? ''}`)
+          return listener
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE' || port === 0) throw error
+        }
+        const holder = await askPortHolder(port, token, this.config.portHolderTimeoutMs, this.lifetime.signal)
+        if (this.lifetime.signal.aborted) return undefined
+        // A holder that quit between the attempt and the question leaves the port free for an attempt at once; a port
+        // that refuses connections twice is held by a program that may accept them later.
+        if (holder === 'refused' && !askedAgain) {
+          askedAgain = true
+          continue
+        }
+        askedAgain = false
+        if (holder === 'same-token') {
+          otherHolder = false
+          if (this.state !== 'standby') logger.info(`game-mcp: another WASD Engine with this server's token listens on port ${port}; this one listens once the port is free`)
+          this.enter('standby', `http://${LOOPBACK_HOST}:${port}${MCP_PATH}`)
+        } else if (!otherHolder) {
+          otherHolder = true
+          await this.adoptToken(await renewToken(tokenFile), false)
+          this.enter('failed', undefined, `Port ${port} is in use by another program. Quit that program, and WASD Engine starts its MCP server once the port is free. The server's token changed, so set up your agents again with the new prompt.`)
+          logger.warn(`game-mcp: ${this.message ?? ''}`)
+        }
+        if (!await pause(this.config.portRetryMs, this.lifetime.signal)) return undefined
       }
     } catch (error) {
-      this.state = 'failed'
-      this.message = `The MCP server could not start: ${error instanceof Error ? error.message : String(error)}`
-      logger.warn(`game-mcp: ${this.message}`)
-      this.changed()
+      this.enter('failed', undefined, `The MCP server could not start: ${error instanceof Error ? error.message : String(error)}`)
+      logger.warn(`game-mcp: ${this.message ?? ''}`)
       return undefined
     }
-    this.state = 'listening'
-    this.url = `http://${LOOPBACK_HOST}:${listener.port}${MCP_PATH}`
-    logger.info(`game-mcp: listening on ${this.url}`)
-    this.changed()
-    return listener
   }
 
-  /** The answer to a request that the server refuses from its path and headers, before its body is read. */
+  /**
+   * Publish a state of the server.
+   * @param state - the state.
+   * @param url - the endpoint, while listening or on standby.
+   * @param message - why the server failed.
+   */
+  private enter(state: GameMcpServerState, url?: string, message?: string): void {
+    this.state = state
+    this.url = url
+    this.message = message
+    this.changed()
+  }
+
+  /**
+   * Take the token that the token file holds, with the agents that called with it in earlier runs.
+   * @param token - the token, as the token file holds it.
+   * @param reread - whether to read the agents again when the token is the current one, as on standby, while the
+   *   WASD Engine that serves the agents saves them.
+   */
+  private async adoptToken(token: string, reread: boolean): Promise<void> {
+    const changedToken = token !== this.token
+    if (!changedToken && !reread) return
+    let agents: GameMcpClientView[]
+    try {
+      agents = await readKnownAgents(join(this.config.dataRoot, AGENTS_FILE), token)
+    } catch (error) {
+      // A read again, every `portRetryMs` on standby, keeps the agents listed instead of repeating a warning.
+      if (!changedToken) return
+      this.ctx.logger.warn(`game-mcp: the agents of earlier runs could not be read: ${error instanceof Error ? error.message : String(error)}`)
+      agents = []
+    }
+    const listed = JSON.stringify(this.clients.list())
+    this.token = token
+    this.clients.restore(agents)
+    if (changedToken || JSON.stringify(this.clients.list()) !== listed) this.changed()
+  }
+
+  /** Save the agents that called with the token, one write at a time, each with the agents listed when it starts. */
+  private saveAgents(): void {
+    const token = this.token
+    if (token === undefined) return
+    const file = join(this.config.dataRoot, AGENTS_FILE)
+    this.saving = this.saving.then(() => writeKnownAgents(file, token, this.clients.list())).catch((error: unknown) => {
+      // The window of the next run names fewer agents; this run's agents are unaffected.
+      this.ctx.logger.warn(`game-mcp: the agents could not be saved: ${error instanceof Error ? error.message : String(error)}`)
+    })
+  }
+
+  /**
+   * The answer to a request that the server settles from its path and headers, before its body is read: a refusal, or
+   * the proof of the token at {@link PROOF_PATH}.
+   */
   private admit(request: Request): Response | undefined {
-    if (new URL(request.url).pathname !== MCP_PATH) return plainResponse(404, 'Not found')
+    const url = new URL(request.url)
+    if (url.pathname !== MCP_PATH && url.pathname !== PROOF_PATH) return plainResponse(404, 'Not found')
     // DNS rebinding and cross-site requests from browser pages fail here, before the token is checked.
     const rejected = hostHeaderValidationResponse(request, localhostAllowedHostnames())
       ?? originValidationResponse(request, localhostAllowedOrigins())
     if (rejected !== undefined) return rejected
     const token = this.token
-    if (token === undefined || !authorizes(request.headers.get('authorization'), token)) {
+    if (url.pathname === PROOF_PATH) return proofResponse(request.method, url, token)
+    const authorization = request.headers.get('authorization')
+    if (token === undefined || !authorizes(authorization, token)) {
+      if (carriesToken(authorization)) {
+        const outdated = idsOf(this.clients.outdated())
+        this.clients.refuse(request.headers.get('user-agent') ?? '', Date.now())
+        if (idsOf(this.clients.outdated()) !== outdated) this.changed()
+      }
       return plainResponse(401, 'WASD Engine\'s MCP server needs the token from its setup prompt.', { 'www-authenticate': 'Bearer realm="WASD Engine"' })
     }
     return undefined
@@ -365,9 +495,12 @@ export default class GameMcpServer extends TypertRemoteService {
   private async handle(request: Request, body: Uint8Array | undefined): Promise<Response> {
     const token = this.token as string
     const parsed = parseBody(body)
-    const before = this.clients.list().map(client => client.id).join('\n')
+    const listed = idsOf(this.clients.list())
+    const outdated = idsOf(this.clients.outdated())
     const client = this.clients.identify(parsed, request.headers.get('user-agent') ?? '', Date.now())
-    if (this.clients.list().map(seen => seen.id).join('\n') !== before) this.changed()
+    const agentsChanged = idsOf(this.clients.list()) !== listed
+    if (agentsChanged || idsOf(this.clients.outdated()) !== outdated) this.changed()
+    if (agentsChanged) this.saveAgents()
     // The instructions of `initialize` and `server/discover` stay with the agent for its connection.
     await this.composed()
     // While the user stays on Free, the request lists the providers that spend the account's usage once it has some again.

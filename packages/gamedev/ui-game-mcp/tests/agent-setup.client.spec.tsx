@@ -32,7 +32,7 @@ const t = makeTranslate(en)
 const CLASS_NAMES = { content: 'content', copy: 'copy', subtitle: 'subtitle', primaryAction: 'primary-action', action: 'action' }
 
 function listening(overrides: Partial<GameMcpView> = {}): GameMcpView {
-  return { state: 'listening', url: 'http://127.0.0.1:9273/mcp', prompt: 'Set up the WASD Engine MCP server…', clients: [], ...overrides }
+  return { state: 'listening', url: 'http://127.0.0.1:9273/mcp', prompt: 'Set up the WASD Engine MCP server…', clients: [], outdated: [], ...overrides }
 }
 
 function onboardingSnapshot(
@@ -131,8 +131,24 @@ describe('AgentSetupSection', () => {
     expect(screen.getByRole('status').textContent).toBe('Claude Code is connected.')
   })
 
+  it('asks to paste the prompt again into an agent that sent an earlier token, before naming the connected agent', () => {
+    const { store } = section({
+      view: listening({ clients: [{ id: 'claude-code', title: 'Claude Code', lastSeen: 1 }], outdated: [{ id: 'codex', title: 'Codex', lastSeen: 2 }] }),
+      disconnected: false,
+    })
+    expect(screen.getByRole('status').textContent).toBe('Codex tried to connect with an old token. Paste this prompt into it again.')
+    act(() => { store.set({ view: listening({ outdated: [{ id: 'agent', title: 'Connected agent', lastSeen: 2 }] }), disconnected: false }) })
+    expect(screen.getByRole('status').textContent).toBe(en['status.outdatedAgent'])
+  })
+
+  it('says that another WASD Engine serves the agents while the server stands by, with the same prompt', () => {
+    section({ view: listening({ state: 'standby', clients: [{ id: 'claude-code', title: 'Claude Code', lastSeen: 1 }] }), disconnected: false })
+    expect(screen.getByRole('status').textContent).toBe(en['status.standby'])
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: en['prompt.label'] }).value).toBe('Set up the WASD Engine MCP server…')
+  })
+
   it('reports a failed server and a lost connection to the Host', () => {
-    const { store } = section({ view: { state: 'failed', message: 'Port 9273 is taken.', clients: [] }, disconnected: false })
+    const { store } = section({ view: { state: 'failed', message: 'Port 9273 is taken.', clients: [], outdated: [] }, disconnected: false })
     expect(screen.getByRole('status').textContent).toBe('The MCP server is not running. Port 9273 is taken.')
     act(() => { store.set({ view: listening(), disconnected: true }) })
     expect(screen.getByRole('status').textContent).toBe(en['status.disconnected'])

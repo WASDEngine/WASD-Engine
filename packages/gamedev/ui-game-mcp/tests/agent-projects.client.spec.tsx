@@ -34,7 +34,7 @@ const t = makeTranslate(en)
 
 function server(clients: GameMcpView['clients'] = []): ServerSnapshot {
   return {
-    view: { state: 'listening', url: 'http://127.0.0.1:9273/mcp', prompt: 'Set up the WASD Engine MCP server…', clients },
+    view: { state: 'listening', url: 'http://127.0.0.1:9273/mcp', prompt: 'Set up the WASD Engine MCP server…', clients, outdated: [] },
     disconnected: false,
   }
 }

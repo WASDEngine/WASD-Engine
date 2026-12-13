@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /**
  * The agent status row at the sidebar foot: Connected to the agent with a green check once an agent has called WASD
- * Engine, a prompt to reconnect until then, the server's start and stop, the label alone in the rail's tooltip, and a
- * dialog with the setup prompt that says how to reconnect while no agent is connected. An agent that named itself in
- * none of its requests is named in the window's language, not by the Host's English stand-in.
+ * Engine, a prompt to reconnect until then, a warning to set an agent up again once it sent an earlier token, the
+ * server's start and stop, the label alone in the rail's tooltip, and a dialog with the setup prompt that says how to
+ * reconnect while no agent is connected. An agent that named itself in none of its requests is named in the window's
+ * language, not by the Host's English stand-in.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
@@ -22,9 +23,9 @@ const CLAUDE = { id: 'claude-code', title: 'Claude Code', lastSeen: 1 }
 /** The Host's stand-in for an agent that named itself in none of its requests. */
 const UNNAMED = { id: 'agent', title: 'Connected agent', lastSeen: 1 }
 
-function server(clients: GameMcpView['clients'] = []): ServerSnapshot {
+function server(clients: GameMcpView['clients'] = [], overrides: Partial<GameMcpView> = {}): ServerSnapshot {
   return {
-    view: { state: 'listening', url: 'http://127.0.0.1:9273/mcp', prompt: 'Set up the WASD Engine MCP server…', clients },
+    view: { state: 'listening', url: 'http://127.0.0.1:9273/mcp', prompt: 'Set up the WASD Engine MCP server…', clients, outdated: [], ...overrides },
     disconnected: false,
   }
 }
@@ -38,13 +39,19 @@ function view(wide: boolean, snapshot = server()) {
   return serverStore
 }
 
-it('reads the state from the server: starting, stopped, waiting for a reconnect, or connected', () => {
+it('reads the state from the server: starting, stopped, waiting for a reconnect, connected, or set up with an earlier token', () => {
   expect(agentLinkState({ view: null, disconnected: false })).toEqual({ kind: 'starting' })
   expect(agentLinkState({ ...server([CLAUDE]), disconnected: true })).toEqual({ kind: 'starting' })
-  expect(agentLinkState({ view: { state: 'failed', message: 'port held', clients: [] }, disconnected: false })).toEqual({ kind: 'failed' })
+  expect(agentLinkState({ view: { state: 'failed', message: 'port held', clients: [], outdated: [] }, disconnected: false })).toEqual({ kind: 'failed' })
   expect(agentLinkState(server())).toEqual({ kind: 'reconnect' })
   expect(agentLinkState(server([CLAUDE]))).toEqual({ kind: 'connected', name: 'Claude Code' })
   expect(agentLinkState(server([UNNAMED]))).toEqual({ kind: 'connected', name: null })
+  // A server on standby, whose agents another WASD Engine serves with the same token, reads as a listening one.
+  expect(agentLinkState(server([], { state: 'standby' }))).toEqual({ kind: 'reconnect' })
+  expect(agentLinkState(server([CLAUDE], { state: 'standby' }))).toEqual({ kind: 'connected', name: 'Claude Code' })
+  // An agent that sent an earlier token comes first, since its calls fail until it is set up again.
+  expect(agentLinkState(server([CLAUDE], { outdated: [{ ...CLAUDE, id: 'codex', title: 'Codex' }] }))).toEqual({ kind: 'outdated', name: 'Codex' })
+  expect(agentLinkState(server([], { outdated: [UNNAMED] }))).toEqual({ kind: 'outdated', name: null })
 })
 
 it('asks to reconnect the agent until one calls, then says it is connected', () => {
@@ -61,8 +68,25 @@ it('asks to reconnect the agent until one calls, then says it is connected', () 
   const connected = screen.getByRole('button', { name: 'Connected to Claude Code' })
   expect(connected.getAttribute('data-state')).toBe('connected')
   fireEvent.click(connected)
-  expect(screen.getByText(en.description)).toBeTruthy()
+  expect(screen.getByText(en['link.connectedHint'])).toBeTruthy()
   expect(screen.getByRole('status').textContent).toBe('Claude Code is connected.')
+})
+
+it('asks to set up an agent again that sent an earlier token, with the prompt', () => {
+  const serverStore = view(true, server([], { outdated: [CLAUDE] }))
+  const outdated = screen.getByRole('button', { name: 'Set up Claude Code again' })
+  expect(outdated.getAttribute('data-state')).toBe('outdated')
+  fireEvent.click(outdated)
+  expect(screen.getByRole('dialog', { name: 'Set up Claude Code again' })).toBeTruthy()
+  expect(screen.getByText(en.description)).toBeTruthy()
+  expect(screen.getByRole('status').textContent).toBe('Claude Code tried to connect with an old token. Paste this prompt into it again.')
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: en['prompt.label'] }).value).toBe('Set up the WASD Engine MCP server…')
+  fireEvent.click(screen.getByRole('button', { name: en.close }))
+  // Set up again, the agent calls with the current token.
+  act(() => { serverStore.set(server([CLAUDE])) })
+  expect(screen.getByRole('button', { name: 'Connected to Claude Code' })).toBeTruthy()
+  act(() => { serverStore.set(server([], { outdated: [UNNAMED] })) })
+  expect(screen.getByRole('button', { name: en['link.outdatedAgent'] }).textContent).toBe('Set up your agent again')
 })
 
 it('shows the icon alone in the rail', () => {

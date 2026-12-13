@@ -25,7 +25,8 @@ export type HttpHandler = (request: Request, body: Uint8Array<ArrayBuffer> | und
 /**
  * Decide whether to read and handle a request, from its line and headers alone.
  * @param request - the request, without its body.
- * @returns the answer to a refused request, whose body is then never read, or undefined to admit it.
+ * @returns the answer to a request that its line and headers settle, such as a refused one, whose body is then never
+ *   read, or undefined to admit it.
  */
 export type HttpAdmission = (request: Request) => Response | undefined
 
@@ -111,7 +112,7 @@ async function serve(incoming: IncomingMessage, outgoing: ServerResponse, admit:
   const method = incoming.method ?? 'GET'
   let response = admit(new Request(url, { method, headers }))
   if (response !== undefined) {
-    // The refused request's body stays unread; Node discards it, and the connection closes after the answer.
+    // The settled request's body stays unread; Node discards it, and the connection closes after the answer.
     outgoing.shouldKeepAlive = false
   } else {
     let body: Uint8Array<ArrayBuffer> | undefined
