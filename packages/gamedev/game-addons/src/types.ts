@@ -146,7 +146,7 @@ export interface BlenderAddonSpec {
 export interface GameAddonVerification {
   /** Godot version, such as `4.8`. */
   readonly godot?: string
-  /** Blender `bpy` version, such as `5.2.5`. */
+  /** Blender `bpy` version, such as `5.3.1`. */
   readonly bpy?: string
   /** Date of the verification, `YYYY-MM-DD`. */
   readonly date: string
