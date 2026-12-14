@@ -1,21 +1,24 @@
 /* WASD Engine's AI usage row at the sidebar foot (fork-owned; wasdengine/FORK.md lists the fork changes). In the wide
-   column it is a row of two lines 44px tall, the account row's height below it, or of three where the second wraps,
-   with the inline geometry of the sidebar's panel rows: the sidebar's row padding inside its 3px paint inset, the 16px
-   leading visual, the label gap, and the 12px rounding, so its words start where theirs do. In the rail it is the
-   36x36 box of the other rail controls. The fill and the amber are the Settings › Account bar's: the brand mark's
-   purple, and an amber track once nothing is left; the track otherwise takes the composer context ring's border
-   color, which a thin ring needs to read as whole in the light theme. The sidebar root defines the --dsh-sidebar-*
-   properties. */
+   column it is a row of two lines 44px tall, the account row's height below it, or of three where the second wraps.
+   Its 24px visual sits where the account row's avatar does, with the account row's 8px gap after it, so the two rows
+   share the visual's axis and the start of their words; its hover paint keeps the sidebar's 3px paint inset, the
+   inset of the Pro offer above it. In the rail it is the 36x36 box of the other rail controls, with the visual at the
+   avatar's size. The visual is a disc tinted like the avatar's, around the AI sparkle or the Unlimited tier's infinity
+   sign. Its purple and amber are the Settings › Account bar's: the brand mark's purple, and amber once nothing is
+   left; the gauge's track otherwise takes the composer context ring's border color, which a ring needs to read as
+   whole in the light theme. The sidebar root defines the --dsh-sidebar-* properties. */
 .link {
   --usage-fill: light-dark(#8e63ff, #a585ff);
+  /* The account row's avatar starts 8px into the foot: its 2px margin and 6px padding. */
+  --usage-visual-inset: 8px;
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--dsh-sidebar-label-gap);
+  gap: 8px;
   min-height: 44px;
   margin: 0;
-  padding: 5px calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));
+  padding: 5px calc(var(--usage-visual-inset) - var(--dsh-sidebar-paint-inset));
   box-sizing: border-box;
   border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
   border-radius: var(--dsw-radius-md);
@@ -50,13 +53,36 @@
   background-clip: border-box;
 }
 
-.ring {
+.visual {
+  --usage-accent: var(--usage-fill);
   flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--usage-accent);
+}
+
+.visual[data-empty] {
+  --usage-accent: var(--dsw-alias-state-warn-primary);
+}
+
+.visual > svg {
+  grid-area: 1 / 1;
+}
+
+.disc {
+  fill: color-mix(in srgb, var(--usage-accent) 16%, transparent);
+}
+
+.track,
+.arc,
+.infinity {
+  fill: none;
 }
 
 .track,
 .arc {
-  fill: none;
   stroke-width: 2px;
 }
 
@@ -64,13 +90,19 @@
   stroke: var(--dsw-alias-border-l3);
 }
 
-.ring[data-empty] .track {
-  stroke: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 45%, transparent);
+.visual[data-empty] .track {
+  stroke: color-mix(in srgb, var(--usage-accent) 45%, transparent);
 }
 
 .arc {
-  stroke: var(--usage-fill);
+  stroke: var(--usage-accent);
   stroke-linecap: round;
+}
+
+.infinity {
+  stroke: var(--usage-accent);
+  stroke-width: 1.75px;
+  stroke-linejoin: round;
 }
 
 .text {
