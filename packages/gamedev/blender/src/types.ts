@@ -27,4 +27,5 @@ export interface BlenderServerOptions extends AppServerOptions {
   readonly modelTimeoutMs: number
   readonly modelPictureEdge: number
   readonly sheetMaxPixels: number
+  readonly modelUploads: boolean
 }

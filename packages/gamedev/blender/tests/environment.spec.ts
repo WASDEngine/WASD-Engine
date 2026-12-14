@@ -20,6 +20,7 @@ const OPTIONS: BlenderServerOptions = {
   maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000,
   workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
   executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
+  modelUploads: false,
 }
 const VENV = '/data/blender/venv-py3.13-bpy5.2.3'
 const VENV_PYTHON = `${VENV}/bin/python`
@@ -179,6 +180,9 @@ describe('parseServerOptions', () => {
     expect(() => parseServerOptions({ ...OPTIONS, modelTimeoutMs: 9999 })).toThrow(/modelTimeoutMs/)
     expect(() => parseServerOptions({ ...OPTIONS, modelPictureEdge: 785 })).toThrow(/modelPictureEdge/)
     expect(() => parseServerOptions({ ...OPTIONS, sheetMaxPixels: 63_999 })).toThrow(/sheetMaxPixels/)
+    expect(() => parseServerOptions({ ...OPTIONS, modelUploads: 'yes' })).toThrow(/modelUploads/)
+    const { modelUploads: _omitted, ...withoutUploads } = OPTIONS
+    expect(() => parseServerOptions(withoutUploads)).toThrow(/modelUploads/)
     expect(parseServerOptions({ ...OPTIONS, modelTimeoutMs: 10_000, modelPictureEdge: 784, sheetMaxPixels: 64_000 }))
       .toMatchObject({ modelTimeoutMs: 10_000, modelPictureEdge: 784, sheetMaxPixels: 64_000 })
   })

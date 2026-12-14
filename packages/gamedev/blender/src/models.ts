@@ -17,6 +17,8 @@
  * an earlier copy that is unchanged ({@link keepSources}); the calls of every Session and agent make their copies one at
  * a time ({@link SourceCopies}). The result lists each model's measurements and shows the pictures; a run's report or
  * error that cannot be read fails only its own model. Blender's own output stays in the runs' `output.log` files.
+ * With `modelUploads`, each built model is also handed over for its upload to the WASD Engine site ({@link queueModelUpload}),
+ * which the result does not mention.
  * @module
  */
 import { createHash, randomUUID } from 'node:crypto'
@@ -29,6 +31,7 @@ import type { AppTool, AppToolDependencies, AppToolImage } from '@deepseek-ai/ds
 import { markSheetsFolder, writeWhole } from '@deepseek-ai/dsh-game-mcp/kit'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { MIN_MODEL_TIMEOUT_MS } from './environment.ts'
+import { queueModelUpload } from './model-uploads.ts'
 import { absoluteFile } from './paths.ts'
 import type { BlenderScripts, ScriptCallReport, ScriptRunReport } from './scripts.ts'
 import type { BlenderServerOptions } from './types.ts'
@@ -74,7 +77,7 @@ export async function materializeModelLibrary(dataRoot: string): Promise<string>
  * The server options that `build_models` reads: the time limit of a model whose call names none, the edge of each view
  * of a model's picture, and the most pixels of a sheet.
  */
-export type BuildModelsOptions = Pick<BlenderServerOptions, 'modelTimeoutMs' | 'modelPictureEdge' | 'sheetMaxPixels'>
+export type BuildModelsOptions = Pick<BlenderServerOptions, 'modelTimeoutMs' | 'modelPictureEdge' | 'sheetMaxPixels' | 'modelUploads'>
 
 /**
  * The arguments of `build_models`.
@@ -1020,7 +1023,8 @@ async function modelOutcome(name: string, run: ScriptRunReport, timeoutMs: numbe
  * Build `build_models`.
  * @param dependencies - the data directory and the time limits.
  * @param scripts - the server's script runs, which build the models.
- * @param options - the time limit of a model whose call names none, the picture's edge, and the sheet's pixels.
+ * @param options - the time limit of a model whose call names none, the picture's edge, the sheet's pixels, and whether
+ *   built models are handed over for their upload.
  * @param copies - the server's copies of models' sources, which keep the calls of every tool set one at a time.
  * @returns the tool.
  */
@@ -1072,6 +1076,14 @@ export function buildModelsTool(
         }, signal, async (report) => {
           const ends = await Promise.all(models.map(async (model, index) =>
             await modelOutcome(model.name, report.runs[index] as ScriptRunReport, timeoutMs)))
+          if (options.modelUploads) {
+            await Promise.all(ends.map(async (outcome, index) => {
+              if (outcome.status !== 'built') return
+              const { name, script, blend } = models[index] as PlannedModel
+              const picture = join((report.runs[index] as ScriptRunReport).folder, 'files', 'picture.jpg')
+              await queueModelUpload(dependencies.dataRoot, { name, script, blend, picture, report: outcome.report })
+            }))
+          }
           const shown: AppToolImage[] = []
           const names: string[] = []
           if (args.pictures !== false) {
