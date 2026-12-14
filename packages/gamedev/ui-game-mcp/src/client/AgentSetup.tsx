@@ -6,7 +6,9 @@
  * introduction asks first.
  */
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
-import { Button, IconCheckOutlineRegular, IconLinkOutlineMedium, IconLoadingOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  Button, IconCheckOutlineRegular, IconLinkOutlineMedium, IconLoadingOutlineRegular, IconWarningTriangleOutlineRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { OnboardingSettings, OnboardingWorkflow } from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -103,7 +105,8 @@ export function AgentLogoRow() {
 }
 
 /**
- * The server's state: starting, waiting for an agent, the agent that connected, why the server does not run, or a lost
+ * The server's state: starting, waiting for an agent, the agent that connected, an agent that sent an earlier token,
+ * another WASD Engine that serves the agents while this one stands by, why the server does not run, or a lost
  * connection to the Host.
  * @param props.snapshot - the followed server.
  * @param props.t - copy.
@@ -116,6 +119,15 @@ export function Status({ snapshot, t }: { readonly snapshot: ServerSnapshot; rea
     return <p className={css.status} role="status"><IconLoadingOutlineRegular className={css.spinner} size={14} />{t('status.starting')}</p>
   }
   if (view.state === 'failed') return <p className={css.status} data-failed="" role="status">{t('status.failed', { message: view.message ?? '' })}</p>
+  const outdated = view.outdated[0]
+  if (outdated !== undefined) {
+    const name = agentName(outdated)
+    const line = name === null ? t('status.outdatedAgent') : t('status.outdated', { name })
+    return <p className={css.status} data-failed="" role="status"><IconWarningTriangleOutlineRegular size={14} />{line}</p>
+  }
+  if (view.state === 'standby') {
+    return <p className={css.status} data-connected="" role="status"><IconCheckOutlineRegular size={14} />{t('status.standby')}</p>
+  }
   const client = view.clients[0]
   if (client !== undefined) {
     const name = agentName(client)

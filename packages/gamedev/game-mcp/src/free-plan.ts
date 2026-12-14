@@ -415,14 +415,12 @@ export class FreePlan {
   /**
    * @param ctx - context with the optional account service; without it, no call becomes the offer.
    * @param file - absolute path of the file that keeps the choice.
-   * @param changed - called when the providers offered to connected agents may have changed.
    * @param spending - the providers that spend the account's usage, which the texts name.
    * @param now - the clock, in milliseconds since the epoch.
    */
   constructor(
     private readonly ctx: Context,
     private readonly file: string,
-    private readonly changed: () => void,
     private readonly spending: () => readonly NamedProvider[],
     private readonly now: () => number = Date.now,
   ) {}
@@ -504,7 +502,6 @@ export class FreePlan {
     } catch (error) {
       this.ctx.logger.warn(`game-mcp: the choice to stay on Free could not be saved: ${error instanceof Error ? error.message : String(error)}`)
     }
-    this.changed()
   }
 
   /**
@@ -568,7 +565,6 @@ export class FreePlan {
   private async readAccount(): Promise<Reading | undefined> {
     const account = this.ctx.get('deepseekAccount')
     if (account === undefined) return undefined
-    const before = this.hiding()
     try {
       const balance = await within(account.getBalance(SERVER_CLIENT), READ_TIMEOUT_MS)
       // Signed out, or a balance the service could not read: the last reading stands.
@@ -592,7 +588,6 @@ export class FreePlan {
     }
     // An upgrade, new credits, or a new month ends the choice: once the usage is used up again, the user is asked again.
     if (this.until !== undefined && !this.reading.exhausted) await this.forget()
-    if (this.hiding() !== before) this.changed()
     return this.reading
   }
 

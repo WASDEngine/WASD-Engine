@@ -2,7 +2,8 @@
  * Who calls the server. An agent names itself in the client information of its requests: in every request's
  * `_meta` envelope (protocol revision 2026-07-28), or once in its `initialize` request (2025 revisions), which
  * the server remembers by the request's User-Agent because its stateless serving keeps no connection. A request
- * that names no client falls back to the User-Agent's product, then to a generic agent.
+ * that names no client falls back to the User-Agent's product, then to a generic agent. A request refused for an
+ * earlier token of the server names its agent the same way, from its User-Agent alone, since its body is never read.
  * @module @deepseek-ai/dsh-game-mcp/src/clients
  */
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -32,7 +33,7 @@ const LIBRARY_PRODUCTS: ReadonlySet<string> = new Set([
   'axios', 'curl', 'go-http-client', 'node', 'node-fetch', 'python-httpx', 'python-requests', 'reqwest', 'undici', 'wget',
 ])
 
-/** Agents the directory remembers. */
+/** Agents the directory remembers, and agents it remembers as sending an earlier token. */
 const MAX_CLIENTS = 8
 
 /** User-Agent strings whose `initialize` client information the directory remembers. */
@@ -102,13 +103,31 @@ function fromUserAgent(userAgent: string): GameMcpClient | undefined {
   return { id, title: TITLES[id] ?? product.slice(0, MAX_TITLE_CHARS) }
 }
 
-/** The agents seen since the Host started, and the client information each User-Agent sent in `initialize`. */
+/**
+ * Put an entry last in an insertion-ordered map, dropping the oldest entries beyond a bound.
+ * @param map - the map, oldest entry first.
+ * @param key - the entry's key.
+ * @param value - the entry's value.
+ * @param limit - most entries the map keeps.
+ */
+function putLast<V>(map: Map<string, V>, key: string, value: V, limit: number): void {
+  map.delete(key)
+  map.set(key, value)
+  while (map.size > limit) map.delete(map.keys().next().value as string)
+}
+
+/**
+ * The agents that called the server with its token, the client information each User-Agent sent in `initialize`, and
+ * the User-Agents whose latest request carried an earlier token of the server.
+ */
 export class ClientDirectory {
   private readonly seen = new Map<string, GameMcpClientView>()
   private readonly byUserAgent = new Map<string, GameMcpClient>()
+  private readonly refused = new Map<string, GameMcpClientView>()
 
   /**
-   * Identify the agent of one request and record it as seen.
+   * Identify the agent of one admitted request and record it as seen; its User-Agent no longer counts as sending an
+   * earlier token.
    * @param body - the parsed JSON body, or undefined for a request without one.
    * @param userAgent - the request's User-Agent header, or an empty string.
    * @param now - milliseconds since the epoch.
@@ -118,27 +137,50 @@ export class ClientDirectory {
     let client: GameMcpClient | undefined
     for (const message of messagesOf(body)) {
       const initialized = fromInfo(initializeInfo(message))
-      if (initialized !== undefined && userAgent !== '') this.remember(userAgent, initialized)
+      if (initialized !== undefined && userAgent !== '') putLast(this.byUserAgent, userAgent, initialized, MAX_REMEMBERED)
       client ??= fromInfo(envelopeInfo(message)) ?? initialized
     }
     client ??= this.byUserAgent.get(userAgent) ?? fromUserAgent(userAgent) ?? UNKNOWN_CLIENT
-    this.seen.delete(client.id)
-    this.seen.set(client.id, { id: client.id, title: client.title, lastSeen: now })
-    while (this.seen.size > MAX_CLIENTS) this.seen.delete(this.seen.keys().next().value as string)
+    putLast(this.seen, client.id, { id: client.id, title: client.title, lastSeen: now }, MAX_CLIENTS)
+    this.refused.delete(userAgent)
     return client
   }
 
   /**
+   * Record a request refused because it carried an earlier token of the server, as the requests of an agent set up
+   * before the token changed do.
+   * @param userAgent - the request's User-Agent header, or an empty string.
+   * @param now - milliseconds since the epoch.
+   */
+  refuse(userAgent: string, now: number): void {
+    const client = this.byUserAgent.get(userAgent) ?? fromUserAgent(userAgent) ?? UNKNOWN_CLIENT
+    putLast(this.refused, userAgent, { id: client.id, title: client.title, lastSeen: now }, MAX_CLIENTS)
+  }
+
+  /**
+   * Replace the agents seen, as when the server takes the agents that called with its token in earlier runs.
+   * @param agents - the agents, most recent first; those beyond the directory's bound are dropped.
+   */
+  restore(agents: readonly GameMcpClientView[]): void {
+    this.seen.clear()
+    for (const agent of agents.slice(0, MAX_CLIENTS).reverse()) this.seen.set(agent.id, agent)
+  }
+
+  /**
    * List the agents that the setup panel shows.
-   * @returns the agents seen since the Host started, most recent first.
+   * @returns the agents that called with the server's token, most recent first.
    */
   list(): GameMcpClientView[] {
     return [...this.seen.values()].reverse()
   }
 
-  private remember(userAgent: string, client: GameMcpClient): void {
-    this.byUserAgent.delete(userAgent)
-    this.byUserAgent.set(userAgent, client)
-    while (this.byUserAgent.size > MAX_REMEMBERED) this.byUserAgent.delete(this.byUserAgent.keys().next().value as string)
+  /**
+   * List the agents whose latest request carried an earlier token of the server, as the setup panel names them.
+   * @returns one entry per agent, of its latest such request, most recent first.
+   */
+  outdated(): GameMcpClientView[] {
+    const byId = new Map<string, GameMcpClientView>()
+    for (const client of [...this.refused.values()].reverse()) if (!byId.has(client.id)) byId.set(client.id, client)
+    return [...byId.values()]
   }
 }

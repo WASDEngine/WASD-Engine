@@ -45,8 +45,10 @@ WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengi
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `dataRoot` | 必填 | 访问令牌（`token`）与已连接 agent 的 Session 绑定（`sessions.json`）所在的绝对路径文件夹；相对路径会使插件加载失败 |
-| `port` | `9273` | 端点的回环端口，0 到 65,535 的整数；0 表示选择空闲端口。端口被其他程序占用时，服务器不会启动，其视图会说明这一点，令牌也会更换（[理解实现](#understand-the-implementation)） |
+| `dataRoot` | 必填 | 访问令牌（`token`）、用它调用过的 agent（`agents.json`）与已连接 agent 的 Session 绑定（`sessions.json`）所在的绝对路径文件夹；相对路径会使插件加载失败 |
+| `port` | `9273` | 端点的回环端口，0 到 65,535 的整数；0 表示选择空闲端口。服务器持有相同令牌的另一个 WASD Engine 在该端口监听时，服务器处于待命状态；端口被其他程序占用时，令牌会更换；无论哪种情况，端口一空出，服务器就开始监听（[理解实现](#understand-the-implementation)） |
+| `portRetryMs` | `2000` | 配置的端口被另一个 WASD Engine 或其他程序占用期间，两次尝试监听该端口之间的间隔毫秒数，至少为 1 的整数 |
+| `portHolderTimeoutMs` | `5000` | 服务器等待占用其端口的程序证明自己持有相同令牌的最长毫秒数，至少为 1 的整数；未及时回答的程序视为其他程序 |
 | `progressIntervalMs` | `30000` | 运行中的工具调用向请求了进度的 agent 发送进度通知的间隔（毫秒），至少为 1 的整数 |
 | `readyTimeoutMs` | `8000` | 最初的请求等待组合加载完其插件的最长时间（毫秒，见[服务器指令](#server-instructions)），至少为 1 的整数；默认值低于 Codex 给服务器启动留出的 10 秒 |
 | `temporaryFolders` | Host 的临时文件夹，以及 Windows 以外系统上的 `/tmp` 与 `/var/tmp` | agent 存放一次性工作的绝对路径文件夹，其中的文件夹不会经由服务器成为游戏项目（[临时文件夹](#temporary-folders)）；相对路径会使插件加载失败，`[]` 关闭这条规则 |
@@ -56,7 +58,7 @@ profile patch 用 `- id: game-mcp` 与 `disabled: true` 关闭服务器。
 
 ### 设置其他 agent
 
-「使用其他智能体设置」由 [`@deepseek-ai/dsh-client-ui-game-mcp`](../ui-game-mcp/README.zh.md) 加入，作为桌面引导的最后一步和设置中的「其他智能体」分区，它显示服务器视图中的设置提示词，以及服务器状态和 Host 启动以来见过的 agent。
+「使用其他智能体设置」由 [`@deepseek-ai/dsh-client-ui-game-mcp`](../ui-game-mcp/README.zh.md) 加入，作为桌面引导的最后一步和设置中的「其他智能体」分区，它显示服务器视图中的设置提示词，以及服务器状态、用其令牌调用过的 agent（包括 Host 上次启动之前调用的），以及用旧令牌调用的 agent。
 
 [`src/prompt.ts`](src/prompt.ts) 写出的提示词给出服务器名称 `wasd-engine`、URL 与请求头 `Authorization: Bearer <token>`，并给出 Claude Code 与 Codex 的设置方法：
 
@@ -73,7 +75,7 @@ tool_timeout_sec = 1800
 
 除非服务器条目设置了 `tool_timeout_sec`，Codex 会在 60 秒后停止一次工具调用；而上传大型构建的发布或较长的渲染需要数分钟，因此 Codex 条目允许 30 分钟。
 
-令牌是 32 个随机字节的 base64url 形式，首次启动时以 0600 权限写入 `<dataRoot>/token`，因此设置过一次的 agent 在重启后仍可使用。删除该文件后，下次启动会生成新令牌，此后每个 agent 都需要新的提示词。启动时发现端口被其他程序占用，也会生成新令牌，因为之前设置的 agent 会把令牌发给监听该端口的任何程序。
+令牌是 32 个随机字节的 base64url 形式，首次启动时以 0600 权限写入 `<dataRoot>/token`，因此设置过一次的 agent 在重启后仍可使用。删除该文件后，下次启动会生成新令牌，此后每个 agent 都需要新的提示词。服务器发现其端口被无法证明自己持有令牌的程序占用时，也会生成新令牌，因为之前设置的 agent 会把令牌发给监听该端口的任何程序；共享数据文件夹的另一个 WASD Engine（例如与 Desktop 应用同时运行的 `dsh web`）能够证明这一点，因此令牌保持不变（[理解实现](#understand-the-implementation)）。
 
 ### 已连接 agent 获得的内容
 
@@ -161,7 +163,7 @@ agent 会在一次性文件夹中测试和试验，例如 Claude Code 位于 `/t
 
 对于用量已用完的 Free 账号，服务器还会把一个选择交给用户：在该页面升级到 Pro，或者继续使用 Free：WASD Engine 仍可继续使用，但生成的音频、视频、3D 模型、动画和图形的质量会下降。在 2026-07-28 修订版上声明了 URL 模式征询的客户端，会像展示[确认页面](#confirmation-pages)一样展示该页面，附带一条以原因和页面用途开头的消息（因为客户端可能只显示它的第一行），例如 `Your free AI credits are used up. Upgrade to Pro for full-quality audio and art, or decline to stay on Free.`，后面是账号 Pro 优惠的条款（如果有），例如 `Pro: Free for 14 days, then $10 a month. Cancel anytime.`，然后是这条提醒。它的重试会告诉 agent 用量为何用完，以及用户如何回应。打开页面则保留这些工具，agent 在用户说已升级后再次调用该工具。忽略页面也保留这些工具，agent 会连同页面告诉用户 Pro 会为游戏带来什么。拒绝则继续使用 Free，agent 在汇报工作时提一次 Pro 会改进游戏的哪些部分，并附上页面。agent 每次给出页面时，都会逐字引用账号 Pro 优惠的条款（如果有）。这个问题不携带 `requestState`，因此无论用户的回应多晚到达服务器，即使在 Host 重启之后，也依然有效；如果那时账号已重新有用量，重试会让 agent 再次调用该工具，拒绝也不会记录任何选择。其他所有客户端收到这段文本；除非用户升级，否则继续使用 Free。
 
-用户继续使用 Free 期间，服务器不向连接的 agent 提供这些 provider：它们的工具从 `tools/list` 和 `search_game_tools` 中移除，它们的那几行从指令中移除，按名称调用也找不到这样的工具。这一选择持续到账号服务报告的用量刷新时间；账号服务未报告刷新时间时（例如 Free 账号的额度不会刷新），持续一天。这一选择保存在 `<dataRoot>/free-plan.json` 中，因此重启后依然有效。选择有效期间，当上一次读取已满一分钟时，请求会再次读取账号；读到仍有用量（例如升级或获得新额度之后）即结束这一选择，工具随之恢复；用量再次用完时，会再次询问用户。Session 自身的 agent 不受影响。
+用户继续使用 Free 期间，服务器不向连接的 agent 提供这些 provider：它们的工具从 `tools/list` 和 `search_game_tools` 中移除，它们的那几行从指令中移除，按名称调用也找不到这样的工具。此前已连接的 agent 的工具列表中仍保留它们，下文的提示会告诉它不要调用。这一选择持续到账号服务报告的用量刷新时间；账号服务未报告刷新时间时（例如 Free 账号的额度不会刷新），持续一天。这一选择保存在 `<dataRoot>/free-plan.json` 中，因此重启后依然有效。选择有效期间，当上一次读取已满一分钟时，请求会再次读取账号；读到仍有用量（例如升级或获得新额度之后）即结束这一选择，工具随之恢复；用量再次用完时，会再次询问用户。Session 自身的 agent 不受影响。
 
 MCP 没有能更改 agent 连接时所收到指令的消息：指令只在对 `initialize` 或 `server/discover` 的应答中发送一次。因此服务器为每个 agent 记住它上次收到指令或提示时这些 provider 是否已关闭；这些 provider 关闭或重新开启之后，agent 收到的第一个工具结果末尾会附上一次提示：`Note: WASD Engine turned off these game tools while the user stays on its Free plan, whose AI usage is used up: <title> (<id>_*), …. Do not call them, even where the server instructions or a guide name them; use WASD Engine's other game tools instead.`，或者说明它们已重新可用，agent 的工具列表缺少它们时可通过 `call_game_tool` 调用。服务器未见过其接收指令的 agent（例如 WASD Engine 重启之后）被视为收到的是这些 provider 开启时的指令。
 
@@ -173,9 +175,9 @@ MCP 没有能更改 agent 连接时所收到指令的消息：指令只在对 `i
 <details>
 <summary>实现细节——点击展开</summary>
 
-监听器只绑定 `127.0.0.1`。每个请求都必须指向端点路径，通过 MCP SDK 的 localhost Host 与 Origin 检查（以阻止 DNS 重绑定和来自浏览器页面的跨站请求），并携带令牌，令牌以常数时间比较校验；其他请求仅凭请求头就得到 404、403 或 401，请求体的任何部分都不会被读取。被放行请求的 POST 请求体在 4 MiB 以内读取。配置的端口被其他程序占用时，服务器不会改为监听另一个端口，因为设置提示词中的端口只到下次启动前有效；它会生成新令牌，使从 agent 那里拿到旧令牌的程序在服务器再次运行后无法使用，并在视图中请用户退出该程序、重启 WASD Engine，再重新设置 agent。被放行的请求会立即计入见过的 agent，然后如[服务器指令](#server-instructions)所述等待组合，等待通过用 `ctx.get('loader')` 读到的 Loader 服务的 `await()` 进行。MCP SDK 的 `createMcpHandler` 为每个请求创建一个低层 MCP 服务器，以无状态方式提供 2026-07-28 协议修订版以及 2025 年的各修订版；其工具列表与指令取自当时的目录；工具列表的变化会送达通过 `subscriptions/listen` 订阅的 agent。
+监听器只绑定 `127.0.0.1`。每个请求都必须指向端点路径或 `/token-proof`，通过 MCP SDK 的 localhost Host 与 Origin 检查（以阻止 DNS 重绑定和来自浏览器页面的跨站请求），并在端点处携带令牌，令牌以常数时间比较校验；其他请求仅凭请求头就得到 404、403 或 401，请求体的任何部分都不会被读取。被放行请求的 POST 请求体在 4 MiB 以内读取。配置的端口被占用时，服务器不会改为监听另一个端口，因为设置提示词中的端口只到下次启动前有效。它用一个对 `/token-proof` 的 GET 请求和一个随机挑战，向占用者索取以令牌为密钥对该挑战计算的 HMAC-SHA256；正在监听的服务器发送该值时不附带令牌，该值也不透露令牌的任何信息；每次尝试都会重新读取令牌文件，因为共享数据文件夹的另一个 WASD Engine 可能已更改它。在 `portHolderTimeoutMs` 内用该证明作答的占用者，是以相同令牌为同一批 agent 提供服务的另一个 WASD Engine：服务器处于待命状态，其视图处于 `standby` 状态，端点和提示词不变。不这样作答的占用者是其他程序：第一次遇到时，服务器会生成新令牌，使从 agent 那里拿到旧令牌的程序在服务器开始监听后无法使用，并在视图中请用户退出该程序，再重新设置 agent。无论哪种情况，服务器都会每隔 `portRetryMs` 再次尝试该端口，端口一空出就开始监听，无需重启。被放行的请求会立即计入见过的 agent，然后如[服务器指令](#server-instructions)所述等待组合，等待通过用 `ctx.get('loader')` 读到的 Loader 服务的 `await()` 进行。MCP SDK 的 `createMcpHandler` 为每个请求创建一个低层 MCP 服务器，以无状态方式提供 2026-07-28 协议修订版以及 2025 年的各修订版；其工具列表与指令取自当时的目录。服务器不声明 `tools.listChanged`，因此 agent 在两次调用之间不保持任何打开的请求：对于声明了列表变化的服务器，Claude Code 会保持一个打开的 `subscriptions/listen` 流；WASD Engine 退出后，它会在约 13 分钟内反复重试该服务器，然后在该会话余下的时间里不再使用它。没有这个流，agent 的会话就能在 WASD Engine 退出后继续存在，WASD Engine 再次打开后它的第一次调用会到达新的运行。agent 保留它连接时收到的工具列表：`call_game_tool` 可以调用其列表中没有的工具，而调用服务器已不再提供的工具时，服务器会回答没有这样的工具。
 
-无状态服务不保留连接，因此服务器自行识别每个请求的 agent：依据 2026-07-28 请求信封中的客户端信息、同一 User-Agent 较早发出的 `initialize` 请求中的客户端信息、User-Agent 的产品名，否则视为通用 agent。agent 的名称不会成为 Session 列表中的标题；设置面板显示 Host 启动以来见过的 agent。
+无状态服务不保留连接，因此服务器自行识别每个请求的 agent：依据 2026-07-28 请求信封中的客户端信息、同一 User-Agent 较早发出的 `initialize` 请求中的客户端信息、User-Agent 的产品名，否则视为通用 agent。agent 的名称不会成为 Session 列表中的标题。设置面板显示用该令牌调用过的 agent，最多八个；每当它们的顺序变化，服务器就把它们连同代表令牌的 SHA-256 摘要写入 `<dataRoot>/agents.json`（权限 0600），因此在令牌更换前，下次启动和处于待命状态的服务器都会列出它们。被拒绝但携带令牌格式之值的请求（令牌更换前设置的 agent 会发出这种请求）仅凭其 User-Agent 识别 agent；在同一 User-Agent 的请求携带该令牌之前，设置面板会请用户重新设置该 agent。
 
 | 文件 | 作用 |
 |---|---|
@@ -185,11 +187,13 @@ MCP 没有能更改 agent 连接时所收到指令的消息：指令只在对 `i
 | [`src/catalog.ts`](src/catalog.ts) | 工具收集、列出、返回工具名称或插件指南的搜索、作为指令的概述，以及执行单次调用 |
 | [`src/projects.ts`](src/projects.ts) | `create_game_project`：其参数、默认位置，以及通过 `gameProjectController` 的创建 |
 | [`src/project-state.ts`](src/project-state.ts) | 游戏项目的文件夹里是否已有游戏，供 `gameMcp.projectState` 使用 |
-| [`src/clients.ts`](src/clients.ts) | agent 身份与已见过的 agent |
+| [`src/clients.ts`](src/clients.ts) | agent 身份、已见过的 agent，以及发送旧令牌的 agent |
+| [`src/known-agents.ts`](src/known-agents.ts) | `agents.json`：用该令牌调用过的 agent，跨启动保留 |
+| [`src/port-holder.ts`](src/port-holder.ts) | 向占用端口的程序发出的询问，以及证明路径 |
 | [`src/sessions.ts`](src/sessions.ts) | 已连接 agent 的 Session 与 `sessions.json` |
 | [`src/kit.ts`](src/kit.ts)、[`src/plugin-kit.ts`](src/plugin-kit.ts)、[`src/project-tools.ts`](src/project-tools.ts)、[`src/asset-library.ts`](src/asset-library.ts)、[`src/run-set.ts`](src/run-set.ts)、[`src/sheet.ts`](src/sheet.ts) | 供游戏工具插件使用的 `/kit` 入口：网关访问、调用的文件、结果的组成部分、以游戏项目文件夹为参数的工具、资源库插件共用的部分、一组付费生成的运行器，以及编号联系表 |
 | [`src/temporary-folders.ts`](src/temporary-folders.ts) | 默认的临时文件夹，以及某个路径是否位于其中 |
-| [`src/token.ts`](src/token.ts)、[`src/prompt.ts`](src/prompt.ts) | 令牌文件与校验，以及设置提示词 |
+| [`src/token.ts`](src/token.ts)、[`src/prompt.ts`](src/prompt.ts) | 令牌文件、其校验与证明，以及设置提示词 |
 | [`src/provider.ts`](src/provider.ts)、[`src/types.ts`](src/types.ts) | provider 契约与 `game-mcp/tool-result`、`game-mcp/project-created` 事件、`game-mcp/activity` waterfall（瀑布式事件）、浏览器安全的视图类型与 `game-mcp/reveal` 事件 |
 | [`src/activity.ts`](src/activity.ts) | 已连接 agent 在 `game-mcp/activity` 中的条目：正在运行的工具调用，以及最近一次调用开始或结束的时间 |
 
@@ -240,7 +244,7 @@ Web 与 Desktop profile 的全部十六个 provider，即 Godot、Blender、GIMP
 
 #### KV Cache 影响
 
-只要 provider 及其工具不变，列表与指令就保持一致；工具较晚出现的 provider（例如 MCP 服务器启动后的 Blender）会改变列表，已订阅的 agent 会收到变化通知。
+只要 provider 及其工具不变，列表与指令就保持一致；工具较晚出现的 provider（例如 MCP 服务器启动后的 Blender）会改变 agent 连接时收到的列表；此前已连接的 agent 保留自己的列表，因为服务器不通知列表变化。
 
 ### 已连接 agent 的工具结果
 
@@ -264,17 +268,19 @@ provider 工具的结果是其渲染出的文本，Godot 截图、Poly Haven 预
 
 - **仅限本机 agent**——端点绑定回环地址，因此其他电脑上的 agent 无法访问，没有回环网络访问权限的沙箱中的 agent 也无法访问。
 - **完全信任**——持有令牌者可以用用户的权限在 Blender 和 GIMP 中运行 Python、在 SuperCollider 中运行 sclang 代码、在游戏中求值表达式并运行游戏，WASD Engine 不会请求批准；agent 按其自身规则请求批准。提示词中包含令牌，因此用户只应把它粘贴到这台电脑上的 agent 中。
-- **单一端口**——第二个 Host（例如与 Desktop 应用同时运行的 `dsh web`）会发现端口已被占用，因此其服务器不会启动，其 `dataRoot` 中的令牌也会更换；如果该文件夹也是第一个 Host 的文件夹，那么第一个 Host 重启后，此前通过它设置的 agent 都需要新的提示词。
+- **单一端口**——第二个 Host（例如与 Desktop 应用同时运行的 `dsh web`）会发现端口已被占用。若它使用第一个 Host 的数据文件夹，其服务器会待命到第一个 Host 退出，因此由第一个 Host 为两个 Host 的 agent 提供服务，并在自己的窗口中运行它们的游戏；若使用其他数据文件夹，其 `dataRoot` 中的令牌会更换。服务器不回答令牌证明的 WASD Engine 视为其他程序，因此它们共享的令牌会更换，用该令牌设置的 agent 在那个 WASD Engine 重启后需要新的提示词。
+- **按调用列出 agent**——agent 用当前令牌调用过之后（本次运行或更早的运行中），设置面板就会列出它，因此用户已从中移除该服务器的 agent 在令牌更换前仍会被列出；发送旧令牌的 agent 仅凭其 User-Agent 识别，且只计 Host 启动以来的请求。
 - **空白 Session**——已连接 agent 的 Session 没有轮次，因此 Session 列表把它显示为「新会话」，在其游戏项目中点击「新会话」会打开它；在尚未登录任何 provider 时，窗口显示它会弹出「开始使用」对话框。
 - **只创建新文件夹**——`create_game_project` 只创建新的文件夹；已有的、不在临时文件夹中的文件夹会在某个游戏工具调用第一次指定它时成为游戏项目，同时创建发起调用的 agent 的 Session。新项目不会成为之后 Godot 调用的默认项目；在某次调用传入 `project` 之前，这些调用仍使用该 agent 上一次的项目。
 - **只有新项目带有指引**——新游戏指引经由 `create_game_project` 的结果送达 agent，因此在 agent 或用户以其他方式创建的文件夹中制作游戏的 agent 收不到指引；agent 会把指引当作来自工具的文本，其分量低于其用户自己的指令。
 - **按位置判断临时**——服务器按文件夹所在的位置判断一次性工作：agent 存放在其他位置的文件夹仍会成为游戏项目，而用户保留在临时文件夹中的游戏只有在用户添加它之后才会成为游戏项目。不属于任何游戏项目的 Session 在打开其他 Session 后就会离开 Session 列表，其标题栏也不显示「扩展」「导出 / 分享」与「多人联机」按钮，因为这些按钮作用于游戏项目。
 - **没有对话记录**——已连接 agent 的工具调用显示在它自己的 harness 中，而不在 Session 里；Session 在「游戏」标签页中显示它的游戏。
 - **指令被 harness 截断**——Claude Code 只把指令的前 4,096 个字符交给它的模型，因此指令只有概述，指南只能通过 `search_game_tools` 到达 agent，而概述必须容纳在其中：在随附的十六个 provider 下，概述为 4,070 个字符（包括 `wasd` 那一行中的 Explore 地址和 `godot` 那一行中的 Godot 版本），不缩短其他描述，新 provider 的那一行只剩 26 个字符可用；某次注册使概述变长超限时，服务器会发出警告。概述超长时，先被截掉的是告诉 agent 指令完整的最后一行，然后是插件列表的末尾。
-- **启动时的等待**——在 WASD Engine 启动期间连接的 agent 会等待插件加载，最多等待 `readyTimeoutMs`；更晚才加载完的插件不在该 agent 的概述中（MCP 只发送一次概述），它会通过其工具的 `tools/list_changed` 和 `search_game_tools` 到达该 agent。
+- **agent 只连接一次**——Claude Code 在会话开始时连接 MCP 服务器，这次尝试失败后不会再试，因此在 WASD Engine 关闭时开始的会话没有 WASD Engine 的工具，直到用户用 `/mcp` 重新连接该服务器或开始新的会话；在没有 agent 调用过时，设置面板会这样提示。调用在 WASD Engine 关闭期间失败的会话会在约 13 分钟内反复重试该服务器，然后同样停止。
+- **启动时的等待**——在 WASD Engine 启动期间连接的 agent 会等待插件加载，最多等待 `readyTimeoutMs`；更晚才加载完的插件，以及在各自 MCP 服务器启动之前的 Blender、GIMP 与 SuperCollider 的工具，不在该 agent 的概述中（MCP 只发送一次概述），也不在它保留的工具列表中，它们通过 `search_game_tools` 和 `call_game_tool` 到达该 agent。
 - **无状态服务**——同一 agent 的两个实例在每个项目中共用它的 Session、项目默认值与游戏，除非它们的 Godot 调用给出不同的 `session` 名称；它们对 Blender、GIMP 与 SuperCollider 工具的调用若未给出 `session`，则各共用一个 worker。
 - **2025 客户端的取消**——使用 2025 修订版的客户端以 `notifications/cancelled` 请求取消调用，该请求到达的是另一个独立的服务器，无法到达正在运行的调用，因此调用只会在其请求关闭或其工具的时限到达时结束。
-- **Free 选择与指令**——用户选择继续使用 Free 之后，agent 在连接时收到的指令仍保留消耗用量的 provider 的行，只有其下一个工具结果中的提示说明它们已关闭；它们的工具会从其列表中移除，对它们的调用也找不到工具。服务器对每个 agent 身份只提示一次，因此同一 agent 的两个实例（例如两个 Claude Code 会话）中，只有先发起调用的那个会收到提示。其他 provider 的指南和描述仍可能提到这些工具，例如 SuperCollider 的描述提到了 ElevenLabs。
+- **Free 选择与指令**——用户选择继续使用 Free 之后，agent 在连接时收到的指令仍保留消耗用量的 provider 的行，只有其下一个工具结果中的提示说明它们已关闭；它们的工具仍留在它保留的工具列表中，对它们的调用找不到工具。服务器对每个 agent 身份只提示一次，因此同一 agent 的两个实例（例如两个 Claude Code 会话）中，只有先发起调用的那个会收到提示。其他 provider 的指南和描述仍可能提到这些工具，例如 SuperCollider 的描述提到了 ElevenLabs。
 - **确认页面按进程有效**——封存确认状态的密钥存在于服务器进程中，因此 Host 重启后的重试会收到一个请 agent 再次调用该工具的错误结果；客户端展示过的页面仍然有效，指明该页面的工具可以列出等待确认的内容，`wasd_server_status` 即是如此。
 
 <a id="dev-note"></a>

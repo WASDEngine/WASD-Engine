@@ -8,7 +8,7 @@ afterEach(() => {
 })
 
 function view(overrides: Partial<GameMcpView> = {}): GameMcpView {
-  return { state: 'listening', clients: [], ...overrides }
+  return { state: 'listening', clients: [], outdated: [], ...overrides }
 }
 
 /** A stream the spec feeds by hand. */

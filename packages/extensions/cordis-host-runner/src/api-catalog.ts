@@ -9901,7 +9901,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameMcpServerState',
-    declaration: 'export type GameMcpServerState = \'starting\' | \'listening\' | \'failed\';',
+    declaration: 'export type GameMcpServerState = \'starting\' | \'listening\' | \'standby\' | \'failed\';',
   },
   {
     name: 'GameMcpTool',
@@ -9917,7 +9917,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameMcpView',
-    declaration: 'export interface GameMcpView {\n    readonly state: GameMcpServerState;\n    readonly url?: string;\n    readonly prompt?: string;\n    readonly message?: string;\n    readonly clients: readonly GameMcpClientView[];\n}',
+    declaration: 'export interface GameMcpView {\n    readonly state: GameMcpServerState;\n    readonly url?: string;\n    readonly prompt?: string;\n    readonly message?: string;\n    readonly clients: readonly GameMcpClientView[];\n    readonly outdated: readonly GameMcpClientView[];\n}',
   },
   {
     name: 'GameProjectCreateRequest',

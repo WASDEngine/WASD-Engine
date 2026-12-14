@@ -1,9 +1,12 @@
-/** The access token lives in a file only the user can read, survives restarts, and is checked in constant time. */
+/**
+ * The access token lives in a file only the user can read, survives restarts, is checked in constant time, and is
+ * proved by the HMAC of a challenge without being sent.
+ */
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { authorizes, loadToken } from '../src/token.ts'
+import { authorizes, carriesToken, isChallenge, loadToken, newChallenge, provesToken, tokenFingerprint, tokenProof } from '../src/token.ts'
 import { setupPrompt } from '../src/prompt.ts'
 
 const folders: string[] = []
@@ -50,6 +53,49 @@ describe('authorizes', () => {
     expect(authorizes(`Bearer ${token}x`, token)).toBe(false)
     expect(authorizes(`Basic ${token}`, token)).toBe(false)
     expect(authorizes(null, token)).toBe(false)
+  })
+})
+
+describe('carriesToken', () => {
+  it('tells a header in the format of a token, as an agent set up with an earlier token sends, from other headers', () => {
+    expect(carriesToken(`Bearer ${'b'.repeat(43)}`)).toBe(true)
+    expect(carriesToken(`bearer ${'b'.repeat(43)}`)).toBe(true)
+    expect(carriesToken(`Bearer ${'b'.repeat(42)}`)).toBe(false)
+    expect(carriesToken(`Bearer ${'b'.repeat(42)}=`)).toBe(false)
+    expect(carriesToken(`Basic ${'b'.repeat(43)}`)).toBe(false)
+    expect(carriesToken(null)).toBe(false)
+  })
+})
+
+describe('tokenProof', () => {
+  const token = 'a'.repeat(43)
+
+  it('proves the token for one challenge without containing it', () => {
+    const challenge = newChallenge()
+    expect(isChallenge(challenge)).toBe(true)
+    expect(newChallenge()).not.toBe(challenge)
+    const proof = tokenProof(token, challenge)
+    expect(proof).toMatch(/^[A-Za-z0-9_-]{43}$/u)
+    expect(proof).not.toContain(token)
+    expect(provesToken(proof, token, challenge)).toBe(true)
+    expect(provesToken(proof, 'b'.repeat(43), challenge)).toBe(false)
+    expect(provesToken(proof, token, newChallenge())).toBe(false)
+    expect(provesToken(tokenProof('b'.repeat(43), challenge), token, challenge)).toBe(false)
+    expect(provesToken('', token, challenge)).toBe(false)
+  })
+
+  it('refuses challenges in another format', () => {
+    expect(isChallenge('c'.repeat(43))).toBe(true)
+    expect(isChallenge('c'.repeat(44))).toBe(false)
+    expect(isChallenge('c'.repeat(42) + '/')).toBe(false)
+    expect(isChallenge('')).toBe(false)
+  })
+
+  it('gives each token its own fingerprint, which differs from the token and its proofs', () => {
+    expect(tokenFingerprint(token)).toBe(tokenFingerprint(token))
+    expect(tokenFingerprint(token)).not.toBe(tokenFingerprint('b'.repeat(43)))
+    expect(tokenFingerprint(token)).not.toContain(token)
+    expect(tokenFingerprint(token)).not.toBe(tokenProof(token, token))
   })
 })
 

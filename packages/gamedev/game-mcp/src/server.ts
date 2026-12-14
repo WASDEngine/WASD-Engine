@@ -5,6 +5,12 @@
  * every other name through the catalog, once the service lets this call run: WASD Engine refuses every call while no
  * one is signed in. The caller's identity reaches each request as its authentication information.
  *
+ * The server advertises no `tools.listChanged`, so an agent holds no request open between its calls. Claude Code
+ * subscribes to the list changes of a server that advertises them with a `subscriptions/listen` stream; when WASD Engine
+ * quits, it tries that server again for about 13 minutes and then stops using it for the rest of its session. Without
+ * the stream, an agent's first call after WASD Engine opens again reaches the new run. An agent keeps the tool list it
+ * received when it connected, and `call_game_tool` calls a tool that its list lacks.
+ *
  * The response to every request is an event stream that starts as soon as the request arrives and carries keep-alive
  * comments every 15 seconds, so an agent that waits a fixed time for a response to begin, as Claude Code waits 60
  * seconds, keeps waiting for a tool call that runs longer, such as a release that uploads a large build. While a call
@@ -286,7 +292,7 @@ export function createGameMcpHandler(serving: GameMcpServing, report: (error: Er
     const catalog = serving.catalog
     // oxlint-disable-next-line typescript/no-deprecated -- unlike McpServer, the low-level Server lists JSON Schemas unchanged.
     const server = new Server({ name: SERVER_NAME, title: 'WASD Engine', version: SERVER_VERSION }, {
-      capabilities: { tools: { listChanged: true } },
+      capabilities: { tools: {} },
       instructions: catalog.instructions(),
       requestState: { verify },
     })
