@@ -1,5 +1,7 @@
+import { execFileSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { access, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { access, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -25,7 +27,16 @@ let root: string
 let site: FakeSite
 let signedIn: boolean
 
-async function computer(name: string): Promise<Computer> {
+/**
+ * Set up one computer.
+ * @param name - its name.
+ * @param options - its account refresh time, how many of the account's newest versions a download brings into History,
+ * and a list that collects its sync warnings, which otherwise fail the test.
+ * @returns the computer.
+ */
+async function computer(
+  name: string, options: { readonly accountRefreshMs?: number; readonly downloadVersions?: number; readonly warnings?: string[] } = {},
+): Promise<Computer> {
   const dataRoot = join(root, `data-${name}`)
   await mkdir(dataRoot, { recursive: true })
   await writeFile(join(dataRoot, 'device.json'), JSON.stringify({ format: 1, id: randomUUID(), name }))
@@ -33,7 +44,7 @@ async function computer(name: string): Promise<Computer> {
   const history = new ProjectHistory({
     dataRoot,
     git: () => Promise.resolve(git?.path),
-    excludes: { patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], maxFileBytes: 1024 * 1024 },
+    excludes: { patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept' },
     limits: { timeoutMs: 30_000, outputMaxBytes: 64 * 1024 * 1024 },
     maxProjectFiles: 1000,
     maxProjectBytes: 64 * 1024 * 1024,
@@ -48,12 +59,15 @@ async function computer(name: string): Promise<Computer> {
     dataRoot,
     access: () => Promise.resolve(signedIn ? { origin: site.origin, token: site.token, account: ACCOUNT } : undefined),
     requestTimeoutMs: 10_000,
-    accountRefreshMs: 0,
+    accountRefreshMs: options.accountRefreshMs ?? 0,
     holdMs: 60_000,
-    downloadVersions: 500,
+    downloadVersions: options.downloadVersions ?? 500,
     fetcher: site.fetch,
-    warn: (message) => { throw new Error(message) },
-    filesChanged: (_project, cause, changed) => { notes.push({ cause, changed }) },
+    warn: (message) => {
+      if (options.warnings === undefined) throw new Error(message)
+      options.warnings.push(message)
+    },
+    filesChanged: (_project, cause, outcome) => { notes.push({ cause, changed: outcome.changed }) },
     work,
   })
   return { history, sync, notes }
@@ -133,6 +147,98 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     expect(laptop.notes).toEqual([{ cause, changed: [{ path: 'level2.tscn', change: 'added' }] }])
   })
 
+  it('remembers the version it made the account\'s latest, so the next sync before a reread of the account uploads', async () => {
+    const laptop = await computer('Laptop', { accountRefreshMs: 60_000 })
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    await turn(laptop, project, 'Make the frog jump', () => writeFile(join(folder, 'player.gd'), 'jump\n'))
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    await turn(laptop, project, 'Add a level', () => writeFile(join(folder, 'level.tscn'), 'level\n'))
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    expect(site.projects.get(project.id)?.current).toBe((await project.store.latest())?.id)
+  })
+
+  it('downloads a game once when asked twice at once', async () => {
+    const laptop = await computer('Laptop')
+    const desktop = await computer('Desktop')
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    await turn(laptop, project, 'Start', () => writeFile(join(folder, 'a.gd'), 'a\n'))
+    await laptop.sync.sync(project)
+    const parent = join(root, 'Desktop games')
+    const [first, second] = await Promise.all([desktop.sync.download(project.id, parent), desktop.sync.download(project.id, parent)])
+    expect(second).toBe(first)
+    expect(await readdir(parent)).toEqual(['Space Frogs'])
+  })
+
+  it('renames the account\'s game only when this computer\'s folder was renamed', async () => {
+    const laptop = await computer('Laptop')
+    const desktop = await computer('Desktop')
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    await turn(laptop, project, 'Start', () => writeFile(join(folder, 'a.gd'), 'a\n'))
+    await laptop.sync.sync(project)
+    const parent = join(root, 'Desktop games')
+    await mkdir(join(parent, 'Space Frogs'), { recursive: true })
+    const copy = await desktop.sync.download(project.id, parent)
+    expect(copy).toBe(join(await realpath(parent), 'Space Frogs 2'))
+    await desktop.sync.sync(await open(desktop, copy))
+    expect(site.projects.get(project.id)?.name).toBe('Space Frogs')
+    await rename(folder, join(root, 'Frog Quest'))
+    const moved = await open(laptop, join(root, 'Frog Quest'))
+    expect(moved.id).toBe(project.id)
+    await laptop.sync.sync(moved)
+    expect(site.projects.get(project.id)?.name).toBe('Frog Quest')
+  })
+
+  it('uploads the version another computer saved when it backs a purged game up again, so a new computer can download it', async () => {
+    const laptop = await computer('Laptop')
+    const desktop = await computer('Desktop')
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    await turn(laptop, project, 'Start', () => writeFile(join(folder, 'a.gd'), 'a\n'))
+    await laptop.sync.sync(project)
+    const copy = await desktop.sync.download(project.id, join(root, 'Desktop games'))
+    const there = await open(desktop, copy)
+    idle(project.id)
+    await turn(desktop, there, 'Add a boss', () => writeFile(join(copy, 'boss.gd'), 'boss\n'))
+    await desktop.sync.sync(there)
+    await laptop.sync.sync(project)
+    expect(await readFile(join(folder, 'boss.gd'), 'utf8')).toBe('boss\n')
+    await desktop.sync.trash(project.id, true)
+    site.purge(project.id)
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'deleted' })
+    expect(await laptop.sync.include(project, true)).toEqual({ state: 'up-to-date' })
+    const tablet = await computer('Tablet')
+    const third = await tablet.sync.download(project.id, join(root, 'Tablet games'))
+    expect(await readFile(join(third, 'boss.gd'), 'utf8')).toBe('boss\n')
+  })
+
+  it('asks for new links when storage refuses one, and keeps the packs it read when a fetch stops', async () => {
+    const laptop = await computer('Laptop')
+    const desktop = await computer('Desktop')
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    await turn(laptop, project, 'First', () => writeFile(join(folder, 'a.gd'), 'a\n'))
+    await laptop.sync.sync(project)
+    const copy = await desktop.sync.download(project.id, join(root, 'Desktop games'))
+    const there = await open(desktop, copy)
+    await turn(laptop, project, 'Second', () => writeFile(join(folder, 'b.gd'), 'b\n'))
+    await laptop.sync.sync(project)
+    await turn(laptop, project, 'Third', () => writeFile(join(folder, 'c.gd'), 'c\n'))
+    await laptop.sync.sync(project)
+    const [, second = '', third = ''] = site.projects.get(project.id)?.packs.keys() ?? []
+    const downloads = (sha256: string): number => site.requests.filter(request => request === `GET /packs/${sha256}`).length
+    // A refused link is asked for again once; refused again, the fetch stops after the packs it read.
+    site.refusedDownloads.set(third, 2)
+    expect(await desktop.sync.sync(there)).toEqual({ state: 'error', error: 'refused' })
+    expect([downloads(second), downloads(third)]).toEqual([1, 2])
+    site.refusedDownloads.set(third, 1)
+    await desktop.sync.sync(there)
+    expect([downloads(second), downloads(third)]).toEqual([1, 4])
+    expect(await readFile(join(copy, 'c.gd'), 'utf8')).toBe('c\n')
+  })
+
   it('downloads into a numbered folder when the name is taken', async () => {
     const laptop = await computer('Laptop')
     const desktop = await computer('Desktop')
@@ -168,6 +274,29 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     idle(project.id)
     await desktop.sync.sync(there)
     expect(await readFile(join(copy, 'player.gd'), 'utf8')).toBe('one\nTWO\nthree\nfour\nFIVE\n')
+  })
+
+  it('offers no combining once this computer\'s History lacks the version both computers last shared', async () => {
+    // A download brings only the account's newest version into the laptop's History, as when the account holds more
+    // newer versions than a download brings in.
+    const laptop = await computer('Laptop', { downloadVersions: 1 })
+    const desktop = await computer('Desktop')
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    await laptop.sync.sync(project)
+    const shared = (await project.store.latest())?.id
+    const copy = await desktop.sync.download(project.id, join(root, 'Desktop games'))
+    const there = await open(desktop, copy)
+    idle(project.id)
+    await turn(desktop, there, 'Rename two', () => writeFile(join(copy, 'player.gd'), 'one\nTWO\nthree\nfour\nfive\n'))
+    await desktop.sync.sync(there)
+    idle(project.id)
+    await turn(laptop, project, 'Rename five', () => writeFile(join(folder, 'player.gd'), 'one\ntwo\nthree\nfour\nFIVE\n'))
+    // Pruning takes a version out of History this way, as it does while the laptop is signed out and no pass keeps it.
+    execFileSync(git?.path ?? 'git', ['--git-dir', join(root, 'data-Laptop', 'stores', project.id), 'update-ref', '-d', `refs/wasd/versions/${shared}`])
+    expect(await laptop.sync.sync(project)).toMatchObject({ state: 'diverged', canCombine: false, latest: { label: 'Rename two', deviceName: 'Desktop' } })
+    await expect(laptop.sync.resolve(project, 'combine')).rejects.toMatchObject({ name: 'SyncError', code: 'no-base' })
+    expect(await readFile(join(folder, 'player.gd'), 'utf8')).toBe('one\ntwo\nthree\nfour\nFIVE\n')
   })
 
   it('keeps this computer\'s version or uses the account\'s, as the user chooses', async () => {
@@ -241,7 +370,7 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     expect(site.projects.has(mine.id)).toBe(true)
   })
 
-  it('leaves out a game the user excluded and reports a full account', async () => {
+  it('leaves out a game the user excluded and reports a full account, which learns of the changes that cannot upload', async () => {
     const laptop = await computer('Laptop')
     const folder = await gameFolder('Space Frogs')
     const project = await open(laptop, folder)
@@ -249,6 +378,9 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     expect(site.projects.size).toBe(0)
     site.quotaBytes = 10
     expect(await laptop.sync.include(project, true)).toEqual({ state: 'error', error: 'storage-full' })
+    const [status] = site.projects.get(project.id)?.devices.values() ?? []
+    expect(status).toEqual({ base_version: null, changed_since: expect.any(String) as string, waiting_bytes: expect.any(Number) as number })
+    expect(status?.waiting_bytes).toBeGreaterThan(0)
     site.quotaBytes = 1024 * 1024 * 1024
     site.offline = true
     expect(await laptop.sync.sync(project)).toEqual({ state: 'error', error: 'offline' })
@@ -371,6 +503,35 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     expect(record?.packs.size).toBe(2)
     expect(record?.current).toBe((await project.store.latest())?.id)
     expect([...record?.versions.values() ?? []].map(version => version.label)).toEqual(expect.arrayContaining(['Add the music', 'Make the frog jump']))
+  })
+
+  it('completes a pack in parts only while its file is the pack, and else uploads the pack again from its first part', async () => {
+    const warnings: string[] = []
+    const laptop = await computer('Laptop', { warnings })
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    await turn(laptop, project, 'Add the music', () => writeFile(join(folder, 'music.ogg'), randomBytes(6000)))
+    site.partBytes = 1024
+    const file = join(root, 'data-Laptop', 'stores', project.id, 'upload.pack')
+    site.onPartUpload = (number) => {
+      if (number !== 1) return
+      site.onPartUpload = undefined
+      // Another program changes the pack file while its parts upload.
+      const bytes = readFileSync(file)
+      bytes.writeUInt8(255 - bytes.readUInt8(bytes.length - 1), bytes.length - 1)
+      writeFileSync(file, bytes)
+    }
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'error', error: 'failed' })
+    expect(warnings).toEqual([expect.stringContaining('changed while it uploaded') as string])
+    const [pack = ''] = site.projects.get(project.id)?.packs.keys() ?? []
+    expect(site.projects.get(project.id)?.packs.get(pack)?.complete).toBe(false)
+    const sent = site.partUploads.length
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    expect(site.restarts).toEqual([pack])
+    expect(site.partUploads.slice(sent)).toEqual(site.partUploads.slice(0, sent))
+    const desktop = await computer('Desktop')
+    const copy = await desktop.sync.download(project.id, join(root, 'Desktop games'))
+    expect(await readFile(join(copy, 'music.ogg'))).toEqual(await readFile(join(folder, 'music.ogg')))
   })
 
   it('reads the account\'s versions in pages the site allows when it fetches a version', async () => {

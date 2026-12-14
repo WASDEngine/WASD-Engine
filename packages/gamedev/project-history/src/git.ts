@@ -6,7 +6,7 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { devNull } from 'node:os'
+import { devNull, homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -80,7 +80,7 @@ export class StoreGit {
    * @param workTree - the project folder.
    * @param limits - bounds of every command.
    */
-  constructor(readonly executable: string, readonly gitDir: string, readonly workTree: string, private readonly limits: GitLimits) {
+  constructor(readonly executable: string, readonly gitDir: string, readonly workTree: string, readonly limits: GitLimits) {
     this.env = storeEnvironment(gitDir, workTree)
   }
 
@@ -272,4 +272,57 @@ export async function gitAtLeast(executable: string, minimum: string, timeoutMs:
   const [major = 0, minor = 0] = minimum.split('.').map(Number)
   const [foundMajor, foundMinor] = [Number(found[1]), Number(found[2])]
   return foundMajor > major || (foundMajor === major && foundMinor >= minor)
+}
+
+/**
+ * A lookup that keeps what it found and repeats a search that found nothing once `retryMs` passed since that search
+ * ended, so a program installed meanwhile is found without a restart. Callers during a search share it.
+ * @param find - the search, which answers undefined when it finds nothing.
+ * @param retryMs - milliseconds after a search that found nothing before the next search.
+ * @param now - the current time, in milliseconds.
+ * @returns the lookup.
+ */
+export function retryingLookup(
+  find: () => Promise<string | undefined>, retryMs: number, now: () => number = Date.now,
+): () => Promise<string | undefined> {
+  let found: Promise<string | undefined> | undefined
+  let missedAt: number | undefined
+  return () => {
+    if (found === undefined || (missedAt !== undefined && now() - missedAt >= retryMs)) {
+      missedAt = undefined
+      found = find().then((path) => {
+        if (path === undefined) missedAt = now()
+        return path
+      })
+    }
+    return found
+  }
+}
+
+/**
+ * The user's global Git ignore file: `core.excludesFile` of the user's global Git configuration, read in this process's
+ * environment, or Git's default when it is unset, `$XDG_CONFIG_HOME/git/ignore` or `~/.config/git/ignore`.
+ * @param executable - absolute path of the Git program.
+ * @param timeoutMs - milliseconds the lookup may run.
+ * @returns the file's path, absolute or relative to the project folder, or undefined when Git cannot tell or the
+ * setting is empty.
+ */
+export async function userExcludesFile(executable: string, timeoutMs: number): Promise<string | undefined> {
+  const { GIT_DIR: _dir, GIT_WORK_TREE: _workTree, GIT_INDEX_FILE: _index, ...env } = process.env
+  const answer = await new Promise<{ readonly code: number | null; readonly text: string }>((settle) => {
+    const child = spawn(executable, ['config', '--global', '--includes', '--path', '--get', 'core.excludesFile'], {
+      cwd: tmpdir(), env: { ...env, GIT_TERMINAL_PROMPT: '0' }, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], timeout: timeoutMs,
+    })
+    let text = ''
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => { text += chunk })
+    child.on('error', () => { settle({ code: null, text: '' }) })
+    child.on('close', (code) => { settle({ code, text }) })
+  })
+  // Exit status 1: the setting is unset.
+  if (answer.code === 1) {
+    const config = process.env['XDG_CONFIG_HOME']
+    return join(config !== undefined && config !== '' ? config : join(homedir(), '.config'), 'git', 'ignore')
+  }
+  const file = answer.text.replace(/\r?\n$/u, '')
+  return answer.code === 0 && file !== '' ? file : undefined
 }

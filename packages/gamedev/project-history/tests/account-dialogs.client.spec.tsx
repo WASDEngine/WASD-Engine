@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 /**
  * The account's dialogs: the backup question, asked once per run of an account that has not answered and has games
- * here; Continue a game, which opens a game this computer holds, downloads one it lacks, or restores a deleted one,
+ * here, whose settings are read again while signed out or after a failed read; Continue a game, which opens a game
+ * this computer holds, downloads one it lacks, or restores a deleted one, one at a time also after the dialog closes,
  * and which the Create game project dialog offers while the account backs up games; and the dialog that asks before it
  * downloads and opens a read-only copy of a game that a Desktop link names.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { fileSizeText } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -98,6 +100,56 @@ describe('backup question', () => {
     expect(read).toHaveBeenCalledTimes(3)
     controller.dispose()
   })
+
+  it('reads again after a read that failed or rejected, and asks once one succeeds', async () => {
+    vi.useFakeTimers()
+    const read = vi.fn<() => Promise<Outcome<BackupSettingsView>>>()
+      .mockResolvedValueOnce({ ok: false, code: 'failed', message: 'Bad gateway.' })
+      .mockRejectedValueOnce(new Error('The connection closed.'))
+      .mockResolvedValue({ ok: true, value: UNDECIDED })
+    const warn = vi.fn()
+    const controller = new BackupQuestion(read, accepted, 30_000, warn)
+    controller.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(controller.state.getSnapshot().open).toBe(false)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(warn).toHaveBeenCalledWith('project-history: reading the backup settings failed', expect.any(Error))
+    expect(controller.state.getSnapshot().open).toBe(false)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(controller.state.getSnapshot().open).toBe(true)
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(read).toHaveBeenCalledTimes(3)
+    controller.dispose()
+  })
+
+  it('reads once at a time, reads at once when started while the next read waits, and stops once disposed', async () => {
+    vi.useFakeTimers()
+    const failed: Outcome<BackupSettingsView> = { ok: false, code: 'failed', message: 'Bad gateway.' }
+    const read = vi.fn(async (): Promise<Outcome<BackupSettingsView>> => failed)
+    const controller = new BackupQuestion(read, accepted, 30_000, vi.fn())
+    controller.start()
+    controller.start()
+    expect(read).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(0)
+    controller.start()
+    expect(read).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(read).toHaveBeenCalledTimes(3)
+
+    // A read that answers after disposal leaves no read waiting.
+    const last = Promise.withResolvers<Outcome<BackupSettingsView>>()
+    read.mockReturnValueOnce(last.promise)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(read).toHaveBeenCalledTimes(4)
+    controller.dispose()
+    last.resolve(failed)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(read).toHaveBeenCalledTimes(4)
+    expect(controller.state.getSnapshot().open).toBe(false)
+  })
 })
 
 const LATEST = { id: brandString<VersionId>('v9'), label: 'Boss fight', createdAt: Date.now() - 60 * 60_000, deviceName: 'Laptop' }
@@ -115,9 +167,9 @@ describe('Continue a game', () => {
       accountProjects: vi.fn(async (): Promise<Outcome<AccountProjectsView>> => ({ ok: true, value: view })),
       backupSettings: vi.fn(async (): Promise<Outcome<BackupSettingsView>> => ({ ok: true, value: SETTINGS_ON })),
       gamesFolder: vi.fn(async (): Promise<string | undefined> => '/Users/me/Documents/WASD Engine'),
-      download: vi.fn(async (projectId: string): Promise<Outcome<{ directory: string; workspaceId: string }>> => ({ ok: true, value: { directory: `/games/${projectId}`, workspaceId: 'workspace-9' } })),
+      download: vi.fn(async (projectId: string): Promise<Outcome<DownloadedProjectView>> => ({ ok: true, value: { directory: `/games/${projectId}`, workspaceId: brandString<WorkspaceId>('workspace-9') } })),
       restoreBackup: vi.fn(async (): Promise<Outcome<null>> => ({ ok: true, value: null })),
-      workspaceOf: vi.fn(async () => 'workspace-1'),
+      workspaceOf: vi.fn(async () => brandString<WorkspaceId>('workspace-1')),
       openWorkspace: vi.fn(async () => {}),
       ...overrides,
     }
@@ -185,7 +237,7 @@ describe('Continue a game', () => {
   })
 
   it('says why a download failed on the game\'s row and keeps the dialog open', async () => {
-    const download = vi.fn(async (): Promise<Outcome<{ directory: string; workspaceId: string }>> => ({ ok: false, code: 'projectHistory/no-space', message: 'no space' }))
+    const download = vi.fn(async (): Promise<Outcome<DownloadedProjectView>> => ({ ok: false, code: 'projectHistory/no-space', message: 'no space' }))
     const { games } = bench({ signedIn: true, projects: [game('Racer')] }, { download })
     await openDialog(games)
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: en['continue.download'] })) })
@@ -196,6 +248,47 @@ describe('Continue a game', () => {
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: en['continue.download'] })) })
     expect(screen.getByRole('alert').textContent).toBe(en['continue.noFolder'])
     expect(noFolder.dependencies.download).not.toHaveBeenCalled()
+  })
+
+  it('keeps a download running after the dialog closes and shows it running when the dialog opens again, so it starts once', async () => {
+    const downloaded = Promise.withResolvers<Outcome<DownloadedProjectView>>()
+    const download = vi.fn(async (): Promise<Outcome<DownloadedProjectView>> => await downloaded.promise)
+    const { games, dependencies } = bench({ signedIn: true, projects: [game('Racer'), game('Cube', { directory: '/games/cube' })] }, { download })
+    await openDialog(games)
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: en['continue.download'] })) })
+    expect(within(row('Racer')).getByRole('button', { name: en['continue.downloading'] })).toHaveProperty('disabled', true)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['continue.close'] })) })
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    await openDialog(games)
+    await screen.findByText('Racer')
+    expect(within(row('Racer')).getByRole('button', { name: en['continue.downloading'] })).toHaveProperty('disabled', true)
+    expect(within(row('Cube')).getByRole('button', { name: en['continue.open'] })).toHaveProperty('disabled', true)
+    act(() => { games.download('id-Racer') })
+    expect(download).toHaveBeenCalledOnce()
+
+    await act(async () => { downloaded.resolve({ ok: true, value: { directory: '/games/Racer', workspaceId: brandString<WorkspaceId>('workspace-9') } }) })
+    expect(dependencies.openWorkspace).toHaveBeenCalledWith('workspace-9')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('says why a download failed while the dialog was closed once it opens again, until it closes', async () => {
+    const downloaded = Promise.withResolvers<Outcome<DownloadedProjectView>>()
+    const download = vi.fn(async (): Promise<Outcome<DownloadedProjectView>> => await downloaded.promise)
+    const { games } = bench({ signedIn: true, projects: [game('Racer')] }, { download })
+    await openDialog(games)
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: en['continue.download'] })) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['continue.close'] })) })
+    await act(async () => { downloaded.resolve({ ok: false, code: 'projectHistory/no-space', message: 'no space' }) })
+
+    await openDialog(games)
+    await screen.findByText('Racer')
+    expect(within(row('Racer')).getByRole('alert').textContent).toBe(en['continue.noSpace'])
+    expect(within(row('Racer')).getByRole('button', { name: en['continue.download'] })).toHaveProperty('disabled', false)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['continue.close'] })) })
+    await openDialog(games)
+    await screen.findByText('Racer')
+    expect(within(row('Racer')).queryByRole('alert')).toBeNull()
   })
 
   it('restores a deleted game and reads the list again', async () => {
@@ -268,7 +361,7 @@ describe('read-only copy dialog', () => {
     return { links, takePlaytests, arrive, listeners }
   }
 
-  function copies(downloadCopy: CopyDependencies['downloadCopy'] = async () => ({ ok: true, value: { directory: '/games/Space Frogs', workspaceId: 'workspace-copy' } })) {
+  function copies(downloadCopy: CopyDependencies['downloadCopy'] = async () => ({ ok: true, value: { directory: '/games/Space Frogs', workspaceId: brandString<WorkspaceId>('workspace-copy') } })) {
     const dependencies = {
       gamesFolder: vi.fn(async (): Promise<string | undefined> => '/Users/me/Documents/WASD Engine'),
       downloadCopy: vi.fn(downloadCopy),

@@ -1,13 +1,20 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { execFile } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { devNull, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { promisify } from 'node:util'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findSystemGit } from '@deepseek-ai/dsh-git-runtime'
 import { UndoConflictError, VersionStore, type VersionMeta } from '../src/store.ts'
+import { foldsCase } from './file-system.ts'
 
 const git = await findSystemGit()
+const run = promisify(execFile)
 const limits = { timeoutMs: 30_000, outputMaxBytes: 64 * 1024 * 1024 }
-const excludes = { patterns: ['.godot/', 'recordings/*.mp4'], maxFileBytes: 1024 * 1024 }
+const excludes = { patterns: ['.godot/', 'recordings/*.mp4'], maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept' }
+/** Bytes over {@link excludes}' size limit. */
+const LARGE = 2 * 1024 * 1024
 
 let root: string
 let project: string
@@ -19,6 +26,14 @@ async function open(name = 'store', folder = project): Promise<VersionStore> {
   return await VersionStore.open(git.path, join(root, name), folder, excludes, limits)
 }
 
+/** Run Git as the user's own repository would, in a folder of the project, without the user's Git configuration. */
+async function userGit(folder: string, ...args: string[]): Promise<void> {
+  if (git === undefined) throw new Error('git is required')
+  await run(git.path, ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], {
+    cwd: folder, env: { ...process.env, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' },
+  })
+}
+
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsh-project-history-'))
   project = join(root, 'Space Frogs')
@@ -28,6 +43,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.unstubAllEnvs()
   await rm(root, { recursive: true, force: true })
 })
 
@@ -52,7 +68,7 @@ describe.skipIf(git === undefined)('VersionStore', () => {
     await mkdir(join(project, 'recordings'))
     await writeFile(join(project, 'recordings', 'run.mp4'), 'video')
     await writeFile(join(project, 'recordings', 'notes.txt'), 'kept')
-    await writeFile(join(project, 'big.bin'), Buffer.alloc(2 * 1024 * 1024))
+    await writeFile(join(project, 'big.bin'), Buffer.alloc(LARGE))
     await writeFile(join(project, '.gitignore'), 'ignored.txt\n')
     await writeFile(join(project, 'ignored.txt'), 'x')
     await mkdir(join(project, '.git'))
@@ -66,16 +82,63 @@ describe.skipIf(git === undefined)('VersionStore', () => {
     expect(await store.changes(next.version)).toEqual([{ path: 'big.bin', change: 'added' }])
   })
 
-  it('keeps bytes exactly, line endings included, whatever the project\'s .gitattributes says', async () => {
-    await writeFile(join(project, '.gitattributes'), '* text=auto eol=lf\n*.gd filter=lfs\n')
+  it('leaves out what the user\'s own Git ignores outside .gitignore files: its info/exclude and the global ignore file', async () => {
+    await userGit(project, 'init', '--quiet', '--template=')
+    await mkdir(join(project, '.git', 'info'), { recursive: true })
+    await writeFile(join(project, '.git', 'info', 'exclude'), 'secret.txt\n')
+    const ignoreFile = join(root, 'global-ignore')
+    await writeFile(ignoreFile, '*.psd\n')
+    const config = join(root, 'global-config')
+    await writeFile(config, `[core]\n\texcludesFile = ${ignoreFile.replaceAll('\\', '/')}\n`)
+    vi.stubEnv('GIT_CONFIG_GLOBAL', config)
+    await writeFile(join(project, 'secret.txt'), 'x')
+    await writeFile(join(project, 'art.psd'), 'x')
+    const store = await open()
+    const { version } = await store.snapshot(meta('turn-start'))
+    expect((await store.changes(version)).map(file => file.path)).toEqual(['project.godot', 'scenes/main.tscn'])
+  })
+
+  it('keeps the files of nested Git repositories as ordinary files, whether or not they have a commit', async () => {
+    const tool = join(project, 'addons', 'tool')
+    const draft = join(project, 'addons', 'draft')
+    await mkdir(join(tool, 'build'), { recursive: true })
+    await mkdir(draft, { recursive: true })
+    await writeFile(join(tool, 'plugin.gd'), 'extends EditorPlugin\n')
+    await writeFile(join(tool, '.gitignore'), 'build/\n')
+    await writeFile(join(tool, 'build', 'out.bin'), 'built')
+    await writeFile(join(draft, 'idea.gd'), 'extends Node\n')
+    await userGit(tool, 'init', '--quiet', '--template=')
+    await userGit(tool, 'add', '.')
+    await userGit(tool, 'commit', '--quiet', '-m', 'First')
+    await userGit(draft, 'init', '--quiet', '--template=')
+    const store = await open()
+    const { version } = await store.snapshot(meta('turn-start'))
+    expect((await store.changes(version)).map(file => file.path)).toEqual([
+      'addons/draft/idea.gd', 'addons/tool/.gitignore', 'addons/tool/plugin.gd', 'project.godot', 'scenes/main.tscn',
+    ])
+    await writeFile(join(tool, 'plugin.gd'), 'extends EditorPlugin\n# changed\n')
+    const { version: next } = await store.snapshot(meta('turn'))
+    expect(await store.changes(next)).toEqual([{ path: 'addons/tool/plugin.gd', change: 'modified' }])
+    // A version of the nested files restores as files, not as a link to the nested repository's commit.
+    await store.restore(version)
+    expect(await readFile(join(tool, 'plugin.gd'), 'utf8')).toBe('extends EditorPlugin\n')
+  })
+
+  it('keeps bytes exactly, line endings and encodings included, whatever the project\'s .gitattributes says', async () => {
+    await writeFile(join(project, '.gitattributes'), '* text=auto eol=lf\n*.gd filter=lfs\n*.txt working-tree-encoding=UTF-16\n*.cfg ident\n')
     await writeFile(join(project, 'crlf.gd'), 'a\r\nb\r\n')
+    await writeFile(join(project, 'plain.txt'), 'plain\n')
+    await writeFile(join(project, 'id.cfg'), 'version = "$Id$"\n')
     const store = await open()
     const { version } = await store.snapshot(meta('turn-start'))
     expect((await store.readFile(version, 'crlf.gd'))?.toString('utf8')).toBe('a\r\nb\r\n')
-    await writeFile(join(project, 'crlf.gd'), 'changed')
+    expect((await store.readFile(version, 'plain.txt'))?.toString('utf8')).toBe('plain\n')
+    for (const file of ['crlf.gd', 'plain.txt', 'id.cfg']) await writeFile(join(project, file), 'changed')
     await store.snapshot(meta('turn'))
     await store.restore(version)
     expect(await readFile(join(project, 'crlf.gd'), 'utf8')).toBe('a\r\nb\r\n')
+    expect(await readFile(join(project, 'plain.txt'), 'utf8')).toBe('plain\n')
+    expect(await readFile(join(project, 'id.cfg'), 'utf8')).toBe('version = "$Id$"\n')
   })
 
   it('restores a whole version, deleting files it lacks and leaving excluded files alone', async () => {
@@ -86,8 +149,9 @@ describe.skipIf(git === undefined)('VersionStore', () => {
     await mkdir(join(project, '.godot'))
     await writeFile(join(project, '.godot', 'cache'), 'kept')
     await store.snapshot(meta('turn', 'Add a player'))
-    const changed = await store.restore(before)
-    expect(changed).toEqual([{ path: 'player.gd', change: 'deleted' }, { path: 'scenes/main.tscn', change: 'modified' }])
+    expect(await store.restore(before)).toEqual({
+      changed: [{ path: 'player.gd', change: 'deleted' }, { path: 'scenes/main.tscn', change: 'modified' }], kept: undefined,
+    })
     await expect(stat(join(project, 'player.gd'))).rejects.toThrow()
     expect(await readFile(join(project, 'scenes', 'main.tscn'), 'utf8')).toBe('[gd_scene format=3]\n')
     expect(await readFile(join(project, '.godot', 'cache'), 'utf8')).toBe('kept')
@@ -100,11 +164,66 @@ describe.skipIf(git === undefined)('VersionStore', () => {
     await writeFile(join(project, 'scenes', 'main.tscn'), 'changed\n')
     await writeFile(join(project, 'player.gd'), 'extends Node\n')
     await store.snapshot(meta('turn'))
-    expect(await store.restore(before, ['scenes/main.tscn'])).toEqual([{ path: 'scenes/main.tscn', change: 'modified' }])
+    expect((await store.restore(before, ['scenes/main.tscn'])).changed).toEqual([{ path: 'scenes/main.tscn', change: 'modified' }])
     expect(await readFile(join(project, 'scenes', 'main.tscn'), 'utf8')).toBe('[gd_scene format=3]\n')
     expect(await readFile(join(project, 'player.gd'), 'utf8')).toBe('extends Node\n')
     await store.restore(before, ['player.gd'])
     await expect(stat(join(project, 'player.gd'))).rejects.toThrow()
+  })
+
+  it('moves files no version holds out of a restore\'s way, into a kept folder that versions leave out', async () => {
+    await writeFile(join(project, 'data.bin'), 'small\n')
+    await mkdir(join(project, 'level'))
+    await writeFile(join(project, 'level', 'one.tscn'), 'one\n')
+    const store = await open()
+    const { version: before } = await store.snapshot(meta('turn-start'))
+    await rm(join(project, 'data.bin'))
+    await rm(join(project, 'level'), { recursive: true })
+    await store.snapshot(meta('turn'))
+    // Files too large for versions take the places of a file and of a folder that the earlier version holds.
+    await writeFile(join(project, 'data.bin'), Buffer.alloc(LARGE, 1))
+    await writeFile(join(project, 'level'), Buffer.alloc(LARGE, 2))
+    await store.snapshot(meta('timer'))
+    const restored = await store.restore(before)
+    expect(restored.changed).toEqual([{ path: 'data.bin', change: 'added' }, { path: 'level/one.tscn', change: 'added' }])
+    if (restored.kept === undefined) throw new Error('nothing was kept')
+    expect(restored.kept.paths).toEqual(['data.bin', 'level'])
+    expect(restored.kept.folder).toMatch(/^\.wasdengine\/kept\/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z$/u)
+    const kept = join(project, ...restored.kept.folder.split('/'))
+    expect((await stat(join(kept, 'data.bin'))).size).toBe(LARGE)
+    expect((await stat(join(kept, 'level'))).size).toBe(LARGE)
+    expect(await readFile(join(project, 'data.bin'), 'utf8')).toBe('small\n')
+    expect(await readFile(join(project, 'level', 'one.tscn'), 'utf8')).toBe('one\n')
+    expect(await readFile(join(project, '.wasdengine', 'kept', '.gitignore'), 'utf8')).toBe('*\n')
+    const { version: after } = await store.snapshot(meta('restore'), { force: true })
+    expect(after.tree).toBe(before.tree)
+  })
+
+  it('replaces a folder that holds only versioned files without keeping anything', async () => {
+    await writeFile(join(project, 'notes'), 'a file\n')
+    const store = await open()
+    const { version: before } = await store.snapshot(meta('turn-start'))
+    await rm(join(project, 'notes'))
+    await mkdir(join(project, 'notes'))
+    await writeFile(join(project, 'notes', 'one.txt'), 'one\n')
+    await store.snapshot(meta('turn'))
+    expect(await store.restore(before)).toEqual({
+      changed: [{ path: 'notes', change: 'added' }, { path: 'notes/one.txt', change: 'deleted' }], kept: undefined,
+    })
+    expect(await readFile(join(project, 'notes'), 'utf8')).toBe('a file\n')
+  })
+
+  it.skipIf(!foldsCase)('follows a file renamed only in letter case and restores the spelling a version holds', async () => {
+    await writeFile(join(project, 'Player.gd'), 'extends Node\n')
+    const store = await open()
+    const { version: before } = await store.snapshot(meta('turn-start'))
+    await rename(join(project, 'Player.gd'), join(project, 'player.gd'))
+    const { version: renamed } = await store.snapshot(meta('turn'))
+    expect(new Set(await store.changes(renamed))).toEqual(new Set([{ path: 'Player.gd', change: 'deleted' }, { path: 'player.gd', change: 'added' }]))
+    expect((await store.restore(before)).kept).toBeUndefined()
+    expect((await readdir(project)).filter(name => name.toLowerCase() === 'player.gd')).toEqual(['Player.gd'])
+    expect(await readFile(join(project, 'Player.gd'), 'utf8')).toBe('extends Node\n')
+    expect((await store.snapshot(meta('restore'))).version.tree).toBe(before.tree)
   })
 
   it('undoes a turn and keeps later changes that combine with it', async () => {
@@ -117,12 +236,26 @@ describe.skipIf(git === undefined)('VersionStore', () => {
     const { version: end } = await store.snapshot({ ...meta('turn', 'Change things'), turnStart: start.id })
     await writeFile(join(project, 'notes.txt'), 'one\nTWO\nthree\nfour\nFIVE\n')
     await store.snapshot(meta('timer'))
-    const changed = await store.applyChange(end, start)
-    expect(changed).toEqual([
-      { path: 'notes.txt', change: 'modified' }, { path: 'player.gd', change: 'deleted' }, { path: 'scenes/main.tscn', change: 'added' },
-    ])
+    expect(await store.applyChange(end, start)).toEqual({
+      changed: [{ path: 'notes.txt', change: 'modified' }, { path: 'player.gd', change: 'deleted' }, { path: 'scenes/main.tscn', change: 'added' }],
+      kept: undefined,
+    })
     expect(await readFile(join(project, 'notes.txt'), 'utf8')).toBe('one\ntwo\nthree\nfour\nFIVE\n')
     expect(await readFile(join(project, 'scenes', 'main.tscn'), 'utf8')).toBe('[gd_scene format=3]\n')
+  })
+
+  it.skipIf(process.platform === 'win32')('keeps a later change of a file\'s executable bit when it undoes a turn', async () => {
+    await writeFile(join(project, 'build.sh'), 'one\ntwo\nthree\nfour\nfive\n')
+    const store = await open()
+    const { version: start } = await store.snapshot(meta('turn-start'))
+    await writeFile(join(project, 'build.sh'), 'one\nTWO\nthree\nfour\nfive\n')
+    const { version: end } = await store.snapshot({ ...meta('turn'), turnStart: start.id })
+    await writeFile(join(project, 'build.sh'), 'one\nTWO\nthree\nfour\nFIVE\n')
+    await chmod(join(project, 'build.sh'), 0o755)
+    await store.snapshot(meta('timer'))
+    expect((await store.applyChange(end, start)).changed).toEqual([{ path: 'build.sh', change: 'modified' }])
+    expect(await readFile(join(project, 'build.sh'), 'utf8')).toBe('one\ntwo\nthree\nfour\nFIVE\n')
+    expect((await stat(join(project, 'build.sh'))).mode & 0o111).not.toBe(0)
   })
 
   it('refuses to undo a turn whose file changed again in the same place, and changes nothing', async () => {
@@ -139,6 +272,30 @@ describe.skipIf(git === undefined)('VersionStore', () => {
     expect(await readFile(join(project, 'notes.txt'), 'utf8')).toBe('three\n')
   })
 
+  it('refuses to undo a turn whose file changed again in many places, and changes nothing', async () => {
+    // Twelve changed lines, each five unchanged lines from the next, so that the merge counts twelve conflicts.
+    const text = (word: string): string => Array.from({ length: 72 }, (_, index) => index % 6 === 0 ? `${word} ${index}\n` : `line ${index}\n`).join('')
+    await writeFile(join(project, 'notes.txt'), text('one'))
+    const store = await open()
+    const { version: start } = await store.snapshot(meta('turn-start'))
+    await writeFile(join(project, 'notes.txt'), text('two'))
+    const { version: end } = await store.snapshot(meta('turn'))
+    await writeFile(join(project, 'notes.txt'), text('three'))
+    await store.snapshot(meta('timer'))
+    await expect(store.applyChange(end, start)).rejects.toEqual(new UndoConflictError(['notes.txt']))
+    expect(await readFile(join(project, 'notes.txt'), 'utf8')).toBe(text('three'))
+  })
+
+  it('reports each file it may not touch as a conflict, and changes nothing', async () => {
+    const store = await open()
+    const { version: start } = await store.snapshot(meta('turn-start'))
+    await writeFile(join(project, 'player.gd'), 'extends Node\n')
+    await writeFile(join(project, 'enemy.gd'), 'extends Node\n')
+    const { version: end } = await store.snapshot({ ...meta('turn'), turnStart: start.id })
+    await expect(store.applyChange(end, start, new Set(['enemy.gd', 'untouched.gd']))).rejects.toEqual(new UndoConflictError(['enemy.gd']))
+    expect(await readFile(join(project, 'player.gd'), 'utf8')).toBe('extends Node\n')
+  })
+
   it('combines another computer\'s change with this computer\'s, file by file', async () => {
     await writeFile(join(project, 'notes.txt'), 'one\ntwo\nthree\nfour\nfive\n')
     const store = await open()
@@ -151,9 +308,30 @@ describe.skipIf(git === undefined)('VersionStore', () => {
     await writeFile(join(project, 'notes.txt'), 'ONE\ntwo\nthree\nfour\nfive\n')
     await writeFile(join(project, 'mine.gd'), 'extends Node2D\n')
     await store.snapshot(meta('turn'))
-    expect(await store.applyChange(base, theirs)).toEqual([{ path: 'notes.txt', change: 'modified' }, { path: 'theirs.gd', change: 'added' }])
+    expect((await store.applyChange(base, theirs)).changed).toEqual([{ path: 'notes.txt', change: 'modified' }, { path: 'theirs.gd', change: 'added' }])
     expect(await readFile(join(project, 'notes.txt'), 'utf8')).toBe('ONE\ntwo\nthree\nfour\nFIVE\n')
     expect(await readFile(join(project, 'mine.gd'), 'utf8')).toBe('extends Node2D\n')
+  })
+
+  it('tells whether files changed only toward a version, and how many of a version\'s files a folder holds', async () => {
+    await writeFile(join(project, 'a.txt'), '1')
+    await writeFile(join(project, 'b.txt'), '1')
+    const store = await open()
+    const { version: from } = await store.snapshot(meta('turn-start'))
+    await writeFile(join(project, 'a.txt'), '2')
+    await writeFile(join(project, 'b.txt'), '2')
+    const { version: target } = await store.snapshot(meta('sync'))
+    // A restore of `target` that stopped after its first file.
+    await writeFile(join(project, 'b.txt'), '1')
+    const { version: partway } = await store.snapshot(meta('timer'))
+    expect(await store.changedToward(from, partway, target)).toBe(true)
+    await writeFile(join(project, 'a.txt'), '3')
+    const { version: other } = await store.snapshot(meta('timer'))
+    expect(await store.changedToward(from, other, target)).toBe(false)
+    expect(await store.filesPresent(target, 200)).toEqual({ checked: 4, found: 4 })
+    await rm(join(project, 'a.txt'))
+    expect(await store.filesPresent(target, 200)).toEqual({ checked: 4, found: 3 })
+    expect((await store.filesPresent(target, 2)).checked).toBe(2)
   })
 
   it('moves versions to another store through a pack and lists them there', async () => {
@@ -181,6 +359,27 @@ describe.skipIf(git === undefined)('VersionStore', () => {
     expect((await other.snapshot(meta('timer'))).created).toBe(false)
   })
 
+  it('packs only the files the receiver lacks, and tells a version whose files a store lacks', async () => {
+    await writeFile(join(project, 'art.png'), randomBytes(200 * 1024))
+    const store = await open()
+    const { version: first } = await store.snapshot(meta('turn-start'))
+    await writeFile(join(project, 'player.gd'), 'extends Node\n')
+    const { version: second } = await store.snapshot(meta('turn'))
+    const firstPack = join(root, 'first.pack')
+    const secondPack = join(root, 'second.pack')
+    expect((await store.writePack([first.id], [], firstPack)).bytes).toBeGreaterThan(200 * 1024)
+    // The second version holds the first one's picture too, which the receiver has already.
+    expect((await store.writePack([second.id], [first.id], secondPack)).bytes).toBeLessThan(4 * 1024)
+    const elsewhere = join(root, 'Elsewhere')
+    await mkdir(elsewhere)
+    const other = await open('other-store', elsewhere)
+    await other.readPack(secondPack)
+    expect(await other.present([first.id, second.id])).toEqual([second.id])
+    expect(await other.complete([second.id])).toBe(false)
+    await other.readPack(firstPack)
+    expect(await other.complete([first.id, second.id])).toBe(true)
+  })
+
   it('prunes old versions to one per hour, then one per day, and keeps the ones it is told to', async () => {
     const store = await open()
     const versions = []
@@ -194,5 +393,21 @@ describe.skipIf(git === undefined)('VersionStore', () => {
     expect(removed.sort()).toEqual([versions[1]!.id, versions[2]!.id].sort())
     await store.compact()
     expect((await store.list()).map(version => version.id)).toEqual([versions[3]!.id, versions[0]!.id])
+  })
+
+  it('keeps the version that started a kept turn, so the turn can still be undone', async () => {
+    const store = await open()
+    const { version: start } = await store.snapshot(meta('turn-start'))
+    await writeFile(join(project, 'a.txt'), 'a')
+    const { version: end } = await store.snapshot({ ...meta('turn'), turnStart: start.id })
+    for (const name of ['b.txt', 'c.txt']) {
+      await writeFile(join(project, name), name)
+      await store.snapshot(meta('timer'))
+    }
+    const latest = await store.latest()
+    const removed = await store.prune({ keepAllMs: -1, keepHourlyMs: 10 * 60 * 60 * 1000 }, new Set([end.id]), latest!.createdAt)
+    expect(removed).not.toContain(start.id)
+    expect(removed).not.toContain(end.id)
+    expect(await store.get(start.id)).toBeDefined()
   })
 })

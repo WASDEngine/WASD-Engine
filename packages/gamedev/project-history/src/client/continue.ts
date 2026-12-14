@@ -1,9 +1,12 @@
 /**
  * The Continue a game dialog's state and actions: the account's game projects with where each is on this computer.
  * Open shows a game this computer holds; Download puts a game this computer lacks into the games folder the Create game
- * project dialog suggests and opens it; Restore brings a deleted game back from the account's trash. The Create game
- * project dialog offers the dialog while an account is signed in that backs up games.
+ * project dialog suggests and opens it; Restore brings a deleted game back from the account's trash. One action runs at
+ * a time, and it goes on after the dialog closes: the dialog shows it running when it opens again, or why it failed, so
+ * a game never downloads twice at once. The Create game project dialog offers the dialog while an account is signed in
+ * that backs up games.
  */
+import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { AccountProjectsView, BackupSettingsView, DownloadedProjectView } from '../types.ts'
 import type { Outcome } from './model.ts'
@@ -21,9 +24,9 @@ export interface ContinueState {
     | { readonly state: 'loading' }
     | { readonly state: 'failed'; readonly message: string }
     | { readonly state: 'ready'; readonly view: AccountProjectsView }
-  /** The game an action runs on, or undefined. */
+  /** The game an action runs on, or undefined; closing the dialog keeps it until the action ends. */
   readonly working: string | undefined
-  /** The latest failed action, or undefined. */
+  /** The latest failed action, or undefined; closing the dialog clears it, and an action that fails meanwhile sets it. */
   readonly failed: ContinueFailure | undefined
 }
 
@@ -36,9 +39,9 @@ export interface ContinueDependencies {
   readonly download: (projectId: string, parent: string) => Promise<Outcome<DownloadedProjectView>>
   readonly restoreBackup: (projectId: string) => Promise<Outcome<null>>
   /** The Workspace of a folder, registering the folder when no Workspace has it; rejects on failure. */
-  readonly workspaceOf: (directory: string) => Promise<string>
+  readonly workspaceOf: (directory: string) => Promise<WorkspaceId>
   /** Show a Workspace's Session; rejects on failure. */
-  readonly openWorkspace: (workspaceId: string) => Promise<void>
+  readonly openWorkspace: (workspaceId: WorkspaceId) => Promise<void>
 }
 
 const CLOSED: ContinueState = { open: false, loaded: { state: 'loading' }, working: undefined, failed: undefined }
@@ -62,15 +65,16 @@ export class ContinueGames {
     })
   }
 
-  /** Show the dialog and read the account's games. */
+  /** Show the dialog and read the account's games, with the action that runs, or why one failed while it was closed. */
   open(): void {
-    this.state.set({ ...CLOSED, open: true })
+    const { working, failed } = this.state.getSnapshot()
+    this.state.set({ ...CLOSED, open: true, working, failed })
     this.reload()
   }
 
-  /** Close the dialog; a running action still finishes. */
+  /** Close the dialog and the failure it showed; a running action goes on, and no other starts until it ends. */
   close(): void {
-    this.state.set(CLOSED)
+    this.state.set({ ...CLOSED, working: this.state.getSnapshot().working })
   }
 
   /** Read the account's games again. */
@@ -121,7 +125,8 @@ export class ContinueGames {
   }
 
   /**
-   * Run one action on a game, one at a time; a done action that showed a game closes the dialog.
+   * Run one action on a game, one at a time, whether or not the dialog shows; a done action that showed a game closes
+   * the dialog.
    * @param projectId - the game.
    * @param action - the action.
    * @param closes - whether success closes the dialog; otherwise the list is read again.
@@ -132,7 +137,7 @@ export class ContinueGames {
     const failed = (error: unknown): Outcome<unknown> => ({ ok: false, code: 'failed', message: error instanceof Error ? error.message : String(error) })
     void action().catch(failed).then((answer) => {
       if (answer.ok && closes) {
-        this.close()
+        this.state.set(CLOSED)
         return
       }
       this.state.set({ ...this.state.getSnapshot(), working: undefined, failed: answer.ok ? undefined : { projectId, failure: answer } })

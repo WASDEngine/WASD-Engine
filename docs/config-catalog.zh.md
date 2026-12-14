@@ -4575,7 +4575,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-project-history`
 
 - `inject`: `typert`
-- `source`: [`packages/gamedev/project-history/src/index.ts:38`](../packages/gamedev/project-history/src/index.ts)
+- `source`: [`packages/gamedev/project-history/src/index.ts:40`](../packages/gamedev/project-history/src/index.ts)
 
 ```ts config-catalog
 /** Configuration of the `project-history` row; every field but `dataRoot` has a default. */
@@ -4607,6 +4607,8 @@ export interface Config {
   keepHourlyDays: number
   /** Absolute path of the Git program the stores use, instead of the shipped Git or the computer's own. */
   gitPath?: string
+  /** Milliseconds after a search that found no Git before the next search, so Git installed meanwhile is found. */
+  gitRetryMs: number
   /** Milliseconds one Git command may run. */
   gitTimeoutMs: number
   /** Bytes of output one Git command may return. */

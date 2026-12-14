@@ -126,6 +126,9 @@ export interface UploadedPart {
   readonly etag: string
 }
 
+/** A page of versions, each with its time as the site wrote it, which the next page's cursor repeats. */
+const VersionPage = z.object({ versions: z.array(z.looseObject({ id: CommitId, created_at: z.string() })) })
+
 const VersionAnswer = z.object({
   moved: z.boolean(),
   reason: z.string().nullable().default(null),
@@ -282,10 +285,12 @@ export class ProjectsApi {
    * @param projectId - the project's id.
    * @param sha256 - the SHA-256 of the pack's bytes.
    * @param bytes - its size.
+   * @param restart - whether a multipart upload of the pack starts over, without the parts storage holds of it.
    * @returns where its bytes go, or null when the account already holds it.
    */
-  async createPack(projectId: string, sha256: string, bytes: number): Promise<PackUpload | null> {
-    const answer = await this.request('POST', `${encodeURIComponent(projectId)}/packs`, { sha256, bytes }, z.object({ upload: Upload.nullable() }))
+  async createPack(projectId: string, sha256: string, bytes: number, restart = false): Promise<PackUpload | null> {
+    const body = { sha256, bytes, ...(restart ? { restart } : {}) }
+    const answer = await this.request('POST', `${encodeURIComponent(projectId)}/packs`, body, z.object({ upload: Upload.nullable() }))
     return answer.upload
   }
 
@@ -341,24 +346,29 @@ export class ProjectsApi {
   }
 
   /**
-   * The account's versions of a project, newest first, read in pages of at most {@link VERSIONS_PAGE_MAX}.
+   * The account's newest versions of a project, newest first, read in pages of at most {@link VERSIONS_PAGE_MAX}. Each
+   * page after the first starts after the last version of the one before, by its time as the site wrote it and its id,
+   * so versions saved at the same moment are neither skipped nor repeated.
    * @param projectId - the project's id.
-   * @param before - only versions saved before this time, in milliseconds since the epoch.
    * @param limit - at most this many.
    * @returns the versions.
    */
-  async versions(projectId: string, before: number | undefined, limit: number): Promise<AccountVersion[]> {
+  async versions(projectId: string, limit: number): Promise<AccountVersion[]> {
     const versions: AccountVersion[] = []
-    let until = before
+    let after: { readonly createdAt: string; readonly id: string } | undefined
     while (versions.length < limit) {
       const asked = Math.min(limit - versions.length, VERSIONS_PAGE_MAX)
-      const query = new URLSearchParams({ limit: String(asked), ...(until === undefined ? {} : { before: new Date(until).toISOString() }) })
-      const answer = await this.request('GET', `${encodeURIComponent(projectId)}/versions?${query.toString()}`, undefined,
-        z.object({ versions: z.array(AccountVersion) }))
-      versions.push(...answer.versions)
+      const cursor = after === undefined ? {} : { before: after.createdAt, before_id: after.id }
+      const query = new URLSearchParams({ limit: String(asked), ...cursor })
+      const answer = await this.request('GET', `${encodeURIComponent(projectId)}/versions?${query.toString()}`, undefined, VersionPage)
+      for (const item of answer.versions) {
+        const parsed = AccountVersion.safeParse(item)
+        if (!parsed.success) throw new AccountApiError(200, 'invalid_response', 'The WASD Engine site\'s list of versions lacks expected fields.')
+        versions.push(parsed.data)
+      }
       const last = answer.versions.at(-1)
       if (last === undefined || answer.versions.length < asked) break
-      until = last.created_at
+      after = { createdAt: last.created_at, id: last.id }
     }
     return versions
   }
@@ -402,7 +412,8 @@ export class ProjectsApi {
 
   /**
    * Send a pack's bytes to the links the site signed: of a multipart upload, only the parts it lacks, so an upload that
-   * outlasted its links goes on where it stopped. A part that fails is sent again twice before the upload fails.
+   * outlasted its links goes on where it stopped. Each request carries the Content-MD5 of the bytes read for it, which
+   * storage checks. A part that fails is sent again twice before the upload fails.
    * @param file - the pack file.
    * @param bytes - its size.
    * @param upload - where its bytes go.
@@ -470,7 +481,8 @@ export class ProjectsApi {
       try {
         // A part is at most the site's part size, so it is read whole and sent with its exact length.
         const body = await readPart(file, start, length)
-        response = await this.fetcher(url, { method: 'PUT', body, headers: { ...headers }, redirect: 'error', signal })
+        const md5 = createHash('md5').update(body).digest('base64')
+        response = await this.fetcher(url, { method: 'PUT', body, headers: { ...headers, 'content-md5': md5 }, redirect: 'error', signal })
       } catch (error) {
         cause = error
       }
@@ -500,7 +512,12 @@ export class ProjectsApi {
     } catch (error) {
       throw new AccountApiError(0, 'network', `The WASD Engine site could not be reached: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
     }
-    const text = await response.text()
+    let text: string
+    try {
+      text = await response.text()
+    } catch (error) {
+      throw new AccountApiError(0, 'network', `The WASD Engine site's answer broke off: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
+    }
     let value: unknown
     try {
       value = text === '' ? {} : JSON.parse(text)

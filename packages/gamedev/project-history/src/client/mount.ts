@@ -59,7 +59,10 @@ export const CONTINUE_ORDER = 10
  */
 const STATUS_POLL_MS = 5000
 
-/** Milliseconds between reads of the backup settings while no account is signed in, so the question follows a sign-in. */
+/**
+ * Milliseconds between reads of the backup settings while no account is signed in or after a read failed, so the
+ * question follows a sign-in and a failed read is tried again.
+ */
 const SIGNED_OUT_POLL_MS = 30_000
 
 function registerUi(ctx: Context): void {
@@ -88,7 +91,7 @@ function registerUi(ctx: Context): void {
     const answer = await outcome(() => ctx.remote.gameProject.defaults())
     return answer.ok ? answer.value.directory ?? undefined : undefined
   }
-  const openWorkspace = (workspaceId: string): Promise<void> => ctx.uiWorkspace.openWorkspace(brandString<WorkspaceId>(workspaceId))
+  const openWorkspace = (workspaceId: WorkspaceId): Promise<void> => ctx.uiWorkspace.openWorkspace(workspaceId)
   const continueGames = new ContinueGames({
     accountProjects: () => outcome(() => remote.accountProjects()),
     backupSettings: operations.backupSettings,

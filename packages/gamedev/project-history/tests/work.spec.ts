@@ -1,6 +1,7 @@
 /**
  * The count of project history's work, which the plugin's disposal waits on: it waits for counted work and for the
- * work that counted work starts before it ends, and counts failed work as ended without hiding its failure.
+ * work that counted work starts before it ends, counts failed work as ended without hiding its failure, and tells
+ * whether counted work runs, as the Desktop app's update restart asks.
  */
 import { describe, expect, it } from 'vitest'
 import { Work } from '../src/history.ts'
@@ -20,6 +21,18 @@ describe('Work', () => {
     release()
     await idle
     expect(done).toEqual(['first', 'second', 'idle'])
+  })
+
+  it('is busy while counted work runs', async () => {
+    const work = new Work()
+    expect(work.busy).toBe(false)
+    let release!: () => void
+    const tracked = work.track(new Promise<void>((resolve) => { release = resolve }))
+    expect(work.busy).toBe(true)
+    release()
+    await tracked
+    await work.idle()
+    expect(work.busy).toBe(false)
   })
 
   it('counts failed work as ended and gives its failure to the caller', async () => {

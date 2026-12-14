@@ -1,0 +1,246 @@
+/**
+ * Project history on one computer: which id a folder gets as games are copied, moved, renamed, and replaced; the identity
+ * file through restores and new ids; applies of another computer's version that fail or are cut short; and the turns
+ * of Sessions that run at once.
+ */
+import { randomUUID } from 'node:crypto'
+import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { findSystemGit } from '@deepseek-ai/dsh-git-runtime'
+import { Project, ProjectHistory, Work } from '../src/history.ts'
+import { accountFingerprint, readProjectFile, writeProjectFile } from '../src/project-file.ts'
+import { UndoConflictError } from '../src/store.ts'
+import { foldsCase } from './file-system.ts'
+
+const git = await findSystemGit()
+const ACCOUNT = accountFingerprint('user-1')
+const OTHER_ACCOUNT = accountFingerprint('user-2')
+
+let root: string
+let dataRoot: string
+let warnings: string[]
+
+/** The history of this computer, as the app has it after each start. */
+function history(): ProjectHistory {
+  return new ProjectHistory({
+    dataRoot,
+    git: () => Promise.resolve(git?.path),
+    excludes: { patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept' },
+    limits: { timeoutMs: 30_000, outputMaxBytes: 64 * 1024 * 1024 },
+    maxProjectFiles: 1000,
+    maxProjectBytes: 64 * 1024 * 1024,
+    retention: { keepAllMs: 14 * 86_400_000, keepHourlyMs: 60 * 86_400_000 },
+    account: () => Promise.resolve(ACCOUNT),
+    warn: (message) => { warnings.push(message) },
+    work: new Work(),
+  })
+}
+
+async function game(name: string, files: Readonly<Record<string, string>> = { 'project.godot': 'config_version=5\n', 'player.gd': 'extends Node\n' }): Promise<string> {
+  const folder = join(root, name)
+  await mkdir(folder, { recursive: true })
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(dirname(join(folder, path)), { recursive: true })
+    await writeFile(join(folder, path), text)
+  }
+  return await realpath(folder)
+}
+
+async function open(on: ProjectHistory, folder: string): Promise<Project> {
+  const opened = await on.open(folder)
+  if (!(opened instanceof Project)) throw new Error(`not a project: ${opened.state}`)
+  return opened
+}
+
+async function save(on: ProjectHistory, project: Project, kind: 'timer' | 'sync' = 'timer') {
+  return (await project.run(() => on.snapshot(project, { kind, label: '' }))).version
+}
+
+beforeEach(async () => {
+  root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-project-history-')))
+  dataRoot = join(root, 'data')
+  await mkdir(dataRoot)
+  await writeFile(join(dataRoot, 'device.json'), JSON.stringify({ format: 1, id: randomUUID(), name: 'Laptop' }))
+  warnings = []
+})
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true })
+})
+
+describe.skipIf(git === undefined)('ProjectHistory', () => {
+  it('keeps the id of a folder that lost only its identity file, and gives a new game where a deleted one was its own', async () => {
+    const files = { 'project.godot': 'config_version=5\n', 'player.gd': 'a', 'enemy.gd': 'b', 'level.tscn': 'c', 'icon.svg': 'd' }
+    const folder = await game('Space Frogs', files)
+    const first = await open(history(), folder)
+    await save(history(), first)
+    // `git clean -x` or a copy without hidden files takes the identity file; the game's files still tell the folder.
+    await rm(join(folder, '.wasdengine'), { recursive: true })
+    expect((await open(history(), folder)).id).toBe(first.id)
+    // The user deletes the game, and the Create game project dialog makes a new one in the same place.
+    await rm(folder, { recursive: true })
+    await mkdir(folder)
+    const fresh = await open(history(), folder)
+    expect(fresh.id).not.toBe(first.id)
+    expect((await readProjectFile(folder))?.id).toBe(fresh.id)
+    await save(history(), fresh)
+    // A new game with other files, made outside WASD Engine, in the same place.
+    await rm(folder, { recursive: true })
+    await game('Space Frogs', { 'project.godot': 'config_version=5\n', 'boat.gd': 'x' })
+    const other = await open(history(), folder)
+    expect([first.id, fresh.id]).not.toContain(other.id)
+  })
+
+  it('gives a copy of a game its own id, and inside a Git work tree leaves the identity file the user\'s Git tracks', async () => {
+    const original = await game('Space Frogs')
+    const first = await open(history(), original)
+    const repository = join(root, 'repository')
+    await mkdir(join(repository, '.git'), { recursive: true })
+    await cp(original, join(repository, 'Space Frogs'), { recursive: true })
+    const clone = await realpath(join(repository, 'Space Frogs'))
+    const copy = await open(history(), clone)
+    expect(copy.id).not.toBe(first.id)
+    expect((await readProjectFile(clone))?.id).toBe(first.id)
+    expect((await open(history(), clone)).id).toBe(copy.id)
+    expect((await history().known()).find(binding => binding.id === copy.id)?.copyOf).toBe(first.id)
+    await cp(original, join(root, 'Space Frogs copy'), { recursive: true })
+    const loose = await open(history(), join(root, 'Space Frogs copy'))
+    expect([first.id, copy.id]).not.toContain(loose.id)
+    expect((await readProjectFile(loose.directory))?.id).toBe(loose.id)
+    expect((await open(history(), original)).id).toBe(first.id)
+  })
+
+  it.skipIf(!foldsCase)('keeps a game\'s id when its folder is renamed only in letter case', async () => {
+    const folder = await game('Space Frogs')
+    const first = await open(history(), folder)
+    await rename(folder, join(root, 'space frogs'))
+    const renamed = await open(history(), join(root, 'space frogs'))
+    expect(renamed.id).toBe(first.id)
+    expect((await readProjectFile(renamed.directory))?.id).toBe(first.id)
+  })
+
+  it('keeps the folder\'s identity file as it is when it restores a version that holds another', async () => {
+    const folder = await game('Space Frogs')
+    const on = history()
+    const project = await open(on, folder)
+    const before = await save(on, project)
+    await writeProjectFile(folder, { id: project.id, account: OTHER_ACCOUNT })
+    await writeFile(join(folder, 'player.gd'), 'changed\n')
+    const restored = await on.restore(project, before.id)
+    expect(restored.changed).toEqual([{ path: 'player.gd', change: 'modified' }])
+    expect(await readProjectFile(folder)).toEqual({ id: project.id, account: OTHER_ACCOUNT })
+  })
+
+  it('saves a version that holds the new identity file when it gives a game a new id', async () => {
+    const folder = await game('Space Frogs')
+    const on = history()
+    const project = await open(on, folder)
+    await save(on, project)
+    const rekeyed = await on.rekey(project, OTHER_ACCOUNT)
+    expect(rekeyed.id).not.toBe(project.id)
+    const latest = await rekeyed.store.latest()
+    if (latest === undefined) throw new Error('no version')
+    const saved = await rekeyed.store.readFile(latest, '.wasdengine/project.json')
+    expect(JSON.parse(saved?.toString('utf8') ?? 'null')).toMatchObject({ id: rekeyed.id, account: OTHER_ACCOUNT })
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('puts the files back when another computer\'s version cannot be applied, and leaves nothing to replay', async () => {
+    const folder = await game('Space Frogs', { 'project.godot': 'config_version=5\n', 'player.gd': 'one\n', 'locked/a.txt': 'a\n' })
+    const on = history()
+    const project = await open(on, folder)
+    const before = await save(on, project)
+    await writeFile(join(folder, 'player.gd'), 'two\n')
+    await writeFile(join(folder, 'locked', 'b.txt'), 'b\n')
+    const target = await save(on, project, 'sync')
+    await project.run(async () => {
+      await project.store.restore(before)
+      await project.store.setLatest(before)
+    })
+    await chmod(join(folder, 'locked'), 0o555)
+    try {
+      await expect(project.run(() => on.apply(project, target))).rejects.toThrow()
+    } finally {
+      await chmod(join(folder, 'locked'), 0o755)
+    }
+    expect(await readFile(join(folder, 'player.gd'), 'utf8')).toBe('one\n')
+    expect((await project.store.latest())?.id).toBe(before.id)
+    await expect(stat(join(project.store.git.gitDir, 'applying.json'))).rejects.toThrow()
+  })
+
+  it('finishes an apply that a crash cut short only while the files changed toward the version alone', async () => {
+    const folder = await game('Space Frogs', { 'project.godot': 'config_version=5\n', 'a.txt': '1', 'b.txt': '1' })
+    const on = history()
+    const project = await open(on, folder)
+    const before = await save(on, project)
+    await writeFile(join(folder, 'a.txt'), '2')
+    await writeFile(join(folder, 'b.txt'), '2')
+    const target = await save(on, project, 'sync')
+    await project.run(async () => {
+      await project.store.restore(before)
+      await project.store.setLatest(before)
+    })
+    const marker = join(project.store.git.gitDir, 'applying.json')
+    // The crash came after the apply wrote its first file.
+    await writeFile(join(folder, 'a.txt'), '2')
+    await writeFile(marker, JSON.stringify({ format: 2, version: target.id, from: before.id }))
+    const resumed = await open(history(), folder)
+    expect(await readFile(join(folder, 'b.txt'), 'utf8')).toBe('2')
+    expect((await resumed.store.latest())?.id).toBe(target.id)
+    await expect(stat(marker)).rejects.toThrow()
+    // Cut short again, but the user changed a file in another way since.
+    await writeFile(marker, JSON.stringify({ format: 2, version: before.id, from: target.id }))
+    await writeFile(join(folder, 'a.txt'), '3')
+    await open(history(), folder)
+    expect(await readFile(join(folder, 'a.txt'), 'utf8')).toBe('3')
+    expect(await readFile(join(folder, 'b.txt'), 'utf8')).toBe('2')
+    await expect(stat(marker)).rejects.toThrow()
+    expect(warnings.some(message => message.includes('cut short'))).toBe(true)
+    // A mark from before a later version was saved, as a failed apply once left it, replays nothing.
+    await writeFile(marker, JSON.stringify({ format: 2, version: before.id, from: target.id }))
+    await open(history(), folder)
+    expect(await readFile(join(folder, 'a.txt'), 'utf8')).toBe('3')
+    await expect(stat(marker)).rejects.toThrow()
+  })
+
+  it('keeps a Session\'s next turn when it starts before the version that ends the previous turn is saved', async () => {
+    const folder = await game('Space Frogs')
+    const on = history()
+    const project = await open(on, folder)
+    await on.turnStarted(project, 'session-1', 1)
+    await writeFile(join(folder, 'player.gd'), 'first turn\n')
+    const ending = on.turnEnded(project, 'session-1', 1)
+    const starting = on.turnStarted(project, 'session-1', 2)
+    const first = await ending
+    await starting
+    await writeFile(join(folder, 'player.gd'), 'second turn\n')
+    expect(await on.turnEnded(project, 'session-1', 2)).toMatchObject({ kind: 'turn', turn: 2, turnStart: first?.id })
+    expect(project.busy).toBe(false)
+  })
+
+  it('refuses to undo either of two turns that ran at once, and undoes a later turn of one of them', async () => {
+    const folder = await game('Space Frogs', { 'project.godot': 'config_version=5\n', 'a.txt': 'a\n', 'b.txt': 'b\n' })
+    const on = history()
+    const project = await open(on, folder)
+    await on.turnStarted(project, 'session-1', 1)
+    await on.turnStarted(project, 'session-2', 1)
+    await writeFile(join(folder, 'a.txt'), 'A\n')
+    await writeFile(join(folder, 'b.txt'), 'B\n')
+    // The first turn's version holds both turns' changes; the second turn ends with nothing left to save.
+    const first = await on.turnEnded(project, 'session-1', 1)
+    const second = await on.turnEnded(project, 'session-2', 1)
+    if (first === undefined || second === undefined) throw new Error('a turn saved no version')
+    expect(second.id).not.toBe(first.id)
+    await expect(on.undoTurn(project, first.id)).rejects.toBeInstanceOf(UndoConflictError)
+    await expect(on.undoTurn(project, second.id)).rejects.toBeInstanceOf(UndoConflictError)
+    expect(await readFile(join(folder, 'a.txt'), 'utf8')).toBe('A\n')
+    expect(await readFile(join(folder, 'b.txt'), 'utf8')).toBe('B\n')
+    await on.turnStarted(project, 'session-1', 2)
+    await writeFile(join(folder, 'a.txt'), 'AA\n')
+    const later = await on.turnEnded(project, 'session-1', 2)
+    if (later === undefined) throw new Error('the turn saved no version')
+    expect((await on.undoTurn(project, later.id)).changed).toEqual([{ path: 'a.txt', change: 'modified' }])
+    expect(await readFile(join(folder, 'a.txt'), 'utf8')).toBe('A\n')
+  })
+})

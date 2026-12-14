@@ -11,7 +11,6 @@ import { projectFolder } from '../src/client/HistoryTab.tsx'
 import { de, en, es, fr, ja, pt, ru, zh, type ProjectHistoryKey } from '../src/client/locales.ts'
 import { dateText, doneText, failureText, fileName, filesText, syncDot, versionDays, versionTitle } from '../src/client/model.ts'
 import { bannerOf } from '../src/client/SessionViews.tsx'
-import { mergeNewest } from '../src/client/VersionList.tsx'
 import type { ProjectStatusView, SyncView, VersionId, VersionView } from '../src/types.ts'
 
 const t = makeTranslate(en)
@@ -60,19 +59,10 @@ describe('versions', () => {
       'Nothing to restore: the files already match.', 'Restored. 1 file changed.', 'Restored. 2 files changed.',
     ])
     expect(doneText('undone', 4, t)).toBe('Turn undone. 4 files changed.')
+    expect(doneText('restored', 1, t, '.wasdengine/kept/2026-12-13T10-15-30-123Z')).toBe(
+      'Restored. 1 file changed. Files that no version held were in the way and moved to .wasdengine/kept/2026-12-13T10-15-30-123Z.',
+    )
     expect(fileName('scenes/level 1/player.gd')).toBe('player.gd')
-  })
-
-  it('shows the newest page with the older versions the list already showed', () => {
-    const shown = { versions: [version('c', 30), version('b', 20), version('a', 10)], more: false }
-    // A new version arrived; the page of two ends where the shown list continues.
-    expect(mergeNewest({ versions: [version('d', 40), version('c', 30)], more: true }, shown)).toEqual({
-      versions: [version('d', 40), version('c', 30), version('b', 20), version('a', 10)], more: false,
-    })
-    // A complete newest page replaces the list.
-    expect(mergeNewest({ versions: [version('d', 40)], more: false }, shown)).toEqual({ versions: [version('d', 40)], more: false })
-    // Without shown versions older than the page, older ones follow.
-    expect(mergeNewest({ versions: [version('a', 10)], more: true }, shown)).toEqual({ versions: [version('a', 10)], more: true })
   })
 })
 

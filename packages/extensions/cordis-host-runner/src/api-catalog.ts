@@ -3955,15 +3955,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote async restore(directory: string, version: string, paths: readonly string[] | null, signal: AbortSignal): Promise<RestoreResultView>',
         description: 'Restore a version of a game project, or some of its files, after saving the current files as a version.',
         parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'version', description: 'the version\'s id.' }, { name: 'paths', description: 'the files to restore, with `/` separators; null restores every file.' }, { name: 'signal', description: 'cancellation.' }],
-        returns: 'the version the folder now holds and the files that changed.',
+        returns: 'the version the folder now holds, the files that changed, and the folder that received the files no version held that stood where the version\'s files go.',
         throws: ['RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version`; `projectHistory/busy` while a turn runs in the project.'],
       },
       {
         signature: '@Remote async undoTurn(directory: string, version: string, signal: AbortSignal): Promise<RestoreResultView>',
         description: 'Undo the changes of the turn a version ended, keeping later changes that combine with the undo, after saving the current files as a version.',
         parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'version', description: 'the id of the version that ended the turn.' }, { name: 'signal', description: 'cancellation.' }],
-        returns: 'the version the folder now holds and the files that changed.',
-        throws: ['RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version`; `projectHistory/busy`; `projectHistory/conflict` when files changed after the turn in ways the undo cannot combine; nothing changes then.'],
+        returns: 'the version the folder now holds, the files that changed, and the folder that received the files no version held that stood where the undo writes.',
+        throws: ['RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version`; `projectHistory/busy`; `projectHistory/conflict` when files changed after the turn in ways the undo cannot combine, also files that a turn of another Session changed while this turn ran; nothing changes then.'],
       },
       {
         signature: '@Remote async backupSettings(signal: AbortSignal): Promise<BackupSettingsView>',
@@ -3984,7 +3984,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Leave a game project out of backups, or back it up again.',
         parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'included', description: 'whether the project is backed up.' }, { name: 'signal', description: 'cancellation.' }],
         returns: 'the project\'s state afterwards.',
-        throws: ['RemoteError `projectHistory/not-a-project`.'],
+        throws: ['RemoteError `projectHistory/not-a-project`; `projectHistory/account` when the site refuses or cannot be reached.'],
       },
       {
         signature: '@Remote async syncNow(directory: string, signal: AbortSignal): Promise<ProjectStatusView>',
@@ -9125,7 +9125,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'DownloadedProjectView',
-    declaration: 'export interface DownloadedProjectView {\n    readonly directory: string;\n    readonly workspaceId: string;\n}',
+    declaration: 'export interface DownloadedProjectView {\n    readonly directory: string;\n    readonly workspaceId: WorkspaceId;\n}',
   },
   {
     name: 'DraftRow',
@@ -10808,6 +10808,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type JsonValue = null | boolean | number | string | JsonValue[] | {\n    [key: string]: JsonValue;\n};',
   },
   {
+    name: 'KeptFilesView',
+    declaration: 'export interface KeptFilesView {\n    readonly folder: string;\n    readonly paths: readonly string[];\n}',
+  },
+  {
     name: 'KnownSubagentCatalogFields',
     declaration: 'export type KnownSubagentCatalogFields = {\n    readonly mode: \'one-shot\';\n    readonly label?: string;\n} | {\n    readonly mode: \'external\';\n    readonly label?: string;\n    readonly name?: string;\n} | {\n    readonly mode: \'continuable\';\n    readonly label: string;\n    readonly name?: string;\n};',
   },
@@ -12217,7 +12221,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'RestoreResultView',
-    declaration: 'export interface RestoreResultView {\n    readonly version: VersionId;\n    readonly changed: readonly ChangedFileView[];\n}',
+    declaration: 'export interface RestoreResultView {\n    readonly version: VersionId;\n    readonly changed: readonly ChangedFileView[];\n    readonly kept: KeptFilesView | null;\n}',
   },
   {
     name: 'RestoreWorktreeRequest',

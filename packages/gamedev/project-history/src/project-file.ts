@@ -23,6 +23,12 @@ export const PROJECT_FILE = `${STATE_DIR}/project.json`
 /** The mark of a read-only copy of a game, relative to its folder. */
 export const COPY_FILE = `${STATE_DIR}/copy.json`
 
+/**
+ * The folder, relative to the project folder, that receives the files no version holds which stand where a restore, an
+ * undo, or another computer's version writes; a folder named for the time of each restore holds them.
+ */
+export const KEPT_DIR = `${STATE_DIR}/kept`
+
 const ProjectFileSchema = z.object({
   format: z.literal(1),
   id: z.uuid(),
@@ -128,8 +134,18 @@ export async function isGameProject(directory: string): Promise<boolean> {
   if (real === parse(real).root || real === home || dirname(real) === home) return false
   if (real.split(sep).join('/').includes('/.agents/worktrees/')) return false
   if (await exists(join(real, 'project.godot')) || await exists(join(real, ...PROJECT_FILE.split('/')))) return true
+  return await isNewProjectFolder(real)
+}
+
+/**
+ * Whether a folder holds no game file yet: only what the Create game project dialog leaves in a new project folder, a
+ * Git repository, its ignore and attribute files, and WASD Engine's folder.
+ * @param directory - an absolute folder.
+ * @returns whether it holds nothing else; false when it cannot be read.
+ */
+export async function isNewProjectFolder(directory: string): Promise<boolean> {
   try {
-    return (await readdir(real)).every(entry => NEW_PROJECT_ENTRIES.has(entry))
+    return (await readdir(directory)).every(entry => NEW_PROJECT_ENTRIES.has(entry))
   } catch {
     // An unreadable folder holds nothing WASD Engine may keep.
     return false
@@ -145,11 +161,15 @@ export async function isReadOnlyCopy(directory: string): Promise<boolean> {
   return await exists(join(directory, ...COPY_FILE.split('/')))
 }
 
+/** Files of a read-only copy that Godot and the game tools rewrite when they open, import, or export the game. */
+const COPY_WRITABLE_FILES: ReadonlySet<string> = new Set(['project.godot', 'export_presets.cfg'])
+
 /**
  * Make a folder a read-only copy of a game: replace WASD Engine's files in it, the project's identity and its link to a
  * released game among them, with the mark of a copy, and take away write permission from every file but Godot's import
- * settings (`*.import`), which Godot rewrites when it imports the game's assets. Folders stay writable, so Godot and the
- * game tools can add their caches and builds, also in WASD Engine's folder. Links are left as they are.
+ * settings (`*.import`), which Godot rewrites when it imports the game's assets, and the game's `project.godot` and
+ * `export_presets.cfg`, which Godot and the export tools rewrite. Folders stay writable, so Godot and the game tools can
+ * add their caches and builds, also in WASD Engine's folder. Links are left as they are.
  * @param directory - the folder, which holds a version's files.
  */
 export async function markReadOnlyCopy(directory: string): Promise<void> {
@@ -157,6 +177,7 @@ export async function markReadOnlyCopy(directory: string): Promise<void> {
   await rm(state, { recursive: true, force: true })
   for (const entry of await readdir(directory, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile() || entry.name.endsWith('.import')) continue
+    if (entry.parentPath === directory && COPY_WRITABLE_FILES.has(entry.name)) continue
     const file = join(entry.parentPath, entry.name)
     await chmod(file, (await lstat(file)).mode & 0o555)
   }

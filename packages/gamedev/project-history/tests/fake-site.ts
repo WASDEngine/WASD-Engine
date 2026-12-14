@@ -2,9 +2,13 @@
  * An in-memory WASD Engine site for project history's tests: the game projects API of one account and the storage
  * its signed links point at, answering the requests of `ProjectsApi` as the site does: a new computer and a new
  * project or version need backups on, a computer the account does not know gets `device_not_found`, a deleted project
- * takes no pack or version until it is restored, a pack larger than `partBytes` uploads in parts, of which asking
- * again lists the parts storage holds, version lists answer at most 200, a read-only copy of a project is answered
- * only while `copiesAllowed`, and errors carry the site's `{ type: 'error', error: { type, code, message } }` fields.
+ * takes no pack or version until it is restored, a new version names at least one uploaded pack, a pack larger than
+ * `partBytes` uploads in parts, of which asking again lists the parts storage holds, or none when the request asks to
+ * restart the upload, storage checks a sent Content-MD5, completing a pack checks only its size, as the site, which
+ * never reads a pack, does, version lists answer at most 200
+ * newest first and go on before a time and, among versions of that time, before an id, storage refuses the downloads
+ * `refusedDownloads` counts as an expired link is refused, a read-only copy of a project is answered only while
+ * `copiesAllowed`, and errors carry the site's `{ type: 'error', error: { type, code, message } }` fields.
  */
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
@@ -63,8 +67,14 @@ export class FakeSite {
   partBytes: number | undefined = undefined
   /** Part numbers whose next upload storage refuses with 403, as when its link expired. */
   readonly refusedParts = new Set<number>()
+  /** How many of the next downloads of each pack, by SHA-256, storage refuses with 403, as when the link expired. */
+  readonly refusedDownloads = new Map<string, number>()
   /** The parts storage received, as `<sha256>/<number>`. */
   readonly partUploads: string[] = []
+  /** Runs as storage receives each part, before it keeps the part. */
+  onPartUpload: ((number: number) => void) | undefined = undefined
+  /** The packs, by SHA-256, whose upload a request restarted. */
+  readonly restarts: string[] = []
   /** The `limit` of each version list asked for. */
   readonly versionLimits: number[] = []
   private readonly uploads = new Map<string, Map<number, Uint8Array<ArrayBuffer>>>()
@@ -178,6 +188,10 @@ export class FakeSite {
       if (this.usedBytes() + bytes > this.quotaBytes) return error(413, 'storage_full', 'Storage is full.')
       const existing = project.packs.get(sha256)
       if (existing?.complete === true) return json(200, { pack: sha256, upload: null })
+      if (body?.restart === true) {
+        this.restarts.push(sha256)
+        this.uploads.delete(sha256)
+      }
       project.packs.set(sha256, { bytes, complete: false })
       return json(200, { pack: sha256, upload: this.packUpload(sha256, bytes) })
     }
@@ -198,10 +212,7 @@ export class FakeSite {
         }
         this.storage.set(sha256, new Uint8Array(Buffer.concat(joined)))
       }
-      const stored = this.storage.get(sha256)
-      if (stored?.length !== pack.bytes || createHash('sha256').update(stored).digest('hex') !== sha256) {
-        return error(409, 'pack_missing', 'The pack has not uploaded.')
-      }
+      if (this.storage.get(sha256)?.length !== pack.bytes) return error(409, 'pack_missing', 'The pack has not uploaded.')
       this.uploads.delete(sha256)
       pack.complete = true
       return json(200, { ok: true })
@@ -220,9 +231,17 @@ export class FakeSite {
         return error(400, 'invalid_request_error', `limit must be a number from 1 to ${String(VERSIONS_PAGE_MAX)}.`)
       }
       const before = url.searchParams.get('before')
+      const beforeId = url.searchParams.get('before_id')
+      if (beforeId !== null && (before === null || !/^[0-9a-f]{40}$/u.test(beforeId))) {
+        return error(400, 'invalid_request_error', 'before_id must be a version id, given with before.')
+      }
+      // Times in one format compare as text; versions of one time go on by id.
       const versions = [...project.versions.values()]
-        .filter(version => before === null || Date.parse(version.created_at) < Date.parse(before))
-        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+        .filter((version) => {
+          if (before === null || version.created_at < before) return true
+          return version.created_at === before && beforeId !== null && version.id < beforeId
+        })
+        .sort((a, b) => a.created_at === b.created_at ? b.id.localeCompare(a.id) : b.created_at.localeCompare(a.created_at))
         .slice(0, limit)
       return json(200, { versions: versions.map(version => this.versionView(version)) })
     }
@@ -247,7 +266,7 @@ export class FakeSite {
     const existing = project.versions.get(id)
     if (existing === undefined) {
       const packs = (body.packs as string[] | undefined) ?? []
-      if (packs.some(pack => project.packs.get(pack)?.complete !== true)) return error(409, 'pack_missing', 'A pack has not uploaded.')
+      if (packs.length === 0 || packs.some(pack => project.packs.get(pack)?.complete !== true)) return error(409, 'pack_missing', 'A pack has not uploaded.')
       project.versions.set(id, {
         id,
         device_id: String(body.device_id),
@@ -301,19 +320,25 @@ export class FakeSite {
     if (url.pathname.startsWith('/parts/')) {
       const [sha256 = '', number = ''] = url.pathname.slice('/parts/'.length).split('/')
       const body = init?.body
-      if (method !== 'PUT' || !(body instanceof Uint8Array)) return new Response(null, { status: 400 })
+      if (method !== 'PUT' || !(body instanceof Uint8Array) || !matchesMd5(body, init)) return new Response(null, { status: 400 })
       if (this.refusedParts.delete(Number(number))) return new Response(null, { status: 403 })
       this.partUploads.push(`${sha256}/${number}`)
+      this.onPartUpload?.(Number(number))
       this.uploads.get(sha256)?.set(Number(number), new Uint8Array(body))
       return new Response(null, { status: 200, headers: { etag: partTag(Number(number)) } })
     }
     const sha256 = url.pathname.replace('/packs/', '')
     if (method === 'PUT') {
       const body = init?.body
-      if (!(body instanceof Uint8Array)) return new Response(null, { status: 400 })
+      if (!(body instanceof Uint8Array) || !matchesMd5(body, init)) return new Response(null, { status: 400 })
       if (createHash('sha256').update(body).digest('hex') !== sha256) return new Response(null, { status: 400 })
       this.storage.set(sha256, new Uint8Array(body))
       return new Response(null, { status: 200, headers: { etag: '"etag"' } })
+    }
+    const refusals = this.refusedDownloads.get(sha256) ?? 0
+    if (refusals > 0) {
+      this.refusedDownloads.set(sha256, refusals - 1)
+      return new Response(null, { status: 403 })
     }
     const stored = this.storage.get(sha256)
     return stored === undefined ? new Response(null, { status: 404 }) : new Response(stored, { status: 200 })
@@ -346,6 +371,12 @@ export class FakeSite {
       active: Date.now() - holder.active_at < IDLE_MS,
     }
   }
+}
+
+/** Whether a body matches the Content-MD5 sent with it, or none was sent. */
+function matchesMd5(body: Uint8Array, init: RequestInit | undefined): boolean {
+  const sent = new Headers(init?.headers).get('content-md5')
+  return sent === null || createHash('md5').update(body).digest('base64') === sent
 }
 
 /** The ETag storage answers for a part. */

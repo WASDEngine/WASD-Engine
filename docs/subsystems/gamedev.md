@@ -964,7 +964,8 @@ Owner of the versions saved around agent turns, the `projectHistory` Remote, and
  * @param version - the version's id.
  * @param paths - the files to restore, with `/` separators; null restores every file.
  * @param signal - cancellation.
- * @returns the version the folder now holds and the files that changed.
+ * @returns the version the folder now holds, the files that changed, and the folder that received the files no
+ * version held that stood where the version's files go.
  * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version`; `projectHistory/busy` while a
  * turn runs in the project.
  */
@@ -976,9 +977,11 @@ Owner of the versions saved around agent turns, the `projectHistory` Remote, and
  * @param directory - absolute path of the project folder.
  * @param version - the id of the version that ended the turn.
  * @param signal - cancellation.
- * @returns the version the folder now holds and the files that changed.
+ * @returns the version the folder now holds, the files that changed, and the folder that received the files no
+ * version held that stood where the undo writes.
  * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version`; `projectHistory/busy`;
- * `projectHistory/conflict` when files changed after the turn in ways the undo cannot combine; nothing changes then.
+ * `projectHistory/conflict` when files changed after the turn in ways the undo cannot combine, also files that a turn
+ * of another Session changed while this turn ran; nothing changes then.
  */
 @Remote async undoTurn(directory: string, version: string, signal: AbortSignal): Promise<RestoreResultView>
 
@@ -1005,7 +1008,8 @@ Owner of the versions saved around agent turns, the `projectHistory` Remote, and
  * @param included - whether the project is backed up.
  * @param signal - cancellation.
  * @returns the project's state afterwards.
- * @throws RemoteError `projectHistory/not-a-project`.
+ * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/account` when the site refuses or cannot be
+ * reached.
  */
 @Remote async setProjectBackup(directory: string, included: boolean, signal: AbortSignal): Promise<ProjectStatusView>
 

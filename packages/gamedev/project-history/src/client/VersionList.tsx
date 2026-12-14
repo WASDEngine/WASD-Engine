@@ -2,8 +2,9 @@
  * The versions of a game project in the History tab, newest first and grouped by day, each with what saved it, when,
  * on which computer, how many files it changed, and whether the account holds it. A version opens to list the files it
  * changed, each of which can be restored alone. Restore brings back the whole version and Undo turn takes back one
- * agent turn, each after the user confirms; the result shows in a toast. The list reloads its newest page whenever the
- * project's versions change on this computer, keeping the older versions it showed.
+ * agent turn, each after the user confirms; the result shows in a toast. Whenever the project's versions change on this
+ * computer, the list reads again as many of the newest pages as it shows, so it lists every version from the newest to
+ * where it stops, and none that the project no longer has.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -20,7 +21,7 @@ import css from './HistoryTab.module.css'
 export interface VersionListProps {
   /** The project folder. */
   readonly directory: string
-  /** Counts the changes to the project's versions on this computer; a new count reloads the newest page. */
+  /** Counts the changes to the project's versions on this computer; a new count reads the pages the list shows again. */
   readonly revision: number
   /** Whether backups are on for the project, so that versions the account lacks say so. */
   readonly backedUp: boolean
@@ -55,24 +56,41 @@ function readingHold(text: string): number {
   return Math.min(10_000, Math.max(3_000, text.length * 70))
 }
 
-/** The versions a list shows, newest first, and whether older ones follow. */
-export interface ShownVersions {
+/** The versions a list shows, newest first, whether older ones follow, and how many pages they came in. */
+interface ShownVersions {
   readonly versions: readonly VersionView[]
   readonly more: boolean
+  /** The pages read: the newest page, then each older page that Load more added. */
+  readonly pages: number
 }
 
 /**
- * Join a newer first page with the older versions a list already showed.
- * @param page - the newest page.
- * @param shown - what the list showed.
- * @returns what the list shows now.
+ * Read a project's newest versions, page after page from the newest, each page starting before the previous page's last
+ * version, until no older versions follow or as many pages are read as the list shows. Every page is read anew, so the
+ * versions miss none between the newest and the last one read, and hold none that the project no longer has.
+ * @param page - read the page of versions saved before a time, or the newest page for null.
+ * @param pages - the pages the list shows, asked before each further page, so that a page Load more adds meanwhile is
+ * read too; at least one page is read.
+ * @param current - whether the reload still matters; once it does not, no further page is read.
+ * @returns the versions with the pages read, the failure of a page, or undefined once the reload stopped mattering.
  */
-export function mergeNewest(page: HistoryPage, shown: ShownVersions): ShownVersions {
-  const last = page.versions.at(-1)
-  if (last === undefined || !page.more) return { versions: page.versions, more: page.more }
-  const ids = new Set(page.versions.map(version => version.id))
-  const older = shown.versions.filter(version => version.createdAt < last.createdAt && !ids.has(version.id))
-  return older.length === 0 ? { versions: page.versions, more: true } : { versions: [...page.versions, ...older], more: shown.more }
+async function readNewest(
+  page: (before: number | null) => Promise<Outcome<HistoryPage>>,
+  pages: () => number,
+  current: () => boolean,
+): Promise<Outcome<ShownVersions> | undefined> {
+  const versions: VersionView[] = []
+  let read = 0
+  let more = false
+  do {
+    const answer = await page(versions.at(-1)?.createdAt ?? null)
+    if (!current()) return undefined
+    if (!answer.ok) return answer
+    versions.push(...answer.value.versions)
+    more = answer.value.more
+    read += 1
+  } while (more && read < pages())
+  return { ok: true, value: { versions, more, pages: read } }
 }
 
 /**
@@ -88,39 +106,43 @@ export function VersionList({ directory, revision, backedUp, operations, t }: Ve
   const [working, setWorking] = useState(false)
   const [notice, setNotice] = useState<Notice | undefined>(undefined)
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
-  const shown = useRef<ShownVersions>({ versions: [], more: false })
+  const shown = useRef<ShownVersions>({ versions: [], more: false, pages: 0 })
   const notices = useRef(0)
   const { versions: readVersions, undoTurn, restore } = operations
 
   useEffect(() => {
     let current = true
-    void readVersions(directory, null).then((answer) => {
-      if (!current) return
+    const page = (before: number | null): Promise<Outcome<HistoryPage>> => readVersions(directory, before)
+    void readNewest(page, () => shown.current.pages, () => current).then((answer) => {
+      if (answer === undefined || !current) return
       if (!answer.ok) {
         // A failed reload keeps the versions the list shows.
         if (shown.current.versions.length === 0) setLoaded({ state: 'failed', message: answer.message })
         return
       }
-      shown.current = mergeNewest(answer.value, shown.current)
-      setLoaded({ state: 'ready', ...shown.current })
+      shown.current = answer.value
+      setLoaded({ state: 'ready', ...answer.value })
     })
     return () => { current = false }
   }, [directory, readVersions, revision])
 
   const loadMore = useCallback(() => {
-    const last = shown.current.versions.at(-1)
+    const listed = shown.current
+    const last = listed.versions.at(-1)
     if (last === undefined) return
     setLoadingMore(true)
     setMoreFailed(undefined)
     void readVersions(directory, last.createdAt).then((answer) => {
       setLoadingMore(false)
+      // A reload replaced the list meanwhile, so this page may not follow the list's new last version.
+      if (shown.current !== listed) return
       if (!answer.ok) {
         setMoreFailed(answer.message)
         return
       }
-      const known = new Set(shown.current.versions.map(version => version.id))
+      const known = new Set(listed.versions.map(version => version.id))
       const added = answer.value.versions.filter(version => !known.has(version.id))
-      shown.current = { versions: [...shown.current.versions, ...added], more: answer.value.more }
+      shown.current = { versions: [...listed.versions, ...added], more: answer.value.more, pages: listed.pages + 1 }
       setLoaded({ state: 'ready', ...shown.current })
     })
   }, [directory, readVersions])
@@ -136,11 +158,11 @@ export function VersionList({ directory, revision, backedUp, operations, t }: Ve
     const run = async (): Promise<void> => {
       if (pending.kind === 'undo') {
         const answer = await undoTurn(directory, pending.version.id)
-        notify(answer.ok ? doneText('undone', answer.value.changed.length, t) : failureText(answer, t), answer.ok)
+        notify(answer.ok ? doneText('undone', answer.value.changed.length, t, answer.value.kept?.folder ?? null) : failureText(answer, t), answer.ok)
         return
       }
       const answer = await restore(directory, pending.version.id, pending.kind === 'file' ? [pending.path] : null)
-      notify(answer.ok ? doneText('restored', answer.value.changed.length, t) : failureText(answer, t), answer.ok)
+      notify(answer.ok ? doneText('restored', answer.value.changed.length, t, answer.value.kept?.folder ?? null) : failureText(answer, t), answer.ok)
     }
     void run().finally(() => {
       setWorking(false)

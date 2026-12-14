@@ -64,10 +64,6 @@ jobs:
           - artifact: darwin-arm64
             os: macos-26
             python: python3
-          # MinGit's checks and smoke test run on Windows, in Git Bash.
-          - artifact: win32-x64
-            os: windows-2025
-            python: python
     defaults:
       run:
         shell: bash
@@ -107,9 +103,55 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  # MinGit's checks and smoke test run on Windows.
+  build-windows:
+    name: Build win32-x64
+    needs: check
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      VERSION: ${{ inputs.version }}
+      SMOKE_NAME: git-smoke-ü-游戏
+    steps:
+      - name: Check out the runtime sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: wasdengine/git
+
+      # build.sh runs in Git Bash, which BUILD.md requires: the bash.exe of the runner's Git for Windows, with the options
+      # that the runner gives a `shell: bash` step.
+      - name: Build and install the runtime
+        run: |
+          & "$env:ProgramFiles\Git\bin\bash.exe" --noprofile --norc -eo pipefail -c 'wasdengine/git/build.sh --version "$VERSION" --repository "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/git-out" --install "$RUNNER_TEMP/$SMOKE_NAME/runtime"'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # build.sh smoke-tests the staged files before it packs them; this runs the same test on the unpacked archive.
+      - name: Smoke-test the installed runtime
+        timeout-minutes: 5
+        run: |
+          python -I wasdengine/git/smoke.py --runtime "$env:RUNNER_TEMP/$env:SMOKE_NAME/runtime/win32-x64" --work "$env:RUNNER_TEMP/$env:SMOKE_NAME/work"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: git-win32-x64
+          path: |
+            ${{ runner.temp }}/git-out/git-*.tar.gz
+            ${{ runner.temp }}/git-out/manifest.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
   release:
     name: Publish git-${{ inputs.version }}
-    needs: build
+    needs: [build, build-windows]
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
     timeout-minutes: 30

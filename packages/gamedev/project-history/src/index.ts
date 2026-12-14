@@ -20,12 +20,14 @@ import type {} from '@deepseek-ai/dsh-tools'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-workspace'
+import type {} from '@deepseek-ai/dsh-game-mcp'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { AccountApiError, type AccountAccess } from './account-api.ts'
-import { gitAtLeast } from './git.ts'
+import { gitAtLeast, retryingLookup } from './git.ts'
 import { HistoryError, Project, ProjectHistory, versionId, Work } from './history.ts'
 import { handoffMessage, noteMessage, type NoteCause } from './notes.ts'
-import { accountFingerprint, projectName } from './project-file.ts'
-import { UndoConflictError, type StoredVersion } from './store.ts'
+import { accountFingerprint, KEPT_DIR, projectName } from './project-file.ts'
+import { UndoConflictError, type KeptFiles, type RestoreOutcome, type StoredVersion } from './store.ts'
 import { SyncEngine, SyncError } from './sync.ts'
 import type {
   AccountProjectsView, BackupSettingsView, ChangedFileView, DownloadedProjectView, HistoryPage, ProjectId,
@@ -63,6 +65,8 @@ export interface Config {
   keepHourlyDays: number
   /** Absolute path of the Git program the stores use, instead of the shipped Git or the computer's own. */
   gitPath?: string
+  /** Milliseconds after a search that found no Git before the next search, so Git installed meanwhile is found. */
+  gitRetryMs: number
   /** Milliseconds one Git command may run. */
   gitTimeoutMs: number
   /** Bytes of output one Git command may return. */
@@ -85,7 +89,11 @@ export interface Config {
   pageSize: number
 }
 
-/** What stays out of versions by default: Godot's caches and exports, WASD Engine's build files, and system files. */
+/**
+ * What stays out of versions by default: Godot's caches and exports, WASD Engine's build files, and system files. Of
+ * WASD Engine's folder, versions keep the project's identity, its link to a released game, the record and settings of
+ * its add-ons, and its credits.
+ */
 const DEFAULT_EXCLUDES = [
   '/.godot/',
   '/.import/',
@@ -93,6 +101,9 @@ const DEFAULT_EXCLUDES = [
   '/.wasdengine/*',
   '!/.wasdengine/project.json',
   '!/.wasdengine/game.json',
+  '!/.wasdengine/addons.json',
+  '!/.wasdengine/addon-settings.json',
+  '!/.wasdengine/credits.json',
   '.DS_Store',
   'Thumbs.db',
   'desktop.ini',
@@ -119,8 +130,12 @@ interface PendingNote {
   readonly directory: string
   readonly cause: NoteCause
   readonly changed: readonly ChangedFileView[]
+  readonly kept: KeptFiles | undefined
   readonly delivered: Set<string>
 }
+
+/** The source of project history's entry in the `game-mcp/activity` waterfall. */
+const HISTORY_ACTIVITY = 'project-history'
 
 /** Most notes a project keeps for Sessions that resume later. */
 const KEPT_NOTES = 20
@@ -141,6 +156,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
     keepAllDays: z.natural().min(1).default(14),
     keepHourlyDays: z.natural().min(1).default(60),
     gitPath: z.string(),
+    gitRetryMs: z.natural().min(1000).default(60_000),
     gitTimeoutMs: z.natural().min(1000).default(5 * 60_000),
     gitOutputMaxBytes: z.natural().min(1024 * 1024).default(256 * 1024 * 1024),
     syncStartDelayMs: z.natural().default(10_000),
@@ -176,15 +192,14 @@ export default class ProjectHistoryService extends TypertRemoteService {
     super(ctx, 'projectHistory', { namespace: 'projectHistory' })
     this.config = config
     if (!isAbsolute(config.dataRoot)) throw new Error(`project-history: dataRoot must be an absolute path, not ${config.dataRoot}`)
-    let git: Promise<string | undefined> | undefined
     const warn = (message: string): void => { ctx.logger.warn(message) }
     this.history = new ProjectHistory({
       dataRoot: config.dataRoot,
-      git: () => git ??= findGit(config).catch((error: unknown) => {
+      git: retryingLookup(() => findGit(config).catch((error: unknown) => {
         warn(`project-history: no Git for version stores: ${messageOf(error)}`)
         return undefined
-      }),
-      excludes: { patterns: config.excludes, maxFileBytes: config.maxFileBytes },
+      }), config.gitRetryMs),
+      excludes: { patterns: config.excludes, maxFileBytes: config.maxFileBytes, keptDir: KEPT_DIR },
       limits: { timeoutMs: config.gitTimeoutMs, outputMaxBytes: config.gitOutputMaxBytes },
       maxProjectFiles: config.maxProjectFiles,
       maxProjectBytes: config.maxProjectBytes,
@@ -202,10 +217,13 @@ export default class ProjectHistoryService extends TypertRemoteService {
       holdMs: config.holdMs,
       downloadVersions: config.downloadVersions,
       warn,
-      filesChanged: (project, cause, changed) => { this.filesChanged(project, cause, changed) },
+      filesChanged: (project, cause, outcome) => { this.filesChanged(project, cause, outcome) },
       work: this.work,
     })
     ctx.on('session/event', (session, event) => { this.observe(session, event) })
+    // The Desktop app's update restart waits while versions save, files restore, or packs upload or download; no time
+    // of the last work is given, so syncs between them do not hold the restart off.
+    ctx.on('game-mcp/activity', async next => [{ source: HISTORY_ACTIVITY, busy: this.work.busy }, ...await next()])
     ctx.on('session/disposed', (session) => { void this.forget(session) })
     // A tool of a turn runs once the version that starts the turn is saved, so the version holds the files before it.
     ctx.on('tools/pre-execute', async (exec, next) => {
@@ -305,7 +323,8 @@ export default class ProjectHistoryService extends TypertRemoteService {
    * @param version - the version's id.
    * @param paths - the files to restore, with `/` separators; null restores every file.
    * @param signal - cancellation.
-   * @returns the version the folder now holds and the files that changed.
+   * @returns the version the folder now holds, the files that changed, and the folder that received the files no
+   * version held that stood where the version's files go.
    * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version`; `projectHistory/busy` while a
    * turn runs in the project.
    */
@@ -314,11 +333,11 @@ export default class ProjectHistoryService extends TypertRemoteService {
     const project = await this.project(directory)
     signal.throwIfAborted()
     const result = await remoteErrors(project.directory, () => this.history.restore(project, version, paths ?? undefined))
-    if (result.changed.length > 0) {
-      this.filesChanged(project, { kind: 'restore', savedAt: result.target.createdAt, label: result.target.label, files: paths !== null }, result.changed)
+    if (result.changed.length > 0 || result.kept !== undefined) {
+      this.filesChanged(project, { kind: 'restore', savedAt: result.target.createdAt, label: result.target.label, files: paths !== null }, result)
       this.syncSoon(project)
     }
-    return { version: result.version.id, changed: result.changed }
+    return restoreView(result.version, result)
   }
 
   /**
@@ -327,20 +346,22 @@ export default class ProjectHistoryService extends TypertRemoteService {
    * @param directory - absolute path of the project folder.
    * @param version - the id of the version that ended the turn.
    * @param signal - cancellation.
-   * @returns the version the folder now holds and the files that changed.
+   * @returns the version the folder now holds, the files that changed, and the folder that received the files no
+   * version held that stood where the undo writes.
    * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version`; `projectHistory/busy`;
-   * `projectHistory/conflict` when files changed after the turn in ways the undo cannot combine; nothing changes then.
+   * `projectHistory/conflict` when files changed after the turn in ways the undo cannot combine, also files that a turn
+   * of another Session changed while this turn ran; nothing changes then.
    */
   @Remote
   async undoTurn(directory: string, version: string, signal: AbortSignal): Promise<RestoreResultView> {
     const project = await this.project(directory)
     signal.throwIfAborted()
     const result = await remoteErrors(project.directory, () => this.history.undoTurn(project, version))
-    if (result.changed.length > 0) {
-      this.filesChanged(project, { kind: 'undo', label: result.target.label }, result.changed)
+    if (result.changed.length > 0 || result.kept !== undefined) {
+      this.filesChanged(project, { kind: 'undo', label: result.target.label }, result)
       this.syncSoon(project)
     }
-    return { version: result.version.id, changed: result.changed }
+    return restoreView(result.version, result)
   }
 
   /**
@@ -374,13 +395,14 @@ export default class ProjectHistoryService extends TypertRemoteService {
    * @param included - whether the project is backed up.
    * @param signal - cancellation.
    * @returns the project's state afterwards.
-   * @throws RemoteError `projectHistory/not-a-project`.
+   * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/account` when the site refuses or cannot be
+   * reached.
    */
   @Remote
   async setProjectBackup(directory: string, included: boolean, signal: AbortSignal): Promise<ProjectStatusView> {
     const project = await this.project(directory)
     signal.throwIfAborted()
-    return statusView(project, await this.sync.include(project, included))
+    return statusView(project, await remoteErrors(project.directory, () => this.sync.include(project, included)))
   }
 
   /**
@@ -524,7 +546,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
   }
 
   /** The id of a new Workspace of a folder that a download made. */
-  private async workspaceOf(directory: string): Promise<string> {
+  private async workspaceOf(directory: string): Promise<WorkspaceId> {
     const registry = this.ctx.get('workspaceRegistry')
     if (registry === undefined) throw new Error('This WASD Engine has no Workspaces to open the downloaded game in.')
     return (await registry.create(directory, projectName(directory))).id
@@ -637,12 +659,19 @@ export default class ProjectHistoryService extends TypertRemoteService {
     })
   }
 
-  /** Tell the live agents of a project's Sessions which files changed, and keep the note for Sessions that resume. */
-  private filesChanged(project: Project, cause: NoteCause, changed: readonly ChangedFileView[]): void {
-    const note: PendingNote = { at: Date.now(), directory: project.directory, cause, changed, delivered: new Set() }
+  /**
+   * Tell the live agents of a project's Sessions which files changed and which files no version held were moved out
+   * of the way, and keep the note for Sessions that resume.
+   */
+  private filesChanged(project: Project, cause: NoteCause, outcome: RestoreOutcome): void {
+    const { changed, kept } = outcome
+    if (kept !== undefined) {
+      this.ctx.logger.info(`project-history: ${String(kept.paths.length)} files that no version held stood where the ${cause.kind} of ${project.directory} wrote and were moved to ${kept.folder}`)
+    }
+    const note: PendingNote = { at: Date.now(), directory: project.directory, cause, changed, kept, delivered: new Set() }
     this.notes.push(note)
-    const kept = this.notes.filter(entry => entry.directory === project.directory)
-    if (kept.length > KEPT_NOTES) this.notes.splice(this.notes.indexOf(kept[0] as PendingNote), 1)
+    const projectNotes = this.notes.filter(entry => entry.directory === project.directory)
+    if (projectNotes.length > KEPT_NOTES) this.notes.splice(this.notes.indexOf(projectNotes[0] as PendingNote), 1)
     for (const agent of this.ctx.get('agents')?.list() ?? []) void this.deliver(agent, note)
   }
 
@@ -657,7 +686,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
     const real = await realpath(directory).catch(() => directory)
     if (!inside(real, note.directory)) return
     note.delivered.add(agent.session.id)
-    agent.inject(noteMessage(note.cause, note.changed, this.config.noteMaxFiles))
+    agent.inject(noteMessage(note.cause, note.changed, this.config.noteMaxFiles, note.kept))
   }
 
   /** Tell the first conversation in a project downloaded from the account the latest prompts that changed it. */
@@ -742,6 +771,14 @@ async function remoteErrors<T>(subject: string, work: () => Promise<T>): Promise
     }
     if (error instanceof AccountApiError) throw new RemoteError('projectHistory/account', error.message, { status: error.status, code: error.code }, { cause: error })
     throw error
+  }
+}
+
+function restoreView(version: StoredVersion, outcome: RestoreOutcome): RestoreResultView {
+  return {
+    version: versionId(version.id),
+    changed: outcome.changed,
+    kept: outcome.kept === undefined ? null : { folder: outcome.kept.folder, paths: outcome.kept.paths },
   }
 }
 
