@@ -45,7 +45,7 @@ The service needs `typert`. It reads the optional `agents`, `workingDirectory`, 
 | Field | Default | Meaning |
 |---|---|---|
 | `dataRoot` | required | Absolute folder of the version stores, this computer's id, and temporary pack files |
-| `excludes` | Godot's `.godot/`, `.import/`, and `android/`, `.wasdengine/` but its `project.json` and `game.json`, system files, `node_modules/`, Python caches, `.venv/`, `*.tmp` | Git exclude patterns of what stays out of versions, besides each project's own `.gitignore` files |
+| `excludes` | Godot's `.godot/`, `.import/`, and `android/`, `.wasdengine/` but its `project.json`, `game.json`, `addons.json`, `addon-settings.json`, and `credits.json`, system files, `node_modules/`, Python caches, `.venv/`, `*.tmp` | Git exclude patterns of what stays out of versions, besides the project's own and the user's [ignore rules](#versions) |
 | `maxFileBytes` | `104,857,600` (100 MiB) | Bytes a file not yet in a version may hold; a larger file stays out until it shrinks |
 | `maxProjectFiles` | `50,000` | Files a project may hold when its first version is saved; a larger project keeps no versions |
 | `maxProjectBytes` | `4,294,967,296` (4 GiB) | Bytes a project may hold when its first version is saved |
@@ -56,6 +56,7 @@ The service needs `typert`. It reads the optional `agents`, `workingDirectory`, 
 | `keepAllDays` | `14` | Days during which every version is kept |
 | `keepHourlyDays` | `60` | Days during which the newest version of each hour is kept; older versions keep the newest of each day |
 | `gitPath` | unset | Absolute path of the Git the stores use, instead of the shipped Git or the computer's own |
+| `gitRetryMs` | `60,000` | Time after a search that found no Git before the next search, so Git installed meanwhile is found |
 | `gitTimeoutMs` | `300,000` | Time one Git command may run |
 | `gitOutputMaxBytes` | `268,435,456` (256 MiB) | Bytes of output one Git command may return |
 | `syncStartDelayMs` | `10,000` | Time after the plugin starts before the first sync of every project |
@@ -67,17 +68,17 @@ The service needs `typert`. It reads the optional `agents`, `workingDirectory`, 
 | `handoffPrompts` | `10` | Most prompts that the first conversation in a downloaded project is told about |
 | `pageSize` | `50` | Most versions one History page holds |
 
-Times are milliseconds, and every number is a whole number. `snapshotIntervalMs`, `activeMs`, `holdMs`, `gitTimeoutMs`, `syncIntervalMs`, and `requestTimeoutMs` take at least `1,000`, `gitOutputMaxBytes` at least 1 MiB, and the other count and size fields at least 1.
+Times are milliseconds, and every number is a whole number. `snapshotIntervalMs`, `activeMs`, `holdMs`, `gitRetryMs`, `gitTimeoutMs`, `syncIntervalMs`, and `requestTimeoutMs` take at least `1,000`, `gitOutputMaxBytes` at least 1 MiB, and the other count and size fields at least 1.
 
 ### Which folders keep versions
 
 A folder keeps versions when it is a Godot project (`project.godot`), holds the identity file `.wasdengine/project.json`, or is a new, empty project folder as the Create game project dialog leaves it, unless it is a [read-only copy](#read-only-copies) of a game. The home folder, a drive's root, the home folder's direct folders such as Documents, and folders inside a project's `.agents/worktrees` never count. Only top-level Sessions save versions: a subagent works inside its parent's turn. The Session's folder is its working folder, or else its Workspace's folder.
 
-When the plugin first opens a game project, it writes the identity file: the project's id and a fingerprint of the account signed in then. The file is one of the project's files, so the id travels with versions, the user's own Git repository, and copies of the folder. A copy of a folder whose original is still here gets an id of its own; a folder whose original is gone takes over its store. A project that holds more than `maxProjectFiles` files or `maxProjectBytes` bytes when its first version would be saved keeps no versions, and the History tab says it is too large.
+When the plugin first opens a game project, it writes the identity file: the project's id and a fingerprint of the account signed in then. The file is one of the project's files, so the id travels with versions, the user's own Git repository, and copies of the folder. A copy of a folder whose original is still here gets an id of its own, which its identity file takes; inside a Git work tree, as in a second clone or a worktree of the user's repository, the identity file belongs to the repository, so it stays as it is and the copy's store records which project it copies. A folder whose original is gone takes over its store, as does a folder renamed only in letter case. A folder whose identity file is gone, as the user's own Git or a cleanup may leave it, keeps the id of the store that last served it while it holds at least half of a sample of that store's newest files; a new game in the folder of a deleted one gets an id of its own. A project that holds more than `maxProjectFiles` files or `maxProjectBytes` bytes when its first version would be saved keeps no versions, and the History tab says it is too large.
 
 ### Versions
 
-The version store of a project is a Git folder at `<dataRoot>/stores/<project id>/`, never in the project, with its own index and configuration, so the user's own Git repository, hooks, filters, and line-ending settings never change a version, and versions never change the user's repository. A version holds every file of the project but those that `excludes` and the project's `.gitignore` files leave out:
+The version store of a project is a Git folder at `<dataRoot>/stores/<project id>/`, never in the project, with its own index and configuration, so the user's own Git repository, hooks, filters, attributes, and line-ending settings never change the bytes of a version, and versions never change the user's repository. A version holds every file of the project but those that `excludes`, the project's `.gitignore` files, the user's ignore rules, and `maxFileBytes` leave out. The user's ignore rules are the `.git/info/exclude` of the repository whose work tree is the project folder and the user's global ignore file: `core.excludesFile` of the user's global Git configuration, else `$XDG_CONFIG_HOME/git/ignore` or `~/.config/git/ignore`. A nested Git repository, such as an add-on cloned into the project, is saved as its files, without its `.git` folder:
 
 | Kind | Saved |
 |---|---|
@@ -86,15 +87,17 @@ The version store of a project is a Git folder at `<dataRoot>/stores/<project id
 | `timer` | Every `snapshotIntervalMs` while the project is in use and no turn runs, and before a restore, undo, or sync changes the files |
 | `restore`, `undo`, `sync` | After a restore, an undo, or another computer's version changed the files |
 
-A version is saved only when the files differ from the newest version. Once a day, a project keeps every version from the last `keepAllDays` days, the newest of each hour until `keepHourlyDays` days, and the newest of each day after that, besides the versions that sync with the account needs.
+A version is saved only when the files differ from the newest version, except that a turn during which another version was saved, as by another Session's turn, gets a `turn` version of its own. Once a day, a project keeps every version from the last `keepAllDays` days, the newest of each hour until `keepHourlyDays` days, and the newest of each day after that, besides the versions that sync with the account needs.
 
 ### Restore and undo
 
-The History tab of the right Sidebar lists the versions of the project that the Session works in, newest first and grouped by day, with what saved each one, when, on which computer, how many files it changed, and whether the account holds it. A version opens to list the files it changed. Restore brings back the whole version, or one file of it, and Undo turn takes back the changes of one agent turn while keeping later changes that combine with it; each saves the current files as a version first and asks the user before it runs. Neither runs while a turn runs in the project (`projectHistory/busy`), and an undo that does not combine with later changes changes nothing (`projectHistory/conflict`). After files change, the project's agents get a note naming them ([Model Experience](#model-experience)).
+The History tab of the right Sidebar lists the versions of the project that the Session works in, newest first and grouped by day, with what saved each one, when, on which computer, how many files it changed, and whether the account holds it. A version opens to list the files it changed. Restore brings back the whole version, or one file of it, and Undo turn takes back the changes of one agent turn while keeping later changes that combine with it; each saves the current files as a version first and asks the user before it runs. Neither runs while a turn runs in the project (`projectHistory/busy`), and an undo that does not combine with later changes changes nothing (`projectHistory/conflict`). The versions of a turn also hold the changes of other Sessions' turns that ran at the same time, so an undo of the turn treats every file such a turn changed as a conflict when the undo would change it. After files change, the project's agents get a note naming them ([Model Experience](#model-experience)).
+
+A restore, an undo, and another computer's version write over the project's files, but never over a file or folder that no version holds: one that stands where they write, such as a file kept out for its size, first moves into a new folder `.wasdengine/kept/<time>/`, which versions leave out and whose `.gitignore` keeps it out of the user's repository, and the History tab and the note to the agents name that folder. Where the file system ignores letter case or Unicode form in names, a restore that changes only those in a file's name leaves the file under the version's name. A restore leaves the project's identity file as it is, so a version saved under another identity never brings that identity back.
 
 ### Backups and other computers
 
-Backups are off until the user turns them on, which records the account's consent. The backup question appears once per app run, until the user answers it, while an account is signed in that has not answered and this computer holds games to back up; the History tab's backup card turns backups on or off for the account and leaves one game out. With backups on, each sync uploads, as one self-contained pack, the versions this computer saved that the account lacks, and compares the version this computer and the account last agreed on with the newest version on each side:
+Backups are off until the user turns them on, which records the account's consent. The backup question appears once per app run, until the user answers it, while an account is signed in that has not answered and this computer holds games to back up; the History tab's backup card turns backups on or off for the account and leaves one game out. With backups on, each sync uploads, as one pack, the versions this computer saved that the account lacks, with the newest version here when the account lacks it, whichever computer saved it; a pack leaves out the files of the versions that this computer knows the account holds. Each sync then compares the version this computer and the account last agreed on with the newest version on each side:
 
 | Case | What happens |
 |---|---|
@@ -108,7 +111,7 @@ The Create game project dialog offers Continue a game while the account backs up
 
 ### Read-only copies
 
-In the Desktop app, a link `wasdengine://playtest/<project id>` asks to open a read-only copy of a game project, also of one that another account backs up; the site decides which projects an account may copy and answers others as missing. A dialog asks first, then the copy downloads the project's current version into a new folder of the games folder and opens it as a Workspace. The copy's `.wasdengine/` folder holds only the mark `copy.json`, in place of the identity file and the link to a released game, so the copy keeps no versions, belongs to no account, is never backed up, and cannot replace the released game; the History tab says so. Its files are read-only, except Godot's import settings (`*.import`), and its folders stay writable, so Godot, builds, and the agent can add files. The temporary version store that fills the folder is deleted afterwards, and nothing of the project changes on the site.
+In the Desktop app, a link `wasdengine://playtest/<project id>` asks to open a read-only copy of a game project, also of one that another account backs up; the site decides which projects an account may copy and answers others as missing. A dialog asks first, then the copy downloads the project's current version into a new folder of the games folder and opens it as a Workspace. The copy's `.wasdengine/` folder holds only the mark `copy.json`, in place of the identity file and the link to a released game, so the copy keeps no versions, belongs to no account, is never backed up, and cannot replace the released game; the History tab says so. Its files are read-only, except Godot's import settings (`*.import`) and the game's `project.godot` and `export_presets.cfg`, which Godot and the export tools rewrite, and its folders stay writable, so Godot, builds, and the agent can add files. The temporary version store that fills the folder is deleted afterwards, and nothing of the project changes on the site.
 
 ### The `projectHistory` Remote
 
@@ -137,7 +140,7 @@ Each code is `projectHistory/<code>`. A sync failure that a method does not thro
 
 ### Git
 
-The stores run the Git at `gitPath`, else the Git that the Desktop app ships, else a Git on `PATH` of release 2.26 or later, as [`@deepseek-ai/dsh-git-runtime`](../git-runtime/README.md) finds them; on a computer with none, folders report `git-missing` and keep no versions. Each command runs with the store's own Git folder and index, no system or global configuration (`GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`), no prompts, and the C locale, at most `gitTimeoutMs`.
+The stores run the Git at `gitPath`, else the Git that the Desktop app ships, else a Git on `PATH` of release 2.26 or later, as [`@deepseek-ai/dsh-git-runtime`](../git-runtime/README.md) finds them; on a computer with none, folders report `git-missing` and keep no versions. Each command runs with the store's own Git folder and index, no system or global configuration (`GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`), no prompts, and the C locale, at most `gitTimeoutMs`; only the lookup of the user's global ignore file reads the user's configuration. A search that found no Git runs again when the plugin needs Git `gitRetryMs` later, so History starts once Git is installed. The Desktop app's restart for an update waits while the plugin works: its `game-mcp/activity` entry, `project-history`, is busy while it saves a version, restores, syncs, or downloads.
 
 -----
 
@@ -147,7 +150,7 @@ The stores run the Git at `gitPath`, else the Git that the Desktop app ships, el
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Each version is a commit with no parent that holds the whole project, so pruning a version frees exactly the files no other version holds. `refs/wasd/versions/<id>` lists the versions, `refs/wasd/latest` names the newest, and each commit's message carries its label and metadata as `WASD-*` trailers. A restore of another computer's version writes `applying.json` first, so a restore that a crash cut short finishes when the store opens again. Each store keeps its sync record in `sync.json`. A pack keeps its file, `upload.pack`, and its entry in the record until the account records its versions, so a sync that an error or a closed app cut short goes on with the same pack and sends only what the account lacks of it, part by part for a large pack; a version the account recorded already is not recorded again. A download reads the account's versions in pages of at most 200, the most the account returns at once. All work on one store, and all sync work on one project, runs in order. The plugin's disposal waits until none of that work, no download, and no change of the backup choice still runs, so nothing writes to the stores, the projects, or the sync records once it settles; turns, versions, and syncs that would start meanwhile do not.
+Each version is a commit with no parent that holds the whole project, so pruning a version frees exactly the files no other version holds. `refs/wasd/versions/<id>` lists the versions, `refs/wasd/latest` names the newest, and each commit's message carries its label and metadata as `WASD-*` trailers. A restore of another computer's version writes `applying.json` first, naming the version and the newest version before it. A restore that fails puts that newest version's files back and removes the file; one that a crash cut short finishes when the store opens again, unless the files changed meanwhile in another way, which a version saved first keeps. Pack links last an hour, so a download asks for new links after 45 minutes and once when storage refuses one, and records each pack it reads, so a download or sync tried again after one stopped reads only the packs it had not read. Each store keeps its sync record in `sync.json`. A pack keeps its file, `upload.pack`, and its entry in the record until the account records its versions, so a sync that an error or a closed app cut short goes on with the same pack and sends only what the account lacks of it, part by part for a large pack; a version the account recorded already is not recorded again. Each upload request carries the Content-MD5 of its bytes, which storage checks; storage checks a pack in parts against no SHA-256, so its upload completes only while the pack's file still has the pack's SHA-256, and otherwise the pack is written again and its upload starts over without the parts it held. A download reads the account's versions in pages of at most 200, the most the account returns at once. All work on one store, and all sync work on one project, runs in order. The plugin's disposal waits until none of that work, no download, and no change of the backup choice still runs, so nothing writes to the stores, the projects, or the sync records once it settles; turns, versions, and syncs that would start meanwhile do not.
 
 | Source | Role |
 |---|---|
@@ -181,7 +184,7 @@ Each version is a commit with no parent that holds the whole project, so pruning
 
 #### What the model sees
 
-After the user restores a version or files of one, undoes a turn, or a version from another computer replaces or combines with the files, every live top-level agent whose folder is in the project receives this note as a `project-history` notice in its next request; a Session that resumes later in the same app run receives the notes it missed, at most the newest 20 of the project. `<opening>` is `The user restored this project to the version saved at <time> UTC<label>.`, `The user restored files of this project from the version saved at <time> UTC<label>.`, `The user undid the changes of the turn<label> in this project.`, or `This project was updated to the newer version that the computer "<computer>" saved at <time> UTC<label>.`, where `<time>` is `YYYY-MM-DD HH:MM` and `<label>` is ` ("<first line of the prompt>")`, or empty for a version without one. Each changed file takes one line, `<change>` being `added`, `changed`, or `deleted`; after `noteMaxFiles` files, a last line counts the rest.
+After the user restores a version or files of one, undoes a turn, or a version from another computer replaces or combines with the files, every live top-level agent whose folder is in the project receives this note as a `project-history` notice in its next request, when files changed or were moved out of the way; a Session that resumes later in the same app run receives the notes it missed, at most the newest 20 of the project. `<opening>` is `The user restored this project to the version saved at <time> UTC<label>.`, `The user restored files of this project from the version saved at <time> UTC<label>.`, `The user undid the changes of the turn<label> in this project.`, or `This project was updated to the newer version that the computer "<computer>" saved at <time> UTC<label>.`, where `<time>` is `YYYY-MM-DD HH:MM` and `<label>` is ` ("<first line of the prompt>")`, or empty for a version without one. Each changed file takes one line, `<change>` being `added`, `changed`, or `deleted`; after `noteMaxFiles` files, a last line counts the rest. When files that no version held were moved out of the way, the note goes on with the folder they moved into, `<kept folder>`, and one line for each of them, after `noteMaxFiles` files a count of the rest.
 
 ##### Note
 
@@ -189,11 +192,14 @@ After the user restores a version or files of one, undoes a turn, or a version f
 <opening> These files changed outside this conversation, so read a file again before you change it:
 - <path> (<change>)
 - and <count> more files
+These files, which the project's history did not keep, were in the way and were moved into <kept folder>:
+- <path>
+- and <count> more
 ```
 
 #### Token effect
 
-Zero tokens until files change outside the conversation. Each note is retained history of one opening sentence, one line per named file, and at most one count line, so `noteMaxFiles` caps its length.
+Zero tokens until files change outside the conversation. Each note is retained history of one opening sentence, one line per named file, at most one count line, and, when files were moved out of the way, one more sentence, one line per named file, and at most one more count line, so `noteMaxFiles` caps its length.
 
 #### KV Cache effect
 
@@ -227,7 +233,10 @@ Append-only; the note follows the reusable request prefix and does not invalidat
 
 - **Conversations stay on each computer** — only game files sync; on another computer, the agent learns of earlier work only from the files and the hand-off note.
 - **Turns are never blocked** — a turn that is not the user's own prompt runs in a project that another computer holds, and its versions upload as history only; a turn whose catch-up takes longer than `turnSyncWaitMs` starts on the older files, and once it changes them, the newer version leaves the project changed on two computers for the user to settle.
-- **The account never compacts packs** — every upload is a self-contained pack, so files that several packs hold count against the account's storage once per pack, and the account deletes packs only with their project; a project whose uploads fill the storage reports `storage-full` and stops uploading.
+- **The account never compacts packs** — a pack leaves out only the files of the versions that this computer knows the account holds, so files that a computer uploads before it reads another computer's pack that holds them count against the account's storage once more, and the account deletes packs only with their project; a project whose uploads fill the storage reports `storage-full` and stops uploading. A download reads every pack of the project.
+- **The user's global ignore file applies to every game** — a pattern there that matches game files, such as `*.png`, keeps those files out of versions, backups, and other computers' copies.
+- **An undo cannot separate turns that ran at the same time** — the versions of a turn hold the changes of other Sessions' turns that overlapped it, so an undo of one changes nothing when it would change a file that another of them changed, and reports that file as a conflict.
+- **A moved copy in a Git work tree starts over** — the store of a copy whose identity file belongs to the user's repository finds the copy by its folder, so the copy gets a new id and an empty History in another folder.
 - **Large files stay out** — a file over `maxFileBytes` is in no version until it shrinks, so a restore or another computer's copy lacks it.
 - **The site's messages are English** — `projectHistory/account` failures carry the site's own message, which the History UI shows untranslated.
 

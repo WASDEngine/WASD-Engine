@@ -2,23 +2,28 @@
  * Project history's core on this computer: which folders are game projects, their ids and version stores, the work
  * on each store in order, the versions saved around agent turns, and restores and undos. A store lives under
  * `<dataRoot>/stores/<project id>/` and records the folder it serves; a second folder with the same id while the
- * first still holds it is a copy, which gets an id of its own, and a folder whose first holder is gone moved. A
- * restore of another computer's version writes `applying.json` first, so one that a crash cut short finishes when
- * the store opens again.
+ * first still holds it is a copy, which gets an id of its own, and a folder whose first holder is gone moved. A copy
+ * inside a Git work tree, such as a clone or worktree of the user's repository, keeps the identity file the user's Git
+ * tracks, and its store records which project it copies instead. A restore, an undo, or another computer's version
+ * keeps the folder's identity file as it was. A restore of another computer's version writes `applying.json` first:
+ * one that fails puts the files back, and one that a crash cut short finishes when the store opens again, after the
+ * folder's files are saved, unless they changed in other ways since.
  */
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, readFile, realpath, rename, rm, unlink } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, unlink } from 'node:fs/promises'
 import { hostname } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { z } from 'zod'
 import {
-  isGameProject, isReadOnlyCopy, newProjectId, readProjectFile, writeProjectFile,
+  isGameProject, isNewProjectFolder, isReadOnlyCopy, newProjectId, PROJECT_FILE, readProjectFile, STATE_DIR, writeProjectFile,
 } from './project-file.ts'
-import { VersionStore, writeAtomic, type RetentionPolicy, type StoreExcludes, type StoredVersion, type VersionMeta } from './store.ts'
+import {
+  VersionStore, writeAtomic, type RestoreOutcome, type RetentionPolicy, type StoreExcludes, type StoredVersion, type VersionMeta,
+} from './store.ts'
 import type { GitLimits } from './git.ts'
-import type { ChangedFileView, HistoryState, ProjectId, VersionId } from './types.ts'
+import type { HistoryState, ProjectId, VersionId } from './types.ts'
 
 /** The mark of a downloaded project in its store, until its first conversation is told where its work came from. */
 const HANDOFF_FILE = 'handoff.json'
@@ -72,6 +77,11 @@ export class Work {
     this.running.add(settled)
     void settled.then(() => { this.running.delete(settled) })
     return work
+  }
+
+  /** Whether counted work runs now. */
+  get busy(): boolean {
+    return this.running.size > 0
   }
 
   /**
@@ -134,9 +144,33 @@ export interface Unavailable {
   readonly state: Exclude<HistoryState, 'on'>
 }
 
+/** What a restore, an undo, or an applied version did: the version restored, the version saved after it, and the files. */
+export interface RestoreResult extends RestoreOutcome {
+  /** The version restored, or the version that ended the undone turn. */
+  readonly target: StoredVersion
+  /** The newest version afterwards. */
+  readonly version: StoredVersion
+}
+
+/** A store's record of the folder it serves. */
+interface FolderBinding {
+  readonly id: ProjectId
+  readonly directory: string
+  /** For a copy that keeps the identity file of the project it copies, that project's id. */
+  readonly copyOf: ProjectId | undefined
+}
+
+/** Files of a store's newest version looked for in a folder without an identity file, to tell whether it still serves it. */
+const FOLDER_CHECK_FILES = 200
+
+const COMMIT = /^[0-9a-f]{40}$/u
 const DeviceFile = z.object({ format: z.literal(1), id: z.uuid(), name: z.string().min(1) })
-const FolderFile = z.object({ format: z.literal(1), path: z.string().min(1) })
-const ApplyingFile = z.object({ format: z.literal(1), version: z.string().regex(/^[0-9a-f]{40}$/u) })
+const FolderFile = z.object({ format: z.literal(1), path: z.string().min(1), copyOf: z.uuid().optional() })
+const ApplyingFile = z.discriminatedUnion('format', [
+  z.object({ format: z.literal(1), version: z.string().regex(COMMIT) }),
+  // `from`: the store's newest version when the apply began, absent when it had none.
+  z.object({ format: z.literal(2), version: z.string().regex(COMMIT), from: z.string().regex(COMMIT).optional() }),
+])
 
 /** The game projects this computer keeps versions of. */
 export class ProjectHistory {
@@ -245,83 +279,156 @@ export class ProjectHistory {
     const open = project.turns.get(sessionId)
     if (open === undefined || open.turn !== turn) return undefined
     project.lastActivity = Date.now()
+    // The Session's next turn may start before this queued work runs; only this turn's entry goes.
+    const close = (): void => {
+      if (project.turns.get(sessionId) === open) project.turns.delete(sessionId)
+    }
     try {
       return await project.run(async () => {
-        project.turns.delete(sessionId)
+        close()
         const start = open.start
+        // A version that another Session's turn saved meanwhile may hold this turn's changes; the turn still gets a
+        // version of its own, so an undo of either turn sees that both ran at once.
+        const latest = await project.store.latest()
+        const force = start !== undefined && latest !== undefined && latest.id !== start.id
         return (await this.snapshot(project, {
           kind: 'turn', label: open.label, sessionId, turn, ...(start === undefined ? {} : { turnStart: start.id }),
-        })).version
+        }, { force })).version
       })
     } catch (error) {
-      project.turns.delete(sessionId)
+      close()
       this.options.warn(`project-history: the version at the end of turn ${String(turn)} in ${project.directory} was not saved: ${messageOf(error)}`)
       return undefined
     }
   }
 
   /**
-   * Put a version's files, or some of them, into the project folder, after saving the current files as a version.
+   * Put a version's files, or some of them, into the project folder, after saving the current files as a version. The
+   * folder's identity file stays as it is.
    * @param project - the project.
    * @param id - the version to restore.
    * @param paths - the files to restore; all when omitted.
-   * @returns the restored version, the version saved after the restore, and the files that changed.
+   * @returns the restored version, the version saved after the restore, the files that changed, and the files no
+   * version held that were moved out of the way.
    * @throws Error `busy` while a turn runs in the project; `unknown-version` when the store lacks the version.
    */
-  async restore(
-    project: Project, id: string, paths?: readonly string[],
-  ): Promise<{ readonly target: StoredVersion; readonly version: StoredVersion; readonly changed: readonly ChangedFileView[] }> {
+  async restore(project: Project, id: string, paths?: readonly string[]): Promise<RestoreResult> {
     return await project.run(async () => {
       if (project.busy) throw new HistoryError('busy')
       const target = await project.store.get(id)
       if (target === undefined) throw new HistoryError('unknown-version')
       await this.snapshot(project, { kind: 'timer', label: '' })
-      const changed = await project.store.restore(target, paths)
-      const { version } = await this.snapshot(project, { kind: 'restore', label: target.label }, { force: changed.length > 0 })
-      return { target, version, changed }
+      const outcome = await this.keepingIdentity(project, () => project.store.restore(target, paths))
+      const { version } = await this.snapshot(project, { kind: 'restore', label: target.label }, { force: outcome.changed.length > 0 })
+      return { target, version, ...outcome }
     })
   }
 
   /**
-   * Undo the changes of the turn a version ended, after saving the current files as a version.
+   * Undo the changes of the turn a version ended, after saving the current files as a version. A file that a turn of
+   * another Session changed while this turn ran is a conflict, since the turn's versions hold that turn's changes too.
+   * The folder's identity file stays as it is.
    * @param project - the project.
    * @param id - the version that ended the turn.
-   * @returns the turn's version, the version saved after the undo, and the files that changed.
+   * @returns the turn's version, the version saved after the undo, the files that changed, and the files no version
+   * held that were moved out of the way.
    * @throws Error `busy` while a turn runs in the project; `unknown-version` when the store lacks the turn's
    * versions; {@link UndoConflictError} when files changed after the turn in ways the undo cannot combine.
    */
-  async undoTurn(
-    project: Project, id: string,
-  ): Promise<{ readonly target: StoredVersion; readonly version: StoredVersion; readonly changed: readonly ChangedFileView[] }> {
+  async undoTurn(project: Project, id: string): Promise<RestoreResult> {
     return await project.run(async () => {
       if (project.busy) throw new HistoryError('busy')
       const end = await project.store.get(id)
       const start = end?.turnStart === undefined ? undefined : await project.store.get(end.turnStart)
       if (end === undefined || start === undefined) throw new HistoryError('unknown-version')
       await this.snapshot(project, { kind: 'timer', label: '' })
-      const changed = await project.store.applyChange(end, start)
-      const { version } = changed.length === 0
+      const refused = await this.otherTurnsFiles(project, start, end)
+      const outcome = await this.keepingIdentity(project, () => project.store.applyChange(end, start, refused))
+      const { version } = outcome.changed.length === 0
         ? { version: await project.store.latest() ?? end }
         : await this.snapshot(project, { kind: 'undo', label: end.label })
-      return { target: end, version, changed }
+      return { target: end, version, ...outcome }
     })
   }
 
   /**
-   * Put another computer's version into the project folder and make it the store's newest, finishing after a crash.
-   * The caller saves the current files as a version first, inside the same queued work.
+   * Put another computer's version into the project folder and make it the store's newest. The caller saves the
+   * current files as a version first, inside the same queued work. When the restore fails, the folder's files go back
+   * to that version; a crash leaves `applying.json`, which {@link resumeApplying} reads. The folder's identity file
+   * stays as it is.
    * @param project - the project.
    * @param version - the version, whose objects the store holds.
-   * @returns the files that changed.
+   * @returns the files that changed and the files no version held that were moved out of the way.
    */
-  async apply(project: Project, version: StoredVersion): Promise<readonly ChangedFileView[]> {
+  async apply(project: Project, version: StoredVersion): Promise<RestoreOutcome> {
     const marker = join(project.store.git.gitDir, 'applying.json')
-    await writeAtomic(marker, `${JSON.stringify({ format: 1, version: version.id })}\n`)
-    const changed = await project.store.restore(version)
+    const before = await project.store.latest()
+    await writeAtomic(marker, `${JSON.stringify({ format: 2, version: version.id, ...(before === undefined ? {} : { from: before.id }) })}\n`)
+    let outcome: RestoreOutcome
+    try {
+      outcome = await this.keepingIdentity(project, () => project.store.restore(version))
+    } catch (error) {
+      if (before !== undefined) {
+        try {
+          await this.keepingIdentity(project, () => project.store.restore(before))
+        } catch (rollback) {
+          // The marker stays, so the next opening finishes or drops the apply after saving the files.
+          this.options.warn(`project-history: ${project.directory} holds part of version ${version.id}, and putting the files back failed: ${messageOf(rollback)}`)
+          throw error
+        }
+      }
+      await rm(marker, { force: true })
+      throw error
+    }
     await project.store.setLatest(version)
     await rm(marker, { force: true })
     project.lastActivity = Date.now()
-    return changed
+    return outcome
+  }
+
+  /**
+   * Apply the change from one version to another onto the project folder's current files, as combining another
+   * computer's version does, keeping the folder's identity file as it is. The caller saves the current files as a
+   * version first, inside the same queued work.
+   * @param project - the project.
+   * @param from - the version the change starts from.
+   * @param to - the version the change leads to.
+   * @returns the files that changed and the files no version held that were moved out of the way.
+   * @throws {@link UndoConflictError} when a file differs in a way that cannot be combined with the change.
+   */
+  async applyChange(project: Project, from: StoredVersion, to: StoredVersion): Promise<RestoreOutcome> {
+    return await this.keepingIdentity(project, () => project.store.applyChange(from, to))
+  }
+
+  /**
+   * Finish or drop an apply of another computer's version that a crash cut short, as `applying.json` records it. The
+   * folder's files are saved as a version first; the apply finishes only when the store's newest version is still the
+   * one the apply began from and every file that differs from it already is as the applied version holds it.
+   * @param project - the project.
+   */
+  async resumeApplying(project: Project): Promise<void> {
+    const marker = join(project.store.git.gitDir, 'applying.json')
+    const text = await readFile(marker, 'utf8').catch(() => undefined)
+    if (text === undefined) return
+    await project.run(async () => {
+      const parsed = ApplyingFile.safeParse(safeJson(text))
+      const target = parsed.success ? await project.store.get(parsed.data.version) : undefined
+      const from = await project.store.latest()
+      const began = parsed.success && parsed.data.format === 2 ? parsed.data.from : from?.id
+      if (target === undefined || from === undefined || from.id !== began) {
+        await rm(marker, { force: true })
+        return
+      }
+      const { version: now } = await this.snapshot(project, { kind: 'timer', label: '' })
+      if (now.id !== from.id && !await project.store.changedToward(from, now, target)) {
+        this.options.warn(`project-history: an apply of version ${target.id} to ${project.directory} was cut short, and the files changed since; they stay as they are`)
+        await rm(marker, { force: true })
+        return
+      }
+      await this.keepingIdentity(project, () => project.store.restore(target))
+      await project.store.setLatest(target)
+      await rm(marker, { force: true })
+    })
   }
 
   /**
@@ -347,7 +454,7 @@ export class ProjectHistory {
    */
   async adoptFolder(directory: string, id: ProjectId): Promise<Project> {
     const real = await realpath(directory)
-    await this.writeFolder(id, real)
+    await this.writeFolder(id, real, undefined)
     this.projects.delete(real)
     const opened = await this.open(real)
     if (!(opened instanceof Project)) throw new Error(`${directory} did not open as a game project: ${opened.state}`)
@@ -356,9 +463,10 @@ export class ProjectHistory {
 
   /**
    * The projects whose stores this computer holds, with the folders they last served.
-   * @returns each project's id and folder.
+   * @returns each project's id and folder and, for a copy that keeps the identity file of the project it copies, that
+   * project's id.
    */
-  async known(): Promise<{ readonly id: ProjectId; readonly directory: string }[]> {
+  async known(): Promise<FolderBinding[]> {
     let entries: string[]
     try {
       entries = await readdir(join(this.options.dataRoot, 'stores'))
@@ -366,12 +474,11 @@ export class ProjectHistory {
       // No stores folder yet: no project has a store.
       return []
     }
-    const known: { id: ProjectId; directory: string }[] = []
+    const known: FolderBinding[] = []
     for (const entry of entries) {
       if (!/^[0-9a-f-]{36}$/u.test(entry)) continue
-      const id = brandString<ProjectId>(entry)
-      const directory = await this.folderOf(id)
-      if (directory !== undefined) known.push({ id, directory })
+      const binding = await this.bindingOf(brandString<ProjectId>(entry))
+      if (binding !== undefined) known.push(binding)
     }
     return known
   }
@@ -392,18 +499,18 @@ export class ProjectHistory {
       await rm(join(this.storeDir(project.id), 'sync.json'), { force: true })
       await mkdir(join(this.options.dataRoot, 'stores'), { recursive: true })
       await rename(this.storeDir(project.id), this.storeDir(id))
+      // A copy that kept the identity file of the project it copies holds its own now.
+      const binding = await this.bindingOf(id)
+      if (binding?.copyOf !== undefined) await this.writeFolder(id, binding.directory, undefined)
     })
     this.projects.delete(project.directory)
     const opened = await this.open(project.directory)
     if (!(opened instanceof Project)) throw new Error(`${project.directory} did not open as a game project: ${opened.state}`)
+    // The version the account gets first holds the new identity file.
+    await opened.run(() => this.snapshot(opened, { kind: 'timer', label: '' }))
     return opened
   }
 
-  /**
-   * The folder of a project's store.
-   * @param id - the project's id.
-   * @returns the folder.
-   */
   /**
    * Mark a downloaded project, whose first conversation gets the hand-off note.
    * @param project - the project.
@@ -464,16 +571,35 @@ export class ProjectHistory {
     if (!await isGameProject(directory)) return { state: 'not-a-project' }
     const git = await this.options.git()
     if (git === undefined) return { state: 'git-missing' }
-    let file = await readProjectFile(directory)
-    // A folder whose identity file is gone, as the user's own Git or a cleanup leaves it, keeps the id its store records.
-    let id = file?.id ?? await this.storeFor(directory) ?? newProjectId()
-    const holder = file === undefined ? undefined : await this.folderOf(id)
-    if (file !== undefined && holder !== undefined && holder !== directory && await this.holds(holder, id)) {
-      // A copy of a project folder that is still here: the copy becomes a project of its own.
-      id = newProjectId()
-      file = undefined
+    const file = await readProjectFile(directory)
+    const bound = await this.bindingsOf(directory)
+    let id: ProjectId
+    let copyOf: ProjectId | undefined
+    let ownFile = false
+    const kept = file === undefined ? undefined : bound.find(binding => binding.id === file.id || binding.copyOf === file.id)
+    if (file === undefined) {
+      // A folder whose identity file is gone, as the user's own Git or a cleanup leaves it, keeps the id of the store
+      // that last served it while it still holds that store's files; a new game where a deleted one was gets its own.
+      const served = await this.stillServed(bound, directory, git)
+      id = served?.id ?? newProjectId()
+      copyOf = served?.copyOf
+      ownFile = copyOf === undefined
+    } else if (kept !== undefined) {
+      id = kept.id
+      copyOf = kept.copyOf
+    } else {
+      const holder = await this.folderOf(file.id)
+      if (holder !== undefined && !await sameFolder(holder, directory) && await this.holds(holder, file.id)) {
+        // A copy of a project folder that is still here: the copy becomes a project of its own. Inside a Git work tree
+        // the identity file belongs to the user's repository, so the copy's store records whose copy it is instead.
+        id = newProjectId()
+        if (await inGitWorkTree(directory)) copyOf = file.id
+        else ownFile = true
+      } else {
+        id = file.id
+      }
     }
-    if (file?.id !== id) {
+    if (ownFile) {
       const account = await this.options.account().catch(() => undefined)
       await writeProjectFile(directory, { id, ...(account === undefined ? {} : { account }) })
     }
@@ -483,39 +609,98 @@ export class ProjectHistory {
       const pending = await store.pendingFiles(this.options.maxProjectFiles, this.options.maxProjectBytes)
       if (pending.count > this.options.maxProjectFiles || pending.bytes > this.options.maxProjectBytes) return { state: 'too-large' }
     }
-    await this.writeFolder(id, directory)
+    await this.writeFolder(id, directory, copyOf)
     const project = new Project(directory, id, store, this.options.work)
-    await this.finishApplying(project)
+    try {
+      await this.resumeApplying(project)
+    } catch (error) {
+      this.options.warn(`project-history: finishing an apply that was cut short in ${directory} failed: ${messageOf(error)}`)
+    }
     return project
   }
 
-  /** Finish a restore of another computer's version that a crash cut short. */
-  private async finishApplying(project: Project): Promise<void> {
-    const marker = join(project.store.git.gitDir, 'applying.json')
-    const text = await readFile(marker, 'utf8').catch(() => undefined)
-    if (text === undefined) return
-    const parsed = ApplyingFile.safeParse(safeJson(text))
-    const version = parsed.success ? await project.store.get(parsed.data.version) : undefined
-    if (version !== undefined) await this.apply(project, version)
-    else await rm(marker, { force: true })
+  /**
+   * Run a restore of the project folder's files and put its identity file back as it was, since a version may hold
+   * another identity, such as the one a project had before it was backed up to another account.
+   */
+  private async keepingIdentity(project: Project, restore: () => Promise<RestoreOutcome>): Promise<RestoreOutcome> {
+    const file = join(project.directory, ...PROJECT_FILE.split('/'))
+    const before = await readFile(file, 'utf8').catch(() => undefined)
+    const outcome = await restore()
+    const after = await readFile(file, 'utf8').catch(() => undefined)
+    if (after === before) return outcome
+    if (before === undefined) {
+      await rm(file, { force: true })
+    } else {
+      await mkdir(join(project.directory, STATE_DIR), { recursive: true })
+      await writeAtomic(file, before)
+    }
+    return { ...outcome, changed: outcome.changed.filter(change => change.path !== PROJECT_FILE) }
   }
 
-  /** The id of the store that last served a folder. */
-  private async storeFor(directory: string): Promise<ProjectId | undefined> {
-    return (await this.known()).find(entry => entry.directory === directory)?.id
+  /**
+   * The files that turns of other Sessions changed while a turn ran, from the versions that started and ended them.
+   * @param project - the project.
+   * @param start - the version that started the turn.
+   * @param end - the version that ended it.
+   * @returns their paths.
+   */
+  private async otherTurnsFiles(project: Project, start: StoredVersion, end: StoredVersion): Promise<Set<string>> {
+    const versions = await project.store.list()
+    const byId = new Map(versions.map(version => [version.id, version]))
+    const files = new Set<string>()
+    for (const other of versions) {
+      if (other.kind !== 'turn' || other.turnStart === undefined || other.sessionId === end.sessionId) continue
+      const otherStart = byId.get(other.turnStart)
+      if (otherStart === undefined || otherStart.createdAt >= end.createdAt || other.createdAt <= start.createdAt) continue
+      for (const path of await project.store.changedPaths(otherStart, other)) files.add(path)
+    }
+    return files
+  }
+
+  /** The stores that last served a folder, by its identity on disk rather than its spelling. */
+  private async bindingsOf(directory: string): Promise<FolderBinding[]> {
+    const bound: FolderBinding[] = []
+    for (const binding of await this.known()) if (await sameFolder(binding.directory, directory)) bound.push(binding)
+    return bound
+  }
+
+  /**
+   * Of the stores that last served a folder without an identity file, the one whose files it still holds: at least half
+   * of a sample of its newest version's files, unless the store has no version. A folder that holds no game file yet, as
+   * the Create game project dialog leaves it, is served by none.
+   */
+  private async stillServed(bound: readonly FolderBinding[], directory: string, git: string): Promise<FolderBinding | undefined> {
+    if (bound.length === 0 || await isNewProjectFolder(directory)) return undefined
+    for (const binding of bound) {
+      const store = await VersionStore.open(git, this.storeDir(binding.id), directory, this.options.excludes, this.options.limits)
+      const latest = await store.latest()
+      if (latest === undefined) return binding
+      const { checked, found } = await store.filesPresent(latest, FOLDER_CHECK_FILES)
+      if (found * 2 >= checked) return binding
+    }
+    return undefined
   }
 
   private async folderOf(id: ProjectId): Promise<string | undefined> {
+    return (await this.bindingOf(id))?.directory
+  }
+
+  private async bindingOf(id: ProjectId): Promise<FolderBinding | undefined> {
     const text = await readFile(join(this.storeDir(id), 'folder.json'), 'utf8').catch(() => undefined)
     if (text === undefined) return undefined
     const parsed = FolderFile.safeParse(safeJson(text))
-    return parsed.success ? parsed.data.path : undefined
+    if (!parsed.success) return undefined
+    const copyOf = parsed.data.copyOf === undefined ? undefined : brandString<ProjectId>(parsed.data.copyOf)
+    return { id, directory: parsed.data.path, copyOf }
   }
 
-  private async writeFolder(id: ProjectId, directory: string): Promise<void> {
+  private async writeFolder(id: ProjectId, directory: string, copyOf: ProjectId | undefined): Promise<void> {
     await mkdir(this.storeDir(id), { recursive: true })
-    if (await this.folderOf(id) === directory) return
-    await writeAtomic(join(this.storeDir(id), 'folder.json'), `${JSON.stringify({ format: 1, path: directory })}\n`)
+    const current = await this.bindingOf(id)
+    if (current?.directory === directory && current.copyOf === copyOf) return
+    const value = { format: 1, path: directory, ...(copyOf === undefined ? {} : { copyOf }) }
+    await writeAtomic(join(this.storeDir(id), 'folder.json'), `${JSON.stringify(value)}\n`)
   }
 
   /** Whether a folder still holds the project with this id. */
@@ -577,6 +762,21 @@ async function computerName(): Promise<string> {
     if (name !== '') return name
   }
   return hostname().replace(/\.local$/u, '') || 'This computer'
+}
+
+/** Whether two paths name one folder, as a folder renamed only in letter case or reached through a link is. */
+async function sameFolder(first: string, second: string): Promise<boolean> {
+  if (first === second) return true
+  const [a, b] = await Promise.all([first, second].map(folder => stat(folder, { bigint: true }).catch(() => undefined)))
+  return a !== undefined && b !== undefined && a.dev === b.dev && a.ino === b.ino
+}
+
+/** Whether a folder is in a Git work tree: it or a folder above it holds `.git`. */
+async function inGitWorkTree(directory: string): Promise<boolean> {
+  for (let folder = directory; ; folder = dirname(folder)) {
+    if (await lstat(join(folder, '.git')).then(() => true, () => false)) return true
+    if (dirname(folder) === folder) return false
+  }
 }
 
 function firstLine(text: string): string {

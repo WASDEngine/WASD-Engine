@@ -46,6 +46,9 @@
       "path": "../../workspace/workspace"
     },
     {
+      "path": "../game-mcp"
+    },
+    {
       "path": "../git-runtime"
     }
   ]

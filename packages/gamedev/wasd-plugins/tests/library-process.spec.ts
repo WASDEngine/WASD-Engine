@@ -19,6 +19,7 @@ interface Options {
   readonly timeout?: number
   readonly windowsHide?: boolean
   readonly signal?: AbortSignal
+  readonly encoding?: string
 }
 type Done = (error: Error | null, stdout: string, stderr: string) => void
 
@@ -115,9 +116,13 @@ describe('starting a game', () => {
 describe('reading whether a game of the library runs', () => {
   it('lists the executable of each process with the system\'s own programs, and lists nothing on a system without games', () => {
     expect(processListCommand('darwin', {})).toEqual(['/bin/ps', ['-axo', 'comm=']])
+    // With its output redirected, PowerShell writes the console's code page unless the command sets UTF-8.
     expect(processListCommand('win32', { SystemRoot: 'D:\\Windows' })).toEqual([
       join('D:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-      ['-NoProfile', '-NonInteractive', '-Command', 'Get-Process | ForEach-Object { $_.Path }'],
+      [
+        '-NoProfile', '-NonInteractive', '-Command',
+        '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-Process | ForEach-Object { $_.Path }',
+      ],
     ])
     expect(processListCommand('win32', {})?.[0]).toBe(join('C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'))
     expect(processListCommand('linux', {})).toBeUndefined()
@@ -150,6 +155,17 @@ describe('reading whether a game of the library runs', () => {
     processes.execFile.mockClear()
     expect(await systemRunning('linux')('/library', signal)).toBe(false)
     expect(processes.execFile).not.toHaveBeenCalled()
+  })
+
+  it('reads the Windows list as the UTF-8 its command writes, and finds a game under a user folder named outside ASCII', async () => {
+    const library = 'C:\\Users\\Zoë 游戏\\.wasdengine\\wasd-plugins\\library'
+    processes.execFile.mockImplementation((_program, _args, _options, done) => {
+      done(null, `C:\\Windows\\explorer.exe\r\n${library}\\game\\1\\Sky Keep.exe\r\n`, '')
+    })
+    expect(await systemRunning('win32')(library, new AbortController().signal)).toBe(true)
+    const [program, args, options] = processes.execFile.mock.calls[0] as Parameters<typeof processes.execFile>
+    expect([program, args]).toEqual(processListCommand('win32', process.env))
+    expect(options.encoding).toBe('utf8')
   })
 
   it('finds a game by the real path of a library folder that a link names', async () => {

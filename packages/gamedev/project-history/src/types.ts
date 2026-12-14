@@ -6,6 +6,7 @@
  */
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type {} from '@deepseek-ai/dsh-typert-protocol'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
@@ -182,6 +183,19 @@ export interface RestoreResultView {
   readonly version: VersionId
   /** The files it changed. */
   readonly changed: readonly ChangedFileView[]
+  /**
+   * The files no version held that stood where the restore wrote, moved into a folder of `.wasdengine/kept/`, or null
+   * when none were.
+   */
+  readonly kept: KeptFilesView | null
+}
+
+/** Files no version held that a restore moved out of its way. */
+export interface KeptFilesView {
+  /** The folder that now holds them, relative to the project folder with `/` separators. */
+  readonly folder: string
+  /** Their former paths relative to the project folder, with `/` separators; a folder's path stands for all of it. */
+  readonly paths: readonly string[]
 }
 
 /** The account's backup choice, as the backup question and settings show it. */
@@ -225,7 +239,7 @@ export interface DownloadedProjectView {
   /** The project folder. */
   readonly directory: string
   /** The Workspace that opens it. */
-  readonly workspaceId: string
+  readonly workspaceId: WorkspaceId
 }
 
 /** The account's game projects. */

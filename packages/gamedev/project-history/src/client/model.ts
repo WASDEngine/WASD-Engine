@@ -99,11 +99,15 @@ export function filesText(count: number, t: Translate): string {
  * @param kind - `restored` or `undone`.
  * @param count - the files it changed.
  * @param t - project history's copy.
+ * @param kept - the folder that received files no version held that were in the way, or null when none were.
  * @returns the text.
  */
-export function doneText(kind: 'restored' | 'undone', count: number, t: Translate): string {
-  if (count === 0) return t(`done.${kind}.none`)
-  return count === 1 ? t(`done.${kind}.one`) : t(`done.${kind}.other`, { count })
+export function doneText(kind: 'restored' | 'undone', count: number, t: Translate, kept: string | null = null): string {
+  let done: string
+  if (count === 0) done = t(`done.${kind}.none`)
+  else if (count === 1) done = t(`done.${kind}.one`)
+  else done = t(`done.${kind}.other`, { count })
+  return kept === null ? done : `${done} ${t('done.kept', { folder: kept })}`
 }
 
 /**

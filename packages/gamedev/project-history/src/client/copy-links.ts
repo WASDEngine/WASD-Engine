@@ -4,6 +4,7 @@
  * folder new games go in, and its Workspace opens. One link shows at a time, and links that arrive meanwhile wait, each
  * project once.
  */
+import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { DownloadedProjectView } from '../types.ts'
 import type { Outcome } from './model.ts'
@@ -36,7 +37,7 @@ export interface CopyDependencies {
   readonly gamesFolder: () => Promise<string | undefined>
   readonly downloadCopy: (projectId: string, parent: string) => Promise<Outcome<DownloadedProjectView>>
   /** Show a Workspace's Session; rejects on failure. */
-  readonly openWorkspace: (workspaceId: string) => Promise<void>
+  readonly openWorkspace: (workspaceId: WorkspaceId) => Promise<void>
   /** Report a failure that the dialog does not show. */
   readonly warn: (message: string, error: unknown) => void
 }

@@ -21,6 +21,17 @@ describe('notes to the agent', () => {
     )
   })
 
+  it('names the files that no version held and that were moved out of the way, and counts the rest', () => {
+    const kept = { folder: '.wasdengine/kept/2026-12-11T14-02-00-000Z', paths: ['data.bin', 'level', 'notes.txt'] }
+    expect(noteText({ kind: 'undo', label: 'Add a boss' }, [{ path: 'level/one.tscn', change: 'added' }], 2, kept)).toBe(
+      'The user undid the changes of the turn ("Add a boss") in this project. '
+      + 'These files changed outside this conversation, so read a file again before you change it:\n'
+      + '- level/one.tscn (added)\n'
+      + 'These files, which the project\'s history did not keep, were in the way and were moved into .wasdengine/kept/2026-12-11T14-02-00-000Z:\n'
+      + '- data.bin\n- level\n- and 1 more',
+    )
+  })
+
   it('hands a downloaded game over with its latest prompts, newest first', () => {
     const prompts = [
       { label: 'Add a second level', savedAt: SAVED_AT, deviceName: 'Desktop' },

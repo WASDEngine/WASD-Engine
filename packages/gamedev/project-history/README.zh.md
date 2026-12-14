@@ -45,7 +45,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `dataRoot` | 必填 | 存放版本库、本机 id 和临时 pack 文件的绝对目录 |
-| `excludes` | Godot 的 `.godot/`、`.import/` 与 `android/`，除 `project.json` 和 `game.json` 以外的 `.wasdengine/`，系统文件，`node_modules/`，Python 缓存，`.venv/`，`*.tmp` | 除各项目自身的 `.gitignore` 文件外，不纳入版本的内容的 Git 排除模式 |
+| `excludes` | Godot 的 `.godot/`、`.import/` 与 `android/`，除 `project.json`、`game.json`、`addons.json`、`addon-settings.json` 和 `credits.json` 以外的 `.wasdengine/`，系统文件，`node_modules/`，Python 缓存，`.venv/`，`*.tmp` | 除项目自身和用户的[忽略规则](#versions)外，不纳入版本的内容的 Git 排除模式 |
 | `maxFileBytes` | `104,857,600`（100 MiB） | 尚未进入任何版本的文件可占的字节数；更大的文件在变小之前不纳入版本 |
 | `maxProjectFiles` | `50,000` | 保存首个版本时项目可含的文件数；更大的项目不保存版本 |
 | `maxProjectBytes` | `4,294,967,296`（4 GiB） | 保存首个版本时项目可占的字节数 |
@@ -56,6 +56,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 | `keepAllDays` | `14` | 保留全部版本的天数 |
 | `keepHourlyDays` | `60` | 保留每小时最新版本的天数；更早的版本只保留每天最新的一个 |
 | `gitPath` | 未设置 | 版本库使用的 Git 的绝对路径，替代随附的 Git 或电脑自身的 Git |
+| `gitRetryMs` | `60,000` | 一次未找到 Git 的查找之后到下一次查找的时长，以便找到期间安装的 Git |
 | `gitTimeoutMs` | `300,000` | 单条 Git 命令可运行的时长 |
 | `gitOutputMaxBytes` | `268,435,456`（256 MiB） | 单条 Git 命令可返回的输出字节数 |
 | `syncStartDelayMs` | `10,000` | 插件启动后到首次同步所有项目的时长 |
@@ -67,17 +68,18 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 | `handoffPrompts` | `10` | 告知下载项目中第一个对话的提示的最大数量 |
 | `pageSize` | `50` | “历史”一页最多包含的版本数 |
 
-时间单位为毫秒，所有数值都是整数。`snapshotIntervalMs`、`activeMs`、`holdMs`、`gitTimeoutMs`、`syncIntervalMs` 和 `requestTimeoutMs` 至少为 `1,000`，`gitOutputMaxBytes` 至少为 1 MiB，其他数量与大小字段至少为 1。
+时间单位为毫秒，所有数值都是整数。`snapshotIntervalMs`、`activeMs`、`holdMs`、`gitRetryMs`、`gitTimeoutMs`、`syncIntervalMs` 和 `requestTimeoutMs` 至少为 `1,000`，`gitOutputMaxBytes` 至少为 1 MiB，其他数量与大小字段至少为 1。
 
 ### 哪些目录保存版本
 
 一个目录在以下情况下保存版本：它是 Godot 项目（含 `project.godot`），含有身份文件 `.wasdengine/project.json`，或是“创建游戏项目”对话框刚建好的空项目目录，但游戏的[只读副本](#read-only-copies)除外。主目录、驱动器根目录、主目录下的直接子目录（如“文稿”）以及项目 `.agents/worktrees` 中的目录都不算。只有顶层 Session 保存版本：子智能体在其父级的回合之内工作。Session 的目录是它的工作目录，否则是其 Workspace 的目录。
 
-插件首次打开一个游戏项目时会写入身份文件：项目的 id，以及当时已登录账户的指纹。该文件是项目文件之一，因此 id 会随版本、用户自己的 Git 仓库以及目录副本一起流转。原目录仍在时，它的副本会得到自己的 id；原目录已不在时，该目录接管原来的版本库。保存首个版本时含有超过 `maxProjectFiles` 个文件或 `maxProjectBytes` 字节的项目不保存版本，“历史”标签页会说明它过大。
+插件首次打开一个游戏项目时会写入身份文件：项目的 id，以及当时已登录账户的指纹。该文件是项目文件之一，因此 id 会随版本、用户自己的 Git 仓库以及目录副本一起流转。原目录仍在时，它的副本会得到自己的 id，并写入副本的身份文件；在 Git 工作区中（例如用户仓库的第二个克隆或 worktree），身份文件属于该仓库，因此保持不变，由副本的版本库记录它复制的是哪个项目。原目录已不在时，该目录接管原来的版本库；只改了字母大小写的目录同样如此。身份文件已不在的目录（用户自己的 Git 或清理操作可能造成这种情况）只要仍含有上次为它服务的版本库最新版本中抽样文件的至少一半，就沿用该版本库的 id；在已删除游戏的目录中新建的游戏会得到自己的 id。保存首个版本时含有超过 `maxProjectFiles` 个文件或 `maxProjectBytes` 字节的项目不保存版本，“历史”标签页会说明它过大。
 
+<a id="versions"></a>
 ### 版本
 
-项目的版本库是位于 `<dataRoot>/stores/<project id>/` 的 Git 目录，绝不在项目之内，并有自己的索引和配置，因此用户自己的 Git 仓库、钩子、过滤器和换行设置都不会改变版本，版本也不会改变用户的仓库。一个版本包含项目的所有文件，`excludes` 与项目的 `.gitignore` 文件排除的除外：
+项目的版本库是位于 `<dataRoot>/stores/<project id>/` 的 Git 目录，绝不在项目之内，并有自己的索引和配置，因此用户自己的 Git 仓库、钩子、过滤器、属性和换行设置都不会改变版本中的字节，版本也不会改变用户的仓库。一个版本包含项目的所有文件，被 `excludes`、项目的 `.gitignore` 文件、用户的忽略规则和 `maxFileBytes` 排除的除外。用户的忽略规则是以项目目录为工作区的仓库的 `.git/info/exclude`，以及用户的全局忽略文件：用户全局 Git 配置中的 `core.excludesFile`，未设置时为 `$XDG_CONFIG_HOME/git/ignore` 或 `~/.config/git/ignore`。嵌套的 Git 仓库（例如克隆到项目中的附加组件（add-on））按其文件保存，不含其 `.git` 目录：
 
 | 类型 | 保存时机 |
 |---|---|
@@ -86,15 +88,17 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 | `timer` | 项目使用中且没有回合运行时每隔 `snapshotIntervalMs` 保存，以及在恢复、撤销或同步改动文件之前保存 |
 | `restore`、`undo`、`sync` | 恢复、撤销或另一台电脑的版本改动了文件之后 |
 
-只有文件与最新版本不同时才会保存版本。每天一次，项目保留最近 `keepAllDays` 天内的全部版本、`keepHourlyDays` 天内每小时最新的版本，以及更早时期每天最新的版本，另外保留与账户同步所需的版本。
+只有文件与最新版本不同时才会保存版本；例外是，回合进行期间如果保存过其他版本（例如另一个 Session 的回合保存的版本），该回合仍会得到自己的 `turn` 版本。每天一次，项目保留最近 `keepAllDays` 天内的全部版本、`keepHourlyDays` 天内每小时最新的版本，以及更早时期每天最新的版本，另外保留与账户同步所需的版本。
 
 ### 恢复与撤销
 
-右侧边栏的“历史”标签页按时间从新到旧、按天分组列出 Session 所在项目的版本，并显示每个版本由什么保存、保存时间、保存它的电脑、改动了多少文件，以及账户是否持有它。展开一个版本可列出它改动的文件。“恢复”可还原整个版本或其中某个文件，“撤销回合”可撤回一个智能体回合的改动，同时保留能与之合并的后续改动；两者都会先把当前文件保存为一个版本，并在运行前请用户确认。项目中有回合运行时两者都不会运行（`projectHistory/busy`），与后续改动无法合并的撤销不会做任何改动（`projectHistory/conflict`）。文件改动后，项目的智能体会收到一条列出这些文件的说明（见[模型体验](#model-experience)）。
+右侧边栏的“历史”标签页按时间从新到旧、按天分组列出 Session 所在项目的版本，并显示每个版本由什么保存、保存时间、保存它的电脑、改动了多少文件，以及账户是否持有它。展开一个版本可列出它改动的文件。“恢复”可还原整个版本或其中某个文件，“撤销回合”可撤回一个智能体回合的改动，同时保留能与之合并的后续改动；两者都会先把当前文件保存为一个版本，并在运行前请用户确认。项目中有回合运行时两者都不会运行（`projectHistory/busy`），与后续改动无法合并的撤销不会做任何改动（`projectHistory/conflict`）。一个回合的版本也包含同时运行的其他 Session 回合的改动，因此撤销该回合时，凡是这类回合改动过、而撤销又要改动的文件，都按冲突处理。文件改动后，项目的智能体会收到一条列出这些文件的说明（见[模型体验](#model-experience)）。
+
+恢复、撤销和另一台电脑的版本会覆盖项目的文件，但绝不覆盖任何版本都没有的文件或目录：位于写入位置上的这类文件或目录（例如因大小而未纳入版本的文件）会先移入新目录 `.wasdengine/kept/<time>/`；版本不包含该目录，其 `.gitignore` 也使它不进入用户的仓库；“历史”标签页和给智能体的说明会指出该目录。在文件名不区分字母大小写或 Unicode 形式的文件系统上，只改动文件名中这两者的恢复会让文件以版本中的名称保留。恢复不会改动项目的身份文件，因此以其他身份保存的版本绝不会把那个身份带回来。
 
 ### 备份与其他电脑
 
-在用户开启之前，备份一直处于关闭状态；开启即记录该账户的同意。已登录账户尚未作答、且本机有可备份的游戏时，备份询问在每次运行应用时出现一次，直到用户作答；“历史”标签页的备份卡片可为账户开启或关闭备份，也可把某个游戏排除在外。开启备份后，每次同步会把本机保存而账户缺少的版本作为一个自包含的 pack 上传，并把本机与账户上次一致的版本与两边各自的最新版本进行比较：
+在用户开启之前，备份一直处于关闭状态；开启即记录该账户的同意。已登录账户尚未作答、且本机有可备份的游戏时，备份询问在每次运行应用时出现一次，直到用户作答；“历史”标签页的备份卡片可为账户开启或关闭备份，也可把某个游戏排除在外。开启备份后，每次同步会把本机保存而账户缺少的版本作为一个 pack 上传；本机的最新版本如果账户没有，无论由哪台电脑保存，也一并上传；pack 不包含本机已知账户持有的版本中的文件。随后每次同步会把本机与账户上次一致的版本与两边各自的最新版本进行比较：
 
 | 情况 | 结果 |
 |---|---|
@@ -109,7 +113,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 <a id="read-only-copies"></a>
 ### 只读副本
 
-在 Desktop 应用中，链接 `wasdengine://playtest/<project id>` 请求打开某个游戏项目的只读副本，也可以是其他账号备份的项目；哪些项目可由某个账号复制由网站决定，其他项目网站一律答复为不存在。应用先弹出对话框询问，随后把项目的当前版本下载到游戏目录下的新目录，并将其作为 Workspace 打开。副本的 `.wasdengine/` 目录只含标记 `copy.json`，取代身份文件和指向已发布游戏的链接，因此副本不保存版本、不属于任何账号、从不备份，也无法替换已发布的游戏；历史标签页会说明这一点。副本的文件均为只读，Godot 的导入设置（`*.import`）除外；其目录保持可写，因此 Godot、构建和智能体可以添加文件。用于填充该目录的临时版本库随后会被删除，网站上的项目不会有任何改动。
+在 Desktop 应用中，链接 `wasdengine://playtest/<project id>` 请求打开某个游戏项目的只读副本，也可以是其他账号备份的项目；哪些项目可由某个账号复制由网站决定，其他项目网站一律答复为不存在。应用先弹出对话框询问，随后把项目的当前版本下载到游戏目录下的新目录，并将其作为 Workspace 打开。副本的 `.wasdengine/` 目录只含标记 `copy.json`，取代身份文件和指向已发布游戏的链接，因此副本不保存版本、不属于任何账号、从不备份，也无法替换已发布的游戏；历史标签页会说明这一点。副本的文件均为只读，Godot 的导入设置（`*.import`）以及游戏的 `project.godot` 和 `export_presets.cfg` 除外，Godot 和导出工具会重写这些文件；其目录保持可写，因此 Godot、构建和智能体可以添加文件。用于填充该目录的临时版本库随后会被删除，网站上的项目不会有任何改动。
 
 ### `projectHistory` Remote
 
@@ -138,7 +142,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 
 ### Git
 
-版本库依次使用 `gitPath` 指定的 Git、桌面应用随附的 Git，以及 `PATH` 上 2.26 或更高版本的 Git，由 [`@deepseek-ai/dsh-git-runtime`](../git-runtime/README.zh.md) 查找；电脑上都没有时，目录报告 `git-missing`，不保存版本。每条命令都使用版本库自己的 Git 目录和索引运行，不读取系统或全局配置（`GIT_CONFIG_NOSYSTEM`、`GIT_CONFIG_GLOBAL`），不弹出提示，使用 C 语言环境，最多运行 `gitTimeoutMs`。
+版本库依次使用 `gitPath` 指定的 Git、桌面应用随附的 Git，以及 `PATH` 上 2.26 或更高版本的 Git，由 [`@deepseek-ai/dsh-git-runtime`](../git-runtime/README.zh.md) 查找；电脑上都没有时，目录报告 `git-missing`，不保存版本。每条命令都使用版本库自己的 Git 目录和索引运行，不读取系统或全局配置（`GIT_CONFIG_NOSYSTEM`、`GIT_CONFIG_GLOBAL`），不弹出提示，使用 C 语言环境，最多运行 `gitTimeoutMs`；只有查找用户全局忽略文件时才读取用户的配置。未找到 Git 时，插件在 `gitRetryMs` 之后再需要 Git 时会重新查找，因此安装 Git 后“历史”即可开始工作。桌面应用为更新而重启时会等待插件的工作完成：插件在 `game-mcp/activity` 中的条目 `project-history` 在它保存版本、恢复、同步或下载期间为忙碌状态。
 
 -----
 
@@ -148,7 +152,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 <details>
 <summary>实现细节——点击展开</summary>
 
-每个版本都是一个没有父提交、包含整个项目的提交，因此删除一个版本恰好释放其他版本都不包含的文件。`refs/wasd/versions/<id>` 列出各版本，`refs/wasd/latest` 指向最新版本，每个提交的消息以 `WASD-*` trailer 记录其标签和元数据。恢复另一台电脑的版本时会先写入 `applying.json`，因此被崩溃打断的恢复会在版本库再次打开时完成。每个版本库把同步记录保存在 `sync.json` 中。pack 的文件 `upload.pack` 及其在记录中的条目会一直保留，直到账户记下它的各个版本，因此被错误或应用关闭打断的同步会继续使用同一个 pack，只发送账户缺少的部分，大 pack 按分段发送；账户已记录的版本不会再次记录。下载按每页至多 200 个读取账户的版本，这是账户一次返回的上限。同一版本库上的所有工作，以及同一项目的所有同步工作，都按顺序运行。插件的销毁会等到这些工作、下载和备份选择的更改都不再运行，因此销毁完成后不会再写入版本库、项目或同步记录；在此期间本要开始的回合、版本和同步不会开始。
+每个版本都是一个没有父提交、包含整个项目的提交，因此删除一个版本恰好释放其他版本都不包含的文件。`refs/wasd/versions/<id>` 列出各版本，`refs/wasd/latest` 指向最新版本，每个提交的消息以 `WASD-*` trailer 记录其标签和元数据。恢复另一台电脑的版本时会先写入 `applying.json`，记下目标版本和恢复前的最新版本。失败的恢复会放回该最新版本的文件并删除 `applying.json`；被崩溃打断的恢复会在版本库再次打开时完成，除非文件在此期间以其他方式改动过，这些改动由先保存的版本保留。pack 链接的有效期为一小时，因此下载在 45 分钟后会重新请求链接，存储拒绝某个链接时也会重新请求一次；下载会记录读过的每个 pack，因此中断后重试的下载或同步只读取尚未读过的 pack。每个版本库把同步记录保存在 `sync.json` 中。pack 的文件 `upload.pack` 及其在记录中的条目会一直保留，直到账户记下它的各个版本，因此被错误或应用关闭打断的同步会继续使用同一个 pack，只发送账户缺少的部分，大 pack 按分段发送；账户已记录的版本不会再次记录。每个上传请求都带有其字节的 Content-MD5，由存储检查；存储不会对分段上传的 pack 检查 SHA-256，因此只有在 pack 的文件仍具有该 pack 的 SHA-256 时，上传才会完成，否则会重新写入 pack，并丢弃已上传的分段，从头开始上传。下载按每页至多 200 个读取账户的版本，这是账户一次返回的上限。同一版本库上的所有工作，以及同一项目的所有同步工作，都按顺序运行。插件的销毁会等到这些工作、下载和备份选择的更改都不再运行，因此销毁完成后不会再写入版本库、项目或同步记录；在此期间本要开始的回合、版本和同步不会开始。
 
 | 源码 | 作用 |
 |---|---|
@@ -182,7 +186,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 
 #### 模型看到什么
 
-用户恢复某个版本或其中的文件、撤销一个回合，或另一台电脑的版本替换或合并了文件之后，目录位于该项目中的每个在线顶层智能体都会在下一次请求中收到这条作为 `project-history` 通知的说明；在同一次应用运行中稍后恢复的 Session 会收到它错过的说明，每个项目最多保留最新的 20 条。`<opening>` 为 `The user restored this project to the version saved at <time> UTC<label>.`、`The user restored files of this project from the version saved at <time> UTC<label>.`、`The user undid the changes of the turn<label> in this project.` 或 `This project was updated to the newer version that the computer "<computer>" saved at <time> UTC<label>.` 之一，其中 `<time>` 为 `YYYY-MM-DD HH:MM`，`<label>` 为 ` ("<提示的第一行>")`，版本没有标签时为空。每个改动的文件占一行，`<change>` 为 `added`、`changed` 或 `deleted`；超过 `noteMaxFiles` 个文件后，最后一行对其余文件计数。
+用户恢复某个版本或其中的文件、撤销一个回合，或另一台电脑的版本替换或合并了文件之后，目录位于该项目中的每个在线顶层智能体都会在有文件改动或被移开时，于下一次请求中收到这条作为 `project-history` 通知的说明；在同一次应用运行中稍后恢复的 Session 会收到它错过的说明，每个项目最多保留最新的 20 条。`<opening>` 为 `The user restored this project to the version saved at <time> UTC<label>.`、`The user restored files of this project from the version saved at <time> UTC<label>.`、`The user undid the changes of the turn<label> in this project.` 或 `This project was updated to the newer version that the computer "<computer>" saved at <time> UTC<label>.` 之一，其中 `<time>` 为 `YYYY-MM-DD HH:MM`，`<label>` 为 ` ("<提示的第一行>")`，版本没有标签时为空。每个改动的文件占一行，`<change>` 为 `added`、`changed` 或 `deleted`；超过 `noteMaxFiles` 个文件后，最后一行对其余文件计数。有任何版本都没有的文件被移开时，说明接着写出这些文件移入的目录 `<kept folder>`，并为每个文件写一行；超过 `noteMaxFiles` 个文件后对其余文件计数。
 
 ##### 说明
 
@@ -190,11 +194,14 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 <opening> These files changed outside this conversation, so read a file again before you change it:
 - <path> (<change>)
 - and <count> more files
+These files, which the project's history did not keep, were in the way and were moved into <kept folder>:
+- <path>
+- and <count> more
 ```
 
 #### Token 影响
 
-文件在对话之外发生改动之前为零 token。每条说明作为历史保留，包含一个开头句、每个列出的文件一行，以及至多一行计数，因此其长度受 `noteMaxFiles` 限制。
+文件在对话之外发生改动之前为零 token。每条说明作为历史保留，包含一个开头句、每个列出的文件一行、至多一行计数，以及在有文件被移开时再加一句、每个列出的文件一行和至多一行计数，因此其长度受 `noteMaxFiles` 限制。
 
 #### KV Cache 影响
 
@@ -228,7 +235,10 @@ The latest requests that changed it, newest first:
 
 - **对话保留在各自的电脑上** — 只同步游戏文件；在另一台电脑上，智能体只能从文件和交接说明中了解先前的工作。
 - **回合从不被阻止** — 不是用户自己提示的回合也会在另一台电脑占用的项目中运行，它的版本只作为历史上传；追赶同步超过 `turnSyncWaitMs` 的回合会基于较旧的文件开始，一旦它改动了这些文件，较新的版本会使项目成为两台电脑都有改动的状态，由用户处理。
-- **账户从不压缩 pack** — 每次上传都是一个自包含的 pack，因此多个 pack 都包含的文件会按 pack 重复计入账户的存储空间，账户只会随项目一起删除其 pack；上传占满存储空间的项目报告 `storage-full` 并停止上传。
+- **账户从不压缩 pack** — pack 只排除本机已知账户持有的版本中的文件，因此一台电脑在读取另一台电脑的 pack 之前上传的、该 pack 已包含的文件会再次计入账户的存储空间，账户只会随项目一起删除其 pack；上传占满存储空间的项目报告 `storage-full` 并停止上传。下载会读取项目的每一个 pack。
+- **用户的全局忽略文件作用于每个游戏** — 其中匹配游戏文件的模式（例如 `*.png`）会使这些文件不进入版本、备份和其他电脑上的副本。
+- **撤销无法拆分同时运行的回合** — 一个回合的版本包含与它重叠的其他 Session 回合的改动，因此撤销其中一个回合时，若要改动另一个回合改动过的文件，撤销不做任何改动，并把该文件报告为冲突。
+- **Git 工作区中的副本移动后从头开始** — 身份文件属于用户仓库的副本通过其目录找到自己的版本库，因此副本移到另一个目录后会得到新的 id 和空的“历史”。
 - **大文件不纳入版本** — 超过 `maxFileBytes` 的文件在变小之前不在任何版本中，因此恢复或另一台电脑上的副本都没有它。
 - **网站的消息为英文** — `projectHistory/account` 失败带有网站自己的消息，“历史”界面会原样显示，不做翻译。
 

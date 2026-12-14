@@ -4,7 +4,9 @@
  * and package, through the vendored Loader. A scripted Session model changes a file of the game project with a tool:
  * the version that starts the turn holds the file before the tool ran, the version that ends it holds the change and
  * the first line of the prompt, and undoing the turn through the `projectHistory` service puts the file back and tells
- * the Session's model, in its next request, which file changed.
+ * the Session's model, in its next request, which file changed. A version holds the game's add-on records and credits
+ * in `.wasdengine/` and leaves out the rest of that folder. Its entry in the `game-mcp/activity` waterfall, which
+ * the Desktop app's update restart reads, keeps the other game tools' entries.
  */
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
@@ -144,6 +146,11 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     await mkdir(work, { recursive: true })
     await writeFile(join(work, 'project.godot'), 'config_version=5\n')
     await writeFile(join(work, 'player.gd'), 'extends Node\n')
+    // The game's add-on records and credits are its files; the rest of WASD Engine's folder is not.
+    await mkdir(join(work, '.wasdengine'), { recursive: true })
+    for (const name of ['addons.json', 'addon-settings.json', 'credits.json', 'export-cache.json']) {
+      await writeFile(join(work, '.wasdengine', name), '{}\n')
+    }
     const ctx = await boot(work, join(root, 'data'))
     let seenByTool = ''
     ctx.tools.register(defineContentToolFixture({
@@ -181,6 +188,9 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     })
     const [end, start] = page.versions
     expect(end).toMatchObject({ label: 'Make the frog jump.', turnStart: start?.id, here: true, filesChanged: 1, backedUp: false })
+    expect((await ctx.projectHistory.changes(work, start!.id, signal)).map(change => change.path)).toEqual([
+      '.wasdengine/addon-settings.json', '.wasdengine/addons.json', '.wasdengine/credits.json', '.wasdengine/project.json', 'player.gd', 'project.godot',
+    ])
     expect(await ctx.projectHistory.changes(work, end!.id, signal)).toEqual([{ path: 'player.gd', change: 'modified' }])
     expect(await ctx.projectHistory.status(work, signal)).toMatchObject({ directory: await realpath(work), name: 'Space Frogs', history: 'on' })
 
@@ -194,6 +204,19 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     const notes = agent.session.snapshotEvents()
       .filter(event => event.type === 'user/message' && event.data.source.kind === 'project-history')
     expect(notes).toHaveLength(1)
+  })
+
+  it('tells the update restart whether it works, beside the other game tools\' entries', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-project-history-loader-'))
+    const work = join(root, 'Space Frogs')
+    await mkdir(work, { recursive: true })
+    await writeFile(join(work, 'project.godot'), 'config_version=5\n')
+    const ctx = await boot(work, join(root, 'data'))
+    const library = { source: 'library', busy: true }
+    ctx.on('game-mcp/activity', async next => [library, ...await next()])
+    const entries = await ctx.waterfall('game-mcp/activity', () => Promise.resolve([]))
+    expect(entries).toHaveLength(2)
+    expect(entries).toEqual(expect.arrayContaining([library, { source: 'project-history', busy: false }]))
   })
 
   it('tells the first conversation in a game downloaded from the account which prompts changed it, once', async () => {

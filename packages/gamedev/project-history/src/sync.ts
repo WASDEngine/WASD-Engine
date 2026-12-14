@@ -11,7 +11,8 @@
  * project's store keeps its sync record in `sync.json`; a project belongs to the account whose fingerprint its
  * identity file holds. All work on one project's sync runs in order, and so do passes over all projects.
  */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { mkdir, readFile, realpath, rename, rm, stat, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -24,7 +25,7 @@ import {
 import { HistoryError, Project, type ProjectHistory, type Work } from './history.ts'
 import type { NoteCause } from './notes.ts'
 import { DamagedProjectFile, markReadOnlyCopy, projectName, readProjectFile, writeProjectFile } from './project-file.ts'
-import { writeAtomic, type StoredVersion, type VersionStore } from './store.ts'
+import { writeAtomic, type RestoreOutcome, type StoredVersion, type VersionStore } from './store.ts'
 import type {
   AccountProjectView, AccountProjectsView, BackupSettingsView, ChangedFileView, LatestVersionView, ProjectId,
   SyncChoice, SyncErrorCode, SyncView, VersionId,
@@ -53,8 +54,8 @@ export interface SyncOptions {
   readonly fetcher?: typeof fetch
   /** Report a failure that nothing waits for. */
   readonly warn: (message: string) => void
-  /** The files of a project changed because of a sync. */
-  readonly filesChanged: (project: Project, cause: NoteCause, changed: readonly ChangedFileView[]) => void
+  /** The files of a project changed because of a sync; `outcome` also names the files moved out of the way. */
+  readonly filesChanged: (project: Project, cause: NoteCause, outcome: RestoreOutcome) => void
   /** The work of the plugin's lifetime, which counts each project's sync work, downloads, and backup choices. */
   readonly work: Work
 }
@@ -83,6 +84,12 @@ export class SyncError extends Error {
 const COMMIT = /^[0-9a-f]{40}$/u
 const SHA256 = /^[0-9a-f]{64}$/u
 
+/**
+ * Milliseconds after which pack links are asked for again before the next pack downloads: the site signs them for an
+ * hour.
+ */
+const LINK_REFRESH_MS = 45 * 60 * 1000
+
 const RecordFile = z.object({
   format: z.literal(1),
   account: z.string(),
@@ -93,6 +100,8 @@ const RecordFile = z.object({
   excluded: z.boolean(),
   trashed: z.boolean().default(false),
   reported: z.string().optional(),
+  named: z.string().optional(),
+  restart: z.string().regex(SHA256).optional(),
   uploading: z.object({
     sha256: z.string().regex(SHA256),
     bytes: z.number().int().positive(),
@@ -129,6 +138,13 @@ interface SyncRecord {
   trashed: boolean
   /** The status last reported to the account, as JSON. */
   reported: string | undefined
+  /** The folder name this computer last gave the account as the project's name. */
+  named: string | undefined
+  /**
+   * A pack whose multipart upload may hold parts that differ from it, read from its file while the file changed: its
+   * next upload starts over.
+   */
+  restart: string | undefined
   /** The pack whose upload has not finished, kept in its file until it uploads. */
   uploading: PendingPack | undefined
 }
@@ -141,6 +157,13 @@ interface AccountState {
   readonly readAt: number
   readonly settings: AccountSettings
   readonly projects: Map<string, AccountProject>
+}
+
+/** A pack the account holds, with a link the site signed. */
+interface PackLink {
+  readonly sha256: string
+  readonly bytes: number
+  readonly url: string
 }
 
 /** The signed-in account: its access, its API, and its state. */
@@ -158,6 +181,7 @@ export class SyncEngine {
   private state: AccountState | undefined
   private registered: string | undefined
   private passing: Promise<void> | undefined
+  private readonly downloads = new Map<string, Promise<string>>()
 
   /** @param options - what the engine needs. */
   constructor(private readonly options: SyncOptions) {}
@@ -274,7 +298,7 @@ export class SyncEngine {
       const record = await this.record(project.id, context.access.account)
       const current = context.state.projects.get(project.id)?.current ?? null
       const device = await this.options.history.device()
-      let changed: readonly ChangedFileView[] = []
+      let outcome: RestoreOutcome = { changed: [], kept: undefined }
       if (current !== null) {
         switch (choice) {
           case 'keep-mine': {
@@ -286,35 +310,35 @@ export class SyncEngine {
           }
           case 'use-latest': {
             const target = await this.fetchVersion(project.store, project.id, record, context.api, current)
-            changed = await project.run(async () => {
+            outcome = await project.run(async () => {
               if (project.busy) throw new HistoryError('busy')
               await this.options.history.snapshot(project, { kind: 'timer', label: '' })
               return await this.options.history.apply(project, target)
             })
             record.base = target.id
             await this.save(project.id, record)
-            if (changed.length > 0) this.options.filesChanged(project, syncCause(target), changed)
+            if (outcome.changed.length > 0 || outcome.kept !== undefined) this.options.filesChanged(project, syncCause(target), outcome)
             break
           }
           case 'combine': {
             const base = record.base === null ? undefined : await project.store.get(record.base)
             if (base === undefined) throw new SyncError('no-base', 'This computer and the account share no earlier version to combine from.')
             const target = await this.fetchVersion(project.store, project.id, record, context.api, current)
-            changed = await project.run(async () => {
+            outcome = await project.run(async () => {
               if (project.busy) throw new HistoryError('busy')
               await this.options.history.snapshot(project, { kind: 'timer', label: '' })
-              const combined = await project.store.applyChange(base, target)
-              if (combined.length > 0) await this.options.history.snapshot(project, { kind: 'sync', label: target.label })
+              const combined = await this.options.history.applyChange(project, base, target)
+              if (combined.changed.length > 0) await this.options.history.snapshot(project, { kind: 'sync', label: target.label })
               return combined
             })
             record.base = target.id
             await this.save(project.id, record)
-            if (changed.length > 0) this.options.filesChanged(project, syncCause(target), changed)
+            if (outcome.changed.length > 0 || outcome.kept !== undefined) this.options.filesChanged(project, syncCause(target), outcome)
             break
           }
         }
       }
-      return { view: await this.pass(project, true), changed }
+      return { view: await this.pass(project, true), changed: outcome.changed }
     })
   }
 
@@ -459,7 +483,7 @@ export class SyncEngine {
         deletedAt: project.deleted_at,
         purgeAt: project.purge_at,
         waiting: project.devices
-          .filter(entry => entry.device_id !== device.id && entry.waiting_bytes > 0)
+          .filter(entry => entry.device_id !== device.id && entry.changed_since !== null)
           .map(entry => ({ deviceName: entry.device_name, bytes: entry.waiting_bytes, since: entry.changed_since ?? project.updated_at })),
       }))
     return { signedIn: true, projects }
@@ -475,7 +499,13 @@ export class SyncEngine {
    * computer already holds it; `no-space` when the disk lacks the space.
    */
   download(id: ProjectId, parent: string): Promise<string> {
-    return this.options.work.track(this.downloadNow(id, parent))
+    // One download of a project at a time: a second request while one runs gets its folder.
+    let running = this.downloads.get(id)
+    if (running === undefined) {
+      running = this.options.work.track(this.downloadNow(id, parent)).finally(() => { this.downloads.delete(id) })
+      this.downloads.set(id, running)
+    }
+    return running
   }
 
   private async downloadNow(id: ProjectId, parent: string): Promise<string> {
@@ -502,9 +532,12 @@ export class SyncEngine {
       const version = await this.fetchVersion(store, id, record, context.api, remote.current)
       await store.restore(version)
       await store.setLatest(version)
+      // The folder holds this project of this account, whichever identity the version's files hold.
+      await writeProjectFile(temporary, { id, account: context.access.account })
       record.base = version.id
       record.since = Date.now()
       target = await this.moveToFreeName(temporary, parent, name)
+      record.named = projectName(target)
     } catch (error) {
       await rm(temporary, { recursive: true, force: true })
       throw error
@@ -558,16 +591,11 @@ export class SyncEngine {
     await mkdir(temporary)
     try {
       const store = await this.options.history.openStoreIn(storeDir, temporary)
-      for (const pack of copy.packs) {
-        const file = join(this.temporaryDir(), `${randomUUID()}.pack`)
-        try {
-          await api.download(pack.url, file, pack, this.controller.signal)
-          await store.readPack(file)
-        } finally {
-          await rm(file, { force: true })
-        }
-      }
-      await store.adopt([copy.version.id])
+      const read = new Set<string>()
+      await this.readPacks(store, api, copy.packs, async () => (await api.playtest(id)).packs, read, () => Promise.resolve())
+      const present = await store.present([copy.version.id])
+      if (present.length === 0 || !await store.complete(present)) throw new Error(`The account's packs of this game lack its version ${copy.version.id}.`)
+      await store.adopt(present)
       const version = await store.get(copy.version.id)
       if (version === undefined) throw new Error(`The account's packs of this game lack its version ${copy.version.id}.`)
       await store.restore(version)
@@ -616,6 +644,8 @@ export class SyncEngine {
     } catch (error) {
       view = failureView(error)
       if (view.state === 'error' && view.error === 'failed') this.options.warn(`project-history: syncing ${project.directory} failed: ${messageOf(error)}`)
+      // The version this computer last agreed on stays for the next pass, which compares with it.
+      keep = await this.recordedBase(project).catch(() => new Set<string>())
     }
     this.views.set(project.id, view)
     await this.options.history.maintain(project, keep, Date.now()).catch((error: unknown) => {
@@ -658,7 +688,9 @@ export class SyncEngine {
       await this.save(project.id, record)
     }
     const name = projectName(project.directory)
-    if (remote === undefined || remote.name !== name) {
+    // The account's name changes only when this computer's folder was renamed, so computers whose folders are named
+    // apart do not rename the project back and forth.
+    if (remote === undefined || (record.named !== undefined && record.named !== name)) {
       try {
         remote = await api.register(project.id, name)
       } catch (error) {
@@ -667,9 +699,14 @@ export class SyncEngine {
       }
       context.state.projects.set(project.id, remote)
     }
+    if (record.named !== name) {
+      record.named = name
+      await this.save(project.id, record)
+    }
     if (remote.current !== null) keep.add(remote.current.id)
     const device = await this.options.history.device()
-    const claim = file !== undefined && file.account === undefined
+    // A copy that keeps the identity file of the project it copies leaves that file as it is.
+    const claim = file !== undefined && file.id === project.id && file.account === undefined
     let local = await project.store.latest()
     if ((claim || local === undefined) && !project.busy) {
       // The account's fingerprint joins the identity file in a version of its own, before anything uploads.
@@ -678,8 +715,19 @@ export class SyncEngine {
         return await this.options.history.snapshot(project, { kind: 'timer', label: '' })
       })).version
     }
-    await this.upload(project, api, record, device.id)
-    let view = await this.settle(project, api, record, remote, local, device.id)
+    try {
+      await this.upload(project, api, record, device.id, local)
+    } catch (error) {
+      // Other computers learn of changes here also while they cannot upload, as when the account's storage is full; a
+      // computer the account forgot reports once it registers again.
+      if (!(error instanceof AccountApiError && error.code === 'device_not_found')) {
+        await this.report(project, api, record, device.id).catch((failure: unknown) => {
+          this.options.warn(`project-history: reporting the state of ${project.directory} failed: ${messageOf(failure)}`)
+        })
+      }
+      throw error
+    }
+    let view = await this.settle(project, context, record, remote, local, device.id)
     if (view.state === 'up-to-date' && Date.now() - Math.max(project.lastActivity, project.lastViewed) < this.options.holdMs) {
       // A project in use here stays held, so that other computers show it open here.
       const lease = await this.lease(api, project.id, device.id, false)
@@ -691,8 +739,10 @@ export class SyncEngine {
 
   /** Compare the base, this computer's newest version, and the account's latest, and act on what changed. */
   private async settle(
-    project: Project, api: ProjectsApi, record: SyncRecord, remote: AccountProject, local: StoredVersion | undefined, deviceId: string,
+    project: Project, context: AccountContext, record: SyncRecord, remote: AccountProject,
+    local: StoredVersion | undefined, deviceId: string,
   ): Promise<SyncView> {
+    const { api } = context
     const current = remote.current
     const holder = remote.holder !== null && remote.holder.device_id !== deviceId && remote.holder.active ? remote.holder : null
     // Before the project's first version there is nothing to compare.
@@ -710,13 +760,15 @@ export class SyncEngine {
       const lease = await this.lease(api, project.id, deviceId, false)
       if (!lease.granted) return heldElsewhere(lease.holder)
       const answer = await api.addVersion(project.id, { ...newVersion(local, deviceId, []), expectedCurrent: current?.id ?? null })
+      // The account's latest as it answered, so that work before the next read of the account compares with it.
+      context.state.projects.set(project.id, { ...remote, current: answer.current })
       if (answer.moved) {
         record.base = local.id
         await this.save(project.id, record)
         return { state: 'up-to-date' }
       }
       if (answer.reason === 'held_elsewhere') return heldElsewhere(null)
-      return answer.current === null ? { state: 'up-to-date' } : divergedView(answer.current, record)
+      return answer.current === null ? { state: 'up-to-date' } : await this.diverged(project, context, record, local, answer.current)
     }
     if (record.base !== null && local.id === record.base) {
       // Only the account changed: its latest version replaces the files once no turn runs here.
@@ -729,20 +781,53 @@ export class SyncEngine {
         return await this.options.history.apply(project, target)
       })
       if (changed === undefined) return { state: 'newer', latest: latestView(current) }
-      if (changed === null) return divergedView(current, record)
+      if (changed === null) return await this.diverged(project, context, record, await project.store.latest() ?? local, current)
       record.base = target.id
       await this.save(project.id, record)
-      if (changed.length > 0) this.options.filesChanged(project, syncCause(target), changed)
+      if (changed.changed.length > 0 || changed.kept !== undefined) this.options.filesChanged(project, syncCause(target), changed)
       return holder === null ? { state: 'up-to-date' } : heldElsewhere(holder)
     }
-    return divergedView(current, record)
+    return await this.diverged(project, context, record, local, current)
   }
 
   /**
-   * Upload the versions this computer saved since `since` that the account lacks, oldest first: first the pack whose
-   * upload an earlier pass began, of which the site keeps the parts it received, then one pack of the versions since.
+   * The state of a project that this computer and the account both changed since they last agreed, unless the
+   * account's latest version holds the same files as this computer's newest, which then become one: the account's
+   * version becomes the store's newest and the version both agree on.
    */
-  private async upload(project: Project, api: ProjectsApi, record: SyncRecord, deviceId: string): Promise<void> {
+  private async diverged(
+    project: Project, context: AccountContext, record: SyncRecord, local: StoredVersion, current: AccountVersion,
+  ): Promise<SyncView> {
+    let target: StoredVersion | undefined
+    try {
+      target = await this.fetchVersion(project.store, project.id, record, context.api, current)
+    } catch (error) {
+      // The choice the user makes downloads the version again.
+      this.options.warn(`project-history: downloading the account's latest version of ${project.directory} failed: ${messageOf(error)}`)
+    }
+    const same = target !== undefined && await project.run(async () => {
+      if ((await project.store.latest())?.id !== local.id || target.tree !== local.tree) return false
+      await project.store.setLatest(target)
+      return true
+    })
+    if (same && target !== undefined) {
+      record.base = target.id
+      await this.save(project.id, record)
+      return { state: 'up-to-date' }
+    }
+    const base = record.base === null ? undefined : await project.store.get(record.base)
+    return { state: 'diverged', latest: latestView(current), canCombine: base !== undefined }
+  }
+
+  /**
+   * Upload the versions this computer saved since `since` that the account lacks, oldest first, and the store's newest
+   * version when the account lacks it, whichever computer saved it, since it may become the account's latest: first
+   * the pack whose upload an earlier pass began, of which the site keeps the parts it received, then one pack of the
+   * versions since. A pack holds only the files that no version the account holds has.
+   */
+  private async upload(
+    project: Project, api: ProjectsApi, record: SyncRecord, deviceId: string, local: StoredVersion | undefined,
+  ): Promise<void> {
     const versions = await project.store.list()
     const byId = new Map<string, StoredVersion>(versions.map(version => [version.id, version]))
     for (const id of record.held) if (!byId.has(id)) record.held.delete(id)
@@ -760,7 +845,8 @@ export class SyncEngine {
       else await this.dropUpload(project.id, record)
     }
     const pending = versions
-      .filter(version => version.deviceId === deviceId && version.createdAt >= record.since && !record.held.has(version.id))
+      .filter(version => !record.held.has(version.id)
+        && ((version.deviceId === deviceId && version.createdAt >= record.since) || version.id === local?.id))
       .reverse()
     if (pending.length === 0) return
     const exclude = versions.filter(version => record.held.has(version.id)).map(version => version.id)
@@ -786,9 +872,18 @@ export class SyncEngine {
   ): Promise<void> {
     try {
       this.views.set(project.id, { state: 'uploading', waitingBytes: pack.bytes })
-      const upload = await api.createPack(project.id, pack.sha256, pack.bytes)
+      const upload = await api.createPack(project.id, pack.sha256, pack.bytes, record.restart === pack.sha256)
+      record.restart = undefined
       if (upload !== null) {
-        const parts = await api.upload(this.packFile(project.id), pack.bytes, upload, this.controller.signal)
+        const file = this.packFile(project.id)
+        const parts = await api.upload(file, pack.bytes, upload, this.controller.signal)
+        // Storage checks each part against the bytes read for it, and a pack in parts against nothing more: parts read
+        // while the file changed are not the pack's, so the pack is written again and its upload starts over.
+        if (parts !== undefined && await fileSha256(file) !== pack.sha256) {
+          record.restart = pack.sha256
+          await this.dropUpload(project.id, record)
+          throw new Error(`The pack file of ${project.directory} changed while it uploaded; the next sync uploads the pack again.`)
+        }
         await api.completePack(project.id, pack.sha256, parts)
       }
       record.packs.add(pack.sha256)
@@ -808,7 +903,11 @@ export class SyncEngine {
   private async report(project: Project, api: ProjectsApi, record: SyncRecord, deviceId: string): Promise<void> {
     const local = await project.store.latest()
     const changed = local !== undefined && local.id !== record.base
-    const status = { baseVersion: record.base, changedSince: changed ? local.createdAt : null, waitingBytes: 0 }
+    const status = {
+      baseVersion: record.base,
+      changedSince: changed ? local.createdAt : null,
+      waitingBytes: changed ? record.uploading?.bytes ?? 0 : 0,
+    }
     const text = JSON.stringify(status)
     if (record.reported === text) return
     await api.reportStatus(project.id, deviceId, status)
@@ -818,6 +917,9 @@ export class SyncEngine {
 
   /**
    * Download the packs of a project that the store lacks, list the account's newest versions, and return one of them.
+   * The record keeps each pack as soon as the store reads it, so a download that breaks off goes on where it stopped.
+   * When the version is still missing or incomplete afterwards, as when a pack builds on files the store deleted since
+   * it read an earlier pack, every pack is read again.
    * @param store - the project's store.
    * @param id - the project's id.
    * @param record - its sync record, which keeps the downloaded packs.
@@ -826,28 +928,81 @@ export class SyncEngine {
    * @returns it, as the store holds it.
    */
   private async fetchVersion(
-    store: VersionStore, id: string, record: SyncRecord, api: ProjectsApi, version: AccountVersion,
+    store: VersionStore, id: ProjectId, record: SyncRecord, api: ProjectsApi, version: AccountVersion,
   ): Promise<StoredVersion> {
     const have = await store.get(version.id)
-    if (have !== undefined) return have
-    await mkdir(this.temporaryDir(), { recursive: true })
-    for (const pack of await api.packs(id)) {
-      if (record.packs.has(pack.sha256)) continue
-      const file = join(this.temporaryDir(), `${randomUUID()}.pack`)
-      try {
-        await api.download(pack.url, file, pack, this.controller.signal)
-        await store.readPack(file)
-      } finally {
-        await rm(file, { force: true })
-      }
-      record.packs.add(pack.sha256)
+    if (have !== undefined && await store.complete([version.id])) return have
+    const save = (): Promise<void> => this.save(id, record)
+    await this.readPacks(store, api, await api.packs(id), () => api.packs(id), record.packs, save)
+    if (!await this.holdsWhole(store, version.id)) {
+      record.packs.clear()
+      await save()
+      await this.readPacks(store, api, await api.packs(id), () => api.packs(id), record.packs, save)
     }
-    const listed = await api.versions(id, undefined, this.options.downloadVersions)
-    const adopted = await store.adopt([version.id, ...listed.map(entry => entry.id)])
+    if (!await this.holdsWhole(store, version.id)) throw new Error(`The account's packs of this game lack its version ${version.id}.`)
+    const listed = (await api.versions(id, this.options.downloadVersions)).map(entry => entry.id)
+    const present = await store.present([version.id, ...listed])
+    // Older versions join History only when the store holds all of their files.
+    const adopted = await store.adopt(await store.complete(present) ? present : [version.id])
     for (const adoptedId of adopted) record.held.add(adoptedId)
+    await save()
     const stored = await store.get(version.id)
     if (stored === undefined) throw new Error(`The account's packs of this game lack its version ${version.id}.`)
     return stored
+  }
+
+  /** Whether a store holds a commit and every object of it. */
+  private async holdsWhole(store: VersionStore, id: string): Promise<boolean> {
+    return (await store.present([id])).length === 1 && await store.complete([id])
+  }
+
+  /**
+   * Download and read the packs a store has not read, one at a time, asking for fresh links once the ones listed near
+   * the end of their hour, and once more for a pack whose link the storage refused.
+   * @param store - the store.
+   * @param api - the account's API.
+   * @param listed - the packs as the site last listed them.
+   * @param relist - ask the site for the packs and fresh links.
+   * @param read - the packs the store holds; each pack read joins it.
+   * @param save - keep `read`, after each pack.
+   */
+  private async readPacks(
+    store: VersionStore, api: ProjectsApi, listed: readonly PackLink[], relist: () => Promise<readonly PackLink[]>,
+    read: Set<string>, save: () => Promise<void>,
+  ): Promise<void> {
+    await mkdir(this.temporaryDir(), { recursive: true })
+    let links = new Map(listed.map(pack => [pack.sha256, pack]))
+    let listedAt = Date.now()
+    const refresh = async (): Promise<void> => {
+      links = new Map((await relist()).map(pack => [pack.sha256, pack]))
+      listedAt = Date.now()
+    }
+    for (const sha256 of listed.map(pack => pack.sha256)) {
+      if (read.has(sha256)) continue
+      if (Date.now() - listedAt > LINK_REFRESH_MS) await refresh()
+      const file = join(this.temporaryDir(), `${randomUUID()}.pack`)
+      try {
+        for (let attempt = 0; ; attempt++) {
+          const pack = links.get(sha256)
+          // A pack the site no longer lists was replaced; the packs it lists hold its versions.
+          if (pack === undefined) break
+          try {
+            await api.download(pack.url, file, pack, this.controller.signal)
+          } catch (error) {
+            const refused = error instanceof AccountApiError && error.code === 'download' && error.status >= 400 && error.status < 500
+            if (!refused || attempt > 0) throw error
+            await refresh()
+            continue
+          }
+          await store.readPack(file)
+          read.add(sha256)
+          await save()
+          break
+        }
+      } finally {
+        await rm(file, { force: true })
+      }
+    }
   }
 
   private async moveToFreeName(temporary: string, parent: string, name: string): Promise<string> {
@@ -870,9 +1025,10 @@ export class SyncEngine {
   /** The folders of this computer that hold the account's projects, by project id. */
   private async localFolders(): Promise<Map<string, string>> {
     const folders = new Map<string, string>()
-    for (const { id, directory } of await this.options.history.known()) {
+    for (const { id, directory, copyOf } of await this.options.history.known()) {
       try {
-        if ((await readProjectFile(directory))?.id === id) folders.set(id, directory)
+        const file = await readProjectFile(directory)
+        if (file !== undefined && (file.id === id || file.id === copyOf)) folders.set(id, directory)
       } catch (error) {
         // A damaged identity file: the folder no longer shows as holding the project.
         if (!(error instanceof DamagedProjectFile)) throw error
@@ -881,14 +1037,24 @@ export class SyncEngine {
     return folders
   }
 
-  /** Bytes of the newest versions of this computer's projects, which turning backups on uploads. */
+  /** Bytes of the newest versions of this computer's projects, opened in this run or not, which turning backups on uploads. */
   private async localBytes(): Promise<number> {
     let bytes = 0
-    for (const project of await this.options.history.opened()) {
+    for (const directory of (await this.localFolders()).values()) {
+      const project = await this.options.history.open(directory).catch(() => undefined)
+      if (!(project instanceof Project)) continue
       const latest = await project.store.latest()
       if (latest !== undefined) bytes += await project.store.treeBytes(latest)
     }
     return bytes
+  }
+
+  /** The version this computer last agreed on with the signed-in account, as the project's sync record keeps it. */
+  private async recordedBase(project: Project): Promise<Set<string>> {
+    const access = await this.options.access()
+    if (access?.account === undefined) return new Set()
+    const { base } = await this.record(project.id, access.account)
+    return new Set(base === null ? [] : [base])
   }
 
   /** Ask to hold a project, and keep the account's holder as this engine last read it in step with the answer. */
@@ -952,6 +1118,8 @@ export class SyncEngine {
         excluded: parsed.data.excluded,
         trashed: parsed.data.trashed,
         reported: parsed.data.reported,
+        named: parsed.data.named,
+        restart: parsed.data.restart,
         uploading: parsed.data.uploading,
       }
     }
@@ -965,6 +1133,8 @@ export class SyncEngine {
       excluded: parsed?.success === true && parsed.data.excluded,
       trashed: false,
       reported: undefined,
+      named: undefined,
+      restart: undefined,
       uploading: undefined,
     }
   }
@@ -980,6 +1150,8 @@ export class SyncEngine {
       excluded: record.excluded,
       trashed: record.trashed,
       ...(record.reported === undefined ? {} : { reported: record.reported }),
+      ...(record.named === undefined ? {} : { named: record.named }),
+      ...(record.restart === undefined ? {} : { restart: record.restart }),
       ...(record.uploading === undefined ? {} : { uploading: record.uploading }),
     }
     await mkdir(this.options.history.storeDir(id), { recursive: true })
@@ -1037,10 +1209,6 @@ function latestView(version: AccountVersion): LatestVersionView {
   return { id: brandString<VersionId>(version.id), label: version.label, createdAt: version.created_at, deviceName: version.device_name }
 }
 
-function divergedView(current: AccountVersion, record: SyncRecord): SyncView {
-  return { state: 'diverged', latest: latestView(current), canCombine: record.base !== null }
-}
-
 function heldElsewhere(holder: { readonly device_name: string; readonly active_at: number | null } | null): SyncView {
   return holder === null ? { state: 'held-elsewhere' } : { state: 'held-elsewhere', holder: { deviceName: holder.device_name, activeAt: holder.active_at ?? 0 } }
 }
@@ -1055,6 +1223,13 @@ function syncCause(version: StoredVersion): NoteCause {
 }
 
 /** The state a failed pass reaches, by what failed. */
+/** The SHA-256 of a file's bytes, in hexadecimal. */
+async function fileSha256(file: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer)
+  return hash.digest('hex')
+}
+
 function failureView(error: unknown): SyncView {
   if (error instanceof DamagedProjectFile) return { state: 'error', error: 'damaged' }
   if (error instanceof AccountApiError) {

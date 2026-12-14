@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
 /**
  * The History tab: what it shows for a folder without versions, the versions by day, restoring a version or one file
- * and undoing a turn after the user confirms, the result in a toast, older pages, and reloads when versions change.
+ * and undoing a turn after the user confirms, the result in a toast, older pages, and reloads when versions change,
+ * which list every version from the newest on and none that the project no longer has.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HistoryTab, HistoryTabTitle, type HistoryTabProps } from '../src/client/HistoryTab.tsx'
 import { en } from '../src/client/locales.ts'
+import type { Outcome } from '../src/client/model.ts'
 import type { StatusEntry } from '../src/client/statuses.ts'
+import type { HistoryPage, VersionView } from '../src/types.ts'
 import {
   DIRECTORY, SESSION, projectStatus, scriptedOperations, statusStores, tabInfo, useSessionsIn, useWorkspacesAt, version,
 } from './support.client.ts'
@@ -41,6 +44,60 @@ function renderTab(options: {
 
 async function press(name: string, within_: HTMLElement = document.body): Promise<void> {
   await act(async () => { fireEvent.click(within(within_).getByRole('button', { name })) })
+}
+
+/** The titles of the versions the tab lists, top to bottom. */
+function titles(): string[] {
+  return screen.queryAllByRole('listitem').map(row => row.querySelector('[title]')?.textContent ?? '')
+}
+
+/**
+ * Agent turns titled by their ids, newest first, a second apart.
+ * @param ids - the turns' ids, newest first.
+ * @param newest - when the newest was saved.
+ * @returns the versions.
+ */
+function turns(ids: readonly string[], newest: number): VersionView[] {
+  return ids.map((id, index) => version(id, newest - index * 1000, { kind: 'turn', label: id }))
+}
+
+/**
+ * Operations whose versions answer as the Host pages them: newest first, `size` to a page, each page before a time.
+ * @param initial - the project's versions, newest first.
+ * @param size - the versions of a page.
+ * @returns the operations, a change of the project's versions, and a hold on the next read.
+ */
+function pagedHost(initial: readonly VersionView[], size = 2) {
+  let all = initial
+  const page = (before: number | null): Outcome<HistoryPage> => {
+    const older = before === null ? all : all.filter(item => item.createdAt < before)
+    return { ok: true, value: { versions: older.slice(0, size), more: older.length > size } }
+  }
+  const operations = scriptedOperations()
+  operations.versions.mockImplementation(async (_directory, before) => page(before))
+  return {
+    operations,
+    replace: (versions: readonly VersionView[]): void => { all = versions },
+    /** Answer the next read with its page as the project's versions stand now, once the returned function runs. */
+    holdNext: (): (() => Promise<void>) => {
+      const held = Promise.withResolvers<undefined>()
+      operations.versions.mockImplementationOnce(async (_directory, before) => {
+        const answer = page(before)
+        await held.promise
+        return answer
+      })
+      return async () => { await act(async () => { held.resolve(undefined) }) }
+    },
+  }
+}
+
+/**
+ * Count a change of the project's versions, as a status read would.
+ * @param statuses - the folder statuses the tab reads.
+ * @param revision - the new count.
+ */
+function changeVersions(statuses: ReturnType<typeof statusStores>, revision: number): void {
+  act(() => { statuses.store(DIRECTORY).set({ status: projectStatus({ state: 'up-to-date' }, { revision }), failed: undefined }) })
 }
 
 describe('History tab', () => {
@@ -169,6 +226,125 @@ describe('History tab', () => {
     act(() => { statuses.store(DIRECTORY).set({ status: projectStatus({ state: 'up-to-date' }, { revision: 2 }), failed: undefined }) })
     expect(await screen.findByText('Faster enemies')).toBeTruthy()
     expect(operations.versions).toHaveBeenCalledTimes(2)
+  })
+
+  it('lists every version after more arrive at once than a page holds, and the older ones on request', async () => {
+    const now = Date.now()
+    const ours = turns(['d', 'c', 'b', 'a'], now - 60_000)
+    const host = pagedHost(ours)
+    const { statuses } = renderTab({ operations: host.operations })
+    await vi.waitFor(() => { expect(titles()).toEqual(['d', 'c']) })
+    await press(en['list.more'])
+    await vi.waitFor(() => { expect(titles()).toEqual(['d', 'c', 'b', 'a']) })
+    expect(screen.queryByRole('button', { name: en['list.more'] })).toBeNull()
+
+    // A sync adopts four newer versions in one change, which fill the two pages the list shows.
+    host.replace([...turns(['h', 'g', 'f', 'e'], now), ...ours])
+    changeVersions(statuses, 2)
+    await vi.waitFor(() => { expect(titles()).toEqual(['h', 'g', 'f', 'e']) })
+    await press(en['list.more'])
+    await vi.waitFor(() => { expect(titles()).toEqual(['h', 'g', 'f', 'e', 'd', 'c']) })
+    await press(en['list.more'])
+    await vi.waitFor(() => { expect(titles()).toEqual(['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a']) })
+    expect(screen.queryByRole('button', { name: en['list.more'] })).toBeNull()
+  })
+
+  it('drops the versions that the project no longer has when its versions change', async () => {
+    const versions = turns(['f', 'e', 'd', 'c', 'b', 'a'], Date.now())
+    const host = pagedHost(versions)
+    const { statuses } = renderTab({ operations: host.operations })
+    await vi.waitFor(() => { expect(titles()).toEqual(['f', 'e']) })
+    await press(en['list.more'])
+    await vi.waitFor(() => { expect(titles()).toEqual(['f', 'e', 'd', 'c']) })
+
+    // The daily prune removed two of the versions the list shows.
+    host.replace(versions.filter(item => item.label !== 'e' && item.label !== 'c'))
+    changeVersions(statuses, 2)
+    await vi.waitFor(() => { expect(titles()).toEqual(['f', 'd', 'b', 'a']) })
+    expect(screen.queryByRole('button', { name: en['list.more'] })).toBeNull()
+  })
+
+  it('keeps the older page that Load more adds while the versions are read again', async () => {
+    const now = Date.now()
+    const versions = turns(['d', 'c', 'b', 'a'], now - 60_000)
+    const host = pagedHost(versions)
+    const { statuses } = renderTab({ operations: host.operations })
+    await vi.waitFor(() => { expect(titles()).toEqual(['d', 'c']) })
+    host.replace([...turns(['e'], now), ...versions])
+    const release = host.holdNext()
+    changeVersions(statuses, 2)
+    await press(en['list.more'])
+    await vi.waitFor(() => { expect(titles()).toEqual(['d', 'c', 'b', 'a']) })
+
+    // The reload reads the two pages the list shows since Load more, with the new version first.
+    await release()
+    await vi.waitFor(() => { expect(titles()).toEqual(['e', 'd', 'c', 'b']) })
+    await press(en['list.more'])
+    await vi.waitFor(() => { expect(titles()).toEqual(['e', 'd', 'c', 'b', 'a']) })
+  })
+
+  it('drops older versions read for a list that a reload replaced, so the next ones follow the new list', async () => {
+    const now = Date.now()
+    const versions = turns(['d', 'c', 'b', 'a'], now - 60_000)
+    const host = pagedHost(versions)
+    const { statuses } = renderTab({ operations: host.operations })
+    await vi.waitFor(() => { expect(titles()).toEqual(['d', 'c']) })
+    const release = host.holdNext()
+    await press(en['list.more'])
+    host.replace([...turns(['f', 'e'], now), ...versions])
+    changeVersions(statuses, 2)
+    await vi.waitFor(() => { expect(titles()).toEqual(['f', 'e']) })
+
+    // The older versions read before the reload follow 'c', not the reloaded list's 'e'.
+    await release()
+    await vi.waitFor(() => { expect(screen.getByRole('button', { name: en['list.more'] })).toBeTruthy() })
+    expect(titles()).toEqual(['f', 'e'])
+    await press(en['list.more'])
+    await vi.waitFor(() => { expect(titles()).toEqual(['f', 'e', 'd', 'c']) })
+  })
+
+  it('reads no further page for a reload that a later change of the versions replaced', async () => {
+    const now = Date.now()
+    const versions = turns(['d', 'c', 'b', 'a'], now - 60_000)
+    const host = pagedHost(versions)
+    const { statuses } = renderTab({ operations: host.operations })
+    await vi.waitFor(() => { expect(titles()).toEqual(['d', 'c']) })
+    await press(en['list.more'])
+    await vi.waitFor(() => { expect(titles()).toEqual(['d', 'c', 'b', 'a']) })
+
+    const newer = turns(['e'], now - 30_000)
+    host.replace([...newer, ...versions])
+    const release = host.holdNext()
+    changeVersions(statuses, 2)
+    host.replace([...turns(['f'], now), ...newer, ...versions])
+    changeVersions(statuses, 3)
+    await vi.waitFor(() => { expect(titles()).toEqual(['f', 'e', 'd', 'c']) })
+    const reads = host.operations.versions.mock.calls.length
+    await release()
+    expect(host.operations.versions).toHaveBeenCalledTimes(reads)
+    expect(titles()).toEqual(['f', 'e', 'd', 'c'])
+  })
+
+  it('says why the versions could not be read, and keeps the versions it shows when a later read fails', async () => {
+    const failure: Outcome<HistoryPage> = { ok: false, code: 'failed', message: 'The connection closed.' }
+    const operations = scriptedOperations()
+    operations.versions.mockResolvedValueOnce(failure)
+    renderTab({ operations })
+    expect((await screen.findByRole('alert')).textContent).toBe('Couldn\'t load the versions. The connection closed.')
+    cleanup()
+
+    const host = pagedHost(turns(['d', 'c', 'b', 'a'], Date.now()))
+    const { statuses } = renderTab({ operations: host.operations })
+    await vi.waitFor(() => { expect(titles()).toEqual(['d', 'c']) })
+    host.operations.versions.mockResolvedValueOnce(failure)
+    await press(en['list.more'])
+    expect((await screen.findByRole('alert')).textContent).toBe('Couldn\'t load the versions. The connection closed.')
+    const reloaded = Promise.withResolvers<Outcome<HistoryPage>>()
+    host.operations.versions.mockReturnValueOnce(reloaded.promise)
+    changeVersions(statuses, 2)
+    await act(async () => { reloaded.resolve(failure) })
+    expect(host.operations.versions).toHaveBeenCalledTimes(3)
+    expect(titles()).toEqual(['d', 'c'])
   })
 
   it('titles its chip with the clock and its name', () => {

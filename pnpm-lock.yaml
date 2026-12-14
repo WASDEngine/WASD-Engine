@@ -18259,6 +18259,9 @@ importers:
       '@deepseek-ai/dsh-deepseek-account':
         specifier: workspace:*
         version: link:../../account/deepseek-account
+      '@deepseek-ai/dsh-game-mcp':
+        specifier: workspace:*
+        version: link:../game-mcp
       '@deepseek-ai/dsh-git-runtime':
         specifier: workspace:*
         version: link:../git-runtime

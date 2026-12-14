@@ -8,7 +8,7 @@
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
-import type { ChangedFileView } from './types.ts'
+import type { ChangedFileView, KeptFilesView } from './types.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -28,14 +28,21 @@ const CHANGE_WORDS: Readonly<Record<ChangedFileView['change'], string>> = { adde
  * The note's text.
  * @param cause - what changed the files.
  * @param changed - the files that changed.
- * @param maxFiles - the most files the note names; the rest are counted.
+ * @param maxFiles - the most files each list of the note names; the rest are counted.
+ * @param kept - the files the project's history did not keep that were in the way and were moved, if any.
  * @returns the text.
  */
-export function noteText(cause: NoteCause, changed: readonly ChangedFileView[], maxFiles: number): string {
+export function noteText(cause: NoteCause, changed: readonly ChangedFileView[], maxFiles: number, kept?: KeptFilesView): string {
   const lines = [`${opening(cause)} These files changed outside this conversation, so read a file again before you change it:`]
   for (const file of changed.slice(0, maxFiles)) lines.push(`- ${file.path} (${CHANGE_WORDS[file.change]})`)
   const rest = changed.length - maxFiles
   if (rest > 0) lines.push(`- and ${String(rest)} more ${rest === 1 ? 'file' : 'files'}`)
+  if (kept !== undefined) {
+    lines.push(`These files, which the project's history did not keep, were in the way and were moved into ${kept.folder}:`)
+    for (const path of kept.paths.slice(0, maxFiles)) lines.push(`- ${path}`)
+    const more = kept.paths.length - maxFiles
+    if (more > 0) lines.push(`- and ${String(more)} more`)
+  }
   return lines.join('\n')
 }
 
@@ -43,12 +50,13 @@ export function noteText(cause: NoteCause, changed: readonly ChangedFileView[], 
  * The notice injected into an agent.
  * @param cause - what changed the files.
  * @param changed - the files that changed.
- * @param maxFiles - the most files the note names.
+ * @param maxFiles - the most files each list of the note names.
+ * @param kept - the files the project's history did not keep that were in the way and were moved, if any.
  * @returns the message.
  */
-export function noteMessage(cause: NoteCause, changed: readonly ChangedFileView[], maxFiles: number): UserMessage {
+export function noteMessage(cause: NoteCause, changed: readonly ChangedFileView[], maxFiles: number, kept?: KeptFilesView): UserMessage {
   return createUserMessage({
-    content: [{ type: 'text', text: noteText(cause, changed, maxFiles) }],
+    content: [{ type: 'text', text: noteText(cause, changed, maxFiles, kept) }],
     source: { kind: 'project-history', form: 'notice', summary: summary(cause) },
   })
 }

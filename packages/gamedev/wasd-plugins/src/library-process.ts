@@ -93,7 +93,10 @@ const MAX_PROCESS_LIST_BYTES = 16 * 1024 * 1024
 /**
  * The command that writes the executable path of each of this computer's processes on a line of its own: `ps` on
  * macOS, and on Windows the PowerShell that Windows ships, by its full path so that another `powershell` on PATH does
- * not run in its place, which leaves a line empty for a process whose path it may not read.
+ * not run in its place, which leaves a line empty for a process whose path it may not read. The PowerShell command
+ * writes UTF-8, which {@link systemRunning} decodes: with its output redirected, PowerShell otherwise writes the
+ * console's code page, in which a path's characters outside ASCII, such as those of a user folder's name, do not
+ * decode as UTF-8.
  * @param system - this computer's system, as `process.platform` names it.
  * @param environment - the process environment, for Windows' system folder.
  * @returns the program and its arguments, or undefined on a system whose library holds no games.
@@ -104,7 +107,10 @@ export function processListCommand(
   if (system === 'darwin') return ['/bin/ps', ['-axo', 'comm=']]
   if (system === 'win32') {
     const powershell = join(environment.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-    return [powershell, ['-NoProfile', '-NonInteractive', '-Command', 'Get-Process | ForEach-Object { $_.Path }']]
+    return [powershell, [
+      '-NoProfile', '-NonInteractive', '-Command',
+      '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-Process | ForEach-Object { $_.Path }',
+    ]]
   }
   return undefined
 }
