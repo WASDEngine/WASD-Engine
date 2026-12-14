@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-project-history",
   "description": "Version history and account backup of game projects: a version of the project at each agent turn and between turns, restore and undo, and backup and sync through the signed-in account, so a game continues on another computer",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publishConfig": {
     "access": "public"
   },
