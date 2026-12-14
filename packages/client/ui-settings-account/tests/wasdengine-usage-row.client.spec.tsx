@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /**
  * WASD Engine's AI usage row at the sidebar foot (fork-owned drift spec; `wasdengine/FORK.md` lists the fork changes):
- * while a balance read reports the allowance, the row shows a ring of the share left, the percent left, and the day the
- * usage refreshes, or that a Free account's credits do not, or the Unlimited tier's words, with no dollar amount, and
- * links the website's account page in a new browsing context; the rail shows the ring alone, named by its tooltip.
+ * while a balance read reports the allowance, the row shows a gauge of the share left around the AI sparkle, in the
+ * account avatar's 24px circle, the percent left, and the day the usage refreshes, or that a Free account's credits do not, or on the
+ * Unlimited tier an infinity sign over Unlimited and its words, with no dollar amount, and links the website's account
+ * page in a new browsing context; the rail shows the visual alone, named by its tooltip.
  * Without an allowance, signed out, loading, or after a failed read, it renders nothing. Every language has its
  * messages.
  */
@@ -48,7 +49,7 @@ const ready = (left?: AccountAllowance): AccountDetails['balance'] =>
   ({ status: 'ready', value: [], bonusWallets: [], ...(left === undefined ? {} : { allowance: left }) })
 
 describe('WASD Engine AI usage row at the sidebar foot', () => {
-  it('shows the percent left and the refresh day beside a ring of the share left, and links the account page', () => {
+  it('shows the percent left and the refresh day beside a gauge of the share left, and links the account page', () => {
     const container = mount(ready(allowance(38, 0.383)))
     const link = screen.getByRole('link', { name: 'AI usage left: 38% · Refreshes December 1' })
     expect(link.getAttribute('href')).toBe('http://localhost:8081/account')
@@ -58,39 +59,47 @@ describe('WASD Engine AI usage row at the sidebar foot', () => {
     expect(container.querySelector(`.${css.label}`)?.textContent).toBe('AI usage left')
     expect(container.querySelector(`.${css.value}`)?.textContent).toBe('38%')
     expect(container.querySelector(`.${css.refresh}`)?.textContent).toBe('Refreshes December 1')
-    const ring = container.querySelector('svg')
-    expect([ring?.getAttribute('width'), ring?.getAttribute('aria-hidden'), ring?.hasAttribute('data-empty')]).toEqual(['16', 'true', false])
+    const visual = container.querySelector(`.${css.visual}`)
+    expect([visual?.getAttribute('aria-hidden'), visual?.hasAttribute('data-empty')]).toEqual(['true', false])
+    expect(visual?.querySelector('svg')?.getAttribute('width')).toBe('24')
+    expect(visual?.querySelector('[data-icon="dsw-icon-sparkle-medium"]')?.getAttribute('height')).toBe('12')
     expect(container.querySelector(`.${css.arc}`)?.getAttribute('stroke-dasharray')).toBe('38.3 100')
     expect(container.textContent).not.toMatch(/[$¥]/u)
   })
 
-  it('shows the ring alone in the rail and keeps the words in the link\'s name', () => {
+  it('shows the gauge alone in the rail and keeps the words in the link\'s name', () => {
     const container = mount(ready(allowance(38, 0.383)), { wide: false })
     const link = screen.getByRole('link', { name: 'AI usage left: 38% · Refreshes December 1' })
     expect(link.getAttribute('data-collapsed')).toBe('true')
     expect(link.textContent).toBe('')
-    expect(container.querySelector('svg')?.getAttribute('width')).toBe('18')
+    expect(container.querySelector(`.${css.visual} svg`)?.getAttribute('width')).toBe('24')
   })
 
-  it('says less than 1% while anything is left, and 0% with an amber track and no arc once nothing is', () => {
+  it('says less than 1% while anything is left, and 0% with an amber gauge and no arc once nothing is', () => {
     let container = mount(ready(allowance(0, 0.005)))
     expect(container.querySelector(`.${css.value}`)?.textContent).toBe('Less than 1%')
     expect(container.querySelector(`.${css.arc}`)?.getAttribute('stroke-dasharray')).toBe('0.5 100')
     cleanup()
     container = mount(ready(allowance(0, 0)))
     expect(container.querySelector(`.${css.value}`)?.textContent).toBe('0%')
-    expect(container.querySelector('svg')?.getAttribute('data-empty')).toBe('')
+    expect(container.querySelector(`.${css.visual}`)?.getAttribute('data-empty')).toBe('')
     expect(container.querySelector(`.${css.arc}`)).toBeNull()
   })
 
-  it('says a Free account\'s credits do not refresh, and the Unlimited tier has no monthly limit, with a full ring', () => {
+  it('says a Free account\'s credits do not refresh, and heads the Unlimited tier\'s row Unlimited beside an infinity sign', () => {
     let container = mount(ready({ remainingPercent: 80, remainingShare: 0.8, plan: 'free' }))
     expect(screen.getByRole('link', { name: 'AI usage left: 80% · Free credits don\'t refresh' })).toBeTruthy()
     expect(container.textContent).not.toContain('Refreshes')
     cleanup()
     container = mount(ready({ remainingPercent: 100, remainingShare: 1, refreshesAt, unlimited: true }))
     expect(screen.getByRole('link', { name: 'AI usage left: Unlimited · No monthly limit on AI usage' })).toBeTruthy()
-    expect(container.querySelector(`.${css.arc}`)?.getAttribute('stroke-dasharray')).toBe('100 100')
+    expect(container.querySelector(`.${css.label}`)?.textContent).toBe('Unlimited')
+    expect(container.querySelector(`.${css.value}`)).toBeNull()
+    expect(container.querySelector(`.${css.refresh}`)?.textContent).toBe('No monthly limit on AI usage')
+    expect(container.querySelector(`.${css.visual}`)?.hasAttribute('data-unlimited')).toBe(true)
+    expect(container.querySelector(`.${css.infinity}`)).not.toBeNull()
+    expect(container.querySelector(`.${css.track}`)).toBeNull()
+    expect(container.querySelector('[data-icon]')).toBeNull()
   })
 
   it('formats the percent and the day in the page language', () => {
