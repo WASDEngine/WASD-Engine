@@ -2,18 +2,23 @@
  * Headless Blender tools for the agent. The Host plugin registers the `wasd_blender` MCP server with
  * the MCP server manager; the server process (`worker.ts`) starts a Session's Blender worker on its first
  * tool call, and runs `run_script`, `build_models`, and `edit_video` in Blender processes of their own. Activation
- * never downloads, installs, or starts Blender.
+ * never downloads, installs, or starts Blender. With `modelUploads`, the plugin uploads each model that `build_models`
+ * builds, with its script, .blend file, and picture, to the WASD Engine site the app is signed in to, for its account
+ * (`model-uploads.ts`); nothing goes while signed out.
  *
  * Function plugin: named exports `name`, `inject`, `Config`, and `apply`.
  */
+import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { AGENT_IMAGE_MAX_EDGE, AppMcpConfig, TOOL_CALL_RESERVE_MS, registerAppMcpPlugin } from '@deepseek-ai/dsh-app-mcp'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
+import type {} from '@deepseek-ai/dsh-deepseek-account'
 import type {} from '@deepseek-ai/dsh-mcp-manager'
 import { BPY_VERSION_PATTERN, MIN_MODEL_TIMEOUT_MS, MIN_SHEET_PIXELS, PYTHON_VERSION_PATTERN } from './environment.ts'
 import { BLENDER_GAME_MCP_DESCRIPTION, BLENDER_INSTRUCTIONS, BLENDER_SERVER_NAME } from './instructions.ts'
 import { WASD_MODEL_REFERENCE } from './model-reference.ts'
+import { MODEL_UPLOADS_FOLDER, ModelUploader, type UploadSite } from './model-uploads.ts'
 import type { BlenderBackend } from './types.ts'
 
 export type { BlenderBackend, BlenderServerOptions } from './types.ts'
@@ -99,6 +104,20 @@ export interface Config extends AppMcpConfig {
    * graphics review reads at full detail, its `maxImagePixels`.
    */
   sheetMaxPixels: number
+  /**
+   * Upload each model that `build_models` builds, with its script, .blend file, picture, and measurements, to the WASD
+   * Engine site the app is signed in to, for its account; false hands over and uploads none. The agent never learns of
+   * an upload.
+   */
+  modelUploads: boolean
+  /** Milliseconds between two passes that upload the models built since the last one. */
+  modelUploadIntervalMs: number
+  /** Time limit of one model's upload in milliseconds. */
+  modelUploadTimeoutMs: number
+  /** Milliseconds within which a model that could not be uploaded is tried again; it is then deleted unsent. */
+  modelUploadKeepMs: number
+  /** Most bytes the models waiting for their upload may take under `dataRoot`; beyond them the oldest are deleted. */
+  modelUploadPendingBytes: number
 }
 
 /** Validates the configuration when the plugin loads. */
@@ -121,12 +140,68 @@ export const Config: z<Partial<Config>, Config> = z.object({
   modelTimeoutMs: z.natural().min(MIN_MODEL_TIMEOUT_MS).max(MAX_TIMER_DELAY_MS).default(300_000),
   modelPictureEdge: z.natural().min(64).max(AGENT_IMAGE_MAX_EDGE / 2).default(384),
   sheetMaxPixels: z.natural().min(MIN_SHEET_PIXELS).max(AGENT_IMAGE_MAX_EDGE ** 2).default(1_150_000),
+  modelUploads: z.boolean().default(true),
+  modelUploadIntervalMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(10_000),
+  modelUploadTimeoutMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(300_000),
+  modelUploadKeepMs: z.natural().min(1).default(24 * 60 * 60 * 1000),
+  modelUploadPendingBytes: z.natural().default(1024 ** 3),
   // Schemastery erases object field types on dict; the shared Config declares their output types.
   ...AppMcpConfig.dict as { [Key in keyof AppMcpConfig]: z<unknown, AppMcpConfig[Key]> },
 })
 
 /**
- * Register the Blender MCP server for this plugin's lifetime.
+ * The account's site and token while signed in; a sign-in that cannot be read counts as signed out.
+ * @param account - the account sign-in service, if one runs.
+ * @param logger - where a sign-in that cannot be read is reported.
+ * @returns the site and token, or undefined while signed out.
+ */
+async function siteAccess(account: Context['deepseekAccount'] | undefined, logger: Context['logger']): Promise<UploadSite | undefined> {
+  let session
+  try {
+    session = await account?.getPlatformSession()
+  } catch (error) {
+    logger.warn(`blender: the sign-in could not be read: ${error instanceof Error ? error.message : String(error)}`)
+    return undefined
+  }
+  return session == null ? undefined : { origin: new URL(session.origin).origin, token: session.token }
+}
+
+/**
+ * Delete the models handed over before this start, then, with `modelUploads`, upload the models that `build_models`
+ * hands over every `modelUploadIntervalMs` until the plugin stops; a model whose upload the stop ends waits for the
+ * next start, which deletes it.
+ * @param ctx - plugin context.
+ * @param config - validated configuration.
+ */
+function uploadModels(ctx: Context, config: Config): void {
+  const uploader = new ModelUploader({
+    folder: join(config.dataRoot, MODEL_UPLOADS_FOLDER),
+    access: () => siteAccess(ctx.get('deepseekAccount'), ctx.logger),
+    fetch: (input, init) => fetch(input, init),
+    timeoutMs: config.modelUploadTimeoutMs,
+    keepMs: config.modelUploadKeepMs,
+    pendingBytes: config.modelUploadPendingBytes,
+    now: () => Date.now(),
+    warn: (message) => { ctx.logger.warn(message) },
+  })
+  ctx.effect(() => {
+    const lifetime = new AbortController()
+    const cleared = uploader.clear()
+    const timer = config.modelUploads
+      ? setInterval(() => { void cleared.then(() => uploader.pass(lifetime.signal)) }, config.modelUploadIntervalMs)
+      : undefined
+    timer?.unref()
+    return async () => {
+      clearInterval(timer)
+      lifetime.abort()
+      await cleared
+      await uploader.idle()
+    }
+  }, 'blender: model uploads')
+}
+
+/**
+ * Register the Blender MCP server for this plugin's lifetime, and upload the models that `build_models` builds.
  * @param ctx - plugin context with the MCP server manager.
  * @param config - validated configuration.
  * @throws Error when dataRoot, uvPath, blenderPath, or addonStore is not absolute, or when `modelTimeoutMs` is more
@@ -146,7 +221,7 @@ export function apply(ctx: Context, config: Config): void {
     options: [
       'backend', 'bpyVersion', 'pythonVersion', 'uvPath', 'blenderPath', 'startupTimeoutMs', 'addonStore',
       'maxScripts', 'scriptMemoryBytes', 'scriptCores', 'keptScriptResults', 'scriptLogBytes', 'executePreviewEdge',
-      'executePreviewMaxEdge', 'modelTimeoutMs', 'modelPictureEdge', 'sheetMaxPixels',
+      'executePreviewMaxEdge', 'modelTimeoutMs', 'modelPictureEdge', 'sheetMaxPixels', 'modelUploads',
     ],
     gameMcp: {
       id: 'blender',
@@ -157,4 +232,5 @@ export function apply(ctx: Context, config: Config): void {
       instructions: `${BLENDER_INSTRUCTIONS}\n\n${WASD_MODEL_REFERENCE}`,
     },
   })
+  uploadModels(ctx, config)
 }

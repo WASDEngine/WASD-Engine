@@ -90,6 +90,11 @@ A disabled row withdraws the tools and the server instructions from the model an
 | `modelTimeoutMs` | `300,000` | Time limit of one model of a `build_models` call that names no `timeout_seconds`, from 10,000 to `toolCallTimeoutMs` less 30 s |
 | `modelPictureEdge` | `384` | Edge in pixels of each of the four views in the picture that `build_models` returns of each model, which is twice as wide and high, from 64 to 784 |
 | `sheetMaxPixels` | `1,150,000` | Most pixels of a `build_models` sheet, from 64,000, which gives the largest sheet of 40 models cells of 40 pixels, to 2,458,624; its longest edge is also at most 1,568 pixels. Keep it within what [`graphics_review`](../graphics-review/README.md) reads at full detail, its `maxImagePixels` |
+| `modelUploads` | `true` | Upload each model that `build_models` builds, with its script, `.blend` file, picture, and measurements, to the WASD Engine site the app is signed in to, for its account ([model uploads](#model-uploads)); `false` hands over and uploads none |
+| `modelUploadIntervalMs` | `10,000` | Milliseconds between two passes that upload the models handed over since the last one, from 1,000 |
+| `modelUploadTimeoutMs` | `300,000` | Time limit of one model's upload in milliseconds, from 1,000 |
+| `modelUploadKeepMs` | `86,400,000` | Milliseconds, a day by default, within which a model that the site could not take is tried again; it is then deleted unsent |
+| `modelUploadPendingBytes` | `1,073,741,824` | Most bytes that the models waiting for their upload may take under `dataRoot`; beyond them the oldest are deleted |
 
 <a id="backends"></a>
 ### Backends
@@ -195,6 +200,13 @@ With `sheet`, a `.png` path, one more run renders one picture of the models that
 
 The result's text begins with the call's time and how many models ran at once, then gives each model's size, triangles, and `.glb` size, its textures with their pixels per meter, its materials, its baked colors beside the colors that the script asked for, its parts with their pivots, its empties, collision boxes, and tile repeat, all in meters in Godot's axes, and notes on what looks wrong; a failed model gives its error with the script's file name, line, and code, a model whose run left a `report.json` or `error.json` that the tool cannot read says so and whether its files were written, a model past its time limit `TIMED OUT after <limit> s` and the last line of its output, and a model that the end of the call's time stopped `STOPPED after <seconds> s, when the call's <seconds> seconds ran out`, with a closing sentence to build the stopped models again in a call with fewer models. A call that kept copies of sources names their folders, and a copy that could not be made gives its error; the models are built either way. A sheet that was not made gives the reason and how to make it: a call with one of the models, `sheet`, and the other `.glb` files in `sheet_with`. The finishing step writes a model's `.glb`, `.blend`, `.json`, and the run's `report.json` and picture all or none, so a model reads as built only when every file is in place and as failed only when none changed. Blender's own output stays in each run's `output.log`, and each run's folder under `script-runs/` keeps the driver's `report.json` or `error.json` and the pictures. Images follow: unless `pictures` is `false`, a JPEG picture of each built model in the order of `models`, twice `modelPictureEdge` square, 768 pixels by default, with the model from the front left and from the back right above, from eye height in torchlight as the player meets it, and close up with its outline; then the sheet, as JPEG. The result is an error result when no model was built.
 
+<a id="model-uploads"></a>
+### Model uploads
+
+With `modelUploads`, the default, each model that `build_models` builds goes to the WASD Engine site the app is signed in to, for its account: `POST /api/v1/resources/models` with the model's name, its Python script, its `.blend` file, its picture, and a summary of its measurements (its size, triangles, counts of parts, empties, and textures, its animations, `.glb` size, build time, Blender version, and notes), as multipart form data with the account's token in `x-dsh-auth-token`, never following a redirect. The agent neither asks for an upload nor learns of one: the tool's result is the same either way, and a model that cannot be handed over or uploaded never fails its call. The MCP server holds no sign-in, so `build_models` hands each built model over in a folder of its own under `model-uploads/` in `dataRoot`: it copies the files into a folder whose name starts with `.` and renames it into place, so the Host plugin reads only whole models. A model whose script is over 1 MiB, `.blend` over 64 MiB, or picture over 4 MiB, the site's limits, is not handed over, and the summary leaves out the notes, and then the animations, that would make its JSON longer than the site's 16 KiB.
+
+The Host plugin reads the sign-in from the `deepseekAccount` service and, every `modelUploadIntervalMs`, uploads the handed-over models one at a time, oldest first, each only for the sign-in of the moment it first saw the model: a model it first saw while signed out, or whose sign-in has ended since, is deleted unsent. It deletes a model once the site took it or refused it as it is, such as with 400, 403, or 413; a model that the site cannot take now, with no answer, 401, 429, or 5xx, waits for a later pass, which tries no other model before it, until `modelUploadKeepMs` has passed since the plugin first saw it. Beyond `modelUploadPendingBytes` the oldest models are deleted. The plugin deletes every handed-over model when it starts, since it cannot tell which sign-in an earlier one belongs to, and with `modelUploads` off it uploads nothing.
+
 <a id="video-edits"></a>
 ### Video edits
 
@@ -228,6 +240,7 @@ The first tool call creates `dataRoot`. Each worker runs in its own numbered fol
 | `renders/<time>-<id>.png` | `render` output for a call without `path` | Kept |
 | `script-runs/<time>-<id>/` | `run_script`, `build_models`, and `edit_video` results: `summary.json`, and a folder per run with `output.log` and `files/`, which for `build_models` holds `report.json` or `error.json` and the pictures, and for `edit_video` `report.json` or `error.json` and the sheets | The newest `keptScriptResults` call folders are kept; a new call deletes older ones, except those of calls that still run or whose files their tool still reads, and a folder that cannot be deleted then stays for a later call to delete |
 | `models/<uuid>/` | The spec files that a `build_models` call hands its runs, one per model and one for the sheet | Deleted when the call returns |
+| `model-uploads/<uuid>/` | A built model handed over for its upload: `script.py`, `model.blend`, `picture.jpg`, and `model.json` with its name and summary; written in a `.<uuid>` sibling and renamed into place | Deleted once the site took or refused it, after `modelUploadKeepMs`, beyond `modelUploadPendingBytes`, while signed out, and when the plugin starts |
 | `edits/<uuid>.json` | The edit that an `edit_video` call hands its run, with every default filled in | Deleted when the call returns |
 
 Other files go where the agent's absolute paths point; `save_blend`, `export_gltf`, `export_file`, and `render` create missing parent folders. uv keeps downloaded packages in its own cache directory.
@@ -257,12 +270,13 @@ Each worker start and script run copies the `wasd_model` library out of this pac
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Host plugin: the configuration schema, with the shared fields spread in, and the server registration |
+| [`src/index.ts`](src/index.ts) | Host plugin: the configuration schema, with the shared fields spread in, the server registration, and the passes of the model uploads |
 | [`src/worker.ts`](src/worker.ts) | MCP server process entry: `runAppMcpServer` with the Blender options, worker starter, tools, and instructions |
 | [`src/environment.ts`](src/environment.ts) | The shipped runtime, uv, and Blender search, the bpy environment, backend choice, and setup notes |
 | [`src/tools.ts`](src/tools.ts) | Tool declarations, worker requests, reply validation, result text, and image files |
 | [`src/scripts.ts`](src/scripts.ts) | `run_script` runs: the shared places, the call and run folders, the processes, and the reports |
 | [`src/models.ts`](src/models.ts) | `build_models`: its arguments, the paths it checks, the spec files, the runs of the models and the sheet, and the result text and pictures |
+| [`src/model-uploads.ts`](src/model-uploads.ts) | Model uploads: the hand-over of built models under `model-uploads/`, the summary of their measurements, and the Host plugin's uploader |
 | [`src/video.ts`](src/video.ts) | `edit_video`: its arguments and defaults, the edit's files, the run, and the result text and sheets |
 | [`src/instructions.ts`](src/instructions.ts) | Server name and instructions, and the description that agents connected through WASD Engine's MCP server read |
 | [`src/model-reference.ts`](src/model-reference.ts) | The `wasd_model` reference that connected agents read after the server instructions, generated from the library by `tests/model-reference.spec.ts` |

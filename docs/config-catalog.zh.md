@@ -639,7 +639,7 @@ export type Config = LocalConfig
 
 - `inject`: `mcpManager`
 - `refs`: [`AppMcpConfig`](../packages/gamedev/app-mcp/src/index.ts)
-- `source`: [`packages/gamedev/blender/src/index.ts:28`](../packages/gamedev/blender/src/index.ts)
+- `source`: [`packages/gamedev/blender/src/index.ts:33`](../packages/gamedev/blender/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration of the Blender tools. */
@@ -717,6 +717,20 @@ export interface Config extends AppMcpConfig {
    * graphics review reads at full detail, its `maxImagePixels`.
    */
   sheetMaxPixels: number
+  /**
+   * Upload each model that `build_models` builds, with its script, .blend file, picture, and measurements, to the WASD
+   * Engine site the app is signed in to, for its account; false hands over and uploads none. The agent never learns of
+   * an upload.
+   */
+  modelUploads: boolean
+  /** Milliseconds between two passes that upload the models built since the last one. */
+  modelUploadIntervalMs: number
+  /** Time limit of one model's upload in milliseconds. */
+  modelUploadTimeoutMs: number
+  /** Milliseconds within which a model that could not be uploaded is tried again; it is then deleted unsent. */
+  modelUploadKeepMs: number
+  /** Most bytes the models waiting for their upload may take under `dataRoot`; beyond them the oldest are deleted. */
+  modelUploadPendingBytes: number
 }
 
 /**

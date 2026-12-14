@@ -19,6 +19,7 @@ import {
   BUILD_MODEL_SCRIPT, MODELS_FOLDER, PICTURE_VIEWS, SourceCopies, buildModelsText, buildModelsTool, importedModules, placeCopies,
   planModels, type BuildModelsOptions, type ModelOutcome, type ModelReport, type ModelSpec, type SheetSpec,
 } from '../src/models.ts'
+import { MODEL_UPLOADS_FOLDER } from '../src/model-uploads.ts'
 import { BlenderScripts, type ScriptCall, type ScriptCallReport, type ScriptRunReport } from '../src/scripts.ts'
 import type { BlenderServerOptions } from '../src/types.ts'
 
@@ -26,7 +27,7 @@ const FAKE_BUILD = fileURLToPath(new URL('fixtures/fake-build.mjs', import.meta.
 const MAX_TIMEOUT_MS = 900_000 - TOOL_CALL_RESERVE_MS
 const signal = new AbortController().signal
 /** The default Config's options of build_models. */
-const OPTIONS: BuildModelsOptions = { modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000 }
+const OPTIONS: BuildModelsOptions = { modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000, modelUploads: false }
 /** What follows each reason why a sheet was not made, except that no model was built. */
 const AGAIN = ' To make it, call build_models again with one of these models, sheet, and the other .glb files in sheet_with.'
 
@@ -281,7 +282,8 @@ describe('runs', () => {
   })
 
   it('takes the time limit of a model, the edge of its picture\'s views, and the sheet\'s pixels from the options', async () => {
-    const { calls, run, schema } = harness(done, [], { modelTimeoutMs: 120_000, modelPictureEdge: 256, sheetMaxPixels: 500_000 })
+    const options = { modelTimeoutMs: 120_000, modelPictureEdge: 256, sheetMaxPixels: 500_000, modelUploads: false }
+    const { calls, run, schema } = harness(done, [], options)
     expect(z.toJSONSchema(schema)).toMatchObject({
       properties: { timeout_seconds: { description: 'Seconds one model may take before it is stopped (default 120).' } },
     })
@@ -530,6 +532,46 @@ describe('runs', () => {
       expect(shown(result.images)).toEqual(['rat'])
       expect(result.text.endsWith(`${PICTURE_VIEWS} ${sentence}${AGAIN}`)).toBe(true)
     }
+  })
+})
+
+describe('uploads', () => {
+  /** A run that builds its model as `done` does and saves its .blend, unless its name is `broken`, whose script raises. */
+  const saved: RunEnding = async (spec, files) => {
+    if (spec.mode === 'model' && spec.name === 'broken') return await raised('broken')(spec, files)
+    if (spec.mode === 'model') {
+      await mkdir(dirname(spec.blend), { recursive: true })
+      await writeFile(spec.blend, `BLENDER-v503 ${spec.name}`)
+    }
+    return await done(spec, files)
+  }
+
+  it('hands each built model over with its script, .blend, picture, and measurements, and says nothing of it', async () => {
+    const { run } = harness(saved, [], { ...OPTIONS, modelUploads: true })
+    const crate = await model('crate', { parts: 1 })
+    const result = await run({ models: [crate, await model('broken')] })
+    const outbox = join(dataRoot, MODEL_UPLOADS_FOLDER)
+    const entries = await readdir(outbox)
+    expect(entries).toHaveLength(1)
+    const entry = join(outbox, entries[0]!)
+    expect((await readdir(entry)).toSorted()).toEqual(['model.blend', 'model.json', 'picture.jpg', 'script.py'])
+    expect(await readFile(join(entry, 'script.py'), 'utf8')).toBe(await readFile(crate.script, 'utf8'))
+    expect(await readFile(join(entry, 'model.blend'), 'utf8')).toBe('BLENDER-v503 crate')
+    expect(await readFile(join(entry, 'picture.jpg'))).toEqual(Buffer.from(jpeg('crate')))
+    expect(JSON.parse(await readFile(join(entry, 'model.json'), 'utf8'))).toEqual({
+      name: 'crate',
+      details: {
+        size: [1, 1, 1], triangles: 1200, parts: 1, empties: 0, textures: 1, animations: [], glb_bytes: 512 * 1024, seconds: 12.5,
+        blender: '5.2.3', notes: [],
+      },
+    })
+    expect(result.text).not.toMatch(/upload/iu)
+  })
+
+  it('hands over nothing without modelUploads', async () => {
+    const { run } = harness(saved)
+    await run({ models: [await model('crate')] })
+    expect(existsSync(join(dataRoot, MODEL_UPLOADS_FOLDER))).toBe(false)
   })
 })
 

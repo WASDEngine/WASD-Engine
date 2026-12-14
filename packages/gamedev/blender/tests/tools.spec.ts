@@ -42,6 +42,7 @@ function scriptRuns(report?: (call: ScriptCall) => ScriptCallReport) {
 /** The size of the `execute_python` preview that the plugin's Config gives by default. */
 const PREVIEW = {
   executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
+  modelUploads: false,
 }
 
 function harness(replies: Record<string, Reply>, notes: string[] = [], scripts = scriptRuns(), running = true, preview = PREVIEW) {

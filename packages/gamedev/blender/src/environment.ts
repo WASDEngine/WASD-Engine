@@ -98,6 +98,7 @@ const ServerOptions = z.strictObject({
   modelTimeoutMs: z.int().min(MIN_MODEL_TIMEOUT_MS),
   modelPictureEdge: z.int().min(64).max(AGENT_IMAGE_MAX_EDGE / 2),
   sheetMaxPixels: z.int().min(MIN_SHEET_PIXELS).max(AGENT_IMAGE_MAX_EDGE ** 2),
+  modelUploads: z.boolean(),
 })
 
 /**
