@@ -301,6 +301,24 @@ describe('unpackPackedRuntime', () => {
     expect(host.removed.slice(1)).toEqual([`${RUNTIMES}\\3.2.9-wasd.1`])
   })
 
+  it('keeps its unpack folder while it holds a file in use, after a runtime another server moved into place or a failing tar', async () => {
+    const raced: FakeUnpackHost = new FakeUnpackHost(undefined, undefined, (from) => {
+      raced.busy.add(from)
+      raced.executables.add(PROGRAM)
+      throw new Error('directory not empty')
+    })
+    await expect(unpackPackedRuntime(PACKED, PACKED_RUNTIME.program, DATA, raced, signal, FAILURES))
+      .resolves.toMatchObject({ directory: UNPACKED, unpacked: true })
+    expect(raced.removed).toEqual([])
+    const failing: FakeUnpackHost = new FakeUnpackHost(undefined, (destination) => {
+      failing.busy.add(destination)
+      return { exitCode: 1, signal: null, output: 'tar: Truncated input file' }
+    })
+    await expect(unpackPackedRuntime(PACKED, PACKED_RUNTIME.program, DATA, failing, signal, FAILURES))
+      .rejects.toThrow(/tar could not unpack .* \(exit code 1\): tar: Truncated input file$/u)
+    expect(failing.removed).toEqual([])
+  })
+
   it('reports a runtime it cannot move into place through moveFailed', async () => {
     const host = new FakeUnpackHost(undefined, undefined, () => { throw new Error('read-only file system') })
     await expect(unpackPackedRuntime(PACKED, PACKED_RUNTIME.program, DATA, host, signal, FAILURES))
@@ -329,6 +347,17 @@ describe('moveIntoPlace', () => {
     expect([from, built, to]).toEqual([UNPACKED, 'C:\\built', UNPACKED])
     expect(stale).toMatch(/\.stale-[0-9a-f-]{36}$/u)
     expect(host.removed).toEqual([stale])
+  })
+
+  it('keeps the folder it moved into place when the broken folder it moved aside holds a file in use', async () => {
+    let renames = 0
+    const host: FakeUnpackHost = new FakeUnpackHost(undefined, undefined, (from, to) => {
+      if (from === UNPACKED) host.busy.add(to)
+      if (renames++ === 0) throw new Error('directory not empty')
+    })
+    await expect(moveIntoPlace(host, 'C:\\built', target, failure)).resolves.toBeUndefined()
+    expect(host.renamed).toEqual([[UNPACKED, expect.stringMatching(/\.stale-[0-9a-f-]{36}$/u) as string], ['C:\\built', UNPACKED]])
+    expect(host.removed).toEqual([])
   })
 
   it('reports the first rename when nothing can be moved aside, and the retry when it fails', async () => {
