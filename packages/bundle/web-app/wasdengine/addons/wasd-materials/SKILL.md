@@ -1,9 +1,9 @@
 ---
 name: wasd-materials
-description: WASD Materials 1.2.0 gives meshes procedural or textured surfaces, skin, hair, eyes, woven clothing, outlines, glass and glow. Load before dressing characters or scenery.
+description: WASD Materials 1.4.0 gives meshes procedural or textured surfaces, skin, hair, eyes, woven clothing, outlines, glass and glow. Load before dressing characters or scenery.
 ---
 
-# WASD Materials 1.2.0
+# WASD Materials 1.4.0
 
 `res://addons/wasd_materials/` (CC0, written by WASD Engine; a global class, no plugin to enable). `WasdSurface`'s static functions return materials that draw the same on Forward+, Mobile, and in Web builds.
 
@@ -71,7 +71,7 @@ puts that right and returns what it took each mesh for. A `WasdFace3D` of `wasd-
 - **Eyes** (`eye`): shaded under the lids and in their corners, wet, with one small catchlight as bright as the scene wherever the lights stand, and pink inner corners where one mesh holds both eyes.
 - **Teeth and tongue** (`teeth`, `tongue`): they take little of the sun and none of the sky's color, and fall dark toward the back of the mouth.
 - **Brows and lashes** (`brow`, `lash`): each lash thin and dark from any side, brows a soft band of hairs, and no shadow of their cards on the lids.
-- **Hair** (`hair`): solid where it is whole and thinning out lock by lock along the hairline, with a ragged band of light across its strands.
+- **Hair** (`hair`): MPFB strand cards get two-sided coverage, highlights along the fibers and a shaded cap. Other hair keeps its original shading.
 - Cloth with holes is cut out; everything else is made solid.
 
 For a character of another make: `WasdSurface.skin(picture, {"relief": normal_map, "gloss": roughness_picture, "shade": occlusion_picture})`, `WasdSurface.eye(picture, 1.0, WasdSurface.eye_middles(mesh))`, `WasdSurface.mouth(picture)`, `WasdSurface.lashes(picture)` (brows: `lashes(picture, Color.WHITE, 0.5, 0.0)`), and `WasdSurface.hair(picture, tint)`. Hair thins out where the alpha of its vertices' color says so; `{"straight": 0.0}` drops its band of light, for curls, as `human()` does for hair named "curl".

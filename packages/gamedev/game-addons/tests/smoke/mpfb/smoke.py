@@ -603,8 +603,11 @@ def natural(folder):
     expected = {"WASD_Hair_Left", "WASD_Hair_Right", "WASD_Hair_Back", "WASD_Knee_l", "WASD_Knee_r", "WASD_Hip_l", "WASD_Hip_r"}
     check(expected <= exported and not suit.data.shape_keys and not hair.data.shape_keys,
           "missing secondary shapes or originals changed: %s" % sorted(expected - exported))
-    check(any("WASD_hair_strands" in material.get("name", "") for material in portrait["materials"]),
-          "the default long hair lost its tapered strands")
+    locks = [part for item in portrait["meshes"] for part in item["primitives"]
+             if "material" in part and "WASD_hair_strands" in portrait["materials"][part["material"]].get("name", "")]
+    check(len(locks) == 1 and len(locks[0].get("targets", [])) == 3
+          and all(key in locks[0]["attributes"] for key in ("TEXCOORD_0", "COLOR_0", "JOINTS_0", "WEIGHTS_0")),
+          "the long hair lost its separate, textured and rigged locks")
     check("WASD_Adult_" in head_mesh["name"], "adult body missing the bind-pose marker")
     check(any("WASD_Tailored_" in item["name"] and "TEXCOORD_1" in item["primitives"][0]["attributes"]
               for item in portrait["meshes"]), "the outfit lost the distances to its seams")

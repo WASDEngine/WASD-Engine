@@ -471,10 +471,10 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
                              f'not {hair_color!r}.')
         tint = tuple(channels[:3])
     if natural and tint is None and hair in (None, 'long01', 'short02', 'ponytail01') and max(races, key=races.get) == 'caucasian':
-        tint = (0.245 - 0.048 * manly, 0.158 - 0.026 * manly, 0.116 - 0.018 * manly)
+        tint = (0.211 - 0.028 * manly, 0.149 - 0.018 * manly, 0.115 - 0.015 * manly)
     if detail not in ('high', 'low'):
         raise ValueError('detail is "high" or "low".')
-    groom = (0.32 if natural else 0.5) * (1.0 - manly) if makeup is None else _number('makeup', makeup, 0.0, 1.0)
+    groom = (0.23 if natural else 0.5) * (1.0 - manly) if makeup is None else _number('makeup', makeup, 0.0, 1.0)
     wear = DEFAULTS[kind]
     stage = 'young' if years < 40.0 else 'middleage' if years < 62.0 else 'old'
     files = {
@@ -606,7 +606,7 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
             if everyday and name in ('female_casualsuit01', 'male_casualsuit01') and garment.get('wasd_drape'):
                 _everyday_clothes(garment, name)
     if card is not None:
-        _paint_brows(card, body, _mirrors(services), manly, _brow_color(roots or HAIR_COLORS['dark']), groom, seed, 1.0 - 0.2 * aged)
+        _paint_brows(card, body, _mirrors(services), manly, _brow_color(roots or HAIR_COLORS['dark']), groom, seed, 1.0 - 0.2 * aged, natural=natural)
     if detail == 'high':
         # MakeHuman's East Asian lids have no brow bone over them to fold under: their crease is faint.
         _finish_skin(body, [locks] if locks is not None else [], roots, lids, groom, tone, 1.0 - 0.7 * races['asian'], manly if natural else None)
@@ -771,9 +771,9 @@ def _comb(hair, body, style):
         q[:, 0] -= np.sign(x) * temples * 10.
         crest = front * _ease(3., 33., z) * (1. - _ease(42., 84., np.abs(x)))
         q[:, 0] += (7. + 0.05 * z) * crest
-        q[:, 2] += (11. + 5. * np.cos((x + 19.) * 0.059)) * crest
-        q[:, 1] += 6. * crest
-        q[:, 2] -= _ease(76., 125., z) * 9.
+        q[:, 2] += (6. + 4. * np.cos((x + 19.) * 0.059)) * crest
+        q[:, 1] += 11. * crest
+        q[:, 2] -= _ease(76., 125., z) * 12.
     else:
         free = _ease(105., 170., y) * (1. - _ease(-105., 3., z))
         q[:, 0] += np.sin(z * 0.042) * 10. * free
@@ -994,8 +994,10 @@ def _shape_face(services, body, kind, manly, races, looks, seed, aged=0.0, grown
         # Keep the soft plane below the cheekbone. Heavy cheek targets otherwise pinch the temples
         # and leave a hollow under the outer eye after fitting the jaw.
         used['cheek/{s}-cheek-bones-incr'] *= 0.54
-        used['cheek/{s}-cheek-volume-incr'] += (0.24 - 0.15 * manly) * looks
-        used['eyes/{s}-eye-bag-decr'] *= 0.72
+        used['cheek/{s}-cheek-volume-incr'] += (0.55 - 0.32 * manly) * looks
+        used['eyes/{s}-eye-bag-decr'] *= 0.39
+        used['mouth/mouth-cupidsbow-incr'] += 0.19 * looks
+        used['cheek/{s}-cheek-trans-up'] *= 0.6
         used['head/head-fat-decr'] *= 0.48
         if kind == 'female':
             used['chin/chin-triangle'] *= 0.42
@@ -1015,9 +1017,11 @@ def _shape_face(services, body, kind, manly, races, looks, seed, aged=0.0, grown
         # Small offsets to the selected template. Preserve its own distances and the seed's asymmetry.
         for name, delta in {
             'inner': (-0.2, -0.3), 'outer': (1.3, 0.4), 'cheeks': (2.4, 2.0),
-            'tilt': (-0.8, -0.4), 'jaw': (1.4, 4.3), 'chin': (1.3, 2.0), 'chin_tall': (-1.4, -2.0),
-            'upper_lip': (-1.45, -1.7), 'lower_lip': (-1.8, -2.0), 'upper_out': (-0.8, -0.6),
-            'corner': (0.55, 0.45), 'lid': (-0.055, -0.04),
+            'tilt': (0.3, 0.4), 'jaw': (3.1, 0.7), 'chin': (-1.25, 0.35), 'chin_tall': (-2.4, -1.0),
+            'mouth': (-4.25, -2.35), 'nose': (1.4, 0.6), 'height': (-3.2, -2.4),
+            'upper_lip': (-2.1, -2.2), 'lower_lip': (-2.7, -3.0), 'upper_out': (-2.4, -1.7),
+            'lower_out': (-0.75, -0.65), 'chin_out': (-2.1, -1.75),
+            'corner': (0.22, 0.18), 'lid': (0.005, -0.01),
         }.items():
             canon[name] += blend(delta)
     for name in ('upper_lip', 'lower_lip'):
@@ -1076,6 +1080,12 @@ def _shape_face(services, body, kind, manly, races, looks, seed, aged=0.0, grown
     names = [(handle, side) for handle in HANDLES for side in (0, 1)]
     moved = [watched(HANDLES[handle][side]) for handle, side in names]
     hold = np.array([HANDLES[handle][2] for handle, _ in names])
+    if natural:
+        # Keep the original curvature where the lip meets the cheek. Strong independent
+        # pulls on adjacent landmarks leave a crease through the corner of the mouth.
+        for j, (handle, _) in enumerate(names):
+            if handle in ('upper_side', 'lower_side', 'corner', 'chin_out', 'jaw_line'):
+                hold[j] += 1.7
     most = np.array([HANDLES[handle][3][side] for handle, side in names])
     counts = np.array([COUNTS[name] for name in wanted])
     amounts = np.zeros(len(names))
@@ -1157,7 +1167,7 @@ def _rest_face(head, lid, looks, ease=(1.0, 0.0)):
     _set_coords(body, head.rest + head.shape(0.0, turns, {}) + _form(head, at_ease))
 
 
-def _paint_brows(brows, body, mirrors, manly, color, groom, seed, full=1.0, size=1024):
+def _paint_brows(brows, body, mirrors, manly, color, groom, seed, full=1.0, size=1024, natural=False):
     """Paint a human's eyebrows for its own face, on an eyebrow asset's cards: for each brow a line that starts over
     the eye's inner corner, rises to a peak short of its outer corner, and thins out to an end past it, as high
     over the eye and as thick as BROW_HEIGHTS and BROW_THICKNESS say for a woman and a man, a little different for
@@ -1177,6 +1187,10 @@ def _paint_brows(brows, body, mirrors, manly, color, groom, seed, full=1.0, size
     draw = numpy.random.default_rng(11 if seed is None else (11 + seed) % 2 ** 64)
     own = draw.uniform(-1.0, 1.0, 4) if seed is not None else numpy.zeros(4)
     lift, arch, wide = 1.2 * own[0], 1.0 * own[1] + 0.4 * groom, 1.0 + 0.12 * own[2] - 0.06 * groom
+    if natural:
+        arch += 1.45 - manly * 0.8
+        lift += 0.8
+        wide *= 1.1
     heights = [blend(pair) + lift + (arch if at == 2 else 0.0) for at, pair in enumerate(BROW_HEIGHTS)]
     thick = [blend(pair) * wide * full for pair in BROW_THICKNESS]
     alpha = numpy.zeros((size, size), dtype=numpy.float32)
@@ -2015,23 +2029,28 @@ def _finish_skin(body, covers, roots=None, lids=None, groom=0.0, tone=(1.0, 0.0)
             forward = (between.y - points[index].y) / apart
             lid = math.exp(-((x - 0.52) / 0.33)**2 - ((up - 0.058) / 0.19)**2)
             socket[index] = lid * min(1., max(0., (forward + 0.26) * 4.))
-            jaw = _ease(0.62, 1.01, -up + 0.48 * x) * (1. - _ease(1.39, 1.88, -up))
+            jaw = _ease(0.78, 1.14, -up + 0.53 * x) * (1. - _ease(1.39, 1.88, -up))
             around = math.exp(-((up + down / apart - 0.18) / 0.09)**2 - (x / 0.41)**4)
-            beard[index] = max(around, jaw) * _ease(-0.98, -0.23, forward)
+            beard[index] = max(around, jaw) * _ease(-1.41, -0.29, forward)
         shade, _ = _spread(*_raster(mesh, socket, size, faces))
         # Preserve the warm, darker upper lid and a soft edge to the vermilion border.
-        light *= 1. - shade[..., None] * np.array([0.31, 0.42, 0.45], dtype=np.float32)
-        light *= 1. - 0.53 * np.clip(lined * 1.4, 0., 1.)[..., None]
+        light *= 1. - shade[..., None] * np.array([0.25, 0.32, 0.37], dtype=np.float32)
+        light *= 1. - 0.36 * np.clip(lined * 1.4, 0., 1.)[..., None]
         lip_edge = _blur(mouth_mask, max(size // 880, 1))[..., None]
-        light += (usual * middle * 0.67 - light) * lip_edge * (0.235 + 0.20 * portrait)
+        # Feather both sides of the border, keeping the crease darker than the surrounding lip.
+        feather = np.clip(lip_edge[..., 0] * (1. - lip_edge[..., 0]) * 3.8, 0., 1.)
+        for channel in light.transpose(2, 0, 1):
+            channel += (_blur(channel, max(1, size // 650)) - channel) * feather
+        light += (usual * middle * 0.55 - light) * lip_edge * (0.31 + 0.05 * portrait)
+        light *= 1. - lip_edge * np.array([0.14, 0.21, 0.18], dtype=np.float32)
         light *= 1. - np.clip(parted, 0., 1.)[..., None]**2 * 0.31
         if portrait > 0.:
             patch, _ = _spread(*_raster(mesh, beard, size, faces))
             scruff = patch * no_lips * portrait * (0.72 + 0.28 * fair)
             fleck = np.random.default_rng(607).random(scruff.shape, dtype=np.float32)
             density = 0.6 + 0.4 * np.clip(1. + 0.22 * mottle[..., 0], 0., 1.6)
-            scruff *= density * (0.83 + 1.12 * _smooth(0.77, 1., fleck))
-            light *= 1. - scruff[..., None] * np.array([0.28, 0.22, 0.17], dtype=np.float32)
+            scruff *= density * (0.88 + 0.94 * _smooth(0.73, 1., fleck))
+            light *= 1. - scruff[..., None] * np.array([0.36, 0.29, 0.22], dtype=np.float32)
     # What follows the toning is the head's alone.
     pixels[..., :3] = _shown(numpy.where(drawn[..., None], light, toned))
     _keep(image, pixels)
@@ -2398,27 +2417,30 @@ def add_face(module, body, shapes=None, eye_bones=True):
 
 
 def _strand_map(rgb):
-    """A small atlas for layered hair cards. Each column contains a different tapered bundle."""
-    image = bpy.data.images.new('WASD_Hair_Tips', width=512, height=512, alpha=True)
-    u = np.arange(512, dtype=np.float32)[None, :] / 64.
-    v = np.arange(512, dtype=np.float32)[:, None] / 511.
-    alpha = np.zeros((512, 512), dtype=np.float32)
-    shade = np.zeros_like(alpha)
+    """Eight strips of hair. Keep the first three porous for loose strands along the silhouette."""
+    size = 1024
+    image = bpy.data.images.new('WASD_Hair_Tips', width=size, height=size, alpha=True)
+    u = np.arange(size // 8, dtype=np.float32)[None, :] / (size // 8)
+    v = np.arange(size, dtype=np.float32)[:, None] / (size - 1)
     rng = random.Random(340)
+    rgba = np.zeros((size, size, 4), dtype=np.float32)
     for col in range(8):
-        for _ in range(11 + col * 4):
-            place = rng.uniform(-0.39, 0.39)
-            length = rng.uniform(0.55, 1.08)
-            bend = rng.uniform(-0.1, 0.1)
-            spine = col + 0.5 + place * (1. - 0.46 * v) + bend * np.sin(v * 4.1 + place)
-            width = rng.uniform(0.014, 0.036) * (1. - v * 0.51)
-            fiber = np.clip((width - np.abs(u - spine)) * 66. + 0.45, 0., 1.)
-            fiber *= _ease(0., 0.18, v) * (1. - _ease(length - 0.24, length, v))
-            shade = shade * (1. - fiber) + fiber * rng.uniform(0.69, 1.46)
-            alpha += fiber * (1. - alpha)
-    rgba = np.empty((512, 512, 4), dtype=np.float32)
-    rgba[:, :, :3] = np.clip(np.asarray(rgb) * (1.25 + (shade - alpha) * 0.69)[..., None], 0., 1.)
-    rgba[:, :, 3] = np.clip(alpha * 0.84 * _ease(0., 0.09, 1. - v), 0., 1.)
+        tile = rgba[:, col * 128:(col + 1) * 128]
+        alpha = tile[:, :, 3]
+        value = np.ones_like(alpha)
+        for _ in range([7, 13, 20, 51, 65, 86, 104, 116][col]):
+            x = rng.uniform(-0.43, 0.43)
+            length = rng.uniform(0.65, 1.09)
+            center = 0.5 + x * (0.84 + 0.12 * np.sin(v * 4.) - 0.11 * v)
+            center += rng.uniform(-0.054, 0.054) * np.sin(v * 7. + rng.uniform(-3., 3.))
+            width = rng.uniform(0.004, 0.015) * (1. - v * 0.52)
+            thread = np.clip((width - np.abs(u - center)) * 145. + 0.55, 0., 1.)
+            thread *= _ease(0., 0.03, v) * (1. - _ease(length - 0.11, length, v))
+            value += (rng.uniform(0.61, 1.57) - value) * thread
+            alpha += thread * (1. - alpha)
+        value *= 0.73 + 0.47 * _ease(0., 0.53, v)
+        tile[:, :, :3] = np.clip(value[..., None] * np.asarray(rgb), 0., 1.)
+        alpha *= 1. - _ease(0.89, 1., v)
     _keep(image, rgba)
     return image
 
@@ -2446,6 +2468,15 @@ def _groom_cards(obj, resources):
         fiber.node_tree.links.new(texture.outputs[source], surface.inputs[to])
     surface.inputs['Roughness'].default_value = 0.67
     mesh.materials.append(fiber)
+    if cut == 'long01':
+        # Keep a solid underlayer below the separate locks at a distance.
+        local = (_coords(obj) - np.array(center)) / unit
+        # Tuck the inside of the mane behind the nape so the cap cannot poke out through the neck.
+        tucked = (1. - _ease(55., 84., np.abs(local[:, 0]))) * _ease(54., 92., -local[:, 2])
+        local[:, 1] += np.maximum(0., 146. - local[:, 1]) * tucked
+        local[:, 0] *= 0.90
+        local[:, 1] += _ease(-36., 54., local[:, 2]) * (1. - _ease(0., 51., local[:, 1])) * 9.
+        _set_coords(obj, local * unit + np.array(center))
     nearest = KDTree(len(mesh.vertices))
     for vertex in mesh.vertices:
         nearest.insert(vertex.co, vertex.index)
@@ -2480,11 +2511,19 @@ def _groom_cards(obj, resources):
                 last = across
                 half = width * unit * 0.5 * (0.18 + 0.82 * math.sin(math.pi * (f * 0.88 + 0.12)))
                 parent = mesh.vertices[nearest.find(point)[1]]
+                offset = (point - center) / unit
                 pair = []
                 for sign in (-1., 1.):
                     vert = cloth.verts.new(point + across * (half * sign))
-                    for entry in parent.groups:
-                        vert[weights][entry.group] = entry.weight
+                    if cut == 'long01' and offset.y < 65. and 'spine_03' in obj.vertex_groups and 'head' in obj.vertex_groups:
+                        # Follow the torso below the collar. A nearby vertex on the hanging mane
+                        # would bind these locks to the wrong side of the neck.
+                        anchored = _ease(58., 191., -offset.z)
+                        vert[weights][obj.vertex_groups['head'].index] = 1. - anchored
+                        vert[weights][obj.vertex_groups['spine_03'].index] = anchored
+                    else:
+                        for entry in parent.groups:
+                            vert[weights][entry.group] = entry.weight
                     if color is not None:
                         vert[color] = (1., tone, 1., 0.83 if fine else 1.)
                     pair.append(vert)
@@ -2496,14 +2535,13 @@ def _groom_cards(obj, resources):
                         loop[uv].uv = ((tile + dx) / 8., (j + dy) / (len(path)-1))
                 previous = pair
 
-        # Crown locks follow the actual cap rather than an idealized skull. Smooth isolated card edges.
-        for index in range(182):
+        # Follow the fitted cap on close cuts. Long hair has separate guides at the part.
+        for index in range(0 if cut == 'long01' else 182):
             fine = index % 4 == 0
-            side = rng.choice((-1., 1.))
             arc = rng.uniform(0.87, 1.64)
             offset = rng.uniform(-0.68, 0.76)
-            start = rng.uniform(-0.13, 0.13) + (0.33 if cut != 'long01' else 0.)
-            rise = rng.uniform(2., 9. if fine else 5.)
+            start = rng.uniform(-0.13, 0.13) + 0.33
+            rise = rng.uniform(2., 5. if fine else 3.5)
             path = []
             directions = []
             for j in range(15):
@@ -2512,21 +2550,18 @@ def _groom_cards(obj, resources):
                     a = -1.18 + start + arc * t
                     across = offset * 1.32 + 0.37 * math.sin(t * 2.4 - 0.45)
                     direction = Vector((across, math.sin(a), math.cos(a)))
-                elif cut == 'ponytail01':
+                else:
                     a = -1.23 + start + 2.47 * t
                     direction = Vector((offset * (1.32 - 0.5*t), math.sin(a), math.cos(a)))
-                else:
-                    a = -0.12 + start + side * arc * t
-                    direction = Vector((math.sin(a), offset * 2.3 + 0.37*t, math.cos(a)))
                 directions.append(direction.normalized())
                 path.append(surface_point(direction))
-            if cut != 'long01' and max((p-q).length for p,q in zip(path,path[1:])) > unit * 32.:
+            if max((p-q).length for p,q in zip(path,path[1:])) > unit * 32.:
                 continue
             for _ in range(2):
                 path = [path[0]] + [(a + b * 2 + c) / 4 for a,b,c in zip(path,path[1:],path[2:])] + [path[-1]]
             for j in range(15):
-                path[j] += directions[j] * unit * (rise * math.sin(j * math.pi / 14.) - 2.5)
-            ribbon(path, rng.uniform(2., 5.) if fine else rng.uniform(10., 20.), fine=fine)
+                path[j] += directions[j] * unit * (rise * math.sin(j * math.pi / 14.) - 1.9)
+            ribbon(path, rng.uniform(2., 5.) if fine else rng.uniform(6., 13.), fine=fine)
 
         if cut == 'long01':
             # Down the back, sample the outer layer and bridge small gaps in the guide mesh.
@@ -2551,25 +2586,99 @@ def _groom_cards(obj, resources):
                         path = [path[0]] + [(a + 2*b + c) / 4 for a,b,c in zip(path,path[1:],path[2:])] + [path[-1]]
                     ribbon(path, rng.uniform(6.,17.), fine=i % 4 == 0)
 
-        # Loose temple strands fall independently of the cap and taper out before the collar.
-        for side in (-1., 1.):
-            for index in range(33 if cut == 'long01' else 0):
-                fine = index % 3 == 0 or cut != 'long01'
-                shift = rng.uniform(-7., 10.)
-                fall = rng.uniform(118., 233.) if cut == 'long01' else rng.uniform(43., 108.)
-                phase = rng.uniform(-0.6, 0.6)
-                start = surface_point(Vector((side * 0.38, -0.87, 0.32)))
-                path = []
-                for j in range(21):
-                    t = j / 20.
-                    x = 66. + shift + 7. * math.sin(t * 7. + phase) + t * 5.
-                    y = 9. + shift + 12. * math.sin(t * 4. - 1.) + t**3 * 32.
-                    if cut != 'long01':
-                        y += 14. + 22.*t
-                    position = center + Vector((side*x, y, 68. - fall*t)) * unit
-                    path.append(start.lerp(position, min(t*3.,1.)) if j < 7 else position)
-                ribbon(path, rng.uniform(1.5, 3.) if fine else rng.uniform(7., 15.), Vector((side*0.48,-1.,0.)), fine)
+            # Guide points in eye-relative millimetres. Separate the sweep over the collar from
+            # the hair behind the neck. Sample Catmull-Rom splines for the bends between guides.
+            def layer(guides, count, spread, width, face, loose=False):
+                guide = np.array(guides, dtype=float)
+                controls = np.vstack([guide[0], guide, guide[-1]])
+                t = np.linspace(0., len(guide) - 1.00001, 4 * len(guide))
+                i = t.astype(int)
+                u = (t - i)[:, None]
+                a, b, c, d = (controls[i + j] for j in range(4))
+                line = b + 0.5 * u * ((c - a) + u * ((2*a - 5*b + 4*c - d) + u * (3*(b-c) + d-a)))
+                f = np.linspace(0., 1., len(t))
+                flow = _ease(0., 0.46, f)
+                for index in range(count):
+                    fine = loose or index % 5 == 0
+                    wiggle = rng.uniform(1., 4.8 if not fine else 8.)
+                    phase = rng.uniform(-math.pi, math.pi)
+                    offset = np.array([rng.uniform(-1., 1.) * value for value in spread])
+                    path = line + (0.32 + flow * 0.68)[:, None] * offset
+                    path[:, 1] += (1. - flow) * rng.uniform(-3.5, 4.)
+                    path[:, 0] += np.sin(phase + 12. * f) * wiggle * flow
+                    path[:, 1] += np.cos(phase + 10. * f) * wiggle * flow
+                    path[:, 2] += (rng.uniform(-3., 3.) * np.sin(5. * f) +
+                                   rng.uniform(-0.11, 0.09) * np.linalg.norm(guide[-1] - guide[0]) * f**4)
+                    # Round the outer crown. Pull lower flyaways away from the jaw.
+                    crown = _ease(54., 118., path[:, 2])
+                    path[:, 2] -= crown * (3. + 8. * _ease(22., 79., np.abs(path[:, 0])))
+                    path[:, 0] += 0.052 * crown * path[:, 0]
+                    sideburn = _ease(47., 99., -path[:, 2]) * (1. - _ease(39., 75., path[:, 1]))
+                    path[:, 0] += np.sign(path[:, 0]) * np.maximum(0., 64. - np.abs(path[:, 0])) * sideburn
+                    points = [center + Vector(row) * unit for row in path]
+                    ribbon(points, rng.uniform(2.2, 6.) if fine else width * rng.uniform(0.69, 1.24),
+                           Vector(face) if face else None, fine)
+
+            # Off-centre part. The larger wave falls toward the face and over one shoulder.
+            layer([(-23,-6,71), (7,-21,80), (40,-24,66), (64,-13,45), (79,-6,7),
+                   (84,0,-39), (81,12,-84), (85,21,-140), (96,19,-198),
+                   (86,-13,-256), (80,-52,-314), (99,-79,-379)], 29, (15,10,7), 18, (0.36,-1.,0.25))
+            layer([(-22,-6,73), (5,-23,76), (38,-27,62), (59,-24,38), (68,-19,4),
+                   (71,-10,-28), (68,-1,-60), (74,11,-103), (80,26,-149),
+                   (81,0,-189)], 13, (8,7,3), 11, (0.,-1.,0.18))
+            layer([(-22,-4,74), (-36,-16,70), (-57,-16,50), (-65,-6,21), (-81,12,-10),
+                   (-89,40,-47), (-78,62,-98), (-76,84,-127), (-86,133,-178),
+                   (-75,178,-234)], 23, (10,11,6), 16, (-0.46,-1.,0.1))
+            layer([(-22,-4,72), (-36,-17,68), (-57,-19,53), (-70,-12,21), (-79,0,-14),
+                   (-78,8,-49), (-72,32,-79), (-76,61,-108), (-80,91,-149)],
+                  11, (6,9,5), 9, (-0.46,-1.,0.1))
+
+            # Tuck a fine sweep under the edge of the part to soften the exposed roots.
+            layer([(-33,4,81), (-22,-12,76), (-3,-21,77), (29,-24,69), (51,-20,48),
+                   (64,-19,16), (72,-14,-14)], 10, (6,6,3), 7, (0.,-1.,0.25), True)
+            # Short locks bridge the part in staggered rows. The roots pass under the next row.
+            for j in range(21):
+                y = -12. + j * 6.
+                z = 129. - (y - 59.)**2 * 0.0109
+                split = -23. + j * 0.81
+                for side in (-1., 1.):
+                    layer([(split - 3.*side,y+10.,z-5.), (split+7.*side,y,z+2.),
+                           (split+24.*side,y+1.,z+6.), (split+41.*side,y+4.,z+2. if side > 0. else z-9.),
+                           (split+57.*side,y+15.,z-30.), (split+66.*side,y+31.,z-63.)],
+                          2, (4,6,3), 12, None)
+
+            for side in (-1., 1.):
+                # Overlap each row at the crown, then diverge below the ears.
+                for row in range(12):
+                    t = row / 11.
+                    y = -8. + 126.*t
+                    z = 127. - (y - 58.)**2 * 0.010
+                    layer([(-21.+t*20.,y,z-6.), (side*18.,y-2.,z+6.),
+                           (side*59.,y-3.,z-12.), (side*78.,y+5.,53.),
+                           (side*(90.-13.*t),y+17.,1.), (side*(91.-24.*t),y+43.,-43.),
+                           (side*(84.-t*38.),y+68.,-100.), (side*(101.-t*43.),147.+t*40.,-162.),
+                           (side*(105.-t*48.),192.+t*12.,-232.), (side*75.,202.,-313.),
+                           (side*97.,202.,-374.), (side*69.,214.,-433.)],
+                          9, (12,11,7), 19, None)
+                layer([(-24.,-6.,72.), (side*29.,-17.,71.), (side*62.,-21.,51.),
+                       (side*70.,-13.,10.), (side*73.,-7.,-40.), (side*78.,-5.,-82.),
+                       (side*83.,27.,-116.)], 7, (9,8,4), 8, (0.,-1.,0.1), True)
+                layer([(-9.,33.,112.), (side*11.,73.,136.), (side*23.,116.,119.),
+                       (side*41.,143.,87.), (side*58.,160.,37.), (side*54.,164.,-16.),
+                       (side*54.,173.,-88.), (side*56.,207.,-180.), (side*33.,212.,-270.),
+                       (side*46.,225.,-380.)], 29, (26,5,5), 20, None)
+
         cloth.to_mesh(mesh)
+        if cut == 'long01':
+            # Compress the excess height above the scalp. Draw the upper edges of the two
+            # front sections into the part, keeping the tips clear of the brow.
+            local = (_coords(obj) - np.array(center)) / unit
+            x, y, z = local.copy().T
+            local[:, 2] -= 0.115 * np.maximum(z - 68., 0.)
+            near_part = (1. - _ease(3., 16., np.abs(x + 21.))) * (1. - _ease(-9., 22., y))
+            local[:, 1] += 2. * near_part * _ease(51., 72., z)
+            local[:, 2] += near_part * np.maximum(0., 67. - z) * _ease(30., 48., z)
+            _set_coords(obj, np.array(center) + local * unit)
         mesh.update()
     finally:
         cloth.free()
@@ -2583,6 +2692,10 @@ def _groom_cards(obj, resources):
         for name, direction in (('Left', (54., 5., 6.)), ('Right', (-54., 5., 6.)), ('Back', (0., 67., 19.))):
             target = obj.shape_key_add(name='WASD_Hair_' + name, from_mix=False)
             displaced = xyz + (unit * free[:, None]) * np.array(direction)
+            if not tail:
+                front = (1. - _ease(18., 65., y)) * _ease(70., 305., -z)
+                displaced[:, 0] += unit * front * direction[0] * 0.46
+                displaced[:, 1] -= unit * front * direction[1] * 0.17
             target.data.foreach_set('co', displaced.astype(np.float32).ravel())
 
 
