@@ -50,10 +50,10 @@ const MAX_DECL_CHARS = 1200
  * scope, so the widest Session-scope slot (`tool.call.toolview`, with the
  * global, document, theme, and Session access seats and one occupant line per keyed tool view) sets the current 138. Three of
  * those occupant lines are the Office rows registered under the earlier `office_*` tool names, which keep calls
- * recorded before the rename readable. WASDEngine fork: the Game tab's tool card adds one occupant line to that slot,
- * so the fork's budget is 139 (wasdengine/FORK.md).
+ * recorded before the rename readable. WASDEngine fork: the Game tab's tool card and the ElevenLabs music row add one
+ * occupant line each to that slot, so the fork's budget is 140 (wasdengine/FORK.md).
  */
-const MAX_ENTRY_LINES = 139
+const MAX_ENTRY_LINES = 140
 
 /** One register-call option as the catalog teaches it. */
 interface OptionDoc {

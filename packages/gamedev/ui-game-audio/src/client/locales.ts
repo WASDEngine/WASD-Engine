@@ -1,7 +1,10 @@
-/** Copy of the Audio tab: its guide entry and chip, the search, filter, and list, the player, and the details. */
+/**
+ * Copy of the Audio tab: its guide entry and chip, the search, filter, and list, the player, and the details; of the
+ * `elevenlabs_music` row in the conversation; and of ACE Music's credit in the row, below a Turn's answer, and in the tab.
+ */
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
-/** Locale namespace of the Audio tab. */
+/** Locale namespace of the Audio tab, the `elevenlabs_music` row, and ACE Music's credit. */
 export const NS = 'gameAudio'
 
 /** English dictionary; its keys define {@link GameAudioLocaleKey}. */
@@ -75,6 +78,22 @@ export const en = {
   'note.identical': 'Both channels hold the same sound.',
   'note.dcOffset': 'It has a DC offset, which can thump when it starts and stops.',
   'note.partial': 'The details measure its first {length}.',
+  // The `elevenlabs_music` row. Its title, the IN and OUT labels, and Inspect are the generic tool row's, which the
+  // row looks like.
+  'musicRow.title': 'Tool call',
+  'musicRow.preparing': 'Preparing tool call',
+  'musicRow.running': 'Running',
+  'musicRow.failed': 'Failed',
+  'musicRow.stopped': 'Stopped',
+  'musicRow.input': 'IN',
+  'musicRow.output': 'OUT',
+  'musicRow.inspect': 'Inspect',
+  // ACE Music's credit, which its license asks of every screen that plays music it composed: the row's link, the
+  // line below a Turn's answer, and the Audio tab's footer. `credit.name` is the licensor's name, which the link
+  // shows: it stays `ACE Music` in every language. The other two place it at `{name}`.
+  'credit.name': 'ACE Music',
+  'credit.turn': 'Music by {name}',
+  'credit.tab': 'Music may be composed with {name}',
 } satisfies Record<string, string>
 
 /** Keys of the `gameAudio` locale namespace. */
@@ -82,7 +101,7 @@ export type GameAudioLocaleKey = keyof typeof en
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** The Audio tab of the right Sidebar. */
+    /** The Audio tab of the right Sidebar, the `elevenlabs_music` row, and ACE Music's credit. */
     gameAudio: GameAudioLocaleKey
   }
 }
@@ -158,6 +177,17 @@ export const zh = {
   'note.identical': '两个声道的声音完全相同',
   'note.dcOffset': '存在直流偏移，开始和停止时可能发出砰声',
   'note.partial': '详细信息仅测量了开头 {length}',
+  'musicRow.title': '工具调用',
+  'musicRow.preparing': '正在准备调用',
+  'musicRow.running': '运行中',
+  'musicRow.failed': '失败',
+  'musicRow.stopped': '已停止',
+  'musicRow.input': '输入',
+  'musicRow.output': '输出',
+  'musicRow.inspect': '查看',
+  'credit.name': 'ACE Music',
+  'credit.turn': '音乐由 {name} 创作',
+  'credit.tab': '音乐可能由 {name} 创作',
 } satisfies Record<GameAudioLocaleKey, string>
 
 /** Japanese dictionary. */
@@ -231,6 +261,17 @@ export const ja = {
   'note.identical': '両方のチャンネルが同じ音です。',
   'note.dcOffset': 'DC オフセットがあり、再生の開始時と停止時にポップ音が出ることがあります。',
   'note.partial': '詳細は先頭の {length} を測定したものです。',
+  'musicRow.title': 'ツール呼び出し',
+  'musicRow.preparing': 'ツール呼び出しを準備中',
+  'musicRow.running': '実行中',
+  'musicRow.failed': '失敗',
+  'musicRow.stopped': '停止',
+  'musicRow.input': 'IN',
+  'musicRow.output': 'OUT',
+  'musicRow.inspect': '検査',
+  'credit.name': 'ACE Music',
+  'credit.turn': '{name} による音楽',
+  'credit.tab': '音楽は {name} で作曲される場合があります',
 } satisfies Record<GameAudioLocaleKey, string>
 
 /** Spanish dictionary. */
@@ -304,6 +345,17 @@ export const es = {
   'note.identical': 'Ambos canales contienen el mismo sonido.',
   'note.dcOffset': 'Tiene un desplazamiento de CC, que puede golpear al empezar y al parar.',
   'note.partial': 'Los detalles miden sus primeros {length}.',
+  'musicRow.title': 'llamada de herramienta',
+  'musicRow.preparing': 'Preparando la llamada a la herramienta',
+  'musicRow.running': 'En ejecución',
+  'musicRow.failed': 'Fallido',
+  'musicRow.stopped': 'Detenido',
+  'musicRow.input': 'IN',
+  'musicRow.output': 'OUT',
+  'musicRow.inspect': 'Inspeccionar',
+  'credit.name': 'ACE Music',
+  'credit.turn': 'Música de {name}',
+  'credit.tab': 'La música puede componerse con {name}',
 } satisfies Record<GameAudioLocaleKey, string>
 
 /** French dictionary. */
@@ -377,6 +429,17 @@ export const fr = {
   'note.identical': 'Les deux canaux contiennent le même son.',
   'note.dcOffset': 'Il a une composante continue, qui peut provoquer un bruit sourd au début et à l’arrêt.',
   'note.partial': 'Les détails mesurent ses premières {length}.',
+  'musicRow.title': 'Appel d\'outil',
+  'musicRow.preparing': 'Préparation de l\'appel à l\'outil',
+  'musicRow.running': 'En cours',
+  'musicRow.failed': 'Échec',
+  'musicRow.stopped': 'Arrêté',
+  'musicRow.input': 'IN',
+  'musicRow.output': 'OUT',
+  'musicRow.inspect': 'Inspecter',
+  'credit.name': 'ACE Music',
+  'credit.turn': 'Musique de {name}',
+  'credit.tab': 'La musique peut être composée avec {name}',
 } satisfies Record<GameAudioLocaleKey, string>
 
 /** German dictionary. */
@@ -450,6 +513,17 @@ export const de = {
   'note.identical': 'Beide Kanäle enthalten denselben Sound.',
   'note.dcOffset': 'Er hat einen Gleichspannungsversatz, der beim Starten und Stoppen ploppen kann.',
   'note.partial': 'Die Details messen seine ersten {length}.',
+  'musicRow.title': 'Werkzeugaufruf',
+  'musicRow.preparing': 'Werkzeugaufruf wird vorbereitet',
+  'musicRow.running': 'Läuft',
+  'musicRow.failed': 'Fehlgeschlagen',
+  'musicRow.stopped': 'Angehalten',
+  'musicRow.input': 'IN',
+  'musicRow.output': 'OUT',
+  'musicRow.inspect': 'Inspizieren',
+  'credit.name': 'ACE Music',
+  'credit.turn': 'Musik von {name}',
+  'credit.tab': 'Musik kann mit {name} komponiert werden',
 } satisfies Record<GameAudioLocaleKey, string>
 
 /** Russian dictionary. */
@@ -523,6 +597,17 @@ export const ru = {
   'note.identical': 'Оба канала содержат одинаковый звук.',
   'note.dcOffset': 'В нём есть постоянная составляющая, которая может давать хлопок при запуске и остановке.',
   'note.partial': 'Сведения измерены по первым {length}.',
+  'musicRow.title': 'Вызов инструмента',
+  'musicRow.preparing': 'Подготовка вызова инструмента',
+  'musicRow.running': 'Выполняется',
+  'musicRow.failed': 'Не удалось',
+  'musicRow.stopped': 'Остановлено',
+  'musicRow.input': 'IN',
+  'musicRow.output': 'OUT',
+  'musicRow.inspect': 'Осмотреть',
+  'credit.name': 'ACE Music',
+  'credit.turn': 'Музыка: {name}',
+  'credit.tab': 'Музыка может быть создана с помощью {name}',
 } satisfies Record<GameAudioLocaleKey, string>
 
 /** Portuguese dictionary. */
@@ -596,4 +681,15 @@ export const pt = {
   'note.identical': 'Os dois canais têm o mesmo som.',
   'note.dcOffset': 'Ele tem um deslocamento DC, que pode dar um estalo ao começar e parar.',
   'note.partial': 'Os detalhes medem os primeiros {length}.',
+  'musicRow.title': 'Chamada de ferramenta',
+  'musicRow.preparing': 'Preparando chamada de ferramenta',
+  'musicRow.running': 'Em execução',
+  'musicRow.failed': 'Falha',
+  'musicRow.stopped': 'Parado',
+  'musicRow.input': 'IN',
+  'musicRow.output': 'OUT',
+  'musicRow.inspect': 'Inspecionar',
+  'credit.name': 'ACE Music',
+  'credit.turn': 'Música de {name}',
+  'credit.tab': 'A música pode ser composta com {name}',
 } satisfies Record<GameAudioLocaleKey, string>

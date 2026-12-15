@@ -363,6 +363,8 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 `ui-game-audio` 行挂载 [`@deepseek-ai/dsh-client-ui-game-audio`](../../packages/gamedev/ui-game-audio/README.zh.md)：一个 Host 半区为空的浏览器插件，注册右侧栏的 `audio` 页面类型，其引导项顺序为 3，位于「素材」标签页的引导项之后。它的主体按文件夹列出 Session 所在游戏项目的音效、对白和音乐及其时长，带搜索与「全部 / 音效 / 对白 / 音乐」筛选，并播放所选声音：提供可拖动的波形、按采样精确循环的重复播放、音量控件，以及格式、响度和峰值等详细信息。整个窗口共用一个 `AudioContext`，因此同一时间只播放一个声音。
 
+该标签页的插件还为 `elevenlabs` 行的 `elevenlabs_music` 调用注册 `tool.call.toolview` 行：该行与通用工具行相同；对于结果元数据表明由 ACE Music v1 Flash 在 WASD Engine 自己的服务器上作曲的乐曲，它在折叠行的摘要旁显示链接到 https://acemusic.ai 的 “ACE Music”；ACE Music 的许可要求应用在用户创作或播放其所作音乐的界面上这样署名，且不能只在限定时间内显示。由于聊天会折叠已结束轮次的工具行，插件还为每首这样的乐曲注册一个隐藏的聊天节点，并注册一个 `conversation.chat.turnTail` 条目，在含有这样乐曲的已结束轮次的回答下方、折叠区域之外显示 “音乐由 ACE Music 创作”。标签页不知道每个文件由哪个模型作曲，因此当项目中有音乐时，其列表下方的页脚以同一链接写着 “音乐可能由 ACE Music 创作”。
+
 `game-audio` 行挂载 [`@deepseek-ai/dsh-game-audio`](../../packages/gamedev/game-audio/README.zh.md)，其 `audio_search` 与 `audio_review` 工具让无法收听的 Session agent 与已连接的 agent 列出声音，并深入测量其中一个或在一张表中测量多个。Host 读取文件及其文件头，只用 `./audio` 的 WAV 解码器解码表格中的 `.wav` 文件：对于 `path` 的那一个声音，以及表格中的其他声音（每次一个），`audio_review` 通过以发起调用的 Session 为作用域、被转发的 waterfall 事件 `game-audio/measure` 请求一个窗口，由浏览器解码 MP3、Ogg 和 FLAC，并在答复成为结果之前校验它；带 `show` 时，它发出 `game-audio/reveal`，在该 Session 的「音频」标签页中打开该声音。该包浏览器安全的 `./audio` 导出（客户端打包纯净性检查把它作为可内联的线路层放行）包含格式、文件头探测、在解码之前限定窗口解码量的解码计划、WAV 与 AIFF 解码器和 16 位 WAV 编码器、测量、声音的击打、为生成的音效收尾的剪裁与增益，以及图像，因此标签页的详细信息、agent 得到的数值、ElevenLabs 生成的音效，以及 SuperCollider 的 `render_audio` 与 `analyze_audio` 以同样的方式测量声音。
 
 | 数据 | 通道 | 时机 |

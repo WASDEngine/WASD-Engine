@@ -1349,6 +1349,7 @@ async function main(): Promise<void> {
     : join(process.resourcesPath, 'icon.png')
   app.setAboutPanelOptions({
     applicationName: WASDENGINE_DESKTOP_BRAND.aboutName,
+    credits: WASDENGINE_DESKTOP_BRAND.aboutCredits,
     applicationVersion: app.getVersion(),
     // The release has no separate build number; omit Electron's bundle version.
     version: '',

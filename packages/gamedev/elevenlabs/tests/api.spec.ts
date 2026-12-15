@@ -1,8 +1,9 @@
 /**
- * The audio API client reads a response within a bound and names a larger one, whether or not it states its length,
- * says that audio whose download broke off was made, keeps what a refusal says for a set of sounds, tells a request
- * that was never sent from one that the API may have charged, waits past undici's own time limits for a slow answer,
- * and tells the set runner what each failure means.
+ * The audio API client says on music requests that it credits ACE Music, reads the model that made the audio, reads a
+ * response within a bound and names a larger one, whether or not it states its length, says that audio whose download
+ * broke off was made, keeps what a refusal says for a set of sounds, tells a request that was never sent from one that
+ * the API may have charged, waits past undici's own time limits for a slow answer, and tells the set runner what each
+ * failure means.
  */
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -48,6 +49,47 @@ describe('AudioApi', () => {
     }), { status: 200 })).generate('sound-effects', {}, stopped.signal).catch((thrown: unknown) => thrown)
     expect(cut).toBeInstanceOf(AudioRequestError)
     expect(cut).toMatchObject({ kind: 'lost', status: 200, message: 'The audio was made, but its download was stopped.' })
+  })
+})
+
+describe('AudioApi audio routes', () => {
+  /** A client that records each request's headers and answers each with an MP3 file and these headers. */
+  function recording(answer: Record<string, string>): { readonly api: AudioApi; readonly sent: Headers[] } {
+    const sent: Headers[] = []
+    const api = new AudioApi({
+      apiOrigin: 'https://api.example',
+      access: async () => ({ token: 'token', reject: async () => {} }),
+      fetch: async (_url, init) => {
+        sent.push(new Headers(init?.headers))
+        return new Response(new Uint8Array(512), { status: 200, headers: { 'content-type': 'audio/mpeg', 'x-audio-duration-ms': '30000', ...answer } })
+      },
+    })
+    return { api, sent }
+  }
+
+  it('says on music requests alone that this client credits ACE Music, beside the token that no route header replaces', async () => {
+    const { api, sent } = recording({})
+    for (const kind of ['speech', 'sound-effects', 'music'] as const) await api.generate(kind, {}, new AbortController().signal)
+    expect(sent.map(headers => headers.get('x-wasd-audio-credits'))).toEqual([null, null, 'ace-music'])
+    expect(sent.map(headers => headers.get('x-dsh-auth-token'))).toEqual(['token', 'token', 'token'])
+  })
+
+  it('reads the model that the API names, and takes each route\'s ElevenLabs model from an API that names none', async () => {
+    const ace = await recording({ 'x-audio-model': 'ace-music-v1-flash' }).api.generate('music', {}, new AbortController().signal)
+    expect(ace).toMatchObject({ durationMs: 30_000, model: 'ace-music-v1-flash' })
+    const older = recording({}).api
+    const models = []
+    for (const kind of ['speech', 'sound-effects', 'music'] as const) models.push((await older.generate(kind, {}, new AbortController().signal)).model)
+    expect(models).toEqual(['eleven_v4_turbo', 'eleven_text_to_sound_v3', 'music_v2_5'])
+  })
+
+  it('takes the route\'s ElevenLabs model for a model header that is not a model id', async () => {
+    for (const named of ['', 'ace music', '-flash', 'a'.repeat(65), 'ace-music/../v1']) {
+      const audio = await recording({ 'x-audio-model': named }).api.generate('music', {}, new AbortController().signal)
+      expect(audio.model, JSON.stringify(named)).toBe('music_v2_5')
+    }
+    const longest = 'a'.repeat(64)
+    expect((await recording({ 'x-audio-model': longest }).api.generate('music', {}, new AbortController().signal)).model).toBe(longest)
   })
 })
 

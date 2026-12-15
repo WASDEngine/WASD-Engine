@@ -206,7 +206,7 @@ exports[`pins the six declarations for a Session and for connected agents > conn
     "name": "elevenlabs_sound_effect",
   },
   {
-    "description": "Compose music from a description with ElevenLabs Music v2.5 and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. ElevenLabs refuses prompts that name artists or songs, and suggests another prompt.",
+    "description": "Compose music from a description and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. WASD Engine's own servers compose an instrumental piece of 10 seconds or more with ACE Music v1 Flash (credit: ACE Music, https://acemusic.ai) when one is free, and ElevenLabs Music v2.5 composes the rest. Do not name artists or songs; describe the sound itself.",
     "inputSchema": {
       "properties": {
         "duration_seconds": {
@@ -501,7 +501,7 @@ exports[`pins the six declarations for a Session and for connected agents > sess
     },
   },
   {
-    "description": "Compose music from a description with ElevenLabs Music v2.5 and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. ElevenLabs refuses prompts that name artists or songs, and suggests another prompt.",
+    "description": "Compose music from a description and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. WASD Engine's own servers compose an instrumental piece of 10 seconds or more with ACE Music v1 Flash (credit: ACE Music, https://acemusic.ai) when one is free, and ElevenLabs Music v2.5 composes the rest. Do not name artists or songs; describe the sound itself.",
     "name": "elevenlabs_music",
     "parameters": {
       "properties": {
