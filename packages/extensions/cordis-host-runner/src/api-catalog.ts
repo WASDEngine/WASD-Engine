@@ -3967,22 +3967,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async backupSettings(signal: AbortSignal): Promise<BackupSettingsView>',
-        description: 'The signed-in account\'s backup choice and storage, for the backup question and settings.',
+        description: 'The signed-in account\'s backup storage, for the History tab and Continue a game.',
         parameters: [{ name: 'signal', description: 'cancellation.' }],
-        returns: 'them; `signedIn` false when no account is signed in.',
+        returns: 'it; `signedIn` false when no account is signed in.',
         throws: ['RemoteError `projectHistory/account` when the site refuses or cannot be reached.'],
       },
       {
-        signature: '@Remote async setBackup(enabled: boolean, signal: AbortSignal): Promise<BackupSettingsView>',
-        description: 'Turn the signed-in account\'s backups on or off; turning them on records the account\'s consent.',
-        parameters: [{ name: 'enabled', description: 'whether backups are on.' }, { name: 'signal', description: 'cancellation.' }],
-        returns: 'the choice and storage afterwards.',
-        throws: ['RemoteError `projectHistory/signed-out`; `projectHistory/account`.'],
-      },
-      {
-        signature: '@Remote async setProjectBackup(directory: string, included: boolean, signal: AbortSignal): Promise<ProjectStatusView>',
-        description: 'Leave a game project out of backups, or back it up again.',
-        parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'included', description: 'whether the project is backed up.' }, { name: 'signal', description: 'cancellation.' }],
+        signature: '@Remote async backUpAgain(directory: string, signal: AbortSignal): Promise<ProjectStatusView>',
+        description: 'Back up a game project again whose backup the account deleted for good, as a new backup.',
+        parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'signal', description: 'cancellation.' }],
         returns: 'the project\'s state afterwards.',
         throws: ['RemoteError `projectHistory/not-a-project`; `projectHistory/account` when the site refuses or cannot be reached.'],
       },
@@ -8261,7 +8254,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'BackupSettingsView',
-    declaration: 'export interface BackupSettingsView {\n    readonly signedIn: boolean;\n    readonly enabled: boolean;\n    readonly decided: boolean;\n    readonly usedBytes: number;\n    readonly quotaBytes: number;\n    readonly localBytes: number;\n}',
+    declaration: 'export interface BackupSettingsView {\n    readonly signedIn: boolean;\n    readonly usedBytes: number;\n    readonly quotaBytes: number;\n}',
   },
   {
     name: 'BashEnvContributor',
@@ -10197,7 +10190,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'HistoryState',
-    declaration: 'export type HistoryState = \'on\' | \'not-a-project\' | \'read-only-copy\' | \'too-large\' | \'git-missing\';',
+    declaration: 'export type HistoryState = \'on\' | \'not-a-project\' | \'read-only-copy\' | \'too-large\' | \'no-space\' | \'git-missing\';',
   },
   {
     name: 'HookBudget',
@@ -13753,7 +13746,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SyncErrorCode',
-    declaration: 'export type SyncErrorCode = \'storage-full\' | \'offline\' | \'refused\' | \'damaged\' | \'failed\';',
+    declaration: 'export type SyncErrorCode = \'storage-full\' | \'no-space\' | \'offline\' | \'refused\' | \'damaged\' | \'failed\';',
   },
   {
     name: 'SyncState',

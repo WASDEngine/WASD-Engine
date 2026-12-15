@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 /**
- * The backup card: the action each backup state offers, the failure an action reports, the switch that leaves a game
- * out, and Delete backup and Turn off backups, which ask first.
+ * The backup card: the action each backup state offers, the failure an action reports, the account's storage, and
+ * Delete backup, which asks first; nothing turns backups off.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { fileSizeText } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { BackupCard } from '../src/client/BackupCard.tsx'
 import { en } from '../src/client/locales.ts'
 import type { BackupSettingsView, SyncView, VersionId } from '../src/types.ts'
-import { DIRECTORY, PROJECT, SETTINGS_ON, projectStatus, scriptedOperations } from './support.client.ts'
+import { DIRECTORY, PROJECT, SIGNED_IN, projectStatus, scriptedOperations } from './support.client.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const t = makeTranslate(en)
@@ -18,12 +18,11 @@ const LATEST = { id: brandString<VersionId>('v9'), label: 'Boss fight', createdA
 
 afterEach(cleanup)
 
-function renderCard(sync: SyncView, settings: BackupSettingsView | undefined = SETTINGS_ON, projectId: typeof PROJECT | null = PROJECT) {
+function renderCard(sync: SyncView, settings: BackupSettingsView | undefined = SIGNED_IN, projectId: typeof PROJECT | null = PROJECT) {
   const operations = scriptedOperations()
-  const settingsChanged = vi.fn()
   const status = projectStatus(sync, { projectId })
-  render(<BackupCard status={status} settings={settings} operations={operations} settingsChanged={settingsChanged} t={t} />)
-  return { operations, settingsChanged }
+  render(<BackupCard status={status} settings={settings} operations={operations} t={t} />)
+  return { operations }
 }
 
 async function press(name: string, scope: HTMLElement = document.body): Promise<void> {
@@ -31,20 +30,16 @@ async function press(name: string, scope: HTMLElement = document.body): Promise<
 }
 
 describe('backup card', () => {
-  it('turns backups on for the account, then reads the settings and the game\'s status again', async () => {
-    const { operations, settingsChanged } = renderCard({ state: 'off' }, { ...SETTINGS_ON, enabled: false })
-    expect(screen.getByRole('status').textContent).toBe(en['sync.offAccount'])
-    // With backups off for the account there is no switch, Delete backup, or Turn off backups.
+  it('shows a backed-up game with the account\'s storage, and no switch or button that turns backups off', () => {
+    renderCard({ state: 'up-to-date' })
+    expect(screen.getByRole('status').textContent).toBe(en['sync.upToDate'])
+    expect(screen.getByText(`${fileSizeText(SIGNED_IN.usedBytes)} of ${fileSizeText(SIGNED_IN.quotaBytes)} used`)).toBeTruthy()
     expect(screen.queryByRole('switch')).toBeNull()
-    expect(screen.queryByRole('button', { name: en['sync.turnOff'] })).toBeNull()
-    await press(en['sync.turnOn'])
-    expect(operations.setBackup).toHaveBeenCalledWith(true)
-    expect(settingsChanged).toHaveBeenCalledOnce()
-    expect(operations.refresh).toHaveBeenCalledWith(DIRECTORY)
+    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual([en['sync.deleteBackup']])
   })
 
   it('offers no action to a signed-out account', () => {
-    renderCard({ state: 'signed-out' }, { ...SETTINGS_ON, signedIn: false, enabled: false })
+    renderCard({ state: 'signed-out' }, { ...SIGNED_IN, signedIn: false })
     expect(screen.getByRole('status').textContent).toBe(en['sync.signedOut'])
     expect(screen.queryAllByRole('button')).toEqual([])
   })
@@ -88,24 +83,22 @@ describe('backup card', () => {
     cleanup()
     const purged = renderCard({ state: 'deleted' })
     await press(en['sync.backUpAgain'])
-    expect(purged.operations.setProjectBackup).toHaveBeenCalledWith(DIRECTORY, true)
+    expect(purged.operations.backUpAgain).toHaveBeenCalledWith(DIRECTORY)
   })
 
   it('tries a failed backup again, and shows the storage use when the storage is full', async () => {
     const { operations } = renderCard({ state: 'error', error: 'storage-full' })
     expect(screen.getByRole('status').textContent).toBe(en['sync.error.storage-full'])
-    expect(screen.getAllByText(`${fileSizeText(SETTINGS_ON.usedBytes)} of ${fileSizeText(SETTINGS_ON.quotaBytes)} used`, { exact: false }).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(`${fileSizeText(SIGNED_IN.usedBytes)} of ${fileSizeText(SIGNED_IN.quotaBytes)} used`, { exact: false }).length).toBeGreaterThan(0)
     await press(en['sync.retry'])
     expect(operations.syncNow).toHaveBeenCalledWith(DIRECTORY)
   })
 
-  it('leaves a game out with its switch, and deletes its backup after the user confirms', async () => {
+  it('deletes a game\'s backup after the user confirms', async () => {
     const { operations } = renderCard({ state: 'up-to-date' })
-    const toggle = screen.getByRole('switch', { name: en['sync.projectSwitch'] })
-    expect(toggle.getAttribute('aria-checked')).toBe('true')
-    await act(async () => { fireEvent.click(toggle) })
-    expect(operations.setProjectBackup).toHaveBeenCalledWith(DIRECTORY, false)
-
+    await press(en['sync.deleteBackup'])
+    await press(en['confirm.cancel'], screen.getByRole('dialog'))
+    expect(screen.queryByRole('dialog')).toBeNull()
     await press(en['sync.deleteBackup'])
     const dialog = screen.getByRole('dialog', { name: en['sync.deleteTitle'] })
     expect(operations.trashBackup).not.toHaveBeenCalled()
@@ -115,18 +108,7 @@ describe('backup card', () => {
   })
 
   it('offers no Delete backup for a game the account lacks', () => {
-    renderCard({ state: 'uploading', waitingBytes: 10 }, SETTINGS_ON, null)
+    renderCard({ state: 'uploading', waitingBytes: 10 }, SIGNED_IN, null)
     expect(screen.queryByRole('button', { name: en['sync.deleteBackup'] })).toBeNull()
-  })
-
-  it('turns backups off for the account after the user confirms', async () => {
-    const { operations, settingsChanged } = renderCard({ state: 'up-to-date' })
-    await press(en['sync.turnOff'])
-    await press(en['confirm.cancel'], screen.getByRole('dialog'))
-    expect(operations.setBackup).not.toHaveBeenCalled()
-    await press(en['sync.turnOff'])
-    await press(en['sync.turnOffConfirm'], screen.getByRole('dialog', { name: en['sync.turnOffTitle'] }))
-    expect(operations.setBackup).toHaveBeenCalledWith(false)
-    expect(settingsChanged).toHaveBeenCalledOnce()
   })
 })

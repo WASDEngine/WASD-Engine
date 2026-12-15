@@ -94,9 +94,7 @@ export function tabInfo(visible: boolean): () => SidebarRightTabInfo {
   return () => info
 }
 
-export const SETTINGS_ON: BackupSettingsView = {
-  signedIn: true, enabled: true, decided: true, usedBytes: 120 * 1024 * 1024, quotaBytes: 5 * 1024 ** 3, localBytes: 40 * 1024 * 1024,
-}
+export const SIGNED_IN: BackupSettingsView = { signedIn: true, usedBytes: 120 * 1024 * 1024, quotaBytes: 5 * 1024 ** 3 }
 
 /**
  * A version of the project.
@@ -135,9 +133,8 @@ export function scriptedOperations(versions: readonly VersionView[] = []) {
     changes: vi.fn<HistoryOperations['changes']>(async () => ({ ok: true, value: [...changed, { path: 'old.png', change: 'deleted' as const }] })),
     restore: vi.fn<HistoryOperations['restore']>(async (_directory, version) => ({ ok: true, value: { version, changed, kept: null } })),
     undoTurn: vi.fn<HistoryOperations['undoTurn']>(async (_directory, version) => ({ ok: true, value: { version, changed, kept: null } })),
-    backupSettings: vi.fn<HistoryOperations['backupSettings']>(async () => ({ ok: true, value: SETTINGS_ON })),
-    setBackup: vi.fn<HistoryOperations['setBackup']>(async enabled => ({ ok: true, value: { ...SETTINGS_ON, enabled } })),
-    setProjectBackup: vi.fn<HistoryOperations['setProjectBackup']>(async () => ({ ok: true, value: projectStatus() })),
+    backupSettings: vi.fn<HistoryOperations['backupSettings']>(async () => ({ ok: true, value: SIGNED_IN })),
+    backUpAgain: vi.fn<HistoryOperations['backUpAgain']>(async () => ({ ok: true, value: projectStatus() })),
     syncNow: vi.fn<HistoryOperations['syncNow']>(async () => ({ ok: true, value: projectStatus() })),
     takeOver: vi.fn<HistoryOperations['takeOver']>(async () => ({ ok: true, value: projectStatus() })),
     resolve: vi.fn<HistoryOperations['resolve']>(async () => ({ ok: true, value: projectStatus() })),

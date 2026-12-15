@@ -11,7 +11,7 @@
  */
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, unlink } from 'node:fs/promises'
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, statfs, unlink } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -50,6 +50,8 @@ export interface HistoryOptions {
   readonly maxProjectFiles: number
   /** The most bytes a project may hold when its first version is saved. */
   readonly maxProjectBytes: number
+  /** Bytes of free space that the stores' large writes leave on their disk: a first version, a pack, a compaction. */
+  readonly minFreeBytes: number
   /** How long versions are kept. */
   readonly retention: RetentionPolicy
   /** The fingerprint of the signed-in account, which a new identity file records, or undefined when signed out. */
@@ -107,12 +109,16 @@ export class Project {
   private queue: Promise<unknown> = Promise.resolve()
   /** Open turns by Session id. */
   readonly turns = new Map<string, OpenTurn>()
-  /** When a turn or a version last happened in it, in milliseconds since the epoch. */
+  /**
+   * When a turn, a version, or a connected agent's game tool call last happened in it, in milliseconds since the epoch.
+   */
   lastActivity = 0
   /** When the app last showed its history or status. */
   lastViewed = 0
   /** When its old versions were last pruned. */
   lastPrune = 0
+  /** Whether a prune removed versions whose files the store still holds, as when the disk lacked room to compact it. */
+  compactDue = false
 
   /**
    * @param directory - the project folder, with links resolved.
@@ -441,9 +447,24 @@ export class ProjectHistory {
     if (now - project.lastPrune < 24 * 60 * 60 * 1000) return
     project.lastPrune = now
     await project.run(async () => {
-      const removed = await project.store.prune(this.options.retention, keep, now)
-      if (removed.length > 0) await project.store.compact()
+      if ((await project.store.prune(this.options.retention, keep, now)).length > 0) project.compactDue = true
+      // Compacting writes the store's files again before it deletes the old ones.
+      if (project.compactDue && await this.hasRoom(project.id, await project.store.objectBytes())) {
+        await project.store.compact()
+        project.compactDue = false
+      }
     })
+  }
+
+  /**
+   * Whether the disk of a project's store has room for more bytes and keeps `minFreeBytes` free after them.
+   * @param id - the project's id; its store's folder exists.
+   * @param bytes - the bytes to write.
+   * @returns whether they fit.
+   */
+  async hasRoom(id: ProjectId, bytes: number): Promise<boolean> {
+    const disk = await statfs(this.storeDir(id))
+    return bytes + this.options.minFreeBytes <= disk.bavail * disk.bsize
   }
 
   /**
@@ -608,6 +629,7 @@ export class ProjectHistory {
     if (await store.latest() === undefined) {
       const pending = await store.pendingFiles(this.options.maxProjectFiles, this.options.maxProjectBytes)
       if (pending.count > this.options.maxProjectFiles || pending.bytes > this.options.maxProjectBytes) return { state: 'too-large' }
+      if (!await this.hasRoom(id, pending.bytes)) return { state: 'no-space' }
     }
     await this.writeFolder(id, directory, copyOf)
     const project = new Project(directory, id, store, this.options.work)

@@ -42,9 +42,9 @@
 # for one short entry for each substantive change, with a godot_record video of each change that shows on screen.
 # `project-history` saves a version of a game project's files when an agent turn starts and ends, and between turns
 # while the project is in use, in a Git store of its own under `dataRoot`, outside the project and its own Git
-# repository; the History tab of the right Sidebar restores versions and undoes turns, and with the signed-in
-# account's backups on, versions upload to the WASD Engine site and newer ones from the account's other computers
-# replace the files, so a game continues on another computer.
+# repository; the History tab of the right Sidebar restores versions and undoes turns, and while an account is signed
+# in, versions upload to the WASD Engine site and newer ones from the account's other computers replace the files, so a
+# game continues on another computer.
 # `godot` reads its `webCheckCommand` from `WASD_WEB_CHECK_COMMAND`, which the Desktop app sets for its Host to the
 # command that starts the app's Web check mode; without it, as in the Web profile, Web checks are off.
 - insert:

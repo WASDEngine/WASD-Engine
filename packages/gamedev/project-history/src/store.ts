@@ -477,9 +477,32 @@ export class VersionStore {
   async writePack(
     include: readonly string[], exclude: readonly string[], file: string,
   ): Promise<{ readonly sha256: string; readonly bytes: number }> {
-    // Versions have no parents, so only their trees name the files the receiver holds already.
-    const input = [...include, ...exclude.flatMap(id => [`^${id}`, `^${id}^{tree}`])].join('\n') + '\n'
+    const input = packRevisions(include, exclude)
     return await this.git.toFile({ args: ['pack-objects', '--stdout', '--revs', '--delta-base-offset', '--quiet'], input }, file)
+  }
+
+  /**
+   * The bytes of the objects that {@link writePack} would write for the same versions, before compression, which a pack
+   * of them exceeds by no more than its headers and the framing of its compression.
+   * @param include - the versions.
+   * @param exclude - versions the receiver holds.
+   * @returns the objects' bytes.
+   */
+  async packBytes(include: readonly string[], exclude: readonly string[]): Promise<number> {
+    const objects = await this.git.text(['rev-list', '--objects', '--no-object-names', '--stdin'], { input: packRevisions(include, exclude) })
+    if (objects.trim() === '') return 0
+    return sumLines(await this.git.text(['cat-file', '--batch-check=%(objectsize)'], { input: objects }))
+  }
+
+  /**
+   * The bytes that the store's objects take on disk, which compacting the store writes again at most.
+   * @returns the bytes.
+   */
+  async objectBytes(): Promise<number> {
+    const counts = await this.git.text(['count-objects', '-v'])
+    let kib = 0
+    for (const match of counts.matchAll(/^(?:size|size-pack|size-garbage): (\d+)$/gmu)) kib += Number(match[1])
+    return kib * 1024
   }
 
   /**
@@ -597,21 +620,6 @@ export class VersionStore {
       if (count > maxFiles || bytes > maxBytes) break
     }
     return { count, bytes }
-  }
-
-  /**
-   * The bytes of a version's files, before compression.
-   * @param version - the version.
-   * @returns their total size.
-   */
-  async treeBytes(version: StoredVersion): Promise<number> {
-    const output = await this.git.text(['ls-tree', '-r', '-l', '-z', version.tree])
-    let bytes = 0
-    for (const line of output.split('\0')) {
-      const size = /^\d+ blob [0-9a-f]+ +(\d+)\t/u.exec(line)?.[1]
-      if (size !== undefined) bytes += Number(size)
-    }
-    return bytes
   }
 
   /**
@@ -1203,6 +1211,17 @@ function mergedMode(ours: string, from: string, to: string): string | undefined 
 /** A path as an exclude pattern that matches only itself. */
 function escapePattern(path: string): string {
   return path.replace(/[\\*?[\]!# ]/gu, character => `\\${character}`)
+}
+
+/** The revisions of a pack of versions for `pack-objects --revs`, one a line. */
+function packRevisions(include: readonly string[], exclude: readonly string[]): string {
+  // Versions have no parents, so only their trees name the files the receiver holds already.
+  return [...include, ...exclude.flatMap(id => [`^${id}`, `^${id}^{tree}`])].join('\n') + '\n'
+}
+
+/** The sum of the numbers of some lines. */
+function sumLines(text: string): number {
+  return text.split('\n').reduce((sum, line) => sum + (line === '' ? 0 : Number(line)), 0)
 }
 
 function signalOf(signal: AbortSignal | undefined): { signal?: AbortSignal } {

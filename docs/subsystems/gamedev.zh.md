@@ -423,14 +423,14 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 <a id="project-history"></a>
 ## 项目历史
 
-`project-history` 行挂载 [`@deepseek-ai/dsh-project-history`](../../packages/gamedev/project-history/README.zh.md)，它在每个顶层 agent 回合开始和结束时，以及项目使用期间的回合之间，把游戏项目文件的一个版本保存到该行 `dataRoot`（即 `dshHomePath('project-history')`）下它自己的 Git 存储中；存储位于项目及其自己的 Git 仓库之外，因此用户的 Git 从不改变版本，版本也从不改变用户的 Git。存储运行 [`@deepseek-ai/dsh-git-runtime`](../../packages/gamedev/git-runtime/README.zh.md) 找到的 Git：Desktop 应用附带的 Git，否则是 `PATH` 上的 Git。插件的浏览器部分在游戏项目会话的标题栏中放一个“历史”按钮，它打开右侧 Sidebar 的「历史」标签页；该标签页通过插件的 `projectHistory` Remote 恢复一个版本或其中的文件，并撤销一个 agent 回合，之后项目的 agent 会收到一条说明，写明改动的文件。备份在用户为账号开启之前一直关闭，备份问题只询问一次；开启后，版本上传到账号的游戏项目 API，同一时间只有一台电脑持有一个游戏，另一台电脑的较新版本会在没有回合运行时替换文件。“创建游戏项目”对话框的“继续游戏”把账号中这台电脑没有的游戏下载到新文件夹，其中的第一个会话会收到一条交接说明。`projectHistory` Remote 的每个方法在 LiveShare 中都是 `owner-only`，共享也不包含 `projectHistory` 命名空间。
+`project-history` 行挂载 [`@deepseek-ai/dsh-project-history`](../../packages/gamedev/project-history/README.zh.md)，它在每个顶层 agent 回合开始和结束时，以及项目使用期间的回合之间（例如通过游戏工具连接的 agent 正在制作它时），把游戏项目文件的一个版本保存到该行 `dataRoot`（即 `dshHomePath('project-history')`）下它自己的 Git 存储中；存储位于项目及其自己的 Git 仓库之外，因此用户的 Git 从不改变版本，版本也从不改变用户的 Git。存储运行 [`@deepseek-ai/dsh-git-runtime`](../../packages/gamedev/git-runtime/README.zh.md) 找到的 Git：Desktop 应用附带的 Git，否则是 `PATH` 上的 Git。插件的浏览器部分在游戏项目会话的标题栏中放一个“历史”按钮，它打开右侧 Sidebar 的「历史」标签页；该标签页通过插件的 `projectHistory` Remote 恢复一个版本或其中的文件，并撤销一个 agent 回合，之后项目的 agent 会收到一条说明，写明改动的文件。登录账号期间，电脑上的每个游戏项目都会通过账号的游戏项目 API 备份，且没有关闭备份的选项：每次对所有项目的同步也会打开应用各 Workspace 的文件夹，因此插件开始保存版本之前制作的游戏同样会备份；同一时间只有一台电脑持有一个游戏，另一台电脑的较新版本会在没有回合运行时替换文件。“创建游戏项目”对话框的“继续游戏”把账号中这台电脑没有的游戏下载到新文件夹，其中的第一个会话会收到一条交接说明。`projectHistory` Remote 的每个方法在 LiveShare 中都是 `owner-only`，共享也不包含 `projectHistory` 命名空间。
 
 | 数据 | 通道 | 时机 |
 |---|---|---|
-| 版本 | `<dataRoot>/stores/<project id>/` 中的提交；这是一个拥有自己的索引和配置的 Git 文件夹 | 顶层回合开始和结束时、项目使用期间每隔 `snapshotIntervalMs`，以及每次改动文件的恢复、撤销和同步前后 |
+| 版本 | `<dataRoot>/stores/<project id>/` 中的提交；这是一个拥有自己的索引和配置的 Git 文件夹 | 顶层回合开始和结束时、项目使用期间每隔 `snapshotIntervalMs`、每次运行中项目首次同步且其文件有改动时，以及每次改动文件的恢复、撤销和同步前后 |
 | 项目 id | `<project>/.wasdengine/project.json`，它是项目的文件之一，因此 id 随版本和副本一起移动 | 插件第一次打开游戏项目时 |
 | 同步状态 | 存储中的 `sync.json`；在账号记录包中的版本之前还有 `upload.pack`，在下载的项目的第一个会话开始之前还有 `handoff.json` | 每次同步和下载 |
-| 包 | 发送到账号的游戏项目 API 返回的一小时有效链接，或从中读取 | 开启备份后的每次同步，以及每次下载 |
+| 包 | 发送到账号的游戏项目 API 返回的一小时有效链接，或从中读取 | 登录账号期间的每次同步，以及每次下载 |
 | 给 agent 的说明 | 在项目每个运行中的顶层会话中写入一条带 `project-history` notice 来源的 `user/message` | 恢复、撤销或另一台电脑的版本改动文件之后，以及下载的项目的第一个会话中 |
 
 <a id="mcp-server-for-other-agents"></a>
@@ -986,32 +986,22 @@ Owner of the versions saved around agent turns, the `projectHistory` Remote, and
 @Remote async undoTurn(directory: string, version: string, signal: AbortSignal): Promise<RestoreResultView>
 
 /**
- * The signed-in account's backup choice and storage, for the backup question and settings.
+ * The signed-in account's backup storage, for the History tab and Continue a game.
  * @param signal - cancellation.
- * @returns them; `signedIn` false when no account is signed in.
+ * @returns it; `signedIn` false when no account is signed in.
  * @throws RemoteError `projectHistory/account` when the site refuses or cannot be reached.
  */
 @Remote async backupSettings(signal: AbortSignal): Promise<BackupSettingsView>
 
 /**
- * Turn the signed-in account's backups on or off; turning them on records the account's consent.
- * @param enabled - whether backups are on.
- * @param signal - cancellation.
- * @returns the choice and storage afterwards.
- * @throws RemoteError `projectHistory/signed-out`; `projectHistory/account`.
- */
-@Remote async setBackup(enabled: boolean, signal: AbortSignal): Promise<BackupSettingsView>
-
-/**
- * Leave a game project out of backups, or back it up again.
+ * Back up a game project again whose backup the account deleted for good, as a new backup.
  * @param directory - absolute path of the project folder.
- * @param included - whether the project is backed up.
  * @param signal - cancellation.
  * @returns the project's state afterwards.
  * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/account` when the site refuses or cannot be
  * reached.
  */
-@Remote async setProjectBackup(directory: string, included: boolean, signal: AbortSignal): Promise<ProjectStatusView>
+@Remote async backUpAgain(directory: string, signal: AbortSignal): Promise<ProjectStatusView>
 
 /**
  * Sync a game project now.

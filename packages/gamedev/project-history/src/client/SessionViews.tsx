@@ -121,7 +121,8 @@ export function bannerOf(status: ProjectStatusView, t: Translate): { readonly ke
     case 'other-account':
       return { key: key(sync.state), text: t('banner.otherAccount') }
     case 'error':
-      return sync.error === 'storage-full' ? { key: key(sync.state, sync.error), text: t('banner.storageFull') } : undefined
+      if (sync.error === 'storage-full') return { key: key(sync.state, sync.error), text: t('banner.storageFull') }
+      return sync.error === 'no-space' ? { key: key(sync.state, sync.error), text: t('banner.noSpace') } : undefined
     default:
       return undefined
   }

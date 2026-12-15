@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 /**
- * The account's dialogs: the backup question, asked once per run of an account that has not answered and has games
- * here, whose settings are read again while signed out or after a failed read; Continue a game, which opens a game
- * this computer holds, downloads one it lacks, or restores a deleted one, one at a time also after the dialog closes,
- * and which the Create game project dialog offers while the account backs up games; and the dialog that asks before it
- * downloads and opens a read-only copy of a game that a Desktop link names.
+ * The account's dialogs: Continue a game, which opens a game this computer holds, downloads one it lacks, or restores a
+ * deleted one, one at a time also after the dialog closes, and which the Create game project dialog offers while the
+ * account backs up games; and the dialog that asks before it downloads and opens a read-only copy of a game that a
+ * Desktop link names.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -12,145 +11,17 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { fileSizeText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BackupQuestionDialog, ContinueButton, ContinueDialog, CopyDialog } from '../src/client/AccountDialogs.tsx'
+import { ContinueButton, ContinueDialog, CopyDialog } from '../src/client/AccountDialogs.tsx'
 import { ContinueGames, type ContinueDependencies } from '../src/client/continue.ts'
 import { CopyLinks, copyLinkProject, type CopyDependencies, type DesktopCopyLinks } from '../src/client/copy-links.ts'
 import { en } from '../src/client/locales.ts'
 import type { Outcome } from '../src/client/model.ts'
-import { BackupQuestion } from '../src/client/question.ts'
 import type { AccountProjectView, AccountProjectsView, BackupSettingsView, DownloadedProjectView, ProjectId, VersionId } from '../src/types.ts'
-import { SETTINGS_ON } from './support.client.ts'
+import { SIGNED_IN } from './support.client.ts'
 
 const t = makeTranslate(en)
 
-afterEach(() => {
-  cleanup()
-  vi.useRealTimers()
-})
-
-const UNDECIDED: BackupSettingsView = { ...SETTINGS_ON, enabled: false, decided: false, usedBytes: 0 }
-const SIGNED_OUT: BackupSettingsView = { ...UNDECIDED, signedIn: false }
-
-describe('backup question', () => {
-  const accepted = async (enabled: boolean): Promise<Outcome<BackupSettingsView>> => ({
-    ok: true, value: { ...UNDECIDED, enabled, decided: true },
-  })
-
-  function question(answers: readonly BackupSettingsView[], write: (enabled: boolean) => Promise<Outcome<BackupSettingsView>> = accepted) {
-    let index = 0
-    const read = vi.fn(async (): Promise<Outcome<BackupSettingsView>> => {
-      const value = answers[Math.min(index++, answers.length - 1)] ?? UNDECIDED
-      return { ok: true, value }
-    })
-    const writes = vi.fn(write)
-    const controller = new BackupQuestion(read, writes, 30_000, vi.fn())
-    return { controller, read, writes }
-  }
-
-  it('asks an account that has not answered and has games here, and records Back up my games', async () => {
-    const { controller, writes } = question([UNDECIDED])
-    controller.start()
-    await vi.waitFor(() => { expect(controller.state.getSnapshot().open).toBe(true) })
-    const answer = (enabled: boolean): void => { controller.answer(enabled) }
-    const later = (): void => { controller.later() }
-    render(<BackupQuestionDialog useQuestion={bindSnapshotSelector(controller.state)} answer={answer} later={later} t={t} />)
-    const dialog = screen.getByRole('dialog', { name: en['question.title'] })
-    expect(dialog.textContent).toContain(`Your games on this computer: ${fileSizeText(UNDECIDED.localBytes)}. Your account holds up to ${fileSizeText(UNDECIDED.quotaBytes)}.`)
-    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: en['question.accept'] })) })
-    expect(writes).toHaveBeenCalledWith(true)
-    expect(screen.queryByRole('dialog')).toBeNull()
-  })
-
-  it('keeps the question open with the reason when the answer cannot be saved, and closes it unanswered on Close', async () => {
-    const { controller } = question([UNDECIDED], async () => ({ ok: false, code: 'failed', message: 'Offline.' }))
-    controller.start()
-    await vi.waitFor(() => { expect(controller.state.getSnapshot().open).toBe(true) })
-    const answer = (enabled: boolean): void => { controller.answer(enabled) }
-    const later = (): void => { controller.later() }
-    render(<BackupQuestionDialog useQuestion={bindSnapshotSelector(controller.state)} answer={answer} later={later} t={t} />)
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['question.decline'] })) })
-    expect(screen.getByRole('alert').textContent).toBe('Couldn\'t save your choice. Offline.')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['confirm.close'] })) })
-    expect(screen.queryByRole('dialog')).toBeNull()
-  })
-
-  it('asks nothing of an account that answered or has no games here', async () => {
-    for (const settings of [SETTINGS_ON, { ...UNDECIDED, localBytes: 0 }]) {
-      const { controller, read } = question([settings])
-      controller.start()
-      await vi.waitFor(() => { expect(read).toHaveBeenCalledOnce() })
-      controller.start()
-      await Promise.resolve()
-      expect(controller.state.getSnapshot().open).toBe(false)
-      expect(read).toHaveBeenCalledOnce()
-    }
-  })
-
-  it('reads again while no account is signed in, and asks once one is', async () => {
-    vi.useFakeTimers()
-    const { controller, read } = question([SIGNED_OUT, SIGNED_OUT, UNDECIDED])
-    controller.start()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(controller.state.getSnapshot().open).toBe(false)
-    await vi.advanceTimersByTimeAsync(30_000)
-    expect(read).toHaveBeenCalledTimes(2)
-    await vi.advanceTimersByTimeAsync(30_000)
-    expect(controller.state.getSnapshot().open).toBe(true)
-    await vi.advanceTimersByTimeAsync(120_000)
-    expect(read).toHaveBeenCalledTimes(3)
-    controller.dispose()
-  })
-
-  it('reads again after a read that failed or rejected, and asks once one succeeds', async () => {
-    vi.useFakeTimers()
-    const read = vi.fn<() => Promise<Outcome<BackupSettingsView>>>()
-      .mockResolvedValueOnce({ ok: false, code: 'failed', message: 'Bad gateway.' })
-      .mockRejectedValueOnce(new Error('The connection closed.'))
-      .mockResolvedValue({ ok: true, value: UNDECIDED })
-    const warn = vi.fn()
-    const controller = new BackupQuestion(read, accepted, 30_000, warn)
-    controller.start()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(controller.state.getSnapshot().open).toBe(false)
-    await vi.advanceTimersByTimeAsync(30_000)
-    expect(read).toHaveBeenCalledTimes(2)
-    expect(warn).toHaveBeenCalledWith('project-history: reading the backup settings failed', expect.any(Error))
-    expect(controller.state.getSnapshot().open).toBe(false)
-    await vi.advanceTimersByTimeAsync(30_000)
-    expect(controller.state.getSnapshot().open).toBe(true)
-    await vi.advanceTimersByTimeAsync(120_000)
-    expect(read).toHaveBeenCalledTimes(3)
-    controller.dispose()
-  })
-
-  it('reads once at a time, reads at once when started while the next read waits, and stops once disposed', async () => {
-    vi.useFakeTimers()
-    const failed: Outcome<BackupSettingsView> = { ok: false, code: 'failed', message: 'Bad gateway.' }
-    const read = vi.fn(async (): Promise<Outcome<BackupSettingsView>> => failed)
-    const controller = new BackupQuestion(read, accepted, 30_000, vi.fn())
-    controller.start()
-    controller.start()
-    expect(read).toHaveBeenCalledOnce()
-    await vi.advanceTimersByTimeAsync(0)
-    controller.start()
-    expect(read).toHaveBeenCalledTimes(2)
-    await vi.advanceTimersByTimeAsync(30_000)
-    expect(read).toHaveBeenCalledTimes(3)
-
-    // A read that answers after disposal leaves no read waiting.
-    const last = Promise.withResolvers<Outcome<BackupSettingsView>>()
-    read.mockReturnValueOnce(last.promise)
-    await vi.advanceTimersByTimeAsync(30_000)
-    expect(read).toHaveBeenCalledTimes(4)
-    controller.dispose()
-    last.resolve(failed)
-    await vi.advanceTimersByTimeAsync(0)
-    expect(vi.getTimerCount()).toBe(0)
-    await vi.advanceTimersByTimeAsync(120_000)
-    expect(read).toHaveBeenCalledTimes(4)
-    expect(controller.state.getSnapshot().open).toBe(false)
-  })
-})
+afterEach(cleanup)
 
 const LATEST = { id: brandString<VersionId>('v9'), label: 'Boss fight', createdAt: Date.now() - 60 * 60_000, deviceName: 'Laptop' }
 
@@ -165,7 +36,7 @@ describe('Continue a game', () => {
   function bench(view: AccountProjectsView, overrides: Partial<ContinueDependencies> = {}) {
     const dependencies = {
       accountProjects: vi.fn(async (): Promise<Outcome<AccountProjectsView>> => ({ ok: true, value: view })),
-      backupSettings: vi.fn(async (): Promise<Outcome<BackupSettingsView>> => ({ ok: true, value: SETTINGS_ON })),
+      backupSettings: vi.fn(async (): Promise<Outcome<BackupSettingsView>> => ({ ok: true, value: SIGNED_IN })),
       gamesFolder: vi.fn(async (): Promise<string | undefined> => '/Users/me/Documents/WASD Engine'),
       download: vi.fn(async (projectId: string): Promise<Outcome<DownloadedProjectView>> => ({ ok: true, value: { directory: `/games/${projectId}`, workspaceId: brandString<WorkspaceId>('workspace-9') } })),
       restoreBackup: vi.fn(async (): Promise<Outcome<null>> => ({ ok: true, value: null })),
@@ -317,7 +188,7 @@ describe('Continue a game', () => {
   })
 
   it('is offered in the Create game project dialog while the account backs up games, and leaves that dialog for its own', async () => {
-    const backupSettings = vi.fn(async (): Promise<Outcome<BackupSettingsView>> => ({ ok: true, value: SETTINGS_ON }))
+    const backupSettings = vi.fn(async (): Promise<Outcome<BackupSettingsView>> => ({ ok: true, value: SIGNED_IN }))
     const { games } = bench({ signedIn: true, projects: [] }, { backupSettings })
     const close = vi.fn()
     const openContinue = vi.fn(() => { games.open() })
@@ -332,7 +203,7 @@ describe('Continue a game', () => {
     expect(close).toHaveBeenCalledOnce()
     expect(openContinue).toHaveBeenCalledOnce()
     // An account that backs up nothing is not offered it.
-    backupSettings.mockResolvedValueOnce({ ok: true, value: { ...SETTINGS_ON, usedBytes: 0 } })
+    backupSettings.mockResolvedValueOnce({ ok: true, value: { ...SIGNED_IN, usedBytes: 0 } })
     act(() => { games.readOffer() })
     await vi.waitFor(() => { expect(screen.queryByRole('button', { name: en['continue.button'] })).toBeNull() })
     rerender(<></>)

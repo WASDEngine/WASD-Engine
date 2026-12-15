@@ -4588,13 +4588,22 @@ export interface Config {
   maxProjectFiles: number
   /** Bytes a project may hold when its first version is saved. */
   maxProjectBytes: number
+  /**
+   * Bytes of free space on the disk of the stores that saving a project's first version, writing a backup's pack, and
+   * compacting a store leave; until the disk has room for them and these bytes, they wait.
+   */
+  minFreeBytes: number
   /** Milliseconds between the versions that save changes made between turns, in projects in use. */
   snapshotIntervalMs: number
-  /** Milliseconds after its last turn, version, or view in the app during which a project counts as in use. */
+  /**
+   * Milliseconds after its last turn, version, view in the app, or game tool call of a connected agent during which a
+   * project counts as in use.
+   */
   activeMs: number
   /**
-   * Milliseconds after its last turn or view in the app during which this computer keeps holding a backed-up project,
-   * so other computers show it open here; the account lets another computer take it some minutes after that.
+   * Milliseconds after its last turn, version, view in the app, or game tool call of a connected agent during which
+   * this computer keeps holding a backed-up project, so other computers show it open here; the account lets another
+   * computer take it some minutes after that.
    */
   holdMs: number
   /** Milliseconds a turn's first tool waits for a newer version from another computer to replace the project's files. */
@@ -4611,6 +4620,11 @@ export interface Config {
   gitTimeoutMs: number
   /** Bytes of output one Git command may return. */
   gitOutputMaxBytes: number
+  /**
+   * Bytes from which the stores' Git keeps a file whole, written straight into a pack and never delta-compressed
+   * (`core.bigFileThreshold`), so versions and packs of projects with large files save in seconds instead of minutes.
+   */
+  gitBigFileBytes: number
   /** Milliseconds after the plugin starts before the first sync of every project. */
   syncStartDelayMs: number
   /** Milliseconds between syncs of every project. */

@@ -2,9 +2,9 @@
 /**
  * Registration of project history's browser half: the `projectHistory` Remote, then, while the Peer may read statuses,
  * the History tab type with its guide entry, its body and chip title, the header's History button, the banner above the
- * message box, the backup question, Continue a game, and read-only copy dialogs, the Continue a game button of the
- * Create game project dialog, and, in the Desktop app, the following of its read-only copy links; disposing the plugin
- * withdraws all of them before the Remote.
+ * message box, the Continue a game and read-only copy dialogs, the Continue a game button of the Create game project
+ * dialog, and, in the Desktop app, the following of its read-only copy links; disposing the plugin withdraws all of them
+ * before the Remote.
  */
 import { Context } from '@deepseek-ai/cordis'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
@@ -14,14 +14,13 @@ import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sideb
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
-  BackupQuestionDialog, ContinueButton, ContinueDialog, CopyDialog,
-  type BackupQuestionInjected, type ContinueButtonInjected, type ContinueDialogInjected, type CopyDialogInjected,
+  ContinueButton, ContinueDialog, CopyDialog, type ContinueButtonInjected, type ContinueDialogInjected, type CopyDialogInjected,
 } from '../src/client/AccountDialogs.tsx'
 import { HistoryTab, HistoryTabTitle, type HistoryTabInjected } from '../src/client/HistoryTab.tsx'
 import { en, NS } from '../src/client/locales.ts'
 import { inject, mountProjectHistory, TAB_ID, TAB_KIND } from '../src/client/mount.ts'
 import { HistoryButton, SyncBanner, type HistoryButtonInjected } from '../src/client/SessionViews.tsx'
-import { DIRECTORY, SESSION, SETTINGS_ON, projectStatus } from './support.client.ts'
+import { DIRECTORY, SESSION, SIGNED_IN, projectStatus } from './support.client.ts'
 
 const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-project-history', descriptors: [] }
 
@@ -49,8 +48,7 @@ async function bench(allows: (action: string) => boolean = () => true) {
   new StaticRemoteAccess(ctx, allows)
   const projectHistory = {
     status: vi.fn(async (directory: string) => ({ ok: true as const, value: projectStatus({ state: 'up-to-date' }, { directory }) })),
-    backupSettings: vi.fn(async () => ({ ok: true as const, value: { ...SETTINGS_ON, enabled: false, decided: false } })),
-    setBackup: vi.fn(async (enabled: boolean) => ({ ok: true as const, value: { ...SETTINGS_ON, enabled } })),
+    backupSettings: vi.fn(async () => ({ ok: true as const, value: SIGNED_IN })),
     accountProjects: vi.fn(async () => ({ ok: true as const, value: { signedIn: true, projects: [] } })),
     download: vi.fn(async () => ({ ok: true as const, value: { directory: '/games/racer', workspaceId: 'workspace-9' } })),
     downloadCopy: vi.fn(async () => ({ ok: true as const, value: { directory: '/games/racer 2', workspaceId: 'workspace-copy' } })),
@@ -113,7 +111,7 @@ describe('project history browser plugin', () => {
     expect(f.entries('sidebar.right.pane.tab.title')[0]).toMatchObject({ component: HistoryTabTitle, locale: NS })
     expect(f.entries('conversation.session.header.utilities')[0]).toMatchObject({ component: HistoryButton, locale: NS })
     expect(f.entries('conversation.input.dock')[0]).toMatchObject({ component: SyncBanner, locale: NS })
-    expect(f.entries('shell.overlay').map(entry => entry.component)).toEqual([BackupQuestionDialog, ContinueDialog, CopyDialog])
+    expect(f.entries('shell.overlay').map(entry => entry.component)).toEqual([ContinueDialog, CopyDialog])
     expect(f.entries('workspace.game-project.actions')[0]).toMatchObject({ component: ContinueButton, locale: NS })
 
     // The tab's face reads the Session's folder status through the Remote, and the button opens the tab.
@@ -126,10 +124,6 @@ describe('project history browser plugin', () => {
     button.openHistory()
     expect(f.openTab).toHaveBeenCalledWith(TAB_KIND)
 
-    // The backup question asks once the account's settings show it is due.
-    const question = face(f.entries('shell.overlay')[0]?.inject?.()) as BackupQuestionInjected
-    await vi.waitFor(() => { expect(question.hooks.question.getSnapshot().open).toBe(true) })
-
     await f.fiber.dispose()
     for (const slot of SLOTS) expect(f.entries(slot), slot).toEqual([])
     expect(f.kinds.size).toBe(0)
@@ -140,7 +134,7 @@ describe('project history browser plugin', () => {
   it('downloads a game from Continue a game into the folder the Create game project dialog suggests, and opens its Workspace', async () => {
     const f = await bench()
     const button = face(f.entries('workspace.game-project.actions')[0]?.inject?.()) as ContinueButtonInjected
-    const dialog = face(f.entries('shell.overlay')[1]?.inject?.()) as ContinueDialogInjected
+    const dialog = face(f.entries('shell.overlay')[0]?.inject?.()) as ContinueDialogInjected
     button.openContinue()
     expect(dialog.hooks.continue.getSnapshot().open).toBe(true)
     dialog.download('id-racer')
@@ -166,7 +160,7 @@ describe('project history browser plugin', () => {
     vi.stubGlobal('dshDesktop', { wasdLinks })
     onTestFinished(() => { vi.unstubAllGlobals() })
     const f = await bench()
-    const dialog = face(f.entries('shell.overlay')[2]?.inject?.()) as CopyDialogInjected
+    const dialog = face(f.entries('shell.overlay')[1]?.inject?.()) as CopyDialogInjected
     await vi.waitFor(() => { expect(dialog.hooks.copy.getSnapshot().projectId).toBe(project) })
     dialog.open()
     await vi.waitFor(() => { expect(f.openWorkspace).toHaveBeenCalledWith('workspace-copy') })

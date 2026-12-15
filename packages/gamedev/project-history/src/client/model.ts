@@ -162,7 +162,7 @@ export function agoText(at: number, now: number, t: Translate): string {
 
 /**
  * The dot that shows a backup state: done once backed up, ongoing while it moves, warning when the user should choose
- * or act, error when it failed, and none while backups are off or not asked for.
+ * or act, error when it failed, and none while no account is signed in or the folder keeps no versions.
  * @param sync - the project's backup state.
  * @returns the dot's state, or undefined for none.
  */

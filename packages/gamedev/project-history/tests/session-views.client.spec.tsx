@@ -42,7 +42,7 @@ describe('History button', () => {
     const button = screen.getByRole('button', { name: 'History: open on another computer' })
     fireEvent.click(button)
     expect(openHistory).toHaveBeenCalledOnce()
-    act(() => { statuses.store(DIRECTORY).set(entry(projectStatus({ state: 'off' }))) })
+    act(() => { statuses.store(DIRECTORY).set(entry(projectStatus({ state: 'signed-out' }))) })
     expect(screen.getByRole('button', { name: en['button.label'] })).toBeTruthy()
   })
 

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Undo what an agent did to a game, and continue the game on another computer. The plugin saves a version of a game project's files when each agent turn starts and ends, and every few minutes between turns, in a Git store of its own outside the project. The History tab restores a version or some of its files and undoes one turn. With the signed-in account's backups on, versions upload to the account, and a newer version saved on another computer replaces the files here. Conversations stay on the computer that held them.
+Undo what an agent did to a game, and continue the game on another computer. The plugin saves a version of a game project's files when each agent turn starts and ends, and every few minutes between turns, in a Git store of its own outside the project. The History tab restores a version or some of its files and undoes one turn. While an account is signed in, every game project on this computer backs up to it, and a newer version saved on another computer replaces the files here. Conversations stay on the computer that held them.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Undo what an agent did to a game, and continue the game on another computer. The
 <a id="use-this-package"></a>
 ## Use this package
 
-WASD Engine's game tools mount the plugin in the Desktop app and `dsh web`; the History tab, the History button, and the backup question then appear for game projects.
+WASD Engine's game tools mount the plugin in the Desktop app and `dsh web`; the History tab and the History button then appear for game projects.
 
 ### Mount the plugin
 
@@ -38,7 +38,7 @@ The row in [game-tools.cordis.patch.yml](../../bundle/web-app/wasdengine/game-to
     dataRoot: !!js dshHomePath('project-history')
 ```
 
-The service needs `typert`. It reads the optional `agents`, `workingDirectory`, `workspaceRegistry`, and `deepseekAccount` services when it uses them: without an account service, backups stay off, and without a Workspace registry, a download has no Workspace to open in. The browser half, `@deepseek-ai/dsh-project-history/client`, is a client module (`dsh.client`) that the Web app loads with the plugin.
+The service needs `typert`. It reads the optional `agents`, `workingDirectory`, `workspaceRegistry`, and `deepseekAccount` services when it uses them: without an account service, nothing backs up, and without a Workspace registry, a sync of all projects covers no Workspace folders and a download has no Workspace to open in. The browser half, `@deepseek-ai/dsh-project-history/client`, is a client module (`dsh.client`) that the Web app loads with the plugin.
 
 ### Configure the plugin
 
@@ -48,17 +48,19 @@ The service needs `typert`. It reads the optional `agents`, `workingDirectory`, 
 | `excludes` | Godot's `.godot/`, `.import/`, and `android/`, `.wasdengine/` but its `project.json`, `game.json`, `addons.json`, `addon-settings.json`, and `credits.json`, system files, `node_modules/`, Python caches, `.venv/`, `*.tmp` | Git exclude patterns of what stays out of versions, besides the project's own and the user's [ignore rules](#versions) |
 | `maxFileBytes` | `104,857,600` (100 MiB) | Bytes a file not yet in a version may hold; a larger file stays out until it shrinks |
 | `maxProjectFiles` | `50,000` | Files a project may hold when its first version is saved; a larger project keeps no versions |
-| `maxProjectBytes` | `4,294,967,296` (4 GiB) | Bytes a project may hold when its first version is saved |
+| `maxProjectBytes` | `21,474,836,480` (20 GiB) | Bytes a project may hold when its first version is saved |
+| `minFreeBytes` | `5,368,709,120` (5 GiB) | Free space on the disk of the stores that saving a project's first version, writing a backup's pack, and compacting a store leave; until the disk has room for them and this much more, they wait |
 | `snapshotIntervalMs` | `300,000` | Time between the versions that save changes made between turns |
-| `activeMs` | `1,800,000` | Time after a project's last turn, version, or view in the app during which it counts as in use |
-| `holdMs` | `300,000` | Time after a project's last turn or view during which this computer keeps holding it |
+| `activeMs` | `1,800,000` | Time after a project's last turn, version, view in the app, or game tool call of a connected agent during which it counts as in use |
+| `holdMs` | `300,000` | Time after a project's last turn, version, view, or game tool call of a connected agent during which this computer keeps holding it |
 | `turnSyncWaitMs` | `15,000` | Time a turn's first tool waits for a newer version from another computer to replace the files |
 | `keepAllDays` | `14` | Days during which every version is kept |
 | `keepHourlyDays` | `60` | Days during which the newest version of each hour is kept; older versions keep the newest of each day |
 | `gitPath` | unset | Absolute path of the Git the stores use, instead of the shipped Git or the computer's own |
 | `gitRetryMs` | `60,000` | Time after a search that found no Git before the next search, so Git installed meanwhile is found |
-| `gitTimeoutMs` | `300,000` | Time one Git command may run |
+| `gitTimeoutMs` | `3,600,000` | Time one Git command may run |
 | `gitOutputMaxBytes` | `268,435,456` (256 MiB) | Bytes of output one Git command may return |
+| `gitBigFileBytes` | `16,777,216` (16 MiB) | Bytes from which Git keeps a file whole, written straight into a pack and never delta-compressed (`core.bigFileThreshold`), so versions and packs of large projects save in seconds instead of minutes |
 | `syncStartDelayMs` | `10,000` | Time after the plugin starts before the first sync of every project |
 | `syncIntervalMs` | `120,000` | Time between syncs of every project |
 | `syncAfterTurnMs` | `2,000` | Time after a new version before its project syncs |
@@ -84,10 +86,10 @@ The version store of a project is a Git folder at `<dataRoot>/stores/<project id
 |---|---|
 | `turn-start` | When a top-level agent turn starts; the turn's first tool runs only once this version is saved |
 | `turn` | When the turn ends, labeled with the first line of the prompt that started it |
-| `timer` | Every `snapshotIntervalMs` while the project is in use and no turn runs, and before a restore, undo, or sync changes the files |
+| `timer` | Every `snapshotIntervalMs` while the project is in use and no turn runs, at the project's first sync of each run when its files changed since its newest version, and before a restore, undo, or sync changes the files |
 | `restore`, `undo`, `sync` | After a restore, an undo, or another computer's version changed the files |
 
-A version is saved only when the files differ from the newest version, except that a turn during which another version was saved, as by another Session's turn, gets a `turn` version of its own. Once a day, a project keeps every version from the last `keepAllDays` days, the newest of each hour until `keepHourlyDays` days, and the newest of each day after that, besides the versions that sync with the account needs.
+A version is saved only when the files differ from the newest version, except that a turn during which another version was saved, as by another Session's turn, gets a `turn` version of its own. Once a day, a project keeps every version from the last `keepAllDays` days, the newest of each hour until `keepHourlyDays` days, and the newest of each day after that, besides the versions that sync with the account needs. When that removes versions, Git compacts the store, which writes its files again before it deletes the old ones, so the compaction waits until the disk has room for the store's files and `minFreeBytes` more. A project whose first version the disk lacks room for, with `minFreeBytes` more, keeps no versions until it has room: its folder reports `no-space`.
 
 ### Restore and undo
 
@@ -97,7 +99,7 @@ A restore, an undo, and another computer's version write over the project's file
 
 ### Backups and other computers
 
-Backups are off until the user turns them on, which records the account's consent. The backup question appears once per app run, until the user answers it, while an account is signed in that has not answered and this computer holds games to back up; the History tab's backup card turns backups on or off for the account and leaves one game out. With backups on, each sync uploads, as one pack, the versions this computer saved that the account lacks, with the newest version here when the account lacks it, whichever computer saved it; a pack leaves out the files of the versions that this computer knows the account holds. Each sync then compares the version this computer and the account last agreed on with the newest version on each side:
+Backups have no setting: while an account is signed in, every game project on this computer backs up to it, and nothing asks the user first or turns backups off for the account or for one game. Every `syncIntervalMs`, a sync of all projects covers the projects that keep versions here, the folders of the app's Workspaces, and the projects opened this run, so a game that keeps no versions yet, such as one last worked on before the plugin kept versions, gets its first version and backs up. A project's first sync in each run also saves the files that changed since its newest version, as work done while the app was closed or in another program. Each sync uploads, as one pack, the versions this computer saved that the account lacks, with the newest version here when the account lacks it, whichever computer saved it; a pack leaves out the files of the versions that this computer knows the account holds. The pack is written beside the project's store before it uploads, so while the disk lacks room for the pack's files with `minFreeBytes` more, the sync fails with `no-space` and the versions wait on this computer. Each sync then compares the version this computer and the account last agreed on with the newest version on each side:
 
 | Case | What happens |
 |---|---|
@@ -105,9 +107,9 @@ Backups are off until the user turns them on, which records the account's consen
 | Only the account changed | The account's latest version replaces the files once no turn runs, after the current files are saved as a version |
 | Both changed | The user chooses: keep this computer's version, use the account's, or combine them when the two share an earlier version; a combination that conflicts changes nothing |
 
-One computer holds a project at a time, so two computers never both make the latest version. A turn or a view in the app renews this computer's hold for `holdMs`, and the account lets another computer take the project some minutes after the hold lapses. The user's own prompt takes the project from a computer that holds it; other turns, such as scheduled ones, run but leave it there, and their versions upload as history without becoming the latest. Continue here in the History tab's backup card takes the project explicitly; the banner above the message box says the project is open on another computer. Before a turn's first tool, the plugin waits up to `turnSyncWaitMs` for a newer version from the account to replace the files.
+One computer holds a project at a time, so two computers never both make the latest version. A turn, a connected agent's game tool call, or a view in the app renews this computer's hold for `holdMs`, and the account lets another computer take the project some minutes after the hold lapses. The user's own prompt takes the project from a computer that holds it; other turns, such as scheduled ones, run but leave it there, and their versions upload as history without becoming the latest. Continue here in the History tab's backup card takes the project explicitly; the banner above the message box says the project is open on another computer. Before a turn's first tool, the plugin waits up to `turnSyncWaitMs` for a newer version from the account to replace the files.
 
-The Create game project dialog offers Continue a game while the account backs up games: it lists the account's games, newest first, with each one's latest version and the computer that saved it. Download puts a game this computer lacks into a new folder of the games folder and opens it as a Workspace, and the first conversation there gets a hand-off note; Open shows a game this computer holds; Restore brings a deleted game back from the account's trash. Delete backup moves a game to the account's trash, from which the account deletes it for good after its trash period, and this computer keeps its copy and versions. A game that another account backs up stays out of this account's backups until the user backs it up as a game of this account, under a new id. Conversations do not sync: each computer keeps its own.
+The Create game project dialog offers Continue a game while the account backs up games: it lists the account's games, newest first, with each one's latest version and the computer that saved it. Download puts a game this computer lacks into a new folder of the games folder and opens it as a Workspace, and the first conversation there gets a hand-off note; Open shows a game this computer holds; Restore brings a deleted game back from the account's trash. Delete backup moves a game to the account's trash, from which the account deletes it for good after its trash period, and this computer keeps its copy and versions; the game uploads nothing until the user restores it or, once the account deleted it for good, backs it up again. A game that another account backs up stays out of this account's backups until the user backs it up as a game of this account, under a new id. Conversations do not sync: each computer keeps its own.
 
 ### Read-only copies
 
@@ -124,9 +126,8 @@ The browser half reads and changes everything through the `projectHistory` Remot
 | `changes(directory, version)` | The files a version changed | `unknown-version` |
 | `restore(directory, version, paths)` | Restores a version, or the files in `paths` | `unknown-version`, `busy` |
 | `undoTurn(directory, version)` | Undoes the turn that a `turn` version ended | `unknown-version`, `busy`, `conflict` |
-| `backupSettings()` | The account's backup choice and storage | `account` |
-| `setBackup(enabled)` | Turns the account's backups on or off | `signed-out`, `account` |
-| `setProjectBackup(directory, included)` | Leaves a game out of backups or backs it up again | — |
+| `backupSettings()` | The account's backup storage | `account` |
+| `backUpAgain(directory)` | Backs up again, as a new backup, a game whose backup the account deleted for good | — |
 | `syncNow(directory)` | Syncs the game now | — |
 | `takeOver(directory)` | Takes the game from the computer that holds it, then syncs it | `signed-out`, `account` |
 | `resolve(directory, choice)` | Settles a game changed on two computers | `busy`, `no-base`, `conflict`, `signed-out`, `account` |
@@ -140,7 +141,7 @@ Each code is `projectHistory/<code>`. A sync failure that a method does not thro
 
 ### Git
 
-The stores run the Git at `gitPath`, else the Git that the Desktop app ships, else a Git on `PATH` of release 2.26 or later, as [`@deepseek-ai/dsh-git-runtime`](../git-runtime/README.md) finds them; on a computer with none, folders report `git-missing` and keep no versions. Each command runs with the store's own Git folder and index, no system or global configuration (`GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`), no prompts, and the C locale, at most `gitTimeoutMs`; only the lookup of the user's global ignore file reads the user's configuration. A search that found no Git runs again when the plugin needs Git `gitRetryMs` later, so History starts once Git is installed. The Desktop app's restart for an update waits while the plugin works: its `game-mcp/activity` entry, `project-history`, is busy while it saves a version, restores, syncs, or downloads.
+The stores run the Git at `gitPath`, else the Git that the Desktop app ships, else a Git on `PATH` of release 2.26 or later, as [`@deepseek-ai/dsh-git-runtime`](../git-runtime/README.md) finds them; on a computer with none, folders report `git-missing` and keep no versions. Each command runs with the store's own Git folder and index, no system or global configuration (`GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_GLOBAL`), no prompts, and the C locale, at most `gitTimeoutMs`, mapping pack files into memory 32 MiB at a time and at most 256 MiB at once, as Git does on 32-bit platforms, so packing a store of many gigabytes keeps Git that small; only the lookup of the user's global ignore file reads the user's configuration. A search that found no Git runs again when the plugin needs Git `gitRetryMs` later, so History starts once Git is installed. The Desktop app's restart for an update waits while the plugin works: its `game-mcp/activity` entry, `project-history`, is busy while it saves a version, restores, syncs, or downloads.
 
 -----
 
@@ -150,7 +151,7 @@ The stores run the Git at `gitPath`, else the Git that the Desktop app ships, el
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Each version is a commit with no parent that holds the whole project, so pruning a version frees exactly the files no other version holds. `refs/wasd/versions/<id>` lists the versions, `refs/wasd/latest` names the newest, and each commit's message carries its label and metadata as `WASD-*` trailers. A restore of another computer's version writes `applying.json` first, naming the version and the newest version before it. A restore that fails puts that newest version's files back and removes the file; one that a crash cut short finishes when the store opens again, unless the files changed meanwhile in another way, which a version saved first keeps. Pack links last an hour, so a download asks for new links after 45 minutes and once when storage refuses one, and records each pack it reads, so a download or sync tried again after one stopped reads only the packs it had not read. Each store keeps its sync record in `sync.json`. A pack keeps its file, `upload.pack`, and its entry in the record until the account records its versions, so a sync that an error or a closed app cut short goes on with the same pack and sends only what the account lacks of it, part by part for a large pack; a version the account recorded already is not recorded again. Each upload request carries the Content-MD5 of its bytes, which storage checks; storage checks a pack in parts against no SHA-256, so its upload completes only while the pack's file still has the pack's SHA-256, and otherwise the pack is written again and its upload starts over without the parts it held. A download reads the account's versions in pages of at most 200, the most the account returns at once. All work on one store, and all sync work on one project, runs in order. The plugin's disposal waits until none of that work, no download, and no change of the backup choice still runs, so nothing writes to the stores, the projects, or the sync records once it settles; turns, versions, and syncs that would start meanwhile do not.
+Each version is a commit with no parent that holds the whole project, so pruning a version frees exactly the files no other version holds. `refs/wasd/versions/<id>` lists the versions, `refs/wasd/latest` names the newest, and each commit's message carries its label and metadata as `WASD-*` trailers. A restore of another computer's version writes `applying.json` first, naming the version and the newest version before it. A restore that fails puts that newest version's files back and removes the file; one that a crash cut short finishes when the store opens again, unless the files changed meanwhile in another way, which a version saved first keeps. Pack links last an hour, so a download asks for new links after 45 minutes and once when storage refuses one, and records each pack it reads, so a download or sync tried again after one stopped reads only the packs it had not read. Each store keeps its sync record in `sync.json`. A pack keeps its file, `upload.pack`, and its entry in the record until the account records its versions, so a sync that an error or a closed app cut short goes on with the same pack and sends only what the account lacks of it, part by part for a large pack; a version the account recorded already is not recorded again. When storage refuses a part after the pack's links sent others, as when an upload outlasts its links, the sync asks the site for new links to the parts storage lacks and goes on; storage refusing links that sent no part fails the sync. Each upload request carries the Content-MD5 of its bytes, which storage checks; storage checks a pack in parts against no SHA-256, so its upload completes only while the pack's file still has the pack's SHA-256, and otherwise the pack is written again and its upload starts over without the parts it held. A download reads the account's versions in pages of at most 200, the most the account returns at once. All work on one store, and all sync work on one project, runs in order. The plugin's disposal waits until none of that work and no download still runs, so nothing writes to the stores, the projects, or the sync records once it settles; turns, versions, and syncs that would start meanwhile do not.
 
 | Source | Role |
 |---|---|
@@ -163,7 +164,7 @@ Each version is a commit with no parent that holds the whole project, so pruning
 | [src/account-api.ts](src/account-api.ts) | The site's game projects API and the pack transfers through signed links |
 | [src/notes.ts](src/notes.ts) | The notes to agents |
 | [src/types.ts](src/types.ts) | Views and failure codes shared with the browser half |
-| [src/client/](src/client/) | The History tab and button, the backup banner and question, and Continue a game |
+| [src/client/](src/client/) | The History tab and button, the backup banner, and Continue a game |
 
 </details>
 
@@ -238,6 +239,7 @@ Append-only; the note follows the reusable request prefix and does not invalidat
 - **An undo cannot separate turns that ran at the same time** — the versions of a turn hold the changes of other Sessions' turns that overlapped it, so an undo of one changes nothing when it would change a file that another of them changed, and reports that file as a conflict.
 - **A moved copy in a Git work tree starts over** — the store of a copy whose identity file belongs to the user's repository finds the copy by its folder, so the copy gets a new id and an empty History in another folder.
 - **Large files stay out** — a file over `maxFileBytes` is in no version until it shrinks, so a restore or another computer's copy lacks it.
+- **Changes outside the app wait** — a game that another program changes while no agent works on it in WASD Engine, such as in the Godot editor, gets a version of the change, and backs it up, only at its first sync of the next run or once it is in use again.
 - **The site's messages are English** — `projectHistory/account` failures carry the site's own message, which the History UI shows untranslated.
 
 <a id="dev-note"></a>

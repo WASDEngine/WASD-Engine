@@ -11,7 +11,7 @@ import { foldsCase } from './file-system.ts'
 
 const git = await findSystemGit()
 const run = promisify(execFile)
-const limits = { timeoutMs: 30_000, outputMaxBytes: 64 * 1024 * 1024 }
+const limits = { timeoutMs: 30_000, outputMaxBytes: 64 * 1024 * 1024, bigFileBytes: 16 * 1024 * 1024 }
 const excludes = { patterns: ['.godot/', 'recordings/*.mp4'], maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept' }
 /** Bytes over {@link excludes}' size limit. */
 const LARGE = 2 * 1024 * 1024
@@ -60,6 +60,36 @@ describe.skipIf(git === undefined)('VersionStore', () => {
     expect((await store.list()).map(version => version.id)).toEqual([second.version.id, first.version.id])
     expect(await store.changes(second.version)).toEqual([{ path: 'player.gd', change: 'added' }])
     expect((await store.latest())?.id).toBe(second.version.id)
+  })
+
+  it('writes a file at or over the big-file size straight into a pack, whole, and restores it', async () => {
+    if (git === undefined) throw new Error('git is required')
+    const store = await VersionStore.open(git.path, join(root, 'store'), project, excludes, { ...limits, bigFileBytes: 64 * 1024 })
+    const music = randomBytes(256 * 1024)
+    await writeFile(join(project, 'music.ogg'), music)
+    const saved = await store.snapshot(meta('turn'))
+    // Only the large file is in a pack; the small ones stay loose until the store is compacted.
+    const { stdout } = await run(git.path, ['--git-dir', join(root, 'store'), 'count-objects', '-v'])
+    expect(stdout).toMatch(/^in-pack: 1$/mu)
+    // Packs are mapped into memory in small windows, whatever the store's size.
+    expect(await store.git.text(['config', '--get', 'core.packedGitLimit'])).toBe('256m\n')
+    await writeFile(join(project, 'music.ogg'), 'cut\n')
+    await store.restore(saved.version)
+    expect(await readFile(join(project, 'music.ogg'))).toEqual(music)
+  })
+
+  it('measures the bytes of the files a pack of versions holds, and those the store\'s objects take', async () => {
+    const store = await open()
+    await writeFile(join(project, 'music.ogg'), randomBytes(256 * 1024))
+    const first = await store.snapshot(meta('turn'))
+    await writeFile(join(project, 'player.gd'), 'extends Node\n')
+    const second = await store.snapshot(meta('turn'))
+    const whole = await store.packBytes([second.version.id], [])
+    expect(whole).toBeGreaterThan(256 * 1024)
+    // A pack exceeds its files' bytes by no more than its headers, even when its files do not compress.
+    expect((await store.writePack([second.version.id], [], join(root, 'whole.pack'))).bytes).toBeLessThanOrEqual(whole + 1024)
+    expect(await store.packBytes([second.version.id], [first.version.id])).toBeLessThan(4096)
+    expect(await store.objectBytes()).toBeGreaterThan(256 * 1024)
   })
 
   it('keeps excluded folders, the project\'s own .git, and large new files out of versions', async () => {

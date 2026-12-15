@@ -6452,7 +6452,6 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-sidechat SidechatToast id \'sidechat.notice\'',
       'cua PermissionToast id \'cua-permission-outcome\'',
       'session-auto-resume RecoveryCard id \'session-auto-resume.card\'',
-      'project-history BackupQuestionDialog id \'project-history.question\'',
       'project-history ContinueDialog id \'project-history.continue\'',
       'project-history CopyDialog id \'project-history.copy\'',
       'client-ui-game-tools GameToolsNoticeToast id \'game-tools.toast\'',

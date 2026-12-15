@@ -6,7 +6,8 @@
  * the first line of the prompt, and undoing the turn through the `projectHistory` service puts the file back and tells
  * the Session's model, in its next request, which file changed. A version holds the game's add-on records and credits
  * in `.wasdengine/` and leaves out the rest of that folder. Its entry in the `game-mcp/activity` waterfall, which
- * the Desktop app's update restart reads, keeps the other game tools' entries.
+ * the Desktop app's update restart reads, keeps the other game tools' entries. A connected agent's game tool call in
+ * the game, which runs no turn, keeps the game in use, so the versions saved between turns hold the agent's changes.
  */
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
@@ -67,9 +68,10 @@ function shippedRow(): { readonly id: string; readonly name: string } {
  * Boot the test composition through the Loader.
  * @param work - the game project, the Agents' working directory.
  * @param data - the plugin's data folder.
+ * @param config - configuration of the `project-history` row that replaces the test's own.
  * @returns the booted context.
  */
-async function boot(work: string, data: string): Promise<Context> {
+async function boot(work: string, data: string, config: Record<string, number> = {}): Promise<Context> {
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-llm', Llm],
     ['@deepseek-ai/dsh-session-store', SessionStore],
@@ -109,6 +111,9 @@ async function boot(work: string, data: string): Promise<Context> {
       snapshotIntervalMs: HOUR_MS,
       syncStartDelayMs: HOUR_MS,
       syncIntervalMs: HOUR_MS,
+      // The versions these tests save need no more free space than the machine that runs them has.
+      minFreeBytes: 0,
+      ...config,
     }).map(line => line.startsWith('- ') ? `  ${line.slice(2)}` : line),
     '',
   ].join('\n'))
@@ -306,6 +311,27 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     expect(stdout.trim().split('\n')).toHaveLength(2)
     await rm(data, { recursive: true })
   })
+
+  it('saves the changes of an agent connected through the game tools, which runs no turns, while it works in the game', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-project-history-loader-'))
+    const work = join(root, 'Space Frogs')
+    const data = join(root, 'data')
+    await mkdir(work, { recursive: true })
+    await writeFile(join(work, 'project.godot'), 'config_version=5\n')
+    await writeFile(join(work, 'player.gd'), 'extends Node\n')
+    const ctx = await boot(work, data, { snapshotIntervalMs: 1000 })
+    ctx.llm.registerAdapter(['mock'], new MockAdapter([]))
+    const { agent } = await ctx.agents.create({ sessionId: SessionId('connected'), meta: { cwd: work }, agentOptions: { provider: 'mock', model: 'mock' } })
+    // The connected agent edits the game with its own tools, then runs it with a game tool.
+    await writeFile(join(work, 'player.gd'), 'extends Node\n\nfunc jump():\n\tpass\n')
+    ctx.emit('game-mcp/tool-result', { provider: 'godot', tool: 'godot_run', args: {}, client: { id: 'claude-code', title: 'Claude Code' }, agent, isError: false })
+    await vi.waitFor(async () => {
+      const [projectId] = await readdir(join(data, 'stores'))
+      const store = join(data, 'stores', projectId!)
+      const { stdout } = await promisify(execFile)(git!.path, ['--git-dir', store, 'show', 'refs/wasd/latest:player.gd'])
+      expect(stdout).toBe('extends Node\n\nfunc jump():\n\tpass\n')
+    }, { timeout: 15_000, interval: 200 })
+  }, 20_000)
 
   it('reports a folder that is not a game project and keeps no versions of it', async () => {
     root = await mkdtemp(join(tmpdir(), 'dsh-project-history-loader-'))

@@ -1,7 +1,7 @@
 /**
  * An in-memory WASD Engine site for project history's tests: the game projects API of one account and the storage
- * its signed links point at, answering the requests of `ProjectsApi` as the site does: a new computer and a new
- * project or version need backups on, a computer the account does not know gets `device_not_found`, a deleted project
+ * its signed links point at, answering the requests of `ProjectsApi` as the site does: backups are always on, a
+ * computer the account does not know gets `device_not_found`, a deleted project
  * takes no pack or version until it is restored, a new version names at least one uploaded pack, a pack larger than
  * `partBytes` uploads in parts, of which asking again lists the parts storage holds, or none when the request asks to
  * restart the upload, storage checks a sent Content-MD5, completing a pack checks only its size, as the site, which
@@ -58,7 +58,6 @@ const TRASH_DAYS = 30
 export class FakeSite {
   readonly origin = 'https://site.test'
   readonly token = 'token-1'
-  backupEnabled = true
   quotaBytes = 1024 * 1024 * 1024
   readonly projects = new Map<string, ProjectRecord>()
   readonly devices = new Map<string, { name: string; platform: string }>()
@@ -91,8 +90,6 @@ export class FakeSite {
   readonly requests: string[] = []
   /** Every request fails as when the network is down. */
   offline = false
-  /** When the account turned backups on. */
-  consentedAt: string | null = null
   /** Whether the site lets the account open read-only copies of the projects it holds. */
   copiesAllowed = false
 
@@ -100,6 +97,7 @@ export class FakeSite {
   readonly fetch: typeof fetch = async (input, init) => {
     const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url)
     const method = init?.method ?? 'GET'
+    if (init?.signal?.aborted === true) throw new DOMException('This operation was aborted', 'AbortError')
     if (this.offline) throw new TypeError('fetch failed')
     this.requests.push(`${method} ${url.pathname}`)
     if (url.origin === 'https://storage.test') return this.storageRequest(url, method, init)
@@ -121,20 +119,11 @@ export class FakeSite {
     const parts = url.pathname.replace(/^\/api\/v1\/projects\/?/u, '').split('/').filter(part => part !== '').map(decodeURIComponent)
     if (parts[0] === 'devices' && method === 'PUT') {
       const id = parts[1] ?? ''
-      if (!this.devices.has(id) && !this.backupEnabled) return error(403, 'backup_off', 'Backups are off.')
       this.devices.set(id, { name: String(body?.name), platform: String(body?.platform) })
       return json(200, { device: { device_id: id, name: String(body?.name) } })
     }
-    if (parts[0] === 'settings') {
-      if (method === 'PUT') {
-        if (body?.backup_enabled === true && typeof body.device_id !== 'string') {
-          return error(400, 'invalid_request_error', 'device_id is required.')
-        }
-        this.backupEnabled = body?.backup_enabled === true
-        if (this.backupEnabled) this.consentedAt ??= new Date().toISOString()
-      }
-      const backup = { enabled: this.backupEnabled, consented_at: this.consentedAt }
-      return json(200, { backup, quota_bytes: this.quotaBytes, used_bytes: this.usedBytes() })
+    if (parts[0] === 'settings' && method === 'GET') {
+      return json(200, { backup: { enabled: true }, quota_bytes: this.quotaBytes, used_bytes: this.usedBytes() })
     }
     if (parts.length === 0 && method === 'GET') {
       const listed = [...this.projects.values()].filter(project => !project.purged)
@@ -144,7 +133,6 @@ export class FakeSite {
     const project = this.projects.get(parts[0] ?? '')
     if (parts.length === 1 && method === 'PUT') {
       const id = parts[0] ?? ''
-      if (project?.purged !== false && !this.backupEnabled) return error(403, 'backup_off', 'Backups are off.')
       const existing = project?.purged === false
         ? project
         : { id, name: '', updated_at: Date.now(), deleted_at: null, purged: false, current: null, holder: null, versions: new Map(), packs: new Map(), devices: new Map() }
@@ -182,7 +170,6 @@ export class FakeSite {
       return error(409, 'project_trashed', 'This project is in the trash.')
     }
     if (resource === 'packs' && method === 'POST' && item === undefined) {
-      if (!this.backupEnabled) return error(403, 'backup_off', 'Backups are off.')
       const sha256 = String(body?.sha256)
       const bytes = Number(body?.bytes)
       if (this.usedBytes() + bytes > this.quotaBytes) return error(413, 'storage_full', 'Storage is full.')
@@ -221,7 +208,6 @@ export class FakeSite {
       return json(200, { packs: [...project.packs].filter(([, pack]) => pack.complete).map(([sha256, pack]) => ({ sha256, bytes: pack.bytes, url: `https://storage.test/packs/${sha256}` })) })
     }
     if (resource === 'versions' && method === 'POST') {
-      if (!this.backupEnabled) return error(403, 'backup_off', 'Backups are off.')
       return this.addVersion(project, body ?? {})
     }
     if (resource === 'versions' && method === 'GET') {

@@ -423,14 +423,14 @@ The plugin's browser half puts a Create devlog button after Export / Share in a 
 <a id="project-history"></a>
 ## Project history
 
-The `project-history` row mounts [`@deepseek-ai/dsh-project-history`](../../packages/gamedev/project-history/README.md), which saves a version of a game project's files when each top-level agent turn starts and ends, and between turns while the project is in use, in a Git store of its own under the row's `dataRoot`, `dshHomePath('project-history')`, outside the project and its own Git repository, so the user's Git never changes a version and versions never change it. The stores run the Git that [`@deepseek-ai/dsh-git-runtime`](../../packages/gamedev/git-runtime/README.md) finds: the one the Desktop app ships, else a Git on `PATH`. The plugin's browser half puts a History button in a game project's Session header, which opens the right Sidebar's History tab; the tab restores a version or files of one and undoes one agent turn through the plugin's `projectHistory` Remote, and the project's agents then get a note naming the files that changed. Backups stay off until the user turns them on for the account, which the backup question asks once; with them on, versions upload to the account's game projects API, one computer holds a game at a time, and a newer version from another computer replaces the files once no turn runs. The Create game project dialog's Continue a game downloads a game of the account that this computer lacks into a new folder, whose first conversation gets a hand-off note. Every `projectHistory` Remote method is `owner-only` in LiveShare, whose shares leave the `projectHistory` namespace out.
+The `project-history` row mounts [`@deepseek-ai/dsh-project-history`](../../packages/gamedev/project-history/README.md), which saves a version of a game project's files when each top-level agent turn starts and ends, and between turns while the project is in use, as while an agent connected through the game tools works on it, in a Git store of its own under the row's `dataRoot`, `dshHomePath('project-history')`, outside the project and its own Git repository, so the user's Git never changes a version and versions never change it. The stores run the Git that [`@deepseek-ai/dsh-git-runtime`](../../packages/gamedev/git-runtime/README.md) finds: the one the Desktop app ships, else a Git on `PATH`. The plugin's browser half puts a History button in a game project's Session header, which opens the right Sidebar's History tab; the tab restores a version or files of one and undoes one agent turn through the plugin's `projectHistory` Remote, and the project's agents then get a note naming the files that changed. While an account is signed in, every game project of the computer backs up through the account's game projects API, with no setting that turns backups off: each sync of all projects also opens the folders of the app's Workspaces, so games worked on before the plugin kept versions back up too; one computer holds a game at a time, and a newer version from another computer replaces the files once no turn runs. The Create game project dialog's Continue a game downloads a game of the account that this computer lacks into a new folder, whose first conversation gets a hand-off note. Every `projectHistory` Remote method is `owner-only` in LiveShare, whose shares leave the `projectHistory` namespace out.
 
 | Data | Channel | When |
 |---|---|---|
-| Versions | Commits in `<dataRoot>/stores/<project id>/`, a Git folder with its own index and configuration | When a top-level turn starts and ends, every `snapshotIntervalMs` while the project is in use, and around each restore, undo, and sync that changes the files |
+| Versions | Commits in `<dataRoot>/stores/<project id>/`, a Git folder with its own index and configuration | When a top-level turn starts and ends, every `snapshotIntervalMs` while the project is in use, at the project's first sync of each run when its files changed, and around each restore, undo, and sync that changes the files |
 | The project's id | `<project>/.wasdengine/project.json`, one of the project's files, so the id travels with versions and copies | When the plugin first opens a game project |
 | Sync state | `sync.json` in the store, with `upload.pack` until the account records the pack's versions and `handoff.json` until a downloaded project's first conversation starts | For each sync and download |
-| Packs | Sent to and read from links of an hour that the account's game projects API returns | For each sync with backups on, and each download |
+| Packs | Sent to and read from links of an hour that the account's game projects API returns | For each sync while an account is signed in, and each download |
 | Notes to agents | A `user/message` with the `project-history` notice source in each live top-level Session of the project | After a restore, undo, or another computer's version changed the files, and in a downloaded project's first conversation |
 
 <a id="mcp-server-for-other-agents"></a>
@@ -986,32 +986,22 @@ Owner of the versions saved around agent turns, the `projectHistory` Remote, and
 @Remote async undoTurn(directory: string, version: string, signal: AbortSignal): Promise<RestoreResultView>
 
 /**
- * The signed-in account's backup choice and storage, for the backup question and settings.
+ * The signed-in account's backup storage, for the History tab and Continue a game.
  * @param signal - cancellation.
- * @returns them; `signedIn` false when no account is signed in.
+ * @returns it; `signedIn` false when no account is signed in.
  * @throws RemoteError `projectHistory/account` when the site refuses or cannot be reached.
  */
 @Remote async backupSettings(signal: AbortSignal): Promise<BackupSettingsView>
 
 /**
- * Turn the signed-in account's backups on or off; turning them on records the account's consent.
- * @param enabled - whether backups are on.
- * @param signal - cancellation.
- * @returns the choice and storage afterwards.
- * @throws RemoteError `projectHistory/signed-out`; `projectHistory/account`.
- */
-@Remote async setBackup(enabled: boolean, signal: AbortSignal): Promise<BackupSettingsView>
-
-/**
- * Leave a game project out of backups, or back it up again.
+ * Back up a game project again whose backup the account deleted for good, as a new backup.
  * @param directory - absolute path of the project folder.
- * @param included - whether the project is backed up.
  * @param signal - cancellation.
  * @returns the project's state afterwards.
  * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/account` when the site refuses or cannot be
  * reached.
  */
-@Remote async setProjectBackup(directory: string, included: boolean, signal: AbortSignal): Promise<ProjectStatusView>
+@Remote async backUpAgain(directory: string, signal: AbortSignal): Promise<ProjectStatusView>
 
 /**
  * Sync a game project now.
