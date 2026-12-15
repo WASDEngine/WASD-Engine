@@ -10,7 +10,7 @@ import { parseToolInputEvents } from './input.ts'
 import { isListedEntry, printedFields, printedLines } from './log-report.ts'
 import { formatPerformance, PERFORMANCE_PROPERTIES, summarizePerformance } from './performance.ts'
 import { formatTree } from './run-text.ts'
-import { GodotCodeError, MAX_INPUT_EVENTS, type EvalReply, type ListedEntries } from './run.ts'
+import { GodotCodeError, GodotRequestError, MAX_INPUT_EVENTS, type EvalReply, type ListedEntries } from './run.ts'
 import { captureWithInput, checkSaveArgs, holdSaveFile, savingTo, screenshotAfter } from './screenshot-capture.ts'
 import {
   AUDIO_SECONDS, BOOLEAN, boundedInteger, CODE_SECONDS, DIGEST_SCHEMA, ENTRY_SCHEMA, EVENT_SCHEMA, IMAGE_OBJECT, INTEGER, invoke, LEVELS,
@@ -33,6 +33,20 @@ function withPrinted(error: unknown, entries: readonly GodotLogEntry[]): unknown
   const printed = formatPrinted(printedFields(printedLines(entries, PRINTED_LINES, PRINTED_CHARS)))
   if (printed === '' || !(error instanceof Error)) return error
   return new Error(`${error.message}\n\n${printed}`, { cause: error })
+}
+
+/**
+ * Say what to do about code whose time limit passed.
+ * @param error - the failure of the code.
+ * @param seconds - the code's time limit in seconds.
+ * @returns the error, with a next step when the code's time limit passed.
+ */
+function withTimeoutHint(error: unknown, seconds: number): unknown {
+  if (!(error instanceof GodotRequestError) || !error.timedOut) return error
+  const next = seconds < CODE_SECONDS.max
+    ? `pass a larger timeout_seconds, up to ${CODE_SECONDS.max}, for code that awaits longer, or await a signal that comes sooner`
+    : 'that is the most timeout_seconds allows, so await a signal that comes sooner, or split the work into several calls'
+  return new Error(`${error.message}. It had ${seconds} s: ${next}.`, { cause: error })
 }
 
 /**
@@ -109,7 +123,7 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
               : await run.runCode(source, args.node, seconds * 1000, exec.signal)
           } catch (error) {
             if (error instanceof GodotCodeError) listed = error.listed
-            throw withPrinted(error, run.logs.filter(entry => entry.seq > before))
+            throw withPrinted(withTimeoutHint(error, seconds), run.logs.filter(entry => entry.seq > before))
           }
           // The game sends the lines that the code printed before its answer.
           const printed = printedLines(run.logs.filter(entry => entry.seq > before), PRINTED_LINES, PRINTED_CHARS)

@@ -12,6 +12,12 @@
  * main() the ANSI code page, the runner converts its UTF-16 command line to UTF-8
  * and loads the library by its UTF-16 path.
  *
+ * On Windows the runner turns off the dialogs of a crash for its process before it
+ * does anything else: SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX)
+ * and, where Windows Error Reporting is present, WerSetFlags(WER_FAULT_REPORTING_NO_UI).
+ * A crashed game then ends at once, instead of staying open and silent behind an error
+ * or "stopped working" window until someone closes it.
+ *
  * --parent-pid must name the runner's parent process on macOS and Linux, and may name
  * any process on Windows, where the Host's subprocess service can start the runner
  * through a helper process. A thread watches that process: when it exits, the thread
@@ -367,8 +373,28 @@ static void usage(void) {
 	fprintf(stderr, "usage: godot_runner --libgodot <path> [--parent-pid <pid>] -- <godot arguments...>\n");
 }
 
+#ifdef _WIN32
+typedef HRESULT(WINAPI *WerSetFlagsFunction)(DWORD flags);
+
+/* WER_FAULT_REPORTING_NO_UI of werapi.h, which not every toolchain of the runner ships. */
+#define RUNNER_WER_FAULT_REPORTING_NO_UI 0x00000020
+
+/* Turn off the error and Windows Error Reporting dialogs of a crash for this process. WerSetFlags is looked up, as
+ * kernel32 lacks it where Windows Error Reporting is absent. */
+static void disable_crash_dialogs(void) {
+	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+	HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
+	FARPROC found = kernel == NULL ? NULL : GetProcAddress(kernel, "WerSetFlags");
+	if (found != NULL) {
+		WerSetFlagsFunction wer_set_flags = (WerSetFlagsFunction)(void (*)(void))found;
+		wer_set_flags(RUNNER_WER_FAULT_REPORTING_NO_UI);
+	}
+}
+#endif
+
 int main(int argc, char *argv[]) {
 #ifdef _WIN32
+	disable_crash_dialogs();
 	LPWSTR *wide_argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 	argv = wide_argv == NULL ? NULL : utf8_arguments(wide_argv, argc);
 	if (argv == NULL) {
