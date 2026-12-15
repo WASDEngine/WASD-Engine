@@ -103,6 +103,17 @@ export function usedUpAllowance(snapshot: AccountSnapshot): AccountAllowance | u
 }
 
 /**
+ * Whether the signed-in account's AI usage is used up, for the plugins that hold back what needs it (`accountUi.usedUp`).
+ * @param snapshot - the account state.
+ * @returns undefined until a signed-in account's balance read settles; false while signed out, after a failed read, and
+ * on an Unlimited account.
+ */
+export function usageUsedUp(snapshot: AccountSnapshot): boolean | undefined {
+  if (snapshot.view?.status === 'credential-stored' && snapshot.details?.balance === undefined) return undefined
+  return usedUpAllowance(snapshot) !== undefined
+}
+
+/**
  * Whether the account service reports the signed-in account's allowance, so the tile, not the quota Modal, speaks of
  * a used-up account.
  * @param snapshot - the account state.

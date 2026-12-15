@@ -94,7 +94,8 @@
   position: relative;
   left: -1px;
   flex: none;
-  max-width: 45%;
+  /* WASD Engine: room for "Game Projects" in every language, in the narrowest sidebar too. */
+  max-width: 55%;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;

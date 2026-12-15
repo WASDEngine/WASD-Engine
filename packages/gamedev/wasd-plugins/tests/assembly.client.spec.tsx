@@ -3,11 +3,12 @@
  * The shipped Web client composition: WASD Engine Plugins registers the Export / Share button among the Session header actions
  * and among the New Session options, which a blank Session shows while its header has no actions, the Play and Build
  * switch in the sidebar's mode seat with the Play page as its main panel, the first build tip among the model seat's
- * callouts, the Chat Definition that leaves the new game guidance out of the conversation, and the share card's body,
- * whose Share on Explore asks the Session's agent to release the game, and the right Sidebar's video preview; unloading
- * the plugin removes all of them. A Desktop window opens on the Play page when it starts, and a Web window on the
- * Conversation. A Desktop window installs a game from the site's Install button in the Play page without loading the
- * page again, and opens the game's page for every other game link.
+ * callouts, which learns from the account settings plugin when the AI usage is used up, the Chat Definition that leaves
+ * the new game guidance out of the conversation, and the share card's body, whose Share on Explore asks the Session's
+ * agent to release the game, and the right Sidebar's video preview; unloading the plugin removes all of them. A Desktop
+ * window opens on the Play page when it starts, and a Web window on the Conversation. A Desktop window installs a game
+ * from the site's Install button in the Play page without loading the page again, and opens the game's page for every
+ * other game link.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { LayoutController } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -21,7 +22,7 @@ import type { DesktopWasdLink, DesktopWasdLinksBridge } from '../src/types.ts'
 import { PLAY_PANEL } from '../src/client/play.ts'
 import { PlayBuildToggle } from '../src/client/PlayBuildToggle.tsx'
 import { PlayPage, type PlayPageInjected } from '../src/client/PlayPage.tsx'
-import { FirstBuildTip } from '../src/client/FirstBuildTip.tsx'
+import { FirstBuildTip, type FirstBuildTipInjected } from '../src/client/FirstBuildTip.tsx'
 import { ExportShareButton } from '../src/client/ExportShareButton.tsx'
 import { newGameGuidanceDefinition } from '../src/client/new-game-guidance.ts'
 import { en } from '../src/client/locales.ts'
@@ -39,8 +40,14 @@ function isPlayPageFace(face: unknown): face is PlayPageInjected {
   return typeof face === 'object' && face !== null && 'hooks' in face
 }
 
+// Whether a model seat callout's injected face is the first build tip's.
+function isTipFace(face: unknown): face is FirstBuildTipInjected {
+  return typeof face === 'object' && face !== null && 'watchFolder' in face
+}
+
 afterEach(() => {
   cleanup()
+  vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -80,6 +87,32 @@ it('registers the Export / Share button, the Play page and its switch, the first
   expect(play()).toEqual([])
   expect(tips()).toEqual([])
   expect(guidance()).toEqual([])
+}, 60_000)
+
+it('tells the first build tip when the account\'s AI usage is used up, until the account settings plugin unloads', async ({ mock, start }) => {
+  mock.unary('agentTeams/setEnabled', undefined)
+  vi.stubEnv('DSH_CLIENT_VERSION', '0.0.0-test')
+  const c = await start()
+  // The tip's model directory needs an open Session, which this client has none of.
+  vi.spyOn(c.ctx.modelDirectories, 'directoryFor').mockReturnValue({} as never)
+  const entry = c.ctx.slots.entries('conversation.input.model.callout').find(item => item.component === FirstBuildTip)
+  const face: unknown = entry?.inject?.(brandString<SessionId>('session-1') as never)
+  if (!isTipFace(face)) throw new Error('the first build tip is not registered')
+  const usedUp = () => face.hooks.usedUp.getSnapshot()
+  expect(usedUp()).toBe(false)
+  c.mock.remote.account.getBalance.mockResolvedValue({
+    ok: true,
+    value: {
+      status: 'ready', value: [], bonusWallets: [], allowance: { remainingPercent: 0, remainingShare: 0, plan: 'free', usedUp: true },
+    },
+  })
+  c.mock.streams.push('account/watch', {
+    type: 'snapshot',
+    state: { status: 'credential-stored', attempt: null, links: { usageUrl: 'https://site.test/usage', topUpUrl: 'https://site.test/top_up' } },
+  })
+  await vi.waitFor(() => { expect(usedUp()).toBe(true) })
+  await c.unload('@deepseek-ai/dsh-client-ui-settings-account')
+  expect(usedUp()).toBe(false)
 }, 60_000)
 
 it('previews MP4, M4V, MOV, and WebM files in the right Sidebar, and stops on unload', async ({ mock, start }) => {

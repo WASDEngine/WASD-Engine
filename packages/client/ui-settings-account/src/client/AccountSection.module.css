@@ -216,6 +216,24 @@
 
 .accountInfo { display: inline-flex; align-items: center; gap: 2px; flex: none; color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 22px; text-decoration: none; }
 
+/* WASD Engine: where the name and address and the account link do not fit side by side, the link goes under them, on
+   the text's left edge past the 32px avatar and its 10px gap, instead of covering them. On the narrowest phones that
+   indent yields before the longest label, the Russian one at 283px, would wrap. A long address wraps. */
+.card {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.card .accountInfo {
+  flex: 0 1 auto;
+  margin-left: clamp(0px, 100% - 283px, 42px);
+}
+
+.name,
+.status {
+  overflow-wrap: anywhere;
+}
+
 .bonusValue {
   display: flex;
   align-items: center;

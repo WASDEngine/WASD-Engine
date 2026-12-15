@@ -12,13 +12,14 @@
  * on the Web every page, opens in the browser, and the app reads the account again when it regains focus. The tile has
  * no dismiss button, and once the account has usage it says only why the turn stopped. The account quota notice of a
  * refused turn reads the account again and gives way to the tile, or shows upstream's quota Modal when the account
- * still has usage or reports no allowance.
+ * still has usage or reports no allowance. The account service tells other plugins whether the usage is used up.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GlobalStandardProps, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { QuotaNoticeOwnerProps, TurnFailureOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { AccountAllowance, AccountDetails } from '@deepseek-ai/dsh-deepseek-account/types'
+import { ok } from '@deepseek-ai/dsh-remote-mock'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import type { AccountSnapshot } from '../src/client/AccountSection.tsx'
@@ -27,10 +28,11 @@ import { WASDENGINE_USAGE_TILE_MESSAGES } from '../src/client/locales/wasdengine
 import { createPlatformPages } from '../src/client/platform-pages.ts'
 import { brandAccountDictionaries } from '../src/client/wasdengine-copy.ts'
 import {
-  WasdengineQuotaHandoff, WasdengineUsageStatus, WasdengineUsageTile, type UsageTileOffer, type WasdengineUsageTileInjected,
+  usageUsedUp, WasdengineQuotaHandoff, WasdengineUsageStatus, WasdengineUsageTile, type UsageTileOffer,
+  type WasdengineUsageTileInjected,
 } from '../src/client/wasdengine-usage-tile.tsx'
 
-afterEach(() => { cleanup(); document.documentElement.lang = ''; vi.restoreAllMocks() })
+afterEach(() => { cleanup(); document.documentElement.lang = ''; vi.unstubAllEnvs(); vi.restoreAllMocks() })
 
 const branded = brandAccountDictionaries({ en, zh, ja, es, fr, de, ru, pt })
 const copy = branded.en
@@ -328,7 +330,42 @@ describe('WASD Engine account quota notice', () => {
   })
 })
 
+describe('the usage as other plugins read it', () => {
+  it('is used up for a signed-in account with none left, and unknown until its balance read settles', () => {
+    expect(usageUsedUp(account(free))).toBe(true)
+    expect(usageUsedUp(account(pro))).toBe(true)
+    expect(usageUsedUp({ ...account(free), details: undefined })).toBeUndefined()
+    expect(usageUsedUp({ ...account(free), details: {} })).toBeUndefined()
+    const left: readonly AccountSnapshot[] = [
+      account({ ...free, usedUp: false }), account({ ...free, unlimited: true }), account(),
+      { ...account(), details: { balance: { status: 'failed' } } },
+      { ...account(undefined, 'signed-out'), details: undefined }, { ...account(), view: undefined, details: undefined },
+    ]
+    expect(left.map(usageUsedUp)).toEqual(left.map(() => false))
+  })
+})
+
 const composition = createClientTest({ roster: webApp })
+
+composition('tells other plugins when the account\'s AI usage is used up', async ({ start }) => {
+  vi.stubEnv('DSH_CLIENT_VERSION', '0.0.0-test')
+  const c = await start()
+  c.mock.remote.account.getBalance.mockResolvedValue(ok(account(free).details!.balance!))
+  const { usedUp } = c.ctx.accountUi
+  expect(usedUp.getSnapshot()).toBe(false)
+  const told: (boolean | undefined)[] = []
+  const unfollow = usedUp.subscribe(() => { told.push(usedUp.getSnapshot()) })
+  c.mock.streams.push('account/watch', { type: 'snapshot', state: account().view! })
+  await vi.waitFor(() => { expect(usedUp.getSnapshot()).toBe(true) })
+  // Unknown while the balance loads, so nothing that waits for usage shows before the read says there is none.
+  expect(told).not.toContain(false)
+  expect(told.at(0)).toBeUndefined()
+  unfollow()
+  const before = told.length
+  c.mock.streams.push('account/watch', { type: 'snapshot', state: account(undefined, 'signed-out').view! })
+  await vi.waitFor(() => { expect(usedUp.getSnapshot()).toBe(false) })
+  expect(told).toHaveLength(before)
+}, 60_000)
 
 composition('registers the tile, with the sidebar\'s words for the Pro offer, in the failure seats of the transcript and the quota notice handoff, and removes them on unload', async ({ start }) => {
   const c = await start()
