@@ -3,8 +3,7 @@
  * provider order. The catalog lists them as MCP tools, searches the providers' tools and returns a provider's guide,
  * writes the server instructions, which are an overview without the guides, and runs one call of a provider's tool: it
  * prepares the call through the tool's provider, runs the tool's harness definition with an execution of its own, and
- * turns the value, or the failure, into an MCP result. Connected agents see only the providers the server offers them
- * now (`offered`); finding the owner of a Session's tool call sees every provider.
+ * turns the value, or the failure, into an MCP result.
  * @module @deepseek-ai/dsh-game-mcp/src/catalog
  */
 import { randomUUID } from 'node:crypto'
@@ -125,8 +124,8 @@ export interface McpCallResult {
   /** The page where the user confirms what the call asked for, which the server may send as an elicitation. */
   readonly confirmation?: GameMcpConfirmation
   /**
-   * The choice to put to the user in place of this failed call, whose Free account has used up its AI usage: upgrade
-   * to Pro, or stay on Free (`free-plan.ts`).
+   * The refusal to put to the user in place of this failed call, whose Free account has used up its AI usage: the page
+   * that upgrades the account to Pro (`free-plan.ts`).
    */
   readonly usageOffer?: UsageOffer
 }
@@ -200,26 +199,19 @@ export class GameToolCatalog {
    * @param providers - the registered providers, in registration order.
    * @param warn - reports a provider tool that the catalog leaves out.
    * @param finished - receives each call that {@link GameToolCatalog.run} finished, once its result is made.
-   * @param offered - whether connected agents are offered a provider now; every provider by default.
    */
   constructor(
     private readonly providers: () => readonly GameMcpProvider[],
     private readonly warn: (message: string) => void,
     private readonly finished: (result: GameMcpToolResult) => void = () => {},
-    private readonly offered: (provider: GameMcpProvider) => boolean = () => true,
   ) {}
-
-  /** The providers connected agents are offered now, in registration order. */
-  private offeredProviders(): readonly GameMcpProvider[] {
-    return this.providers().filter(provider => this.offered(provider))
-  }
 
   /**
    * Collect the tools that the server offers now.
-   * @returns every tool of an offered provider whose name has its provider's prefix and is not taken, in provider order.
+   * @returns every provider tool whose name has its provider's prefix and is not taken, in provider order.
    */
   tools(): CatalogTool[] {
-    return this.collect(this.offeredProviders())
+    return this.collect(this.providers())
   }
 
   private collect(providers: readonly GameMcpProvider[]): CatalogTool[] {
@@ -263,7 +255,7 @@ export class GameToolCatalog {
    * @returns the MCP tools: the search, call, and create tools, then the provider tools.
    */
   listing(): McpToolListing[] {
-    const all = this.offeredProviders()
+    const all = this.providers()
     const providers = all.map(provider => provider.id)
     const titles = all.length === 0 ? '' : ` (${all.map(provider => provider.title).join(', ')})`
     return [
@@ -338,17 +330,17 @@ export class GameToolCatalog {
   /**
    * Write the overview, which is the whole of the server instructions: what the tools are for and when one may be
    * skipped, what an agent reads and sends, the three steps of a new game with the helper agents' batches, what each
-   * offered provider adds, in its description under its id, and a last line that says the instructions end there. It
+   * provider adds, in its description under its id, and a last line that says the instructions end there. It
    * has to fit in {@link OVERVIEW_LIMIT} characters, since a harness may cut the instructions after them.
    * @returns the overview.
    */
   overview(): string {
-    return this.overviewOf(this.offeredProviders())
+    return this.overviewOf(this.providers())
   }
 
   /**
-   * Write the overview for the given offered providers, so that one search result describes one set of them.
-   * @param providers - the offered providers, in their order.
+   * Write the overview for the given providers, so that one search result describes one set of them.
+   * @param providers - the providers, in their order.
    * @returns the overview.
    */
   private overviewOf(providers: readonly GameMcpProvider[]): string {
@@ -378,7 +370,7 @@ export class GameToolCatalog {
    *   words, the plugins' readiness and descriptions and the matching tools with their parameters.
    */
   async search(query: string, plugin: string | undefined, signal: AbortSignal): Promise<string> {
-    const all = this.offeredProviders()
+    const all = this.providers()
     const providers = all.filter(provider => plugin === undefined || provider.id === plugin)
     if (providers.length === 0) return plugin === undefined ? 'WASD Engine offers no game tools right now.' : `No plugin is named ${JSON.stringify(plugin)}.`
     const tools = this.collect(all).filter(entry => providers.includes(entry.provider))

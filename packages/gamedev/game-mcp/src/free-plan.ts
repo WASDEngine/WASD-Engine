@@ -1,33 +1,24 @@
 /**
- * WASD Engine accounts whose AI usage is used up, as agents connected through WASD Engine's MCP server meet them. A
- * call of a tool that spends the account's AI usage (`GameMcpProvider.spendsUsage`) that fails because the usage limit
- * was reached reads the account ({@link FreePlan.reply}), and the agent reads why the tool cannot run, a Free account's
- * free AI credits or its usage for the month, or a paid plan's usage for the month and its credits, with the day the
- * usage refreshes and why auto recharge turned off, if it did; it is asked to tell the user in a sentence or two what
- * more usage would add to the game it is making, naming those providers, and to give the user the account service's
- * page that gets it. For a Free account the failure becomes a choice for the user: upgrade to Pro on the page that buys
- * it, or stay on Free, where WASD Engine keeps working but the quality of generated audio, video, 3D models,
- * animations, and graphics decreases. When the account service offers the Free account Pro, as its A/B test does, the
- * page is the offer's, the choice states the offer's terms, and the agent is asked to quote them word for word with the
- * link. A user who stays on Free is offered none of those providers until the usage
- * refreshes, or for a day when the account service names no refresh time, as for a Free account's credits, which do
- * not refresh, or until the account service reports usage left again, as after an upgrade. The choice is kept in a file
- * of the server's data folder, so it outlives a restart. A paid plan's failure becomes the text alone, with the plans
- * page, which upgrades the plan or turns on auto recharge, and the providers stay. MCP sends the server instructions
- * once per connection, so an agent that received them before such a change gets a note with its next tool result that
- * names the providers turned off, or on again ({@link ProviderNotes}).
+ * WASD Engine accounts whose AI usage is used up, as agents connected through WASD Engine's MCP server meet them. While
+ * the signed-in account is on Free with its AI usage used up, its free AI credits or its usage for the month, and auto
+ * recharge off, the server refuses every tool call ({@link FreePlan.refusal}) with the page that upgrades the account to
+ * Pro: the page of the account's Pro offer, whose terms the refusal states, when the account service makes it one, as
+ * its A/B test does. With auto recharge on, the account's next request that spends usage charges a recharge, so its
+ * calls run. The agent reads why WASD Engine's game tools cannot run, is asked to tell the user in a sentence or two
+ * what Pro would give the game it is making, and gives the user the page; it calls a tool again once the user says they
+ * upgraded. A call is decided on a reading of the account taken anew when the last one is a minute old, when it found
+ * the account refused, and after a call of a tool that spends the usage (`GameMcpProvider.spendsUsage`), which may use
+ * it up; an account service that cannot answer leaves the last reading, and without one the call runs. A paid plan
+ * keeps every tool: a call of a tool that spends the usage that fails because the usage limit was reached becomes a text
+ * that says why, with the day the usage refreshes and why auto recharge turned off, if it did, asks the agent to tell
+ * the user what more usage would add to the game it is making, naming those providers, and gives the plans page, which
+ * upgrades the plan or turns on auto recharge ({@link FreePlan.reply}).
  * @module @deepseek-ai/dsh-game-mcp/src/free-plan
  */
-import { readFile, rm } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
-import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
 import type { AccountAllowance, AccountClientMetadata, AccountProOffer } from '@deepseek-ai/dsh-deepseek-account/types'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { z } from 'zod'
-
-/** Name of the file in the server's data folder that keeps the choice to stay on Free. */
-export const FREE_PLAN_FILE = 'free-plan.json'
 
 /** Path of the account service's page that buys Pro as soon as it loads, for a Free account the service offers no Pro offer. */
 export const UPGRADE_PATH = '/upgrade?plan=pro'
@@ -38,43 +29,30 @@ export const PLANS_PATH = '/upgrade'
 /** What the failure of a tool that spends the account's usage says when the account service refused it for that usage. */
 const USED_UP = /usage limit reached/iu
 
-/** How old the reading of the account may be before a request, while the user stays on Free, reads it again. */
+/** How old a reading of an account that the server does not refuse may be before a tool call reads the account again. */
 const READ_EVERY_MS = 60_000
 
 /** Longest wait for one reading of the account, so a slow account service holds no request up for long. */
 const READ_TIMEOUT_MS = 5_000
 
-/**
- * How long a choice to stay on Free lasts when the account service names no time the usage refreshes, as for a Free
- * account's credits, which do not refresh.
- */
-const CHOICE_FALLBACK_MS = 24 * 60 * 60 * 1000
-
 /** The server's identity in its reads of the account service, which follow no window's language or time zone. */
 const SERVER_CLIENT: AccountClientMetadata = { version: 'game-mcp', locale: 'en', timezoneOffsetSeconds: 0 }
 
-/** The stored choice: the user stays on Free until `until`. */
-const storedChoice = z.object({ version: z.literal(1), until: z.iso.datetime({ offset: true }) })
-
-/** What the user reads beside the page that upgrades a Free account, after why its usage is used up. */
-const FREE_CHOICE = 'Upgrade to Pro for full-quality audio and art, or decline to stay on Free.'
-
-/** What a retried call tells the agent when the account has AI usage again by the time the user answered. */
-const USAGE_BACK = 'The user\'s WASD Engine account has AI usage again. Call the tool again.'
+/** What a retried call tells the agent when the account is no longer refused by the time the user answered. */
+const TOOLS_BACK = 'WASD Engine\'s game tools are available again. Call the tool again.'
 
 /** What the tools that spend the account's usage give a game, and what it gets without them. */
 const USAGE_GAIN = 'which give a game full-quality voices, sound effects, music, and art; without them, its audio and art come from procedural '
   + 'tools and sound and look simpler. Name the parts of this game that would gain from them.'
 
-/** What staying on Free means, as the user reads it beside the page. */
-const FREE_WARNING = 'On Free you can keep using WASD Engine, but the quality of generated audio, video, 3D models, animations, and graphics '
-  + 'will decrease.'
+/** What the agent is asked to do once it gave the user the page that upgrades the account. */
+const WAIT_FOR_UPGRADE = 'Call a WASD Engine game tool again only once they say they have upgraded.'
 
-/** The choice put to the user in place of a failed call of a Free account. */
+/** The refusal of a tool call while the account is on Free with its AI usage used up. */
 export interface UsageOffer {
   /** The page that upgrades the account to Pro. */
   readonly url: string
-  /** What the user reads beside the page, as their agent's client shows it: decline to stay on Free. */
+  /** What the user reads beside the page, as their agent's client shows it. */
   readonly message: string
   /** What the agent reads, and passes on to the user with the page, when its client cannot show the page. */
   readonly passOn: string
@@ -82,7 +60,7 @@ export interface UsageOffer {
 
 /** What a failed call of a tool that spends the account's AI usage becomes once the account reads as used up. */
 export type UsageReply =
-  /** A Free account: the choice between upgrading to Pro and staying on Free. */
+  /** A Free account: the refusal, which every later call gets too until the account has usage again. */
   | { readonly kind: 'offer'; readonly offer: UsageOffer }
   /** A paid plan: the text the agent reads in place of the failure. */
   | { readonly kind: 'paid'; readonly text: string }
@@ -92,13 +70,11 @@ export type UsageAnswer = 'accept' | 'decline' | undefined
 
 /** One reading of the account. */
 interface Reading {
-  /** When it was taken, in milliseconds since the epoch. */
-  readonly at: number
   /** The account's plan, as the account service names it; absent when it names none. */
   readonly plan?: AccountAllowance['plan']
   /** Whether the account's AI usage is used up. */
   readonly usedUp: boolean
-  /** Whether the account is on Free and its AI usage is used up. */
+  /** Whether the account is on Free with its AI usage used up and auto recharge off, which refuses every tool call. */
   readonly exhausted: boolean
   /**
    * When the usage refreshes, in milliseconds since the epoch; absent when the account service named no time, as for a
@@ -114,8 +90,11 @@ interface Reading {
   readonly offer?: AccountProOffer
 }
 
+/** A reading of an account that the server refuses: on Free, with its AI usage used up. */
+type ExhaustedReading = Reading & { readonly exhausted: true }
+
 /**
- * The day the usage refreshes, as the offer names it: `December 1`, in UTC, as the account service counts its months.
+ * The day the usage refreshes, as the texts name it: `December 1`, in UTC, as the account service counts its months.
  * @param time - milliseconds since the epoch.
  * @returns the day.
  */
@@ -152,12 +131,14 @@ export function offerTerms(offer: AccountProOffer): string {
 }
 
 /**
- * The request to quote the terms of the account's Pro offer with the link that opens it.
+ * The page that upgrades a Free account, with the request to quote the terms of its Pro offer, if it has one.
+ * @param url - the page.
  * @param offer - the account's Pro offer, if it has one.
- * @returns the sentence, after a space, or nothing without an offer.
+ * @returns the sentences.
  */
-function offerQuote(offer: AccountProOffer | undefined): string {
-  return offer === undefined ? '' : ` Quote the terms of their Pro offer with the link, word for word: "${offerTerms(offer)}"`
+function upgradeLink(url: string, offer: AccountProOffer | undefined): string {
+  const quote = offer === undefined ? '' : ` Quote the terms of their Pro offer with the link, word for word: "${offerTerms(offer)}"`
+  return `Give them this link, which upgrades the account to Pro: ${url}.${quote}`
 }
 
 /**
@@ -194,74 +175,90 @@ function listed(names: readonly string[]): string {
 }
 
 /**
- * Why a call of a tool that spends the account's AI usage cannot run, as the agent reads it: a Free account's free AI
- * credits, which do not refresh, or its usage for the month, or a paid plan's usage for the month and its credits, with
- * the day the usage refreshes and why auto recharge turned off, if it did. Without a reading, only that the usage is
- * used up.
- * @param reading - the last reading of the account.
- * @returns the reason.
+ * @param reading - the reading.
+ * @returns why auto recharge turned off, after a space, or nothing when it did not.
  */
-function usedUpReason(reading: Reading | undefined): string {
-  const cannot = 'so WASD Engine\'s tools that spend AI usage cannot run'
-  if (reading === undefined) return `The user's WASD Engine AI usage is used up, ${cannot}.`
-  const until = reading.refreshesAt === undefined ? '' : ` until the usage refreshes on ${dayOf(reading.refreshesAt)}`
-  const recharge = reading.rechargeFailure === undefined ? '' : ` Auto recharge is off because its last charge failed: ${sentence(reading.rechargeFailure)}`
-  const plan = planName(reading.plan)
-  let used: string
-  if (reading.plan === 'free') {
-    used = reading.refreshesAt === undefined
-      ? 'The user\'s WASD Engine Free plan has used up its free AI credits, which do not refresh'
-      : 'The user\'s WASD Engine Free plan has used up its AI usage for this month'
-  } else {
-    used = `The AI usage that the user's WASD Engine ${plan === undefined ? 'plan' : `${plan} plan`} includes this month, and their credits, are used up`
-  }
-  return `${used}, ${cannot}${until}.${recharge}`
+function rechargeReason(reading: Reading): string {
+  return reading.rechargeFailure === undefined ? '' : ` Auto recharge is off because its last charge failed: ${sentence(reading.rechargeFailure)}`
 }
 
 /**
- * The request to tell the user what more AI usage would add to their game, naming the providers that spend it.
- * @param free - whether the account is on Free, which upgrades to Pro.
+ * The tools of the providers that spend the account's usage, as the texts name them.
+ * @param providers - the providers.
+ * @returns the name, such as `WASD Engine's Voices (voices_*) tools`.
+ */
+function spendingTools(providers: readonly NamedProvider[]): string {
+  return providers.length === 0
+    ? 'WASD Engine\'s AI tools'
+    : `WASD Engine's ${listed(providers.map(provider => `${provider.title} (${provider.id}_*)`))} tools`
+}
+
+/**
+ * Why every tool call of a Free account is refused, as the agent reads it: its free AI credits, which do not refresh,
+ * or its usage for the month, until the day it refreshes, with why auto recharge turned off, if it did.
+ * @param reading - the reading that found the account on Free with its usage used up.
+ * @returns the reason.
+ */
+function refusedReason(reading: ExhaustedReading): string {
+  const used = reading.refreshesAt === undefined
+    ? 'The user\'s WASD Engine Free plan has used up its free AI credits, which do not refresh, so WASD Engine refuses every call of its game '
+      + 'tools until they upgrade to Pro.'
+    : 'The user\'s WASD Engine Free plan has used up its AI usage for this month, so WASD Engine refuses every call of its game tools until '
+      + `they upgrade to Pro or the usage refreshes on ${dayOf(reading.refreshesAt)}.`
+  return `${used}${rechargeReason(reading)}`
+}
+
+/**
+ * The request to tell the user what upgrading a Free account to Pro would give their game, naming the providers that
+ * spend the account's usage.
  * @param providers - the providers that spend the account's usage.
  * @returns the request.
  */
-function usagePitch(free: boolean, providers: readonly NamedProvider[]): string {
-  const tools = providers.length === 0
-    ? 'WASD Engine\'s AI tools'
-    : `WASD Engine's ${listed(providers.map(provider => `${provider.title} (${provider.id}_*)`))} tools`
-  return free
-    ? `Tell the user, in a sentence or two, what upgrading to Pro would add to the game you are making: Pro includes AI usage every month for ${tools}, ${USAGE_GAIN}`
-    : `Tell the user, in a sentence or two, what more AI usage would add to the game you are making: it runs ${tools}, ${USAGE_GAIN}`
+function proPitch(providers: readonly NamedProvider[]): string {
+  return 'Tell the user, in a sentence or two, what upgrading to Pro would give the game you are making: WASD Engine\'s game tools again, '
+    + `and AI usage every month for ${spendingTools(providers)}, ${USAGE_GAIN}`
 }
 
 /**
- * The offer to a Free account whose AI usage is used up: with a refresh time, its usage for the month; without one,
- * its free AI credits, which do not refresh. The user's client shows the message beside the page, and may show only its
- * first line, so it starts with why and what the page does, and then states the terms of the account's Pro offer, if it
- * has one. The agent of a client that cannot show the page reads the pass-on text, once the user stays on Free, which
+ * The refusal of every tool call of a Free account whose AI usage is used up: with a refresh time, its usage for the
+ * month; without one, its free AI credits, which do not refresh. The user's client shows the message beside the page,
+ * and may show only its first line, so it starts with why and what the page does, and then states the terms of the
+ * account's Pro offer, if it has one. The agent of a client that cannot show the page reads the pass-on text, which
  * asks it to quote those terms with the link.
  * @param url - the page that upgrades the account to Pro: the offer's, when the account has one.
- * @param reading - the reading that found the account used up.
+ * @param reading - the reading that found the account on Free with its usage used up.
  * @param providers - the providers that spend the account's usage.
- * @returns the offer.
+ * @returns the refusal.
  */
-function usageOffer(url: string, reading: Reading, providers: readonly NamedProvider[]): UsageOffer {
+function usageOffer(url: string, reading: ExhaustedReading, providers: readonly NamedProvider[]): UsageOffer {
   const used = reading.refreshesAt === undefined
-    ? 'Your free AI credits are used up.'
-    : `Your AI usage is used up until ${dayOf(reading.refreshesAt)}.`
+    ? 'Your free AI credits are used up, so WASD Engine\'s game tools are off.'
+    : `Your AI usage is used up until ${dayOf(reading.refreshesAt)}, so WASD Engine's game tools are off until then.`
   return {
     url,
-    message: `${used} ${FREE_CHOICE}${reading.offer === undefined ? '' : ` Pro: ${offerTerms(reading.offer)}`} ${FREE_WARNING}`,
-    passOn: `${usedUpReason(reading)} ${usagePitch(true, providers)} Give them this link, which upgrades the account to Pro: ${url}.`
-      + `${offerQuote(reading.offer)} Until they upgrade, WASD Engine turns those tools off: go on with the work using its other game `
-      + 'tools, and a tool result tells you once they are available again.',
+    message: `${used} Upgrade to Pro to keep using them.${reading.offer === undefined ? '' : ` Pro: ${offerTerms(reading.offer)}`}`,
+    passOn: `${refusedReason(reading)} ${proPitch(providers)} ${upgradeLink(url, reading.offer)} ${WAIT_FOR_UPGRADE}`,
   }
+}
+
+/**
+ * Why a paid plan's call of a tool that spends its usage cannot run: its usage for the month and its credits, with the
+ * day the usage refreshes and why auto recharge turned off, if it did.
+ * @param reading - the reading that found the account's usage used up.
+ * @returns the reason.
+ */
+function paidReason(reading: Reading): string {
+  const plan = planName(reading.plan)
+  const until = reading.refreshesAt === undefined ? '' : ` until the usage refreshes on ${dayOf(reading.refreshesAt)}`
+  return `The AI usage that the user's WASD Engine ${plan === undefined ? 'plan' : `${plan} plan`} includes this month, and their credits, `
+    + `are used up, so WASD Engine's tools that spend AI usage cannot run${until}.${rechargeReason(reading)}`
 }
 
 /**
  * What the agent reads in place of a paid plan's failure: the plans page upgrades the plan or, on the top plan, only
  * turns on auto recharge.
  * @param url - the plans page.
- * @param reading - the reading that found the account used up.
+ * @param reading - the reading that found the account's usage used up.
  * @param providers - the providers that spend the account's usage.
  * @returns the text.
  */
@@ -269,117 +266,38 @@ function paidUsedUp(url: string, reading: Reading, providers: readonly NamedProv
   const top = planName(reading.plan) === undefined
   const where = top ? 'where they can turn on auto recharge' : 'where they can upgrade the plan or turn on auto recharge'
   const done = top ? 'turned on auto recharge' : 'upgraded or turned on auto recharge'
-  return `${usedUpReason(reading)} ${usagePitch(false, providers)} Give them this link to the plans page, ${where}: ${url}. Then go on with `
-    + `work that does not need this tool, and call it again once they say they have ${done}.`
+  return `${paidReason(reading)} Tell the user, in a sentence or two, what more AI usage would add to the game you are making: it runs `
+    + `${spendingTools(providers)}, ${USAGE_GAIN} Give them this link to the plans page, ${where}: ${url}. Then go on with work that does not `
+    + `need this tool, and call it again once they say they have ${done}.`
 }
 
 /**
- * What a retried call tells the agent after the user answered the page that upgrades a Free account: why the usage is
- * used up, and what to do next. Declining keeps the user on Free, so the agent goes on without those tools and names
- * the page once, when it reports its work; a dismissed page asks the agent to tell the user what Pro would add. With
- * the link, the agent quotes the terms of the account's Pro offer, if it has one.
+ * What a retried call tells the agent after the user answered the page that upgrades a Free account: why its calls are
+ * refused, and what to do next. Once the user opened the page, the agent waits for the upgrade; otherwise it tells the
+ * user what Pro would give their game and gives the page, with the terms of the account's Pro offer, if it has one.
  * @param answer - how the user answered.
- * @param reading - the last reading of the account.
- * @param url - the page that upgrades the account to Pro, when it could be found: the offer's, when the account has one.
+ * @param reading - the reading that found the account on Free with its usage used up.
+ * @param url - the page that upgrades the account to Pro: the offer's, when the account has one.
  * @param providers - the providers that spend the account's usage.
  * @returns the text of the call's error result.
  */
-function answerText(
-  answer: UsageAnswer, reading: Reading | undefined, url: string | undefined, providers: readonly NamedProvider[],
-): string {
-  const reason = usedUpReason(reading)
-  const link = url === undefined ? '' : ` Give them this link, which upgrades the account to Pro: ${url}.${offerQuote(reading?.offer)}`
+function answerText(answer: UsageAnswer, reading: ExhaustedReading, url: string, providers: readonly NamedProvider[]): string {
+  const reason = refusedReason(reading)
   switch (answer) {
     case 'accept':
-      return `${reason} The user opened the page that upgrades the account to Pro. Go on with work that does not need this tool, and call it `
-        + 'again once they say they have upgraded.'
+      return `${reason} The user opened the page that upgrades the account to Pro. ${WAIT_FOR_UPGRADE}`
     case 'decline':
-      return `${reason} The user chose to stay on Free for now, so WASD Engine turned those tools off. Go on with the work using its other game `
-        + 'tools. When you report your work, mention once, in a sentence, which parts of this game Pro would improve, such as its music or art'
-        + declinedLink(url, reading?.offer)
+    case undefined:
+      return `${reason} The user did not upgrade on the page. ${proPitch(providers)} ${upgradeLink(url, reading.offer)} ${WAIT_FOR_UPGRADE}`
     default:
-      return `${reason} The user closed the page that upgrades the account to Pro without choosing. ${usagePitch(true, providers)}${link} `
-        + 'Then go on with work that does not need this tool, and call it again once they say they have upgraded.'
+      return assertNever(answer)
   }
 }
 
-/**
- * How the agent's one mention of Pro, after the user stayed on Free, ends: with the page, and with the terms of the
- * account's Pro offer, if it has one.
- * @param url - the page that upgrades the account to Pro, when it could be found.
- * @param offer - the account's Pro offer, if it has one.
- * @returns the end of the sentence.
- */
-function declinedLink(url: string | undefined, offer: AccountProOffer | undefined): string {
-  if (url === undefined) return '.'
-  const page = `, with this link, which upgrades the account to Pro: ${url}`
-  return offer === undefined ? `${page}.` : `${page}, and the terms of their Pro offer, word for word: "${offerTerms(offer)}"`
-}
-
-/** A provider as a note names it. */
+/** A provider as the texts name it. */
 export interface NamedProvider {
   readonly id: string
   readonly title: string
-}
-
-/** Agents whose last word on the providers that spend the account's usage the server remembers. */
-const MAX_NOTED_AGENTS = 64
-
-/**
- * The note that tells an agent which game tools WASD Engine turned off, or on again, since it received the server
- * instructions: MCP sends them once per connection, so an agent that connected before the change still reads of those
- * providers there. The note that turns them off says why: the user stays on Free, whose AI usage is used up.
- * @param providers - the providers that spend the account's usage.
- * @param off - whether they are turned off now.
- * @returns the note.
- */
-export function providersNote(providers: readonly NamedProvider[], off: boolean): string {
-  const names = providers.map(provider => `${provider.title} (${provider.id}_*)`).join(', ')
-  return off
-    ? `Note: WASD Engine turned off these game tools while the user stays on its Free plan, whose AI usage is used up: ${names}. Do not `
-      + 'call them, even where the server instructions or a guide name them; use WASD Engine\'s other game tools instead.'
-    : `Note: these WASD Engine game tools are available again: ${names}. If your tool list lacks them, find them with search_game_tools and `
-      + 'call them through call_game_tool.'
-}
-
-/**
- * What each connected agent was last told of the providers that spend the account's usage: whether they were off when
- * it received the server instructions (`initialize` or `server/discover`) or a note. The first tool result an agent gets
- * after they turned off, or on again, carries the note once ({@link providersNote}). An agent the server has not seen
- * receive instructions, as after WASD Engine restarted, is taken to have received them with the providers on.
- */
-export class ProviderNotes {
-  private readonly told = new Map<string, boolean>()
-
-  /**
-   * Remember that an agent received the server instructions now.
-   * @param agent - the agent's client id.
-   * @param off - whether the providers are off in them.
-   */
-  instructed(agent: string, off: boolean): void {
-    this.remember(agent, off)
-  }
-
-  /**
-   * The note for an agent's tool result, once after each change.
-   * @param agent - the agent's client id.
-   * @param off - whether the providers are off now.
-   * @param providers - the providers that spend the account's usage, read only when there is something to say.
-   * @returns the note, or undefined when the agent knows already or no such provider is registered.
-   */
-  note(agent: string, off: boolean, providers: () => readonly NamedProvider[]): string | undefined {
-    if ((this.told.get(agent) ?? false) === off) return undefined
-    this.remember(agent, off)
-    const named = providers()
-    return named.length === 0 ? undefined : providersNote(named, off)
-  }
-
-  private remember(agent: string, off: boolean): void {
-    this.told.delete(agent)
-    this.told.set(agent, off)
-    // The oldest agent is forgotten first; it is told again only when it differs from what it would be taken to know.
-    if (this.told.size > MAX_NOTED_AGENTS) this.told.delete(this.told.keys().next().value as string)
-  }
 }
 
 /**
@@ -402,60 +320,59 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * A WASD Engine account whose AI usage is used up, for the server's connected agents: what a failed call becomes, and
- * the choice of a Free account to stay on Free.
+ * @param reading - a reading of the account, if there is one.
+ * @returns whether it found the account on Free with its usage used up.
+ */
+function isExhausted(reading: Reading | undefined): reading is ExhaustedReading {
+  return reading?.exhausted === true
+}
+
+/**
+ * A WASD Engine account whose AI usage is used up, for the server's connected agents: the refusal of every tool call
+ * of a Free account, and what a paid plan's failed call becomes.
  */
 export class FreePlan {
-  /** Until when the user stays on Free, in milliseconds since the epoch; undefined while no such choice holds. */
-  private until: number | undefined
-  private loading: Promise<void> | undefined
   private reading: Reading | undefined
   private reads: Promise<Reading | undefined> | undefined
+  /** When the account was last read while signed in, whether or not the account service answered. */
+  private readAt = Number.NEGATIVE_INFINITY
+  /** Whether a call of a tool that spends the account's usage ran since the account was last read. */
+  private spentSinceRead = false
 
   /**
-   * @param ctx - context with the optional account service; without it, no call becomes the offer.
-   * @param file - absolute path of the file that keeps the choice.
+   * @param ctx - context with the optional account service; without it, no call is refused.
    * @param spending - the providers that spend the account's usage, which the texts name.
    * @param now - the clock, in milliseconds since the epoch.
    */
   constructor(
     private readonly ctx: Context,
-    private readonly file: string,
     private readonly spending: () => readonly NamedProvider[],
     private readonly now: () => number = Date.now,
   ) {}
 
   /**
-   * Whether connected agents are offered no provider that spends the account's usage now: the user chose to stay on
-   * Free, the usage has not refreshed since, and the last reading of the account still shows a Free account whose usage
-   * is used up. Before the first reading, the stored choice decides.
-   * @returns true while those providers are left out.
+   * The refusal of a tool call now: while the signed-in account is on Free with its AI usage used up and auto recharge
+   * off, every call is refused with the page that upgrades the account to Pro, on its Pro offer's terms when the account
+   * service makes it one. The account is read again first when no reading was taken within a minute, when the last reading found the
+   * account refused, and after a call of a tool that spends the usage. It never fails: an account service that does not
+   * answer leaves the last reading, and without one the call runs.
+   * @returns the refusal, or undefined to run the call.
    */
-  hiding(): boolean {
-    const until = this.until
-    if (until === undefined || this.now() >= until) return false
-    return this.reading?.exhausted ?? true
+  async refusal(): Promise<UsageOffer | undefined> {
+    const reading = this.current() ? this.reading : await this.read()
+    return isExhausted(reading) ? await this.offer(reading) : undefined
   }
 
-  /**
-   * Prepare for a request: load the stored choice once and, while it holds, read the account again when the last
-   * reading is older than a minute, so an upgrade or new credits bring the providers back. It never fails: an account
-   * service that does not answer leaves the last reading.
-   * @returns once the choice is current.
-   */
-  async refresh(): Promise<void> {
-    await this.load()
-    const until = this.until
-    if (until === undefined || this.now() >= until) return
-    if (this.reading !== undefined && this.now() - this.reading.at < READ_EVERY_MS) return
-    await this.read()
+  /** Record that a call of a tool that spends the account's usage ran, which may have used the usage up. */
+  spent(): void {
+    this.spentSinceRead = true
   }
 
   /**
    * What a failed call of a tool that spends the account's usage becomes: only a failure that says the usage limit was
    * reached, and only while the account service reports the account's usage used up, read anew for the call. A Free
-   * account gets the choice between upgrading to Pro, on its Pro offer's page when the service makes it one, and staying
-   * on Free; a paid plan gets the text that says why and links the plans page.
+   * account gets the refusal that every later call gets too; a paid plan gets the text that says why and links the plans
+   * page.
    * @param failure - the failed call's text.
    * @returns the reply, or undefined to keep the failure as it is, as when the account or its page cannot be read.
    */
@@ -463,55 +380,55 @@ export class FreePlan {
     if (!USED_UP.test(failure)) return undefined
     const reading = await this.read()
     if (reading?.usedUp !== true) return undefined
-    const url = reading.exhausted ? await this.upgradeUrl(reading) : await this.pageUrl(PLANS_PATH)
-    if (url === undefined) return undefined
-    return reading.exhausted
-      ? { kind: 'offer', offer: usageOffer(url, reading, this.spending()) }
-      : { kind: 'paid', text: paidUsedUp(url, reading, this.spending()) }
+    if (isExhausted(reading)) {
+      const offer = await this.offer(reading)
+      return offer === undefined ? undefined : { kind: 'offer', offer }
+    }
+    const url = await this.pageUrl(PLANS_PATH)
+    return url === undefined ? undefined : { kind: 'paid', text: paidUsedUp(url, reading, this.spending()) }
   }
 
   /**
-   * What a retried call tells the agent after the user answered the page that upgrades a Free account; declining keeps
-   * the user on Free ({@link FreePlan.stayOnFree}). The question carries no state, so the text comes from the last
-   * reading of the account, read first when there is none, as after a restart; when that reading shows usage left, the
-   * agent is told to call the tool again, and declining records nothing.
+   * What a retried call tells the agent after the user answered the page that upgrades a Free account. The question
+   * carries no state, so the text comes from a reading of the account taken for the retry; when the account is no
+   * longer refused, as after an upgrade, the agent is told to call the tool again.
    * @param answer - how the user answered.
    * @returns the text of the call's error result.
    */
   async answer(answer: UsageAnswer): Promise<string> {
-    const reading = this.reading ?? await this.read()
-    if (reading?.usedUp === false) return USAGE_BACK
-    if (answer === 'decline') await this.stayOnFree()
-    return answerText(answer, this.reading, await this.upgradeUrl(this.reading), this.spending())
+    const reading = await this.read()
+    if (!isExhausted(reading)) return TOOLS_BACK
+    const url = await this.upgradeUrl(reading)
+    return url === undefined ? TOOLS_BACK : answerText(answer, reading, url, this.spending())
   }
 
   /**
-   * Record that the user stays on Free until the usage refreshes, as the last reading says, or for a day without one;
-   * from then on connected agents are offered no provider that spends the usage. Without a reading, as when the user's
-   * answer reaches WASD Engine after a restart, it reads the account first. It never fails: a file that cannot be
-   * written keeps the choice for this run of WASD Engine.
-   * @returns once the choice is recorded.
+   * Whether the last reading still decides a call: one was attempted within a minute, no call of a tool that spends the
+   * usage ran since, and it did not find the account refused, which is read again at every call.
+   * @returns true while no new reading is needed.
    */
-  async stayOnFree(): Promise<void> {
-    await this.load()
-    const reading = this.reading ?? await this.read()
-    const until = reading?.refreshesAt ?? this.now() + CHOICE_FALLBACK_MS
-    this.until = until
-    try {
-      await writeFileAtomic(this.file, `${JSON.stringify({ version: 1, until: new Date(until).toISOString() })}\n`, { mode: 0o600, dirMode: 0o700 })
-    } catch (error) {
-      this.ctx.logger.warn(`game-mcp: the choice to stay on Free could not be saved: ${error instanceof Error ? error.message : String(error)}`)
-    }
+  private current(): boolean {
+    return !this.spentSinceRead && this.now() - this.readAt < READ_EVERY_MS && !isExhausted(this.reading)
+  }
+
+  /**
+   * The refusal of a Free account whose usage is used up.
+   * @param reading - the reading that found it so.
+   * @returns the refusal, or undefined when the page that upgrades the account cannot be found.
+   */
+  private async offer(reading: ExhaustedReading): Promise<UsageOffer | undefined> {
+    const url = await this.upgradeUrl(reading)
+    return url === undefined ? undefined : usageOffer(url, reading, this.spending())
   }
 
   /**
    * The page that upgrades a Free account to Pro: its Pro offer's, which the account service checked is its own plans
    * page, or else the page that buys Pro at its price.
-   * @param reading - the last reading of the account.
+   * @param reading - the reading of the account.
    * @returns its URL, or undefined without an offer and without an account service or a readable page origin.
    */
-  private async upgradeUrl(reading: Reading | undefined): Promise<string | undefined> {
-    return reading?.offer?.url ?? await this.pageUrl(UPGRADE_PATH)
+  private async upgradeUrl(reading: Reading): Promise<string | undefined> {
+    return reading.offer?.url ?? await this.pageUrl(UPGRADE_PATH)
   }
 
   /**
@@ -530,29 +447,6 @@ export class FreePlan {
     }
   }
 
-  private load(): Promise<void> {
-    this.loading ??= (async () => {
-      let text: string
-      try {
-        text = await readFile(this.file, 'utf8')
-      } catch (error) {
-        // A missing file holds no choice; any other failure is reported, and no choice holds.
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') this.ctx.logger.warn(`game-mcp: the choice to stay on Free could not be read: ${String(error)}`)
-        return
-      }
-      let json: unknown
-      try {
-        json = JSON.parse(text)
-      } catch (_malformed) {
-        // A file that is not JSON holds no choice.
-        return
-      }
-      const parsed = storedChoice.safeParse(json)
-      if (parsed.success) this.until = Date.parse(parsed.data.until)
-    })()
-    return this.loading
-  }
-
   /**
    * Read the account now, one reading at a time.
    * @returns the reading, the last one when the account service cannot answer, or undefined without either.
@@ -565,38 +459,38 @@ export class FreePlan {
   private async readAccount(): Promise<Reading | undefined> {
     const account = this.ctx.get('deepseekAccount')
     if (account === undefined) return undefined
+    // A call that spends the usage and ends during the read may have used it up after the service answered.
+    this.spentSinceRead = false
     try {
       const balance = await within(account.getBalance(SERVER_CLIENT), READ_TIMEOUT_MS)
-      // Signed out, or a balance the service could not read: the last reading stands.
-      if (balance === null || balance.status !== 'ready') return this.reading
+      // Signed out, or the sign-in changed during the read: no reading holds, and the next call reads the account.
+      if (balance === null) {
+        this.reading = undefined
+        this.readAt = Number.NEGATIVE_INFINITY
+        return undefined
+      }
+      this.readAt = this.now()
+      // A balance the service could not read: the last reading stands.
+      if (balance.status !== 'ready') return this.reading
       const allowance = balance.allowance
       const refreshesAt = allowance?.refreshesAt === undefined ? Number.NaN : Date.parse(allowance.refreshesAt)
       const usedUp = allowance?.usedUp === true && allowance.unlimited !== true
       const rechargeFailure = allowance?.autoRecharge?.failure
       this.reading = {
-        at: this.now(),
         ...allowance?.plan === undefined ? {} : { plan: allowance.plan },
         usedUp,
-        exhausted: usedUp && allowance.plan === 'free',
+        // With auto recharge on, the account's next request that spends usage charges a recharge, which a refused call
+        // would never make.
+        exhausted: usedUp && allowance.plan === 'free' && allowance.autoRecharge?.enabled !== true,
         ...Number.isFinite(refreshesAt) ? { refreshesAt } : {},
         ...rechargeFailure === undefined ? {} : { rechargeFailure },
         ...allowance?.proOffer === undefined ? {} : { offer: allowance.proOffer },
       }
+      return this.reading
     } catch (error) {
+      this.readAt = this.now()
       this.ctx.logger.warn(`game-mcp: the account's usage could not be read: ${error instanceof Error ? error.message : String(error)}`)
       return this.reading
-    }
-    // An upgrade, new credits, or a new month ends the choice: once the usage is used up again, the user is asked again.
-    if (this.until !== undefined && !this.reading.exhausted) await this.forget()
-    return this.reading
-  }
-
-  private async forget(): Promise<void> {
-    this.until = undefined
-    try {
-      await rm(this.file, { force: true })
-    } catch (error) {
-      this.ctx.logger.warn(`game-mcp: the ended choice to stay on Free could not be removed: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
 }

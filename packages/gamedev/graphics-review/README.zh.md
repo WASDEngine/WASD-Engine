@@ -59,7 +59,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 ### 连接的 agent
 
-通过 WASD Engine 的 MCP 服务器连接的 agent 在 provider `graphics`（标题为 Graphics review）下使用该工具，无需 Session：`image` 必须是绝对路径，工具标记为只读。它们的调用按图片所在的游戏项目统计一项工作的审查次数，在同一个游戏上工作的所有连接的 agent 共用这一计数，辅助 agent 也不例外，因此它们看到的 `work` 描述要求每个 agent 给自己的工作起一个独有的名称，例如它那一批的名称。服务器指令中的 provider 描述要求 agent 对自己制作的每批画面审查三次，每次都按审查修改，对运行中的游戏审查一次；它的指南（`plugin` 为 `graphics` 的 `search_game_tools` 会返回该指南）说明了具体做法。该 provider 会消耗账号的 AI 用量（`spendsUsage`），因此用量已用完的 Free 账号继续使用 Free 期间，服务器不向连接的 agent 提供它的任何工具（[用完 AI 用量的 Free 账号](../game-mcp/README.zh.md#free-accounts-whose-usage-is-used-up)）。
+通过 WASD Engine 的 MCP 服务器连接的 agent 在 provider `graphics`（标题为 Graphics review）下使用该工具，无需 Session：`image` 必须是绝对路径，工具标记为只读。它们的调用按图片所在的游戏项目统计一项工作的审查次数，在同一个游戏上工作的所有连接的 agent 共用这一计数，辅助 agent 也不例外，因此它们看到的 `work` 描述要求每个 agent 给自己的工作起一个独有的名称，例如它那一批的名称。服务器指令中的 provider 描述要求 agent 对自己制作的每批画面审查三次，每次都按审查修改，对运行中的游戏审查一次；它的指南（`plugin` 为 `graphics` 的 `search_game_tools` 会返回该指南）说明了具体做法。该 provider 会消耗账号的 AI 用量（`spendsUsage`），因此每次调用它之后服务器都会重新读取账号；账号使用 Free 且用量已用完期间，服务器拒绝所有调用（[用完 AI 用量的 Free 账号](../game-mcp/README.zh.md#free-accounts-whose-usage-is-used-up)）。
 
 -----
 
