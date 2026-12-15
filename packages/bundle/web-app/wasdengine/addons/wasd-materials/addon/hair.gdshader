@@ -14,6 +14,7 @@ uniform vec3 tint : source_color = vec3(1.0);
 uniform sampler2D grain : filter_linear_mipmap_anisotropic, repeat_enable;
 // How many strands lie side by side across the picture, and which way they run in it: down it, or across.
 uniform float strands : hint_range(20.0, 600.0) = 220.0;
+uniform bool underlayer = false;
 uniform bool strands_across = false;
 // How bright the band of light across the strands is.
 uniform float sheen : hint_range(0.0, 2.0) = 1.0;
@@ -45,8 +46,16 @@ void fragment() {
 	float threads = sin(TAU * path) * 0.63 + sin(TAU * (path * 1.63 + lock)) * 0.37;
 	fiber = clamp(fiber + 0.29 * resolved * threads, 0.0, 1.0);
 	ALBEDO *= 0.95 + 0.29 * resolved * threads;
+	// The fitted cap receives less light below the separate layers of strands.
+	if (underlayer) {
+		ALBEDO *= 0.48;
+		straight *= 0.31;
+	}
 	// Of the strands, the share that the mesh says is there: all of them where the hair is whole.
 	float kept = smoothstep(0.0, 0.25, COLOR.a * 1.25 - fiber * 0.55 - lock * 0.45 + 0.08);
+	if (underlayer) {
+		kept = smoothstep(0.03, 0.80, COLOR.a) * (0.78 + 0.22 * kept);
+	}
 	ALPHA = shown.a * kept;
 }
 

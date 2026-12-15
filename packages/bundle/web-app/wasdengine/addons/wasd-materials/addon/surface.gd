@@ -14,6 +14,7 @@ const SKIN_SHADER := preload("res://addons/wasd_materials/skin.gdshader")
 const EYE_SHADER := preload("res://addons/wasd_materials/eye.gdshader")
 const MOUTH_SHADER := preload("res://addons/wasd_materials/mouth.gdshader")
 const GARMENT_SHADER := preload("res://addons/wasd_materials/garment.gdshader")
+const STRANDS_SHADER := preload("res://addons/wasd_materials/strands.gdshader")
 const HAIR_SHADER := preload("res://addons/wasd_materials/hair.gdshader")
 const LASH_SHADER := preload("res://addons/wasd_materials/lash.gdshader")
 const CUTOUT_SHADER := preload("res://addons/wasd_materials/cutout.gdshader")
@@ -441,10 +442,12 @@ static func human(root: Node) -> Dictionary:
 			continue
 		# The parts that the mesh's materials name. The mesh keeps its own materials, so a second call sees the same.
 		var named := {}
+		var layered := false
 		for surface: int in mesh.mesh.get_surface_count():
 			for material: Material in [mesh.mesh.surface_get_material(surface), mesh.get_active_material(surface)]:
 				if material != null and _human_part(material.resource_name) != "":
 					named[_human_part(material.resource_name)] = true
+					layered = layered or material.resource_name.to_lower().begins_with("wasd_hair_strands")
 		var by_mesh := _human_part(mesh.name)
 		var kinds := {}
 		# The name that told each surface's part, for brows among lashes and for curls.
@@ -489,9 +492,18 @@ static func human(root: Node) -> Dictionary:
 				var brows := by.contains("brow")
 				mesh.set_surface_override_material(surface, lashes(material.albedo_texture, material.albedo_color, 0.5 if brows else 1.0, 0.0 if brows else 1.0))
 				continue
+			if kind == "hair" and by.begins_with("wasd_hair_strands"):
+				var locks := ShaderMaterial.new()
+				locks.shader = STRANDS_SHADER
+				locks.set_shader_parameter(&"parted", String(mesh.name).to_lower().contains("long01"))
+				locks.set_shader_parameter(&"picture", material.albedo_texture if material.albedo_texture != null else _white())
+				mesh.set_surface_override_material(surface, locks)
+				continue
 			if kind == "hair":
 				# The mpfb guide's humans name the material of curly hair with "curl".
-				mesh.set_surface_override_material(surface, hair(material.albedo_texture, material.albedo_color, {"straight": 0.0 if by.contains("curl") else 1.0}))
+				var cap := hair(material.albedo_texture, material.albedo_color, {"straight": 0.0 if by.contains("curl") else 1.0})
+				cap.set_shader_parameter(&"underlayer", layered)
+				mesh.set_surface_override_material(surface, cap)
 				continue
 			if kind == "cutout":
 				# Cloth with holes, and hair that does not say what it is: cut out, not blended. Every pixel is either
