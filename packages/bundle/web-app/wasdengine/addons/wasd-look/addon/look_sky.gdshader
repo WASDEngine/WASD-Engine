@@ -21,12 +21,8 @@ uniform float sun_shine = 1.0;
 uniform float sun_size = 1.6;
 // How far the glow around the disc reaches: 1 is a clear day, 3 a hazy sunset.
 uniform float sun_glow = 1.0;
-uniform sampler2D cloud_noise : repeat_enable, filter_linear_mipmap;
-uniform float clouds : hint_range(0.0, 1.0) = 0.35;
+#include "res://addons/wasd_look/clouds.gdshaderinc"
 uniform vec3 cloud_color : source_color = vec3(1.0);
-// Where the clouds have drifted to, in turns of the noise. The finer layers move by whole multiples of it, so that
-// a turn of 1 is the same sky as 0.
-uniform vec2 cloud_offset = vec2(0.0);
 uniform float cloud_depth = 0.0;
 uniform float stars : hint_range(0.0, 1.0) = 0.0;
 
@@ -49,19 +45,8 @@ float wasd_cloud_thickness(vec2 at, out float heavy) {
 	return clamp(thickness - fine * 0.55 * (1.0 - thickness), 0.0, 1.0);
 }
 
-// Integrate a finite cloud layer between a flatter base and a turbulent cap.
-// Sample the same density toward the sun to light exposed edges and shade hollows.
 float wasd_bank(vec2 p, float h) {
-	const mat2 turn = mat2(vec2(0.8,0.6),vec2(-0.6,0.8));
-	vec2 shear = vec2(-0.031,0.018)*h;
-	float a = textureLod(cloud_noise, p*0.107+cloud_offset+shear, 0.0).r;
-	float b = textureLod(cloud_noise, turn*p*0.317+cloud_offset*2.0+vec2(0.37,0.11)-shear, 0.0).r;
-	float c = textureLod(cloud_noise, p*0.987+cloud_offset*3.0+vec2(0.71,0.53)+shear*3.1, 0.0).r;
-	float d = textureLod(cloud_noise, turn*p*2.31+cloud_offset*5.0+shear*5.0, 0.0).r;
-	float lacy = textureLod(cloud_noise, turn*p*5.78+cloud_offset*7.0-h*0.17,0.0).r;
-	float weather = a*0.53 + b*0.231 + c*0.137 + d*0.064 + lacy*0.038;
-	float profile = 0.18*h*h + 0.11*exp(-h*15.0);
-	return smoothstep(0.0,0.111,weather-mix(0.75,0.23,clouds)-profile);
+	return smoothstep(0.0,0.111,wasd_density(p,h));
 }
 
 vec4 wasd_banks(vec3 eye, vec3 sun, vec3 sky_light, vec3 sunlight, vec3 tint) {

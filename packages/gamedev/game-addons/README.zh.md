@@ -27,7 +27,7 @@ kind: "package-reference"
 
 启用 WASD Look 后，`workspace/game-project-created` 用 `.wasdengine/visuals.pending` 标记新文件夹。首次运行或导出时，`godot/prepare-project` 在文件锁保护下安装扩展并删除标记。已有项目保持原样，移除的扩展不会自动重装。首次运行前可在 `[wasd]` 中设置 `visuals/enabled=false` 退出自动安装。未布光的 3D 世界可用 F8 切换风格与画质。WASD Look 指南介绍了设置、材质贴图、局部探针和静态关卡的 Polish Lighting 脚本。
 
-室外场景可参阅 [WASD Look 指南](../../bundle/web-app/wasdengine/addons/wasd-look/SKILL.md)，了解按种子生成地形、设置材质贴图、布置相机和按需检查画面的方法。自然和电影风格会适应大型地形，可用 `visuals/adaptive=false` 关闭。地形仅在显式启用时生成。WASD Look 1.4 可生成杜松枝条、地被植物和风化岩石。用 `ruggedness` 调节山脊起伏，在高画质下用 `valley_mist` 调节低处的雾气。搭配 WASD Water 1.1 时，`fill_lake()` 会启用透视倒影。画面检查仅在调用时于本地读取当前视口。
+室外场景可参阅 [WASD Look 指南](../../bundle/web-app/wasdengine/addons/wasd-look/SKILL.md)，了解按种子生成地形、设置材质贴图、布置相机和按需检查画面的方法。自然和电影风格会适应大型地形，可用 `visuals/adaptive=false` 关闭。地形仅在显式启用时生成。WASD Look 1.5 会在小径两侧成片生成灌木和野花。用 `understory` 调节植被密度，用 `ruggedness` 调节山脊起伏。在高画质下，用 `cloud_shadows` 调节移动的云影，用 `valley_mist` 调节低处的雾气。搭配 WASD Water 1.1 时，`fill_lake()` 会启用透视倒影。画面检查仅在调用时于本地读取当前视口。
 
 ### 默认组合
 

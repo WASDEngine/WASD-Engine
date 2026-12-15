@@ -27,7 +27,7 @@ func _quad(a: int, b: int, c: int, d: int) -> void:
 	faces.append_array(PackedInt32Array([a, b, c, c, b, d]))
 
 
-func mesh() -> ArrayMesh:
+func mesh(lod_error := 0.056) -> ArrayMesh:
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
@@ -41,7 +41,7 @@ func mesh() -> ArrayMesh:
 	# At a distance, draw fewer sprays per crown and fewer blades per clump.
 	var lods := {}
 	if not distant_faces.is_empty():
-		lods[0.056] = distant_faces
+		lods[lod_error] = distant_faces
 	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], lods)
 	return result
 
@@ -96,6 +96,7 @@ func stone(cuts: int) -> ArrayMesh:
 
 
 func _branch(start: Vector3, end: Vector3, radius: float, tip: float, sides: int, bends: int) -> PackedVector3Array:
+	var base := verts.size()
 	var spine := PackedVector3Array()
 	var direction := end - start
 	var u := direction.cross(Vector3.BACK).normalized()
@@ -125,6 +126,18 @@ func _branch(start: Vector3, end: Vector3, radius: float, tip: float, sides: int
 			_vertex(center + norm*r, norm, float(i)/sides * maxf(0.16, radius*7.8) + 0.046*sin(t*PI), t * direction.length() * 0.54, tint)
 			if step and i:
 				_quad(k - sides - 2, k - 1, k - sides - 1, k)
+	# Beyond the twig scale, keep the main forks. Reuse every other ring
+	# and vertex, including the seam and end ring on odd-sided branches.
+	if radius > 0.03:
+		var stride := sides+1
+		for row in range(0,bends,2):
+			var lo := base+row*stride
+			var hi := base+mini(row+2,bends)*stride
+			for col in range(0,sides,2):
+				var next := mini(col+2,sides)
+				distant_faces.append_array(PackedInt32Array([
+					lo+col,hi+col,lo+next,lo+next,hi+col,hi+next
+				]))
 	return spine
 
 
@@ -189,8 +202,8 @@ func juniper(crown: RefCounted) -> Array:
 					var normal := (dir+_axis(m*2.4)*0.73+Vector3.UP*rng.randf_range(-0.16,0.72)).normalized()
 					var tint := hue*rng.randf_range(0.91,1.72)*(0.61+0.12*m)
 					tint.a = 1.0
-					crown._spray(twig[mini(2,m)],size*rng.randf_range(0.64,1.06),normal,tint)
-	return [mesh(), crown.mesh()]
+					crown._spray(twig[mini(2,m)],size*rng.randf_range(0.72,1.27),normal,tint)
+	return [mesh(0.034), crown.mesh()]
 
 
 func meadow(variant: int, flowers: bool) -> ArrayMesh:

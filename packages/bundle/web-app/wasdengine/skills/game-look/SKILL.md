@@ -30,7 +30,7 @@ Five lines in the design document, before any scene:
 
 Keep characters, textures, lighting and UI in the same style.
 
-For mountain lakes or woodland trails, start with WasdLandscape3D and wasd-water. Read the wasd-look landscape guide. Vary the seed, relief, ruggedness, cover and valley_mist. On High, check that the distant forest separates from the ridge. Use land.fill_lake(water) for perspective reflections on desktop. Use texture maps with WasdOutdoorMaterials. Frame the path and peak with land.compose() and avoid obstacles with land.camera_position(). For other layouts use WasdComposition.choose().
+For mountain lakes or woodland trails, start with WasdLandscape3D and wasd-water. Read the wasd-look landscape guide. Vary the seed, relief, ruggedness, ground_cover and understory. On High, tune valley_mist and cloud_shadows. Check the trail in sun and shade. Use land.fill_lake(water) for perspective reflections on desktop. Use texture maps with WasdOutdoorMaterials. Frame the path and peak with land.compose() and avoid obstacles with land.camera_position(). For other layouts use WasdComposition.choose().
 
 ## 2. Light: `wasd-look`
 

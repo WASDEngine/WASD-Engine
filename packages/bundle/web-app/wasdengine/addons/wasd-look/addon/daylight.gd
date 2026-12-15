@@ -2,6 +2,8 @@
 ## Calibrate outdoor light to the distance to the skyline, independent of the shadow budget.
 extends RefCounted
 
+const CloudShade := preload("res://addons/wasd_look/cloud_shade.gd")
+
 
 static func distance(scene: Node, camera: Camera3D) -> float:
 	var view := camera.get_viewport()
@@ -22,7 +24,7 @@ static func distance(scene: Node, camera: Camera3D) -> float:
 # Limit the denser layer to generated basins with a known water level.
 static func reset(rig: WasdLook3D) -> void:
 	for child in rig.get_children():
-		if child is FogVolume and child.has_meta(&"wasd_mist"):
+		if child is CloudShade or (child is FogVolume and child.has_meta(&"wasd_mist")):
 			child.free()
 	rig.environment.volumetric_fog_enabled = false
 	rig.environment.fog_aerial_perspective = 0.0
@@ -30,13 +32,19 @@ static func reset(rig: WasdLook3D) -> void:
 	rig.environment.sky.sky_material.set_shader_parameter("cloud_depth", 0.0)
 
 
-static func _mist(rig: WasdLook3D, metres: float) -> void:
+static func _atmosphere(rig: WasdLook3D, metres: float) -> void:
 	if rig.quality < 2 or RenderingServer.get_current_rendering_method() != "forward_plus":
 		return
 	for land in rig.get_tree().get_nodes_in_group(&"wasd_landscape"):
-		if not land is WasdLandscape3D or land.valley_mist <= 0.0 or land.get_viewport() != rig.get_viewport():
+		if not land is WasdLandscape3D or land.get_viewport() != rig.get_viewport():
 			continue
 		if land != rig.get_parent() and not rig.get_parent().is_ancestor_of(land):
+			continue
+		var shade := CloudShade.new()
+		shade.name = "CloudShade"
+		shade.landscape = land
+		rig.add_child(shade)
+		if land.valley_mist <= 0.0:
 			continue
 		var env := rig.environment
 		env.volumetric_fog_enabled = true
@@ -63,9 +71,9 @@ static func apply(rig: WasdLook3D, angle: float, metres: float, cinematic: bool)
 	var wide := smoothstep(80.0, 820.0, metres)
 	var light := {
 		"sun_elevation": 28.0 if cinematic else 41.0,
-		"sun_azimuth": angle + 106.0,
-		"sun_energy": 2.51 if cinematic else 2.15,
-		"sun_color": Color("ffe6c7") if cinematic else Color("fff2dd"),
+		"sun_azimuth": angle + (138.0 if cinematic else 106.0),
+		"sun_energy": 2.65 if cinematic else 2.15,
+		"sun_color": Color("ffebce") if cinematic else Color("fff2dd"),
 		"ambient": 1.03, "exposure": lerpf(1.02, 0.89, wide),
 		"sky_top": Color("204979"), "sky_horizon": Color("d5e2ea"),
 		"clouds": 0.415, "contrast": 1.077, "saturation": 1.025,
@@ -78,13 +86,13 @@ static func apply(rig: WasdLook3D, angle: float, metres: float, cinematic: bool)
 	env.fog_aerial_perspective = 0.12
 	env.fog_sun_scatter = 0.04
 	env.sky.sky_material.set_shader_parameter("cloud_depth", 1.0 if rig.quality >= 2 else 0.0)
-	_mist(rig, metres)
+	_atmosphere(rig, metres)
 	rig.sun.directional_shadow_max_distance = clampf(metres * 0.18, 65.0, 114.0) if rig.quality >= 2 else 72.0
 	var fill := DirectionalLight3D.new()
 	fill.name = "SkyFill"
 	fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	fill.shadow_enabled = false
 	fill.rotation_degrees = Vector3(-53.0, -angle + 39.0, 0)
-	fill.light_energy = lerpf(0.29, 0.41, wide)
-	fill.light_color = Color("c9dfff")
+	fill.light_energy = lerpf(0.29, 0.42, wide)
+	fill.light_color = Color("bddaff")
 	rig.add_child(fill)

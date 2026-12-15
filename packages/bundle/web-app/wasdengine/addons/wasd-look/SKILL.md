@@ -1,9 +1,9 @@
 ---
 name: wasd-look
-description: WASD Look 1.4.0 lights 3D scenes. Use for landscape generation, terrain materials, camera composition, shot review, lighting, probes and baking.
+description: WASD Look 1.5.0 lights 3D scenes. Use for landscape generation, terrain materials, camera composition, shot review, lighting, probes and baking.
 ---
 
-# WASD Look 1.4.0
+# WASD Look 1.5.0
 
 New WASD games install this pack on first play when allowed. The WasdVisuals autoload lights the main viewport once it has a 3D camera. An authored environment, camera environment or directional light takes precedence. To control time or use a custom sky, add one WasdLook3D as below. It owns the environment, sun and bounce light.
 
@@ -15,7 +15,7 @@ The first camera gets one local probe. For rooms, put up to eight Marker3D nodes
 
 ## Outdoor scenes
 
-Read [Landscape generation](references/landscape.md) to create terrain, faulted ridges, trails, branching junipers and weathered stone with `WasdLandscape3D`, texture them with `WasdOutdoorMaterials`, use fill_lake() for WASD Water reflections and choose a clear opening view. Natural and Cinematic estimate distance from terrain bounds or `skyline_metres` on a node in group `wasd_landscape`. Set `visuals/adaptive=false` to keep fixed lighting. Supply optional roughness maps. On Forward+ High, adjust valley_mist for depth. Web uses distance fog without FogVolume or the layered sky. For a rendered check use `return await WasdShotReview.capture(root.get_camera_3d())` in a godot_play code step and inspect the shot.
+Read [Landscape generation](references/landscape.md) to create terrain, faulted ridges, trails, branching junipers and weathered stone with `WasdLandscape3D`, texture them with `WasdOutdoorMaterials`, use fill_lake() for WASD Water reflections and choose a clear opening view. Natural and Cinematic estimate distance from terrain bounds or `skyline_metres` on a node in group `wasd_landscape`. Set `visuals/adaptive=false` to keep fixed lighting. Supply optional roughness maps. Tune understory density. On Forward+ High, adjust valley_mist and cloud_shadows. Web uses distance fog without FogVolume or the layered sky. For a rendered check use `return await WasdShotReview.capture(root.get_camera_3d())` in a godot_play code step and inspect the shot.
 
 ## Polish Lighting
 

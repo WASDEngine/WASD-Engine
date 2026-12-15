@@ -2,6 +2,7 @@
 ## Clustered placement in terrain coordinates. Only the walking corridor needs solid obstacles.
 extends RefCounted
 
+const Understory := preload("res://addons/wasd_look/understory.gd")
 const Sprays := preload("res://addons/wasd_look/sprays.gd")
 const Growth := preload("res://addons/wasd_look/growth.gd")
 const Ground := preload("res://addons/wasd_look/highlands.gd")
@@ -11,6 +12,8 @@ var ground: Ground
 var surfaces: Materials
 var detail_layer := 1
 var obstacles: Array[Vector4] = []
+## Share one cloud field across the generated materials, including all instances.
+var daylight_surfaces: Array[ShaderMaterial] = []
 var _cells: Dictionary = {}
 var _rng := RandomNumberGenerator.new()
 var _groups: Dictionary = {}
@@ -27,7 +30,7 @@ func _new() -> Growth:
 	return Growth.new(_rng.randi())
 
 
-func grow(root: Node3D, cover: float, density: float) -> void:
+func grow(root: Node3D, cover: float, density: float, understory := 1.0) -> void:
 	var granite := surfaces.terrain(true)
 	var leaves := surfaces.foliage(null, 0.057)
 	for i in 6:
@@ -50,16 +53,23 @@ func grow(root: Node3D, cover: float, density: float) -> void:
 		_models.Pines = [_new().conifer(), pines, 0.0]
 		_forest(density)
 		_saplings(density)
+		_lakeside(density)
 	# Changes in the distant forest must not move the boulders or trail plants.
 	_rng.seed = ground.noise.seed ^ 36751
 	_bank()
 	_rng.seed = ground.noise.seed ^ 25423
 	_carpet(cover)
+	if cover*understory > 0.0:
+		_rng.seed = ground.noise.seed ^ 58271
+		_models.Turf = [Understory.new(_rng.randi()).turf(), leaves, 26.0]
+		_models.Shrub = [Understory.new(_rng.randi()).shrub(), leaves, 70.0]
+		_models.Lupine = [Understory.new(_rng.randi()).lupine(), leaves, 37.0]
+		_verge(cover*understory)
 	_flush(root)
 
 
 func _place(kind: String, p: Vector3, scale: Vector3, turn: float) -> void:
-	var cell_size := 9.0 if kind.begins_with("Sedge") else 16.0
+	var cell_size := 9.0 if kind == "Turf" or kind.begins_with("Sedge") else 16.0
 	if kind == "Pines":
 		cell_size = ground.span * 0.29
 	var key := (Vector2(p.x, p.z) / cell_size).floor()
@@ -75,6 +85,8 @@ func _place(kind: String, p: Vector3, scale: Vector3, turn: float) -> void:
 func _flush(root: Node3D) -> void:
 	for kind: String in _groups:
 		var data: Array = _models[kind]
+		if not daylight_surfaces.has(data[1]):
+			daylight_surfaces.append(data[1])
 		var group := Node3D.new()
 		group.name = kind
 		root.add_child(group)
@@ -89,9 +101,9 @@ func _flush(root: Node3D) -> void:
 			node.multimesh = batch
 			node.material_override = data[1]
 			node.visibility_range_end = data[2]
-			if kind == "Rosette" or kind.begins_with("Sedge") or kind.begins_with("Flowers") or kind == "Pebble":
+			if kind in ["Rosette", "Turf", "Shrub", "Lupine"] or kind.begins_with("Sedge") or kind.begins_with("Flowers") or kind == "Pebble":
 				node.layers = detail_layer
-			if kind == "Pines" or kind == "Pebble" or kind.begins_with("Flowers"):
+			if kind in ["Pines", "Pebble", "Turf", "Lupine"] or kind.begins_with("Flowers"):
 				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			group.add_child(node)
 	_groups.clear()
@@ -262,3 +274,67 @@ func _carpet(cover: float) -> void:
 		var p := ground.point(ground.trail_x(z)+d, z)
 		var scale := _rng.randf_range(0.023, 0.121)*clampf(absf(d), 0.34, 1.57)
 		_place("Pebble", p, Vector3(scale, scale*0.51, scale), _rng.randf()*TAU)
+
+
+# Sow clumps across the verge, then grow colonies around scattered parent plants.
+# Sample the trail again at each offset so the inside of a bend stays walkable.
+func _verge(amount: float) -> void:
+	for i in int(ground.reach*252.0*amount):
+		var z := _rng.randf_range(-ground.reach,ground.reach)
+		var d := _rng.randf_range(-5.3,3.9)
+		var x := ground.trail_x(z)+d
+		var patch := ground.n(x*0.68,z*0.68)
+		if absf(d) < 0.91+0.18*patch or patch < -0.59:
+			continue
+		var p := ground.point(x,z)
+		if p.y < 0.108:
+			continue
+		var s := _rng.randf_range(0.67,1.21)*(1.0+0.32*patch)
+		_place("Turf",p,Vector3(s,s*s,s),_rng.randf()*TAU)
+	_rng.seed = ground.noise.seed ^ 60149
+	for i in int(ground.reach*5.7*amount):
+		var z := _rng.randf_range(-ground.reach,ground.reach)
+		var bush := i%3!=0
+		var d := _rng.randf_range(-12.8,-1.9) if bush else _rng.randf_range(-3.7,-1.14)
+		if i%5<2:
+			d = _rng.randf_range(1.26,3.85)
+		var x := ground.trail_x(z)+d
+		var patch := ground.n(x*0.29,z*0.29)
+		var extent := _rng.randf_range(0.54,1.71)
+		for j in (6 if bush else 8):
+			var px := x+_rng.randfn(0.0,0.38)*extent
+			var pz := z+_rng.randfn(0.0,0.73)*extent
+			var setback := absf(px-ground.trail_x(pz))
+			if setback < (1.54 if bush else 1.09):
+				continue
+			var p := ground.point(px,pz)
+			if p.y < 0.16 or blocked(p-Vector3.UP*0.5,0.04):
+				continue
+			var s := _rng.randf_range(0.62,1.16)*(1.0+patch*0.37)
+			if bush:
+				s *= smoothstep(0.2,2.51,setback)
+				if d>0:
+					s *= 0.68
+			_place("Shrub" if bush else "Lupine",p,Vector3.ONE*s,_rng.randf()*TAU)
+
+
+# Low, uneven stands break up the bare strip between the water and the main forest.
+# Keep the crossed silhouettes outside the walkable part of the basin.
+func _lakeside(density: float) -> void:
+	_rng.seed = ground.noise.seed ^ 31877
+	for i in int(ground.span*8.0*density):
+		var angle := _rng.randf()*TAU
+		var rim := Vector2(cos(angle)*0.5,sin(angle)*0.59)
+		var site := Vector2(ground.span*0.5,0)+rim*(ground.span+_rng.randf_range(-46.0,132.0))
+		if absf(site.x)<42.0 and absf(site.y)<ground.reach+26.0:
+			continue
+		var stand := ground.n(site.x*0.047,site.y*0.047)
+		if stand < -0.4:
+			continue
+		for j in 6:
+			var p := ground.point(site.x+_rng.randf_range(-7.0,7.0),site.y+_rng.randf_range(-7.0,7.0))
+			if p.y<0.36 or p.y>14.0 or absf(p.y-ground.height(p.x,p.z+2.0))>1.1:
+				continue
+			var s := _rng.randf_range(0.24,0.69)*(1.0+stand*0.44)
+			var h := s*_rng.randf_range(0.87,1.51)
+			_place("Pines",p-Vector3.UP*0.21,Vector3(s,h,s),_rng.randf()*TAU)

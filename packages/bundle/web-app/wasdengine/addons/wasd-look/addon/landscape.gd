@@ -14,6 +14,10 @@ const Views := preload("res://addons/wasd_look/composition.gd")
 ## How strongly fault lines and gullies cut into the ridges above the lake.
 @export_range(0.0, 1.5) var ruggedness := 1.0
 @export_range(0.0, 2.0) var ground_cover := 1.0
+## Multiplier for the low grass, shrubs and lupines within the ground cover.
+@export_range(0.0, 2.0) var understory := 1.0
+## Cloud shade on generated surfaces in the High outdoor daylight rig.
+@export_range(0.0, 1.0) var cloud_shadows := 0.85
 @export_range(0.0, 2.0) var woodland := 1.0
 @export_range(0.0, 1.5) var snow_line := 0.79
 ## Strength of the low layer in the High outdoor daylight rig. Zero disables the volume.
@@ -49,7 +53,8 @@ func generate() -> void:
 	_world.add_child(bed)
 	plants = Plants.new(ground, materials)
 	plants.detail_layer = detail_layer
-	plants.grow(_world, clampf(ground_cover, 0.0, 2.0), clampf(woodland, 0.0, 2.0))
+	plants.daylight_surfaces.append(bed.material_override)
+	plants.grow(_world, clampf(ground_cover, 0.0, 2.0), clampf(woodland, 0.0, 2.0), clampf(understory, 0.0, 2.0))
 	var shelter := plants.shelter()
 	(bed.material_override as ShaderMaterial).set_shader_parameter("shelter", shelter)
 	set_meta(&"skyline_metres", ground.peak.length())

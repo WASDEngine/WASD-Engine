@@ -371,6 +371,7 @@ func _run() -> void:
 	hills.lake_span = 240
 	hills.ground_cover = 0.04
 	hills.woodland = 0.05
+	hills.detail_layer = 2
 	add_child(hills)
 	var start := hills.trail(0)
 	var heading := hills.compose()
@@ -399,7 +400,23 @@ func _run() -> void:
 		var tips: Texture2D = batch.material_override.get_shader_parameter("tips")
 		if tips == null or not tips.get_image().has_mipmaps() or tips.get_image().get_pixel(0,0).a > 0.0:
 			return _fail("missing transparent mipmapped foliage for "+group)
+	var obstacles := hills.plants.obstacles.duplicate()
+	for group in ["Turf", "Shrub", "Lupine"]:
+		if not hills.has_node("Basin/"+group):
+			return _fail("missing understory group "+group)
+		for batch: MultiMeshInstance3D in hills.get_node("Basin/"+group).get_children():
+			if batch.layers != 2 or batch.visibility_range_end <= 0.0:
+				return _fail("understory visibility in "+group)
+			for i in batch.multimesh.instance_count:
+				var root := batch.multimesh.get_instance_transform(i).origin
+				if absf(root.x-hills.ground.trail_x(root.z)) < 0.72 or root.y < 0.1:
+					return _fail("understory on the trail or underwater")
+	hills.understory = 0.0
 	hills.generate()
+	if hills.has_node("Basin/Turf") or hills.has_node("Basin/Shrub") or hills.has_node("Basin/Lupine") or not hills.has_node("Basin/Sedge0"):
+		return _fail("understory opt-out must keep the meadow")
+	if obstacles != hills.plants.obstacles or not heading.is_equal_approx(hills.compose()):
+		return _fail("vegetation density changed solid obstacles or composition")
 	if not peak.is_equal_approx(hills.ground.peak):
 		return _fail("ridge did not reproduce from the seed")
 	if not is_equal_approx(sample, hills.height_at(3, 15)) or hills.get_child_count() != 1:
@@ -408,9 +425,31 @@ func _run() -> void:
 	var rig := WasdVisuals.look
 	if not rig.has_node("SkyFill") or not is_equal_approx(rig.environment.fog_density, 0.48 / hills.ground.peak.length()):
 		return _fail("outdoor light scale")
-	if rig.environment.volumetric_fog_enabled or rig.has_node("ValleyMist") or rig.environment.sky.sky_material.get_shader_parameter("cloud_depth") != 0.0:
+	if rig.has_node("CloudShade") or rig.environment.volumetric_fog_enabled or rig.has_node("ValleyMist") or rig.environment.sky.sky_material.get_shader_parameter("cloud_depth") != 0.0:
 		return _fail("Compatibility enabled high outdoor effects")
+	# Exercise the same lifecycle as High, without requiring volumetric fog.
+	var shade_driver := preload("res://addons/wasd_look/cloud_shade.gd").new()
+	shade_driver.landscape = hills
+	rig.add_child(shade_driver)
+	var sky := rig.environment.sky.sky_material as ShaderMaterial
+	var source: Texture2D = sky.get_shader_parameter("cloud_noise")
+	for mat in hills.plants.daylight_surfaces:
+		if mat.get_shader_parameter("cloud_noise") != source or mat.get_shader_parameter("cloud_shadows") <= 0.0:
+			return _fail("cloud shading did not use the active sky")
+	var surface := hills.plants.daylight_surfaces[0]
+	rig.clouds = 0.0
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if surface.get_shader_parameter("cloud_shadows") != 0.0:
+		return _fail("clear sky still casts cloud shadows")
+	rig.clouds = 0.4
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if surface.get_shader_parameter("cloud_offset") != sky.get_shader_parameter("cloud_offset") or surface.get_shader_parameter("cloud_shadows") <= 0.0:
+		return _fail("cloud shadows did not follow sky motion")
 	WasdVisuals.configure(1, 1)
+	if surface.get_shader_parameter("cloud_shadows") != 0.0 or surface.get_shader_parameter("cloud_noise") != null:
+		return _fail("outdoor shade survived a rig reset")
 	if rig.find_children("SkyFill*", "DirectionalLight3D", false, false).size() != 1:
 		return _fail("duplicate sky fill")
 	var black := Image.create(4, 4, false, Image.FORMAT_RGB8)

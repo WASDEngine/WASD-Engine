@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: CC0-1.0
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://addons/wasd_look/skylight.gdshaderinc"
 uniform sampler2D tips : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform bool cutout = false;
 uniform bool distant = false;
 uniform float wind = 0.035;
 varying float vigour;
+varying vec3 leaf_position;
 
 void vertex() {
 	vec3 p = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
+	leaf_position = p;
 	vigour = 0.5+0.25*sin(p.x*0.83 + p.z*2.46) + 0.25*sin(p.x*6.51 - p.z*0.94);
 	float wave = sin(p.z * 1.7 + p.x + TIME * 1.42) + sin(p.x*3.7 - TIME*2.2)*0.37;
 	vec3 drift = vec3(0.86,0.0,0.42)*wave*wind*COLOR.a;
@@ -35,10 +38,11 @@ void fragment() {
 		float fibres = sin(UV.x*87.0+UV.y*2.7)*0.044;
 		leaf *= 0.94 + rib*0.39 + fibres;
 	}
+	leaf *= wasd_daylight(leaf_position);
 	ALBEDO = leaf;
 	AO = ao;
 	ROUGHNESS = mix(0.84,0.57,vigour);
 	SPECULAR = 0.19;
-	EMISSION = leaf * (distant ? 0.21 : 0.087);
+	EMISSION = leaf * (distant ? 0.135 : 0.104);
 	BACKLIGHT = leaf * vec3(0.83,0.76,0.39);
 }

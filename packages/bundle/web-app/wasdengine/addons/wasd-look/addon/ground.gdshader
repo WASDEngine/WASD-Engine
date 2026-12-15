@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: CC0-1.0
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://addons/wasd_look/skylight.gdshaderinc"
 
 uniform sampler2D granite : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D strata : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -175,7 +176,7 @@ void fragment() {
 		base *= mix(0.33,1.0,shade);
 	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(n + (bump-n*dot(n,bump))*mix(0.97,0.36,far_weight),0.0)).xyz);
-	ALBEDO = base * mix(vec3(1.0),vec3(0.39,0.43,0.45),wet);
+	ALBEDO = base * wasd_daylight(world) * mix(vec3(1.0),vec3(0.39,0.43,0.45),wet);
 	ROUGHNESS = mix(rough,0.19,wet);
 	AO = occlusion;
 	SPECULAR = 0.29;

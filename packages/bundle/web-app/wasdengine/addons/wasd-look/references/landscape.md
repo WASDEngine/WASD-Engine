@@ -8,6 +8,8 @@ land.world_seed = 395
 land.lake_span = 540.0
 land.relief = 0.39
 land.ruggedness = 1.0
+land.understory = 1.0
+land.cloud_shadows = 0.85
 land.valley_mist = 0.84
 add_child(land)
 land.fill_lake(WasdWater3D.new()) # Requires wasd-water
@@ -17,7 +19,9 @@ var facing := land.compose(0.0, 4.0)
 
 Keep the landscape level and unscaled. Local +X faces the water and -Z follows the trail. Adjust ground_cover and woodland between 0 and 2, or snow_line as a fraction of relief height. Set maps to a texture dictionary keyed by granite, strata (a second rock pattern), granite_normal, bark, bark_normal, meadow, soil, soil_normal and gravel. Use seamless color maps and OpenGL normals. WasdOutdoorMaterials also makes individual terrain(), terrain(true) for wet stone, foliage(), bark() and lake() materials or settings.
 
-On Forward+ High, Natural and Cinematic use a layered cloud sky and a bank of mist over the basin. Adjust `valley_mist` between 0 and 2 before adding the landscape. Zero disables the volume. Standard uses distance haze and the simpler sky. Call `WasdVisuals.refresh()` after changing the mist in a running scene.
+The `understory` control (0 to 2) scales low grass, broadleaf shrubs and flowering patches on top of `ground_cover`. Zero keeps the base meadow. Set `ground_cover` to zero for bare ground under trees. These plants leave the centre of the trail clear and use the detail layer. Their seed stream is separate from trees, boulders and the base meadow. Changing their count leaves solid obstacles in place.
+
+On Forward+ High, Natural and Cinematic use a layered cloud sky and a bank of mist over the basin. Adjust `valley_mist` between 0 and 2 before adding the landscape. Zero disables the volume. Adjust `cloud_shadows` from 0 to 1 to control moving shade on generated ground, rocks, bark and foliage. The shader samples the sky's noise along the sun direction. The shade follows the sky's wind and stops drifting when `cloud_drift` is zero. It leaves other materials alone. Trees also cast real shadows across the trail and characters. Standard uses distance haze and the simpler sky. Call `WasdVisuals.refresh()` after changing the mist in a running scene.
 
 The generator grows connected limbs and smaller sprays, shades the ground around trunks and boulders and varies stone roughness with lichen and moisture. Optional `granite_roughness`, `soil_roughness` and `bark_roughness` textures in `maps` use the red channel as linear data. Keep their UV scale and orientation aligned with the color map for each material. Without these maps the materials supply their own roughness.
 
