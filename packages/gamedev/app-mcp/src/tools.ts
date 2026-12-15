@@ -142,7 +142,8 @@ export interface ExecutePythonText {
  * then `result: <JSON>` unless `result` is null, then `output:` and the printed output, each part
  * one blank line apart, and a fixed notice when there is no part; a raised exception makes it an
  * error result with the failure code `SCRIPT_ERROR`. `timeout_seconds` takes whole seconds from 1 to `maxTimeoutMs` (rounded down, and
- * at least 1), and its description names the `requestTimeoutMs` default in seconds.
+ * at least 1), and its description names the `requestTimeoutMs` default in seconds. The code works on the
+ * worker's state, so a call after a stop that lost it fails without running (`afterLostState: 'fail'`).
  * @param dependencies - worker access, setup notes, and request budgets.
  * @param text - application name, title, and description.
  * @returns the tool.
@@ -153,6 +154,7 @@ export function executePythonTool(dependencies: AppToolDependencies, text: Execu
   const maxTimeoutSeconds = Math.max(1, Math.floor(dependencies.maxTimeoutMs / 1000))
   return defineAppTool({
     name: 'execute_python',
+    afterLostState: 'fail',
     title: text.title,
     description: text.description,
     input: {

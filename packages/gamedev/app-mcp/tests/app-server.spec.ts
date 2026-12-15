@@ -2,8 +2,9 @@
  * runAppMcpServer in process, bound to injected streams, signals, and exit:
  * option validation, the worker script copy, one fake worker per calling
  * Session behind the definition's tools, setup notes, the tools' budgets,
- * worker starter, options, and stop of their Session's worker, and the workers'
- * and the starter's shutdown when the client goes away.
+ * worker starter, options, and stop of their Session's worker, each tool's
+ * declaration of what its calls do after a stop that lost the worker's state,
+ * and the workers' and the starter's shutdown when the client goes away.
  */
 import { EventEmitter } from 'node:events'
 import { access, readFile, realpath, writeFile } from 'node:fs/promises'
@@ -14,6 +15,7 @@ import { Client } from '@modelcontextprotocol/client'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 import { runAppMcpServer, type AppMcpServerDefinition, type AppWorkers } from '../src/app-server.ts'
+import { FAILURE_CODE_META_KEY } from '../src/failure-code.ts'
 import type { AppMcpProcess } from '../src/mcp-server.ts'
 import { AppServerOptionFields, encodeServerOptions, parseAppServerOptions, type AppServerOptions } from '../src/options.ts'
 import type { AppWorkerScope } from '../src/pool.ts'
@@ -78,6 +80,7 @@ function fakeApplication(workerScript: URL): FakeApplication {
     tools: (dependencies, workers, options) => [
       defineAppTool({
         name: 'echo',
+        afterLostState: 'fail',
         description: 'Echo the text through the worker.',
         input: { text: z.string() },
         async run(args, signal) {
@@ -86,6 +89,7 @@ function fakeApplication(workerScript: URL): FakeApplication {
       }),
       defineAppTool({
         name: 'worker_pid',
+        afterLostState: 'run',
         description: 'Report the worker pid.',
         input: {},
         async run(_args, signal) {
@@ -93,13 +97,24 @@ function fakeApplication(workerScript: URL): FakeApplication {
         },
       }),
       defineAppTool({
+        name: 'worker_fail',
+        afterLostState: 'run',
+        description: 'Run a worker method that raises an exception.',
+        input: {},
+        async run(_args, signal) {
+          return withSetupNotes(dependencies, { text: JSON.stringify(await dependencies.call('fail', {}, { signal })) })
+        },
+      }),
+      defineAppTool({
         name: 'stop_worker',
+        afterLostState: 'run',
         description: 'Stop the worker of the calling Session.',
         input: {},
         run: async (_args, signal) => ({ text: JSON.stringify(await dependencies.stopWorker(signal)) }),
       }),
       defineAppTool({
         name: 'budgets',
+        afterLostState: 'run',
         description: 'Report the dependencies the tools received.',
         input: {},
         run: async () => ({
@@ -161,7 +176,7 @@ describe('runAppMcpServer', () => {
     })
     await client.connect(new PipeClientTransport(io.stdout, io.stdin))
 
-    expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(['echo', 'worker_pid', 'stop_worker', 'budgets'])
+    expect((await client.listTools()).tools.map(tool => tool.name)).toEqual(['echo', 'worker_pid', 'worker_fail', 'stop_worker', 'budgets'])
     expect(client.getInstructions()).toBe('Fake application tools for the specs.')
     expect(client.getServerVersion()).toMatchObject({ name: 'wasd_fake', version: '1.2.3' })
     expect(application.copies).toEqual([])
@@ -274,6 +289,52 @@ describe('runAppMcpServer', () => {
       + 'using, then try again.\n\nError code: LOW_MEMORY')
     await vi.waitFor(() => { expect(isAlive(beta)).toBe(false) }, { timeout: TIMEOUT })
     expect(application.scopes.map(scope => scope.key)).toEqual(['session:alpha', 'session:beta'])
+  }, TIMEOUT)
+
+  it('runs the calls of tools that declare run in a fresh worker after an idle stop, with the notice first, and fails the others', async () => {
+    const dataRoot = await temporaryDirectory('dsh-app-mcp-lost-')
+    const shipped = join(dataRoot, 'shipped-worker.py')
+    await writeFile(shipped, 'print("fake worker")\n')
+    const application = fakeApplication(pathToFileURL(shipped))
+    const io = fakeProcess()
+    await runAppMcpServer(application, argv({ dataRoot, ...BUDGETS, workerIdleTimeoutMs: 300, greeting: 'the specs' }), io)
+    const client = new Client({ name: 'spec', version: '1.0.0' }, { capabilities: {}, versionNegotiation: { mode: 'auto' } })
+    onTestFinished(async () => {
+      await client.close()
+      if (!io.stdin.writableEnded) io.stdin.end()
+      await io.exited
+    })
+    await client.connect(new PipeClientTransport(io.stdout, io.stdin))
+    const notice = 'The Fake worker of this conversation stopped after 1 second without calls; its state (open files, scene, unsaved changes) '
+      + 'was lost.'
+    const idle = async (session: string): Promise<void> => {
+      const pid = Number(textOf(await client.callTool(inSession(session, 'worker_pid'))).split('\n').at(-1))
+      await vi.waitFor(() => { expect(isAlive(pid)).toBe(false) }, { timeout: TIMEOUT })
+    }
+
+    // A call of a tool that needs none of the lost state runs in a fresh worker; its result starts with the notice.
+    await idle('alpha')
+    const ran = textOf(await client.callTool(inSession('alpha', 'worker_pid'))).split('\n\n')
+    expect(ran.slice(0, 2)).toEqual([notice, 'Fake 1.2.3 started for the specs.'])
+    onTestFinished(() => { killQuietly(Number(ran[2])) })
+    // The Session was told, so the next call of a tool that works on the state runs as usual.
+    expect(textOf(await client.callTool(inSession('alpha', 'echo', { text: 'a' })))).toBe('{"text":"a"}')
+
+    // An error of such a call after the stop starts with the notice too, and keeps its failure's code.
+    await idle('beta')
+    const raised = await client.callTool(inSession('beta', 'worker_fail'))
+    expect(raised.isError).toBe(true)
+    expect(textOf(raised)).toMatch(new RegExp(`^${notice.replaceAll(/[().]/gu, '\\$&')}\n\nValueError: boom\n\n[\\s\\S]*Error code: WORKER_REMOTE$`, 'u'))
+    expect(raised._meta?.[FAILURE_CODE_META_KEY]).toBe('WORKER_REMOTE')
+
+    // A call of a tool that works on the lost state fails without running, and the next call starts a fresh worker.
+    await idle('gamma')
+    const refused = await client.callTool(inSession('gamma', 'echo', { text: 'g' }))
+    expect(refused.isError).toBe(true)
+    expect(textOf(refused)).toBe('The Fake worker of this conversation stopped after 1 second without calls; its state (open files, scene, '
+      + 'unsaved changes) was lost, so this call did not run. Open or rebuild what it needs, then call it again.\n\nError code: WORKER_EXITED')
+    expect(refused._meta?.[FAILURE_CODE_META_KEY]).toBe('WORKER_EXITED')
+    expect(textOf(await client.callTool(inSession('gamma', 'echo', { text: 'g' })))).toBe('Fake 1.2.3 started for the specs.\n\n{"text":"g"}')
   }, TIMEOUT)
 
   it('refuses missing or invalid options before it serves', async () => {

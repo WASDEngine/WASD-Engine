@@ -65,7 +65,10 @@ export interface AppMcpConfig {
    * least recently used idle workers of other Sessions, then fails; 0 turns the check off.
    */
   minAvailableMemoryBytes: number
-  /** Milliseconds without a call after which a Session's worker stops and its state is lost. */
+  /**
+   * Milliseconds without a call after which a Session's worker stops and its state is lost; the Session's next calls
+   * of tools that need none of that state run in a fresh worker, and the others fail without running until it is told.
+   */
   workerIdleTimeoutMs: number
   /**
    * Milliseconds without a call after which a call of another Session that waits for a worker may take a Session's
@@ -84,7 +87,7 @@ export const AppMcpConfig: z<Partial<AppMcpConfig>, AppMcpConfig> = z.object({
   workerMemoryBytes: z.natural().default(8 * 1024 ** 3),
   workerCores: z.natural().default(4),
   minAvailableMemoryBytes: z.natural().default(1024 ** 3),
-  workerIdleTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(600_000),
+  workerIdleTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(1_800_000),
   workerReclaimIdleMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(120_000),
 })
 
@@ -97,12 +100,12 @@ export { JsonLineWorker, WorkerError, abortError, signalProcessGroup } from './j
 export type {
   JsonLineWorkerSpec, WorkerErrorCode, WorkerErrorDetails, WorkerExit, WorkerReady, WorkerRequestOptions,
 } from './json-line-worker.ts'
-export { WorkerSupervisor, untilTurn } from './supervisor.ts'
+export { LostState, WorkerSupervisor, untilTurn } from './supervisor.ts'
 export { SHARED_SCOPE, WorkerPool } from './pool.ts'
 export type { AppWorkerScope, WorkerPoolFiles, WorkerPoolOptions } from './pool.ts'
 export { FAILURE_CODE_META_KEY, SCRIPT_ERROR } from './failure-code.ts'
 export { SESSION_SCOPE_CAPABILITY, SESSION_SCOPE_META_KEY, sessionOf } from './session-scope.ts'
-export type { WorkerCallOptions, WorkerSupervisorOptions } from './supervisor.ts'
+export type { AfterLostState, WorkerCallOptions, WorkerSupervisorOptions } from './supervisor.ts'
 export { AGENT_IMAGE_MAX_BYTES, AGENT_IMAGE_MAX_EDGE, serveAppMcp } from './mcp-server.ts'
 export type { AppMcpProcess, AppMcpServerOptions, AppTool, AppToolImage, AppToolResult } from './mcp-server.ts'
 export { runAppMcpServer } from './app-server.ts'

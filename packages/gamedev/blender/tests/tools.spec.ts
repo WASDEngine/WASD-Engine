@@ -415,16 +415,24 @@ describe('execute_python preview', () => {
       ...PREVIEW, executePreviewEdge: 256, executePreviewMaxEdge: 400,
     })
     expect(z.globalRegistry.get(schema('execute_python').shape.preview!)?.description)
-      .toBe('A small preview after the code, as render_preview renders it, at 256 pixels a view in an image at most 400 pixels a side; {} renders '
-        + 'the iso solid preview. For a closer look, call render_preview.')
+      .toBe('A small preview after the code, as render_preview renders it, at 256 pixels a view in an image at most 400 pixels a side; true or {} '
+        + 'renders the iso solid preview. For a closer look, call render_preview.')
     await run('execute_python', { code: 'build()', preview: { views: ['front', 'iso'] } })
     expect(calls[1]!.params).toMatchObject({ views: ['front', 'iso'], width: 256, height: 256, agent_image: { max_edge: 400 } })
   })
 
-  it('renders the default preview for an empty preview, and none after an exception or without preview', async () => {
-    const { calls, run } = harness({ execute_python: { result: 1, output: '', seconds: 0 }, render_preview: previewReply })
+  it('renders the default preview for an empty preview or true, and none for false, after an exception, or without preview', async () => {
+    const { calls, run, schema } = harness({ execute_python: { result: 1, output: '', seconds: 0 }, render_preview: previewReply })
+    for (const preview of [{}, true, false]) expect(schema('execute_python').safeParse({ code: 'result = 1', preview }).success).toBe(true)
+    expect(schema('execute_python').safeParse({ code: 'result = 1', preview: 'iso' }).success).toBe(false)
     await expect(run('execute_python', { code: 'result = 1', preview: {} })).resolves.toMatchObject({ text: expect.stringContaining('(iso view)') as string })
     expect(calls[1]!.params).toMatchObject({ view: 'iso', shading: 'solid' })
+    await expect(run('execute_python', { code: 'result = 1', preview: true })).resolves.toMatchObject({ text: expect.stringContaining('(iso view)') as string })
+    // Each preview writes its own file, so the two requests differ only in their paths.
+    const withoutPaths = (params: JsonObject): JsonObject => ({ ...params, path: '', agent_image: { ...params.agent_image as JsonObject, stem: '' } })
+    expect(withoutPaths(calls[3]!.params)).toEqual(withoutPaths(calls[1]!.params))
+    await expect(run('execute_python', { code: 'result = 1', preview: false })).resolves.toEqual({ text: 'result: 1', isError: false })
+    expect(calls.map(call => call.method)).toEqual(['execute_python', 'render_preview', 'execute_python', 'render_preview', 'execute_python'])
     await expect(run('execute_python', { code: 'result = 1' })).resolves.toEqual({ text: 'result: 1', isError: false })
     const traceback = 'Traceback (most recent call last):\nValueError: boom\n'
     const failing = harness({ execute_python: { result: null, output: '', seconds: 0, error: { type: 'ValueError', message: 'boom', traceback } }, render_preview: previewReply })

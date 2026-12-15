@@ -55,6 +55,14 @@ it('gives connected agents the server instructions, then the wasd_model referenc
   expect(instructions.slice(beforeNote.length)).toMatchSnapshot('session note')
 })
 
+it('runs only the tools that replace the scene, look at all of it, or do not use it after a stop that lost Blender\'s state', () => {
+  expect(Object.fromEntries(tools.map(tool => [tool.name, tool.afterLostState]))).toEqual({
+    build_models: 'run', scene_info: 'run', object_info: 'fail', execute_python: 'fail', new_scene: 'run', open_blend: 'run',
+    save_blend: 'fail', import_file: 'fail', export_gltf: 'fail', export_file: 'fail', render_preview: 'run', render: 'fail',
+    python_api: 'run', run_script: 'run', edit_video: 'run', checkpoint: 'fail', undo: 'fail', close_session: 'run',
+  })
+})
+
 it('pins the tool declarations', () => {
   const declarations = tools.map(tool => ({
     name: tool.name, title: tool.title, description: tool.description, input: z.toJSONSchema(z.object(tool.input)),

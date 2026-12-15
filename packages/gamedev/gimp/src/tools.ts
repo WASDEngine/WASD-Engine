@@ -210,6 +210,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
   return [
     defineAppTool({
       name: 'list_images',
+      afterLostState: 'run',
       title: 'Open images',
       description: 'List the open images as JSON: id, name, file, size, color mode, precision, layer count, and whether they have unsaved changes.',
       input: {},
@@ -219,6 +220,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'open_image',
+      afterLostState: 'run',
       title: 'Open image',
       description: 'Open an image file in any format GIMP reads (.xcf with all layers, .png, .jpg, .webp, .psd, .tga, ...) and return its id with the image details as JSON.',
       input: { path: absolutePath('Absolute path of the image file.') },
@@ -231,6 +233,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'new_image',
+      afterLostState: 'run',
       title: 'New image',
       description: 'Create an RGB image with one layer named Background, filled with a color or transparent, and return its id.',
       input: {
@@ -251,6 +254,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'image_info',
+      afterLostState: 'fail',
       title: 'Image details',
       description: 'Describe an image as JSON: file, size, color mode, unsaved changes, the layer tree from the top (id, name, kind, '
         + 'type, visibility, opacity, blend mode, offset, size, alpha, and text, font, and color of text layers), the selected '
@@ -262,6 +266,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'snapshot',
+      afterLostState: 'fail',
       title: 'Snapshot',
       description: 'Look at an image: show its visible layers composited as an image, scaled to fit max_size. Transparent areas '
         + 'show as a gray checkerboard, and images smaller than 256 pixels are enlarged by a whole factor without smoothing so '
@@ -292,6 +297,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'export_image',
+      afterLostState: 'fail',
       title: 'Export image',
       description: 'Write the visible layers of an image, composited, to a file chosen by extension: .png, .webp, .jpg or .jpeg, '
         + '.tga, .bmp, .ico, or .xcf (all layers). .jpg and .bmp have no transparency, so transparent areas become white. Missing '
@@ -311,6 +317,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'save_xcf',
+      afterLostState: 'fail',
       title: 'Save .xcf file',
       description: 'Save an image with all its layers as a GIMP .xcf file. With path, save under that name (creating missing '
         + 'folders) and keep using it; without path, save to the .xcf file the image was opened from or last saved to.',
@@ -325,6 +332,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'close_image',
+      afterLostState: 'fail',
       title: 'Close image',
       description: 'Close an image without saving; unsaved changes are discarded.',
       input: { image: imageId },
@@ -336,6 +344,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'layer',
+      afterLostState: 'fail',
       title: 'Edit layers',
       description: 'Change the layers of an image and return its layer tree (top first) as JSON. add: new transparent layer of '
         + 'the image size (name, position, and the set properties). duplicate: copy above the source. delete, rename, set '
@@ -365,6 +374,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'select',
+      afterLostState: 'fail',
       title: 'Select',
       description: 'Change the selection of an image. Fill, clear, gradients, and filters then act only inside it; select none to '
         + 'act on whole layers again. rect and ellipse take x, y, width, and height; color selects pixels within threshold of '
@@ -395,6 +405,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'transform',
+      afterLostState: 'fail',
       title: 'Transform',
       description: 'Change image or layer geometry. scale_image: resample the whole image to width and/or height (the missing one '
         + 'keeps the aspect ratio). resize_canvas: change the canvas to width x height, moving the content by x, y; then each layer '
@@ -428,6 +439,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'draw',
+      afterLostState: 'fail',
       title: 'Draw',
       description: 'Paint on a layer. fill: fill the selection, or the whole layer, with color (its alpha sets the opacity). '
         + 'clear: make the selection, or the whole layer, transparent. gradient: linear gradient from color at x, y to color2 at '
@@ -457,6 +469,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'filters',
+      afterLostState: 'run',
       title: 'Filter list',
       description: 'List the filter operations apply_filter can use (blur, noise, distort, light, color, artistic, edge, and '
         + 'more) whose name, title, or category contains query, with titles and categories.',
@@ -470,6 +483,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'filter_info',
+      afterLostState: 'run',
       title: 'Filter details',
       description: 'Describe a filter operation as JSON: title, description, and each property with its type, range, default, '
         + 'and choices, which apply_filter accepts by name.',
@@ -480,6 +494,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'apply_filter',
+      afterLostState: 'fail',
       title: 'Apply filter',
       description: 'Apply a filter operation to a layer, within the selection when there is one, and keep the result. '
         + 'Properties not given keep their defaults; filter_info lists them.',
@@ -499,6 +514,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'pdb_search',
+      afterLostState: 'run',
       title: 'Find GIMP procedures',
       description: 'Search GIMP\'s procedure database, the operations pdb_run can call, by name or summary. Procedure names '
         + 'use hyphens, such as gimp-image-convert-indexed. Image effects are mostly filters: use the filters tool for those.',
@@ -512,6 +528,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'pdb_describe',
+      afterLostState: 'run',
       title: 'Describe GIMP procedure',
       description: 'Describe a procedure as JSON: summary, help, and its arguments and return values with types, ranges, '
         + 'defaults, and choices.',
@@ -522,6 +539,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'pdb_run',
+      afterLostState: 'fail',
       title: 'Run GIMP procedure',
       description: 'Run a procedure without dialogs and return its return values as JSON. Give arguments by name: images and '
         + 'layers as ids, files as absolute paths, colors as "#rrggbb", choices and enums by name, units as pixel, inch, or '
@@ -550,6 +568,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'make_sprite_sheet',
+      afterLostState: 'run',
       title: 'Make sprite sheet',
       description: 'Pack image files into one sprite sheet: frames fill a grid row by row, each centered in a cell of the largest '
         + 'frame size plus padding on every side. The sheet is exported to output by extension, stays open as a new image, and '
@@ -572,6 +591,7 @@ export function gimpTools(dependencies: AppToolDependencies): readonly AppTool<z
     }),
     defineAppTool({
       name: 'make_seamless',
+      afterLostState: 'fail',
       title: 'Make seamless texture',
       description: 'Make a layer tile seamlessly, for repeating textures: cross-fade it with a copy of itself shifted by half its '
         + 'width, then with a copy shifted by half its height, so that each edge continues the opposite one. The middle keeps the '

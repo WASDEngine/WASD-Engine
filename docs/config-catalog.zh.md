@@ -668,6 +668,12 @@ export interface Config extends AppMcpConfig {
   /** Budget for the MCP server and for each Blender worker start to become ready. */
   startupTimeoutMs: number
   /**
+   * Budget for a Blender worker start to become ready until a worker of the same runtime has started in the server,
+   * such as the first start after the Desktop app unpacked the bpy runtime or uv installed it, whose new files the
+   * computer may scan as they first load; at least `startupTimeoutMs`.
+   */
+  firstStartupTimeoutMs: number
+  /**
    * Absolute folder of the game add-on store, whose catalog add-ons `wasd_addons.enable(id)` enables in a worker;
    * empty leaves `wasd_addons` without add-ons.
    */

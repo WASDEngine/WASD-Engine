@@ -1216,7 +1216,7 @@ def _resolve_python(identifier):
     parts = identifier.split('.')
     if parts[0] not in API_PYTHON_ROOTS:
         raise ParamError(
-            f'python_api: {identifier!r} is not a Blender API name; use bpy.types.<Type>[.<member>], '
+            f'python_api: {identifier!r} is not a Blender API name; use bpy.types.<Type>[.<member>...], '
             f'bpy.ops.<module>[.<operator>], or a name under {", ".join(sorted(API_PYTHON_ROOTS))}'
         )
     for split in range(len(parts), 0, -1):
@@ -1236,8 +1236,39 @@ def _resolve_python(identifier):
     raise ParamError(f'python_api: cannot import {parts[0]!r}')
 
 
+def _nested_type(identifier, struct_type, path):
+    """The type whose member the last name of a nested identifier names, such as ``bpy.types.RenderSettings`` for
+    ``bpy.types.Scene.render.engine``: each name of ``path`` but the last must be a pointer or collection property, which
+    leads to the type it points to, or for a collection to the collection's own type (such as ``BlendDataObjects``, whose
+    functions ``bpy.data.objects.new`` names) when that has the next name, otherwise to its items' type. Returns the
+    type and None, or None and the ParamError that names the first name of ``path`` that is not such a property."""
+    rna = struct_type.bl_rna
+    for index, name in enumerate(path[:-1]):
+        prop = rna.properties.get(name)
+        if prop is None or prop.type not in ('POINTER', 'COLLECTION') or prop.fixed_type is None:
+            names = [p.identifier for p in rna.properties if p.type in ('POINTER', 'COLLECTION')]
+            close = difflib.get_close_matches(name, names, n=5, cutoff=0.5)
+            hint = f' Close names: {", ".join(close)}.' if close else ''
+            owner = getattr(bpy.types, rna.identifier, None)
+            known = prop is not None or rna.functions.get(name) is not None or (owner is not None and hasattr(owner, name))
+            kind = 'a pointer or collection property' if known else 'a member'
+            return None, ParamError(f'python_api: {identifier}: {name!r} is not {kind} of bpy.types.{rna.identifier}.{hint}')
+        following = path[index + 1]
+        own = prop.srna if prop.type == 'COLLECTION' else None
+        if own is not None and (own.properties.get(following) is not None or own.functions.get(following) is not None):
+            rna = own
+        else:
+            rna = prop.fixed_type
+    owner = getattr(bpy.types, rna.identifier, None)
+    if owner is None:
+        return None, ParamError(f'python_api: {identifier}: bpy.types has no type {rna.identifier}, which {path[-2]!r} leads to.')
+    return owner, None
+
+
 def _api_doc(identifier):
-    """Resolve an API identifier and return (kind, text)."""
+    """Resolve an API identifier and return (kind, text). A name below a type's member, such as
+    ``bpy.types.Scene.render.engine`` or ``bpy.data.objects.new``, follows the pointer and collection properties to the
+    type that has it."""
     if identifier.startswith('bpy.ops.') or identifier == 'bpy.ops':
         parts = identifier.split('.')
         modules = [name for name in dir(bpy.ops) if not name.startswith('_')]
@@ -1258,16 +1289,21 @@ def _api_doc(identifier):
         if identifier == prefix:
             return 'struct', _struct_doc(f'{prefix} (bpy.types.{type_name})', getattr(bpy.types, type_name))
         if identifier.startswith(prefix + '.'):
-            member = identifier[len(prefix) + 1:]
-            if '.' not in member:
-                return _member_doc(identifier, getattr(bpy.types, type_name), member)
+            path = identifier[len(prefix) + 1:].split('.')
+            owner, _error = _nested_type(identifier, getattr(bpy.types, type_name), path)
+            # A path through a name that RNA does not declare, such as bpy.context.active_object.location, reads as Python below.
+            if owner is not None:
+                return _member_doc(identifier, owner, path[-1])
     rest = identifier[len('bpy.types.'):] if identifier.startswith('bpy.types.') else identifier
     parts = rest.split('.')
     struct_type = getattr(bpy.types, parts[0], None) if parts[0] else None
-    if struct_type is not None and hasattr(struct_type, 'bl_rna') and len(parts) <= 2:
+    if struct_type is not None and hasattr(struct_type, 'bl_rna'):
         if len(parts) == 1:
             return 'struct', _struct_doc(f'bpy.types.{parts[0]}', struct_type)
-        return _member_doc(f'bpy.types.{rest}', struct_type, parts[1])
+        owner, error = _nested_type(f'bpy.types.{rest}', struct_type, parts[1:])
+        if owner is None:
+            raise error
+        return _member_doc(f'bpy.types.{rest}', owner, parts[-1])
     if identifier.startswith('bpy.types.') or '.' not in identifier:
         names = [name for name in dir(bpy.types) if not name.startswith('_')]
         close = difflib.get_close_matches(parts[0], names, n=5, cutoff=0.5)

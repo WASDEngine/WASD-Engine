@@ -2,6 +2,7 @@
  * The worker pool against real fixture workers: one worker per scope, parallel
  * scopes and ordered calls within one, one start at a time, also around a start cancelled while it waits, with each
  * scope's own setup notes, a folder per worker in the folder of its process, the idle stop and the lost-state notice,
+ * the calls that declare that they run after a stop that lost the state, for each kind of stop, and those that fail,
  * the wait for a free place in arrival order with its bound, cancellation, and close, the call deadline that bounds a
  * call's waits and its worker's start, the places of scopes whose worker is not running, the place that a waiting call
  * takes from the least recently used scope whose worker has had no call for the reclaim time, the memory check before a
@@ -17,7 +18,12 @@ import { SHARED_SCOPE, WorkerPool, type AppWorkerScope, type WorkerPoolOptions }
 import { untilTurn } from '../src/supervisor.ts'
 import { isAlive, temporaryDirectory, workerError, workerSpec } from './harness.ts'
 
-const STATE_LOST = 'its state (open files, scene, unsaved changes) was lost, and the next call starts a fresh worker'
+/** The end of the error of a call that works on the state that a stop before it lost. */
+const DID_NOT_RUN = 'its state (open files, scene, unsaved changes) was lost, so this call did not run. Open or rebuild what it needs, then '
+  + 'call it again.'
+
+/** The end of the notice that a call that ran after such a stop hands to its onLostState. */
+const LOST = 'its state (open files, scene, unsaved changes) was lost.'
 
 /** The pools' longest call budget: a call with the default 15 s budget may wait 15 s for a place. */
 const MAX_TIMEOUT_MS = 30_000
@@ -74,6 +80,13 @@ async function pooled(overrides: Partial<WorkerPoolOptions> = {}): Promise<Poole
 
 async function pidOf(pool: WorkerPool, scope: string): Promise<number> {
   return Number(await pool.call(scope, 'pid', {}))
+}
+
+/** A call of `pid` that declares that it runs after a stop that lost the state, and the notices it was handed. */
+async function runAfterStop(pool: WorkerPool, scope: string): Promise<{ pid: number; notices: string[] }> {
+  const notices: string[] = []
+  const pid = Number(await pool.call(scope, 'pid', {}, { afterLostState: 'run', onLostState: (notice) => { notices.push(notice) } }))
+  return { pid, notices }
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -169,9 +182,53 @@ describe('WorkerPool', () => {
     }, { timeout: 10_000 })
     const error = await workerError(pool.call('session:a', 'echo', {}))
     expect(error.code).toBe('WORKER_EXITED')
-    expect(error.message).toBe(`The Fake worker of this conversation stopped after 1 second without calls; ${STATE_LOST}.`)
+    expect(error.message).toBe(`The Fake worker of this conversation stopped after 1 second without calls; ${DID_NOT_RUN}`)
     const second = await pidOf(pool, 'session:a')
     expect(second).not.toBe(first)
+  })
+
+  it('runs a call that declares run in a fresh worker after the idle stop, hands it the notice, and tells no later call', async () => {
+    const { pool, starts } = await pooled({ idleTimeoutMs: 300 })
+    const first = await pidOf(pool, 'session:a')
+    await vi.waitFor(() => { expect(isAlive(first)).toBe(false) }, { timeout: 10_000 })
+    const { pid, notices } = await runAfterStop(pool, 'session:a')
+    expect(pid).not.toBe(first)
+    expect(notices).toEqual([`The Fake worker of this conversation stopped after 1 second without calls; ${LOST}`])
+    expect(await pidOf(pool, 'session:a')).toBe(pid)
+    // The notes of the stopped worker's start went with its entry; the fresh worker's start left its own.
+    expect(pool.takeNotes('session:a')).toEqual(['started for session:a'])
+    expect(starts.map(scope => scope.key)).toEqual(['session:a', 'session:a'])
+  })
+
+  it('fails a call that does not declare run at once while a call that does waits for a place, and runs that call without a notice', async () => {
+    const { pool } = await pooled({ maxWorkers: 1, idleTimeoutMs: 300, reclaimIdleMs: 300 })
+    const first = await pidOf(pool, 'session:a')
+    await vi.waitFor(() => { expect(isAlive(first)).toBe(false) }, { timeout: 10_000 })
+    // b holds the only place until it has had no call for the reclaim time.
+    await pidOf(pool, 'session:b')
+    const waiting = runAfterStop(pool, 'session:a')
+    const asked = performance.now()
+    expect(await workerError(pool.call('session:a', 'echo', {}))).toMatchObject({
+      code: 'WORKER_EXITED', message: `The Fake worker of this conversation stopped after 1 second without calls; ${DID_NOT_RUN}`,
+    })
+    expect(performance.now() - asked).toBeLessThan(250)
+    const { pid, notices } = await waiting
+    expect(pid).not.toBe(first)
+    expect(notices).toEqual([])
+  })
+
+  it('keeps the stop for the next calls when a call that declares run cannot start its worker', async () => {
+    let available = 2000
+    const { pool } = await pooled({ idleTimeoutMs: 300, minAvailableMemoryBytes: 1000, availableMemory: () => available })
+    const first = await pidOf(pool, 'session:a')
+    await vi.waitFor(() => { expect(isAlive(first)).toBe(false) }, { timeout: 10_000 })
+    available = 500
+    expect((await workerError(runAfterStop(pool, 'session:a'))).code).toBe('LOW_MEMORY')
+    available = 2000
+    expect(await workerError(pool.call('session:a', 'echo', {}))).toMatchObject({
+      code: 'WORKER_EXITED', message: `The Fake worker of this conversation stopped after 1 second without calls; ${DID_NOT_RUN}`,
+    })
+    expect(await pool.call('session:a', 'echo', { fresh: true })).toEqual({ fresh: true })
   })
 
   it('keeps a worker while calls keep coming within the idle timeout', async () => {
@@ -202,7 +259,21 @@ describe('WorkerPool', () => {
     const error = await workerError(pool.call('session:a', 'echo', {}))
     expect(error.code).toBe('WORKER_EXITED')
     expect(error.message).toMatch(RECLAIMED)
-    expect(error.message.endsWith(`; ${STATE_LOST}.`)).toBe(true)
+    expect(error.message.endsWith(`; ${DID_NOT_RUN}`)).toBe(true)
+  })
+
+  it('runs a call that declares run in a fresh worker after its scope\'s place was taken, once it gets a place again', async () => {
+    const { pool } = await pooled({ maxWorkers: 1, reclaimIdleMs: 300 })
+    const a = await pidOf(pool, 'session:a')
+    await new Promise(resolve => setTimeout(resolve, 400))
+    // b takes a's place, and a's call that runs after the stop takes it back once b has had no call for the reclaim time.
+    const b = await pidOf(pool, 'session:b')
+    const { pid, notices } = await runAfterStop(pool, 'session:a')
+    expect([a, b]).not.toContain(pid)
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toMatch(RECLAIMED)
+    expect(notices[0]!.endsWith(`; ${LOST}`)).toBe(true)
+    expect((await workerError(pool.call('session:b', 'echo', {}))).message).toMatch(RECLAIMED)
   })
 
   it('gives a waiting call the place of the least recently used scope whose worker has had no call for the reclaim time', async () => {
@@ -434,13 +505,44 @@ describe('WorkerPool', () => {
     expect(isAlive(a)).toBe(false)
     expect(starts.map(scope => scope.key)).toEqual(['session:a', 'session:b'])
     expect(await workerError(pool.call('session:a', 'echo', {}))).toMatchObject({
-      code: 'WORKER_EXITED', message: `fake worker: exited with code 6 after the previous call; ${STATE_LOST}`,
+      code: 'WORKER_EXITED', message: `fake worker: exited with code 6 after the previous call; ${DID_NOT_RUN}`,
     })
     // The idle stop of a scope whose worker died during a call tells its next call nothing more.
     const idle = await pooled({ idleTimeoutMs: 300 })
     expect((await workerError(idle.pool.call('session:c', 'crash', { code: 3 }))).code).toBe('WORKER_EXITED')
     await new Promise(resolve => setTimeout(resolve, 600))
     expect(await idle.pool.call('session:c', 'echo', { fresh: true })).toEqual({ fresh: true })
+  })
+
+  it('runs a call that declares run in a fresh worker after an exit between calls, before and after its scope gave its place up', async () => {
+    const { pool } = await pooled({ maxWorkers: 1 })
+    const exited = 'fake worker: exited with code 6 after the previous call'
+    // The scope still holds its place.
+    const a = await pidOf(pool, 'session:a')
+    await pool.call('session:a', 'exit-later', { code: 6, ms: 200 })
+    await vi.waitFor(() => { expect(isAlive(a)).toBe(false) }, { timeout: 10_000 })
+    const kept = await runAfterStop(pool, 'session:a')
+    expect(kept.pid).not.toBe(a)
+    expect(kept.notices).toEqual([`${exited}; ${LOST}`])
+    // The scope gave its place up to a waiting call.
+    await pool.call('session:a', 'exit-later', { code: 6, ms: 200 })
+    expect(await pool.call('session:b', 'echo', { ok: true })).toEqual({ ok: true })
+    expect(await pool.stopWorker('session:b')).toBe(true)
+    const given = await runAfterStop(pool, 'session:a')
+    expect(given.notices).toEqual([`${exited}; ${LOST}`])
+    expect(await pool.call('session:a', 'echo', { told: true })).toEqual({ told: true })
+  })
+
+  it('runs a call that declares run in a fresh worker after a cancelled running call stopped its scope\'s worker', async () => {
+    const { pool } = await pooled()
+    const a = await pidOf(pool, 'session:a')
+    const controller = new AbortController()
+    const running = pool.call('session:a', 'sleep', { ms: 60_000 }, { signal: controller.signal })
+    setTimeout(() => { controller.abort(new Error('the user pressed stop')) }, 100)
+    await expect(running).rejects.toThrow('the user pressed stop')
+    const { pid, notices } = await runAfterStop(pool, 'session:a')
+    expect(pid).not.toBe(a)
+    expect(notices).toEqual([`fake worker: was stopped when call "sleep" was cancelled; ${LOST}`])
   })
 
   it('answers a stop request of a scope without a worker, drops the notice of its idle stop, and refuses one once closed', async () => {
@@ -482,9 +584,26 @@ describe('WorkerPool', () => {
     expect(isAlive(pids[0]!)).toBe(true)
     expect(starts.map(scope => scope.key)).toEqual(['session:a', 'session:b', 'session:c'])
     expect(await workerError(pool.call('session:b', 'echo', {}))).toMatchObject({
-      code: 'WORKER_EXITED', message: `The Fake worker of this conversation was stopped to free memory for another conversation; ${STATE_LOST}.`,
+      code: 'WORKER_EXITED', message: `The Fake worker of this conversation was stopped to free memory for another conversation; ${DID_NOT_RUN}`,
     })
     expect(await pidOf(pool, 'session:c')).toBe(c)
+  })
+
+  it('runs a call that declares run in a fresh worker after its scope\'s worker was stopped to free memory', async () => {
+    const pids: number[] = []
+    const { pool } = await pooled({
+      minAvailableMemoryBytes: 500,
+      availableMemory: () => 1000 - 400 * pids.filter(pid => isAlive(pid)).length,
+    })
+    pids.push(await pidOf(pool, 'session:a'))
+    pids.push(await pidOf(pool, 'session:b'))
+    // The start of c stops a, whose last call came first; a's next start stops b in turn.
+    pids.push(await pidOf(pool, 'session:c'))
+    expect(isAlive(pids[0]!)).toBe(false)
+    const { pid, notices } = await runAfterStop(pool, 'session:a')
+    pids.push(pid)
+    expect(pids.slice(0, 3)).not.toContain(pid)
+    expect(notices).toEqual([`The Fake worker of this conversation was stopped to free memory for another conversation; ${LOST}`])
   })
 
   it('refuses a start with LOW_MEMORY and stops no worker that runs a call', async () => {

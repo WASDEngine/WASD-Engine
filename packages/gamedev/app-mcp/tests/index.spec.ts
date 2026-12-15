@@ -10,6 +10,7 @@ it('exports the library runtime and no plugin', () => {
     'AppServerOptionFields',
     'FAILURE_CODE_META_KEY',
     'JsonLineWorker',
+    'LostState',
     'SCRIPT_ERROR',
     'SESSION_SCOPE_CAPABILITY',
     'SESSION_SCOPE_META_KEY',

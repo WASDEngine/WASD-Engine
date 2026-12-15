@@ -396,7 +396,7 @@ describe('GimpWorkers', () => {
     expect(workers.takeNotes()).toEqual(['GIMP 3.2.8 started (the runtime that WASD Engine ships, Python 3.14.10) with no images open.'])
   })
 
-  it('reports a first-use unpack, and says how to unpack a runtime again that does not start', async () => {
+  it('reports a first-use unpack, and says how to unpack a runtime again that does not start but not one that started slowly', async () => {
     const host = packedHost()
     const start = vi.fn(async () => ({ ready: { app: 'gimp', version: '3.2.8', python: '3.13.11' } }))
     const workers = new GimpWorkers(WIN_OPTIONS, { host, workerScript: vi.fn(async () => SCRIPT), start, bundledRoot: WIN_RUNTIMES })
@@ -418,6 +418,12 @@ describe('GimpWorkers', () => {
       host, workerScript: vi.fn(async () => SCRIPT), start: vi.fn(async () => { throw timeout }), bundledRoot: WIN_RUNTIMES,
     })
     await expect(slow.start(signal, SCOPE)).rejects.toBe(timeout)
+    // GIMP ran but wrote no ready line in time: its files may be fine, so the failure says nothing about unpacking it again.
+    const silent = new WorkerError('WORKER_START_FAILED', 'GIMP did not report ready within 120000 ms', { readyTimedOut: true })
+    const late = new GimpWorkers(WIN_OPTIONS, {
+      host, workerScript: vi.fn(async () => SCRIPT), start: vi.fn(async () => { throw silent }), bundledRoot: WIN_RUNTIMES,
+    })
+    await expect(late.start(signal, SCOPE)).rejects.toBe(silent)
     const installed = new GimpWorkers(OPTIONS, { host: macHost(['gimp-console-3.2']), workerScript: vi.fn(async () => SCRIPT), start: vi.fn(async () => { throw crash }), bundledRoot: RUNTIMES })
     await expect(installed.start(signal, SCOPE)).rejects.toBe(crash)
   })
