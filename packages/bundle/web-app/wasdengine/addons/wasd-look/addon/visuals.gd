@@ -7,6 +7,7 @@ signal changed
 const STYLES := ["Natural", "Cinematic", "Golden hour", "Stylized", "Cozy", "Horror", "Retro"]
 const QUALITY := ["Auto", "Standard", "High"]
 const LOOKS := ["noon", "noon", "golden_hour", "noon", "golden_hour", "night", "noon"]
+const DAYLIGHT := preload("res://addons/wasd_look/daylight.gd")
 const MATERIALS := preload("res://addons/wasd_look/surfaces.gd")
 
 var look: WasdLook3D
@@ -19,6 +20,7 @@ var _mouse_mode := Input.MOUSE_MODE_VISIBLE
 var _previous: Dictionary = {}
 var _materials := MATERIALS.new()
 var _scene_id := 0
+var _opening_angle := 0.0
 var _desktop := RenderingServer.get_current_rendering_method() == "forward_plus"
 
 
@@ -119,6 +121,7 @@ func _sync() -> void:
 		for mesh in scene.find_children("*", "MeshInstance3D", true, false):
 			if mesh.get_viewport() == vp:
 				_materials.prepare(mesh)
+	_opening_angle = rad_to_deg(atan2(-camera.global_basis.z.x, camera.global_basis.z.z))
 	_apply()
 	_place_probes(scene, camera)
 
@@ -164,7 +167,15 @@ func _apply() -> void:
 	if high:
 		vp.msaa_3d = Viewport.MSAA_DISABLED
 		vp.use_taa = true
+	var fill := look.get_node_or_null("SkyFill")
+	if fill:
+		fill.free()
 	apply_style(look, style, indirect or baked or voxel)
+	var camera := vp.get_camera_3d()
+	if camera and style <= 1 and ProjectSettings.get_setting("wasd/visuals/adaptive", true):
+		var metres := DAYLIGHT.distance(scene, camera)
+		if metres >= 75.0:
+			DAYLIGHT.apply(look, _opening_angle, metres, style == 1)
 	var env := look.environment
 	env.sdfgi_use_occlusion = indirect
 	env.sdfgi_enabled = indirect

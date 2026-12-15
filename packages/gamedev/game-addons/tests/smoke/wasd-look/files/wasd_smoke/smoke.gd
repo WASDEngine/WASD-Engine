@@ -367,6 +367,39 @@ func _run() -> void:
 		WasdVisuals.configure(style, 2)
 		if get_viewport().use_taa or get_viewport().msaa_3d != Viewport.MSAA_2X or WasdVisuals.look.environment.sdfgi_enabled:
 			return _fail("High did not fall back to Standard on Compatibility")
+	var hills := WasdLandscape3D.new()
+	hills.lake_span = 240
+	hills.ground_cover = 0.04
+	hills.woodland = 0.05
+	add_child(hills)
+	var start := hills.trail(0)
+	var heading := hills.compose()
+	if not heading.is_normalized() or heading.z >= 0 or start.y <= 0:
+		return _fail("landscape spawn or opening direction")
+	if hills.walk(start, Vector3.FORWARD * 0.08).z >= start.z:
+		return _fail("blocked trailhead")
+	var sample := hills.height_at(3, 15)
+	hills.generate()
+	if not is_equal_approx(sample, hills.height_at(3, 15)) or hills.get_child_count() != 1:
+		return _fail("landscape regeneration")
+	WasdVisuals.configure(1, 1)
+	var rig := WasdVisuals.look
+	if not rig.has_node("SkyFill") or not is_equal_approx(rig.environment.fog_density, 0.48 / hills.ground.peak.length()):
+		return _fail("outdoor light scale")
+	WasdVisuals.configure(1, 1)
+	if rig.find_children("SkyFill*", "DirectionalLight3D", false, false).size() != 1:
+		return _fail("duplicate sky fill")
+	var black := Image.create(4, 4, false, Image.FORMAT_RGB8)
+	black.fill(Color.BLACK)
+	if WasdShotReview.measure(black).issues.is_empty():
+		return _fail("missed empty exposure")
+	var review := await WasdShotReview.capture(camera, {"behind": camera.global_position + camera.global_basis.z})
+	if not review.has("contrast") or not review.issues.has("behind is outside the frame."):
+		return _fail("shot review missed framing")
+	hills.free()
+	WasdVisuals.configure(0, 1)
+	if rig.has_node("SkyFill"):
+		return _fail("sky fill stayed after landscape removal")
 	var manual := DirectionalLight3D.new()
 	add_child(manual)
 	await get_tree().process_frame

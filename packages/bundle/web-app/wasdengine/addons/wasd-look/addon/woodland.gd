@@ -1,0 +1,213 @@
+# SPDX-License-Identifier: CC0-1.0
+## Clustered placement in terrain coordinates. Only the walking corridor needs solid obstacles.
+extends RefCounted
+
+const Growth := preload("res://addons/wasd_look/growth.gd")
+const Ground := preload("res://addons/wasd_look/highlands.gd")
+const Materials := preload("res://addons/wasd_look/outdoors.gd")
+
+var ground: Ground
+var surfaces: Materials
+var detail_layer := 1
+var obstacles: Array[Vector4] = []
+var _cells: Dictionary = {}
+var _rng := RandomNumberGenerator.new()
+var _groups: Dictionary = {}
+var _models: Dictionary = {}
+
+
+func _init(terrain: Ground, materials: Materials) -> void:
+	ground = terrain
+	surfaces = materials
+	_rng.seed = ground.noise.seed
+
+
+func _new() -> Growth:
+	return Growth.new(_rng.randi())
+
+
+func grow(root: Node3D, cover: float, density: float) -> void:
+	var granite := surfaces.terrain(true)
+	var leaves := surfaces.foliage(null, 0.057)
+	for i in 6:
+		_models["Stone%d" % i] = [_new().stone(9), granite, 250.0]
+		_models["Sedge%d" % i] = [_new().meadow(i, false), leaves, 27.0]
+		if i < 3:
+			_models["Flowers%d" % i] = [_new().meadow(i, true), leaves, 39.0]
+	_models.Pebble = [_new().stone(2), granite, 39.0]
+	if density > 0.0:
+		var bark := surfaces.bark()
+		var tips := surfaces.foliage(_new().needles(), 0.023)
+		for i in 4:
+			var tree := _new().juniper(_new())
+			_models["Wood%d" % i] = [tree[0], bark, 152.0]
+			_models["Crown%d" % i] = [tree[1], tips, 152.0]
+		_models.Pines = [_new().conifer(), surfaces.foliage(null, 0.0), 0.0]
+		_forest(density)
+	_bank()
+	_carpet(cover)
+	_flush(root)
+
+
+func _place(kind: String, p: Vector3, scale: Vector3, turn: float) -> void:
+	var cell_size := 16.0
+	if kind == "Pines":
+		cell_size = ground.span * 0.29
+	var key := (Vector2(p.x, p.z) / cell_size).floor()
+	if not _groups.has(kind):
+		_groups[kind] = {}
+	var row: Dictionary = _groups[kind]
+	if not row.has(key):
+		row[key] = []
+	var basis := Basis(Vector3.UP, turn).scaled_local(scale)
+	row[key].append(Transform3D(basis, p))
+
+
+func _flush(root: Node3D) -> void:
+	for kind: String in _groups:
+		var data: Array = _models[kind]
+		var group := Node3D.new()
+		group.name = kind
+		root.add_child(group)
+		for cell: Array in _groups[kind].values():
+			var batch := MultiMesh.new()
+			batch.transform_format = MultiMesh.TRANSFORM_3D
+			batch.mesh = data[0]
+			batch.instance_count = cell.size()
+			for i in cell.size():
+				batch.set_instance_transform(i, cell[i])
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = batch
+			node.material_override = data[1]
+			node.visibility_range_end = data[2]
+			if kind.begins_with("Sedge") or kind.begins_with("Flowers") or kind == "Pebble":
+				node.layers = detail_layer
+			if kind == "Pines" or kind == "Pebble" or kind.begins_with("Flowers"):
+				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			group.add_child(node)
+	_groups.clear()
+	_models.clear()
+
+
+func _solid(p: Vector3, radius: float, height: float) -> void:
+	var item := Vector4(p.x, p.y+height, p.z, radius)
+	obstacles.append(item)
+	var key := floori(p.z / 5.0)
+	if not _cells.has(key):
+		_cells[key] = []
+	_cells[key].append(item)
+
+
+func slide(p: Vector3, radius: float) -> Vector3:
+	var key := floori(p.z / 5.0)
+	for i in range(key - 1, key + 2):
+		for o: Vector4 in _cells.get(i, []):
+			var delta := Vector2(p.x-o.x, p.z-o.z)
+			if p.y > o.y or delta.length_squared() > (o.w+radius)*(o.w+radius):
+				continue
+			var away := delta.normalized() if not delta.is_zero_approx() else Vector2.RIGHT
+			p.x = o.x + away.x * (o.w+radius)
+			p.z = o.z + away.y * (o.w+radius)
+	return p
+
+
+func blocked(p: Vector3, radius: float) -> bool:
+	return not p.is_equal_approx(slide(p, radius))
+
+
+func _forest(density: float) -> void:
+	for i in int(ground.reach*1.48*density):
+		var z := _rng.randf_range(-ground.reach-8.0, ground.reach+8.0)
+		var distance := _rng.randf_range(2.45, 24.0)
+		if i % 5 == 0:
+			distance = _rng.randf_range(2.4, 4.4)
+		if i % 27 == 1 and absf(z)>12.0:
+			distance = -2.15
+		if i == 0:
+			z = -4.65
+			distance = 5.55
+		elif i == 1:
+			z = 5.66
+			distance = -2.79
+		elif z> -13.0 and z < 3.0 and distance < 6.8:
+			continue
+		var p := ground.point(ground.trail_x(z) - distance, z)
+		if p.y < 0.27 or blocked(p - Vector3.UP*1.4, 2.2):
+			continue
+		var variant := str(i%4)
+		var scale := _rng.randf_range(0.65, 1.16)
+		if i == 1:
+			scale = 1.23
+		var turn := _rng.randf()*TAU
+		_place("Wood"+variant, p, Vector3.ONE*scale, turn)
+		_place("Crown"+variant, p, Vector3.ONE*scale, turn)
+		_solid(p, 0.54*scale, 4.6*scale)
+	# Break the distant tree line into stands, thinning with height and on bare slopes.
+	for i in int(85000*density):
+		var x := _rng.randf_range(-1.04, 1.46)*ground.span
+		var z := _rng.randf_range(-1.36, 1.36)*ground.span
+		if absf(z) <= ground.reach + 6.0 and absf(x) < 31.0:
+			continue
+		var p := ground.point(x, z)
+		var band := ground.n(x*0.019, z*0.019)
+		if p.y < 0.6 or p.y > (0.36+0.15*band)*ground.summit or band < -0.42:
+			continue
+		if absf(ground.height(x+2, z)-p.y) > 1.66:
+			continue
+		for j in 3:
+			var q := ground.point(x + j * 1.8, z + _rng.randf_range(-2.6, 2.6))
+			if q.y <= 0.22:
+				continue
+			var scale := _rng.randf_range(0.35, 0.86)
+			_place("Pines", q-Vector3.UP*0.35, Vector3(scale, scale*1.24, scale), _rng.randf()*TAU)
+
+
+func _bank() -> void:
+	for i in int(ground.reach * 1.82):
+		var z := _rng.randf_range(-ground.reach, ground.reach)
+		var x := ground.shore(z) + _rng.randf_range(-0.57, 3.4)
+		var r := _rng.randf_range(0.36, 1.76)
+		if i % 4 == 2:
+			x = ground.trail_x(z) - _rng.randf_range(3.3, 18.0)
+		if i == 0:
+			x = ground.shore(-1.25) + 0.24
+			z = -1.25
+			r = 2.16
+		elif z > -5.0 and z < 5.0:
+			continue
+		if absf(x - ground.trail_x(z)) < 1.24+r or blocked(Vector3(x, -3, z), r*0.74):
+			continue
+		var p := ground.point(x, z)
+		if i == 0:
+			p.y = 0.44
+		var size := Vector3(r, r*_rng.randf_range(0.76, 1.26), r*1.14)
+		_place("Stone%d" % (i%6), p, size, _rng.randf()*TAU)
+		_solid(p, r*0.96, size.y*0.86)
+		for j in 5:
+			var q := ground.point(x+_rng.randf_range(-r, r), z+_rng.randf_range(-r, r)*1.8)
+			_place("Stone%d" % (j%6), q, Vector3.ONE*_rng.randf_range(0.18, 0.56)*r, _rng.randf()*TAU)
+
+
+func _carpet(cover: float) -> void:
+	for i in int(ground.reach*423*cover):
+		var z := _rng.randf_range(-ground.reach-10, ground.reach+10)
+		var d := _rng.randf_range(-8.8, 4.0)
+		var x := ground.trail_x(z) + d
+		var patch := ground.n(x*0.67, z*0.67)
+		if absf(d) < 1.04 + patch*0.22 + 0.14*sin(z*0.32):
+			continue
+		var p := ground.point(x, z)
+		if p.y < 0.17:
+			continue
+		var v := _rng.randi_range(0, 5)
+		var species := "Sedge%d" % v
+		if i%14 == 0 and patch>0.09:
+			species = "Flowers%d" % posmod(floori(z*0.43 + x*0.78), 3)
+		var s := _rng.randf_range(0.62, 1.05)*(1.0+patch*0.41)
+		_place(species, p, Vector3(s, s*s, s), _rng.randf()*TAU)
+	for i in int(ground.reach*42):
+		var z := _rng.randf_range(-ground.reach, ground.reach)
+		var d := _rng.randf_range(-1.7, 2.3)
+		var p := ground.point(ground.trail_x(z)+d, z)
+		var scale := _rng.randf_range(0.023, 0.121)*clampf(absf(d), 0.34, 1.57)
+		_place("Pebble", p, Vector3(scale, scale*0.51, scale), _rng.randf()*TAU)

@@ -1,9 +1,9 @@
 ---
 name: wasd-look
-description: WASD Look 1.1.0 lights 3D scenes. Use for visual defaults, style and quality settings, reflection probes, materials, static lightmaps, skies and day cycles.
+description: WASD Look 1.2.0 lights 3D scenes. Use for landscape generation, terrain materials, camera composition, shot review, lighting, probes and baking.
 ---
 
-# WASD Look 1.1.0
+# WASD Look 1.2.0
 
 New WASD games install this pack on first play when allowed. The WasdVisuals autoload lights the main viewport once it has a 3D camera. An authored environment, camera environment or directional light takes precedence. To control time or use a custom sky, add one WasdLook3D as below. It owns the environment, sun and bounce light.
 
@@ -12,6 +12,10 @@ New WASD games install this pack on first play when allowed. The WasdVisuals aut
 Press F8 to compare styles and quality in play. Save the choice in project.godot under `[wasd]`. Set `visuals/style="natural"` or choose cinematic, golden_hour, stylized, cozy, horror or retro. Set `visuals/quality="auto"` for High on desktop Forward+ and Standard elsewhere. High adds TAA and SDFGI. Standard uses 2× MSAA. Use `"standard"` for a slower device and `visuals/ssr=true` for screen reflections on High. Disable individual features with `visuals/gi=false`, `visuals/probes=false`, `visuals/materials=false` or `visuals/menu=false`. Set `visuals/enabled=false` for 2D or manual lighting.
 
 The first camera gets one local probe. For rooms, put up to eight Marker3D nodes in group `wasd_reflection` with Vector3 metadata `probe_size` in meters. Authored probes win. For StandardMaterial3D with a file albedo like `rock_diff_1k.jpg`, place matching _nor_gl, _rough, _metal and _ao maps beside it. The helper fills empty slots on instances. Use group `wasd_manual_material` to opt a mesh out. Call `WasdVisuals.refresh()` after changing camera overrides or rebuilding the level.
+
+## Outdoor scenes
+
+Read [Landscape generation](references/landscape.md) to create terrain, eroded mountain ridges, trails, junipers and shore rocks with `WasdLandscape3D`, texture them with `WasdOutdoorMaterials`, add WASD Water and choose a clear opening view. Natural and Cinematic estimate distance from terrain bounds or `skyline_metres` on a node in group `wasd_landscape`. Set `visuals/adaptive=false` to keep fixed lighting. For a rendered check use `return await WasdShotReview.capture(root.get_camera_3d())` in a godot_play code step and inspect the shot.
 
 ## Polish Lighting
 

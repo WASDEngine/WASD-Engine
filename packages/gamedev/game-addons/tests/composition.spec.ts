@@ -287,6 +287,11 @@ describe('first play with the shipped lighting add-on', () => {
     const configured = await readFile(file, 'utf8')
     expect(configured.match(/WasdVisuals="\*res:\/\/addons\/wasd_look\/visuals.gd"/gu)).toHaveLength(1)
     expect(game.imports).toEqual([game.project])
+    for (const name of ['landscape.gd', 'daylight.gd', 'composition.gd', 'outdoors.gd', 'shot_review.gd', 'leaf.gdshader', 'ground.gdshader']) {
+      expect(await readFile(join(game.project, 'addons', 'wasd_look', name), 'utf8')).toBe(
+        await readFile(join(CATALOG_DIR, 'wasd-look', 'addon', name), 'utf8'),
+      )
+    }
     await writeFile(file, original)
     await prepare()
     expect(await readFile(file, 'utf8')).toBe(original)
