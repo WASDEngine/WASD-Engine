@@ -8,6 +8,7 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import { SessionId } from '@deepseek-ai/dsh-session'
+import { lowMemoryMessage, type MemoryShortage } from '@deepseek-ai/dsh-app-mcp'
 import type { SubprocessRuntime, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FOLLOW_LOG_ENTRIES, followSession, type FollowSources } from '../src/follow.ts'
@@ -24,6 +25,9 @@ import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const posix = process.platform === 'win32' ? describe.skip : describe
 
+/** Less memory available than a start needs. */
+const SHORT: MemoryShortage = { availableBytes: 512 * 1024 ** 2, requiredBytes: 1024 ** 3 }
+
 let dir: Scratch
 let ctx: Context
 afterEach(async () => {
@@ -31,14 +35,14 @@ afterEach(async () => {
   await dir?.cleanup()
 })
 
-async function setup(maxRuns = 4, admit: () => void = () => {}, idleStopMs = 0) {
+async function setup(maxRuns = 4, memoryShortage: () => MemoryShortage | undefined = () => undefined, idleStopMs = 0) {
   dir = await scratch('sessions')
   ctx = new Context()
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(LocalSubprocessRuntime)
-  const sessions = new GodotSessions(ctx, maxRuns, admit, idleStopMs)
+  const sessions = new GodotSessions(ctx, { maxRuns, memoryShortage, idleStopMs, memoryRecheckMs: 20 })
   ctx.effect(() => () => sessions.dispose())
   const sequence = new LogSequence()
   let count = 0
@@ -200,7 +204,7 @@ posix('GodotSessions', () => {
   })
 
   it('stops the agent\'s game that went unused longest to start another Session\'s game, and says why in its view', async () => {
-    const { sessions, launch } = await setup(1, () => {}, 50)
+    const { sessions, launch } = await setup(1, () => undefined, 50)
     const one = sessions.session((await fakeAgent(ctx, 'idle-1')).agent)
     const two = sessions.session((await fakeAgent(ctx, 'idle-2')).agent)
     const first = await sessions.replace(one, await launch())
@@ -217,7 +221,7 @@ posix('GodotSessions', () => {
   })
 
   it('stops no game that a view shows, that a request uses, that the user started, or that went unused for less than the limit', async () => {
-    const { sessions, launch } = await setup(1, () => {}, 50)
+    const { sessions, launch } = await setup(1, () => undefined, 50)
     const one = sessions.session((await fakeAgent(ctx, 'kept-1')).agent)
     const two = sessions.session((await fakeAgent(ctx, 'kept-2')).agent)
     const shown = await sessions.replace(one, await launch())
@@ -241,7 +245,7 @@ posix('GodotSessions', () => {
   })
 
   it('admits one of two starts that meet one game they may stop', async () => {
-    const { sessions, launch } = await setup(1, () => {}, 50)
+    const { sessions, launch } = await setup(1, () => undefined, 50)
     const idle = sessions.session((await fakeAgent(ctx, 'race-1')).agent)
     const first = await sessions.replace(idle, await launch())
     await first.started()
@@ -256,29 +260,139 @@ posix('GodotSessions', () => {
     await started[0]?.stop()
   })
 
-  it('names the limit in its refusal', () => {
+  it('names the limit in its refusal, and how long a start waited', () => {
     expect(new TooManyRunsError(1).message).toBe('1 Godot game already runs, as many as this computer runs at once; stop one before starting another.')
     expect(new TooManyRunsError(2).message).toBe('2 Godot games already run, as many as this computer runs at once; stop one before starting another.')
+    expect(new TooManyRunsError(4, 60_000, 120_000).message).toBe('4 Godot games of other Sessions kept running, as many as this computer runs '
+      + 'at once, for the 2 minutes that this start waited for one to end or make room. A game that an agent started makes room once it has '
+      + 'gone unused for 1 minute. Call godot_run again later, or ask the user to stop a game that they no longer need.')
+    expect(new LowMemoryError('the game', SHORT, 60_000).message).toBe(lowMemoryMessage('the game', SHORT, 'WASD Engine waited 1 minute for memory before it gave up.'))
   })
 
-  it('admits a start only after the Session\'s previous game ended, and starts nothing that admission refuses', async () => {
+  it('admits a start only after the Session\'s previous game ended, and starts nothing while memory is short', async () => {
     let short = false
-    const admit = vi.fn(() => {
-      if (short) throw new LowMemoryError('the game', { availableBytes: 512 * 1024 ** 2, requiredBytes: 1024 ** 3 })
-    })
-    const { sessions, launch } = await setup(4, admit)
+    const memoryShortage = vi.fn(() => short ? SHORT : undefined)
+    const { sessions, launch } = await setup(4, memoryShortage)
     const session = sessions.session((await fakeAgent(ctx, 'admit-1')).agent)
     const first = await sessions.replace(session, await launch())
     await first.started()
-    expect(admit).toHaveBeenCalledOnce()
+    expect(memoryShortage).toHaveBeenCalledOnce()
     short = true
     const create = vi.fn(await launch())
     const refused = await sessions.replace(session, create).catch((error: unknown) => error)
     expect(refused).toBeInstanceOf(LowMemoryError)
-    expect(refused).toMatchObject({ shortage: { availableBytes: 512 * 1024 ** 2, requiredBytes: 1024 ** 3 } })
+    expect(refused).toMatchObject({ shortage: SHORT, message: lowMemoryMessage('the game', SHORT) })
     expect(first.terminal).toBe(true)
     expect(create).not.toHaveBeenCalled()
-    expect(admit).toHaveBeenCalledTimes(2)
+    expect(memoryShortage).toHaveBeenCalledTimes(2)
+  })
+
+  it('lets a start wait for a run slot and starts it once a game ends', async () => {
+    const { sessions, launch } = await setup(1)
+    const one = sessions.session((await fakeAgent(ctx, 'wait-1')).agent)
+    const two = sessions.session((await fakeAgent(ctx, 'wait-2')).agent)
+    const first = await sessions.replace(one, await launch())
+    await first.started()
+    const create = vi.fn(await launch())
+    const waiting = sessions.replace(two, create, { slotMs: 10_000, memoryMs: 0, signal: new AbortController().signal })
+    await new Promise(resolve => setTimeout(resolve, 200))
+    expect(create).not.toHaveBeenCalled()
+    // A start that does not wait fails at once meanwhile.
+    const three = sessions.session((await fakeAgent(ctx, 'wait-3')).agent)
+    const asked = Date.now()
+    await expect(sessions.replace(three, await launch())).rejects.toThrow(TooManyRunsError)
+    expect(Date.now() - asked).toBeLessThan(1000)
+    const stopped = Date.now()
+    await sessions.stop(one)
+    const second = await waiting
+    expect(Date.now() - stopped).toBeLessThan(1000)
+    expect(create).toHaveBeenCalledOnce()
+    await second.started()
+    await second.stop()
+  })
+
+  it('fails a start that waited for a run slot for as long as it may, saying how long it waited', async () => {
+    const { sessions, launch } = await setup(1)
+    const one = sessions.session((await fakeAgent(ctx, 'slot-1')).agent)
+    const two = sessions.session((await fakeAgent(ctx, 'slot-2')).agent)
+    const first = await sessions.replace(one, await launch())
+    await first.started()
+    const asked = Date.now()
+    const refused = await sessions.replace(two, await launch(), { slotMs: 300, memoryMs: 0, signal: new AbortController().signal })
+      .catch((error: unknown) => error)
+    expect(Date.now() - asked).toBeGreaterThanOrEqual(300)
+    expect(refused).toBeInstanceOf(TooManyRunsError)
+    expect((refused as Error).message).toBe('1 Godot game of other Sessions kept running, as many as this computer runs at once, for the 1 second '
+      + 'that this start waited for one to end or make room. Call godot_run again later, or ask the user to stop a game that they no longer need.')
+    expect(first.terminal).toBe(false)
+    await first.stop()
+  })
+
+  it('stops an agent\'s game for a waiting start once that game has gone unused long enough', async () => {
+    const { sessions, launch } = await setup(1, () => undefined, 400)
+    const one = sessions.session((await fakeAgent(ctx, 'unused-1')).agent)
+    const two = sessions.session((await fakeAgent(ctx, 'unused-2')).agent)
+    const first = await sessions.replace(one, await launch())
+    await first.started()
+    const asked = Date.now()
+    const second = await sessions.replace(two, await launch(), { slotMs: 10_000, memoryMs: 0, signal: new AbortController().signal })
+    expect(Date.now() - asked).toBeLessThan(2000)
+    expect(first.view().message).toMatch(/^WASD Engine stopped this game to start another Session's game: /u)
+    await second.started()
+    await second.stop()
+  })
+
+  it('lets a start wait for memory, and fails it after its wait, saying how long it waited', async () => {
+    let short = true
+    const { sessions, launch } = await setup(4, () => short ? SHORT : undefined)
+    const session = sessions.session((await fakeAgent(ctx, 'memory-1')).agent)
+    const waiting = sessions.replace(session, await launch(), { slotMs: 0, memoryMs: 10_000, signal: new AbortController().signal })
+    await new Promise(resolve => setTimeout(resolve, 100))
+    short = false
+    const run = await waiting
+    await run.started()
+    short = true
+    const asked = Date.now()
+    const refused = await sessions.replace(session, await launch(), { slotMs: 0, memoryMs: 200, signal: new AbortController().signal })
+      .catch((error: unknown) => error)
+    expect(Date.now() - asked).toBeGreaterThanOrEqual(200)
+    expect(refused).toBeInstanceOf(LowMemoryError)
+    expect((refused as Error).message).toBe(lowMemoryMessage('the game', SHORT, 'WASD Engine waited 1 second for memory before it gave up.'))
+  })
+
+  it('gives a start that waited for a run slot its whole wait for memory too', async () => {
+    let short = false
+    const { sessions, launch } = await setup(1, () => short ? SHORT : undefined)
+    const one = sessions.session((await fakeAgent(ctx, 'both-1')).agent)
+    const two = sessions.session((await fakeAgent(ctx, 'both-2')).agent)
+    const first = await sessions.replace(one, await launch())
+    await first.started()
+    const waiting = sessions.replace(two, await launch(), { slotMs: 10_000, memoryMs: 300, signal: new AbortController().signal })
+    // The start waits for a slot longer than its wait for memory, and then finds memory short until it frees.
+    await new Promise(resolve => setTimeout(resolve, 400))
+    short = true
+    await sessions.stop(one)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    short = false
+    const second = await waiting
+    await second.started()
+    await second.stop()
+  })
+
+  it('ends a start\'s wait when its caller cancels it', async () => {
+    const { sessions, launch } = await setup(1)
+    const one = sessions.session((await fakeAgent(ctx, 'cancel-1')).agent)
+    const two = sessions.session((await fakeAgent(ctx, 'cancel-2')).agent)
+    const first = await sessions.replace(one, await launch())
+    await first.started()
+    const caller = new AbortController()
+    const create = vi.fn(await launch())
+    const waiting = sessions.replace(two, create, { slotMs: 10_000, memoryMs: 10_000, signal: caller.signal })
+    await new Promise(resolve => setTimeout(resolve, 100))
+    caller.abort(new Error('caller left'))
+    await expect(waiting).rejects.toThrow('caller left')
+    await sessions.stop(one)
+    expect(create).not.toHaveBeenCalled()
   })
 
   it('counts the game of a closed Session against the limit until that game ended', async () => {

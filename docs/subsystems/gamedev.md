@@ -88,7 +88,7 @@ stdout of sclang  <token> END <id> {"ok": false, "error": {"type": "<error class
 
 ## Godot runs
 
-`ctx.godot`, the `GodotController` service that `@deepseek-ai/dsh-godot` exports by default, owns every game run of the Host. It keeps one current run per live Agent, so each Session has its own game, and refuses to start a run while the run limit of runs have not ended, counting a closed Session's run until its game process ended, unless it may first stop the game that an agent started and that has gone unused, shown in no Game tab and serving no request, for `idleRunStopMs`, or while the computer has less than `minAvailableMemoryBytes` of memory available ([process limits](#process-limits)). Starts and stops of one Session run one at a time, and a start stops the Session's current run before it launches the next. Disposing an Agent stops its run, after which the Session has no run until a later Agent starts one; disposing the plugin stops every run, ends every follow stream, and cancels a running runtime install. The `godot_*` tools and the Game tab's `godot` Remote act on the same runs.
+`ctx.godot`, the `GodotController` service that `@deepseek-ai/dsh-godot` exports by default, owns every game run of the Host. It keeps one current run per live Agent, so each Session has its own game, and refuses to start a run while the run limit of runs have not ended, counting a closed Session's run until its game process ended, unless it may first stop the game that an agent started and that has gone unused, shown in no Game tab and serving no request, for `idleRunStopMs`, or while the computer has less than `minAvailableMemoryBytes` of memory available ([process limits](#process-limits)). An agent's start first waits for a run to end or become stoppable, up to `runSlotWaitMs`, and for memory, up to `memoryWaitMs`; a start from the Game tab fails at once. A run of a project that is set up for C# and has a C# script fails before it starts, since the runtime runs no C#. Starts and stops of one Session run one at a time, and a start stops the Session's current run before it launches the next. Disposing an Agent stops its run, after which the Session has no run until a later Agent starts one; disposing the plugin stops every run, ends every follow stream, and cancels a running runtime install. The `godot_*` tools and the Game tab's `godot` Remote act on the same runs.
 
 ### Runtime resolution
 
@@ -260,7 +260,7 @@ Blender, GIMP, and SuperCollider workers and Godot games are whole application p
 | 18 GiB, 12 logical processors | 2 |
 | 32 GiB, 16 logical processors | 4 |
 
-Before each start of a worker, a game, a script check, a script, an import for another plugin, or a Web export, the starter reads the memory that the operating system reports available, `process.availableMemory()`. While that is less than `minAvailableMemoryBytes`, 1 GiB by default, an application server stops the idle workers of other Sessions of its application, least recently used first, and the start fails with `LOW_MEMORY` or `godot/low-memory` when that does not free enough. The reading covers the whole computer, so the processes of every game tool and of other programs count against it, while the limits are per application. Godot runs at most `maxHeadlessProcesses` script checks, Web exports, and Web checks at once; later ones wait in order for one to end. A Web check runs the Desktop app's own Electron in its Web check mode, which the Godot package README's [Web check](../../packages/gamedev/godot/README.md#web-check) describes; the memory check counts it like an export.
+Before each start of a worker, a game, a script check, a script, an import for another plugin, or a Web export, the starter reads the memory that the operating system reports available, `process.availableMemory()`. While that is less than `minAvailableMemoryBytes`, 1 GiB by default, an application server stops the idle workers of other Sessions of its application, least recently used first, and the start fails with `LOW_MEMORY` or `godot/low-memory` when that does not free enough. Godot's agent game starts, script checks, scripts, imports, exports, and instance groups first check again every `memoryRecheckMs` for up to `memoryWaitMs`, 60 seconds by default, and fail only when memory stays short. The reading covers the whole computer, so the processes of every game tool and of other programs count against it, while the limits are per application. Godot runs at most `maxHeadlessProcesses` script checks, Web exports, and Web checks at once; later ones wait in order for one to end. A Web check runs the Desktop app's own Electron in its Web check mode, which the Godot package README's [Web check](../../packages/gamedev/godot/README.md#web-check) describes; the memory check counts it like an export.
 
 Every caller is held to the same limits: the Host's Sessions, subagents, which count as Sessions of their own, and the agents connected through the [MCP server for other agents](#mcp-server-for-other-agents), whose calls reach the same worker pools and the same `ctx.godot`; the instructions of that server name no such limit, which would make an agent start its helper agents in turns, so a helper's call can wait for a worker that other agents hold ([server instructions](../../packages/gamedev/game-mcp/README.md#server-instructions)). The [app-mcp README](../../packages/gamedev/app-mcp/README.md#one-worker-per-session) and the [Godot README](../../packages/gamedev/godot/README.md#game-runs) own the fields and refusals.
 
@@ -571,9 +571,9 @@ The package adds these Remote error codes:
 | `godot/runtime-unavailable` | `message` | No runtime resolves, or a configured runtime path is unusable |
 | `godot/not-running` | None | The Session has no run, or its game does not accept requests |
 | `godot/stale-run` | `runId` | `input` names a run that is not the Session's current run |
-| `godot/too-many-runs` | `limit` | Other Sessions' games, including those of closed Sessions that are still stopping, already fill the run limit, and none of them is a game that an agent started and left unused for `idleRunStopMs` |
-| `godot/low-memory` | `availableBytes`, `requiredBytes` | The computer has less than `minAvailableMemoryBytes` of memory available as the run starts |
-| `godot/request-failed` | `message` | The game refused a request or did not answer in time |
+| `godot/too-many-runs` | `limit` | Other Sessions' games, including those of closed Sessions that are still stopping, already fill the run limit, and none of them is a game that an agent started and left unused for `idleRunStopMs`; an agent's start fails so only after `runSlotWaitMs` |
+| `godot/low-memory` | `availableBytes`, `requiredBytes` | The computer has less than `minAvailableMemoryBytes` of memory available as the run starts; an agent's start fails so only after `memoryWaitMs` |
+| `godot/request-failed` | `message` | The game refused a request or did not answer in time, or the project is set up for C# and has a C# script |
 
 Invalid input events, window sizes, and step frame counts fail with `gateway/bad-request`.
 
@@ -798,7 +798,7 @@ Host owner of Godot runs: tools for the agent, a Remote for the Game tab, and th
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the Web template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no playable build or does not finish within `exportTimeoutMs`.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
 async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<GodotWebExport>
 
@@ -813,7 +813,7 @@ async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<Go
  * @param signal - cancellation; it stops the browser.
  * @returns what the check saw.
  * @throws {GodotWebCheckError} when `webCheckCommand` is empty, or the browser ends without a result.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the check starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the check starts.
  * @throws {Error} when the request names a screenshot path that is not absolute.
  */
 async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<GodotWebCheck>
@@ -833,7 +833,7 @@ async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<Godo
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no ZIP file or does not finish within `exportTimeoutMs`.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
 async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport>
 
@@ -854,7 +854,7 @@ async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Pr
  * @throws {GodotAndroidToolchainError} when an Android export finds no JDK or Android SDK, or cannot make or read its key.
  * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no build or does not finish within `exportTimeoutMs`.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
 async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Promise<GodotMobileExport>
 
@@ -870,7 +870,7 @@ async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Prom
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the Linux template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no executable or does not finish within `exportTimeoutMs`.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
 async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Promise<GodotServerExport>
 
@@ -884,7 +884,7 @@ async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Prom
  * @returns how each instance ended, with the end of its output.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotInstancesError} when the group asks for no instance or more than this computer runs at once.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the group starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the group starts.
  */
 async runInstances(request: GodotInstancesRequest, signal: AbortSignal): Promise<GodotInstancesReport>
 
@@ -916,7 +916,7 @@ async record(agent: Agent, request: GodotRecordRequest, signal: AbortSignal): Pr
  *   runtime is installed.
  * @throws {GodotProjectError} without `project.godot` in the folder.
  * @throws {GodotScriptError} when the import cannot start.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the import starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the import starts.
  */
 async importProject(projectDir: string, signal: AbortSignal): Promise<GodotImportReport | undefined>
 ```

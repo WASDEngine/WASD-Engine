@@ -88,7 +88,7 @@ stdout of sclang  <token> END <id> {"ok": false, "error": {"type": "<error class
 
 ## Godot 运行
 
-`ctx.godot` 是 `@deepseek-ai/dsh-godot` 默认导出的 `GodotController` 服务，拥有 Host 的所有游戏运行。它为每个存活的 Agent 保留一个当前运行，因此每个 Session 都有自己的游戏；已有运行上限个运行尚未结束时（已关闭 Session 的运行在其游戏进程结束前一直计入），除非它可以先停止由 agent 启动、且已闲置 `idleRunStopMs`（没有 Game 标签页显示、也没有请求在用）的游戏，或电脑的可用内存少于 `minAvailableMemoryBytes` 时，它会拒绝启动新的运行（[进程上限](#process-limits)）。同一 Session 的启动与停止逐个执行，启动会先停止该 Session 的当前运行，再启动下一个。dispose 某个 Agent 会停止其运行，此后该 Session 没有运行，直到之后的 Agent 启动一个；dispose 插件会停止所有运行，结束所有 follow 流，并取消正在进行的运行时安装。`godot_*` 工具与 Game 标签页的 `godot` Remote 作用于同一组运行。
+`ctx.godot` 是 `@deepseek-ai/dsh-godot` 默认导出的 `GodotController` 服务，拥有 Host 的所有游戏运行。它为每个存活的 Agent 保留一个当前运行，因此每个 Session 都有自己的游戏；已有运行上限个运行尚未结束时（已关闭 Session 的运行在其游戏进程结束前一直计入），除非它可以先停止由 agent 启动、且已闲置 `idleRunStopMs`（没有 Game 标签页显示、也没有请求在用）的游戏，或电脑的可用内存少于 `minAvailableMemoryBytes` 时，它会拒绝启动新的运行（[进程上限](#process-limits)）。agent 的启动会先等待某个运行结束或变得可停止，最多 `runSlotWaitMs`，并等待内存，最多 `memoryWaitMs`；从 Game 标签页发起的启动立即失败。设置为 C# 且含有 C# 脚本的项目，其运行在启动之前就会失败，因为运行时不运行 C#。同一 Session 的启动与停止逐个执行，启动会先停止该 Session 的当前运行，再启动下一个。dispose 某个 Agent 会停止其运行，此后该 Session 没有运行，直到之后的 Agent 启动一个；dispose 插件会停止所有运行，结束所有 follow 流，并取消正在进行的运行时安装。`godot_*` 工具与 Game 标签页的 `godot` Remote 作用于同一组运行。
 
 ### 运行时解析
 
@@ -260,7 +260,7 @@ Blender、GIMP 与 SuperCollider 的工作进程以及 Godot 游戏都是完整�
 | 18 GiB，12 个逻辑处理器 | 2 |
 | 32 GiB，16 个逻辑处理器 | 4 |
 
-每次启动工作进程、游戏、脚本检查、脚本、供其他插件使用的导入或 Web 导出之前，启动方都会读取操作系统报告的可用内存 `process.availableMemory()`。它少于 `minAvailableMemoryBytes`（默认 1 GiB）时，应用程序服务器会按最久未使用优先停止本应用程序其他 Session 的空闲工作进程；仍然不足时，启动以 `LOW_MEMORY` 或 `godot/low-memory` 失败。该数值涵盖整台电脑，因此每个游戏工具的进程与其他程序都计入其中，而上限按应用程序分别计算。Godot 最多同时运行 `maxHeadlessProcesses` 个脚本检查、Web 导出与 Web 检查，之后的按顺序等待其中一个结束。Web 检查以 Web 检查模式运行桌面应用自身的 Electron，Godot 包 README 的 [Web 检查](../../packages/gamedev/godot/README.zh.md#web-check)对此有说明；内存检查像对待导出一样计入它。
+每次启动工作进程、游戏、脚本检查、脚本、供其他插件使用的导入或 Web 导出之前，启动方都会读取操作系统报告的可用内存 `process.availableMemory()`。它少于 `minAvailableMemoryBytes`（默认 1 GiB）时，应用程序服务器会按最久未使用优先停止本应用程序其他 Session 的空闲工作进程；仍然不足时，启动以 `LOW_MEMORY` 或 `godot/low-memory` 失败。Godot 的 agent 游戏启动、脚本检查、脚本、导入、导出与实例组会先每隔 `memoryRecheckMs` 再检查一次，最多 `memoryWaitMs`（默认 60 秒），内存一直不足时才失败。该数值涵盖整台电脑，因此每个游戏工具的进程与其他程序都计入其中，而上限按应用程序分别计算。Godot 最多同时运行 `maxHeadlessProcesses` 个脚本检查、Web 导出与 Web 检查，之后的按顺序等待其中一个结束。Web 检查以 Web 检查模式运行桌面应用自身的 Electron，Godot 包 README 的 [Web 检查](../../packages/gamedev/godot/README.zh.md#web-check)对此有说明；内存检查像对待导出一样计入它。
 
 所有调用方都受同样的上限约束：Host 的 Session、各自算作独立 Session 的子 agent，以及通过[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents)连接的 agent，它们的调用都到达同样的工作进程池和同一个 `ctx.godot`；该服务器的指令不写明这类上限，否则 agent 会分批轮流启动辅助 agent，因此辅助 agent 的调用可能要等待其他 agent 占用的工作进程（[服务器指令](../../packages/gamedev/game-mcp/README.zh.md#server-instructions)）。字段与拒绝由 [app-mcp README](../../packages/gamedev/app-mcp/README.zh.md#one-worker-per-session) 与 [Godot README](../../packages/gamedev/godot/README.zh.md#game-runs) 负责说明。
 
@@ -571,9 +571,9 @@ fork 的 [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine
 | `godot/runtime-unavailable` | `message` | 没有可以解析的运行时，或某个已配置的运行时路径不可用 |
 | `godot/not-running` | 无 | Session 没有运行，或其游戏不接受请求 |
 | `godot/stale-run` | `runId` | `input` 指向的运行不是该 Session 的当前运行 |
-| `godot/too-many-runs` | `limit` | 其他 Session 的游戏（包括仍在停止的已关闭 Session 的游戏）已占满运行上限，且其中没有由 agent 启动并已闲置 `idleRunStopMs` 的游戏 |
-| `godot/low-memory` | `availableBytes`、`requiredBytes` | 运行启动时电脑的可用内存少于 `minAvailableMemoryBytes` |
-| `godot/request-failed` | `message` | 游戏拒绝了请求，或没有及时回答 |
+| `godot/too-many-runs` | `limit` | 其他 Session 的游戏（包括仍在停止的已关闭 Session 的游戏）已占满运行上限，且其中没有由 agent 启动并已闲置 `idleRunStopMs` 的游戏；agent 的启动要等 `runSlotWaitMs` 之后才这样失败 |
+| `godot/low-memory` | `availableBytes`、`requiredBytes` | 运行启动时电脑的可用内存少于 `minAvailableMemoryBytes`；agent 的启动要等 `memoryWaitMs` 之后才这样失败 |
+| `godot/request-failed` | `message` | 游戏拒绝了请求，或没有及时回答，或项目设置为 C# 且含有 C# 脚本 |
 
 无效的输入事件、窗口尺寸与单步帧数会以 `gateway/bad-request` 失败。
 
@@ -798,7 +798,7 @@ Host owner of Godot runs: tools for the agent, a Remote for the Game tab, and th
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the Web template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no playable build or does not finish within `exportTimeoutMs`.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
 async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<GodotWebExport>
 
@@ -813,7 +813,7 @@ async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<Go
  * @param signal - cancellation; it stops the browser.
  * @returns what the check saw.
  * @throws {GodotWebCheckError} when `webCheckCommand` is empty, or the browser ends without a result.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the check starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the check starts.
  * @throws {Error} when the request names a screenshot path that is not absolute.
  */
 async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<GodotWebCheck>
@@ -833,7 +833,7 @@ async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<Godo
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no ZIP file or does not finish within `exportTimeoutMs`.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
 async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport>
 
@@ -854,7 +854,7 @@ async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Pr
  * @throws {GodotAndroidToolchainError} when an Android export finds no JDK or Android SDK, or cannot make or read its key.
  * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no build or does not finish within `exportTimeoutMs`.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
 async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Promise<GodotMobileExport>
 
@@ -870,7 +870,7 @@ async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Prom
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the Linux template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no executable or does not finish within `exportTimeoutMs`.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
 async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Promise<GodotServerExport>
 
@@ -884,7 +884,7 @@ async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Prom
  * @returns how each instance ended, with the end of its output.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotInstancesError} when the group asks for no instance or more than this computer runs at once.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the group starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the group starts.
  */
 async runInstances(request: GodotInstancesRequest, signal: AbortSignal): Promise<GodotInstancesReport>
 
@@ -916,7 +916,7 @@ async record(agent: Agent, request: GodotRecordRequest, signal: AbortSignal): Pr
  *   runtime is installed.
  * @throws {GodotProjectError} without `project.godot` in the folder.
  * @throws {GodotScriptError} when the import cannot start.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the import starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the import starts.
  */
 async importProject(projectDir: string, signal: AbortSignal): Promise<GodotImportReport | undefined>
 ```

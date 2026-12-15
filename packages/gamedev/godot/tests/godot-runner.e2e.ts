@@ -1,6 +1,8 @@
 /**
  * The Godot tools against the real LibGodot runner: a static check of a project that was never imported, whose
- * scripts use each other's `class_name` classes, import, windowless run, screenshot, input, logs with a script error,
+ * scripts use each other's `class_name` classes, import, windowless run, screenshot, input with the key names of other
+ * systems and the keys and actions that work named when one is unknown, logs with a script error, the next step for
+ * `godot_eval` code past its time limit, a closed window and a stopped process, which end the game with why,
  * scene inspection, a performance sample and a cancelled one, frame-exact steps, a step that the Game tab ends,
  * lossless PNG frames of a simple scene, input and frames while game time stands still, a bounded game-time wait, a
  * cancelled input sequence, a queued input sequence that its real-time limit ends, a static check that runs no
@@ -518,6 +520,12 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     expect(text(await callTool(c, 'godot_eval', { expression: 'scene.get_node("Player").position.x' }))).toMatch(/^float: /u)
   }, 60_000)
 
+  it('says how to give code that awaits longer more time once its time limit passed', async () => {
+    const timed = await callTool(c, 'godot_eval', { code: 'await get_tree().create_timer(30).timeout', timeout_seconds: 1 })
+    expect(text(timed)).toMatch(new RegExp('^Error: the code did not finish within its time limit; it keeps running in the game\\. It had 1 s: pass a '
+      + 'larger timeout_seconds, up to 300, for code that awaits longer, or await a signal that comes sooner\\.', 'u'))
+  }, 60_000)
+
   it('measures frame times, drawing, memory, and the scene census over real time', async () => {
     const measured = await callTool(c, 'godot_performance', { seconds: 1 })
     expect(measured.isError, text(measured)).toBe(false)
@@ -645,6 +653,23 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     expect(text(logs)).toContain('player ready at (300.0, 200.0)')
     expect(text(logs)).toContain('GameState autoload ready')
     expect(existsSync(join(c.project, AUTOLOAD_MARKER))).toBe(true)
+  }, 60_000)
+
+  it('takes the key names of other systems, and names the keys and actions that work when one is unknown', async () => {
+    const x = async (): Promise<number> => Number(answer(await callTool(c, 'godot_eval', { expression: 'scene.get_node("Player").position.x' })).replace('float: ', ''))
+    const before = await x()
+    const moved = await callTool(c, 'godot_input', { events: [{ kind: 'key', key: 'ArrowRight', pressed: true, hold: 0.3 }, { wait: 0.3 }] })
+    expect(moved.isError, text(moved)).toBe(false)
+    expect(await x()).toBeGreaterThan(before + 30)
+    const named = await callTool(c, 'godot_input', {
+      events: ['KEY_PAGEUP', 'KEY_KP_ENTER', 'Page_Up', 'caps lock', 'esc', 'Cmd'].map(key => ({ kind: 'key', key, pressed: true, hold: 0.05 })),
+    })
+    expect(named.isError, text(named)).toBe(false)
+    expect(text(await callTool(c, 'godot_input', { events: [{ kind: 'key', key: 'Bogus', pressed: true }] }))).toContain('unknown key Bogus; name a key '
+      + 'as Godot does, such as A, 1, Space, Enter, Escape, Tab, Backspace, Shift, Ctrl, Alt, Left, Right, Up, Down, PageUp, or F1, or give its keycode')
+    expect(text(await callTool(c, 'godot_input', { events: [{ kind: 'action', action: 'jump', pressed: true }] }))).toContain('unknown input action '
+      + 'jump; the project defines no input actions of its own, so send key events, or use the built-in ones such as ui_accept, ui_cancel, '
+      + 'ui_left, ui_right, ui_up, and ui_down')
   }, 60_000)
 
   it('pauses, steps exactly the requested frames, and resumes', async () => {
@@ -1027,7 +1052,41 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     const started = await callTool(c, 'godot_run', { project: downloads, width: 640, height: 360 })
     expect(started.isError, text(started)).toBe(false)
     await callTool(c, 'godot_eval', { expression: 'scene.finish()' })
-    expect(await endedRun()).toMatchObject({ phase: 'exited', exitCode: 0 })
+    expect(await endedRun()).toMatchObject({
+      phase: 'exited', exitCode: 0, message: 'The game quit by itself, as its code does with get_tree().quit(), such as on Escape or a Quit button.',
+    })
+  }, 240_000)
+
+  it('says that a closed window ended the game, in the run and in the next call', async () => {
+    const closing = await addProject('closing', DOWNLOADS_PROJECT)
+    const started = await callTool(c, 'godot_run', { project: closing, width: 640, height: 360 })
+    expect(started.isError, text(started)).toBe(false)
+    // The request that a window manager makes when the user closes the game's window.
+    await callTool(c, 'godot_eval', { code: 'get_tree().root.close_requested.emit()' })
+    const message = 'The game\'s window was closed, which quit the game.'
+    expect(await endedRun()).toMatchObject({ phase: 'exited', exitCode: 0, message })
+    expect(text(await callTool(c, 'godot_screenshot'))).toBe(`Error: The game is not running (exited); call godot_run to start it again.\n${message}`)
+  }, 240_000)
+
+  it.skipIf(process.platform === 'win32')('ends a game whose whole process stopped as crashed, and says to start it again', async () => {
+    const frozen = await addProject('frozen', DOWNLOADS_PROJECT)
+    const started = await callTool(c, 'godot_run', { project: frozen, width: 640, height: 360 })
+    expect(started.isError, text(started)).toBe(false)
+    const pid = Number(answer(await callTool(c, 'godot_eval', { expression: 'OS.get_process_id()' })).replace('int: ', ''))
+    try {
+      process.kill(pid, 'SIGSTOP')
+      const failed = await callTool(c, 'godot_eval', { expression: '1' })
+      expect(text(failed)).toMatch(new RegExp('^Error: The game stopped responding: it sent nothing for \\d+(\\.\\d)? s, not even the report that it '
+        + 'sends every second while a long frame keeps it busy\\. .* so WASD Engine ended it\\. Call godot_run to start it again\\.', 'u'))
+      expect(await endedRun()).toMatchObject({ phase: 'crashed' })
+    } finally {
+      try {
+        process.kill(pid, 'SIGKILL')
+      } catch (error) {
+        // ESRCH: the run already ended the process.
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+      }
+    }
   }, 240_000)
 
   it('ends a Compatibility renderer game that turns VSync off and then quits by itself as exited', async () => {

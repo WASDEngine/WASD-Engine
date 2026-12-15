@@ -1,6 +1,6 @@
 /**
- * Locating a Session's Godot project, reading the `project.godot` settings the Host shows, and mapping between
- * file paths and `res://` paths.
+ * Locating a Session's Godot project, reading the `project.godot` settings the Host shows, finding a C# project that
+ * the runtime cannot run, and mapping between file paths and `res://` paths.
  * @module @deepseek-ai/dsh-godot/src/project
  */
 import type { Dirent } from 'node:fs'
@@ -41,6 +41,23 @@ export class GodotProjectError extends Error {
    */
   constructor(message: string, readonly directory: string) {
     super(message)
+  }
+}
+
+/**
+ * A project written in C#, which WASD Engine's Godot runtime cannot run: it is built without .NET, so it runs GDScript
+ * but loads no C# script. `script` is the `res://` path of one of the project's C# scripts.
+ */
+export class GodotCSharpError extends Error {
+  override name = 'GodotCSharpError'
+
+  /**
+   * @param script - `res://` path of a C# script of the project.
+   */
+  constructor(readonly script: string) {
+    super(`This is a C# project: its project.godot sets it up for C#, and ${script} is one of its C# scripts. WASD Engine runs Godot `
+      + 'without .NET, so it runs GDScript but no C# script, and the game did not start. Rewrite the C# scripts in GDScript and attach '
+      + 'the .gd scripts in their place, then remove "C#" from application/config/features, the [dotnet] section, and the .csproj and .sln files.')
   }
 }
 
@@ -169,6 +186,34 @@ async function findNearestProject(root: string, signal: AbortSignal): Promise<st
 export async function readGodotProject(dir: string): Promise<GodotProject> {
   const text = await readFile(join(dir, PROJECT_FILE), 'utf8')
   return { dir, ...parseProjectSettings(text), window: parseProjectWindow(text) }
+}
+
+/**
+ * Whether `project.godot` text sets the project up for C#: it has a `[dotnet]` section, or `application/config/features`
+ * lists `C#`. Godot's .NET editor lists `C#` in every project it saves, so a project without C# scripts may still have
+ * it.
+ * @param text - complete file content.
+ * @returns whether either is present.
+ */
+function setUpForCSharp(text: string): boolean {
+  if (text.split(/\r?\n/u).some(line => line.trim() === '[dotnet]')) return true
+  for (const [key, value] of applicationSettings(text)) {
+    if (key === 'config/features' && value.includes('"C#"')) return true
+  }
+  return false
+}
+
+/**
+ * Refuse a project written in C#: one that `project.godot` sets up for C# and whose files include a C# script that the
+ * editor's file scan reaches.
+ * @param project - the project to run.
+ * @param signal - cancellation.
+ * @throws {GodotCSharpError} naming one of the project's C# scripts.
+ */
+export async function refuseCSharp(project: GodotProject, signal: AbortSignal): Promise<void> {
+  if (!setUpForCSharp(await readFile(join(project.dir, PROJECT_FILE), 'utf8'))) return
+  const script = await findScannedFile(project.dir, '.cs', signal)
+  if (script !== undefined) throw new GodotCSharpError(toResPath(project.dir, script))
 }
 
 /**
