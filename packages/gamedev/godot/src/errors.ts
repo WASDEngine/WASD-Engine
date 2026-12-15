@@ -16,11 +16,11 @@ export const GODOT_ERROR = {
   tooManyRuns: 'GODOT_TOO_MANY_RUNS',
   /** The computer has too little memory available to start a Godot process; the app servers' workers use the same code. */
   lowMemory: 'LOW_MEMORY',
-  /** The game sent nothing for the request time limit, though its process still runs. */
+  /** The game sent nothing for the request time limit while requests waited, so its whole process had stopped and the run ended. */
   notResponding: 'GODOT_NOT_RESPONDING',
   /** The game spent the busy time limit in one frame without finishing it. */
   busyFrame: 'GODOT_BUSY_FRAME',
-  /** The game did not answer one request within the request time limit. */
+  /** The game did not answer one request within the request time limit, or refused it because its own time limit passed. */
   requestTimeout: 'GODOT_REQUEST_TIMEOUT',
   /** The game refused a request. */
   requestRefused: 'GODOT_REQUEST_REFUSED',
@@ -30,7 +30,7 @@ export const GODOT_ERROR = {
   notRunning: 'GODOT_NOT_RUNNING',
   /** The tools refused the call for an argument, such as an input event, a number outside its range, or a file it names. */
   argument: 'GODOT_ARGUMENT',
-  /** No usable `project.godot` for the request. */
+  /** No usable project for the request: no `project.godot`, or a C# project, which the Godot runtime cannot run. */
   project: 'GODOT_PROJECT',
   /** No Godot runtime resolves on this computer. */
   unavailable: 'GODOT_UNAVAILABLE',

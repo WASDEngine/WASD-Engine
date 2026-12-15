@@ -10,7 +10,7 @@ import { GODOT_ERROR } from './errors.ts'
 import { ExportTemplateManager } from './export-template.ts'
 import type { Config } from './index.ts'
 import { GodotInputError } from './input.ts'
-import { GodotProjectError } from './project.ts'
+import { GodotCSharpError, GodotProjectError } from './project.ts'
 import { GodotRequestError, GodotRunStateError } from './run.ts'
 import { GodotSessionError, LowMemoryError, TooManyRunsError } from './runs.ts'
 import { GodotRuntimeError, isDownloadUrl } from './runtime.ts'
@@ -173,7 +173,9 @@ export function remoteFailure(error: unknown): unknown {
     return new RemoteError('godot/low-memory', error.message, { availableBytes, requiredBytes }, { cause: error })
   }
   if (error instanceof GodotRunStateError || error instanceof GodotSessionError) return new RemoteError('godot/not-running', error.message, {}, { cause: error })
-  if (error instanceof GodotRequestError) return new RemoteError('godot/request-failed', error.message, { message: error.message }, { cause: error })
+  if (error instanceof GodotRequestError || error instanceof GodotCSharpError) {
+    return new RemoteError('godot/request-failed', error.message, { message: error.message }, { cause: error })
+  }
   if (error instanceof GodotInputError) return new RemoteError('gateway/bad-request', error.message, {}, { cause: error })
   return error
 }

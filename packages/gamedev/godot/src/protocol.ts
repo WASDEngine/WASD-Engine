@@ -15,7 +15,7 @@ import { z } from 'zod'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 
 /** Harness protocol version carried by `hello`. */
-export const HARNESS_PROTOCOL_VERSION = 2
+export const HARNESS_PROTOCOL_VERSION = 3
 
 /** Largest message body (kind byte plus payload) the harness sends or accepts, in bytes. */
 export const MAX_MESSAGE_BYTES = 64 * 1024 * 1024
@@ -109,9 +109,13 @@ const Result = z.looseObject({
   error: z.string().optional(),
   // The path under which the game compiled code that stopped at an error, whose errors the error message lists.
   script: z.string().optional(),
+  // On an error answer: the request's own time limit passed, as for `eval` code that still awaited at its `timeoutMs`.
+  timedOut: z.boolean().optional(),
 })
 
-const HarnessJson = z.discriminatedUnion('type', [Hello, Status, Logs, Busy, Result])
+const Exit = z.object({ type: z.literal('exit'), cause: z.enum(['window', 'game', 'host']) })
+
+const HarnessJson = z.discriminatedUnion('type', [Hello, Status, Logs, Busy, Result, Exit])
 
 /**
  * The harness's first message: identity, token, and the game's rendering facts. `layer` names the Core Animation
@@ -135,6 +139,14 @@ export type HarnessBusy = z.infer<typeof Busy>
 
 /** A request answer; fields beyond `type`, `id`, `ok`, and `error` depend on the request type. */
 export type HarnessResult = z.infer<typeof Result>
+
+/**
+ * Sent as the game quits, before the harness closes the connection: `cause` is `window` when a request to close the
+ * game's window quit it, as when the user closes a game window that the game does not keep open, `host` when the Host's
+ * `quit` request did, and `game` when the game's own code quit, such as on Escape. A game that quits because the Host
+ * closed the connection sends none.
+ */
+export type HarnessExit = z.infer<typeof Exit>
 
 /** One validated JSON message from the harness. */
 export type HarnessJsonMessage = z.infer<typeof HarnessJson>

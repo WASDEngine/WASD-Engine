@@ -4,13 +4,15 @@
  * coordinate frame of its latest screenshot; and the watchers of the follow streams of each Session id, which need
  * no live Agent. Starts and stops of one Session are serialized, and the admission of starts across Sessions too; a
  * start that finds every run slot taken first stops the game that an agent started and that has gone unused longest,
- * when it has gone unused long enough. Disposal of the Agent or of the registry stops the Session's run.
+ * when it has gone unused long enough. A start may wait for a run slot or for memory, for as long as its caller allows,
+ * and gives way to other starts meanwhile. Disposal of the Agent or of the registry stops the Session's run.
  * @module @deepseek-ai/dsh-godot/src/runs
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { lowMemoryMessage, type MemoryShortage } from '@deepseek-ai/dsh-app-mcp'
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import { delay } from './abort.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { GODOT_ERROR } from './errors.ts'
 import { addIssues, countIssues, type ReportMark, type UnreportedIssues } from './logs.ts'
@@ -75,10 +77,16 @@ export class TooManyRunsError extends HarnessError {
    * @param limit - most games that run at once on this computer.
    * @param idleStopMs - how long a game that an agent started must go unused before a start stops it; 0 when starts
    *   stop none.
+   * @param waitedMs - how long the start waited for a game to end or make room; 0 when it did not wait.
    */
-  constructor(readonly limit: number, idleStopMs = 0) {
-    super(`${limit} Godot ${limit === 1 ? 'game already runs' : 'games already run'}, as many as this computer runs at once; `
-      + `stop one before starting another.${idleStopMs > 0 ? ` A game that an agent started makes room once it has gone unused for ${describeMinutes(idleStopMs)}.` : ''}`,
+  constructor(readonly limit: number, idleStopMs = 0, waitedMs = 0) {
+    const games = `${limit} Godot ${limit === 1 ? 'game' : 'games'}`
+    const run = limit === 1 ? 'runs' : 'run'
+    const idle = idleStopMs > 0 ? ` A game that an agent started makes room once it has gone unused for ${describeMinutes(idleStopMs)}.` : ''
+    super(waitedMs > 0
+      ? `${games} of other Sessions kept running, as many as this computer runs at once, for the ${describeMinutes(waitedMs)} that this start `
+        + `waited for one to end or make room.${idle} Call godot_run again later, or ask the user to stop a game that they no longer need.`
+      : `${games} already ${run}, as many as this computer runs at once; stop one before starting another.${idle}`,
     GODOT_ERROR.tooManyRuns)
   }
 }
@@ -96,10 +104,40 @@ export class LowMemoryError extends HarnessError {
   /**
    * @param what - what did not start, such as `the game`.
    * @param shortage - the memory available and needed.
+   * @param waitedMs - how long the start waited for memory; 0 when it did not wait.
    */
-  constructor(what: string, readonly shortage: MemoryShortage) {
-    super(lowMemoryMessage(what, shortage), GODOT_ERROR.lowMemory)
+  constructor(what: string, readonly shortage: MemoryShortage, waitedMs = 0) {
+    const waited = waitedMs > 0 ? `WASD Engine waited ${describeMinutes(waitedMs)} for memory before it gave up.` : ''
+    super(lowMemoryMessage(what, shortage, waited), GODOT_ERROR.lowMemory)
   }
+}
+
+/** How long one start waits for room before it fails. */
+export interface AdmissionWait {
+  /** Milliseconds that the start waits for a run slot while the games of other Sessions use every slot; 0 fails at once. */
+  readonly slotMs: number
+  /** Milliseconds that the start waits for memory while the computer has too little available; 0 fails at once. */
+  readonly memoryMs: number
+  /** Ends the wait with the signal's reason. */
+  readonly signal: AbortSignal
+}
+
+/** How the registry admits starts across Sessions. */
+export interface GodotSessionsOptions {
+  /** Most runs whose game may live at once across Sessions; a run counts until it ended. */
+  readonly maxRuns: number
+  /**
+   * The memory that a start lacks, asked after the Session's previous run ended, before each start that `maxRuns`
+   * allows; undefined lets the start proceed.
+   */
+  readonly memoryShortage: () => MemoryShortage | undefined
+  /**
+   * How long a game that an agent started must have gone unused, shown in no view and serving no request, before a
+   * start that finds every run slot taken stops it; 0 makes such a start wait or fail instead.
+   */
+  readonly idleStopMs: number
+  /** Milliseconds between the checks of available memory while a start waits for it. */
+  readonly memoryRecheckMs: number
 }
 
 /** Godot state of one live Agent. */
@@ -214,6 +252,12 @@ export class GodotSession {
   }
 }
 
+/** How one admission of a start ended: with the new run, or with why the start may not proceed now. */
+type Admission =
+  | { readonly kind: 'run'; readonly run: GodotRun }
+  | { readonly kind: 'slot' }
+  | { readonly kind: 'memory'; readonly shortage: MemoryShortage }
+
 /** Registry of the Godot state of every live Agent, and of the follow-stream watchers of every Session id. */
 export class GodotSessions {
   private readonly byAgent = new Map<Agent, GodotSession>()
@@ -224,22 +268,15 @@ export class GodotSessions {
   private readonly watchers = new Map<SessionId, Set<SessionWatcher>>()
   /** The admission of the latest start; starts across Sessions are admitted one at a time. */
   private admission: Promise<unknown> = Promise.resolve()
+  /** Wakes the starts that wait for room, once a run ended. */
+  private readonly waiting = new Set<() => void>()
   private disposing: Promise<void> | undefined
 
   /**
    * @param ctx - context whose Agent registry decides liveness.
-   * @param maxRuns - most runs whose game may live at once across Sessions; a run counts until it ended.
-   * @param admit - called before each start that `maxRuns` allows, after the Session's previous run ended; it throws
-   *   to refuse the start, such as with a {@link LowMemoryError}.
-   * @param idleStopMs - how long a game that an agent started must have gone unused, shown in no view and serving no
-   *   request, before a start that finds every run slot taken stops it; 0 makes such a start fail instead.
+   * @param options - the run limit, the memory check, and when a start stops an unused game.
    */
-  constructor(
-    private readonly ctx: Context,
-    private readonly maxRuns: number,
-    private readonly admit: () => void,
-    private readonly idleStopMs = 0,
-  ) {}
+  constructor(private readonly ctx: Context, private readonly options: GodotSessionsOptions) {}
 
   /**
    * The Godot state of a live Agent, created on first use.
@@ -299,29 +336,51 @@ export class GodotSessions {
   /**
    * Replace the Session's run: stop the current one, then create the next. When the games of other Sessions use every
    * run slot, the start first stops the game that an agent started, that no view shows and no request uses, and that
-   * has gone unused longest, once it has gone unused for `idleStopMs`; that game's view then says why it stopped. The
+   * has gone unused longest, once it has gone unused for `idleStopMs`; that game's view then says why it stopped. A
+   * start that finds no slot, or too little memory, checks again whenever a run ends, a game may have gone unused long
+   * enough, or `memoryRecheckMs` passed, for as long as `wait` allows; other starts may take a slot meanwhile. The
    * errors and warnings of the replaced run that no result reported stay with the Session for the next report.
    * @param session - Session state.
-   * @param create - launches the new run; called only when the limit allows it.
+   * @param create - launches the new run; called only when the limit and memory allow it.
+   * @param wait - how long the start waits for a slot and for memory, and its cancellation; without it the start fails at once.
    * @returns the new run, launched but not necessarily started.
    * @throws {TooManyRunsError} when the games of other Sessions, also of closed Sessions whose game still stops,
-   * use every run slot and none of them may be stopped; the error of `admit`.
+   * use every run slot and none of them may be stopped, after `wait.slotMs`.
+   * @throws {LowMemoryError} when the computer has too little memory available, after `wait.memoryMs`.
    */
-  replace(session: GodotSession, create: () => GodotRun): Promise<GodotRun> {
+  replace(session: GodotSession, create: () => GodotRun, wait?: AdmissionWait): Promise<GodotRun> {
     return session.serialize(async () => {
       const previous = session.run
       const stoppedAt = previous === undefined || previous.terminal ? undefined : previous.logs.lastSeq
       await previous?.stop()
-      if (session.closed) throw new GodotSessionError('This Session closed; reopen it and try again.')
-      return await this.admitted(async () => {
-        if (this.live.size >= this.maxRuns) await this.makeRoom()
-        this.admit()
-        const run = create()
-        this.live.add(run)
-        void run.whenEnded().then(() => { this.live.delete(run) })
-        session.attach(run, stoppedAt)
-        return run
-      })
+      // Milliseconds that this start waited for a run slot and for memory.
+      const waited = { slot: 0, memory: 0 }
+      for (;;) {
+        if (session.closed) throw new GodotSessionError('This Session closed; reopen it and try again.')
+        const admission = await this.admitted(async (): Promise<Admission> => {
+          const refusal = await this.refusal()
+          if (refusal !== undefined) return refusal
+          const run = create()
+          this.live.add(run)
+          void run.whenEnded().then(() => {
+            this.live.delete(run)
+            for (const wake of [...this.waiting]) wake()
+          })
+          session.attach(run, stoppedAt)
+          return { kind: 'run', run }
+        })
+        if (admission.kind === 'run') return admission.run
+        const allowed = (admission.kind === 'slot' ? wait?.slotMs : wait?.memoryMs) ?? 0
+        if (wait === undefined || waited[admission.kind] >= allowed) {
+          throw admission.kind === 'slot'
+            ? new TooManyRunsError(this.options.maxRuns, this.options.idleStopMs, waited.slot)
+            : new LowMemoryError('the game', admission.shortage, waited.memory)
+        }
+        const recheck = admission.kind === 'slot' ? this.untilStoppable() : this.options.memoryRecheckMs
+        const paused = Date.now()
+        await this.untilRunEnds(Math.min(allowed - waited[admission.kind], recheck), wait.signal)
+        waited[admission.kind] += Date.now() - paused
+      }
     })
   }
 
@@ -335,24 +394,73 @@ export class GodotSessions {
   }
 
   /**
-   * Stop the game that an agent started and that has gone unused longest, when it has gone unused for `idleStopMs`.
-   * @throws {TooManyRunsError} when no game may be stopped.
+   * Find why a start may not proceed now, first making room for it when every run slot is taken.
+   * @returns the refusal, or undefined when the start may proceed.
    */
-  private async makeRoom(): Promise<void> {
+  private async refusal(): Promise<Exclude<Admission, { readonly kind: 'run' }> | undefined> {
+    if (this.live.size >= this.options.maxRuns && !(await this.makeRoom())) return { kind: 'slot' }
+    const shortage = this.options.memoryShortage()
+    return shortage === undefined ? undefined : { kind: 'memory', shortage }
+  }
+
+  /**
+   * Stop the game that an agent started and that has gone unused longest, when it has gone unused for `idleStopMs`.
+   * @returns whether a game stopped.
+   */
+  private async makeRoom(): Promise<boolean> {
     const now = Date.now()
     let idlest: GodotRun | undefined
     let since = Number.POSITIVE_INFINITY
     for (const run of this.live) {
       const idle = run.idleSince()
-      if (idle === undefined || run.view().startedBy !== 'agent' || now - idle < this.idleStopMs || idle >= since) continue
+      if (idle === undefined || run.view().startedBy !== 'agent' || now - idle < this.options.idleStopMs || idle >= since) continue
       idlest = run
       since = idle
     }
-    if (this.idleStopMs === 0 || idlest === undefined) throw new TooManyRunsError(this.maxRuns, this.idleStopMs)
-    const games = this.maxRuns === 1 ? 'game' : 'games'
-    await idlest.stopWith(`WASD Engine stopped this game to start another Session's game: this computer runs at most ${String(this.maxRuns)} ${games} `
+    if (this.options.idleStopMs === 0 || idlest === undefined) return false
+    const { maxRuns } = this.options
+    const games = maxRuns === 1 ? 'game' : 'games'
+    await idlest.stopWith(`WASD Engine stopped this game to start another Session's game: this computer runs at most ${String(maxRuns)} ${games} `
       + `at once, and this one had gone unused for ${describeMinutes(now - since)}. Call godot_run to start it again.`)
     this.live.delete(idlest)
+    return true
+  }
+
+  /**
+   * Milliseconds until a game that an agent started may have gone unused for `idleStopMs`: a game that went unused
+   * reaches it at its own time, and a game in use at the earliest after `idleStopMs` from now.
+   * @returns the milliseconds, or infinity when starts stop no game.
+   */
+  private untilStoppable(): number {
+    const { idleStopMs } = this.options
+    if (idleStopMs === 0) return Number.POSITIVE_INFINITY
+    const now = Date.now()
+    let soonest = idleStopMs
+    for (const run of this.live) {
+      const idle = run.idleSince()
+      if (idle !== undefined && run.view().startedBy === 'agent') soonest = Math.min(soonest, idle + idleStopMs - now)
+    }
+    return Math.max(1, soonest)
+  }
+
+  /**
+   * Wait until a run ends or `ms` passed.
+   * @param ms - the longest wait.
+   * @param signal - ends the wait with its reason.
+   */
+  private async untilRunEnds(ms: number, signal: AbortSignal): Promise<void> {
+    const ended = new AbortController()
+    const wake = (): void => { ended.abort() }
+    this.waiting.add(wake)
+    try {
+      await delay(ms, AbortSignal.any([signal, ended.signal]))
+    } catch (error) {
+      signal.throwIfAborted()
+      // A run that ended woke the wait.
+      if (!ended.signal.aborted) throw error
+    } finally {
+      this.waiting.delete(wake)
+    }
   }
 
   /**

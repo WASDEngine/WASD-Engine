@@ -11,7 +11,7 @@ import { parseToolInputEvents } from './input.ts'
 import { isListedEntry, printedFields, printedLines } from './log-report.ts'
 import { formatPerformance, PERFORMANCE_PROPERTIES, summarizePerformance } from './performance.ts'
 import { formatTree } from './run-text.ts'
-import { GodotCodeError, GodotRunStateError, MAX_INPUT_EVENTS, type EvalReply, type ListedEntries } from './run.ts'
+import { GodotCodeError, GodotRequestError, GodotRunStateError, MAX_INPUT_EVENTS, type EvalReply, type ListedEntries } from './run.ts'
 import { captureWithInput, checkSaveArgs, holdSaveFile, savingTo, screenshotAfter } from './screenshot-capture.ts'
 import {
   AUDIO_SECONDS, BOOLEAN, boundedInteger, CODE_SECONDS, DIGEST_SCHEMA, ENTRY_SCHEMA, EVENT_SCHEMA, IMAGE_OBJECT, INTEGER, invoke, LEVELS,
@@ -35,6 +35,21 @@ function withPrinted(error: unknown, entries: readonly GodotLogEntry[], signal: 
   const printed = formatPrinted(printedFields(printedLines(entries, PRINTED_LINES, PRINTED_CHARS)))
   if (printed === '' || !(error instanceof Error)) return error
   return restated(error, `${error.message}\n\n${printed}`, signal)
+}
+
+/**
+ * Say what to do about code whose time limit passed.
+ * @param error - the failure of the code.
+ * @param seconds - the code's time limit in seconds.
+ * @param signal - the call's cancellation, which comes back as it is.
+ * @returns the error, with a next step and its code when the code's time limit passed.
+ */
+function withTimeoutHint(error: unknown, seconds: number, signal: AbortSignal): unknown {
+  if (!(error instanceof GodotRequestError) || !error.timedOut) return error
+  const next = seconds < CODE_SECONDS.max
+    ? `pass a larger timeout_seconds, up to ${CODE_SECONDS.max}, for code that awaits longer, or await a signal that comes sooner`
+    : 'that is the most timeout_seconds allows, so await a signal that comes sooner, or split the work into several calls'
+  return restated(error, `${error.message}. It had ${seconds} s: ${next}.`, signal)
 }
 
 /**
@@ -111,7 +126,7 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
               : await run.runCode(source, args.node, seconds * 1000, exec.signal)
           } catch (error) {
             if (error instanceof GodotCodeError) listed = error.listed
-            throw withPrinted(error, run.logs.filter(entry => entry.seq > before), exec.signal)
+            throw withPrinted(withTimeoutHint(error, seconds, exec.signal), run.logs.filter(entry => entry.seq > before), exec.signal)
           }
           // The game sends the lines that the code printed before its answer.
           const printed = printedLines(run.logs.filter(entry => entry.seq > before), PRINTED_LINES, PRINTED_CHARS)
