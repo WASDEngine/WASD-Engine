@@ -291,6 +291,15 @@ export interface Config {
 }
 
 declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * Let plugins finish project setup before the first play or client export imports its files.
+     * @param path - absolute project folder.
+     * @param signal - cancellation of the operation that will import the project.
+     * @mode parallel
+     */
+    'godot/prepare-project'(path: string, signal: AbortSignal): void | Promise<void>
+  }
   interface Context {
     /** Godot game runs, tools, and the Game tab Remote. */
     godot: GodotController
@@ -690,6 +699,7 @@ export default class GodotController extends TypertRemoteService {
   async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<GodotWebExport> {
     const project = await resolveGodotProject(request.projectDir, '.', signal)
     const runtime = await this.requireRuntime(signal)
+    await this.ctx.parallel('godot/prepare-project', project.dir, signal)
     const template = await this.templates.resolve(signal)
     return await this.headless.run(signal, async () => {
       await this.awaitMemory('a Godot Web export', signal)
@@ -756,6 +766,7 @@ export default class GodotController extends TypertRemoteService {
   async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport> {
     const project = await resolveGodotProject(request.projectDir, '.', signal)
     const runtime = await this.requireRuntime(signal)
+    await this.ctx.parallel('godot/prepare-project', project.dir, signal)
     const template = await this.desktopTemplates[request.platform].resolve(signal)
     return await this.headless.run(signal, async () => {
       await this.awaitMemory(`a Godot ${DESKTOP_TEMPLATES[request.platform].platform} export`, signal)
@@ -796,6 +807,7 @@ export default class GodotController extends TypertRemoteService {
       })
       : undefined
     const runtime = await this.requireRuntime(signal)
+    await this.ctx.parallel('godot/prepare-project', project.dir, signal)
     const template = await this.mobileTemplates[request.platform].resolve(signal)
     const limits = {
       timeoutMs: this.config.exportTimeoutMs, graceMs: this.config.stopGraceMs, outputBytes: this.config.processOutputBytes, signal,
@@ -1081,6 +1093,7 @@ export default class GodotController extends TypertRemoteService {
     // A C# project fails before it stops the Session's game.
     await refuseCSharp(project, signal)
     const runtime = await this.requireRuntime(signal)
+    await this.ctx.parallel('godot/prepare-project', project.dir, signal)
     const { harness } = await this.scripts()
     signal.throwIfAborted()
     const config = this.config

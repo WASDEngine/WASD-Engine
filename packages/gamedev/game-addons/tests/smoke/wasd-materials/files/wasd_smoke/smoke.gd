@@ -252,7 +252,7 @@ func _run() -> void:
 	add_child(human)
 	var parts := {}
 	var named := {"Human": "Human.body", "Human_high-poly": "Human.eyes_brown", "Human_long01": "Human.hair_long01"}
-	for name: String in ["Human", "Human_low-poly", "Human_high-poly", "Human_teeth_base", "Human_eyelashes01", "Human_eyebrow001", "Human_long01", "Human_skirt", "Human_shirt"]:
+	for name: String in ["Human", "Human_low-poly", "Human_high-poly", "Human_teeth_base", "Human_eyelashes01", "Human_eyebrow001", "Human_long01", "Human_skirt", "Human_shirt", "Human_boot"]:
 		var piece := MeshInstance3D.new()
 		piece.name = name
 		var ball := SphereMesh.new()
@@ -294,7 +294,7 @@ func _run() -> void:
 	human.add_child(head)
 	var report := WasdSurface.human(human)
 	var wanted := {"Human": "skin", "Human_low-poly": "eyes", "Human_high-poly": "eyes", "Human_teeth_base": "teeth", "Human_eyelashes01": "lashes",
-			"Human_eyebrow001": "lashes", "Human_long01": "hair", "Human_skirt": "cutout", "Human_shirt": "solid", "Human_proxy741": "skin"}
+			"Human_eyebrow001": "lashes", "Human_long01": "hair", "Human_skirt": "cutout", "Human_shirt": "solid", "Human_boot": "solid", "Human_proxy741": "skin"}
 	if report != wanted:
 		return _fail("human() took the parts for %s" % [report])
 	# A skin's normal map of no strength is a face's folds, which the skin presses in as the face moves; a normal
@@ -316,7 +316,7 @@ func _run() -> void:
 		shaders[name] = shown.shader if shown != null else null
 	var shaded := {"Human": WasdSurface.SKIN_SHADER, "Human_low-poly": WasdSurface.EYE_SHADER, "Human_high-poly": WasdSurface.EYE_SHADER,
 			"Human_teeth_base": WasdSurface.MOUTH_SHADER, "Human_eyelashes01": WasdSurface.LASH_SHADER, "Human_eyebrow001": WasdSurface.LASH_SHADER,
-			"Human_long01": WasdSurface.HAIR_SHADER, "Human_skirt": null, "Human_shirt": null}
+			"Human_long01": WasdSurface.HAIR_SHADER, "Human_skirt": null, "Human_shirt": WasdSurface.GARMENT_SHADER, "Human_boot": WasdSurface.GARMENT_SHADER}
 	if shaders != shaded:
 		return _fail("the human's parts have the shaders %s" % [shaders])
 	# Hair whose material says it curls, as the mpfb guide's humans name it, takes no band of light; other hair does.
@@ -366,10 +366,23 @@ func _run() -> void:
 			or jacket == null or jacket.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or one.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON):
 		return _fail("a one-mesh character took its surfaces for %s with the shaders %s, its jacket is %s, and it casts shadows as %d" % [one_report, one_shaders, jacket, one.cast_shadow])
 	var skirt_now := (parts["Human_skirt"] as MeshInstance3D).get_active_material(0) as BaseMaterial3D
-	var shirt_now := (parts["Human_shirt"] as MeshInstance3D).get_active_material(0) as BaseMaterial3D
-	if (skirt_now.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR or shirt_now.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
-			or shirt_now.cull_mode != BaseMaterial3D.CULL_BACK):
-		return _fail("skirt transparency %d, shirt %d" % [skirt_now.transparency, shirt_now.transparency])
+	var shirt_now := (parts["Human_shirt"] as MeshInstance3D).get_active_material(0) as ShaderMaterial
+	var boot_now := (parts["Human_boot"] as MeshInstance3D).get_active_material(0) as ShaderMaterial
+	var original := (parts["Human_skirt"] as MeshInstance3D).mesh.surface_get_material(0) as BaseMaterial3D
+	if (skirt_now.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR or original == skirt_now
+			or original.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS):
+		return _fail("the cutout changed a shared material")
+	if (shirt_now.get_shader_parameter("picture") != solid_picture or shirt_now.get_shader_parameter("leather")
+			or not boot_now.get_shader_parameter("leather") or shirt_now.get_shader_parameter("tailored")):
+		return _fail("the garment lost its picture or took the wrong finish")
+	var tailored := WasdSurface.garment(stone, false, true)
+	if (tailored.get_shader_parameter("relief") != stone.normal_texture or tailored.get_shader_parameter("gloss") != stone.roughness_texture
+			or not tailored.get_shader_parameter("tailored") or tailored.get_shader_parameter("rough_channel") != Vector4(0, 1, 0, 0)):
+		return _fail("the tailored garment dropped its material maps")
+	wall.material_override = tailored
+	var cloth := await _look_at_wall("cloth.png")
+	if (cloth["color"] as Color).r < (cloth["color"] as Color).b:
+		return _fail("the tailored garment draws as %s" % [cloth])
 	# Brows are read softer than lashes, which are seen edge-on. One ball is one eye and shows no inner corner; a mesh
 	# of two balls with a part of the picture each is a pair of eyes, and the shader is told where the picture has
 	# each: the left eye is the one on the mesh's +X side.

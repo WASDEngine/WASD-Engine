@@ -9,6 +9,10 @@ extends SkeletonModifier3D
 
 ## The body whose floor the feet stand on; none takes the nearest CharacterBody3D above the skeleton.
 @export var body: CharacterBody3D
+## Optional surface in world metres. A callable returning height at x,z replaces physics rays.
+var height_at: Callable
+## Blend a wide-legged idle toward a standing pose, zero for authored poses.
+var rest_weight := 0.0
 ## The physics layers the feet may stand on.
 @export_flags_3d_physics var ground_mask := 1
 ## How far above and below the body's floor a foot follows the ground, in meters. A step or drop beyond it is left
@@ -98,6 +102,14 @@ func _physics_process(_delta: float) -> void:
 		if not leg["seen"]:
 			continue
 		var at: Vector3 = leg["at"]
+		if height_at.is_valid():
+			var level := float(height_at.call(at.x,at.z))-floor_y
+			leg["wanted"] = level if is_finite(level) and absf(level) <= reach else 0.0
+			var dx := float(height_at.call(at.x-0.07,at.z))-float(height_at.call(at.x+0.07,at.z))
+			var dz := float(height_at.call(at.x,at.z-0.07))-float(height_at.call(at.x,at.z+0.07))
+			var normal := Vector3(dx,0.14,dz).normalized()
+			leg["slope"] = normal if normal.is_finite() and absf(level) <= reach else Vector3.UP
+			continue
 		var query := PhysicsRayQueryParameters3D.create(Vector3(at.x, floor_y + reach, at.z), Vector3(at.x, floor_y - reach, at.z), ground_mask, [body.get_rid()])
 		var hit := space.intersect_ray(query)
 		if hit.is_empty():
@@ -114,8 +126,22 @@ func _process_modification_with_delta(delta: float) -> void:
 		return
 	var to_world := skeleton.global_transform
 	var to_skeleton := to_world.affine_inverse()
+	# A wide idle often leaves one foot far behind the hips. Draw both ankles closer
+	# beneath them, then raise the pelvis just enough to keep the knees softly bent.
+	var rise := INF
 	for leg: Dictionary in _legs:
-		leg["at"] = to_world * skeleton.get_bone_global_pose(leg["foot"]).origin
+		var ankle := to_world * skeleton.get_bone_global_pose(leg["foot"]).origin
+		var adjust := Vector3.ZERO
+		if rest_weight > 0.0:
+			var hip := to_world * skeleton.get_bone_global_pose(leg["upper"]).origin
+			var axis := hip - ankle
+			var across := axis.slide(Vector3.UP)
+			var amount := smoothstep(0.07, 0.21, across.length() / maxf(0.01, axis.length()))
+			adjust = across * 0.71 * amount * rest_weight * _weight
+			var height := sqrt(maxf(0.0, axis.length_squared() - (across - adjust).length_squared()))
+			rise = minf(rise, maxf(0.0, height - axis.y))
+		leg["shift"] = to_skeleton.basis * adjust
+		leg["at"] = ankle + adjust
 		leg["seen"] = true
 	_weight = move_toward(_weight, 1.0 if _grounded else 0.0, delta * 6.0)
 	var gain := 1.0 - exp(-follow * delta)
@@ -132,10 +158,12 @@ func _process_modification_with_delta(delta: float) -> void:
 	# The hips sink until the lower foot reaches its ground; the other leg then bends up to its own.
 	var up := to_skeleton.basis * Vector3.UP
 	var hips := skeleton.get_bone_global_pose(_hips)
-	hips.origin += up * (_hips_drop * _weight)
+	var change := _hips_drop * _weight + (minf(rise, 0.04) if is_finite(rise) else 0.0)
+	hips.origin += up * change
 	skeleton.set_bone_global_pose(_hips, hips)
 	for leg: Dictionary in _legs:
-		_place(skeleton, leg, up * ((float(leg["offset"]) - _hips_drop) * _weight), to_skeleton.basis)
+		var lift := up * (float(leg["offset"]) * _weight - change)
+		_place(skeleton, leg, lift + (leg["shift"] as Vector3), to_skeleton.basis)
 
 
 ## Bends one leg so that its foot stands `lift` away from where the animation has it, in the skeleton's space.
@@ -167,6 +195,11 @@ func _place(skeleton: Skeleton3D, leg: Dictionary, lift: Vector3, to_skeleton: B
 	if bend.length() < 0.0001:
 		return
 	bend = bend.normalized()
+	# Guide the knee forward as a splayed idle narrows. A planted foot keeps its yaw.
+	if rest_weight > 0.0 and not (leg["shift"] as Vector3).is_zero_approx():
+		var front := Vector3.BACK.slide(along).normalized()
+		if front.dot(bend) > -0.1:
+			bend = bend.lerp(front, 0.65 * rest_weight * _weight).normalized()
 	var near := (thigh_length * thigh_length + distance * distance - shin_length * shin_length) / (2.0 * distance)
 	var out := sqrt(maxf(thigh_length * thigh_length - near * near, 0.0))
 	var knee := hip + along * near + bend * out

@@ -7181,6 +7181,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'payload', description: '.change - fresh current projection or clear tombstone.' }],
   },
   {
+    name: 'godot/prepare-project',
+    mode: 'parallel',
+    signature: '\'godot/prepare-project\'(path: string, signal: AbortSignal): void | Promise<void>',
+    summary: 'Let plugins finish project setup before the first play or client export imports its files.',
+    description: 'Let plugins finish project setup before the first play or client export imports its files.',
+    parameters: [{ name: 'path', description: 'absolute project folder.' }, { name: 'signal', description: 'cancellation of the operation that will import the project.' }],
+  },
+  {
     name: 'godot/record',
     mode: 'waterfall',
     signature: '\'godot/record\'( this: Scoped<Agent>, request: GodotVideoEncodeEvent, next: () => Promise<GodotVideoEncodeResult>, ): Promise<GodotVideoEncodeResult>',
@@ -7683,6 +7691,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Coordinate directory validation and publication with a resource operation on the directory, such as a checkout being removed.',
     description: 'Coordinate directory validation and publication with a resource operation on the directory, such as a checkout being removed. A listener that must wait awaits that operation, then calls `next()`; every other listener calls `next()` at once. A rejection fails this access and leaves the recorded directory unchanged; it is not a fallback.',
     parameters: [{ name: 'request', description: 'owner, requested path (null validates the current directory), and the access\'s cancellation.' }, { name: 'next', description: 'perform validation and commit.' }],
+  },
+  {
+    name: 'workspace/game-project-created',
+    mode: 'parallel',
+    signature: '\'workspace/game-project-created\'(path: string): void | Promise<void>',
+    summary: 'Let game plugins initialize a newly registered folder before its first Session starts.',
+    description: 'Let game plugins initialize a newly registered folder before its first Session starts.',
+    parameters: [{ name: 'path', description: 'absolute project folder.' }],
   },
   {
     name: 'workspace/session-activity',

@@ -25,6 +25,8 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
+创建桌面 3D 游戏时，返回结果建议使用 Forward+。首要目标为网页的游戏建议使用 Compatibility。Godot 指令说明了如何关闭自动布光。
+
 ### 默认组合
 
 WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) 在每个 Web 与 Desktop profile 中、游戏工具行之后插入 `game-mcp` 行：

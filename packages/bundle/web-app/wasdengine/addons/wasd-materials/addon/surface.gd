@@ -13,6 +13,7 @@ const GLASS_SHADER := preload("res://addons/wasd_materials/glass.gdshader")
 const SKIN_SHADER := preload("res://addons/wasd_materials/skin.gdshader")
 const EYE_SHADER := preload("res://addons/wasd_materials/eye.gdshader")
 const MOUTH_SHADER := preload("res://addons/wasd_materials/mouth.gdshader")
+const GARMENT_SHADER := preload("res://addons/wasd_materials/garment.gdshader")
 const HAIR_SHADER := preload("res://addons/wasd_materials/hair.gdshader")
 const LASH_SHADER := preload("res://addons/wasd_materials/lash.gdshader")
 const CUTOUT_SHADER := preload("res://addons/wasd_materials/cutout.gdshader")
@@ -389,6 +390,37 @@ static func mouth(picture: Texture2D, tint := Color.WHITE) -> ShaderMaterial:
 	return material
 
 
+static func _channel(index: int) -> Vector4:
+	var mask := Vector4.ZERO
+	if index == BaseMaterial3D.TEXTURE_CHANNEL_GRAYSCALE:
+		return Vector4(0.333333, 0.333333, 0.333333, 0.0)
+	mask[index] = 1.0
+	return mask
+
+
+## Preserve a garment's maps and add fabric grain or leather. Tailored meshes carry seam distances in UV2.
+static func garment(source: BaseMaterial3D, leather := false, tailored := false) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = GARMENT_SHADER
+	mat.set_shader_parameter("picture",source.albedo_texture if source.albedo_texture != null else _white())
+	mat.set_shader_parameter("tint",source.albedo_color)
+	mat.set_shader_parameter("grain",_grain_texture())
+	mat.set_shader_parameter("leather",leather)
+	mat.set_shader_parameter("tailored",tailored)
+	mat.set_shader_parameter("roughness",source.roughness)
+	if source.normal_enabled and source.normal_texture != null:
+		mat.set_shader_parameter("relief",source.normal_texture)
+		mat.set_shader_parameter("normal_scale",source.normal_scale)
+	if source.roughness_texture != null:
+		mat.set_shader_parameter("gloss",source.roughness_texture)
+		mat.set_shader_parameter("mapped",true)
+		mat.set_shader_parameter("rough_channel", _channel(source.roughness_texture_channel))
+	if source.ao_enabled and source.ao_texture != null:
+		mat.set_shader_parameter("shade",source.ao_texture)
+		mat.set_shader_parameter("ao_channel", _channel(source.ao_texture_channel))
+	return mat
+
+
 ## Puts right the materials of a human under `root`, such as one made with MPFB (MakeHuman) and exported as .glb.
 ## Such a character may come in with every material see-through, and its eyes, teeth, and the back of its hair then
 ## show through its face. This makes skin, eyes, teeth, and whole cloth solid, gives the body the skin shader, the
@@ -444,6 +476,14 @@ static func human(root: Node) -> Dictionary:
 			# A head's mesh may hold the inside of its mouth after its skin: the mesh counts as its first surface.
 			if not report.has(String(mesh.name)):
 				report[String(mesh.name)] = kind
+			if (kind == "solid" and material.albedo_texture != null and material.metallic < 0.1
+					and material.metallic_texture == null and not material.emission_enabled):
+				var shoe := by.contains("shoe") or by.contains("boot")
+				var clothes := shoe or by.contains("suit") or by.contains("shirt") or by.contains("dress") or by.contains("jeans") or by.contains("trousers") or by.contains("sweater") or by.contains("jacket")
+				var tailored: bool = mesh.mesh.resource_name.contains("WASD_Tailored_")
+				if clothes or tailored:
+					mesh.set_surface_override_material(surface,garment(material,shoe,tailored))
+					continue
 			if kind == "lashes":
 				# Fine hairs that lie on the skin: blended over it, which is safe now that the skin under them is solid.
 				var brows := by.contains("brow")
@@ -457,14 +497,19 @@ static func human(root: Node) -> Dictionary:
 				# Cloth with holes, and hair that does not say what it is: cut out, not blended. Every pixel is either
 				# there or not, so its layers need no sorting; where the view smooths edges, the cut's edge is smoothed
 				# with them.
+				material = material.duplicate()
+				mesh.set_surface_override_material(surface,material)
 				material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 				material.alpha_scissor_threshold = 0.4
 				material.alpha_antialiasing_mode = BaseMaterial3D.ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE
 				material.alpha_antialiasing_edge = 0.3
 				material.cull_mode = BaseMaterial3D.CULL_DISABLED
 				continue
-			material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
-			material.cull_mode = BaseMaterial3D.CULL_BACK
+			if kind == "solid":
+				material = material.duplicate()
+				mesh.set_surface_override_material(surface,material)
+				material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+				material.cull_mode = BaseMaterial3D.CULL_BACK
 			if kind == "eyes":
 				# A mesh that holds both eyes has an inner corner for each.
 				mesh.set_surface_override_material(surface, eye(material.albedo_texture, 1.0, eye_middles(mesh.mesh, surface)))

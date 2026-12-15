@@ -19,8 +19,8 @@ uniform float clean : hint_range(0.0, 1.0) = 1.0;
 
 void fragment() {
 	vec4 shown = texture(picture, UV, -sharp);
-	ALBEDO = shown.rgb * tint;
-	ALPHA = mix(shown.a, smoothstep(0.05, 0.95, shown.a), clean) * COLOR.a;
+	ALBEDO = shown.rgb * tint * 0.68;
+	ALPHA = mix(shown.a, sqrt(smoothstep(0.01, 0.72, shown.a)), clean) * sqrt(COLOR.a);
 	ROUGHNESS = 0.7;
 	SPECULAR = 0.15;
 }

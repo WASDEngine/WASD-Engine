@@ -21,12 +21,9 @@ uniform float sun_shine = 1.0;
 uniform float sun_size = 1.6;
 // How far the glow around the disc reaches: 1 is a clear day, 3 a hazy sunset.
 uniform float sun_glow = 1.0;
-uniform sampler2D cloud_noise : repeat_enable, filter_linear_mipmap;
-uniform float clouds : hint_range(0.0, 1.0) = 0.35;
+#include "res://addons/wasd_look/clouds.gdshaderinc"
 uniform vec3 cloud_color : source_color = vec3(1.0);
-// Where the clouds have drifted to, in turns of the noise. The finer layers move by whole multiples of it, so that
-// a turn of 1 is the same sky as 0.
-uniform vec2 cloud_offset = vec2(0.0);
+uniform float cloud_depth = 0.0;
 uniform float stars : hint_range(0.0, 1.0) = 0.0;
 
 float wasd_star_hash(vec3 cell) {
@@ -46,6 +43,36 @@ float wasd_cloud_thickness(vec2 at, out float heavy) {
 	float thickness = clamp((broad - mix(0.76, 0.2, clouds)) / 0.2, 0.0, 1.0);
 	heavy = smoothstep(0.4, 0.68, broad * 0.8 + fine * 0.2);
 	return clamp(thickness - fine * 0.55 * (1.0 - thickness), 0.0, 1.0);
+}
+
+float wasd_bank(vec2 p, float h) {
+	return smoothstep(0.0,0.111,wasd_density(p,h));
+}
+
+vec4 wasd_banks(vec3 eye, vec3 sun, vec3 sky_light, vec3 sunlight, vec3 tint) {
+	vec3 light = vec3(0.0);
+	float trans = 1.0;
+	float rise = max(eye.y+0.096,0.1);
+	vec2 origin = eye.xz / rise + vec2(0.073,-0.077);
+	// Edge turbulence is shared by the whole column, keeping distant wisps coherent.
+	vec2 curl = vec2(textureLod(cloud_noise,origin*1.82+cloud_offset,0.0).r,
+			textureLod(cloud_noise,origin.yx*3.17+cloud_offset,0.0).r);
+	origin += (curl-0.5)*0.091;
+	float offset = wasd_star_hash(floor(eye*3300.0));
+	for (int i=0; i<16; i++) {
+		float h = (float(i)+offset)/16.0;
+		vec2 at = origin * (1.0+0.138*h);
+		float density = wasd_bank(at,h);
+		if (density>0.001) {
+			float shade = wasd_bank(at+sun.xz*0.061,h+0.16);
+			float shine = exp(-shade*1.91);
+			vec3 incident = mix(sky_light*0.57, tint*0.91, 0.23+h*0.53) + sunlight*shine*0.63;
+			float alpha = 1.0-exp(-density*0.128/rise);
+			light += incident * alpha * trans;
+			trans *= 1.0-alpha;
+		}
+	}
+	return vec4(light,1.0-trans);
 }
 
 void sky() {
@@ -100,7 +127,12 @@ void sky() {
 			disc = smoothstep(edge - 0.00012, edge + 0.00012, dot(eye, sun_direction));
 		}
 		float cover = 0.0;
-		if (clouds > 0.0) {
+		if (cloud_depth > 0.0 && clouds > 0.0 && !AT_CUBEMAP_PASS) {
+			vec4 banks = wasd_banks(eye,sun_direction,horizon_light,sun_light*shine,cloud_light);
+			float fade = smoothstep(0.021,0.26,up)*cloud_depth;
+			cover = banks.a*fade;
+			color = color*(1.0-cover) + banks.rgb*sky_energy*fade;
+		} else if (clouds > 0.0) {
 			// The cloud layer is a flat ceiling: directions near the horizon see far along it.
 			vec2 at = eye.xz / (up + 0.1);
 			float heavy;

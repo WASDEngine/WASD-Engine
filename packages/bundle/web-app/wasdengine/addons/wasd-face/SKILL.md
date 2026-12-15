@@ -1,9 +1,9 @@
 ---
 name: wasd-face
-description: WASD Face 1.0.0 is installed in this project. WasdFace3D gives a character's face life in one node, with blinks, eyes and a head that turn to what the character looks at and glance as a person's do, a mouth that shapes the syllables of any voice recording as it plays, in Web builds too, and feelings, on every model that has face blend shapes or eye bones, such as an MPFB human with a face, a VRM model, or a model with ARKit's shapes. Load before a character is seen up close or speaks.
+description: WASD Face 1.1.0 animates blinks, gaze, speech and expressions on MPFB, VRM and other characters with face shapes or eye bones. Load before a character is seen up close or speaks.
 ---
 
-# WASD Face 1.0.0
+# WASD Face 1.1.0
 
 `res://addons/wasd_face/` (CC0, written by WASD Engine; global classes, no plugin to enable). An MPFB human blinked, looked around, and spoke a recorded line with it at 60 fps in a Web build.
 
@@ -74,6 +74,7 @@ face.express("brows_up", 0.6, 0.1)     # any blend shape by its name, to an amou
 
 | Property | Default | |
 |---|---|---|
+| `resting_lids` | 0.14 | relaxed lids that open on an upward glance. Set to zero for a model with relaxed eyes already. |
 | `blinking`, `blink_every` | true, 4 s | blinks by itself, about so often; now and then twice |
 | `eye_reach`, `head_share`, `head_reach` | 28, 0.6, 45 | see Looking |
 | `mouth_reach`, `mouth` | 0.85, 0 | see Speaking |
@@ -84,4 +85,4 @@ After adding a mesh with face shapes to the model, such as a mask or a beard, ca
 
 ## Check it
 
-`godot_run`, bring the camera to within a meter of the face, and take `godot_screenshot` three times: at rest, with `face.feel("grin")`, and with `face.mouth = 0.6` and a `look_target` to one side. The eyes must turn and look at the target, the grin must show teeth that are neither gray nor blue, and the mouth must be dark inside. A face that does nothing: `face.has(...)` says which part the model lacks, and `face.shapes()` what its shapes are called.
+In `godot_run` take close screenshots at rest, with `face.feel("grin")`, and with `face.mouth = 0.6` and a side target. Check gaze, teeth color and mouth shading. Inspect `face.has(...)` and `face.shapes()` for missing controls.

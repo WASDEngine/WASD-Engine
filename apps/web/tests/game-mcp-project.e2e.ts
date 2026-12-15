@@ -114,7 +114,7 @@ it('creates a game project for a connected agent, which the window lists as a ga
     + 'The folder holds a Git repository with one empty commit and no game files yet. '
     + 'Before you write code, plan the game around the plugins that the server instructions list. '
     + 'Make the game in this folder, and write its project.godot before you install add-ons into it: config/features starting with "4.8", '
-    + 'renderer/rendering_method="gl_compatibility" and limits/opengl/max_renderable_lights=128 under [rendering], '
+    + 'renderer/rendering_method="forward_plus" under [rendering] for desktop 3D ("gl_compatibility" for a Web-first game), '
     + '3d/physics_engine="Jolt Physics" under [physics], '
     + 'window/size/viewport_width=1280, window/size/viewport_height=720, window/stretch/mode="canvas_items" ("viewport" for pixel art), '
     + 'and window/stretch/aspect="expand" under [display], and the input actions the plan names, so that helpers need not edit it. '
@@ -123,6 +123,7 @@ it('creates a game project for a connected agent, which the window lists as a ga
   expect(guidance).toMatch(/^These additional instructions are the recommended prompt for building games with WASD Engine\./u)
   expect(execFileSync('git', ['-C', path, 'log', '--format=%s'], { encoding: 'utf8' }).trim()).toBe(`Create ${NAME}`)
   const workspace = ctx.workspaceRegistry.list().find(entry => entry.path === path)
+  expect(await readFile(join(path, '.wasdengine', 'visuals.pending'), 'utf8')).toBe('wasd-look')
   expect(workspace?.title).toBe(NAME)
   expect(workspace?.sessionIds).toEqual([])
   expect(ctx.sessions.list()).toHaveLength(liveSessions)

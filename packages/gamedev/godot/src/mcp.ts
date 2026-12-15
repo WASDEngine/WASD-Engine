@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { basename, dirname, isAbsolute } from 'node:path'
 import type { GameMcpContent, GameMcpProvider, GameMcpProviderStatus, GameMcpTool, JsonObject } from '@deepseek-ai/dsh-game-mcp'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { RENDERING_GUIDANCE } from './controller-parts.ts'
 import { argumentError } from './errors.ts'
 import { AGENT_IMAGE_LIMITS } from './play-sheet.ts'
 import { resolveGodotProject } from './project.ts'
@@ -47,7 +48,7 @@ export const MCP_INSTRUCTIONS = `Test the user's Godot project with the godot_* 
 5. Fix everything a result shows before you test again. "No new errors or warnings." at its end means the log is clean: do not call godot_logs to check.
 6. godot_eval, godot_input, godot_wait, and godot_screenshot do one action each. godot_view draws any camera or a model alone, godot_record saves a video while its code plays the game, and godot_check checks scripts the game has not loaded.
 Agents that work at the same time through one connection, such as the helper agents of one session, share a game unless each passes its own session name to every Godot call: one agent's restart would end the game another is testing. An agent given a part of the code tests it in a scene of its own, started with godot_run and its own session name, so that another agent's unfinished file or restart does not stop its test; the agent that owns the whole game runs the main scene.
-Released games play in browsers, where Godot draws with its Compatibility renderer (WebGL 2) whatever renderer the project uses, without a RenderingDevice: compute shaders, FogVolumes, volumetric fog, SDFGI, SSR, TAA, and FSR do nothing there. Start new games on it, with renderer/rendering_method="gl_compatibility" and limits/opengl/max_renderable_lights=128 under [rendering] in project.godot, so they look the same everywhere and views with up to 128 lights do not go black. Give desktop-only work a path for browsers, such as SoftBody3D sheets on Jolt in place of compute-shader cloth, and stand in for the effects browsers lack with the game_addons add-ons that draw there, when its catalog lists them: wasd-look for a sky, sun, and fog that show the same in both renderers, wasd-light for fog banks, light shafts, and lamp halos, wasd-decals for marks in place of Decal nodes, and mirror3d for flat reflections; MSAA smooths edges, and ambient occlusion can be baked into textures. The same light and fog values look different there, so tune the browser's look from godot_run web: true, which draws the game as browsers do. wasd_export_web, when you have it, ends with a Web check that opens the build in a browser and reports its freezes, errors, and a screenshot: fix what it finds while you build.`
+${RENDERING_GUIDANCE}`
 
 const PROJECT_PARAMETER = {
   type: 'string',

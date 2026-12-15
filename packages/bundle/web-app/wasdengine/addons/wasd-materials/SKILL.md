@@ -1,11 +1,13 @@
 ---
 name: wasd-materials
-description: WASD Materials 1.1.0 is installed in this project. WasdSurface gives materials by name that need no texture files and no UV maps, such as concrete, bricks, planks, metal, rock, and sand, correct materials from a folder of downloaded textures or from one picture, a toon look with outlines, glass, glow, and skin, eyes, teeth, lashes, and hair for humans that hold up close in Web builds. Load before giving any mesh a material.
+description: WASD Materials 1.2.0 gives meshes procedural or textured surfaces, skin, hair, eyes, woven clothing, outlines, glass and glow. Load before dressing characters or scenery.
 ---
 
-# WASD Materials 1.1.0
+# WASD Materials 1.2.0
 
 `res://addons/wasd_materials/` (CC0, written by WASD Engine; a global class, no plugin to enable). `WasdSurface`'s static functions return materials that draw the same on Forward+, Mobile, and in Web builds.
+
+On MPFB humans, `WasdSurface.human(model)` shades named outfits. For other opaque cloth use `WasdSurface.garment(material)`, or pass `true` second for leather.
 
 ## Surfaces by name
 
@@ -76,11 +78,11 @@ For a character of another make: `WasdSurface.skin(picture, {"relief": normal_ma
 
 ## Pitfalls
 
-- Metal mirrors what the scene gives it, and under an open sky that is the sky. Indoors add a ReflectionProbe, or metal walls turn sky blue.
-- On a ball, bricks, tiles, and planks run as on the flat side that faces most. They are for walls, floors, and boxes; give round things `rock`, `metal`, or a plain surface.
-- A see-through surface sorts by its object's middle: two large glass panes that cross can draw in the wrong order. Keep panes apart or small.
-- A GridMap takes its materials from its MeshLibrary: set the surface on the library's meshes.
-- `paint()` skips every node of another WASD add-on with all under it, such as effects, water, and a `WasdCharacter3D`: paint `hero.model` itself.
+- Use a ReflectionProbe indoors to keep metal from reflecting the sky.
+- Bricks, tiles, and planks work best on flat surfaces. Use `rock` or `metal` for round ones.
+- Keep glass panes separate to avoid sorting errors.
+- On a GridMap set materials on the MeshLibrary meshes.
+- `paint()` skips other WASD add-ons and their children. Paint `hero.model` directly.
 
 ## Check it
 

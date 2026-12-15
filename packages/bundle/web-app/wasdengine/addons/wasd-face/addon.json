@@ -2,7 +2,7 @@
   "id": "wasd-face",
   "title": "WASD Face",
   "host": "godot",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "category": "characters",
   "cue": "faces: blinking, eyes that follow, a mouth moved by voice",
   "summary": "A character's face in one node: blinks, eyes and a head that turn to what they look at, a mouth that follows any voice recording's loudness, and expressions, on models with face shapes or eye bones.",
