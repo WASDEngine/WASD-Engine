@@ -1409,6 +1409,24 @@ Source: [`packages/gamedev/game-mcp/src/provider.ts`](../../packages/gamedev/gam
 
 ### `godot/*` events
 
+<a id="godotprepare-project--parallel"></a>
+
+#### `godot/prepare-project` — parallel
+
+Let plugins finish project setup before the first play or client export imports its files.
+
+```ts cordis-catalog
+/**
+ * Let plugins finish project setup before the first play or client export imports its files.
+ * @param path - absolute project folder.
+ * @param signal - cancellation of the operation that will import the project.
+ * @mode parallel
+ */
+'godot/prepare-project'(path: string, signal: AbortSignal): void | Promise<void>
+```
+
+Source: [`packages/gamedev/godot/src/index.ts`](../../packages/gamedev/godot/src/index.ts)
+
 <a id="godotrecord--waterfall"></a>
 
 #### `godot/record` — waterfall

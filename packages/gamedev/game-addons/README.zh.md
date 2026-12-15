@@ -25,6 +25,8 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
+启用 WASD Look 后，`workspace/game-project-created` 用 `.wasdengine/visuals.pending` 标记新文件夹。首次运行或导出时，`godot/prepare-project` 在文件锁保护下安装扩展并删除标记。已有项目保持原样，移除的扩展不会自动重装。首次运行前可在 `[wasd]` 中设置 `visuals/enabled=false` 退出自动安装。未布光的 3D 世界可用 F8 切换风格与画质。WASD Look 指南介绍了设置、材质贴图、局部探针和静态关卡的 Polish Lighting 脚本。
+
 ### 默认组合
 
 WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) 会在每个 Web 与 Desktop profile 中插入 `game-addons` 行，并把 `blender` 行的 `addonStore` 设为同一个存储目录：

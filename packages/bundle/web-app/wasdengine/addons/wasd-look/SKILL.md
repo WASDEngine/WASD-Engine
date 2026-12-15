@@ -1,11 +1,21 @@
 ---
 name: wasd-look
-description: WASD Look 1.0.1 is installed in this project. One WasdLook3D node is the scene's whole lighting, with a sky and clouds, a sun with shadows, bounce light, fog, exposure, and glow, set by ten looks by name, by the hour of a day that runs, or around an HDRI sky, and it shows the same picture on Forward+, Mobile, and in Web builds. Load before lighting any 3D scene or adding a sky, a sun, fog, or a day and night.
+description: WASD Look 1.1.0 lights 3D scenes. Use for visual defaults, style and quality settings, reflection probes, materials, static lightmaps, skies and day cycles.
 ---
 
-# WASD Look 1.0.1
+# WASD Look 1.1.0
 
-`res://addons/wasd_look/` (CC0, written by WASD Engine; global classes, no plugin to enable). `WasdLook3D` extends `WorldEnvironment`: it is the scene's environment and owns its sun (`look.sun`) and a light bounced up from the ground (`look.bounce`). Every value was tuned on the Compatibility renderer, which Web builds use, to within 0.05 of Forward+.
+New WASD games install this pack on first play when allowed. The WasdVisuals autoload lights the main viewport once it has a 3D camera. An authored environment, camera environment or directional light takes precedence. To control time or use a custom sky, add one WasdLook3D as below. It owns the environment, sun and bounce light.
+
+## Automatic lighting
+
+Press F8 to compare styles and quality in play. Save the choice in project.godot under `[wasd]`. Set `visuals/style="natural"` or choose cinematic, golden_hour, stylized, cozy, horror or retro. Set `visuals/quality="auto"` for High on desktop Forward+ and Standard elsewhere. High adds TAA and SDFGI. Standard uses 2× MSAA. Use `"standard"` for a slower device and `visuals/ssr=true` for screen reflections on High. Disable individual features with `visuals/gi=false`, `visuals/probes=false`, `visuals/materials=false` or `visuals/menu=false`. Set `visuals/enabled=false` for 2D or manual lighting.
+
+The first camera gets one local probe. For rooms, put up to eight Marker3D nodes in group `wasd_reflection` with Vector3 metadata `probe_size` in meters. Authored probes win. For StandardMaterial3D with a file albedo like `rock_diff_1k.jpg`, place matching _nor_gl, _rough, _metal and _ao maps beside it. The helper fills empty slots on instances. Use group `wasd_manual_material` to opt a mesh out. Call `WasdVisuals.refresh()` after changing camera overrides or rebuilding the level.
+
+## Polish Lighting
+
+On a finished static level run `godot_script` with script `res://addons/wasd_look/bake.gd` and args `["res://level.tscn", "res://polished.scn", "0.18"]`. The CPU baker unwraps static triangle meshes owned directly by the level, traces sky and one diffuse sun bounce, and writes a new scene with an embedded lightmap. It skips skins and group `wasd_dynamic`. Increase meters per texel if the atlas exceeds 2048. Look for POLISHED and play the new scene before changing the main scene. Rebuild from the source after changing geometry or sun. Use live GI for procedural terrain, moving suns and dynamic worlds.
 
 ## Add it
 
@@ -42,9 +52,9 @@ Setting `look` also sets the sun's place and `clouds`; change them after it.
 - `clouds` 0 to 1; `cloud_drift` (1 a light wind, 0 still) and `cloud_heading`.
 - `sun_strength`, `ambient_strength`, `fog_strength`, `exposure`: multiply the look's values; 1 keeps them. Dark shadows outdoors: raise `ambient_strength`. Everything too dark or bright: `exposure`.
 - `view_distance`: meters at which the world has faded into the sky. Set it to where the terrain or level ends (and the camera's `far` beyond it), or the world's edge shows as a line against the sky.
-- `look.get_horizon_color()` is the color the far world fades into, and the signal `applied` fires whenever the picture's values change, also at every step of a fade or a running day: hand the color on there to whatever fades by its own means, such as a WASD Light fog bank. `look.get_haze_range()` is where such a fade begins and ends to keep step with the fog; the guide of `lite-terrain` has the two lines for its ground.
-- `overcast` (0 to 1) clouds any look or hour over: gray sky, weak sun, closed clouds. `added_fog` thickens the fog by a density per meter: 0.005 veils the distance, 0.03 hides everything beyond 80 meters, sky included. The `wasd-weather` add-on sets both, and its wind turns the clouds (`look.set_wind(wind)`); when it leaves, `cloud_drift` and `cloud_heading` apply again.
-- `shadows`, and `quality`: Fast, Balanced (default), Best set edge smoothing (off, 2x, 4x), shadow softness, and how far the sun's shadows reach (40, 80, 140 m; for more, set `look.sun.directional_shadow_max_distance` after `add_child` and after each change of `quality`). Balanced and Best keep shadows fine within 2 m of the camera, for faces in close-ups. "Leave as set" (3) keeps the project's settings.
+- Match distant geometry to `look.get_horizon_color()` after the `applied` signal.
+- Use `overcast` from 0 to 1 for cloud cover, `added_fog` for denser fog.
+- For an authored rig set `shadows` and `quality`. Choose Fast (0), Balanced (1), Best (2), or 3 to keep the viewport settings.
 
 ## A day that runs
 
@@ -54,11 +64,11 @@ look.hour = 8.0          # 0 to 24; -1 (default) is no clock
 look.day_minutes = 12.0  # a whole day in 12 minutes; 0 holds the hour
 ```
 
-The sun rises at 6 and sets at 18, the moon takes the other half; the looks blend through `day_looks`, pairs of an hour and a look. `day_peak_elevation` and `day_peak_azimuth` place the arc. `night_changed` fires at the clock's first hour and whenever the light changes, so connect it first; `look.is_night()` tells which light is up. `clouds` stays as set. Setting `look` or calling `fade_to()` stops the clock (`hour` -1): set `hour` again to run it.
+Sunrise is at 6, sunset at 18. Set `day_peak_elevation` and `day_peak_azimuth` to position the midday sun.
 
 ## A photographed sky
 
-Get an HDRI with `polyhaven_search` and `polyhaven_download`, or with `ambientcg_search` and `ambientcg_download`, whose panorama is an `.exr` (type hdris; 1k or 2k for Web builds), then:
+Set a panorama after the look. Use a sky HDRI from Poly Haven or ambientCG.
 
 ```gdscript
 look.look = "golden_hour"                      # the look nearest the picture: it gives the sun's color, fog, exposure
@@ -66,7 +76,7 @@ look.panorama = load("res://skies/kloppenheim_06_2k.hdr")
 look.find_sun_in_panorama()                    # the sun takes the place of the picture's brightest spot
 ```
 
-A Web build reads the picture a frame after it is set, and the sun moves to its place then. The picture is shown as bright as the look's own sky whatever its exposure; `panorama_brightness` multiplies it and `panorama_turn` turns it (call `find_sun_in_panorama()` again). Under an overcast picture, with no sun to find, set the sun's place by hand. `look.panorama = null` brings the drawn sky back.
+Use manual sun angles when the sky has no bright spot.
 
 ## Lamps
 
@@ -76,20 +86,15 @@ Color scales a light as `light_energy` does: keep the largest channel at 1. An `
 look.set_shadowed_light($Lamp, 3.0, Color(1.0, 0.8, 0.6))   # node, energy, color
 ```
 
-In a Web build each such light is drawn as a picture of its own and added to the rest, which shows it brighter than its energy says: by day two to eight times. The call sets the energy and color that show the same on every renderer; call it again after the look changes. Give shadows to the one or two lamps that matter: each costs a pass over what it lights, and overlapping ones still add up too bright.
-
 ## What the node owns
 
-Do not set these on `look.environment`, `look.sun`, or `look.bounce`: the sky, tone mapping (AgX), exposure, glow, fog, contrast, saturation, ambient light, the sun's energy, color, and direction. The node writes them again at every change. Glow is on in every look, and only what is brighter than white glows, in a tight halo: give a lamp's bulb or a screen an emission energy above 2. `environment.background_energy_multiplier` and `ambient_light_energy` do not do what their names say for a sky; use `ambient_strength`.
+The node rewrites its sky, AgX tone mapping, exposure, glow, fog, color adjustments and sun when a property changes. Use the node’s setters.
 
-`look.sun.light_energy` is lower in a Web build than the look's value on purpose, and its color differs: do not copy it to other lights.
 
 ## Pitfalls
 
 - A black or burnt-out picture after adding the node: another `WorldEnvironment` or sun is still in the scene, or a material is unshaded; after adding lamps, too many lights (see `wasd-light`'s Pitfalls).
-- Web builds show the darkest tones darker than desktop Forward+ does. In `night` and `interior` keep what matters lit by the moon or a lamp: more `exposure` leaves a dark floor without one near black.
 - Indoors under an outdoor look the sky's light comes through the ceiling: use `interior` and lamps.
-- Reflections on metal and water come from the sky; a level with a roof wants a `ReflectionProbe`.
 
 ## Check it
 

@@ -2525,7 +2525,7 @@ export type Config = LocalConfig
 
 - `inject`: `tools` · `systemPrompt` · `workingDirectory` · `skills` · `typert`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/gamedev/game-addons/src/index.ts:52`](../packages/gamedev/game-addons/src/index.ts)
+- `source`: [`packages/gamedev/game-addons/src/index.ts:53`](../packages/gamedev/game-addons/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */

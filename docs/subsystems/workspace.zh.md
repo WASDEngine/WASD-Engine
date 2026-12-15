@@ -775,6 +775,23 @@ Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/w
 
 ### `workspace/*` events
 
+<a id="workspacegame-project-created--parallel"></a>
+
+#### `workspace/game-project-created` — parallel
+
+Let game plugins initialize a newly registered folder before its first Session starts.
+
+```ts cordis-catalog
+/**
+ * Let game plugins initialize a newly registered folder before its first Session starts.
+ * @param path - absolute project folder.
+ * @mode parallel
+ */
+'workspace/game-project-created'(path: string): void | Promise<void>
+```
+
+Source: [`packages/api/workspace-controller/src/wasdengine-game-project.ts`](../../packages/api/workspace-controller/src/wasdengine-game-project.ts)
+
 <a id="workspacesession-activity--waterfall"></a>
 
 #### `workspace/session-activity` — waterfall

@@ -27,6 +27,9 @@ export function godotRelease(config: Pick<Config, 'runtimeVersion' | 'libgodotPa
   return /^(\d+\.\d+)(?=[.+-]|$)/u.exec(config.runtimeVersion)?.[1]
 }
 
+/** Renderer selection for both the Session and connected agents. */
+export const RENDERING_GUIDANCE = 'Default new 3D games to desktop Forward+ with renderer/rendering_method="forward_plus" under [rendering] and "Forward Plus" in config/features. Preserve existing renderers. In a new WASD project with wasd-look allowed, the first run supplies lighting for an unlit 3D world. Set visuals/style="natural" or "cinematic" under [wasd], or visuals/enabled=false for custom lighting or 2D. Test the desktop player camera first. Only for a requested Web target, check Compatibility with godot_run web: true and verify the Web export. When the user asks to release, export, or share the game, do only that, without changing the game, and tell them what the check found.'
+
 /**
  * The `godot` system prompt section.
  * @param release - the Godot release that the tools run, when known.
@@ -54,7 +57,7 @@ Test a Godot project with the godot_* tools:
 6. godot_eval, godot_input, godot_wait, and godot_screenshot do one action each. godot_view draws any camera or a model alone, godot_record saves a video while its code plays the game, and godot_check checks scripts the game has not loaded.
 The user can watch and play the running game in the Game panel.
 
-Released games play in browsers, where Godot draws with its Compatibility renderer (WebGL 2) whatever renderer the project uses, without a RenderingDevice: compute shaders, FogVolumes, and volumetric fog do nothing there. Start new games on it, with renderer/rendering_method="gl_compatibility" and limits/opengl/max_renderable_lights=128 under [rendering] in project.godot, so they look the same everywhere and views with up to 128 lights do not go black; give desktop-only work a path for browsers, and run the game with godot_run web: true to see it as players will. A Web export ends with a Web check of the build in a browser, with a screenshot: while you build, fix the freezes and errors it reports. When the user asks to release, export, or share the game, do only that, without changing the game, and tell them what the check found.`
+${RENDERING_GUIDANCE}`
 }
 
 /** Why `godot_record` cannot record: no WASD Engine window encodes the video. */

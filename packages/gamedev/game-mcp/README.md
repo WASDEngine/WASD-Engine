@@ -25,6 +25,8 @@ Let Claude Code, Codex, and other agents on this computer use WASD Engine's game
 <a id="use-this-package"></a>
 ## Use this package
 
+For a new desktop 3D game, the creation result recommends Forward+. For a game targeting the Web first, it recommends Compatibility. The Godot instructions explain how to opt out of automatic lighting.
+
 ### Default composition
 
 The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) inserts the row `game-mcp` into every Web and Desktop profile, after the game tool rows:

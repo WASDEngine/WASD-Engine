@@ -29,6 +29,7 @@ import type {} from '@deepseek-ai/dsh-system-prompt'
 import { ToolArgsError, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-working-directory'
+import { registerVisualDefaults } from './visual-defaults.ts'
 import { bundledArchivesDir } from './archive.ts'
 import { loadCatalog, loadGuides } from './catalog.ts'
 import { GameAddonManager, type ImportReport } from './manager.ts'
@@ -163,6 +164,7 @@ export default class GameAddons extends TypertRemoteService {
       changed: () => { invalidate?.() },
       allowed: id => this.config.allowed.get()[id] !== false,
     })
+    registerVisualDefaults(ctx, this.manager)
     this.warnUnknownSwitches()
     // Every start writes the index and the setup script copies anew, which also replaces an index that an earlier
     // version wrote with catalog paths that Blender workers cannot read.

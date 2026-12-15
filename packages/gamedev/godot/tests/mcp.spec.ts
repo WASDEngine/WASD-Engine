@@ -131,17 +131,7 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     // The guide sends agents to the one call that tests, and keeps the single actions for what it cannot do.
     expect(MCP_INSTRUCTIONS).toContain('\n3. godot_play tests in one call: it restarts the game when a project file changed, runs your steps in order')
     expect(MCP_INSTRUCTIONS).toContain('"No new errors or warnings." at its end means the log is clean: do not call godot_logs to check.')
-    // Connected agents build games that WASD Engine releases to browsers, so they hear what browsers lack while they build; the
-    // add-ons and the export tool it names come with a condition, since the user can switch each of them off.
-    expect(MCP_INSTRUCTIONS.split('\n').at(-1)).toBe('Released games play in browsers, where Godot draws with its Compatibility renderer (WebGL 2) whatever renderer the project uses, without a RenderingDevice: compute shaders, FogVolumes, volumetric fog, SDFGI, SSR, TAA, and FSR do nothing there. '
-      + 'Start new games on it, with renderer/rendering_method="gl_compatibility" and limits/opengl/max_renderable_lights=128 under [rendering] in project.godot, '
-      + 'so they look the same everywhere and views with up to 128 lights do not go black. '
-      + 'Give desktop-only work a path for browsers, such as SoftBody3D sheets on Jolt in place of compute-shader cloth, and stand in for the effects browsers lack '
-      + 'with the game_addons add-ons that draw there, when its catalog lists them: wasd-look for a sky, sun, and fog that show the same in both renderers, '
-      + 'wasd-light for fog banks, light shafts, and lamp halos, wasd-decals for marks in place of Decal nodes, and mirror3d for flat reflections; MSAA smooths edges, '
-      + 'and ambient occlusion can be baked into textures. '
-      + 'The same light and fog values look different there, so tune the browser\'s look from godot_run web: true, which draws the game as browsers do. '
-      + 'wasd_export_web, when you have it, ends with a Web check that opens the build in a browser and reports its freezes, errors, and a screenshot: fix what it finds while you build.')
+    expect(MCP_INSTRUCTIONS.split('\n').at(-1)).toBe('Default new 3D games to desktop Forward+ with renderer/rendering_method="forward_plus" under [rendering] and "Forward Plus" in config/features. Preserve existing renderers. In a new WASD project with wasd-look allowed, the first run supplies lighting for an unlit 3D world. Set visuals/style="natural" or "cinematic" under [wasd], or visuals/enabled=false for custom lighting or 2D. Test the desktop player camera first. Only for a requested Web target, check Compatibility with godot_run web: true and verify the Web export. When the user asks to release, export, or share the game, do only that, without changing the game, and tell them what the check found.')
     expect(godot.filter(tool => tool.annotations?.readOnlyHint === true).map(tool => tool.name)).toEqual(['godot_scene_tree', 'godot_performance', 'godot_logs'])
     // Screenshots and views save image files with path or save, and a recording saves a video file.
     expect(godot.find(tool => tool.name === 'godot_screenshot')?.annotations?.readOnlyHint).toBeUndefined()

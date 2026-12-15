@@ -350,5 +350,28 @@ func _run() -> void:
 	if look.is_night() or changes != ["night", "day"]:
 		return _fail("after a fade from night to noon, night is %s and night_changed told %s" % [look.is_night(), changes])
 	look.overcast = 0.0
+	# The authored environment took precedence. Removing it leaves the camera eligible for defaults.
+	if is_instance_valid(WasdVisuals.look):
+		return _fail("automatic light beside the authored rig")
+	look.free()
+	var plain := MeshInstance3D.new()
+	plain.mesh = BoxMesh.new()
+	add_child(plain)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_instance_valid(WasdVisuals.look) or plain.get_active_material(0) == null:
+		return _fail("missing automatic lighting or neutral material")
+	if WasdVisuals.look.find_children("*", "ReflectionProbe", true, false).size() != 1:
+		return _fail("expected one local reflection probe")
+	for style in WasdVisuals.STYLES.size():
+		WasdVisuals.configure(style, 2)
+		if get_viewport().use_taa or get_viewport().msaa_3d != Viewport.MSAA_2X or WasdVisuals.look.environment.sdfgi_enabled:
+			return _fail("High did not fall back to Standard on Compatibility")
+	var manual := DirectionalLight3D.new()
+	add_child(manual)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_instance_valid(WasdVisuals.look) or plain.get_active_material(0) != null:
+		return _fail("new authored sun did not restore the original scene")
 	print("SMOKE_PASS ", ID)
 	get_tree().quit(0)

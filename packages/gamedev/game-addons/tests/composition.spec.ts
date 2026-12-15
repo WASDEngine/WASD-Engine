@@ -30,6 +30,7 @@ import GameAddons, { STORE_INDEX, TOOL_NAME } from '../src/index.ts'
 import { STORE_SETUP_DIR } from '../src/manager.ts'
 import { PROMPT_SECTION, sessionPrompt } from '../src/prompt.ts'
 import { editableCatalogEntries, entriesWithTreeAssets, fakeDownloads, scratch, URLS, writeCatalog, writeProject, type Scratch } from './fixtures.ts'
+import { CATALOG_DIR } from './shipped-catalog.ts'
 
 let dir: Scratch | undefined
 let ctx: Context | undefined
@@ -270,5 +271,44 @@ describe('game add-ons plugin', () => {
     } finally {
       await root.cleanup()
     }
+  })
+})
+
+describe('first play with the shipped lighting add-on', () => {
+  it('leaves imported projects alone and installs once across concurrent first runs in new folders', async () => {
+    const game = await compose(CATALOG_DIR)
+    const file = join(game.project, 'project.godot')
+    const original = await readFile(file, 'utf8')
+    const prepare = () => game.ctx.parallel('godot/prepare-project', game.project, signal)
+    await prepare()
+    expect(await readFile(file, 'utf8')).toBe(original)
+    await game.ctx.parallel('workspace/game-project-created', game.project)
+    await Promise.all([prepare(), prepare()])
+    const configured = await readFile(file, 'utf8')
+    expect(configured.match(/WasdVisuals="\*res:\/\/addons\/wasd_look\/visuals.gd"/gu)).toHaveLength(1)
+    expect(game.imports).toEqual([game.project])
+    await writeFile(file, original)
+    await prepare()
+    expect(await readFile(file, 'utf8')).toBe(original)
+    expect(game.imports).toHaveLength(1)
+  })
+
+  it('respects the add-on switch', async () => {
+    const game = await compose(CATALOG_DIR, undefined, { 'wasd-look': false })
+    await game.ctx.parallel('workspace/game-project-created', game.project)
+    await game.ctx.parallel('godot/prepare-project', game.project, signal)
+    expect(game.imports).toEqual([])
+    await expect(readFile(join(game.project, '.wasdengine', 'visuals.pending'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('keeps a project that explicitly disables lighting unchanged', async () => {
+    const game = await compose(CATALOG_DIR)
+    const file = join(game.project, 'project.godot')
+    const manual = '[wasd]\nvisuals/enabled=false\n'
+    await writeFile(file, manual)
+    await game.ctx.parallel('workspace/game-project-created', game.project)
+    await game.ctx.parallel('godot/prepare-project', game.project, signal)
+    expect(await readFile(file, 'utf8')).toBe(manual)
+    expect(game.imports).toEqual([])
   })
 })

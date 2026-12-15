@@ -25,6 +25,8 @@ The agent gets Godot and Blender add-ons, WASD Engine's own and third-party ones
 <a id="use-this-package"></a>
 ## Use this package
 
+With WASD Look enabled, `workspace/game-project-created` marks a new folder with `.wasdengine/visuals.pending`. On the first run or export, `godot/prepare-project` installs the pack under a file lock and consumes the marker. Existing projects and a removed pack stay as they are. Set `visuals/enabled=false` under `[wasd]` to opt out before first play. In an unlit 3D world, F8 changes style and quality during play. The WASD Look guide covers the settings, material maps, local probes and the Polish Lighting script for static levels.
+
 ### Default composition
 
 The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) inserts the row `game-addons` into every Web and Desktop profile, and sets the `blender` row's `addonStore` to the same store:
