@@ -210,16 +210,39 @@ describe('elevenlabs_sound_effect and elevenlabs_music', () => {
     expect(current.api.requests.filter(request => request.path.endsWith('/sound-effects'))).toHaveLength(1)
   })
 
-  it('saves music as MP3 only', async () => {
+  it('saves music as MP3 only, saying that it credits ACE Music, and takes music from an API that names no model for Music v2.5\'s', async () => {
     const current = await composed()
     const result = await callTool(current, 'elevenlabs_music', { prompt: 'calm lofi with soft piano', path: 'audio/music/menu.mp3', duration_seconds: 30, instrumental: true })
     expect(text(result)).toBe('Saved 30.0 s of music (Music v2.5, instrumental) to audio/music/menu.mp3 (1 KB). To repeat it in Godot, set loop=true under [params] in its .import file once Godot has imported it.')
+    expect(result.meta).toEqual({ model: 'music_v2_5' })
     expect(current.api.requests).toEqual([{
-      method: 'POST', path: '/v1/audio/music', token: TOKEN, body: { prompt: 'calm lofi with soft piano', instrumental: true, duration_seconds: 30, format: 'mp3' },
+      method: 'POST', path: '/v1/audio/music', token: TOKEN, credits: 'ace-music',
+      body: { prompt: 'calm lofi with soft piano', instrumental: true, duration_seconds: 30, format: 'mp3' },
     }])
     const wav = await callTool(current, 'elevenlabs_music', { prompt: 'song', path: 'song.wav' })
     expect(text(wav)).toContain('path must end in .mp3; it names the file type.')
     expect(current.api.requests).toHaveLength(1)
+  })
+
+  it('names the model that composed each piece, and credits ACE Music with its address in the result of a piece it composed', async () => {
+    const current = await composed()
+    current.api.model = 'ace-music-v1-flash'
+    const ace = await callTool(current, 'elevenlabs_music', { prompt: 'calm lofi with soft piano', path: 'audio/music/menu.mp3', duration_seconds: 30, instrumental: true })
+    expect(text(ace)).toBe([
+      'Saved 30.0 s of music (ACE Music v1 Flash, instrumental) to audio/music/menu.mp3 (1 KB). To repeat it in Godot, set loop=true under [params] in its .import file once Godot has imported it.',
+      'Credit: ACE Music, https://acemusic.ai',
+    ].join('\n'))
+    expect(ace.meta).toEqual({ model: 'ace-music-v1-flash' })
+    current.api.model = 'music_v2_5'
+    const eleven = await callTool(current, 'elevenlabs_music', { prompt: 'a sea shanty sung by a choir', path: 'audio/music/shanty.mp3' })
+    expect(text(eleven)).toBe('Saved 30.0 s of music (Music v2.5) to audio/music/shanty.mp3 (1 KB). To repeat it in Godot, set loop=true under [params] in its .import file once Godot has imported it.')
+    expect(eleven.meta).toEqual({ model: 'music_v2_5' })
+    // A model that this version does not know yet goes by its id.
+    current.api.model = 'music_v3'
+    const later = await callTool(current, 'elevenlabs_music', { prompt: 'calm lofi with soft piano', path: 'audio/music/later.mp3' })
+    expect(text(later)).toMatch(/^Saved 30\.0 s of music \(music_v3\) to audio\/music\/later\.mp3 /u)
+    expect(text(later)).not.toContain('acemusic.ai')
+    expect(current.api.requests.map(request => request.credits)).toEqual(['ace-music', 'ace-music', 'ace-music'])
   })
 })
 

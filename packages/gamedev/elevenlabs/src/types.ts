@@ -1,5 +1,6 @@
 /**
- * Types of the ElevenLabs plugin: the voices a search lists and the audio a generation returns.
+ * Types of the ElevenLabs plugin: the voices a search lists, the audio a generation returns, and what a music result
+ * tells the Web.
  * @module @deepseek-ai/dsh-elevenlabs/src/types
  */
 
@@ -44,7 +45,19 @@ export interface ElevenLabsAudio {
   readonly data: Buffer
   /** Length of the audio in milliseconds, as WASD Engine measured it. */
   readonly durationMs: number
+  /**
+   * Id of the model that made the audio, as WASD Engine named it, such as `music_v2_5` or `ace-music-v1-flash`; the
+   * route's ElevenLabs model when WASD Engine named none.
+   */
+  readonly model: string
 }
+
+/**
+ * The presentation metadata of an `elevenlabs_music` result, which the Session log keeps with the result and the Web's
+ * music row, from `@deepseek-ai/dsh-client-ui-game-audio`, reads: the id of the model that composed the music, as
+ * {@link ElevenLabsAudio.model}. The row credits ACE Music when it is `ace-music-v1-flash`.
+ */
+export type MusicResultMeta = { readonly model: string }
 
 /** A clone, or a deleted one, and how many clones the account keeps. */
 export interface ElevenLabsCloneChange {

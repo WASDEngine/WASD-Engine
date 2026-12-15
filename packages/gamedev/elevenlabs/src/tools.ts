@@ -3,7 +3,8 @@
  * in one, `elevenlabs_sound_effect` makes the sound effects of a set or one sound (`./sound-effect.ts`), and
  * `elevenlabs_music` composes music, each saved as files in the game project; `elevenlabs_clone_voice` clones a voice
  * from recordings for the account alone, and `elevenlabs_delete_voice` deletes such a clone. The audio comes from the
- * WASD Engine API, which makes it with ElevenLabs and charges the signed-in account's plan. One set of definitions
+ * WASD Engine API, which makes it with ElevenLabs, or music with ACE Music on WASD Engine's own servers, and charges the
+ * signed-in account's plan; a result of ACE Music's credits it. One set of definitions
  * serves one {@link ElevenLabsToolSurface}: the Session's own agent, whose clones the user confirms in WASD Engine's
  * approval prompt, or agents connected through WASD Engine's MCP server, which confirm with their own user.
  * @module @deepseek-ai/dsh-elevenlabs/src/tools
@@ -15,7 +16,7 @@ import { defineTool, type InferValue, type ToolDefinition, type ToolRunContext }
 import { AudioRequestError, generateWithin, type AudioApi, type CloneSample, type VoiceQuery } from './api.ts'
 import { CONSENT_STATEMENT_VERSION } from './consent.ts'
 import { FINISH_MARGIN_MS, soundEffectDefinition } from './sound-effect.ts'
-import type { ElevenLabsAudioFormat, ElevenLabsAudioKind } from './types.ts'
+import type { ElevenLabsAudioFormat, ElevenLabsAudioKind, MusicResultMeta } from './types.ts'
 import { kilobytes, namedFileSize, replaceableFile, textBlocks, writeWhole, type SetLimiter } from '@deepseek-ai/dsh-game-mcp/kit'
 
 /** Longest text one `elevenlabs_speech` call speaks. */
@@ -104,6 +105,18 @@ const MODEL_NAME: Readonly<Record<ElevenLabsAudioKind, string>> = {
   'sound-effects': 'SFX v3',
   'music': 'Music v2.5',
 }
+
+/** The id by which the WASD Engine API names ACE Music v1 Flash, which composes music on WASD Engine's own servers. */
+const ACE_MUSIC_MODEL = 'ace-music-v1-flash'
+
+/** The name of each model that composes music, as results name it, by the id the WASD Engine API names it by. */
+const MUSIC_MODEL_NAME: ReadonlyMap<string, string> = new Map([
+  ['music_v2_5', MODEL_NAME.music],
+  [ACE_MUSIC_MODEL, 'ACE Music v1 Flash'],
+])
+
+/** The credit that the description and each result of ACE Music's give, with ACE Music's address in full. */
+const ACE_MUSIC_CREDIT = 'ACE Music, https://acemusic.ai'
 
 /** What the tools need from the plugin. */
 export interface ElevenLabsToolHost {
@@ -207,8 +220,15 @@ type FileValue = InferValue<typeof FILE_SCHEMA>
 const MUSIC_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  properties: { ...FILE_PROPERTIES, instrumental: BOOLEAN },
+  properties: {
+    ...FILE_PROPERTIES,
+    instrumental: BOOLEAN,
+    model: { type: 'string', required: true, description: 'Id of the model that composed the music, such as "music_v2_5" or "ace-music-v1-flash".' },
+  },
 } as const
+
+/** The value of `elevenlabs_music`. */
+type MusicValue = InferValue<typeof MUSIC_SCHEMA>
 
 const CLONE_SCHEMA = {
   type: 'object',
@@ -269,7 +289,7 @@ function formatOf(path: string, allowed: readonly ElevenLabsAudioFormat[]): Elev
 /**
  * Make one audio file within `limitMs` and save it: the target is checked before the paid request, so a refused path
  * costs nothing.
- * @returns the fields every generated file reports.
+ * @returns the fields every generated file reports, and the id of the model that made the file.
  */
 async function generateFile(
   host: ElevenLabsToolHost,
@@ -281,7 +301,7 @@ async function generateFile(
   replace: boolean,
   body: Readonly<Record<string, unknown>>,
   exec: ToolRunContext,
-): Promise<FileValue> {
+): Promise<{ readonly value: FileValue; readonly model: string }> {
   const path = await host.file(file, exec)
   // Lowercase, as macOS and Windows compare file names, so two spellings of one file count as one.
   const key = resolve(path).toLowerCase()
@@ -291,7 +311,7 @@ async function generateFile(
     const replaced = await replaceableFile(path, file, replace)
     const audio = await generateWithin(host.api, kind, { ...body, format }, exec.signal, limitMs)
     await writeWhole(path, audio.data)
-    return { path, file, format, durationMs: audio.durationMs, bytes: audio.data.byteLength, replaced }
+    return { value: { path, file, format, durationMs: audio.durationMs, bytes: audio.data.byteLength, replaced }, model: audio.model }
   } catch (error) {
     // A cancelled call ends with its cancellation, also while its audio was arriving.
     exec.signal.throwIfAborted()
@@ -303,6 +323,13 @@ async function generateFile(
 
 function saved(value: FileValue): string {
   return `${value.file} (${kilobytes(value.bytes)}${value.replaced ? ', replaced' : ''})`
+}
+
+function renderMusic(value: MusicValue): string {
+  const model = MUSIC_MODEL_NAME.get(value.model) ?? value.model
+  const lines = [`Saved ${seconds(value.durationMs)} of music (${model}${value.instrumental ? ', instrumental' : ''}) to ${saved(value)}. To repeat it in Godot, set loop=true under [params] in its .import file once Godot has imported it.`]
+  if (value.model === ACE_MUSIC_MODEL) lines.push(`Credit: ${ACE_MUSIC_CREDIT}`)
+  return lines.join('\n')
 }
 
 /** Text cut at a word boundary to at most `limit` characters, with an ellipsis when cut. */
@@ -466,12 +493,12 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
         ...optional('previous_text', args.previous_text?.slice(0, 1000)),
         ...optional('next_text', args.next_text?.slice(0, 1000)),
       }
-      const value = await generateFile(host, making, 'speech', host.generationTimeoutMs, args.path, formatOf(args.path, ['mp3', 'wav']), args.replace === true, body, exec)
+      const { value } = await generateFile(host, making, 'speech', host.generationTimeoutMs, args.path, formatOf(args.path, ['mp3', 'wav']), args.replace === true, body, exec)
       return { ...value, voiceId, characters: text.length }
     },
   }), soundEffectDefinition(host, surface, making), defineTool({
     name: 'elevenlabs_music',
-    description: 'Compose music from a description with ElevenLabs Music v2.5 and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. ElevenLabs refuses prompts that name artists or songs, and suggests another prompt.',
+    description: `Compose music from a description and save it as an .mp3 file: genre, mood, instruments, tempo, and structure, such as "tense orchestral boss battle, driving strings and brass, 150 BPM". Set duration_seconds, and instrumental for background music without vocals. WASD Engine's own servers compose an instrumental piece of 10 seconds or more with ACE Music v1 Flash (credit: ${ACE_MUSIC_CREDIT}) when one is free, and ElevenLabs Music v2.5 composes the rest. Do not name artists or songs; describe the sound itself.`,
     parameters: {
       prompt: { type: 'string', required: true, description: `What the music is, at most ${MAX_PROMPT_CHARACTERS} characters.` },
       path: { type: 'string', required: true, description: `${pathDescription} Ends in .mp3.` },
@@ -481,15 +508,16 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
     },
     output: {
       schema: MUSIC_SCHEMA,
-      render: (_args, value) => textBlocks(`Saved ${seconds(value.durationMs)} of music (${MODEL_NAME.music}${value.instrumental ? ', instrumental' : ''}) to ${saved(value)}. To repeat it in Godot, set loop=true under [params] in its .import file once Godot has imported it.`),
+      render: (_args, value) => textBlocks(renderMusic(value)),
+      presentationMeta: (_args, value): MusicResultMeta => ({ model: value.model }),
     },
     timeoutMs: host.musicTimeoutMs + FINISH_MARGIN_MS,
     async execute(args, exec) {
       const prompt = checkedText(args.prompt, 'prompt', MAX_PROMPT_CHARACTERS)
       const instrumental = args.instrumental === true
       const body = { prompt, instrumental, ...optional('duration_seconds', inRange(args.duration_seconds, 'duration_seconds', 3, 300)) }
-      const value = await generateFile(host, making, 'music', host.musicTimeoutMs, args.path, formatOf(args.path, ['mp3']), args.replace === true, body, exec)
-      return { ...value, instrumental }
+      const { value, model } = await generateFile(host, making, 'music', host.musicTimeoutMs, args.path, formatOf(args.path, ['mp3']), args.replace === true, body, exec)
+      return { ...value, instrumental, model }
     },
   }), defineTool({
     name: 'elevenlabs_clone_voice',

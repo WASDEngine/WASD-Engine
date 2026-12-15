@@ -4,35 +4,49 @@
  * and grouped by folder with each sound's length, and plays the selected sound with its waveform, a repeat that loops
  * it sample-accurately, and the details the agent also reads. One player serves the window, so one sound plays at a
  * time. The plugin also answers the agent's audio tools: it decodes and measures a sound for a `game-audio/measure`
- * request of a Session it may read, and opens a sound in the Session's Audio tab for `game-audio/reveal`.
+ * request of a Session it may read, and opens a sound in the Session's Audio tab for `game-audio/reveal`. It also renders
+ * the transcript row of the ElevenLabs plugin's `elevenlabs_music` calls, which links to ACE Music beside the summary of
+ * music that ACE Music composed, and, while the conversation service is present, the line "Music by ACE Music" below the
+ * answer of each Turn in which ACE Music composed music, from a hidden Chat node per piece.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 // Type-only: the ctx.remote merge with the `workspaceFiles` namespace and the forwarded events, the `file` resource
-// protocol, the sessions service, and the right Sidebar's registry.
+// protocol, the sessions service, the right Sidebar's registry, the `tool.call.toolview` and
+// `conversation.chat.turnTail` slot declarations, and the conversation service.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-files/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { revealTab, sessionStates } from '@deepseek-ai/dsh-client-ui-game-assets/client/project-tab'
 import { probeAudio } from '@deepseek-ai/dsh-game-audio/audio'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
+import { ACE_MUSIC_PIECE, aceMusicDefinition } from './ace-music-definition.ts'
+import { AceMusicTail, type AceMusicTailInjected } from './AceMusicCredit.tsx'
 import { answerMeasure } from './agent.ts'
 import { AudioTab, AudioTabTitle, type AudioTabInjected } from './AudioTab.tsx'
 import { AudioGlyph } from './icon.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
+import { MUSIC_TOOL } from './music-tool.ts'
+import { MusicRow } from './MusicRow.tsx'
 import { AudioPlayback } from './playback.ts'
 import { readablePath, readSound, windowReader, type ReadBytes, type SoundFile } from './read.ts'
 import type { ScanLimits, SoundEntry } from './scan.ts'
 import { AudioSource } from './source.ts'
 
+export type { AceMusicPiece } from './ace-music-definition.ts'
+export type { AceMusicLinkProps, AceMusicCreditTextProps, AceMusicTailInjected, AceMusicTailProps } from './AceMusicCredit.tsx'
 export type { AudioTabInjected, AudioTabProps } from './AudioTab.tsx'
 export type { GameAudioLocaleKey } from './locales.ts'
+export type { MusicRowModel, MusicRowProps, MusicRowState } from './MusicRow.tsx'
 export type { PlaybackState } from './playback.ts'
 export type { ReadBytes, SoundFile } from './read.ts'
 export type { ListRow, SoundItem } from './rows.ts'
@@ -45,6 +59,9 @@ export const TAB_ID = '@deepseek-ai/dsh-client-ui-game-audio'
 
 /** Kind of the Audio tab. */
 export const TAB_KIND = 'audio'
+
+/** Id of the `conversation.chat.turnTail` entry that credits ACE Music below a Turn's answer. */
+export const ACE_MUSIC_TAIL_ID = '@deepseek-ai/dsh-client-ui-game-audio/ace-music'
 
 export { REVEAL_WAIT_MS } from '@deepseek-ai/dsh-client-ui-game-assets/client/project-tab'
 
@@ -103,7 +120,9 @@ function serial(): <T>(task: () => Promise<T>) => Promise<T> {
 }
 
 /**
- * Register the Audio tab type, its body and chip title, its copy, and the answers to the agent's audio tools.
+ * Register the Audio tab type, its body and chip title, its copy, the answers to the agent's audio tools, the
+ * `elevenlabs_music` row, and, while the conversation service is present, the hidden Chat node of each piece of ACE
+ * Music's and the Turn's line that credits ACE Music.
  * @param ctx - the browser plugin context.
  * @param config - the caps.
  */
@@ -182,6 +201,27 @@ export function apply(ctx: Context, config: Required<Config> = Config({})): void
   ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab.title', key: TAB_ID, locale: NS,
   }, AudioTabTitle))
+  ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({ name: 'tool.call.toolview', key: MUSIC_TOOL, locale: NS }, MusicRow))
+  // The Turn's line reads the Turn's pieces from the Chat's index of node data by Turn, which the Chat target keeps while
+  // the Session's conversation is on screen.
+  ctx.inject(['uiConversation'], (scope) => {
+    scope.effect(() => scope.uiConversation.events.register(aceMusicDefinition), 'ui-game-audio: ACE Music pieces')
+    scope.slots.inject('conversation.chat.turnTail', () => scope.slots.register({
+      name: 'conversation.chat.turnTail', id: ACE_MUSIC_TAIL_ID, locale: NS,
+      inject: (sessionId: SessionId): AceMusicTailInjected => {
+        const chat = scope.uiConversation.binding(sessionId).target('chat')
+        return {
+          keyedHooks: {
+            pieces: (turn) => {
+              const snapshot = chat.getSnapshot()
+              if (snapshot === undefined) throw new Error('ui-game-audio: the Chat target is unavailable')
+              return snapshot.nodes.turnDataSource(Number(turn), ACE_MUSIC_PIECE)
+            },
+          },
+        }
+      },
+    }, AceMusicTail))
+  })
 
   // The agent's audio tools: this window decodes and measures for the Sessions it may read, one sound at a time, each no
   // longer than the tab decodes. The Host sends one request at a time, but a browser decode runs on after its request

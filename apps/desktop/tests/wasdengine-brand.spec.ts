@@ -23,7 +23,7 @@ import {
   renderWasdengineInstallerArt, type WasdengineExportSplashFile, type WasdengineInstallerArtFile,
 } from '../scripts/wasdengine-render-icons.ts'
 import { de, en, es, fr, ja, pt, resolveDesktopLocale, ru, zh } from '../src/locale.ts'
-import { WASDENGINE_DESKTOP_BRAND as BRAND, WASDENGINE_DESKTOP_COPY, brandDesktopDictionaries } from '../src/wasdengine-brand.ts'
+import { WASDENGINE_DESKTOP_BRAND as BRAND, WASDENGINE_ABOUT_CREDITS, WASDENGINE_DESKTOP_COPY, brandDesktopDictionaries } from '../src/wasdengine-brand.ts'
 
 const UNSIGNED_MACOS: NodeJS.ProcessEnv = {
   ...localMacOSPackageEnvironment({}),
@@ -316,6 +316,28 @@ describe('WASDEngine Desktop shell copy', () => {
 
   it('titles the macOS About panel with the upstream attribution', () => {
     expect(BRAND.aboutName).toBe(`${BRAND.productName} (built on DeepSeek Harness)`)
+  })
+
+  it.each(Object.keys(dictionaries))('credits ACE Music by name and address below the About version in %s', (id) => {
+    const credits = WASDENGINE_ABOUT_CREDITS[id]
+    expect(credits, id).toContain('ACE Music')
+    expect(credits).toContain('acemusic.ai')
+    const messages = dictionaries[id as keyof typeof dictionaries]
+    expect(messages.aboutVersion).toMatch(/^\S.*V\{version\}\n\n/u)
+    expect(messages.aboutVersion.endsWith(`\n\n${credits!}`)).toBe(true)
+    expect(messages.aboutVersion.split('acemusic.ai')).toHaveLength(2)
+  })
+
+  it('credits ACE Music in the macOS About panel, as in the English About dialog', () => {
+    expect(BRAND.aboutCredits).toBe('Music may be composed with ACE Music (acemusic.ai).')
+    expect(WASDENGINE_ABOUT_CREDITS.en).toBe(BRAND.aboutCredits)
+    expect(en.aboutVersion).toBe(`Version V{version}\n\n${BRAND.aboutCredits}`)
+  })
+
+  it('adds no credits in a language without them, and refuses a dictionary without the About version', () => {
+    expect(brandDesktopDictionaries({ xx: { aboutVersion: 'V{version}' } })).toEqual({ xx: { aboutVersion: 'V{version}' } })
+    const copied = Object.fromEntries(Object.keys(WASDENGINE_DESKTOP_COPY.en!).map(key => [key, '']))
+    expect(() => brandDesktopDictionaries({ en: copied })).toThrow('WASD Engine desktop copy: en has no message aboutVersion')
   })
 
   it('opens the main window instead of the welcome window, whose Get started dialog asks for credentials', () => {
