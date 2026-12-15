@@ -6,13 +6,13 @@
  * account's free credits or the usage until the day it refreshes, and offers more: Pro for a Free account, through the
  * offer of the account's A/B test when there is one, or paying as it goes with auto recharge, a bigger plan or auto
  * recharge for Pro and Max, auto recharge for the top plan. It says about how many images or minutes of music the next
- * plan makes each month, with its price, and its button turns auto recharge on as Settings' switch does; once auto
- * recharge is on, or bought all it may this window, the tile says so and offers no recharge. On Desktop the plans page
- * opens in the app's account page view; an offer's page, and on the Web every page, opens in the browser, and the app
- * reads the account again when it regains focus. The tile has no dismiss button, and once the account has usage it says
- * only why the turn stopped. The account quota notice of a refused turn
- * reads the account again and gives way to the tile, or shows upstream's quota Modal when the account still has usage
- * or reports no allowance.
+ * plan makes each month, with its price, and what each recharge costs, while the service reports it, before its button
+ * turns auto recharge on as Settings' switch does; once auto recharge is on, or bought all it may this window, the tile
+ * says so and offers no recharge. On Desktop the plans page opens in the app's account page view; an offer's page, and
+ * on the Web every page, opens in the browser, and the app reads the account again when it regains focus. The tile has
+ * no dismiss button, and once the account has usage it says only why the turn stopped. The account quota notice of a
+ * refused turn reads the account again and gives way to the tile, or shows upstream's quota Modal when the account
+ * still has usage or reports no allowance.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -180,6 +180,48 @@ describe('WASD Engine out-of-usage tile', () => {
     expect(buttons()).toEqual([copy.usageTileUpgrade, copy.usageTileTurnOnRecharge])
   })
 
+  it('says what each recharge costs before its button turns auto recharge on, on every plan', () => {
+    const price = { cents: 1000, samePricePlan: 'pro' } as const
+    const costs = 'Auto recharge costs $10 each time you run out.'
+    const asYouGo = 'Or pay as you go: auto recharge costs $10 each time you run out.'
+    const recharge = { name: copy.usageTileTurnOnRecharge }
+    // Free reads it in its pay-as-you-go line, beside Pro's price; a screen reader reads it with the button.
+    const { setAutoRecharge } = mountTile(account({ ...free, nextPlan: toPro, autoRecharge: { enabled: false, price } }))
+    expect(screen.getByText(asYouGo)).toBeTruthy()
+    expect(screen.queryByText(copy.usageTilePayAsYouGo)).toBeNull()
+    expect(screen.getByText('$10 a month. Cancel anytime.')).toBeTruthy()
+    expect(screen.getByRole('button', { ...recharge, description: asYouGo })).toBeTruthy()
+    expect(setAutoRecharge).not.toHaveBeenCalled()
+    cleanup()
+    mountTile(account({ ...pro, nextPlan: toMax, autoRecharge: { enabled: false, price } }))
+    expect(screen.getByText(costs)).toBeTruthy()
+    expect(screen.getByText('$40 a month. Cancel anytime.')).toBeTruthy()
+    expect(screen.getByRole('button', { ...recharge, description: costs })).toBeTruthy()
+    cleanup()
+    const { plan: _plan, ...top } = pro
+    // A saved card is charged the amount it was saved with, which the service reports.
+    mountTile(account({ ...top, autoRecharge: { enabled: false, price: { cents: 2500 } } }))
+    expect(screen.getByRole('region').textContent).toContain(copy.usageTileTopRechargeBody)
+    expect(screen.getByRole('button', { ...recharge, description: 'Auto recharge costs $25 each time you run out.' })).toBeTruthy()
+    cleanup()
+    document.documentElement.lang = 'de'
+    mountTile(account({ ...pro, autoRecharge: { enabled: false, price } }))
+    expect(screen.getByRole('region').textContent).toMatch(/Auto recharge costs 10\s\$ each time you run out\./u)
+  })
+
+  it('names no price of a recharge while the service reports none, or while the tile offers none', () => {
+    const price = { cents: 1000, samePricePlan: 'pro' } as const
+    mountTile(account({ ...free, autoRecharge: { enabled: false } }))
+    expect(screen.getByText(copy.usageTilePayAsYouGo)).toBeTruthy()
+    expect(screen.getByRole('region').textContent).not.toContain('$')
+    cleanup()
+    for (const autoRecharge of [{ enabled: false }, { enabled: true, price }, { enabled: true, capped: true, price }] as const) {
+      mountTile(account({ ...pro, autoRecharge }))
+      expect(screen.getByRole('region').textContent, JSON.stringify(autoRecharge)).not.toContain('$')
+      cleanup()
+    }
+  })
+
   it('says the next message buys more credits once auto recharge is on, and offers no recharge', () => {
     mountTile(account({ ...pro, nextPlan: toMax, autoRecharge: { enabled: true } }), { desktop: true })
     expect(screen.getByRole('region').textContent).toContain(copy.usageTileRechargeOn)
@@ -230,6 +272,10 @@ describe('WASD Engine out-of-usage tile', () => {
     expect(Object.keys(WASDENGINE_USAGE_TILE_MESSAGES).sort()).toEqual(Object.keys(branded).sort())
     for (const [language, messages] of Object.entries(branded)) {
       expect(messages.usageTileUntilTitle, language).toContain('{date}')
+      // Of the amounts, the tile's own messages name only what each recharge costs; the plan's price is planPriceTerms'.
+      const priced = Object.entries(WASDENGINE_USAGE_TILE_MESSAGES[language]!).filter(([, message]) => /[$¥]|\{price\}/u.test(message))
+      expect(priced.map(([key]) => key), language).toEqual(['usageTilePayAsYouGoPrice', 'usageTileRechargePrice'])
+      expect(priced.filter(([, message]) => /[$¥]/u.test(message)), language).toEqual([])
       if (language === 'en') continue
       for (const key of Object.keys(WASDENGINE_USAGE_TILE_MESSAGES.en) as Array<keyof typeof WASDENGINE_USAGE_TILE_MESSAGES.en>) {
         expect(messages[key], `${language} ${key}`).not.toBe(copy[key])

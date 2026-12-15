@@ -2,19 +2,20 @@
  * WASD Engine's allowance, auto recharge, and referral link (fork-owned; `wasdengine/FORK.md` lists the fork changes).
  * The WASD Engine account service reports beside the wallets how much of the plan's monthly AI usage is left and when
  * it refreshes, the credits left as a share of that allowance, the auto recharge switch, whether the account is on the
- * Unlimited tier, the account's plan and whether its AI usage is used up, and the account's referral link, never a
- * dollar amount; and it switches auto recharge at `set_auto_recharge`. On Free, which includes no monthly AI usage, it
- * reports the credits left as a share of the free credits every account gets once, and that they do not refresh
- * (`refreshes: false`), beside the end of the month as a refresh time, which apps released before Free changed need to
- * read the report and which the projection leaves out. For an app whose summary request names the Pro offer, the
- * allowance of a Free account that never had a plan carries the offer the service makes it, with a link to the plans
- * page that opens its checkout. While the account can subscribe, it also names the next bigger plan, with its price
- * and about how many images or minutes of music its monthly AI usage makes, and the auto recharge switch says when
- * auto recharge reached its cap for the usage window. A malformed report is dropped, so it never fails the wallet read.
+ * Unlimited tier, the account's plan and whether its AI usage is used up, and the account's referral link, never an
+ * amount of usage or credits in dollars; and it switches auto recharge at `set_auto_recharge`. On Free, which includes
+ * no monthly AI usage, it reports the credits left as a share of the free credits every account gets once, and that
+ * they do not refresh (`refreshes: false`), beside the end of the month as a refresh time, which apps released before
+ * Free changed need to read the report and which the projection leaves out. For an app whose summary request names the
+ * Pro offer, the allowance of a Free account that never had a plan carries the offer the service makes it, with a link
+ * to the plans page that opens its checkout. While the account can subscribe, it also names the next bigger plan, with
+ * its price and about how many images or minutes of music its monthly AI usage makes, and the auto recharge switch says
+ * what each recharge charges the card, with the plan whose month costs as much, and when auto recharge reached its cap
+ * for the usage window. A malformed report is dropped, so it never fails the wallet read.
  */
 import { z } from 'zod'
 import type {
-  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountProOffer, AccountReferral,
+  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountProOffer, AccountRechargePrice, AccountReferral,
 } from './types.ts'
 import { browserUrl, PlatformAuthError } from './protocol.ts'
 
@@ -25,11 +26,15 @@ export const REFERRAL_PAGE_PATH = '/'
 /** Path of the Pro offer's link: the account service's plans page, which opens the offer's checkout. */
 export const OFFER_PAGE_PATH = '/upgrade'
 
+const cents = z.number().int().positive()
+const paidPlan = z.enum(['pro', 'max', 'ultra'])
+/** The `auto_recharge` of an allowance; a malformed one parses as absent, and so does a malformed optional member. */
 const autoRecharge = z.object({
   enabled: z.boolean(), failure: z.string().nullable(), capped: z.boolean().optional().catch(undefined),
+  charge_cents: cents.optional().catch(undefined), same_price_plan: paidPlan.optional().catch(undefined),
 }).optional().catch(undefined)
+type ReportedAutoRecharge = Exclude<z.infer<typeof autoRecharge>, undefined>
 
-const cents = z.number().int().positive()
 const offerLink = { url: z.string(), monthly_cents: cents }
 /** The `pro_offer` of an allowance; a malformed one parses as absent. {@link projectAllowance} checks its link. */
 const proOffer = z.discriminatedUnion('kind', [
@@ -42,7 +47,7 @@ const proOffer = z.discriminatedUnion('kind', [
 const count = z.number().int().min(0)
 /** The `next_plan` of an allowance; a malformed one parses as absent. */
 const nextPlan = z.object({
-  plan: z.enum(['pro', 'max', 'ultra']), monthly_cents: cents, images: count, music_minutes: count,
+  plan: paidPlan, monthly_cents: cents, images: count, music_minutes: count,
 }).optional().catch(undefined)
 
 /**
@@ -65,15 +70,30 @@ export const allowance = z.object({
 }).optional().catch(undefined)
 
 /**
- * Project a parsed auto recharge switch: whether it is on, why its last charge failed, and whether it reached its cap.
+ * Project a parsed auto recharge switch: whether it is on, why its last charge failed, whether it reached its cap, and
+ * what each recharge charges.
  * @param recharge - the parsed `auto_recharge`.
  * @returns the switch with only the members the service sent.
  */
-function projectAutoRecharge(recharge: Exclude<z.infer<typeof autoRecharge>, undefined>): AccountAutoRecharge {
+function projectAutoRecharge(recharge: ReportedAutoRecharge): AccountAutoRecharge {
+  const price = projectRechargePrice(recharge)
   return {
     enabled: recharge.enabled,
     ...(recharge.failure === null ? {} : { failure: recharge.failure }),
     ...(recharge.capped === true ? { capped: true as const } : {}),
+    ...(price === undefined ? {} : { price }),
+  }
+}
+
+/**
+ * @param recharge - the parsed `auto_recharge`.
+ * @returns what each recharge charges, or undefined when the service sent no price, also when it named a plan.
+ */
+function projectRechargePrice(recharge: ReportedAutoRecharge): AccountRechargePrice | undefined {
+  if (recharge.charge_cents === undefined) return undefined
+  return {
+    cents: recharge.charge_cents,
+    ...(recharge.same_price_plan === undefined ? {} : { samePricePlan: recharge.same_price_plan }),
   }
 }
 

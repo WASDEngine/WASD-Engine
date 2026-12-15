@@ -7,13 +7,14 @@
  * account upgrades to Pro, through the offer of Pro that the account's A/B test makes when the service sends one
  * ({@link UsageTileOffer}), or pays as it goes with auto recharge; a Pro or Max plan upgrades or turns on auto
  * recharge; the top plan turns on auto recharge. The next plan's line says about how many images or minutes of music
- * its monthly usage makes, with its price, never the usage in dollars. Its Turn on auto recharge button switches auto
- * recharge as Settings' switch does, opening the card page in the browser while no card is saved; once auto recharge
- * is on, the tile says the next message buys more credits, and once it bought all it may this window, says so and offers
- * no recharge. A failed auto recharge charge's reason shows under the text. On Desktop the plans page opens in the
- * app's account page view, which reads the account again once it closes; an offer's page, and on the Web every page,
- * opens in the browser, and the app reads the account again each time it regains focus. The tile cannot be dismissed;
- * once the account has usage again, it shrinks to one line that says why the turn stopped.
+ * its monthly usage makes, with its price, never the usage in dollars. A line says what each recharge costs, while the
+ * service reports it, and the Turn on auto recharge button switches auto recharge as Settings' switch does, opening the
+ * card page in the browser while no card is saved; once auto recharge is on, the tile says the next message buys more
+ * credits, and once it bought all it may this window, says so and offers no recharge. A failed auto recharge charge's
+ * reason shows under the text. On Desktop the plans page opens in the app's account page view, which reads the account
+ * again once it closes; an offer's page, and on the Web every page, opens in the browser, and the app reads the account
+ * again each time it regains focus. The tile cannot be dismissed; once the account has usage again, it shrinks to one
+ * line that says why the turn stopped.
  * {@link WasdengineQuotaHandoff} takes down the refused turn's quota notice while the account reads as used up, so
  * upstream's quota Modal does not show.
  */
@@ -21,12 +22,14 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Button, IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { QuotaNoticeOwnerProps, TurnFailureOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { AccountAllowance, AccountAutoRechargeChange, AccountNextPlan } from '@deepseek-ai/dsh-deepseek-account/types'
+import type {
+  AccountAllowance, AccountAutoRechargeChange, AccountNextPlan, AccountRechargePrice,
+} from '@deepseek-ai/dsh-deepseek-account/types'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import { AccountQuotaNotice, type AccountQuotaNoticeInjected } from './AccountQuotaNotice.tsx'
 import type { PlatformPages } from './platform-pages.ts'
-import { pageLanguage, useAutoRechargeChange } from './wasdengine-allowance.tsx'
+import { dollars, pageLanguage, useAutoRechargeChange } from './wasdengine-allowance.tsx'
 import { planPriceTerms } from './wasdengine-pro-offer-copy.ts'
 import css from './wasdengine-usage-tile.module.css'
 
@@ -203,6 +206,19 @@ function termsOf(proOffer: UsageTileOffer | undefined, next: AccountNextPlan | u
 }
 
 /**
+ * What auto recharge costs, shown while the tile offers it, so the price is known before its button is pressed.
+ * @param offer - what the tile offers.
+ * @param price - what each recharge charges, as the service reports it.
+ * @param t - the account copy.
+ * @returns the line; without a price, that a Free account can pay as it goes, or undefined on a paid plan.
+ */
+function rechargeTermsOf(offer: TileOffer, price: AccountRechargePrice | undefined, t: Translate): string | undefined {
+  const free = offer === 'pro'
+  if (price === undefined) return free ? t('usageTilePayAsYouGo') : undefined
+  return t(free ? 'usageTilePayAsYouGoPrice' : 'usageTileRechargePrice', { price: dollars(price.cents) })
+}
+
+/**
  * The upgrade button's label.
  * @param offer - what the tile offers.
  * @param proOffer - a Free account's Pro offer, worded for the tile.
@@ -238,6 +254,7 @@ export function WasdengineUsageTile({
   const allowance = useAccount(usedUpAllowance)
   const plansUrl = useAccount(snapshot => snapshot.view?.links.topUpUrl)
   const titleId = useId()
+  const rechargeTermsId = useId()
   const releasePage = useRef<(() => void) | undefined>(undefined)
   // A page opened in the browser: the app reads the account each time it regains focus, until the usage is back.
   const [awaitingReturn, setAwaitingReturn] = useState(false)
@@ -284,8 +301,10 @@ export function WasdengineUsageTile({
   const failure = allowance.autoRecharge?.failure
   // The top plan's offer is auto recharge itself; every other plan's button opens its upgrade, beside auto recharge.
   const offersRecharge = rechargeState === 'offer'
+  const rechargeTerms = offersRecharge ? rechargeTermsOf(offer, allowance.autoRecharge?.price, t) : undefined
   const rechargeButton = (variant: 'primary' | 'outline') => (
-    <Button variant={variant} size="sm" disabled={recharge.requested !== undefined} onClick={turnOn}>
+    <Button variant={variant} size="sm" disabled={recharge.requested !== undefined} onClick={turnOn}
+      aria-describedby={rechargeTerms === undefined ? undefined : rechargeTermsId}>
       {t('usageTileTurnOnRecharge')}
     </Button>
   )
@@ -299,7 +318,7 @@ export function WasdengineUsageTile({
         <p className={css.body}>{bodyOf(offer, rechargeState, t)}</p>
         {next !== undefined && <p className={css.body}>{valueOf(next, t)}</p>}
         {terms !== undefined && <p className={css.terms}>{terms}</p>}
-        {offer === 'pro' && offersRecharge && <p className={css.terms}>{t('usageTilePayAsYouGo')}</p>}
+        {rechargeTerms !== undefined && <p id={rechargeTermsId} className={css.terms}>{rechargeTerms}</p>}
         {offer !== 'recharge' && rechargeState === 'capped' && <p className={css.terms}>{t('usageTileRechargeCapped')}</p>}
         {failure !== undefined && <p className={css.failure}>{t('autoRechargeFailed', { reason: failure })}</p>}
         {offersRecharge && recharge.cardUrl !== undefined && <p className={css.terms} role="status">

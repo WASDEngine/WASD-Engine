@@ -3,14 +3,15 @@
  * replace upstream's, and WASD Engine's own messages, which upstream's dictionaries do not have: the AI usage row of
  * Settings › Account, which shows how much of the plan's monthly AI usage is left as a percent and the day it
  * refreshes, or that a Free account's credits do not refresh, or that the account is Unlimited, the credits left as a
- * share of a month's usage, the auto recharge switch, and the referral link, none with a dollar amount; the AI usage
- * row at the sidebar foot, whose name and rail tooltip sum up the percent left and the refresh line, and whose tooltip
- * in the wide sidebar names the account page it opens; the Pro offer's button under that row, whose label names the
- * offer and whose tooltip states its terms (`wasdengine-pro-offer-copy.ts`); and the Desktop introduction's workflow
- * step, which asks whether the user builds games with WASD Engine on its own or with another agent. `{percent}` is a
- * formatted percent, or the "Less than" and Unlimited messages, `{date}` a formatted month and day, `{refresh}` the
- * refresh line, `{count}` and `{days}` formatted numbers, `{price}` and `{monthly}` formatted US dollar amounts, and
- * `{reason}` the account service's English sentence on why a charge failed.
+ * share of a month's usage, the auto recharge switch with what each recharge costs, and the referral link, none with a
+ * dollar amount of usage or credits; the AI usage row at the sidebar foot, whose name and rail tooltip sum up the
+ * percent left and the refresh line, and whose tooltip in the wide sidebar names the account page it opens; the Pro
+ * offer's button under that row, whose label names the offer and whose tooltip states its terms
+ * (`wasdengine-pro-offer-copy.ts`); and the Desktop introduction's workflow step, which asks whether the user builds
+ * games with WASD Engine on its own or with another agent. `{percent}` is a formatted percent, or the "Less than" and
+ * Unlimited messages, `{date}` a formatted month and day, `{refresh}` the refresh line, `{count}` and `{days}`
+ * formatted numbers, `{price}` and `{monthly}` formatted US dollar amounts, `{plan}` a plan's name, and `{reason}` the
+ * account service's English sentence on why a charge failed.
  */
 
 /** English messages; every language has the same keys. */
@@ -33,6 +34,8 @@ const en = {
   proOfferPercentOffTerms: '{percent} off your first month, then {monthly} a month. Cancel anytime.',
   proOfferFullPriceTerms: '{monthly} a month. Cancel anytime.',
   autoRecharge: 'Auto recharge credits when you run out.',
+  autoRechargePrice: 'Each recharge costs {price}. Your card is charged each time you run out, until you turn this off.',
+  autoRechargePriceOfPlan: 'Each recharge costs {price}, the price of a month of {plan}. Your card is charged each time you run out, until you turn this off.',
   autoRechargeFailed: 'Auto recharge turned off because its last charge failed: {reason} Turn it on again to save another card.',
   autoRechargeCard: 'Save a card in your browser to turn on auto recharge.',
   autoRechargeCardOpen: 'Open again',
@@ -76,6 +79,8 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
     proOfferPercentOffTerms: '首月立减 {percent}，之后每月 {monthly}。可随时取消。',
     proOfferFullPriceTerms: '每月 {monthly}。可随时取消。',
     autoRecharge: '额度用完时自动充值。',
+    autoRechargePrice: '每次充值扣款 {price}。每当额度用完，都会从你的卡中扣款，直到你关闭此开关。',
+    autoRechargePriceOfPlan: '每次充值扣款 {price}，与 {plan} 一个月的价格相同。每当额度用完，都会从你的卡中扣款，直到你关闭此开关。',
     autoRechargeFailed: '上次扣款失败，自动充值已关闭：{reason} 再次开启即可保存另一张卡。',
     autoRechargeCard: '请在浏览器中保存一张卡，以开启自动充值。',
     autoRechargeCardOpen: '再次打开',
@@ -111,6 +116,8 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
     proOfferPercentOffTerms: '初月は {percent} オフ、その後は月額 {monthly}。いつでも解約できます。',
     proOfferFullPriceTerms: '月額 {monthly}。いつでも解約できます。',
     autoRecharge: 'クレジットを使い切ったら自動でチャージします。',
+    autoRechargePrice: '1 回のチャージは {price} です。オフにするまで、クレジットを使い切るたびにカードに請求されます。',
+    autoRechargePriceOfPlan: '1 回のチャージは {price} で、{plan} の 1 か月分と同じ料金です。オフにするまで、クレジットを使い切るたびにカードに請求されます。',
     autoRechargeFailed: '前回の請求に失敗したため、自動チャージはオフになりました: {reason} 別のカードを保存するには、もう一度オンにしてください。',
     autoRechargeCard: '自動チャージをオンにするには、ブラウザーでカードを保存してください。',
     autoRechargeCardOpen: 'もう一度開く',
@@ -146,6 +153,8 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
     proOfferPercentOffTerms: '{percent} de descuento el primer mes; después, {monthly} al mes. Cancela cuando quieras.',
     proOfferFullPriceTerms: '{monthly} al mes. Cancela cuando quieras.',
     autoRecharge: 'Recargar créditos automáticamente cuando se acaben.',
+    autoRechargePrice: 'Cada recarga cuesta {price}. Se carga a su tarjeta cada vez que se le acaban los créditos, hasta que desactive esta opción.',
+    autoRechargePriceOfPlan: 'Cada recarga cuesta {price}, lo mismo que un mes de {plan}. Se carga a su tarjeta cada vez que se le acaban los créditos, hasta que desactive esta opción.',
     autoRechargeFailed: 'La recarga automática se desactivó porque falló su último cobro: {reason} Actívela de nuevo para guardar otra tarjeta.',
     autoRechargeCard: 'Guarde una tarjeta en su navegador para activar la recarga automática.',
     autoRechargeCardOpen: 'Abrir de nuevo',
@@ -181,6 +190,8 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
     proOfferPercentOffTerms: '-{percent} le premier mois, puis {monthly} par mois. Résiliable à tout moment.',
     proOfferFullPriceTerms: '{monthly} par mois. Résiliable à tout moment.',
     autoRecharge: "Recharger automatiquement des crédits quand vous n'en avez plus.",
+    autoRechargePrice: "Chaque recharge coûte {price}. Votre carte est débitée chaque fois que vous n'avez plus de crédits, jusqu'à ce que vous désactiviez cette option.",
+    autoRechargePriceOfPlan: "Chaque recharge coûte {price}, le prix d'un mois du forfait {plan}. Votre carte est débitée chaque fois que vous n'avez plus de crédits, jusqu'à ce que vous désactiviez cette option.",
     autoRechargeFailed: "La recharge automatique s'est désactivée, car son dernier prélèvement a échoué : {reason} Réactivez-la pour enregistrer une autre carte.",
     autoRechargeCard: 'Enregistrez une carte dans votre navigateur pour activer la recharge automatique.',
     autoRechargeCardOpen: 'Rouvrir',
@@ -216,6 +227,8 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
     proOfferPercentOffTerms: '{percent} Rabatt im ersten Monat, danach {monthly} pro Monat. Jederzeit kündbar.',
     proOfferFullPriceTerms: '{monthly} pro Monat. Jederzeit kündbar.',
     autoRecharge: 'Guthaben automatisch aufladen, wenn es aufgebraucht ist.',
+    autoRechargePrice: 'Jede Aufladung kostet {price}. Ihre Karte wird jedes Mal belastet, wenn Ihr Guthaben aufgebraucht ist, bis Sie die automatische Aufladung deaktivieren.',
+    autoRechargePriceOfPlan: 'Jede Aufladung kostet {price}, so viel wie ein Monat {plan}. Ihre Karte wird jedes Mal belastet, wenn Ihr Guthaben aufgebraucht ist, bis Sie die automatische Aufladung deaktivieren.',
     autoRechargeFailed: 'Die automatische Aufladung wurde deaktiviert, weil die letzte Abbuchung fehlgeschlagen ist: {reason} Aktivieren Sie sie erneut, um eine andere Karte zu speichern.',
     autoRechargeCard: 'Speichern Sie in Ihrem Browser eine Karte, um die automatische Aufladung zu aktivieren.',
     autoRechargeCardOpen: 'Erneut öffnen',
@@ -251,6 +264,8 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
     proOfferPercentOffTerms: 'Скидка {percent} на первый месяц, затем {monthly} в месяц. Отменить можно в любой момент.',
     proOfferFullPriceTerms: '{monthly} в месяц. Отменить можно в любой момент.',
     autoRecharge: 'Автоматически пополнять кредиты, когда они закончатся.',
+    autoRechargePrice: 'Каждое пополнение стоит {price}. Деньги списываются с вашей карты каждый раз, когда кредиты заканчиваются, пока вы не отключите автопополнение.',
+    autoRechargePriceOfPlan: 'Каждое пополнение стоит {price}, столько же, сколько месяц тарифа {plan}. Деньги списываются с вашей карты каждый раз, когда кредиты заканчиваются, пока вы не отключите автопополнение.',
     autoRechargeFailed: 'Автопополнение отключено, потому что последнее списание не прошло: {reason} Включите его снова, чтобы сохранить другую карту.',
     autoRechargeCard: 'Сохраните карту в браузере, чтобы включить автопополнение.',
     autoRechargeCardOpen: 'Открыть снова',
@@ -286,6 +301,8 @@ export const WASDENGINE_ACCOUNT_MESSAGES: { readonly en: Messages; readonly [lan
     proOfferPercentOffTerms: '{percent} de desconto no primeiro mês, depois {monthly} por mês. Cancele quando quiser.',
     proOfferFullPriceTerms: '{monthly} por mês. Cancele quando quiser.',
     autoRecharge: 'Recarregar créditos automaticamente quando acabarem.',
+    autoRechargePrice: 'Cada recarga custa {price}. Seu cartão é cobrado sempre que os créditos acabam, até você desativar esta opção.',
+    autoRechargePriceOfPlan: 'Cada recarga custa {price}, o preço de um mês do {plan}. Seu cartão é cobrado sempre que os créditos acabam, até você desativar esta opção.',
     autoRechargeFailed: 'A recarga automática foi desativada porque a última cobrança falhou: {reason} Ative-a novamente para salvar outro cartão.',
     autoRechargeCard: 'Salve um cartão no navegador para ativar a recarga automática.',
     autoRechargeCardOpen: 'Abrir novamente',

@@ -4,16 +4,18 @@
  * service reports the allowance, Settings › Account shows the whole percent left in the balance row, a bar of the exact
  * share left, the day it refreshes, or that a Free account's credits do not, and the credits left as a share of a
  * month's usage, and no dollar amount; without it, the row keeps upstream's wallets. While the account can use auto
- * recharge, a row has its switch, which names no amount and opens the card page in the browser when a card is needed;
- * while the account has a referral link, a row shares it with a copy button. With the `usageLink` option off, the More
- * row offers Upgrade without View usage. The registered dictionaries carry WASD Engine's own messages in every
- * language.
+ * recharge, a row has its switch, which says what each recharge costs before it is pressed, the only amount the page
+ * names, while the service reports it, and opens the card page in the browser when a card is needed; while the account
+ * has a referral link, a row shares it with a copy button. With the `usageLink` option off, the More row offers Upgrade
+ * without View usage. The registered dictionaries carry WASD Engine's own messages in every language.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
-import type { AccountAllowance, AccountAutoRechargeChange, AccountDetails, AccountReferral } from '@deepseek-ai/dsh-deepseek-account/types'
+import type {
+  AccountAllowance, AccountAutoRechargeChange, AccountDetails, AccountRechargePrice, AccountReferral,
+} from '@deepseek-ai/dsh-deepseek-account/types'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { AccountSection, type AccountSectionInjected, type AccountSnapshot } from '../src/client/AccountSection.tsx'
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
@@ -141,7 +143,14 @@ describe('WASD Engine auto recharge switch', () => {
   const recharging = (enabled: boolean, failure?: string): AccountDetails['balance'] => ready({
     ...allowance(0, 0), autoRecharge: { enabled, ...(failure === undefined ? {} : { failure }) },
   })
+  const priced = (price: AccountRechargePrice, enabled = false): AccountDetails['balance'] =>
+    ready({ ...allowance(0, 0), autoRecharge: { enabled, price } })
   const label = 'Auto recharge credits when you run out.'
+  /** The line that describes the switch, which a screen reader reads with it. */
+  const costLine = () => {
+    const id = screen.getByRole('switch').getAttribute('aria-describedby')
+    return id === null ? null : document.getElementById(id)
+  }
 
   it('shows the switch, worded as the plans page words it, only while the account can use it', () => {
     const setAutoRecharge = vi.fn<(enabled: boolean) => Promise<AccountAutoRechargeChange | null>>()
@@ -154,6 +163,45 @@ describe('WASD Engine auto recharge switch', () => {
     cleanup()
     mount(recharging(false))
     expect(screen.queryByRole('switch')).toBeNull()
+  })
+
+  it('says what each recharge costs before it is pressed, worded as the plans page words it', () => {
+    const setAutoRecharge = vi.fn<(enabled: boolean) => Promise<AccountAutoRechargeChange | null>>()
+    const each = 'Your card is charged each time you run out, until you turn this off.'
+    const container = mount(priced({ cents: 1000, samePricePlan: 'pro' }), 'en', { setAutoRecharge })
+    expect(screen.getByRole('switch', { name: label }).getAttribute('aria-checked')).toBe('false')
+    expect(costLine()?.textContent).toBe(`Each recharge costs $10, the price of a month of Pro. ${each}`)
+    // It stands under the switch's label, in the switch's own row.
+    expect(container.querySelector(`.${css.recharge}`)?.contains(costLine())).toBe(true)
+    expect(setAutoRecharge).not.toHaveBeenCalled()
+    cleanup()
+    // The charges go on while it is on, so the line stays.
+    mount(priced({ cents: 1000, samePricePlan: 'pro' }, true), 'en', { setAutoRecharge })
+    expect(costLine()?.textContent).toBe(`Each recharge costs $10, the price of a month of Pro. ${each}`)
+    cleanup()
+    // A saved card is charged the amount it was saved with, which the service reports, whatever a plan costs.
+    mount(priced({ cents: 2500 }), 'en', { setAutoRecharge })
+    expect(costLine()?.textContent).toBe(`Each recharge costs $25. ${each}`)
+    cleanup()
+    mount(priced({ cents: 4000, samePricePlan: 'max' }), 'en', { setAutoRecharge })
+    expect(costLine()?.textContent).toBe(`Each recharge costs $40, the price of a month of Max. ${each}`)
+  })
+
+  it('formats the price in the page language', () => {
+    const line = (language: keyof typeof branded) => {
+      mount(priced({ cents: 1000, samePricePlan: 'pro' }), language, { setAutoRecharge: vi.fn() })
+      const text = costLine()?.textContent
+      cleanup()
+      return text
+    }
+    expect(line('de')).toMatch(/^Jede Aufladung kostet 10\s\$, so viel wie ein Monat Pro\. /u)
+    expect(line('zh')).toMatch(/^每次充值扣款 US\$10，与 Pro 一个月的价格相同。/u)
+  })
+
+  it('shows the switch alone while the service reports no price', () => {
+    const container = mount(recharging(false), 'en', { setAutoRecharge: vi.fn() })
+    expect(costLine()).toBeNull()
+    expect(container.querySelector(`.${css.recharge}`)?.textContent).toBe(label)
   })
 
   it('turns auto recharge off at once, and shows the requested state while the call runs', async () => {
@@ -229,13 +277,16 @@ describe('WASD Engine auto recharge switch', () => {
     expect(screen.getByRole('switch', { name: label }).getAttribute('aria-checked')).toBe('false')
   })
 
-  it('names no amount in any language', () => {
+  it('names no amount in any language but what each recharge costs', () => {
     for (const language of Object.keys(dictionaries) as (keyof typeof branded)[]) {
-      const container = mount(recharging(true), language, { setAutoRecharge: vi.fn() })
+      const container = mount(priced({ cents: 1000, samePricePlan: 'pro' }, true), language, { setAutoRecharge: vi.fn() })
       const name = screen.getByRole('switch').getAttribute('aria-label')
       expect(name, language).toBe(branded[language].autoRecharge)
       expect(name, language).not.toMatch(/[$¥\d]/u)
-      expect(container.textContent, language).not.toMatch(/[$¥]/u)
+      // One amount: the price, never how much AI usage it buys.
+      const cost = costLine()?.textContent ?? ''
+      expect(cost.match(/[$¥%]/gu), language).toEqual(['$'])
+      expect(container.textContent.replace(cost, ''), language).not.toMatch(/[$¥]/u)
       cleanup()
     }
   })
@@ -307,8 +358,12 @@ describe('WASD Engine account messages', () => {
     for (const key of ['autoRecharge', 'referralTitle', 'referralDescription', 'referralCopy', 'referralCopied'] as const) {
       expect(messages[key], key).toBeTruthy()
     }
-    // The copy names no amount, of usage, credits, or a charge.
-    expect(Object.values(WASDENGINE_ACCOUNT_MESSAGES[id]!).filter(message => /[$¥]|\{amount\}/u.test(message))).toEqual([])
+    // The only amounts the copy names are prices, the Pro offer's and what each recharge costs, never usage or credits.
+    const own = Object.entries(WASDENGINE_ACCOUNT_MESSAGES[id]!)
+    expect(own.filter(([, message]) => /[$¥]|\{amount\}/u.test(message))).toEqual([])
+    expect(own.filter(([key, message]) => /\{(?:price|monthly)\}/u.test(message) && !key.startsWith('proOffer')).map(([key]) => key))
+      .toEqual(['autoRechargePrice', 'autoRechargePriceOfPlan'])
+    expect(messages.autoRechargePriceOfPlan).toContain('{plan}')
     expect(messages.allowanceUnlimited && messages.allowanceNoLimit).toBeTruthy()
     expect(messages.autoRechargeFailed).toContain('{reason}')
     for (const key of ['autoRechargeCard', 'autoRechargeCardOpen', 'autoRechargeError'] as const) expect(messages[key]).toBeTruthy()
