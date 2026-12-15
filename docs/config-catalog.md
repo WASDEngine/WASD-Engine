@@ -83,7 +83,7 @@ export interface Config {
 
 - `inject`: `tools`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/gamedev/agent-feedback/src/index.ts:38`](../packages/gamedev/agent-feedback/src/index.ts)
+- `source`: [`packages/gamedev/agent-feedback/src/index.ts:40`](../packages/gamedev/agent-feedback/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration. */
@@ -665,6 +665,12 @@ export interface Config extends AppMcpConfig {
   blenderPath: string
   /** Budget for the MCP server and for each Blender worker start to become ready. */
   startupTimeoutMs: number
+  /**
+   * Budget for a Blender worker start to become ready until a worker of the same runtime has started in the server,
+   * such as the first start after the Desktop app unpacked the bpy runtime or uv installed it, whose new files the
+   * computer may scan as they first load; at least `startupTimeoutMs`.
+   */
+  firstStartupTimeoutMs: number
   /**
    * Absolute folder of the game add-on store, whose catalog add-ons `wasd_addons.enable(id)` enables in a worker;
    * empty leaves `wasd_addons` without add-ons.
@@ -2743,7 +2749,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-godot`
 
 - `inject`: `tools` · `systemPrompt` · `workingDirectory` · `subprocess` · `agents` · `typert`
-- `source`: [`packages/gamedev/godot/src/index.ts:84`](../packages/gamedev/godot/src/index.ts)
+- `source`: [`packages/gamedev/godot/src/index.ts:86`](../packages/gamedev/godot/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
@@ -2809,9 +2815,14 @@ export interface Config {
   runCores: number
   /**
    * Milliseconds that a game an agent started must go unused, shown in no Game tab and serving no request, before a
-   * start that finds every run slot taken stops it; 0 makes such a start fail instead.
+   * start that finds every run slot taken stops it; 0 makes such a start wait or fail instead.
    */
   idleRunStopMs: number
+  /**
+   * Milliseconds that a game start of an agent waits for a run slot while the games of other Sessions use every slot,
+   * before it fails; 0 makes it fail at once, as a Game tab start always does.
+   */
+  runSlotWaitMs: number
   /** Most script checks and exports that run at once; later ones wait for one to end. */
   maxHeadlessProcesses: number
   /** Most `godot_script` runs that run at once across Sessions on any computer; later ones wait for one to end. */
@@ -2830,6 +2841,13 @@ export interface Config {
   keptScriptResults: number
   /** Bytes of memory that the computer must have available to start a game, a script check, or an export; 0 turns the check off. */
   minAvailableMemoryBytes: number
+  /**
+   * Milliseconds that a game start of an agent, a script, a script check, an import, or an export waits for
+   * `minAvailableMemoryBytes` to be available before it fails; 0 makes it fail at once, as a Game tab start always does.
+   */
+  memoryWaitMs: number
+  /** Milliseconds between the checks of available memory while a start waits for it. */
+  memoryRecheckMs: number
   /**
    * Frames per second of a windowless game that no Game tab shows and no tool or tab request uses; 0 leaves every game
    * at its own frame rate.

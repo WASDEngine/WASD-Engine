@@ -9,6 +9,7 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SCREENSHOTS_GITIGNORE } from '../src/captures.ts'
+import { GodotCSharpError } from '../src/project.ts'
 import { GodotRun } from '../src/run.ts'
 import { DIGEST_ENTRIES, STARTUP_ENTRIES } from '../src/tool-parts.ts'
 import { formatDigest, formatLogEntry, TEXT_BUDGET, toolLogEntry } from '../src/tool-text.ts'
@@ -917,6 +918,16 @@ posix('new error reports', () => {
     expect((await fakeRequests(c.project)).filter(request => request.type === 'eval').map(request => request.stoppable)).toEqual([undefined, undefined, undefined])
   })
 
+  it('says how to give code that awaits more time once its time limit passed', async () => {
+    const c = await started({ game: { game: { code: { 'await_long()': { timedOut: true } } } } })
+    expect(text(await callTool(c, 'godot_eval', { code: 'await_long()', timeout_seconds: 2 }))).toBe('Error: the code did not finish within its time '
+      + 'limit, so the game stopped it. It had 2 s: pass a larger timeout_seconds, up to 300, for code that awaits longer, or await a signal that '
+      + 'comes sooner.')
+    expect(text(await callTool(c, 'godot_eval', { code: 'await_long()', timeout_seconds: 300 }))).toBe('Error: the code did not finish within its '
+      + 'time limit, so the game stopped it. It had 300 s: that is the most timeout_seconds allows, so await a signal that comes sooner, or split '
+      + 'the work into several calls.')
+  })
+
   it('formats entries and reports compactly', () => {
     const long = { seq: 1, runId: 'r', source: 'game' as const, level: 'error' as const, message: 'x'.repeat(600), time: 1 }
     expect(toolLogEntry(long).message).toHaveLength(501)
@@ -982,9 +993,26 @@ posix('result text', () => {
     expect(value(result)).not.toHaveProperty('scene')
   })
 
-  it('reports a game that ends during its first second', async () => {
+  it('reports a game that ends during its first second, and why', async () => {
     const c = await setup({ game: { game: { selfExitAfterMs: 100 } } })
-    expect(text(await callTool(c, 'godot_run'))).toBe('Error: The game did not keep running (exited).')
+    expect(text(await callTool(c, 'godot_run'))).toBe('Error: The game did not keep running (exited).\n'
+      + 'The game quit by itself, as its code does with get_tree().quit(), such as on Escape or a Quit button.')
+  })
+
+  it('says that a closed window ended the game in the next call', async () => {
+    const c = await started({ game: { game: { selfExitAfterMs: 1500, exitCause: 'window' } } })
+    await until(async () => (await fakeLog(c.project)).some(entry => entry.closed === true))
+    await until(async () => text(await callTool(c, 'godot_eval', { expression: 'x' })).includes('(exited)'))
+    expect(text(await callTool(c, 'godot_eval', { expression: 'x' }))).toBe('Error: The game is not running (exited); call godot_run to start it again.\n'
+      + 'The game\'s window was closed, which quit the game.')
+  })
+
+  it('refuses a C# project and keeps the Session\'s game running', async () => {
+    const c = await started()
+    await writeFile(join(c.project, 'project.godot'), `${await readFile(join(c.project, 'project.godot'), 'utf8')}\n[dotnet]\n\nproject/assembly_name="Fake"\n`)
+    await writeFile(join(c.project, 'Player.cs'), 'public partial class Player : Node {}\n')
+    expect(text(await callTool(c, 'godot_run'))).toBe(`Error: ${new GodotCSharpError('res://Player.cs').message}`)
+    expect(text(await callTool(c, 'godot_eval', { expression: 'x' }))).toMatch(/^String: "x"/u)
   })
 })
 
@@ -1081,10 +1109,10 @@ posix('godot_check', () => {
     for (const result of results) expect(text(result)).toBe(`Checked 2 scripts in ${c.project}: no errors.`)
   })
 
-  it('starts no check while the computer has less memory available than a start needs', async () => {
-    const c = await setup({ config: { minAvailableMemoryBytes: Number.MAX_SAFE_INTEGER } })
+  it('starts no check while the computer has less memory available than a start needs for as long as the check waits', async () => {
+    const c = await setup({ config: { minAvailableMemoryBytes: Number.MAX_SAFE_INTEGER, memoryWaitMs: 200, memoryRecheckMs: 50 } })
     await scripts(c)
-    expect(text(await callTool(c, 'godot_check'))).toMatch(/ that starting a Godot script check needs, so it did not start\./u)
+    expect(text(await callTool(c, 'godot_check'))).toMatch(/ that starting a Godot script check needs, so it did not start\. WASD Engine waited 1 second for memory before it gave up\. Stop games /u)
     expect(await fakeLog(c.project)).toEqual([])
   })
 

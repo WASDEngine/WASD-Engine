@@ -9,6 +9,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { ContentBlock, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { ToolExecutionToken, ToolRunContext } from '@deepseek-ai/dsh-tools'
@@ -436,7 +437,8 @@ export class GameToolCatalog {
    * @returns the MCP result; a failure becomes an error result whose text says why.
    */
   async run(entry: CatalogTool, args: JsonObject, call: GameMcpCall): Promise<McpCallResult> {
-    const { result, prepared } = await this.execute(entry, args, call)
+    const { result, prepared, errorCode, timedOut } = await this.execute(entry, args, call)
+    const isError = result.isError === true
     this.finished({
       provider: entry.provider.id,
       tool: entry.tool.name,
@@ -444,20 +446,20 @@ export class GameToolCatalog {
       client: call.client,
       ...prepared?.agent === undefined ? {} : { agent: prepared.agent },
       ...prepared?.model === undefined ? {} : { model: prepared.model },
-      isError: result.isError === true,
+      isError,
+      cancelled: isError && !timedOut && call.signal.aborted,
+      ...isError && errorCode !== undefined ? { errorCode } : {},
     })
     return result
   }
 
-  private async execute(
-    entry: CatalogTool, args: JsonObject, call: GameMcpCall,
-  ): Promise<{ result: McpCallResult; prepared?: GameMcpPreparedCall }> {
+  private async execute(entry: CatalogTool, args: JsonObject, call: GameMcpCall): Promise<Execution> {
     const { tool } = entry
     let prepared: GameMcpPreparedCall
     try {
       prepared = tool.prepare === undefined ? { args } : await tool.prepare(args, call)
     } catch (error) {
-      return { result: failureResult(error) }
+      return { result: failureResult(error), ...codeOf(error) }
     }
     // The tool's own time limit applies as it does to a Session's call: its execution sees the expiry as cancellation,
     // and the result says the call ran out of time.
@@ -465,6 +467,7 @@ export class GameToolCatalog {
     using limit = timeoutMs === undefined ? undefined : deadline(call.signal, timeoutMs, TIMEOUT_CODE)
     const exec = execution(tool, prepared.args, prepared.agent, limit?.signal ?? call.signal)
     let result: McpCallResult
+    let failure: unknown
     try {
       const value = await tool.definition.execute(prepared.args, exec) as JsonValue
       const content = tool.content === undefined
@@ -473,13 +476,32 @@ export class GameToolCatalog {
       const confirmation = tool.confirmation?.(value)
       result = { content: boundContent(content), ...confirmation === undefined ? {} : { confirmation } }
     } catch (error) {
+      failure = error
       result = await executionFailure(tool, error, prepared.args)
     }
     if (limit !== undefined && timeoutOf(limit.signal, TIMEOUT_CODE) !== undefined) {
-      return { result: { isError: true, content: [{ type: 'text', text: `tool call timed out after ${String(timeoutMs)}ms` }] }, prepared }
+      return {
+        result: { isError: true, content: [{ type: 'text', text: `tool call timed out after ${String(timeoutMs)}ms` }] },
+        prepared,
+        errorCode: TIMEOUT_CODE,
+        timedOut: true,
+      }
     }
-    return { result, prepared }
+    return { result, prepared, ...codeOf(failure) }
   }
+}
+
+/** One executed call: its result, the prepared call, the code of its failure, and whether its time limit ended it. */
+interface Execution {
+  readonly result: McpCallResult
+  readonly prepared?: GameMcpPreparedCall
+  readonly errorCode?: string
+  readonly timedOut?: boolean
+}
+
+/** The code of a thrown failure, for a `HarnessError`; nothing for another value, such as a plain `Error`. */
+function codeOf(error: unknown): { errorCode?: string } {
+  return error instanceof HarnessError ? { errorCode: error.code } : {}
 }
 
 /** Code of the deadline a tool's declared time limit sets. */

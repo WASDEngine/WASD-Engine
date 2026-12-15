@@ -55,6 +55,12 @@ export interface Config extends AppMcpConfig {
   /** Budget for the MCP server and for each Blender worker start to become ready. */
   startupTimeoutMs: number
   /**
+   * Budget for a Blender worker start to become ready until a worker of the same runtime has started in the server,
+   * such as the first start after the Desktop app unpacked the bpy runtime or uv installed it, whose new files the
+   * computer may scan as they first load; at least `startupTimeoutMs`.
+   */
+  firstStartupTimeoutMs: number
+  /**
    * Absolute folder of the game add-on store, whose catalog add-ons `wasd_addons.enable(id)` enables in a worker;
    * empty leaves `wasd_addons` without add-ons.
    */
@@ -129,6 +135,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   uvPath: z.string().default(''),
   blenderPath: z.string().default(''),
   startupTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(30_000),
+  firstStartupTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(180_000),
   addonStore: z.string().default(''),
   maxScripts: z.natural().min(1).max(64).default(4),
   scriptMemoryBytes: z.natural().default(2 * 1024 ** 3),
@@ -204,10 +211,15 @@ function uploadModels(ctx: Context, config: Config): void {
  * Register the Blender MCP server for this plugin's lifetime, and upload the models that `build_models` builds.
  * @param ctx - plugin context with the MCP server manager.
  * @param config - validated configuration.
- * @throws Error when dataRoot, uvPath, blenderPath, or addonStore is not absolute, or when `modelTimeoutMs` is more
- *   than one tool call may take; the errors of `registerAppMcpPlugin`.
+ * @throws Error when dataRoot, uvPath, blenderPath, or addonStore is not absolute, when `modelTimeoutMs` is more
+ *   than one tool call may take, or when `firstStartupTimeoutMs` is less than `startupTimeoutMs`; the errors of
+ *   `registerAppMcpPlugin`.
  */
 export function apply(ctx: Context, config: Config): void {
+  if (config.firstStartupTimeoutMs < config.startupTimeoutMs) {
+    throw new Error(`Blender plugin: firstStartupTimeoutMs (${String(config.firstStartupTimeoutMs)}) must be at least startupTimeoutMs `
+      + `(${String(config.startupTimeoutMs)})`)
+  }
   const callMs = config.toolCallTimeoutMs - TOOL_CALL_RESERVE_MS
   if (config.modelTimeoutMs > callMs) {
     throw new Error(`Blender plugin: modelTimeoutMs (${String(config.modelTimeoutMs)}) must be at most toolCallTimeoutMs less `
@@ -219,7 +231,7 @@ export function apply(ctx: Context, config: Config): void {
     module: import.meta.url,
     paths: ['uvPath', 'blenderPath', 'addonStore'],
     options: [
-      'backend', 'bpyVersion', 'pythonVersion', 'uvPath', 'blenderPath', 'startupTimeoutMs', 'addonStore',
+      'backend', 'bpyVersion', 'pythonVersion', 'uvPath', 'blenderPath', 'startupTimeoutMs', 'firstStartupTimeoutMs', 'addonStore',
       'maxScripts', 'scriptMemoryBytes', 'scriptCores', 'keptScriptResults', 'scriptLogBytes', 'executePreviewEdge',
       'executePreviewMaxEdge', 'modelTimeoutMs', 'modelPictureEdge', 'sheetMaxPixels', 'modelUploads',
     ],

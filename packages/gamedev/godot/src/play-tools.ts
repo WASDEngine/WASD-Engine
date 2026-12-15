@@ -4,6 +4,7 @@
  */
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { argumentError } from './errors.ts'
 import { parseToolInputEvents } from './input.ts'
 import { fixedFps } from './launch.ts'
 import { isListedEntry, printedFields, printedLines } from './log-report.ts'
@@ -202,13 +203,13 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
         },
       },
       async execute(args, exec) {
-        if ((args.seconds === undefined) === (args.frames === undefined)) throw new Error('Give either seconds or frames.')
-        if (args.seconds !== undefined && !(args.seconds > 0)) throw new Error('seconds must be positive.')
+        if ((args.seconds === undefined) === (args.frames === undefined)) throw argumentError('Give either seconds or frames.')
+        if (args.seconds !== undefined && !(args.seconds > 0)) throw argumentError('seconds must be positive.')
         const frames = args.frames === undefined ? undefined : boundedInteger(args.frames, 'frames', 1, 1, 100_000)
         return invoke(host, exec, async (agent, session) => {
           const run = requireRunning(session)
           if (frames === undefined && run.view().phase === 'paused') {
-            throw new Error('The game is paused, so game time does not advance; resume it with godot_control, or wait frames instead.')
+            throw argumentError('The game is paused, so game time does not advance; resume it with godot_control, or wait frames instead.')
           }
           const target = args.screenshot === true ? await surface.screenshots(exec, agent) : undefined
           const reply = await run.wait(frames === undefined ? { seconds: args.seconds as number } : { frames }, exec.signal)
@@ -293,15 +294,15 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
       async execute(args, exec) {
         const width = boundedInteger(args.width, 'width', VIEW_SIZE.width, 16, VIEW_SIZE.max)
         const height = boundedInteger(args.height, 'height', VIEW_SIZE.height, 16, VIEW_SIZE.max)
-        if (args.asset !== undefined && args.node !== undefined) throw new Error('Give node or asset, not both.')
+        if (args.asset !== undefined && args.node !== undefined) throw argumentError('Give node or asset, not both.')
         const framing = [args.bone, args.yaw, args.pitch, args.distance, args.radius].some(value => value !== undefined)
         if (args.camera !== undefined && framing) {
-          throw new Error('camera places the camera itself; leave out bone, yaw, pitch, distance, and radius.')
+          throw argumentError('camera places the camera itself; leave out bone, yaw, pitch, distance, and radius.')
         }
         const camera = args.camera === undefined ? undefined : { position: point(args.camera.position, 'camera.position'), target: point(args.camera.target, 'camera.target') }
-        if (args.isolate === true && args.node === undefined) throw new Error('isolate draws a node alone; name the node.')
+        if (args.isolate === true && args.node === undefined) throw argumentError('isolate draws a node alone; name the node.')
         if ((args.animation !== undefined || args.time !== undefined || args.lighting !== undefined) && args.asset === undefined) {
-          throw new Error('animation, time, and lighting apply to an asset; name the asset.')
+          throw argumentError('animation, time, and lighting apply to an asset; name the asset.')
         }
         checkSaveArgs(args, '.png')
         return invoke(host, exec, async (agent, session) => {
@@ -413,12 +414,12 @@ export function playTools(host: GodotToolHost, surface: GodotToolSurface): ToolD
       },
       timeoutMs: (MAX_VIDEO_SECONDS * 3 + 120) * 1000,
       async execute(args, exec) {
-        if (!(args.seconds >= 0.5 && args.seconds <= MAX_VIDEO_SECONDS)) throw new Error(`seconds must be from 0.5 to ${MAX_VIDEO_SECONDS}.`)
+        if (!(args.seconds >= 0.5 && args.seconds <= MAX_VIDEO_SECONDS)) throw argumentError(`seconds must be from 0.5 to ${MAX_VIDEO_SECONDS}.`)
         const maxWidth = boundedInteger(args.max_width, 'max_width', 1920, 64, 3840)
         const sheetFrames = boundedInteger(args.sheet_frames, 'sheet_frames', 12, 0, 24)
         if (args.fps !== undefined) boundedInteger(args.fps, 'fps', 30, 1, 60)
         const events = args.events === undefined ? undefined : parseToolInputEvents(args.events, MAX_INPUT_EVENTS)
-        if (args.code !== undefined && args.code.trim() === '') throw new Error('code must not be empty.')
+        if (args.code !== undefined && args.code.trim() === '') throw argumentError('code must not be empty.')
         // The errors that the code stopped at are in the result's own words, so the closing report leaves them out.
         let listed: ListedEntries | undefined
         return invoke(host, exec, async (agent, session) => {

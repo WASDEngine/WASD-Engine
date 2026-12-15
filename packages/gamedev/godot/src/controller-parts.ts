@@ -4,11 +4,13 @@
  * reports for a game that is not running or a Remote call that failed.
  */
 import { isAbsolute } from 'node:path'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+import { GODOT_ERROR } from './errors.ts'
 import { ExportTemplateManager } from './export-template.ts'
 import type { Config } from './index.ts'
 import { GodotInputError } from './input.ts'
-import { GodotProjectError } from './project.ts'
+import { GodotCSharpError, GodotProjectError } from './project.ts'
 import { GodotRequestError, GodotRunStateError } from './run.ts'
 import { GodotSessionError, LowMemoryError, TooManyRunsError } from './runs.ts'
 import { GodotRuntimeError, isDownloadUrl } from './runtime.ts'
@@ -58,9 +60,17 @@ Released games play in browsers, where Godot draws with its Compatibility render
 /** Why `godot_record` cannot record: no WASD Engine window encodes the video. */
 export const NO_RECORDING_WINDOW = 'godot_record needs the WASD Engine window open, which encodes the video; it records once the window is connected.'
 
-/** A Godot runtime does not resolve. */
-export class GodotUnavailableError extends Error {
+/** A Godot runtime does not resolve. Its code is `GODOT_UNAVAILABLE`. */
+export class GodotUnavailableError extends HarnessError {
   override name = 'GodotUnavailableError'
+
+  /**
+   * @param message - why, for the model.
+   * @param options - the failure that caused it.
+   */
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, GODOT_ERROR.unavailable, options)
+  }
 }
 
 /**
@@ -163,7 +173,9 @@ export function remoteFailure(error: unknown): unknown {
     return new RemoteError('godot/low-memory', error.message, { availableBytes, requiredBytes }, { cause: error })
   }
   if (error instanceof GodotRunStateError || error instanceof GodotSessionError) return new RemoteError('godot/not-running', error.message, {}, { cause: error })
-  if (error instanceof GodotRequestError) return new RemoteError('godot/request-failed', error.message, { message: error.message }, { cause: error })
+  if (error instanceof GodotRequestError || error instanceof GodotCSharpError) {
+    return new RemoteError('godot/request-failed', error.message, { message: error.message }, { cause: error })
+  }
   if (error instanceof GodotInputError) return new RemoteError('gateway/bad-request', error.message, {}, { cause: error })
   return error
 }

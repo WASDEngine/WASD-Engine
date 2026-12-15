@@ -25,6 +25,12 @@ it('keeps the instructions within 6000 characters and names only tools the serve
   expect(SUPERCOLLIDER_INSTRUCTIONS).toMatchSnapshot('instructions')
 })
 
+it('runs only the tools that use none of the interpreter\'s variables or SynthDefs after a stop that lost them', () => {
+  expect(Object.fromEntries(tools.map(tool => [tool.name, tool.afterLostState]))).toEqual({
+    render_audio: 'fail', analyze_audio: 'run', execute_sclang: 'fail', class_info: 'run',
+  })
+})
+
 it('pins the tool declarations', () => {
   const declarations = tools.map(tool => ({
     name: tool.name, title: tool.title, description: tool.description, input: z.toJSONSchema(z.object(tool.input)),

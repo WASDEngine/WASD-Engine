@@ -198,6 +198,16 @@ export interface GameMcpToolResult {
   readonly model?: string
   /** Whether the agent received an error result. */
   readonly isError: boolean
+  /**
+   * Whether the call's signal aborted before the call ended with an error result: the agent cancelled the call, its
+   * request closed, or the server stopped. A call that its tool's time limit ended is not cancelled.
+   */
+  readonly cancelled: boolean
+  /**
+   * The code of an error result's failure: `TOOL_TIMEOUT` when the tool's time limit ended the call, else the code of
+   * the `HarnessError` that preparing or running the call threw; absent for a failure without a code.
+   */
+  readonly errorCode?: string
 }
 
 /** One game project that a connected agent created with `create_game_project`, as the `game-mcp/project-created` event reports it. */
@@ -237,7 +247,8 @@ declare module '@deepseek-ai/cordis' {
      * A connected agent's call of a provider tool finished, after its result was made; `search_game_tools`,
      * `create_game_project`, a refused call, and a call of an unknown tool do not emit it.
      * @mode emit
-     * @param result - the provider, tool, arguments, calling agent, Session, named model, and whether the call failed.
+     * @param result - the provider, tool, arguments, calling agent, Session, named model, whether the call failed or was
+     *   cancelled, and the failure's code.
      */
     'game-mcp/tool-result'(result: GameMcpToolResult): void
     /**

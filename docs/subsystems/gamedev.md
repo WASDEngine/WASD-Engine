@@ -36,8 +36,8 @@ Blender, GIMP, and SuperCollider use the same process model, which `@deepseek-ai
 
 1. The Host plugin calls `registerAppMcpPlugin`, which checks its path settings and registers a stdio server entry with `ctx.mcpManager` ([MCP](mcp.md)) for the plugin's lifetime. The entry runs the package's server entry with the Host's own executable, which `ELECTRON_RUN_AS_NODE=1` runs as Node in the Desktop app, through tsx when a source launch registers the TypeScript entry, and passes the plugin configuration as one base64url JSON argument.
 2. The server entry calls `runAppMcpServer`. The server process answers MCP tool discovery without starting the application, so the tools are listed whether or not the application is installed. The MCP client exposes them as `mcp__<server>__<tool>` and adds the server's instructions to the system prompt.
-3. The server lists an experimental capability that makes the Host's MCP client name the calling Session in each tool call; a subagent calls as its own Session, and calls that name none, such as those of the agents connected through the [MCP server for other agents](#mcp-server-for-other-agents), share one worker, and a connected agent's call that gives a `session` name runs as the agent's Session of that name. A Session's first tool call prepares the application, copies the worker script out of the package, and starts a worker for that Session in a folder of its own under `<dataRoot>/workers/`; Blender may first install the `bpy` module with uv and keeps its user resources in the worker's folder, GIMP gets a profile folder that all its workers share, and SuperCollider gets user folders and a class library configuration in the worker's folder. A `WorkerPool` gives each Session a `WorkerSupervisor`, which runs that Session's calls one at a time against its worker and application state, while the workers of different Sessions run at the same time. Workers start one at a time. A worker without calls for `workerIdleTimeoutMs` stops. The server runs at most as many workers as the [process limits](#process-limits) allow this computer: when that many Sessions hold one, the calls of another Session wait in arrival order until a worker stops or exits, or until one has had no call for `workerReclaimIdleMs`, when the least recently used such worker stops and the waiting call takes its place, and they stop no worker that runs a call or ran one within that time; a call's wait may last as long as its budget leaves of `toolCallTimeoutMs` less 30 s, after which it fails with `WORKER_TIMEOUT` without running, and a call that waited runs with its whole budget. Each start first needs `minAvailableMemoryBytes` of memory available on the computer; while less is available, it stops idle workers of other Sessions, least recently used first, and fails with `LOW_MEMORY` when none is left. The stopped worker's Session learns on its next call that the state was lost. Facts about a start, such as the application version or a first-use installation, precede the text of the Session's next tool result.
-4. Each tool sends one request to the worker method of the same name and turns the reply into text and images. Blender's `run_script` instead runs a Python file in Blender processes of its own, once or many times at once within a limit of its own, and keeps each call's output and files in a folder under `<dataRoot>/script-runs/` ([script runs](../../packages/gamedev/blender/README.md#script-runs)); `edit_video` runs the package's video renderer the same way, which cuts clips, narration, and music into an `.mp4` file in Blender's Video Sequence Editor ([video edits](../../packages/gamedev/blender/README.md#video-edits)), and `build_models` runs its driver the same way, once for each model and once for the batch's sheet ([model builds](../../packages/gamedev/blender/README.md#model-builds)). An exception that the worker reports leaves the worker and its state in place. A timeout, a protocol violation, or an exit during a call stops the worker, and that call fails saying that the worker's state was lost; when the worker exits between calls, or a running call is cancelled, the next call fails with that message without running. The Session's next call that runs starts a new worker.
+3. The server lists an experimental capability that makes the Host's MCP client name the calling Session in each tool call; a subagent calls as its own Session, and calls that name none, such as those of the agents connected through the [MCP server for other agents](#mcp-server-for-other-agents), share one worker, and a connected agent's call that gives a `session` name runs as the agent's Session of that name. A Session's first tool call prepares the application, copies the worker script out of the package, and starts a worker for that Session in a folder of its own under `<dataRoot>/workers/`; Blender may first install the `bpy` module with uv and keeps its user resources in the worker's folder, GIMP gets a profile folder that all its workers share, and SuperCollider gets user folders and a class library configuration in the worker's folder. A `WorkerPool` gives each Session a `WorkerSupervisor`, which runs that Session's calls one at a time against its worker and application state, while the workers of different Sessions run at the same time. Workers start one at a time. A worker without calls for `workerIdleTimeoutMs` stops. The server runs at most as many workers as the [process limits](#process-limits) allow this computer: when that many Sessions hold one, the calls of another Session wait in arrival order until a worker stops or exits, or until one has had no call for `workerReclaimIdleMs`, when the least recently used such worker stops and the waiting call takes its place, and they stop no worker that runs a call or ran one within that time; a call's wait may last as long as its budget leaves of `toolCallTimeoutMs` less 30 s, after which it fails with `WORKER_TIMEOUT` without running, and a call that waited runs with its whole budget. Each start first needs `minAvailableMemoryBytes` of memory available on the computer; while less is available, it stops idle workers of other Sessions, least recently used first, and fails with `LOW_MEMORY` when none is left. The stopped worker's Session learns on its next call that the state was lost: each tool declares whether its call needs the state that earlier calls left, and the call of a tool that does fails without running, while the call of one that does not, such as Blender's `new_scene` or GIMP's `open_image`, runs in a fresh worker and its result begins with the notice. Facts about a start, such as the application version or a first-use installation, precede the text of the Session's next tool result.
+4. Each tool sends one request to the worker method of the same name and turns the reply into text and images. Blender's `run_script` instead runs a Python file in Blender processes of its own, once or many times at once within a limit of its own, and keeps each call's output and files in a folder under `<dataRoot>/script-runs/` ([script runs](../../packages/gamedev/blender/README.md#script-runs)); `edit_video` runs the package's video renderer the same way, which cuts clips, narration, and music into an `.mp4` file in Blender's Video Sequence Editor ([video edits](../../packages/gamedev/blender/README.md#video-edits)), and `build_models` runs its driver the same way, once for each model and once for the batch's sheet ([model builds](../../packages/gamedev/blender/README.md#model-builds)). An exception that the worker reports leaves the worker and its state in place. A timeout, a protocol violation, or an exit during a call stops the worker, and that call fails saying that the worker's state was lost; when the worker exits between calls, or a running call is cancelled, the Session's next call learns of it as after the stops of step 3. The Session's next call that runs starts a new worker.
 5. When its stdin closes, when its MCP transport closes itself after a failed stdout write or an incoming message that overflows its read buffer, or when SIGTERM or SIGINT arrives, the server stops its workers and exits; a repeated signal does not cut that shutdown short.
 
 The [app-mcp README](../../packages/gamedev/app-mcp/README.md#use-this-package) owns the registration fields, the result bounds, the error codes, and the restart rules.
@@ -88,7 +88,7 @@ stdout of sclang  <token> END <id> {"ok": false, "error": {"type": "<error class
 
 ## Godot runs
 
-`ctx.godot`, the `GodotController` service that `@deepseek-ai/dsh-godot` exports by default, owns every game run of the Host. It keeps one current run per live Agent, so each Session has its own game, and refuses to start a run while the run limit of runs have not ended, counting a closed Session's run until its game process ended, unless it may first stop the game that an agent started and that has gone unused, shown in no Game tab and serving no request, for `idleRunStopMs`, or while the computer has less than `minAvailableMemoryBytes` of memory available ([process limits](#process-limits)). Starts and stops of one Session run one at a time, and a start stops the Session's current run before it launches the next. Disposing an Agent stops its run, after which the Session has no run until a later Agent starts one; disposing the plugin stops every run, ends every follow stream, and cancels a running runtime install. The `godot_*` tools and the Game tab's `godot` Remote act on the same runs.
+`ctx.godot`, the `GodotController` service that `@deepseek-ai/dsh-godot` exports by default, owns every game run of the Host. It keeps one current run per live Agent, so each Session has its own game, and refuses to start a run while the run limit of runs have not ended, counting a closed Session's run until its game process ended, unless it may first stop the game that an agent started and that has gone unused, shown in no Game tab and serving no request, for `idleRunStopMs`, or while the computer has less than `minAvailableMemoryBytes` of memory available ([process limits](#process-limits)). An agent's start first waits for a run to end or become stoppable, up to `runSlotWaitMs`, and for memory, up to `memoryWaitMs`; a start from the Game tab fails at once. A run of a project that is set up for C# and has a C# script fails before it starts, since the runtime runs no C#. Starts and stops of one Session run one at a time, and a start stops the Session's current run before it launches the next. Disposing an Agent stops its run, after which the Session has no run until a later Agent starts one; disposing the plugin stops every run, ends every follow stream, and cancels a running runtime install. The `godot_*` tools and the Game tab's `godot` Remote act on the same runs.
 
 ### Runtime resolution
 
@@ -251,16 +251,16 @@ The check is a `SceneTree` script that creates no autoload: before Godot creates
 <a id="process-limits"></a>
 ## Process limits
 
-Blender, GIMP, and SuperCollider workers and Godot games are whole application processes: on an Apple M3 Pro, one Blender render of the default scene at 1280×720 peaked at 1.5 GiB (Cycles) to 1.7 GiB (EEVEE) of memory, and one game of a small 3D project at 0.9 GiB. Each kind of process gets a limit from the computer that runs the Host. `processLimit` of `@deepseek-ai/dsh-app-mcp` takes the smallest of the configured maximum (`maxWorkers` of each application, `maxRuns` of Godot), the computer's physical memory divided by the memory for each process (`workerMemoryBytes`, `runMemoryBytes`) and rounded to the nearest whole number, and its logical processors divided by the processors for each process (`workerCores`, `runCores`) and rounded down; the limit is at least 1. On the default settings, 8 GiB and 4 logical processors for each process:
+Blender, GIMP, and SuperCollider workers and Godot games are whole application processes. Measured on an Apple M5 Max with the runtimes that the Desktop app ships, a Blender worker held 0.3 to 0.5 GiB of memory while it built and previewed a small scene, 1.9 GiB for a Cycles render at 1280×720, 2.9 GiB with a scene of 1.3 million faces, and 4.1 GiB while it previewed that scene; a GIMP worker held 0.6 to 0.9 GiB with 1024-pixel images and up to 3 GiB with 4096-pixel ones; and a SuperCollider worker, sclang with its bridge and scsynth, about 0.3 GiB. Renders and filters on large images use several logical processors for seconds, and the other work about one. One game of a small 3D project held 0.9 GiB on an Apple M3 Pro. Each kind of process gets a limit from the computer that runs the Host. `processLimit` of `@deepseek-ai/dsh-app-mcp` takes the smallest of the configured maximum (`maxWorkers` of each application, `maxRuns` of Godot), the computer's physical memory divided by the memory for each process (`workerMemoryBytes`, `runMemoryBytes`) and rounded to the nearest whole number, and its logical processors divided by the processors for each process (`workerCores`, `runCores`) and rounded down; the limit is at least 1. The defaults are 8 GiB and 4 logical processors for each process. WASD Engine's game tools set what each worker gets from the measurements above, in `packages/bundle/web-app/wasdengine/game-tools.cordis.patch.yml`: 3 GiB and 2 logical processors for a Blender worker, whose `wasd_model` bakes then use 2 threads, and 1 GiB and 1 logical processor for a GIMP or SuperCollider worker; Godot's games keep the defaults. With `maxWorkers` and `maxRuns` at their default of 4:
 
-| Computer | Workers of each application, and games |
-|---|---|
-| 8 GiB of memory, 8 logical processors | 1 |
-| 16 GiB, 8 logical processors | 2 |
-| 18 GiB, 12 logical processors | 2 |
-| 32 GiB, 16 logical processors | 4 |
+| Computer | Blender workers | GIMP or SuperCollider workers | Games |
+|---|---|---|---|
+| 8 GiB of memory, 4 logical processors | 2 | 4 | 1 |
+| 8 GiB, 8 logical processors | 3 | 4 | 1 |
+| 16 GiB, 8 logical processors | 4 | 4 | 2 |
+| 32 GiB, 16 logical processors | 4 | 4 | 4 |
 
-Before each start of a worker, a game, a script check, a script, an import for another plugin, or a Web export, the starter reads the memory that the operating system reports available, `process.availableMemory()`. While that is less than `minAvailableMemoryBytes`, 1 GiB by default, an application server stops the idle workers of other Sessions of its application, least recently used first, and the start fails with `LOW_MEMORY` or `godot/low-memory` when that does not free enough. The reading covers the whole computer, so the processes of every game tool and of other programs count against it, while the limits are per application. Godot runs at most `maxHeadlessProcesses` script checks, Web exports, and Web checks at once; later ones wait in order for one to end. A Web check runs the Desktop app's own Electron in its Web check mode, which the Godot package README's [Web check](../../packages/gamedev/godot/README.md#web-check) describes; the memory check counts it like an export.
+Before each start of a worker, a game, a script check, a script, an import for another plugin, or a Web export, the starter reads the memory that the operating system reports available, `process.availableMemory()`. While that is less than `minAvailableMemoryBytes`, 1 GiB by default, an application server stops the idle workers of other Sessions of its application, least recently used first, and the start fails with `LOW_MEMORY` or `godot/low-memory` when that does not free enough. Godot's agent game starts, script checks, scripts, imports, exports, and instance groups first check again every `memoryRecheckMs` for up to `memoryWaitMs`, 60 seconds by default, and fail only when memory stays short. The reading covers the whole computer, so the processes of every game tool and of other programs count against it, while the limits are per application. Godot runs at most `maxHeadlessProcesses` script checks, Web exports, and Web checks at once; later ones wait in order for one to end. A Web check runs the Desktop app's own Electron in its Web check mode, which the Godot package README's [Web check](../../packages/gamedev/godot/README.md#web-check) describes; the memory check counts it like an export.
 
 Every caller is held to the same limits: the Host's Sessions, subagents, which count as Sessions of their own, and the agents connected through the [MCP server for other agents](#mcp-server-for-other-agents), whose calls reach the same worker pools and the same `ctx.godot`; the instructions of that server name no such limit, which would make an agent start its helper agents in turns, so a helper's call can wait for a worker that other agents hold ([server instructions](../../packages/gamedev/game-mcp/README.md#server-instructions)). The [app-mcp README](../../packages/gamedev/app-mcp/README.md#one-worker-per-session) and the [Godot README](../../packages/gamedev/godot/README.md#game-runs) own the fields and refusals.
 
@@ -471,7 +471,7 @@ A plugin contributes tools with `ctx.gameMcp.provide()` for its own lifetime, an
 <a id="agent-feedback"></a>
 ## Agent feedback and MCP usage
 
-The `agent-feedback` row, which the fork's [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/telemetry.cordis.patch.yml) inserts into every Web and Desktop profile, mounts [`@deepseek-ai/dsh-agent-feedback`](../../packages/gamedev/agent-feedback/README.md). Its `feedback_send` tool sends one feedback about WASD Engine to `POST /api/v1/feedback`, and its usage report sends the MCP tool calls counted since the last report to `POST /api/v1/tool-usage`, every minute and as the Host stops. Both use the origin and token of the account sign-in's `getPlatformSession()` and send nothing while signed out; the WASDEngine site stores both for the account. Feedback loses the user's home folder, account name, email addresses, and secret-like strings before it is sent, and the tool's result shows the text as sent. Counts belong to the sign-in they were gathered under, so counts gathered while signed out or under an earlier sign-in are dropped, never sent to the account signed in now. The usage report alone stops with the row's live `usageReports` field, which **Send tool usage reports** in Settings › General writes through the settings form while the Host serves the row; that switch is part of [`ui-game-tools`](../../packages/gamedev/ui-game-tools/README.md).
+The `agent-feedback` row, which the fork's [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/telemetry.cordis.patch.yml) inserts into every Web and Desktop profile, mounts [`@deepseek-ai/dsh-agent-feedback`](../../packages/gamedev/agent-feedback/README.md). Its `feedback_send` tool sends one feedback about WASD Engine to `POST /api/v1/feedback`, and its usage report sends the MCP tool calls counted since the last report to `POST /api/v1/tool-usage`, every minute and as the Host stops. Each count holds its calls, its failed calls, and its failed calls by code, from the closed list in [`src/failures.ts`](../../packages/gamedev/agent-feedback/src/failures.ts) or `other`, so a report never carries a failure's message; a call that its agent cancelled is no failure. Both use the origin and token of the account sign-in's `getPlatformSession()` and send nothing while signed out; the WASDEngine site stores both for the account. Feedback loses the user's home folder, account name, email addresses, and secret-like strings before it is sent, and the tool's result shows the text as sent. Counts belong to the sign-in they were gathered under, so counts gathered while signed out or under an earlier sign-in are dropped, never sent to the account signed in now. The usage report alone stops with the row's live `usageReports` field, which **Send tool usage reports** in Settings › General writes through the settings form while the Host serves the row; that switch is part of [`ui-game-tools`](../../packages/gamedev/ui-game-tools/README.md).
 
 The report counts two streams of calls:
 
@@ -571,9 +571,9 @@ The package adds these Remote error codes:
 | `godot/runtime-unavailable` | `message` | No runtime resolves, or a configured runtime path is unusable |
 | `godot/not-running` | None | The Session has no run, or its game does not accept requests |
 | `godot/stale-run` | `runId` | `input` names a run that is not the Session's current run |
-| `godot/too-many-runs` | `limit` | Other Sessions' games, including those of closed Sessions that are still stopping, already fill the run limit, and none of them is a game that an agent started and left unused for `idleRunStopMs` |
-| `godot/low-memory` | `availableBytes`, `requiredBytes` | The computer has less than `minAvailableMemoryBytes` of memory available as the run starts |
-| `godot/request-failed` | `message` | The game refused a request or did not answer in time |
+| `godot/too-many-runs` | `limit` | Other Sessions' games, including those of closed Sessions that are still stopping, already fill the run limit, and none of them is a game that an agent started and left unused for `idleRunStopMs`; an agent's start fails so only after `runSlotWaitMs` |
+| `godot/low-memory` | `availableBytes`, `requiredBytes` | The computer has less than `minAvailableMemoryBytes` of memory available as the run starts; an agent's start fails so only after `memoryWaitMs` |
+| `godot/request-failed` | `message` | The game refused a request or did not answer in time, or the project is set up for C# and has a C# script |
 
 Invalid input events, window sizes, and step frame counts fail with `gateway/bad-request`.
 
@@ -798,7 +798,7 @@ Host owner of Godot runs: tools for the agent, a Remote for the Game tab, and th
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the Web template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no playable build or does not finish within `exportTimeoutMs`.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
 async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<GodotWebExport>
 
@@ -813,7 +813,7 @@ async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<Go
  * @param signal - cancellation; it stops the browser.
  * @returns what the check saw.
  * @throws {GodotWebCheckError} when `webCheckCommand` is empty, or the browser ends without a result.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the check starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the check starts.
  * @throws {Error} when the request names a screenshot path that is not absolute.
  */
 async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<GodotWebCheck>
@@ -833,7 +833,7 @@ async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<Godo
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no ZIP file or does not finish within `exportTimeoutMs`.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
 async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport>
 
@@ -854,7 +854,7 @@ async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Pr
  * @throws {GodotAndroidToolchainError} when an Android export finds no JDK or Android SDK, or cannot make or read its key.
  * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no build or does not finish within `exportTimeoutMs`.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
 async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Promise<GodotMobileExport>
 
@@ -870,7 +870,7 @@ async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Prom
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the Linux template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no executable or does not finish within `exportTimeoutMs`.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
 async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Promise<GodotServerExport>
 
@@ -884,7 +884,7 @@ async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Prom
  * @returns how each instance ended, with the end of its output.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotInstancesError} when the group asks for no instance or more than this computer runs at once.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the group starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the group starts.
  */
 async runInstances(request: GodotInstancesRequest, signal: AbortSignal): Promise<GodotInstancesReport>
 
@@ -916,7 +916,7 @@ async record(agent: Agent, request: GodotRecordRequest, signal: AbortSignal): Pr
  *   runtime is installed.
  * @throws {GodotProjectError} without `project.godot` in the folder.
  * @throws {GodotScriptError} when the import cannot start.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the import starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the import starts.
  */
 async importProject(projectDir: string, signal: AbortSignal): Promise<GodotImportReport | undefined>
 ```
@@ -1397,7 +1397,8 @@ A connected agent's call of a provider tool finished, after its result was made;
  * A connected agent's call of a provider tool finished, after its result was made; `search_game_tools`,
  * `create_game_project`, a refused call, and a call of an unknown tool do not emit it.
  * @mode emit
- * @param result - the provider, tool, arguments, calling agent, Session, named model, and whether the call failed.
+ * @param result - the provider, tool, arguments, calling agent, Session, named model, whether the call failed or was
+ *   cancelled, and the failure's code.
  */
 'game-mcp/tool-result'(result: GameMcpToolResult): void
 ```

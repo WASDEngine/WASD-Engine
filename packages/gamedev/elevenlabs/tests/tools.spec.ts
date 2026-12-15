@@ -268,6 +268,7 @@ describe('the time limits of elevenlabs_speech and elevenlabs_music', () => {
     answered.resolve(undefined)
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('ElevenLabs did not finish within 1 s. The audio may have been made and charged.')
+    expect(result.error?.info).toEqual({ name: 'AudioRequestError', code: 'ELEVENLABS_GENERATION_TIMEOUT' })
     expect(await files(current.work)).not.toContain(args.path)
   })
 })

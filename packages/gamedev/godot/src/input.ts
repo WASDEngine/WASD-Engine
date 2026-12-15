@@ -3,7 +3,9 @@
  * screenshot pixels to game window pixels.
  * @module @deepseek-ai/dsh-godot/src/input
  */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { z } from 'zod'
+import { GODOT_ERROR } from './errors.ts'
 import type { ScreenshotFrame } from './runs.ts'
 import type { GodotInputEvent, GodotInputModifiers } from './types.ts'
 
@@ -58,9 +60,17 @@ export type RelativeMouseMotion = { readonly kind: 'mouse_motion'; readonly x?: 
 /** An input event as a tool call gives it: a game input event, or a mouse motion without a position. */
 export type ToolInputEvent = GodotInputEvent | RelativeMouseMotion
 
-/** An input event that fails validation. */
-export class GodotInputError extends Error {
+/** An input event, or another argument of a call, that fails validation. Its code is `GODOT_ARGUMENT`. */
+export class GodotInputError extends HarnessError {
   override name = 'GodotInputError'
+
+  /**
+   * @param message - why, for the model.
+   * @param options - the failure that caused it.
+   */
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, GODOT_ERROR.argument, options)
+  }
 }
 
 /**

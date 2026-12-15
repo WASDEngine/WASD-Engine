@@ -36,8 +36,8 @@ Blender、GIMP 与 SuperCollider 采用相同的进程模型，由 `@deepseek-ai
 
 1. Host 插件调用 `registerAppMcpPlugin`，它检查插件的路径设置，并在插件生命周期内向 `ctx.mcpManager`（[MCP](mcp.zh.md)）注册一个 stdio 服务器条目。该条目用 Host 自身的可执行文件运行包的服务器入口（在 Desktop 应用中，`ELECTRON_RUN_AS_NODE=1` 使该可执行文件以 Node 运行；源码启动注册 TypeScript 入口时则通过 tsx 运行），并把插件配置作为一个 base64url JSON 参数传入。
 2. 服务器入口调用 `runAppMcpServer`。服务器进程响应 MCP 工具发现时不会启动应用，因此无论应用是否已安装，工具都会列出。MCP 客户端以 `mcp__<server>__<tool>` 公开这些工具，并把服务器的说明加入系统提示词。
-3. 服务器列出一项实验性能力，使 Host 的 MCP 客户端在每次工具调用中注明发起调用的 Session；子 agent 以自己的 Session 发起调用，未注明 Session 的调用（例如通过[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents)连接的 agent 的调用）共用一个工作进程，已连接 agent 给出 `session` 名称的调用则以该 agent 同名的 Session 发起。Session 的第一次工具调用会准备应用、把工作进程脚本复制出包，并在 `<dataRoot>/workers/` 下该工作进程自己的文件夹中为该 Session 启动一个工作进程；Blender 可能先用 uv 安装 `bpy` 模块，并把用户资源放在工作进程的文件夹中，GIMP 使用其所有工作进程共用的 GIMP 配置目录，SuperCollider 则在工作进程的文件夹中使用用户目录与类库配置。`WorkerPool` 为每个 Session 提供一个 `WorkerSupervisor`，它针对该 Session 的工作进程及其应用状态逐个执行该 Session 的调用，不同 Session 的工作进程同时运行。工作进程逐个启动。`workerIdleTimeoutMs` 内没有调用的工作进程会停止。服务器最多运行[进程上限](#process-limits)对本机允许的工作进程数：拥有工作进程的 Session 达到该数时，其他 Session 的调用按到达顺序等待某个工作进程停止或退出，或等到某个工作进程已有 `workerReclaimIdleMs` 没有调用，此时这类工作进程中最久未用的那个停止，由等待的调用占用其位置；正在运行调用、或在这段时间内运行过调用的工作进程不会为此停止；调用的等待至多持续 `toolCallTimeoutMs` 减去 30 s 后其预算剩下的时间，之后以 `WORKER_TIMEOUT` 失败，不会执行；等待过的调用以完整的预算执行。每次启动都先要求电脑有 `minAvailableMemoryBytes` 的可用内存；不足时，它按最久未使用优先停止其他 Session 的空闲工作进程，没有可停止的工作进程时以 `LOW_MEMORY` 失败。被停止工作进程的 Session 会在下一次调用时得知状态已丢失。关于启动的信息（例如应用版本或首次使用时的安装）会出现在该 Session 下一个工具结果的文本之前。
-4. 每个工具向同名的工作进程方法发送一个请求，并把回复转换为文本和图像。Blender 的 `run_script` 则在独立的 Blender 进程中运行 Python 文件，可运行一次或在自己的上限内同时运行多次，并把每次调用的输出和文件保存在 `<dataRoot>/script-runs/` 下的一个文件夹中（[脚本运行](../../packages/gamedev/blender/README.zh.md#script-runs)）；`edit_video` 以同样的方式运行包内的视频渲染器，在 Blender 的视频序列编辑器中把片段、解说和音乐剪成 `.mp4` 文件（[视频剪辑](../../packages/gamedev/blender/README.zh.md#video-edits)）；`build_models` 也以同样的方式运行其驱动脚本，每个模型一次，整批的总览图再一次（[模型构建](../../packages/gamedev/blender/README.zh.md#model-builds)）。工作进程报告的异常不会影响工作进程及其状态。调用期间发生超时、协议违规或退出时，工作进程会被停止，该调用失败并说明工作进程的状态已丢失；工作进程在两次调用之间退出，或正在运行的调用被取消时，下一次调用不会执行，而是以同样的消息失败。该 Session 之后第一次实际执行的调用会启动新的工作进程。
+3. 服务器列出一项实验性能力，使 Host 的 MCP 客户端在每次工具调用中注明发起调用的 Session；子 agent 以自己的 Session 发起调用，未注明 Session 的调用（例如通过[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents)连接的 agent 的调用）共用一个工作进程，已连接 agent 给出 `session` 名称的调用则以该 agent 同名的 Session 发起。Session 的第一次工具调用会准备应用、把工作进程脚本复制出包，并在 `<dataRoot>/workers/` 下该工作进程自己的文件夹中为该 Session 启动一个工作进程；Blender 可能先用 uv 安装 `bpy` 模块，并把用户资源放在工作进程的文件夹中，GIMP 使用其所有工作进程共用的 GIMP 配置目录，SuperCollider 则在工作进程的文件夹中使用用户目录与类库配置。`WorkerPool` 为每个 Session 提供一个 `WorkerSupervisor`，它针对该 Session 的工作进程及其应用状态逐个执行该 Session 的调用，不同 Session 的工作进程同时运行。工作进程逐个启动。`workerIdleTimeoutMs` 内没有调用的工作进程会停止。服务器最多运行[进程上限](#process-limits)对本机允许的工作进程数：拥有工作进程的 Session 达到该数时，其他 Session 的调用按到达顺序等待某个工作进程停止或退出，或等到某个工作进程已有 `workerReclaimIdleMs` 没有调用，此时这类工作进程中最久未用的那个停止，由等待的调用占用其位置；正在运行调用、或在这段时间内运行过调用的工作进程不会为此停止；调用的等待至多持续 `toolCallTimeoutMs` 减去 30 s 后其预算剩下的时间，之后以 `WORKER_TIMEOUT` 失败，不会执行；等待过的调用以完整的预算执行。每次启动都先要求电脑有 `minAvailableMemoryBytes` 的可用内存；不足时，它按最久未使用优先停止其他 Session 的空闲工作进程，没有可停止的工作进程时以 `LOW_MEMORY` 失败。被停止工作进程的 Session 会在下一次调用时得知状态已丢失：每个工具都声明其调用是否需要先前调用留下的状态，需要该状态的工具调用不执行而失败，不需要的工具调用（例如 Blender 的 `new_scene` 或 GIMP 的 `open_image`）在新的工作进程中执行，其结果以该通知开头。关于启动的信息（例如应用版本或首次使用时的安装）会出现在该 Session 下一个工具结果的文本之前。
+4. 每个工具向同名的工作进程方法发送一个请求，并把回复转换为文本和图像。Blender 的 `run_script` 则在独立的 Blender 进程中运行 Python 文件，可运行一次或在自己的上限内同时运行多次，并把每次调用的输出和文件保存在 `<dataRoot>/script-runs/` 下的一个文件夹中（[脚本运行](../../packages/gamedev/blender/README.zh.md#script-runs)）；`edit_video` 以同样的方式运行包内的视频渲染器，在 Blender 的视频序列编辑器中把片段、解说和音乐剪成 `.mp4` 文件（[视频剪辑](../../packages/gamedev/blender/README.zh.md#video-edits)）；`build_models` 也以同样的方式运行其驱动脚本，每个模型一次，整批的总览图再一次（[模型构建](../../packages/gamedev/blender/README.zh.md#model-builds)）。工作进程报告的异常不会影响工作进程及其状态。调用期间发生超时、协议违规或退出时，工作进程会被停止，该调用失败并说明工作进程的状态已丢失；工作进程在两次调用之间退出，或正在运行的调用被取消时，该 Session 的下一次调用会像第 3 步所述的停止之后一样得知此事。该 Session 之后第一次实际执行的调用会启动新的工作进程。
 5. stdin 关闭、MCP 传输因 stdout 写入失败或收到的消息超出读取缓冲区而自行关闭，或者收到 SIGTERM 或 SIGINT 时，服务器停止其所有工作进程并退出；重复的信号不会中断这一关闭过程。
 
 [app-mcp README](../../packages/gamedev/app-mcp/README.zh.md#use-this-package) 负责说明注册字段、结果上限、错误码与重启规则。
@@ -88,7 +88,7 @@ stdout of sclang  <token> END <id> {"ok": false, "error": {"type": "<error class
 
 ## Godot 运行
 
-`ctx.godot` 是 `@deepseek-ai/dsh-godot` 默认导出的 `GodotController` 服务，拥有 Host 的所有游戏运行。它为每个存活的 Agent 保留一个当前运行，因此每个 Session 都有自己的游戏；已有运行上限个运行尚未结束时（已关闭 Session 的运行在其游戏进程结束前一直计入），除非它可以先停止由 agent 启动、且已闲置 `idleRunStopMs`（没有 Game 标签页显示、也没有请求在用）的游戏，或电脑的可用内存少于 `minAvailableMemoryBytes` 时，它会拒绝启动新的运行（[进程上限](#process-limits)）。同一 Session 的启动与停止逐个执行，启动会先停止该 Session 的当前运行，再启动下一个。dispose 某个 Agent 会停止其运行，此后该 Session 没有运行，直到之后的 Agent 启动一个；dispose 插件会停止所有运行，结束所有 follow 流，并取消正在进行的运行时安装。`godot_*` 工具与 Game 标签页的 `godot` Remote 作用于同一组运行。
+`ctx.godot` 是 `@deepseek-ai/dsh-godot` 默认导出的 `GodotController` 服务，拥有 Host 的所有游戏运行。它为每个存活的 Agent 保留一个当前运行，因此每个 Session 都有自己的游戏；已有运行上限个运行尚未结束时（已关闭 Session 的运行在其游戏进程结束前一直计入），除非它可以先停止由 agent 启动、且已闲置 `idleRunStopMs`（没有 Game 标签页显示、也没有请求在用）的游戏，或电脑的可用内存少于 `minAvailableMemoryBytes` 时，它会拒绝启动新的运行（[进程上限](#process-limits)）。agent 的启动会先等待某个运行结束或变得可停止，最多 `runSlotWaitMs`，并等待内存，最多 `memoryWaitMs`；从 Game 标签页发起的启动立即失败。设置为 C# 且含有 C# 脚本的项目，其运行在启动之前就会失败，因为运行时不运行 C#。同一 Session 的启动与停止逐个执行，启动会先停止该 Session 的当前运行，再启动下一个。dispose 某个 Agent 会停止其运行，此后该 Session 没有运行，直到之后的 Agent 启动一个；dispose 插件会停止所有运行，结束所有 follow 流，并取消正在进行的运行时安装。`godot_*` 工具与 Game 标签页的 `godot` Remote 作用于同一组运行。
 
 ### 运行时解析
 
@@ -251,16 +251,16 @@ WASD_CHECK {"path": "<res path>", "loaded": <boolean>, "errors": [{"level": "<le
 <a id="process-limits"></a>
 ## 进程上限
 
-Blender、GIMP 与 SuperCollider 的工作进程以及 Godot 游戏都是完整的应用程序进程：在 Apple M3 Pro 上，以 1280×720 渲染一次 Blender 默认场景的内存峰值为 1.5 GiB（Cycles）到 1.7 GiB（EEVEE），一个小型 3D 项目的游戏为 0.9 GiB。每类进程都按运行 Host 的电脑确定上限。`@deepseek-ai/dsh-app-mcp` 的 `processLimit` 取以下三者中最小的一个：配置的上限（各应用程序的 `maxWorkers`、Godot 的 `maxRuns`）、电脑物理内存除以每个进程所需内存（`workerMemoryBytes`、`runMemoryBytes`）并四舍五入的整数、逻辑处理器数除以每个进程所需处理器数（`workerCores`、`runCores`）并向下取整的整数；上限至少为 1。按默认设置（每个进程 8 GiB 与 4 个逻辑处理器）：
+Blender、GIMP 与 SuperCollider 的工作进程以及 Godot 游戏都是完整的应用程序进程。在 Apple M5 Max 上用 Desktop 应用随附的运行时测得：Blender 工作进程构建并预览小场景时占用 0.3 到 0.5 GiB 内存，以 1280×720 进行 Cycles 渲染时为 1.9 GiB，场景有 130 万个面时为 2.9 GiB，预览该场景时为 4.1 GiB；GIMP 工作进程处理 1024 像素的图像时占用 0.6 到 0.9 GiB，处理 4096 像素的图像时最多 3 GiB；SuperCollider 工作进程（sclang 及其桥接进程与 scsynth）约 0.3 GiB。渲染以及对大图像的滤镜会在数秒内使用多个逻辑处理器，其余工作约使用一个。在 Apple M3 Pro 上，一个小型 3D 项目的游戏占用 0.9 GiB。每类进程都按运行 Host 的电脑确定上限。`@deepseek-ai/dsh-app-mcp` 的 `processLimit` 取以下三者中最小的一个：配置的上限（各应用程序的 `maxWorkers`、Godot 的 `maxRuns`）、电脑物理内存除以每个进程所需内存（`workerMemoryBytes`、`runMemoryBytes`）并四舍五入的整数、逻辑处理器数除以每个进程所需处理器数（`workerCores`、`runCores`）并向下取整的整数；上限至少为 1。默认每个进程为 8 GiB 与 4 个逻辑处理器。WASD Engine 的游戏工具在 `packages/bundle/web-app/wasdengine/game-tools.cordis.patch.yml` 中按上述测量设定每个工作进程所得：Blender 工作进程为 3 GiB 与 2 个逻辑处理器，其 `wasd_model` 烘焙因此使用 2 个线程；GIMP 或 SuperCollider 工作进程为 1 GiB 与 1 个逻辑处理器；Godot 游戏保持默认值。`maxWorkers` 与 `maxRuns` 取默认值 4 时：
 
-| 电脑 | 每个应用程序的工作进程数与游戏数 |
-|---|---|
-| 8 GiB 内存，8 个逻辑处理器 | 1 |
-| 16 GiB，8 个逻辑处理器 | 2 |
-| 18 GiB，12 个逻辑处理器 | 2 |
-| 32 GiB，16 个逻辑处理器 | 4 |
+| 电脑 | Blender 工作进程 | GIMP 或 SuperCollider 工作进程 | 游戏 |
+|---|---|---|---|
+| 8 GiB 内存，4 个逻辑处理器 | 2 | 4 | 1 |
+| 8 GiB，8 个逻辑处理器 | 3 | 4 | 1 |
+| 16 GiB，8 个逻辑处理器 | 4 | 4 | 2 |
+| 32 GiB，16 个逻辑处理器 | 4 | 4 | 4 |
 
-每次启动工作进程、游戏、脚本检查、脚本、供其他插件使用的导入或 Web 导出之前，启动方都会读取操作系统报告的可用内存 `process.availableMemory()`。它少于 `minAvailableMemoryBytes`（默认 1 GiB）时，应用程序服务器会按最久未使用优先停止本应用程序其他 Session 的空闲工作进程；仍然不足时，启动以 `LOW_MEMORY` 或 `godot/low-memory` 失败。该数值涵盖整台电脑，因此每个游戏工具的进程与其他程序都计入其中，而上限按应用程序分别计算。Godot 最多同时运行 `maxHeadlessProcesses` 个脚本检查、Web 导出与 Web 检查，之后的按顺序等待其中一个结束。Web 检查以 Web 检查模式运行桌面应用自身的 Electron，Godot 包 README 的 [Web 检查](../../packages/gamedev/godot/README.zh.md#web-check)对此有说明；内存检查像对待导出一样计入它。
+每次启动工作进程、游戏、脚本检查、脚本、供其他插件使用的导入或 Web 导出之前，启动方都会读取操作系统报告的可用内存 `process.availableMemory()`。它少于 `minAvailableMemoryBytes`（默认 1 GiB）时，应用程序服务器会按最久未使用优先停止本应用程序其他 Session 的空闲工作进程；仍然不足时，启动以 `LOW_MEMORY` 或 `godot/low-memory` 失败。Godot 的 agent 游戏启动、脚本检查、脚本、导入、导出与实例组会先每隔 `memoryRecheckMs` 再检查一次，最多 `memoryWaitMs`（默认 60 秒），内存一直不足时才失败。该数值涵盖整台电脑，因此每个游戏工具的进程与其他程序都计入其中，而上限按应用程序分别计算。Godot 最多同时运行 `maxHeadlessProcesses` 个脚本检查、Web 导出与 Web 检查，之后的按顺序等待其中一个结束。Web 检查以 Web 检查模式运行桌面应用自身的 Electron，Godot 包 README 的 [Web 检查](../../packages/gamedev/godot/README.zh.md#web-check)对此有说明；内存检查像对待导出一样计入它。
 
 所有调用方都受同样的上限约束：Host 的 Session、各自算作独立 Session 的子 agent，以及通过[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents)连接的 agent，它们的调用都到达同样的工作进程池和同一个 `ctx.godot`；该服务器的指令不写明这类上限，否则 agent 会分批轮流启动辅助 agent，因此辅助 agent 的调用可能要等待其他 agent 占用的工作进程（[服务器指令](../../packages/gamedev/game-mcp/README.zh.md#server-instructions)）。字段与拒绝由 [app-mcp README](../../packages/gamedev/app-mcp/README.zh.md#one-worker-per-session) 与 [Godot README](../../packages/gamedev/godot/README.zh.md#game-runs) 负责说明。
 
@@ -471,7 +471,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 <a id="agent-feedback"></a>
 ## agent 反馈与 MCP 用量
 
-fork 的 [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/telemetry.cordis.patch.yml) 把 `agent-feedback` 行插入每个 Web 和 Desktop 配置，该行挂载 [`@deepseek-ai/dsh-agent-feedback`](../../packages/gamedev/agent-feedback/README.zh.md)。它的 `feedback_send` 工具把一条关于 WASD Engine 的反馈发送到 `POST /api/v1/feedback`，它的用量报告每分钟一次、并在 Host 停止时，把自上次报告以来统计的 MCP 工具调用发送到 `POST /api/v1/tool-usage`。两者都使用账号登录的 `getPlatformSession()` 给出的源和令牌，未登录时不发送任何内容；WASDEngine 网站为该账号保存两者。反馈在发送前去掉用户的主目录、账户名、电子邮件地址和像密钥的字符串，工具结果显示实际发送的文本。计数属于收集它们时的登录，因此未登录时或在先前的登录下收集的计数会被丢弃，绝不发送给当前登录的账号。只有用量报告随该行的实时字段 `usageReports` 停止；Host 提供该行时，「设置 › 通用」中的**发送工具使用报告**通过设置表单写入该字段，这个开关属于 [`ui-game-tools`](../../packages/gamedev/ui-game-tools/README.zh.md)。
+fork 的 [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/telemetry.cordis.patch.yml) 把 `agent-feedback` 行插入每个 Web 和 Desktop 配置，该行挂载 [`@deepseek-ai/dsh-agent-feedback`](../../packages/gamedev/agent-feedback/README.zh.md)。它的 `feedback_send` 工具把一条关于 WASD Engine 的反馈发送到 `POST /api/v1/feedback`，它的用量报告每分钟一次、并在 Host 停止时，把自上次报告以来统计的 MCP 工具调用发送到 `POST /api/v1/tool-usage`。每个计数包含调用次数、失败次数，以及按代码分列的失败次数，代码来自 [`src/failures.ts`](../../packages/gamedev/agent-feedback/src/failures.ts) 中的封闭列表或为 `other`，因此报告绝不带有失败的消息；agent 自己取消的调用不算失败。两者都使用账号登录的 `getPlatformSession()` 给出的源和令牌，未登录时不发送任何内容；WASDEngine 网站为该账号保存两者。反馈在发送前去掉用户的主目录、账户名、电子邮件地址和像密钥的字符串，工具结果显示实际发送的文本。计数属于收集它们时的登录，因此未登录时或在先前的登录下收集的计数会被丢弃，绝不发送给当前登录的账号。只有用量报告随该行的实时字段 `usageReports` 停止；Host 提供该行时，「设置 › 通用」中的**发送工具使用报告**通过设置表单写入该字段，这个开关属于 [`ui-game-tools`](../../packages/gamedev/ui-game-tools/README.zh.md)。
 
 报告统计两类调用：
 
@@ -571,9 +571,9 @@ fork 的 [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine
 | `godot/runtime-unavailable` | `message` | 没有可以解析的运行时，或某个已配置的运行时路径不可用 |
 | `godot/not-running` | 无 | Session 没有运行，或其游戏不接受请求 |
 | `godot/stale-run` | `runId` | `input` 指向的运行不是该 Session 的当前运行 |
-| `godot/too-many-runs` | `limit` | 其他 Session 的游戏（包括仍在停止的已关闭 Session 的游戏）已占满运行上限，且其中没有由 agent 启动并已闲置 `idleRunStopMs` 的游戏 |
-| `godot/low-memory` | `availableBytes`、`requiredBytes` | 运行启动时电脑的可用内存少于 `minAvailableMemoryBytes` |
-| `godot/request-failed` | `message` | 游戏拒绝了请求，或没有及时回答 |
+| `godot/too-many-runs` | `limit` | 其他 Session 的游戏（包括仍在停止的已关闭 Session 的游戏）已占满运行上限，且其中没有由 agent 启动并已闲置 `idleRunStopMs` 的游戏；agent 的启动要等 `runSlotWaitMs` 之后才这样失败 |
+| `godot/low-memory` | `availableBytes`、`requiredBytes` | 运行启动时电脑的可用内存少于 `minAvailableMemoryBytes`；agent 的启动要等 `memoryWaitMs` 之后才这样失败 |
+| `godot/request-failed` | `message` | 游戏拒绝了请求，或没有及时回答，或项目设置为 C# 且含有 C# 脚本 |
 
 无效的输入事件、窗口尺寸与单步帧数会以 `gateway/bad-request` 失败。
 
@@ -798,7 +798,7 @@ Host owner of Godot runs: tools for the agent, a Remote for the Game tab, and th
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the Web template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no playable build or does not finish within `exportTimeoutMs`.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
 async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<GodotWebExport>
 
@@ -813,7 +813,7 @@ async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<Go
  * @param signal - cancellation; it stops the browser.
  * @returns what the check saw.
  * @throws {GodotWebCheckError} when `webCheckCommand` is empty, or the browser ends without a result.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the check starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the check starts.
  * @throws {Error} when the request names a screenshot path that is not absolute.
  */
 async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<GodotWebCheck>
@@ -833,7 +833,7 @@ async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<Godo
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no ZIP file or does not finish within `exportTimeoutMs`.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
 async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport>
 
@@ -854,7 +854,7 @@ async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Pr
  * @throws {GodotAndroidToolchainError} when an Android export finds no JDK or Android SDK, or cannot make or read its key.
  * @throws {GodotTemplateError} when the platform's template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no build or does not finish within `exportTimeoutMs`.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
 async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Promise<GodotMobileExport>
 
@@ -870,7 +870,7 @@ async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Prom
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotTemplateError} when the Linux template cannot be downloaded.
  * @throws {GodotExportError} when the export writes no executable or does not finish within `exportTimeoutMs`.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the export starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.
  */
 async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Promise<GodotServerExport>
 
@@ -884,7 +884,7 @@ async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Prom
  * @returns how each instance ended, with the end of its output.
  * @throws {GodotProjectError} without `project.godot` in the project folder.
  * @throws {GodotInstancesError} when the group asks for no instance or more than this computer runs at once.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the group starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the group starts.
  */
 async runInstances(request: GodotInstancesRequest, signal: AbortSignal): Promise<GodotInstancesReport>
 
@@ -916,7 +916,7 @@ async record(agent: Agent, request: GodotRecordRequest, signal: AbortSignal): Pr
  *   runtime is installed.
  * @throws {GodotProjectError} without `project.godot` in the folder.
  * @throws {GodotScriptError} when the import cannot start.
- * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available as the import starts.
+ * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the import starts.
  */
 async importProject(projectDir: string, signal: AbortSignal): Promise<GodotImportReport | undefined>
 ```
@@ -1397,7 +1397,8 @@ A connected agent's call of a provider tool finished, after its result was made;
  * A connected agent's call of a provider tool finished, after its result was made; `search_game_tools`,
  * `create_game_project`, a refused call, and a call of an unknown tool do not emit it.
  * @mode emit
- * @param result - the provider, tool, arguments, calling agent, Session, named model, and whether the call failed.
+ * @param result - the provider, tool, arguments, calling agent, Session, named model, whether the call failed or was
+ *   cancelled, and the failure's code.
  */
 'game-mcp/tool-result'(result: GameMcpToolResult): void
 ```

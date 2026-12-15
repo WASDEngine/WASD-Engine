@@ -72,12 +72,15 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 | `uvPath` | `''` | uv 可执行文件的绝对路径；为空时先搜索 `PATH`，再依次查找 `~/.local/bin/uv`、`/opt/homebrew/bin/uv` 与 `/usr/local/bin/uv`（Windows 上为 `%USERPROFILE%\.local\bin\uv.exe`） |
 | `blenderPath` | `''` | Blender 可执行文件的绝对路径；为空时先使用 `BLENDER_PATH` 环境变量，再查找标准安装位置 |
 | `toolCallTimeoutMs` | `900,000` | 单次工具调用的时限，包括首次使用时的 bpy 安装；一个 Blender 请求（包括 `execute_python` 的超时）最多可用到其中除最后 30 s 以外的全部时间，这 30 s 留给工作进程启动和结果 |
-| `startupTimeoutMs` | `30,000` | MCP 服务器连接并列出工具的时限，也是每个 Blender 工作进程报告就绪的时限 |
+| `startupTimeoutMs` | `30,000` | MCP 服务器连接并列出工具的时限，也是服务器中同一运行时已有工作进程启动过之后，Blender 工作进程报告就绪的时限 |
+| `firstStartupTimeoutMs` | `180,000` | 服务器中同一运行时尚无工作进程启动过时，Blender 工作进程报告就绪的时限，例如 Desktop 应用解包 bpy 运行时或 uv 安装它之后的首次启动，此时电脑可能在新文件首次加载时扫描它们；至少为 `startupTimeoutMs` |
 | `requestTimeoutMs` | `600,000` | 单个 Blender 请求的默认时限，至少比 `toolCallTimeoutMs` 少 30 s；到期时工作进程停止，未保存的更改丢失 |
 | `graceMs` | `3,000` | 工作进程在收到 `shutdown` 请求后、再在收到 SIGTERM 后各有这么长时间退出，之后收到 SIGKILL；被停止的脚本运行的进程退出后，其输出也有这么长时间结束，之后服务器关闭它的管道 |
 | `maxLogBytes` | `65,536` | 为错误消息保留的最近工作进程与 uv 输出的字节数 |
 | `maxWorkers` | `4` | 同时运行的 Blender 工作进程上限，每个调用的 Session 一个，取值 1 到 16 |
-| `workerIdleTimeoutMs` | `600,000` | Session 的 Blender 工作进程在没有调用多长时间后停止，其未保存的场景随之丢失 |
+| `workerMemoryBytes` | `8,589,934,592`（8 GiB） | 每个 Blender 工作进程所需的电脑物理内存，与 `workerCores` 一起决定电脑的工作进程上限（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）；WASDEngine overlay 设为 3 GiB（[进程上限](../../../docs/subsystems/gamedev.zh.md#process-limits)） |
+| `workerCores` | `4` | 每个 Blender 工作进程所需的电脑逻辑处理器数；WASDEngine overlay 设为 2 |
+| `workerIdleTimeoutMs` | `1,800,000` | Session 的 Blender 工作进程在没有调用多长时间后停止，其未保存的场景随之丢失 |
 | `workerReclaimIdleMs` | `120,000` | Session 的 Blender 工作进程没有调用多长时间后，另一个 Session 正在等待工作进程的调用可以占用它；该工作进程随之停止，其未保存的场景丢失 |
 | `addonStore` | `''` | [游戏扩展](../game-addons/README.zh.md)存储目录的绝对路径，每个工作进程以 `WASD_ADDON_STORE` 接收它；为空时 `wasd_addons` 没有可用的扩展。WASDEngine 覆盖层把它设为 `game-addons` 行的 `blenderStore` |
 | `maxScripts` | `4` | 任何电脑上同时运行的[脚本运行](#script-runs)数上限（无论来自哪些调用）：包括 `run_script` 的运行、[`build_models`](#model-builds) 每个模型和每张总览图各一次运行，以及每次 [`edit_video`](#video-edits) 调用的一次运行；取值 1 到 64；某台电脑的上限可能更低 |
@@ -101,7 +104,7 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 
 插件在每次启动工作进程时选择后端：首次工具调用时，以及工作进程停止后的那次调用时。因安装错误而安装 uv 或 Blender 后，再次调用工具即可，无需重启宿主。
 
-- **`bpy`** 运行 Blender Python 模块：其 bpy 版本为 `bpyVersion` 时运行 [Desktop 应用随附的运行时](#shipped-bpy)，否则从 uv 在 `dataRoot` 下管理的虚拟环境中运行。首次启动时，uv 把 Python `pythonVersion` 安装到 `uv-python/`，并用 `bpy==<bpyVersion>` 构建 `venv-py<pythonVersion>-bpy<bpyVersion>/`，默认即 `venv-py3.13-bpy5.3.1/`。在 macOS arm64 上使用默认版本时，该环境约占 790 MB，Python 约占 70 MB，uv 还会在自己的缓存中保存下载的包。首次工具调用会等待安装完成，并在结果中报告；之后的启动复用该环境。环境路径上的目录若其 Python 不可执行（例如它在 `uv-python/` 下的解释器已被删除），会被一次全新的安装替换。bpy 模块无法启动时，调用失败并建议删除环境所在的文件夹，以便下一次启动重新安装。没有 uv 时，此后端失败并给出安装步骤。
+- **`bpy`** 运行 Blender Python 模块：其 bpy 版本为 `bpyVersion` 时运行 [Desktop 应用随附的运行时](#shipped-bpy)，否则从 uv 在 `dataRoot` 下管理的虚拟环境中运行。首次启动时，uv 把 Python `pythonVersion` 安装到 `uv-python/`，并用 `bpy==<bpyVersion>` 构建 `venv-py<pythonVersion>-bpy<bpyVersion>/`，默认即 `venv-py3.13-bpy5.3.1/`。在 macOS arm64 上使用默认版本时，该环境约占 790 MB，Python 约占 70 MB，uv 还会在自己的缓存中保存下载的包。首次工具调用会等待安装完成，并在结果中报告；之后的启动复用该环境。环境路径上的目录若其 Python 不可执行（例如它在 `uv-python/` 下的解释器已被删除），会被一次全新的安装替换。bpy 模块无法启动时，调用失败并建议删除环境所在的文件夹，以便下一次启动重新安装；但若它已运行、只是没有按时报告就绪，则不给出该建议，因为这说明不了其文件的情况。没有 uv 时，此后端失败并给出安装步骤。
 - **`app`** 以后台模式和出厂设置运行已安装的 Blender，因此不会加载用户的启动文件和偏好设置。搜索顺序为 `blenderPath`、`BLENDER_PATH`、macOS 上的 `/Applications/Blender.app` 与 `~/Applications/Blender.app`、`PATH` 上的 `blender`，以及 Windows 上 `%ProgramFiles%\Blender Foundation` 下最新的 `Blender*` 文件夹。
 - **`auto`** 在 Desktop 应用随附 bpy 或插件找到 uv 时使用 `bpy`，否则使用 `app`。uv 无法安装 bpy，或随附的、已安装的 bpy 模块无法启动时，`auto` 回退到已安装的 Blender，并在下一个工具结果中说明并引用失败信息；两者都不可用时，结果会说明如何安装 uv 或 Blender，或如何修复随附的运行时。
 
@@ -112,7 +115,7 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 
 Apple 芯片 macOS 版 Desktop 应用把 Blender 随附在本包的 `runtime/darwin-arm64/` 文件夹中，位于 `app.asar` 之外：CPython 3.13 加上 `bpy` 模块及其依赖的包，因此工具无需 uv、下载或已安装的 Blender。[`wasdengine/blender/BUILD.md`](../../../wasdengine/blender/BUILD.md) 说明如何用 python-build-standalone 的 CPython 和按 SHA-256 固定的 PyPI bpy wheel 构建该运行时。该文件夹的 `runtime.json` 写明 Python 程序及其 `bpy` 的版本；该版本为 `bpyVersion` 时，`auto` 与 `bpy` 后端先运行它，再考虑 uv 的环境；`bpyVersion` 不同时则选用 uv 的环境。服务器以 `-B` 启动工作进程，因此其 Python 不会在已签名的应用中写入字节码缓存，而是在每次启动时编译工作进程导入的模块，耗时不到一秒。服务器还在工作进程的环境中设置 `PYTHONDONTWRITEBYTECODE=1`：工作进程自身因 `-I` 而忽略它，但执行的代码所启动的每个 Python（例如 `subprocess.run([sys.executable, ...])`）都会继承它，因此这些 Python 同样不在应用中写入字节码缓存。`runtime.json` 不是 JSON、描述的是其他平台，或写明的 Python 不是可执行文件时，调用以 `BLENDER_RUNTIME_INVALID` 失败，消息提示重新安装 WASD Engine 或把 `backend` 设为 `app`。EEVEE 渲染（例如以 `material` 着色的 `render_preview`）通过窗口服务器访问 GPU，因此 macOS 把工作进程列为仅后台进程，它没有程序坞图标、菜单栏，也不出现在应用切换器中。运行时中的 `COPYING` 与 `SOURCE.txt` 载有 Blender 的许可证并写明对应的源代码。源码检出用 `wasdengine/blender/build.sh --out <dir> --install "$PWD/packages/gamedev/blender/runtime"` 把运行时安装到 git 忽略的文件夹中，此后工具像 Desktop 应用一样使用它。
 
-Windows x64 版 Desktop 应用改为随附运行时的归档文件，放在 `runtime/win32-x64/` 中，并附带写明该归档及其 `runtime.json` 字段的 `archive.json`，因为运行时最深的文件在应用安装目录下会超过 Windows 260 个字符的路径长度限制。工作进程首次启动时，服务器用 Windows 自带的 `tar.exe` 把归档解包到 `dataRoot` 下的 `runtime/<version>/`，下一个工具结果以 `Unpacked the bpy runtime that WASD Engine ships into <folder> (first use).` 开头；之后的启动复用该文件夹。归档先解包到 `.partial-<8 个十六进制数字>` 同级文件夹，再重命名到位，因此中断的解包不会留下解包到一半的运行时；该位置上 Python 不可执行的文件夹会被替换。这个运行时不带 `-B` 运行，因此其字节码缓存留在 `dataRoot` 下。归档缺失、tar 无法解包，或其 `runtime.json` 描述的是另一个运行时时，调用以 `BLENDER_RUNTIME_INVALID` 失败；在 `auto` 下随后改由已安装的 Blender 运行工具，结果中会说明这一点。
+Windows x64 版 Desktop 应用改为随附运行时的归档文件，放在 `runtime/win32-x64/` 中，并附带写明该归档及其 `runtime.json` 字段的 `archive.json`，因为运行时最深的文件在应用安装目录下会超过 Windows 260 个字符的路径长度限制。工作进程首次启动时，服务器用 Windows 自带的 `tar.exe` 把归档解包到 `dataRoot` 下的 `runtime/<version>/`，下一个工具结果以 `Unpacked the bpy runtime that WASD Engine ships into <folder> (first use).` 开头；之后的启动复用该文件夹。归档先解包到 `.partial-<8 个十六进制数字>` 同级文件夹，再重命名到位，因此中断的解包不会留下解包到一半的运行时；该位置上 Python 不可执行的文件夹会被替换；病毒扫描程序等读取新文件期间 Windows 拒绝的重命名会在约 10 s 内重试。服务器中某个运行时的第一个工作进程有 `firstStartupTimeoutMs`（默认 180 s）来报告就绪，因为 Windows 可能在 Blender 首次加载每个新文件时扫描它，之后的工作进程使用 `startupTimeoutMs`。无法从解包后的运行时启动的工作进程会失败，并建议删除该文件夹，以便下一次启动重新解包；但若它已运行、只是没有按时报告就绪，则不给出该建议。这个运行时不带 `-B` 运行，因此其字节码缓存留在 `dataRoot` 下。归档缺失、tar 无法解包，或其 `runtime.json` 描述的是另一个运行时时，调用以 `BLENDER_RUNTIME_INVALID` 失败；在 `auto` 下随后改由已安装的 Blender 运行工具，结果中会说明这一点。
 
 <a id="tools"></a>
 ### 工具
@@ -124,7 +127,7 @@ Windows x64 版 Desktop 应用改为随附运行时的归档文件，放在 `run
 | `build_models` | `models`、`sheet`、`sheet_with`、`pictures`、`timeout_seconds` | 每个模型的尺寸、三角面数、纹理、材质、烘焙颜色、部件、空物体和提示，或其失败原因；每个构建成功的模型的图片和总览图（[模型构建](#model-builds)） |
 | `scene_info` | 无 | JSON：文件及其未保存更改标志，自场景被打开、创建或保存以来有工具更改过场景时该标志为 true，每次 `execute_python` 调用都算作一次更改；场景、帧范围、渲染设置与相机、单位、集合树、最多 300 个对象（含变换、尺寸、材质、修改器、可见性和求值后的三角面数），以及数据块计数 |
 | `object_info` | `name` | JSON：局部与世界变换、世界包围盒、可见性、网格统计、相机、灯光、骨架或空物体设置、修改器、带节点与纹理的材质、约束、自定义属性和动画；名称不存在时调用失败，并给出最多五个相近名称 |
-| `execute_python` | `code`、`timeout_seconds`、`preview` | 代码抛出异常时先给出 traceback（作为错误结果），然后是 `result` 的 JSON 值和打印输出；带 `preview` 且代码未抛出异常时，再附上 `render_preview` 按其 `views`、`objects` 与 `shading` 渲染的小预览 |
+| `execute_python` | `code`、`timeout_seconds`、`preview` | 代码抛出异常时先给出 traceback（作为失败代码为 `SCRIPT_ERROR` 的错误结果），然后是 `result` 的 JSON 值和打印输出；带 `preview`（`true`，或由 `render_preview` 的 `views`、`objects` 与 `shading` 组成的对象）且代码未抛出异常时，再附上 `render_preview` 据此渲染的小预览 |
 | `new_scene` | `empty` | 新场景中的对象，以及它清除的、`execute_python` 此前定义的名称；`empty` 默认为 `true`，为 `false` 时以 Blender 默认的立方体、相机和灯光开始 |
 | `open_blend` | `path` | 文件、其中的场景、对象数量和名称，以及它清除的、`execute_python` 此前定义的名称；文件中存储的脚本不会运行，加载失败的文件会保留当前打开的场景和这些名称 |
 | `save_blend` | `path` | 保存的路径和大小；省略 `path` 时保存当前文件，场景从未保存过则调用失败 |
@@ -133,7 +136,7 @@ Windows x64 版 Desktop 应用改为随附运行时的归档文件，放在 `run
 | `export_file` | `path`、`format`、`selection` | FBX、OBJ、STL 或 USD 文件的格式、路径和大小 |
 | `render_preview` | `width`、`height`、`view`、`views`、`objects`、`shading` | 一张预览图像，以及它的尺寸、视角、对象数量和世界范围，另有一条说明列出预览无法显示的已列出对象；`views` 把多个方向拼在这一张图像上 |
 | `render` | `path`、`width`、`height`、`engine`、`samples`、`camera`、`timeout_seconds` | 一张渲染图像，以及它的尺寸、引擎、相机、渲染耗时和保存的 PNG 路径 |
-| `python_api` | `identifier` | 从正在运行的 Blender 读取的某个 Blender Python API 名称的文档，最多 12,000 个字符 |
+| `python_api` | `identifier` | 从正在运行的 Blender 读取的某个 Blender Python API 名称的文档，最多 12,000 个字符；成员之下的名称（例如 `bpy.types.Scene.render.engine` 或 `bpy.data.objects.new`）会沿指针与集合属性找到拥有它的类型 |
 | `run_script` | `script`、`args`、`runs`、`blend`、`timeout_seconds` | 每次运行的结束方式，以及它的退出码、最后一行输出、文件和文件夹；单次运行时还有其输出的结尾（[脚本运行](#script-runs)） |
 | `edit_video` | `output`、`scenes`、`music`、`sounds`、`narration_db`、`duck_db`、`burn_captions`、`width`、`height`、`fps`、`draft`、`timeout_seconds` | 渲染出的 `.mp4` 与 `.srt` 文件、场景和镜头的时间线、音乐、警告，以及最多四张帧拼图（[视频剪辑](#video-edits)） |
 | `checkpoint` | 无 | 新检查点的编号 |
@@ -151,7 +154,7 @@ Windows x64 版 Desktop 应用改为随附运行时的归档文件，放在 `run
 
 宿主只运行一个 Blender MCP 服务器，该服务器为每个调用它的 Session 运行一个 Blender 工作进程（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）。每个 Session 的工作进程拥有自己的打开场景、`execute_python` 命名空间和一组检查点；同一个 Session 的调用按到达顺序逐个执行，其他 Session 的调用同时执行。通过 WASD Engine 的 MCP 服务器连接的 agent 彼此共享一个工作进程（与 WASD Engine 各 Session 的工作进程分开），除非调用传入名称 `session`：此时调用在 `project` 指定的游戏项目中该 agent 同名 Session 的工作进程中运行，因此同时工作的 agent（例如同一个 Claude Code 会话的多个子 agent）各自保留自己的场景（[连接的 agent 的 Session](../app-mcp/README.zh.md#connected-agents-sessions)）。这些状态在调用之间保留，直到 `new_scene` 或 `open_blend` 替换场景、`close_session` 退出 Blender，或工作进程在 `workerIdleTimeoutMs` 内没有调用而停止，或在另一个 Session 的调用等待工作进程时已有 `workerReclaimIdleMs` 没有调用而停止。替换场景时也会清除 `execute_python` 的名称，因为保存旧场景某一部分的名称（例如 `scene.render` 或 `mesh.vertices`）会指向已释放的内存：读取它会得到垃圾数据，通过它写入会使 Blender 崩溃。
 
-Session 的工作进程在其首次工具调用时启动，带有 Blender 的默认场景。崩溃、请求时限到期或正在运行的调用被取消，都会使工作进程停止并丢失未保存的更改。工作进程在调用期间停止时，该调用失败并说明状态已丢失，下一次调用启动新的工作进程。工作进程在空闲时停止，或因正在运行的调用被取消而停止时，下一次调用不执行，直接以该通知失败，再下一次调用才启动新的工作进程。MCP 服务器本身终止时，Blender 会在大约一秒内结束，即使正处于某次调用之中也是如此，执行的代码所启动的进程也随之结束。请在关键节点保存 `.blend` 文件。`close_session` 在该 Session 先前的调用之后停止它的工作进程，因此等待空闲工作进程的 Session 会立即得到它的位置，而不必等到它已有 `workerReclaimIdleMs` 没有调用（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）；指南告诉 agent 用完 Blender 后先保存再调用它，该 Session 的下一次调用会启动新的工作进程，不报告任何通知。
+Session 的工作进程在其首次工具调用时启动，带有 Blender 的默认场景。崩溃、请求时限到期或正在运行的调用被取消，都会使工作进程停止并丢失未保存的更改。工作进程在调用期间停止时，该调用失败并说明状态已丢失，下一次调用启动新的工作进程。工作进程在两次调用之间停止时（`workerIdleTimeoutMs` 内没有调用、为其他 Session 正在等待的调用、为释放内存、自行退出，或因正在运行的调用被取消），下一次调用若属于替换场景、读取或展示整个场景、或不使用场景的工具（`new_scene`、`open_blend`、`scene_info`、`render_preview`、`python_api`、`build_models`、`run_script`、`edit_video` 与 `close_session`），会在新的工作进程中执行，其结果以该通知开头；其他工具作用于场景中的内容，其下一次调用不执行，直接以该通知失败，并提示重新打开或重建所需内容，再下一次调用才启动新的工作进程。MCP 服务器本身终止时，Blender 会在大约一秒内结束，即使正处于某次调用之中也是如此，执行的代码所启动的进程也随之结束。请在关键节点保存 `.blend` 文件。`close_session` 在该 Session 先前的调用之后停止它的工作进程，因此等待空闲工作进程的 Session 会立即得到它的位置，而不必等到它已有 `workerReclaimIdleMs` 没有调用（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）；指南告诉 agent 用完 Blender 后先保存再调用它，该 Session 的下一次调用会启动新的工作进程，不报告任何通知。
 
 <a id="game-add-ons"></a>
 ### 游戏扩展
@@ -179,7 +182,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 `run_script` 在独立的 Blender 进程中运行一个 Python 文件，运行方式与 `blender --background --factory-startup --python <file> -- <args>` 相同：适用于批量工作（例如处理大量模型或动画），以及否则会长时间占用 Session 工作进程的长任务。每次运行从 Blender 的默认场景开始，或从 `blend` 指定的 `.blend` 文件开始（打开该文件时不运行其中存储的脚本），并随脚本结束而结束；它从不读取或更改 Session 的场景。脚本以 `__main__` 身份在自己所在的文件夹中运行，该文件夹也排在 `sys.path` 的最前面，`sys.argv` 被设为 `[<script>, '--', <args>...]`，并且可以像 `execute_python` 的代码一样导入 `wasd_addons` 和 `wasd_model` 库。运行的退出码即脚本的退出码：脚本运行结束时为 0；脚本调用 `sys.exit` 时为传入的值；该值超出 0 到 255 的范围或发生未捕获的异常时为 1，异常的 traceback 从脚本的第一帧开始。
 
-`args` 给出单次运行的参数；`runs` 是由包含 `args` 与 `name` 的 1 到 64 个条目组成的列表，改为按每个条目各运行一次脚本。所有调用的运行共享服务器的运行位置，数量为 `maxScripts`、`scriptMemoryBytes` 与 `scriptCores` 经 `processLimit` 得出的上限，按到达顺序分配：按默认设置，8 GiB 内存、8 个逻辑处理器的电脑同时运行四个，只有 4 个逻辑处理器的电脑运行两个。只有电脑可用内存不少于 `minAvailableMemoryBytes` 时运行才会启动；否则它不启动，其结果说明原因。`timeout_seconds` 限制每次运行，默认为 `requestTimeoutMs`；一次调用的所有运行都在 `toolCallTimeoutMs` 减去 30 s 之内结束：届时尚未开始的运行不再开始（包括仍在等待其他调用的运行所占位置的运行，结果会立即将其报告为 `not-started`），仍在运行的运行被停止。被取消的调用会停止其运行。
+`args` 给出单次运行的参数；`runs` 是由包含 `args` 与 `name` 的 1 到 64 个条目组成的列表，改为按每个条目各运行一次脚本。所有调用的运行共享服务器的运行位置，数量为 `maxScripts`、`scriptMemoryBytes` 与 `scriptCores` 经 `processLimit` 得出的上限，按到达顺序分配：按默认设置，8 GiB 内存、8 个逻辑处理器的电脑同时运行四个，只有 4 个逻辑处理器的电脑运行两个。只有电脑可用内存不少于 `minAvailableMemoryBytes` 时运行才会启动；否则它不启动，其结果说明原因。`timeout_seconds` 限制每次运行，默认为 `requestTimeoutMs`；一次调用的所有运行都在 `toolCallTimeoutMs` 减去 30 s 之内结束：届时尚未开始的运行不再开始（包括仍在等待其他调用的运行所占位置的运行，结果会立即将其报告为 `not-started`），仍在运行的运行被停止。被取消的调用会停止其运行。没有任何运行完成的调用为错误结果：每次运行都以非 0 的退出码结束时（例如脚本抛出未捕获的异常或调用 `sys.exit`，或 Blender 无法打开 `blend` 文件），其失败代码为 `SCRIPT_ERROR`；每次运行都在其时限处被停止时，失败代码为 `WORKER_TIMEOUT`。
 
 每次调用把结果保存在 `dataRoot` 下的 `script-runs/<time>-<6 位十六进制数字>/` 中：`summary.json` 是该调用的报告；每次运行各有一个文件夹 `<n>` 或 `<n>-<name>`，其中 `output.log` 合并保存该运行的标准输出与标准错误（最多 `scriptLogBytes`），`files/` 用于存放运行写出的文件，运行从环境变量 `WASD_OUTPUT_DIR` 得到它的路径。每次运行还有一个 `blender-user` 文件夹作为其 `BLENDER_USER_RESOURCES`，以及一个 `tmp` 文件夹作为其 `TMPDIR`、`TEMP` 与 `TMP`，存放 Blender 和 Python 的 `tempfile` 的临时文件；两者都在运行结束时删除，运行被停止时也是如此，当时无法删除的文件夹随调用的文件夹一并删除。结果说明每次运行的结束方式（`finished`、`failed`、`timed-out` 或 `not-started`），以及它的退出码或信号、最后一行输出和最多 5 个文件；单次运行时列出最多 50 个文件，并引用其输出的最后 6,000 个字符。没有任何运行完成时，结果为错误结果。
 
@@ -196,9 +199,9 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 构建只替换由构建写出的文件。在脚本运行之前，以及文件就位之前，构建都会检查：测量数据路径上的 `.json` 含有测量数据以外的内容时（无论 `replace` 为何），或者模型未设置 `replace` 而其路径上的 `.glb` 或 `.blend` 不是那里的测量数据记录了其 SHA-256 的那个文件时（例如在会话中绑定了骨骼的 `.blend` 或从中导出的 `.glb`，或者那里没有测量数据），构建使模型失败，且不写出任何文件。其错误写明它保留的每个文件，并说明应给模型其他路径或设置 `replace`。构建开始记录 SHA-256 之前的测量数据，代表比它们新不超过 2 s 的 `.glb` 或 `.blend`、大小与其所记相同的 `.glb`，以及没有骨架、只含其所列动作的 `.blend`。在会话中调用的 `finish` 会替换 `.glb` 和 `.blend`，除非传入 `replace=False`，但从不替换这样的 `.json`。
 
-给出 `sheet`（一个 `.png` 路径）时，再用一次运行根据导出的 `.glb` 文件渲染一张总览图，包含构建成功的模型和 `sheet_with` 中先前调用的 `.glb` 文件（最多 24 个）：它是至多四列的网格，每个模型在自己的格子中取景，并标有名称、以米为单位的尺寸，以及把其尺寸与一个 1.8 m 人形相比较的标记；整张图长边不超过 1,568 像素，总计不超过 `sheetMaxPixels` 像素（默认 1,150,000），`graphics_review` 能以完整细节读取这一大小。工具在第一次运行开始之前删除 `sheet` 处已有的文件，因此没有生成总览图的调用不会在该名称下留下旧图。若 `sheet` 位于游戏项目的 `.wasdengine/sheets` 文件夹中（如指南所建议），在总览图的运行之前，工具会创建该文件夹，并用 `@deepseek-ai/dsh-game-mcp/kit` 的 `markSheetsFolder` 写入空的 `.gdignore` 和忽略其中 JPEG 与 PNG 图片的 `.gitignore`（文件夹已有时不写），因此 Godot 不导入任何总览图，git 也不列出它们，被停止的总览图运行留在总览图旁的工作文件也不例外。
+给出 `sheet`（一个 `.png` 路径）时，再用一次运行根据导出的 `.glb` 文件渲染一张总览图，包含构建成功的模型和 `sheet_with` 中先前调用的 `.glb` 文件（最多 24 个）：它是至多四列的网格，每个模型在自己的格子中取景，并标有名称、以米为单位的尺寸，以及把其尺寸与一个 1.8 m 人形相比较的标记；整张图长边不超过 1,568 像素，总计不超过 `sheetMaxPixels` 像素（默认 1,150,000），`graphics_review` 能以完整细节读取这一大小。不存在的 `sheet_with` 文件不会出现在总览图上，结果的最后一句会列出它。工具在第一次运行开始之前删除 `sheet` 处已有的文件，因此没有生成总览图的调用不会在该名称下留下旧图。若 `sheet` 位于游戏项目的 `.wasdengine/sheets` 文件夹中（如指南所建议），在总览图的运行之前，工具会创建该文件夹，并用 `@deepseek-ai/dsh-game-mcp/kit` 的 `markSheetsFolder` 写入空的 `.gdignore` 和忽略其中 JPEG 与 PNG 图片的 `.gitignore`（文件夹已有时不写），因此 Godot 不导入任何总览图，git 也不列出它们，被停止的总览图运行留在总览图旁的工作文件也不例外。
 
-结果文本先给出调用耗时和同时运行的模型数，然后给出每个模型的尺寸、三角面数和 `.glb` 大小，带每米像素数的纹理，材质，与脚本所要求颜色并列的烘焙颜色，带枢轴点的部件，空物体、碰撞盒和平铺周期（均以米为单位，采用 Godot 的坐标轴），以及指出看起来有问题之处的提示；失败的模型给出其错误以及脚本的文件名、行号和代码，运行留下工具无法读取的 `report.json` 或 `error.json` 的模型会说明这一点以及其文件是否已写出，超过自身时限的模型给出 `TIMED OUT after <limit> s` 和其最后一行输出，因调用的时间用完而被停止的模型给出 `STOPPED after <seconds> s, when the call's <seconds> seconds ran out`，并有一句结尾说明应在模型更少的调用中重新构建被停止的模型。保留了源文件副本的调用会写出这些副本所在的文件夹，无法制作的副本会给出其错误；无论如何，模型都已构建。没有生成的总览图会给出原因和生成方法：用其中一个模型、`sheet` 以及放在 `sheet_with` 中的其他 `.glb` 文件再调用一次。收尾步骤对一个模型的 `.glb`、`.blend`、`.json` 以及该运行的 `report.json` 和图片要么全部写出，要么全不写出，因此只有在每个文件都已就位时模型才算构建成功，只有在没有任何文件改变时才算失败。Blender 自身的输出保留在每次运行的 `output.log` 中，每次运行在 `script-runs/` 下的文件夹保存驱动脚本写出的 `report.json` 或 `error.json` 以及图片。随后是图像：除非 `pictures` 为 `false`，否则按 `models` 的顺序给出每个构建成功的模型的 JPEG 图片，边长为 `modelPictureEdge` 的两倍（默认 768 像素）的正方形，包含从左前上方和右后上方看到的模型、玩家在火把光下以视线高度看到的模型，以及带轮廓的特写；最后是 JPEG 格式的总览图。没有任何模型构建成功时，结果为错误结果。
+结果文本先给出调用耗时和同时运行的模型数，然后给出每个模型的尺寸、三角面数和 `.glb` 大小，带每米像素数的纹理，材质，与脚本所要求颜色并列的烘焙颜色，带枢轴点的部件，空物体、碰撞盒和平铺周期（均以米为单位，采用 Godot 的坐标轴），以及指出看起来有问题之处的提示；失败的模型给出其错误以及脚本的文件名、行号和代码，运行留下工具无法读取的 `report.json` 或 `error.json` 的模型会说明这一点以及其文件是否已写出，超过自身时限的模型给出 `TIMED OUT after <limit> s` 和其最后一行输出，因调用的时间用完而被停止的模型给出 `STOPPED after <seconds> s, when the call's <seconds> seconds ran out`，并有一句结尾说明应在模型更少的调用中重新构建被停止的模型。保留了源文件副本的调用会写出这些副本所在的文件夹，无法制作的副本会给出其错误；无论如何，模型都已构建。没有生成的总览图会给出原因和生成方法：用其中一个模型、`sheet` 以及放在 `sheet_with` 中的其他 `.glb` 文件再调用一次。收尾步骤对一个模型的 `.glb`、`.blend`、`.json` 以及该运行的 `report.json` 和图片要么全部写出，要么全不写出，因此只有在每个文件都已就位时模型才算构建成功，只有在没有任何文件改变时才算失败。Blender 自身的输出保留在每次运行的 `output.log` 中，每次运行在 `script-runs/` 下的文件夹保存驱动脚本写出的 `report.json` 或 `error.json` 以及图片。随后是图像：除非 `pictures` 为 `false`，否则按 `models` 的顺序给出每个构建成功的模型的 JPEG 图片，边长为 `modelPictureEdge` 的两倍（默认 768 像素）的正方形，包含从左前上方和右后上方看到的模型、玩家在火把光下以视线高度看到的模型，以及带轮廓的特写；最后是 JPEG 格式的总览图。没有任何模型构建成功时，结果为错误结果；每个模型的脚本都抛出异常时，其失败代码为 `SCRIPT_ERROR`。
 
 <a id="model-uploads"></a>
 ### 模型上传
@@ -234,7 +237,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 | `payload/<hash>/wasd_model/` | 模型库及其纹理集的副本，`WASD_MODEL_LIBRARY` 把它的父文件夹告知每个工作进程和每次运行；`<hash>` 是对其中文件的路径和字节计算的 SHA-256 的前 16 位十六进制数字 | 库不变时复用；早期版本保留 |
 | `runtime/<version>/` | Windows 版 Desktop 应用以归档随附、首次使用时解包的 bpy 运行时；先解包到 `.partial-<8 个十六进制数字>` 同级文件夹，再重命名到位 | 应用随附该版本期间保留；另一个版本就位后，启动时会删除它 |
 | `uv-python/` | uv 为 `bpy` 后端安装的 Python | 保留 |
-| `venv-py<pythonVersion>-bpy<bpyVersion>/` | `bpy` 环境，先在同级的 `.partial-<uuid>` 目录中构建，再重命名到位；该位置上 Python 不可执行的目录会先被移到同级的 `.stale-<uuid>` 目录 | 保留；插件只删除被移开的目录 |
+| `venv-py<pythonVersion>-bpy<bpyVersion>/` | `bpy` 环境，先在同级的 `.partial-<uuid>` 目录中构建，再重命名到位；该位置上 Python 不可执行的目录会先被移到同级的 `.stale-<uuid>` 目录 | 保留；插件只删除被移开的目录，Windows 上含有正在使用的文件的则保留 |
 | `workers/<pid>/<n>/` | 工作进程的工作目录 | 工作进程停止后删除；服务器启动时删除已退出的服务器进程的文件夹 |
 | `previews/` | `render_preview` 图像（包括 `execute_python` 的 `preview`）、拼合预览中每个视角的文件，以及 `render` 图像的缩小副本 | 调用返回时删除 |
 | `renders/<time>-<id>.png` | 未提供 `path` 的 `render` 调用的输出 | 保留 |
@@ -398,7 +401,7 @@ The other tools work on a Blender session, for rigs, animation, and changes to a
 
 #### 模型可见内容
 
-每个结果包含一个文本块，`render_preview`、`render` 以及带 `preview` 的 `execute_python` 另附一张图像：渲染出的 PNG 最长边不超过 1,568 像素（`execute_python` 的预览为 `executePreviewMaxEdge` 像素）且文件不超过 3 MiB 时直接使用该文件，否则使用缩小到该边长的副本，格式为 PNG，PNG 仍超过 3 MiB 时改为 JPEG；`render` 的文本会写明副本尺寸。每次工作进程启动后，下一个结果以 `Blender <version> started (<runtime>, Python <python>) with its default scene.` 开头，其中 `<runtime>` 为 `the bpy module that WASD Engine ships`、`bpy module` 或 `Blender app`；首次使用时，它前面还有 bpy 安装或解包提示；bpy 模块无法安装、解包或启动而由已安装的 Blender 代替时，前面同样有相应提示。`new_scene` 与 `open_blend` 清除了 `execute_python` 的名称时，其文本末尾会列出这些名称。`run_script` 的结果只有文本：先是其准备 Blender 时的提示（例如首次使用时的安装），然后是该调用的各次运行；它既不启动工作进程，也不报告工作进程的启动。`edit_video` 的结果在文本之外最多附上四张 JPEG 帧拼图，排不下的剪辑以渲染器的消息作为错误结果返回。`build_models` 的结果同样先给出其准备 Blender 时的提示，然后是该调用的概要行、每个模型的各行，以及文件位置和图片内容的说明，并附上每个构建成功的模型的 JPEG 图片，最后是总览图；没有构建成任何模型的调用以同样的文本作为错误结果返回。错误结果携带失败信息：安装失败会说明如何安装 uv 或 Blender，或如何修复随附的运行时，工作进程失败会给出错误码，并在有内容时附上 traceback 和最近的工作进程输出。[MCP 客户端](../../mcp/mcp-client/README.zh.md#model-experience)只在声明支持图像输入的模型路由上准入图像，其他路由收到诊断文本。
+每个结果包含一个文本块，`render_preview`、`render` 以及带 `preview` 的 `execute_python` 另附一张图像：渲染出的 PNG 最长边不超过 1,568 像素（`execute_python` 的预览为 `executePreviewMaxEdge` 像素）且文件不超过 3 MiB 时直接使用该文件，否则使用缩小到该边长的副本，格式为 PNG，PNG 仍超过 3 MiB 时改为 JPEG；`render` 的文本会写明副本尺寸。每次工作进程启动后，下一个结果以 `Blender <version> started (<runtime>, Python <python>) with its default scene.` 开头，其中 `<runtime>` 为 `the bpy module that WASD Engine ships`、`bpy module` 或 `Blender app`；首次使用时，它前面还有 bpy 安装或解包提示；bpy 模块无法安装、解包或启动而由已安装的 Blender 代替时，前面同样有相应提示。一次丢失该 Session 场景的停止之后，结果以说明此事的通知开头（[工作进程失败结果](../app-mcp/README.zh.md#model-experience)）。`new_scene` 与 `open_blend` 清除了 `execute_python` 的名称时，其文本末尾会列出这些名称。`run_script` 的结果只有文本：先是其准备 Blender 时的提示（例如首次使用时的安装），然后是该调用的各次运行；它既不启动工作进程，也不报告工作进程的启动。`edit_video` 的结果在文本之外最多附上四张 JPEG 帧拼图，排不下的剪辑以渲染器的消息作为错误结果返回。`build_models` 的结果同样先给出其准备 Blender 时的提示，然后是该调用的概要行、每个模型的各行，以及文件位置和图片内容的说明，并附上每个构建成功的模型的 JPEG 图片，最后是总览图；没有构建成任何模型的调用以同样的文本作为错误结果返回。错误结果携带失败信息：安装失败会说明如何安装 uv 或 Blender，或如何修复随附的运行时，工作进程失败会给出错误码，并在有内容时附上 traceback 和最近的工作进程输出。[MCP 客户端](../../mcp/mcp-client/README.zh.md#model-experience)只在声明支持图像输入的模型路由上准入图像，其他路由收到诊断文本。
 
 #### Token 影响
 
@@ -415,7 +418,7 @@ The other tools work on a Blender session, for rigs, animation, and changes to a
 以下限制描述 Blender 工具当前的不足。
 
 - **连接的 agent 除非指明会话，否则共享一个 Blender** — 通过 WASD Engine 的 MCP 服务器连接、调用时未传入 `session` 的 agent 共用一个打开的场景、Python 命名空间和一组检查点，因此其中一个可能修改或替换另一个的场景，或用 `close_session` 退出它，一次耗时的渲染也会推迟其他 agent 的调用。
-- **空闲的 Session 会丢失场景** — Session 的工作进程在 `workerIdleTimeoutMs` 内没有调用时停止，在另一个 Session 等待工作进程时已有 `workerReclaimIdleMs` 没有调用而停止，或在另一个 Session 启动时发现电脑内存不足而停止，未保存的场景随之丢失。
+- **空闲的 Session 会丢失场景** — Session 的工作进程在 `workerIdleTimeoutMs` 内没有调用时停止，在另一个 Session 等待工作进程时已有 `workerReclaimIdleMs` 没有调用而停止，或在另一个 Session 启动时发现电脑内存不足而停止，未保存的场景随之丢失；该 Session 下一次调用作用于场景的工具时不执行而失败，并说明这一点。
 - **没有窗口** — 工具不提供视口、界面，也不提供窗口或区域截图，需要窗口的操作符会失败；`render_preview` 是查看场景的唯一方式，`render` 需要相机。
 - **脚本运行只持续一次工具调用** — `run_script` 调用会等待其运行结束，所有运行都在 `toolCallTimeoutMs` 减去 30 s（默认 870 s）之内结束；更长的任务需要更大的预算或多次调用。
 - **视频剪辑在一次工具调用内完成** — `edit_video` 在其 `timeout_seconds`（默认 `requestTimeoutMs`，最多 `toolCallTimeoutMs` 减去 30 秒）内渲染；很长或很大的视频可能需要缩小尺寸或分段。

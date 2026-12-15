@@ -289,7 +289,7 @@ posix('starting', () => {
   it('refuses a harness speaking another protocol', async () => {
     const { run } = await start({ game: { protocol: 1 } })
     await run.started()
-    expect(run.view()).toMatchObject({ phase: 'failed', message: 'The game harness speaks protocol 1; this Host speaks 2.' })
+    expect(run.view()).toMatchObject({ phase: 'failed', message: 'The game harness speaks protocol 1; this Host speaks 3.' })
   })
 
   it('reports the layer of a windowless game and ignores one that a windowed game names', async () => {
@@ -394,15 +394,16 @@ posix('messages and requests', () => {
   it('ignores stray images and late answers', async () => {
     const { run } = await running({ game: { stray: 'eval', statusIntervalMs: 40, replies: { tree: 'slow:400' } } }, { requestTimeoutMs: 200 })
     expect(await run.evaluate('1', undefined, signal)).toMatchObject({ valueType: 'String' })
-    await expect(run.tree(undefined, 1, 1, signal)).rejects.toThrow('The game did not answer tree within 0.2 s.')
+    await expect(run.tree(undefined, 1, 1, signal)).rejects.toMatchObject({ message: 'The game did not answer tree within 0.2 s.', code: 'GODOT_REQUEST_TIMEOUT' })
     await tick(400)
     expect(await run.evaluate('2', undefined, signal)).toMatchObject({ value: '2' })
   })
 
   it('reports refused requests with or without a reason', async () => {
     const { run } = await running({ game: { replies: { eval: 'error', tree: 'noerror' } } })
-    await expect(run.evaluate('x', undefined, signal)).rejects.toThrow(new GodotRequestError('fake eval failure'))
-    await expect(run.tree(undefined, 1, 1, signal)).rejects.toThrow('The game refused the request.')
+    await expect(run.evaluate('x', undefined, signal)).rejects.toThrow(new GodotRequestError('fake eval failure', 'GODOT_REQUEST_REFUSED'))
+    await expect(run.evaluate('x', undefined, signal)).rejects.toMatchObject({ name: 'GodotRequestError', code: 'GODOT_REQUEST_REFUSED' })
+    await expect(run.tree(undefined, 1, 1, signal)).rejects.toMatchObject({ message: 'The game refused the request.', code: 'GODOT_REQUEST_REFUSED' })
   })
 
   it('cancels a request on abort', async () => {
@@ -432,17 +433,64 @@ posix('messages and requests', () => {
     ])
   })
 
-  it('fails waiting requests when the game stops responding, but not while it keeps sending', async () => {
+  it('ends a game that stops responding while requests wait for it as crashed, but not while it keeps sending', async () => {
     const lively = await running({ game: { statusIntervalMs: 40, replies: { wait: 'none' } } }, { requestTimeoutMs: 200 })
     const controller = new AbortController()
     const waiting = lively.run.wait({ seconds: 5 }, controller.signal)
     await tick(400)
     controller.abort(new Error('done waiting'))
     await expect(waiting).rejects.toThrow('done waiting')
+    expect(lively.run.view().phase).toBe('running')
     await lively.run.stop()
-    const frozen = await running({ game: { freezeOn: 'wait' } }, { requestTimeoutMs: 200 })
-    await expect(frozen.run.wait({ seconds: 5 }, signal)).rejects.toThrow(/The game stopped responding: it sent nothing for/u)
-    await until(async () => (await fakeRequests(frozen.project)).some(request => request.type === 'cancel'))
+    // A game that would not act on a quit request still ends at once.
+    const frozen = await running({ game: { freezeOn: 'wait', onQuit: 'ignore', stdout: 'frozen game output\n' } }, { requestTimeoutMs: 200, stopGraceMs: 5000 })
+    const hang = 'The game stopped responding: it sent nothing for \\d+(\\.\\d)? s, not even the report that it sends every second while a long frame keeps '
+      + 'it busy\\. Its whole process had stopped, as when the operating system holds a crashed game while it writes a crash report or security '
+      + 'software suspends it, or its connection to WASD Engine stalled, so WASD Engine ended it\\.'
+    const asked = Date.now()
+    const hung = frozen.run.wait({ seconds: 5 }, signal)
+    await expect(hung).rejects.toThrow(new RegExp(`^${hang} Call godot_run to start it again\\.$`, 'u'))
+    await expect(hung).rejects.toMatchObject({ code: 'GODOT_NOT_RESPONDING' })
+    await frozen.run.whenEnded()
+    expect(Date.now() - asked).toBeLessThan(4000)
+    expect(frozen.run.view()).toMatchObject({ phase: 'crashed', message: expect.stringMatching(new RegExp(`^${hang}\nLast output:\nfrozen game output$`, 'u')) as string })
+    expect((await fakeRequests(frozen.project)).some(request => request.type === 'quit')).toBe(false)
+    await expect(frozen.run.evaluate('x', undefined, signal)).rejects.toThrow(GodotRunStateError)
+  })
+
+  it('fails an answer that a stopped game never gives with why, also when its deadline comes due with the silence check', async () => {
+    const { run } = await running({ game: { freezeOn: 'screenshot', onQuit: 'ignore' } }, { requestTimeoutMs: 200, stopGraceMs: 5000 })
+    await run.evaluate('1', undefined, signal)
+    // The request goes out right after the game's last answer, and the Host then runs nothing else past its deadline,
+    // so the deadline and the silence check come due together.
+    const shot = run.screenshot(320, signal)
+    const until = Date.now() + 230
+    while (Date.now() < until) {
+      // The Host's event loop is busy.
+    }
+    await expect(shot).rejects.toThrow(/^The game stopped responding: it sent nothing for .* Call godot_run to start it again\.$/u)
+    await run.whenEnded()
+    expect(run.view().phase).toBe('crashed')
+  })
+
+  it('reads what the game sent while the Host itself was busy before it judges the game silent', async () => {
+    const { run } = await running({ game: { statusIntervalMs: 40 } }, { requestTimeoutMs: 300 })
+    // Right after the Host read a status, it sends a request and then runs nothing else for longer than requestTimeoutMs,
+    // so the request's silence check comes late while the game's answer and statuses wait to be read.
+    const answer = await new Promise<Promise<unknown>>((resolve) => {
+      const unsubscribe = run.subscribe((event) => {
+        if (event.type !== 'view') return
+        unsubscribe()
+        const waiting = run.wait({ seconds: 0.05 }, signal)
+        const until = Date.now() + 450
+        while (Date.now() < until) {
+          // The Host's event loop is busy.
+        }
+        resolve(waiting)
+      })
+    })
+    expect(await answer).toMatchObject({ seconds: 0.05, timedOut: false })
+    expect(run.view().phase).toBe('running')
   })
 
   it('waits through a frame that the game reports busy, with its instantaneous requests, and warns of the long frame', async () => {
@@ -485,12 +533,17 @@ posix('messages and requests', () => {
     const sent = Date.now()
     await expect(run.wait({ seconds: 5 }, signal)).rejects.toThrow(new RegExp('^The game has spent \\d+(\\.\\d)? s in frame \\d+ without finishing it, '
       + 'so it answers nothing until it does\\. It still runs: a frame takes this long while the game compiles shaders or builds much at once, '
-      + 'and never ends while a script loops forever\\.$', 'u'))
+      + 'and never ends while a script loops forever\\. If the frame does not end, fix the game\'s script that loops without awaiting, then call '
+      + 'godot_run to restart the game\\.$', 'u'))
+    expect(run.view().phase).toBe('running')
     expect(Date.now() - sent).toBeGreaterThanOrEqual(1950)
     await until(async () => (await fakeRequests(project)).some(request => request.type === 'cancel'))
     // A request while the same frame lasts fails at once.
     const asked = Date.now()
-    await expect(run.evaluate('x', undefined, signal)).rejects.toThrow(/^The game has spent \d+(\.\d)? s in frame \d+ without finishing it/u)
+    await expect(run.evaluate('x', undefined, signal))
+      .rejects.toMatchObject({
+        message: expect.stringMatching(/^The game has spent \d+(\.\d)? s in frame \d+ without finishing it/u) as string, code: 'GODOT_BUSY_FRAME',
+      })
     expect(Date.now() - asked).toBeLessThan(500)
   })
 
@@ -536,6 +589,7 @@ posix('messages and requests', () => {
     const { run } = await start({ game: { connect: 'never' } })
     await until(() => run.view().phase === 'starting')
     await expect(run.evaluate('x', undefined, signal)).rejects.toThrow(new GodotRunStateError('The game is not accepting requests.'))
+    await expect(run.evaluate('x', undefined, signal)).rejects.toMatchObject({ name: 'GodotRunStateError', code: 'GODOT_NOT_RUNNING' })
     expect(() => { run.sendUserInput([{ wait: 0 }]) }).toThrow(GodotRunStateError)
   })
 })
@@ -754,6 +808,27 @@ posix('ending', () => {
     await held.run.evaluate('x', undefined, signal).catch(() => {})
     await held.run.whenEnded()
     expect(held.run.view()).toMatchObject({ phase: 'exited', exitCode: 0 })
+  })
+
+  it.each([
+    ['window', 'The game\'s window was closed, which quit the game.'],
+    ['game', 'The game quit by itself, as its code does with get_tree().quit(), such as on Escape or a Quit button.'],
+  ])('says why a game that quit without a stop request ended: %s', async (cause, message) => {
+    const { run } = await running({ game: { selfExitAfterMs: 300, exitCause: cause, replies: { wait: 'none' } } })
+    await expect(run.wait({ seconds: 5 }, signal)).rejects.toThrow(new GodotRunStateError(message))
+    await run.whenEnded()
+    expect(run.view()).toMatchObject({ phase: 'exited', exitCode: 0, message })
+  })
+
+  it('gives no reason for a game that quit without saying why, or that the Host stopped', async () => {
+    const silent = await running({ game: { selfExitAfterMs: 100, exitCause: 'none' } })
+    await silent.run.whenEnded()
+    expect(silent.run.view()).toMatchObject({ phase: 'exited', exitCode: 0 })
+    expect(silent.run.view().message).toBeUndefined()
+    const stopped = await running({ game: {} })
+    await stopped.run.stop()
+    expect(stopped.run.view()).toMatchObject({ phase: 'exited' })
+    expect(stopped.run.view().message).toBeUndefined()
   })
 
   it('stops a game that closes its connection without exiting', async () => {

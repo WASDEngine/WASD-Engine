@@ -15,6 +15,7 @@ export interface BlenderServerOptions extends AppServerOptions {
   readonly uvPath: string
   readonly blenderPath: string
   readonly startupTimeoutMs: number
+  readonly firstStartupTimeoutMs: number
   /** Absolute folder of the game add-on store, or empty. */
   readonly addonStore: string
   readonly maxScripts: number

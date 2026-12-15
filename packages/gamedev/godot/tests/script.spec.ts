@@ -241,8 +241,27 @@ describe('godot_script runs', () => {
     expect((await fakeLog(c.project)).filter(line => line.scripted === true)).toEqual([])
   })
 
+  it('starts a run once memory is available again, within the wait for it', async () => {
+    composition = await compose({
+      config: { maxScripts: 1, minAvailableMemoryBytes: 1024 ** 3, memoryWaitMs: 10_000, memoryRecheckMs: 20 },
+    })
+    const c = composition
+    await mkdir(join(c.project, 'tests'), { recursive: true })
+    await writeFile(join(c.project, 'tests', 'run.gd'), 'extends SceneTree\n')
+    await configureFake(c.project, { script: { stdout: 'ok\n' } })
+    const memory = vi.spyOn(process, 'availableMemory')
+    // The second run finds too little memory available at first.
+    memory.mockReturnValue(64 * 1024 ** 3).mockReturnValueOnce(64 * 1024 ** 3).mockReturnValueOnce(1024)
+    try {
+      const result = await callTool(c, 'godot_script', { script: 'res://tests/run.gd', runs: [{ name: 'first' }, { name: 'second' }] })
+      expect((result.value as RunsValue).runs.map(run => run.status)).toEqual(['finished', 'finished'])
+    } finally {
+      memory.mockRestore()
+    }
+  })
+
   it('reports a run that could not start beside the runs that did', async () => {
-    composition = await compose({ config: { maxScripts: 1, minAvailableMemoryBytes: 1024 ** 3 } })
+    composition = await compose({ config: { maxScripts: 1, minAvailableMemoryBytes: 1024 ** 3, memoryWaitMs: 0 } })
     const c = composition
     await mkdir(join(c.project, 'tests'), { recursive: true })
     await writeFile(join(c.project, 'tests', 'run.gd'), 'extends SceneTree\n')

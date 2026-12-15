@@ -10,6 +10,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { AttachmentStore, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { holdCaptureFile, newScreenshotFile, type CaptureFile } from './captures.ts'
+import { argumentError } from './errors.ts'
 import { resolveResFile } from './project.ts'
 import type { GodotRun, ScreenshotRegion } from './run.ts'
 import type { GodotSession } from './runs.ts'
@@ -273,11 +274,11 @@ interface SaveArgs {
  * Check the arguments that name the file a call saves its capture to.
  * @param args - the call's arguments.
  * @param extension - the extension that a path must end in, such as `.png`.
- * @throws Error for both `path` and `save`, or a path with another extension.
+ * @throws {GodotError} `GODOT_ARGUMENT` for both `path` and `save`, or a path with another extension.
  */
 export function checkSaveArgs(args: SaveArgs, extension: string): void {
-  if (args.path !== undefined && args.save === true) throw new Error('Give path or save, not both.')
-  if (args.path !== undefined && extname(args.path).toLowerCase() !== extension) throw new Error(`path must end in ${extension}.`)
+  if (args.path !== undefined && args.save === true) throw argumentError('Give path or save, not both.')
+  if (args.path !== undefined && extname(args.path).toLowerCase() !== extension) throw argumentError(`path must end in ${extension}.`)
 }
 
 /**
@@ -290,8 +291,8 @@ export function checkSaveArgs(args: SaveArgs, extension: string): void {
  * @param extension - the file's extension, such as `.png`.
  * @param signal - cancellation.
  * @returns the held file, or undefined for a call that saves nothing.
- * @throws Error when the path is a folder, a file that the call may not replace, or a `res://` path that leads out of
- *   the project.
+ * @throws {GodotError} `GODOT_ARGUMENT` when the path is a folder or a file that the call may not replace, and
+ *   {GodotProjectError} for a `res://` path that leads out of the project.
  */
 export async function holdSaveFile(
   host: GodotToolHost, agent: Agent, run: GodotRun, args: SaveArgs, extension: string, signal: AbortSignal,

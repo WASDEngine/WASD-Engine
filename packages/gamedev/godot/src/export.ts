@@ -64,9 +64,11 @@ import { dirname, extname, isAbsolute, join, parse, relative, resolve, sep } fro
 import { fileURLToPath } from 'node:url'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { z } from 'zod'
 import { turnOffBlenderImport } from './blender-import.ts'
 import { runGodotCommand, type GodotCommandOutcome } from './command.ts'
+import { GODOT_ERROR } from './errors.ts'
 import { nameIdentifier, newAppIdentifier, storedAppIdentifier, withAppIdentifier, type AppIdentifierPlatform } from './identifiers.ts'
 import { iosBinaryName, removeTeam, UNSET_TEAM_ID } from './ios.ts'
 import { parseProjectWindow } from './launch.ts'
@@ -286,9 +288,17 @@ export type MobileExportOptions = ExportOptions & ({
   readonly appleTeamId: string | undefined
 })
 
-/** An export that produced no playable build; the message carries Godot's last output. */
-export class GodotExportError extends Error {
+/** An export that produced no playable build; the message carries Godot's last output. Its code is `GODOT_EXPORT_FAILED`. */
+export class GodotExportError extends HarnessError {
   override name = 'GodotExportError'
+
+  /**
+   * @param message - why, for the model.
+   * @param options - the failure that caused it.
+   */
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, GODOT_ERROR.exportFailed, options)
+  }
 }
 
 /**

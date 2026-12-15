@@ -53,7 +53,7 @@ describe('replyParser', () => {
 
 describe('defineAppTool and workerParams', () => {
   it('keeps the declaration and passes only the given arguments', async () => {
-    const declared = { name: 'echo', description: 'Echo the text.', input: { text: z.string() }, run: async (args: { text: string }) => ({ text: args.text }) }
+    const declared = { name: 'echo', afterLostState: 'run' as const, description: 'Echo the text.', input: { text: z.string() }, run: async (args: { text: string }) => ({ text: args.text }) }
     const tool = defineAppTool(declared)
     expect(tool).toBe(declared)
     await expect(tool.run({ text: 'hi' }, signal)).resolves.toEqual({ text: 'hi' })
@@ -124,9 +124,9 @@ describe('executePythonTool', () => {
     const traceback = 'Traceback (most recent call last):\n  File "<execute_python>", line 1\nValueError: boom\n'
     const error = { type: 'ValueError', message: 'boom', traceback }
     const raised = executePythonTool(dependencies({ result: null, output: 'partial\n', seconds: 0, error }), TEXT)
-    await expect(raised.run({ code: 'raise ValueError("boom")' }, signal)).resolves.toEqual({ text: `${traceback.trim()}\n\noutput:\npartial\n`, isError: true })
+    await expect(raised.run({ code: 'raise ValueError("boom")' }, signal)).resolves.toEqual({ text: `${traceback.trim()}\n\noutput:\npartial\n`, isError: true, failure: 'SCRIPT_ERROR' })
     const bare = executePythonTool(dependencies({ result: null, output: '', seconds: null, error: { type: 'SystemExit', message: '3', traceback: '  ' } }), TEXT)
-    await expect(bare.run({ code: 'raise SystemExit(3)' }, signal)).resolves.toEqual({ text: 'SystemExit: 3', isError: true })
+    await expect(bare.run({ code: 'raise SystemExit(3)' }, signal)).resolves.toEqual({ text: 'SystemExit: 3', isError: true, failure: 'SCRIPT_ERROR' })
   })
 
   it('says when the code returned nothing and rejects a malformed reply', async () => {

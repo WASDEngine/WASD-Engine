@@ -428,12 +428,12 @@ describe('execute_python', () => {
   it('fails with the traceback first when the code raised', async () => {
     const traceback = 'Traceback (most recent call last):\n  File "<execute_python>", line 1, in <module>\nValueError: boom\n'
     const { run } = harness({ execute_python: { result: null, output: 'partial\n', seconds: 0, error: { type: 'ValueError', message: 'boom', traceback } } })
-    await expect(run('execute_python', { code: 'raise ValueError("boom")' })).resolves.toEqual({ text: `${traceback.trim()}\n\noutput:\npartial\n`, isError: true })
+    await expect(run('execute_python', { code: 'raise ValueError("boom")' })).resolves.toEqual({ text: `${traceback.trim()}\n\noutput:\npartial\n`, isError: true, failure: 'SCRIPT_ERROR' })
     const exit = harness({
       execute_python: { result: null, output: '', seconds: null, error: { type: 'SystemExit', message: 'the code called exit(3); the worker keeps running', traceback: '' } },
     })
     await expect(exit.run('execute_python', { code: 'raise SystemExit(3)' }))
-      .resolves.toEqual({ text: 'SystemExit: the code called exit(3); the worker keeps running', isError: true })
+      .resolves.toEqual({ text: 'SystemExit: the code called exit(3); the worker keeps running', isError: true, failure: 'SCRIPT_ERROR' })
   })
 
   it('says when the code returned nothing and rejects malformed replies', async () => {

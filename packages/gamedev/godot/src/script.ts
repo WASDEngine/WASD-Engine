@@ -12,8 +12,10 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { listFolderFiles } from '@deepseek-ai/dsh-app-mcp'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { runGodotCommand } from './command.ts'
+import { GODOT_ERROR } from './errors.ts'
 import { importFailure, type GodotImportOutcome } from './imports.ts'
 import { consoleLines, parseEngineOutput, type EngineOutputLine } from './output.ts'
 import { projectDataDirectory } from './project.ts'
@@ -64,9 +66,17 @@ const CALL_FOLDER = /^\d{8}T\d{9}Z-[0-9a-f]{6}$/u
 /** File that a call's folder holds while the call runs: the id of the Host process that runs it. */
 export const RUNNING_MARKER = '.running'
 
-/** A script request that cannot run, with a message for the model. */
-export class GodotScriptError extends Error {
+/** A script request that cannot run, with a message for the model. Its code is `GODOT_SCRIPT_NOT_RUN`. */
+export class GodotScriptError extends HarnessError {
   override name = 'GodotScriptError'
+
+  /**
+   * @param message - why, for the model.
+   * @param options - the failure that caused it.
+   */
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, GODOT_ERROR.scriptNotRun, options)
+  }
 }
 
 /** Parameters of a script run. */

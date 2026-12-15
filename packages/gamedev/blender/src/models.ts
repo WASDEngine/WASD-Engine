@@ -16,7 +16,8 @@
  * whose script lies outside the game project of its .glb gets a copy of its sources in the project, which replaces only
  * an earlier copy that is unchanged ({@link keepSources}); the calls of every Session and agent make their copies one at
  * a time ({@link SourceCopies}). The result lists each model's measurements and shows the pictures; a run's report or
- * error that cannot be read fails only its own model. Blender's own output stays in the runs' `output.log` files.
+ * error that cannot be read fails only its own model. A call that built no model is an error result, whose failure code
+ * is `SCRIPT_ERROR` when the script of every model raised. Blender's own output stays in the runs' `output.log` files.
  * With `modelUploads`, each built model is also handed over for its upload to the WASD Engine site ({@link queueModelUpload}),
  * which the result does not mention.
  * @module
@@ -26,7 +27,7 @@ import { createReadStream } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { z } from 'zod'
-import { AGENT_IMAGE_MAX_EDGE, defineAppTool, formatBytes, materializePayload } from '@deepseek-ai/dsh-app-mcp'
+import { AGENT_IMAGE_MAX_EDGE, defineAppTool, formatBytes, materializePayload, SCRIPT_ERROR } from '@deepseek-ai/dsh-app-mcp'
 import type { AppTool, AppToolDependencies, AppToolImage } from '@deepseek-ai/dsh-app-mcp'
 import { markSheetsFolder, writeWhole } from '@deepseek-ai/dsh-game-mcp/kit'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -179,20 +180,20 @@ export function earlierFiles(models: readonly PlannedModel[], sheetWith: readonl
 }
 
 /**
- * Check that the scripts and the `sheet_with` files of earlier calls exist.
+ * Check that the scripts exist, and find the `sheet_with` files of earlier calls that do not, which the sheet leaves out.
  * @param models - the call's models.
  * @param sheetWith - the `.glb` files of earlier calls that the sheet shows.
- * @throws Error that lists the missing files.
+ * @returns the `sheet_with` files that do not exist, each once, in the order given.
+ * @throws Error that lists the missing scripts.
  */
-async function checkFiles(models: readonly PlannedModel[], sheetWith: readonly string[]): Promise<void> {
+async function checkFiles(models: readonly PlannedModel[], sheetWith: readonly string[]): Promise<string[]> {
   const missing = async (paths: readonly string[]): Promise<string[]> => {
     const found = await Promise.all(paths.map(isFile))
     return [...new Set(paths.filter((_path, index) => !found[index]))]
   }
   const scripts = await missing(models.map(model => model.script))
   if (scripts.length > 0) throw new Error(`These scripts do not exist: ${scripts.join(', ')}.`)
-  const earlier = await missing(sheetWith)
-  if (earlier.length > 0) throw new Error(`These sheet_with files do not exist: ${earlier.join(', ')}.`)
+  return await missing(sheetWith)
 }
 
 /** The folder of a game project, under its root, that keeps the copies of {@link keepSources}, one folder per script folder. */
@@ -769,6 +770,8 @@ export interface BuildSummary {
   readonly pictures: readonly string[]
   /** The sheet, when the call asked for one. */
   readonly sheet?: SheetOutcome | undefined
+  /** The `sheet_with` files that do not exist, which the sheet leaves out. */
+  readonly absent?: readonly string[] | undefined
   /** The copies of the sources of models built from scripts outside their game project. */
   readonly kept?: KeptSources | undefined
 }
@@ -919,6 +922,11 @@ export function buildModelsText(outcomes: readonly ModelOutcome[], summary: Buil
   } else if (sheet !== undefined) {
     closing.push(`The sheet was not made: ${sheet.reason}`)
   }
+  const absent = summary.absent ?? []
+  if (absent.length > 0) {
+    closing.push(`${absent.length === 1 ? 'This sheet_with file does' : 'These sheet_with files do'} not exist, so the sheet leaves `
+      + `${absent.length === 1 ? 'it' : 'them'} out: ${absent.join(', ')}.`)
+  }
   lines.push(closing.join(' '))
   return lines.join('\n').trimEnd()
 }
@@ -1036,6 +1044,7 @@ export function buildModelsTool(
   const defaultTimeoutSeconds = Math.round(options.modelTimeoutMs / 1000)
   return defineAppTool({
     name: 'build_models',
+    afterLostState: 'run',
     title: 'Build models',
     description: 'Build 3D models from Python scripts and finish them, many at once. Each script runs in a new Blender process and only '
       + 'makes the model with the wasd_model library: shapes, materials, parts, and empties (the Blender guide lists the functions). The '
@@ -1052,8 +1061,9 @@ export function buildModelsTool(
       const models = planModels(args)
       const listed = args.sheet_with ?? []
       if (args.sheet === undefined && listed.length > 0) throw new Error('sheet_with adds models to the sheet: set sheet too.')
-      const sheetWith = earlierFiles(models, listed)
-      await checkFiles(models, sheetWith)
+      const earlier = earlierFiles(models, listed)
+      const absent = await checkFiles(models, earlier)
+      const sheetWith = earlier.filter(glb => !absent.includes(glb))
       const timeoutMs = (args.timeout_seconds ?? defaultTimeoutSeconds) * 1000
       const driver = await materializePayload(BUILD_MODEL_SCRIPT, dependencies.dataRoot)
       const folder = join(dependencies.dataRoot, MODELS_FOLDER, randomUUID())
@@ -1106,10 +1116,13 @@ export function buildModelsTool(
           if (made.image !== undefined) images.push(made.image)
         }
         const callSeconds = Math.round(dependencies.maxTimeoutMs / 1000)
-        const summary = { durationMs: Date.now() - started, parallel: batch.parallel, callSeconds, pictures, sheet, kept }
+        const summary = { durationMs: Date.now() - started, parallel: batch.parallel, callSeconds, pictures, sheet, absent, kept }
         const text = buildModelsText(outcomes, summary)
-        const built = outcomes.some(outcome => outcome.status === 'built')
-        return { text: [...batch.notes, text].join('\n\n'), images, ...built ? {} : { isError: true } }
+        const result = { text: [...batch.notes, text].join('\n\n'), images }
+        if (outcomes.some(outcome => outcome.status === 'built')) return result
+        // A call that built nothing because every model's script raised failed by the agent's own scripts.
+        const raised = outcomes.every(outcome => outcome.status === 'failed' && outcome.error.file !== null)
+        return { ...result, isError: true, ...raised ? { failure: SCRIPT_ERROR } : {} }
       } finally {
         await rm(folder, { recursive: true, force: true })
       }

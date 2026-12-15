@@ -10,6 +10,7 @@ import type { Stats } from 'node:fs'
 import { lstat, mkdir, open, rm, rmdir, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { argumentError, GODOT_ERROR, GodotError } from './errors.ts'
 import type { GodotProject } from './project.ts'
 
 /** Folder of a project where WASD Engine keeps its own files, such as the backups of removed add-ons. */
@@ -169,7 +170,7 @@ function existsMessage(path: string): string {
  * @param replace - whether the call may replace a file at the path.
  * @param extension - the file's extension, such as `.png`.
  * @returns the held file.
- * @throws Error when the path is a folder, or a file that the call may not replace.
+ * @throws {GodotError} `GODOT_ARGUMENT` when the path is a folder, or a file that the call may not replace.
  */
 export async function holdCaptureFile(path: string, replace: boolean, extension: string): Promise<CaptureFile> {
   let found
@@ -179,13 +180,13 @@ export async function holdCaptureFile(path: string, replace: boolean, extension:
     // Only a path that does not exist yet is free; any other failure stops the call.
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
-  if (found?.isDirectory() === true) throw new Error(`${path} is a folder; pass the path of a ${extension} file.`)
+  if (found?.isDirectory() === true) throw argumentError(`${path} is a folder; pass the path of a ${extension} file.`)
   const write = (data: Uint8Array): Promise<void> => writeFileAtomic(path, data, { mode: 0o644 })
   if (replace) return { path, write, release: () => Promise.resolve() }
-  if (found !== undefined) throw new Error(existsMessage(path))
+  if (found !== undefined) throw argumentError(existsMessage(path))
   const hold = await holdPath(path)
   // Another call or program created the file since the check.
-  if (hold === undefined) throw new Error(existsMessage(path))
+  if (hold === undefined) throw argumentError(existsMessage(path))
   return { path, write, release: () => hold.release() }
 }
 
@@ -264,7 +265,7 @@ async function screenshotsFolder(project: CaptureProject): Promise<string> {
  * Make a folder of WASD Engine's in a project, unless it exists.
  * @param path - absolute path of the folder, whose parent folder exists.
  * @param screenshots - the screenshots folder, which the refusal names.
- * @throws Error when something other than a folder, such as a file or a link, has the path.
+ * @throws {GodotError} `GODOT_ARGUMENT` when something other than a folder, such as a file or a link, has the path.
  */
 async function ownFolder(path: string, screenshots: string): Promise<void> {
   try {
@@ -273,7 +274,8 @@ async function ownFolder(path: string, screenshots: string): Promise<void> {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
     // A folder that has the name is WASD Engine's; anything else, also a link to a folder, is not.
     if (!(await lstat(path)).isDirectory()) {
-      throw new Error(`${path} is not a folder, so save cannot keep the image in ${screenshots}; move ${path} away, or pass path instead.`, { cause: error })
+      throw new GodotError(`${path} is not a folder, so save cannot keep the image in ${screenshots}; move ${path} away, or pass path instead.`,
+        GODOT_ERROR.argument, { cause: error })
     }
   }
 }

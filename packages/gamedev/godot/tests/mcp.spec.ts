@@ -294,22 +294,29 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
   }, TIMEOUT)
 
   it('holds connected agents to the run limit of WASD Engine\'s own Sessions', async () => {
-    const { client, project, godot } = await connected({}, { maxRuns: 1 })
+    const { client, project, godot } = await connected({}, { maxRuns: 1, runSlotWaitMs: 300 })
     await godot.run(brandString<SessionId>('owner'), {}, new AbortController().signal)
+    const asked = Date.now()
     const refused = await client.callTool({ name: 'godot_run', arguments: { project } })
+    expect(Date.now() - asked).toBeGreaterThanOrEqual(300)
     expect(refused.isError).toBe(true)
-    expect(text(refused)).toContain('1 Godot game already runs, as many as this computer runs at once; stop one before starting another.')
+    expect(text(refused)).toContain('1 Godot game of other Sessions kept running, as many as this computer runs at once, for the 1 second that this '
+      + 'start waited for one to end or make room. A game that an agent started makes room once it has gone unused for 1 minute. Call godot_run '
+      + 'again later, or ask the user to stop a game that they no longer need.')
   }, TIMEOUT)
 
   it('starts no game or check for a connected agent while the computer is short of memory', async () => {
-    const { client, project } = await connected({}, { minAvailableMemoryBytes: Number.MAX_SAFE_INTEGER })
+    const { client, project } = await connected({}, {
+      minAvailableMemoryBytes: Number.MAX_SAFE_INTEGER, memoryWaitMs: 200, memoryRecheckMs: 50,
+    })
+    const waited = 'so it did not start\\. WASD Engine waited 1 second for memory before it gave up\\.'
     await writeFile(join(project, 'player.gd'), 'extends Node\n')
     const run = await client.callTool({ name: 'godot_run', arguments: { project } })
     expect(run.isError).toBe(true)
-    expect(text(run)).toMatch(/ that starting the game needs, so it did not start\./u)
+    expect(text(run)).toMatch(new RegExp(` that starting the game needs, ${waited}`, 'u'))
     const check = await client.callTool({ name: 'godot_check', arguments: { project } })
     expect(check.isError).toBe(true)
-    expect(text(check)).toMatch(/ that starting a Godot script check needs, so it did not start\./u)
+    expect(text(check)).toMatch(new RegExp(` that starting a Godot script check needs, ${waited}`, 'u'))
   }, TIMEOUT)
 
   it('refuses a call without a usable project', async () => {
@@ -328,6 +335,23 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     const empty = await client.callTool({ name: 'godot_run', arguments: { project: join(dir.root, 'empty') } })
     expect(empty.isError).toBe(true)
     expect(text(empty)).toContain('No project.godot in')
+  }, TIMEOUT)
+
+  it('reports the code of each refusal: an argument, a folder without a project, and a game that does not run', async () => {
+    const { client, ctx, dir, project } = await connected()
+    const codes: Array<[string, string | undefined]> = []
+    ctx.on('game-mcp/tool-result', (result) => { codes.push([result.tool, result.errorCode]) })
+    await mkdir(join(dir.root, 'empty'))
+    await client.callTool({ name: 'godot_check', arguments: { project: 'game' } })
+    await client.callTool({ name: 'godot_run', arguments: { project: join(dir.root, 'empty') } })
+    await client.callTool({ name: 'godot_screenshot', arguments: { project } })
+    await client.callTool({ name: 'godot_eval', arguments: { project, expression: 'x', code: 'y' } })
+    expect(codes).toEqual([
+      ['godot_check', 'GODOT_ARGUMENT'],
+      ['godot_run', 'GODOT_PROJECT'],
+      ['godot_screenshot', 'GODOT_NOT_RUNNING'],
+      ['godot_eval', 'GODOT_ARGUMENT'],
+    ])
   }, TIMEOUT)
 })
 

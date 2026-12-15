@@ -15,6 +15,7 @@ import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { defineTool, type InferValue, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { AudioRequestError, generateWithin, type AudioApi, type CloneSample, type VoiceQuery } from './api.ts'
 import { CONSENT_STATEMENT_VERSION } from './consent.ts'
+import { argumentError, checkedFiles } from './errors.ts'
 import { FINISH_MARGIN_MS, soundEffectDefinition } from './sound-effect.ts'
 import type { ElevenLabsAudioFormat, ElevenLabsAudioKind, MusicResultMeta } from './types.ts'
 import { kilobytes, namedFileSize, replaceableFile, textBlocks, writeWhole, type SetLimiter } from '@deepseek-ai/dsh-game-mcp/kit'
@@ -254,41 +255,41 @@ function seconds(durationMs: number): string {
 
 /**
  * Check an optional number from the model.
- * @throws Error when it is not within the range.
+ * @throws ElevenLabsError with code `ELEVENLABS_ARGUMENT` when it is not within the range.
  */
 function inRange(value: number | undefined, name: string, min: number, max: number): number | undefined {
   if (value === undefined) return undefined
-  if (!Number.isFinite(value) || value < min || value > max) throw new Error(`${name} must be from ${min} to ${max}.`)
+  if (!Number.isFinite(value) || value < min || value > max) throw argumentError(`${name} must be from ${min} to ${max}.`)
   return value
 }
 
 function checkedText(value: string, name: string, max: number): string {
-  if (value.trim() === '') throw new Error(`${name} must not be empty.`)
-  if (value.length > max) throw new Error(`${name} must be at most ${max} characters; it has ${value.length}. Split it into several calls.`)
+  if (value.trim() === '') throw argumentError(`${name} must not be empty.`)
+  if (value.length > max) throw argumentError(`${name} must be at most ${max} characters; it has ${value.length}. Split it into several calls.`)
   return value
 }
 
 function checkedLanguage(value: string | undefined): string | undefined {
   if (value === undefined) return undefined
   const language = value.trim().toLowerCase()
-  if (!/^[a-z]{2,3}$/u.test(language)) throw new Error('language must be an ISO 639-1 code, such as "en" or "ja".')
+  if (!/^[a-z]{2,3}$/u.test(language)) throw argumentError('language must be an ISO 639-1 code, such as "en" or "ja".')
   return language
 }
 
 /**
  * The file type of a path, from its extension.
- * @throws Error when the extension is not one of `allowed`.
+ * @throws ElevenLabsError with code `ELEVENLABS_ARGUMENT` when the extension is not one of `allowed`.
  */
 function formatOf(path: string, allowed: readonly ElevenLabsAudioFormat[]): ElevenLabsAudioFormat {
   const extension = extname(path).toLowerCase().slice(1)
   const format = allowed.find(candidate => candidate === extension)
-  if (format === undefined) throw new Error(`path must end in ${allowed.map(candidate => `.${candidate}`).join(' or ')}; it names the file type.`)
+  if (format === undefined) throw argumentError(`path must end in ${allowed.map(candidate => `.${candidate}`).join(' or ')}; it names the file type.`)
   return format
 }
 
 /**
  * Make one audio file within `limitMs` and save it: the target is checked before the paid request, so a refused path
- * costs nothing.
+ * costs nothing, and its refusal has code `ELEVENLABS_ARGUMENT`.
  * @returns the fields every generated file reports, and the id of the model that made the file.
  */
 async function generateFile(
@@ -302,13 +303,13 @@ async function generateFile(
   body: Readonly<Record<string, unknown>>,
   exec: ToolRunContext,
 ): Promise<{ readonly value: FileValue; readonly model: string }> {
-  const path = await host.file(file, exec)
+  const path = await checkedFiles(exec.signal, () => host.file(file, exec))
   // Lowercase, as macOS and Windows compare file names, so two spellings of one file count as one.
   const key = resolve(path).toLowerCase()
-  if (making.has(key)) throw new Error(`Another call is making ${file} now; wait for it, or choose another path.`)
+  if (making.has(key)) throw argumentError(`Another call is making ${file} now; wait for it, or choose another path.`)
   making.add(key)
   try {
-    const replaced = await replaceableFile(path, file, replace)
+    const replaced = await checkedFiles(exec.signal, () => replaceableFile(path, file, replace))
     const audio = await generateWithin(host.api, kind, { ...body, format }, exec.signal, limitMs)
     await writeWhole(path, audio.data)
     return { value: { path, file, format, durationMs: audio.durationMs, bytes: audio.data.byteLength, replaced }, model: audio.model }
@@ -359,22 +360,23 @@ function renderVoices(value: VoicesValue): string {
 
 /**
  * Read the recordings of one clone.
- * @throws Error when one is missing, too large, or not a WAV or MP3 file.
+ * @throws ElevenLabsError with code `ELEVENLABS_ARGUMENT` when one is missing, unreadable, too large, or not a WAV or
+ * MP3 file, or when they are too large together.
  */
 async function readSamples(host: ElevenLabsToolHost, requested: readonly string[], exec: ToolRunContext): Promise<CloneSample[]> {
-  if (requested.length < 1 || requested.length > MAX_CLONE_SAMPLES) throw new Error(`samples must name 1 to ${MAX_CLONE_SAMPLES} recordings.`)
+  if (requested.length < 1 || requested.length > MAX_CLONE_SAMPLES) throw argumentError(`samples must name 1 to ${MAX_CLONE_SAMPLES} recordings.`)
   const samples: CloneSample[] = []
   for (const file of requested) {
     const type = SAMPLE_TYPES[extname(file).toLowerCase()]
-    if (type === undefined) throw new Error(`${file} must be a .wav or .mp3 recording.`)
-    const path = await host.file(file, exec)
-    const size = await namedFileSize(path, file)
-    if (size > MAX_CLONE_SAMPLE_BYTES) throw new Error(`${file} is larger than ${MAX_CLONE_SAMPLE_BYTES / (1024 * 1024)} MB; trim it or save it as MP3.`)
-    samples.push({ name: basename(file), type, data: await readFile(path) })
+    if (type === undefined) throw argumentError(`${file} must be a .wav or .mp3 recording.`)
+    const path = await checkedFiles(exec.signal, () => host.file(file, exec))
+    const size = await checkedFiles(exec.signal, () => namedFileSize(path, file))
+    if (size > MAX_CLONE_SAMPLE_BYTES) throw argumentError(`${file} is larger than ${MAX_CLONE_SAMPLE_BYTES / (1024 * 1024)} MB; trim it or save it as MP3.`)
+    samples.push({ name: basename(file), type, data: await checkedFiles(exec.signal, () => readFile(path)) })
   }
   const total = samples.reduce((sum, sample) => sum + sample.data.byteLength, 0)
   if (total > MAX_CLONE_TOTAL_BYTES) {
-    throw new Error(`The recordings take ${(total / (1024 * 1024)).toFixed(1)} MB together, more than the ${MAX_CLONE_TOTAL_BYTES / (1024 * 1024)} MB a clone takes; use fewer or shorter recordings, or save them as MP3.`)
+    throw argumentError(`The recordings take ${(total / (1024 * 1024)).toFixed(1)} MB together, more than the ${MAX_CLONE_TOTAL_BYTES / (1024 * 1024)} MB a clone takes; use fewer or shorter recordings, or save them as MP3.`)
   }
   return samples
 }
@@ -425,9 +427,9 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       const page = args.page ?? 0
-      if (!Number.isInteger(page) || page < 0 || page > 100) throw new Error('page must be an integer from 0 to 100.')
+      if (!Number.isInteger(page) || page < 0 || page > 100) throw argumentError('page must be an integer from 0 to 100.')
       const limit = args.limit ?? DEFAULT_VOICE_LIMIT
-      if (!Number.isInteger(limit) || limit < 1 || limit > MAX_VOICE_LIMIT) throw new Error(`limit must be an integer from 1 to ${MAX_VOICE_LIMIT}.`)
+      if (!Number.isInteger(limit) || limit < 1 || limit > MAX_VOICE_LIMIT) throw argumentError(`limit must be an integer from 1 to ${MAX_VOICE_LIMIT}.`)
       const query = args.query?.trim() ?? ''
       const accent = args.accent?.trim().toLowerCase()
       const useCase = args.use_case?.trim().toLowerCase()
@@ -479,8 +481,8 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
     async execute(args, exec) {
       const text = checkedText(args.text, 'text', MAX_SPEECH_CHARACTERS)
       const voiceId = args.voice_id.trim()
-      if (!VOICE_ID_PATTERN.test(voiceId)) throw new Error(`${JSON.stringify(args.voice_id)} is not an ElevenLabs voice id; ids are like "JBFqnCBsd6RMkjVDRZzb", as elevenlabs_voices lists them.`)
-      if (args.seed !== undefined && (!Number.isInteger(args.seed) || args.seed < 0 || args.seed > 4_294_967_295)) throw new Error('seed must be an integer from 0 to 4294967295.')
+      if (!VOICE_ID_PATTERN.test(voiceId)) throw argumentError(`${JSON.stringify(args.voice_id)} is not an ElevenLabs voice id; ids are like "JBFqnCBsd6RMkjVDRZzb", as elevenlabs_voices lists them.`)
+      if (args.seed !== undefined && (!Number.isInteger(args.seed) || args.seed < 0 || args.seed > 4_294_967_295)) throw argumentError('seed must be an integer from 0 to 4294967295.')
       const body = {
         text,
         voice_id: voiceId,
@@ -538,9 +540,9 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
     timeoutMs: host.generationTimeoutMs,
     async execute(args, exec) {
       const name = args.name.trim()
-      if (name === '' || name.length > MAX_CLONE_NAME) throw new Error(`name must be 1 to ${MAX_CLONE_NAME} characters.`)
+      if (name === '' || name.length > MAX_CLONE_NAME) throw argumentError(`name must be 1 to ${MAX_CLONE_NAME} characters.`)
       const description = args.description?.trim()
-      if (description !== undefined && description.length > 500) throw new Error('description must be at most 500 characters.')
+      if (description !== undefined && description.length > 500) throw argumentError('description must be at most 500 characters.')
       const samples = await readSamples(host, args.samples, exec)
       const consent = await surface.confirmClone(exec, name, samples.map(sample => sample.name))
       if (consent !== 'confirmed') throw consentFailure(consent)
@@ -578,7 +580,7 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
     timeoutMs: host.searchTimeoutMs,
     async execute(args, exec) {
       const voiceId = args.voice_id.trim()
-      if (!VOICE_ID_PATTERN.test(voiceId)) throw new Error(`${JSON.stringify(args.voice_id)} is not an ElevenLabs voice id.`)
+      if (!VOICE_ID_PATTERN.test(voiceId)) throw argumentError(`${JSON.stringify(args.voice_id)} is not an ElevenLabs voice id.`)
       const deleted = await host.api.deleteVoice(voiceId, exec.signal)
       return { voiceId: deleted.voiceId, name: deleted.name, clonesUsed: deleted.clonesUsed, clonesAllowed: deleted.clonesAllowed }
     },

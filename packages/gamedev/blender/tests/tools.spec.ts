@@ -179,9 +179,9 @@ describe('execute_python', () => {
     const traceback = 'Traceback (most recent call last):\n  File "<execute_python #1>", line 1\nValueError: boom\n'
     const { run } = harness({ execute_python: { result: null, output: 'partial\n', seconds: 0, error: { type: 'ValueError', message: 'boom', traceback } } })
     await expect(run('execute_python', { code: 'raise ValueError("boom")' }))
-      .resolves.toEqual({ text: `${traceback.trim()}\n\noutput:\npartial\n`, isError: true })
+      .resolves.toEqual({ text: `${traceback.trim()}\n\noutput:\npartial\n`, isError: true, failure: 'SCRIPT_ERROR' })
     const bare = harness({ execute_python: { result: null, output: '', seconds: null, error: { type: 'SystemExit', message: '3', traceback: '' } } })
-    await expect(bare.run('execute_python', { code: 'raise SystemExit(3)' })).resolves.toEqual({ text: 'SystemExit: 3', isError: true })
+    await expect(bare.run('execute_python', { code: 'raise SystemExit(3)' })).resolves.toEqual({ text: 'SystemExit: 3', isError: true, failure: 'SCRIPT_ERROR' })
   })
 
   it('says when the code returned nothing and rejects malformed replies', async () => {
@@ -415,20 +415,28 @@ describe('execute_python preview', () => {
       ...PREVIEW, executePreviewEdge: 256, executePreviewMaxEdge: 400,
     })
     expect(z.globalRegistry.get(schema('execute_python').shape.preview!)?.description)
-      .toBe('A small preview after the code, as render_preview renders it, at 256 pixels a view in an image at most 400 pixels a side; {} renders '
-        + 'the iso solid preview. For a closer look, call render_preview.')
+      .toBe('A small preview after the code, as render_preview renders it, at 256 pixels a view in an image at most 400 pixels a side; true or {} '
+        + 'renders the iso solid preview. For a closer look, call render_preview.')
     await run('execute_python', { code: 'build()', preview: { views: ['front', 'iso'] } })
     expect(calls[1]!.params).toMatchObject({ views: ['front', 'iso'], width: 256, height: 256, agent_image: { max_edge: 400 } })
   })
 
-  it('renders the default preview for an empty preview, and none after an exception or without preview', async () => {
-    const { calls, run } = harness({ execute_python: { result: 1, output: '', seconds: 0 }, render_preview: previewReply })
+  it('renders the default preview for an empty preview or true, and none for false, after an exception, or without preview', async () => {
+    const { calls, run, schema } = harness({ execute_python: { result: 1, output: '', seconds: 0 }, render_preview: previewReply })
+    for (const preview of [{}, true, false]) expect(schema('execute_python').safeParse({ code: 'result = 1', preview }).success).toBe(true)
+    expect(schema('execute_python').safeParse({ code: 'result = 1', preview: 'iso' }).success).toBe(false)
     await expect(run('execute_python', { code: 'result = 1', preview: {} })).resolves.toMatchObject({ text: expect.stringContaining('(iso view)') as string })
     expect(calls[1]!.params).toMatchObject({ view: 'iso', shading: 'solid' })
+    await expect(run('execute_python', { code: 'result = 1', preview: true })).resolves.toMatchObject({ text: expect.stringContaining('(iso view)') as string })
+    // Each preview writes its own file, so the two requests differ only in their paths.
+    const withoutPaths = (params: JsonObject): JsonObject => ({ ...params, path: '', agent_image: { ...params.agent_image as JsonObject, stem: '' } })
+    expect(withoutPaths(calls[3]!.params)).toEqual(withoutPaths(calls[1]!.params))
+    await expect(run('execute_python', { code: 'result = 1', preview: false })).resolves.toEqual({ text: 'result: 1', isError: false })
+    expect(calls.map(call => call.method)).toEqual(['execute_python', 'render_preview', 'execute_python', 'render_preview', 'execute_python'])
     await expect(run('execute_python', { code: 'result = 1' })).resolves.toEqual({ text: 'result: 1', isError: false })
     const traceback = 'Traceback (most recent call last):\nValueError: boom\n'
     const failing = harness({ execute_python: { result: null, output: '', seconds: 0, error: { type: 'ValueError', message: 'boom', traceback } }, render_preview: previewReply })
-    await expect(failing.run('execute_python', { code: 'raise ValueError("boom")', preview: {} })).resolves.toEqual({ text: traceback.trim(), isError: true })
+    await expect(failing.run('execute_python', { code: 'raise ValueError("boom")', preview: {} })).resolves.toEqual({ text: traceback.trim(), isError: true, failure: 'SCRIPT_ERROR' })
     expect(failing.calls.map(call => call.method)).toEqual(['execute_python'])
   })
 
@@ -531,6 +539,7 @@ describe('run_script', () => {
     const result = await run('run_script', { script: '/work/bake.py', args: ['--clip', 'walk'] })
     expect(scripts.calls).toEqual([{ script: '/work/bake.py', runs: [{ args: ['--clip', 'walk'] }], timeoutMs: 600_000, callTimeoutMs: 900_000 }])
     expect(result.isError).toBe(true)
+    expect(result.failure).toBe('SCRIPT_ERROR')
     expect(result.text).toBe('Installed Python 3.13 and bpy 5.2.3 into /data/blender/venv (first use).\n\n'
       + 'Ran /work/bake.py with the bpy module that WASD Engine ships: it failed with exit code 1 in 1.5 s.\n'
       + `Results: ${RESULTS}/1 (output.log; 1 file: a.json in files/).\n`
@@ -567,6 +576,32 @@ describe('run_script', () => {
       '3-sit []: did not start: The call ran out of time.',
       '4 []: was ended by SIGSEGV after 0.1 s; no files.',
     ])
+  })
+
+  it('names the failure of a call without a finished run by how every run ended: SCRIPT_ERROR, WORKER_TIMEOUT, or none', async () => {
+    const ends: Record<string, Pick<ScriptRunReport, 'status' | 'exitCode' | 'signal' | 'reason'>> = {
+      raised: { status: 'failed', exitCode: 1 },
+      exited: { status: 'failed', exitCode: 3 },
+      crashed: { status: 'failed', signal: 'SIGSEGV' },
+      late: { status: 'timed-out' },
+      waiting: { status: 'not-started', reason: 'The call ran out of time.' },
+      done: { status: 'finished', exitCode: 0 },
+    }
+    const scripts = scriptRuns(call => ({
+      script: call.script, runtime: 'the bpy module that WASD Engine ships', resultsDir: RESULTS, parallel: 2, durationMs: 10, notes: [],
+      runs: call.runs.map((request, index) => runReport({ args: [...request.args], folder: `${RESULTS}/${String(index + 1)}`, ...ends[request.args[0]!]! })),
+    }))
+    const { run } = harness({}, [], scripts)
+    const failureOf = async (...names: string[]) => {
+      const result = await run('run_script', { script: '/work/bake.py', runs: names.map(name => ({ args: [name] })) })
+      return [result.isError, result.failure]
+    }
+    expect(await failureOf('raised', 'exited')).toEqual([true, 'SCRIPT_ERROR'])
+    expect(await failureOf('late', 'late')).toEqual([true, 'WORKER_TIMEOUT'])
+    expect(await failureOf('crashed')).toEqual([true, undefined])
+    expect(await failureOf('waiting')).toEqual([true, undefined])
+    expect(await failureOf('raised', 'late')).toEqual([true, undefined])
+    expect(await failureOf('raised', 'done')).toEqual([false, undefined])
   })
 
   it('refuses arguments for one run beside runs', async () => {

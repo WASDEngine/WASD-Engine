@@ -6,11 +6,12 @@ import { analyzeAudio, describeAudioImage, drawAudioImage, type AudioSamples } f
 import { encodePng } from '@deepseek-ai/dsh-game-audio/png'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { applyMasterVolume, AUDIO_PROPERTIES, describeAudio, encodeWav, summarizeAudio } from './audio.ts'
+import { argumentError, restated } from './errors.ts'
 import { parseToolInputEvents } from './input.ts'
 import { isListedEntry, printedFields, printedLines } from './log-report.ts'
 import { formatPerformance, PERFORMANCE_PROPERTIES, summarizePerformance } from './performance.ts'
 import { formatTree } from './run-text.ts'
-import { GodotCodeError, MAX_INPUT_EVENTS, type EvalReply, type ListedEntries } from './run.ts'
+import { GodotCodeError, GodotRequestError, GodotRunStateError, MAX_INPUT_EVENTS, type EvalReply, type ListedEntries } from './run.ts'
 import { captureWithInput, checkSaveArgs, holdSaveFile, savingTo, screenshotAfter } from './screenshot-capture.ts'
 import {
   AUDIO_SECONDS, BOOLEAN, boundedInteger, CODE_SECONDS, DIGEST_SCHEMA, ENTRY_SCHEMA, EVENT_SCHEMA, IMAGE_OBJECT, INTEGER, invoke, LEVELS,
@@ -27,12 +28,28 @@ import type { GodotLogEntry, GodotLogLevel } from './types.ts'
  * A failure of code with the lines the code printed before it failed.
  * @param error - the failure.
  * @param entries - the entries the game logged since the code started.
- * @returns the failure, with the printed lines appended to its message when there are any.
+ * @param signal - the call's cancellation, which passes through as it is.
+ * @returns the failure, with the printed lines appended to its message when there are any, and its code kept.
  */
-function withPrinted(error: unknown, entries: readonly GodotLogEntry[]): unknown {
+function withPrinted(error: unknown, entries: readonly GodotLogEntry[], signal: AbortSignal): unknown {
   const printed = formatPrinted(printedFields(printedLines(entries, PRINTED_LINES, PRINTED_CHARS)))
   if (printed === '' || !(error instanceof Error)) return error
-  return new Error(`${error.message}\n\n${printed}`, { cause: error })
+  return restated(error, `${error.message}\n\n${printed}`, signal)
+}
+
+/**
+ * Say what to do about code whose time limit passed.
+ * @param error - the failure of the code.
+ * @param seconds - the code's time limit in seconds.
+ * @param signal - the call's cancellation, which comes back as it is.
+ * @returns the error, with a next step and its code when the code's time limit passed.
+ */
+function withTimeoutHint(error: unknown, seconds: number, signal: AbortSignal): unknown {
+  if (!(error instanceof GodotRequestError) || !error.timedOut) return error
+  const next = seconds < CODE_SECONDS.max
+    ? `pass a larger timeout_seconds, up to ${CODE_SECONDS.max}, for code that awaits longer, or await a signal that comes sooner`
+    : 'that is the most timeout_seconds allows, so await a signal that comes sooner, or split the work into several calls'
+  return restated(error, `${error.message}. It had ${seconds} s: ${next}.`, signal)
 }
 
 /**
@@ -89,12 +106,12 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
       },
       timeoutMs: (CODE_SECONDS.max + 60) * 1000,
       async execute(args, exec) {
-        if ((args.expression === undefined) === (args.code === undefined)) throw new Error('Give either expression or code.')
+        if ((args.expression === undefined) === (args.code === undefined)) throw argumentError('Give either expression or code.')
         const source = (args.expression ?? args.code) as string
-        if (source.trim() === '') throw new Error(`${args.code === undefined ? 'expression' : 'code'} must not be empty.`)
+        if (source.trim() === '') throw argumentError(`${args.code === undefined ? 'expression' : 'code'} must not be empty.`)
         const seconds = args.timeout_seconds ?? CODE_SECONDS.default
         if (!(seconds >= CODE_SECONDS.min && seconds <= CODE_SECONDS.max)) {
-          throw new Error(`timeout_seconds must be from ${CODE_SECONDS.min} to ${CODE_SECONDS.max}.`)
+          throw argumentError(`timeout_seconds must be from ${CODE_SECONDS.min} to ${CODE_SECONDS.max}.`)
         }
         // The errors that code stopped at are in the failure's message, so the closing report leaves them out.
         let listed: ListedEntries | undefined
@@ -109,7 +126,7 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
               : await run.runCode(source, args.node, seconds * 1000, exec.signal)
           } catch (error) {
             if (error instanceof GodotCodeError) listed = error.listed
-            throw withPrinted(error, run.logs.filter(entry => entry.seq > before))
+            throw withPrinted(withTimeoutHint(error, seconds, exec.signal), run.logs.filter(entry => entry.seq > before), exec.signal)
           }
           // The game sends the lines that the code printed before its answer.
           const printed = printedLines(run.logs.filter(entry => entry.seq > before), PRINTED_LINES, PRINTED_CHARS)
@@ -181,10 +198,10 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
       async execute(args, exec) {
         const seconds = args.seconds ?? PERFORMANCE_SECONDS.default
         if (!(seconds >= PERFORMANCE_SECONDS.min && seconds <= PERFORMANCE_SECONDS.max)) {
-          throw new Error(`seconds must be from ${PERFORMANCE_SECONDS.min} to ${PERFORMANCE_SECONDS.max}.`)
+          throw argumentError(`seconds must be from ${PERFORMANCE_SECONDS.min} to ${PERFORMANCE_SECONDS.max}.`)
         }
         const engineCalls = args.engine_calls === true
-        if (engineCalls && args.scripts === false) throw new Error('engine_calls times the engine methods of the profiled scripts, so it needs scripts.')
+        if (engineCalls && args.scripts === false) throw argumentError('engine_calls times the engine methods of the profiled scripts, so it needs scripts.')
         return invoke(host, exec, async (_agent, session) => {
           const run = requireRunning(session)
           const sample = await run.performance(seconds, args.scripts === false ? 0 : seconds, engineCalls, exec.signal)
@@ -238,7 +255,7 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
       async execute(args, exec) {
         const seconds = args.seconds ?? AUDIO_SECONDS.default
         if (!(seconds >= AUDIO_SECONDS.min && seconds <= AUDIO_SECONDS.max)) {
-          throw new Error(`seconds must be from ${AUDIO_SECONDS.min} to ${AUDIO_SECONDS.max}.`)
+          throw argumentError(`seconds must be from ${AUDIO_SECONDS.min} to ${AUDIO_SECONDS.max}.`)
         }
         checkSaveArgs(args, '.wav')
         const events = args.events === undefined ? undefined : parseToolInputEvents(args.events, MAX_INPUT_EVENTS)
@@ -300,7 +317,7 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
         const levels = args.levels === undefined ? undefined : new Set<GodotLogLevel>(args.levels)
         return invoke(host, exec, (_agent, session) => {
           const run = session.run
-          if (run === undefined) throw new Error('No game has run in this Session; call godot_run first.')
+          if (run === undefined) throw new GodotRunStateError('No game has run in this Session; call godot_run first.')
           const page = run.logs.after(args.since ?? session.logCursor, limit, entry => levels === undefined || levels.has(entry.level))
           // Keep the listed entries within the text budget; the cursor stops at the last one listed.
           const entries: ToolLogEntry[] = []

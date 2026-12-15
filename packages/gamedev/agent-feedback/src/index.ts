@@ -5,9 +5,10 @@
  * tool: the game tools WASD Engine's MCP server offers, under the plugin connected agents know them by, by WASD
  * Engine's own agent and by each connected agent, and the tools of the MCP servers the user added together under one
  * key that names none of them. Both go to the WASD Engine site the app is signed in to, for its account; nothing is
- * sent while signed out, counts go only to the sign-in they were gathered under, and a report holds names and counts
- * only. `usageReports`, which the usage reports switch in Settings › General changes while the app runs, turns the
- * report off without stopping `feedback_send`; turned off, it drops the counts it holds and sends nothing.
+ * sent while signed out, counts go only to the sign-in they were gathered under, and a report holds names, failure
+ * codes from a closed list, and counts only. `usageReports`, which the usage reports switch in Settings › General
+ * changes while the app runs, turns the report off without stopping `feedback_send`; turned off, it drops the counts it
+ * holds and sends nothing.
  *
  * Function plugin: named exports `name`, `inject`, `Config`, and `apply`.
  * @module @deepseek-ai/dsh-agent-feedback
@@ -21,6 +22,7 @@ import type {} from '@deepseek-ai/dsh-game-mcp'
 import type {} from '@deepseek-ai/dsh-llm'
 import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, type ToolExecutionResult, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { ReportsApi, type ReportsApiOptions, type SiteAccess, type UsageOutcome } from './api.ts'
+import { failureCode, type FailureCode } from './failures.ts'
 import { feedbackMcpProvider } from './mcp.ts'
 import { feedbackToolDefinitions, WASD_ENGINE_AGENT, type FeedbackToolHost } from './tools.ts'
 import type { UserTraces } from './scrub.ts'
@@ -67,11 +69,12 @@ export const Config = z.object({
 const APP_VERSION = /^[A-Za-z0-9][A-Za-z0-9.+-]{0,31}$/u
 
 /**
- * Whether a finished call counts as failed: an error result, except a cancellation, which is the user's choice and no
- * failure of the tool.
+ * The code a Session's finished call counts its failure under: none for a result that is no error or a cancellation,
+ * which is the user's choice and no failure of the tool, else the code of the result's error info, or `other`.
  */
-function failed(result: ToolExecutionResult): boolean {
-  return result.isError && result.error.info?.code !== TOOL_ABORTED
+function failure(result: ToolExecutionResult): FailureCode | undefined {
+  if (!result.isError || result.error.info?.code === TOOL_ABORTED) return undefined
+  return failureCode(result.error.info?.code)
 }
 
 /** The model a Session's agent runs on, by its display name when the model provider knows one. */
@@ -140,17 +143,19 @@ function reportUsage(ctx: Context, settings: ApiSettings, config: Config): void 
     // A call cancelled before its tool ran used nothing.
     if (!reporting() || exec.agent === undefined || (result.isError && result.error.info?.code === TOOL_ABORTED_BEFORE_DISPATCH)) return
     const callee = sessionCallee(exec.name, name => ctx.get('gameMcp')?.toolOwner(name))
-    if (callee !== undefined) report.count({ agent: WASD_ENGINE_AGENT, ...callee }, failed(result))
+    if (callee !== undefined) report.count({ agent: WASD_ENGINE_AGENT, ...callee }, failure(result))
   })
   ctx.on('game-mcp/tool-result', (result) => {
     if (!reporting()) return
+    // A call the agent cancelled is no failure of the tool.
+    const failed = result.isError && !result.cancelled
     report.count({
       agent: { connected: true, id: result.client.id, title: result.client.title },
       custom: false,
       server: result.provider,
       serverTitle: ctx.get('gameMcp')?.toolOwner(result.tool)?.title ?? result.provider,
       tool: result.tool,
-    }, result.isError)
+    }, failed ? failureCode(result.errorCode) : undefined)
   })
   // The reports run while the account sign-in does, and read it through this fiber's injected service: as a dependent
   // of the sign-in, the fiber stops before the sign-in does when the Host stops, and its injected service still answers

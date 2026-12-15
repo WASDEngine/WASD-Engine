@@ -141,7 +141,7 @@ async function runGame(section) {
     mouseMode: 0, width: state.width, height: state.height, droppedLogs: 0,
   })
   const hello = {
-    type: 'hello', protocol: section.protocol ?? 2, token: section.token ?? token, pid: process.pid, godot: '4.7.2-stable (fake)',
+    type: 'hello', protocol: section.protocol ?? 3, token: section.token ?? token, pid: process.pid, godot: '4.7.2-stable (fake)',
     project: 'Fake', mainScene: 'res://main.tscn', displayServer: section.displayServer ?? 'headless',
     renderingDriver: 'fake', renderingMethod: 'forward_plus', width: state.width, height: state.height,
     ...section.layer === undefined ? {} : { layer: section.layer },
@@ -196,9 +196,12 @@ async function runGame(section) {
   if (section.repeatHello) json(hello)
   if (section.logs !== undefined) json({ type: 'logs', entries: section.logs })
   if (section.garbageAfterHello) send(9, Buffer.from('?'))
+  // `selfExitAfterMs` quits the game by itself, as its code or a closed window does: it says so with `exit` and the
+  // `exitCause` (`game` by default; `none` sends no `exit`, as an older harness does), then exits with code 0.
   if (section.selfExitAfterMs !== undefined) {
     setTimeout(() => {
       state.exiting = true
+      if (section.exitCause !== 'none') json({ type: 'exit', cause: section.exitCause ?? 'game' })
       socket.end()
       setTimeout(() => process.exit(0), 50)
     }, section.selfExitAfterMs)
@@ -223,6 +226,7 @@ async function runGame(section) {
     // `quitStderr` is what the engine prints as it shuts down, once the connection to the Host closed.
     const closed = section.quitStderr === undefined ? undefined : new Promise(resolve => socket.once('close', resolve))
     if (closed !== undefined) state.exiting = true
+    json({ type: 'exit', cause: 'host' })
     socket.end()
     if (onQuit === 'linger') return
     clearInterval(keepAlive)
@@ -375,12 +379,17 @@ async function runGame(section) {
         return reply(message.id, { cancelled: true })
       case 'eval': {
         // The `code` section answers code that a tool runs, by its text: it sends the entry's `logs` first, then ends the
-        // game with its `exit`, fails with its `error` and the `script` whose entries the error lists, or answers its
-        // `value` and `valueType` after its `delayMs`. Code that the section does not name returns nothing.
+        // game with its `exit`, fails as code whose time limit passed when `timedOut` is set, fails with its `error` and
+        // the `script` whose entries the error lists, or answers its `value` and `valueType` after its `delayMs`. Code
+        // that the section does not name returns nothing.
         if (message.code !== undefined) {
           const answer = section.code?.[message.code] ?? {}
           if (answer.logs !== undefined) json({ type: 'logs', entries: answer.logs })
           if (answer.exit !== undefined) return exitNow(answer.exit)
+          if (answer.timedOut === true) {
+            await sleep(Math.min(message.timeoutMs, 50))
+            return json({ type: 'result', id: message.id, ok: false, error: 'the code did not finish within its time limit, so the game stopped it', timedOut: true })
+          }
           if (answer.error !== undefined) return fail(message.id, answer.error, answer.script)
           if (answer.delayMs !== undefined) await sleep(answer.delayMs)
           return reply(message.id, { value: answer.value ?? null, valueType: answer.valueType ?? 'Nil' })
