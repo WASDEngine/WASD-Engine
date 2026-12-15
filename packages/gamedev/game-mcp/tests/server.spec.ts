@@ -391,11 +391,13 @@ describe('GameMcpServer', () => {
 
   it('refuses every tool call while WASD Engine is signed out, and runs them once someone signs in', async () => {
     let status: AccountView['status'] | 'unreadable' = 'signed-out'
-    const account: Pick<DeepSeekAccount, 'getState'> = {
+    const account: Pick<DeepSeekAccount, 'getState' | 'getBalance'> = {
       getState: async () => {
         if (status === 'unreadable') throw new Error('storage unavailable')
         return { status, links: { usageUrl: '', topUpUrl: '' }, attempt: null }
       },
+      // An account service that reports no allowance, so no call is refused for its AI usage.
+      getBalance: () => Promise.resolve({ status: 'ready', value: [], bonusWallets: [] }),
     }
     ctx.provide('deepseekAccount', account)
     const { server, view } = await start()

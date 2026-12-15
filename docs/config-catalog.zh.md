@@ -2643,15 +2643,12 @@ export interface Config {
 ## `@deepseek-ai/dsh-game-mcp`
 
 - `inject`: `typert`
-- `source`: [`packages/gamedev/game-mcp/src/index.ts:61`](../packages/gamedev/game-mcp/src/index.ts)
+- `source`: [`packages/gamedev/game-mcp/src/index.ts:62`](../packages/gamedev/game-mcp/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
 export interface Config {
-  /**
-   * Absolute folder of the access token, of the agents that called with it, of the connected agents' Session bindings,
-   * and of a choice to stay on Free.
-   */
+  /** Absolute folder of the access token, of the agents that called with it, and of the connected agents' Session bindings. */
   dataRoot: string
   /**
    * Loopback port of the endpoint, 0 for a free one. While another WASD Engine whose server holds the same token

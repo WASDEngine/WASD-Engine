@@ -2,7 +2,8 @@
  * WASDEngine fork guard for the account copy: the registered dictionaries name WASD Engine
  * in every language, the onboarding introduces game development, the balance and top-up copy
  * speak of the account's AI usage and the plan's upgrade without a monthly refresh, which Free's
- * credits never have, and the upstream dictionaries stay as upstream ships them.
+ * credits never have, the quota notice offers no way to go on without upgrading, and the upstream
+ * dictionaries stay as upstream ships them.
  */
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
@@ -40,7 +41,8 @@ describe('WASD Engine account copy', () => {
       expect(messages[key], key).not.toBe(upstream[key])
     }
     expect(messages.quotaDescription).toContain(WASDENGINE_PRODUCT_NAME)
-    expect(messages.quotaDescription).toContain('MCP')
+    // The upgrade is the only way on: the notice names no agent the user could connect over MCP instead.
+    expect(messages.quotaDescription).not.toContain('MCP')
   })
 
   /** A month or a refresh, in each language's words. */

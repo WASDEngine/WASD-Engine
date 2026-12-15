@@ -10,10 +10,11 @@
  * that a connected agent starts run in a Session of the WASD Engine window, which the server asks the window to show.
  * A folder in a temporary folder, such as an agent's scratch folder, never becomes a game project through the server.
  * Every user signs in to WASD Engine, so while the account plugin reports no stored sign-in the server refuses each tool
- * call with a message that asks the user to sign in; a Host without the account plugin runs every call. Once the
- * account's AI usage is used up, a failed call of a tool that spends it tells the agent why and gives the page that gets
- * more, a Free account is offered the upgrade to Pro, on the terms of its Pro offer when the account service makes it
- * one, and a user who stays on Free is offered no such tool until the usage refreshes (`free-plan.ts`). The `gameMcp`
+ * call with a message that asks the user to sign in; a Host without the account plugin runs every call. While the
+ * signed-in account is on Free with its AI usage used up, the server refuses every tool call with the page that
+ * upgrades it to Pro, on the terms of its Pro offer when the account service makes it one, and once a paid plan's usage
+ * is used up, a failed call of a tool that spends it tells the agent why and gives the page that gets more
+ * (`free-plan.ts`). The `gameMcp`
  * Remote streams the endpoint, the setup prompt, and the agents seen to the window and tells it whether a game
  * project's folder holds a game yet (`projectState`), the `game-mcp/reveal` event asks the window to show a Session, the
  * `game-mcp/tool-result` event reports each finished call of a provider tool, and the `game-mcp/project-created` event
@@ -39,7 +40,7 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { CallActivity } from './activity.ts'
 import { GameToolCatalog, OVERVIEW_LIMIT, PROVIDER_ID_PATTERN } from './catalog.ts'
 import { ClientDirectory } from './clients.ts'
-import { FREE_PLAN_FILE, FreePlan, ProviderNotes } from './free-plan.ts'
+import { FreePlan } from './free-plan.ts'
 import { stateChanges } from './plugin-kit.ts'
 import { listenLoopback, LOOPBACK_HOST, type HttpListener } from './http.ts'
 import { AGENTS_FILE, readKnownAgents, writeKnownAgents } from './known-agents.ts'
@@ -59,10 +60,7 @@ export type * from './provider.ts'
 
 /** Plugin configuration. */
 export interface Config {
-  /**
-   * Absolute folder of the access token, of the agents that called with it, of the connected agents' Session bindings,
-   * and of a choice to stay on Free.
-   */
+  /** Absolute folder of the access token, of the agents that called with it, and of the connected agents' Session bindings. */
   dataRoot: string
   /**
    * Loopback port of the endpoint, 0 for a free one. While another WASD Engine whose server holds the same token
@@ -161,16 +159,6 @@ function idsOf(clients: readonly GameMcpClientView[]): string {
   return clients.map(client => client.id).join('\n')
 }
 
-/**
- * Whether a request's answer carries the server instructions, which an agent keeps for its connection.
- * @param parsed - the request's JSON body.
- * @returns true for `initialize` and `server/discover`.
- */
-function receivesInstructions(parsed: JsonValue | undefined): boolean {
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false
-  return parsed.method === 'initialize' || parsed.method === 'server/discover'
-}
-
 function parseBody(body: Uint8Array | undefined): JsonValue | undefined {
   if (body === undefined || body.byteLength === 0) return undefined
   try {
@@ -199,7 +187,6 @@ export default class GameMcpServer extends TypertRemoteService {
   private readonly clients = new ClientDirectory()
   private readonly calls = new CallActivity()
   private readonly freePlan: FreePlan
-  private readonly notes = new ProviderNotes()
   private readonly catalog: GameToolCatalog
   private readonly sessions: ExternalSessions
   private readonly handler: McpHttpHandler
@@ -227,7 +214,7 @@ export default class GameMcpServer extends TypertRemoteService {
     if (config.newGameGuidance !== '' && config.newGameGuidance.trim() === '') {
       throw new Error('Game MCP plugin: newGameGuidance must be empty or hold more than whitespace.')
     }
-    this.freePlan = new FreePlan(ctx, join(config.dataRoot, FREE_PLAN_FILE), () => this.spendingUsage())
+    this.freePlan = new FreePlan(ctx, () => this.spendingUsage())
     this.catalog = new GameToolCatalog(() => this.providers, (message) => { ctx.logger.warn(message) }, (result) => {
       try {
         ctx.emit('game-mcp/tool-result', result)
@@ -235,18 +222,18 @@ export default class GameMcpServer extends TypertRemoteService {
         // A listener's failure must not turn the agent's finished call into a failed request.
         ctx.logger.warn(`game-mcp: a game-mcp/tool-result listener failed: ${error instanceof Error ? error.message : String(error)}`)
       }
-    }, provider => provider.spendsUsage !== true || !this.freePlan.hiding())
+    })
     this.sessions = new ExternalSessions(ctx, join(config.dataRoot, 'sessions.json'), config.temporaryFolders)
     this.handler = createGameMcpHandler({
       catalog: this.catalog,
       refusal: () => this.refusal(),
+      usageRefusal: () => this.freePlan.refusal(),
+      spentUsage: () => { this.freePlan.spent() },
       running: () => this.calls.begin(),
       call: (client, signal) => this.bindCall(client, signal),
       createProject: (args, call) => createGameProject(ctx, args, call, config.temporaryFolders, config.newGameGuidance),
       usageReply: failure => this.freePlan.reply(failure),
-      stayOnFree: () => this.freePlan.stayOnFree(),
       usageAnswer: answer => this.freePlan.answer(answer),
-      note: client => this.notes.note(client.id, this.freePlan.hiding(), () => this.spendingUsage()),
       progressIntervalMs: config.progressIntervalMs,
     }, (error) => { ctx.logger.debug(`game-mcp: ${error.message}`) })
     ctx.on('game-mcp/activity', async next => [this.calls.report(), ...await next()])
@@ -503,9 +490,6 @@ export default class GameMcpServer extends TypertRemoteService {
     if (agentsChanged) this.saveAgents()
     // The instructions of `initialize` and `server/discover` stay with the agent for its connection.
     await this.composed()
-    // While the user stays on Free, the request lists the providers that spend the account's usage once it has some again.
-    await this.freePlan.refresh()
-    if (receivesInstructions(parsed)) this.notes.instructed(client.id, this.freePlan.hiding())
     return this.handler.fetch(request, { authInfo: authInfoFor(token, client), ...parsed === undefined ? {} : { parsedBody: parsed } })
   }
 

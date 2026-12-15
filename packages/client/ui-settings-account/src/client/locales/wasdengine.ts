@@ -325,7 +325,7 @@ export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<st
     balance: 'AI usage left',
     topUp: 'Upgrade',
     quotaTitle: 'Your AI usage is used up',
-    quotaDescription: "WASD Engine's built-in AI can't start new tasks until you get more AI usage. Upgrade your plan for more, or connect your own AI over MCP. You can also upgrade later in Settings → Account.",
+    quotaDescription: "WASD Engine's built-in AI can't start new tasks until you get more AI usage. Upgrade your plan for more. You can also upgrade later in Settings → Account.",
     quotaTopUp: 'Upgrade',
   },
   zh: {
@@ -338,7 +338,7 @@ export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<st
     balance: '剩余 AI 用量',
     topUp: '升级',
     quotaTitle: 'AI 用量已用完',
-    quotaDescription: '在获得更多 AI 用量之前，WASD Engine 的内置 AI 无法开始新的任务。升级套餐可获得更多用量，也可以通过 MCP 连接你自己的 AI。你也可以稍后前往 设置 → 账号与余额 进行升级。',
+    quotaDescription: '在获得更多 AI 用量之前，WASD Engine 的内置 AI 无法开始新的任务。升级套餐可获得更多用量。你也可以稍后前往 设置 → 账号与余额 进行升级。',
     quotaTopUp: '去升级',
   },
   ja: {
@@ -351,7 +351,7 @@ export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<st
     balance: '残りの AI 使用量',
     topUp: 'アップグレード',
     quotaTitle: 'AI 使用量を使い切りました',
-    quotaDescription: 'AI 使用量が追加されるまで、WASD Engine の内蔵 AI は新しいタスクを開始できません。プランをアップグレードして使用量を増やすか、MCP で自分の AI を接続してください。後から設定 → アカウントでアップグレードすることもできます。',
+    quotaDescription: 'AI 使用量が追加されるまで、WASD Engine の内蔵 AI は新しいタスクを開始できません。プランをアップグレードして使用量を増やしてください。後から設定 → アカウントでアップグレードすることもできます。',
     quotaTopUp: 'アップグレード',
   },
   es: {
@@ -364,7 +364,7 @@ export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<st
     balance: 'Uso de IA restante',
     topUp: 'Mejorar plan',
     quotaTitle: 'Uso de IA agotado',
-    quotaDescription: 'La IA integrada de WASD Engine no puede iniciar nuevas tareas hasta que tengas más uso de IA. Mejora tu plan para tener más, o conecta tu propia IA mediante MCP. También puedes mejorar el plan más tarde en Configuración → Cuenta.',
+    quotaDescription: 'La IA integrada de WASD Engine no puede iniciar nuevas tareas hasta que tengas más uso de IA. Mejora tu plan para tener más. También puedes mejorar el plan más tarde en Configuración → Cuenta.',
     quotaTopUp: 'Mejorar plan',
   },
   fr: {
@@ -377,7 +377,7 @@ export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<st
     balance: "Utilisation d'IA restante",
     topUp: 'Mettre à niveau',
     quotaTitle: "Utilisation d'IA épuisée",
-    quotaDescription: "L'IA intégrée de WASD Engine ne peut pas démarrer de nouvelles tâches tant que vous n'avez pas plus d'utilisation d'IA. Passez à un forfait supérieur pour en avoir plus, ou connectez votre propre IA via MCP. Vous pouvez aussi le faire plus tard dans Paramètres → Compte.",
+    quotaDescription: "L'IA intégrée de WASD Engine ne peut pas démarrer de nouvelles tâches tant que vous n'avez pas plus d'utilisation d'IA. Passez à un forfait supérieur pour en avoir plus. Vous pouvez aussi le faire plus tard dans Paramètres → Compte.",
     quotaTopUp: 'Mettre à niveau',
   },
   de: {
@@ -390,7 +390,7 @@ export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<st
     balance: 'Verbleibende KI-Nutzung',
     topUp: 'Upgraden',
     quotaTitle: 'KI-Nutzung aufgebraucht',
-    quotaDescription: 'Die integrierte KI von WASD Engine kann keine neuen Aufgaben starten, bis Sie mehr KI-Nutzung haben. Upgraden Sie Ihren Tarif für mehr Nutzung oder verbinden Sie Ihre eigene KI über MCP. Sie können auch später unter Einstellungen → Konto upgraden.',
+    quotaDescription: 'Die integrierte KI von WASD Engine kann keine neuen Aufgaben starten, bis Sie mehr KI-Nutzung haben. Upgraden Sie Ihren Tarif für mehr Nutzung. Sie können auch später unter Einstellungen → Konto upgraden.',
     quotaTopUp: 'Upgraden',
   },
   ru: {
@@ -403,7 +403,7 @@ export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<st
     balance: 'Остаток ИИ',
     topUp: 'Улучшить тариф',
     quotaTitle: 'Лимит ИИ исчерпан',
-    quotaDescription: 'Встроенный ИИ WASD Engine не может запускать новые задачи, пока у вас не появится больше лимита ИИ. Перейдите на более высокий тариф, чтобы получить больше, или подключите свой ИИ через MCP. Это также можно сделать позже в «Настройки» → «Аккаунт».',
+    quotaDescription: 'Встроенный ИИ WASD Engine не может запускать новые задачи, пока у вас не появится больше лимита ИИ. Перейдите на более высокий тариф, чтобы получить больше. Это также можно сделать позже в «Настройки» → «Аккаунт».',
     quotaTopUp: 'Улучшить тариф',
   },
   pt: {
@@ -416,7 +416,7 @@ export const WASDENGINE_ACCOUNT_COPY: Readonly<Record<string, Readonly<Record<st
     balance: 'Uso de IA restante',
     topUp: 'Fazer upgrade',
     quotaTitle: 'Uso de IA esgotado',
-    quotaDescription: 'A IA integrada do WASD Engine não pode iniciar novas tarefas até que você tenha mais uso de IA. Faça upgrade do plano para ter mais, ou conecte sua própria IA via MCP. Você também pode fazer upgrade mais tarde em Configurações → Conta.',
+    quotaDescription: 'A IA integrada do WASD Engine não pode iniciar novas tarefas até que você tenha mais uso de IA. Faça upgrade do plano para ter mais. Você também pode fazer upgrade mais tarde em Configurações → Conta.',
     quotaTopUp: 'Fazer upgrade',
   },
 }
