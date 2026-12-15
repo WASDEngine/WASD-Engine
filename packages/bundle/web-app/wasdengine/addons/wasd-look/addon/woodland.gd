@@ -31,14 +31,15 @@ func grow(root: Node3D, cover: float, density: float) -> void:
 	var granite := surfaces.terrain(true)
 	var leaves := surfaces.foliage(null, 0.057)
 	for i in 6:
-		_models["Stone%d" % i] = [_new().stone(9), granite, 250.0]
-		_models["Sedge%d" % i] = [_new().meadow(i, false), leaves, 27.0]
+		_models["Stone%d" % i] = [_new().stone(16), granite, 250.0]
+		_models["Cobble%d" % i] = [Growth.new(ground.noise.seed+i).stone(5), granite, 93.0]
+		_models["Sedge%d" % i] = [_new().meadow(i, false), leaves, 51.0]
 		if i < 3:
 			_models["Flowers%d" % i] = [_new().meadow(i, true), leaves, 39.0]
 	_models.Rosette = [Growth.new(ground.noise.seed).rosette(), leaves, 35.0]
 	_models.Pebble = [_new().stone(2), granite, 39.0]
 	if density > 0.0:
-		var bark := surfaces.bark()
+		var bark := surfaces.juniper_bark()
 		var tips := surfaces.foliage(Sprays.new(_rng.randi()).atlas(), 0.023)
 		for i in 4:
 			var tree := _new().juniper(_new())
@@ -48,6 +49,7 @@ func grow(root: Node3D, cover: float, density: float) -> void:
 		pines.set_shader_parameter("distant", true)
 		_models.Pines = [_new().conifer(), pines, 0.0]
 		_forest(density)
+		_saplings(density)
 	# Changes in the distant forest must not move the boulders or trail plants.
 	_rng.seed = ground.noise.seed ^ 36751
 	_bank()
@@ -57,7 +59,7 @@ func grow(root: Node3D, cover: float, density: float) -> void:
 
 
 func _place(kind: String, p: Vector3, scale: Vector3, turn: float) -> void:
-	var cell_size := 16.0
+	var cell_size := 9.0 if kind.begins_with("Sedge") else 16.0
 	if kind == "Pines":
 		cell_size = ground.span * 0.29
 	var key := (Vector2(p.x, p.z) / cell_size).floor()
@@ -94,6 +96,28 @@ func _flush(root: Node3D) -> void:
 			group.add_child(node)
 	_groups.clear()
 	_models.clear()
+
+
+# Bake root and boulder contact into one local-space texture for the corridor.
+# This also shades plants and stones beyond the last directional shadow split.
+func shelter() -> Texture2D:
+	var map := Image.create(256, 1280, false, Image.FORMAT_L8)
+	map.fill(Color.WHITE)
+	for o in obstacles:
+		var size := o.w*4.0
+		var crown := o.y - ground.height(o.x,o.z) > 2.6
+		var radius := size*(6.0 if crown else 1.86)
+		var origin := Vector2(o.x*4.0+128.0,o.z*4.0+640.0)
+		for y in range(maxi(0,floori(origin.y-radius)),mini(1280,ceili(origin.y+radius))):
+			for x in range(maxi(0,floori(origin.x-radius)),mini(256,ceili(origin.x+radius))):
+				var d := Vector2(x+0.5,y+0.5).distance_to(origin)
+				var contact := smoothstep(size*0.54,size*1.86,d)
+				var shade := lerpf(0.16,1.0,contact)
+				if crown:
+					shade *= lerpf(0.63,1.0,smoothstep(size,radius,d))
+				map.set_pixel(x,y,Color.WHITE*minf(map.get_pixel(x,y).r,shade))
+	map.generate_mipmaps()
+	return ImageTexture.create_from_image(map)
 
 
 func _solid(p: Vector3, radius: float, height: float) -> void:
@@ -169,6 +193,24 @@ func _forest(density: float) -> void:
 			_place("Pines", q-Vector3.UP*0.35, Vector3(scale, scale*1.17, scale), _rng.randf()*TAU)
 
 
+# Stagger juvenile trees along the inland side of the path, outside its walking width.
+func _saplings(density: float) -> void:
+	_rng.seed = ground.noise.seed ^ 14489
+	for i in int(ground.reach*0.27*density):
+		var z := _rng.randf_range(-ground.reach,ground.reach)
+		if absf(z)<7.0:
+			continue
+		var p := ground.point(ground.trail_x(z)-_rng.randf_range(2.15,5.75),z)
+		if p.y<0.28 or blocked(p-Vector3.UP,1.38):
+			continue
+		var scale := _rng.randf_range(0.49,0.87)
+		var size := Vector3(scale,scale*_rng.randf_range(0.79,1.27),scale)
+		var turn := _rng.randf()*TAU
+		_place("Wood"+str(i%4),p,size,turn)
+		_place("Crown"+str(i%4),p,size,turn)
+		_solid(p,0.54*scale,4.6*size.y)
+
+
 func _bank() -> void:
 	for i in int(ground.reach * 1.82):
 		var z := _rng.randf_range(-ground.reach, ground.reach)
@@ -192,7 +234,7 @@ func _bank() -> void:
 		_solid(p, r*0.96, size.y*0.86)
 		for j in 5:
 			var q := ground.point(x+_rng.randf_range(-r, r), z+_rng.randf_range(-r, r)*1.8)
-			_place("Stone%d" % (j%6), q, Vector3.ONE*_rng.randf_range(0.18, 0.56)*r, _rng.randf()*TAU)
+			_place("Cobble%d" % (j%6), q, Vector3.ONE*_rng.randf_range(0.18, 0.56)*r, _rng.randf()*TAU)
 
 
 func _carpet(cover: float) -> void:

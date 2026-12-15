@@ -22,7 +22,7 @@ func terrain(stone_only := false) -> ShaderMaterial:
 	surface.set_shader_parameter("water_level", _level)
 	surface.set_shader_parameter("snow_line", _snow)
 	surface.set_shader_parameter("stone_only", stone_only)
-	for key in ["granite", "strata", "granite_normal", "soil", "soil_normal", "gravel", "meadow"]:
+	for key in ["granite", "strata", "granite_normal", "soil", "soil_normal", "gravel", "meadow", "granite_roughness", "soil_roughness"]:
 		if _maps.get(key) != null:
 			surface.set_shader_parameter(key, _maps[key])
 			surface.set_shader_parameter("use_" + key, true)
@@ -40,6 +40,17 @@ func foliage(sprite: Texture2D = null, wind := 0.035) -> ShaderMaterial:
 	return mat
 
 
+## Follows the UVs and vertex tints of a procedurally grown trunk.
+func juniper_bark() -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://addons/wasd_look/bark.gdshader")
+	for key in ["bark", "bark_normal", "bark_roughness"]:
+		if _maps.get(key) != null:
+			mat.set_shader_parameter("use_" + key,true)
+			mat.set_shader_parameter(key,_maps[key])
+	return mat
+
+
 func bark() -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -51,6 +62,10 @@ func bark() -> StandardMaterial3D:
 	if _maps.get("bark_normal") != null:
 		mat.normal_enabled = true
 		mat.normal_texture = _maps.bark_normal
+	if _maps.get("bark_roughness") != null:
+		mat.roughness_texture = _maps.bark_roughness
+		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		mat.roughness = 1.0
 	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return mat
 

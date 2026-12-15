@@ -381,6 +381,16 @@ func _run() -> void:
 	var sample := hills.height_at(3, 15)
 	var peak := hills.ground.peak
 	var rough := hills.height_at(248.0, -264.0)
+	var bed := hills.get_node("Basin/Watershed") as MeshInstance3D
+	var shade: Texture2D = bed.material_override.get_shader_parameter("shelter")
+	var foot := hills.plants.obstacles[0]
+	var shade_map := shade.get_image()
+	if shade_map.get_pixel(int(128+foot.x*4),int(640+foot.z*4)).r > 0.59 or shade_map.get_pixel(0,0).r < 0.99:
+		return _fail("ground contact outside tree footprint or missing at trunk")
+	var maps := WasdOutdoorMaterials.new({"granite_roughness": shade, "bark_roughness": shade})
+	var rock := maps.terrain(true)
+	if rock.get_shader_parameter("granite_roughness") != shade or not rock.get_shader_parameter("use_granite_roughness") or maps.bark().roughness_texture != shade:
+		return _fail("outdoor roughness map bindings")
 	hills.ground.ruggedness = 0.0
 	if is_equal_approx(rough, hills.height_at(248.0, -264.0)) or not start.is_equal_approx(hills.trail(0)):
 		return _fail("ruggedness must affect the ridge and preserve the trail")
@@ -398,6 +408,8 @@ func _run() -> void:
 	var rig := WasdVisuals.look
 	if not rig.has_node("SkyFill") or not is_equal_approx(rig.environment.fog_density, 0.48 / hills.ground.peak.length()):
 		return _fail("outdoor light scale")
+	if rig.environment.volumetric_fog_enabled or rig.has_node("ValleyMist") or rig.environment.sky.sky_material.get_shader_parameter("cloud_depth") != 0.0:
+		return _fail("Compatibility enabled high outdoor effects")
 	WasdVisuals.configure(1, 1)
 	if rig.find_children("SkyFill*", "DirectionalLight3D", false, false).size() != 1:
 		return _fail("duplicate sky fill")

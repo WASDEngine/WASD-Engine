@@ -170,6 +170,7 @@ func _apply() -> void:
 	var fill := look.get_node_or_null("SkyFill")
 	if fill:
 		fill.free()
+	DAYLIGHT.reset(look)
 	apply_style(look, style, indirect or baked or voxel)
 	var camera := vp.get_camera_3d()
 	if camera and style <= 1 and ProjectSettings.get_setting("wasd/visuals/adaptive", true):

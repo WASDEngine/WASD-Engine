@@ -9,6 +9,11 @@ uniform sampler2D soil : source_color, filter_linear_mipmap_anisotropic, repeat_
 uniform sampler2D soil_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D gravel : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D meadow : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D granite_roughness : filter_linear_mipmap, repeat_enable;
+uniform sampler2D soil_roughness : filter_linear_mipmap, repeat_enable;
+uniform sampler2D shelter : hint_default_white, filter_linear_mipmap, repeat_disable;
+uniform bool use_granite_roughness;
+uniform bool use_soil_roughness;
 uniform bool use_strata;
 uniform bool use_granite;
 uniform bool use_granite_normal;
@@ -22,9 +27,11 @@ uniform bool stone_only = false;
 const uint WATER_LAYER = 1u << 19u;
 varying vec3 world;
 varying vec3 up;
+varying vec2 local_xz;
 
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz;
+	local_xz = VERTEX.xz;
 	up = MODEL_NORMAL_MATRIX * NORMAL;
 }
 
@@ -43,9 +50,20 @@ vec3 planes(sampler2D tex, vec3 p, vec3 w) {
 	return texture(tex,p.zy).rgb*w.x + texture(tex,p.xz).rgb*w.y + texture(tex,p.xy).rgb*w.z;
 }
 
+// Screen derivatives convert small variations in stone height to a world-space gradient.
+vec3 relief_normal(vec3 n, vec3 dx, vec3 dy, float height) {
+	vec3 r1 = cross(dy,n);
+	vec3 r2 = cross(n,dx);
+	float det = dot(dx,r1);
+	vec3 gradient = (r1*dFdx(height)+r2*dFdy(height))*sign(det);
+	return normalize(n-gradient/max(abs(det),0.000001));
+}
+
 void fragment() {
 	vec3 n = normalize(up);
-	vec3 face = normalize(cross(dFdx(world), dFdy(world)));
+	vec3 dx_world = dFdx(world);
+	vec3 dy_world = dFdy(world);
+	vec3 face = normalize(cross(dx_world,dy_world));
 	vec3 w = pow(mix(abs(n), abs(face), 0.56),vec3(3.0));
 	w /= dot(w,vec3(1.0));
 	float h = world.y - water_level;
@@ -58,7 +76,10 @@ void fragment() {
 	float pattern = grain(loc*0.56)*0.60 + grain(loc*3.8)*0.26 + grain(loc*17.0)*0.14;
 	float wet = 1.0 - smoothstep(0.0,0.31,h + (pattern-0.5)*0.14);
 	float far_weight = smoothstep(18.0,130.0,length(VERTEX));
-	vec3 p = world * 0.49;
+	vec3 p = world * 0.64;
+	float occlusion = 1.0;
+	float rough = mix(0.58,0.88,pattern);
+	if (use_granite_roughness) { rough = dot(w,vec3(texture(granite_roughness,p.zy).r,texture(granite_roughness,p.xz).r,texture(granite_roughness,p.xy).r)); }
 	vec3 mineral = vec3(0.41) * (0.50 + pattern);
 	if(use_granite) {
 		vec3 tex = planes(granite,p,w);
@@ -84,18 +105,42 @@ void fragment() {
 		bump = vec3(0.0,-dx.y,dx.x)*w.x + vec3(dy.x,0.0,-dy.y)*w.y + vec3(dz.x,-dz.y,0.0)*w.z;
 	}
 	if (stone_only) {
-		float moss = smoothstep(0.49,0.73,n.y)*smoothstep(0.49,0.71,mottled*0.39+pattern*0.61);
-		mineral = mix(mineral*vec3(1.12,1.13,1.16),vec3(0.106,0.124,0.039),moss*0.78);
+		// Tilted joints expose cool fresh granite. Fine grains and lichen break up the sunlit cap.
+		vec2 fault = vec2(world.x*0.87 + world.z*0.62 - world.y*0.31,world.y + world.z*0.31 + world.x*0.17);
+		fault += 0.065*vec2(grain(world.zy*3.4),grain(world.xy*4.7));
+		float erosion = grain(fault*5.67)*0.095 + grain(fault*18.4)*0.027;
+		float joint = abs(fract(fault.y*1.6+erosion*1.9+grain(fault*1.43)*0.54)-0.5);
+		float fracture = abs(grain(fault*vec2(2.9,1.3)+erosion) - 0.45);
+		float groove = (1.0-smoothstep(0.0,0.038,min(joint,fracture)))*smoothstep(0.21,0.57,pattern);
+		float flake = grain(world.xy*51.0)*w.z + grain(world.zy*51.0)*w.x + grain(world.xz*51.0)*w.y;
+		flake = flake*0.63 + grain((world.xy+world.z*0.66)*86.0)*0.37;
+		float close = 1.0-smoothstep(7.0,29.0,length(VERTEX));
+		float chips = mottled*0.72+flake*0.28;
+		n = relief_normal(n,dx_world,dy_world,(chips*0.016 + erosion*0.033 - groove*0.008)*close);
+		mineral *= mix(vec3(0.52,0.54,0.64),vec3(1.68,1.61,1.52),smoothstep(0.29,0.72,chips));
+		mineral += vec3(0.22,0.21,0.18)*smoothstep(0.71,0.82,flake)*close;
+		occlusion = 1.0-0.51*groove*close;
+		mineral *= 1.0-0.41*groove*close;
+		float moss = smoothstep(0.24,0.78,n.y)*smoothstep(0.48,0.624,mottled*0.28+pattern*0.41+grain(loc*2.88)*0.31);
+		mineral = mix(mineral*vec3(1.35,1.37,1.46),vec3(0.159,0.157,0.048)*(0.51+0.91*flake),moss*0.74);
+		rough = mix(rough,0.94,moss);
 	}
 	vec3 base = mineral;
 	if(!stone_only) {
-		vec2 uv = world.xz * 0.42;
+		vec2 uv = world.xz * 0.51;
+		float shade = texture(shelter,local_xz/vec2(64.0,320.0)+0.5).r;
+		shade = mix(1.0,shade,1.0-smoothstep(0.44,0.5,max(abs(local_xz.x)/64.0,abs(local_xz.y)/320.0)));
+		occlusion = shade;
 		float slope = 1.0-clamp(n.y,0.0,1.0);
-		vec3 path = use_soil ? texture(soil,uv).rgb * vec3(1.38,1.28,1.11) : vec3(0.34,0.213,0.11);
+		vec3 path = use_soil ? texture(soil,uv).rgb * vec3(1.15,1.06,0.91) : vec3(0.34,0.213,0.11);
 		vec3 grass = use_meadow ? texture(meadow,uv).rgb * vec3(0.72,0.85,0.63) : vec3(0.092,0.16,0.042);
 		vec3 stones = use_gravel ? texture(gravel,uv*1.9).rgb : vec3(0.28,0.24,0.21);
 		float worn = smoothstep(0.23,0.77,COLOR.r + (pattern - 0.5)*0.96);
-		path = mix(path,stones*1.17,0.24+smoothstep(0.62,0.86,pattern)*0.53);
+		float scatter = smoothstep(0.38,0.70,grain(loc*0.83)*0.55 + pattern*0.45);
+		float grit = grain(loc*91.0)*0.29 + grain(loc*33.6)*0.38 + grain(loc*5.85)*0.33;
+		path = mix(path,stones*0.91,0.11+scatter*0.61);
+		path *= (0.47 + grit*0.99)*(0.72 + 0.46*grain(loc*1.29));
+		path = mix(path,path*vec3(0.63,0.66,0.69),1.0-shade);
 		vec3 earth = mix(grass,path,worn);
 		earth = mix(stones,earth,smoothstep(0.18,0.83,h+pattern*0.45));
 		earth *= 0.51 + COLOR.g*0.66 + pattern*0.32;
@@ -110,8 +155,8 @@ void fragment() {
 		vec2 slab = vec2(world.x*0.82 + world.z*0.57 + h*0.21, h + world.z*0.21);
 		float joint = grain(slab*vec2(0.18,0.057) + grain(slab*0.29)*0.52);
 		float breakage = grain(slab*0.45) * 0.45 + grain(slab*0.81) * 0.19 + grain(slab*0.106) * 0.36;
-		float shade = smoothstep(0.29,0.69,breakage*0.48+joint*0.52);
-		cliff *= mix(vec3(0.24,0.27,0.33),vec3(1.44,1.38,1.31),shade);
+		float rock_shade = smoothstep(0.29,0.69,breakage*0.48+joint*0.52);
+		cliff *= mix(vec3(0.24,0.27,0.33),vec3(1.44,1.38,1.31),rock_shade);
 		if(use_granite || use_strata) { cliff *= 0.53 + wall*1.85; }
 		vec3 crag = mix(mineral,cliff,far_weight) * mix(vec3(0.43,0.49,0.56),vec3(1.02,0.94,0.87),COLOR.b);
 		base = mix(earth,crag,rock);
@@ -124,10 +169,14 @@ void fragment() {
 			bump = mix(bump,vec3(0.82*relief.x,-relief.y,0.57*relief.x)*2.65,far_weight*(1.0-snow*0.8));
 		}
 		vec2 dirt = use_soil_normal ? texture(soil_normal,uv).rg*2.0-1.0 : vec2(0.0);
-		bump = mix(vec3(dirt.x,0.0,-dirt.y),bump,rock);
+		float dry = use_soil_roughness ? texture(soil_roughness,uv).r : mix(0.59,0.92,grit);
+		rough = mix(dry,rough,rock);
+		bump = mix(vec3(dirt.x,0.0,-dirt.y)*1.61,bump,rock);
+		base *= mix(0.33,1.0,shade);
 	}
-	NORMAL = normalize((VIEW_MATRIX * vec4(n + bump*mix(0.57,0.28,far_weight),0.0)).xyz);
+	NORMAL = normalize((VIEW_MATRIX * vec4(n + (bump-n*dot(n,bump))*mix(0.97,0.36,far_weight),0.0)).xyz);
 	ALBEDO = base * mix(vec3(1.0),vec3(0.39,0.43,0.45),wet);
-	ROUGHNESS = mix(0.84,0.22,wet);
+	ROUGHNESS = mix(rough,0.19,wet);
+	AO = occlusion;
 	SPECULAR = 0.29;
 }

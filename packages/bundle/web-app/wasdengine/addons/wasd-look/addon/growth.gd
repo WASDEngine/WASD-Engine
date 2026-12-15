@@ -9,6 +9,7 @@ var normals := PackedVector3Array()
 var uvs := PackedVector2Array()
 var colors := PackedColorArray()
 var faces := PackedInt32Array()
+var distant_faces := PackedInt32Array()
 
 
 func _init(value: int) -> void:
@@ -37,7 +38,11 @@ func mesh() -> ArrayMesh:
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = faces
 	var result := ArrayMesh.new()
-	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	# At a distance, draw fewer sprays per crown and fewer blades per clump.
+	var lods := {}
+	if not distant_faces.is_empty():
+		lods[0.056] = distant_faces
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], lods)
 	return result
 
 
@@ -50,6 +55,8 @@ func stone(cuts: int) -> ArrayMesh:
 	rough.seed = rng.randi()
 	rough.frequency = 1.45
 	var shear := rng.randf_range(-0.22, 0.22)
+	var seam: Dictionary[Vector3i, Vector3] = {}
+	var keys: Array[Vector3i] = []
 	for side in [Vector3.LEFT, Vector3.RIGHT, Vector3.UP, Vector3.DOWN, Vector3.FORWARD, Vector3.BACK]:
 		var a: Vector3 = Vector3.RIGHT if absf(side.y) > 0.5 else Vector3.UP
 		var b: Vector3 = a.cross(side)
@@ -59,17 +66,37 @@ func stone(cuts: int) -> ArrayMesh:
 				var p := cube.lerp(cube.normalized(), 0.61)
 				var normal := (cube * cube * cube * cube * cube).normalized()
 				var grain := rough.get_noise_3dv(p)
-				p *= 0.88 + 0.23 * grain + 0.08 * p.x
+				# Weather along two crossing joints. Truncate the exposed corners.
+				var seam_a := absf(p.x*0.81+p.y*0.31-p.z*0.54+0.16+grain*0.12)
+				var seam_b := absf(p.y+p.z*0.23-0.29+grain*0.14)
+				p *= 0.93 + 0.225 * grain + 0.075 * p.x - 0.066*exp(-minf(seam_a,seam_b)*14.0)
+				var plane := Vector3(0.74,0.52,0.43).normalized()
+				p -= plane * maxf(0.0,plane.dot(p)-0.82)*0.85
+				p.y = minf(p.y,0.73+p.x*0.08+grain*0.08)
 				p.y += p.z * shear
 				p.y *= 0.79
 				var k := verts.size()
-				_vertex(p, (normal + Vector3(0, 0.1, -shear) * normal.y + cube * grain * 0.2).normalized(), 0, 0, Color.WHITE)
+				var key := Vector3i((cube*cuts).round())
+				keys.append(key)
+				seam[key] = Vector3.ZERO
+				_vertex(p,normal,0,0,Color.WHITE)
 				if i and j:
 					_quad(k - cuts - 2, k - cuts - 1, k - 1, k)
+	# Weld normals across the cube charts using the deformed triangles.
+	for f in range(0,faces.size(),3):
+		var a := verts[faces[f]]
+		var face := (verts[faces[f+2]]-a).cross(verts[faces[f+1]]-a)
+		if face.dot(a) < 0.0:
+			face = -face
+		for j in 3:
+			seam[keys[faces[f+j]]] += face
+	for i in verts.size():
+		normals[i] = normals[i].lerp(seam[keys[i]].normalized(),0.81).normalized()
 	return mesh()
 
 
-func _branch(start: Vector3, end: Vector3, radius: float, tip: float, sides: int, bends: int) -> void:
+func _branch(start: Vector3, end: Vector3, radius: float, tip: float, sides: int, bends: int) -> PackedVector3Array:
+	var spine := PackedVector3Array()
 	var direction := end - start
 	var u := direction.cross(Vector3.BACK).normalized()
 	var v := direction.normalized().cross(u)
@@ -77,32 +104,44 @@ func _branch(start: Vector3, end: Vector3, radius: float, tip: float, sides: int
 	for step in bends + 1:
 		var t := float(step) / bends
 		var center := start + t * direction + u * offset * sin(PI*t) + v * radius * 0.26 * sin(TAU*t)
+		spine.append(center)
+		# Overlap the branch collars at tight bends. Keep the attachment points on the true spine.
+		if step == 0:
+			center -= direction.normalized()*radius*0.68
+		elif step == bends:
+			center += direction.normalized()*tip*0.72
 		for i in sides + 1:
 			var angle := TAU * i / sides + t * 1.09
 			var norm := cos(angle) * u + sin(angle) * v
 			var tangent := -sin(angle) * u + cos(angle) * v
 			tangents.append_array(PackedFloat32Array([tangent.x, tangent.y, tangent.z, 1.0]))
-			var r := lerpf(radius, tip, t) * (1.0 + 0.12 * sin(angle * 5.0 - t * 5.45))
+			var groove := sin(angle*5.0 - t*5.45) + 0.47*sin(angle*9.0 - t*8.7)
+			var r := lerpf(radius,tip,t) * (1.0 + 0.115*groove)
+			var silver := smoothstep(0.59,1.0,cos(angle*3.0-t*3.4 + start.x*4.0))
+			var tint := Color("efddce").lerp(Color("ecf1fb"),silver).srgb_to_linear()
+			tint *= (0.96 + 0.14*groove) * (0.62+0.38*smoothstep(-0.2,0.93,center.y))
+			tint.a = 1.0
 			var k := verts.size()
-			_vertex(center + norm*r, norm, float(i)/sides * maxf(0.22, radius*4.0) + t*0.14, t * direction.length() * 0.64, Color.WHITE)
+			_vertex(center + norm*r, norm, float(i)/sides * maxf(0.16, radius*7.8) + 0.046*sin(t*PI), t * direction.length() * 0.54, tint)
 			if step and i:
 				_quad(k - sides - 2, k - 1, k - sides - 1, k)
+	return spine
 
 
 func _spray(pos: Vector3, radius: float, direction: Vector3, color: Color) -> void:
-	var base := pos - direction * radius * 0.32
+	var base := pos - direction * radius * 0.054
 	var cross_axis := direction.cross(Vector3.UP).normalized()
 	var roll := rng.randf_range(-0.55,0.55)
 	for j in 2:
 		var tile := Vector2(rng.randi_range(0,1),rng.randi_range(0,1))
 		var side := cross_axis.rotated(direction, roll+j*1.49)
 		var bow := side.cross(direction)*rng.randf_range(-0.17,0.17)
-		for i in 4:
-			var t := i/3.0
+		for i in 3:
+			var t := i/2.0
 			var center := base + radius*(direction*t*1.31 + bow*sin(PI*t) + Vector3.UP*t*t*0.15)
-			var reach := side.rotated(direction,t*0.31) * radius * 0.56
-			var norm := (Vector3.UP*0.95 + direction*(0.16+t*0.69)).normalized()
-			var tint := color * (0.32+t*0.76)
+			var reach := side.rotated(direction,t*0.37) * radius * (0.35 + 0.13*sin(t*PI))
+			var norm := (Vector3.UP*0.63 + direction*(0.26+t*0.76)).normalized()
+			var tint := color * (0.26+t*0.86)
 			tint.a = t*t
 			var k := verts.size()
 			for edge in 2:
@@ -111,36 +150,51 @@ func _spray(pos: Vector3, radius: float, direction: Vector3, color: Color) -> vo
 				_vertex(center+reach*sign_x, (norm+side*sign_x*0.46).normalized(),uv.x,uv.y,tint)
 			if i:
 				_quad(k-2,k-1,k,k+1)
+				if j == 0:
+					distant_faces.append_array(PackedInt32Array([k-2,k-1,k,k,k-1,k+1]))
 
 
 func juniper(crown: RefCounted) -> Array:
-	var crotch := Vector3(rng.randf_range(-0.55, 0.55), 1.25, rng.randf_range(-0.35, 0.35))
-	_branch(Vector3.DOWN*0.35, crotch, 0.56, 0.34, 18, 7)
+	var crotch := Vector3(rng.randf_range(-0.55,0.55),1.34,rng.randf_range(-0.35,0.35))
+	var trunk := _branch(Vector3.DOWN*0.35,crotch,0.56,0.34,25,10)
 	for i in 8:
-		_branch(Vector3.UP*0.38, _axis(i*2.4)*rng.randf_range(0.66, 1.44) - Vector3.UP*0.15, 0.23, 0.035, 8, 3)
+		_branch(trunk[4],_axis(i*2.4)*rng.randf_range(0.72,1.32)-Vector3.UP*0.91,0.23,0.024,8,5)
+	# The leeward lobes reach further and lift at their tips. Start each branch
+	# on its parent's bent spine so it stays attached even on a crooked trunk.
+	var wind := _axis(rng.randf()*TAU)
 	for i in 10:
-		var radial := _axis(i * 2.4 + rng.randf_range(-0.36, 0.36))
-		var t := i / 10.0
-		var elbow := crotch + radial * rng.randf_range(0.38, 1.16) * (1.15-t) + Vector3.UP * (0.15 + 1.52*t)
-		var end := elbow + radial * (1.08 - t) + Vector3.UP * rng.randf_range(0.76, 1.46) * (1.0 + t*0.75)
-		_branch(crotch*0.77, elbow, 0.23, 0.15, 11, 5)
-		_branch(elbow, end, 0.16, 0.032, 9, 5)
-		for j in 8:
-			var axis := _axis(rng.randf() * TAU)
-			var root := elbow.lerp(end, j * 0.137)
-			var tuft := root + axis * rng.randf_range(0.36, 1.0) + radial * 0.24 + Vector3.UP * rng.randf_range(0.17, 0.73)
-			_branch(root, tuft, 0.046, 0.009, 5, 2)
-			var hue := Color("5d753a").lerp(Color("304d29"), rng.randf()).srgb_to_linear()
-			for k in 10:
-				var dir := (_axis(k*2.4) + axis * 0.62 + Vector3.UP * rng.randf_range(0.05, 1.8)).normalized()
-				var tint := hue * rng.randf_range(0.83, 1.77)
-				tint.a = 1.0
-				crown._spray(tuft + dir * rng.randf() * 0.16, rng.randf_range(0.38, 0.74), dir, tint)
+		var radial := _axis(i*2.4+rng.randf_range(-0.47,0.47))
+		var t := i/10.0
+		var spread := (1.0-t*0.71)*(1.0+0.23*radial.dot(wind))
+		var elbow := crotch+radial*spread*rng.randf_range(0.58,1.39)+Vector3.UP*(0.11+t*1.34)
+		var end := elbow+radial*spread*0.98+wind*0.32+Vector3.UP*rng.randf_range(0.65,1.58)*(1.0+t*0.87)
+		var arm := _branch(trunk[8+i%3],elbow,0.239,0.135,14,6)
+		var fork := _branch(elbow,end,0.155,0.019,10,7)
+		for j in 9:
+			var root := arm[4] if j==0 else fork[j-1]
+			var axis := (_axis(rng.randf()*TAU)+radial*0.77+wind*0.24).normalized()
+			var tuft := root+axis*rng.randf_range(0.42,1.12)+Vector3.UP*rng.randf_range(0.12,0.61)
+			var stem := _branch(root,tuft,0.048,0.007,6,4)
+			# A few exposed spars interrupt the live crown.
+			if j<3 and rng.randf()<0.28:
+				continue
+			var hue := Color("6f8439").lerp(Color("25462a"),rng.randf()).srgb_to_linear()
+			var size := rng.randf_range(0.29,0.52)
+			for k in 5:
+				var dir := (_axis(k*2.4)+axis*1.36+Vector3.UP*rng.randf_range(0.24,1.38)).normalized()
+				var origin := stem[mini(4,1+k)]
+				var head := origin+dir*size*rng.randf_range(0.82,1.25)
+				var twig := _branch(origin,head,0.014,0.003,3,2)
+				for m in 4:
+					var normal := (dir+_axis(m*2.4)*0.73+Vector3.UP*rng.randf_range(-0.16,0.72)).normalized()
+					var tint := hue*rng.randf_range(0.91,1.72)*(0.61+0.12*m)
+					tint.a = 1.0
+					crown._spray(twig[mini(2,m)],size*rng.randf_range(0.64,1.06),normal,tint)
 	return [mesh(), crown.mesh()]
 
 
 func meadow(variant: int, flowers: bool) -> ArrayMesh:
-	var base := Color("244c22").lerp(Color("7c8d36"), variant/5.0).srgb_to_linear()
+	var base := Color("1a4a23").lerp(Color("708a31"), variant/5.0).srgb_to_linear()
 	var blossom: Color = [Color("9665eb"), Color("ffcf45"), Color("fff9d8")][variant % 3].srgb_to_linear()
 	for i in (5 if flowers else 25):
 		var out := _axis(rng.randf() * TAU)
@@ -157,7 +211,8 @@ func meadow(variant: int, flowers: bool) -> ArrayMesh:
 		var origin := verts.size()
 		for j in 4:
 			var s := j/3.0
-			var pt := start + lean*s*s + Vector3.UP*extent*s
+			var arch := 0.0 if flowers else (0.18+0.14*twist)*s*s*s
+			var pt := start + lean*s*s + Vector3.UP*extent*(s-arch)
 			var color := base * (0.21 + s*hue)
 			color.a = s
 			var axis := side.rotated(Vector3.UP,s*twist) * width * (1.0-s*s*(0.53 if flowers else 0.98))
@@ -167,6 +222,8 @@ func meadow(variant: int, flowers: bool) -> ArrayMesh:
 			var k := origin + j*2
 			if j:
 				_quad(k-2, k-1, k, k+1)
+				if not flowers and i % 4 == 0:
+					distant_faces.append_array(PackedInt32Array([k-2,k-1,k,k,k-1,k+1]))
 		if flowers:
 			var tip := start + lean + Vector3.UP*extent
 			# A second side holds the stem together when the first is edge-on.
@@ -188,12 +245,12 @@ func rosette() -> ArrayMesh:
 	for i in 14:
 		var out := _axis(i*2.4)
 		var side := out.cross(Vector3.UP)
-		var size := rng.randf_range(0.22,0.44)
+		var size := rng.randf_range(0.167,0.34)
 		var slope := 0.27 + 0.81*i/14.0
 		var green := Color("25441d").lerp(Color("657d31"),rng.randf()).srgb_to_linear()
 		for j in 5:
 			var t := j*0.25
-			var width := size*(0.017 + 0.093*sin(PI*t))
+			var width := size*(0.011 + 0.075*sin(PI*t))
 			var pt := out*t*size + Vector3.UP*(size*(slope*t+0.35*sin(PI*t))-0.045)
 			var normal := (Vector3.UP-out*(slope+0.92*cos(PI*t))).normalized()
 			var k := verts.size()

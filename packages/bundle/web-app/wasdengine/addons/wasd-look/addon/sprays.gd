@@ -42,12 +42,12 @@ func _shoot() -> void:
 	var base := Vector2(TILE*0.5,TILE-5)
 	var tip := Vector2(TILE*0.5+_rng.randf_range(-35,35),28)
 	_stroke(base,tip,7,0.48)
-	for i in 20:
-		var t := (i+_rng.randf())/20.0
+	for i in 23:
+		var t := (i+_rng.randf())/23.0
 		var start := base.lerp(tip,t)
 		var sign_x := 1.0 if i%2 == 0 else -1.0
-		var extent := 0.26 + 0.74*sin(PI*pow(t,0.72))
-		var end := start + Vector2(sign_x*_rng.randf_range(63,127),-_rng.randf_range(47,91))*extent
+		var extent := 0.18 + 0.82*sin(PI*pow(t,0.58))
+		var end := start + Vector2(sign_x*_rng.randf_range(55,139),-_rng.randf_range(44,105))*extent
 		_stroke(start,end,4,0.62)
 		for j in 10:
 			var u := (j+_rng.randf())/10.0
@@ -60,7 +60,7 @@ func _shoot() -> void:
 			for k in 10:
 				var point := origin + axis*length*(k/10.0)
 				var needle := axis.rotated(_rng.randf_range(-0.97,0.97))*_rng.randf_range(4.0,13.0)
-				_stroke(point,point+needle,1.72,tint+0.12*k/10.0)
+				_stroke(point,point+needle,1.81,tint+0.12*k/10.0)
 
 
 func _pine() -> void:

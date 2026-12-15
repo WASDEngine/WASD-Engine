@@ -16,6 +16,8 @@ const Views := preload("res://addons/wasd_look/composition.gd")
 @export_range(0.0, 2.0) var ground_cover := 1.0
 @export_range(0.0, 2.0) var woodland := 1.0
 @export_range(0.0, 1.5) var snow_line := 0.79
+## Strength of the low layer in the High outdoor daylight rig. Zero disables the volume.
+@export_range(0.0, 2.0) var valley_mist := 0.84
 @export var maps: Dictionary[String, Texture2D] = {}
 @export_flags_3d_render var detail_layer := 1
 @export var generate_on_ready := true
@@ -48,6 +50,8 @@ func generate() -> void:
 	plants = Plants.new(ground, materials)
 	plants.detail_layer = detail_layer
 	plants.grow(_world, clampf(ground_cover, 0.0, 2.0), clampf(woodland, 0.0, 2.0))
+	var shelter := plants.shelter()
+	(bed.material_override as ShaderMaterial).set_shader_parameter("shelter", shelter)
 	set_meta(&"skyline_metres", ground.peak.length())
 	add_to_group(&"wasd_landscape")
 
