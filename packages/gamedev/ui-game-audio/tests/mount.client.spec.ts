@@ -2,7 +2,7 @@
 /**
  * Audio tab browser plugin registration: the tab type and its guide entry, the body and chip title seats, the copy,
  * one state per retained Session released with the Session, the bound Remote calls, the answers to the agent's measure
- * and reveal events, and unload.
+ * and reveal events, the `elevenlabs_music` row, and unload.
  */
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
@@ -16,6 +16,7 @@ import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AudioTab, AudioTabTitle, type AudioTabInjected } from '../src/client/AudioTab.tsx'
 import { apply, Config, inject, TAB_ID, TAB_KIND } from '../src/client/index.ts'
+import { MusicRow } from '../src/client/MusicRow.tsx'
 import { en, NS, zh } from '../src/client/locales.ts'
 import { installWebAudio, wavFile } from './webaudio.client.ts'
 
@@ -98,6 +99,7 @@ async function fixture(config?: Parameters<typeof apply>[1]) {
     children: {
       'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
       'sidebar.right.pane.tab.title': { kind: 'keyed', scope: 'session' },
+      'tool.call.toolview': { kind: 'keyed', scope: 'session' },
     },
   } as never, () => null)
   const fiber = ctx.plugin({ inject: [...inject], apply: (plugin: Context) => { apply(plugin, config) } })
@@ -142,6 +144,19 @@ describe('Audio tab registration', () => {
     expect(renderToStaticMarkup(createElement(Icon, { size: 26 }))).toContain('width="26"')
     expect(f.entry('sidebar.right.pane.tab')).toMatchObject({ component: AudioTab, locale: NS })
     expect(f.entry('sidebar.right.pane.tab.title')).toMatchObject({ component: AudioTabTitle, locale: NS })
+    await f.fiber.dispose()
+  })
+
+  it('registers the elevenlabs_music row with the copy of its credit', async () => {
+    const f = await fixture()
+    const [row, ...others] = f.ctx.slots.entries('tool.call.toolview')
+    expect(others).toEqual([])
+    expect(row).toMatchObject({ component: MusicRow, locale: NS, options: { key: 'elevenlabs_music' } })
+    f.ctx.locale.setLocale('en')
+    const t = f.ctx.locale.bind(NS)
+    expect([t('musicRow.title'), t('musicRow.credit')]).toEqual(['Tool call', 'ACE Music'])
+    f.ctx.locale.setLocale('zh')
+    expect([t('musicRow.title'), t('musicRow.credit')]).toEqual(['工具调用', 'ACE Music'])
     await f.fiber.dispose()
   })
 
@@ -232,7 +247,7 @@ describe('Audio tab registration', () => {
     expect(subscribers.size).toBe(0)
   })
 
-  it('withdraws the type, both seats, the copy, the event answers, and every Session\'s state on unload', async () => {
+  it('withdraws the type, both seats, the music row, the copy, the event answers, and every Session\'s state on unload', async () => {
     const f = await fixture()
     const face = f.face(S1)
     face.rescan()
@@ -240,6 +255,7 @@ describe('Audio tab registration', () => {
     expect(f.kinds.has(TAB_KIND)).toBe(false)
     expect(f.ctx.slots.entries('sidebar.right.pane.tab')).toEqual([])
     expect(f.ctx.slots.entries('sidebar.right.pane.tab.title')).toEqual([])
+    expect(f.ctx.slots.entries('tool.call.toolview')).toEqual([])
     expect(f.ctx.locale.bind(NS)('tab.title')).toBe('tab.title')
     expect([...f.listeners.keys()]).toEqual([])
     const calls = f.workspaceFiles.list.mock.calls.length

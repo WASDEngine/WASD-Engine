@@ -5,7 +5,7 @@
  * installation or share operating-system state with one: the bundle identifier, deep-link
  * scheme, Electron data directory, executable, and packaged npm name all differ. Packaging applies these values
  * through `scripts/wasdengine-builder-config.mjs`; the shell reads them for the macOS About
- * panel, the deep-link scheme, and the product name in its locale dictionaries. This module
+ * panel, the deep-link scheme, and the product name and About credits in its locale dictionaries. This module
  * has no imports, so the sandboxed preloads that read the dictionaries can bundle it.
  * `wasdengine/FORK.md` in the repository root lists every upstream file that reads it.
  */
@@ -30,6 +30,11 @@ export const WASDENGINE_DESKTOP_BRAND = {
   publisher: 'WASDEngine',
   /** Title of the macOS About panel. */
   aboutName: 'WASD Engine (built on DeepSeek Harness)',
+  /**
+   * Credits of the macOS About panel. ACE Music's license asks an app that makes music with it to name ACE Music on its
+   * About page, with the address written out where the text is no link.
+   */
+  aboutCredits: 'Music may be composed with ACE Music (acemusic.ai).',
   /** Text of the macOS microphone permission prompt. */
   microphoneUsage: 'WASD Engine uses your microphone to transcribe speech into message drafts.',
   /**
@@ -113,13 +118,29 @@ export const WASDENGINE_DESKTOP_COPY: Readonly<Record<string, Readonly<Record<st
 }
 
 /**
- * Replace the upstream product name with WASD Engine in every message, then apply
- * {@link WASDENGINE_DESKTOP_COPY}, in place. The dictionaries are the objects `locale.ts`
+ * The ACE Music credit by language, which the Windows About dialog shows below the version, as
+ * {@link WASDENGINE_DESKTOP_BRAND.aboutCredits} shows it in the macOS About panel.
+ */
+export const WASDENGINE_ABOUT_CREDITS: Readonly<Record<string, string>> = {
+  en: WASDENGINE_DESKTOP_BRAND.aboutCredits,
+  zh: '音乐可能由 ACE Music（acemusic.ai）创作。',
+  ja: '音楽は ACE Music（acemusic.ai）で作曲される場合があります。',
+  es: 'La música puede componerse con ACE Music (acemusic.ai).',
+  fr: 'La musique peut être composée avec ACE Music (acemusic.ai).',
+  de: 'Musik kann mit ACE Music (acemusic.ai) komponiert werden.',
+  ru: 'Музыка может быть создана с помощью ACE Music (acemusic.ai).',
+  pt: 'A música pode ser composta com ACE Music (acemusic.ai).',
+}
+
+/**
+ * Replace the upstream product name with WASD Engine in every message, apply
+ * {@link WASDENGINE_DESKTOP_COPY}, and add the language's {@link WASDENGINE_ABOUT_CREDITS} below the
+ * version of the About dialog (`aboutVersion`), in place. The dictionaries are the objects `locale.ts`
  * exports, so a direct import and a resolved locale read the same copy. "DSH" and
  * references to DeepSeek models stay unchanged.
  * @param dictionaries - Every shipped Desktop dictionary, keyed by language.
  * @returns The same dictionaries.
- * @throws when the copy names a message key that a dictionary lacks.
+ * @throws when the copy or the credits name a message key that a dictionary lacks.
  */
 export function brandDesktopDictionaries<T extends Record<string, Record<string, string>>>(dictionaries: T): T {
   for (const [language, messages] of Object.entries<Record<string, string>>(dictionaries)) {
@@ -130,6 +151,11 @@ export function brandDesktopDictionaries<T extends Record<string, Record<string,
       if (!(key in messages)) throw new Error(`WASD Engine desktop copy: ${language} has no message ${key}`)
       messages[key] = message
     }
+    const credits = WASDENGINE_ABOUT_CREDITS[language]
+    if (credits === undefined) continue
+    const version = messages.aboutVersion
+    if (version === undefined) throw new Error(`WASD Engine desktop copy: ${language} has no message aboutVersion`)
+    messages.aboutVersion = `${version}\n\n${credits}`
   }
   return dictionaries
 }

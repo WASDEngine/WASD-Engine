@@ -1,5 +1,5 @@
 ---
-description: "The right Sidebar's Audio tab: the game project's sound effects, dialogue, and music, searchable, filtered by kind, and grouped by folder with each sound's length, played with its waveform, a repeat that loops it seamlessly, and details of its format, loudness, and peak; it also decodes and measures sounds for the agent's audio_review and opens the sounds an agent shows."
+description: "The right Sidebar's Audio tab: the game project's sound effects, dialogue, and music, searchable, filtered by kind, and grouped by folder with each sound's length, played with its waveform, a repeat that loops it seamlessly, and details of its format, loudness, and peak; it also decodes and measures sounds for the agent's audio_review, opens the sounds an agent shows, and shows the conversation's row of the ElevenLabs music tool's calls, which credits ACE Music for the music it composed."
 kind: "package-reference"
 ---
 
@@ -61,6 +61,10 @@ Below the player the tab shows the sound's kind, format with its encoding, sampl
 
 For a `game-audio/measure` request of a Session that the window may read, the plugin reads the sound, decodes it at its own sample rate, measures the requested stretch and, from the samples on either side of its jump in the whole decoded sound, the seam of the requested loop, and draws the waveform and spectrogram picture as a PNG on a canvas when the request asks for it, one request at a time. Measuring and drawing run in slices of about 10 ms, with the page free to handle its events between them, so a long sound neither freezes the window nor, in a hidden window, waits on throttled timers. A sound longer than `maxDecodedSeconds`, or whose decoded samples would take more than `maxDecodedBytes`, fails with `AUDIO_TOO_LARGE` before it decodes, as the tab refuses it. A request whose call ended while it waited is dropped when its turn comes, and one being answered stops at its next step, an AIFF decode at its next slice; a browser decode, which cannot be stopped, runs to its end. The figures name the sample rate in whole hertz, as AIFF files may state a rate with a fraction. A request of another scope goes to the next window. For `game-audio/reveal`, the plugin opens the sound in that Session's Audio tab, after showing the Session when another one is on screen; a reveal that waits for its Session to come on screen stops when another reveal arrives.
 
+### The music tool's row
+
+The plugin also registers the conversation's row of the ElevenLabs music tool's calls, `elevenlabs_music` of [`@deepseek-ai/dsh-elevenlabs`](../elevenlabs/README.md), in the `tool.call.toolview` slot. The row looks like the generic tool row in every state: its icon and title, the tool name and the prompt's first line as the summary, a failure's first line in its place, and the call's input and output when expanded. When the result's metadata names `ace-music-v1-flash`, the row shows the link "ACE Music" to https://acemusic.ai beside the summary of the collapsed row, outside the row's toggle, in the link color at the summary's size, because ACE Music's license asks an app to name it, linked to its site, where users create or play the music that it made. A plain click opens the link where the Chat opens links, and a click with a modifier key or another button is left to the browser.
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -73,7 +77,7 @@ The tab adds no Host service: it lists the workspace with `workspaceFiles.list`,
 
 | File | Role |
 |---|---|
-| [`src/client/index.ts`](src/client/index.ts) | Config, each Session's state, the tab type and seats, the player, and the answers to the measure and reveal events |
+| [`src/client/index.ts`](src/client/index.ts) | Config, each Session's state, the tab type and seats, the player, the answers to the measure and reveal events, and the music tool's row |
 | [`src/client/AudioTab.tsx`](src/client/AudioTab.tsx) | The tab body: search, filter, player, list, and the empty and failed states |
 | [`src/client/SoundList.tsx`](src/client/SoundList.tsx) | The list with its folder headings and keyboard movement |
 | [`src/client/SoundPlayer.tsx`](src/client/SoundPlayer.tsx) | Reading and decoding the selected sound, the waveform, the controls, and the details |
@@ -85,6 +89,7 @@ The tab adds no Host service: it lists the workspace with `workspaceFiles.list`,
 | [`src/client/agent.ts`](src/client/agent.ts) | The answer to a measure request |
 | [`src/client/playback.ts`](src/client/playback.ts) | The window's player |
 | [`src/client/peaks.ts`](src/client/peaks.ts) | The waveform's shape |
+| [`src/client/MusicRow.tsx`](src/client/MusicRow.tsx) | The `elevenlabs_music` row: the generic tool row's look, and the ACE Music link for a piece whose result's metadata names `ace-music-v1-flash` |
 
 </details>
 
@@ -93,10 +98,11 @@ The tab adds no Host service: it lists the workspace with `workspaceFiles.list`,
 <a id="further-exploration"></a>
 ## Further Exploration
 
-These pages cover the agent's audio tools and the tab beside this one.
+These pages cover the agent's audio tools, the music tool, and the tab beside this one.
 
 - [game-audio](../game-audio/README.md) — the agent's audio tools and the shared audio module.
 - [ui-game-assets](../ui-game-assets/README.md) — the Assets tab for the project's 2D and 3D art.
+- [elevenlabs](../elevenlabs/README.md) — the music tool whose calls the music row shows, and where WASD Engine credits ACE Music.
 - [Game tools subsystem page](../../../docs/subsystems/gamedev.md) — the game tools, their rows, and the MCP server.
 
 -----
@@ -114,13 +120,15 @@ No direct invalidation; the named consumer owns any request-prefix changes.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-These limits define what the tab plays and shows; they are current package constraints.
+These limits define what the tab and the music row play and show; they are current package constraints.
 
 - **No live list** — the list follows the project only when the tab shows or the refresh control is used; the selected sound itself reloads as it changes.
 - **Whole-file decoding** — a sound decodes completely before it plays, so a long music track takes a moment and memory in proportion to its length.
 - **Browser formats** — a WAV file in an encoding the browser does not decode, such as ADPCM, or whose output the decode count cannot bound, such as a free-format MP3, shows a notice instead of playing.
 - **Fixed skip rule** — the walk always skips hidden folders and `node_modules`; sounds kept in a hidden folder do not show.
 - **Volume is not kept** — the volume and the repeat control reset when WASD Engine starts again.
+- **The tab names no model** — the tab plays a game's music without knowing which model composed each file, so it shows no ACE Music credit; the music row, the music tool's description and results, the Desktop app's About panel, and the repository's front page credit ACE Music.
+- **The credit folds with its turn** — once a turn ends, the Chat folds the turn's tool rows, the music row among them, under the turn's summary, so the link shows while the turn runs and once the user opens the finished turn.
 
 <a id="dev-note"></a>
 ### Dev Note

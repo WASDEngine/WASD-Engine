@@ -8595,6 +8595,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-cordis CordisActionRow key \'cordis_stop\'',
       'client-ui-cordis CordisActionRow key \'cordis_undefine\'',
       'godot GodotToolCard',
+      'client-ui-game-audio MusicRow',
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'tool.call.toolview\', () => ctx.slots.register(\n      { name: \'tool.call.toolview\', key: \'<one key the owner dispatches>\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',

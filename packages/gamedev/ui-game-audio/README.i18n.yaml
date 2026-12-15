@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/ui-game-audio/README.md
 /:
-  en: 1cff98353317bf45
-  zh: 9c126504b38f99dc
+  en: 5113632d985020fb
+  zh: ae4b853cc5fe2580
 /deepseek-ai-dsh-client-ui-game-audio:
   en: fb599138ac8a5131
   zh: 0d9b5ad2827a7a1c
@@ -30,14 +30,17 @@
   en: a680c04fa8e66750
   zh: 82c0d72def18d51b
 /deepseek-ai-dsh-client-ui-game-audio/use-this-package/answers-to-the-agent:
-  en: 4f35f45531ff7b4a
-  zh: 271f1134c9882113
+  en: adde1d3f5f3975d2
+  zh: 78ea9ec25e7b6b6e
+/deepseek-ai-dsh-client-ui-game-audio/use-this-package/the-music-tool-s-row:
+  en: 5ed5f6748f79376e
+  zh: ceb96ad36d159f4b
 /deepseek-ai-dsh-client-ui-game-audio/understand-the-implementation:
-  en: bf5fb66c9fa4ee67
-  zh: 8ec1c8371b5d74d7
+  en: 7d7b4ffbd0560652
+  zh: 9905a603d95c2335
 /deepseek-ai-dsh-client-ui-game-audio/further-exploration:
-  en: fd2435c9f971cfdd
-  zh: 5863103e32dd9a4e
+  en: 2409d9009f865faf
+  zh: a714c218e9ef5dba
 /deepseek-ai-dsh-client-ui-game-audio/model-experience:
   en: c6bf76b8e9b0024e
   zh: 18cdfb4d8995438c
@@ -45,8 +48,8 @@
   en: 40294c1c31b74824
   zh: 0857e9b4dd363e0a
 /deepseek-ai-dsh-client-ui-game-audio/known-limitations-and-deferred-work:
-  en: f18dd0e4bd95ce24
-  zh: 2476b1ba167e5a21
+  en: 935bb6a44e20aac2
+  zh: 701bbef46c0eb297
 /deepseek-ai-dsh-client-ui-game-audio/known-limitations-and-deferred-work/dev-note:
   en: 4230e7798e4e0de4
   zh: 4e58995e7e5ad28b

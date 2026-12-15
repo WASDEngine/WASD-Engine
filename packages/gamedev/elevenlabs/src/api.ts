@@ -1,10 +1,12 @@
 /**
- * The WASD Engine API's audio routes, which make audio with ElevenLabs and price it against the signed-in account:
- * `POST /v1/audio/voices`, `/v1/audio/speech`, `/v1/audio/sound-effects`, and `/v1/audio/music`, and the account's
- * voice clones: `POST /v1/audio/voices/clone` and `DELETE /v1/audio/voices/<voice id>`. Each call sends the
- * account's token in `x-dsh-auth-token` and never follows redirects. A failed call throws {@link AudioRequestError}
- * with a message that says what the agent or the user can do, and {@link classifyFailure} tells the set runner what
- * such a failure means for one sound of a set and for the set. {@link waitingFetch} sends the requests.
+ * The WASD Engine API's audio routes, which make audio with ElevenLabs, or music with ACE Music on WASD Engine's own
+ * servers, and price it against the signed-in account: `POST /v1/audio/voices`, `/v1/audio/speech`,
+ * `/v1/audio/sound-effects`, and `/v1/audio/music`, and the account's voice clones: `POST /v1/audio/voices/clone` and
+ * `DELETE /v1/audio/voices/<voice id>`. Each call sends the account's token in `x-dsh-auth-token` and never follows
+ * redirects, and an audio answer names the model that made it in `x-audio-model`. A failed call throws
+ * {@link AudioRequestError} with a message that says what the agent or the user can do, and {@link classifyFailure}
+ * tells the set runner what such a failure means for one sound of a set and for the set. {@link waitingFetch} sends the
+ * requests.
  * @module @deepseek-ai/dsh-elevenlabs/src/api
  */
 import type { Dispatcher } from 'undici'
@@ -215,12 +217,30 @@ export interface CloneRequest {
 /** What a failed call was doing, as its error says. */
 type Doing = 'make this audio' | 'search voices' | 'clone this voice' | 'delete this voice'
 
-/** The route of each kind of audio. */
-const AUDIO_PATHS: Readonly<Record<ElevenLabsAudioKind, string>> = {
-  'speech': '/v1/audio/speech',
-  'sound-effects': '/v1/audio/sound-effects',
-  'music': '/v1/audio/music',
+/** One audio route as the client calls it. */
+interface AudioRoute {
+  readonly path: string
+  /**
+   * Id of the model of an answer without `x-audio-model`: the ElevenLabs model that the route used before the API named
+   * its models.
+   */
+  readonly model: string
+  /** Request headers beside the token, `accept`, and `content-type`. */
+  readonly headers: Readonly<Record<string, string>>
 }
+
+/**
+ * The route of each kind of audio. A music request says in `x-wasd-audio-credits` that the tools credit ACE Music
+ * wherever they show music it composed, and the API composes with ACE Music only the requests that say so.
+ */
+const AUDIO_ROUTES: Readonly<Record<ElevenLabsAudioKind, AudioRoute>> = {
+  'speech': { path: '/v1/audio/speech', model: 'eleven_v4_turbo', headers: {} },
+  'sound-effects': { path: '/v1/audio/sound-effects', model: 'eleven_text_to_sound_v3', headers: {} },
+  'music': { path: '/v1/audio/music', model: 'music_v2_5', headers: { 'x-wasd-audio-credits': 'ace-music' } },
+}
+
+/** A model id that `x-audio-model` names: a letter or digit, then up to 63 letters, digits, `.`, `_`, or `-`. */
+const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u
 
 /**
  * Read a response body up to a size.
@@ -276,7 +296,7 @@ export class AudioApi {
 
   private async send(
     method: 'POST' | 'DELETE', path: string, body: { readonly json: object } | { readonly form: FormData } | undefined,
-    signal: AbortSignal, accept: string, doing: Doing,
+    signal: AbortSignal, accept: string, doing: Doing, headers: Readonly<Record<string, string>> = {},
   ): Promise<Response> {
     const url = new URL(path, this.options.apiOrigin).href
     const access = await this.options.access(url)
@@ -289,7 +309,12 @@ export class AudioApi {
         method,
         redirect: 'error',
         signal,
-        headers: { 'x-dsh-auth-token': access.token, 'accept': accept, ...body !== undefined && 'json' in body ? { 'content-type': 'application/json' } : {} },
+        headers: {
+          ...headers,
+          'x-dsh-auth-token': access.token,
+          'accept': accept,
+          ...body !== undefined && 'json' in body ? { 'content-type': 'application/json' } : {},
+        },
         ...body === undefined ? {} : { body: 'json' in body ? JSON.stringify(body.json) : body.form },
       })
     } catch (error) {
@@ -305,8 +330,10 @@ export class AudioApi {
     throw await this.failure(response, signal, doing)
   }
 
-  private async post(path: string, body: object, signal: AbortSignal, accept: string, doing: Doing): Promise<Response> {
-    return await this.send('POST', path, { json: body }, signal, accept, doing)
+  private async post(
+    path: string, body: object, signal: AbortSignal, accept: string, doing: Doing, headers?: Readonly<Record<string, string>>,
+  ): Promise<Response> {
+    return await this.send('POST', path, { json: body }, signal, accept, doing, headers)
   }
 
   private async json<T>(response: Response, schema: z.ZodType<T>, signal: AbortSignal, what: string): Promise<T> {
@@ -386,7 +413,7 @@ export class AudioApi {
    * @param kind - speech, sound effects, or music.
    * @param body - the route's fields.
    * @param signal - cancellation; a generation the API finished is still charged.
-   * @returns the file and its length.
+   * @returns the file, its length, and the model that made it.
    * @throws {AudioRequestError} when the app is signed out, the request is never sent (kind `unsent`), the connection
    * fails after it opened, a server on the way answers a 502 or 504 before the API did, or the API answers without audio
    * (kind `unanswered`, which the API may have charged), the API refuses the request, and with kind `lost` when the
@@ -394,7 +421,8 @@ export class AudioApi {
    * charged when it answered; the signal's reason once it aborts before the API answered.
    */
   async generate(kind: ElevenLabsAudioKind, body: Readonly<Record<string, unknown>>, signal: AbortSignal): Promise<ElevenLabsAudio> {
-    const response = await this.post(AUDIO_PATHS[kind], body, signal, 'audio/*', 'make this audio')
+    const route = AUDIO_ROUTES[kind]
+    const response = await this.post(route.path, body, signal, 'audio/*', 'make this audio', route.headers)
     let data: Buffer
     try {
       data = await readBounded(response, MAX_AUDIO_BYTES, signal)
@@ -410,7 +438,10 @@ export class AudioApi {
     if (data.byteLength === 0 || !Number.isInteger(durationMs) || durationMs <= 0) {
       throw new AudioRequestError(`WASD Engine answered without audio. ${MAYBE_CHARGED}`, response.status, { kind: 'unanswered' })
     }
-    return { data, durationMs }
+    // An API from before it named its models answers without the header, and each of its routes used one ElevenLabs model.
+    const named = response.headers.get('x-audio-model')
+    const model = named !== null && MODEL_ID_PATTERN.test(named) ? named : route.model
+    return { data, durationMs, model }
   }
 
   /**

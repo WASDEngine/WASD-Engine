@@ -3,9 +3,9 @@
  * with canned voices, audio, and clones, or with an error status a spec sets. Each audio answer may wait for the spec's
  * `hold` while the fake counts the audio requests in flight, until each is answered or its client goes away. A sound
  * effect is a real WAV take, or whatever a spec's `sound` returns, and its answer may break off after its first bytes
- * or never come, its connection closed. It
- * records each request with its method, token, and body: the JSON object, or a clone's form fields with each file's
- * name, type, and size.
+ * or never come, its connection closed. An audio answer names the model a spec sets, or none. It records each request
+ * with its method, token, credits header, and body: the JSON object, or a clone's form fields with each file's name,
+ * type, and size.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -19,6 +19,8 @@ export interface FakeRequest {
   readonly path: string
   /** The `x-dsh-auth-token` header. */
   readonly token: string | undefined
+  /** The `x-wasd-audio-credits` header. */
+  readonly credits: string | undefined
   /** The parsed JSON body, or a clone's form fields. */
   readonly body: Record<string, unknown>
 }
@@ -45,6 +47,8 @@ export interface FakeAudioApi {
   fail: ((body: Record<string, unknown>) => FakeFailure | undefined) | undefined
   /** The file of a .wav sound effect, by its body. Default: {@link SOUND}. */
   sound: (body: Record<string, unknown>) => Buffer
+  /** The `x-audio-model` header of each audio answer; undefined sends none, as the API did before it named models. */
+  model: string | undefined
   /** Waited for before an audio request is answered, by its body. */
   hold: ((body: Record<string, unknown>) => Promise<void>) | undefined
   /**
@@ -216,7 +220,10 @@ function answer(fake: FakeAudioApi, request: FakeRequest, response: ServerRespon
   }
   const wav = request.body.format === 'wav'
   const file = !wav ? MP3 : request.path === SOUND_PATH ? fake.sound(request.body) : WAV
-  const headers = { 'content-type': wav ? 'audio/wav' : 'audio/mpeg', 'x-audio-duration-ms': String(duration), 'content-length': String(file.length) }
+  const headers = {
+    'content-type': wav ? 'audio/wav' : 'audio/mpeg', 'x-audio-duration-ms': String(duration), 'content-length': String(file.length),
+    ...fake.model === undefined ? {} : { 'x-audio-model': fake.model },
+  }
   response.writeHead(200, headers)
   if (request.path === SOUND_PATH && fake.breakOff?.(request.body) === true) {
     response.write(file.subarray(0, Math.floor(file.length / 2)), () => { response.destroy() })
@@ -240,6 +247,7 @@ export async function startFakeAudioApi(): Promise<FakeAudioApi> {
     failures: new Map(),
     fail: undefined,
     sound: () => SOUND,
+    model: undefined,
     hold: undefined,
     breakOff: undefined,
     stall: undefined,
@@ -256,10 +264,12 @@ export async function startFakeAudioApi(): Promise<FakeAudioApi> {
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     void (async () => {
       const token = request.headers['x-dsh-auth-token']
+      const credits = request.headers['x-wasd-audio-credits']
       const recorded: FakeRequest = {
         method: request.method ?? 'GET',
         path: new URL(request.url ?? '/', 'http://fake').pathname,
         token: typeof token === 'string' ? token : undefined,
+        credits: typeof credits === 'string' ? credits : undefined,
         body: await readBody(request),
       }
       fake.requests.push(recorded)
