@@ -8,20 +8,9 @@
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AccountProOffer } from '@deepseek-ai/dsh-deepseek-account/types'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import { pageLanguage } from './wasdengine-allowance.tsx'
+import { dollars, pageLanguage } from './wasdengine-allowance.tsx'
 
 type Translate = PropsLocale<'settings.account'>['t']
-
-/**
- * @param cents - an amount in US cents.
- * @returns the amount in US dollars in the page language, with cents only when it has them.
- */
-function dollars(cents: number): string {
-  const whole = cents % 100 === 0
-  return new Intl.NumberFormat(pageLanguage(), {
-    style: 'currency', currency: 'USD', minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2,
-  }).format(cents / 100)
-}
 
 /**
  * @param value - a whole percent, such as 50.

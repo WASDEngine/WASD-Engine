@@ -1,6 +1,7 @@
 /**
  * WASDEngine fork guard for the `workspace` copy: every message that names a Workspace names a
- * game project in every language, and the upstream dictionaries stay as upstream ships them.
+ * game project in every language, the sidebar's heading has room for that name, and the upstream
+ * dictionaries stay as upstream ships them.
  */
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
@@ -36,6 +37,15 @@ it('leaves the upstream dictionaries unchanged and refuses copy that no longer m
   expect(en['section.workspaces']).toBe('Workspaces')
   expect(() => brandWorkspaceDictionaries({ en: {} })).toThrow('WASD Engine workspace copy: en has no message ')
   expect(() => brandWorkspaceDictionaries({ eo: {} })).toThrow('WASD Engine workspace copy: eo has no game project copy')
+})
+
+it('gives the sidebar heading the room of its longest name in the narrowest sidebar', () => {
+  const sheet = readFileSync(new URL('../src/client/rows/WorkspaceBrowser.module.css', import.meta.url), 'utf8')
+  const share = Number(/^\.sectionLabel \{[^}]*?max-width: (\d+)%;/m.exec(sheet)?.[1])
+  // Of the header's 239px in a 264px sidebar, the Japanese name, the longest, takes 126px, and the search and the two
+  // actions with their gaps 96px.
+  expect(239 * share / 100).toBeGreaterThanOrEqual(126)
+  expect(239 * share / 100).toBeLessThanOrEqual(239 - 96)
 })
 
 it('registers the branded dictionaries for the workspace namespace', () => {

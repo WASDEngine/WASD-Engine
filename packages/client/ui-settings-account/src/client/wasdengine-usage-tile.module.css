@@ -1,9 +1,10 @@
 /* WASD Engine's out-of-usage tile (fork-owned; wasdengine/FORK.md lists the fork changes): a card in the transcript
    where the agent's reply would be, with the border and surface of the transcript's question card, a sparkle in the
    purple of the brand mark's W key, why the AI usage is used up and how to get more, and the offer's buttons. In a
-   narrow transcript the buttons wrap under the text, at its end. Once the account has usage again, one line in the
-   size of Chat's failure row says why the turn stopped. */
+   narrow transcript the buttons wrap under the text, at its end, and on a phone they fill that line, or a line each.
+   Once the account has usage again, one line in the size of Chat's failure row says why the turn stopped. */
 .card {
+  container-type: inline-size;
   box-sizing: border-box;
   display: flex;
   flex-wrap: wrap;
@@ -75,6 +76,17 @@
   gap: 4px;
   max-width: 100%;
   margin-left: auto;
+}
+
+@container (max-width: 360px) {
+  .actions {
+    flex: 1 1 100%;
+    gap: 8px;
+  }
+
+  .actions > * {
+    flex: 1 1 auto;
+  }
 }
 
 .stopped {

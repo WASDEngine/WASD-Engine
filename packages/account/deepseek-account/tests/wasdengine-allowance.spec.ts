@@ -4,8 +4,8 @@
  * credits and the auto recharge switch, and without a refresh time for a Free account's credits, which do not refresh,
  * also when the service sends one for apps released before Free changed, and the `referral` link, and drops a malformed
  * one, or a malformed member, without failing the wallet read. Neither carries a dollar amount of usage; the next bigger
- * plan carries its price and media figures. The referral link, the Pro offer's link, and the auto recharge switch's
- * reply may name only the service's own pages.
+ * plan carries its price and media figures, and the auto recharge switch what each recharge charges the card. The
+ * referral link, the Pro offer's link, and the auto recharge switch's reply may name only the service's own pages.
  */
 import { afterEach, expect, it, vi } from 'vitest'
 import { readAccountDetail } from '../src/details.ts'
@@ -99,6 +99,28 @@ it('projects the credits and the auto recharge switch with the allowance', async
   }
 })
 
+it('projects what each recharge charges, beside the plan whose month costs as much, and drops a malformed one', async () => {
+  const switchOf = async (reported: object) => {
+    const balance = await readBalance({
+      normal_wallets: [], bonus_wallets: [],
+      allowance: { remaining_percent: 0, remaining_share: 0, auto_recharge: { enabled: false, failure: null, ...reported } },
+    })
+    return balance.status === 'ready' ? balance.allowance?.autoRecharge : undefined
+  }
+  await expect(switchOf({ charge_cents: 1000, same_price_plan: 'pro' }))
+    .resolves.toEqual({ enabled: false, price: { cents: 1000, samePricePlan: 'pro' } })
+  // A saved card keeps the amount it was saved with, which may cost as much as no plan.
+  await expect(switchOf({ charge_cents: 2500 })).resolves.toEqual({ enabled: false, price: { cents: 2500 } })
+  for (const same_price_plan of ['free', 'gold', 7, null]) {
+    await expect(switchOf({ charge_cents: 1000, same_price_plan }), String(same_price_plan))
+      .resolves.toEqual({ enabled: false, price: { cents: 1000 } })
+  }
+  // The switch stays without a price, and a plan says nothing without one.
+  for (const charge_cents of [undefined, null, 0, -1000, 10.5, '1000']) {
+    await expect(switchOf({ charge_cents, same_price_plan: 'pro' }), String(charge_cents)).resolves.toEqual({ enabled: false })
+  }
+})
+
 it('projects the next bigger plan, with its price and media figures, and drops a malformed one', async () => {
   const nextPlan = { plan: 'max', monthly_cents: 4000, images: 800, music_minutes: 230 }
   const allowance = { remaining_percent: 0, remaining_share: 0, plan: 'pro', next_plan: nextPlan }
@@ -117,7 +139,7 @@ it('projects the next bigger plan, with its price and media figures, and drops a
 })
 
 it('ignores the dollar fields that services before the referral link sent', async () => {
-  // Earlier services sent credits as a share of one recharge and the recharge's price; the app shows neither.
+  // Earlier services sent credits as a share of one recharge and the recharge's price in whole dollars; the app reads neither.
   const allowance = {
     remaining_percent: 38, remaining_share: 0.383, refreshes_at: '2026-12-01T00:00:00Z', credits_percent: 85,
     auto_recharge: { enabled: true, charge_usd: 10, failure: null },

@@ -1,4 +1,5 @@
 /** Account state and presentation extension points shared with client plugins. */
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AccountClientMetadata, AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 
 /** Latest account-stream availability, without notification state. */
@@ -18,6 +19,11 @@ export interface AccountUi {
    * @returns this client's version, language, and timezone.
    */
   clientMetadata(locale: string): AccountClientMetadata
+  /**
+   * WASD Engine: whether the signed-in account's AI usage is used up, so that no turn of the account's models can run;
+   * undefined until the account's balance read settles.
+   */
+  readonly usedUp: HostObservable<boolean | undefined>
 }
 
 /** Account presentation facts supplied to its notification extension. */

@@ -7750,7 +7750,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AccountAutoRecharge',
-    declaration: 'export interface AccountAutoRecharge {\n    readonly enabled: boolean;\n    readonly failure?: string;\n    readonly capped?: true;\n}',
+    declaration: 'export interface AccountAutoRecharge {\n    readonly enabled: boolean;\n    readonly failure?: string;\n    readonly capped?: true;\n    readonly price?: AccountRechargePrice;\n}',
   },
   {
     name: 'AccountAutoRechargeChange',
@@ -7811,6 +7811,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountProOfferLink',
     declaration: 'export interface AccountProOfferLink {\n    readonly url: string;\n    readonly monthlyCents: number;\n}',
+  },
+  {
+    name: 'AccountRechargePrice',
+    declaration: 'export interface AccountRechargePrice {\n    readonly cents: number;\n    readonly samePricePlan?: \'pro\' | \'max\' | \'ultra\';\n}',
   },
   {
     name: 'AccountReferral',

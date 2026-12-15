@@ -32,6 +32,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-game-mcp/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client'
@@ -431,6 +432,20 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
   // The guidance that follows the user's first prompt for a new game reaches the model but stays out of Chat.
   ctx.inject(['uiConversation'], (scope) => { scope.uiConversation.events.register(newGameGuidanceDefinition) })
   const dismissedProjects = createDismissedProjects()
+  // The account settings plugin reads the account; without it the tip takes the account to have usage left.
+  const usedUp = createSnapshotStore<boolean | undefined>(false)
+  ctx.inject(['accountUi'], (scope) => {
+    scope.effect(() => {
+      const account = scope.accountUi.usedUp
+      const read = (): void => { usedUp.set(account.getSnapshot()) }
+      const unfollow = account.subscribe(read)
+      read()
+      return () => {
+        unfollow()
+        usedUp.set(false)
+      }
+    }, 'wasd-plugins: account usage')
+  })
   ctx.inject(['modelDirectories', 'remote.agentTeams', 'remote.workspaceFiles'], (scope) => {
     scope.slots.inject('conversation.input.model.callout', () => scope.slots.register({
       name: 'conversation.input.model.callout',
@@ -439,7 +454,7 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
       inject: (sessionId: SessionId): FirstBuildTipInjected => {
         const directory = scope.modelDirectories.directoryFor(sessionId)
         return {
-          hooks: { modelDirectory: directory.store, dismissedProjects },
+          hooks: { modelDirectory: directory.store, dismissedProjects, usedUp },
           watchFolder: (folder, signal) => watchHoldsNothing(scope.remote, sessionId, folder, signal),
           async selectMaxEffort() {
             const current = directory.store.getSnapshot().current

@@ -127,6 +127,13 @@ describe('CreateDevlogButton', () => {
     expect(CREATE_DEVLOG_ORDER).toBeLessThan(-8)
   })
 
+  it('carries its name for a narrow header, which shows the icon alone', () => {
+    setup()
+    const button = screen.getByRole('button', { name: en['devlog.button'] })
+    expect(button.getAttribute('aria-label')).toBe(en['devlog.button'])
+    expect(button.title).toBe(en['devlog.tooltip'])
+  })
+
   it('lists the entries newest first with their clips, leaving out the ones a devlog video covers', async () => {
     const { readDevlog } = setup()
     const dialog = await openDialog()

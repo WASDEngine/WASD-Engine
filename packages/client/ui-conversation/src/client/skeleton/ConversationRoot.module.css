@@ -194,6 +194,43 @@
   display: none;
 }
 
+/* WASD Engine: a game project's actions do not fit beside the title in a narrow
+   row, such as a phone's or the chat's beside the open right sidebar. They take
+   a line of their own under the title there, where nothing clips them. Only a
+   row that holds actions wraps, and the leading controls stay on the title's
+   line. The preset label and the switch between the agents take the property as
+   their `display` in the rows where they make room for the actions. */
+.titleRow:has(.headerActions button) {
+  --dsh-header-beside-actions-display: none;
+  flex-wrap: wrap;
+}
+
+.headerLeading {
+  align-self: start;
+  min-height: 30px;
+}
+
+@container (width <= 700px) {
+  .titleCluster:has(.headerActions button) {
+    display: contents;
+  }
+
+  .crumbs:has(+ .headerActions button) {
+    flex: 1 1 0;
+  }
+
+  /* From the title text's left edge to the corner control's right edge. */
+  .headerActions:has(button) {
+    box-sizing: border-box;
+    flex-wrap: wrap;
+    order: 1;
+    gap: 6px;
+    width: calc(100% + 16px);
+    margin: 6px -16px 0 0;
+    padding-left: 8px;
+  }
+}
+
 /* WASD Engine: the trailing seat sits at the row's end before the corner, 8px
    after the utilities, and takes the row's free space while the chrome is
    hidden or no Session exists; the corner then keeps the 8px gap after it. */
@@ -800,6 +837,20 @@
 
 .heroOptions:empty {
   display: none;
+}
+
+/* WASD Engine: options that do not fit beside the Workspace and the preset, as
+   on a phone, take lines of their own below them, at the row's right edge too. */
+.heroWorkspaceRow {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.heroOptions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 6px;
+  max-width: 100%;
 }
 
 /* Hero: the composer sits inside the session scroll body; center there so

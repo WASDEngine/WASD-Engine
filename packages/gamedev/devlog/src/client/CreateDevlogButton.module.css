@@ -54,6 +54,30 @@
   flex: none;
 }
 
+/* On the line of their own that a narrow Session header gives its actions (ui-conversation,
+   ConversationRoot.module.css), the button is as tall as the header's other controls. */
+@container (width <= 700px) {
+  .trigger[data-placement='header'] {
+    height: 28px;
+    margin-left: 0;
+    border-radius: var(--dsw-radius-sm);
+    line-height: 28px;
+  }
+}
+
+/* On a phone that line has no room for this label beside that of Export / Share. */
+@container (width <= 360px) {
+  .trigger[data-placement='header'] {
+    justify-content: center;
+    width: 28px;
+    padding: 0;
+  }
+
+  .trigger[data-placement='header'] .triggerLabel {
+    display: none;
+  }
+}
+
 /* Wide enough for three clip previews in a row; as tall as the window allows, with the content scrolling. */
 .dialog {
   width: min(600px, 100%);

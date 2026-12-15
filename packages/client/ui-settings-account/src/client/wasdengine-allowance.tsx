@@ -5,25 +5,39 @@
  * shows the exact share left, with the day the usage refreshes and the credits left, as a share of a month's usage. On
  * Free, which includes no monthly AI usage, the service reports the credits left as a share of the free credits every
  * account gets once, without a refresh day, and the row says they do not refresh. While the account can use auto
- * recharge, a row under the bar has the plans page's auto recharge switch, and while it has a referral link, a row
- * shares it. None shows a dollar amount. On the Unlimited tier the amount reads Unlimited, with no bar, and the row
- * says the account has no monthly limit. `AccountSection` renders the parts.
+ * recharge, a row under the bar has the plans page's auto recharge switch, with the price of each recharge, and while
+ * it has a referral link, a row shares it. That price is the only dollar amount shown: usage and credits never are. On
+ * the Unlimited tier the amount reads Unlimited, with no bar, and the row says the account has no monthly limit.
+ * `AccountSection` renders the parts.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useId, useState } from 'react'
 import { Button, Switch, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountReferral } from '@deepseek-ai/dsh-deepseek-account/types'
+import type {
+  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountRechargePrice, AccountReferral,
+} from '@deepseek-ai/dsh-deepseek-account/types'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import css from './wasdengine-allowance.module.css'
 
 type Translate = PropsLocale<'settings.account'>['t']
 
 /**
- * The language that formats the percent and the day: `<html lang>`, which the locale plugin keeps on the active
+ * The language that formats the percent, the day, and prices: `<html lang>`, which the locale plugin keeps on the active
  * language; absent until it is set, which formats in the runtime's default.
  * @returns a BCP 47 language tag, or undefined.
  */
 export function pageLanguage(): string | undefined {
   return document.documentElement.lang || undefined
+}
+
+/**
+ * @param cents - an amount in US cents.
+ * @returns the amount in US dollars in the page language, with cents only when it has them.
+ */
+export function dollars(cents: number): string {
+  const whole = cents % 100 === 0
+  return new Intl.NumberFormat(pageLanguage(), {
+    style: 'currency', currency: 'USD', minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: whole ? 0 : 2,
+  }).format(cents / 100)
 }
 
 /** @returns the formatter of whole percents in the page language. */
@@ -159,22 +173,46 @@ export function useAutoRechargeChange(
   return { requested, failed, cardUrl, change }
 }
 
+/** The plans' names, the same in every language. */
+const PLAN_NAMES = {
+  pro: 'Pro', max: 'Max', ultra: 'Ultra',
+} as const satisfies Readonly<Record<NonNullable<AccountRechargePrice['samePricePlan']>, string>>
+
 /**
- * The auto recharge switch, worded as the plans page words it, without an amount: the card page states what each
- * recharge charges. Turning it on without a saved card opens the account service's card page in the browser and keeps
- * a link to it, until a balance read reports auto recharge on; returning to the app reads the balance again. A failed
- * charge's reason, which turned auto recharge off, shows under the switch.
+ * What auto recharge costs, worded as the plans page words it: what each recharge charges the card, beside the plan
+ * whose month costs as much, if one's does, and that the charges go on until the switch is off.
+ * @param price - the price, as the service reports it.
+ * @param t - the account copy.
+ * @returns the line under the switch's label.
+ */
+function rechargeCost({ cents, samePricePlan }: AccountRechargePrice, t: Translate): string {
+  const price = dollars(cents)
+  if (samePricePlan === undefined) return t('autoRechargePrice', { price })
+  return t('autoRechargePriceOfPlan', { price, plan: PLAN_NAMES[samePricePlan] })
+}
+
+/**
+ * The auto recharge switch, worded as the plans page words it, with what each recharge costs while the service reports
+ * it, so the price is known before the switch is pressed. Turning it on without a saved card opens the account
+ * service's card page in the browser and keeps a link to it, until a balance read reports auto recharge on; returning
+ * to the app reads the balance again. A failed charge's reason, which turned auto recharge off, shows under the switch.
  * @param props - the reported state, the account copy, and the account operations.
  * @returns the divider and the rows of the switch.
  */
 export function WasdengineAutoRecharge({ recharge, t, setAutoRecharge, refreshAccount }: WasdengineAutoRechargeProps) {
   const { requested, failed, cardUrl, change } = useAutoRechargeChange(recharge.enabled, setAutoRecharge, refreshAccount)
+  const costId = useId()
   const label = t('autoRecharge')
+  const cost = recharge.price === undefined ? undefined : rechargeCost(recharge.price, t)
   return <>
     <div className={css.divider} />
     <div className={css.recharge}>
-      <span>{label}</span>
-      <Switch checked={requested ?? recharge.enabled} disabled={requested !== undefined} label={label} onChange={change} />
+      <div className={css.rechargeCopy}>
+        <span>{label}</span>
+        {cost !== undefined && <span id={costId} className={css.note}>{cost}</span>}
+      </div>
+      <Switch checked={requested ?? recharge.enabled} disabled={requested !== undefined} label={label} onChange={change}
+        describedBy={cost === undefined ? undefined : costId} />
     </div>
     {recharge.failure !== undefined && !recharge.enabled
       && <span className={css.warning} role="status">{t('autoRechargeFailed', { reason: recharge.failure })}</span>}

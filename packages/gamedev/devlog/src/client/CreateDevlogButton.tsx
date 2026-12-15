@@ -474,9 +474,9 @@ function CreateDevlogDialog({ projectDir, mode, readDevlog, mediaUrl, t }: {
   return (
     <>
       <button type="button" className={css.trigger} data-placement={mode.placement} onClick={show} title={t('devlog.tooltip')}
-        aria-label={mode.placement === 'project' ? t('devlog.projectLabel', { title: mode.title }) : undefined}>
+        aria-label={mode.placement === 'project' ? t('devlog.projectLabel', { title: mode.title }) : t('devlog.button')}>
         <IconPlayOutlineRegular size={14} className={css.icon} />
-        {t('devlog.button')}
+        <span className={css.triggerLabel}>{t('devlog.button')}</span>
       </button>
       <Modal
         open={open}

@@ -110,9 +110,9 @@ export function MultiplayerButton({ sessionId, useWorkspaces, useAccess, t, read
 
   return (
     <>
-      <button type="button" className={css.trigger} onClick={show} title={t('multiplayer.tooltip')}>
+      <button type="button" className={css.trigger} onClick={show} title={t('multiplayer.tooltip')} aria-label={t('multiplayer.button')}>
         <IconUsersOutlineRegular size={14} className={css.icon} />
-        {t('multiplayer.button')}
+        <span className={css.triggerLabel}>{t('multiplayer.button')}</span>
       </button>
       <Modal
         open={open}

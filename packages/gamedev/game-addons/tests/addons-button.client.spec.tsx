@@ -118,7 +118,10 @@ describe('AddonsButton', () => {
     expect(screen.queryByRole('button', { name: en['addons.button'] })).toBeNull()
     cleanup()
     button({ path: '/games' })
-    expect(screen.getByRole('button', { name: en['addons.button'] }).title).toBe(en['addons.tooltip'])
+    const shown = screen.getByRole('button', { name: en['addons.button'] })
+    expect(shown.title).toBe(en['addons.tooltip'])
+    // A narrow header shows the icon alone, so the button carries its name.
+    expect(shown.getAttribute('aria-label')).toBe(en['addons.button'])
   })
 
   it('lists the add-ons under their categories with their facts, presence in the game, and a switch that is on by default', async () => {

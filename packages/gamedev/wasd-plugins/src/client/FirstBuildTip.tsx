@@ -1,7 +1,9 @@
 /**
  * The first build tip: a card beside the composer's effort selector that suggests Max effort with agent teamwork for
  * a game's first build. It shows while the Session's game project folder holds nothing but hidden entries, the Session
- * is idle, and either setting is off. Its button turns both on; Not now hides it for that project in this browser.
+ * is idle, and either setting is off, but not while the Session's model runs on an account whose AI usage is used up:
+ * no build can start then, and the card would cover the buttons of the out-of-usage tile, which ends the refused turn
+ * just above the composer. Its button turns both on; Not now hides it for that project in this browser.
  * The card portals to the document body and anchors to the model seat's trigger, just below the composer card or, when
  * the viewport has no room below, just above it; a marker left in the seat hides it while the seat is not displayed or
  * sits in an inert region, such as behind the open sidebar drawer.
@@ -15,7 +17,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { firstBuildEffort } from './first-build.ts'
+import { ACCOUNT_PROVIDER, firstBuildEffort } from './first-build.ts'
 import type { NS } from './locales.ts'
 import css from './FirstBuildTip.module.css'
 
@@ -29,6 +31,8 @@ export interface FirstBuildTipInjected {
     readonly modelDirectory: HostObservable<ModelDirectoryState>
     /** Project folders where the user dismissed the tip, most recent last. */
     readonly dismissedProjects: HostObservable<readonly string[]>
+    /** Whether the signed-in account's AI usage is used up; undefined until the account is read. */
+    readonly usedUp: HostObservable<boolean | undefined>
   }
   /**
    * Follow whether a folder of the Session holds nothing yet.
@@ -65,7 +69,7 @@ export type FirstBuildTipProps = PropsRuntime<'conversation.input.model.callout'
  */
 export function FirstBuildTip({
   sessionId, anchor, menuOpen, locked, useSession, useSessions, useWorkspaces, useProjection, useAccess,
-  useModelDirectory, useDismissedProjects, watchFolder, selectMaxEffort, enableTeamwork, dismiss, t,
+  useModelDirectory, useDismissedProjects, useUsedUp, watchFolder, selectMaxEffort, enableTeamwork, dismiss, t,
 }: FirstBuildTipProps) {
   const running = useSession(state => state.running)
   const addressedChild = useSession(state => state.subagent !== null)
@@ -76,6 +80,8 @@ export function FirstBuildTip({
   const offersMax = useModelDirectory(state => firstBuildEffort(state)?.offersMax === true)
   const atMax = useModelDirectory(state => firstBuildEffort(state)?.atMax === true)
   const dismissed = useDismissedProjects(projects => project !== undefined && projects.includes(project))
+  const onAccount = useModelDirectory(state => state.current?.provider === ACCOUNT_PROVIDER)
+  const usedUp = useUsedUp(value => value)
   const maySelectModel = useAccess('session/selectModel')
   const mayTeam = useAccess('agentTeams/setEnabled')
   const [applying, setApplying] = useState(false)
@@ -83,7 +89,7 @@ export function FirstBuildTip({
   const [failure, setFailure] = useState<string>()
 
   const applies = project !== undefined && folder !== undefined && folder !== '' && !addressedChild && !listedChild
-    && maySelectModel && mayTeam && !dismissed && team !== undefined && offersMax
+    && maySelectModel && mayTeam && !dismissed && (!onAccount || usedUp === false) && team !== undefined && offersMax
   const needed = applies && (!atMax || !team.enabled)
   const empty = useHoldsNothing(watchFolder, folder, needed)
 
