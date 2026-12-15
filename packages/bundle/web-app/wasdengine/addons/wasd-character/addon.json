@@ -2,7 +2,7 @@
   "id": "wasd-character",
   "title": "WASD Character",
   "host": "godot",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "category": "characters",
   "cue": "third-person character: run, jump, stairs, clips, camera",
   "summary": "A third-person character in one node: camera-relative movement, a forgiving jump, stairs taken in stride, feet placed on steps and slopes, animations paced so feet do not slide, and an orbit camera.",

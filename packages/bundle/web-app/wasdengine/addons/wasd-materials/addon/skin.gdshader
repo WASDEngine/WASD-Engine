@@ -21,15 +21,15 @@ uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
 uniform vec3 tint : source_color = vec3(1.0);
 uniform float roughness : hint_range(0.0, 1.0) = 0.5;
 // How far light wraps round into the shade, and the color of light that has passed through skin.
-uniform float soft : hint_range(0.0, 1.0) = 0.36;
+uniform float soft : hint_range(0.0, 1.0) = 0.29;
 uniform vec3 under : source_color = vec3(0.9, 0.3, 0.2);
 // How much warmer skin is in the scene's own light than in a lamp's or the sun's: the blood under it.
 uniform float warmth : hint_range(0.0, 1.0) = 0.3;
 // The share of the sun's light that still reaches skin in a shadow, through the skin and off what is near.
-uniform float leak : hint_range(0.0, 0.5) = 0.16;
+uniform float leak : hint_range(0.0, 0.5) = 0.125;
 // How much of a light comes back at the skin from the viewer's side, as off a pale wall or a photographer's
 // reflector: it keeps the side of a face that is turned from the sun from going flat and dark.
-uniform float fill : hint_range(0.0, 0.5) = 0.079;
+uniform float fill : hint_range(0.0, 0.5) = 0.043;
 // How much skin shines where it is glossy, and the soft sheen along its edges, from the fine hairs on it.
 uniform float shine : hint_range(0.0, 2.0) = 0.75;
 uniform float sheen : hint_range(0.0, 1.0) = 0.15;
@@ -84,19 +84,19 @@ void fragment() {
 	float spots = smoothstep(0.64,0.81,freckles.b)*smoothstep(0.49,0.71,freckles.a);
 	float flush = texture(grain,UV*9.0).a-0.5;
 	shown *= 1.0+vec3(0.09,0.18,0.21)*flush;
-	shown *= 1.0-detail*(spots*vec3(0.21,0.30,0.33)+(freckles.b-0.5)*0.086);
-	ALBEDO = shown * hollow * warm * mix(0.98,0.73,fair) / max(warm.r, 0.001);
+	shown *= 1.0-detail*(spots*vec3(0.085,0.13,0.16)+(freckles.b-0.5)*0.086);
+	ALBEDO = shown * hollow * warm * mix(0.90,0.59,fair) / max(warm.r, 0.001);
 	AO = open;
-	AO_LIGHT_AFFECT = 0.2;
+	AO_LIGHT_AFFECT = 0.48;
 	// Skin is glossy and matte in patches a thumb wide, which keeps the sky from lying on it in one even sheet.
 	float rough = (has_gloss ? texture(gloss, UV).g : roughness) + (texture(grain, UV * 7.0).a - 0.5) * 0.2;
-	ROUGHNESS = clamp(rough * mix(1.0, 0.7, red), 0.2, 1.0);
+	ROUGHNESS = clamp(rough * mix(1.0, 0.86, red), 0.34, 1.0);
 	// A hollow mirrors no sky.
 	SPECULAR = mix(0.2, 0.4, red) * mix(0.4, 1.0, open);
 	// Pores: the noise's slope, laid on the skin many times over, and gone where a pore is smaller than a pixel.
 	vec2 fine = UV * 83.0;
 	float near = 1.0 - smoothstep(0.15, 0.6, max(length(dFdx(fine)), length(dFdy(fine))));
-	bump.xy += (texture(grain, fine).rg - 0.5) * 0.24 * pores * near;
+	bump.xy += (texture(grain, fine).rg - 0.5) * 0.17 * pores * near;
 	// The picture's own lines: what is painted dark lies deeper than what is painted light beside it.
 	vec2 step_over = vec2(1.0 / 700.0, 0.0);
 	vec3 before = texture(picture, UV - step_over).rgb;
@@ -111,7 +111,7 @@ void fragment() {
 	float groove = 1.0 - smoothstep(0.04, 0.16, abs(ruddy(before) - ruddy(after)) + abs(ruddy(under_it) - ruddy(over_it)));
 	// A line is as deep as it is dark beside the skin round it, whatever the skin's tone; the speckle of a dark
 	// picture, which is coarse in so few steps of light, is no line.
-	bump.xy += clamp(vec2(across, down) / max(dot(shown, WEIGHTS), 0.14), vec2(-0.2), vec2(0.2)) * creases * 0.6 * (1.0 - red) * groove;
+	bump.xy += clamp(vec2(across, down) / max(dot(shown, WEIGHTS), 0.14), vec2(-0.2), vec2(0.2)) * creases * 0.32 * (1.0 - red) * groove;
 	NORMAL_MAP = bump;
 }
 

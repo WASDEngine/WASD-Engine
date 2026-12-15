@@ -525,7 +525,50 @@ func _adult_stance() -> bool:
 	return tagged and not accepted_legacy and not accepted_incomplete and absf(tilt) < 0.06
 
 
+## Only a named knee fold follows a bent leg. A teleport must reset the moving locks.
+func _secondary_motion() -> bool:
+	var model := _humanoid()
+	var skeleton := model.get_node("%GeneralSkeleton") as Skeleton3D
+	skeleton.add_bone("Head")
+	var panel := MeshInstance3D.new()
+	var mesh := ArrayMesh.new()
+	var vertices := []
+	vertices.resize(Mesh.ARRAY_MAX)
+	vertices[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3.RIGHT, Vector3.UP])
+	var targets: Array[Array] = []
+	for key: String in ["WASD_Knee_l", "Custom", "WASD_Hair_Left", "WASD_Hair_Right", "WASD_Hair_Back"]:
+		mesh.add_blend_shape(key)
+		targets.append(vertices)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, vertices, targets)
+	panel.mesh = mesh
+	skeleton.add_child(panel)
+	panel.set_blend_shape_value(1, 0.25)
+	add_child(model)
+	var motion := preload("res://addons/wasd_character/secondary_motion.gd").new()
+	if not motion.fit(skeleton):
+		motion.free()
+		model.free()
+		return false
+	skeleton.add_child(motion)
+	var knee := skeleton.find_bone("LeftLowerLeg")
+	skeleton.set_bone_pose_rotation(knee, Quaternion(Vector3.RIGHT, 1.6))
+	for frame in 15:
+		model.position.z += 0.05
+		motion._process_modification_with_delta(1.0 / 60.0)
+	var bent := panel.get_blend_shape_value(0) > 0.8 and panel.get_blend_shape_value(4) > 0.15
+	model.position.z += 5.0
+	skeleton.reset_bone_poses()
+	for frame in 15:
+		motion._process_modification_with_delta(1.0 / 60.0)
+	var reset := panel.get_blend_shape_value(0) < 0.1 and panel.get_blend_shape_value(4) == 0.0
+	var preserved := panel.get_blend_shape_value(1) == 0.25
+	model.free()
+	return bent and reset and preserved
+
+
 func _run() -> void:
+	if not _secondary_motion():
+		return _fail("knee folds, hair damping or custom control preservation failed")
 	if not _adult_stance():
 		return _fail("adult posture correction or skin detection failed")
 	if RenderingServer.get_current_rendering_method() != "gl_compatibility":

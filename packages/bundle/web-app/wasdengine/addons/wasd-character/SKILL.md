@@ -5,7 +5,7 @@ description: WASD Character 1.2.0 moves and animates humanoids with camera-relat
 
 # WASD Character 1.2.0
 
-CC0. Install wasd-face and wasd-materials. New MPFB adults use the skin bind pose for standing and walking. Disable via `posture_enabled=false` for authored poses. For custom movement set `external_motion=true` before adding the character. Call `drive_motion(world_velocity, delta)` per frame. For procedural ground set `feet.height_at` to a callable returning world y from world x and z.
+CC0. Install wasd-face and wasd-materials. MPFB adults get posture, hair and garment motion. Set `posture_enabled=false` for authored poses. For custom movement set `external_motion=true` before adding the character. Call `drive_motion(world_velocity, delta)` per frame. For terrain set `feet.height_at` to a callable returning y at x,z.
 
 ## A player character
 

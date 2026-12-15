@@ -11,7 +11,7 @@ uniform vec3 tint : source_color = vec3(1.0);
 // How bright the catchlight is beside the light that falls on the eye.
 uniform float catchlight : hint_range(0.0, 2.0) = 1.0;
 // How dark the lids' shade lies on the eye.
-uniform float lid_shade : hint_range(0.0, 1.0) = 0.5;
+uniform float lid_shade : hint_range(0.0, 1.0) = 0.75;
 // Which way is up for the head and which way it faces, in the world: a face that leans or turns may set them, so
 // the shade stays under the lids. A front left at nothing is the model's own.
 uniform vec3 head_up = vec3(0.0, 1.0, 0.0);
@@ -31,9 +31,11 @@ void fragment() {
 	// To the character's left: a character faces +Z.
 	float across = dot(out_of, normalize(cross(up, ahead)));
 	float height = dot(out_of, up);
-	float above = smoothstep(-0.05, 0.45, height);
+	// The lid casts an arc over the cornea, deeper toward both canthi.
+	float arch = height + 0.38 * across * across;
+	float above = smoothstep(-0.12, 0.34, arch);
 	float below = smoothstep(0.3, 0.7, -height);
-	float corner = smoothstep(0.4, 0.9, abs(across));
+	float corner = smoothstep(0.26, 0.8, abs(across));
 	float open = 1.0 - lid_shade * min(above * 0.9 + below * 0.4 + corner * 0.65, 1.0);
 	// The flesh of the inner corner, toward the nose: the last few millimeters of what the lids leave open. The
 	// left eye is the one whose part of the picture this point lies nearer to.
@@ -44,13 +46,13 @@ void fragment() {
 	// The shade between the lids is warm: it is the lids' own color that lights it. An iris gathers light through
 	// the cornea before it and is never as dark as the shade it lies in: a dark eye in the shade of its brow is
 	// brown, not a black bead. It gives back a quarter more than a painted ball would.
-	vec3 lit = shown * mix(1.0, open, 0.6) * mix(vec3(1.0), vec3(1.0, 0.88, 0.84), corner * 0.6) * (1.07 - 0.17 * flesh);
+	vec3 lit = shown * mix(1.0, open, 0.85) * mix(vec3(1.0), vec3(1.0, 0.88, 0.84), corner * 0.6) * (0.58 - 0.15 * flesh);
 	// One soft lamp a little up and to the side of the viewer, where the lids do not hide it: a spot that gives
 	// back many times the light that falls on it, as the mirror image of the brightest thing before a face does.
-	float lamp = (1.0 - smoothstep(0.028, 0.081, length(NORMAL.xy - vec2(-0.12, 0.07)))) * step(0.0, NORMAL.z);
-	ALBEDO = mix(lit, vec3(7.0, 6.9, 6.7) * mix(1.0, open, 0.5), clamp(lamp * catchlight, 0.0, 1.0));
+	float lamp = (1.0 - smoothstep(0.019, 0.071, length(NORMAL.xy - vec2(-0.13, 0.105)))) * step(0.0, NORMAL.z);
+	ALBEDO = mix(lit, vec3(4.1, 4.25, 4.5) * mix(1.0, open, 0.5), clamp(lamp * catchlight, 0.0, 1.0));
 	// Wet, but no mirror: an eye that mirrored the whole sky would have blue whites under it.
-	ROUGHNESS = 0.26;
+	ROUGHNESS = 0.22;
 	SPECULAR = 0.15;
 	// The lids keep the sky off the eye as they keep the light off it.
 	AO = open;

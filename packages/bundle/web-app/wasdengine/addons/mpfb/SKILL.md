@@ -23,7 +23,7 @@ result = wasd_mpfb.export(body, "/abs/path/project/models/anna.glb")         # {
 - `eyes`: `brown`, `dark`, `hazel`, `green`, `blue`, `gray`. `hair_color`: `black`, `dark`, `brown`, `auburn`, `red`, `blonde`, `gray`, `white`, or an sRGB color `(r, g, b)`.
 - `hair`: `long01`, `ponytail01`, `short01`, `short02`, `afro01` leave the face free; `bob01`, `bob02`, `short03`, `braid01` hang over an eye; `short04` is combed back. `False` is bald. Default `long01` for women and `short02` for men, `afro01` and `short01` for `african`.
 - `outfit`: clothes by name, such as `("male_worksuit01", "shoes02")`; `()` none. `lashes`: an asset's name or `False`. `brows`: left out, they are painted hair by hair for this face in its hair's color; `eyebrow001` to `eyebrow012` take MakeHuman's thinner pictures, `False` none. Names are in [references/asset-packs.md](references/asset-packs.md).
-- Adults use `anatomy="natural"`. The rig, clothes and shoes follow the body. Use `anatomy="legacy"` for the old proportions.
+- Adults use `anatomy="natural"`. Specify `outfit` to retain its original dye. Use `anatomy="legacy"` for the old proportions.
 - `looks` (0–1) shapes the face. `makeup` (0–1) colors lids, lips and cheeks.
 - Use a different integer `seed` per person to vary frame, limb lengths and face. Zero gives the standard frame.
 - `build` overrides MakeHuman controls from 0 to 1, e.g. `{"muscle": 0.7, "weight": 0.4, "height": 0.6}`.
@@ -39,7 +39,7 @@ The generator shapes lids, eyebrows, hairlines and lips and paints skin, eyes an
 
 ## Export
 
-For a desktop player or close NPC, call `add_face(body)` then `export(body, path)`. A full human with a face gets up to 2048 px per map and one subdivision pass on the body, hair and clothing. The same pass smooths the expression keys. The Blender source keeps its original mesh. Custom shape animation, drivers and non-armature modifiers keep their original geometry.
+For a desktop player or close NPC, call `add_face(body)` then `export(body, path)`. A full human with a face gets up to 2048 px per map and one subdivision pass on the body, hair and clothing. On natural adults this adds strands for long01, ponytail01 and short02, and bend shapes for casual suits. WASD Character 1.3 drives them. The Blender source keeps its original mesh. Custom shape animation, drivers and non-armature modifiers keep their original geometry.
 
 Use `texture_size=1024` for the lighter mesh and maps. A proxy defaults to 512 and never subdivides. Set `refine=False` for large maps on the original mesh or `refine=True` to subdivide with smaller textures. Exports report file size, triangles by mesh and bone count.
 

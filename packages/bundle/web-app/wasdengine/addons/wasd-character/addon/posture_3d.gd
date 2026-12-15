@@ -77,15 +77,16 @@ func _process_modification_with_delta(delta: float) -> void:
 	if _weight == 0.0:
 		return
 	# Leave a soft curl, drawing only tightly flexed joints back towards their rest rotations.
-	var hands := maxf(idle_weight, relaxation * _weight * lerpf(0.77, 0.26, _effort))
+	var hands := maxf(idle_weight, relaxation * _weight * lerpf(0.95, 0.56, _effort))
 	if hands > 0.0:
 		for finger: int in _fingers:
 			var bent := skeleton.get_bone_pose_rotation(finger)
 			var open := skeleton.get_bone_rest(finger).basis.get_rotation_quaternion()
 			var curl := smoothstep(0.35, 1.2, bent.angle_to(open))
 			if curl > 0.0:
-				skeleton.set_bone_pose_rotation(finger, bent.slerp(open, 0.65 * curl * hands))
-	_phase = fposmod(_phase + delta*(1.47 + 1.92*_effort),TAU)
+				skeleton.set_bone_pose_rotation(finger, bent.slerp(open, 0.78 * curl * hands))
+	# The slower shoulder, head and hip cycles cross the end of each breath.
+	_phase += delta * (1.47 + 1.92 * _effort)
 	var breath := (sin(_phase) - 0.18*sin(2.0*_phase))*0.012*breathing
 	if _adult != null:
 		_adult.apply(skeleton, idle_weight, _weight, breath, _phase, _lean * balance, stabilization)

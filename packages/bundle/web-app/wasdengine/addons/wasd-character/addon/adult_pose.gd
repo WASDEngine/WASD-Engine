@@ -68,7 +68,9 @@ func apply(skeleton: Skeleton3D, idle: float, weight: float, breath: float, phas
 	var hips := skeleton.get_bone_global_pose(bones["Hips"])
 	var home: Vector3 = bind["Hips"].origin
 	home.y += sole_height
-	home.x -= home.y * (0.012 + 0.005 * sin(phase))
+	# Shift weight over the planted leg slowly. Counter-rotate the shoulders to keep the gaze steady.
+	var shift := sin(phase * 0.52) * 0.67 + sin(phase * 0.87) * 0.33
+	home.x -= home.y * (0.009 + 0.021 * shift)
 	hips.origin = hips.origin.lerp(home, idle * weight)
 	skeleton.set_bone_global_pose(bones["Hips"], hips)
 	for key in order:
@@ -81,13 +83,21 @@ func apply(skeleton: Skeleton3D, idle: float, weight: float, breath: float, phas
 			var gaze := key == "Head" or key == "Neck"
 			var pitch := angles.x * 0.42
 			if upper:
-				pitch = (angles.x - 0.535) * 0.54
+				pitch = (angles.x - 0.535) * 0.40
 			if gaze:
-				pitch = (angles.x - 0.46) * 0.46 + 0.032
+				pitch = (angles.x - 0.46) * 0.29 + 0.029
 			var travel := Vector3(pitch, angles.y, angles.z)
 			var quiet := Vector3(0.057 if gaze else 0.018, angles.y * 0.18, angles.z * 0.34)
 			if key == "Hips":
-				quiet.z = -0.014
+				quiet.z = -0.016 - shift * 0.026
+			if upper or key == "Chest":
+				quiet.z += 0.022 * shift
+				quiet.y += 0.027 * sin(phase * 0.68)
+			if gaze:
+				quiet.z = 0.012 * shift
+				quiet.y += 0.032 * sin(phase * 0.73)
+				travel.z *= 0.38
+				travel.y *= 0.48
 			if key.ends_with("Shoulder"):
 				quiet.z += -0.053 if key.begins_with("Left") else 0.053
 			var offset := travel.lerp(quiet, idle)
@@ -100,6 +110,16 @@ func apply(skeleton: Skeleton3D, idle: float, weight: float, breath: float, phas
 			else:
 				amount = 1.0
 			target = Basis.from_euler(offset) * target
+		elif key.ends_with("UpperArm") or key.ends_with("LowerArm") or key.ends_with("Hand"):
+			# Retain the clip's swing but take a little tension out of the raised elbows.
+			var slack := 0.12 if key.ends_with("UpperArm") else 0.078
+			amount = lerpf(slack, 1.0, idle)
+			var side := 1.0 if key.begins_with("Left") else -1.0
+			var hang := Vector3(0.028 * shift * side - breath, 0.014 * side, 0.01 * shift)
+			target = Basis.from_euler(hang) * target
+		elif key.ends_with("UpperLeg") or key.ends_with("LowerLeg"):
+			# The feet stay quiet as the pelvis crosses from one side to the other.
+			target = Basis(Vector3.BACK, 0.025 * shift) * target
 		var pose := skeleton.get_bone_global_pose(bones[key])
 		pose.basis = basis.orthonormalized().slerp(target, weight * amount).scaled_local(basis.get_scale())
 		skeleton.set_bone_global_pose(bones[key], pose)

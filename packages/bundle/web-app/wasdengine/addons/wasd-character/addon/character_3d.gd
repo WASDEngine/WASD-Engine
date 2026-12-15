@@ -111,6 +111,8 @@ var feet: WasdFootPlacement3D
 var face: Node3D
 ## The humanoid's posture modifier, when the model has a head and spine.
 var posture: WasdPosture3D
+## Angle-driven clothing folds and damped hair motion on compatible exports.
+var secondary_motion: SkeletonModifier3D
 var _external_ground := true
 
 var _gravity := 9.8
@@ -517,6 +519,13 @@ func _find_animations() -> void:
 			feet.ground_mask = collision_mask
 			feet.active = foot_placement
 			skeleton.add_child(feet)
+		if secondary_motion == null:
+			var motion := preload("res://addons/wasd_character/secondary_motion.gd").new()
+			if motion.fit(skeleton):
+				secondary_motion = motion
+				skeleton.add_child(motion)
+			else:
+				motion.free()
 	if (animation_player == null or _find_clip(CLIPS["idle"]) == "") and skeleton != null and ResourceLoader.exists(UAL):
 		var library := load(UAL) as AnimationLibrary
 		if library != null:

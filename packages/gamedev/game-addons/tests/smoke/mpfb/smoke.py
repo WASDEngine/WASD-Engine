@@ -598,6 +598,13 @@ def natural(folder):
         widths.append(struct.unpack(">I", image_data[offset+16:offset+20])[0])
     head_mesh = max(portrait["meshes"], key=lambda mesh: len(mesh["primitives"][0].get("targets", [])))
     primitive = head_mesh["primitives"][0]
+    # Shapes for moving garments and hair only exist on the exported copies.
+    exported = {key for item in portrait["meshes"] for key in item.get("extras", {}).get("targetNames", [])}
+    expected = {"WASD_Hair_Left", "WASD_Hair_Right", "WASD_Hair_Back", "WASD_Knee_l", "WASD_Knee_r", "WASD_Hip_l", "WASD_Hip_r"}
+    check(expected <= exported and not suit.data.shape_keys and not hair.data.shape_keys,
+          "missing secondary shapes or originals changed: %s" % sorted(expected - exported))
+    check(any("WASD_hair_strands" in material.get("name", "") for material in portrait["materials"]),
+          "the default long hair lost its tapered strands")
     check("WASD_Adult_" in head_mesh["name"], "adult body missing the bind-pose marker")
     check(any("WASD_Tailored_" in item["name"] and "TEXCOORD_1" in item["primitives"][0]["attributes"]
               for item in portrait["meshes"]), "the outfit lost the distances to its seams")
@@ -641,6 +648,20 @@ def natural(folder):
         marks = [sum(value > 0.01 for value in values[0::2]), sum(value > 0.01 for value in values[1::2]), accessor["count"]]
     check(200 < marks[0] < 900 and 20 < marks[1] < 200 and marks[2] > 5000 and min(values) >= 0.0 and max(values) <= 1.0,
           "the body marks %d of its %d vertices as where a smile folds it and %d as where a frown does" % (marks[0], marks[2], marks[1]))
+
+    # A builder's authored locks have their own animation. Keep their topology and targets together.
+    hair.shape_key_add(name="Basis", from_mix=False)
+    lock = hair.shape_key_add(name="Wind", from_mix=False)
+    lock.data[0].co.x += 0.01
+    lock.value = 0.5
+    custom = os.path.join(folder, "custom_hair.glb")
+    wasd_mpfb.export(body, custom, texture_size=512, refine=True)
+    with open(custom, "rb") as handle:
+        length = struct.unpack("<I", handle.read(20)[12:16])[0]
+        scene = json.loads(handle.read(length))
+    shapes = {key for item in scene["meshes"] for key in item.get("extras", {}).get("targetNames", [])}
+    check("Wind" in shapes and "WASD_Hair_Back" not in shapes and hair.data.shape_keys.key_blocks["Wind"].value == 0.5,
+          "custom hair animation changed during export")
 
     # A dark face is of a brown that skin has, not MakeHuman's rust, and curls are named so that a game lays no band of
     # light across them, with a color as white as straight hair's, which a stock material multiplies into the picture.
