@@ -83,7 +83,7 @@ On macOS, `build.sh` signs both binaries ad hoc (`codesign --sign -`); they are 
 ```json
 {
   "format": 1,
-  "version": "4.8-wasd.1",
+  "version": "4.8-wasd.2",
   "godot": "4.8-stable",
   "platform": "darwin",
   "arch": "arm64",
@@ -105,12 +105,12 @@ In `runtime.json`, `format` is the file format the Godot plugin reads (1), `vers
 ```json
 {
   "format": 1,
-  "version": "4.8-wasd.1",
+  "version": "4.8-wasd.2",
   "godot": "4.8-stable",
   "artifacts": {
     "darwin-arm64": {
-      "url": "https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.1/libgodot-4.8-wasd.1-darwin-arm64.tar.gz",
-      "bytes": 60567981,
+      "url": "https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.2/libgodot-4.8-wasd.2-darwin-arm64.tar.gz",
+      "bytes": 60567955,
       "sha256": "<SHA-256 digest of the archive>",
       "runner": "godot_runner",
       "library": "libgodot.macos.editor.arm64.dylib"
@@ -132,14 +132,14 @@ python3 -B -m unittest discover --start-directory wasdengine/libgodot --pattern 
 To try an installed runtime on macOS, import a Godot 4.8 project once, then run it without a window; stop it with Ctrl+C:
 
 ```sh
-runtime=~/.wasdengine/godot/runtime/4.8-wasd.1
+runtime=~/.wasdengine/godot/runtime/4.8-wasd.2
 "$runtime/godot_runner" --libgodot "$runtime/libgodot.macos.editor.arm64.dylib" -- --headless --path ~/games/my-game --import
 "$runtime/godot_runner" --libgodot "$runtime/libgodot.macos.editor.arm64.dylib" -- --path ~/games/my-game --embedded --resolution 640x360
 ```
 
 ## Release
 
-The LibGodot runtime workflow, [wasd-libgodot.yml](../../.github/workflows/wasd-libgodot.yml), runs only when dispatched, from the Actions tab or with `gh workflow run wasd-libgodot.yml -f version=4.8-wasd.1 -f godot_ref=4.8-stable`. Its `check` job runs `bash -n` and ShellCheck on `build.sh` and the tests in this directory.
+The LibGodot runtime workflow, [wasd-libgodot.yml](../../.github/workflows/wasd-libgodot.yml), runs only when dispatched, from the Actions tab or with `gh workflow run wasd-libgodot.yml -f version=4.8-wasd.2 -f godot_ref=4.8-stable`. Its `check` job runs `bash -n` and ShellCheck on `build.sh` and the tests in this directory.
 
 Three `build` jobs run `build.sh` on macOS 26 (arm64), Ubuntu 24.04 (x64), and Windows Server 2022 (x64). Each restores and saves an SCons cache keyed by platform and Godot ref, installs the runtime into a directory whose name holds characters outside the Windows runner's ANSI code page, runs a headless SceneTree script from there through it as a smoke test, and uploads the archive with its one-entry `manifest.json` as a workflow artifact that is kept for seven days.
 
