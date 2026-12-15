@@ -1,7 +1,11 @@
 /**
- * Backup and sync of game projects through the signed-in account. A pass over a project uploads, as one
- * self-contained pack, the versions this computer saved that the account lacks, and then compares the version this
- * computer and the account last agreed on (the base) with this computer's newest version and the account's latest:
+ * Backup and sync of game projects through the signed-in account, which backs up every game project of this computer
+ * while it is signed in, with no choice to turn backups off: a pass over all projects covers the projects with versions
+ * here, the game projects the app lists, and the projects opened this run, so a game that keeps no versions yet gets
+ * its first. A run's first pass over a project saves the files changed since its newest version, as work done while
+ * the app was closed or outside its turns. A pass over a project uploads, as one self-contained pack, the versions this
+ * computer saved that the account lacks, and then compares the version this computer and the account last agreed on
+ * (the base) with this computer's newest version and the account's latest:
  * - when only this computer changed, its newest version becomes the account's latest while this computer holds the
  *   project;
  * - when only the account changed, its latest version is downloaded and put into the folder, after the current files
@@ -20,7 +24,7 @@ import { z } from 'zod'
 import {
   AccountApiError, ProjectsApi,
   type AccountAccess, type AccountProject, type AccountSettings, type AccountVersion, type LeaseAnswer, type NewVersion,
-  type PlaytestCopy,
+  type PackUpload, type PlaytestCopy, type UploadedPart,
 } from './account-api.ts'
 import { HistoryError, Project, type ProjectHistory, type Work } from './history.ts'
 import type { NoteCause } from './notes.ts'
@@ -35,17 +39,19 @@ import type {
 export interface SyncOptions {
   /** The projects of this computer. */
   readonly history: ProjectHistory
-  /** The folder of the backup choice and the temporary pack files. */
+  /** The folder of the temporary pack files. */
   readonly dataRoot: string
   /** The signed-in site, or undefined when no account is signed in or its ID is unknown. */
   readonly access: () => Promise<AccountAccess | undefined>
+  /** The folders of the game projects the app lists, which a pass over all projects opens; reading them never throws. */
+  readonly folders: () => readonly string[]
   /** Milliseconds one API request may take. */
   readonly requestTimeoutMs: number
   /** Milliseconds the account's list of projects is reused before a pass reads it again. */
   readonly accountRefreshMs: number
   /**
-   * Milliseconds after a project's last turn or view in the app during which this computer keeps holding it, so other
-   * computers show it open here.
+   * Milliseconds after a project's last turn, version, or connected agent's game tool call, or its last view in the app,
+   * during which this computer keeps holding it, so other computers show it open here.
    */
   readonly holdMs: number
   /** Most of the account's newest versions a download lists in History. */
@@ -56,10 +62,9 @@ export interface SyncOptions {
   readonly warn: (message: string) => void
   /** The files of a project changed because of a sync; `outcome` also names the files moved out of the way. */
   readonly filesChanged: (project: Project, cause: NoteCause, outcome: RestoreOutcome) => void
-  /** The work of the plugin's lifetime, which counts each project's sync work, downloads, and backup choices. */
+  /** The work of the plugin's lifetime, which counts each project's sync work and downloads. */
   readonly work: Work
 }
-
 
 /** Why a sync request failed, with the code the Remote reports. */
 export class SyncError extends Error {
@@ -68,7 +73,7 @@ export class SyncError extends Error {
   /**
    * @param code - what failed.
    * @param message - what went wrong.
-   * @param details - for `exists`, the folder; for `no-space`, the bytes needed and available.
+   * @param details - for `exists`, the folder; for `no-space`, the bytes needed, and for a download those available.
    * @param options - the cause.
    */
   constructor(
@@ -97,7 +102,6 @@ const RecordFile = z.object({
   since: z.number().int().nonnegative(),
   held: z.array(z.string().regex(COMMIT)),
   packs: z.array(z.string().regex(SHA256)),
-  excluded: z.boolean(),
   trashed: z.boolean().default(false),
   reported: z.string().optional(),
   named: z.string().optional(),
@@ -129,8 +133,6 @@ interface SyncRecord {
   held: Set<string>
   /** Packs whose objects this store holds: the ones it uploaded or downloaded. */
   packs: Set<string>
-  /** The user left the project out of backups. */
-  excluded: boolean
   /**
    * The account deleted the project: nothing uploads until the user restores it or backs it up again, so a project
    * deleted on another computer does not return once the account purges it.
@@ -148,8 +150,6 @@ interface SyncRecord {
   /** The pack whose upload has not finished, kept in its file until it uploads. */
   uploading: PendingPack | undefined
 }
-
-const DeclinedFile = z.object({ format: z.literal(1), declined: z.array(z.string()) })
 
 /** The account's settings and projects, as one pass reads them. */
 interface AccountState {
@@ -181,6 +181,10 @@ export class SyncEngine {
   private state: AccountState | undefined
   private registered: string | undefined
   private passing: Promise<void> | undefined
+  /** The projects whose files a pass of this run saved, as work done while the app was closed or outside its turns. */
+  private readonly checked = new Set<string>()
+  /** The listed folders too large to keep versions of, which later passes of this run leave alone. */
+  private readonly tooLarge = new Set<string>()
   private readonly downloads = new Map<string, Promise<string>>()
 
   /** @param options - what the engine needs. */
@@ -240,10 +244,10 @@ export class SyncEngine {
   claim(project: Project, take: boolean): void {
     void this.queue(project, async () => {
       const context = await this.context(false)
-      if (context === undefined || !context.state.settings.backup.enabled) return
+      if (context === undefined) return
       const record = await this.record(project.id, context.access.account)
       const remote = context.state.projects.get(project.id)
-      if (record.excluded || record.trashed || remote === undefined || remote.deleted_at !== null) return
+      if (record.trashed || remote === undefined || remote.deleted_at !== null) return
       const device = await this.options.history.device()
       const answer = await this.lease(context.api, project.id, device.id, take)
       if (!answer.granted) this.views.set(project.id, heldElsewhere(answer.holder))
@@ -343,29 +347,23 @@ export class SyncEngine {
   }
 
   /**
-   * Leave a project out of backups, or back it up again.
+   * Back up a project again whose backup the account deleted for good, as a new project of the account; a project
+   * whose backup is still in the account's trash stays deleted until it is restored.
    * @param project - the project.
-   * @param included - whether it is backed up.
    * @returns its state afterwards.
    */
-  include(project: Project, included: boolean): Promise<SyncView> {
+  backUpAgain(project: Project): Promise<SyncView> {
     return this.queue(project, async () => {
-      const access = await this.options.access()
-      if (access?.account === undefined) return { state: 'signed-out' }
-      const record = await this.record(project.id, access.account)
-      record.excluded = !included
-      if (!included) await this.dropUpload(project.id, record)
-      if (included && record.trashed) {
-        const context = await this.context(true)
-        if (context !== undefined && !context.state.projects.has(project.id)) {
-          // Backing up a project that the account purged starts its backup over, as a new project of the account.
-          Object.assign(record, { trashed: false, base: null, since: 0, reported: undefined })
-          record.held.clear()
-          record.packs.clear()
-          await this.dropUpload(project.id, record)
-        }
+      const context = await this.context(true)
+      if (context === undefined) return { state: 'signed-out' }
+      const record = await this.record(project.id, context.access.account)
+      if (record.trashed && !context.state.projects.has(project.id)) {
+        Object.assign(record, { trashed: false, base: null, since: 0, reported: undefined })
+        record.held.clear()
+        record.packs.clear()
+        await this.dropUpload(project.id, record)
+        await this.save(project.id, record)
       }
-      await this.save(project.id, record)
       return await this.pass(project, false)
     })
   }
@@ -420,47 +418,14 @@ export class SyncEngine {
   }
 
   /**
-   * The account's backup choice and storage.
-   * @returns them; `signedIn` false when no account is signed in.
+   * The signed-in account's backup storage.
+   * @returns it; `signedIn` false when no account is signed in.
    */
   async settings(): Promise<BackupSettingsView> {
     const context = await this.context(true)
-    if (context === undefined) return { signedIn: false, enabled: false, decided: true, usedBytes: 0, quotaBytes: 0, localBytes: 0 }
+    if (context === undefined) return { signedIn: false, usedBytes: 0, quotaBytes: 0 }
     const { settings } = context.state
-    const declined = await this.declined()
-    return {
-      signedIn: true,
-      enabled: settings.backup.enabled,
-      decided: settings.backup.enabled || settings.backup.consented_at !== null || declined.has(context.access.account),
-      usedBytes: settings.used_bytes,
-      quotaBytes: settings.quota_bytes,
-      localBytes: await this.localBytes(),
-    }
-  }
-
-  /**
-   * Turn backups on or off for the signed-in account; turning them off on this computer also answers the backup
-   * question for it.
-   * @param enabled - whether backups are on.
-   * @returns the choice and storage afterwards.
-   */
-  setBackup(enabled: boolean): Promise<BackupSettingsView> {
-    return this.options.work.track(this.setBackupNow(enabled))
-  }
-
-  private async setBackupNow(enabled: boolean): Promise<BackupSettingsView> {
-    const context = await this.requireContext()
-    const device = await this.options.history.device()
-    await context.api.setBackup(enabled, device.id)
-    if (!enabled) {
-      const declined = await this.declined()
-      declined.add(context.access.account)
-      await mkdir(this.options.dataRoot, { recursive: true })
-      await writeAtomic(join(this.options.dataRoot, 'backup.json'), `${JSON.stringify({ format: 1, declined: [...declined].sort() })}\n`)
-    }
-    this.state = undefined
-    if (enabled) void this.passAll()
-    return await this.settings()
+    return { signedIn: true, usedBytes: settings.used_bytes, quotaBytes: settings.quota_bytes }
   }
 
   /**
@@ -611,10 +576,13 @@ export class SyncEngine {
 
   private async passAllNow(): Promise<void> {
     const projects = new Map<string, Project>()
-    for (const { directory } of await this.options.history.known()) {
+    const known = (await this.options.history.known()).map(binding => binding.directory)
+    for (const directory of [...known, ...this.options.folders()]) {
       if (this.controller.signal.aborted) return
+      if (this.tooLarge.has(directory)) continue
       const opened = await this.options.history.open(directory).catch(() => undefined)
       if (opened instanceof Project) projects.set(opened.id, opened)
+      else if (opened?.state === 'too-large') this.tooLarge.add(directory)
     }
     for (const project of await this.options.history.opened()) projects.set(project.id, project)
     let refresh = true
@@ -659,10 +627,8 @@ export class SyncEngine {
     const context = await this.context(refresh)
     if (context === undefined) return { view: { state: 'signed-out' }, keep }
     const { api, access } = context
-    if (!context.state.settings.backup.enabled) return { view: { state: 'off' }, keep }
     const record = await this.record(project.id, access.account)
     if (record.base !== null) keep.add(record.base)
-    if (record.excluded) return { view: { state: 'off' }, keep }
     const file = await readProjectFile(project.directory)
     if (file?.account !== undefined && file.account !== access.account) return { view: { state: 'other-account' }, keep }
     let remote = context.state.projects.get(project.id)
@@ -708,12 +674,14 @@ export class SyncEngine {
     // A copy that keeps the identity file of the project it copies leaves that file as it is.
     const claim = file !== undefined && file.id === project.id && file.account === undefined
     let local = await project.store.latest()
-    if ((claim || local === undefined) && !project.busy) {
-      // The account's fingerprint joins the identity file in a version of its own, before anything uploads.
+    if ((claim || local === undefined || !this.checked.has(project.id)) && !project.busy) {
+      // The account's fingerprint joins the identity file in a version of its own, before anything uploads; the run's
+      // first pass also saves the files that changed since the newest version.
       local = (await project.run(async () => {
         if (claim) await writeProjectFile(project.directory, { id: project.id, account: access.account })
         return await this.options.history.snapshot(project, { kind: 'timer', label: '' })
       })).version
+      this.checked.add(project.id)
     }
     try {
       await this.upload(project, api, record, device.id, local)
@@ -851,7 +819,12 @@ export class SyncEngine {
     if (pending.length === 0) return
     const exclude = versions.filter(version => record.held.has(version.id)).map(version => version.id)
     await rm(file, { force: true })
-    const pack = await project.store.writePack(pending.map(version => version.id), exclude, file)
+    const include = pending.map(version => version.id)
+    const needed = await project.store.packBytes(include, exclude)
+    if (!await this.options.history.hasRoom(project.id, needed)) {
+      throw new SyncError('no-space', 'The disk lacks the space to back up this game.', { needed })
+    }
+    const pack = await project.store.writePack(include, exclude, file)
     record.uploading = { sha256: pack.sha256, bytes: pack.bytes, versions: pending.map(version => version.id) }
     await this.save(project.id, record)
     await this.sendPack(project, api, record, deviceId, record.uploading, byId)
@@ -876,7 +849,7 @@ export class SyncEngine {
       record.restart = undefined
       if (upload !== null) {
         const file = this.packFile(project.id)
-        const parts = await api.upload(file, pack.bytes, upload, this.controller.signal)
+        const parts = await this.sendBytes(project, api, pack, upload)
         // Storage checks each part against the bytes read for it, and a pack in parts against nothing more: parts read
         // while the file changed are not the pack's, so the pack is written again and its upload starts over.
         if (parts !== undefined && await fileSha256(file) !== pack.sha256) {
@@ -896,6 +869,30 @@ export class SyncEngine {
       await this.dropUpload(project.id, record)
     } finally {
       await this.save(project.id, record)
+    }
+  }
+
+  /**
+   * Send a pack's bytes to the links the site signed. Links last an hour, so when storage refuses a part after the
+   * links sent others, as a pack too large to send in an hour does, the site signs new links for the parts storage
+   * lacks; storage refusing links that sent no part fails the upload.
+   * @param project - the project.
+   * @param api - the account's API.
+   * @param pack - the pack, in {@link packFile}.
+   * @param upload - where its bytes go.
+   * @returns for a multipart upload, each part's number and ETag; undefined for one link.
+   */
+  private async sendBytes(project: Project, api: ProjectsApi, pack: PendingPack, upload: PackUpload): Promise<UploadedPart[] | undefined> {
+    let links = upload
+    for (;;) {
+      try {
+        return await api.upload(this.packFile(project.id), pack.bytes, links, this.controller.signal)
+      } catch (error) {
+        if (!(error instanceof AccountApiError && error.status === 403 && links.kind === 'multipart')) throw error
+        const renewed = await api.createPack(project.id, pack.sha256, pack.bytes, false)
+        if (renewed?.kind !== 'multipart' || renewed.uploaded.length <= links.uploaded.length) throw error
+        links = renewed
+      }
     }
   }
 
@@ -1037,18 +1034,6 @@ export class SyncEngine {
     return folders
   }
 
-  /** Bytes of the newest versions of this computer's projects, opened in this run or not, which turning backups on uploads. */
-  private async localBytes(): Promise<number> {
-    let bytes = 0
-    for (const directory of (await this.localFolders()).values()) {
-      const project = await this.options.history.open(directory).catch(() => undefined)
-      if (!(project instanceof Project)) continue
-      const latest = await project.store.latest()
-      if (latest !== undefined) bytes += await project.store.treeBytes(latest)
-    }
-    return bytes
-  }
-
   /** The version this computer last agreed on with the signed-in account, as the project's sync record keeps it. */
   private async recordedBase(project: Project): Promise<Set<string>> {
     const access = await this.options.access()
@@ -1094,8 +1079,7 @@ export class SyncEngine {
     const now = Date.now()
     if (refresh || this.state?.token !== access.token || now - this.state.readAt > this.options.accountRefreshMs) {
       const [settings, projects] = await Promise.all([api.settings(), api.projects()])
-      // The account takes a new computer only while backups are on.
-      if (settings.backup.enabled && this.registered !== access.token) {
+      if (this.registered !== access.token) {
         const device = await this.options.history.device()
         await api.registerDevice(device.id, device.name, process.platform)
         this.registered = access.token
@@ -1115,7 +1099,6 @@ export class SyncEngine {
         since: parsed.data.since,
         held: new Set(parsed.data.held),
         packs: new Set(parsed.data.packs),
-        excluded: parsed.data.excluded,
         trashed: parsed.data.trashed,
         reported: parsed.data.reported,
         named: parsed.data.named,
@@ -1123,14 +1106,13 @@ export class SyncEngine {
         uploading: parsed.data.uploading,
       }
     }
-    // Another account's record starts over; the user's choice to leave the project out stays.
+    // Another account's record starts over.
     return {
       account,
       base: null,
       since: 0,
       held: new Set(),
       packs: new Set(),
-      excluded: parsed?.success === true && parsed.data.excluded,
       trashed: false,
       reported: undefined,
       named: undefined,
@@ -1147,7 +1129,6 @@ export class SyncEngine {
       since: record.since,
       held: [...record.held].sort(),
       packs: [...record.packs].sort(),
-      excluded: record.excluded,
       trashed: record.trashed,
       ...(record.reported === undefined ? {} : { reported: record.reported }),
       ...(record.named === undefined ? {} : { named: record.named }),
@@ -1175,12 +1156,6 @@ export class SyncEngine {
 
   private temporaryDir(): string {
     return join(this.options.dataRoot, 'tmp')
-  }
-
-  private async declined(): Promise<Set<string>> {
-    const text = await readFile(join(this.options.dataRoot, 'backup.json'), 'utf8').catch(() => undefined)
-    const parsed = text === undefined ? undefined : DeclinedFile.safeParse(safeJson(text))
-    return new Set(parsed?.success === true ? parsed.data.declined : [])
   }
 }
 
@@ -1222,7 +1197,6 @@ function syncCause(version: StoredVersion): NoteCause {
   return { kind: 'sync', savedAt: version.createdAt, label: version.label, deviceName: version.deviceName }
 }
 
-/** The state a failed pass reaches, by what failed. */
 /** The SHA-256 of a file's bytes, in hexadecimal. */
 async function fileSha256(file: string): Promise<string> {
   const hash = createHash('sha256')
@@ -1230,11 +1204,12 @@ async function fileSha256(file: string): Promise<string> {
   return hash.digest('hex')
 }
 
+/** The state a failed pass reaches, by what failed. */
 function failureView(error: unknown): SyncView {
   if (error instanceof DamagedProjectFile) return { state: 'error', error: 'damaged' }
+  if (error instanceof SyncError && error.code === 'no-space') return { state: 'error', error: 'no-space' }
   if (error instanceof AccountApiError) {
     if (error.status === 401) return { state: 'signed-out' }
-    if (error.code === 'backup_off') return { state: 'off' }
     // The site asked for fewer requests; the next pass goes on with the upload.
     if (error.status === 429) return { state: 'uploading' }
     let code: SyncErrorCode = 'refused'

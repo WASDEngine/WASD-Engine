@@ -1,12 +1,12 @@
 /**
  * The backup card at the top of the History tab: how the game stands against the account, in words and a dot, with the
- * action each state offers: turn backups on, back up a game left out or another account's game, update to a newer
- * version, choose between two changed versions, continue a game another computer holds, restore a deleted backup, or
- * try again. Under it, a switch backs this game up or leaves it out, Delete backup moves it to the account's trash, and
- * Turn off backups stops uploads for every game; the last two ask first.
+ * action each state offers: back up another account's game, update to a newer version, choose between two changed
+ * versions, continue a game another computer holds, restore a deleted backup or back it up again, or try again. Backups
+ * have no switch: every game backs up while an account is signed in. Under the state, the account's storage shows, and
+ * Delete backup, which asks first, moves the game to the account's trash.
  */
 import { useCallback, useMemo, useState, type ReactNode } from 'react'
-import { Button, fileSizeText, Modal, StateDot, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, fileSizeText, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { BackupSettingsView, ProjectStatusView, SyncChoice, SyncView } from '../types.ts'
 import { dateText, failureText, syncDot, type Outcome, type Translate } from './model.ts'
 import type { HistoryOperations } from './operations.ts'
@@ -15,11 +15,9 @@ import css from './HistoryTab.module.css'
 /** Props of {@link BackupCard}. */
 export interface BackupCardProps {
   readonly status: ProjectStatusView
-  /** The account's backup settings, or undefined until read. */
+  /** The account's backup storage, or undefined until read. */
   readonly settings: BackupSettingsView | undefined
-  readonly operations: Pick<HistoryOperations, 'refresh' | 'setBackup' | 'setProjectBackup' | 'syncNow' | 'takeOver' | 'resolve' | 'backUpAsMine' | 'trashBackup'>
-  /** The account's settings changed; read them again. */
-  readonly settingsChanged: () => void
+  readonly operations: Pick<HistoryOperations, 'backUpAgain' | 'syncNow' | 'takeOver' | 'resolve' | 'backUpAsMine' | 'trashBackup'>
   readonly t: Translate
 }
 
@@ -35,15 +33,13 @@ interface CardAction {
 /**
  * The sentence that says how a game stands.
  * @param sync - its backup state.
- * @param settings - the account's backup settings.
  * @param t - project history's copy.
  * @returns the sentence.
  */
-export function syncText(sync: SyncView, settings: BackupSettingsView | undefined, t: Translate): string {
+export function syncText(sync: SyncView, t: Translate): string {
   const device = sync.latest?.deviceName ?? ''
   switch (sync.state) {
     case 'checking': return t('sync.checking')
-    case 'off': return settings?.enabled === false ? t('sync.offAccount') : t('sync.offProject')
     case 'signed-out': return t('sync.signedOut')
     case 'other-account': return t('sync.otherAccount')
     case 'uploading': return t('sync.uploading', { size: fileSizeText(sync.waitingBytes ?? 0) })
@@ -60,13 +56,13 @@ export function syncText(sync: SyncView, settings: BackupSettingsView | undefine
 
 /**
  * Render the backup card of a game.
- * @param props - the game's status, the account's settings, the operations, and copy.
+ * @param props - the game's status, the account's storage, the operations, and copy.
  * @returns the card.
  */
-export function BackupCard({ status, settings, operations, settingsChanged, t }: BackupCardProps): ReactNode {
+export function BackupCard({ status, settings, operations, t }: BackupCardProps): ReactNode {
   const [working, setWorking] = useState(false)
   const [failure, setFailure] = useState<string | undefined>(undefined)
-  const [asking, setAsking] = useState<'delete' | 'turnOff' | undefined>(undefined)
+  const [asking, setAsking] = useState(false)
   const { directory, projectId, sync } = status
   const dot = syncDot(sync)
 
@@ -77,76 +73,50 @@ export function BackupCard({ status, settings, operations, settingsChanged, t }:
       if (!answer.ok) setFailure(failureText(answer, t, combining))
     }).finally(() => {
       setWorking(false)
-      setAsking(undefined)
+      setAsking(false)
     })
   }, [t])
-  /** Turn backups on or off for the account, then read the settings and this game's status again. */
-  const setBackup = useCallback((enabled: boolean) => async (): Promise<Outcome<unknown>> => {
-    const answer = await operations.setBackup(enabled)
-    settingsChanged()
-    operations.refresh(directory)
-    return answer
-  }, [directory, operations, settingsChanged])
-  const actions = useMemo(() => cardActions(status, settings, operations, setBackup, t), [operations, setBackup, settings, status, t])
-  const include = useCallback((included: boolean) => {
-    perform(() => operations.setProjectBackup(directory, included))
-  }, [directory, operations, perform])
-  const askDelete = useCallback(() => { setAsking('delete') }, [])
-  const askTurnOff = useCallback(() => { setAsking('turnOff') }, [])
-  const closeAsking = useCallback(() => { if (!working) setAsking(undefined) }, [working])
-  const confirmAsking = useCallback(() => {
-    if (asking === 'delete' && projectId !== null) perform(() => operations.trashBackup(directory, projectId, true))
-    else perform(setBackup(false))
-  }, [asking, directory, operations, perform, projectId, setBackup])
+  const actions = useMemo(() => cardActions(status, operations, t), [operations, status, t])
+  const askDelete = useCallback(() => { setAsking(true) }, [])
+  const closeAsking = useCallback(() => { if (!working) setAsking(false) }, [working])
+  const confirmDelete = useCallback(() => {
+    if (projectId !== null) perform(() => operations.trashBackup(directory, projectId, true))
+  }, [directory, operations, perform, projectId])
 
-  const accountOn = settings?.enabled === true
-  const switchable = accountOn && (sync.state === 'off' || sync.state === 'uploading' || sync.state === 'up-to-date' || sync.state === 'newer'
-    || sync.state === 'held-elsewhere' || sync.state === 'diverged' || sync.state === 'error' || sync.state === 'checking')
-  const deletable = accountOn && projectId !== null && sync.state !== 'off' && sync.state !== 'deleted' && sync.state !== 'other-account'
+  const signedIn = settings?.signedIn === true
+  const deletable = signedIn && projectId !== null && sync.state !== 'deleted' && sync.state !== 'other-account'
     && sync.state !== 'signed-out' && sync.state !== 'checking'
   return (
     <section className={css.card}>
       <p className={css.state} role="status">
         {dot !== undefined && <StateDot state={dot} size={10} />}
-        <span>{syncText(sync, settings, t)}</span>
+        <span>{syncText(sync, t)}</span>
       </p>
-      {sync.state === 'error' && sync.error === 'storage-full' && settings !== undefined && (
-        <p className={css.usage}>{t('sync.usage', { used: fileSizeText(settings.usedBytes), quota: fileSizeText(settings.quotaBytes) })}</p>
-      )}
       {actions.length > 0 && (
         <div className={css.cardActions}>
           {actions.map(action => <CardActionButton key={action.key} action={action} working={working} perform={perform} />)}
         </div>
       )}
       {failure !== undefined && <p className={css.failure} role="alert">{failure}</p>}
-      {switchable && (
-        <Switch
-          checked={sync.state !== 'off'}
-          disabled={working}
-          label={t('sync.projectSwitch')}
-          onChange={include}
-        />
-      )}
-      {accountOn && (
+      {signedIn && (
         <div className={css.cardFooter}>
           <span className={css.usage}>
-            {t('sync.accountOn')}
-            {' '}
             {t('sync.usage', { used: fileSizeText(settings.usedBytes), quota: fileSizeText(settings.quotaBytes) })}
           </span>
-          <span className={css.footerActions}>
-            {deletable && <Button variant="ghost" size="sm" disabled={working} onClick={askDelete}>{t('sync.deleteBackup')}</Button>}
-            <Button variant="ghost" size="sm" disabled={working} onClick={askTurnOff}>{t('sync.turnOff')}</Button>
-          </span>
+          {deletable && (
+            <span className={css.footerActions}>
+              <Button variant="ghost" size="sm" disabled={working} onClick={askDelete}>{t('sync.deleteBackup')}</Button>
+            </span>
+          )}
         </div>
       )}
-      {asking !== undefined && (
+      {asking && (
         <Modal
           open
           onClose={closeAsking}
-          title={asking === 'delete' ? t('sync.deleteTitle') : t('sync.turnOffTitle')}
+          title={t('sync.deleteTitle')}
           closeLabel={t('confirm.close')}
-          description={asking === 'delete' ? t('sync.deleteBody') : t('sync.turnOffBody')}
+          description={t('sync.deleteBody')}
           footer={(
             <>
               <Button variant="ghost" disabled={working} onClick={closeAsking}>{t('confirm.cancel')}</Button>
@@ -154,9 +124,9 @@ export function BackupCard({ status, settings, operations, settingsChanged, t }:
                 variant="primary"
                 disabled={working}
                 data-modal-autofocus=""
-                onClick={confirmAsking}
+                onClick={confirmDelete}
               >
-                {asking === 'delete' ? t('sync.delete') : t('sync.turnOffConfirm')}
+                {t('sync.delete')}
               </Button>
             </>
           )}
@@ -169,23 +139,15 @@ export function BackupCard({ status, settings, operations, settingsChanged, t }:
 /**
  * The buttons a game's backup state offers, in the order the card shows them.
  * @param status - the game's status.
- * @param settings - the account's backup settings, or undefined until read.
  * @param operations - the card's operations.
- * @param setBackup - makes the run that turns backups on or off for the account.
  * @param t - project history's copy.
  * @returns the actions.
  */
-function cardActions(
-  status: ProjectStatusView, settings: BackupSettingsView | undefined, operations: BackupCardProps['operations'],
-  setBackup: (enabled: boolean) => () => Promise<Outcome<unknown>>, t: Translate,
-): CardAction[] {
+function cardActions(status: ProjectStatusView, operations: BackupCardProps['operations'], t: Translate): CardAction[] {
   const { directory, projectId, sync } = status
   const resolve = (choice: SyncChoice) => () => operations.resolve(directory, choice)
   const actions: CardAction[] = []
   switch (sync.state) {
-    case 'off':
-      if (settings?.enabled === false && settings.signedIn) actions.push({ key: 'on', label: t('sync.turnOn'), primary: true, run: setBackup(true) })
-      break
     case 'other-account':
       actions.push({ key: 'mine', label: t('sync.backUpAsMine'), primary: true, run: () => operations.backUpAsMine(directory) })
       break
@@ -206,7 +168,7 @@ function cardActions(
       if (sync.purgeAt !== undefined && projectId !== null) {
         actions.push({ key: 'restore', label: t('sync.restoreBackup'), primary: true, run: () => operations.trashBackup(directory, projectId, false) })
       } else {
-        actions.push({ key: 'again', label: t('sync.backUpAgain'), primary: true, run: () => operations.setProjectBackup(directory, true) })
+        actions.push({ key: 'again', label: t('sync.backUpAgain'), primary: true, run: () => operations.backUpAgain(directory) })
       }
       break
     case 'error':

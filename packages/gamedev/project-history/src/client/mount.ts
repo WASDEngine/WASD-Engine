@@ -1,9 +1,9 @@
 /**
  * Remote contribution and registrations of project history's browser half: the right Sidebar's History tab with its
  * guide entry, the History button among each Session header's utilities, the backup banner above the message box, the
- * backup question, the Continue a game button of the Create game project dialog with its dialog, and, in the Desktop
- * app, the dialog that opens a read-only copy of a game from a link. They exist while the Peer may read the
- * `projectHistory` Remote's statuses; LiveShare keeps them for the owner.
+ * Continue a game button of the Create game project dialog with its dialog, and, in the Desktop app, the dialog that
+ * opens a read-only copy of a game from a link. They exist while the Peer may read the `projectHistory` Remote's
+ * statuses; LiveShare keeps them for the owner.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
@@ -23,15 +23,14 @@ import type {} from '@deepseek-ai/dsh-project-history/remote'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import {
-  BackupQuestionDialog, ContinueButton, ContinueDialog, CopyDialog,
-  type BackupQuestionInjected, type ContinueButtonInjected, type ContinueDialogInjected, type CopyDialogInjected,
+  ContinueButton, ContinueDialog, CopyDialog,
+  type ContinueButtonInjected, type ContinueDialogInjected, type CopyDialogInjected,
 } from './AccountDialogs.tsx'
 import { ContinueGames } from './continue.ts'
 import { CopyLinks, type DesktopCopyLinks } from './copy-links.ts'
 import { HistoryTab, HistoryTabTitle, type HistoryTabInjected, type StatusHooks } from './HistoryTab.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { historyOperations, outcome, type ProjectHistoryRemote } from './operations.ts'
-import { BackupQuestion } from './question.ts'
 import { HistoryButton, SyncBanner, type HistoryButtonInjected, type SyncBannerInjected } from './SessionViews.tsx'
 import { ProjectStatuses } from './statuses.ts'
 
@@ -59,12 +58,6 @@ export const CONTINUE_ORDER = 10
  */
 const STATUS_POLL_MS = 5000
 
-/**
- * Milliseconds between reads of the backup settings while no account is signed in or after a read failed, so the
- * question follows a sign-in and a failed read is tried again.
- */
-const SIGNED_OUT_POLL_MS = 30_000
-
 function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'project-history: dictionaries')
   const t = ctx.locale.bind(NS)
@@ -83,9 +76,6 @@ function registerUi(ctx: Context): void {
 
   const dismissed = createSnapshotStore<ReadonlySet<string>>(new Set())
   const dismiss = (key: string): void => { dismissed.set(new Set([...dismissed.getSnapshot(), key])) }
-
-  const question = new BackupQuestion(operations.backupSettings, operations.setBackup, SIGNED_OUT_POLL_MS, warn)
-  ctx.effect(() => () => { question.dispose() }, 'project-history: backup question')
 
   const gamesFolder = async (): Promise<string | undefined> => {
     const answer = await outcome(() => ctx.remote.gameProject.defaults())
@@ -144,16 +134,6 @@ function registerUi(ctx: Context): void {
       locale: NS,
       inject: (): SyncBannerInjected => ({ keyedHooks, hooks: { dismissed }, openHistory, dismiss }),
     }, SyncBanner))
-    yield ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-      name: 'shell.overlay',
-      id: 'project-history.question',
-      locale: NS,
-      inject: (): BackupQuestionInjected => ({
-        hooks: { question: question.state },
-        answer: (enabled) => { question.answer(enabled) },
-        later: () => { question.later() },
-      }),
-    }, BackupQuestionDialog))
     yield ctx.slots.inject('workspace.game-project.actions', () => ctx.slots.register({
       name: 'workspace.game-project.actions',
       id: 'project-history.continue',
@@ -189,7 +169,6 @@ function registerUi(ctx: Context): void {
       }),
     }, CopyDialog))
     yield copyLinks.follow(desktopCopyLinks())
-    question.start()
   })
 }
 

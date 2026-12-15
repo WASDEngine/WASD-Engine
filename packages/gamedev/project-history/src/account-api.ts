@@ -92,12 +92,11 @@ const AccountProject = z.object({
 export type AccountProject = z.output<typeof AccountProject>
 
 const Settings = z.object({
-  backup: z.object({ enabled: z.boolean(), consented_at: Time.nullable().default(null) }),
   quota_bytes: z.number().int().nonnegative(),
   used_bytes: z.number().int().nonnegative(),
 })
 
-/** The account's backup choice and storage. */
+/** The account's backup storage. */
 export type AccountSettings = z.output<typeof Settings>
 
 const UploadHeaders = z.record(z.string(), z.string()).default({})
@@ -226,20 +225,10 @@ export class ProjectsApi {
 
   /**
    * Read the account's backup settings.
-   * @returns the account's backup choice and storage.
+   * @returns the account's backup storage.
    */
   async settings(): Promise<AccountSettings> {
     return await this.request('GET', 'settings', undefined, Settings)
-  }
-
-  /**
-   * Turn backups on or off for the account. Turning them on records the account's consent and which computer gave it.
-   * @param enabled - whether backups are on.
-   * @param deviceId - this computer's id.
-   * @returns the choice and storage afterwards.
-   */
-  async setBackup(enabled: boolean, deviceId: string): Promise<AccountSettings> {
-    return await this.request('PUT', 'settings', { backup_enabled: enabled, device_id: deviceId }, Settings)
   }
 
   /**

@@ -89,14 +89,14 @@ export interface HistoryPage {
 
 /**
  * Whether this computer keeps versions of a folder, and if not, why: `read-only-copy` for a read-only copy of a game,
- * which no history is kept of.
+ * which no history is kept of; `no-space` while the disk lacks room for a first version.
  */
-export type HistoryState = 'on' | 'not-a-project' | 'read-only-copy' | 'too-large' | 'git-missing'
+export type HistoryState = 'on' | 'not-a-project' | 'read-only-copy' | 'too-large' | 'no-space' | 'git-missing'
 
 /**
  * How a game project's files on this computer stand against the account's latest version:
  * - `checking`: the first sync of the project since the app started has not finished.
- * - `off`: backups are off for the account, or this project is left out.
+ * - `off`: the folder keeps no versions, as its `history` says, so none of it is backed up.
  * - `signed-out`: no account is signed in.
  * - `other-account`: the project belongs to another account than the one signed in.
  * - `uploading`: versions are waiting to upload.
@@ -120,10 +120,11 @@ export type SyncState =
 export type SyncChoice = 'keep-mine' | 'use-latest' | 'combine'
 
 /**
- * Why the last attempt to sync failed: the account's storage for game projects is full, the site could not be
- * reached, the site refused a request, the project's identity file is damaged, or another failure.
+ * Why the last attempt to sync failed: the account's storage for game projects is full, this computer's disk lacks
+ * room for the backup, the site could not be reached, the site refused a request, the project's identity file is
+ * damaged, or another failure.
  */
-export type SyncErrorCode = 'storage-full' | 'offline' | 'refused' | 'damaged' | 'failed'
+export type SyncErrorCode = 'storage-full' | 'no-space' | 'offline' | 'refused' | 'damaged' | 'failed'
 
 /** The account's latest version of a project, as another computer saved it. */
 export interface LatestVersionView {
@@ -198,20 +199,14 @@ export interface KeptFilesView {
   readonly paths: readonly string[]
 }
 
-/** The account's backup choice, as the backup question and settings show it. */
+/** The signed-in account's backup storage, as the History tab and Continue a game show it. */
 export interface BackupSettingsView {
   /** Whether an account is signed in. */
   readonly signedIn: boolean
-  /** Whether backups are on for the account. */
-  readonly enabled: boolean
-  /** Whether the account was asked; the backup question shows once, while it is false. */
-  readonly decided: boolean
   /** Bytes of game projects the account holds. */
   readonly usedBytes: number
   /** Bytes of game projects the account may hold. */
   readonly quotaBytes: number
-  /** Bytes of this computer's game projects, which turning backups on uploads. */
-  readonly localBytes: number
 }
 
 /** A game project the account holds, and where it is on this computer. */

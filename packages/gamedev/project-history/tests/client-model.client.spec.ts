@@ -78,14 +78,13 @@ describe('backup states', () => {
       [{ state: 'error', error: 'offline' }, 'error', en['sync.error.offline']],
       [{ state: 'error' }, 'error', en['sync.error.failed']],
       [{ state: 'signed-out' }, undefined, en['sync.signedOut']],
-      [{ state: 'off' }, undefined, en['sync.offProject']],
     ]
     for (const [sync, dot, text] of cases) {
       expect(syncDot(sync), sync.state).toBe(dot)
-      expect(syncText(sync, undefined, t), sync.state).toBe(text)
+      expect(syncText(sync, t), sync.state).toBe(text)
     }
-    expect(syncText({ state: 'off' }, { signedIn: true, enabled: false, decided: true, usedBytes: 0, quotaBytes: 1, localBytes: 0 }, t)).toBe(en['sync.offAccount'])
-    expect(syncText({ state: 'deleted', purgeAt: new Date(2027, 0, 10).getTime() }, undefined, t)).toBe(`Deleted from your account. You can restore it until ${dateText(new Date(2027, 0, 10).getTime(), t)}.`)
+    expect(syncDot({ state: 'off' })).toBeUndefined()
+    expect(syncText({ state: 'deleted', purgeAt: new Date(2027, 0, 10).getTime() }, t)).toBe(`Deleted from your account. You can restore it until ${dateText(new Date(2027, 0, 10).getTime(), t)}.`)
   })
 
   it('raises a banner only for the states that need the user, each with its own dismissal key', () => {
@@ -97,6 +96,7 @@ describe('backup states', () => {
     expect(bannerOf(status({ state: 'diverged', latest }), t)?.text).toBe('This game also changed on “Laptop”. Choose which version to keep.')
     expect(bannerOf(status({ state: 'other-account' }), t)?.text).toBe(en['banner.otherAccount'])
     expect(bannerOf(status({ state: 'error', error: 'storage-full' }), t)?.text).toBe(en['banner.storageFull'])
+    expect(bannerOf(status({ state: 'error', error: 'no-space' }), t)?.text).toBe(en['banner.noSpace'])
     for (const sync of [{ state: 'error', error: 'offline' }, { state: 'up-to-date' }, { state: 'newer', latest }, { state: 'off' }] satisfies SyncView[]) {
       expect(bannerOf(status(sync), t), sync.state).toBeUndefined()
     }

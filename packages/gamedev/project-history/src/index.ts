@@ -3,8 +3,8 @@
  * turn starts and when it ends, and between turns while the project is in use, in a version store of its own outside
  * the project, so the user's own Git repository stays untouched. The `projectHistory` Remote lists the versions,
  * restores a version or some of its files, and undoes a turn; after a change the agents of the project's Sessions get a
- * note naming the changed files. With the signed-in account's backups on, versions upload to the account and a newer
- * version saved on another computer replaces the files here, so a game continues on another computer.
+ * note naming the changed files. While an account is signed in, versions upload to the account and a newer version
+ * saved on another computer replaces the files here, so a game continues on another computer.
  * @module @deepseek-ai/dsh-project-history
  */
 import { realpath } from 'node:fs/promises'
@@ -48,13 +48,22 @@ export interface Config {
   maxProjectFiles: number
   /** Bytes a project may hold when its first version is saved. */
   maxProjectBytes: number
+  /**
+   * Bytes of free space on the disk of the stores that saving a project's first version, writing a backup's pack, and
+   * compacting a store leave; until the disk has room for them and these bytes, they wait.
+   */
+  minFreeBytes: number
   /** Milliseconds between the versions that save changes made between turns, in projects in use. */
   snapshotIntervalMs: number
-  /** Milliseconds after its last turn, version, or view in the app during which a project counts as in use. */
+  /**
+   * Milliseconds after its last turn, version, view in the app, or game tool call of a connected agent during which a
+   * project counts as in use.
+   */
   activeMs: number
   /**
-   * Milliseconds after its last turn or view in the app during which this computer keeps holding a backed-up project,
-   * so other computers show it open here; the account lets another computer take it some minutes after that.
+   * Milliseconds after its last turn, version, view in the app, or game tool call of a connected agent during which
+   * this computer keeps holding a backed-up project, so other computers show it open here; the account lets another
+   * computer take it some minutes after that.
    */
   holdMs: number
   /** Milliseconds a turn's first tool waits for a newer version from another computer to replace the project's files. */
@@ -71,6 +80,11 @@ export interface Config {
   gitTimeoutMs: number
   /** Bytes of output one Git command may return. */
   gitOutputMaxBytes: number
+  /**
+   * Bytes from which the stores' Git keeps a file whole, written straight into a pack and never delta-compressed
+   * (`core.bigFileThreshold`), so versions and packs of projects with large files save in seconds instead of minutes.
+   */
+  gitBigFileBytes: number
   /** Milliseconds after the plugin starts before the first sync of every project. */
   syncStartDelayMs: number
   /** Milliseconds between syncs of every project. */
@@ -148,7 +162,8 @@ export default class ProjectHistoryService extends TypertRemoteService {
     excludes: z.array(z.string()).default(DEFAULT_EXCLUDES),
     maxFileBytes: z.natural().min(1).default(100 * 1024 * 1024),
     maxProjectFiles: z.natural().min(1).default(50_000),
-    maxProjectBytes: z.natural().min(1).default(4 * 1024 * 1024 * 1024),
+    maxProjectBytes: z.natural().min(1).default(20 * 1024 * 1024 * 1024),
+    minFreeBytes: z.natural().default(5 * 1024 * 1024 * 1024),
     snapshotIntervalMs: z.natural().min(1000).default(5 * 60_000),
     activeMs: z.natural().min(1000).default(30 * 60_000),
     holdMs: z.natural().min(1000).default(5 * 60_000),
@@ -157,8 +172,9 @@ export default class ProjectHistoryService extends TypertRemoteService {
     keepHourlyDays: z.natural().min(1).default(60),
     gitPath: z.string(),
     gitRetryMs: z.natural().min(1000).default(60_000),
-    gitTimeoutMs: z.natural().min(1000).default(5 * 60_000),
+    gitTimeoutMs: z.natural().min(1000).default(60 * 60_000),
     gitOutputMaxBytes: z.natural().min(1024 * 1024).default(256 * 1024 * 1024),
+    gitBigFileBytes: z.natural().min(1).default(16 * 1024 * 1024),
     syncStartDelayMs: z.natural().default(10_000),
     syncIntervalMs: z.natural().min(1000).default(2 * 60_000),
     syncAfterTurnMs: z.natural().default(2_000),
@@ -200,9 +216,10 @@ export default class ProjectHistoryService extends TypertRemoteService {
         return undefined
       }), config.gitRetryMs),
       excludes: { patterns: config.excludes, maxFileBytes: config.maxFileBytes, keptDir: KEPT_DIR },
-      limits: { timeoutMs: config.gitTimeoutMs, outputMaxBytes: config.gitOutputMaxBytes },
+      limits: { timeoutMs: config.gitTimeoutMs, outputMaxBytes: config.gitOutputMaxBytes, bigFileBytes: config.gitBigFileBytes },
       maxProjectFiles: config.maxProjectFiles,
       maxProjectBytes: config.maxProjectBytes,
+      minFreeBytes: config.minFreeBytes,
       retention: { keepAllMs: config.keepAllDays * DAY_MS, keepHourlyMs: config.keepHourlyDays * DAY_MS },
       account: async () => (await this.access())?.account,
       warn,
@@ -212,6 +229,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
       history: this.history,
       dataRoot: config.dataRoot,
       access: () => this.access(),
+      folders: () => this.workspaceFolders(),
       requestTimeoutMs: config.requestTimeoutMs,
       accountRefreshMs: Math.min(config.syncIntervalMs, 60_000),
       holdMs: config.holdMs,
@@ -225,6 +243,10 @@ export default class ProjectHistoryService extends TypertRemoteService {
     // of the last work is given, so syncs between them do not hold the restart off.
     ctx.on('game-mcp/activity', async next => [{ source: HISTORY_ACTIVITY, busy: this.work.busy }, ...await next()])
     ctx.on('session/disposed', (session) => { void this.forget(session) })
+    // A connected agent changes a game without turns, so each of its game tool calls in the game counts as work there.
+    ctx.on('game-mcp/tool-result', (result) => {
+      if (result.agent !== undefined) this.connectedWork(result.agent.session)
+    })
     // A tool of a turn runs once the version that starts the turn is saved, so the version holds the files before it.
     ctx.on('tools/pre-execute', async (exec, next) => {
       const session = exec.agent?.session
@@ -365,9 +387,9 @@ export default class ProjectHistoryService extends TypertRemoteService {
   }
 
   /**
-   * The signed-in account's backup choice and storage, for the backup question and settings.
+   * The signed-in account's backup storage, for the History tab and Continue a game.
    * @param signal - cancellation.
-   * @returns them; `signedIn` false when no account is signed in.
+   * @returns it; `signedIn` false when no account is signed in.
    * @throws RemoteError `projectHistory/account` when the site refuses or cannot be reached.
    */
   @Remote
@@ -377,32 +399,18 @@ export default class ProjectHistoryService extends TypertRemoteService {
   }
 
   /**
-   * Turn the signed-in account's backups on or off; turning them on records the account's consent.
-   * @param enabled - whether backups are on.
-   * @param signal - cancellation.
-   * @returns the choice and storage afterwards.
-   * @throws RemoteError `projectHistory/signed-out`; `projectHistory/account`.
-   */
-  @Remote
-  async setBackup(enabled: boolean, signal: AbortSignal): Promise<BackupSettingsView> {
-    signal.throwIfAborted()
-    return await remoteErrors('', () => this.sync.setBackup(enabled))
-  }
-
-  /**
-   * Leave a game project out of backups, or back it up again.
+   * Back up a game project again whose backup the account deleted for good, as a new backup.
    * @param directory - absolute path of the project folder.
-   * @param included - whether the project is backed up.
    * @param signal - cancellation.
    * @returns the project's state afterwards.
    * @throws RemoteError `projectHistory/not-a-project`; `projectHistory/account` when the site refuses or cannot be
    * reached.
    */
   @Remote
-  async setProjectBackup(directory: string, included: boolean, signal: AbortSignal): Promise<ProjectStatusView> {
+  async backUpAgain(directory: string, signal: AbortSignal): Promise<ProjectStatusView> {
     const project = await this.project(directory)
     signal.throwIfAborted()
-    return statusView(project, await remoteErrors(project.directory, () => this.sync.include(project, included)))
+    return statusView(project, await remoteErrors(project.directory, () => this.sync.backUpAgain(project)))
   }
 
   /**
@@ -545,6 +553,16 @@ export default class ProjectHistoryService extends TypertRemoteService {
     return { directory, workspaceId: await this.workspaceOf(directory) }
   }
 
+  /** The folders of the app's Workspaces, which list its game projects; none before the Workspaces start. */
+  private workspaceFolders(): string[] {
+    try {
+      return this.ctx.get('workspaceRegistry')?.list().map(workspace => workspace.path) ?? []
+    } catch (error) {
+      this.ctx.logger.warn(`project-history: the Workspaces were not listed for the sync: ${messageOf(error)}`)
+      return []
+    }
+  }
+
   /** The id of a new Workspace of a folder that a download made. */
   private async workspaceOf(directory: string): Promise<WorkspaceId> {
     const registry = this.ctx.get('workspaceRegistry')
@@ -616,6 +634,18 @@ export default class ProjectHistoryService extends TypertRemoteService {
       this.history.prompted(project, session.id, label)
       if (await this.history.turnEnded(project, session.id, turn) !== undefined) this.syncSoon(project)
     }), 'saving the version at the end of a turn')
+  }
+
+  /**
+   * Count a connected agent's game tool call in a Session's game project as work there, so the versions saved between
+   * turns keep the agent's changes and the sync backs them up.
+   */
+  private connectedWork(session: Session): void {
+    const directory = this.directoryOf(session)
+    if (this.closing || directory === undefined) return
+    this.background(this.history.open(directory).then((opened) => {
+      if (opened instanceof Project) opened.lastActivity = Date.now()
+    }), 'opening the game project a connected agent works in')
   }
 
   /** A Session that ends while its turn is open leaves no turn open in its project. */

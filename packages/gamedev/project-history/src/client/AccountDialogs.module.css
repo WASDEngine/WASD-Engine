@@ -1,5 +1,5 @@
-/* The backup question's body and the Continue a game list. */
-.question {
+/* The read-only copy dialog's body and the Continue a game list. */
+.dialogBody {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -8,7 +8,7 @@
   line-height: 20px;
 }
 
-.question p {
+.dialogBody p {
   margin: 0;
 }
 

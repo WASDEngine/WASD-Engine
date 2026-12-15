@@ -17,6 +17,11 @@ export interface GitLimits {
   readonly timeoutMs: number
   /** Bytes of standard output one command may return; a pack written to a file is not bound by it. */
   readonly outputMaxBytes: number
+  /**
+   * Bytes from which Git keeps a file whole: written straight into a pack and never delta-compressed
+   * (`core.bigFileThreshold`), which bounds the time and memory that versions and packs of large files take.
+   */
+  readonly bigFileBytes: number
 }
 
 /** One Git command. */
@@ -69,6 +74,12 @@ export const VERSION_IDENTITY = { name: 'WASD Engine', email: 'noreply@wasdengin
 const KEPT_VARIABLES = ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'windir', 'WINDIR', 'TEMP', 'TMP', 'TMPDIR', 'ComSpec', 'COMSPEC']
 
 const STDERR_MAX_BYTES = 64 * 1024
+
+/**
+ * Every command maps pack files into memory 32 MiB at a time and at most 256 MiB at once, as Git does on 32-bit
+ * platforms, so packing or compacting a store of many gigabytes keeps the process that small.
+ */
+const PACK_WINDOWS = ['-c', 'core.packedGitWindowSize=32m', '-c', 'core.packedGitLimit=256m'] as const
 
 /** The Git of one version store: its Git folder, and the project folder as its work tree. */
 export class StoreGit {
@@ -137,7 +148,7 @@ export class StoreGit {
         return
       }
       const base = request.outsideStore === true ? withoutRepository(this.env) : this.env
-      const child = spawn(this.executable, [...request.args], {
+      const child = spawn(this.executable, ['-c', `core.bigFileThreshold=${String(this.limits.bigFileBytes)}`, ...PACK_WINDOWS, ...request.args], {
         cwd: request.outsideStore === true ? this.gitDir : this.workTree, env: { ...base, ...request.env },
         stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
       })

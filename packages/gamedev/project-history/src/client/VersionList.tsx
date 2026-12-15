@@ -23,7 +23,7 @@ export interface VersionListProps {
   readonly directory: string
   /** Counts the changes to the project's versions on this computer; a new count reads the pages the list shows again. */
   readonly revision: number
-  /** Whether backups are on for the project, so that versions the account lacks say so. */
+  /** Whether the project backs up to the signed-in account, so that versions the account lacks say so. */
   readonly backedUp: boolean
   readonly operations: Pick<HistoryOperations, 'versions' | 'changes' | 'restore' | 'undoTurn'>
   readonly t: Translate

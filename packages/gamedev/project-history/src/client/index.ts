@@ -1,13 +1,12 @@
 /**
- * Browser half of project history: the History tab and button, the backup banner, the backup question, and Continue a
- * game.
+ * Browser half of project history: the History tab and button, the backup banner, and Continue a game.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import remote from '@deepseek-ai/dsh-project-history/remote'
 import { mountProjectHistory } from './mount.ts'
 
 export { inject, TAB_ID, TAB_KIND } from './mount.ts'
-export type { BackupQuestionInjected, ContinueButtonInjected, ContinueDialogInjected } from './AccountDialogs.tsx'
+export type { ContinueButtonInjected, ContinueDialogInjected } from './AccountDialogs.tsx'
 export type { HistoryTabInjected, StatusHooks } from './HistoryTab.tsx'
 export type { ProjectHistoryKey } from './locales.ts'
 export type { HistoryOperations } from './operations.ts'

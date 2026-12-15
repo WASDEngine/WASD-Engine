@@ -47,23 +47,16 @@ export interface HistoryOperations {
    */
   readonly undoTurn: (directory: string, version: VersionId) => Promise<Outcome<RestoreResultView>>
   /**
-   * The account's backup choice and storage.
+   * The account's backup storage.
    * @returns the settings.
    */
   readonly backupSettings: () => Promise<Outcome<BackupSettingsView>>
   /**
-   * Turn backups on or off for the account.
-   * @param enabled - on or off.
-   * @returns the settings.
-   */
-  readonly setBackup: (enabled: boolean) => Promise<Outcome<BackupSettingsView>>
-  /**
-   * Back up one project, or leave it out.
+   * Back up a project again whose backup the account deleted for good.
    * @param directory - the project folder.
-   * @param included - whether to back it up.
    * @returns its status.
    */
-  readonly setProjectBackup: (directory: string, included: boolean) => Promise<Outcome<ProjectStatusView>>
+  readonly backUpAgain: (directory: string) => Promise<Outcome<ProjectStatusView>>
   /**
    * Sync a project now.
    * @param directory - the project folder.
@@ -106,8 +99,7 @@ export interface ProjectHistoryRemote {
   restore(directory: string, version: string, paths: readonly string[] | null): Promise<RemoteResult<RestoreResultView>>
   undoTurn(directory: string, version: string): Promise<RemoteResult<RestoreResultView>>
   backupSettings(): Promise<RemoteResult<BackupSettingsView>>
-  setBackup(enabled: boolean): Promise<RemoteResult<BackupSettingsView>>
-  setProjectBackup(directory: string, included: boolean): Promise<RemoteResult<ProjectStatusView>>
+  backUpAgain(directory: string): Promise<RemoteResult<ProjectStatusView>>
   syncNow(directory: string): Promise<RemoteResult<ProjectStatusView>>
   takeOver(directory: string): Promise<RemoteResult<ProjectStatusView>>
   resolve(
@@ -171,8 +163,7 @@ export function historyOperations(
       return answer
     },
     backupSettings: () => outcome(() => remote.backupSettings()),
-    setBackup: async enabled => outcome(() => remote.setBackup(enabled)),
-    setProjectBackup: (directory, included) => withStatus(() => remote.setProjectBackup(directory, included)),
+    backUpAgain: directory => withStatus(() => remote.backUpAgain(directory)),
     syncNow: directory => withStatus(() => remote.syncNow(directory)),
     takeOver: directory => withStatus(() => remote.takeOver(directory)),
     resolve: async (directory, choice) => {

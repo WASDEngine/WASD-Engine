@@ -1,12 +1,14 @@
 /**
  * Project history on one computer: which id a folder gets as games are copied, moved, renamed, and replaced; the identity
- * file through restores and new ids; applies of another computer's version that fail or are cut short; and the turns
- * of Sessions that run at once.
+ * file through restores and new ids; applies of another computer's version that fail or are cut short; the turns
+ * of Sessions that run at once; and the free space that a first version and a compaction leave on the disk.
  */
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { findSystemGit } from '@deepseek-ai/dsh-git-runtime'
 import { Project, ProjectHistory, Work } from '../src/history.ts'
@@ -22,15 +24,19 @@ let root: string
 let dataRoot: string
 let warnings: string[]
 
-/** The history of this computer, as the app has it after each start. */
-function history(): ProjectHistory {
+/**
+ * The history of this computer, as the app has it after each start.
+ * @param minFreeBytes - the free space its large writes leave on the disk; the most there is stands for a full disk.
+ */
+function history(minFreeBytes = 0): ProjectHistory {
   return new ProjectHistory({
     dataRoot,
     git: () => Promise.resolve(git?.path),
     excludes: { patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept' },
-    limits: { timeoutMs: 30_000, outputMaxBytes: 64 * 1024 * 1024 },
+    limits: { timeoutMs: 30_000, outputMaxBytes: 64 * 1024 * 1024, bigFileBytes: 16 * 1024 * 1024 },
     maxProjectFiles: 1000,
     maxProjectBytes: 64 * 1024 * 1024,
+    minFreeBytes,
     retention: { keepAllMs: 14 * 86_400_000, keepHourlyMs: 60 * 86_400_000 },
     account: () => Promise.resolve(ACCOUNT),
     warn: (message) => { warnings.push(message) },
@@ -71,6 +77,37 @@ afterEach(async () => {
 })
 
 describe.skipIf(git === undefined)('ProjectHistory', () => {
+  it('waits to keep versions of a game until the disk has room for its files and the free space to leave, and keeps those of a game that has some', async () => {
+    const folder = await game('Space Frogs')
+    const full = history(Number.MAX_SAFE_INTEGER)
+    expect(await full.open(folder)).toEqual({ state: 'no-space' })
+    const project = await open(history(), folder)
+    await save(full, project)
+    expect(await full.open(folder)).toBeInstanceOf(Project)
+  })
+
+  it('compacts a store whose old versions a prune removed only once the disk has room to write its files again', async () => {
+    const folder = await game('Space Frogs')
+    const roomy = history()
+    const project = await open(roomy, folder)
+    await save(roomy, project)
+    await writeFile(join(folder, 'player.gd'), 'extends Node2D\n')
+    await save(roomy, project)
+    const looseObjects = async (): Promise<number> => {
+      if (git === undefined) throw new Error('git is required')
+      const { stdout } = await promisify(execFile)(git.path, ['--git-dir', roomy.storeDir(project.id), 'count-objects', '-v'])
+      return Number(/^count: (\d+)$/mu.exec(stdout)?.[1])
+    }
+    const later = Date.now() + 100 * 86_400_000
+    await history(Number.MAX_SAFE_INTEGER).maintain(project, new Set(), later)
+    expect((await project.store.list()).length).toBe(1)
+    expect(project.compactDue).toBe(true)
+    expect(await looseObjects()).toBeGreaterThan(0)
+    await roomy.maintain(project, new Set(), later + 86_400_000)
+    expect(project.compactDue).toBe(false)
+    expect(await looseObjects()).toBe(0)
+  })
+
   it('keeps the id of a folder that lost only its identity file, and gives a new game where a deleted one was its own', async () => {
     const files = { 'project.godot': 'config_version=5\n', 'player.gd': 'a', 'enemy.gd': 'b', 'level.tscn': 'c', 'icon.svg': 'd' }
     const folder = await game('Space Frogs', files)

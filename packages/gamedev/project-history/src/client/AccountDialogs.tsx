@@ -1,8 +1,8 @@
 /**
- * The account's dialogs: the backup question, asked once; Continue a game, which the Create game project dialog
- * offers while the account backs up games; and the dialog that opens a read-only copy of a game from a link. Continue a
- * game lists the account's games, newest first, each with its latest version and the computer that saved it, warns of
- * changes another computer has not uploaded, and opens, downloads, or restores each game.
+ * The account's dialogs: Continue a game, which the Create game project dialog offers while the account backs up games,
+ * and the dialog that opens a read-only copy of a game from a link. Continue a game lists the account's games, newest
+ * first, each with its latest version and the computer that saved it, warns of changes another computer has not
+ * uploaded, and opens, downloads, or restores each game.
  */
 import { useCallback, useEffect, type ReactNode } from 'react'
 import { Button, fileSizeText, IconDownloadOutlineRegular, IconWarningOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -13,60 +13,7 @@ import type { ContinueState } from './continue.ts'
 import type { CopyState } from './copy-links.ts'
 import type { NS } from './locales.ts'
 import { agoText, dateText, failureText, type Translate } from './model.ts'
-import type { QuestionState } from './question.ts'
 import css from './AccountDialogs.module.css'
-
-/** Registration-side face of the backup question. */
-export interface BackupQuestionInjected {
-  readonly hooks: {
-    /** What the question shows; bound as `useQuestion`. */
-    readonly question: HostObservable<QuestionState>
-  }
-  /**
-   * Record the answer.
-   * @param enabled - Back up my games, or Not now.
-   */
-  readonly answer: (enabled: boolean) => void
-  /** Close the dialog without an answer. */
-  readonly later: () => void
-}
-
-/** Props of {@link BackupQuestionDialog}. */
-export type BackupQuestionProps = InjectFace<BackupQuestionInjected> & PropsLocale<typeof NS>
-
-/**
- * Render the backup question while it is due.
- * @param props - the question's state, the answers, and copy.
- * @returns the dialog, or null.
- */
-export function BackupQuestionDialog({ useQuestion, answer, later, t }: BackupQuestionProps): ReactNode {
-  const question = useQuestion(state => state)
-  const decline = useCallback(() => { answer(false) }, [answer])
-  const accept = useCallback(() => { answer(true) }, [answer])
-  if (!question.open || question.settings === undefined) return null
-  const { settings } = question
-  return (
-    <Modal
-      open
-      onClose={later}
-      title={t('question.title')}
-      closeLabel={t('confirm.close')}
-      description={t('question.description')}
-      footer={(
-        <>
-          <Button variant="ghost" disabled={question.working} onClick={decline}>{t('question.decline')}</Button>
-          <Button variant="primary" disabled={question.working} data-modal-autofocus="" onClick={accept}>{t('question.accept')}</Button>
-        </>
-      )}
-    >
-      <div className={css.question}>
-        <p>{t('question.size', { size: fileSizeText(settings.localBytes), quota: fileSizeText(settings.quotaBytes) })}</p>
-        <p>{t('question.details')}</p>
-        {question.failed !== undefined && <p className={css.failure} role="alert">{t('question.failed', { message: question.failed })}</p>}
-      </div>
-    </Modal>
-  )
-}
 
 /** Registration-side face of the Continue a game button in the Create game project dialog. */
 export interface ContinueButtonInjected {
@@ -295,7 +242,7 @@ export function CopyDialog({ useCopy, open, close, t }: CopyDialogProps): ReactN
         </>
       )}
     >
-      <div className={css.question}>
+      <div className={css.dialogBody}>
         <p>{t('copy.details')}</p>
         {state.failed !== undefined && <p className={css.failure} role="alert">{copyFailureText(state.failed, t)}</p>}
       </div>
