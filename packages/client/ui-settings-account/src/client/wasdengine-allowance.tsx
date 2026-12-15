@@ -111,20 +111,36 @@ export interface WasdengineAutoRechargeProps {
   readonly refreshAccount: () => Promise<void>
 }
 
+/** The requests that switch auto recharge, as {@link useAutoRechargeChange} follows them. */
+export interface AutoRechargeChange {
+  /** The state the running request asks for; undefined while none runs. */
+  readonly requested: boolean | undefined
+  /** Whether the last request failed. */
+  readonly failed: boolean
+  /** The card page the last request opened in the browser, until a balance read reports auto recharge on. */
+  readonly cardUrl: string | undefined
+  /** Ask the account service to turn auto recharge on or off. */
+  readonly change: (next: boolean) => void
+}
+
 /**
- * The auto recharge switch, worded as the plans page words it, without an amount: the card page states what each
- * recharge charges. Turning it on without a saved card opens the account service's card page in the browser and keeps
- * a link to it, until a balance read reports auto recharge on; returning to the app reads the balance again. A failed
- * charge's reason, which turned auto recharge off, shows under the switch.
- * @param props - the reported state, the account copy, and the account operations.
- * @returns the divider and the rows of the switch.
+ * Switch auto recharge as the account service does: turning it on without a saved card opens the service's card page
+ * in the browser and keeps a link to it until a balance read reports auto recharge on, and the account is read again
+ * each time the app regains focus meanwhile. The Settings switch and the out-of-usage tile both switch it this way.
+ * @param enabled - whether the last balance read reported auto recharge on.
+ * @param setAutoRecharge - the account operation that switches it and then reads the balance again.
+ * @param refreshAccount - read the account again.
+ * @returns the requests' state, and the operation that makes one.
  */
-export function WasdengineAutoRecharge({ recharge, t, setAutoRecharge, refreshAccount }: WasdengineAutoRechargeProps) {
+export function useAutoRechargeChange(
+  enabled: boolean,
+  setAutoRecharge: WasdengineAutoRechargeProps['setAutoRecharge'],
+  refreshAccount: () => Promise<void>,
+): AutoRechargeChange {
   const [requested, setRequested] = useState<boolean | undefined>(undefined)
   const [failed, setFailed] = useState(false)
   const [cardUrl, setCardUrl] = useState<string | undefined>(undefined)
-  const label = t('autoRecharge')
-  useEffect(() => { if (recharge.enabled) setCardUrl(undefined) }, [recharge.enabled])
+  useEffect(() => { if (enabled) setCardUrl(undefined) }, [enabled])
   useEffect(() => {
     if (cardUrl === undefined) return undefined
     const read = (): void => { void refreshAccount() }
@@ -140,6 +156,20 @@ export function WasdengineAutoRecharge({ recharge, t, setAutoRecharge, refreshAc
       if (outcome.cardUrl !== undefined) window.open(outcome.cardUrl, '_blank', 'noopener,noreferrer')
     }).catch(() => { setFailed(true) }).finally(() => { setRequested(undefined) })
   }, [setAutoRecharge])
+  return { requested, failed, cardUrl, change }
+}
+
+/**
+ * The auto recharge switch, worded as the plans page words it, without an amount: the card page states what each
+ * recharge charges. Turning it on without a saved card opens the account service's card page in the browser and keeps
+ * a link to it, until a balance read reports auto recharge on; returning to the app reads the balance again. A failed
+ * charge's reason, which turned auto recharge off, shows under the switch.
+ * @param props - the reported state, the account copy, and the account operations.
+ * @returns the divider and the rows of the switch.
+ */
+export function WasdengineAutoRecharge({ recharge, t, setAutoRecharge, refreshAccount }: WasdengineAutoRechargeProps) {
+  const { requested, failed, cardUrl, change } = useAutoRechargeChange(recharge.enabled, setAutoRecharge, refreshAccount)
+  const label = t('autoRecharge')
   return <>
     <div className={css.divider} />
     <div className={css.recharge}>

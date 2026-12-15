@@ -1,6 +1,7 @@
 /**
- * Remote contribution and registrations of the Godot browser plugin: the Game tab, its opening for Agent runs, the stop of
- * the Session's game when the tab closes, the tool cards, Playtest in the projects view that replaces the conversation
+ * Remote contribution and registrations of the Godot browser plugin: the Game tab, its opening for Agent runs, the report
+ * of each run that starts running in the Session on screen (`account-ui/game-running`), the stop of the Session's game
+ * when the tab closes, the tool cards, Playtest in the projects view that replaces the conversation
  * while the user builds games with another agent, the encoding of `godot_record` recordings for the Sessions this window
  * may read, and, in the macOS Desktop app, the holes of the application root through which the shell's game layers show.
  */
@@ -11,6 +12,8 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-shortcuts/client'
 import type {} from '@deepseek-ai/dsh-client-ui-game-mcp/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+// Type-only: the `account-ui/game-running` event declaration.
+import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -86,10 +89,13 @@ function registerUi(ctx: Context): void {
   const games = new Map<SessionId, SessionGame>()
   // The Agent run id for which each Session last opened the Game tab; a Session runs one game at a time.
   const opened = new Map<SessionId, string>()
+  // The run id that each Session last reported running.
+  const reported = new Map<SessionId, string>()
   ctx.effect(() => () => {
     for (const game of [...games.values()]) game.release()
     games.clear()
     opened.clear()
+    reported.clear()
   }, 'godot: follow streams')
   const gameOf = (sessionId: SessionId): SessionGame | undefined => {
     const known = games.get(sessionId)
@@ -234,7 +240,8 @@ function registerUi(ctx: Context): void {
     inject: (): PlaytestInjected => ({ playtest: workspaceId => playtest(playtestServices, workspaceId) }),
   }, PlaytestAction))
 
-  // The on-screen Session follows its game, so a run the Agent starts opens the Game tab once per run id.
+  // The on-screen Session follows its game, so a run the Agent starts opens the Game tab once per run id, and a run that
+  // reaches its running phase is reported once, for the account settings plugin's Pro offer.
   ctx.effect(() => {
     let watched: { readonly sessionId: SessionId; readonly stop: (() => void) | undefined } | undefined
     const watch = (sessionId: SessionId): (() => void) | undefined => {
@@ -242,9 +249,14 @@ function registerUi(ctx: Context): void {
       if (game === undefined) return undefined
       const check = (): void => {
         const run = game.source.observable.getSnapshot().state?.run
-        if (run?.startedBy !== 'agent' || !ACTIVE_PHASES.has(run.phase) || opened.get(sessionId) === run.runId) return
-        opened.set(sessionId, run.runId)
-        ctx.sidebarRight.openTabIn(sessionId, TAB_KIND)
+        if (run === undefined || run === null) return
+        if (run.startedBy === 'agent' && ACTIVE_PHASES.has(run.phase) && opened.get(sessionId) !== run.runId) {
+          opened.set(sessionId, run.runId)
+          ctx.sidebarRight.openTabIn(sessionId, TAB_KIND)
+        }
+        if (run.phase !== 'running' || reported.get(sessionId) === run.runId) return
+        reported.set(sessionId, run.runId)
+        ctx.emit('account-ui/game-running')
       }
       const unsubscribe = game.source.observable.subscribe(check)
       check()
@@ -263,7 +275,7 @@ function registerUi(ctx: Context): void {
       watched?.stop?.()
       watched = undefined
     }
-  }, 'godot: open the Game tab for Agent runs')
+  }, 'godot: open the Game tab for Agent runs and report running games')
 }
 
 /**

@@ -8,10 +8,14 @@
  * (`refreshes: false`), beside the end of the month as a refresh time, which apps released before Free changed need to
  * read the report and which the projection leaves out. For an app whose summary request names the Pro offer, the
  * allowance of a Free account that never had a plan carries the offer the service makes it, with a link to the plans
- * page that opens its checkout. A malformed report is dropped, so it never fails the wallet read.
+ * page that opens its checkout. While the account can subscribe, it also names the next bigger plan, with its price
+ * and about how many images or minutes of music its monthly AI usage makes, and the auto recharge switch says when
+ * auto recharge reached its cap for the usage window. A malformed report is dropped, so it never fails the wallet read.
  */
 import { z } from 'zod'
-import type { AccountAllowance, AccountAutoRechargeChange, AccountProOffer, AccountReferral } from './types.ts'
+import type {
+  AccountAllowance, AccountAutoRecharge, AccountAutoRechargeChange, AccountProOffer, AccountReferral,
+} from './types.ts'
 import { browserUrl, PlatformAuthError } from './protocol.ts'
 
 /** Path of the account service's page that sends the browser on to the page that saves a card. */
@@ -21,7 +25,9 @@ export const REFERRAL_PAGE_PATH = '/'
 /** Path of the Pro offer's link: the account service's plans page, which opens the offer's checkout. */
 export const OFFER_PAGE_PATH = '/upgrade'
 
-const autoRecharge = z.object({ enabled: z.boolean(), failure: z.string().nullable() }).optional().catch(undefined)
+const autoRecharge = z.object({
+  enabled: z.boolean(), failure: z.string().nullable(), capped: z.boolean().optional().catch(undefined),
+}).optional().catch(undefined)
 
 const cents = z.number().int().positive()
 const offerLink = { url: z.string(), monthly_cents: cents }
@@ -32,6 +38,12 @@ const proOffer = z.discriminatedUnion('kind', [
   z.object({ ...offerLink, kind: z.literal('first_month_percent_off'), percent_off: z.number().int().min(1).max(100) }),
   z.object({ ...offerLink, kind: z.literal('full_price') }),
 ]).optional().catch(undefined)
+
+const count = z.number().int().min(0)
+/** The `next_plan` of an allowance; a malformed one parses as absent. */
+const nextPlan = z.object({
+  plan: z.enum(['pro', 'max', 'ultra']), monthly_cents: cents, images: count, music_minutes: count,
+}).optional().catch(undefined)
 
 /**
  * The `allowance` of a user summary; a malformed one parses as absent, and so does a malformed optional member except
@@ -49,7 +61,21 @@ export const allowance = z.object({
   plan: z.enum(['free', 'pro', 'max', 'ultra']).optional().catch(undefined),
   used_up: z.boolean().optional().catch(undefined),
   pro_offer: proOffer,
+  next_plan: nextPlan,
 }).optional().catch(undefined)
+
+/**
+ * Project a parsed auto recharge switch: whether it is on, why its last charge failed, and whether it reached its cap.
+ * @param recharge - the parsed `auto_recharge`.
+ * @returns the switch with only the members the service sent.
+ */
+function projectAutoRecharge(recharge: Exclude<z.infer<typeof autoRecharge>, undefined>): AccountAutoRecharge {
+  return {
+    enabled: recharge.enabled,
+    ...(recharge.failure === null ? {} : { failure: recharge.failure }),
+    ...(recharge.capped === true ? { capped: true as const } : {}),
+  }
+}
 
 /** The `referral` of a user summary; a malformed one parses as absent. {@link projectReferral} checks its link. */
 export const referral = z.object({ url: z.string(), joined: z.number().int().min(0) }).optional().catch(undefined)
@@ -68,13 +94,15 @@ export function projectAllowance(left: Exclude<z.infer<typeof allowance>, undefi
     remainingPercent: left.remaining_percent, remainingShare: left.remaining_share,
     ...(left.refreshes_at === undefined || left.refreshes === false ? {} : { refreshesAt: left.refreshes_at }),
     ...(left.credits_allowance_percent === undefined ? {} : { creditsPercent: left.credits_allowance_percent }),
-    ...(recharge === undefined ? {} : { autoRecharge: {
-      enabled: recharge.enabled, ...(recharge.failure === null ? {} : { failure: recharge.failure }),
-    } }),
+    ...(recharge === undefined ? {} : { autoRecharge: projectAutoRecharge(recharge) }),
     ...(left.unlimited === true ? { unlimited: true as const } : {}),
     ...(left.plan === undefined ? {} : { plan: left.plan }),
     ...(left.used_up === undefined ? {} : { usedUp: left.used_up }),
     ...(offer === undefined ? {} : { proOffer: offer }),
+    ...(left.next_plan === undefined ? {} : { nextPlan: {
+      plan: left.next_plan.plan, monthlyCents: left.next_plan.monthly_cents,
+      images: left.next_plan.images, musicMinutes: left.next_plan.music_minutes,
+    } }),
   }
 }
 
