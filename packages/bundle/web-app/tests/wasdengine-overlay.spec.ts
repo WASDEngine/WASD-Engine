@@ -64,6 +64,16 @@ const GAME_TOOLS: Readonly<Record<string, string>> = {
   supercollider: '@deepseek-ai/dsh-supercollider',
 }
 
+/**
+ * The memory and logical processors that each worker of an application counts against the computer, as expressions, by
+ * row id: what one worker holds, in place of app-mcp's 8 GiB and 4 logical processors for every application.
+ */
+const WORKER_SIZES: Readonly<Record<string, { readonly memory: string; readonly bytes: number; readonly cores: number }>> = {
+  blender: { memory: '3 * 1024 ** 3', bytes: 3_221_225_472, cores: 2 },
+  gimp: { memory: '1024 ** 3', bytes: 1_073_741_824, cores: 1 },
+  supercollider: { memory: '1024 ** 3', bytes: 1_073_741_824, cores: 1 },
+}
+
 /** The game tool rows without config: ambientCG and Poly Haven, which keep no files under the harness home and run with their defaults. */
 const ASSET_LIBRARIES: readonly string[] = ['ambientcg', 'polyhaven']
 
@@ -503,7 +513,7 @@ describe('WASDEngine overlay', () => {
         expect(served).toEqual(['game-look', 'game-ui'].map(name => join(webAppDir, 'wasdengine', 'skills', name, 'SKILL.md')))
         expect(expression(configOf(entry).blenderStore, `${id}.blenderStore`), `${id}.blenderStore`).toBe(store)
       } else if (id === 'blender') {
-        expect(Object.keys(configOf(entry)), `${id} config keys`).toEqual(['dataRoot', 'addonStore'])
+        expect(Object.keys(configOf(entry)), `${id} config keys`).toEqual(['dataRoot', 'addonStore', 'workerMemoryBytes', 'workerCores'])
         expect(expression(configOf(entry).addonStore, `${id}.addonStore`), `${id}.addonStore`).toBe(store)
       } else if (id === 'godot') {
         // The Desktop app sets WASD_WEB_CHECK_COMMAND for its Host; without it Web checks are off.
@@ -511,10 +521,18 @@ describe('WASDEngine overlay', () => {
         expect(expression(configOf(entry).webCheckCommand, `${id}.webCheckCommand`), `${id}.webCheckCommand`)
           .toBe("JSON.parse(ctx.get('launchEnvironment')?.getFrom('WASD_WEB_CHECK_COMMAND', ['process'])?.value || '[]')")
       } else {
-        expect(Object.keys(configOf(entry)), `${id} config keys`).toEqual(['dataRoot'])
+        expect(Object.keys(configOf(entry)), `${id} config keys`).toEqual(Object.hasOwn(WORKER_SIZES, id) ? ['dataRoot', 'workerMemoryBytes', 'workerCores'] : ['dataRoot'])
       }
       expect(expression(configOf(entry).dataRoot, `${id}.dataRoot`), `${id}.dataRoot`).toBe(`dshHomePath('${id}')`)
+      const size = WORKER_SIZES[id]
+      if (size !== undefined) {
+        const memory = expression(configOf(entry).workerMemoryBytes, `${id}.workerMemoryBytes`)
+        expect(memory, `${id}.workerMemoryBytes`).toBe(size.memory)
+        expect(evaluate({}, memory), `${id}.workerMemoryBytes`).toBe(size.bytes)
+        expect(configOf(entry).workerCores, `${id}.workerCores`).toBe(size.cores)
+      }
     }
+    expect(inserted.filter(entry => Object.hasOwn(WORKER_SIZES, entry.id)).map(entry => entry.id)).toEqual(Object.keys(WORKER_SIZES))
     for (const id of ASSET_LIBRARIES) expect(PROTECTED_PLUGINS.has(GAME_TOOLS[id] ?? ''), `the Plugins page can switch ${id} off`).toBe(false)
     expect(PROTECTED_PLUGINS.has(GAME_TOOLS[GAME_ADDONS] ?? ''), 'the Plugins page can switch the game add-ons off').toBe(false)
     expect(PROTECTED_PLUGINS.has(GAME_TOOLS[ELEVENLABS] ?? ''), 'the Plugins page can switch ElevenLabs off').toBe(false)

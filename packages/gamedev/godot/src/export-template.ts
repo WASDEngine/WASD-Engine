@@ -19,7 +19,9 @@ import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { createInflateRaw, crc32 } from 'node:zlib'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { untilAborted } from './abort.ts'
+import { GODOT_ERROR } from './errors.ts'
 import { unpackedFolder } from '@deepseek-ai/dsh-app-mcp'
 
 /** One template of the plugin configuration. */
@@ -61,9 +63,17 @@ export type TemplateFetch = (
   init: { readonly headers: Record<string, string>; readonly signal: AbortSignal },
 ) => Promise<Response>
 
-/** A template download or configuration failure with an actionable message. */
-export class GodotTemplateError extends Error {
+/** A template download or configuration failure with an actionable message. Its code is `GODOT_EXPORT_TEMPLATE`. */
+export class GodotTemplateError extends HarnessError {
   override name = 'GodotTemplateError'
+
+  /**
+   * @param message - why, for the model.
+   * @param options - the failure that caused it.
+   */
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, GODOT_ERROR.exportTemplate, options)
+  }
 }
 
 /** The tail read first: the end-of-directory record plus the largest archive comment. */

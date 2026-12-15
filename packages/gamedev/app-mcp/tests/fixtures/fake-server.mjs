@@ -50,7 +50,7 @@ await serveAppMcp({
     { name: 'worker_echo', description: 'Echo through the worker.', input: { text: z.string() }, run: worker('echo') },
     { name: 'worker_pid', description: 'Report the worker pid.', input: {}, run: worker('pid') },
     { name: 'worker_crash', description: 'Crash the worker.', input: {}, run: worker('crash') },
-  ],
+  ].map(tool => ({ ...tool, afterLostState: 'fail' })),
   onClose: async () => {
     await supervisor.close()
     record('closed')

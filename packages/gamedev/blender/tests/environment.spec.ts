@@ -16,8 +16,8 @@ import type { BlenderServerOptions } from '../src/types.ts'
 
 const OPTIONS: BlenderServerOptions = {
   dataRoot: '/data/blender', backend: 'auto', bpyVersion: '5.2.3', pythonVersion: '3.13', uvPath: '', blenderPath: '',
-  startupTimeoutMs: 30_000, requestTimeoutMs: 600_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536,
-  maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000,
+  startupTimeoutMs: 30_000, firstStartupTimeoutMs: 180_000, requestTimeoutMs: 600_000, toolCallTimeoutMs: 900_000, graceMs: 3000,
+  maxLogBytes: 65_536, maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000,
   workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
   executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
   modelUploads: false,
@@ -684,7 +684,7 @@ describe('BlenderWorkers', () => {
       argv: [VENV_PYTHON, '-I', '-X', 'utf8', '-u', SCRIPT],
       cwd: '/data/blender/workers/1',
       env: { PATH: '/usr/bin:/bin', WASD_MODEL_LIBRARY: LIBRARY, BLENDER_USER_RESOURCES: '/data/blender/workers/1/blender-user', ...WORKER_TEMP },
-      readyTimeoutMs: 30_000,
+      readyTimeoutMs: 180_000,
       logTailBytes: 65_536,
     }, signal)
     expect(host.made[0]).toBe('/data/blender')
@@ -695,6 +695,53 @@ describe('BlenderWorkers', () => {
       'Blender 5.2.3 started (bpy module, Python 3.13.16) with its default scene.',
     ])
     expect(workers.takeNotes()).toEqual([])
+  })
+
+  it('waits firstStartupTimeoutMs for each executable\'s workers until one has started, and startupTimeoutMs after that', async () => {
+    const budgets: [string, number][] = []
+    let ready = false
+    const start = vi.fn(async (spec: { argv: readonly string[]; readyTimeoutMs: number }) => {
+      budgets.push([spec.argv[0]!, spec.readyTimeoutMs])
+      if (!ready) throw new WorkerError('WORKER_START_FAILED', 'worker python: did not report ready within 180000 ms', { readyTimedOut: true })
+      return { ready: { app: 'blender', version: '5.2.3', python: '3.13.16' } }
+    })
+    const workers = new BlenderWorkers({ ...OPTIONS, backend: 'bpy' }, workerDependencies(installedHost(false), start))
+    await expect(workers.start(signal, SCOPE)).rejects.toMatchObject({ readyTimedOut: true })
+    ready = true
+    // The start that ran out of time started nothing, so the next start waits as long again.
+    await workers.start(signal, SCOPE)
+    await workers.start(signal, SCOPE)
+    expect(budgets).toEqual([[VENV_PYTHON, 180_000], [VENV_PYTHON, 180_000], [VENV_PYTHON, 30_000]])
+    // Under auto, an installed Blender that runs in place of the bpy module gets the first start budget on its own first start.
+    const fallback: [string, number][] = []
+    const failing = vi.fn(async (spec: { argv: readonly string[]; readyTimeoutMs: number }) => {
+      fallback.push([spec.argv[0]!, spec.readyTimeoutMs])
+      if (spec.argv[0] === VENV_PYTHON) throw exitedBeforeReady()
+      return { ready: { app: 'blender', version: '5.2.3', python: '3.11.9' } }
+    })
+    const auto = new BlenderWorkers(OPTIONS, workerDependencies(installedHost(), failing))
+    await auto.start(signal, SCOPE)
+    await auto.start(signal, SCOPE)
+    expect(fallback).toEqual([[VENV_PYTHON, 180_000], [APP, 180_000], [VENV_PYTHON, 180_000], [APP, 30_000]])
+  })
+
+  it('gives a bpy module that ran but did not report ready in time no advice to repair or reinstall it', async () => {
+    const late = new WorkerError('WORKER_START_FAILED', 'worker python: did not report ready within 180000 ms', { logTail: 'loading\n', readyTimedOut: true })
+    const start = vi.fn(async (spec: { argv: readonly string[] }) => {
+      if (spec.argv[0] === VENV_PYTHON) throw late
+      return { ready }
+    })
+    const auto = new BlenderWorkers(OPTIONS, workerDependencies(installedHost(), start))
+    await auto.start(signal, SCOPE)
+    expect(auto.takeNotes()).toEqual([
+      `The bpy module did not start (worker python: did not report ready within 180000 ms; its last output line was: loading), so Blender at ${APP} runs the tools instead.`,
+      'Blender 5.2.3 started (Blender app, Python 3.11.9) with its default scene.',
+    ])
+    for (const [backend, app] of [['auto', false], ['bpy', true]] as const) {
+      const failing = vi.fn(async (): Promise<{ ready: typeof ready }> => { throw late })
+      const alone = new BlenderWorkers({ ...OPTIONS, backend }, workerDependencies(installedHost(app), failing))
+      await expect(alone.start(signal, SCOPE)).rejects.toBe(late)
+    }
   })
 
   it('gives a worker workerCores threads for the model library when workerCores is above 0', async () => {

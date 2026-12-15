@@ -273,9 +273,75 @@ export async function findTar(host: SetupHost): Promise<string | undefined> {
 }
 
 /**
+ * The error codes with which Windows refuses to rename a folder while another program, such as a malware scanner that
+ * checks the files just written, holds a file inside it, and with which it refuses to rename a folder onto an existing
+ * one.
+ */
+const HELD_FILE_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
+
+/**
+ * Milliseconds between the attempts of a rename that {@link HELD_FILE_CODES} refused while nothing was at its
+ * destination: 10 s in all, shorter at first, since a scanner usually lets a new file go within a second.
+ */
+const HELD_FILE_WAITS_MS = [100, 200, 400, 800, 1500, 2000, 2500, 2500] as const
+
+/** Whether a folder or file is at `target`, from a listing of its parent; a parent that cannot be listed holds nothing. */
+async function exists(host: RuntimeUnpackHost, target: string): Promise<boolean> {
+  const paths = pathsOf(host.platform)
+  try {
+    return (await host.listDirectory(paths.dirname(target))).includes(paths.basename(target))
+  } catch (error) {
+    // A parent that cannot be listed, such as a missing one, has nothing at `target` that the rename could meet.
+    void error
+    return false
+  }
+}
+
+/**
+ * Rename a folder, and while a program holds a file inside it, try again for about 10 s ({@link HELD_FILE_WAITS_MS}).
+ * A refusal while something is at the destination fails at once, since Windows refuses a folder over an existing one
+ * with the same codes.
+ * @param host - renames and directory listings.
+ * @param from - the folder to rename.
+ * @param to - its new path.
+ * @throws the error of the last attempt.
+ */
+async function renameHeldFolder(host: RuntimeUnpackHost, from: string, to: string): Promise<void> {
+  for (const wait of HELD_FILE_WAITS_MS) {
+    try {
+      await host.rename(from, to)
+      return
+    } catch (error) {
+      const code = error instanceof Error && 'code' in error ? String(error.code) : ''
+      if (!HELD_FILE_CODES.has(code) || await exists(host, to)) throw error
+    }
+    await new Promise<void>((resolve) => { setTimeout(resolve, wait) })
+  }
+  await host.rename(from, to)
+}
+
+/**
+ * Delete a `.partial-` or `.stale-` folder that an unpack or a move left beside its final folder, as far as it can be:
+ * one with a file that a program, such as a malware scanner, holds on Windows stays, and the caller goes on as if it
+ * were gone. Under `<dataRoot>/runtime`, {@link removeOtherVersions} deletes it once another runtime version is in place.
+ * @param host - removals.
+ * @param folder - the folder to delete.
+ */
+async function removeLeftover(host: RuntimeUnpackHost, folder: string): Promise<void> {
+  try {
+    await host.remove(folder)
+  } catch (error) {
+    // EBUSY or EPERM from a held file: the caller's outcome does not depend on this folder, which a later cleanup deletes.
+    void error
+  }
+}
+
+/**
  * Move a built or unpacked folder to its final path. A folder already there whose program is not executable, such as
- * one whose files were partly deleted, is moved aside and deleted; a working one that a concurrent server moved there
- * first is accepted.
+ * one whose files were partly deleted, is moved aside and deleted as far as it can be ({@link removeLeftover}), so a
+ * file held in it never fails the move; a working one that a concurrent server moved there first is accepted. A rename
+ * that Windows refuses because a program, such as a malware scanner, holds a file inside the folder is tried again for
+ * about 10 s.
  * @param host - renames, removals, and file checks.
  * @param built - the folder to move.
  * @param target - the final folder and the program inside it that a working folder holds.
@@ -287,23 +353,23 @@ export async function moveIntoPlace(
   failure: (cause: unknown) => Error,
 ): Promise<void> {
   try {
-    await host.rename(built, target.directory)
+    await renameHeldFolder(host, built, target.directory)
     return
   } catch (error) {
     if (await host.isExecutable(target.program)) return
     const stale = `${target.directory}.stale-${randomUUID()}`
     try {
-      await host.rename(target.directory, stale)
+      await renameHeldFolder(host, target.directory, stale)
     } catch {
       // Nothing could be moved aside, so the failure of the first rename is the cause.
       throw failure(error)
     }
     try {
-      await host.rename(built, target.directory)
+      await renameHeldFolder(host, built, target.directory)
     } catch (retryError) {
       if (!await host.isExecutable(target.program)) throw failure(retryError)
     } finally {
-      await host.remove(stale)
+      await removeLeftover(host, stale)
     }
   }
 }
@@ -392,8 +458,9 @@ async function removeOtherVersions(directory: string, version: string, host: Run
  * already holds it: a `runtime.json` with every field of the archive's record and an executable `program`. The archive
  * unpacks into a uniquely named sibling folder that is renamed into place, so an interrupted unpack never leaves a
  * half-unpacked runtime at the final path; a folder there whose program is not executable is replaced, and a runtime
- * that a concurrent server unpacked first is accepted. Once the runtime is in place, the folders that other runtime
- * versions left beside it are removed as far as they can be, without failing the call.
+ * that a concurrent server unpacked first is accepted. The sibling folder is then deleted as far as it can be, so a
+ * file held in it neither fails the call nor replaces the call's error. Once the runtime is in place, the folders that
+ * other runtime versions left beside it are removed as far as they can be, without failing the call.
  * @param packed - the archive and its runtime fields, from {@link readPackedRuntime}.
  * @param program - the record's `/`-separated path of the program that a working runtime holds.
  * @param dataRoot - the plugin's data directory.
@@ -444,7 +511,7 @@ export async function unpackPackedRuntime<R extends { readonly version: string }
     }
     await moveIntoPlace(host, partial, target, cause => failures.moveFailed(directory, cause))
   } finally {
-    await host.remove(partial)
+    await removeLeftover(host, partial)
   }
   await removeOtherVersions(directory, packed.record.version, host)
   return { directory, resolve, unpacked: true }

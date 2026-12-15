@@ -459,8 +459,8 @@ describe('WASD Engine Plugins composition', () => {
 
     // A connected agent's Blender call before it names a project waits for its release of the project.
     const client = { id: 'claude-code', title: 'Claude Code' }
-    ctx.emit('game-mcp/tool-result', { provider: 'blender', tool: 'blender_run', args: {}, client, isError: false })
-    ctx.emit('game-mcp/tool-result', { provider: 'polyhaven', tool: 'polyhaven_download', args: {}, client, isError: true })
+    ctx.emit('game-mcp/tool-result', { provider: 'blender', tool: 'blender_run', args: {}, client, isError: false, cancelled: false })
+    ctx.emit('game-mcp/tool-result', { provider: 'polyhaven', tool: 'polyhaven_download', args: {}, client, isError: true, cancelled: false })
     const released = await call('wasd_release_game', { project: 'space', web: true })
     expect(released.isError).toBe(false)
     const releasedText = released.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
@@ -471,9 +471,9 @@ describe('WASD Engine Plugins composition', () => {
       models: [{ name: 'vision' }], tools: ['godot', 'gimp'], addons: [{ id: 'phantom-camera', title: 'Phantom Camera', host: 'godot' }],
     })
     // Until the connected agent names its model, its application's name stands for it.
-    ctx.emit('game-mcp/tool-result', { provider: 'godot', tool: 'godot_run', args: { project: game }, client, isError: false })
+    ctx.emit('game-mcp/tool-result', { provider: 'godot', tool: 'godot_run', args: { project: game }, client, isError: false, cancelled: false })
     await expect.poll(credits).toEqual({ format: 1, models: [{ name: 'vision' }, { name: 'Claude Code' }], tools: ['godot', 'blender', 'gimp'] })
-    ctx.emit('game-mcp/tool-result', { provider: 'godot', tool: 'godot_run', args: { project: game }, client, model: ' Claude Fable 5.2 ', isError: false })
+    ctx.emit('game-mcp/tool-result', { provider: 'godot', tool: 'godot_run', args: { project: game }, client, model: ' Claude Fable 5.2 ', isError: false, cancelled: false })
     const named = { models: [{ name: 'vision' }, { name: 'Claude Fable 5.2' }], tools: ['godot', 'blender', 'gimp'] }
     await expect.poll(credits).toEqual({ format: 1, ...named, agents: [{ id: 'claude-code', model: 'Claude Fable 5.2' }] })
     // A release from the window credits the model of the connected agent that made the game beside its own.
@@ -546,7 +546,7 @@ describe('WASD Engine Plugins composition', () => {
     ctx.emit('game-mcp/project-created', { client, path: join(root, 'named'), model: 'Claude Fable 5.2' })
     await expect.poll(() => credits('named')).toEqual({ format: 1, models: [{ name: 'Claude Fable 5.2' }], tools: [], agents: [{ id: 'claude-code', model: 'Claude Fable 5.2' }] })
     // The agent works on the project it created last: a call that names no project credits it, by the model it named.
-    ctx.emit('game-mcp/tool-result', { provider: 'blender', tool: 'blender_run', args: {}, client, isError: false })
+    ctx.emit('game-mcp/tool-result', { provider: 'blender', tool: 'blender_run', args: {}, client, isError: false, cancelled: false })
     await expect.poll(() => credits('named')).toMatchObject({ models: [{ name: 'Claude Fable 5.2' }], tools: ['blender'] })
     expect(await credits('unnamed')).toBeUndefined()
   })

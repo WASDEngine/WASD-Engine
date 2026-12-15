@@ -5,11 +5,13 @@
  * never names such a server or its tools; every other harness tool, such as reading a file, is no MCP tool and counts
  * nothing. Connected agents' calls count under the plugin that offers them. Counts belong to the sign-in they were
  * gathered under and go to the site only for that sign-in: when the app is signed in to another one by the time of a
- * report, they are dropped. A report holds names and counts only, never arguments or results.
+ * report, they are dropped. Each count also holds its failed calls by the code of their failure, from the closed list
+ * in `failures.ts`. A report holds names, codes, and counts only, never arguments, results, or failure messages.
  * @module @deepseek-ai/dsh-agent-feedback/src/usage
  */
 import type { GameMcpToolOwner } from '@deepseek-ai/dsh-game-mcp'
 import type { UsageOutcome } from './api.ts'
+import { OTHER_FAILURE, type FailureCode } from './failures.ts'
 import type { ToolUsageCount, ToolUsageKey } from './types.ts'
 
 /** Most counts one report holds: the most entries the site takes in one report. */
@@ -17,6 +19,12 @@ export const MAX_REPORT_ENTRIES = 500
 
 /** The most calls one count holds: the most the site takes for one entry. */
 export const MAX_COUNT = 1_000_000
+
+/**
+ * The most failure codes one count names, `other` included: the most the site takes for one entry. The failures of a
+ * further code count as `other`.
+ */
+export const MAX_FAILURE_CODES = 8
 
 /** The server and tool of a call, without its agent. */
 export type ToolCallee = Omit<ToolUsageKey, 'agent'>
@@ -63,12 +71,39 @@ export interface ToolUsageReportOptions {
   overflow(): void
 }
 
+/** One key's calls as the report holds them. */
+interface HeldCount {
+  key: ToolUsageKey
+  calls: number
+  errors: number
+  /** The failed calls by the code of their failure; together at most `errors`. */
+  readonly failures: Map<FailureCode, number>
+}
+
+/**
+ * Add failed calls to a count by the codes of their failures, after its `errors` took them. The codes' counts stay
+ * together at most `errors`, so failures that `errors` could not take count nothing, and the count names at most
+ * {@link MAX_FAILURE_CODES} codes: once it names all but one, the failures of a code it does not name count as `other`.
+ */
+function addFailures(count: HeldCount, failures: Iterable<readonly [FailureCode, number]>): void {
+  let room = count.errors
+  for (const held of count.failures.values()) room -= held
+  for (const [code, failed] of failures) {
+    const added = Math.min(failed, room)
+    if (added <= 0) return
+    const named = count.failures.size - (count.failures.has(OTHER_FAILURE) ? 1 : 0)
+    const slot = count.failures.has(code) || named < MAX_FAILURE_CODES - 1 ? code : OTHER_FAILURE
+    count.failures.set(slot, (count.failures.get(slot) ?? 0) + added)
+    room -= added
+  }
+}
+
 /** The sign-in of counts gathered before the report first read one. */
 const UNREAD = Symbol('unread sign-in')
 
 /** The counts since the last report that the site took, the sign-in they belong to, and the sending of the next one. */
 export class ToolUsageReport {
-  private counts = new Map<string, { key: ToolUsageKey; calls: number; errors: number }>()
+  private counts = new Map<string, HeldCount>()
   /** The last report asked for; each waits for the one before it. */
   private queue: Promise<void> = Promise.resolve()
   private full = false
@@ -127,32 +162,37 @@ export class ToolUsageReport {
   /**
    * Count one call.
    * @param key - who called which tool.
-   * @param failed - whether the call failed.
+   * @param failure - the code of the call's failure, or undefined for a call that did not fail.
    */
-  count(key: ToolUsageKey, failed: boolean): void {
-    this.add(key, 1, failed ? 1 : 0, true)
+  count(key: ToolUsageKey, failure?: FailureCode): void {
+    this.add(key, 1, failure === undefined ? 0 : 1, failure === undefined ? [] : [[failure, 1]], true)
   }
 
   /**
    * Add calls to a key's count.
+   * @param failures - the failed calls among `errors` by the code of their failure.
    * @param newer - whether the key's display names are newer than the count's, as a call's are and a kept report's
    * are not.
    */
-  private add(key: ToolUsageKey, calls: number, errors: number, newer: boolean): void {
+  private add(
+    key: ToolUsageKey, calls: number, errors: number, failures: Iterable<readonly [FailureCode, number]>, newer: boolean,
+  ): void {
     const id = keyOf(key)
-    const found = this.counts.get(id)
+    let found = this.counts.get(id)
     if (found === undefined) {
       if (this.counts.size >= MAX_REPORT_ENTRIES) {
         if (!this.full) this.options.overflow()
         this.full = true
         return
       }
-      this.counts.set(id, { key, calls: Math.min(MAX_COUNT, calls), errors: Math.min(MAX_COUNT, errors) })
-      return
+      found = { key, calls: 0, errors: 0, failures: new Map() }
+      this.counts.set(id, found)
+    } else if (newer) {
+      found.key = key
     }
     found.calls = Math.min(MAX_COUNT, found.calls + calls)
     found.errors = Math.min(found.calls, found.errors + errors)
-    if (newer) found.key = key
+    addFailures(found, failures)
   }
 
   /**
@@ -195,12 +235,13 @@ export class ToolUsageReport {
     this.full = false
     let outcome: UsageOutcome
     try {
-      outcome = await this.options.send(now, taken.map(({ key, calls, errors }) => ({ key, calls, errors })), signal)
+      const counts = taken.map(({ key, calls, errors, failures }) => ({ key, calls, errors, failures: Object.fromEntries(failures) }))
+      outcome = await this.options.send(now, counts, signal)
     } catch {
       // Cancellation, or a client that failed in a way it does not report: the next report sends these counts again.
       outcome = 'kept'
     }
     if (outcome !== 'kept') return
-    for (const count of taken) this.add(count.key, count.calls, count.errors, false)
+    for (const count of taken) this.add(count.key, count.calls, count.errors, count.failures, false)
   }
 }

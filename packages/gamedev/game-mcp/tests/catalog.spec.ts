@@ -1,6 +1,7 @@
 /** The catalog lists the providers' tools under their prefixes, searches them, writes the instructions, and runs calls. */
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { describe, expect, it, vi } from 'vitest'
@@ -350,10 +351,58 @@ describe('GameToolCatalog.run', () => {
     await catalog.run({ provider: alpha, tool: { name: 'alpha_echo', definition: echoDefinition(), prepare: () => Promise.reject(new Error('no project')) } }, { text: 'x' }, call())
     const client = { id: 'claude-code', title: 'Claude Code' }
     expect(finished).toEqual([
-      { provider: 'alpha', tool: 'alpha_echo', args: { text: 'prepared' }, client, agent, isError: false },
-      { provider: 'alpha', tool: 'alpha_echo', args: { text: 'named' }, client, model: 'Claude Fable 5.2', isError: false },
-      { provider: 'alpha', tool: 'alpha_fail', args: {}, client, isError: true },
-      { provider: 'alpha', tool: 'alpha_echo', args: { text: 'x' }, client, isError: true },
+      { provider: 'alpha', tool: 'alpha_echo', args: { text: 'prepared' }, client, agent, isError: false, cancelled: false },
+      { provider: 'alpha', tool: 'alpha_echo', args: { text: 'named' }, client, model: 'Claude Fable 5.2', isError: false, cancelled: false },
+      { provider: 'alpha', tool: 'alpha_fail', args: {}, client, isError: true, cancelled: false },
+      { provider: 'alpha', tool: 'alpha_echo', args: { text: 'x' }, client, isError: true, cancelled: false },
+    ])
+  })
+
+  it('reports the code of a failure and whether the agent cancelled the call', async () => {
+    const finished: GameMcpToolResult[] = []
+    const catalog = new GameToolCatalog(() => [], () => {}, (result) => { finished.push(result) })
+    const alpha = provider('alpha', [])
+    const coded = defineTool({
+      name: 'coded',
+      description: 'Fails with a code.',
+      parameters: {},
+      output: { schema: { type: 'object', additionalProperties: false, properties: {} }, render: () => [] },
+      execute: async () => { throw new HarnessError('the script raised', 'SCRIPT_ERROR') },
+    })
+    const waiting = defineTool({
+      name: 'waiting',
+      description: 'Waits until it is cancelled.',
+      parameters: {},
+      output: { schema: { type: 'object', additionalProperties: false, properties: {} }, render: () => [] },
+      timeoutMs: 20,
+      execute: async (_args, exec) => {
+        await new Promise<void>((resolve) => { exec.signal.addEventListener('abort', () => { resolve() }, { once: true }) })
+        throw new HarnessError('stopped', 'GODOT_NOT_RESPONDING')
+      },
+    })
+    await catalog.run({ provider: alpha, tool: { name: 'alpha_coded', definition: coded } }, {}, call())
+    await catalog.run({ provider: alpha, tool: { name: 'alpha_fail', definition: failing } }, {}, call())
+    await catalog.run({
+      provider: alpha,
+      tool: { name: 'alpha_echo', definition: echoDefinition(), prepare: () => Promise.reject(new HarnessError('bad project', 'INVALID_ARGS')) },
+    }, { text: 'x' }, call())
+    // The tool's time limit is no cancellation; the agent's cancellation is, whatever the tool threw then.
+    await catalog.run({ provider: alpha, tool: { name: 'alpha_waiting', definition: waiting } }, {}, call())
+    const stopped = new AbortController()
+    const running = catalog.run({ provider: alpha, tool: { name: 'alpha_waiting', definition: waiting } }, {}, call({ signal: stopped.signal }))
+    stopped.abort(new Error('the agent stopped the call'))
+    await running
+    const cancelledEarly = new AbortController()
+    cancelledEarly.abort(new Error('the agent stopped the call'))
+    await catalog.run({ provider: alpha, tool: { name: 'alpha_echo', definition: echoDefinition() } }, { text: 'hi' }, call({ signal: cancelledEarly.signal }))
+    expect(finished.map(({ tool, isError, cancelled, errorCode }) => ({ tool, isError, cancelled, errorCode }))).toEqual([
+      { tool: 'alpha_coded', isError: true, cancelled: false, errorCode: 'SCRIPT_ERROR' },
+      { tool: 'alpha_fail', isError: true, cancelled: false, errorCode: undefined },
+      { tool: 'alpha_echo', isError: true, cancelled: false, errorCode: 'INVALID_ARGS' },
+      { tool: 'alpha_waiting', isError: true, cancelled: false, errorCode: 'TOOL_TIMEOUT' },
+      { tool: 'alpha_waiting', isError: true, cancelled: true, errorCode: 'GODOT_NOT_RESPONDING' },
+      // A call that succeeded although its signal aborted is neither failed nor cancelled.
+      { tool: 'alpha_echo', isError: false, cancelled: false, errorCode: undefined },
     ])
   })
 

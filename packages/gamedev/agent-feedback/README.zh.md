@@ -58,7 +58,7 @@ WASDEngine 覆盖层 [`telemetry.cordis.patch.yml`](../../bundle/web-app/wasdeng
 
 在 `usageReports` 打开时，插件统计会话 agent 每次完成的工具调用，以及 WASD Engine 的 MCP 服务器通过 `game-mcp/tool-result` 报告的每次调用。当 `gameMcp.toolOwner()` 找到提供该工具的提供方时，会话的调用计入该提供方，并使用连接 agent 所用的工具名，因此会话的 `mcp__wasd_blender__execute_python` 计为 Blender 的 `blender_execute_python`。没有提供方提供、名为 `mcp__<server>__<tool>` 的工具属于用户添加的 MCP 服务器，所有这类调用都计入同一个键：服务器 `added-mcp-servers`（标题为 MCP servers the user added）和工具 `all-tools`，因此报告绝不会说出这类服务器或其工具的名称。其他工具（例如读取文件）不计数。连接 agent 的调用计入其提供方和客户端。
 
-每个计数是一个键，即谁调用了哪个服务器的哪个工具，带有调用次数和失败次数。被取消的调用不算失败，在工具运行前就被取消的调用不计数。插件每隔 `reportIntervalMs` 把计数发送到 `POST /api/v1/tool-usage`，停止时再发送一次。计数属于统计它们时的登录，插件在账号登录服务启动时以及每次报告时读取登录：如果届时应用已登录到另一个账号或重新登录过，或者计数是在未登录时统计的，这些计数会被丢弃，绝不会发送给当前登录的账号。网站以后可能接受的计数会留到下一次报告：未登录、没有网络，或网站返回 401、429 或 5xx 时。网站原样拒绝的计数（例如等候名单上的账号的计数）会被丢弃。一次报告最多包含 500 个键，即网站一次接受的上限；在报告发送之前，其他工具的调用不计数，插件每次遇到这种情况时记录一次日志。
+每个计数是一个键，即谁调用了哪个服务器的哪个工具，带有调用次数、失败次数，以及按失败代码分列的失败次数。会话的失败计入其结果错误信息中的代码（抛出的 `HarnessError` 会给出该代码），连接 agent 的失败计入其 `game-mcp/tool-result` 的 `errorCode`；没有代码的失败，或者代码不在 [`src/failures.ts`](src/failures.ts) 封闭列表中的失败，计为 `other`，因此报告绝不会带有失败的消息、类名或其他代码。该列表收录工具抛出的代码：harness 的代码，例如 `INVALID_ARGS` 和 `TOOL_TIMEOUT`；MCP 客户端的代码，例如 `MCP_TOOL_ERROR`；Blender、GIMP 和 SuperCollider 服务器的 worker 代码，例如 `WORKER_EXITED`、`WORKER_TIMEOUT` 和 `LOW_MEMORY`，这些服务器在错误结果中给出这些代码；`SCRIPT_ERROR`，表示 agent 自己的脚本或代码抛出的异常；以及游戏工具自己的代码，例如 `GODOT_TOO_MANY_RUNS`、`GODOT_NOT_RESPONDING`、`IMAGE_USAGE_LIMIT` 和 `ELEVENLABS_BUSY`。一个计数最多列出 8 个代码：除 `other` 外已列出 7 个时，其他代码的失败计为 `other`。被取消的调用不算失败：会话中代码为 `ABORTED` 的结果，或者连接 agent 的 `game-mcp/tool-result` 标明 `cancelled` 的调用（例如调用结束前 agent 的请求已关闭）。在工具运行前就被取消的调用不计数。插件每隔 `reportIntervalMs` 把计数发送到 `POST /api/v1/tool-usage`，停止时再发送一次。计数属于统计它们时的登录，插件在账号登录服务启动时以及每次报告时读取登录：如果届时应用已登录到另一个账号或重新登录过，或者计数是在未登录时统计的，这些计数会被丢弃，绝不会发送给当前登录的账号。网站以后可能接受的计数会留到下一次报告：未登录、没有网络，或网站返回 401、429 或 5xx 时。网站原样拒绝的计数（例如等候名单上的账号的计数）会被丢弃。一次报告最多包含 500 个键，即网站一次接受的上限；在报告发送之前，其他工具的调用不计数，插件每次遇到这种情况时记录一次日志。
 
 -----
 
@@ -68,7 +68,7 @@ WASDEngine 覆盖层 [`telemetry.cordis.patch.yml`](../../bundle/web-app/wasdeng
 <details>
 <summary>实现细节——点击展开</summary>
 
-请求发往 `getPlatformSession()` 的源，即账号登录的 `platformOrigin`，从不跟随重定向，并在 `requestTimeoutMs` 后结束。用量报告的请求体为 `{ calls: [{ connected, agent, agent_title, custom, server, server_title, tool, calls, errors }] }`。登录通过网站源和账号令牌的 SHA-256 指纹区分，该指纹从不发送，也不记入日志。报告从不重叠：每次报告都等待前一次结束，因此插件停止时的最后一次报告会先结束正在发送的报告（其计数会退回），然后一并发送全部计数。定时器和最后一次报告运行在一个注入 `deepseekAccount` 的 fiber 中，并通过注入的服务读取登录信息：作为登录服务的依赖方，整个 Host 停止时该 fiber 先于登录服务停止，而且在其停止过程中注入的服务仍可应答，此时 `ctx.get()` 已经找不到该服务。
+请求发往 `getPlatformSession()` 的源，即账号登录的 `platformOrigin`，从不跟随重定向，并在 `requestTimeoutMs` 后结束。用量报告的请求体为 `{ calls: [{ connected, agent, agent_title, custom, server, server_title, tool, calls, errors, failures }] }`，其中 `failures` 把代码映射到次数，例如 `{ "SCRIPT_ERROR": 2, "other": 1 }`，没有失败的计数则为空。登录通过网站源和账号令牌的 SHA-256 指纹区分，该指纹从不发送，也不记入日志。报告从不重叠：每次报告都等待前一次结束，因此插件停止时的最后一次报告会先结束正在发送的报告（其计数会退回），然后一并发送全部计数。定时器和最后一次报告运行在一个注入 `deepseekAccount` 的 fiber 中，并通过注入的服务读取登录信息：作为登录服务的依赖方，整个 Host 停止时该 fiber 先于登录服务停止，而且在其停止过程中注入的服务仍可应答，此时 `ctx.get()` 已经找不到该服务。
 
 | 文件 | 作用 |
 |---|---|
@@ -77,6 +77,7 @@ WASDEngine 覆盖层 [`telemetry.cordis.patch.yml`](../../bundle/web-app/wasdeng
 | [`src/tools.ts`](src/tools.ts) | 两种调用方的工具定义、参数检查和结果文本 |
 | [`src/mcp.ts`](src/mcp.ts) | 面向连接 agent 的工具、提供给它们的参数结构和提供方说明 |
 | [`src/usage.ts`](src/usage.ts) | 哪些调用计数，以及两次报告之间的计数和它们所属的登录 |
+| [`src/failures.ts`](src/failures.ts) | 报告可列出的失败代码的封闭列表，以及其他所有失败所用的 `other` |
 | [`src/scrub.ts`](src/scrub.ts) | 反馈在发送前去掉的内容 |
 
 </details>
@@ -133,7 +134,9 @@ WASDEngine 覆盖层 [`telemetry.cordis.patch.yml`](../../bundle/web-app/wasdeng
 - **没有回复**——团队在 WASD Engine 网站上阅读反馈；之后不会有任何内容送达 agent 或用户。
 - **没有确认**——会话的 agent 发送反馈时不询问用户；调用及其参数会显示在会话中，连接 agent 自己的工具可能会先询问其用户。
 - **崩溃时丢失调用**——计数在报告发送之前保存在内存中，因此崩溃会丢失自上次报告以来的调用。
-- **没有逐次调用的细节**——报告按键保存名称和计数，不包含每次调用的时间、参数或耗时。
+- **没有逐次调用的细节**——报告按键保存名称、失败代码和计数，不包含每次调用的时间、参数、耗时或失败消息。
+- **以服务器所见判断取消**——只有服务器上的调用因其中止信号触发而结束时，连接 agent 的调用才算被取消；2025 版协议的客户端以通知取消调用，而该通知到达不了正在运行的调用（[game-mcp](../game-mcp/README.zh.md#known-limitations-and-deferred-work)），因此这样的调用会继续运行，并按其结束方式计数，除非其请求先关闭。
+- **没有代码的失败计为 `other`**——工具报告的失败若没有列表中的代码，例如普通 `Error`、不是 `INVALID_ARGS` 的工具自身参数检查，或者 Blender、GIMP 和 SuperCollider 服务器的 MCP SDK 拒绝参数时的输入检查，都计为 `other`；只有在工具抛出某个代码、且 `src/failures.ts` 和网站都列出它之后，该代码才会出现在报告中。
 - **按模式清理**——反馈会去掉 `src/scrub.ts` 识别的形式的主文件夹、账户名、电子邮件地址和机密；其他个人信息（例如真实姓名）或其他形式的机密会保留，除非 agent 按工具说明的要求省去它们。
 - **通用会话行**——Web UI 在通用工具行中显示工具调用。
 

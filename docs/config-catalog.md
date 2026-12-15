@@ -83,7 +83,7 @@ export interface Config {
 
 - `inject`: `tools`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/gamedev/agent-feedback/src/index.ts:38`](../packages/gamedev/agent-feedback/src/index.ts)
+- `source`: [`packages/gamedev/agent-feedback/src/index.ts:40`](../packages/gamedev/agent-feedback/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration. */
@@ -665,6 +665,12 @@ export interface Config extends AppMcpConfig {
   blenderPath: string
   /** Budget for the MCP server and for each Blender worker start to become ready. */
   startupTimeoutMs: number
+  /**
+   * Budget for a Blender worker start to become ready until a worker of the same runtime has started in the server,
+   * such as the first start after the Desktop app unpacked the bpy runtime or uv installed it, whose new files the
+   * computer may scan as they first load; at least `startupTimeoutMs`.
+   */
+  firstStartupTimeoutMs: number
   /**
    * Absolute folder of the game add-on store, whose catalog add-ons `wasd_addons.enable(id)` enables in a worker;
    * empty leaves `wasd_addons` without add-ons.

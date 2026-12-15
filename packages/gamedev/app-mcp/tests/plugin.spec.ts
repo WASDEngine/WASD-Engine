@@ -49,13 +49,13 @@ describe('AppMcpConfig', () => {
   it('defaults the shared budgets and bounds them', () => {
     expect(AppMcpConfig({})).toEqual({
       toolCallTimeoutMs: 900_000, requestTimeoutMs: 600_000, graceMs: 3000, maxLogBytes: 65_536,
-      maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 600_000,
+      maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 1_800_000,
       workerReclaimIdleMs: 120_000,
     })
     expect(PaintConfig({ dataRoot: '/data/paint' })).toEqual({
       dataRoot: '/data/paint', paintPath: '', brushes: 3, startupTimeoutMs: 30_000,
       toolCallTimeoutMs: 900_000, requestTimeoutMs: 600_000, graceMs: 3000, maxLogBytes: 65_536,
-      maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 600_000,
+      maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 1_800_000,
       workerReclaimIdleMs: 120_000,
     })
     expect(AppMcpConfig({ workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0 }))
@@ -88,7 +88,7 @@ describe('registerAppMcpPlugin', () => {
     expect(script).toBe('/opt/WASD Engine/paint/lib/worker.js')
     expect(decodeServerOptions([process.execPath, script, encoded])).toEqual({
       dataRoot: '/data/paint', requestTimeoutMs: 120_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536,
-      maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 600_000,
+      maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 1_800_000,
       workerReclaimIdleMs: 120_000, paintPath: '/opt/paint/bin/paint', brushes: 3,
     })
     await plugin.dispose()

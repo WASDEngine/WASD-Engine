@@ -4,7 +4,9 @@
  * reports for a game that is not running or a Remote call that failed.
  */
 import { isAbsolute } from 'node:path'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+import { GODOT_ERROR } from './errors.ts'
 import { ExportTemplateManager } from './export-template.ts'
 import type { Config } from './index.ts'
 import { GodotInputError } from './input.ts'
@@ -58,9 +60,17 @@ Released games play in browsers, where Godot draws with its Compatibility render
 /** Why `godot_record` cannot record: no WASD Engine window encodes the video. */
 export const NO_RECORDING_WINDOW = 'godot_record needs the WASD Engine window open, which encodes the video; it records once the window is connected.'
 
-/** A Godot runtime does not resolve. */
-export class GodotUnavailableError extends Error {
+/** A Godot runtime does not resolve. Its code is `GODOT_UNAVAILABLE`. */
+export class GodotUnavailableError extends HarnessError {
   override name = 'GodotUnavailableError'
+
+  /**
+   * @param message - why, for the model.
+   * @param options - the failure that caused it.
+   */
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, GODOT_ERROR.unavailable, options)
+  }
 }
 
 /**

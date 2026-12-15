@@ -9,9 +9,10 @@ import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import {
-  AGENT_IMAGE_MAX_BYTES, AGENT_IMAGE_MAX_EDGE, WorkerReplyError, defineAppTool, executePythonTool, formatBytes, replyParser, withSetupNotes,
+  AGENT_IMAGE_MAX_BYTES, AGENT_IMAGE_MAX_EDGE, SCRIPT_ERROR, WorkerReplyError, defineAppTool, executePythonTool, formatBytes, replyParser,
+  withSetupNotes,
 } from '@deepseek-ai/dsh-app-mcp'
-import type { AppTool, AppToolDependencies, JsonObject } from '@deepseek-ai/dsh-app-mcp'
+import type { AppTool, AppToolDependencies, JsonObject, WorkerErrorCode } from '@deepseek-ai/dsh-app-mcp'
 import {
   LISTED_RUN_FILES, MAX_RUN_NAME_CHARS, MAX_SCRIPT_ARGS, MAX_SCRIPT_RUNS, type BlenderScripts, type ScriptCallReport, type ScriptRunReport,
 } from './scripts.ts'
@@ -221,6 +222,20 @@ function describeRunEnd(run: ScriptRunReport): string {
 }
 
 /**
+ * The failure code of a `run_script` call of which no run finished: `SCRIPT_ERROR` when every run exited with a code
+ * other than 0, which the script's uncaught exception, its `sys.exit`, or a `blend` file that Blender cannot open gives,
+ * and `WORKER_TIMEOUT` when every run was stopped at its time limit. A run that a signal ended or that did not start,
+ * and runs that ended in different ways, give none.
+ * @param runs - the call's runs, none of them finished.
+ * @returns the code, or undefined.
+ */
+function scriptCallFailure(runs: readonly ScriptRunReport[]): typeof SCRIPT_ERROR | WorkerErrorCode | undefined {
+  if (runs.every(run => run.status === 'failed' && run.exitCode !== undefined)) return SCRIPT_ERROR
+  if (runs.every(run => run.status === 'timed-out')) return 'WORKER_TIMEOUT'
+  return undefined
+}
+
+/**
  * The result text of a `run_script` call.
  * @param report - the call's report.
  * @returns setup notes first, then the call, each run, and for a call with one run the end of its output.
@@ -325,6 +340,7 @@ export function blenderTools(
     buildModelsTool(dependencies, scripts, options, copies),
     defineAppTool({
       name: 'scene_info',
+      afterLostState: 'run',
       title: 'Scene summary',
       description: 'Summarize the open Blender scene as JSON: file path and unsaved changes, frame range, render settings, units, '
         + 'the collection tree, and up to 300 objects with location, rotation (radians), scale, dimensions, data, materials, '
@@ -336,6 +352,7 @@ export function blenderTools(
     }),
     defineAppTool({
       name: 'object_info',
+      afterLostState: 'fail',
       title: 'Object details',
       description: 'Describe one object as JSON: local and world transforms, world bounding box, mesh statistics (vertices, faces, '
         + 'triangles before and after modifiers, UV maps, vertex groups, shape keys), modifiers with their settings, materials with '
@@ -349,19 +366,20 @@ export function blenderTools(
       ...executePython,
       input: {
         ...executePython.input,
-        preview: z.object(previewChoices()).optional()
+        preview: z.union([z.boolean(), z.object(previewChoices())]).optional()
           .describe(`A small preview after the code, as render_preview renders it, at ${String(options.executePreviewEdge)} pixels a view in an `
-            + `image at most ${String(options.executePreviewMaxEdge)} pixels a side; {} renders the iso solid preview. For a closer look, call `
-            + 'render_preview.'),
+            + `image at most ${String(options.executePreviewMaxEdge)} pixels a side; true or {} renders the iso solid preview. For a closer `
+            + 'look, call render_preview.'),
       },
       async run(args, signal) {
         const { preview, ...code } = args
         const result = await executePython.run(code, signal)
-        if (preview === undefined || result.isError === true) return result
+        if (preview === undefined || preview === false || result.isError === true) return result
+        const choices = preview === true ? {} : preview
         const before = result.text.trimEnd()
         try {
           const edge = options.executePreviewEdge
-          const shown = await renderPreview({ ...preview, width: edge, height: edge }, signal, options.executePreviewMaxEdge)
+          const shown = await renderPreview({ ...choices, width: edge, height: edge }, signal, options.executePreviewMaxEdge)
           return { ...result, text: `${before}\n\n${shown.text}`, images: [...result.images ?? [], shown.image] }
         } catch (error) {
           signal.throwIfAborted()
@@ -372,6 +390,7 @@ export function blenderTools(
     }),
     defineAppTool({
       name: 'new_scene',
+      afterLostState: 'run',
       title: 'New scene',
       description: 'Replace the open scene with a new one, discarding unsaved changes, checkpoints, and the names that execute_python defined.',
       input: {
@@ -387,6 +406,7 @@ export function blenderTools(
     }),
     defineAppTool({
       name: 'open_blend',
+      afterLostState: 'run',
       title: 'Open .blend file',
       description: 'Open a .blend file, replacing the open scene and discarding unsaved changes, checkpoints, and the names that execute_python '
         + 'defined. Scripts stored in the file do not run.',
@@ -402,6 +422,7 @@ export function blenderTools(
     }),
     defineAppTool({
       name: 'save_blend',
+      afterLostState: 'fail',
       title: 'Save .blend file',
       description: 'Save the scene as a .blend file. With path, save under that name (creating missing folders) and keep using it; '
         + 'without path, save the current file.',
@@ -413,6 +434,7 @@ export function blenderTools(
     }),
     defineAppTool({
       name: 'import_file',
+      afterLostState: 'fail',
       title: 'Import file',
       description: 'Import a file into the open scene by its extension: .glb or .gltf, .fbx, .obj, .stl, .ply, .usd, .usda, .usdc, '
         + '.usdz, .abc, .svg, or .blend (appends every object). Returns the names of the new objects.',
@@ -427,6 +449,7 @@ export function blenderTools(
     }),
     defineAppTool({
       name: 'export_gltf',
+      afterLostState: 'fail',
       title: 'Export glTF',
       description: 'Export glTF 2.0 for a game engine: .glb (one file) or .gltf (with .bin and texture files). Exports the current '
         + 'scene, or only the selection objects and their children, hidden ones included. Output is +Y up and never Draco-compressed; '
@@ -459,6 +482,7 @@ export function blenderTools(
     }),
     defineAppTool({
       name: 'export_file',
+      afterLostState: 'fail',
       title: 'Export file',
       description: 'Export the scene, or only the selection objects and their children, hidden ones included, as FBX (.fbx), OBJ '
         + '(.obj), STL (.stl), or USD (.usd, .usda, .usdc, .usdz). Missing folders are created, and a file already at path is deleted '
@@ -477,6 +501,7 @@ export function blenderTools(
     }),
     defineAppTool({
       name: 'render_preview',
+      afterLostState: 'run',
       title: 'Preview render',
       description: 'Look at the scene: render an image from an orthographic camera framed on every renderable object, or on the '
         + 'listed objects and their children with other geometry hidden. solid (default) is fast flat shading with outlines in '
@@ -491,6 +516,7 @@ export function blenderTools(
     }),
     defineAppTool({
       name: 'render',
+      afterLostState: 'fail',
       title: 'Render',
       description: 'Render the scene from its camera, or from the named camera object, to a PNG file and show the image. Width, '
         + 'height, engine, and samples apply to this render only; omitted ones use the scene settings. Fails when the scene has '
@@ -534,11 +560,12 @@ export function blenderTools(
     }),
     defineAppTool({
       name: 'python_api',
+      afterLostState: 'run',
       title: 'Blender Python API',
       description: 'Read Blender Python API documentation from the running Blender: a type (bpy.types.Object), a property or '
-        + 'function (bpy.types.Object.location), an operator (bpy.ops.mesh.primitive_cube_add) or operator module (bpy.ops.mesh), '
-        + 'bpy.data and bpy.context members, or mathutils, bmesh, and bpy_extras names. Shows types, defaults, ranges, enum '
-        + 'items, parameters, and descriptions for this Blender version.',
+        + 'function (bpy.types.Object.location), also through other properties (bpy.types.Scene.render.engine), an operator '
+        + '(bpy.ops.mesh.primitive_cube_add) or operator module (bpy.ops.mesh), bpy.data and bpy.context members, or mathutils, '
+        + 'bmesh, and bpy_extras names. Shows types, defaults, ranges, enum items, parameters, and descriptions for this Blender version.',
       input: { identifier: z.string().min(1).max(IDENTIFIER_MAX).describe('Dotted API name, for example bpy.types.Mesh.from_pydata.') },
       async run(args, signal) {
         const reply = parseReply(ApiReply, 'python_api', await call('python_api', { identifier: args.identifier }, { signal }))
@@ -547,6 +574,7 @@ export function blenderTools(
     }),
     defineAppTool({
       name: 'run_script',
+      afterLostState: 'run',
       title: 'Run a Blender script',
       description: 'Run a Python file in new headless Blender processes, as blender --background --factory-startup --python <file> -- <args> '
         + 'does, for batch work such as processing many assets or animations: each run is a Blender process of its own that starts '
@@ -578,12 +606,15 @@ export function blenderTools(
           timeoutMs: args.timeout_seconds === undefined ? requestTimeoutMs : args.timeout_seconds * 1000,
           callTimeoutMs: dependencies.maxTimeoutMs,
         }, signal)
-        return { text: formatScriptCall(report), isError: !report.runs.some(run => run.status === 'finished') }
+        if (report.runs.some(run => run.status === 'finished')) return { text: formatScriptCall(report), isError: false }
+        const failure = scriptCallFailure(report.runs)
+        return { text: formatScriptCall(report), isError: true, ...failure === undefined ? {} : { failure } }
       },
     }),
     editVideoTool(dependencies, scripts),
     defineAppTool({
       name: 'checkpoint',
+      afterLostState: 'fail',
       title: 'Checkpoint',
       description: 'Remember the current scene state so undo can return to it. new_scene and open_blend clear checkpoints.',
       input: {},
@@ -594,6 +625,7 @@ export function blenderTools(
     }),
     defineAppTool({
       name: 'undo',
+      afterLostState: 'fail',
       title: 'Undo',
       description: 'Return the scene to the latest checkpoint, discarding changes made since. Calling undo again right away goes '
         + 'back one more checkpoint, down to the scene as it was opened or created; Blender keeps only its 32 most recent undo steps, '
@@ -607,6 +639,7 @@ export function blenderTools(
     }),
     defineAppTool({
       name: 'close_session',
+      afterLostState: 'run',
       title: 'Close session',
       description: 'Quit this Blender session once you have finished with it, so another agent can start one: this computer runs only a few '
         + 'at once. Save what you need first: the open scene, unsaved changes, checkpoints, and execute_python names are lost, also for '

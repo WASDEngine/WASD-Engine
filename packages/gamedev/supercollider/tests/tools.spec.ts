@@ -191,14 +191,14 @@ describe('execute_sclang', () => {
         }
       },
     })
-    expect((await tools.run('execute_sclang', { code: 'value' })).text).toBe('result (Array): [1, 2]\n\noutput:\nposted')
+    expect(await tools.run('execute_sclang', { code: 'value' })).toEqual({ text: 'result (Array): [1, 2]\n\noutput:\nposted', isError: false })
     expect((await tools.run('execute_sclang', { code: 'nil' })).text).toBe('Done. The code returned nil and posted nothing.')
     expect((await tools.run('execute_sclang', { code: 'untyped' })).text).toBe('result (Object): 3')
     const failed = await tools.run('execute_sclang', { code: 'fails', timeout_seconds: 5 })
-    expect(failed).toEqual({ text: "DoesNotUnderstandError: Message 'foo' not understood.\nreceiver: 1\n\noutput:\nx", isError: true })
+    expect(failed).toEqual({ text: "DoesNotUnderstandError: Message 'foo' not understood.\nreceiver: 1\n\noutput:\nx", isError: true, failure: 'SCRIPT_ERROR' })
     expect(tools.calls[3]?.options).toEqual({ signal, timeoutMs: 5000 })
     expect(await tools.run('execute_sclang', { code: '1 +* ' })).toEqual({
-      text: 'SyntaxError: The code did not compile; the output shows where.\n\noutput:\nERROR: syntax error', isError: true,
+      text: 'SyntaxError: The code did not compile; the output shows where.\n\noutput:\nERROR: syntax error', isError: true, failure: 'SCRIPT_ERROR',
     })
   })
 })

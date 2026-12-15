@@ -10,9 +10,11 @@ import { PassThrough } from 'node:stream'
 import { Client } from '@modelcontextprotocol/client'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
+import { FAILURE_CODE_META_KEY, SCRIPT_ERROR } from '../src/failure-code.ts'
 import { WorkerError } from '../src/json-line-worker.ts'
 import { serveAppMcp, type AppMcpServerOptions, type AppTool } from '../src/mcp-server.ts'
 import { SESSION_SCOPE_CAPABILITY, SESSION_SCOPE_META_KEY } from '../src/session-scope.ts'
+import { WorkerReplyError } from '../src/tools.ts'
 import { PipeClientTransport, temporaryDirectory, textOf as firstText } from './harness.ts'
 
 const MiB = 1024 * 1024
@@ -22,7 +24,7 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQ
 
 /** A tool whose run returns a fixed result. */
 function fixed(name: string, run: AppTool<z.ZodRawShape>['run']): AppTool<z.ZodRawShape> {
-  return { name, description: `The ${name} tool.`, input: {}, run }
+  return { name, description: `The ${name} tool.`, input: {}, afterLostState: 'fail', run }
 }
 
 const echo: AppTool<{ text: z.ZodString }> = {
@@ -30,6 +32,7 @@ const echo: AppTool<{ text: z.ZodString }> = {
   title: 'Echo text',
   description: 'Return the text unchanged.',
   input: { text: z.string().describe('Text to return') },
+  afterLostState: 'fail',
   async run(args) {
     return { text: args.text }
   },
@@ -114,7 +117,9 @@ describe('listing and calling tools', () => {
 
   it('passes validated arguments and the call signal to the tool', async () => {
     const run = vi.fn(async (args: Record<string, unknown>, signal: AbortSignal) => ({ text: `${String(args.count)} ${String(signal.aborted)}` }))
-    const counted: AppTool<{ count: z.ZodNumber }> = { name: 'count', description: 'Count.', input: { count: z.number().int() }, run }
+    const counted: AppTool<{ count: z.ZodNumber }> = {
+      name: 'count', description: 'Count.', input: { count: z.number().int() }, afterLostState: 'fail', run,
+    }
     const served = await serve([counted, echo])
     expect(textOf(await served.client.callTool({ name: 'count', arguments: { count: 3 } }))).toBe('3 false')
     expect(textOf(await served.client.callTool({ name: 'echo', arguments: { text: 'unchanged' } }))).toBe('unchanged')
@@ -143,9 +148,9 @@ describe('listing and calling tools', () => {
 })
 
 describe('Session scopes', () => {
-  /** Tools whose echo answers with the Session it was built for. */
-  function sessionTools(session: string | undefined): ReadonlyMap<string, AppTool<z.ZodRawShape>> {
-    return new Map([['echo', { ...echo, run: async () => ({ text: session ?? 'none' }) } as AppTool<z.ZodRawShape>]])
+  /** The echo tool built for one call, which answers with the Session it was built for; there is no other tool. */
+  function sessionTool(session: string | undefined, name: string): AppTool<z.ZodRawShape> | undefined {
+    return name === 'echo' ? { ...echo, run: async () => ({ text: session ?? 'none' }) } : undefined
   }
 
   it('lists no Session scope capability without scoped tools', async () => {
@@ -153,8 +158,8 @@ describe('Session scopes', () => {
     expect(client.getServerCapabilities()?.experimental?.[SESSION_SCOPE_CAPABILITY]).toBeUndefined()
   })
 
-  it('runs each call with the tools of the Session that its _meta names', async () => {
-    const { client } = await serve([echo], { scopedTools: sessionTools })
+  it('runs each call with the tool built for the Session that its _meta names, and the listed tool when none is built', async () => {
+    const { client } = await serve([echo, fixed('listed', async () => ({ text: 'listed' }))], { scopedTool: sessionTool })
     expect(client.getServerCapabilities()?.experimental?.[SESSION_SCOPE_CAPABILITY]).toEqual({})
     const call = async (meta?: Record<string, unknown>): Promise<string> =>
       firstText(await client.callTool({ name: 'echo', arguments: { text: 'x' }, ...meta === undefined ? {} : { _meta: meta } }))
@@ -163,6 +168,7 @@ describe('Session scopes', () => {
     // A value that is not a non-empty string of at most 200 characters names no Session.
     for (const value of [42, '', 'x'.repeat(201)]) expect(await call({ [SESSION_SCOPE_META_KEY]: value })).toBe('none')
     expect(await call({ [SESSION_SCOPE_META_KEY]: 'y'.repeat(200) })).toBe('y'.repeat(200))
+    expect(firstText(await client.callTool({ name: 'listed', arguments: {}, _meta: { [SESSION_SCOPE_META_KEY]: 'session-3' } }))).toBe('listed')
   })
 })
 
@@ -290,6 +296,26 @@ describe('failures', () => {
     const crash = textOf(await served.client.callTool({ name: 'crash', arguments: {} }))
     expect(crash).toBe(`blender worker: exited with code 3\n\nRecent worker output:\n…${'w'.repeat(2000 - 'Segmentation fault'.length)}Segmentation fault\n\nError code: WORKER_EXITED`)
     expect(textOf(await served.client.callTool({ name: 'quiet', arguments: {} }))).toBe('blender worker: did not answer\n\nError code: WORKER_TIMEOUT')
+  })
+
+  it('names the code of a worker error, a mismatched reply, or a failure the tool reports in the result\'s _meta', async () => {
+    const served = await serve([
+      fixed('crash', async () => { throw new WorkerError('WORKER_EXITED', 'blender worker: exited with code 3') }),
+      fixed('mismatch', async () => { throw new WorkerReplyError('The Blender worker sent an unexpected scene_info reply') }),
+      fixed('script', async () => ({ text: 'ValueError: boom', isError: true, failure: SCRIPT_ERROR })),
+      fixed('plain', async () => { throw new Error('no object named "Cube"') }),
+      fixed('refuse', async () => ({ text: 'no scene is open', isError: true })),
+      fixed('fine', async () => ({ text: 'done', failure: SCRIPT_ERROR })),
+    ])
+    const metaOf = async (name: string): Promise<unknown> =>
+      (await served.client.callTool({ name, arguments: {} }))._meta?.[FAILURE_CODE_META_KEY]
+    expect(await metaOf('crash')).toBe('WORKER_EXITED')
+    expect(await metaOf('mismatch')).toBe('WORKER_PROTOCOL')
+    expect(await metaOf('script')).toBe('SCRIPT_ERROR')
+    // A failure without a code, and a result that reports none, name none.
+    expect(await metaOf('plain')).toBeUndefined()
+    expect(await metaOf('refuse')).toBeUndefined()
+    expect(await metaOf('fine')).toBeUndefined()
   })
 
   it('never starts a quoted traceback inside a surrogate pair', async () => {

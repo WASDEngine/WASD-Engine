@@ -51,8 +51,9 @@ it('registers the wasd_blender stdio server with its options and removes it when
     expect([importFlag, loader, script]).toEqual(['--import', import.meta.resolve('tsx/esm'), WORKER_ENTRY])
     expect(parseServerOptions(decodeServerOptions([process.execPath, script, encoded]))).toEqual({
       dataRoot: '/data/blender', backend: 'app', bpyVersion: '5.3.1', pythonVersion: '3.13', uvPath: '', blenderPath: '/opt/blender/blender',
-      startupTimeoutMs: 30_000, requestTimeoutMs: 120_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536,
-      maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 600_000,
+      startupTimeoutMs: 30_000, firstStartupTimeoutMs: 180_000, requestTimeoutMs: 120_000, toolCallTimeoutMs: 900_000, graceMs: 3000,
+      maxLogBytes: 65_536, maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3,
+      workerIdleTimeoutMs: 1_800_000,
       workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
       executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
       modelUploads: true,
@@ -98,6 +99,15 @@ it('refuses relative paths before registering', () => {
   }
 })
 
+it('refuses a first start budget shorter than the budget of later starts before registering', () => {
+  const ctx = new Context()
+  const manager = fakeManager()
+  ctx.provide('mcpManager', manager)
+  const config = Blender.Config({ dataRoot: '/data/blender', startupTimeoutMs: 60_000, firstStartupTimeoutMs: 59_999 })
+  expect(() => { Blender.apply(ctx, config) }).toThrow('Blender plugin: firstStartupTimeoutMs (59999) must be at least startupTimeoutMs (60000)')
+  expect(manager.registered.size).toBe(0)
+})
+
 it('refuses a model time limit longer than one tool call may take before registering', () => {
   const ctx = new Context()
   const manager = fakeManager()
@@ -111,8 +121,8 @@ it('refuses a model time limit longer than one tool call may take before registe
 it('validates versions, backends, budgets, preview sizes, and the options of build_models', () => {
   expect(Blender.Config({ dataRoot: '/d' })).toEqual({
     dataRoot: '/d', backend: 'auto', bpyVersion: '5.3.1', pythonVersion: '3.13', uvPath: '', blenderPath: '', startupTimeoutMs: 30_000,
-    toolCallTimeoutMs: 900_000, requestTimeoutMs: 600_000, graceMs: 3000, maxLogBytes: 65_536, maxWorkers: 4,
-    workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 600_000,
+    firstStartupTimeoutMs: 180_000, toolCallTimeoutMs: 900_000, requestTimeoutMs: 600_000, graceMs: 3000, maxLogBytes: 65_536,
+    maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 1_800_000,
     workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
     executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
     modelUploads: true,
@@ -123,7 +133,8 @@ it('validates versions, backends, budgets, preview sizes, and the options of bui
   expect(Blender.Config({ dataRoot: '/d', modelTimeoutMs: 10_000, modelPictureEdge: AGENT_IMAGE_MAX_EDGE / 2, sheetMaxPixels: 64_000 }))
     .toMatchObject({ modelTimeoutMs: 10_000, modelPictureEdge: 784, sheetMaxPixels: 64_000 })
   for (const invalid of [{}, { dataRoot: '/d', backend: 'gpu' }, { dataRoot: '/d', bpyVersion: '5.2' }, { dataRoot: '/d', pythonVersion: '2.7' },
-    { dataRoot: '/d', requestTimeoutMs: 0 }, { dataRoot: '/d', toolCallTimeoutMs: 2_147_483_648 }, { dataRoot: '/d', startupTimeoutMs: 0 }, { dataRoot: '/d', maxLogBytes: 0 },
+    { dataRoot: '/d', requestTimeoutMs: 0 }, { dataRoot: '/d', toolCallTimeoutMs: 2_147_483_648 }, { dataRoot: '/d', startupTimeoutMs: 0 },
+    { dataRoot: '/d', firstStartupTimeoutMs: 0 }, { dataRoot: '/d', firstStartupTimeoutMs: 2_147_483_648 }, { dataRoot: '/d', maxLogBytes: 0 },
     { dataRoot: '/d', executePreviewEdge: 63 }, { dataRoot: '/d', executePreviewMaxEdge: AGENT_IMAGE_MAX_EDGE + 1 },
     { dataRoot: '/d', modelTimeoutMs: 9999 }, { dataRoot: '/d', modelPictureEdge: 785 }, { dataRoot: '/d', sheetMaxPixels: 63_999 },
     { dataRoot: '/d', sheetMaxPixels: AGENT_IMAGE_MAX_EDGE ** 2 + 1 }, { dataRoot: '/d', modelUploads: 'yes' },

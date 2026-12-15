@@ -6,6 +6,8 @@
 import type { Dirent } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { HarnessError } from '@deepseek-ai/dsh-error'
+import { GODOT_ERROR } from './errors.ts'
 import { parseProjectWindow, sectionSettings, type ProjectWindow } from './launch.ts'
 
 /** How many directory levels below the working directory the search for the nearest `project.godot` descends. */
@@ -31,8 +33,8 @@ export interface GodotProject {
   readonly window?: ProjectWindow
 }
 
-/** No usable `project.godot` for a request; `directory` is where the Host looked. */
-export class GodotProjectError extends Error {
+/** No usable `project.godot` for a request; `directory` is where the Host looked. Its code is `GODOT_PROJECT`. */
+export class GodotProjectError extends HarnessError {
   override name = 'GodotProjectError'
 
   /**
@@ -40,15 +42,15 @@ export class GodotProjectError extends Error {
    * @param directory - directory that was searched or named.
    */
   constructor(message: string, readonly directory: string) {
-    super(message)
+    super(message, GODOT_ERROR.project)
   }
 }
 
 /**
  * A project written in C#, which WASD Engine's Godot runtime cannot run: it is built without .NET, so it runs GDScript
- * but loads no C# script. `script` is the `res://` path of one of the project's C# scripts.
+ * but loads no C# script. `script` is the `res://` path of one of the project's C# scripts. Its code is `GODOT_PROJECT`.
  */
-export class GodotCSharpError extends Error {
+export class GodotCSharpError extends HarnessError {
   override name = 'GodotCSharpError'
 
   /**
@@ -57,7 +59,8 @@ export class GodotCSharpError extends Error {
   constructor(readonly script: string) {
     super(`This is a C# project: its project.godot sets it up for C#, and ${script} is one of its C# scripts. WASD Engine runs Godot `
       + 'without .NET, so it runs GDScript but no C# script, and the game did not start. Rewrite the C# scripts in GDScript and attach '
-      + 'the .gd scripts in their place, then remove "C#" from application/config/features, the [dotnet] section, and the .csproj and .sln files.')
+      + 'the .gd scripts in their place, then remove "C#" from application/config/features, the [dotnet] section, and the .csproj and .sln files.',
+    GODOT_ERROR.project)
   }
 }
 

@@ -44,8 +44,8 @@ const shipped = await findShippedBpy(BUNDLED_ROOT, host)
 
 const OPTIONS: Omit<BlenderServerOptions, 'dataRoot'> = {
   backend: 'app', bpyVersion: BPY_VERSION, pythonVersion: PYTHON_VERSION, uvPath: '', blenderPath: '',
-  startupTimeoutMs: 120_000, requestTimeoutMs: 120_000, toolCallTimeoutMs: 300_000, graceMs: 3000, maxLogBytes: 64 * 1024,
-  maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000,
+  startupTimeoutMs: 120_000, firstStartupTimeoutMs: 180_000, requestTimeoutMs: 120_000, toolCallTimeoutMs: 300_000, graceMs: 3000,
+  maxLogBytes: 64 * 1024, maxWorkers: 4, workerMemoryBytes: 0, workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000,
   workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
   executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 120_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
   modelUploads: false,
@@ -378,6 +378,23 @@ del compare_sheet
         expect(pngSize(await readFile(shot))).toEqual({ width: 96, height: 64 })
         await expect(call('python_api', { identifier: 'bpy.types.Object.location' })).resolves.toMatchObject({ kind: 'property', text: expect.stringContaining('location: float[3]') as string })
         await expect(call('python_api', { identifier: 'bpy.ops.mesh.primitive_cube_add' })).resolves.toMatchObject({ kind: 'operator', text: expect.stringContaining('size: float = 2') as string })
+        // A name below a member follows pointer and collection properties to the type that has it.
+        await expect(call('python_api', { identifier: 'bpy.types.Scene.render.engine' })).resolves.toMatchObject({
+          kind: 'property', text: expect.stringMatching(/^bpy\.types\.Scene\.render\.engine \(property of bpy\.types\.RenderSettings\)\n- engine: enum/u) as string,
+        })
+        await expect(call('python_api', { identifier: 'bpy.context.scene.render.image_settings.file_format' })).resolves.toMatchObject({
+          kind: 'property', text: expect.stringContaining('(property of bpy.types.ImageFormatSettings)') as string,
+        })
+        await expect(call('python_api', { identifier: 'bpy.data.objects.new' })).resolves.toMatchObject({
+          kind: 'function', text: expect.stringContaining('(function of bpy.types.BlendDataObjects)') as string,
+        })
+        await expect(call('python_api', { identifier: 'bpy.types.Object.material_slots.material' })).resolves.toMatchObject({
+          kind: 'property', text: expect.stringContaining('(property of bpy.types.MaterialSlot)') as string,
+        })
+        await expect(call('python_api', { identifier: 'bpy.types.Scene.rendr.engine' }))
+          .rejects.toMatchObject({ message: expect.stringContaining('\'rendr\' is not a member of bpy.types.Scene. Close names: render.') as string })
+        await expect(call('python_api', { identifier: 'bpy.types.Scene.frame_start.x' }))
+          .rejects.toMatchObject({ message: expect.stringContaining('\'frame_start\' is not a pointer or collection property of bpy.types.Scene.') as string })
       } finally {
         await worker.close(3000)
       }

@@ -2,6 +2,7 @@
  * The Godot tools that start and stop the Session's game: `godot_run` and `godot_stop`.
  */
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { argumentError } from './errors.ts'
 import { parseWindowSize } from './input.ts'
 import { GODOT_ENGINE_OPTIONS } from './launch.ts'
 import { screenshotAfter } from './screenshot-capture.ts'
@@ -107,7 +108,7 @@ export function runTools(host: GodotToolHost, surface: GodotToolSurface): ToolDe
       },
       async execute(args, exec) {
         const size = parseWindowSize(args.width, args.height)
-        if (args.wait !== undefined && !(args.wait > 0)) throw new Error('wait must be positive.')
+        if (args.wait !== undefined && !(args.wait > 0)) throw argumentError('wait must be positive.')
         return invoke(host, exec, async (agent, session) => {
           // A caller that cannot receive the screenshot fails before the game starts.
           const target = args.screenshot === true ? await surface.screenshots(exec, agent) : undefined

@@ -18,8 +18,11 @@ import type { Readable, Writable } from 'node:stream'
 import type { CallToolResult, ImageContent, McpServer, TextContent } from '@modelcontextprotocol/server'
 import type { StdioServerHandle, StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 import { z } from 'zod'
+import { FAILURE_CODE_META_KEY } from './failure-code.ts'
 import { WorkerError } from './json-line-worker.ts'
 import { SESSION_SCOPE_CAPABILITY, sessionOf } from './session-scope.ts'
+import type { AfterLostState } from './supervisor.ts'
+import { WorkerReplyError } from './tools.ts'
 
 const MiB = 1024 * 1024
 
@@ -75,6 +78,11 @@ export interface AppToolResult {
   readonly images?: readonly AppToolImage[] | undefined
   /** Whether the result reports a failure. */
   readonly isError?: boolean | undefined
+  /**
+   * The code of the failure an error result reports, such as `SCRIPT_ERROR`, which the result names in its `_meta`;
+   * none for a result that reports no failure.
+   */
+  readonly failure?: string | undefined
 }
 
 /** One MCP tool backed by the application worker. */
@@ -88,9 +96,19 @@ export interface AppTool<S extends z.ZodRawShape> {
   /** Zod shape of the tool's arguments. */
   readonly input: S
   /**
+   * What a call of the tool does when the calling Session's worker stopped since the Session was last told, losing the
+   * state that its earlier calls left in it, such as open files, a scene, or defined variables, which
+   * `runAppMcpServer` applies to the tool's worker calls: `fail` for a tool whose meaning depends on that state, whose
+   * call then fails without running and says so; `run` for a tool that needs none of it, such as one that replaces the
+   * state, only reads all of it, or does not use it, whose call then runs in a fresh worker, and a call that tells the
+   * Session about the stop starts its result with the notice.
+   */
+  readonly afterLostState: AfterLostState
+  /**
    * Run the tool. A thrown error becomes an error result whose text carries
    * the message and, for a `WorkerError`, its code, the end of the traceback,
-   * and recent worker output.
+   * and recent worker output; the result names the code of a `WorkerError`, and
+   * `WORKER_PROTOCOL` for a reply that does not match its schema, in its `_meta`.
    * @param args - arguments validated against `input`.
    * @param signal - aborts when the client cancels the call or the server shuts down.
    * @returns the result to send to the client.
@@ -126,12 +144,12 @@ export interface AppMcpServerOptions {
   /** The tools; their names must be unique. */
   readonly tools: readonly AppTool<z.ZodRawShape>[]
   /**
-   * The tools of one calling Session. When given, the server lists the Session scope capability, so the Host's MCP
-   * client names the calling Session in each tool call, and each call runs the tool of its name that this function
-   * returns for that Session's id, or for `undefined` when the call names no Session; `tools` then only sets what the
-   * server lists.
+   * The tool that runs one call of a calling Session. When given, the server lists the Session scope capability, so the
+   * Host's MCP client names the calling Session in each tool call, and each call runs the tool that this function
+   * returns for that Session's id, or for `undefined` when the call names no Session, and the name of the called tool;
+   * `tools` then sets what the server lists, and runs a call for which this function returns none.
    */
-  readonly scopedTools?: ((session: string | undefined) => ReadonlyMap<string, AppTool<z.ZodRawShape>>) | undefined
+  readonly scopedTool?: ((session: string | undefined, name: string) => AppTool<z.ZodRawShape> | undefined) | undefined
   /** Runs once at shutdown, before the process exits, to stop the worker; awaited at most 10 s. */
   readonly onClose?: (() => Promise<void>) | undefined
   /** Process resources to serve on; omission binds the current process. */
@@ -199,9 +217,9 @@ function routeConsole(stderr: Writable): () => void {
 }
 
 function createServer(Server: typeof McpServer, options: AppMcpServerOptions): McpServer {
-  const { scopedTools } = options
+  const { scopedTool } = options
   const server = new Server({ name: options.name, version: options.version }, {
-    capabilities: { tools: {}, ...scopedTools === undefined ? {} : { experimental: { [SESSION_SCOPE_CAPABILITY]: {} } } },
+    capabilities: { tools: {}, ...scopedTool === undefined ? {} : { experimental: { [SESSION_SCOPE_CAPABILITY]: {} } } },
     instructions: options.instructions,
   })
   for (const tool of options.tools) {
@@ -210,7 +228,7 @@ function createServer(Server: typeof McpServer, options: AppMcpServerOptions): M
       description: tool.description,
       inputSchema: z.object(tool.input),
     }, (args, context) => {
-      const scoped = scopedTools === undefined ? tool : scopedTools(sessionOf(context.mcpReq._meta)).get(tool.name) ?? tool
+      const scoped = scopedTool === undefined ? tool : scopedTool(sessionOf(context.mcpReq._meta), tool.name) ?? tool
       return respond(scoped, args, context.mcpReq.signal)
     })
   }
@@ -223,8 +241,29 @@ async function respond(
   try {
     return await toCallToolResult(await tool.run(args, signal))
   } catch (error) {
-    return { isError: true, content: [{ type: 'text', text: boundText(describeFailure(error)) }] }
+    return await toCallToolResult(failureResult(error))
   }
+}
+
+/**
+ * The error result of a tool call that threw: the model-facing text of the failure and its code, a `WorkerError`'s own
+ * or `WORKER_PROTOCOL` for a worker reply that does not match its schema.
+ * @param error - what the tool threw.
+ * @returns the error result.
+ */
+export function failureResult(error: unknown): AppToolResult {
+  return { text: describeFailure(error), isError: true, failure: failureCodeOf(error) }
+}
+
+/** The code of a thrown failure: a `WorkerError`'s own, `WORKER_PROTOCOL` for a reply that does not match its schema. */
+function failureCodeOf(error: unknown): string | undefined {
+  if (error instanceof WorkerError) return error.code
+  return error instanceof WorkerReplyError ? 'WORKER_PROTOCOL' : undefined
+}
+
+/** The `_meta` of an error result that names its failure's code; none without a code. */
+function failureMeta(code: string | undefined): { _meta?: { [FAILURE_CODE_META_KEY]: string } } {
+  return code === undefined ? {} : { _meta: { [FAILURE_CODE_META_KEY]: code } }
 }
 
 async function toCallToolResult(result: AppToolResult): Promise<CallToolResult> {
@@ -235,7 +274,7 @@ async function toCallToolResult(result: AppToolResult): Promise<CallToolResult> 
     if (block.type === 'image') budget -= block.data.length
     content.push(block)
   }
-  return result.isError === true ? { content, isError: true } : { content }
+  return result.isError === true ? { content, isError: true, ...failureMeta(result.failure) } : { content }
 }
 
 /** The image as base64 content, or a text notice saying why it is not included. */
@@ -291,7 +330,11 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** Model-facing text for a tool failure: the message, plus code, traceback, and worker output for a `WorkerError`. */
+/**
+ * Model-facing text for a tool failure: the message, plus code, traceback, and worker output for a `WorkerError`.
+ * @param error - what the tool threw.
+ * @returns the text of the error result.
+ */
 function describeFailure(error: unknown): string {
   if (!(error instanceof WorkerError)) return messageOf(error)
   const parts = [error.message]

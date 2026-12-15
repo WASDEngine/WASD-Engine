@@ -4,7 +4,8 @@
  * from the registered entry, its tools reach the tool registry under
  * `mcp__<serverName>__` names and run through the native executor, and
  * disposing the plugin withdraws the tools and shuts the server and its
- * worker down. The tools offered to connected agents run a call that names
+ * worker down. A failure's code that the server names reaches the call's
+ * error info. The tools offered to connected agents run a call that names
  * a Session in that Session's scope on the server, and other calls in the
  * shared one.
  */
@@ -74,6 +75,12 @@ it('serves the registered app tools through the MCP manager for the plugin lifet
   expect(isAlive(worker)).toBe(true)
   const failed = await call(ctx, 'mcp__fake__fail', {})
   expect(failed.isError).toBe(true)
+  // A worker failure's code reaches the call's error info through the manager's redacting client; a plain error has none.
+  if (!failed.isError) throw new Error('expected a failed call')
+  expect(failed.error.info).toEqual({ name: 'McpToolError', code: 'MCP_TOOL_ERROR' })
+  const crashed = await call(ctx, 'mcp__fake__worker_crash', {})
+  if (!crashed.isError) throw new Error('expected a failed call')
+  expect(crashed.error.info).toEqual({ name: 'McpToolFailure', code: 'WORKER_EXITED' })
 
   await plugin.dispose()
   expect(ctx.tools.get('mcp__fake__echo')).toBeUndefined()

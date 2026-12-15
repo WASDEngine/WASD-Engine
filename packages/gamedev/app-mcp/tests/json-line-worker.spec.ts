@@ -26,16 +26,17 @@ describe('starting a worker', () => {
   })
 
   it.each([
-    ['writes something other than a ready line', 'garbage-ready', { }, /wrote "not a ready line" instead of a ready line/u],
-    ['announces another protocol revision', 'wrong-protocol', {}, /instead of a ready line/u],
-    ['stays silent past the ready budget', 'silent', { readyTimeoutMs: 300 }, /did not report ready within 300 ms/u],
-    ['exits before it is ready', 'exit-before-ready', {}, /exited with code 4 before it reported ready/u],
-    ['is killed before it is ready', 'killed-before-ready', {}, /exited on signal SIGKILL before it reported ready/u],
-  ])('fails with WORKER_START_FAILED when the worker %s', async (_case, mode, overrides, message) => {
+    ['writes something other than a ready line', 'garbage-ready', { }, /wrote "not a ready line" instead of a ready line/u, false],
+    ['announces another protocol revision', 'wrong-protocol', {}, /instead of a ready line/u, false],
+    ['stays silent past the ready budget', 'silent', { readyTimeoutMs: 300 }, /did not report ready within 300 ms/u, true],
+    ['exits before it is ready', 'exit-before-ready', {}, /exited with code 4 before it reported ready/u, false],
+    ['is killed before it is ready', 'killed-before-ready', {}, /exited on signal SIGKILL before it reported ready/u, false],
+  ])('fails with WORKER_START_FAILED when the worker %s', async (_case, mode, overrides, message, readyTimedOut) => {
     const error = await workerError(JsonLineWorker.start(workerSpec(mode, overrides)))
     expect(error.code).toBe('WORKER_START_FAILED')
     expect(error.message).toMatch(message)
     expect(error.message).toMatch(/^worker node: /u)
+    expect(error.readyTimedOut).toBe(readyTimedOut)
   })
 
   it('keeps the log tail of a worker that failed to start', async () => {
