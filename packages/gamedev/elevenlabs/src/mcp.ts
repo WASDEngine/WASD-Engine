@@ -10,6 +10,7 @@ import { isAbsolute } from 'node:path'
 import type { GameMcpContent, GameMcpProvider, GameMcpTool, JsonObject } from '@deepseek-ai/dsh-game-mcp'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { CONSENT_STATEMENT } from './consent.ts'
+import { argumentError } from './errors.ts'
 import { elevenLabsToolDefinitions, type ElevenLabsToolHost, type ElevenLabsToolSurface } from './tools.ts'
 
 /**
@@ -113,9 +114,9 @@ function mcpTool(definition: ToolDefinition, pictures: CapturedPictures): GameMc
         readOnly: false,
         prepare(args) {
           const { consent, ...rest } = args
-          if (consent !== true) return Promise.reject(new Error('Pass consent: true only after your user confirmed the consent statement; nothing was cloned.'))
+          if (consent !== true) return Promise.reject(argumentError('Pass consent: true only after your user confirmed the consent statement; nothing was cloned.'))
           const samples = rest.samples
-          if (!Array.isArray(samples) || !samples.every(absolute)) return Promise.reject(new Error('samples must be absolute paths.'))
+          if (!Array.isArray(samples) || !samples.every(absolute)) return Promise.reject(argumentError('samples must be absolute paths.'))
           return Promise.resolve({ args: rest })
         },
       }
@@ -127,7 +128,7 @@ function mcpTool(definition: ToolDefinition, pictures: CapturedPictures): GameMc
         readOnly: false,
         prepare(args) {
           const problem = soundPathProblem(args)
-          return problem === undefined ? Promise.resolve({ args }) : Promise.reject(new Error(problem))
+          return problem === undefined ? Promise.resolve({ args }) : Promise.reject(argumentError(problem))
         },
         content: (value, args, exec): GameMcpContent[] => {
           const picture = pictures.get(exec)
@@ -143,7 +144,7 @@ function mcpTool(definition: ToolDefinition, pictures: CapturedPictures): GameMc
         definition,
         readOnly: false,
         prepare(args) {
-          if (!absolute(args.path)) return Promise.reject(new Error('path must be an absolute path.'))
+          if (!absolute(args.path)) return Promise.reject(argumentError('path must be an absolute path.'))
           return Promise.resolve({ args })
         },
       }

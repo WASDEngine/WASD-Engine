@@ -43,6 +43,9 @@
     },
     {
       "path": "../game-audio"
+    },
+    {
+      "path": "../../util/error"
     }
   ]
 }

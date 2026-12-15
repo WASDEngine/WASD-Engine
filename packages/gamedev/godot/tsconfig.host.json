@@ -78,6 +78,9 @@
     },
     {
       "path": "../game-mcp"
+    },
+    {
+      "path": "../../util/error"
     }
   ]
 }

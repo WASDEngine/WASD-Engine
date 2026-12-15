@@ -402,6 +402,7 @@ describe('runs', () => {
     const { calls, run } = harness(raised('material: unknown kind \'leathr\'.'))
     const result = await run({ models: [await model('cleaver')], sheet: join(root, 'sheet.png') })
     expect(result.isError).toBe(true)
+    expect(result.failure).toBe('SCRIPT_ERROR')
     expect(result.images).toEqual([])
     expect(calls).toHaveLength(1)
     expect(result.text).toMatch(/^Built 0 of 1 model in \d+ s, 1 at a time\. Sizes and positions/u)
@@ -409,7 +410,24 @@ describe('runs', () => {
     const quiet = harness(async () => ({ status: 'timed-out', durationMs: 300_000, limitMs: 300_000 }))
     const timedOut = await quiet.run({ models: [await model('rat')] })
     expect(timedOut).toMatchObject({ isError: true, images: [] })
+    expect(timedOut.failure).toBeUndefined()
     expect(timedOut.text.endsWith('\n\nrat  TIMED OUT after 300 s')).toBe(true)
+  })
+
+  it('names the failure SCRIPT_ERROR only when the script of every model raised', async () => {
+    // The driver's error.json names no file for a failure outside the model's script, such as a refused replacement.
+    const outside: RunEnding = async (spec, files) => spec.mode === 'model' && spec.name === 'rat'
+      ? await raised('the .glb exists; pass replace', { file: null, line: null, code: null })(spec, files)
+      : await raised('name \'cylindr\' is not defined')(spec, files)
+    const mixed = await harness(outside).run({ models: [await model('rat'), await model('cleaver')] })
+    expect(mixed).toMatchObject({ isError: true })
+    expect(mixed.failure).toBeUndefined()
+    const both = await harness(raised('name \'cylindr\' is not defined')).run({ models: [await model('rat'), await model('cleaver')] })
+    expect(both).toMatchObject({ isError: true, failure: 'SCRIPT_ERROR' })
+    const one = await harness(async (spec, files) => spec.mode === 'model' && spec.name === 'rat' ? await done(spec, files) : await raised('boom')(spec, files))
+      .run({ models: [await model('rat'), await model('cleaver')] })
+    expect(one.isError).toBeUndefined()
+    expect(one.failure).toBeUndefined()
   })
 
   it('begins with the notes of Blender\'s preparation', async () => {

@@ -8,12 +8,14 @@
  */
 import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { drawWaveformSheet, type WaveformColumns, type WaveformSound } from '@deepseek-ai/dsh-game-audio/audio'
 import { encodePng } from '@deepseek-ai/dsh-game-audio/png'
 import { drawLabel, runSet, textBlocks, writeWhole, type SetOutcome } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { defineTool, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { AudioRequestError, classifyFailure, generateWithin } from './api.ts'
+import { checkedFiles, ELEVENLABS_ERROR, ElevenLabsError } from './errors.ts'
 import {
   finishSound, holdFiles, LOUDNESS_RANGE, MAX_SOUND_PROMPT_CHARACTERS, PEAK_CEILING_DBFS, planSounds, soundBody, SOUND_EFFECT_SCHEMA,
   type FinishedSound, type PlannedSound, type SoundEffectValue, type SoundRow,
@@ -70,7 +72,8 @@ function renderSoundEffect(value: SoundEffectValue): ContentBlock[] {
 }
 
 /**
- * Why a call that saved its one sound or no sound failed.
+ * Why a call that saved its one sound or no sound failed: what its last attempt threw, or for a sound that did not
+ * start, that ElevenLabs stayed busy, with code `ELEVENLABS_BUSY`, or that the call was cancelled.
  * @param outcome - the sound's outcome.
  * @param error - what its last attempt threw, if any.
  * @param signal - the call's cancellation.
@@ -79,9 +82,35 @@ function renderSoundEffect(value: SoundEffectValue): ContentBlock[] {
 function singleFailure(outcome: Exclude<SetOutcome<MadeSound>, { readonly status: 'made' }>, error: unknown, signal: AbortSignal): Error {
   signal.throwIfAborted()
   if (outcome.status === 'not_started') {
-    return new Error(outcome.reason === 'cancelled' ? 'The call was cancelled before the sound was made.' : 'ElevenLabs stayed busy, so no sound was made. Try again in a minute.')
+    if (outcome.reason === 'cancelled') return new Error('The call was cancelled before the sound was made.')
+    return new ElevenLabsError('ElevenLabs stayed busy, so no sound was made. Try again in a minute.', ELEVENLABS_ERROR.busy)
   }
   return error instanceof Error ? error : new Error(outcome.reason)
+}
+
+/**
+ * The code of a set that saved no sound: the one code that every sound's failure has. A failed or stopped sound has the
+ * code of what its last attempt threw, a sound that did not start because ElevenLabs stayed busy has `ELEVENLABS_BUSY`,
+ * and one that did not start because the set stopped adds none.
+ * @param outcomes - the set's outcomes, none of them made.
+ * @param errors - what each sound's last attempt threw, by its index.
+ * @returns the code; undefined when the sounds' codes differ, or a sound's failure has none, as for a sound that did not
+ * start before the call's time limit.
+ */
+function nothingMadeCode(outcomes: readonly SetOutcome<MadeSound>[], errors: ReadonlyMap<number, unknown>): string | undefined {
+  const codes = new Set<string | undefined>()
+  for (const [index, outcome] of outcomes.entries()) {
+    if (outcome.status !== 'not_started') {
+      const error = errors.get(index)
+      codes.add(outcome.status !== 'made' && error instanceof HarnessError ? error.code : undefined)
+    } else if (outcome.reason === 'busy') {
+      codes.add(ELEVENLABS_ERROR.busy)
+    } else if (outcome.reason !== 'stopped') {
+      codes.add(undefined)
+    }
+  }
+  const [only] = codes
+  return codes.size === 1 ? only : undefined
 }
 
 /**
@@ -138,7 +167,9 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
     async execute(args, exec): Promise<SoundEffectValue> {
       const started = performance.now()
       const plan = await planSounds(args, {
-        maxItems: host.maxItems, defaultLoudness: host.defaultLoudness, resolve: requested => host.file(requested, exec),
+        maxItems: host.maxItems,
+        defaultLoudness: host.defaultLoudness,
+        resolve: requested => checkedFiles(exec.signal, () => host.file(requested, exec)),
       })
       const held = await holdFiles(plan, making, args.replace === true)
       try {
@@ -196,7 +227,10 @@ export function soundEffectDefinition(host: ElevenLabsToolHost, surface: ElevenL
           atOnce: Math.min(host.maxConcurrent, plan.sounds.length),
           images: [],
         }
-        if (made.every(sound => sound === undefined)) throw new Error(nothingMade(value))
+        if (made.every(sound => sound === undefined)) {
+          const code = nothingMadeCode(run.outcomes, errors)
+          throw code === undefined ? new Error(nothingMade(value)) : new ElevenLabsError(nothingMade(value), code)
+        }
         return { ...value, images: sees ? await setPicture(surface, exec, made) : [] }
       } finally {
         held.release()

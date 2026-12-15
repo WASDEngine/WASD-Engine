@@ -18,9 +18,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net'
 import { extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { pipeline } from 'node:stream'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { z } from 'zod'
 import { runGodotCommand } from './command.ts'
+import { GODOT_ERROR } from './errors.ts'
 import { describeExit, formatSeconds, lastLines } from './output.ts'
 import type {
   GodotWebCheck, GodotWebCheckMessage, WebCheckArgument, WebCheckMarker, WebCheckRequest, WebCheckSample,
@@ -120,9 +122,17 @@ export interface WebCheckOptions {
   readonly signal: AbortSignal
 }
 
-/** A Web check that could not run or produced no result; the message says why. */
-export class GodotWebCheckError extends Error {
+/** A Web check that could not run or produced no result; the message says why. Its code is `GODOT_WEB_CHECK_FAILED`. */
+export class GodotWebCheckError extends HarnessError {
   override name = 'GodotWebCheckError'
+
+  /**
+   * @param message - why, for the model.
+   * @param options - the failure that caused it.
+   */
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, GODOT_ERROR.webCheckFailed, options)
+  }
 }
 
 /** What a check fails with where no browser is configured. */

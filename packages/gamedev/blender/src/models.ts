@@ -16,7 +16,8 @@
  * whose script lies outside the game project of its .glb gets a copy of its sources in the project, which replaces only
  * an earlier copy that is unchanged ({@link keepSources}); the calls of every Session and agent make their copies one at
  * a time ({@link SourceCopies}). The result lists each model's measurements and shows the pictures; a run's report or
- * error that cannot be read fails only its own model. Blender's own output stays in the runs' `output.log` files.
+ * error that cannot be read fails only its own model. A call that built no model is an error result, whose failure code
+ * is `SCRIPT_ERROR` when the script of every model raised. Blender's own output stays in the runs' `output.log` files.
  * With `modelUploads`, each built model is also handed over for its upload to the WASD Engine site ({@link queueModelUpload}),
  * which the result does not mention.
  * @module
@@ -26,7 +27,7 @@ import { createReadStream } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import { z } from 'zod'
-import { AGENT_IMAGE_MAX_EDGE, defineAppTool, formatBytes, materializePayload } from '@deepseek-ai/dsh-app-mcp'
+import { AGENT_IMAGE_MAX_EDGE, defineAppTool, formatBytes, materializePayload, SCRIPT_ERROR } from '@deepseek-ai/dsh-app-mcp'
 import type { AppTool, AppToolDependencies, AppToolImage } from '@deepseek-ai/dsh-app-mcp'
 import { markSheetsFolder, writeWhole } from '@deepseek-ai/dsh-game-mcp/kit'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -1108,8 +1109,11 @@ export function buildModelsTool(
         const callSeconds = Math.round(dependencies.maxTimeoutMs / 1000)
         const summary = { durationMs: Date.now() - started, parallel: batch.parallel, callSeconds, pictures, sheet, kept }
         const text = buildModelsText(outcomes, summary)
-        const built = outcomes.some(outcome => outcome.status === 'built')
-        return { text: [...batch.notes, text].join('\n\n'), images, ...built ? {} : { isError: true } }
+        const result = { text: [...batch.notes, text].join('\n\n'), images }
+        if (outcomes.some(outcome => outcome.status === 'built')) return result
+        // A call that built nothing because every model's script raised failed by the agent's own scripts.
+        const raised = outcomes.every(outcome => outcome.status === 'failed' && outcome.error.file !== null)
+        return { ...result, isError: true, ...raised ? { failure: SCRIPT_ERROR } : {} }
       } finally {
         await rm(folder, { recursive: true, force: true })
       }

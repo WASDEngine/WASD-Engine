@@ -120,8 +120,9 @@ Blender、GIMP 与 SuperCollider 包依赖本库构建各自的 MCP 服务器；
 - `images` 依次排在其后，类型为 `image/png` 或 `image/jpeg`。每张图像取自其 `data` 字节；没有 `data` 时取自 `path` 处的文件，服务器读取该文件并保留原文件。服务器不会缩放图像。
 - base64 编码后超过 4 MiB（即 3 MiB 字节）的图像，或会使结果中图像的 base64 总量超过 6 MiB 的图像，会变成要求提供更小图像的 `[image omitted: …]` 文本提示；之后能放下的图像仍会包含在内。无法读取的文件，或既无 `data` 也无 `path` 的图像，会变成 `[image unavailable: <reason>]`。
 - `isError: true` 把结果标记为失败。MCP 客户端随后以结果的文本使调用失败，因此其中的图像只会以客户端文本诊断的形式到达模型。
+- 带 `isError: true` 的结果中的 `failure` 在结果 `_meta` 的 `io.github.wasdengine/failure` 键（`FAILURE_CODE_META_KEY`）下给出失败的代码，例如 `SCRIPT_ERROR`。Host 的 MCP 客户端以该代码使调用失败（[`@deepseek-ai/dsh-mcp-client`](../../mcp/mcp-client/README.zh.md)），[agent 反馈](../agent-feedback/README.zh.md)按该代码统计这次失败。
 
-抛出的错误会变成只含一个文本块的错误结果：错误消息，以及对 `WorkerError` 而言，工作进程 traceback 的最后 4,000 个字符、`Recent worker output:` 之后其日志尾部的最后 2,000 个字符，以及 `Error code: <code>`。
+抛出的错误会变成只含一个文本块的错误结果：错误消息，以及对 `WorkerError` 而言，工作进程 traceback 的最后 4,000 个字符、`Recent worker output:` 之后其日志尾部的最后 2,000 个字符，以及 `Error code: <code>`。其 `_meta` 在同一键下给出 `WorkerError` 的代码，对 `WorkerReplyError` 则给出 `WORKER_PROTOCOL`；其他抛出的错误不给出代码。
 
 以下情况中最先发生的一种会让服务器关闭：stdin 结束或关闭；MCP 传输自行关闭，即 stdout 写入失败（例如客户端离开后出现 EPIPE）或收到的消息超出其读取缓冲区时；或者收到 SIGTERM 或 SIGINT。服务器关闭 MCP 连接（这会中止正在运行的工具调用），然后最多等待 `onClose` 10 s，且只执行一次。它在 stderr 上报告失败或未完成的 `onClose`，并以退出码 0 退出。信号监听器一直保留到进程退出，因此重复的 SIGTERM（MCP 客户端升级关闭时会发送）不能在 `onClose` 完成之前结束进程。对 stderr 的写入尽力而为：写入失败会被忽略。消费方在 `onClose` 中停止其工作进程，例如调用 `supervisor.close()`。
 
@@ -137,7 +138,7 @@ Blender、GIMP 与 SuperCollider 包依赖本库构建各自的 MCP 服务器；
 - `formatBytes(bytes)` 把文件或内存大小写成 `512 bytes`、`2.0 KiB`、`5.0 MiB` 或 `1.5 GiB`。
 - `listFolderFiles(root, limit)` 列出文件夹及其子文件夹中的文件：相对于该文件夹、以 `/` 分隔、按名称排序的路径，至多 `limit` 个，并以 `totalFiles` 给出文件总数；不存在的文件夹不含任何文件。Blender 与 Godot 服务器用它报告脚本运行写出的文件。
 - `processLimit(options, machine)` 返回一台电脑上同一类进程同时运行的上限：取 `options.max`、电脑内存除以 `options.memoryBytes` 并四舍五入的整数、逻辑处理器数除以 `options.cores` 并向下取整的整数三者中最小的一个，且至少为 1；`memoryBytes` 或 `cores` 为 0 时不计入该项。内存的商四舍五入，使标称 16 GB、操作系统报告略少的电脑仍按 16 GiB 得到上限。`memoryShortage(requiredBytes, available)` 读取可用内存，不足 `requiredBytes` 时返回 `{ availableBytes, requiredBytes }`；`lowMemoryMessage(what, shortage, waited)` 是拒绝此类启动时面向模型的消息，可选的 `waited` 句子说明启动为内存等待了多久，放在应做之事之前。Godot 插件把它们用于游戏运行。
-- `executePythonTool(dependencies, { app, title, description })` 是以 Python 脚本驱动的应用程序的 `execute_python` 工具；[模型体验](#model-experience)展示其声明与结果文本。
+- `executePythonTool(dependencies, { app, title, description })` 是以 Python 脚本驱动的应用程序的 `execute_python` 工具；[模型体验](#model-experience)展示其声明与结果文本。代码抛出异常时，结果把失败代码给为 `SCRIPT_ERROR`。
 - `AGENT_IMAGE_MAX_EDGE`（1,568 像素）与 `AGENT_IMAGE_MAX_BYTES`（3 MiB，其 base64 形式正好占满单张图像可用的 4 MiB）规定工具向工作进程请求的图像大小。
 
 <a id="find-the-application"></a>
