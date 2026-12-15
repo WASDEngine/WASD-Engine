@@ -3,7 +3,8 @@
  * Godot browser plugin registration: the Remote mount, the Game tab type and
  * seats, the tool cards, per-Session game state, the stop of the game when its
  * tab closes, the Desktop shell's game layers, the Game tab opening for Agent
- * runs, Playtest in the projects view, the keyboard capture, and unload.
+ * runs, the reports of running games, Playtest in the projects view, the
+ * keyboard capture, and unload.
  */
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
@@ -526,6 +527,50 @@ describe('Game tab opening for Agent runs', () => {
     expect(f.sidebarRight.openTabIn).toHaveBeenCalledOnce()
     f.streamsOf(S1)[1]!.push({ type: 'run', run: run('r2', { startedBy: 'agent', phase: 'starting' }) })
     await vi.waitFor(() => { expect(f.sidebarRight.openTabIn).toHaveBeenCalledTimes(2) })
+    await f.fiber.dispose()
+  })
+})
+
+describe('Running game reports', () => {
+  it('reports each run of the Session on screen once when it reaches its running phase', async () => {
+    const f = await fixture()
+    const reports = vi.fn()
+    f.ctx.on('account-ui/game-running', reports)
+    f.mounted.set(S1)
+    const [s1] = f.streamsOf(S1)
+    s1!.push(snapshot(run('r1', { startedBy: 'agent', phase: 'starting' })))
+    await vi.waitFor(() => { expect(f.sidebarRight.openTabIn).toHaveBeenCalledOnce() })
+    expect(reports).not.toHaveBeenCalled()
+    s1!.push({ type: 'run', run: run('r1', { startedBy: 'agent', phase: 'running' }) })
+    await vi.waitFor(() => { expect(reports).toHaveBeenCalledOnce() })
+    s1!.push({ type: 'run', run: run('r1', { startedBy: 'agent', phase: 'paused' }) })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    s1!.push({ type: 'run', run: run('r1', { startedBy: 'agent', phase: 'running' }) })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(reports).toHaveBeenCalledOnce()
+    s1!.push({ type: 'run', run: run('r2', { startedBy: 'user', phase: 'running' }) })
+    await vi.waitFor(() => { expect(reports).toHaveBeenCalledTimes(2) })
+    s1!.push({ type: 'run', run: run('r3', { startedBy: 'agent', phase: 'exited', exitCode: 0 }) })
+    s1!.push({ type: 'run', run: null })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(reports).toHaveBeenCalledTimes(2)
+    await f.fiber.dispose()
+  })
+
+  it('follows only the Session on screen and remembers reported runs per Session', async () => {
+    const f = await fixture()
+    const reports = vi.fn()
+    f.ctx.on('account-ui/game-running', reports)
+    f.mounted.set(S1)
+    f.streamsOf(S1)[0]!.push(snapshot(run('r1', { phase: 'running' })))
+    await vi.waitFor(() => { expect(reports).toHaveBeenCalledOnce() })
+    f.mounted.set(S2)
+    f.streamsOf(S2)[0]!.push(snapshot(run('r1', { phase: 'running' })))
+    await vi.waitFor(() => { expect(reports).toHaveBeenCalledTimes(2) })
+    f.mounted.set(S1)
+    f.streamsOf(S1)[1]!.push(snapshot(run('r1', { phase: 'running' })))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(reports).toHaveBeenCalledTimes(2)
     await f.fiber.dispose()
   })
 })

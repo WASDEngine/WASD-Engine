@@ -10,7 +10,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import type { AccountUpdate, AccountDetails } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountAutoRechargeChange, AccountUpdate, AccountDetails } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { OnboardingChange } from './onboarding-contract.ts'
 import type { PlatformBridge } from './PlatformOverlay.tsx'
 import { ContactConfig, CONTACT_CONFIG_GLOBAL } from '../contact-config.ts'
@@ -35,6 +35,7 @@ import {
   type WasdengineQuotaHandoffInjected, type WasdengineUsageTileInjected,
 } from './wasdengine-usage-tile.tsx'
 import { wasdengineSidebarProOffer, wasdengineSidebarUsage, wasdengineUsageReads } from './wasdengine-sidebar-usage.ts'
+import { wasdengineFirstRunOffer } from './wasdengine-first-run-offer.tsx'
 import { proOfferLabel, proOfferTerms } from './wasdengine-pro-offer-copy.ts'
 import { DESKTOP_ONBOARDING_NAMESPACE, type OnboardingSettings } from '../onboarding-settings.ts'
 import { DesktopOnboardingController } from './onboarding-state.ts'
@@ -205,6 +206,14 @@ export function apply(ctx: Context): void {
       onClose(reason)
       if (reason === 'returned' && page === 'top-up') void refreshAfterReturn(refreshing, reRead)
     })
+  // WASD Engine: the auto recharge switch of the AI usage row and of the out-of-usage tile; the balance read then reports
+  // the new state.
+  const setAutoRecharge = async (enabled: boolean): Promise<AccountAutoRechargeChange | null> => {
+    const result = await ctx.remote.account.setAutoRecharge(enabled, client(ctx.locale.getSnapshot().active))
+    if (!result.ok) throw new Error('account auto recharge failed')
+    if (result.value !== null) await refreshAfterReturn(refreshing, refresh)
+    return result.value
+  }
   const operations: AccountSectionInjected = {
     avatarFailed: (value) => { avatar.failed(value) },
     apiKeyEntry: config.apiKeyEntry,
@@ -271,13 +280,7 @@ export function apply(ctx: Context): void {
         throw error
       }
     },
-    // WASD Engine: the auto recharge switch of the AI usage row; the balance read then reports the new state.
-    async setAutoRecharge(enabled) {
-      const result = await ctx.remote.account.setAutoRecharge(enabled, client(ctx.locale.getSnapshot().active))
-      if (!result.ok) throw new Error('account auto recharge failed')
-      if (result.value !== null) await refreshAfterReturn(refreshing, refresh)
-      return result.value
-    },
+    setAutoRecharge,
     async cancel(id) { const result = await ctx.remote.account.cancelSignIn(id); if (!result.ok) throw new Error('account cancel failed') },
     async hasRunningAccountTasks() {
       const result = await ctx.remote.account.hasRunningAccountTasks()
@@ -353,7 +356,8 @@ export function apply(ctx: Context): void {
     }),
   }, WasdengineQuotaHandoff)))
   // WASD Engine: a turn the gateway refused because the account's AI usage is used up ends in the transcript with the
-  // out-of-usage tile, in place of Chat's failure row and Failed status. A Free account's Pro offer has the sidebar's words.
+  // out-of-usage tile, in place of Chat's failure row and Failed status. A Free account's Pro offer has the sidebar's
+  // words; the tile's auto recharge button switches it as Settings' switch does.
   ctx.remoteAccess.whenAccess('account/watch', () => ctx.slots.inject('conversation.chat.turn-failure.row', () => ctx.slots.register({
     name: 'conversation.chat.turn-failure.row', locale: 'settings.account',
     select: owner => owner.code === 'ACCOUNT_QUOTA' ? owner : null,
@@ -361,6 +365,7 @@ export function apply(ctx: Context): void {
       hooks: { account: operations.hooks.account },
       ...nativePlatform === undefined ? {} : { openPlatformPage: platformPageOpener(refreshAccount) },
       refreshAccount,
+      setAutoRecharge,
       offerOf: ({ proOffer }, t) => proOffer === undefined ? undefined : {
         label: proOfferLabel(proOffer, t), terms: proOfferTerms(proOffer, t), url: proOffer.url,
       },
@@ -386,6 +391,8 @@ export function apply(ctx: Context): void {
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarUsage(ctx, operations.hooks.account))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineSidebarProOffer(ctx, operations.hooks.account))
   ctx.remoteAccess.whenAccess('account/watch', () => wasdengineUsageReads(ctx, refresh))
+  // WASD Engine: the Pro offer of a Free account the first time its game runs.
+  ctx.remoteAccess.whenAccess('account/watch', () => wasdengineFirstRunOffer(ctx, operations.hooks.account))
   ctx.remoteAccess.whenAccess('account/watch', () => {
     const withdraw = ctx.reflect.provide('accountSignIn', { open: () => { void operations.start().catch((_shownInDialog: unknown) => {
       // start() already published loginFailed, which the sign-in dialog renders for this attempt.

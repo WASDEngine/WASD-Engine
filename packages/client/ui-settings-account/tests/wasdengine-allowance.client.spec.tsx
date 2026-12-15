@@ -19,6 +19,7 @@ import { AccountSection, type AccountSectionInjected, type AccountSnapshot } fro
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
 import { WASDENGINE_ACCOUNT_MESSAGES } from '../src/client/locales/wasdengine.ts'
 import { WASDENGINE_USAGE_TILE_MESSAGES } from '../src/client/locales/wasdengine-usage-tile.ts'
+import { WASDENGINE_FIRST_RUN_OFFER_MESSAGES } from '../src/client/locales/wasdengine-first-run-offer.ts'
 import { brandAccountDictionaries, withWasdengineMessages } from '../src/client/wasdengine-copy.ts'
 import css from '../src/client/wasdengine-allowance.module.css'
 
@@ -315,7 +316,10 @@ describe('WASD Engine account messages', () => {
 
   it('adds the messages in English to a language without its own, and refuses a key a dictionary already has', () => {
     expect(withWasdengineMessages({ 'x-test': { balance: 'Balance' } })['x-test'])
-      .toEqual({ balance: 'Balance', ...WASDENGINE_ACCOUNT_MESSAGES.en, ...WASDENGINE_USAGE_TILE_MESSAGES.en })
+      .toEqual({
+        balance: 'Balance', ...WASDENGINE_ACCOUNT_MESSAGES.en, ...WASDENGINE_USAGE_TILE_MESSAGES.en,
+        ...WASDENGINE_FIRST_RUN_OFFER_MESSAGES.en,
+      })
     expect(() => withWasdengineMessages({ en: { allowanceRefreshes: 'Renews {date}' } }))
       .toThrow('WASD Engine account messages: en already has a message allowanceRefreshes')
   })

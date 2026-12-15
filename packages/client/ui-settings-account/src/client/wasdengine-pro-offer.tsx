@@ -25,13 +25,13 @@ export type WasdengineProOfferProps =
   PropsRuntime<'sidebar.footer.action'> & PropsLocale<'settings.account'> & InjectFace<WasdengineProOfferInjected>
 
 /**
- * The offer the button shows: the last balance read's, while an account is signed in; absent while signed out, while the
- * balance loads, after a failed read, and while the service makes no offer. The reference stays the same until another
- * read lands.
+ * The offer the button and the first-run offer show: the last balance read's, while an account is signed in; absent
+ * while signed out, while the balance loads, after a failed read, and while the service makes no offer. The reference
+ * stays the same until another read lands.
  * @param snapshot - the account stream's snapshot.
  * @returns the offer, or undefined.
  */
-function signedInOffer(snapshot: AccountSnapshot): AccountProOffer | undefined {
+export function signedInOffer(snapshot: AccountSnapshot): AccountProOffer | undefined {
   const balance = snapshot.details?.balance
   return snapshot.view?.status === 'credential-stored' && balance?.status === 'ready' ? balance.allowance?.proOffer : undefined
 }

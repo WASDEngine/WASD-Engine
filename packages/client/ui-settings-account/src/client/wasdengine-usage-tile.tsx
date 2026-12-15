@@ -5,21 +5,29 @@
  * {@link WasdengineUsageStatus}. While the account service reports the usage used up, the tile says why, a Free
  * account's free AI credits, which do not refresh, or the usage until the day it refreshes, and how to get more: a Free
  * account upgrades to Pro, through the offer of Pro that the account's A/B test makes when the service sends one
- * ({@link UsageTileOffer}); a Pro or Max plan upgrades or turns on auto recharge; the top plan turns on auto recharge. A
- * failed auto recharge charge's reason shows under the text. On Desktop the plans page opens in the app's account page
- * view, which reads the account again once it closes; an offer's page, and on the Web every page, opens in the
- * browser, and the app reads the account again each time it regains focus. The tile cannot be dismissed; once the
- * account has usage again, it shrinks to one line that says why the turn stopped. {@link WasdengineQuotaHandoff} takes
- * down the refused turn's quota notice while the account reads as used up, so upstream's quota Modal does not show.
+ * ({@link UsageTileOffer}), or pays as it goes with auto recharge; a Pro or Max plan upgrades or turns on auto
+ * recharge; the top plan turns on auto recharge. The next plan's line says about how many images or minutes of music
+ * its monthly usage makes, with its price, never the usage in dollars. Its Turn on auto recharge button switches auto
+ * recharge as Settings' switch does, opening the card page in the browser while no card is saved; once auto recharge
+ * is on, the tile says the next message buys more credits, and once it bought all it may this window, says so and offers
+ * no recharge. A failed auto recharge charge's reason shows under the text. On Desktop the plans page opens in the
+ * app's account page view, which reads the account again once it closes; an offer's page, and on the Web every page,
+ * opens in the browser, and the app reads the account again each time it regains focus. The tile cannot be dismissed;
+ * once the account has usage again, it shrinks to one line that says why the turn stopped.
+ * {@link WasdengineQuotaHandoff} takes down the refused turn's quota notice while the account reads as used up, so
+ * upstream's quota Modal does not show.
  */
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Button, IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { QuotaNoticeOwnerProps, TurnFailureOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { AccountAllowance } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountAllowance, AccountAutoRechargeChange, AccountNextPlan } from '@deepseek-ai/dsh-deepseek-account/types'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { AccountSnapshot } from './AccountSection.tsx'
 import { AccountQuotaNotice, type AccountQuotaNoticeInjected } from './AccountQuotaNotice.tsx'
 import type { PlatformPages } from './platform-pages.ts'
+import { pageLanguage, useAutoRechargeChange } from './wasdengine-allowance.tsx'
+import { planPriceTerms } from './wasdengine-pro-offer-copy.ts'
 import css from './wasdengine-usage-tile.module.css'
 
 type Translate = PropsLocale<'settings.account'>['t']
@@ -46,6 +54,12 @@ export interface WasdengineUsageTileInjected {
   readonly openPlatformPage?: PlatformPages['open']
   /** Read the account again. */
   readonly refreshAccount: () => Promise<void>
+  /**
+   * Turn auto recharge on or off, then read the balance again.
+   * @param enabled - whether auto recharge should be on.
+   * @returns the outcome, or null when the account is absent or changed.
+   */
+  readonly setAutoRecharge: (enabled: boolean) => Promise<AccountAutoRechargeChange | null>
   /**
    * The offer of Pro that the account's A/B test makes, worded in the account copy; absent, or returning undefined,
    * while the service sends none, and the button opens the plans page.
@@ -99,20 +113,11 @@ export function reportsAllowance(snapshot: AccountSnapshot): boolean {
 /** What the tile offers: Pro to a Free account, a bigger plan or auto recharge to a Pro or Max plan, auto recharge to the top plan. */
 type TileOffer = 'pro' | 'upgrade' | 'recharge'
 
-/** The tile's words for one offer. */
-interface TileCopy {
-  /** The title while the usage has no refresh day. */
-  readonly title: string
-  readonly body: string
-  /** The button's label where no Pro offer names its own. */
-  readonly label: string
-}
-
-const OFFER_COPY: Readonly<Record<TileOffer, (t: Translate) => TileCopy>> = {
-  pro: t => ({ title: t('usageTileCreditsTitle'), body: t('usageTileFreeBody'), label: t('usageTileUpgradePro') }),
-  upgrade: t => ({ title: t('usageTileTitle'), body: t('usageTilePaidBody'), label: t('usageTileUpgrade') }),
-  recharge: t => ({ title: t('usageTileTitle'), body: t('usageTileTopBody'), label: t('usageTilePlans') }),
-}
+/**
+ * What the tile says of auto recharge: it offers to turn it on, says it is on, says it bought all it may this window,
+ * or, while the account cannot turn it on or its service does not report it, nothing of its own.
+ */
+type RechargeState = 'offer' | 'on' | 'capped' | 'none'
 
 /**
  * @param plan - the account's plan, as the service reports it.
@@ -129,12 +134,97 @@ function offerFor(plan: AccountAllowance['plan']): TileOffer {
 }
 
 /**
+ * @param recharge - the account's auto recharge, as the service reports it.
+ * @returns what the tile says of it; a cap reached this window holds whether auto recharge is on or off.
+ */
+function rechargeStateOf(recharge: AccountAllowance['autoRecharge']): RechargeState {
+  if (recharge === undefined) return 'none'
+  if (recharge.capped === true) return 'capped'
+  return recharge.enabled ? 'on' : 'offer'
+}
+
+/**
+ * The tile's text under its title.
+ * @param offer - what the tile offers.
+ * @param recharge - what it says of auto recharge.
+ * @param t - the account copy.
+ * @returns the text.
+ */
+function bodyOf(offer: TileOffer, recharge: RechargeState, t: Translate): string {
+  if (recharge === 'on') return t('usageTileRechargeOn')
+  switch (offer) {
+    case 'pro': return t('usageTileFreeBody')
+    case 'upgrade': return recharge === 'capped' ? t('usageTileUpgradeBody') : t('usageTilePaidBody')
+    case 'recharge':
+      if (recharge === 'offer') return t('usageTileTopRechargeBody')
+      return recharge === 'capped' ? t('usageTileRechargeCapped') : t('usageTileTopBody')
+    default: return assertNever(offer, 'TileOffer')
+  }
+}
+
+const VALUE_KEYS = {
+  pro: 'usageTileValuePro', max: 'usageTileValueMax', ultra: 'usageTileValueUltra',
+} as const satisfies Readonly<Record<AccountNextPlan['plan'], string>>
+
+/**
+ * The next plan's line: about how many images, or minutes of music, its monthly AI usage makes.
+ * @param next - the next plan, as the service reports it.
+ * @param t - the account copy.
+ * @returns the line, with the figures formatted in the page language.
+ */
+function valueOf(next: AccountNextPlan, t: Translate): string {
+  const count = new Intl.NumberFormat(pageLanguage())
+  return t(VALUE_KEYS[next.plan], { images: count.format(next.images), minutes: count.format(next.musicMinutes) })
+}
+
+/**
+ * The tile's title: until when the usage is used up, or, without a refresh, that a Free account's free AI credits, or
+ * another plan's usage, are used up.
+ * @param refreshesAt - the reported refresh time; absent on Free, whose credits do not refresh.
+ * @param offer - what the tile offers.
+ * @param t - the account copy.
+ * @returns the title.
+ */
+function titleOf(refreshesAt: string | undefined, offer: TileOffer, t: Translate): string {
+  if (refreshesAt !== undefined) return t('usageTileUntilTitle', { date: refreshDay(refreshesAt) })
+  return offer === 'pro' ? t('usageTileCreditsTitle') : t('usageTileTitle')
+}
+
+/**
+ * The terms under the text: a Free account's Pro offer's, or else the next plan's price.
+ * @param proOffer - the Pro offer, worded for the tile.
+ * @param next - the next plan, as the service reports it.
+ * @param t - the account copy.
+ * @returns the terms, or undefined when the tile states none.
+ */
+function termsOf(proOffer: UsageTileOffer | undefined, next: AccountNextPlan | undefined, t: Translate): string | undefined {
+  if (proOffer !== undefined) return proOffer.terms
+  return next === undefined ? undefined : planPriceTerms(next.monthlyCents, t)
+}
+
+/**
+ * The upgrade button's label.
+ * @param offer - what the tile offers.
+ * @param proOffer - a Free account's Pro offer, worded for the tile.
+ * @param t - the account copy.
+ * @returns the offer's label, Upgrade to Pro, Upgrade, or See plans.
+ */
+function upgradeLabelOf(offer: TileOffer, proOffer: UsageTileOffer | undefined, t: Translate): string {
+  switch (offer) {
+    case 'pro': return proOffer?.label ?? t('usageTileUpgradePro')
+    case 'upgrade': return t('usageTileUpgrade')
+    case 'recharge': return t('usageTilePlans')
+    default: return assertNever(offer, 'TileOffer')
+  }
+}
+
+/**
  * The day the usage refreshes, in UTC as the service counts it, in the page language.
  * @param refreshesAt - the reported refresh time.
  * @returns the formatted month and day.
  */
 function refreshDay(refreshesAt: string): string {
-  const day = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { month: 'long', day: 'numeric', timeZone: 'UTC' })
+  const day = new Intl.DateTimeFormat(pageLanguage(), { month: 'long', day: 'numeric', timeZone: 'UTC' })
   return day.format(new Date(refreshesAt))
 }
 
@@ -143,7 +233,7 @@ function refreshDay(refreshesAt: string): string {
  * @returns the tile while the account's AI usage is used up, or else the line that says why the turn stopped.
  */
 export function WasdengineUsageTile({
-  useAccount, openPlatformPage, refreshAccount, offerOf, t,
+  useAccount, openPlatformPage, refreshAccount, setAutoRecharge, offerOf, t,
 }: UsageTileProps) {
   const allowance = useAccount(usedUpAllowance)
   const plansUrl = useAccount(snapshot => snapshot.view?.links.topUpUrl)
@@ -152,6 +242,7 @@ export function WasdengineUsageTile({
   // A page opened in the browser: the app reads the account each time it regains focus, until the usage is back.
   const [awaitingReturn, setAwaitingReturn] = useState(false)
   const usedUp = allowance !== undefined
+  const recharge = useAutoRechargeChange(allowance?.autoRecharge?.enabled === true, setAutoRecharge, refreshAccount)
   useEffect(() => () => { releasePage.current?.(); releasePage.current = undefined }, [])
   useEffect(() => { if (!usedUp) setAwaitingReturn(false) }, [usedUp])
   useEffect(() => {
@@ -175,6 +266,8 @@ export function WasdengineUsageTile({
     window.open(url, '_blank', 'noopener,noreferrer')
     setAwaitingReturn(true)
   }, [offerUrl, openPlatformPage, plansUrl])
+  const changeRecharge = recharge.change
+  const turnOn = useCallback((): void => { changeRecharge(true) }, [changeRecharge])
   if (allowance === undefined || offer === undefined) {
     return (
       <p className={css.stopped} data-wasdengine-usage-tile="stopped">
@@ -183,24 +276,41 @@ export function WasdengineUsageTile({
       </p>
     )
   }
+  const rechargeState = rechargeStateOf(allowance.autoRecharge)
   const opens = offerUrl !== undefined || openPlatformPage !== undefined || (plansUrl !== undefined && plansUrl !== '')
-  const copy = OFFER_COPY[offer](t)
-  const title = allowance.refreshesAt === undefined
-    ? copy.title
-    : t('usageTileUntilTitle', { date: refreshDay(allowance.refreshesAt) })
+  const title = titleOf(allowance.refreshesAt, offer, t)
+  const next = allowance.nextPlan
+  const terms = termsOf(proOffer, next, t)
   const failure = allowance.autoRecharge?.failure
+  // The top plan's offer is auto recharge itself; every other plan's button opens its upgrade, beside auto recharge.
+  const offersRecharge = rechargeState === 'offer'
+  const rechargeButton = (variant: 'primary' | 'outline') => (
+    <Button variant={variant} size="sm" disabled={recharge.requested !== undefined} onClick={turnOn}>
+      {t('usageTileTurnOnRecharge')}
+    </Button>
+  )
+  const upgradeLabel = upgradeLabelOf(offer, proOffer, t)
+  const upgrades = opens && (offer !== 'recharge' || rechargeState === 'capped' || rechargeState === 'none')
   return (
     <section className={css.card} aria-labelledby={titleId} data-wasdengine-usage-tile={offer}>
       <IconSparkleRegular size={16} className={css.glyph} />
       <div className={css.text}>
         <p id={titleId} className={css.title}>{title}</p>
-        <p className={css.body}>{copy.body}</p>
-        {proOffer?.terms !== undefined && <p className={css.terms}>{proOffer.terms}</p>}
+        <p className={css.body}>{bodyOf(offer, rechargeState, t)}</p>
+        {next !== undefined && <p className={css.body}>{valueOf(next, t)}</p>}
+        {terms !== undefined && <p className={css.terms}>{terms}</p>}
+        {offer === 'pro' && offersRecharge && <p className={css.terms}>{t('usageTilePayAsYouGo')}</p>}
+        {offer !== 'recharge' && rechargeState === 'capped' && <p className={css.terms}>{t('usageTileRechargeCapped')}</p>}
         {failure !== undefined && <p className={css.failure}>{t('autoRechargeFailed', { reason: failure })}</p>}
+        {offersRecharge && recharge.cardUrl !== undefined && <p className={css.terms} role="status">
+          {t('autoRechargeCard')} <a href={recharge.cardUrl} target="_blank" rel="noreferrer">{t('autoRechargeCardOpen')}</a>
+        </p>}
+        {recharge.failed && <p className={css.failure} role="alert">{t('autoRechargeError')}</p>}
       </div>
-      {opens && (
+      {(upgrades || offersRecharge) && (
         <div className={css.actions}>
-          <Button variant="primary" size="sm" onClick={open}>{proOffer?.label ?? copy.label}</Button>
+          {upgrades && <Button variant="primary" size="sm" onClick={open}>{upgradeLabel}</Button>}
+          {offersRecharge && rechargeButton(upgrades ? 'outline' : 'primary')}
         </div>
       )}
     </section>

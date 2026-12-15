@@ -38,6 +38,12 @@ declare module '@deepseek-ai/cordis' {
     'account-ui/change'(state: AccountUiState, reset: boolean): void
     /** Explicit account refresh from Settings or a returned Platform page. @mode parallel */
     'account-ui/refresh'(): Promise<void>
+    /**
+     * WASD Engine: a run of the user's game reached its running phase in the Session on screen, which the Godot plugin
+     * reports once per run; the account settings plugin offers a Free account Pro the first time.
+     * @mode emit
+     */
+    'account-ui/game-running'(): void
   }
 }
 

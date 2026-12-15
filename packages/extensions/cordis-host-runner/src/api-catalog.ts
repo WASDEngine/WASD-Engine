@@ -7730,11 +7730,11 @@ export const EVENT_API: readonly EventApiEntry[] = [
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountAllowance',
-    declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly usedUp?: boolean;\n    readonly proOffer?: AccountProOffer;\n}',
+    declaration: 'export interface AccountAllowance {\n    readonly remainingPercent: number;\n    readonly remainingShare: number;\n    readonly refreshesAt?: string;\n    readonly creditsPercent?: number;\n    readonly autoRecharge?: AccountAutoRecharge;\n    readonly unlimited?: true;\n    readonly plan?: \'free\' | \'pro\' | \'max\' | \'ultra\';\n    readonly usedUp?: boolean;\n    readonly proOffer?: AccountProOffer;\n    readonly nextPlan?: AccountNextPlan;\n}',
   },
   {
     name: 'AccountAutoRecharge',
-    declaration: 'export interface AccountAutoRecharge {\n    readonly enabled: boolean;\n    readonly failure?: string;\n}',
+    declaration: 'export interface AccountAutoRecharge {\n    readonly enabled: boolean;\n    readonly failure?: string;\n    readonly capped?: true;\n}',
   },
   {
     name: 'AccountAutoRechargeChange',
@@ -7751,6 +7751,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountLinks',
     declaration: 'export interface AccountLinks {\n    readonly usageUrl: string;\n    readonly topUpUrl: string;\n}',
+  },
+  {
+    name: 'AccountNextPlan',
+    declaration: 'export interface AccountNextPlan {\n    readonly plan: \'pro\' | \'max\' | \'ultra\';\n    readonly monthlyCents: number;\n    readonly images: number;\n    readonly musicMinutes: number;\n}',
   },
   {
     name: 'AccountNotification',

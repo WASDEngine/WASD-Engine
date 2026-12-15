@@ -3,8 +3,9 @@
  * balance read projects the `allowance` that the WASD Engine account service reports beside the wallets, with the
  * credits and the auto recharge switch, and without a refresh time for a Free account's credits, which do not refresh,
  * also when the service sends one for apps released before Free changed, and the `referral` link, and drops a malformed
- * one, or a malformed member, without failing the wallet read. Neither carries a dollar amount. The referral link, the
- * Pro offer's link, and the auto recharge switch's reply may name only the service's own pages.
+ * one, or a malformed member, without failing the wallet read. Neither carries a dollar amount of usage; the next bigger
+ * plan carries its price and media figures. The referral link, the Pro offer's link, and the auto recharge switch's
+ * reply may name only the service's own pages.
  */
 import { afterEach, expect, it, vi } from 'vitest'
 import { readAccountDetail } from '../src/details.ts'
@@ -86,6 +87,33 @@ it('projects the credits and the auto recharge switch with the allowance', async
   await expect(readBalance({ normal_wallets: [], bonus_wallets: [], allowance: failed })).resolves.toMatchObject({
     allowance: { autoRecharge: { enabled: false, failure: 'Your card was declined.' } },
   })
+  const capped = { ...allowance, auto_recharge: { enabled: true, failure: null, capped: true } }
+  await expect(readBalance({ normal_wallets: [], bonus_wallets: [], allowance: capped })).resolves.toMatchObject({
+    allowance: { autoRecharge: { enabled: true, capped: true } },
+  })
+  for (const flag of [false, 'yes']) {
+    const balance = await readBalance({
+      normal_wallets: [], bonus_wallets: [], allowance: { ...allowance, auto_recharge: { enabled: true, failure: null, capped: flag } },
+    })
+    expect(balance.status === 'ready' ? balance.allowance?.autoRecharge : undefined, String(flag)).toEqual({ enabled: true })
+  }
+})
+
+it('projects the next bigger plan, with its price and media figures, and drops a malformed one', async () => {
+  const nextPlan = { plan: 'max', monthly_cents: 4000, images: 800, music_minutes: 230 }
+  const allowance = { remaining_percent: 0, remaining_share: 0, plan: 'pro', next_plan: nextPlan }
+  await expect(readBalance({ normal_wallets: [], bonus_wallets: [], allowance })).resolves.toEqual({
+    status: 'ready', value: [], bonusWallets: [],
+    allowance: {
+      remainingPercent: 0, remainingShare: 0, plan: 'pro',
+      nextPlan: { plan: 'max', monthlyCents: 4000, images: 800, musicMinutes: 230 },
+    },
+  })
+  for (const malformed of [{ ...nextPlan, plan: 'free' }, { ...nextPlan, monthly_cents: 0 }, { ...nextPlan, images: -1 }, { ...nextPlan, music_minutes: 2.5 }, 'max']) {
+    const balance = await readBalance({ normal_wallets: [], bonus_wallets: [], allowance: { ...allowance, next_plan: malformed } })
+    expect(balance.status === 'ready' ? balance.allowance : undefined, JSON.stringify(malformed))
+      .toEqual({ remainingPercent: 0, remainingShare: 0, plan: 'pro' })
+  }
 })
 
 it('ignores the dollar fields that services before the referral link sent', async () => {

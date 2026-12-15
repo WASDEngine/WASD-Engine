@@ -3,8 +3,9 @@
  * `wasdengine/FORK.md` lists the fork changes), which upstream's `settings.account` dictionaries do not have: why the
  * account's AI usage is used up, a Free account's free AI credits or a plan's monthly usage until the day it refreshes,
  * and how to get more, by upgrading to Pro on Free, by upgrading the plan or turning on auto recharge on a paid plan, or
- * by turning on auto recharge on the top plan; and, once the account has usage again, why the turn stopped.
- * `{date}` is a formatted month and day.
+ * by turning on auto recharge on the top plan; about how many images or minutes of music the next plan's monthly usage
+ * makes; that auto recharge is on, or bought all it may this month; and, once the account has usage again, why the turn
+ * stopped. `{date}` is a formatted month and day; `{images}` and `{minutes}` are formatted whole numbers.
  */
 
 /** English messages; every language has the same keys. */
@@ -19,6 +20,15 @@ const en = {
   usageTileUpgrade: 'Upgrade',
   usageTilePlans: 'See plans',
   usageTileStopped: 'This turn stopped because your AI usage ran out.',
+  usageTileValuePro: 'Pro includes about {images} images or {minutes} minutes of music each month.',
+  usageTileValueMax: 'Max includes about {images} images or {minutes} minutes of music each month.',
+  usageTileValueUltra: 'Ultra includes about {images} images or {minutes} minutes of music each month.',
+  usageTilePayAsYouGo: 'Or pay as you go: auto recharge buys credits only when you run out.',
+  usageTileUpgradeBody: "Upgrade your plan to keep building with WASD Engine's AI.",
+  usageTileTopRechargeBody: "Turn on auto recharge to keep building with WASD Engine's AI. It buys credits only when you run out.",
+  usageTileRechargeOn: 'Auto recharge is on: send your message again to buy more credits and keep building.',
+  usageTileRechargeCapped: 'Auto recharge has bought as many credits as it can this month.',
+  usageTileTurnOnRecharge: 'Turn on auto recharge',
 } as const
 
 /** Keys of the out-of-usage tile's messages. */
@@ -39,6 +49,15 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTileUpgrade: '升级',
     usageTilePlans: '查看套餐',
     usageTileStopped: 'AI 用量已用完，本轮已停止。',
+    usageTileValuePro: 'Pro 每月的用量约可生成 {images} 张图片或 {minutes} 分钟音乐。',
+    usageTileValueMax: 'Max 每月的用量约可生成 {images} 张图片或 {minutes} 分钟音乐。',
+    usageTileValueUltra: 'Ultra 每月的用量约可生成 {images} 张图片或 {minutes} 分钟音乐。',
+    usageTilePayAsYouGo: '也可以按量付费：开启自动充值后，只在额度用完时才购买额度。',
+    usageTileUpgradeBody: '升级套餐，即可继续用 WASD Engine 的 AI 开发。',
+    usageTileTopRechargeBody: '开启自动充值，即可继续用 WASD Engine 的 AI 开发。它只在额度用完时才购买额度。',
+    usageTileRechargeOn: '自动充值已开启：再次发送消息，即可购买额度并继续开发。',
+    usageTileRechargeCapped: '本月自动充值购买额度的次数已达上限。',
+    usageTileTurnOnRecharge: '开启自动充值',
   },
   ja: {
     usageTileCreditsTitle: '無料の AI クレジットを使い切りました',
@@ -51,6 +70,15 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTileUpgrade: 'アップグレード',
     usageTilePlans: 'プランを見る',
     usageTileStopped: 'AI 使用量を使い切ったため、このターンは停止しました。',
+    usageTileValuePro: 'Pro では毎月、約 {images} 枚の画像、または約 {minutes} 分の音楽を作れます。',
+    usageTileValueMax: 'Max では毎月、約 {images} 枚の画像、または約 {minutes} 分の音楽を作れます。',
+    usageTileValueUltra: 'Ultra では毎月、約 {images} 枚の画像、または約 {minutes} 分の音楽を作れます。',
+    usageTilePayAsYouGo: '使った分だけの支払いもできます。自動チャージは、クレジットを使い切ったときだけ購入します。',
+    usageTileUpgradeBody: 'プランをアップグレードすると、WASD Engine の AI で開発を続けられます。',
+    usageTileTopRechargeBody: '自動チャージをオンにすると、WASD Engine の AI で開発を続けられます。クレジットを使い切ったときだけ購入します。',
+    usageTileRechargeOn: '自動チャージはオンです。メッセージをもう一度送ると、クレジットを購入して開発を続けられます。',
+    usageTileRechargeCapped: '今月の自動チャージは、購入できる上限に達しました。',
+    usageTileTurnOnRecharge: '自動チャージをオンにする',
   },
   es: {
     usageTileCreditsTitle: 'Tus créditos de IA gratuitos se agotaron',
@@ -63,6 +91,15 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTileUpgrade: 'Mejorar plan',
     usageTilePlans: 'Ver planes',
     usageTileStopped: 'Este turno se detuvo porque se agotó tu uso de IA.',
+    usageTileValuePro: 'Pro incluye cada mes unas {images} imágenes o {minutes} minutos de música.',
+    usageTileValueMax: 'Max incluye cada mes unas {images} imágenes o {minutes} minutos de música.',
+    usageTileValueUltra: 'Ultra incluye cada mes unas {images} imágenes o {minutes} minutos de música.',
+    usageTilePayAsYouGo: 'O paga solo por lo que uses: la recarga automática compra créditos únicamente cuando se te acaban.',
+    usageTileUpgradeBody: 'Mejora tu plan para seguir creando con la IA de WASD Engine.',
+    usageTileTopRechargeBody: 'Activa la recarga automática para seguir creando con la IA de WASD Engine. Solo compra créditos cuando se te acaban.',
+    usageTileRechargeOn: 'La recarga automática está activada: vuelve a enviar tu mensaje para comprar más créditos y seguir creando.',
+    usageTileRechargeCapped: 'La recarga automática ya compró todos los créditos que puede comprar este mes.',
+    usageTileTurnOnRecharge: 'Activar la recarga automática',
   },
   fr: {
     usageTileCreditsTitle: "Vos crédits d'IA gratuits sont épuisés",
@@ -75,6 +112,15 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTileUpgrade: 'Mettre à niveau',
     usageTilePlans: 'Voir les forfaits',
     usageTileStopped: "Ce tour s'est arrêté, car votre utilisation d'IA était épuisée.",
+    usageTileValuePro: 'Pro inclut chaque mois de quoi créer environ {images} images ou {minutes} minutes de musique.',
+    usageTileValueMax: 'Max inclut chaque mois de quoi créer environ {images} images ou {minutes} minutes de musique.',
+    usageTileValueUltra: 'Ultra inclut chaque mois de quoi créer environ {images} images ou {minutes} minutes de musique.',
+    usageTilePayAsYouGo: "Ou payez à l'usage : la recharge automatique n'achète des crédits que lorsque vous n'en avez plus.",
+    usageTileUpgradeBody: "Passez à un forfait supérieur pour continuer à créer avec l'IA de WASD Engine.",
+    usageTileTopRechargeBody: "Activez la recharge automatique pour continuer à créer avec l'IA de WASD Engine. Elle n'achète des crédits que lorsque vous n'en avez plus.",
+    usageTileRechargeOn: 'La recharge automatique est activée : renvoyez votre message pour acheter des crédits et continuer à créer.',
+    usageTileRechargeCapped: 'La recharge automatique a déjà acheté autant de crédits que possible ce mois-ci.',
+    usageTileTurnOnRecharge: 'Activer la recharge automatique',
   },
   de: {
     usageTileCreditsTitle: 'Ihr kostenloses KI-Guthaben ist aufgebraucht',
@@ -87,6 +133,15 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTileUpgrade: 'Upgraden',
     usageTilePlans: 'Tarife ansehen',
     usageTileStopped: 'Diese Runde wurde beendet, weil Ihre KI-Nutzung aufgebraucht war.',
+    usageTileValuePro: 'Pro reicht jeden Monat für etwa {images} Bilder oder {minutes} Minuten Musik.',
+    usageTileValueMax: 'Max reicht jeden Monat für etwa {images} Bilder oder {minutes} Minuten Musik.',
+    usageTileValueUltra: 'Ultra reicht jeden Monat für etwa {images} Bilder oder {minutes} Minuten Musik.',
+    usageTilePayAsYouGo: 'Oder zahlen Sie nur, was Sie nutzen: Die automatische Aufladung kauft Guthaben nur, wenn es aufgebraucht ist.',
+    usageTileUpgradeBody: 'Upgraden Sie Ihren Tarif, um weiter mit der KI von WASD Engine zu entwickeln.',
+    usageTileTopRechargeBody: 'Aktivieren Sie die automatische Aufladung, um weiter mit der KI von WASD Engine zu entwickeln. Sie kauft Guthaben nur, wenn es aufgebraucht ist.',
+    usageTileRechargeOn: 'Die automatische Aufladung ist aktiv: Senden Sie Ihre Nachricht erneut, um Guthaben zu kaufen und weiterzuentwickeln.',
+    usageTileRechargeCapped: 'Die automatische Aufladung hat diesen Monat bereits so oft Guthaben gekauft, wie sie darf.',
+    usageTileTurnOnRecharge: 'Automatische Aufladung aktivieren',
   },
   ru: {
     usageTileCreditsTitle: 'Бесплатные кредиты ИИ закончились',
@@ -99,6 +154,15 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTileUpgrade: 'Улучшить тариф',
     usageTilePlans: 'Посмотреть тарифы',
     usageTileStopped: 'Этот ход остановлен, потому что лимит ИИ исчерпан.',
+    usageTileValuePro: 'Pro каждый месяц хватает примерно на {images} изображений или {minutes} минут музыки.',
+    usageTileValueMax: 'Max каждый месяц хватает примерно на {images} изображений или {minutes} минут музыки.',
+    usageTileValueUltra: 'Ultra каждый месяц хватает примерно на {images} изображений или {minutes} минут музыки.',
+    usageTilePayAsYouGo: 'Или платите только за то, что используете: автопополнение покупает кредиты, только когда они заканчиваются.',
+    usageTileUpgradeBody: 'Перейдите на более высокий тариф, чтобы продолжить работу с ИИ WASD Engine.',
+    usageTileTopRechargeBody: 'Включите автопополнение, чтобы продолжить работу с ИИ WASD Engine. Оно покупает кредиты, только когда они заканчиваются.',
+    usageTileRechargeOn: 'Автопополнение включено: отправьте сообщение ещё раз, чтобы купить кредиты и продолжить работу.',
+    usageTileRechargeCapped: 'В этом месяце автопополнение уже купило кредиты максимальное число раз.',
+    usageTileTurnOnRecharge: 'Включить автопополнение',
   },
   pt: {
     usageTileCreditsTitle: 'Seus créditos de IA gratuitos acabaram',
@@ -111,5 +175,14 @@ export const WASDENGINE_USAGE_TILE_MESSAGES: { readonly en: Messages; readonly [
     usageTileUpgrade: 'Fazer upgrade',
     usageTilePlans: 'Ver planos',
     usageTileStopped: 'Este turno parou porque seu uso de IA se esgotou.',
+    usageTileValuePro: 'O Pro inclui por mês o suficiente para cerca de {images} imagens ou {minutes} minutos de música.',
+    usageTileValueMax: 'O Max inclui por mês o suficiente para cerca de {images} imagens ou {minutes} minutos de música.',
+    usageTileValueUltra: 'O Ultra inclui por mês o suficiente para cerca de {images} imagens ou {minutes} minutos de música.',
+    usageTilePayAsYouGo: 'Ou pague só pelo que usar: a recarga automática compra créditos apenas quando eles acabam.',
+    usageTileUpgradeBody: 'Faça upgrade do plano para continuar criando com a IA do WASD Engine.',
+    usageTileTopRechargeBody: 'Ative a recarga automática para continuar criando com a IA do WASD Engine. Ela compra créditos apenas quando eles acabam.',
+    usageTileRechargeOn: 'A recarga automática está ativada: envie sua mensagem de novo para comprar créditos e continuar criando.',
+    usageTileRechargeCapped: 'A recarga automática já comprou créditos o máximo de vezes permitido neste mês.',
+    usageTileTurnOnRecharge: 'Ativar a recarga automática',
   },
 }

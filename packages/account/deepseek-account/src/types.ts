@@ -103,6 +103,21 @@ export interface AccountAllowance {
    * offer; absent otherwise.
    */
   readonly proOffer?: AccountProOffer
+  /** The next bigger plan, which the out-of-usage tile offers; absent on the top plan and while the account cannot subscribe. */
+  readonly nextPlan?: AccountNextPlan
+}
+/**
+ * WASD Engine: the next bigger plan, with its price and about how much media its monthly AI usage makes, each figure
+ * on its own and rounded down by the service; never the usage in dollars.
+ */
+export interface AccountNextPlan {
+  readonly plan: 'pro' | 'max' | 'ultra'
+  /** What the plan costs each month, in US cents. */
+  readonly monthlyCents: number
+  /** About how many images its monthly AI usage makes. */
+  readonly images: number
+  /** About how many minutes of music its monthly AI usage makes. */
+  readonly musicMinutes: number
 }
 /**
  * WASD Engine: the offer of Pro that the service makes the account, with the terms the app words: Pro free for some
@@ -131,6 +146,11 @@ export interface AccountAutoRecharge {
   readonly enabled: boolean
   /** Why the last recharge failed, which turned auto recharge off; absent otherwise. */
   readonly failure?: string
+  /**
+   * True while auto recharge has charged the card as many times as it may in the usage window, so it charges no more
+   * until the window ends; absent otherwise.
+   */
+  readonly capped?: true
 }
 /**
  * WASD Engine: the account's referral link, which earns the account free credits when people create accounts through

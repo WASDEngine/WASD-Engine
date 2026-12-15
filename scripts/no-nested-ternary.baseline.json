@@ -353,9 +353,6 @@
   "packages/account/deepseek-account/src/index.ts": {
     "032ccb43787d83b6152fdde6966790930766f03745450cd67fafc826574491a0": 1
   },
-  "packages/account/deepseek-account/src/wasdengine-allowance.ts": {
-    "e22514ba910b506b1fb23edb74be5267d2151d89aba5a6d7e8b90f2046f27991": 1
-  },
   "packages/account/deepseek-account/tests/notifications.spec.ts": {
     "9e1b667ded6d400f1fafd626a7dc0ecb53785e2cc253414afaa95f117c1a950b": 1,
     "bec979dbb2ef4ad42dcd3330e5d994cc170f7bce429606e61258f0995d7ac079": 1,

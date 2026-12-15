@@ -351,6 +351,8 @@ export const EVENT_WALK_EXEMPTIONS: Record<string, string> = {
   'workspace/archive-followup-settled': 'client-face archive follow-up settlement — packages/client/ui-workspace/README.md owns the API',
   // WASDEngine fork: Build's request for the Create game project dialog (wasdengine/FORK.md).
   'workspace/game-project-request': 'client-face Create game project request — wasdengine/FORK.md owns the API',
+  // WASDEngine fork: the Godot plugin's report of a running game, which offers a Free account Pro (wasdengine/FORK.md).
+  'account-ui/game-running': 'client-face running game report — packages/client/ui-settings-account/README.md owns the API',
   'workspace/sessions-archived': 'client-face Workspace archive announcement — packages/client/ui-workspace/README.md owns the API',
   'agent/request': 'deprecated compatibility hook — packages/core/agent/README.md documents migration',
   'command/executed': 'client-face local command acknowledgment — packages/client/ui-commands/README.md owns the API',
