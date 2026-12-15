@@ -11,6 +11,9 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 /** The reasoning effort the tip suggests for a game's first build. */
 export const FIRST_BUILD_EFFORT = 'max'
 
+/** The provider whose models run on the signed-in account's AI usage. */
+export const ACCOUNT_PROVIDER = 'deepseek-account'
+
 /** localStorage entry of the project folders where the user dismissed the tip. */
 export const DISMISSED_STORAGE_KEY = 'wasd.firstBuildTip.dismissed'
 

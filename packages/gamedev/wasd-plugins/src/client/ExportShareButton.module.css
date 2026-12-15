@@ -54,6 +54,17 @@
   flex: none;
 }
 
+/* On the line of their own that a narrow Session header gives its actions (ui-conversation,
+   ConversationRoot.module.css), the button is as tall as the header's other controls. */
+@container (width <= 700px) {
+  .trigger[data-placement='header'] {
+    height: 28px;
+    margin-left: 0;
+    border-radius: var(--dsw-radius-sm);
+    line-height: 28px;
+  }
+}
+
 /* The dialog is wider than the default so that each platform's description fits on one line, and grows to the height
    of the window at most; in a shorter one its choices and fields scroll above the buttons. */
 .dialog {

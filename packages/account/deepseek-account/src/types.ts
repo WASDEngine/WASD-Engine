@@ -139,7 +139,7 @@ export interface AccountProOfferLink {
 }
 /**
  * WASD Engine: auto recharge, which charges the account's saved card for more credits each time its AI usage and
- * credits run out. The service reports no amount: the page that saves the card states it.
+ * credits run out. The service reports what each recharge charges, never how much usage it adds.
  */
 export interface AccountAutoRecharge {
   /** Whether auto recharge is on. */
@@ -151,6 +151,15 @@ export interface AccountAutoRecharge {
    * until the window ends; absent otherwise.
    */
   readonly capped?: true
+  /** What each recharge charges the card; absent from services that do not report it. */
+  readonly price?: AccountRechargePrice
+}
+/** WASD Engine: what each auto recharge charges the account's saved card, or the next card it saves. */
+export interface AccountRechargePrice {
+  /** The charge, in US cents. */
+  readonly cents: number
+  /** The plan whose month costs as much; absent when none does. */
+  readonly samePricePlan?: 'pro' | 'max' | 'ultra'
 }
 /**
  * WASD Engine: the account's referral link, which earns the account free credits when people create accounts through

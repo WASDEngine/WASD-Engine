@@ -6,20 +6,21 @@
  * account's free credits or the usage until the day it refreshes, and offers more: Pro for a Free account, through the
  * offer of the account's A/B test when there is one, or paying as it goes with auto recharge, a bigger plan or auto
  * recharge for Pro and Max, auto recharge for the top plan. It says about how many images or minutes of music the next
- * plan makes each month, with its price, and its button turns auto recharge on as Settings' switch does; once auto
- * recharge is on, or bought all it may this window, the tile says so and offers no recharge. On Desktop the plans page
- * opens in the app's account page view; an offer's page, and on the Web every page, opens in the browser, and the app
- * reads the account again when it regains focus, until the usage is back, and after the card page also until auto
- * recharge reads as on. The tile has no dismiss button, and once the account has usage it says only why the turn
- * stopped. The account quota notice of a refused turn
- * reads the account again and gives way to the tile, or shows upstream's quota Modal when the account still has usage
- * or reports no allowance.
+ * plan makes each month, with its price, and what each recharge costs, while the service reports it, before its button
+ * turns auto recharge on as Settings' switch does; once auto recharge is on, or bought all it may this window, the tile
+ * says so and offers no recharge. On Desktop the plans page opens in the app's account page view; an offer's page, and
+ * on the Web every page, opens in the browser, and the app reads the account again when it regains focus, until the
+ * usage is back, and after the card page also until auto recharge reads as on. The tile has no dismiss button, and once
+ * the account has usage it says only why the turn stopped. The account quota notice of a refused turn reads the account
+ * again and gives way to the tile, or shows upstream's quota Modal when the account still has usage or reports no
+ * allowance. The account service tells other plugins whether the usage is used up.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GlobalStandardProps, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { QuotaNoticeOwnerProps, TurnFailureOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { AccountAllowance, AccountDetails } from '@deepseek-ai/dsh-deepseek-account/types'
+import { ok } from '@deepseek-ai/dsh-remote-mock'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import type { AccountSnapshot } from '../src/client/AccountSection.tsx'
@@ -28,10 +29,11 @@ import { WASDENGINE_USAGE_TILE_MESSAGES } from '../src/client/locales/wasdengine
 import { createPlatformPages } from '../src/client/platform-pages.ts'
 import { brandAccountDictionaries } from '../src/client/wasdengine-copy.ts'
 import {
-  WasdengineQuotaHandoff, WasdengineUsageStatus, WasdengineUsageTile, type UsageTileOffer, type WasdengineUsageTileInjected,
+  usageUsedUp, WasdengineQuotaHandoff, WasdengineUsageStatus, WasdengineUsageTile, type UsageTileOffer,
+  type WasdengineUsageTileInjected,
 } from '../src/client/wasdengine-usage-tile.tsx'
 
-afterEach(() => { cleanup(); document.documentElement.lang = ''; vi.restoreAllMocks() })
+afterEach(() => { cleanup(); document.documentElement.lang = ''; vi.unstubAllEnvs(); vi.restoreAllMocks() })
 
 const branded = brandAccountDictionaries({ en, zh, ja, es, fr, de, ru, pt })
 const copy = branded.en
@@ -206,6 +208,48 @@ describe('WASD Engine out-of-usage tile', () => {
     expect(buttons()).toEqual([copy.usageTileUpgrade, copy.usageTileTurnOnRecharge])
   })
 
+  it('says what each recharge costs before its button turns auto recharge on, on every plan', () => {
+    const price = { cents: 1000, samePricePlan: 'pro' } as const
+    const costs = 'Auto recharge costs $10 each time you run out.'
+    const asYouGo = 'Or pay as you go: auto recharge costs $10 each time you run out.'
+    const recharge = { name: copy.usageTileTurnOnRecharge }
+    // Free reads it in its pay-as-you-go line, beside Pro's price; a screen reader reads it with the button.
+    const { setAutoRecharge } = mountTile(account({ ...free, nextPlan: toPro, autoRecharge: { enabled: false, price } }))
+    expect(screen.getByText(asYouGo)).toBeTruthy()
+    expect(screen.queryByText(copy.usageTilePayAsYouGo)).toBeNull()
+    expect(screen.getByText('$10 a month. Cancel anytime.')).toBeTruthy()
+    expect(screen.getByRole('button', { ...recharge, description: asYouGo })).toBeTruthy()
+    expect(setAutoRecharge).not.toHaveBeenCalled()
+    cleanup()
+    mountTile(account({ ...pro, nextPlan: toMax, autoRecharge: { enabled: false, price } }))
+    expect(screen.getByText(costs)).toBeTruthy()
+    expect(screen.getByText('$40 a month. Cancel anytime.')).toBeTruthy()
+    expect(screen.getByRole('button', { ...recharge, description: costs })).toBeTruthy()
+    cleanup()
+    const { plan: _plan, ...top } = pro
+    // A saved card is charged the amount it was saved with, which the service reports.
+    mountTile(account({ ...top, autoRecharge: { enabled: false, price: { cents: 2500 } } }))
+    expect(screen.getByRole('region').textContent).toContain(copy.usageTileTopRechargeBody)
+    expect(screen.getByRole('button', { ...recharge, description: 'Auto recharge costs $25 each time you run out.' })).toBeTruthy()
+    cleanup()
+    document.documentElement.lang = 'de'
+    mountTile(account({ ...pro, autoRecharge: { enabled: false, price } }))
+    expect(screen.getByRole('region').textContent).toMatch(/Auto recharge costs 10\s\$ each time you run out\./u)
+  })
+
+  it('names no price of a recharge while the service reports none, or while the tile offers none', () => {
+    const price = { cents: 1000, samePricePlan: 'pro' } as const
+    mountTile(account({ ...free, autoRecharge: { enabled: false } }))
+    expect(screen.getByText(copy.usageTilePayAsYouGo)).toBeTruthy()
+    expect(screen.getByRole('region').textContent).not.toContain('$')
+    cleanup()
+    for (const autoRecharge of [{ enabled: false }, { enabled: true, price }, { enabled: true, capped: true, price }] as const) {
+      mountTile(account({ ...pro, autoRecharge }))
+      expect(screen.getByRole('region').textContent, JSON.stringify(autoRecharge)).not.toContain('$')
+      cleanup()
+    }
+  })
+
   it('says the next message buys more credits once auto recharge is on, and offers no recharge', () => {
     mountTile(account({ ...pro, nextPlan: toMax, autoRecharge: { enabled: true } }), { desktop: true })
     expect(screen.getByRole('region').textContent).toContain(copy.usageTileRechargeOn)
@@ -256,6 +300,10 @@ describe('WASD Engine out-of-usage tile', () => {
     expect(Object.keys(WASDENGINE_USAGE_TILE_MESSAGES).sort()).toEqual(Object.keys(branded).sort())
     for (const [language, messages] of Object.entries(branded)) {
       expect(messages.usageTileUntilTitle, language).toContain('{date}')
+      // Of the amounts, the tile's own messages name only what each recharge costs; the plan's price is planPriceTerms'.
+      const priced = Object.entries(WASDENGINE_USAGE_TILE_MESSAGES[language]!).filter(([, message]) => /[$¥]|\{price\}/u.test(message))
+      expect(priced.map(([key]) => key), language).toEqual(['usageTilePayAsYouGoPrice', 'usageTileRechargePrice'])
+      expect(priced.filter(([, message]) => /[$¥]/u.test(message)), language).toEqual([])
       if (language === 'en') continue
       for (const key of Object.keys(WASDENGINE_USAGE_TILE_MESSAGES.en) as Array<keyof typeof WASDENGINE_USAGE_TILE_MESSAGES.en>) {
         expect(messages[key], `${language} ${key}`).not.toBe(copy[key])
@@ -308,7 +356,42 @@ describe('WASD Engine account quota notice', () => {
   })
 })
 
+describe('the usage as other plugins read it', () => {
+  it('is used up for a signed-in account with none left, and unknown until its balance read settles', () => {
+    expect(usageUsedUp(account(free))).toBe(true)
+    expect(usageUsedUp(account(pro))).toBe(true)
+    expect(usageUsedUp({ ...account(free), details: undefined })).toBeUndefined()
+    expect(usageUsedUp({ ...account(free), details: {} })).toBeUndefined()
+    const left: readonly AccountSnapshot[] = [
+      account({ ...free, usedUp: false }), account({ ...free, unlimited: true }), account(),
+      { ...account(), details: { balance: { status: 'failed' } } },
+      { ...account(undefined, 'signed-out'), details: undefined }, { ...account(), view: undefined, details: undefined },
+    ]
+    expect(left.map(usageUsedUp)).toEqual(left.map(() => false))
+  })
+})
+
 const composition = createClientTest({ roster: webApp })
+
+composition('tells other plugins when the account\'s AI usage is used up', async ({ start }) => {
+  vi.stubEnv('DSH_CLIENT_VERSION', '0.0.0-test')
+  const c = await start()
+  c.mock.remote.account.getBalance.mockResolvedValue(ok(account(free).details!.balance!))
+  const { usedUp } = c.ctx.accountUi
+  expect(usedUp.getSnapshot()).toBe(false)
+  const told: (boolean | undefined)[] = []
+  const unfollow = usedUp.subscribe(() => { told.push(usedUp.getSnapshot()) })
+  c.mock.streams.push('account/watch', { type: 'snapshot', state: account().view! })
+  await vi.waitFor(() => { expect(usedUp.getSnapshot()).toBe(true) })
+  // Unknown while the balance loads, so nothing that waits for usage shows before the read says there is none.
+  expect(told).not.toContain(false)
+  expect(told.at(0)).toBeUndefined()
+  unfollow()
+  const before = told.length
+  c.mock.streams.push('account/watch', { type: 'snapshot', state: account(undefined, 'signed-out').view! })
+  await vi.waitFor(() => { expect(usedUp.getSnapshot()).toBe(false) })
+  expect(told).toHaveLength(before)
+}, 60_000)
 
 composition('registers the tile, with the sidebar\'s words for the Pro offer, in the failure seats of the transcript and the quota notice handoff, and removes them on unload', async ({ start }) => {
   const c = await start()

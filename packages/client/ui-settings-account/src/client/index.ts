@@ -31,7 +31,7 @@ import {
 } from './wasdengine-onboarding-agents.tsx'
 import { AREAS_STEP_SLOT } from './wasdengine-onboarding-areas.ts'
 import {
-  WasdengineQuotaHandoff, WasdengineUsageStatus, WasdengineUsageTile,
+  usageUsedUp, WasdengineQuotaHandoff, WasdengineUsageStatus, WasdengineUsageTile,
   type WasdengineQuotaHandoffInjected, type WasdengineUsageTileInjected,
 } from './wasdengine-usage-tile.tsx'
 import { wasdengineSidebarProOffer, wasdengineSidebarUsage, wasdengineUsageReads } from './wasdengine-sidebar-usage.ts'
@@ -91,7 +91,14 @@ export function apply(ctx: Context): void {
   ctx.effect(() => () => { avatar.dispose() }, 'account: profile picture lifetime')
   /** @param locale - requested language. @returns client metadata with the current timezone. */
   const client = (locale: string) => accountClientMetadata(locale, process.env.DSH_CLIENT_VERSION)
-  ctx.provide('accountUi', { getSnapshot: () => snapshot, clientMetadata: client })
+  ctx.provide('accountUi', {
+    getSnapshot: () => snapshot, clientMetadata: client,
+    // WASD Engine: other plugins hold back what needs AI usage while the account has none left.
+    usedUp: {
+      getSnapshot: () => usageUsedUp(snapshot),
+      subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+    },
+  })
   let revision = 0
   let refreshing: Promise<void> | undefined
   const refresh = (): Promise<void> => {

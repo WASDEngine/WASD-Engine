@@ -93,3 +93,11 @@
     display: none;
   }
 }
+
+/* Beside a game project's actions, for which the conversation's title row sets the property (ui-conversation,
+   ConversationRoot.module.css), they yield earlier, so that the Session's title keeps its room. */
+@container (520px < width <= 920px) {
+  .label {
+    display: var(--dsh-header-beside-actions-display, inline);
+  }
+}

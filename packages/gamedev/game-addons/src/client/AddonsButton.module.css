@@ -35,6 +35,44 @@
   flex: none;
 }
 
+/* The label yields to the icon, with that of Multiplayer, where the Session header's title row, the query container, would leave
+   the title less than a word or two. In English and Chinese it is short enough to stay in a 1280px window. */
+@container (width <= 1080px) {
+  :global(html:not(:lang(en), :lang(zh))) .trigger {
+    justify-content: center;
+    width: 28px;
+    margin-left: 0;
+    padding: 0;
+  }
+
+  :global(html:not(:lang(en), :lang(zh))) .triggerLabel {
+    display: none;
+  }
+}
+
+@container (width <= 940px) {
+  .trigger {
+    justify-content: center;
+    width: 28px;
+    margin-left: 0;
+    padding: 0;
+  }
+
+  .triggerLabel {
+    display: none;
+  }
+}
+
+/* On the line of their own that a narrow Session header gives its actions (ui-conversation,
+   ConversationRoot.module.css), the button is as tall as the header's other controls. */
+@container (width <= 700px) {
+  .trigger {
+    height: 28px;
+    border-radius: var(--dsw-radius-sm);
+    line-height: 28px;
+  }
+}
+
 .dialog {
   width: min(640px, 100%);
   max-height: 100%;

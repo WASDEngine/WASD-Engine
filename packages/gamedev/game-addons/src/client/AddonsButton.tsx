@@ -182,9 +182,9 @@ export function AddonsButton({ sessionId, useWorkspaces, t, readProject, setAllo
 
   return (
     <>
-      <button type="button" className={css.trigger} onClick={show} title={t('addons.tooltip')}>
+      <button type="button" className={css.trigger} onClick={show} title={t('addons.tooltip')} aria-label={t('addons.button')}>
         <IconAppsAddOutlineRegular size={14} className={css.icon} />
-        {t('addons.button')}
+        <span className={css.triggerLabel}>{t('addons.button')}</span>
       </button>
       <Modal
         open={open}

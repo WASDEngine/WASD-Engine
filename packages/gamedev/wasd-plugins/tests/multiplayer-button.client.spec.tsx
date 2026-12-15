@@ -67,7 +67,10 @@ describe('MultiplayerButton', () => {
     expect(screen.queryByRole('button', { name: en['multiplayer.button'] })).toBeNull()
     cleanup()
     button({ path: '/games/neon' })
-    expect(screen.getByRole('button', { name: en['multiplayer.button'] }).title).toBe(en['multiplayer.tooltip'])
+    const shown = screen.getByRole('button', { name: en['multiplayer.button'] })
+    expect(shown.title).toBe(en['multiplayer.tooltip'])
+    // A narrow header shows the icon alone, so the button carries its name.
+    expect(shown.getAttribute('aria-label')).toBe(en['multiplayer.button'])
   })
 
   it('explains both ways before setup and asks the agent to set multiplayer up', async () => {

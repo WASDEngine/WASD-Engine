@@ -2,7 +2,7 @@
 /**
  * The first build tip beside the composer's effort selector: it shows for an idle Session whose game project folder
  * holds nothing yet while Max effort or agent teamwork is off, turns on only the settings that are off, confirms, and
- * leaves; Not now and Escape hide it for the project.
+ * leaves; Not now and Escape hide it for the project, and it stays away while the account has no AI usage left.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -33,11 +33,11 @@ const reasoning = {
   defaultEffort: 'high',
 }
 
-function modelDirectory(effort: string | undefined, efforts = reasoning.efforts): ModelDirectoryState {
+function modelDirectory(effort: string | undefined, efforts = reasoning.efforts, provider = 'deepseek-account'): ModelDirectoryState {
   return {
-    current: { provider: 'deepseek-account', model: 'flash', ...effort === undefined ? {} : { reasoningEffort: effort } },
+    current: { provider, model: 'flash', ...effort === undefined ? {} : { reasoningEffort: effort } },
     routable: true,
-    groups: [{ id: 'deepseek-account', name: 'WASD Engine', models: [{ id: 'flash', name: 'Flash', reasoning: { ...reasoning, efforts } }] }],
+    groups: [{ id: provider, name: 'WASD Engine', models: [{ id: 'flash', name: 'Flash', reasoning: { ...reasoning, efforts } }] }],
     failures: [],
     status: 'ready',
     pending: null,
@@ -87,6 +87,8 @@ interface TipOptions {
   readonly blank?: boolean
   readonly effort?: string | undefined
   readonly efforts?: typeof reasoning.efforts
+  readonly provider?: string
+  readonly usedUp?: boolean | undefined
   readonly team?: { readonly enabled: boolean } | undefined
   readonly mayChange?: boolean
   readonly dismissed?: readonly string[]
@@ -130,11 +132,12 @@ function tip(options: TipOptions = {}) {
     phase: 'ready',
     error: null,
   })
-  const directory = createSnapshotStore(modelDirectory('effort' in options ? options.effort : 'high', options.efforts))
+  const directory = createSnapshotStore(modelDirectory('effort' in options ? options.effort : 'high', options.efforts, options.provider))
   const team = createSnapshotStore<TeamProjection | undefined>('team' in options
     ? options.team === undefined ? undefined : { ...options.team, tasks: [] }
     : { enabled: false, tasks: [] })
   const dismissedProjects = createSnapshotStore<readonly string[]>(options.dismissed ?? [])
+  const usedUp = createSnapshotStore<boolean | undefined>('usedUp' in options ? options.usedUp : false)
   const watch = folderWatch('empty' in options ? options.empty : true)
   const selectMaxEffort = vi.fn<FirstBuildTipInjected['selectMaxEffort']>(options.selectMaxEffort ?? (() => {
     directory.set(modelDirectory('max'))
@@ -160,6 +163,7 @@ function tip(options: TipOptions = {}) {
     useAccess: () => options.mayChange ?? true,
     useModelDirectory: bindSnapshotSelector(directory),
     useDismissedProjects: bindSnapshotSelector(dismissedProjects),
+    useUsedUp: bindSnapshotSelector(usedUp),
     watchFolder: watch.watchFolder,
     selectMaxEffort,
     enableTeamwork,
@@ -168,7 +172,7 @@ function tip(options: TipOptions = {}) {
   })
   const view = render(<FirstBuildTip {...props()} />)
   return {
-    ...watch, session, directory, team, selectMaxEffort, enableTeamwork, dismiss,
+    ...watch, session, directory, team, usedUp, selectMaxEffort, enableTeamwork, dismiss,
     rerender: (overrides: Partial<Pick<FirstBuildTipProps, 'menuOpen' | 'locked'>>) => { view.rerender(<FirstBuildTip {...props(overrides)} />) },
   }
 }
@@ -326,5 +330,27 @@ describe('FirstBuildTip', () => {
     })
     expect(card()).not.toBeNull()
     expect(view.dismiss).not.toHaveBeenCalled()
+  })
+
+  it('waits for the account, stays away while its AI usage is used up, and returns once it has usage again', async () => {
+    const view = tip({ usedUp: undefined })
+    await settle()
+    expect(card()).toBeNull()
+    act(() => { view.usedUp.set(true) })
+    await settle()
+    expect(card()).toBeNull()
+    expect(view.folders).toEqual([])
+    act(() => { view.usedUp.set(false) })
+    await settle()
+    expect(card()).not.toBeNull()
+    act(() => { view.usedUp.set(true) })
+    expect(card()).toBeNull()
+    expect(view.dismiss).not.toHaveBeenCalled()
+  })
+
+  it('shows on a model of another provider, which needs no AI usage of the account', async () => {
+    tip({ usedUp: true, provider: 'deepseek-official' })
+    await settle()
+    expect(card()).not.toBeNull()
   })
 })

@@ -29,3 +29,19 @@
     display: none;
   }
 }
+
+/* WASD Engine: beside a game project's actions, for which the title row sets the
+   property (ui-conversation, ConversationRoot.module.css), the label yields
+   before any of theirs does. Every language but English and Chinese needs the
+   room earlier. */
+@container (540px < width <= 1230px) {
+  :global(html:not(:lang(en), :lang(zh))) .label {
+    display: var(--dsh-header-beside-actions-display, inline-flex);
+  }
+}
+
+@container (540px < width <= 1070px) {
+  .label {
+    display: var(--dsh-header-beside-actions-display, inline-flex);
+  }
+}

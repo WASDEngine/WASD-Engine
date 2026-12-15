@@ -5,7 +5,8 @@
  * Web build and an export send their own prompts. A project whose game another folder on this computer
  * releases, as a copy's does, names that folder, and Release as a new game asks the agent for a new game. An answer
  * that ends with a share card's block shows the card below it instead of the block, the card's Share on Explore sends
- * the same share prompt, and a reloaded window shows the recorded choice instead of the card's buttons.
+ * the same share prompt, and a reloaded window shows the recorded choice instead of the card's buttons. In a narrow
+ * window the New Session row and the header show every button whole, and the header keeps room for the title.
  */
 import { createHash } from 'node:crypto'
 import { mkdir, realpath, stat, writeFile } from 'node:fs/promises'
@@ -16,7 +17,7 @@ import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
-import { newEnglishPage, saveFailureShot } from './support.ts'
+import { newEnglishPage, saveFailureShot, startWithSessionPanelHidden } from './support.ts'
 
 const PROVIDER = 'wasd-export-share-web-test'
 const MODEL = 'scripted'
@@ -74,6 +75,25 @@ function prompted(adapter: AnsweringAdapter, text: string): boolean {
     .some(block => block.type === 'text' && block.text === text) === true
 }
 
+/**
+ * The buttons that the window does not show whole: cut off by the window or a clipping box, or covered by another control.
+ * @param page - the page.
+ * @param selector - selects the buttons.
+ * @returns their accessible names, or `none` while the page has no such button.
+ */
+async function cutOff(page: Page, selector: string): Promise<string[]> {
+  return page.evaluate((buttons) => {
+    const found = [...document.querySelectorAll<HTMLElement>(buttons)]
+    if (found.length === 0) return ['none']
+    return found.filter((button) => {
+      const box = button.getBoundingClientRect()
+      const middle = box.top + box.height / 2
+      return [box.left + 3, box.left + box.width / 2, box.right - 3]
+        .some(x => !button.contains(document.elementFromPoint(x, middle)))
+    }).map(button => button.getAttribute('aria-label') ?? button.textContent)
+  }, selector)
+}
+
 describe('web e2e: Export / Share button of a game project Session', () => {
   let scaffold: WebScaffold
   let browser: Browser
@@ -119,6 +139,33 @@ describe('web e2e: Export / Share button of a game project Session', () => {
     await scaffold?.close()
   })
 
+  /** A page in a browser of the given language, on the given Session. */
+  async function localizedPage(locale: string, session: SessionId): Promise<Page> {
+    const localized = await browser.newPage({ viewport: { width: 1280, height: 860 }, locale, timezoneId: 'Asia/Shanghai' })
+    await startWithSessionPanelHidden(localized)
+    await localized.addInitScript((id) => {
+      localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId: id }))
+    }, session)
+    await localized.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    return localized
+  }
+
+  it.each([['en-US', 'Export / Share'], ['ru-RU', 'Экспорт / Поделиться']])('shows the buttons of the New Session row whole on a phone in %s', async (locale, label) => {
+    const phone = await localizedPage(locale, SESSION)
+    onTestFailed(() => saveFailureShot(phone, `web-e2e-wasd-new-session-row-${locale}`))
+    const button = phone.locator('button[data-placement="newSession"]', { hasText: label })
+    await button.waitFor({ timeout: 30_000 })
+    const preset = phone.locator('[class*="heroWorkspaceRow"] button[aria-haspopup]').last()
+    for (const width of [1280, 520, 390, 360]) {
+      await phone.setViewportSize({ width, height: 860 })
+      await expect.poll(() => cutOff(phone, 'button[data-placement="newSession"]'), { message: `${width}px` }).toEqual([])
+      // Beside the pickers in a wide window, below them in a narrow one.
+      const [options, picker] = [await button.boundingBox(), await preset.boundingBox()]
+      expect(options!.y >= picker!.y + picker!.height, `${width}px`).toBe(width !== 1280)
+    }
+    await phone.close()
+  }, 120_000)
+
   it('offers Export / Share in the New Session row of a blank Session, and in the header once the share prompt starts it', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-wasd-export-share-button'))
     // Create devlog shares both placements.
@@ -142,6 +189,34 @@ describe('web e2e: Export / Share button of a game project Session', () => {
     expect(await headerButton.textContent()).toBe('Export / Share')
     expect(await newSessionButton.count()).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
+  }, 120_000)
+
+  it.each([['en-US', 'Export / Share'], ['ru-RU', 'Экспорт / Поделиться']])('shows the header\'s buttons whole and a readable title in every window width in %s', async (locale, label) => {
+    const narrow = await localizedPage(locale, SESSION)
+    onTestFailed(() => saveFailureShot(narrow, `web-e2e-wasd-header-actions-${locale}`))
+    const buttons = '[data-slot="conversation.session.header.actions"] button'
+    const share = narrow.locator(buttons, { hasText: label })
+    await share.waitFor({ timeout: 30_000 })
+    const lines: Record<number, string> = {}
+    for (const width of [1680, 1280, 1024, 768, 520, 390, 360]) {
+      await narrow.setViewportSize({ width, height: 860 })
+      await expect.poll(() => cutOff(narrow, buttons), { message: `${width}px` }).toEqual([])
+      // Export / Share keeps its words in every width.
+      expect(await share.innerText(), `${width}px`).toBe(label)
+      const title = await narrow.evaluate(() => {
+        const actions = document.querySelector('[data-slot="conversation.session.header.actions"]')!.parentElement!
+        const current = actions.previousElementSibling!.querySelector('[class*="crumbCurrent"]')!.getBoundingClientRect()
+        return { width: current.width, above: current.bottom <= actions.getBoundingClientRect().top }
+      })
+      // Room for a word or two of a long title.
+      expect(title.width, `${width}px`).toBeGreaterThanOrEqual(60)
+      lines[width] = title.above ? 'below the title' : 'beside the title'
+    }
+    expect(lines).toEqual({
+      1680: 'beside the title', 1280: 'beside the title',
+      1024: 'below the title', 768: 'below the title', 520: 'below the title', 390: 'below the title', 360: 'below the title',
+    })
+    await narrow.close()
   }, 120_000)
 
   it('asks the agent for a private link with the downloads only when the user unchecks Web, and for an export to desktop, the Web, and Android', async () => {
