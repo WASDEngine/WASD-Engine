@@ -1,5 +1,6 @@
 /* ACE Music's credit: the link in the color and weight of a message's links, at the size of the text around it, and the
-   Turn's line in the Chat's secondary text, the size and color of its tool summaries and hints. */
+   Turn's line at the size of the Chat's secondary text, in the darker secondary label color of the Audio tab's credit,
+   which keeps it legible (5.8:1 in the light theme) as ACE Music's license asks. */
 
 .link {
   color: var(--dsw-alias-link);
@@ -24,7 +25,7 @@
 
 .turnLine {
   margin: 0;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   font-size: var(--dsh-content-font-size-secondary, 13px);
   line-height: calc(18px + var(--dsh-content-font-delta-secondary, 0px));
 }
