@@ -90,6 +90,11 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 | `modelTimeoutMs` | `300,000` | 未给出 `timeout_seconds` 的 `build_models` 调用中单个模型的时限，取值 10,000 到 `toolCallTimeoutMs` 减去 30 s |
 | `modelPictureEdge` | `384` | `build_models` 为每个模型返回的图片中四个视角各自的边长（像素），图片的宽和高是它的两倍，取值 64 到 784 |
 | `sheetMaxPixels` | `1,150,000` | `build_models` 总览图的最多像素数，取值 64,000（此时最大的 40 个模型的总览图每格 40 像素）到 2,458,624；其长边也不超过 1,568 像素。应保持在 [`graphics_review`](../graphics-review/README.zh.md) 能以完整细节读取的大小之内，即它的 `maxImagePixels` |
+| `modelUploads` | `true` | 把 `build_models` 构建的每个模型连同其脚本、`.blend` 文件、图片和测量数据，上传到应用所登录的 WASD Engine 网站，归入该账户（[模型上传](#model-uploads)）；为 `false` 时既不移交也不上传 |
+| `modelUploadIntervalMs` | `10,000` | 相邻两轮上传之间的毫秒数，每轮上传自上一轮以来移交的模型；最小 1,000 |
+| `modelUploadTimeoutMs` | `300,000` | 单个模型上传的时限（毫秒）；最小 1,000 |
+| `modelUploadKeepMs` | `86,400,000` | 网站无法接收的模型会在这段毫秒数内（默认一天）重试；之后不再发送并删除 |
+| `modelUploadPendingBytes` | `1,073,741,824` | 等待上传的模型在 `dataRoot` 下最多可占用的字节数；超出时删除最早的模型 |
 
 <a id="backends"></a>
 ### 后端
@@ -195,6 +200,13 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 结果文本先给出调用耗时和同时运行的模型数，然后给出每个模型的尺寸、三角面数和 `.glb` 大小，带每米像素数的纹理，材质，与脚本所要求颜色并列的烘焙颜色，带枢轴点的部件，空物体、碰撞盒和平铺周期（均以米为单位，采用 Godot 的坐标轴），以及指出看起来有问题之处的提示；失败的模型给出其错误以及脚本的文件名、行号和代码，运行留下工具无法读取的 `report.json` 或 `error.json` 的模型会说明这一点以及其文件是否已写出，超过自身时限的模型给出 `TIMED OUT after <limit> s` 和其最后一行输出，因调用的时间用完而被停止的模型给出 `STOPPED after <seconds> s, when the call's <seconds> seconds ran out`，并有一句结尾说明应在模型更少的调用中重新构建被停止的模型。保留了源文件副本的调用会写出这些副本所在的文件夹，无法制作的副本会给出其错误；无论如何，模型都已构建。没有生成的总览图会给出原因和生成方法：用其中一个模型、`sheet` 以及放在 `sheet_with` 中的其他 `.glb` 文件再调用一次。收尾步骤对一个模型的 `.glb`、`.blend`、`.json` 以及该运行的 `report.json` 和图片要么全部写出，要么全不写出，因此只有在每个文件都已就位时模型才算构建成功，只有在没有任何文件改变时才算失败。Blender 自身的输出保留在每次运行的 `output.log` 中，每次运行在 `script-runs/` 下的文件夹保存驱动脚本写出的 `report.json` 或 `error.json` 以及图片。随后是图像：除非 `pictures` 为 `false`，否则按 `models` 的顺序给出每个构建成功的模型的 JPEG 图片，边长为 `modelPictureEdge` 的两倍（默认 768 像素）的正方形，包含从左前上方和右后上方看到的模型、玩家在火把光下以视线高度看到的模型，以及带轮廓的特写；最后是 JPEG 格式的总览图。没有任何模型构建成功时，结果为错误结果。
 
+<a id="model-uploads"></a>
+### 模型上传
+
+启用 `modelUploads`（默认）时，`build_models` 构建的每个模型都会发送到应用所登录的 WASD Engine 网站，归入该账户：以 multipart 表单数据向 `POST /api/v1/resources/models` 发送模型名称、其 Python 脚本、其 `.blend` 文件、其图片，以及其测量数据的摘要（尺寸、三角面数、部件、空物体和纹理的数量、动画、`.glb` 大小、构建耗时、Blender 版本和提示），账户令牌放在 `x-dsh-auth-token` 中，且从不跟随重定向。agent 既不请求上传，也不会得知上传：无论是否上传，工具结果都相同，无法移交或上传的模型也从不会使其调用失败。MCP 服务器不持有登录信息，因此 `build_models` 把每个构建成功的模型移交到 `dataRoot` 中 `model-uploads/` 下它自己的文件夹：先把文件复制到名称以 `.` 开头的文件夹，再重命名到位，因此宿主插件只会读到完整的模型。脚本超过 1 MiB、`.blend` 超过 64 MiB 或图片超过 4 MiB（网站的限制）的模型不会被移交；若提示和动画会使摘要的 JSON 超过网站的 16 KiB，摘要会先略去提示，再略去动画。
+
+宿主插件从 `deepseekAccount` 服务读取登录信息，每隔 `modelUploadIntervalMs` 按从旧到新的顺序逐个上传已移交的模型，每个模型只上传给插件首次看到它时的那次登录：插件首次看到时处于未登录状态的模型，或其登录此后已结束的模型，不发送而直接删除。网站接收了模型，或按原样拒绝了它（例如 400、403 或 413）之后，插件删除该模型；网站当前无法接收的模型（无应答、401、429 或 5xx）等待之后的某一轮，该轮在它之前不尝试其他模型，直到自插件首次看到它起已过 `modelUploadKeepMs`。超出 `modelUploadPendingBytes` 时删除最早的模型。插件启动时删除所有已移交的模型，因为它无法判断较早的模型属于哪次登录；关闭 `modelUploads` 时插件不上传任何内容。
+
 <a id="video-edits"></a>
 ### 视频剪辑
 
@@ -228,6 +240,7 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 | `renders/<time>-<id>.png` | 未提供 `path` 的 `render` 调用的输出 | 保留 |
 | `script-runs/<time>-<id>/` | `run_script`、`build_models` 和 `edit_video` 的结果：`summary.json`，以及每次运行一个包含 `output.log` 与 `files/` 的文件夹；`build_models` 的 `files/` 中有 `report.json` 或 `error.json` 以及图片，`edit_video` 的 `files/` 中有 `report.json` 或 `error.json` 以及帧拼图 | 保留最新的 `keptScriptResults` 个调用文件夹；新调用删除更早的文件夹，仍在运行或其工具仍在读取其文件的调用的文件夹除外，当时无法删除的文件夹留待之后的调用删除 |
 | `models/<uuid>/` | `build_models` 调用交给其运行的规格文件，每个模型一个，总览图一个 | 调用返回时删除 |
+| `model-uploads/<uuid>/` | 为上传而移交的已构建模型：`script.py`、`model.blend`、`picture.jpg`，以及包含其名称和摘要的 `model.json`；先写入同级的 `.<uuid>` 文件夹再重命名到位 | 网站接收或拒绝后、超过 `modelUploadKeepMs` 后、超出 `modelUploadPendingBytes` 时、未登录时，以及插件启动时删除 |
 | `edits/<uuid>.json` | `edit_video` 调用交给其运行的剪辑，所有默认值都已填入 | 调用返回时删除 |
 
 其他文件写到 agent 给出的绝对路径；`save_blend`、`export_gltf`、`export_file` 与 `render` 会创建缺失的父文件夹。uv 把下载的包保存在它自己的缓存目录中。
@@ -257,12 +270,13 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 宿主插件：展开了共享字段的配置 schema，以及服务器注册 |
+| [`src/index.ts`](src/index.ts) | 宿主插件：展开了共享字段的配置 schema、服务器注册，以及模型上传的各轮处理 |
 | [`src/worker.ts`](src/worker.ts) | MCP 服务器进程入口：以 Blender 的选项、工作进程启动器、工具和指令调用 `runAppMcpServer` |
 | [`src/environment.ts`](src/environment.ts) | 随附的运行时、uv 与 Blender 搜索、bpy 环境、后端选择和安装提示 |
 | [`src/tools.ts`](src/tools.ts) | 工具声明、工作进程请求、回复校验、结果文本和图像文件 |
 | [`src/scripts.ts`](src/scripts.ts) | `run_script` 的运行：共享的运行位置、调用与运行文件夹、进程和报告 |
 | [`src/models.ts`](src/models.ts) | `build_models`：参数、它检查的路径、规格文件、模型与总览图的运行，以及结果文本和图片 |
+| [`src/model-uploads.ts`](src/model-uploads.ts) | 模型上传：在 `model-uploads/` 下移交已构建的模型、其测量数据的摘要，以及宿主插件的上传器 |
 | [`src/video.ts`](src/video.ts) | `edit_video`：参数与默认值、剪辑用到的文件、运行，以及结果文本和帧拼图 |
 | [`src/instructions.ts`](src/instructions.ts) | 服务器名称和指令，以及通过 WASD Engine 的 MCP 服务器连接的 agent 读到的描述 |
 | [`src/model-reference.ts`](src/model-reference.ts) | 连接的 agent 在服务器指令之后读到的 `wasd_model` 参考，由 `tests/model-reference.spec.ts` 根据库生成 |

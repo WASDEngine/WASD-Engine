@@ -55,6 +55,7 @@ it('registers the wasd_blender stdio server with its options and removes it when
       maxWorkers: 4, workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 600_000,
       workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
       executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
+      modelUploads: true,
     })
     await fiber.dispose()
     expect(manager.registered.size).toBe(0)
@@ -114,6 +115,8 @@ it('validates versions, backends, budgets, preview sizes, and the options of bui
     workerMemoryBytes: 8 * 1024 ** 3, workerCores: 4, minAvailableMemoryBytes: 1024 ** 3, workerIdleTimeoutMs: 600_000,
     workerReclaimIdleMs: 120_000, addonStore: '', maxScripts: 4, scriptMemoryBytes: 2 * 1024 ** 3, scriptCores: 2, keptScriptResults: 20, scriptLogBytes: 16 * 1024 ** 2,
     executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
+    modelUploads: true,
+    modelUploadIntervalMs: 10_000, modelUploadTimeoutMs: 300_000, modelUploadKeepMs: 86_400_000, modelUploadPendingBytes: 1024 ** 3,
   })
   expect(Blender.Config({ dataRoot: '/d', executePreviewEdge: 64, executePreviewMaxEdge: AGENT_IMAGE_MAX_EDGE }))
     .toMatchObject({ executePreviewEdge: 64, executePreviewMaxEdge: AGENT_IMAGE_MAX_EDGE })
@@ -123,7 +126,8 @@ it('validates versions, backends, budgets, preview sizes, and the options of bui
     { dataRoot: '/d', requestTimeoutMs: 0 }, { dataRoot: '/d', toolCallTimeoutMs: 2_147_483_648 }, { dataRoot: '/d', startupTimeoutMs: 0 }, { dataRoot: '/d', maxLogBytes: 0 },
     { dataRoot: '/d', executePreviewEdge: 63 }, { dataRoot: '/d', executePreviewMaxEdge: AGENT_IMAGE_MAX_EDGE + 1 },
     { dataRoot: '/d', modelTimeoutMs: 9999 }, { dataRoot: '/d', modelPictureEdge: 785 }, { dataRoot: '/d', sheetMaxPixels: 63_999 },
-    { dataRoot: '/d', sheetMaxPixels: AGENT_IMAGE_MAX_EDGE ** 2 + 1 }]) {
+    { dataRoot: '/d', sheetMaxPixels: AGENT_IMAGE_MAX_EDGE ** 2 + 1 }, { dataRoot: '/d', modelUploads: 'yes' },
+    { dataRoot: '/d', modelUploadIntervalMs: 999 }, { dataRoot: '/d', modelUploadTimeoutMs: 999 }, { dataRoot: '/d', modelUploadKeepMs: 0 }]) {
     expect(() => Blender.Config(invalid as never)).toThrow()
   }
 })

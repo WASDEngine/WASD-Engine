@@ -21,6 +21,7 @@ const tools = blenderTools({
   run: () => Promise.reject(new Error('no script runs in this spec')), runAndRead: () => Promise.reject(new Error('no script runs in this spec')),
 }, {
   executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
+  modelUploads: false,
 }, new SourceCopies())
 
 it('names the server wasd_blender, so the model calls mcp__wasd_blender__<tool>', () => {
