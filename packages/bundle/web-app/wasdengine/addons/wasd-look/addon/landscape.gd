@@ -11,6 +11,8 @@ const Views := preload("res://addons/wasd_look/composition.gd")
 @export var world_seed := 281
 @export_range(240.0, 1600.0) var lake_span := 540.0
 @export_range(0.1, 0.65) var relief := 0.39
+## How strongly fault lines and gullies cut into the ridges above the lake.
+@export_range(0.0, 1.5) var ruggedness := 1.0
 @export_range(0.0, 2.0) var ground_cover := 1.0
 @export_range(0.0, 2.0) var woodland := 1.0
 @export_range(0.0, 1.5) var snow_line := 0.79
@@ -36,6 +38,7 @@ func generate() -> void:
 	_world.name = "Basin"
 	add_child(_world)
 	ground = Ground.new(world_seed, clampf(lake_span, 240.0, 1600.0), clampf(relief, 0.1, 0.65))
+	ground.ruggedness = clampf(ruggedness, 0.0, 1.5)
 	var materials := Surfaces.new(maps, ground.summit * snow_line, global_position.y)
 	var bed := MeshInstance3D.new()
 	bed.name = "Watershed"
@@ -59,7 +62,7 @@ func fill_lake(water: Node3D, mirror := true) -> void:
 	var span := ground.span
 	water.global_transform = global_transform.translated_local(Vector3(0.49 * span, 0, 0))
 	water.set("size", Vector2(span * 1.36, span * 1.55))
-	Surfaces.lake(water, span, mirror)
+	Surfaces.lake(water, span, mirror, true)
 
 
 ## Trail point in world coordinates. Distance increases toward local -Z.

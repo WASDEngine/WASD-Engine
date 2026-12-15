@@ -27,7 +27,7 @@ The agent gets Godot and Blender add-ons, WASD Engine's own and third-party ones
 
 With WASD Look enabled, `workspace/game-project-created` marks a new folder with `.wasdengine/visuals.pending`. On the first run or export, `godot/prepare-project` installs the pack under a file lock and consumes the marker. Existing projects and a removed pack stay as they are. Set `visuals/enabled=false` under `[wasd]` to opt out before first play. In an unlit 3D world, F8 changes style and quality during play. The WASD Look guide covers the settings, material maps, local probes and the Polish Lighting script for static levels.
 
-For outdoor scenes, the [WASD Look guide](../../bundle/web-app/wasdengine/addons/wasd-look/SKILL.md) describes the seeded landscape, surface maps, camera placement and on-demand frame checks. Natural and Cinematic adapt to large terrain unless `visuals/adaptive=false`. Landscape generation is opt-in. Frame checks read the active viewport locally when called.
+For outdoor scenes, the [WASD Look guide](../../bundle/web-app/wasdengine/addons/wasd-look/SKILL.md) describes the seeded landscape, surface maps, camera placement and on-demand frame checks. Natural and Cinematic adapt to large terrain unless `visuals/adaptive=false`. Landscape generation is opt-in. WASD Look 1.3 adds a `ruggedness` control for ridges and generates juniper sprays and distant pines. With WASD Water 1.1, `fill_lake()` enables perspective reflections. Frame checks read the active viewport locally when called.
 
 ### Default composition
 

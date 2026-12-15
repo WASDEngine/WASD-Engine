@@ -71,6 +71,7 @@ func sea_bed() -> MeshInstance3D:
 			for index: int in [corner, corner + 1, corner + cells + 1, corner + 1, corner + cells + 2, corner + cells + 1]:
 				surface.add_index(index)
 	var bed := MeshInstance3D.new()
+	bed.layers = 2
 	bed.mesh = surface.commit()
 	var sand := StandardMaterial3D.new()
 	sand.albedo_color = Color(0.72, 0.62, 0.42)
@@ -250,8 +251,11 @@ func run() -> void:
 	camera.position = Vector3(6, 3.0, -4)
 	camera.look_at(Vector3(6, 1.0, 24))
 	var seen := {}
-	for mode: int in [WasdWater3D.Reflection.SKY, WasdWater3D.Reflection.SCREEN, WasdWater3D.Reflection.PLANAR]:
-		lagoon.reflection = mode
+	const WIDE := 3
+	for mode: int in [WasdWater3D.Reflection.SKY, WasdWater3D.Reflection.SCREEN, WasdWater3D.Reflection.PLANAR, WIDE]:
+		lagoon.perspective_reflection = mode == WIDE
+		lagoon.reflection_layers = 1
+		lagoon.reflection = WasdWater3D.Reflection.PLANAR if mode == WIDE else mode
 		await seconds(0.15)
 		var image: Image = await picture()
 		# The pillar's mirror image lies where a pillar under the water would be seen. A block of pixels is read,
@@ -270,6 +274,14 @@ func run() -> void:
 	check(plain < 0.05, "the pillar shows in the water without a scene reflection: %s" % [seen])
 	check(seen[WasdWater3D.Reflection.SCREEN] - plain > 0.1, "the SCREEN reflection does not mirror the pillar: %s" % [seen])
 	check(seen[WasdWater3D.Reflection.PLANAR] - plain > 0.1, "the PLANAR reflection does not mirror the pillar: %s" % [seen])
+	check(seen[WIDE] - plain > 0.1, "the perspective mirror missed the pillar: %s" % [seen])
+	var mirror: Camera3D = lagoon.get("_mirror_camera")
+	check(mirror.cull_mask == 1 and mirror.projection == Camera3D.PROJECTION_PERSPECTIVE, "wrong mirror mask or projection")
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	await frames(3)
+	check(mirror.projection == Camera3D.PROJECTION_FRUSTUM, "orthographic view needs the level mirror")
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	lagoon.perspective_reflection = false
 	check(lagoon.layers == 1 << 19 and lagoon.get_node_or_null("^Mirror") == null, "a PLANAR water is not on render layer 20")
 	lagoon.reflection = WasdWater3D.Reflection.SKY
 	check(lagoon.layers == 1, "the water did not return to render layer 1 after PLANAR")

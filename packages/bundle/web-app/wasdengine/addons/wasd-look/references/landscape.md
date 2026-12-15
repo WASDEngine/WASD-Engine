@@ -7,6 +7,7 @@ var land := WasdLandscape3D.new()
 land.world_seed = 395
 land.lake_span = 540.0
 land.relief = 0.39
+land.ruggedness = 1.0
 add_child(land)
 land.fill_lake(WasdWater3D.new()) # Requires wasd-water
 var spawn := land.trail(0.0)
@@ -14,6 +15,10 @@ var facing := land.compose(0.0, 4.0)
 ```
 
 Keep the landscape level and unscaled. Local +X faces the water and -Z follows the trail. Adjust ground_cover and woodland between 0 and 2, or snow_line as a fraction of relief height. Set maps to a texture dictionary keyed by granite, strata (a second rock pattern), granite_normal, bark, bark_normal, meadow, soil, soil_normal and gravel. Use seamless color maps and OpenGL normals. WasdOutdoorMaterials also makes individual terrain(), terrain(true) for wet stone, foliage(), bark() and lake() materials or settings.
+
+Set `ruggedness` from 0 to 1.5 to vary the strength of faults and gullies without moving the trail. The seed controls the ridge profile, branching juniper sprays, distant pine silhouettes and grass clumps. Trail plants and shore rocks have separate random sequences so changes in distant tree density do not reshuffle them. Regenerating with a different pack version can change the scene.
+
+With WASD Water 1.1, `fill_lake()` enables perspective reflections for wide lakes. The mirror follows the camera and excludes render layer 20. The terrain shader clips submerged surfaces for that view. Exclude additional underwater props with `reflection_layers`. For custom bottoms without clipping, set `water.perspective_reflection = false` after filling. For a custom clipped bed, pass `true` as the fourth argument of `WasdOutdoorMaterials.lake()` to opt in. Orthographic views use the original plane projection. Use `fill_lake(water, false)` to skip the second camera.
 
 trail(metres) and compose(metres, boom) return a world point and forward direction. Use local coordinates for height_at(x,z), walk(position, motion) and camera_position(target, desired). The latter two avoid solid scenery along the trail. Use separate colliders for rigid bodies. To omit grass, pebbles and flowers from the mirror pass, set land.detail_layer to 2 and water.reflection_layers to 1 in a project that reserves layer 2 for these details. Set the camera far plane beyond the skyline. Call generate() to rebuild this node's scenery after changing parameters, then fill_lake again with the same water node.
 

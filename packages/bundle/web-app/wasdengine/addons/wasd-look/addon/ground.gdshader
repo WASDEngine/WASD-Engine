@@ -19,6 +19,7 @@ uniform bool use_meadow;
 uniform float water_level = 0.0;
 uniform float snow_line = 200.0;
 uniform bool stone_only = false;
+const uint WATER_LAYER = 1u << 19u;
 varying vec3 world;
 varying vec3 up;
 
@@ -48,6 +49,11 @@ void fragment() {
 	vec3 w = pow(mix(abs(n), abs(face), 0.56),vec3(3.0));
 	w /= dot(w,vec3(1.0));
 	float h = world.y - water_level;
+	// WASD Water reserves layer 20. Its reflected eye is below water and excludes
+	// that layer. Clip the lake floor and submerged rock without cropping the normal view.
+	if (h < 0.0 && CAMERA_POSITION_WORLD.y < water_level && (CAMERA_VISIBLE_LAYERS & WATER_LAYER) == 0u) {
+		discard;
+	}
 	vec2 loc = world.xz + world.y*0.48;
 	float pattern = grain(loc*0.56)*0.60 + grain(loc*3.8)*0.26 + grain(loc*17.0)*0.14;
 	float wet = 1.0 - smoothstep(0.0,0.31,h + (pattern-0.5)*0.14);
@@ -77,6 +83,10 @@ void fragment() {
 		vec2 dz = texture(granite_normal,p.xy).rg*2.0-1.0;
 		bump = vec3(0.0,-dx.y,dx.x)*w.x + vec3(dy.x,0.0,-dy.y)*w.y + vec3(dz.x,-dz.y,0.0)*w.z;
 	}
+	if (stone_only) {
+		float moss = smoothstep(0.49,0.73,n.y)*smoothstep(0.49,0.71,mottled*0.39+pattern*0.61);
+		mineral = mix(mineral*vec3(1.12,1.13,1.16),vec3(0.106,0.124,0.039),moss*0.78);
+	}
 	vec3 base = mineral;
 	if(!stone_only) {
 		vec2 uv = world.xz * 0.42;
@@ -90,18 +100,29 @@ void fragment() {
 		earth = mix(stones,earth,smoothstep(0.18,0.83,h+pattern*0.45));
 		earth *= 0.51 + COLOR.g*0.66 + pattern*0.32;
 		float spine = grain(loc*0.052 + vec2(grain(loc*0.08))*0.3);
-		earth = mix(earth,earth*vec3(0.28,0.44,0.40),far_weight);
+		earth = mix(earth,earth*vec3(0.21,0.32,0.38),far_weight);
 		float alpine = smoothstep(0.14,0.87,h/max(snow_line,1.0));
 		float rock = smoothstep(0.16,0.46,slope+alpine*0.39+(COLOR.g-0.5)*0.36);
 		vec3 cliff = mix(vec3(0.126,0.138,0.157),vec3(0.38,0.348,0.307),spine);
 		vec3 wall = use_strata ? planes(strata,p*0.074,w) : planes(granite,p*0.085,w);
-		float fracture = grain(loc*0.29+vec2(grain(loc*0.081)));
-		cliff *= (0.56 + COLOR.g * 0.31 + fracture * 0.46);
-		if(use_granite || use_strata) { cliff *= 0.59 + wall*1.5; }
-		vec3 crag = mix(mineral,cliff,far_weight) * mix(vec3(0.47,0.51,0.56),vec3(0.93,0.88,0.83),COLOR.b);
+		// Follow tilted bedding across slopes. Break the snow line on bare faces and
+		// collect snow on ledges and in sheltered gullies.
+		vec2 slab = vec2(world.x*0.82 + world.z*0.57 + h*0.21, h + world.z*0.21);
+		float joint = grain(slab*vec2(0.18,0.057) + grain(slab*0.29)*0.52);
+		float breakage = grain(slab*0.45) * 0.45 + grain(slab*0.81) * 0.19 + grain(slab*0.106) * 0.36;
+		float shade = smoothstep(0.29,0.69,breakage*0.48+joint*0.52);
+		cliff *= mix(vec3(0.24,0.27,0.33),vec3(1.44,1.38,1.31),shade);
+		if(use_granite || use_strata) { cliff *= 0.53 + wall*1.85; }
+		vec3 crag = mix(mineral,cliff,far_weight) * mix(vec3(0.43,0.49,0.56),vec3(1.02,0.94,0.87),COLOR.b);
 		base = mix(earth,crag,rock);
-		float snow = smoothstep(1.01,1.26,h/max(snow_line,1.0) + COLOR.g*0.28 - slope*0.59 - 0.12);
-		base = mix(base,vec3(0.84,0.9,0.98),snow);
+		float deposit = h/max(snow_line,1.0) + (COLOR.g-0.5)*0.26 - slope*0.72;
+		deposit += (breakage-0.5)*0.43 + (0.5-joint)*0.25;
+		float snow = smoothstep(0.887,1.037,deposit);
+		base = mix(base,vec3(0.84,0.9,0.98)*(0.75+0.36*breakage),snow);
+		if (use_granite_normal) {
+			vec2 relief = texture(granite_normal,slab*0.026).rg*2.0-1.0;
+			bump = mix(bump,vec3(0.82*relief.x,-relief.y,0.57*relief.x)*2.65,far_weight*(1.0-snow*0.8));
+		}
 		vec2 dirt = use_soil_normal ? texture(soil_normal,uv).rg*2.0-1.0 : vec2(0.0);
 		bump = mix(vec3(dirt.x,0.0,-dirt.y),bump,rock);
 	}

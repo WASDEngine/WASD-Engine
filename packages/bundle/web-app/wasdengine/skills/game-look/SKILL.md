@@ -30,7 +30,7 @@ Five lines in the design document, before any scene:
 
 Keep characters, textures, lighting and UI in the same style.
 
-For mountain lakes or woodland trails, start with WasdLandscape3D and wasd-water. Read the wasd-look landscape guide. Vary the seed, relief and cover. Use texture maps with WasdOutdoorMaterials. Frame the path and peak with land.compose() and avoid obstacles with land.camera_position(). For other layouts use WasdComposition.choose().
+For mountain lakes or woodland trails, start with WasdLandscape3D and wasd-water. Read the wasd-look landscape guide. Vary the seed, relief, ruggedness and cover. Use land.fill_lake(water) for perspective reflections on desktop. Use texture maps with WasdOutdoorMaterials. Frame the path and peak with land.compose() and avoid obstacles with land.camera_position(). For other layouts use WasdComposition.choose().
 
 ## 2. Light: `wasd-look`
 
@@ -72,7 +72,7 @@ The `WasdPost` ties a finished picture together but cannot make a badly lit scen
 
 ## Check
 
-1. Run `godot_play` at spawn, on the route and facing the scene's focal point. Pair each shot with a code step `return await WasdShotReview.capture(root.get_camera_3d())` when WASD Look 1.2 is installed. Pass key subject positions as the second argument to test framing. Check Web separately when requested.
+1. Run `godot_play` at spawn, on the route and facing the scene's focal point. Pair each shot with a code step `return await WasdShotReview.capture(root.get_camera_3d())` with WASD Look 1.2 or later. Pass key subject positions as the second argument to test framing. Check Web separately when requested.
 2. Look for anything left as the engine made it, for walls busier than what stands before them, and for the level's edge against the sky.
 3. Read the shot without colors: the player, the way on, and the goal must stand out by brightness alone, and no floor the player fights on reads black.
 4. Hold it beside the references of step 1 and name the largest difference; fix that one first. Repeat the same positions and compare the shots and measurements after each change. Keep the better result. Report unresolved defects. A clean numeric report alone cannot establish visual quality.

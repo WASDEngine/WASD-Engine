@@ -50,11 +50,13 @@ const GRAVITY := 9.81
 ## The render layer a water with a PLANAR reflection draws on. Its mirror camera leaves that layer out, so the
 ## water does not mirror itself.
 const MIRROR_HIDDEN_LAYER := 20
-## A PLANAR reflection's picture reaches at most this many times the camera's height over the water from the point
+## The plane-aligned picture reaches at most this many times the camera's height over the water from the point
 ## under the camera; farther water lies less than 0.6 degrees under the horizon. A wider picture needs a mirror
 ## frustum so close to 180 degrees that Godot cannot work out its corners for the light culler and directional
 ## shadows, and logs errors every frame.
 const MIRROR_REACH := 100.0
+## Leave a border around the reflected view for waves to sample at the screen edges.
+const MIRROR_OVERSCAN := 1.09
 ## The foam's built-in pattern: sea-foam lace, bright where foam shows first, drawn for this add-on with an image
 ## generator and made to tile in GIMP; like the rest of the add-on it is CC0. Without the file, noise stands in.
 const FOAM_PATTERN := "res://addons/wasd_water/foam.png"
@@ -255,13 +257,15 @@ const UNIFORMS: Array[StringName] = [
 	set(value):
 		reflection_steps = value
 		_uniform(&"reflection_steps", value)
-## SCREEN: how far a mirrored ray reaches. PLANAR: how far from the camera the mirrored water reaches, when the
-## water is larger than that, and at most 100 times the camera's height over the water; the picture's pixels spread
-## over twice that distance.
-@export_range(1.0, 1000.0, 1.0, "suffix:m") var reflection_distance := 80.0:
+## SCREEN ray length or PLANAR reach. The plane-aligned frustum also caps reach at
+## MIRROR_REACH times eye height. Perspective reflections fade to sky at this distance.
+@export_range(1.0, 1000.0, 1.0, "or_greater", "suffix:m") var reflection_distance := 80.0:
 	set(value):
 		reflection_distance = value
 		_uniform(&"reflection_distance", value)
+## PLANAR: follow a perspective view to preserve detail at the horizon. Exclude underwater
+## geometry via reflection_layers or clip it in the bed material (as WASD Look does).
+@export var perspective_reflection := false
 ## PLANAR: pixels along the longer side of the mirror camera's picture.
 @export_range(128, 4096, 1, "suffix:px") var reflection_resolution := 1024:
 	set(value):
@@ -649,16 +653,42 @@ func _reflection_changed() -> void:
 		layers = _layers_before
 
 
-## Puts the mirror camera under the surface, as far below it as the game's camera is above it, looking straight up
-## through the water's plane: what it sees through a point of the plane is what the surface mirrors there. It runs
-## right before each frame is drawn, so the mirror image never trails the camera.
+func _perspective_mirror(camera: Camera3D, eye: Vector3, level: float) -> void:
+	var size := camera.get_viewport().get_visible_rect().size
+	var scale_factor := reflection_resolution / maxf(1.0, maxf(size.x, size.y))
+	var pixels := Vector2i((size * scale_factor).round()).maxi(2)
+	if _mirror_viewport.size != pixels:
+		_mirror_viewport.size = pixels
+	# Reflect the eye and axes, then invert camera up to retain a right-handed basis.
+	var axes := camera.get_camera_transform().basis
+	axes.x = axes.x.bounce(Vector3.UP)
+	axes.y = -axes.y.bounce(Vector3.UP)
+	axes.z = axes.z.bounce(Vector3.UP)
+	eye.y = 2.0 * level - eye.y
+	_mirror_camera.global_transform = Transform3D(axes, eye)
+	_mirror_camera.keep_aspect = camera.keep_aspect
+	var half_angle := deg_to_rad(camera.fov) * 0.5
+	var angle := minf(179.0, 2.0 * rad_to_deg(atan(tan(half_angle) * MIRROR_OVERSCAN)))
+	_mirror_camera.set_perspective(angle, camera.near, camera.far)
+	_material.set_shader_parameter(&"planar_zoom", tan(half_angle) / tan(deg_to_rad(angle) * 0.5))
+
+
+## The default camera looks up through the water. The perspective option follows the player's
+## view, retaining its pixel density across wide lakes.
 func _update_mirror() -> void:
 	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if camera == null or _mirror_viewport == null:
 		return
-	var eye := camera.global_position
+	var eye := camera.get_camera_transform().origin
 	var level := global_position.y
 	var above := eye.y - level
+	_mirror_camera.environment = camera.environment
+	_mirror_camera.attributes = camera.attributes
+	if perspective_reflection and camera.projection == Camera3D.PROJECTION_PERSPECTIVE and above >= 0.05:
+		_mirror_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		_perspective_mirror(camera, eye, level)
+		return
+	_material.set_shader_parameter(&"planar_zoom", 0.0)
 	# The picture covers the whole of a small water, and a square around the camera on a large one.
 	var low := Vector2(eye.x - reflection_distance, eye.z - reflection_distance)
 	var high := Vector2(eye.x + reflection_distance, eye.z + reflection_distance)
@@ -685,8 +715,7 @@ func _update_mirror() -> void:
 	if _mirror_viewport.size != pixels:
 		_mirror_viewport.size = pixels
 	var middle := (low + high) * 0.5
-	_mirror_camera.environment = camera.environment
-	_mirror_camera.attributes = camera.attributes
+	_mirror_camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	# The camera's right is the world's +X and its up the world's +Z, so the picture maps onto the plane directly.
 	_mirror_camera.global_transform = Transform3D(Basis(Vector3.RIGHT, Vector3.BACK, Vector3.DOWN), Vector3(eye.x, level - above, eye.z))
 	# The near plane is the water's plane: nothing under the water is drawn into the mirror image.

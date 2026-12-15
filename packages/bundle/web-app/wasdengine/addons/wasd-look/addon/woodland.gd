@@ -2,6 +2,7 @@
 ## Clustered placement in terrain coordinates. Only the walking corridor needs solid obstacles.
 extends RefCounted
 
+const Sprays := preload("res://addons/wasd_look/sprays.gd")
 const Growth := preload("res://addons/wasd_look/growth.gd")
 const Ground := preload("res://addons/wasd_look/highlands.gd")
 const Materials := preload("res://addons/wasd_look/outdoors.gd")
@@ -34,17 +35,23 @@ func grow(root: Node3D, cover: float, density: float) -> void:
 		_models["Sedge%d" % i] = [_new().meadow(i, false), leaves, 27.0]
 		if i < 3:
 			_models["Flowers%d" % i] = [_new().meadow(i, true), leaves, 39.0]
+	_models.Rosette = [Growth.new(ground.noise.seed).rosette(), leaves, 35.0]
 	_models.Pebble = [_new().stone(2), granite, 39.0]
 	if density > 0.0:
 		var bark := surfaces.bark()
-		var tips := surfaces.foliage(_new().needles(), 0.023)
+		var tips := surfaces.foliage(Sprays.new(_rng.randi()).atlas(), 0.023)
 		for i in 4:
 			var tree := _new().juniper(_new())
 			_models["Wood%d" % i] = [tree[0], bark, 152.0]
 			_models["Crown%d" % i] = [tree[1], tips, 152.0]
-		_models.Pines = [_new().conifer(), surfaces.foliage(null, 0.0), 0.0]
+		var pines := surfaces.foliage(Sprays.new(ground.noise.seed).atlas(true), 0.012)
+		pines.set_shader_parameter("distant", true)
+		_models.Pines = [_new().conifer(), pines, 0.0]
 		_forest(density)
+	# Changes in the distant forest must not move the boulders or trail plants.
+	_rng.seed = ground.noise.seed ^ 36751
 	_bank()
+	_rng.seed = ground.noise.seed ^ 25423
 	_carpet(cover)
 	_flush(root)
 
@@ -80,7 +87,7 @@ func _flush(root: Node3D) -> void:
 			node.multimesh = batch
 			node.material_override = data[1]
 			node.visibility_range_end = data[2]
-			if kind.begins_with("Sedge") or kind.begins_with("Flowers") or kind == "Pebble":
+			if kind == "Rosette" or kind.begins_with("Sedge") or kind.begins_with("Flowers") or kind == "Pebble":
 				node.layers = detail_layer
 			if kind == "Pines" or kind == "Pebble" or kind.begins_with("Flowers"):
 				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -149,17 +156,17 @@ func _forest(density: float) -> void:
 		if absf(z) <= ground.reach + 6.0 and absf(x) < 31.0:
 			continue
 		var p := ground.point(x, z)
-		var band := ground.n(x*0.019, z*0.019)
-		if p.y < 0.6 or p.y > (0.36+0.15*band)*ground.summit or band < -0.42:
+		var band := ground.n(x*0.019, z*0.019)*0.68 + ground.n(x*0.072,z*0.072)*0.39
+		if p.y < 0.37 or p.y > (0.36+0.15*band)*ground.summit or band < -0.42:
 			continue
 		if absf(ground.height(x+2, z)-p.y) > 1.66:
 			continue
 		for j in 3:
-			var q := ground.point(x + j * 1.8, z + _rng.randf_range(-2.6, 2.6))
-			if q.y <= 0.22:
+			var q := ground.point(x + _rng.randf_range(-3.9, 3.9), z + _rng.randf_range(-4.6, 4.6))
+			if q.y <= 0.22 or absf(q.y-p.y) > 3.0:
 				continue
-			var scale := _rng.randf_range(0.35, 0.86)
-			_place("Pines", q-Vector3.UP*0.35, Vector3(scale, scale*1.24, scale), _rng.randf()*TAU)
+			var scale := _rng.randf_range(0.285, 0.736)
+			_place("Pines", q-Vector3.UP*0.35, Vector3(scale, scale*1.17, scale), _rng.randf()*TAU)
 
 
 func _bank() -> void:
@@ -201,7 +208,9 @@ func _carpet(cover: float) -> void:
 			continue
 		var v := _rng.randi_range(0, 5)
 		var species := "Sedge%d" % v
-		if i%14 == 0 and patch>0.09:
+		if i%7 == 1 and patch > -0.24:
+			species = "Rosette"
+		elif i%14 == 0 and patch>0.09:
 			species = "Flowers%d" % posmod(floori(z*0.43 + x*0.78), 3)
 		var s := _rng.randf_range(0.62, 1.05)*(1.0+patch*0.41)
 		_place(species, p, Vector3(s, s*s, s), _rng.randf()*TAU)

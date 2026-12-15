@@ -379,7 +379,19 @@ func _run() -> void:
 	if hills.walk(start, Vector3.FORWARD * 0.08).z >= start.z:
 		return _fail("blocked trailhead")
 	var sample := hills.height_at(3, 15)
+	var peak := hills.ground.peak
+	var rough := hills.height_at(248.0, -264.0)
+	hills.ground.ruggedness = 0.0
+	if is_equal_approx(rough, hills.height_at(248.0, -264.0)) or not start.is_equal_approx(hills.trail(0)):
+		return _fail("ruggedness must affect the ridge and preserve the trail")
+	for group in ["Crown0", "Pines"]:
+		var batch := hills.get_node("Basin/"+group).get_child(0) as MultiMeshInstance3D
+		var tips: Texture2D = batch.material_override.get_shader_parameter("tips")
+		if tips == null or not tips.get_image().has_mipmaps() or tips.get_image().get_pixel(0,0).a > 0.0:
+			return _fail("missing transparent mipmapped foliage for "+group)
 	hills.generate()
+	if not peak.is_equal_approx(hills.ground.peak):
+		return _fail("ridge did not reproduce from the seed")
 	if not is_equal_approx(sample, hills.height_at(3, 15)) or hills.get_child_count() != 1:
 		return _fail("landscape regeneration")
 	WasdVisuals.configure(1, 1)

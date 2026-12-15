@@ -4,6 +4,7 @@ extends RefCounted
 
 var span: float
 var summit: float
+var ruggedness := 1.0
 var peak: Vector3
 var reach: float
 var noise := FastNoiseLite.new()
@@ -55,28 +56,44 @@ func height(x: float, z: float) -> float:
 		beach = lerpf(beach, path, near * (1.0 - smoothstep(0.92, 3.0, absf(x - trail_x(z)))))
 	if edge < 13.0:
 		return beach
-	# Warp the fold axes before summing ridges. The narrow higher octaves carve branching gullies.
-	var a := u + 0.082 * n(2.8 * u, 3.3 * v)
-	var b := v + 0.066 * n(3.7 * v, 3.5 * u)
-	var foothills := 0.20 + 0.15 * n(a * 2.6, b * 2.6)
-	var massif := maxf(0.0, 1.0 - Vector2((u - 1.02) * 1.12, (v + 1.08) * 1.88).length())
-	var ridge := 0.0
-	var weight := 0.27
-	var frequency := 2.74
+	return beach + summit * _range_height(u, v) * smoothstep(13.0, span * 0.54, edge)
+
+
+# Work along the crest and down the face. Overlapping spurs leave saddles between
+# peaks. The broad profile stays legible when smaller fractures are out of view.
+func _range_height(u: float, v: float) -> float:
+	var along := (u - 1.02) * 0.83 + (v + 1.08) * 0.56
+	var down := (v + 1.08) * 0.83 - (u - 1.02) * 0.56
+	var a := along + 0.055 * n(u * 2.7, v * 2.7) + 0.014 * n(11.1 * u, 9.4 * v)
+	var b := down + 0.097 * n(v * 2.6, u * 2.6)
+	var high := 0.795 - absf(a) * 1.24 - absf(b) * 1.63
+	var west := 0.61 - absf(a + 0.58) * 1.24 - absf(b + 0.22) * 1.35
+	var east := 0.49 - absf(a - 0.78) * 1.03 - absf(b - 0.07) * 1.19
+	var spur := 0.54 - absf(a-0.424)*1.48 - absf(b-0.09)*1.52
+	var crest := maxf(0.0, maxf(maxf(high, spur), maxf(west, east)))
+	var hills := 0.17 + 0.12 * n(a * 2.5, b * 2.9)
+	# Long tilted joints form cliffs. Smaller channels subdivide the buttresses.
+	var joints := n(a * 8.1 + b * 2.2, b * 3.8)
+	var scarp := smoothstep(-0.11, 0.13, joints) - 0.5
+	var cuts := scarp * 0.134
+	var weight := 0.24
+	var frequency := 3.4
 	for i in 6:
-		var fold := 1.0 - absf(n(a * frequency, b * frequency * 0.81))
-		ridge += (fold * fold - 0.43) * weight
-		weight *= 0.48
-		frequency *= 2.03
-	var mountain := maxf(0.012, foothills + massif * 0.88 + ridge * 0.84)
-	return beach + summit * mountain * smoothstep(13.0, span * 0.57, edge)
+		var fold := 1.0 - absf(n((a - b * 0.32) * frequency, b * frequency * 0.69))
+		cuts += (fold * fold - 0.43) * weight
+		weight *= 0.53
+		frequency *= 2.11
+	var relief := (0.47 + 0.48 * smoothstep(0.0, 0.55, crest)) * ruggedness
+	var mass := hills + crest + cuts * relief
+	# Exposed tips weather fastest. Limit isolated needles above the main crest.
+	return maxf(0.02, mass - maxf(0.0, mass-1.04)*0.25)
 
 
 func _axis(dense: float) -> PackedFloat32Array:
 	var axis := PackedFloat32Array([0.0])
 	var d := 0.0
 	while d < span * 2.25:
-		d += minf(span / 147.0, 0.32 + maxf(0.0, d - dense) * 0.021)
+		d += minf(span / 176.0, 0.32 + maxf(0.0, d - dense) * 0.021)
 		axis.append(d)
 		axis.insert(0, -d)
 	return axis

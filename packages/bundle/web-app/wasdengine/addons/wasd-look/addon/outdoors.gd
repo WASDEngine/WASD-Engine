@@ -56,20 +56,23 @@ func bark() -> StandardMaterial3D:
 
 
 ## Apply the alpine water profile to WASD Water after selecting the lake dimensions.
-static func lake(water: Node3D, span: float, mirror := true) -> void:
+static func lake(water: Node3D, span: float, mirror := true, clipped_bed := false) -> void:
 	water.set("preset", "lake")
 	water.set("cell", clampf(span / 235.0, 0.55, 3.5))
 	water.set("reflection", 2 if mirror else 0)
 	water.set("reflection_resolution", 2048)
-	water.set("reflection_distance", clampf(span * 0.86, 70.0, 980.0))
-	water.set("deep_color", Color("075253"))
+	var wide := clipped_bed and "perspective_reflection" in water
+	if "perspective_reflection" in water:
+		water.set("perspective_reflection", wide)
+	water.set("reflection_distance", span * 1.4 if wide else clampf(span * 0.86, 70.0, 980.0))
+	water.set("deep_color", Color("0a6057"))
 	water.set("shallow_color", Color("4ebfa8"))
 	water.set("clarity", 6.5)
 	water.set("color_depth", 4.8)
 	water.set("wave_height", 0.037)
-	water.set("surface_strength", 0.193)
-	water.set("surface_scale", 0.75)
+	water.set("surface_strength", 0.225)
+	water.set("surface_scale", 1.23)
 	water.set("roughness", 0.074)
-	water.set("reflection_distortion", 0.31)
+	water.set("reflection_distortion", 0.56 if wide else 0.31)
 	water.set("glint_strength", 0.32)
 	water.set("shore_foam", 0.31)

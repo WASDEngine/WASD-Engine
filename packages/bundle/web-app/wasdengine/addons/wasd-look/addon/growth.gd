@@ -90,20 +90,27 @@ func _branch(start: Vector3, end: Vector3, radius: float, tip: float, sides: int
 
 
 func _spray(pos: Vector3, radius: float, direction: Vector3, color: Color) -> void:
-	var base := pos - direction * radius * 0.23
+	var base := pos - direction * radius * 0.32
 	var cross_axis := direction.cross(Vector3.UP).normalized()
+	var roll := rng.randf_range(-0.55,0.55)
 	for j in 2:
-		var side := cross_axis.rotated(direction, j * 1.44) * radius * 0.56
-		var end := base + direction * radius * 1.43
-		var k := verts.size()
-		var norm := (direction * 0.45 + Vector3.UP).normalized()
-		var shade := color * 0.59
-		shade.a = 0.18
-		_vertex(base - side, norm, 0, 1, shade)
-		_vertex(base + side, norm, 1, 1, shade)
-		_vertex(end - side, norm, 0, 0, color)
-		_vertex(end + side, norm, 1, 0, color)
-		_quad(k, k+1, k+2, k+3)
+		var tile := Vector2(rng.randi_range(0,1),rng.randi_range(0,1))
+		var side := cross_axis.rotated(direction, roll+j*1.49)
+		var bow := side.cross(direction)*rng.randf_range(-0.17,0.17)
+		for i in 4:
+			var t := i/3.0
+			var center := base + radius*(direction*t*1.31 + bow*sin(PI*t) + Vector3.UP*t*t*0.15)
+			var reach := side.rotated(direction,t*0.31) * radius * 0.56
+			var norm := (Vector3.UP*0.95 + direction*(0.16+t*0.69)).normalized()
+			var tint := color * (0.32+t*0.76)
+			tint.a = t*t
+			var k := verts.size()
+			for edge in 2:
+				var sign_x := 2.0*edge-1.0
+				var uv := (tile+Vector2(edge,1.0-t))*0.5
+				_vertex(center+reach*sign_x, (norm+side*sign_x*0.46).normalized(),uv.x,uv.y,tint)
+			if i:
+				_quad(k-2,k-1,k,k+1)
 
 
 func juniper(crown: RefCounted) -> Array:
@@ -122,91 +129,120 @@ func juniper(crown: RefCounted) -> Array:
 			var axis := _axis(rng.randf() * TAU)
 			var root := elbow.lerp(end, j * 0.137)
 			var tuft := root + axis * rng.randf_range(0.36, 1.0) + radial * 0.24 + Vector3.UP * rng.randf_range(0.17, 0.73)
-			_branch(root, tuft, 0.054, 0.012, 5, 2)
-			var hue := Color("688442").lerp(Color("285235"), rng.randf()).srgb_to_linear()
-			for k in 9:
+			_branch(root, tuft, 0.046, 0.009, 5, 2)
+			var hue := Color("5d753a").lerp(Color("304d29"), rng.randf()).srgb_to_linear()
+			for k in 10:
 				var dir := (_axis(k*2.4) + axis * 0.62 + Vector3.UP * rng.randf_range(0.05, 1.8)).normalized()
 				var tint := hue * rng.randf_range(0.83, 1.77)
 				tint.a = 1.0
-				crown._spray(tuft + dir * rng.randf() * 0.35, rng.randf_range(0.38, 0.74), dir, tint)
+				crown._spray(tuft + dir * rng.randf() * 0.16, rng.randf_range(0.38, 0.74), dir, tint)
 	return [mesh(), crown.mesh()]
 
 
-## A feathery shoot. Secondary stems share the primary spine and taper to the tips.
-func needles() -> Texture2D:
-	var img := Image.create(512, 512, false, Image.FORMAT_RGBA8)
-	for i in 27:
-		var t := i / 27.0
-		var begin := Vector2(128, 255.0 - t * 241.0)
-		var sign_x := -1.0 if i % 2 else 1.0
-		var end := begin + Vector2(sign_x * (1.0 - t * 0.82) * rng.randf_range(76.0, 133.0), -minf(begin.y, rng.randf_range(34.0, 85.0)))
-		if i == 0:
-			end = Vector2(128, 4)
-		for step in ceili(begin.distance_to(end)):
-			var axis := (end-begin).normalized()
-			var start := begin + axis * step
-			var sprout := axis.rotated(rng.randf_range(-1.2, 1.2))
-			var tint := Color.WHITE * rng.randf_range(0.78, 1.0)
-			tint.a = 1.0
-			for h in rng.randi_range(7, 27):
-				var pixel := Vector2i(2.0*start + sprout*h)
-				if pixel.x >= 0 and pixel.x < 510 and pixel.y >= 0 and pixel.y < 510:
-					img.fill_rect(Rect2i(pixel, Vector2i(3, 3)), tint)
-	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
-
-
 func meadow(variant: int, flowers: bool) -> ArrayMesh:
-	var base := Color("24501c").lerp(Color("819637"), variant/5.0).srgb_to_linear()
+	var base := Color("244c22").lerp(Color("7c8d36"), variant/5.0).srgb_to_linear()
 	var blossom: Color = [Color("9665eb"), Color("ffcf45"), Color("fff9d8")][variant % 3].srgb_to_linear()
-	for i in (7 if flowers else 21):
+	for i in (5 if flowers else 25):
 		var out := _axis(rng.randf() * TAU)
 		var start := out * 0.26 * sqrt(rng.randf()) - Vector3.UP * 0.05
-		var width := rng.randf_range(0.008, 0.023)
-		var extent := rng.randf_range(0.14, 0.39) * (1.0+variant*0.065)
+		var width := rng.randf_range(0.005, 0.015)
+		var extent := rng.randf_range(0.15, 0.416) * (1.0+variant*0.065)
 		if flowers:
 			extent += 0.18
-			width = 0.006
-		var lean := out * extent * (0.26 if flowers else rng.randf_range(0.29, 0.97))
+			width = 0.0062
+		var lean := out * extent * (0.12 if flowers else rng.randf_range(0.29, 0.97))
 		var side := out.cross(Vector3.UP)
+		var twist := rng.randf_range(-1.1, 1.1)
+		var hue := rng.randf_range(0.66,1.44)
 		var origin := verts.size()
 		for j in 4:
 			var s := j/3.0
 			var pt := start + lean*s*s + Vector3.UP*extent*s
-			var color := base * (0.14 + s * rng.randf_range(0.72, 1.52))
+			var color := base * (0.21 + s*hue)
 			color.a = s
-			var axis := side * width * (1.0-s*s*0.97)
-			var norm := (Vector3.UP*0.85 + out).normalized()
-			_vertex(pt-axis, norm, 0, s, color)
-			_vertex(pt+axis, norm, 1, s, color)
+			var axis := side.rotated(Vector3.UP,s*twist) * width * (1.0-s*s*(0.53 if flowers else 0.98))
+			var norm := (Vector3.UP*(0.38+s) + out).normalized()
+			_vertex(pt-axis, (norm-side*0.42).normalized(), 0, s, color)
+			_vertex(pt+axis, (norm+side*0.42).normalized(), 1, s, color)
 			var k := origin + j*2
 			if j:
 				_quad(k-2, k-1, k, k+1)
 		if flowers:
 			var tip := start + lean + Vector3.UP*extent
-			for j in 10:
-				var radial := _axis(j*2.4) * 0.038
-				var petal := tip + Vector3.UP * (j * 0.014 if variant == 0 else 0.0)
-				var k := verts.size()
-				_vertex(petal+radial*0.02, Vector3.UP, 0, 0, Color(0.92, 0.48, 0.05))
-				_vertex(petal+radial.rotated(Vector3.UP, 0.4)+Vector3.UP*0.023, Vector3.UP, 1, 1, blossom)
-				_vertex(petal+radial.rotated(Vector3.UP, -0.4)+Vector3.UP*0.023, Vector3.UP, 0, 1, blossom)
-				faces.append_array(PackedInt32Array([k, k+1, k+2]))
+			# A second side holds the stem together when the first is edge-on.
+			var k := verts.size()
+			var stem := base*0.79
+			stem.a = 0.0
+			_vertex(start-out*width,Vector3.UP,0,0,stem)
+			_vertex(start+out*width,Vector3.UP,1,0,stem)
+			stem.a = 1.0
+			_vertex(tip-out*width*0.54,Vector3.UP,0,1,stem)
+			_vertex(tip+out*width*0.54,Vector3.UP,1,1,stem)
+			_quad(k,k+1,k+2,k+3)
+			_bloom(tip,blossom,variant == 0)
 	return mesh()
 
 
+## Low, spreading rosettes with curved leaves and a raised midrib.
+func rosette() -> ArrayMesh:
+	for i in 14:
+		var out := _axis(i*2.4)
+		var side := out.cross(Vector3.UP)
+		var size := rng.randf_range(0.22,0.44)
+		var slope := 0.27 + 0.81*i/14.0
+		var green := Color("25441d").lerp(Color("657d31"),rng.randf()).srgb_to_linear()
+		for j in 5:
+			var t := j*0.25
+			var width := size*(0.017 + 0.093*sin(PI*t))
+			var pt := out*t*size + Vector3.UP*(size*(slope*t+0.35*sin(PI*t))-0.045)
+			var normal := (Vector3.UP-out*(slope+0.92*cos(PI*t))).normalized()
+			var k := verts.size()
+			for edge in 3:
+				var v := float(edge)-1.0
+				var tint := green*(0.31+0.88*t)
+				if edge==1:
+					tint *= 1.34
+				tint.a = t*t
+				_vertex(pt + side*v*width - Vector3.UP*width*0.28*absf(v), (normal+side*v*0.45).normalized(), edge*0.5,t,tint)
+			if j:
+				_quad(k-3,k-2,k,k+1)
+				_quad(k-2,k-1,k+1,k+2)
+	return mesh()
+
+
+func _bloom(tip: Vector3, blossom: Color, spike: bool) -> void:
+	var tilt := _axis(rng.randf()*TAU)
+	var count := 21 if spike else 9
+	for j in count:
+		var t := float(j)/count
+		var axis := _axis(j*2.4 if spike else t*TAU)
+		var radial := axis*(0.031*(1.0-0.58*t) if spike else 0.039)
+		var side := radial.cross(Vector3.UP)*0.34
+		var petal := tip + Vector3.UP*(t*0.156 if spike else 0.0)
+		var lift := Vector3.UP*(0.014+0.014*axis.dot(tilt))
+		var center := Color(0.43,0.23,0.04) if not spike else blossom*0.46
+		center.a = 1.0
+		var k := verts.size()
+		_vertex(petal,Vector3.UP,0,0,center)
+		_vertex(petal+radial*0.64+lift*0.37-side,Vector3.UP,0,1,blossom)
+		_vertex(petal+radial*0.64+lift*0.37+side,Vector3.UP,1,1,blossom)
+		_vertex(petal+radial+lift,Vector3.UP,1,0,blossom)
+		_quad(k,k+1,k+2,k+3)
+		if spike and j< count-1:
+			_vertex(petal+Vector3.UP*(0.156/count),Vector3.UP,0,1,center)
+			faces.append_array(PackedInt32Array([k,k+2,k+4]))
+
+
+# Crossed, shaded silhouettes keep the distant forest inexpensive.
 func conifer() -> ArrayMesh:
-	for tier in 3:
-		var root := Vector3.UP * (tier*1.92-0.83)
-		var radius := 1.82 - 0.37*tier
-		for k in 7:
-			var radial := _axis(k*TAU/7 + tier)
-			var next := _axis((k+1)*TAU/7 + tier)
-			var index := verts.size()
-			var tint := Color("29492e").srgb_to_linear() * rng.randf_range(0.5, 1.55)
-			tint.a = 0
-			_vertex(root + radial*radius, radial, 0, 0, tint)
-			_vertex(root + next*radius, next, 1, 0, tint)
-			_vertex(root + Vector3.UP*5.65, Vector3.UP, 0, 1, tint*1.55)
-			faces.append_array(PackedInt32Array([index, index+1, index+2]))
+	for j in 2:
+		var side := _axis(j*PI*0.5)
+		var k := verts.size()
+		for end in 2:
+			for edge in 2:
+				var radial := side*(2.0*edge-1.0)
+				var tint := Color("3b5942").srgb_to_linear()*(0.56+end*1.04)
+				tint.a = end
+				_vertex(Vector3.UP*(end*9.6-0.82)+radial*2.3, (Vector3.UP+radial).normalized(), (edge+j)*0.5, (1.0-end)*0.5, tint)
+		_quad(k,k+1,k+2,k+3)
 	return mesh()
