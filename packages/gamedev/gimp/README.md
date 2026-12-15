@@ -130,7 +130,7 @@ The model calls each tool as `mcp__wasd_gimp__<name>`, and every path argument i
 | `pdb_search` | `query` | The number of matching procedures, and up to 200 names with summaries, best matches first |
 | `pdb_describe` | `procedure` | JSON: summary, help, kind, image types, menu label, authors, date, and each argument and return value with its type, range, default, and choices |
 | `pdb_run` | `procedure`, `arguments` | The procedure name and its return values as JSON |
-| `execute_python` | `code`, `timeout_seconds` | The traceback when the code raised, as an error result, then the JSON value of `result` and the printed output |
+| `execute_python` | `code`, `timeout_seconds` | The traceback when the code raised, as an error result whose failure code is `SCRIPT_ERROR`, then the JSON value of `result` and the printed output |
 | `make_sprite_sheet` | `paths`, `columns`, `output`, `padding` | The sheet's path, size, file size, grid, and image id, and the rectangle of each frame as JSON |
 | `make_seamless` | `image`, `layer` | The layer that now tiles seamlessly |
 

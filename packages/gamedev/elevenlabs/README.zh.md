@@ -81,6 +81,10 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 WASD Engine API 按 ElevenLabs 的 API 价格，把每次生成的费用计入账号套餐的 AI 用量：语音按其文本的字符数计费，音效和音乐按返回音频的时长计费，无论哪个模型作曲，音乐的价格都相同。查找声音、被拒绝的生成和从未发出的请求不产生费用；API 应答后下载中断的生成仍会计费，一组音效会把它列为已制作但未保存的声音。连接在请求发出后失败、途中的服务器代替 API 返回了 502 或 504、应答中没有音频，或在时间上限内没有应答的生成可能已经计费。它的错误会这样说明，一组音效中未制作声音的列表也会。请求经由进程的 HTTP 分发器发出，它遵循代理设置；请求等待应答和音频的每一部分，最多为 `searchTimeoutMs`、`generationTimeoutMs` 和 `musicTimeoutMs` 中最长的一个再加 60 秒，因此结束请求的是工具的时间上限，而不是 undici 自身 300 秒的上限。套餐的 AI 用量用完后，调用失败并附上 API 的 “Usage limit reached” 消息，并请 agent 让用户升级套餐或开启自动充值。WASD Engine 未登录时，每次调用都请 agent 让用户登录；API 拒绝的令牌（HTTP 401）会报告给账号服务，若它仍是已保存的令牌，账号服务会退出登录。
 
+### 失败代码
+
+失败的调用带有一个供用量报告统计的代码。在请求之前因参数或路径被拒绝的调用（例如未设 `replace` 时已存在的文件、无法读取的样本，或另一个调用正在制作的文件）以 `ElevenLabsError` 和 `ELEVENLABS_ARGUMENT` 失败；不符合工具 schema 的参数，以及在检查各项时被拒绝的音效组，以 harness 的 `ToolArgsError`（`INVALID_ARGS`）失败。失败的请求以 `AudioRequestError` 失败，其代码取决于 WASD Engine API 的回答：WASD Engine 未登录时以及 HTTP 401 与 403 为 `ELEVENLABS_ACCOUNT`，402 为 `ELEVENLABS_USAGE_LIMIT`，429 为 `ELEVENLABS_BUSY`，422 为 `ELEVENLABS_DECLINED`，服务器错误（5xx，包括途中服务器回答的 502 或 504）为 `ELEVENLABS_UNAVAILABLE`，在生成时限内没有回答为 `ELEVENLABS_GENERATION_TIMEOUT`，其他失败的请求（例如连接失败）为 `ELEVENLABS_REQUEST`。一直繁忙的单个音效以 `ElevenLabsError` 和 `ELEVENLABS_BUSY` 失败；没有保存任何声音的音效组以 `ElevenLabsError` 和其所有声音的失败共有的代码失败，这些代码不同或其中一个没有代码时则不带代码。用户未确认同意的克隆，以及已制作但未保存的单个声音，失败时不带代码。
+
 ### 克隆声音
 
 `elevenlabs_clone_voice` 用 ElevenLabs 的即时声音克隆（Instant Voice Cloning）为已登录账号单独克隆声音：WASD Engine API 对其他每个账号都把它当作未知声音拒绝，`elevenlabs_voices` 也只在 `source` 为 `mine` 时列出它。克隆需要 Pro 或 Max 套餐；克隆本身不收费，每个账号最多保留三个克隆声音，`elevenlabs_delete_voice` 可以腾出一个名额。录音必须来自同一说话人，总长 10 秒到 5 分钟，最好是 1 到 2 分钟清晰的语音，每段最多 10 MB；录音发送到 API 并转交 ElevenLabs，插件不保留副本。
@@ -106,6 +110,7 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 |---|---|
 | [`src/index.ts`](src/index.ts) | 配置、账号令牌、所有调用共用的限流器、会话的图像附件、工具注册与游戏 MCP provider |
 | [`src/api.ts`](src/api.ts) | API 客户端：查找声音、生成音频与错误措辞 |
+| [`src/errors.ts`](src/errors.ts) | 失败代码与 `ElevenLabsError` |
 | [`src/tools.ts`](src/tools.ts) | 工具定义、参数检查、文件写入与结果文本 |
 | [`src/sound-effect.ts`](src/sound-effect.ts) | `elevenlabs_sound_effect`：一组声音的运行，以及带波形图的结果 |
 | [`src/sound-set.ts`](src/sound-set.ts) | 一组声音及其检查、对其文件的占用、声音的定稿，以及结果的字段 |

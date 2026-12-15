@@ -324,7 +324,7 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     const { agent } = await ctx.agents.create({ sessionId: SessionId('connected'), meta: { cwd: work }, agentOptions: { provider: 'mock', model: 'mock' } })
     // The connected agent edits the game with its own tools, then runs it with a game tool.
     await writeFile(join(work, 'player.gd'), 'extends Node\n\nfunc jump():\n\tpass\n')
-    ctx.emit('game-mcp/tool-result', { provider: 'godot', tool: 'godot_run', args: {}, client: { id: 'claude-code', title: 'Claude Code' }, agent, isError: false })
+    ctx.emit('game-mcp/tool-result', { provider: 'godot', tool: 'godot_run', args: {}, client: { id: 'claude-code', title: 'Claude Code' }, agent, isError: false, cancelled: false })
     await vi.waitFor(async () => {
       const [projectId] = await readdir(join(data, 'stores'))
       const store = join(data, 'stores', projectId!)

@@ -329,6 +329,23 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     expect(empty.isError).toBe(true)
     expect(text(empty)).toContain('No project.godot in')
   }, TIMEOUT)
+
+  it('reports the code of each refusal: an argument, a folder without a project, and a game that does not run', async () => {
+    const { client, ctx, dir, project } = await connected()
+    const codes: Array<[string, string | undefined]> = []
+    ctx.on('game-mcp/tool-result', (result) => { codes.push([result.tool, result.errorCode]) })
+    await mkdir(join(dir.root, 'empty'))
+    await client.callTool({ name: 'godot_check', arguments: { project: 'game' } })
+    await client.callTool({ name: 'godot_run', arguments: { project: join(dir.root, 'empty') } })
+    await client.callTool({ name: 'godot_screenshot', arguments: { project } })
+    await client.callTool({ name: 'godot_eval', arguments: { project, expression: 'x', code: 'y' } })
+    expect(codes).toEqual([
+      ['godot_check', 'GODOT_ARGUMENT'],
+      ['godot_run', 'GODOT_PROJECT'],
+      ['godot_screenshot', 'GODOT_NOT_RUNNING'],
+      ['godot_eval', 'GODOT_ARGUMENT'],
+    ])
+  }, TIMEOUT)
 })
 
 describe('agentScreenshotWidth', () => {

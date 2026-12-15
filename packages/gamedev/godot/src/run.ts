@@ -13,10 +13,12 @@ import { Buffer } from 'node:buffer'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SubprocessHandle, SubprocessOutputReader, SubprocessRuntime, SubprocessStdio } from '@deepseek-ai/dsh-subprocess'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { AudioReply } from './audio.ts'
+import { GODOT_ERROR } from './errors.ts'
 import { importFailure, type GodotImportOutcome, type ProjectImports } from './imports.ts'
 import { fixedFps } from './launch.ts'
 import { LogRing, type LogSequence } from './logs.ts'
@@ -190,14 +192,36 @@ export interface FrameSink {
   end(): void
 }
 
-/** The run cannot serve a request in its current state. */
-export class GodotRunStateError extends Error {
+/**
+ * No game takes the request: none ran, it has not connected, a stop began, or it ended. Its code is
+ * `GODOT_NOT_RUNNING`.
+ */
+export class GodotRunStateError extends HarnessError {
   override name = 'GodotRunStateError'
+
+  /** @param message - why no game takes the request, and what to call. */
+  constructor(message: string) {
+    super(message, GODOT_ERROR.notRunning)
+  }
 }
 
-/** The game refused a request, or did not answer in time. */
-export class GodotRequestError extends Error {
+/** Codes of a {@link GodotRequestError}. */
+export type GodotRequestErrorCode =
+  | typeof GODOT_ERROR.requestRefused
+  | typeof GODOT_ERROR.requestTimeout
+  | typeof GODOT_ERROR.notResponding
+  | typeof GODOT_ERROR.busyFrame
+  | typeof GODOT_ERROR.script
+
+/**
+ * The game refused a request, or did not answer in time. Its code says which: `GODOT_REQUEST_REFUSED` for a refusal,
+ * `GODOT_REQUEST_TIMEOUT` for a request that the game did not answer within the request time limit, and, for every
+ * request waiting then, `GODOT_NOT_RESPONDING` once the game sent nothing for that limit and `GODOT_BUSY_FRAME` once it
+ * spent the busy time limit in one frame; a {@link GodotCodeError} has `SCRIPT_ERROR`.
+ */
+export class GodotRequestError extends HarnessError {
   override name = 'GodotRequestError'
+  declare readonly code: GodotRequestErrorCode
 }
 
 /** The log entries that a failure's message lists: the entries of one file up to a sequence number. */
@@ -209,8 +233,8 @@ export interface ListedEntries {
 }
 
 /**
- * Code that the game ran stopped at an error. The message lists the errors that the code's script logged until then,
- * which the run's log holds too.
+ * Code that the game ran stopped at an error, the failure of the agent's own code, with the code `SCRIPT_ERROR`. The
+ * message lists the errors that the code's script logged until then, which the run's log holds too.
  */
 export class GodotCodeError extends GodotRequestError {
   override name = 'GodotCodeError'
@@ -220,7 +244,7 @@ export class GodotCodeError extends GodotRequestError {
    * @param listed - the log entries that the message lists.
    */
   constructor(message: string, readonly listed: ListedEntries) {
-    super(message)
+    super(message, GODOT_ERROR.script)
   }
 }
 
@@ -1308,7 +1332,7 @@ export class GodotRun {
       const message = result.error ?? 'The game refused the request.'
       // The game sends the entries that the message lists before its answer, so the log holds them all by now.
       pending.reject(result.script === undefined
-        ? new GodotRequestError(message)
+        ? new GodotRequestError(message, GODOT_ERROR.requestRefused)
         : new GodotCodeError(message, { file: result.script, throughSeq: this.logs.lastSeq }))
       return
     }
@@ -1414,7 +1438,7 @@ export class GodotRun {
           return
         }
         this.settle(id, entry)
-        reject(new GodotRequestError(`The game did not answer ${type} within ${formatSeconds(this.spec.requestTimeoutMs)}.`))
+        reject(new GodotRequestError(`The game did not answer ${type} within ${formatSeconds(this.spec.requestTimeoutMs)}.`, GODOT_ERROR.requestTimeout))
       }
       timer = setTimeout(expire, this.spec.requestTimeoutMs)
     }
@@ -1509,7 +1533,7 @@ export class GodotRun {
       this.silenceTimer = undefined
       const now = Date.now()
       if (this.readHolds.size === 0 && this.unresponsiveIn(now) === 0) {
-        this.rejectPending(new GodotRequestError(this.unresponsive(now)))
+        this.rejectPending(this.unresponsive(now))
         return
       }
       this.armSilence()
@@ -1524,20 +1548,22 @@ export class GodotRun {
   }
 
   /**
-   * Say why the game no longer answers at `now`, once {@link GodotRun.unresponsiveIn} reached 0. The harness reports a
-   * busy main loop every second from a thread of its own, so a game that sends nothing at all is not busy in a frame.
+   * The failure of the waiting requests once {@link GodotRun.unresponsiveIn} reached 0 at `now`, which says why the game
+   * no longer answers: `GODOT_NOT_RESPONDING` for a game that sent nothing, and `GODOT_BUSY_FRAME` for one busy in a
+   * frame. The harness reports a busy main loop every second from a thread of its own, so a game that sends nothing at
+   * all is not busy in a frame.
    */
-  private unresponsive(now: number): string {
+  private unresponsive(now: number): GodotRequestError {
     const silent = now - this.lastActivity
     if (this.busy === undefined || silent >= this.spec.requestTimeoutMs) {
-      return `The game stopped responding: it sent nothing for ${formatSeconds(silent)}, not even the report it sends every second `
+      return new GodotRequestError(`The game stopped responding: it sent nothing for ${formatSeconds(silent)}, not even the report it sends every second `
         + 'while a long frame keeps it busy, though its process still runs. So its whole process stopped, as when security software '
-        + 'suspends it, or its connection to WASD Engine stalled.'
+        + 'suspends it, or its connection to WASD Engine stalled.', GODOT_ERROR.notResponding)
     }
     const { frame, since } = this.busy
     const where = frame <= 1 ? 'its first frame' : `frame ${frame}`
-    return `The game has spent ${formatSeconds(now - since)} in ${where} without finishing it, so it answers nothing until it does. `
-      + 'It still runs: a frame takes this long while the game compiles shaders or builds much at once, and never ends while a script loops forever.'
+    return new GodotRequestError(`The game has spent ${formatSeconds(now - since)} in ${where} without finishing it, so it answers nothing until it does. `
+      + 'It still runs: a frame takes this long while the game compiles shaders or builds much at once, and never ends while a script loops forever.', GODOT_ERROR.busyFrame)
   }
 
   private setStreaming(on: boolean): void {

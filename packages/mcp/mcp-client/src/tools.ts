@@ -27,6 +27,7 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { describeError, McpLocalError, mcpRequestError, McpToolError } from './diagnostic.ts'
 import type { McpToolRegistrar } from './status.ts'
 import type { McpToolLoader } from './tool-loading.ts'
+import { namedFailure, redactedFailureMeta } from './failure-code.ts'
 import { SESSION_SCOPE_CAPABILITY, SESSION_SCOPE_META_KEY } from './session-scope.ts'
 
 /** Resolved options relevant to tool bridging. */
@@ -255,7 +256,12 @@ export async function syncTools(
         return result
       }
       if (opts.redact === undefined) return result
-      return { isError: true, content: [{ type: 'text', text: opts.redact(extractText(result.content as JsonValue[], tool.name)) }] }
+      return {
+        isError: true,
+        content: [{ type: 'text', text: opts.redact(extractText(result.content as JsonValue[], tool.name)) }],
+        // WASD Engine: keep the failure's code.
+        ...redactedFailureMeta(result._meta, opts.redact),
+      }
     }
     sends.set(tool.name, send)
     definitions.set(publicName, { rawName: tool.name, definition: createMcpToolDefinition(ctx, {
@@ -504,7 +510,8 @@ function createExecutor(
 
     // MCP isError → throw so ToolRuntime produces an isError result for the model.
     if (result.isError === true) {
-      throw new McpToolError(text, 'MCP_TOOL_ERROR')
+      // WASD Engine: a server may name the failure's code.
+      throw namedFailure(result._meta, text) ?? new McpToolError(text, 'MCP_TOOL_ERROR')
     }
 
     const value: McpResult = {

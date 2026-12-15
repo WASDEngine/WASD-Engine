@@ -18,8 +18,10 @@ import { chmod, mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promi
 import { delimiter, join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { z } from 'zod'
 import { runGodotCommand } from './command.ts'
+import { GODOT_ERROR } from './errors.ts'
 import { describeExit, lastLines } from './output.ts'
 import { ownUserDataEnvironment } from './script.ts'
 
@@ -51,9 +53,17 @@ const GENERATED_VALIDITY_DAYS = 10_000
 /** The environment variable through which `keytool` reads the generated key's password, which never reaches its command line. */
 const PASSWORD_VARIABLE = 'WASD_ANDROID_KEY_PASSWORD'
 
-/** An Android toolchain that is missing or unusable, with what to install or configure. */
-export class GodotAndroidToolchainError extends Error {
+/** An Android toolchain that is missing or unusable, with what to install or configure. Its code is `GODOT_ANDROID_TOOLCHAIN`. */
+export class GodotAndroidToolchainError extends HarnessError {
   override name = 'GodotAndroidToolchainError'
+
+  /**
+   * @param message - why, for the model.
+   * @param options - the failure that caused it.
+   */
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, GODOT_ERROR.androidToolchain, options)
+  }
 }
 
 /** The JDK and Android SDK an Android export runs with. */

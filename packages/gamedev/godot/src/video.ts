@@ -20,9 +20,11 @@ import { mkdir, rename, rm } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { z } from 'zod'
 import { delay } from './abort.ts'
 import { captureStem, holdNewPath, holdPath, markCaptureFolder, type CaptureProject, type PathHold } from './captures.ts'
+import { GODOT_ERROR } from './errors.ts'
 import { resolveResFile } from './project.ts'
 import type { HarnessRecordFrame } from './protocol.ts'
 import { GodotCodeError, type GodotRun, type RecordingSink, type RecordStopReply } from './run.ts'
@@ -114,9 +116,17 @@ export interface VideoContext {
   encode(request: GodotVideoEncodeRequest, signal: AbortSignal): Promise<GodotVideoEncodeResult>
 }
 
-/** A recording failed; the message tells the agent why. */
-export class GodotVideoError extends Error {
+/** A recording failed; the message tells the agent why. Its code is `GODOT_RECORDING_FAILED`. */
+export class GodotVideoError extends HarnessError {
   override name = 'GodotVideoError'
+
+  /**
+   * @param message - why, for the model.
+   * @param options - the failure that caused it.
+   */
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, GODOT_ERROR.recordingFailed, options)
+  }
 }
 
 /** One recording from its start until its video is saved or it failed. */

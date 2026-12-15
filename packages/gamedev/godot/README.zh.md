@@ -219,6 +219,8 @@ harness 不会被复制到项目中：每次运行都通过 Godot 的 `--script`
 
 `godot_screenshot`、`godot_input`、`godot_wait`、`godot_view`、`godot_record`、`godot_control`、`godot_eval`、`godot_scene_tree`、`godot_performance` 和 `godot_audio` 需要已连接的游戏。在 Session 第一次运行之前，它们以 `No game is running in this Session; call godot_run first.` 失败；游戏启动或停止期间，以 `The game is starting or stopping; call godot_run to wait for it.` 失败；游戏结束后，它们写明游戏的阶段并引用崩溃或失败消息。
 
+失败的调用带有一个供用量报告统计的代码。被拒绝的参数为 `GODOT_ARGUMENT`，在没有游戏运行时调用需要游戏的工具为 `GODOT_NOT_RUNNING`，游戏在 `godot_run` 或 `godot_play` 启动期间结束为 `GODOT_GAME_ENDED`。游戏拒绝的请求为 `GODOT_REQUEST_REFUSED`，游戏未在 `requestTimeoutMs` 内回答的请求为 `GODOT_REQUEST_TIMEOUT`；游戏在 `requestTimeoutMs` 内什么也没发送时，正在等待的请求为 `GODOT_NOT_RESPONDING`，其主循环在一帧中花费了 `busyTimeoutMs` 时为 `GODOT_BUSY_FRAME`；`godot_eval` 的代码在错误处停止时为 `SCRIPT_ERROR`。超出同时运行游戏数的启动为 `GODOT_TOO_MANY_RUNS`，在内存不足的电脑上启动为 `LOW_MEMORY`，没有可用 `project.godot` 的文件夹为 `GODOT_PROJECT`，没有 Godot 运行时的电脑为 `GODOT_UNAVAILABLE`，无法解析或安装的运行时为其错误的 `RUNTIME_*` 代码。无法运行的 `godot_script` 请求为 `GODOT_SCRIPT_NOT_RUN`，失败的检查为 `GODOT_CHECK_FAILED`，失败的录制为 `GODOT_RECORDING_FAILED`；其他插件运行的导出以 `GODOT_EXPORT_FAILED`、`GODOT_EXPORT_TEMPLATE` 或 `GODOT_ANDROID_TOOLCHAIN` 失败，Web 检查以 `GODOT_WEB_CHECK_FAILED` 失败。失败的消息附上代码打印的行或新错误和警告的报告时，失败保留其代码。
+
 使用 `screenshot: true` 时，`godot_input` 和 `godot_wait` 会在向游戏发送任何内容之前检查模型路由能否查看图像，不能时直接失败，不对游戏执行任何操作。事件或等待之后的截图失败不会让调用失败，因为游戏已经执行了操作：结果文本写明 `The screenshot after the events failed: <reason>` 或 `The screenshot after the wait failed: <reason>`。
 
 `godot_input` 接受以下事件：`key`，带 `W`、`Space`、`Left`、`Enter` 或 `Escape` 等 Godot 键名，或带 `keycode`；`text`，逐字符输入；`mouse_button`，在 `x` 与 `y` 处使用 `left`、`right`、`middle` 或滚轮按钮；`mouse_motion`；`action`，用于 `ui_accept` 等输入映射动作，可带 `strength`；`joy_button` 与 `joy_axis`，用于某个手柄 `device`；以及 `{ "wait": seconds }`，它让序列暂停这么多实际时间。按下的键或按钮会保持按下，直到对应的释放事件，或直到其 `hold` 时间（同样按实际时间计算）结束。游戏按到达顺序一次执行一个输入序列，包括“游戏”标签页的输入。agent 序列的时限从游戏收到它时开始计算，因此排在其他输入之后的序列可能在执行第一个事件之前就结束；“游戏”标签页的输入没有时限，因此排在 agent 序列之后的一批输入仍会送达其中的按键和按钮释放。不带 `x` 和 `y`、带 `dx` 或 `dy` 的 `mouse_motion`，即捕获鼠标的游戏读取的相对移动，发生在窗口中心。鼠标坐标是 Session 最新截图的像素，插件会把它换算为窗口像素，保持窗口尺寸的重启之后也是如此；以其他窗口尺寸重启之后，带位置的事件会失败，直到下一张截图，其消息写明两个窗口尺寸；只带 `dx` 和 `dy` 的 `mouse_motion` 则按窗口像素移动，Session 还没有任何截图时所有坐标也都是窗口像素；`coordinate_space: "window"` 则直接接受窗口像素。
@@ -468,6 +470,7 @@ Client 侧先挂载生成的 `godot` Remote，再挂载 UI；撤下时先撤 UI�
 | [`src/tools.ts`](src/tools.ts) | 工具宿主、调用面与措辞、注册，以及各工具组的目录 |
 | [`src/run-tools.ts`](src/run-tools.ts)、[`src/playtest-tools.ts`](src/playtest-tools.ts)、[`src/play-tools.ts`](src/play-tools.ts)、[`src/inspect-tools.ts`](src/inspect-tools.ts)、[`src/script-tools.ts`](src/script-tools.ts) | 工具声明：启动与停止、游戏测试、查看与操作、检查运行中的游戏，以及项目检查与脚本 |
 | [`src/tool-parts.ts`](src/tool-parts.ts) | 各工具组共用的 schema、参数限制与调用步骤，以及结尾的新错误和警告报告 |
+| [`src/errors.ts`](src/errors.ts) | 失败代码、没有专属类的失败，以及保留代码的加长失败消息 |
 | [`src/log-report.ts`](src/log-report.ts) | 结果报告的错误和警告（分组，附源代码行和调用位置），以及游戏打印的行 |
 | [`src/play-sheet.ts`](src/play-sheet.ts) | 在 agent 图像限制之内的游戏测试截图拼图 |
 | [`src/tool-text.ts`](src/tool-text.ts)、[`src/run-text.ts`](src/run-text.ts) | 结果文本：日志条目、结果与图片块；脚本运行与场景树 |

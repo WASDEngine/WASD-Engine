@@ -18,8 +18,10 @@ import type { Readable, Writable } from 'node:stream'
 import type { CallToolResult, ImageContent, McpServer, TextContent } from '@modelcontextprotocol/server'
 import type { StdioServerHandle, StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 import { z } from 'zod'
+import { FAILURE_CODE_META_KEY } from './failure-code.ts'
 import { WorkerError } from './json-line-worker.ts'
 import { SESSION_SCOPE_CAPABILITY, sessionOf } from './session-scope.ts'
+import { WorkerReplyError } from './tools.ts'
 
 const MiB = 1024 * 1024
 
@@ -75,6 +77,11 @@ export interface AppToolResult {
   readonly images?: readonly AppToolImage[] | undefined
   /** Whether the result reports a failure. */
   readonly isError?: boolean | undefined
+  /**
+   * The code of the failure an error result reports, such as `SCRIPT_ERROR`, which the result names in its `_meta`;
+   * none for a result that reports no failure.
+   */
+  readonly failure?: string | undefined
 }
 
 /** One MCP tool backed by the application worker. */
@@ -90,7 +97,8 @@ export interface AppTool<S extends z.ZodRawShape> {
   /**
    * Run the tool. A thrown error becomes an error result whose text carries
    * the message and, for a `WorkerError`, its code, the end of the traceback,
-   * and recent worker output.
+   * and recent worker output; the result names the code of a `WorkerError`, and
+   * `WORKER_PROTOCOL` for a reply that does not match its schema, in its `_meta`.
    * @param args - arguments validated against `input`.
    * @param signal - aborts when the client cancels the call or the server shuts down.
    * @returns the result to send to the client.
@@ -223,8 +231,19 @@ async function respond(
   try {
     return await toCallToolResult(await tool.run(args, signal))
   } catch (error) {
-    return { isError: true, content: [{ type: 'text', text: boundText(describeFailure(error)) }] }
+    return { isError: true, content: [{ type: 'text', text: boundText(describeFailure(error)) }], ...failureMeta(failureCodeOf(error)) }
   }
+}
+
+/** The code of a thrown failure: a `WorkerError`'s own, `WORKER_PROTOCOL` for a reply that does not match its schema. */
+function failureCodeOf(error: unknown): string | undefined {
+  if (error instanceof WorkerError) return error.code
+  return error instanceof WorkerReplyError ? 'WORKER_PROTOCOL' : undefined
+}
+
+/** The `_meta` of an error result that names its failure's code; none without a code. */
+function failureMeta(code: string | undefined): { _meta?: { [FAILURE_CODE_META_KEY]: string } } {
+  return code === undefined ? {} : { _meta: { [FAILURE_CODE_META_KEY]: code } }
 }
 
 async function toCallToolResult(result: AppToolResult): Promise<CallToolResult> {
@@ -235,7 +254,7 @@ async function toCallToolResult(result: AppToolResult): Promise<CallToolResult> 
     if (block.type === 'image') budget -= block.data.length
     content.push(block)
   }
-  return result.isError === true ? { content, isError: true } : { content }
+  return result.isError === true ? { content, isError: true, ...failureMeta(result.failure) } : { content }
 }
 
 /** The image as base64 content, or a text notice saying why it is not included. */

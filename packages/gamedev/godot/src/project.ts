@@ -6,6 +6,8 @@
 import type { Dirent } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { HarnessError } from '@deepseek-ai/dsh-error'
+import { GODOT_ERROR } from './errors.ts'
 import { parseProjectWindow, sectionSettings, type ProjectWindow } from './launch.ts'
 
 /** How many directory levels below the working directory the search for the nearest `project.godot` descends. */
@@ -31,8 +33,8 @@ export interface GodotProject {
   readonly window?: ProjectWindow
 }
 
-/** No usable `project.godot` for a request; `directory` is where the Host looked. */
-export class GodotProjectError extends Error {
+/** No usable `project.godot` for a request; `directory` is where the Host looked. Its code is `GODOT_PROJECT`. */
+export class GodotProjectError extends HarnessError {
   override name = 'GodotProjectError'
 
   /**
@@ -40,7 +42,7 @@ export class GodotProjectError extends Error {
    * @param directory - directory that was searched or named.
    */
   constructor(message: string, readonly directory: string) {
-    super(message)
+    super(message, GODOT_ERROR.project)
   }
 }
 

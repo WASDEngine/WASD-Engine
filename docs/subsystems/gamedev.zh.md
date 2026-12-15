@@ -471,7 +471,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 <a id="agent-feedback"></a>
 ## agent 反馈与 MCP 用量
 
-fork 的 [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/telemetry.cordis.patch.yml) 把 `agent-feedback` 行插入每个 Web 和 Desktop 配置，该行挂载 [`@deepseek-ai/dsh-agent-feedback`](../../packages/gamedev/agent-feedback/README.zh.md)。它的 `feedback_send` 工具把一条关于 WASD Engine 的反馈发送到 `POST /api/v1/feedback`，它的用量报告每分钟一次、并在 Host 停止时，把自上次报告以来统计的 MCP 工具调用发送到 `POST /api/v1/tool-usage`。两者都使用账号登录的 `getPlatformSession()` 给出的源和令牌，未登录时不发送任何内容；WASDEngine 网站为该账号保存两者。反馈在发送前去掉用户的主目录、账户名、电子邮件地址和像密钥的字符串，工具结果显示实际发送的文本。计数属于收集它们时的登录，因此未登录时或在先前的登录下收集的计数会被丢弃，绝不发送给当前登录的账号。只有用量报告随该行的实时字段 `usageReports` 停止；Host 提供该行时，「设置 › 通用」中的**发送工具使用报告**通过设置表单写入该字段，这个开关属于 [`ui-game-tools`](../../packages/gamedev/ui-game-tools/README.zh.md)。
+fork 的 [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/telemetry.cordis.patch.yml) 把 `agent-feedback` 行插入每个 Web 和 Desktop 配置，该行挂载 [`@deepseek-ai/dsh-agent-feedback`](../../packages/gamedev/agent-feedback/README.zh.md)。它的 `feedback_send` 工具把一条关于 WASD Engine 的反馈发送到 `POST /api/v1/feedback`，它的用量报告每分钟一次、并在 Host 停止时，把自上次报告以来统计的 MCP 工具调用发送到 `POST /api/v1/tool-usage`。每个计数包含调用次数、失败次数，以及按代码分列的失败次数，代码来自 [`src/failures.ts`](../../packages/gamedev/agent-feedback/src/failures.ts) 中的封闭列表或为 `other`，因此报告绝不带有失败的消息；agent 自己取消的调用不算失败。两者都使用账号登录的 `getPlatformSession()` 给出的源和令牌，未登录时不发送任何内容；WASDEngine 网站为该账号保存两者。反馈在发送前去掉用户的主目录、账户名、电子邮件地址和像密钥的字符串，工具结果显示实际发送的文本。计数属于收集它们时的登录，因此未登录时或在先前的登录下收集的计数会被丢弃，绝不发送给当前登录的账号。只有用量报告随该行的实时字段 `usageReports` 停止；Host 提供该行时，「设置 › 通用」中的**发送工具使用报告**通过设置表单写入该字段，这个开关属于 [`ui-game-tools`](../../packages/gamedev/ui-game-tools/README.zh.md)。
 
 报告统计两类调用：
 
@@ -1397,7 +1397,8 @@ A connected agent's call of a provider tool finished, after its result was made;
  * A connected agent's call of a provider tool finished, after its result was made; `search_game_tools`,
  * `create_game_project`, a refused call, and a call of an unknown tool do not emit it.
  * @mode emit
- * @param result - the provider, tool, arguments, calling agent, Session, named model, and whether the call failed.
+ * @param result - the provider, tool, arguments, calling agent, Session, named model, whether the call failed or was
+ *   cancelled, and the failure's code.
  */
 'game-mcp/tool-result'(result: GameMcpToolResult): void
 ```

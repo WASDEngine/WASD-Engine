@@ -4,18 +4,20 @@
  * `/v1/audio/sound-effects`, and `/v1/audio/music`, and the account's voice clones: `POST /v1/audio/voices/clone` and
  * `DELETE /v1/audio/voices/<voice id>`. Each call sends the account's token in `x-dsh-auth-token` and never follows
  * redirects, and an audio answer names the model that made it in `x-audio-model`. A failed call throws
- * {@link AudioRequestError} with a message that says what the agent or the user can do, and {@link classifyFailure}
- * tells the set runner what such a failure means for one sound of a set and for the set. {@link waitingFetch} sends the
- * requests.
+ * {@link AudioRequestError} with a message that says what the agent or the user can do and a code that says what failed,
+ * and {@link classifyFailure} tells the set runner what such a failure means for one sound of a set and for the set.
+ * {@link waitingFetch} sends the requests.
  * @module @deepseek-ai/dsh-elevenlabs/src/api
  */
 import type { Dispatcher } from 'undici'
 import { z } from 'zod'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import { fetchFailureText, gatewayStatusFailure, requestNeverSent, retryAfterSeconds, type GatewayPauses, type SetFailure } from '@deepseek-ai/dsh-game-mcp/kit'
 import type {
   ElevenLabsAudio, ElevenLabsAudioKind, ElevenLabsClone, ElevenLabsCloneChange, ElevenLabsVoicePage, ElevenLabsVoiceSource,
 } from './types.ts'
+import { ELEVENLABS_ERROR, type ElevenLabsErrorCode } from './errors.ts'
 
 /** Largest audio file the client reads; the API answers at most 64 MiB. */
 export const MAX_AUDIO_BYTES = 64 * 1024 * 1024
@@ -63,9 +65,30 @@ export interface AudioFailureDetails {
   readonly apiMessage?: string | undefined
 }
 
-/** A request the API refused or could not finish; the message is model-facing. */
-export class AudioRequestError extends Error {
+/**
+ * The code of a failed request: `ELEVENLABS_ACCOUNT` for a signed-out app or a refused sign-in (401, 403),
+ * `ELEVENLABS_GENERATION_TIMEOUT` for no answer within a generation's time limit, `ELEVENLABS_USAGE_LIMIT` for the usage
+ * limit (402), `ELEVENLABS_BUSY` for a busy ElevenLabs (429), `ELEVENLABS_DECLINED` for a request that ElevenLabs
+ * declined (422), `ELEVENLABS_UNAVAILABLE` for a server error (5xx), also a 502 or 504 that a server on the way answered,
+ * and `ELEVENLABS_REQUEST` for any other failure.
+ * @param kind - what the request met.
+ * @param status - the HTTP status, if a response arrived.
+ * @returns the code.
+ */
+function requestCode(kind: AudioFailureKind, status: number | undefined): ElevenLabsErrorCode {
+  if (kind === 'signed-out' || status === 401 || status === 403) return ELEVENLABS_ERROR.account
+  if (kind === 'timeout') return ELEVENLABS_ERROR.generationTimeout
+  if (status === 402) return ELEVENLABS_ERROR.usageLimit
+  if (status === 429) return ELEVENLABS_ERROR.busy
+  if (status === 422) return ELEVENLABS_ERROR.declined
+  if (status !== undefined && status >= 500) return ELEVENLABS_ERROR.unavailable
+  return ELEVENLABS_ERROR.request
+}
+
+/** A request the API refused or could not finish; the message is model-facing, and the code says what failed. */
+export class AudioRequestError extends HarnessError {
   override name = 'AudioRequestError'
+  declare readonly code: ElevenLabsErrorCode
   /** What the request met. */
   readonly kind: AudioFailureKind
   /** Seconds the API asked to wait before trying again, when it said. */
@@ -78,8 +101,9 @@ export class AudioRequestError extends Error {
    * @param details - the failure's kind, the API's retry-after, and the API's own message.
    */
   constructor(message: string, readonly status?: number, details: AudioFailureDetails = {}) {
-    super(message)
-    this.kind = details.kind ?? (status === undefined ? 'unanswered' : 'status')
+    const kind = details.kind ?? (status === undefined ? 'unanswered' : 'status')
+    super(message, requestCode(kind, status))
+    this.kind = kind
     this.retryAfterSeconds = details.retryAfterSeconds
     this.apiMessage = details.apiMessage
   }
@@ -477,8 +501,8 @@ export class AudioApi {
   }
 }
 
-/** The code of a sound's own time limit. */
-const GENERATION_TIMEOUT = 'ELEVENLABS_GENERATION_TIMEOUT'
+/** The code of a sound's own time limit, which the error of a generation it ended also carries. */
+const GENERATION_TIMEOUT = ELEVENLABS_ERROR.generationTimeout
 
 /**
  * Make one sound within its own time limit.
@@ -488,9 +512,10 @@ const GENERATION_TIMEOUT = 'ELEVENLABS_GENERATION_TIMEOUT'
  * @param signal - the call's cancellation.
  * @param limitMs - the sound's own time limit in milliseconds.
  * @returns the sound.
- * @throws {AudioRequestError} with kind `timeout` when `limitMs` ended the request before the API answered, which the
- * API may still have made and charged; otherwise what {@link AudioApi.generate} throws, with kind `lost` also when
- * `limitMs` stopped the download of audio that the API answered with and charged.
+ * @throws {AudioRequestError} with kind `timeout` and code `ELEVENLABS_GENERATION_TIMEOUT` when `limitMs` ended the
+ * request before the API answered, which the API may still have made and charged; otherwise what
+ * {@link AudioApi.generate} throws, with kind `lost` also when `limitMs` stopped the download of audio that the API
+ * answered with and charged.
  */
 export async function generateWithin(
   api: AudioApi, kind: ElevenLabsAudioKind, body: Readonly<Record<string, unknown>>, signal: AbortSignal, limitMs: number,

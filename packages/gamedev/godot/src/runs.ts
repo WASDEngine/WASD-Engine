@@ -10,7 +10,9 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { lowMemoryMessage, type MemoryShortage } from '@deepseek-ai/dsh-app-mcp'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import { GODOT_ERROR } from './errors.ts'
 import { addIssues, countIssues, type ReportMark, type UnreportedIssues } from './logs.ts'
 import type { GodotRun } from './run.ts'
 
@@ -65,8 +67,8 @@ export class GodotSessionError extends Error {
   override name = 'GodotSessionError'
 }
 
-/** Starting a run would exceed the number of games that may run at once. */
-export class TooManyRunsError extends Error {
+/** Starting a run would exceed the number of games that may run at once. Its code is `GODOT_TOO_MANY_RUNS`. */
+export class TooManyRunsError extends HarnessError {
   override name = 'TooManyRunsError'
 
   /**
@@ -76,7 +78,8 @@ export class TooManyRunsError extends Error {
    */
   constructor(readonly limit: number, idleStopMs = 0) {
     super(`${limit} Godot ${limit === 1 ? 'game already runs' : 'games already run'}, as many as this computer runs at once; `
-      + `stop one before starting another.${idleStopMs > 0 ? ` A game that an agent started makes room once it has gone unused for ${describeMinutes(idleStopMs)}.` : ''}`)
+      + `stop one before starting another.${idleStopMs > 0 ? ` A game that an agent started makes room once it has gone unused for ${describeMinutes(idleStopMs)}.` : ''}`,
+    GODOT_ERROR.tooManyRuns)
   }
 }
 
@@ -86,8 +89,8 @@ function describeMinutes(ms: number): string {
   return `${String(count)} ${unit}${count === 1 ? '' : 's'}`
 }
 
-/** The computer has too little memory available to start a Godot process. */
-export class LowMemoryError extends Error {
+/** The computer has too little memory available to start a Godot process. Its code is `LOW_MEMORY`. */
+export class LowMemoryError extends HarnessError {
   override name = 'LowMemoryError'
 
   /**
@@ -95,7 +98,7 @@ export class LowMemoryError extends Error {
    * @param shortage - the memory available and needed.
    */
   constructor(what: string, readonly shortage: MemoryShortage) {
-    super(lowMemoryMessage(what, shortage))
+    super(lowMemoryMessage(what, shortage), GODOT_ERROR.lowMemory)
   }
 }
 
