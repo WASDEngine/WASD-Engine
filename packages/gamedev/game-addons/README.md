@@ -29,6 +29,8 @@ With WASD Look enabled, `workspace/game-project-created` marks a new folder with
 
 For outdoor scenes, the [WASD Look guide](../../bundle/web-app/wasdengine/addons/wasd-look/SKILL.md) describes the seeded landscape, surface maps, camera placement and on-demand frame checks. Natural and Cinematic adapt to large terrain unless `visuals/adaptive=false`. Landscape generation is opt-in. WASD Look 1.5 grows shrubs and flowers in patches along the trail. Tune their density with `understory` and ridge relief with `ruggedness`. On High, use `cloud_shadows` for moving shade and `valley_mist` for low fog. With WASD Water 1.1, `fill_lake()` enables perspective reflections. Frame checks read the active viewport locally when called.
 
+For a desktop human, [MPFB](../../bundle/web-app/wasdengine/addons/mpfb/SKILL.md) exports a full model with a face at up to 2048 pixels per map and smooths the mesh and expressions. Use WASD Character with WASD Materials and WASD Face for gait transitions, posture, fabric, blinking and gaze. Use `texture_size=1024` to keep the lighter export.
+
 ### Default composition
 
 The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) inserts the row `game-addons` into every Web and Desktop profile, and sets the `blender` row's `addonStore` to the same store:

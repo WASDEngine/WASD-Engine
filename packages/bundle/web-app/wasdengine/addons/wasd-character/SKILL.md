@@ -1,11 +1,11 @@
 ---
 name: wasd-character
-description: WASD Character 1.0.0 is installed in this project. WasdCharacter3D is a character on foot in one node, with movement relative to the camera, a forgiving jump, sprint, stairs taken in stride with feet placed on steps and slopes, and the model's animations chosen by speed and paced so that feet do not slide, steered by the player or by code, and WasdOrbitCamera3D is a third-person camera that stays out of walls. Load before making a player character, an enemy, or a companion that walks.
+description: WASD Character 1.1.0 moves and animates humanoids with camera-relative controls, paced gaits, posture, stairs and foot placement. Load before making a player, companion or NPC.
 ---
 
-# WASD Character 1.0.0
+# WASD Character 1.1.0
 
-`res://addons/wasd_character/` (CC0, written by WASD Engine; global classes, no plugin to enable). Tested at 60 fps in a Web build with an MPFB human and the Universal Animation Library.
+CC0. Install wasd-face and wasd-materials for humans. Set `posture_enabled=false` to disable breathing, lean and gaze stabilization. For custom movement set `external_motion=true` before adding the character. Call `drive_motion(world_velocity, delta)` per frame. For procedural ground set `feet.height_at` to a callable returning world y from world x and z.
 
 ## A player character
 
@@ -15,7 +15,7 @@ hero.add_child(preload("res://characters/hero.glb").instantiate())    # the mode
 add_child(hero)
 ```
 
-In a scene file: a `CharacterBody3D` with the script `res://addons/wasd_character/character_3d.gd` and the model as its child: add the model before any other Node3D child or set `model`. When it enters the tree it:
+For scenes attach character_3d.gd to a CharacterBody3D. Set `model` or add it as the first 3D child. On entry the character
 
 - gets a capsule of `body_size` (1.75 m high, 0.32 m radius) unless it has a collision shape of its own;
 - adds the input actions the project lacks, `move_left`, `move_right`, `move_forward`, `move_back`, `jump`, `sprint`, and `walk`: WASD and the arrow keys, Space, Shift, C, and on a gamepad the left stick, the bottom button, and the left stick's click. The dictionary `actions` names others;
@@ -101,11 +101,10 @@ The camera also works alone, for a car or a ball: `var rig := WasdOrbitCamera3D.
 
 ## Pitfalls
 
-- The model must face +Z with its feet at its origin, as Godot's humanoid imports do; one that runs backward needs `model_turn = 180`.
-- It moves itself: do not call `move_and_slide()` on it or set its position each frame. Set `wish_direction`, or `velocity` for a push.
-- It walks slopes of up to 45 degrees. A ledge higher than `step_height` needs a jump; a ladder, code of the game's own.
-- For a first-person shooter, `starter-kit-fps` is the start.
+- Face +Z with the feet at the origin. Use `model_turn = 180` for a backward model.
+- With built-in movement, steer via `wish_direction` and push via `velocity`. The controller calls `move_and_slide()`.
+- Slopes reach 45 degrees. Jump over ledges above `step_height`.
 
 ## Check it
 
-`godot_run`, hold `move_forward` with `godot_input`, then `godot_eval` of `hero.get_ground_speed()` and `hero.animation_player.current_animation`, and a `godot_screenshot` in mid-run: a running pose, not a T-pose, the model facing where it goes.
+In `godot_run` hold `move_forward` with `godot_input`. Check `hero.get_ground_speed()` and `hero.animation_player.current_animation` with `godot_eval`. Inspect the pose and facing with `godot_screenshot`.

@@ -551,7 +551,30 @@ def natural(folder):
         written = [name for name in os.listdir(folder) if name.startswith("mpfb_natural")]
         check(".glb" in str(error) and not written, "the refusal of a path without .glb: %s, with %s written" % (error, written))
     path = os.path.join(folder, "mpfb_natural.glb")
-    made = wasd_mpfb.export(body, path)
+    originals = [(part, part.data) for part in body.parent.children if part.type == "MESH"]
+    counts = (len(bpy.data.meshes), len(bpy.data.shape_keys))
+    hero = wasd_mpfb.export(body, os.path.join(folder, "portrait.glb"))
+    with open(os.path.join(folder, "portrait.glb"), "rb") as handle:
+        content = handle.read()
+    size = struct.unpack("<I", content[12:16])[0]
+    portrait = json.loads(content[20:20+size])
+    image_data = content[28+size:]
+    widths = []
+    for image in portrait["images"]:
+        offset = portrait["bufferViews"][image["bufferView"]].get("byteOffset", 0)
+        widths.append(struct.unpack(">I", image_data[offset+16:offset+20])[0])
+    head_mesh = max(portrait["meshes"], key=lambda mesh: len(mesh["primitives"][0].get("targets", [])))
+    primitive = head_mesh["primitives"][0]
+    check(any("WASD_Tailored_" in item["name"] and "TEXCOORD_1" in item["primitives"][0]["attributes"]
+              for item in portrait["meshes"]), "the outfit lost the distances to its seams")
+    check(hero["bones"] == 55 and max(widths) == 2048 and len(primitive["targets"]) == 15
+          and all(attr in primitive["attributes"] for attr in ("TEXCOORD_1", "JOINTS_0", "WEIGHTS_0"))
+          and all(max(portrait["accessors"][shape["POSITION"]]["max"]) > 0 for shape in primitive["targets"]),
+          "portrait lost its rig, UVs, texture resolution or expressions")
+    check(all(part.data == original for part, original in originals) and counts == (len(bpy.data.meshes),len(bpy.data.shape_keys)),
+          "portrait export modified the Blender source or retained a temporary mesh")
+    made = wasd_mpfb.export(body, path, texture_size=1024)
+    check(hero["triangles"][body.name] > made["triangles"][body.name] * 3, "portrait did not smooth the face")
     data = open(path, "rb").read()
     scene = json.loads(data[20:20 + struct.unpack("<I", data[12:16])[0]])
     binary = data[20 + struct.unpack("<I", data[12:16])[0] + 8:]

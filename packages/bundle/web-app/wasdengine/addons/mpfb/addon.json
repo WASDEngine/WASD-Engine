@@ -2,7 +2,7 @@
   "id": "mpfb",
   "title": "MPFB (MakeHuman)",
   "host": "blender",
-  "version": "2.0.18",
+  "version": "2.0.18+wasd.1",
   "category": "characters",
   "cue": "realistic rigged humans: skin, hair, clothes, a face",
   "summary": "Rigged, dressed humans from MakeHuman's CC0 base mesh and assets in one call, by gender, age, ethnicity, hair, and clothes, with natural faces that a game can move, crowd humans, and .glb export.",

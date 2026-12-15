@@ -58,6 +58,8 @@ const CLIP_SPEEDS := {"walk": 1.17, "run": 6.6, "sprint": 10.2}
 @export_range(0.0, 1.0, 0.01) var step_height := 0.3
 
 @export_group("Control")
+## Leave translation and rotation to the game. Call drive_motion after moving the character.
+@export var external_motion := false
 ## true reads the player's input; false waits for code to set `wish_direction` and `wish_gait`.
 @export var controlled := true
 ## true adds a WasdOrbitCamera3D behind the character. With false, movement is relative to the current camera.
@@ -81,6 +83,12 @@ const CLIP_SPEEDS := {"walk": 1.17, "run": 6.6, "sprint": 10.2}
 @export_range(0.0, 1.0, 0.01) var blend := 0.2
 ## The capsule the character gets when it has no collision shape of its own: its height and radius in meters.
 @export var body_size := Vector2(1.75, 0.32)
+## Layer breathing, balance and head stabilization over humanoid locomotion clips.
+@export var posture_enabled := true:
+	set(value):
+		posture_enabled = value
+		if posture != null:
+			posture.active = value
 ## Puts the feet of a model with Godot's humanoid bone names on the stairs and slopes it stands on.
 @export var foot_placement := true:
 	set(value):
@@ -101,6 +109,9 @@ var feet: WasdFootPlacement3D
 ## What blinks, looks, and speaks for the model: the WasdFace3D that the wasd-face add-on gives a model with a face
 ## to move. None without that add-on or such a model.
 var face: Node3D
+## The humanoid's posture modifier, when the model has a head and spine.
+var posture: WasdPosture3D
+var _external_ground := true
 
 var _gravity := 9.8
 var _since_floor := 0.0
@@ -127,9 +138,9 @@ var _found_for := {}
 
 func _ready() -> void:
 	_gravity = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
-	if controlled:
+	if controlled and not external_motion:
 		_add_missing_actions()
-	if not _has_shape():
+	if not external_motion and not _has_shape():
 		var shape := CollisionShape3D.new()
 		var capsule := CapsuleShape3D.new()
 		capsule.height = body_size.x
@@ -147,7 +158,7 @@ func _ready() -> void:
 	_find_animations()
 	if face == null and model != null and ResourceLoader.exists(FACE):
 		face = (load(FACE) as GDScript).call(&"add_to", model)
-	if orbit_camera and controlled:
+	if orbit_camera and controlled and not external_motion:
 		camera_rig = WasdOrbitCamera3D.new()
 		camera_rig.height = body_size.x * 0.85
 		add_child(camera_rig)
@@ -235,16 +246,34 @@ func get_ground_speed() -> float:
 ## Whether the character stands: on a floor, or on the edge of a stair it is climbing. Use it where a game would ask
 ## `is_on_floor()`, which is false for the moments a round body rests on a stair's edge.
 func is_grounded() -> bool:
+	if external_motion:
+		return _external_ground
 	return is_on_floor() or _on_step
 
 
-func _physics_process(delta: float) -> void:
+## Animate a body moved by another controller, using its actual world velocity in metres per second.
+func drive_motion(world_velocity: Vector3, delta: float, grounded := true) -> void:
+	if not external_motion or delta <= 0.0:
+		return
+	velocity = world_velocity
+	_external_ground = grounded
+	_update_action()
+	_animate(delta)
+
+
+func _update_action() -> void:
 	if _acting != "":
 		# An action ends with its clip: when the clip ends, another replaces it, or one that loops comes round again.
 		if animation_player.current_animation != _acting or animation_player.current_animation_position < _acting_at:
 			_acting = ""
 		else:
 			_acting_at = animation_player.current_animation_position
+
+
+func _physics_process(delta: float) -> void:
+	if external_motion:
+		return
+	_update_action()
 	var wish := wish_direction
 	var gait := wish_gait
 	var wants_jump := false
@@ -421,6 +450,11 @@ func _floor_moved(by: float) -> void:
 
 ## Picks the clip for what the body does and plays it at the body's pace.
 func _animate(delta: float) -> void:
+	if posture != null:
+		var locomotion := (clips.has("idle") or clips.has("walk")) and is_grounded() and _acting == "" and _landing <= 0.0
+		posture.travel(velocity, locomotion, delta, clips.has("idle") and get_ground_speed() < 0.15)
+		if feet != null:
+			feet.rest_weight = posture.idle_weight if posture.active else 0.0
 	if animation_player == null or _acting != "":
 		return
 	_landing = maxf(_landing - delta, 0.0)
@@ -454,7 +488,15 @@ func _play(kind: String, over := -1.0, pace := 1.0) -> void:
 	var clip: String = clips[kind]
 	animation_player.speed_scale = pace
 	if animation_player.current_animation != clip:
+		# Keep the supporting leg when a looping gait changes speed.
+		var old := animation_player.current_animation
+		var phase := -1.0
+		if (kind in CLIP_SPEEDS and _found_for.get(old, "") in CLIP_SPEEDS and animation_player.current_animation_length > 0.0
+				and animation_player.get_animation(old).loop_mode == Animation.LOOP_LINEAR):
+			phase = fposmod(animation_player.current_animation_position/animation_player.current_animation_length,1.0)
 		animation_player.play(clip, blend if over < 0.0 else over)
+		if phase >= 0.0 and animation_player.get_animation(clip).loop_mode == Animation.LOOP_LINEAR:
+			animation_player.seek(phase*animation_player.get_animation(clip).length)
 
 
 ## Finds the model's animation player and the clip for each kind of movement. A humanoid retargeted for the
@@ -464,7 +506,11 @@ func _find_animations() -> void:
 		animation_player = _first_player(self)
 	var skeleton := (model.get_node_or_null("%GeneralSkeleton") as Skeleton3D) if model != null else null
 	if skeleton != null:
-		_hips = skeleton.motion_scale if skeleton.motion_scale > 0.0 else 1.0
+		_hips = (skeleton.motion_scale if skeleton.motion_scale > 0.0 else 1.0)*skeleton.global_basis.y.length()
+		if posture == null and skeleton.find_bone("Head") >= 0 and (skeleton.find_bone("Spine") >= 0 or skeleton.find_bone("Chest") >= 0):
+			posture = WasdPosture3D.new()
+			posture.active = posture_enabled
+			skeleton.add_child(posture)
 		if feet == null and WasdFootPlacement3D.fits(skeleton):
 			feet = WasdFootPlacement3D.new()
 			feet.body = self

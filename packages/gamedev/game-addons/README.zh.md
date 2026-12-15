@@ -29,6 +29,8 @@ kind: "package-reference"
 
 室外场景可参阅 [WASD Look 指南](../../bundle/web-app/wasdengine/addons/wasd-look/SKILL.md)，了解按种子生成地形、设置材质贴图、布置相机和按需检查画面的方法。自然和电影风格会适应大型地形，可用 `visuals/adaptive=false` 关闭。地形仅在显式启用时生成。WASD Look 1.5 会在小径两侧成片生成灌木和野花。用 `understory` 调节植被密度，用 `ruggedness` 调节山脊起伏。在高画质下，用 `cloud_shadows` 调节移动的云影，用 `valley_mist` 调节低处的雾气。搭配 WASD Water 1.1 时，`fill_lake()` 会启用透视倒影。画面检查仅在调用时于本地读取当前视口。
 
+为桌面游戏制作人物时，[MPFB](../../bundle/web-app/wasdengine/addons/mpfb/SKILL.md) 会为带面部表情的完整模型导出最高 2048 像素的贴图，并平滑网格和表情形态。搭配 WASD Character、WASD Materials 和 WASD Face，可以实现步态过渡、姿势调整、衣料细节、眨眼和视线控制。使用 `texture_size=1024` 可导出较轻量的模型。
+
 ### 默认组合
 
 WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) 会在每个 Web 与 Desktop profile 中插入 `game-addons` 行，并把 `blender` 行的 `addonStore` 设为同一个存储目录：

@@ -44,10 +44,10 @@ void fragment() {
 	// The shade between the lids is warm: it is the lids' own color that lights it. An iris gathers light through
 	// the cornea before it and is never as dark as the shade it lies in: a dark eye in the shade of its brow is
 	// brown, not a black bead. It gives back a quarter more than a painted ball would.
-	vec3 lit = shown * mix(1.0, open, 0.6) * mix(vec3(1.0), vec3(1.0, 0.88, 0.84), corner * 0.6) * (1.25 - 0.25 * flesh);
+	vec3 lit = shown * mix(1.0, open, 0.6) * mix(vec3(1.0), vec3(1.0, 0.88, 0.84), corner * 0.6) * (1.07 - 0.17 * flesh);
 	// One soft lamp a little up and to the side of the viewer, where the lids do not hide it: a spot that gives
 	// back many times the light that falls on it, as the mirror image of the brightest thing before a face does.
-	float lamp = (1.0 - smoothstep(0.045, 0.095, length(NORMAL.xy - vec2(-0.12, 0.07)))) * step(0.0, NORMAL.z);
+	float lamp = (1.0 - smoothstep(0.028, 0.081, length(NORMAL.xy - vec2(-0.12, 0.07)))) * step(0.0, NORMAL.z);
 	ALBEDO = mix(lit, vec3(7.0, 6.9, 6.7) * mix(1.0, open, 0.5), clamp(lamp * catchlight, 0.0, 1.0));
 	// Wet, but no mirror: an eye that mirrored the whole sky would have blue whites under it.
 	ROUGHNESS = 0.26;

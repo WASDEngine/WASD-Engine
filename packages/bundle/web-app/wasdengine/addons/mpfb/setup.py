@@ -1,6 +1,7 @@
 """Point MPFB at the MakeHuman system assets that WASD Engine installs with it, as MPFB's preferences panel does, and
 offer the module wasd_mpfb: human() makes a dressed human whose face looks natural in a game, add_face() gives it a
 face that a game can move, and export() writes it as a .glb."""
+from contextlib import contextmanager
 import functools
 import importlib
 import math
@@ -356,7 +357,7 @@ def setup(module, assets):
     helper.human.__doc__ = human.__doc__
     helper.add_face = lambda body, shapes=None, eye_bones=True: add_face(module, body, shapes, eye_bones)
     helper.add_face.__doc__ = add_face.__doc__
-    helper.export = lambda body, path, texture_size=1024: export(module, body, path, texture_size)
+    helper.export = lambda body, path, texture_size=None, *, refine=None: export(module, body, path, texture_size, refine=refine)
     helper.export.__doc__ = export.__doc__
     sys.modules['wasd_mpfb'] = helper
 
@@ -2047,13 +2048,145 @@ def add_face(module, body, shapes=None, eye_bones=True):
     }
 
 
-def export(module, body, path, texture_size=1024):
+def _tailor(mesh):
+    """Store distances in metres to panel seams and open hems on the refined garment."""
+    if len(mesh.uv_layers) != 1:
+        return
+    import bmesh
+    import heapq
+
+    part = bmesh.new()
+    try:
+        part.from_mesh(mesh)
+        part.verts.ensure_lookup_table()
+        layer = part.loops.layers.uv.active
+        edges, hems = set(), set()
+        for edge in part.edges:
+            if edge.is_boundary:
+                hems.update(v.index for v in edge.verts)
+            elif edge.is_manifold:
+                a, b = edge.link_loops
+                if edge.seam or (a[layer].uv - b.link_loop_next[layer].uv).length > 0.00001 or (
+                        b[layer].uv - a.link_loop_next[layer].uv).length > 0.00001:
+                    edges.update(v.index for v in edge.verts)
+
+        def distances(starts):
+            dist = np.full(len(part.verts), 0.12)
+            queue = [(0.0, v) for v in starts]
+            heapq.heapify(queue)
+            while queue:
+                at, idx = heapq.heappop(queue)
+                if at >= dist[idx]:
+                    continue
+                dist[idx] = at
+                vertex = part.verts[idx]
+                for edge in vertex.link_edges:
+                    other = edge.other_vert(vertex).index
+                    cost = at + edge.calc_length()
+                    if cost < dist[other]:
+                        heapq.heappush(queue, (cost, other))
+            return dist
+
+        if edges or hems:
+            # glTF flips V on export. Encode an empty hem as 0.12 in Godot.
+            values = np.column_stack((distances(edges), 1.0 - distances(hems)))
+            corners = np.empty(len(mesh.loops), dtype=np.int32)
+            mesh.loops.foreach_get('vertex_index', corners)
+            mesh.name = 'WASD_Tailored_' + mesh.name
+            mesh.uv_layers.new(name='WASD_Tailoring').data.foreach_set('uv', values[corners].astype(np.float32).ravel())
+            mesh.update()
+    finally:
+        part.free()
+
+
+def _refine_surface(obj):
+    """Subdivide the rest mesh and every facial target with the same stencil, before skinning."""
+    source = obj.data
+    keys = source.shape_keys
+    # Preserve hand-authored cages, non-relative shapes, corrective drivers and their animation tracks.
+    if any(mod.type != 'ARMATURE' for mod in obj.modifiers) or len(source.polygons) > 16000:
+        return None
+    if keys and (keys.animation_data or not keys.use_relative or
+                 any(k.relative_key != keys.reference_key or k.vertex_group for k in keys.key_blocks)):
+        return None
+    copy = obj.copy()
+    copy.data = source.copy()
+    cage = copy.data
+    result = None
+    try:
+        bpy.context.scene.collection.objects.link(copy)
+        copy.hide_set(False)
+        copy.hide_viewport = False
+        copy.modifiers.clear()
+        copy.shape_key_clear()
+        sub = copy.modifiers.new(name='Portrait', type='SUBSURF')
+        sub.levels = sub.render_levels = 1
+        sub.uv_smooth = 'PRESERVE_BOUNDARIES'
+        sub.boundary_smooth = 'PRESERVE_CORNERS'
+        graph = bpy.context.evaluated_depsgraph_get()
+
+        def sample(key):
+            coords = np.empty(len(cage.vertices)*3, dtype=np.float32)
+            key.data.foreach_get('co', coords)
+            cage.vertices.foreach_set('co', coords)
+            cage.update()
+            graph.update()
+            return copy.evaluated_get(graph)
+
+        base = sample(keys.reference_key) if keys else copy.evaluated_get(graph)
+        result = bpy.data.meshes.new_from_object(base, preserve_all_data_layers=True, depsgraph=graph)
+        if keys:
+            points = np.empty(len(result.vertices)*3, dtype=np.float32)
+            obj.data = result
+            obj.shape_key_add(name=keys.reference_key.name, from_mix=False)
+            for key in list(keys.key_blocks)[1:]:
+                sample(key).data.vertices.foreach_get('co', points)
+                target = obj.shape_key_add(name=key.name, from_mix=False)
+                target.data.foreach_set('co', points)
+                target.slider_min, target.slider_max = key.slider_min, key.slider_max
+                target.value, target.mute = key.value, key.mute
+            result.update()
+        return result
+    except Exception:
+        obj.data = source
+        if result is not None:
+            bpy.data.meshes.remove(result)
+        raise
+    finally:
+        obj.data = source
+        bpy.data.objects.remove(copy, do_unlink=True)
+        bpy.data.meshes.remove(cage)
+
+
+@contextmanager
+def _export_meshes(objects, clothing):
+    """Temporarily replace eligible meshes and restore the user's originals even if glTF export fails."""
+    original = []
+    try:
+        for obj in objects:
+            refined = _refine_surface(obj)
+            if refined is not None:
+                original.append((obj, obj.data, refined))
+                obj.data = refined
+                if obj in clothing:
+                    _tailor(refined)
+        bpy.context.view_layer.update()
+        yield
+    finally:
+        for obj, source, refined in original:
+            obj.data = source
+            bpy.data.meshes.remove(refined)
+
+
+def export(module, body, path, texture_size=None, *, refine=None):
     """Write a human as a .glb for a game, to a path that ends in .glb, and return its size and each mesh's triangles.
 
     The rig goes with every mesh on it, the proxy in place of the base mesh where the human has one. Skin, eyes, teeth,
     and tongue are written solid: MPFB makes every material see-through, and a game then draws a face's inside through
     it. Pictures larger than texture_size pixels are written scaled down to it, and stay as they are in the scene:
-    1024 suits a game on the Web, 2048 a face that fills the screen. A body that add_face did not prepare has its
+    Full humans with a face default to 2048 and one subdivision pass. Use texture_size=1024 to keep the
+    lighter geometry and smaller pictures. A crowd proxy stays at 512 by default. Set refine explicitly to
+    choose subdivision independently of texture size on a full human. A body that add_face did not prepare has its
     shape baked in. The rig's action and each NLA track of one strip are written as clips, named after their actions,
     and so are its meshes' shape keys'; a muted track, a track of two strips or more, and other rigs' actions are not.
     """
@@ -2071,6 +2204,15 @@ def export(module, body, path, texture_size=1024):
         services.TargetService.bake_targets(body)
     proxies = _fitted(services, body, ('Proxymeshes',))
     meshes = [child for child in rig.children if child.type == 'MESH' and not (proxies and child is body)]
+    portrait = bool(body.get('wasd_face')) and not proxies
+    if texture_size is None:
+        texture_size = 512 if proxies else (2048 if portrait else 1024)
+    if type(texture_size) is not int or texture_size < 1:
+        raise ValueError('texture_size must be a positive integer.')
+    if refine is None:
+        refine = portrait and texture_size >= 2048
+    if type(refine) is not bool:
+        raise ValueError('refine must be True or False.')
     solid = (body, *_fitted(services, body, ('Proxymeshes', 'Eyes', 'Teeth', 'Tongue')))
     small = _fitted(services, body, ('Eyes', 'Teeth', 'Tongue', 'Eyebrows', 'Eyelashes'))
     # Each picture that is written smaller than it is, by the size it is written at, and each node that shows one.
@@ -2111,9 +2253,20 @@ def export(module, body, path, texture_size=1024):
     for strip in hushed:
         strip.mute = True
     try:
-        bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_apply=True,
-                                  export_morph=True, export_morph_normal=True, export_animations=animated,
-                                  export_anim_single_armature=False, export_vertex_color='ACTIVE')
+        # Keep lashes, brows, eye corners, teeth and tongue at their fitted resolution.
+        refine_parts = [m for m in meshes if m not in small] if refine and not proxies else []
+        with _export_meshes(refine_parts, _fitted(services, body, ('Clothes',))):
+            bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_apply=True,
+                                      export_morph=True, export_morph_normal=True, export_animations=animated,
+                                      export_anim_single_armature=False, export_vertex_color='ACTIVE')
+            graph = bpy.context.evaluated_depsgraph_get()
+            triangles = {}
+            for mesh in meshes:
+                evaluated = mesh.evaluated_get(graph)
+                data = evaluated.to_mesh()
+                data.calc_loop_triangles()
+                triangles[mesh.name] = len(data.loop_triangles)
+                evaluated.to_mesh_clear()
     finally:
         for strip in hushed:
             strip.mute = False
@@ -2121,14 +2274,6 @@ def export(module, body, path, texture_size=1024):
             node.image = image
         for copy in smaller.values():
             bpy.data.images.remove(copy)
-    graph = bpy.context.evaluated_depsgraph_get()
-    triangles = {}
-    for mesh in meshes:
-        shown = mesh.evaluated_get(graph)
-        data = shown.to_mesh()
-        data.calc_loop_triangles()
-        triangles[mesh.name] = len(data.loop_triangles)
-        shown.to_mesh_clear()
     return {'bytes': os.path.getsize(path), 'triangles': triangles, 'bones': len(rig.data.bones)}
 
 

@@ -25,6 +25,8 @@ signal blinked
 @export_range(0.0, 80.0, 1.0) var head_reach := 45.0
 ## Whether the face blinks by itself.
 @export var blinking := true
+## Resting lid closure during automatic blinks. Ease open for an upward glance.
+@export_range(0.0, 0.4, 0.01) var resting_lids := 0.14
 ## Seconds from one blink to the next, about.
 @export_range(1.0, 20.0, 0.1) var blink_every := 4.0
 ## How wide the mouth opens at a voice's loudest, from 0 to 1.
@@ -437,7 +439,9 @@ func _process(delta: float) -> void:
 	var down := 0.0
 	for turn: Vector2 in _eye_turns:
 		down += -turn.y * 0.5
-	lids = maxf(lids, clampf(down / deg_to_rad(30.0), 0.0, 1.0) * 0.45 * liveliness)
+	var resting := resting_lids * smoothstep(-0.22, 0.02, down) if blinking else 0.0
+	var following := lerpf(resting, 0.45, clampf(down / deg_to_rad(30.0), 0.0, 1.0))
+	lids = lerpf(following * liveliness, 1.0, lids)
 	# The voice: how loud it is now.
 	var level := 0.0
 	var talking := false

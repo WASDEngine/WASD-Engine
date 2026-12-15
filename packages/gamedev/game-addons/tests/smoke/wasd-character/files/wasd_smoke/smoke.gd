@@ -446,6 +446,51 @@ func _feet() -> bool:
 	return true
 
 
+## A game can own movement and supply terrain heights while the character handles posture, feet and gaits.
+func _driven() -> bool:
+	var hero := WasdCharacter3D.new()
+	hero.external_motion = true
+	hero.position = Vector3(7, 1, 0)
+	var model := _humanoid()
+	hero.add_child(model)
+	var skeleton := model.get_node("%GeneralSkeleton") as Skeleton3D
+	var parent := skeleton.find_bone("Hips")
+	for bone: String in ["Chest", "Neck", "Head"]:
+		var index := skeleton.add_bone(bone)
+		skeleton.set_bone_parent(index, parent)
+		skeleton.set_bone_rest(index, Transform3D(Basis.IDENTITY, Vector3.UP * 0.2))
+		parent = index
+	skeleton.reset_bone_poses()
+	var player := model.get_child(1) as AnimationPlayer
+	var library := player.get_animation_library(&"moves")
+	for gait: String in ["Walk", "Jog_Fwd"]:
+		library.add_animation(gait, library.get_animation("Idle").duplicate())
+	add_child(hero)
+	if hero.posture == null or hero.feet == null or hero.camera_rig != null:
+		return false
+	var samples := []
+	hero.feet.height_at = func(x: float, z: float) -> float:
+		samples.append(Vector2(x, z))
+		return 1.0
+	hero.drive_motion(Vector3.BACK * 1.3, 0.02)
+	await _seconds(0.2)
+	if player.current_animation != "moves/Walk" or samples.is_empty() or hero.position != Vector3(7, 1, 0):
+		return false
+	player.seek(0.43, true)
+	hero.drive_motion(Vector3.BACK * 5.3, 0.02)
+	if player.current_animation != "moves/Jog_Fwd" or absf(player.current_animation_position - 0.43) > 0.001:
+		return false
+	for frame: int in 18:
+		hero.drive_motion(Vector3.ZERO, 0.02)
+	if hero.feet.rest_weight < 0.95:
+		return false
+	hero.posture_enabled = false
+	hero.drive_motion(Vector3.DOWN, 0.02, false)
+	var ok := not hero.posture.active and not hero.is_grounded()
+	hero.queue_free()
+	return ok
+
+
 func _run() -> void:
 	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
 		return _fail("the run draws with %s" % [RenderingServer.get_current_rendering_method()])
@@ -458,6 +503,8 @@ func _run() -> void:
 	ground.position.y = -0.5
 	add_child(ground)
 
+	if not await _driven():
+		return _fail("external motion lost its gait phase, grounding, posture or terrain")
 	# A character that code steers, with clips for every gait.
 	var hero := WasdCharacter3D.new()
 	hero.controlled = false

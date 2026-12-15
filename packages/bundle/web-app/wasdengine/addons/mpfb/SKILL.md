@@ -1,11 +1,11 @@
 ---
 name: mpfb
-description: MPFB 2.0.18 (MakeHuman Plugin for Blender) is installed for this project's Blender with MakeHuman's CC0 system assets. One call makes a rigged, dressed human with a good-looking face that looks natural in a game, by gender, age, ethnicity, eye and hair color, hair, and clothes; a second gives it a face that a game can move, and a third writes the .glb. Load before making human characters in Blender.
+description: MPFB 2.0.18 for Blender creates dressed, rigged humans with MakeHuman CC0 assets. Generate faces and export portrait or crowd meshes for Godot.
 ---
 
 # MPFB 2.0.18 (MakeHuman) on Blender 5.3.1, headless
 
-In each Blender Session, first run `import wasd_addons; wasd_addons.enable("mpfb")` with `mcp__wasd_blender__execute_python`. It points MPFB at MakeHuman's system assets, offers the module `wasd_mpfb`, is idempotent, survives `new_scene`, and must be repeated after a tool result says the worker's state was lost. All code below runs in `execute_python` (set `result` to return values).
+Use `mcp__wasd_blender__execute_python` throughout. Run `import wasd_addons; wasd_addons.enable("mpfb")` first and again after worker state loss. It loads the MakeHuman assets and `wasd_mpfb`, survives `new_scene` and is safe to repeat. Set `result` to return values.
 
 ## A human
 
@@ -30,9 +30,7 @@ result = wasd_mpfb.export(body, "/abs/path/project/models/anna.glb")         # {
 
 It returns a human of 36,000 to 48,000 triangles on the 53-bone `game_engine` skeleton (Unreal-style names: `pelvis`, `spine_01`, `head`, `upperarm_l`, ...), standing at the origin.
 
-## What `human()` does to the face, and why not to undo it
-
-MakeHuman's own faces are plain, and a game's lights turn its assets into a mask. `human()` measures each face and brings it to what good-looking faces of its gender and group measure (eyes, lids, mouth, lips, jaw, chin, cheeks), lifts the mouth's corners, paints its brows, eyes, and teeth, evens and grooms its skin and tells a game where it is hollow and glossy, thins lashes and hairline, and lifts the hair off the skull. Keep all of it: change a face through `looks`, `makeup`, `seed`, and the other arguments, not with MPFB's targets or other skins afterwards.
+The generator shapes lids, eyebrows, hairlines and lips and paints skin, eyes and teeth. Set `looks`, `makeup` and `seed` before generation to keep the textures aligned with the expression shapes.
 
 ## A face that moves
 
@@ -40,7 +38,9 @@ MakeHuman's own faces are plain, and a game's lights turn its assets into a mask
 
 ## Export
 
-`export(body, path, texture_size=1024)` writes the rig with every mesh on it, skin and eyes solid, pictures scaled down: about 10 MB at 1024, which suits the Web. Use 2048 for a face that fills the screen, 512 for `detail="low"` (2 MB). A human that `add_face` did not prepare has no face shapes.
+For a desktop player or close NPC, call `add_face(body)` then `export(body, path)`. A full human with a face gets up to 2048 px per map and one subdivision pass on the body, hair and clothing. The same pass smooths the expression keys. The Blender source keeps its original mesh. Custom shape animation, drivers and non-armature modifiers keep their original geometry.
+
+Use `texture_size=1024` for the lighter mesh and maps. A proxy defaults to 512 and never subdivides. Set `refine=False` for large maps on the original mesh or `refine=True` to subdivide with smaller textures. Exports report file size, triangles by mesh and bone count.
 
 ## In the game
 

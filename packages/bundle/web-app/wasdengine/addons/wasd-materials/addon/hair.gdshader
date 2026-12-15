@@ -28,8 +28,8 @@ varying float fiber;
 
 void fragment() {
 	vec4 shown = texture(picture, UV);
-	ROUGHNESS = 0.55;
-	SPECULAR = 0.25;
+	ROUGHNESS = 0.66;
+	SPECULAR = 0.18;
 	vec3 way = strands_across ? TANGENT : BINORMAL;
 	run = dot(way, way) > 0.0001 ? normalize(way) : vec3(0.0, 1.0, 0.0);
 	straight = COLOR.r * straightness;
@@ -38,7 +38,7 @@ void fragment() {
 	// Strands lie together in locks: a hairline thins out lock by lock, not along a ruled line.
 	float lock = texture(grain, vec2(along.x * strands / 110.0, along.y * 0.15 + 0.37)).a;
 	// No head of hair is of one tone: its locks are lighter and darker, and its strands within them.
-	ALBEDO = shown.rgb * tint * (0.84 + 0.3 * lock) * (0.93 + 0.14 * fiber);
+	ALBEDO = shown.rgb * tint * (0.86 + 0.48 * lock) * (0.75 + 0.56 * fiber);
 	// Of the strands, the share that the mesh says is there: all of them where the hair is whole.
 	float kept = smoothstep(0.0, 0.25, COLOR.a * 1.25 - fiber * 0.55 - lock * 0.45 + 0.08);
 	ALPHA = shown.a * kept;
@@ -50,7 +50,10 @@ void light() {
 	DIFFUSE_LIGHT += wrapped * ATTENUATION * LIGHT_COLOR / PI;
 	// Each strand mirrors a light where it lies across the way to it, a little up or down the strand from its
 	// neighbor, which draws a ragged band of light across the hair.
-	float across = dot(run, normalize(LIGHT + VIEW)) + (fiber - 0.5) * 0.3;
-	float band = pow(max(1.0 - across * across, 0.0), 28.0);
-	SPECULAR_LIGHT += band * 0.09 * sheen * straight * (0.4 + 1.2 * fiber) * wrapped * ATTENUATION * LIGHT_COLOR * mix(vec3(1.0), min(ALBEDO * 4.0, vec3(1.0)), 0.6);
+	vec3 half_vector = normalize(LIGHT + VIEW);
+	float across = dot(run, half_vector) + (fiber - 0.5) * 0.54;
+	// Blend the tangent response with a broad lobe continuous across hair cards.
+	float facing = clamp(dot(NORMAL,half_vector),0.0,1.0);
+	float band = mix(pow(facing,12.0),pow(max(1.0-across*across,0.0),22.0),0.16);
+	SPECULAR_LIGHT += band * 0.031 * sheen * straight * (0.4 + 1.2 * fiber) * wrapped * ATTENUATION * LIGHT_COLOR * mix(vec3(1.0), min(ALBEDO * 4.0, vec3(1.0)), 0.6);
 }

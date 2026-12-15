@@ -263,6 +263,17 @@ func _run() -> void:
 	if blinks[0] != told:
 		return _fail("a face that may not blink by itself blinked")
 
+	face.liveliness = 1.0
+	face.blinking = true
+	face.resting_lids = 0.16
+	if not await _until(func() -> bool: return absf(_value(bones, "blink_l") - 0.16) < 0.025, 3.0):
+		return _fail("the lids never reached their resting position")
+	face.blinking = false
+	face.liveliness = 0.0
+	await _wait(0.32)
+	if _value(bones, "blink_l") > 0.01:
+		return _fail("disabled automatic motion still moved the eyelids")
+
 	# 4. Looking: 40 degrees to the left and 20 up, the head takes its share, more of the way up than of the way
 	# to the side, and the eyes the rest.
 	var target := Node3D.new()
