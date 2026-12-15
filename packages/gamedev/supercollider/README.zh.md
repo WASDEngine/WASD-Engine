@@ -109,7 +109,7 @@ sclang 以 IDE 模式启动，从标准输入读取命令，并使用服务器�
 |---|---|---|
 | `render_audio` | `code`、`path`、`duration`、`channels`、`sample_rate`、`sample_format`、`normalize_db`、`picture`、`timeout_seconds` | 渲染了什么、文件的格式与大小、分析报告、`picture: true` 时的图像，以及代码与 scsynth 输出的文本 |
 | `analyze_audio` | `path`、`start`、`end`、`picture` | 文件的格式、声道、采样率、时长与大小，窗口的分析报告，以及 `picture: true` 时的图像 |
-| `execute_sclang` | `code`、`timeout_seconds` | 以错误结果返回错误及其详情，然后以代码形式返回最后一个表达式的值及其类，以及输出的文本 |
+| `execute_sclang` | `code`、`timeout_seconds` | 以失败代码为 `SCRIPT_ERROR` 的错误结果返回错误及其详情，然后以代码形式返回最后一个表达式的值及其类，以及输出的文本 |
 | `class_info` | `names` 或 `search` | 对每个指定的类：其父类、该类及其元类定义的公开方法（含参数名与默认值），以及其帮助文本；对搜索：名称包含该文本的类，以及帮助摘要包含该文本的类 |
 
 `render_audio` 求值 `code`，并以非实时模式用 scsynth 渲染其值：

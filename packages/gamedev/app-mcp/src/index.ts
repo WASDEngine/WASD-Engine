@@ -103,6 +103,7 @@ export type {
 export { LostState, WorkerSupervisor, untilTurn } from './supervisor.ts'
 export { SHARED_SCOPE, WorkerPool } from './pool.ts'
 export type { AppWorkerScope, WorkerPoolFiles, WorkerPoolOptions } from './pool.ts'
+export { FAILURE_CODE_META_KEY, SCRIPT_ERROR } from './failure-code.ts'
 export { SESSION_SCOPE_CAPABILITY, SESSION_SCOPE_META_KEY, sessionOf } from './session-scope.ts'
 export type { AfterLostState, WorkerCallOptions, WorkerSupervisorOptions } from './supervisor.ts'
 export { AGENT_IMAGE_MAX_BYTES, AGENT_IMAGE_MAX_EDGE, serveAppMcp } from './mcp-server.ts'

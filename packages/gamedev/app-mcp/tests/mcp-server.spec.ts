@@ -10,9 +10,11 @@ import { PassThrough } from 'node:stream'
 import { Client } from '@modelcontextprotocol/client'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
+import { FAILURE_CODE_META_KEY, SCRIPT_ERROR } from '../src/failure-code.ts'
 import { WorkerError } from '../src/json-line-worker.ts'
 import { serveAppMcp, type AppMcpServerOptions, type AppTool } from '../src/mcp-server.ts'
 import { SESSION_SCOPE_CAPABILITY, SESSION_SCOPE_META_KEY } from '../src/session-scope.ts'
+import { WorkerReplyError } from '../src/tools.ts'
 import { PipeClientTransport, temporaryDirectory, textOf as firstText } from './harness.ts'
 
 const MiB = 1024 * 1024
@@ -294,6 +296,26 @@ describe('failures', () => {
     const crash = textOf(await served.client.callTool({ name: 'crash', arguments: {} }))
     expect(crash).toBe(`blender worker: exited with code 3\n\nRecent worker output:\n…${'w'.repeat(2000 - 'Segmentation fault'.length)}Segmentation fault\n\nError code: WORKER_EXITED`)
     expect(textOf(await served.client.callTool({ name: 'quiet', arguments: {} }))).toBe('blender worker: did not answer\n\nError code: WORKER_TIMEOUT')
+  })
+
+  it('names the code of a worker error, a mismatched reply, or a failure the tool reports in the result\'s _meta', async () => {
+    const served = await serve([
+      fixed('crash', async () => { throw new WorkerError('WORKER_EXITED', 'blender worker: exited with code 3') }),
+      fixed('mismatch', async () => { throw new WorkerReplyError('The Blender worker sent an unexpected scene_info reply') }),
+      fixed('script', async () => ({ text: 'ValueError: boom', isError: true, failure: SCRIPT_ERROR })),
+      fixed('plain', async () => { throw new Error('no object named "Cube"') }),
+      fixed('refuse', async () => ({ text: 'no scene is open', isError: true })),
+      fixed('fine', async () => ({ text: 'done', failure: SCRIPT_ERROR })),
+    ])
+    const metaOf = async (name: string): Promise<unknown> =>
+      (await served.client.callTool({ name, arguments: {} }))._meta?.[FAILURE_CODE_META_KEY]
+    expect(await metaOf('crash')).toBe('WORKER_EXITED')
+    expect(await metaOf('mismatch')).toBe('WORKER_PROTOCOL')
+    expect(await metaOf('script')).toBe('SCRIPT_ERROR')
+    // A failure without a code, and a result that reports none, name none.
+    expect(await metaOf('plain')).toBeUndefined()
+    expect(await metaOf('refuse')).toBeUndefined()
+    expect(await metaOf('fine')).toBeUndefined()
   })
 
   it('never starts a quoted traceback inside a surrogate pair', async () => {

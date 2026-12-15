@@ -101,7 +101,7 @@ Blender、GIMP 与 SuperCollider 包依赖本库构建各自的 MCP 服务器；
 
 - `parseOptions(value)` 校验解码后的选项。服务器用 `AppServerOptionFields`（每个服务器都会收到的 `AppServerOptions` 字段）与自身的字段构建其严格 schema，并调用 `parseAppServerOptions(app, schema, value)`。该函数抛出以 `<app> MCP server options are invalid:` 开头、指明每个缺失、无效或未知字段的错误。
 - `workers(options, dependencies)` 创建应用程序的 `AppWorkers`。其 `start(signal, scope)` 准备应用程序，并通过 `dependencies.start`（即 `JsonLineWorker.start`）为一个 Session 启动一个工作进程；`scope.directory` 是该工作进程自己的文件夹，用于应用程序配置文件等文件，且各次启动从不重叠，因此所有工作进程共用的安装步骤一次只运行一个。`dependencies.workerScript()` 返回工作进程脚本在 `dataRoot` 下的 `materializePayload` 副本的真实路径。其 `takeNotes()` 交出自上次调用以来收集的安装说明，例如已启动工作进程的版本。其可选的 `close()` 停止启动器在工作进程之外运行的进程，例如 Blender 的脚本运行。
-- `tools(dependencies, workers, options)` 以 `AppToolDependencies`、`workers` 创建的启动器以及校验后的选项（例如 Blender 的 `execute_python` 预览尺寸）构建工具；服务器在其整个生命周期内保留该启动器，因此工具可以使用启动器为整个服务器运行的内容，例如 Blender 的脚本运行。服务器为工具列表构建一次，并为每次工具调用按调用方的 Session 再构建一次，运行该次构建中被调用的工具，因此每次构建的名称与 `afterLostState` 声明必须相同：`call` 在该 Session 的工作进程上执行工作进程方法，其预算是 `requestTimeoutMs` 与 `graceMs`，并带上被调用工具的 `afterLostState`；`takeNotes` 读取该 Session 的工作进程启动时的说明；`stopWorker` 停止该 Session 的工作进程，让其他 Session 可以占用它的位置，并返回当时是否有工作进程在运行；`dataRoot`、`requestTimeoutMs` 与 `maxTimeoutMs`（即 `toolCallTimeoutMs` 减去 30 s）携带路径与预算。某次工具调用的工作进程调用若向该 Session 告知一次丢失了工作进程状态的停止（[每个 Session 一个工作进程](#one-worker-per-session)），该工具调用的结果或错误结果以这条通知和一个空行开头。
+- `tools(dependencies, workers, options)` 以 `AppToolDependencies`、`workers` 创建的启动器以及校验后的选项（例如 Blender 的 `execute_python` 预览尺寸）构建工具；服务器在其整个生命周期内保留该启动器，因此工具可以使用启动器为整个服务器运行的内容，例如 Blender 的脚本运行。服务器为工具列表构建一次，并为每次工具调用按调用方的 Session 再构建一次，运行该次构建中被调用的工具，因此每次构建的名称与 `afterLostState` 声明必须相同：`call` 在该 Session 的工作进程上执行工作进程方法，其预算是 `requestTimeoutMs` 与 `graceMs`，并带上被调用工具的 `afterLostState`；`takeNotes` 读取该 Session 的工作进程启动时的说明；`stopWorker` 停止该 Session 的工作进程，让其他 Session 可以占用它的位置，并返回当时是否有工作进程在运行；`dataRoot`、`requestTimeoutMs` 与 `maxTimeoutMs`（即 `toolCallTimeoutMs` 减去 30 s）携带路径与预算。某次工具调用的工作进程调用若向该 Session 告知一次丢失了工作进程状态的停止（[每个 Session 一个工作进程](#one-worker-per-session)），该工具调用的结果或错误结果以这条通知和一个空行开头；错误结果保留其失败代码。
 
 定义中的 `app`（例如 `Blender`）在[每个 Session 一个工作进程](#one-worker-per-session)的消息中指称该应用程序。服务器把 `processLimit({ max: maxWorkers, memoryBytes: workerMemoryBytes, cores: workerCores }, machine)` 作为工作进程池的工作进程上限，并以 `machine` 报告的可用内存检查 `minAvailableMemoryBytes`；可选的第五个参数 `machine` 默认为 `nodeMachine()`，即本机的 `os.totalmem()`、`os.availableParallelism()` 与 `process.availableMemory()`。服务器开始提供服务后它即返回；服务器关闭时会调用启动器的 `close` 并关闭工作进程池，后者停止每个工作进程。`argv[2]` 不含选项，或 `parseOptions` 拒绝选项时，它在提供任何服务之前即拒绝。
 
@@ -120,8 +120,9 @@ Blender、GIMP 与 SuperCollider 包依赖本库构建各自的 MCP 服务器；
 - `images` 依次排在其后，类型为 `image/png` 或 `image/jpeg`。每张图像取自其 `data` 字节；没有 `data` 时取自 `path` 处的文件，服务器读取该文件并保留原文件。服务器不会缩放图像。
 - base64 编码后超过 4 MiB（即 3 MiB 字节）的图像，或会使结果中图像的 base64 总量超过 6 MiB 的图像，会变成要求提供更小图像的 `[image omitted: …]` 文本提示；之后能放下的图像仍会包含在内。无法读取的文件，或既无 `data` 也无 `path` 的图像，会变成 `[image unavailable: <reason>]`。
 - `isError: true` 把结果标记为失败。MCP 客户端随后以结果的文本使调用失败，因此其中的图像只会以客户端文本诊断的形式到达模型。
+- 带 `isError: true` 的结果中的 `failure` 在结果 `_meta` 的 `io.github.wasdengine/failure` 键（`FAILURE_CODE_META_KEY`）下给出失败的代码，例如 `SCRIPT_ERROR`。Host 的 MCP 客户端以该代码使调用失败（[`@deepseek-ai/dsh-mcp-client`](../../mcp/mcp-client/README.zh.md)），[agent 反馈](../agent-feedback/README.zh.md)按该代码统计这次失败。
 
-抛出的错误会变成只含一个文本块的错误结果：错误消息，以及对 `WorkerError` 而言，工作进程 traceback 的最后 4,000 个字符、`Recent worker output:` 之后其日志尾部的最后 2,000 个字符，以及 `Error code: <code>`。
+抛出的错误会变成只含一个文本块的错误结果：错误消息，以及对 `WorkerError` 而言，工作进程 traceback 的最后 4,000 个字符、`Recent worker output:` 之后其日志尾部的最后 2,000 个字符，以及 `Error code: <code>`。其 `_meta` 在同一键下给出 `WorkerError` 的代码，对 `WorkerReplyError` 则给出 `WORKER_PROTOCOL`；其他抛出的错误不给出代码。
 
 以下情况中最先发生的一种会让服务器关闭：stdin 结束或关闭；MCP 传输自行关闭，即 stdout 写入失败（例如客户端离开后出现 EPIPE）或收到的消息超出其读取缓冲区时；或者收到 SIGTERM 或 SIGINT。服务器关闭 MCP 连接（这会中止正在运行的工具调用），然后最多等待 `onClose` 10 s，且只执行一次。它在 stderr 上报告失败或未完成的 `onClose`，并以退出码 0 退出。信号监听器一直保留到进程退出，因此重复的 SIGTERM（MCP 客户端升级关闭时会发送）不能在 `onClose` 完成之前结束进程。对 stderr 的写入尽力而为：写入失败会被忽略。消费方在 `onClose` 中停止其工作进程，例如调用 `supervisor.close()`。
 
@@ -137,7 +138,7 @@ Blender、GIMP 与 SuperCollider 包依赖本库构建各自的 MCP 服务器；
 - `formatBytes(bytes)` 把文件或内存大小写成 `512 bytes`、`2.0 KiB`、`5.0 MiB` 或 `1.5 GiB`。
 - `listFolderFiles(root, limit)` 列出文件夹及其子文件夹中的文件：相对于该文件夹、以 `/` 分隔、按名称排序的路径，至多 `limit` 个，并以 `totalFiles` 给出文件总数；不存在的文件夹不含任何文件。Blender 与 Godot 服务器用它报告脚本运行写出的文件。
 - `processLimit(options, machine)` 返回一台电脑上同一类进程同时运行的上限：取 `options.max`、电脑内存除以 `options.memoryBytes` 并四舍五入的整数、逻辑处理器数除以 `options.cores` 并向下取整的整数三者中最小的一个，且至少为 1；`memoryBytes` 或 `cores` 为 0 时不计入该项。内存的商四舍五入，使标称 16 GB、操作系统报告略少的电脑仍按 16 GiB 得到上限。`memoryShortage(requiredBytes, available)` 读取可用内存，不足 `requiredBytes` 时返回 `{ availableBytes, requiredBytes }`；`lowMemoryMessage(what, shortage, waited)` 是拒绝此类启动时面向模型的消息，可选的 `waited` 句子说明启动为内存等待了多久，放在应做之事之前。Godot 插件把它们用于游戏运行。
-- `executePythonTool(dependencies, { app, title, description })` 是以 Python 脚本驱动的应用程序的 `execute_python` 工具；[模型体验](#model-experience)展示其声明与结果文本。
+- `executePythonTool(dependencies, { app, title, description })` 是以 Python 脚本驱动的应用程序的 `execute_python` 工具；[模型体验](#model-experience)展示其声明与结果文本。代码抛出异常时，结果把失败代码给为 `SCRIPT_ERROR`。
 - `AGENT_IMAGE_MAX_EDGE`（1,568 像素）与 `AGENT_IMAGE_MAX_BYTES`（3 MiB，其 base64 形式正好占满单张图像可用的 4 MiB）规定工具向工作进程请求的图像大小。
 
 <a id="find-the-application"></a>

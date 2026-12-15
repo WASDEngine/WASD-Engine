@@ -332,17 +332,17 @@ describe('image_generate with prompt and path', () => {
       [402, LIMIT, `${LIMIT} Pass this on to the user, then try again once they have upgraded their WASD Engine plan or turned on auto recharge.`, 1,
         request('IMAGE_USAGE_LIMIT')],
       [422, 'Google\'s safety filters blocked this image (IMAGE_SAFETY). Change the prompt or the images.', 'Nano Banana could not make this image: Google\'s safety filters blocked this image (IMAGE_SAFETY). Change the prompt or the images.', 1,
-        request('IMAGE_REQUEST')],
+        request('IMAGE_DECLINED')],
       // A busy API is waited out: five more tries, then the call gives up.
       [429, 'Too many image generations for this account at once. Retry shortly.', 'The image service stayed busy, so no image was made. Wait a minute, then try again.', 6,
         { name: 'ImageGenerationError', code: 'IMAGE_BUSY' }],
       [503, 'The image service is temporarily unavailable. Try again later.', 'WASD Engine could not make this image (HTTP 503): The image service is temporarily unavailable. Try again later.', 2,
-        request('IMAGE_REQUEST')],
+        request('IMAGE_UNAVAILABLE')],
       // The API's own 504 costs nothing and is tried again; one that a server on the way answered may have been charged.
       [504, 'The image service timed out. Try again.', 'WASD Engine could not make this image (HTTP 504): The image service timed out. Try again.', 2,
-        request('IMAGE_REQUEST')],
+        request('IMAGE_UNAVAILABLE')],
       [502, undefined, `A server between this computer and WASD Engine at ${current.api.origin} answered HTTP 502 before WASD Engine did. `
-        + 'The image may have been made and charged.', 1, request('IMAGE_REQUEST')],
+        + 'The image may have been made and charged.', 1, request('IMAGE_UNAVAILABLE')],
       [401, 'Invalid token.', 'The WASD Engine sign-in has expired. Ask the user to sign in to WASD Engine again, then try again.', 1, request('IMAGE_ACCOUNT')],
     ]
     for (const [status, message, expected, tries, info] of cases) {
@@ -464,17 +464,17 @@ describe('ImageApi', () => {
   it.each(['ECONNRESET', 'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', undefined])('says that an image whose connection met %s may have been charged', async (code) => {
     const error = await generationError(imageApi(() => Promise.reject(code === undefined ? new TypeError('fetch failed') : fetchFailed(code))))
     expect(error).toMatchObject({
-      kind: 'unanswered', status: undefined,
+      kind: 'unanswered', status: undefined, code: 'IMAGE_REQUEST',
       message: `The connection to WASD Engine at https://api.example failed before it answered: fetch failed${code === undefined ? '' : `: ${code}`}. The image may have been made and charged.`,
     })
   })
 
   it('takes only the API\'s 422 for an answer without an image, which costs nothing', async () => {
     const refusal = (status: number) => apiError(status, 'Nano Banana answered without an image (NO_IMAGE). Try again, or change the prompt.')
-    expect(await generationError(imageApi(refusal(422)))).toMatchObject({ kind: 'no-image', status: 422 })
-    expect(await generationError(imageApi(refusal(400)))).toMatchObject({ kind: 'status', status: 400 })
+    expect(await generationError(imageApi(refusal(422)))).toMatchObject({ kind: 'no-image', status: 422, code: 'IMAGE_DECLINED' })
+    expect(await generationError(imageApi(refusal(400)))).toMatchObject({ kind: 'status', status: 400, code: 'IMAGE_REQUEST' })
     expect(await generationError(imageApi(async () => new Response('', { status: 200, headers: { 'content-type': 'image/png' } })))).toMatchObject({
-      kind: 'unanswered', status: 200, message: 'WASD Engine answered without an image file. The image may have been made and charged.',
+      kind: 'unanswered', status: 200, code: 'IMAGE_REQUEST', message: 'WASD Engine answered without an image file. The image may have been made and charged.',
     })
   })
 
@@ -490,7 +490,7 @@ describe('ImageApi', () => {
     for (const [status, body, headers] of others) {
       const error = await generationError(imageApi(async () => new Response(body, { status, headers })))
       expect(error, String(status)).toMatchObject({
-        kind: 'unanswered', status, code: 'IMAGE_REQUEST',
+        kind: 'unanswered', status, code: 'IMAGE_UNAVAILABLE',
         message: `A server between this computer and WASD Engine at https://api.example answered HTTP ${String(status)} before WASD Engine did. `
           + 'The image may have been made and charged.',
       })
@@ -508,7 +508,7 @@ describe('ImageApi', () => {
     expect(classifyFailure(await generationError(imageApi(brokenAnswer(429, { 'retry-after': '3' }))))).toEqual({ kind: 'busy', retryAfterSeconds: 3 })
     expect(classifyFailure(await generationError(imageApi(brokenAnswer(503))))).toEqual({ kind: 'retry_then_stop', afterMs: 5000 })
     const own = await generationError(imageApi(brokenAnswer(502, { 'x-request-id': 'req_1' })))
-    expect(own).toMatchObject({ kind: 'status', status: 502, message: 'WASD Engine could not make this image (HTTP 502). Try again later.' })
+    expect(own).toMatchObject({ kind: 'status', status: 502, code: 'IMAGE_UNAVAILABLE', message: 'WASD Engine could not make this image (HTTP 502). Try again later.' })
     expect(classifyFailure(own)).toEqual({ kind: 'retry', afterMs: 2000, times: 1 })
     expect(await generationError(imageApi(brokenAnswer(504)))).toMatchObject({ kind: 'unanswered', status: 504 })
   })

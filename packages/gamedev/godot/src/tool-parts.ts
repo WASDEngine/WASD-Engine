@@ -6,10 +6,11 @@
  */
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { InferValue, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { argumentError, GODOT_ERROR, GodotError, restated } from './errors.ts'
 import { hasPointerEvents, hasPointerPositions, placeRelativeMotion, screenshotToWindow, type ToolInputEvent } from './input.ts'
 import { isReportedEntry, reportEntries, type EntryReport } from './log-report.ts'
 import { addIssues, type IssueCounts } from './logs.ts'
-import type { GodotRun, ScreenshotRegion } from './run.ts'
+import { GodotRunStateError, type GodotRun, type ScreenshotRegion } from './run.ts'
 import type { GodotSession, ScreenshotFrame } from './runs.ts'
 import { formatDigest, formatLogEntry, type Digest, type ReportedLogEntry } from './tool-text.ts'
 import type { GodotToolHost, GodotToolWording } from './tools.ts'
@@ -253,7 +254,8 @@ export function imageFileProperties(wording: GodotToolWording): {
  * @param positioned - whether the coordinates name a position; relative motion alone needs none.
  * @returns the frame, or undefined when the coordinates are window pixels: when the Session has no screenshot at all,
  *   and for relative motion alone when the latest screenshot shows a window of another size.
- * @throws {Error} when the coordinates name a position and the latest screenshot shows a window of another size.
+ * @throws {GodotError} `GODOT_ARGUMENT` when the coordinates name a position and the latest screenshot shows a window of
+ *   another size.
  */
 function screenshotFrame(session: GodotSession, run: GodotRun, subject: string, positioned: boolean): ScreenshotFrame | undefined {
   const frame = session.screenshot
@@ -264,7 +266,7 @@ function screenshotFrame(session: GodotSession, run: GodotRun, subject: string, 
   const window = view.width === undefined || view.height === undefined
     ? 'this game has not reported its window size yet'
     : `this game's window is ${view.width}x${view.height}`
-  throw new Error(`${subject} screenshot pixels, but your latest screenshot shows a ${frame.windowWidth}x${frame.windowHeight} window and `
+  throw argumentError(`${subject} screenshot pixels, but your latest screenshot shows a ${frame.windowWidth}x${frame.windowHeight} window and `
     + `${window}; call godot_screenshot first, or pass coordinate_space "window".`)
 }
 
@@ -277,8 +279,8 @@ function screenshotFrame(session: GodotSession, run: GodotRun, subject: string, 
  * @param events - the events, if any.
  * @param coordinateSpace - the tool's `coordinate_space` argument.
  * @returns the events in window pixels.
- * @throws {Error} when an event names a position in screenshot pixels and the latest screenshot shows a window of another
- *   size.
+ * @throws {GodotError} `GODOT_ARGUMENT` when an event names a position in screenshot pixels and the latest screenshot
+ *   shows a window of another size.
  */
 export function windowEvents(
   session: GodotSession, run: GodotRun, events: readonly ToolInputEvent[], coordinateSpace: unknown,
@@ -312,16 +314,17 @@ export function windowEvents(
  * The Session's game, when it runs and takes requests.
  * @param session - the calling Session's Godot state.
  * @returns the running game.
- * @throws {Error} that tells the model to start the game, or to wait while it starts or stops.
+ * @throws {GodotRunStateError} `GODOT_NOT_RUNNING`, which tells the model to start the game, or to wait while it starts or
+ *   stops.
  */
 export function requireRunning(session: GodotSession): GodotRun {
   const run = session.run
-  if (run === undefined) throw new Error('No game is running in this Session; call godot_run first.')
+  if (run === undefined) throw new GodotRunStateError('No game is running in this Session; call godot_run first.')
   if (run.terminal) {
     const view = run.view()
-    throw new Error(`The game is not running (${view.phase}); call godot_run to start it again.${view.message === undefined ? '' : `\n${view.message}`}`)
+    throw new GodotRunStateError(`The game is not running (${view.phase}); call godot_run to start it again.${view.message === undefined ? '' : `\n${view.message}`}`)
   }
-  if (!run.connected) throw new Error('The game is starting or stopping; call godot_run to wait for it.')
+  if (!run.connected) throw new GodotRunStateError('The game is starting or stopping; call godot_run to wait for it.')
   return run
 }
 
@@ -357,18 +360,20 @@ export async function startupIssues(run: GodotRun, session: GodotSession): Promi
  * which the closing report then does not repeat.
  * @param run - the started run, read afresh, since the game can end at any time.
  * @param session - the calling Session's Godot state.
- * @returns the error, or undefined while the game has not ended.
+ * @returns the error, with the code `GODOT_GAME_ENDED`, or undefined while the game has not ended.
  */
-export async function endedFailure(run: GodotRun, session: GodotSession): Promise<Error | undefined> {
+export async function endedFailure(run: GodotRun, session: GodotSession): Promise<GodotError | undefined> {
   if (!run.terminal) return undefined
   const view = run.view()
   const listed = (await startupIssues(run, session)).entries.map(formatLogEntry).join('\n')
-  return new Error(`The game did not keep running (${view.phase}).${view.message === undefined ? '' : `\n${view.message}`}${listed === '' ? '' : `\nErrors and warnings:\n${listed}`}`)
+  return new GodotError(`The game did not keep running (${view.phase}).${view.message === undefined ? '' : `\n${view.message}`}${listed === '' ? '' : `\nErrors and warnings:\n${listed}`}`,
+    GODOT_ERROR.gameEnded)
 }
 
 /**
  * Run a tool body against the calling Session and close its value with the report of the new errors and warnings. A
- * failure's message carries the report too, when it lists entries.
+ * failure's message carries the report too, when it lists entries, and the failure keeps its code ({@link restated}); a
+ * cancellation passes through as it is.
  * @param host - plugin operations the tools call.
  * @param exec - the tool call.
  * @param body - the work of the call, given the calling Agent and its Session's Godot state.
@@ -389,7 +394,7 @@ export async function invoke<T extends object>(
   } catch (error) {
     const report = formatDigest(await takeDigest(session, { ...options, clean: false }))
     if (report === '') throw error
-    throw new Error(`${(error as Error).message}\n\n${report}`, { cause: error })
+    throw restated(error, `${(error as Error).message}\n\n${report}`, exec.signal)
   }
   return { ...value, ...await takeDigest(session, options) }
 }
@@ -436,7 +441,8 @@ export const EVENT_SCHEMA = {
  * @param run - the running game.
  * @param maxWidth - the call's largest image width, which a small region grows toward at most.
  * @returns the region with the width a small region grows toward.
- * @throws when the rectangle is empty, or in screenshot pixels while the latest screenshot shows a window of another size.
+ * @throws {GodotError} `GODOT_ARGUMENT` when the rectangle is empty, or in screenshot pixels while the latest screenshot shows a
+ *   window of another size.
  */
 export function windowRegion(
   region: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
@@ -445,7 +451,7 @@ export function windowRegion(
   run: GodotRun,
   maxWidth: number,
 ): ScreenshotRegion {
-  if (region.width < 1 || region.height < 1) throw new Error('region width and height must be at least 1.')
+  if (region.width < 1 || region.height < 1) throw argumentError('region width and height must be at least 1.')
   const minWidth = Math.min(REGION_MIN_WIDTH, maxWidth)
   const frame = space === 'window' ? undefined : screenshotFrame(session, run, 'region is in', true)
   if (frame === undefined) return { x: region.x, y: region.y, width: region.width, height: region.height, minWidth }
@@ -468,10 +474,10 @@ export function windowRegion(
  * @param min - the smallest value.
  * @param max - the largest value.
  * @returns the argument or the fallback.
- * @throws {Error} when the argument lies outside the bounds.
+ * @throws {GodotError} `GODOT_ARGUMENT` when the argument lies outside the bounds.
  */
 export function boundedInteger(value: number | undefined, name: string, fallback: number, min: number, max: number): number {
   if (value === undefined) return fallback
-  if (value < min || value > max) throw new Error(`${name} must be from ${min} to ${max}.`)
+  if (value < min || value > max) throw argumentError(`${name} must be from ${min} to ${max}.`)
   return value
 }

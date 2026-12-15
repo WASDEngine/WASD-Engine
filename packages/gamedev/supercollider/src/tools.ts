@@ -6,7 +6,7 @@
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { extname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
-import { defineAppTool, formatBytes, replyParser, withSetupNotes, workerParams } from '@deepseek-ai/dsh-app-mcp'
+import { defineAppTool, formatBytes, replyParser, SCRIPT_ERROR, withSetupNotes, workerParams } from '@deepseek-ai/dsh-app-mcp'
 import type { AppTool, AppToolDependencies } from '@deepseek-ai/dsh-app-mcp'
 import {
   analyzeAudio, describeAudioImage, drawAudioImage, FAR_BEYOND_FULL_SCALE, type AudioAnalysis, type AudioSamples,
@@ -321,7 +321,9 @@ function executeSclangTool(dependencies: AppToolDependencies): AppTool<z.ZodRawS
       if (reply.result !== undefined) parts.push(`result (${reply.resultClass ?? 'Object'}): ${reply.result}`)
       if (reply.output.trim() !== '') parts.push(`output:\n${reply.output.trim()}`)
       if (parts.length === 0) parts.push('Done. The code returned nil and posted nothing.')
-      return withSetupNotes(dependencies, { text: parts.join('\n\n'), isError: reply.error !== undefined })
+      // Code that did not compile or that threw is the agent's own failure.
+      const failed = reply.error !== undefined
+      return withSetupNotes(dependencies, { text: parts.join('\n\n'), isError: failed, ...failed ? { failure: SCRIPT_ERROR } : {} })
     },
   })
 }

@@ -75,8 +75,9 @@ export interface ImageFailureDetails {
 
 /**
  * The code of a failed request: `IMAGE_ACCOUNT` for a signed-out app or a refused sign-in (401, 403),
- * `IMAGE_USAGE_LIMIT` for the usage limit (402), `IMAGE_BUSY` for a busy API (429), `IMAGE_NOT_SAVED` for an image whose
- * download broke off, and `IMAGE_REQUEST` for any other failure.
+ * `IMAGE_USAGE_LIMIT` for the usage limit (402), `IMAGE_BUSY` for a busy API (429), `IMAGE_DECLINED` for an image the
+ * API declined to make (422), `IMAGE_UNAVAILABLE` for a server error (5xx), also a 502 or 504 that a server on the way
+ * answered, `IMAGE_NOT_SAVED` for an image whose download broke off, and `IMAGE_REQUEST` for any other failure.
  * @param kind - what the request met.
  * @param status - the HTTP status, if a response arrived.
  * @returns the code.
@@ -86,6 +87,8 @@ function requestCode(kind: ImageFailureKind, status: number | undefined): ImageE
   if (kind === 'lost') return IMAGE_ERROR.notSaved
   if (status === 402) return IMAGE_ERROR.usageLimit
   if (status === 429) return IMAGE_ERROR.busy
+  if (status === 422) return IMAGE_ERROR.declined
+  if (status !== undefined && status >= 500) return IMAGE_ERROR.unavailable
   return IMAGE_ERROR.request
 }
 

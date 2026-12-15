@@ -11,6 +11,7 @@ import { defineTool, ToolArgsError, type InferValue, type ToolDefinition } from 
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { untilAborted } from './abort.ts'
 import { namedScreenshotFiles, SHOT_NAME, type CaptureFile } from './captures.ts'
+import { restated } from './errors.ts'
 import { changedProjectFiles } from './imports.ts'
 import { GodotInputError, parseToolInputEvents, type ToolInputEvent } from './input.ts'
 import { isListedEntry, isReportedEntry, printedLines, type EntryReport } from './log-report.ts'
@@ -972,7 +973,7 @@ export function playtestTools(host: GodotToolHost, surface: GodotToolSurface): T
           if (begun.start !== 'kept') {
             await awaitStartupLogs(run, exec.signal)
             const failure = await endedFailure(run, session)
-            if (failure !== undefined) throw new Error(`${describePlayStart(startValue(begun, run, steps.length, seconds))}\n${failure.message}`, { cause: failure })
+            if (failure !== undefined) throw restated(failure, `${describePlayStart(startValue(begun, run, steps.length, seconds))}\n${failure.message}`, exec.signal)
             issues = await startupIssues(run, session)
           }
           const base: PlayValue = {

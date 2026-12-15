@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { basename, dirname, isAbsolute } from 'node:path'
 import type { GameMcpContent, GameMcpProvider, GameMcpProviderStatus, GameMcpTool, JsonObject } from '@deepseek-ai/dsh-game-mcp'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { argumentError } from './errors.ts'
 import { AGENT_IMAGE_LIMITS } from './play-sheet.ts'
 import { resolveGodotProject } from './project.ts'
 import { godotToolDefinitions, type GodotToolHost, type GodotToolSurface, type GodotToolWording } from './tools.ts'
@@ -219,17 +220,17 @@ function mcpTool(definition: ToolDefinition, images: CapturedImages, projects: M
       // Only the tool that offers model takes it out of the arguments; another tool's model would be its own.
       const { model, ...unnamed } = own
       const rest = namesModel ? unnamed : own
-      if (project !== undefined && typeof project !== 'string') throw new Error('project must be a string.')
-      if (session !== undefined && typeof session !== 'string') throw new Error('session must be a string.')
-      if (namesModel && model !== undefined && typeof model !== 'string') throw new Error('model must be a string.')
+      if (project !== undefined && typeof project !== 'string') throw argumentError('project must be a string.')
+      if (session !== undefined && typeof session !== 'string') throw argumentError('session must be a string.')
+      if (namesModel && model !== undefined && typeof model !== 'string') throw argumentError('model must be a string.')
       // A Session's first call without project uses the agent's most recent project in any of its Sessions.
       const key = projectKey(call.client.id, session)
       const requested = project ?? projects.get(key) ?? projects.get(call.client.id)
-      if (requested === undefined) throw new Error('Pass project: the absolute path of the folder that holds project.godot.')
+      if (requested === undefined) throw argumentError('Pass project: the absolute path of the folder that holds project.godot.')
       // Two slashes of either kind start a path on another computer, such as `\\host\share`; opening one on Windows
       // connects to that computer with the user's credentials.
-      if (/^[\\/]{2}/u.test(requested)) throw new Error(`${requested} is a network path; pass a folder on this computer.`)
-      if (!isAbsolute(requested)) throw new Error(`project must be an absolute path, got ${JSON.stringify(requested)}.`)
+      if (/^[\\/]{2}/u.test(requested)) throw argumentError(`${requested} is a network path; pass a folder on this computer.`)
+      if (!isAbsolute(requested)) throw argumentError(`project must be an absolute path, got ${JSON.stringify(requested)}.`)
       const folder = basename(requested) === 'project.godot' ? dirname(requested) : requested
       const found = await resolveGodotProject(folder, undefined, call.signal)
       const agent = await call.session(found.dir, session)

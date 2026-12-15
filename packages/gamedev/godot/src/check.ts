@@ -11,9 +11,11 @@ import { randomUUID } from 'node:crypto'
 import { rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { z } from 'zod'
 import { runGodotCommand } from './command.ts'
+import { GODOT_ERROR } from './errors.ts'
 import { importFailure, type GodotImportOutcome, type ProjectImports } from './imports.ts'
 import { consoleLines, describeExit, formatSeconds, lastLines } from './output.ts'
 import { listProjectFiles, resolveProjectPath, toResPath } from './project.ts'
@@ -140,9 +142,17 @@ export interface ScriptSelection {
   readonly total: number
 }
 
-/** The check could not run or ended before reporting every script. */
-export class GodotCheckError extends Error {
+/** The check could not run or ended before reporting every script. Its code is `GODOT_CHECK_FAILED`. */
+export class GodotCheckError extends HarnessError {
   override name = 'GodotCheckError'
+
+  /**
+   * @param message - why, for the model.
+   * @param options - the failure that caused it.
+   */
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, GODOT_ERROR.checkFailed, options)
+  }
 }
 
 /**

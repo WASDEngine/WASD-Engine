@@ -19,6 +19,7 @@ import { join, relative, sep } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SubprocessOutputReader, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { z } from 'zod'
 import { untilAborted } from './abort.ts'
@@ -103,17 +104,18 @@ export interface RuntimeHost {
 /** Stable runtime failure codes. */
 export type GodotRuntimeErrorCode = 'RUNTIME_CONFIG' | 'RUNTIME_MANIFEST' | 'RUNTIME_PLATFORM' | 'RUNTIME_DOWNLOAD' | 'RUNTIME_INTEGRITY' | 'RUNTIME_ARCHIVE'
 
-/** A runtime configuration or install failure with an actionable message. */
-export class GodotRuntimeError extends Error {
+/** A runtime configuration or install failure with an actionable message and one of the `RUNTIME_*` codes. */
+export class GodotRuntimeError extends HarnessError {
   override name = 'GodotRuntimeError'
+  declare readonly code: GodotRuntimeErrorCode
 
   /**
    * @param code - stable failure code.
    * @param message - actionable explanation.
    * @param options - standard Error options.
    */
-  constructor(readonly code: GodotRuntimeErrorCode, message: string, options?: ErrorOptions) {
-    super(message, options)
+  constructor(code: GodotRuntimeErrorCode, message: string, options?: ErrorOptions) {
+    super(message, code, options)
   }
 }
 

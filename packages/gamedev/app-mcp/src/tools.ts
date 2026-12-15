@@ -8,6 +8,7 @@
  */
 
 import { z } from 'zod'
+import { SCRIPT_ERROR } from './failure-code.ts'
 import type { AppTool, AppToolResult } from './mcp-server.ts'
 import type { JsonObject, JsonValue } from './types.ts'
 
@@ -140,7 +141,7 @@ export interface ExecutePythonText {
  * raised exception. The result text holds the traceback first (or `<type>: <message>` when it is empty),
  * then `result: <JSON>` unless `result` is null, then `output:` and the printed output, each part
  * one blank line apart, and a fixed notice when there is no part; a raised exception makes it an
- * error result. `timeout_seconds` takes whole seconds from 1 to `maxTimeoutMs` (rounded down, and
+ * error result with the failure code `SCRIPT_ERROR`. `timeout_seconds` takes whole seconds from 1 to `maxTimeoutMs` (rounded down, and
  * at least 1), and its description names the `requestTimeoutMs` default in seconds. The code works on the
  * worker's state, so a call after a stop that lost it fails without running (`afterLostState: 'fail'`).
  * @param dependencies - worker access, setup notes, and request budgets.
@@ -164,7 +165,8 @@ export function executePythonTool(dependencies: AppToolDependencies, text: Execu
     async run(args, signal) {
       const options = args.timeout_seconds === undefined ? { signal } : { signal, timeoutMs: args.timeout_seconds * 1000 }
       const reply = parseReply(ExecuteReply, 'execute_python', await dependencies.call('execute_python', { code: args.code }, options))
-      return withSetupNotes(dependencies, { text: executeText(reply), isError: reply.error !== undefined })
+      const failed = reply.error !== undefined
+      return withSetupNotes(dependencies, { text: executeText(reply), isError: failed, ...failed ? { failure: SCRIPT_ERROR } : {} })
     },
   })
 }

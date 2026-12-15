@@ -109,7 +109,7 @@ The model calls each tool as `mcp__wasd_supercollider__<name>`, and every path a
 |---|---|---|
 | `render_audio` | `code`, `path`, `duration`, `channels`, `sample_rate`, `sample_format`, `normalize_db`, `picture`, `timeout_seconds` | What was rendered and the file's format and size, the analysis report, the image with `picture: true`, and the text that the code and scsynth posted |
 | `analyze_audio` | `path`, `start`, `end`, `picture` | The file's format, channels, sample rate, duration, and size, the analysis report of the window, and the image with `picture: true` |
-| `execute_sclang` | `code`, `timeout_seconds` | The error with its details, as an error result, then the value of the last expression as code with its class, and the posted text |
+| `execute_sclang` | `code`, `timeout_seconds` | The error with its details, as an error result whose failure code is `SCRIPT_ERROR`, then the value of the last expression as code with its class, and the posted text |
 | `class_info` | `names` or `search` | For each named class: its superclasses, the public methods that it and its metaclass define with argument names and defaults, and its help text; for a search: the classes whose name contains the text, and those whose help summary does |
 
 `render_audio` evaluates `code` and renders its value with scsynth in non-real-time mode:

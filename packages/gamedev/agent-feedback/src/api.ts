@@ -144,7 +144,7 @@ export class ReportsApi {
     let response: Response
     try {
       response = await this.post(access, '/api/v1/tool-usage', {
-        calls: counts.map(({ key, calls, errors }) => ({
+        calls: counts.map(({ key, calls, errors, failures }) => ({
           connected: key.agent.connected,
           agent: key.agent.id,
           agent_title: key.agent.title,
@@ -154,6 +154,7 @@ export class ReportsApi {
           tool: key.tool,
           calls,
           errors,
+          failures,
         })),
       }, signal)
     } catch {

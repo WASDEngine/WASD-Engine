@@ -15,6 +15,7 @@ import { Client } from '@modelcontextprotocol/client'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 import { runAppMcpServer, type AppMcpServerDefinition, type AppWorkers } from '../src/app-server.ts'
+import { FAILURE_CODE_META_KEY } from '../src/failure-code.ts'
 import type { AppMcpProcess } from '../src/mcp-server.ts'
 import { AppServerOptionFields, encodeServerOptions, parseAppServerOptions, type AppServerOptions } from '../src/options.ts'
 import type { AppWorkerScope } from '../src/pool.ts'
@@ -319,11 +320,12 @@ describe('runAppMcpServer', () => {
     // The Session was told, so the next call of a tool that works on the state runs as usual.
     expect(textOf(await client.callTool(inSession('alpha', 'echo', { text: 'a' })))).toBe('{"text":"a"}')
 
-    // An error of such a call after the stop starts with the notice too.
+    // An error of such a call after the stop starts with the notice too, and keeps its failure's code.
     await idle('beta')
     const raised = await client.callTool(inSession('beta', 'worker_fail'))
     expect(raised.isError).toBe(true)
     expect(textOf(raised)).toMatch(new RegExp(`^${notice.replaceAll(/[().]/gu, '\\$&')}\n\nValueError: boom\n\n[\\s\\S]*Error code: WORKER_REMOTE$`, 'u'))
+    expect(raised._meta?.[FAILURE_CODE_META_KEY]).toBe('WORKER_REMOTE')
 
     // A call of a tool that works on the lost state fails without running, and the next call starts a fresh worker.
     await idle('gamma')
@@ -331,6 +333,7 @@ describe('runAppMcpServer', () => {
     expect(refused.isError).toBe(true)
     expect(textOf(refused)).toBe('The Fake worker of this conversation stopped after 1 second without calls; its state (open files, scene, '
       + 'unsaved changes) was lost, so this call did not run. Open or rebuild what it needs, then call it again.\n\nError code: WORKER_EXITED')
+    expect(refused._meta?.[FAILURE_CODE_META_KEY]).toBe('WORKER_EXITED')
     expect(textOf(await client.callTool(inSession('gamma', 'echo', { text: 'g' })))).toBe('Fake 1.2.3 started for the specs.\n\n{"text":"g"}')
   }, TIMEOUT)
 

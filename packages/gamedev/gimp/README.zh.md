@@ -132,7 +132,7 @@ GIMP 运行时，`GIMP3_DIRECTORY` 环境变量被设为 `<dataRoot>/profile`，
 | `pdb_search` | `query` | 匹配的过程数量，以及最多 200 个名称及其摘要，最佳匹配在前 |
 | `pdb_describe` | `procedure` | JSON：摘要、帮助、类型、图像类型、菜单标签、作者、日期，以及每个参数和返回值的类型、范围、默认值和可选值 |
 | `pdb_run` | `procedure`、`arguments` | 过程名称及 JSON 形式的返回值 |
-| `execute_python` | `code`、`timeout_seconds` | 代码抛出异常时先给出 traceback（作为错误结果），然后是 `result` 的 JSON 值和打印输出 |
+| `execute_python` | `code`、`timeout_seconds` | 代码抛出异常时先给出 traceback（作为失败代码为 `SCRIPT_ERROR` 的错误结果），然后是 `result` 的 JSON 值和打印输出 |
 | `make_sprite_sheet` | `paths`、`columns`、`output`、`padding` | 图集的路径、尺寸、文件大小、网格和图像 id，以及 JSON 形式的每帧矩形 |
 | `make_seamless` | `image`、`layer` | 现在可以无缝平铺的图层 |
 

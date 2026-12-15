@@ -12,7 +12,7 @@ import type { z } from 'zod'
 import { JsonLineWorker, type JsonLineWorkerSpec, type WorkerReady } from './json-line-worker.ts'
 import { nodeMachine, processLimit, type MachineResources } from './machine.ts'
 import { materializePayload } from './materialize.ts'
-import { describeFailure, serveAppMcp, type AppMcpProcess, type AppTool, type AppToolResult } from './mcp-server.ts'
+import { failureResult, serveAppMcp, type AppMcpProcess, type AppTool, type AppToolResult } from './mcp-server.ts'
 import { RESULT_RESERVE_MS, TOOL_CALL_RESERVE_MS, decodeServerOptions, type AppServerOptions } from './options.ts'
 import { SHARED_SCOPE, WorkerPool, type AppWorkerScope, type WorkerPoolFiles } from './pool.ts'
 import type { WorkerCallOptions } from './supervisor.ts'
@@ -172,7 +172,7 @@ export async function runAppMcpServer<O extends AppServerOptions, W extends AppW
 
 /**
  * A tool whose result, or error result, starts with the notices of stops that lost the worker's state, which its
- * worker calls gather in `notices` as they tell the Session about them.
+ * worker calls gather in `notices` as they tell the Session about them; an error result keeps its failure's code.
  * @param tool - the tool of one tool call.
  * @param notices - the notices that the tool call's worker calls hand over.
  * @returns the tool with the notices first, separated by blank lines.
@@ -186,7 +186,8 @@ function withLostStateNotices(tool: AppTool<z.ZodRawShape>, notices: readonly st
         result = await tool.run(args, signal)
       } catch (error) {
         if (notices.length === 0) throw error
-        return { text: [...notices, describeFailure(error)].join('\n\n'), isError: true }
+        const failed = failureResult(error)
+        return { ...failed, text: [...notices, failed.text].join('\n\n') }
       }
       return notices.length === 0 ? result : { ...result, text: [...notices, result.text].join('\n\n') }
     },

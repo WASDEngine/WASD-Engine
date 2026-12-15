@@ -9,9 +9,10 @@ import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
 import {
-  AGENT_IMAGE_MAX_BYTES, AGENT_IMAGE_MAX_EDGE, WorkerReplyError, defineAppTool, executePythonTool, formatBytes, replyParser, withSetupNotes,
+  AGENT_IMAGE_MAX_BYTES, AGENT_IMAGE_MAX_EDGE, SCRIPT_ERROR, WorkerReplyError, defineAppTool, executePythonTool, formatBytes, replyParser,
+  withSetupNotes,
 } from '@deepseek-ai/dsh-app-mcp'
-import type { AppTool, AppToolDependencies, JsonObject } from '@deepseek-ai/dsh-app-mcp'
+import type { AppTool, AppToolDependencies, JsonObject, WorkerErrorCode } from '@deepseek-ai/dsh-app-mcp'
 import {
   LISTED_RUN_FILES, MAX_RUN_NAME_CHARS, MAX_SCRIPT_ARGS, MAX_SCRIPT_RUNS, type BlenderScripts, type ScriptCallReport, type ScriptRunReport,
 } from './scripts.ts'
@@ -218,6 +219,20 @@ function describeRunEnd(run: ScriptRunReport): string {
     case 'not-started':
       return `did not start: ${run.reason ?? 'no reason was given'}`
   }
+}
+
+/**
+ * The failure code of a `run_script` call of which no run finished: `SCRIPT_ERROR` when every run exited with a code
+ * other than 0, which the script's uncaught exception, its `sys.exit`, or a `blend` file that Blender cannot open gives,
+ * and `WORKER_TIMEOUT` when every run was stopped at its time limit. A run that a signal ended or that did not start,
+ * and runs that ended in different ways, give none.
+ * @param runs - the call's runs, none of them finished.
+ * @returns the code, or undefined.
+ */
+function scriptCallFailure(runs: readonly ScriptRunReport[]): typeof SCRIPT_ERROR | WorkerErrorCode | undefined {
+  if (runs.every(run => run.status === 'failed' && run.exitCode !== undefined)) return SCRIPT_ERROR
+  if (runs.every(run => run.status === 'timed-out')) return 'WORKER_TIMEOUT'
+  return undefined
 }
 
 /**
@@ -591,7 +606,9 @@ export function blenderTools(
           timeoutMs: args.timeout_seconds === undefined ? requestTimeoutMs : args.timeout_seconds * 1000,
           callTimeoutMs: dependencies.maxTimeoutMs,
         }, signal)
-        return { text: formatScriptCall(report), isError: !report.runs.some(run => run.status === 'finished') }
+        if (report.runs.some(run => run.status === 'finished')) return { text: formatScriptCall(report), isError: false }
+        const failure = scriptCallFailure(report.runs)
+        return { text: formatScriptCall(report), isError: true, ...failure === undefined ? {} : { failure } }
       },
     }),
     editVideoTool(dependencies, scripts),

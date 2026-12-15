@@ -11,8 +11,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { lowMemoryMessage, type MemoryShortage } from '@deepseek-ai/dsh-app-mcp'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { delay } from './abort.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import { GODOT_ERROR } from './errors.ts'
 import { addIssues, countIssues, type ReportMark, type UnreportedIssues } from './logs.ts'
 import type { GodotRun } from './run.ts'
 
@@ -67,8 +69,8 @@ export class GodotSessionError extends Error {
   override name = 'GodotSessionError'
 }
 
-/** Starting a run would exceed the number of games that may run at once. */
-export class TooManyRunsError extends Error {
+/** Starting a run would exceed the number of games that may run at once. Its code is `GODOT_TOO_MANY_RUNS`. */
+export class TooManyRunsError extends HarnessError {
   override name = 'TooManyRunsError'
 
   /**
@@ -84,7 +86,8 @@ export class TooManyRunsError extends Error {
     super(waitedMs > 0
       ? `${games} of other Sessions kept running, as many as this computer runs at once, for the ${describeMinutes(waitedMs)} that this start `
         + `waited for one to end or make room.${idle} Call godot_run again later, or ask the user to stop a game that they no longer need.`
-      : `${games} already ${run}, as many as this computer runs at once; stop one before starting another.${idle}`)
+      : `${games} already ${run}, as many as this computer runs at once; stop one before starting another.${idle}`,
+    GODOT_ERROR.tooManyRuns)
   }
 }
 
@@ -94,8 +97,8 @@ function describeMinutes(ms: number): string {
   return `${String(count)} ${unit}${count === 1 ? '' : 's'}`
 }
 
-/** The computer has too little memory available to start a Godot process. */
-export class LowMemoryError extends Error {
+/** The computer has too little memory available to start a Godot process. Its code is `LOW_MEMORY`. */
+export class LowMemoryError extends HarnessError {
   override name = 'LowMemoryError'
 
   /**
@@ -104,7 +107,8 @@ export class LowMemoryError extends Error {
    * @param waitedMs - how long the start waited for memory; 0 when it did not wait.
    */
   constructor(what: string, readonly shortage: MemoryShortage, waitedMs = 0) {
-    super(lowMemoryMessage(what, shortage, waitedMs > 0 ? `WASD Engine waited ${describeMinutes(waitedMs)} for memory before it gave up.` : ''))
+    const waited = waitedMs > 0 ? `WASD Engine waited ${describeMinutes(waitedMs)} for memory before it gave up.` : ''
+    super(lowMemoryMessage(what, shortage, waited), GODOT_ERROR.lowMemory)
   }
 }
 

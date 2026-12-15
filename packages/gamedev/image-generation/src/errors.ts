@@ -15,7 +15,14 @@ export const IMAGE_ERROR = {
   usageLimit: 'IMAGE_USAGE_LIMIT',
   /** The image service stayed busy. */
   busy: 'IMAGE_BUSY',
-  /** The API refused the image or could not make it, as for Google's safety filters, a server error, or no answer in time. */
+  /** The API declined to make the image (HTTP 422), as for Google's safety filters or an answer without an image. */
+  declined: 'IMAGE_DECLINED',
+  /** WASD Engine, or a server on the way to it, failed to answer the request (HTTP 5xx). */
+  unavailable: 'IMAGE_UNAVAILABLE',
+  /**
+   * Any other failed request: a connection that failed, no answer in the generation's time limit, an answer without an
+   * image file, or another refusal of the request.
+   */
   request: 'IMAGE_REQUEST',
   /** An image was made, and charged, but could not be saved. */
   notSaved: 'IMAGE_NOT_SAVED',

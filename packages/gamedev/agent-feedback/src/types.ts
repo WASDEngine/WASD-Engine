@@ -2,6 +2,7 @@
  * Types of the feedback agents send and of the tool usage the plugin reports to the WASD Engine site.
  * @module @deepseek-ai/dsh-agent-feedback/src/types
  */
+import type { FailureCode } from './failures.ts'
 
 /** What feedback is about: something broken, something missing, something unclear, or an idea. */
 export type FeedbackKind = 'bug' | 'missing_feature' | 'confusing' | 'suggestion'
@@ -60,4 +61,9 @@ export interface ToolUsageCount {
   readonly key: ToolUsageKey
   readonly calls: number
   readonly errors: number
+  /**
+   * The failed calls by the code of their failure, each named code with at least one call: at most eight codes,
+   * together at most `errors`.
+   */
+  readonly failures: Readonly<Partial<Record<FailureCode, number>>>
 }
