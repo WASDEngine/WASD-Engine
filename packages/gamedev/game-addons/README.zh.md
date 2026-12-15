@@ -31,6 +31,10 @@ kind: "package-reference"
 
 为桌面游戏制作人物时，[MPFB](../../bundle/web-app/wasdengine/addons/mpfb/SKILL.md) 会为带面部表情的完整模型导出最高 2048 像素的贴图，并平滑网格和表情形态。搭配 WASD Character、WASD Materials 和 WASD Face，可以实现步态过渡、姿势调整、衣料细节、眨眼和视线控制。使用 `texture_size=1024` 可导出较轻量的模型。
 
+MPFB 生成人物时，成人默认使用 `anatomy="natural"`。系统先调整四肢、足部和躯干，再创建骨骼并贴合衣物。使用不同的种子生成不同体型，也可以单独设置 `build` 参数。面部参数 `looks` 独立生效。WASD Character 1.2 读取带标记网格的蒙皮绑定变换，在站立和行走时还原直立姿态。旧项目可以使用 `anatomy="legacy"`。如需完整保留自制姿势，请设置 `posture_enabled=false`。
+
+身体比例参考了[北卡罗来纳州立大学的成人测量数据](https://ergocenter.ncsu.edu/wp-content/uploads/sites/358/2025/11/Anthropometry-Summary-Table-2020.pdf)和[英国成人测量范围](https://www.roymech.co.uk/Useful_Tables/Ergonomics/Human_sizes.html)。参数之间的关联参考了[密歇根大学 BodyShapeLab 的研究方法](https://humanshape.org/Research.html)。游戏模型包含美术调整，生成器未使用人体扫描数据。
+
 ### 默认组合
 
 WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) 会在每个 Web 与 Desktop profile 中插入 `game-addons` 行，并把 `blender` 行的 `addonStore` 设为同一个存储目录：

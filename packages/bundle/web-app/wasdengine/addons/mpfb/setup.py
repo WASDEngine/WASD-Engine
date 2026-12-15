@@ -384,7 +384,7 @@ def _whole(make):
 @_whole
 def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, looks=1.0, seed=0, build=None, skin=None,
           eyes='brown', hair=None, hair_color=None, brows=None, lashes=None, makeup=None, outfit=None, detail='high',
-          rig='game_engine'):
+          rig='game_engine', anatomy='natural'):
     """Make a dressed human with a good-looking face that looks natural in a game, and return its base mesh; its
     parent is the rig.
 
@@ -397,6 +397,8 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
     at any looks; None draws none, and with looks 0 leaves MakeHuman's own plain face. build sets MakeHuman's body
     values from 0 to 1, of muscle, weight, height, proportions, cupsize, and firmness, such as
     {'muscle': 0.7, 'weight': 0.4, 'height': 0.6}.
+    anatomy='natural' fits adult limbs, trunk and skeleton independently of the face. 'legacy' restores the
+    earlier MakeHuman proportions and the link between looks and body shape.
     eyes is a name of EYE_COLORS, hair a hair asset's name or False, hair_color a name of HAIR_COLORS or an sRGB
     color, lashes an asset's name or False, and outfit the names of clothes assets, or one name; what is left out
     follows the gender. brows left out are painted for this face, full and in its hair's color: an eyebrow asset's
@@ -447,6 +449,9 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
         if name not in BUILD:
             raise ValueError(f'Unknown body value {name!r}; build takes {", ".join(BUILD)}, each from 0 to 1, and gender, age, and '
                              'ethnicity are arguments of their own.')
+    if anatomy not in ('natural', 'legacy'):
+        raise ValueError("anatomy is 'natural' or 'legacy'.")
+    natural = anatomy == 'natural' and years >= 18.0
     shape = {name: _number(f'build[{name!r}]', value, 0.0, 1.0) for name, value in (build or {}).items()}
     if not isinstance(eyes, str) or eyes not in EYE_COLORS:
         raise ValueError(f'Unknown eye color {eyes!r}; the colors are {", ".join(EYE_COLORS)}.')
@@ -499,6 +504,8 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
         # MakeHuman's age runs from a child of ten at 0.1875 over a young adult of twenty-five at 0.5 to ninety at 1.
         age=0.1875 + (years - 10.0) / 15.0 * 0.3125 if years < 25.0 else 0.5 + (years - 25.0) / 65.0 * 0.5,
         race=races, muscle=0.55, weight=0.45, proportions=0.5 + 0.4 * looks)
+    if natural:
+        macro.update(muscle=0.51 + 0.05 * manly, weight=0.535, proportions=0.54)
     macro.update(shape)
     body = people.create_human(macro_detail_dict=macro)
     _check_base(body, 'human')
@@ -506,6 +513,8 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
     # body's shape so far becomes its rest shape: the face is measured and shaped as it stands.
     if targets.has_any_shapekey(body):
         targets.bake_targets(body)
+    if natural:
+        _adult_frame(body, manly, seed, shape)
     # What makes a face good-looking is taken back by half on an old one, which is to stay old: its lids hang a
     # little, its lips are thinner, and the skin under its eyes is not a child's. A face that is still growing is
     # smaller than a young adult's: at twelve its lengths are nine tenths of those it has from eighteen.
@@ -578,8 +587,15 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
         _hang_hair(locks)
         full = next((share for word, share in HAIR_TIGHT.items() if word in hair), 1.0)
         _lift_hair(locks, body, *(full * (pair[0] * (1.0 - manly) + pair[1] * manly) for pair in HAIR_LIFT))
-    for path in clothes:
-        part(path, 'Clothes')
+    for path, name in zip(clothes, outfit):
+        garment = part(path, 'Clothes')
+        if natural and name == 'shoes01':
+            _level_sole(garment)
+        if natural and name in ('shoes01', 'shoes02', 'shoes03', 'shoes04', 'shoes05', 'shoes06'):
+            if any(item.startswith('male_casualsuit') or item == 'female_casualsuit01' for item in outfit):
+                _tuck_socks(garment)
+        if natural and name in ('female_casualsuit01', 'female_casualsuit02'):
+            _ease_sleeves(garment, body)
     if card is not None:
         _paint_brows(card, body, _mirrors(services), manly, _brow_color(roots or HAIR_COLORS['dark']), groom, seed, 1.0 - 0.2 * aged)
     if detail == 'high':
@@ -629,6 +645,141 @@ def _check_base(body, call):
         lacks = f' and lacks the vertex groups {", ".join(missing)}' if missing else ''
         raise ValueError(f'{call} needs MakeHuman\'s base mesh with its helper geometry, of {BASE_VERTICES:,} vertices and the '
                          f'vertex groups {", ".join(BASE_GROUPS)}; this one has {len(body.data.vertices):,} vertices{lacks}.')
+
+
+def _adult_frame(body, sex, seed, build):
+    """Fit a dressed adult's underlying hm08 mesh, including joint cubes and garment helpers, before rigging.
+
+    Reference ranges: NC State Ergonomics Center, Anthropometric Data for U.S. Adults, rows 1–7, 17–23,
+    28–32. See game-addons README. External landmarks and joint centres are different. The ratios below
+    are authoring choices for this topology, not population estimates. Work in units of the model's stature.
+    """
+    points = _coords(body)
+    skin = _in_group(body, 'body')
+    floor = points[skin, 2].min()
+    height = points[skin, 2].max() - floor
+    origin = np.array([0., 0., floor])
+    source = (points - origin) / height
+
+    def landmark(name):
+        return source[_in_group(body, 'joint-l-' + name)].mean(axis=0)
+
+    def between(woman, man):
+        return woman + (man - woman) * sex
+
+    # Use a separate stream from the face. Preserve explicit stature, mass and proportion choices.
+    rng = random.Random(seed * 104729 + 971) if seed else None
+
+    def variation(key, width):
+        # Sample even for overridden dimensions so changing one control never re-rolls the others.
+        delta = rng.triangular(-width, width) if rng else 0.0
+        return 0.0 if key in build else delta
+
+    stature = 1.0 + between(0.012, 0.005) + variation('height', 0.068)
+    legs = variation('proportions', 0.019)
+    reach = variation('proportions', 0.019)
+    frame = variation('muscle', 0.055)
+    volume = variation('weight', 0.105)
+    pelvis = variation('proportions', 0.044)
+    # Keep MakeHuman's authored shape differences as residuals around the default frame.
+    hip, knee, ankle = map(landmark, ('upper-leg', 'knee', 'ankle'))
+    shoulder, elbow, wrist = map(landmark, ('shoulder', 'elbow', 'hand'))
+    x, y, z = source.T
+    side = np.abs(x)
+    adjusted = source.copy()
+    knee_delta = between(-0.018, -0.026) + 0.5 * (legs + stature - 1.)
+    hip_delta = between(0.006, -0.013) + legs + 0.55 * (stature - 1.)
+    shoulder_delta = stature - 1. - between(0.009, 0.008)
+    # Move the entire head rigidly, including teeth, eye sockets and markers used by add_face().
+    adjusted[:, 2] += np.interp(z, [ankle[2], knee[2], hip[2], shoulder[2], 0.866],
+                                [0., knee_delta, hip_delta, shoulder_delta, stature - 1.])
+    # Independent width and depth falloffs for pelvis, abdomen and rib cage. Preserve the spinal curve.
+    waist = _ease(0.52, 0.63, z) * (1. - _ease(0.65, 0.76, z))
+    trunk = _ease(0.415, 0.53, z) * (1. - _ease(0.73, 0.87, z))
+    hips = _ease(0.27, 0.48, z) * (1. - _ease(0.53, 0.635, z))
+    shoulders = _ease(0.63, 0.80, z) * (1. - _ease(0.801, 0.86, z))
+    adjusted[:, 0] *= 1. + (frame + between(0.049, 0.0)) * shoulders + (0.018 + volume) * trunk + 0.035 * waist + pelvis * hips
+    adjusted[:, 1] += (y + 0.018) * ((0.09 + volume) * trunk + 0.065 * waist + volume * 0.38 * hips)
+    # Feet grow about the ankle. Taper into the calf, keeping the sole and the heel on the floor.
+    foot = 1. - _ease(ankle[2], ankle[2] + 0.062, z)
+    adjusted[:, 1] += (y - ankle[1]) * (between(0.147, 0.024) + reach) * foot
+    adjusted[:, 0] += (x - np.sign(x) * ankle[0]) * between(0.072, 0.022) * foot
+
+    # In the source A pose, map each bone along its own axis. The elbow and the wrist inherit the
+    # preceding segment's displacement. No stretching across a joint or transverse scaling of the palm.
+    arm = source.copy()
+    arm[:, 0] = side
+    upper, lower = elbow - shoulder, wrist - elbow
+    upper_change = between(0.169, 0.173) + reach * 0.54 + (stature - 1.) * 0.16
+    lower_change = between(0.145, 0.146) + reach * 0.46 + (stature - 1.) * 0.14
+    # Relative corrections let a custom arm shape survive.
+    du = upper * (upper_change / between(0.146, 0.145) - 1.)
+    dl = lower * (lower_change / between(0.133, 0.150) - 1.)
+    axis = (elbow - shoulder) / np.linalg.norm(upper)
+    fore = lower / np.linalg.norm(lower)
+    along = np.clip(((arm - shoulder) @ axis - 0.018) / (np.linalg.norm(upper) - 0.038), 0., 1.)
+    past = (arm - elbow) @ fore
+    below = np.clip((past - 0.012) / (np.linalg.norm(lower) - 0.027), 0., 1.)
+    hand = _ease(-0.018, 0.015, (arm - wrist) @ fore)
+    palm = arm - wrist
+    arm += along[:, None] * du + below[:, None] * dl
+    arm += palm * (between(0.063, -0.052) + reach) * hand[:, None]
+    arm[:, 0] += shoulder[0] * (between(0.049, 0.) + frame)
+    arm[:, 0] *= np.sign(x)
+    arm[:, 2] += shoulder_delta
+    # Follow the diagonal of the upper arm so that the lower arm never pulls the hip with it.
+    inner = shoulder[0] * 0.72 + np.clip(shoulder[2] - z, 0., 0.21) * 0.57
+    blend = _ease(inner, inner + 0.053, side) * _ease(0.36, 0.45, z)
+    adjusted += (arm - adjusted) * blend[:, None]
+    _set_coords(body, adjusted * height + origin)
+    body.data.name = 'WASD_Adult_' + body.data.name
+
+
+def _level_sole(shoe):
+    """The first casual shoe follows the foot arch. Bring a raised heel down to the ball of the foot."""
+    xyz = _coords(shoe)
+    length = np.ptp(xyz[:, 1])
+    if length <= 0.:
+        return
+    along = (xyz[:, 1] - xyz[:, 1].min()) / length
+    heel = xyz[along > 0.81, 2].min()
+    ball = xyz[along < 0.48, 2].min()
+    drop = np.clip(heel - ball, 0., 0.08 * length)
+    sole = 1. - _ease(0.07, 0.33, (xyz[:, 2] - ball) / length)
+    xyz[:, 2] -= drop * sole * _ease(0.43, 0.81, along)
+    _set_coords(shoe, xyz)
+
+
+def _tuck_socks(shoe):
+    """Taper only the shafts of the stock socks inside long trousers. Leave shoes and ankles intact."""
+    xyz = _coords(shoe)
+    top = float(xyz[:, 2].max())
+    if top <= 0.:
+        return
+    for sign in (-1., 1.):
+        leg = xyz[:, 0] * sign > 0.
+        cuff = xyz[leg & (xyz[:, 2] > top * 0.77)]
+        if not len(cuff):
+            continue
+        center = cuff[:, :2].mean(axis=0)
+        ease = _ease(0.43, 0.73, xyz[:, 2] / top) * leg
+        xyz[:, :2] += (center - xyz[:, :2]) * (0.42 * ease[:, None])
+    _set_coords(shoe, xyz)
+
+
+def _ease_sleeves(garment, body):
+    """Add a little wearing ease where a short sleeve swings over the upper arm."""
+    xyz = _coords(garment)
+    skin = _coords(body)
+    for side, sign in (('l', 1.), ('r', -1.)):
+        start, end = [skin[_in_group(body, 'joint-' + side + '-' + key)].mean(axis=0) for key in ('shoulder', 'elbow')]
+        axis = end - start
+        t = (xyz - start) @ axis / np.dot(axis, axis)
+        radial = xyz - start - t[:, None] * axis
+        ease = _ease(0.83, 1.09, xyz[:, 0] / start[0]) * _ease(-0.18, 0.25, t)
+        ease *= 1. - _ease(0.68, 0.95, t)
+        xyz += radial * (0.13 * ease[:, None])
+    _set_coords(garment, xyz)
 
 
 def _shape_face(services, body, kind, manly, races, looks, seed, aged=0.0, grown=1.0):

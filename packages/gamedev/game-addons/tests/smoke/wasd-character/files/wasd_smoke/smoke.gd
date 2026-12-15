@@ -491,7 +491,43 @@ func _driven() -> bool:
 	return ok
 
 
+## Only tagged, fully bound adult bodies should receive the upright locomotion correction.
+func _adult_stance() -> bool:
+	const AdultPose = preload("res://addons/wasd_character/adult_pose.gd")
+	var skeleton := Skeleton3D.new()
+	var body := MeshInstance3D.new()
+	body.mesh = BoxMesh.new()
+	body.skin = Skin.new()
+	skeleton.add_child(body)
+	var names := AdultPose.TRUNK.duplicate()
+	for side: String in ["Left", "Right"]:
+		for part: String in AdultPose.CHAINS:
+			names.append(side + part)
+	for key: String in names:
+		var index := skeleton.add_bone(key)
+		if index > 0:
+			skeleton.set_bone_parent(index, index - 1 if index < AdultPose.TRUNK.size() else 0)
+		body.skin.add_named_bind(key, Transform3D.IDENTITY)
+	add_child(skeleton)
+	skeleton.reset_bone_poses()
+	var upper := skeleton.find_bone("UpperChest")
+	skeleton.set_bone_pose_rotation(upper, Quaternion(Vector3.RIGHT, 0.56))
+	var accepted_legacy := AdultPose.new().fit(skeleton)
+	body.mesh.resource_name = "WASD_Adult_base"
+	var fit := AdultPose.new()
+	var tagged := fit.fit(skeleton)
+	if tagged:
+		fit.apply(skeleton, 1.0, 1.0, 0.0, 0.0, Vector2.ZERO, 0.72)
+	var tilt := skeleton.get_bone_global_pose(upper).basis.get_euler().x
+	body.skin.clear_binds()
+	var accepted_incomplete := AdultPose.new().fit(skeleton)
+	skeleton.free()
+	return tagged and not accepted_legacy and not accepted_incomplete and absf(tilt) < 0.06
+
+
 func _run() -> void:
+	if not _adult_stance():
+		return _fail("adult posture correction or skin detection failed")
 	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
 		return _fail("the run draws with %s" % [RenderingServer.get_current_rendering_method()])
 	var ground := StaticBody3D.new()

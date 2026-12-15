@@ -52,7 +52,7 @@ Frame the route with large shapes like hills and buildings. Add trees, rocks and
 
 ## 5. Characters
 
-For desktop humans use `mpfb`, call add_face before export and keep the portrait defaults. Retarget with `universal-animation-library`. Install `wasd-character`, `wasd-materials` and `wasd-face` together for posture, paced strides, fabric and gaze. For custom movement use external_motion and drive_motion(). Check both face and gait in motion. Use `wasd-crowd` for crowds and `sofluffy` for fur. Add a WasdBlobShadow3D from `wasd-decals` where shadows are weak.
+Use `mpfb` at native scale, one seed per adult. Call add_face before export. Retarget with `universal-animation-library`. Install `wasd-character`, `wasd-materials` and `wasd-face`. For custom motion use external_motion and drive_motion(). Check posture, fit and gait in profile. Use `wasd-crowd` for crowds, `sofluffy` for fur and WasdBlobShadow3D from `wasd-decals` for contact shadows.
 
 ## 6. Motion
 

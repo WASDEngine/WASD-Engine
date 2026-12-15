@@ -5,7 +5,7 @@ description: MPFB 2.0.18 for Blender creates dressed, rigged humans with MakeHum
 
 # MPFB 2.0.18 (MakeHuman) on Blender 5.3.1, headless
 
-Use `mcp__wasd_blender__execute_python` throughout. Run `import wasd_addons; wasd_addons.enable("mpfb")` first and again after worker state loss. It loads the MakeHuman assets and `wasd_mpfb`, survives `new_scene` and is safe to repeat. Set `result` to return values.
+Run `import wasd_addons; wasd_addons.enable("mpfb")` with `mcp__wasd_blender__execute_python` first and again after worker state loss. It loads the MakeHuman assets and `wasd_mpfb`, survives `new_scene` and is safe to repeat. Set `result` to return values.
 
 ## A human
 
@@ -23,9 +23,10 @@ result = wasd_mpfb.export(body, "/abs/path/project/models/anna.glb")         # {
 - `eyes`: `brown`, `dark`, `hazel`, `green`, `blue`, `gray`. `hair_color`: `black`, `dark`, `brown`, `auburn`, `red`, `blonde`, `gray`, `white`, or an sRGB color `(r, g, b)`.
 - `hair`: `long01`, `ponytail01`, `short01`, `short02`, `afro01` leave the face free; `bob01`, `bob02`, `short03`, `braid01` hang over an eye; `short04` is combed back. `False` is bald. Default `long01` for women and `short02` for men, `afro01` and `short01` for `african`.
 - `outfit`: clothes by name, such as `("male_worksuit01", "shoes02")`; `()` none. `lashes`: an asset's name or `False`. `brows`: left out, they are painted hair by hair for this face in its hair's color; `eyebrow001` to `eyebrow012` take MakeHuman's thinner pictures, `False` none. Names are in [references/asset-packs.md](references/asset-packs.md).
-- `looks` (0 to 1, default 1): how far the face is brought to what good-looking faces of its kind measure. Keep 1 for anyone the player looks at; 0.5 is a plainer face, 0 MakeHuman's own with `seed=None`. `makeup` (0 to 1; default 0.5 for women, 0 for men): the lash line, and color on lips and cheeks.
-- `seed`: an integer draws what makes this face its own (nose, chin, cheeks, skin tone, how its two sides differ); give each person their own.
-- `build`: MakeHuman's body values from 0 to 1, such as `{"muscle": 0.7, "weight": 0.4, "height": 0.6}`.
+- Adults use `anatomy="natural"`. The rig, clothes and shoes follow the body. Use `anatomy="legacy"` for the old proportions.
+- `looks` (0–1) shapes the face. `makeup` (0–1) colors lids, lips and cheeks.
+- Use a different integer `seed` per person to vary frame, limb lengths and face. Zero gives the standard frame.
+- `build` overrides MakeHuman controls from 0 to 1, e.g. `{"muscle": 0.7, "weight": 0.4, "height": 0.6}`.
 - `detail="low"`: a human for a crowd or the distance on a 1,460-triangle proxy, without brows, lashes, or teeth (12,000 to 24,000 triangles dressed); its face is too coarse for a close view.
 
 It returns a human of 36,000 to 48,000 triangles on the 53-bone `game_engine` skeleton (Unreal-style names: `pelvis`, `spine_01`, `head`, `upperarm_l`, ...), standing at the origin.

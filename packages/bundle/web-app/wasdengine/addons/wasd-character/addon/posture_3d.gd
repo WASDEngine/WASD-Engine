@@ -14,6 +14,7 @@ extends SkeletonModifier3D
 @export_range(0.0, 1.0) var relaxation := 1.0
 var idle_weight := 0.0
 var _fingers: Array[int] = []
+var _adult: RefCounted
 var _head := -1
 var _neck := -1
 var _chest := -1
@@ -28,8 +29,12 @@ var _grounded := false
 func _skeleton_changed(_old: Skeleton3D, skeleton: Skeleton3D) -> void:
 	_head = -1
 	_fingers.clear()
+	_adult = null
 	if skeleton == null:
 		return
+	_adult = preload("res://addons/wasd_character/adult_pose.gd").new()
+	if not _adult.fit(skeleton):
+		_adult = null
 	_head = skeleton.find_bone("Head")
 	for side: String in ["Left","Right"]:
 		for finger: String in ["Index","Middle","Ring","Little","Thumb"]:
@@ -82,6 +87,9 @@ func _process_modification_with_delta(delta: float) -> void:
 				skeleton.set_bone_pose_rotation(finger, bent.slerp(open, 0.65 * curl * hands))
 	_phase = fposmod(_phase + delta*(1.47 + 1.92*_effort),TAU)
 	var breath := (sin(_phase) - 0.18*sin(2.0*_phase))*0.012*breathing
+	if _adult != null:
+		_adult.apply(skeleton, idle_weight, _weight, breath, _phase, _lean * balance, stabilization)
+		return
 	var forward := skeleton.get_bone_global_pose(_head).basis * skeleton.get_bone_global_rest(_head).basis.inverse() * Vector3.BACK
 	var dip := asin(clampf(-forward.normalized().y,-1.0,1.0))
 	# Preserve a slight downward gaze. Distribute larger corrections across the chain.

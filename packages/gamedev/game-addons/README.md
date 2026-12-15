@@ -31,6 +31,10 @@ For outdoor scenes, the [WASD Look guide](../../bundle/web-app/wasdengine/addons
 
 For a desktop human, [MPFB](../../bundle/web-app/wasdengine/addons/mpfb/SKILL.md) exports a full model with a face at up to 2048 pixels per map and smooths the mesh and expressions. Use WASD Character with WASD Materials and WASD Face for gait transitions, posture, fabric, blinking and gaze. Use `texture_size=1024` to keep the lighter export.
 
+Adult MPFB humans use `anatomy="natural"` by default. Arms, legs, feet and torso are fitted before the skeleton and clothing. Vary the seed for different frames, or set individual `build` controls. The face setting `looks` works independently. WASD Character 1.2 reads the tagged mesh's skin bind transforms to restore an upright stance during locomotion. For older content use `anatomy="legacy"`. Set `posture_enabled=false` for a fully authored pose.
+
+Proportions use [NC State’s adult measurements](https://ergocenter.ncsu.edu/wp-content/uploads/sites/358/2025/11/Anthropometry-Summary-Table-2020.pdf) and [British adult ranges](https://www.roymech.co.uk/Useful_Tables/Ergonomics/Human_sizes.html) as guides. The [Michigan BodyShapeLab methodology](https://humanshape.org/Research.html) informed which dimensions vary together. These are game models with artistic adjustments. The generator uses no scan data.
+
 ### Default composition
 
 The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) inserts the row `game-addons` into every Web and Desktop profile, and sets the `blender` row's `addonStore` to the same store:

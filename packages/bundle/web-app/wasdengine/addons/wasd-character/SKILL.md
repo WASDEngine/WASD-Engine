@@ -1,11 +1,11 @@
 ---
 name: wasd-character
-description: WASD Character 1.1.0 moves and animates humanoids with camera-relative controls, paced gaits, posture, stairs and foot placement. Load before making a player, companion or NPC.
+description: WASD Character 1.2.0 moves and animates humanoids with camera-relative controls, paced gaits, posture, stairs and foot placement. Load before making a player, companion or NPC.
 ---
 
-# WASD Character 1.1.0
+# WASD Character 1.2.0
 
-CC0. Install wasd-face and wasd-materials for humans. Set `posture_enabled=false` to disable breathing, lean and gaze stabilization. For custom movement set `external_motion=true` before adding the character. Call `drive_motion(world_velocity, delta)` per frame. For procedural ground set `feet.height_at` to a callable returning world y from world x and z.
+CC0. Install wasd-face and wasd-materials. New MPFB adults use the skin bind pose for standing and walking. Disable via `posture_enabled=false` for authored poses. For custom movement set `external_motion=true` before adding the character. Call `drive_motion(world_velocity, delta)` per frame. For procedural ground set `feet.height_at` to a callable returning world y from world x and z.
 
 ## A player character
 
