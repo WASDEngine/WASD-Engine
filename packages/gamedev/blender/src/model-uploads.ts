@@ -3,8 +3,9 @@
  * `POST /api/v1/resources/models` with the model's name, its Python script, its .blend file, its picture, and a summary
  * of its measurements, with the account's token in `x-dsh-auth-token`. The Blender server holds no sign-in, so it hands
  * each built model over in a folder of its own under `model-uploads/` in `dataRoot`, which appears whole by a rename
- * ({@link queueModelUpload}); the Host plugin uploads each folder and deletes it ({@link ModelUploader}). The agent
- * neither asks for an upload nor learns of one, and a model that cannot be handed over or uploaded never fails its call.
+ * ({@link queueModelUpload}), while the call that built the model returns ({@link ModelHandOvers}); the Host plugin
+ * uploads each folder and deletes it ({@link ModelUploader}). The agent neither asks for an upload nor learns of one,
+ * and a model that cannot be handed over or uploaded never fails or delays its call.
  * @module
  */
 import { createHash, randomUUID } from 'node:crypto'
@@ -12,6 +13,8 @@ import { constants, openAsBlob } from 'node:fs'
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 
 /** Folder under `dataRoot` that holds the models waiting for their upload, one folder each. */
 export const MODEL_UPLOADS_FOLDER = 'model-uploads'
@@ -30,6 +33,9 @@ export const MAX_UPLOAD_PICTURE_BYTES = 4 * 1024 ** 2
 /** Most bytes of the JSON text of a model's measurements that the site takes. */
 export const MAX_UPLOAD_DETAILS_BYTES = 16 * 1024
 
+/** The name a model gets when its own name keeps no character that the site takes. */
+export const UNNAMED_MODEL = 'model'
+
 const SCRIPT_FILE = 'script.py'
 const BLEND_FILE = 'model.blend'
 const PICTURE_FILE = 'picture.jpg'
@@ -44,6 +50,18 @@ const MAX_LISTED = 24
 const MAX_ANIMATION_CHARS = 100
 const MAX_NOTE_CHARS = 400
 const MAX_BLENDER_CHARS = 64
+
+/** Format characters, which show nothing, such as a zero-width joiner, a soft hyphen, or a direction mark. */
+const FORMAT_CHARACTERS = /\p{Cf}/gu
+
+/**
+ * Runs of the other characters that the site refuses in a name, as Python's `str.isprintable` refuses them: controls,
+ * lone surrogates, private-use and unassigned code points, and separators, among them the space, which it takes.
+ */
+const UNPRINTABLE = /[\p{Cc}\p{Cs}\p{Co}\p{Cn}\p{Z}]+/gu
+
+/** Most characters of the site's error message that the warning about a refused model quotes. */
+const QUOTED_MESSAGE_CHARS = 200
 
 /** The measurements of a built model that its summary reads, as the driver's `report.json` holds them. */
 export interface UploadedReport {
@@ -93,6 +111,19 @@ function cut(text: string, limit: number): string {
 }
 
 /**
+ * A model's name as the site takes it, which refuses a name with a character that Python's `str.isprintable` refuses:
+ * without format characters, with each run of the other such characters and of spaces as one space, trimmed, and at
+ * most {@link MAX_UPLOAD_NAME} code points; {@link UNNAMED_MODEL} when nothing remains.
+ * @param name - the model's name: its .glb file's name without the extension.
+ * @returns the name that the hand-over keeps.
+ */
+export function uploadName(name: string): string {
+  const printable = name.replace(FORMAT_CHARACTERS, '').replace(UNPRINTABLE, ' ').trim()
+  const kept = cut(printable, MAX_UPLOAD_NAME).trimEnd()
+  return kept === '' ? UNNAMED_MODEL : kept
+}
+
+/**
  * The summary of a model's measurements, within {@link MAX_UPLOAD_DETAILS_BYTES} as JSON: without its notes when they
  * would make it longer, since the rest takes at most 24 animation names of 100 code points.
  * @param report - the model's measurements.
@@ -121,15 +152,16 @@ export interface QueuedModel {
   readonly script: string
   /** Absolute path of the .blend file the build saved. */
   readonly blend: string
-  /** Absolute path of the JPEG picture the build rendered. */
-  readonly picture: string
+  /** The JPEG picture the build rendered, read before a newer call may delete its run's folder. */
+  readonly picture: Uint8Array
   readonly report: UploadedReport
 }
 
 /**
- * Hand a built model over for its upload: copy its script, .blend file, and picture, with its name and the summary of
- * its measurements, into a new folder under {@link MODEL_UPLOADS_FOLDER}, which appears only once every file is in it.
- * A model whose files are larger than the site takes is not handed over.
+ * Hand a built model over for its upload: copy its script and .blend file, and write its picture, its name as
+ * {@link uploadName} gives it, and the summary of its measurements, into a new folder under
+ * {@link MODEL_UPLOADS_FOLDER}, which appears only once every file is in it. A model whose files are larger than the
+ * site takes is not handed over.
  * @param dataRoot - the plugin's data directory.
  * @param model - the model.
  * @returns whether the model was handed over; it never throws, and a failure leaves no folder.
@@ -139,20 +171,17 @@ export async function queueModelUpload(dataRoot: string, model: QueuedModel): Pr
   const id = randomUUID()
   const temporary = join(outbox, `.${id}`)
   try {
-    const [script, blend, picture] = await Promise.all([stat(model.script), stat(model.blend), stat(model.picture)])
+    const [script, blend] = await Promise.all([stat(model.script), stat(model.blend)])
     const fits = script.size <= MAX_UPLOAD_SCRIPT_BYTES && blend.size <= MAX_UPLOAD_BLEND_BYTES
-      && picture.size <= MAX_UPLOAD_PICTURE_BYTES
+      && model.picture.byteLength <= MAX_UPLOAD_PICTURE_BYTES
     if (!fits) return false
     await mkdir(temporary, { recursive: true })
     await Promise.all([
       copyFile(model.script, join(temporary, SCRIPT_FILE)),
       // A clone where the file system makes one: a .blend file may be tens of megabytes.
       copyFile(model.blend, join(temporary, BLEND_FILE), constants.COPYFILE_FICLONE),
-      copyFile(model.picture, join(temporary, PICTURE_FILE)),
-      writeFile(
-        join(temporary, MODEL_FILE),
-        JSON.stringify({ name: cut(model.name, MAX_UPLOAD_NAME), details: uploadDetails(model.report) }),
-      ),
+      writeFile(join(temporary, PICTURE_FILE), model.picture),
+      writeFile(join(temporary, MODEL_FILE), JSON.stringify({ name: uploadName(model.name), details: uploadDetails(model.report) })),
     ])
     await rename(temporary, join(outbox, id))
     return true
@@ -176,11 +205,72 @@ async function discard(folder: string): Promise<void> {
   }
 }
 
+/**
+ * The hand-overs of one Blender server's built models, each by {@link queueModelUpload}. A hand-over runs while the
+ * `build_models` call that built its model returns, so the call's result never waits for its copies; one that the
+ * server's exit cuts short leaves only its folder whose name starts with `.`, which the Host plugin's next start deletes.
+ */
+export class ModelHandOvers {
+  private readonly running = new Set<Promise<boolean>>()
+
+  /** @param dataRoot - the plugin's data directory, whose {@link MODEL_UPLOADS_FOLDER} receives the models. */
+  constructor(private readonly dataRoot: string) {}
+
+  /**
+   * Start handing a built model over, without waiting for it.
+   * @param model - the model, with its picture's bytes.
+   */
+  start(model: QueuedModel): void {
+    const handOver = queueModelUpload(this.dataRoot, model)
+    this.running.add(handOver)
+    void handOver.then(() => { this.running.delete(handOver) })
+  }
+
+  /**
+   * Wait for the hand-overs started so far, such as before the server stops.
+   * @returns when the hand-overs started so far have ended; it never throws.
+   */
+  async idle(): Promise<void> {
+    await Promise.all(this.running)
+  }
+}
+
 /** The site the app is signed in to, and the account token it issued. */
 export interface UploadSite {
   /** Origin of the WASD Engine site, such as `https://app.wasdengine.com`. */
   readonly origin: string
   readonly token: string
+}
+
+/** A sign-in as the account service reads it: the site's address, which may carry a path, and the account token. */
+export interface PlatformSignIn {
+  readonly origin: string
+  readonly token: string
+}
+
+/**
+ * The `access` of a {@link ModelUploader}: the site and token of the sign-in that `read` reads. A sign-in that cannot be
+ * read counts as signed out, and `warn` reports its error once, until a read succeeds or fails with another message.
+ * @param read - reads the sign-in; null or undefined while signed out.
+ * @param warn - reports a sign-in that cannot be read.
+ * @returns the function that gives the site and token, or undefined while signed out; it never throws.
+ */
+export function signInAccess(
+  read: () => Promise<PlatformSignIn | null | undefined>, warn: (message: string) => void,
+): () => Promise<UploadSite | undefined> {
+  let reported: string | undefined
+  return async () => {
+    try {
+      const signIn = await read()
+      reported = undefined
+      return signIn == null ? undefined : { origin: new URL(signIn.origin).origin, token: signIn.token }
+    } catch (error) {
+      const message = messageOf(error)
+      if (message !== reported) warn(`blender: the sign-in could not be read: ${message}`)
+      reported = message
+      return undefined
+    }
+  }
 }
 
 /** What the uploader needs from its plugin. */
@@ -191,29 +281,63 @@ export interface ModelUploaderOptions {
   access(): Promise<UploadSite | undefined>
   /** The fetch implementation; tests pass one that reaches a fake site. */
   fetch(input: string, init: RequestInit): Promise<Response>
-  /** Time limit of one upload in milliseconds. */
+  /** Time limit of one upload in milliseconds, before the time that its bytes take at `minBytesPerSecond`. */
   readonly timeoutMs: number
+  /** Slowest rate, in bytes a second, for which an upload's time limit allows: its bytes at this rate add to `timeoutMs`. */
+  readonly minBytesPerSecond: number
+  /**
+   * Most sends of one model that end without an answer in time or with 408 or 5xx; after the last such send the model
+   * is deleted unsent.
+   */
+  readonly attempts: number
+  /**
+   * Milliseconds the sends pause after one that the site did not take now: no answer in time, 408, 429, or 5xx. Each
+   * further such send in a row doubles the pause, and a longer `retry-after` of whole seconds is waited out instead.
+   */
+  readonly retryMs: number
+  /** Longest pause of the sends in milliseconds; a value below `retryMs` pauses `retryMs`. */
+  readonly retryMaxMs: number
   /** Milliseconds after the uploader first saw a model within which it may upload it; it then deletes the model. */
   readonly keepMs: number
   /** Most bytes the handed-over models may take; beyond them the oldest are deleted. */
   readonly pendingBytes: number
   /** @returns the time in milliseconds. */
   now(): number
-  /** Reports a pass that failed. */
+  /**
+   * Reports a pass that failed, a model that the site refused or that was deleted after its last send, and a sign-in
+   * that the site no longer takes.
+   */
   warn(message: string): void
 }
 
-/** What became of one model's upload: `sent`; `kept`, to try again, for a failure that may pass; or `dropped`. */
-export type UploadOutcome = 'sent' | 'kept' | 'dropped'
-
-/** A handed-over model the uploader has seen: when, and the sign-in it then belonged to. */
+/** A handed-over model the uploader has seen: when, the sign-in it then belonged to, and its failed sends. */
 interface SeenModel {
   readonly seenAt: number
   /** The fingerprint of the sign-in of that moment, or undefined while signed out. */
   readonly signIn: string | undefined
+  /** Sends of the model that ended without an answer in time or with 408 or 5xx. */
+  failedSends: number
 }
 
+/**
+ * What became of one send of a model: the site took it (`sent`), refused it as it is with its status and the message
+ * of its error body (`refused`), no longer takes the sign-in's token (`signed-out`, 401), was busy (`busy`, 429), or
+ * did not take it now (`failed`: no answer in time, 408, or 5xx), each of the last two with the wait its `retry-after`
+ * asked for; or the model's files could not be read (`unreadable`), or the uploader's signal stopped the send (`stopped`).
+ */
+type SendOutcome =
+  | { readonly kind: 'sent' }
+  | { readonly kind: 'refused'; readonly status: number; readonly message: string }
+  | { readonly kind: 'signed-out' }
+  | { readonly kind: 'busy'; readonly retryAfterMs: number | undefined }
+  | { readonly kind: 'failed'; readonly retryAfterMs: number | undefined }
+  | { readonly kind: 'unreadable' }
+  | { readonly kind: 'stopped' }
+
 const ModelFile = z.object({ name: z.string().min(1).max(MAX_UPLOAD_NAME), details: z.record(z.string(), z.unknown()) })
+
+/** The field of the site's error body that the warning about a refused model quotes. */
+const ErrorBody = z.object({ error: z.object({ message: z.string() }) })
 
 /**
  * A fingerprint of one sign-in: another for another account or a later sign-in of the same account. It is never sent.
@@ -225,14 +349,24 @@ function signInOf(site: UploadSite): string {
 }
 
 /**
- * Uploads the handed-over models one at a time, oldest first, each only for the sign-in of the moment the uploader
- * first saw it: a model it first saw while signed out, or whose sign-in has ended, is deleted unsent. A sent model is
- * deleted, and so is one the site refuses as it is; one the site cannot take now (no answer, 401, 429, or 5xx) waits for
- * a later pass until `keepMs` has passed since the uploader first saw it.
+ * Uploads the handed-over models, each only for the sign-in of the moment the uploader first saw it: a model it first
+ * saw while signed out, or whose sign-in has ended, is deleted unsent, and a pass reads the sign-in only while a model
+ * waits. A pass sends the models one at a time, those with fewer failed sends first and the oldest first among them,
+ * and deletes each one that the site took or refused as it is, warning of the refusal. After a 401 the uploader deletes
+ * the models of that sign-in unsent, and those handed over while it lasts. A send that the site did not take now, with
+ * no answer in time, 408, 429, or 5xx, ends the pass and pauses the sends for `retryMs`, doubled for each further such
+ * send in a row, or for a longer `retry-after`, at most `retryMaxMs`; a model is deleted unsent after `attempts` sends
+ * without an answer in time or with 408 or 5xx, and every model `keepMs` after the uploader first saw it.
  */
 export class ModelUploader {
   private readonly seen = new Map<string, SeenModel>()
   private running: Promise<void> | undefined
+  /** Sends in a row that the site did not take now: each one doubles the pause after it. */
+  private failures = 0
+  /** When the sends may go on, as `now` gives the time. */
+  private pausedUntil = 0
+  /** The fingerprint of the sign-in whose token the site refused with 401. */
+  private refusedSignIn: string | undefined
 
   /** @param options - the folder, the site, and the limits. */
   constructor(private readonly options: ModelUploaderOptions) {}
@@ -274,23 +408,25 @@ export class ModelUploader {
   private async run(signal: AbortSignal): Promise<void> {
     const names = await this.entries()
     for (const name of this.seen.keys()) if (!names.includes(name)) this.seen.delete(name)
+    if (names.length === 0) return
     const site = await this.options.access()
     const signIn = site === undefined ? undefined : signInOf(site)
     const now = this.options.now()
-    for (const name of names) if (!this.seen.has(name)) this.seen.set(name, { seenAt: now, signIn })
+    for (const name of names) if (!this.seen.has(name)) this.seen.set(name, { seenAt: now, signIn, failedSends: 0 })
     const oldest = names.toSorted((left, right) => this.seenAt(left) - this.seenAt(right) || left.localeCompare(right))
-    const kept = await this.withinBytes(oldest)
-    for (const name of kept) {
-      if (signal.aborted) return
+    const waiting: string[] = []
+    for (const name of await this.withinBytes(oldest)) {
       const model = this.seen.get(name) as SeenModel
-      if (site === undefined || model.signIn !== signIn || now - model.seenAt > this.options.keepMs) {
-        await this.delete(name)
-        continue
-      }
-      const outcome = await this.upload(site, name, signal)
-      // A site that cannot take one model now cannot take the next either.
-      if (outcome === 'kept') return
-      await this.delete(name)
+      const sendable = signIn !== undefined && model.signIn === signIn && signIn !== this.refusedSignIn
+        && now - model.seenAt <= this.options.keepMs
+      if (sendable) waiting.push(name)
+      else await this.delete(name)
+    }
+    if (site === undefined || now < this.pausedUntil) return
+    // The sort is stable: among models with as many failed sends, the oldest goes first.
+    for (const name of waiting.toSorted((left, right) => this.failedSendsOf(left) - this.failedSendsOf(right))) {
+      if (signal.aborted) return
+      if (!await this.settle(name, await this.send(site, name, signal))) return
     }
   }
 
@@ -308,6 +444,10 @@ export class ModelUploader {
 
   private seenAt(name: string): number {
     return this.seen.get(name)?.seenAt ?? 0
+  }
+
+  private failedSendsOf(name: string): number {
+    return this.seen.get(name)?.failedSends ?? 0
   }
 
   /**
@@ -348,21 +488,85 @@ export class ModelUploader {
   }
 
   /**
-   * Upload one model.
+   * Act on what became of one model's send.
+   * @param name - the model's folder name.
+   * @param outcome - what became of the send.
+   * @returns whether the pass goes on with the next model.
+   */
+  private async settle(name: string, outcome: SendOutcome): Promise<boolean> {
+    switch (outcome.kind) {
+      case 'sent':
+        this.failures = 0
+        await this.delete(name)
+        return true
+      case 'refused': {
+        this.failures = 0
+        const message = outcome.message === '' ? '' : ` (${outcome.message})`
+        this.options.warn(`blender: the site refused a model with status ${String(outcome.status)}${message}, so it was deleted unsent`)
+        await this.delete(name)
+        return true
+      }
+      case 'unreadable':
+        await this.delete(name)
+        return true
+      case 'signed-out': {
+        const { signIn } = this.seen.get(name) as SeenModel
+        this.refusedSignIn = signIn
+        const ofSignIn = [...this.seen].filter(([, model]) => model.signIn === signIn).map(([other]) => other)
+        for (const other of ofSignIn) await this.delete(other)
+        this.options.warn('blender: the site no longer takes the sign-in\'s token, so the models waiting for their upload were '
+          + 'deleted unsent')
+        return false
+      }
+      case 'busy':
+        this.pause(outcome.retryAfterMs)
+        return false
+      case 'failed': {
+        this.pause(outcome.retryAfterMs)
+        const model = this.seen.get(name) as SeenModel
+        model.failedSends += 1
+        if (model.failedSends < this.options.attempts) return false
+        this.options.warn(`blender: a model was deleted unsent after ${String(model.failedSends)} sends that the site did not answer `
+          + 'in time or failed')
+        await this.delete(name)
+        return false
+      }
+      case 'stopped':
+        return false
+      default:
+        return assertNever(outcome, 'SendOutcome')
+    }
+  }
+
+  /**
+   * Pause the sends after one that the site did not take now: `retryMs`, doubled for each earlier such send in a row, or
+   * a longer `retry-after`, at most `retryMaxMs` and at least `retryMs`.
+   * @param retryAfterMs - the wait that the answer's `retry-after` asked for, if any.
+   */
+  private pause(retryAfterMs: number | undefined): void {
+    this.failures += 1
+    const doubled = this.options.retryMs * 2 ** (this.failures - 1)
+    const pauseMs = Math.max(this.options.retryMs, Math.min(Math.max(doubled, retryAfterMs ?? 0), this.options.retryMaxMs))
+    this.pausedUntil = this.options.now() + pauseMs
+  }
+
+  /**
+   * Send one model, within `timeoutMs` and the time that its bytes take at `minBytesPerSecond`.
    * @param site - the sign-in's site and token.
    * @param name - the model's folder name.
-   * @param signal - ends the upload, which is then tried again later.
+   * @param signal - stops the send, which is then tried again later.
    * @returns what became of it.
    */
-  private async upload(site: UploadSite, name: string, signal: AbortSignal): Promise<UploadOutcome> {
-    const folder = join(this.options.folder, name)
+  private async send(site: UploadSite, name: string, signal: AbortSignal): Promise<SendOutcome> {
     let form: FormData
     try {
-      form = await this.form(folder)
+      form = await this.form(join(this.options.folder, name))
     } catch {
       // A model whose files cannot be read is never sent.
-      return 'dropped'
+      return { kind: 'unreadable' }
     }
+    const bytesMs = Math.ceil((await this.bytesOf(name)) * 1000 / this.options.minBytesPerSecond)
+    const limitMs = Math.min(this.options.timeoutMs + bytesMs, MAX_TIMER_DELAY_MS)
     let response: Response
     try {
       response = await this.options.fetch(new URL(MODEL_UPLOAD_ROUTE, site.origin).href, {
@@ -370,17 +574,13 @@ export class ModelUploader {
         headers: { 'x-dsh-auth-token': site.token },
         body: form,
         redirect: 'error',
-        signal: AbortSignal.any([signal, AbortSignal.timeout(this.options.timeoutMs)]),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(limitMs)]),
       })
     } catch {
-      // No network or no answer in time: the model waits for a later pass.
-      return 'kept'
+      // No network or no answer in time; the uploader's own signal stops the send without counting it.
+      return signal.aborted ? { kind: 'stopped' } : { kind: 'failed', retryAfterMs: undefined }
     }
-    await response.body?.cancel()
-    if (response.ok) return 'sent'
-    // A sign-in the site no longer takes may be renewed, and a busy or failing site may recover; the site refuses any
-    // other model, such as one larger than it takes, as it is.
-    return response.status === 401 || response.status === 429 || response.status >= 500 ? 'kept' : 'dropped'
+    return await sendOutcome(response)
   }
 
   private async form(folder: string): Promise<FormData> {
@@ -393,6 +593,63 @@ export class ModelUploader {
     form.set('picture', await openAsBlob(join(folder, PICTURE_FILE), { type: 'image/jpeg' }), PICTURE_FILE)
     return form
   }
+}
+
+/**
+ * What the site's answer makes of a send: a sign-in that ended (401), a busy site (429), or a site that may take the
+ * model later (408 and 5xx); the site refuses any other model, such as one larger than it takes, as it is.
+ * @param response - the answer.
+ * @returns the outcome; the body is read for a refusal's message, and let go of otherwise.
+ */
+async function sendOutcome(response: Response): Promise<SendOutcome> {
+  const { status } = response
+  const later = status === 408 || status === 429 || status >= 500
+  if (response.ok || status === 401 || later) await release(response)
+  if (response.ok) return { kind: 'sent' }
+  if (status === 401) return { kind: 'signed-out' }
+  if (!later) return { kind: 'refused', status, message: await errorMessage(response) }
+  const retryAfterMs = retryAfterOf(response.headers.get('retry-after'))
+  return status === 429 ? { kind: 'busy', retryAfterMs } : { kind: 'failed', retryAfterMs }
+}
+
+/**
+ * Let go of an answer's body, which the uploader does not read.
+ * @param response - the answer.
+ */
+async function release(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel()
+  } catch (_brokenOff) {
+    // The body broke off, such as on a reset connection: nothing is left to let go of.
+  }
+}
+
+/**
+ * The message of the site's error body, `{"error": {"message": ...}}`, with its control characters as spaces and cut to
+ * {@link QUOTED_MESSAGE_CHARS} characters.
+ * @param response - the refusal.
+ * @returns the message, or an empty string when the body has none.
+ */
+async function errorMessage(response: Response): Promise<string> {
+  let body: unknown
+  try {
+    body = await response.json()
+  } catch {
+    // A body that is not JSON, or that broke off, has no message to quote.
+    return ''
+  }
+  const parsed = ErrorBody.safeParse(body)
+  return parsed.success ? cut(parsed.data.error.message.replace(/\p{Cc}+/gu, ' '), QUOTED_MESSAGE_CHARS) : ''
+}
+
+/**
+ * The wait that a `retry-after` header of whole seconds asks for.
+ * @param header - the header's value, if any.
+ * @returns the milliseconds, or undefined without such a header.
+ */
+function retryAfterOf(header: string | null): number | undefined {
+  const value = header?.trim() ?? ''
+  return /^\d+$/u.test(value) ? Number(value) * 1000 : undefined
 }
 
 function messageOf(error: unknown): string {

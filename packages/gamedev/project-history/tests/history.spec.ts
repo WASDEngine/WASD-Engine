@@ -1,17 +1,18 @@
 /**
  * Project history on one computer: which id a folder gets as games are copied, moved, renamed, and replaced; the identity
  * file through restores and new ids; applies of another computer's version that fail or are cut short; the turns
- * of Sessions that run at once; and the free space that a first version and a compaction leave on the disk.
+ * of Sessions that run at once, and turns whose starting version waits too long; the free space that a first version
+ * and a compaction leave on the disk; and when the files of a game kept from versions are counted again.
  */
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findSystemGit } from '@deepseek-ai/dsh-git-runtime'
-import { Project, ProjectHistory, Work } from '../src/history.ts'
+import { Project, ProjectHistory, Work, type HistoryOptions } from '../src/history.ts'
 import { accountFingerprint, readProjectFile, writeProjectFile } from '../src/project-file.ts'
 import { UndoConflictError } from '../src/store.ts'
 import { foldsCase } from './file-system.ts'
@@ -27,16 +28,22 @@ let warnings: string[]
 /**
  * The history of this computer, as the app has it after each start.
  * @param minFreeBytes - the free space its large writes leave on the disk; the most there is stands for a full disk.
+ * @param options - the most files a game's first version may hold, the time before a game's files are counted again,
+ * and the time a turn waits for its starting version.
  */
-function history(minFreeBytes = 0): ProjectHistory {
+function history(
+  minFreeBytes = 0, options: Partial<Pick<HistoryOptions, 'maxProjectFiles' | 'recountMs' | 'turnStartWaitMs'>> = {},
+): ProjectHistory {
   return new ProjectHistory({
     dataRoot,
     git: () => Promise.resolve(git?.path),
     excludes: { patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept' },
     limits: { timeoutMs: 30_000, outputMaxBytes: 64 * 1024 * 1024, bigFileBytes: 16 * 1024 * 1024 },
-    maxProjectFiles: 1000,
+    maxProjectFiles: options.maxProjectFiles ?? 1000,
     maxProjectBytes: 64 * 1024 * 1024,
     minFreeBytes,
+    recountMs: options.recountMs ?? 60_000,
+    turnStartWaitMs: options.turnStartWaitMs ?? 30_000,
     retention: { keepAllMs: 14 * 86_400_000, keepHourlyMs: 60 * 86_400_000 },
     account: () => Promise.resolve(ACCOUNT),
     warn: (message) => { warnings.push(message) },
@@ -73,6 +80,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.useRealTimers()
   await rm(root, { recursive: true, force: true })
 })
 
@@ -83,7 +91,30 @@ describe.skipIf(git === undefined)('ProjectHistory', () => {
     expect(await full.open(folder)).toEqual({ state: 'no-space' })
     const project = await open(history(), folder)
     await save(full, project)
-    expect(await full.open(folder)).toBeInstanceOf(Project)
+    expect(await history(Number.MAX_SAFE_INTEGER).open(folder)).toBeInstanceOf(Project)
+  })
+
+  it('counts a game\'s files again only once recountMs passed, and reads the disk\'s free space each time the game opens', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const files = { 'project.godot': 'config_version=5\n', 'a.gd': 'a', 'b.gd': 'b', 'c.gd': 'c', 'd.gd': 'd' }
+    const crowded = await game('Space Frogs', files)
+    const small = history(0, { maxProjectFiles: 4, recountMs: 60_000 })
+    expect(await small.open(crowded)).toEqual({ state: 'too-large' })
+    await rm(join(crowded, 'c.gd'))
+    await rm(join(crowded, 'd.gd'))
+    expect(await small.open(crowded)).toEqual({ state: 'too-large' })
+    vi.setSystemTime(Date.now() + 60_000)
+    expect(await small.open(crowded)).toBeInstanceOf(Project)
+
+    const toads = await game('Moon Toads')
+    const full = history(Number.MAX_SAFE_INTEGER, { recountMs: 60_000 })
+    expect(await full.open(toads)).toEqual({ state: 'no-space' })
+    const room = vi.spyOn(full, 'hasRoom')
+    expect(await full.open(toads)).toEqual({ state: 'no-space' })
+    // The free space was read, and the files were not counted again, which would read it once more.
+    expect(room).toHaveBeenCalledTimes(1)
+    room.mockResolvedValue(true)
+    expect(await full.open(toads)).toBeInstanceOf(Project)
   })
 
   it('compacts a store whose old versions a prune removed only once the disk has room to write its files again', async () => {
@@ -147,6 +178,21 @@ describe.skipIf(git === undefined)('ProjectHistory', () => {
     expect([first.id, copy.id]).not.toContain(loose.id)
     expect((await readProjectFile(loose.directory))?.id).toBe(loose.id)
     expect((await open(history(), original)).id).toBe(first.id)
+  })
+
+  it('keeps one id and one store for a copy in a Git work tree whose disk lacks the room to keep its versions', async () => {
+    const original = await game('Space Frogs')
+    const first = await open(history(), original)
+    const repository = join(root, 'repository')
+    await mkdir(join(repository, '.git'), { recursive: true })
+    await cp(original, join(repository, 'Space Frogs'), { recursive: true })
+    const clone = await realpath(join(repository, 'Space Frogs'))
+    expect(await history(Number.MAX_SAFE_INTEGER).open(clone)).toEqual({ state: 'no-space' })
+    expect(await history(Number.MAX_SAFE_INTEGER).open(clone)).toEqual({ state: 'no-space' })
+    expect(await readdir(join(dataRoot, 'stores'))).toHaveLength(2)
+    const copy = (await history().known()).find(binding => binding.copyOf === first.id)
+    expect(copy).toMatchObject({ directory: clone })
+    expect((await open(history(), clone)).id).toBe(copy?.id)
   })
 
   it.skipIf(!foldsCase)('keeps a game\'s id when its folder is renamed only in letter case', async () => {
@@ -254,6 +300,38 @@ describe.skipIf(git === undefined)('ProjectHistory', () => {
     await writeFile(join(folder, 'player.gd'), 'second turn\n')
     expect(await on.turnEnded(project, 'session-1', 2)).toMatchObject({ kind: 'turn', turn: 2, turnStart: first?.id })
     expect(project.busy).toBe(false)
+  })
+
+  it('runs a turn without a starting version that waits longer than turnStartWaitMs, and the turn cannot be undone', async () => {
+    const folder = await game('Space Frogs')
+    const on = history(0, { turnStartWaitMs: 50 })
+    const project = await open(on, folder)
+    const stuck = Promise.withResolvers<undefined>()
+    void project.run(() => stuck.promise)
+    await on.turnStarted(project, 'session-1', 1)
+    expect(warnings).toEqual([expect.stringContaining('cannot be undone')])
+    await writeFile(join(folder, 'player.gd'), 'jump\n')
+    stuck.resolve(undefined)
+    const ended = await on.turnEnded(project, 'session-1', 1)
+    expect(ended).toMatchObject({ kind: 'turn', turn: 1 })
+    expect(ended?.turnStart).toBeUndefined()
+    expect((await project.store.list()).map(version => version.kind)).toEqual(['turn'])
+  })
+
+  it('starts a turn whose starting version waits too long only once the files a restore writes are written', async () => {
+    const folder = await game('Space Frogs')
+    const on = history(0, { turnStartWaitMs: 50 })
+    const project = await open(on, folder)
+    const writing = Promise.withResolvers<undefined>()
+    void project.write(() => writing.promise)
+    let started = false
+    const starting = on.turnStarted(project, 'session-1', 1).then(() => { started = true })
+    await new Promise(settle => setTimeout(settle, 200))
+    expect(warnings).toEqual([expect.stringContaining('cannot be undone')])
+    expect(started).toBe(false)
+    writing.resolve(undefined)
+    await starting
+    expect(started).toBe(true)
   })
 
   it('refuses to undo either of two turns that ran at once, and undoes a later turn of one of them', async () => {

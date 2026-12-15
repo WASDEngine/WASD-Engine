@@ -9,10 +9,11 @@
  * plan makes each month, with its price, and what each recharge costs, while the service reports it, before its button
  * turns auto recharge on as Settings' switch does; once auto recharge is on, or bought all it may this window, the tile
  * says so and offers no recharge. On Desktop the plans page opens in the app's account page view; an offer's page, and
- * on the Web every page, opens in the browser, and the app reads the account again when it regains focus. The tile has
- * no dismiss button, and once the account has usage it says only why the turn stopped. The account quota notice of a
- * refused turn reads the account again and gives way to the tile, or shows upstream's quota Modal when the account
- * still has usage or reports no allowance. The account service tells other plugins whether the usage is used up.
+ * on the Web every page, opens in the browser, and the app reads the account again when it regains focus, until the
+ * usage is back, and after the card page also until auto recharge reads as on. The tile has no dismiss button, and once
+ * the account has usage it says only why the turn stopped. The account quota notice of a refused turn reads the account
+ * again and gives way to the tile, or shows upstream's quota Modal when the account still has usage or reports no
+ * allowance. The account service tells other plugins whether the usage is used up.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -62,11 +63,16 @@ function mountTile(snapshot: AccountSnapshot, options: { desktop?: boolean; offe
   const refreshAccount = vi.fn(() => Promise.resolve())
   const setAutoRecharge = vi.fn<SetAutoRecharge>(options.change ?? (enabled => Promise.resolve({ enabled })))
   const offerOf = vi.fn(() => options.offer)
-  render(<WasdengineUsageTile {...({} as PropsRuntime<'conversation.chat.turn-failure.row'>)} matched={REFUSED}
-    {...options.desktop === true ? { openPlatformPage: pages.open } : {}}
-    useAccount={selector => selector(snapshot)}
-    refreshAccount={refreshAccount} setAutoRecharge={setAutoRecharge} offerOf={offerOf} t={makeTranslate(copy)} />)
-  return { open, refreshAccount, setAutoRecharge, offerOf }
+  const tile = (current: AccountSnapshot) => (
+    <WasdengineUsageTile {...({} as PropsRuntime<'conversation.chat.turn-failure.row'>)} matched={REFUSED}
+      {...options.desktop === true ? { openPlatformPage: pages.open } : {}}
+      useAccount={selector => selector(current)}
+      refreshAccount={refreshAccount} setAutoRecharge={setAutoRecharge} offerOf={offerOf} t={makeTranslate(copy)} />
+  )
+  const rendered = render(tile(snapshot))
+  /** Render the tile again with the account as a later read reports it. */
+  const read = (next: AccountSnapshot): void => { rendered.rerender(tile(next)) }
+  return { open, refreshAccount, setAutoRecharge, offerOf, read }
 }
 
 const buttons = () => screen.queryAllByRole('button').map(button => button.textContent)
@@ -157,6 +163,26 @@ describe('WASD Engine out-of-usage tile', () => {
     expect(opened).toHaveBeenCalledWith(cardUrl, '_blank', 'noopener,noreferrer')
     expect(screen.getByRole('status').textContent).toContain(copy.autoRechargeCard)
     expect(screen.getByRole('link', { name: copy.autoRechargeCardOpen }).getAttribute('href')).toBe(cardUrl)
+    act(() => { window.dispatchEvent(new Event('focus')) })
+    expect(refreshAccount).toHaveBeenCalledOnce()
+  })
+
+  it('stops reading the account on return from the card page once the usage is back, and drops the page', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    const cardUrl = 'http://localhost:8081/billing/checkout?session=cs_1'
+    const usedUp = account({ ...pro, autoRecharge: { enabled: false } })
+    const { refreshAccount, read } = mountTile(usedUp, { change: () => Promise.resolve({ enabled: false, cardUrl }) })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: copy.usageTileTurnOnRecharge })) })
+    act(() => { window.dispatchEvent(new Event('focus')) })
+    expect(refreshAccount).toHaveBeenCalledOnce()
+    // The usage refreshed, or the user upgraded instead, with auto recharge still off: the tile says only why the turn
+    // stopped and reads nothing more.
+    act(() => { read(account({ ...pro, usedUp: false, autoRecharge: { enabled: false } })) })
+    act(() => { window.dispatchEvent(new Event('focus')) })
+    expect(refreshAccount).toHaveBeenCalledOnce()
+    // When the usage runs out again, the tile offers auto recharge afresh, without the old card page.
+    act(() => { read(usedUp) })
+    expect(screen.queryByRole('link', { name: copy.autoRechargeCardOpen })).toBeNull()
     act(() => { window.dispatchEvent(new Event('focus')) })
     expect(refreshAccount).toHaveBeenCalledOnce()
   })

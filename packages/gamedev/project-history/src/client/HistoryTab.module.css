@@ -37,6 +37,13 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
+/* Below the versions: what stays out of them. */
+.note {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: var(--dsw-font-xxs-12);
+}
+
 /* Backup card */
 .card {
   display: flex;

@@ -6,7 +6,8 @@
  * `elevenlabs_sound_effect` call makes a whole set of sounds, `maxConcurrent` at a time across every call of the
  * plugin, and trims and levels each .wav. A clone in a Session waits for the user to confirm consent in WASD Engine's
  * approval prompt. The audio comes from the WASD Engine API at `apiOrigin`, which makes it with ElevenLabs and charges
- * it to the signed-in account's plan, so the tools need a signed-in account and no ElevenLabs key. Activation makes no
+ * it to the signed-in account's plan, so the tools need a signed-in account and no ElevenLabs key. Each piece of music
+ * saved in a Godot project goes in that project's music record with the model that composed it. Activation makes no
  * request.
  *
  * Function plugin: named exports `name`, `inject`, `Config`, and `apply`.
@@ -24,6 +25,7 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 import { AudioApi, waitingFetch } from './api.ts'
 import { consentPrompt } from './consent.ts'
 import { elevenLabsMcpProvider } from './mcp.ts'
+import { MusicRecords } from './music-record.ts'
 import { FINISH_MARGIN_MS } from './sound-effect.ts'
 import { LOUDNESS_RANGE } from './sound-set.ts'
 import { elevenLabsToolDefinitions, type CloneConsent, type ElevenLabsToolHost, type ElevenLabsToolSurface } from './tools.ts'
@@ -165,6 +167,9 @@ export function apply(ctx: Context, config: Config): void {
     busyWaitMs: config.busyWaitMs,
     defaultLoudness: config.defaultLoudness,
     file: sessionFiles(ctx),
+    music: new MusicRecords((error) => {
+      ctx.logger.warn(`elevenlabs: could not update a project's music record: ${error instanceof Error ? error.message : String(error)}`)
+    }),
   }
   for (const definition of elevenLabsToolDefinitions(host, sessionSurface(ctx))) ctx.tools.register(definition)
   // Agents connected through WASD Engine's MCP server get the same tools.

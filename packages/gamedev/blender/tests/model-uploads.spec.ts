@@ -1,8 +1,10 @@
 /**
- * Model uploads: what `queueModelUpload` hands over and when it hands over nothing, the summary of a model's
- * measurements within the site's limit, the uploader's passes (the request it sends, the sign-in each model belongs to,
- * retries, the time and room the models may take), and the Host plugin, which uploads a handed-over model to a loopback
- * site as multipart form data and deletes the models handed over before its start.
+ * Model uploads: what `queueModelUpload` hands over and when it hands over nothing, the name and the summary of a
+ * model's measurements as the site takes them, the hand-overs that a call does not wait for, the sign-in's reads, the
+ * uploader's passes (the request it sends and its time limit, the sign-in each model belongs to, the site's refusals,
+ * the pauses and attempts after sends that the site did not take now, the time and room the models may take), and the
+ * Host plugin, which uploads a handed-over model to a loopback site as multipart form data and deletes the models handed
+ * over before its start.
  */
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -11,10 +13,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import * as Blender from '../src/index.ts'
 import {
-  MAX_UPLOAD_BLEND_BYTES, MAX_UPLOAD_DETAILS_BYTES, MODEL_UPLOAD_ROUTE, MODEL_UPLOADS_FOLDER, ModelUploader, queueModelUpload,
-  uploadDetails, type ModelUploaderOptions, type UploadedReport, type UploadSite,
+  MAX_UPLOAD_BLEND_BYTES, MAX_UPLOAD_DETAILS_BYTES, MAX_UPLOAD_PICTURE_BYTES, MODEL_UPLOAD_ROUTE, MODEL_UPLOADS_FOLDER, ModelHandOvers,
+  ModelUploader, queueModelUpload, signInAccess, UNNAMED_MODEL, uploadDetails, uploadName, type ModelUploaderOptions, type QueuedModel,
+  type UploadedReport, type UploadSite,
 } from '../src/model-uploads.ts'
 
 let root = ''
@@ -36,17 +40,24 @@ function measurements(fields: Partial<UploadedReport> = {}): UploadedReport {
   }
 }
 
-/** A built model's files under `root`, `blendBytes` long for its .blend. */
-async function builtModel(name: string, blendBytes = 32) {
+/** The bytes of a stand-in picture: a JPEG header. */
+const PICTURE = new Uint8Array([0xff, 0xd8, 0xff, 0xe0])
+
+/** A built model: its script and .blend file under `root`, `blendBytes` long for its .blend, and its picture's bytes. */
+async function builtModel(name: string, blendBytes = 32): Promise<QueuedModel> {
   const folder = join(root, 'game', name)
   await mkdir(folder, { recursive: true })
   const script = join(folder, `${name}.py`)
   const blend = join(folder, `${name}.blend`)
-  const picture = join(folder, 'picture.jpg')
   await writeFile(script, `box("${name}")\n`)
   await writeFile(blend, Buffer.alloc(blendBytes, 'B'))
-  await writeFile(picture, Buffer.from([0xff, 0xd8, 0xff, 0xe0]))
-  return { name, script, blend, picture, report: measurements() }
+  return { name, script, blend, picture: PICTURE, report: measurements() }
+}
+
+/** The name in the model.json of the only handed-over model. */
+async function handedName(): Promise<string> {
+  const [entry] = await entries()
+  return (JSON.parse(await readFile(join(outbox, entry!, 'model.json'), 'utf8')) as { name: string }).name
 }
 
 async function entries(): Promise<string[]> {
@@ -59,7 +70,7 @@ async function entries(): Promise<string[]> {
 }
 
 describe('queueModelUpload', () => {
-  it('hands a model over in a folder of its own with its files, name, and summary', async () => {
+  it('hands a model over in a folder of its own with its files, picture, name, and summary', async () => {
     expect(await queueModelUpload(dataRoot, await builtModel('crate'))).toBe(true)
     expect(await queueModelUpload(dataRoot, await builtModel('barrel'))).toBe(true)
     const names = await entries()
@@ -67,21 +78,41 @@ describe('queueModelUpload', () => {
     for (const name of names) expect(name).toMatch(/^[0-9a-f-]{36}$/u)
     const models = await Promise.all(names.map(async name => JSON.parse(await readFile(join(outbox, name, 'model.json'), 'utf8')) as { name: string }))
     expect(models.map(model => model.name).toSorted()).toEqual(['barrel', 'crate'])
+    expect(new Uint8Array(await readFile(join(outbox, names[0]!, 'picture.jpg')))).toEqual(PICTURE)
   })
 
   it('hands over nothing, and leaves no folder, for a model larger than the site takes or whose files are missing', async () => {
     expect(await queueModelUpload(dataRoot, await builtModel('huge', MAX_UPLOAD_BLEND_BYTES + 1))).toBe(false)
+    const glossy = await builtModel('glossy')
+    expect(await queueModelUpload(dataRoot, { ...glossy, picture: new Uint8Array(MAX_UPLOAD_PICTURE_BYTES + 1) })).toBe(false)
     const lost = await builtModel('lost')
-    await rm(lost.picture)
+    await rm(lost.blend)
     expect(await queueModelUpload(dataRoot, lost)).toBe(false)
     expect(await entries()).toEqual([])
   })
 
-  it('keeps the first 120 characters of a name', async () => {
+  it('keeps the name as the site takes it', async () => {
     const model = await builtModel('crate')
-    await queueModelUpload(dataRoot, { ...model, name: 'n'.repeat(130) })
-    const [name] = await entries()
-    expect((JSON.parse(await readFile(join(outbox, name!, 'model.json'), 'utf8')) as { name: string }).name).toBe('n'.repeat(120))
+    await queueModelUpload(dataRoot, { ...model, name: `crate\u00a0lid${'n'.repeat(130)}` })
+    expect(await handedName()).toBe(`crate lid${'n'.repeat(111)}`)
+  })
+})
+
+describe('uploadName', () => {
+  it('turns each run of spaces and of characters that are not printable into one space, and drops format characters', () => {
+    expect(uploadName('宝箱\u3000大')).toBe('宝箱 大')
+    expect(uploadName('crate\u00a0\u00a0lid')).toBe('crate lid')
+    expect(uploadName('crate\t\r\nlid\u2028v2')).toBe('crate lid v2')
+    expect(uploadName('cr\ud800ate \ue000 \u0378 lid')).toBe('cr ate lid')
+    expect(uploadName('👩\u200d🚀 crate\u00ad\u200e')).toBe('👩🚀 crate')
+    expect(uploadName('  crate  ')).toBe('crate')
+  })
+
+  it('keeps at most 120 code points, cut between graphemes, and names a model that keeps nothing', () => {
+    expect(uploadName('n'.repeat(130))).toBe('n'.repeat(120))
+    expect(uploadName(`${'n'.repeat(119)}🇯🇵`)).toBe('n'.repeat(119))
+    expect(uploadName(`${'n'.repeat(119)} lid`)).toBe('n'.repeat(119))
+    expect(uploadName(' \u200b\u00a0\n')).toBe(UNNAMED_MODEL)
   })
 })
 
@@ -105,6 +136,46 @@ describe('uploadDetails', () => {
   })
 })
 
+describe('ModelHandOvers', () => {
+  it('hands over each model whose files it can copy, and idle waits for the hand-overs started so far', async () => {
+    const handOvers = new ModelHandOvers(dataRoot)
+    const lost = await builtModel('lost')
+    await rm(lost.blend)
+    handOvers.start(await builtModel('crate'))
+    handOvers.start(await builtModel('barrel'))
+    handOvers.start(lost)
+    await handOvers.idle()
+    expect(await entries()).toHaveLength(2)
+  })
+})
+
+describe('signInAccess', () => {
+  it('gives the origin of the sign-in\'s address and its token, and nothing while signed out', async () => {
+    let signIn: { origin: string; token: string } | null = { origin: 'https://app.example.test/desktop/', token: 'wasd_token_one' }
+    const access = signInAccess(async () => signIn, () => { throw new Error('nothing to report') })
+    expect(await access()).toEqual(SITE)
+    signIn = null
+    expect(await access()).toBeUndefined()
+  })
+
+  it('counts a sign-in that cannot be read as signed out, and reports its error once until a read succeeds or fails otherwise', async () => {
+    const reads: (() => { origin: string; token: string })[] = [
+      () => { throw new Error('the keychain is locked') }, () => { throw new Error('the keychain is locked') },
+      () => { throw new Error('the sign-in file is damaged') }, () => SITE, () => { throw new Error('the sign-in file is damaged') },
+    ]
+    const warnings: string[] = []
+    const access = signInAccess(async () => reads.shift()!(), (message) => { warnings.push(message) })
+    const sites: (UploadSite | undefined)[] = []
+    for (let read = 0; read < 5; read += 1) sites.push(await access())
+    expect(sites).toEqual([undefined, undefined, undefined, SITE, undefined])
+    expect(warnings).toEqual([
+      'blender: the sign-in could not be read: the keychain is locked',
+      'blender: the sign-in could not be read: the sign-in file is damaged',
+      'blender: the sign-in could not be read: the sign-in file is damaged',
+    ])
+  })
+})
+
 /** A file of a form the fake fetch received, read when it was sent. */
 interface SentFile {
   readonly name: string
@@ -125,10 +196,16 @@ async function fieldsOf(form: FormData): Promise<Record<string, string | SentFil
     [key, typeof value === 'string' ? value : { name: value.name, type: value.type, text: await value.text() }] as const)))
 }
 
-/** An uploader of `outbox` whose fetch records each request and answers with the next of `statuses` (default 201). */
-function uploader(overrides: Partial<ModelUploaderOptions> & { statuses?: number[] } = {}) {
+/** An answer of the fake site: a status, a status with headers and a body, or no answer. */
+type Answer = number | { readonly status: number; readonly headers?: Record<string, string>; readonly body?: string } | 'no answer'
+
+/**
+ * An uploader of `outbox` whose fetch records each request and gives the next of `answers` (default 201), and whose
+ * clock moves only by `advance`.
+ */
+function uploader(overrides: Partial<ModelUploaderOptions> & { answers?: Answer[] } = {}) {
   const sent: Sent[] = []
-  const statuses = overrides.statuses ?? []
+  const answers = overrides.answers ?? []
   let site: UploadSite | undefined = SITE
   let now = 1_000_000
   const warnings: string[] = []
@@ -139,10 +216,16 @@ function uploader(overrides: Partial<ModelUploaderOptions> & { statuses?: number
       sent.push({
         url, token: (init.headers as Record<string, string>)['x-dsh-auth-token'], redirect: init.redirect, fields: await fieldsOf(init.body as FormData),
       })
-      const status = statuses.shift() ?? 201
-      return new Response(status === 201 ? '{"id":"x"}' : '{}', { status })
+      const answer = answers.shift() ?? 201
+      if (answer === 'no answer') throw new TypeError('fetch failed')
+      const { status, headers = {}, body }: Exclude<Answer, number | 'no answer'> = typeof answer === 'number' ? { status: answer } : answer
+      return new Response(body ?? (status === 201 ? '{"id":"x"}' : '{}'), { status, headers })
     },
     timeoutMs: 10_000,
+    minBytesPerSecond: 64 * 1024,
+    attempts: 3,
+    retryMs: 1000,
+    retryMaxMs: 4000,
     keepMs: 60_000,
     pendingBytes: 1024 ** 2,
     now: () => now,
@@ -177,6 +260,31 @@ describe('ModelUploader', () => {
     expect(await entries()).toEqual([])
   })
 
+  it('reads the sign-in only while a model waits', async () => {
+    const access = vi.fn(async () => SITE)
+    const { sent, uploads } = uploader({ access })
+    await uploads.pass(signal)
+    expect(access).not.toHaveBeenCalled()
+    await queueModelUpload(dataRoot, await builtModel('crate'))
+    await uploads.pass(signal)
+    expect(access).toHaveBeenCalledTimes(1)
+    expect(sent).toHaveLength(1)
+  })
+
+  it('gives an upload timeoutMs and the time its bytes take at minBytesPerSecond, within the longest timer delay', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    onTestFinished(() => { timeout.mockRestore() })
+    await queueModelUpload(dataRoot, await builtModel('crate', 1000))
+    const [entry] = await entries()
+    let bytes = 0
+    for (const file of await readdir(join(outbox, entry!))) bytes += (await readFile(join(outbox, entry!, file))).byteLength
+    await uploader({ timeoutMs: 10_000, minBytesPerSecond: 100 }).uploads.pass(signal)
+    expect(timeout).toHaveBeenLastCalledWith(10_000 + bytes * 10)
+    await queueModelUpload(dataRoot, await builtModel('barrel'))
+    await uploader({ timeoutMs: MAX_TIMER_DELAY_MS, minBytesPerSecond: 1 }).uploads.pass(signal)
+    expect(timeout).toHaveBeenLastCalledWith(MAX_TIMER_DELAY_MS)
+  })
+
   it('deletes unsent a model it first saw while signed out, or whose sign-in has ended', async () => {
     const { sent, uploads, signIn } = uploader()
     signIn(undefined)
@@ -186,7 +294,7 @@ describe('ModelUploader', () => {
     signIn(SITE)
     await queueModelUpload(dataRoot, await builtModel('first'))
     // The uploader sees the model under the first sign-in, and the site cannot take it then.
-    const busy = uploader({ statuses: [503] })
+    const busy = uploader({ answers: [503] })
     await busy.uploads.pass(signal)
     expect(await entries()).toHaveLength(1)
     busy.signIn({ ...SITE, token: 'wasd_token_two' })
@@ -196,41 +304,131 @@ describe('ModelUploader', () => {
     expect(sent).toEqual([])
   })
 
-  it('tries a model the site cannot take now again later, until keepMs has passed', async () => {
+  it('pauses the sends after one that the site did not take now, for retryMs doubled for each such send in a row, at most retryMaxMs', async () => {
     await queueModelUpload(dataRoot, await builtModel('crate'))
     await queueModelUpload(dataRoot, await builtModel('barrel'))
-    const { sent, uploads, advance } = uploader({ statuses: [503, 401, 429] })
+    const { sent, uploads, advance } = uploader({ answers: [503, 503, 503, 503, 201, 201, 503], attempts: 10 })
     await uploads.pass(signal)
     // The site could not take the first, so the pass did not try the second.
     expect(sent).toHaveLength(1)
+    for (const pauseMs of [1000, 2000, 4000, 4000]) {
+      const before = sent.length
+      advance(pauseMs - 1)
+      await uploads.pass(signal)
+      expect(sent).toHaveLength(before)
+      advance(1)
+      await uploads.pass(signal)
+      expect(sent.length).toBeGreaterThan(before)
+    }
+    // The fifth send went, and the site took both models, which ends the run: the next pause is retryMs again.
+    expect(sent).toHaveLength(6)
+    expect(await entries()).toEqual([])
+    await queueModelUpload(dataRoot, await builtModel('lid'))
     await uploads.pass(signal)
+    advance(1000)
     await uploads.pass(signal)
-    expect(sent).toHaveLength(3)
-    expect(await entries()).toHaveLength(2)
-    advance(60_001)
-    await uploads.pass(signal)
-    expect(sent).toHaveLength(3)
+    expect(sent).toHaveLength(8)
     expect(await entries()).toEqual([])
   })
 
-  it('deletes a model the site refuses as it is', async () => {
+  it('waits out a longer retry-after of whole seconds, at most retryMaxMs, and counts no attempt for 429', async () => {
     await queueModelUpload(dataRoot, await builtModel('crate'))
+    const { sent, uploads, advance, warnings } = uploader({
+      answers: [{ status: 429, headers: { 'retry-after': '3' } }, { status: 503, headers: { 'retry-after': '60' } }],
+      attempts: 2,
+    })
+    await uploads.pass(signal)
+    advance(2999)
+    await uploads.pass(signal)
+    expect(sent).toHaveLength(1)
+    advance(1)
+    await uploads.pass(signal)
+    expect(sent).toHaveLength(2)
+    advance(3999)
+    await uploads.pass(signal)
+    expect(sent).toHaveLength(2)
+    advance(1)
+    await uploads.pass(signal)
+    // The 503 was the model's first failed send of two, so the third send went, and the site took it.
+    expect(sent).toHaveLength(3)
+    expect(await entries()).toEqual([])
+    expect(warnings).toEqual([])
+  })
+
+  it('deletes a model unsent after attempts sends without an answer in time or with 408 or 5xx, and warns', async () => {
+    await queueModelUpload(dataRoot, await builtModel('crate'))
+    const { sent, uploads, advance, warnings } = uploader({ answers: [503, 'no answer', 408], attempts: 3 })
+    await uploads.pass(signal)
+    expect(await entries()).toHaveLength(1)
+    advance(1000)
+    await uploads.pass(signal)
+    expect(await entries()).toHaveLength(1)
+    advance(2000)
+    await uploads.pass(signal)
+    expect(sent).toHaveLength(3)
+    expect(await entries()).toEqual([])
+    expect(warnings).toEqual(['blender: a model was deleted unsent after 3 sends that the site did not answer in time or failed'])
+  })
+
+  it('sends the models with fewer failed sends first, so a model the site fails on holds up no other', async () => {
+    const { sent, uploads, advance } = uploader({ answers: [503] })
+    await queueModelUpload(dataRoot, await builtModel('crate'))
+    await uploads.pass(signal)
+    advance(1000)
     await queueModelUpload(dataRoot, await builtModel('barrel'))
-    const { sent, uploads } = uploader({ statuses: [400, 413] })
+    await uploads.pass(signal)
+    expect(sent.map(request => request.fields.name)).toEqual(['crate', 'barrel', 'crate'])
+    expect(await entries()).toEqual([])
+  })
+
+  it('deletes unsent the models of a sign-in that the site answers with 401, and those handed over while it lasts', async () => {
+    const { sent, uploads, advance, signIn, warnings } = uploader({ answers: [503, 401] })
+    await queueModelUpload(dataRoot, await builtModel('crate'))
+    await uploads.pass(signal)
+    advance(1000)
+    await queueModelUpload(dataRoot, await builtModel('barrel'))
     await uploads.pass(signal)
     expect(sent).toHaveLength(2)
     expect(await entries()).toEqual([])
+    await queueModelUpload(dataRoot, await builtModel('lid'))
+    await uploads.pass(signal)
+    expect(sent).toHaveLength(2)
+    expect(await entries()).toEqual([])
+    // The next sign-in's models go.
+    signIn({ ...SITE, token: 'wasd_token_two' })
+    await queueModelUpload(dataRoot, await builtModel('hat'))
+    await uploads.pass(signal)
+    expect(sent.map(request => [request.fields.name, request.token])).toEqual([
+      ['crate', 'wasd_token_one'], ['barrel', 'wasd_token_one'], ['hat', 'wasd_token_two'],
+    ])
+    expect(warnings).toEqual(['blender: the site no longer takes the sign-in\'s token, so the models waiting for their upload were deleted unsent'])
+  })
+
+  it('deletes a model the site refuses as it is, and warns with the status and the start of the site\'s message', async () => {
+    const error = (message: string): string => JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message } })
+    for (const name of ['crate', 'barrel', 'lid']) await queueModelUpload(dataRoot, await builtModel(name))
+    const { sent, uploads, warnings } = uploader({
+      answers: [{ status: 400, body: error('The name has a character\nthat is not printable.') }, 413, { status: 403, body: error('x'.repeat(300)) }],
+    })
+    await uploads.pass(signal)
+    expect(sent).toHaveLength(3)
+    expect(await entries()).toEqual([])
+    expect(warnings).toEqual([
+      'blender: the site refused a model with status 400 (The name has a character that is not printable.), so it was deleted unsent',
+      'blender: the site refused a model with status 413, so it was deleted unsent',
+      `blender: the site refused a model with status 403 (${'x'.repeat(200)}), so it was deleted unsent`,
+    ])
   })
 
   it('keeps a model for a later pass when the site does not answer', async () => {
     await queueModelUpload(dataRoot, await builtModel('crate'))
-    const { uploads } = uploader({ fetch: async () => { throw new TypeError('fetch failed') } })
+    const { uploads } = uploader({ answers: ['no answer'] })
     await uploads.pass(signal)
     expect(await entries()).toHaveLength(1)
   })
 
   it('deletes the oldest models beyond pendingBytes', async () => {
-    const { sent, uploads, advance } = uploader({ pendingBytes: 700, statuses: [503, 503] })
+    const { sent, uploads, advance } = uploader({ pendingBytes: 700, answers: [503, 503] })
     await queueModelUpload(dataRoot, await builtModel('first', 200))
     await uploads.pass(signal)
     advance(1000)

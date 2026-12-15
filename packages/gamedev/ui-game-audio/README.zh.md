@@ -69,9 +69,9 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 ACE Music 的许可要求应用在用户创作或播放其所作音乐的界面上写出它的名称并链接到 https://acemusic.ai，且清晰可读，不能只在悬停时、在长页面末尾或在限定时间内显示。插件在三个地方为它署名，每处都以链接颜色显示链接 “ACE Music”；直接点击时，链接在聊天打开链接的地方打开，按住修饰键或用其他按键点击时，由浏览器处理。
 
-- **音乐行** —— 当结果元数据写明 `ace-music-v1-flash` 时，链接位于折叠行的摘要旁、行的展开开关之外，使用摘要的字号。
-- **轮次的署名行** —— 聊天会把已结束轮次的工具行（包括音乐行）折叠到该轮的摘要下，因此插件还为每个成功结果的元数据写明 `ace-music-v1-flash` 的 `elevenlabs_music` 调用（包括 `run_code` 程序对该工具的调用）注册一个隐藏的聊天节点，并注册一个读取某轮这些节点的 `conversation.chat.turnTail` 条目。含有这样乐曲的已结束轮次在其回答下方、折叠区域之外，以聊天的次要文字显示 “音乐由 ACE Music 创作”。二者随会话服务（`uiConversation`）出现和消失；没有会话服务时，标签页和音乐行仍然保留。
-- **标签页的页脚** —— 标签页不知道每个文件由哪个模型作曲，因此当项目中有音乐、或所选声音是音乐时，列表下方的页脚写着 “音乐可能由 ACE Music 创作”。页脚跟在滚动列表之后，而不是作为列表的结尾，因此无论列表多长，它都留在屏幕上。
+- **音乐行** —— 当结果元数据写明 `ace-music-v1-flash`，或结果文本含有 `Credit: ACE Music, https://acemusic.ai` 这一行时（保存乐曲之后才以错误结束的调用，其文本就含有这一行），链接位于折叠行的摘要旁、行的展开开关之外，使用摘要的字号。
+- **轮次的署名行** —— 聊天会把已结束轮次的工具行（包括音乐行）折叠到该轮的摘要下，因此插件还为每个成功结果的元数据写明 `ace-music-v1-flash`、或结果文本含有这一署名行的 `elevenlabs_music` 调用（包括 `run_code` 程序对该工具的调用）注册一个隐藏的聊天节点，并注册一个读取某轮这些节点的 `conversation.chat.turnTail` 条目。含有这样乐曲的已结束轮次在其回答下方、折叠区域之外，以聊天的次要文字显示 “音乐由 ACE Music 创作”。二者随会话服务（`uiConversation`）出现和消失；没有会话服务时，标签页和音乐行仍然保留。
+- **标签页的页脚** —— 每次遍历之后，标签页在主机的字节窗口内读取遍历列出的每个 Godot 项目（最多 16 个）的音乐记录，即其 `project.godot` 旁的 `.wasdengine/music.json`，ElevenLabs 插件在其中记录它保存的每首乐曲的模型。当标签页列出或选中记录归于 ACE Music 的声音（无论其类型），或任何记录都没有写明的音乐（例如开始记录之前做出的乐曲）时，列表下方的页脚写着 “音乐可能由 ACE Music 创作”；记录写明由其他模型所作的音乐不会带来页脚。路径匹配不区分大小写，任一条目归于 ACE Music 的路径即算作 ACE Music 的乐曲。页脚跟在滚动列表之后，而不是作为列表的结尾，因此无论列表多长，它都留在屏幕上。
 
 -----
 
@@ -89,7 +89,8 @@ ACE Music 的许可要求应用在用户创作或播放其所作音乐的界面�
 | [`src/client/AudioTab.tsx`](src/client/AudioTab.tsx) | 标签页主体：搜索、筛选、播放器、列表、ACE Music 的页脚，以及空状态和失败状态 |
 | [`src/client/SoundList.tsx`](src/client/SoundList.tsx) | 带文件夹标题和键盘移动的列表 |
 | [`src/client/SoundPlayer.tsx`](src/client/SoundPlayer.tsx) | 读取并解码所选声音、波形、控件和详细信息 |
-| [`src/client/source.ts`](src/client/source.ts) | 一个会话的遍历、文件头探测和选择 |
+| [`src/client/source.ts`](src/client/source.ts) | 一个会话的遍历、文件头探测、音乐记录和选择 |
+| [`src/client/music-record.ts`](src/client/music-record.ts) | Godot 项目的音乐记录，读作每首乐曲是否由 ACE Music 创作 |
 | [`src/client/scan.ts`](src/client/scan.ts) | 基于素材标签页项目遍历（`@deepseek-ai/dsh-client-ui-game-assets/client/project-tab`）的声音遍历；该模块也提供遍历状态、各会话的状态、打开与文件重新读取 |
 | [`src/client/rows.ts`](src/client/rows.ts) | 列表行：类型、筛选、搜索、文件夹和方向键移动 |
 | [`src/client/read.ts`](src/client/read.ts) | 完整读取和分窗口读取 |
@@ -98,8 +99,8 @@ ACE Music 的许可要求应用在用户创作或播放其所作音乐的界面�
 | [`src/client/playback.ts`](src/client/playback.ts) | 窗口的播放器 |
 | [`src/client/peaks.ts`](src/client/peaks.ts) | 波形的形状 |
 | [`src/client/MusicRow.tsx`](src/client/MusicRow.tsx) | `elevenlabs_music` 行：与通用工具行相同的外观，结果元数据写明 `ace-music-v1-flash` 的乐曲还有 ACE Music 的链接 |
-| [`src/client/music-tool.ts`](src/client/music-tool.ts) | 音乐工具的名称、ACE Music v1 Flash 在结果元数据中的 ID，以及 ACE Music 的网址 |
-| [`src/client/ace-music-definition.ts`](src/client/ace-music-definition.ts) | ACE Music 所作每首乐曲按其调用建立的隐藏聊天节点 |
+| [`src/client/music-tool.ts`](src/client/music-tool.ts) | 音乐工具的名称、ACE Music v1 Flash 在结果元数据中的 ID、结果文本中的署名行，以及 ACE Music 的网址 |
+| [`src/client/ace-music-definition.ts`](src/client/ace-music-definition.ts) | ACE Music 所作每首乐曲按其调用建立的隐藏聊天节点，以及轮次署名行的 ID |
 | [`src/client/AceMusicCredit.tsx`](src/client/AceMusicCredit.tsx) | ACE Music 的链接、链接周围的文字，以及轮次的署名行 |
 
 </details>
@@ -138,7 +139,7 @@ ACE Music 的许可要求应用在用户创作或播放其所作音乐的界面�
 - **浏览器支持的格式** —— 浏览器无法解码的编码的 WAV 文件（例如 ADPCM），或解码计数无法限定其输出的文件（例如自由格式的 MP3），会显示提示而不是播放。
 - **固定的跳过规则** —— 遍历总是跳过隐藏文件夹和 `node_modules`；放在隐藏文件夹中的声音不会显示。
 - **不保存音量** —— WASD Engine 重新启动后，音量和循环控件会恢复默认。
-- **标签页的署名是概括的** —— 标签页不知道每个文件由哪个模型作曲，因此只要项目中有音乐，它就写明音乐可能由 ACE Music 创作，即使全部音乐都由 ElevenLabs 作曲。
+- **未记录的音乐只有概括的署名** —— 标签页只能从项目的音乐记录得知一首乐曲的模型，因此任何记录都没有写明的音乐（例如开始记录之前做出的乐曲、遍历上限之外的项目中的乐曲，或记录无法读取时）会带来 “音乐可能由 ACE Music 创作” 的署名，即使它由 ElevenLabs 作曲。
 
 <a id="dev-note"></a>
 ### 开发备注

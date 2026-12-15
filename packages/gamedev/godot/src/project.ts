@@ -48,16 +48,18 @@ export class GodotProjectError extends HarnessError {
 
 /**
  * A project written in C#, which WASD Engine's Godot runtime cannot run: it is built without .NET, so it runs GDScript
- * but loads no C# script. `script` is the `res://` path of one of the project's C# scripts. Its code is `GODOT_PROJECT`.
+ * but loads no C# script. `script` is the `res://` path of a C# script that the project uses, and `usedBy` that of the
+ * file that uses it. Its code is `GODOT_PROJECT`.
  */
 export class GodotCSharpError extends HarnessError {
   override name = 'GodotCSharpError'
 
   /**
-   * @param script - `res://` path of a C# script of the project.
+   * @param script - `res://` path of a C# script that the project uses.
+   * @param usedBy - `res://` path of the scene, resource, or `project.godot` that uses it.
    */
-  constructor(readonly script: string) {
-    super(`This is a C# project: its project.godot sets it up for C#, and ${script} is one of its C# scripts. WASD Engine runs Godot `
+  constructor(readonly script: string, readonly usedBy: string) {
+    super(`This is a C# project: its project.godot sets it up for C#, and ${usedBy} uses the C# script ${script}. WASD Engine runs Godot `
       + 'without .NET, so it runs GDScript but no C# script, and the game did not start. Rewrite the C# scripts in GDScript and attach '
       + 'the .gd scripts in their place, then remove "C#" from application/config/features, the [dotnet] section, and the .csproj and .sln files.',
     GODOT_ERROR.project)
@@ -207,16 +209,72 @@ function setUpForCSharp(text: string): boolean {
 }
 
 /**
- * Refuse a project written in C#: one that `project.godot` sets up for C# and whose files include a C# script that the
- * editor's file scan reaches.
+ * Refuse a project written in C#: one that `project.godot` sets up for C# and that uses a C# script, as
+ * {@link findCSharpUse} finds it. A C# file that nothing of the project uses, such as one that an add-on ships, does not
+ * count.
  * @param project - the project to run.
  * @param signal - cancellation.
- * @throws {GodotCSharpError} naming one of the project's C# scripts.
+ * @throws {GodotCSharpError} naming a C# script that the project uses and the file that uses it.
  */
 export async function refuseCSharp(project: GodotProject, signal: AbortSignal): Promise<void> {
   if (!setUpForCSharp(await readFile(join(project.dir, PROJECT_FILE), 'utf8'))) return
-  const script = await findScannedFile(project.dir, '.cs', signal)
-  if (script !== undefined) throw new GodotCSharpError(toResPath(project.dir, script))
+  const use = await findCSharpUse(project.dir, signal)
+  if (use !== undefined) throw new GodotCSharpError(use.script, use.usedBy)
+}
+
+/** Suffixes of the text scenes and resources whose `res://` paths {@link findCSharpUse} reads. */
+const TEXT_RESOURCES: readonly string[] = ['.tscn', '.tres']
+
+/** A quoted `res://` path, as `project.godot`, text scenes, and text resources write one; an autoload's starts with `*`. */
+const QUOTED_RES_PATH = /"\*?(res:\/\/[^"\n]+)"/gu
+
+/**
+ * Find a C# script that a project uses: one whose `res://` path `project.godot` names, as an autoload does, or a text
+ * scene or text resource names, as the external resource that a node or resource takes as its script. The search reads
+ * `project.godot` and every text scene and resource that the editor's file scan reaches outside `res://addons/`, then
+ * the text scenes and resources that those name, an add-on's too, so an add-on's C# script counts only once something
+ * of the project uses it. Binary scenes and resources are not read.
+ * @param projectDir - absolute project folder.
+ * @param signal - cancellation.
+ * @returns the script's `res://` path as the file names it, with the `res://` path of that file; undefined when none.
+ */
+async function findCSharpUse(
+  projectDir: string,
+  signal: AbortSignal,
+): Promise<{ readonly script: string; readonly usedBy: string } | undefined> {
+  const queue = [join(projectDir, PROJECT_FILE)]
+  for await (const file of scannedFiles(projectDir, TEXT_RESOURCES, signal, new Set([join(projectDir, 'addons')]))) queue.push(file)
+  const seen = new Set(queue)
+  for (const file of queue) {
+    signal.throwIfAborted()
+    const text = await readTextFile(file)
+    for (const match of text?.matchAll(QUOTED_RES_PATH) ?? []) {
+      const path = match[1] as string
+      const lower = path.toLowerCase()
+      if (lower.endsWith('.cs')) return { script: path, usedBy: toResPath(projectDir, file) }
+      const named = TEXT_RESOURCES.some(suffix => lower.endsWith(suffix)) ? resolveProjectPath(projectDir, projectDir, path) : undefined
+      if (named === undefined || seen.has(named)) continue
+      // Iterating `queue` visits the files that it gains meanwhile.
+      seen.add(named)
+      queue.push(named)
+    }
+  }
+  return undefined
+}
+
+/**
+ * Read a text file that may be missing.
+ * @param path - absolute path.
+ * @returns the content, or undefined when nothing readable exists there or it is a folder.
+ */
+async function readTextFile(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, 'utf8')
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EISDIR' || code === 'EACCES' || code === 'EPERM') return undefined
+    throw error
+  }
 }
 
 /**
@@ -312,23 +370,40 @@ const IGNORE_MARKER = '.gdignore'
  * @returns the absolute path, or undefined when the project has no such file.
  */
 export async function findScannedFile(root: string, extension: string, signal: AbortSignal): Promise<string | undefined> {
-  const walk = async (directory: string): Promise<string | undefined> => {
+  for await (const file of scannedFiles(root, [extension], signal, new Set())) return file
+  return undefined
+}
+
+/**
+ * List the files with some extensions that the editor's file scan reaches, in path order, skipping hidden entries,
+ * folders that hold a `.gdignore` file, and the folders the project search skips.
+ * @param root - absolute project folder.
+ * @param extensions - lower-case file name suffixes such as `.tscn`, matched without regard to case.
+ * @param signal - cancellation.
+ * @param skipped - absolute folders below `root` to skip as well.
+ * @yields each file's absolute path.
+ */
+async function* scannedFiles(
+  root: string,
+  extensions: readonly string[],
+  signal: AbortSignal,
+  skipped: ReadonlySet<string>,
+): AsyncGenerator<string> {
+  const walk = async function* (directory: string): AsyncGenerator<string> {
     signal.throwIfAborted()
     const entries = await readDirectory(directory)
-    if (directory !== root && entries.some(entry => entry.name === IGNORE_MARKER)) return undefined
+    if (directory !== root && entries.some(entry => entry.name === IGNORE_MARKER)) return
     for (const entry of entries) {
       if (entry.name.startsWith('.')) continue
       const path = join(directory, entry.name)
       if (entry.isDirectory()) {
-        const found = SKIPPED_DIRECTORIES.has(entry.name) ? undefined : await walk(path)
-        if (found !== undefined) return found
-      } else if (entry.isFile() && entry.name.toLowerCase().endsWith(extension)) {
-        return path
+        if (!SKIPPED_DIRECTORIES.has(entry.name) && !skipped.has(path)) yield* walk(path)
+      } else if (entry.isFile() && extensions.some(extension => entry.name.toLowerCase().endsWith(extension))) {
+        yield path
       }
     }
-    return undefined
   }
-  return await walk(root)
+  yield* walk(root)
 }
 
 /**

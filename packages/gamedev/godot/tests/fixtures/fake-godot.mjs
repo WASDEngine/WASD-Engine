@@ -196,11 +196,13 @@ async function runGame(section) {
   if (section.repeatHello) json(hello)
   if (section.logs !== undefined) json({ type: 'logs', entries: section.logs })
   if (section.garbageAfterHello) send(9, Buffer.from('?'))
-  // `selfExitAfterMs` quits the game by itself, as its code or a closed window does: it says so with `exit` and the
-  // `exitCause` (`game` by default; `none` sends no `exit`, as an older harness does), then exits with code 0.
+  // `selfExitAfterMs` quits the game by itself, as its code or a closed window does: it sends the `exitLogs` entries, says
+  // so with `exit` and the `exitCause` (`game` by default; `none` sends no `exit`, as an older harness does), then exits
+  // with code 0.
   if (section.selfExitAfterMs !== undefined) {
     setTimeout(() => {
       state.exiting = true
+      if (section.exitLogs !== undefined) json({ type: 'logs', entries: section.exitLogs })
       if (section.exitCause !== 'none') json({ type: 'exit', cause: section.exitCause ?? 'game' })
       socket.end()
       setTimeout(() => process.exit(0), 50)

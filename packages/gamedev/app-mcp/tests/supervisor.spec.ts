@@ -1,8 +1,9 @@
 /**
  * The worker supervisor against real fixture workers: lazy start, serialized
  * calls, budgets and the call deadline, restarts after a stop, the lost-state
- * report for every way a worker stops, the calls that declare that they run
- * after such a stop and those that fail, cancellation, and close.
+ * report for every way a worker stops, also as it answers a call, the calls
+ * that declare that they run after such a stop and those that fail, also when
+ * queued behind the call that the stop failed, cancellation, and close.
  */
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { JsonLineWorker, WorkerError } from '../src/json-line-worker.ts'
@@ -206,6 +207,52 @@ describe('WorkerSupervisor', () => {
     expect(onLostState).not.toHaveBeenCalled()
     expect(await workerError(supervisor.call('echo', {}))).toMatchObject({ code: 'WORKER_EXITED', message: `${EXITED}; ${DID_NOT_RUN}` })
     // The worker that the late call started runs the next call.
+    expect(await supervisor.call('echo', { fresh: true })).toEqual({ fresh: true })
+    expect(workers).toHaveLength(2)
+  })
+
+  it('fails the calls that declare fail and were issued before a call failed because its worker stopped, and runs the others', async () => {
+    const { supervisor, workers } = supervise()
+    const onLostState = vi.fn()
+    const [crashed, refused, ran] = await Promise.allSettled([
+      supervisor.call('crash', { code: 3 }),
+      supervisor.call('echo', {}),
+      supervisor.call('echo', { ran: true }, { afterLostState: 'run', onLostState }),
+    ])
+    const crash = 'fake worker: exited with code 3 while handling "crash"'
+    expect(crashed).toMatchObject({ status: 'rejected', reason: { code: 'WORKER_EXITED', message: `${crash}; ${STATE_LOST}` } })
+    // The call queued behind the crash, which works on the state, does not run in the fresh worker.
+    expect(refused).toMatchObject({
+      status: 'rejected', reason: { code: 'WORKER_EXITED', message: `${crash}; ${DID_NOT_RUN}`, logTail: 'fatal: crashing on purpose\n' },
+    })
+    expect(ran).toEqual({ status: 'fulfilled', value: { ran: true } })
+    // The crash told the caller, so no call hands the notice over, and the owner gets no stop to tell.
+    expect(onLostState).not.toHaveBeenCalled()
+    expect(supervisor.takeLostState()).toBeUndefined()
+    expect(await supervisor.call('echo', { later: true })).toEqual({ later: true })
+    expect(workers).toHaveLength(2)
+  })
+
+  it('tells the next calls about an exit that came while the call that the worker answered waited, and then calls onExit', async () => {
+    const onExit = vi.fn()
+    const workers: JsonLineWorker[] = []
+    const supervisor = new WorkerSupervisor(async (signal) => {
+      const worker = await JsonLineWorker.start(workerSpec(), signal)
+      // The answer reaches the call only once the worker has exited, as when the exit and the answer come together.
+      const request = worker.request.bind(worker)
+      vi.spyOn(worker, 'request').mockImplementation(async (method, params, options) => {
+        const result = await request(method, params, options)
+        if (method === 'exit-later') await worker.exited
+        return result
+      })
+      workers.push(worker)
+      return worker
+    }, { ...OPTIONS, onExit })
+    onTestFinished(() => supervisor.close())
+    expect(await supervisor.call('exit-later', { code: 6 })).toBeNull()
+    expect(onExit).toHaveBeenCalledOnce()
+    expect(supervisor.running).toBe(false)
+    expect(await workerError(supervisor.call('echo', {}))).toMatchObject({ code: 'WORKER_EXITED', message: `${EXITED}; ${DID_NOT_RUN}` })
     expect(await supervisor.call('echo', { fresh: true })).toEqual({ fresh: true })
     expect(workers).toHaveLength(2)
   })

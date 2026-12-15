@@ -1068,6 +1068,20 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     expect(text(await callTool(c, 'godot_screenshot'))).toBe(`Error: The game is not running (exited); call godot_run to start it again.\n${message}`)
   }, 240_000)
 
+  it('says that the game quit by itself when it kept running through a request to close its window and quit later', async () => {
+    const asking = await addProject('asking', DOWNLOADS_PROJECT)
+    const started = await callTool(c, 'godot_run', { project: asking, width: 640, height: 360 })
+    expect(started.isError, text(started)).toBe(false)
+    // A game that asks whether to quit keeps running through the request, and quits once the player confirms.
+    const asked = await callTool(c, 'godot_eval', { code: 'get_tree().auto_accept_quit = false\nget_tree().root.close_requested.emit()' })
+    expect(asked.isError, text(asked)).toBe(false)
+    expect((await callTool(c, 'godot_wait', { seconds: 0.5 })).isError).toBe(false)
+    await callTool(c, 'godot_eval', { code: 'get_tree().quit()' })
+    expect(await endedRun()).toMatchObject({
+      phase: 'exited', exitCode: 0, message: 'The game quit by itself, as its code does with get_tree().quit(), such as on Escape or a Quit button.',
+    })
+  }, 240_000)
+
   it.skipIf(process.platform === 'win32')('ends a game whose whole process stopped as crashed, and says to start it again', async () => {
     const frozen = await addProject('frozen', DOWNLOADS_PROJECT)
     const started = await callTool(c, 'godot_run', { project: frozen, width: 640, height: 360 })

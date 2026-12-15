@@ -593,6 +593,16 @@ export class VersionStore {
   }
 
   /**
+   * Whether the folder holds a file that the excludes and ignore rules leave in and the store's index lacks, as any such
+   * file before the store's first version; files over `maxFileBytes` count. Git names a folder holding such files once,
+   * and not its files, so the listing stays short.
+   * @returns whether it holds one.
+   */
+  async holdsNewFiles(): Promise<boolean> {
+    return await this.git.text(['ls-files', '--others', '--exclude-standard', '--directory', '--no-empty-directory', '-z']) !== ''
+  }
+
+  /**
    * The files a first version would hold: their number and bytes, files kept out for their size excluded. Counting
    * stops past the limits, so a folder far over them costs no more than one over them.
    * @param maxFiles - the most files the caller allows.

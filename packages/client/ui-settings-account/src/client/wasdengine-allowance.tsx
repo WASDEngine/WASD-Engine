@@ -131,7 +131,7 @@ export interface AutoRechargeChange {
   readonly requested: boolean | undefined
   /** Whether the last request failed. */
   readonly failed: boolean
-  /** The card page the last request opened in the browser, until a balance read reports auto recharge on. */
+  /** The card page the last request opened in the browser, while its caller still offers to turn auto recharge on. */
   readonly cardUrl: string | undefined
   /** Ask the account service to turn auto recharge on or off. */
   readonly change: (next: boolean) => void
@@ -139,22 +139,26 @@ export interface AutoRechargeChange {
 
 /**
  * Switch auto recharge as the account service does: turning it on without a saved card opens the service's card page
- * in the browser and keeps a link to it until a balance read reports auto recharge on, and the account is read again
- * each time the app regains focus meanwhile. The Settings switch and the out-of-usage tile both switch it this way.
- * @param enabled - whether the last balance read reported auto recharge on.
+ * in the browser and keeps a link to it while its caller still offers to turn auto recharge on, and the account is read
+ * again each time the app regains focus meanwhile. The Settings switch offers it until a balance read reports auto
+ * recharge on; the out-of-usage tile, also until the account's usage is back or auto recharge reached its cap. Once the
+ * caller stops offering it, the link is dropped, so it does not come back with a later offer.
+ * @param offering - whether the caller offers to turn auto recharge on, as the last balance read reported the account.
  * @param setAutoRecharge - the account operation that switches it and then reads the balance again.
  * @param refreshAccount - read the account again.
  * @returns the requests' state, and the operation that makes one.
  */
 export function useAutoRechargeChange(
-  enabled: boolean,
+  offering: boolean,
   setAutoRecharge: WasdengineAutoRechargeProps['setAutoRecharge'],
   refreshAccount: () => Promise<void>,
 ): AutoRechargeChange {
   const [requested, setRequested] = useState<boolean | undefined>(undefined)
   const [failed, setFailed] = useState(false)
-  const [cardUrl, setCardUrl] = useState<string | undefined>(undefined)
-  useEffect(() => { if (enabled) setCardUrl(undefined) }, [enabled])
+  const [opened, setOpened] = useState<string | undefined>(undefined)
+  // Drops the page once the offer ends, also when its request answers after that.
+  useEffect(() => { if (!offering && opened !== undefined) setOpened(undefined) }, [offering, opened])
+  const cardUrl = offering ? opened : undefined
   useEffect(() => {
     if (cardUrl === undefined) return undefined
     const read = (): void => { void refreshAccount() }
@@ -166,7 +170,7 @@ export function useAutoRechargeChange(
     setRequested(next)
     void setAutoRecharge(next).then((outcome) => {
       if (outcome === null) return
-      setCardUrl(outcome.cardUrl)
+      setOpened(outcome.cardUrl)
       if (outcome.cardUrl !== undefined) window.open(outcome.cardUrl, '_blank', 'noopener,noreferrer')
     }).catch(() => { setFailed(true) }).finally(() => { setRequested(undefined) })
   }, [setAutoRecharge])
@@ -200,7 +204,7 @@ function rechargeCost({ cents, samePricePlan }: AccountRechargePrice, t: Transla
  * @returns the divider and the rows of the switch.
  */
 export function WasdengineAutoRecharge({ recharge, t, setAutoRecharge, refreshAccount }: WasdengineAutoRechargeProps) {
-  const { requested, failed, cardUrl, change } = useAutoRechargeChange(recharge.enabled, setAutoRecharge, refreshAccount)
+  const { requested, failed, cardUrl, change } = useAutoRechargeChange(!recharge.enabled, setAutoRecharge, refreshAccount)
   const costId = useId()
   const label = t('autoRecharge')
   const cost = recharge.price === undefined ? undefined : rechargeCost(recharge.price, t)

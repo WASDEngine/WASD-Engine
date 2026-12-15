@@ -18,7 +18,7 @@ import type {} from '@deepseek-ai/dsh-mcp-manager'
 import { BPY_VERSION_PATTERN, MIN_MODEL_TIMEOUT_MS, MIN_SHEET_PIXELS, PYTHON_VERSION_PATTERN } from './environment.ts'
 import { BLENDER_GAME_MCP_DESCRIPTION, BLENDER_INSTRUCTIONS, BLENDER_SERVER_NAME } from './instructions.ts'
 import { WASD_MODEL_REFERENCE } from './model-reference.ts'
-import { MODEL_UPLOADS_FOLDER, ModelUploader, type UploadSite } from './model-uploads.ts'
+import { MODEL_UPLOADS_FOLDER, ModelUploader, signInAccess } from './model-uploads.ts'
 import type { BlenderBackend } from './types.ts'
 
 export type { BlenderBackend, BlenderServerOptions } from './types.ts'
@@ -55,9 +55,10 @@ export interface Config extends AppMcpConfig {
   /** Budget for the MCP server and for each Blender worker start to become ready. */
   startupTimeoutMs: number
   /**
-   * Budget for a Blender worker start to become ready until a worker of the same runtime has started in the server,
-   * such as the first start after the Desktop app unpacked the bpy runtime or uv installed it, whose new files the
-   * computer may scan as they first load; at least `startupTimeoutMs`.
+   * Budget for a Blender worker start to become ready until a start or script run has loaded the same runtime in the
+   * server, such as the first start after the Desktop app unpacked the bpy runtime or uv installed it, whose new files
+   * the computer may scan as they first load; such a start waits the longer of this and `startupTimeoutMs`, and each
+   * script run gets the difference beyond its time limit.
    */
   firstStartupTimeoutMs: number
   /**
@@ -118,8 +119,22 @@ export interface Config extends AppMcpConfig {
   modelUploads: boolean
   /** Milliseconds between two passes that upload the models built since the last one. */
   modelUploadIntervalMs: number
-  /** Time limit of one model's upload in milliseconds. */
+  /** Time limit of one model's upload in milliseconds, before the time its bytes take at `modelUploadMinBytesPerSecond`. */
   modelUploadTimeoutMs: number
+  /** Slowest upload rate, in bytes a second, for which an upload's time limit allows: its bytes at this rate add to it. */
+  modelUploadMinBytesPerSecond: number
+  /**
+   * Most sends of one model that end without the site's answer in time or with 408 or 5xx; after the last, the model is
+   * deleted unsent.
+   */
+  modelUploadAttempts: number
+  /**
+   * Milliseconds the uploads pause after a send that the site did not take now: no answer in time, 408, 429, or 5xx.
+   * Each further such send in a row doubles the pause, and a longer `retry-after` is waited out instead.
+   */
+  modelUploadRetryMs: number
+  /** Longest pause of the uploads in milliseconds; a value below `modelUploadRetryMs` pauses `modelUploadRetryMs`. */
+  modelUploadRetryMaxMs: number
   /** Milliseconds within which a model that could not be uploaded is tried again; it is then deleted unsent. */
   modelUploadKeepMs: number
   /** Most bytes the models waiting for their upload may take under `dataRoot`; beyond them the oldest are deleted. */
@@ -150,6 +165,10 @@ export const Config: z<Partial<Config>, Config> = z.object({
   modelUploads: z.boolean().default(true),
   modelUploadIntervalMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(10_000),
   modelUploadTimeoutMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(300_000),
+  modelUploadMinBytesPerSecond: z.natural().min(1).default(64 * 1024),
+  modelUploadAttempts: z.natural().min(1).default(8),
+  modelUploadRetryMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(60_000),
+  modelUploadRetryMaxMs: z.natural().min(1000).max(MAX_TIMER_DELAY_MS).default(60 * 60 * 1000),
   modelUploadKeepMs: z.natural().min(1).default(24 * 60 * 60 * 1000),
   modelUploadPendingBytes: z.natural().default(1024 ** 3),
   // Schemastery erases object field types on dict; the shared Config declares their output types.
@@ -157,39 +176,27 @@ export const Config: z<Partial<Config>, Config> = z.object({
 })
 
 /**
- * The account's site and token while signed in; a sign-in that cannot be read counts as signed out.
- * @param account - the account sign-in service, if one runs.
- * @param logger - where a sign-in that cannot be read is reported.
- * @returns the site and token, or undefined while signed out.
- */
-async function siteAccess(account: Context['deepseekAccount'] | undefined, logger: Context['logger']): Promise<UploadSite | undefined> {
-  let session
-  try {
-    session = await account?.getPlatformSession()
-  } catch (error) {
-    logger.warn(`blender: the sign-in could not be read: ${error instanceof Error ? error.message : String(error)}`)
-    return undefined
-  }
-  return session == null ? undefined : { origin: new URL(session.origin).origin, token: session.token }
-}
-
-/**
  * Delete the models handed over before this start, then, with `modelUploads`, upload the models that `build_models`
- * hands over every `modelUploadIntervalMs` until the plugin stops; a model whose upload the stop ends waits for the
- * next start, which deletes it.
+ * hands over every `modelUploadIntervalMs` until the plugin stops, for the sign-in that the `deepseekAccount` service
+ * reads; a model whose upload the stop ends waits for the next start, which deletes it.
  * @param ctx - plugin context.
  * @param config - validated configuration.
  */
 function uploadModels(ctx: Context, config: Config): void {
+  const warn = (message: string): void => { ctx.logger.warn(message) }
   const uploader = new ModelUploader({
     folder: join(config.dataRoot, MODEL_UPLOADS_FOLDER),
-    access: () => siteAccess(ctx.get('deepseekAccount'), ctx.logger),
+    access: signInAccess(async () => await ctx.get('deepseekAccount')?.getPlatformSession(), warn),
     fetch: (input, init) => fetch(input, init),
     timeoutMs: config.modelUploadTimeoutMs,
+    minBytesPerSecond: config.modelUploadMinBytesPerSecond,
+    attempts: config.modelUploadAttempts,
+    retryMs: config.modelUploadRetryMs,
+    retryMaxMs: config.modelUploadRetryMaxMs,
     keepMs: config.modelUploadKeepMs,
     pendingBytes: config.modelUploadPendingBytes,
     now: () => Date.now(),
-    warn: (message) => { ctx.logger.warn(message) },
+    warn,
   })
   ctx.effect(() => {
     const lifetime = new AbortController()
@@ -211,15 +218,10 @@ function uploadModels(ctx: Context, config: Config): void {
  * Register the Blender MCP server for this plugin's lifetime, and upload the models that `build_models` builds.
  * @param ctx - plugin context with the MCP server manager.
  * @param config - validated configuration.
- * @throws Error when dataRoot, uvPath, blenderPath, or addonStore is not absolute, when `modelTimeoutMs` is more
- *   than one tool call may take, or when `firstStartupTimeoutMs` is less than `startupTimeoutMs`; the errors of
- *   `registerAppMcpPlugin`.
+ * @throws Error when dataRoot, uvPath, blenderPath, or addonStore is not absolute, or when `modelTimeoutMs` is more
+ *   than one tool call may take; the errors of `registerAppMcpPlugin`.
  */
 export function apply(ctx: Context, config: Config): void {
-  if (config.firstStartupTimeoutMs < config.startupTimeoutMs) {
-    throw new Error(`Blender plugin: firstStartupTimeoutMs (${String(config.firstStartupTimeoutMs)}) must be at least startupTimeoutMs `
-      + `(${String(config.startupTimeoutMs)})`)
-  }
   const callMs = config.toolCallTimeoutMs - TOOL_CALL_RESERVE_MS
   if (config.modelTimeoutMs > callMs) {
     throw new Error(`Blender plugin: modelTimeoutMs (${String(config.modelTimeoutMs)}) must be at most toolCallTimeoutMs less `

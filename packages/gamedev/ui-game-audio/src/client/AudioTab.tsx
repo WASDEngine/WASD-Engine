@@ -1,8 +1,8 @@
 /**
  * Body and chip title of the Audio tab: a search field and refresh control, the All / Effects / Dialogue / Music
  * filter, the selected sound's player, and the list of the project's sounds, with a footer that credits ACE Music while
- * the project has music. Showing the tab walks the project unless the latest walk is fresh; an agent's request to show a
- * sound selects it.
+ * the tab lists or selects a piece that a project's music record credits to ACE Music, or music that no record names.
+ * Showing the tab walks the project unless the latest walk is fresh; an agent's request to show a sound selects it.
  */
 import clsx from 'clsx'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
@@ -19,6 +19,7 @@ import { AceMusicCreditText } from './AceMusicCredit.tsx'
 import { AudioGlyph } from './icon.tsx'
 import type { NS } from './locales.ts'
 import type { PlaybackState } from './playback.ts'
+import type { RecordedMusic } from './music-record.ts'
 import type { SoundFile } from './read.ts'
 import { listRows, shownSounds, soundItems, stepSound, type SoundItem } from './rows.ts'
 import { SoundList } from './SoundList.tsx'
@@ -28,11 +29,16 @@ import css from './AudioTab.module.css'
 
 /** Business face of the Audio tab body, bound to one Session. */
 export interface AudioTabInjected {
-  /** The walk, the listener's choices, the header facts, and the window's player; bound as `use<Name>` hooks. */
+  /**
+   * The walk, the listener's choices, the header facts, the projects' music records, and the window's player; bound as
+   * `use<Name>` hooks.
+   */
   readonly hooks: {
     readonly scan: HostObservable<ScanState>
     readonly view: HostObservable<ViewState>
     readonly probes: HostObservable<ReadonlyMap<string, ProbeEntry>>
+    /** Whether ACE Music composed each recorded piece, by workspace path in lowercase. */
+    readonly music: HostObservable<RecordedMusic>
     readonly playback: HostObservable<PlaybackState>
   }
   /** Walk the project now, unless a walk runs. */
@@ -123,13 +129,14 @@ function emptyListText(filter: KindFilter, query: string, t: AudioTabProps['t'])
  */
 export function AudioTab(props: AudioTabProps): ReactNode {
   const {
-    useResource, useTabInfo, useScan, useView, useProbes, usePlayback, rescan, refresh, select, setQuery, setFilter, toggleFolder,
+    useResource, useTabInfo, useScan, useView, useProbes, useMusic, usePlayback, rescan, refresh, select, setQuery, setFilter, toggleFolder,
     takeNavigation, read, fileAddress, playback, keyPrefix, maxMeasuredSeconds, maxDecodedSeconds, maxDecodedBytes, t,
   } = props
   const id = useId()
   const scanState = useScan(state => state)
   const view = useView(state => state)
   const probes = useProbes(state => state)
+  const music = useMusic(state => state)
   const playingKey = usePlayback(state => state.playing ? state.key : undefined)
   const playingPath = playingKey?.startsWith(`${keyPrefix}\n`) === true ? playingKey.split('\n')[1] : undefined
   useEffect(() => { refresh() }, [refresh])
@@ -155,9 +162,13 @@ export function AudioTab(props: AudioTabProps): ReactNode {
   const shown = useMemo(() => shownSounds(items, view), [items, view])
   const rows = useMemo(() => listRows(shown, view), [shown, view])
   const selected = useMemo(() => selectedSound(view.selected, items), [view.selected, items])
-  // The tab does not know which model composed a piece, so any music in the project, or a selected piece the walk has not
-  // listed yet, brings ACE Music's credit.
-  const hasMusic = useMemo(() => selected?.kind === 'music' || items.some(item => item.kind === 'music'), [selected, items])
+  // A piece that a project's music record names brings ACE Music's credit when ACE Music composed it, and music that no
+  // record names, such as a piece made before the records were kept, brings it too; so does a selected piece that the
+  // walk has not listed yet.
+  const hasMusic = useMemo(() => {
+    const credits = (item: SoundItem): boolean => music.get(item.entry.path.toLowerCase()) ?? item.kind === 'music'
+    return (selected !== undefined && credits(selected)) || items.some(credits)
+  }, [selected, items, music])
   const [playRequest, setPlayRequest] = useState<PlayRequest>()
   const tokens = useRef(0)
   const requestPlay = useCallback((path: string): void => {

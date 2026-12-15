@@ -9,6 +9,7 @@ import { createLimiter } from '@deepseek-ai/dsh-game-mcp/kit'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AudioApi, AudioRequestError } from '../src/api.ts'
 import { elevenLabsMcpProvider } from '../src/mcp.ts'
+import { MusicRecords } from '../src/music-record.ts'
 import { callTool, compose, text, type Composition } from './composition.ts'
 
 let composition: Composition | undefined
@@ -63,6 +64,7 @@ describe('a refusal before any request', () => {
       api: new AudioApi({ apiOrigin: 'https://api.example', access: () => Promise.resolve(undefined), fetch: () => Promise.reject(new Error('no request')) }),
       searchTimeoutMs: 1000, generationTimeoutMs: 1000, musicTimeoutMs: 1000, batchTimeoutMs: 100_000, maxItems: 3, maxConcurrent: 1,
       limiter: createLimiter(1), busyRetries: 0, busyWaitMs: 0, defaultLoudness: -20, file: requested => Promise.resolve(requested),
+      music: new MusicRecords(() => {}),
     })
     const tools = new Map(provider.tools().map(tool => [tool.name, tool]))
     const refusals: Array<[string, JsonObject, string]> = [
