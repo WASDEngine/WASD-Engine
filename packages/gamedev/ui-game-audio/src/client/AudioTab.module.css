@@ -1,4 +1,5 @@
-/* Audio tab: the search toolbar and the stage that holds the filter, the player, and the list with its walk notice. */
+/* Audio tab: the search toolbar and the stage that holds the filter, the player, the list with its walk notice, and the
+   footer that credits ACE Music. */
 .root {
   display: flex;
   flex: 1 1 auto;
@@ -176,6 +177,16 @@
 .listMessage {
   margin: 0;
   padding: 8px 12px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+}
+
+/* Below the scrolling list, so it stays on screen however long the list is; the list's own message text. */
+.credit {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxs-12);
 }

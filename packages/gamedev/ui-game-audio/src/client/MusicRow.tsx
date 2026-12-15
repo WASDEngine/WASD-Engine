@@ -5,23 +5,14 @@
  * a link to ACE Music beside the summary, outside the disclosure target, as ACE Music's license asks of every interface
  * that shows music it made.
  */
-import { useMemo, type MouseEvent, type ReactNode } from 'react'
-import {
-  DisclosureRow, IconSparkleRegular, InspectButton, TextShimmer, useMarkdownDelegate,
-} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useMemo, type ReactNode } from 'react'
+import { DisclosureRow, IconSparkleRegular, InspectButton, TextShimmer } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ToolCallOwnerProps, ToolCallPhaseProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { AceMusicLink } from './AceMusicCredit.tsx'
 import type { GameAudioLocaleKey, NS } from './locales.ts'
+import { composedByAceMusic, MUSIC_TOOL } from './music-tool.ts'
 import css from './MusicRow.module.css'
-
-/** The tool whose calls the row renders. */
-export const MUSIC_TOOL = 'elevenlabs_music'
-
-/** The id of ACE Music v1 Flash in the `model` of a music result's metadata (`MusicResultMeta` of `@deepseek-ai/dsh-elevenlabs`). */
-const ACE_MUSIC_MODEL = 'ace-music-v1-flash'
-
-/** ACE Music's address, which the credit links to. */
-const ACE_MUSIC_URL = 'https://acemusic.ai'
 
 /** Props the row reads: the tool view's owner share and the copy. */
 export type MusicRowProps = ToolCallOwnerProps & PropsLocale<typeof NS>
@@ -97,11 +88,6 @@ function resultState(block: MusicResult): MusicRowState {
   return block.isError ? 'error' : 'ok'
 }
 
-/** Whether a result's metadata, as the Session log kept it, names ACE Music v1 Flash. */
-function composedByAceMusic(meta: unknown): boolean {
-  return typeof meta === 'object' && meta !== null && 'model' in meta && meta.model === ACE_MUSIC_MODEL
-}
-
 /**
  * Derive what the row shows from the call's phase data. The result and its metadata come from the Session log, so the
  * metadata is read without trusting its type.
@@ -137,22 +123,12 @@ function summaryClass(state: MusicRowState): string | undefined {
   return state === 'stopped' ? `${css.summary} ${css.stoppedSummary}` : css.summary
 }
 
-/**
- * The link to ACE Music: a dot as between the row's other parts, then the licensor's name in the link color. An
- * unmodified primary click goes to the nearest Markdown owner's `openExternalLink`, as a message link does, so the Chat
- * opens it where its link preference says; other clicks, and clicks outside an owner, keep the anchor's own behavior.
- */
-function AceMusicCredit({ name }: { readonly name: string }): ReactNode {
-  const { openExternalLink } = useMarkdownDelegate()
-  const open = (event: MouseEvent<HTMLAnchorElement>): void => {
-    if (openExternalLink === undefined || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-    event.preventDefault()
-    openExternalLink(ACE_MUSIC_URL)
-  }
+/** The credit beside the summary: a dot as between the row's other parts, then the link to ACE Music. */
+function RowCredit({ name }: { readonly name: string }): ReactNode {
   return (
     <span className={css.credit}>
       <span className={css.creditSep} aria-hidden />
-      <a className={css.creditLink} href={ACE_MUSIC_URL} target="_blank" rel="noopener noreferrer" onClick={open}>{name}</a>
+      <AceMusicLink name={name} className={css.creditLink} />
     </span>
   )
 }
@@ -191,7 +167,7 @@ export function MusicRow(props: MusicRowProps): ReactNode {
             <span className={summaryClass(model.state)}><TextShimmer>{summary}</TextShimmer></span>
           </>
         )}
-        headerAccessory={model.aceMusic ? <AceMusicCredit name={t('musicRow.credit')} /> : undefined}
+        headerAccessory={model.aceMusic ? <RowCredit name={t('credit.name')} /> : undefined}
       >
         <div className={css.body}>
           {(input !== null || model.output !== null) && (

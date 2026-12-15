@@ -3,7 +3,7 @@
  * The Audio tab in the production right Sidebar, Slot renderer, and resource service: the guide offers it, the list
  * groups the project's sounds by folder with their lengths, filters and searches them, a click plays a sound and a
  * second pauses it, the arrow keys move on while it plays, the details show its figures, an agent's request selects a
- * sound, and the empty project's state.
+ * sound, ACE Music's credit below the list while the project has music, and the empty project's state.
  */
 import type { WorkspaceDirectoryListing, WorkspaceFileBytes, WorkspaceFileStat } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
@@ -163,6 +163,8 @@ describe('Audio tab', () => {
     await waitFor(() => { expect(soundRows(h.view.container)).toContain('jump.wav0.50 s') })
     expect(soundRows(h.view.container)).toEqual(['[audio/sfx2]', 'coin.wav0.25 s', 'jump.wav0.50 s', '[audio/voice1]', 'hello.wav1.00 s'])
     expect(h.listCalls.mock.calls.map(call => call[1]).sort()).toEqual(['.', 'audio', 'audio/sfx', 'audio/voice'])
+    // Without music in the project the tab shows no credit.
+    expect(h.view.container.querySelector('[data-ace-music-credit]')).toBeNull()
     // The kind filter and the search.
     fireEvent.click(screen.getByRole('tab', { name: 'Dialogue' }))
     expect(soundRows(h.view.container)).toEqual(['[audio/voice1]', 'hello.wav1.00 s'])
@@ -206,6 +208,31 @@ describe('Audio tab', () => {
     expect(FakeAudioContext.made).toEqual([])
   })
 
+  it('credits ACE Music below the list while the project has music, whatever the filter shows', async () => {
+    const h = await boot({ '': ['audio/'], audio: ['music/', 'sfx/'], 'audio/music': ['ending.wav'], 'audio/sfx': ['coin.wav'] })
+    h.openAudio()
+    await waitFor(() => { expect(soundRows(h.view.container)).toContain('coin.wav0.25 s') })
+    const credit = h.view.container.querySelector<HTMLElement>('[data-ace-music-credit="tab"]')
+    expect(credit?.textContent).toBe('Music may be composed with ACE Music')
+    const link = within(credit!).getByRole('link', { name: 'ACE Music' })
+    expect([link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel')]).toEqual(['https://acemusic.ai', '_blank', 'noopener noreferrer'])
+    // It follows the scrolling list instead of ending it, so it stays on screen however long the list is.
+    const list = screen.getByRole('tabpanel')
+    expect(list.contains(credit)).toBe(false)
+    expect(credit?.previousElementSibling).toBe(list)
+    fireEvent.click(screen.getByRole('tab', { name: 'Effects' }))
+    expect(soundRows(h.view.container)).toEqual(['[audio/sfx1]', 'coin.wav0.25 s'])
+    expect(h.view.container.querySelector('[data-ace-music-credit="tab"]')).toBe(credit)
+  })
+
+  it('credits ACE Music for a piece an agent asked to show before the list holds it', async () => {
+    const h = await boot({ '': ['audio/'], audio: ['sfx/'], 'audio/sfx': ['coin.wav'] })
+    h.openAudio({ path: 'audio/music/ending.wav' })
+    await waitFor(() => { expect(screen.getByRole('slider', { name: 'Position in ending.wav' })).toBeTruthy() })
+    expect(soundRows(h.view.container)).toEqual(['[audio/sfx1]', 'coin.wav0.25 s'])
+    expect(h.view.container.querySelector('[data-ace-music-credit="tab"]')?.textContent).toBe('Music may be composed with ACE Music')
+  })
+
   it('plays an MP3 whose headers only estimate a length over the cap, and refuses one that decodes longer', async () => {
     const decoded = (seconds: number) => new FakeAudioBuffer({ length: seconds * 8000, numberOfChannels: 1, sampleRate: 8000 })
     const decode = vi.spyOn(FakeOfflineAudioContext.prototype, 'decodeAudioData').mockImplementation(async () => decoded(5))
@@ -236,5 +263,6 @@ describe('Audio tab', () => {
     h.openAudio()
     expect(await screen.findByText('No sounds yet')).toBeTruthy()
     expect(screen.getByText('Sound effects, dialogue, and music in this game project appear here.')).toBeTruthy()
+    expect(h.view.container.querySelector('[data-ace-music-credit]')).toBeNull()
   })
 })

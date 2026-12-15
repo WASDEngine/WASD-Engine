@@ -1,5 +1,5 @@
 ---
-description: "右侧栏的音频标签页：游戏项目的音效、对白和音乐，可搜索、按类型筛选，并按文件夹分组且显示每个声音的时长；播放时显示波形，可无缝循环播放，并显示格式、响度和峰值等详细信息；它还为 agent（智能体）的 audio_review 解码并测量声音，打开 agent 要展示的声音，并显示会话中 ElevenLabs 音乐工具调用的行，为 ACE Music 所作的音乐署名。"
+description: "右侧栏的音频标签页：游戏项目的音效、对白和音乐，可搜索、按类型筛选，并按文件夹分组且显示每个声音的时长；播放时显示波形，可无缝循环播放，并显示格式、响度和峰值等详细信息；它还为 agent（智能体）的 audio_review 解码并测量声音，打开 agent 要展示的声音，显示会话中 ElevenLabs 音乐工具调用的行，并在该行、每个这样的轮次的回答下方以及标签页中为 ACE Music 所作的音乐署名。"
 kind: "package-reference"
 ---
 
@@ -63,7 +63,15 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 ### 音乐工具的行
 
-插件还在 `tool.call.toolview` 插槽中注册会话里 ElevenLabs 音乐工具调用的行，即 [`@deepseek-ai/dsh-elevenlabs`](../elevenlabs/README.zh.md) 的 `elevenlabs_music`。该行在每种状态下都与通用工具行相同：图标和标题，以工具名和提示词第一行作为摘要，失败时以失败的第一行代替摘要，展开后显示调用的输入和输出。当结果元数据写明 `ace-music-v1-flash` 时，该行在折叠行的摘要旁、行的展开开关之外，以链接颜色和摘要的字号显示链接到 https://acemusic.ai 的 “ACE Music”，因为 ACE Music 的许可要求应用在用户创作或播放其所作音乐的地方写出它的名称并链接到其网站。直接点击时，链接在聊天打开链接的地方打开；按住修饰键或用其他按键点击时，由浏览器处理。
+插件还在 `tool.call.toolview` 插槽中注册会话里 ElevenLabs 音乐工具调用的行，即 [`@deepseek-ai/dsh-elevenlabs`](../elevenlabs/README.zh.md) 的 `elevenlabs_music`。该行在每种状态下都与通用工具行相同：图标和标题，以工具名和提示词第一行作为摘要，失败时以失败的第一行代替摘要，展开后显示调用的输入和输出。对于 ACE Music 所作的乐曲，该行在折叠行的摘要旁加上 ACE Music 的链接。
+
+### ACE Music 的署名
+
+ACE Music 的许可要求应用在用户创作或播放其所作音乐的界面上写出它的名称并链接到 https://acemusic.ai，且清晰可读，不能只在悬停时、在长页面末尾或在限定时间内显示。插件在三个地方为它署名，每处都以链接颜色显示链接 “ACE Music”；直接点击时，链接在聊天打开链接的地方打开，按住修饰键或用其他按键点击时，由浏览器处理。
+
+- **音乐行** —— 当结果元数据写明 `ace-music-v1-flash` 时，链接位于折叠行的摘要旁、行的展开开关之外，使用摘要的字号。
+- **轮次的署名行** —— 聊天会把已结束轮次的工具行（包括音乐行）折叠到该轮的摘要下，因此插件还为每个成功结果的元数据写明 `ace-music-v1-flash` 的 `elevenlabs_music` 调用（包括 `run_code` 程序对该工具的调用）注册一个隐藏的聊天节点，并注册一个读取某轮这些节点的 `conversation.chat.turnTail` 条目。含有这样乐曲的已结束轮次在其回答下方、折叠区域之外，以聊天的次要文字显示 “音乐由 ACE Music 创作”。二者随会话服务（`uiConversation`）出现和消失；没有会话服务时，标签页和音乐行仍然保留。
+- **标签页的页脚** —— 标签页不知道每个文件由哪个模型作曲，因此当项目中有音乐、或所选声音是音乐时，列表下方的页脚写着 “音乐可能由 ACE Music 创作”。页脚跟在滚动列表之后，而不是作为列表的结尾，因此无论列表多长，它都留在屏幕上。
 
 -----
 
@@ -77,8 +85,8 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 | 文件 | 作用 |
 |---|---|
-| [`src/client/index.ts`](src/client/index.ts) | 配置、每个会话的状态、标签页类型与插槽、播放器、对测量和打开事件的答复，以及音乐工具的行 |
-| [`src/client/AudioTab.tsx`](src/client/AudioTab.tsx) | 标签页主体：搜索、筛选、播放器、列表，以及空状态和失败状态 |
+| [`src/client/index.ts`](src/client/index.ts) | 配置、每个会话的状态、标签页类型与插槽、播放器、对测量和打开事件的答复、音乐工具的行，以及在有会话服务时乐曲的定义和轮次的署名行 |
+| [`src/client/AudioTab.tsx`](src/client/AudioTab.tsx) | 标签页主体：搜索、筛选、播放器、列表、ACE Music 的页脚，以及空状态和失败状态 |
 | [`src/client/SoundList.tsx`](src/client/SoundList.tsx) | 带文件夹标题和键盘移动的列表 |
 | [`src/client/SoundPlayer.tsx`](src/client/SoundPlayer.tsx) | 读取并解码所选声音、波形、控件和详细信息 |
 | [`src/client/source.ts`](src/client/source.ts) | 一个会话的遍历、文件头探测和选择 |
@@ -89,7 +97,10 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | [`src/client/agent.ts`](src/client/agent.ts) | 对测量请求的答复 |
 | [`src/client/playback.ts`](src/client/playback.ts) | 窗口的播放器 |
 | [`src/client/peaks.ts`](src/client/peaks.ts) | 波形的形状 |
-| [`src/client/MusicRow.tsx`](src/client/MusicRow.tsx) | `elevenlabs_music` 行：与通用工具行相同的外观，结果元数据写明 `ace-music-v1-flash` 的乐曲还有 ACE Music 链接 |
+| [`src/client/MusicRow.tsx`](src/client/MusicRow.tsx) | `elevenlabs_music` 行：与通用工具行相同的外观，结果元数据写明 `ace-music-v1-flash` 的乐曲还有 ACE Music 的链接 |
+| [`src/client/music-tool.ts`](src/client/music-tool.ts) | 音乐工具的名称、ACE Music v1 Flash 在结果元数据中的 ID，以及 ACE Music 的网址 |
+| [`src/client/ace-music-definition.ts`](src/client/ace-music-definition.ts) | ACE Music 所作每首乐曲按其调用建立的隐藏聊天节点 |
+| [`src/client/AceMusicCredit.tsx`](src/client/AceMusicCredit.tsx) | ACE Music 的链接、链接周围的文字，以及轮次的署名行 |
 
 </details>
 
@@ -127,8 +138,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 - **浏览器支持的格式** —— 浏览器无法解码的编码的 WAV 文件（例如 ADPCM），或解码计数无法限定其输出的文件（例如自由格式的 MP3），会显示提示而不是播放。
 - **固定的跳过规则** —— 遍历总是跳过隐藏文件夹和 `node_modules`；放在隐藏文件夹中的声音不会显示。
 - **不保存音量** —— WASD Engine 重新启动后，音量和循环控件会恢复默认。
-- **标签页不写明模型** —— 该标签页播放游戏的音乐时不知道每个文件由哪个模型作曲，因此不显示 ACE Music 的署名；音乐行、音乐工具的描述和结果、桌面应用的“关于”面板以及仓库首页为 ACE Music 署名。
-- **署名随轮次折叠** —— 一轮结束后，聊天会把该轮的工具行（包括音乐行）折叠到该轮的摘要下，因此链接在该轮运行时显示，并在用户展开已结束的轮次后显示。
+- **标签页的署名是概括的** —— 标签页不知道每个文件由哪个模型作曲，因此只要项目中有音乐，它就写明音乐可能由 ACE Music 创作，即使全部音乐都由 ElevenLabs 作曲。
 
 <a id="dev-note"></a>
 ### 开发备注

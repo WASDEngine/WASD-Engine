@@ -1,10 +1,10 @@
 /**
- * Copy of the Audio tab: its guide entry and chip, the search, filter, and list, the player, and the details; and of
- * the `elevenlabs_music` row in the conversation.
+ * Copy of the Audio tab: its guide entry and chip, the search, filter, and list, the player, and the details; of the
+ * `elevenlabs_music` row in the conversation; and of ACE Music's credit in the row, below a Turn's answer, and in the tab.
  */
 import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 
-/** Locale namespace of the Audio tab and the `elevenlabs_music` row. */
+/** Locale namespace of the Audio tab, the `elevenlabs_music` row, and ACE Music's credit. */
 export const NS = 'gameAudio'
 
 /** English dictionary; its keys define {@link GameAudioLocaleKey}. */
@@ -79,8 +79,7 @@ export const en = {
   'note.dcOffset': 'It has a DC offset, which can thump when it starts and stops.',
   'note.partial': 'The details measure its first {length}.',
   // The `elevenlabs_music` row. Its title, the IN and OUT labels, and Inspect are the generic tool row's, which the
-  // row looks like. `musicRow.credit` is the licensor's name, which ACE Music's license asks the link to show: it
-  // stays `ACE Music` in every language.
+  // row looks like.
   'musicRow.title': 'Tool call',
   'musicRow.preparing': 'Preparing tool call',
   'musicRow.running': 'Running',
@@ -89,7 +88,12 @@ export const en = {
   'musicRow.input': 'IN',
   'musicRow.output': 'OUT',
   'musicRow.inspect': 'Inspect',
-  'musicRow.credit': 'ACE Music',
+  // ACE Music's credit, which its license asks of every screen that plays music it composed: the row's link, the
+  // line below a Turn's answer, and the Audio tab's footer. `credit.name` is the licensor's name, which the link
+  // shows: it stays `ACE Music` in every language. The other two place it at `{name}`.
+  'credit.name': 'ACE Music',
+  'credit.turn': 'Music by {name}',
+  'credit.tab': 'Music may be composed with {name}',
 } satisfies Record<string, string>
 
 /** Keys of the `gameAudio` locale namespace. */
@@ -97,7 +101,7 @@ export type GameAudioLocaleKey = keyof typeof en
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** The Audio tab of the right Sidebar and the `elevenlabs_music` row. */
+    /** The Audio tab of the right Sidebar, the `elevenlabs_music` row, and ACE Music's credit. */
     gameAudio: GameAudioLocaleKey
   }
 }
@@ -181,7 +185,9 @@ export const zh = {
   'musicRow.input': '输入',
   'musicRow.output': '输出',
   'musicRow.inspect': '查看',
-  'musicRow.credit': 'ACE Music',
+  'credit.name': 'ACE Music',
+  'credit.turn': '音乐由 {name} 创作',
+  'credit.tab': '音乐可能由 {name} 创作',
 } satisfies Record<GameAudioLocaleKey, string>
 
 /** Japanese dictionary. */
@@ -263,7 +269,9 @@ export const ja = {
   'musicRow.input': 'IN',
   'musicRow.output': 'OUT',
   'musicRow.inspect': '検査',
-  'musicRow.credit': 'ACE Music',
+  'credit.name': 'ACE Music',
+  'credit.turn': '{name} による音楽',
+  'credit.tab': '音楽は {name} で作曲される場合があります',
 } satisfies Record<GameAudioLocaleKey, string>
 
 /** Spanish dictionary. */
@@ -345,7 +353,9 @@ export const es = {
   'musicRow.input': 'IN',
   'musicRow.output': 'OUT',
   'musicRow.inspect': 'Inspeccionar',
-  'musicRow.credit': 'ACE Music',
+  'credit.name': 'ACE Music',
+  'credit.turn': 'Música de {name}',
+  'credit.tab': 'La música puede componerse con {name}',
 } satisfies Record<GameAudioLocaleKey, string>
 
 /** French dictionary. */
@@ -427,7 +437,9 @@ export const fr = {
   'musicRow.input': 'IN',
   'musicRow.output': 'OUT',
   'musicRow.inspect': 'Inspecter',
-  'musicRow.credit': 'ACE Music',
+  'credit.name': 'ACE Music',
+  'credit.turn': 'Musique de {name}',
+  'credit.tab': 'La musique peut être composée avec {name}',
 } satisfies Record<GameAudioLocaleKey, string>
 
 /** German dictionary. */
@@ -509,7 +521,9 @@ export const de = {
   'musicRow.input': 'IN',
   'musicRow.output': 'OUT',
   'musicRow.inspect': 'Inspizieren',
-  'musicRow.credit': 'ACE Music',
+  'credit.name': 'ACE Music',
+  'credit.turn': 'Musik von {name}',
+  'credit.tab': 'Musik kann mit {name} komponiert werden',
 } satisfies Record<GameAudioLocaleKey, string>
 
 /** Russian dictionary. */
@@ -591,7 +605,9 @@ export const ru = {
   'musicRow.input': 'IN',
   'musicRow.output': 'OUT',
   'musicRow.inspect': 'Осмотреть',
-  'musicRow.credit': 'ACE Music',
+  'credit.name': 'ACE Music',
+  'credit.turn': 'Музыка: {name}',
+  'credit.tab': 'Музыка может быть создана с помощью {name}',
 } satisfies Record<GameAudioLocaleKey, string>
 
 /** Portuguese dictionary. */
@@ -673,5 +689,7 @@ export const pt = {
   'musicRow.input': 'IN',
   'musicRow.output': 'OUT',
   'musicRow.inspect': 'Inspecionar',
-  'musicRow.credit': 'ACE Music',
+  'credit.name': 'ACE Music',
+  'credit.turn': 'Música de {name}',
+  'credit.tab': 'A música pode ser composta com {name}',
 } satisfies Record<GameAudioLocaleKey, string>

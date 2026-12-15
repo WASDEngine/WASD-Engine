@@ -15,6 +15,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import * as locales from '../src/client/locales.ts'
 import { MusicRow, musicRowModel, type MusicRowProps } from '../src/client/MusicRow.tsx'
+import credit from '../src/client/AceMusicCredit.module.css'
 import css from '../src/client/MusicRow.module.css'
 
 afterEach(cleanup)
@@ -87,7 +88,7 @@ describe('MusicRow for music that ACE Music composed', () => {
     expect(link.getAttribute('rel')).toBe('noopener noreferrer')
     expect(row.contains(link)).toBe(false)
     expect(link.closest('[data-disclosure-header]')).toBe(row.parentElement)
-    expect(link.className).toBe(css.creditLink)
+    expect([...link.classList]).toEqual([credit.link, css.creditLink])
     // A click on the link opens it and leaves the row as it was.
     fireEvent.click(link)
     expect(row.getAttribute('aria-expanded')).toBe('false')
@@ -119,7 +120,7 @@ describe('MusicRow for music that ACE Music composed', () => {
 
   it('names ACE Music in every language', () => {
     for (const dictionary of [locales.zh, locales.en, locales.ja, locales.es, locales.fr, locales.de, locales.ru, locales.pt]) {
-      expect(dictionary['musicRow.credit']).toBe('ACE Music')
+      expect(dictionary['credit.name']).toBe('ACE Music')
       const view = render(<MusicRow {...props({ phase: 'result', block: settled() }, undefined, dictionary)} />)
       expect(within(view.container).getByRole('link').textContent).toBe('ACE Music')
       view.unmount()

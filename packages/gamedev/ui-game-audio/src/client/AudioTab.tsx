@@ -1,7 +1,8 @@
 /**
  * Body and chip title of the Audio tab: a search field and refresh control, the All / Effects / Dialogue / Music
- * filter, the selected sound's player, and the list of the project's sounds. Showing the tab walks the project unless
- * the latest walk is fresh; an agent's request to show a sound selects it.
+ * filter, the selected sound's player, and the list of the project's sounds, with a footer that credits ACE Music while
+ * the project has music. Showing the tab walks the project unless the latest walk is fresh; an agent's request to show a
+ * sound selects it.
  */
 import clsx from 'clsx'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
@@ -14,6 +15,7 @@ import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@dee
 import type {} from '@deepseek-ai/dsh-client-resources/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+import { AceMusicCreditText } from './AceMusicCredit.tsx'
 import { AudioGlyph } from './icon.tsx'
 import type { NS } from './locales.ts'
 import type { PlaybackState } from './playback.ts'
@@ -153,6 +155,9 @@ export function AudioTab(props: AudioTabProps): ReactNode {
   const shown = useMemo(() => shownSounds(items, view), [items, view])
   const rows = useMemo(() => listRows(shown, view), [shown, view])
   const selected = useMemo(() => selectedSound(view.selected, items), [view.selected, items])
+  // The tab does not know which model composed a piece, so any music in the project, or a selected piece the walk has not
+  // listed yet, brings ACE Music's credit.
+  const hasMusic = useMemo(() => selected?.kind === 'music' || items.some(item => item.kind === 'music'), [selected, items])
   const [playRequest, setPlayRequest] = useState<PlayRequest>()
   const tokens = useRef(0)
   const requestPlay = useCallback((path: string): void => {
@@ -261,6 +266,11 @@ export function AudioTab(props: AudioTabProps): ReactNode {
           {scan.truncated && <p className={css.listMessage}>{t('list.truncated')}</p>}
           {scan.unreadable > 0 && <p className={css.listMessage}>{t('list.unreadable')}</p>}
         </div>
+        {hasMusic && (
+          <p className={css.credit} data-ace-music-credit="tab">
+            <AceMusicCreditText template={t('credit.tab')} name={t('credit.name')} />
+          </p>
+        )}
       </>
     )
   }

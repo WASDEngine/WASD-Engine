@@ -67,7 +67,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 ### 音乐与 ACE Music 的署名
 
-当 WASD Engine 自己的服务器中有一台空闲时，它用 ACE Music v1 Flash 为 `duration_seconds` 为 10 或以上的纯器乐曲作曲；其余乐曲，以及这些服务器未能按时完成的乐曲，由 ElevenLabs Music v2.5 作曲。结果写明作曲的模型，并把其 ID 作为结果的元数据保存；ACE Music 作的曲还多一行 `Credit: ACE Music, https://acemusic.ai`。ACE Music 的许可要求应用在用户创作或播放其所作音乐的地方写出它的名称，并链接到 https://acemusic.ai，因此 Web 用一个单独的行显示 `elevenlabs_music` 调用，该行由音频标签页的浏览器插件 [`@deepseek-ai/dsh-client-ui-game-audio`](../ui-game-audio/README.zh.md) 注册，它与通用工具行相同；对于这样的乐曲，它在折叠行的摘要旁、行的展开开关之外显示链接 “ACE Music”，使用链接颜色和摘要的字号。直接点击时，它在聊天打开链接的地方打开。ACE Music 的条款禁止未经同意模仿真实歌手或艺术家的声音、姓名或形象，因此工具描述要求 agent 描述声音本身，不写出艺术家或歌曲的名字。
+当 WASD Engine 自己的服务器中有一台空闲时，它用 ACE Music v1 Flash 为 `duration_seconds` 为 10 或以上的纯器乐曲作曲；其余乐曲，以及这些服务器未能按时完成的乐曲，由 ElevenLabs Music v2.5 作曲。结果写明作曲的模型，并把其 ID 作为结果的元数据保存；ACE Music 作的曲还多一行 `Credit: ACE Music, https://acemusic.ai`。ACE Music 的许可要求应用在用户创作或播放其所作音乐的地方写出它的名称，并链接到 https://acemusic.ai，因此音频标签页的浏览器插件 [`@deepseek-ai/dsh-client-ui-game-audio`](../ui-game-audio/README.zh.md) 在三个地方显示链接 “ACE Music”：Web 显示这种调用的行（与通用工具行相同）在折叠时的摘要旁；做出这种乐曲的已结束轮次的回答下方，写作 “音乐由 ACE Music 创作”，聊天折叠该轮的工具行时它仍然保留；以及项目中有音乐时音频标签页的列表下方，写作 “音乐可能由 ACE Music 创作”。直接点击时，它在聊天打开链接的地方打开。ACE Music 的条款禁止未经同意模仿真实歌手或艺术家的声音、姓名或形象，因此工具描述要求 agent 描述声音本身，不写出艺术家或歌曲的名字。
 
 ### 成组的音效
 
@@ -167,7 +167,7 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 这些限制界定了工具提供的能力；它们是本包当前的约束。
 
 - **无法试听**——agent 听不到音频；它根据数值和波形图判断音效，根据时长判断其他音频，由用户试听文件。
-- **会话中没有播放器**——Web UI 在通用工具行中显示这些工具调用，`elevenlabs_music` 则显示在与之相同、为 ACE Music 署名的行中，都没有播放器；[音频标签页的 README](../ui-game-audio/README.zh.md#known-limitations-and-deferred-work) 写明了该行署名的限制。
+- **会话中没有播放器**——Web UI 在通用工具行中显示这些工具调用，`elevenlabs_music` 则显示在与之相同、为 ACE Music 署名的行中，都没有播放器；用户在 [`@deepseek-ai/dsh-client-ui-game-audio`](../ui-game-audio/README.zh.md) 的音频标签页中播放这些文件。
 - **不设计声音**——工具使用现有声音和根据录音克隆的声音；它们不根据描述设计声音。
 - **每次调用一句台词或一首乐曲**——多个角色的对话需要每句台词调用一次，音乐每次调用一首，没有作曲计划或分段；只有音效可以成组制作。
 - **只用增益调整响度**——没有任何压缩或限幅处理音效，因此峰值相对其响度较高的音效会低于目标响度，其行会说明这一点。

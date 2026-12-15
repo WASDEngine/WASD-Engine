@@ -63,29 +63,11 @@
   background: var(--dsw-alias-label-caption);
 }
 
-/* The link color and weight of a message's links, at the summary's size. */
+/* The link at the summary's size and line height (its color, weight, and states: AceMusicCredit.module.css). */
 .creditLink {
-  color: var(--dsw-alias-link);
   font-size: var(--dsh-content-font-size-secondary, 13px);
-  font-weight: 500;
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
   white-space: nowrap;
-  text-decoration: none;
-  border-radius: var(--dsw-radius-sm);
-}
-
-.creditLink:focus-visible {
-  outline: none;
-  text-decoration: underline dotted var(--dsw-alias-link);
-  text-underline-offset: 3px;
-  box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-}
-
-@media (hover: hover) {
-  .creditLink:hover {
-    text-decoration: underline dotted var(--dsw-alias-link);
-    text-underline-offset: 3px;
-  }
 }
 
 /* Expanded body and Inspect pill, a sibling of the row, so clicks in it never toggle the row. */

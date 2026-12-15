@@ -2,7 +2,8 @@
 /**
  * Audio tab browser plugin registration: the tab type and its guide entry, the body and chip title seats, the copy,
  * one state per retained Session released with the Session, the bound Remote calls, the answers to the agent's measure
- * and reveal events, the `elevenlabs_music` row, and unload.
+ * and reveal events, the `elevenlabs_music` row, the hidden node of each piece of ACE Music's and the Turn's line that
+ * credits it while the conversation service is present, and unload.
  */
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
@@ -10,12 +11,18 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { Context, type Fiber } from '@deepseek-ai/cordis'
 import type { AudioMeasureEvent, AudioMeasureResult } from '@deepseek-ai/dsh-game-audio/types'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { ChatSnapshot } from '@deepseek-ai/dsh-client-ui-chat/client'
+import { EMPTY_CHAT_SNAPSHOT } from '@deepseek-ai/dsh-client-ui-chat/src/client/contract/snapshot.ts'
+import { ConversationEventRegistry } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { SidebarRightTabDefinition } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ACE_MUSIC_PIECE } from '../src/client/ace-music-definition.ts'
+import { AceMusicTail, type AceMusicTailInjected } from '../src/client/AceMusicCredit.tsx'
 import { AudioTab, AudioTabTitle, type AudioTabInjected } from '../src/client/AudioTab.tsx'
-import { apply, Config, inject, TAB_ID, TAB_KIND } from '../src/client/index.ts'
+import { ACE_MUSIC_TAIL_ID, apply, Config, inject, TAB_ID, TAB_KIND } from '../src/client/index.ts'
 import { MusicRow } from '../src/client/MusicRow.tsx'
 import { en, NS, zh } from '../src/client/locales.ts'
 import { installWebAudio, wavFile } from './webaudio.client.ts'
@@ -33,6 +40,10 @@ function isFace(value: unknown): value is AudioTabInjected {
   return typeof value === 'object' && value !== null && 'hooks' in value && 'read' in value
 }
 
+function isTailFace(value: unknown): value is AceMusicTailInjected {
+  return typeof value === 'object' && value !== null && 'keyedHooks' in value
+}
+
 beforeEach(() => {
   installWebAudio()
 })
@@ -42,9 +53,27 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** The conversation service's registry and the Chat target the Turn's line reads, behind a fiber that can withdraw them. */
+function provideConversation(ctx: Context) {
+  const events = new ConversationEventRegistry(ctx)
+  const chat = createSnapshotStore<ChatSnapshot | undefined>(EMPTY_CHAT_SNAPSHOT)
+  const bound: SessionId[] = []
+  const service = ctx.plugin((scope: Context) => {
+    scope.provide('uiConversation', {
+      events,
+      binding: (sessionId: SessionId) => {
+        bound.push(sessionId)
+        return { target: (target: string) => { expect(target).toBe('chat'); return chat } }
+      },
+    } as never)
+  })
+  return { events, chat, bound, service }
+}
+
 async function fixture(config?: Parameters<typeof apply>[1]) {
   const ctx = new Context()
   ctx.provide('locale', new LocaleRuntime(ctx))
+  const conversation = provideConversation(ctx)
   const kinds = new Map<string, SidebarRightTabDefinition>()
   ctx.provide('sidebarRightTabs', {
     register: (definition: SidebarRightTabDefinition) => {
@@ -100,8 +129,10 @@ async function fixture(config?: Parameters<typeof apply>[1]) {
       'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
       'sidebar.right.pane.tab.title': { kind: 'keyed', scope: 'session' },
       'tool.call.toolview': { kind: 'keyed', scope: 'session' },
+      'conversation.chat.turnTail': { kind: 'list', scope: 'session' },
     },
   } as never, () => null)
+  await conversation.service
   const fiber = ctx.plugin({ inject: [...inject], apply: (plugin: Context) => { apply(plugin, config) } })
   await fiber
   const entry = (slot: 'sidebar.right.pane.tab' | 'sidebar.right.pane.tab.title') =>
@@ -118,7 +149,15 @@ async function fixture(config?: Parameters<typeof apply>[1]) {
     assert(listener !== undefined)
     return Reflect.apply(listener, scope, [request, next]) as Promise<AudioMeasureResult>
   }
-  return { ctx, fiber, kinds, scopes, workspaceFiles, entry, face, listeners, measure, sessionScope, sidebar }
+  const tail = () => ctx.slots.entries('conversation.chat.turnTail')
+  const tailFace = (sessionId: SessionId): AceMusicTailInjected => {
+    const factory = tail()[0]?.inject
+    assert(typeof factory === 'function')
+    const value: unknown = factory(sessionId as never)
+    assert(isTailFace(value))
+    return value
+  }
+  return { ctx, fiber, kinds, scopes, workspaceFiles, entry, face, listeners, measure, sessionScope, sidebar, conversation, tail, tailFace }
 }
 
 describe('Audio tab registration', () => {
@@ -154,9 +193,45 @@ describe('Audio tab registration', () => {
     expect(row).toMatchObject({ component: MusicRow, locale: NS, options: { key: 'elevenlabs_music' } })
     f.ctx.locale.setLocale('en')
     const t = f.ctx.locale.bind(NS)
-    expect([t('musicRow.title'), t('musicRow.credit')]).toEqual(['Tool call', 'ACE Music'])
+    expect([t('musicRow.title'), t('credit.name'), t('credit.turn'), t('credit.tab')])
+      .toEqual(['Tool call', 'ACE Music', 'Music by {name}', 'Music may be composed with {name}'])
     f.ctx.locale.setLocale('zh')
-    expect([t('musicRow.title'), t('musicRow.credit')]).toEqual(['工具调用', 'ACE Music'])
+    expect([t('musicRow.title'), t('credit.name'), t('credit.turn'), t('credit.tab')])
+      .toEqual(['工具调用', 'ACE Music', '音乐由 {name} 创作', '音乐可能由 {name} 创作'])
+    await f.fiber.dispose()
+  })
+
+  it('registers the hidden node of each piece of ACE Music\'s and the Turn\'s line, which reads one Turn\'s pieces', async () => {
+    const f = await fixture()
+    expect(f.conversation.events.entries().map(definition => definition.kind)).toEqual([ACE_MUSIC_PIECE])
+    const [line, ...others] = f.tail()
+    expect(others).toEqual([])
+    expect(line).toMatchObject({ component: AceMusicTail, locale: NS, options: { id: ACE_MUSIC_TAIL_ID } })
+    const turnDataSource = vi.fn<(turn: number, kind: string) => void>()
+    f.conversation.chat.set({ ...EMPTY_CHAT_SNAPSHOT, nodes: {
+      ...EMPTY_CHAT_SNAPSHOT.nodes,
+      turnDataSource: (turn, kind) => {
+        turnDataSource(turn, kind)
+        return EMPTY_CHAT_SNAPSHOT.nodes.turnDataSource(turn, kind)
+      },
+    } })
+    const face = f.tailFace(S1)
+    expect(f.conversation.bound).toEqual([S1])
+    expect(face.keyedHooks.pieces('7').getSnapshot()).toEqual([])
+    expect(turnDataSource).toHaveBeenCalledExactlyOnceWith(7, ACE_MUSIC_PIECE)
+    f.conversation.chat.set(undefined)
+    expect(() => face.keyedHooks.pieces('7')).toThrow('the Chat target is unavailable')
+    await f.fiber.dispose()
+  })
+
+  it('keeps the tab without the conversation service, and withdraws the node and the line with that service', async () => {
+    const f = await fixture()
+    await f.conversation.service.dispose()
+    expect(f.conversation.events.entries()).toEqual([])
+    expect(f.tail()).toEqual([])
+    expect(f.kinds.get(TAB_KIND)).toMatchObject({ id: TAB_ID })
+    expect(f.entry('sidebar.right.pane.tab')).toMatchObject({ component: AudioTab })
+    expect(f.ctx.slots.entries('tool.call.toolview')).toHaveLength(1)
     await f.fiber.dispose()
   })
 
@@ -247,7 +322,7 @@ describe('Audio tab registration', () => {
     expect(subscribers.size).toBe(0)
   })
 
-  it('withdraws the type, both seats, the music row, the copy, the event answers, and every Session\'s state on unload', async () => {
+  it('withdraws the type, both seats, the music row, ACE Music\'s node and line, the copy, the event answers, and every Session\'s state on unload', async () => {
     const f = await fixture()
     const face = f.face(S1)
     face.rescan()
@@ -256,6 +331,8 @@ describe('Audio tab registration', () => {
     expect(f.ctx.slots.entries('sidebar.right.pane.tab')).toEqual([])
     expect(f.ctx.slots.entries('sidebar.right.pane.tab.title')).toEqual([])
     expect(f.ctx.slots.entries('tool.call.toolview')).toEqual([])
+    expect(f.tail()).toEqual([])
+    expect(f.conversation.events.entries()).toEqual([])
     expect(f.ctx.locale.bind(NS)('tab.title')).toBe('tab.title')
     expect([...f.listeners.keys()]).toEqual([])
     const calls = f.workspaceFiles.list.mock.calls.length
