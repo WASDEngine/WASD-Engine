@@ -48,6 +48,14 @@ describe('lowMemoryMessage', () => {
       + 'Stop games you no longer need, wait for other work to finish, or ask the user to close programs they are not using, then try again.',
     )
   })
+
+  it('says how long the start waited for memory before what to do', () => {
+    expect(lowMemoryMessage('the game', { availableBytes: 700 * 1024 ** 2, requiredBytes: 1.5 * GIB }, 'It waited 1 minute.')).toBe(
+      'The computer has 700.0 MiB of memory available, less than the 1.5 GiB that starting the game needs, so it did not start. '
+      + 'It waited 1 minute. Stop games you no longer need, wait for other work to finish, or ask the user to close programs they are not using, '
+      + 'then try again.',
+    )
+  })
 })
 
 describe('nodeMachine', () => {

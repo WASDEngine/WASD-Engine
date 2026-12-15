@@ -1,11 +1,11 @@
-/** Project discovery finds the nearest project.godot, reads its settings, and maps res:// paths. */
+/** Project discovery finds the nearest project.godot, reads its settings, refuses C# projects, and maps res:// paths. */
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
-  GodotProjectError, listProjectFiles, parseProjectSettings, projectDataDirectory, PROJECT_SEARCH_DEPTH, readGodotProject,
-  resolveGodotProject, resolveProjectPath, resolveScene, toResPath,
+  GodotCSharpError, GodotProjectError, listProjectFiles, parseProjectSettings, projectDataDirectory, PROJECT_SEARCH_DEPTH, readGodotProject,
+  refuseCSharp, resolveGodotProject, resolveProjectPath, resolveScene, toResPath,
 } from '../src/project.ts'
 
 let root: string
@@ -45,6 +45,38 @@ describe('projectDataDirectory', () => {
     expect(projectDataDirectory('[application]\nconfig/use_hidden_project_data_directory=false\n')).toBe('godot')
     expect(projectDataDirectory('[application]\nconfig/use_hidden_project_data_directory=true\n')).toBe('.godot')
     expect(projectDataDirectory('[rendering]\nconfig/use_hidden_project_data_directory=false\n')).toBe('.godot')
+  })
+})
+
+describe('refuseCSharp', () => {
+  const settings = (...lines: string[]) => ['config_version=5', '', '[application]', '', 'config/name="Game"', ...lines, ''].join('\r\n')
+
+  it('refuses a project set up for C# that has a C# script, naming the script', async () => {
+    const features = await project(join(root, 'features'), settings('config/features=PackedStringArray("4.8", "C#", "Forward Plus")'))
+    await mkdir(join(features, 'scripts'))
+    await writeFile(join(features, 'scripts', 'Player.cs'), 'public partial class Player : Node {}\n')
+    await expect(refuseCSharp(await readGodotProject(features), signal)).rejects.toThrow(new GodotCSharpError('res://scripts/Player.cs'))
+    const dotnet = await project(join(root, 'dotnet'), `${settings()}\r\n[dotnet]\r\n\r\nproject/assembly_name="Game"\r\n`)
+    await writeFile(join(dotnet, 'Main.CS'), '')
+    await expect(refuseCSharp(await readGodotProject(dotnet), signal)).rejects.toThrow(GodotCSharpError)
+    expect(new GodotCSharpError('res://Main.cs').message).toBe('This is a C# project: its project.godot sets it up for C#, and res://Main.cs '
+      + 'is one of its C# scripts. WASD Engine runs Godot without .NET, so it runs GDScript but no C# script, and the game did not start. Rewrite '
+      + 'the C# scripts in GDScript and attach the .gd scripts in their place, then remove "C#" from application/config/features, the [dotnet] '
+      + 'section, and the .csproj and .sln files.')
+  })
+
+  it('runs a project set up for C# without C# scripts, and one whose C# files are not set up or scanned', async () => {
+    const editor = await project(join(root, 'editor'), settings('config/features=PackedStringArray("4.8", "C#")'))
+    await writeFile(join(editor, 'player.gd'), 'extends Node\n')
+    await expect(refuseCSharp(await readGodotProject(editor), signal)).resolves.toBeUndefined()
+    const stray = await project(join(root, 'stray'), settings('config/features=PackedStringArray("4.8")'))
+    await writeFile(join(stray, 'Tool.cs'), '')
+    await expect(refuseCSharp(await readGodotProject(stray), signal)).resolves.toBeUndefined()
+    const ignored = await project(join(root, 'ignored'), settings('config/features=PackedStringArray("4.8", "C#")'))
+    await mkdir(join(ignored, 'tools'))
+    await writeFile(join(ignored, 'tools', '.gdignore'), '')
+    await writeFile(join(ignored, 'tools', 'Build.cs'), '')
+    await expect(refuseCSharp(await readGodotProject(ignored), signal)).resolves.toBeUndefined()
   })
 })
 

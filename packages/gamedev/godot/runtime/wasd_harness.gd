@@ -35,6 +35,10 @@ extends SceneTree
 ## server, `hello` also carries `layer`: the CAContext id through which another process of the login session can display
 ## that layer with a CALayerHost, and the game window pixels per layer point (`scale`).
 ##
+## As the game quits, the harness sends `exit` before it closes the connection, with its `cause`: `host` when the Host's
+## `quit` request quit the game, `window` when a request to close the game's window did, as Godot quits on one unless the
+## game turned `auto_accept_quit` off, and `game` when the game's own code called `quit()`.
+##
 ## Every message comes from the main loop except `busy`: while the main loop has not reached the harness's `_process` for
 ## BUSY_REPORT_MS, as in a frame that compiles shaders, builds a large scene, or runs a long `_ready`, a thread of the
 ## harness sends `busy` every BUSY_REPORT_MS with the frame whose `_process` began last (`frame`) and the milliseconds
@@ -82,10 +86,16 @@ extends SceneTree
 ## fails releases the keys, buttons, and actions it pressed and did not release. `cancel` answers `cancelled`:
 ## whether a `wait`, `step`, `input`, `eval`, `performance`, or `audio` request with that id was pending.
 ##
-## `eval` code that awaits answers once it returns, or with an error once its `timeoutMs` of real time has passed or a
-## `cancel` request names it. The code then keeps running, unless its request carried `stoppable: true`: the harness
-## then frees the node that runs the code, which ends the code where it awaits, while the signal connections that it
-## made and the functions of the game that it called keep running, as they do after code that returned.
+## A `key` event names its key as Godot does, such as "Space", "Shift+A", or "Kp 1", case ignored, also with the "KEY_"
+## prefix of Godot's constants and with spaces, underscores, or hyphens between its words or none, such as "Page_Up", or
+## as other systems do, which KEY_ALIASES lists, such as "ArrowLeft", "Esc", or "Cmd"; an unknown key or input action
+## fails the sequence with the names that would work.
+##
+## `eval` code that awaits answers once it returns, or with an error once its `timeoutMs` of real time has passed, which
+## carries `timedOut: true`, or a `cancel` request names it. The code then keeps running, unless its request carried
+## `stoppable: true`: the harness then frees the node that runs the code, which ends the code where it awaits, while the
+## signal connections that it made and the functions of the game that it called keep running, as they do after code
+## that returned.
 ##
 ## A `performance` request samples the game for `seconds` of real time, one sample at a time, and answers with a
 ## series per measured frame: its milliseconds from start to start (`frame`), in physics steps, in this harness's
@@ -149,7 +159,7 @@ extends SceneTree
 ## -inf dB, which `linear_to_db(0.0)` gives, and NaN, which a bus volume accepts, answer -200 dB, Godot's lowest bus
 ## peak, and inf answers 200 dB.
 
-const PROTOCOL_VERSION := 2
+const PROTOCOL_VERSION := 3
 const KIND_JSON := 1
 const KIND_FRAME := 2
 const KIND_IMAGE := 3
@@ -209,6 +219,19 @@ const VIEW_PITCH := 10.0
 const VIEW_MAX_NODES := 50000  # nodes a view visits to measure its subject
 const LOCATE_MAX_NODES := 50000  # nodes a locate request visits
 const LOCATE_MAX_BUTTONS := 20  # texts of visible buttons a locate answer lists
+const LISTED_ACTIONS := 40  # the project's input actions that the error of an unknown action lists
+# Key names of other systems, in lowercase without spaces, underscores, and hyphens, and the keys they name. Godot names
+# Meta and Alt after the platform, such as "Command" and "Option" on macOS, so the names of every platform are here.
+const KEY_ALIASES := {
+	"esc": KEY_ESCAPE, "return": KEY_ENTER, "control": KEY_CTRL, "spacebar": KEY_SPACE, "del": KEY_DELETE,
+	"ins": KEY_INSERT, "pgup": KEY_PAGEUP, "pgdn": KEY_PAGEDOWN, "pgdown": KEY_PAGEDOWN, "bksp": KEY_BACKSPACE,
+	"meta": KEY_META, "cmd": KEY_META, "command": KEY_META, "super": KEY_META, "win": KEY_META, "windows": KEY_META,
+	"alt": KEY_ALT, "option": KEY_ALT, "opt": KEY_ALT,
+	"arrowleft": KEY_LEFT, "arrowright": KEY_RIGHT, "arrowup": KEY_UP, "arrowdown": KEY_DOWN,
+	"leftarrow": KEY_LEFT, "rightarrow": KEY_RIGHT, "uparrow": KEY_UP, "downarrow": KEY_DOWN,
+}
+# Key names that the error of an unknown key gives as examples.
+const KEY_EXAMPLES := "A, 1, Space, Enter, Escape, Tab, Backspace, Shift, Ctrl, Alt, Left, Right, Up, Down, PageUp, or F1"
 const ISOLATE_LAYER := 20  # the render layer that an isolated view draws alone
 const RECORD_MAX_IN_FLIGHT := 6  # frames of a recording being copied or encoded at once
 const RECORD_MAX_OUTBOX := 48 * 1024 * 1024  # bytes waiting for the connection beyond which a real-time recording skips frames
@@ -533,6 +556,8 @@ class AudioCapture extends RefCounted:
 var _logger := HarnessLogger.new()
 var _peer := StreamPeerTCP.new()
 var _connected := false
+var _close_requested := false  # whether a request to close the game's window arrived
+var _quit_requested := false  # whether the Host's `quit` request arrived
 var _outbox: Array[PackedByteArray] = []  # messages waiting for the connection, oldest first
 var _outbox_offset := 0  # bytes of the first waiting message already sent
 var _outbox_bytes := 0  # bytes still to send
@@ -637,6 +662,7 @@ func _init() -> void:
 
 
 func _initialize() -> void:
+	root.close_requested.connect(func() -> void: _close_requested = true)
 	var scene := _scene_override
 	if scene.is_empty():
 		scene = ResourceUID.ensure_path(str(ProjectSettings.get_setting("application/run/main_scene", "")))
@@ -658,8 +684,18 @@ func _finalize() -> void:
 	_flush_logs()
 	OS.remove_logger(_logger)
 	if _connected:
+		_send_json({"type": "exit", "cause": _exit_cause()})
 		_drain_outbox()
 		_peer.disconnect_from_host()
+
+
+## What quit the game, as `exit` reports it.
+func _exit_cause() -> String:
+	if _quit_requested:
+		return "host"
+	if _close_requested:
+		return "window"
+	return "game"
 
 
 func _process(delta: float) -> bool:
@@ -883,6 +919,7 @@ func _handle(message: Dictionary, now: float) -> void:
 		"record":
 			_record(id, message, now)
 		"quit":
+			_quit_requested = true
 			_reply(id, {"quitting": true})
 			quit(int(message.get("exitCode", 0)))
 		_:
@@ -1182,6 +1219,37 @@ func _press_identity(input_event: InputEvent) -> String:
 	return "joy %d %d" % [input_event.device, input_event.button_index]
 
 
+## The keycode that a `key` event's name gives: Godot's name of the key, case ignored, also after the "KEY_" prefix of
+## Godot's constants and with spaces, underscores, or hyphens between its words or none, or a name of KEY_ALIASES;
+## KEY_NONE when it names no key.
+func _keycode_of(name: String) -> Key:
+	var text := name.strip_edges()
+	if text.to_upper().begins_with("KEY_"):
+		text = text.substr(4)
+	var compact := text.replace(" ", "").replace("_", "").replace("-", "")
+	for candidate: String in [text, text.replace("_", " ").replace("-", " "), compact]:
+		var keycode := OS.find_keycode_from_string(candidate)
+		if keycode != KEY_NONE:
+			return keycode
+	return KEY_ALIASES.get(compact.to_lower(), KEY_NONE)
+
+
+## Names the input actions that an `action` event may send: the project's own, which do not start with "ui_", at most
+## LISTED_ACTIONS of them, and the built-in ones in short.
+func _actions_hint() -> String:
+	var own := PackedStringArray()
+	for action in InputMap.get_actions():
+		if not str(action).begins_with("ui_"):
+			own.append(str(action))
+	own.sort()
+	var builtin := "the built-in ones such as ui_accept, ui_cancel, ui_left, ui_right, ui_up, and ui_down"
+	if own.is_empty():
+		return "the project defines no input actions of its own, so send key events, or use " + builtin
+	var listed := ", ".join(own.slice(0, LISTED_ACTIONS))
+	var more := own.size() - mini(own.size(), LISTED_ACTIONS)
+	return "the project's input actions are %s%s, and %s" % [listed, (" and %d more" % more) if more > 0 else "", builtin]
+
+
 func _release_of(press: InputEvent) -> InputEvent:
 	var release := press.duplicate() as InputEvent
 	release.set("pressed", false)
@@ -1203,9 +1271,9 @@ func _inject(event: Dictionary, action: Dictionary, now: float) -> String:
 			var key := InputEventKey.new()
 			var keycode := int(event.get("keycode", 0))
 			if keycode == 0 and event.has("key"):
-				keycode = OS.find_keycode_from_string(str(event["key"]))
+				keycode = _keycode_of(str(event["key"]))
 				if keycode == KEY_NONE:
-					return "unknown key %s" % str(event["key"])
+					return "unknown key %s; name a key as Godot does, such as %s, or give its keycode" % [str(event["key"]), KEY_EXAMPLES]
 			if keycode == 0:
 				return "key events need key or keycode"
 			key.keycode = keycode
@@ -1254,7 +1322,7 @@ func _inject(event: Dictionary, action: Dictionary, now: float) -> String:
 		"action":
 			var name := StringName(str(event.get("action", "")))
 			if not InputMap.has_action(name):
-				return "unknown input action %s" % name
+				return "unknown input action %s; %s" % [name, _actions_hint()]
 			var action_event := InputEventAction.new()
 			action_event.action = name
 			action_event.pressed = bool(event.get("pressed", true))
@@ -1837,9 +1905,9 @@ func _advance_evals(now: float) -> void:
 			_evals.erase(id)
 			if _stoppable_evals.has(id):
 				_stop_eval(id)
-				_reply_error(id, "the code did not finish within its time limit, so the game stopped it")
+				_reply_error(id, "the code did not finish within its time limit, so the game stopped it", "", true)
 			else:
-				_reply_error(id, "the code did not finish within its time limit; it keeps running in the game")
+				_reply_error(id, "the code did not finish within its time limit; it keeps running in the game", "", true)
 
 
 ## Stops the `stoppable` code of request `id`: frees the node that runs it at once, which ends the code where it
@@ -2855,7 +2923,7 @@ func _reply(id, body: Dictionary) -> void:
 
 
 ## Answers a request with an error; `script_path` names the file whose log entries the message lists, if it lists any.
-func _reply_error(id, message: String, script_path := "") -> void:
+func _reply_error(id, message: String, script_path := "", timed_out := false) -> void:
 	if id == null:
 		push_warning("WASD Engine harness: " + message)
 		return
@@ -2863,6 +2931,8 @@ func _reply_error(id, message: String, script_path := "") -> void:
 	var body := {"type": "result", "id": id, "ok": false, "error": message}
 	if not script_path.is_empty():
 		body["script"] = script_path
+	if timed_out:
+		body["timedOut"] = true
 	_send_json(body)
 
 

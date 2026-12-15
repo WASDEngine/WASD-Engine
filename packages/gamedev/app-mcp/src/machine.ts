@@ -83,10 +83,12 @@ export function memoryShortage(requiredBytes: number, available: () => number): 
  * Model-facing text for a start that too little available memory refused.
  * @param what - what did not start, such as `a Blender worker`.
  * @param shortage - the memory available and needed.
+ * @param waited - a sentence on how long the start waited for memory, which comes before what to do; empty when the
+ *   start did not wait.
  * @returns the message.
  */
-export function lowMemoryMessage(what: string, shortage: MemoryShortage): string {
+export function lowMemoryMessage(what: string, shortage: MemoryShortage, waited = ''): string {
   return `The computer has ${formatBytes(shortage.availableBytes)} of memory available, less than the ${formatBytes(shortage.requiredBytes)} `
-    + `that starting ${what} needs, so it did not start. Stop games you no longer need, wait for other work to finish, `
-    + 'or ask the user to close programs they are not using, then try again.'
+    + `that starting ${what} needs, so it did not start. ${waited === '' ? '' : `${waited} `}Stop games you no longer need, wait for other `
+    + 'work to finish, or ask the user to close programs they are not using, then try again.'
 }

@@ -4,7 +4,8 @@
  * shows or uses, whether a windowless game presents its frames, and shutdown.
  *
  * Lifecycle: `preparing` → `importing` (when configured) → `starting` → `running` ⇄ `paused` → `exited` or
- * `crashed`; a failure before the harness connects ends in `failed`. The run owns every process, socket, and
+ * `crashed`; a failure before the harness connects ends in `failed`, and a game that stops sending anything while
+ * requests wait for it is terminated and ends in `crashed`. The run owns every process, socket, and
  * timer it creates; {@link GodotRun.stop} and the end of the process release all of them, and
  * {@link GodotRun.whenEnded} settles only after the process is gone.
  * @module @deepseek-ai/dsh-godot/src/run
@@ -25,8 +26,8 @@ import { PerformanceReply } from './performance.ts'
 import type { GodotProject } from './project.ts'
 import {
   encodeJsonMessage, HarnessDecoder, HARNESS_PROTOCOL_VERSION, MAX_MESSAGE_BYTES,
-  type HarnessBusy, type HarnessFrame, type HarnessHello, type HarnessJsonMessage, type HarnessLogEntry, type HarnessMessage,
-  type HarnessRecordFrame, type HarnessResult, type HarnessStatus,
+  type HarnessBusy, type HarnessExit, type HarnessFrame, type HarnessHello, type HarnessJsonMessage, type HarnessLogEntry,
+  type HarnessMessage, type HarnessRecordFrame, type HarnessResult, type HarnessStatus,
 } from './protocol.ts'
 import { launcherArgv, type ResolvedGodotRuntime } from './runtime.ts'
 import type { GodotInputEvent, GodotLogEntry, GodotRunLayer, GodotRunPhase, GodotRunStarter, GodotRunView } from './types.ts'
@@ -198,6 +199,15 @@ export class GodotRunStateError extends Error {
 /** The game refused a request, or did not answer in time. */
 export class GodotRequestError extends Error {
   override name = 'GodotRequestError'
+
+  /**
+   * @param message - why, for the model or user.
+   * @param timedOut - whether the game refused the request because the request's own time limit passed, as for `eval`
+   *   code that still awaited at its `timeoutMs`.
+   */
+  constructor(message: string, readonly timedOut = false) {
+    super(message)
+  }
 }
 
 /** The log entries that a failure's message lists: the entries of one file up to a sequence number. */
@@ -548,6 +558,12 @@ export class GodotRun {
   /** When, by the Host's clock, the latest busy frame ended; 0 before any. */
   private busyEndedAt = 0
   private silenceTimer: NodeJS.Timeout | undefined
+  /** The check of the game's silence once {@link GodotRun.silenceTimer} fired, after the Host read what reached it. */
+  private silenceCheck: NodeJS.Immediate | undefined
+  /** Why the run terminated a game that stopped sending anything; see {@link GodotRun.endUnresponsive}. */
+  private hang: string | undefined
+  /** How the game said it was quitting, before its connection closed. */
+  private exitCause: HarnessExit['cause'] | undefined
   private disconnectTimer: NodeJS.Timeout | undefined
   /** Views that show the run's picture, such as Game tabs. */
   private views = 0
@@ -1245,6 +1261,9 @@ export class GodotRun {
       case 'result':
         this.receiveResult(message)
         return
+      case 'exit':
+        this.exitCause = message.cause
+        return
       case 'hello':
         // A repeated hello carries nothing the run uses.
         return
@@ -1308,7 +1327,7 @@ export class GodotRun {
       const message = result.error ?? 'The game refused the request.'
       // The game sends the entries that the message lists before its answer, so the log holds them all by now.
       pending.reject(result.script === undefined
-        ? new GodotRequestError(message)
+        ? new GodotRequestError(message, result.timedOut === true)
         : new GodotCodeError(message, { file: result.script, throughSeq: this.logs.lastSeq }))
       return
     }
@@ -1408,9 +1427,19 @@ export class GodotRun {
           return
         }
         // A request still has `requestTimeoutMs` from the end of a busy frame that it waited through.
-        const left = Math.max(sentAt, this.busyEndedAt) + this.spec.requestTimeoutMs - Date.now()
-        if (left > 0) {
-          timer = setTimeout(expire, left)
+        const now = Date.now()
+        const due = Math.max(sentAt, this.busyEndedAt) + this.spec.requestTimeoutMs
+        if (due > now) {
+          timer = setTimeout(expire, due - now)
+          return
+        }
+        // A game that sent nothing for `requestTimeoutMs` is the silence check's to judge, after the Host read what
+        // reached it: the check ends a game that stopped and fails every waiting request with why, so the request looks
+        // again once the check ran. A deadline that came `requestTimeoutMs` late, as after the computer slept, fails now,
+        // as the check does not judge the game's silence then either.
+        if (now - due < this.spec.requestTimeoutMs && this.readHolds.size === 0 && !this.stopRequested
+          && now - this.lastActivity >= this.spec.requestTimeoutMs) {
+          timer = setTimeout(expire, 1)
           return
         }
         this.settle(id, entry)
@@ -1473,7 +1502,9 @@ export class GodotRun {
     this.pending.delete(id)
     if (this.pending.size === 0) {
       clearTimeout(this.silenceTimer)
+      clearImmediate(this.silenceCheck)
       this.silenceTimer = undefined
+      this.silenceCheck = undefined
     }
   }
 
@@ -1498,22 +1529,46 @@ export class GodotRun {
   }
 
   /**
-   * Fail every waiting request once the harness has sent nothing for `requestTimeoutMs`, or once it has reported the
-   * game's main loop busy in one frame for `busyTimeoutMs`; while the Host holds reading the connection, it cannot
-   * tell, and checks again later.
+   * Watch the game while requests wait for it. Once the harness has sent nothing for `requestTimeoutMs`, not even the
+   * report that it sends every second from a thread of its own while a long frame keeps the main loop busy, the whole
+   * game process stopped, and {@link GodotRun.endUnresponsive} ends the run; once the harness has reported the main loop
+   * busy in one frame for `busyTimeoutMs`, every waiting request fails and the game keeps running. While the Host holds
+   * reading the connection, it cannot tell, and checks again later. The check runs after the Host read what reached it,
+   * so a timer that fires late, as after the Host's own event loop was busy, sees the messages that waited to be read;
+   * a timer `requestTimeoutMs` or more late means that the Host itself did not run, as while the computer slept, so the
+   * game's silence counts from then.
    */
   private armSilence(): void {
-    if (this.silenceTimer !== undefined) return
-    const waitMs = this.readHolds.size > 0 ? this.spec.requestTimeoutMs : this.unresponsiveIn(Date.now())
+    if (this.silenceTimer !== undefined || this.silenceCheck !== undefined) return
+    const now = Date.now()
+    const waitMs = this.readHolds.size > 0 ? this.spec.requestTimeoutMs : this.unresponsiveIn(now)
+    const due = now + waitMs
     this.silenceTimer = setTimeout(() => {
       this.silenceTimer = undefined
-      const now = Date.now()
-      if (this.readHolds.size === 0 && this.unresponsiveIn(now) === 0) {
-        this.rejectPending(new GodotRequestError(this.unresponsive(now)))
-        return
-      }
-      this.armSilence()
+      // An immediate runs after the event loop read the connection's waiting data.
+      this.silenceCheck = setImmediate(() => {
+        this.silenceCheck = undefined
+        this.judgeSilence(due)
+      })
     }, waitMs)
+  }
+
+  /** Act on the game's silence or busy frame once the timer of {@link GodotRun.armSilence} that was due at `due` fired. */
+  private judgeSilence(due: number): void {
+    // A stopping game ends by the stop.
+    if (this.stopRequested) return
+    const now = Date.now()
+    if (now - due >= this.spec.requestTimeoutMs) this.lastActivity = now
+    if (this.readHolds.size > 0 || this.unresponsiveIn(now) > 0) {
+      this.armSilence()
+      return
+    }
+    const silentMs = now - this.lastActivity
+    if (this.busy !== undefined && silentMs < this.spec.requestTimeoutMs) {
+      this.rejectPending(new GodotRequestError(this.busyMessage(now, this.busy)))
+      return
+    }
+    this.endUnresponsive(silentMs)
   }
 
   /** Milliseconds from `now` until the game has been silent for `requestTimeoutMs` or busy for `busyTimeoutMs`. */
@@ -1523,21 +1578,41 @@ export class GodotRun {
     return Math.max(0, Math.min(silence, busy))
   }
 
-  /**
-   * Say why the game no longer answers at `now`, once {@link GodotRun.unresponsiveIn} reached 0. The harness reports a
-   * busy main loop every second from a thread of its own, so a game that sends nothing at all is not busy in a frame.
-   */
-  private unresponsive(now: number): string {
-    const silent = now - this.lastActivity
-    if (this.busy === undefined || silent >= this.spec.requestTimeoutMs) {
-      return `The game stopped responding: it sent nothing for ${formatSeconds(silent)}, not even the report it sends every second `
-        + 'while a long frame keeps it busy, though its process still runs. So its whole process stopped, as when security software '
-        + 'suspends it, or its connection to WASD Engine stalled.'
-    }
-    const { frame, since } = this.busy
+  /** Say that the game's main loop has spent `busyTimeoutMs` or more in one frame, and what to do. */
+  private busyMessage(now: number, { frame, since }: BusyFrame): string {
     const where = frame <= 1 ? 'its first frame' : `frame ${frame}`
     return `The game has spent ${formatSeconds(now - since)} in ${where} without finishing it, so it answers nothing until it does. `
-      + 'It still runs: a frame takes this long while the game compiles shaders or builds much at once, and never ends while a script loops forever.'
+      + 'It still runs: a frame takes this long while the game compiles shaders or builds much at once, and never ends while a script loops forever. '
+      + 'If the frame does not end, fix the game\'s script that loops without awaiting, then call godot_run to restart the game.'
+  }
+
+  /**
+   * End a game whose harness sent nothing for `requestTimeoutMs` while requests waited: the waiting requests fail with
+   * what to do next, the process is terminated without the grace of a `quit`, which the game would not act on, and the
+   * run ends as `crashed` with the game's last output.
+   * @param silentMs - how long the game sent nothing.
+   */
+  private endUnresponsive(silentMs: number): void {
+    this.hang = `The game stopped responding: it sent nothing for ${formatSeconds(silentMs)}, not even the report that it sends every second `
+      + 'while a long frame keeps it busy. Its whole process had stopped, as when the operating system holds a crashed game while it writes '
+      + 'a crash report or security software suspends it, or its connection to WASD Engine stalled, so WASD Engine ended it.'
+    this.rejectPending(new GodotRequestError(`${this.hang} Call godot_run to start it again.`))
+    void this.stop()
+  }
+
+  /**
+   * Why a game ended that quit without a stop request, as the harness said before its connection closed.
+   * @returns the sentence, or undefined when the harness said nothing or the Host asked it to quit.
+   */
+  private quitMessage(): string | undefined {
+    switch (this.exitCause) {
+      case 'window': return 'The game\'s window was closed, which quit the game.'
+      case 'game': return 'The game quit by itself, as its code does with get_tree().quit(), such as on Escape or a Quit button.'
+      case 'host':
+      case undefined: return undefined
+      /* v8 ignore next -- HarnessExit causes are closed; this retains compile-time exhaustiveness. */
+      default: return assertNever(this.exitCause, 'harness exit cause')
+    }
   }
 
   private setStreaming(on: boolean): void {
@@ -1574,7 +1649,7 @@ export class GodotRun {
     this.userQueue = []
     clearTimeout(this.paceTimer)
     this.disconnectOffsets = this.outputOffsets()
-    this.rejectPending(new GodotRunStateError('The game closed its connection to the Host.'))
+    this.rejectPending(new GodotRunStateError(this.quitMessage() ?? 'The game closed its connection to the Host.'))
     this.bump()
     this.disconnectTimer = setTimeout(() => {
       this.lingered = true
@@ -1591,8 +1666,12 @@ export class GodotRun {
       return
     }
     if (this.disconnectOffsets !== undefined) this.appendOutput(this.disconnectOffsets)
+    if (this.hang !== undefined) {
+      this.finish('crashed', exit, this.failureMessage(this.hang))
+      return
+    }
     if (this.stopRequested || (exit.exitCode === 0 && exit.signal === null)) {
-      this.finish('exited', exit, this.stopMessage)
+      this.finish('exited', exit, this.stopMessage ?? (this.stopRequested ? undefined : this.quitMessage()))
       return
     }
     const summary = this.lingered
@@ -1649,7 +1728,8 @@ export class GodotRun {
       this.resumeReading()
     }
     const connection = this.connection
-    if (connection !== undefined) {
+    // A game that stopped responding would not act on `quit`.
+    if (connection !== undefined && this.hang === undefined) {
       connection.write(encodeJsonMessage({ type: 'quit', id: 0, exitCode: 0 }))
       let timer: NodeJS.Timeout | undefined
       const grace = new Promise<void>((resolve) => { timer = setTimeout(resolve, this.spec.stopGraceMs) })
