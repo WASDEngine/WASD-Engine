@@ -25,6 +25,8 @@ signal blinked
 @export_range(0.0, 80.0, 1.0) var head_reach := 45.0
 ## Whether the face blinks by itself.
 @export var blinking := true
+## Resting lid closure during automatic blinks. Ease open for an upward glance.
+@export_range(0.0, 0.4, 0.01) var resting_lids := 0.092
 ## Seconds from one blink to the next, about.
 @export_range(1.0, 20.0, 0.1) var blink_every := 4.0
 ## How wide the mouth opens at a voice's loudest, from 0 to 1.
@@ -116,6 +118,7 @@ var _wander := Vector2.ZERO
 var _wander_wait := 1.0
 ## Where, a little off what they look at, the eyes rest for the moment, and for how much longer.
 var _glance := Vector2.ZERO
+var _attention := 0.0
 var _glance_wait := 1.0
 ## A small movement the face makes by itself now and then: its shape, how far it goes, and its seconds left.
 var _whim := ""
@@ -437,7 +440,11 @@ func _process(delta: float) -> void:
 	var down := 0.0
 	for turn: Vector2 in _eye_turns:
 		down += -turn.y * 0.5
-	lids = maxf(lids, clampf(down / deg_to_rad(30.0), 0.0, 1.0) * 0.45 * liveliness)
+	_attention = fposmod(_attention + delta * 1.36, TAU * 10.0)
+	var aperture := resting_lids * (1.0 + 0.17 * sin(_attention) + 0.1 * sin(_attention * 2.3))
+	var resting := aperture * smoothstep(-0.22, 0.02, down) if blinking else 0.0
+	var following := lerpf(resting, 0.45, clampf(down / deg_to_rad(30.0), 0.0, 1.0))
+	lids = lerpf(following * liveliness, 1.0, lids)
 	# The voice: how loud it is now.
 	var level := 0.0
 	var talking := false
@@ -600,12 +607,15 @@ func _process_modification_with_delta(delta: float) -> void:
 		_wander_wait -= delta
 		if _wander_wait <= 0.0:
 			_wander_wait = randf_range(0.6, 3.2)
-			_wander = Vector2.ZERO if randf() < 0.35 else Vector2(randf_range(-0.12, 0.12), randf_range(-0.06, 0.05))
+			_wander = Vector2.ZERO if randf() < 0.35 else Vector2(randf_range(-0.084, 0.084), randf_range(-0.045, 0.032))
 	var head_most := deg_to_rad(head_reach)
 	# The head takes more of a turn up or down than of one to the side: eyes that look up from under a lowered
 	# brow glower, and eyes that look down from a raised chin sneer.
 	var share_up := lerpf(head_share, 1.0, 0.6) if head_share > 0.0 else 0.0
 	var head_wish := Vector2(clampf(wish.x * head_share, -head_most, head_most), clampf(wish.y * share_up, -head_most * 0.5, head_most * 0.5)) if _head >= 0 else Vector2.ZERO
+	# The eyes lead and the head catches up a little during a larger unprompted glance.
+	if not looking and _head >= 0:
+		head_wish += _wander * 0.28 * liveliness * head_share
 	_head_turn = _head_turn.lerp(head_wish, 1.0 - exp(-5.0 * delta))
 	# A stressed syllable dips the head a little.
 	var nod := _head_turn + Vector2(0.0, -deg_to_rad(2.5) * _stress * liveliness) if _head >= 0 else Vector2.ZERO

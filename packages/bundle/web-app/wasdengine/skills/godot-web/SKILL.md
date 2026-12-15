@@ -1,6 +1,6 @@
 ---
 name: godot-web
-description: Make a Godot game look right and run smoothly in browsers, where WASD Engine releases with a Web build play it with the Compatibility renderer (WebGL 2). Load before starting a new Godot game, before writing a shader, compute code, or a large level generator, before releasing or exporting the game, and when a Web check, a Web run, or the user reports a problem in the browser.
+description: Make a Godot game look right and run smoothly in browsers, where WASD Engine releases with a Web build play it with the Compatibility renderer (WebGL 2). Load for a requested browser target, Web export, or a problem reported in a browser or Web check.
 ---
 
 # Godot games on the Web
@@ -9,7 +9,7 @@ WASD Engine releases are Windows and macOS builds that players install with the 
 
 ## Choose the renderer
 
-Start new games on the Compatibility renderer: put `renderer/rendering_method="gl_compatibility"` and `limits/opengl/max_renderable_lights=128` under `[rendering]` in `project.godot` and `"GL Compatibility"` after the release in `config/features`, so the game looks the same on desktop and in the browser. Choose Forward+ only when the user wants desktop-only effects such as SDFGI. On another renderer, run every visual change with `godot_run` and `web: true` too, which draws the game as browsers do.
+Use Forward+ for new desktop 3D games. For a Web-first project, put `renderer/rendering_method="gl_compatibility"` and `limits/opengl/max_renderable_lights=128` under `[rendering]` and `"GL Compatibility"` after the release in `config/features`. For optional Web builds keep the desktop renderer and test the fallback with `godot_run` and `web: true`.
 
 ## Write for the Compatibility renderer
 

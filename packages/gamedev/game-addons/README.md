@@ -25,6 +25,18 @@ The agent gets Godot and Blender add-ons, WASD Engine's own and third-party ones
 <a id="use-this-package"></a>
 ## Use this package
 
+With WASD Look enabled, `workspace/game-project-created` marks a new folder with `.wasdengine/visuals.pending`. On the first run or export, `godot/prepare-project` installs the pack under a file lock and consumes the marker. Existing projects and a removed pack stay as they are. Set `visuals/enabled=false` under `[wasd]` to opt out before first play. In an unlit 3D world, F8 changes style and quality during play. The WASD Look guide covers the settings, material maps, local probes and the Polish Lighting script for static levels.
+
+For outdoor scenes, the [WASD Look guide](../../bundle/web-app/wasdengine/addons/wasd-look/SKILL.md) describes the seeded landscape, surface maps, camera placement and on-demand frame checks. Natural and Cinematic adapt to large terrain unless `visuals/adaptive=false`. Landscape generation is opt-in. WASD Look 1.5 grows shrubs and flowers in patches along the trail. Tune their density with `understory` and ridge relief with `ruggedness`. On High, use `cloud_shadows` for moving shade and `valley_mist` for low fog. With WASD Water 1.1, `fill_lake()` enables perspective reflections. Frame checks read the active viewport locally when called.
+
+For a desktop human, [MPFB](../../bundle/web-app/wasdengine/addons/mpfb/SKILL.md) exports a full model with a face at up to 2048 pixels per map and smooths the mesh and expressions. Use WASD Character with WASD Materials and WASD Face for gait transitions, posture, fabric, blinking and gaze. Use `texture_size=1024` to keep the lighter export.
+
+Adult MPFB humans use `anatomy="natural"` by default. Arms, legs, feet and torso are fitted before the skeleton and clothing. Vary the seed for different frames, or set individual `build` controls. The face setting `looks` works independently. WASD Character 1.3 reads the tagged mesh's skin bind transforms to restore an upright stance during locomotion. For older content use `anatomy="legacy"`. Set `posture_enabled=false` for a fully authored pose.
+
+Refined adult exports add layered strands to `long01`, `ponytail01` and `short02`. WASD Character 1.3 follows the moving head with the loose ends of long hair and drives folds in the stock casual outfits from hip, knee and elbow angles. Explicit outfits and hair colors retain their own palette. Inspect a close-up and a full stride with WASD Materials 1.3 and WASD Face 1.2. These corrections use blend shapes. To disable them, set `hero.secondary_motion.active = false` if the modifier exists.
+
+Proportions use [NC State’s adult measurements](https://ergocenter.ncsu.edu/wp-content/uploads/sites/358/2025/11/Anthropometry-Summary-Table-2020.pdf) and [British adult ranges](https://www.roymech.co.uk/Useful_Tables/Ergonomics/Human_sizes.html) as guides. The [Michigan BodyShapeLab methodology](https://humanshape.org/Research.html) informed which dimensions vary together. These are game models with artistic adjustments. The generator uses no scan data.
+
 ### Default composition
 
 The WASDEngine overlay [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml) inserts the row `game-addons` into every Web and Desktop profile, and sets the `blender` row's `addonStore` to the same store:

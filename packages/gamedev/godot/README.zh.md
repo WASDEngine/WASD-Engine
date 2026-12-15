@@ -25,6 +25,8 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
+在运行游戏或导出桌面版、移动版或网页版之前，宿主发出 `godot/prepare-project` 事件，传入解析后的项目文件夹和取消信号并等待处理完成。[游戏扩展插件](../game-addons/README.zh.md) 据此在新项目中安装一次 WASD Look。渲染指南建议新 3D 游戏使用桌面 Forward+，保留已有项目的渲染器。
+
 当 agent 需要通过运行和游玩来测试 Godot 游戏，或用户需要在对话旁观看或游玩该游戏时，选用本插件。插件为 Session 的项目启动自己的 Godot 进程，从不连接用户已打开的 Godot 编辑器。加载插件只会注册其工具、提示词部分、Remote 和帧路由；在游戏或脚本检查开始、或用户安装运行时之前，不会启动任何 Godot 进程，也不会下载任何内容。
 
 ### 默认组合
@@ -571,12 +573,12 @@ Test a Godot project with the godot_* tools:
 6. godot_eval, godot_input, godot_wait, and godot_screenshot do one action each. godot_view draws any camera or a model alone, godot_record saves a video while its code plays the game, and godot_check checks scripts the game has not loaded.
 The user can watch and play the running game in the Game panel.
 
-Released games play in browsers, where Godot draws with its Compatibility renderer (WebGL 2) whatever renderer the project uses, without a RenderingDevice: compute shaders, FogVolumes, and volumetric fog do nothing there. Start new games on it, with renderer/rendering_method="gl_compatibility" and limits/opengl/max_renderable_lights=128 under [rendering] in project.godot, so they look the same everywhere and views with up to 128 lights do not go black; give desktop-only work a path for browsers, and run the game with godot_run web: true to see it as players will. A Web export ends with a Web check of the build in a browser, with a screenshot: while you build, fix the freezes and errors it reports. When the user asks to release, export, or share the game, do only that, without changing the game, and tell them what the check found.
+Default new 3D games to desktop Forward+ with renderer/rendering_method="forward_plus" under [rendering] and "Forward Plus" in config/features. Preserve existing renderers. In a new WASD project with wasd-look allowed, the first run supplies lighting for an unlit 3D world. Set visuals/style="natural" or "cinematic" under [wasd], or visuals/enabled=false for custom lighting or 2D. Test the desktop player camera first. Only for a requested Web target, check Compatibility with godot_run web: true and verify the Web export. When the user asks to release, export, or share the game, do only that, without changing the game, and tell them what the check found.
 ```
 
 #### Token 影响
 
-插件加载期间，该部分为每个系统提示词增加 2682 个字符；不写明 Godot 版本时为 2608 个字符。
+插件加载期间，该部分为每个系统提示词增加 2501 个字符；不写明 Godot 版本时为 2427 个字符。
 
 #### KV Cache 影响
 

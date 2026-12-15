@@ -53,6 +53,9 @@
       "path": "../../util/values"
     },
     {
+      "path": "../../api/workspace-controller/tsconfig.host.json"
+    },
+    {
       "path": "../game-mcp"
     },
     {

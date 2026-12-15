@@ -446,7 +446,131 @@ func _feet() -> bool:
 	return true
 
 
+## A game can own movement and supply terrain heights while the character handles posture, feet and gaits.
+func _driven() -> bool:
+	var hero := WasdCharacter3D.new()
+	hero.external_motion = true
+	hero.position = Vector3(7, 1, 0)
+	var model := _humanoid()
+	hero.add_child(model)
+	var skeleton := model.get_node("%GeneralSkeleton") as Skeleton3D
+	var parent := skeleton.find_bone("Hips")
+	for bone: String in ["Chest", "Neck", "Head"]:
+		var index := skeleton.add_bone(bone)
+		skeleton.set_bone_parent(index, parent)
+		skeleton.set_bone_rest(index, Transform3D(Basis.IDENTITY, Vector3.UP * 0.2))
+		parent = index
+	skeleton.reset_bone_poses()
+	var player := model.get_child(1) as AnimationPlayer
+	var library := player.get_animation_library(&"moves")
+	for gait: String in ["Walk", "Jog_Fwd"]:
+		library.add_animation(gait, library.get_animation("Idle").duplicate())
+	add_child(hero)
+	if hero.posture == null or hero.feet == null or hero.camera_rig != null:
+		return false
+	var samples := []
+	hero.feet.height_at = func(x: float, z: float) -> float:
+		samples.append(Vector2(x, z))
+		return 1.0
+	hero.drive_motion(Vector3.BACK * 1.3, 0.02)
+	await _seconds(0.2)
+	if player.current_animation != "moves/Walk" or samples.is_empty() or hero.position != Vector3(7, 1, 0):
+		return false
+	player.seek(0.43, true)
+	hero.drive_motion(Vector3.BACK * 5.3, 0.02)
+	if player.current_animation != "moves/Jog_Fwd" or absf(player.current_animation_position - 0.43) > 0.001:
+		return false
+	for frame: int in 18:
+		hero.drive_motion(Vector3.ZERO, 0.02)
+	if hero.feet.rest_weight < 0.95:
+		return false
+	hero.posture_enabled = false
+	hero.drive_motion(Vector3.DOWN, 0.02, false)
+	var ok := not hero.posture.active and not hero.is_grounded()
+	hero.queue_free()
+	return ok
+
+
+## Only tagged, fully bound adult bodies should receive the upright locomotion correction.
+func _adult_stance() -> bool:
+	const AdultPose = preload("res://addons/wasd_character/adult_pose.gd")
+	var skeleton := Skeleton3D.new()
+	var body := MeshInstance3D.new()
+	body.mesh = BoxMesh.new()
+	body.skin = Skin.new()
+	skeleton.add_child(body)
+	var names := AdultPose.TRUNK.duplicate()
+	for side: String in ["Left", "Right"]:
+		for part: String in AdultPose.CHAINS:
+			names.append(side + part)
+	for key: String in names:
+		var index := skeleton.add_bone(key)
+		if index > 0:
+			skeleton.set_bone_parent(index, index - 1 if index < AdultPose.TRUNK.size() else 0)
+		body.skin.add_named_bind(key, Transform3D.IDENTITY)
+	add_child(skeleton)
+	skeleton.reset_bone_poses()
+	var upper := skeleton.find_bone("UpperChest")
+	skeleton.set_bone_pose_rotation(upper, Quaternion(Vector3.RIGHT, 0.56))
+	var accepted_legacy := AdultPose.new().fit(skeleton)
+	body.mesh.resource_name = "WASD_Adult_base"
+	var fit := AdultPose.new()
+	var tagged := fit.fit(skeleton)
+	if tagged:
+		fit.apply(skeleton, 1.0, 1.0, 0.0, 0.0, Vector2.ZERO, 0.72)
+	var tilt := skeleton.get_bone_global_pose(upper).basis.get_euler().x
+	body.skin.clear_binds()
+	var accepted_incomplete := AdultPose.new().fit(skeleton)
+	skeleton.free()
+	return tagged and not accepted_legacy and not accepted_incomplete and absf(tilt) < 0.06
+
+
+## Only a named knee fold follows a bent leg. A teleport must reset the moving locks.
+func _secondary_motion() -> bool:
+	var model := _humanoid()
+	var skeleton := model.get_node("%GeneralSkeleton") as Skeleton3D
+	skeleton.add_bone("Head")
+	var panel := MeshInstance3D.new()
+	var mesh := ArrayMesh.new()
+	var vertices := []
+	vertices.resize(Mesh.ARRAY_MAX)
+	vertices[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3.RIGHT, Vector3.UP])
+	var targets: Array[Array] = []
+	for key: String in ["WASD_Knee_l", "Custom", "WASD_Hair_Left", "WASD_Hair_Right", "WASD_Hair_Back"]:
+		mesh.add_blend_shape(key)
+		targets.append(vertices)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, vertices, targets)
+	panel.mesh = mesh
+	skeleton.add_child(panel)
+	panel.set_blend_shape_value(1, 0.25)
+	add_child(model)
+	var motion := preload("res://addons/wasd_character/secondary_motion.gd").new()
+	if not motion.fit(skeleton):
+		motion.free()
+		model.free()
+		return false
+	skeleton.add_child(motion)
+	var knee := skeleton.find_bone("LeftLowerLeg")
+	skeleton.set_bone_pose_rotation(knee, Quaternion(Vector3.RIGHT, 1.6))
+	for frame in 15:
+		model.position.z += 0.05
+		motion._process_modification_with_delta(1.0 / 60.0)
+	var bent := panel.get_blend_shape_value(0) > 0.8 and panel.get_blend_shape_value(4) > 0.15
+	model.position.z += 5.0
+	skeleton.reset_bone_poses()
+	for frame in 15:
+		motion._process_modification_with_delta(1.0 / 60.0)
+	var reset := panel.get_blend_shape_value(0) < 0.1 and panel.get_blend_shape_value(4) == 0.0
+	var preserved := panel.get_blend_shape_value(1) == 0.25
+	model.free()
+	return bent and reset and preserved
+
+
 func _run() -> void:
+	if not _secondary_motion():
+		return _fail("knee folds, hair damping or custom control preservation failed")
+	if not _adult_stance():
+		return _fail("adult posture correction or skin detection failed")
 	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
 		return _fail("the run draws with %s" % [RenderingServer.get_current_rendering_method()])
 	var ground := StaticBody3D.new()
@@ -458,6 +582,8 @@ func _run() -> void:
 	ground.position.y = -0.5
 	add_child(ground)
 
+	if not await _driven():
+		return _fail("external motion lost its gait phase, grounding, posture or terrain")
 	# A character that code steers, with clips for every gait.
 	var hero := WasdCharacter3D.new()
 	hero.controlled = false

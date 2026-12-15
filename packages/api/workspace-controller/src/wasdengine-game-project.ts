@@ -75,6 +75,14 @@ export interface GameProjectConfig {
 export type GitRunner = (args: readonly string[], cwd: string, signal: AbortSignal) => Promise<string>
 
 declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * Let game plugins initialize a newly registered folder before its first Session starts.
+     * @param path - absolute project folder.
+     * @mode parallel
+     */
+    'workspace/game-project-created'(path: string): void | Promise<void>
+  }
   interface Context {
     /** Host owner of the `gameProject` Remote namespace. */
     gameProjectController: GameProjectController
@@ -146,6 +154,12 @@ export class GameProjectController extends TypertRemoteService {
       workspace = await this.ctx.workspaceRegistry.create(path)
     } catch (error: unknown) {
       throw new RemoteError('gameProject/create-failed', `cannot register "${path}": ${messageOf(error)}`, { path }, { cause: error })
+    }
+    try {
+      await this.ctx.parallel('workspace/game-project-created', path)
+    } catch (error) {
+      // Registration is durable. Optional starter files must not turn success into a retry of the same name.
+      this.ctx.logger.warn(`Game project created without all its defaults: ${messageOf(error)}`)
     }
     return { workspace: workspaceView(workspace), git }
   }

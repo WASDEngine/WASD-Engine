@@ -364,7 +364,8 @@ def natural(folder):
     clear()
     # Every argument is checked before anything is made: a refusal leaves the scene empty. A rig whose bones human()
     # cannot finish the hair and the skin by, such as cmu_mb, is refused with the way to a bare human on it.
-    for call, word in ((lambda: wasd_mpfb.human(gender="other"), "female"), (lambda: wasd_mpfb.human(eyes="purple"), "hazel"),
+    for call, word in ((lambda: wasd_mpfb.human(anatomy="unknown"), "anatomy"),
+                       (lambda: wasd_mpfb.human(gender="other"), "female"), (lambda: wasd_mpfb.human(eyes="purple"), "hazel"),
                        (lambda: wasd_mpfb.human(hair="no_such_hair"), "long01"), (lambda: wasd_mpfb.human(hair_color="pink"), "auburn"),
                        (lambda: wasd_mpfb.human(detail="medium"), "low"), (lambda: wasd_mpfb.human(ethnicity="martian"), "asian"),
                        (lambda: wasd_mpfb.human(outfit=("male_casualsuit1",)), "male_casualsuit01"), (lambda: wasd_mpfb.human(seed=1.5), "integer"),
@@ -380,6 +381,38 @@ def natural(folder):
 
     # Seeds n and -n draw two faces: Python's Random would take both by their size alone.
     services = importlib.import_module(next(a.module for a in bpy.context.preferences.addons if a.module.split(".")[-1] == "mpfb") + ".services")
+    # Measure the skin and joint markers before clothes hide them. A standing reach uses the
+    # lengths along the bent arm, not the horizontal span of the rest pose.
+    helpers = wasd_mpfb.human.__globals__
+    for sex in [0., 1.]:
+        macro = services.TargetService.get_default_macro_info_dict()
+        macro.update(gender=sex, age=0.5, weight=0.535, proportions=0.54, muscle=0.51 + 0.05 * sex,
+                     race={"asian": 0., "african": 0., "caucasian": 1.})
+        sample = services.HumanService.create_human(macro_detail_dict=macro)
+        services.TargetService.bake_targets(sample)
+        raw = helpers["_coords"](sample)
+        rows = {key: helpers["_in_group"](sample, key) for key in
+                ("body", "joint-l-shoulder", "joint-l-elbow", "joint-l-hand", "joint-l-upper-leg", "joint-l-knee", "joint-l-ankle")}
+
+        def frame(seed):
+            helpers["_set_coords"](sample, raw)
+            helpers["_adult_frame"](sample, sex, seed, {})
+            return helpers["_coords"](sample)
+
+        points = frame(0)
+        shoulder, elbow, wrist, hip, knee, ankle = [points[rows["joint-l-" + name]].mean(axis=0)
+                                                  for name in ("shoulder", "elbow", "hand", "upper-leg", "knee", "ankle")]
+        skin = points[rows["body"]]
+        h = numpy.ptp(skin[:, 2])
+        norm = numpy.linalg.norm
+        foot = numpy.ptp(skin[(skin[:, 2] < ankle[2]) & (skin[:, 0] > 0), 1])
+        upper, lower = norm(elbow - shoulder), norm(wrist - elbow)
+        check(0.157 < upper / h < 0.182 and 0.134 < lower / h < 0.155 and 0.139 < foot / h < 0.165
+              and 1.04 < norm(hip - knee) / norm(knee - ankle) < 1.24 and abs(skin[:, 2].min()) < 0.0001,
+              "adult %s height, arms and foot %s" % (sex, (h, upper, lower, foot)))
+        check(numpy.isfinite(points).all() and numpy.array_equal(frame(15), frame(15))
+              and not numpy.allclose(frame(15), frame(-15)), "the adult seed did not vary reproducibly")
+        clear()
     drawn = []
     for seed in (7, -7):
         bare = services.HumanService.create_human()
@@ -551,7 +584,38 @@ def natural(folder):
         written = [name for name in os.listdir(folder) if name.startswith("mpfb_natural")]
         check(".glb" in str(error) and not written, "the refusal of a path without .glb: %s, with %s written" % (error, written))
     path = os.path.join(folder, "mpfb_natural.glb")
-    made = wasd_mpfb.export(body, path)
+    originals = [(part, part.data) for part in body.parent.children if part.type == "MESH"]
+    counts = (len(bpy.data.meshes), len(bpy.data.shape_keys))
+    hero = wasd_mpfb.export(body, os.path.join(folder, "portrait.glb"))
+    with open(os.path.join(folder, "portrait.glb"), "rb") as handle:
+        content = handle.read()
+    size = struct.unpack("<I", content[12:16])[0]
+    portrait = json.loads(content[20:20+size])
+    image_data = content[28+size:]
+    widths = []
+    for image in portrait["images"]:
+        offset = portrait["bufferViews"][image["bufferView"]].get("byteOffset", 0)
+        widths.append(struct.unpack(">I", image_data[offset+16:offset+20])[0])
+    head_mesh = max(portrait["meshes"], key=lambda mesh: len(mesh["primitives"][0].get("targets", [])))
+    primitive = head_mesh["primitives"][0]
+    # Shapes for moving garments and hair only exist on the exported copies.
+    exported = {key for item in portrait["meshes"] for key in item.get("extras", {}).get("targetNames", [])}
+    expected = {"WASD_Hair_Left", "WASD_Hair_Right", "WASD_Hair_Back", "WASD_Knee_l", "WASD_Knee_r", "WASD_Hip_l", "WASD_Hip_r"}
+    check(expected <= exported and not suit.data.shape_keys and not hair.data.shape_keys,
+          "missing secondary shapes or originals changed: %s" % sorted(expected - exported))
+    check(any("WASD_hair_strands" in material.get("name", "") for material in portrait["materials"]),
+          "the default long hair lost its tapered strands")
+    check("WASD_Adult_" in head_mesh["name"], "adult body missing the bind-pose marker")
+    check(any("WASD_Tailored_" in item["name"] and "TEXCOORD_1" in item["primitives"][0]["attributes"]
+              for item in portrait["meshes"]), "the outfit lost the distances to its seams")
+    check(hero["bones"] == 55 and max(widths) == 2048 and len(primitive["targets"]) == 15
+          and all(attr in primitive["attributes"] for attr in ("TEXCOORD_1", "JOINTS_0", "WEIGHTS_0"))
+          and all(max(portrait["accessors"][shape["POSITION"]]["max"]) > 0 for shape in primitive["targets"]),
+          "portrait lost its rig, UVs, texture resolution or expressions")
+    check(all(part.data == original for part, original in originals) and counts == (len(bpy.data.meshes),len(bpy.data.shape_keys)),
+          "portrait export modified the Blender source or retained a temporary mesh")
+    made = wasd_mpfb.export(body, path, texture_size=1024)
+    check(hero["triangles"][body.name] > made["triangles"][body.name] * 3, "portrait did not smooth the face")
     data = open(path, "rb").read()
     scene = json.loads(data[20:20 + struct.unpack("<I", data[12:16])[0]])
     binary = data[20 + struct.unpack("<I", data[12:16])[0] + 8:]
@@ -584,6 +648,20 @@ def natural(folder):
         marks = [sum(value > 0.01 for value in values[0::2]), sum(value > 0.01 for value in values[1::2]), accessor["count"]]
     check(200 < marks[0] < 900 and 20 < marks[1] < 200 and marks[2] > 5000 and min(values) >= 0.0 and max(values) <= 1.0,
           "the body marks %d of its %d vertices as where a smile folds it and %d as where a frown does" % (marks[0], marks[2], marks[1]))
+
+    # A builder's authored locks have their own animation. Keep their topology and targets together.
+    hair.shape_key_add(name="Basis", from_mix=False)
+    lock = hair.shape_key_add(name="Wind", from_mix=False)
+    lock.data[0].co.x += 0.01
+    lock.value = 0.5
+    custom = os.path.join(folder, "custom_hair.glb")
+    wasd_mpfb.export(body, custom, texture_size=512, refine=True)
+    with open(custom, "rb") as handle:
+        length = struct.unpack("<I", handle.read(20)[12:16])[0]
+        scene = json.loads(handle.read(length))
+    shapes = {key for item in scene["meshes"] for key in item.get("extras", {}).get("targetNames", [])}
+    check("Wind" in shapes and "WASD_Hair_Back" not in shapes and hair.data.shape_keys.key_blocks["Wind"].value == 0.5,
+          "custom hair animation changed during export")
 
     # A dark face is of a brown that skin has, not MakeHuman's rust, and curls are named so that a game lays no band of
     # light across them, with a color as white as straight hair's, which a stock material multiplies into the picture.
@@ -642,6 +720,7 @@ def natural(folder):
     check(not any(left.values()), "a human whose making failed left %s" % left)
     # A twelve-year-old's face is of a size for its age, a tenth smaller than the woman's of the same seed.
     child = wasd_mpfb.human("female", age=12, eyes="hazel", hair=False, outfit=(), seed=3)
+    check("WASD_Adult_" not in child.data.name, "a child received an adult frame")
     young = face(child)
     check(child.name == "Human" and child.parent.name == "Human.rig" and young["pupils"] < 0.95 * fair["pupils"] and young["mouth"] < 0.95 * fair["mouth"],
           "a girl of twelve, %s, has pupils %.1f mm apart and a mouth %.1f mm wide, where the woman's are %.1f and %.1f"

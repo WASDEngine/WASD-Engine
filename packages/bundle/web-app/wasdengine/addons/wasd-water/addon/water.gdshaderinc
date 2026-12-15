@@ -68,6 +68,9 @@ uniform float reflection_distance = 80.0;
 uniform float reflection_distortion = 0.6;
 uniform sampler2D planar_texture : source_color, filter_linear, repeat_disable, hint_default_black;
 // The part of the water plane the mirror camera drew: least x and z, then 1 / width and 1 / depth.
+// Zero selects the plane-aligned frustum. A positive value maps the reflected
+// ray into a perspective camera with a slightly wider field of view.
+uniform float planar_zoom = 0.0;
 uniform vec4 planar_window = vec4(0.0, 0.0, 1.0, 1.0);
 
 group_uniforms waves;
@@ -653,10 +656,22 @@ void fragment() {
 		} else if (reflection_mode == 2) {
 			vec2 shifted = world_position.xz + (normal.xz - level_normal.xz) * reflection_distortion * 0.07 * eye_distance;
 			vec2 window_uv = (shifted - planar_window.xy) * planar_window.zw;
+			if (planar_zoom > 0.0) {
+				vec3 tilted = normalize(mix(level_normal, normal, min(1.0, reflection_distortion * 0.21)));
+				vec3 ray = reflect(-to_eye, tilted);
+				ray.y = -ray.y;
+				vec3 view_ray = mat3(VIEW_MATRIX) * ray;
+				// Invert camera up independently of the backend's clip-space Y convention.
+				vec2 focal = abs(vec2(PROJECTION_MATRIX[0][0], PROJECTION_MATRIX[1][1]));
+				window_uv = 0.5 + vec2(0.5, -0.5) * planar_zoom * focal * view_ray.xy / max(-view_ray.z, 0.0001);
+			}
 			if (window_uv.x > 0.0 && window_uv.x < 1.0 && window_uv.y > 0.0 && window_uv.y < 1.0) {
 				mirrored = texture(planar_texture, vec2(window_uv.x, 1.0 - window_uv.y));
 				vec2 edge = smoothstep(vec2(0.0), vec2(0.03), window_uv) * (1.0 - smoothstep(vec2(0.97), vec2(1.0), window_uv));
 				mirrored.a *= edge.x * edge.y;
+				if (planar_zoom > 0.0) {
+					mirrored.a *= 1.0 - smoothstep(reflection_distance * 0.85, reflection_distance, eye_distance);
+				}
 			}
 		}
 		mirrored.a *= calm;
