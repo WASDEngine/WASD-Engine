@@ -34,6 +34,15 @@ it('keeps the instructions within 6000 characters and names the server\'s tools,
   expect(GIMP_INSTRUCTIONS).toMatchSnapshot('instructions')
 })
 
+it('runs only the tools that open or create images, list them, or do not use them after a stop that lost GIMP\'s state', () => {
+  expect(Object.fromEntries(tools.map(tool => [tool.name, tool.afterLostState]))).toEqual({
+    list_images: 'run', open_image: 'run', new_image: 'run', image_info: 'fail', snapshot: 'fail', export_image: 'fail',
+    save_xcf: 'fail', close_image: 'fail', layer: 'fail', select: 'fail', transform: 'fail', draw: 'fail', filters: 'run',
+    filter_info: 'run', apply_filter: 'fail', pdb_search: 'run', pdb_describe: 'run', pdb_run: 'fail', execute_python: 'fail',
+    make_sprite_sheet: 'run', make_seamless: 'fail',
+  })
+})
+
 it('pins the tool declarations', () => {
   const declarations = tools.map(tool => ({
     name: tool.name, title: tool.title, description: tool.description, input: z.toJSONSchema(z.object(tool.input)),

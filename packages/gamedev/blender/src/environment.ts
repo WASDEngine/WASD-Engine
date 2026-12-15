@@ -87,6 +87,7 @@ const ServerOptions = z.strictObject({
   uvPath: z.string(),
   blenderPath: z.string(),
   startupTimeoutMs: z.int().min(1),
+  firstStartupTimeoutMs: z.int().min(1),
   addonStore: z.string(),
   maxScripts: z.int().min(1),
   scriptMemoryBytes: z.int().min(0),
@@ -510,12 +511,15 @@ function lastOutputLine(logTail: string | undefined): string {
 
 /**
  * Starts Blender workers for the worker supervisor and keeps setup notes until the next tool
- * result reports them to the agent.
+ * result reports them to the agent. A start waits `firstStartupTimeoutMs` for the worker's ready line until a worker
+ * of the same executable has started, and `startupTimeoutMs` after that.
  */
 export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
   private notes: string[] = []
   /** Settles when the latest launch preparation has settled; it never rejects. */
   private preparing: Promise<void> = Promise.resolve()
+  /** The executables, the launch's `argv[0]`, from which a worker has started. */
+  private readonly started = new Set<string>()
 
   /**
    * @param options - validated server options.
@@ -527,7 +531,8 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
    * Prepare the environment and start one worker. When the `bpy` module does not start, such as
    * from a damaged environment, the `auto` backend starts an installed Blender instead and a note
    * quotes the failure; otherwise the start failure says how to repair the shipped runtime or
-   * reinstall the environment.
+   * reinstall the environment. A `bpy` module that ran but did not report ready in time gets no such advice, since
+   * a slow start says nothing about its files.
    * @param signal - cancels preparation and the ready wait.
    * @param scope - the Session whose worker this is, and its own directory, which is the worker's working directory.
    * @returns the ready worker.
@@ -541,11 +546,15 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
       return await this.startWorker(launch, scope, signal)
     } catch (error) {
       if (launch.backend === 'app' || !(error instanceof WorkerError) || error.code !== 'WORKER_START_FAILED') throw error
+      const repair = error.readyTimedOut ? '' : ` ${launch.repair}`
       const blender = this.options.backend === 'auto' ? await findBlender(this.options, host) : undefined
-      if (blender === undefined) throw new WorkerError(error.code, `${error.message}. ${launch.repair}`, { logTail: error.logTail, cause: error })
+      if (blender === undefined) {
+        if (repair === '') throw error
+        throw new WorkerError(error.code, `${error.message}.${repair}`, { logTail: error.logTail, cause: error })
+      }
       return await this.startWorker(appLaunch(blender, script, launch.env, [
         ...launch.notes,
-        `The bpy module did not start (${error.message}${lastOutputLine(error.logTail)}), so Blender at ${blender} runs the tools instead. ${launch.repair}`,
+        `The bpy module did not start (${error.message}${lastOutputLine(error.logTail)}), so Blender at ${blender} runs the tools instead.${repair}`,
       ]), scope, signal)
     }
   }
@@ -590,6 +599,7 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
     const temp = pathsOf(host.platform).join(scope.directory, TEMP_FOLDER)
     await host.makeDirectory(userResources)
     await host.makeDirectory(temp)
+    const [executable] = launch.argv
     const worker = await this.dependencies.start({
       argv: launch.argv,
       cwd: scope.directory,
@@ -599,8 +609,10 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
         ...tempEnvironment(temp),
         ...this.options.workerCores > 0 ? { [THREADS_VARIABLE]: String(this.options.workerCores) } : {},
       },
-      readyTimeoutMs: this.options.startupTimeoutMs, logTailBytes: this.options.maxLogBytes,
+      readyTimeoutMs: this.started.has(executable) ? this.options.startupTimeoutMs : this.options.firstStartupTimeoutMs,
+      logTailBytes: this.options.maxLogBytes,
     }, signal)
+    this.started.add(executable)
     const runtime = launch.backend === 'app' ? 'Blender app' : launch.shipped ? 'the bpy module that WASD Engine ships' : 'bpy module'
     const python = worker.ready.python === undefined ? '' : `, Python ${worker.ready.python}`
     this.notes.push(...launch.notes, `Blender ${worker.ready.version} started (${runtime}${python}) with its default scene.`)

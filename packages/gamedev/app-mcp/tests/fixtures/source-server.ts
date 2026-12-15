@@ -22,5 +22,7 @@ await serveAppMcp({
   name: 'source-app',
   version: '1.0.0',
   instructions: 'Source fixture tools for the specs.',
-  tools: [{ name: 'greet', description: 'Return the greeting from the server options.', input: {}, run: async () => greeting.reply() }],
+  tools: [{
+    name: 'greet', description: 'Return the greeting from the server options.', input: {}, afterLostState: 'run', run: async () => greeting.reply(),
+  }],
 })

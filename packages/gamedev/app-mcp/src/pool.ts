@@ -25,8 +25,11 @@
  * `minAvailableMemoryBytes`, the start stops the least recently used running
  * worker of another scope that has no call running, and fails with
  * `LOW_MEMORY` when none is left. A scope whose worker stopped that way, by
- * the idle stop, for a waiting call, or by itself learns on its next call
- * that the state was lost, also after it gave its place up. The
+ * the idle stop, for a waiting call, or by itself is told on its next calls
+ * that the state was lost, also after it gave its place up, as
+ * {@link WorkerSupervisor} describes: a call that declares
+ * `afterLostState: 'run'` runs in a fresh worker, and any other call fails
+ * without running, at once when the scope holds no place. The
  * workers' folders sit in a folder named after the pool's process id, so two
  * server processes with one data directory, such as an old server that is
  * still shutting down and its replacement, never delete each other's folders.
@@ -38,13 +41,13 @@ import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { abortError, assertDelay, WorkerError, type JsonLineWorker } from './json-line-worker.ts'
 import { lowMemoryMessage, memoryShortage } from './machine.ts'
-import { STATE_LOST, untilTurn, WorkerSupervisor, type WorkerCallOptions } from './supervisor.ts'
+import { LostState, untilTurn, WorkerSupervisor, type WorkerCallOptions } from './supervisor.ts'
 import type { JsonObject, JsonValue } from './types.ts'
 
 /** Scope of the calls that name no Session; they share one worker. */
 export const SHARED_SCOPE = 'shared'
 
-/** Scopes whose lost-state notice waits for their next call; older ones are forgotten first. */
+/** Scopes whose stop waits to be told on their next calls; older ones are forgotten first. */
 const MAX_NOTICES = 256
 
 /** Name of a server process's folder in the pool root: a positive process id. */
@@ -216,8 +219,11 @@ export class WorkerPool {
   private readonly entries = new Map<string, Entry>()
   /** Calls that wait for a worker for their scope, in arrival order. */
   private readonly waiting: Waiter[] = []
-  /** Why a scope's worker stopped, told on the scope's next call. */
-  private readonly notices = new Map<string, WorkerError>()
+  /**
+   * Stops of the workers of scopes that hold no place, which no call has told the scope about; a scope's next call that
+   * gets a place hands its stop to the scope's new supervisor.
+   */
+  private readonly notices = new Map<string, LostState>()
   /** Stops of released workers that have not finished yet. */
   private readonly stopping = new Set<Promise<void>>()
   /**
@@ -279,21 +285,25 @@ export class WorkerPool {
    * budget leaves of `maxTimeoutMs`; it may take the place of a scope whose worker has had no call for
    * `reclaimIdleMs`, which stops that worker. The call then runs with its whole budget, which the wait for the
    * scope's earlier calls spends and a start of the scope's worker does not, unless the start leaves less of
-   * `callDeadlineMs` since the call's arrival: the call then runs with what is left.
+   * `callDeadlineMs` since the call's arrival: the call then runs with what is left. After a stop of the scope's worker
+   * that lost its state and that the scope was not told about, a call that declares `afterLostState: 'run'` runs in a
+   * fresh worker, the first such call handing the notice to its `onLostState`, as {@link WorkerSupervisor} describes.
    * @param scope - `session:<id>` or {@link SHARED_SCOPE}.
    * @param method - worker method name.
    * @param params - method parameters.
-   * @param options - budget and cancellation.
+   * @param options - budget, cancellation, and what the call does after a stop that lost the worker's state.
    * @returns the worker's result.
-   * @throws WorkerError `WORKER_EXITED` once after the scope's worker stopped without a running call, and when the
-   *   pool closes; `WORKER_TIMEOUT` without running when the wait for a place runs out, or when the waits and a start
-   *   of the scope's worker leave no time before `callDeadlineMs`; `LOW_MEMORY` when a start finds less than
-   *   `minAvailableMemoryBytes` available after stopping the idle workers of other scopes; the errors of
-   *   {@link WorkerSupervisor.call}. A cancellation while the call waits rejects with the abort reason.
+   * @throws WorkerError `WORKER_EXITED` without running, for a call that does not declare `afterLostState: 'run'`,
+   *   after the scope's worker stopped without a running call and before the scope was told, and when the pool closes;
+   *   `WORKER_TIMEOUT` without running when the wait for a place runs out, or when the waits and a start of the scope's
+   *   worker leave no time before `callDeadlineMs`; `LOW_MEMORY` when a start finds less than `minAvailableMemoryBytes`
+   *   available after stopping the idle workers of other scopes; the errors of {@link WorkerSupervisor.call}. A
+   *   cancellation while the call waits rejects with the abort reason.
    * @throws RangeError when `timeoutMs` is out of range or exceeds `maxTimeoutMs`.
    */
   async call(
-    scope: string, method: string, params: JsonObject, options: Pick<WorkerCallOptions, 'timeoutMs' | 'signal'> = {},
+    scope: string, method: string, params: JsonObject,
+    options: Pick<WorkerCallOptions, 'timeoutMs' | 'signal' | 'afterLostState' | 'onLostState'> = {},
   ): Promise<JsonValue> {
     if (this.closed) throw new WorkerError('WORKER_EXITED', `The ${this.options.app} server is shutting down.`)
     // The supervisor compares the deadline with `performance.now()`, which the `now` option does not replace.
@@ -301,10 +311,11 @@ export class WorkerPool {
     const timeoutMs = options.timeoutMs ?? this.options.requestTimeoutMs
     assertDelay('timeoutMs', timeoutMs)
     assertWithin('timeoutMs', timeoutMs, this.options.maxTimeoutMs)
-    const notice = this.notices.get(scope)
-    if (notice !== undefined) {
+    // A scope with a stop to tell holds no place; a call that cannot run after it fails without waiting for one.
+    const lost = this.notices.get(scope)
+    if (lost !== undefined && options.afterLostState !== 'run') {
       this.notices.delete(scope)
-      throw notice
+      throw lost.failure()
     }
     const existing = this.entries.get(scope)
     const entry = existing === undefined
@@ -314,6 +325,7 @@ export class WorkerPool {
     try {
       return await entry.supervisor.call(method, params, {
         signal: options.signal, timeoutMs, deadline: callDeadlineMs === undefined ? undefined : arrived + callDeadlineMs,
+        afterLostState: options.afterLostState, onLostState: options.onLostState,
       })
     } finally {
       this.leave(entry)
@@ -471,7 +483,7 @@ export class WorkerPool {
         const idle = this.leastRecentlyUsedIdle(entry => entry.reclaimable)
         if (idle === undefined) return undefined
         void this.retire(idle, `The ${this.options.app} worker of this conversation was stopped after `
-          + `${describeDuration(this.now() - idle.lastUsed)} without calls to make room for another conversation; ${STATE_LOST}.`)
+          + `${describeDuration(this.now() - idle.lastUsed)} without calls to make room for another conversation`)
       }
     }
     return this.createEntry(key)
@@ -491,10 +503,13 @@ export class WorkerPool {
       + `the tool again later, or have fewer agents use ${app} at the same time.`)
   }
 
+  /** A new entry for a scope, whose supervisor takes over the stop that the scope's calls have not been told about. */
   private createEntry(key: string): Entry {
     this.serial += 1
     const scope: AppWorkerScope = { key, directory: join(this.folder, String(this.serial)) }
     const notes: string[] = []
+    const lost = this.notices.get(key)
+    this.notices.delete(key)
     const entry: Entry = {
       scope,
       notes,
@@ -503,6 +518,7 @@ export class WorkerPool {
         closeGraceMs: this.options.closeGraceMs,
         // The scope keeps its place while a call runs; otherwise a waiting call may take it now.
         onExit: () => { this.admitWaiting() },
+        lost,
       }),
       active: 0,
       lastUsed: this.now(),
@@ -546,7 +562,7 @@ export class WorkerPool {
       const idle = this.leastRecentlyUsedIdle(entry => entry.scope.key !== key && entry.supervisor.running)
       if (idle === undefined) throw new WorkerError('LOW_MEMORY', lowMemoryMessage(`a ${this.options.app} worker`, shortage))
       await untilTurn(this.release(idle, `The ${this.options.app} worker of this conversation was stopped to free memory for another `
-        + `conversation; ${STATE_LOST}.`), signal)
+        + 'conversation'), signal)
     }
   }
 
@@ -568,7 +584,7 @@ export class WorkerPool {
       entry.idle = undefined
       if (entry.active === 0 && this.entries.get(entry.scope.key) === entry) {
         void this.release(entry, `The ${this.options.app} worker of this conversation stopped after ${describeDuration(this.options.idleTimeoutMs)} `
-          + `without calls; ${STATE_LOST}.`)
+          + 'without calls')
       }
     }, this.options.idleTimeoutMs)
     entry.idle.unref()
@@ -584,7 +600,8 @@ export class WorkerPool {
 
   /**
    * Remove a scope's entry, stop its worker in the background, and admit the waiting calls that its place lets go
-   * ahead; the scope's next call is told about the stop as {@link WorkerPool.retire} describes.
+   * ahead; the scope's next calls are told about the stop as {@link WorkerPool.retire} describes.
+   * @param notice - what stopped the worker, which the scope is told.
    * @returns settles once the worker stopped and its folder is gone; it never rejects.
    */
   private release(entry: Entry, notice: string): Promise<void> {
@@ -594,16 +611,17 @@ export class WorkerPool {
   }
 
   /**
-   * Remove a scope's entry and stop its worker in the background. The scope's next call is told about a stop of the
-   * worker that no call has heard of yet, such as an exit between calls, or else, when the worker is running, about
-   * the stop with `notice`.
+   * Remove a scope's entry and stop its worker in the background. The scope's next calls are told about a stop of the
+   * worker that no call has told the scope about yet, such as an exit between calls, or else, when the worker is
+   * running, about this stop, which `notice` names.
+   * @param notice - what stops the worker, such as an idle stop, or `undefined` for a scope that gives its place up.
    * @returns settles once the worker stopped and its folder is gone; it never rejects.
    */
   private retire(entry: Entry, notice: string | undefined): Promise<void> {
     this.entries.delete(entry.scope.key)
     this.disarm(entry)
-    const told = entry.supervisor.takeNotice()
-      ?? (entry.supervisor.running && notice !== undefined ? new WorkerError('WORKER_EXITED', notice) : undefined)
+    const told = entry.supervisor.takeLostState()
+      ?? (entry.supervisor.running && notice !== undefined ? new LostState(notice) : undefined)
     if (told !== undefined) {
       this.notices.delete(entry.scope.key)
       this.notices.set(entry.scope.key, told)

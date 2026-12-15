@@ -20,6 +20,7 @@ import type { StdioServerHandle, StdioServerTransport } from '@modelcontextproto
 import { z } from 'zod'
 import { WorkerError } from './json-line-worker.ts'
 import { SESSION_SCOPE_CAPABILITY, sessionOf } from './session-scope.ts'
+import type { AfterLostState } from './supervisor.ts'
 
 const MiB = 1024 * 1024
 
@@ -88,6 +89,15 @@ export interface AppTool<S extends z.ZodRawShape> {
   /** Zod shape of the tool's arguments. */
   readonly input: S
   /**
+   * What a call of the tool does when the calling Session's worker stopped since the Session was last told, losing the
+   * state that its earlier calls left in it, such as open files, a scene, or defined variables, which
+   * `runAppMcpServer` applies to the tool's worker calls: `fail` for a tool whose meaning depends on that state, whose
+   * call then fails without running and says so; `run` for a tool that needs none of it, such as one that replaces the
+   * state, only reads all of it, or does not use it, whose call then runs in a fresh worker, and a call that tells the
+   * Session about the stop starts its result with the notice.
+   */
+  readonly afterLostState: AfterLostState
+  /**
    * Run the tool. A thrown error becomes an error result whose text carries
    * the message and, for a `WorkerError`, its code, the end of the traceback,
    * and recent worker output.
@@ -126,12 +136,12 @@ export interface AppMcpServerOptions {
   /** The tools; their names must be unique. */
   readonly tools: readonly AppTool<z.ZodRawShape>[]
   /**
-   * The tools of one calling Session. When given, the server lists the Session scope capability, so the Host's MCP
-   * client names the calling Session in each tool call, and each call runs the tool of its name that this function
-   * returns for that Session's id, or for `undefined` when the call names no Session; `tools` then only sets what the
-   * server lists.
+   * The tool that runs one call of a calling Session. When given, the server lists the Session scope capability, so the
+   * Host's MCP client names the calling Session in each tool call, and each call runs the tool that this function
+   * returns for that Session's id, or for `undefined` when the call names no Session, and the name of the called tool;
+   * `tools` then sets what the server lists, and runs a call for which this function returns none.
    */
-  readonly scopedTools?: ((session: string | undefined) => ReadonlyMap<string, AppTool<z.ZodRawShape>>) | undefined
+  readonly scopedTool?: ((session: string | undefined, name: string) => AppTool<z.ZodRawShape> | undefined) | undefined
   /** Runs once at shutdown, before the process exits, to stop the worker; awaited at most 10 s. */
   readonly onClose?: (() => Promise<void>) | undefined
   /** Process resources to serve on; omission binds the current process. */
@@ -199,9 +209,9 @@ function routeConsole(stderr: Writable): () => void {
 }
 
 function createServer(Server: typeof McpServer, options: AppMcpServerOptions): McpServer {
-  const { scopedTools } = options
+  const { scopedTool } = options
   const server = new Server({ name: options.name, version: options.version }, {
-    capabilities: { tools: {}, ...scopedTools === undefined ? {} : { experimental: { [SESSION_SCOPE_CAPABILITY]: {} } } },
+    capabilities: { tools: {}, ...scopedTool === undefined ? {} : { experimental: { [SESSION_SCOPE_CAPABILITY]: {} } } },
     instructions: options.instructions,
   })
   for (const tool of options.tools) {
@@ -210,7 +220,7 @@ function createServer(Server: typeof McpServer, options: AppMcpServerOptions): M
       description: tool.description,
       inputSchema: z.object(tool.input),
     }, (args, context) => {
-      const scoped = scopedTools === undefined ? tool : scopedTools(sessionOf(context.mcpReq._meta)).get(tool.name) ?? tool
+      const scoped = scopedTool === undefined ? tool : scopedTool(sessionOf(context.mcpReq._meta), tool.name) ?? tool
       return respond(scoped, args, context.mcpReq.signal)
     })
   }
@@ -291,8 +301,12 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** Model-facing text for a tool failure: the message, plus code, traceback, and worker output for a `WorkerError`. */
-function describeFailure(error: unknown): string {
+/**
+ * Model-facing text for a tool failure: the message, plus code, traceback, and worker output for a `WorkerError`.
+ * @param error - what the tool threw.
+ * @returns the text of the error result.
+ */
+export function describeFailure(error: unknown): string {
   if (!(error instanceof WorkerError)) return messageOf(error)
   const parts = [error.message]
   if (error.traceback !== undefined) parts.push(lastChars(error.traceback, TRACEBACK_CHARS))

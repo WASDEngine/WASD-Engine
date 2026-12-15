@@ -480,6 +480,7 @@ export function editVideoTool(dependencies: AppToolDependencies, scripts: Pick<B
   const maxTimeoutSeconds = Math.max(1, Math.floor(dependencies.maxTimeoutMs / 1000))
   return defineAppTool({
     name: 'edit_video',
+    afterLostState: 'run',
     title: 'Edit a video',
     description: 'Cut video clips (.mp4, .mov, .webm, .mkv, animated .gif), images (.png, .jpg, .webp), and color cards into an .mp4 video with '
       + 'titles, captions, narration, music, and sound effects (.mp3, .wav, .ogg, .flac, .m4a), in a Blender process of its own: for '

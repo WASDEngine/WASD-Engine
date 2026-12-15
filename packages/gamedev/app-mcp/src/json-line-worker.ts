@@ -97,6 +97,8 @@ export interface WorkerErrorDetails {
   readonly traceback?: string | undefined
   /** Recent worker stdout and stderr. */
   readonly logTail?: string | undefined
+  /** Whether a `WORKER_START_FAILED` start wrote no ready line within its `readyTimeoutMs`. */
+  readonly readyTimedOut?: boolean | undefined
   /** Underlying failure. */
   readonly cause?: unknown
 }
@@ -120,6 +122,12 @@ export class WorkerError extends Error {
   readonly traceback: string | undefined
   /** Recent worker stdout and stderr, when the failure concerns the process. */
   readonly logTail: string | undefined
+  /**
+   * Whether a `WORKER_START_FAILED` start wrote no ready line within its `readyTimeoutMs`: the process ran and was
+   * stopped, so its program started but did not finish starting in time; false for a start that could not run it, that
+   * it ended, or that it answered with another line.
+   */
+  readonly readyTimedOut: boolean
 
   constructor(code: WorkerErrorCode, message: string, details: WorkerErrorDetails = {}) {
     super(message, details.cause === undefined ? undefined : { cause: details.cause })
@@ -127,6 +135,7 @@ export class WorkerError extends Error {
     this.remoteType = details.remoteType
     this.traceback = details.traceback
     this.logTail = details.logTail
+    this.readyTimedOut = details.readyTimedOut === true
   }
 }
 
@@ -415,7 +424,7 @@ export class JsonLineWorker {
 
     const timer = setTimeout(() => {
       this.failStart(() => new WorkerError('WORKER_START_FAILED',
-        `${this.label}: did not report ready within ${spec.readyTimeoutMs} ms`, { logTail: this.tail.text() }))
+        `${this.label}: did not report ready within ${spec.readyTimeoutMs} ms`, { logTail: this.tail.text(), readyTimedOut: true }))
     }, spec.readyTimeoutMs)
     if (signal === undefined) {
       this.disarmStart = () => { clearTimeout(timer) }

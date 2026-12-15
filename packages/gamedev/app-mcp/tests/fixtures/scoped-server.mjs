@@ -11,7 +11,7 @@ register({ tsconfig: fileURLToPath(new URL('../../../../../tsconfig.json', impor
 const { serveAppMcp } = await import('../../src/index.ts')
 
 const whoami = session => ({
-  name: 'whoami', description: 'Name the calling Session.', input: {}, run: async () => ({ text: session ?? 'shared' }),
+  name: 'whoami', description: 'Name the calling Session.', input: {}, afterLostState: 'run', run: async () => ({ text: session ?? 'shared' }),
 })
 
 await serveAppMcp({
@@ -19,5 +19,5 @@ await serveAppMcp({
   version: '1.0.0',
   instructions: 'Session-scoped fixture tools for the specs.',
   tools: [whoami(undefined)],
-  scopedTools: session => new Map([['whoami', whoami(session)]]),
+  scopedTool: (session, name) => name === 'whoami' ? whoami(session) : undefined,
 })

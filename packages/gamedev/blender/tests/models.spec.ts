@@ -221,7 +221,7 @@ describe('arguments', () => {
       .toThrow('Two models would save the same .blend file /g/X.BLEND')
   })
 
-  it('refuses missing scripts and sheet_with files, and sheet_with without sheet, before any run', async () => {
+  it('refuses missing scripts and sheet_with without sheet before any run', async () => {
     const { calls, run } = harness()
     const rat = await model('rat')
     await mkdir(join(source, 'folder.py'))
@@ -229,7 +229,6 @@ describe('arguments', () => {
     await expect(run({ models: [rat, { script: gone, glb: join(models, 'gone.glb') }, { script: join(source, 'folder.py'), glb: join(models, 'folder.glb') }] }))
       .rejects.toThrow(`These scripts do not exist: ${gone}, ${join(source, 'folder.py')}.`)
     const old = join(models, 'old.glb')
-    await expect(run({ models: [rat], sheet: join(root, 'sheet.png'), sheet_with: [old, old] })).rejects.toThrow(`These sheet_with files do not exist: ${old}.`)
     await expect(run({ models: [rat], sheet_with: [old] })).rejects.toThrow('sheet_with adds models to the sheet: set sheet too.')
     await expect(run({ models: [rat, { ...rat, glb: join(models, 'RAT.glb') }] })).rejects.toThrow('Two models have the same .glb path')
     expect(calls).toEqual([])
@@ -447,6 +446,27 @@ describe('runs', () => {
     expect(shown(result.images)).toEqual(['rat', 'crate', 'sheet'])
     expect(result.text.endsWith(`Pictures follow in this order: rat, crate. ${PICTURE_VIEWS} The last picture is the sheet, saved to ${sheet}: `
       + 'pass that file to graphics_review once the whole batch looks right.')).toBe(true)
+  })
+
+  it('leaves the sheet_with files that do not exist off the sheet, and says so', async () => {
+    const { calls, run } = harness()
+    const rat = await model('rat')
+    const sheet = join(root, 'sheet.png')
+    const barrel = join(models, 'barrel.glb')
+    const gone = join(models, 'gone.glb')
+    const lost = join(models, 'lost.glb')
+    await mkdir(models, { recursive: true })
+    await writeFile(barrel, 'glb')
+    const result = await run({ models: [rat], sheet, sheet_with: [gone, barrel, gone] })
+    expect(calls[1]!.specs).toMatchObject([{ mode: 'sheet', models: [{ name: 'rat' }, { name: 'barrel', glb: barrel }] }])
+    expect(shown(result.images)).toEqual(['rat', 'sheet'])
+    expect(result.isError).toBeUndefined()
+    expect(result.text.endsWith('pass that file to graphics_review once the whole batch looks right. This sheet_with file does not exist, so the sheet '
+      + `leaves it out: ${gone}.`)).toBe(true)
+    // With none of them there, the sheet shows the call's models alone.
+    const alone = await run({ models: [rat], sheet, sheet_with: [gone, lost] })
+    expect(calls[3]!.specs).toMatchObject([{ mode: 'sheet', models: [{ name: 'rat' }] }])
+    expect(alone.text.endsWith(`These sheet_with files do not exist, so the sheet leaves them out: ${gone}, ${lost}.`)).toBe(true)
   })
 
   it('keeps the pictures of a game project\'s sheets folder out of the game and out of git, and leaves other folders and a user\'s .gitignore alone', async () => {
@@ -977,7 +997,7 @@ describe('through the script runs', () => {
   /** The server's script runs, with `maxScripts` places, running the Node stand-in of the driver. */
   function scriptRuns(log: string, maxScripts: number): BlenderScripts {
     const options: BlenderServerOptions = {
-      dataRoot, backend: 'auto', bpyVersion: '5.2.3', pythonVersion: '3.13', uvPath: '', blenderPath: '', startupTimeoutMs: 30_000,
+      dataRoot, backend: 'auto', bpyVersion: '5.2.3', pythonVersion: '3.13', uvPath: '', blenderPath: '', startupTimeoutMs: 30_000, firstStartupTimeoutMs: 180_000,
       requestTimeoutMs: 600_000, toolCallTimeoutMs: 900_000, graceMs: 3000, maxLogBytes: 65_536, maxWorkers: 4, workerMemoryBytes: 0,
       workerCores: 0, minAvailableMemoryBytes: 0, workerIdleTimeoutMs: 600_000, workerReclaimIdleMs: 120_000, addonStore: '', maxScripts,
       scriptMemoryBytes: 0, scriptCores: 0, keptScriptResults: 20, scriptLogBytes: 1024 * 1024, executePreviewEdge: 512,

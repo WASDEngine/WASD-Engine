@@ -9,6 +9,7 @@ it('exports the library runtime and no plugin', () => {
     'AppMcpConfig',
     'AppServerOptionFields',
     'JsonLineWorker',
+    'LostState',
     'SESSION_SCOPE_CAPABILITY',
     'SESSION_SCOPE_META_KEY',
     'SHARED_SCOPE',

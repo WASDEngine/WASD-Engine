@@ -53,7 +53,7 @@ describe('replyParser', () => {
 
 describe('defineAppTool and workerParams', () => {
   it('keeps the declaration and passes only the given arguments', async () => {
-    const declared = { name: 'echo', description: 'Echo the text.', input: { text: z.string() }, run: async (args: { text: string }) => ({ text: args.text }) }
+    const declared = { name: 'echo', afterLostState: 'run' as const, description: 'Echo the text.', input: { text: z.string() }, run: async (args: { text: string }) => ({ text: args.text }) }
     const tool = defineAppTool(declared)
     expect(tool).toBe(declared)
     await expect(tool.run({ text: 'hi' }, signal)).resolves.toEqual({ text: 'hi' })

@@ -1,16 +1,28 @@
 /**
  * The worker supervisor against real fixture workers: lazy start, serialized
  * calls, budgets and the call deadline, restarts after a stop, the lost-state
- * report for every way a worker stops, cancellation, and close.
+ * report for every way a worker stops, the calls that declare that they run
+ * after such a stop and those that fail, cancellation, and close.
  */
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { JsonLineWorker, WorkerError } from '../src/json-line-worker.ts'
-import { WorkerSupervisor, type WorkerSupervisorOptions } from '../src/supervisor.ts'
+import { LostState, WorkerSupervisor, type WorkerSupervisorOptions } from '../src/supervisor.ts'
 import { workerError, workerSpec } from './harness.ts'
 
 const OPTIONS: WorkerSupervisorOptions = { requestTimeoutMs: 15_000, closeGraceMs: 2_000 }
 
+/** The end of the error of a call whose worker stopped while it ran. */
 const STATE_LOST = 'its state (open files, scene, unsaved changes) was lost, and the next call starts a fresh worker'
+
+/** The end of the error of a call that works on the state that a stop before it lost. */
+const DID_NOT_RUN = 'its state (open files, scene, unsaved changes) was lost, so this call did not run. Open or rebuild what it needs, then '
+  + 'call it again.'
+
+/** The end of the notice that a call that ran after such a stop hands to its onLostState. */
+const LOST = 'its state (open files, scene, unsaved changes) was lost.'
+
+/** The notice of an exit with code 6 between calls. */
+const EXITED = 'fake worker: exited with code 6 after the previous call'
 
 /** A supervisor over fake workers that records every worker it started; teardown closes it. */
 function supervise(mode = 'ready', options: WorkerSupervisorOptions = OPTIONS) {
@@ -92,23 +104,23 @@ describe('WorkerSupervisor', () => {
     await supervisor.call('exit-later', { code: 6 })
     await vi.waitFor(() => { expect(supervisor.running).toBe(false) })
     const notice = await workerError(supervisor.call('echo', { skipped: true }))
-    expect(notice).toMatchObject({ code: 'WORKER_EXITED', message: `fake worker: exited with code 6 after the previous call; ${STATE_LOST}` })
+    expect(notice).toMatchObject({ code: 'WORKER_EXITED', message: `${EXITED}; ${DID_NOT_RUN}` })
     expect(workers).toHaveLength(1)
     expect(await supervisor.call('echo', { fresh: true })).toEqual({ fresh: true })
     expect(workers).toHaveLength(2)
   })
 
-  it('calls onExit once the notice of an exit between calls is recorded, and hands the notice over once', async () => {
+  it('calls onExit once the stop of an exit between calls is recorded, and hands the stop over once', async () => {
     const onExit = vi.fn()
     const { supervisor, workers } = supervise('ready', { ...OPTIONS, onExit })
-    expect(supervisor.takeNotice()).toBeUndefined()
+    expect(supervisor.takeLostState()).toBeUndefined()
     await supervisor.call('exit-later', { code: 6 })
     await vi.waitFor(() => { expect(onExit).toHaveBeenCalledTimes(1) })
     expect(supervisor.running).toBe(false)
-    expect(supervisor.takeNotice()).toMatchObject({
-      code: 'WORKER_EXITED', message: `fake worker: exited with code 6 after the previous call; ${STATE_LOST}`,
-    })
-    expect(supervisor.takeNotice()).toBeUndefined()
+    const lost = supervisor.takeLostState()
+    expect(lost).toMatchObject({ stop: EXITED })
+    expect(lost?.failure()).toMatchObject({ code: 'WORKER_EXITED', message: `${EXITED}; ${DID_NOT_RUN}` })
+    expect(supervisor.takeLostState()).toBeUndefined()
     // The notice went to the owner, so the next call starts a fresh worker; a worker that a call saw exit calls nothing.
     expect(await supervisor.call('echo', { fresh: true })).toEqual({ fresh: true })
     expect((await workerError(supervisor.call('crash', { code: 3 }))).code).toBe('WORKER_EXITED')
@@ -127,9 +139,92 @@ describe('WorkerSupervisor', () => {
     await expect(running).rejects.toBe(reason)
     expect(await workers[0]!.exited).toEqual({ code: null, signal: 'SIGKILL' })
     const notice = await workerError(supervisor.call('echo', {}))
-    expect(notice).toMatchObject({ code: 'WORKER_EXITED', message: `fake worker: was stopped when call "sleep" was cancelled; ${STATE_LOST}` })
+    expect(notice).toMatchObject({ code: 'WORKER_EXITED', message: `fake worker: was stopped when call "sleep" was cancelled; ${DID_NOT_RUN}` })
     expect(await supervisor.call('echo', { fresh: true })).toEqual({ fresh: true })
     expect(workers).toHaveLength(2)
+  })
+
+  it('runs a call that declares run in a fresh worker after an exit between calls, and hands it the notice', async () => {
+    const { supervisor, workers } = supervise()
+    await supervisor.call('exit-later', { code: 6 })
+    await vi.waitFor(() => { expect(supervisor.running).toBe(false) })
+    const onLostState = vi.fn()
+    expect(await supervisor.call('echo', { ran: true }, { afterLostState: 'run', onLostState })).toEqual({ ran: true })
+    expect(onLostState).toHaveBeenCalledExactlyOnceWith(`${EXITED}; ${LOST}`)
+    expect(workers).toHaveLength(2)
+    // The caller was told, so the owner gets no stop to tell, and a call that works on the state runs in the fresh worker.
+    expect(supervisor.takeLostState()).toBeUndefined()
+    expect(await supervisor.call('echo', { told: true })).toEqual({ told: true })
+    expect(workers).toHaveLength(2)
+  })
+
+  it('runs a call that declares run in a fresh worker after a cancelled running call, and hands it the notice', async () => {
+    const { supervisor, workers } = supervise()
+    const controller = new AbortController()
+    const running = supervisor.call('sleep', { ms: 60_000 }, { signal: controller.signal })
+    await vi.waitFor(() => { expect(supervisor.running).toBe(true) })
+    setTimeout(() => { controller.abort(new Error('the user pressed stop')) }, 50)
+    await expect(running).rejects.toThrow('the user pressed stop')
+    const onLostState = vi.fn()
+    expect(await supervisor.call('echo', { ran: true }, { afterLostState: 'run', onLostState })).toEqual({ ran: true })
+    expect(onLostState).toHaveBeenCalledExactlyOnceWith(`fake worker: was stopped when call "sleep" was cancelled; ${LOST}`)
+    expect(workers).toHaveLength(2)
+  })
+
+  it('fails every call that declares fail and was issued before the caller was told, and runs the later ones', async () => {
+    const { supervisor, workers } = supervise()
+    await supervisor.call('exit-later', { code: 6 })
+    await vi.waitFor(() => { expect(supervisor.running).toBe(false) })
+    const first = vi.fn()
+    const second = vi.fn()
+    const [ran, refused, alsoRan, alsoRefused] = await Promise.allSettled([
+      supervisor.call('echo', { first: true }, { afterLostState: 'run', onLostState: first }),
+      supervisor.call('echo', {}),
+      supervisor.call('echo', { second: true }, { afterLostState: 'run', onLostState: second }),
+      supervisor.call('echo', {}, { afterLostState: 'fail' }),
+    ])
+    // The first call that runs tells the caller; the calls issued with it act on the stop, and only it hands the notice over.
+    expect(ran).toEqual({ status: 'fulfilled', value: { first: true } })
+    expect(alsoRan).toEqual({ status: 'fulfilled', value: { second: true } })
+    for (const result of [refused, alsoRefused]) {
+      expect(result).toMatchObject({ status: 'rejected', reason: { code: 'WORKER_EXITED', message: `${EXITED}; ${DID_NOT_RUN}` } })
+    }
+    expect(first).toHaveBeenCalledOnce()
+    expect(second).not.toHaveBeenCalled()
+    expect(await supervisor.call('echo', { later: true })).toEqual({ later: true })
+    expect(workers).toHaveLength(2)
+  })
+
+  it('leaves the stop for the next calls when a call that declares run does not get to send its request', async () => {
+    const { supervisor, workers } = supervise()
+    await supervisor.call('exit-later', { code: 6 })
+    await vi.waitFor(() => { expect(supervisor.running).toBe(false) })
+    const onLostState = vi.fn()
+    // The call's deadline passed before its fresh worker started, so the call did not run.
+    const late = await workerError(supervisor.call('echo', {}, { afterLostState: 'run', onLostState, deadline: performance.now() }))
+    expect(late.code).toBe('WORKER_TIMEOUT')
+    expect(onLostState).not.toHaveBeenCalled()
+    expect(await workerError(supervisor.call('echo', {}))).toMatchObject({ code: 'WORKER_EXITED', message: `${EXITED}; ${DID_NOT_RUN}` })
+    // The worker that the late call started runs the next call.
+    expect(await supervisor.call('echo', { fresh: true })).toEqual({ fresh: true })
+    expect(workers).toHaveLength(2)
+  })
+
+  it('acts on a stop of an earlier worker that it is given, as on a stop of its own worker', async () => {
+    const earlier = new LostState('The Fake worker of this conversation stopped after 30 minutes without calls')
+    const refusing = supervise('ready', { ...OPTIONS, lost: earlier })
+    expect(await workerError(refusing.supervisor.call('echo', {}))).toMatchObject({ code: 'WORKER_EXITED', message: `${earlier.stop}; ${DID_NOT_RUN}` })
+    expect(refusing.workers).toHaveLength(0)
+    const running = supervise('ready', { ...OPTIONS, lost: earlier })
+    const onLostState = vi.fn()
+    expect(await running.supervisor.call('echo', { ran: true }, { afterLostState: 'run', onLostState })).toEqual({ ran: true })
+    expect(onLostState).toHaveBeenCalledExactlyOnceWith(`${earlier.stop}; ${LOST}`)
+    // A call without onLostState runs the same way, and the notice goes nowhere.
+    const unheard = supervise('ready', { ...OPTIONS, lost: earlier })
+    expect(await unheard.supervisor.call('echo', { ran: true }, { afterLostState: 'run' })).toEqual({ ran: true })
+    expect(await unheard.supervisor.call('echo', { told: true })).toEqual({ told: true })
+    const untold = supervise('ready', { ...OPTIONS, lost: earlier })
+    expect(untold.supervisor.takeLostState()).toBe(earlier)
   })
 
   it('leaves the worker alone when a queued call is cancelled', async () => {
@@ -254,7 +349,7 @@ describe('WorkerSupervisor', () => {
     await supervisor.call('exit-later', { code: 6 })
     await vi.waitFor(() => { expect(supervisor.running).toBe(false) })
     expect(await supervisor.stop()).toBe(false)
-    expect(supervisor.takeNotice()).toBeUndefined()
+    expect(supervisor.takeLostState()).toBeUndefined()
     expect(await supervisor.call('echo', { fresh: true })).toEqual({ fresh: true })
     expect(workers).toHaveLength(2)
   })

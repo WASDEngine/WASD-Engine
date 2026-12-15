@@ -375,7 +375,8 @@ export class GimpWorkers<W extends { readonly ready: WorkerReady }> {
    * @returns the ready worker.
    * @throws GimpSetupError with installation instructions when no runtime is shipped and GIMP 3 is not installed, and
    *   the errors of {@link findGimp}; WorkerError `WORKER_START_FAILED` when the worker does not start, which for an
-   *   unpacked runtime says how to unpack it again.
+   *   unpacked runtime says how to unpack it again, unless GIMP ran but did not report ready in time, which says
+   *   nothing about its files.
    */
   async start(signal: AbortSignal, scope: AppWorkerScope): Promise<W> {
     const { host } = this.dependencies
@@ -391,7 +392,7 @@ export class GimpWorkers<W extends { readonly ready: WorkerReady }> {
         readyTimeoutMs: this.options.readyTimeoutMs, logTailBytes: this.options.maxLogBytes,
       }, signal)
     } catch (error) {
-      if (gimp.repair === '' || !(error instanceof WorkerError) || error.code !== 'WORKER_START_FAILED') throw error
+      if (gimp.repair === '' || !(error instanceof WorkerError) || error.code !== 'WORKER_START_FAILED' || error.readyTimedOut) throw error
       throw new WorkerError(error.code, `${error.message}. ${gimp.repair}`, { logTail: error.logTail, cause: error })
     }
     const details = [

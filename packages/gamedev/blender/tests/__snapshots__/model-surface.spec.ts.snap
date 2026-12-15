@@ -172,47 +172,54 @@ exports[`pins the tool declarations > tool declarations 1`] = `
           "type": "string",
         },
         "preview": {
-          "additionalProperties": false,
-          "description": "A small preview after the code, as render_preview renders it, at 512 pixels a view in an image at most 768 pixels a side; {} renders the iso solid preview. For a closer look, call render_preview.",
-          "properties": {
-            "objects": {
-              "description": "Objects to frame and show with their children; omit for the whole scene.",
-              "items": {
-                "maxLength": 255,
-                "minLength": 1,
-                "type": "string",
+          "anyOf": [
+            {
+              "type": "boolean",
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "objects": {
+                  "description": "Objects to frame and show with their children; omit for the whole scene.",
+                  "items": {
+                    "maxLength": 255,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "maxItems": 300,
+                  "minItems": 1,
+                  "type": "array",
+                },
+                "shading": {
+                  "description": "solid (default) or material.",
+                  "enum": [
+                    "solid",
+                    "material",
+                  ],
+                  "type": "string",
+                },
+                "views": {
+                  "description": "Several directions in one image instead of view, such as ["front", "right", "top", "iso"], tiled left to right and top to bottom.",
+                  "items": {
+                    "enum": [
+                      "iso",
+                      "front",
+                      "back",
+                      "left",
+                      "right",
+                      "top",
+                    ],
+                    "type": "string",
+                  },
+                  "maxItems": 6,
+                  "minItems": 1,
+                  "type": "array",
+                },
               },
-              "maxItems": 300,
-              "minItems": 1,
-              "type": "array",
+              "type": "object",
             },
-            "shading": {
-              "description": "solid (default) or material.",
-              "enum": [
-                "solid",
-                "material",
-              ],
-              "type": "string",
-            },
-            "views": {
-              "description": "Several directions in one image instead of view, such as ["front", "right", "top", "iso"], tiled left to right and top to bottom.",
-              "items": {
-                "enum": [
-                  "iso",
-                  "front",
-                  "back",
-                  "left",
-                  "right",
-                  "top",
-                ],
-                "type": "string",
-              },
-              "maxItems": 6,
-              "minItems": 1,
-              "type": "array",
-            },
-          },
-          "type": "object",
+          ],
+          "description": "A small preview after the code, as render_preview renders it, at 512 pixels a view in an image at most 768 pixels a side; true or {} renders the iso solid preview. For a closer look, call render_preview.",
         },
         "timeout_seconds": {
           "description": "Seconds before Blender is stopped and restarted (default 600).",
@@ -526,7 +533,7 @@ exports[`pins the tool declarations > tool declarations 1`] = `
     "title": "Render",
   },
   {
-    "description": "Read Blender Python API documentation from the running Blender: a type (bpy.types.Object), a property or function (bpy.types.Object.location), an operator (bpy.ops.mesh.primitive_cube_add) or operator module (bpy.ops.mesh), bpy.data and bpy.context members, or mathutils, bmesh, and bpy_extras names. Shows types, defaults, ranges, enum items, parameters, and descriptions for this Blender version.",
+    "description": "Read Blender Python API documentation from the running Blender: a type (bpy.types.Object), a property or function (bpy.types.Object.location), also through other properties (bpy.types.Scene.render.engine), an operator (bpy.ops.mesh.primitive_cube_add) or operator module (bpy.ops.mesh), bpy.data and bpy.context members, or mathutils, bmesh, and bpy_extras names. Shows types, defaults, ranges, enum items, parameters, and descriptions for this Blender version.",
     "input": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,

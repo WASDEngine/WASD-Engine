@@ -237,6 +237,7 @@ function withOutput(lines: readonly string[], output: string): string {
 function renderAudioTool(dependencies: AppToolDependencies): AppTool<z.ZodRawShape> {
   return defineAppTool({
     name: 'render_audio',
+    afterLostState: 'fail',
     title: 'Render sound to a file',
     description: 'Evaluate SuperCollider code and render its value offline with scsynth into an audio file of exactly duration seconds, '
       + 'then report its levels, loudness, silence, and spectrum; picture adds a waveform and spectrogram image. The value can be a UGen graph '
@@ -277,6 +278,7 @@ function renderAudioTool(dependencies: AppToolDependencies): AppTool<z.ZodRawSha
 function analyzeAudioTool(dependencies: AppToolDependencies): AppTool<z.ZodRawShape> {
   return defineAppTool({
     name: 'analyze_audio',
+    afterLostState: 'run',
     title: 'Analyze an audio file',
     description: 'Report the format, levels, loudness, silence, and spectrum of an audio file that SuperCollider can read (such as .wav, .aiff, '
       + `.flac, or .ogg); picture adds a waveform and spectrogram image. A window between start and end, at most ${String(MAX_ANALYSIS_SECONDS)} s long, is analyzed.`,
@@ -304,6 +306,7 @@ function analyzeAudioTool(dependencies: AppToolDependencies): AppTool<z.ZodRawSh
 function executeSclangTool(dependencies: AppToolDependencies): AppTool<z.ZodRawShape> {
   return defineAppTool({
     name: 'execute_sclang',
+    afterLostState: 'fail',
     title: 'Run SuperCollider code',
     description: 'Run SuperCollider language code in the persistent interpreter, inside a Routine so that .wait works. Returns the value of the last '
       + 'expression as code and the text the code posted (postln). Use it to define SynthDefs with .add, build patterns and data, and inspect state.',
@@ -381,6 +384,7 @@ async function describeClasses(reply: z.infer<typeof ClassInfoReply>): Promise<s
 function classInfoTool(dependencies: AppToolDependencies): AppTool<z.ZodRawShape> {
   return defineAppTool({
     name: 'class_info',
+    afterLostState: 'run',
     title: 'Look up SuperCollider classes',
     description: 'Describe SuperCollider classes, such as UGens, patterns, and Env: their superclasses, the methods each class defines with '
       + 'argument names and defaults, and their help text. With search instead of names, list the classes whose name or help summary contains the text.',

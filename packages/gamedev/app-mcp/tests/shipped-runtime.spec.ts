@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { mkdir, readdir, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 import type { CommandArgv, CommandOptions, CommandResult } from '../src/setup-host.ts'
 import {
@@ -345,6 +345,56 @@ describe('moveIntoPlace', () => {
       if (renames !== 2) throw new Error('directory not empty')
     })
     await expect(moveIntoPlace(raced, 'C:\\built', target, failure)).resolves.toBeUndefined()
+  })
+
+  /** An error with the code that Node gives a failed rename. */
+  const refused = (code: string): Error => Object.assign(new Error(`${code}: rename refused`), { code })
+
+  it('tries a rename that Windows refuses while a program holds a file inside the folder again, sooner at first', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    let refusals = 0
+    const host = new FakeUnpackHost(undefined, undefined, () => {
+      refusals++
+      if (refusals <= 3) throw refused(['EPERM', 'EACCES', 'EBUSY'][refusals - 1]!)
+    })
+    const moving = moveIntoPlace(host, 'C:\\built', target, failure)
+    await vi.advanceTimersByTimeAsync(699)
+    expect(refusals).toBe(3)
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(moving).resolves.toBeUndefined()
+    expect(host.renamed).toEqual([['C:\\built', UNPACKED]])
+  })
+
+  it('gives up on a held folder after about 10 s and reports the refusal', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    let attempts = 0
+    // Nothing is at the final path, so moving it aside fails as Windows fails a missing folder.
+    const host = new FakeUnpackHost(undefined, undefined, (from) => {
+      if (from === UNPACKED) throw refused('ENOENT')
+      attempts++
+      throw refused('EBUSY')
+    })
+    const moving = moveIntoPlace(host, 'C:\\built', target, failure)
+    const failed = expect(moving).rejects.toThrow('failed: EBUSY: rename refused')
+    await vi.advanceTimersByTimeAsync(9999)
+    expect(attempts).toBe(8)
+    await vi.advanceTimersByTimeAsync(1)
+    await failed
+    expect(attempts).toBe(9)
+  })
+
+  it('does not wait when a folder is at the destination, which Windows refuses with the same codes', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    let renames = 0
+    const host = new FakeUnpackHost(undefined, undefined, () => { if (renames++ === 0) throw refused('EPERM') })
+    host.runtimeEntries = ['3.2.8-wasd.1']
+    await expect(moveIntoPlace(host, 'C:\\built', target, failure)).resolves.toBeUndefined()
+    expect(vi.getTimerCount()).toBe(0)
+    const [[from], [built, to]] = host.renamed as [[string, string], [string, string]]
+    expect([from, built, to]).toEqual([UNPACKED, 'C:\\built', UNPACKED])
   })
 })
 

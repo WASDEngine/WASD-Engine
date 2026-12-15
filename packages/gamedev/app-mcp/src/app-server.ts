@@ -12,9 +12,10 @@ import type { z } from 'zod'
 import { JsonLineWorker, type JsonLineWorkerSpec, type WorkerReady } from './json-line-worker.ts'
 import { nodeMachine, processLimit, type MachineResources } from './machine.ts'
 import { materializePayload } from './materialize.ts'
-import { serveAppMcp, type AppMcpProcess, type AppTool } from './mcp-server.ts'
+import { describeFailure, serveAppMcp, type AppMcpProcess, type AppTool, type AppToolResult } from './mcp-server.ts'
 import { RESULT_RESERVE_MS, TOOL_CALL_RESERVE_MS, decodeServerOptions, type AppServerOptions } from './options.ts'
 import { SHARED_SCOPE, WorkerPool, type AppWorkerScope, type WorkerPoolFiles } from './pool.ts'
+import type { WorkerCallOptions } from './supervisor.ts'
 import type { AppToolDependencies } from './tools.ts'
 import type { JsonObject } from './types.ts'
 
@@ -71,7 +72,8 @@ export interface AppMcpServerDefinition<O extends AppServerOptions, W extends Ap
    */
   readonly workers: (options: O, dependencies: AppWorkerDependencies) => W
   /**
-   * Build the tools of one calling Session.
+   * Build the tools of one calling Session. The server builds them once for its tool list and once for each tool call,
+   * and runs the called tool of that build; the names and declarations must be the same in every build.
    * @param dependencies - worker access, setup notes, the data directory, and request budgets.
    * @param workers - the worker starter that `workers` created, which the server process keeps for its lifetime.
    * @param options - the validated options.
@@ -86,7 +88,9 @@ export interface AppMcpServerDefinition<O extends AppServerOptions, W extends Ap
  * which runs at most `processLimit` of `maxWorkers`, `workerMemoryBytes`, and `workerCores` on this computer, starts
  * none while the computer has less than `minAvailableMemoryBytes` available, and stops a Session's worker after
  * `workerIdleTimeoutMs` without calls, for a waiting call of another Session after `workerReclaimIdleMs` without
- * calls, or when a tool of that Session asks with `stopWorker`; calls that name no Session share one worker. A
+ * calls, or when a tool of that Session asks with `stopWorker`; calls that name no Session share one worker. Each
+ * worker call of a tool call carries the tool's `afterLostState`, and a tool call whose worker call tells the Session
+ * about a stop that lost the worker's state starts its result, or its error, with the notice. A
  * worker's request budget is `requestTimeoutMs` and its shutdown grace `graceMs`; the pool starts a worker through `workers` on
  * the Session's first call, after copying the worker script with `materializePayload`, and gives it
  * a numbered folder in `<dataRoot>/workers/<pid>/`, the folder of the server process. The pool and the tools get
@@ -131,24 +135,60 @@ export async function runAppMcpServer<O extends AppServerOptions, W extends AppW
     files,
   })
   await pool.prepare()
-  const toolsOf = (scope: string): ReadonlyMap<string, AppTool<z.ZodRawShape>> => new Map(definition.tools({
-    call: async (method, params, callOptions) => await pool.call(scope, method, params, callOptions),
+  const toolsOf = (
+    scope: string, lostState: Pick<WorkerCallOptions, 'afterLostState' | 'onLostState'>,
+  ): readonly AppTool<z.ZodRawShape>[] => definition.tools({
+    call: async (method, params, callOptions) => await pool.call(scope, method, params, { ...callOptions, ...lostState }),
     takeNotes: () => pool.takeNotes(scope),
     stopWorker: async signal => await pool.stopWorker(scope, signal),
     dataRoot: options.dataRoot,
     requestTimeoutMs: options.requestTimeoutMs,
     maxTimeoutMs,
-  }, workers, options).map(tool => [tool.name, tool]))
+  }, workers, options)
+  const listed = toolsOf(SHARED_SCOPE, {})
+  const declared = new Map(listed.map(tool => [tool.name, tool.afterLostState]))
   await serveAppMcp({
     name: definition.name,
     version: definition.version,
     instructions: definition.instructions,
-    tools: [...toolsOf(SHARED_SCOPE).values()],
-    scopedTools: session => toolsOf(session === undefined ? SHARED_SCOPE : `session:${session}`),
+    tools: listed,
+    scopedTool: (session, name) => {
+      const afterLostState = declared.get(name)
+      if (afterLostState === undefined) return undefined
+      const notices: string[] = []
+      const tools = toolsOf(session === undefined ? SHARED_SCOPE : `session:${session}`, {
+        afterLostState, onLostState: (notice) => { notices.push(notice) },
+      })
+      const tool = tools.find(candidate => candidate.name === name)
+      return tool === undefined ? undefined : withLostStateNotices(tool, notices)
+    },
     onClose: async () => {
       workers.close?.()
       await pool.close()
     },
     process: io,
   })
+}
+
+/**
+ * A tool whose result, or error result, starts with the notices of stops that lost the worker's state, which its
+ * worker calls gather in `notices` as they tell the Session about them.
+ * @param tool - the tool of one tool call.
+ * @param notices - the notices that the tool call's worker calls hand over.
+ * @returns the tool with the notices first, separated by blank lines.
+ */
+function withLostStateNotices(tool: AppTool<z.ZodRawShape>, notices: readonly string[]): AppTool<z.ZodRawShape> {
+  return {
+    ...tool,
+    run: async (args, signal) => {
+      let result: AppToolResult
+      try {
+        result = await tool.run(args, signal)
+      } catch (error) {
+        if (notices.length === 0) throw error
+        return { text: [...notices, describeFailure(error)].join('\n\n'), isError: true }
+      }
+      return notices.length === 0 ? result : { ...result, text: [...notices, result.text].join('\n\n') }
+    },
+  }
 }

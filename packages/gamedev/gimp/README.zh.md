@@ -73,7 +73,9 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 | `graceMs` | `3,000` | 工作进程在收到 `shutdown` 请求后、再在收到 SIGTERM 后各有这么长时间退出，之后收到 SIGKILL |
 | `maxLogBytes` | `65,536` | 为错误消息保留的最近 GIMP 输出的字节数 |
 | `maxWorkers` | `4` | 同时运行的 GIMP 工作进程上限，每个调用的 Session 一个，取值 1 到 16 |
-| `workerIdleTimeoutMs` | `600,000` | Session 的 GIMP 工作进程在没有调用多长时间后停止，其打开的图像随之丢失 |
+| `workerMemoryBytes` | `8,589,934,592`（8 GiB） | 每个 GIMP 工作进程所需的电脑物理内存，与 `workerCores` 一起决定电脑的工作进程上限（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）；WASDEngine overlay 设为 1 GiB（[进程上限](../../../docs/subsystems/gamedev.zh.md#process-limits)） |
+| `workerCores` | `4` | 每个 GIMP 工作进程所需的电脑逻辑处理器数；WASDEngine overlay 设为 1 |
+| `workerIdleTimeoutMs` | `1,800,000` | Session 的 GIMP 工作进程在没有调用多长时间后停止，其打开的图像随之丢失 |
 | `workerReclaimIdleMs` | `120,000` | Session 的 GIMP 工作进程没有调用多长时间后，另一个 Session 正在等待工作进程的调用可以占用它；该工作进程随之停止，其打开的图像丢失 |
 
 <a id="find-gimp"></a>
@@ -98,7 +100,7 @@ profile patch 按 id 覆盖该行。把下面的条目加入 `$DSH_HOME/profiles
 
 面向 Apple 芯片 macOS 与 Windows x64 的 Desktop 应用把 GIMP 放在本包的 `runtime/<platform>-<arch>/` 文件夹中，位于 `app.asar` 之外；[`wasdengine/gimp/BUILD.md`](../../../wasdengine/gimp/BUILD.md) 说明如何由 GIMP 官方的 macOS 构建与 Windows 安装程序制作这些运行时。该文件夹的 `runtime.json` 写明控制台以及数据、翻译和配置文件夹，服务器以 `GIMP3_DATADIR`、`GIMP3_LOCALEDIR` 与 `GIMP3_SYSCONFDIR` 把这些文件夹传给 GIMP，因为 macOS 上 GIMP 的 Python 插件从嵌套的 `Python.app` 中运行，无法根据自身位置找到它们。`runtime.json` 不是 JSON、描述的是其他平台，或写明的控制台不是可执行文件时，调用以 `GIMP_RUNTIME_INVALID` 失败，消息说明应重新安装 WASD Engine 或设置 `gimpConsolePath`。
 
-Windows 应用改为自带运行时的归档，并附上写明归档及其 `runtime.json` 各字段的 `archive.json`，因为运行时最深的文件在应用安装文件夹之下会超过 Windows 260 个字符的路径限制。首次使用时，服务器通过 [`@deepseek-ai/dsh-app-mcp`](../app-mcp/README.zh.md#find-the-application) 的共享解包，用 Windows 自带的 `tar.exe` 把它解包到 `<dataRoot>/runtime/<version>/`，并从那里运行 GIMP；调用会等待解包完成，下一个结果会注明这次解包。归档缺失、无法解包或其中是另一个运行时时，调用以 `GIMP_RUNTIME_INVALID` 失败；从解包出的运行时无法启动工作进程时，失败消息会说明应删除该文件夹，以便下次启动时重新解包。该运行时不含 GIMP 的翻译，因此 GIMP 及其插件以英文运行。其中的 `COPYING` 与 `SOURCE.txt` 带有 GIMP 的许可证，并写明对应的源代码。源码检出可用 `wasdengine/gimp/build.sh --out <dir> --install packages/gamedev/gimp/runtime` 把运行时安装到 git 忽略的文件夹中。
+Windows 应用改为自带运行时的归档，并附上写明归档及其 `runtime.json` 各字段的 `archive.json`，因为运行时最深的文件在应用安装文件夹之下会超过 Windows 260 个字符的路径限制。首次使用时，服务器通过 [`@deepseek-ai/dsh-app-mcp`](../app-mcp/README.zh.md#find-the-application) 的共享解包，用 Windows 自带的 `tar.exe` 把它解包到 `<dataRoot>/runtime/<version>/`，并从那里运行 GIMP；调用会等待解包完成，下一个结果会注明这次解包。归档缺失、无法解包或其中是另一个运行时时，调用以 `GIMP_RUNTIME_INVALID` 失败；从解包出的运行时无法启动工作进程时，失败消息会说明应删除该文件夹，以便下次启动时重新解包；但若 GIMP 已运行、只是没有在 `readyTimeoutMs` 内报告就绪，则不给出该建议，因为这说明不了其文件的情况。该运行时不含 GIMP 的翻译，因此 GIMP 及其插件以英文运行。其中的 `COPYING` 与 `SOURCE.txt` 带有 GIMP 的许可证，并写明对应的源代码。源码检出可用 `wasdengine/gimp/build.sh --out <dir> --install packages/gamedev/gimp/runtime` 把运行时安装到 git 忽略的文件夹中。
 
 <a id="gimp-profile"></a>
 ### GIMP 配置目录与首次启动
@@ -168,7 +170,7 @@ GIMP 运行时，`GIMP3_DIRECTORY` 环境变量被设为 `<dataRoot>/profile`，
 
 宿主只运行一个 GIMP MCP 服务器，该服务器为每个调用它的 Session 运行一个 GIMP 工作进程（[每个 Session 一个工作进程](../app-mcp/README.zh.md#one-worker-per-session)）。每个 Session 的工作进程拥有自己打开的图像、它们的选区和 `execute_python` 命名空间；同一个 Session 的调用按到达顺序逐个执行，其他 Session 的调用同时执行；通过 WASD Engine 的 MCP 服务器连接的 agent 彼此共享一个工作进程，除非它们的调用传入 `session` 名称，每个名称由此获得自己 Session 的工作进程（[连接的 agent 的 Session](../app-mcp/README.zh.md#connected-agents-sessions)）。打开的图像在调用之间保留，直到 `close_image` 将其关闭或工作进程停止；工作进程在 `workerIdleTimeoutMs` 内没有调用时会停止，在另一个 Session 的调用等待工作进程时已有 `workerReclaimIdleMs` 没有调用也会停止。
 
-Session 的工作进程在其首次工具调用时启动，此时没有打开的图像。崩溃、请求时限到期或正在运行的调用被取消，都会使 GIMP 停止并丢失打开的图像和未保存的更改。GIMP 在调用期间停止时，该调用失败并说明状态已丢失，下一次调用启动新的工作进程。GIMP 在空闲时停止，或因正在运行的调用被取消而停止时，下一次调用不执行，直接以该通知失败，再下一次调用才启动新的工作进程。在 macOS 和 Linux 上，GIMP 的 Python 进程一旦终止，看门狗就会停止 GIMP，因此正在运行的调用无需等到时限到期就会失败。请在关键节点保存 `.xcf` 文件。
+Session 的工作进程在其首次工具调用时启动，此时没有打开的图像。崩溃、请求时限到期或正在运行的调用被取消，都会使 GIMP 停止并丢失打开的图像和未保存的更改。GIMP 在调用期间停止时，该调用失败并说明状态已丢失，下一次调用启动新的工作进程。GIMP 在两次调用之间停止时（`workerIdleTimeoutMs` 内没有调用、为其他 Session 正在等待的调用、为释放内存、自行退出，或因正在运行的调用被取消），该 Session 下一次调用 `list_images`、`open_image`、`new_image`、`filters`、`filter_info`、`pdb_search`、`pdb_describe` 或 `make_sprite_sheet` 这些不需要打开图像的工具时，会在新的工作进程中执行，其结果以说明状态已丢失的通知开头。其他工具作用于打开的图像，其下一次调用不执行，直接以该通知失败，并提示重新打开或重建所需内容，再下一次调用才启动新的工作进程。在 macOS 和 Linux 上，GIMP 的 Python 进程一旦终止，看门狗就会停止 GIMP，因此正在运行的调用无需等到时限到期就会失败。请在关键节点保存 `.xcf` 文件。
 
 <a id="data-directory"></a>
 ### 数据目录中的文件
@@ -332,7 +334,7 @@ GIMP 3 was not found: this installation of WASD Engine has no GIMP runtime for d
 以下限制描述 GIMP 工具当前的不足。
 
 - **连接的 agent 除非指明会话，否则共享一个 GIMP** — 通过 WASD Engine 的 MCP 服务器连接、调用时未传入 `session` 的 agent 共用打开的图像、它们的 id 和一个 Python 命名空间，因此其中一个可能修改或关闭另一个的图像，一个耗时的滤镜或脚本也会推迟其他 agent 的调用。
-- **空闲的 Session 会丢失图像** — Session 的工作进程在 `workerIdleTimeoutMs` 内没有调用时停止，在另一个 Session 等待工作进程时已有 `workerReclaimIdleMs` 没有调用而停止，或在另一个 Session 启动时发现电脑内存不足而停止，打开的图像和未保存的更改随之丢失。
+- **空闲的 Session 会丢失图像** — Session 的工作进程在 `workerIdleTimeoutMs` 内没有调用时停止，在另一个 Session 等待工作进程时已有 `workerReclaimIdleMs` 没有调用而停止，或在另一个 Session 启动时发现电脑内存不足而停止，打开的图像和未保存的更改随之丢失；该 Session 下一次调用作用于打开图像的工具时不执行而失败，并说明这一点。
 - **没有窗口** — 工具不提供画布、界面或 GIMP 截图，`pdb_run` 以非交互方式运行每个过程，不显示其对话框；`snapshot` 是查看图像的唯一方式。
 - **重启会丢失打开的图像** — 崩溃、`requestTimeoutMs` 或 `timeout_seconds` 到期，或正在运行的调用被取消，都会使 GIMP 停止；打开的图像、未保存的更改、选区和 Python 命名空间随之丢失，新的工作进程启动时没有打开的图像。
 - **首次启动较慢** — 使用新配置目录的首次启动约需 15 秒，触发它的工具调用会一直等待。
