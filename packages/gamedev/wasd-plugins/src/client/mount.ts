@@ -486,7 +486,7 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
     }))
   })
   // The Host plugin behind the Remote also serves the videos the preview plays.
-  ctx.inject(['documentPreviews'], (inner) => { registerVideoPreview(inner, () => t('video.title')) })
+  ctx.inject(['documentPreviews', 'remote.workspaceFiles'], (inner) => { registerVideoPreview(inner, () => t('video.title')) })
 }
 
 /**

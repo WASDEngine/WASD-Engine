@@ -9,8 +9,8 @@
   en: 9062a8c8df470dc5
   zh: 7da1a45bc0e7db26
 /deepseek-ai-dsh-app-mcp/summary:
-  en: 28e1f873d79ef4f3
-  zh: 5838cfd414724a62
+  en: 6fc6fef6c85819f4
+  zh: 11852bab3617c12a
 /deepseek-ai-dsh-app-mcp/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -42,14 +42,14 @@
   en: 98c395e457941834
   zh: 6e8620c9a71c508f
 /deepseek-ai-dsh-app-mcp/use-this-package/one-worker-per-session:
-  en: f94525f931d0b89a
-  zh: f067cb9c5eb9f2d2
+  en: 72c0e04bf84c4545
+  zh: fe8a6a5b1e68713c
 /deepseek-ai-dsh-app-mcp/use-this-package/connected-agents-sessions:
   en: 2c03037ce289e38e
   zh: ce8b780b752a37ca
 /deepseek-ai-dsh-app-mcp/use-this-package/restart-after-a-stop:
-  en: dea5ee4fac70adc7
-  zh: 169b0212a8826edd
+  en: 3e3faa9a07cdb36d
+  zh: 5771b163f8249c6b
 /deepseek-ai-dsh-app-mcp/use-this-package/copy-shipped-files-to-real-paths:
   en: 5157d7b20b74163c
   zh: 3f5a6b78dc744994
@@ -102,8 +102,8 @@
   en: 8d7c066c86220247
   zh: 36d2e1f5a741d0cb
 /deepseek-ai-dsh-app-mcp/model-experience/worker-failure-results/what-the-model-sees:
-  en: a1f36e822d34235c
-  zh: ebcabf723f10052d
+  en: 1f45fa8d869aedc9
+  zh: 2162e0894a11a2d7
 /deepseek-ai-dsh-app-mcp/model-experience/worker-failure-results/token-effect:
   en: a793ae6f476b4dbd
   zh: 85a397205ce8f97a

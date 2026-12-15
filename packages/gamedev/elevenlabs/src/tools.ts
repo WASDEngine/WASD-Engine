@@ -4,7 +4,8 @@
  * `elevenlabs_music` composes music, each saved as files in the game project; `elevenlabs_clone_voice` clones a voice
  * from recordings for the account alone, and `elevenlabs_delete_voice` deletes such a clone. The audio comes from the
  * WASD Engine API, which makes it with ElevenLabs, or music with ACE Music on WASD Engine's own servers, and charges the
- * signed-in account's plan; a result of ACE Music's credits it. One set of definitions
+ * signed-in account's plan; a result of ACE Music's credits it, also when the call ends in an error after it saved the
+ * piece, and the project's music record (`./music-record.ts`) keeps the model of each piece. One set of definitions
  * serves one {@link ElevenLabsToolSurface}: the Session's own agent, whose clones the user confirms in WASD Engine's
  * approval prompt, or agents connected through WASD Engine's MCP server, which confirm with their own user.
  * @module @deepseek-ai/dsh-elevenlabs/src/tools
@@ -16,6 +17,7 @@ import { defineTool, type InferValue, type ToolDefinition, type ToolRunContext }
 import { AudioRequestError, generateWithin, type AudioApi, type CloneSample, type VoiceQuery } from './api.ts'
 import { CONSENT_STATEMENT_VERSION } from './consent.ts'
 import { argumentError, checkedFiles } from './errors.ts'
+import type { MusicRecords } from './music-record.ts'
 import { FINISH_MARGIN_MS, soundEffectDefinition } from './sound-effect.ts'
 import type { ElevenLabsAudioFormat, ElevenLabsAudioKind, MusicResultMeta } from './types.ts'
 import { kilobytes, namedFileSize, replaceableFile, textBlocks, writeWhole, type SetLimiter } from '@deepseek-ai/dsh-game-mcp/kit'
@@ -163,6 +165,8 @@ export interface ElevenLabsToolHost {
    * Without it, each set of definitions keeps its own.
    */
   readonly making?: Set<string>
+  /** The record of the model that composed each piece of music saved in a Godot project, shared by every surface's tools. */
+  readonly music: MusicRecords
 }
 
 const STRING = { type: 'string', required: true } as const
@@ -289,7 +293,8 @@ function formatOf(path: string, allowed: readonly ElevenLabsAudioFormat[]): Elev
 
 /**
  * Make one audio file within `limitMs` and save it: the target is checked before the paid request, so a refused path
- * costs nothing, and its refusal has code `ELEVENLABS_ARGUMENT`.
+ * costs nothing, and its refusal has code `ELEVENLABS_ARGUMENT`. Once the file is written, `saved` runs before the call
+ * may end, also when the call was cancelled meanwhile, and while no other call may make the file.
  * @returns the fields every generated file reports, and the id of the model that made the file.
  */
 async function generateFile(
@@ -302,6 +307,7 @@ async function generateFile(
   replace: boolean,
   body: Readonly<Record<string, unknown>>,
   exec: ToolRunContext,
+  saved?: (path: string, model: string) => Promise<void>,
 ): Promise<{ readonly value: FileValue; readonly model: string }> {
   const path = await checkedFiles(exec.signal, () => host.file(file, exec))
   // Lowercase, as macOS and Windows compare file names, so two spellings of one file count as one.
@@ -312,6 +318,7 @@ async function generateFile(
     const replaced = await checkedFiles(exec.signal, () => replaceableFile(path, file, replace))
     const audio = await generateWithin(host.api, kind, { ...body, format }, exec.signal, limitMs)
     await writeWhole(path, audio.data)
+    await saved?.(path, audio.model)
     return { value: { path, file, format, durationMs: audio.durationMs, bytes: audio.data.byteLength, replaced }, model: audio.model }
   } catch (error) {
     // A cancelled call ends with its cancellation, also while its audio was arriving.
@@ -403,6 +410,8 @@ function assertNever(value: never): never {
  */
 export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: ElevenLabsToolSurface): ToolDefinition[] {
   const making = host.making ?? new Set<string>()
+  // The piece each music call saved, by its execution, which the call's final content reads once.
+  const savedMusic = new WeakMap<object, MusicValue>()
   const pathDescription = surface.pathDescription
   const replaceParameter = { type: 'boolean', description: 'Overwrite the file when it exists. Default: false.' } as const
   return [defineTool({
@@ -518,8 +527,19 @@ export function elevenLabsToolDefinitions(host: ElevenLabsToolHost, surface: Ele
       const prompt = checkedText(args.prompt, 'prompt', MAX_PROMPT_CHARACTERS)
       const instrumental = args.instrumental === true
       const body = { prompt, instrumental, ...optional('duration_seconds', inRange(args.duration_seconds, 'duration_seconds', 3, 300)) }
-      const { value, model } = await generateFile(host, making, 'music', host.musicTimeoutMs, args.path, formatOf(args.path, ['mp3']), args.replace === true, body, exec)
-      return { ...value, instrumental, model }
+      const format = formatOf(args.path, ['mp3'])
+      const record = (path: string, model: string): Promise<void> => host.music.record(path, model)
+      const { value, model } = await generateFile(host, making, 'music', host.musicTimeoutMs, args.path, format, args.replace === true, body, exec, record)
+      const music = { ...value, instrumental, model }
+      savedMusic.set(exec, music)
+      return music
+    },
+    // A call that ends in an error after it saved its piece, such as one stopped while the piece was saved, keeps the
+    // saved piece's text after the error, with ACE Music's credit for a piece it composed.
+    finalizeContent(exec, result) {
+      const music = savedMusic.get(exec)
+      savedMusic.delete(exec)
+      return music === undefined || !result.isError ? undefined : [...result.content, ...textBlocks(renderMusic(music))]
     },
   }), defineTool({
     name: 'elevenlabs_clone_voice',

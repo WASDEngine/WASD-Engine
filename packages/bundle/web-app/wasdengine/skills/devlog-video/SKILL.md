@@ -1,6 +1,6 @@
 ---
 name: devlog-video
-description: Make a devlog video of a game from its devlog, with gameplay clips, new footage recorded in the game, narration and music from ElevenLabs, and Blender's edit_video. Load it before making a devlog video, as the Create devlog button asks, or a trailer or progress video from the devlog's clips.
+description: Make a devlog video of a game from its devlog, with gameplay clips, new footage recorded in the game, narration from ElevenLabs, music, and Blender's edit_video. Load it before making a devlog video, as the Create devlog button asks, or a trailer or progress video from the devlog's clips.
 ---
 
 # Devlog videos
@@ -29,7 +29,7 @@ Write as the developer speaks: first person, conversational, specific, short sen
 
 - Use the voice the notes name. Otherwise choose one narrator that suits the game's tone with `elevenlabs_voices`, such as use_case `narrative_story` or `conversational` in the narration's language. Keep one voice and the same settings for every line.
 - Make one file per scene with `elevenlabs_speech`, such as `audio/scene-03.mp3`, passing `previous_text` and `next_text` so the delivery flows. When a line runs longer than its footage, shorten the words or add footage; never push speed past 1.1.
-- Music: the game's own soundtrack when it fits the video; otherwise `elevenlabs_music`, instrumental, in the game's genre and mood with tempo and instruments, about 5 s longer than the video, into `audio/music.mp3`. A vertical video wants energy from the first beat.
+- Music: the game's own soundtrack when it fits the video; otherwise `elevenlabs_music`, instrumental, in the game's genre and mood with tempo and instruments, about 5 s longer than the video, into `audio/music.mp3`. A vertical video wants energy from the first beat. When its result ends with `Credit: ACE Music, https://acemusic.ai`, ACE Music composed the piece, and the video credits it.
 
 ## 4. Edit
 
@@ -40,4 +40,4 @@ Call `mcp__wasd_blender__edit_video`, output `<game>-devlog-<N>.mp4` in the fold
 
 ## 5. Deliver
 
-Add to `script.md` a post description: a title, two or three sentences, and, for landscape videos, chapters at the timeline's scene starts (`0:00 Intro`). Tell the user where the video and its captions are, how long it is, what it covers, the voice and music used, and a good frame for a thumbnail.
+Add to `script.md` a post description: a title, two or three sentences, and, for landscape videos, chapters at the timeline's scene starts (`0:00 Intro`). When ACE Music composed the music, end the post description with `Music by ACE Music (https://acemusic.ai)`. Tell the user where the video and its captions are, how long it is, what it covers, the voice and music used, with ACE Music's credit and that it goes with the video wherever they post it when ACE Music composed the music, and a good frame for a thumbnail.

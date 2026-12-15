@@ -3,6 +3,7 @@
  * scopes and ordered calls within one, one start at a time, also around a start cancelled while it waits, with each
  * scope's own setup notes, a folder per worker in the folder of its process, the idle stop and the lost-state notice,
  * the calls that declare that they run after a stop that lost the state, for each kind of stop, and those that fail,
+ * also when issued together, the place of a scope whose worker exited as it answered a call,
  * the wait for a free place in arrival order with its bound, cancellation, and close, the call deadline that bounds a
  * call's waits and its worker's start, the places of scopes whose worker is not running, the place that a waiting call
  * takes from the least recently used scope whose worker has had no call for the reclaim time, the memory check before a
@@ -215,6 +216,24 @@ describe('WorkerPool', () => {
     const { pid, notices } = await waiting
     expect(pid).not.toBe(first)
     expect(notices).toEqual([])
+  })
+
+  it('fails every call that does not declare run and was issued together with the one that told its scope, and runs the others', async () => {
+    const { pool } = await pooled({ idleTimeoutMs: 300 })
+    const first = await pidOf(pool, 'session:a')
+    await vi.waitFor(() => { expect(isAlive(first)).toBe(false) }, { timeout: 10_000 })
+    const notices: string[] = []
+    const [refused, ran, alsoRefused] = await Promise.allSettled([
+      pool.call('session:a', 'echo', {}),
+      pool.call('session:a', 'echo', { ran: true }, { afterLostState: 'run', onLostState: (notice) => { notices.push(notice) } }),
+      pool.call('session:a', 'echo', {}),
+    ])
+    const message = `The Fake worker of this conversation stopped after 1 second without calls; ${DID_NOT_RUN}`
+    for (const result of [refused, alsoRefused]) expect(result).toMatchObject({ status: 'rejected', reason: { code: 'WORKER_EXITED', message } })
+    // The first call told the scope, so the call that runs gets no notice.
+    expect(ran).toEqual({ status: 'fulfilled', value: { ran: true } })
+    expect(notices).toEqual([])
+    expect(await pool.call('session:a', 'echo', { later: true })).toEqual({ later: true })
   })
 
   it('keeps the stop for the next calls when a call that declares run cannot start its worker', async () => {
@@ -512,6 +531,31 @@ describe('WorkerPool', () => {
     expect((await workerError(idle.pool.call('session:c', 'crash', { code: 3 }))).code).toBe('WORKER_EXITED')
     await new Promise(resolve => setTimeout(resolve, 600))
     expect(await idle.pool.call('session:c', 'echo', { fresh: true })).toEqual({ fresh: true })
+  })
+
+  it('gives a waiting call the place of a scope whose worker exited as it answered the scope\'s call, once that call ends', async () => {
+    const { pool } = await pooled({
+      maxWorkers: 1,
+      start: async (signal, scope) => {
+        const worker = await JsonLineWorker.start(workerSpec('ready', { cwd: scope.directory }), signal)
+        // The answer reaches the call only once the worker has exited, as when the exit and the answer come together.
+        const request = worker.request.bind(worker)
+        vi.spyOn(worker, 'request').mockImplementation(async (method, params, options) => {
+          const result = await request(method, params, options)
+          if (method === 'exit-later') await worker.exited
+          return result
+        })
+        return worker
+      },
+    })
+    const answered = pool.call('session:a', 'exit-later', { code: 6 })
+    // Without the place of the exited worker, b would wait for the minute of a's reclaim time and run out of its wait.
+    const waiting = pool.call('session:b', 'echo', { ok: true })
+    expect(await answered).toBeNull()
+    expect(await waiting).toEqual({ ok: true })
+    expect(await workerError(pool.call('session:a', 'echo', {}))).toMatchObject({
+      code: 'WORKER_EXITED', message: `fake worker: exited with code 6 after the previous call; ${DID_NOT_RUN}`,
+    })
   })
 
   it('runs a call that declares run in a fresh worker after an exit between calls, before and after its scope gave its place up', async () => {

@@ -69,9 +69,9 @@ The plugin also registers the conversation's row of the ElevenLabs music tool's 
 
 ACE Music's license asks an app to show its name, linked to https://acemusic.ai, on the screen where users create or play the music that it made, legibly, and not only on hover, at the end of a long page, or for a limited time. The plugin credits it in three places, each with the link "ACE Music" in the link color; a plain click opens the link where the Chat opens links, and a click with a modifier key or another button is left to the browser.
 
-- **The music row** — when the result's metadata names `ace-music-v1-flash`, the link stands beside the summary of the collapsed row, outside the row's toggle, at the summary's size.
-- **The Turn's line** — the Chat folds a finished Turn's tool rows, the music row among them, under the Turn's summary, so the plugin also registers a hidden Chat node for each `elevenlabs_music` call whose successful result's metadata names `ace-music-v1-flash`, a call of the tool by a `run_code` program included, and a `conversation.chat.turnTail` entry that reads a Turn's nodes. A finished Turn with such a piece shows "Music by ACE Music" below its answer, outside the fold, in the Chat's secondary text. Both come and go with the conversation service (`uiConversation`); without it, the tab and the row stay.
-- **The tab's footer** — the tab does not know which model composed each file, so while the project has music, or the selected sound is music, a footer below the list reads "Music may be composed with ACE Music". It follows the scrolling list instead of ending it, so it stays on screen however long the list is.
+- **The music row** — when the result's metadata names `ace-music-v1-flash`, or its text holds the line `Credit: ACE Music, https://acemusic.ai`, as the text of a call that ended in an error after it saved its piece does, the link stands beside the summary of the collapsed row, outside the row's toggle, at the summary's size.
+- **The Turn's line** — the Chat folds a finished Turn's tool rows, the music row among them, under the Turn's summary, so the plugin also registers a hidden Chat node for each `elevenlabs_music` call whose successful result's metadata names `ace-music-v1-flash`, or whose result's text holds that credit line, a call of the tool by a `run_code` program included, and a `conversation.chat.turnTail` entry that reads a Turn's nodes. A finished Turn with such a piece shows "Music by ACE Music" below its answer, outside the fold, in the Chat's secondary text. Both come and go with the conversation service (`uiConversation`); without it, the tab and the row stay.
+- **The tab's footer** — after each walk, the tab reads the music record of each Godot project the walk listed, up to 16, `.wasdengine/music.json` beside its `project.godot`, in which the ElevenLabs plugin records the model of each piece it saves, within the Host's byte window. While the tab lists or selects a sound that a record credits to ACE Music, whatever its kind, or music that no record names, such as a piece made before the records were kept, a footer below the list reads "Music may be composed with ACE Music"; music that a record names as another model's brings none. Paths match without case, and a path that any entry credits to ACE Music counts as ACE Music's. The footer follows the scrolling list instead of ending it, so it stays on screen however long the list is.
 
 -----
 
@@ -89,7 +89,8 @@ The tab adds no Host service: it lists the workspace with `workspaceFiles.list`,
 | [`src/client/AudioTab.tsx`](src/client/AudioTab.tsx) | The tab body: search, filter, player, list, ACE Music's footer, and the empty and failed states |
 | [`src/client/SoundList.tsx`](src/client/SoundList.tsx) | The list with its folder headings and keyboard movement |
 | [`src/client/SoundPlayer.tsx`](src/client/SoundPlayer.tsx) | Reading and decoding the selected sound, the waveform, the controls, and the details |
-| [`src/client/source.ts`](src/client/source.ts) | One Session's walk, header probes, and choices |
+| [`src/client/source.ts`](src/client/source.ts) | One Session's walk, header probes, music records, and choices |
+| [`src/client/music-record.ts`](src/client/music-record.ts) | A Godot project's music record, read as whether ACE Music composed each piece |
 | [`src/client/scan.ts`](src/client/scan.ts) | The sound walk over the Assets tab's project walk (`@deepseek-ai/dsh-client-ui-game-assets/client/project-tab`), which also gives the walk state, the Sessions' states, the reveal, and the file re-reads |
 | [`src/client/rows.ts`](src/client/rows.ts) | The list rows: kinds, filter, search, folders, and arrow movement |
 | [`src/client/read.ts`](src/client/read.ts) | Complete and windowed reads |
@@ -98,8 +99,8 @@ The tab adds no Host service: it lists the workspace with `workspaceFiles.list`,
 | [`src/client/playback.ts`](src/client/playback.ts) | The window's player |
 | [`src/client/peaks.ts`](src/client/peaks.ts) | The waveform's shape |
 | [`src/client/MusicRow.tsx`](src/client/MusicRow.tsx) | The `elevenlabs_music` row: the generic tool row's look, and ACE Music's link for a piece whose result's metadata names `ace-music-v1-flash` |
-| [`src/client/music-tool.ts`](src/client/music-tool.ts) | The music tool's name, ACE Music v1 Flash's id in a result's metadata, and ACE Music's address |
-| [`src/client/ace-music-definition.ts`](src/client/ace-music-definition.ts) | The hidden Chat node of each piece that ACE Music composed, by its call |
+| [`src/client/music-tool.ts`](src/client/music-tool.ts) | The music tool's name, ACE Music v1 Flash's id in a result's metadata, the credit line of a result's text, and ACE Music's address |
+| [`src/client/ace-music-definition.ts`](src/client/ace-music-definition.ts) | The hidden Chat node of each piece that ACE Music composed, by its call, and the id of the Turn's line |
 | [`src/client/AceMusicCredit.tsx`](src/client/AceMusicCredit.tsx) | ACE Music's link, the copy around it, and the Turn's line |
 
 </details>
@@ -138,7 +139,7 @@ These limits define what the tab and the music row play and show; they are curre
 - **Browser formats** — a WAV file in an encoding the browser does not decode, such as ADPCM, or whose output the decode count cannot bound, such as a free-format MP3, shows a notice instead of playing.
 - **Fixed skip rule** — the walk always skips hidden folders and `node_modules`; sounds kept in a hidden folder do not show.
 - **Volume is not kept** — the volume and the repeat control reset when WASD Engine starts again.
-- **The tab's credit is general** — the tab does not know which model composed each file, so while the project has music it says that music may be composed with ACE Music, also when ElevenLabs composed all of it.
+- **The tab's credit is general for unrecorded music** — the tab knows the model of a piece only from its project's music record, so music that no record names, such as a piece made before the records were kept, a piece in a project past the walk's caps, or a record that cannot be read, brings the credit "Music may be composed with ACE Music", also when ElevenLabs composed it.
 
 <a id="dev-note"></a>
 ### Dev Note

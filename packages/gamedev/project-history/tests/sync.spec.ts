@@ -53,6 +53,8 @@ async function computer(
     maxProjectFiles: 1000,
     maxProjectBytes: 64 * 1024 * 1024,
     minFreeBytes: 0,
+    recountMs: 60_000,
+    turnStartWaitMs: 30_000,
     retention: { keepAllMs: 14 * 86_400_000, keepHourlyMs: 60 * 86_400_000 },
     account: () => Promise.resolve(signedIn ? ACCOUNT : undefined),
     warn: () => undefined,
@@ -100,6 +102,11 @@ async function turn(machine: Computer, project: Project, label: string, change: 
   machine.history.prompted(project, session, label)
   await change()
   await machine.history.turnEnded(project, session, 1)
+}
+
+/** How many times a computer asked the site for the upload of one of a project's packs. */
+function packsAskedFor(projectId: string): number {
+  return site.requests.filter(request => request === `POST /api/v1/projects/${projectId}/packs`).length
 }
 
 /** Make a computer's hold on a project old enough that the site counts it inactive. */
@@ -415,6 +422,63 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     expect(await laptop.sync.sync(project)).toEqual({ state: 'error', error: 'offline' })
   })
 
+  it('deletes a pack that the account lacks the room for, and packs again only once the account has room', async () => {
+    const laptop = await computer('Laptop')
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    site.quotaBytes = 10
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'error', error: 'storage-full' })
+    await expect(access(join(laptop.history.storeDir(project.id), 'upload.pack'))).rejects.toThrow()
+    expect(packsAskedFor(project.id)).toBe(1)
+    await turn(laptop, project, 'Make the frog jump', () => writeFile(join(folder, 'a.gd'), 'jump\n'))
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'error', error: 'storage-full' })
+    expect(packsAskedFor(project.id)).toBe(1)
+    const [status] = site.projects.get(project.id)?.devices.values() ?? []
+    expect(status?.waiting_bytes).toBeGreaterThan(0)
+    site.quotaBytes = 1024 * 1024 * 1024
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    expect(site.projects.get(project.id)?.current).toBe((await project.store.latest())?.id)
+  })
+
+  it('deletes a pack too large for the site, and packs again only once the files to upload hold fewer bytes', async () => {
+    const laptop = await computer('Laptop')
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    await turn(laptop, project, 'Add music', () => writeFile(join(folder, 'music.ogg'), randomBytes(64 * 1024)))
+    site.maxPackBytes = 16 * 1024
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'error', error: 'refused' })
+    await expect(access(join(laptop.history.storeDir(project.id), 'upload.pack'))).rejects.toThrow()
+    expect(packsAskedFor(project.id)).toBe(1)
+    // The music's version still waits to upload, so a pack would hold it.
+    await rm(join(folder, 'music.ogg'))
+    await project.run(() => laptop.history.snapshot(project, { kind: 'timer', label: '' }))
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'error', error: 'refused' })
+    expect(packsAskedFor(project.id)).toBe(1)
+    // Pruned, the music's version no longer waits, so the pack holds only the newest version's files.
+    await laptop.history.maintain(project, new Set(), Date.now() + 100 * 86_400_000)
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    expect(packsAskedFor(project.id)).toBe(2)
+    expect(site.projects.get(project.id)?.current).toBe((await project.store.latest())?.id)
+  })
+
+  it('starts a turn without waiting for the sync ahead of it once that sync uploads a pack', async () => {
+    const laptop = await computer('Laptop')
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    await turn(laptop, project, 'Start', () => writeFile(join(folder, 'a.gd'), 'a\n'))
+    const sent = Promise.withResolvers<undefined>()
+    site.uploadsWait = sent.promise
+    const syncing = laptop.sync.sync(project)
+    // The catch-up queued behind the sync stops waiting once the sync begins to upload, and a later one does not wait;
+    // each would otherwise wait its whole minute, as storage holds the pack back.
+    await laptop.sync.catchUp(project, 60_000)
+    await laptop.sync.catchUp(project, 60_000)
+    expect(site.storage.size).toBe(0)
+    sent.resolve(undefined)
+    expect(await syncing).toEqual({ state: 'up-to-date' })
+    expect(site.storage.size).toBe(1)
+  })
+
   it('updates a copy that fell behind before a turn starts in it', async () => {
     const laptop = await computer('Laptop')
     const desktop = await computer('Desktop')
@@ -521,6 +585,44 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     expect(site.projects.size).toBe(2)
     // A listed folder that is not a game project stays as it was.
     expect(await readdir(notes)).toEqual(['todo.txt'])
+  })
+
+  it('leaves the games the app lists as they are while no account is signed in, and backs them up once one is', async () => {
+    const laptop = await computer('Laptop')
+    const frogs = await gameFolder('Space Frogs')
+    laptop.folders.push(frogs)
+    signedIn = false
+    await laptop.sync.passAll()
+    expect((await readdir(frogs)).sort()).toEqual(['player.gd', 'project.godot'])
+    expect(await readdir(join(root, 'data-Laptop', 'stores')).catch(() => [])).toEqual([])
+
+    signedIn = true
+    await laptop.sync.passAll()
+    expect(await readProjectFile(frogs)).toMatchObject({ account: ACCOUNT })
+    const project = await open(laptop, frogs)
+    expect(site.projects.get(project.id)).toMatchObject({ name: 'Space Frogs', current: (await project.store.latest())?.id })
+  })
+
+  it('writes nothing into a listed folder that holds no file to keep, as a new Workspace starts', async () => {
+    const laptop = await computer('Laptop')
+    const empty = join(root, 'Empty Game')
+    await mkdir(empty)
+    // A folder whose only entries the excludes leave out holds nothing to keep either.
+    const built = join(root, 'Built Game')
+    await mkdir(join(built, '.wasdengine', 'build'), { recursive: true })
+    await writeFile(join(built, '.wasdengine', 'build', 'log.txt'), 'built\n')
+    laptop.folders.push(empty, built)
+    await laptop.sync.passAll()
+    expect(await readdir(empty)).toEqual([])
+    expect(await readdir(join(built, '.wasdengine'))).toEqual(['build'])
+    expect(await laptop.history.known()).toEqual([])
+    expect(site.projects.size).toBe(0)
+
+    // Once it holds the game's files, the next pass backs it up.
+    await writeFile(join(empty, 'project.godot'), 'config_version=5\n')
+    await laptop.sync.passAll()
+    const project = await open(laptop, empty)
+    expect(site.projects.get(project.id)).toMatchObject({ name: 'Empty Game', current: (await project.store.latest())?.id })
   })
 
   it('saves and backs up the changes made to a game while the app was closed, once each run', async () => {

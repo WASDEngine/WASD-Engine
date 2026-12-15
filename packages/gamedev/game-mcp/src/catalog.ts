@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import type { ContentBlock, ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, TextBlock, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
 import type { ToolExecutionToken, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -468,6 +468,7 @@ export class GameToolCatalog {
     const exec = execution(tool, prepared.args, prepared.agent, limit?.signal ?? call.signal)
     let result: McpCallResult
     let failure: unknown
+    let failed = false
     try {
       const value = await tool.definition.execute(prepared.args, exec) as JsonValue
       const content = tool.content === undefined
@@ -477,18 +478,39 @@ export class GameToolCatalog {
       result = { content: boundContent(content), ...confirmation === undefined ? {} : { confirmation } }
     } catch (error) {
       failure = error
+      failed = true
       result = await executionFailure(tool, error, prepared.args)
     }
+    // The tool's final content is asked once, of the result the agent gets.
     if (limit !== undefined && timeoutOf(limit.signal, TIMEOUT_CODE) !== undefined) {
-      return {
-        result: { isError: true, content: [{ type: 'text', text: `tool call timed out after ${String(timeoutMs)}ms` }] },
-        prepared,
-        errorCode: TIMEOUT_CODE,
-        timedOut: true,
-      }
+      const timedOut: McpCallResult = { isError: true, content: [{ type: 'text', text: `tool call timed out after ${String(timeoutMs)}ms` }] }
+      return { result: finalized(tool, exec, timedOut), prepared, errorCode: TIMEOUT_CODE, timedOut: true }
     }
-    return { result, prepared, ...codeOf(failure) }
+    return { result: failed ? finalized(tool, exec, result) : result, prepared, ...codeOf(failure) }
   }
+}
+
+/**
+ * A failed call's result with the tool's own final content (`ToolDefinition.finalizeContent`), as a Session's failed
+ * call gets it: a tool that saved its work before the call failed, such as the music tool, says so after the failure,
+ * with the credit the saved work needs. Only the result's text reaches the tool; its other blocks stay as they are.
+ * @param tool - the tool whose call failed.
+ * @param exec - the call's execution, which the tool's execution saw.
+ * @param failed - the failed call's result.
+ * @returns the result with the tool's content, or `failed` when the tool adds none or cannot make it.
+ */
+function finalized(tool: GameMcpTool, exec: ToolRunContext, failed: McpCallResult): McpCallResult {
+  if (tool.definition.finalizeContent === undefined) return failed
+  const texts = failed.content.flatMap((block): TextBlock[] => block.type === 'text' ? [{ type: 'text', text: block.text }] : [])
+  const others = failed.content.filter(block => block.type !== 'text')
+  let content: ContentBlock[] | undefined
+  try {
+    content = tool.definition.finalizeContent(exec, { isError: true, error: { message: texts.map(block => block.text).join('\n') }, content: texts })
+  } catch {
+    // A final content that fails leaves the failure, whose text says why the call failed.
+    return failed
+  }
+  return content === undefined ? failed : { ...failed, content: [...boundContent(textContent(content)), ...others] }
 }
 
 /** One executed call: its result, the prepared call, the code of its failure, and whether its time limit ended it. */

@@ -51,8 +51,8 @@ import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { BROWSER_PROMPT, BrowserRequestQueue, browserToolDefinitions, modelImages, sessionBrowserScreenshots } from './browser.ts'
 import {
-  connectedAgent, CreditsLedger, isGameWork, modelName, namesProject, providerToolCredit, sessionToolCredit, WASD_PROVIDER,
-  type ModelCredit, type ToolCredit,
+  connectedAgent, connectedMusicCredit, CreditsLedger, isGameWork, modelName, MUSIC_TOOL, namesProject, providerToolCredit,
+  sessionCallCredit, WASD_PROVIDER, type ModelCredit, type ToolCredit,
 } from './credits.ts'
 import { MOBILE_BUILD_DIR, zipWebBuild } from './exports.ts'
 import { ReleaseFolders } from './folders.ts'
@@ -322,13 +322,15 @@ export default class WasdPlugins extends TypertRemoteService {
     ctx.on('tools/result', (exec, result) => {
       if (result.isError || exec.agent === undefined || exec.signal.aborted || !isGameWork(exec.name)) return
       const requested = namesProject(exec.name) ? projectArgument(exec.arguments) : undefined
-      this.track(this.creditSession(exec.agent, requested, sessionToolCredit(exec.name)))
+      this.track(this.creditSession(exec.agent, requested, sessionCallCredit(exec.name, result.meta)))
     })
     ctx.on('game-mcp/tool-result', (result) => {
       const tool = providerToolCredit(result.provider)
       if (result.isError || (tool === undefined && result.provider !== WASD_PROVIDER)) return
       const requested = namesProject(result.tool) ? projectArgument(result.args) : undefined
-      this.track(this.creditConnected(result.client, requested, result.agent, tool, result.model))
+      // A connected agent's result names no model, so its piece's model comes from the project's music record.
+      const credited = tool === 'elevenlabs' && result.tool === MUSIC_TOOL ? connectedMusicCredit(result.args.path) : Promise.resolve(tool)
+      this.track(credited.then(credit => this.creditConnected(result.client, requested, result.agent, credit, result.model)))
     })
     ctx.on('game-mcp/project-created', (created) => {
       this.track(this.credits.created(connectedAgent(created.client), created.path, created.model))

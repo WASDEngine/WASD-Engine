@@ -22,7 +22,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ACE_MUSIC_PIECE } from '../src/client/ace-music-definition.ts'
 import { AceMusicTail, type AceMusicTailInjected } from '../src/client/AceMusicCredit.tsx'
 import { AudioTab, AudioTabTitle, type AudioTabInjected } from '../src/client/AudioTab.tsx'
-import { ACE_MUSIC_TAIL_ID, apply, Config, inject, TAB_ID, TAB_KIND } from '../src/client/index.ts'
+import { ACE_MUSIC_TAIL_ID } from '../src/client/ace-music-definition.ts'
+import { apply, Config, inject, TAB_ID, TAB_KIND } from '../src/client/index.ts'
 import { MusicRow } from '../src/client/MusicRow.tsx'
 import { en, NS, zh } from '../src/client/locales.ts'
 import { installWebAudio, wavFile } from './webaudio.client.ts'
@@ -222,6 +223,10 @@ describe('Audio tab registration', () => {
     f.conversation.chat.set(undefined)
     expect(() => face.keyedHooks.pieces('7')).toThrow('the Chat target is unavailable')
     await f.fiber.dispose()
+  })
+
+  it('keeps the id of the Turn\'s line out of the entry\'s exports', async () => {
+    expect(Object.keys(await import('../src/client/index.ts'))).not.toContain('ACE_MUSIC_TAIL_ID')
   })
 
   it('keeps the tab without the conversation service, and withdraws the node and the line with that service', async () => {

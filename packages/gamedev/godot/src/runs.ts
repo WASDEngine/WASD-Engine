@@ -5,7 +5,8 @@
  * no live Agent. Starts and stops of one Session are serialized, and the admission of starts across Sessions too; a
  * start that finds every run slot taken first stops the game that an agent started and that has gone unused longest,
  * when it has gone unused long enough. A start may wait for a run slot or for memory, for as long as its caller allows,
- * and gives way to other starts meanwhile. Disposal of the Agent or of the registry stops the Session's run.
+ * outside its Session's serialization: other starts may take a slot meanwhile, and a later start or stop of the
+ * Session, or its close, ends the wait. Disposal of the Agent or of the registry stops the Session's run.
  * @module @deepseek-ai/dsh-godot/src/runs
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -14,7 +15,7 @@ import { lowMemoryMessage, type MemoryShortage } from '@deepseek-ai/dsh-app-mcp'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { delay } from './abort.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { GODOT_ERROR } from './errors.ts'
+import { GODOT_ERROR, GodotError } from './errors.ts'
 import { addIssues, countIssues, type ReportMark, type UnreportedIssues } from './logs.ts'
 import type { GodotRun } from './run.ts'
 
@@ -67,6 +68,23 @@ export interface ReplacedRunIssues extends UnreportedIssues {
 /** The live Agent is not an active Session owner. */
 export class GodotSessionError extends Error {
   override name = 'GodotSessionError'
+}
+
+/** The failure of a start whose Session closed before it attached its run. */
+function sessionClosed(): GodotSessionError {
+  return new GodotSessionError('This Session closed; reopen it and try again.')
+}
+
+/**
+ * The failure of a start that waited for room to run its game when a later operation of its Session ended the wait.
+ * @param by - the later operation: a stop of the Session's game, or another start of it.
+ * @returns the error, with the code `GODOT_GAME_ENDED`.
+ */
+function startEnded(by: 'stop' | 'start'): GodotError {
+  const wait = 'while this start waited for another Session\'s game to end or make room, or for memory'
+  return new GodotError(by === 'stop'
+    ? `The game was stopped ${wait}, so the game did not start.`
+    : `The game was started again ${wait}, so this start did not start it.`, GODOT_ERROR.gameEnded)
 }
 
 /** Starting a run would exceed the number of games that may run at once. Its code is `GODOT_TOO_MANY_RUNS`. */
@@ -169,6 +187,8 @@ export class GodotSession {
   closed = false
   private unsubscribe: (() => void) | undefined
   private queue: Promise<unknown> = Promise.resolve()
+  /** Ends the wait of the Session's start that may wait for room, until that start attached its run or failed. */
+  private waitingStart: AbortController | undefined
 
   /**
    * @param agent - live owner.
@@ -187,6 +207,32 @@ export class GodotSession {
       // The caller receives the failure; the queue only orders operations.
     })
     return task
+  }
+
+  /**
+   * Note a start that may wait for room outside {@link GodotSession.serialize}, until `release` is called: the next
+   * {@link GodotSession.cancelWaitingStart} aborts `signal`.
+   * @returns the start's cancellation and the end of the note.
+   */
+  noteWaitingStart(): { readonly signal: AbortSignal; readonly release: () => void } {
+    const controller = new AbortController()
+    this.waitingStart = controller
+    return {
+      signal: controller.signal,
+      release: () => {
+        if (this.waitingStart === controller) this.waitingStart = undefined
+      },
+    }
+  }
+
+  /**
+   * End the wait of the Session's start that waits for room, or may come to wait for it: that start fails with
+   * `reason` instead of waiting, and no later start or stop of the Session waits for it.
+   * @param reason - the failure that the start's caller receives.
+   */
+  cancelWaitingStart(reason: Error): void {
+    this.waitingStart?.abort(reason)
+    this.waitingStart = undefined
   }
 
   /**
@@ -338,8 +384,10 @@ export class GodotSessions {
    * run slot, the start first stops the game that an agent started, that no view shows and no request uses, and that
    * has gone unused longest, once it has gone unused for `idleStopMs`; that game's view then says why it stopped. A
    * start that finds no slot, or too little memory, checks again whenever a run ends, a game may have gone unused long
-   * enough, or `memoryRecheckMs` passed, for as long as `wait` allows; other starts may take a slot meanwhile. The
-   * errors and warnings of the replaced run that no result reported stay with the Session for the next report.
+   * enough, or `memoryRecheckMs` passed, for as long as `wait` allows. It waits outside the Session's serialization:
+   * other starts may take a slot meanwhile, and a later start or stop of the Session, or its close, ends the wait, which
+   * fails the start without waiting for it. The errors and warnings of the replaced run that no result reported stay
+   * with the Session for the next report.
    * @param session - Session state.
    * @param create - launches the new run; called only when the limit and memory allow it.
    * @param wait - how long the start waits for a slot and for memory, and its cancellation; without it the start fails at once.
@@ -347,40 +395,68 @@ export class GodotSessions {
    * @throws {TooManyRunsError} when the games of other Sessions, also of closed Sessions whose game still stops,
    * use every run slot and none of them may be stopped, after `wait.slotMs`.
    * @throws {LowMemoryError} when the computer has too little memory available, after `wait.memoryMs`.
+   * @throws {GodotError} with the code `GODOT_GAME_ENDED` when a later start or stop of the Session ended the wait.
+   * @throws {GodotSessionError} when the Session closed before the start attached its run.
    */
-  replace(session: GodotSession, create: () => GodotRun, wait?: AdmissionWait): Promise<GodotRun> {
-    return session.serialize(async () => {
-      const previous = session.run
-      const stoppedAt = previous === undefined || previous.terminal ? undefined : previous.logs.lastSeq
-      await previous?.stop()
+  async replace(session: GodotSession, create: () => GodotRun, wait?: AdmissionWait): Promise<GodotRun> {
+    session.cancelWaitingStart(startEnded('start'))
+    const superseded = wait === undefined ? undefined : session.noteWaitingStart()
+    try {
+      let stoppedAt: number | undefined
+      let admission = await session.serialize(async () => {
+        const previous = session.run
+        stoppedAt = previous === undefined || previous.terminal ? undefined : previous.logs.lastSeq
+        await previous?.stop()
+        return await this.admit(session, create, stoppedAt)
+      })
       // Milliseconds that this start waited for a run slot and for memory.
       const waited = { slot: 0, memory: 0 }
-      for (;;) {
-        if (session.closed) throw new GodotSessionError('This Session closed; reopen it and try again.')
-        const admission = await this.admitted(async (): Promise<Admission> => {
-          const refusal = await this.refusal()
-          if (refusal !== undefined) return refusal
-          const run = create()
-          this.live.add(run)
-          void run.whenEnded().then(() => {
-            this.live.delete(run)
-            for (const wake of [...this.waiting]) wake()
-          })
-          session.attach(run, stoppedAt)
-          return { kind: 'run', run }
-        })
-        if (admission.kind === 'run') return admission.run
+      while (admission.kind !== 'run') {
         const allowed = (admission.kind === 'slot' ? wait?.slotMs : wait?.memoryMs) ?? 0
-        if (wait === undefined || waited[admission.kind] >= allowed) {
+        if (wait === undefined || superseded === undefined || waited[admission.kind] >= allowed) {
           throw admission.kind === 'slot'
             ? new TooManyRunsError(this.options.maxRuns, this.options.idleStopMs, waited.slot)
             : new LowMemoryError('the game', admission.shortage, waited.memory)
         }
         const recheck = admission.kind === 'slot' ? this.untilStoppable() : this.options.memoryRecheckMs
         const paused = Date.now()
-        await this.untilRunEnds(Math.min(allowed - waited[admission.kind], recheck), wait.signal)
+        await this.untilRunEnds(Math.min(allowed - waited[admission.kind], recheck), AbortSignal.any([wait.signal, superseded.signal]))
         waited[admission.kind] += Date.now() - paused
+        admission = await session.serialize(async () => {
+          // A later start or stop, or the caller's cancellation, that came while this admission waited for its turn ended the wait too.
+          superseded.signal.throwIfAborted()
+          wait.signal.throwIfAborted()
+          return await this.admit(session, create, stoppedAt)
+        })
       }
+      return admission.run
+    } finally {
+      superseded?.release()
+    }
+  }
+
+  /**
+   * Admit a start of a Session that is still open, in its turn among the admissions of every Session: create its run
+   * and make it the Session's run, or say why the start may not proceed now.
+   * @param session - Session state.
+   * @param create - launches the new run.
+   * @param stoppedAt - sequence number of the previous run's newest entry when the start stopped it.
+   * @returns the admission.
+   * @throws {GodotSessionError} when the Session closed.
+   */
+  private async admit(session: GodotSession, create: () => GodotRun, stoppedAt: number | undefined): Promise<Admission> {
+    return await this.admitted(async (): Promise<Admission> => {
+      if (session.closed) throw sessionClosed()
+      const refusal = await this.refusal()
+      if (refusal !== undefined) return refusal
+      const run = create()
+      this.live.add(run)
+      void run.whenEnded().then(() => {
+        this.live.delete(run)
+        for (const wake of [...this.waiting]) wake()
+      })
+      session.attach(run, stoppedAt)
+      return { kind: 'run', run }
     })
   }
 
@@ -464,11 +540,12 @@ export class GodotSessions {
   }
 
   /**
-   * Stop the Session's run.
+   * Stop the Session's run, and end the wait of its start that waits for room, which then fails.
    * @param session - Session state.
    * @returns after the run ended; a Session without a run resolves at once.
    */
   stop(session: GodotSession): Promise<void> {
+    session.cancelWaitingStart(startEnded('stop'))
     return session.serialize(async () => { await session.run?.stop() })
   }
 
@@ -490,6 +567,7 @@ export class GodotSessions {
 
   private async close(session: GodotSession): Promise<void> {
     session.closed = true
+    session.cancelWaitingStart(sessionClosed())
     this.byAgent.delete(session.agent)
     this.releases.delete(session)
     // From here on the Session has no run until a live Agent starts one.

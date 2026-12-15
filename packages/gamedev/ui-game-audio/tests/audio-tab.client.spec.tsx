@@ -44,6 +44,13 @@ const FILES: Readonly<Record<string, Uint8Array<ArrayBuffer>>> = {
   }),
 }
 
+/** The music records of a spec's projects by workspace path; emptied after each spec. */
+const RECORDS = new Map<string, Uint8Array<ArrayBuffer>>()
+
+function record(pieces: ReadonlyArray<{ readonly path: string; readonly model: string }>): Uint8Array<ArrayBuffer> {
+  return new Uint8Array(Buffer.from(JSON.stringify({ format: 1, pieces })))
+}
+
 /** The project: folders by workspace path; a trailing `/` marks a folder. */
 const PROJECT: Readonly<Record<string, readonly string[]>> = {
   '': ['audio/', '.godot/', 'project.godot'],
@@ -90,6 +97,7 @@ afterEach(async () => {
     await runtime?.dispose()
     runtime = undefined
   } finally {
+    RECORDS.clear()
     for (const undo of restore.splice(0).reverse()) undo()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -116,7 +124,7 @@ async function boot(project: Readonly<Record<string, readonly string[]>> = PROJE
   const listCalls = vi.fn(async (_sessionId: string, path: string) => listing(project, path))
   type Range = { readonly range?: { readonly offset?: number; readonly length?: number } }
   const readBytes = vi.fn(async (_sessionId: string, path: string, options: Range): Promise<Bytes> => {
-    const file = FILES[path]
+    const file = FILES[path] ?? RECORDS.get(path)
     if (file === undefined) return { ok: false, error: new RemoteError('workspace-file/not-found', 'gone', { path }) }
     const offset = options.range?.offset ?? 0
     const data = file.slice(offset, options.range?.length === undefined ? file.length : offset + options.range.length)
@@ -231,6 +239,25 @@ describe('Audio tab', () => {
     await waitFor(() => { expect(screen.getByRole('slider', { name: 'Position in ending.wav' })).toBeTruthy() })
     expect(soundRows(h.view.container)).toEqual(['[audio/sfx1]', 'coin.wav0.25 s'])
     expect(h.view.container.querySelector('[data-ace-music-credit="tab"]')?.textContent).toBe('Music may be composed with ACE Music')
+  })
+
+  it('credits ACE Music for a piece that the project\'s music record credits to it, whatever its kind', async () => {
+    RECORDS.set('.wasdengine/music.json', record([{ path: 'Audio/SFX/coin.wav', model: 'ace-music-v1-flash' }]))
+    const h = await boot({ '': ['project.godot', 'audio/'], audio: ['sfx/'], 'audio/sfx': ['coin.wav'] })
+    h.openAudio()
+    await waitFor(() => { expect(soundRows(h.view.container)).toContain('coin.wav0.25 s') })
+    await waitFor(() => { expect(h.view.container.querySelector('[data-ace-music-credit="tab"]')?.textContent).toBe('Music may be composed with ACE Music') })
+  })
+
+  it('leaves out the credit for music that its project\'s music record names as another model\'s', async () => {
+    RECORDS.set('games/neon/.wasdengine/music.json', record([{ path: 'audio/music/ending.wav', model: 'music_v2_5' }]))
+    const h = await boot({ '': ['games/'], games: ['neon/'], 'games/neon': ['project.godot', 'audio/'], 'games/neon/audio': ['music/'], 'games/neon/audio/music': ['ending.wav'] })
+    h.openAudio()
+    await waitFor(() => { expect(screen.getByTitle('games/neon/audio/music/ending.wav')).toBeTruthy() })
+    await waitFor(() => {
+      expect(h.readBytes).toHaveBeenCalledWith(SESSION, 'games/neon/.wasdengine/music.json', { range: { offset: 0 } }, expect.any(AbortSignal))
+    })
+    await waitFor(() => { expect(h.view.container.querySelector('[data-ace-music-credit]')).toBeNull() })
   })
 
   it('plays an MP3 whose headers only estimate a length over the cap, and refuses one that decodes longer', async () => {

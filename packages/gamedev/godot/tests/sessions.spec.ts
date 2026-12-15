@@ -28,6 +28,9 @@ const posix = process.platform === 'win32' ? describe.skip : describe
 /** Less memory available than a start needs. */
 const SHORT: MemoryShortage = { availableBytes: 512 * 1024 ** 2, requiredBytes: 1024 ** 3 }
 
+/** What a start waited for when a later start or stop of its Session ended the wait, as its failure says. */
+const WAITED = 'while this start waited for another Session\'s game to end or make room, or for memory'
+
 let dir: Scratch
 let ctx: Context
 afterEach(async () => {
@@ -393,6 +396,63 @@ posix('GodotSessions', () => {
     await expect(waiting).rejects.toThrow('caller left')
     await sessions.stop(one)
     expect(create).not.toHaveBeenCalled()
+  })
+
+  it('ends a start\'s wait at once when its Session\'s game is stopped or started again, or the Session closes', async () => {
+    const { sessions, launch } = await setup(1)
+    const one = sessions.session((await fakeAgent(ctx, 'ended-1')).agent)
+    const owner = await fakeAgent(ctx, 'ended-2')
+    const two = sessions.session(owner.agent)
+    const first = await sessions.replace(one, await launch())
+    await first.started()
+    const wait = { slotMs: 10_000, memoryMs: 10_000, signal: new AbortController().signal }
+    const create = vi.fn(await launch())
+
+    const stopped = sessions.replace(two, create, wait).catch((error: unknown) => error)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    let asked = Date.now()
+    await sessions.stop(two)
+    expect(await stopped).toMatchObject({ code: 'GODOT_GAME_ENDED', message: `The game was stopped ${WAITED}, so the game did not start.` })
+    expect(Date.now() - asked).toBeLessThan(1000)
+
+    // The later start does not wait behind the waiting one; one that does not wait fails at once while the slot is taken.
+    const restarted = sessions.replace(two, create, wait).catch((error: unknown) => error)
+    const user = await launch({ game: {} }, 'user')
+    await new Promise(resolve => setTimeout(resolve, 100))
+    asked = Date.now()
+    await expect(sessions.replace(two, user)).rejects.toThrow(TooManyRunsError)
+    expect(await restarted).toMatchObject({ code: 'GODOT_GAME_ENDED', message: `The game was started again ${WAITED}, so this start did not start it.` })
+    expect(Date.now() - asked).toBeLessThan(1000)
+
+    const closed = sessions.replace(two, create, wait).catch((error: unknown) => error)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    asked = Date.now()
+    await owner.dispose()
+    expect(await closed).toEqual(new GodotSessionError('This Session closed; reopen it and try again.'))
+    expect(Date.now() - asked).toBeLessThan(1000)
+    expect(create).not.toHaveBeenCalled()
+    expect(first.terminal).toBe(false)
+    await first.stop()
+  })
+
+  it('lets a later start that waits replace a waiting start, and ends the later one\'s wait as well', async () => {
+    const { sessions, launch } = await setup(1)
+    const one = sessions.session((await fakeAgent(ctx, 'later-1')).agent)
+    const two = sessions.session((await fakeAgent(ctx, 'later-2')).agent)
+    const first = await sessions.replace(one, await launch())
+    await first.started()
+    const wait = { slotMs: 10_000, memoryMs: 0, signal: new AbortController().signal }
+    const earlier = sessions.replace(two, await launch(), wait).catch((error: unknown) => error)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const later = sessions.replace(two, await launch(), wait).catch((error: unknown) => error)
+    expect(await earlier).toMatchObject({ code: 'GODOT_GAME_ENDED', message: `The game was started again ${WAITED}, so this start did not start it.` })
+    await new Promise(resolve => setTimeout(resolve, 100))
+    const asked = Date.now()
+    await sessions.stop(two)
+    expect(await later).toMatchObject({ code: 'GODOT_GAME_ENDED', message: `The game was stopped ${WAITED}, so the game did not start.` })
+    expect(Date.now() - asked).toBeLessThan(1000)
+    expect(first.terminal).toBe(false)
+    await first.stop()
   })
 
   it('counts the game of a closed Session against the limit until that game ended', async () => {

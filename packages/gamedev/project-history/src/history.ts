@@ -52,6 +52,13 @@ export interface HistoryOptions {
   readonly maxProjectBytes: number
   /** Bytes of free space that the stores' large writes leave on their disk: a first version, a pack, a compaction. */
   readonly minFreeBytes: number
+  /**
+   * Milliseconds after a count of a folder's files found it too large, or too large for its disk's free space, before
+   * the files are counted again; the free space is read each time the folder opens.
+   */
+  readonly recountMs: number
+  /** Milliseconds a turn waits for the version that starts it, after which the turn keeps no starting version. */
+  readonly turnStartWaitMs: number
   /** How long versions are kept. */
   readonly retention: RetentionPolicy
   /** The fingerprint of the signed-in account, which a new identity file records, or undefined when signed out. */
@@ -107,6 +114,8 @@ interface OpenTurn {
 /** A game project whose versions this computer keeps. */
 export class Project {
   private queue: Promise<unknown> = Promise.resolve()
+  /** The queued work running now that writes the project's files, settled once it ends. */
+  private writes: Promise<void> | undefined
   /** Open turns by Session id. */
   readonly turns = new Map<string, OpenTurn>()
   /**
@@ -143,6 +152,34 @@ export class Project {
     this.queue = result.catch(() => undefined)
     return result
   }
+
+  /**
+   * Run work on the project's store that writes the project's files, such as a restore, after the work queued before
+   * it; a turn whose starting version took too long waits for it ({@link writing}).
+   * @param operation - the work.
+   * @returns its result.
+   */
+  write<T>(operation: () => Promise<T>): Promise<T> {
+    return this.run(async () => {
+      const running = operation()
+      const writes = running.then(() => undefined, () => undefined)
+      this.writes = writes
+      try {
+        return await running
+      } finally {
+        if (this.writes === writes) this.writes = undefined
+      }
+    })
+  }
+
+  /**
+   * The end of the work that writes the project's files now; queued work that writes them refuses to start while a turn
+   * runs.
+   * @returns a promise that settles once none runs.
+   */
+  writing(): Promise<void> {
+    return this.writes ?? Promise.resolve()
+  }
 }
 
 /** A folder whose versions this computer does not keep, and why. */
@@ -166,6 +203,20 @@ interface FolderBinding {
   readonly copyOf: ProjectId | undefined
 }
 
+/**
+ * A folder that keeps no versions because a count of its files found it too large, or too large for its disk's free
+ * space, as of that count.
+ */
+interface Counted {
+  readonly state: 'too-large' | 'no-space'
+  /** When the files were counted, in milliseconds since the epoch. */
+  readonly at: number
+  /** The id of the folder's project. */
+  readonly id: ProjectId
+  /** The bytes of the files its first version would hold. */
+  readonly bytes: number
+}
+
 /** Files of a store's newest version looked for in a folder without an identity file, to tell whether it still serves it. */
 const FOLDER_CHECK_FILES = 200
 
@@ -181,6 +232,10 @@ const ApplyingFile = z.discriminatedUnion('format', [
 /** The game projects this computer keeps versions of. */
 export class ProjectHistory {
   private readonly projects = new Map<string, Promise<Project | Unavailable>>()
+  /** The folders whose last count kept them from versions, by folder. */
+  private readonly counted = new Map<string, Counted>()
+  /** The listing of a folder's files through the scratch store, which lists one folder at a time. */
+  private scanning: Promise<unknown> = Promise.resolve()
   private devicePromise: Promise<Device> | undefined
 
   /** @param options - what the history needs. */
@@ -196,7 +251,9 @@ export class ProjectHistory {
   }
 
   /**
-   * Open a folder's project: give it an id when it has none, open its store, and finish a restore a crash cut short.
+   * Open a folder's project: give it an id when it has none, open its store, and finish a restore a crash cut short. A
+   * folder whose files a count found too many or too large, or too large for the disk's free space, answers as that
+   * count found until `recountMs` passed, unless the disk has room for them now.
    * @param directory - an absolute folder.
    * @returns the project, or why the folder has no history.
    */
@@ -207,6 +264,12 @@ export class ProjectHistory {
     } catch {
       // The folder is gone: it has no history to open.
       return { state: 'not-a-project' }
+    }
+    const counted = this.counted.get(real)
+    if (counted !== undefined && Date.now() - counted.at < this.options.recountMs) {
+      // Counting a folder's files takes long, so a folder that the last count kept from versions is counted again only
+      // later; its disk's free space is read now. A disk that cannot be read counts the files again.
+      if (counted.state === 'too-large' || !await this.hasRoom(counted.id, counted.bytes).catch(() => true)) return { state: counted.state }
     }
     let opened = this.projects.get(real)
     if (opened === undefined) {
@@ -233,10 +296,14 @@ export class ProjectHistory {
    * Save a version of a project's files now, unless they equal its newest version's.
    * @param project - the project.
    * @param meta - what the version records besides the computer.
-   * @param options - `force` saves a version even when the files are unchanged.
+   * @param options - `force` saves a version even when the files are unchanged; `signal` ends the Git commands that
+   * read the files and write the version.
    * @returns the newest version afterwards and whether this call saved it, or undefined when it failed.
    */
-  async snapshot(project: Project, meta: Omit<VersionMeta, 'deviceId' | 'deviceName' | 'head'>, options: { readonly force?: boolean } = {}): Promise<{ readonly version: StoredVersion; readonly created: boolean }> {
+  async snapshot(
+    project: Project, meta: Omit<VersionMeta, 'deviceId' | 'deviceName' | 'head'>,
+    options: { readonly force?: boolean; readonly signal?: AbortSignal } = {},
+  ): Promise<{ readonly version: StoredVersion; readonly created: boolean }> {
     const device = await this.device()
     const head = await project.store.projectHead()
     const fields = { ...meta, deviceId: device.id, deviceName: device.name, ...(head === undefined ? {} : { head }) }
@@ -246,21 +313,40 @@ export class ProjectHistory {
   }
 
   /**
-   * Record that a Session's turn started in a project and queue its starting version.
+   * Record that a Session's turn started in a project and queue its starting version, waiting at most
+   * `turnStartWaitMs` for it, as behind other work on the store or a Git that does not finish. Past that wait, the
+   * version is cancelled, or skipped once its turn in the queue comes, and the turn keeps no starting version, so it
+   * cannot be undone; work that writes the project's files and already runs is still waited for.
    * @param project - the project.
    * @param sessionId - the Session.
    * @param turn - the turn's number.
-   * @returns a promise that settles once the version is saved or failed.
+   * @returns a promise that settles once the version is saved, failed, or given up.
    */
-  turnStarted(project: Project, sessionId: string, turn: number): Promise<void> {
+  async turnStarted(project: Project, sessionId: string, turn: number): Promise<void> {
     const open: OpenTurn = { turn, start: undefined, label: '' }
     project.turns.set(sessionId, open)
     project.lastActivity = Date.now()
-    return project.run(async () => {
-      open.start = (await this.snapshot(project, { kind: 'turn-start', label: '', sessionId, turn })).version
+    const late = new AbortController()
+    const saved = project.run(async () => {
+      late.signal.throwIfAborted()
+      const { version } = await this.snapshot(project, { kind: 'turn-start', label: '', sessionId, turn }, { signal: late.signal })
+      // A version that finished once the wait was over may hold changes of the turn's tools, so it does not start it.
+      if (!late.signal.aborted) open.start = version
     }).catch((error: unknown) => {
-      this.options.warn(`project-history: the version at the start of turn ${String(turn)} in ${project.directory} was not saved: ${messageOf(error)}`)
+      // A version given up was reported when the wait ended.
+      if (!late.signal.aborted) this.options.warn(`project-history: the version at the start of turn ${String(turn)} in ${project.directory} was not saved: ${messageOf(error)}`)
     })
+    let timer: NodeJS.Timeout | undefined
+    const waited = new Promise<'late'>((settle) => { timer = setTimeout(() => { settle('late') }, this.options.turnStartWaitMs) })
+    try {
+      if (await Promise.race([saved, waited]) !== 'late' || open.start !== undefined) return
+    } finally {
+      clearTimeout(timer)
+    }
+    late.abort()
+    this.options.warn(`project-history: the version at the start of turn ${String(turn)} in ${project.directory} took longer than ${String(this.options.turnStartWaitMs)} ms, so the turn runs without one and cannot be undone`)
+    // A restore or another computer's version that writes the files now ends before the turn's tools run.
+    await project.writing()
   }
 
   /**
@@ -319,7 +405,7 @@ export class ProjectHistory {
    * @throws Error `busy` while a turn runs in the project; `unknown-version` when the store lacks the version.
    */
   async restore(project: Project, id: string, paths?: readonly string[]): Promise<RestoreResult> {
-    return await project.run(async () => {
+    return await project.write(async () => {
       if (project.busy) throw new HistoryError('busy')
       const target = await project.store.get(id)
       if (target === undefined) throw new HistoryError('unknown-version')
@@ -342,7 +428,7 @@ export class ProjectHistory {
    * versions; {@link UndoConflictError} when files changed after the turn in ways the undo cannot combine.
    */
   async undoTurn(project: Project, id: string): Promise<RestoreResult> {
-    return await project.run(async () => {
+    return await project.write(async () => {
       if (project.busy) throw new HistoryError('busy')
       const end = await project.store.get(id)
       const start = end?.turnStart === undefined ? undefined : await project.store.get(end.turnStart)
@@ -416,7 +502,7 @@ export class ProjectHistory {
     const marker = join(project.store.git.gitDir, 'applying.json')
     const text = await readFile(marker, 'utf8').catch(() => undefined)
     if (text === undefined) return
-    await project.run(async () => {
+    await project.write(async () => {
       const parsed = ApplyingFile.safeParse(safeJson(text))
       const target = parsed.success ? await project.store.get(parsed.data.version) : undefined
       const from = await project.store.latest()
@@ -477,6 +563,7 @@ export class ProjectHistory {
     const real = await realpath(directory)
     await this.writeFolder(id, real, undefined)
     this.projects.delete(real)
+    this.counted.delete(real)
     const opened = await this.open(real)
     if (!(opened instanceof Project)) throw new Error(`${directory} did not open as a game project: ${opened.state}`)
     return opened
@@ -505,6 +592,28 @@ export class ProjectHistory {
   }
 
   /**
+   * Whether a game project folder holds a file that a version would keep, listed without writing into the folder or
+   * making a store for its project: an empty folder, or one whose entries `excludes` and the ignore rules all leave out,
+   * holds none, and neither does a folder that is no game project or is a read-only copy; a file over `maxFileBytes`
+   * counts. Git lists the files through the scratch store `<dataRoot>/scan/`, which has no index, one folder at a time.
+   * @param directory - an absolute folder.
+   * @returns whether it holds such a file; false while Git is missing.
+   */
+  async holdsFiles(directory: string): Promise<boolean> {
+    if (await isReadOnlyCopy(directory) || !await isGameProject(directory)) return false
+    // An unreadable folder holds nothing a version may keep.
+    if ((await readdir(directory).catch(() => [])).length === 0) return false
+    const git = await this.options.git()
+    if (git === undefined) return false
+    const listing = this.scanning.then(async () => {
+      const store = await VersionStore.open(git, join(this.options.dataRoot, 'scan'), directory, this.options.excludes, this.options.limits)
+      return await store.holdsNewFiles()
+    })
+    this.scanning = listing.catch(() => undefined)
+    return await this.options.work.track(listing)
+  }
+
+  /**
    * Give a project a new id and another account's fingerprint, keeping its versions: the store moves to the new id,
    * and its sync record, which belongs to the old id, is deleted.
    * @param project - the project; no turn may run in it.
@@ -514,7 +623,7 @@ export class ProjectHistory {
    */
   async rekey(project: Project, account: string): Promise<Project> {
     const id = newProjectId()
-    await project.run(async () => {
+    await project.write(async () => {
       if (project.busy) throw new HistoryError('busy')
       await writeProjectFile(project.directory, { id, account })
       await rm(join(this.storeDir(project.id), 'sync.json'), { force: true })
@@ -624,14 +733,21 @@ export class ProjectHistory {
       const account = await this.options.account().catch(() => undefined)
       await writeProjectFile(directory, { id, ...(account === undefined ? {} : { account }) })
     }
-    const storeDir = this.storeDir(id)
-    const store = await VersionStore.open(git, storeDir, directory, this.options.excludes, this.options.limits)
+    // The binding comes before the store and the count, so a folder that keeps no versions yet, as one too large or
+    // too large for its disk, keeps its id and its one store each time it opens, also a copy whose identity file stays.
+    await this.writeFolder(id, directory, copyOf)
+    const store = await VersionStore.open(git, this.storeDir(id), directory, this.options.excludes, this.options.limits)
     if (await store.latest() === undefined) {
       const pending = await store.pendingFiles(this.options.maxProjectFiles, this.options.maxProjectBytes)
-      if (pending.count > this.options.maxProjectFiles || pending.bytes > this.options.maxProjectBytes) return { state: 'too-large' }
-      if (!await this.hasRoom(id, pending.bytes)) return { state: 'no-space' }
+      let state: Counted['state'] | undefined
+      if (pending.count > this.options.maxProjectFiles || pending.bytes > this.options.maxProjectBytes) state = 'too-large'
+      else if (!await this.hasRoom(id, pending.bytes)) state = 'no-space'
+      if (state !== undefined) {
+        this.counted.set(directory, { state, at: Date.now(), id, bytes: pending.bytes })
+        return { state }
+      }
     }
-    await this.writeFolder(id, directory, copyOf)
+    this.counted.delete(directory)
     const project = new Project(directory, id, store, this.options.work)
     try {
       await this.resumeApplying(project)

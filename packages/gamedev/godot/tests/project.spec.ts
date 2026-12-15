@@ -51,31 +51,62 @@ describe('projectDataDirectory', () => {
 describe('refuseCSharp', () => {
   const settings = (...lines: string[]) => ['config_version=5', '', '[application]', '', 'config/name="Game"', ...lines, ''].join('\r\n')
 
-  it('refuses a project set up for C# that has a C# script, naming the script', async () => {
+  /** A text scene whose root node takes `script` as its script, and that instances `instances`. */
+  const scene = (script: string, ...instances: string[]) => [
+    `[gd_scene load_steps=${String(instances.length + 2)} format=3 uid="uid://b1"]`, '',
+    `[ext_resource type="Script" uid="uid://c1" path="${script}" id="1_s"]`,
+    ...instances.map((path, index) => `[ext_resource type="PackedScene" path="${path}" id="${String(index + 2)}_p"]`), '',
+    '[node name="Main" type="Node2D"]', 'script = ExtResource("1_s")', '',
+  ].join('\n')
+
+  it('refuses a project set up for C# whose scenes, resources, or settings use a C# script, naming the script and its user', async () => {
     const features = await project(join(root, 'features'), settings('config/features=PackedStringArray("4.8", "C#", "Forward Plus")'))
     await mkdir(join(features, 'scripts'))
     await writeFile(join(features, 'scripts', 'Player.cs'), 'public partial class Player : Node {}\n')
-    await expect(refuseCSharp(await readGodotProject(features), signal)).rejects.toThrow(new GodotCSharpError('res://scripts/Player.cs'))
-    const dotnet = await project(join(root, 'dotnet'), `${settings()}\r\n[dotnet]\r\n\r\nproject/assembly_name="Game"\r\n`)
+    await writeFile(join(features, 'main.tscn'), scene('res://scripts/Player.cs'))
+    await expect(refuseCSharp(await readGodotProject(features), signal)).rejects.toThrow(new GodotCSharpError('res://scripts/Player.cs', 'res://main.tscn'))
+    const dotnet = await project(join(root, 'dotnet'), `${settings()}\r\n[autoload]\r\n\r\nGame="*res://Main.CS"\r\n\r\n[dotnet]\r\n\r\nproject/assembly_name="Game"\r\n`)
     await writeFile(join(dotnet, 'Main.CS'), '')
-    await expect(refuseCSharp(await readGodotProject(dotnet), signal)).rejects.toThrow(GodotCSharpError)
-    expect(new GodotCSharpError('res://Main.cs').message).toBe('This is a C# project: its project.godot sets it up for C#, and res://Main.cs '
-      + 'is one of its C# scripts. WASD Engine runs Godot without .NET, so it runs GDScript but no C# script, and the game did not start. Rewrite '
-      + 'the C# scripts in GDScript and attach the .gd scripts in their place, then remove "C#" from application/config/features, the [dotnet] '
-      + 'section, and the .csproj and .sln files.')
+    await expect(refuseCSharp(await readGodotProject(dotnet), signal)).rejects.toThrow(new GodotCSharpError('res://Main.CS', 'res://project.godot'))
+    // A scene of the game that instances an add-on's scene, which instances another, uses the C# script of the other.
+    const addon = await project(join(root, 'addon'), settings('config/features=PackedStringArray("4.8", "C#")'))
+    await mkdir(join(addon, 'addons', 'widgets'), { recursive: true })
+    await writeFile(join(addon, 'addons', 'widgets', 'Widget.cs'), '')
+    await writeFile(join(addon, 'addons', 'widgets', 'widget.tscn'), scene('res://addons/widgets/Widget.cs'))
+    await writeFile(join(addon, 'addons', 'widgets', 'panel.tscn'), scene('res://addons/widgets/panel.gd', 'res://addons/widgets/widget.tscn'))
+    await writeFile(join(addon, 'main.tscn'), scene('res://main.gd', 'res://addons/widgets/panel.tscn'))
+    await expect(refuseCSharp(await readGodotProject(addon), signal)).rejects.toThrow(
+      new GodotCSharpError('res://addons/widgets/Widget.cs', 'res://addons/widgets/widget.tscn'))
+    expect(new GodotCSharpError('res://Main.cs', 'res://main.tscn').message).toBe('This is a C# project: its project.godot sets it up for C#, and '
+      + 'res://main.tscn uses the C# script res://Main.cs. WASD Engine runs Godot without .NET, so it runs GDScript but no C# script, and the game '
+      + 'did not start. Rewrite the C# scripts in GDScript and attach the .gd scripts in their place, then remove "C#" from application/config/features, '
+      + 'the [dotnet] section, and the .csproj and .sln files.')
   })
 
-  it('runs a project set up for C# without C# scripts, and one whose C# files are not set up or scanned', async () => {
+  it('runs a project whose C# files nothing uses, or that is not set up for C#, or whose users the scan does not reach', async () => {
     const editor = await project(join(root, 'editor'), settings('config/features=PackedStringArray("4.8", "C#")'))
     await writeFile(join(editor, 'player.gd'), 'extends Node\n')
+    await writeFile(join(editor, 'Unused.cs'), '')
+    await writeFile(join(editor, 'main.tscn'), scene('res://player.gd', 'res://missing.tscn'))
     await expect(refuseCSharp(await readGodotProject(editor), signal)).resolves.toBeUndefined()
+    // An add-on that ships C# scripts and a scene that uses them, which the game does not use.
+    const addon = await project(join(root, 'addon'), settings('config/features=PackedStringArray("4.8", "C#")'))
+    await mkdir(join(addon, 'addons', 'csharp_tool'), { recursive: true })
+    await writeFile(join(addon, 'addons', 'csharp_tool', 'Helper.cs'), '')
+    await writeFile(join(addon, 'addons', 'csharp_tool', 'example.tscn'), scene('res://addons/csharp_tool/Helper.cs'))
+    await writeFile(join(addon, 'main.tscn'), scene('res://main.gd'))
+    await expect(refuseCSharp(await readGodotProject(addon), signal)).resolves.toBeUndefined()
     const stray = await project(join(root, 'stray'), settings('config/features=PackedStringArray("4.8")'))
     await writeFile(join(stray, 'Tool.cs'), '')
+    await writeFile(join(stray, 'main.tscn'), scene('res://Tool.cs'))
     await expect(refuseCSharp(await readGodotProject(stray), signal)).resolves.toBeUndefined()
     const ignored = await project(join(root, 'ignored'), settings('config/features=PackedStringArray("4.8", "C#")'))
     await mkdir(join(ignored, 'tools'))
+    await mkdir(join(ignored, '.hidden'))
     await writeFile(join(ignored, 'tools', '.gdignore'), '')
     await writeFile(join(ignored, 'tools', 'Build.cs'), '')
+    await writeFile(join(ignored, 'tools', 'build.tscn'), scene('res://tools/Build.cs'))
+    await writeFile(join(ignored, '.hidden', 'old.tres'), scene('res://tools/Build.cs'))
     await expect(refuseCSharp(await readGodotProject(ignored), signal)).resolves.toBeUndefined()
   })
 })

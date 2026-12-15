@@ -7,7 +7,7 @@
  * @module
  */
 
-import { abortError, assertDelay, describeExit, WorkerError, type JsonLineWorker } from './json-line-worker.ts'
+import { abortError, assertDelay, describeExit, WorkerError, type JsonLineWorker, type WorkerExit } from './json-line-worker.ts'
 import type { JsonObject, JsonValue } from './types.ts'
 
 /** What a caller is told when a worker stopped: the state it held is gone. */
@@ -52,8 +52,9 @@ export interface WorkerSupervisorOptions {
   /** Milliseconds each step of a worker shutdown waits before escalating. */
   readonly closeGraceMs: number
   /**
-   * Called when the worker exits by itself while no call waits on it, once the stop is recorded for the next calls;
-   * omission calls nothing.
+   * Called when the worker exits by itself and no call fails because of the exit, once the stop is recorded for the
+   * next calls: at once while no call waits on the worker, or else once the call that waits on it ends; omission calls
+   * nothing.
    */
   readonly onExit?: (() => void) | undefined
   /**
@@ -123,15 +124,17 @@ export function untilTurn(turn: Promise<void>, signal: AbortSignal): Promise<voi
 /**
  * Starts and restarts one worker and serializes calls to it. A call that
  * fails because the worker stopped (timeout, protocol violation, exit) says
- * the worker's state was lost. When the worker stops while idle, or because a
+ * the worker's state was lost, which tells the caller about the stop. When the
+ * worker stops while idle, also right after it answered a call, or because a
  * caller cancelled a running call, the first later call that fails or runs
  * because of the stop tells the caller about it, unless the owner took the stop
  * with `takeLostState`: a call that declares `afterLostState: 'fail'` fails
  * with `WORKER_EXITED` without running, and a call that declares `run` runs in
  * a fresh worker and hands the notice to its `onLostState` as its request goes
  * out. Every `fail` call issued before the caller was told fails the same way,
- * and the `run` calls run in the fresh worker. A stop that a caller requests
- * runs in turn with the calls, and no call is told about it.
+ * also those queued behind a call that failed because the worker stopped, and
+ * the `run` calls run in the fresh worker. A stop that a caller requests runs
+ * in turn with the calls, and no call is told about it.
  */
 export class WorkerSupervisor {
   private readonly startWorker: (signal: AbortSignal) => Promise<JsonLineWorker>
@@ -141,8 +144,13 @@ export class WorkerSupervisor {
   /** Aborted by {@link WorkerSupervisor.close}: cancels the running call and refuses later ones. */
   private readonly lifetime = new AbortController()
   private worker: JsonLineWorker | undefined
-  /** Whether a call is waiting on the current worker; that call reports a stop itself. */
+  /** Whether a call is waiting on the current worker; that call reports a stop that fails it. */
   private calling = false
+  /**
+   * How the current worker exited while a call waited on it. The call reports the exit when it fails because of it; a
+   * call whose answer came first leaves the exit to the calls after it, as an exit between calls.
+   */
+  private exitDuringCall: WorkerExit | undefined
   /** Calls issued so far, which numbers each call; calls run in that order. */
   private issued = 0
   /** A stop that lost the worker's state and that calls still act on. */
@@ -317,6 +325,10 @@ export class WorkerSupervisor {
       throw this.stopFailure(worker, method, error)
     } finally {
       this.calling = false
+      const exit = this.exitDuringCall
+      this.exitDuringCall = undefined
+      // The worker answered and exited before the answer reached this call, which then did not see the exit.
+      if (exit !== undefined && this.worker === worker) this.lose(worker, exit)
     }
   }
 
@@ -345,26 +357,41 @@ export class WorkerSupervisor {
     }
     this.worker = worker
     void worker.exited.then((exit) => {
-      // The supervisor retired this worker itself, or a waiting call reports the exit.
-      if (this.worker !== worker || this.calling) return
-      this.worker = undefined
-      this.lost = {
-        state: new LostState(`${worker.ready.app} worker: exited ${describeExit(exit)} after the previous call`, worker.logTail()),
-        toldAfter: Infinity,
+      // The supervisor retired this worker itself.
+      if (this.worker !== worker) return
+      // The waiting call reports the exit when it fails because of it, or leaves it to the calls after it.
+      if (this.calling) {
+        this.exitDuringCall = exit
+        return
       }
-      this.onExit?.()
+      this.lose(worker, exit)
     })
     return worker
   }
 
   /**
-   * The error for a call whose worker stopped. A cancelled call rejects with
-   * its abort reason and records the stop for the next calls; after close()
+   * Retire a worker that exited by itself without failing a call, record the stop for the next calls, and call
+   * `onExit`.
+   */
+  private lose(worker: JsonLineWorker, exit: WorkerExit): void {
+    this.worker = undefined
+    this.lost = {
+      state: new LostState(`${worker.ready.app} worker: exited ${describeExit(exit)} after the previous call`, worker.logTail()),
+      toldAfter: Infinity,
+    }
+    this.onExit?.()
+  }
+
+  /**
+   * The error for a call whose worker stopped. A call that failed with a {@link WorkerError} tells its caller that the
+   * state was lost, and the calls issued before then act on the stop by their {@link AfterLostState}; a cancelled
+   * call rejects with its abort reason and records the stop for the next calls, which tell the caller. After close()
    * began, the failure passes through unchanged.
    */
   private stopFailure(worker: JsonLineWorker, method: string, error: unknown): unknown {
     if (this.lifetime.signal.aborted) return error
     if (error instanceof WorkerError) {
+      this.lost = { state: new LostState(error.message, error.logTail), toldAfter: this.issued }
       return new WorkerError(error.code, `${error.message}; ${STATE_LOST}, and the next call starts a fresh worker`,
         { logTail: error.logTail, cause: error })
     }

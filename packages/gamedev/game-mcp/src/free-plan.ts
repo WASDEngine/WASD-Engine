@@ -1,18 +1,21 @@
 /**
  * WASD Engine accounts whose AI usage is used up, as agents connected through WASD Engine's MCP server meet them. While
  * the signed-in account is on Free with its AI usage used up, its free AI credits or its usage for the month, and auto
- * recharge off, the server refuses every tool call ({@link FreePlan.refusal}) with the page that upgrades the account to
- * Pro: the page of the account's Pro offer, whose terms the refusal states, when the account service makes it one, as
- * its A/B test does. With auto recharge on, the account's next request that spends usage charges a recharge, so its
- * calls run. The agent reads why WASD Engine's game tools cannot run, is asked to tell the user in a sentence or two
- * what Pro would give the game it is making, and gives the user the page; it calls a tool again once the user says they
- * upgraded. A call is decided on a reading of the account taken anew when the last one is a minute old, when it found
- * the account refused, and after a call of a tool that spends the usage (`GameMcpProvider.spendsUsage`), which may use
- * it up; an account service that cannot answer leaves the last reading, and without one the call runs. A paid plan
- * keeps every tool: a call of a tool that spends the usage that fails because the usage limit was reached becomes a text
- * that says why, with the day the usage refreshes and why auto recharge turned off, if it did, asks the agent to tell
- * the user what more usage would add to the game it is making, naming those providers, and gives the plans page, which
- * upgrades the plan or turns on auto recharge ({@link FreePlan.reply}).
+ * recharge off or at its cap for the month, the server refuses every tool call ({@link FreePlan.refusal}) with the page
+ * that upgrades the account to Pro: the page of the account's Pro offer, whose terms the refusal states, when the
+ * account service makes it one, as its A/B test does. With auto recharge on and below its cap, the account's next
+ * request that spends usage charges a recharge, so its calls run. The agent reads why WASD Engine's game tools cannot
+ * run, is asked to tell the user in a sentence or two what Pro would give the game it is making, and gives the user the
+ * page; it calls a tool again once the user says they upgraded. A call is decided on a reading of the account taken
+ * anew when the last one is a minute old, when it found the account refused, and after a call of a tool that spends the
+ * usage (`GameMcpProvider.spendsUsage`), which may use it up; a reading that started before such a call ended answers
+ * no later call. An account service that cannot answer leaves the last reading, and without one the call runs. A paid
+ * plan keeps every tool: a call of a tool that spends the usage that fails because the usage limit was reached becomes
+ * a text that says why, with the day the usage refreshes, why auto recharge turned off, if it did, and that it reached
+ * its cap, if it did, asks the agent to tell the user what more usage would add to the game it is making, naming those
+ * providers, and gives the plans page, which upgrades the plan and, below the cap, turns on auto recharge
+ * ({@link FreePlan.reply}). The top plan whose auto recharge reached its cap has nothing to get there: its text asks the
+ * agent to go on with other work until the usage refreshes.
  * @module @deepseek-ai/dsh-game-mcp/src/free-plan
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -74,7 +77,10 @@ interface Reading {
   readonly plan?: AccountAllowance['plan']
   /** Whether the account's AI usage is used up. */
   readonly usedUp: boolean
-  /** Whether the account is on Free with its AI usage used up and auto recharge off, which refuses every tool call. */
+  /**
+   * Whether the account is on Free with its AI usage used up and auto recharge off or at its cap, which refuses every
+   * tool call.
+   */
   readonly exhausted: boolean
   /**
    * When the usage refreshes, in milliseconds since the epoch; absent when the account service named no time, as for a
@@ -83,6 +89,11 @@ interface Reading {
   readonly refreshesAt?: number
   /** Why the last auto recharge charge failed, which turned auto recharge off; absent otherwise. */
   readonly rechargeFailure?: string
+  /**
+   * True while auto recharge has charged the card as many times as it may in the usage window, whether it is on or off,
+   * so it buys no credits until the window ends, which for a paid plan is when its usage refreshes; absent otherwise.
+   */
+  readonly rechargeCapped?: true
   /**
    * The account service's offer of Pro to the account, which it makes only to a Free account that never had a plan;
    * absent otherwise. Its link is the service's plans page on the service's origin, which opens the offer's checkout.
@@ -175,11 +186,16 @@ function listed(names: readonly string[]): string {
 }
 
 /**
+ * What the texts say of auto recharge: why it turned off, if it did, and that it reached its cap, if it did, with the
+ * day it can charge again when the reading names the day the usage refreshes, which ends the cap's window.
  * @param reading - the reading.
- * @returns why auto recharge turned off, after a space, or nothing when it did not.
+ * @returns the sentences, each after a space, or nothing.
  */
 function rechargeReason(reading: Reading): string {
-  return reading.rechargeFailure === undefined ? '' : ` Auto recharge is off because its last charge failed: ${sentence(reading.rechargeFailure)}`
+  const failed = reading.rechargeFailure === undefined ? '' : ` Auto recharge is off because its last charge failed: ${sentence(reading.rechargeFailure)}`
+  if (reading.rechargeCapped !== true) return failed
+  const again = reading.refreshesAt === undefined ? '' : `, so it can charge it again only from ${dayOf(reading.refreshesAt)}`
+  return `${failed} Auto recharge has already charged their card as many times as it may this month${again}.`
 }
 
 /**
@@ -195,7 +211,8 @@ function spendingTools(providers: readonly NamedProvider[]): string {
 
 /**
  * Why every tool call of a Free account is refused, as the agent reads it: its free AI credits, which do not refresh,
- * or its usage for the month, until the day it refreshes, with why auto recharge turned off, if it did.
+ * or its usage for the month, until the day it refreshes, with why auto recharge turned off and that it reached its
+ * cap, if it did.
  * @param reading - the reading that found the account on Free with its usage used up.
  * @returns the reason.
  */
@@ -243,7 +260,7 @@ function usageOffer(url: string, reading: ExhaustedReading, providers: readonly 
 
 /**
  * Why a paid plan's call of a tool that spends its usage cannot run: its usage for the month and its credits, with the
- * day the usage refreshes and why auto recharge turned off, if it did.
+ * day the usage refreshes, why auto recharge turned off, and that it reached its cap, if it did.
  * @param reading - the reading that found the account's usage used up.
  * @returns the reason.
  */
@@ -254,21 +271,52 @@ function paidReason(reading: Reading): string {
     + `are used up, so WASD Engine's tools that spend AI usage cannot run${until}.${rechargeReason(reading)}`
 }
 
+/** What the plans page gives a paid plan whose usage is used up, as the texts say it. */
+interface PaidOffer {
+  /** What the user can do there, such as `upgrade the plan or turn on auto recharge`. */
+  readonly does: string
+  /** What the user says once they did it, such as `upgraded or turned on auto recharge`. */
+  readonly done: string
+}
+
 /**
- * What the agent reads in place of a paid plan's failure: the plans page upgrades the plan or, on the top plan, only
- * turns on auto recharge.
+ * What the plans page gives a paid plan whose usage is used up: a bigger plan, below the top one, and auto recharge,
+ * unless it reached its cap, which it cannot pass this month however it is set.
+ * @param reading - the reading that found the account's usage used up.
+ * @returns the offer, or undefined on the top plan whose auto recharge reached its cap, which the page gives nothing.
+ */
+function paidOffer(reading: Reading): PaidOffer | undefined {
+  const upgrades = planName(reading.plan) !== undefined
+  const recharges = reading.rechargeCapped !== true
+  if (upgrades && recharges) return { does: 'upgrade the plan or turn on auto recharge', done: 'upgraded or turned on auto recharge' }
+  if (upgrades) return { does: 'upgrade the plan', done: 'upgraded' }
+  return recharges ? { does: 'turn on auto recharge', done: 'turned on auto recharge' } : undefined
+}
+
+/**
+ * What the agent reads in place of a paid plan's failure: why, the request to tell the user what more AI usage would add
+ * to their game, and the plans page with what it gives the plan.
  * @param url - the plans page.
+ * @param offer - what the plans page gives the plan.
  * @param reading - the reading that found the account's usage used up.
  * @param providers - the providers that spend the account's usage.
  * @returns the text.
  */
-function paidUsedUp(url: string, reading: Reading, providers: readonly NamedProvider[]): string {
-  const top = planName(reading.plan) === undefined
-  const where = top ? 'where they can turn on auto recharge' : 'where they can upgrade the plan or turn on auto recharge'
-  const done = top ? 'turned on auto recharge' : 'upgraded or turned on auto recharge'
+function paidUsedUp(url: string, offer: PaidOffer, reading: Reading, providers: readonly NamedProvider[]): string {
   return `${paidReason(reading)} Tell the user, in a sentence or two, what more AI usage would add to the game you are making: it runs `
-    + `${spendingTools(providers)}, ${USAGE_GAIN} Give them this link to the plans page, ${where}: ${url}. Then go on with work that does not `
-    + `need this tool, and call it again once they say they have ${done}.`
+    + `${spendingTools(providers)}, ${USAGE_GAIN} Give them this link to the plans page, where they can ${offer.does}: ${url}. Then go on with `
+    + `work that does not need this tool, and call it again once they say they have ${offer.done}.`
+}
+
+/**
+ * What the agent reads in place of the failure of the top plan whose auto recharge reached its cap, which can get no
+ * more usage until the usage refreshes: why, and to go on with other work until then.
+ * @param reading - the reading that found the account's usage used up.
+ * @returns the text.
+ */
+function paidWait(reading: Reading): string {
+  return `${paidReason(reading)} Tell the user why, in a sentence or two. Then go on with work that does not need this tool, and call it again `
+    + 'only once the usage refreshes.'
 }
 
 /**
@@ -333,7 +381,10 @@ function isExhausted(reading: Reading | undefined): reading is ExhaustedReading 
  */
 export class FreePlan {
   private reading: Reading | undefined
-  private reads: Promise<Reading | undefined> | undefined
+  /** The running read of the account, with how many calls of a tool that spends the usage had ended when it was asked for. */
+  private reads: { readonly reading: Promise<Reading | undefined>; readonly spends: number } | undefined
+  /** How many calls of a tool that spends the account's usage ended. */
+  private spends = 0
   /** When the account was last read while signed in, whether or not the account service answered. */
   private readAt = Number.NEGATIVE_INFINITY
   /** Whether a call of a tool that spends the account's usage ran since the account was last read. */
@@ -352,10 +403,10 @@ export class FreePlan {
 
   /**
    * The refusal of a tool call now: while the signed-in account is on Free with its AI usage used up and auto recharge
-   * off, every call is refused with the page that upgrades the account to Pro, on its Pro offer's terms when the account
-   * service makes it one. The account is read again first when no reading was taken within a minute, when the last reading found the
-   * account refused, and after a call of a tool that spends the usage. It never fails: an account service that does not
-   * answer leaves the last reading, and without one the call runs.
+   * off or at its cap, every call is refused with the page that upgrades the account to Pro, on its Pro offer's terms
+   * when the account service makes it one. The account is read again first when no reading was taken within a minute,
+   * when the last reading found the account refused, and after a call of a tool that spends the usage. It never fails:
+   * an account service that does not answer leaves the last reading, and without one the call runs.
    * @returns the refusal, or undefined to run the call.
    */
   async refusal(): Promise<UsageOffer | undefined> {
@@ -363,16 +414,18 @@ export class FreePlan {
     return isExhausted(reading) ? await this.offer(reading) : undefined
   }
 
-  /** Record that a call of a tool that spends the account's usage ran, which may have used the usage up. */
+  /** Record that a call of a tool that spends the account's usage ended, which may have used the usage up. */
   spent(): void {
     this.spentSinceRead = true
+    this.spends++
   }
 
   /**
    * What a failed call of a tool that spends the account's usage becomes: only a failure that says the usage limit was
-   * reached, and only while the account service reports the account's usage used up, read anew for the call. A Free
-   * account gets the refusal that every later call gets too; a paid plan gets the text that says why and links the plans
-   * page.
+   * reached, and only while the account service reports the account's usage used up, in a reading that started after
+   * the call ended ({@link spent}). A Free account gets the refusal that every later call gets too; a paid plan gets the
+   * text that says why and links the plans page, or, on the top plan whose auto recharge reached its cap, the text that
+   * asks the agent to go on with other work until the usage refreshes.
    * @param failure - the failed call's text.
    * @returns the reply, or undefined to keep the failure as it is, as when the account or its page cannot be read.
    */
@@ -384,8 +437,10 @@ export class FreePlan {
       const offer = await this.offer(reading)
       return offer === undefined ? undefined : { kind: 'offer', offer }
     }
+    const offer = paidOffer(reading)
+    if (offer === undefined) return { kind: 'paid', text: paidWait(reading) }
     const url = await this.pageUrl(PLANS_PATH)
-    return url === undefined ? undefined : { kind: 'paid', text: paidUsedUp(url, reading, this.spending()) }
+    return url === undefined ? undefined : { kind: 'paid', text: paidUsedUp(url, offer, reading, this.spending()) }
   }
 
   /**
@@ -448,12 +503,20 @@ export class FreePlan {
   }
 
   /**
-   * Read the account now, one reading at a time.
+   * Read the account now, one reading at a time. The reading that runs answers too, unless a call of a tool that spends
+   * the usage ended since it was asked for, whose spending its answer may miss: then the account is read again once it
+   * ends.
    * @returns the reading, the last one when the account service cannot answer, or undefined without either.
    */
   private read(): Promise<Reading | undefined> {
-    this.reads ??= this.readAccount().finally(() => { this.reads = undefined })
-    return this.reads
+    const running = this.reads
+    if (running !== undefined && running.spends === this.spends) return running.reading
+    const next = (): Promise<Reading | undefined> => this.readAccount()
+    const reading: Promise<Reading | undefined> = (running === undefined ? next() : running.reading.then(next, next)).finally(() => {
+      if (this.reads?.reading === reading) this.reads = undefined
+    })
+    this.reads = { reading, spends: this.spends }
+    return reading
   }
 
   private async readAccount(): Promise<Reading | undefined> {
@@ -475,15 +538,17 @@ export class FreePlan {
       const allowance = balance.allowance
       const refreshesAt = allowance?.refreshesAt === undefined ? Number.NaN : Date.parse(allowance.refreshesAt)
       const usedUp = allowance?.usedUp === true && allowance.unlimited !== true
-      const rechargeFailure = allowance?.autoRecharge?.failure
+      const recharge = allowance?.autoRecharge
+      const rechargeFailure = recharge?.failure
       this.reading = {
         ...allowance?.plan === undefined ? {} : { plan: allowance.plan },
         usedUp,
-        // With auto recharge on, the account's next request that spends usage charges a recharge, which a refused call
-        // would never make.
-        exhausted: usedUp && allowance.plan === 'free' && allowance.autoRecharge?.enabled !== true,
+        // With auto recharge on and below its cap, the account's next request that spends usage charges a recharge,
+        // which a refused call would never make.
+        exhausted: usedUp && allowance.plan === 'free' && (recharge?.enabled !== true || recharge.capped === true),
         ...Number.isFinite(refreshesAt) ? { refreshesAt } : {},
         ...rechargeFailure === undefined ? {} : { rechargeFailure },
+        ...recharge?.capped === true ? { rechargeCapped: true as const } : {},
         ...allowance?.proOffer === undefined ? {} : { offer: allowance.proOffer },
       }
       return this.reading

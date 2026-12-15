@@ -378,6 +378,21 @@ export interface WorkerLaunch {
   readonly notes: readonly string[]
 }
 
+/** The launch of a call's script runs: the worker launch and the time its runs get to load Blender first. */
+export interface ScriptLaunch extends WorkerLaunch {
+  /**
+   * Milliseconds that each run of this launch gets beyond its time limit to load Blender: what a worker's first start of
+   * the same executable gets beyond `startupTimeoutMs` while no worker start or script run has loaded it in the server
+   * ({@link BlenderWorkers}), and 0 after that.
+   */
+  readonly loadMs: number
+  /**
+   * Record that a run of this launch ended, so that later runs and worker starts of its executable get no time to load
+   * it first.
+   */
+  readonly loaded: () => void
+}
+
 /**
  * Interpreter options of every bpy backend: isolated mode, and the UTF-8 mode that Blender also sets for its own Python.
  * Without UTF-8 mode, Python on Windows writes its output in the ANSI code page and fails on text outside it, such as a
@@ -511,15 +526,18 @@ function lastOutputLine(logTail: string | undefined): string {
 
 /**
  * Starts Blender workers for the worker supervisor and keeps setup notes until the next tool
- * result reports them to the agent. A start waits `firstStartupTimeoutMs` for the worker's ready line until a worker
- * of the same executable has started, and `startupTimeoutMs` after that.
+ * result reports them to the agent. Until a worker start or a script run has loaded an executable in the server, a
+ * start waits the longer of `firstStartupTimeoutMs` and `startupTimeoutMs` for the worker's ready line, and each script
+ * run of it gets the difference beyond its time limit ({@link ScriptLaunch}); after that a start waits
+ * `startupTimeoutMs`. A start loads its executable when its worker reports ready or its time runs out, and a script run
+ * when it ends.
  */
 export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
   private notes: string[] = []
   /** Settles when the latest launch preparation has settled; it never rejects. */
   private preparing: Promise<void> = Promise.resolve()
-  /** The executables, the launch's `argv[0]`, from which a worker has started. */
-  private readonly started = new Set<string>()
+  /** The executables, the launch's `argv[0]`, that a worker start or a script run has loaded. */
+  private readonly loaded = new Set<string>()
 
   /**
    * @param options - validated server options.
@@ -560,15 +578,27 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
   }
 
   /**
-   * Prepare the environment and build the command line of one script run: the worker launch, whose worker script runs
-   * the script that {@link SCRIPT_VARIABLE} names instead of serving requests. Preparations run one at a time, also
-   * beside worker starts, so a first-use bpy installation or unpack never runs twice at once.
+   * Prepare the environment and build the command line of one call's script runs: the worker launch, whose worker
+   * script runs the script that {@link SCRIPT_VARIABLE} names instead of serving requests. Preparations run one at a
+   * time, also beside worker starts, so a first-use bpy installation or unpack never runs twice at once.
    * @param signal - cancels the preparation.
-   * @returns the launch, whose notes report what the preparation did, such as a first-use installation.
+   * @returns the launch, whose notes report what the preparation did, such as a first-use installation, with the time
+   *   its runs get to load Blender first.
    * @throws the errors of {@link resolveWorkerLaunch} and of the model library's copy.
    */
-  async scriptLaunch(signal: AbortSignal): Promise<WorkerLaunch> {
-    return await this.launch(signal)
+  async scriptLaunch(signal: AbortSignal): Promise<ScriptLaunch> {
+    const launch = await this.launch(signal)
+    const [executable] = launch.argv
+    return {
+      ...launch,
+      loadMs: this.loaded.has(executable) ? 0 : this.firstStartupMs() - this.options.startupTimeoutMs,
+      loaded: () => { this.loaded.add(executable) },
+    }
+  }
+
+  /** The ready budget of a start whose executable no start or run has loaded: the longer of the two budgets. */
+  private firstStartupMs(): number {
+    return Math.max(this.options.firstStartupTimeoutMs, this.options.startupTimeoutMs)
   }
 
   /**
@@ -609,10 +639,14 @@ export class BlenderWorkers<W extends { readonly ready: WorkerReady }> {
         ...tempEnvironment(temp),
         ...this.options.workerCores > 0 ? { [THREADS_VARIABLE]: String(this.options.workerCores) } : {},
       },
-      readyTimeoutMs: this.started.has(executable) ? this.options.startupTimeoutMs : this.options.firstStartupTimeoutMs,
+      readyTimeoutMs: this.loaded.has(executable) ? this.options.startupTimeoutMs : this.firstStartupMs(),
       logTailBytes: this.options.maxLogBytes,
-    }, signal)
-    this.started.add(executable)
+    }, signal).catch((error: unknown) => {
+      // A start that ran out of its time loaded what it could, so the next start of the executable waits startupTimeoutMs.
+      if (error instanceof WorkerError && error.readyTimedOut) this.loaded.add(executable)
+      throw error
+    })
+    this.loaded.add(executable)
     const runtime = launch.backend === 'app' ? 'Blender app' : launch.shipped ? 'the bpy module that WASD Engine ships' : 'bpy module'
     const python = worker.ready.python === undefined ? '' : `, Python ${worker.ready.python}`
     this.notes.push(...launch.notes, `Blender ${worker.ready.version} started (${runtime}${python}) with its default scene.`)

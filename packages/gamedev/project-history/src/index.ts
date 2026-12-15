@@ -53,6 +53,11 @@ export interface Config {
    * compacting a store leave; until the disk has room for them and these bytes, they wait.
    */
   minFreeBytes: number
+  /**
+   * Milliseconds after a count of a project's files found too many or too large, or too large for the disk's free
+   * space, before they are counted again; the free space is read each time the project opens.
+   */
+  recountMs: number
   /** Milliseconds between the versions that save changes made between turns, in projects in use. */
   snapshotIntervalMs: number
   /**
@@ -68,6 +73,11 @@ export interface Config {
   holdMs: number
   /** Milliseconds a turn's first tool waits for a newer version from another computer to replace the project's files. */
   turnSyncWaitMs: number
+  /**
+   * Milliseconds a turn's first tool waits for the version that starts the turn; past them, the turn keeps no starting
+   * version and cannot be undone.
+   */
+  turnStartWaitMs: number
   /** Days during which every version is kept. */
   keepAllDays: number
   /** Days during which the newest version of each hour is kept; older versions keep the newest of each day. */
@@ -104,9 +114,11 @@ export interface Config {
 }
 
 /**
- * What stays out of versions by default: Godot's caches and exports, WASD Engine's build files, and system files. Of
- * WASD Engine's folder, versions keep the project's identity, its link to a released game, the record and settings of
- * its add-ons, and its credits.
+ * What stays out of versions by default: Godot's caches and exports, WASD Engine's build files, system files, and the
+ * files that usually hold secrets, which backups would send to the account: environment files but the `.env.example`
+ * that lists their names, the keystores and certificates that sign exports, and private keys. Of WASD Engine's folder,
+ * versions keep the project's identity, its link to a released game, the record and settings of its add-ons, its
+ * credits, and the record of which model made each music file, which credits the music.
  */
 const DEFAULT_EXCLUDES = [
   '/.godot/',
@@ -118,6 +130,7 @@ const DEFAULT_EXCLUDES = [
   '!/.wasdengine/addons.json',
   '!/.wasdengine/addon-settings.json',
   '!/.wasdengine/credits.json',
+  '!/.wasdengine/music.json',
   '.DS_Store',
   'Thumbs.db',
   'desktop.ini',
@@ -126,6 +139,19 @@ const DEFAULT_EXCLUDES = [
   '*.pyc',
   '.venv/',
   '*.tmp',
+  '.env',
+  '.env.*',
+  '!.env.example',
+  '*.keystore',
+  '*.jks',
+  '*.p12',
+  '*.pfx',
+  '*.p8',
+  '*.pem',
+  '*.key',
+  'id_rsa',
+  'id_ecdsa',
+  'id_ed25519',
 ]
 
 /** The oldest Git a version store runs with. */
@@ -164,10 +190,12 @@ export default class ProjectHistoryService extends TypertRemoteService {
     maxProjectFiles: z.natural().min(1).default(50_000),
     maxProjectBytes: z.natural().min(1).default(20 * 1024 * 1024 * 1024),
     minFreeBytes: z.natural().default(5 * 1024 * 1024 * 1024),
+    recountMs: z.natural().default(15 * 60_000),
     snapshotIntervalMs: z.natural().min(1000).default(5 * 60_000),
     activeMs: z.natural().min(1000).default(30 * 60_000),
     holdMs: z.natural().min(1000).default(5 * 60_000),
     turnSyncWaitMs: z.natural().default(15_000),
+    turnStartWaitMs: z.natural().min(1000).default(60_000),
     keepAllDays: z.natural().min(1).default(14),
     keepHourlyDays: z.natural().min(1).default(60),
     gitPath: z.string(),
@@ -220,6 +248,8 @@ export default class ProjectHistoryService extends TypertRemoteService {
       maxProjectFiles: config.maxProjectFiles,
       maxProjectBytes: config.maxProjectBytes,
       minFreeBytes: config.minFreeBytes,
+      recountMs: config.recountMs,
+      turnStartWaitMs: config.turnStartWaitMs,
       retention: { keepAllMs: config.keepAllDays * DAY_MS, keepHourlyMs: config.keepHourlyDays * DAY_MS },
       account: async () => (await this.access())?.account,
       warn,

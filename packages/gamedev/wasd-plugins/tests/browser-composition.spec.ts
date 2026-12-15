@@ -483,6 +483,37 @@ describe('WASD Engine Plugins composition', () => {
     expect([...site.games.values()][0]?.credits).toEqual({ ...named, addons: [{ id: 'phantom-camera', title: 'Phantom Camera', host: 'godot' }] })
   })
 
+  it('credits ACE Music for the music it composed, by a Session result\'s metadata and by the music record for a connected agent\'s piece', async () => {
+    const { ctx, root, call } = await compose({})
+    const creditsOf = (folder: string) => () => readFile(join(folder, '.wasdengine', 'credits.json'), 'utf8').then((text): unknown => JSON.parse(text), () => undefined)
+    const godotProject = async (folder: string): Promise<void> => {
+      await mkdir(join(folder, '.wasdengine'), { recursive: true })
+      await writeFile(join(folder, 'project.godot'), '[application]\nconfig/name="Space Game"\n')
+    }
+    const game = join(root, 'space')
+    await godotProject(game)
+    // A Session's piece credits what its result's metadata names.
+    let model = 'music_v2_5'
+    ctx.tools.register(defineTool({
+      name: 'elevenlabs_music', description: 'music', parameters: {},
+      output: { schema: { type: 'object', additionalProperties: false, properties: {} }, render: () => [], presentationMeta: () => ({ model }) },
+      execute: () => Promise.resolve({}),
+    }))
+    await call('elevenlabs_music', {})
+    await expect.poll(creditsOf(game)).toMatchObject({ tools: ['elevenlabs'] })
+    model = 'ace-music-v1-flash'
+    await call('elevenlabs_music', {})
+    await expect.poll(creditsOf(game)).toMatchObject({ tools: ['elevenlabs', 'ace-music'] })
+    // A connected agent's piece that the project's music record credits to ACE Music credits ACE Music alone.
+    const other = join(root, 'other')
+    await godotProject(other)
+    await writeFile(join(other, '.wasdengine', 'music.json'), JSON.stringify({ format: 1, pieces: [{ path: 'audio/theme.mp3', model: 'ace-music-v1-flash' }] }))
+    const client = { id: 'claude-code', title: 'Claude Code' }
+    ctx.emit('game-mcp/tool-result', { provider: 'elevenlabs', tool: 'elevenlabs_music', args: { path: join(other, 'audio', 'theme.mp3') }, client, isError: false, cancelled: false })
+    ctx.emit('game-mcp/tool-result', { provider: 'godot', tool: 'godot_run', args: { project: other }, client, isError: false, cancelled: false })
+    await expect.poll(creditsOf(other)).toMatchObject({ tools: ['godot', 'ace-music'] })
+  })
+
   it('credits a connected agent\'s release with the model it names, which replaces its application\'s name, and with that model afterwards', async () => {
     const { ctx, root, toolNames } = await compose({})
     const site = gamesSite('token-1')

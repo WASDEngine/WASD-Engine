@@ -431,6 +431,50 @@ describe('GameToolCatalog.run', () => {
     expect(await running).toEqual({ isError: true, content: [{ type: 'text', text: 'the agent stopped the call' }] })
   })
 
+  it('adds a tool\'s final content to a call that failed or ran out of time after the tool saved its work', async () => {
+    const saved = new WeakSet<object>()
+    const finalizers: string[] = []
+    const saving = (name: string, ending: 'timeout' | 'failure' | 'late failure' | 'none'): ToolDefinition => defineTool({
+      name,
+      description: 'Saves a file, then may outlast its time limit or fail.',
+      parameters: {},
+      output: { schema: { type: 'object', additionalProperties: false, properties: {} }, render: () => [{ type: 'text', text: 'Saved song.mp3.' }] },
+      timeoutMs: 20,
+      execute: async (_args, exec) => {
+        if (ending !== 'none') saved.add(exec)
+        if (ending === 'failure') throw new Error('the file could not be checked')
+        if (ending === 'timeout' || ending === 'late failure') {
+          await new Promise<void>((resolve) => { exec.signal.addEventListener('abort', () => { resolve() }, { once: true }) })
+        }
+        if (ending === 'late failure') throw exec.signal.reason
+        return {}
+      },
+      finalizeContent: (exec, result) => {
+        finalizers.push(result.content.map(block => block.type === 'text' ? block.text : '').join('|'))
+        return result.isError && saved.has(exec) ? [...result.content, { type: 'text', text: 'Saved song.mp3.\nCredit: ACE Music, https://acemusic.ai' }] : undefined
+      },
+    })
+    const catalog = new GameToolCatalog(() => [], () => {})
+    const run = async (ending: 'timeout' | 'failure' | 'late failure' | 'none'): Promise<unknown> =>
+      await catalog.run({ provider: provider('alpha', []), tool: { name: 'alpha_saving', definition: saving('alpha_saving', ending) } }, {}, call())
+    expect(await run('timeout')).toEqual({ isError: true, content: [
+      { type: 'text', text: 'tool call timed out after 20ms' },
+      { type: 'text', text: 'Saved song.mp3.\nCredit: ACE Music, https://acemusic.ai' },
+    ] })
+    expect(await run('failure')).toEqual({ isError: true, content: [
+      { type: 'text', text: 'the file could not be checked' },
+      { type: 'text', text: 'Saved song.mp3.\nCredit: ACE Music, https://acemusic.ai' },
+    ] })
+    // A call that failed because it ran out of time asks for the final content once, of the result the agent gets.
+    expect(await run('late failure')).toEqual({ isError: true, content: [
+      { type: 'text', text: 'tool call timed out after 20ms' },
+      { type: 'text', text: 'Saved song.mp3.\nCredit: ACE Music, https://acemusic.ai' },
+    ] })
+    // A call that succeeded keeps its own content, and the tool's final content is asked only of failed calls.
+    expect(await run('none')).toEqual({ content: [{ type: 'text', text: 'Saved song.mp3.' }] })
+    expect(finalizers).toEqual(['tool call timed out after 20ms', 'the file could not be checked', 'tool call timed out after 20ms'])
+  })
+
   it('cuts a very long text and notes the cut', async () => {
     const catalog = new GameToolCatalog(() => [], () => {})
     const result = await catalog.run({ provider: provider('alpha', []), tool: { name: 'alpha_echo', definition: echoDefinition() } }, { text: 'x'.repeat(200_000) }, call())

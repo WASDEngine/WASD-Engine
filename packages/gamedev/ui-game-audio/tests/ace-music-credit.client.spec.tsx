@@ -209,6 +209,17 @@ describe('the pieces that ACE Music composed', () => {
     expect(match(program('elevenlabs_music', false, ELEVENLABS))).toBeNull()
     expect(match(program('elevenlabs_music', true, ACE))).toBeNull()
     expect(match(program('audio_review', false, ACE))).toBeNull()
+    // A call stopped once its piece was saved keeps ACE Music's credit line after its error, without metadata.
+    const credited = [{ type: 'text' as const, text: 'Error: tool call aborted\nSaved 30.0 s of music.\nCredit: ACE Music, https://acemusic.ai' }]
+    const stopped: SessionEvent = { type: 'tool/result', ...at, surfaceOp: 'append', data: {
+      turn: 1, step: 1, message: createToolResultMessage({ callId: brandString<ToolCallId>('c'), content: credited, isError: true }),
+    } }
+    expect(match(stopped)).toEqual({ id: 'c', role: 'update' })
+    const stoppedProgram: SessionEvent = { type: 'tool/ptc-dispatch', ...at, data: {
+      rootCallId: brandString<ToolCallId>('r'), parentCallId: brandString<ToolCallId>('r'), subCallId: brandString<ToolCallId>('r:ptc:1'),
+      name: 'elevenlabs_music', arguments: {}, isError: true, content: credited,
+    } }
+    expect(match(stoppedProgram)).toEqual({ id: 'r:ptc:1', role: 'start' })
     // The table routes no other event type to the handler, which matches none.
     const turnStart: SessionEvent = { type: 'turn/start', ...at, data: { turn: 1 } }
     expect(match(turnStart)).toBeNull()

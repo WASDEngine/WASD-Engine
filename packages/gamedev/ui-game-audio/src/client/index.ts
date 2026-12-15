@@ -7,7 +7,8 @@
  * request of a Session it may read, and opens a sound in the Session's Audio tab for `game-audio/reveal`. It also renders
  * the transcript row of the ElevenLabs plugin's `elevenlabs_music` calls, which links to ACE Music beside the summary of
  * music that ACE Music composed, and, while the conversation service is present, the line "Music by ACE Music" below the
- * answer of each Turn in which ACE Music composed music, from a hidden Chat node per piece.
+ * answer of each Turn in which ACE Music composed music, from a hidden Chat node per piece. The tab reads the music
+ * record (`.wasdengine/music.json`) of each Godot project its walk lists to tell which model composed each piece.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -24,17 +25,18 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { revealTab, sessionStates } from '@deepseek-ai/dsh-client-ui-game-assets/client/project-tab'
+import { childPath, revealTab, sessionStates } from '@deepseek-ai/dsh-client-ui-game-assets/client/project-tab'
 import { probeAudio } from '@deepseek-ai/dsh-game-audio/audio'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
-import { ACE_MUSIC_PIECE, aceMusicDefinition } from './ace-music-definition.ts'
+import { ACE_MUSIC_PIECE, ACE_MUSIC_TAIL_ID, aceMusicDefinition } from './ace-music-definition.ts'
 import { AceMusicTail, type AceMusicTailInjected } from './AceMusicCredit.tsx'
 import { answerMeasure } from './agent.ts'
 import { AudioTab, AudioTabTitle, type AudioTabInjected } from './AudioTab.tsx'
 import { AudioGlyph } from './icon.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
+import { MUSIC_RECORD_PATH, recordedMusic } from './music-record.ts'
 import { MUSIC_TOOL } from './music-tool.ts'
 import { MusicRow } from './MusicRow.tsx'
 import { AudioPlayback } from './playback.ts'
@@ -48,20 +50,18 @@ export type { AudioTabInjected, AudioTabProps } from './AudioTab.tsx'
 export type { GameAudioLocaleKey } from './locales.ts'
 export type { MusicRowModel, MusicRowProps, MusicRowState } from './MusicRow.tsx'
 export type { PlaybackState } from './playback.ts'
+export type { RecordedMusic } from './music-record.ts'
 export type { ReadBytes, SoundFile } from './read.ts'
 export type { ListRow, SoundItem } from './rows.ts'
 export type { ListFolder } from '@deepseek-ai/dsh-client-ui-game-assets/client/project-tab'
 export type { ScanLimits, SoundEntry, SoundScan } from './scan.ts'
-export type { KindFilter, ProbeEntry, ScanState, ViewState } from './source.ts'
+export type { KindFilter, ProbeEntry, ReadMusicRecord, ScanState, ViewState } from './source.ts'
 
 /** Registry id of the Audio tab type, also its slot key. */
 export const TAB_ID = '@deepseek-ai/dsh-client-ui-game-audio'
 
 /** Kind of the Audio tab. */
 export const TAB_KIND = 'audio'
-
-/** Id of the `conversation.chat.turnTail` entry that credits ACE Music below a Turn's answer. */
-export const ACE_MUSIC_TAIL_ID = '@deepseek-ai/dsh-client-ui-game-audio/ace-music'
 
 export { REVEAL_WAIT_MS } from '@deepseek-ai/dsh-client-ui-game-assets/client/project-tab'
 
@@ -149,9 +149,16 @@ export function apply(ctx: Context, config: Required<Config> = Config({})): void
     }
     return await probeAudio(windowReader(bytesOf(sessionId), sound.path, signal), size)
   }
+  // A project without a readable record names no piece, so its music keeps the credit that unrecorded music gets. The
+  // read takes the Host's largest window; a record longer than that is not JSON there and names no piece.
+  const recordOf = (sessionId: SessionId) => async (folder: string, signal: AbortSignal) => {
+    const read = await bytesOf(sessionId)(childPath(folder, MUSIC_RECORD_PATH), { range: { offset: 0 } }, signal)
+    return read.ok ? recordedMusic(folder, new TextDecoder().decode(read.value.data)) : new Map<string, boolean>()
+  }
   const sourceOf = sessionStates(ctx, 'ui-game-audio', sessionId => new AudioSource(
     (path, signal) => ctx.remote.workspaceFiles.list(sessionId, path, signal),
     probeOf(sessionId),
+    recordOf(sessionId),
     limits,
     () => Date.now(),
     (error) => { ctx.logger.warn('ui-game-audio: the project walk failed', error) },
@@ -161,7 +168,7 @@ export function apply(ctx: Context, config: Required<Config> = Config({})): void
     const source = sourceOf(sessionId)
     const read = readOf(sessionId)
     return {
-      hooks: { scan: source.scanState, view: source.view, probes: source.probes, playback: player.state },
+      hooks: { scan: source.scanState, view: source.view, probes: source.probes, music: source.music, playback: player.state },
       rescan: () => { source.rescan() },
       refresh: () => { source.refresh() },
       select: (path) => { source.select(path) },

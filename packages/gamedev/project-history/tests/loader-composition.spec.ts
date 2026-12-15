@@ -151,9 +151,10 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     await mkdir(work, { recursive: true })
     await writeFile(join(work, 'project.godot'), 'config_version=5\n')
     await writeFile(join(work, 'player.gd'), 'extends Node\n')
-    // The game's add-on records and credits are its files; the rest of WASD Engine's folder is not.
+    // The game's add-on records, credits, and record of its music's models are its files; the rest of WASD Engine's
+    // folder is not.
     await mkdir(join(work, '.wasdengine'), { recursive: true })
-    for (const name of ['addons.json', 'addon-settings.json', 'credits.json', 'export-cache.json']) {
+    for (const name of ['addons.json', 'addon-settings.json', 'credits.json', 'music.json', 'export-cache.json']) {
       await writeFile(join(work, '.wasdengine', name), '{}\n')
     }
     const ctx = await boot(work, join(root, 'data'))
@@ -194,7 +195,8 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     const [end, start] = page.versions
     expect(end).toMatchObject({ label: 'Make the frog jump.', turnStart: start?.id, here: true, filesChanged: 1, backedUp: false })
     expect((await ctx.projectHistory.changes(work, start!.id, signal)).map(change => change.path)).toEqual([
-      '.wasdengine/addon-settings.json', '.wasdengine/addons.json', '.wasdengine/credits.json', '.wasdengine/project.json', 'player.gd', 'project.godot',
+      '.wasdengine/addon-settings.json', '.wasdengine/addons.json', '.wasdengine/credits.json', '.wasdengine/music.json',
+      '.wasdengine/project.json', 'player.gd', 'project.godot',
     ])
     expect(await ctx.projectHistory.changes(work, end!.id, signal)).toEqual([{ path: 'player.gd', change: 'modified' }])
     expect(await ctx.projectHistory.status(work, signal)).toMatchObject({ directory: await realpath(work), name: 'Space Frogs', history: 'on' })

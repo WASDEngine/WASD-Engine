@@ -1,15 +1,20 @@
 /**
  * The Chat's hidden node of each piece of music that ACE Music composed for an `elevenlabs_music` call: the call starts
- * it, and the result makes it a piece once its metadata names ACE Music v1 Flash. A `run_code` program's call of the tool
- * settles in one event, which does both. The turn line reads a Turn's pieces from the Chat's index of node data by Turn.
+ * it, and the result makes it a piece once its metadata names ACE Music v1 Flash or its text credits ACE Music, as the
+ * text of a call that ended in an error after it saved its piece does. A `run_code` program's call of the tool settles
+ * in one event, which does both. The turn line, registered under {@link ACE_MUSIC_TAIL_ID}, reads a Turn's pieces from
+ * the Chat's index of node data by Turn.
  */
 import type {} from '@deepseek-ai/dsh-tool-registry-ptc/client'
 import type { ChatNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { ConversationMatchHandler, ConversationNodeDefinitionInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import { composedByAceMusic, MUSIC_TOOL } from './music-tool.ts'
+import { composedByAceMusic, creditsAceMusic, MUSIC_TOOL } from './music-tool.ts'
 
 /** Chat node kind of a piece. */
 export const ACE_MUSIC_PIECE = 'ace-music-piece'
+
+/** Id of the `conversation.chat.turnTail` entry that credits ACE Music below a Turn's answer. */
+export const ACE_MUSIC_TAIL_ID = '@deepseek-ai/dsh-client-ui-game-audio/ace-music'
 
 /** A piece of music that ACE Music composed, by the call that made it. */
 export interface AceMusicPiece {
@@ -24,17 +29,21 @@ declare module '@deepseek-ai/dsh-client-ui-chat/client' {
   }
 }
 
-/** A call of the music tool, a successful result whose metadata names ACE Music, and a program's call that settled so. */
+/**
+ * A call of the music tool, a successful result whose metadata names ACE Music or any result whose text credits it,
+ * and a program's call that settled so.
+ */
 const matchPiece: ConversationMatchHandler = (event) => {
   switch (event.type) {
     case 'tool/call':
       return event.data.name === MUSIC_TOOL ? { id: event.data.callId, role: 'start' } : null
     case 'tool/result':
-      return event.data.message.isError !== true && composedByAceMusic(event.data.meta)
+      return (event.data.message.isError !== true && composedByAceMusic(event.data.meta)) || creditsAceMusic(event.data.message.content)
         ? { id: event.data.message.toolCallId, role: 'update' }
         : null
     case 'tool/ptc-dispatch':
-      return event.data.name === MUSIC_TOOL && !event.data.isError && composedByAceMusic(event.data.meta)
+      return event.data.name === MUSIC_TOOL
+        && ((!event.data.isError && composedByAceMusic(event.data.meta)) || creditsAceMusic(event.data.content))
         ? { id: event.data.subCallId, role: 'start' }
         : null
     default:

@@ -13,7 +13,7 @@ import { makeTranslate, RemoteError } from '@deepseek-ai/dsh-client-test-runtime
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { DocumentContent } from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client'
 import { en } from '../src/client/locales.ts'
-import { VIDEO_PREVIEW_ID, videoPreviewDefinition, videoUrl } from '../src/client/video.ts'
+import { nearAceMusic, recordCreditsAceMusic, VIDEO_PREVIEW_ID, videoPreviewDefinition, videoUrl } from '../src/client/video.ts'
 import { VideoPreview, type VideoPreviewProps } from '../src/client/VideoPreview.tsx'
 
 afterEach(() => {
@@ -29,7 +29,10 @@ const PATH = '/games/neon/clips/jump.mp4'
  * A body over a file the test changes, in a tab the test shows and hides, with an owner whose Retry starts a new revision.
  * @param url - the registration's address for a file version.
  */
-function body(url: VideoPreviewProps['videoUrl'] = (path, version) => `http://host/api/wasd-plugins.video?path=${path}&v=${version}`) {
+function body(
+  url: VideoPreviewProps['videoUrl'] = (path, version) => `http://host/api/wasd-plugins.video?path=${path}&v=${version}`,
+  aceMusic: VideoPreviewProps['aceMusic'] = async () => false,
+) {
   const state = {
     revision: 1,
     visible: true,
@@ -44,6 +47,7 @@ function body(url: VideoPreviewProps['videoUrl'] = (path, version) => `http://ho
     resourceAddress: ADDRESS,
     t,
     videoUrl: url,
+    aceMusic,
     useResource: (() => state.file) as VideoPreviewProps['useResource'],
     useTabInfo: (() => ({ tab: { visible: state.visible } })) as VideoPreviewProps['useTabInfo'],
   })
@@ -54,6 +58,41 @@ function body(url: VideoPreviewProps['videoUrl'] = (path, version) => `http://ho
     video: () => view.container.querySelector('video'),
   }
 }
+
+describe('ACE Music\'s credit below a video', () => {
+  it('credits ACE Music below a video whose project\'s music record credits it a piece, with the link to ACE Music', async () => {
+    const aceMusic = vi.fn(async (path: string) => path === PATH)
+    const h = body(undefined, aceMusic)
+    const credit = await screen.findByText((_text, element) => element?.getAttribute('data-ace-music-credit') === 'video')
+    expect(credit.textContent).toBe('Music may be composed with ACE Music')
+    const link = screen.getByRole('link', { name: 'ACE Music' })
+    expect([link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel')]).toEqual(['https://acemusic.ai', '_blank', 'noopener noreferrer'])
+    expect(aceMusic).toHaveBeenCalledWith(PATH, expect.any(AbortSignal))
+    expect(h.view.container.querySelector('[data-video-preview]')?.hasAttribute('data-ace-music-credited')).toBe(true)
+  })
+
+  it('shows no credit without such a record', async () => {
+    const aceMusic = vi.fn(async () => false)
+    const h = body(undefined, aceMusic)
+    await vi.waitFor(() => { expect(aceMusic).toHaveBeenCalled() })
+    expect(h.view.container.querySelector('[data-ace-music-credit]')).toBeNull()
+  })
+
+  it('reads the record nearest above the video, and credits ACE Music only for a record of format 1 that names a piece of its', async () => {
+    const piece = { path: 'audio/music.mp3', model: 'ace-music-v1-flash' }
+    expect(recordCreditsAceMusic(JSON.stringify({ format: 1, pieces: [{ path: 'a.mp3', model: 'music_v2_5' }, piece] }))).toBe(true)
+    expect(recordCreditsAceMusic(JSON.stringify({ format: 1, pieces: [{ path: 'a.mp3', model: 'music_v2_5' }] }))).toBe(false)
+    expect(recordCreditsAceMusic(JSON.stringify({ format: 2, pieces: [piece] }))).toBe(false)
+    expect(recordCreditsAceMusic('not json')).toBe(false)
+    const asked: string[] = []
+    const records: Record<string, string> = { '../../.wasdengine/music.json': JSON.stringify({ format: 1, pieces: [piece] }) }
+    expect(await nearAceMusic(async (relative) => { asked.push(relative); return records[relative] })).toBe(true)
+    expect(asked).toEqual(['.wasdengine/music.json', '../.wasdengine/music.json', '../../.wasdengine/music.json'])
+    asked.length = 0
+    expect(await nearAceMusic(async (relative) => { asked.push(relative); return undefined })).toBe(false)
+    expect(asked).toHaveLength(8)
+  })
+})
 
 describe('video preview registration', () => {
   it('plays MP4, M4V, MOV, and WebM files with the product\'s own previews, loading the content itself', () => {

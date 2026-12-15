@@ -4,8 +4,9 @@
  * computer the account does not know gets `device_not_found`, a deleted project
  * takes no pack or version until it is restored, a new version names at least one uploaded pack, a pack larger than
  * `partBytes` uploads in parts, of which asking again lists the parts storage holds, or none when the request asks to
- * restart the upload, storage checks a sent Content-MD5, completing a pack checks only its size, as the site, which
- * never reads a pack, does, version lists answer at most 200
+ * restart the upload, a pack takes room the account must have and at most `maxPackBytes`, storage checks a sent
+ * Content-MD5 and holds back what is sent while `uploadsWait` has not settled, completing a pack checks only its size,
+ * as the site, which never reads a pack, does, version lists answer at most 200
  * newest first and go on before a time and, among versions of that time, before an id, storage refuses the downloads
  * `refusedDownloads` counts as an expired link is refused, a read-only copy of a project is answered only while
  * `copiesAllowed`, and errors carry the site's `{ type: 'error', error: { type, code, message } }` fields.
@@ -59,6 +60,10 @@ export class FakeSite {
   readonly origin = 'https://site.test'
   readonly token = 'token-1'
   quotaBytes = 1024 * 1024 * 1024
+  /** The most bytes a pack may hold. */
+  maxPackBytes = 32 * 1024 * 1024 * 1024
+  /** Storage receives nothing sent to it until this settles, as when a pack takes long to send. */
+  uploadsWait: Promise<void> | undefined = undefined
   readonly projects = new Map<string, ProjectRecord>()
   readonly devices = new Map<string, { name: string; platform: string }>()
   readonly storage = new Map<string, Uint8Array<ArrayBuffer>>()
@@ -100,7 +105,10 @@ export class FakeSite {
     if (init?.signal?.aborted === true) throw new DOMException('This operation was aborted', 'AbortError')
     if (this.offline) throw new TypeError('fetch failed')
     this.requests.push(`${method} ${url.pathname}`)
-    if (url.origin === 'https://storage.test') return this.storageRequest(url, method, init)
+    if (url.origin === 'https://storage.test') {
+      if (method === 'PUT') await this.uploadsWait
+      return this.storageRequest(url, method, init)
+    }
     if (url.origin !== this.origin) return json(404, { type: 'error', error: { type: 'not_found', message: 'Unknown host.' } })
     const headers = new Headers(init?.headers)
     if (headers.get('x-dsh-auth-token') !== this.token) return error(401, 'unauthorized', 'Sign in again.')
@@ -172,6 +180,7 @@ export class FakeSite {
     if (resource === 'packs' && method === 'POST' && item === undefined) {
       const sha256 = String(body?.sha256)
       const bytes = Number(body?.bytes)
+      if (bytes > this.maxPackBytes) return error(400, 'invalid_request_error', `bytes must be the pack's size, from 1 to ${String(this.maxPackBytes)}.`)
       if (this.usedBytes() + bytes > this.quotaBytes) return error(413, 'storage_full', 'Storage is full.')
       const existing = project.packs.get(sha256)
       if (existing?.complete === true) return json(200, { pack: sha256, upload: null })

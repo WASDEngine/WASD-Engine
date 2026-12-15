@@ -37,7 +37,9 @@ extends SceneTree
 ##
 ## As the game quits, the harness sends `exit` before it closes the connection, with its `cause`: `host` when the Host's
 ## `quit` request quit the game, `window` when a request to close the game's window did, as Godot quits on one unless the
-## game turned `auto_accept_quit` off, and `game` when the game's own code called `quit()`.
+## game turned `auto_accept_quit` off, and `game` when the game's own code called `quit()`. A window's request quits the
+## game in the frame that follows it, so one that the game outlived, as when it asked whether to quit and kept running,
+## does not make a later quit the window's.
 ##
 ## Every message comes from the main loop except `busy`: while the main loop has not reached the harness's `_process` for
 ## BUSY_REPORT_MS, as in a frame that compiles shaders, builds a large scene, or runs a long `_ready`, a thread of the
@@ -556,7 +558,7 @@ class AudioCapture extends RefCounted:
 var _logger := HarnessLogger.new()
 var _peer := StreamPeerTCP.new()
 var _connected := false
-var _close_requested := false  # whether a request to close the game's window arrived
+var _close_requested_frame := -1  # `_frame` when a request to close the game's window last arrived; -1 before any
 var _quit_requested := false  # whether the Host's `quit` request arrived
 var _outbox: Array[PackedByteArray] = []  # messages waiting for the connection, oldest first
 var _outbox_offset := 0  # bytes of the first waiting message already sent
@@ -662,7 +664,7 @@ func _init() -> void:
 
 
 func _initialize() -> void:
-	root.close_requested.connect(func() -> void: _close_requested = true)
+	root.close_requested.connect(func() -> void: _close_requested_frame = _frame)
 	var scene := _scene_override
 	if scene.is_empty():
 		scene = ResourceUID.ensure_path(str(ProjectSettings.get_setting("application/run/main_scene", "")))
@@ -693,7 +695,8 @@ func _finalize() -> void:
 func _exit_cause() -> String:
 	if _quit_requested:
 		return "host"
-	if _close_requested:
+	# The quit that a window's request causes ends the main loop in the frame that follows the request at the latest.
+	if _close_requested_frame >= 0 and _frame <= _close_requested_frame + 1:
 		return "window"
 	return "game"
 
