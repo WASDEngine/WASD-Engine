@@ -1236,6 +1236,22 @@ describe('GameAddonManager for Blender', () => {
     expect(addonView(own, true)).toMatchObject({ shipsWith: 'app' })
   })
 
+  it('copies setup data beside the script and refreshes it when only the artwork changes', async () => {
+    const entries = entriesWithTreeAssets()
+    const trees = entries['test-trees'] as Record<string, unknown>
+    trees.blender = { module: 'test_trees', kind: 'extension', setup: 'setup.py', setupData: 'canopy' }
+    const { manager, project, store } = await setup(undefined, entries, {
+      'test-trees/setup.py': 'def setup(module, assets): pass\n',
+      'test-trees/canopy/elm/bark.txt': 'oak',
+    })
+    await manager.install(project, 'test-trees', {}, signal)
+    const target = join(store, STORE_SETUP_DIR, 'test-trees', 'canopy/elm/bark.txt')
+    expect(await readFile(target, 'utf8')).toBe('oak')
+    await writeFile(join(manager.catalog.folder('test-trees'), 'canopy/elm/bark.txt'), 'elm')
+    await manager.writeStoreIndex(signal)
+    expect(await readFile(target, 'utf8')).toBe('elm')
+  })
+
   it('indexes a copy of each setup script in the store, which workers read without the catalog, copied again only when it changes', async () => {
     const script = 'def setup(module, assets):\n    pass\n'
     const { manager, project, store } = await setup(undefined, entriesWithTreeAssets(), { 'test-trees/setup.py': script })

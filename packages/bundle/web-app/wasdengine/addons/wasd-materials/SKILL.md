@@ -74,6 +74,8 @@ puts that right and returns what it took each mesh for. A `WasdFace3D` of `wasd-
 - **Hair** (`hair`): MPFB strand cards get two-sided coverage, highlights along the fibers and a shaded cap. Other hair keeps its original shading.
 - Cloth with holes is cut out; everything else is made solid.
 
+Daisy, Sweep and braided bun use two-sided shading. Keep their material names and include the MPFB export credit.
+
 For a character of another make: `WasdSurface.skin(picture, {"relief": normal_map, "gloss": roughness_picture, "shade": occlusion_picture})`, `WasdSurface.eye(picture, 1.0, WasdSurface.eye_middles(mesh))`, `WasdSurface.mouth(picture)`, `WasdSurface.lashes(picture)` (brows: `lashes(picture, Color.WHITE, 0.5, 0.0)`), and `WasdSurface.hair(picture, tint)`. Hair thins out where the alpha of its vertices' color says so; `{"straight": 0.0}` drops its band of light, for curls, as `human()` does for hair named "curl".
 
 ## Pitfalls

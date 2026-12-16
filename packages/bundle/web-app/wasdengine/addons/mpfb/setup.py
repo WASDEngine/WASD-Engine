@@ -386,7 +386,9 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
           eyes='brown', hair=None, hair_color=None, brows=None, lashes=None, makeup=None, outfit=None, detail='high',
           rig='game_engine', anatomy='natural'):
     """Make a dressed human with a good-looking face that looks natural in a game, and return its base mesh; its
-    parent is the rig.
+    parent is the rig. High-detail natural adults use Elvaerwyn's daisy or sweep in place of the system long01
+    and short02 defaults. These and braided_bun require attribution. Include the credit returned by export in
+    the game. Select an explicit system hair asset for CC0 hair.
 
     gender is 'female' or 'male' (or MakeHuman's 0 to 1), age is in years from 12 to 90, and ethnicity is
     'caucasian', 'asian', or 'african' (or their shares as a dict). looks, from 0 to 1, is how far the face is
@@ -470,7 +472,7 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
             raise ValueError(f'hair_color is one of {", ".join(HAIR_COLORS)}, or an sRGB color (r, g, b) of numbers from 0 to 1, '
                              f'not {hair_color!r}.')
         tint = tuple(channels[:3])
-    if natural and tint is None and hair in (None, 'long01', 'short02', 'ponytail01') and max(races, key=races.get) == 'caucasian':
+    if natural and tint is None and hair in (None, 'long01', 'short02', 'ponytail01', 'daisy', 'sweep', 'braided_bun') and max(races, key=races.get) == 'caucasian':
         tint = (0.211 - 0.028 * manly, 0.149 - 0.018 * manly, 0.115 - 0.015 * manly)
     if detail not in ('high', 'low'):
         raise ValueError('detail is "high" or "low".')
@@ -484,8 +486,13 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
         'tongue': _asset(assets, 'tongue', 'tongue01', 'tongue'),
         'proxy': _asset(assets, 'proxymeshes', 'proxy741', 'proxymeshes', '.proxy'),
     }
+    use_default = hair is None
     hair = GROUP_HAIR.get(max(races, key=races.get), {}).get(kind, wear['hair']) if hair is None else hair
-    if hair is not False:
+    if use_default and natural and detail == 'high':
+        hair = {'long01': 'daisy', 'short02': 'sweep'}.get(hair, hair)
+    if isinstance(hair, str) and hair in CUTS:
+        files['hair'] = _asset(os.path.dirname(__file__), 'hair', CUTS[hair], 'hair')
+    elif hair is not False:
         files['hair'] = _asset(assets, 'hair', hair, 'hair')
     if brows is not False:
         files['brows'] = _asset(assets, 'eyebrows', BROW_CARD if brows is None else brows, 'eyebrows')
@@ -524,6 +531,8 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
     aged = float(_ease(40.0, 75.0, years))
     grown = 1.0 - 0.09 * (1.0 - float(_ease(12.0, 18.0, years)))
     lid = _shape_face(services, body, kind, manly, races, looks, seed, aged, grown, natural) + 0.14 * aged
+    if natural and detail == 'high':
+        _sculpt_head(body, manly, looks)
     # No two skins are of one tone: this one is a little lighter or darker than its kind's, and warmer by more than
     # it may be cooler, since a face with a little gold and red in it is a healthy one and a cool one is pale.
     tone = random.Random(1000003 * seed + 17) if seed is not None else None
@@ -588,10 +597,13 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
         curly = any(word in hair for word in CURLY)
         locks.material_slots[0].material.name = f'{body.name}.hair_{hair}' + ('_curly' if curly else '')
         _hang_hair(locks)
-        full = next((share for word, share in HAIR_TIGHT.items() if word in hair), 1.0)
-        _lift_hair(locks, body, *(full * (pair[0] * (1.0 - manly) + pair[1] * manly) for pair in HAIR_LIFT))
-        if natural and detail == 'high':
-            _comb(locks, body, hair)
+        if hair in CUTS:
+            _fit_cut(locks, body, hair, tint)
+        else:
+            full = next((share for word, share in HAIR_TIGHT.items() if word in hair), 1.0)
+            _lift_hair(locks, body, *(full * (pair[0] * (1.0 - manly) + pair[1] * manly) for pair in HAIR_LIFT))
+            if natural and detail == 'high':
+                _comb(locks, body, hair)
     for path, name in zip(clothes, outfit):
         garment = part(path, 'Clothes')
         if natural and name == 'shoes01':
@@ -742,6 +754,195 @@ def _adult_frame(body, sex, seed, build):
     adjusted += (arm - adjusted) * blend[:, None]
     _set_coords(body, adjusted * height + origin)
     body.data.name = 'WASD_Adult_' + body.data.name
+
+
+# Artist meshes, UVs, maps and hm08 fitting weights. Keep the source names for attribution.
+CUTS = {'daisy': 'elvs_daisy_hair', 'sweep': 'elvs_grump_hair', 'braided_bun': 'elvs_braid_bun'}
+
+
+def _fit_cut(hair, body, style, tint):
+    """Fit Elvaerwyn's cuts in the head frame, with a separate anchor for the braided knot."""
+    p = _coords(body)
+    eyes = [p[_in_group(body, 'helper-' + side + '-eye')].mean(axis=0) for side in 'lr']
+    center = (eyes[0] + eyes[1]) * 0.5
+    unit = np.linalg.norm(eyes[0] - eyes[1]) / 62.
+    q = (_coords(hair) - center) / unit
+    x, y, z = q.copy().T
+    a = np.abs(x)
+    if style == 'daisy':
+        # Close the split at the crown. Sweep the temple sections away from the eyes.
+        front = 1. - _ease(4., 37., y)
+        root = _ease(52., 73., z) * (1. - _ease(16., 46., a))
+        q[:, 0] -= np.clip((x - 6.) / 11., -1., 1.) * 6. * root
+        q[:, 0] += np.sign(x) * np.maximum(55. - a, 0.) * front * (1. - _ease(18., 62., z)) * _ease(-131., -42., z)
+        q[:, 0] -= np.sign(x) * 0.46 * np.maximum(0., a - 86.) * _ease(-190., -79., z)
+        q[:, 2] += 1.6 * root
+        q[:, 1] -= 4.5 * root
+        q[:, 0] -= np.sign(x - 4.) * np.minimum(8., np.abs(x - 4.) * 0.55) * root
+        # Turn the part off center. The two front lengths fan over the collar,
+        # with one fuller section wrapping around the temple.
+        q[:, 0] -= 14. * np.exp(-((x - 4.)/49.)**2) * _ease(35., 85., z)
+        q[:, 0] += 6. * np.sin(0.033*z + x*0.022) * (1. - _ease(-86., 5., z)) * front
+        q[:, 1] -= (1. - _ease(8., 84., y)) * 10. * np.exp(-((z + 94.)/58.)**2)
+        q[:, 0] += np.sign(x) * 8. * (1. - _ease(8., 67., y)) * np.exp(-((z + 91.)/51.)**2)
+        # Give the two shoulder locks different widths and lengths.
+        free = front * _ease(95., 244., -z)
+        q[:, 0] += free * ((np.sign(x) * 90. - x) * 0.24 + 9. * np.sin(z * 0.024))
+        q[:, 2] += free * (0.12 - 0.08*np.sign(x)) * np.maximum(0., -z-123.)
+        q[:, 1] -= free * 7.
+        # Hang the lower lengths from the chest instead of the upper arms.
+        if 'head' in hair.vertex_groups and 'spine_03' in hair.vertex_groups:
+            indices = list(range(len(q)))
+            for g in hair.vertex_groups:
+                if g.name in ('head', 'neck_01') or g.name.startswith('spine'):
+                    g.remove(indices)
+            for i, w in enumerate(_ease(38., 172., -z)):
+                hair.vertex_groups['head'].add([i], float(1. - w), 'REPLACE')
+                hair.vertex_groups['spine_03'].add([i], float(w), 'REPLACE')
+    elif style == 'sweep':
+        fringe = (1. - _ease(0., 54., y)) * (1. - _ease(51., 79., a)) * _ease(3., 26., z)
+        q[:, 1] += 20. * fringe
+        q[:, 2] += (22. + 0.07*x) * fringe * (1. - _ease(52., 104., z))
+        q[:, 2] -= 15. * _ease(65., 141., z)
+        q[:, 0] *= 1. - 0.05 * _ease(59., 88., a)
+        # Feather the cut above the collar. Tuck the squared sheet ends into the nape.
+        nape = _ease(68., 130., y) * _ease(4., 70., -z)
+        q[:, 1] -= (39. + 5. * np.sin(x*0.19)) * nape
+        q[:, 0] *= 1. - 0.27 * nape
+        q[:, 2] += (16. + 6. * np.sin(x*0.11)) * nape
+        q[:, 1] += 6. * _ease(15., 54., -x) * fringe
+        q[:, 2] -= 3.8 * _ease(10., 64., -x) * fringe
+    else:
+        # The bun shares a geometric boundary with the cap, but its own UV chart.
+        # Fix the seam to the scalp and shrink the knot around its attachment.
+        from bpy_extras.mesh_utils import mesh_linked_uv_islands
+        mesh = hair.data
+        charts = mesh_linked_uv_islands(mesh)
+        cap, bun = set(), set()
+        for faces in charts:
+            indices = {v for i in faces for v in mesh.polygons[i].vertices}
+            if z[list(indices)].max() > 137.:
+                bun.update(indices)
+            else:
+                cap.update(indices)
+        knots = sorted(bun - cap)
+        q[knots] = (q[knots] - [0., 150., 84.]) * [0.62, 0.70, 0.61] + [0., 151., 59.]
+        q[:, 2] += 1.7 * _ease(45., 102., z) * (1. - _ease(35., 95., y))
+    _set_coords(hair, q * unit + center)
+    hair['wasd_cut'] = style
+    hair['wasd_center'] = center.tolist()
+    hair['wasd_unit'] = float(unit)
+    hair['wasd_tint'] = list(tint or _middle_color(_picture_of(hair.material_slots[0].material)) or HAIR_COLORS['brown'])
+
+
+def _sculpt_head(body, male, strength):
+    """Shape the adult hm08 cage before fitting the eyes, facial targets and armature."""
+    points = _coords(body)
+    eyes = [points[_in_group(body, 'helper-' + side + '-eye')].mean(axis=0) for side in 'lr']
+    unit = np.linalg.norm(eyes[0] - eyes[1]) / 62.
+    origin = (eyes[0] + eyes[1]) * 0.5
+    nose = (points[MARKS['sn']] - origin) / unit
+    lip = (points[MARKS['sto']] - origin) / unit
+    body['wasd_cranium'] = [*origin.tolist(), float(unit), *nose.tolist(), *lip.tolist(), float(strength)]
+    if not strength:
+        return
+    x, y, z = ((points - origin) / unit).T
+    a = np.abs(x)
+
+    def oval(h, v, w, r):
+        return np.exp(-((a - h) / w)**2 - ((z - v) / r)**2)
+
+    # Round the transition from the zygoma to the lower cheek and fill the submalar hollow.
+    side = _ease(25., 54., a) * (1. - _ease(36., 86., y))
+    points[:, 0] += np.sign(x) * unit * strength * side * (
+        (2.4 - male) * oval(51., -34., 23., 27.) - (3.5 - 1.8*male) * oval(43., -76., 29., 18.))
+    cheek = (3.2 - 0.9*male) * oval(34., -28., 20., 21.) + 1.6 * oval(35., -58., 17., 23.)
+    bridge = 1.1 * oval(0., -16., 6., 16.) - 0.85 * oval(9., -26., 4., 11.)
+    # Retract the block below the lip and leave the mental crease shallow.
+    jaw = (-3.6 + 1.1 * male) * oval(7., lip[2] - 28., 25., 14.)
+    facing = 1. - _ease(17., 54., y)
+    points[:, 1] -= strength * unit * facing * (cheek + bridge + jaw) * (1. - _ease(-16., -8., z))
+    points[:, 2] += strength * unit * (1.4 + male) * oval(17., lip[2] - 40., 31., 16.) * (1. - _ease(45., 112., y))
+    # Continue the lower cheek into the chin without a notch behind the lip.
+    chin = oval(29., lip[2] - 14., 14., 16.)
+    points[:, 0] += strength * unit * facing * np.sign(x) * (1.35 - 0.45*male) * chin
+    points[:, 1] -= strength * unit * facing * 1.8 * chin
+    # Soften the corners of the masseter before subdivision. Keep the lip rims,
+    # ears and helper geometry fixed so the attached meshes retain their fit.
+    links = np.empty((len(body.data.edges), 2), dtype=np.int32)
+    body.data.edges.foreach_get('vertices', links.ravel())
+    left, right = links.T
+    weight = np.zeros(len(points))
+    weight[_in_group(body, 'body')] = strength
+    weight *= _ease(24., 39., a) * (1. - _ease(56., 89., y))
+    weight *= _ease(-107., -91., z) * (1. - _ease(-44., -21., z))
+    count = np.maximum(1, np.bincount(links.ravel(), minlength=len(points)))
+    for _ in range(4):
+        for column in points.T:
+            total = np.bincount(left, column[right], minlength=len(points)) + np.bincount(right, column[left], minlength=len(points))
+            column += 0.48 * weight * (total / count - column)
+    _set_coords(body, points)
+
+
+def _portrait_cage(mesh, landmark):
+    """Split the face region on the export copy. Interpolate UVs, deform weights and all key layers together."""
+    import bmesh
+    center, unit = np.array(landmark[:3]), landmark[3]
+    nose, lip, strength = landmark[4:7], landmark[7:10], landmark[10]
+    cage = bmesh.new()
+    try:
+        cage.from_mesh(mesh)
+        # BMesh interpolates all relative key layers on a split. At the perimeter it shares
+        # the newly cut edges with the coarser neck, keeping a single continuous surface.
+        near = set()
+        for v in cage.verts:
+            x, y, z = (np.array(v.co) - center) / unit
+            if -112. < z < 111. and -100. < y < 111. and abs(x) < 98.:
+                near.add(v)
+        edges = [e for e in cage.edges if all(v in near for v in e.verts)]
+        if not edges:
+            return
+        bmesh.ops.subdivide_edges(cage, edges=edges, cuts=1, use_grid_fill=True)
+        cage.to_mesh(mesh)
+    finally:
+        cage.free()
+
+    # One common rest displacement preserves the offsets of every expression. Keep the
+    # mouth closed, the eye rims seated and the expression creases in their original UVs.
+    points = np.empty((len(mesh.vertices), 3), dtype=np.float32)
+    mesh.vertices.foreach_get('co', points.ravel())
+    x, y, z = ((points - center) / unit).T
+    a = np.abs(x)
+    mask = (1. - _ease(10., 40., y)) * (1. - _ease(60., 79., a))
+    philtrum = np.exp(-((a - 3.1) / 1.9)**2) - 0.5 * np.exp(-(x / 2.)**2)
+    relief = 0.16 * philtrum * np.exp(-((z - nose[2] + 6.) / 5.5)**2)
+    relief += 0.51 * np.exp(-((a - 6.) / 5.2)**2 - ((z - lip[2] - 3.2) / 2.4)**2)
+    relief += 0.65 * np.exp(-(x / 10.)**2 - ((z - lip[2] + 4.) / 2.9)**2)
+    relief -= 0.24 * np.exp(-((a - 14. - (nose[2]-z)*0.51) / 2.7)**2 - ((z - nose[2]) / 9.)**2)
+    orbit = ((a - 31.) / 15.)**2
+    relief += 0.51 * np.exp(-orbit - ((z + 8.5 + 1.8*orbit) / 2.5)**2)
+    relief -= 0.31 * np.exp(-orbit - ((z - 9. + 2.8*orbit) / 1.5)**2)
+    relief += 0.94 * np.exp(-((a - 28.) / 18.)**2 - ((z - 14.) / 4.8)**2)
+    change = np.zeros_like(points)
+    change[:, 1] = -strength * unit * mask * relief
+    # Relax the denser surface in the soft tissues, away from the lips and nostrils.
+    links = np.empty((len(mesh.edges), 2), dtype=np.int32)
+    mesh.edges.foreach_get('vertices', links.ravel())
+    src, dst = links.T
+    count = np.maximum(1., np.bincount(links.ravel(), minlength=len(points)))
+    soft = (1. - _ease(76., 107., y)) * _ease(-110., -85., z) * (1. - _ease(77., 94., z))
+    soft *= np.maximum(_ease(27., 40., a) * (1. - _ease(-22., -10., z)), 1. - _ease(-87., -71., z))
+    for _ in range(4):
+        base = points + change
+        mean = np.array([(np.bincount(src, c[dst], minlength=len(points)) +
+                          np.bincount(dst, c[src], minlength=len(points))) / count for c in base.T]).T
+        change += (mean - base) * (0.48 * strength * soft)[:, None]
+    mesh.vertices.foreach_set('co', (points + change).ravel())
+    if mesh.shape_keys:
+        for key in mesh.shape_keys.key_blocks:
+            key.data.foreach_get('co', points.ravel())
+            key.data.foreach_set('co', (points + change).ravel())
+    mesh.update()
 
 
 def _comb(hair, body, style):
@@ -1188,9 +1389,9 @@ def _paint_brows(brows, body, mirrors, manly, color, groom, seed, full=1.0, size
     own = draw.uniform(-1.0, 1.0, 4) if seed is not None else numpy.zeros(4)
     lift, arch, wide = 1.2 * own[0], 1.0 * own[1] + 0.4 * groom, 1.0 + 0.12 * own[2] - 0.06 * groom
     if natural:
-        arch += 1.45 - manly * 0.8
-        lift += 0.8
-        wide *= 1.1
+        arch += 2.1 - manly * 1.35
+        lift += 1.65
+        wide *= 1.0
     heights = [blend(pair) + lift + (arch if at == 2 else 0.0) for at, pair in enumerate(BROW_HEIGHTS)]
     thick = [blend(pair) * wide * full for pair in BROW_THICKNESS]
     alpha = numpy.zeros((size, size), dtype=numpy.float32)
@@ -2016,6 +2217,21 @@ def _finish_skin(body, covers, roots=None, lids=None, groom=0.0, tone=(1.0, 0.0)
         # itself a little more of it: a hairline then ends on skin of its own color, whatever color the hair is.
         rooted = numpy.clip(stubble * 0.9 + numpy.clip(thatch * 2.0 - 0.1, 0.0, 1.0) * scalp * 0.5, 0.0, 0.92)[..., None]
         root = usual * middle * 0.25 + _light(numpy.array(roots[:3], dtype=numpy.float32)) * 0.75
+        if covers and covers[0].get('wasd_cut'):
+            # A close base of short roots shows between the artist's separate locks.
+            short = covers[0]['wasd_cut'] == 'sweep'
+            growth = np.zeros(len(points))
+            for index in head:
+                dx = abs(points[index].x) / apart
+                dy = (points[index].y - between.y) / apart
+                dz = (points[index].z - between.z) / apart
+                line = np.interp(dy, (-0.1, 0.15, 0.49, 0.82, 1.51, 1.85, 2.35),
+                                 (1.02, 0.96, 0.66, 0.32, 0.29, -0.43, -1.04))
+                line += (0.05 if short else 0.) * np.sin(dx * 5.)
+                growth[index] = _ease(line - 0.07, line + 0.04, dz)
+            cap, _ = _spread(*_raster(mesh, growth, size, faces))
+            rooted = np.maximum(rooted, cap[..., None])
+            root = _light(np.array(roots[:3], dtype=np.float32)) * 0.54
         light = light * (1.0 - rooted) + root * 0.9 * rooted
     # Hair shades the skin at its edge: a soft band under a hairline, which sets the hair on the head instead of on
     # top of it.
@@ -2445,6 +2661,52 @@ def _strand_map(rgb):
     return image
 
 
+def _follow_locks(obj, center, unit, rng, ribbon):
+    """Comb fine strips along the UV direction of each artist-authored lock."""
+    from mathutils import Vector
+    mesh = obj.data
+    coords = (_coords(obj) - np.array(center)) / unit
+    corners = np.empty(len(mesh.loops), dtype=np.int32)
+    values = np.empty((len(corners), 2), dtype=np.float32)
+    mesh.loops.foreach_get('vertex_index', corners)
+    mesh.uv_layers.active.data.foreach_get('uv', values.ravel())
+    uv = np.zeros((len(coords), 2))
+    uv[corners] = values
+    long = obj['wasd_cut'] == 'daisy'
+    # The cards use separate islands. Track the longitudinal UV even where hair
+    # bends away from the scalp and a projection onto the skull would jump rows.
+    for section in _islands(obj):
+        if len(section) < 36:
+            continue
+        points = coords[section]
+        chart = uv[section]
+        span = np.ptp(chart, axis=0)
+        if min(span) < 0.005:
+            continue
+        u, v = ((chart - chart.min(0)) / span).T
+        samples = np.linspace(0.98, 0.015, 27 if long else 18)
+        dv = ((samples[:, None] - v) / 0.044)**2
+        for lane in range(9 if long else 4):
+            fine = lane % 3 != 0
+            offset = rng.uniform(0.04, 0.96)
+            weight = np.exp(-dv - ((u - offset) / 0.094)**2)
+            guide = weight @ points / np.maximum(1e-22, weight.sum(1, keepdims=True))
+            if np.max(np.linalg.norm(np.diff(guide, axis=0), axis=1)) > (59. if long else 30.):
+                continue
+            guide[1:-1] = (guide[2:] + 2. * guide[1:-1] + guide[:-2]) / 4.
+            normal = guide - [0., 65., 21.]
+            normal[:, 2] = np.maximum(-12., normal[:, 2])
+            normal /= np.maximum(1., np.linalg.norm(normal, axis=1, keepdims=True))
+            f = 1. - samples
+            phase = rng.uniform(-3.14, 3.14)
+            lift = rng.uniform(1.9, 5.6) if fine else 2.6
+            guide += normal * (np.sin(f * 3.14) * lift - 1.1)[:, None]
+            guide[:, 0] += np.sin(f * 8. + phase) * f * (4.8 if long else 1.6)
+            guide[-1] += (guide[-1] - guide[-2]) * rng.uniform(0.13, 0.82)
+            width = rng.uniform(2., 5.) if fine else rng.uniform(6., 10.)
+            ribbon([center + Vector(row) * unit for row in guide], width, fine=fine)
+
+
 def _groom_cards(obj, resources):
     """Add locks to the export copy only. Trace the fitted hairstyle, inherit its bone weights."""
     import bmesh
@@ -2452,7 +2714,7 @@ def _groom_cards(obj, resources):
     from mathutils.bvhtree import BVHTree
     from mathutils.kdtree import KDTree
     mesh = obj.data
-    cut = obj['wasd_comb']
+    cut = obj.get('wasd_cut') or obj['wasd_comb']
     center = Vector(obj['wasd_center'])
     unit = obj['wasd_unit']
     root = center + Vector((0., 68., 25.)) * unit
@@ -2515,7 +2777,7 @@ def _groom_cards(obj, resources):
                 pair = []
                 for sign in (-1., 1.):
                     vert = cloth.verts.new(point + across * (half * sign))
-                    if cut == 'long01' and offset.y < 65. and 'spine_03' in obj.vertex_groups and 'head' in obj.vertex_groups:
+                    if cut in ('long01', 'daisy') and offset.y < 65. and 'spine_03' in obj.vertex_groups and 'head' in obj.vertex_groups:
                         # Follow the torso below the collar. A nearby vertex on the hanging mane
                         # would bind these locks to the wrong side of the neck.
                         anchored = _ease(58., 191., -offset.z)
@@ -2536,7 +2798,7 @@ def _groom_cards(obj, resources):
                 previous = pair
 
         # Follow the fitted cap on close cuts. Long hair has separate guides at the part.
-        for index in range(0 if cut == 'long01' else 182):
+        for index in range(182 if cut in ('short02', 'ponytail01') else 0):
             fine = index % 4 == 0
             arc = rng.uniform(0.87, 1.64)
             offset = rng.uniform(-0.68, 0.76)
@@ -2563,6 +2825,8 @@ def _groom_cards(obj, resources):
                 path[j] += directions[j] * unit * (rise * math.sin(j * math.pi / 14.) - 1.9)
             ribbon(path, rng.uniform(2., 5.) if fine else rng.uniform(6., 13.), fine=fine)
 
+        if cut in ('daisy', 'sweep'):
+            _follow_locks(obj, center, unit, rng, ribbon)
         if cut == 'long01':
             # Down the back, sample the outer layer and bridge small gaps in the guide mesh.
             for i in range(124):
@@ -2682,7 +2946,7 @@ def _groom_cards(obj, resources):
         mesh.update()
     finally:
         cloth.free()
-    if cut in ('long01', 'ponytail01') and mesh.shape_keys is None:
+    if cut in ('long01', 'ponytail01', 'daisy') and mesh.shape_keys is None:
         # The distal locks trail the head. The roots and the hair under the chin stay anchored.
         xyz = _coords(obj)
         _, y, z = ((xyz - np.array(center)) / unit).T
@@ -2821,7 +3085,9 @@ def _export_meshes(objects, clothing):
                 original.append((obj, obj.data, refined))
                 obj.data = refined
                 # Preserve artist-authored shape keys. Additional cards would change the topology.
-                if obj.get('wasd_comb') and refined.shape_keys is None:
+                if 'wasd_cranium' in obj and obj.get('wasd_face'):
+                    _portrait_cage(refined, obj['wasd_cranium'])
+                if (obj.get('wasd_comb') or obj.get('wasd_cut') in ('sweep', 'daisy')) and refined.shape_keys is None:
                     _groom_cards(obj, resources)
                 if obj in clothing:
                     _tailor(refined)
@@ -2846,7 +3112,8 @@ def export(module, body, path, texture_size=None, *, refine=None):
     The rig goes with every mesh on it, the proxy in place of the base mesh where the human has one. Skin, eyes, teeth,
     and tongue are written solid: MPFB makes every material see-through, and a game then draws a face's inside through
     it. Pictures larger than texture_size pixels are written scaled down to it, and stay as they are in the scene:
-    Full humans with a face default to 2048 and one subdivision pass. Use texture_size=1024 to keep the
+    Full humans with a face default to 2048 with a finer head on natural adults. Exports with artist hair carry
+    asset.copyright and return a credit field to include in the game. Use texture_size=1024 to keep the
     lighter geometry and smaller pictures. A crowd proxy stays at 512 by default. Set refine explicitly to
     choose subdivision independently of texture size on a full human. A body that add_face did not prepare has its
     shape baked in. The rig's action and each NLA track of one strip are written as clips, named after their actions,
@@ -2907,6 +3174,11 @@ def export(module, body, path, texture_size=None, *, refine=None):
         mesh.select_set(True)
     rig.select_set(True)
     bpy.context.view_layer.objects.active = rig
+    credit = ', '.join(CUTS[m['wasd_cut']] for m in meshes if m.get('wasd_cut') in CUTS)
+    if credit:
+        credit += (' by Elvaerwyn, https://static.makehumancommunity.org/assets/assetpacks/hair02.html '
+                   'CC BY 2.5 SE https://creativecommons.org/licenses/by/2.5/se/ '
+                   'Adapted for WASD Engine with new fit, color, rigging and shading.')
     # The clips are this human's own: the exporter would otherwise add every action in the file that moves bones. It
     # writes the strip of a muted track too, so a muted track's strips are muted for the time of the export.
     owners = [owner for owner in [rig, *(mesh.data.shape_keys for mesh in meshes)] if owner is not None and owner.animation_data is not None]
@@ -2918,7 +3190,7 @@ def export(module, body, path, texture_size=None, *, refine=None):
         # Keep lashes, brows, eye corners, teeth and tongue at their fitted resolution.
         refine_parts = [m for m in meshes if m not in small] if refine and not proxies else []
         with _export_meshes(refine_parts, _fitted(services, body, ('Clothes',))):
-            bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_apply=True,
+            bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_copyright=credit, use_selection=True, export_apply=True,
                                       export_morph=True, export_morph_normal=True, export_animations=animated,
                                       export_anim_single_armature=False, export_vertex_color='ACTIVE')
             graph = bpy.context.evaluated_depsgraph_get()
@@ -2936,7 +3208,10 @@ def export(module, body, path, texture_size=None, *, refine=None):
             node.image = image
         for copy in smaller.values():
             bpy.data.images.remove(copy)
-    return {'bytes': os.path.getsize(path), 'triangles': triangles, 'bones': len(rig.data.bones)}
+    report = {'bytes': os.path.getsize(path), 'triangles': triangles, 'bones': len(rig.data.bones)}
+    if credit:
+        report['credit'] = credit
+    return report
 
 
 def _islands(mesh):

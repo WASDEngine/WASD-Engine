@@ -14,6 +14,7 @@ const SKIN_SHADER := preload("res://addons/wasd_materials/skin.gdshader")
 const EYE_SHADER := preload("res://addons/wasd_materials/eye.gdshader")
 const MOUTH_SHADER := preload("res://addons/wasd_materials/mouth.gdshader")
 const GARMENT_SHADER := preload("res://addons/wasd_materials/garment.gdshader")
+const CARDS_SHADER := preload("res://addons/wasd_materials/cards.gdshader")
 const STRANDS_SHADER := preload("res://addons/wasd_materials/strands.gdshader")
 const HAIR_SHADER := preload("res://addons/wasd_materials/hair.gdshader")
 const LASH_SHADER := preload("res://addons/wasd_materials/lash.gdshader")
@@ -495,14 +496,21 @@ static func human(root: Node) -> Dictionary:
 			if kind == "hair" and by.begins_with("wasd_hair_strands"):
 				var locks := ShaderMaterial.new()
 				locks.shader = STRANDS_SHADER
-				locks.set_shader_parameter(&"parted", String(mesh.name).to_lower().contains("long01"))
+				locks.set_shader_parameter(&"parted", String(mesh.name).to_lower().contains("long01") or String(mesh.name).to_lower().contains("daisy"))
 				locks.set_shader_parameter(&"picture", material.albedo_texture if material.albedo_texture != null else _white())
 				mesh.set_surface_override_material(surface, locks)
 				continue
 			if kind == "hair":
 				# The mpfb guide's humans name the material of curly hair with "curl".
 				var cap := hair(material.albedo_texture, material.albedo_color, {"straight": 0.0 if by.contains("curl") else 1.0})
-				cap.set_shader_parameter(&"underlayer", layered)
+				if by.contains("hair_daisy") or by.contains("hair_sweep") or by.contains("hair_braided_bun"):
+					cap.shader = CARDS_SHADER
+					cap.set_shader_parameter(&"picture", material.albedo_texture if material.albedo_texture != null else _white())
+					cap.set_shader_parameter(&"tint", material.albedo_color)
+					cap.set_shader_parameter(&"grain", _grain_texture())
+					cap.set_shader_parameter(&"braided", by.contains("braided_bun"))
+				else:
+					cap.set_shader_parameter(&"underlayer", layered)
 				mesh.set_surface_override_material(surface, cap)
 				continue
 			if kind == "cutout":

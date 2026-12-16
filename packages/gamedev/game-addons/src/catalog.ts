@@ -90,6 +90,7 @@ const Entry = z.strictObject({
   blender: z.strictObject({
     module: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/u),
     kind: z.enum(['extension', 'core']),
+    setupData: z.string().regex(/^[A-Za-z0-9_-]+$/u).exactOptional(),
     setup: z.string().regex(/^[A-Za-z0-9_-]+\.py$/u).exactOptional(),
     files: ArchivePath.min(1).exactOptional(),
   }).exactOptional(),
@@ -213,6 +214,9 @@ function checkEntry(entry: GameAddon, folder: string): void {
     return
   }
   if (entry.blender === undefined || entry.godot !== undefined) throw new GameAddonCatalogError(`${where}: a Blender add-on needs blender and no godot field.`)
+  if (entry.blender.setupData !== undefined && entry.blender.setup === undefined) {
+    throw new GameAddonCatalogError(`${where}: blender.setupData requires a setup script.`)
+  }
   const sources = (entry.archive === undefined ? 0 : 1) + (entry.blender.files === undefined ? 0 : 1)
   if (sources !== (entry.blender.kind === 'extension' ? 1 : 0)) {
     throw new GameAddonCatalogError(`${where}: a Blender extension needs either an archive or blender.files, and a core add-on has neither.`)
@@ -348,6 +352,14 @@ export async function loadCatalog(dir: string): Promise<GameAddonCatalog> {
         await access(join(dir, folder, setup))
       } catch (error) {
         throw new GameAddonCatalogError(`Cannot read the setup script of ${entry.id} at ${join(dir, folder, setup)}: ${(error as Error).message}`, { cause: error })
+      }
+    }
+    const data = entry.blender?.setupData
+    if (data !== undefined) {
+      try {
+        await readdir(join(dir, folder, data))
+      } catch (error) {
+        throw new GameAddonCatalogError(`Cannot read the setup data of ${entry.id} at ${join(dir, folder, data)}: ${(error as Error).message}`, { cause: error })
       }
     }
     const files = entry.blender?.files

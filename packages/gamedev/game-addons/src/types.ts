@@ -140,6 +140,8 @@ export interface BlenderAddonSpec {
    * runs as, `assets` the folder of its asset pack or None.
    */
   readonly setup?: string
+  /** Data folder beside the setup script. The worker reads both from the same versioned copy in the store. */
+  readonly setupData?: string
 }
 
 /** The runtime versions a catalog entry was verified with. */

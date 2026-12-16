@@ -8298,7 +8298,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'BlenderAddonSpec',
-    declaration: 'export interface BlenderAddonSpec {\n    readonly module: string;\n    readonly kind: \'extension\' | \'core\';\n    readonly files?: string;\n    readonly setup?: string;\n}',
+    declaration: 'export interface BlenderAddonSpec {\n    readonly module: string;\n    readonly kind: \'extension\' | \'core\';\n    readonly files?: string;\n    readonly setup?: string;\n    readonly setupData?: string;\n}',
   },
   {
     name: 'BoxProps',

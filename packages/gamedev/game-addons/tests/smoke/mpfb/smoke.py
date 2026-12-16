@@ -450,7 +450,7 @@ def natural(folder):
 
     first, first_parts = plain_human()
     before = shown(first_parts)
-    body = wasd_mpfb.human("female", age=27, eyes="hazel", hair_color="brown", seed=3)
+    body = wasd_mpfb.human("female", age=27, eyes="hazel", hair="long01", hair_color="brown", seed=3)
     rig = body.parent
     after = shown(first_parts)
     check(after == before and not any(marks for _, _, marks in before.values()),
@@ -608,6 +608,7 @@ def natural(folder):
     check(len(locks) == 1 and len(locks[0].get("targets", [])) == 3
           and all(key in locks[0]["attributes"] for key in ("TEXCOORD_0", "COLOR_0", "JOINTS_0", "WEIGHTS_0")),
           "the long hair lost its separate, textured and rigged locks")
+    check("copyright" not in portrait["asset"], "an explicit system cut picked up a hair credit")
     check("WASD_Adult_" in head_mesh["name"], "adult body missing the bind-pose marker")
     check(any("WASD_Tailored_" in item["name"] and "TEXCOORD_1" in item["primitives"][0]["attributes"]
               for item in portrait["meshes"]), "the outfit lost the distances to its seams")
@@ -728,6 +729,26 @@ def natural(folder):
     check(child.name == "Human" and child.parent.name == "Human.rig" and young["pupils"] < 0.95 * fair["pupils"] and young["mouth"] < 0.95 * fair["mouth"],
           "a girl of twelve, %s, has pupils %.1f mm apart and a mouth %.1f mm wide, where the woman's are %.1f and %.1f"
           % (child.name, young["pupils"], young["mouth"], fair["pupils"], fair["mouth"]))
+
+    # The detailed adult default uses artist geometry with an embedded source and credit.
+    clear()
+    actor = wasd_mpfb.human("female")
+    wasd_mpfb.add_face(actor)
+    output = os.path.join(folder, "daisy.glb")
+    result = wasd_mpfb.export(actor, output)
+    with open(output, "rb") as source:
+        header = source.read(20)
+        artist = json.loads(source.read(struct.unpack("<I", header[12:16])[0]))
+    notice = artist["asset"].get("copyright", "")
+    check(notice == result.get("credit") and "Elvaerwyn" in notice and "elvs_daisy_hair" in notice
+          and "creativecommons.org/licenses/by/2.5/se/" in notice, "missing artist attribution")
+    hair_mesh = next(m for m in artist["meshes"] if "daisy" in m["name"])
+    check(len(hair_mesh["primitives"]) == 2 and len(hair_mesh["extras"]["targetNames"]) == 3,
+          "artist cut lost a surface or its motion")
+    face = max((m["primitives"][0] for m in artist["meshes"]), key=lambda p: len(p.get("targets", [])))
+    check(len(face["targets"]) == 15 and result["triangles"][actor.name] > 120000
+          and all(0.0005 < max(artist["accessors"][key["POSITION"]]["max"]) < 0.035 for key in face["targets"]),
+          "the denser head lost its topology or the interpolated expression deltas")
 
     # A human for a crowd: the 1,460-triangle proxy, less what its clothes hide, with painted low-poly eyes and
     # without brows, lashes, or teeth, and dressed in one asset given by its name. Its rig waves and has an NLA track

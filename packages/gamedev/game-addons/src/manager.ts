@@ -1650,7 +1650,13 @@ export class GameAddonManager {
    */
   private async storeSetup(addon: GameAddon, script: string, signal: AbortSignal): Promise<string> {
     const folder = join(this.options.blenderStore, STORE_SETUP_DIR, addon.id)
-    await this.storeFolder(folder, addon, await catalogFilesSource(this.catalog.folder(addon.id), [script]), () => undefined, signal)
+    const root = this.catalog.folder(addon.id)
+    const data = addon.blender?.setupData
+    const files = [script]
+    if (data !== undefined) {
+      for (const file of await catalogFiles(join(root, data))) files.push(`${data}/${file}`)
+    }
+    await this.storeFolder(folder, addon, await catalogFilesSource(root, files.sort()), () => undefined, signal)
     return join(folder, script)
   }
 

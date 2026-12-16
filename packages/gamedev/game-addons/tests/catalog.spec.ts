@@ -45,6 +45,12 @@ describe('loadCatalog', () => {
     ['an autoload outside the add-on folder', (entries: Record<string, Record<string, unknown>>) => {
       ((entries['test-camera'] as Record<string, unknown>).godot as Record<string, unknown>).autoloads = [{ name: 'X', path: 'res://elsewhere/x.gd' }]
     }, /must point inside res:\/\/addons\/test_camera\//u],
+    ['setup data without a script', (entries: Record<string, Record<string, unknown>>) => {
+      (entries['test-trees'] as Record<string, unknown>).blender = { module: 'test_trees', kind: 'extension', setupData: 'art' }
+    }, /setupData requires a setup script/u],
+    ['setup data outside the add-on', (entries: Record<string, Record<string, unknown>>) => {
+      (entries['test-trees'] as Record<string, unknown>).blender = { module: 'test_trees', kind: 'extension', setup: 'setup.py', setupData: '../art' }
+    }, /not a valid add-on entry/u],
     ['a core Blender add-on with an archive', (entries: Record<string, Record<string, unknown>>) => {
       (entries['test-rig'] as Record<string, unknown>).archive = (entries['test-trees'] as Record<string, unknown>).archive
     }, /core add-on has neither/u],
@@ -80,6 +86,14 @@ describe('loadCatalog', () => {
     }, /not a valid add-on entry/u],
   ])('rejects %s', async (_case, change, message) => {
     await expect(loadCatalog(await catalogWith(change))).rejects.toThrow(message)
+  })
+
+  it('rejects missing setup data even when the script exists', async () => {
+    const path = await catalogWith((entries) => {
+      (entries['test-trees'] as Record<string, unknown>).blender = { module: 'test_trees', kind: 'extension', setup: 'setup.py', setupData: 'art' }
+    })
+    await writeFile(join(path, 'test-trees', 'setup.py'), 'def setup(module, assets): pass\n')
+    await expect(loadCatalog(path)).rejects.toThrow(/Cannot read the setup data of test-trees/u)
   })
 
   it('loads add-ons that WASD Engine wrote: a Godot one of overlay folders alone and a Blender extension from catalog files', async () => {

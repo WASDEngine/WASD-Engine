@@ -1,6 +1,6 @@
 ---
 name: mpfb
-description: MPFB 2.0.18 for Blender creates dressed, rigged humans with MakeHuman CC0 assets. Generate faces and export portrait or crowd meshes for Godot.
+description: Generate rigged humans, expressions and credited hairstyles in Blender with MPFB 2.0.18. Export Godot characters and crowds.
 ---
 
 # MPFB 2.0.18 (MakeHuman) on Blender 5.3.1, headless
@@ -14,14 +14,14 @@ import wasd_addons; wasd_addons.enable("mpfb")
 import wasd_mpfb
 body = wasd_mpfb.human("female", age=27, eyes="hazel", hair_color="brown")   # the base mesh; body.parent is the rig
 wasd_mpfb.add_face(body)                                                     # shapes a game moves, and eye bones
-result = wasd_mpfb.export(body, "/abs/path/project/models/anna.glb")         # {'bytes', 'triangles', 'bones'}
+result = wasd_mpfb.export(body, "/abs/path/project/models/anna.glb")
 ```
 
 `human(gender, age, ethnicity, ...)` takes:
 
 - `gender` `"female"` or `"male"`; `age` in years, 12 to 90; `ethnicity` `"caucasian"`, `"asian"`, or `"african"`, or shares such as `{"asian": 1, "caucasian": 1}`.
 - `eyes`: `brown`, `dark`, `hazel`, `green`, `blue`, `gray`. `hair_color`: `black`, `dark`, `brown`, `auburn`, `red`, `blonde`, `gray`, `white`, or an sRGB color `(r, g, b)`.
-- `hair`: `long01`, `ponytail01`, `short01`, `short02`, `afro01` leave the face free; `bob01`, `bob02`, `short03`, `braid01` hang over an eye; `short04` is combed back. `False` is bald. Default `long01` for women and `short02` for men, `afro01` and `short01` for `african`.
+- `hair`: `long01`, `ponytail01`, `short01`, `short02`, `afro01` leave the face free; `bob01`, `bob02`, `short03`, `braid01` hang over an eye; `short04` is combed back. `False` is bald. Natural high-detail adults use `daisy` (loose layers) or `sweep` (short side part) by default. The `african` defaults remain `afro01` and `short01`. Use `braided_bun` for tied hair or `long01` / `short02` for CC0.
 - `outfit`: clothes by name, such as `("male_worksuit01", "shoes02")`; `()` none. `lashes`: an asset's name or `False`. `brows`: left out, they are painted hair by hair for this face in its hair's color; `eyebrow001` to `eyebrow012` take MakeHuman's thinner pictures, `False` none. Names are in [references/asset-packs.md](references/asset-packs.md).
 - Adults use `anatomy="natural"`. Specify `outfit` to retain its original dye. Use `anatomy="legacy"` for the old proportions.
 - `looks` (0–1) shapes the face. `makeup` (0–1) colors lids, lips and cheeks.
@@ -39,7 +39,7 @@ The generator shapes lids, eyebrows, hairlines and lips and paints skin, eyes an
 
 ## Export
 
-For a desktop player or close NPC, call `add_face(body)` then `export(body, path)`. A full human with a face gets up to 2048 px per map and one subdivision pass on the body, hair and clothing. On natural adults this adds strands for long01, ponytail01 and short02, and bend shapes for casual suits. WASD Character 1.3 drives them. The Blender source keeps its original mesh. Custom shape animation, drivers and non-armature modifiers keep their original geometry.
+For desktop close-ups, call `add_face(body)` then `export(body, path)`. Full portraits use up to 2048 px per map. Natural adults have a sculpted head with an extra subdivision over the face and all expressions. WASD Character 1.3 drives loose hair and casual suit folds. The Blender mesh stays intact. Custom drivers, animated shapes and non-armature modifiers preserve geometry.
 
 Use `texture_size=1024` for the lighter mesh and maps. A proxy defaults to 512 and never subdivides. Set `refine=False` for large maps on the original mesh or `refine=True` to subdivide with smaller textures. Exports report file size, triangles by mesh and bone count.
 
@@ -76,6 +76,7 @@ from bl_ext.wasd.mpfb.services import HumanService, TargetService, RigService
 
 ## Pitfalls
 
-- The base mesh, targets, and system assets are CC0: characters made from them carry no license duty, and the add-on's GPL code is not part of the game.
-- A second human in one scene is `Human.001` on `Human.001.rig`, made at the origin like the first; `export` writes the one it is given, where it stands.
-- `human()` takes about 10 seconds, and bakes the body's shape: MPFB's sliders no longer change it. MPFB's `[INFO ]` and `[WARN ]` lines are harmless.
+- **Hair credit.** Include the returned `credit` (also in GLB `asset.copyright`) in game credits and notices. Note further edits. Daisy, Sweep and braided bun by Elvaerwyn are CC BY 2.5 SE. See [credits](hair/CREDITS.md).
+- The base mesh, targets and system cuts are CC0. The add-on's GPL code stays in Blender.
+- Extra humans start at the origin. Export each separately.
+- `human()` bakes the shape, disabling MPFB sliders.
