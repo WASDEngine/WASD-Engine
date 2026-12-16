@@ -194,6 +194,10 @@ ManifestDPIAware true
           ${ExitDo}
         ${EndIf}
       ${Loop}
+      ; WASD Engine: releases 1.2.0 and 1.2.1 cannot quit to install an update that they found at launch.
+      ${If} $R0 == 0
+        System::Call '$PLUGINSDIR\window-frame.dll::InstallerStopProcess(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}") i.R0 ?c'
+      ${EndIf}
     ${EndIf}
     ${If} $R0 == 0
       MessageBox MB_OK|MB_ICONINFORMATION "$(INSTALLER_RUNNING)" /SD IDOK

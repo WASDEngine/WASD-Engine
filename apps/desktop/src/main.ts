@@ -79,6 +79,7 @@ import { WasdengineUpdateDownloads } from './wasdengine-update-downloads.ts'
 import { WasdengineUpdateSpace } from './wasdengine-update-space.ts'
 import { discardRestartMarker, resolveWasdengineIdleRestartConfig, takeRestartMarker, WasdengineIdleRestart, writeRestartMarker } from './wasdengine-update-restart.ts'
 import { openLaunchUpdateWindow, resolveWasdengineLaunchUpdateConfig, WasdengineLaunchUpdate } from './wasdengine-launch-update.ts'
+import { closeWindowsForUpdate } from './wasdengine-update-quit.ts'
 import { openMaximized } from './wasdengine-window-size.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
@@ -785,9 +786,11 @@ async function main(): Promise<void> {
     config: resolveWasdengineLaunchUpdateConfig(process.env),
     locale: () => locale.id,
     productName: WASDENGINE_DESKTOP_BRAND.productName,
+    userData: app.getPath('userData'),
     open: openLaunchUpdateWindow,
     log: (message) => { console.info(message) },
   })
+  closeWindowsForUpdate((message) => { console.info(message) })
   const idleRestart = new WasdengineIdleRestart({
     updates: () => updates,
     config: resolveWasdengineIdleRestartConfig(process.env),

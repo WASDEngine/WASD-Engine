@@ -126,6 +126,8 @@ extern "C" __declspec(dllexport) int __cdecl InstallerFindProcess(LPCWSTR execut
     return result;
 }
 
+#include "wasdengine-stop-process.h"
+
 struct ProgressPage {
     InstallProgress progress{GetTickCount64()};
     bool dark;

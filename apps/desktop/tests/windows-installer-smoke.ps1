@@ -253,6 +253,14 @@ try {
     $registration = Get-ItemProperty ('HKCU:\Software\' + $RegistryKey)
     if ($registration.InstallLocation.TrimEnd('\') -ne $installPath) { throw 'Silent update changed InstallLocation' }
     $results.Add('silent-update-retains-directory-and-ignores-unrelated-process')
+
+    $app = Start-Process -FilePath $appPath -PassThru -WindowStyle Hidden
+    $processes.Add($app)
+    [void](Wait-Control $app 'Installer test application is running.' -Dialog)
+    Run-Silent '/S --updated' 0
+    if (-not $app.HasExited) { throw 'Silent update left the application running' }
+    if (-not (Test-Path -LiteralPath $appPath)) { throw 'Silent update did not replace the running application' }
+    $results.Add('silent-update-ends-application-that-does-not-quit')
     Run-Silent ('/S /allusers /D=' + $installPath) 2
     $foreign = Join-Path $OutputDirectory 'Foreign App'
     New-Item -ItemType Directory -Path $foreign | Out-Null

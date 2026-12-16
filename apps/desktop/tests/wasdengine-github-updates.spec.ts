@@ -4,8 +4,9 @@
  * mandatory-update policy, unsigned Windows builds carry it while unsigned macOS builds do not, its feed requests
  * carry no device id or other identification headers, and
  * `wasdengine-github-release.ts` stages feed files whose URLs name their own release, with a copy for every update
- * channel that Settings offers, and publishes only a complete release whose tagged commit pins a Web template that
- * downloads. `wasdengine/FORK.md` (repository root) runs this spec after every upstream merge.
+ * channel that Settings offers and, for macOS, an entry that keeps 1.2.0 and 1.2.1 from installing an update at launch,
+ * and publishes only a complete release whose tagged commit pins a Web template that downloads. `wasdengine/FORK.md`
+ * (repository root) runs this spec after every upstream merge.
  */
 
 import { createHash } from 'node:crypto'
@@ -17,7 +18,7 @@ import { isAbsolute, join } from 'node:path'
 import type { AppUpdater, UpdateInfo } from 'electron-updater'
 import { AppUpdater as LibraryAppUpdater } from 'electron-updater/out/AppUpdater.js'
 import type { ElectronHttpExecutor } from 'electron-updater/out/electronHttpExecutor.js'
-import { Provider, type ProviderRuntimeOptions } from 'electron-updater/out/providers/Provider.js'
+import { findFile, Provider, resolveFiles, type ProviderRuntimeOptions } from 'electron-updater/out/providers/Provider.js'
 import { newUrlFromBase } from 'electron-updater/out/util.js'
 import { dump, load } from 'js-yaml'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -27,8 +28,8 @@ import { resolveMacOSAppUpdateFeed, verifyMacOSAppUpdateConfig, writeMacOSAppUpd
 import { packageMacOSArtifacts, type DesktopPrepackagedArtifact, type MacOSArtifactOperations } from '../scripts/package-macos.ts'
 import { applyWasdengineBrand } from '../scripts/wasdengine-builder-config.mjs'
 import {
-  SHA256SUMS, STAGED_RELEASE, mergeSha256Sums, parseFeed, publishGitHubRelease, readStagedRelease, stageGitHubRelease, uploadGitHubRelease,
-  verifyReleaseFeeds, type GhRunner, type PublishOptions, type ReleaseAsset, type StagedRelease,
+  SHA256SUMS, STAGED_RELEASE, launchUpdateHold, mergeSha256Sums, parseFeed, publishGitHubRelease, readStagedRelease, stageGitHubRelease,
+  uploadGitHubRelease, verifyReleaseFeeds, type GhRunner, type PublishOptions, type ReleaseAsset, type StagedRelease,
 } from '../scripts/wasdengine-github-release.ts'
 import {
   GITHUB_UPDATE_SERVICE, githubReleaseFileUrl, githubUpdateFeedUrl, resolveWasdengineUpdateConfig, unsignedBuildCarriesUpdateFeed,
@@ -36,6 +37,7 @@ import {
 import { installDesktopUpdateProvider } from '../src/updates/electron-updater/provider.ts'
 import { WASDENGINE_DESKTOP_BRAND as BRAND } from '../src/wasdengine-brand.ts'
 import { GitHubFeedProvider, isGitHubUpdateFeed } from '../src/wasdengine-update-feed.ts'
+import { wasdengineUpdateBytes } from '../src/wasdengine-update-space.ts'
 
 const FEED = 'https://github.com/WASDEngine/WASD-Engine/releases/latest/download/'
 const VERSION = '0.1.0-rc.3'
@@ -383,11 +385,26 @@ describe('WASDEngine updates through GitHub releases', () => {
     }
     const feed = parseFeed(stable, 'stable-mac.yml')
     const zipUrl = `https://github.com/WASDEngine/WASD-Engine/releases/download/v${VERSION}/${base}.zip`
-    expect(feed.files.map(file => file.url)).toEqual([zipUrl])
+    expect(feed.files.map(file => file.url)).toEqual([zipUrl, launchUpdateHold(VERSION).url])
     expect(feed).toMatchObject({ version: VERSION, path: zipUrl, sha512: sha512('zip bytes'), releaseDate: '2026-11-10T08:00:00.000Z' })
     // electron-updater loads feed files with its default schema, which would read an unquoted date as a Date.
     expect(load(stable)).toMatchObject({ releaseDate: '2026-11-10T08:00:00.000Z' })
     for (const name of staged.files) expect(await readFile(join(root, 'staged', name), 'utf8')).toBe(await readFile(join(root, 'artifacts', name), 'utf8'))
+  })
+
+  it('gives the macOS feed an entry that 1.2.0 and 1.2.1 find too large to install at launch, and that nothing downloads', async () => {
+    const root = await temporary()
+    const base = await packagedMac(join(root, 'artifacts'))
+    await stageGitHubRelease({
+      target: 'mac-arm64', unsigned: false, version: VERSION, artifactsDirectory: join(root, 'artifacts'), outputDirectory: join(root, 'staged'),
+    })
+    const info = load(await readFile(join(root, 'staged', 'stable-mac.yml'), 'utf8')) as UpdateInfo
+    // Releases up to 1.2.1 take twice the largest size of all entries for the bytes that a download writes.
+    expect(Math.max(...info.files.map(file => file.size ?? 0)) * 2).toBeGreaterThan(2 ** 50)
+    expect(wasdengineUpdateBytes(info.files, 'darwin')).toBe(2 * Buffer.byteLength('zip bytes'))
+    // MacUpdater downloads the file that this call finds.
+    const files = resolveFiles(info, new URL(FEED))
+    expect(findFile(files, 'zip', ['pkg', 'dmg'])?.url.href).toBe(githubReleaseFileUrl(VERSION, `${base}.zip`))
   })
 
   it('keeps the absolute URLs through electron-updater and finds the previous blockmap in the previous release', async () => {
@@ -556,6 +573,20 @@ describe('WASDEngine updates through GitHub releases', () => {
       .toEqual([installer, `${installer}.blockmap`, 'stable.yml', 'develop.yml', 'nightly.yml'].map(name => `${SHA256SUMS} has no line for ${name}`))
     expect(verifyReleaseFeeds({ ...check, targets: ['mac-arm64', 'win-x64'] }))
       .toEqual(['stable-mac.yml', 'develop-mac.yml', 'nightly-mac.yml'].map(name => `mac-arm64: the release lacks ${name}`))
+    // The Windows feed has no entry for 1.2.0 and 1.2.1; a macOS feed without it would keep them from opening.
+    const base = `${BRAND.artifactBase}-${VERSION}-mac-arm64`
+    const files = [{ url: githubReleaseFileUrl(VERSION, `${base}.zip`), sha512: sha512('zip bytes'), size: 9 }]
+    const mac = (entries: readonly object[]) => {
+      const feed = dump({ version: VERSION, files: [...files, ...entries] })
+      return verifyReleaseFeeds({
+        ...check, targets: ['mac-arm64'],
+        assets: [{ name: `${base}.zip`, size: 9 }, { name: `${base}.zip.blockmap`, size: 12 }, { name: `${base}.dmg`, size: 9 }],
+        texts: new Map([...['stable-mac.yml', 'develop-mac.yml', 'nightly-mac.yml'].map(name => [name, feed] as const),
+          [SHA256SUMS, mergeSha256Sums('', new Map([`${base}.zip`, `${base}.zip.blockmap`, `${base}.dmg`].map(name => [name, '0'.repeat(64)])))]]),
+      })
+    }
+    expect(mac([launchUpdateHold(VERSION)])).toEqual([])
+    expect(mac([])).toEqual(['mac-arm64: stable-mac.yml lacks the entry that keeps 1.2.0 and 1.2.1 from installing the update at launch'])
     expect(existsSync(join(root, 'staged', SHA256SUMS))).toBe(false)
   })
 })

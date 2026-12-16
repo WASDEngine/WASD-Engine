@@ -13,7 +13,7 @@
  * - `stage <target> [--unsigned]` checks a packaged target's files against its feed file and its release record and
  *   writes the release files to `.desktop-build/github-release/v<version>/<target>/`: the installers, their blockmaps,
  *   and the stable feed file with a develop and a nightly copy, so every channel that Settings offers reads the same
- *   release (`githubFeedFilenames`).
+ *   release (`githubFeedFilenames`). The macOS feed also gets an entry for 1.2.0 and 1.2.1 (`launchUpdateHold`).
  * - `upload <target> [--unsigned] [--published] [--allow-dirty]` stages, then uploads to the release `v<version>`,
  *   which it creates as a draft on the build's commit when it does not exist: installers and blockmaps first, feed
  *   files next, and SHA256SUMS, merged with the lines of the other targets, last.
@@ -145,15 +145,36 @@ export function parseFeed(text: string, source: string): Feed {
 }
 
 /**
+ * The entry that staging adds to a macOS feed for WASD Engine 1.2.0 and 1.2.1. When those releases find an update at
+ * launch, they download it and then stay at "Restarting into version …", because Electron cannot close their launch
+ * update window (`src/wasdengine-launch-update.ts`). The free-space check of the releases up to 1.2.1 takes the largest
+ * size that the feed lists for the size of the download, and this size fits on no disk, so those releases open without
+ * the update. They do not download it by themselves either: their sidebar offers Retry update, with a full disk as the
+ * reason, which downloads the archive and installs it. Later releases measure only the archive
+ * (`src/wasdengine-update-space.ts`), and electron-updater downloads only a `.zip` on macOS. The Windows feed needs no
+ * entry, because its installer ends an app that does not quit (`installer/wasdengine-stop-process.h`).
+ * @param version - Version of the feed.
+ * @returns The entry, whose URL is the release's page and whose SHA-512 is no file's.
+ */
+export function launchUpdateHold(version: string): FeedFile {
+  return {
+    url: `https://github.com/${BRAND.releaseRepository}/releases/tag/v${version}`,
+    sha512: Buffer.alloc(64).toString('base64'),
+    size: Number.MAX_SAFE_INTEGER,
+  }
+}
+
+/**
  * Rewrite a feed file so every file URL names its file in one release.
  * @param feed - Feed whose file URLs are file names, as electron-builder writes them.
  * @param fileUrl - URL of one release file by name.
+ * @param entries - Entries to list after the feed's own files, with their absolute URLs.
  * @returns YAML text of the rewritten feed.
  */
-export function rewriteFeed(feed: Feed, fileUrl: (filename: string) => string): string {
+export function rewriteFeed(feed: Feed, fileUrl: (filename: string) => string, entries: readonly FeedFile[] = []): string {
   return dump({
     ...feed,
-    files: feed.files.map(file => ({ ...file, url: fileUrl(file.url) })),
+    files: [...feed.files.map(file => ({ ...file, url: fileUrl(file.url) })), ...entries],
     ...feed.path === undefined ? {} : { path: fileUrl(feed.path) },
   }, { lineWidth: -1, noRefs: true })
 }
@@ -260,7 +281,8 @@ export async function stageGitHubRelease(options: StageOptions): Promise<StagedR
   await rm(destination, { recursive: true, force: true })
   await mkdir(destination, { recursive: true })
   for (const name of files) await copyFile(join(directory, name), join(destination, name), constants.COPYFILE_FICLONE)
-  const rewritten = rewriteFeed(feed, options.fileUrl ?? (name => githubReleaseFileUrl(version, name)))
+  const rewritten = rewriteFeed(feed, options.fileUrl ?? (name => githubReleaseFileUrl(version, name)),
+    platform === 'darwin' ? [launchUpdateHold(version)] : [])
   const feeds = [names.stable, names.develop, names.nightly]
   for (const name of feeds) await writeFile(join(destination, name), rewritten)
   const staged = { version, target, directory: destination, files, feeds, commit: record.commit, dirty: record.dirty }
@@ -281,8 +303,8 @@ export interface ReleaseCheck {
 
 /**
  * List what keeps a release from serving every target's update: a missing or differing feed file, a file the feed
- * names that the release lacks or holds with another size, a missing blockmap, a missing macOS disk image, or a
- * release file without a SHA256SUMS line.
+ * names that the release lacks or holds with another size, a missing blockmap, a missing macOS disk image, a macOS feed
+ * without the entry for 1.2.0 and 1.2.1 (`launchUpdateHold`), or a release file without a SHA256SUMS line.
  * @param check - Release version, targets, assets, and the texts of its feed files and SHA256SUMS.
  * @returns Problems, empty when the release is complete.
  */
@@ -310,7 +332,12 @@ export function verifyReleaseFeeds(check: ReleaseCheck): string[] {
       continue
     }
     if (feed.version !== version) problems.push(`${target}: ${names.stable} describes ${feed.version}`)
+    const hold = target === 'mac-arm64' ? launchUpdateHold(version) : undefined
+    if (hold !== undefined && !feed.files.some(file => file.url === hold.url && file.size === hold.size)) {
+      problems.push(`${target}: ${names.stable} lacks the entry that keeps 1.2.0 and 1.2.1 from installing the update at launch`)
+    }
     for (const file of feed.files) {
+      if (file.url === hold?.url) continue
       const name = [...sizes.keys()].find(asset => fileUrl(asset) === file.url)
       if (name === undefined) {
         problems.push(`${target}: ${names.stable} names ${file.url}, which is not a file of this release`)

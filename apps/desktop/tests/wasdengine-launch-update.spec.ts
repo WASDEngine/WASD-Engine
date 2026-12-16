@@ -1,11 +1,13 @@
 /**
  * WASDEngine fork spec for the launch update: at launch, an update that the first check finds and that fits on the disk
- * downloads in a small window and installs in the `launch` mode, and every other outcome lets the launch go on.
- * `wasdengine/FORK.md` (repository root) runs this spec after every upstream merge.
+ * downloads in a small window and installs in the `launch` mode, once per version, and every other outcome lets the
+ * launch go on. `wasdengine-update-quit.e2e.ts` runs the window in Electron. `wasdengine/FORK.md` (repository root) runs
+ * this spec after every upstream merge.
  */
 
 import { EventEmitter } from 'node:events'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { JSDOM } from 'jsdom'
@@ -14,8 +16,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DesktopUpdateState } from '../src/ipc.ts'
 import type { DesktopUpdateInstallMode } from '../src/update-coordinator.ts'
 import {
-  WASDENGINE_LAUNCH_UPDATE_COPY, WasdengineLaunchUpdate, launchUpdateView, openLaunchUpdateWindow,
-  resolveWasdengineLaunchUpdateConfig, type WasdengineLaunchUpdateSurface, type WasdengineLaunchUpdateView,
+  LAUNCH_INSTALL_FILE, WASDENGINE_LAUNCH_UPDATE_COPY, WasdengineLaunchUpdate, launchUpdateView, openLaunchUpdateWindow,
+  readLaunchInstall, resolveWasdengineLaunchUpdateConfig, writeLaunchInstall, type WasdengineLaunchUpdateSurface,
+  type WasdengineLaunchUpdateView,
 } from '../src/wasdengine-launch-update.ts'
 
 const native = vi.hoisted(() => ({ create: vi.fn<(options: BrowserWindowConstructorOptions) => object>(), dark: false }))
@@ -30,6 +33,7 @@ const CONFIG = { checkMs: 5_000 }
 let state: DesktopUpdateState
 let revision: number
 let fits: boolean
+let userData: string
 const download = vi.fn(async (_version: string, _revision?: number): Promise<DesktopUpdateState> => state)
 const install = vi.fn(async (_version: string, _revision?: number, _mode?: DesktopUpdateInstallMode): Promise<DesktopUpdateState> => state)
 const log = vi.fn()
@@ -43,7 +47,6 @@ function makeSurface() {
     views: [] as WasdengineLaunchUpdateView[],
     render: vi.fn((view: WasdengineLaunchUpdateView) => { surface.views.push(view) }),
     focus: vi.fn(),
-    setClosable: vi.fn(),
     close: vi.fn(() => { if (open) { open = false; closed.emit('closed') } }),
     onClosed: (listener: () => void) => { closed.once('closed', listener) },
     get open() { return open },
@@ -58,7 +61,7 @@ const open = vi.fn((view: WasdengineLaunchUpdateView): WasdengineLaunchUpdateSur
 
 function create(): WasdengineLaunchUpdate {
   return new WasdengineLaunchUpdate({ updates: () => updates, fits: () => fits, config: CONFIG, locale: () => 'en',
-    productName: 'WASD Engine', open, log })
+    productName: 'WASD Engine', userData, open, log })
 }
 
 /** Publish one state as the coordinator does: the shell passes it on to the launch update. */
@@ -73,6 +76,7 @@ beforeEach(() => {
   state = { phase: 'idle' }
   revision = 0
   fits = true
+  userData = mkdtempSync(join(tmpdir(), 'wasd-launch-update-'))
   surface = makeSurface()
   download.mockImplementation(async () => state)
   install.mockImplementation(async () => state)
@@ -80,6 +84,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+  rmSync(userData, { recursive: true, force: true })
 })
 
 describe('resolveWasdengineLaunchUpdateConfig', () => {
@@ -143,7 +148,6 @@ describe('WasdengineLaunchUpdate', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(install).toHaveBeenCalledExactlyOnceWith(VERSION, 4, 'launch')
     expect(surface.views.at(-1)).toMatchObject({ status: 'Restarting into version 1.2.0…', restarting: true })
-    expect(surface.setClosable).toHaveBeenCalledWith(false)
     expect(surface.close).not.toHaveBeenCalled()
     // The launch waits for the installer to quit the app, also when the window's page goes away.
     let settled = false
@@ -153,6 +157,52 @@ describe('WasdengineLaunchUpdate', () => {
     expect(settled).toBe(false)
     launch.dispose()
     await expect(outcome).resolves.toBe('restarting')
+  })
+
+  it('installs a version at one launch only, whether or not the app became that version', async () => {
+    const available: DesktopUpdateState = { phase: 'available', version: VERSION }
+    download.mockImplementation(async version => ({ phase: 'ready', version }))
+    install.mockImplementation(async (version) => {
+      // The record exists before the installer takes over.
+      expect(readLaunchInstall(userData)).toBe(version)
+      return { phase: 'installing', version }
+    })
+    state = available
+    const first = create()
+    const outcome = first.run(Promise.resolve(state))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(install).toHaveBeenCalledOnce()
+    first.dispose()
+    await expect(outcome).resolves.toBe('restarting')
+
+    // The app still runs the older version, so the installation did not finish: the next launch opens the workspace.
+    open.mockClear()
+    download.mockClear()
+    install.mockClear()
+    await expect(create().run(Promise.resolve(available))).resolves.toBe('continued')
+    expect(open).not.toHaveBeenCalled()
+    expect(download).not.toHaveBeenCalled()
+    expect(install).not.toHaveBeenCalled()
+    expect(log).toHaveBeenLastCalledWith('desktop update: the launch goes on without 1.2.0, whose installation at an earlier launch did not finish')
+
+    state = { phase: 'available', version: '1.2.1' }
+    surface = makeSurface()
+    const newer = create()
+    const later = newer.run(Promise.resolve(state))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(install).toHaveBeenCalledExactlyOnceWith('1.2.1', 0, 'launch')
+    newer.dispose()
+    await expect(later).resolves.toBe('restarting')
+  })
+
+  it('goes on without installing when it cannot record the installation', async () => {
+    mkdirSync(join(userData, LAUNCH_INSTALL_FILE))
+    download.mockImplementation(async () => ({ phase: 'ready', version: VERSION }))
+    state = { phase: 'available', version: VERSION }
+    await expect(create().run(Promise.resolve(state))).resolves.toBe('continued')
+    expect(surface.close).toHaveBeenCalled()
+    expect(install).not.toHaveBeenCalled()
+    expect(log).toHaveBeenLastCalledWith(expect.stringContaining('could not record the installation'))
   })
 
   it('goes on when the installer fails after it started, also when it fails during the handoff', async () => {
@@ -171,6 +221,7 @@ describe('WasdengineLaunchUpdate', () => {
     expect(log).toHaveBeenLastCalledWith('desktop update: the launch goes on, because the installer of 1.2.0 failed')
 
     surface = makeSurface()
+    rmSync(join(userData, LAUNCH_INSTALL_FILE))
     state = { phase: 'available', version: VERSION }
     const during = create()
     install.mockImplementationOnce(async () => {
@@ -313,6 +364,21 @@ describe('WasdengineLaunchUpdate', () => {
   })
 })
 
+describe('the record of a launch installation', () => {
+  it('keeps the last version, in a file that only the user reads', () => {
+    expect(readLaunchInstall(userData)).toBeUndefined()
+    writeLaunchInstall(userData, '1.2.0')
+    writeLaunchInstall(userData, '1.2.1')
+    expect(readLaunchInstall(userData)).toBe('1.2.1')
+    if (process.platform !== 'win32') expect(statSync(join(userData, LAUNCH_INSTALL_FILE)).mode & 0o777).toBe(0o600)
+  })
+
+  it.each(['', '{"version": "1.2', 'null', '"1.2.0"', '{}', '{"version": 120}'])('counts a file that holds %j as none', (text) => {
+    writeFileSync(join(userData, LAUNCH_INSTALL_FILE), text)
+    expect(readLaunchInstall(userData)).toBeUndefined()
+  })
+})
+
 describe('openLaunchUpdateWindow', () => {
   function makeWindow() {
     let destroyed = false
@@ -321,7 +387,7 @@ describe('openLaunchUpdateWindow', () => {
       executeJavaScript: vi.fn(async (_code: string) => undefined),
     })
     const window = Object.assign(new EventEmitter(), {
-      webContents: contents, show: vi.fn(), focus: vi.fn(), setMenu: vi.fn(), setTitle: vi.fn(), setClosable: vi.fn(),
+      webContents: contents, show: vi.fn(), focus: vi.fn(), setMenu: vi.fn(), setTitle: vi.fn(),
       loadURL: vi.fn(async (_url: string) => {}), isDestroyed: () => destroyed,
       destroy: () => { if (!destroyed) { destroyed = true; window.emit('closed') } },
     })
@@ -345,6 +411,8 @@ describe('openLaunchUpdateWindow', () => {
       maximizable: false, fullscreenable: false, backgroundColor: '#ffffff',
       webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false } })
     expect(options.webPreferences).not.toHaveProperty('preload')
+    // Electron installs an update only once every window has closed, and it never closes one that is not closable.
+    expect(options).not.toHaveProperty('closable')
     expect(window.loadURL).toHaveBeenCalledWith('dsh-app://shell/launch-update.html')
     opened.render({ ...view, percent: 10 })
     expect(window.webContents.executeJavaScript).not.toHaveBeenCalled()
@@ -356,8 +424,6 @@ describe('openLaunchUpdateWindow', () => {
     expect(dispatched(window.webContents.executeJavaScript.mock.calls[1]![0])).toEqual({ ...view, percent: 60 })
     opened.focus()
     expect(window.focus).toHaveBeenCalledOnce()
-    opened.setClosable(false)
-    expect(window.setClosable).toHaveBeenCalledWith(false)
     const closed = vi.fn()
     opened.onClosed(closed)
     opened.close()
