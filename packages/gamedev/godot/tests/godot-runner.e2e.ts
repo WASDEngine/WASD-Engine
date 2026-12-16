@@ -549,9 +549,11 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
       sceneTree: { nodes: number }
       drawn: { drawCalls: { max: number } }
     }
-    expect(value.frames).toBeGreaterThan(10)
-    expect(value.fps).toBeGreaterThan(10)
     expect(value.seconds).toBeGreaterThanOrEqual(1)
+    // The sample measures every frame but the one it began in, so they fill most of its time also on a busy CI runner,
+    // which draws fewer than 10 a second.
+    expect(value.frames / value.fps).toBeGreaterThan(value.seconds / 2)
+    expect(value.frames / value.fps).toBeLessThan(value.seconds * 1.05)
     expect(value.sceneTree.nodes).toBeGreaterThanOrEqual(8)
     expect(value.drawn.drawCalls.max).toBeGreaterThan(0)
     expect(text(measured)).toMatch(/^Measured 1\.\d\d s of real time: \d+ frames at [\d.]+ FPS; the forward_plus renderer on /u)
@@ -570,9 +572,8 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
       gpuMs?: { mean: number }
       context: { wasdRuntime: boolean }
       scriptProfile?: {
-        frames: number
         engineCalls: boolean
-        scripts: { path: string; functions: { name: string; engineCalls: { method: string }[] }[] }[]
+        scripts: { path: string; functions: { name: string; callsPerFrame: number; engineCalls: { method: string }[] }[] }[]
       }
     }
     const measured = await callTool(c, 'godot_performance', { seconds: 1 })
@@ -586,9 +587,10 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     // machine's paravirtual Metal device, such as a CI runner's, takes none.
     const adapter = /renderer on ([^;\n]+)/u.exec(text(measured))?.[1] ?? ''
     if (!/paravirtual/iu.test(adapter)) expect(value.gpuMs?.mean, text(measured)).toBeGreaterThan(0)
-    expect(value.scriptProfile?.frames).toBeGreaterThan(10)
     const scripts = value.scriptProfile?.scripts ?? []
-    expect(scripts.map(script => script.path)).toEqual(expect.arrayContaining(['res://player.gd', 'res://counter.gd']))
+    // A _process runs once in each frame that the profile counts, at any frame rate.
+    const calls = scripts.map(script => [script.path, script.functions.find(entry => entry.name === '_process')?.callsPerFrame])
+    expect(calls).toEqual(expect.arrayContaining([['res://player.gd', 1], ['res://counter.gd', 1]]))
     expect(scripts.some(script => script.path.endsWith('wasd_harness.gd'))).toBe(false)
     // Without engine_calls, functions list no engine methods.
     expect(value.scriptProfile?.engineCalls).toBe(false)
@@ -959,14 +961,15 @@ describe.skipIf(runner === undefined || library === undefined || !existsSync(run
     const started = await callTool(c, 'godot_run', { project: threads, width: 320, height: 180 })
     expect(started.isError, text(started)).toBe(false)
     const safe = await engineCallsSafe(c)
+    const frames = async (): Promise<number> => Number(answer(await callTool(c, 'godot_eval', { expression: 'scene.frames' })).replace('int: ', ''))
+    const before = await frames()
     for (let round = 0; round < 3; round += 1) {
       const measured = await callTool(c, 'godot_performance', { seconds: 0.5, engine_calls: true })
       expect(measured.isError, text(measured)).toBe(false)
       const profile = (measured.value as { scriptProfile?: { engineCalls: boolean } }).scriptProfile
       if ((measured.value as { context: { wasdRuntime: boolean } }).context.wasdRuntime) expect(profile?.engineCalls).toBe(safe)
     }
-    const frames = Number(answer(await callTool(c, 'godot_eval', { expression: 'scene.frames' })).replace('int: ', ''))
-    expect(frames).toBeGreaterThan(10)
+    expect(await frames()).toBeGreaterThan(before)
     expect(text(await callTool(c, 'godot_stop'))).toBe('Stopped the game.')
   }, 240_000)
 
