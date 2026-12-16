@@ -8,7 +8,8 @@
 # wasdengine-blender.ts, wasdengine-gimp.ts, and wasdengine-supercollider.ts name list a win32-x64 build; publish them
 # with wasd-libgodot.yml, wasd-blender.yml, wasd-gimp.yml, and wasd-supercollider.yml on main, then re-run this
 # workflow. After packaging, the job smoke-tests the packaged GIMP and SuperCollider runtimes the way their plugins run
-# them. Runs on every pushed v* tag and on manual dispatch.
+# them, and checks that the app quits to install an update and that the installer replaces an app that does not. Runs on
+# every pushed v* tag and on manual dispatch.
 #
 # A manual dispatch without a tag packages the dispatched branch as a test and uploads the installer as a workflow
 # artifact instead of to a release. Its runtime_runs input names runs of the runtime workflows, such as
@@ -274,6 +275,12 @@ jobs:
             Write-Output "$($result.name): $passed tests passed"
           }
 
+      # Runs the built launch update in a real Electron, because mocked windows cannot show that a window keeps the app
+      # from quitting to install an update, as in 1.2.0 and 1.2.1. No window appears.
+      - name: Check that the app quits to install an update
+        timeout-minutes: 10
+        run: pnpm exec vitest run --config vitest.e2e.config.ts apps/desktop/tests/wasdengine-update-quit.e2e.ts
+
       - name: Keep the packaging logs
         if: always()
         continue-on-error: true
@@ -294,6 +301,39 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+
+      # An update's installer ends an app that has not quit within ten seconds, as 1.2.0 and 1.2.1 cannot when they find
+      # the update at launch (apps/desktop/installer/wasdengine-stop-process.h). A copy of Node.js stands in for the app,
+      # so that no run starts WASD Engine, and another in a second folder must keep running.
+      - name: Check that an update replaces an app that does not quit
+        timeout-minutes: 30
+        run: |
+          $installers = @(Get-ChildItem -File -Path 'apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts' -Filter '*.exe')
+          if ($installers.Count -ne 1) { throw "Expected one installer, found $($installers.Count)" }
+          function Invoke-Installer([string]$Arguments) {
+            $setup = Start-Process -FilePath $installers[0].FullName -ArgumentList $Arguments -PassThru
+            $null = $setup.Handle  # Without the open handle, the exit code is lost.
+            if (-not $setup.WaitForExit(12 * 60 * 1000)) { $setup.Kill($true); throw "The installer did not exit: $Arguments" }
+            if ($setup.ExitCode -ne 0) { throw "The installer returned $($setup.ExitCode): $Arguments" }
+          }
+          $folder = Join-Path $env:LOCALAPPDATA 'wasd-update-check'
+          $app = Join-Path $folder 'WASD Engine.exe'
+          $elsewhere = Join-Path $env:RUNNER_TEMP 'elsewhere/WASD Engine.exe'
+          Invoke-Installer "/S /D=$folder"
+          $installed = (Get-FileHash -LiteralPath $app).Hash
+          New-Item -ItemType Directory -Force -Path (Split-Path -Parent $elsewhere) | Out-Null
+          $running = foreach ($path in $app, $elsewhere) {
+            Copy-Item -Force -LiteralPath (Get-Command node).Source -Destination $path
+            Start-Process -FilePath $path -ArgumentList '-e', '"setTimeout(() => {}, 1800000)"' -PassThru -WindowStyle Hidden
+          }
+          Start-Sleep -Seconds 2
+          if ($running[0].HasExited -or $running[1].HasExited) { throw 'The stand-ins for the app did not keep running' }
+          Invoke-Installer '/S --updated'
+          if (-not $running[0].HasExited) { throw 'The update left the app running' }
+          if ($running[1].HasExited) { throw 'The update ended a program of the same name in another folder' }
+          $running[1].Kill()
+          if ((Get-FileHash -LiteralPath $app).Hash -ne $installed) { throw 'The update did not replace the app' }
+          Remove-Item -Recurse -Force -LiteralPath $folder
 
       - name: Stage the release files
         if: env.RELEASE_TAG != ''

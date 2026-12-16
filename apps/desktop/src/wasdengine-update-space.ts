@@ -59,13 +59,16 @@ function fileBytes(path: string): number {
 
 /**
  * Bytes that downloading an update writes into electron-updater's cache folder.
- * @param files - The files that the feed lists for the update, with the sizes it gives.
+ * @param files - The files that the feed lists for the update, with the sizes it gives. On macOS only the `.zip` files
+ *   count, the one kind that electron-updater downloads there: the feed also lists an entry of an impossible size, which
+ *   keeps 1.2.0 and 1.2.1 from installing an update at launch (`scripts/wasdengine-github-release.ts`).
  * @param platform - Platform of the running application.
- * @returns The size of the largest listed file; twice that on macOS, where electron-updater also copies the downloaded
+ * @returns The size of the largest of those files; twice that on macOS, where electron-updater also copies the downloaded
  *   archive to `update.zip`, the base of the next differential download; undefined when no file has a valid size.
  */
-export function wasdengineUpdateBytes(files: readonly Pick<UpdateFileInfo, 'size'>[], platform: NodeJS.Platform): number | undefined {
-  const sizes = files.map(file => file.size).filter((size): size is number => typeof size === 'number' && Number.isSafeInteger(size) && size > 0)
+export function wasdengineUpdateBytes(files: readonly Pick<UpdateFileInfo, 'size' | 'url'>[], platform: NodeJS.Platform): number | undefined {
+  const sizes = files.filter(file => platform !== 'darwin' || file.url.endsWith('.zip')).map(file => file.size)
+    .filter((size): size is number => typeof size === 'number' && Number.isSafeInteger(size) && size > 0)
   if (sizes.length === 0) return undefined
   return Math.max(...sizes) * (platform === 'darwin' ? 2 : 1)
 }

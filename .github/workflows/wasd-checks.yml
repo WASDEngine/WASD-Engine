@@ -143,6 +143,11 @@ jobs:
           packages/client/ui-user-questions
           scripts/client-bundle-purity.spec.ts
 
+      # Runs the built launch update in a real Electron, because mocked windows cannot show that a window keeps the app
+      # from quitting to install an update, as in 1.2.0 and 1.2.1. No window appears.
+      - name: Update restart in Electron
+        run: pnpm exec vitest run --config vitest.e2e.config.ts apps/desktop/tests/wasdengine-update-quit.e2e.ts
+
       # Keyless: every case replays its recorded model responses through the shipped profiles, the fork's overlay included.
       - name: Recorded-session snapshot replays
         run: pnpm run test:snapshot

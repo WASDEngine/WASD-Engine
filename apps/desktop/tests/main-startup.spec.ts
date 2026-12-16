@@ -67,6 +67,8 @@ const harness = await vi.hoisted(async () => {
   })
   // WASD Engine: the automatic update restart waits while any page plays sound.
   const allWebContents = vi.fn<() => { isDestroyed(): boolean; isCurrentlyAudible(): boolean }[]>(() => [])
+  // WASD Engine: Electron's updater, whose `before-quit-for-update` starts the quit that installs an update.
+  const autoUpdater = new EventEmitter()
   // WASD Engine: the launch update's window, which records what the launch update draws.
   class FakeLaunchWindow {
     readonly views: WasdengineLaunchUpdateView[]
@@ -74,7 +76,6 @@ const harness = await vi.hoisted(async () => {
     open = true
     readonly render = vi.fn((view: WasdengineLaunchUpdateView) => { this.views.push(view) })
     readonly focus = vi.fn()
-    readonly setClosable = vi.fn()
     readonly close = vi.fn(() => {
       if (!this.open) return
       this.open = false
@@ -277,6 +278,7 @@ const harness = await vi.hoisted(async () => {
   return {
     failWindow(error: Error) { windowFailure = error },
     windows, views, hosts, handlers, app, FakeWindow, FakeView, FakeHost, powerMonitor, allWebContents, launchWindows, openLaunchWindow,
+    autoUpdater,
     nativeTheme, analytics,
     trays, FakeTray, backgroundNotice, shellDialog,
     menu, popup, socketHeaders: vi.fn(), connectWelcome: vi.fn(), removeLegacyHostCookies: vi.fn(async () => {}), hostCookies: {},
@@ -342,6 +344,7 @@ const harness = await vi.hoisted(async () => {
       powerMonitor.getSystemIdleState.mockReset().mockReturnValue('active')
       powerMonitor.getSystemIdleTime.mockReset().mockReturnValue(0)
       allWebContents.mockReset().mockReturnValue([])
+      autoUpdater.removeAllListeners()
       launchWindows.length = 0
       openLaunchWindow.mockClear()
       app.isPackaged = true
@@ -404,6 +407,7 @@ vi.mock('electron', () => ({
   protocol: { registerSchemesAsPrivileged: vi.fn(), handle: harness.protocolHandle },
   powerMonitor: harness.powerMonitor,
   webContents: { getAllWebContents: harness.allWebContents },
+  autoUpdater: harness.autoUpdater,
   screen: {
     getCursorScreenPoint: () => ({ x: 0, y: 0 }),
     getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 25, width: 1512, height: 920 } }),
@@ -3466,7 +3470,6 @@ describe('desktop main startup', () => {
     await vi.waitFor(() => { expect(harness.updateInstall).toHaveBeenCalledExactlyOnceWith('1.0.1', 0, 'launch') })
     await expect(install.prepared).resolves.toBe(true)
     expect(launch.views.at(-1)).toMatchObject({ status: 'Restarting into version 1.0.1…', restarting: true })
-    expect(launch.setClosable).toHaveBeenCalledWith(false)
     expect(fileDrag.dispose).toHaveBeenCalledOnce()
     // Nothing of the workspace started: no project release, no Host, and no main window on screen.
     await vi.advanceTimersByTimeAsync(10_000)
@@ -3514,6 +3517,25 @@ describe('desktop main startup', () => {
     expect(harness.launchWindows[0]!.open).toBe(false)
     // The failure restores the file drag that the launch installation stopped.
     expect(fileDrag.install).toHaveBeenCalledTimes(2)
+  })
+
+  it('opens the workspace when an earlier launch already started to install the update', async () => {
+    writeFileSync(join(harness.app.getPath('userData'), 'wasdengine-launch-update.json'), JSON.stringify({ version: '1.0.1' }))
+    harness.updateState = { phase: 'available', version: '1.0.1' }
+    await readyForUpdate()
+    await vi.waitFor(() => { expect(harness.windows[0]!.show).toHaveBeenCalledOnce() })
+    expect(harness.openLaunchWindow).not.toHaveBeenCalled()
+    expect(harness.updateInstall).not.toHaveBeenCalled()
+  })
+
+  it('destroys a window that has not closed three seconds after an installation began to quit the app', async () => {
+    await readyForUpdate()
+    const window = harness.windows[0]!
+    harness.autoUpdater.emit('before-quit-for-update')
+    await vi.advanceTimersByTimeAsync(2_999)
+    expect(window.destroyed).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(window.destroyed).toBe(true)
   })
 
   it('opens the workspace without a launch window when the launch check finds no update', async () => {

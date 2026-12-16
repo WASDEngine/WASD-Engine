@@ -5,11 +5,16 @@
  * {@link WasdengineLaunchUpdate} downloads it in a small window that shows the progress and installs it in the `launch`
  * mode, which has nothing to stop because nothing has started, so the app restarts into the new version without
  * opening the workspace. A check that finds no update, fails, or runs past `checkMs`, a failed download or
- * installation, an installer that fails after it started, and the window's Later button or close button let the launch
- * go on. A download that Later leaves
- * running finishes in the background, and the automatic restart (`wasdengine-update-restart.ts`) installs it once the
- * app is idle.
+ * installation, an installer that fails after it started, and, until the installation starts, the window's Later button
+ * or close button let the launch go on. A download that Later leaves running finishes in the background, and the
+ * automatic restart (`wasdengine-update-restart.ts`) installs it once the app is idle.
+ *
+ * A launch installs each version at most once: {@link LAUNCH_INSTALL_FILE} names the version before its installation
+ * starts, so when the app did not become that version, whatever went wrong, the next launch opens the workspace, where
+ * Restart to Update and the automatic restart install it.
  */
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { BrowserWindow, nativeTheme } from 'electron'
 import { resolveDurationMs } from './duration-env.ts'
 import type { DesktopUpdateState } from './ipc.ts'
@@ -143,11 +148,6 @@ export interface WasdengineLaunchUpdateSurface {
   render(view: WasdengineLaunchUpdateView): void
   /** Bring the window to the front. */
   focus(): void
-  /**
-   * Allow or refuse closing the window from its title bar.
-   * @param closable - Whether the window may close.
-   */
-  setClosable(closable: boolean): void
   /** Close the window. */
   close(): void
   /**
@@ -156,6 +156,44 @@ export interface WasdengineLaunchUpdateSurface {
    * @param listener - Receives the close.
    */
   onClosed(listener: () => void): void
+}
+
+/** File in Electron's userData folder that names the last version whose installation a launch started. */
+export const LAUNCH_INSTALL_FILE = 'wasdengine-launch-update.json'
+
+/**
+ * Record that a launch starts to install a version.
+ * @param userData - Electron's userData folder.
+ * @param version - The version.
+ * @throws when the file cannot be written.
+ */
+export function writeLaunchInstall(userData: string, version: string): void {
+  writeFileSync(join(userData, LAUNCH_INSTALL_FILE), `${JSON.stringify({ version })}\n`, { mode: 0o600 })
+}
+
+/**
+ * Read the last version whose installation a launch started.
+ * @param userData - Electron's userData folder.
+ * @returns the version, or undefined when no launch has installed one or the file cannot be read.
+ */
+export function readLaunchInstall(userData: string): string | undefined {
+  let text: string
+  try {
+    text = readFileSync(join(userData, LAUNCH_INSTALL_FILE), 'utf8')
+  } catch {
+    // No launch has installed an update yet. A file that exists but cannot be read cannot be replaced either, which
+    // keeps the launch from installing.
+    return undefined
+  }
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    // A file cut off by a crash counts as none; the next installation replaces it.
+    return undefined
+  }
+  if (typeof value !== 'object' || value === null || !('version' in value) || typeof value.version !== 'string') return undefined
+  return value.version
 }
 
 /** How a launch update ended: the app quits, to install the update or because the user quit it, or the launch goes on. */
@@ -176,6 +214,8 @@ export interface WasdengineLaunchUpdateOptions {
   readonly locale: () => DesktopLocale['id']
   /** Product name in the copy. */
   readonly productName: string
+  /** Electron's userData folder, which keeps {@link LAUNCH_INSTALL_FILE}. */
+  readonly userData: string
   /** Opens the window with its first view. */
   readonly open: (view: WasdengineLaunchUpdateView) => WasdengineLaunchUpdateSurface
   /** Receives one line per launch that goes on without the update and per installation. */
@@ -232,7 +272,7 @@ export class WasdengineLaunchUpdate {
   async run(check: Promise<DesktopUpdateState>): Promise<WasdengineLaunchUpdateOutcome> {
     if (this.started) throw new Error('desktop update: the launch update runs once')
     this.started = true
-    const { config, log } = this.options
+    const { config, log, userData } = this.options
     let timer: ReturnType<typeof setTimeout> | undefined
     const late = new Promise<'late'>((resolve) => { timer = setTimeout(() => { resolve('late') }, config.checkMs) })
     // A failed check counts as one that found nothing: the coordinator keeps its last state.
@@ -250,6 +290,10 @@ export class WasdengineLaunchUpdate {
     const version = state.version
     if (!this.options.fits(version)) {
       log(`desktop update: the launch goes on without ${version}, whose download does not fit on the disk`)
+      return 'continued'
+    }
+    if (readLaunchInstall(userData) === version) {
+      log(`desktop update: the launch goes on without ${version}, whose installation at an earlier launch did not finish`)
       return 'continued'
     }
     this.version = version
@@ -276,8 +320,15 @@ export class WasdengineLaunchUpdate {
       this.close()
       return 'continued'
     }
+    try {
+      writeLaunchInstall(userData, version)
+    } catch (error) {
+      log(`desktop update: the launch goes on without installing ${version}, because it could not record the installation: ${error instanceof Error ? error.message : String(error)}`)
+      this.close()
+      return 'continued'
+    }
+    // The window must stay closable: the installation waits until every window has closed.
     this.draw('restarting', version)
-    surface.setClosable(false)
     log(`desktop update: installing ${version} at launch`)
     // Waits from before the installation starts, so an installer failure published during the handoff counts.
     const restart = new Promise<'failed' | 'quit'>((resolve) => { this.restartEnd = resolve })
@@ -382,7 +433,6 @@ export function openLaunchUpdateWindow(view: WasdengineLaunchUpdateView): Wasden
       window.show()
       window.focus()
     },
-    setClosable: (closable) => { if (!window.isDestroyed()) window.setClosable(closable) },
     close: () => { if (!window.isDestroyed()) window.destroy() },
     onClosed: (listener) => {
       if (window.isDestroyed()) listener()

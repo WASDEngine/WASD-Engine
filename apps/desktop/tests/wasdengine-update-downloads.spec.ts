@@ -378,14 +378,22 @@ describe('the free space of the updater cache', () => {
 
   /** The update that one check finds, as electron-updater reports it with `update-available`. */
   function found(version: string, sizes: ReadonlyArray<number | undefined>): WasdengineFoundUpdate {
-    return { version, files: sizes.map((size, index) => ({ url: `installer-${String(index)}`, sha512: 'digest', ...size === undefined ? {} : { size } })) }
+    return { version, files: sizes.map((size, index) => ({ url: `installer-${String(index)}.zip`, sha512: 'digest', ...size === undefined ? {} : { size } })) }
   }
 
   it('counts the largest file that the feed lists, twice on macOS, which keeps a copy for differential downloads', () => {
-    expect(wasdengineUpdateBytes([{ size: 800 }, { size: 900 }], 'win32')).toBe(900)
-    expect(wasdengineUpdateBytes([{ size: 800 }, { size: 900 }], 'darwin')).toBe(1800)
-    expect(wasdengineUpdateBytes([{}, { size: 0 }, { size: -1 }, { size: 1.5 }, { size: Number.NaN }], 'win32')).toBeUndefined()
+    const files = (extension: string, ...sizes: readonly (number | undefined)[]) =>
+      sizes.map((size, index) => ({ url: `installer-${String(index)}.${extension}`, ...size === undefined ? {} : { size } }))
+    expect(wasdengineUpdateBytes(files('exe', 800, 900), 'win32')).toBe(900)
+    expect(wasdengineUpdateBytes(files('zip', 800, 900), 'darwin')).toBe(1800)
+    expect(wasdengineUpdateBytes(files('exe', undefined, 0, -1, 1.5, Number.NaN), 'win32')).toBeUndefined()
     expect(wasdengineUpdateBytes([], 'darwin')).toBeUndefined()
+  })
+
+  it('counts only archives on macOS, so the feed entry for 1.2.0 and 1.2.1 does not look like a download', () => {
+    const entry = { url: 'https://github.com/WASDEngine/WASD-Engine/releases/tag/v9.9.9', size: Number.MAX_SAFE_INTEGER }
+    expect(wasdengineUpdateBytes([{ url: 'https://example.com/app.zip', size: 900 }, entry], 'darwin')).toBe(1800)
+    expect(wasdengineUpdateBytes([entry], 'darwin')).toBeUndefined()
   })
 
   it('measures the update that the last check found against the free space of the cache volume', () => {
