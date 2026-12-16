@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "release": "1.2.0",
+  "release": "1.2.1",
   "addons": {
     "active-ragdoll": {
       "version": "0.2.0",
@@ -139,12 +139,12 @@
       "sha256": "fee670c74fb0d22f0be307c4eeacfe3e76bef32d6997c1e08a695a75bdd26ac3"
     },
     "wasd-character": {
-      "version": "1.0.0",
-      "sha256": "f952f439364cc891fac14e7c022a6f4b53d85d22653f90697258673f02665936"
+      "version": "1.3.1",
+      "sha256": "db338a3b57828411df199f7deab2171cdc3817847efe2c8b07beecb2ee56f303"
     },
     "wasd-cloth": {
-      "version": "1.1.1",
-      "sha256": "44a0affdd45c925bc51b3e70fbccc86306cf72fa8a5afaf08f51bffed1a34c1c"
+      "version": "1.1.2",
+      "sha256": "7a0757664edd176723104871a095964f122ff064480b44b6f36a3fa6218fcdfd"
     },
     "wasd-crowd": {
       "version": "1.0.0",
@@ -155,8 +155,8 @@
       "sha256": "db59781d2b1cd28a99e24ce20fcf78bc0f11f0eb490700594a0b1b2502ecfc4d"
     },
     "wasd-face": {
-      "version": "1.0.0",
-      "sha256": "7623f4e1bce8c30e78702646f63d89862eaf914b6844cb91e8b2d803c35fb376"
+      "version": "1.2.1",
+      "sha256": "3a81943de5a4e7fe56e01fe20150520969814e5d011158c92702630ca51e3885"
     },
     "wasd-fx": {
       "version": "1.0.1",
@@ -167,16 +167,16 @@
       "sha256": "ef1f5741c4c9aeaa7a8f55d4b57adfe34fa1ac1b54c773f0c747b7946cfe4c4f"
     },
     "wasd-loading": {
-      "version": "1.0.1",
-      "sha256": "82b73e84b88f156c2a94b710386bbfb2eabef1b5465dfd8d2ee0a08f2d3acc3b"
+      "version": "1.0.2",
+      "sha256": "1592873fcabf2190926e7402c79f5d0a2fba1d26720d300479f0d049f1ad4a90"
     },
     "wasd-look": {
-      "version": "1.0.1",
-      "sha256": "79d2681f229bacfac220eaca7245055c2036c36285a422fee73a35968dfb92f0"
+      "version": "1.5.1",
+      "sha256": "edc264188281bcfec2680111276e81e98befaae581859aa1f17a018452114aa7"
     },
     "wasd-materials": {
-      "version": "1.1.0",
-      "sha256": "0e0a403f2494341dbc8c3c297f6c5806cfb801416d249388e640a2e94bc323f0"
+      "version": "1.6.0",
+      "sha256": "df4507462f70c9842e96528a47ad03f2f7aa11263169440964b2419796585828"
     },
     "wasd-post": {
       "version": "1.0.0",
@@ -187,12 +187,12 @@
       "sha256": "274d11674576c6e5659ecc9aff7dfbcda3d486ebda8e29e31d0ebd8c0a6a6205"
     },
     "wasd-water": {
-      "version": "1.0.2",
-      "sha256": "69779d71c57adfd28b931a77c75d7ce0d4c591a11e4652aa3fe3b3e472c38e5a"
+      "version": "1.1.0",
+      "sha256": "9c92b7b4f003529ddcb3ed2ec5dfd1f108c369c42e465b06a21b2b455a0185d3"
     },
     "wasd-weather": {
-      "version": "1.0.0",
-      "sha256": "c86c841b39b27518616a12d6010d227d270ac8d1116987f73dff5e71df629a74"
+      "version": "1.0.1",
+      "sha256": "0562e78916fac57913daf94857e7723ad7b7e732878047ac3513101c75230e96"
     },
     "yati": {
       "version": "2.2.9",
