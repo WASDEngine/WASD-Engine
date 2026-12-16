@@ -32,6 +32,7 @@ import { createLaunchEnvironmentSnapshot, type LaunchEnvironmentLayerInput } fro
 import { HIDDEN_BUNDLES, PROFILE_TEMPLATES, PROTECTED_PLUGINS } from '@deepseek-ai/dsh-official-bundles'
 import SkillRegistry, { renderSkillContent } from '@deepseek-ai/dsh-skill'
 import * as SkillFileSystem from '@deepseek-ai/dsh-skill-filesystem'
+import { MUSIC_RECORD_PATH } from '@deepseek-ai/dsh-elevenlabs/src/music-record.ts'
 import { loadCatalog, loadGuides } from '@deepseek-ai/dsh-game-addons/src/catalog.ts'
 import GameMcpServer from '@deepseek-ai/dsh-game-mcp'
 import * as NewGameGuidance from '@deepseek-ai/dsh-new-game-guidance'
@@ -1029,6 +1030,16 @@ describe('gamedev preset', () => {
     expect(adding).toBeLessThan(section)
     expect(web.slice(adding, section)).toContain('The `wasd-look` add-on sets a scene\'s sky, sun, and lamps')
     expect(web).toContain('tune the browser\'s look from what `godot_run` with `web: true` and the Web check\'s screenshot show, never from the numbers alone.')
+  })
+
+  it('has devlog-video credit ACE Music for a piece it made and for one that only the game\'s music record names', () => {
+    const skill = readFileSync(join(webAppDir, 'wasdengine', 'skills', 'devlog-video', 'SKILL.md'), 'utf8')
+    const music = skill.slice(skill.indexOf('## 3. Voice and music'), skill.indexOf('## 4. Edit'))
+    expect(music).toContain('`Credit: ACE Music, https://acemusic.ai`')
+    // The result of a piece made in an earlier Session is gone, and the record is what still names its model.
+    expect(music).toContain(`For a piece made earlier, such as the game's own soundtrack, read \`${MUSIC_RECORD_PATH}\` beside \`project.godot\``)
+    expect(music).toContain('has the `model` `ace-music-v1-flash`')
+    expect(skill.slice(skill.indexOf('## 5. Deliver'))).toContain('When ACE Music composed the music, end the post description with `Music by ACE Music (https://acemusic.ai)`')
   })
 
   it('has game-look order the work on a 3D game\'s look, name the add-on of each step from the shipped catalog, and end with checks', async () => {

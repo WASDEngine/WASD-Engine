@@ -29,7 +29,8 @@ Write as the developer speaks: first person, conversational, specific, short sen
 
 - Use the voice the notes name. Otherwise choose one narrator that suits the game's tone with `elevenlabs_voices`, such as use_case `narrative_story` or `conversational` in the narration's language. Keep one voice and the same settings for every line.
 - Make one file per scene with `elevenlabs_speech`, such as `audio/scene-03.mp3`, passing `previous_text` and `next_text` so the delivery flows. When a line runs longer than its footage, shorten the words or add footage; never push speed past 1.1.
-- Music: the game's own soundtrack when it fits the video; otherwise `elevenlabs_music`, instrumental, in the game's genre and mood with tempo and instruments, about 5 s longer than the video, into `audio/music.mp3`. A vertical video wants energy from the first beat. When its result ends with `Credit: ACE Music, https://acemusic.ai`, ACE Music composed the piece, and the video credits it.
+- Music: the game's own soundtrack when it fits the video; otherwise `elevenlabs_music`, instrumental, in the game's genre and mood with tempo and instruments, about 5 s longer than the video, into `audio/music.mp3`. A vertical video wants energy from the first beat.
+- The video credits ACE Music when it composed the music. A piece you make now says so at the end of its result: `Credit: ACE Music, https://acemusic.ai`. For a piece made earlier, such as the game's own soundtrack, read `.wasdengine/music.json` beside `project.godot`: ACE Music composed it when the entry with its `path` in the project has the `model` `ace-music-v1-flash`.
 
 ## 4. Edit
 

@@ -1,13 +1,13 @@
 ---
 name: wasd-weather
-description: WASD Weather 1.0.0 is installed in this project. One WasdWeather3D node gives rain, drizzle, storms with lightning, snow, blizzards, and fog by name, with a wind that clouds, grass, smoke, and cloth share, and snow, wetness, and puddles left on what it covers, on every renderer and in Web builds. Load before adding rain, snow, a storm, fog that comes and goes, wind, or wet and snowy ground.
+description: WASD Weather 1.0.1 is installed in this project. One WasdWeather3D node gives rain, drizzle, storms with lightning, snow, blizzards, and fog by name, with a wind that clouds, grass, smoke, and cloth share, and snow, wetness, and puddles left on what it covers, on every renderer and in Web builds. Load before adding rain, snow, a storm, fog that comes and goes, wind, or wet and snowy ground.
 ---
 
-# WASD Weather 1.0.0
+# WASD Weather 1.0.1
 
 `res://addons/wasd_weather/` (CC0, written by WASD Engine; a global class, no plugin to enable). `WasdWeather3D` is a scene's weather: what falls, how the sky and the air look, the wind, and what the weather leaves on the ground. Rain and snow are cards that a shader moves in a box of air round the camera: no particle system, nothing to place. A landscape with terrain, grass, and a lake runs at 60 fps in a Web build through every weather.
 
-Install `wasd-look` with it and light the scene with a `WasdLook3D`: the weather clouds its sky over, weakens its sun, and thickens its fog. Without one only what falls, blows, and lies changes, and rain falls from a blue sky.
+Install `wasd-look` with it and light the scene with a `WasdLook3D`, or leave it to that add-on's automatic lighting: the weather clouds its sky over, weakens its sun, and thickens its fog. Without one only what falls, blows, and lies changes, and rain falls from a blue sky.
 
 ## Add it
 

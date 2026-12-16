@@ -574,7 +574,10 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
         return people.add_mhclo_asset(path, body, asset_type=sort, subdiv_levels=0)
 
     if detail == 'low':
-        part(files['proxy'], 'Proxymeshes')
+        proxy = part(files['proxy'], 'Proxymeshes')
+        if natural:
+            # An export leaves the base mesh out, and WASD Character knows an adult's frame by this name.
+            proxy.data.name = 'WASD_Adult_' + proxy.data.name
     people.set_character_skin(files['skin'], body, skin_type='GAMEENGINE', material_instances=False)
     for mesh in [body, *_fitted(services, body, ('Proxymeshes',))]:
         for slot in mesh.material_slots:
@@ -1050,7 +1053,8 @@ def _strand_hair(body, style, tint):
     if style != 'crop':
         hair.shape_key_add(name='Basis')
         loose = np.repeat((_ease(-12., -130., z) * t**1.1).ravel(), 2)[:, None]
-        for name, move in [('Left', (-22., 0., 1.)), ('Right', (22., 0., 1.)), ('Back', (0., 26., 8.))]:
+        # The names say which way the locks swing. +X is the human's left, as for the cards of _groom_cards.
+        for name, move in [('Left', (22., 0., 1.)), ('Right', (-22., 0., 1.)), ('Back', (0., 26., 8.))]:
             key = hair.shape_key_add(name='WASD_Hair_' + name, from_mix=False)
             key.data.foreach_set('co', (coords + unit * loose * move).astype('f').ravel())
     return hair

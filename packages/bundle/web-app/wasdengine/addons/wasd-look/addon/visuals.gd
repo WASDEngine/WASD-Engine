@@ -21,6 +21,8 @@ var _previous: Dictionary = {}
 var _materials := MATERIALS.new()
 var _scene_id := 0
 var _opening_angle := 0.0
+## Whether a LightmapGI or VoxelGI lit the scene when the rig was last applied.
+var _precomputed := false
 var _desktop := RenderingServer.get_current_rendering_method() == "forward_plus"
 
 
@@ -99,7 +101,7 @@ func _sync() -> void:
 		_remove_look()
 		return
 	for type in ["WorldEnvironment", "DirectionalLight3D"]:
-		for node in scene.find_children("*", type, true, false):
+		for node in placed(scene, type):
 			if node.get_viewport() != get_viewport():
 				continue
 			if is_instance_valid(look) and (node == look or look.is_ancestor_of(node)):
@@ -110,6 +112,8 @@ func _sync() -> void:
 		_remove_look()
 		return
 	if is_instance_valid(look):
+		if _has_precomputed(scene) != _precomputed:
+			_apply_again()
 		return
 	var vp := get_viewport()
 	_previous = {"msaa": vp.msaa_3d, "taa": vp.use_taa, "deband": vp.use_debanding, "aa": vp.screen_space_aa}
@@ -124,6 +128,23 @@ func _sync() -> void:
 	_opening_angle = rad_to_deg(atan2(-camera.global_basis.z.x, camera.global_basis.z.z))
 	_apply()
 	_place_probes(scene, camera)
+
+
+## The nodes of a type that stand in a scene. A child that a node keeps internal is its own business, such as the
+## lightning of WasdWeather3D, a DirectionalLight3D, and is left out with everything under it.
+static func placed(scene: Node, type: String) -> Array[Node]:
+	var found: Array[Node] = []
+	for node in scene.find_children("*", type, true, false):
+		var above := node
+		while above != scene and above.get_parent().get_children().has(above):
+			above = above.get_parent()
+		if above == scene:
+			found.append(node)
+	return found
+
+
+func _has_precomputed(scene: Node) -> bool:
+	return not (scene.find_children("*", "LightmapGI", true, false) + scene.find_children("*", "VoxelGI", true, false)).is_empty()
 
 
 func _remove_look() -> void:
@@ -148,18 +169,22 @@ func configure(style_index: int, quality_index: int) -> void:
 	style = clampi(style_index, 0, STYLES.size() - 1)
 	quality = clampi(quality_index, 0, QUALITY.size() - 1)
 	if is_instance_valid(look):
-		_apply()
-		for child in look.get_children():
-			if child is ReflectionProbe:
-				child.update_mode = ReflectionProbe.UPDATE_ONCE
+		_apply_again()
+
+
+## Apply the style and the budget to the standing rig, and have its probes look again.
+func _apply_again() -> void:
+	_apply()
+	for child in look.get_children():
+		if child is ReflectionProbe:
+			child.update_mode = ReflectionProbe.UPDATE_ONCE
 
 
 func _apply() -> void:
 	var high := _desktop and quality != 1
 	var scene := get_tree().current_scene
-	var baked := not scene.find_children("*", "LightmapGI", true, false).is_empty()
-	var voxel := not scene.find_children("*", "VoxelGI", true, false).is_empty()
-	var indirect: bool = high and not baked and not voxel and ProjectSettings.get_setting("wasd/visuals/gi", true)
+	_precomputed = _has_precomputed(scene)
+	var indirect: bool = high and not _precomputed and ProjectSettings.get_setting("wasd/visuals/gi", true)
 	var vp := get_viewport()
 	vp.use_taa = false
 	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
@@ -171,7 +196,7 @@ func _apply() -> void:
 	if fill:
 		fill.free()
 	DAYLIGHT.reset(look)
-	apply_style(look, style, indirect or baked or voxel)
+	apply_style(look, style, indirect or _precomputed)
 	var camera := vp.get_camera_3d()
 	if camera and style <= 1 and ProjectSettings.get_setting("wasd/visuals/adaptive", true):
 		var metres := DAYLIGHT.distance(scene, camera)

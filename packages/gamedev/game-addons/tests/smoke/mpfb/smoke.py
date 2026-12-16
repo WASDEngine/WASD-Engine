@@ -11,13 +11,14 @@ hollows, eyes painted for the eye model without its shell, ivory teeth that fall
 hairline that thin out, hair that hangs from head and spine, 15 face shapes made on its own face, a jaw that takes
 the lower teeth with it and leaves the upper ones on the skull, a smile that reaches the eyes and leans to one side,
 a normal map of the face's folds with the marks of where they lie, and an export that carries all of it; a face that
-measures what good-looking faces measure where MakeHuman's own does not, with brows painted for it, a groomed
-skin, and hair that stands off the skull; a twelve-year-old's face of a size for its age; a man on the rig with breast
-bones, finished as on game_engine; a human for a crowd on the low-poly proxy, whose rig's action and unmuted NLA
-track are its file's clips, and no other action; refusals that name what is taken, before anything is made, a rig that human() cannot finish among
-them; seeds n and -n that draw two faces; humans made with MPFB's own services before and after human(), whose
-pictures human() leaves as they are; a body other than MakeHuman's base mesh refused a face; and a human that fails
-halfway leaving nothing in the scene.
+measures what good-looking faces measure where MakeHuman's own does not, with brows painted for it, a groomed skin,
+and hair that stands off the skull, whose cards and strands trail a head that moves to a side; a twelve-year-old's
+face of a size for its age; a man on the rig with breast bones, finished as on game_engine; a human for a crowd on
+the low-poly proxy, marked as an adult where it is one, whose rig's action and unmuted NLA track are its file's
+clips, and no other action; refusals that name what is taken, before anything is made, a rig that human() cannot
+finish among them; seeds n and -n that draw two faces; humans made with MPFB's own services before and after human(),
+whose pictures human() leaves as they are; a body other than MakeHuman's base mesh refused a face; and a human that
+fails halfway leaving nothing in the scene.
 """
 
 import hashlib
@@ -324,6 +325,17 @@ def natural(folder):
         light = numpy.where(middle <= 0.04045, middle / 12.92, ((middle + 0.055) / 1.055) ** 2.4)
         return float((light * numpy.array((0.2126, 0.7152, 0.0722))).sum()), float((middle.max() - middle.min()) / middle.max())
 
+    def trails(scene):
+        """Whether the shapes of every moving hair mesh of a glTF scene lead where their names say: Left toward the
+        human's left, which is +X, and Right to its right. A game shows the one that trails the head."""
+        sides = []
+        for mesh in scene["meshes"]:
+            names = mesh.get("extras", {}).get("targetNames", [])
+            for part in mesh["primitives"] if "WASD_Hair_Left" in names else []:
+                left, right = (scene["accessors"][part["targets"][names.index("WASD_Hair_" + side)]["POSITION"]] for side in ("Left", "Right"))
+                sides.append(left["max"][0] > 0.003 and left["min"][0] > -0.0005 and right["min"][0] < -0.003 and right["max"][0] < 0.0005)
+        return bool(sides) and all(sides)
+
     def worn(body, word):
         return next((child for child in body.parent.children
                      if child.type == 'MESH' and child is not body and child.material_slots and word in child.material_slots[0].material.name), None)
@@ -610,6 +622,7 @@ def natural(folder):
     check(len(locks) == 1 and len(locks[0].get("targets", [])) == 3
           and all(key in locks[0]["attributes"] for key in ("TEXCOORD_0", "COLOR_0", "JOINTS_0", "WEIGHTS_0")),
           "the long hair lost its separate, textured and rigged locks")
+    check(trails(portrait), "the long hair's cards swing to the wrong side")
     check("copyright" not in portrait["asset"], "an explicit system cut picked up a hair credit")
     check("WASD_Adult_" in head_mesh["name"], "adult body missing the bind-pose marker")
     check(any("WASD_Tailored_" in item["name"] and "TEXCOORD_1" in item["primitives"][0]["attributes"]
@@ -747,6 +760,7 @@ def natural(folder):
     hair_mesh = next(m for m in artist["meshes"] if "daisy" in m["name"])
     check(len(hair_mesh["primitives"]) == 2 and len(hair_mesh["extras"]["targetNames"]) == 3,
           "artist cut lost a surface or its motion")
+    check(trails(artist), "the artist cut's cards swing to the wrong side")
     face = max((m["primitives"][0] for m in artist["meshes"]), key=lambda p: len(p.get("targets", [])))
     check(len(face["targets"]) == 15 and result["triangles"][actor.name] > 120000
           and all(0.0005 < max(artist["accessors"][key["POSITION"]]["max"]) < 0.035 for key in face["targets"]),
@@ -768,6 +782,7 @@ def natural(folder):
     check({"NORMAL", "COLOR_0", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0"} <= set(strip["attributes"])
           and len(strip["targets"]) == 3 and gltf["accessors"][strip["indices"]]["count"] > 300000,
           "the strand groom lost its shading, density, rig or wind response")
+    check(trails(gltf), "the strands swing to the wrong side")
 
     # A human for a crowd: the 1,460-triangle proxy, less what its clothes hide, with painted low-poly eyes and
     # without brows, lashes, or teeth, and dressed in one asset given by its name. Its rig waves and has an NLA track
@@ -805,6 +820,10 @@ def natural(folder):
     check(sorted(clips) == ["Nod", "Wave"] and "upperarm_l" in clips["Wave"] and muted.mute and not muted.strips[0].mute,
           "the waving human's file has the clips %s, and the muted track is muted %s with its strip muted %s"
           % ({name: len(nodes) for name, nodes in clips.items()}, muted.mute, muted.strips[0].mute))
+    check(any("WASD_Adult_" in mesh["name"] for mesh in scene["meshes"]), "an adult for a crowd is exported without the bind-pose marker")
+    clear()
+    body = wasd_mpfb.human("female", age=12, detail="low", hair=False, outfit=())
+    check(not any("WASD_Adult_" in part.data.name for part in body.parent.children if part.type == "MESH"), "a child for a crowd received the adult marker")
 
 
 folder = tempfile.mkdtemp(prefix="wasd-smoke-mpfb-")

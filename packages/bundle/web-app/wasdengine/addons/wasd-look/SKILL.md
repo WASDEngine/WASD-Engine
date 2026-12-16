@@ -1,9 +1,9 @@
 ---
 name: wasd-look
-description: WASD Look 1.5.0 lights 3D scenes. Use for landscape generation, terrain materials, camera composition, shot review, lighting, probes and baking.
+description: WASD Look 1.5.1 lights 3D scenes. Use for landscape generation, terrain materials, camera composition, shot review, lighting, probes and baking.
 ---
 
-# WASD Look 1.5.0
+# WASD Look 1.5.1
 
 New WASD games install this pack on first play when allowed. The WasdVisuals autoload lights the main viewport once it has a 3D camera. An authored environment, camera environment or directional light takes precedence. To control time or use a custom sky, add one WasdLook3D as below. It owns the environment, sun and bounce light.
 

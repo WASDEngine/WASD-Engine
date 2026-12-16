@@ -1,9 +1,9 @@
 ---
 name: wasd-face
-description: WASD Face 1.1.0 animates blinks, gaze, speech and expressions on MPFB, VRM and other characters with face shapes or eye bones. Load before a character is seen up close or speaks.
+description: WASD Face 1.2.1 animates blinks, gaze, speech and expressions on MPFB, VRM and other characters with face shapes or eye bones. Load before a character is seen up close or speaks.
 ---
 
-# WASD Face 1.1.0
+# WASD Face 1.2.1
 
 `res://addons/wasd_face/` (CC0, written by WASD Engine; global classes, no plugin to enable). An MPFB human blinked, looked around, and spoke a recorded line with it at 60 fps in a Web build.
 
