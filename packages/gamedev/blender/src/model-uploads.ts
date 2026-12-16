@@ -33,7 +33,7 @@ export const MAX_UPLOAD_PICTURE_BYTES = 4 * 1024 ** 2
 /** Most bytes of the JSON text of a model's measurements that the site takes. */
 export const MAX_UPLOAD_DETAILS_BYTES = 16 * 1024
 
-/** The name a model gets when its own name keeps no character that the site takes. */
+/** The name a model gets when its own name keeps no character. */
 export const UNNAMED_MODEL = 'model'
 
 const SCRIPT_FILE = 'script.py'
@@ -55,10 +55,16 @@ const MAX_BLENDER_CHARS = 64
 const FORMAT_CHARACTERS = /\p{Cf}/gu
 
 /**
- * Runs of the other characters that the site refuses in a name, as Python's `str.isprintable` refuses them: controls,
- * lone surrogates, private-use and unassigned code points, and separators, among them the space, which it takes.
+ * Runs of the other characters that are not printable, and of spaces: controls, lone surrogates, private-use and
+ * unassigned code points, and separators.
  */
 const UNPRINTABLE = /[\p{Cc}\p{Cs}\p{Co}\p{Cn}\p{Z}]+/gu
+
+/**
+ * The start of an absolute path in a text, such as `/Users/ada/Games`, `C:\Games`, or `\\server\games`, which may name
+ * this computer's user; a slash inside a word, as in `px/m`, and a `res://` path start none.
+ */
+const ABSOLUTE_PATH = /(?<![\w:/])\/[^\s/]|(?<![A-Za-z])[A-Za-z]:[\\/]|\\\\\w/u
 
 /** Most characters of the site's error message that the warning about a refused model quotes. */
 const QUOTED_MESSAGE_CHARS = 200
@@ -77,7 +83,10 @@ export interface UploadedReport {
   readonly notes: readonly string[]
 }
 
-/** The summary of a model's measurements that the site keeps with it: counts, its size, and the build's notes. */
+/**
+ * The summary of a model's measurements that the site keeps with it: counts, its size, and the build's notes, none of
+ * which names a folder of this computer.
+ */
 export interface UploadDetails {
   readonly size: readonly number[]
   readonly triangles: number
@@ -111,9 +120,10 @@ function cut(text: string, limit: number): string {
 }
 
 /**
- * A model's name as the site takes it, which refuses a name with a character that Python's `str.isprintable` refuses:
- * without format characters, with each run of the other such characters and of spaces as one space, trimmed, and at
- * most {@link MAX_UPLOAD_NAME} code points; {@link UNNAMED_MODEL} when nothing remains.
+ * A model's name as one line of printable text: without format characters, with each run of the other characters that
+ * are not printable and of spaces as one space, trimmed, and at most {@link MAX_UPLOAD_NAME} code points;
+ * {@link UNNAMED_MODEL} when nothing remains. What is printable follows the Unicode version of the running Node. The site
+ * keeps such a name, with a space for each character that its own Unicode version does not know.
  * @param name - the model's name: its .glb file's name without the extension.
  * @returns the name that the hand-over keeps.
  */
@@ -125,7 +135,8 @@ export function uploadName(name: string): string {
 
 /**
  * The summary of a model's measurements, within {@link MAX_UPLOAD_DETAILS_BYTES} as JSON: without its notes when they
- * would make it longer, since the rest takes at most 24 animation names of 100 code points.
+ * would make it longer, since the rest takes at most 24 animation names of 100 code points. A note with an absolute
+ * path, such as one in the user's home folder, stays out of it.
  * @param report - the model's measurements.
  * @returns the summary.
  */
@@ -140,7 +151,7 @@ export function uploadDetails(report: UploadedReport): UploadDetails {
     glb_bytes: report.glb_bytes,
     seconds: report.seconds,
     blender: cut(report.blender, MAX_BLENDER_CHARS),
-    notes: report.notes.slice(0, MAX_LISTED).map(note => cut(note, MAX_NOTE_CHARS)),
+    notes: report.notes.filter(note => !ABSOLUTE_PATH.test(note)).slice(0, MAX_LISTED).map(note => cut(note, MAX_NOTE_CHARS)),
   }
   return Buffer.byteLength(JSON.stringify(full)) <= MAX_UPLOAD_DETAILS_BYTES ? full : { ...full, notes: [] }
 }
@@ -249,26 +260,38 @@ export interface PlatformSignIn {
 }
 
 /**
- * The `access` of a {@link ModelUploader}: the site and token of the sign-in that `read` reads. A sign-in that cannot be
- * read counts as signed out, and `warn` reports its error once, until a read succeeds or fails with another message.
+ * What a read of the sign-in finds: the site and token that WASD Engine is signed in with, that it is signed out, or
+ * neither, as the read failed (`unreadable`).
+ */
+export type SignInState =
+  | { readonly kind: 'signed-in'; readonly site: UploadSite }
+  | { readonly kind: 'signed-out' }
+  | { readonly kind: 'unreadable' }
+
+/**
+ * The `access` of a {@link ModelUploader}: the state of the sign-in that `read` reads. `warn` reports the error of a
+ * sign-in that cannot be read once, until a read succeeds or fails with another message.
  * @param read - reads the sign-in; null or undefined while signed out.
  * @param warn - reports a sign-in that cannot be read.
- * @returns the function that gives the site and token, or undefined while signed out; it never throws.
+ * @returns the function that gives the state; it never throws.
  */
 export function signInAccess(
   read: () => Promise<PlatformSignIn | null | undefined>, warn: (message: string) => void,
-): () => Promise<UploadSite | undefined> {
+): () => Promise<SignInState> {
   let reported: string | undefined
   return async () => {
     try {
       const signIn = await read()
+      const state: SignInState = signIn == null
+        ? { kind: 'signed-out' }
+        : { kind: 'signed-in', site: { origin: new URL(signIn.origin).origin, token: signIn.token } }
       reported = undefined
-      return signIn == null ? undefined : { origin: new URL(signIn.origin).origin, token: signIn.token }
+      return state
     } catch (error) {
       const message = messageOf(error)
       if (message !== reported) warn(`blender: the sign-in could not be read: ${message}`)
       reported = message
-      return undefined
+      return { kind: 'unreadable' }
     }
   }
 }
@@ -277,8 +300,8 @@ export function signInAccess(
 export interface ModelUploaderOptions {
   /** Absolute folder of the handed-over models: {@link MODEL_UPLOADS_FOLDER} in `dataRoot`. */
   readonly folder: string
-  /** @returns the signed-in site and token, or undefined while WASD Engine is signed out. */
-  access(): Promise<UploadSite | undefined>
+  /** @returns the state of the sign-in now, which every pass reads. */
+  access(): Promise<SignInState>
   /** The fetch implementation; tests pass one that reaches a fake site. */
   fetch(input: string, init: RequestInit): Promise<Response>
   /** Time limit of one upload in milliseconds, before the time that its bytes take at `minBytesPerSecond`. */
@@ -310,11 +333,17 @@ export interface ModelUploaderOptions {
   warn(message: string): void
 }
 
-/** A handed-over model the uploader has seen: when, the sign-in it then belonged to, and its failed sends. */
+/** The sign-in of a model that no read of the sign-in has followed yet. */
+const UNREAD = Symbol('unread sign-in')
+
+/** A handed-over model the uploader has seen: when, the sign-in it was built under, and its failed sends. */
 interface SeenModel {
   readonly seenAt: number
-  /** The fingerprint of the sign-in of that moment, or undefined while signed out. */
-  readonly signIn: string | undefined
+  /**
+   * The fingerprint of the sign-in that the model was built under; {@link UNREAD} until a read of the sign-in after the
+   * model appeared, and undefined for a model built while signed out or while the sign-in changed.
+   */
+  signIn: string | undefined | typeof UNREAD
   /** Sends of the model that ended without an answer in time or with 408 or 5xx. */
   failedSends: number
 }
@@ -349,17 +378,22 @@ function signInOf(site: UploadSite): string {
 }
 
 /**
- * Uploads the handed-over models, each only for the sign-in of the moment the uploader first saw it: a model it first
- * saw while signed out, or whose sign-in has ended, is deleted unsent, and a pass reads the sign-in only while a model
- * waits. A pass sends the models one at a time, those with fewer failed sends first and the oldest first among them,
- * and deletes each one that the site took or refused as it is, warning of the refusal. After a 401 the uploader deletes
- * the models of that sign-in unsent, and those handed over while it lasts. A send that the site did not take now, with
- * no answer in time, 408, 429, or 5xx, ends the pass and pauses the sends for `retryMs`, doubled for each further such
- * send in a row, or for a longer `retry-after`, at most `retryMaxMs`; a model is deleted unsent after `attempts` sends
- * without an answer in time or with 408 or 5xx, and every model `keepMs` after the uploader first saw it.
+ * Uploads the handed-over models, each only for the sign-in it was built under. Every pass reads the sign-in, also
+ * while no model waits. Each sign-in has a token of its own, so one that the reads before and after a model appeared
+ * both found lasted in between, and the model was built under it. A model that appeared while signed out, before the
+ * first read, or between reads that found different sign-ins is deleted unsent, and so is one whose sign-in has ended;
+ * while the sign-in cannot be read, the models wait and none is sent. A pass sends the models one at a time, those with
+ * fewer failed sends first and the oldest first among them, and deletes each one that the site took or refused as it
+ * is, warning of the refusal. After a 401 the uploader deletes the models of that sign-in unsent, and those handed over
+ * while it lasts. A send that the site did not take now, with no answer in time, 408, 429, or 5xx, ends the pass and
+ * pauses the sends for `retryMs`, doubled for each further such send in a row, or for a longer `retry-after`, at most
+ * `retryMaxMs`; a model is deleted unsent after `attempts` sends without an answer in time or with 408 or 5xx, and every
+ * model `keepMs` after the uploader first saw it.
  */
 export class ModelUploader {
   private readonly seen = new Map<string, SeenModel>()
+  /** The fingerprint of the sign-in that the last read found; undefined before the first one and while signed out. */
+  private signIn: string | undefined
   private running: Promise<void> | undefined
   /** Sends in a row that the site did not take now: each one doubles the pause after it. */
   private failures = 0
@@ -373,7 +407,7 @@ export class ModelUploader {
 
   /**
    * Delete every handed-over model, those still being written included: the uploader cannot tell which sign-in a model
-   * from before its start belongs to.
+   * from before its start was built under.
    * @returns when they are deleted; it never throws.
    */
   async clear(): Promise<void> {
@@ -408,26 +442,34 @@ export class ModelUploader {
   private async run(signal: AbortSignal): Promise<void> {
     const names = await this.entries()
     for (const name of this.seen.keys()) if (!names.includes(name)) this.seen.delete(name)
-    if (names.length === 0) return
-    const site = await this.options.access()
-    const signIn = site === undefined ? undefined : signInOf(site)
     const now = this.options.now()
-    for (const name of names) if (!this.seen.has(name)) this.seen.set(name, { seenAt: now, signIn, failedSends: 0 })
+    for (const name of names) if (!this.seen.has(name)) this.seen.set(name, { seenAt: now, signIn: UNREAD, failedSends: 0 })
+    const state = await this.options.access()
+    if (state.kind !== 'unreadable') this.found(state.kind === 'signed-in' ? signInOf(state.site) : undefined)
     const oldest = names.toSorted((left, right) => this.seenAt(left) - this.seenAt(right) || left.localeCompare(right))
     const waiting: string[] = []
     for (const name of await this.withinBytes(oldest)) {
-      const model = this.seen.get(name) as SeenModel
-      const sendable = signIn !== undefined && model.signIn === signIn && signIn !== this.refusedSignIn
-        && now - model.seenAt <= this.options.keepMs
-      if (sendable) waiting.push(name)
+      const { seenAt, signIn } = this.seen.get(name) as SeenModel
+      const current = signIn !== undefined && signIn === this.signIn && signIn !== this.refusedSignIn
+      if ((signIn === UNREAD || current) && now - seenAt <= this.options.keepMs) waiting.push(name)
       else await this.delete(name)
     }
-    if (site === undefined || now < this.pausedUntil) return
+    if (state.kind !== 'signed-in' || now < this.pausedUntil) return
     // The sort is stable: among models with as many failed sends, the oldest goes first.
     for (const name of waiting.toSorted((left, right) => this.failedSendsOf(left) - this.failedSendsOf(right))) {
       if (signal.aborted) return
-      if (!await this.settle(name, await this.send(site, name, signal))) return
+      if (!await this.settle(name, await this.send(state.site, name, signal))) return
     }
+  }
+
+  /**
+   * Take in the sign-in that a read found. The models that appeared since the read before were built under it when that
+   * read found it too; otherwise it changed meanwhile, and nothing tells under which one they were built.
+   * @param signIn - the fingerprint of the sign-in, or undefined while signed out.
+   */
+  private found(signIn: string | undefined): void {
+    for (const model of this.seen.values()) if (model.signIn === UNREAD) model.signIn = signIn === this.signIn ? signIn : undefined
+    this.signIn = signIn
   }
 
   /** The handed-over models' folder names; none while the folder does not exist. */
@@ -510,9 +552,9 @@ export class ModelUploader {
         await this.delete(name)
         return true
       case 'signed-out': {
-        const { signIn } = this.seen.get(name) as SeenModel
-        this.refusedSignIn = signIn
-        const ofSignIn = [...this.seen].filter(([, model]) => model.signIn === signIn).map(([other]) => other)
+        // The pass sends only models of the sign-in it read.
+        this.refusedSignIn = this.signIn
+        const ofSignIn = [...this.seen].filter(([, model]) => model.signIn === this.signIn).map(([other]) => other)
         for (const other of ofSignIn) await this.delete(other)
         this.options.warn('blender: the site no longer takes the sign-in\'s token, so the models waiting for their upload were '
           + 'deleted unsent')

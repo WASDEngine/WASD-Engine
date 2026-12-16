@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-启用 WASD Look 后，`workspace/game-project-created` 用 `.wasdengine/visuals.pending` 标记新文件夹。首次运行或导出时，`godot/prepare-project` 在文件锁保护下安装扩展并删除标记。已有项目保持原样，移除的扩展不会自动重装。首次运行前可在 `[wasd]` 中设置 `visuals/enabled=false` 退出自动安装。未布光的 3D 世界可用 F8 切换风格与画质。WASD Look 指南介绍了设置、材质贴图、局部探针和静态关卡的 Polish Lighting 脚本。
+启用 WASD Look 后，`workspace/game-project-created` 用 `.wasdengine/visuals.pending` 标记新文件夹。首次运行或导出时，`godot/prepare-project` 在文件锁保护下安装扩展并删除标记。在此期间开始的运行或导出会等待扩展安装和项目导入完成，最长 `prepareWaitMs`。已有项目保持原样，移除的扩展不会自动重装。首次运行前可在 `[wasd]` 中设置 `visuals/enabled=false` 退出自动安装。未布光的 3D 世界可用 F8 切换风格与画质。WASD Look 指南介绍了设置、材质贴图、局部探针和静态关卡的 Polish Lighting 脚本。
 
 室外场景可参阅 [WASD Look 指南](../../bundle/web-app/wasdengine/addons/wasd-look/SKILL.md)，了解按种子生成地形、设置材质贴图、布置相机和按需检查画面的方法。自然和电影风格会适应大型地形，可用 `visuals/adaptive=false` 关闭。地形仅在显式启用时生成。WASD Look 1.5 会在小径两侧成片生成灌木和野花。用 `understory` 调节植被密度，用 `ruggedness` 调节山脊起伏。在高画质下，用 `cloud_shadows` 调节移动的云影，用 `valley_mist` 调节低处的雾气。搭配 WASD Water 1.1 时，`fill_lake()` 会启用透视倒影。画面检查仅在调用时于本地读取当前视口。
 
@@ -60,6 +60,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 | `blenderStore` | 必填 | Blender 扩展存储目录的绝对路径，`blender` 行的 `addonStore` 也指向它 |
 | `guides` | `[]` | 与扩展配套、但不属于任何一个扩展的指南的 `SKILL.md` 文件绝对路径，例如 gamedev 预设内置的 `game-look` 与 `game-ui` 技能：`action: guide` 按其 frontmatter 中的名称显示每份指南，不带查询词的搜索和给连接的智能体的指南会列出每份指南及其描述 |
 | `downloadTimeoutMs` | `600000` | 一次压缩包下载（含响应体）的时间上限 |
+| `prepareWaitMs` | `600000` | 一次运行或导出等待另一次运行或导出在同一新项目中安装 WASD Look 并导入项目的最长毫秒数；超过后，该运行或导出失败。应大于 [Godot 插件](../godot/README.zh.md)的 `importTimeoutMs` 与 `memoryWaitMs` 之和，并留出等待空闲进程槽位的时间 |
 | `resultChars` | `8192` | `game_addons` 的结果保持完整时最多的 Unicode 码位数：指南只在此范围内附上它链接的 `references/` 文件，只带筛选条件的搜索只在此范围内完整描述匹配项，扩展的脚本声明列表也只在此范围内显示每个声明及其注释。应与 profile 中工具结果修剪器的 `thresholdChars` 保持一致，会话上下文占满时，修剪器会修剪更长的结果；gamedev 预设的值为 8,192。至少为 1,024，使声明列表在标题和结尾行之外还有放声明的空间 |
 | `batchChars` | `40000` | 合并多个扩展的指南或声明列表的 `game_addons` 结果最多的 Unicode 码位数，其中每一部分都不超过 `resultChars`；结果会列出放不下的扩展，供另一次调用读取。它不得小于 `resultChars`。应低于连接的智能体的运行框架不再直接显示、而是把工具结果存入文件的大小，例如 Claude Code 的 50,000 个字符 |
 | `allowed` | `{}` | 按 id 记录智能体能否使用每个目录扩展；没有条目的扩展为开启。这是一个 volatile 字段：“扩展”对话框会在应用运行时写入它，profile 补丁也可以设置它，例如 `allowed: { gut: false }` |

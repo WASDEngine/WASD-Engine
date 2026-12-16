@@ -9,7 +9,7 @@ WASD Engine releases are Windows and macOS builds that players install with the 
 
 ## Choose the renderer
 
-Use Forward+ for new desktop 3D games. For a Web-first project, put `renderer/rendering_method="gl_compatibility"` and `limits/opengl/max_renderable_lights=128` under `[rendering]` and `"GL Compatibility"` after the release in `config/features`. For optional Web builds keep the desktop renderer and test the fallback with `godot_run` and `web: true`.
+Use Forward+ for new desktop 3D games. For a Web-first project, put `renderer/rendering_method="gl_compatibility"` under `[rendering]` and `"GL Compatibility"` after the release in `config/features`. With either renderer, put `limits/opengl/max_renderable_lights=128` under `[rendering]` too. For optional Web builds keep the desktop renderer and test the fallback with `godot_run` and `web: true`.
 
 ## Write for the Compatibility renderer
 

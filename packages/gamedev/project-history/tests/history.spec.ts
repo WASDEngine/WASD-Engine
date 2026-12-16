@@ -37,7 +37,7 @@ function history(
   return new ProjectHistory({
     dataRoot,
     git: () => Promise.resolve(git?.path),
-    excludes: { patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept' },
+    excludes: { patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], secrets: ['.env'], maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept' },
     limits: { timeoutMs: 30_000, outputMaxBytes: 64 * 1024 * 1024, bigFileBytes: 16 * 1024 * 1024 },
     maxProjectFiles: options.maxProjectFiles ?? 1000,
     maxProjectBytes: 64 * 1024 * 1024,

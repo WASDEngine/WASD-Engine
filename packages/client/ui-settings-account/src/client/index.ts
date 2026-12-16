@@ -93,7 +93,7 @@ export function apply(ctx: Context): void {
   const client = (locale: string) => accountClientMetadata(locale, process.env.DSH_CLIENT_VERSION)
   ctx.provide('accountUi', {
     getSnapshot: () => snapshot, clientMetadata: client,
-    // WASD Engine: other plugins hold back what needs AI usage while the account has none left.
+    // WASD Engine: other plugins hold back what needs AI usage while the account has none left and buys no more.
     usedUp: {
       getSnapshot: () => usageUsedUp(snapshot),
       subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },

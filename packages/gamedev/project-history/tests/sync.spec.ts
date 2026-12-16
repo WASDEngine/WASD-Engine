@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { access, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findSystemGit } from '@deepseek-ai/dsh-git-runtime'
+import { ProjectsApi } from '../src/account-api.ts'
 import { Project, ProjectHistory, Work } from '../src/history.ts'
 import type { NoteCause } from '../src/notes.ts'
 import { accountFingerprint, readProjectFile, writeProjectFile } from '../src/project-file.ts'
@@ -32,11 +33,18 @@ let signedIn: boolean
  * Set up one computer, or start the app again on a computer set up before, which keeps its data.
  * @param name - its name.
  * @param options - its account refresh time, how many of the account's newest versions a download brings into History,
- * and a list that collects its sync warnings, which otherwise fail the test.
+ * a list that collects its sync warnings, which otherwise fail the test, and the patterns of the files that hold
+ * secrets, `.env` unless given: none for an earlier app, whose versions hold them.
  * @returns the computer.
  */
 async function computer(
-  name: string, options: { readonly accountRefreshMs?: number; readonly downloadVersions?: number; readonly warnings?: string[] } = {},
+  name: string,
+  options: {
+    readonly accountRefreshMs?: number
+    readonly downloadVersions?: number
+    readonly warnings?: string[]
+    readonly secrets?: readonly string[]
+  } = {},
 ): Promise<Computer> {
   const dataRoot = join(root, `data-${name}`)
   await mkdir(dataRoot, { recursive: true })
@@ -48,7 +56,10 @@ async function computer(
   const history = new ProjectHistory({
     dataRoot,
     git: () => Promise.resolve(git?.path),
-    excludes: { patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept' },
+    excludes: {
+      patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], secrets: options.secrets ?? ['.env'],
+      maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept',
+    },
     limits: { timeoutMs: 30_000, outputMaxBytes: 64 * 1024 * 1024, bigFileBytes: 16 * 1024 * 1024 },
     maxProjectFiles: 1000,
     maxProjectBytes: 64 * 1024 * 1024,
@@ -107,6 +118,17 @@ async function turn(machine: Computer, project: Project, label: string, change: 
 /** How many times a computer asked the site for the upload of one of a project's packs. */
 function packsAskedFor(projectId: string): number {
   return site.requests.filter(request => request === `POST /api/v1/projects/${projectId}/packs`).length
+}
+
+/** Whether a pack in the account's storage holds a file with this text. */
+function storageHolds(text: string): boolean {
+  const program = git?.path ?? 'git'
+  const folder = ['--git-dir', join(root, `account-${randomUUID()}`)]
+  execFileSync(program, [...folder, 'init', '--bare', '--quiet'])
+  for (const pack of site.storage.values()) execFileSync(program, [...folder, 'index-pack', '--stdin'], { input: pack })
+  const blob = createHash('sha1').update(`blob ${String(Buffer.byteLength(text))}\0${text}`).digest('hex')
+  const objects = execFileSync(program, [...folder, 'cat-file', '--batch-all-objects', '--batch-check=%(objectname)'], { encoding: 'utf8' })
+  return objects.split('\n').includes(blob)
 }
 
 /** Make a computer's hold on a project old enough that the site counts it inactive. */
@@ -440,6 +462,32 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     expect(site.projects.get(project.id)?.current).toBe((await project.store.latest())?.id)
   })
 
+  it('packs again after a full account only once the room that unfinished uploads take is free too', async () => {
+    const laptop = await computer('Laptop')
+    const project = await open(laptop, await gameFolder('Space Frogs'))
+    // Another computer began to upload a pack that leaves the account no room, and stopped.
+    const api = new ProjectsApi({ origin: site.origin, token: site.token, account: ACCOUNT }, 10_000, site.fetch)
+    const toads = randomUUID()
+    await api.register(toads, 'Moon Toads')
+    await api.createPack(toads, 'ab'.repeat(32), site.quotaBytes - 10)
+    // A site that does not tell those bytes refuses a new pack each time.
+    site.tellsPendingBytes = false
+    for (const asked of [1, 2]) {
+      expect(await laptop.sync.sync(project)).toEqual({ state: 'error', error: 'storage-full' })
+      expect(packsAskedFor(project.id)).toBe(asked)
+    }
+    site.tellsPendingBytes = true
+    expect(await laptop.sync.settings()).toEqual({
+      signedIn: true, usedBytes: 0, pendingBytes: site.quotaBytes - 10, quotaBytes: site.quotaBytes,
+    })
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'error', error: 'storage-full' })
+    expect(packsAskedFor(project.id)).toBe(2)
+    // The site drops an upload that no computer goes on with.
+    site.projects.get(toads)?.packs.clear()
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    expect(site.projects.get(project.id)?.current).toBe((await project.store.latest())?.id)
+  })
+
   it('deletes a pack too large for the site, and packs again only once the files to upload hold fewer bytes', async () => {
     const laptop = await computer('Laptop')
     const folder = await gameFolder('Space Frogs')
@@ -560,13 +608,13 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     const folder = await gameFolder('Space Frogs')
     const project = await open(laptop, folder)
     await laptop.history.snapshot(project, { kind: 'timer', label: '' })
-    expect(await laptop.sync.settings()).toEqual({ signedIn: true, usedBytes: 0, quotaBytes: site.quotaBytes })
+    expect(await laptop.sync.settings()).toEqual({ signedIn: true, usedBytes: 0, pendingBytes: 0, quotaBytes: site.quotaBytes })
     expect([...site.devices.values()]).toEqual([{ name: 'Laptop', platform: process.platform }])
     await laptop.sync.passAll()
     expect(site.projects.has(project.id)).toBe(true)
     expect((await laptop.sync.settings()).usedBytes).toBeGreaterThan(0)
     signedIn = false
-    expect(await laptop.sync.settings()).toEqual({ signedIn: false, usedBytes: 0, quotaBytes: 0 })
+    expect(await laptop.sync.settings()).toEqual({ signedIn: false, usedBytes: 0, pendingBytes: 0, quotaBytes: 0 })
   })
 
   it('backs up the games the app lists that keep no versions yet, as games worked on before versions were kept', async () => {
@@ -648,6 +696,102 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     await writeFile(join(folder, 'player.gd'), 'jump twice\n')
     await after.sync.passAll()
     expect((await reopened.store.latest())?.id).toBe(latest?.id)
+  })
+
+  it('backs up a game whose versions of an earlier app hold secrets without them', async () => {
+    const before = await computer('Laptop', { secrets: [] })
+    const folder = await gameFolder('Space Frogs')
+    await writeFile(join(folder, '.env'), 'KEY=1\n')
+    // The earlier app saved the game's versions and backed none up.
+    signedIn = false
+    const saved = await open(before, folder)
+    await turn(before, saved, 'Make the frog jump', () => writeFile(join(folder, 'player.gd'), 'jump\n'))
+    await before.sync.sync(saved)
+    signedIn = true
+
+    const after = await computer('Laptop')
+    const project = await open(after, folder)
+    // A turn that started on the earlier app's newest version holds the backup back, which would upload that version.
+    await after.history.turnStarted(project, 'session', 1)
+    expect(await after.sync.sync(project)).toEqual({ state: 'uploading' })
+    expect(site.storage.size).toBe(0)
+    await after.history.turnEnded(project, 'session', 1)
+    expect(await after.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    expect(site.projects.get(project.id)?.current).toBe((await project.store.latest())?.id)
+    expect([storageHolds('jump\n'), storageHolds('KEY=1\n')]).toEqual([true, false])
+    expect(await readFile(join(folder, '.env'), 'utf8')).toBe('KEY=1\n')
+  })
+
+  it('keeps on this computer the versions of an earlier app that hold secrets and wait to upload', async () => {
+    const before = await computer('Laptop', { secrets: [] })
+    const folder = await gameFolder('Space Frogs')
+    const saved = await open(before, folder)
+    expect(await before.sync.sync(saved)).toEqual({ state: 'up-to-date' })
+    site.offline = true
+    await turn(before, saved, 'Add the server', () => writeFile(join(folder, '.env'), 'KEY=1\n'))
+    await turn(before, saved, 'Make the frog jump', () => writeFile(join(folder, 'player.gd'), 'jump\n'))
+    expect(await before.sync.sync(saved)).toEqual({ state: 'error', error: 'offline' })
+    site.offline = false
+
+    const after = await computer('Laptop')
+    const project = await open(after, folder)
+    await turn(after, project, 'Make the frog swim', () => writeFile(join(folder, 'swim.gd'), 'swim\n'))
+    expect(await after.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    const backedUp = [...site.projects.get(project.id)?.versions.values() ?? []].map(version => version.label)
+    expect(backedUp).toContain('Make the frog swim')
+    expect(backedUp).not.toContain('Make the frog jump')
+    expect(site.projects.get(project.id)?.current).toBe((await project.store.latest())?.id)
+    expect([storageHolds('jump\n'), storageHolds('KEY=1\n')]).toEqual([true, false])
+  })
+
+  it('deletes a pack of an earlier app that holds secrets instead of sending the rest of it', async () => {
+    const before = await computer('Laptop', { secrets: [], warnings: [] })
+    const folder = await gameFolder('Space Frogs')
+    await writeFile(join(folder, '.env'), 'KEY=1\n')
+    const saved = await open(before, folder)
+    await turn(before, saved, 'Add the music', () => writeFile(join(folder, 'music.ogg'), randomBytes(6000)))
+    site.partBytes = 1024
+    site.onPartUpload = (number) => {
+      if (number === 2) before.sync.dispose()
+    }
+    await before.sync.sync(saved)
+    site.onPartUpload = undefined
+    const [pack = ''] = site.projects.get(saved.id)?.packs.keys() ?? []
+
+    const after = await computer('Laptop')
+    const project = await open(after, folder)
+    expect(await after.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    expect(site.partUploads.filter(upload => upload.startsWith(`${pack}/`))).toEqual([`${pack}/1`, `${pack}/2`])
+    expect(site.projects.get(project.id)?.packs.get(pack)?.complete).toBe(false)
+    expect(site.projects.get(project.id)?.current).toBe((await project.store.latest())?.id)
+    expect([storageHolds('config_version=5\n'), storageHolds('KEY=1\n')]).toEqual([true, false])
+  })
+
+  it('continues a game whose backup of an earlier app holds secrets, each computer keeping its own', async () => {
+    const before = await computer('Laptop', { secrets: [] })
+    const folder = await gameFolder('Space Frogs')
+    await writeFile(join(folder, '.env'), 'KEY=1\n')
+    const saved = await open(before, folder)
+    expect(await before.sync.sync(saved)).toEqual({ state: 'up-to-date' })
+
+    // A download gives back the secrets that the account holds, as it may hold the only copy.
+    const desktop = await computer('Desktop')
+    const copy = await desktop.sync.download(saved.id, join(root, 'Desktop games'))
+    expect(await readFile(join(copy, '.env'), 'utf8')).toBe('KEY=1\n')
+    const there = await open(desktop, copy)
+    await writeFile(join(copy, '.env'), 'KEY=2\n')
+    expect(await desktop.sync.sync(there)).toMatchObject({ state: 'held-elsewhere' })
+
+    const after = await computer('Laptop')
+    const project = await open(after, folder)
+    await turn(after, project, 'Make the frog jump', () => writeFile(join(folder, 'player.gd'), 'jump\n'))
+    expect(await after.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    // The version without secrets is no change of the desktop's own, and deletes neither computer's.
+    await desktop.sync.sync(there)
+    expect(desktop.notes.map(note => note.changed)).toEqual([[{ path: 'player.gd', change: 'modified' }]])
+    expect(await readFile(join(copy, 'player.gd'), 'utf8')).toBe('jump\n')
+    expect([await readFile(join(folder, '.env'), 'utf8'), await readFile(join(copy, '.env'), 'utf8')]).toEqual(['KEY=1\n', 'KEY=2\n'])
+    expect(storageHolds('KEY=2\n')).toBe(false)
   })
 
   it('asks for new links for the parts storage lacks when a pack outlasts its links, then packs the versions since', async () => {

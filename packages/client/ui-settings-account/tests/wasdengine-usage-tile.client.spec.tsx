@@ -369,6 +369,14 @@ describe('the usage as other plugins read it', () => {
     ]
     expect(left.map(usageUsedUp)).toEqual(left.map(() => false))
   })
+
+  it('is not used up while auto recharge buys more as the next turn starts, until it bought all it may', () => {
+    for (const plan of [free, pro]) {
+      expect(usageUsedUp(account({ ...plan, autoRecharge: { enabled: true } }))).toBe(false)
+      expect(usageUsedUp(account({ ...plan, autoRecharge: { enabled: true, capped: true } }))).toBe(true)
+      expect(usageUsedUp(account({ ...plan, autoRecharge: { enabled: false, failure: 'Your card was declined.' } }))).toBe(true)
+    }
+  })
 })
 
 const composition = createClientTest({ roster: webApp })

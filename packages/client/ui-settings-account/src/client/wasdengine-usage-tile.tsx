@@ -104,14 +104,17 @@ export function usedUpAllowance(snapshot: AccountSnapshot): AccountAllowance | u
 }
 
 /**
- * Whether the signed-in account's AI usage is used up, for the plugins that hold back what needs it (`accountUi.usedUp`).
+ * Whether the gateway refuses the signed-in account's turns because its AI usage is used up, for the plugins that hold
+ * back what needs it (`accountUi.usedUp`). While auto recharge is on and below its cap, the next turn buys more credits
+ * and runs.
  * @param snapshot - the account state.
- * @returns undefined until a signed-in account's balance read settles; false while signed out, after a failed read, and
- * on an Unlimited account.
+ * @returns undefined until a signed-in account's balance read settles; false while signed out, after a failed read, on
+ * an Unlimited account, and while the next turn buys more credits.
  */
 export function usageUsedUp(snapshot: AccountSnapshot): boolean | undefined {
   if (snapshot.view?.status === 'credential-stored' && snapshot.details?.balance === undefined) return undefined
-  return usedUpAllowance(snapshot) !== undefined
+  const allowance = usedUpAllowance(snapshot)
+  return allowance !== undefined && rechargeStateOf(allowance.autoRecharge) !== 'on'
 }
 
 /**

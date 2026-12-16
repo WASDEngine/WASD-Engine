@@ -86,10 +86,11 @@ describe('backup card', () => {
     expect(purged.operations.backUpAgain).toHaveBeenCalledWith(DIRECTORY)
   })
 
-  it('tries a failed backup again, and shows the storage use when the storage is full', async () => {
-    const { operations } = renderCard({ state: 'error', error: 'storage-full' })
+  it('tries a failed backup again, and shows the storage use, unfinished uploads included, when the storage is full', async () => {
+    const pendingBytes = 4 * 1024 ** 3
+    const { operations } = renderCard({ state: 'error', error: 'storage-full' }, { ...SIGNED_IN, pendingBytes })
     expect(screen.getByRole('status').textContent).toBe(en['sync.error.storage-full'])
-    expect(screen.getAllByText(`${fileSizeText(SIGNED_IN.usedBytes)} of ${fileSizeText(SIGNED_IN.quotaBytes)} used`, { exact: false }).length).toBeGreaterThan(0)
+    expect(screen.getByText(`${fileSizeText(SIGNED_IN.usedBytes + pendingBytes)} of ${fileSizeText(SIGNED_IN.quotaBytes)} used`)).toBeTruthy()
     await press(en['sync.retry'])
     expect(operations.syncNow).toHaveBeenCalledWith(DIRECTORY)
   })

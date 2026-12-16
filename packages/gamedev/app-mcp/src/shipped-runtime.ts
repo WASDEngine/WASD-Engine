@@ -321,17 +321,18 @@ async function renameHeldFolder(host: RuntimeUnpackHost, from: string, to: strin
 }
 
 /**
- * Delete a `.partial-` or `.stale-` folder that an unpack or a move left beside its final folder, as far as it can be:
- * one with a file that a program, such as a malware scanner, holds on Windows stays, and the caller goes on as if it
- * were gone. Under `<dataRoot>/runtime`, {@link removeOtherVersions} deletes it once another runtime version is in place.
+ * Delete a `.partial-` or `.stale-` folder that a build, an unpack, or a move left beside its final folder, as far as
+ * it can be: one with a file that a program, such as a malware scanner, holds on Windows stays, and the caller goes on
+ * as if it were gone. Under `<dataRoot>/runtime`, {@link removeOtherVersions} deletes it once another runtime version
+ * is in place.
  * @param host - removals.
  * @param folder - the folder to delete.
  */
-async function removeLeftover(host: RuntimeUnpackHost, folder: string): Promise<void> {
+export async function removeLeftover(host: RuntimeUnpackHost, folder: string): Promise<void> {
   try {
     await host.remove(folder)
   } catch (error) {
-    // EBUSY or EPERM from a held file: the caller's outcome does not depend on this folder, which a later cleanup deletes.
+    // EBUSY or EPERM from a held file: the caller's outcome, or its own error, does not depend on this folder.
     void error
   }
 }

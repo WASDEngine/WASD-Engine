@@ -47,6 +47,7 @@ it('exports the library runtime and no plugin', () => {
     'readShippedRuntime',
     'registerAppMcpPlugin',
     'registerAppMcpServer',
+    'removeLeftover',
     'replyParser',
     'runAppMcpServer',
     'runCommand',

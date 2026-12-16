@@ -3,6 +3,8 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type * as AtomicWrite from '@deepseek-ai/dsh-atomic-write'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import sharp from 'sharp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -214,6 +216,20 @@ posix('godot_play', () => {
     expect(value(again)).toMatchObject({ start: 'restarted', reason: 'not_running', phase: 'exited' })
     expect(await games(c)).toHaveLength(4)
   }, 30_000)
+
+  it('restarts a game that crashed just before the call, while another process still holds its connection', async () => {
+    const c = await setup({ game: { game: { exitOn: { type: 'input', code: 3, holdSocket: true } } }, config: { stopGraceMs: 3000 } })
+    const owner = SessionId('owner')
+    const signal = new AbortController().signal
+    const spawn = vi.spyOn(c.ctx.subprocess, 'spawn')
+    const { runId } = await c.godot.run(owner, {}, signal)
+    await until(() => c.godot.control(owner, { action: 'resume' }, signal).then(() => true, () => false))
+    c.godot.input(owner, runId, [{ kind: 'key', key: 'Space', pressed: true }], signal)
+    await (spawn.mock.results.at(-1)?.value as SubprocessHandle).done
+    const result = await callTool(c, 'godot_play', { steps: [{ code: 'return 1' }] })
+    expect(text(result).split('\n')[0]).toBe('Restarted the game: it was not running (crashed). Fake game, scene res://main.tscn, window 640x360.')
+    expect(value(result)).toMatchObject({ start: 'restarted', reason: 'not_running', phase: 'crashed', steps: [{ action: 'code' }] })
+  })
 
   it('runs no step when a script fails to load at the restart, and lists the error once', async () => {
     const c = await started()

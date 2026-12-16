@@ -272,6 +272,11 @@ describe('WorkerSupervisor', () => {
     expect(await unheard.supervisor.call('echo', { told: true })).toEqual({ told: true })
     const untold = supervise('ready', { ...OPTIONS, lost: earlier })
     expect(untold.supervisor.takeLostState()).toBe(earlier)
+    // An owner may hand it over later; a stop that calls already act on stays.
+    untold.supervisor.addLostState(earlier)
+    untold.supervisor.addLostState(new LostState('Another stop'))
+    expect(await workerError(untold.supervisor.call('echo', {}))).toMatchObject({ code: 'WORKER_EXITED', message: `${earlier.stop}; ${DID_NOT_RUN}` })
+    expect(await untold.supervisor.call('echo', { told: true })).toEqual({ told: true })
   })
 
   it('leaves the worker alone when a queued call is cancelled', async () => {

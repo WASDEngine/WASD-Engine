@@ -94,7 +94,7 @@ export function tabInfo(visible: boolean): () => SidebarRightTabInfo {
   return () => info
 }
 
-export const SIGNED_IN: BackupSettingsView = { signedIn: true, usedBytes: 120 * 1024 * 1024, quotaBytes: 5 * 1024 ** 3 }
+export const SIGNED_IN: BackupSettingsView = { signedIn: true, usedBytes: 120 * 1024 * 1024, pendingBytes: 0, quotaBytes: 5 * 1024 ** 3 }
 
 /**
  * A version of the project.

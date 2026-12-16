@@ -195,6 +195,15 @@ export class WorkerSupervisor {
   }
 
   /**
+   * Act on a stop of an earlier worker of the same caller as on the `lost` option, for an owner that learns only after
+   * it created the supervisor that no call tells the caller about the stop. A stop that calls already act on stays.
+   * @param state - the stop.
+   */
+  addLostState(state: LostState): void {
+    this.lost ??= { state, toldAfter: Infinity }
+  }
+
+  /**
    * Run one worker method, starting the worker first when none is running.
    * Calls run one at a time in call order.
    * @param method - worker method name.

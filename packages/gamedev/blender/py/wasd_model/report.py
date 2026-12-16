@@ -162,22 +162,23 @@ def tile_notes(size, tile):
 
 def gdignore_note(blend):
     """The note on a .blend file inside a Godot project with no .gdignore file in its folder or a folder above it
-    inside the project, so that Godot would import it, or None."""
+    inside the project, so that Godot would import it, or None. Godot ignores a .gdignore file beside project.godot, so
+    a .blend file there gets the advice to save it elsewhere. The note names the folder by its ``res://`` path, never
+    by its whole one, since build_models' uploads carry the notes off this computer."""
     folder = os.path.dirname(os.path.abspath(blend))
-    current = folder
-    ignored = False
-    while True:
-        if os.path.exists(os.path.join(current, '.gdignore')):
-            ignored = True
-        if os.path.exists(os.path.join(current, 'project.godot')):
-            if ignored:
-                return None
-            return (f'{os.path.basename(blend)} is in the Godot project in a folder without a .gdignore file, so Godot '
-                    f'imports it too: put an empty .gdignore file in {folder}.')
-        parent = os.path.dirname(current)
-        if parent == current:
+    project = folder
+    while not os.path.exists(os.path.join(project, 'project.godot')):
+        parent = os.path.dirname(project)
+        if parent == project or os.path.exists(os.path.join(project, '.gdignore')):
             return None
-        current = parent
+        project = parent
+    name = os.path.basename(blend)
+    if folder == project:
+        return (f'{name} is beside project.godot, so Godot imports it too: save it in a folder with an empty .gdignore '
+                'file.')
+    inside = os.path.relpath(folder, project).replace(os.sep, '/')
+    return (f'{name} is in the Godot project in a folder without a .gdignore file, so Godot imports it too: put an '
+            f'empty .gdignore file in res://{inside}.')
 
 
 def model_report(name, seconds, blender, low, high, triangles, glb_bytes, textures, parts, empties, animations, notes,

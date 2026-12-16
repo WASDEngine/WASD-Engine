@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-创建桌面 3D 游戏时，返回结果建议使用 Forward+。首要目标为网页的游戏建议使用 Compatibility。Godot 指令说明了如何关闭自动布光。
+创建桌面 3D 游戏时，返回结果建议使用 Forward+。首要目标为网页的游戏建议使用 Compatibility。两者都会提高其 Web 构建绘制时的光源数量上限。Godot 指令说明了如何关闭自动布光。
 
 ### 默认组合
 
@@ -240,7 +240,7 @@ agent 会在一次性文件夹中测试和试验，例如 Claude Code 位于 `/t
 
 #### Token 影响
 
-Web 与 Desktop profile 的全部十六个 provider，即 Godot、Blender、GIMP、SuperCollider、Poly Haven、ambientCG、ElevenLabs、Nano Banana、素材工具、音频工具、美术参考、画面审查、开发日志、反馈工具、游戏扩展与 WASD Engine 插件都提供工具时，指令为 4,070 个字符，约 1,000 个 token，可以完整容纳在 Claude Code 交给其模型的 4,096 个字符之内；102 个工具声明约 167,000 个字符的 JSON，其中约 13,200 个是 43 个 Blender、GIMP 与 SuperCollider 工具的 `session` 与 `project` 参数。十六份指南共约 58,500 个字符，其中最大的 Blender 指南约 26,300 个字符，它们都不在指令之中：agent 用 `search_game_tools` 和 `plugin` 阅读某份指南时，指南才进入它的对话，该结果还包含该插件每个工具的第一句说明，从反馈工具的约 800 个字符到 Blender 的约 30,000 个字符不等。不带查询也不带插件的 `search_game_tools` 返回约 6,400 个字符，即概述和 99 个 provider 工具的名称。
+Web 与 Desktop profile 的全部十六个 provider，即 Godot、Blender、GIMP、SuperCollider、Poly Haven、ambientCG、ElevenLabs、Nano Banana、素材工具、音频工具、美术参考、画面审查、开发日志、反馈工具、游戏扩展与 WASD Engine 插件都提供工具时，指令为 4,070 个字符，约 1,000 个 token，可以完整容纳在 Claude Code 交给其模型的 4,096 个字符之内；102 个工具声明约 167,000 个字符的 JSON，其中约 13,200 个是 43 个 Blender、GIMP 与 SuperCollider 工具的 `session` 与 `project` 参数。十六份指南共约 57,900 个字符，其中最大的 Blender 指南约 26,300 个字符，它们都不在指令之中：agent 用 `search_game_tools` 和 `plugin` 阅读某份指南时，指南才进入它的对话，该结果还包含该插件每个工具的第一句说明，从反馈工具的约 800 个字符到 Blender 的约 30,000 个字符不等。不带查询也不带插件的 `search_game_tools` 返回约 6,400 个字符，即概述和 99 个 provider 工具的名称。
 
 #### KV Cache 影响
 

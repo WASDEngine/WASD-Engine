@@ -6,7 +6,8 @@
  * `WASD-*` trailers. The store holds its own copy of every file and borrows nothing from the project's own `.git`, so
  * the user's own Git commands never break a version; the files of a nested Git repository, such as an add-on cloned
  * with Git, are versioned as ordinary files. A restore never destroys a file that no version holds: a file of that kind
- * where the restore writes is moved to the kept folder first. Callers serialize all calls on one store.
+ * where the restore writes is moved to the kept folder first. Files that hold secrets stay out of every new version,
+ * also those that earlier versions hold ({@link StoreExcludes.secrets}). Callers serialize all calls on one store.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
@@ -72,6 +73,12 @@ export interface StoreExcludes {
    * `.git/info/exclude` of the project's own repository, and the user's global Git ignore file.
    */
   readonly patterns: readonly string[]
+  /**
+   * Git exclude patterns, after `patterns`, of the files that hold secrets. Git goes on saving a file that its index
+   * has, whatever the patterns say, so the store drops these files from its index: versions saved before a pattern was
+   * here may hold them, and later ones do not, unless a `!` pattern of the project or the user lets one in.
+   */
+  readonly secrets: readonly string[]
   /** Bytes a file not yet in a version may hold; a larger one stays out until it shrinks. */
   readonly maxFileBytes: number
   /**
@@ -219,7 +226,8 @@ export class VersionStore {
   }
 
   /**
-   * Save the project's files as a new version, unless they equal the newest version's.
+   * Save the project's files as a new version, unless they equal the newest version's but for secrets that version
+   * holds.
    * @param meta - what the version records.
    * @param options - `force` saves a version even when the files are unchanged, as a restore does to mark itself.
    * @returns the newest version afterwards and whether this call saved it.
@@ -232,14 +240,16 @@ export class VersionStore {
     await this.excludeLargeFiles()
     // No other Git writes this store, so a lock file is left from a Git that was stopped.
     await rm(join(this.git.gitDir, 'index.lock'), { force: true })
+    await this.forgetSecrets(options.signal)
     if (this.folding.case || this.folding.form) await this.recordRenamedSpellings(options.signal)
     // Exit status 1: some files could not be read, such as a file another program holds open; the rest are saved.
     const added = await this.git.run({ args: ['add', '--all', '--ignore-errors', '--', '.'], allowExit: [1], ...signalOf(options.signal) })
     await this.addNestedRepositories(added.exitCode !== 0, options.signal)
     const tree = (await this.git.text(['write-tree'], signalOf(options.signal))).trim()
     const latest = await this.latest()
-    if (latest !== undefined && latest.tree === tree && options.force !== true) return { version: latest, created: false }
-    const filesChanged = latest === undefined ? await this.countFiles(tree) : (await this.treeChanges(latest.tree, tree)).length
+    const changes = latest === undefined ? undefined : await this.treeChanges(latest.tree, tree)
+    if (latest !== undefined && changes?.length === 0 && options.force !== true) return { version: latest, created: false }
+    const filesChanged = changes === undefined ? await this.countFiles(tree) : changes.length
     const createdAt = Math.max(Date.now(), (latest?.createdAt ?? 0) + 1)
     const message = versionMessage({ ...meta, basedOn: latest?.id, filesChanged, createdAt })
     const date = `@${String(Math.floor(createdAt / 1000))} +0000`
@@ -309,8 +319,9 @@ export class VersionStore {
    * deleted; files that stay out of versions are left alone, but one that stands where the version writes, such as an
    * ignored file at a path the version holds or a folder where the version holds a file, is first moved to the kept
    * folder ({@link StoreExcludes.keptDir}). A file whose name differs from the version's only where the file system
-   * ignores it, in letter case or Unicode form, takes the version's name. The caller saves a version first, so nothing
-   * that a version can hold is lost.
+   * ignores it, in letter case or Unicode form, takes the version's name. Restoring every file leaves the files that
+   * hold secrets as the folder has them, and writes one that the version holds only where the folder lacks it. The
+   * caller saves a version first, so nothing that a version can hold is lost.
    * @param version - the version to restore.
    * @param paths - the files to restore, with `/` separators; all when omitted.
    * @returns the files that changed and the files moved out of the way.
@@ -319,17 +330,18 @@ export class VersionStore {
   async restore(version: StoredVersion, paths?: readonly string[]): Promise<RestoreOutcome> {
     const before = await this.latest()
     if (paths !== undefined && paths.length === 0) return { changed: [], kept: undefined }
-    const kept = await this.prepareWrites(await this.treeEntries(version.tree, paths))
+    const source = paths === undefined ? await this.withoutPresentSecrets(version.tree) : version.tree
+    const kept = await this.prepareWrites(await this.treeEntries(source, paths))
     if (paths === undefined) {
-      await this.git.run({ args: ['restore', `--source=${version.id}`, '--staged', '--worktree', '--no-overlay', '--', '.'] })
+      await this.git.run({ args: ['restore', `--source=${source}`, '--staged', '--worktree', '--no-overlay', '--', '.'] })
     } else {
       await this.git.run({
-        args: ['restore', `--source=${version.id}`, '--staged', '--worktree', '--no-overlay', '--pathspec-from-file=-', '--pathspec-file-nul'],
+        args: ['restore', `--source=${source}`, '--staged', '--worktree', '--no-overlay', '--pathspec-from-file=-', '--pathspec-file-nul'],
         input: paths.join('\0'),
       })
     }
     if (before === undefined) return { changed: await this.changes(version), kept }
-    const changes = await this.treeChanges(before.tree, version.tree)
+    const changes = await this.treeChanges(before.tree, source)
     const selected = paths === undefined ? changes : changes.filter(change => paths.includes(change.path))
     return { changed: selected.map(changeView).sort((a, b) => a.path.localeCompare(b.path)), kept }
   }
@@ -340,8 +352,8 @@ export class VersionStore {
    * differences when its text combines with the change, its executable bit too; otherwise nothing changes and the
    * files are reported. Undoing a turn applies the change from the version that ended it to the version that started
    * it; combining another computer's version applies the change from the last version both had to it. Files no
-   * version holds that stand where the change writes are moved out of the way as {@link restore} does. The caller
-   * saves a version first.
+   * version holds that stand where the change writes are moved out of the way as {@link restore} does, and files that
+   * hold secrets stay as they are. The caller saves a version first.
    * @param from - the version the change starts from.
    * @param to - the version the change leads to.
    * @param refused - files the change may not touch, such as files another Session's turn changed meanwhile; each one
@@ -352,7 +364,8 @@ export class VersionStore {
   async applyChange(from: StoredVersion, to: StoredVersion, refused: ReadonlySet<string> = new Set()): Promise<RestoreOutcome> {
     const current = await this.latest()
     if (current === undefined) return { changed: [], kept: undefined }
-    const change = await this.treeChanges(from.tree, to.tree)
+    const secrets = new Set([...await this.secretsIn(from.tree), ...await this.secretsIn(to.tree)])
+    const change = (await this.treeChanges(from.tree, to.tree)).filter(entry => !secrets.has(entry.path))
     const differences = new Map((await this.treeChanges(from.tree, current.tree)).map(entry => [entry.path, entry]))
     const updates: { readonly path: string; readonly entry: TreeEntry | undefined }[] = []
     const conflicts: string[] = []
@@ -383,6 +396,15 @@ export class VersionStore {
     })
     const changed = (await this.treeChanges(current.tree, target)).map(changeView).sort((a, b) => a.path.localeCompare(b.path))
     return { changed, kept }
+  }
+
+  /**
+   * Whether a version holds a file that holds secrets, as one saved before its pattern was here may.
+   * @param version - the version.
+   * @returns whether it holds one that {@link snapshot} leaves out now.
+   */
+  async holdsSecrets(version: StoredVersion): Promise<boolean> {
+    return (await this.secretsIn(version.tree)).length > 0
   }
 
   /**
@@ -687,6 +709,10 @@ export class VersionStore {
     return entries
   }
 
+  /**
+   * The files that differ between two trees. One that holds secrets and that only `from` has does not count, since
+   * versions leave it out without its being deleted.
+   */
   private async treeChanges(from: string, to: string): Promise<TreeChange[]> {
     if (from === to) return []
     const output = await this.git.text(['diff-tree', '-r', '-z', '--no-renames', '--no-commit-id', from, to])
@@ -704,7 +730,44 @@ export class VersionStore {
         after: ZERO_ID.test(afterBlob) ? undefined : { mode: afterMode, blob: afterBlob },
       })
     }
-    return changes
+    if (changes.every(change => change.after !== undefined)) return changes
+    const secrets = new Set(await this.secretsIn(from))
+    return changes.filter(change => change.after !== undefined || !secrets.has(change.path))
+  }
+
+  /**
+   * The files that hold secrets among those of a tree or, without one, of the store's index: the files that a secret
+   * pattern matches and that the ignore rules leave out as they are now.
+   */
+  private async secretsIn(tree?: string, signal?: AbortSignal): Promise<string[]> {
+    if (this.excludes.secrets.length === 0) return []
+    const matched = async (rules: readonly string[]): Promise<string[]> => {
+      const output = await this.git.text(['ls-files', '--cached', '--ignored', '-z', ...rules, ...(tree === undefined ? [] : [`--with-tree=${tree}`])], {
+        // An index file that does not exist leaves the tree's files alone in the listing.
+        ...(tree === undefined ? {} : { env: { GIT_INDEX_FILE: join(this.git.gitDir, 'none.index') } }), ...signalOf(signal),
+      })
+      return output.split('\0').filter(path => path !== '')
+    }
+    const named = await matched(this.excludes.secrets.map(pattern => `--exclude=${pattern}`))
+    if (named.length === 0) return []
+    const ignored = new Set(await matched(['--exclude-standard']))
+    return named.filter(path => ignored.has(path))
+  }
+
+  /** Drop the files that hold secrets from the index, which leaves them on disk, so that `git add` passes over them. */
+  private async forgetSecrets(signal: AbortSignal | undefined): Promise<void> {
+    const secrets = await this.secretsIn(undefined, signal)
+    if (secrets.length === 0) return
+    await this.git.run({ args: ['update-index', '--force-remove', '-z', '--stdin'], input: secrets.join('\0') + '\0', ...signalOf(signal) })
+  }
+
+  /** A tree without those of its files that hold secrets and that the project folder has. */
+  private async withoutPresentSecrets(tree: string): Promise<string> {
+    const present: string[] = []
+    for (const path of await this.secretsIn(tree)) {
+      if (await exists(join(this.git.workTree, ...path.split('/')))) present.push(path)
+    }
+    return present.length === 0 ? tree : await this.treeWith(tree, present.map(path => ({ path, entry: undefined })))
   }
 
   /** A tree that is `base` with each update's file set or, without an entry, removed. */
@@ -963,6 +1026,7 @@ export class VersionStore {
     const text = [
       '# Written by WASD Engine: what stays out of the project\'s versions.',
       ...this.excludes.patterns,
+      ...this.excludes.secrets,
       `/${escapePattern(this.excludes.keptDir)}/`,
       ...large.map(path => `/${escapePattern(path)}`),
       ...await this.userIgnores(),

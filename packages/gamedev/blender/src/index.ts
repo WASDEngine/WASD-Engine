@@ -177,8 +177,8 @@ export const Config: z<Partial<Config>, Config> = z.object({
 
 /**
  * Delete the models handed over before this start, then, with `modelUploads`, upload the models that `build_models`
- * hands over every `modelUploadIntervalMs` until the plugin stops, for the sign-in that the `deepseekAccount` service
- * reads; a model whose upload the stop ends waits for the next start, which deletes it.
+ * hands over every `modelUploadIntervalMs` until the plugin stops, each for the sign-in it was built under, as the
+ * `deepseekAccount` service reads it; a model whose upload the stop ends waits for the next start, which deletes it.
  * @param ctx - plugin context.
  * @param config - validated configuration.
  */
@@ -201,9 +201,10 @@ function uploadModels(ctx: Context, config: Config): void {
   ctx.effect(() => {
     const lifetime = new AbortController()
     const cleared = uploader.clear()
-    const timer = config.modelUploads
-      ? setInterval(() => { void cleared.then(() => uploader.pass(lifetime.signal)) }, config.modelUploadIntervalMs)
-      : undefined
+    const pass = (): void => { void cleared.then(() => uploader.pass(lifetime.signal)) }
+    // The first pass follows at once: it reads the sign-in that the first model is built under.
+    if (config.modelUploads) pass()
+    const timer = config.modelUploads ? setInterval(pass, config.modelUploadIntervalMs) : undefined
     timer?.unref()
     return async () => {
       clearInterval(timer)

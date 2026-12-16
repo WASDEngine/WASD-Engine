@@ -110,11 +110,24 @@ class NotesTest(unittest.TestCase):
             source = os.path.join(game, 'assets', 'blend', 'props')
             os.makedirs(source)
             blend = os.path.join(source, 'crate.blend')
-            self.assertEqual(report.gdignore_note(blend), 'crate.blend is in the Godot project in a folder without a '
-                                                          '.gdignore file, so Godot imports it too: put an empty '
-                                                          f'.gdignore file in {source}.')
+            note = report.gdignore_note(blend)
+            self.assertEqual(note, 'crate.blend is in the Godot project in a folder without a .gdignore file, so Godot '
+                                   'imports it too: put an empty .gdignore file in res://assets/blend/props.')
+            self.assertNotIn(game, note)
             open(os.path.join(game, 'assets', 'blend', '.gdignore'), 'w').close()
             self.assertIsNone(report.gdignore_note(blend))
+
+    def test_a_blend_file_beside_project_godot(self):
+        with tempfile.TemporaryDirectory() as game:
+            open(os.path.join(game, 'project.godot'), 'w').close()
+            for _ in range(2):
+                self.assertEqual(report.gdignore_note(os.path.join(game, 'crate.blend')),
+                                 'crate.blend is beside project.godot, so Godot imports it too: save it in a folder '
+                                 'with an empty .gdignore file.')
+                # Godot ignores a .gdignore file in the project's own folder, so it changes nothing.
+                open(os.path.join(game, '.gdignore'), 'w').close()
+
+    def test_blend_files_outside_godot_projects(self):
         with tempfile.TemporaryDirectory() as outside:
             self.assertIsNone(report.gdignore_note(os.path.join(outside, 'crate.blend')))
 

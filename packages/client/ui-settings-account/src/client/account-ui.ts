@@ -20,8 +20,8 @@ export interface AccountUi {
    */
   clientMetadata(locale: string): AccountClientMetadata
   /**
-   * WASD Engine: whether the signed-in account's AI usage is used up, so that no turn of the account's models can run;
-   * undefined until the account's balance read settles.
+   * WASD Engine: whether the signed-in account's AI usage is used up and auto recharge buys no more, so that no turn of
+   * the account's models can run; undefined until the account's balance read settles.
    */
   readonly usedUp: HostObservable<boolean | undefined>
 }

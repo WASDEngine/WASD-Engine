@@ -4,12 +4,13 @@
  * computer the account does not know gets `device_not_found`, a deleted project
  * takes no pack or version until it is restored, a new version names at least one uploaded pack, a pack larger than
  * `partBytes` uploads in parts, of which asking again lists the parts storage holds, or none when the request asks to
- * restart the upload, a pack takes room the account must have and at most `maxPackBytes`, storage checks a sent
- * Content-MD5 and holds back what is sent while `uploadsWait` has not settled, completing a pack checks only its size,
- * as the site, which never reads a pack, does, version lists answer at most 200
- * newest first and go on before a time and, among versions of that time, before an id, storage refuses the downloads
- * `refusedDownloads` counts as an expired link is refused, a read-only copy of a project is answered only while
- * `copiesAllowed`, and errors carry the site's `{ type: 'error', error: { type, code, message } }` fields.
+ * restart the upload, a pack holds at most `maxPackBytes` and needs room beside the account's complete packs and its
+ * other packs whose upload has not finished, storage checks a sent Content-MD5 and holds back what is sent while
+ * `uploadsWait` has not settled, completing a pack checks only its size, as the site, which never reads a pack, does,
+ * version lists answer at most 200 newest first and go on before a time and, among versions of that time, before an id,
+ * storage refuses the downloads `refusedDownloads` counts as an expired link is refused, a read-only copy of a project
+ * is answered only while `copiesAllowed`, and errors carry the site's
+ * `{ type: 'error', error: { type, code, message } }` fields.
  */
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
@@ -97,6 +98,8 @@ export class FakeSite {
   offline = false
   /** Whether the site lets the account open read-only copies of the projects it holds. */
   copiesAllowed = false
+  /** Whether the site tells the bytes of packs whose upload has not finished, which an earlier one leaves out. */
+  tellsPendingBytes = true
 
   /** The `fetch` that answers the site's and storage's requests. */
   readonly fetch: typeof fetch = async (input, init) => {
@@ -116,11 +119,31 @@ export class FakeSite {
     return this.route(method, url, body as Record<string, unknown> | undefined)
   }
 
-  /** Bytes the account holds. */
+  /** Bytes of the account's complete packs. */
   usedBytes(): number {
+    return this.packBytes(true)
+  }
+
+  /** Bytes of the account's packs whose upload has not finished, which take room from when it was asked for. */
+  pendingBytes(): number {
+    return this.packBytes(false)
+  }
+
+  private packBytes(complete: boolean): number {
     let bytes = 0
-    for (const project of this.projects.values()) for (const pack of project.packs.values()) if (pack.complete) bytes += pack.bytes
+    for (const project of this.projects.values()) {
+      for (const pack of project.packs.values()) if (pack.complete === complete) bytes += pack.bytes
+    }
     return bytes
+  }
+
+  /** The account's storage, as the settings and the project list answer it. */
+  private storageView(): Record<string, number> {
+    return {
+      quota_bytes: this.quotaBytes,
+      used_bytes: this.usedBytes(),
+      ...(this.tellsPendingBytes ? { pending_bytes: this.pendingBytes() } : {}),
+    }
   }
 
   private route(method: string, url: URL, body: Record<string, unknown> | undefined): Response {
@@ -131,12 +154,12 @@ export class FakeSite {
       return json(200, { device: { device_id: id, name: String(body?.name) } })
     }
     if (parts[0] === 'settings' && method === 'GET') {
-      return json(200, { backup: { enabled: true }, quota_bytes: this.quotaBytes, used_bytes: this.usedBytes() })
+      return json(200, { backup: { enabled: true }, ...this.storageView() })
     }
     if (parts.length === 0 && method === 'GET') {
       const listed = [...this.projects.values()].filter(project => !project.purged)
       const projects = listed.map(project => this.projectView(project))
-      return json(200, { projects, quota_bytes: this.quotaBytes, used_bytes: this.usedBytes() })
+      return json(200, { projects, ...this.storageView() })
     }
     const project = this.projects.get(parts[0] ?? '')
     if (parts.length === 1 && method === 'PUT') {
@@ -181,9 +204,10 @@ export class FakeSite {
       const sha256 = String(body?.sha256)
       const bytes = Number(body?.bytes)
       if (bytes > this.maxPackBytes) return error(400, 'invalid_request_error', `bytes must be the pack's size, from 1 to ${String(this.maxPackBytes)}.`)
-      if (this.usedBytes() + bytes > this.quotaBytes) return error(413, 'storage_full', 'Storage is full.')
       const existing = project.packs.get(sha256)
       if (existing?.complete === true) return json(200, { pack: sha256, upload: null })
+      const others = this.pendingBytes() - (existing?.bytes ?? 0)
+      if (this.usedBytes() + others + bytes > this.quotaBytes) return error(413, 'storage_full', 'Storage is full.')
       if (body?.restart === true) {
         this.restarts.push(sha256)
         this.uploads.delete(sha256)

@@ -2562,6 +2562,12 @@ export interface Config {
   /** Time limit of one archive download, including its body. */
   downloadTimeoutMs: number
   /**
+   * Longest wait in milliseconds of a run or an export for another one that is installing WASD Look into the same new
+   * project and importing it. Keep it above the Godot plugin's `importTimeoutMs` and `memoryWaitMs` together, with time
+   * for a free process slot.
+   */
+  prepareWaitMs: number
+  /**
    * Most Unicode code points of a `game_addons` result that stays whole: a guide brings the `references/` files it
    * links, a search with filters alone describes its matches in full, and an add-on's list of what its scripts declare
    * shows every declaration, only within it. Keep it at the `thresholdChars` of the profile's tool-result pruner, which
@@ -4628,6 +4634,11 @@ export interface Config {
   dataRoot: string
   /** Git exclude patterns of what stays out of versions, besides each project's own `.gitignore` files. */
   excludes: string[]
+  /**
+   * Git exclude patterns, after `excludes`, of the files that hold secrets, which backups would send to the account. A
+   * file that an earlier version holds stays out of later ones too, unless a project's `.gitignore` lets it in.
+   */
+  secretExcludes: string[]
   /** Bytes a file not yet in a version may hold; a larger one stays out until it shrinks. */
   maxFileBytes: number
   /** Files a project may hold when its first version is saved; a larger project keeps no versions. */

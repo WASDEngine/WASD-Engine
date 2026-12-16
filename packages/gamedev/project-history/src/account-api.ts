@@ -94,9 +94,13 @@ export type AccountProject = z.output<typeof AccountProject>
 const Settings = z.object({
   quota_bytes: z.number().int().nonnegative(),
   used_bytes: z.number().int().nonnegative(),
+  pending_bytes: z.number().int().nonnegative().default(0),
 })
 
-/** The account's backup storage. */
+/**
+ * The account's backup storage: its quota, the bytes of its complete packs, and those of its packs whose upload has not
+ * finished, which count toward the quota too; 0 from a site that does not tell them.
+ */
 export type AccountSettings = z.output<typeof Settings>
 
 const UploadHeaders = z.record(z.string(), z.string()).default({})

@@ -77,7 +77,9 @@ export type GitRunner = (args: readonly string[], cwd: string, signal: AbortSign
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
-     * Let game plugins initialize a newly registered folder before its first Session starts.
+     * Let game plugins initialize a newly registered folder before its first Session starts. The creation waits for
+     * every listener; when one fails, the Host logs a warning and keeps the registered folder. Opening an existing
+     * folder emits nothing.
      * @param path - absolute project folder.
      * @mode parallel
      */

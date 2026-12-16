@@ -111,6 +111,24 @@ describe('game project creation', () => {
     expect(existsSync(join(path, '.git', 'hooks'))).toBe(false)
   })
 
+  it('waits for the plugins that initialize the registered folder, and keeps the folder when one fails', async () => {
+    const { ctx, root, projects } = await harness()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const initialized: string[] = []
+    ctx.on('workspace/game-project-created', () => { throw new Error('the disk is full') })
+    ctx.on('workspace/game-project-created', async (path) => {
+      const registered = ctx.workspaceRegistry.list().some(workspace => workspace.path === path)
+      await new Promise(resolve => setImmediate(resolve))
+      if (registered) initialized.push(path)
+    })
+
+    const path = join(root, 'Game')
+    await expect(projects.create({ name: 'Game', directory: root }, signal())).resolves.toMatchObject({ git: true, workspace: { path } })
+    expect(initialized).toEqual([path])
+    expect(ctx.workspaceRegistry.list().map(workspace => workspace.path)).toEqual([path])
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Game project created without all its defaults'))
+  })
+
   it('refuses names that are not one portable folder name and parents that are not fully qualified', async () => {
     const { ctx, root, projects } = await harness()
     for (const name of ['.', '..', 'a/b', 'a\\b', 'level:1', 'ends.', 'con.', 'tab\there', 'x'.repeat(256)]) {
