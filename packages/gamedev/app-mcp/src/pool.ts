@@ -29,7 +29,8 @@
  * that the state was lost, also after it gave its place up, as
  * {@link WorkerSupervisor} describes: a call that declares
  * `afterLostState: 'run'` runs in a fresh worker, and any other call fails
- * without running, at once when the scope holds no place. The
+ * without running, at once when the scope holds no place, and so does every
+ * such call issued together with it. The
  * workers' folders sit in a folder named after the pool's process id, so two
  * server processes with one data directory, such as an old server that is
  * still shutting down and its replacement, never delete each other's folders.
@@ -55,6 +56,13 @@ const PROCESS_FOLDER = /^[1-9]\d{0,9}$/
 
 /** Largest process id that a signal probe accepts. */
 const MAX_PROCESS_ID = 0x7fffffff
+
+/** A stop of the worker of a scope that holds no place, which no call has told the scope about. */
+interface Notice {
+  readonly state: LostState
+  /** Calls that found the stop and that do not declare `afterLostState: 'run'`, which fail once they have decided to. */
+  deciding: number
+}
 
 /** The worker that a pool starts for one scope. */
 export interface AppWorkerScope {
@@ -221,9 +229,9 @@ export class WorkerPool {
   private readonly waiting: Waiter[] = []
   /**
    * Stops of the workers of scopes that hold no place, which no call has told the scope about; a scope's next call that
-   * gets a place hands its stop to the scope's new supervisor.
+   * gets a place hands its stop to the scope's new supervisor, unless calls that fail because of the stop are deciding.
    */
-  private readonly notices = new Map<string, LostState>()
+  private readonly notices = new Map<string, Notice>()
   /** Stops of released workers that have not finished yet. */
   private readonly stopping = new Set<Promise<void>>()
   /**
@@ -294,7 +302,8 @@ export class WorkerPool {
    * @param options - budget, cancellation, and what the call does after a stop that lost the worker's state.
    * @returns the worker's result.
    * @throws WorkerError `WORKER_EXITED` without running, for a call that does not declare `afterLostState: 'run'`,
-   *   after the scope's worker stopped without a running call and before the scope was told, and when the pool closes;
+   *   after the scope's worker stopped without a running call and before the scope was told, also when the call was
+   *   issued together with the call that told it, and when the pool closes;
    *   `WORKER_TIMEOUT` without running when the wait for a place runs out, or when the waits and a start of the scope's
    *   worker leave no time before `callDeadlineMs`; `LOW_MEMORY` when a start finds less than `minAvailableMemoryBytes`
    *   available after stopping the idle workers of other scopes; the errors of {@link WorkerSupervisor.call}. A
@@ -312,11 +321,8 @@ export class WorkerPool {
     assertDelay('timeoutMs', timeoutMs)
     assertWithin('timeoutMs', timeoutMs, this.options.maxTimeoutMs)
     // A scope with a stop to tell holds no place; a call that cannot run after it fails without waiting for one.
-    const lost = this.notices.get(scope)
-    if (lost !== undefined && options.afterLostState !== 'run') {
-      this.notices.delete(scope)
-      throw lost.failure()
-    }
+    const notice = this.notices.get(scope)
+    if (notice !== undefined && options.afterLostState !== 'run') await this.failAfterStop(scope, notice, options.signal)
     const existing = this.entries.get(scope)
     const entry = existing === undefined
       ? await this.waitForPlace(scope, method, timeoutMs, options.timeoutMs !== undefined, options.signal)
@@ -374,6 +380,23 @@ export class WorkerPool {
     for (const entry of entries) this.disarm(entry)
     await Promise.all([...entries.map(async (entry) => { await entry.supervisor.close() }), ...this.stopping])
     await this.files.removeDirectory(this.folder)
+  }
+
+  /**
+   * Fail a call of a scope that holds `notice` and that does not declare `afterLostState: 'run'`; the failure tells the
+   * scope about the stop. As a supervisor's call acts on a stop in its turn, the call decides only after the code that
+   * issued it yielded, so the calls issued together with it find the stop as well and fail the same way, while the
+   * calls issued after it failed do not.
+   * @throws WorkerError `WORKER_EXITED` with the stop's failure; the abort reason when `signal` aborted first, which
+   *   tells the scope nothing.
+   */
+  private async failAfterStop(scope: string, notice: Notice, signal: AbortSignal | undefined): Promise<never> {
+    notice.deciding += 1
+    await Promise.resolve()
+    notice.deciding -= 1
+    if (signal?.aborted === true) throw abortError(signal)
+    if (this.notices.get(scope) === notice) this.notices.delete(scope)
+    throw notice.state.failure()
   }
 
   private leftBehind(name: string): boolean {
@@ -503,13 +526,17 @@ export class WorkerPool {
       + `the tool again later, or have fewer agents use ${app} at the same time.`)
   }
 
-  /** A new entry for a scope, whose supervisor takes over the stop that the scope's calls have not been told about. */
+  /**
+   * A new entry for a scope, whose supervisor takes over the stop that the scope's calls have not been told about,
+   * unless calls that fail because of it are about to tell the scope.
+   */
   private createEntry(key: string): Entry {
     this.serial += 1
     const scope: AppWorkerScope = { key, directory: join(this.folder, String(this.serial)) }
     const notes: string[] = []
-    const lost = this.notices.get(key)
-    this.notices.delete(key)
+    const notice = this.notices.get(key)
+    const lost = notice === undefined || notice.deciding > 0 ? undefined : notice.state
+    if (lost !== undefined) this.notices.delete(key)
     const entry: Entry = {
       scope,
       notes,
@@ -620,11 +647,11 @@ export class WorkerPool {
   private retire(entry: Entry, notice: string | undefined): Promise<void> {
     this.entries.delete(entry.scope.key)
     this.disarm(entry)
-    const told = entry.supervisor.takeLostState()
+    const lost = entry.supervisor.takeLostState()
       ?? (entry.supervisor.running && notice !== undefined ? new LostState(notice) : undefined)
-    if (told !== undefined) {
+    if (lost !== undefined) {
       this.notices.delete(entry.scope.key)
-      this.notices.set(entry.scope.key, told)
+      this.notices.set(entry.scope.key, { state: lost, deciding: 0 })
       while (this.notices.size > MAX_NOTICES) this.notices.delete(this.notices.keys().next().value as string)
     }
     const stop = (async () => {

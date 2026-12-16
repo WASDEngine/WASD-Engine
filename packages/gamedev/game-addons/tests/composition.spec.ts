@@ -4,11 +4,12 @@
  * installs and removes add-ons under the `ask` approval policy without a question to the user, a Session in a game
  * project sees an add-on's guide only once the add-on is installed and loads it through the `skill` tool, an add-on
  * that the user turned off stays out of the prompt, the tool, the guides, and the Blender index, a call that installs
- * several add-ons imports the project once, a `batchChars` below `resultChars` stops the plugin's start, the Config
+ * several add-ons imports the project once, a store folder that an earlier catalog filled follows the catalog in the
+ * background of the plugin's start, a `batchChars` below `resultChars` stops the plugin's start, the Config
  * takes no `resultChars` below 1,024, and the plugin's tool, prompt section, guides, and game MCP provider leave with
  * its fiber.
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent, type Model } from '@deepseek-ai/dsh-agent'
@@ -27,7 +28,7 @@ import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadCatalog } from '../src/catalog.ts'
 import GameAddons, { STORE_INDEX, TOOL_NAME } from '../src/index.ts'
-import { STORE_SETUP_DIR } from '../src/manager.ts'
+import { STORE_MARKER, STORE_SETUP_DIR } from '../src/manager.ts'
 import { PROMPT_SECTION, sessionPrompt } from '../src/prompt.ts'
 import { editableCatalogEntries, entriesWithTreeAssets, fakeDownloads, scratch, URLS, writeCatalog, writeProject, type Scratch } from './fixtures.ts'
 import { CATALOG_DIR } from './shipped-catalog.ts'
@@ -105,6 +106,19 @@ async function compose(
   }
   await ctx.agents.register(agent)
   return { ctx, fiber, project, agent, downloads, imports, config, providers, instructions, asked }
+}
+
+/** Leave in the store the trees extension as an earlier catalog's version 1.0.0 put it there. */
+async function leaveEarlierTrees(blenderStore: string): Promise<void> {
+  const installed = join(blenderStore, 'test_trees')
+  await mkdir(installed, { recursive: true })
+  await writeFile(join(installed, STORE_MARKER), `${JSON.stringify({ id: 'test-trees', version: '1.0.0', sha256: 'older' })}\n`)
+  await writeFile(join(installed, '__init__.py'), '# version 1\n')
+}
+
+/** The warnings logged so far, oldest first. */
+function warnings(context: Context): string[] {
+  return context.logger.buffer.filter(message => message.type === 'warn').map(message => String(message.args[0]))
 }
 
 /** The text of the plugin's system prompt section, or undefined when the prompt has none. */
@@ -241,6 +255,54 @@ describe('game add-ons plugin', () => {
     } finally {
       await root.cleanup()
     }
+  })
+
+  it('brings a store folder that an earlier catalog filled up to the catalog in the background of its start', async () => {
+    const held = Promise.withResolvers<undefined>()
+    const { ctx: context, config, downloads } = await compose(undefined, async ({ blenderStore }) => {
+      await leaveEarlierTrees(blenderStore)
+      const served = vi.mocked(globalThis.fetch).getMockImplementation()!
+      vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+        await held.promise
+        return await served(input, init)
+      })
+    })
+    const installed = join(config.blenderStore, 'test_trees')
+    // The start did not wait for the download.
+    expect(await readFile(join(installed, '__init__.py'), 'utf8')).toBe('# version 1\n')
+    held.resolve(undefined)
+    await vi.waitFor(async () => { expect(JSON.parse(await readFile(join(installed, STORE_MARKER), 'utf8'))).toMatchObject({ version: '2.0.0' }) })
+    expect(await readFile(join(installed, '__init__.py'), 'utf8')).toBe('def register():\n    pass\n\ndef unregister():\n    pass\n')
+    expect(downloads.requests).toEqual([URLS.trees])
+    expect(warnings(context)).toEqual([])
+  })
+
+  it('ends the store\'s refresh when it stops, leaving the folder as it was', async () => {
+    const { fiber, config } = await compose(undefined, async ({ blenderStore }) => {
+      await leaveEarlierTrees(blenderStore)
+      // A download that only a cancellation ends.
+      vi.mocked(globalThis.fetch).mockImplementation(async (_input, init) => await new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => { reject(init.signal?.reason as Error) }, { once: true })
+      }))
+    })
+    await vi.waitFor(() => { expect(globalThis.fetch).toHaveBeenCalled() })
+    await fiber.dispose()
+    const installed = join(config.blenderStore, 'test_trees')
+    expect(await readFile(join(installed, '__init__.py'), 'utf8')).toBe('# version 1\n')
+    expect((await readdir(config.blenderStore)).filter(name => name.startsWith('.staging-'))).toEqual([])
+  })
+
+  it('keeps a store folder that could not follow the catalog, and logs which', async () => {
+    const { ctx: context, config } = await compose(undefined, async ({ blenderStore }) => {
+      await leaveEarlierTrees(blenderStore)
+      vi.mocked(globalThis.fetch).mockRejectedValue(new Error('offline'))
+    })
+    await vi.waitFor(() => {
+      expect(warnings(context)).toEqual([
+        `game-addons: the Blender add-on store keeps an earlier version of Test Trees, which could not be updated to 2.0.0: Downloading ${URLS.trees} failed: offline`,
+      ])
+    })
+    expect(await readFile(join(config.blenderStore, 'test_trees', '__init__.py'), 'utf8')).toBe('# version 1\n')
   })
 
   it('shows a guide that goes with the add-ons through its tool and lists it in the game MCP provider\'s instructions', async () => {

@@ -111,6 +111,7 @@ function ProjectHistory({ directory, useStatus, t, ...operations }: HistoryTabPr
     <>
       <BackupCard status={status} settings={settings} operations={operations} t={t} />
       <VersionList directory={directory} revision={status.revision} backedUp={backedUp} operations={operations} t={t} />
+      <p className={css.note}>{t('list.secrets')}</p>
     </>
   )
 }

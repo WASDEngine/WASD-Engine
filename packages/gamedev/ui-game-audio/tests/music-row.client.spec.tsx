@@ -143,9 +143,9 @@ describe('MusicRow for other music and other states', () => {
     }
   })
 
-  it('shows no link for metadata that does not name ACE Music v1 Flash', () => {
+  it('shows no link for metadata that does not name ACE Music v1 Flash, beside text without the credit line', () => {
     for (const meta of [null, 'ace-music-v1-flash', ['ace-music-v1-flash'], { model: 'ACE-MUSIC-V1-FLASH' }, { models: 'ace-music-v1-flash' }]) {
-      const view = render(<MusicRow {...props({ phase: 'result', block: settled({ meta }) })} />)
+      const view = render(<MusicRow {...props({ phase: 'result', block: settled({ meta, content: [{ type: 'text', text: SAVED }] }) })} />)
       expect(view.queryByRole('link'), JSON.stringify(meta)).toBeNull()
       view.unmount()
     }
@@ -181,6 +181,19 @@ describe('MusicRow for other music and other states', () => {
     named.unmount()
     const blank = render(<MusicRow {...props({ phase: 'result', block: settled({ isError: true, content: [{ type: 'text', text: '\nlater' }] }) })} />)
     expect(rowOf(blank.container).textContent).toBe('Tool call')
+  })
+
+  it('keeps the link for a call stopped once its piece was saved, whose text credits ACE Music after the error', () => {
+    const view = render(<MusicRow {...props({ phase: 'result', block: settled({
+      isError: true, error: { name: 'AbortError', code: 'ABORTED' }, content: [{ type: 'text', text: `Error: tool call aborted\n${SAVED}\n${CREDIT}` }], meta: undefined,
+    }) })} />)
+    expect(screen.getByRole('link', { name: 'ACE Music' }).getAttribute('href')).toBe('https://acemusic.ai')
+    view.unmount()
+    // Only the whole line credits ACE Music.
+    const quoted = render(<MusicRow {...props({ phase: 'result', block: settled({
+      isError: true, error: { name: 'AbortError', code: 'ABORTED' }, content: [{ type: 'text', text: `Error: "${CREDIT}"` }], meta: undefined,
+    }) })} />)
+    expect(quoted.queryByRole('link')).toBeNull()
   })
 
   it('marks an interrupted call as stopped in the warning color', () => {

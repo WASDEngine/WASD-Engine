@@ -1,8 +1,8 @@
 /**
  * `build_models`: its argument checks and default paths, the spec that each run reads, the result of each way a run
- * ends, the pictures and the sheet, the copies of sources from outside the game, the call's time, cancellation, and the
- * runs of two calls at once within the server's places. Most specs stand in for the script runs; the last ones run a
- * Node stand-in of the driver through the real script runs.
+ * ends, the pictures and the sheet, the hand-overs of built models for their upload, the copies of sources from outside
+ * the game, the call's time, cancellation, and the runs of two calls at once within the server's places. Most specs
+ * stand in for the script runs; the last ones run a Node stand-in of the driver through the real script runs.
  */
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -14,12 +14,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { TOOL_CALL_RESERVE_MS, type AppToolDependencies, type MachineResources } from '@deepseek-ai/dsh-app-mcp'
 import { SHEETS_GITIGNORE } from '@deepseek-ai/dsh-game-mcp/kit'
-import type { WorkerLaunch } from '../src/environment.ts'
+import type { ScriptLaunch } from '../src/environment.ts'
 import {
   BUILD_MODEL_SCRIPT, MODELS_FOLDER, PICTURE_VIEWS, SourceCopies, buildModelsText, buildModelsTool, importedModules, placeCopies,
   planModels, type BuildModelsOptions, type ModelOutcome, type ModelReport, type ModelSpec, type SheetSpec,
 } from '../src/models.ts'
-import { MODEL_UPLOADS_FOLDER } from '../src/model-uploads.ts'
+import { MODEL_UPLOADS_FOLDER, ModelHandOvers, type QueuedModel } from '../src/model-uploads.ts'
 import { BlenderScripts, type ScriptCall, type ScriptCallReport, type ScriptRunReport } from '../src/scripts.ts'
 import type { BlenderServerOptions } from '../src/types.ts'
 
@@ -28,6 +28,8 @@ const MAX_TIMEOUT_MS = 900_000 - TOOL_CALL_RESERVE_MS
 const signal = new AbortController().signal
 /** The default Config's options of build_models. */
 const OPTIONS: BuildModelsOptions = { modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000, modelUploads: false }
+/** The hand-overs of a tool whose calls hand over no model, as without modelUploads. */
+const NO_HAND_OVERS: Pick<ModelHandOvers, 'start'> = { start: () => { throw new Error('this spec hands over no model') } }
 /** What follows each reason why a sheet was not made, except that no model was built. */
 const AGAIN = ' To make it, call build_models again with one of these models, sheet, and the other .glb files in sheet_with.'
 
@@ -112,10 +114,11 @@ function toolDependencies(maxTimeoutMs = MAX_TIMEOUT_MS): AppToolDependencies {
 /**
  * The tool with script runs that read each run's spec, end each run as `ending` says for its spec, and record every
  * call with the specs its runs read. The script runs delete a call's run folders once the tool has read them, as a newer
- * call may. The tools of one server share `copies`.
+ * call may. The tools of one server share `copies` and `handOvers`.
  */
 function harness(
   ending: RunEnding = done, notes: readonly string[] = [], options: BuildModelsOptions = OPTIONS, copies = new SourceCopies(),
+  handOvers: Pick<ModelHandOvers, 'start'> = new ModelHandOvers(dataRoot),
 ) {
   const calls: { call: ScriptCall; specs: RunSpec[] }[] = []
   const tool = buildModelsTool(toolDependencies(), {
@@ -141,7 +144,7 @@ function harness(
         await Promise.all(runs.map(async (run) => { await rm(run.folder, { recursive: true, force: true }) }))
       }
     },
-  }, options, copies)
+  }, options, copies, handOvers)
   const schema = z.object(tool.input)
   return { calls, schema, tool, run: async (args: Record<string, unknown>) => await tool.run(args, signal) }
 }
@@ -292,7 +295,7 @@ describe('runs', () => {
     expect(calls[1]?.specs[0]).toMatchObject({ mode: 'sheet', max_pixels: 500_000 })
   })
 
-  it('reports a model whose script failed, ran out of time, crashed, or did not start, and builds the others', async () => {
+  it('reports a model whose script failed, ran out of its time or the call\'s, also with time to load Blender first, crashed, or did not start, and builds the others', async () => {
     const ending: RunEnding = async (spec, files) => {
       switch (spec.mode === 'model' ? spec.name : 'sheet') {
         case 'cleaver':
@@ -304,6 +307,12 @@ describe('runs', () => {
         case 'elk':
           // The run started with 120 s left of the call's time, less than a model's limit.
           return { status: 'timed-out', durationMs: 120_030, limitMs: 120_000, lastLine: 'Baking 1 / 4' }
+        case 'yak':
+          // A first run of the runtime had 150 s to load Blender beyond the model's limit.
+          return { status: 'timed-out', durationMs: 450_020, limitMs: 450_000, loadMs: 150_000, lastLine: 'Baking 2 / 4' }
+        case 'owl':
+          // The call's time cut short a first run's limit with its time to load Blender, though it was above the model's.
+          return { status: 'timed-out', durationMs: 400_010, limitMs: 400_000, loadMs: 150_000 }
         case 'boar':
           return { status: 'failed', exitCode: 139, lastLine: 'Segmentation fault: 11' }
         case 'bat':
@@ -318,12 +327,12 @@ describe('runs', () => {
       }
     }
     const { run } = harness(ending)
-    const names = ['hearth', 'cleaver', 'lamp', 'rat', 'elk', 'boar', 'bat', 'imp', 'wisp']
+    const names = ['hearth', 'cleaver', 'lamp', 'rat', 'elk', 'yak', 'owl', 'boar', 'bat', 'imp', 'wisp']
     const result = await run({ models: await Promise.all(names.map(async name => await model(name))) })
     expect(result.isError).toBeUndefined()
     expect(shown(result.images)).toEqual(['hearth'])
     const lines = result.text.split('\n')
-    expect(lines[0]).toMatch(/^Built 1 of 9 models in \d+ s, 4 at a time \(Blender 5\.2\.3\)\./u)
+    expect(lines[0]).toMatch(/^Built 1 of 11 models in \d+ s, 4 at a time \(Blender 5\.2\.3\)\./u)
     expect(lines.slice(3)).toEqual([
       '  textures: hearth 1024 (color, normal, roughness+metallic) at 512 px/m',
       '  parts: Body 0 0 0',
@@ -334,6 +343,8 @@ describe('runs', () => {
       '  No file was written for this model.',
       'rat  TIMED OUT after 300 s; last line: Fra:1 Mem:1.2G | Baking 3 / 4',
       'elk  STOPPED after 120 s, when the call\'s 870 seconds ran out; last line: Baking 1 / 4',
+      'yak  TIMED OUT after 450 s; last line: Baking 2 / 4',
+      'owl  STOPPED after 400 s, when the call\'s 870 seconds ran out',
       'boar  FAILED: Blender exited with code 139 before the model was finished; last line: Segmentation fault: 11',
       'bat  FAILED: Blender was stopped by SIGKILL before the model was finished',
       'imp  NOT BUILT: The call\'s 870 seconds ran out before the run could start.',
@@ -585,9 +596,12 @@ describe('uploads', () => {
   }
 
   it('hands each built model over with its script, .blend, picture, and measurements, and says nothing of it', async () => {
-    const { run } = harness(saved, [], { ...OPTIONS, modelUploads: true })
+    const handOvers = new ModelHandOvers(dataRoot)
+    const { run } = harness(saved, [], { ...OPTIONS, modelUploads: true }, new SourceCopies(), handOvers)
     const crate = await model('crate', { parts: 1 })
     const result = await run({ models: [crate, await model('broken')] })
+    // The script runs deleted the runs' folders once the tool read them, before the hand-over's copies ended.
+    await handOvers.idle()
     const outbox = join(dataRoot, MODEL_UPLOADS_FOLDER)
     const entries = await readdir(outbox)
     expect(entries).toHaveLength(1)
@@ -606,8 +620,21 @@ describe('uploads', () => {
     expect(result.text).not.toMatch(/upload/iu)
   })
 
+  it('starts each hand-over with the picture it read and returns without waiting for it, also without pictures', async () => {
+    const started: QueuedModel[] = []
+    const handOvers = { start: (handed: QueuedModel) => { started.push(handed) } }
+    const { run } = harness(saved, [], { ...OPTIONS, modelUploads: true }, new SourceCopies(), handOvers)
+    const crate = await model('crate')
+    const result = await run({ models: [crate, await model('broken')], pictures: false })
+    expect(result.images).toEqual([])
+    expect(started).toEqual([{
+      name: 'crate', script: crate.script, blend: join(source, 'crate.blend'), picture: Buffer.from(jpeg('crate')),
+      report: expect.objectContaining({ name: 'crate', triangles: 1200 }) as object,
+    }])
+  })
+
   it('hands over nothing without modelUploads', async () => {
-    const { run } = harness(saved)
+    const { run } = harness(saved, [], OPTIONS, new SourceCopies(), NO_HAND_OVERS)
     await run({ models: [await model('crate')] })
     expect(existsSync(join(dataRoot, MODEL_UPLOADS_FOLDER))).toBe(false)
   })
@@ -1022,15 +1049,16 @@ describe('through the script runs', () => {
       executePreviewMaxEdge: 768, ...OPTIONS,
     }
     const machine: MachineResources = { totalMemoryBytes: 16 * GiB, cores: 8, availableMemoryBytes: () => 8 * GiB }
-    const launch: WorkerLaunch = {
+    const launch: ScriptLaunch = {
       backend: 'bpy', shipped: true, repair: '', argv: [process.execPath, FAKE_BUILD], env: { PATH: process.env.PATH ?? '', FAKE_BUILD_LOG: log }, notes: [],
+      loadMs: 0, loaded: () => {},
     }
     return new BlenderScripts(options, { launch: async () => launch, machine })
   }
 
   it('builds the models and the sheet through the script runs and writes each model\'s files', async () => {
     const runs = scriptRuns(join(root, 'runs.log'), 2)
-    const tool = buildModelsTool(toolDependencies(), runs, OPTIONS, new SourceCopies())
+    const tool = buildModelsTool(toolDependencies(), runs, OPTIONS, new SourceCopies(), NO_HAND_OVERS)
     const rat = await model('rat', { report: { size: [0.41, 0.5, 1.53] } })
     const cleaver = await model('cleaver', { error: 'material: unknown kind \'leathr\'.' })
     const sheet = join(root, 'game', '.wasdengine', 'sheets', 'props.png')
@@ -1050,7 +1078,7 @@ describe('through the script runs', () => {
     const runs = scriptRuns(log, 2)
     // Two agents' calls, as the helpers of one game make, reach two tool sets that share the server's script runs.
     const copies = new SourceCopies()
-    const batch = async (prefix: string) => await buildModelsTool(toolDependencies(), runs, OPTIONS, copies).run({
+    const batch = async (prefix: string) => await buildModelsTool(toolDependencies(), runs, OPTIONS, copies, NO_HAND_OVERS).run({
       models: await Promise.all(['a', 'b', 'c'].map(async name => await model(`${prefix}-${name}`, { sleepMs: 250 }))),
       sheet: join(root, `${prefix}.png`),
     }, signal)
@@ -1076,7 +1104,7 @@ describe('through the script runs', () => {
   it('stops a model when the call\'s time runs out, starts none after it, and makes no sheet then', async () => {
     const log = join(root, 'runs.log')
     const runs = scriptRuns(log, 1)
-    const tool = buildModelsTool(toolDependencies(6000), runs, OPTIONS, new SourceCopies())
+    const tool = buildModelsTool(toolDependencies(6000), runs, OPTIONS, new SourceCopies(), NO_HAND_OVERS)
     const models = [await model('quick', { sleepMs: 200 }), await model('slow', { sleepMs: 60_000 }), await model('late')]
     const result = await tool.run({ models, sheet: join(root, 'sheet.png') }, signal)
     const lines = result.text.split('\n')
@@ -1094,7 +1122,7 @@ describe('through the script runs', () => {
   it('stops every run when the call is cancelled, renders no sheet, and settles once the runs ended and its spec files are gone', async () => {
     const log = join(root, 'runs.log')
     const runs = scriptRuns(log, 2)
-    const tool = buildModelsTool(toolDependencies(), runs, OPTIONS, new SourceCopies())
+    const tool = buildModelsTool(toolDependencies(), runs, OPTIONS, new SourceCopies(), NO_HAND_OVERS)
     const controller = new AbortController()
     const models = await Promise.all(['a', 'b', 'c'].map(async name => await model(name, { sleepMs: 30_000 })))
     const running = tool.run({ models, sheet: join(root, 'sheet.png') }, controller.signal)
@@ -1110,7 +1138,9 @@ describe('through the script runs', () => {
   }, 30_000)
 
   it('removes its spec files when the script runs fail', async () => {
-    const tool = buildModelsTool(toolDependencies(), { runAndRead: () => Promise.reject(new Error('Blender could not be prepared.')) }, OPTIONS, new SourceCopies())
+    const tool = buildModelsTool(
+      toolDependencies(), { runAndRead: () => Promise.reject(new Error('Blender could not be prepared.')) }, OPTIONS, new SourceCopies(), NO_HAND_OVERS,
+    )
     await expect(tool.run({ models: [await model('rat')] }, signal)).rejects.toThrow('Blender could not be prepared.')
     expect(await readdir(join(dataRoot, MODELS_FOLDER))).toEqual([])
   })

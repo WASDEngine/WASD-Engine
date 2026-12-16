@@ -7,11 +7,15 @@
  * each project's file one change at a time, and attributes the tool calls of agents connected through WASD Engine's MCP
  * server that name no project to the project the same agent used last. A connected agent runs a model that WASD Engine
  * cannot see, so the agent names it: its work on a project is credited to the model it named for the project last,
- * which the file keeps by the agent's application, and until it names one, to its application's name.
+ * which the file keeps by the agent's application, and until it names one, to its application's name. A piece of
+ * music that ACE Music composed through the ElevenLabs plugin's music tool credits ACE Music instead of ElevenLabs:
+ * the Session's result names its model in its metadata, a connected agent's piece is found in the project's music
+ * record, `.wasdengine/music.json`, which the ElevenLabs plugin writes with each piece, and every release credits ACE
+ * Music while that record names a piece of its, so a call that ended in an error after it saved its piece still counts.
  * @module @deepseek-ai/dsh-wasd-plugins/src/credits
  */
-import { mkdir, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readFile, stat } from 'node:fs/promises'
+import { dirname, join, relative, sep } from 'node:path'
 import { z } from 'zod'
 import { RealFolders, STATE_DIR, writeWhole } from './state.ts'
 
@@ -40,7 +44,7 @@ export const MAX_ADDON_CREDITS = 24
 const MAX_ADDON_TITLE = 80
 
 /** Game tools a game can credit, in the order its page lists them. */
-export const TOOL_CREDITS = ['godot', 'blender', 'gimp', 'supercollider', 'elevenlabs', 'nano-banana', 'polyhaven', 'ambientcg'] as const
+export const TOOL_CREDITS = ['godot', 'blender', 'gimp', 'supercollider', 'elevenlabs', 'ace-music', 'nano-banana', 'polyhaven', 'ambientcg'] as const
 
 /** A game tool a game can credit. */
 export type ToolCredit = typeof TOOL_CREDITS[number]
@@ -100,6 +104,7 @@ const TOOL_NAMES: Readonly<Record<ToolCredit, string>> = {
   gimp: 'GIMP',
   supercollider: 'SuperCollider',
   elevenlabs: 'ElevenLabs',
+  'ace-music': 'ACE Music',
   'nano-banana': 'Nano Banana',
   polyhaven: 'Poly Haven',
   ambientcg: 'ambientCG',
@@ -133,6 +138,27 @@ export const WASD_PROVIDER = 'wasd'
  */
 export function sessionToolCredit(name: string): ToolCredit | undefined {
   return SESSION_TOOL_PREFIXES.find(([prefix]) => name.startsWith(prefix))?.[1]
+}
+
+/** The ElevenLabs plugin's music tool, whose pieces ACE Music composes instead of ElevenLabs while it can. */
+export const MUSIC_TOOL = 'elevenlabs_music'
+
+/** Id of ACE Music v1 Flash in a music result's metadata and in a project's music record. */
+const ACE_MUSIC_MODEL = 'ace-music-v1-flash'
+
+/** File name of a project's music record inside its state folder, which the ElevenLabs plugin writes. */
+export const MUSIC_FILE = 'music.json'
+
+/**
+ * The tool a Session's successful tool call credits: a piece of music whose result's metadata names ACE Music v1 Flash
+ * credits ACE Music instead of ElevenLabs.
+ * @param name - the tool name as the Session calls it.
+ * @param meta - the result's metadata.
+ * @returns the tool, or undefined for a tool no game credits.
+ */
+export function sessionCallCredit(name: string, meta: unknown): ToolCredit | undefined {
+  const ace = name === MUSIC_TOOL && typeof meta === 'object' && meta !== null && 'model' in meta && meta.model === ACE_MUSIC_MODEL
+  return ace ? 'ace-music' : sessionToolCredit(name)
 }
 
 /**
@@ -374,6 +400,49 @@ export async function readAddonCredits(projectDir: string): Promise<AddonCredit[
   return addons.slice(0, MAX_ADDON_CREDITS)
 }
 
+const MusicRecord = z.object({ format: z.literal(1), pieces: z.array(z.unknown()) })
+
+const MusicPiece = z.object({ path: z.string(), model: z.string() })
+
+/**
+ * The paths of the pieces that a project's music record credits to ACE Music, in lowercase, since two paths that differ
+ * only in case name one file on macOS and Windows. A record that is missing or not this format names none.
+ * @param projectDir - absolute folder holding `project.godot`.
+ * @returns the paths in the project, `/`-separated.
+ * @throws the read's failure for a record that exists but cannot be read.
+ */
+export async function aceMusicPieces(projectDir: string): Promise<Set<string>> {
+  const record = MusicRecord.safeParse(await readJson(join(projectDir, STATE_DIR, MUSIC_FILE)))
+  const pieces = new Set<string>()
+  if (!record.success) return pieces
+  for (const entry of record.data.pieces) {
+    const piece = MusicPiece.safeParse(entry)
+    if (piece.success && piece.data.model === ACE_MUSIC_MODEL) pieces.add(piece.data.path.toLowerCase())
+  }
+  return pieces
+}
+
+/**
+ * The tool that a connected agent's successful `elevenlabs_music` call credits: ACE Music when the music record of the
+ * nearest Godot project above the piece credits the piece to it, which the ElevenLabs plugin records before the call
+ * ends, otherwise ElevenLabs.
+ * @param path - the piece's absolute path, as the call's prepared arguments name it.
+ * @returns the tool.
+ */
+export async function connectedMusicCredit(path: unknown): Promise<ToolCredit> {
+  if (typeof path !== 'string' || path === '') return 'elevenlabs'
+  for (let folder = dirname(path); ; folder = dirname(folder)) {
+    // A folder whose project.godot cannot be read holds no project.
+    const godot = await stat(join(folder, 'project.godot')).catch((_missing: unknown) => undefined)
+    if (godot?.isFile() === true) {
+      // A record that cannot be read credits ElevenLabs, whose tool made the call; the release reads the record again.
+      const pieces = await aceMusicPieces(folder).catch((_unreadable: unknown) => new Set<string>())
+      return pieces.has(relative(folder, path).split(sep).join('/').toLowerCase()) ? 'ace-music' : 'elevenlabs'
+    }
+    if (dirname(folder) === folder) return 'elevenlabs'
+  }
+}
+
 /**
  * Add credits to a project's credits.
  * @param current - the credits now.
@@ -539,13 +608,18 @@ export class CreditsLedger {
    * Credit a release's model, then collect what the game was made with.
    * @param projectDir - absolute folder holding `project.godot`.
    * @param model - the model that releases the game, if known.
-   * @returns the project's models; its tools, with Godot, which builds every release, and each tool an add-on extends;
-   * and its add-ons.
+   * @returns the project's models; its tools, with Godot, which builds every release, each tool an add-on extends, and
+   * ACE Music while the project's music record credits it a piece; and its add-ons.
    */
   async release(projectDir: string, model: ModelCredit | undefined): Promise<GameCredits> {
     const models = model === undefined ? [] : [model]
     const addons = await readAddonCredits(projectDir)
-    const tools: ToolCredit[] = ['godot', ...addons.flatMap(addon => addon.host === undefined ? [] : [addon.host])]
+    // A piece of ACE Music's that no tool result credited, such as one of a call stopped once the piece was saved. A
+    // record that cannot be read adds nothing to what the calls credited.
+    const aceMusic = (await aceMusicPieces(projectDir).catch((_unreadable: unknown) => new Set<string>())).size > 0
+    const tools: ToolCredit[] = [
+      'godot', ...addons.flatMap(addon => addon.host === undefined ? [] : [addon.host]), ...aceMusic ? ['ace-music' as const] : [],
+    ]
     await this.add(projectDir, models, tools)
     await this.changes.get(await this.folders.find(projectDir))
     const credits = merged(await readCredits(projectDir), models, tools)

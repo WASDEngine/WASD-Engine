@@ -10,6 +10,7 @@ import type { GameMcpProvider } from '@deepseek-ai/dsh-game-mcp'
 import * as Blender from '../src/index.ts'
 import { BLENDER_GAME_MCP_DESCRIPTION, BLENDER_INSTRUCTIONS, BLENDER_SERVER_NAME } from '../src/instructions.ts'
 import { WASD_MODEL_REFERENCE } from '../src/model-reference.ts'
+import { ModelHandOvers } from '../src/model-uploads.ts'
 import { SourceCopies } from '../src/models.ts'
 import { blenderTools } from '../src/tools.ts'
 
@@ -22,7 +23,7 @@ const tools = blenderTools({
 }, {
   executePreviewEdge: 512, executePreviewMaxEdge: 768, modelTimeoutMs: 300_000, modelPictureEdge: 384, sheetMaxPixels: 1_150_000,
   modelUploads: false,
-}, new SourceCopies())
+}, new SourceCopies(), new ModelHandOvers('/data/blender'))
 
 it('names the server wasd_blender, so the model calls mcp__wasd_blender__<tool>', () => {
   expect(BLENDER_SERVER_NAME).toBe('wasd_blender')

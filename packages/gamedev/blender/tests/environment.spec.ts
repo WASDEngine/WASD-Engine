@@ -608,6 +608,7 @@ describe('BlenderWorkers', () => {
       env: { PATH: '/usr/bin:/bin', WASD_MODEL_LIBRARY: LIBRARY }, script: SCRIPT,
       notes: [`Installed Python 3.13 and bpy 5.2.3 into ${VENV} (first use).`],
       repair: `If the bpy environment at ${VENV} is damaged, delete that folder so that the next start installs it again.`,
+      loadMs: 150_000, loaded: expect.any(Function) as () => void,
     })
     // The later preparation finds the environment that the first one installed.
     expect((await third).notes).toEqual([])
@@ -708,10 +709,10 @@ describe('BlenderWorkers', () => {
     const workers = new BlenderWorkers({ ...OPTIONS, backend: 'bpy' }, workerDependencies(installedHost(false), start))
     await expect(workers.start(signal, SCOPE)).rejects.toMatchObject({ readyTimedOut: true })
     ready = true
-    // The start that ran out of time started nothing, so the next start waits as long again.
+    // The start that ran out of its time loaded what a start loads, so the next start waits startupTimeoutMs.
     await workers.start(signal, SCOPE)
     await workers.start(signal, SCOPE)
-    expect(budgets).toEqual([[VENV_PYTHON, 180_000], [VENV_PYTHON, 180_000], [VENV_PYTHON, 30_000]])
+    expect(budgets).toEqual([[VENV_PYTHON, 180_000], [VENV_PYTHON, 30_000], [VENV_PYTHON, 30_000]])
     // Under auto, an installed Blender that runs in place of the bpy module gets the first start budget on its own first start.
     const fallback: [string, number][] = []
     const failing = vi.fn(async (spec: { argv: readonly string[]; readyTimeoutMs: number }) => {
@@ -723,6 +724,31 @@ describe('BlenderWorkers', () => {
     await auto.start(signal, SCOPE)
     await auto.start(signal, SCOPE)
     expect(fallback).toEqual([[VENV_PYTHON, 180_000], [APP, 180_000], [VENV_PYTHON, 180_000], [APP, 30_000]])
+  })
+
+  it('waits startupTimeoutMs on a first start when firstStartupTimeoutMs is shorter, and gives the script runs no time to load', async () => {
+    const start = vi.fn(async () => ({ ready }))
+    const workers = new BlenderWorkers({ ...OPTIONS, backend: 'bpy', firstStartupTimeoutMs: 10_000 }, workerDependencies(installedHost(false), start))
+    expect((await workers.scriptLaunch(signal)).loadMs).toBe(0)
+    await workers.start(signal, SCOPE)
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ readyTimeoutMs: 30_000 }), signal)
+  })
+
+  it('gives the script runs of an executable that no start or run has loaded the rest of the first start\'s budget to load it', async () => {
+    const start = vi.fn(async () => ({ ready }))
+    const workers = new BlenderWorkers({ ...OPTIONS, backend: 'bpy' }, workerDependencies(installedHost(false), start))
+    const first = await workers.scriptLaunch(signal)
+    expect(first.loadMs).toBe(150_000)
+    expect((await workers.scriptLaunch(signal)).loadMs).toBe(150_000)
+    first.loaded()
+    expect((await workers.scriptLaunch(signal)).loadMs).toBe(0)
+    // A run that loaded the executable shortens the wait of the first worker start too.
+    await workers.start(signal, SCOPE)
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ readyTimeoutMs: 30_000 }), signal)
+    // A worker start loads the executable for the script runs.
+    const started = new BlenderWorkers({ ...OPTIONS, backend: 'bpy' }, workerDependencies(installedHost(false), start))
+    await started.start(signal, SCOPE)
+    expect((await started.scriptLaunch(signal)).loadMs).toBe(0)
   })
 
   it('gives a bpy module that ran but did not report ready in time no advice to repair or reinstall it', async () => {

@@ -128,6 +128,11 @@ describe('History tab', () => {
     expect(screen.getByText(en['project.readOnlyCopy'])).toBeTruthy()
   })
 
+  it('says that the files that usually hold secrets stay out of versions and backups', async () => {
+    renderTab()
+    expect(await screen.findByText(en['list.secrets'])).toBeTruthy()
+  })
+
   it('offers to read the status again when it could not be read', async () => {
     const { operations } = renderTab({ entry: { status: undefined, failed: 'The connection closed.' } })
     expect(screen.getByRole('alert').textContent).toContain('Couldn\'t read History. The connection closed.')

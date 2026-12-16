@@ -123,8 +123,10 @@ export default class GameAddons extends TypertRemoteService {
   private manager!: GameAddonManager
   /** Profile entry id whose `allowed` the switches write; undefined when the plugin runs without the Loader. */
   private readonly entryId: string | undefined
-  /** Ends waits for the store's locks when the plugin stops. */
+  /** Ends waits for the store's locks, and the store's refresh, when the plugin stops. */
   private readonly lifetime = new AbortController()
+  /** Settles when the store refreshes begun so far have settled; it never rejects. */
+  private refreshing: Promise<void> = Promise.resolve()
 
   /**
    * @param ctx - plugin context; the tool, provider, and Remote live as long as it.
@@ -140,7 +142,11 @@ export default class GameAddons extends TypertRemoteService {
       throw new Error(`Game add-ons plugin: batchChars (${String(config.batchChars)}) must be at least resultChars (${String(config.resultChars)}), since a result that joins several add-ons holds one whole result each.`)
     }
     this.entryId = ctx.fiber.entry?.options.id
-    ctx.effect(() => () => { this.lifetime.abort(new Error('The game add-ons plugin stopped.')) }, 'game-addons: lifetime')
+    // Disposal waits for the store's refresh, so that no download or copy writes into the store once it settled.
+    ctx.effect(() => async () => {
+      this.lifetime.abort(new Error('The game add-ons plugin stopped.'))
+      await this.refreshing
+    }, 'game-addons: lifetime')
   }
 
   /** Load the catalog, so an invalid one stops the plugin, then register the tool, the prompt section, and the guides. */
@@ -169,6 +175,7 @@ export default class GameAddons extends TypertRemoteService {
     // Every start writes the index and the setup script copies anew, which also replaces an index that an earlier
     // version wrote with catalog paths that Blender workers cannot read.
     await this.manager.writeStoreIndex(this.lifetime.signal)
+    this.refreshStore()
     const host: GameAddonToolHost = {
       manager: this.manager,
       guides,
@@ -191,7 +198,8 @@ export default class GameAddons extends TypertRemoteService {
         }
       }, control).provider
     })
-    // A switch change reaches the guides and the Blender workers' index; the prompt section reads the switches itself.
+    // A switch change reaches the guides and the Blender workers' index, and an add-on turned back on gets the
+    // catalog's version in the store; the prompt section reads the switches itself.
     ctx.on('loader/volatile-update', (paths) => {
       if (!paths.some(path => path[0] === ALLOWED_FIELD)) return
       this.warnUnknownSwitches()
@@ -200,6 +208,7 @@ export default class GameAddons extends TypertRemoteService {
         if (this.lifetime.signal.aborted) return
         ctx.logger.warn(`game-addons: the Blender add-on index could not follow the switches: ${error instanceof Error ? error.message : String(error)}`)
       })
+      this.refreshStore()
     })
     // Agents connected through WASD Engine's MCP server get the same tool.
     ctx.inject(['gameMcp'], (inner) => {
@@ -215,6 +224,24 @@ export default class GameAddons extends TypertRemoteService {
       }
       inner.effect(() => inner.gameMcp.provide(gameAddonMcpProvider(mcpHost)), 'game-addons: game MCP tools')
     })
+  }
+
+  /**
+   * Bring the Blender store's folders that an earlier catalog filled up to this catalog in the background, so that a
+   * download neither delays nor fails the start; a folder that could not follow keeps its earlier version, for the
+   * next start or installation, and the log names it.
+   */
+  private refreshStore(): void {
+    const refresh = this.manager.refreshStore(this.lifetime.signal).then((failures) => {
+      for (const { addon, error } of failures) {
+        this.ctx.logger.warn(`game-addons: the Blender add-on store keeps an earlier version of ${addon.title}, which could not be `
+          + `updated to ${addon.version}: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    }, (error: unknown) => {
+      if (this.lifetime.signal.aborted) return
+      this.ctx.logger.warn(`game-addons: the Blender add-on store could not follow the catalog: ${error instanceof Error ? error.message : String(error)}`)
+    })
+    this.refreshing = Promise.all([this.refreshing, refresh]).then(() => undefined)
   }
 
   /**

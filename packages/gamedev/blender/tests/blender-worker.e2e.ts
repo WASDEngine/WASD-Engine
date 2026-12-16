@@ -18,8 +18,9 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import {
   BlenderWorkers, MODEL_LIBRARY_VARIABLE, childEnvironment, findBlender, findShippedBpy, findUv, nodeBlenderSetupHost, resolveWorkerLaunch,
 } from '../src/environment.ts'
-import type { WorkerLaunch } from '../src/environment.ts'
+import type { ScriptLaunch } from '../src/environment.ts'
 import { Config } from '../src/index.ts'
+import { ModelHandOvers } from '../src/model-uploads.ts'
 import { SourceCopies, materializeModelLibrary } from '../src/models.ts'
 import { BlenderScripts } from '../src/scripts.ts'
 import { blenderTools } from '../src/tools.ts'
@@ -429,7 +430,7 @@ del compare_sheet
         maxTimeoutMs: options.toolCallTimeoutMs,
       }, {
         run: () => Promise.reject(new Error('no script runs in this test')), runAndRead: () => Promise.reject(new Error('no script runs in this test')),
-      }, options, new SourceCopies()).map(tool => [tool.name, tool]))
+      }, options, new SourceCopies(), new ModelHandOvers(dataRoot)).map(tool => [tool.name, tool]))
       const run = async (tool: string, args: Record<string, unknown> = {}) => await tools.get(tool)!.run(args, new AbortController().signal)
       try {
         const started = new RegExp(`^Blender \\d+\\.\\d+\\.\\d+ started \\(${runtime}, Python 3\\.\\d+\\.\\d+\\) with its default scene\\.\\n\\n`, 'u')
@@ -492,7 +493,9 @@ del compare_sheet
         await worker.close(3000)
       }
       const [command = '', ...rest] = await argv(dataRoot)
-      const launch: WorkerLaunch = { backend: backend === 'app' ? 'app' : 'bpy', shipped: false, repair: '', argv: [command, ...rest], env, notes: [] }
+      const launch: ScriptLaunch = {
+        backend: backend === 'app' ? 'app' : 'bpy', shipped: false, repair: '', argv: [command, ...rest], env, notes: [], loadMs: 0, loaded: () => {},
+      }
       const scripts = new BlenderScripts({ ...OPTIONS, backend, dataRoot }, { launch: async () => launch, machine: nodeMachine() })
       await writeFile(join(folder, 'library.py'), `import json, os\n${imported}with open(os.path.join(os.environ['WASD_OUTPUT_DIR'], 'library.json'), 'w') as out:\n`
         + '    json.dump([wasd_model.__file__, box.__module__], out)\n')
@@ -504,7 +507,7 @@ del compare_sheet
         call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot, requestTimeoutMs: 120_000,
         maxTimeoutMs: 240_000,
       }
-      const build = blenderTools(dependencies, scripts, OPTIONS, new SourceCopies()).find(tool => tool.name === 'build_models')!
+      const build = blenderTools(dependencies, scripts, OPTIONS, new SourceCopies(), new ModelHandOvers(dataRoot)).find(tool => tool.name === 'build_models')!
       const sheet = join(folder, 'sheets', 'props.png')
       // The models go into a game, outside of which their scripts lie, so a built model's sources get a copy in the game.
       const game = join(folder, 'game')
@@ -1253,8 +1256,9 @@ result = errors`
         'print("done", name)', '',
       ].join('\n'))
       const [command = '', ...rest] = await argv(dataRoot)
-      const launch: WorkerLaunch = {
+      const launch: ScriptLaunch = {
         backend: backend === 'app' ? 'app' : 'bpy', shipped: false, repair: '', argv: [command, ...rest], env: childEnvironment(process.env), notes: [],
+        loadMs: 0, loaded: () => {},
       }
       const scripts = new BlenderScripts({ ...OPTIONS, backend, dataRoot }, { launch: async () => launch, machine: nodeMachine() })
       const blend = join(tools, 'out', 'hero.blend')
@@ -1311,15 +1315,16 @@ result = errors`
       header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34); header.write('data', 36); header.writeUInt32LE(samples.length, 40)
       await writeFile(join(media, 'voice.wav'), Buffer.concat([header, samples]))
       const [command = '', ...rest] = await argv(dataRoot)
-      const launch: WorkerLaunch = {
+      const launch: ScriptLaunch = {
         backend: backend === 'app' ? 'app' : 'bpy', shipped: false, repair: '', argv: [command, ...rest], env: childEnvironment(process.env), notes: [],
+        loadMs: 0, loaded: () => {},
       }
       const scripts = new BlenderScripts({ ...OPTIONS, backend, dataRoot }, { launch: async () => launch, machine: nodeMachine() })
       const made = await scripts.run({ script: join(media, 'make.py'), runs: [{ args: [media] }], timeoutMs: 120_000, callTimeoutMs: 240_000 }, new AbortController().signal)
       expect(made.runs[0]).toMatchObject({ status: 'finished', exitCode: 0 })
       const limits = { requestTimeoutMs: 120_000, maxTimeoutMs: 240_000 }
       const dependencies = { call: async () => null, takeNotes: () => [], stopWorker: async () => false, dataRoot, ...limits }
-      const tools = blenderTools(dependencies, scripts, OPTIONS, new SourceCopies())
+      const tools = blenderTools(dependencies, scripts, OPTIONS, new SourceCopies(), new ModelHandOvers(dataRoot))
       const edit = tools.find(tool => tool.name === 'edit_video')!
       const output = join(media, 'episode', 'devlog.mp4')
       const scenes = [

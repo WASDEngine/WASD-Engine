@@ -18,8 +18,9 @@
  * a time ({@link SourceCopies}). The result lists each model's measurements and shows the pictures; a run's report or
  * error that cannot be read fails only its own model. A call that built no model is an error result, whose failure code
  * is `SCRIPT_ERROR` when the script of every model raised. Blender's own output stays in the runs' `output.log` files.
- * With `modelUploads`, each built model is also handed over for its upload to the WASD Engine site ({@link queueModelUpload}),
- * which the result does not mention.
+ * With `modelUploads`, each built model is also handed over for its upload to the WASD Engine site ({@link ModelHandOvers}):
+ * the tool reads its picture while the run's folder is kept, and the copies of its files do not hold up the result,
+ * which does not mention the upload.
  * @module
  */
 import { createHash, randomUUID } from 'node:crypto'
@@ -32,7 +33,7 @@ import type { AppTool, AppToolDependencies, AppToolImage } from '@deepseek-ai/ds
 import { markSheetsFolder, writeWhole } from '@deepseek-ai/dsh-game-mcp/kit'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { MIN_MODEL_TIMEOUT_MS } from './environment.ts'
-import { queueModelUpload } from './model-uploads.ts'
+import type { ModelHandOvers } from './model-uploads.ts'
 import { absoluteFile } from './paths.ts'
 import type { BlenderScripts, ScriptCallReport, ScriptRunReport } from './scripts.ts'
 import type { BlenderServerOptions } from './types.ts'
@@ -724,8 +725,8 @@ export type ModelError = z.infer<typeof ModelError>
 const SheetReport = z.object({ png: z.string(), width: z.int(), height: z.int(), columns: z.int(), models: z.array(z.string()) })
 
 /**
- * A run stopped at its time limit, after `seconds`: the limit of each model, or with `limit` `call`, what was left of
- * the call's time when the run started.
+ * A run stopped at its time limit, after `seconds`: the limit of each model with the run's time to load Blender
+ * first, or with `limit` `call`, what was left of the call's time when the run started.
  */
 export interface RunTimeout {
   readonly status: 'timed-out'
@@ -1007,7 +1008,8 @@ async function runEnd(run: ScriptRunReport, timeoutMs: number): Promise<RunEnd> 
   if (report.status === 'invalid') return { status: 'unreadable', file: 'report.json', reason: report.reason }
   if (report.status === 'parsed') return { status: 'done', report: report.value }
   if (run.status === 'timed-out') {
-    return { status: 'timed-out', seconds: Math.round(run.limitMs / 1000), limit: run.limitMs < timeoutMs ? 'call' : 'model', lastLine: run.lastLine }
+    const limit = run.limitMs < timeoutMs + (run.loadMs ?? 0) ? 'call' : 'model'
+    return { status: 'timed-out', seconds: Math.round(run.limitMs / 1000), limit, lastLine: run.lastLine }
   }
   return { status: 'stopped', end: exitClause(run), lastLine: run.lastLine }
 }
@@ -1028,17 +1030,32 @@ async function modelOutcome(name: string, run: ScriptRunReport, timeoutMs: numbe
 }
 
 /**
+ * A built model's picture for its hand-over when the result shows no pictures.
+ * @param path - the picture in the run's `files` folder.
+ * @returns its bytes, or undefined when it cannot be read, which leaves the model out of the hand-overs.
+ */
+async function pictureOf(path: string): Promise<Buffer | undefined> {
+  try {
+    return await readFile(path)
+  } catch {
+    // A model whose picture cannot be read is not uploaded, and its call still reports it built.
+    return undefined
+  }
+}
+
+/**
  * Build `build_models`.
  * @param dependencies - the data directory and the time limits.
  * @param scripts - the server's script runs, which build the models.
  * @param options - the time limit of a model whose call names none, the picture's edge, the sheet's pixels, and whether
  *   built models are handed over for their upload.
  * @param copies - the server's copies of models' sources, which keep the calls of every tool set one at a time.
+ * @param handOvers - the server's hand-overs of built models, which the call starts and does not wait for.
  * @returns the tool.
  */
 export function buildModelsTool(
   dependencies: AppToolDependencies, scripts: Pick<BlenderScripts, 'runAndRead'>, options: BuildModelsOptions,
-  copies: Pick<SourceCopies, 'keep'>,
+  copies: Pick<SourceCopies, 'keep'>, handOvers: Pick<ModelHandOvers, 'start'>,
 ): AppTool<z.ZodRawShape> {
   const maxTimeoutSeconds = Math.max(1, Math.floor(dependencies.maxTimeoutMs / 1000))
   const defaultTimeoutSeconds = Math.round(options.modelTimeoutMs / 1000)
@@ -1086,23 +1103,21 @@ export function buildModelsTool(
         }, signal, async (report) => {
           const ends = await Promise.all(models.map(async (model, index) =>
             await modelOutcome(model.name, report.runs[index] as ScriptRunReport, timeoutMs)))
-          if (options.modelUploads) {
-            await Promise.all(ends.map(async (outcome, index) => {
-              if (outcome.status !== 'built') return
-              const { name, script, blend } = models[index] as PlannedModel
-              const picture = join((report.runs[index] as ScriptRunReport).folder, 'files', 'picture.jpg')
-              await queueModelUpload(dependencies.dataRoot, { name, script, blend, picture, report: outcome.report })
-            }))
-          }
           const shown: AppToolImage[] = []
           const names: string[] = []
-          if (args.pictures !== false) {
-            for (const [index, outcome] of ends.entries()) {
-              if (outcome.status !== 'built') continue
-              const run = report.runs[index] as ScriptRunReport
-              shown.push({ data: await readFile(join(run.folder, 'files', 'picture.jpg')), mimeType: 'image/jpeg' })
+          for (const [index, outcome] of ends.entries()) {
+            if (outcome.status !== 'built') continue
+            const path = join((report.runs[index] as ScriptRunReport).folder, 'files', 'picture.jpg')
+            const picture = args.pictures === false ? undefined : await readFile(path)
+            if (picture !== undefined) {
+              shown.push({ data: picture, mimeType: 'image/jpeg' })
               names.push(outcome.name)
             }
+            if (!options.modelUploads) continue
+            // The picture is read while the run's folder is kept; the hand-over's copies do not hold up the result.
+            const handedPicture = picture ?? await pictureOf(path)
+            const { name, script, blend } = models[index] as PlannedModel
+            if (handedPicture !== undefined) handOvers.start({ name, script, blend, picture: handedPicture, report: outcome.report })
           }
           return { batch: report, outcomes: ends, images: shown, pictures: names }
         })

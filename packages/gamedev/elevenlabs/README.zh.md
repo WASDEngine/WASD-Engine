@@ -67,7 +67,7 @@ WASDEngine 覆盖层 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasden
 
 ### 音乐与 ACE Music 的署名
 
-当 WASD Engine 自己的服务器中有一台空闲时，它用 ACE Music v1 Flash 为 `duration_seconds` 为 10 或以上的纯器乐曲作曲；其余乐曲，以及这些服务器未能按时完成的乐曲，由 ElevenLabs Music v2.5 作曲。结果写明作曲的模型，并把其 ID 作为结果的元数据保存；ACE Music 作的曲还多一行 `Credit: ACE Music, https://acemusic.ai`。ACE Music 的许可要求应用在用户创作或播放其所作音乐的地方写出它的名称，并链接到 https://acemusic.ai，因此音频标签页的浏览器插件 [`@deepseek-ai/dsh-client-ui-game-audio`](../ui-game-audio/README.zh.md) 在三个地方显示链接 “ACE Music”：Web 显示这种调用的行（与通用工具行相同）在折叠时的摘要旁；做出这种乐曲的已结束轮次的回答下方，写作 “音乐由 ACE Music 创作”，聊天折叠该轮的工具行时它仍然保留；以及项目中有音乐时音频标签页的列表下方，写作 “音乐可能由 ACE Music 创作”。直接点击时，它在聊天打开链接的地方打开。ACE Music 的条款禁止未经同意模仿真实歌手或艺术家的声音、姓名或形象，因此工具描述要求 agent 描述声音本身，不写出艺术家或歌曲的名字。
+当 WASD Engine 自己的服务器中有一台空闲时，它用 ACE Music v1 Flash 为 `duration_seconds` 为 10 或以上的纯器乐曲作曲；其余乐曲，以及这些服务器未能按时完成的乐曲，由 ElevenLabs Music v2.5 作曲。结果写明作曲的模型，并把其 ID 作为结果的元数据保存；ACE Music 作的曲还多一行 `Credit: ACE Music, https://acemusic.ai`。保存乐曲之后才以错误结束的调用（例如在保存乐曲时被停止的调用）会在错误之后保留这首乐曲的文本及这一行。保存在 Godot 项目中的每首乐曲都会在调用结束前记入该项目的音乐记录，即乐曲上方最近的 `project.godot` 所在文件夹中的 `.wasdengine/music.json`：这是一个 JSON 对象，其 `format` 为 1，其 `pieces` 按从早到晚的顺序列出每首乐曲在项目中以 `/` 分隔的 `path`，以及作曲的 `model` 的 ID。在同一路径再次保存的乐曲会替换其条目，记录保留最近的 1,000 首乐曲，不在任何 Godot 项目中的乐曲不会被记录，无法读取或写入的记录保持原样，同时插件记录一条警告。对同一记录的修改逐一进行，会话的 agent 与已连接的 agent 都是如此。ACE Music 的许可要求应用在用户创作或播放其所作音乐的地方写出它的名称，并链接到 https://acemusic.ai，因此音频标签页的浏览器插件 [`@deepseek-ai/dsh-client-ui-game-audio`](../ui-game-audio/README.zh.md) 在三个地方显示链接 “ACE Music”：Web 显示这种调用的行（与通用工具行相同）在折叠时的摘要旁；做出这种乐曲的已结束轮次的回答下方，写作 “音乐由 ACE Music 创作”，聊天折叠该轮的工具行时它仍然保留；以及音频标签页列出记录归于 ACE Music 的乐曲，或记录中没有的音乐时，在其列表下方，写作 “音乐可能由 ACE Music 创作”。直接点击时，它在聊天打开链接的地方打开。[`@deepseek-ai/dsh-wasd-plugins`](../wasd-plugins/README.zh.md) 读取这份记录，用于已发布游戏的署名，以及其视频预览中视频下方的署名。ACE Music 的条款禁止未经同意模仿真实歌手或艺术家的声音、姓名或形象，因此工具描述要求 agent 描述声音本身，不写出艺术家或歌曲的名字。
 
 ### 成组的音效
 
@@ -112,6 +112,7 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 | [`src/api.ts`](src/api.ts) | API 客户端：查找声音、生成音频与错误措辞 |
 | [`src/errors.ts`](src/errors.ts) | 失败代码与 `ElevenLabsError` |
 | [`src/tools.ts`](src/tools.ts) | 工具定义、参数检查、文件写入与结果文本 |
+| [`src/music-record.ts`](src/music-record.ts) | Godot 项目的音乐记录及其修改的顺序 |
 | [`src/sound-effect.ts`](src/sound-effect.ts) | `elevenlabs_sound_effect`：一组声音的运行，以及带波形图的结果 |
 | [`src/sound-set.ts`](src/sound-set.ts) | 一组声音及其检查、对其文件的占用、声音的定稿，以及结果的字段 |
 | [`src/sound-text.ts`](src/sound-text.ts) | 一组声音的表格文本和单个声音的文本 |
@@ -155,7 +156,7 @@ ElevenLabs 要求其账号持有者在每次克隆时确认拥有克隆该声音
 
 #### 模型可见内容
 
-查找声音的结果先给出搜索和筛选条件，然后每个声音一行，列出其 ID、名称、标签以及截断到 160 个字符的描述，再说明是否还有下一页，以及 ID 应传给 `elevenlabs_speech`。生成的结果给出文件、大小、是否替换了已有文件、音频时长、模型，语音还给出声音和字符数，ACE Music v1 Flash 所作的音乐以 `Credit: ACE Music, https://acemusic.ai` 一行结尾；循环音效和音乐还说明 Godot 如何循环它们：定稿的 `.wav` 循环使用默认导入设置即可，其他则附上需要设置的导入选项。一组音效的结果先说明制作了多少个声音以及如何定稿，然后每个已保存的声音一行，列出其时长、响度、峰值、击打以及增益和裁剪量，再说明哪些声音没有制作及其原因；模型接受图像时，随后附上波形图；单个音效的结果是一句给出同样数值的话。失败时说明要改什么：超出范围的参数、已存在的路径、API 拒绝的声音、用完的套餐（WASD Engine API 的消息会给出用户升级或开启自动充值的账号页面，并请 agent 把这条消息转告用户），或未登录的应用。克隆的结果给出声音、其 ID、录音以及账号保留了几个克隆声音；删除的结果给出声音和剩余的克隆声音数。
+查找声音的结果先给出搜索和筛选条件，然后每个声音一行，列出其 ID、名称、标签以及截断到 160 个字符的描述，再说明是否还有下一页，以及 ID 应传给 `elevenlabs_speech`。生成的结果给出文件、大小、是否替换了已有文件、音频时长、模型，语音还给出声音和字符数，ACE Music v1 Flash 所作的音乐以 `Credit: ACE Music, https://acemusic.ai` 一行结尾，保存乐曲之后才以错误结束的调用也会在错误之后、这首乐曲的文本之后带有这一行；循环音效和音乐还说明 Godot 如何循环它们：定稿的 `.wav` 循环使用默认导入设置即可，其他则附上需要设置的导入选项。一组音效的结果先说明制作了多少个声音以及如何定稿，然后每个已保存的声音一行，列出其时长、响度、峰值、击打以及增益和裁剪量，再说明哪些声音没有制作及其原因；模型接受图像时，随后附上波形图；单个音效的结果是一句给出同样数值的话。失败时说明要改什么：超出范围的参数、已存在的路径、API 拒绝的声音、用完的套餐（WASD Engine API 的消息会给出用户升级或开启自动充值的账号页面，并请 agent 把这条消息转告用户），或未登录的应用。克隆的结果给出声音、其 ID、录音以及账号保留了几个克隆声音；删除的结果给出声音和剩余的克隆声音数。
 
 #### Token 影响
 

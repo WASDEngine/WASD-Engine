@@ -13,8 +13,9 @@
  * credits, and once it bought all it may this window, says so and offers no recharge. A failed auto recharge charge's
  * reason shows under the text. On Desktop the plans page opens in the app's account page view, which reads the account
  * again once it closes; an offer's page, and on the Web every page, opens in the browser, and the app reads the account
- * again each time it regains focus. The tile cannot be dismissed; once the account has usage again, it shrinks to one
- * line that says why the turn stopped.
+ * again each time it regains focus, until the usage is back, and after the card page also until auto recharge reads as
+ * on or at its cap. The tile cannot be dismissed; once the account has usage again, it shrinks to one line that says
+ * why the turn stopped.
  * {@link WasdengineQuotaHandoff} takes down the refused turn's quota notice while the account reads as used up, so
  * upstream's quota Modal does not show.
  */
@@ -270,7 +271,10 @@ export function WasdengineUsageTile({
   // A page opened in the browser: the app reads the account each time it regains focus, until the usage is back.
   const [awaitingReturn, setAwaitingReturn] = useState(false)
   const usedUp = allowance !== undefined
-  const recharge = useAutoRechargeChange(allowance?.autoRecharge?.enabled === true, setAutoRecharge, refreshAccount)
+  // The tile offers auto recharge while the usage is used up and auto recharge is off and below its cap; the card page
+  // it opened, and the reads on focus that follow it, end with that offer.
+  const offersRecharge = allowance !== undefined && rechargeStateOf(allowance.autoRecharge) === 'offer'
+  const recharge = useAutoRechargeChange(offersRecharge, setAutoRecharge, refreshAccount)
   useEffect(() => () => { releasePage.current?.(); releasePage.current = undefined }, [])
   useEffect(() => { if (!usedUp) setAwaitingReturn(false) }, [usedUp])
   useEffect(() => {
@@ -310,8 +314,6 @@ export function WasdengineUsageTile({
   const next = allowance.nextPlan
   const terms = termsOf(proOffer, next, t)
   const failure = allowance.autoRecharge?.failure
-  // The top plan's offer is auto recharge itself; every other plan's button opens its upgrade, beside auto recharge.
-  const offersRecharge = rechargeState === 'offer'
   const rechargeTerms = offersRecharge ? rechargeTermsOf(offer, allowance.autoRecharge?.price, t) : undefined
   const rechargeButton = (variant: 'primary' | 'outline') => (
     <Button variant={variant} size="sm" disabled={recharge.requested !== undefined} onClick={turnOn}
@@ -320,6 +322,7 @@ export function WasdengineUsageTile({
     </Button>
   )
   const upgradeLabel = upgradeLabelOf(offer, proOffer, t)
+  // The top plan's offer is auto recharge itself; every other plan's button opens its upgrade, beside auto recharge.
   const upgrades = opens && (offer !== 'recharge' || rechargeState === 'capped' || rechargeState === 'none')
   return (
     <section className={css.card} aria-labelledby={titleId} data-wasdengine-usage-tile={offer}>

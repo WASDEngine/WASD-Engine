@@ -493,6 +493,21 @@ posix('messages and requests', () => {
     expect(run.view().phase).toBe('running')
   })
 
+  it('counts the game\'s silence from a silence check that came a second late, as after the computer slept, and keeps the game', async () => {
+    // The game sends nothing after its first status until 2.6 s after the wait's arrival, then answers the wait.
+    const { run } = await running({ game: { busy: { on: 'wait', ms: 2600, reportAfterMs: 60_000 } } }, { requestTimeoutMs: 2000 })
+    await tick(100)
+    const waited = run.wait({ seconds: 0.05 }, signal)
+    // The Host runs nothing for 2.3 s, as while the computer sleeps, so the silence check due after a second comes 1.3 s
+    // late; the game, whose silence then passed requestTimeoutMs, gets requestTimeoutMs from then.
+    const until = Date.now() + 2300
+    while (Date.now() < until) {
+      // The Host does not run.
+    }
+    expect(await waited).toMatchObject({ seconds: 0.05, timedOut: false })
+    expect(run.view().phase).toBe('running')
+  })
+
   it('waits through a frame that the game reports busy, with its instantaneous requests, and warns of the long frame', async () => {
     // The frame outlasts the evaluation's first deadline, at 1 s.
     const { run } = await running({ game: { busy: { on: 'wait', ms: 1500 } } }, { requestTimeoutMs: 1000 })
@@ -818,6 +833,17 @@ posix('ending', () => {
     await expect(run.wait({ seconds: 5 }, signal)).rejects.toThrow(new GodotRunStateError(message))
     await run.whenEnded()
     expect(run.view()).toMatchObject({ phase: 'exited', exitCode: 0, message })
+  })
+
+  it('reads the last logs and the reason to quit that the connection holds once the game exited, also while reading was held', async () => {
+    const { run } = await running({
+      game: { selfExitAfterMs: 300, exitCause: 'window', exitLogs: [{ level: 'stdout', message: 'saved the game', time_ms: 5 }] },
+    })
+    // A recording holds reading, and never releases it.
+    run.holdReading()
+    await run.whenEnded()
+    expect(run.view()).toMatchObject({ phase: 'exited', exitCode: 0, message: 'The game\'s window was closed, which quit the game.' })
+    expect(run.logs.filter(entry => entry.message === 'saved the game')).toHaveLength(1)
   })
 
   it('gives no reason for a game that quit without saying why, or that the Host stopped', async () => {

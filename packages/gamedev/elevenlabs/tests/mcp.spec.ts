@@ -121,6 +121,21 @@ describe('the ElevenLabs tools over WASD Engine\'s MCP server', () => {
     expect(api.requests.map(request => [request.path, request.token])).toEqual([['/v1/audio/voices', TOKEN], ['/v1/audio/speech', TOKEN]])
   }, TIMEOUT)
 
+  it('saves music at the absolute path with ACE Music\'s credit, and records its model in its Godot project\'s music record', async () => {
+    const { client, api, work } = await connected()
+    await mkdir(join(work, 'game'), { recursive: true })
+    await writeFile(join(work, 'game', 'project.godot'), '')
+    api.model = 'ace-music-v1-flash'
+    const path = join(work, 'game', 'audio', 'music', 'theme.mp3')
+    const music = await client.callTool({ name: 'call_game_tool', arguments: { name: 'elevenlabs_music', arguments: { prompt: 'calm lofi', path } } })
+    expect(music.isError).toBeFalsy()
+    expect(text(music)).toContain('\nCredit: ACE Music, https://acemusic.ai')
+    expect(await readFile(path)).toEqual(MP3)
+    expect(JSON.parse(await readFile(join(work, 'game', '.wasdengine', 'music.json'), 'utf8'))).toEqual({
+      format: 1, pieces: [{ path: 'audio/music/theme.mp3', model: 'ace-music-v1-flash' }],
+    })
+  }, TIMEOUT)
+
   it('makes a set in an absolute folder, and sends its table and then its picture', async () => {
     const { client, api, work } = await connected()
     const folder = join(work, 'game', 'audio', 'sfx')

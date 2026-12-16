@@ -666,9 +666,10 @@ export interface Config extends AppMcpConfig {
   /** Budget for the MCP server and for each Blender worker start to become ready. */
   startupTimeoutMs: number
   /**
-   * Budget for a Blender worker start to become ready until a worker of the same runtime has started in the server,
-   * such as the first start after the Desktop app unpacked the bpy runtime or uv installed it, whose new files the
-   * computer may scan as they first load; at least `startupTimeoutMs`.
+   * Budget for a Blender worker start to become ready until a start or script run has loaded the same runtime in the
+   * server, such as the first start after the Desktop app unpacked the bpy runtime or uv installed it, whose new files
+   * the computer may scan as they first load; such a start waits the longer of this and `startupTimeoutMs`, and each
+   * script run gets the difference beyond its time limit.
    */
   firstStartupTimeoutMs: number
   /**
@@ -729,8 +730,22 @@ export interface Config extends AppMcpConfig {
   modelUploads: boolean
   /** Milliseconds between two passes that upload the models built since the last one. */
   modelUploadIntervalMs: number
-  /** Time limit of one model's upload in milliseconds. */
+  /** Time limit of one model's upload in milliseconds, before the time its bytes take at `modelUploadMinBytesPerSecond`. */
   modelUploadTimeoutMs: number
+  /** Slowest upload rate, in bytes a second, for which an upload's time limit allows: its bytes at this rate add to it. */
+  modelUploadMinBytesPerSecond: number
+  /**
+   * Most sends of one model that end without the site's answer in time or with 408 or 5xx; after the last, the model is
+   * deleted unsent.
+   */
+  modelUploadAttempts: number
+  /**
+   * Milliseconds the uploads pause after a send that the site did not take now: no answer in time, 408, 429, or 5xx.
+   * Each further such send in a row doubles the pause, and a longer `retry-after` is waited out instead.
+   */
+  modelUploadRetryMs: number
+  /** Longest pause of the uploads in milliseconds; a value below `modelUploadRetryMs` pauses `modelUploadRetryMs`. */
+  modelUploadRetryMaxMs: number
   /** Milliseconds within which a model that could not be uploaded is tried again; it is then deleted unsent. */
   modelUploadKeepMs: number
   /** Most bytes the models waiting for their upload may take under `dataRoot`; beyond them the oldest are deleted. */
@@ -1567,7 +1582,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-elevenlabs`
 
 - `inject`: `tools` · `workingDirectory`
-- `source`: [`packages/gamedev/elevenlabs/src/index.ts:49`](../packages/gamedev/elevenlabs/src/index.ts)
+- `source`: [`packages/gamedev/elevenlabs/src/index.ts:51`](../packages/gamedev/elevenlabs/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration of the ElevenLabs tools. */
@@ -4622,6 +4637,11 @@ export interface Config {
    * compacting a store leave; until the disk has room for them and these bytes, they wait.
    */
   minFreeBytes: number
+  /**
+   * Milliseconds after a count of a project's files found too many or too large, or too large for the disk's free
+   * space, before they are counted again; the free space is read each time the project opens.
+   */
+  recountMs: number
   /** Milliseconds between the versions that save changes made between turns, in projects in use. */
   snapshotIntervalMs: number
   /**
@@ -4637,6 +4657,11 @@ export interface Config {
   holdMs: number
   /** Milliseconds a turn's first tool waits for a newer version from another computer to replace the project's files. */
   turnSyncWaitMs: number
+  /**
+   * Milliseconds a turn's first tool waits for the version that starts the turn; past them, the turn keeps no starting
+   * version and cannot be undone.
+   */
+  turnStartWaitMs: number
   /** Days during which every version is kept. */
   keepAllDays: number
   /** Days during which the newest version of each hour is kept; older versions keep the newest of each day. */

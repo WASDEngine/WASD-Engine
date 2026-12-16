@@ -178,6 +178,8 @@ export const en = {
   'video.unplayable': 'This video cannot play here. Its format may not be supported.',
   'video.unreachable': 'This window cannot play videos.',
   'video.retry': 'Retry',
+  'video.aceMusic': 'Music may be composed with {name}',
+  'video.aceMusicName': 'ACE Music',
 } satisfies Record<string, string>
 
 /** Keys of WASD Engine Plugins' browser copy. */
@@ -361,6 +363,8 @@ export const zh = {
   'video.unplayable': '此视频无法在这里播放，可能不支持它的格式。',
   'video.unreachable': '此窗口无法播放视频。',
   'video.retry': '重试',
+  'video.aceMusic': '音乐可能由 {name} 创作',
+  'video.aceMusicName': 'ACE Music',
 } satisfies Record<WasdPluginsUiKey, string>
 
 /** Japanese copy. */
@@ -534,6 +538,8 @@ export const ja = {
   'video.unplayable': 'この動画はここでは再生できません。形式に対応していない可能性があります。',
   'video.unreachable': 'このウィンドウでは動画を再生できません。',
   'video.retry': '再試行',
+  'video.aceMusic': '音楽は {name} で作曲される場合があります',
+  'video.aceMusicName': 'ACE Music',
 } satisfies Record<WasdPluginsUiKey, string>
 
 /** Spanish copy. */
@@ -707,6 +713,8 @@ export const es = {
   'video.unplayable': 'Este vídeo no se puede reproducir aquí. Puede que su formato no sea compatible.',
   'video.unreachable': 'Esta ventana no puede reproducir vídeos.',
   'video.retry': 'Reintentar',
+  'video.aceMusic': 'La música puede componerse con {name}',
+  'video.aceMusicName': 'ACE Music',
 } satisfies Record<WasdPluginsUiKey, string>
 
 /** French copy. */
@@ -880,6 +888,8 @@ export const fr = {
   'video.unplayable': 'Cette vidéo ne peut pas être lue ici. Son format n’est peut-être pas pris en charge.',
   'video.unreachable': 'Cette fenêtre ne peut pas lire de vidéos.',
   'video.retry': 'Réessayer',
+  'video.aceMusic': 'La musique peut être composée avec {name}',
+  'video.aceMusicName': 'ACE Music',
 } satisfies Record<WasdPluginsUiKey, string>
 
 /** German copy. */
@@ -1053,6 +1063,8 @@ export const de = {
   'video.unplayable': 'Dieses Video kann hier nicht abgespielt werden. Sein Format wird möglicherweise nicht unterstützt.',
   'video.unreachable': 'Dieses Fenster kann keine Videos abspielen.',
   'video.retry': 'Erneut versuchen',
+  'video.aceMusic': 'Musik kann mit {name} komponiert werden',
+  'video.aceMusicName': 'ACE Music',
 } satisfies Record<WasdPluginsUiKey, string>
 
 /** Russian copy. */
@@ -1226,6 +1238,8 @@ export const ru = {
   'video.unplayable': 'Это видео нельзя воспроизвести здесь. Возможно, его формат не поддерживается.',
   'video.unreachable': 'В этом окне нельзя воспроизводить видео.',
   'video.retry': 'Повторить',
+  'video.aceMusic': 'Музыка может быть создана с помощью {name}',
+  'video.aceMusicName': 'ACE Music',
 } satisfies Record<WasdPluginsUiKey, string>
 
 /** Portuguese copy. */
@@ -1399,4 +1413,6 @@ export const pt = {
   'video.unplayable': 'Este vídeo não pode ser reproduzido aqui. O formato dele pode não ser compatível.',
   'video.unreachable': 'Esta janela não pode reproduzir vídeos.',
   'video.retry': 'Tentar novamente',
+  'video.aceMusic': 'A música pode ser composta com {name}',
+  'video.aceMusicName': 'ACE Music',
 } satisfies Record<WasdPluginsUiKey, string>

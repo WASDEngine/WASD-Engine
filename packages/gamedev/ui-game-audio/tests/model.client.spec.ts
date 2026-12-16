@@ -10,6 +10,7 @@ import { clockText, decibelText, kilohertzText, lengthValue } from '../src/clien
 import { waveformPath, waveformPeaks } from '../src/client/peaks.ts'
 import { listRows, shownSounds, soundItems, stepSound } from '../src/client/rows.ts'
 import { scanSounds, type SoundEntry, type SoundScan } from '../src/client/scan.ts'
+import { joinedMusic, recordedMusic } from '../src/client/music-record.ts'
 import { AudioSource } from '../src/client/source.ts'
 import { FRESH_SCAN_MS } from '@deepseek-ai/dsh-client-ui-game-assets/client/project-tab'
 import { FakeAudioBuffer } from './webaudio.client.ts'
@@ -44,7 +45,7 @@ describe('scanSounds', () => {
     const list = vi.fn(async (path: string) => listing(path))
     const result = await scanSounds(list, { maxFolders: 100, maxSounds: 100 }, new AbortController().signal)
     expect(result.ok && result.value.sounds.map(sound => sound.path)).toEqual(['title.ogg', 'audio/theme.mp3', 'audio/sfx/coin.wav', 'audio/sfx/jump.wav', 'audio/voice/hello.wav'])
-    expect(result.ok && result.value).toMatchObject({ truncated: false, unreadable: 0 })
+    expect(result.ok && result.value).toMatchObject({ truncated: false, unreadable: 0, projects: [''] })
     expect(list.mock.calls.map(call => call[0]).sort()).toEqual(['.', 'audio', 'audio/sfx', 'audio/voice'])
   })
 
@@ -68,6 +69,7 @@ describe('the list rows', () => {
     sounds: [entry('title.ogg', 10), entry('audio/theme.mp3', 10), entry('audio/sfx/coin.wav', 10), entry('audio/sfx/jump.wav', 10), entry('audio/voice/hello.wav', 10)],
     truncated: false,
     unreadable: 0,
+    projects: [],
   }
 
   it('gives each sound its kind, from its path or, once its headers were read, its length', () => {
@@ -110,7 +112,7 @@ describe('AudioSource', () => {
       ok: true, value: { path: '', entries: Object.entries(sizes).map(([name, size]) => ({ name, type: 'file' as const, size })), truncated: false },
     }))
     const probe = vi.fn(async (sound: SoundEntry) => ({ format: 'WAV', seconds: (sound.bytes ?? 0) / 10 }))
-    const source = new AudioSource(list, probe, { maxFolders: 10, maxSounds: 10 }, () => clock, () => {})
+    const source = new AudioSource(list, probe, async () => new Map(), { maxFolders: 10, maxSounds: 10 }, () => clock, () => {})
     source.refresh()
     await vi.waitFor(() => { expect(source.probes.getSnapshot().size).toBe(2) })
     expect(source.probes.getSnapshot().get('b.wav')).toEqual({ bytes: 20, probe: { format: 'WAV', seconds: 2 } })
@@ -133,7 +135,7 @@ describe('AudioSource', () => {
     let fail = false
     const source = new AudioSource(async () => fail
       ? { ok: false, error: new RemoteError('workspace-file/not-found', 'gone', { path: '.' }) }
-      : { ok: true, value: { path: '', entries: [], truncated: false } }, async () => undefined, { maxFolders: 1, maxSounds: 1 }, () => 0, () => {})
+      : { ok: true, value: { path: '', entries: [], truncated: false } }, async () => undefined, async () => new Map(), { maxFolders: 1, maxSounds: 1 }, () => 0, () => {})
     source.rescan()
     await vi.waitFor(() => { expect(source.scanState.getSnapshot().status).toBe('ready') })
     fail = true
@@ -154,6 +156,33 @@ describe('AudioSource', () => {
     source.close()
     source.rescan()
     expect(source.scanState.getSnapshot().status).toBe('failed')
+  })
+
+  it('reads the music records of the walk\'s projects after each walk, a path that any of them credits to ACE Music staying ACE Music\'s', async () => {
+    const list = vi.fn(async (path: string) => listing(path))
+    const records: Record<string, string> = {
+      '': JSON.stringify({ format: 1, pieces: [{ path: 'Audio/Theme.mp3', model: 'ace-music-v1-flash' }, { path: 'title.ogg', model: 'music_v2_5' }] }),
+    }
+    const read = vi.fn(async (folder: string) => recordedMusic(folder, records[folder] ?? 'missing'))
+    const source = new AudioSource(list, async () => undefined, read, { maxFolders: 10, maxSounds: 10 }, () => 0, () => {})
+    source.rescan()
+    await vi.waitFor(() => { expect(source.music.getSnapshot().size).toBe(2) })
+    expect([...source.music.getSnapshot()]).toEqual([['audio/theme.mp3', true], ['title.ogg', false]])
+    expect(read.mock.calls.map(call => call[0])).toEqual([''])
+    source.close()
+  })
+})
+
+describe('the music record', () => {
+  it('reads each piece by its workspace path without case, crediting ACE Music when any matching entry is its', () => {
+    const text = JSON.stringify({ format: 1, pieces: [
+      { path: 'music/a.mp3', model: 'ace-music-v1-flash' }, { path: 'Music/A.mp3', model: 'music_v2_5' }, { path: 'music/b.mp3', model: 'music_v2_5' },
+      { path: '', model: 'ace-music-v1-flash' }, { path: 'music/c.mp3' }, 7,
+    ] })
+    expect([...recordedMusic('games/neon', text)]).toEqual([['games/neon/music/a.mp3', true], ['games/neon/music/b.mp3', false]])
+    expect(recordedMusic('', 'not json').size).toBe(0)
+    expect(recordedMusic('', JSON.stringify({ format: 2, pieces: [{ path: 'a.mp3', model: 'ace-music-v1-flash' }] })).size).toBe(0)
+    expect([...joinedMusic([new Map([['a.mp3', true]]), new Map([['a.mp3', false], ['b.mp3', false]])])]).toEqual([['a.mp3', true], ['b.mp3', false]])
   })
 })
 

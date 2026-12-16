@@ -196,6 +196,14 @@ export interface GameAddonManagerOptions {
   readonly allowed: (id: string) => boolean
 }
 
+/** A Blender add-on whose store folders {@link GameAddonManager.refreshStore} could not bring up to the catalog. */
+export interface StoreRefreshFailure {
+  /** The catalog entry, whose folders keep what they held. */
+  readonly addon: GameAddon
+  /** Why, such as a download that failed. */
+  readonly error: unknown
+}
+
 /** Options of one installation. */
 export interface InstallOptions {
   /**
@@ -251,6 +259,16 @@ interface StoreSource {
   readonly write: (staging: string) => Promise<string[]>
   /** Runs once the store folder holds the files. */
   readonly placed?: () => Promise<void>
+}
+
+/** One store folder of a Blender add-on: the extension's or its asset pack's. */
+interface StorePart {
+  /** Absolute folder. */
+  readonly folder: string
+  /** The catalog's content of the folder; reading it downloads nothing. */
+  readonly source: () => Promise<StoreSource>
+  /** Throws when the written files cannot be the add-on. */
+  readonly check: (files: readonly string[]) => void
 }
 
 /**
@@ -920,6 +938,8 @@ export function copyVersionNote(addon: GameAddon, presence: GameAddonPresence | 
 export class GameAddonManager {
   /** The last queued write of the store index; settles without a value, whatever the write's outcome. */
   private storeIndexWrites: Promise<void> = Promise.resolve()
+  /** The last queued refresh of the store; settles without a value, whatever the refresh's outcome. */
+  private storeRefreshes: Promise<void> = Promise.resolve()
 
   /**
    * @param options - catalog, downloads, Blender store, import step, clock, change listener, and the user's switches.
@@ -1463,21 +1483,8 @@ export class GameAddonManager {
     // record's lock decides.
     this.checkConflicts(addon, await this.presence(projectDir))
     await this.writeStoreIndex(signal)
-    if (addon.archive !== undefined) {
-      const archive = addon.archive
-      await this.storeFolder(join(this.options.blenderStore, blender.module), addon, this.archiveSource(archive, signal), (files) => {
-        if (!files.includes('blender_manifest.toml') && !files.includes('__init__.py')) {
-          const root = archive.root === '' ? 'its root' : archive.root
-          throw new GameAddonError(`The archive of ${addon.title} has neither blender_manifest.toml nor __init__.py under ${root}.`, 'GAME_ADDON_CATALOG_INVALID')
-        }
-      }, signal)
-    } else if (blender.files !== undefined) {
-      const folder = join(this.catalog.dir, ...blender.files.split('/'))
-      const source = await catalogFilesSource(folder, await catalogFiles(folder))
-      await this.storeFolder(join(this.options.blenderStore, blender.module), addon, source, () => undefined, signal)
-    }
-    if (addon.assets !== undefined) {
-      await this.storeFolder(this.assetsFolder(addon), addon, this.archiveSource(addon.assets, signal), () => undefined, signal)
+    for (const part of this.storeParts(addon, blender, signal)) {
+      await this.storeFolder(part.folder, addon, await part.source(), part.check, signal)
     }
     const installed = this.installedRecord(addon, [])
     const commit = await lockRecord(projectDir, async (record): Promise<CommittedInstall> => {
@@ -1597,6 +1604,82 @@ export class GameAddonManager {
     } catch (error) {
       throw await rollback.undo(error, 'removal')
     }
+  }
+
+  /**
+   * The store folders of a Blender add-on: the extension's, from its archive or its catalog files, and its asset
+   * pack's; an add-on that ships inside Blender has neither.
+   */
+  private storeParts(addon: GameAddon, blender: NonNullable<GameAddon['blender']>, signal: AbortSignal): StorePart[] {
+    const parts: StorePart[] = []
+    const extension = join(this.options.blenderStore, blender.module)
+    if (addon.archive !== undefined) {
+      const archive = addon.archive
+      parts.push({
+        folder: extension,
+        source: () => Promise.resolve(this.archiveSource(archive, signal)),
+        check: (files) => {
+          if (!files.includes('blender_manifest.toml') && !files.includes('__init__.py')) {
+            const root = archive.root === '' ? 'its root' : archive.root
+            throw new GameAddonError(`The archive of ${addon.title} has neither blender_manifest.toml nor __init__.py under ${root}.`, 'GAME_ADDON_CATALOG_INVALID')
+          }
+        },
+      })
+    } else if (blender.files !== undefined) {
+      const files = join(this.catalog.dir, ...blender.files.split('/'))
+      parts.push({
+        folder: extension,
+        source: async () => await catalogFilesSource(files, await catalogFiles(files)),
+        check: () => undefined,
+      })
+    }
+    if (addon.assets !== undefined) {
+      const assets = addon.assets
+      parts.push({
+        folder: this.assetsFolder(addon),
+        source: () => Promise.resolve(this.archiveSource(assets, signal)),
+        check: () => undefined,
+      })
+    }
+    return parts
+  }
+
+  /**
+   * Bring the store folders that an earlier catalog filled up to this catalog, one add-on after another, so that the
+   * Blender workers of every project that installed an earlier version load the catalog's version: of each Blender
+   * add-on that the user has not turned off, each store folder whose marker names other content than the catalog's
+   * is filled again as an installation fills it, downloading an archive that the app does not ship. A folder that no
+   * installation filled stays absent. Calls run one after another.
+   * @param signal - cancellation of the downloads and of the waits for the folders' locks.
+   * @returns the add-ons whose folders could not be brought up to the catalog, each with its error, in catalog order;
+   *   each folder that could not follow keeps what it held.
+   * @throws the abort reason once `signal` aborts.
+   */
+  async refreshStore(signal: AbortSignal): Promise<StoreRefreshFailure[]> {
+    const refresh = this.storeRefreshes.then(async () => await this.refreshOutdated(signal))
+    this.storeRefreshes = refresh.then(() => undefined, () => undefined)
+    return await refresh
+  }
+
+  private async refreshOutdated(signal: AbortSignal): Promise<StoreRefreshFailure[]> {
+    const failures: StoreRefreshFailure[] = []
+    for (const addon of this.catalog.entries) {
+      signal.throwIfAborted()
+      const blender = addon.blender
+      if (blender === undefined || !this.options.allowed(addon.id)) continue
+      try {
+        for (const part of this.storeParts(addon, blender, signal)) {
+          if (!await exists(part.folder)) continue
+          const source = await part.source()
+          if (markedSha256(await readText(join(part.folder, STORE_MARKER))) === source.sha256) continue
+          await this.storeFolder(part.folder, addon, source, part.check, signal)
+        }
+      } catch (error) {
+        signal.throwIfAborted()
+        failures.push({ addon, error })
+      }
+    }
+    return failures
   }
 
   /** The folder of a Blender add-on's asset pack. */

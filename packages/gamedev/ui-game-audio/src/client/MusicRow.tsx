@@ -1,7 +1,8 @@
 /**
  * The transcript row of the ElevenLabs plugin's `elevenlabs_music` calls. It looks like the generic tool row: its icon
  * and title, the tool name and the prompt's first line as the summary, a failure's first line in its place, and the
- * call's input and output when expanded. When the result's metadata says that ACE Music composed the music, the row adds
+ * call's input and output when expanded. When the result's metadata says that ACE Music composed the music, or its text
+ * credits ACE Music, as the text of a call that ended in an error after it saved its piece does, the row adds
  * a link to ACE Music beside the summary, outside the disclosure target, as ACE Music's license asks of every interface
  * that shows music it made.
  */
@@ -11,7 +12,7 @@ import type { ToolCallOwnerProps, ToolCallPhaseProps } from '@deepseek-ai/dsh-cl
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { AceMusicLink } from './AceMusicCredit.tsx'
 import type { GameAudioLocaleKey, NS } from './locales.ts'
-import { composedByAceMusic, MUSIC_TOOL } from './music-tool.ts'
+import { composedByAceMusic, creditsAceMusic, MUSIC_TOOL } from './music-tool.ts'
 import css from './MusicRow.module.css'
 
 /** Props the row reads: the tool view's owner share and the copy. */
@@ -108,7 +109,8 @@ export function musicRowModel(view: ToolCallPhaseProps): MusicRowModel {
     summary: summaryOf(argsRaw, block.callId),
     input: argsRaw === '' ? null : argsRaw,
     output: outputOf(block),
-    aceMusic: state === 'ok' && composedByAceMusic(block.meta),
+    // A call that ended in an error after it saved its piece keeps ACE Music's credit line after the error.
+    aceMusic: (state === 'ok' && composedByAceMusic(block.meta)) || creditsAceMusic(block.content),
   }
 }
 

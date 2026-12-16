@@ -11,7 +11,7 @@ import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { signalProcessGroup, type MachineResources } from '@deepseek-ai/dsh-app-mcp'
-import type { WorkerLaunch } from '../src/environment.ts'
+import type { ScriptLaunch } from '../src/environment.ts'
 import { BlenderScriptError, BlenderScripts, runFolderName, type ScriptCall, type ScriptCallReport } from '../src/scripts.ts'
 import type { BlenderServerOptions } from '../src/types.ts'
 
@@ -73,8 +73,9 @@ function machine(available = 8 * GiB): MachineResources {
   return { totalMemoryBytes: 16 * GiB, cores: 8, availableMemoryBytes: () => available }
 }
 
-const LAUNCH: WorkerLaunch = {
+const LAUNCH: ScriptLaunch = {
   backend: 'bpy', shipped: true, repair: '', argv: [process.execPath, FAKE_RUN], env: { PATH: process.env.PATH ?? '' }, notes: ['Unpacked bpy.'],
+  loadMs: 0, loaded: () => {},
 }
 
 function scripts(overrides: Partial<BlenderServerOptions> = {}, resources = machine()): BlenderScripts {
@@ -227,6 +228,27 @@ describe('BlenderScripts', () => {
     expect(report.runs[1]).toMatchObject({ reason: 'The call\'s 60 seconds ran out before the run could start.' })
   })
 
+  it('gives each run its launch\'s time to load Blender first beyond its time limit, within the call\'s, and records each run that ended', async () => {
+    const script = await plan('ok.json', {})
+    const loaded = vi.fn()
+    const launch: ScriptLaunch = { ...LAUNCH, loadMs: 20_000, loaded }
+    const runner = new BlenderScripts(options(), { launch: async () => launch, machine: machine() })
+    const report = await runner.run(call(script, { runs: [{ args: [] }, { args: [] }] }), signal())
+    expect(report.runs.map(run => [run.status, run.limitMs, run.loadMs])).toEqual([['finished', 50_000, 20_000], ['finished', 50_000, 20_000]])
+    expect(loaded).toHaveBeenCalledTimes(2)
+    const capped = await runner.run(call(script, { callTimeoutMs: 40_000 }), signal())
+    expect(capped.runs[0]!.limitMs).toBeGreaterThan(39_000)
+    expect(capped.runs[0]!.limitMs).toBeLessThanOrEqual(40_000)
+    // A run that does not start loads nothing.
+    const short = new BlenderScripts(options({ minAvailableMemoryBytes: GiB }), { launch: async () => launch, machine: machine(GiB / 2) })
+    expect((await short.run(call(script), signal())).runs[0]!.status).toBe('not-started')
+    expect(loaded).toHaveBeenCalledTimes(3)
+    // A launch without time to load gives each run the call's time limit alone.
+    const plain = await scripts().run(call(script), signal())
+    expect(plain.runs[0]!.limitMs).toBe(30_000)
+    expect(plain.runs[0]!.loadMs).toBeUndefined()
+  })
+
   it('gives each run scriptCores threads for the model library when scriptCores is above 0', async () => {
     const script = await plan('threads.json', {})
     const report = await scripts({ scriptCores: 3 }).run(call(script), signal())
@@ -329,7 +351,7 @@ describe('BlenderScripts', () => {
 
   it('says why a run could not start', async () => {
     const script = await plan('ok.json', {})
-    const missing: WorkerLaunch = { ...LAUNCH, argv: [join(root, 'no-such-blender')] }
+    const missing: ScriptLaunch = { ...LAUNCH, argv: [join(root, 'no-such-blender')] }
     const report = await new BlenderScripts(options(), { launch: async () => missing, machine: machine() }).run(call(script), signal())
     expect(report.runs[0]).toMatchObject({ status: 'not-started' })
     expect(report.runs[0]!.reason).toMatch(/^The run could not start: spawn .*no-such-blender ENOENT$/u)

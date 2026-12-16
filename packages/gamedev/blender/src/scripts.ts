@@ -6,9 +6,10 @@
  * of its own in `script-runs/` under `dataRoot`: `summary.json`, and one folder per run with its `output.log` and
  * `files`, the folder that `WASD_OUTPUT_DIR` names. The runs of every call share the server's run slots, as many as
  * the computer's memory and processors allow, and a run starts only while the computer has the memory available that a
- * worker start needs. On POSIX each run leads its own process group, so a run that ends, times out, or is cancelled
- * takes the processes it started with it; a run stopped by its time limit, by cancellation, or by the server's close
- * also ends when processes outside its group hold its output open.
+ * worker start needs. The runs of an executable that no worker start or earlier run has loaded in the server get the
+ * time to load it first beyond their time limits ({@link ScriptLaunch}). On POSIX each run leads its own process group,
+ * so a run that ends, times out, or is cancelled takes the processes it started with it; a run stopped by its time
+ * limit, by cancellation, or by the server's close also ends when processes outside its group hold its output open.
  * @module
  */
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -20,7 +21,8 @@ import {
   abortError, listFolderFiles, lowMemoryMessage, memoryShortage, processLimit, signalProcessGroup, type MachineResources,
 } from '@deepseek-ai/dsh-app-mcp'
 import {
-  BLEND_FILE_VARIABLE, SCRIPT_VARIABLE, TEMP_FOLDER, tempEnvironment, THREADS_VARIABLE, USER_RESOURCES_FOLDER, type WorkerLaunch,
+  BLEND_FILE_VARIABLE, SCRIPT_VARIABLE, TEMP_FOLDER, tempEnvironment, THREADS_VARIABLE, USER_RESOURCES_FOLDER, type ScriptLaunch,
+  type WorkerLaunch,
 } from './environment.ts'
 import type { BlenderServerOptions } from './types.ts'
 
@@ -120,10 +122,15 @@ export interface ScriptRunReport extends RunFiles {
   /** Wall time of the run in milliseconds; 0 for a run that did not start. */
   readonly durationMs: number
   /**
-   * Time limit the run started with, in milliseconds: the call's `timeoutMs`, or what was left of the call's time when
-   * that was less; 0 for a run that did not start.
+   * Time limit the run started with, in milliseconds: the call's `timeoutMs` with the run's {@link loadMs}, or what was
+   * left of the call's time when that was less; 0 for a run that did not start.
    */
   readonly limitMs: number
+  /**
+   * Milliseconds beyond the call's `timeoutMs` that the run had to load Blender first, as the runs of an executable that
+   * no worker start or earlier run had loaded in the server get them; absent for other runs.
+   */
+  readonly loadMs?: number
   /** The last line the run printed, shortened to 200 characters. */
   readonly lastLine?: string
   /** Whether `output.log` reached `scriptLogBytes`, so that it lacks the later output. */
@@ -159,9 +166,10 @@ export interface BlenderScriptDependencies {
   /**
    * Prepare Blender and build the command line that runs the worker script, as for a worker start.
    * @param signal - cancels the preparation.
-   * @returns the launch; the worker script runs the script that `WASD_BLENDER_SCRIPT` names.
+   * @returns the launch, with the time its runs get to load Blender first; the worker script runs the script that
+   *   `WASD_BLENDER_SCRIPT` names.
    */
-  readonly launch: (signal: AbortSignal) => Promise<WorkerLaunch>
+  readonly launch: (signal: AbortSignal) => Promise<ScriptLaunch>
   /** The computer's memory and processors. */
   readonly machine: MachineResources
 }
@@ -462,9 +470,10 @@ export class BlenderScripts {
   }
 
   /**
-   * Run every run of a call, as many at once as the server's places allow, each within its time limit and within the
-   * call's, and write `summary.json` into the call's folder. Once this returns, a newer call may delete the folder as
-   * one of the oldest beyond `keptScriptResults`; a caller that reads the runs' files uses {@link runAndRead}.
+   * Run every run of a call, as many at once as the server's places allow, each within its time limit and the time to
+   * load Blender first that the launch gives, and within the call's, and write `summary.json` into the call's folder.
+   * Once this returns, a newer call may delete the folder as one of the oldest beyond `keptScriptResults`; a caller that
+   * reads the runs' files uses {@link runAndRead}.
    * @param call - the script, the .blend file, the runs, and the time limits.
    * @param signal - cancels the call and stops its runs.
    * @returns the runs in request order; a run that could not start says why.
@@ -547,12 +556,13 @@ export class BlenderScripts {
 
   /**
    * Run one run of a call once a place is free. The wait for a place ends at the call's deadline, so a run that other
-   * calls keep waiting reports that it did not start instead of holding up the call's report.
+   * calls keep waiting reports that it did not start instead of holding up the call's report. A run that ends records
+   * that its launch's executable is loaded.
    * @returns the run's report, and how its process ended when it started.
    * @throws the abort reason after cancellation.
    */
   private async runOne(
-    call: ScriptCall, launch: WorkerLaunch, resultsDir: string, index: number, deadline: number, signal: AbortSignal,
+    call: ScriptCall, launch: ScriptLaunch, resultsDir: string, index: number, deadline: number, signal: AbortSignal,
   ): Promise<{ readonly report: ScriptRunReport; readonly outcome?: RunOutcome }> {
     const request = call.runs[index] as ScriptRunRequest
     const named = request.name === undefined ? '' : runFolderName(request.name)
@@ -573,8 +583,9 @@ export class BlenderScripts {
         if (this.closed) return notStarted('The Blender server shut down before the run could start.')
         const shortage = memoryShortage(this.options.minAvailableMemoryBytes, this.dependencies.machine.availableMemoryBytes)
         if (shortage !== undefined) return notStarted(lowMemoryMessage('a Blender script run', shortage))
-        const limitMs = Math.min(call.timeoutMs, remaining)
+        const limitMs = Math.min(call.timeoutMs + launch.loadMs, remaining)
         const outcome = await this.startRun(call, launch, request, folder, limitMs, signal)
+        launch.loaded()
         const lastLine = outputLines(outcome.tail).findLast(line => line.trim() !== '')
         const report: ScriptRunReport = {
           ...base,
@@ -583,6 +594,7 @@ export class BlenderScripts {
           ...outcome.timedOut || outcome.signal === null ? {} : { signal: outcome.signal },
           durationMs: outcome.durationMs,
           limitMs,
+          ...launch.loadMs > 0 ? { loadMs: launch.loadMs } : {},
           ...lastLine === undefined ? {} : { lastLine: lastLine.length > LAST_LINE_CHARS ? `${lastLine.slice(0, LAST_LINE_CHARS)}…` : lastLine },
           ...outcome.cut ? { outputCut: true } : {},
           ...await listFolderFiles(join(folder, 'files'), LISTED_RUN_FILES),

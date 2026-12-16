@@ -16,8 +16,8 @@ import { GameAddonPathError, isProjectPath, within } from '../src/paths.ts'
 import { ProjectFile } from '../src/project-file.ts'
 import { GameAddonRecordError, readRecord } from '../src/record.ts'
 import {
-  catalogEntries, editableCatalogEntries, entriesWithoutConflicts, entriesWithTreeAssets, fakeDownloads, PROJECT_GODOT, scratch,
-  TREE_ASSETS_ARCHIVE, TREES_ARCHIVE, URLS, writeCatalog, writeProject, type FakeDownloads, type Scratch,
+  catalogEntries, editableCatalogEntries, entriesWithoutConflicts, entriesWithTreeAssets, fakeDownloads, pin, PROJECT_GODOT, scratch,
+  TREE_ASSETS_ARCHIVE, TREES_ARCHIVE, URLS, writeCatalog, writeProject, zip, type FakeDownloads, type Scratch,
 } from './fixtures.ts'
 
 let dir: Scratch | undefined
@@ -1300,6 +1300,88 @@ describe('GameAddonManager for Blender', () => {
     await manager.install(third, 'test-trees', {}, signal)
     expect(await readFile(join(store, 'test_trees', 'tools', 'grow.py'), 'utf8')).toBe('def grow():\n    return 2\n')
     expect(await readFile(join(store, 'test_trees', STORE_MARKER), 'utf8')).not.toBe(marker)
+  })
+
+  it('brings the store folders that an earlier catalog filled up to the catalog, and leaves the others as they are', async () => {
+    const { manager, project, store } = await setup(undefined, entriesWithTreeAssets(), { 'test-trees/setup.py': 'def setup(module, assets):\n    pass\n' })
+    await manager.install(project, 'test-trees', {}, signal)
+    const assets = join(dir!.root, 'assets')
+    const assetMarker = await readFile(join(assets, 'test-trees', STORE_MARKER), 'utf8')
+    // A later catalog pins another archive of the extension, as a runtime update does, and keeps the asset pack.
+    const updated = zip({ 'blender_manifest.toml': 'schema_version = "1.0.0"\nid = "test_trees"\n', '__init__.py': 'def register():\n    return 2\n' })
+    const updatedUrl = 'https://example.test/test_trees-2.1.0.zip'
+    const entries = entriesWithTreeAssets()
+    Object.assign(entries['test-trees'] as Record<string, unknown>, { version: '2.1.0', archive: pin(updatedUrl, updated, '') })
+    const later = join(dir!.root, 'later')
+    await mkdir(later)
+    const catalogDir = await writeCatalog(later, entries)
+    await writeFile(join(catalogDir, 'test-trees', 'setup.py'), 'def setup(module, assets):\n    pass\n')
+    const downloads = fakeDownloads({ [updatedUrl]: updated, [URLS.treeAssets]: TREE_ASSETS_ARCHIVE })
+    const off = new Set<string>(['test-trees'])
+    const options = {
+      catalog: await loadCatalog(catalogDir),
+      downloads: { cacheDir: join(dir!.root, 'archives'), fetch: downloads.fetch },
+      blenderStore: store,
+      assetsDir: assets,
+      importProject: () => Promise.resolve({ issues: [] }),
+      now: () => new Date(),
+      changed: () => {},
+      allowed: (id: string) => !off.has(id),
+    }
+    const refreshing = new GameAddonManager(options)
+    // An add-on that the user turned off keeps what the store holds.
+    expect(await refreshing.refreshStore(signal)).toEqual([])
+    expect(downloads.requests).toEqual([])
+    off.clear()
+    expect(await refreshing.refreshStore(signal)).toEqual([])
+    expect(await readFile(join(store, 'test_trees', '__init__.py'), 'utf8')).toBe('def register():\n    return 2\n')
+    expect(JSON.parse(await readFile(join(store, 'test_trees', STORE_MARKER), 'utf8'))).toEqual({ id: 'test-trees', version: '2.1.0', sha256: pin(updatedUrl, updated, '').sha256 })
+    // The asset pack was current, so only the extension's archive was downloaded; a second refresh finds nothing to do.
+    expect(await readFile(join(assets, 'test-trees', STORE_MARKER), 'utf8')).toBe(assetMarker)
+    expect(downloads.requests).toEqual([updatedUrl])
+    expect(await refreshing.refreshStore(signal)).toEqual([])
+    expect(downloads.requests).toEqual([updatedUrl])
+    // A folder that no installation filled stays absent, also beside one that does not hold the catalog's content.
+    await rm(join(assets, 'test-trees'), { recursive: true })
+    await writeFile(join(store, 'test_trees', STORE_MARKER), `${JSON.stringify({ id: 'test-trees', version: '2.0.0', sha256: 'older' })}\n`)
+    expect(await refreshing.refreshStore(signal)).toEqual([])
+    expect(downloads.requests).toEqual([updatedUrl, updatedUrl])
+    await expect(readdir(join(assets, 'test-trees'))).rejects.toMatchObject({ code: 'ENOENT' })
+    const empty = new GameAddonManager({ ...options, blenderStore: join(dir!.root, 'empty-store'), assetsDir: join(dir!.root, 'empty-assets') })
+    expect(await empty.refreshStore(signal)).toEqual([])
+    expect(downloads.requests).toEqual([updatedUrl, updatedUrl])
+    await expect(readdir(join(dir!.root, 'empty-store'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('reports an add-on whose store folder could not follow the catalog, keeps the folder, and goes on with the others', async () => {
+    const entries = entriesWithTreeAssets()
+    const { manager, project, store } = await setup(undefined, entries, { 'test-trees/setup.py': 'def setup(module, assets):\n    pass\n' })
+    await manager.install(project, 'test-trees', {}, signal)
+    const before = await tree(store)
+    // The later catalog's archive cannot be downloaded, such as without a connection.
+    Object.assign(entries['test-trees'] as Record<string, unknown>, { version: '2.1.0', archive: pin('https://example.test/gone.zip', zip({ '__init__.py': '' }), '') })
+    const later = join(dir!.root, 'later')
+    await mkdir(later)
+    const catalogDir = await writeCatalog(later, entries)
+    await writeFile(join(catalogDir, 'test-trees', 'setup.py'), 'def setup(module, assets):\n    pass\n')
+    const refreshing = new GameAddonManager({
+      catalog: await loadCatalog(catalogDir),
+      downloads: { cacheDir: join(dir!.root, 'archives'), fetch: fakeDownloads({}).fetch },
+      blenderStore: store,
+      assetsDir: join(dir!.root, 'assets'),
+      importProject: () => Promise.resolve({ issues: [] }),
+      now: () => new Date(),
+      changed: () => {},
+      allowed: () => true,
+    })
+    const failures = await refreshing.refreshStore(signal)
+    expect(failures.map(failure => failure.addon.id)).toEqual(['test-trees'])
+    expect(failures[0]!.error).toBeInstanceOf(Error)
+    expect(await tree(store)).toEqual(before)
+    // A cancelled refresh rejects with the reason.
+    const controller = new AbortController()
+    controller.abort(new Error('stopped'))
+    await expect(refreshing.refreshStore(controller.signal)).rejects.toThrow('stopped')
   })
 
   it('records a core add-on without a download', async () => {
