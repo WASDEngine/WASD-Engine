@@ -345,7 +345,7 @@ func _run() -> void:
 	var one := MeshInstance3D.new()
 	one.name = "Body"
 	var whole := ArrayMesh.new()
-	for material_name: String in ["Skin", "Jacket", "Hair", "Eyelashes", "WASD_hair_strands.001", "Human.hair_daisy", "Human.hair_braided_bun"]:
+	for material_name: String in ["Skin", "Jacket", "Hair", "Eyelashes", "WASD_hair_strands.001", "Human.hair_daisy", "Human.hair_braided_bun", "WASD_hair_fibers_cascade.001"]:
 		whole.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, SphereMesh.new().get_mesh_arrays())
 		var material := StandardMaterial3D.new()
 		material.resource_name = material_name
@@ -365,7 +365,7 @@ func _run() -> void:
 	if base_hair == null or not base_hair.get_shader_parameter(&"underlayer"):
 		return _fail("the hair under the strands is fully lit")
 	var jacket := one.get_active_material(1) as BaseMaterial3D
-	if (one_report != {"Body": "skin"} or one_shaders != [WasdSurface.SKIN_SHADER, null, WasdSurface.HAIR_SHADER, WasdSurface.LASH_SHADER, WasdSurface.STRANDS_SHADER, WasdSurface.CARDS_SHADER, WasdSurface.CARDS_SHADER]
+	if (one_report != {"Body": "skin"} or one_shaders != [WasdSurface.SKIN_SHADER, null, WasdSurface.HAIR_SHADER, WasdSurface.LASH_SHADER, WasdSurface.STRANDS_SHADER, WasdSurface.CARDS_SHADER, WasdSurface.CARDS_SHADER, WasdSurface.FIBERS_SHADER]
 			or jacket == null or jacket.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or one.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON):
 		return _fail("a one-mesh character took its surfaces for %s with the shaders %s, its jacket is %s, and it casts shadows as %d" % [one_report, one_shaders, jacket, one.cast_shadow])
 	var skirt_now := (parts["Human_skirt"] as MeshInstance3D).get_active_material(0) as BaseMaterial3D

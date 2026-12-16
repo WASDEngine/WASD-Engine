@@ -384,11 +384,11 @@ def _whole(make):
 @_whole
 def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, looks=1.0, seed=0, build=None, skin=None,
           eyes='brown', hair=None, hair_color=None, brows=None, lashes=None, makeup=None, outfit=None, detail='high',
-          rig='game_engine', anatomy='natural'):
+          rig='game_engine', anatomy='natural', scan=None):
     """Make a dressed human with a good-looking face that looks natural in a game, and return its base mesh; its
-    parent is the rig. High-detail natural adults use Elvaerwyn's daisy or sweep in place of the system long01
-    and short02 defaults. These and braided_bun require attribution. Include the credit returned by export in
-    the game. Select an explicit system hair asset for CC0 hair.
+    parent is the rig. High-detail natural adults use a scan profile and fitted strand grooms.
+    scan selects soft, defined or False. Set scan=False and an explicit system cut for CC0 assets.
+    Include the export credit. Adapted strand hair carries share-alike terms.
 
     gender is 'female' or 'male' (or MakeHuman's 0 to 1), age is in years from 12 to 90, and ethnicity is
     'caucasian', 'asian', or 'african' (or their shares as a dict). looks, from 0 to 1, is how far the face is
@@ -472,7 +472,7 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
             raise ValueError(f'hair_color is one of {", ".join(HAIR_COLORS)}, or an sRGB color (r, g, b) of numbers from 0 to 1, '
                              f'not {hair_color!r}.')
         tint = tuple(channels[:3])
-    if natural and tint is None and hair in (None, 'long01', 'short02', 'ponytail01', 'daisy', 'sweep', 'braided_bun') and max(races, key=races.get) == 'caucasian':
+    if natural and tint is None and hair in (None, 'long01', 'short02', 'ponytail01', 'daisy', 'sweep', 'braided_bun', *GROOMS) and max(races, key=races.get) == 'caucasian':
         tint = (0.211 - 0.028 * manly, 0.149 - 0.018 * manly, 0.115 - 0.015 * manly)
     if detail not in ('high', 'low'):
         raise ValueError('detail is "high" or "low".')
@@ -486,13 +486,20 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
         'tongue': _asset(assets, 'tongue', 'tongue01', 'tongue'),
         'proxy': _asset(assets, 'proxymeshes', 'proxy741', 'proxymeshes', '.proxy'),
     }
+    if scan is None:
+        scan = ('soft' if manly < .5 else 'defined') if natural and detail == 'high' else False
+    if scan is not False and (scan not in SCANS or not natural or detail != 'high'):
+        raise ValueError("scan needs a high-detail natural adult and 'soft' or 'defined'. Use False to disable.")
     use_default = hair is None
     hair = GROUP_HAIR.get(max(races, key=races.get), {}).get(kind, wear['hair']) if hair is None else hair
     if use_default and natural and detail == 'high':
-        hair = {'long01': 'daisy', 'short02': 'sweep'}.get(hair, hair)
+        hair = {'long01': 'cascade', 'short02': 'crop'}.get(hair, hair)
+    strands = isinstance(hair, str) and hair in GROOMS
+    if strands and (not natural or detail != 'high'):
+        raise ValueError('Strand hair requires a high-detail natural adult.')
     if isinstance(hair, str) and hair in CUTS:
-        files['hair'] = _asset(os.path.dirname(__file__), 'hair', CUTS[hair], 'hair')
-    elif hair is not False:
+        files['hair'] = _asset(os.path.dirname(__file__), 'portraits', CUTS[hair], 'hair')
+    elif hair is not False and not strands:
         files['hair'] = _asset(assets, 'hair', hair, 'hair')
     if brows is not False:
         files['brows'] = _asset(assets, 'eyebrows', BROW_CARD if brows is None else brows, 'eyebrows')
@@ -533,6 +540,11 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
     lid = _shape_face(services, body, kind, manly, races, looks, seed, aged, grown, natural) + 0.14 * aged
     if natural and detail == 'high':
         _sculpt_head(body, manly, looks)
+        if scan:
+            _scan_fit(body, scan, looks)
+        if strands:
+            body['wasd_groom'] = hair
+            tint = tint or HAIR_COLORS['brown']
     # No two skins are of one tone: this one is a little lighter or darker than its kind's, and warmer by more than
     # it may be cooler, since a face with a little gold and red in it is a healthy one and a cool one is pale.
     tone = random.Random(1000003 * seed + 17) if seed is not None else None
@@ -622,6 +634,8 @@ def human(module, assets, gender='female', age=25, ethnicity='caucasian', *, loo
     if detail == 'high':
         # MakeHuman's East Asian lids have no brow bone over them to fold under: their crease is faint.
         _finish_skin(body, [locks] if locks is not None else [], roots, lids, groom, tone, 1.0 - 0.7 * races['asian'], manly if natural else None)
+    if strands:
+        _strand_hair(body, hair, tint)
     return body
 
 
@@ -833,6 +847,213 @@ def _fit_cut(hair, body, style, tint):
     hair['wasd_center'] = center.tolist()
     hair['wasd_unit'] = float(unit)
     hair['wasd_tint'] = list(tint or _middle_color(_picture_of(hair.material_slots[0].material)) or HAIR_COLORS['brown'])
+
+
+SCANS = ('soft', 'defined')
+GROOMS = ('cascade', 'crop', 'curls', 'plaits')
+
+
+def _portrait_file(group, name):
+    return os.path.join(os.path.dirname(__file__), 'portraits', group, name + '.npz')
+
+
+def _face_chart(body, xyz):
+    """Project into the scan's frontal chart in eye-relative millimeters. Protect the lids, mouth and nostrils."""
+    frame = body['wasd_cranium']
+    x, y, z = ((xyz - frame[:3]) / frame[3]).T
+    a = np.abs(x)
+    lip, nose = frame[9], frame[6]
+    u = 416. + x * (4.13 - 0.39 * _ease(-36., lip, z) * _ease(40., 17., a))
+    v = np.interp(z, [-131., lip - 34., lip, nose, 0., 19., 97.], [982., 819., 662., 574., 407., 333., 20.])
+    mask = _ease(47., 4., y) * _ease(67., 49., a) * _ease(79., 43., z) * _ease(lip - 50., lip - 21., z)
+    # The donor's eyes were shut. Retain the fitted eyelid rings and the wearer's own eyebrows.
+    socket = ((a - 31.) / 21.)**2 + ((z + 1.) / 11.5)**2
+    brow = ((a - 32.) / 30.)**2 + ((z - 18.) / 10.)**2
+    rim = (x / 27.)**2 + ((z - lip) / 10.)**2
+    nostril = (x / 17.)**2 + ((z - nose) / 7.)**2
+    mask *= _ease(0.62, 1.75, socket) * _ease(0.53, 1.4, brow)
+    mask *= _ease(0.65, 1.46, rim) * _ease(0.5, 1.27, nostril)
+    return u, v, mask
+
+
+def _scan_fit(body, profile, strength):
+    """Fit scan depth before the armature and the expressions are made. Leave mouth and eye helpers in place."""
+    frame = body['wasd_cranium']
+    points = _coords(body)
+    u, v, mask = _face_chart(body, points)
+    with np.load(_portrait_file('scan', profile), allow_pickle=False) as scan:
+        depth = scan['depth'][np.clip(np.rint(v * .5).astype(int), 0, 511), np.clip(np.rint(u * .5).astype(int), 0, 415)] / 64.
+    x, y, z = ((points - frame[:3]) / frame[3]).T
+    soft = profile == 'soft'
+    depth += (1.6 if soft else .65) * np.exp(-((z + 29.) / 22.)**2 - (x / 14.)**2)
+    # Bring the cheeks into the lower face while retaining the seed's jaw and nose.
+    fit = mask * _ease(-1., -15., y - .31 * np.abs(x)) * _ease(18., 6., np.abs(depth - y))
+    # Lock the orbit. The lower lid sits less than a millimeter in front of the eyeball.
+    socket = ((np.abs(x) - 31.) / 25.)**2 + ((z + 3.) / 20.)**2
+    fit *= _ease(1.08, 2.3, socket)
+    fit *= _ease(0.94, 1.75, (x / 29.)**2 + ((z - frame[9]) / 15.)**2)
+    fit[13380:] = 0.
+    delta = np.clip(depth - y, -8., 8.) * fit
+    edges = np.empty((len(body.data.edges), 2), dtype=np.int32)
+    body.data.edges.foreach_get('vertices', edges.ravel())
+    src, dst = edges.T
+    totals = np.maximum(np.bincount(edges.ravel(), minlength=len(y)), 1)
+    for _ in range(3):
+        avg = np.bincount(src, weights=delta[dst], minlength=len(y)) + np.bincount(dst, weights=delta[src], minlength=len(y))
+        delta = np.where(fit > 0., .38 * delta + .62 * avg / totals, 0.)
+    points[:, 1] += frame[3] * strength * (.66 if soft else .8) * delta
+    # Blend the lower cheek and jaw with the chin. The profile still follows the wearer's mouth.
+    if soft:
+        cheek = np.exp(-((np.abs(x) - 41.) / 16.)**2 - ((z + 62.) / 23.)**2)
+        cheek *= _ease(53., 4., y) * _ease(24., 41., np.abs(x))
+        cheek[13380:] = 0.
+        points[:, 0] += frame[3] * strength * 3.1 * np.sign(x) * cheek
+        points[:, 1] -= frame[3] * strength * 2.4 * cheek
+    _set_coords(body, points)
+    body['wasd_scan'] = profile
+
+
+def _scan_skin(body, mesh, faces, size, light):
+    """Bake scan pigmentation into the body UVs. Preserve base tone and the separate eyelid and lip work."""
+    profile = body['wasd_scan']
+    u, v, mask = _face_chart(body, _coords(body))
+    select = {i for i in faces if any(mask[k] > 0. for k in mesh.polygons[i].vertices)}
+    def raster(values):
+        return _spread(*_raster(mesh, values, size, select))[0]
+    weight = raster(mask)
+    use = weight > .001
+    col = np.clip(raster(u)[use].round().astype(int), 0, 831)
+    row = np.clip(raster(v)[use].round().astype(int), 0, 1023)
+    with np.load(_portrait_file('scan', profile), allow_pickle=False) as data:
+        pigment = (data['color'][row, col].astype('f') - 128.) / 460.
+    tone = np.clip(_shown(np.maximum(light[use], 0.)), 0., 1.)
+    if profile == 'soft':
+        pigment *= (.80 - .63 * _ease(532., 664., row + .29 * np.abs(col - 416.)))[:, None]
+        pigment[:, 0] += .008
+    else:
+        pigment *= .83
+    detail = np.clip(tone + pigment * (0.35 + .85 * tone), 0., 1.)
+    light[use] += (_light(detail) - light[use]) * weight[use, None]
+    fine = np.zeros_like(weight)
+    fine[use] = pigment[:, 1] * weight[use]
+    return fine
+
+
+def _strand_hair(body, style, tint):
+    """Retarget the authored curves in a head-local frame. Each strip is a single continuous tapered strand."""
+    frame = body['wasd_cranium']
+    center, unit = np.array(frame[:3]), frame[3]
+    with np.load(_portrait_file('grooms', style), allow_pickle=False) as groom:
+        paths = groom['paths'].astype('f') / 64.
+    count, steps, _ = paths.shape
+    x, y, z = np.moveaxis(paths, 2, 0)
+    skull = (_coords(body)[:13380] - center) / unit
+    # Fit the crown and nape separately. Preserve the orientation of each guide at the part.
+    width = np.max(np.abs(skull[(skull[:, 2] > 22.) & (skull[:, 2] < 54.), 0]))
+    height = np.max(skull[:, 2])
+    back = np.max(skull[skull[:, 2] > 0., 1])
+    x *= np.clip(width / 77., .82, 1.09) + .075 + .065 * _ease(30., -10., z)
+    y *= np.clip(back / 164., .90, 1.11)
+    y -= (5.8 + 2.5 * _ease(36., 0., z)) * _ease(40., -5., y)
+    z *= np.where(z > 0., height / 110., 1.)
+    tail = _ease(-50., -165., z)
+    if style == 'cascade':
+        z -= 46. * tail
+        # Gradually turn the ends down behind the shoulders.
+        y -= 36. * _ease(138., 239., y) * _ease(-35., -150., z)
+        x *= 1. - .13 * tail
+    elif style == 'crop':
+        z -= .44 * np.maximum(z - height - 2., 0.)
+    elif style == 'plaits':
+        y += 20. * tail
+    # Seat the growth lines on the individual skull. Fade the offset along the length
+    # so the lower section retains the groom's shape instead of following the scalp.
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector
+    shell = BVHTree.FromPolygons(skull.tolist(), [tuple(f.vertices) for f in body.data.polygons
+                                                 if all(i < len(skull) and skull[i, 2] > -89. for i in f.vertices)])
+    pivot = Vector((0., 65., 14.))
+    offset = np.zeros((count, 3))
+    for index, root in enumerate(paths[:, 0]):
+        ray = (Vector(root) - pivot).normalized()
+        hit, _, _, distance = shell.ray_cast(pivot + ray * 135., -ray, 110.)
+        if hit is not None:
+            offset[index] = np.clip(np.asarray(hit + ray * 1.5) - root, -11., 11.)
+    paths += offset[:, None, :] * np.exp(-np.linspace(0., 4., steps))[None, :, None]
+    if style == 'crop':
+        x *= 1. - .075 * _ease(63., 95., np.abs(x))
+        z -= 4. * _ease(60., 103., z)
+    if style == 'plaits':
+        x *= 1. - .69 * _ease(21., 0., np.abs(x)) * _ease(19., 52., z)
+    if style == 'crop':
+        # Fade from the temple to the ear. Clip short guides whose roots would lie on the helix.
+        edge = np.interp(y[:, 0], [-20., 10., 25., 44., 63., 82., 106., 125., 157.],
+                         [48., 33., 20., 13., 13., 8., -17., -38., -56.])
+        paths = paths[z[:, 0] > edge]
+        count = len(paths)
+        x, y, z = np.moveaxis(paths, 2, 0)
+        crest = _ease(48., 106., z)
+        x += (12. - 13. * (x / 85.)) * crest * _ease(.0, .72, np.linspace(0., 1., steps))
+        z -= 12. * _ease(81., 128., z)
+        y -= 3. * crest
+    # Keep each root in the scalp and let the next sample emerge from it.
+    radial = paths - [0., 67., 14.]
+    def direction(a):
+        return a / np.maximum(np.linalg.norm(a, axis=2, keepdims=True), .0001)
+    normal = direction(radial)
+    paths[:, 0] -= normal[:, 0] * 3.2
+    tangent = direction(np.gradient(paths, axis=1))
+    side = direction(np.cross(tangent, normal))
+    rng = np.random.default_rng(803)
+    t = np.linspace(0., 1., steps)[None, :]
+    radius = rng.uniform(.56, 1.04, (count, 1)) * (1. - .95 * t**3)
+    radius *= np.where(rng.random((count, 1)) < .16, .33, 1.)
+    radius[:, 0] *= .24
+    if style == 'crop':
+        radius[:, 1] *= .64
+    ring = side * radius[:, :, None]
+    coords = center + np.stack((paths - ring, paths + ring), axis=2).reshape(-1, 3) * unit
+    start = (2 * np.arange(count * steps).reshape(count, steps)[:, :-1]).ravel()
+    quads = start[:, None] + [0, 1, 3, 2]
+    mesh = bpy.data.meshes.new('WASD_hair_' + style)
+    mesh.vertices.add(len(coords))
+    mesh.vertices.foreach_set('co', coords.astype('f').ravel())
+    mesh.loops.add(quads.size)
+    mesh.loops.foreach_set('vertex_index', quads.astype('i').ravel())
+    mesh.polygons.add(len(quads))
+    mesh.polygons.foreach_set('loop_start', np.arange(0, quads.size, 4, dtype='i'))
+    mesh.update()
+    layer = mesh.uv_layers.new()
+    uv = np.column_stack([np.tile([0., 1.], count * steps), np.tile(np.repeat(t, 2), count)])
+    layer.data.foreach_set('uv', uv[quads].astype('f').ravel())
+    mesh.normals_split_custom_set_from_vertices(np.repeat(normal.reshape(-1, 3), 2, axis=0).tolist())
+    # Encode per-fiber color in linear space. The same geometry is visible in a standard glTF reader.
+    color = mesh.color_attributes.new(name='Fibers', type='FLOAT_COLOR', domain='POINT')
+    base = _light(np.array(tint[:3]))
+    shade = rng.lognormal(-.06, .37, (count, 1)) * (.88 + .54 * t)
+    rgb = shade[:, :, None] * base * rng.uniform(.92, 1.08, (count, 1, 3))
+    rgba = np.column_stack((rgb.reshape(-1, 3), np.ones(count * steps)))
+    color.data.foreach_set('color', np.repeat(rgba, 2, axis=0).astype('f').ravel())
+    mesh.color_attributes.active_color = color
+    hair = bpy.data.objects.new(body.name + '.hair_' + style, mesh)
+    body.users_collection[0].objects.link(hair)
+    hair.parent = body.parent
+    hair.matrix_world = body.matrix_world.copy()
+    hair['wasd_groom'] = style
+    mat = bpy.data.materials.new('WASD_hair_fibers_' + style)
+    mat.use_nodes = True
+    mat.use_backface_culling = False
+    mesh.materials.append(mat)
+    rig = hair.modifiers.new('Armature', 'ARMATURE')
+    rig.object = body.parent
+    hair.vertex_groups.new(name='head').add(list(range(len(coords))), 1., 'REPLACE')
+    if style != 'crop':
+        hair.shape_key_add(name='Basis')
+        loose = np.repeat((_ease(-12., -130., z) * t**1.1).ravel(), 2)[:, None]
+        for name, move in [('Left', (-22., 0., 1.)), ('Right', (22., 0., 1.)), ('Back', (0., 26., 8.))]:
+            key = hair.shape_key_add(name='WASD_Hair_' + name, from_mix=False)
+            key.data.foreach_set('co', (coords + unit * loose * move).astype('f').ravel())
+    return hair
 
 
 def _sculpt_head(body, male, strength):
@@ -1393,6 +1614,10 @@ def _paint_brows(brows, body, mirrors, manly, color, groom, seed, full=1.0, size
         lift += 1.65
         wide *= 1.0
     heights = [blend(pair) + lift + (arch if at == 2 else 0.0) for at, pair in enumerate(BROW_HEIGHTS)]
+    if body.get('wasd_scan'):
+        heights[0] += 1.7 - manly * .5
+        heights[1] += .7
+        heights[2] -= .8
     thick = [blend(pair) * wide * full for pair in BROW_THICKNESS]
     alpha = numpy.zeros((size, size), dtype=numpy.float32)
     tone = numpy.ones((size, size), dtype=numpy.float32)
@@ -2217,9 +2442,9 @@ def _finish_skin(body, covers, roots=None, lids=None, groom=0.0, tone=(1.0, 0.0)
         # itself a little more of it: a hairline then ends on skin of its own color, whatever color the hair is.
         rooted = numpy.clip(stubble * 0.9 + numpy.clip(thatch * 2.0 - 0.1, 0.0, 1.0) * scalp * 0.5, 0.0, 0.92)[..., None]
         root = usual * middle * 0.25 + _light(numpy.array(roots[:3], dtype=numpy.float32)) * 0.75
-        if covers and covers[0].get('wasd_cut'):
+        if body.get('wasd_groom') or (covers and covers[0].get('wasd_cut')):
             # A close base of short roots shows between the artist's separate locks.
-            short = covers[0]['wasd_cut'] == 'sweep'
+            short = body.get('wasd_groom') == 'crop' if not covers else covers[0]['wasd_cut'] == 'sweep'
             growth = np.zeros(len(points))
             for index in head:
                 dx = abs(points[index].x) / apart
@@ -2228,7 +2453,13 @@ def _finish_skin(body, covers, roots=None, lids=None, groom=0.0, tone=(1.0, 0.0)
                 line = np.interp(dy, (-0.1, 0.15, 0.49, 0.82, 1.51, 1.85, 2.35),
                                  (1.02, 0.96, 0.66, 0.32, 0.29, -0.43, -1.04))
                 line += (0.05 if short else 0.) * np.sin(dx * 5.)
-                growth[index] = _ease(line - 0.07, line + 0.04, dz)
+                if body.get('wasd_groom') == 'crop':
+                    # A graduated temple at the lower edge of the short groom.
+                    line = np.interp(dy, (-.28, -.04, .24, .47, .73, 1.14, 1.45, 1.83, 2.37),
+                                     (1.08, .94, .69, .41, .24, .24, .17, -.41, -.93))
+                    growth[index] = _ease(line - .17, line + .10, dz)
+                else:
+                    growth[index] = _ease(line - 0.07, line + 0.04, dz)
             cap, _ = _spread(*_raster(mesh, growth, size, faces))
             rooted = np.maximum(rooted, cap[..., None])
             root = _light(np.array(roots[:3], dtype=np.float32)) * 0.54
@@ -2267,6 +2498,7 @@ def _finish_skin(body, covers, roots=None, lids=None, groom=0.0, tone=(1.0, 0.0)
             density = 0.6 + 0.4 * np.clip(1. + 0.22 * mottle[..., 0], 0., 1.6)
             scruff *= density * (0.88 + 0.94 * _smooth(0.73, 1., fleck))
             light *= 1. - scruff[..., None] * np.array([0.36, 0.29, 0.22], dtype=np.float32)
+    detail_map = _scan_skin(body, mesh, faces, size, light) if body.get('wasd_scan') else None
     # What follows the toning is the head's alone.
     pixels[..., :3] = _shown(numpy.where(drawn[..., None], light, toned))
     _keep(image, pixels)
@@ -2280,6 +2512,9 @@ def _finish_skin(body, covers, roots=None, lids=None, groom=0.0, tone=(1.0, 0.0)
     shine, _ = _spread(*_raster(mesh, gloss, small, faces))
     openness = numpy.where(covered, 1.0 - shut, 1.0).astype(numpy.float32)
     rough = numpy.where(covered, 0.68 - 0.22 * shine, 0.68).astype(numpy.float32)
+    if detail_map is not None and size == small * 2:
+        local = detail_map.reshape(small, 2, small, 2).mean((1, 3))
+        rough = np.clip(rough + local * .51, .34, .8)
     picture = bpy.data.images.new(f'{body.name}.skin_shade', small, small, alpha=False)
     picture.colorspace_settings.name = 'Non-Color'
     _keep(picture, numpy.stack([openness, rough, numpy.zeros_like(rough), numpy.ones_like(rough)], axis=-1))
@@ -3080,6 +3315,8 @@ def _export_meshes(objects, clothing):
     resources = []
     try:
         for obj in objects:
+            if obj.get('wasd_groom') and 'wasd_cranium' not in obj:
+                continue
             refined = _refine_surface(obj)
             if refined is not None:
                 original.append((obj, obj.data, refined))
@@ -3179,6 +3416,16 @@ def export(module, body, path, texture_size=None, *, refine=None):
         credit += (' by Elvaerwyn, https://static.makehumancommunity.org/assets/assetpacks/hair02.html '
                    'CC BY 2.5 SE https://creativecommons.org/licenses/by/2.5/se/ '
                    'Adapted for WASD Engine with new fit, color, rigging and shading.')
+    credits = [credit] if credit else []
+    if body in meshes and body.get('wasd_scan'):
+        credits.append('Infinite, 3D Head Scan by Lee Perry-Smith, via Morgan McGuire, Guedis Cardenas and Keijiro Takahashi. '
+                       'https://github.com/keijiro/InfiniteScan CC BY 3.0 https://creativecommons.org/licenses/by/3.0/ '
+                       'Face depth and skin maps adapted to MakeHuman by WASD Engine.')
+    if any(obj is not body and obj.get('wasd_groom') for obj in meshes):
+        credits.append('Hair Styles by Daniel Bystedt https://www.blender.org/download/demo-files/#hair '
+                       'CC BY-SA. Adapted strands, fit and movement by WASD Engine under CC BY-SA 4.0 '
+                       'https://creativecommons.org/licenses/by-sa/4.0/')
+    credit = ' '.join(credits)
     # The clips are this human's own: the exporter would otherwise add every action in the file that moves bones. It
     # writes the strip of a muted track too, so a muted track's strips are muted for the time of the export.
     owners = [owner for owner in [rig, *(mesh.data.shape_keys for mesh in meshes)] if owner is not None and owner.animation_data is not None]

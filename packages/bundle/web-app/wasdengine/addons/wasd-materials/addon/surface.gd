@@ -14,6 +14,7 @@ const SKIN_SHADER := preload("res://addons/wasd_materials/skin.gdshader")
 const EYE_SHADER := preload("res://addons/wasd_materials/eye.gdshader")
 const MOUTH_SHADER := preload("res://addons/wasd_materials/mouth.gdshader")
 const GARMENT_SHADER := preload("res://addons/wasd_materials/garment.gdshader")
+const FIBERS_SHADER := preload("res://addons/wasd_materials/fibers.gdshader")
 const CARDS_SHADER := preload("res://addons/wasd_materials/cards.gdshader")
 const STRANDS_SHADER := preload("res://addons/wasd_materials/strands.gdshader")
 const HAIR_SHADER := preload("res://addons/wasd_materials/hair.gdshader")
@@ -492,6 +493,11 @@ static func human(root: Node) -> Dictionary:
 				# Fine hairs that lie on the skin: blended over it, which is safe now that the skin under them is solid.
 				var brows := by.contains("brow")
 				mesh.set_surface_override_material(surface, lashes(material.albedo_texture, material.albedo_color, 0.5 if brows else 1.0, 0.0 if brows else 1.0))
+				continue
+			if kind == "hair" and by.begins_with("wasd_hair_fibers_"):
+				var groom := ShaderMaterial.new()
+				groom.shader = FIBERS_SHADER
+				mesh.set_surface_override_material(surface, groom)
 				continue
 			if kind == "hair" and by.begins_with("wasd_hair_strands"):
 				var locks := ShaderMaterial.new()

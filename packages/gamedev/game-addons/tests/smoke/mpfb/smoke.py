@@ -364,7 +364,9 @@ def natural(folder):
     clear()
     # Every argument is checked before anything is made: a refusal leaves the scene empty. A rig whose bones human()
     # cannot finish the hair and the skin by, such as cmu_mb, is refused with the way to a bare human on it.
-    for call, word in ((lambda: wasd_mpfb.human(anatomy="unknown"), "anatomy"),
+    for call, word in ((lambda: wasd_mpfb.human(scan="unknown"), "scan"),
+                       (lambda: wasd_mpfb.human(detail="low", hair="cascade"), "high-detail"),
+                       (lambda: wasd_mpfb.human(anatomy="unknown"), "anatomy"),
                        (lambda: wasd_mpfb.human(gender="other"), "female"), (lambda: wasd_mpfb.human(eyes="purple"), "hazel"),
                        (lambda: wasd_mpfb.human(hair="no_such_hair"), "long01"), (lambda: wasd_mpfb.human(hair_color="pink"), "auburn"),
                        (lambda: wasd_mpfb.human(detail="medium"), "low"), (lambda: wasd_mpfb.human(ethnicity="martian"), "asian"),
@@ -450,7 +452,7 @@ def natural(folder):
 
     first, first_parts = plain_human()
     before = shown(first_parts)
-    body = wasd_mpfb.human("female", age=27, eyes="hazel", hair="long01", hair_color="brown", seed=3)
+    body = wasd_mpfb.human("female", age=27, eyes="hazel", hair="long01", hair_color="brown", seed=3, scan=False)
     rig = body.parent
     after = shown(first_parts)
     check(after == before and not any(marks for _, _, marks in before.values()),
@@ -732,7 +734,7 @@ def natural(folder):
 
     # The detailed adult default uses artist geometry with an embedded source and credit.
     clear()
-    actor = wasd_mpfb.human("female")
+    actor = wasd_mpfb.human("female", hair="daisy", scan=False)
     wasd_mpfb.add_face(actor)
     output = os.path.join(folder, "daisy.glb")
     result = wasd_mpfb.export(actor, output)
@@ -749,6 +751,23 @@ def natural(folder):
     check(len(face["targets"]) == 15 and result["triangles"][actor.name] > 120000
           and all(0.0005 < max(artist["accessors"][key["POSITION"]]["max"]) < 0.035 for key in face["targets"]),
           "the denser head lost its topology or the interpolated expression deltas")
+    clear()
+    portrait = wasd_mpfb.human("female")
+    check(portrait.get("wasd_scan") == "soft", "the default adult did not select the soft scan profile")
+    wasd_mpfb.add_face(portrait)
+    output = os.path.join(folder, "cascade.glb")
+    result = wasd_mpfb.export(portrait, output)
+    with open(output, "rb") as source:
+        header = source.read(20)
+        gltf = json.loads(source.read(struct.unpack("<I", header[12:16])[0]))
+    note = gltf["asset"].get("copyright", "")
+    check(note == result.get("credit") and all(key in note for key in ("Perry-Smith", "Bystedt", "by/3.0", "by-sa/4.0")),
+          "the scan or strand attribution did not reach the export")
+    fibers = next(m for m in gltf["meshes"] if "cascade" in m["name"])
+    strip = fibers["primitives"][0]
+    check({"NORMAL", "COLOR_0", "TEXCOORD_0", "JOINTS_0", "WEIGHTS_0"} <= set(strip["attributes"])
+          and len(strip["targets"]) == 3 and gltf["accessors"][strip["indices"]]["count"] > 300000,
+          "the strand groom lost its shading, density, rig or wind response")
 
     # A human for a crowd: the 1,460-triangle proxy, less what its clothes hide, with painted low-poly eyes and
     # without brows, lashes, or teeth, and dressed in one asset given by its name. Its rig waves and has an NLA track
