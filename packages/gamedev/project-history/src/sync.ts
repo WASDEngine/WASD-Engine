@@ -14,9 +14,11 @@
  * - when both changed, the user chooses: keep this computer's version, use the account's, or combine them.
  * Versions saved while another computer holds the project upload as history and do not become the latest. Before a
  * turn, a catch-up reads the account and applies only the second case, packing and uploading nothing. A pack the site
- * refuses for the account's full storage or its size is deleted, and no pack is written again until one may fit. Each
- * project's store keeps its sync record in `sync.json`; a project belongs to the account whose fingerprint its
- * identity file holds. All work on one project's sync runs in order, and so do passes over all projects.
+ * refuses for the account's full storage or its size is deleted, and no pack is written again until one may fit. A
+ * version that holds secrets, as an app saved before it kept them out of versions, never uploads: its files do, without
+ * the secrets, as a new version. Each project's store keeps its sync record in `sync.json`; a project belongs to the
+ * account whose fingerprint its identity file holds. All work on one project's sync runs in order, and so do passes
+ * over all projects.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
@@ -466,9 +468,9 @@ export class SyncEngine {
    */
   async settings(): Promise<BackupSettingsView> {
     const context = await this.context(true)
-    if (context === undefined) return { signedIn: false, usedBytes: 0, quotaBytes: 0 }
+    if (context === undefined) return { signedIn: false, usedBytes: 0, pendingBytes: 0, quotaBytes: 0 }
     const { settings } = context.state
-    return { signedIn: true, usedBytes: settings.used_bytes, quotaBytes: settings.quota_bytes }
+    return { signedIn: true, usedBytes: settings.used_bytes, pendingBytes: settings.pending_bytes, quotaBytes: settings.quota_bytes }
   }
 
   /**
@@ -764,12 +766,16 @@ export class SyncEngine {
     // A copy that keeps the identity file of the project it copies leaves that file as it is.
     const claim = file !== undefined && file.id === project.id && file.account === undefined
     let local = await project.store.latest()
-    if ((claim || local === undefined || !this.checked.has(project.id)) && !project.busy) {
+    // A newest version that holds secrets and that the account lacks makes way for one without them, once no turn runs
+    // in the project.
+    const secret = local !== undefined && !record.held.has(local.id) && await project.store.holdsSecrets(local)
+    if (secret && project.busy) return { view: { state: 'uploading' }, keep }
+    if ((claim || local === undefined || secret || !this.checked.has(project.id)) && !project.busy) {
       // The account's fingerprint joins the identity file in a version of its own, before anything uploads; the run's
       // first pass also saves the files that changed since the newest version.
       local = (await project.run(async () => {
         if (claim) await writeProjectFile(project.directory, { id: project.id, account: access.account })
-        return await this.options.history.snapshot(project, { kind: 'timer', label: '' })
+        return await this.options.history.snapshot(project, { kind: 'timer', label: '' }, { force: secret })
       })).version
       this.checked.add(project.id)
     }
@@ -898,9 +904,10 @@ export class SyncEngine {
    * Upload the versions this computer saved since `since` that the account lacks, oldest first, and the store's newest
    * version when the account lacks it, whichever computer saved it, since it may become the account's latest: first
    * the pack whose upload an earlier pass began, of which the site keeps the parts it received, then one pack of the
-   * versions since. A pack holds only the files that no version the account holds has. After the site refused a pack
-   * for the account's full storage, no pack is written until the account has room for that pack's bytes; after it
-   * refused one for its size, until the files to upload hold fewer bytes than that pack's did.
+   * versions since. A pack holds only the files that no version the account holds has. A version that holds secrets
+   * stays on this computer with the ones saved before it, and a begun pack of such versions is deleted. After the site
+   * refused a pack for the account's full storage, no pack is written until the account has room for that pack's bytes;
+   * after it refused one for its size, until the files to upload hold fewer bytes than that pack's did.
    */
   private async upload(
     project: Project, context: AccountContext, record: SyncRecord, deviceId: string, local: StoredVersion | undefined,
@@ -918,24 +925,32 @@ export class SyncEngine {
     const begun = record.uploading
     if (begun !== undefined) {
       const bytes = await stat(file).then(info => info.size, () => undefined)
-      const intact = bytes === begun.bytes && begun.versions.every(id => byId.has(id))
-      if (intact) await this.uploadingPack(project, () => this.sendPack(project, api, record, deviceId, begun, byId))
+      const packed = begun.versions.flatMap(id => byId.get(id) ?? [])
+      const intact = bytes === begun.bytes && packed.length === begun.versions.length
+      const sendable = intact && (await holdingSecrets(project.store, packed)).length === 0
+      if (sendable) await this.uploadingPack(project, () => this.sendPack(project, api, record, deviceId, begun, byId))
       else await this.dropUpload(project.id, record)
     }
-    const pending = versions
+    const waiting = versions
       .filter(version => !record.held.has(version.id)
         && ((version.deviceId === deviceId && version.createdAt >= record.since) || version.id === local?.id))
       .reverse()
     const refused = record.refused
-    if (pending.length === 0) {
+    if (waiting.length === 0) {
       if (refused !== undefined) {
         record.refused = undefined
         await this.save(project.id, record)
       }
       return
     }
-    const { quota_bytes: quota, used_bytes: used } = context.state.settings
-    if (refused?.code === 'storage_full' && quota - used < refused.bytes) throw refusedAgain(refused)
+    if (refused?.code === 'storage_full' && roomOf(context.state.settings) < refused.bytes) throw refusedAgain(refused)
+    const secret = await holdingSecrets(project.store, waiting)
+    if (secret.length > 0) {
+      record.since = Math.max(...secret.map(version => version.createdAt)) + 1
+      await this.save(project.id, record)
+    }
+    const pending = waiting.filter(version => !secret.includes(version) && (version.createdAt >= record.since || version.id === local?.id))
+    if (pending.length === 0) return
     const exclude = versions.filter(version => record.held.has(version.id)).map(version => version.id)
     await rm(file, { force: true })
     const include = pending.map(version => version.id)
@@ -1340,6 +1355,21 @@ function newVersion(version: StoredVersion, deviceId: string, packs: readonly st
 /** The account's version as History shows it. */
 function latestView(version: AccountVersion): LatestVersionView {
   return { id: brandString<VersionId>(version.id), label: version.label, createdAt: version.created_at, deviceName: version.device_name }
+}
+
+/**
+ * The bytes the account has room for, as the site counts them when it refuses a pack: one whose upload has not finished,
+ * from any computer, takes its room from when the upload was asked for.
+ */
+function roomOf(settings: AccountSettings): number {
+  return settings.quota_bytes - settings.used_bytes - settings.pending_bytes
+}
+
+/** Those of some versions that hold secrets, which never upload. */
+async function holdingSecrets(store: VersionStore, versions: readonly StoredVersion[]): Promise<StoredVersion[]> {
+  const holding: StoredVersion[] = []
+  for (const version of versions) if (await store.holdsSecrets(version)) holding.push(version)
+  return holding
 }
 
 /** The site's refusal of the last pack, which a pack written now would meet too. */

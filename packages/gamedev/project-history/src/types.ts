@@ -205,6 +205,8 @@ export interface BackupSettingsView {
   readonly signedIn: boolean
   /** Bytes of game projects the account holds. */
   readonly usedBytes: number
+  /** Bytes of the uploads that have not finished, from any computer, which take room beside `usedBytes`. */
+  readonly pendingBytes: number
   /** Bytes of game projects the account may hold. */
   readonly quotaBytes: number
 }

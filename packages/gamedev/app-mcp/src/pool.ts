@@ -388,14 +388,23 @@ export class WorkerPool {
    * issued it yielded, so the calls issued together with it find the stop as well and fail the same way, while the
    * calls issued after it failed do not.
    * @throws WorkerError `WORKER_EXITED` with the stop's failure; the abort reason when `signal` aborted first, which
-   *   tells the scope nothing.
+   *   tells the scope nothing and leaves the stop to its other calls.
    */
   private async failAfterStop(scope: string, notice: Notice, signal: AbortSignal | undefined): Promise<never> {
     notice.deciding += 1
     await Promise.resolve()
     notice.deciding -= 1
-    if (signal?.aborted === true) throw abortError(signal)
-    if (this.notices.get(scope) === notice) this.notices.delete(scope)
+    const untold = this.notices.get(scope) === notice
+    if (signal?.aborted === true) {
+      const entry = this.entries.get(scope)
+      // The entry of a call issued meanwhile came without the stop, as this call was to tell the scope about it.
+      if (untold && notice.deciding === 0 && entry !== undefined) {
+        this.notices.delete(scope)
+        entry.supervisor.addLostState(notice.state)
+      }
+      throw abortError(signal)
+    }
+    if (untold) this.notices.delete(scope)
     throw notice.state.failure()
   }
 

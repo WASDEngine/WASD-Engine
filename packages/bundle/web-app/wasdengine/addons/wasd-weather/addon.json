@@ -2,7 +2,7 @@
   "id": "wasd-weather",
   "title": "WASD Weather",
   "host": "godot",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "category": "environment",
   "cue": "weather by name: rain, storm, snow, fog, wind, puddles",
   "summary": "Weather in one node: rain, drizzle, storms with lightning, snow, blizzards, and fog, a wind that everything shares, and what weather leaves behind: snow on what faces up, wet ground, puddles.",
@@ -44,6 +44,6 @@
   },
   "verified": {
     "godot": "4.8",
-    "date": "2026-12-10"
+    "date": "2026-12-15"
   }
 }

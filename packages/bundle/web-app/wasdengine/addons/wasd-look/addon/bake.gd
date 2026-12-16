@@ -2,6 +2,7 @@
 ## Polish Lighting. CPU, one diffuse bounce. Run through godot_script with input and new output paths.
 extends SceneTree
 
+const VISUALS := preload("res://addons/wasd_look/visuals.gd")
 const RAYS := 24
 const LIMIT := 2048
 var triangles := TriangleMesh.new()
@@ -47,18 +48,17 @@ func _bake(level: Node3D, target: String) -> void:
 		if not level.find_children("*", kind, true, false).is_empty():
 			_fail("This level already has baked lighting.")
 			return
-	var suns := level.find_children("*", "DirectionalLight3D", true, false)
+	var suns := VISUALS.placed(level, "DirectionalLight3D")
 	if not suns.is_empty():
 		var sun := suns[0] as DirectionalLight3D
 		sun_dir = _transform(sun).basis.z.normalized()
 		sun_rgb = sun.light_color.srgb_to_linear() * sun.light_energy
-	elif level.find_children("*", "WorldEnvironment", true, false).is_empty():
+	elif VISUALS.placed(level, "WorldEnvironment").is_empty():
 		var rig := WasdLook3D.new()
-		var profile := preload("res://addons/wasd_look/visuals.gd")
-		var style := profile.STYLES.map(func(s: String) -> String: return s.to_lower()).find(str(ProjectSettings.get_setting("wasd/visuals/style", "natural")).replace("_", " ").to_lower())
+		var style := VISUALS.STYLES.map(func(s: String) -> String: return s.to_lower()).find(str(ProjectSettings.get_setting("wasd/visuals/style", "natural")).replace("_", " ").to_lower())
 		if style < 0:
 			style = 0
-		profile.apply_style(rig, style, true)
+		VISUALS.apply_style(rig, style, true)
 		sun_dir = rig.sun.basis.z.normalized()
 		sun_rgb = rig.sun.light_color.srgb_to_linear() * rig.sun.light_energy
 		sky *= rig.environment.ambient_light_energy
@@ -85,6 +85,7 @@ func _bake(level: Node3D, target: String) -> void:
 		var map := _paint(node.mesh, tile.pose, rect.size)
 		image.blit_rect(map, Rect2i(Vector2i.ZERO, rect.size), rect.position)
 		light.receivers[light.get_path_to(node)] = Rect2(Vector2(rect.position) / Vector2(size), Vector2(rect.size) / Vector2(size))
+	image = _pad(image)
 	image.convert(Image.FORMAT_RGBH)
 	light.irradiance = image
 	var baked := PackedScene.new()
@@ -148,8 +149,23 @@ func _layout() -> Vector2i:
 	return size
 
 
+## Grow the painted texels by two into the empty ones beside them. Filtering reads those along every chart's border
+## and would mix in their black. Image.fix_alpha_edges() pads RGBA8 only, which cannot hold light above 1.
+func _pad(image: Image) -> Image:
+	var all := Rect2i(Vector2i.ZERO, image.get_size())
+	for step in 2:
+		var grown := Image.create_empty(all.size.x, all.size.y, false, image.get_format())
+		# A later copy covers an earlier one: corners, then sides, then the texels that were there.
+		for shift: Vector2i in [Vector2i(-1, -1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(1, 1), Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN, Vector2i.ZERO]:
+			grown.blit_rect_mask(image, image, all, shift)
+		image = grown
+	return image
+
+
 func _paint(mesh: ArrayMesh, pose: Transform3D, size: Vector2i) -> Image:
 	var map := Image.create_empty(size.x, size.y, false, Image.FORMAT_RGBAH)
+	# A mirrored mesh, as with scale.x = -1, has its triangles wound the other way round.
+	var outward := -1.0 if pose.basis.determinant() < 0.0 else 1.0
 	for i in mesh.get_surface_count():
 		var arrays := mesh.surface_get_arrays(i)
 		var vertices: PackedVector3Array = pose * arrays[Mesh.ARRAY_VERTEX]
@@ -159,7 +175,8 @@ func _paint(mesh: ArrayMesh, pose: Transform3D, size: Vector2i) -> Image:
 			var a := indices[j]
 			var b := indices[j+1]
 			var c := indices[j+2]
-			var normal := (vertices[c] - vertices[a]).cross(vertices[b] - vertices[a]).normalized()
+			var normal := outward * (vertices[c] - vertices[a]).cross(vertices[b] - vertices[a]).normalized()
+			var middle := (vertices[a] + vertices[b] + vertices[c]) / 3.0
 			var p := uv[a] * Vector2(size)
 			var q := uv[b] * Vector2(size)
 			var r := uv[c] * Vector2(size)
@@ -176,8 +193,9 @@ func _paint(mesh: ArrayMesh, pose: Transform3D, size: Vector2i) -> Image:
 					if u < 0.0 or v < 0.0 or u + v > 1.0:
 						continue
 					var origin := vertices[a] * (1.0 - u - v) + vertices[b] * u + vertices[c] * v
+					# Rays from the very edge would start in the plane of a floor or wall that meets it and miss that one.
+					origin += (middle - origin).limit_length(0.01)
 					map.set_pixel(x, y, _sample(origin + normal * 0.008, normal))
-	map.fix_alpha_edges()
 	return map
 
 
@@ -193,6 +211,7 @@ func _sample(origin: Vector3, normal: Vector3) -> Color:
 		if hit.is_empty():
 			total += sky * (0.34 + 0.66 * maxf(ray.y, 0.0))
 		else:
+			# The side that the ray met, however the triangle is wound.
 			var n: Vector3 = hit.normal
 			var incoming := sky * 0.18
 			var cosine := n.dot(sun_dir)

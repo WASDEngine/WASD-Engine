@@ -42,6 +42,11 @@ export interface Config {
   dataRoot: string
   /** Git exclude patterns of what stays out of versions, besides each project's own `.gitignore` files. */
   excludes: string[]
+  /**
+   * Git exclude patterns, after `excludes`, of the files that hold secrets, which backups would send to the account. A
+   * file that an earlier version holds stays out of later ones too, unless a project's `.gitignore` lets it in.
+   */
+  secretExcludes: string[]
   /** Bytes a file not yet in a version may hold; a larger one stays out until it shrinks. */
   maxFileBytes: number
   /** Files a project may hold when its first version is saved; a larger project keeps no versions. */
@@ -114,11 +119,10 @@ export interface Config {
 }
 
 /**
- * What stays out of versions by default: Godot's caches and exports, WASD Engine's build files, system files, and the
- * files that usually hold secrets, which backups would send to the account: environment files but the `.env.example`
- * that lists their names, the keystores and certificates that sign exports, and private keys. Of WASD Engine's folder,
- * versions keep the project's identity, its link to a released game, the record and settings of its add-ons, its
- * credits, and the record of which model made each music file, which credits the music.
+ * What stays out of versions by default, besides the files that hold secrets: Godot's caches and exports, WASD Engine's
+ * build files, and system files. Of WASD Engine's folder, versions keep the project's identity, its link to a released
+ * game, the record and settings of its add-ons, its credits, and the record of which model made each music file, which
+ * credits the music.
  */
 const DEFAULT_EXCLUDES = [
   '/.godot/',
@@ -139,6 +143,13 @@ const DEFAULT_EXCLUDES = [
   '*.pyc',
   '.venv/',
   '*.tmp',
+]
+
+/**
+ * The files that usually hold secrets: environment files but the `.env.example` that lists their names, the keystores
+ * and certificates that sign exports, and private keys.
+ */
+const DEFAULT_SECRET_EXCLUDES = [
   '.env',
   '.env.*',
   '!.env.example',
@@ -186,6 +197,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
   static Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.object({
     dataRoot: z.string().required(),
     excludes: z.array(z.string()).default(DEFAULT_EXCLUDES),
+    secretExcludes: z.array(z.string()).default(DEFAULT_SECRET_EXCLUDES),
     maxFileBytes: z.natural().min(1).default(100 * 1024 * 1024),
     maxProjectFiles: z.natural().min(1).default(50_000),
     maxProjectBytes: z.natural().min(1).default(20 * 1024 * 1024 * 1024),
@@ -243,7 +255,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
         warn(`project-history: no Git for version stores: ${messageOf(error)}`)
         return undefined
       }), config.gitRetryMs),
-      excludes: { patterns: config.excludes, maxFileBytes: config.maxFileBytes, keptDir: KEPT_DIR },
+      excludes: { patterns: config.excludes, secrets: config.secretExcludes, maxFileBytes: config.maxFileBytes, keptDir: KEPT_DIR },
       limits: { timeoutMs: config.gitTimeoutMs, outputMaxBytes: config.gitOutputMaxBytes, bigFileBytes: config.gitBigFileBytes },
       maxProjectFiles: config.maxProjectFiles,
       maxProjectBytes: config.maxProjectBytes,

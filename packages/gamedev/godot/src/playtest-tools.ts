@@ -384,7 +384,8 @@ async function beginPlay(
     run,
     start: 'restarted',
     reason,
-    ...reason === 'not_running' && current.terminal ? { phase: view.phase } : {},
+    // The start waited for the end of a game that was still ending, which told how it ended.
+    ...reason === 'not_running' && current.terminal ? { phase: current.view().phase } : {},
     ...changed === undefined ? {} : { changed },
   }
 }
@@ -702,8 +703,8 @@ class Playthrough {
 }
 
 /**
- * Whether a run's game ended or closed its connection: it waits up to `STARTUP_LOG_WINDOW_MS` for the end of a game
- * that closed its connection.
+ * Whether a run's game ended, or closed its connection or exited and is about to: it waits up to
+ * `STARTUP_LOG_WINDOW_MS` for the end.
  * @param run - the run.
  * @returns whether the game no longer takes requests.
  */

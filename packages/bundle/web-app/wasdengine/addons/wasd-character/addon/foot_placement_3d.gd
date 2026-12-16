@@ -9,7 +9,8 @@ extends SkeletonModifier3D
 
 ## The body whose floor the feet stand on; none takes the nearest CharacterBody3D above the skeleton.
 @export var body: CharacterBody3D
-## Optional surface in world metres. A callable returning height at x,z replaces physics rays.
+## Optional surface: a callable that takes x and z of a place in the world and returns the ground's y there, also in the
+## world, in place of physics rays. WASD Look's WasdLandscape3D has world_height_at() for it.
 var height_at: Callable
 ## Blend a wide-legged idle toward a standing pose, zero for authored poses.
 var rest_weight := 0.0

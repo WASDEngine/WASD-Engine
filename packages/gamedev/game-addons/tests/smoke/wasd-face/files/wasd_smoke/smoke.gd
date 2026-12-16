@@ -8,13 +8,13 @@ extends Node3D
 ## for loud syllables, less for soft ones, shut in between, moves by rhythm for a sound without a length and for a
 ## line of text, and takes a value from the game; WasdVoice reads the same made-up voice from a WAV, an MP3, and an
 ## Ogg Vorbis file, a sound started in its middle, and one that loops; expressions come and go by the model's names
-## and the common ones, on shapes named as ARKit and VRM name them; a face moves only its own model's meshes; a
-## face switched off rests; a shape that the face sets moves what is drawn; and at full liveliness the face does
-## what a living one does unasked: eyes that look at a still thing glance about it, lids follow eyes that look down,
-## and the syllables of speech take shapes of their own. Feelings come and go by name, and a human whose eyes'
-## material is named as the mpfb guide's wasd_mpfb names it is dressed by the wasd-materials add-on, which the suite
-## also installs, unless told not to. What the game asks for is checked with liveliness at 0, where nothing else
-## moves the face.
+## and the common ones, on shapes named as ARKit and VRM name them; a face moves only its own model's meshes, and
+## goes on moving them once the game has taken one away; a face switched off rests; a shape that the face sets moves
+## what is drawn; and at full liveliness the face does what a living one does unasked: eyes that look at a still
+## thing glance about it, lids follow eyes that look down, and the syllables of speech take shapes of their own.
+## Feelings come and go by name, and a human whose eyes' material is named as the mpfb guide's wasd_mpfb names it is
+## dressed by the wasd-materials add-on, which the suite also installs, unless told not to. What the game asks for
+## is checked with liveliness at 0, where nothing else moves the face.
 ##
 ## voice.wav, voice.mp3, and voice.ogg hold one made-up voice, not a recording: a pulse train through three
 ## resonances, as three loud syllables from 0.4 s and three at a fifth of their strength from 1.4 s, 2.4 s in all.
@@ -429,6 +429,22 @@ func _run() -> void:
 		return _fail("one model's face opened its mouth to %.2f and its neighbor's to %.2f" % [_value(first, "Fcl_MTH_A"), _value(second, "Fcl_MTH_A")])
 	pair.queue_free()
 	only_shapes.get_parent().queue_free()
+	# Lashes with shapes of their own that the game takes off leave the rest of the face moving.
+	var worn := _model(["blink_l", "blink_r", "mouth_open"], false)
+	var lashes := _mesh_of(worn).duplicate() as MeshInstance3D
+	worn.add_child(lashes)
+	worn.move_child(lashes, 0)
+	var worn_face := WasdFace3D.add_to(worn.get_parent())
+	worn_face.blinking = false
+	worn_face.liveliness = 0.0
+	worn_face.mouth = 0.5
+	if not await _until(func() -> bool: return absf(lashes.get_blend_shape_value(2) - 0.5) < 0.02, 1.5):
+		return _fail("the mouth of the lashes is at %.2f, not 0.5" % [lashes.get_blend_shape_value(2)])
+	lashes.free()
+	worn_face.mouth = 1.0
+	if not await _until(func() -> bool: return _value(worn, "mouth_open") > 0.98, 1.5):
+		return _fail("with its lashes taken off a face opened its mouth to %.2f" % [_value(worn, "mouth_open")])
+	worn.get_parent().queue_free()
 
 	# 9. A face switched off rests, and comes back.
 	face.active = false

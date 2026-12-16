@@ -44,14 +44,21 @@ func fit(skeleton: Skeleton3D) -> bool:
 	return not (_hair.is_empty() and _panels.is_empty())
 
 
+## Let go of the garments and hair that the game has freed, as a jacket taken off. A typed variable takes no freed node.
+static func _forget_freed(parts: Array[Dictionary]) -> void:
+	for index in range(parts.size() - 1, -1, -1):
+		if not is_instance_valid(parts[index].node):
+			parts.remove_at(index)
+
+
 func _process_modification_with_delta(delta: float) -> void:
 	var skeleton := get_skeleton()
 	if skeleton == null or delta <= 0.0:
 		return
+	_forget_freed(_panels)
+	_forget_freed(_hair)
 	for panel in _panels:
 		var mesh: MeshInstance3D = panel.node
-		if not is_instance_valid(mesh):
-			continue
 		var a := skeleton.get_bone_global_pose(panel.chain[0]).origin
 		var b := skeleton.get_bone_global_pose(panel.chain[1]).origin
 		var c := skeleton.get_bone_global_pose(panel.chain[2]).origin
@@ -83,6 +90,5 @@ func _process_modification_with_delta(delta: float) -> void:
 		_spring += _rate * dt
 	var amount := Vector3(maxf(_spring.x, 0.), maxf(-_spring.x, 0.), maxf(_spring.y, 0.)).limit_length()
 	for locks in _hair:
-		if is_instance_valid(locks.node):
-			for i in 3:
-				locks.node.set_blend_shape_value(locks.ids[i], amount[i])
+		for i in 3:
+			locks.node.set_blend_shape_value(locks.ids[i], amount[i])

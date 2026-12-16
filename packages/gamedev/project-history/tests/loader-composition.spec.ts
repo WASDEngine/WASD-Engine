@@ -5,9 +5,10 @@
  * the version that starts the turn holds the file before the tool ran, the version that ends it holds the change and
  * the first line of the prompt, and undoing the turn through the `projectHistory` service puts the file back and tells
  * the Session's model, in its next request, which file changed. A version holds the game's add-on records and credits
- * in `.wasdengine/` and leaves out the rest of that folder. Its entry in the `game-mcp/activity` waterfall, which
- * the Desktop app's update restart reads, keeps the other game tools' entries. A connected agent's game tool call in
- * the game, which runs no turn, keeps the game in use, so the versions saved between turns hold the agent's changes.
+ * in `.wasdengine/` and leaves out the rest of that folder, and the files that hold secrets but the `.env.example` that
+ * lists their names. Its entry in the `game-mcp/activity` waterfall, which the Desktop app's update restart reads,
+ * keeps the other game tools' entries. A connected agent's game tool call in the game, which runs no turn, keeps the
+ * game in use, so the versions saved between turns hold the agent's changes.
  */
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
@@ -157,6 +158,7 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     for (const name of ['addons.json', 'addon-settings.json', 'credits.json', 'music.json', 'export-cache.json']) {
       await writeFile(join(work, '.wasdengine', name), '{}\n')
     }
+    for (const name of ['.env', '.env.example', 'release.keystore']) await writeFile(join(work, name), 'STORE_PASSWORD=\n')
     const ctx = await boot(work, join(root, 'data'))
     let seenByTool = ''
     ctx.tools.register(defineContentToolFixture({
@@ -195,7 +197,7 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     const [end, start] = page.versions
     expect(end).toMatchObject({ label: 'Make the frog jump.', turnStart: start?.id, here: true, filesChanged: 1, backedUp: false })
     expect((await ctx.projectHistory.changes(work, start!.id, signal)).map(change => change.path)).toEqual([
-      '.wasdengine/addon-settings.json', '.wasdengine/addons.json', '.wasdengine/credits.json', '.wasdengine/music.json',
+      '.env.example', '.wasdengine/addon-settings.json', '.wasdengine/addons.json', '.wasdengine/credits.json', '.wasdengine/music.json',
       '.wasdengine/project.json', 'player.gd', 'project.godot',
     ])
     expect(await ctx.projectHistory.changes(work, end!.id, signal)).toEqual([{ path: 'player.gd', change: 'modified' }])

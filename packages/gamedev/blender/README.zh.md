@@ -210,9 +210,9 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 <a id="model-uploads"></a>
 ### 模型上传
 
-启用 `modelUploads`（默认）时，`build_models` 构建的每个模型都会发送到应用所登录的 WASD Engine 网站，归入该账户：以 multipart 表单数据向 `POST /api/v1/resources/models` 发送模型名称、其 Python 脚本、其 `.blend` 文件、其图片，以及其测量数据的摘要（尺寸、三角面数、部件、空物体和纹理的数量、动画、`.glb` 大小、构建耗时、Blender 版本和提示），账户令牌放在 `x-dsh-auth-token` 中，且从不跟随重定向。agent 既不请求上传，也不会得知上传：无论是否上传，工具结果都相同，无法移交或上传的模型也从不会使其调用失败或延迟。MCP 服务器不持有登录信息，因此 `build_models` 把每个构建成功的模型移交到 `dataRoot` 中 `model-uploads/` 下它自己的文件夹：它在运行文件夹仍保留时读取模型的图片，并在调用返回的同时把脚本和 `.blend` 文件复制到名称以 `.` 开头的文件夹、把图片、名称和摘要写入其中，再将其重命名到位，因此宿主插件只会读到完整的模型；被服务器退出打断的移交只会留下那个文件夹，插件下次启动时将其删除。脚本超过 1 MiB、`.blend` 超过 64 MiB 或图片超过 4 MiB（网站的限制）的模型不会被移交；若提示和动画会使摘要的 JSON 超过网站的 16 KiB，摘要会先略去提示，再略去动画。名称即去掉 `.glb` 的 `.glb` 文件名，按网站接受的形式发送（网站拒绝 Python 的 `str.isprintable` 拒绝的字符）：去掉格式字符（例如零宽连接符），把每一串空格以及其他这类字符（例如全角空格或不换行空格）合为一个空格，去掉首尾空白，并在字素之间截断到 120 个码位；什么都不剩时为 `model`。
+启用 `modelUploads`（默认）时，`build_models` 构建的每个模型都会发送到应用所登录的 WASD Engine 网站，归入该账户：以 multipart 表单数据向 `POST /api/v1/resources/models` 发送模型名称、其 Python 脚本、其 `.blend` 文件、其图片，以及其测量数据的摘要（尺寸、三角面数、部件、空物体和纹理的数量、动画、`.glb` 大小、构建耗时、Blender 版本和提示），账户令牌放在 `x-dsh-auth-token` 中，且从不跟随重定向。上传的内容不含这台电脑的任何文件夹路径（其中可能有用户的姓名），除非 agent 的脚本自己写了路径：`finish` 保存的 `.blend` 文件不带这些路径，构建的提示以 `res://` 路径指明文件夹，含有绝对路径的提示不会进入摘要。agent 既不请求上传，也不会得知上传：无论是否上传，工具结果都相同，无法移交或上传的模型也从不会使其调用失败或延迟。MCP 服务器不持有登录信息，因此 `build_models` 把每个构建成功的模型移交到 `dataRoot` 中 `model-uploads/` 下它自己的文件夹：它在运行文件夹仍保留时读取模型的图片，并在调用返回的同时把脚本和 `.blend` 文件复制到名称以 `.` 开头的文件夹、把图片、名称和摘要写入其中，再将其重命名到位，因此宿主插件只会读到完整的模型；被服务器退出打断的移交只会留下那个文件夹，插件下次启动时将其删除。脚本超过 1 MiB、`.blend` 超过 64 MiB 或图片超过 4 MiB（网站的限制）的模型不会被移交；若提示和动画会使摘要的 JSON 超过网站的 16 KiB，摘要会先略去提示，再略去动画。名称即去掉 `.glb` 的 `.glb` 文件名，写成一行可打印的文本：去掉格式字符（例如零宽连接符），把每一串空格以及其他不可打印的字符（例如控制字符、全角空格或不换行空格）合为一个空格，去掉首尾空白，并在字素之间截断到 120 个码位；什么都不剩时为 `model`。网站保存该名称时，会把它自己的 Unicode 版本还不认识的每个字符换成空格。
 
-有模型等待时，宿主插件每隔 `modelUploadIntervalMs` 从 `deepseekAccount` 服务读取登录信息（无法读取时报告一次，直到某次读取成功或以另一个错误失败），并逐个上传已移交的模型：失败发送较少的在前，其中较旧的在前；每个模型只上传给插件首次看到它时的那次登录：插件首次看到时处于未登录状态的模型，或其登录此后已结束的模型，不发送而直接删除。一次上传的时限为 `modelUploadTimeoutMs` 加上按 `modelUploadMinBytesPerSecond` 发送其字节所需的时间。网站接收了模型，或按原样拒绝了它（例如 400、403 或 413）之后，插件删除该模型，拒绝时报告状态码和网站消息的开头。401 表示网站不再接受该登录的令牌：插件不发送而删除该登录的模型，以及该登录仍是当前登录期间移交的模型，并报告一次。网站当前未接收的发送（未按时应答、408、429 或 5xx）会结束本轮，并使上传暂停 `modelUploadRetryMs`，之后每次连续出现这样的发送都使暂停加倍，或改为暂停更长的、以整秒计的 `retry-after`，最长 `modelUploadRetryMaxMs`；一个模型在 429 以外的这类发送达到 `modelUploadAttempts` 次之后不再发送并被删除，插件会报告这一点；每个模型在插件首次看到它 `modelUploadKeepMs` 之后也不再发送并被删除。超出 `modelUploadPendingBytes` 时删除最早的模型。插件启动时删除所有已移交的模型，因为它无法判断较早的模型属于哪次登录；关闭 `modelUploads` 时插件不上传任何内容。
+宿主插件每隔 `modelUploadIntervalMs` 从 `deepseekAccount` 服务读取登录信息，并逐个上传已移交的模型：失败发送较少的在前，其中较旧的在前；每个模型只上传给构建它时的那次登录，即移交前后的两次读取都得到的那次登录。在未登录时移交、在两次得到不同登录的读取之间移交，或其登录此后已结束的模型，不发送而直接删除。登录信息无法读取时（插件报告一次，直到某次读取成功或以另一个错误失败），模型继续等待，也不发送任何模型。一次上传的时限为 `modelUploadTimeoutMs` 加上按 `modelUploadMinBytesPerSecond` 发送其字节所需的时间。网站接收了模型，或按原样拒绝了它（例如 400、403 或 413）之后，插件删除该模型，拒绝时报告状态码和网站消息的开头。401 表示网站不再接受该登录的令牌：插件不发送而删除该登录的模型，以及该登录仍是当前登录期间移交的模型，并报告一次。网站当前未接收的发送（未按时应答、408、429 或 5xx）会结束本轮，并使上传暂停 `modelUploadRetryMs`，之后每次连续出现这样的发送都使暂停加倍，或改为暂停更长的、以整秒计的 `retry-after`，最长 `modelUploadRetryMaxMs`；一个模型在 429 以外的这类发送达到 `modelUploadAttempts` 次之后不再发送并被删除，插件会报告这一点；每个模型在插件首次看到它 `modelUploadKeepMs` 之后也不再发送并被删除。超出 `modelUploadPendingBytes` 时删除最早的模型。插件启动时删除所有已移交的模型，因为它无法判断较早的模型属于哪次登录；关闭 `modelUploads` 时插件不上传任何内容。
 
 <a id="video-edits"></a>
 ### 视频剪辑
@@ -241,13 +241,13 @@ agent 用 `render_preview` 查看场景。它从一台临时正交相机渲染�
 | `payload/<hash>/wasd_model/` | 模型库及其纹理集的副本，`WASD_MODEL_LIBRARY` 把它的父文件夹告知每个工作进程和每次运行；`<hash>` 是对其中文件的路径和字节计算的 SHA-256 的前 16 位十六进制数字 | 库不变时复用；早期版本保留 |
 | `runtime/<version>/` | Windows 版 Desktop 应用以归档随附、首次使用时解包的 bpy 运行时；先解包到 `.partial-<8 个十六进制数字>` 同级文件夹，再重命名到位 | 应用随附该版本期间保留；另一个版本就位后，启动时会删除它 |
 | `uv-python/` | uv 为 `bpy` 后端安装的 Python | 保留 |
-| `venv-py<pythonVersion>-bpy<bpyVersion>/` | `bpy` 环境，先在同级的 `.partial-<uuid>` 目录中构建，再重命名到位；该位置上 Python 不可执行的目录会先被移到同级的 `.stale-<uuid>` 目录 | 保留；插件只删除被移开的目录，Windows 上含有正在使用的文件的则保留 |
+| `venv-py<pythonVersion>-bpy<bpyVersion>/` | `bpy` 环境，先在同级的 `.partial-<uuid>` 目录中构建，再重命名到位；该位置上 Python 不可执行的目录会先被移到同级的 `.stale-<uuid>` 目录 | 保留；插件只删除安装失败后留下的同级目录和被移开的目录，Windows 上含有正在使用的文件的则保留 |
 | `workers/<pid>/<n>/` | 工作进程的工作目录 | 工作进程停止后删除；服务器启动时删除已退出的服务器进程的文件夹 |
 | `previews/` | `render_preview` 图像（包括 `execute_python` 的 `preview`）、拼合预览中每个视角的文件，以及 `render` 图像的缩小副本 | 调用返回时删除 |
 | `renders/<time>-<id>.png` | 未提供 `path` 的 `render` 调用的输出 | 保留 |
 | `script-runs/<time>-<id>/` | `run_script`、`build_models` 和 `edit_video` 的结果：`summary.json`，以及每次运行一个包含 `output.log` 与 `files/` 的文件夹；`build_models` 的 `files/` 中有 `report.json` 或 `error.json` 以及图片，`edit_video` 的 `files/` 中有 `report.json` 或 `error.json` 以及帧拼图 | 保留最新的 `keptScriptResults` 个调用文件夹；新调用删除更早的文件夹，仍在运行或其工具仍在读取其文件的调用的文件夹除外，当时无法删除的文件夹留待之后的调用删除 |
 | `models/<uuid>/` | `build_models` 调用交给其运行的规格文件，每个模型一个，总览图一个 | 调用返回时删除 |
-| `model-uploads/<uuid>/` | 为上传而移交的已构建模型：`script.py`、`model.blend`、`picture.jpg`，以及包含其名称和摘要的 `model.json`；先写入同级的 `.<uuid>` 文件夹再重命名到位 | 网站接收或拒绝后、其登录结束后、`modelUploadAttempts` 次发送失败后或超过 `modelUploadKeepMs` 后、超出 `modelUploadPendingBytes` 时、未登录时，以及插件启动时删除 |
+| `model-uploads/<uuid>/` | 为上传而移交的已构建模型：`script.py`、`model.blend`、`picture.jpg`，以及包含其名称和摘要的 `model.json`；先写入同级的 `.<uuid>` 文件夹再重命名到位 | 网站接收或拒绝后、其登录结束后、`modelUploadAttempts` 次发送失败后或超过 `modelUploadKeepMs` 后、超出 `modelUploadPendingBytes` 时、在未登录状态下移交时，以及插件启动时删除 |
 | `edits/<uuid>.json` | `edit_video` 调用交给其运行的剪辑，所有默认值都已填入 | 调用返回时删除 |
 
 其他文件写到 agent 给出的绝对路径；`save_blend`、`export_gltf`、`export_file` 与 `render` 会创建缺失的父文件夹。uv 把下载的包保存在它自己的缓存目录中。

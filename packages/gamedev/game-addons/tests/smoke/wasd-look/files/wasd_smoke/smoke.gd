@@ -6,7 +6,10 @@ extends Node3D
 ## go on; a sky with no light above 1, as Web builds hand every picture back, is read whole through a pass of its
 ## own; when the wind stops, the clouds drift as they did before it; a look out of the tree takes a quality that it
 ## sets once it is back; and with no clock running, a look or a fade that brings the night or ends it tells
-## night_changed, and clouds over a night look leave it night.
+## night_changed, and clouds over a night look leave it night. The automatic light stands beside the weather of the
+## wasd-weather add-on, which the suite installs beside this one, and makes room for light that was computed before;
+## the lightmap that bake.gd made of yard.tscn, before this run, lights a mirrored mesh as its twin; and a landscape
+## tells its height at a place in the world.
 
 const ID := "wasd-look"
 
@@ -44,6 +47,67 @@ func _mean(image: Image, part: Rect2) -> float:
 			total += image.get_pixel(x, y).get_luminance()
 			count += 1
 	return total / float(count)
+
+
+## A lightmap's brightness at a place, filtered between four texels as a renderer reads it.
+func _filtered(map: Image, at: Vector2) -> float:
+	var place := at * Vector2(map.get_size()) - Vector2(0.5, 0.5)
+	var low := Vector2i(place.floor())
+	var share := place - Vector2(low)
+	var total := 0.0
+	for offset: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+		var texel := (low + offset).clamp(Vector2i.ZERO, map.get_size() - Vector2i.ONE)
+		total += map.get_pixelv(texel).get_luminance() * absf(1.0 - offset.x - share.x) * absf(1.0 - offset.y - share.y)
+	return total
+
+
+## What is wrong with the lightmap that bake.gd made of yard.tscn, where a wedge and its mirror image stand on a floor
+## in the sun; empty when both take the same light, the sun's own and not the dark lightning of the weather node before
+## it, above 1 where it is, no edge of theirs shows the black of a texel without light, and the side in the sun stays
+## bright down to the floor.
+func _bake_fault() -> String:
+	var packed := load("res://wasd_smoke/yard_polished.scn") as PackedScene
+	if packed == null:
+		return "there is no baked yard"
+	var yard := packed.instantiate()
+	var light := yard.get_node("BakedLighting")
+	var map: Image = light.irradiance
+	var means: Array[float] = []
+	var brightest := 0.0
+	var darkest := INF
+	var sunny_edge := INF
+	for title: String in ["Wedge", "Mirrored"]:
+		var part := yard.get_node(title) as MeshInstance3D
+		var tile: Rect2 = light.receivers[light.get_path_to(part)]
+		var arrays := part.mesh.surface_get_arrays(0)
+		var corners: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var places: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var total := 0.0
+		for first: int in range(0, corners.size(), 3):
+			var in_sun := normals[corners[first]].z > 0.9
+			for side: int in 3:
+				var from := places[corners[first + side]]
+				var to := places[corners[first + (side + 1) % 3]]
+				var inner := places[corners[first + (side + 2) % 3]]
+				for step: int in 9:
+					var edge := from.lerp(to, step / 8.0)
+					var along := _filtered(map, tile.position + edge * tile.size)
+					darkest = minf(darkest, along)
+					if in_sun:
+						sunny_edge = minf(sunny_edge, along)
+					var within := _filtered(map, tile.position + edge.lerp(inner, 0.3) * tile.size)
+					brightest = maxf(brightest, within)
+					total += within
+		means.append(total / (corners.size() * 9))
+	yard.free()
+	if absf(means[1] / means[0] - 1.0) > 0.1:
+		return "the mirrored wedge takes %.3f of light, its twin %.3f" % [means[1], means[0]]
+	if brightest < 1.2:
+		return "the light reaches %.3f in the sun" % [brightest]
+	if darkest < 0.1 or sunny_edge < 0.4:
+		return "along an edge the light falls to %.3f, and to %.3f on the side in the sun" % [darkest, sunny_edge]
+	return ""
 
 
 func _run() -> void:
@@ -367,6 +431,33 @@ func _run() -> void:
 		WasdVisuals.configure(style, 2)
 		if get_viewport().use_taa or get_viewport().msaa_3d != Viewport.MSAA_2X or WasdVisuals.look.environment.sdfgi_enabled:
 			return _fail("High did not fall back to Standard on Compatibility")
+	# Light computed before takes the place of the rig's own bounce for as long as the scene has it.
+	WasdVisuals.configure(0, 1)
+	for computed: VisualInstance3D in [LightmapGI.new(), VoxelGI.new()]:
+		var bounced := [WasdVisuals.look.bounce.visible]
+		add_child(computed)
+		await _frame("computed_light.png", 2)
+		bounced.append(WasdVisuals.look.bounce.visible)
+		computed.free()
+		await _frame("own_light.png", 2)
+		bounced.append(WasdVisuals.look.bounce.visible)
+		if bounced != [true, false, true]:
+			return _fail("before, beside, and after a light computed before, the rig's bounce shows %s" % [bounced])
+	var fault := _bake_fault()
+	if fault != "":
+		return _fail("the baked yard: " + fault)
+	# The lightning that a weather keeps for itself is no sun of the scene: the automatic light stays and clouds over,
+	# and so does the one that a refresh under the same rain makes.
+	var rain := WasdWeather3D.new()
+	rain.weather = "rain"
+	add_child(rain)
+	for made: String in ["standing", "new"]:
+		await _frame("rain.png", 3)
+		if not is_instance_valid(WasdVisuals.look) or not is_equal_approx(WasdVisuals.look.overcast, 0.9):
+			return _fail("in the rain the %s automatic light is %s" % [made, "gone" if not is_instance_valid(WasdVisuals.look) else "clouded by %f" % [WasdVisuals.look.overcast]])
+		WasdVisuals.refresh()
+	rain.free()
+	await _frame("after_rain.png", 2)
 	var hills := WasdLandscape3D.new()
 	hills.lake_span = 240
 	hills.ground_cover = 0.04
@@ -379,6 +470,12 @@ func _run() -> void:
 		return _fail("landscape spawn or opening direction")
 	if hills.walk(start, Vector3.FORWARD * 0.08).z >= start.z:
 		return _fail("blocked trailhead")
+	# The height at a place in the world, of a landscape that stands elsewhere and faces another way.
+	hills.transform = Transform3D(Basis(Vector3.UP, 0.8), Vector3(31, 7, -12))
+	var bend := hills.trail(40)
+	if absf(hills.world_height_at(bend.x, bend.z) - bend.y) > 0.001:
+		return _fail("the ground under %s is at %f" % [bend, hills.world_height_at(bend.x, bend.z)])
+	hills.transform = Transform3D.IDENTITY
 	var sample := hills.height_at(3, 15)
 	var peak := hills.ground.peak
 	var rough := hills.height_at(248.0, -264.0)

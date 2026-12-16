@@ -6,13 +6,15 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findSystemGit } from '@deepseek-ai/dsh-git-runtime'
-import { UndoConflictError, VersionStore, type VersionMeta } from '../src/store.ts'
+import { UndoConflictError, VersionStore, type StoreExcludes, type StoredVersion, type VersionMeta } from '../src/store.ts'
 import { foldsCase } from './file-system.ts'
 
 const git = await findSystemGit()
 const run = promisify(execFile)
 const limits = { timeoutMs: 30_000, outputMaxBytes: 64 * 1024 * 1024, bigFileBytes: 16 * 1024 * 1024 }
-const excludes = { patterns: ['.godot/', 'recordings/*.mp4'], maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept' }
+const excludes: StoreExcludes = {
+  patterns: ['.godot/', 'recordings/*.mp4'], secrets: ['.env', '.env.*', '!.env.example', '*.pem'], maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept',
+}
 /** Bytes over {@link excludes}' size limit. */
 const LARGE = 2 * 1024 * 1024
 
@@ -21,9 +23,19 @@ let project: string
 
 const meta = (kind: VersionMeta['kind'], label = ''): VersionMeta => ({ kind, label, deviceId: 'device-a', deviceName: 'Studio Mac' })
 
-async function open(name = 'store', folder = project): Promise<VersionStore> {
+async function open(name = 'store', folder = project, rules = excludes): Promise<VersionStore> {
   if (git === undefined) throw new Error('git is required')
-  return await VersionStore.open(git.path, join(root, name), folder, excludes, limits)
+  return await VersionStore.open(git.path, join(root, name), folder, rules, limits)
+}
+
+/** Open the project's store as an app did that had no patterns for secrets, whose versions hold them. */
+async function openEarlier(): Promise<VersionStore> {
+  return await open('store', project, { ...excludes, secrets: [] })
+}
+
+/** The files a version holds. */
+async function filesOf(store: VersionStore, version: StoredVersion): Promise<string[]> {
+  return (await store.git.text(['ls-tree', '-r', '-z', '--name-only', version.id])).split('\0').filter(path => path !== '')
 }
 
 /** Run Git as the user's own repository would, in a folder of the project, without the user's Git configuration. */
@@ -110,6 +122,96 @@ describe.skipIf(git === undefined)('VersionStore', () => {
     await writeFile(join(project, 'big.bin'), 'small now')
     const next = await store.snapshot(meta('timer'))
     expect(await store.changes(next.version)).toEqual([{ path: 'big.bin', change: 'added' }])
+  })
+
+  it('stops versioning the files that hold secrets which an earlier version holds, and leaves them on disk', async () => {
+    await mkdir(join(project, 'keys'))
+    await writeFile(join(project, '.env'), 'KEY=1\n')
+    await writeFile(join(project, '.env.example'), 'KEY=\n')
+    await writeFile(join(project, 'keys', 'server.pem'), 'private\n')
+    await writeFile(join(project, 'keys', 'public.pem'), 'public\n')
+    await writeFile(join(project, 'notes.txt'), 'one\n')
+    const { version: before } = await (await openEarlier()).snapshot(meta('turn'))
+    // The project lets its public certificate in, and ignores its notes only after a version holds them.
+    await writeFile(join(project, '.gitignore'), '!keys/public.pem\nnotes.txt\n')
+    await writeFile(join(project, '.env'), 'KEY=2\n')
+    await writeFile(join(project, 'notes.txt'), 'two\n')
+    const store = await open()
+    const { version: after } = await store.snapshot(meta('turn'))
+    expect(await filesOf(store, after)).toEqual(['.env.example', '.gitignore', 'keys/public.pem', 'notes.txt', 'project.godot', 'scenes/main.tscn'])
+    expect([await store.holdsSecrets(before), await store.holdsSecrets(after)]).toEqual([true, false])
+    // A secret that versions stopped holding was not deleted.
+    expect(await store.changes(after)).toEqual([{ path: '.gitignore', change: 'added' }, { path: 'notes.txt', change: 'modified' }])
+    expect(after.filesChanged).toBe(2)
+    expect(await readFile(join(project, '.env'), 'utf8')).toBe('KEY=2\n')
+    expect(await readFile(join(project, 'keys', 'server.pem'), 'utf8')).toBe('private\n')
+    // The store never read the secret's new text.
+    const blob = (await store.git.text(['hash-object', '--stdin'], { input: 'KEY=2\n' })).trim()
+    expect((await store.git.run({ args: ['cat-file', '-e', blob], allowExit: [1] })).exitCode).toBe(1)
+    await writeFile(join(project, '.env'), 'KEY=3\n')
+    expect((await store.snapshot(meta('timer'))).created).toBe(false)
+  })
+
+  it('saves no version when only the secrets of the newest one are left out, unless told to', async () => {
+    await writeFile(join(project, '.env'), 'KEY=1\n')
+    const { version: before } = await (await openEarlier()).snapshot(meta('turn'))
+    const store = await open()
+    expect(await store.snapshot(meta('timer'))).toEqual({ version: before, created: false })
+    const { version: after } = await store.snapshot(meta('timer'), { force: true })
+    expect(after).toMatchObject({ basedOn: before.id, filesChanged: 0 })
+    expect(await store.holdsSecrets(after)).toBe(false)
+  })
+
+  it('restores an earlier version without changing the secrets the folder has, and gives back one that it lacks', async () => {
+    await mkdir(join(project, 'keys'))
+    await writeFile(join(project, '.env'), 'KEY=1\n')
+    await writeFile(join(project, 'keys', 'server.pem'), 'private\n')
+    const { version: before } = await (await openEarlier()).snapshot(meta('turn'))
+    const store = await open()
+    await writeFile(join(project, '.env'), 'KEY=2\n')
+    await rm(join(project, 'keys'), { recursive: true })
+    await writeFile(join(project, 'player.gd'), 'extends Node\n')
+    const { version: after } = await store.snapshot(meta('turn'))
+    expect(await store.restore(before)).toEqual({
+      changed: [{ path: 'keys/server.pem', change: 'added' }, { path: 'player.gd', change: 'deleted' }], kept: undefined,
+    })
+    expect(await readFile(join(project, '.env'), 'utf8')).toBe('KEY=2\n')
+    expect(await readFile(join(project, 'keys', 'server.pem'), 'utf8')).toBe('private\n')
+    // The version after the restore leaves them out again, and one without them deletes neither.
+    expect(await filesOf(store, (await store.snapshot(meta('restore'), { force: true })).version)).toEqual(['project.godot', 'scenes/main.tscn'])
+    expect((await store.restore(after)).changed).toEqual([{ path: 'player.gd', change: 'added' }])
+    expect(await readFile(join(project, '.env'), 'utf8')).toBe('KEY=2\n')
+    expect(await readFile(join(project, 'keys', 'server.pem'), 'utf8')).toBe('private\n')
+  })
+
+  it('restores a file that holds secrets when asked for it by name, and leaves it out of the next version', async () => {
+    await writeFile(join(project, '.env'), 'KEY=1\n')
+    const { version: before } = await (await openEarlier()).snapshot(meta('turn'))
+    const store = await open()
+    await writeFile(join(project, '.env'), 'KEY=2\n')
+    await writeFile(join(project, 'player.gd'), 'extends Node\n')
+    await store.snapshot(meta('turn'))
+    const { changed, kept } = await store.restore(before, ['.env'])
+    expect(changed).toEqual([{ path: '.env', change: 'added' }])
+    expect(await readFile(join(project, '.env'), 'utf8')).toBe('KEY=1\n')
+    expect(await readFile(join(project, ...(kept?.folder ?? '').split('/'), '.env'), 'utf8')).toBe('KEY=2\n')
+    expect((await store.snapshot(meta('timer'))).created).toBe(false)
+  })
+
+  it('undoes a turn of an earlier version without changing the secrets it changed', async () => {
+    await writeFile(join(project, '.env'), 'KEY=1\n')
+    await writeFile(join(project, 'notes.txt'), 'one\n')
+    const earlier = await openEarlier()
+    const { version: start } = await earlier.snapshot(meta('turn-start'))
+    await writeFile(join(project, '.env'), 'KEY=2\n')
+    await writeFile(join(project, 'notes.txt'), 'two\n')
+    const { version: end } = await earlier.snapshot({ ...meta('turn'), turnStart: start.id })
+    const store = await open()
+    await writeFile(join(project, '.env'), 'KEY=3\n')
+    await store.snapshot(meta('timer'))
+    expect(await store.applyChange(end, start)).toEqual({ changed: [{ path: 'notes.txt', change: 'modified' }], kept: undefined })
+    expect(await readFile(join(project, 'notes.txt'), 'utf8')).toBe('one\n')
+    expect(await readFile(join(project, '.env'), 'utf8')).toBe('KEY=3\n')
   })
 
   it('leaves out what the user\'s own Git ignores outside .gitignore files: its info/exclude and the global ignore file', async () => {

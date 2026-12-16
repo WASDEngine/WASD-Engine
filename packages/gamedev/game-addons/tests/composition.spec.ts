@@ -9,7 +9,7 @@
  * takes no `resultChars` below 1,024, and the plugin's tool, prompt section, guides, and game MCP provider leave with
  * its fiber.
  */
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent, type Model } from '@deepseek-ai/dsh-agent'
@@ -51,14 +51,14 @@ const signal = new AbortController().signal
  * @param before - runs with the configuration before the plugin starts, such as to leave a store from an earlier version.
  * @param allowed - the user's switches; every add-on is on by default.
  * @param guides - the `SKILL.md` files of the guides that go with the add-ons; none by default.
- * @param limits - the result limits; the Config's defaults by default.
+ * @param limits - the result limits, and the wait of a first run for another one; the Config's defaults by default.
  */
 async function compose(
   catalogDir?: string,
   before?: (config: { readonly blenderStore: string }) => Promise<void>,
   allowed?: Record<string, boolean>,
   guides?: readonly string[],
-  limits?: { readonly resultChars?: number; readonly batchChars?: number },
+  limits?: { readonly resultChars?: number; readonly batchChars?: number; readonly prepareWaitMs?: number },
 ) {
   dir = await scratch('compose')
   const project = await writeProject(join(dir.root, 'work', 'game'))
@@ -336,6 +336,16 @@ describe('game add-ons plugin', () => {
   })
 })
 
+/**
+ * Hold a new project's preparation as another run of this process does.
+ * @returns the path of the lock file, whose removal ends it.
+ */
+async function holdPreparation(project: string): Promise<string> {
+  const lock = join(project, '.wasdengine', 'visuals.pending.lock')
+  await writeFile(lock, `${String(process.pid)}\n`)
+  return lock
+}
+
 describe('first play with the shipped lighting add-on', () => {
   it('leaves imported projects alone and installs once across concurrent first runs in new folders', async () => {
     const game = await compose(CATALOG_DIR)
@@ -358,6 +368,51 @@ describe('first play with the shipped lighting add-on', () => {
     await prepare()
     expect(await readFile(file, 'utf8')).toBe(original)
     expect(game.imports).toHaveLength(1)
+  })
+
+  it('lets a run wait while another one installs and imports, for longer than file work takes', async () => {
+    const game = await compose(CATALOG_DIR)
+    const imported = Promise.withResolvers<undefined>()
+    const importProject = vi.spyOn(game.ctx.get('godot')!, 'importProject').mockImplementation(async () => {
+      await imported.promise
+      return { issues: [] }
+    })
+    await game.ctx.parallel('workspace/game-project-created', game.project)
+    const prepare = () => game.ctx.parallel('godot/prepare-project', game.project, signal)
+    const first = prepare()
+    await vi.waitFor(() => { expect(importProject).toHaveBeenCalledOnce() })
+    // The clock moves by a second each time the waiting run looks at it.
+    let now = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => { now += 1000; return now })
+    const second = prepare()
+    const settled = vi.fn()
+    void second.then(settled, settled)
+    await vi.waitFor(() => { expect(clock.mock.calls.length > 6 || settled.mock.calls.length > 0).toBe(true) }, { timeout: 4000 })
+    expect(settled).not.toHaveBeenCalled()
+    imported.resolve(undefined)
+    await Promise.all([first, second])
+    expect(importProject).toHaveBeenCalledOnce()
+    await expect(readFile(join(game.project, '.wasdengine', 'visuals.pending'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('installs in the run that waited when the other one ended without installing', async () => {
+    const game = await compose(CATALOG_DIR)
+    await game.ctx.parallel('workspace/game-project-created', game.project)
+    const lock = await holdPreparation(game.project)
+    const waiting = game.ctx.parallel('godot/prepare-project', game.project, signal)
+    await rm(lock)
+    await waiting
+    expect(game.imports).toEqual([game.project])
+  })
+
+  it('fails a run that waited prepareWaitMs for another one', async () => {
+    const game = await compose(CATALOG_DIR, undefined, undefined, undefined, { prepareWaitMs: 50 })
+    await game.ctx.parallel('workspace/game-project-created', game.project)
+    await holdPreparation(game.project)
+    await expect(game.ctx.parallel('godot/prepare-project', game.project, signal)).rejects.toMatchObject({
+      errors: [expect.objectContaining({ code: 'FILE_LOCK_TIMEOUT' })],
+    })
+    expect(game.imports).toEqual([])
   })
 
   it('respects the add-on switch', async () => {

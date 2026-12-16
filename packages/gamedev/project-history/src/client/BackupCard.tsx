@@ -101,7 +101,7 @@ export function BackupCard({ status, settings, operations, t }: BackupCardProps)
       {signedIn && (
         <div className={css.cardFooter}>
           <span className={css.usage}>
-            {t('sync.usage', { used: fileSizeText(settings.usedBytes), quota: fileSizeText(settings.quotaBytes) })}
+            {t('sync.usage', { used: fileSizeText(settings.usedBytes + settings.pendingBytes), quota: fileSizeText(settings.quotaBytes) })}
           </span>
           {deletable && (
             <span className={css.footerActions}>

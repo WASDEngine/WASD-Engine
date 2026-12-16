@@ -25,7 +25,7 @@ Let Claude Code, Codex, and other agents on this computer use WASD Engine's game
 <a id="use-this-package"></a>
 ## Use this package
 
-For a new desktop 3D game, the creation result recommends Forward+. For a game targeting the Web first, it recommends Compatibility. The Godot instructions explain how to opt out of automatic lighting.
+For a new desktop 3D game, the creation result recommends Forward+. For a game targeting the Web first, it recommends Compatibility. Both raise the light limit that their Web builds draw with. The Godot instructions explain how to opt out of automatic lighting.
 
 ### Default composition
 
@@ -240,7 +240,7 @@ A connected agent's model sees `search_game_tools`, `call_game_tool`, `create_ga
 
 #### Token effect
 
-With all sixteen providers of the Web and Desktop profiles, Godot, Blender, GIMP, SuperCollider, Poly Haven, ambientCG, ElevenLabs, Nano Banana, the asset tools, the audio tools, the art references, the graphics review, the devlog, the feedback tool, the game add-ons, and WASD Engine Plugins, the instructions come to 4,070 characters, about 1,000 tokens, which fit whole in the 4,096 characters that Claude Code passes its model, and the 102 tool declarations to about 167,000 characters of JSON, about 13,200 of them the `session` and `project` arguments of the 43 Blender, GIMP, and SuperCollider tools. The sixteen guides come to about 58,500 characters, the largest, Blender's, to about 26,300, and none of them is in the instructions: a guide enters an agent's conversation when the agent reads it with `search_game_tools` and `plugin`, in a result that also holds the first sentence of each of the plugin's tools, from about 800 characters for the feedback tool to about 30,000 for Blender. `search_game_tools` without a query or a plugin returns about 6,400 characters, the overview and the names of the 99 provider tools.
+With all sixteen providers of the Web and Desktop profiles, Godot, Blender, GIMP, SuperCollider, Poly Haven, ambientCG, ElevenLabs, Nano Banana, the asset tools, the audio tools, the art references, the graphics review, the devlog, the feedback tool, the game add-ons, and WASD Engine Plugins, the instructions come to 4,070 characters, about 1,000 tokens, which fit whole in the 4,096 characters that Claude Code passes its model, and the 102 tool declarations to about 167,000 characters of JSON, about 13,200 of them the `session` and `project` arguments of the 43 Blender, GIMP, and SuperCollider tools. The sixteen guides come to about 57,900 characters, the largest, Blender's, to about 26,300, and none of them is in the instructions: a guide enters an agent's conversation when the agent reads it with `search_game_tools` and `plugin`, in a result that also holds the first sentence of each of the plugin's tools, from about 800 characters for the feedback tool to about 30,000 for Blender. `search_game_tools` without a query or a plugin returns about 6,400 characters, the overview and the names of the 99 provider tools.
 
 #### KV Cache effect
 

@@ -3,7 +3,7 @@
  * scopes and ordered calls within one, one start at a time, also around a start cancelled while it waits, with each
  * scope's own setup notes, a folder per worker in the folder of its process, the idle stop and the lost-state notice,
  * the calls that declare that they run after a stop that lost the state, for each kind of stop, and those that fail,
- * also when issued together, the place of a scope whose worker exited as it answered a call,
+ * also when issued together or cancelled, the place of a scope whose worker exited as it answered a call,
  * the wait for a free place in arrival order with its bound, cancellation, and close, the call deadline that bounds a
  * call's waits and its worker's start, the places of scopes whose worker is not running, the place that a waiting call
  * takes from the least recently used scope whose worker has had no call for the reclaim time, the memory check before a
@@ -234,6 +234,37 @@ describe('WorkerPool', () => {
     expect(ran).toEqual({ status: 'fulfilled', value: { ran: true } })
     expect(notices).toEqual([])
     expect(await pool.call('session:a', 'echo', { later: true })).toEqual({ later: true })
+  })
+
+  it('keeps the stop for the next calls when the call that it fails is cancelled', async () => {
+    const { pool } = await pooled({ idleTimeoutMs: 300 })
+    const first = await pidOf(pool, 'session:a')
+    await vi.waitFor(() => { expect(isAlive(first)).toBe(false) }, { timeout: 10_000 })
+    const cancelled = new Error('the user cancelled the call')
+    await expect(pool.call('session:a', 'echo', {}, { signal: AbortSignal.abort(cancelled) })).rejects.toBe(cancelled)
+    expect(await workerError(pool.call('session:a', 'echo', {}))).toMatchObject({
+      code: 'WORKER_EXITED', message: `The Fake worker of this conversation stopped after 1 second without calls; ${DID_NOT_RUN}`,
+    })
+  })
+
+  it.each([
+    ['before they were issued', true],
+    ['as they decided', false],
+  ])('hands the stop to the call that runs when the calls issued together with it were cancelled %s', async (_when, before) => {
+    const { pool } = await pooled({ idleTimeoutMs: 300 })
+    const first = await pidOf(pool, 'session:a')
+    await vi.waitFor(() => { expect(isAlive(first)).toBe(false) }, { timeout: 10_000 })
+    const cancellation = new AbortController()
+    const cancelled = new Error('the user cancelled the call')
+    if (before) cancellation.abort(cancelled)
+    const refused = [1, 2].map(() => pool.call('session:a', 'echo', {}, { signal: cancellation.signal }))
+    const ran = runAfterStop(pool, 'session:a')
+    cancellation.abort(cancelled)
+    for (const call of refused) await expect(call).rejects.toBe(cancelled)
+    const { pid, notices } = await ran
+    expect(notices).toEqual([`The Fake worker of this conversation stopped after 1 second without calls; ${LOST}`])
+    // The scope was told, so its next call runs in the worker that the call started.
+    expect(await pidOf(pool, 'session:a')).toBe(pid)
   })
 
   it('keeps the stop for the next calls when a call that declares run cannot start its worker', async () => {

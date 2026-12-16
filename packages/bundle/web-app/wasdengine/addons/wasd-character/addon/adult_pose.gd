@@ -21,8 +21,9 @@ func fit(skeleton: Skeleton3D) -> bool:
 			continue
 		if child.mesh.resource_name.contains("WASD_Adult_"):
 			skin = child.skin
-		# Shoes are authored in the same local metres as the skinned body. Account for sole thickness.
-		if child.mesh.resource_name.contains("WASD_Tailored_shoes"):
+		# Shoes are authored in the same local metres as the skinned body. Account for sole thickness. A light export,
+		# as of a human for a crowd, keeps MakeHuman's name for them, such as shoes02, without WASD_Tailored_.
+		if child.mesh.resource_name.contains("shoes"):
 			sole_height = clampf(-child.mesh.get_aabb().position.y, 0.0, 0.065)
 	if skin == null:
 		return false

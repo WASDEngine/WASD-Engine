@@ -66,6 +66,12 @@ export interface Config {
   /** Time limit of one archive download, including its body. */
   downloadTimeoutMs: number
   /**
+   * Longest wait in milliseconds of a run or an export for another one that is installing WASD Look into the same new
+   * project and importing it. Keep it above the Godot plugin's `importTimeoutMs` and `memoryWaitMs` together, with time
+   * for a free process slot.
+   */
+  prepareWaitMs: number
+  /**
    * Most Unicode code points of a `game_addons` result that stays whole: a guide brings the `references/` files it
    * links, a search with filters alone describes its matches in full, and an add-on's list of what its scripts declare
    * shows every declaration, only within it. Keep it at the `thresholdChars` of the profile's tool-result pruner, which
@@ -115,6 +121,7 @@ export default class GameAddons extends TypertRemoteService {
     blenderStore: z.string().required(),
     guides: z.array(z.string().min(1)).default([]),
     downloadTimeoutMs: z.natural().min(1).max(2_147_483_647).default(600_000),
+    prepareWaitMs: z.natural().min(1).default(600_000),
     resultChars: z.natural().min(1024).default(8192),
     batchChars: z.natural().min(1).default(40_000),
     allowed: z.dict(z.boolean()).default({}).volatile(),
@@ -170,7 +177,7 @@ export default class GameAddons extends TypertRemoteService {
       changed: () => { invalidate?.() },
       allowed: id => this.config.allowed.get()[id] !== false,
     })
-    registerVisualDefaults(ctx, this.manager)
+    registerVisualDefaults(ctx, this.manager, this.config.prepareWaitMs)
     this.warnUnknownSwitches()
     // Every start writes the index and the setup script copies anew, which also replaces an index that an earlier
     // version wrote with catalog paths that Blender workers cannot read.

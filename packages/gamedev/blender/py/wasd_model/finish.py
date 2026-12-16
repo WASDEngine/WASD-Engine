@@ -1348,6 +1348,28 @@ def _clear(scene):
     common.reset()
 
 
+def _name_no_folder():
+    """Take the folders of this computer out of what the .blend is saved with, since build_models' uploads carry it off
+    the computer: the temporary work folder, in the names of the packed images' files, and the user's home folder,
+    where Blender starts its file browser. Both then name the .blend's own folder."""
+    def put(holder, field, path):
+        # Blender saves the whole of a text field, with what a longer text left behind the end of a shorter one.
+        setattr(holder, field, path[:1] * 4096)
+        setattr(holder, field, path)
+
+    for image in bpy.data.images:
+        if image.packed_file and image.filepath_raw:
+            put(image, 'filepath_raw', f'//{bpy.path.basename(image.filepath_raw)}')
+        for packed in image.packed_files:
+            if packed.filepath:
+                put(packed, 'filepath', f'//{bpy.path.basename(packed.filepath)}')
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            for space in area.spaces:
+                if space.type == 'FILE_BROWSER' and space.params is not None:
+                    put(space.params, 'directory', b'//')
+
+
 # ---------------------------------------------------------------- the step
 
 def _keep_changed(glb, blend, reports_to, replace):
@@ -1686,6 +1708,7 @@ def finish(glb, blend=None, picture=None, edge=384, report=None, replace=True):
             for image in bpy.data.images:
                 if image.has_data and not image.packed_file and image.size[0] > 0:
                     image.pack()
+            _name_no_folder()
             work_blend = os.path.join(work, 'model.blend')
             bpy.ops.wm.save_as_mainfile(filepath=work_blend, compress=True, copy=True)
             outputs.append((work_blend, blend))

@@ -7697,7 +7697,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     mode: 'parallel',
     signature: '\'workspace/game-project-created\'(path: string): void | Promise<void>',
     summary: 'Let game plugins initialize a newly registered folder before its first Session starts.',
-    description: 'Let game plugins initialize a newly registered folder before its first Session starts.',
+    description: 'Let game plugins initialize a newly registered folder before its first Session starts. The creation waits for every listener; when one fails, the Host logs a warning and keeps the registered folder. Opening an existing folder emits nothing.',
     parameters: [{ name: 'path', description: 'absolute project folder.' }],
   },
   {
@@ -8278,7 +8278,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'BackupSettingsView',
-    declaration: 'export interface BackupSettingsView {\n    readonly signedIn: boolean;\n    readonly usedBytes: number;\n    readonly quotaBytes: number;\n}',
+    declaration: 'export interface BackupSettingsView {\n    readonly signedIn: boolean;\n    readonly usedBytes: number;\n    readonly pendingBytes: number;\n    readonly quotaBytes: number;\n}',
   },
   {
     name: 'BashEnvContributor',

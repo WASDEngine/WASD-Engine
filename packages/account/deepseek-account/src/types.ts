@@ -94,8 +94,8 @@ export interface AccountAllowance {
   /** The account's plan; absent from services that do not report it. */
   readonly plan?: 'free' | 'pro' | 'max' | 'ultra'
   /**
-   * Whether the service refuses the account's AI usage now: the allowance and the credits are used up. Absent from
-   * services that do not report it.
+   * Whether the allowance and the credits are used up: the service then refuses the account's AI usage, unless auto
+   * recharge, on and below its cap, buys more first. Absent from services that do not report it.
    */
   readonly usedUp?: boolean
   /**

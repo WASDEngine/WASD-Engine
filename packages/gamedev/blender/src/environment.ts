@@ -10,8 +10,8 @@ import path from 'node:path'
 import { z } from 'zod'
 import {
   AGENT_IMAGE_MAX_EDGE, AppServerOptionFields, ShippedRuntimeFields, ShippedRuntimePath, WorkerError, findOnPath, firstExecutable,
-  moveIntoPlace, newestFirst, nodeRuntimeUnpackHost, parseAppServerOptions, readPackedRuntime, readShippedRuntime, unpackPackedRuntime,
-  untilTurn,
+  moveIntoPlace, newestFirst, nodeRuntimeUnpackHost, parseAppServerOptions, readPackedRuntime, readShippedRuntime, removeLeftover,
+  unpackPackedRuntime, untilTurn,
 } from '@deepseek-ai/dsh-app-mcp'
 import type {
   AppWorkerDependencies, AppWorkerScope, CommandArgv, CommandOptions, CommandResult, JsonObject, PackedRuntime, RuntimeUnpackHost,
@@ -360,7 +360,7 @@ export async function prepareBpy(
       commandOptions, `install bpy ${options.bpyVersion}`)
     await moveIntoPlace(host, partial, { directory: target.directory, program: target.python }, cause => installFailure(target, 'bpy environment', cause))
   } finally {
-    await host.remove(partial)
+    await removeLeftover(host, partial)
   }
   return { python: target.python, installed: true }
 }

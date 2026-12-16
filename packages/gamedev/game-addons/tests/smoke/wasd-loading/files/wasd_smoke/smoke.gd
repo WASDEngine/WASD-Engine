@@ -2,11 +2,12 @@ extends Node3D
 ## WASD Loading smoke test (render run on the Compatibility renderer, the one every Web build uses): the autoload
 ## changes to a scene behind its loading screen while frames go on being drawn, the bar only moves forward, the new
 ## scene wakes paused and runs once the screen has gone, what the game spawns later is shown once and stays loaded
-## until the next change, a screen of the game's own is told the progress and a tip, a 2D scene loads the same
-## way and shows a 2D guest where its camera looks, far from the origin, a second change is refused while one runs,
-## a path without a scene changes nothing, a scene that does not load brings back the scene that was left, a
-## resource loads in steps on its own, and loads that overlap a change, one that began before it and one that the new
-## scene's `_ready()` starts, load each file once and leave none held once they have ended.
+## until the next change, also beside an effect that frees itself meanwhile, a screen of the game's own is told the
+## progress and a tip, a 2D scene loads the same way and shows a 2D guest where its camera looks, far from the origin,
+## a second change is refused while one runs, a path without a scene changes nothing, a scene that does not load brings
+## back the scene that was left, a resource loads in steps on its own, and loads that overlap a change, one that began
+## before it and one that the new scene's `_ready()` starts, load each file once and leave none held once they have
+## ended.
 
 const ID := "wasd-loading"
 
@@ -67,7 +68,7 @@ class Runner extends Node:
 		loader.finished.connect(func(scene: Node) -> void: done.append(scene))
 		var began := Time.get_ticks_msec()
 		# Called without waiting, the change hands back its unfinished run.
-		var pending: Object = loader.call(&"change_scene", "res://wasd_smoke/level.tscn", PackedStringArray(["res://wasd_smoke/guest.tscn"]))
+		var pending: Object = loader.call(&"change_scene", "res://wasd_smoke/level.tscn", PackedStringArray(["res://wasd_smoke/spark.tscn", "res://wasd_smoke/guest.tscn"]))
 		if not loader.is_loading() or await loader.change_scene("res://wasd_smoke/flat.tscn") != null:
 			return _fail("a second change was not refused while the first ran")
 		var level: Node = await Signal(pending, &"completed")
@@ -109,7 +110,7 @@ class Runner extends Node:
 		loader.warm_up = true
 		loader.screen_scene = null
 		# The 2D scene's camera looks 2,000 pixels from the origin: a 2D guest stands where it looks, so it is drawn.
-		var again: Node = await loader.change_scene("res://wasd_smoke/flat.tscn", ["res://wasd_smoke/guest.tscn", "res://wasd_smoke/guest_2d.tscn"])
+		var again: Node = await loader.change_scene("res://wasd_smoke/flat.tscn", ["res://wasd_smoke/spark.tscn", "res://wasd_smoke/guest.tscn", "res://wasd_smoke/guest_2d.tscn"])
 		if again == null or int(tree.root.get_meta(&"guests_seen", 0)) != 2:
 			return _fail("the warm-up of a 2D scene showed the guest %s times" % [tree.root.get_meta(&"guests_seen", 0)])
 		if not tree.root.get_meta(&"guest_2d_shown", false) or again.find_child("Guest2D", true, false) != null:

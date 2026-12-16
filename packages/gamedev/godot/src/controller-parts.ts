@@ -27,8 +27,11 @@ export function godotRelease(config: Pick<Config, 'runtimeVersion' | 'libgodotPa
   return /^(\d+\.\d+)(?=[.+-]|$)/u.exec(config.runtimeVersion)?.[1]
 }
 
-/** Renderer selection for both the Session and connected agents. */
-export const RENDERING_GUIDANCE = 'Default new 3D games to desktop Forward+ with renderer/rendering_method="forward_plus" under [rendering] and "Forward Plus" in config/features. Preserve existing renderers. In a new WASD project with wasd-look allowed, the first run supplies lighting for an unlit 3D world. Set visuals/style="natural" or "cinematic" under [wasd], or visuals/enabled=false for custom lighting or 2D. Test the desktop player camera first. Only for a requested Web target, check Compatibility with godot_run web: true and verify the Web export. When the user asks to release, export, or share the game, do only that, without changing the game, and tell them what the check found.'
+/**
+ * Renderer selection for both the Session and connected agents. Every new 3D game raises the Compatibility renderer's
+ * light limit, whichever renderer it uses, because its Web builds draw with that one.
+ */
+export const RENDERING_GUIDANCE = 'Default new 3D games to desktop Forward+ with renderer/rendering_method="forward_plus" under [rendering] and "Forward Plus" in config/features. Whichever renderer a new 3D game uses, also set limits/opengl/max_renderable_lights=128 under [rendering]: Web builds draw with the Compatibility renderer, whose default limit of 32 lights can turn whole views black. Preserve existing renderers. In a new WASD project with wasd-look allowed, the first run supplies lighting for an unlit 3D world. Set visuals/style="natural" or "cinematic" under [wasd], or visuals/enabled=false for custom lighting or 2D. Test the desktop player camera first. Only for a requested Web target, check Compatibility with godot_run web: true and verify the Web export. When the user asks to release, export, or share the game, do only that, without changing the game, and tell them what the check found.'
 
 /**
  * The `godot` system prompt section.

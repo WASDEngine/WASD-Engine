@@ -2,7 +2,7 @@
   "id": "mpfb",
   "title": "MPFB (MakeHuman)",
   "host": "blender",
-  "version": "2.0.18+wasd.6",
+  "version": "2.0.18+wasd.7",
   "category": "characters",
   "cue": "realistic rigged humans: skin, hair, clothes, a face",
   "summary": "Rigged MakeHuman adults with scan-derived faces and individual hair strands. Portraits require credit and adapted grooms use share-alike terms. CC0 options available.",
@@ -54,6 +54,6 @@
   "bundled": true,
   "verified": {
     "bpy": "5.3.1",
-    "date": "2026-12-13"
+    "date": "2026-12-15"
   }
 }

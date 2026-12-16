@@ -75,6 +75,23 @@ function outliving(hold: AbortSignal, onAbort: () => void = () => {}): (real: Su
   }) as SubprocessRuntime
 }
 
+/**
+ * Wrap the subprocess service so that a spec learns when a game process exited.
+ * @param onExit - called once the process is gone and its output was read, before the run learns it.
+ * @returns the wrapper factory for {@link start}.
+ */
+function watched(onExit: () => void): (real: SubprocessRuntime) => SubprocessRuntime {
+  return real => Object.create(real, {
+    spawn: {
+      value: (spec: SubprocessSpawnSpec) => {
+        const handle = real.spawn(spec)
+        void handle.done.then(onExit)
+        return handle
+      },
+    },
+  }) as SubprocessRuntime
+}
+
 async function running(config: FakeGodotConfig, overrides: Partial<GodotRunSpec> = {}): Promise<Started> {
   const started = await start(config, overrides)
   await started.run.started()
@@ -257,6 +274,21 @@ posix('starting', () => {
     } finally {
       hold.abort()
     }
+  })
+
+  it('keeps the reason of a failed start that a stop follows while the game still ends', async () => {
+    const hold = new AbortController()
+    const aborted = Promise.withResolvers<undefined>()
+    const { run } = await start(
+      { game: { connect: 'never' } },
+      { startTimeoutMs: 100 },
+      { subprocess: outliving(hold.signal, () => { aborted.resolve(undefined) }) },
+    )
+    await aborted.promise
+    const stopping = run.stop()
+    hold.abort()
+    await stopping
+    expect(run.view()).toMatchObject({ phase: 'failed', message: 'The game did not connect within 0.1 s.' })
   })
 
   it('accepts a hello that shares its chunk with a message above the limit before authentication', async () => {
@@ -823,6 +855,37 @@ posix('ending', () => {
     await held.run.evaluate('x', undefined, signal).catch(() => {})
     await held.run.whenEnded()
     expect(held.run.view()).toMatchObject({ phase: 'exited', exitCode: 0 })
+  })
+
+  it('keeps a crash that a stop follows while another process holds the connection, and takes no requests meanwhile', async () => {
+    const exited = Promise.withResolvers<undefined>()
+    // The game crashes on a request of the run's own, so nothing uses it.
+    const { run } = await start(
+      { game: { displayServer: 'embedded', exitOn: { type: 'pace', code: 3, holdSocket: true, stderr: 'ERROR: boom\n' } } },
+      { windowless: true, hidden: { fps: 10, delayMs: 0 }, stopGraceMs: 500 },
+      { subprocess: watched(() => { exited.resolve(undefined) }) },
+    )
+    await run.started()
+    await exited.promise
+    await tick()
+    expect.soft(run.connected).toBe(false)
+    expect.soft(run.idleSince()).toBeUndefined()
+    const refused = run.evaluate('x', undefined, signal)
+    const stopping = run.stop()
+    await expect.soft(refused).rejects.toThrow(new GodotRunStateError('The game is no longer running.'))
+    expect.soft(run.terminal).toBe(false)
+    await stopping
+    expect(run.view()).toMatchObject({ phase: 'crashed', exitCode: 3, message: 'The game crashed (exit code 3).\nLast output:\nERROR: boom' })
+  })
+
+  it('reports no silence of a game whose process exited while another process holds its connection', async () => {
+    // The game sends its status until it crashes, a tenth of a second after the request.
+    const { run } = await running(
+      { game: { statusIntervalMs: 40, exitOn: { type: 'eval', code: 3, holdSocket: true } } },
+      { requestTimeoutMs: 1500, stopGraceMs: 2200 },
+    )
+    await expect(run.evaluate('x', undefined, signal)).rejects.toThrow(new GodotRunStateError('The game is no longer running.'))
+    expect(run.view()).toMatchObject({ phase: 'crashed', exitCode: 3, message: 'The game crashed (exit code 3).' })
   })
 
   it.each([

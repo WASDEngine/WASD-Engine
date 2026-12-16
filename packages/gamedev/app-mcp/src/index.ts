@@ -121,7 +121,8 @@ export { firstExecutable, newestFirst, nodeSetupHost, runCommand } from './setup
 export type { CommandArgv, CommandOptions, CommandResult, SetupHost } from './setup-host.ts'
 export {
   ShippedRuntimeFields, ShippedRuntimePath, findOnPath, findTar, moveIntoPlace, nodeRuntimeUnpackHost, nodeShippedRuntimeHost,
-  readPackedRuntime, readShippedRuntime, shippedRuntimeRoot, unpackPackedRuntime, unpackedFolder, unpackedRuntimeDirectory,
+  readPackedRuntime, readShippedRuntime, removeLeftover, shippedRuntimeRoot, unpackPackedRuntime, unpackedFolder,
+  unpackedRuntimeDirectory,
 } from './shipped-runtime.ts'
 export type {
   PackedRuntime, RuntimeUnpackFailures, RuntimeUnpackHost, ShippedRuntime, ShippedRuntimeHost, UnpackedRuntime,

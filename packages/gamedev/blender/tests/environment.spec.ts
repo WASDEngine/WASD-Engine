@@ -47,6 +47,8 @@ interface FakeHostOptions {
   files?: Readonly<Record<string, string>>
   run?: (argv: CommandArgv, options: CommandOptions) => CommandResult | Promise<CommandResult>
   rename?: (from: string, to: string) => void
+  /** Called before a removal; it throws for a path that cannot be removed. */
+  remove?: (target: string) => void
 }
 
 /** A host whose package ships the bpy runtime, with the record changed as given. */
@@ -96,7 +98,11 @@ class FakeHost implements BlenderSetupHost {
     this.executables.add(`${to}/bin/python`)
   }
 
-  async remove(target: string): Promise<void> { this.removed.push(target) }
+  async remove(target: string): Promise<void> {
+    this.options.remove?.(target)
+    this.removed.push(target)
+  }
+
   async run(argv: CommandArgv, options: CommandOptions): Promise<CommandResult> {
     this.commands.push({ argv, options })
     return await (this.options.run?.(argv, options) ?? { exitCode: 0, signal: null, output: '' })
@@ -405,6 +411,19 @@ describe('prepareBpy', () => {
     const host = new FakeHost({ rename: () => { host.executables.add(VENV_PYTHON); throw Object.assign(new Error('exists'), { code: 'ENOTEMPTY' }) } })
     await expect(prepareBpy('/uv', OPTIONS, host, signal)).resolves.toEqual({ python: VENV_PYTHON, installed: true })
     expect(host.renamed).toEqual([])
+  })
+
+  it('keeps its result, and the error of a failed install, when a program on Windows holds a file of the partial environment', async () => {
+    const remove = (): void => { throw Object.assign(new Error('resource busy or locked'), { code: 'EBUSY' }) }
+    const raced = new FakeHost({ remove, rename: () => { raced.executables.add(VENV_PYTHON); throw Object.assign(new Error('exists'), { code: 'ENOTEMPTY' }) } })
+    await expect(prepareBpy('/uv', OPTIONS, raced, signal)).resolves.toEqual({ python: VENV_PYTHON, installed: true })
+    const offline = new FakeHost({ remove, executables: ['/uv', APP], run: () => ({ exitCode: 1, signal: null, output: 'offline' }) })
+    const options = { ...OPTIONS, uvPath: '/uv' }
+    await expect(prepareBpy('/uv', options, offline, signal)).rejects.toMatchObject({ name: 'BlenderSetupError', code: 'BPY_INSTALL_FAILED' })
+    // The failed install is told with the fallback to the installed Blender.
+    await expect(resolveWorkerLaunch(options, SCRIPT, BUNDLED, offline, signal)).resolves.toMatchObject({
+      backend: 'app', notes: [expect.stringContaining('uv venv --managed-python failed with exit code 1.\noffline')],
+    })
   })
 
   it('replaces a directory at the final path whose Python is not executable', async () => {

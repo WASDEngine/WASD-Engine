@@ -98,7 +98,9 @@ var _flash_energy := 0.0
 ## The environment whose sky a flash brightens, and how bright that sky was before the flash.
 var _flash_shown: Environment
 var _flash_sky := 1.0
-var _told_look := false
+## The look that was told the overcast and the fog, by instance id. Another that takes its place is told them anew, as
+## the one that WasdVisuals.refresh() makes.
+var _told_look := 0
 var _told_overcast := -1.0
 var _told_fog := -1.0
 var _told_wind := Vector3(INF, 0, 0)
@@ -182,10 +184,10 @@ func _exit_tree() -> void:
 			_bury(plant, 0.0)
 	_buried_at = -1.0
 	var look := _look()
-	if _told_look and look != null:
+	if look != null and look.get_instance_id() == _told_look:
 		look.set(&"overcast", 0.0)
 		look.set(&"added_fog", 0.0)
-	_told_look = false
+	_told_look = 0
 	_told_overcast = -1.0
 	_told_fog = -1.0
 	# The wind goes with the weather, also from autoloads such as WasdFx that outlive the scene.
@@ -402,8 +404,8 @@ func _process(delta: float) -> void:
 	if look != null:
 		var overcast: float = _now["overcast"]
 		var fog: float = _now["fog"]
-		if absf(overcast - _told_overcast) > 0.004 or absf(fog - _told_fog) > 0.0001 or (_mixed >= 1.0 and (overcast != _told_overcast or fog != _told_fog)):
-			_told_look = true
+		if look.get_instance_id() != _told_look or absf(overcast - _told_overcast) > 0.004 or absf(fog - _told_fog) > 0.0001 or (_mixed >= 1.0 and (overcast != _told_overcast or fog != _told_fog)):
+			_told_look = look.get_instance_id()
 			_told_overcast = overcast
 			_told_fog = fog
 			look.set(&"overcast", overcast)

@@ -1,9 +1,10 @@
 /**
  * The first build tip: a card beside the composer's effort selector that suggests Max effort with agent teamwork for
  * a game's first build. It shows while the Session's game project folder holds nothing but hidden entries, the Session
- * is idle, and either setting is off, but not while the Session's model runs on an account whose AI usage is used up:
- * no build can start then, and the card would cover the buttons of the out-of-usage tile, which ends the refused turn
- * just above the composer. Its button turns both on; Not now hides it for that project in this browser.
+ * is idle, and either setting is off, but not while the Session's model runs on an account whose AI usage is used up and
+ * for which auto recharge buys no more: no build can start then, and the card would cover the buttons of the
+ * out-of-usage tile, which ends the refused turn just above the composer. Its button turns both on; Not now hides it for
+ * that project in this browser.
  * The card portals to the document body and anchors to the model seat's trigger, just below the composer card or, when
  * the viewport has no room below, just above it; a marker left in the seat hides it while the seat is not displayed or
  * sits in an inert region, such as behind the open sidebar drawer.
@@ -31,7 +32,7 @@ export interface FirstBuildTipInjected {
     readonly modelDirectory: HostObservable<ModelDirectoryState>
     /** Project folders where the user dismissed the tip, most recent last. */
     readonly dismissedProjects: HostObservable<readonly string[]>
-    /** Whether the signed-in account's AI usage is used up; undefined until the account is read. */
+    /** Whether the signed-in account's AI usage is used up and auto recharge buys no more; undefined until the account is read. */
     readonly usedUp: HostObservable<boolean | undefined>
   }
   /**

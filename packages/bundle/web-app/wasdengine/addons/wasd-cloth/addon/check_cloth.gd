@@ -133,9 +133,9 @@ func _sheet_entry(body: SoftBody3D) -> Dictionary:
 
 
 func _sample_sheet(entry: Dictionary, interval: float) -> void:
-	var body: SoftBody3D = entry["node"]
-	if not is_instance_valid(body) or entry["count"] == 0:
+	if not is_instance_valid(entry["node"]) or entry["count"] == 0:
 		return
+	var body: SoftBody3D = entry["node"]
 	var points := PackedVector3Array()
 	points.resize(entry["count"])
 	var nan := 0
@@ -203,10 +203,10 @@ func _chain_entry(simulator: SpringBoneSimulator3D) -> Dictionary:
 
 
 func _sample_chain(entry: Dictionary) -> void:
+	if not is_instance_valid(entry["node"]) or not is_instance_valid(entry["skeleton"]):
+		return
 	var simulator: SpringBoneSimulator3D = entry["node"]
 	var skeleton: Skeleton3D = entry["skeleton"]
-	if not is_instance_valid(simulator) or not is_instance_valid(skeleton):
-		return
 	var rest: Dictionary = entry["rest"]
 	for i in simulator.get_setting_count():
 		var count := simulator.get_joint_count(i)
@@ -233,6 +233,10 @@ func _sample_chain(entry: Dictionary) -> void:
 
 
 func _report() -> void:
+	# Cloth that the scene freed while it ran has no line.
+	var there := func(entry: Dictionary) -> bool: return is_instance_valid(entry["node"])
+	_sheets = _sheets.filter(there)
+	_chains = _chains.filter(there)
 	var problems := 0
 	var lines: Array[String] = []
 	var engine := str(ProjectSettings.get_setting("physics/3d/physics_engine", "DEFAULT"))

@@ -84,6 +84,14 @@ func height_at(x: float, z: float) -> float:
 	return ground.height(x, z)
 
 
+## World height of the terrain under a world position, wherever the level landscape stands and faces. A character of
+## WASD Character takes it as its feet.height_at.
+func world_height_at(x: float, z: float) -> float:
+	var under := to_local(Vector3(x, global_position.y, z))
+	under.y = height_at(under.x, under.z)
+	return to_global(under).y
+
+
 ## Clamp a local walking position to dry ground between trees and boulders.
 func walk(from: Vector3, motion: Vector3, radius := 0.28) -> Vector3:
 	var stride := motion.slide(Vector3.UP).limit_length(ground.reach * 2.0)

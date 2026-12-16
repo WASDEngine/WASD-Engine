@@ -779,11 +779,13 @@ Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/w
 
 #### `workspace/game-project-created` — parallel
 
-Let game plugins initialize a newly registered folder before its first Session starts.
+Let game plugins initialize a newly registered folder before its first Session starts. The creation waits for every listener; when one fails, the Host logs a warning and keeps the registered folder. Opening an existing folder emits nothing.
 
 ```ts cordis-catalog
 /**
- * Let game plugins initialize a newly registered folder before its first Session starts.
+ * Let game plugins initialize a newly registered folder before its first Session starts. The creation waits for
+ * every listener; when one fails, the Host logs a warning and keeps the registered folder. Opening an existing
+ * folder emits nothing.
  * @param path - absolute project folder.
  * @mode parallel
  */

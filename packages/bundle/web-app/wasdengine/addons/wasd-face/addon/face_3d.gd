@@ -552,9 +552,9 @@ func _show(shape: String, value: float) -> void:
 
 func _write(shape: String, value: float) -> void:
 	for pair: Array in _shapes.get(shape, []):
-		var instance := pair[0] as MeshInstance3D
-		if is_instance_valid(instance):
-			instance.set_blend_shape_value(pair[1], value)
+		# Asked before the cast, which is an error on a mesh that the game has freed.
+		if is_instance_valid(pair[0]):
+			(pair[0] as MeshInstance3D).set_blend_shape_value(pair[1], value)
 
 
 func _process_modification_with_delta(delta: float) -> void:

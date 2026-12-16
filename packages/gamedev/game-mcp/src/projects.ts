@@ -132,7 +132,10 @@ export async function createGameProject(
       + (git ? 'The folder holds a Git repository with one empty commit and no game files yet. ' : 'The folder holds no game files yet, and no Git repository. ')
       + 'Before you write code, plan the game around the plugins that the server instructions list. '
       + 'Make the game in this folder, and write its project.godot before you install add-ons into it: config/features starting with "4.8", '
-      + 'renderer/rendering_method="forward_plus" under [rendering] for desktop 3D ("gl_compatibility" for a Web-first game), '
+      // Web builds draw with the Compatibility renderer whatever renderer the project sets; by default it draws at most 32 omni
+      // and 32 spot lights in a frame and past that can draw whole views black.
+      + 'renderer/rendering_method="forward_plus" for desktop 3D ("gl_compatibility" for a Web-first game) '
+      + 'and limits/opengl/max_renderable_lights=128 under [rendering], '
       + '3d/physics_engine="Jolt Physics" under [physics], '
       + 'window/size/viewport_width=1280, window/size/viewport_height=720, window/stretch/mode="canvas_items" ("viewport" for pixel art), '
       + 'and window/stretch/aspect="expand" under [display], and the input actions the plan names, so that helpers need not edit it. '

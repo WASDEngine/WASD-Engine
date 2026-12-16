@@ -16,10 +16,13 @@ const PENDING = 'visuals.pending'
 /**
  * Mark only new folders. The agent writes project.godot later. Consume the marker once so removing or editing
  * the installed files never triggers a repair on play. No project is inferred to be new from missing lighting.
+ * A run or an export that starts while another one installs the add-on and imports the project waits for it, and takes
+ * over when that one is cancelled before the add-on is in place.
  * @param ctx - the add-on plugin's lifetime.
  * @param manager - the catalog and installation policy used by the project's other add-ons.
+ * @param waitMs - the longest such wait in milliseconds, after which the waiting run or export fails.
  */
-export function registerVisualDefaults(ctx: Context, manager: GameAddonManager): void {
+export function registerVisualDefaults(ctx: Context, manager: GameAddonManager, waitMs: number): void {
   if (manager.catalog.get(ID) === undefined) return
   ctx.on('workspace/game-project-created', async (path) => {
     if (!manager.allowed(ID)) return
@@ -42,6 +45,6 @@ export function registerVisualDefaults(ctx: Context, manager: GameAddonManager):
         await manager.install(path, ID, {}, signal)
       }
       await unlink(pending)
-    }, { signal })
+    }, { signal, waitMs })
   })
 }

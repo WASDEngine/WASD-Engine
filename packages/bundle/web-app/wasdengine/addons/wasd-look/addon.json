@@ -2,7 +2,7 @@
   "id": "wasd-look",
   "title": "WASD Look",
   "host": "godot",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "category": "environment",
   "cue": "lighting, landscapes, camera composition and shot review",
   "summary": "Light 3D scenes on first play. Generate a mountain lake, forest and trail, apply outdoor materials, frame a shot and check the rendered view.",
@@ -68,6 +68,6 @@
   },
   "verified": {
     "godot": "4.8",
-    "date": "2026-12-10"
+    "date": "2026-12-15"
   }
 }

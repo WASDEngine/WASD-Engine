@@ -446,7 +446,8 @@ func _feet() -> bool:
 	return true
 
 
-## A game can own movement and supply terrain heights while the character handles posture, feet and gaits.
+## A game can own movement and supply terrain heights, asked for at places in the world, while the character handles
+## posture, feet and gaits.
 func _driven() -> bool:
 	var hero := WasdCharacter3D.new()
 	hero.external_motion = true
@@ -476,6 +477,8 @@ func _driven() -> bool:
 	await _seconds(0.2)
 	if player.current_animation != "moves/Walk" or samples.is_empty() or hero.position != Vector3(7, 1, 0):
 		return false
+	if samples.any(func(at: Vector2) -> bool: return at.distance_to(Vector2(7, 0)) > 0.5):
+		return false
 	player.seek(0.43, true)
 	hero.drive_motion(Vector3.BACK * 5.3, 0.02)
 	if player.current_animation != "moves/Jog_Fwd" or absf(player.current_animation_position - 0.43) > 0.001:
@@ -491,7 +494,8 @@ func _driven() -> bool:
 	return ok
 
 
-## Only tagged, fully bound adult bodies should receive the upright locomotion correction.
+## Only tagged, fully bound adult bodies should receive the upright locomotion correction, which lifts them by the
+## soles of their shoes, whether the export tailored those or kept MakeHuman's own.
 func _adult_stance() -> bool:
 	const AdultPose = preload("res://addons/wasd_character/adult_pose.gd")
 	var skeleton := Skeleton3D.new()
@@ -516,32 +520,52 @@ func _adult_stance() -> bool:
 	body.mesh.resource_name = "WASD_Adult_base"
 	var fit := AdultPose.new()
 	var tagged := fit.fit(skeleton)
+	var shod := true
+	for title: String in ["WASD_Tailored_shoes02", "shoes02"]:
+		var shoes := MeshInstance3D.new()
+		var sole := BoxMesh.new()
+		sole.size = Vector3(0.1, 0.04, 0.3)
+		sole.resource_name = title
+		shoes.mesh = sole
+		skeleton.add_child(shoes)
+		var standing := AdultPose.new()
+		shod = shod and standing.fit(skeleton) and is_equal_approx(standing.sole_height, 0.02)
+		shoes.free()
 	if tagged:
 		fit.apply(skeleton, 1.0, 1.0, 0.0, 0.0, Vector2.ZERO, 0.72)
 	var tilt := skeleton.get_bone_global_pose(upper).basis.get_euler().x
 	body.skin.clear_binds()
 	var accepted_incomplete := AdultPose.new().fit(skeleton)
 	skeleton.free()
-	return tagged and not accepted_legacy and not accepted_incomplete and absf(tilt) < 0.06
+	return tagged and shod and not accepted_legacy and not accepted_incomplete and absf(tilt) < 0.06
 
 
-## Only a named knee fold follows a bent leg. A teleport must reset the moving locks.
-func _secondary_motion() -> bool:
-	var model := _humanoid()
-	var skeleton := model.get_node("%GeneralSkeleton") as Skeleton3D
-	skeleton.add_bone("Head")
-	var panel := MeshInstance3D.new()
+## A mesh under a skeleton with blend shapes of these names, as MPFB's clothes and hair have them.
+func _garment(skeleton: Skeleton3D, shapes: Array[String]) -> MeshInstance3D:
 	var mesh := ArrayMesh.new()
 	var vertices := []
 	vertices.resize(Mesh.ARRAY_MAX)
 	vertices[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3.RIGHT, Vector3.UP])
 	var targets: Array[Array] = []
-	for key: String in ["WASD_Knee_l", "Custom", "WASD_Hair_Left", "WASD_Hair_Right", "WASD_Hair_Back"]:
-		mesh.add_blend_shape(key)
+	for shape: String in shapes:
+		mesh.add_blend_shape(shape)
 		targets.append(vertices)
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, vertices, targets)
-	panel.mesh = mesh
-	skeleton.add_child(panel)
+	var garment := MeshInstance3D.new()
+	garment.mesh = mesh
+	skeleton.add_child(garment)
+	return garment
+
+
+## Only a named knee fold follows a bent leg. A teleport must reset the moving locks. Boots and a wig that the game has
+## freed must leave the rest moving.
+func _secondary_motion() -> bool:
+	var model := _humanoid()
+	var skeleton := model.get_node("%GeneralSkeleton") as Skeleton3D
+	skeleton.add_bone("Head")
+	var boots := _garment(skeleton, ["WASD_Knee_l"])
+	var wig := _garment(skeleton, ["WASD_Hair_Left", "WASD_Hair_Right", "WASD_Hair_Back"])
+	var panel := _garment(skeleton, ["WASD_Knee_l", "Custom", "WASD_Hair_Left", "WASD_Hair_Right", "WASD_Hair_Back"])
 	panel.set_blend_shape_value(1, 0.25)
 	add_child(model)
 	var motion := preload("res://addons/wasd_character/secondary_motion.gd").new()
@@ -562,13 +586,20 @@ func _secondary_motion() -> bool:
 		motion._process_modification_with_delta(1.0 / 60.0)
 	var reset := panel.get_blend_shape_value(0) < 0.1 and panel.get_blend_shape_value(4) == 0.0
 	var preserved := panel.get_blend_shape_value(1) == 0.25
+	boots.free()
+	wig.free()
+	skeleton.set_bone_pose_rotation(knee, Quaternion(Vector3.RIGHT, 1.6))
+	for frame in 15:
+		model.position.z += 0.05
+		motion._process_modification_with_delta(1.0 / 60.0)
+	var undressed := panel.get_blend_shape_value(0) > 0.8 and panel.get_blend_shape_value(4) > 0.15
 	model.free()
-	return bent and reset and preserved
+	return bent and reset and preserved and undressed
 
 
 func _run() -> void:
 	if not _secondary_motion():
-		return _fail("knee folds, hair damping or custom control preservation failed")
+		return _fail("knee folds, hair damping, custom control preservation or the motion beside freed garments failed")
 	if not _adult_stance():
 		return _fail("adult posture correction or skin detection failed")
 	if RenderingServer.get_current_rendering_method() != "gl_compatibility":

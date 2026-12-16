@@ -6,10 +6,11 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { cp, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import type { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
+import { zstdDecompressSync } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 import { JsonLineWorker, WorkerError, WorkerPool, materializePayload, nodeMachine, shippedRuntimeRoot } from '@deepseek-ai/dsh-app-mcp'
@@ -522,6 +523,11 @@ del compare_sheet
       expect(result.images?.map(image => image.mimeType)).toEqual(['image/jpeg', 'image/jpeg'])
       for (const file of ['game/models/brazier.glb', 'brazier.blend', 'brazier.json', 'sheets/props.png']) expect(existsSync(join(folder, file)), file).toBe(true)
       expect(existsSync(join(game, 'models', 'misspelled.glb'))).toBe(false)
+      // The .blend, which an upload carries off the computer, names neither the user's home folder, where Blender starts
+      // its file browser, nor the temporary folder its images were baked in.
+      const saved = zstdDecompressSync(await readFile(join(folder, 'brazier.blend')))
+      expect(saved.includes('//brazier_color.jpg')).toBe(true)
+      for (const named of [homedir(), 'wasd_model_']) expect(saved.includes(named), named).toBe(false)
       const kept = join(game, 'assets', 'blend', basename(folder))
       expect(result.text).toContain(`The game keeps copies of the scripts outside it, with their modules and .blend files, in ${kept}: `)
       for (const file of ['brazier.py', 'brazier.blend', 'brazier.json']) expect(existsSync(join(kept, file)), file).toBe(true)

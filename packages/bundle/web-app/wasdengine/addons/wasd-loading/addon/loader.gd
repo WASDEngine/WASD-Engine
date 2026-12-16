@@ -222,8 +222,7 @@ func _warm_up(scene: Node, guests: Array[PackedScene]) -> void:
 			shown.append(_seat(guest.instantiate(), scene, get_viewport().get_visible_rect().get_center()))
 		await _warm_effects()
 		await _hold(in_browser, 0.86, 0.97)
-		for node: Node in shown:
-			node.queue_free()
+		_unseat(shown)
 		return
 	var around := AABB(camera.global_position - Vector3.ONE * warm_up_reach, Vector3.ONE * warm_up_reach * 2.0)
 	var boxes := _boxes(scene, around)
@@ -272,8 +271,7 @@ func _warm_up(scene: Node, guests: Array[PackedScene]) -> void:
 	wide.size = maxf(maxf(bounds.size.x, bounds.size.z) * 1.02, 2.0)
 	wide.global_transform = Transform3D(down, Vector3(bounds.get_center().x, bounds.end.y + 20.0, bounds.get_center().z))
 	await _hold(in_browser, 0.86, 0.97)
-	for node: Node in seated:
-		node.queue_free()
+	_unseat(seated)
 	wide.queue_free()
 	if is_instance_valid(camera):
 		camera.make_current()
@@ -336,6 +334,13 @@ func _seat(guest: Node, scene: Node, place: Variant) -> Node:
 		if part is GPUParticles3D or part is CPUParticles3D or part is GPUParticles2D or part is CPUParticles2D:
 			part.set(&"emitting", true)
 	return guest
+
+
+## Takes the guests out again, save those that have freed themselves meanwhile, as an effect does once its time is up.
+func _unseat(guests: Array[Node]) -> void:
+	for guest: Node in guests:
+		if is_instance_valid(guest):
+			guest.queue_free()
 
 
 ## WASD FX compiles its one shader on request.

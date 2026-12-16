@@ -669,9 +669,14 @@ export class GodotRun {
     return this.finished
   }
 
-  /** Whether the game accepts requests: it is connected and no stop began. */
+  /** Whether the game accepts requests: it is connected, no stop began, and its process has not exited. */
   get connected(): boolean {
-    return this.connection !== undefined && !this.stopRequested
+    return this.connection !== undefined && !this.ending
+  }
+
+  /** Whether the run is about to end: a stop began, or the game's process exited and the Host reads what it left. */
+  private get ending(): boolean {
+    return this.stopRequested || this.exited
   }
 
   /** Counter that increases with every change of {@link GodotRun.view}. */
@@ -755,7 +760,7 @@ export class GodotRun {
   /**
    * The real time since which no view shows the run and no request uses it.
    * @returns milliseconds since the epoch, or undefined while a view or a request does, before the game connected, and
-   *   once it is stopping or ended.
+   *   once it is stopping or its process exited.
    */
   idleSince(): number | undefined {
     if (!this.connected || this.views > 0 || this.uses > 0) return undefined
@@ -1428,7 +1433,7 @@ export class GodotRun {
   }
 
   private requireConnection(): Socket {
-    if (this.finished) throw new GodotRunStateError('The game is no longer running.')
+    if (this.finished || this.exited) throw new GodotRunStateError('The game is no longer running.')
     if (this.stopRequested) throw new GodotRunStateError('The game is stopping.')
     if (this.connection === undefined) throw new GodotRunStateError('The game is not accepting requests.')
     return this.connection
@@ -1471,6 +1476,8 @@ export class GodotRun {
     if (options.bounded) {
       const sentAt = Date.now()
       const expire = (): void => {
+        // The end of the run, which follows the exit within `stopGraceMs`, fails the request.
+        if (this.exited) return
         // A game whose main loop is busy answers once it runs again; `busyTimeoutMs` bounds the wait meanwhile.
         if (this.busy !== undefined) {
           timer = setTimeout(expire, this.spec.requestTimeoutMs)
@@ -1606,8 +1613,8 @@ export class GodotRun {
 
   /** Act on the game's silence or busy frame once the timer of {@link GodotRun.armSilence} that was due at `due` fired. */
   private judgeSilence(due: number): void {
-    // A stopping game ends by the stop.
-    if (this.stopRequested) return
+    // The end of the run fails the requests that still wait.
+    if (this.ending) return
     const now = Date.now()
     if (this.cameLate(now, due)) this.lastActivity = now
     if (this.readHolds.size > 0 || this.unresponsiveIn(now) > 0) {
@@ -1718,6 +1725,8 @@ export class GodotRun {
 
   private async onExit(exit: ProcessExit): Promise<void> {
     this.exited = true
+    // A stop that begins while the Host reads the rest of the connection did not end the game.
+    const stopped = this.stopRequested
     if (this.connection === undefined && this.disconnectOffsets === undefined) {
       const reason = exit.error === undefined
         ? `The game exited before it connected (${describeExit(exit)}).`
@@ -1731,8 +1740,8 @@ export class GodotRun {
       this.finish('crashed', exit, this.failureMessage(this.hang))
       return
     }
-    if (this.stopRequested || (exit.exitCode === 0 && exit.signal === null)) {
-      this.finish('exited', exit, this.stopMessage ?? (this.stopRequested ? undefined : this.quitMessage()))
+    if (stopped || (exit.exitCode === 0 && exit.signal === null)) {
+      this.finish('exited', exit, stopped ? this.stopMessage : this.quitMessage())
       return
     }
     const summary = this.lingered
@@ -1764,9 +1773,11 @@ export class GodotRun {
   }
 
   private async failStartup(error: unknown): Promise<void> {
+    // A stop that begins while the game's process ends did not cause the failure.
+    const stopped = this.stopRequested
     this.lifetime.abort(new Error('Godot run startup ended'))
     const exit = this.exit === undefined ? undefined : await this.exit
-    if (this.stopRequested) {
+    if (stopped) {
       this.finish('exited', exit, this.stopMessage)
       return
     }

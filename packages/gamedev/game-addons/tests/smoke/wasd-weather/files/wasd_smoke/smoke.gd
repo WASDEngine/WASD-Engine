@@ -369,6 +369,15 @@ func _run() -> void:
 	var gust := weather.get_wind()
 	if vane.wind.distance_to(Vector3(10, 0, 0)) > 0.05 or gust.x < 5.5 or gust.x > 14.5 or absf(gust.z) > 0.05 or look.overcast != 1.0:
 		return _fail("in a storm blowing toward +X the vane was told %s, the gusts are %s, overcast %f" % [vane.wind, gust, look.overcast])
+	# A look that takes the place of the first under the same storm, as a refresh of the automatic one does, is told too.
+	look.free()
+	look = Look.new()
+	look.add_to_group(&"wasd_look")
+	add_child(look)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if look.overcast != 1.0 or not is_equal_approx(look.added_fog, 0.006):
+		return _fail("a look that came in the storm was told overcast %f and added fog %f" % [look.overcast, look.added_fog])
 	# A node that joins the group later is told the wind too, and SimpleGrassTextured's autoload has it.
 	var newcomer := Vane.new()
 	newcomer.add_to_group(&"wasd_wind")
