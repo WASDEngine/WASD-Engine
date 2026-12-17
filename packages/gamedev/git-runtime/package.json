@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-git-runtime",
   "description": "Where WASD Engine finds Git: the Git runtime that the Desktop app ships, or a Git on the computer that runs without opening an installer",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "publishConfig": {
     "access": "public"
   },
