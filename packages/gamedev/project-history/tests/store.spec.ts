@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findSystemGit } from '@deepseek-ai/dsh-git-runtime'
 import { UndoConflictError, VersionStore, type StoreExcludes, type StoredVersion, type VersionMeta } from '../src/store.ts'
 import { foldsCase } from './file-system.ts'
+import { stuckGit } from './stuck-git.ts'
 
 const git = await findSystemGit()
 const run = promisify(execFile)
@@ -25,7 +26,7 @@ const meta = (kind: VersionMeta['kind'], label = ''): VersionMeta => ({ kind, la
 
 async function open(name = 'store', folder = project, rules = excludes): Promise<VersionStore> {
   if (git === undefined) throw new Error('git is required')
-  return await VersionStore.open(git.path, join(root, name), folder, rules, limits)
+  return await VersionStore.open(git.path, join(root, name), folder, rules, limits, new AbortController().signal)
 }
 
 /** Open the project's store as an app did that had no patterns for secrets, whose versions hold them. */
@@ -76,7 +77,7 @@ describe.skipIf(git === undefined)('VersionStore', () => {
 
   it('writes a file at or over the big-file size straight into a pack, whole, and restores it', async () => {
     if (git === undefined) throw new Error('git is required')
-    const store = await VersionStore.open(git.path, join(root, 'store'), project, excludes, { ...limits, bigFileBytes: 64 * 1024 })
+    const store = await VersionStore.open(git.path, join(root, 'store'), project, excludes, { ...limits, bigFileBytes: 64 * 1024 }, new AbortController().signal)
     const music = randomBytes(256 * 1024)
     await writeFile(join(project, 'music.ogg'), music)
     const saved = await store.snapshot(meta('turn'))
@@ -541,5 +542,60 @@ describe.skipIf(git === undefined)('VersionStore', () => {
     expect(removed).not.toContain(start.id)
     expect(removed).not.toContain(end.id)
     expect(await store.get(start.id)).toBeDefined()
+  })
+
+  it('gives a store that an earlier release made, or whose making was cut short, the configuration it lacks', async () => {
+    const earlier = await open()
+    await earlier.git.run({ args: ['config', '--unset', 'core.commitGraph'] })
+    await earlier.git.run({ args: ['config', 'core.autocrlf', 'true'] })
+    const { git: stored } = await open()
+    expect((await stored.text(['config', '--get', 'core.commitGraph'])).trim()).toBe('false')
+    expect((await stored.text(['config', '--get', 'core.autocrlf'])).trim()).toBe('false')
+  })
+
+  it.skipIf(process.platform === 'win32')('keeps the compaction of removed versions due when it is ended, for the next opening of the store', async () => {
+    const store = await open()
+    for (const text of ['one', 'two']) {
+      await writeFile(join(project, 'counter.txt'), text)
+      await store.snapshot(meta('timer'))
+    }
+    expect(await store.compactDue()).toBe(false)
+    const latest = await store.latest()
+    expect(await store.prune({ keepAllMs: -1, keepHourlyMs: 10 * 60 * 60 * 1000 }, new Set(), latest!.createdAt)).toHaveLength(1)
+
+    const { path, stuck } = await stuckGit(join(root, 'bin'), git!.path, 'gc')
+    const closing = new AbortController()
+    const slow = await VersionStore.open(path, join(root, 'store'), project, excludes, limits, new AbortController().signal)
+    const compacted = expect(slow.compact(closing.signal)).rejects.toThrow('was cancelled')
+    await stuck()
+    closing.abort()
+    await compacted
+
+    const next = await open()
+    expect(await next.compactDue()).toBe(true)
+    await next.compact()
+    expect(await next.compactDue()).toBe(false)
+    expect((await next.list()).map(version => version.id)).toEqual([latest!.id])
+  })
+
+  it.skipIf(process.platform === 'win32')('leaves no pack file when packing is ended', async () => {
+    const { path, stuck } = await stuckGit(join(root, 'bin'), git!.path, 'pack-objects')
+    const store = await VersionStore.open(path, join(root, 'store'), project, excludes, limits, new AbortController().signal)
+    const { version } = await store.snapshot(meta('timer'))
+    const closing = new AbortController()
+    const file = join(root, 'upload.pack')
+    const packed = expect(store.writePack([version.id], [], file, closing.signal)).rejects.toThrow('was cancelled')
+    await stuck()
+    closing.abort()
+    await packed
+    await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('counts no files once the app closes, rather than too many', async () => {
+    const closing = new AbortController()
+    const store = await VersionStore.open(git!.path, join(root, 'store'), project, excludes, limits, closing.signal)
+    expect(await store.pendingFiles(100, LARGE)).toMatchObject({ count: 2 })
+    closing.abort()
+    await expect(store.pendingFiles(100, LARGE)).rejects.toThrow()
   })
 })

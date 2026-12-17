@@ -3,9 +3,10 @@
  * configuration of the computer or the account, no prompts, and the C locale, so the user's Git settings, hooks,
  * filters, and line-ending conversion never change what a version holds.
  */
-import { spawn } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { devNull, homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
@@ -36,7 +37,10 @@ export interface GitRequest {
   readonly env?: Readonly<Record<string, string>>
   /** Exit statuses other than 0 that are not failures. */
   readonly allowExit?: readonly number[]
-  /** Ends the command. */
+  /**
+   * Ends the command and the processes it started. A command that writes refs, configuration, or the project's files
+   * takes none: Windows ends a process without its cleanup, which would leave a lock file or half of the files.
+   */
   readonly signal?: AbortSignal
   /** Run without the store's Git folder, work tree, and index, as `git init` of the store does. */
   readonly outsideStore?: boolean
@@ -90,8 +94,11 @@ export class StoreGit {
    * @param gitDir - the store's Git folder.
    * @param workTree - the project folder.
    * @param limits - bounds of every command.
+   * @param stop - once aborted, no command starts; one that runs then ends early only through its own signal.
    */
-  constructor(readonly executable: string, readonly gitDir: string, readonly workTree: string, readonly limits: GitLimits) {
+  constructor(
+    readonly executable: string, readonly gitDir: string, readonly workTree: string, readonly limits: GitLimits, readonly stop: AbortSignal,
+  ) {
     this.env = storeEnvironment(gitDir, workTree)
   }
 
@@ -99,8 +106,8 @@ export class StoreGit {
    * Run one command and collect its output.
    * @param request - the command.
    * @returns its output and exit status.
-   * @throws {@link GitCommandError} when it cannot start, runs past the time limit, prints more than the output
-   * limit, or exits with a status that is neither 0 nor allowed.
+   * @throws {@link GitCommandError} when it cannot start, is ended by its signal, runs past the time limit, prints more
+   * than the output limit, or exits with a status that is neither 0 nor allowed.
    */
   async run(request: GitRequest): Promise<GitResult> {
     const result = await this.spawn(request, undefined)
@@ -121,50 +128,59 @@ export class StoreGit {
   /**
    * Run one command whose standard output goes to a file, such as a pack, and hash it on the way.
    * @param request - the command.
-   * @param file - the file to write.
+   * @param file - the file to write, which must not exist; a command that fails leaves none.
    * @returns the SHA-256 of the bytes written and their count.
    * @throws {@link GitCommandError} as {@link run} does, except for the output limit.
    */
   async toFile(request: GitRequest, file: string): Promise<{ readonly sha256: string; readonly bytes: number }> {
     const hash = createHash('sha256')
     let bytes = 0
-    await this.spawn(request, async (stdout) => {
-      const sink = createWriteStream(file, { flags: 'wx' })
-      stdout.on('data', (chunk: Buffer) => {
-        hash.update(chunk)
-        bytes += chunk.length
+    try {
+      await this.spawn(request, async (stdout) => {
+        const sink = createWriteStream(file, { flags: 'wx' })
+        stdout.on('data', (chunk: Buffer) => {
+          hash.update(chunk)
+          bytes += chunk.length
+        })
+        await pipeline(stdout, sink)
       })
-      await pipeline(stdout, sink)
-    })
+    } catch (error) {
+      await rm(file, { force: true })
+      throw error
+    }
     return { sha256: hash.digest('hex'), bytes }
   }
 
   private spawn(request: GitRequest, consume: ((stdout: Readable) => Promise<void>) | undefined): Promise<GitResult> {
     const timeout = AbortSignal.timeout(this.limits.timeoutMs)
-    const signal = request.signal === undefined ? timeout : AbortSignal.any([request.signal, timeout])
+    const signals = request.signal === undefined ? [timeout] : [timeout, request.signal]
     return new Promise<GitResult>((settle, fail) => {
-      if (signal.aborted) {
-        fail(new GitCommandError(`git ${request.args[0] ?? ''} was cancelled`, null, '', { cause: signal.reason }))
+      const cancelled = [this.stop, ...signals].find(signal => signal.aborted)
+      if (cancelled !== undefined) {
+        fail(new GitCommandError(`git ${request.args[0] ?? ''} was cancelled`, null, '', { cause: cancelled.reason }))
         return
       }
       const base = request.outsideStore === true ? withoutRepository(this.env) : this.env
       const child = spawn(this.executable, ['-c', `core.bigFileThreshold=${String(this.limits.bigFileBytes)}`, ...PACK_WINDOWS, ...request.args], {
         cwd: request.outsideStore === true ? this.gitDir : this.workTree, env: { ...base, ...request.env },
-        stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
+        stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32',
       })
       const stdout: Buffer[] = []
       let stdoutBytes = 0
       let stderr = ''
       let failure: GitCommandError | undefined
       const stop = (error: GitCommandError): void => {
-        failure ??= error
-        child.kill()
+        if (failure !== undefined) return
+        failure = error
+        endCommand(child)
       }
       const onAbort = (): void => {
-        stop(new GitCommandError(timeout.aborted ? `git ${request.args[0] ?? ''} ran longer than ${String(this.limits.timeoutMs)} ms`
-          : `git ${request.args[0] ?? ''} was cancelled`, null, stderr, { cause: signal.reason }))
+        const message = timeout.aborted ? `ran longer than ${String(this.limits.timeoutMs)} ms` : 'was cancelled'
+        const cause: unknown = timeout.aborted ? timeout.reason : request.signal?.reason
+        stop(new GitCommandError(`git ${request.args[0] ?? ''} ${message}`, null, stderr, { cause }))
       }
-      signal.addEventListener('abort', onAbort, { once: true })
+      // Two listeners rather than one joined signal, which would stay in memory as long as the time limit runs.
+      for (const signal of signals) signal.addEventListener('abort', onAbort, { once: true })
       const consumed = consume === undefined ? undefined : consume(child.stdout).catch((error: unknown) => {
         stop(new GitCommandError(`git ${request.args[0] ?? ''} output could not be written`, null, stderr, { cause: error }))
       })
@@ -195,7 +211,7 @@ export class StoreGit {
         stop(new GitCommandError(`git could not start: ${error.message}`, null, stderr, { cause: error }))
       })
       child.once('close', (code) => {
-        signal.removeEventListener('abort', onAbort)
+        for (const signal of signals) signal.removeEventListener('abort', onAbort)
         void Promise.resolve(consumed).then(() => {
           if (failure !== undefined) {
             fail(failure)
@@ -210,6 +226,31 @@ export class StoreGit {
         })
       })
     })
+  }
+}
+
+/**
+ * End a command and the processes it started, which would otherwise run on and keep the command's output open: `git gc`
+ * starts others, and on Windows the `git.exe` of an installation starts the real one. A Git that a signal ends removes
+ * its temporary files and locks; on Windows it leaves them.
+ * @param child - the command, which leads its own process group on POSIX.
+ */
+function endCommand(child: ChildProcess): void {
+  if (child.pid === undefined) return
+  /* v8 ignore start -- Windows has no process groups, and the coverage lanes run on POSIX */
+  if (process.platform === 'win32') {
+    // By its full path: a bare name would run a taskkill.exe that the working folder or PATH holds first.
+    const program = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'taskkill.exe')
+    execFile(program, ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, (error) => {
+      if (error !== null) child.kill()
+    })
+    return
+  }
+  /* v8 ignore stop */
+  try {
+    process.kill(-child.pid)
+  } catch (_ended) {
+    // ESRCH, or on macOS EPERM: every process of the group ended already.
   }
 }
 

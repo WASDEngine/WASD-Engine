@@ -13,14 +13,19 @@ import { accountFingerprint, readProjectFile, writeProjectFile } from '../src/pr
 import { SyncEngine, SyncError } from '../src/sync.ts'
 import type { ChangedFileView } from '../src/types.ts'
 import { FakeSite } from './fake-site.ts'
+import { stuckGit } from './stuck-git.ts'
 
 const git = await findSystemGit()
 const ACCOUNT = accountFingerprint('user-1')
 
-/** One computer: its history, its sync engine, the notes its agents would get, and the game folders its app lists. */
+/**
+ * One computer: its history, its sync engine, their work, which the app ends as it closes, the notes its agents would
+ * get, and the game folders its app lists.
+ */
 interface Computer {
   readonly history: ProjectHistory
   readonly sync: SyncEngine
+  readonly work: Work
   readonly notes: { readonly cause: NoteCause; readonly changed: readonly ChangedFileView[] }[]
   readonly folders: string[]
 }
@@ -33,8 +38,9 @@ let signedIn: boolean
  * Set up one computer, or start the app again on a computer set up before, which keeps its data.
  * @param name - its name.
  * @param options - its account refresh time, how many of the account's newest versions a download brings into History,
- * a list that collects its sync warnings, which otherwise fail the test, and the patterns of the files that hold
- * secrets, `.env` unless given: none for an earlier app, whose versions hold them.
+ * a list that collects its sync warnings, which otherwise fail the test, the patterns of the files that hold
+ * secrets, `.env` unless given: none for an earlier app, whose versions hold them, and its Git, the computer's own
+ * unless given.
  * @returns the computer.
  */
 async function computer(
@@ -44,6 +50,7 @@ async function computer(
     readonly downloadVersions?: number
     readonly warnings?: string[]
     readonly secrets?: readonly string[]
+    readonly git?: string
   } = {},
 ): Promise<Computer> {
   const dataRoot = join(root, `data-${name}`)
@@ -55,7 +62,7 @@ async function computer(
   const work = new Work()
   const history = new ProjectHistory({
     dataRoot,
-    git: () => Promise.resolve(git?.path),
+    git: () => Promise.resolve(options.git ?? git?.path),
     excludes: {
       patterns: ['/.godot/', '/.wasdengine/*', '!/.wasdengine/project.json'], secrets: options.secrets ?? ['.env'],
       maxFileBytes: 1024 * 1024, keptDir: '.wasdengine/kept',
@@ -90,7 +97,7 @@ async function computer(
     filesChanged: (_project, cause, outcome) => { notes.push({ cause, changed: outcome.changed }) },
     work,
   })
-  return { history, sync, notes, folders }
+  return { history, sync, work, notes, folders }
 }
 
 async function gameFolder(name: string): Promise<string> {
@@ -466,7 +473,8 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     const laptop = await computer('Laptop')
     const project = await open(laptop, await gameFolder('Space Frogs'))
     // Another computer began to upload a pack that leaves the account no room, and stopped.
-    const api = new ProjectsApi({ origin: site.origin, token: site.token, account: ACCOUNT }, 10_000, site.fetch)
+    const access = { origin: site.origin, token: site.token, account: ACCOUNT }
+    const api = new ProjectsApi(access, 10_000, new AbortController().signal, site.fetch)
     const toads = randomUUID()
     await api.register(toads, 'Moon Toads')
     await api.createPack(toads, 'ab'.repeat(32), site.quotaBytes - 10)
@@ -682,7 +690,7 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     const backedUp = site.projects.get(project.id)?.current
     expect(backedUp).toBe((await project.store.latest())?.id)
     // The app closes, and another program, such as the Godot editor, changes the game.
-    before.sync.dispose()
+    await before.work.close(0)
     await writeFile(join(folder, 'player.gd'), 'jump higher\n')
 
     const after = await computer('Laptop')
@@ -751,10 +759,12 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     const saved = await open(before, folder)
     await turn(before, saved, 'Add the music', () => writeFile(join(folder, 'music.ogg'), randomBytes(6000)))
     site.partBytes = 1024
+    let closed: Promise<void> | undefined
     site.onPartUpload = (number) => {
-      if (number === 2) before.sync.dispose()
+      if (number === 2) closed = before.work.close(0)
     }
     await before.sync.sync(saved)
+    await closed
     site.onPartUpload = undefined
     const [pack = ''] = site.projects.get(saved.id)?.packs.keys() ?? []
 
@@ -836,10 +846,12 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     const project = await open(before, folder)
     await turn(before, project, 'Add the music', () => writeFile(join(folder, 'music.ogg'), randomBytes(6000)))
     site.partBytes = 1024
+    let closed: Promise<void> | undefined
     site.onPartUpload = (number) => {
-      if (number === 2) before.sync.dispose()
+      if (number === 2) closed = before.work.close(0)
     }
     await before.sync.sync(project)
+    await closed
     site.onPartUpload = undefined
     const [pack = ''] = site.projects.get(project.id)?.packs.keys() ?? []
     expect(site.partUploads).toEqual([`${pack}/1`, `${pack}/2`])
@@ -850,6 +862,73 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     expect(parts.length).toBeGreaterThan(3)
     expect(parts).toEqual(parts.map((_, index) => `${pack}/${String(index + 1)}`))
     expect(site.projects.get(project.id)?.packs.get(pack)?.complete).toBe(true)
+  })
+
+  // Nothing here ends by itself before the test's time is over, so each test passes only once the closing app ends it.
+  it.skipIf(process.platform === 'win32')('ends the packing of a game as the app closes, and packs it in the next run', async () => {
+    const { path, stuck } = await stuckGit(join(root, 'bin'), git!.path, 'pack-objects')
+    const before = await computer('Laptop', { git: path })
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(before, folder)
+    await turn(before, project, 'Add the music', () => writeFile(join(folder, 'music.ogg'), randomBytes(6000)))
+    const syncing = before.sync.sync(project)
+    await stuck()
+    await before.work.close(0)
+    expect(await syncing).toEqual({ state: 'checking' })
+    expect(await readdir(join(root, 'data-Laptop', 'stores', project.id))).not.toContain('upload.pack')
+    expect(site.storage.size).toBe(0)
+
+    const after = await computer('Laptop')
+    const reopened = await open(after, folder)
+    expect(await after.sync.sync(reopened)).toEqual({ state: 'up-to-date' })
+    expect(site.projects.get(project.id)?.current).toBe((await reopened.store.latest())?.id)
+  })
+
+  it('ends a request that the site does not answer as the app closes', async () => {
+    const laptop = await computer('Laptop')
+    const project = await open(laptop, await gameFolder('Space Frogs'))
+    site.answersWait = new Promise(() => undefined)
+    laptop.sync.claim(project, false)
+    const catchingUp = laptop.sync.catchUp(project, 60_000)
+    const syncing = laptop.sync.sync(project)
+    await vi.waitFor(() => { expect(site.requests).not.toEqual([]) })
+    await laptop.work.close(0)
+    await catchingUp
+    expect(await syncing).toEqual({ state: 'checking' })
+    await expect(laptop.sync.settings()).rejects.toThrow('aborted')
+  })
+
+  it('ends the wait before a part is sent again as the app closes', async () => {
+    const laptop = await computer('Laptop')
+    const project = await open(laptop, await gameFolder('Space Frogs'))
+    site.storageFails = true
+    const syncing = laptop.sync.sync(project)
+    await vi.waitFor(() => { expect(site.requests).toContainEqual(expect.stringMatching(/^PUT \/packs\//u)) })
+    const closed = performance.now()
+    await laptop.work.close(0)
+    expect(await syncing).toMatchObject({ state: 'uploading' })
+    // The part would go out again 2 seconds after storage refused it.
+    expect(performance.now() - closed).toBeLessThan(1_000)
+    expect(site.requests.filter(request => request.startsWith('PUT /packs/'))).toHaveLength(1)
+  })
+
+  it.skipIf(process.platform === 'win32')('ends a download as the app closes, and leaves nothing of it in the folder of the games', async () => {
+    const laptop = await computer('Laptop')
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+
+    const parent = join(root, 'Desktop games')
+    const { path, stuck } = await stuckGit(join(root, 'bin'), git!.path, 'restore')
+    const desktop = await computer('Desktop', { git: path })
+    const downloading = expect(desktop.sync.download(project.id, parent)).rejects.toThrow('was cancelled')
+    await stuck()
+    await desktop.work.close(0)
+    await downloading
+    expect(await readdir(parent)).toEqual([])
+
+    const again = await computer('Desktop')
+    expect(await readFile(join(await again.sync.download(project.id, parent), 'player.gd'), 'utf8')).toContain('one')
   })
 
   it('completes a pack in parts only while its file is the pack, and else uploads the pack again from its first part', async () => {

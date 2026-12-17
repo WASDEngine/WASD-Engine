@@ -70,7 +70,7 @@ export interface SyncOptions {
   readonly warn: (message: string) => void
   /** The files of a project changed because of a sync; `outcome` also names the files moved out of the way. */
   readonly filesChanged: (project: Project, cause: NoteCause, outcome: RestoreOutcome) => void
-  /** The work of the plugin's lifetime, which counts each project's sync work and downloads. */
+  /** The work of the plugin's lifetime, which counts each project's sync work and downloads, and ends them. */
   readonly work: Work
 }
 
@@ -206,7 +206,8 @@ interface AccountContext {
 export class SyncEngine {
   private readonly views = new Map<string, SyncView>()
   private readonly queues = new Map<string, Promise<unknown>>()
-  private readonly controller = new AbortController()
+  /** Aborted as the app closes: requests, packing, uploads, downloads, and passes end, and the next run goes on. */
+  private readonly closing: AbortSignal
   private state: AccountState | undefined
   private registered: string | undefined
   private passing: Promise<void> | undefined
@@ -219,11 +220,8 @@ export class SyncEngine {
   private readonly downloads = new Map<string, Promise<string>>()
 
   /** @param options - what the engine needs. */
-  constructor(private readonly options: SyncOptions) {}
-
-  /** Stop uploads, downloads, and passes. */
-  dispose(): void {
-    this.controller.abort()
+  constructor(private readonly options: SyncOptions) {
+    this.closing = options.work.closing
   }
 
   /**
@@ -284,7 +282,7 @@ export class SyncEngine {
       if (!answer.granted) this.views.set(project.id, heldElsewhere(answer.holder))
       else if (this.views.get(project.id)?.state === 'held-elsewhere') this.views.set(project.id, { state: 'up-to-date' })
     }).catch((error: unknown) => {
-      this.options.warn(`project-history: holding ${project.directory} failed: ${messageOf(error)}`)
+      if (!this.closing.aborted) this.options.warn(`project-history: holding ${project.directory} failed: ${messageOf(error)}`)
     })
   }
 
@@ -540,7 +538,7 @@ export class SyncEngine {
     try {
       const store = await this.options.history.openStore(id, temporary)
       const version = await this.fetchVersion(store, id, record, context.api, remote.current)
-      await store.restore(version)
+      await store.restore(version, undefined, this.closing)
       await store.setLatest(version)
       // The folder holds this project of this account, whichever identity the version's files hold.
       await writeProjectFile(temporary, { id, account: context.access.account })
@@ -578,7 +576,7 @@ export class SyncEngine {
   private async playtestNow(id: ProjectId, parent: string): Promise<string> {
     const access = await this.options.access()
     if (access === undefined) throw new SyncError('signed-out', 'Sign in to WASD Engine to open a copy of a game.')
-    const api = new ProjectsApi(access, this.options.requestTimeoutMs, this.options.fetcher)
+    const api = new ProjectsApi(access, this.options.requestTimeoutMs, this.closing, this.options.fetcher)
     let copy: PlaytestCopy
     try {
       copy = await api.playtest(id)
@@ -604,11 +602,11 @@ export class SyncEngine {
       const read = new Set<string>()
       await this.readPacks(store, api, copy.packs, async () => (await api.playtest(id)).packs, read, () => Promise.resolve())
       const present = await store.present([copy.version.id])
-      if (present.length === 0 || !await store.complete(present)) throw new Error(`The account's packs of this game lack its version ${copy.version.id}.`)
+      if (present.length === 0 || !await store.complete(present, this.closing)) throw new Error(`The account's packs of this game lack its version ${copy.version.id}.`)
       await store.adopt(present)
       const version = await store.get(copy.version.id)
       if (version === undefined) throw new Error(`The account's packs of this game lack its version ${copy.version.id}.`)
-      await store.restore(version)
+      await store.restore(version, undefined, this.closing)
       await markReadOnlyCopy(temporary)
       return await realpath(await this.moveToFreeName(temporary, parent, name))
     } catch (error) {
@@ -626,7 +624,7 @@ export class SyncEngine {
     // is signed in; a pass while none is writes into no Workspace folder.
     const listed = await this.signedIn() === undefined ? [] : this.options.folders()
     for (const directory of [...known, ...listed]) {
-      if (this.controller.signal.aborted) return
+      if (this.closing.aborted) return
       if (!known.includes(directory) && !await this.listedGame(directory)) continue
       const opened = await this.options.history.open(directory).catch(() => undefined)
       if (opened instanceof Project) projects.set(opened.id, opened)
@@ -634,7 +632,7 @@ export class SyncEngine {
     for (const project of await this.options.history.opened()) projects.set(project.id, project)
     let refresh = true
     for (const project of projects.values()) {
-      if (this.controller.signal.aborted) return
+      if (this.closing.aborted) return
       await this.queue(project, () => this.pass(project, refresh))
       refresh = false
     }
@@ -650,12 +648,15 @@ export class SyncEngine {
   private async listedGame(directory: string): Promise<boolean> {
     if (await readProjectFile(directory).then(file => file !== undefined, () => true)) return true
     return await this.options.history.holdsFiles(directory).catch((error: unknown) => {
-      this.options.warn(`project-history: the files of ${directory} were not listed for the sync: ${messageOf(error)}`)
+      if (!this.closing.aborted) this.options.warn(`project-history: the files of ${directory} were not listed for the sync: ${messageOf(error)}`)
       return false
     })
   }
 
-  /** One pass over a project, then its daily pruning; the view it reaches is kept for {@link view}. */
+  /**
+   * One pass over a project, then its daily pruning; the view it reaches is kept for {@link view}. A pass that the app
+   * closes during ends where it is, with the view it had, and the next run's first pass goes on.
+   */
   private async pass(project: Project, refresh: boolean): Promise<SyncView> {
     let view: SyncView
     let keep = new Set<string>()
@@ -672,6 +673,7 @@ export class SyncEngine {
       view = result.view
       keep = result.keep
     } catch (error) {
+      if (this.closing.aborted) return this.views.get(project.id) ?? { state: 'checking' }
       view = failureView(error)
       if (view.state === 'error' && view.error === 'failed') this.options.warn(`project-history: syncing ${project.directory} failed: ${messageOf(error)}`)
       // The version this computer last agreed on stays for the next pass, which compares with it.
@@ -679,7 +681,7 @@ export class SyncEngine {
     }
     this.views.set(project.id, view)
     await this.options.history.maintain(project, keep, Date.now()).catch((error: unknown) => {
-      this.options.warn(`project-history: pruning the versions of ${project.directory} failed: ${messageOf(error)}`)
+      if (!this.closing.aborted) this.options.warn(`project-history: pruning the versions of ${project.directory} failed: ${messageOf(error)}`)
     })
     return view
   }
@@ -708,6 +710,7 @@ export class SyncEngine {
       const device = await this.options.history.device()
       this.views.set(project.id, await this.takeLatest(project, context, record, local, current, otherHolder(remote, device.id), over))
     } catch (error) {
+      if (this.closing.aborted) return
       const view = failureView(error)
       if (view.state === 'error' && view.error === 'failed') this.options.warn(`project-history: catching up ${project.directory} before a turn failed: ${messageOf(error)}`)
       this.views.set(project.id, view)
@@ -783,8 +786,8 @@ export class SyncEngine {
       await this.upload(project, context, record, device.id, local)
     } catch (error) {
       // Other computers learn of changes here also while they cannot upload, as when the account's storage is full; a
-      // computer the account forgot reports once it registers again.
-      if (!(error instanceof AccountApiError && error.code === 'device_not_found')) {
+      // computer the account forgot reports once it registers again, and an app that closes in its next run.
+      if (!this.closing.aborted && !(error instanceof AccountApiError && error.code === 'device_not_found')) {
         await this.report(project, api, record, device.id).catch((failure: unknown) => {
           this.options.warn(`project-history: reporting the state of ${project.directory} failed: ${messageOf(failure)}`)
         })
@@ -883,6 +886,7 @@ export class SyncEngine {
     try {
       target = await this.fetchVersion(project.store, project.id, record, context.api, current)
     } catch (error) {
+      if (this.closing.aborted) throw error
       // The choice the user makes downloads the version again.
       this.options.warn(`project-history: downloading the account's latest version of ${project.directory} failed: ${messageOf(error)}`)
     }
@@ -927,7 +931,7 @@ export class SyncEngine {
       const bytes = await stat(file).then(info => info.size, () => undefined)
       const packed = begun.versions.flatMap(id => byId.get(id) ?? [])
       const intact = bytes === begun.bytes && packed.length === begun.versions.length
-      const sendable = intact && (await holdingSecrets(project.store, packed)).length === 0
+      const sendable = intact && (await this.holdingSecrets(project.store, packed)).length === 0
       if (sendable) await this.uploadingPack(project, () => this.sendPack(project, api, record, deviceId, begun, byId))
       else await this.dropUpload(project.id, record)
     }
@@ -944,7 +948,7 @@ export class SyncEngine {
       return
     }
     if (refused?.code === 'storage_full' && roomOf(context.state.settings) < refused.bytes) throw refusedAgain(refused)
-    const secret = await holdingSecrets(project.store, waiting)
+    const secret = await this.holdingSecrets(project.store, waiting)
     if (secret.length > 0) {
       record.since = Math.max(...secret.map(version => version.createdAt)) + 1
       await this.save(project.id, record)
@@ -954,19 +958,29 @@ export class SyncEngine {
     const exclude = versions.filter(version => record.held.has(version.id)).map(version => version.id)
     await rm(file, { force: true })
     const include = pending.map(version => version.id)
-    const needed = await project.store.packBytes(include, exclude)
+    const needed = await project.store.packBytes(include, exclude, this.closing)
     if (refused !== undefined && refused.code !== 'storage_full' && refused.needed !== undefined && needed >= refused.needed) throw refusedAgain(refused)
     if (!await this.options.history.hasRoom(project.id, needed)) {
       throw new SyncError('no-space', 'The disk lacks the space to back up this game.', { needed })
     }
     await this.uploadingPack(project, async () => {
-      const pack = await project.store.writePack(include, exclude, file)
+      const pack = await project.store.writePack(include, exclude, file, this.closing)
       const sending: PendingPack = { sha256: pack.sha256, bytes: pack.bytes, versions: include }
       record.uploading = sending
       record.refused = undefined
       await this.save(project.id, record)
       await this.sendPack(project, api, record, deviceId, sending, byId, needed)
     })
+  }
+
+  /** Those of some versions that hold secrets, which never upload. */
+  private async holdingSecrets(store: VersionStore, versions: readonly StoredVersion[]): Promise<StoredVersion[]> {
+    const holding: StoredVersion[] = []
+    for (const version of versions) {
+      this.closing.throwIfAborted()
+      if (await store.holdsSecrets(version)) holding.push(version)
+    }
+    return holding
   }
 
   /**
@@ -1011,7 +1025,7 @@ export class SyncEngine {
         const parts = await this.sendBytes(project, api, pack, upload)
         // Storage checks each part against the bytes read for it, and a pack in parts against nothing more: parts read
         // while the file changed are not the pack's, so the pack is written again and its upload starts over.
-        if (parts !== undefined && await fileSha256(file) !== pack.sha256) {
+        if (parts !== undefined && await fileSha256(file, this.closing) !== pack.sha256) {
           record.restart = pack.sha256
           await this.dropUpload(project.id, record)
           throw new Error(`The pack file of ${project.directory} changed while it uploaded; the next sync uploads the pack again.`)
@@ -1051,7 +1065,7 @@ export class SyncEngine {
     let links = upload
     for (;;) {
       try {
-        return await api.upload(this.packFile(project.id), pack.bytes, links, this.controller.signal)
+        return await api.upload(this.packFile(project.id), pack.bytes, links, this.closing)
       } catch (error) {
         if (!(error instanceof AccountApiError && error.status === 403 && links.kind === 'multipart')) throw error
         const renewed = await api.createPack(project.id, pack.sha256, pack.bytes, false)
@@ -1093,7 +1107,7 @@ export class SyncEngine {
     store: VersionStore, id: ProjectId, record: SyncRecord, api: ProjectsApi, version: AccountVersion,
   ): Promise<StoredVersion> {
     const have = await store.get(version.id)
-    if (have !== undefined && await store.complete([version.id])) return have
+    if (have !== undefined && await store.complete([version.id], this.closing)) return have
     const save = (): Promise<void> => this.save(id, record)
     await this.readPacks(store, api, await api.packs(id), () => api.packs(id), record.packs, save)
     if (!await this.holdsWhole(store, version.id)) {
@@ -1105,7 +1119,7 @@ export class SyncEngine {
     const listed = (await api.versions(id, this.options.downloadVersions)).map(entry => entry.id)
     const present = await store.present([version.id, ...listed])
     // Older versions join History only when the store holds all of their files.
-    const adopted = await store.adopt(await store.complete(present) ? present : [version.id])
+    const adopted = await store.adopt(await store.complete(present, this.closing) ? present : [version.id])
     for (const adoptedId of adopted) record.held.add(adoptedId)
     await save()
     const stored = await store.get(version.id)
@@ -1115,7 +1129,7 @@ export class SyncEngine {
 
   /** Whether a store holds a commit and every object of it. */
   private async holdsWhole(store: VersionStore, id: string): Promise<boolean> {
-    return (await store.present([id])).length === 1 && await store.complete([id])
+    return (await store.present([id])).length === 1 && await store.complete([id], this.closing)
   }
 
   /**
@@ -1149,14 +1163,14 @@ export class SyncEngine {
           // A pack the site no longer lists was replaced; the packs it lists hold its versions.
           if (pack === undefined) break
           try {
-            await api.download(pack.url, file, pack, this.controller.signal)
+            await api.download(pack.url, file, pack, this.closing)
           } catch (error) {
             const refused = error instanceof AccountApiError && error.code === 'download' && error.status >= 400 && error.status < 500
             if (!refused || attempt > 0) throw error
             await refresh()
             continue
           }
-          await store.readPack(file)
+          await store.readPack(file, this.closing)
           read.add(sha256)
           await save()
           break
@@ -1240,12 +1254,13 @@ export class SyncEngine {
   }
 
   private async context(refresh: boolean): Promise<AccountContext | undefined> {
+    this.closing.throwIfAborted()
     const access = await this.signedIn()
     if (access === undefined) {
       this.state = undefined
       return undefined
     }
-    const api = new ProjectsApi(access, this.options.requestTimeoutMs, this.options.fetcher)
+    const api = new ProjectsApi(access, this.options.requestTimeoutMs, this.closing, this.options.fetcher)
     const now = Date.now()
     if (refresh || this.state?.token !== access.token || now - this.state.readAt > this.options.accountRefreshMs) {
       const [settings, projects] = await Promise.all([api.settings(), api.projects()])
@@ -1365,13 +1380,6 @@ function roomOf(settings: AccountSettings): number {
   return settings.quota_bytes - settings.used_bytes - settings.pending_bytes
 }
 
-/** Those of some versions that hold secrets, which never upload. */
-async function holdingSecrets(store: VersionStore, versions: readonly StoredVersion[]): Promise<StoredVersion[]> {
-  const holding: StoredVersion[] = []
-  for (const version of versions) if (await store.holdsSecrets(version)) holding.push(version)
-  return holding
-}
-
 /** The site's refusal of the last pack, which a pack written now would meet too. */
 function refusedAgain(refused: RefusedPack): AccountApiError {
   return new AccountApiError(refused.status, refused.code, 'The site refused this game\'s last pack and would refuse the next one too.')
@@ -1395,10 +1403,10 @@ function syncCause(version: StoredVersion): NoteCause {
   return { kind: 'sync', savedAt: version.createdAt, label: version.label, deviceName: version.deviceName }
 }
 
-/** The SHA-256 of a file's bytes, in hexadecimal. */
-async function fileSha256(file: string): Promise<string> {
+/** The SHA-256 of a file's bytes, in hexadecimal, read until the signal aborts. */
+async function fileSha256(file: string, signal: AbortSignal): Promise<string> {
   const hash = createHash('sha256')
-  for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer)
+  for await (const chunk of createReadStream(file, { signal })) hash.update(chunk as Buffer)
   return hash.digest('hex')
 }
 

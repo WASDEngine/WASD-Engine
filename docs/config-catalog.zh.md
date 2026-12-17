@@ -4700,6 +4700,12 @@ export interface Config {
   syncAfterTurnMs: number
   /** Milliseconds one request to the WASD Engine site may take. */
   requestTimeoutMs: number
+  /**
+   * Milliseconds that closing the app waits for the versions of turns that ended before it ends the stores' Git; the
+   * closing of all plugins together gets 9 seconds in the Desktop app and 5 elsewhere, after which the app exits
+   * without them.
+   */
+  closeWaitMs: number
   /** Most of the account's newest versions a download lists in History. */
   downloadVersions: number
   /** Most files one note to an agent names; the rest are counted. */

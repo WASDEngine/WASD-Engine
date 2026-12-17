@@ -1814,8 +1814,11 @@ export class GodotRun {
     this.stopRequested = true
     this.dropReadHolds()
     const connection = this.connection
-    // A game that stopped responding would not act on `quit`.
-    if (connection !== undefined && this.hang === undefined) {
+    // A game that stopped responding would not act on `quit`. A game that is busy in one frame acts on nothing until the
+    // frame ends, so it could use up the grace period of `quit` and then that of the signal. The runner quits the game at
+    // the signal as `quit` does, except on Windows, where the signal ends the process at once, so it gets only the signal.
+    const onlySignal = this.hang !== undefined || (this.busy !== undefined && process.platform !== 'win32')
+    if (connection !== undefined && !onlySignal) {
       connection.write(encodeJsonMessage({ type: 'quit', id: 0, exitCode: 0 }))
       let timer: NodeJS.Timeout | undefined
       const grace = new Promise<void>((resolve) => { timer = setTimeout(resolve, this.spec.stopGraceMs) })

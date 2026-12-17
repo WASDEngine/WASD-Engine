@@ -259,6 +259,8 @@ export interface RunProfileOptions {
   args: readonly string[]
   /** Application-owned package runtime, scoped to plugin package operations. */
   packageManager?: ProfileContext['packageManager']
+  /** Longest time in milliseconds that a shutdown waits for the plugins to stop before the process exits; default: five seconds. */
+  shutdownTimeoutMs?: number | undefined
 }
 
 /**
@@ -309,7 +311,7 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
       options.profile, options.patchFiles, options.fromDefaultProfile, options.resolvedProfile,
     )
     const appReady = createAppReady()
-    const shutdown = createProcessShutdown(dispose)
+    const shutdown = createProcessShutdown(dispose, undefined, undefined, options.shutdownTimeoutMs)
     const signalShutdown = new AbortController()
     const interrupt = (code: number): void => {
       signalShutdown.abort()

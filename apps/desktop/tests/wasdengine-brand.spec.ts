@@ -303,9 +303,10 @@ describe('WASDEngine Desktop shell copy', () => {
     const messages = dictionaries[id as keyof typeof dictionaries]
     const copy = WASDENGINE_DESKTOP_COPY[id]
     expect(copy, id).toBeDefined()
-    expect(Object.keys(copy!).sort()).toEqual(['updateDetail', 'updateDownloadDetail', 'welcomeDescription', 'welcomeKeyDescription'])
+    expect(Object.keys(copy!).sort()).toEqual(['updateDetail', 'updateDownloadDetail', 'updateStopFailed', 'welcomeDescription', 'welcomeKeyDescription'])
     for (const [key, message] of Object.entries(copy!)) expect(messages[key as keyof typeof messages], key).toBe(message)
     expect(messages.welcomeKeyDescription).toContain(BRAND.productName)
+    expect(messages.updateStopFailed).toContain(BRAND.productName)
     expect(messages.welcomeKeyDescription).not.toContain('DeepSeek')
   })
 

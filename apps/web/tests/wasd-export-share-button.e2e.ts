@@ -203,14 +203,14 @@ describe('web e2e: Export / Share button of a game project Session', () => {
       await expect.poll(() => cutOff(narrow, buttons), { message: `${width}px` }).toEqual([])
       // Export / Share keeps its words in every width.
       expect(await share.innerText(), `${width}px`).toBe(label)
-      const title = await narrow.evaluate(() => {
+      const title = (): Promise<{ width: number; above: boolean }> => narrow.evaluate(() => {
         const actions = document.querySelector('[data-slot="conversation.session.header.actions"]')!.parentElement!
         const current = actions.previousElementSibling!.querySelector('[class*="crumbCurrent"]')!.getBoundingClientRect()
         return { width: current.width, above: current.bottom <= actions.getBoundingClientRect().top }
       })
-      // Room for a word or two of a long title.
-      expect(title.width, `${width}px`).toBeGreaterThanOrEqual(60)
-      lines[width] = title.above ? 'below the title' : 'beside the title'
+      // Room for a word or two of a long title, once the header has laid itself out for the new width.
+      await expect.poll(async () => (await title()).width, { message: `${width}px` }).toBeGreaterThanOrEqual(60)
+      lines[width] = (await title()).above ? 'below the title' : 'beside the title'
     }
     expect(lines).toEqual({
       1680: 'beside the title', 1280: 'beside the title',

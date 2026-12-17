@@ -29,10 +29,10 @@ let warnings: string[]
  * The history of this computer, as the app has it after each start.
  * @param minFreeBytes - the free space its large writes leave on the disk; the most there is stands for a full disk.
  * @param options - the most files a game's first version may hold, the time before a game's files are counted again,
- * and the time a turn waits for its starting version.
+ * the time a turn waits for its starting version, and the work that the app ends as it closes.
  */
 function history(
-  minFreeBytes = 0, options: Partial<Pick<HistoryOptions, 'maxProjectFiles' | 'recountMs' | 'turnStartWaitMs'>> = {},
+  minFreeBytes = 0, options: Partial<Pick<HistoryOptions, 'maxProjectFiles' | 'recountMs' | 'turnStartWaitMs' | 'work'>> = {},
 ): ProjectHistory {
   return new ProjectHistory({
     dataRoot,
@@ -47,7 +47,7 @@ function history(
     retention: { keepAllMs: 14 * 86_400_000, keepHourlyMs: 60 * 86_400_000 },
     account: () => Promise.resolve(ACCOUNT),
     warn: (message) => { warnings.push(message) },
-    work: new Work(),
+    work: options.work ?? new Work(),
   })
 }
 
@@ -132,10 +132,10 @@ describe.skipIf(git === undefined)('ProjectHistory', () => {
     const later = Date.now() + 100 * 86_400_000
     await history(Number.MAX_SAFE_INTEGER).maintain(project, new Set(), later)
     expect((await project.store.list()).length).toBe(1)
-    expect(project.compactDue).toBe(true)
+    expect(await project.store.compactDue()).toBe(true)
     expect(await looseObjects()).toBeGreaterThan(0)
     await roomy.maintain(project, new Set(), later + 86_400_000)
-    expect(project.compactDue).toBe(false)
+    expect(await project.store.compactDue()).toBe(false)
     expect(await looseObjects()).toBe(0)
   })
 
@@ -332,6 +332,49 @@ describe.skipIf(git === undefined)('ProjectHistory', () => {
     writing.resolve(undefined)
     await starting
     expect(started).toBe(true)
+  })
+
+  it('finishes a restore that writes the files as the app closes, and begins none that waits behind it', async () => {
+    const folder = await game('Space Frogs')
+    const work = new Work()
+    const project = await open(history(0, { work }), folder)
+    const writing = Promise.withResolvers<undefined>()
+    const restored = project.write(async () => {
+      await writing.promise
+      // The store's Git still runs for the restore that began.
+      return await project.store.projectHead() ?? 'restored'
+    })
+    const waiting = expect(project.write(() => Promise.resolve('never'))).rejects.toThrow('aborted')
+    await Promise.resolve()
+    let closed = false
+    const closing = work.close(0).then(() => { closed = true })
+    await new Promise(settle => setTimeout(settle, 100))
+    expect(closed).toBe(false)
+    writing.resolve(undefined)
+    expect(await restored).toBe('restored')
+    await waiting
+    await closing
+    await expect(project.store.list()).rejects.toThrow('was cancelled')
+  })
+
+  it('gives up the versions of a turn that the app closes during, saying only that the one that ends it is missing', async () => {
+    const folder = await game('Space Frogs')
+    const work = new Work()
+    const on = history(0, { work })
+    const project = await open(on, folder)
+    // Other work on the store that only the end of its Git ends, as a version of many new files is.
+    void project.run(() => new Promise((settle) => { work.stopped.addEventListener('abort', settle) }))
+    const started = on.turnStarted(project, 'session-1', 1)
+    await writeFile(join(folder, 'player.gd'), 'jump\n')
+    const ended = work.track(on.turnEnded(project, 'session-1', 1), 'bounded')
+    await work.close(50)
+    await started
+    expect(await ended).toBeUndefined()
+    expect(project.busy).toBe(false)
+    expect(warnings).toEqual([expect.stringContaining('the version at the end of turn 1')])
+    // The next run saves the files that the turn changed.
+    const after = history()
+    expect(await save(after, await open(after, folder))).toMatchObject({ kind: 'timer' })
   })
 
   it('refuses to undo either of two turns that ran at once, and undoes a later turn of one of them', async () => {

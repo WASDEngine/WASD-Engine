@@ -65,25 +65,44 @@ export interface HistoryOptions {
   readonly account: () => Promise<string | undefined>
   /** Report a failure that nothing waits for. */
   readonly warn: (message: string) => void
-  /** The work of the plugin's lifetime, which counts each store's work and each opening of a project. */
+  /** The work of the plugin's lifetime, which counts each store's work and each opening of a project, and ends it. */
   readonly work: Work
 }
 
 /**
- * The work that project history started and that writes to the stores, the projects, or the sync records: the
- * plugin's disposal waits until none runs, so nothing writes once it settles.
+ * How long {@link Work.close} waits for work before it ends the stores' Git commands: not at all, as for a version
+ * saved between turns; at most its `waitMs`, as for the version that ends a turn; or until the work ends, as for a
+ * restore that writes the project's files.
+ */
+export type ClosingWait = 'none' | 'bounded' | 'whole'
+
+/**
+ * The work that project history started and that writes to the stores, the projects, or the sync records, and the end of
+ * that work: the plugin's disposal ends it and waits until none runs, so nothing writes once it settles.
  */
 export class Work {
-  private readonly running = new Set<Promise<void>>()
+  private readonly running = new Map<Promise<void>, ClosingWait>()
+  private readonly closingController = new AbortController()
+  private readonly stoppedController = new AbortController()
+
+  /**
+   * Aborted as soon as the work must end: no turn, restore, or sync starts then, and backups, downloads, and
+   * compactions, which a later run starts again or goes on with, end at once.
+   */
+  readonly closing: AbortSignal = this.closingController.signal
+
+  /** Aborted once the work that {@link close} waits for had its time: no Git command of a store starts then. */
+  readonly stopped: AbortSignal = this.stoppedController.signal
 
   /**
    * Count work until it settles.
    * @param work - the work.
+   * @param wait - how long {@link close} waits for it.
    * @returns the same work.
    */
-  track<T>(work: Promise<T>): Promise<T> {
+  track<T>(work: Promise<T>, wait: ClosingWait = 'none'): Promise<T> {
     const settled = work.then(() => undefined, () => undefined)
-    this.running.add(settled)
+    this.running.set(settled, wait)
     void settled.then(() => { this.running.delete(settled) })
     return work
   }
@@ -98,7 +117,31 @@ export class Work {
    * @returns a promise that settles once none runs.
    */
   async idle(): Promise<void> {
-    while (this.running.size > 0) await Promise.all(this.running)
+    await this.settled(['none', 'bounded', 'whole'])
+  }
+
+  /**
+   * End the counted work and wait until none runs.
+   * @param waitMs - the most milliseconds to wait for `bounded` work before its Git commands end.
+   * @returns a promise that settles once no counted work runs.
+   */
+  async close(waitMs: number): Promise<void> {
+    this.closingController.abort()
+    let timer: NodeJS.Timeout | undefined
+    const late = new Promise<void>((settle) => { timer = setTimeout(settle, waitMs) })
+    await Promise.race([this.settled(['bounded']), late])
+    clearTimeout(timer)
+    await this.settled(['whole'])
+    this.stoppedController.abort()
+    await this.idle()
+  }
+
+  private async settled(waits: readonly ClosingWait[]): Promise<void> {
+    for (;;) {
+      const running = [...this.running].flatMap(([work, wait]) => waits.includes(wait) ? [work] : [])
+      if (running.length === 0) return
+      await Promise.all(running)
+    }
   }
 }
 
@@ -126,14 +169,12 @@ export class Project {
   lastViewed = 0
   /** When its old versions were last pruned. */
   lastPrune = 0
-  /** Whether a prune removed versions whose files the store still holds, as when the disk lacked room to compact it. */
-  compactDue = false
 
   /**
    * @param directory - the project folder, with links resolved.
    * @param id - the project's id.
    * @param store - its version store.
-   * @param work - the work of the plugin's lifetime, which counts the store's work.
+   * @param work - the work of the plugin's lifetime, which counts the store's work and ends it.
    */
   constructor(readonly directory: string, readonly id: ProjectId, readonly store: VersionStore, private readonly work: Work) {}
 
@@ -155,13 +196,15 @@ export class Project {
 
   /**
    * Run work on the project's store that writes the project's files, such as a restore, after the work queued before
-   * it; a turn whose starting version took too long waits for it ({@link writing}).
+   * it; a turn whose starting version took too long waits for it ({@link writing}). Work that began is never cut short
+   * as the app closes, which would leave half of the files, and work that did not begin by then never does.
    * @param operation - the work.
    * @returns its result.
    */
   write<T>(operation: () => Promise<T>): Promise<T> {
     return this.run(async () => {
-      const running = operation()
+      this.work.closing.throwIfAborted()
+      const running = this.work.track(operation(), 'whole')
       const writes = running.then(() => undefined, () => undefined)
       this.writes = writes
       try {
@@ -333,8 +376,8 @@ export class ProjectHistory {
       // A version that finished once the wait was over may hold changes of the turn's tools, so it does not start it.
       if (!late.signal.aborted) open.start = version
     }).catch((error: unknown) => {
-      // A version given up was reported when the wait ended.
-      if (!late.signal.aborted) this.options.warn(`project-history: the version at the start of turn ${String(turn)} in ${project.directory} was not saved: ${messageOf(error)}`)
+      // A version given up was reported when the wait ended, and one that the app closed during is no failure.
+      if (!late.signal.aborted && !this.options.work.stopped.aborted) this.options.warn(`project-history: the version at the start of turn ${String(turn)} in ${project.directory} was not saved: ${messageOf(error)}`)
     })
     let timer: NodeJS.Timeout | undefined
     const waited = new Promise<'late'>((settle) => { timer = setTimeout(() => { settle('late') }, this.options.turnStartWaitMs) })
@@ -524,21 +567,21 @@ export class ProjectHistory {
   }
 
   /**
-   * Prune and compact a project's store once a day.
+   * Prune and compact a project's store once a day and at its first sync of each run; a compaction that the disk lacked
+   * room for, or that the app closed during, stays due.
    * @param project - the project.
    * @param keep - versions to keep regardless, such as the one this computer last synced.
    * @param now - the current time.
    */
   async maintain(project: Project, keep: ReadonlySet<string>, now: number): Promise<void> {
-    if (now - project.lastPrune < 24 * 60 * 60 * 1000) return
+    const { closing } = this.options.work
+    if (closing.aborted || now - project.lastPrune < 24 * 60 * 60 * 1000) return
     project.lastPrune = now
     await project.run(async () => {
-      if ((await project.store.prune(this.options.retention, keep, now)).length > 0) project.compactDue = true
+      await project.store.prune(this.options.retention, keep, now)
+      if (!await project.store.compactDue()) return
       // Compacting writes the store's files again before it deletes the old ones.
-      if (project.compactDue && await this.hasRoom(project.id, await project.store.objectBytes())) {
-        await project.store.compact()
-        project.compactDue = false
-      }
+      if (await this.hasRoom(project.id, await project.store.objectBytes())) await project.store.compact(closing)
     })
   }
 
@@ -606,7 +649,7 @@ export class ProjectHistory {
     const git = await this.options.git()
     if (git === undefined) return false
     const listing = this.scanning.then(async () => {
-      const store = await VersionStore.open(git, join(this.options.dataRoot, 'scan'), directory, this.options.excludes, this.options.limits)
+      const store = await this.storeOf(git, join(this.options.dataRoot, 'scan'), directory)
       return await store.holdsNewFiles()
     })
     this.scanning = listing.catch(() => undefined)
@@ -693,7 +736,12 @@ export class ProjectHistory {
   async openStoreIn(storeDir: string, workTree: string): Promise<VersionStore> {
     const git = await this.options.git()
     if (git === undefined) throw new HistoryError('git-missing')
-    return await VersionStore.open(git, storeDir, workTree, this.options.excludes, this.options.limits)
+    return await this.storeOf(git, storeDir, workTree)
+  }
+
+  /** Open a store with this history's excludes and limits, whose Git commands end as the app closes. */
+  private async storeOf(git: string, storeDir: string, workTree: string): Promise<VersionStore> {
+    return await VersionStore.open(git, storeDir, workTree, this.options.excludes, this.options.limits, this.options.work.stopped)
   }
 
   private async load(directory: string): Promise<Project | Unavailable> {
@@ -736,7 +784,7 @@ export class ProjectHistory {
     // The binding comes before the store and the count, so a folder that keeps no versions yet, as one too large or
     // too large for its disk, keeps its id and its one store each time it opens, also a copy whose identity file stays.
     await this.writeFolder(id, directory, copyOf)
-    const store = await VersionStore.open(git, this.storeDir(id), directory, this.options.excludes, this.options.limits)
+    const store = await this.storeOf(git, this.storeDir(id), directory)
     if (await store.latest() === undefined) {
       const pending = await store.pendingFiles(this.options.maxProjectFiles, this.options.maxProjectBytes)
       let state: Counted['state'] | undefined
@@ -811,7 +859,7 @@ export class ProjectHistory {
   private async stillServed(bound: readonly FolderBinding[], directory: string, git: string): Promise<FolderBinding | undefined> {
     if (bound.length === 0 || await isNewProjectFolder(directory)) return undefined
     for (const binding of bound) {
-      const store = await VersionStore.open(git, this.storeDir(binding.id), directory, this.options.excludes, this.options.limits)
+      const store = await this.storeOf(git, this.storeDir(binding.id), directory)
       const latest = await store.latest()
       if (latest === undefined) return binding
       const { checked, found } = await store.filesPresent(latest, FOLDER_CHECK_FILES)
