@@ -68,8 +68,11 @@ export interface SyncOptions {
   readonly fetcher?: typeof fetch
   /** Report a failure that nothing waits for. */
   readonly warn: (message: string) => void
-  /** The files of a project changed because of a sync; `outcome` also names the files moved out of the way. */
-  readonly filesChanged: (project: Project, cause: NoteCause, outcome: RestoreOutcome) => void
+  /**
+   * Tell the project's agents that its files changed because of a sync, which goes on once this settles; `outcome` also
+   * names the files moved out of the way.
+   */
+  readonly filesChanged: (project: Project, cause: NoteCause, outcome: RestoreOutcome) => Promise<void>
   /** The work of the plugin's lifetime, which counts each project's sync work and downloads, and ends them. */
   readonly work: Work
 }
@@ -364,7 +367,9 @@ export class SyncEngine {
             })
             record.base = target.id
             await this.save(project.id, record)
-            if (outcome.changed.length > 0 || outcome.kept !== undefined) this.options.filesChanged(project, syncCause(target), outcome)
+            if (outcome.changed.length > 0 || outcome.kept !== undefined) {
+              await this.options.filesChanged(project, syncCause(target), outcome)
+            }
             break
           }
           case 'combine': {
@@ -380,7 +385,9 @@ export class SyncEngine {
             })
             record.base = target.id
             await this.save(project.id, record)
-            if (outcome.changed.length > 0 || outcome.kept !== undefined) this.options.filesChanged(project, syncCause(target), outcome)
+            if (outcome.changed.length > 0 || outcome.kept !== undefined) {
+              await this.options.filesChanged(project, syncCause(target), outcome)
+            }
             break
           }
         }
@@ -870,7 +877,7 @@ export class SyncEngine {
     if (changed === null) return await this.diverged(project, context, record, await project.store.latest() ?? local, current)
     record.base = target.id
     await this.save(project.id, record)
-    if (changed.changed.length > 0 || changed.kept !== undefined) this.options.filesChanged(project, syncCause(target), changed)
+    if (changed.changed.length > 0 || changed.kept !== undefined) await this.options.filesChanged(project, syncCause(target), changed)
     return holder === null ? { state: 'up-to-date' } : heldElsewhere(holder)
   }
 

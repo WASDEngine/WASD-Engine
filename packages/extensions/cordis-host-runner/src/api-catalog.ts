@@ -4026,14 +4026,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async restore(directory: string, version: string, paths: readonly string[] | null, signal: AbortSignal): Promise<RestoreResultView>',
-        description: 'Restore a version of a game project, or some of its files, after saving the current files as a version.',
+        description: 'Restore a version of a game project, or some of its files, after saving the current files as a version. Answers once the project\'s agents have the note about the changed files, or after `noteWaitMs`.',
         parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'version', description: 'the version\'s id.' }, { name: 'paths', description: 'the files to restore, with `/` separators; null restores every file.' }, { name: 'signal', description: 'cancellation.' }],
         returns: 'the version the folder now holds, the files that changed, and the folder that received the files no version held that stood where the version\'s files go.',
         throws: ['RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version`; `projectHistory/busy` while a turn runs in the project.'],
       },
       {
         signature: '@Remote async undoTurn(directory: string, version: string, signal: AbortSignal): Promise<RestoreResultView>',
-        description: 'Undo the changes of the turn a version ended, keeping later changes that combine with the undo, after saving the current files as a version.',
+        description: 'Undo the changes of the turn a version ended, keeping later changes that combine with the undo, after saving the current files as a version. Answers once the project\'s agents have the note about the changed files, or after `noteWaitMs`.',
         parameters: [{ name: 'directory', description: 'absolute path of the project folder.' }, { name: 'version', description: 'the id of the version that ended the turn.' }, { name: 'signal', description: 'cancellation.' }],
         returns: 'the version the folder now holds, the files that changed, and the folder that received the files no version held that stood where the undo writes.',
         throws: ['RemoteError `projectHistory/not-a-project`; `projectHistory/unknown-version`; `projectHistory/busy`; `projectHistory/conflict` when files changed after the turn in ways the undo cannot combine, also files that a turn of another Session changed while this turn ran; nothing changes then.'],

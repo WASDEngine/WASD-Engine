@@ -1071,7 +1071,8 @@ Owner of the versions saved around agent turns, the `projectHistory` Remote, and
 @Remote async changes(directory: string, version: string, signal: AbortSignal): Promise<ChangedFileView[]>
 
 /**
- * Restore a version of a game project, or some of its files, after saving the current files as a version.
+ * Restore a version of a game project, or some of its files, after saving the current files as a version. Answers
+ * once the project's agents have the note about the changed files, or after `noteWaitMs`.
  * @param directory - absolute path of the project folder.
  * @param version - the version's id.
  * @param paths - the files to restore, with `/` separators; null restores every file.
@@ -1085,7 +1086,8 @@ Owner of the versions saved around agent turns, the `projectHistory` Remote, and
 
 /**
  * Undo the changes of the turn a version ended, keeping later changes that combine with the undo, after saving the
- * current files as a version.
+ * current files as a version. Answers once the project's agents have the note about the changed files, or after
+ * `noteWaitMs`.
  * @param directory - absolute path of the project folder.
  * @param version - the id of the version that ended the turn.
  * @param signal - cancellation.

@@ -4742,6 +4742,11 @@ export interface Config {
   downloadVersions: number
   /** Most files one note to an agent names; the rest are counted. */
   noteMaxFiles: number
+  /**
+   * Milliseconds a restore, an undo, or a sync that changed files waits until the project's agents have the note about
+   * them; an agent whose folder takes longer to look up, as on a network drive that does not answer, gets it later.
+   */
+  noteWaitMs: number
   /** Most of the latest prompts that the first conversation in a downloaded project is told about. */
   handoffPrompts: number
   /** Most versions one History page holds. */

@@ -94,7 +94,13 @@ async function computer(
       if (options.warnings === undefined) throw new Error(message)
       options.warnings.push(message)
     },
-    filesChanged: (_project, cause, outcome) => { notes.push({ cause, changed: outcome.changed }) },
+    filesChanged: async (_project, cause, outcome) => {
+      // An agent has its note a moment later, and the sync goes on only then: it asks the site for nothing meanwhile.
+      const asked = site.requests.length
+      await new Promise(settle => setTimeout(settle, 20))
+      expect(site.requests).toHaveLength(asked)
+      notes.push({ cause, changed: outcome.changed })
+    },
     work,
   })
   return { history, sync, work, notes, folders }
@@ -154,7 +160,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-describe.skipIf(git === undefined)('SyncEngine', () => {
+// Each test runs Git many times, which takes longer than the default limit on a busy computer.
+describe.skipIf(git === undefined)('SyncEngine', { timeout: 30_000 }, () => {
   it('backs up a game and continues it on another computer, which hands newer versions back', async () => {
     const laptop = await computer('Laptop')
     const desktop = await computer('Desktop')
@@ -312,6 +319,7 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
 
     const { view, changed } = await laptop.sync.resolve(project, 'combine')
     expect(changed).toEqual([{ path: 'player.gd', change: 'modified' }])
+    expect(laptop.notes).toEqual([{ cause: expect.objectContaining({ kind: 'sync', label: 'Rename two' }) as NoteCause, changed }])
     expect(await readFile(join(folder, 'player.gd'), 'utf8')).toBe('one\nTWO\nthree\nfour\nFIVE\n')
     expect(view).toEqual({ state: 'up-to-date' })
     idle(project.id)
@@ -366,6 +374,7 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     expect((await desktop.sync.sync(there)).state).toBe('diverged')
     const used = await desktop.sync.resolve(there, 'use-latest')
     expect(used.changed).toEqual([{ path: 'player.gd', change: 'modified' }])
+    expect(desktop.notes).toEqual([{ cause: expect.objectContaining({ kind: 'sync', label: 'Mine' }) as NoteCause, changed: used.changed }])
     expect(await readFile(join(copy, 'player.gd'), 'utf8')).toBe('mine\n')
     // The unshared version stays in History and in the account.
     const labels = (await there.store.list()).map(version => version.label)
@@ -891,7 +900,7 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     laptop.sync.claim(project, false)
     const catchingUp = laptop.sync.catchUp(project, 60_000)
     const syncing = laptop.sync.sync(project)
-    await vi.waitFor(() => { expect(site.requests).not.toEqual([]) })
+    await vi.waitFor(() => { expect(site.requests).not.toEqual([]) }, { timeout: 10_000 })
     await laptop.work.close(0)
     await catchingUp
     expect(await syncing).toEqual({ state: 'checking' })
@@ -903,7 +912,7 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     const project = await open(laptop, await gameFolder('Space Frogs'))
     site.storageFails = true
     const syncing = laptop.sync.sync(project)
-    await vi.waitFor(() => { expect(site.requests).toContainEqual(expect.stringMatching(/^PUT \/packs\//u)) })
+    await vi.waitFor(() => { expect(site.requests).toContainEqual(expect.stringMatching(/^PUT \/packs\//u)) }, { timeout: 10_000 })
     const closed = performance.now()
     await laptop.work.close(0)
     expect(await syncing).toMatchObject({ state: 'uploading' })

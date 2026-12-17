@@ -71,6 +71,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 | `closeWaitMs` | `2,000` | 关闭应用时等待已结束回合的版本保存完毕的最长时间；所有插件完成关闭的时间合计在桌面应用中为 9 秒，在其他情况下为 5 秒 |
 | `downloadVersions` | `500` | 下载时带入“历史”的账户最新版本的最大数量 |
 | `noteMaxFiles` | `30` | 一条给智能体的说明最多列出的文件数；其余只计数 |
+| `noteWaitMs` | `5,000` | 改动了文件的恢复、撤销或同步等待项目的智能体收到[说明](#model-experience)的最长时间；目录查找耗时更长的智能体（例如位于没有响应的网络驱动器上）会稍后收到说明 |
 | `handoffPrompts` | `10` | 告知下载项目中第一个对话的提示的最大数量 |
 | `pageSize` | `50` | “历史”一页最多包含的版本数 |
 
@@ -98,7 +99,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 
 ### 恢复与撤销
 
-右侧边栏的“历史”标签页按时间从新到旧、按天分组列出 Session 所在项目的版本，并显示每个版本由什么保存、保存时间、保存它的电脑、改动了多少文件，以及账户是否持有它。展开一个版本可列出它改动的文件。“恢复”可还原整个版本或其中某个文件，“撤销回合”可撤回一个智能体回合的改动，同时保留能与之合并的后续改动；两者都会先把当前文件保存为一个版本，并在运行前请用户确认。项目中有回合运行时两者都不会运行（`projectHistory/busy`），与后续改动无法合并的撤销不会做任何改动（`projectHistory/conflict`）。一个回合的版本也包含同时运行的其他 Session 回合的改动，因此撤销该回合时，凡是这类回合改动过、而撤销又要改动的文件，都按冲突处理。文件改动后，项目的智能体会收到一条列出这些文件的说明（见[模型体验](#model-experience)）。
+右侧边栏的“历史”标签页按时间从新到旧、按天分组列出 Session 所在项目的版本，并显示每个版本由什么保存、保存时间、保存它的电脑、改动了多少文件，以及账户是否持有它。展开一个版本可列出它改动的文件。“恢复”可还原整个版本或其中某个文件，“撤销回合”可撤回一个智能体回合的改动，同时保留能与之合并的后续改动；两者都会先把当前文件保存为一个版本，并在运行前请用户确认。项目中有回合运行时两者都不会运行（`projectHistory/busy`），与后续改动无法合并的撤销不会做任何改动（`projectHistory/conflict`）。一个回合的版本也包含同时运行的其他 Session 回合的改动，因此撤销该回合时，凡是这类回合改动过、而撤销又要改动的文件，都按冲突处理。文件改动后，项目的智能体会收到一条列出这些文件的说明（见[模型体验](#model-experience)）；恢复和撤销在智能体收到说明后才结束，因此用户的下一条提示会与说明一起到达模型。
 
 恢复、撤销和另一台电脑的版本会覆盖项目的文件，但绝不覆盖任何版本都没有的文件或目录：位于写入位置上的这类文件或目录（例如因大小而未纳入版本的文件）会先移入新目录 `.wasdengine/kept/<time>/`；版本不包含该目录，其 `.gitignore` 也使它不进入用户的仓库；“历史”标签页和给智能体的说明会指出该目录。在文件名不区分字母大小写或 Unicode 形式的文件系统上，只改动文件名中这两者的恢复会让文件以版本中的名称保留。恢复整个版本时，`secretExcludes` 排除的文件保持目录中的现状，版本包含的这类文件只有在目录中缺少时才会写入；单独恢复这样的文件会写入它，撤销则不会改动它。恢复不会改动项目的身份文件，因此以其他身份保存的版本绝不会把那个身份带回来。
 
@@ -191,7 +192,7 @@ WASD Engine 的游戏工具在桌面应用和 `dsh web` 中挂载本插件；之
 
 #### 模型看到什么
 
-用户恢复某个版本或其中的文件、撤销一个回合，或另一台电脑的版本替换或合并了文件之后，目录位于该项目中的每个在线顶层智能体都会在有文件改动或被移开时，于下一次请求中收到这条作为 `project-history` 通知的说明；在同一次应用运行中稍后恢复的 Session 会收到它错过的说明，每个项目最多保留最新的 20 条。`<opening>` 为 `The user restored this project to the version saved at <time> UTC<label>.`、`The user restored files of this project from the version saved at <time> UTC<label>.`、`The user undid the changes of the turn<label> in this project.` 或 `This project was updated to the newer version that the computer "<computer>" saved at <time> UTC<label>.` 之一，其中 `<time>` 为 `YYYY-MM-DD HH:MM`，`<label>` 为 ` ("<提示的第一行>")`，版本没有标签时为空。每个改动的文件占一行，`<change>` 为 `added`、`changed` 或 `deleted`；超过 `noteMaxFiles` 个文件后，最后一行对其余文件计数。有任何版本都没有的文件被移开时，说明接着写出这些文件移入的目录 `<kept folder>`，并为每个文件写一行；超过 `noteMaxFiles` 个文件后对其余文件计数。
+用户恢复某个版本或其中的文件、撤销一个回合，或另一台电脑的版本替换或合并了文件之后，目录位于该项目中的每个在线顶层智能体都会在有文件改动或被移开时，于下一次请求中收到这条作为 `project-history` 通知的说明，目录查找耗时超过 `noteWaitMs` 时则于之后的请求中收到；在同一次应用运行中稍后恢复的 Session 会收到它错过的说明，每个项目最多保留最新的 20 条。`<opening>` 为 `The user restored this project to the version saved at <time> UTC<label>.`、`The user restored files of this project from the version saved at <time> UTC<label>.`、`The user undid the changes of the turn<label> in this project.` 或 `This project was updated to the newer version that the computer "<computer>" saved at <time> UTC<label>.` 之一，其中 `<time>` 为 `YYYY-MM-DD HH:MM`，`<label>` 为 ` ("<提示的第一行>")`，版本没有标签时为空。每个改动的文件占一行，`<change>` 为 `added`、`changed` 或 `deleted`；超过 `noteMaxFiles` 个文件后，最后一行对其余文件计数。有任何版本都没有的文件被移开时，说明接着写出这些文件移入的目录 `<kept folder>`，并为每个文件写一行；超过 `noteMaxFiles` 个文件后对其余文件计数。
 
 ##### 说明
 

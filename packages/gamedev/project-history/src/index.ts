@@ -118,6 +118,11 @@ export interface Config {
   downloadVersions: number
   /** Most files one note to an agent names; the rest are counted. */
   noteMaxFiles: number
+  /**
+   * Milliseconds a restore, an undo, or a sync that changed files waits until the project's agents have the note about
+   * them; an agent whose folder takes longer to look up, as on a network drive that does not answer, gets it later.
+   */
+  noteWaitMs: number
   /** Most of the latest prompts that the first conversation in a downloaded project is told about. */
   handoffPrompts: number
   /** Most versions one History page holds. */
@@ -228,6 +233,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
     closeWaitMs: z.natural().default(2_000),
     downloadVersions: z.natural().min(1).default(500),
     noteMaxFiles: z.natural().min(1).default(30),
+    noteWaitMs: z.natural().default(5_000),
     handoffPrompts: z.natural().min(1).default(10),
     pageSize: z.natural().min(1).default(50),
   })
@@ -282,7 +288,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
       holdMs: config.holdMs,
       downloadVersions: config.downloadVersions,
       warn,
-      filesChanged: (project, cause, outcome) => { this.filesChanged(project, cause, outcome) },
+      filesChanged: (project, cause, outcome) => this.filesChanged(project, cause, outcome),
       work: this.work,
     })
     ctx.on('session/event', (session, event) => { this.observe(session, event) })
@@ -386,7 +392,8 @@ export default class ProjectHistoryService extends TypertRemoteService {
   }
 
   /**
-   * Restore a version of a game project, or some of its files, after saving the current files as a version.
+   * Restore a version of a game project, or some of its files, after saving the current files as a version. Answers
+   * once the project's agents have the note about the changed files, or after `noteWaitMs`.
    * @param directory - absolute path of the project folder.
    * @param version - the version's id.
    * @param paths - the files to restore, with `/` separators; null restores every file.
@@ -402,15 +409,16 @@ export default class ProjectHistoryService extends TypertRemoteService {
     signal.throwIfAborted()
     const result = await remoteErrors(project.directory, () => this.history.restore(project, version, paths ?? undefined))
     if (result.changed.length > 0 || result.kept !== undefined) {
-      this.filesChanged(project, { kind: 'restore', savedAt: result.target.createdAt, label: result.target.label, files: paths !== null }, result)
       this.syncSoon(project)
+      await this.filesChanged(project, { kind: 'restore', savedAt: result.target.createdAt, label: result.target.label, files: paths !== null }, result)
     }
     return restoreView(result.version, result)
   }
 
   /**
    * Undo the changes of the turn a version ended, keeping later changes that combine with the undo, after saving the
-   * current files as a version.
+   * current files as a version. Answers once the project's agents have the note about the changed files, or after
+   * `noteWaitMs`.
    * @param directory - absolute path of the project folder.
    * @param version - the id of the version that ended the turn.
    * @param signal - cancellation.
@@ -426,8 +434,8 @@ export default class ProjectHistoryService extends TypertRemoteService {
     signal.throwIfAborted()
     const result = await remoteErrors(project.directory, () => this.history.undoTurn(project, version))
     if (result.changed.length > 0 || result.kept !== undefined) {
-      this.filesChanged(project, { kind: 'undo', label: result.target.label }, result)
       this.syncSoon(project)
+      await this.filesChanged(project, { kind: 'undo', label: result.target.label }, result)
     }
     return restoreView(result.version, result)
   }
@@ -737,9 +745,11 @@ export default class ProjectHistoryService extends TypertRemoteService {
 
   /**
    * Tell the live agents of a project's Sessions which files changed and which files no version held were moved out
-   * of the way, and keep the note for Sessions that resume.
+   * of the way, and keep the note for Sessions that resume. Settles once the agents have the note, so that a prompt
+   * sent afterwards reaches the model with it; an agent whose folder takes longer than `noteWaitMs` to look up gets it
+   * later.
    */
-  private filesChanged(project: Project, cause: NoteCause, outcome: RestoreOutcome): void {
+  private async filesChanged(project: Project, cause: NoteCause, outcome: RestoreOutcome): Promise<void> {
     const { changed, kept } = outcome
     if (kept !== undefined) {
       this.ctx.logger.info(`project-history: ${String(kept.paths.length)} files that no version held stood where the ${cause.kind} of ${project.directory} wrote and were moved to ${kept.folder}`)
@@ -748,7 +758,8 @@ export default class ProjectHistoryService extends TypertRemoteService {
     this.notes.push(note)
     const projectNotes = this.notes.filter(entry => entry.directory === project.directory)
     if (projectNotes.length > KEPT_NOTES) this.notes.splice(this.notes.indexOf(projectNotes[0] as PendingNote), 1)
-    for (const agent of this.ctx.get('agents')?.list() ?? []) void this.deliver(agent, note)
+    const agents = this.ctx.get('agents')?.list() ?? []
+    await this.work.waitFor(Promise.all(agents.map(agent => this.deliver(agent, note))), this.config.noteWaitMs)
   }
 
   /** Deliver the notes a resumed Session has not received. */
@@ -756,13 +767,20 @@ export default class ProjectHistoryService extends TypertRemoteService {
     for (const note of [...this.notes]) await this.deliver(agent, note)
   }
 
+  /** Give an agent a note, unless its folder is outside the project or its Session has it, and report a failure. */
   private async deliver(agent: Agent, note: PendingNote): Promise<void> {
-    const directory = this.directoryOf(agent.session)
-    if (directory === undefined || note.delivered.has(agent.session.id)) return
-    const real = await realpath(directory).catch(() => directory)
-    if (!inside(real, note.directory)) return
-    note.delivered.add(agent.session.id)
-    agent.inject(noteMessage(note.cause, note.changed, this.config.noteMaxFiles, note.kept))
+    const { session } = agent
+    try {
+      const directory = this.directoryOf(session)
+      if (directory === undefined) return
+      const real = await realpath(directory).catch(() => directory)
+      if (!inside(real, note.directory) || note.delivered.has(session.id)) return
+      agent.inject(noteMessage(note.cause, note.changed, this.config.noteMaxFiles, note.kept))
+      note.delivered.add(session.id)
+    } catch (error) {
+      // As when the Session closed during the lookup; it still lacks the note, so it gets it when it resumes.
+      if (!this.work.closing.aborted) this.ctx.logger.warn(`project-history: the Session ${session.id} was not told which files changed in ${note.directory}: ${messageOf(error)}`)
+    }
   }
 
   /** Tell the first conversation in a project downloaded from the account the latest prompts that changed it. */
