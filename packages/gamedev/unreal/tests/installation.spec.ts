@@ -1,8 +1,8 @@
 import { access, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { buildFailure, statusMessage, UnrealInstallation, type InstallationOptions, type UnrealStatus } from '../src/installation.ts'
-import { fakeCommands, installFakeUnreal, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
+import { statusMessage, UnrealInstallation, type InstallationOptions, type UnrealStatus } from '../src/installation.ts'
+import { fakeCommands, fakePlatform, installFakeUnreal, type FakeSystem, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
 import { going, scratch, until, writeFiles } from './scratch.ts'
 
 interface Computer extends FakeUnreal {
@@ -11,16 +11,15 @@ interface Computer extends FakeUnreal {
   readonly states: UnrealStatus[]
 }
 
-async function computer(config: FakeUnrealConfig = {}, options: Partial<InstallationOptions> = {}): Promise<Computer> {
+async function computer(config: FakeUnrealConfig = {}, options: Partial<InstallationOptions> = {}, system: FakeSystem = 'mac'): Promise<Computer> {
   const folder = await scratch()
-  const unreal = await installFakeUnreal(folder, config)
+  const unreal = await installFakeUnreal(folder, config, system)
   const source = join(folder, 'payload', 'abc123', 'plugin')
   await writeFiles(source, { 'WasdEngine.uplugin': '{}', 'Source/WasdEngine/Private/A.cpp': '' })
   const data = join(folder, 'data')
   const installation = new UnrealInstallation({
-    platform: 'darwin',
-    arch: 'arm64',
-    search: { version: '5.9', root: '', home: join(folder, 'home'), installFolder: folder },
+    platform: unreal.engine.platform,
+    search: { version: '5.9', root: '' },
     dataRoot: data,
     source: () => Promise.resolve(source),
     commands: await fakeCommands(folder),
@@ -36,8 +35,11 @@ async function computer(config: FakeUnrealConfig = {}, options: Partial<Installa
 }
 
 describe('UnrealInstallation', () => {
-  it('compiles the plugin for the installed engine once', async () => {
-    const { installation, engine, data, states, programs, records } = await computer()
+  it.each<{ system: FakeSystem; asks: string[]; options: string[] }>([
+    { system: 'mac', asks: ['xcode-select', 'xcrun'], options: ['-HostPlatforms=Mac', '-NoTargetPlatforms', '-architecture_Mac=arm64'] },
+    { system: 'windows', asks: ['vswhere.exe'], options: ['-HostPlatforms=Win64', '-NoTargetPlatforms'] },
+  ])('compiles the plugin for the installed engine once on $system', async ({ system, asks, options }) => {
+    const { installation, engine, data, states, programs, records } = await computer({}, {}, system)
     expect(installation.latest()).toEqual({ state: 'missing', needs: 'engine' })
     expect(await installation.view()).toEqual({ state: 'uncompiled', engine })
     await writeFiles(join(data, 'plugin'), { '1-old/WasdEngine.uplugin': '{}' })
@@ -49,17 +51,18 @@ describe('UnrealInstallation', () => {
     expect(await readdir(join(data, 'plugin'))).toEqual(['61469031-abc123'])
     expect(await readdir(join(data, 'plugin', '61469031-abc123'))).toEqual(['WasdEngine.uplugin'])
     expect(await installation.view()).toEqual({ state: 'ready', engine, plugin })
-    expect(await programs()).toEqual(['xcode-select', 'xcrun', 'RunUAT.sh'])
-    const [, , build] = await records()
-    expect(build?.args?.filter(arg => !arg.startsWith('-P'))).toEqual(['BuildPlugin', '-HostPlatforms=Mac', '-NoTargetPlatforms', '-architecture_Mac=arm64', '-unattended', '-utf8output', '-nop4', '-WaitForUATMutex'])
+    expect(await programs()).toEqual([...asks, 'AutomationTool.dll'])
+    const build = (await records()).at(-1)
+    expect(build?.args?.filter(arg => !arg.startsWith('-P'))).toEqual(['BuildPlugin', ...options, '-unattended', '-utf8output', '-nop4', '-WaitForUATMutex'])
   })
 
-  it('runs on Macs with Apple silicon alone', async () => {
-    for (const options of [{ platform: 'win32' }, { arch: 'x64' }]) {
-      const { installation } = await computer({}, options)
-      expect(await installation.view()).toEqual({ state: 'unsupported' })
-      await expect(installation.require(going)).rejects.toMatchObject({ code: 'UNREAL_UNAVAILABLE', message: 'WASD Engine runs Unreal Engine only on Macs with Apple silicon.' })
-    }
+  it('says on which computers it runs on any other', async () => {
+    const { installation } = await computer({}, { platform: undefined })
+    expect(await installation.view()).toEqual({ state: 'unsupported' })
+    await expect(installation.require(going)).rejects.toMatchObject({
+      code: 'UNREAL_UNAVAILABLE',
+      message: 'WASD Engine runs Unreal Engine on Macs with Apple silicon and on Windows PCs with an Intel or AMD processor.',
+    })
   })
 
   it('needs an Xcode, not its command line tools alone, and finds one that comes later', async () => {
@@ -74,10 +77,18 @@ describe('UnrealInstallation', () => {
     expect(await installation.view()).toEqual({ state: 'uncompiled', engine })
   })
 
+  it('needs a Visual Studio on Windows, and finds one that comes later', async () => {
+    const { installation, configure, engine } = await computer({ visualStudio: [] }, {}, 'windows')
+    expect(await installation.install(going)).toEqual({ state: 'missing', needs: 'visualStudio' })
+    await expect(installation.require(going)).rejects.toThrow('Unreal Engine needs Visual Studio 2026, or 2022 from version 17.14')
+    await configure({})
+    expect(await installation.view()).toEqual({ state: 'uncompiled', engine })
+  })
+
   it('downloads Apple\'s Metal compiler when Xcode lacks it, and says what to do when it cannot', async () => {
     const downloads = await computer({ metal: 'downloads' })
     expect(await downloads.installation.install(going)).toMatchObject({ state: 'ready' })
-    expect(await downloads.programs()).toEqual(['xcode-select', 'xcrun', 'xcodebuild', 'xcrun', 'RunUAT.sh'])
+    expect(await downloads.programs()).toEqual(['xcode-select', 'xcrun', 'xcodebuild', 'xcrun', 'AutomationTool.dll'])
     const missing = await computer({ metal: 'missing' })
     const status = await missing.installation.install(going)
     expect(status).toMatchObject({ state: 'failed', message: expect.stringContaining('xcodebuild -downloadComponent MetalToolchain') as string })
@@ -92,7 +103,7 @@ describe('UnrealInstallation', () => {
     await expect(installation.require(going)).rejects.toThrow('A.cpp:1:2')
     await configure({})
     expect(await installation.install(going)).toMatchObject({ state: 'ready' })
-    expect((await programs()).filter(program => program === 'RunUAT.sh')).toHaveLength(3)
+    expect((await programs()).filter(program => program === 'AutomationTool.dll')).toHaveLength(3)
   })
 
   it('reports a compilation that takes too long', async () => {
@@ -185,40 +196,12 @@ describe('UnrealInstallation', () => {
   })
 })
 
-describe('buildFailure', () => {
-  const result = (stdout: string, stderr = ''): Parameters<typeof buildFailure>[0] => ({ exitCode: 1, signal: null, timedOut: false, stdout, stderr })
-
-  it('quotes the first errors of any of Unreal\'s tools, each once', () => {
-    const errors = ['/a/B.cpp(12): error: x', '/a/B.cpp:12:3: error: y', 'ERROR: z', 'x.cs(1,2): error CS0103: w', 'a: error: 5', 'b: error: 6', 'c: error: 7']
-    expect(buildFailure(result(['start', ...errors.slice(0, 4), errors[0]].join('\n'), errors.slice(4).join('\r\n')))).toBe(errors.slice(0, 6).join('\n'))
-  })
-
-  it('names what the linker does not find, with the code that uses it', () => {
-    const output = [
-      '[1/1] Link [Apple] libUnrealEditor-Race.dylib', 'Undefined symbols for architecture arm64:',
-      '  "_LogRace", referenced from:', '      ARacer::Tick(float) in Racer.cpp.o', '      ...',
-      '  "ARacer::Stop()", referenced from:', '      ARacer::Tick(float) in Racer.cpp.o',
-      'ld: symbol(s) not found for architecture arm64', 'clang++: error: linker command failed with exit code 1 (use -v to see invocation)',
-    ].join('\n')
-    expect(buildFailure(result(output))).toBe([
-      'undefined symbol "_LogRace", referenced from: ARacer::Tick(float) in Racer.cpp.o',
-      'undefined symbol "ARacer::Stop()", referenced from: ARacer::Tick(float) in Racer.cpp.o',
-      'ld: symbol(s) not found for architecture arm64',
-      'clang++: error: linker command failed with exit code 1 (use -v to see invocation)',
-    ].join('\n'))
-    expect(buildFailure(result(`a: error: ${'x'.repeat(600)}`))).toBe(`a: error: ${'x'.repeat(490)}… (110 more characters)`)
-  })
-
-  it('quotes the end of an output that names no error', () => {
-    expect(buildFailure(result('1\n2\n3\n4\n5\n6\n\n7\nterrors: none\n'))).toBe('3\n4\n5\n6\n7\nterrors: none')
-  })
-})
-
 describe('statusMessage', () => {
   it('tells what to do in each state', () => {
-    const engine = { root: '/e', version: '5.9.0', build: '1' }
+    const engine = { platform: fakePlatform('mac', '/'), root: '/e', version: '5.9.0', build: '1' }
     expect(statusMessage({ state: 'missing', needs: 'engine' }, '5.9')).toContain('https://www.unrealengine.com/download')
     expect(statusMessage({ state: 'missing', needs: 'xcode' }, '5.9')).toContain('Xcode')
+    expect(statusMessage({ state: 'missing', needs: 'visualStudio' }, '5.9')).toContain('https://visualstudio.microsoft.com')
     expect(statusMessage({ state: 'installing', phase: 'external' }, '5.9')).toContain('Epic Games Launcher is still installing Unreal Engine 5.9')
     expect(statusMessage({ state: 'installing', phase: 'preparing' }, '5.9')).toBe(statusMessage({ state: 'uncompiled', engine }, '5.9'))
     expect(statusMessage({ state: 'failed', message: 'why' }, '5.9')).toBe('why')

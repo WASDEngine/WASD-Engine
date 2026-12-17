@@ -1,5 +1,5 @@
 ---
-description: "Unreal Engine for the agent, for deployments and maintainers configuring how the unreal_project, unreal_run, unreal_play, unreal_logs, unreal_stop, unreal_tools, unreal_edit, unreal_python, and unreal_package tools find the user's own Unreal Engine 5.9, compile WASD Engine's plugin for it, start games and windowless editors on a Mac, and package a game, or changing that plugin."
+description: "Unreal Engine for the agent, for deployments and maintainers configuring how the unreal_project, unreal_run, unreal_play, unreal_logs, unreal_stop, unreal_tools, unreal_edit, unreal_python, and unreal_package tools find the user's own Unreal Engine 5.9, compile WASD Engine's plugin for it, start games and windowless editors on a Mac or a Windows PC, and package a game, or changing that plugin."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The Unreal plugin lets the agent make, edit, run, test, and package Unreal Engine 5.9 games. Its tools exist while the user's [choice of engines](../game-engines/README.md) includes Unreal. They run the user's own Unreal Engine from Epic Games, without a window: the game plays in the Game tab, where the user watches and plays it, and a windowless editor changes levels, Blueprints, and assets. WASD Engine ships no part of Unreal Engine, only the source of its own plugin for it, which it compiles on the user's Mac. Agents connected through WASD Engine's MCP server get the same tools.
+The Unreal plugin lets the agent make, edit, run, test, and package Unreal Engine 5.9 games. Its tools exist while the user's [choice of engines](../game-engines/README.md) includes Unreal. They run the user's own Unreal Engine from Epic Games, without a window: the game plays in the Game tab, where the user watches and plays it, and a windowless editor changes levels, Blueprints, and assets. WASD Engine ships no part of Unreal Engine, only the source of its own plugin for it, which it compiles on the user's computer. Agents connected through WASD Engine's MCP server get the same tools.
 
 ## Table of Contents
 
@@ -42,10 +42,12 @@ The plugin needs the `godot` row, whose service runs its games and shows them in
 |---|---|---|
 | `dataRoot` | required | Absolute folder for WASD Engine's compiled plugin |
 | `engineVersion` | `5.9` | The Unreal Engine release to use, `major.minor` |
-| `engineRoot` | empty | Absolute folder that holds `Engine`; empty looks where the Epic Games Launcher says it installed the engine, then in `/Users/Shared/Epic Games/UE_<version>` |
+| `engineRoot` | empty | Absolute folder that holds `Engine`; empty looks where the Epic Games Launcher says it installed the engine, then in the launcher's usual folder, `/Users/Shared/Epic Games/UE_<version>` on a Mac and `C:\Program Files\Epic Games\UE_<version>` on Windows |
 | `engineArgs` | `[]` | More command-line options for every game and editor that starts |
 | `width`, `height` | `1280`, `720` | Size of the game's picture in pixels when a start names none |
 | `maxFps` | `60` | Most frames per second of a game; a project's own lower limit stays |
+| `streamFps` | `60` | Frames per second, 1 to 60, that a window gets which cannot show [the game's own picture](#the-game), as every window on Windows |
+| `streamMaxWidth` | `1920` | Largest width of those frames in pixels, 64 to 4096 |
 | `startTimeoutMs` | `1200000` | Deadline of a game's or an editor's start, 20 minutes, since the first start of a project compiles its shaders |
 | `stopGraceMs` | `15000` | Grace between asking a process to end and ending it |
 | `callTimeoutMs` | `600000` | Deadline of one call of the editor's tools; the editor ends when it passes |
@@ -53,7 +55,7 @@ The plugin needs the `godot` row, whose service runs its games and shows them in
 | `maxEditors` | `2` | Most windowless editors at once; each takes several GB of memory |
 | `buildTimeoutMs` | `3600000` | Deadline of compiling WASD Engine's plugin or a project's C++ code |
 | `packageTimeoutMs` | `7200000` | Deadline of packaging a game |
-| `checkIntervalMs` | `5000` | Time between two looks for an Unreal Engine or an Xcode that the user installs |
+| `checkIntervalMs` | `5000` | Time between two looks for an Unreal Engine, an Xcode, or a Visual Studio that the user installs |
 | `outputBytes` | `8388608` | Bytes of output kept per stream of a process |
 
 The limits of game runs, such as how many run at once and the memory that a start needs, are those of the [`godot` row](../godot/README.md#use-this-package).
@@ -61,24 +63,25 @@ The limits of game runs, such as how many run at once and the memory that a star
 <a id="what-the-user-installs"></a>
 ### What the user installs
 
-Unreal runs on Macs with Apple silicon. The user installs two things, which neither WASD Engine nor its license can bring along:
+Unreal runs on Macs with Apple silicon and on Windows PCs with an Intel or AMD processor. The user installs two things, the engine and the compilers of their system, which neither WASD Engine nor its license can bring along:
 
 - **Unreal Engine 5.9** with the [Epic Games Launcher](https://www.unrealengine.com/download), under Epic Games' license. The installation's option "Templates and Feature Packs" holds the templates that new projects start from.
-- **Xcode** from the App Store, opened once so that its license is accepted. Unreal compiles code and shaders with it; Apple's command line tools alone are not enough. Unreal Engine 5.9 accepts Xcode 15.2 to 27.9.
+- **Xcode** on a Mac, from the App Store, opened once so that its license is accepted. Unreal compiles code and shaders with it; Apple's command line tools alone are not enough. Unreal Engine 5.9 accepts Xcode 15.2 to 27.9.
+- **[Visual Studio](https://visualstudio.microsoft.com/downloads/) 2026, or 2022 from version 17.14**, on Windows, with the workloads "Desktop development with C++", "Game development with C++", and ".NET desktop development". Visual Studio 2026 also needs "MSVC Build Tools v14.50 for x64/x86" from its individual components: its workloads bring along the newest compiler, while Unreal Engine 5.9 is made for 14.50 and refuses 14.51. The free Community edition is enough. The plugin looks for a Visual Studio with a C++ compiler; a build that misses another part fails and says what to add.
 
 Once the user chooses Unreal, the plugin looks for both every `checkIntervalMs` and then compiles its own plugin for the engine's build into `<dataRoot>/plugin/<build>-<hash>/`, about 20 seconds on an Apple M5 Max, after downloading Apple's Metal compiler when Xcode lacks it. An update of Unreal Engine or of WASD Engine's plugin compiles it again and deletes the old folder. Nothing changes in the engine's folder besides the files that Unreal's own tools write there, and nothing in a project refers to WASD Engine.
 
 | State | Meaning | [The card of the engine](../game-engines/README.md#what-a-state-shows) |
 |---|---|---|
-| `unsupported` | No Mac with Apple silicon | `unsupported` |
-| `missing`, needs `engine` or `xcode` | The user has yet to install it | `missing` with what it needs |
+| `unsupported` | Neither a Mac with Apple silicon nor a Windows PC with an Intel or AMD processor | `unsupported` |
+| `missing`, needs `engine`, `xcode`, or `visualStudio` | The user has yet to install it | `missing` with what it needs |
 | `installing`, phase `external` | The Epic Games Launcher is installing the engine | `installing` |
 | `uncompiled` | Both are there; the plugin is not compiled for this build yet | `missing` |
 | `installing`, phase `preparing` | The plugin compiles | `installing` |
 | `ready` | Games and the editor can start | `ready` with the engine's version |
 | `failed` | Compiling failed, and the message quotes the compiler's errors, or something kept the plugin from looking, such as a full disk | `failed` with **Try again** |
 
-A tool call that finds the plugin uncompiled compiles it first; with a missing engine or Xcode it fails and says what the user must install.
+A tool call that finds the plugin uncompiled compiles it first; with a missing engine or missing compilers it fails and says what the user must install.
 
 ### The tools
 
@@ -92,7 +95,7 @@ A tool call that finds the plugin uncompiled compiles it first; with a missing e
 | `unreal_tools` | Lists, searches, and describes the editor's own tools, 2,354 in 119 groups in Unreal Engine 5.9.0 |
 | `unreal_edit` | Runs up to 40 calls of those tools in order, stops at the first that fails, and saves what changed |
 | `unreal_python` | Runs Python with the `unreal` module in the editor, saving what changed, or in the running game |
-| `unreal_package` | Packages the game as a Mac app, for players or with the console and the log |
+| `unreal_package` | Packages the game as an app on a Mac or as a folder with an `.exe` on Windows, for players or with the console and the log |
 
 A call names its project by the folder of the `.uproject` file, or of one above it, relative to the Session's working directory; without `project` the nearest one counts, up to three folders down.
 
@@ -101,6 +104,8 @@ A call names its project by the folder of the `.uproject` file, or of one above 
 
 A game is a run of the [Godot plugin](../godot/README.md#other-engines), one per Session, so the Game tab shows, plays, pauses, steps, and stops it, and **Play** there starts the project that the Session's folder holds. It is the project's game in the uncooked engine, `UnrealEditor-Cmd -game`, with the editor-only Python module. A game that an agent starts is muted unless the call passes `muted: false`; one that the user starts has sound.
 
+The Mac's Desktop app shows the game's own picture, without copying it. On Windows, and in a browser on any system, the Game tab draws the frames that the game sends instead, `streamFps` a second and at most `streamMaxWidth` wide, lossless while that keeps up, as the [`streamLossless`](../godot/README.md#use-this-package) of the `godot` row decides. A game of 1280x720 on an Apple M5 Max sent about 40 a second.
+
 The first start of a project compiles every shader it draws with, while the game stands still: 3 minutes 36 seconds for the First Person template on an Apple M5 Max with an empty shader cache, and 9 seconds for the next start. The game counts as running once 20 frames in a row lacked nothing, or after 60 frames.
 
 <a id="the-editor"></a>
@@ -108,15 +113,19 @@ The first start of a project compiles every shader it draws with, while the game
 
 `unreal_tools`, `unreal_edit`, and `unreal_python` use one windowless editor per project, which starts in 13 to 20 seconds and stays for the next call. Calls for the same project wait for each other. The editor ends after `editorIdleMs` without a call, with `unreal_stop`, and when another project needs one while `maxEditors` run; a call fails when all of those are at work. When the project file, a file under `Config/` or `Source/`, or such a file of the project's plugins changed since the last call, the next call starts it again, after compiling C++ code. Each call saves every changed asset and level unless it passes `save: false`, and names what it saved and what is not on disk.
 
-The user can have the project open in Unreal Editor at the same time; that editor does not notice changes of levels it has open, and both write the same files.
+Windows locks the libraries of a running program, so a build of the project's C++ code or of a packaged game first ends a windowless editor whose project changed since its last call.
+
+The user can have the project open in Unreal Editor at the same time; that editor does not notice changes of levels it has open, and both write the same files. On Windows, the C++ code of such a project does not compile until the user closes it there, as the failed build says.
 
 ### Packaging
 
-`unreal_package` builds, cooks, and stages the project with Unreal's own tool and leaves `<Project>.app` in a folder named `<project folder> builds` beside the project's, or in the folder that the call names. A failed build leaves an earlier app as it was. The packaged game holds nothing of WASD Engine. It carries no developer's signature, so macOS refuses it on Macs that download it until the user signs it with an Apple developer account and has Apple notarize it. Epic Games' license decides what the user owes for a game they sell.
+`unreal_package` builds, cooks, and stages the project with Unreal's own tool and leaves the game in a folder named `<project folder> builds` beside the project's, or in the folder that the call names. On a Mac it is the app `<Project>.app`. On Windows it is the folder `<Project>`, which players need as a whole: the `.exe` that starts the game, the game's files, and Microsoft's installer of the libraries that it needs, which the game starts where they are missing. A failed build leaves an earlier game as it was, and so does a packaged game that still runs on Windows, which the call says. The packaged game holds nothing of WASD Engine.
+
+The game carries no developer's signature. macOS refuses it on Macs that download it until the user signs it with an Apple developer account and has Apple notarize it, and Windows warns players who download it of an unknown publisher. Epic Games' license decides what the user owes for a game they sell.
 
 ### Connected agents
 
-The provider `unreal` offers the nine tools through [WASD Engine's MCP server](../game-mcp/README.md). Each takes `project`, an absolute path that later calls default to, and `session`, a name that gives agents sharing a connection games of their own. The provider reports `ready` also while the plugin is uncompiled or compiles, because a call waits for that. While the Epic Games Launcher installs the engine it is `starting`, and with a missing engine or Xcode `unavailable`, with what to install.
+The provider `unreal` offers the nine tools through [WASD Engine's MCP server](../game-mcp/README.md). Each takes `project`, an absolute path that later calls default to, and `session`, a name that gives agents sharing a connection games of their own. The provider reports `ready` also while the plugin is uncompiled or compiles, because a call waits for that. While the Epic Games Launcher installs the engine it is `starting`, and with a missing engine or missing compilers `unavailable`, with what to install.
 
 ### Failure codes
 
@@ -125,7 +134,7 @@ Expected failures are `UnrealError`s, whose message says what to do:
 | Code | When |
 |---|---|
 | `UNREAL_ARGUMENT` | An argument cannot be used |
-| `UNREAL_UNAVAILABLE` | Unreal Engine or Xcode is missing, the engine is installing, WASD Engine's plugin did not compile, or the computer cannot run Unreal |
+| `UNREAL_UNAVAILABLE` | Unreal Engine, Xcode, or Visual Studio is missing, the engine is installing or incomplete, WASD Engine's plugin did not compile, or the computer cannot run Unreal |
 | `UNREAL_PROJECT` | No project in the folder, or a folder that cannot take a new one |
 | `UNREAL_BUILD` | The project's C++ code did not compile, with the compiler's errors, or the game was not packaged |
 | `UNREAL_EDITOR` | The windowless editor did not start, ended, or refused a request |
@@ -133,7 +142,7 @@ Expected failures are `UnrealError`s, whose message says what to do:
 
 ### What a process may reach
 
-Every game and editor connects to the plugin over a loopback port with a random token of its own, and ends when that connection ends. The editor's own MCP server, which would answer any program on the computer without a password, stays off, and so do the usage statistics that the editor sends Epic Games. Unreal's output and its tools' results go to the model that the Session uses; see [Epic Games' license](#epics-license) about that.
+Every game and editor connects to the plugin over a loopback port with a random token of its own, and ends when that connection ends. The editor's own MCP server, which would answer any program on the computer without a password, stays off, and so do the usage statistics that the editor sends Epic Games and its search for other Unreal programs on the network. The build tools compile on this computer alone, without asking others to help. When Unreal crashes, it sends Epic Games a report unless the user turned that off in Unreal Editor, in the preferences under **Privacy > Bug Reports**: a process that decides otherwise for itself would restart the cache server that it shares with the user's editor. Unreal's output and its tools' results go to the model that the Session uses; see [Epic Games' license](#epics-license) about that.
 
 <a id="epics-license"></a>
 ### Epic Games' license
@@ -150,18 +159,19 @@ The user accepts Epic Games' license when they install Unreal Engine, and it app
 
 The package has two halves. The TypeScript half finds the engine, compiles, starts processes, and defines the tools. The C++ half, in `plugin/`, is an Unreal plugin that every game and editor loads with `-PLUGIN=`, so no project lists it. It connects to the port that its command line names and speaks the harness protocol of the [Godot runner](../godot/README.md#understand-the-implementation), version 3: frames of one JSON message each, after a hello with the token.
 
-In a game the plugin answers `input`, `wait`, `step`, `pause`, `resume`, `screenshot`, `stream`, `pace`, `cancel`, `eval`, and `quit`. It draws the game into surfaces that the Desktop app's window shows without copying them, through the same macOS layer as Godot games, and sends encoded frames to windows that cannot show the layer. It presses keys and moves a pointer of the game's own through Slate, Unreal's UI framework, so it never reads or moves the computer's pointer. `eval` runs a console command or Python. In an editor it answers `tools`, `tool`, `eval`, and `quit`: the first two go to Unreal's toolset registry, the list of tools that Epic's own agent support uses.
+In a game the plugin answers `input`, `wait`, `step`, `pause`, `resume`, `screenshot`, `stream`, `pace`, `cancel`, `eval`, and `quit`. On a Mac it draws the game into surfaces that the Desktop app's window shows without copying them, through the same macOS layer as Godot games; on Windows it draws into textures of its own. To every window that shows no layer it sends encoded frames, which it reads back from the graphics card. It presses keys and moves a pointer of the game's own through Slate, Unreal's UI framework, so it never reads or moves the computer's pointer. On Windows it asks the system for full speed and exact timers, which Windows promises only to programs that the user sees or hears. `eval` runs a console command or Python. In an editor it answers `tools`, `tool`, `eval`, and `quit`: the first two go to Unreal's toolset registry, the list of tools that Epic's own agent support uses.
 
-Every process starts with `-AgentMode`, which keeps Unreal from opening a window, a dialog, a splash screen, or a Dock icon, and with its log on stdout, from which the plugin takes errors that the C++ half could not send, such as a crash with its call stack. The log that the tools and the Game tab show holds Blueprint and Python output, the categories that the project's own C++ code declares, and the engine's errors and warnings, without those about the editor's own features, how long loading took, or the sample rate of the sound device, which every start on a Mac reports as unreadable while the sound plays.
+Every process starts with `-AgentMode`, which keeps Unreal from opening a window, a dialog, a splash screen, a Dock icon, or a taskbar entry, and with its log on stdout, from which the plugin takes errors that the C++ half could not send, such as a crash with its call stack. The log that the tools and the Game tab show holds Blueprint and Python output, the categories that the project's own C++ code declares, and the engine's errors and warnings, without those about the editor's own features, how long loading took, or the sample rate of the sound device, which every start on a Mac reports as unreadable while the sound plays.
 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Configuration, the engine's registrations with the Game tab and the choice of engines, and the tools while the user chose Unreal |
-| [`src/installation.ts`](src/installation.ts) | How far Unreal is usable, the watch for an engine and Xcode, and the compiled plugin |
+| [`src/platform.ts`](src/platform.ts), [`src/developer-tools.ts`](src/developer-tools.ts) | Everything in which Unreal differs between a Mac and a Windows PC, and finding Xcode or Visual Studio |
+| [`src/installation.ts`](src/installation.ts) | How far Unreal is usable, the watch for an engine and the compilers, and the compiled plugin |
 | [`src/engine.ts`](src/engine.ts) | Finding the installed engine in the Epic Games Launcher's records |
 | [`src/launch.ts`](src/launch.ts) | The command lines of games and editors |
 | [`src/project.ts`](src/project.ts), [`src/templates.ts`](src/templates.ts) | Finding and reading projects, changed files, and new projects from templates |
-| [`src/build.ts`](src/build.ts), [`src/command.ts`](src/command.ts) | Compiling a project's C++ code, packaging, and running Unreal's build tools |
+| [`src/build.ts`](src/build.ts), [`src/build-tools.ts`](src/build-tools.ts), [`src/command.ts`](src/command.ts) | Compiling a project's C++ code, packaging, and running Unreal's build tools |
 | [`src/editor.ts`](src/editor.ts), [`src/connection.ts`](src/connection.ts), [`src/toolsets.ts`](src/toolsets.ts) | The windowless editors, their loopback connection, and the search of the editor's tools |
 | [`src/game-tools.ts`](src/game-tools.ts), [`src/play.ts`](src/play.ts), [`src/input.ts`](src/input.ts), [`src/game.ts`](src/game.ts) | The tools that make, run, and test a game |
 | [`src/editor-tools.ts`](src/editor-tools.ts) | The tools that use the editor, and `unreal_package` |
@@ -208,12 +218,12 @@ unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task]); list(task
 4. Write the game's logic in Blueprints through unreal_edit, or in C++ in a project made with cpp true: put classes under Source, and the next run or edit compiles them and reports the compiler's errors.
 5. Test with unreal_play: it restarts the game when files changed, then plays your steps with keys, mouse, and code, and shows the shots. Test a whole feature per call and fix every error it reports. Its python sets properties by assignment, such as pc.show_mouse_cursor = True: set_editor_property counts as an edit in the editor and resets parts of a running object. unreal_run only starts the game.
 Unreal measures in centimeters, with Z up and X forward; rotations are roll, pitch, yaw in degrees. The first start of a project takes minutes while shaders compile; later ones take seconds.
-Unreal games cannot yet be shared or released on WASD Engine, use its add-ons or multiplayer servers, or be recorded: unreal_package makes a Mac app.
+Unreal games cannot yet be shared or released on WASD Engine, use its add-ons or multiplayer servers, or be recorded: unreal_package makes an app on a Mac and a folder with an .exe on Windows.
 ```
 
 #### Token effect
 
-The section comes to about 2,100 characters.
+The section comes to about 2,200 characters.
 
 #### KV Cache effect
 
@@ -227,7 +237,7 @@ The nine `unreal_*` tools above, each with the optional `project`. `unreal_play`
 
 #### Token effect
 
-The declarations come to about 10,700 characters of JSON, and 13,500 for connected agents; the provider's line and the mention of `unreal_project` in the first step add about 100 characters to the MCP server's instructions, and its guide, about 2,500, comes in the result of `search_game_tools` with `plugin` `unreal`.
+The declarations come to about 10,800 characters of JSON, and 13,600 for connected agents; the provider's line and the mention of `unreal_project` in the first step add about 100 characters to the MCP server's instructions, and its guide, about 2,600, comes in the result of `search_game_tools` with `plugin` `unreal`.
 
 #### KV Cache effect
 
@@ -253,11 +263,13 @@ Append-only in the conversation.
 
 These limits define what Unreal games can do in WASD Engine; they are current package constraints.
 
-- **Macs with Apple silicon alone** — on Windows, Linux, and Intel Macs the engine is `unsupported`. The C++ half shows the game through a macOS layer and compiles for `Mac` only.
+- **Windows is untested on a real PC** — the specs play both systems with a stand-in engine, and the e2e test ran on a Mac, where it covers the build tools' start and the streamed picture that Windows uses. The C++ half has not been compiled for Windows.
+- **Two kinds of computers** — on Linux, on Intel Macs, and on Windows PCs with an ARM processor the engine is `unsupported`.
+- **The Windows firewall can ask about Unreal once** — Unreal starts `zenserver`, the cache that all its programs on the computer share, and Windows may ask the user whether others on the network may reach it. Games and editors work with either answer, because they reach it on the same computer.
 - **One release** — the plugin uses Unreal Engine 5.9. Another release needs `engineVersion` and a C++ half that compiles with it; the toolset registry and `-AgentMode` are new in 5.9.
-- **No way onto WASD Engine's services** — Unreal games cannot be released or shared on Explore, exported for Web, phones, or Windows, use WASD Engine's add-ons or multiplayer servers, or be recorded for a devlog or a preview.
+- **No way onto WASD Engine's services** — Unreal games cannot be released or shared on Explore, exported for Web or phones, use WASD Engine's add-ons or multiplayer servers, or be recorded for a devlog or a preview.
 - **No performance or sound measurements** — `unreal_play` runs `stat` console commands, but nothing profiles a game or captures its sound as `godot_performance` and `godot_audio` do.
-- **Packaged apps are for Macs, and unsigned** — signing with a developer account and notarization are left to the user, and no other platform is offered.
+- **Packaged games run on the system that made them, and are unsigned** — a Mac makes apps for Macs and a Windows PC games for Windows; signing with a developer's certificate, and on a Mac notarization, are left to the user.
 - **The first start of a project takes minutes** — the Game tab says that the game is starting and why that can take minutes, but shows no progress, and nothing compiles shaders ahead.
 - **Very large worlds open slowly in the editor** — the windowless editor loads every object of a World Partition level, because objects that it has not loaded are missing from what the tools and scripts see. A world too large for that needs `engineArgs` with `-ini:EditorSettings:[/Script/WorldPartitionEditor.WorldPartitionEditorSettings]:bEnableLoadingInEditor=True`, and then the agent loads regions itself.
 - **History and backups only in a game project's folder** — WASD Engine keeps both for an Unreal project that begins in the folder of one of its game projects, not for one opened from elsewhere.
@@ -277,11 +289,21 @@ No runner of CI has Unreal Engine, so the specs use a program that plays its par
 WASD_UNREAL_DIR='/Users/Shared/Epic Games/UE_5.9' WASD_UNREAL_CACHE_DIR="$HOME/Library/Caches/wasd-unreal-e2e" pnpm exec vitest run --config vitest.e2e.config.ts packages/gamedev/unreal/tests
 ```
 
-The pictures of the tools and of the Web client come from copied frames, so a layer in the wrong place or of the wrong size shows only in the Desktop app: after changing `WasdGameViewMac.cpp`, look at the Game tab there.
+On Windows, in PowerShell:
+
+```powershell
+$env:WASD_UNREAL_DIR = 'C:\Program Files\Epic Games\UE_5.9'; $env:WASD_UNREAL_CACHE_DIR = "$env:LOCALAPPDATA\wasd-unreal-e2e"
+pnpm exec vitest run --config vitest.e2e.config.ts packages/gamedev/unreal/tests
+```
+
+The pictures of the tools and of the Web client come from copied frames, so a layer in the wrong place or of the wrong size shows only in the Desktop app: after changing `WasdGameViewMac.cpp`, look at the Game tab there. A game that starts with the argument `-WasdNoLayer` uses no layer on a Mac either, so its Game tab shows the frames that a Windows PC gets.
 
 These points cost time to find:
 
-- `RunUAT BuildCookRun -archive` finds no app of a project without C++ code and still exits with code 0, so `build.ts` takes the app from the staging folder.
+- The plugin starts AutomationTool and UnrealBuildTool with the engine's own .NET. Epic's scripts `RunUAT` and `Build` only set the environment that `build-tools.ts` sets, and Windows runs scripts through `cmd.exe`, which changes arguments that hold a `%`, `^`, or `&`.
+- On Windows, Unreal refuses a parameter or local variable that hides a member of its class, which Apple's compiler accepts. `#pragma clang diagnostic warning "-Wshadow-all"` after a file's includes shows them on a Mac.
+- UnrealBuildTool refuses to compile while Live Coding is on in an editor that the user has open, unless it gets `-NoHotReloadFromIDE`.
+- AutomationTool's `BuildCookRun -archive` finds no app of a project without C++ code and still exits with code 0, so `build.ts` takes the app from the staging folder.
 - A window that never comes to the front makes Unreal mute the game and lower its frame rate; the C++ half reports the focus itself.
 - Unreal ends a game whose main thread stands still for five minutes, which a first start exceeds; `-HangTimeout` raises that to `startTimeoutMs`.
 - The editor answers `tools` with about 4 MB, which is why the connection takes frames of up to 64 MiB after the hello.

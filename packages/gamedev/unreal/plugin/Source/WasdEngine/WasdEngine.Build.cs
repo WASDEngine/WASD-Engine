@@ -5,6 +5,8 @@ public class WasdEngine : ModuleRules
 	public WasdEngine(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		// Compile each file by itself on every computer; Unreal otherwise merges files that cannot be written, where names of one file hide those of another.
+		bUseUnity = false;
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"ApplicationCore", "AssetRegistry", "Core", "CoreUObject", "Engine", "ImageCore", "ImageWrapper", "InputCore", "Json", "PythonScriptPlugin",

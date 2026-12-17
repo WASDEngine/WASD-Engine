@@ -29,8 +29,6 @@ namespace
 	/** How long a screenshot waits for the game to draw a new frame. */
 	constexpr double ShotSeconds = 10.0;
 	constexpr double StatusSeconds = 1.0;
-	/** A window that cannot keep up gets fewer frames: none while this many bytes wait. */
-	constexpr int64 MaxWaitingBytes = 4 * 1024 * 1024;
 
 	/** Godot's numbers of a visible and a captured mouse, which the app's window reads. */
 	constexpr int32 MouseVisible = 0;
@@ -46,16 +44,7 @@ namespace
 	{
 		FWasdEncoding Encoding;
 		FString Format;
-		bool bLossless = false;
-		if (Message.TryGetStringField(TEXT("format"), Format))
-		{
-			Encoding.bPng = Format == TEXT("png");
-		}
-		else
-		{
-			Message.TryGetBoolField(TEXT("lossless"), bLossless);
-			Encoding.bPng = bLossless;
-		}
+		Encoding.bPng = Message.TryGetStringField(TEXT("format"), Format) && Format == TEXT("png");
 		double Quality = 0.8;
 		Message.TryGetNumberField(TEXT("quality"), Quality);
 		Encoding.Quality = FMath::Clamp(FMath::RoundToInt32(Quality * 100), 1, 100);
@@ -82,7 +71,7 @@ namespace
 	}
 }
 
-FWasdGameHarness::FWasdGameHarness(TUniquePtr<FWasdGameView> InView) : View(MoveTemp(InView))
+FWasdGameHarness::FWasdGameHarness(const TSharedRef<SWindow>& Window) : View(FWasdGameView::Create(Window, [this] { Stream.Advance(); }))
 {
 	// Another process shows this game, so Unreal never sees its window in front; without this it would mute the game.
 	FApp::SetHasFocusFunction([] { return true; });
@@ -99,6 +88,7 @@ FWasdGameHarness::FWasdGameHarness(TUniquePtr<FWasdGameView> InView) : View(Move
 
 FWasdGameHarness::~FWasdGameHarness()
 {
+	Stream.Close();
 	while (Encoding->load() > 0)
 	{
 		FPlatformProcess::Sleep(0.001f);
@@ -137,10 +127,13 @@ void FWasdGameHarness::Describe(FJsonObject& Hello) const
 	Hello.SetStringField(TEXT("renderingMethod"), LexToString(GMaxRHIFeatureLevel));
 	Hello.SetNumberField(TEXT("width"), Size.X);
 	Hello.SetNumberField(TEXT("height"), Size.Y);
-	const TSharedRef<FJsonObject> Layer = MakeShared<FJsonObject>();
-	Layer->SetNumberField(TEXT("context"), View->LayerContext());
-	Layer->SetNumberField(TEXT("scale"), 1);
-	Hello.SetObjectField(TEXT("layer"), Layer);
+	if (const uint32 Context = View->LayerContext(); Context != 0)
+	{
+		const TSharedRef<FJsonObject> Layer = MakeShared<FJsonObject>();
+		Layer->SetNumberField(TEXT("context"), Context);
+		Layer->SetNumberField(TEXT("scale"), 1);
+		Hello.SetObjectField(TEXT("layer"), Layer);
+	}
 }
 
 bool FWasdGameHarness::Handle(const FString& Type, const int64 Id, const TSharedRef<FJsonObject>& Message)
@@ -195,9 +188,10 @@ bool FWasdGameHarness::Handle(const FString& Type, const int64 Id, const TShared
 	if (Type == TEXT("stream"))
 	{
 		double FramesPerSecond = 0;
+		bool bLossless = false;
 		Message->TryGetNumberField(TEXT("fps"), FramesPerSecond);
-		Stream.Interval = FramesPerSecond > 0 ? 1 / FramesPerSecond : 0;
-		Stream.Encoding = ReadEncoding(*Message);
+		Message->TryGetBoolField(TEXT("lossless"), bLossless);
+		Stream.Start(*View, FramesPerSecond, ReadEncoding(*Message), bLossless);
 		Answer(Id, MakeShared<FJsonObject>());
 		return true;
 	}
@@ -233,7 +227,6 @@ void FWasdGameHarness::Tick(const double Now)
 	AdvanceSequences(Now);
 	Input.Tick();
 	TakeShots(Now);
-	StreamFrame(Now);
 	SendStatus(Now);
 }
 
@@ -451,30 +444,6 @@ void FWasdGameHarness::TakeShots(const double Now)
 		});
 		Shots.RemoveAt(Index);
 	}
-}
-
-void FWasdGameHarness::StreamFrame(const double Now)
-{
-	if (Stream.Interval <= 0 || Now - Stream.Last < Stream.Interval || Encoding->load() > 0 || Connection.Waiting() > MaxWaitingBytes || View->LatestFrame() == 0)
-	{
-		return;
-	}
-	Stream.Last = Now;
-	++*Encoding;
-	Async(EAsyncExecution::ThreadPool, [this, Settings = Stream.Encoding, Number = ++Stream.Number, Running = Encoding]
-	{
-		FWasdPicture Picture;
-		FWasdImage Image;
-		if (View->Read(Picture) && EncodeWasdPicture(Picture, Settings, Image))
-		{
-			const uint8 Header[] = {
-				static_cast<uint8>(Number), static_cast<uint8>(Number >> 8), static_cast<uint8>(Number >> 16), static_cast<uint8>(Number >> 24),
-				static_cast<uint8>(Image.Width), static_cast<uint8>(Image.Width >> 8), static_cast<uint8>(Image.Height), static_cast<uint8>(Image.Height >> 8),
-			};
-			Connection.Send(FWasdConnection::EKind::Frame, Header, Image.Bytes);
-		}
-		--*Running;
-	});
 }
 
 void FWasdGameHarness::SendStatus(const double Now)

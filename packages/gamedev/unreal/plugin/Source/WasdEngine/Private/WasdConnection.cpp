@@ -17,6 +17,10 @@ namespace
 {
 	constexpr double PumpSeconds = 0.1;
 	constexpr double CloseSeconds = 2.0;
+	/** How long a thread waits in the socket before it looks whether it must end. */
+	constexpr double SocketSeconds = 0.1;
+	/** Most bytes that one call reads or sends. */
+	constexpr int64 MaxCallBytes = 1024 * 1024;
 }
 
 FWasdConnection::FWasdConnection() : Wake(FPlatformProcess::GetSynchEventFromPool(false))
@@ -41,7 +45,8 @@ bool FWasdConnection::Open(const int32 Port, TFunction<void()> Pump)
 	Address->SetIp(TEXT("127.0.0.1"), bValid);
 	Address->SetPort(Port);
 	Socket = Sockets->CreateSocket(NAME_Stream, TEXT("WASD Engine"), Address->GetProtocolType());
-	if (!bValid || Socket == nullptr || !Socket->Connect(*Address))
+	// Nothing ends a wait inside a blocking socket on Windows, so the threads only ever wait for a short time.
+	if (!bValid || Socket == nullptr || !Socket->Connect(*Address) || !Socket->SetNonBlocking(true))
 	{
 		if (Socket != nullptr)
 		{
@@ -65,8 +70,7 @@ void FWasdConnection::Close()
 	bClosing = true;
 	Wake->Trigger();
 	Writer.WaitFor(FTimespan::FromSeconds(CloseSeconds));
-	// Both threads may wait inside the socket; shutting it down ends those waits.
-	Socket->Shutdown(ESocketShutdownMode::ReadWrite);
+	bEnding = true;
 	Writer.Wait();
 	Reader.Wait();
 	Socket->Close();
@@ -116,14 +120,10 @@ TSharedPtr<FJsonObject> FWasdConnection::Receive()
 void FWasdConnection::Read()
 {
 	TArray64<uint8> Body;
-	while (!bClosing)
+	uint8 Prefix[4];
+	while (ReadExactly(Prefix, sizeof(Prefix)))
 	{
-		uint8 Prefix[4];
-		if (!ReadExactly(Prefix, 4))
-		{
-			break;
-		}
-		const int64 Length = Prefix[0] | Prefix[1] << 8 | Prefix[2] << 16 | static_cast<int64>(Prefix[3]) << 24;
+		const int64 Length = static_cast<int64>(Prefix[0]) | static_cast<int64>(Prefix[1]) << 8 | static_cast<int64>(Prefix[2]) << 16 | static_cast<int64>(Prefix[3]) << 24;
 		if (Length < 1 || Length > MaxMessageBytes)
 		{
 			break;
@@ -147,17 +147,43 @@ void FWasdConnection::Read()
 	bLost = true;
 }
 
+/** @return whether all bytes arrived before the connection ended. */
 bool FWasdConnection::ReadExactly(uint8* Data, int64 Bytes)
 {
 	while (Bytes > 0)
 	{
 		int32 Got = 0;
-		if (!Socket->Recv(Data, static_cast<int32>(FMath::Min<int64>(Bytes, 1 << 20)), Got) || Got <= 0)
+		if (bEnding || !Socket->Recv(Data, static_cast<int32>(FMath::Min(Bytes, MaxCallBytes)), Got))
 		{
 			return false;
 		}
+		if (Got == 0)
+		{
+			Socket->Wait(ESocketWaitConditions::WaitForRead, FTimespan::FromSeconds(SocketSeconds));
+		}
 		Data += Got;
 		Bytes -= Got;
+	}
+	return true;
+}
+
+/** @return whether all bytes went out before the connection ended. */
+bool FWasdConnection::SendExactly(const TArray64<uint8>& Bytes)
+{
+	ISocketSubsystem* Sockets = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	for (int64 Offset = 0; Offset < Bytes.Num();)
+	{
+		int32 Sent = 0;
+		if (Socket->Send(Bytes.GetData() + Offset, static_cast<int32>(FMath::Min(Bytes.Num() - Offset, MaxCallBytes)), Sent) && Sent > 0)
+		{
+			Offset += Sent;
+			continue;
+		}
+		if (Sockets->GetLastErrorCode() != SE_EWOULDBLOCK || bEnding || bLost)
+		{
+			return false;
+		}
+		Socket->Wait(ESocketWaitConditions::WaitForWrite, FTimespan::FromSeconds(SocketSeconds));
 	}
 	return true;
 }
@@ -179,15 +205,9 @@ void FWasdConnection::Write(const TFunction<void()>& Pump)
 		}
 		for (const TArray64<uint8>& Bytes : Batch)
 		{
-			for (int64 Offset = 0; Offset < Bytes.Num() && !bLost;)
+			if (!bLost && !SendExactly(Bytes))
 			{
-				int32 Sent = 0;
-				if (!Socket->Send(Bytes.GetData() + Offset, static_cast<int32>(FMath::Min<int64>(Bytes.Num() - Offset, 1 << 20)), Sent) || Sent <= 0)
-				{
-					bLost = true;
-					break;
-				}
-				Offset += Sent;
+				bLost = true;
 			}
 			WaitingBytes -= Bytes.Num();
 		}

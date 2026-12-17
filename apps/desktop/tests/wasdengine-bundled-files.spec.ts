@@ -12,6 +12,7 @@ import { localMacOSPackageEnvironment } from '../scripts/desktop-package-environ
 import { stageAddonArchives } from '../scripts/wasdengine-addon-archives.ts'
 import { applyWasdengineBundledFiles, BUNDLED_FILES_ASAR_UNPACK } from '../scripts/wasdengine-builder-config.mjs'
 import { downloadVerified } from '../scripts/wasdengine-runtime-archive.ts'
+import { GITHUB_UPDATE_SERVICE } from '../scripts/wasdengine-update-service.mjs'
 
 const posix = process.platform === 'win32' ? describe.skip : describe
 const PACK = Buffer.from('the asset pack zip')
@@ -222,12 +223,17 @@ describe('bundled file packaging hooks', () => {
     const unreal = JSON.parse(await readFile(new URL('../../../packages/gamedev/unreal/package.json', import.meta.url), 'utf8')) as { name: string; files: string[] }
     expect(unreal.name).toBe('@deepseek-ai/dsh-unreal')
     expect(unreal.files).toEqual(expect.arrayContaining(['plugin/*.uplugin', 'plugin/Source']))
-    const environment = { ...localMacOSPackageEnvironment({}), DSH_DESKTOP_TARGET_PLATFORM: 'darwin', DSH_DESKTOP_TARGET_ARCH: 'arm64' }
-    for (const [name, value] of Object.entries(environment)) if (value !== undefined) vi.stubEnv(name, value)
-    try {
-      const { default: createReleaseConfig } = await import('../electron-builder.config.mjs')
-      expect(createReleaseConfig().asarUnpack).toEqual(expect.arrayContaining([...BUNDLED_FILES_ASAR_UNPACK]))
-    } finally { vi.unstubAllEnvs() }
+    const { default: createReleaseConfig } = await import('../electron-builder.config.mjs')
+    for (const target of [
+      { DSH_DESKTOP_TARGET_PLATFORM: 'darwin', DSH_DESKTOP_TARGET_ARCH: 'arm64' },
+      { DSH_DESKTOP_TARGET_PLATFORM: 'win32', DSH_DESKTOP_TARGET_ARCH: 'x64', DSH_DESKTOP_AUTO_UPDATE_ENV: GITHUB_UPDATE_SERVICE },
+    ]) {
+      for (const [name, value] of Object.entries({ ...localMacOSPackageEnvironment({}), ...target })) vi.stubEnv(name, value)
+      try {
+        expect(createReleaseConfig().asarUnpack, target.DSH_DESKTOP_TARGET_PLATFORM)
+          .toEqual(expect.arrayContaining([...BUNDLED_FILES_ASAR_UNPACK]))
+      } finally { vi.unstubAllEnvs() }
+    }
   })
 
   it('stages the archives before prepare-dsh signs the dsh tree and writes its runtime descriptor', async () => {

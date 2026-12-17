@@ -132,7 +132,8 @@ FWasdDelivery FWasdInput::Deliver(const FJsonObject& Event)
 			return { FString(), FKey(), Key };
 		}
 		Press(Key, Flag(Event, TEXT("echo"), false));
-		if (const int32 Unicode = static_cast<int32>(Number(Event, TEXT("unicode"))); Unicode >= 32 && Unicode != 127 && Unicode <= MAX_uint16 && !bControl && !bCommand)
+		// Only a press that types a character brings one, also with Ctrl and Alt down, as Windows reports AltGr.
+		if (const int32 Unicode = static_cast<int32>(Number(Event, TEXT("unicode"))); Unicode >= 32 && Unicode != 127 && Unicode <= MAX_uint16)
 		{
 			Type(static_cast<TCHAR>(Unicode));
 		}

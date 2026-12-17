@@ -7083,7 +7083,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-unreal`
 
 - `inject`: `tools` · `systemPrompt` · `workingDirectory` · `subprocess` · `godot` · `gameEngines`
-- `source`: [`packages/gamedev/unreal/src/index.ts:35`](../packages/gamedev/unreal/src/index.ts)
+- `source`: [`packages/gamedev/unreal/src/index.ts:36`](../packages/gamedev/unreal/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
@@ -7102,6 +7102,10 @@ export interface Config {
   height: number
   /** Most frames per second of a game. */
   maxFps: number
+  /** Frames per second that a window gets which cannot show the game's own picture, as every window on Windows. */
+  streamFps: number
+  /** Largest width of those frames, in pixels. */
+  streamMaxWidth: number
   /** Deadline of a game's or an editor's start, in milliseconds; the first start of a project compiles its shaders. */
   startTimeoutMs: number
   /** Grace between asking a process to end and ending it, in milliseconds. */
@@ -7116,7 +7120,7 @@ export interface Config {
   buildTimeoutMs: number
   /** Deadline of packaging a game, in milliseconds. */
   packageTimeoutMs: number
-  /** Milliseconds between two looks for an Unreal Engine or an Xcode that the user installs. */
+  /** Milliseconds between two looks for an Unreal Engine, an Xcode, or a Visual Studio that the user installs. */
   checkIntervalMs: number
   /** Bytes of output kept per stream of a process. */
   outputBytes: number

@@ -32,7 +32,7 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 import { delay, untilAborted, untilSettledOrAborted } from './abort.ts'
 import { ANDROID_KEY_FOLDER, androidExportEnvironment, ensureAndroidKeystore, findAndroidToolchain } from './android.ts'
 import { checkProject, selectScripts, type CheckReport, type CheckRequest } from './check.ts'
-import { GameEngines, type GameEngineProvider, type OtherEngineKind } from './engines.ts'
+import { GameEngines, type GameEngineGame, type GameEngineProvider, type OtherEngineKind } from './engines.ts'
 import {
   EXPORT_RESTORE_FOLDER, exportDesktop, exportMobile, exportServer, exportWeb, pendingExportRestores, replayExportRestore, WEB_EXPORT_ENTRY,
 } from './export.ts'
@@ -1306,7 +1306,7 @@ export default class GodotController extends TypertRemoteService {
   ): Promise<GodotRun> {
     const args = parseGameArgs(request.args ?? [])
     const session = this.sessions.session(agent)
-    const { project, scene, size, launch, startTimeoutMs, stopGraceMs } = await provider.open(agent, request, signal)
+    const { project, scene, size, launch, stream, startTimeoutMs, stopGraceMs } = await provider.open(agent, request, signal)
     signal.throwIfAborted()
     return await this.launch(session, {
       startedBy,
@@ -1321,6 +1321,7 @@ export default class GodotController extends TypertRemoteService {
       windowless: true,
       harnessPath: '',
       importBeforeRun: true,
+      ...stream === undefined ? {} : { stream },
       startTimeoutMs,
       stopGraceMs,
     }, signal)
@@ -1329,13 +1330,15 @@ export default class GodotController extends TypertRemoteService {
   /**
    * Replace the Session's run with a new one. A start by an agent waits for a run slot and for memory.
    * @param session - the Session's state.
-   * @param game - what starts; the configuration fills in the limits that every run has.
+   * @param game - what starts; the configuration fills in the limits that every run has, and the stream's settings that
+   *   the game names none of.
    * @param signal - cancellation of the wait.
    * @returns the new run, launched.
    */
   private launch(
     session: GodotSession,
-    game: Omit<GodotRunSpec, 'runId' | 'hostPid' | 'importTimeoutMs' | 'requestTimeoutMs' | 'busyTimeoutMs' | 'outputBytes' | 'maxLogEntries' | 'stream' | 'hidden'>,
+    game: Omit<GodotRunSpec, 'runId' | 'hostPid' | 'importTimeoutMs' | 'requestTimeoutMs' | 'busyTimeoutMs' | 'outputBytes' | 'maxLogEntries' | 'stream' | 'hidden'>
+      & Pick<GameEngineGame, 'stream'>,
     signal: AbortSignal,
   ): Promise<GodotRun> {
     const { config } = this
@@ -1349,7 +1352,10 @@ export default class GodotController extends TypertRemoteService {
       busyTimeoutMs: config.busyTimeoutMs,
       outputBytes: config.processOutputBytes,
       maxLogEntries: config.maxLogEntries,
-      stream: { fps: config.streamFps, quality: config.streamQuality, maxWidth: config.streamMaxWidth, lossless: config.streamLossless },
+      stream: {
+        fps: config.streamFps, quality: config.streamQuality, maxWidth: config.streamMaxWidth, lossless: config.streamLossless,
+        ...game.stream,
+      },
       hidden: { fps: config.hiddenFps, delayMs: config.hiddenDelayMs },
     }, {
       subprocess: this.ctx.subprocess,

@@ -66,6 +66,11 @@ export interface GameEngineGame {
   readonly size?: { readonly width: number; readonly height: number }
   /** How the game starts. */
   readonly launch: GameEngineLaunch
+  /**
+   * Frames per second and the largest width in pixels of the picture that a window gets which cannot show the game's
+   * own; the plugin's configured `streamFps` and `streamMaxWidth` without it.
+   */
+  readonly stream?: { readonly fps: number; readonly maxWidth: number }
   /** Deadline from launch to the harness handshake, in milliseconds. */
   readonly startTimeoutMs: number
   /** Grace between asking the game to quit and terminating it, in milliseconds. */

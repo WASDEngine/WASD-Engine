@@ -51,8 +51,8 @@ export interface GameStart extends UnrealStart {
 function sharedArgs(start: UnrealStart, port: number, token: string): string[] {
   return [
     `-PLUGIN=${start.ready.plugin}`, `-WasdPort=${port}`, `-WasdToken=${token}`,
-    // No window, no dialogs, no splash screen, and the log on stdout.
-    '-AgentMode', '-AgentModeTextStdOut', '-NoTraceServer',
+    // No window, no splash screen, no dialog, also after a crash, and the log on stdout.
+    '-AgentMode', '-unattended', '-AgentModeTextStdOut', '-NoTraceServer',
     // The editor's own server for AI agents answers anyone on this computer, and its statistics go to Epic Games.
     '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
     '-ini:EditorSettings:[/Script/UnrealEd.AnalyticsPrivacySettings]:bSendUsageData=False',
@@ -60,8 +60,8 @@ function sharedArgs(start: UnrealStart, port: number, token: string): string[] {
   ]
 }
 
-function program(start: UnrealStart): string {
-  return join(start.ready.engine.root, 'Engine', 'Binaries', 'Mac', 'UnrealEditor-Cmd')
+function program({ ready: { engine } }: UnrealStart): string {
+  return join(engine.root, 'Engine', 'Binaries', engine.platform.name, engine.platform.editor)
 }
 
 /**
@@ -76,7 +76,11 @@ export function gameArgv(start: GameStart, port: number, token: string): string[
   return [
     program(start), start.project.file, ...map === undefined ? [] : [map], '-game', `-ResX=${size.width}`, `-ResY=${size.height}`,
     ...muted ? ['-nosound'] : [],
+    // The picture goes to the Game tab and to agents, which show no wider range of brightness.
+    '-nohdr',
     ...sharedArgs(start, port, token),
+    // Unreal's GameInput plugin reads no gamepads in a game that shows no dialogs, unless the game takes input nevertheless.
+    '-UnattendedInput',
     // Unreal would end a game that stands still for five minutes; WASD Engine itself ends one that does not start.
     `-HangTimeout=${Math.ceil(start.startTimeoutMs / 1000)}`,
     `-WasdMaxFps=${maxFps}`, ...logCategories.length === 0 ? [] : [`-WasdLogs=${logCategories.join(',')}`],
@@ -96,6 +100,8 @@ export function editorArgv(start: UnrealStart, port: number, token: string): str
     program(start), start.project.file, '-nosound',
     // The whole level opens, with every object of one that the game loads piece by piece, and objects that are new stay in it.
     '-ini:EditorSettings:[/Script/WorldPartitionEditor.WorldPartitionEditorSettings]:bEnableLoadingInEditor=False',
+    // The editor would look for other Unreal programs on the network, about which Windows' firewall asks the user.
+    '-UDPMESSAGING_TRANSPORT_ENABLE=False',
     ...sharedArgs(start, port, token),
   ]
 }

@@ -14,7 +14,7 @@
 			"Name": "WasdEngine",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "PostEngineInit",
-			"PlatformAllowList": ["Mac"]
+			"PlatformAllowList": ["Mac", "Win64"]
 		}
 	],
 	"Plugins": [

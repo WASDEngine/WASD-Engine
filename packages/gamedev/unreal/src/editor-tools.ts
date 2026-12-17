@@ -307,22 +307,22 @@ export function editorTools(host: UnrealHost, surface: PictureSurface): ToolDefi
     }),
     defineTool({
       name: 'unreal_package',
-      description: 'Package the Unreal game as a Mac app that runs without Unreal Engine. It takes minutes. The app is for this Mac\'s users to try: to give it to '
-        + 'others, the user signs and notarizes it with an Apple developer account.',
+      description: 'Package the Unreal game to run without Unreal Engine: an app on a Mac, a folder with an .exe on Windows. It takes minutes. To give a Mac app to '
+        + 'others, the user signs and notarizes it with an Apple developer account; a Windows game needs its whole folder.',
       parameters: {
         project: PROJECT,
         configuration: { type: 'string', enum: ['shipping', 'development'], description: 'shipping is what players get; development keeps the console and the log. Default: shipping.' },
-        folder: { type: 'string', description: 'Folder for the app, relative to the working directory. Default: a builds folder beside the project\'s.' },
+        folder: { type: 'string', description: 'Folder for the game, relative to the working directory. Default: a builds folder beside the project\'s.' },
       },
       output: {
-        schema: { type: 'object', additionalProperties: false, properties: { app: { type: 'string', required: true, description: 'The absolute app.' } } },
-        render: (_args, value) => textBlock(`Packaged the game: ${value.app}`),
+        schema: { type: 'object', additionalProperties: false, properties: { game: { type: 'string', required: true, description: 'The absolute app or .exe that starts the game.' } } },
+        render: (_args, value) => textBlock(`Packaged the game: ${value.game}`),
       },
       async execute(args, exec) {
         const agent = agentOf(exec)
         const project = await host.project(agent, args.project, exec.signal)
         const folder = args.folder === undefined ? undefined : resolve(await host.folder(agent, exec.signal), args.folder)
-        return { app: await host.package(project, { configuration: args.configuration ?? 'shipping', folder }, exec.signal) }
+        return { game: await host.package(project, { configuration: args.configuration ?? 'shipping', folder }, exec.signal) }
       },
     }),
   ]

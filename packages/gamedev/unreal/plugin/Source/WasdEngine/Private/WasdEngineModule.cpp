@@ -7,7 +7,9 @@
 #include "Modules/ModuleManager.h"
 #include "WasdEditorHarness.h"
 #include "WasdGameHarness.h"
-#include "WasdGameView.h"
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogWasdEngineModule, Log, All);
 
@@ -26,6 +28,7 @@ public:
 		{
 			return;
 		}
+		RequestFullSpeed();
 		Harness = GIsEditor ? MakeUnique<FWasdEditorHarness>() : MakeGame();
 		if (Harness.IsValid() && Harness->Start(Port, Token))
 		{
@@ -43,6 +46,24 @@ public:
 	}
 
 private:
+	/**
+	 * Windows gives its full speed and exact timers to programs that the user sees or hears. This process shows no window of
+	 * its own, so it asks for them.
+	 */
+	static void RequestFullSpeed()
+	{
+#if PLATFORM_WINDOWS
+		// Windows 10 knows only the first and refuses a request that names both.
+		for (const uint32 Throttling : {uint32{PROCESS_POWER_THROTTLING_EXECUTION_SPEED}, uint32{PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION}})
+		{
+			PROCESS_POWER_THROTTLING_STATE State = {};
+			State.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+			State.ControlMask = Throttling;
+			::SetProcessInformation(::GetCurrentProcess(), ProcessPowerThrottling, &State, sizeof(State));
+		}
+#endif
+	}
+
 	static TUniquePtr<FWasdHarness> MakeGame()
 	{
 		const UGameEngine* Game = Cast<UGameEngine>(GEngine);
@@ -53,8 +74,8 @@ private:
 		}
 		// Pictures are encoded on other threads, which cannot load the module.
 		FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
-		TUniquePtr<FWasdGameView> View = FWasdGameView::Create(Window.ToSharedRef());
-		return View.IsValid() ? TUniquePtr<FWasdHarness>(MakeUnique<FWasdGameHarness>(MoveTemp(View))) : nullptr;
+		TUniquePtr<FWasdGameHarness> Side = MakeUnique<FWasdGameHarness>(Window.ToSharedRef());
+		return Side->HasView() ? MoveTemp(Side) : nullptr;
 	}
 
 	TUniquePtr<FWasdHarness> Harness;

@@ -1,17 +1,24 @@
-/** A computer with stand-ins for Unreal Engine and Apple's developer tools, for the specs that start programs. */
+/**
+ * A Mac or a Windows PC with stand-ins for Unreal Engine, Apple's developer tools, and Visual Studio, for the specs that
+ * start programs. The stand-ins are shell scripts, so both run on macOS and Linux.
+ */
 import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import type { SubprocessHandle, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
-import { onTestFinished } from 'vitest'
+import { onTestFinished, vi } from 'vitest'
 import type { CommandHost } from '../src/command.ts'
 import type { UnrealEngine } from '../src/engine.ts'
+import { unrealPlatform, type UnrealPlatform } from '../src/platform.ts'
 import { writeTemplates } from './fake-templates.ts'
 import { writeFiles } from './scratch.ts'
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/fake-unreal.mjs', import.meta.url))
+
+/** The systems that the plugin runs Unreal on. */
+export type FakeSystem = 'mac' | 'windows'
 
 /** One log entry, as the plugin in an Unreal process sends it. */
 export interface FakeLogEntry {
@@ -35,6 +42,8 @@ export type FakeCode = Readonly<Record<string, { readonly value?: unknown; reado
 export interface FakeUnrealConfig {
   readonly xcode?: string
   readonly metal?: 'there' | 'downloads' | 'missing'
+  /** The installations that Visual Studio's locator lists, or what it prints instead of a list. */
+  readonly visualStudio?: string | readonly { readonly installationPath?: string; readonly installationVersion?: string }[]
   readonly plugin?: FakeBuild
   readonly build?: FakeBuild
   readonly package?: FakeBuild
@@ -68,6 +77,8 @@ export interface FakeUnrealConfig {
 export interface FakeRecord {
   readonly program?: string
   readonly args?: readonly string[]
+  /** What a build tool got from the environment that its own scripts would set. */
+  readonly env?: Readonly<Record<string, string>>
   readonly game?: string
   readonly editor?: string
   readonly request?: Readonly<Record<string, unknown>>
@@ -93,22 +104,86 @@ async function writeProgram(path: string, folder: string): Promise<void> {
   await chmod(path, 0o755)
 }
 
+/** The computers of the two systems, as Node describes them. */
+export const COMPUTERS = {
+  mac: { platform: 'darwin', arch: 'arm64' },
+  windows: { platform: 'win32', arch: 'x64' },
+} as const satisfies Record<FakeSystem, object>
+
+/**
+ * The folders that Windows names in the environment.
+ * @param folder - the spec's own folder, which holds them.
+ * @returns the variables.
+ */
+export function windowsFolders(folder: string): Record<string, string> {
+  return {
+    LOCALAPPDATA: join(folder, 'home', 'AppData', 'Local'),
+    ProgramData: join(folder, 'ProgramData'),
+    ProgramFiles: join(folder, 'Program Files'),
+    'ProgramFiles(x86)': join(folder, 'Program Files (x86)'),
+  }
+}
+
+/** A computer that the plugin sees in place of the real one. */
+export interface SeenComputer {
+  readonly platform: string
+  readonly arch: string
+  /** Environment variables over the real ones. */
+  readonly env?: Readonly<Record<string, string>>
+}
+
+/**
+ * Let the plugin see another computer until the running test ends, or until the result is called.
+ * @param computer - the computer.
+ * @returns a function that shows the real one again.
+ */
+export function onComputer({ platform, arch, env = {} }: SeenComputer): () => void {
+  const seen = [vi.spyOn(process, 'platform', 'get').mockReturnValue(platform as never), vi.spyOn(process, 'arch', 'get').mockReturnValue(arch as never)]
+  for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value)
+  const leave = (): void => {
+    for (const property of seen) property.mockRestore()
+    vi.unstubAllEnvs()
+  }
+  onTestFinished(leave)
+  return leave
+}
+
+/**
+ * Unreal on a computer whose folders all lie in the spec's own.
+ * @param system - the computer's system.
+ * @param folder - the spec's own folder, which is also where Epic's launchers install engines.
+ * @returns what the plugin knows of the computer.
+ */
+export function fakePlatform(system: FakeSystem, folder: string): UnrealPlatform {
+  const platform = unrealPlatform({ ...COMPUTERS[system], home: join(folder, 'home'), env: windowsFolders(folder) })
+  return { ...platform as UnrealPlatform, installFolder: folder }
+}
+
 /**
  * Install the stand-ins.
  * @param folder - the spec's own folder.
  * @param config - how they behave.
+ * @param system - the computer's system.
  * @returns the stand-ins; `<folder>/UE_5.9` is the engine.
  */
-export async function installFakeUnreal(folder: string, config: FakeUnrealConfig = {}): Promise<FakeUnreal> {
+export async function installFakeUnreal(folder: string, config: FakeUnrealConfig = {}, system: FakeSystem = 'mac'): Promise<FakeUnreal> {
   const root = join(folder, 'UE_5.9')
-  const programs = join(root, 'Engine')
-  for (const path of ['Binaries/Mac/UnrealEditor-Cmd', 'Build/BatchFiles/RunUAT.sh', 'Build/BatchFiles/Mac/Build.sh']) await writeProgram(join(programs, path), folder)
-  for (const name of ['xcode-select', 'xcrun', 'xcodebuild']) await writeProgram(join(folder, 'bin', name), folder)
-  await writeFiles(programs, { 'Binaries/Mac/UnrealEditor.version': JSON.stringify({ MajorVersion: 5, MinorVersion: 9, PatchVersion: 0, BuildId: '61469031' }) })
+  const platform = fakePlatform(system, folder)
+  const binaries = join(root, 'Engine', 'Binaries')
+  for (const path of [join(platform.name, platform.editor), join('ThirdParty', 'DotNet', '10.0.1', platform.dotnet)]) await writeProgram(join(binaries, path), folder)
+  if (system === 'windows') await writeProgram(join(windowsFolders(folder)['ProgramFiles(x86)']!, 'Microsoft Visual Studio', 'Installer', 'vswhere.exe'), folder)
+  else for (const name of ['xcode-select', 'xcrun', 'xcodebuild']) await writeProgram(join(folder, 'bin', name), folder)
+  await writeFiles(binaries, {
+    [`${platform.name}/UnrealEditor.version`]: JSON.stringify({ MajorVersion: 5, MinorVersion: 9, PatchVersion: 0, BuildId: '61469031' }),
+    // The folder of another release, which holds no .NET for this system.
+    'ThirdParty/DotNet/10.0.0/notes.txt': '',
+  })
   await writeTemplates(root)
   const xcode = join(folder, 'Xcode.app', 'Contents', 'Developer')
-  await mkdir(xcode, { recursive: true })
-  const configure = async (next: FakeUnrealConfig): Promise<void> => { await writeFile(join(folder, 'fake.json'), JSON.stringify({ xcode, ...next })) }
+  const visualStudio = join(folder, 'Visual Studio')
+  for (const compilers of [xcode, visualStudio]) await mkdir(compilers, { recursive: true })
+  const defaults: FakeUnrealConfig = { xcode, visualStudio: [{ installationPath: visualStudio, installationVersion: '17.14.36511.14' }] }
+  const configure = async (next: FakeUnrealConfig): Promise<void> => { await writeFile(join(folder, 'fake.json'), JSON.stringify({ ...defaults, ...next })) }
   await configure(config)
   const records = async (): Promise<readonly FakeRecord[]> => {
     const text = await readFile(join(folder, 'fake.log'), 'utf8').catch(() => '')
@@ -116,7 +191,7 @@ export async function installFakeUnreal(folder: string, config: FakeUnrealConfig
   }
   return {
     folder,
-    engine: { root, version: '5.9.0', build: '61469031' },
+    engine: { platform, root, version: '5.9.0', build: '61469031' },
     configure,
     records,
     programs: async () => (await records()).flatMap(({ program }) => program === undefined ? [] : [program]),

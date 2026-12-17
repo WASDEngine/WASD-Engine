@@ -34,8 +34,11 @@ export interface GameEngineInstallProgress {
   readonly totalBytes?: number
 }
 
-/** What the user must install before WASD Engine can go on: the engine, from its maker, or Apple's Xcode. */
-export type GameEngineNeed = 'engine' | 'xcode'
+/**
+ * What the user must install before WASD Engine can go on: the engine, from its maker, or the compilers that it needs,
+ * Apple's Xcode on a Mac and Microsoft's Visual Studio on Windows.
+ */
+export type GameEngineNeed = 'engine' | 'xcode' | 'visualStudio'
 
 /** One engine as the window shows it. */
 export interface GameEngineView {

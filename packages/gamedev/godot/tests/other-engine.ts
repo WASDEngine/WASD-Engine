@@ -64,6 +64,8 @@ export class FakeEngine implements GameEngineProvider {
   readonly listeners = new Set<() => void>()
   /** Fields of the launch that a spec replaces. */
   launch: Partial<GameEngineLaunch> = {}
+  /** The stream settings of its games, if it has its own. */
+  stream: GameEngineGame['stream']
   /** Fails the next starts. */
   failure: Error | undefined
 
@@ -90,6 +92,7 @@ export class FakeEngine implements GameEngineProvider {
       ...request.scene === undefined ? {} : { scene: request.scene },
       ...request.width === undefined || request.height === undefined ? {} : { size: { width: request.width, height: request.height } },
       launch: engineLaunch(this.runner, dir, this.launch),
+      ...this.stream === undefined ? {} : { stream: this.stream },
       startTimeoutMs: 10_000,
       stopGraceMs: 1000,
     }

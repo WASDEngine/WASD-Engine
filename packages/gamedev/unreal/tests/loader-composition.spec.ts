@@ -34,9 +34,8 @@ import sharp from 'sharp'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import * as Unreal from '../src/index.ts'
-import { fakeToolsRuntime, installFakeUnreal, type FakeUnreal } from './fake-unreal.ts'
+import { COMPUTERS, fakeToolsRuntime, installFakeUnreal, onComputer, type FakeUnreal } from './fake-unreal.ts'
 import { scratch } from './scratch.ts'
-import { onMac } from './studio.ts'
 
 /** The fork's overlay that inserts the shipped rows of the game tools. */
 const GAME_TOOLS_OVERLAY = fileURLToPath(new URL('../../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml', import.meta.url))
@@ -68,7 +67,7 @@ interface Booted extends FakeUnreal {
  * @returns the context, the stand-ins, and the working directory.
  */
 async function boot(choice: object): Promise<Booted> {
-  onMac('arm64')
+  onComputer(COMPUTERS.mac)
   const folder = await scratch()
   const unreal = await installFakeUnreal(folder)
   await sharp({ create: { width: 64, height: 36, channels: 3, background: '#ff0000' } }).jpeg().toFile(join(folder, 'picture.jpg'))
@@ -185,6 +184,6 @@ describe('Unreal in a Loader-booted composition', () => {
     const [request] = await turn(booted, [textResponse('Hello.')])
     expect(engines(request)).toEqual(['godot'])
     expect(lastMessage(request, 'system').text).not.toContain('Unreal')
-    expect(await booted.programs()).not.toContain('RunUAT.sh')
+    expect(await booted.programs()).not.toContain('AutomationTool.dll')
   })
 })

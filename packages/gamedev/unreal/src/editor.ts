@@ -301,6 +301,22 @@ export class UnrealEditors {
   }
 
   /**
+   * End a project's editor when the project's code, settings, or plugins changed since its last call, after the calls
+   * that run or wait. The next call starts it again anyway, and Windows lets no build replace the libraries of a running
+   * editor.
+   * @param project - the project.
+   * @param signal - cancellation of the wait.
+   * @returns once no outdated editor runs.
+   */
+  async endOutdated(project: UnrealProject, signal: AbortSignal): Promise<void> {
+    const desk = this.desks.get(project.file)
+    if (desk === undefined) return
+    const check = desk.queue.then(async () => { await this.upToDate(desk, project, signal) })
+    desk.queue = check.catch(() => {})
+    await untilAborted(check, signal)
+  }
+
+  /**
    * End a project's editor.
    * @param file - the absolute project file.
    * @returns whether one ran, once it ended.
@@ -322,13 +338,20 @@ export class UnrealEditors {
     await Promise.all([...this.desks.values()].flatMap(({ editor }) => editor === undefined ? [] : [editor.stop()]))
   }
 
-  /** The project's running editor, or a new one when none runs or the project changed behind its back. */
+  /** The project's running editor; one behind whose back the project changed ends instead. */
+  private async upToDate(desk: Desk, project: UnrealProject, signal: AbortSignal): Promise<UnrealEditor | undefined> {
+    const { editor } = desk
+    if (editor === undefined || editor.over) return undefined
+    if (!await startFilesChanged(project, desk.usedAt, signal)) return editor
+    await editor.stop()
+    return undefined
+  }
+
+  /** The project's running editor, or a new one. */
   private async open(desk: Desk, file: string, signal: AbortSignal): Promise<UnrealEditor> {
     const project = await readProject(file)
-    if (desk.editor?.over === false) {
-      if (!await startFilesChanged(project, desk.usedAt, signal)) return desk.editor
-      await desk.editor.stop()
-    }
+    const running = await this.upToDate(desk, project, signal)
+    if (running !== undefined) return running
     await this.makeRoom(desk)
     const argv = await this.options.prepare(project, signal)
     if (this.closed) throw new UnrealError('WASD Engine is closing, so no Unreal editor starts.', UNREAL_ERROR.editor)

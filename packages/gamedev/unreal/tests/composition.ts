@@ -20,6 +20,7 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import * as Unreal from '../src/index.ts'
+import { onComputer, type SeenComputer } from './fake-unreal.ts'
 
 /** What a composition needs. */
 export interface CompositionOptions {
@@ -37,6 +38,8 @@ export interface CompositionOptions {
   readonly attachments?: boolean
   /** The subprocess service. Default: the computer's own. */
   readonly runtime?: typeof LocalSubprocessRuntime
+  /** The computer that the Unreal plugin sees. Default: the real one. */
+  readonly computer?: SeenComputer
 }
 
 /** A running composition owned by one spec. */
@@ -111,8 +114,11 @@ export async function compose(options: CompositionOptions): Promise<Composition>
   await ctx.plugin(GodotController, GodotController.Config({
     dataRoot: join(root, 'godot'), minAvailableMemoryBytes: 0, runMemoryBytes: 0, runCores: 0, scriptMemoryBytes: 0, scriptCores: 0, ...options.godot,
   }))
+  // The plugin looks at the computer as it starts; the services that run its programs stay on the real one.
+  const leave = options.computer === undefined ? undefined : onComputer(options.computer)
   const fiber = ctx.plugin(Unreal, Unreal.Config({ dataRoot: join(root, 'unreal'), ...options.config }))
   await fiber
+  leave?.()
   return {
     ctx, work, images, agent: await liveAgent(ctx, vision),
     unload: () => fiber.dispose(),

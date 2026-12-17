@@ -175,6 +175,34 @@ describe('the editors', () => {
     expect(prepared).toEqual(['Race', 'Race'])
   })
 
+  it('end one before a build only when its project changed, after the calls that wait for it', async () => {
+    const { editors, project, folder } = await studio({})
+    const file = await project('Race')
+    const race = await readProject(file)
+    // No editor was ever asked for.
+    await editors.endOutdated(race, going)
+    const editor = await editors.use(file, going, editor => Promise.resolve(editor))
+    await editors.endOutdated(race, going)
+    expect(editor.over).toBe(false)
+    const release = Promise.withResolvers<undefined>()
+    const call = editors.use(file, going, () => release.promise)
+    const given = new AbortController()
+    const abandoned = editors.endOutdated(race, given.signal)
+    const waiting = editors.endOutdated(race, going)
+    given.abort(new Error('enough'))
+    await expect(abandoned).rejects.toThrow('enough')
+    const later = new Date(Date.now() + 60_000)
+    await utimes(join(folder, 'Race', 'Config', 'DefaultEngine.ini'), later, later)
+    expect(editor.over).toBe(false)
+    release.resolve(undefined)
+    await call
+    await waiting
+    expect(editor.over).toBe(true)
+    // An ended editor has nothing to end.
+    await editors.endOutdated(race, going)
+    expect(await editors.use(file, going, run('1'))).toMatchObject({ value: null })
+  })
+
   it('end an unused one after a while', async () => {
     const { editors, project } = await studio({}, { idleMs: 100 })
     const file = await project('Race')

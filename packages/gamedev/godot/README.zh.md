@@ -439,14 +439,14 @@ iOS 导出写出一个以游戏名中的 ASCII 字母和数字命名的 Xcode �
 <a id="other-engines"></a>
 ### 其他引擎的游戏
 
-其他引擎的插件（例如 [Unreal Engine 的插件](../unreal/README.zh.md)）在“游戏”标签页中与 Godot 的游戏一起显示自己的游戏。它调用 `ctx.godot.registerEngine(provider)`，返回的函数撤回该引擎，但不影响其正在运行的游戏；为同一类型注册第二个提供方会抛出错误。它的游戏是本插件的运行：经历[相同的阶段](#game-runs)，计入运行上限并需要 `minAvailableMemoryBytes`，保留日志，由“游戏”标签页显示、游玩、暂停、单步前进和停止；除 `open` 给出的时限外，都按本插件的配置进行。Unreal 游戏启动期间，标签页还会说明第一次启动可能需要几分钟，因为 Unreal Engine 要编译着色器。提供方有以下成员：
+其他引擎的插件（例如 [Unreal Engine 的插件](../unreal/README.zh.md)）在“游戏”标签页中与 Godot 的游戏一起显示自己的游戏。它调用 `ctx.godot.registerEngine(provider)`，返回的函数撤回该引擎，但不影响其正在运行的游戏；为同一类型注册第二个提供方会抛出错误。它的游戏是本插件的运行：经历[相同的阶段](#game-runs)，计入运行上限并需要 `minAvailableMemoryBytes`，保留日志，由“游戏”标签页显示、游玩、暂停、单步前进和停止；除 `open` 给出的时限和帧流设置外，都按本插件的配置进行。Unreal 游戏启动期间，标签页还会说明第一次启动可能需要几分钟，因为 Unreal Engine 要编译着色器。提供方有以下成员：
 
 | 成员 | 含义 |
 |---|---|
 | `kind` | 引擎，即 `libgodot` 以外的某个 `GodotRuntimeKind`，例如 `unreal`；提供方的每个视图都以它作为 `kind` |
 | `offered()` | 用户是否用该引擎制作游戏；如果是，没有项目的文件夹也算作它的文件夹 |
 | `holdsProject(directory, signal)` | 某个文件夹中是否有该引擎的项目 |
-| `open(agent, request, signal)` | 解析请求要启动的游戏：其项目、地图与画面大小、启动与停止的时限，以及它的 `launch` |
+| `open(agent, request, signal)` | 解析请求要启动的游戏：其项目、地图与画面大小、启动与停止的时限、它的 `launch`，以及可选的 `stream`，即代替 `streamFps` 与 `streamMaxWidth` 的帧流每秒帧数与最大宽度 |
 | `view(signal)`、`latest()`、`watch(listener)` | 引擎的就绪程度，类型为 `GodotRuntimeView`：现在查询、最近一次已知的视图，以及每次改变后的通知 |
 | `install(signal)` | 安装缺少的内容，或加入正在进行的安装，并在其结束后返回视图 |
 

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { UnrealEngine } from '../src/engine.ts'
 import { createProject, type NewProject } from '../src/templates.ts'
 import { writeTemplates } from './fake-templates.ts'
+import { fakePlatform } from './fake-unreal.ts'
 import { going, scratch, writeFiles } from './scratch.ts'
 
 interface Creating {
@@ -14,7 +15,7 @@ interface Creating {
 
 async function setUp(): Promise<Creating> {
   const root = await scratch()
-  const engine = { root: join(root, 'UE_5.9'), version: '5.9.1', build: '1' }
+  const engine = { platform: fakePlatform('mac', root), root: join(root, 'UE_5.9'), version: '5.9.1', build: '1' }
   await writeTemplates(engine.root)
   const folder = join(root, 'work', 'race')
   return {

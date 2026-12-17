@@ -10,6 +10,8 @@ struct FWasdEncoding
 	bool bPng = true;
 	/** JPEG quality from 1 to 100. */
 	int32 Quality = 80;
+	/** Make a PNG as fast as possible rather than as small as Unreal's are. */
+	bool bFast = false;
 	/** Largest width of the file; a wider picture is scaled down. */
 	int32 MaxWidth = 0;
 	/** The part of the window to keep, in its pixels; empty keeps all of it. */

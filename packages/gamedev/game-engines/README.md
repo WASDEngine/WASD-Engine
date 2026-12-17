@@ -53,7 +53,7 @@ Only the Desktop app shows the introduction. With another Host the user chooses 
 
 A chosen engine that is missing, or whose last installation failed, installs when its plugin registers it, which happens at each start of the Host, and whenever the choice changes. The user goes on meanwhile. Turning an engine off withdraws its tools; it neither stops a running installation nor removes the engine's files, so turning the engine on again needs no second download.
 
-What an installation does belongs to the engine's plugin: [`godot`](../godot/README.md) downloads the Godot runtime, and [`unreal`](../unreal/README.md) looks for the Unreal Engine and the Xcode that the user installed and compiles WASD Engine's plugin for that engine.
+What an installation does belongs to the engine's plugin: [`godot`](../godot/README.md) downloads the Godot runtime, and [`unreal`](../unreal/README.md) looks for the Unreal Engine and for the Xcode or Visual Studio that the user installed, and compiles WASD Engine's plugin for that engine.
 
 <a id="the-introductions-step"></a>
 ### The introduction's step
@@ -74,6 +74,7 @@ Settings › General shows **Game engines** with the state of each engine and a 
 | `missing` | That the engine installs once it is picked | — |
 | `missing`, needs `engine` | Which version of Unreal Engine to install | Open Epic Games' [download page](https://www.unrealengine.com/download) |
 | `missing`, needs `xcode` | To install Xcode and open it once | Open Xcode's page in the App Store |
+| `missing`, needs `visualStudio` | To install or update Visual Studio, and with which of its parts | Open Visual Studio's [download page](https://visualstudio.microsoft.com/downloads/) |
 | `installing` | What the installation is doing, with a percentage and a bar while a download of known size runs | — |
 | `ready` | The installed version | — |
 | `failed` | Why the installation stopped | Try again |

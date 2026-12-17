@@ -120,11 +120,12 @@ describe('the choice of engines', () => {
   })
 
   it('says that other computers do not run it', async () => {
-    const made = await studio({}, { arch: 'x64' })
+    const made = await studio({}, { computer: { platform: 'darwin', arch: 'x64' } })
     expect(await made.ctx.gameEngines.installEngine('unreal', going)).toEqual({ id: 'unreal', state: 'unsupported', version: '5.9' })
-    expect(text(await made.call('unreal_project', { name: 'Race', template: 'blank' }))).toBe('Error: WASD Engine runs Unreal Engine only on Macs with Apple silicon.')
+    const message = 'WASD Engine runs Unreal Engine on Macs with Apple silicon and on Windows PCs with an Intel or AMD processor.'
+    expect(text(await made.call('unreal_project', { name: 'Race', template: 'blank' }))).toBe(`Error: ${message}`)
     const views = tabViews(made)
-    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ kind: 'unreal', state: 'unsupported', message: 'WASD Engine runs Unreal Engine only on Macs with Apple silicon.' }) })
+    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ kind: 'unreal', state: 'unsupported', message }) })
   })
 })
 
@@ -157,11 +158,51 @@ describe('the Game tab', () => {
   })
 })
 
+describe('a Windows PC', () => {
+  it('waits for Visual Studio, then makes, plays, edits, and packages a game as a Mac does', async () => {
+    const made = await studio({ visualStudio: [] }, { system: 'windows', config: { checkIntervalMs: 1000 } })
+    const views = engineViews(made)
+    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'missing', version: '5.9', needs: 'visualStudio' }) })
+    await made.configure({})
+    await vi.waitFor(() => { expect(views().at(-1)).toEqual({ id: 'unreal', state: 'ready', version: '5.9.0' }) }, { timeout: 10_000 })
+    expect(text(await made.call('unreal_project', { name: 'Race', template: 'third_person', cpp: true }))).toContain('Race')
+    const tab = tabViews(made)
+    await vi.waitFor(() => { expect(tab().at(-1)).toEqual({ kind: 'unreal', state: 'ready', version: '5.9.0', windowless: true, commandModifier: 'ctrl' }) })
+    const before = (await made.programs()).length
+    expect(text(await made.call('unreal_run'))).toContain('Race runs in Unreal Engine 5.9.0')
+    expect(text(await made.call('unreal_python', { code: '1', save: false }))).toBe('The code ran.')
+    expect(text(await made.call('unreal_package'))).toBe(`Packaged the game: ${join(`${made.work} builds`, 'Race', 'Game.exe')}`)
+    expect((await made.programs()).slice(before)).toEqual([
+      'UnrealBuildTool.dll', 'UnrealEditor-Cmd.exe', 'UnrealBuildTool.dll', 'UnrealEditor-Cmd.exe', 'AutomationTool.dll',
+    ])
+  }, 20_000)
+})
+
+describe('a build', () => {
+  it('waits until the editor that the changed code outdates has ended', async () => {
+    const made = await studio()
+    await made.call('unreal_project', { name: 'Race', template: 'third_person', cpp: true })
+    const events = async (): Promise<readonly string[]> => (await made.records()).flatMap(({ program, editor, request }) => {
+      if (program !== undefined) return [program]
+      return editor !== undefined && request?.type === 'quit' ? ['quit'] : []
+    })
+    for (const build of ['unreal_run', 'unreal_package']) {
+      await made.call('unreal_python', { code: '1', save: false })
+      const before = (await events()).length
+      // The file's time is after the editor's last call, whatever the file system's resolution.
+      await new Promise(resolve => setTimeout(resolve, 20))
+      await writeFiles(made.work, { 'Source/Race/Racer.cpp': '// changed' })
+      await made.call(build)
+      expect((await events()).slice(before, before + 2)).toEqual(['quit', build === 'unreal_run' ? 'UnrealBuildTool.dll' : 'AutomationTool.dll'])
+    }
+  })
+})
+
 describe('the compiled plugin', () => {
   it('is the folder of the app\'s own source', async () => {
     const made = await studio()
     await made.call('unreal_project', { name: 'Race', template: 'blank' })
-    const { args } = (await made.records()).find(({ program }) => program === 'RunUAT.sh')!
+    const { args } = (await made.records()).find(({ program }) => program === 'AutomationTool.dll')!
     expect(args![0]).toBe('BuildPlugin')
     expect(args![1]).toMatch(new RegExp(`^-Plugin=${join(made.folder, 'unreal', 'plugin')}/\\.build-\\w+/source/WasdEngine\\.uplugin$`, 'u'))
   })

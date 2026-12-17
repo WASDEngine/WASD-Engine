@@ -1,8 +1,8 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { exists, isNodeErrno, listFolder } from '../src/files.ts'
-import { scratch } from './scratch.ts'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { exists, isNodeErrno, listFolder, moveFolder, parseJson, removeUnneeded } from '../src/files.ts'
+import { scratch, writeFiles } from './scratch.ts'
 
 /** A path that no file system accepts, whose failure is none of the expected ones. */
 const TOO_LONG = `/${'x'.repeat(5000)}`
@@ -34,5 +34,30 @@ describe('file helpers', () => {
     expect(isNodeErrno(Object.assign(new Error('odd'), { code: 5 }), 'ENOENT')).toBe(false)
     expect(isNodeErrno(new Error('plain'), 'ENOENT')).toBe(false)
     expect(isNodeErrno('ENOENT', 'ENOENT')).toBe(false)
+  })
+
+  it('moves a folder with what it holds', async () => {
+    const folder = await scratch()
+    await writeFiles(folder, { 'from/a/b.txt': 'b' })
+    await moveFolder(join(folder, 'from'), join(folder, 'to'))
+    expect(await readdir(folder)).toEqual(['to'])
+    expect(await readdir(join(folder, 'to', 'a'))).toEqual(['b.txt'])
+    await expect(moveFolder(join(folder, 'from'), join(folder, 'other'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('deletes what nothing needs, and leaves what it may not delete', async () => {
+    const folder = await scratch()
+    await writeFiles(folder, { 'old/a.txt': '', 'held/a.txt': '' })
+    await removeUnneeded(join(folder, 'old'))
+    await removeUnneeded(join(folder, 'old'))
+    await chmod(join(folder, 'held'), 0o500)
+    onTestFinished(() => chmod(join(folder, 'held'), 0o700))
+    await removeUnneeded(join(folder, 'held'))
+    expect(await readdir(folder)).toEqual(['held'])
+  })
+
+  it('reads JSON, and nothing from a text that is none', () => {
+    expect(parseJson('{"a":[1]}')).toEqual({ a: [1] })
+    expect(parseJson('{"a":')).toBeUndefined()
   })
 })

@@ -28,6 +28,7 @@ import { statusMessage, UnrealInstallation, type UnrealStatus } from './installa
 import { editorArgv, gameLaunch } from './launch.ts'
 import { unrealMcpProvider } from './mcp.ts'
 import { sessionPictures } from './pictures.ts'
+import { unrealPlatform } from './platform.ts'
 import { checkMap, findProjectFile, projectLogCategories, resolveProject } from './project.ts'
 import { unrealPrompt } from './prompt.ts'
 
@@ -47,6 +48,10 @@ export interface Config {
   height: number
   /** Most frames per second of a game. */
   maxFps: number
+  /** Frames per second that a window gets which cannot show the game's own picture, as every window on Windows. */
+  streamFps: number
+  /** Largest width of those frames, in pixels. */
+  streamMaxWidth: number
   /** Deadline of a game's or an editor's start, in milliseconds; the first start of a project compiles its shaders. */
   startTimeoutMs: number
   /** Grace between asking a process to end and ending it, in milliseconds. */
@@ -61,7 +66,7 @@ export interface Config {
   buildTimeoutMs: number
   /** Deadline of packaging a game, in milliseconds. */
   packageTimeoutMs: number
-  /** Milliseconds between two looks for an Unreal Engine or an Xcode that the user installs. */
+  /** Milliseconds between two looks for an Unreal Engine, an Xcode, or a Visual Studio that the user installs. */
   checkIntervalMs: number
   /** Bytes of output kept per stream of a process. */
   outputBytes: number
@@ -78,6 +83,8 @@ export const Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.o
   width: z.natural().min(320).max(7680).default(1280),
   height: z.natural().min(180).max(4320).default(720),
   maxFps: z.natural().min(10).max(240).default(60),
+  streamFps: z.number().min(1).max(60).default(60),
+  streamMaxWidth: z.natural().min(64).max(4096).default(1920),
   startTimeoutMs: z.natural().min(MINUTE).default(20 * MINUTE),
   stopGraceMs: z.natural().min(1000).default(15_000),
   callTimeoutMs: z.natural().min(1000).default(10 * MINUTE),
@@ -91,9 +98,6 @@ export const Config: z<Partial<Config> & Pick<Config, 'dataRoot'>, Config> = z.o
 
 export const name = 'unreal'
 export const inject = ['tools', 'systemPrompt', 'workingDirectory', 'subprocess', 'godot', 'gameEngines']
-
-/** Where Epic's launchers install engines on a Mac unless the user picks another folder. */
-const INSTALL_FOLDER = '/Users/Shared/Epic Games'
 
 /** How the choice of engines shows the installation. */
 function engineView(status: UnrealStatus, version: string): GameEngineView {
@@ -110,7 +114,10 @@ function engineView(status: UnrealStatus, version: string): GameEngineView {
 
 /** How the Game tab shows the installation. */
 function runtimeView(status: UnrealStatus, version: string): GodotRuntimeView {
-  if (status.state === 'ready') return { kind: 'unreal', state: 'ready', version: status.engine.version, windowless: true, commandModifier: 'meta' }
+  if (status.state === 'ready') {
+    const { version: installed, platform } = status.engine
+    return { kind: 'unreal', state: 'ready', version: installed, windowless: true, commandModifier: platform.commandModifier }
+  }
   const message = statusMessage(status, version)
   return { kind: 'unreal', state: status.state === 'uncompiled' ? 'missing' : status.state, message }
 }
@@ -128,9 +135,8 @@ export function apply(ctx: Context, config: Config): void {
   const plugin = pathToFileURL(unpackedFolder(dirname(dirname(fileURLToPath(import.meta.url))), 'plugin'))
   let source: Promise<string> | undefined
   const installation = new UnrealInstallation({
-    platform: process.platform,
-    arch: process.arch,
-    search: { version, root: config.engineRoot, home: homedir(), installFolder: INSTALL_FOLDER },
+    platform: unrealPlatform({ platform: process.platform, arch: process.arch, home: homedir(), env: process.env }),
+    search: { version, root: config.engineRoot },
     dataRoot: config.dataRoot,
     source: () => source ??= materializePayload(plugin, config.dataRoot).catch((error: unknown) => {
       // The next look copies again, such as once the disk has room.
@@ -167,6 +173,7 @@ export function apply(ctx: Context, config: Config): void {
     project: async (agent, requested, signal) => await resolveProject(await folder(agent, signal), requested, signal),
     package: async (project, options, signal) => {
       const { engine } = await installation.require(signal)
+      await editors.endOutdated(project, signal)
       return await packageGame({ commands, timeoutMs: config.packageTimeoutMs }, engine, project, {
         configuration: options.configuration, folder: options.folder ?? defaultPackageFolder(project),
       }, signal)
@@ -189,12 +196,16 @@ export function apply(ctx: Context, config: Config): void {
       logCategories: await projectLogCategories(project, signal),
       args: request.args ?? [],
       startTimeoutMs,
-    }, async (cancelled) => { await compileProject(builds, ready.engine, project, cancelled) })
+    }, async (cancelled) => {
+      await editors.endOutdated(project, cancelled)
+      await compileProject(builds, ready.engine, project, cancelled)
+    })
     return {
       project: { dir: project.dir, name: project.name, ...project.map === undefined ? {} : { mainScene: project.map } },
       ...map === undefined ? {} : { scene: map },
       size,
       launch,
+      stream: { fps: config.streamFps, maxWidth: config.streamMaxWidth },
       startTimeoutMs,
       stopGraceMs,
     }

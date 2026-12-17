@@ -174,7 +174,7 @@ export function GameTab({
   const commandModifier = runtime.commandModifier ?? 'ctrl'
   const live = run !== null && LIVE_PHASES.has(run.phase)
   const playable = runtime.state === 'ready'
-  // WASD Engine installs Godot. The user installs Unreal Engine and Xcode themselves, which Settings shows; only WASD
+  // WASD Engine installs Godot. The user installs Unreal Engine and its compiler themselves, as Settings shows; only WASD
   // Engine's own part of it, once that failed, can be tried again here.
   const installable = runtime.state === 'failed' || (runtime.state === 'missing' && runtimeKind === 'libgodot')
   return (

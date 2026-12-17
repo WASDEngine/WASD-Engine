@@ -42,5 +42,7 @@ bool EncodeWasdPicture(const FWasdPicture& Picture, const FWasdEncoding& Encodin
 	Image.Width = Final->SizeX;
 	Image.Height = Final->SizeY;
 	Image.Shown = Shown;
-	return FImageUtils::CompressImage(Image.Bytes, Encoding.bPng ? TEXT("png") : TEXT("jpg"), *Final, Encoding.bPng ? 0 : Encoding.Quality);
+	// A negative number sets the compression level of a PNG, and 0 leaves it to Unreal.
+	const int32 PngQuality = Encoding.bFast ? -1 : 0;
+	return FImageUtils::CompressImage(Image.Bytes, Encoding.bPng ? TEXT("png") : TEXT("jpg"), *Final, Encoding.bPng ? PngQuality : Encoding.Quality);
 }

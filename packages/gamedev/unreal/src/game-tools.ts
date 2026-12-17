@@ -46,11 +46,11 @@ export interface UnrealHost {
    */
   readonly project: (agent: Agent, requested: string | undefined, signal: AbortSignal) => Promise<UnrealProject>
   /**
-   * Package a project's game as a Mac app.
+   * Package a project's game for this computer's system.
    * @param project - the project.
-   * @param options - the configuration, and the folder for the app; undefined puts it beside the project's.
+   * @param options - the configuration, and the folder for the game; undefined puts it beside the project's.
    * @param signal - cancellation.
-   * @returns the absolute app.
+   * @returns the absolute app or program that starts the game.
    */
   readonly package: (
     project: UnrealProject, options: { readonly configuration: 'shipping' | 'development'; readonly folder: string | undefined }, signal: AbortSignal,

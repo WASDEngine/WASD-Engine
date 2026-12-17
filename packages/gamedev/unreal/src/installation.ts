@@ -1,17 +1,21 @@
 /**
  * How far Unreal Engine is usable on this computer, and what WASD Engine itself installs for it. The user installs
- * Unreal Engine from Epic Games and Xcode from Apple; once both are there, WASD Engine compiles its own plugin for that
- * build of the engine into its data folder, so nothing changes in the engine or in the user's projects.
+ * Unreal Engine from Epic Games and the compilers of the computer's system, Xcode or Visual Studio; once both are there,
+ * WASD Engine compiles its own plugin for that build of the engine into its data folder, so nothing changes in the
+ * engine or in the user's projects.
  * @module @deepseek-ai/dsh-unreal/src/installation
  */
-import { cp, mkdir, mkdtemp, rename, rm } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { buildToolFailure, runBuildTool } from './build-tools.ts'
 import { runCommand, untilAborted, type CommandHost, type CommandResult } from './command.ts'
+import { INSTALL_HELP, type DeveloperTools } from './developer-tools.ts'
 import { findEngine, type EngineSearch, type UnrealEngine } from './engine.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
-import { exists, listFolder } from './files.ts'
-import { clip } from './report.ts'
+import { exists, listFolder, moveFolder, removeUnneeded } from './files.ts'
+import type { UnrealPlatform } from './platform.ts'
 
 /** An Unreal Engine that is ready to run games and the editor. */
 export interface ReadyUnreal {
@@ -23,10 +27,10 @@ export interface ReadyUnreal {
 
 /** How far Unreal Engine is usable. */
 export type UnrealStatus =
-  /** WASD Engine runs Unreal only on Macs with Apple silicon. */
+  /** WASD Engine does not run Unreal on this kind of computer. */
   | { readonly state: 'unsupported' }
-  /** The user must install the engine or Xcode. */
-  | { readonly state: 'missing'; readonly needs: 'engine' | 'xcode' }
+  /** The user must install the engine or the compilers that it needs. */
+  | { readonly state: 'missing'; readonly needs: 'engine' | DeveloperTools['need'] }
   /** Epic's launcher installs the engine, or WASD Engine compiles its plugin. */
   | { readonly state: 'installing'; readonly phase: 'external' | 'preparing' }
   /** Both are there, and WASD Engine's plugin is not compiled for this build of the engine yet. */
@@ -37,10 +41,9 @@ export type UnrealStatus =
 
 /** What an installation needs from its plugin. */
 export interface InstallationOptions {
-  /** The computer's `process.platform` and `process.arch`. */
-  readonly platform: string
-  readonly arch: string
-  /** Where to look for the engine. */
+  /** Unreal on this kind of computer; undefined where WASD Engine does not run it. */
+  readonly platform: UnrealPlatform | undefined
+  /** Which engine to look for. */
   readonly search: EngineSearch
   /** The folder that holds the compiled plugin. */
   readonly dataRoot: string
@@ -50,7 +53,7 @@ export interface InstallationOptions {
   readonly commands: CommandHost
   /** Deadline of compiling the plugin, and of a download of Apple's Metal compiler, in milliseconds. */
   readonly buildTimeoutMs: number
-  /** Milliseconds between two looks for an engine or an Xcode that the user installs. */
+  /** Milliseconds between two looks for an engine or compilers that the user installs. */
   readonly checkIntervalMs: number
   /** Whether the user builds games with Unreal, so that WASD Engine watches for the engine. */
   readonly wanted: () => boolean
@@ -59,39 +62,8 @@ export interface InstallationOptions {
 /** The plugin's module, which names the source folder, the compiled folder's `.uplugin`, and the library. */
 const PLUGIN_FILE = 'WasdEngine.uplugin'
 
-/** Deadline of the commands that only look at the developer tools, in milliseconds. */
-const LOOK_TIMEOUT_MS = 60_000
-
-/** Most lines of a failed command that its message quotes, and most characters of each. */
-const FAILURE_LINES = 6
-const FAILURE_CHARS = 500
-
-/**
- * Unreal's tools print `File.cpp(12): error: …`, `File.cpp:12:3: error: …`, and `ERROR: …`; Apple's linker `ld: …` and
- * `duplicate symbol …`.
- */
-const ERROR_LINE = /(?:^|[\s:)])error(?: [A-Z]+\d+)?:|^ld: |^duplicate symbol /iu
-
-/** The linker's line for a function or variable that has no definition; the next line names the code that uses it. */
-const UNDEFINED_LINE = /^".+", referenced from:$/u
-
 /** Why Unreal cannot run while the plugin compiles. */
 const PREPARING = 'WASD Engine is still preparing its plugin for Unreal Engine; try again in a minute.'
-
-/**
- * Say why a build stopped, from its output: the first errors that the compiler, the linker, or the build tool printed,
- * or its last lines when it named none.
- * @param result - the command's result.
- * @returns the lines.
- */
-export function buildFailure(result: CommandResult): string {
-  const lines = `${result.stdout}\n${result.stderr}`.split(/\r?\n/u).map(line => line.trim()).filter(line => line !== '')
-  const errors = [...new Set(lines.flatMap((line, index) => {
-    if (UNDEFINED_LINE.test(line)) return [['undefined symbol', line, ...lines.slice(index + 1, index + 2)].join(' ')]
-    return ERROR_LINE.test(line) ? [line] : []
-  }))]
-  return (errors.length > 0 ? errors.slice(0, FAILURE_LINES) : lines.slice(-FAILURE_LINES)).map(line => clip(line, FAILURE_CHARS)).join('\n')
-}
 
 /** The installation of Unreal Engine as this computer has it. */
 export class UnrealInstallation {
@@ -103,10 +75,10 @@ export class UnrealInstallation {
   private building: Promise<void> | undefined
   /** Why the last compilation failed, until the next one: the same source and engine would fail again. */
   private failure: UnrealStatus | undefined
-  /** Whether the watch for an engine or an Xcode runs. */
+  /** Whether the watch for an engine or compilers runs. */
   private watching = false
-  /** The folder of the tools of the Xcode that Apple's tools use, once found. */
-  private xcode: string | undefined
+  /** The folder of the compilers, once found. */
+  private compilers: string | undefined
 
   /** @param options - the computer, the folders, and the limits. */
   constructor(private readonly options: InstallationOptions) {}
@@ -131,7 +103,7 @@ export class UnrealInstallation {
   }
 
   /**
-   * Compile the plugin, or join the running compilation. An engine or an Xcode that the user must install first stays
+   * Compile the plugin, or join the running compilation. An engine or compilers that the user must install first stay
    * `missing`.
    * @param signal - ends this wait; the compilation goes on.
    * @returns the status once the compilation settled.
@@ -193,12 +165,12 @@ export class UnrealInstallation {
   }
 
   private async find(): Promise<UnrealStatus> {
-    const { platform, arch, search } = this.options
-    if (platform !== 'darwin' || arch !== 'arm64') return { state: 'unsupported' }
-    const found = await findEngine(search)
+    const { platform, search } = this.options
+    if (platform === undefined) return { state: 'unsupported' }
+    const found = await findEngine(search, platform)
     if (found === undefined) return { state: 'missing', needs: 'engine' }
     if (found === 'installing') return { state: 'installing', phase: 'external' }
-    if (!await this.hasXcode()) return { state: 'missing', needs: 'xcode' }
+    if (!await this.hasCompilers(platform.developerTools)) return { state: 'missing', needs: platform.developerTools.need }
     const { engine } = found
     const plugin = join(this.pluginFolder(engine, await this.options.source()), PLUGIN_FILE)
     return await exists(plugin, 'file') ? { state: 'ready', engine, plugin } : { state: 'uncompiled', engine }
@@ -209,21 +181,16 @@ export class UnrealInstallation {
     return join(this.options.dataRoot, 'plugin', `${engine.build}-${basename(dirname(source))}`)
   }
 
-  /** Whether Apple's tools come from an Xcode: its command line tools alone cannot compile Unreal's code. */
-  private async hasXcode(): Promise<boolean> {
-    if (this.xcode === undefined || !await exists(this.xcode, 'folder')) {
-      const { stdout } = await this.run(['/usr/bin/xcode-select', '-p'], LOOK_TIMEOUT_MS)
-      const folder = stdout.trim()
-      this.xcode = folder.includes('.app/') && await exists(folder, 'folder') ? folder : undefined
-    }
-    return this.xcode !== undefined
+  /** Whether the compilers are there; the folder found last is asked first, since asking the system takes a program. */
+  private async hasCompilers(tools: DeveloperTools): Promise<boolean> {
+    if (this.compilers === undefined || !await exists(this.compilers, 'folder')) this.compilers = await tools.find(this.run)
+    return this.compilers !== undefined
   }
 
-  private async run(argv: readonly string[], timeoutMs: number, env: Readonly<Record<string, string>> = {}): Promise<CommandResult> {
-    return await runCommand(this.options.commands, { argv, cwd: '/', env, timeoutMs, signal: this.lifetime.signal })
-  }
+  private readonly run = async (argv: readonly string[], timeoutMs: number): Promise<CommandResult> =>
+    await runCommand(this.options.commands, { argv, cwd: homedir(), timeoutMs, signal: this.lifetime.signal })
 
-  /** Look again and again while the user installs the engine or Xcode, and compile the plugin once both are there. */
+  /** Look again and again while the user installs the engine or the compilers, and compile the plugin once both are there. */
   private watchForUser(): void {
     if (this.watching || !this.waitsForUser()) return
     this.watching = true
@@ -260,50 +227,37 @@ export class UnrealInstallation {
   }
 
   private async compile(engine: UnrealEngine): Promise<void> {
-    const { dataRoot, buildTimeoutMs } = this.options
-    await this.requireMetalCompiler()
+    const { commands, dataRoot, buildTimeoutMs: timeoutMs } = this.options
+    const { platform } = engine
+    await platform.developerTools.prepare(this.run, timeoutMs)
     const source = await this.options.source()
     const root = join(dataRoot, 'plugin')
     await mkdir(root, { recursive: true })
     const work = await mkdtemp(join(root, '.build-'))
     // The build tool writes beside the source, so it gets a copy of its own.
     await cp(source, join(work, 'source'), { recursive: true })
-    const result = await this.run([
-      join(engine.root, 'Engine', 'Build', 'BatchFiles', 'RunUAT.sh'), 'BuildPlugin',
-      `-Plugin=${join(work, 'source', PLUGIN_FILE)}`, `-Package=${join(work, 'out')}`,
-      '-HostPlatforms=Mac', '-NoTargetPlatforms', '-architecture_Mac=arm64', '-unattended', '-utf8output', '-nop4', '-WaitForUATMutex',
-    ], buildTimeoutMs, automationEnv(engine, join(work, 'logs')))
-    if (result.timedOut) throw new Error(`Compiling WASD Engine's plugin for Unreal Engine took longer than ${Math.round(buildTimeoutMs / 60_000)} minutes.`)
-    if (result.exitCode !== 0) throw new Error(`WASD Engine's plugin for Unreal Engine ${engine.version} did not compile:\n${buildFailure(result)}`)
+    const result = await runBuildTool(commands, engine, {
+      tool: 'AutomationTool',
+      args: [
+        'BuildPlugin', `-Plugin=${join(work, 'source', PLUGIN_FILE)}`, `-Package=${join(work, 'out')}`,
+        `-HostPlatforms=${platform.name}`, '-NoTargetPlatforms', ...platform.pluginOptions, '-unattended', '-utf8output', '-nop4', '-WaitForUATMutex',
+      ],
+      cwd: homedir(),
+      logs: join(work, 'logs'),
+      timeoutMs,
+      signal: this.lifetime.signal,
+    })
+    if (result.timedOut) throw new Error(`Compiling WASD Engine's plugin for Unreal Engine took longer than ${Math.round(timeoutMs / 60_000)} minutes.`)
+    if (result.exitCode !== 0) throw new Error(`WASD Engine's plugin for Unreal Engine ${engine.version} did not compile:\n${buildToolFailure(engine, result)}`)
     const folder = this.pluginFolder(engine, source)
-    await rm(join(work, 'out', 'Intermediate'), { recursive: true, force: true })
-    await rm(folder, { recursive: true, force: true })
-    await rename(join(work, 'out'), folder)
+    await removeUnneeded(join(work, 'out', 'Intermediate'))
+    await removeUnneeded(folder)
+    await moveFolder(join(work, 'out'), folder)
     // What is left are the compiler's own files and plugins for earlier engines and sources.
-    for (const entry of await listFolder(root)) {
-      if (entry.name !== basename(folder)) await rm(join(root, entry.name), { recursive: true, force: true })
+    for (const { name } of await listFolder(root)) {
+      if (name !== basename(folder)) await removeUnneeded(join(root, name))
     }
   }
-
-  /** Make sure that Apple's Metal compiler is there, which Unreal compiles shaders with and newer Xcodes download apart. */
-  private async requireMetalCompiler(): Promise<void> {
-    const works = async (): Promise<boolean> => (await this.run(['/usr/bin/xcrun', '--sdk', 'macosx', 'metal', '--version'], LOOK_TIMEOUT_MS)).exitCode === 0
-    if (await works()) return
-    const download = await this.run(['/usr/bin/xcodebuild', '-downloadComponent', 'MetalToolchain'], this.options.buildTimeoutMs)
-    if (await works()) return
-    throw new Error('Unreal Engine needs Apple\'s Metal compiler, which Xcode could not download. Open Xcode once to accept its license, then run '
-      + `"xcodebuild -downloadComponent MetalToolchain" in Terminal.\n${buildFailure(download)}`)
-  }
-}
-
-/**
- * The environment of Unreal's build tools, whose own files go to a folder of WASD Engine's.
- * @param engine - the engine.
- * @param logs - folder for the tools' logs.
- * @returns the environment entries.
- */
-export function automationEnv(engine: UnrealEngine, logs: string): Readonly<Record<string, string>> {
-  return { uebp_LOCAL_ROOT: engine.root, uebp_LogFolder: logs, uebp_FinalLogFolder: logs }
 }
 
 /**
@@ -314,15 +268,15 @@ export function automationEnv(engine: UnrealEngine, logs: string): Readonly<Reco
  */
 export function statusMessage(status: Exclude<UnrealStatus, { readonly state: 'ready' }>, version: string): string {
   switch (status.state) {
-    case 'unsupported': return 'WASD Engine runs Unreal Engine only on Macs with Apple silicon.'
+    case 'unsupported': return 'WASD Engine runs Unreal Engine on Macs with Apple silicon and on Windows PCs with an Intel or AMD processor.'
     case 'installing':
       if (status.phase === 'external') return `The Epic Games Launcher is still installing Unreal Engine ${version}; try again once it has finished.`
       return PREPARING
     case 'uncompiled': return PREPARING
     case 'missing':
-      return status.needs === 'xcode'
-        ? 'Unreal Engine needs Xcode, which the user installs from the App Store and opens once.'
-        : `Unreal Engine ${version} is not installed. The user installs it with the Epic Games Launcher from https://www.unrealengine.com/download.`
+      return status.needs === 'engine'
+        ? `Unreal Engine ${version} is not installed. The user installs it with the Epic Games Launcher from https://www.unrealengine.com/download.`
+        : INSTALL_HELP[status.needs]
     case 'failed': return status.message
   }
 }

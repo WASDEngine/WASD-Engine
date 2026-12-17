@@ -65,6 +65,7 @@ private:
 	void Read();
 	void Write(const TFunction<void()>& Pump);
 	bool ReadExactly(uint8* Data, int64 Bytes);
+	bool SendExactly(const TArray64<uint8>& Bytes);
 
 	FSocket* Socket = nullptr;
 	TFuture<void> Reader;
@@ -75,5 +76,8 @@ private:
 	FEvent* Wake;
 	std::atomic<int64> WaitingBytes{0};
 	std::atomic<bool> bLost{false};
+	/** No message may be added any more. */
 	std::atomic<bool> bClosing{false};
+	/** Both threads end now, whatever still waits. */
+	std::atomic<bool> bEnding{false};
 };

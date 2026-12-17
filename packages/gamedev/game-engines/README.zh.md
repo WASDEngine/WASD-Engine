@@ -53,7 +53,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 所选引擎缺失或上次安装失败时，会在其插件注册它时（即 Host 每次启动时）以及每次选择改变时安装，用户在此期间可以继续操作。关闭某个引擎会撤回它的工具，但既不会停止正在进行的安装，也不会删除引擎的文件，因此再次打开它不需要重新下载。
 
-安装具体做什么由引擎的插件决定：[`godot`](../godot/README.zh.md) 下载 Godot 运行时；[`unreal`](../unreal/README.zh.md) 查找用户安装的 Unreal Engine 与 Xcode，并为该引擎编译 WASD Engine 的插件。
+安装具体做什么由引擎的插件决定：[`godot`](../godot/README.zh.md) 下载 Godot 运行时；[`unreal`](../unreal/README.zh.md) 查找用户安装的 Unreal Engine，以及 Xcode 或 Visual Studio，并为该引擎编译 WASD Engine 的插件。
 
 <a id="the-introductions-step"></a>
 ### 引导中的一步
@@ -74,6 +74,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 | `missing` | 选择该引擎后会安装它 | — |
 | `missing`，需要 `engine` | 应安装哪个版本的 Unreal Engine | 打开 Epic Games 的[下载页面](https://www.unrealengine.com/download) |
 | `missing`，需要 `xcode` | 安装 Xcode 并打开一次 | 打开 App Store 中的 Xcode 页面 |
+| `missing`，需要 `visualStudio` | 安装或更新 Visual Studio，以及需要它的哪些部分 | 打开 Visual Studio 的[下载页面](https://visualstudio.microsoft.com/downloads/) |
 | `installing` | 安装正在做什么；下载大小已知时还有百分比和进度条 | — |
 | `ready` | 已安装的版本 | — |
 | `failed` | 安装停止的原因 | 重试 |

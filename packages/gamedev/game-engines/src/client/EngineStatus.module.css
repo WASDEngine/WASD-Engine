@@ -10,12 +10,15 @@
 
 .status[data-state='failed'] { color: var(--dsw-alias-state-error-primary); }
 
-/* A build's errors can run long; the hover text holds all of them. */
 .text {
-  display: -webkit-box;
   min-width: 0;
-  overflow: hidden;
   overflow-wrap: anywhere;
+}
+
+/* A build's errors can run long; the hover text holds all of them. */
+.status[data-state='failed'] .text {
+  display: -webkit-box;
+  overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   line-clamp: 3;

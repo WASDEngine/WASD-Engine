@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "WasdFrameStream.h"
 #include "WasdGameView.h"
 #include "WasdHarness.h"
 #include "WasdInput.h"
@@ -10,9 +11,11 @@
 class FWasdGameHarness final : public FWasdHarness
 {
 public:
-	/** @param View the picture of the game window. */
-	explicit FWasdGameHarness(TUniquePtr<FWasdGameView> View);
+	explicit FWasdGameHarness(const TSharedRef<SWindow>& Window);
 	virtual ~FWasdGameHarness() override;
+
+	/** Whether the picture of the window can be read; without it this must not start. */
+	bool HasView() const { return View.IsValid(); }
 
 protected:
 	virtual bool GetReady() override;
@@ -63,28 +66,20 @@ private:
 		FWasdEncoding Encoding;
 	};
 
-	/** The frames that go to a window that cannot show the layer. */
-	struct FStream
-	{
-		double Interval = 0;
-		double Last = 0;
-		uint32 Number = 0;
-		FWasdEncoding Encoding;
-	};
-
 	void AdvanceSequences(double Now);
 	void EndSequence(const FSequence& Sequence, double Now, bool bTimedOut, bool bCancelled);
 	void LetGo(int64 Sequence, bool bAll);
 	void AdvanceWaits(double Now);
 	void EndWait(const FWait& Wait, bool bTimedOut, bool bCancelled);
 	void TakeShots(double Now);
-	void StreamFrame(double Now);
 	void SendStatus(double Now);
 	void Cancel(int64 Request, double Now);
 	bool SetPaused(bool bPaused, FString& Error);
 	bool IsPaused() const;
 	TSharedRef<FJsonObject> PauseState() const;
 
+	FWasdFrameStream Stream{Connection};
+	/** After the stream, which it tells of each frame until it is destroyed. */
 	TUniquePtr<FWasdGameView> View;
 	int32 StartFrames = 0;
 	int32 CompleteFrames = 0;
@@ -93,7 +88,7 @@ private:
 	TArray<FHeld> Held;
 	TArray<FWait> Waits;
 	TArray<FShot> Shots;
-	FStream Stream;
+	/** How many screenshots are being prepared. */
 	TSharedRef<std::atomic<int32>> Encoding = MakeShared<std::atomic<int32>>(0);
 	float OwnMaxFps = 0;
 	FString LastStatus;

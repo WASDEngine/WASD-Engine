@@ -14,6 +14,7 @@ import type { UnrealStatus } from '../src/installation.ts'
 import { unrealMcpProvider } from '../src/mcp.ts'
 import { unrealInstructions } from '../src/prompt.ts'
 import { liveAgent } from './composition.ts'
+import { fakePlatform } from './fake-unreal.ts'
 import { going, writeFiles } from './scratch.ts'
 import { studio, type Studio } from './studio.ts'
 
@@ -192,7 +193,7 @@ describe('how ready the tools are', () => {
     expect(await given.status(going)).toEqual({ state: 'unavailable', message: 'Unreal Engine needs Xcode, which the user installs from the App Store and opens once.' })
   })
 
-  const engine = { root: '/UE_5.9', version: '5.9.0', build: '1' }
+  const engine = { platform: fakePlatform('mac', '/'), root: '/UE_5.9', version: '5.9.0', build: '1' }
   it.each<[UnrealStatus, object]>([
     [{ state: 'ready', engine, plugin: '/p' }, { state: 'ready' }],
     // A call compiles the plugin or waits for it.
@@ -201,7 +202,7 @@ describe('how ready the tools are', () => {
     [{ state: 'installing', phase: 'external' }, { state: 'starting', message: 'The Epic Games Launcher is still installing Unreal Engine 5.9; try again once it has finished.' }],
     [{ state: 'missing', needs: 'engine' }, { state: 'unavailable', message: expect.stringContaining('Unreal Engine 5.9 is not installed.') as string }],
     [{ state: 'failed', message: 'broken' }, { state: 'unavailable', message: 'broken' }],
-    [{ state: 'unsupported' }, { state: 'unavailable', message: 'WASD Engine runs Unreal Engine only on Macs with Apple silicon.' }],
+    [{ state: 'unsupported' }, { state: 'unavailable', message: 'WASD Engine runs Unreal Engine on Macs with Apple silicon and on Windows PCs with an Intel or AMD processor.' }],
   ])('puts %o as %o', async (status, expected) => {
     expect(await unrealMcpProvider({} as never, () => Promise.resolve(status), '5.9').status(going)).toEqual(expected)
   })

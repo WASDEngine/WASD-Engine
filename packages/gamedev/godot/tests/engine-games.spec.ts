@@ -262,6 +262,20 @@ posix('the Game tab and another engine', () => {
     expect((await loud.godot.startGame(loud.owner.agent, 'unreal', { project: 'world' }, signal)).view()).toMatchObject({ muted: false })
   })
 
+  it('streams the game as the plugin is configured, with the frame rate and width of an engine that has its own', async () => {
+    const c = await composed({ config: { streamFps: 20, streamQuality: 0.8, streamMaxWidth: 640, streamLossless: false } })
+    for (const stream of [undefined, { fps: 60, maxWidth: 1920 }]) {
+      c.engine.stream = stream
+      const run = await c.godot.startGame(c.owner.agent, 'unreal', { project: 'world' }, signal)
+      const leave = run.subscribeFrames({ frame: () => {}, end: () => {} })
+      await until(async () => (await fakeRequests(c.world)).filter(sent => sent.type === 'stream' && sent.fps !== 0).length === (stream === undefined ? 1 : 2))
+      leave()
+    }
+    expect((await fakeRequests(c.world)).filter(sent => sent.type === 'stream' && sent.fps !== 0)).toMatchObject([
+      { fps: 20, quality: 0.8, maxWidth: 640, lossless: false }, { fps: 60, quality: 0.8, maxWidth: 1920, lossless: false },
+    ])
+  })
+
   it('ends only the wait of a cancelled start once the game was launched, and starts nothing when cancelled before', async () => {
     const c = await composed({}, { connectDelayMs: 300 })
     const controller = new AbortController()

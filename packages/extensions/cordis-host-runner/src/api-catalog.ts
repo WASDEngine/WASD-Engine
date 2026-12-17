@@ -9995,7 +9995,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameEngineNeed',
-    declaration: 'export type GameEngineNeed = \'engine\' | \'xcode\';',
+    declaration: 'export type GameEngineNeed = \'engine\' | \'xcode\' | \'visualStudio\';',
   },
   {
     name: 'GameEngineState',

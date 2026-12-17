@@ -92,7 +92,7 @@ stdout of sclang  <token> END <id> {"ok": false, "error": {"type": "<error class
 
 应用不附带任何游戏引擎。`ctx.gameEngines` 是 [`@deepseek-ai/dsh-game-engines`](../../packages/gamedev/game-engines/README.zh.md) 默认导出的服务，它保存用户用 Godot、Unreal Engine 还是两者制作游戏，用户在桌面引导或「设置 › 通用」中做出选择。每个引擎的插件通过 `ctx.gameEngines.provide` 注册自己的引擎如何安装；该服务让缺失的所选引擎得到安装，并向用户显示每个引擎的进展。`ctx.gameEngines.offers` 对某个引擎返回 true 时，其插件向 agent 提供它的工具；插件在启动时以及每次 `game-engines/changed` 事件时查询：所选引擎返回 true，Godot 在用户做出选择之前也返回 true。在没有该服务的 Host 中，agent 获得 Godot 工具。
 
-每个引擎的游戏都是 `ctx.godot` 的运行。其他引擎的插件通过 `ctx.godot.registerEngine` 注册，此后[运行生命周期](#run-lifecycle)、[harness 协议](#harness-protocol)、[进程上限](#process-limits)、[帧流](#frame-stream)和 [Game 标签页](#game-tab)都适用于它的游戏。只有启动不同：插件的 `open` 给出项目、地图与画面大小，其 `prepare` 代替 Godot 的导入步骤让游戏做好准备，其 `argv` 是命令行，把端口与令牌交给游戏中的 harness。[Godot README](../../packages/gamedev/godot/README.zh.md#other-engines) 说明这些成员，以及 Session 的文件夹如何决定其引擎。
+每个引擎的游戏都是 `ctx.godot` 的运行。其他引擎的插件通过 `ctx.godot.registerEngine` 注册，此后[运行生命周期](#run-lifecycle)、[harness 协议](#harness-protocol)、[进程上限](#process-limits)、[帧流](#frame-stream)和 [Game 标签页](#game-tab)都适用于它的游戏。只有启动和帧流的设置不同：插件的 `open` 给出项目、地图与画面大小，并在需要自己的设置时给出帧流的每秒帧数与宽度，其 `prepare` 代替 Godot 的导入步骤让游戏做好准备，其 `argv` 是命令行，把端口与令牌交给游戏中的 harness。[Godot README](../../packages/gamedev/godot/README.zh.md#other-engines) 说明这些成员，以及 Session 的文件夹如何决定其引擎。
 
 ## Godot 运行
 
@@ -286,7 +286,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 记录头把长度放在最前、序号放在最后，与 harness 的 kind 2 载荷不同。
 
-- 至少有一个帧响应处于打开状态时，运行会请求 harness 以 `streamFps`、`streamQuality`、`streamMaxWidth` 与 `streamLossless` 推送帧；最后一个响应关闭时，运行发送 `fps` 为 0 的 `stream`。
+- 至少有一个帧响应处于打开状态时，运行会请求 harness 以 `streamFps`、`streamQuality`、`streamMaxWidth` 与 `streamLossless`，或其他引擎的游戏自己的帧率与宽度，推送帧；最后一个响应关闭时，运行发送 `fps` 为 0 的 `stream`。
 - harness 从根视口的纹理取得每一帧。有 RenderingDevice 时，它在渲染线程上调用 `RenderingDevice.texture_get_data_async`，几帧后收到 8 位 RGBA 像素；在兼容性渲染器上，以及纹理为其他格式时，它在主线程上调用 `Texture2D.get_image()`。一个 `WorkerThreadPool` 任务负责转换、缩放该帧并加边条，然后编码：`lossless` 开启且准备一帧 PNG 最多用 1/`fps` 秒时编码为 PNG 文件，否则编码为质量为 `quality` 的 JPEG 文件。同一时间只有一次复制和一次编码，两者相互重叠。[包 README](../../packages/gamedev/godot/README.zh.md#remote-and-frames) 说明推流何时在 PNG 与 JPEG 之间切换。
 - 发往 Host 的每条消息都在队列中等待，并在连接能接收时通过 `StreamPeerTCP.put_partial_data` 发出，因此游戏主线程从不等待 Host；队列中仍有字节时 harness 不开始新的一帧，退出时则等待连接，发出剩余的消息。
 - 响应体只在读取方请求时才产生记录：读取方取走上一条记录之前到达的帧会替换它，因此读取较慢的一方总能收到最新的帧。

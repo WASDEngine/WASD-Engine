@@ -2,9 +2,9 @@
 import { join } from 'node:path'
 import type { ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import sharp from 'sharp'
-import { onTestFinished, vi } from 'vitest'
+import { onTestFinished } from 'vitest'
 import { callTool, compose, type Composition, type CompositionOptions } from './composition.ts'
-import { fakeToolsRuntime, installFakeUnreal, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
+import { COMPUTERS, fakeToolsRuntime, installFakeUnreal, windowsFolders, type FakeSystem, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
 import { scratch } from './scratch.ts'
 
 /** The composition and its stand-in engine. */
@@ -17,21 +17,10 @@ export interface Studio extends FakeUnreal, Composition {
 
 /** A studio's options besides its folder. */
 export interface StudioOptions extends Partial<CompositionOptions> {
-  /** The computer's processor. Default: Apple silicon, the only one that the plugin supports. */
-  readonly arch?: 'arm64' | 'x64'
+  /** The system of the stand-ins, and of the computer unless `computer` is another one. Default: a Mac. */
+  readonly system?: FakeSystem
   /** The folder in which the plugin looks for the engine, beside the stand-in's. Default: the stand-in's own. */
   readonly engineFolder?: string
-}
-
-/**
- * Let the plugin see a Mac for the running test.
- * @param arch - the processor.
- */
-export function onMac(arch: string): void {
-  for (const [name, value] of [['platform', 'darwin'], ['arch', arch]] as const) {
-    const own = vi.spyOn(process, name, 'get').mockReturnValue(value as never)
-    onTestFinished(() => { own.mockRestore() })
-  }
 }
 
 /**
@@ -40,12 +29,12 @@ export function onMac(arch: string): void {
  * @param options - the computer and the composition's options.
  * @returns the composition, which the test's end disposes.
  */
-export async function studio(fake: FakeUnrealConfig = {}, { arch = 'arm64', engineFolder, ...options }: StudioOptions = {}): Promise<Studio> {
-  onMac(arch)
+export async function studio(fake: FakeUnrealConfig = {}, { system = 'mac', engineFolder, ...options }: StudioOptions = {}): Promise<Studio> {
   const folder = await scratch()
-  const unreal = await installFakeUnreal(folder, fake)
+  const unreal = await installFakeUnreal(folder, fake, system)
   await sharp({ create: { width: 64, height: 36, channels: 3, background: '#ff0000' } }).jpeg().toFile(join(folder, 'picture.jpg'))
   const composition = await compose({
+    computer: { ...COMPUTERS[system], env: windowsFolders(folder) },
     ...options,
     root: folder,
     runtime: fakeToolsRuntime(folder),

@@ -4,7 +4,7 @@
  * @module @deepseek-ai/dsh-unreal/src/project
  */
 import { readFile, stat } from 'node:fs/promises'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, isNodeErrno, listFolder } from './files.ts'
 
@@ -120,6 +120,11 @@ export async function resolveProject(workingDirectory: string, requested: string
   return await readProject(file)
 }
 
+/** The path of a file below a folder, with `/` between its parts on every system, as Unreal names its content. */
+function pathBelow(folder: string, path: string): string {
+  return relative(folder, path).split(sep).join('/')
+}
+
 /** Visit every file of a folder and the folders below it that belong to the game. */
 async function visitFiles(folder: string, signal: AbortSignal, visit: (path: string) => Promise<void>): Promise<void> {
   for (const entry of await listFolder(folder)) {
@@ -141,7 +146,7 @@ export async function projectMaps(folder: string, signal: AbortSignal): Promise<
   const content = join(folder, 'Content')
   const maps: string[] = []
   await visitFiles(content, signal, (path) => {
-    if (path.endsWith('.umap')) maps.push(`/Game/${relative(content, path).slice(0, -'.umap'.length)}`)
+    if (path.endsWith('.umap')) maps.push(`/Game/${pathBelow(content, path).slice(0, -'.umap'.length)}`)
     return Promise.resolve()
   })
   return maps
@@ -183,7 +188,7 @@ async function changedSince(path: string, since: number): Promise<boolean> {
 export async function changedFiles(project: UnrealProject, since: number, signal: AbortSignal): Promise<string[]> {
   const changed: string[] = []
   await visitFiles(project.dir, signal, async (path) => {
-    if (await changedSince(path, since)) changed.push(relative(project.dir, path))
+    if (await changedSince(path, since)) changed.push(pathBelow(project.dir, path))
   })
   return changed
 }

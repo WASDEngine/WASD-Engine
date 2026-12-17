@@ -439,14 +439,14 @@ The first dedicated server export downloads its template the way the Web export 
 <a id="other-engines"></a>
 ### Games of other engines
 
-The plugin of another engine, such as [Unreal Engine's](../unreal/README.md), shows its games in the Game tab beside Godot's. It calls `ctx.godot.registerEngine(provider)`, whose returned function withdraws the engine and leaves its running games alone; a second provider of the same kind throws. Its games are runs of this plugin: they go through the [same phases](#game-runs), count toward the run limit and need `minAvailableMemoryBytes`, keep a log, and the Game tab shows, plays, pauses, steps, and stops them, under this plugin's configuration except for the deadlines that `open` names. While an Unreal game starts, the tab adds that the first start can take a few minutes, which Unreal Engine spends on compiling shaders. The provider has these members:
+The plugin of another engine, such as [Unreal Engine's](../unreal/README.md), shows its games in the Game tab beside Godot's. It calls `ctx.godot.registerEngine(provider)`, whose returned function withdraws the engine and leaves its running games alone; a second provider of the same kind throws. Its games are runs of this plugin: they go through the [same phases](#game-runs), count toward the run limit and need `minAvailableMemoryBytes`, keep a log, and the Game tab shows, plays, pauses, steps, and stops them, under this plugin's configuration except for the deadlines and the stream that `open` names. While an Unreal game starts, the tab adds that the first start can take a few minutes, which Unreal Engine spends on compiling shaders. The provider has these members:
 
 | Member | Meaning |
 |---|---|
 | `kind` | The engine, a `GodotRuntimeKind` other than `libgodot`, such as `unreal`; each view of the provider names it as its `kind` |
 | `offered()` | Whether the user builds games with the engine, so that a folder without a project counts as its own |
 | `holdsProject(directory, signal)` | Whether a folder holds a project of the engine |
-| `open(agent, request, signal)` | Resolves the game that a request starts: its project, map, and picture size, the deadlines of its start and stop, and its `launch` |
+| `open(agent, request, signal)` | Resolves the game that a request starts: its project, map, and picture size, the deadlines of its start and stop, its `launch`, and optionally `stream`, the frames per second and the largest width of its frame stream in place of `streamFps` and `streamMaxWidth` |
 | `view(signal)`, `latest()`, `watch(listener)` | How ready the engine is, as a `GodotRuntimeView`: looked up now, as last known, and reported after each change |
 | `install(signal)` | Installs what is missing, or joins the running install, and returns the view once that ended |
 

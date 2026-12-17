@@ -3,24 +3,28 @@
 // `fake.json`, how the programs behave, and `fake.log`, what they were asked: one JSON line for each start and request.
 // - `xcode-select`, `xcrun`, and `xcodebuild` answer for an Xcode whose `xcode` is its folder ("" for none) and whose
 //   Metal compiler is there (`metal` is "there"), comes with a download ("downloads"), or never works ("missing").
-// - `RunUAT.sh` compiles the plugin (`plugin`) or packages a game (`package`), and `Build.sh` compiles a project's code
-//   (`build`): each prints its `stdout`, waits `delayMs`, writes what Unreal would unless `makes` is false, and exits
-//   with `exitCode`.
+// - `vswhere.exe` lists the installations of Visual Studio in `visualStudio`, or prints it when it is a text.
+// - `dotnet` runs Unreal's build tools, which go by the name of their library: `AutomationTool.dll` compiles the plugin
+//   (`plugin`) or packages a game (`package`), and `UnrealBuildTool.dll` compiles a project's code (`build`). Each prints
+//   its `stdout`, waits `delayMs`, writes what Unreal would unless `makes` is false, and exits with `exitCode`.
 // - `UnrealEditor-Cmd` is a game with `-game` and the editor without: each prints its `stdout`, then either exits with
 //   `exitBeforeHello` or connects, says hello, and answers requests as its section says.
 import { once } from 'node:events'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
-const [program, folder, ...args] = process.argv.slice(2)
+const [started, folder, ...given] = process.argv.slice(2)
+const dotnet = started === 'dotnet' || started === 'dotnet.exe'
+const [program, ...args] = dotnet ? [basename(given[0]), ...given.slice(1)] : [started, ...given]
 const config = JSON.parse(readFileSync(join(folder, 'fake.json'), 'utf8'))
 const record = entry => appendFileSync(join(folder, 'fake.log'), `${JSON.stringify(entry)}\n`)
 const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
 const print = text => new Promise(resolve => process.stdout.write(text, resolve))
 const option = name => args.find(arg => arg.startsWith(`-${name}=`))?.slice(name.length + 2)
 
-record({ program, args })
+const ENV = /^(?:DOTNET_(?:ROOT|ROLL_FORWARD|gcServer)|UBT_EXTRA_ARGS|VSLANG|uebp_\w+)$/u
+record({ program, args, ...dotnet ? { env: Object.fromEntries(Object.entries(process.env).filter(([name]) => ENV.test(name))) } : {} })
 
 /** Print, wait, and end as a section of the config says; `make` writes the files of a program that succeeded. */
 async function work(section = {}, make) {
@@ -157,7 +161,11 @@ switch (program) {
   case 'xcrun':
     process.exit((config.metal ?? 'there') === 'there' || existsSync(join(folder, 'metal')) ? 0 : 72)
     break
-  case 'RunUAT.sh':
+  case 'vswhere.exe':
+    await print(typeof config.visualStudio === 'string' ? config.visualStudio : JSON.stringify(config.visualStudio, null, 2))
+    process.exit(0)
+    break
+  case 'AutomationTool.dll':
     if (args[0] === 'BuildPlugin') {
       await work(config.plugin, () => {
         write(join(option('Package'), 'WasdEngine.uplugin'), '{}')
@@ -165,12 +173,17 @@ switch (program) {
       })
     } else {
       await work(config.package, () => {
-        write(join(option('stagingdirectory'), 'notes.txt'), '')
-        write(join(option('stagingdirectory'), 'Empty', 'notes.txt'), '')
-        write(join(option('stagingdirectory'), 'Mac', `Game-Mac-${option('clientconfig')}.app`, 'Contents', 'game'), option('clientconfig'))
+        const staged = option('stagingdirectory')
+        write(join(staged, 'notes.txt'), '')
+        write(join(staged, 'Empty', 'notes.txt'), '')
+        if (option('platform') === 'Mac') return write(join(staged, 'Mac', `Game-Mac-${option('clientconfig')}.app`, 'Contents', 'game'), option('clientconfig'))
+        write(join(staged, 'Windows', 'Engine', 'Extras', 'Redist', 'en-us', 'vc_redist.x64.exe'), '')
+        write(join(staged, 'Windows', 'Game', 'Content', 'Paks', 'game.pak'), '')
+        write(join(staged, 'Windows', 'Game.exe'), option('clientconfig'))
       })
     }
     break
-  case 'Build.sh': await work(config.build, () => {}); break
-  case 'UnrealEditor-Cmd': await (args.includes('-game') ? runGame(config.game) : runEditor(config.editor)); break
+  case 'UnrealBuildTool.dll': await work(config.build, () => {}); break
+  case 'UnrealEditor-Cmd':
+  case 'UnrealEditor-Cmd.exe': await (args.includes('-game') ? runGame(config.game) : runEditor(config.editor)); break
 }

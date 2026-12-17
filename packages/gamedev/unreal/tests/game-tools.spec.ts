@@ -98,7 +98,7 @@ describe('unreal_run', () => {
     expect(await failure(made, 'unreal_run')).toBe('Error: Compiling the C++ code of Race failed:\n/a/Racer.cpp:12:3: error: no member named Fly')
     await made.configure({})
     expect(text(await made.call('unreal_run'))).toContain('Race runs in Unreal Engine 5.9.0')
-    expect((await made.programs()).slice(-2)).toEqual(['Build.sh', 'UnrealEditor-Cmd'])
+    expect((await made.programs()).slice(-2)).toEqual(['UnrealBuildTool.dll', 'UnrealEditor-Cmd'])
   })
 })
 

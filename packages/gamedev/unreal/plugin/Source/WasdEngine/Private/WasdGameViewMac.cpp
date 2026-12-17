@@ -4,7 +4,7 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "IMetalDynamicRHI.h"
-#include "Misc/ScopeLock.h"
+#include "Misc/Optional.h"
 #include "RHICommandList.h"
 #include "RHIResources.h"
 #include "Rendering/SlateRenderer.h"
@@ -28,37 +28,23 @@ DEFINE_LOG_CATEGORY_STATIC(LogWasdGameView, Log, All);
 
 namespace
 {
-	/** Turn one row of the window's pixels into opaque BGRA. */
-	void ConvertRow(const uint32* Source, uint8* Target, const int32 Width, const MTLPixelFormat Format)
+	TOptional<EWasdPixels> PixelsOf(const MTLPixelFormat Format)
 	{
-		for (int32 Column = 0; Column < Width; ++Column, Target += 4)
+		switch (Format)
 		{
-			const uint32 Pixel = Source[Column];
-			uint32 First, Second, Third;
-			if (Format == MTLPixelFormatRGB10A2Unorm || Format == MTLPixelFormatBGR10A2Unorm)
-			{
-				First = (Pixel & 1023) >> 2;
-				Second = (Pixel >> 10 & 1023) >> 2;
-				Third = (Pixel >> 20 & 1023) >> 2;
-			}
-			else
-			{
-				First = Pixel & 255;
-				Second = Pixel >> 8 & 255;
-				Third = Pixel >> 16 & 255;
-			}
-			const bool bBlueFirst = Format == MTLPixelFormatBGR10A2Unorm || Format == MTLPixelFormatBGRA8Unorm || Format == MTLPixelFormatBGRA8Unorm_sRGB;
-			Target[0] = static_cast<uint8>(bBlueFirst ? First : Third);
-			Target[1] = static_cast<uint8>(Second);
-			Target[2] = static_cast<uint8>(bBlueFirst ? Third : First);
-			Target[3] = 255;
+		case MTLPixelFormatBGRA8Unorm: case MTLPixelFormatBGRA8Unorm_sRGB: return EWasdPixels::Bgra8;
+		case MTLPixelFormatRGBA8Unorm: case MTLPixelFormatRGBA8Unorm_sRGB: return EWasdPixels::Rgba8;
+		case MTLPixelFormatBGR10A2Unorm: return EWasdPixels::Bgr10A2;
+		case MTLPixelFormatRGB10A2Unorm: return EWasdPixels::Rgb10A2;
+		default: return {};
 		}
 	}
 
-	class FMacGameView final : public FWasdGameView
+	/** Copies each frame into the layer and into memory with one command buffer of Metal's. */
+	class FLayerGameView final : public FWasdGameView
 	{
 	public:
-		explicit FMacGameView(const SWindow& InWindow) : Window(&InWindow)
+		FLayerGameView(const SWindow& InWindow, TFunction<void()> InOnFrame) : FWasdGameView(MoveTemp(InOnFrame)), Window(&InWindow)
 		{
 			id<MTLDevice> Device = (__bridge id<MTLDevice>)GetIMetalDynamicRHI()->RHIGetDevice();
 			dispatch_sync(dispatch_get_main_queue(), ^{
@@ -73,10 +59,10 @@ namespace
 				Context.layer = Layer;
 				[CATransaction flush];
 			});
-			Handle = FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddRaw(this, &FMacGameView::OnFrame);
+			Handle = FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddRaw(this, &FLayerGameView::CopyFrame);
 		}
 
-		virtual ~FMacGameView() override
+		virtual ~FLayerGameView() override
 		{
 			if (FSlateApplication::IsInitialized() && FSlateApplication::Get().GetRenderer() != nullptr)
 			{
@@ -88,9 +74,9 @@ namespace
 			{
 				FPlatformProcess::Sleep(0.001f);
 			}
-			for (FSlot& Slot : Slots)
+			for (id<MTLBuffer> Buffer : Buffers)
 			{
-				[Slot.Buffer release];
+				[Buffer release];
 			}
 			Context.layer = nil;
 			[Context release];
@@ -99,49 +85,10 @@ namespace
 
 		virtual uint32 LayerContext() const override { return Context.contextId; }
 		virtual void SetPresenting(const bool bPresent) override { bPresenting = bPresent; }
-		virtual uint64 LatestFrame() const override { return Newest; }
-
-		virtual bool Read(FWasdPicture& Picture) override
-		{
-			FSlot* Slot;
-			{
-				FScopeLock Scope(&Lock);
-				if (Latest == INDEX_NONE)
-				{
-					return false;
-				}
-				Slot = &Slots[Latest];
-				++Slot->Readers;
-			}
-			Picture.Width = Slot->Width;
-			Picture.Height = Slot->Height;
-			Picture.Frame = Slot->Frame;
-			Picture.Pixels.SetNumUninitialized(static_cast<int64>(Slot->Width) * Slot->Height * 4);
-			const uint32* Source = static_cast<const uint32*>(Slot->Buffer.contents);
-			for (int32 Row = 0; Row < Slot->Height; ++Row)
-			{
-				ConvertRow(Source + static_cast<int64>(Row) * Slot->Width, Picture.Pixels.GetData() + static_cast<int64>(Row) * Slot->Width * 4, Slot->Width, Slot->Format);
-			}
-			FScopeLock Scope(&Lock);
-			--Slot->Readers;
-			return true;
-		}
 
 	private:
-		/** One copy of a frame in memory that the processor reads. */
-		struct FSlot
-		{
-			id<MTLBuffer> Buffer = nil;
-			int32 Width = 0;
-			int32 Height = 0;
-			MTLPixelFormat Format = MTLPixelFormatInvalid;
-			uint64 Frame = 0;
-			int32 Readers = 0;
-			bool bWriting = false;
-		};
-
 		/** Called on the rendering thread once Slate drew a window, before the window would show it. */
-		void OnFrame(SWindow& Drawn, ISlateViewportProvider& Provider)
+		void CopyFrame(SWindow& Drawn, ISlateViewportProvider& Provider)
 		{
 			FTextureRHIRef Texture = Provider.GetBackBufferResource();
 			if (&Drawn != Window || !Texture.IsValid())
@@ -152,7 +99,7 @@ namespace
 			FRHICommandListImmediate::Get().EnqueueLambda([this, Texture, Frame = GFrameCounterRenderThread](FRHICommandListImmediate&)
 			{
 				id<MTLTexture> Source = (__bridge id<MTLTexture>)Texture->GetNativeResource();
-				if (Source == nil || Source.pixelFormat == MTLPixelFormatRGBA16Float)
+				if (Source == nil || !PixelsOf(Source.pixelFormat).IsSet())
 				{
 					--FramesOnGpu;
 					return;
@@ -183,109 +130,84 @@ namespace
 				[CATransaction flush];
 			}
 			id<CAMetalDrawable> Drawable = bPresenting ? [Layer nextDrawable] : nil;
-			FSlot* Slot = ClaimSlot(Queue.device, Source, Frame);
-			if (Drawable == nil && Slot == nullptr)
+			const NSUInteger RowBytes = Source.width * 4;
+			const int32 Index = ClaimBuffer(Queue.device, RowBytes * Source.height);
+			if (Drawable == nil && Index == INDEX_NONE)
 			{
 				--FramesOnGpu;
 				return;
 			}
-			id<MTLCommandBuffer> Buffer = [Queue commandBuffer];
-			id<MTLBlitCommandEncoder> Blit = [Buffer blitCommandEncoder];
+			id<MTLCommandBuffer> Commands = [Queue commandBuffer];
+			id<MTLBlitCommandEncoder> Blit = [Commands blitCommandEncoder];
 			if (Drawable != nil)
 			{
 				[Blit copyFromTexture:Source toTexture:Drawable.texture];
 			}
-			if (Slot != nullptr)
+			FCopy InMemory;
+			if (Index != INDEX_NONE)
 			{
 				[Blit copyFromTexture:Source sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(Source.width, Source.height, 1)
-					toBuffer:Slot->Buffer destinationOffset:0 destinationBytesPerRow:Source.width * 4 destinationBytesPerImage:Source.width * Source.height * 4];
+					toBuffer:Buffers[Index] destinationOffset:0 destinationBytesPerRow:RowBytes destinationBytesPerImage:RowBytes * Source.height];
+				InMemory.Pixels = static_cast<const uint32*>(Buffers[Index].contents);
+				InMemory.Pitch = InMemory.Width = static_cast<int32>(Source.width);
+				InMemory.Height = static_cast<int32>(Source.height);
+				InMemory.Format = PixelsOf(Source.pixelFormat).GetValue();
+				InMemory.Frame = Frame;
 			}
 			[Blit endEncoding];
-			[Buffer addCompletedHandler:^(id<MTLCommandBuffer>) {
-				if (Slot != nullptr)
+			[Commands addCompletedHandler:^(id<MTLCommandBuffer>) {
+				if (Index != INDEX_NONE)
 				{
-					FinishSlot(*Slot);
+					FinishCopy(Index, InMemory);
 				}
 				--FramesOnGpu;
 			}];
 			if (Drawable != nil)
 			{
-				[Buffer presentDrawable:Drawable];
+				[Commands presentDrawable:Drawable];
 			}
-			[Buffer commit];
+			[Commands commit];
 		}
 
-		/** Pick a slot that nobody reads or writes and that does not hold the newest frame. */
-		FSlot* ClaimSlot(id<MTLDevice> Device, id<MTLTexture> Source, const uint64 Frame)
+		/** @return the index of a claimed copy whose buffer has the size, or INDEX_NONE. */
+		int32 ClaimBuffer(id<MTLDevice> Device, const NSUInteger Bytes)
 		{
-			FScopeLock Scope(&Lock);
-			for (int32 Index = 0; Index < UE_ARRAY_COUNT(Slots); ++Index)
+			const int32 Index = ClaimCopy();
+			if (Index == INDEX_NONE)
 			{
-				FSlot& Slot = Slots[Index];
-				if (Index == Latest || Slot.bWriting || Slot.Readers > 0)
-				{
-					continue;
-				}
-				const int32 Width = static_cast<int32>(Source.width);
-				const int32 Height = static_cast<int32>(Source.height);
-				if (Slot.Buffer == nil || Slot.Width != Width || Slot.Height != Height)
-				{
-					[Slot.Buffer release];
-					Slot.Buffer = [Device newBufferWithLength:static_cast<NSUInteger>(Width) * Height * 4 options:MTLResourceStorageModeShared];
-					Slot.Width = Width;
-					Slot.Height = Height;
-				}
-				if (Slot.Buffer == nil)
-				{
-					return nullptr;
-				}
-				Slot.Format = Source.pixelFormat;
-				Slot.Frame = Frame;
-				Slot.bWriting = true;
-				return &Slot;
+				return INDEX_NONE;
 			}
-			return nullptr;
-		}
-
-		void FinishSlot(FSlot& Slot)
-		{
-			FScopeLock Scope(&Lock);
-			Slot.bWriting = false;
-			if (Slot.Frame >= Newest)
+			if (Buffers[Index] == nil || Buffers[Index].length != Bytes)
 			{
-				Latest = static_cast<int32>(&Slot - Slots);
-				Newest = Slot.Frame;
+				[Buffers[Index] release];
+				Buffers[Index] = [Device newBufferWithLength:Bytes options:MTLResourceStorageModeShared];
 			}
+			if (Buffers[Index] == nil)
+			{
+				DropCopy(Index);
+				return INDEX_NONE;
+			}
+			return Index;
 		}
 
 		const SWindow* Window;
 		FDelegateHandle Handle;
 		CAMetalLayer* Layer = nil;
 		CAContext* Context = nil;
-		FCriticalSection Lock;
-		FSlot Slots[4];
-		int32 Latest = INDEX_NONE;
-		std::atomic<uint64> Newest{0};
+		id<MTLBuffer> Buffers[MaxCopies] = {};
 		std::atomic<int32> FramesOnGpu{0};
 		std::atomic<bool> bPresenting{true};
 	};
 }
 
-TUniquePtr<FWasdGameView> FWasdGameView::Create(const TSharedRef<SWindow>& Window)
+TUniquePtr<FWasdGameView> CreateWasdLayerView(const SWindow& Window, TFunction<void()> InOnFrame)
 {
-	if (!IsRHIMetal() || FSlateApplication::Get().GetRenderer() == nullptr)
+	if (!IsRHIMetal())
 	{
 		UE_LOG(LogWasdGameView, Error, TEXT("The game does not render with Metal, so WASD Engine cannot show it."));
 		return nullptr;
 	}
-	return MakeUnique<FMacGameView>(*Window);
-}
-
-#else
-
-TUniquePtr<FWasdGameView> FWasdGameView::Create(const TSharedRef<SWindow>&)
-{
-	return nullptr;
+	return MakeUnique<FLayerGameView>(Window, MoveTemp(InOnFrame));
 }
 
 #endif

@@ -9,7 +9,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
-import { EngineStatus, engineStatusText, UNREAL_DOWNLOAD_URL, XCODE_URL } from '../src/client/EngineStatus.tsx'
+import { EngineStatus, engineStatusText, NEEDS } from '../src/client/EngineStatus.tsx'
 import { EnginesRow, type EnginesRowProps } from '../src/client/EnginesRow.tsx'
 import { EnginesStep, type EnginesStepProps } from '../src/client/EnginesStep.tsx'
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
@@ -40,6 +40,10 @@ describe('an engine\'s status', () => {
     ['Installs when you pick it', GODOT],
     ['Install version 5.9 from Epic Games. WASD Engine finds it by itself.', UNREAL],
     ['Install Xcode from the App Store and open it once.', { id: 'unreal', state: 'missing', needs: 'xcode' }],
+    [
+      'Install or update Visual Studio with the workloads for C++ desktop apps, C++ games, and .NET desktop apps, and the individual component MSVC Build Tools v14.50 for x64/x86.',
+      { id: 'unreal', state: 'missing', needs: 'visualStudio' },
+    ],
     ['Installing…', { id: 'godot', state: 'installing' }],
     ['Installing…', progress({ phase: 'downloading' })],
     ['Installing…', progress({ phase: 'downloading', receivedBytes: 5, totalBytes: 0 })],
@@ -82,7 +86,8 @@ describe('an engine\'s status', () => {
     }
     const failed: GameEngineView = { id: 'godot', state: 'failed', message: 'No space left.\nFree some.' }
     const xcode: GameEngineView = { id: 'unreal', state: 'missing', needs: 'xcode' }
-    for (const engine of [failed, UNREAL, xcode]) expect(show(engine, false).querySelector('a, button')).toBeNull()
+    const visualStudio: GameEngineView = { id: 'unreal', state: 'missing', needs: 'visualStudio' }
+    for (const engine of [failed, UNREAL, xcode, visualStudio]) expect(show(engine, false).querySelector('a, button')).toBeNull()
 
     show(failed, true)
     // The line is cut after its first lines; the hover text holds all of it.
@@ -95,10 +100,11 @@ describe('an engine\'s status', () => {
     const links = [screen.getByRole('link', { name: 'Get it from Epic Games' })]
     show(xcode, true)
     links.push(screen.getByRole('link', { name: 'Get Xcode' }))
-    expect(links.map(link => [link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel')])).toEqual([
-      [UNREAL_DOWNLOAD_URL, '_blank', 'noreferrer noopener'],
-      [XCODE_URL, '_blank', 'noreferrer noopener'],
-    ])
+    show(visualStudio, true)
+    links.push(screen.getByRole('link', { name: 'Get Visual Studio' }))
+    expect(links.map(link => [link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel')])).toEqual(
+      [NEEDS.engine, NEEDS.xcode, NEEDS.visualStudio].map(({ url }) => [url, '_blank', 'noreferrer noopener']),
+    )
   })
 })
 

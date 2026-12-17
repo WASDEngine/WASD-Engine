@@ -11,7 +11,7 @@ const GUIDE = [
   '4. Write the game\'s logic in Blueprints through unreal_edit, or in C++ in a project made with cpp true: put classes under Source, and the next run or edit compiles them and reports the compiler\'s errors.',
   '5. Test with unreal_play: it restarts the game when files changed, then plays your steps with keys, mouse, and code, and shows the shots. Test a whole feature per call and fix every error it reports. Its python sets properties by assignment, such as pc.show_mouse_cursor = True: set_editor_property counts as an edit in the editor and resets parts of a running object. unreal_run only starts the game.',
   'Unreal measures in centimeters, with Z up and X forward; rotations are roll, pitch, yaw in degrees. The first start of a project takes minutes while shaders compile; later ones take seconds.',
-  'Unreal games cannot yet be shared or released on WASD Engine, use its add-ons or multiplayer servers, or be recorded: unreal_package makes a Mac app.',
+  'Unreal games cannot yet be shared or released on WASD Engine, use its add-ons or multiplayer servers, or be recorded: unreal_package makes an app on a Mac and a folder with an .exe on Windows.',
 ]
 
 describe('the guide', () => {
