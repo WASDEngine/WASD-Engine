@@ -2,12 +2,12 @@
  * Keep the teardown of an HTTP/2 session from ending a `dsh` process through a stream that nothing listens to.
  *
  * undici 8, which Node 26 bundles for its built-in `fetch`, negotiates HTTP/2 by default. When the response HEADERS of
- * a request that undici already aborted arrive, Node creates a new `ClientHttp2Stream` for them (nodejs/undici#6143;
- * `onSessionHeaders` in Node's HTTP/2 core). Nothing listens to that orphan or reads it, so it stays in the session's
- * streams, and whatever ends the session destroys it with an error: undici's `InformationalError('socket idle timeout')`
- * once the session stays idle for its keep-alive timeout, a GOAWAY, the server closing or resetting the connection, a
- * session error, an unanswered PING, or `dispatcher.destroy(error)`. The error is uncaught, and the launcher's
- * fail-loud handler exits the process.
+ * a request that undici already aborted arrive, Node before 24.24.0 and 26.15.0 (nodejs/node#67372) creates a new
+ * `ClientHttp2Stream` for them (nodejs/undici#6143; `onSessionHeaders` in Node's HTTP/2 core). Nothing listens to that
+ * orphan or reads it, so it stays in the session's streams, and whatever ends the session destroys it with an error:
+ * undici's `InformationalError('socket idle timeout')` once the session stays idle for its keep-alive timeout, a
+ * GOAWAY, the server closing or resetting the connection, a session error, an unanswered PING, or
+ * `dispatcher.destroy(error)`. The error is uncaught, and the launcher's fail-loud handler exits the process.
  *
  * The guard gives every client HTTP/2 stream an `error` listener as Node creates it, whichever dispatcher opened the
  * session. Node announces a stream that `request()` creates with its request headers, which always hold `:method`: its

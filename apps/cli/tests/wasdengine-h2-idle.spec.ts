@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { execa } from 'execa'
+import { satisfies } from 'semver'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { materializeTlsFixture, type TlsFixture } from '../../../packages/host/webserver/tests/tls-fixture.ts'
 import { installH2IdleGuard, isH2IdleTimeout } from '../src/wasdengine-h2-idle.ts'
@@ -22,6 +23,13 @@ const tsxLoader = import.meta.resolve('tsx/esm')
 const childEntry = fileURLToPath(new URL('./fixtures/wasdengine-h2-idle-client.ts', import.meta.url))
 const CHILD_TIMEOUT_MS = 30_000
 const streamCreated = diagnosticsChannel.channel('http2.client.stream.created')
+
+/**
+ * Whether this Node creates a stream for the response of a request that undici aborted. undici closes and at once
+ * destroys the request's stream. Since 24.24.0 and 26.15.0 Node then sends the reset that the stream still owes
+ * (nodejs/node#67372), so the session drops the response, and its teardown finds no stream to fail.
+ */
+const abortLeavesOrphan = satisfies(process.versions.node, '<24.24.0 || >=25.0.0 <26.15.0')
 
 function idleTimeout(): Error {
   return Object.assign(new Error('socket idle timeout'), { name: 'InformationalError', code: 'UND_ERR_INFO' })
@@ -78,7 +86,7 @@ describe('HTTP/2 idle guard', () => {
       return { exitCode, stdout, stderr }
     }
 
-    it('ends an unguarded process with the teardown error emitted on the stream Node created for the aborted request\'s response', async () => {
+    it.runIf(abortLeavesOrphan)('ends an unguarded process with the teardown error emitted on the stream Node created for the aborted request\'s response', async () => {
       const result = await runChild('unguarded')
       expect(result.exitCode).toBe(1)
       expect(result.stderr).toContain('InformationalError: socket idle timeout')
