@@ -138,7 +138,7 @@ provider `unreal` 通过 [WASD Engine 的 MCP 服务器](../game-mcp/README.zh.m
 <a id="epics-license"></a>
 ### Epic Games 的许可条款
 
-用户安装 Unreal Engine 时接受 Epic Games 的许可条款，这些条款也适用于用户通过 WASD Engine 对它的使用。每次启动时，引擎供 agent 使用的工具都会输出：它们发送给语言模型的内容是 Epic 的“Licensed Technology”，用户必须确保模型的提供方不用它训练（《Unreal Engine 最终用户许可协议》第 6(e) 条）。WASD Engine 的分发内容不含引擎的任何部分，只含 `plugin/`，即本包自己的插件的源代码。
+用户安装 Unreal Engine 时接受 Epic Games 的许可条款，这些条款也适用于用户通过 WASD Engine 对它的使用。每次启动时，引擎供 agent 使用的工具都会输出：它们发送给语言模型的内容是 Epic 的“Licensed Technology”，用户必须确保模型的提供方不用它训练。它们援引《Unreal Engine 最终用户许可协议》第 6(e) 条，而 2026 年 12 月 10 日版的协议没有这一条。WASD Engine 的分发内容不含引擎的任何部分，只含 `plugin/`，即本包自己的插件的源代码。
 
 -----
 

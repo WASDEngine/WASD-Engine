@@ -138,7 +138,7 @@ Every game and editor connects to the plugin over a loopback port with a random 
 <a id="epics-license"></a>
 ### Epic Games' license
 
-The user accepts Epic Games' license when they install Unreal Engine, and it applies to what they do with it through WASD Engine. At each start, the engine's tools for agents print that what they send to a language model is Epic's "Licensed Technology", and that the user must ensure that the model's provider does not train on it (section 6(e) of the Unreal Engine End User License Agreement). WASD Engine adds no part of the engine to its own distribution: only `plugin/`, the source code of this package's own plugin.
+The user accepts Epic Games' license when they install Unreal Engine, and it applies to what they do with it through WASD Engine. At each start, the engine's tools for agents print that what they send to a language model is Epic's "Licensed Technology", and that the user must ensure that the model's provider does not train on it. They cite section 6(e) of the Unreal Engine End User License Agreement, which the agreement of December 10, 2026 does not have. WASD Engine adds no part of the engine to its own distribution: only `plugin/`, the source code of this package's own plugin.
 
 -----
 
