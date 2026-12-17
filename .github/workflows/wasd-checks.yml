@@ -203,8 +203,10 @@ jobs:
         id: install
         run: pnpm install --frozen-lockfile
 
+      # The artifacts alone: the checks job's complete build type-checks the tests and scripts of every commit. Its two
+      # type checks run at once and outgrow the runner's 7 GB, and here they took a slow runner 45 minutes more.
       - name: Build
-        run: pnpm run build
+        run: pnpm run build:artifacts
 
       # The optional dependency imports and plugin entry exports gates outgrow Node's default heap on the 7 GB
       # runner, so, as in the documentation checks, each gate gets a 4 GB heap, and they run one at a time to fit.
@@ -248,8 +250,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # The artifacts alone, as in the static job.
       - name: Build
-        run: pnpm run build
+        run: pnpm run build:artifacts
 
       # Every spec launches Playwright's Chromium headless, which runs its headless shell alone: the job installs that,
       # at the version of the Web frontend's Playwright.
