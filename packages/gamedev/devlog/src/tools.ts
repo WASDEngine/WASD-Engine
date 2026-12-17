@@ -138,7 +138,7 @@ export function devlogMcpTool(devlog: Devlog): ToolDefinition {
       project: {
         type: 'string',
         required: true,
-        description: `Absolute path of the game project's folder, which holds ${DEVLOG_FOLDER}/, such as the folder that holds project.godot.`,
+        description: `Absolute path of the game project's folder, which holds ${DEVLOG_FOLDER}/, such as the folder that holds project.godot or the .uproject file.`,
       },
       title: TITLE,
       details: DETAILS,

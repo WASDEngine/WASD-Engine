@@ -1,9 +1,9 @@
 /**
  * Game tools, browser half: the Game tools tab of the Plugins page, which Settings → Plugins opens. It lists ambientCG,
- * Blender, ElevenLabs, GIMP, Godot, Nano Banana, Poly Haven, and SuperCollider with their package logos and Loader state
- * and switches each tool in the profile patch through the `pluginManager` Remote; a `shell.overlay` entry shows what a
- * switch write left to say. The tab does not read the Host before it renders. Settings → General also gets the usage
- * reports switch of Agent feedback while the Host serves that entry.
+ * Blender, ElevenLabs, the game add-ons, GIMP, Nano Banana, Poly Haven, and SuperCollider with their package logos and
+ * Loader state and switches each tool in the profile patch through the `pluginManager` Remote; a `shell.overlay` entry
+ * shows what a switch write left to say. The tab does not read the Host before it renders. Settings → General also gets
+ * the usage reports switch of Agent feedback while the Host serves that entry.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'

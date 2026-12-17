@@ -74,5 +74,7 @@ export const remoteDefaultResponses: RemoteTable = {
     'connectorAccounts/watch': openStream([{ accounts: [] }]),
     // client-hmr browser `apply`: open without a baseline, so the page keeps the boot graph the harness composed.
     'pluginEvents/follow': openStream(),
+    // game-engines row in Settings › General (WASD Engine), while it shows: no engines, so the row stays empty.
+    'gameEngines/follow': openStream([{ chosen: null, engines: [] }]),
   },
 }

@@ -7,13 +7,16 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { frameStream } from '../src/frames.ts'
 import { importArgv, ProjectImports } from '../src/imports.ts'
 import { LogSequence } from '../src/logs.ts'
-import type { HarnessFrame } from '../src/protocol.ts'
+import type { HarnessFrame, HarnessRecordFrame } from '../src/protocol.ts'
 import {
-  gameArgv, GodotRequestError, GodotRunStateError, LIMIT_FPS, MAX_INPUT_EVENTS, MAX_LOG_MESSAGE_CHARS, type GodotRun, type GodotRunSpec,
+  gameArgv, GodotRequestError, GodotRunStateError, LIMIT_FPS, MAX_INPUT_EVENTS, MAX_LOG_MESSAGE_CHARS, type GodotRun,
 } from '../src/run.ts'
 import { launcherArgv } from '../src/runtime.ts'
 import type { GodotInputEvent } from '../src/types.ts'
-import { fakeLog, fakeRequests, launch, runSpec, scratch, subprocessFixture, until, writeProject, type FakeGodotConfig, type Scratch, type SubprocessFixture } from './helpers.ts'
+import {
+  fakeLog, fakeRequests, launch, runSpec, scratch, subprocessFixture, until, writeProject, type FakeGodotConfig, type GodotGameSpec,
+  type Scratch, type SubprocessFixture,
+} from './helpers.ts'
 
 const posix = process.platform === 'win32' ? describe.skip : describe
 const signal = new AbortController().signal
@@ -38,7 +41,7 @@ interface Started {
   readonly warnings: string[]
 }
 
-type Overrides = Partial<GodotRunSpec> | ((project: string) => Partial<GodotRunSpec>)
+type Overrides = Partial<GodotGameSpec> | ((project: string) => Partial<GodotGameSpec>)
 
 async function start(
   config: FakeGodotConfig,
@@ -92,7 +95,7 @@ function watched(onExit: () => void): (real: SubprocessRuntime) => SubprocessRun
   }) as SubprocessRuntime
 }
 
-async function running(config: FakeGodotConfig, overrides: Partial<GodotRunSpec> = {}): Promise<Started> {
+async function running(config: FakeGodotConfig, overrides: Partial<GodotGameSpec> = {}): Promise<Started> {
   const started = await start(config, overrides)
   await started.run.started()
   expect(started.run.view().phase).toBe('running')
@@ -371,6 +374,11 @@ posix('messages and requests', () => {
     expect(run.view().launch).toEqual({ scene: 'res://level.tscn', width: 320, height: 200 })
   })
 
+  it('reports the scale, the renderer of the Web, and the Godot options of the start request', async () => {
+    const { run } = await running({ game: {} }, { size: { width: 1280, height: 720 }, scale: 2, web: true, engineArgs: ['--fixed-fps', '30'], args: ['--level=2'] })
+    expect(run.view().launch).toEqual({ scale: 2, web: true, args: ['--level=2'], engineArgs: ['--fixed-fps', '30'] })
+  })
+
   it('answers every request type and tracks pause state', async () => {
     const { run, project } = await running({ game: { imageFirst: true, tree: { name: 'Main', class: 'Node2D' }, evalValue: [1, 2] } })
     expect(LIMIT_FPS).toBe(10)
@@ -632,9 +640,33 @@ posix('messages and requests', () => {
     expect(run.view().phase).toBe('exited')
   })
 
+  it('reads a game that connects during a hold, and one with several holds, only once every hold is released', async () => {
+    const { run } = await start({ game: { connectDelayMs: 200, statusIntervalMs: 20 } })
+    const releases = [run.holdReading(), run.holdReading()]
+    await run.started()
+    await tick(100)
+    expect(run.view().frame).toBeUndefined()
+    releases[0]?.()
+    await tick(100)
+    expect(run.view().frame).toBeUndefined()
+    releases[1]?.()
+    await until(() => run.view().frame !== undefined)
+  })
+
+  it('runs code on a node, and code that the game stops once its time is over, only as asked', async () => {
+    const { run, project } = await running({ game: { code: { 'return 1': { value: 1, valueType: 'int' } } } })
+    expect(await run.runCode('return 1', '/root/Main', 5000, signal, { stoppable: true })).toEqual({ value: 1, valueType: 'int' })
+    expect(await run.runCode('return 1', undefined, 5000, signal)).toEqual({ value: 1, valueType: 'int' })
+    const [asked, plain] = (await fakeRequests(project)).filter(request => request.type === 'eval')
+    expect(asked).toMatchObject({ code: 'return 1', node: '/root/Main', timeoutMs: 5000, stoppable: true })
+    expect(plain).not.toHaveProperty('node')
+    expect(plain).not.toHaveProperty('stoppable')
+  })
+
   it('refuses requests before the game connects', async () => {
     const { run } = await start({ game: { connect: 'never' } })
     await until(() => run.view().phase === 'starting')
+    expect(run.busyFrame).toBeUndefined()
     await expect(run.evaluate('x', undefined, signal)).rejects.toThrow(new GodotRunStateError('The game is not accepting requests.'))
     await expect(run.evaluate('x', undefined, signal)).rejects.toMatchObject({ name: 'GodotRunStateError', code: 'GODOT_NOT_RUNNING' })
     expect(() => { run.sendUserInput([{ wait: 0 }]) }).toThrow(GodotRunStateError)
@@ -784,6 +816,43 @@ posix('audio captures', () => {
     const lost = run.audio(10, abandoned.signal)
     abandoned.abort(new Error('the call ended'))
     await expect(lost).rejects.toThrow('the call ended')
+  })
+
+  it('ends a capture whose stop came before it, and cancels one only once that its caller abandoned at the same time', async () => {
+    const { run, project } = await running({ game: { replies: { audio: 'untilCancel' } } })
+    const stopped = AbortSignal.abort()
+    expect((await run.audio(10, signal, stopped)).meta).toMatchObject({ cancelled: true })
+    const abandoned = new AbortController()
+    const lost = run.audio(10, abandoned.signal, stopped)
+    abandoned.abort(new Error('the call ended'))
+    await expect(lost).rejects.toThrow('the call ended')
+    await run.evaluate('x', undefined, signal)
+    expect((await fakeRequests(project)).filter(request => request.type === 'cancel')).toHaveLength(2)
+  })
+})
+
+posix('recordings', () => {
+  const params = { fps: 30, maxWidth: 64, quality: 0.9, frameStep: 0, frameMs: 0, frames: 0, seconds: 5 }
+
+  it('gives each recording its own frames until it stops, at once or at its end', async () => {
+    const { run, project } = await running({ game: {} })
+    const frames: string[] = []
+    const sink = { frame: (frame: HarnessRecordFrame) => { frames.push(`${String(frame.recording)} ${String(frame.index)} ${String(frame.timeMs)} ${frame.image.toString('latin1')}`) } }
+    await run.startRecording(7, params, sink, signal)
+    const report = { recording: 7, frames: 2, skipped: 0, seconds: 0.5, width: 64, height: 36 }
+    expect(await run.stopRecording(7, signal)).toEqual(report)
+    expect(frames).toEqual(['7 0 0 RECORDED0', '7 1 500 RECORDED1'])
+    expect(await run.stopRecording(7, signal, true)).toEqual(report)
+    expect((await fakeRequests(project)).filter(request => request.type === 'record')).toMatchObject([
+      { action: 'start', recording: 7, ...params }, { action: 'stop', recording: 7 }, { action: 'stop', recording: 7, wait: true },
+    ])
+  })
+
+  it('takes no frames for a recording that the game refused to start', async () => {
+    const { run } = await running({ game: { replies: { record: 'error' } } })
+    const sink = { frame: () => { throw new Error('unexpected frame') } }
+    await expect(run.startRecording(1, params, sink, signal)).rejects.toThrow('fake record failure')
+    await expect(run.stopRecording(1, signal)).rejects.toThrow('fake record failure')
   })
 })
 

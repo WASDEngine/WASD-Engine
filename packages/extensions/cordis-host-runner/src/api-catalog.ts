@@ -2457,6 +2457,52 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'gameEngines',
+    summary: 'Host owner of the choice of game engines and of their installation.',
+    description: 'Host owner of the choice of game engines and of their installation.',
+    methods: [
+      {
+        signature: 'provide(provider: GameEngineProvider): () => void',
+        description: 'Register how an engine installs. A chosen engine that is missing starts to install at once.',
+        parameters: [{ name: 'provider', description: 'the engine\'s installation.' }],
+        returns: 'the disposer that withdraws it.',
+        throws: ['{Error} when a provider of the same engine is registered.'],
+      },
+      {
+        signature: 'chosen(): readonly GameEngineId[] | undefined',
+        description: 'The engines the user chose.',
+        parameters: [],
+        returns: 'them in display order, or undefined before a choice.',
+      },
+      {
+        signature: 'offers(id: GameEngineId): boolean',
+        description: 'Whether agents get the engine\'s tools: the user chose it, or chose nothing yet and the engine is Godot.',
+        parameters: [{ name: 'id', description: 'the engine.' }],
+        returns: 'whether its plugin offers its tools.',
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) async* follow(signal: AbortSignal): AsyncIterable<GameEnginesView>',
+        description: 'Follow the choice and the engines for the window.',
+        parameters: [{ name: 'signal', description: 'stream cancellation.' }],
+        returns: 'the current view, then the view after each change, until cancelled or the plugin is disposed.',
+      },
+      {
+        signature: '@Remote async choose(engines: GameEngineId[]): Promise<void>',
+        description: 'Save the engines the user builds games with. Each one that is missing installs at once, and agents get the tools of exactly these engines from their next step on.',
+        parameters: [{ name: 'engines', description: 'at least one engine.' }],
+        returns: 'once the choice is saved.',
+        throws: ['{RemoteError} `gateway/bad-request` for no engine, and `game-engines/settings-unavailable` when the Host runs no Settings service or the plugin has no profile entry.'],
+      },
+      {
+        signature: '@Remote async installEngine(id: GameEngineId, signal: AbortSignal): Promise<GameEngineView>',
+        description: 'Install an engine, or join its running installation, such as again after one failed.',
+        parameters: [{ name: 'id', description: 'the engine.' }, { name: 'signal', description: 'ends this wait; the installation continues.' }],
+        returns: 'the engine once the installation settled.',
+        throws: ['{RemoteError} `gateway/bad-request` for an engine that no plugin provides.'],
+      },
+    ],
+  },
+  {
     key: 'gameMcp',
     summary: 'Owner of the MCP endpoint, its game tool providers, and the connected agents\' Sessions.',
     description: 'Owner of the MCP endpoint, its game tool providers, and the connected agents\' Sessions.',
@@ -2589,8 +2635,35 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Host owner of Godot runs: tools for the agent, a Remote for the Game tab, and the frame stream.',
     methods: [
       {
+        signature: 'registerEngine(provider: GameEngineProvider): () => void',
+        description: 'Register another engine, whose games then run in the Game tab as Godot\'s do. For other Host plugins.',
+        parameters: [{ name: 'provider', description: 'how the engine finds, starts, and installs.' }],
+        returns: 'the disposer that withdraws it; its running games go on.',
+        throws: ['{Error} when a provider of the same engine is registered.'],
+      },
+      {
+        signature: 'session(agent: Agent): GodotSession',
+        description: 'The Session\'s game, log, and screenshot state, for another engine\'s own tools.',
+        parameters: [{ name: 'agent', description: 'the Session\'s live Agent.' }],
+        returns: 'the state, whose `run` may be a game of any engine.',
+        throws: ['{GodotSessionError} when the Agent is not live.'],
+      },
+      {
+        signature: 'async startGame(agent: Agent, kind: OtherEngineKind, request: GodotRunRequest, signal: AbortSignal): Promise<GodotRun>',
+        description: 'Start or restart the Session\'s game with another engine, for that engine\'s own tools, and wait until it runs or has ended.',
+        parameters: [{ name: 'agent', description: 'the Session\'s live Agent.' }, { name: 'kind', description: 'the engine, which a plugin registered.' }, { name: 'request', description: 'project, map, picture size, and arguments; without `muted`, `agentRunsMuted` decides.' }, { name: 'signal', description: 'cancellation; it ends the wait, and the game goes on for the Session.' }],
+        returns: 'the run.',
+        throws: ['{GodotUnavailableError} when no plugin registered the engine.', 'what the engine\'s `open` throws when it cannot start the game.'],
+      },
+      {
+        signature: 'async stopGame(agent: Agent): Promise<void>',
+        description: 'Stop the Session\'s game, whichever engine runs it, for another engine\'s own tools.',
+        parameters: [{ name: 'agent', description: 'the Session\'s live Agent.' }],
+        returns: 'after the game ended.',
+      },
+      {
         signature: '@Remote({ mode: \'stream\' }) follow(sessionId: SessionId, signal: AbortSignal): AsyncIterable<GodotFollowItem>',
-        description: 'Follow the Session\'s game for the Game tab, without resuming the Session: a Session without a live Agent reports no run until its Agent starts one.',
+        description: 'Follow the Session\'s game for the Game tab, without resuming the Session: a Session without a live Agent reports no run until its Agent starts one. The runtime is that of the engine whose project the Session\'s folder holds.',
         parameters: [{ name: 'sessionId', description: 'followed Session.' }, { name: 'signal', description: 'stream cancellation.' }],
         returns: 'a snapshot, then run, log, and runtime changes until cancelled or the plugin is disposed.',
       },
@@ -2624,14 +2697,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the stream.',
       },
       {
-        signature: '@Remote async installRuntime(signal: AbortSignal): Promise<GodotRuntimeView>',
-        description: 'Install the managed LibGodot runtime, or join the install already running.',
-        parameters: [{ name: 'signal', description: 'stops this wait; the install continues.' }],
-        returns: 'the runtime view after the install settled.',
+        signature: '@Remote async installRuntime(kind: GodotRuntimeKind, signal: AbortSignal): Promise<GodotRuntimeView>',
+        description: 'Install a missing runtime, or join the install already running.',
+        parameters: [{ name: 'kind', description: 'the runtime that the Game tab reports missing.' }, { name: 'signal', description: 'stops this wait; the install continues.' }],
+        returns: 'the runtime view after the install settled; `godot/runtime-unavailable` when no plugin runs games of `kind`.',
       },
       {
         signature: 'async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<GodotWebExport>',
-        description: 'Export a project for the Web with the built-in runtime: a single-threaded build without GDExtensions that any static web server can serve and any page can frame. The Desktop app ships the Web template; elsewhere the first export downloads it. The export, which imports the project, waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
+        description: 'Export a project for the Web with WASD Engine\'s Godot runtime: a single-threaded build without GDExtensions that any static web server can serve and any page can frame. The first export downloads the Web template, about 10 MB, unless the install for the choice of game engines did. The export, which imports the project, waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
         parameters: [{ name: 'request', description: 'absolute project folder and output folder.' }, { name: 'signal', description: 'cancellation; it stops the export process.' }],
         returns: 'the exported files.',
         throws: ['{GodotProjectError} without `project.godot` in the project folder.', '{GodotTemplateError} when the Web template cannot be downloaded.', '{GodotExportError} when the export writes no playable build or does not finish within `exportTimeoutMs`.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.'],
@@ -2645,21 +2718,21 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport>',
-        description: 'Export a project for one desktop platform with the built-in runtime: one ZIP file named after the game, holding the 64-bit x86 Windows executable with the game\'s pack embedded, or the universal macOS application bundle signed ad hoc. The build opens full screen when the project\'s stretch mode, `display/window/stretch/mode`, is `canvas_items` or `viewport`, unless the project sets `display/window/size/mode` or makes the window borderless, transparent, or always on top; otherwise it opens the project\'s window. The first export for a platform downloads its template, about 37 MB for Windows and 118 MB for macOS. While the export runs, the project imports the VRAM compression formats the platform needs. The export, which imports the project, waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
+        description: 'Export a project for one desktop platform with WASD Engine\'s Godot runtime: one ZIP file named after the game, holding the 64-bit x86 Windows executable with the game\'s pack embedded, or the universal macOS application bundle signed ad hoc. The build opens full screen when the project\'s stretch mode, `display/window/stretch/mode`, is `canvas_items` or `viewport`, unless the project sets `display/window/size/mode` or makes the window borderless, transparent, or always on top; otherwise it opens the project\'s window. The first export for a platform downloads its template, about 37 MB for Windows and 118 MB for macOS. While the export runs, the project imports the VRAM compression formats the platform needs. The export, which imports the project, waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
         parameters: [{ name: 'request', description: 'absolute project folder, platform, and output folder.' }, { name: 'signal', description: 'cancellation; it stops the export process.' }],
         returns: 'the exported ZIP file.',
         throws: ['{GodotProjectError} without `project.godot` in the project folder.', '{GodotTemplateError} when the platform\'s template cannot be downloaded.', '{GodotExportError} when the export writes no ZIP file or does not finish within `exportTimeoutMs`.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.'],
       },
       {
         signature: 'async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Promise<GodotMobileExport>',
-        description: 'Export a project for one mobile platform with the built-in runtime: for Android, one APK file named after the game for 64-bit ARM phones and tablets, signed with this computer\'s Android key, which the first Android export generates; for iOS, an Xcode project that builds the app on a Mac, signed for the request\'s Team ID, else the one team of the Mac\'s Apple Development certificates, else none, so that Xcode asks. An Android export first finds a JDK and the Android SDK (`androidJavaPath`, `androidSdkPath`). The first export for a platform downloads its template, about 102 MB for Android and 193 MB for iOS. While the export runs, the project imports the ETC2/ASTC textures mobile builds need. The export, which imports the project, waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
+        description: 'Export a project for one mobile platform with WASD Engine\'s Godot runtime: for Android, one APK file named after the game for 64-bit ARM phones and tablets, signed with this computer\'s Android key, which the first Android export generates; for iOS, an Xcode project that builds the app on a Mac, signed for the request\'s Team ID, else the one team of the Mac\'s Apple Development certificates, else none, so that Xcode asks. An Android export first finds a JDK and the Android SDK (`androidJavaPath`, `androidSdkPath`). The first export for a platform downloads its template, about 102 MB for Android and 193 MB for iOS. While the export runs, the project imports the ETC2/ASTC textures mobile builds need. The export, which imports the project, waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
         parameters: [{ name: 'request', description: 'absolute project folder, platform, output folder, and for iOS the Team ID.' }, { name: 'signal', description: 'cancellation; it stops the export process.' }],
         returns: 'the build.',
         throws: ['{Error} when the request\'s Team ID is not 10 capital letters and digits, before the export starts.', '{GodotProjectError} without `project.godot` in the project folder.', '{GodotAndroidToolchainError} when an Android export finds no JDK or Android SDK, or cannot make or read its key.', '{GodotTemplateError} when the platform\'s template cannot be downloaded.', '{GodotExportError} when the export writes no build or does not finish within `exportTimeoutMs`.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.'],
       },
       {
         signature: 'async exportServer(request: GodotServerExportRequest, signal: AbortSignal): Promise<GodotServerExport>',
-        description: 'Export a project as a Linux x86_64 dedicated server with the built-in runtime: one executable, `server.x86_64`, with the pack embedded and the visuals of every resource stripped, which a game server host starts with `--headless`. The first export downloads the Linux release template. Like a Web export, the export waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
+        description: 'Export a project as a Linux x86_64 dedicated server with WASD Engine\'s Godot runtime: one executable, `server.x86_64`, with the pack embedded and the visuals of every resource stripped, which a game server host starts with `--headless`. The first export downloads the Linux release template. Like a Web export, the export waits until the project\'s import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.',
         parameters: [{ name: 'request', description: 'absolute project folder and output folder.' }, { name: 'signal', description: 'cancellation; it stops the export process.' }],
         returns: 'the executable.',
         throws: ['{GodotProjectError} without `project.godot` in the project folder.', '{GodotTemplateError} when the Linux template cannot be downloaded.', '{GodotExportError} when the export writes no executable or does not finish within `exportTimeoutMs`.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the export starts.'],
@@ -2680,9 +2753,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async importProject(projectDir: string, signal: AbortSignal): Promise<GodotImportReport | undefined>',
-        description: 'Import a project with the editor\'s headless import step, which also loads its enabled editor plugins, for other Host plugins such as the game add-ons installer; the Game tab and the `godot_*` tools do not call it. The step waits for a process slot and for the project\'s other import steps and checks in this Host.',
+        description: 'Import a project with the editor\'s headless import step, which also loads its enabled editor plugins, for other Host plugins such as the game add-ons installer; the Game tab and the `godot_*` tools do not call it. The step waits for an install of the runtime that the user chose, for a process slot, and for the project\'s other import steps and checks in this Host.',
         parameters: [{ name: 'projectDir', description: 'absolute folder that holds `project.godot`.' }, { name: 'signal', description: 'cancellation; it stops the import process.' }],
-        returns: 'the errors and warnings it logged, with a warning when it did not end normally, or undefined when no Godot runtime is installed.',
+        returns: 'the errors and warnings it logged, with a warning when it did not end normally, or undefined when no Godot runtime is there and none could be installed.',
         throws: ['{GodotProjectError} without `project.godot` in the folder.', '{GodotScriptError} when the import cannot start.', '{LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the import starts.'],
       },
     ],
@@ -7133,6 +7206,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'reveal', description: 'the Session and the sound.' }],
   },
   {
+    name: 'game-engines/changed',
+    mode: 'emit',
+    signature: '\'game-engines/changed\'(): void',
+    summary: 'The user\'s choice of game engines changed.',
+    description: 'The user\'s choice of game engines changed.',
+    parameters: [],
+  },
+  {
     name: 'game-mcp/activity',
     mode: 'waterfall',
     signature: '\'game-mcp/activity\'(next: () => Promise<readonly GameActivity[]>): Promise<readonly GameActivity[]>',
@@ -8201,6 +8282,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface AudioPicture {\n    readonly data: string;\n    readonly mediaType: \'image/png\';\n    readonly layout: AudioImageLayout;\n}',
   },
   {
+    name: 'AudioReply',
+    declaration: 'export type AudioReply = z.infer<typeof AudioReply>;',
+  },
+  {
     name: 'AudioReveal',
     declaration: 'export interface AudioReveal {\n    readonly sessionId: SessionId;\n    readonly path: string;\n}',
   },
@@ -8335,6 +8420,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'BundleRowInfo',
     declaration: 'export interface BundleRowInfo {\n    rowId: string;\n    moduleName: string;\n    meta?: PluginLocalizedMeta;\n    entryId?: PluginEntryId;\n}',
+  },
+  {
+    name: 'BusyFrame',
+    declaration: 'export interface BusyFrame {\n    readonly frame: number;\n    readonly since: number;\n}',
   },
   {
     name: 'ButtonProps',
@@ -8503,6 +8592,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CollectedOutput',
     declaration: 'export interface CollectedOutput {\n    text: string;\n    truncated: boolean;\n    spillPath?: string;\n}',
+  },
+  {
+    name: 'Command',
+    declaration: 'export interface Command {\n    readonly argv: readonly string[];\n    readonly cwd: string;\n    readonly env?: Readonly<Record<string, string | undefined>>;\n    readonly timeoutMs: number;\n    readonly signal: AbortSignal;\n}',
   },
   {
     name: 'CommandDefinition',
@@ -9193,6 +9286,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface EngineIssue {\n    readonly level: \'warning\' | \'error\' | \'script_error\' | \'shader_error\';\n    readonly message: string;\n    readonly file?: string;\n    readonly line?: number;\n}',
   },
   {
+    name: 'EngineOutputLine',
+    declaration: 'export interface EngineOutputLine {\n    readonly level: GodotLogLevel;\n    readonly message: string;\n    readonly file?: string;\n    readonly line?: number;\n    readonly function?: string;\n}',
+  },
+  {
     name: 'EnteredWorktree',
     declaration: 'export interface EnteredWorktree {\n    path: string;\n    branch?: string;\n    repositoryRoot: string;\n}',
   },
@@ -9757,6 +9854,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ForgeWorktreeWaiting = \'creation\' | \'restoration\';',
   },
   {
+    name: 'FrameSink',
+    declaration: 'export interface FrameSink {\n    frame(frame: HarnessFrame): void;\n    end(): void;\n}',
+  },
+  {
     name: 'FsDeleteOutcome',
     declaration: 'export interface FsDeleteOutcome {\n    before: string | null;\n}',
   },
@@ -9877,6 +9978,38 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface GameAddonView {\n    readonly id: string;\n    readonly title: string;\n    readonly host: GameAddonHost;\n    readonly version: string;\n    readonly category: GameAddonCategory;\n    readonly cue: string;\n    readonly summary: string;\n    readonly useWhen: string;\n    readonly avoidWhen?: string;\n    readonly tags: readonly string[];\n    readonly stages: readonly GameAddonStage[];\n    readonly license: string;\n    readonly credit?: string;\n    readonly homepage: string;\n    readonly bytes?: number;\n    readonly shipsWith?: \'blender\' | \'app\';\n    readonly assets?: GameAddonAssetsView;\n    readonly conflicts: readonly string[];\n    readonly allowed: boolean;\n    readonly presence?: GameAddonPresence;\n}',
   },
   {
+    name: 'GameEngineId',
+    declaration: 'export type GameEngineId = \'godot\' | \'unreal\';',
+  },
+  {
+    name: 'GameEngineInstallPhase',
+    declaration: 'export type GameEngineInstallPhase = \'downloading\' | \'verifying\' | \'extracting\' | \'external\' | \'preparing\';',
+  },
+  {
+    name: 'GameEngineInstallProgress',
+    declaration: 'export interface GameEngineInstallProgress {\n    readonly phase: GameEngineInstallPhase;\n    readonly receivedBytes?: number;\n    readonly totalBytes?: number;\n}',
+  },
+  {
+    name: 'GameEngineLaunch',
+    declaration: 'export interface GameEngineLaunch {\n    readonly kind: OtherEngineKind;\n    readonly title: string;\n    readonly runTool: string;\n    readonly quitCall: string;\n    readonly env: Readonly<Record<string, string | undefined>>;\n    prepare(signal: AbortSignal): Promise<readonly EngineOutputLine[]>;\n    argv(port: number, token: string): readonly string[];\n    parseOutput(text: string, stream: \'stdout\' | \'stderr\'): readonly EngineOutputLine[];\n    failureOutput(text: string, lines: number): string;\n}',
+  },
+  {
+    name: 'GameEngineNeed',
+    declaration: 'export type GameEngineNeed = \'engine\' | \'xcode\';',
+  },
+  {
+    name: 'GameEngineState',
+    declaration: 'export type GameEngineState = \'unsupported\' | \'missing\' | \'installing\' | \'ready\' | \'failed\';',
+  },
+  {
+    name: 'GameEnginesView',
+    declaration: 'export interface GameEnginesView {\n    readonly chosen: readonly GameEngineId[] | null;\n    readonly engines: readonly GameEngineView[];\n}',
+  },
+  {
+    name: 'GameEngineView',
+    declaration: 'export interface GameEngineView {\n    readonly id: GameEngineId;\n    readonly state: GameEngineState;\n    readonly version?: string;\n    readonly progress?: GameEngineInstallProgress;\n    readonly needs?: GameEngineNeed;\n    readonly message?: string;\n}',
+  },
+  {
     name: 'GameMcpCall',
     declaration: 'export interface GameMcpCall {\n    readonly client: GameMcpClient;\n    readonly signal: AbortSignal;\n    session(directory: string, name?: string): Promise<Agent>;\n    reveal(sessionId: SessionId): void;\n}',
   },
@@ -9901,6 +10034,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type GameMcpContentResult = Promise<readonly GameMcpContent[]> | readonly GameMcpContent[];',
   },
   {
+    name: 'GameMcpEngine',
+    declaration: 'export interface GameMcpEngine {\n    readonly when?: string;\n    readonly setup: string;\n    readonly newProject: string;\n    readonly modelHint?: string;\n    readonly runTool: string;\n    readonly playTool: string;\n}',
+  },
+  {
     name: 'GameMcpPreparedCall',
     declaration: 'export interface GameMcpPreparedCall {\n    readonly args: JsonObject;\n    readonly agent?: Agent;\n    readonly model?: string;\n}',
   },
@@ -9910,7 +10047,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameMcpProvider',
-    declaration: 'export interface GameMcpProvider {\n    readonly id: string;\n    readonly title: string;\n    readonly description: string;\n    readonly instructions?: string;\n    readonly spendsUsage?: boolean;\n    tools(): readonly GameMcpTool[];\n    status(signal: AbortSignal): Promise<GameMcpProviderStatus>;\n}',
+    declaration: 'export interface GameMcpProvider {\n    readonly id: string;\n    readonly title: string;\n    readonly description: string;\n    readonly instructions?: string;\n    readonly spendsUsage?: boolean;\n    readonly engine?: GameMcpEngine;\n    tools(): readonly GameMcpTool[];\n    status(signal: AbortSignal): Promise<GameMcpProviderStatus>;\n}',
   },
   {
     name: 'GameMcpProviderStatus',
@@ -10021,6 +10158,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface GodotBacktraceFrame {\n    readonly function: string;\n    readonly file: string;\n    readonly line: number;\n}',
   },
   {
+    name: 'GodotCommandOutcome',
+    declaration: 'export interface GodotCommandOutcome {\n    readonly exit: SubprocessOutcome;\n    readonly timedOut: boolean;\n    readonly stdout: string;\n    readonly stderr: string;\n    readonly silentMs: number;\n}',
+  },
+  {
     name: 'GodotControlRequest',
     declaration: 'export interface GodotControlRequest {\n    readonly action: \'pause\' | \'resume\' | \'step\';\n    readonly frames?: number;\n}',
   },
@@ -10043,6 +10184,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'GodotFollowItem',
     declaration: 'export type GodotFollowItem = {\n    readonly type: \'snapshot\';\n    readonly run: GodotRunView | null;\n    readonly runtime: GodotRuntimeView;\n    readonly logs: readonly GodotLogEntry[];\n    readonly cursor: number;\n} | {\n    readonly type: \'run\';\n    readonly run: GodotRunView | null;\n} | {\n    readonly type: \'logs\';\n    readonly entries: readonly GodotLogEntry[];\n    readonly cursor: number;\n} | {\n    readonly type: \'runtime\';\n    readonly runtime: GodotRuntimeView;\n};',
+  },
+  {
+    name: 'GodotImportOutcome',
+    declaration: 'export interface GodotImportOutcome extends GodotCommandOutcome {\n    readonly blenderNote?: string;\n}',
   },
   {
     name: 'GodotImportReport',
@@ -10097,6 +10242,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type GodotMouseButton = \'left\' | \'right\' | \'middle\' | \'wheel_up\' | \'wheel_down\' | \'wheel_left\' | \'wheel_right\';',
   },
   {
+    name: 'GodotProject',
+    declaration: 'export interface GodotProject {\n    readonly dir: string;\n    readonly name?: string;\n    readonly mainScene?: string;\n    readonly window?: ProjectWindow;\n}',
+  },
+  {
     name: 'GodotProjectSetting',
     declaration: 'export interface GodotProjectSetting {\n    readonly section: string;\n    readonly key: string;\n    readonly value: string;\n}',
   },
@@ -10111,6 +10260,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'GodotRecordRequest',
     declaration: 'export interface GodotRecordRequest {\n    readonly project?: string;\n    readonly seconds: number;\n    readonly frameMs: number;\n    readonly maxWidth: number;\n    readonly frameQuality?: number;\n    readonly stillWidth: number;\n    readonly stillAt: number;\n    readonly startSeconds: number;\n    readonly stopStarted: boolean;\n    readonly events?: readonly unknown[];\n    readonly coordinateSpace?: \'screenshot\' | \'window\';\n}',
+  },
+  {
+    name: 'GodotRun',
+    declaration: 'export class GodotRun {\n    readonly id: string;\n    readonly logs: LogRing;\n    static launch(spec: GodotRunSpec, deps: GodotRunDependencies): GodotRun;\n    started(): Promise<void>;\n    whenEnded(): Promise<void>;\n    get terminal(): boolean;\n    get connected(): boolean;\n    get revision(): number;\n    get project(): GodotProject;\n    get runtimeKind(): GodotRuntimeKind;\n    get runTool(): string;\n    get godotVersion(): string | undefined;\n    get busyFrame(): BusyFrame | undefined;\n    get spawnedAt(): number | undefined;\n    subscribe(listener: (event: GodotRunEvent) => void): () => void;\n    view(): GodotRunView;\n    idleSince(): number | undefined;\n    stopWith(message: string): Promise<void>;\n    outputTail(count: number): string;\n    subscribeFrames(sink: FrameSink): () => void;\n    show(): () => void;\n    display(): () => void;\n    holdReading(): () => void;\n    async screenshot(maxWidth: number, signal: AbortSignal, jpegQuality?: number, region?: ScreenshotRegion): Promise<{\n        readonly meta: ScreenshotReply;\n        readonly image: Buffer;\n    }>;\n    async audio(seconds: number, signal: AbortSignal, stop?: AbortSignal): Promise<{\n        readonly meta: AudioReply;\n        readonly samples: Float32Array;\n    }>;\n    async drawView(params: ViewParams, signal: AbortSignal): Promise<{\n        readonly meta: ViewReply;\n        readonly image: Buffer;\n    }>;\n    async startRecording(recording: number, params: RecordingParams, sink: RecordingSink, signal: AbortSi /* …truncated — full shape in source */',
+  },
+  {
+    name: 'GodotRunDependencies',
+    declaration: 'export interface GodotRunDependencies {\n    readonly subprocess: SubprocessRuntime;\n    readonly sequence: LogSequence;\n    readonly imports: ProjectImports;\n    warn(message: string): void;\n}',
+  },
+  {
+    name: 'GodotRunEvent',
+    declaration: 'export type GodotRunEvent = {\n    readonly type: \'view\';\n} | {\n    readonly type: \'logs\';\n} | {\n    readonly type: \'end\';\n};',
   },
   {
     name: 'GodotRunLaunch',
@@ -10129,20 +10290,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface GodotRunRequest {\n    readonly project?: string;\n    readonly scene?: string;\n    readonly width?: number;\n    readonly height?: number;\n    readonly muted?: boolean;\n    readonly web?: boolean;\n    readonly args?: readonly string[];\n    readonly engineArgs?: readonly string[];\n}',
   },
   {
+    name: 'GodotRunSpec',
+    declaration: 'export interface GodotRunSpec {\n    readonly runId: string;\n    readonly startedBy: GodotRunStarter;\n    readonly project: GodotProject;\n    readonly scene?: string;\n    readonly size?: {\n        readonly width: number;\n        readonly height: number;\n    };\n    readonly scale?: number;\n    readonly args: readonly string[];\n    readonly engineArgs: readonly string[];\n    readonly muted: boolean;\n    readonly web: boolean;\n    readonly runtime: ResolvedGodotRuntime | GameEngineLaunch;\n    readonly windowless: boolean;\n    readonly harnessPath: string;\n    readonly hostPid: number;\n    readonly importBeforeRun: boolean;\n    readonly importTimeoutMs: number;\n    readonly startTimeoutMs: number;\n    readonly requestTimeoutMs: number;\n    readonly busyTimeoutMs: number;\n    readonly stopGraceMs: number;\n    readonly outputBytes: number;\n    readonly maxLogEntries: number;\n    readonly stream: StreamSettings;\n    readonly hidden: {\n        readonly fps: number;\n        readonly delayMs: number;\n    };\n}',
+  },
+  {
     name: 'GodotRunStarter',
     declaration: 'export type GodotRunStarter = \'agent\' | \'user\';',
   },
   {
     name: 'GodotRuntimeInstallProgress',
-    declaration: 'export interface GodotRuntimeInstallProgress {\n    readonly phase: \'downloading\' | \'verifying\' | \'extracting\';\n    readonly completedBytes: number;\n    readonly totalBytes: number;\n}',
+    declaration: 'export interface GodotRuntimeInstallProgress {\n    readonly phase: \'downloading\' | \'verifying\' | \'extracting\' | \'preparing\';\n    readonly completedBytes: number;\n    readonly totalBytes: number;\n}',
   },
   {
     name: 'GodotRuntimeKind',
-    declaration: 'export type GodotRuntimeKind = \'libgodot\';',
+    declaration: 'export type GodotRuntimeKind = \'libgodot\' | \'unreal\';',
   },
   {
     name: 'GodotRuntimeView',
-    declaration: 'export interface GodotRuntimeView {\n    readonly state: \'ready\' | \'missing\' | \'installing\' | \'failed\';\n    readonly kind?: GodotRuntimeKind;\n    readonly version?: string;\n    readonly windowless?: boolean;\n    readonly commandModifier?: \'meta\' | \'ctrl\';\n    readonly progress?: GodotRuntimeInstallProgress;\n    readonly message?: string;\n}',
+    declaration: 'export interface GodotRuntimeView {\n    readonly state: \'ready\' | \'missing\' | \'installing\' | \'failed\' | \'unsupported\';\n    readonly kind?: GodotRuntimeKind;\n    readonly version?: string;\n    readonly windowless?: boolean;\n    readonly commandModifier?: \'meta\' | \'ctrl\';\n    readonly progress?: GodotRuntimeInstallProgress;\n    readonly message?: string;\n}',
   },
   {
     name: 'GodotRunView',
@@ -10155,6 +10320,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'GodotServerExportRequest',
     declaration: 'export interface GodotServerExportRequest {\n    readonly projectDir: string;\n    readonly outputDir: string;\n}',
+  },
+  {
+    name: 'GodotSession',
+    declaration: 'export class GodotSession {\n    run: GodotRun | undefined;\n    logCursor: number;\n    reportMark: ReportMark;\n    replaced: ReplacedRunIssues[];\n    screenshot: ScreenshotFrame | undefined;\n    stuck: {\n        readonly run: GodotRun;\n        readonly frame?: number;\n        readonly at: number;\n    } | undefined;\n    closed: boolean;\n    constructor(readonly agent: Agent, private readonly changed: (change: \'run\' | \'logs\') => void);\n    get game(): GodotRun | undefined;\n    serialize<T>(operation: () => Promise<T>): Promise<T>;\n    noteWaitingStart(): {\n        readonly signal: AbortSignal;\n        readonly release: () => void;\n    };\n    cancelWaitingStart(reason: Error): void;\n    attach(run: GodotRun, stoppedAt?: number): void;\n    detach(): void;\n    takeUnreported(): {\n        readonly replaced: readonly ReplacedRunIssues[];\n        readonly current?: UnreportedIssues;\n    };\n    listed(run: GodotRun, through: number): void;\n}',
   },
   {
     name: 'GodotVideoEncodeEvent',
@@ -10207,6 +10376,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'HarnessError',
     declaration: 'export class HarnessError extends Error {\n    readonly code: string;\n    constructor(message: string, code: string, options?: ErrorOptions);\n}',
+  },
+  {
+    name: 'HarnessFrame',
+    declaration: 'export interface HarnessFrame {\n    readonly seq: number;\n    readonly width: number;\n    readonly height: number;\n    readonly image: Buffer;\n}',
+  },
+  {
+    name: 'HarnessRecordFrame',
+    declaration: 'export interface HarnessRecordFrame {\n    readonly recording: number;\n    readonly index: number;\n    readonly timeMs: number;\n    readonly width: number;\n    readonly height: number;\n    readonly image: Buffer;\n}',
   },
   {
     name: 'HistoryPage',
@@ -10517,6 +10694,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ImOutgoing {\n    readonly chat: ImChatKey;\n    readonly options: Readonly<ImSendOptions>;\n    readonly original: Fragment;\n    content: Fragment;\n    drop?: string;\n}',
   },
   {
+    name: 'ImportOptions',
+    declaration: 'export interface ImportOptions {\n    readonly subprocess: SubprocessRuntime;\n    readonly runtime: ResolvedGodotRuntime;\n    readonly projectDir: string;\n    readonly hostPid: number;\n    readonly timeoutMs: number;\n    readonly graceMs: number;\n    readonly outputBytes: number;\n    readonly signal: AbortSignal;\n}',
+  },
+  {
     name: 'ImProvisioned',
     declaration: 'export interface ImProvisioned {\n    appId: string;\n    secret: string;\n    owner?: string | undefined;\n    options?: Record<string, unknown> | undefined;\n}',
   },
@@ -10691,6 +10872,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'InvokeRemoteRequest',
     declaration: 'export interface InvokeRemoteRequest {\n    readonly namespace: string;\n    readonly method: string;\n    readonly args: Readonly<Record<string, unknown>>;\n    readonly uplink?: AsyncIterable<unknown>;\n    readonly uplinkWindow?: RemoteUplinkWindow | undefined;\n    readonly peer: PeerScope;\n    readonly signal?: AbortSignal;\n}',
+  },
+  {
+    name: 'IssueCounts',
+    declaration: 'export interface IssueCounts {\n    readonly errors: number;\n    readonly warnings: number;\n}',
   },
   {
     name: 'JobAppendOptions',
@@ -10959,6 +11144,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LogExporterOptions',
     declaration: 'export type LogExporterOptions = Omit<OTLPExporterNodeConfigBase, \'selfObsMeterProvider\'> & {\n    url: string;\n};',
+  },
+  {
+    name: 'LogPage',
+    declaration: 'export interface LogPage {\n    readonly entries: readonly GodotLogEntry[];\n    readonly next: number;\n    readonly missed: boolean;\n}',
+  },
+  {
+    name: 'LogRing',
+    declaration: 'export class LogRing {\n    constructor(readonly capacity: number);\n    get lastSeq(): number;\n    get issues(): IssueCounts;\n    push(entry: GodotLogEntry): void;\n    after(after: number, limit: number, matches: (entry: GodotLogEntry) => boolean = () => true): LogPage;\n    newestAfter(after: number, count: number): GodotLogEntry[];\n    last(count: number): GodotLogEntry[];\n    filter(matches: (entry: GodotLogEntry) => boolean): GodotLogEntry[];\n    unreported(mark: ReportMark): UnreportedIssues;\n    listed(mark: ReportMark, through: number): ReportMark;\n    reported(mark: ReportMark): ReportMark;\n}',
+  },
+  {
+    name: 'LogSequence',
+    declaration: 'export class LogSequence {\n    next(): number;\n}',
   },
   {
     name: 'LspHover',
@@ -11489,6 +11686,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type OTelEventScalar = string | number | boolean;',
   },
   {
+    name: 'OtherEngineKind',
+    declaration: 'export type OtherEngineKind = Exclude<GodotRuntimeKind, \'libgodot\'>;',
+  },
+  {
     name: 'OwnerIdentityRequest',
     declaration: 'export interface OwnerIdentityRequest {\n    readonly relay?: string;\n}',
   },
@@ -11829,6 +12030,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ProjectId = Branded<\'ProjectId\'>;',
   },
   {
+    name: 'ProjectImports',
+    declaration: 'export class ProjectImports {\n    exclusive<T>(projectDir: string, operation: () => Promise<T>, signal: AbortSignal): Promise<T>;\n    shared<T>(projectDir: string, operation: () => Promise<T>, signal: AbortSignal): Promise<T>;\n    async import(options: ImportOptions): Promise<GodotImportOutcome>;\n    async outdated(projectDir: string, signal: AbortSignal): Promise<boolean>;\n}',
+  },
+  {
     name: 'ProjectionChangeListener',
     declaration: 'export type ProjectionChangeListener = (session: Session, key: Extract<keyof SessionProjectionMap, string>, value: unknown, seq: SessionSeq) => void;',
   },
@@ -11863,6 +12068,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ProjectStatusView',
     declaration: 'export interface ProjectStatusView {\n    readonly directory: string;\n    readonly projectId: ProjectId | null;\n    readonly name: string;\n    readonly history: HistoryState;\n    readonly sync: SyncView;\n    readonly revision: number;\n}',
+  },
+  {
+    name: 'ProjectWindow',
+    declaration: 'export interface ProjectWindow {\n    readonly width: number;\n    readonly height: number;\n    readonly stretch: string;\n}',
   },
   {
     name: 'PromptAssembly',
@@ -12029,6 +12238,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ReconnectShareRequest {\n    readonly shareId: string;\n}',
   },
   {
+    name: 'RecordingParams',
+    declaration: 'export interface RecordingParams {\n    readonly fps: number;\n    readonly maxWidth: number;\n    readonly quality: number;\n    readonly frameStep: number;\n    readonly frameMs: number;\n    readonly frames: number;\n    readonly seconds: number;\n}',
+  },
+  {
+    name: 'RecordingSink',
+    declaration: 'export interface RecordingSink {\n    frame(frame: HarnessRecordFrame): void;\n}',
+  },
+  {
     name: 'RecurringScheduleRecord',
     declaration: 'export type RecurringScheduleRecord = EveryScheduleRecord | DailyScheduleRecord | WeeklyScheduleRecord | CronScheduleRecord | RRuleScheduleRecord;',
   },
@@ -12169,8 +12386,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface RenderedDocumentBytes extends WorkspaceFileBytes {\n    readonly missingFonts: string[];\n    readonly generation: OfficeKitGeneration;\n}',
   },
   {
+    name: 'ReplacedRunIssues',
+    declaration: 'export interface ReplacedRunIssues extends UnreportedIssues {\n    readonly projectDir: string;\n    readonly spawnedAt: number | undefined;\n}',
+  },
+  {
     name: 'ReplayEnvelope',
     declaration: 'export interface ReplayEnvelope {\n    response: unknown;\n    blocks?: readonly unknown[];\n}',
+  },
+  {
+    name: 'ReportMark',
+    declaration: 'export interface ReportMark extends IssueCounts {\n    readonly seq: number;\n}',
   },
   {
     name: 'RequestContext',
@@ -12211,6 +12436,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ResolvedCredential',
     declaration: 'export interface ResolvedCredential {\n    value: string;\n    source: string;\n}',
+  },
+  {
+    name: 'ResolvedGodotRuntime',
+    declaration: 'export interface ResolvedGodotRuntime {\n    readonly kind: \'libgodot\';\n    readonly runner: string;\n    readonly library: string;\n    readonly version?: string;\n}',
   },
   {
     name: 'ResolvedNormalRetryPolicy',
@@ -12431,6 +12660,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ScopeKey',
     declaration: 'export type ScopeKey = object;',
+  },
+  {
+    name: 'ScreenshotFrame',
+    declaration: 'export interface ScreenshotFrame {\n    readonly runId: string;\n    readonly width: number;\n    readonly height: number;\n    readonly windowWidth: number;\n    readonly windowHeight: number;\n    readonly x?: number;\n    readonly y?: number;\n    readonly regionWidth?: number;\n    readonly regionHeight?: number;\n}',
+  },
+  {
+    name: 'ScreenshotRegion',
+    declaration: 'export interface ScreenshotRegion {\n    readonly x: number;\n    readonly y: number;\n    readonly width: number;\n    readonly height: number;\n    readonly minWidth: number;\n}',
+  },
+  {
+    name: 'ScreenshotReply',
+    declaration: 'export type ScreenshotReply = z.infer<typeof ScreenshotReply>;',
   },
   {
     name: 'SearchFileMatches',
@@ -13561,6 +13802,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type StreamChunk = {\n    type: \'block-start\';\n    index: number;\n    blockType: ContentBlockType;\n} | {\n    type: \'text-delta\';\n    index: number;\n    text: string;\n} | {\n    type: \'reasoning-delta\';\n    index: number;\n    text: string;\n} | {\n    type: \'tool-call-delta\';\n    index: number;\n    id: ToolCallId;\n    name?: string;\n    argumentsDelta: string;\n} | {\n    type: \'block-end\';\n    index: number;\n    block: ContentBlock;\n} | {\n    type: \'usage\';\n    usage: TokenUsage;\n} | {\n    type: \'finish\';\n    reason: FinishReason;\n    replayState?: ReplayEnvelope;\n};',
   },
   {
+    name: 'StreamSettings',
+    declaration: 'export interface StreamSettings {\n    readonly fps: number;\n    readonly quality: number;\n    readonly maxWidth: number;\n    readonly lossless: boolean;\n}',
+  },
+  {
     name: 'SubagentActivation',
     declaration: 'export interface SubagentActivation {\n    readonly childId: SessionId;\n    readonly name: string;\n    readonly messageId?: MessageId;\n    readonly result: Promise<SubagentResult>;\n    dispose(): Promise<void>;\n}',
   },
@@ -13695,6 +13940,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SubprocessOutputReader',
     declaration: 'export interface SubprocessOutputReader {\n    readFrom(fromByte: number): SubprocessOutputRead;\n}',
+  },
+  {
+    name: 'SubprocessRuntime',
+    declaration: 'export abstract class SubprocessRuntime extends Service {\n    constructor(ctx: Context);\n    abstract resolveExecutable(command: string, env?: Readonly<Record<string, string>>, signal?: AbortSignal): Promise<string>;\n    abstract terminalEnvironment(signal?: AbortSignal): Promise<SubprocessTerminalEnvironment>;\n    abstract spawn(spec: SubprocessSpawnSpec): SubprocessHandle;\n    abstract spawnTerminal(spec: SubprocessTerminalSpawnSpec): Promise<SubprocessTerminalHandle>;\n}',
   },
   {
     name: 'SubprocessSpawnSpec',
@@ -14449,6 +14698,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type UiRenderResult = UiNode;',
   },
   {
+    name: 'UnreportedIssues',
+    declaration: 'export interface UnreportedIssues {\n    readonly entries: GodotLogEntry[];\n    readonly dropped: IssueCounts;\n}',
+  },
+  {
     name: 'UpdateBundleOptions',
     declaration: 'export interface UpdateBundleOptions {\n    readonly registry?: Registry;\n    readonly spec?: string;\n    readonly requestId?: PluginInstallRequestId;\n    readonly approvedBuilds?: string[];\n}',
   },
@@ -14503,6 +14756,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ViewerPluginPolicy',
     declaration: 'export interface ViewerPluginPolicy {\n    readonly plugin: string;\n    readonly mode: \'all\' | \'none\' | \'selected\';\n    readonly endpoints?: readonly string[];\n}',
+  },
+  {
+    name: 'ViewParams',
+    declaration: 'export interface ViewParams {\n    readonly width?: number;\n    readonly height?: number;\n    readonly node?: string;\n    readonly asset?: string;\n    readonly animation?: string;\n    readonly time?: number;\n    readonly camera?: {\n        readonly position: readonly [\n            number,\n            number,\n            number\n        ];\n        readonly target: readonly [\n            number,\n            number,\n            number\n        ];\n    };\n    readonly yaw?: number;\n    readonly pitch?: number;\n    readonly distance?: number;\n    readonly bone?: string;\n    readonly radius?: number;\n    readonly fov?: number;\n    readonly isolate?: boolean;\n    readonly lighting?: \'studio\' | \'game\';\n    readonly frames?: number;\n}',
+  },
+  {
+    name: 'ViewReply',
+    declaration: 'export type ViewReply = z.infer<typeof ViewReply>;',
   },
   {
     name: 'VoiceSelection',

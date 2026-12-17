@@ -19,6 +19,7 @@ import type { SubprocessHandle, SubprocessOutputReader, SubprocessRuntime, Subpr
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { AudioReply } from './audio.ts'
+import type { GameEngineLaunch } from './engines.ts'
 import { GODOT_ERROR } from './errors.ts'
 import { importFailure, type GodotImportOutcome, type ProjectImports } from './imports.ts'
 import { fixedFps } from './launch.ts'
@@ -32,7 +33,7 @@ import {
   type HarnessMessage, type HarnessRecordFrame, type HarnessResult, type HarnessStatus,
 } from './protocol.ts'
 import { launcherArgv, type ResolvedGodotRuntime } from './runtime.ts'
-import type { GodotInputEvent, GodotLogEntry, GodotRunLayer, GodotRunPhase, GodotRunStarter, GodotRunView } from './types.ts'
+import type { GodotInputEvent, GodotLogEntry, GodotRunLayer, GodotRunPhase, GodotRunStarter, GodotRuntimeKind, GodotRunView } from './types.ts'
 
 /** Largest message accepted before a connection presents the run's token; `hello` is far smaller. */
 const PRE_AUTH_MESSAGE_BYTES = 64 * 1024
@@ -107,15 +108,15 @@ export interface GodotRunSpec {
   readonly muted: boolean
   /** Render with the Compatibility renderer, as the game's Web build does, instead of the project's renderer. */
   readonly web: boolean
-  /** Runtime to launch. */
-  readonly runtime: ResolvedGodotRuntime
+  /** Runtime to launch: Godot's, or another engine's game. */
+  readonly runtime: ResolvedGodotRuntime | GameEngineLaunch
   /** Pass `--embedded` (macOS LibGodot only). */
   readonly windowless: boolean
-  /** Real path of `wasd_harness.gd`. */
+  /** Real path of `wasd_harness.gd`; empty for another engine's game, which brings its own harness. */
   readonly harnessPath: string
   /** Host process id; the LibGodot runner exits when that process does. */
   readonly hostPid: number
-  /** Run `--import` before launching. */
+  /** Run `--import` before launching, or for another engine's game its {@link GameEngineLaunch.prepare}. */
   readonly importBeforeRun: boolean
   /** Import step deadline. */
   readonly importTimeoutMs: number
@@ -509,14 +510,17 @@ function sequenceNeeds(events: readonly GodotInputEvent[]): { readonly seconds: 
 /**
  * Build the game's argv. A run with `--fixed-fps` also passes its rate to the harness as `--wasd-fixed-fps`, since Godot
  * keeps the option from scripts, and the harness then applies the frame rate cap that Godot does not apply to it.
+ * Another engine's game builds its own.
  * @param spec - run parameters.
  * @param port - loopback port of the run's server.
  * @param token - handshake token.
  * @returns the argv running the project with the harness as main loop.
  */
 export function gameArgv(spec: GodotRunSpec, port: number, token: string): string[] {
+  const { runtime } = spec
+  if (runtime.kind !== 'libgodot') return [...runtime.argv(port, token)]
   const fixed = fixedFps(spec.engineArgs)
-  return launcherArgv(spec.runtime, spec.hostPid, [
+  return launcherArgv(runtime, spec.hostPid, [
     '--path', spec.project.dir,
     ...spec.windowless ? ['--embedded'] : [],
     '--script', spec.harnessPath,
@@ -689,6 +693,22 @@ export class GodotRun {
     return this.spec.project
   }
 
+  /** Which engine runs the game. */
+  get runtimeKind(): GodotRuntimeKind {
+    return this.spec.runtime.kind
+  }
+
+  /** The engine as messages name it, with the tool that starts its games and what its game code calls to quit. */
+  private get engine(): { readonly title: string; readonly runTool: string; readonly quitCall: string } {
+    const { runtime } = this.spec
+    return runtime.kind === 'libgodot' ? { title: 'Godot', runTool: 'godot_run', quitCall: 'get_tree().quit()' } : runtime
+  }
+
+  /** The tool that starts the game again, which messages tell the agent to call. */
+  get runTool(): string {
+    return this.engine.runTool
+  }
+
   /** Godot version the harness reported, once connected. */
   get godotVersion(): string | undefined {
     return this.godot
@@ -778,14 +798,19 @@ export class GodotRun {
   }
 
   /**
-   * Quote the end of the process output.
+   * Quote the end of the process output; of another engine's, the part that says why its game ended.
    * @param count - maximum lines.
-   * @returns the last lines of stderr, or of stdout when stderr is empty.
+   * @returns the lines of stderr, or of stdout when stderr has none.
    */
   outputTail(count: number): string {
     if (this.process === undefined) return ''
-    const stderr = lastLines(reader(this.process, 'stderr').readFrom(0).text, count)
-    return stderr !== '' ? stderr : lastLines(reader(this.process, 'stdout').readFrom(0).text, count)
+    const { process, spec: { runtime } } = this
+    const quote = (stream: 'stdout' | 'stderr'): string => {
+      const { text } = reader(process, stream).readFrom(0)
+      return runtime.kind === 'libgodot' ? lastLines(text, count) : runtime.failureOutput(text, count)
+    }
+    const stderr = quote('stderr')
+    return stderr !== '' ? stderr : quote('stdout')
   }
 
   /**
@@ -960,7 +985,7 @@ export class GodotRun {
    * @param wait - let the recording reach its end instead of stopping it now.
    * @returns the frames sent and skipped, the seconds the recording ran, and the frame size.
    */
-  async stopRecording(recording: number, signal: AbortSignal, wait = false): Promise<RecordStopReply> {
+  async stopRecording(recording: number, signal: AbortSignal, wait: boolean = false): Promise<RecordStopReply> {
     try {
       const params = { action: 'stop', recording, ...wait ? { wait: true } : {} }
       return RecordStopReply.parse((await this.send('record', params, { signal, bounded: false })).result)
@@ -1123,7 +1148,8 @@ export class GodotRun {
     try {
       if (this.spec.importBeforeRun) {
         this.setPhase('importing')
-        await this.runImport()
+        const { runtime } = this.spec
+        await (runtime.kind === 'libgodot' ? this.runImport(runtime) : this.prepareGame(runtime))
       }
       this.setPhase('starting')
       await this.launchGame()
@@ -1136,14 +1162,29 @@ export class GodotRun {
     return { stdin: 'ignore', stdout: { maxBytes: this.spec.outputBytes }, stderr: { maxBytes: this.spec.outputBytes } }
   }
 
-  private async runImport(): Promise<void> {
+  /** Get another engine's game ready to start, and log what that reported. */
+  private async prepareGame(launch: GameEngineLaunch): Promise<void> {
+    const { signal } = this.lifetime
+    let lines: readonly EngineOutputLine[]
+    try {
+      lines = await launch.prepare(signal)
+    } catch (error) {
+      signal.throwIfAborted()
+      throw new StartupFailure((error as Error).message, { cause: error })
+    }
+    for (const line of lines) this.append('import', line)
+    if (lines.length > 0) this.emit({ type: 'logs' })
+    signal.throwIfAborted()
+  }
+
+  private async runImport(runtime: ResolvedGodotRuntime): Promise<void> {
     const { imports } = this.deps
     const signal = this.lifetime.signal
     let outcome: GodotImportOutcome
     try {
       outcome = await imports.exclusive(this.spec.project.dir, () => imports.import({
         subprocess: this.deps.subprocess,
-        runtime: this.spec.runtime,
+        runtime,
         projectDir: this.spec.project.dir,
         hostPid: this.spec.hostPid,
         timeoutMs: this.spec.importTimeoutMs,
@@ -1185,13 +1226,14 @@ export class GodotRun {
     const token = randomBytes(16).toString('hex')
     server.on('connection', (socket) => { this.admit(socket, token) })
     this.spawnTime = Date.now()
+    const { runtime } = this.spec
     const handle = this.deps.subprocess.spawn({
       argv: gameArgv(this.spec, port, token),
       cwd: this.spec.project.dir,
       stdio: this.collectedStdio(),
       graceMs: this.spec.stopGraceMs,
       signal: this.lifetime.signal,
-      env: CHILD_ENV,
+      env: runtime.kind === 'libgodot' ? CHILD_ENV : { ...CHILD_ENV, ...runtime.env },
     })
     this.process = handle
     const exit = handle.done.then(
@@ -1419,10 +1461,12 @@ export class GodotRun {
 
   private appendOutput(from: OutputOffsets): void {
     const handle = this.process as SubprocessHandle
-    const lines = [
-      ...parseEngineOutput(reader(handle, 'stdout').readFrom(from.stdout).text, 'stdout', true),
-      ...parseEngineOutput(reader(handle, 'stderr').readFrom(from.stderr).text, 'stderr', true),
-    ]
+    const { runtime } = this.spec
+    const parse = (stream: 'stdout' | 'stderr'): readonly EngineOutputLine[] => {
+      const { text } = reader(handle, stream).readFrom(from[stream])
+      return runtime.kind === 'libgodot' ? parseEngineOutput(text, stream, true) : runtime.parseOutput(text, stream)
+    }
+    const lines = [...parse('stdout'), ...parse('stderr')]
     for (const line of lines) this.append('process', line)
     if (lines.length > 0) this.emit({ type: 'logs' })
   }
@@ -1542,7 +1586,7 @@ export class GodotRun {
     this.send('pace', { maxFps: cap, present }, { signal: this.lifetime.signal, bounded: true, background: true })
       .catch((error: unknown) => {
         // A closing connection or ending run also rejects the request; only a refusal or timeout is news.
-        if (error instanceof GodotRequestError) this.deps.warn(`Godot frame rate request failed: ${error.message}`)
+        if (error instanceof GodotRequestError) this.deps.warn(`${this.engine.title} frame rate request failed: ${error.message}`)
       })
   }
 
@@ -1649,7 +1693,7 @@ export class GodotRun {
     const where = frame <= 1 ? 'its first frame' : `frame ${frame}`
     return `The game has spent ${formatSeconds(now - since)} in ${where} without finishing it, so it answers nothing until it does. `
       + 'It still runs: a frame takes this long while the game compiles shaders or builds much at once, and never ends while a script loops forever. '
-      + 'If the frame does not end, fix the game\'s script that loops without awaiting, then call godot_run to restart the game.'
+      + `If the frame does not end, fix the game's script that loops without awaiting, then call ${this.runTool} to restart the game.`
   }
 
   /**
@@ -1662,7 +1706,7 @@ export class GodotRun {
     this.hang = `The game stopped responding: it sent nothing for ${formatSeconds(silentMs)}, not even the report that it sends every second `
       + 'while a long frame keeps it busy. Its whole process had stopped, as when the operating system holds a crashed game while it writes '
       + 'a crash report or security software suspends it, or its connection to WASD Engine stalled, so WASD Engine ended it.'
-    this.rejectPending(new GodotRequestError(`${this.hang} Call godot_run to start it again.`, GODOT_ERROR.notResponding))
+    this.rejectPending(new GodotRequestError(`${this.hang} Call ${this.runTool} to start it again.`, GODOT_ERROR.notResponding))
     void this.stop()
   }
 
@@ -1673,7 +1717,7 @@ export class GodotRun {
   private quitMessage(): string | undefined {
     switch (this.exitCause) {
       case 'window': return 'The game\'s window was closed, which quit the game.'
-      case 'game': return 'The game quit by itself, as its code does with get_tree().quit(), such as on Escape or a Quit button.'
+      case 'game': return `The game quit by itself, as its code does with ${this.engine.quitCall}, such as on Escape or a Quit button.`
       case 'host':
       case undefined: return undefined
       /* v8 ignore next -- HarnessExit causes are closed; this retains compile-time exhaustiveness. */
@@ -1686,7 +1730,7 @@ export class GodotRun {
     const params = on ? { fps, quality, maxWidth, lossless } : { fps: 0 }
     this.send('stream', params, { signal: this.lifetime.signal, bounded: true, background: true }).catch((error: unknown) => {
       // A closing connection or ending run also rejects the request; only a refusal or timeout is news.
-      if (error instanceof GodotRequestError) this.deps.warn(`Godot frame streaming request failed: ${error.message}`)
+      if (error instanceof GodotRequestError) this.deps.warn(`${this.engine.title} frame streaming request failed: ${error.message}`)
     })
   }
 
@@ -1699,7 +1743,7 @@ export class GodotRun {
     this.send('input', { events }, { signal: this.lifetime.signal, bounded: false }).then(
       () => {},
       (error: unknown) => {
-        if (error instanceof GodotRequestError) this.deps.warn(`Godot rejected user input: ${error.message}`)
+        if (error instanceof GodotRequestError) this.deps.warn(`${this.engine.title} rejected user input: ${error.message}`)
       },
     ).finally(() => {
       this.userInputInFlight = false

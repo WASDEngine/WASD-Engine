@@ -180,7 +180,7 @@ it('hands the introduction the pages\' occupant only while one occupies the slot
     {...({ ...responsiveHooks({ portal: createDocumentPortal(document) }), ...themeHooks() } as GlobalStandardProps)}
     useOnboarding={select => select(state)} useAccount={select => select(account)}
     setVisible={vi.fn()} update={update} complete={async () => true} retry={async () => true}
-    agentsStep={() => false} agentLogos={() => false} areasStep={() => occupied}
+    agentsStep={() => false} agentLogos={() => false} areasStep={() => occupied} enginesStep={() => false}
     start={vi.fn(async () => {})} cancel={vi.fn(async () => {})} showLogin={vi.fn()}
     renderSlot={renderSlot as never} t={key => key in copy ? copy[key as keyof typeof copy] : key} />
   const view = render(element())

@@ -129,7 +129,7 @@ it('hands the welcome step the slot\'s occupant, with the still picture as the e
     } as GlobalStandardProps)}
     useOnboarding={select => select(state)} useAccount={select => select(account)}
     setVisible={vi.fn()} update={async () => true} complete={async () => true} retry={async () => true}
-    agentsStep={() => false} agentLogos={() => false} areasStep={() => false}
+    agentsStep={() => false} agentLogos={() => false} areasStep={() => false} enginesStep={() => false}
     start={vi.fn(async () => {})} cancel={vi.fn(async () => {})} showLogin={vi.fn()}
     renderSlot={renderSlot as never} t={key => key in copy ? copy[key as keyof typeof copy] : key} />
   const view = render(element())

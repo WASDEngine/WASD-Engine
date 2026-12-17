@@ -22,8 +22,8 @@ import { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult, type TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
-  DesktopGameLayerBridge, GodotControlRequest, GodotFollowItem, GodotInputEvent, GodotRunRequest, GodotRunView, GodotRuntimeView,
-  GodotViewItem,
+  DesktopGameLayerBridge, GodotControlRequest, GodotFollowItem, GodotInputEvent, GodotRunRequest, GodotRuntimeKind, GodotRuntimeView,
+  GodotRunView, GodotViewItem,
 } from '../src/types.ts'
 import { GodotToolCard } from '../src/client/cards.tsx'
 import { GameGuideCard } from '../src/client/GameGuideCard.tsx'
@@ -97,7 +97,7 @@ async function base() {
     stop: vi.fn(async (_sessionId: SessionId): Promise<RemoteResult<void>> => OK),
     control: vi.fn(async (_sessionId: SessionId, _request: GodotControlRequest): Promise<RemoteResult<GodotRunView>> => ({ ok: true, value: run('r1') })),
     input: vi.fn(async (_sessionId: SessionId, _runId: string, _events: GodotInputEvent[]): Promise<RemoteResult<void>> => OK),
-    installRuntime: vi.fn(async (): Promise<RemoteResult<GodotRuntimeView>> => ({ ok: true, value: READY })),
+    installRuntime: vi.fn(async (_kind: GodotRuntimeKind): Promise<RemoteResult<GodotRuntimeView>> => ({ ok: true, value: READY })),
     // Counts the view until the call's signal aborts, as the Host does while the run lives.
     view: vi.fn((_sessionId: SessionId, _runId: string, signal: AbortSignal): AsyncIterable<GodotViewItem> => (async function* () {
       yield { type: 'shown' } as const
@@ -310,7 +310,9 @@ describe('Game tab face', () => {
     await expect(face.control({ action: 'step', frames: 1 })).resolves.toBeUndefined()
     expect(f.godot.control).toHaveBeenCalledWith(S1, { action: 'step', frames: 1 })
     f.godot.installRuntime.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'download failed', {}) })
-    await expect(face.install()).resolves.toEqual({ issue: 'failed', message: 'download failed' })
+    await expect(face.install('libgodot')).resolves.toEqual({ issue: 'failed', message: 'download failed' })
+    await expect(face.install('unreal')).resolves.toBeUndefined()
+    expect(f.godot.installRuntime.mock.calls).toEqual([['libgodot'], ['unreal']])
     await f.fiber.dispose()
   })
 

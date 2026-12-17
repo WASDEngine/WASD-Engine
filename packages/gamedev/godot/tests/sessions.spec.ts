@@ -14,13 +14,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FOLLOW_LOG_ENTRIES, followSession, type FollowSources } from '../src/follow.ts'
 import { ProjectImports } from '../src/imports.ts'
 import { LogSequence } from '../src/logs.ts'
-import { GodotRun, type GodotRunSpec } from '../src/run.ts'
+import { GodotRun } from '../src/run.ts'
 import {
   GodotSessionError, GodotSessions, LowMemoryError, TooManyRunsError, UNREPORTED, type SessionChange, type SessionWatcher,
 } from '../src/runs.ts'
 import type { GodotFollowItem, GodotRuntimeView } from '../src/types.ts'
 import { fakeAgent } from './agents.ts'
-import { runSpec, scratch, until, writeProject, type Scratch } from './helpers.ts'
+import { runSpec, scratch, until, writeProject, type GodotGameSpec, type Scratch } from './helpers.ts'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const posix = process.platform === 'win32' ? describe.skip : describe
@@ -53,7 +53,7 @@ async function setup(maxRuns = 4, memoryShortage: () => MemoryShortage | undefin
     config: Parameters<typeof writeProject>[1] = { game: {} },
     startedBy: 'agent' | 'user' = 'agent',
     subprocess: SubprocessRuntime = ctx.subprocess,
-    spec: Partial<GodotRunSpec> = {},
+    spec: Partial<GodotGameSpec> = {},
   ) => {
     count += 1
     const project = await writeProject(join(dir.root, `game-${count}`), config)
@@ -184,6 +184,10 @@ posix('GodotSessions', () => {
     expect(taken.replaced).toHaveLength(1)
     expect(taken.current?.entries).toEqual([])
     expect(session.replaced).toEqual([])
+    // A result that listed entries of the replaced run says nothing about the current one's.
+    const mark = session.reportMark
+    session.listed(first, 1)
+    expect(session.reportMark).toBe(mark)
     // A run that a report covered leaves nothing to keep.
     await second.started()
     await sessions.replace(session, await launch())
@@ -223,6 +227,22 @@ posix('GodotSessions', () => {
     await second.stop()
   })
 
+  it('names the limit of several games as it stops one', async () => {
+    const { sessions, launch } = await setup(2, () => undefined, 50)
+    const runs: GodotRun[] = []
+    for (const id of ['several-1', 'several-2']) {
+      const run = await sessions.replace(sessions.session((await fakeAgent(ctx, id)).agent), await launch())
+      await run.started()
+      runs.push(run)
+    }
+    await new Promise(resolve => setTimeout(resolve, 120))
+    const third = await sessions.replace(sessions.session((await fakeAgent(ctx, 'several-3')).agent), await launch())
+    expect(runs.map(run => run.terminal)).toEqual([true, false])
+    expect(runs[0]?.view().message).toContain('this computer runs at most 2 games at once, ')
+    await third.stop()
+    await runs[1]?.stop()
+  })
+
   it('stops no game that a view shows, that a request uses, that the user started, or that went unused for less than the limit', async () => {
     const { sessions, launch } = await setup(1, () => undefined, 50)
     const one = sessions.session((await fakeAgent(ctx, 'kept-1')).agent)
@@ -233,7 +253,7 @@ posix('GodotSessions', () => {
     await new Promise(resolve => setTimeout(resolve, 120))
     const refused = await sessions.replace(two, await launch()).catch((error: unknown) => error)
     expect(refused).toBeInstanceOf(TooManyRunsError)
-    expect((refused as Error).message).toBe('1 Godot game already runs, as many as this computer runs at once; stop one before starting another. '
+    expect((refused as Error).message).toBe('1 game already runs, as many as this computer runs at once; stop one before starting another. '
       + 'A game that an agent started makes room once it has gone unused for 1 second.')
     hide()
     // The view's end counts as a use, so the game has gone unused only since then.
@@ -264,11 +284,11 @@ posix('GodotSessions', () => {
   })
 
   it('names the limit in its refusal, and how long a start waited', () => {
-    expect(new TooManyRunsError(1).message).toBe('1 Godot game already runs, as many as this computer runs at once; stop one before starting another.')
-    expect(new TooManyRunsError(2).message).toBe('2 Godot games already run, as many as this computer runs at once; stop one before starting another.')
-    expect(new TooManyRunsError(4, 60_000, 120_000).message).toBe('4 Godot games of other Sessions kept running, as many as this computer runs '
+    expect(new TooManyRunsError(1).message).toBe('1 game already runs, as many as this computer runs at once; stop one before starting another.')
+    expect(new TooManyRunsError(2).message).toBe('2 games already run, as many as this computer runs at once; stop one before starting another.')
+    expect(new TooManyRunsError(4, 60_000, 120_000).message).toBe('4 games of other Sessions kept running, as many as this computer runs '
       + 'at once, for the 2 minutes that this start waited for one to end or make room. A game that an agent started makes room once it has '
-      + 'gone unused for 1 minute. Call godot_run again later, or ask the user to stop a game that they no longer need.')
+      + 'gone unused for 1 minute. Start the game again later, or ask the user to stop a game that they no longer need.')
     expect(new LowMemoryError('the game', SHORT, 60_000).message).toBe(lowMemoryMessage('the game', SHORT, 'WASD Engine waited 1 minute for memory before it gave up.'))
   })
 
@@ -325,8 +345,8 @@ posix('GodotSessions', () => {
       .catch((error: unknown) => error)
     expect(Date.now() - asked).toBeGreaterThanOrEqual(300)
     expect(refused).toBeInstanceOf(TooManyRunsError)
-    expect((refused as Error).message).toBe('1 Godot game of other Sessions kept running, as many as this computer runs at once, for the 1 second '
-      + 'that this start waited for one to end or make room. Call godot_run again later, or ask the user to stop a game that they no longer need.')
+    expect((refused as Error).message).toBe('1 game of other Sessions kept running, as many as this computer runs at once, for the 1 second '
+      + 'that this start waited for one to end or make room. Start the game again later, or ask the user to stop a game that they no longer need.')
     expect(first.terminal).toBe(false)
     await first.stop()
   })

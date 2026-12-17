@@ -79,6 +79,7 @@ describe('configuration', () => {
       dataRoot: '/data', runtimeVersion: '4.8-wasd.2',
       runtimeManifestUrl: 'https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.2/manifest.json',
       runtimeManifestSha256: 'd4517493703db6a7a36382a384118ab8ee5a140bb057982f2bb09b63c86f00d8',
+      runtimePlatforms: ['darwin-arm64', 'linux-x64', 'win32-x64'],
       libgodotPath: '', runnerPath: '', streamFps: 30, streamQuality: 0.9, streamLossless: true, streamMaxWidth: 1280,
       importBeforeRun: true, importTimeoutMs: 180_000, startTimeoutMs: 60_000, requestTimeoutMs: 15_000, busyTimeoutMs: 120_000,
       stopGraceMs: 3000, processOutputBytes: 1024 * 1024, maxLogEntries: 5000, maxRuns: 4, runMemoryBytes: 8 * 1024 ** 3, runCores: 4,
@@ -244,7 +245,7 @@ posix('Remote', () => {
     // A game that needs all of the computer's memory leaves room for one, whatever maxRuns allows.
     const c = await setup({ config: { maxRuns: 16, runMemoryBytes: totalmem() } })
     await c.godot.run(OWNER, {}, signal)
-    await expectRemote(c.godot.run(SessionId('other'), {}, signal), 'godot/too-many-runs', '1 Godot game already runs, as many as this computer runs at once')
+    await expectRemote(c.godot.run(SessionId('other'), {}, signal), 'godot/too-many-runs', '1 game already runs, as many as this computer runs at once')
   })
 
   it('starts no game while the computer has less memory available than a start needs, after an agent\'s start waited', async () => {
@@ -343,7 +344,7 @@ posix('Remote', () => {
 
   it('waits for an install and lets the caller stop waiting for a stop', async () => {
     const c = await setup({ config: { runtimeManifestUrl: 'http://127.0.0.1:1/manifest.json' } })
-    expect(await c.godot.installRuntime(signal)).toMatchObject({ state: 'ready', kind: 'libgodot' })
+    expect(await c.godot.installRuntime('libgodot', signal)).toMatchObject({ state: 'ready', kind: 'libgodot' })
     await callTool(c, 'godot_run')
     const leaving = new AbortController()
     leaving.abort(new Error('closed tab'))
@@ -476,7 +477,7 @@ const UNVERSIONED = 'Godot is built in: the godot_* tools run it, so making, che
 
 posix('system prompt', () => {
   it('tells the agent which Godot is built in, and to give a new project Jolt, in the text and size that both READMEs document', async () => {
-    // No runtime paths: the shipped or installed runtime of the default runtimeVersion runs the games.
+    // No runtime paths: the managed runtime of the default runtimeVersion runs the games.
     const c = await setup({ config: { runnerPath: '', libgodotPath: '' } })
     const text = await godotSection(c)
     const lead = '# Godot games\n\nGodot 4.8 is built in: the godot_* tools run it, so making, checking, and running a game need '

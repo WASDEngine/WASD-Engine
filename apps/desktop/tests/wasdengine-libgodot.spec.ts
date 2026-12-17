@@ -1,4 +1,7 @@
-/** The Desktop app ships its platform's LibGodot runtime in the Godot plugin package, checked against its manifest. */
+/**
+ * The LibGodot release that the Godot plugin downloads is the one that the end-to-end suites stage and that the Windows
+ * packaging workflow checks before a Desktop release, and both read it against its manifest.
+ */
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
@@ -7,13 +10,11 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { localMacOSPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
-import { applyWasdengineLibGodot, LIBGODOT_ASAR_UNPACK } from '../scripts/wasdengine-builder-config.mjs'
-import { LIBGODOT_MANIFEST_URL, LIBGODOT_RUNTIME, stageLibGodotRuntime } from '../scripts/wasdengine-libgodot.ts'
+import { LIBGODOT_MANIFEST_URL, LIBGODOT_RUNTIME, libGodotReleaseProblems, stageLibGodotRuntime } from '../scripts/wasdengine-libgodot.ts'
 
 const posix = process.platform === 'win32' ? describe.skip : describe
 const TARGET = { platform: 'linux', arch: 'x64' }
-const ARCHIVE = 'libgodot-9.9-test-linux-x64.tar.gz'
+const ARCHIVE = archiveName('linux-x64')
 const RUNNER = '#!/bin/sh\n'
 const LIBRARY = 'library bytes'
 
@@ -26,6 +27,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
   if (server !== undefined) await new Promise(resolve => server?.close(resolve))
   server = undefined
   await rm(root, { recursive: true, force: true })
@@ -35,33 +37,39 @@ function sha256(data: string | Buffer): string {
   return createHash('sha256').update(data).digest('hex')
 }
 
-/** Write a release folder as `wasdengine/libgodot/build.sh --out` does, with one linux-x64 archive. */
-async function release(change: { readonly record?: object; readonly artifact?: object } = {}): Promise<string> {
+function archiveName(key: string): string {
+  return `libgodot-9.9-test-${key}.tar.gz`
+}
+
+/** Write a release folder as `wasdengine/libgodot/build.sh --out` does, with an archive for each `<platform>-<arch>`. */
+async function release(
+  change: { readonly record?: object; readonly artifact?: object } = {}, keys: readonly string[] = ['linux-x64'],
+): Promise<string> {
   const out = join(root, 'out')
   const stage = join(root, 'stage')
   await mkdir(out, { recursive: true })
   await mkdir(stage, { recursive: true })
   await writeFile(join(stage, 'godot_runner'), RUNNER, { mode: 0o644 })
   await writeFile(join(stage, 'libgodot.so'), LIBRARY)
-  await writeFile(join(stage, 'runtime.json'), JSON.stringify({
-    format: 1, version: '9.9-test', godot: '4.7.2-stable', platform: 'linux', arch: 'x64', runner: 'godot_runner',
-    library: 'libgodot.so', sha256: { godot_runner: sha256(RUNNER), 'libgodot.so': sha256(LIBRARY) }, ...change.record,
-  }))
-  execFileSync('tar', ['-czf', join(out, ARCHIVE), '-C', stage, 'godot_runner', 'libgodot.so', 'runtime.json'])
-  const archive = await readFile(join(out, ARCHIVE))
-  await writeFile(join(out, 'manifest.json'), JSON.stringify({
-    format: 1, version: '9.9-test', godot: '4.7.2-stable',
-    artifacts: {
-      'linux-x64': {
-        url: `https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-9.9-test/${ARCHIVE}`,
-        bytes: archive.length, sha256: sha256(archive), runner: 'godot_runner', library: 'libgodot.so', ...change.artifact,
-      },
-    },
-  }))
+  const artifacts: Record<string, object> = {}
+  for (const key of keys) {
+    const [platform, arch] = key.split('-')
+    await writeFile(join(stage, 'runtime.json'), JSON.stringify({
+      format: 1, version: '9.9-test', godot: '4.7.2-stable', platform, arch, runner: 'godot_runner',
+      library: 'libgodot.so', sha256: { godot_runner: sha256(RUNNER), 'libgodot.so': sha256(LIBRARY) }, ...change.record,
+    }))
+    execFileSync('tar', ['-czf', join(out, archiveName(key)), '-C', stage, 'godot_runner', 'libgodot.so', 'runtime.json'])
+    const archive = await readFile(join(out, archiveName(key)))
+    artifacts[key] = {
+      url: `https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-9.9-test/${archiveName(key)}`,
+      bytes: archive.length, sha256: sha256(archive), runner: 'godot_runner', library: 'libgodot.so', ...change.artifact,
+    }
+  }
+  await writeFile(join(out, 'manifest.json'), JSON.stringify({ format: 1, version: '9.9-test', godot: '4.7.2-stable', artifacts }))
   return out
 }
 
-/** Write a prepared dsh tree that holds the Godot plugin package. */
+/** Write a tree that holds the Godot plugin package. */
 async function dshTree(): Promise<string> {
   const plugin = join(root, 'dsh', 'node_modules', '@deepseek-ai', 'dsh-godot')
   await mkdir(plugin, { recursive: true })
@@ -69,16 +77,16 @@ async function dshTree(): Promise<string> {
   return join(root, 'dsh')
 }
 
-function shipped(dsh: string): string {
+function staged(dsh: string): string {
   return join(dsh, 'node_modules', '@deepseek-ai', 'dsh-godot', 'libgodot')
 }
 
 posix('LibGodot staging', () => {
-  it('ships a local build in the Godot plugin package, with an executable runner and nothing else left behind', async () => {
+  it('puts a local build into the Godot plugin package, with an executable runner and nothing else left behind', async () => {
     const dsh = await dshTree()
-    const directory = join(shipped(dsh), 'linux-x64')
+    const directory = join(staged(dsh), 'linux-x64')
     expect(await stageLibGodotRuntime(dsh, TARGET, { WASD_LIBGODOT_DIR: await release() })).toEqual({ version: '9.9-test', directory })
-    expect(await readdir(shipped(dsh))).toEqual(['linux-x64'])
+    expect(await readdir(staged(dsh))).toEqual(['linux-x64'])
     expect((await readdir(directory)).sort()).toEqual(['godot_runner', 'libgodot.so', 'runtime.json'])
     expect((await stat(join(directory, 'godot_runner'))).mode & 0o111).not.toBe(0)
     expect(JSON.parse(await readFile(join(directory, 'runtime.json'), 'utf8'))).toMatchObject({
@@ -103,13 +111,13 @@ posix('LibGodot staging', () => {
     const base = `http://127.0.0.1:${String(address.port)}`
     const dsh = await dshTree()
     expect(await stageLibGodotRuntime(dsh, TARGET, { WASD_LIBGODOT_MANIFEST_URL: `${base}/manifest.json` }))
-      .toEqual({ version: '9.9-test', directory: join(shipped(dsh), 'linux-x64') })
+      .toEqual({ version: '9.9-test', directory: join(staged(dsh), 'linux-x64') })
     await expect(stageLibGodotRuntime(dsh, TARGET, { WASD_LIBGODOT_MANIFEST_URL: `${base}/missing.json` }))
-      .rejects.toThrow(/answered HTTP 404\. .*WASD_LIBGODOT_DIR.*WASD_LIBGODOT_BUNDLE=0/u)
+      .rejects.toThrow(/answered HTTP 404\. Publish the runtime .*, or set WASD_LIBGODOT_DIR/u)
     // A manifest URL that replaces the default is checked against the SHA-256 given with it.
     const pinned = createHash('sha256').update(await readFile(join(out, 'manifest.json'))).digest('hex')
     expect(await stageLibGodotRuntime(dsh, TARGET, { WASD_LIBGODOT_MANIFEST_URL: `${base}/manifest.json`, WASD_LIBGODOT_MANIFEST_SHA256: pinned }))
-      .toEqual({ version: '9.9-test', directory: join(shipped(dsh), 'linux-x64') })
+      .toEqual({ version: '9.9-test', directory: join(staged(dsh), 'linux-x64') })
     await expect(stageLibGodotRuntime(dsh, TARGET, { WASD_LIBGODOT_MANIFEST_URL: `${base}/manifest.json`, WASD_LIBGODOT_MANIFEST_SHA256: '0'.repeat(64) }))
       .rejects.toThrow(`has SHA-256 ${pinned}, not the pinned ${'0'.repeat(64)}`)
   })
@@ -120,12 +128,10 @@ posix('LibGodot staging', () => {
       .rejects.toThrow('desktop runtime: the LibGodot manifest http://example.com/manifest.json must be an HTTPS URL')
   })
 
-  it('ships nothing for a platform the manifest has no build for, or with WASD_LIBGODOT_BUNDLE=0', async () => {
+  it('leaves the package as it is for a platform the manifest has no build for', async () => {
     const dsh = await dshTree()
-    const out = await release()
-    expect(await stageLibGodotRuntime(dsh, { platform: 'darwin', arch: 'x64' }, { WASD_LIBGODOT_DIR: out })).toBeUndefined()
-    expect(await stageLibGodotRuntime(dsh, TARGET, { WASD_LIBGODOT_DIR: out, WASD_LIBGODOT_BUNDLE: '0' })).toBeUndefined()
-    await expect(stat(shipped(dsh))).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await stageLibGodotRuntime(dsh, { platform: 'darwin', arch: 'x64' }, { WASD_LIBGODOT_DIR: await release() })).toBeUndefined()
+    await expect(stat(staged(dsh))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('rejects an archive or runtime that does not match its manifest, and leaves no runtime behind', async () => {
@@ -139,7 +145,7 @@ posix('LibGodot staging', () => {
     for (const [change, message] of cases) {
       const dsh = await dshTree()
       await expect(stageLibGodotRuntime(dsh, TARGET, { WASD_LIBGODOT_DIR: await release(change) })).rejects.toThrow(message)
-      expect(await readdir(shipped(dsh))).toEqual([])
+      expect(await readdir(staged(dsh))).toEqual([])
       await rm(root, { recursive: true, force: true })
       await mkdir(root)
     }
@@ -154,30 +160,44 @@ posix('LibGodot staging', () => {
   })
 })
 
-describe('LibGodot packaging hooks', () => {
-  it('keeps the shipped runtime outside app.asar in the ordinary release entry', async () => {
-    expect(applyWasdengineLibGodot({ asarUnpack: ['first'] })).toEqual({ asarUnpack: ['first', LIBGODOT_ASAR_UNPACK] })
-    expect(LIBGODOT_ASAR_UNPACK).toBe('**/node_modules/@deepseek-ai/dsh-godot/libgodot/**/*')
-    const environment = { ...localMacOSPackageEnvironment({}), DSH_DESKTOP_TARGET_PLATFORM: 'darwin', DSH_DESKTOP_TARGET_ARCH: 'arm64' }
-    for (const [name, value] of Object.entries(environment)) if (value !== undefined) vi.stubEnv(name, value)
-    try {
-      const { default: createReleaseConfig } = await import('../electron-builder.config.mjs')
-      expect(createReleaseConfig().asarUnpack).toContain(LIBGODOT_ASAR_UNPACK)
-    } finally { vi.unstubAllEnvs() }
+posix('the check of the LibGodot release', () => {
+  const KEYS = ['darwin-arm64', 'win32-x64']
+
+  /** Run the check with its temporary files in a folder of the test, which it must leave empty. */
+  async function problems(env?: NodeJS.ProcessEnv): Promise<string[]> {
+    const temporary = join(root, 'temporary')
+    await mkdir(temporary, { recursive: true })
+    vi.stubEnv('TMPDIR', temporary)
+    const found = await libGodotReleaseProblems(env)
+    expect(await readdir(temporary)).toEqual([])
+    return found
+  }
+
+  it('finds no problem in a release that installs on macOS arm64 and Windows x64', async () => {
+    expect(await problems({ WASD_LIBGODOT_DIR: await release({}, KEYS) })).toEqual([])
   })
 
-  it('ships the runtime before prepare-dsh signs the dsh tree and writes its runtime descriptor', async () => {
-    const prepare = await readFile(new URL('../scripts/prepare-dsh.ts', import.meta.url), 'utf8')
-    const staging = prepare.indexOf("'runtime:libgodot', () => stageLibGodotRuntime(DSH_OUTPUT_ROOT, target)")
-    expect(staging).toBeGreaterThan(prepare.indexOf("'runtime:materialize-modules'"))
-    expect(staging).toBeLessThan(prepare.indexOf("'sign:dsh-native'"))
-    expect(staging).toBeLessThan(prepare.indexOf("'runtime:write-descriptor'"))
+  it('names each of those platforms without a build or with an archive that does not match the manifest', async () => {
+    expect(await problems({ WASD_LIBGODOT_DIR: await release({}, ['darwin-arm64', 'linux-x64']) }))
+      .toEqual(['desktop runtime: the LibGodot release has no win32-x64 build'])
+    expect(await problems({ WASD_LIBGODOT_DIR: await release({ artifact: { sha256: '0'.repeat(64) } }, KEYS) }))
+      .toEqual(KEYS.map(key => expect.stringContaining(`${archiveName(key)} does not match the SHA-256 its manifest lists`) as string))
   })
 
-  it('reads the manifest the Godot plugin downloads from', async () => {
-    const plugin = await readFile(new URL('../../../packages/gamedev/godot/src/index.ts', import.meta.url), 'utf8')
-    expect(/runtimeManifestUrl: z\.string\(\)\.default\('([^']+)'\)/u.exec(plugin)?.[1]).toBe(LIBGODOT_MANIFEST_URL)
-    const pin = /runtimeManifestSha256: z\.string\(\)\.pattern\(.*?\)\.default\('([^']+)'\)/u.exec(plugin)?.[1]
-    expect(pin).toBe(LIBGODOT_RUNTIME.manifestSha256)
+  it('reads the pinned release whatever the environment names, and names a missing or another manifest once', async () => {
+    vi.stubEnv('WASD_LIBGODOT_DIR', await release({}, KEYS))
+    const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('missing', { status: 404 })))
+    expect(await problems()).toEqual([expect.stringContaining(`${LIBGODOT_MANIFEST_URL} answered HTTP 404`)])
+    fetched.mockImplementation(() => Promise.resolve(new Response('{}')))
+    expect(await problems()).toEqual([
+      expect.stringContaining(`${LIBGODOT_MANIFEST_URL} has SHA-256 ${sha256('{}')}, not the pinned ${LIBGODOT_RUNTIME.manifestSha256}`),
+    ])
   })
+})
+
+it('the Godot plugin downloads the release that the end-to-end suites and the release check read', async () => {
+  const plugin = await readFile(new URL('../../../packages/gamedev/godot/src/index.ts', import.meta.url), 'utf8')
+  const defaults = ['runtimeVersion', 'runtimeManifestUrl', 'runtimeManifestSha256']
+    .map(field => new RegExp(String.raw`^ +${field}: z\.string\(\).*\.default\('([^']+)'\),$`, 'mu').exec(plugin)?.[1])
+  expect(defaults).toEqual([LIBGODOT_RUNTIME.version, LIBGODOT_MANIFEST_URL, LIBGODOT_RUNTIME.manifestSha256])
 })

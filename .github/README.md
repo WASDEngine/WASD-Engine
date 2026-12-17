@@ -69,7 +69,7 @@ Describe the game you want. Your agent plans it, writes the code, makes the mode
   </tr>
 </table>
 
-Godot, Blender, GIMP, and SuperCollider come inside the Desktop app for macOS and Windows, so there is nothing else to install.
+Blender, GIMP, and SuperCollider come inside the Desktop app for macOS and Windows, and the app downloads Godot when you pick it, so there is nothing else to install.
 
 ## AI games look better with WASD Engine
 

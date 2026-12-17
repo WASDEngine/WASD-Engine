@@ -1,0 +1,3 @@
+# What Unreal's build tool writes beside the plugin's source when somebody builds it in place.
+/plugin/Binaries/
+/plugin/Intermediate/

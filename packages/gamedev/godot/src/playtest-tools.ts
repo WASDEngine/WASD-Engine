@@ -353,7 +353,7 @@ function launchRequest(launch: GodotRunLaunch): Omit<GodotRunRequest, 'project' 
 async function beginPlay(
   host: GodotToolHost, agent: Agent, session: GodotSession, project: GodotProject, restart: boolean | undefined, signal: AbortSignal,
 ): Promise<PlayStart> {
-  const current = session.run
+  const current = session.game
   const { stuck } = session
   session.stuck = undefined
   if (current === undefined || project.dir !== current.project.dir) {

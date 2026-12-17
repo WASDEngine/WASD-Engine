@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GameToolNotice, GameToolOutcome, GameToolsState, ManagedGameTool } from '../src/client/controller.ts'
 import { GameToolsNoticeToast, type GameToolsNoticeToastProps } from '../src/client/GameToolsNoticeToast.tsx'
 import { en, zh } from '../src/client/locales.ts'
-import { BLENDER, GIMP, GODOT } from './fixtures.client.ts'
+import { BLENDER, GIMP, SUPERCOLLIDER } from './fixtures.client.ts'
 
 afterEach(() => {
   cleanup()
@@ -20,7 +20,7 @@ afterEach(() => {
 const TOOLS: readonly ManagedGameTool[] = [
   { moduleName: BLENDER.moduleName, entry: BLENDER, control: { kind: 'switch' } },
   { moduleName: GIMP.moduleName, entry: GIMP, control: { kind: 'switch' } },
-  { moduleName: GODOT.moduleName, entry: GODOT, control: { kind: 'switch' } },
+  { moduleName: SUPERCOLLIDER.moduleName, entry: SUPERCOLLIDER, control: { kind: 'switch' } },
 ]
 
 function notice(outcome: GameToolOutcome, tool = 0, enabled = true, seq = 1): GameToolNotice {
@@ -52,9 +52,9 @@ describe('GameToolsNoticeToast', () => {
     ['a locked refusal', notice({ kind: 'failed', code: 'management-required', message: '' }, 0, false),
       'Could not turn off Blender. Plugin management needs this tool, so it cannot be switched off.'],
     ['a refusal with a diagnostic', notice({ kind: 'failed', code: 'operation-error', message: 'disk full' }, 2, false),
-      'Could not turn off Godot. disk full'],
+      'Could not turn off SuperCollider. disk full'],
     ['a failure that says nothing more', notice({ kind: 'failed', code: undefined, message: '' }, 2),
-      'Could not turn on Godot. Something went wrong.'],
+      'Could not turn on SuperCollider. Something went wrong.'],
   ] as const)('toasts %s', (_case, shown, text) => {
     toast(shown)
     expect(screen.getByRole('alert').textContent).toBe(text)
@@ -76,7 +76,7 @@ describe('GameToolsNoticeToast', () => {
 
   it('holds a short notice 3 s and a long one up to 8 s, then drops the notice once the toast fades', () => {
     vi.useFakeTimers()
-    // 'Could not turn on Godot. x' reads in the 3 s floor; the 1 s fade follows the hold.
+    // 'Could not turn on SuperCollider. x' reads in the 3 s floor; the 1 s fade follows the hold.
     const short = toast(notice({ kind: 'failed', code: 'operation-error', message: 'x' }, 2))
     act(() => { vi.advanceTimersByTime(3_999) })
     expect(short.dismissNotice).not.toHaveBeenCalled()
@@ -99,7 +99,7 @@ describe('GameToolsNoticeToast', () => {
     act(() => { t.store.set({ ...t.store.getSnapshot(), notice: notice(failed, 2, true, 2) }) })
     act(() => { vi.advanceTimersByTime(3_000) })
     expect(t.dismissNotice).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert').textContent).toBe('Could not turn on Godot. x')
+    expect(screen.getByRole('alert').textContent).toBe('Could not turn on SuperCollider. x')
     act(() => { vi.advanceTimersByTime(1_000) })
     expect(t.dismissNotice).toHaveBeenCalledOnce()
   })

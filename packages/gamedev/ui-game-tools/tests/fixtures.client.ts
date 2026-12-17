@@ -1,4 +1,4 @@
-/** Host answers the Game tools specs share: the six tool entries as the inventory and the plugin manager list them. */
+/** Host answers the Game tools specs share: the tool entries as the inventory and the plugin manager list them. */
 import type {
   ChangeResult, PluginEntryId, PluginInfo, PluginInventorySnapshot, RemoteResult,
 } from '@deepseek-ai/dsh-api-remotes/client'
@@ -80,7 +80,7 @@ export const GIMP: PluginInfo = {
   meta: { title: 'GIMP', description: 'Paint 2D art.', icon: GIMP_ICON },
 }
 
-/** Godot running, with a package that declares no icon. */
+/** Godot running; the tab leaves it out, because Settings → General switches the game engines. */
 export const GODOT: PluginInfo = {
   entryId: entryId('godot'),
   moduleName: '@deepseek-ai/dsh-godot',
@@ -110,7 +110,7 @@ export const SUPERCOLLIDER: PluginInfo = {
   meta: { title: 'SuperCollider', description: 'Render game audio.' },
 }
 
-/** An unrelated Loader entry both tabs leave out. */
+/** An unrelated Loader entry the tab leaves out. */
 export const OTHER: PluginInfo = {
   entryId: entryId('tool-web'),
   moduleName: '@deepseek-ai/dsh-tool-web',
@@ -119,7 +119,7 @@ export const OTHER: PluginInfo = {
   patchId: 'tool-web',
 }
 
-/** The Loader entries both answers hold unless a test names others: the unrelated one, then every game tool. */
+/** The Loader entries both answers hold unless a test names others: the unrelated one, then every game tool and Godot. */
 const ENTRIES: readonly PluginInfo[] = [
   OTHER, AMBIENTCG, BLENDER, ELEVENLABS, GAME_ADDONS, GIMP, GODOT, IMAGE_GENERATION, POLY_HAVEN, SUPERCOLLIDER,
 ]

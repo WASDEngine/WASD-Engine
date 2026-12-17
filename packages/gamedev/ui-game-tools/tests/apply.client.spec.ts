@@ -86,7 +86,7 @@ describe('ui-game-tools browser plugin', () => {
     expect(toast?.locale).toBe(NS)
     // The toast reads the notices of the tab's own writes.
     expect(noticeFace(toast).hooks.gameTools).toBe(pluginsFace(tab).hooks.gameTools)
-    expect(noticeFace(toast).resolveText('Godot')).toBe('Godot')
+    expect(noticeFace(toast).resolveText('Blender')).toBe('Blender')
   })
 
   it('labels the tab in the active locale', async () => {
@@ -130,7 +130,7 @@ describe('ui-game-tools browser plugin', () => {
     await vi.waitFor(() => { expect(b.listPlugins).toHaveBeenCalledTimes(2) })
     b.ctx.emit('connection/reset')
     await vi.waitFor(() => { expect(b.listPlugins).toHaveBeenCalledTimes(3) })
-    expect(face.resolveText('Godot')).toBe('Godot')
+    expect(face.resolveText('Blender')).toBe('Blender')
   })
 
   it('follows a late declaration and withdraws the tab, the toast, and the Host listeners with its fiber', async () => {

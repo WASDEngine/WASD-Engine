@@ -85,7 +85,7 @@ To export with a local build, set the Godot plugin's `webTemplatePath` to `<out>
 }
 ```
 
-The Godot plugin reads the archive as it reads Godot's own export templates: `webTemplateArchiveUrl` names it, `webTemplateEntry` names `templates/web_nothreads_release.zip`, and `webTemplateSha256` pins `template.sha256`. The plugin downloads only that entry with HTTP range requests and refuses a template with another digest.
+The Godot plugin reads the archive as it reads Godot's own export templates: `webTemplateArchiveUrl` names it, `webTemplateEntry` names `templates/web_nothreads_release.zip`, and `webTemplateSha256` pins `template.sha256`. The plugin downloads only that entry with HTTP range requests and refuses a template with another digest. The Desktop app ships no template, so an app that pins a release before it is published cannot export games for the Web.
 
 ## Test
 
@@ -103,4 +103,4 @@ A published template version never changes. To publish a new one after changing 
 
 1. Build it with `build.sh`, and set the plugin's `webTemplateArchiveUrl` default to the new version's archive URL and `webTemplateSha256` to the `template.sha256` that `manifest.json` lists.
 2. Dispatch the workflow on a branch with those defaults. When the job summary shows another digest, the runner's build differs from the local one: set `webTemplateSha256` to the digest the summary shows.
-3. Merge, then dispatch the workflow on the default branch, which publishes the release.
+3. Merge, then dispatch the workflow on the default branch, which publishes the release. Do this before a Desktop release whose plugin has the new defaults: [wasd-desktop-windows.yml](../../.github/workflows/wasd-desktop-windows.yml) and `wasdengine-github-release.ts publish` stop at a tag whose pinned template does not download.

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * The Game tools tab in the assembled Web client: the web profile's bundle roster, the fork's overlay row included,
- * boots without a new boot-time Remote call, the Plugins page's Game tools tab lists the tools with their logos, and a
- * switch there writes through the plugin manager, with a toast that outlives the tab.
+ * boots without a new boot-time Remote call, the Plugins page's Game tools tab lists the tools but Godot with their
+ * logos, and a switch there writes through the plugin manager, with a toast that outlives the tab.
  */
 import type { PluginInventorySnapshot } from '@deepseek-ai/dsh-api-remotes/client'
 import { usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
@@ -44,11 +44,11 @@ it('opens the Plugins page on the Game tools tab with each tool and its logo, wi
   const list = await screen.findByRole('list', { name: 'Game tools' })
   const cards = within(list).getAllByRole('listitem')
   expect(cards.map(card => card.getAttribute('data-game-tool'))).toEqual([
-    AMBIENTCG.moduleName, BLENDER.moduleName, ELEVENLABS.moduleName, GAME_ADDONS.moduleName, GIMP.moduleName, GODOT.moduleName,
+    AMBIENTCG.moduleName, BLENDER.moduleName, ELEVENLABS.moduleName, GAME_ADDONS.moduleName, GIMP.moduleName,
     IMAGE_GENERATION.moduleName, POLY_HAVEN.moduleName, SUPERCOLLIDER.moduleName,
   ])
   expect(cards.map(card => card.querySelector('img')?.getAttribute('src')))
-    .toEqual([undefined, BLENDER_ICON, undefined, undefined, GIMP_ICON, undefined, undefined, undefined, undefined])
+    .toEqual([undefined, BLENDER_ICON, undefined, undefined, GIMP_ICON, undefined, undefined, undefined])
 }, 60_000)
 
 it('switches a tool from the Plugins page Game tools tab, and its toast stays when the tab closes', async ({ mock, remote, start }) => {

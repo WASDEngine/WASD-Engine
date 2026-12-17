@@ -87,7 +87,7 @@ function text(result: CallResult): string {
 describe('the audio tools over WASD Engine\'s MCP server', () => {
   it('lists both tools as read-only, each needing the project folder, with the plugin\'s line in the server instructions and its guide in a search of the plugin', async () => {
     const { client } = await connected()
-    expect(client.getInstructions()).toContain('\n- audio: List a game\'s sound effects, dialogue, and music, and measure them.\n')
+    expect(client.getInstructions()).toContain('\n- audio: List and measure a game\'s sound effects, dialogue, and music.\n')
     expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
     const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('audio_'))
     expect(tools.map(tool => [tool.name, tool.annotations?.readOnlyHint ?? false])).toEqual([['audio_search', true], ['audio_review', true]])

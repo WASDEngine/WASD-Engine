@@ -232,12 +232,12 @@ export const SESSION_WORDING: GodotToolWording = {
  * Register the Session's own Godot tools.
  * @param ctx - plugin context; registrations end with it.
  * @param host - plugin operations the tools call.
+ * @returns the disposer that withdraws the tools earlier.
  */
-export function registerGodotTools(ctx: Context, host: GodotToolHost): void {
+export function registerGodotTools(ctx: Context, host: GodotToolHost): () => void {
   const surface = { screenshots: sessionScreenshots(ctx), pictures: sessionPictures(ctx), wording: SESSION_WORDING }
-  for (const definition of godotToolDefinitions(host, surface)) {
-    ctx.tools.register(definition)
-  }
+  const disposers = godotToolDefinitions(host, surface).map(definition => ctx.tools.register(definition))
+  return () => { for (const dispose of disposers) dispose() }
 }
 
 /**

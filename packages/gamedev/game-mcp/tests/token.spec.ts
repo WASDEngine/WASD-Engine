@@ -6,8 +6,10 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { authorizes, carriesToken, isChallenge, loadToken, newChallenge, provesToken, tokenFingerprint, tokenProof } from '../src/token.ts'
+import type { GameEngineProvider } from '../src/catalog.ts'
 import { setupPrompt } from '../src/prompt.ts'
+import { authorizes, carriesToken, isChallenge, loadToken, newChallenge, provesToken, tokenFingerprint, tokenProof } from '../src/token.ts'
+import { MAIN_ENGINE, OTHER_ENGINE } from './engines.ts'
 
 const folders: string[] = []
 
@@ -101,13 +103,25 @@ describe('tokenProof', () => {
 
 describe('setupPrompt', () => {
   it('names the endpoint, the header, and the Claude Code and Codex configuration', () => {
-    const prompt = setupPrompt('http://127.0.0.1:9273/mcp', token())
+    const prompt = setupPrompt('http://127.0.0.1:9273/mcp', token(), [])
     expect(prompt).toContain('URL: http://127.0.0.1:9273/mcp')
     expect(prompt).toContain(`Header: Authorization: Bearer ${token()}`)
     expect(prompt).toContain(`claude mcp add-json wasd-engine '{"type":"http","url":"http://127.0.0.1:9273/mcp","headers":{"Authorization":"Bearer ${token()}"}}' --scope user`)
     expect(prompt).toContain('[mcp_servers.wasd-engine]\n  url = "http://127.0.0.1:9273/mcp"')
     expect(prompt).toContain(`http_headers = { "Authorization" = "Bearer ${token()}" }\n  tool_timeout_sec = 1800`)
     expect(prompt).toContain('search_game_tools')
+  })
+
+  it('names the game engines whose tools agents get, and the tools that run and play their games', () => {
+    const named = (...engines: GameEngineProvider[]): string => setupPrompt('http://127.0.0.1:9273/mcp', token(), engines)
+    expect(named(MAIN_ENGINE)).toContain(': Main to run, test, and play my game, Blender for 3D models')
+    expect(named(MAIN_ENGINE)).toContain('Games you start with main_run play inside the WASD Engine window, where I can watch and play them, so test them with main_play, '
+      + 'which shows you their shots. WASD Engine must stay open')
+    expect(named(MAIN_ENGINE, OTHER_ENGINE)).toContain(': Main and Other to run, test, and play my game, Blender')
+    expect(named(MAIN_ENGINE, OTHER_ENGINE)).toContain('Games you start with main_run or other_run play inside the WASD Engine window, where I can watch and play them, '
+      + 'so test them with main_play or other_play, which shows you their shots.')
+    expect(named()).toContain(': Blender for 3D models')
+    expect(named()).toContain('and whether each one is ready. WASD Engine must stay open while you use its tools.')
   })
 
   function token(): string {

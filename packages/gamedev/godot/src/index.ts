@@ -8,7 +8,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Context } from '@deepseek-ai/cordis'
+import { FiberState, type Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
@@ -21,8 +21,10 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-client-connection'
+import type { GameEngineView } from '@deepseek-ai/dsh-game-engines'
 import type {} from '@deepseek-ai/dsh-game-mcp'
 import type {} from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
@@ -30,6 +32,7 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 import { delay, untilAborted, untilSettledOrAborted } from './abort.ts'
 import { ANDROID_KEY_FOLDER, androidExportEnvironment, ensureAndroidKeystore, findAndroidToolchain } from './android.ts'
 import { checkProject, selectScripts, type CheckReport, type CheckRequest } from './check.ts'
+import { GameEngines, type GameEngineProvider, type OtherEngineKind } from './engines.ts'
 import {
   EXPORT_RESTORE_FOLDER, exportDesktop, exportMobile, exportServer, exportWeb, pendingExportRestores, replayExportRestore, WEB_EXPORT_ENTRY,
 } from './export.ts'
@@ -43,8 +46,8 @@ import { defaultWindowSize, fixedFps, MAX_FIXED_FPS, parseEngineArgs, parseGameA
 import { LogSequence } from './logs.ts'
 import { godotMcpProvider } from './mcp.ts'
 import { refuseCSharp, resolveGodotProject, resolveScene } from './project.ts'
-import { GodotRun, MAX_INPUT_EVENTS } from './run.ts'
-import { GodotSessions, LowMemoryError } from './runs.ts'
+import { GodotRun, MAX_INPUT_EVENTS, type GodotRunSpec } from './run.ts'
+import { GodotSessions, LowMemoryError, type GodotSession } from './runs.ts'
 import {
   bundledRuntimeRoot, createRuntimeHost, GodotRuntimeManager, RUNTIME_MISSING_MESSAGE, type ResolvedGodotRuntime,
 } from './runtime.ts'
@@ -61,13 +64,13 @@ import { checkWebBuild, GodotWebCheckError, WEB_CHECK_UNAVAILABLE } from './web-
 import type {
   GodotControlRequest, GodotDesktopExport, GodotDesktopExportRequest, GodotDesktopPlatform, GodotFollowItem, GodotInputEvent,
   GodotInstancesReport, GodotInstancesRequest, GodotMobileExport, GodotMobileExportRequest, GodotMobilePlatform, GodotRunRequest,
-  GodotRunStarter, GodotRunView, GodotRuntimeView, GodotServerExport, GodotServerExportRequest, GodotViewItem, GodotWebCheck,
-  GodotWebCheckRequest, GodotWebExport, GodotWebExportRequest,
+  GodotRunStarter, GodotRunView, GodotRuntimeKind, GodotRuntimeView, GodotServerExport, GodotServerExportRequest, GodotViewItem,
+  GodotWebCheck, GodotWebCheckRequest, GodotWebExport, GodotWebExportRequest,
 } from './types.ts'
-import { bundledTemplatesDir, ExportTemplateManager } from './export-template.ts'
+import type { ExportTemplateManager } from './export-template.ts'
 import {
-  DESKTOP_TEMPLATES, godotPrompt, godotRelease, GodotUnavailableError, MOBILE_TEMPLATES, NO_RECORDING_WINDOW, notRunning, remoteFailure,
-  templateManager, validateConfig, type PlatformTemplate,
+  DESKTOP_TEMPLATES, godotEngineView, godotPrompt, godotRelease, GodotUnavailableError, MOBILE_TEMPLATES, NO_RECORDING_WINDOW,
+  notRunning, remoteFailure, templateManager, validateConfig, type PlatformTemplate,
 } from './controller-parts.ts'
 
 export type * from './types.ts'
@@ -81,6 +84,10 @@ export { GodotScriptError } from './script.ts'
 export type { EngineIssue, GodotImportReport, GodotScriptReport, GodotScriptRunsReport, ScriptRunResult, ScriptRunStatus } from './script.ts'
 export type { GodotScriptRequest } from './tools.ts'
 export type { GodotRecordedImage, GodotRecording, GodotRecordRequest } from './record.ts'
+export type { GameEngineGame, GameEngineLaunch, GameEngineProvider, OtherEngineKind } from './engines.ts'
+export type { EngineOutputLine } from './output.ts'
+export type { GodotRun } from './run.ts'
+export type { GodotSession } from './runs.ts'
 
 /** Plugin configuration. */
 export interface Config {
@@ -92,6 +99,11 @@ export interface Config {
   runtimeManifestUrl: string
   /** SHA-256 the release manifest must have, which pins every archive it lists; empty for a manifest served without a pin. */
   runtimeManifestSha256: string
+  /**
+   * The computers that the release has a build for, each named by its Node.js platform and architecture, such as
+   * `darwin-arm64`; on any other one Godot is not available. Change it together with `runtimeVersion`.
+   */
+  runtimePlatforms: string[]
   /** Absolute LibGodot library; set together with `runnerPath`. Empty uses the managed runtime. */
   libgodotPath: string
   /** Absolute `godot_runner`; set together with `libgodotPath`. */
@@ -208,7 +220,7 @@ export interface Config {
   webTemplateEntry: string
   /** Lowercase hex SHA-256 of that template; change it together with the archive. */
   webTemplateSha256: string
-  /** Absolute Web release template ZIP to use instead of the shipped template or the download; empty uses those. */
+  /** Absolute Web release template ZIP to use instead of the download; empty downloads it. */
   webTemplatePath: string
   /** Godot export templates archive of the runtime's Godot version, from which a Windows export downloads only its template. */
   windowsTemplateArchiveUrl: string
@@ -321,6 +333,7 @@ export default class GodotController extends TypertRemoteService {
     runtimeVersion: z.string().pattern(/^[0-9A-Za-z][0-9A-Za-z.+-]*$/u).default('4.8-wasd.2'),
     runtimeManifestUrl: z.string().default('https://github.com/WASDEngine/WASD-Engine/releases/download/libgodot-4.8-wasd.2/manifest.json'),
     runtimeManifestSha256: z.string().pattern(/^(?:[0-9a-f]{64})?$/u).default('d4517493703db6a7a36382a384118ab8ee5a140bb057982f2bb09b63c86f00d8'),
+    runtimePlatforms: z.array(z.string().pattern(/^[a-z0-9]+-[a-z0-9]+$/u)).default(['darwin-arm64', 'linux-x64', 'win32-x64']),
     libgodotPath: z.string().default(''),
     runnerPath: z.string().default(''),
     streamFps: z.number().min(1).max(60).default(30),
@@ -405,6 +418,8 @@ export default class GodotController extends TypertRemoteService {
   private readonly mobileTemplates: Readonly<Record<GodotMobilePlatform, ExportTemplateManager>>
   private readonly serverTemplates: ExportTemplateManager
   private readonly runtimeWatchers = new Set<() => void>()
+  /** The other engines whose games run in the Game tab. */
+  private readonly engines: GameEngines
   private readonly videos: GodotVideoRecorder
   private payload: Promise<{ readonly harness: string; readonly check: string }> | undefined
 
@@ -433,20 +448,15 @@ export default class GodotController extends TypertRemoteService {
       windowTimeoutMs: config.requestTimeoutMs,
     })
     const host = createRuntimeHost(ctx.subprocess, { outputBytes: config.processOutputBytes, graceMs: config.stopGraceMs })
-    // The desktop app's packaging puts the runtime it ships in this package's `libgodot` folder, and the Web export
-    // template it ships in its `templates` folder.
-    const packageRoot = resolve(fileURLToPath(new URL('..', import.meta.url)))
-    const bundledRoot = bundledRuntimeRoot(packageRoot)
+    const bundledRoot = bundledRuntimeRoot(resolve(fileURLToPath(new URL('..', import.meta.url))))
     this.runtime = new GodotRuntimeManager({ ...config, bundledRoot }, host, () => {
       for (const watcher of [...this.runtimeWatchers]) watcher()
     })
-    const bundledTemplates = bundledTemplatesDir(packageRoot)
-    this.templates = templateManager(config, 'webTemplate', 'Web', '.zip', bundledTemplates)
-    const platformTemplate = ({ field, platform, extension }: PlatformTemplate) =>
-      templateManager(config, field, platform, extension, bundledTemplates)
+    this.templates = templateManager(config, 'webTemplate', 'Web', '.zip')
+    const platformTemplate = ({ field, platform, extension }: PlatformTemplate) => templateManager(config, field, platform, extension)
     this.desktopTemplates = { windows: platformTemplate(DESKTOP_TEMPLATES.windows), macos: platformTemplate(DESKTOP_TEMPLATES.macos) }
     this.mobileTemplates = { android: platformTemplate(MOBILE_TEMPLATES.android), ios: platformTemplate(MOBILE_TEMPLATES.ios) }
-    this.serverTemplates = templateManager(config, 'serverTemplate', 'Linux server', '.x86_64', bundledTemplates)
+    this.serverTemplates = templateManager(config, 'serverTemplate', 'Linux server', '.x86_64')
     ctx.effect(() => async () => {
       this.runtime.dispose()
       this.headless.close(new Error('The Godot plugin stopped before the check or export could start.'))
@@ -493,13 +503,38 @@ export default class GodotController extends TypertRemoteService {
         }, request, signal)
       },
     }
-    registerGodotTools(ctx, toolHost)
-    const release = godotRelease(config)
-    // Agents connected through WASD Engine's MCP server get the same tools, for Sessions of their own.
-    ctx.inject(['gameMcp'], (inner) => {
-      inner.effect(() => inner.gameMcp.provide(godotMcpProvider(toolHost, signal => this.runtime.view(signal), release)), 'godot: game MCP tools')
+    this.engines = new GameEngines({
+      view: signal => this.runtime.view(signal),
+      latest: () => this.runtime.latest(),
+      watch: listener => this.watchRuntime(listener),
+    }, () => this.offered())
+    let withdrawTools: (() => void) | undefined
+    const offerTools = (): void => {
+      if (this.offered() === (withdrawTools !== undefined)) return
+      if (withdrawTools === undefined) withdrawTools = this.offerTools(toolHost)
+      else {
+        withdrawTools()
+        withdrawTools = undefined
+      }
+    }
+    const choiceChanged = (): void => {
+      // A plugin that stops registers nothing more.
+      if (ctx.fiber.state === FiberState.UNLOADING) return
+      offerTools()
+      this.engines.changed()
+    }
+    offerTools()
+    ctx.on('game-engines/changed', choiceChanged)
+    // The choice comes and goes with its plugin, without which agents get the Godot tools.
+    ctx.on('internal/service', (name) => { if (name === 'gameEngines') choiceChanged() })
+    ctx.inject(['gameEngines'], (inner) => {
+      inner.effect(() => inner.gameEngines.provide({
+        id: 'godot',
+        view: async signal => godotEngineView(await this.runtime.view(signal)),
+        install: signal => this.installGodot(signal),
+        watch: listener => this.watchRuntime(listener),
+      }), 'godot: installation')
     })
-    ctx.systemPrompt.section({ name: 'godot', order: ctx.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'), text: godotPrompt(release) })
     ctx.inject(['connection'], (inner) => {
       inner.effect(() => inner.connection.fetch.register({
         path: '/api/godot.frames',
@@ -526,24 +561,118 @@ export default class GodotController extends TypertRemoteService {
     })
   }
 
+  /** Whether the user builds games with Godot; a Host without the choice of engines always does. */
+  private offered(): boolean {
+    return this.ctx.get('gameEngines')?.offers('godot') ?? true
+  }
+
+  /**
+   * Give agents the Godot tools and their guide: the Session's agent, and agents connected through WASD Engine's MCP
+   * server, which get the same tools for Sessions of their own.
+   * @param toolHost - plugin operations the tools call.
+   * @returns the disposer that withdraws them when the user stops building games with Godot.
+   */
+  private offerTools(toolHost: GodotToolHost): () => void {
+    const { ctx } = this
+    const release = godotRelease(this.config)
+    const withdraw = registerGodotTools(ctx, toolHost)
+    const connected = ctx.inject(['gameMcp'], (inner) => {
+      inner.effect(() => inner.gameMcp.provide(godotMcpProvider(toolHost, signal => this.runtime.view(signal), release)), 'godot: game MCP tools')
+    })
+    const unguide = ctx.systemPrompt.section({ name: 'godot', order: ctx.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'), text: godotPrompt(release) })
+    return () => {
+      unguide()
+      void connected.dispose()
+      withdraw()
+    }
+  }
+
+  private watchRuntime(listener: () => void): () => void {
+    this.runtimeWatchers.add(listener)
+    return () => { this.runtimeWatchers.delete(listener) }
+  }
+
+  /**
+   * Install what Godot games need, for the choice of game engines: the runtime, and the Web template that the first
+   * share of a game needs, whose download goes on afterwards; that share downloads it when this one fails.
+   */
+  private async installGodot(signal: AbortSignal): Promise<GameEngineView> {
+    const view = await this.runtime.install(signal)
+    if (view.state === 'ready') {
+      this.templates.resolve(new AbortController().signal).catch((error: unknown) => {
+        this.ctx.logger.warn(`Godot plugin: the Web export template is not downloaded yet: ${(error as Error).message}`)
+      })
+    }
+    return godotEngineView(view)
+  }
+
+  /**
+   * Register another engine, whose games then run in the Game tab as Godot's do. For other Host plugins.
+   * @param provider - how the engine finds, starts, and installs.
+   * @returns the disposer that withdraws it; its running games go on.
+   * @throws {Error} when a provider of the same engine is registered.
+   */
+  registerEngine(provider: GameEngineProvider): () => void {
+    return this.engines.register(provider)
+  }
+
+  /**
+   * The Session's game, log, and screenshot state, for another engine's own tools.
+   * @param agent - the Session's live Agent.
+   * @returns the state, whose `run` may be a game of any engine.
+   * @throws {GodotSessionError} when the Agent is not live.
+   */
+  session(agent: Agent): GodotSession {
+    return this.sessions.session(agent)
+  }
+
+  /**
+   * Start or restart the Session's game with another engine, for that engine's own tools, and wait until it runs or
+   * has ended.
+   * @param agent - the Session's live Agent.
+   * @param kind - the engine, which a plugin registered.
+   * @param request - project, map, picture size, and arguments; without `muted`, `agentRunsMuted` decides.
+   * @param signal - cancellation; it ends the wait, and the game goes on for the Session.
+   * @returns the run.
+   * @throws {GodotUnavailableError} when no plugin registered the engine.
+   * @throws what the engine's `open` throws when it cannot start the game.
+   */
+  async startGame(agent: Agent, kind: OtherEngineKind, request: GodotRunRequest, signal: AbortSignal): Promise<GodotRun> {
+    const muted = request.muted ?? this.config.agentRunsMuted
+    const run = await this.startEngineRun(this.registeredEngine(kind), agent, { ...request, muted }, 'agent', signal)
+    await untilAborted(run.started(), signal)
+    return run
+  }
+
+  /**
+   * Stop the Session's game, whichever engine runs it, for another engine's own tools.
+   * @param agent - the Session's live Agent.
+   * @returns after the game ended.
+   */
+  async stopGame(agent: Agent): Promise<void> {
+    await this.sessions.stop(this.sessions.session(agent))
+  }
+
   /**
    * Follow the Session's game for the Game tab, without resuming the Session: a Session without a live Agent
-   * reports no run until its Agent starts one.
+   * reports no run until its Agent starts one. The runtime is that of the engine whose project the Session's folder holds.
    * @param sessionId - followed Session.
    * @param signal - stream cancellation.
    * @returns a snapshot, then run, log, and runtime changes until cancelled or the plugin is disposed.
    */
   @Remote({ mode: 'stream' })
   follow(sessionId: SessionId, signal: AbortSignal): AsyncIterable<GodotFollowItem> {
+    const runtime = this.engines.follow({
+      folder: folderSignal => this.sessionFolder(sessionId, folderSignal),
+      running: () => this.sessions.find(sessionId)?.run?.runtimeKind,
+      watch: listener => this.sessions.watch(sessionId, { notify: (change) => { if (change === 'run') listener() } }),
+    })
     return followSession({
       run: () => this.sessions.find(sessionId)?.run,
       watch: watcher => this.sessions.watch(sessionId, watcher),
-      runtimeView: viewSignal => this.runtime.view(viewSignal),
-      latestRuntime: () => this.runtime.latest(),
-      watchRuntime: (listener) => {
-        this.runtimeWatchers.add(listener)
-        return () => { this.runtimeWatchers.delete(listener) }
-      },
+      runtimeView: viewSignal => runtime.view(viewSignal),
+      latestRuntime: () => runtime.latest(),
+      watchRuntime: listener => runtime.watch(listener),
     }, signal)
   }
 
@@ -561,7 +690,11 @@ export default class GodotController extends TypertRemoteService {
       // A malformed size fails before it resumes the Session.
       parseWindowSize(request.width, request.height)
       const agent = await this.activate(sessionId, signal)
-      return (await this.startRun(agent, { ...request, muted: request.muted ?? false }, 'user', signal)).view()
+      const audible = { ...request, muted: request.muted ?? false }
+      const engine = await this.engines.engineOf(await this.ctx.workingDirectory.ensure(agent, signal), request.project, signal)
+      return (await (engine === undefined
+        ? this.startRun(agent, audible, 'user', signal)
+        : this.startEngineRun(engine, agent, audible, 'user', signal))).view()
     } catch (error) {
       throw remoteFailure(error)
     }
@@ -646,13 +779,24 @@ export default class GodotController extends TypertRemoteService {
   }
 
   /**
-   * Install the managed LibGodot runtime, or join the install already running.
+   * Install a missing runtime, or join the install already running.
+   * @param kind - the runtime that the Game tab reports missing.
    * @param signal - stops this wait; the install continues.
-   * @returns the runtime view after the install settled.
+   * @returns the runtime view after the install settled; `godot/runtime-unavailable` when no plugin runs games of `kind`.
    */
   @Remote
-  async installRuntime(signal: AbortSignal): Promise<GodotRuntimeView> {
-    return this.runtime.install(signal)
+  async installRuntime(kind: GodotRuntimeKind, signal: AbortSignal): Promise<GodotRuntimeView> {
+    try {
+      return await (kind === 'libgodot' ? this.runtime : this.registeredEngine(kind)).install(signal)
+    } catch (error) {
+      throw remoteFailure(error)
+    }
+  }
+
+  private registeredEngine(kind: OtherEngineKind): GameEngineProvider {
+    const provider = this.engines.find(kind)
+    if (provider === undefined) throw new GodotUnavailableError(`No plugin runs games of the engine ${kind} here.`)
+    return provider
   }
 
   /**
@@ -684,10 +828,10 @@ export default class GodotController extends TypertRemoteService {
   }
 
   /**
-   * Export a project for the Web with the built-in runtime: a single-threaded build without GDExtensions that any
-   * static web server can serve and any page can frame. The Desktop app ships the Web template; elsewhere the first
-   * export downloads it. The export, which imports the project, waits until the project's import steps and checks in
-   * this Host have ended. For other plugins on the Host; the Game tab does not call it.
+   * Export a project for the Web with WASD Engine's Godot runtime: a single-threaded build without GDExtensions that any
+   * static web server can serve and any page can frame. The first export downloads the Web template, about 10 MB, unless
+   * the install for the choice of game engines did. The export, which imports the project, waits until the project's
+   * import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.
    * @param request - absolute project folder and output folder.
    * @param signal - cancellation; it stops the export process.
    * @returns the exported files.
@@ -747,14 +891,14 @@ export default class GodotController extends TypertRemoteService {
   }
 
   /**
-   * Export a project for one desktop platform with the built-in runtime: one ZIP file named after the game, holding the
-   * 64-bit x86 Windows executable with the game's pack embedded, or the universal macOS application bundle signed ad
-   * hoc. The build opens full screen when the project's stretch mode, `display/window/stretch/mode`, is `canvas_items` or
-   * `viewport`, unless the project sets `display/window/size/mode` or makes the window borderless, transparent, or always
-   * on top; otherwise it opens the project's window. The first export for a platform downloads its template, about 37 MB
-   * for Windows and 118 MB for macOS. While the export runs, the project imports the VRAM compression formats the
-   * platform needs. The export, which imports the project, waits until the project's import steps and checks in this
-   * Host have ended. For other plugins on the Host; the Game tab does not call it.
+   * Export a project for one desktop platform with WASD Engine's Godot runtime: one ZIP file named after the game,
+   * holding the 64-bit x86 Windows executable with the game's pack embedded, or the universal macOS application bundle
+   * signed ad hoc. The build opens full screen when the project's stretch mode, `display/window/stretch/mode`, is
+   * `canvas_items` or `viewport`, unless the project sets `display/window/size/mode` or makes the window borderless,
+   * transparent, or always on top; otherwise it opens the project's window. The first export for a platform downloads its
+   * template, about 37 MB for Windows and 118 MB for macOS. While the export runs, the project imports the VRAM
+   * compression formats the platform needs. The export, which imports the project, waits until the project's import steps
+   * and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.
    * @param request - absolute project folder, platform, and output folder.
    * @param signal - cancellation; it stops the export process.
    * @returns the exported ZIP file.
@@ -776,8 +920,8 @@ export default class GodotController extends TypertRemoteService {
   }
 
   /**
-   * Export a project for one mobile platform with the built-in runtime: for Android, one APK file named after the game
-   * for 64-bit ARM phones and tablets, signed with this computer's Android key, which the first Android export
+   * Export a project for one mobile platform with WASD Engine's Godot runtime: for Android, one APK file named after the
+   * game for 64-bit ARM phones and tablets, signed with this computer's Android key, which the first Android export
    * generates; for iOS, an Xcode project that builds the app on a Mac, signed for the request's Team ID, else the one
    * team of the Mac's Apple Development certificates, else none, so that Xcode asks. An Android export first finds a
    * JDK and the Android SDK (`androidJavaPath`, `androidSdkPath`). The first export for a platform downloads its
@@ -839,10 +983,10 @@ export default class GodotController extends TypertRemoteService {
   }
 
   /**
-   * Export a project as a Linux x86_64 dedicated server with the built-in runtime: one executable, `server.x86_64`,
-   * with the pack embedded and the visuals of every resource stripped, which a game server host starts with
-   * `--headless`. The first export downloads the Linux release template. Like a Web export, the export waits until the
-   * project's import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not
+   * Export a project as a Linux x86_64 dedicated server with WASD Engine's Godot runtime: one executable,
+   * `server.x86_64`, with the pack embedded and the visuals of every resource stripped, which a game server host starts
+   * with `--headless`. The first export downloads the Linux release template. Like a Web export, the export waits until
+   * the project's import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not
    * call it.
    * @param request - absolute project folder and output folder.
    * @param signal - cancellation; it stops the export process.
@@ -937,7 +1081,7 @@ export default class GodotController extends TypertRemoteService {
     const session = this.sessions.session(agent)
     const workingDirectory = await this.ctx.workingDirectory.ensure(agent, signal)
     const project = await resolveGodotProject(workingDirectory, request.project, signal)
-    let run = session.run
+    let run = session.game
     const start = run === undefined || run.terminal || run.view().projectDir !== project.dir
     let delivered = events
     if (events !== undefined && request.coordinateSpace !== 'window' && hasPointerEvents(events)) {
@@ -982,19 +1126,25 @@ export default class GodotController extends TypertRemoteService {
   /**
    * Import a project with the editor's headless import step, which also loads its enabled editor plugins, for other
    * Host plugins such as the game add-ons installer; the Game tab and the `godot_*` tools do not call it. The step
-   * waits for a process slot and for the project's other import steps and checks in this Host.
+   * waits for an install of the runtime that the user chose, for a process slot, and for the project's other import
+   * steps and checks in this Host.
    * @param projectDir - absolute folder that holds `project.godot`.
    * @param signal - cancellation; it stops the import process.
    * @returns the errors and warnings it logged, with a warning when it did not end normally, or undefined when no Godot
-   *   runtime is installed.
+   *   runtime is there and none could be installed.
    * @throws {GodotProjectError} without `project.godot` in the folder.
    * @throws {GodotScriptError} when the import cannot start.
    * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the import starts.
    */
   async importProject(projectDir: string, signal: AbortSignal): Promise<GodotImportReport | undefined> {
     const project = await resolveGodotProject(projectDir, '.', signal)
-    const runtime = await this.runtime.resolve(signal)
-    if (runtime === undefined) return undefined
+    let runtime: ResolvedGodotRuntime
+    try {
+      runtime = await this.requireRuntime(signal)
+    } catch (error) {
+      if (error instanceof GodotUnavailableError) return undefined
+      throw error
+    }
     return await this.headless.run(signal, async () => {
       await this.awaitMemory('a Godot import', signal)
       return await this.imports.exclusive(project.dir, async () => {
@@ -1033,7 +1183,7 @@ export default class GodotController extends TypertRemoteService {
    */
   private async requestedProject(agent: Agent, requested: string | undefined, signal: AbortSignal) {
     const workingDirectory = await this.ctx.workingDirectory.ensure(agent, signal)
-    const current = this.sessions.session(agent).run?.project
+    const current = this.sessions.session(agent).game?.project
     const project = requested === undefined && current !== undefined
       ? current
       : await resolveGodotProject(workingDirectory, requested, signal)
@@ -1068,10 +1218,41 @@ export default class GodotController extends TypertRemoteService {
     return this.payload
   }
 
+  /**
+   * The folder a Session works in, read without resuming the Session.
+   * @param sessionId - the Session.
+   * @param signal - cancellation.
+   * @returns the absolute folder, or undefined when this Host cannot read the Session.
+   */
+  private async sessionFolder(sessionId: SessionId, signal: AbortSignal): Promise<string | undefined> {
+    const agent = this.ctx.agents.get(sessionId)
+    if (agent !== undefined) return await this.ctx.workingDirectory.ensure(agent, signal)
+    const query = this.ctx.get('sessionQuery')
+    if (query === undefined) return undefined
+    try {
+      using observation = await query.observeSession(sessionId, { signal })
+      return observation.projections?.values.workingDirectory ?? observation.header.cwd ?? this.ctx.workingDirectory.defaultDirectory
+    } catch (_unreadable) {
+      // A Session that cannot be read, such as one that has no turn yet, has no folder to look at.
+      signal.throwIfAborted()
+      return undefined
+    }
+  }
+
+  /**
+   * The runtime of a new run or another Godot process. While it is not there, this waits for the install of a user who
+   * builds games with Godot, as while Godot downloads after the introduction, or who started it in the Game tab.
+   * @throws {GodotUnavailableError} whose message says why there is none.
+   */
   private async requireRuntime(signal: AbortSignal): Promise<ResolvedGodotRuntime> {
     const runtime = await this.runtime.resolve(signal)
-    if (runtime === undefined) throw new GodotUnavailableError(RUNTIME_MISSING_MESSAGE)
-    return runtime
+    if (runtime !== undefined) return runtime
+    const wanted = this.ctx.get('gameEngines')?.chosen()?.includes('godot') === true || this.runtime.latest().state === 'installing'
+    const view = await (wanted ? this.runtime.install(signal) : this.runtime.view(signal))
+    const installed = view.state === 'ready' ? await this.runtime.resolve(signal) : undefined
+    if (installed !== undefined) return installed
+    const reason = view.message ?? RUNTIME_MISSING_MESSAGE
+    throw new GodotUnavailableError(view.state === 'failed' ? `Godot could not be installed: ${reason}` : reason)
   }
 
   private async startRun(
@@ -1096,10 +1277,7 @@ export default class GodotController extends TypertRemoteService {
     await this.ctx.parallel('godot/prepare-project', project.dir, signal)
     const { harness } = await this.scripts()
     signal.throwIfAborted()
-    const config = this.config
-    const wait = startedBy === 'agent' ? { slotMs: config.runSlotWaitMs, memoryMs: config.memoryWaitMs, signal } : undefined
-    return this.sessions.replace(session, () => GodotRun.launch({
-      runId: randomUUID(),
+    return await this.launch(session, {
       startedBy,
       project,
       ...scene === undefined ? {} : { scene },
@@ -1112,13 +1290,63 @@ export default class GodotController extends TypertRemoteService {
       runtime,
       windowless: this.runtime.windowless(),
       harnessPath: harness,
+      importBeforeRun: this.config.importBeforeRun,
+      startTimeoutMs: this.config.startTimeoutMs,
+      stopGraceMs: this.config.stopGraceMs,
+    }, signal)
+  }
+
+  /** Start or restart the Session's game with another engine, once its plugin resolved the project. */
+  private async startEngineRun(
+    provider: GameEngineProvider,
+    agent: Agent,
+    request: GodotRunRequest & { readonly muted: boolean },
+    startedBy: GodotRunStarter,
+    signal: AbortSignal,
+  ): Promise<GodotRun> {
+    const args = parseGameArgs(request.args ?? [])
+    const session = this.sessions.session(agent)
+    const { project, scene, size, launch, startTimeoutMs, stopGraceMs } = await provider.open(agent, request, signal)
+    signal.throwIfAborted()
+    return await this.launch(session, {
+      startedBy,
+      project,
+      ...scene === undefined ? {} : { scene },
+      ...size === undefined ? {} : { size },
+      args,
+      engineArgs: [],
+      muted: request.muted,
+      web: false,
+      runtime: launch,
+      windowless: true,
+      harnessPath: '',
+      importBeforeRun: true,
+      startTimeoutMs,
+      stopGraceMs,
+    }, signal)
+  }
+
+  /**
+   * Replace the Session's run with a new one. A start by an agent waits for a run slot and for memory.
+   * @param session - the Session's state.
+   * @param game - what starts; the configuration fills in the limits that every run has.
+   * @param signal - cancellation of the wait.
+   * @returns the new run, launched.
+   */
+  private launch(
+    session: GodotSession,
+    game: Omit<GodotRunSpec, 'runId' | 'hostPid' | 'importTimeoutMs' | 'requestTimeoutMs' | 'busyTimeoutMs' | 'outputBytes' | 'maxLogEntries' | 'stream' | 'hidden'>,
+    signal: AbortSignal,
+  ): Promise<GodotRun> {
+    const { config } = this
+    const wait = game.startedBy === 'agent' ? { slotMs: config.runSlotWaitMs, memoryMs: config.memoryWaitMs, signal } : undefined
+    return this.sessions.replace(session, () => GodotRun.launch({
+      ...game,
+      runId: randomUUID(),
       hostPid: process.pid,
-      importBeforeRun: config.importBeforeRun,
       importTimeoutMs: config.importTimeoutMs,
-      startTimeoutMs: config.startTimeoutMs,
       requestTimeoutMs: config.requestTimeoutMs,
       busyTimeoutMs: config.busyTimeoutMs,
-      stopGraceMs: config.stopGraceMs,
       outputBytes: config.processOutputBytes,
       maxLogEntries: config.maxLogEntries,
       stream: { fps: config.streamFps, quality: config.streamQuality, maxWidth: config.streamMaxWidth, lossless: config.streamLossless },

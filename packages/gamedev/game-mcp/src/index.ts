@@ -38,7 +38,7 @@ import { deadline, MAX_TIMER_DELAY_MS, timeoutOf } from '@deepseek-ai/dsh-timeou
 import type {} from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { CallActivity } from './activity.ts'
-import { GameToolCatalog, OVERVIEW_LIMIT, PROVIDER_ID_PATTERN } from './catalog.ts'
+import { engineProviders, GameToolCatalog, OVERVIEW_LIMIT, PROVIDER_ID_PATTERN } from './catalog.ts'
 import { ClientDirectory } from './clients.ts'
 import { FreePlan } from './free-plan.ts'
 import { stateChanges } from './plugin-kit.ts'
@@ -231,7 +231,8 @@ export default class GameMcpServer extends TypertRemoteService {
       spentUsage: () => { this.freePlan.spent() },
       running: () => this.calls.begin(),
       call: (client, signal) => this.bindCall(client, signal),
-      createProject: (args, call) => createGameProject(ctx, args, call, config.temporaryFolders, config.newGameGuidance),
+      createProject: (args, call) =>
+        createGameProject(ctx, args, call, config.temporaryFolders, config.newGameGuidance, engineProviders(this.providers)),
       usageReply: failure => this.freePlan.reply(failure),
       usageAnswer: answer => this.freePlan.answer(answer),
       progressIntervalMs: config.progressIntervalMs,
@@ -268,6 +269,8 @@ export default class GameMcpServer extends TypertRemoteService {
     const dispose = this.ctx.effect(() => {
       if (this.providers.some(existing => existing.id === provider.id)) throw new Error(`gameMcp.provide(): a provider already has the id "${provider.id}"`)
       this.providers.push(provider)
+      // The setup prompt names the game engines.
+      this.changed()
       const overview = this.catalog.overview().length
       if (overview > OVERVIEW_LIMIT) {
         this.ctx.logger.warn(`game-mcp: with ${provider.title}, the overview of the server instructions comes to ${overview} characters, more than the `
@@ -275,6 +278,7 @@ export default class GameMcpServer extends TypertRemoteService {
       }
       return () => {
         this.providers.splice(this.providers.indexOf(provider), 1)
+        this.changed()
       }
     }, 'gameMcp.provide()')
     return () => void dispose()
@@ -330,7 +334,9 @@ export default class GameMcpServer extends TypertRemoteService {
     return {
       state: this.state,
       ...this.url === undefined ? {} : { url: this.url },
-      ...this.url === undefined || this.token === undefined ? {} : { prompt: setupPrompt(this.url, this.token) },
+      ...this.url === undefined || this.token === undefined
+        ? {}
+        : { prompt: setupPrompt(this.url, this.token, engineProviders(this.providers)) },
       ...this.message === undefined ? {} : { message: this.message },
       clients: this.clients.list(),
       outdated: this.clients.outdated(),

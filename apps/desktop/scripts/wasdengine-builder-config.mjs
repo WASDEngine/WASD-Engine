@@ -1,4 +1,4 @@
-/** Apply the WASDEngine product identity, the unpacked LibGodot, SuperCollider, GIMP, Blender, and Git runtimes, the unpacked Web export template and add-on archives, the game layer module, and the Web check bundle to the ordinary Desktop release configuration. */
+/** Apply the WASDEngine product identity, the unpacked SuperCollider, GIMP, Blender, and Git runtimes, the unpacked add-on archives and Unreal Engine plugin source, the game layer module, and the Web check bundle to the ordinary Desktop release configuration. */
 
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,20 +27,6 @@ export function brandInstallerLocales(locales) {
   const rename = (/** @type {Record<string, string>} */ messages) => Object.fromEntries(Object.entries(messages)
     .map(([key, text]) => [key, text.replaceAll('DeepSeek Harness', BRAND.productName)]))
   return locales.map(locale => ({ ...locale, strings: rename(locale.strings), uninstaller: rename(locale.uninstaller) }))
-}
-
-/** `asarUnpack` pattern of the LibGodot runtime that `wasdengine-libgodot.ts` ships in the Godot plugin package. */
-export const LIBGODOT_ASAR_UNPACK = '**/node_modules/@deepseek-ai/dsh-godot/libgodot/**/*'
-
-/**
- * Keep the shipped LibGodot runtime on disk, outside `app.asar`: its runner starts as a process and loads the
- * library by path, which neither can do inside the archive.
- * @template {{ readonly asarUnpack: readonly string[] }} T
- * @param {T} config - Configuration from `createElectronBuilderConfig` or `applyWasdengineBrand`.
- * @returns {T} A new configuration whose `asarUnpack` also lists the runtime folder.
- */
-export function applyWasdengineLibGodot(config) {
-  return { ...config, asarUnpack: [...config.asarUnpack, LIBGODOT_ASAR_UNPACK] }
 }
 
 /** `asarUnpack` pattern of the SuperCollider runtime that `wasdengine-supercollider.ts` ships in the SuperCollider plugin package. */
@@ -100,17 +86,18 @@ export function applyWasdengineGit(config) {
 }
 
 /**
- * `asarUnpack` patterns of the files that `wasdengine-web-template.ts` and `wasdengine-addon-archives.ts` ship: the
- * Godot plugin package's Web export template and the add-on plugin package's archives of the catalog's bundled entries.
+ * `asarUnpack` patterns of two kinds of bundled files: the archives of the catalog's bundled entries, which
+ * `wasdengine-addon-archives.ts` ships in the add-on plugin package, and the source of WASD Engine's plugin for Unreal
+ * Engine, which is part of the Unreal plugin package.
  */
 export const BUNDLED_FILES_ASAR_UNPACK = [
-  '**/node_modules/@deepseek-ai/dsh-godot/templates/**/*',
   '**/node_modules/@deepseek-ai/dsh-game-addons/archives/**/*',
+  '**/node_modules/@deepseek-ai/dsh-unreal/plugin/**/*',
 ]
 
 /**
- * Keep the shipped Web export template and add-on archives on disk, outside `app.asar`: Godot reads the template by
- * path when it exports a game, and the add-on manager reads an archive's directory and files at their offsets.
+ * Keep the shipped add-on archives and Unreal Engine plugin source on disk, outside `app.asar`: the add-on manager reads
+ * an archive's directory and files at their offsets, and Unreal's build tool compiles the plugin from its source files.
  * @template {{ readonly asarUnpack: readonly string[] }} T
  * @param {T} config - Configuration from `createElectronBuilderConfig` or another `applyWasdengine*` function.
  * @returns {T} A new configuration whose `asarUnpack` also lists both folders.

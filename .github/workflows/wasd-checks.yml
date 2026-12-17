@@ -268,8 +268,8 @@ jobs:
           apps/web/tests/game-mcp-project.e2e.ts
           apps/web/tests/devlog-create-button.e2e.ts
 
-  # The game tools' end-to-end suites against the runtimes that the Desktop app ships for macOS, LibGodot, Blender's bpy,
-  # GIMP, and SuperCollider, downloaded from their pinned releases and checked against their digests
+  # The game tools' end-to-end suites against the pinned macOS runtimes, LibGodot, which the Desktop app downloads, and
+  # Blender's bpy, GIMP, and SuperCollider, which it ships, all from their releases and checked against their digests
   # (apps/desktop/scripts/wasdengine-e2e-runtimes.ts), as step 7 of the merge checklist runs them. The suites run their
   # workers from source, so no build is needed. A suite skips its tests when it finds no runtime, which would pass
   # silently, so the job fails a suite that passed no test.
@@ -298,7 +298,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Stage the runtimes that the Desktop app ships
+      - name: Stage the pinned runtimes
         id: runtimes
         run: pnpm --filter @deepseek-ai/dsh-desktop exec tsx scripts/wasdengine-e2e-runtimes.ts --env-out "$GITHUB_ENV"
 

@@ -3,13 +3,16 @@
  * the forwarded `godot/record` request, which a WASD Engine window answers by encoding a recording into a video.
  */
 
-/** Where a run's Godot comes from: the patched LibGodot runner, the only runtime the plugin starts. */
-export type GodotRuntimeKind = 'libgodot'
+/**
+ * What runs a game: `libgodot`, the patched LibGodot runner, the only Godot that the plugin starts, or `unreal`, the
+ * user's Unreal Engine, whose plugin registers its games with this one.
+ */
+export type GodotRuntimeKind = 'libgodot' | 'unreal'
 
 /** Install or download progress of the managed LibGodot runtime. */
 export interface GodotRuntimeInstallProgress {
   /** Current step. */
-  readonly phase: 'downloading' | 'verifying' | 'extracting'
+  readonly phase: 'downloading' | 'verifying' | 'extracting' | 'preparing'
   /** Bytes received so far while downloading. */
   readonly completedBytes: number
   /** Expected archive size in bytes, from the runtime manifest. */
@@ -20,10 +23,11 @@ export interface GodotRuntimeInstallProgress {
 export interface GodotRuntimeView {
   /**
    * `ready`: a runtime resolves; `missing`: nothing resolves and the managed runtime can be installed; `installing`: an install
-   * runs; `failed`: the last install failed or a configured runtime path is unusable.
+   * runs; `failed`: the last install failed or a configured runtime path is unusable; `unsupported`: the engine has no
+   * build for this computer.
    */
-  readonly state: 'ready' | 'missing' | 'installing' | 'failed'
-  /** Resolved runtime kind while `ready`. */
+  readonly state: 'ready' | 'missing' | 'installing' | 'failed' | 'unsupported'
+  /** Resolved runtime kind while `ready`; the view of another engine than Godot names it in every state. */
   readonly kind?: GodotRuntimeKind
   /** Godot version string of the resolved runtime (for example `4.8-stable`), when known. */
   readonly version?: string
@@ -36,7 +40,7 @@ export interface GodotRuntimeView {
   readonly commandModifier?: 'meta' | 'ctrl'
   /** Install progress while `installing`. */
   readonly progress?: GodotRuntimeInstallProgress
-  /** Human-readable reason while `missing` or `failed`. */
+  /** Human-readable reason while `missing`, `failed`, or `unsupported`. */
   readonly message?: string
 }
 
@@ -280,7 +284,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'godot/too-many-runs': { readonly limit: number }
     /** The computer has less memory available than starting a game needs. */
     'godot/low-memory': { readonly availableBytes: number; readonly requiredBytes: number }
-    /** The running game refused a request or did not answer in time. */
+    /** The running game refused a request or did not answer in time, or its engine could not do what was asked. */
     'godot/request-failed': { readonly message: string }
   }
 }
