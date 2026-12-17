@@ -992,6 +992,21 @@ posix('ending', () => {
     await run.stop()
   })
 
+  it('ends a game that is busy in one frame without waiting first for it to quit', async () => {
+    const { run, project } = await running({ game: { busy: { on: 'wait' } } }, { stopGraceMs: 4000 })
+    const waiting = run.wait({ seconds: 5 }, signal)
+    await Promise.all([
+      expect(waiting).rejects.toThrow(GodotRunStateError),
+      until(() => run.busyFrame !== undefined).then(async () => {
+        const stopped = Date.now()
+        await run.stop()
+        expect(Date.now() - stopped).toBeLessThan(3000)
+      }),
+    ])
+    expect(run.view()).toMatchObject({ phase: 'exited', signal: 'SIGTERM' })
+    expect((await fakeRequests(project)).some(request => request.type === 'quit')).toBe(false)
+  })
+
   it('reports a project without a name', async () => {
     const { run, project } = await start({ game: {} }, path => ({ project: { dir: path } }))
     await run.started()

@@ -39,6 +39,7 @@ import * as TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import * as WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import * as ProjectHistory from '../src/index.ts'
+import { stuckGit } from './stuck-git.ts'
 
 /** The fork's overlay that inserts the shipped `project-history` row. */
 const GAME_TOOLS_OVERLAY = fileURLToPath(new URL('../../../bundle/web-app/wasdengine/game-tools.cordis.patch.yml', import.meta.url))
@@ -72,7 +73,7 @@ function shippedRow(): { readonly id: string; readonly name: string } {
  * @param config - configuration of the `project-history` row that replaces the test's own.
  * @returns the booted context.
  */
-async function boot(work: string, data: string, config: Record<string, number> = {}): Promise<Context> {
+async function boot(work: string, data: string, config: Record<string, number | string> = {}): Promise<Context> {
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-llm', Llm],
     ['@deepseek-ai/dsh-session-store', SessionStore],
@@ -313,6 +314,29 @@ describe.skipIf(git === undefined)('project history in a Loader-booted compositi
     const store = join(data, 'stores', projectId!)
     const { stdout } = await promisify(execFile)(git!.path, ['--git-dir', store, 'for-each-ref', '--format=%(refname)', 'refs/wasd/versions/'])
     expect(stdout.trim().split('\n')).toHaveLength(2)
+    await rm(data, { recursive: true })
+  })
+
+  it.skipIf(process.platform === 'win32')('closes once its wait is over while Git still saves a version, as of a game with many new files', async () => {
+    root = await mkdtemp(join(tmpdir(), 'dsh-project-history-loader-'))
+    const work = join(root, 'Space Frogs')
+    const data = join(root, 'data')
+    await mkdir(work, { recursive: true })
+    await writeFile(join(work, 'project.godot'), 'config_version=5\n')
+    const { path, stuck } = await stuckGit(join(root, 'bin'), git!.path, 'add')
+    const ctx = await boot(work, data, { gitPath: path, closeWaitMs: 200 })
+    ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('What should the frog do?')]))
+    const { agent } = await ctx.agents.create({ sessionId: SessionId('closing'), meta: { cwd: work }, agentOptions: { provider: 'mock', model: 'mock' } })
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Hello.' }], source: { kind: 'user' } }))
+    await Promise.resolve()
+    await agent.whenIdle()
+    await stuck()
+
+    // Git would go on for longer than this test may take.
+    await ctx.fiber.dispose()
+    context = undefined
+    const [projectId] = await readdir(join(data, 'stores'))
+    expect(await readdir(join(data, 'stores', projectId!))).not.toContain('index.lock')
     await rm(data, { recursive: true })
   })
 

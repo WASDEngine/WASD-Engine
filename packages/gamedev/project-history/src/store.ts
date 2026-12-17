@@ -124,6 +124,9 @@ const LATEST_REF = 'refs/wasd/latest'
 /** The prefix of the refs that list a store's versions. */
 const VERSIONS_REF = 'refs/wasd/versions/'
 
+/** The file of a store whose removed versions still have files in it, which the next {@link VersionStore.compact} deletes. */
+const COMPACT_DUE_FILE = 'compact-due'
+
 /** Above the project's .gitattributes: no line-ending conversion, clean filter, keyword expansion, or re-encoding. */
 const STORE_ATTRIBUTES = '* -text -filter -ident !working-tree-encoding\n'
 
@@ -186,29 +189,27 @@ export class VersionStore {
   }
 
   /**
-   * Open a store, making it on first use, and write its attributes and exclude patterns. The store compares names as
-   * the project folder's file system does, which a look at the folder's entries decides.
+   * Open a store, making it on first use, and write its configuration, attributes, and exclude patterns. The store
+   * compares names as the project folder's file system does, which a look at the folder's entries decides.
    * @param executable - absolute path of the Git program.
    * @param storeDir - the store's Git folder.
    * @param projectDir - the project folder, the store's work tree.
    * @param excludes - what stays out of versions.
    * @param limits - bounds of every Git command.
+   * @param stop - once aborted, as when the app closes, no Git command starts, and saving a version and listing files end.
    * @returns the store.
    * @throws {@link GitCommandError} when Git cannot make or configure the store.
    */
   static async open(
-    executable: string, storeDir: string, projectDir: string, excludes: StoreExcludes, limits: GitLimits,
+    executable: string, storeDir: string, projectDir: string, excludes: StoreExcludes, limits: GitLimits, stop: AbortSignal,
   ): Promise<VersionStore> {
     await mkdir(storeDir, { recursive: true })
-    const git = new StoreGit(executable, storeDir, projectDir, limits)
-    if (!await exists(join(storeDir, 'HEAD'))) {
-      // An empty template copies no hooks; a bare store keeps the project path out of its configuration.
-      await git.run({ args: ['init', '--bare', '--quiet', '--template=', storeDir], outsideStore: true })
-      for (const [key, value] of STORE_CONFIG) await git.run({ args: ['config', key, value] })
-    }
+    const git = new StoreGit(executable, storeDir, projectDir, limits, stop)
+    // An empty template copies no hooks; a bare store keeps the project path out of its configuration.
+    if (!await exists(join(storeDir, 'HEAD'))) await git.run({ args: ['init', '--bare', '--quiet', '--template=', storeDir], outsideStore: true })
     await mkdir(join(storeDir, 'info'), { recursive: true })
     await writeChanged(join(storeDir, 'info', 'attributes'), STORE_ATTRIBUTES)
-    const store = new VersionStore(git, excludes, await nameFolding(git, projectDir))
+    const store = new VersionStore(git, excludes, await configure(git, projectDir))
     await store.writeExcludes()
     return store
   }
@@ -229,23 +230,24 @@ export class VersionStore {
    * Save the project's files as a new version, unless they equal the newest version's but for secrets that version
    * holds.
    * @param meta - what the version records.
-   * @param options - `force` saves a version even when the files are unchanged, as a restore does to mark itself.
+   * @param options - `force` saves a version even when the files are unchanged, as a restore does to mark itself;
+   * `signal` ends the Git commands that read the files and write the version.
    * @returns the newest version afterwards and whether this call saved it.
    * @throws {@link GitCommandError} when Git fails.
    */
   async snapshot(
     meta: VersionMeta, options: { readonly force?: boolean; readonly signal?: AbortSignal } = {},
   ): Promise<{ readonly version: StoredVersion; readonly created: boolean }> {
+    const signal = options.signal === undefined ? this.git.stop : AbortSignal.any([options.signal, this.git.stop])
     await this.writeExcludes()
-    await this.excludeLargeFiles()
-    // No other Git writes this store, so a lock file is left from a Git that was stopped.
-    await rm(join(this.git.gitDir, 'index.lock'), { force: true })
-    await this.forgetSecrets(options.signal)
-    if (this.folding.case || this.folding.form) await this.recordRenamedSpellings(options.signal)
+    await this.excludeLargeFiles(signal)
+    await this.unlockIndex()
+    await this.forgetSecrets(signal)
+    if (this.folding.case || this.folding.form) await this.recordRenamedSpellings(signal)
     // Exit status 1: some files could not be read, such as a file another program holds open; the rest are saved.
-    const added = await this.git.run({ args: ['add', '--all', '--ignore-errors', '--', '.'], allowExit: [1], ...signalOf(options.signal) })
-    await this.addNestedRepositories(added.exitCode !== 0, options.signal)
-    const tree = (await this.git.text(['write-tree'], signalOf(options.signal))).trim()
+    const added = await this.git.run({ args: ['add', '--all', '--ignore-errors', '--', '.'], allowExit: [1], signal })
+    await this.addNestedRepositories(added.exitCode !== 0, signal)
+    const tree = (await this.git.text(['write-tree'], { signal })).trim()
     const latest = await this.latest()
     const changes = latest === undefined ? undefined : await this.treeChanges(latest.tree, tree)
     if (latest !== undefined && changes?.length === 0 && options.force !== true) return { version: latest, created: false }
@@ -254,10 +256,10 @@ export class VersionStore {
     const message = versionMessage({ ...meta, basedOn: latest?.id, filesChanged, createdAt })
     const date = `@${String(Math.floor(createdAt / 1000))} +0000`
     const id = (await this.git.text(['commit-tree', tree, '-F', '-'], {
-      input: message, env: { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }, ...signalOf(options.signal),
+      input: message, env: { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date }, signal,
     })).trim()
-    await this.git.run({ args: ['update-ref', `${VERSIONS_REF}${id}`, id] })
-    await this.git.run({ args: ['update-ref', LATEST_REF, id] })
+    // One transaction, so a version is never listed without being the newest.
+    await this.git.run({ args: ['update-ref', '--stdin'], input: `update ${VERSIONS_REF}${id} ${id}\nupdate ${LATEST_REF} ${id}\n` })
     const version = parseVersion(id, tree, message)
     this.latestCache = version
     this.changeCount++
@@ -324,16 +326,18 @@ export class VersionStore {
    * caller saves a version first, so nothing that a version can hold is lost.
    * @param version - the version to restore.
    * @param paths - the files to restore, with `/` separators; all when omitted.
+   * @param signal - ends a restore of every file partway, for a folder that is deleted then, as a download's is.
    * @returns the files that changed and the files moved out of the way.
    * @throws Error when a file in the way cannot be moved; nothing changes then.
    */
-  async restore(version: StoredVersion, paths?: readonly string[]): Promise<RestoreOutcome> {
+  async restore(version: StoredVersion, paths?: readonly string[], signal?: AbortSignal): Promise<RestoreOutcome> {
     const before = await this.latest()
     if (paths !== undefined && paths.length === 0) return { changed: [], kept: undefined }
+    await this.unlockIndex()
     const source = paths === undefined ? await this.withoutPresentSecrets(version.tree) : version.tree
     const kept = await this.prepareWrites(await this.treeEntries(source, paths))
     if (paths === undefined) {
-      await this.git.run({ args: ['restore', `--source=${source}`, '--staged', '--worktree', '--no-overlay', '--', '.'] })
+      await this.git.run({ args: ['restore', `--source=${source}`, '--staged', '--worktree', '--no-overlay', '--', '.'], ...signalOf(signal) })
     } else {
       await this.git.run({
         args: ['restore', `--source=${source}`, '--staged', '--worktree', '--no-overlay', '--pathspec-from-file=-', '--pathspec-file-nul'],
@@ -462,6 +466,7 @@ export class VersionStore {
     }
     const removed = versions.filter(version => !kept.has(version.id)).map(version => version.id)
     if (removed.length > 0) {
+      await writeFile(join(this.git.gitDir, COMPACT_DUE_FILE), '')
       await this.git.run({ args: ['update-ref', '--stdin'], input: removed.map(id => `delete ${VERSIONS_REF}${id}\n`).join('') })
       this.changeCount++
     }
@@ -469,12 +474,22 @@ export class VersionStore {
   }
 
   /**
+   * Whether the store holds files of versions that {@link prune} removed, in this run of the app or an earlier one, as
+   * when the disk lacked room to compact it or a compaction was ended.
+   * @returns whether {@link compact} has files to delete.
+   */
+  async compactDue(): Promise<boolean> {
+    return await exists(join(this.git.gitDir, COMPACT_DUE_FILE))
+  }
+
+  /**
    * Repack the store and delete files that no version holds anymore.
-   * @param signal - ends the work.
+   * @param signal - ends the work, which stays due.
    */
   async compact(signal?: AbortSignal): Promise<void> {
-    await this.git.run({ args: ['pack-refs', '--all', '--prune'], ...signalOf(signal) })
+    await this.git.run({ args: ['pack-refs', '--all', '--prune'] })
     await this.git.run({ args: ['gc', '--quiet', '--prune=now'], ...signalOf(signal) })
+    await rm(join(this.git.gitDir, COMPACT_DUE_FILE), { force: true })
   }
 
   /**
@@ -494,13 +509,14 @@ export class VersionStore {
    * @param include - versions whose files the pack holds.
    * @param exclude - versions whose files the receiver already holds.
    * @param file - the pack file to write; it must not exist.
+   * @param signal - ends the work, which then leaves no file.
    * @returns the pack's SHA-256 and size.
    */
   async writePack(
-    include: readonly string[], exclude: readonly string[], file: string,
+    include: readonly string[], exclude: readonly string[], file: string, signal?: AbortSignal,
   ): Promise<{ readonly sha256: string; readonly bytes: number }> {
     const input = packRevisions(include, exclude)
-    return await this.git.toFile({ args: ['pack-objects', '--stdout', '--revs', '--delta-base-offset', '--quiet'], input }, file)
+    return await this.git.toFile({ args: ['pack-objects', '--stdout', '--revs', '--delta-base-offset', '--quiet'], input, ...signalOf(signal) }, file)
   }
 
   /**
@@ -508,12 +524,13 @@ export class VersionStore {
    * of them exceeds by no more than its headers and the framing of its compression.
    * @param include - the versions.
    * @param exclude - versions the receiver holds.
+   * @param signal - ends the work.
    * @returns the objects' bytes.
    */
-  async packBytes(include: readonly string[], exclude: readonly string[]): Promise<number> {
-    const objects = await this.git.text(['rev-list', '--objects', '--no-object-names', '--stdin'], { input: packRevisions(include, exclude) })
+  async packBytes(include: readonly string[], exclude: readonly string[], signal?: AbortSignal): Promise<number> {
+    const objects = await this.git.text(['rev-list', '--objects', '--no-object-names', '--stdin'], { input: packRevisions(include, exclude), ...signalOf(signal) })
     if (objects.trim() === '') return 0
-    return sumLines(await this.git.text(['cat-file', '--batch-check=%(objectsize)'], { input: objects }))
+    return sumLines(await this.git.text(['cat-file', '--batch-check=%(objectsize)'], { input: objects, ...signalOf(signal) }))
   }
 
   /**
@@ -530,9 +547,10 @@ export class VersionStore {
   /**
    * Add the objects of a pack file to the store after Git checks every object in it.
    * @param file - the pack file.
+   * @param signal - ends the work, which then adds nothing.
    */
-  async readPack(file: string): Promise<void> {
-    await this.git.run({ args: ['index-pack', '--stdin'], inputFile: file })
+  async readPack(file: string, signal?: AbortSignal): Promise<void> {
+    await this.git.run({ args: ['index-pack', '--stdin'], inputFile: file, ...signalOf(signal) })
   }
 
   /**
@@ -552,12 +570,13 @@ export class VersionStore {
    * Whether the store holds every object of some commits: the commits, their trees, and their files. A pack that
    * builds on objects the store deleted after it read an earlier pack leaves a version incomplete.
    * @param ids - the commits.
+   * @param signal - ends the check.
    * @returns whether all of them and all of their objects are here.
    */
-  async complete(ids: readonly string[]): Promise<boolean> {
+  async complete(ids: readonly string[], signal?: AbortSignal): Promise<boolean> {
     if (ids.length === 0) return true
     const result = await this.git.run({
-      args: ['rev-list', '--objects', '--missing=print', '--no-object-names', '--stdin'], input: `${ids.join('\n')}\n`, allowExit: [128],
+      args: ['rev-list', '--objects', '--missing=print', '--no-object-names', '--stdin'], input: `${ids.join('\n')}\n`, allowExit: [128], ...signalOf(signal),
     })
     return result.exitCode === 0 && !result.stdout.toString('utf8').split('\n').some(line => line.startsWith('?'))
   }
@@ -621,7 +640,7 @@ export class VersionStore {
    * @returns whether it holds one.
    */
   async holdsNewFiles(): Promise<boolean> {
-    return await this.git.text(['ls-files', '--others', '--exclude-standard', '--directory', '--no-empty-directory', '-z']) !== ''
+    return await this.git.text(['ls-files', '--others', '--exclude-standard', '--directory', '--no-empty-directory', '-z'], { signal: this.git.stop }) !== ''
   }
 
   /**
@@ -632,13 +651,14 @@ export class VersionStore {
    * @returns the files counted and their bytes.
    */
   async pendingFiles(maxFiles: number, maxBytes: number): Promise<{ readonly count: number; readonly bytes: number }> {
-    await this.excludeLargeFiles()
+    const { stop } = this.git
+    await this.excludeLargeFiles(stop)
     let output: string
     try {
-      output = await this.git.text(['ls-files', '--cached', '--others', '--exclude-standard', '-z'])
+      output = await this.git.text(['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { signal: stop })
     } catch (error) {
       // A listing longer than the output limit names more files than any limit allows.
-      if (error instanceof GitCommandError && error.exitCode === null) {
+      if (error instanceof GitCommandError && error.exitCode === null && !stop.aborted) {
         return { count: Number.MAX_SAFE_INTEGER, bytes: Number.MAX_SAFE_INTEGER }
       }
       throw error
@@ -647,6 +667,7 @@ export class VersionStore {
     let bytes = 0
     for (const path of output.split('\0')) {
       if (path === '') continue
+      stop.throwIfAborted()
       count++
       bytes += await fileSize(join(this.git.workTree, path)) ?? 0
       if (count > maxFiles || bytes > maxBytes) break
@@ -755,10 +776,10 @@ export class VersionStore {
   }
 
   /** Drop the files that hold secrets from the index, which leaves them on disk, so that `git add` passes over them. */
-  private async forgetSecrets(signal: AbortSignal | undefined): Promise<void> {
+  private async forgetSecrets(signal: AbortSignal): Promise<void> {
     const secrets = await this.secretsIn(undefined, signal)
     if (secrets.length === 0) return
-    await this.git.run({ args: ['update-index', '--force-remove', '-z', '--stdin'], input: secrets.join('\0') + '\0', ...signalOf(signal) })
+    await this.git.run({ args: ['update-index', '--force-remove', '-z', '--stdin'], input: secrets.join('\0') + '\0', signal })
   }
 
   /** A tree without those of its files that hold secrets and that the project folder has. */
@@ -895,10 +916,10 @@ export class VersionStore {
    * Give the index the names the files have on disk where only letter case or Unicode form changed: an index that
    * compares names as the file system does keeps the old name otherwise.
    */
-  private async recordRenamedSpellings(signal: AbortSignal | undefined): Promise<void> {
+  private async recordRenamedSpellings(signal: AbortSignal): Promise<void> {
     // Compared exactly, a file whose name changed only where the file system ignores it is not in the index.
     const listed = await this.git.text(
-      ['-c', 'core.ignorecase=false', '-c', 'core.untrackedCache=false', 'ls-files', '--others', '--exclude-standard', '-z'], signalOf(signal),
+      ['-c', 'core.ignorecase=false', '-c', 'core.untrackedCache=false', 'ls-files', '--others', '--exclude-standard', '-z'], { signal },
     )
     const others = listed.split('\0').filter(path => path !== '')
     if (others.length === 0) return
@@ -923,12 +944,12 @@ export class VersionStore {
    * @param incomplete - whether `git add` left files out, as it does for a repository without a commit.
    * @param signal - ends the work.
    */
-  private async addNestedRepositories(incomplete: boolean, signal: AbortSignal | undefined): Promise<void> {
-    const staged = await this.git.text(['ls-files', '--stage', '-z'], signalOf(signal))
+  private async addNestedRepositories(incomplete: boolean, signal: AbortSignal): Promise<void> {
+    const staged = await this.git.text(['ls-files', '--stage', '-z'], { signal })
     const links = staged.split('\0').flatMap(line => /^160000 [0-9a-f]+ \d\t(.+)$/su.exec(line)?.slice(1, 2) ?? [])
     const folders = [...links]
     if (incomplete) {
-      const left = await this.git.text(['ls-files', '--others', '--exclude-standard', '--directory', '-z'], signalOf(signal))
+      const left = await this.git.text(['ls-files', '--others', '--exclude-standard', '--directory', '-z'], { signal })
       for (const entry of left.split('\0')) {
         if (!entry.endsWith('/')) continue
         const folder = entry.slice(0, -1)
@@ -937,16 +958,17 @@ export class VersionStore {
     }
     if (folders.length === 0) return
     const files: string[] = []
-    for (const folder of folders) files.push(...await this.nestedFiles(folder))
+    for (const folder of folders) files.push(...await this.nestedFiles(folder, signal))
     if (links.length > 0) await this.git.run({ args: ['update-index', '--force-remove', '-z', '--stdin'], input: links.join('\0') + '\0' })
-    if (files.length > 0) await this.git.run({ args: ['update-index', '--add', '--remove', '-z', '--stdin'], input: files.join('\0') + '\0', ...signalOf(signal) })
+    if (files.length > 0) await this.git.run({ args: ['update-index', '--add', '--remove', '-z', '--stdin'], input: files.join('\0') + '\0', signal })
   }
 
   /** The files of a nested repository's folder that versions hold: not its `.git`, ignored files, or large new files. */
-  private async nestedFiles(folder: string): Promise<string[]> {
+  private async nestedFiles(folder: string, signal: AbortSignal): Promise<string[]> {
     const files: string[] = []
     let level = [folder]
     while (level.length > 0) {
+      signal.throwIfAborted()
       const entries: { readonly path: string; readonly folder: boolean }[] = []
       for (const directory of level) {
         const found = await readdir(join(this.git.workTree, ...directory.split('/')), { withFileTypes: true }).catch(() => [])
@@ -1020,6 +1042,11 @@ export class VersionStore {
     return this.folding.case ? form.toLowerCase() : form
   }
 
+  /** Remove the lock of the store's index: no other Git writes the store, so a Git that was ended left it. */
+  private async unlockIndex(): Promise<void> {
+    await rm(join(this.git.gitDir, 'index.lock'), { force: true })
+  }
+
   private async writeExcludes(): Promise<void> {
     await mkdir(join(this.git.gitDir, 'info'), { recursive: true })
     const large = await this.largeFiles()
@@ -1050,8 +1077,11 @@ export class VersionStore {
     return lines
   }
 
-  /** Keep files over the size limit that no version holds yet out of versions, and let them in once they shrink. */
-  private async excludeLargeFiles(): Promise<void> {
+  /**
+   * Keep files over the size limit that no version holds yet out of versions, and let them in once they shrink.
+   * @param signal - ends the work.
+   */
+  private async excludeLargeFiles(signal: AbortSignal): Promise<void> {
     const listed = new Set(await this.largeFiles())
     let changed = false
     for (const path of listed) {
@@ -1061,9 +1091,10 @@ export class VersionStore {
         changed = true
       }
     }
-    const output = await this.git.text(['ls-files', '--others', '--exclude-standard', '-z'])
+    const output = await this.git.text(['ls-files', '--others', '--exclude-standard', '-z'], { signal })
     for (const path of output.split('\0')) {
       if (path === '' || listed.has(path)) continue
+      signal.throwIfAborted()
       const size = await fileSize(join(this.git.workTree, path))
       if (size !== undefined && size > this.excludes.maxFileBytes) {
         listed.add(path)
@@ -1087,7 +1118,11 @@ export class VersionStore {
   }
 }
 
-/** The store's own configuration: no line-ending conversion, file monitor, or automatic collection. */
+/**
+ * The store's own configuration: no line-ending conversion, file monitor, or automatic collection. `git gc` packs no
+ * refs, which {@link VersionStore.compact} does before it, and writes no commit graph, so ending it on Windows leaves no
+ * lock of either; a commit graph of an earlier release, which would go on naming removed versions, is not read.
+ */
 const STORE_CONFIG: readonly (readonly [string, string])[] = [
   ['core.autocrlf', 'false'],
   ['core.safecrlf', 'false'],
@@ -1095,30 +1130,37 @@ const STORE_CONFIG: readonly (readonly [string, string])[] = [
   ['core.untrackedCache', 'true'],
   ['core.quotePath', 'false'],
   ['core.longpaths', 'true'],
+  ['core.commitGraph', 'false'],
   ['gc.auto', '0'],
+  ['gc.packRefs', 'false'],
+  ['gc.writeCommitGraph', 'false'],
   ['gc.pruneExpire', 'now'],
   ['gc.reflogExpire', 'now'],
   ['core.logAllRefUpdates', 'false'],
 ]
 
 /**
- * How the project folder's file system compares names. `git init` decides `core.ignorecase` for the store's own
+ * Give a store the configuration it lacks, also one that an earlier release made or whose making was cut short, and
+ * tell how the project folder's file system compares names. `git init` decides `core.ignorecase` for the store's own
  * folder, which may be on another volume than the project, so the project folder decides it whenever one of its
  * entries tells; Unicode form follows `core.precomposeunicode`, which Git sets on macOS.
  */
-async function nameFolding(git: StoreGit, projectDir: string): Promise<NameFolding> {
-  const configured = await git.run({ args: ['config', '--get-regexp', '^core\\.(ignorecase|precomposeunicode)$'], allowExit: [1] })
-  const values = new Map(configured.stdout.toString('utf8').split('\n').flatMap((line) => {
-    const [key, value] = line.trim().split(' ')
-    return key === undefined || value === undefined ? [] : [[key.toLowerCase(), value === 'true'] as const]
+async function configure(git: StoreGit, projectDir: string): Promise<NameFolding> {
+  // Each entry is a lower-case key, a line break, and its value.
+  const values = new Map((await git.text(['config', '--local', '--list', '-z'])).split('\0').map((entry) => {
+    const [key = '', ...value] = entry.split('\n')
+    return [key, value.join('\n')] as const
   }))
-  let ignoreCase = values.get('core.ignorecase') ?? false
+  for (const [key, value] of STORE_CONFIG) {
+    if (values.get(key.toLowerCase()) !== value) await git.run({ args: ['config', key, value] })
+  }
+  let ignoreCase = values.get('core.ignorecase') === 'true'
   const probed = await ignoresCase(projectDir)
   if (probed !== undefined && probed !== ignoreCase) {
     await git.run({ args: ['config', 'core.ignorecase', String(probed)] })
     ignoreCase = probed
   }
-  return { case: ignoreCase, form: values.get('core.precomposeunicode') ?? false }
+  return { case: ignoreCase, form: values.get('core.precomposeunicode') === 'true' }
 }
 
 /**

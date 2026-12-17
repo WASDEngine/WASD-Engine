@@ -11,6 +11,7 @@ import { open, rm } from 'node:fs/promises'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
+import { setTimeout as pause } from 'node:timers/promises'
 import { z } from 'zod'
 
 /** The signed-in site: its origin and the account's token. */
@@ -213,9 +214,13 @@ export class ProjectsApi {
   /**
    * @param access - the signed-in site.
    * @param timeoutMs - milliseconds one API request may take; uploads and downloads of packs are not bound by it.
+   * @param signal - ends every API request, as closing the app does; uploads and downloads take their own.
    * @param fetcher - the `fetch` to use.
    */
-  constructor(readonly access: AccountAccess, private readonly timeoutMs: number, private readonly fetcher: typeof fetch = fetch) {}
+  constructor(
+    readonly access: AccountAccess, private readonly timeoutMs: number, private readonly signal: AbortSignal,
+    private readonly fetcher: typeof fetch = fetch,
+  ) {}
 
   /**
    * Register or rename this computer.
@@ -486,7 +491,7 @@ export class ProjectsApi {
         throw new AccountApiError(response?.status ?? 0, response === undefined ? 'network' : 'upload',
           response === undefined ? 'A pack upload could not reach storage.' : `A pack upload failed with HTTP ${String(response.status)}.`, { cause })
       }
-      await new Promise(settle => setTimeout(settle, delay))
+      await pause(delay, undefined, { signal })
     }
   }
 
@@ -498,7 +503,7 @@ export class ProjectsApi {
       response = await this.fetcher(url, {
         method,
         redirect: 'error',
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: AbortSignal.any([this.signal, AbortSignal.timeout(this.timeoutMs)]),
         headers: { 'x-dsh-auth-token': this.access.token, accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       })

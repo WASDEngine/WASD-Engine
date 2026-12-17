@@ -1,7 +1,7 @@
 /**
- * The count of project history's work, which the plugin's disposal waits on: it waits for counted work and for the
- * work that counted work starts before it ends, counts failed work as ended without hiding its failure, and tells
- * whether counted work runs, as the Desktop app's update restart asks.
+ * The count of project history's work, which the plugin's disposal ends and waits on: it waits for counted work and for
+ * the work that counted work starts before it ends, counts failed work as ended without hiding its failure, tells
+ * whether counted work runs, as the Desktop app's update restart asks, and ends work in order as the app closes.
  */
 import { describe, expect, it } from 'vitest'
 import { Work } from '../src/history.ts'
@@ -33,6 +33,43 @@ describe('Work', () => {
     await tracked
     await work.idle()
     expect(work.busy).toBe(false)
+  })
+
+  it('ends backups at once as the app closes, lets a restore that writes files finish, and then ends the rest', async () => {
+    const work = new Work()
+    const events: string[] = []
+    work.closing.addEventListener('abort', () => { events.push('closing') })
+    const restore = Promise.withResolvers<undefined>()
+    void work.track(restore.promise.then(() => { events.push('restored') }), 'whole')
+    // A version saved between turns, which goes on until the stores' Git ends.
+    const version = Promise.withResolvers<undefined>()
+    void work.track(version.promise)
+    work.stopped.addEventListener('abort', () => {
+      events.push('stopped')
+      version.resolve(undefined)
+    })
+    const closed = work.close(0).then(() => { events.push('closed') })
+    await new Promise(settle => setTimeout(settle, 100))
+    expect(events).toEqual(['closing'])
+    restore.resolve(undefined)
+    await closed
+    expect(events).toEqual(['closing', 'restored', 'stopped', 'closed'])
+  })
+
+  it('waits for the version that ends a turn as the app closes, at most the time it has', async () => {
+    const quick = new Work()
+    const saved: string[] = []
+    void quick.track(new Promise(settle => setTimeout(settle, 50)).then(() => { saved.push(quick.stopped.aborted ? 'late' : 'in time') }), 'bounded')
+    await quick.close(60_000)
+    expect(saved).toEqual(['in time'])
+    expect(quick.stopped.aborted).toBe(true)
+
+    const slow = new Work()
+    const version = Promise.withResolvers<undefined>()
+    void slow.track(version.promise, 'bounded')
+    slow.stopped.addEventListener('abort', () => { version.resolve(undefined) })
+    await slow.close(50)
+    expect(slow.stopped.aborted).toBe(true)
   })
 
   it('counts failed work as ended and gives its failure to the caller', async () => {

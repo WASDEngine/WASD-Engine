@@ -24,7 +24,7 @@ import type {} from '@deepseek-ai/dsh-game-mcp'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { AccountApiError, type AccountAccess } from './account-api.ts'
 import { gitAtLeast, retryingLookup } from './git.ts'
-import { HistoryError, Project, ProjectHistory, versionId, Work } from './history.ts'
+import { HistoryError, Project, ProjectHistory, versionId, Work, type ClosingWait } from './history.ts'
 import { handoffMessage, noteMessage, type NoteCause } from './notes.ts'
 import { accountFingerprint, KEPT_DIR, projectName } from './project-file.ts'
 import { UndoConflictError, type KeptFiles, type RestoreOutcome, type StoredVersion } from './store.ts'
@@ -108,6 +108,12 @@ export interface Config {
   syncAfterTurnMs: number
   /** Milliseconds one request to the WASD Engine site may take. */
   requestTimeoutMs: number
+  /**
+   * Milliseconds that closing the app waits for the versions of turns that ended before it ends the stores' Git; the
+   * closing of all plugins together gets 9 seconds in the Desktop app and 5 elsewhere, after which the app exits
+   * without them.
+   */
+  closeWaitMs: number
   /** Most of the account's newest versions a download lists in History. */
   downloadVersions: number
   /** Most files one note to an agent names; the rest are counted. */
@@ -219,6 +225,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
     syncIntervalMs: z.natural().min(1000).default(2 * 60_000),
     syncAfterTurnMs: z.natural().default(2_000),
     requestTimeoutMs: z.natural().min(1000).default(30_000),
+    closeWaitMs: z.natural().default(2_000),
     downloadVersions: z.natural().min(1).default(500),
     noteMaxFiles: z.natural().min(1).default(30),
     handoffPrompts: z.natural().min(1).default(10),
@@ -234,10 +241,8 @@ export default class ProjectHistoryService extends TypertRemoteService {
   private readonly labels = new Map<string, string>()
   private readonly notes: PendingNote[] = []
   private readonly syncTimers = new Map<string, NodeJS.Timeout>()
-  /** The store and sync work this plugin started, which its disposal waits for. */
+  /** The store and sync work this plugin started, which its disposal ends and waits for. */
   private readonly work = new Work()
-  /** Set once disposal starts: no new turn, version, or sync work starts. */
-  private closing = false
 
   /**
    * Observe turns, save versions on a timer, and sync on a timer, for the plugin's lifetime.
@@ -302,21 +307,20 @@ export default class ProjectHistoryService extends TypertRemoteService {
       await this.handoff(agent)
       return undefined
     })
-    // Disposal waits until no version, restore, or sync work runs, so nothing writes to the stores, the projects, or the
-    // sync records once it settles; work that ends can start more, as a turn's ending version starts its sync.
+    // Disposal ends syncs at once, gives the versions of turns that ended `closeWaitMs`, and lets a restore that writes
+    // files finish. It waits until none of that work runs, so nothing writes to the stores, the projects, or the sync
+    // records once it settles.
     ctx.effect(() => {
       const versions = setInterval(() => { this.background(this.saveChanges(), 'saving the versions between turns') }, config.snapshotIntervalMs)
       const start = setTimeout(() => { this.background(this.sync.passAll(), 'the sync of every project') }, config.syncStartDelayMs)
       const passes = setInterval(() => { this.background(this.sync.passAll(), 'the sync of every project') }, config.syncIntervalMs)
       return async () => {
-        this.closing = true
         clearInterval(versions)
         clearTimeout(start)
         clearInterval(passes)
         for (const pending of this.syncTimers.values()) clearTimeout(pending)
         this.syncTimers.clear()
-        this.sync.dispose()
-        await this.work.idle()
+        await this.work.close(config.closeWaitMs)
       }
     }, 'project-history: versions, sync, and their end')
   }
@@ -621,7 +625,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
   }
 
   private observe(session: Session, event: SessionEvent): void {
-    if (this.closing) return
+    if (this.work.closing.aborted) return
     switch (event.type) {
       case 'turn/start':
         this.turnStarted(session, event.data.turn)
@@ -658,7 +662,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
       this.sync.claim(opened, false)
       return opened
     }).catch((error: unknown) => {
-      this.ctx.logger.warn(`project-history: the turn in ${directory} has no versions: ${messageOf(error)}`)
+      if (!this.work.closing.aborted) this.ctx.logger.warn(`project-history: the turn in ${directory} has no versions: ${messageOf(error)}`)
       return undefined
     })
     this.turns.set(session.id, started)
@@ -675,7 +679,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
       if (project === undefined) return
       this.history.prompted(project, session.id, label)
       if (await this.history.turnEnded(project, session.id, turn) !== undefined) this.syncSoon(project)
-    }), 'saving the version at the end of a turn')
+    }), 'saving the version at the end of a turn', 'bounded')
   }
 
   /**
@@ -684,7 +688,7 @@ export default class ProjectHistoryService extends TypertRemoteService {
    */
   private connectedWork(session: Session): void {
     const directory = this.directoryOf(session)
-    if (this.closing || directory === undefined) return
+    if (this.work.closing.aborted || directory === undefined) return
     this.background(this.history.open(directory).then((opened) => {
       if (opened instanceof Project) opened.lastActivity = Date.now()
     }), 'opening the game project a connected agent works in')
@@ -704,19 +708,19 @@ export default class ProjectHistoryService extends TypertRemoteService {
   private async saveChanges(): Promise<void> {
     const now = Date.now()
     for (const project of await this.history.opened()) {
-      if (this.closing) return
+      if (this.work.closing.aborted) return
       if (project.busy || now - Math.max(project.lastActivity, project.lastViewed) > this.config.activeMs) continue
       try {
         const saved = await project.run(async () => project.busy ? undefined : await this.history.snapshot(project, { kind: 'timer', label: '' }))
         if (saved?.created === true) this.syncSoon(project)
       } catch (error) {
-        this.ctx.logger.warn(`project-history: the version of ${project.directory} was not saved: ${messageOf(error)}`)
+        if (!this.work.stopped.aborted) this.ctx.logger.warn(`project-history: the version of ${project.directory} was not saved: ${messageOf(error)}`)
       }
     }
   }
 
   private syncSoon(project: Project): void {
-    if (this.closing) return
+    if (this.work.closing.aborted) return
     clearTimeout(this.syncTimers.get(project.id))
     this.syncTimers.set(project.id, setTimeout(() => {
       this.syncTimers.delete(project.id)
@@ -724,10 +728,10 @@ export default class ProjectHistoryService extends TypertRemoteService {
     }, this.config.syncAfterTurnMs))
   }
 
-  /** Run work that nothing waits for, which disposal waits for, and report its failure. */
-  private background(work: Promise<unknown>, what: string): void {
-    this.work.track(work).catch((error: unknown) => {
-      this.ctx.logger.warn(`project-history: ${what} failed: ${messageOf(error)}`)
+  /** Run work that only disposal waits for, and report its failure unless disposal ended it. */
+  private background(work: Promise<unknown>, what: string, wait?: ClosingWait): void {
+    this.work.track(work, wait).catch((error: unknown) => {
+      if (!this.work.closing.aborted) this.ctx.logger.warn(`project-history: ${what} failed: ${messageOf(error)}`)
     })
   }
 

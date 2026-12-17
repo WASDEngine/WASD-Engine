@@ -5,8 +5,9 @@
  * takes no pack or version until it is restored, a new version names at least one uploaded pack, a pack larger than
  * `partBytes` uploads in parts, of which asking again lists the parts storage holds, or none when the request asks to
  * restart the upload, a pack holds at most `maxPackBytes` and needs room beside the account's complete packs and its
- * other packs whose upload has not finished, storage checks a sent Content-MD5 and holds back what is sent while
- * `uploadsWait` has not settled, completing a pack checks only its size, as the site, which never reads a pack, does,
+ * other packs whose upload has not finished, storage checks a sent Content-MD5, holds back what is sent while
+ * `uploadsWait` has not settled, and answers 503 to it while `storageFails`, the site holds back its answers while
+ * `answersWait` has not settled, completing a pack checks only its size, as the site, which never reads a pack, does,
  * version lists answer at most 200 newest first and go on before a time and, among versions of that time, before an id,
  * storage refuses the downloads `refusedDownloads` counts as an expired link is refused, a read-only copy of a project
  * is answered only while `copiesAllowed`, and errors carry the site's
@@ -65,6 +66,10 @@ export class FakeSite {
   maxPackBytes = 32 * 1024 * 1024 * 1024
   /** Storage receives nothing sent to it until this settles, as when a pack takes long to send. */
   uploadsWait: Promise<void> | undefined = undefined
+  /** The site answers nothing until this settles, as over a connection that hangs. */
+  answersWait: Promise<void> | undefined = undefined
+  /** Whether storage answers 503 to what is sent to it, as during an outage. */
+  storageFails = false
   readonly projects = new Map<string, ProjectRecord>()
   readonly devices = new Map<string, { name: string; platform: string }>()
   readonly storage = new Map<string, Uint8Array<ArrayBuffer>>()
@@ -109,9 +114,11 @@ export class FakeSite {
     if (this.offline) throw new TypeError('fetch failed')
     this.requests.push(`${method} ${url.pathname}`)
     if (url.origin === 'https://storage.test') {
-      if (method === 'PUT') await this.uploadsWait
+      if (method === 'PUT') await held(this.uploadsWait, init?.signal)
+      if (method === 'PUT' && this.storageFails) return new Response(null, { status: 503 })
       return this.storageRequest(url, method, init)
     }
+    await held(this.answersWait, init?.signal)
     if (url.origin !== this.origin) return json(404, { type: 'error', error: { type: 'not_found', message: 'Unknown host.' } })
     const headers = new Headers(init?.headers)
     if (headers.get('x-dsh-auth-token') !== this.token) return error(401, 'unauthorized', 'Sign in again.')
@@ -401,6 +408,15 @@ function matchesMd5(body: Uint8Array, init: RequestInit | undefined): boolean {
 /** The ETag storage answers for a part. */
 function partTag(number: number): string {
   return `"etag-${String(number)}"`
+}
+
+/** Wait for what holds a request back, or fail as `fetch` does once the request's signal aborts. */
+async function held(hold: Promise<void> | undefined, signal: AbortSignal | null | undefined): Promise<void> {
+  if (hold === undefined) return
+  const aborted = new Promise<never>((_settle, fail) => {
+    signal?.addEventListener('abort', () => { fail(new DOMException('This operation was aborted', 'AbortError')) }, { once: true })
+  })
+  await Promise.race([hold, aborted])
 }
 
 function json(status: number, value: unknown): Response {
