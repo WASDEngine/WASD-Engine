@@ -258,8 +258,9 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
   })
 
   it('asks for new links when storage refuses one, and keeps the packs it read when a fetch stops', async () => {
+    const warnings: string[] = []
     const laptop = await computer('Laptop')
-    const desktop = await computer('Desktop')
+    const desktop = await computer('Desktop', { warnings })
     const folder = await gameFolder('Space Frogs')
     const project = await open(laptop, folder)
     await turn(laptop, project, 'First', () => writeFile(join(folder, 'a.gd'), 'a\n'))
@@ -275,6 +276,7 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     // A refused link is asked for again once; refused again, the fetch stops after the packs it read.
     site.refusedDownloads.set(third, 2)
     expect(await desktop.sync.sync(there)).toEqual({ state: 'error', error: 'refused' })
+    expect(warnings).toEqual([`project-history: syncing ${copy} failed: A pack download failed with HTTP 403 AccessDenied: Request has expired`])
     expect([downloads(second), downloads(third)]).toEqual([1, 2])
     site.refusedDownloads.set(third, 1)
     await desktop.sync.sync(there)
@@ -497,7 +499,8 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
   })
 
   it('deletes a pack too large for the site, and packs again only once the files to upload hold fewer bytes', async () => {
-    const laptop = await computer('Laptop')
+    const warnings: string[] = []
+    const laptop = await computer('Laptop', { warnings })
     const folder = await gameFolder('Space Frogs')
     const project = await open(laptop, folder)
     await turn(laptop, project, 'Add music', () => writeFile(join(folder, 'music.ogg'), randomBytes(64 * 1024)))
@@ -510,6 +513,10 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
     await project.run(() => laptop.history.snapshot(project, { kind: 'timer', label: '' }))
     expect(await laptop.sync.sync(project)).toEqual({ state: 'error', error: 'refused' })
     expect(packsAskedFor(project.id)).toBe(1)
+    expect(warnings).toEqual([
+      `project-history: syncing ${folder} failed: bytes must be the pack's size, from 1 to 16384.`,
+      `project-history: syncing ${folder} failed: The site refused this game's last pack and would refuse the next one too.`,
+    ])
     // Pruned, the music's version no longer waits, so the pack holds only the newest version's files.
     await laptop.history.maintain(project, new Set(), Date.now() + 100 * 86_400_000)
     expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
@@ -829,15 +836,70 @@ describe.skipIf(git === undefined)('SyncEngine', () => {
   })
 
   it('fails a pack\'s upload when storage refuses new links before they send a part, and the next sync goes on', async () => {
+    const warnings: string[] = []
+    const laptop = await computer('Laptop', { warnings })
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    await turn(laptop, project, 'Add the music', () => writeFile(join(folder, 'music.ogg'), randomBytes(6000)))
+    site.partBytes = 1024
+    // The log names what storage answered, and once while the syncs keep failing that way.
+    for (let sync = 0; sync < 2; sync++) {
+      site.refusedParts.add(1)
+      expect(await laptop.sync.sync(project)).toEqual({ state: 'error', error: 'refused' })
+    }
+    const named = `project-history: syncing ${folder} failed: A pack upload failed with HTTP 403 AccessDenied: Request has expired`
+    expect(warnings).toEqual([named])
+    expect(site.partUploads).toEqual([])
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+
+    await turn(laptop, project, 'Add more music', () => writeFile(join(folder, 'more.ogg'), randomBytes(6000)))
+    site.refusedParts.add(1)
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'error', error: 'refused' })
+    expect(warnings).toEqual([named, named])
+  })
+
+  it('refuses in the tests what S3 refuses: an upload with a header its link does not sign, or without one it signs', async () => {
+    const laptop = await computer('Laptop')
+    const project = await open(laptop, await gameFolder('Space Frogs'))
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    const [[sha256, pack]] = [...site.storage] as [[string, Uint8Array<ArrayBuffer>]]
+    const signed = { 'x-amz-checksum-sha256': Buffer.from(sha256, 'hex').toString('base64') }
+    const md5 = createHash('md5').update(pack).digest('base64')
+    const put = async (url: string, headers: Record<string, string>): Promise<[number, string]> => {
+      const response = await site.fetch(url, { method: 'PUT', body: pack, headers })
+      return [response.status, /<Code>(\w+)/u.exec(await response.text())?.[1] ?? '']
+    }
+    const link = `https://storage.test/packs/${sha256}`
+    expect(await put(link, signed)).toEqual([200, ''])
+    expect(await put(link, { ...signed, 'content-md5': md5 })).toEqual([403, 'AccessDenied'])
+    expect(await put(link, {})).toEqual([403, 'SignatureDoesNotMatch'])
+    expect(await put(`https://storage.test/parts/${sha256}/1`, { 'content-md5': md5 })).toEqual([403, 'AccessDenied'])
+  })
+
+  it('sends a part again that reached storage with other bytes, as the ETag of the answer tells', async () => {
     const laptop = await computer('Laptop')
     const folder = await gameFolder('Space Frogs')
     const project = await open(laptop, folder)
     await turn(laptop, project, 'Add the music', () => writeFile(join(folder, 'music.ogg'), randomBytes(6000)))
     site.partBytes = 1024
-    site.refusedParts.add(1)
-    expect(await laptop.sync.sync(project)).toEqual({ state: 'error', error: 'refused' })
-    expect(site.partUploads).toEqual([])
+    site.garbledParts.add(2)
     expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    expect(site.partUploads.slice(0, 4).map(upload => upload.split('/')[1])).toEqual(['1', '2', '2', '3'])
+    const desktop = await computer('Desktop')
+    const copy = await desktop.sync.download(project.id, join(root, 'Desktop games'))
+    expect(await readFile(join(copy, 'music.ogg'))).toEqual(await readFile(join(folder, 'music.ogg')))
+  })
+
+  it('backs a game up also when the ETags of storage are no MD5 of the bytes', async () => {
+    const laptop = await computer('Laptop')
+    const folder = await gameFolder('Space Frogs')
+    const project = await open(laptop, folder)
+    await turn(laptop, project, 'Add the music', () => writeFile(join(folder, 'music.ogg'), randomBytes(6000)))
+    site.partBytes = 4096
+    site.opaqueTags = true
+    expect(await laptop.sync.sync(project)).toEqual({ state: 'up-to-date' })
+    expect(site.partUploads.map(upload => upload.split('/')[1])).toEqual(['1', '1', '1', '2', '2', '2'])
+    expect(site.projects.get(project.id)?.current).toBe((await project.store.latest())?.id)
   })
 
   it('goes on in the next run with a pack whose upload the app closed during, sending only the parts storage lacks', async () => {

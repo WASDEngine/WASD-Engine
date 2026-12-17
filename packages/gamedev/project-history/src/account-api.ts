@@ -203,6 +203,19 @@ async function readPart(file: string, start: number, length: number): Promise<Ui
   }
 }
 
+/**
+ * What storage answered to a request it refused, for the log: the HTTP status, and the code and message of S3's error,
+ * but nothing else of it, which may quote the signed link.
+ * @param response - the answer.
+ * @returns such as `HTTP 403 AccessDenied: Request has expired`.
+ */
+async function storageAnswer(response: Response): Promise<string> {
+  const text = await response.text().catch(() => '')
+  const code = /<Code>(\w{1,64})<\/Code>/u.exec(text)?.[1]
+  const message = /<Message>([^<]{1,200})/u.exec(text)?.[1]
+  return `HTTP ${String(response.status)}${code === undefined ? '' : ` ${code}`}${message === undefined ? '' : `: ${message}`}`
+}
+
 /** Milliseconds before an upload part is sent again, after a failed attempt: two attempts after the first. */
 const RETRY_DELAYS_MS = [2_000, 8_000] as const
 
@@ -410,8 +423,10 @@ export class ProjectsApi {
 
   /**
    * Send a pack's bytes to the links the site signed: of a multipart upload, only the parts it lacks, so an upload that
-   * outlasted its links goes on where it stopped. Each request carries the Content-MD5 of the bytes read for it, which
-   * storage checks. A part that fails is sent again twice before the upload fails.
+   * outlasted its links goes on where it stopped. A request carries only the headers the site names for its link, since
+   * storage refuses one with a `Content-MD5` or `x-amz-` header that the link does not sign. A request that fails is
+   * sent again twice before the upload fails; so is one whose answer has another ETag than the MD5 of its bytes, after
+   * which the upload goes on.
    * @param file - the pack file.
    * @param bytes - its size.
    * @param upload - where its bytes go.
@@ -450,7 +465,7 @@ export class ProjectsApi {
     } catch (error) {
       throw new AccountApiError(0, 'network', 'A pack could not be downloaded.', { cause: error })
     }
-    if (!response.ok || response.body === null) throw new AccountApiError(response.status, 'download', `A pack download failed with HTTP ${String(response.status)}.`)
+    if (!response.ok || response.body === null) throw new AccountApiError(response.status, 'download', `A pack download failed with ${await storageAnswer(response)}`)
     const hash = createHash('sha256')
     let bytes = 0
     const count = new Transform({
@@ -476,20 +491,27 @@ export class ProjectsApi {
     for (let attempt = 0; ; attempt++) {
       let response: Response | undefined
       let cause: unknown
+      let md5 = ''
       try {
         // A part is at most the site's part size, so it is read whole and sent with its exact length.
         const body = await readPart(file, start, length)
-        const md5 = createHash('md5').update(body).digest('base64')
-        response = await this.fetcher(url, { method: 'PUT', body, headers: { ...headers, 'content-md5': md5 }, redirect: 'error', signal })
+        md5 = createHash('md5').update(body).digest('hex')
+        response = await this.fetcher(url, { method: 'PUT', body, headers, redirect: 'error', signal })
       } catch (error) {
         cause = error
       }
-      if (response?.ok === true) return response.headers.get('etag') ?? ''
       const delay = RETRY_DELAYS_MS[attempt]
+      if (response?.ok === true) {
+        const etag = response.headers.get('etag') ?? ''
+        // An ETag is the MD5 of the bytes storage received only while storage encrypts them with its own keys, so the
+        // last answer counts as it is: an ETag that is never the MD5 must not end every backup.
+        if (etag === `"${md5}"` || delay === undefined) return etag
+        continue
+      }
       const refused = response !== undefined && response.status < 500 && response.status !== 408 && response.status !== 429
       if (signal.aborted || delay === undefined || refused) {
         throw new AccountApiError(response?.status ?? 0, response === undefined ? 'network' : 'upload',
-          response === undefined ? 'A pack upload could not reach storage.' : `A pack upload failed with HTTP ${String(response.status)}.`, { cause })
+          response === undefined ? 'A pack upload could not reach storage.' : `A pack upload failed with ${await storageAnswer(response)}`, { cause })
       }
       await pause(delay, undefined, { signal })
     }

@@ -5,8 +5,10 @@
  * takes no pack or version until it is restored, a new version names at least one uploaded pack, a pack larger than
  * `partBytes` uploads in parts, of which asking again lists the parts storage holds, or none when the request asks to
  * restart the upload, a pack holds at most `maxPackBytes` and needs room beside the account's complete packs and its
- * other packs whose upload has not finished, storage checks a sent Content-MD5, holds back what is sent while
- * `uploadsWait` has not settled, and answers 503 to it while `storageFails`, the site holds back its answers while
+ * other packs whose upload has not finished, storage refuses an upload as S3 does: with a `Content-MD5` or `x-amz-`
+ * header that its link does not sign, without one that it signs, or with other bytes than the SHA-256 it signs, storage
+ * answers an upload with the MD5 of the bytes it received as their ETag, holds back what is sent while `uploadsWait` has
+ * not settled, and answers 503 to it while `storageFails`, the site holds back its answers while
  * `answersWait` has not settled, completing a pack checks only its size, as the site, which never reads a pack, does,
  * version lists answer at most 200 newest first and go on before a time and, among versions of that time, before an id,
  * storage refuses the downloads `refusedDownloads` counts as an expired link is refused, a read-only copy of a project
@@ -77,6 +79,10 @@ export class FakeSite {
   partBytes: number | undefined = undefined
   /** Part numbers whose next upload storage refuses with 403, as when its link expired. */
   readonly refusedParts = new Set<number>()
+  /** Part numbers whose next upload reaches storage with other bytes than the app sent. */
+  readonly garbledParts = new Set<number>()
+  /** Whether storage answers ETags that are no MD5 of the bytes, as S3 does with some kinds of encryption. */
+  opaqueTags = false
   /** How many of the next downloads of each pack, by SHA-256, storage refuses with 403, as when the link expired. */
   readonly refusedDownloads = new Map<string, number>()
   /** The parts storage received, as `<sha256>/<number>`. */
@@ -232,7 +238,7 @@ export class FakeSite {
         const joined: Uint8Array[] = []
         for (const [index, part] of listed.data.entries()) {
           const stored = held?.get(part.number)
-          if (part.number !== index + 1 || stored === undefined || part.etag !== partTag(part.number)) {
+          if (part.number !== index + 1 || stored === undefined || part.etag !== this.tag(stored)) {
             return error(400, 'invalid_request_error', 'The parts do not match the upload.')
           }
           joined.push(stored)
@@ -327,7 +333,7 @@ export class FakeSite {
   /** The upload of a pending pack: one link, or a link for each part storage lacks and the tag of each part it holds. */
   private packUpload(sha256: string, bytes: number): Record<string, unknown> {
     const partBytes = this.partBytes
-    if (partBytes === undefined || bytes <= partBytes) return { kind: 'single', url: `https://storage.test/packs/${sha256}`, headers: {} }
+    if (partBytes === undefined || bytes <= partBytes) return { kind: 'single', url: `https://storage.test/packs/${sha256}`, headers: { [CHECKSUM]: checksum(sha256) } }
     const held = this.uploads.get(sha256) ?? new Map<number, Uint8Array<ArrayBuffer>>()
     this.uploads.set(sha256, held)
     const numbers = Array.from({ length: Math.ceil(bytes / partBytes) }, (_, index) => index + 1)
@@ -338,36 +344,44 @@ export class FakeSite {
       part_bytes: partBytes,
       parts: numbers.filter(number => !holds(number))
         .map(number => ({ number, bytes: length(number), url: `https://storage.test/parts/${sha256}/${String(number)}`, headers: {} })),
-      uploaded: numbers.filter(holds).map(number => ({ number, etag: partTag(number) })),
+      uploaded: numbers.filter(holds).map(number => ({ number, etag: this.tag(held.get(number)) })),
     }
   }
 
   private storageRequest(url: URL, method: string, init: RequestInit | undefined): Response {
-    if (url.pathname.startsWith('/parts/')) {
-      const [sha256 = '', number = ''] = url.pathname.slice('/parts/'.length).split('/')
-      const body = init?.body
-      if (method !== 'PUT' || !(body instanceof Uint8Array) || !matchesMd5(body, init)) return new Response(null, { status: 400 })
-      if (this.refusedParts.delete(Number(number))) return new Response(null, { status: 403 })
-      this.partUploads.push(`${sha256}/${number}`)
-      this.onPartUpload?.(Number(number))
-      this.uploads.get(sha256)?.set(Number(number), new Uint8Array(body))
-      return new Response(null, { status: 200, headers: { etag: partTag(Number(number)) } })
-    }
-    const sha256 = url.pathname.replace('/packs/', '')
+    const [kind = '', sha256 = '', part = ''] = url.pathname.slice(1).split('/')
     if (method === 'PUT') {
+      const signed: Readonly<Record<string, string>> = kind === 'packs' ? { [CHECKSUM]: checksum(sha256) } : {}
+      const refused = refusedHeaders(new Headers(init?.headers), signed)
+      if (refused !== undefined) return refused
       const body = init?.body
-      if (!(body instanceof Uint8Array) || !matchesMd5(body, init)) return new Response(null, { status: 400 })
-      if (createHash('sha256').update(body).digest('hex') !== sha256) return new Response(null, { status: 400 })
-      this.storage.set(sha256, new Uint8Array(body))
-      return new Response(null, { status: 200, headers: { etag: '"etag"' } })
+      if (!(body instanceof Uint8Array)) return refusal(400, 'IncompleteBody', 'The request body terminated unexpectedly')
+      let received = new Uint8Array(body)
+      if (kind === 'packs') {
+        if (createHash('sha256').update(received).digest('hex') !== sha256) return refusal(400, 'BadDigest', 'The SHA256 you specified did not match the calculated checksum.')
+        this.storage.set(sha256, received)
+        return new Response(null, { status: 200, headers: { etag: this.tag(received) } })
+      }
+      const number = Number(part)
+      if (this.refusedParts.delete(number)) return refusal(403, 'AccessDenied', 'Request has expired')
+      if (this.garbledParts.delete(number)) received = received.map(byte => 255 - byte)
+      this.partUploads.push(`${sha256}/${part}`)
+      this.onPartUpload?.(number)
+      this.uploads.get(sha256)?.set(number, received)
+      return new Response(null, { status: 200, headers: { etag: this.tag(received) } })
     }
     const refusals = this.refusedDownloads.get(sha256) ?? 0
     if (refusals > 0) {
       this.refusedDownloads.set(sha256, refusals - 1)
-      return new Response(null, { status: 403 })
+      return refusal(403, 'AccessDenied', 'Request has expired')
     }
     const stored = this.storage.get(sha256)
-    return stored === undefined ? new Response(null, { status: 404 }) : new Response(stored, { status: 200 })
+    return stored === undefined ? refusal(404, 'NoSuchKey', 'The specified key does not exist.') : new Response(stored, { status: 200 })
+  }
+
+  /** The ETag storage answers for bytes it received: their MD5, unless {@link opaqueTags}. */
+  private tag(bytes: Uint8Array | undefined): string {
+    return `"${createHash(this.opaqueTags ? 'sha256' : 'md5').update(bytes ?? '').digest('hex').slice(0, 32)}"`
   }
 
   private projectView(project: ProjectRecord): Record<string, unknown> {
@@ -399,15 +413,31 @@ export class FakeSite {
   }
 }
 
-/** Whether a body matches the Content-MD5 sent with it, or none was sent. */
-function matchesMd5(body: Uint8Array, init: RequestInit | undefined): boolean {
-  const sent = new Headers(init?.headers).get('content-md5')
-  return sent === null || createHash('md5').update(body).digest('base64') === sent
+/** The header that names the SHA-256 of an upload's bytes, which the link of a whole pack signs. */
+const CHECKSUM = 'x-amz-checksum-sha256'
+
+/** The checksum header's value for bytes of this SHA-256. */
+function checksum(sha256: string): string {
+  return Buffer.from(sha256, 'hex').toString('base64')
 }
 
-/** The ETag storage answers for a part. */
-function partTag(number: number): string {
-  return `"etag-${String(number)}"`
+/**
+ * S3's refusal of an upload for its headers: one it takes only signed, `Content-MD5` or an `x-amz-` header, that the
+ * link does not sign, or a signed one that is missing or has another value.
+ */
+function refusedHeaders(sent: Headers, signed: Readonly<Record<string, string>>): Response | undefined {
+  const unsigned = [...sent.keys()].filter(name => (name === 'content-md5' || name.startsWith('x-amz-')) && !(name in signed))
+  if (unsigned.length > 0) {
+    return refusal(403, 'AccessDenied', 'There were headers present in the request which were not signed', `<HeadersNotSigned>${unsigned.join(', ')}</HeadersNotSigned>`)
+  }
+  if (Object.entries(signed).every(([name, value]) => sent.get(name) === value)) return undefined
+  return refusal(403, 'SignatureDoesNotMatch', 'The request signature we calculated does not match the signature you provided.', '<StringToSign>AWS4-HMAC-SHA256</StringToSign>')
+}
+
+/** An error answer in S3's form. */
+function refusal(status: number, code: string, message: string, more = ''): Response {
+  const body = `<?xml version="1.0" encoding="UTF-8"?>\n<Error><Code>${code}</Code><Message>${message}</Message>${more}<RequestId>TEST</RequestId></Error>`
+  return new Response(body, { status, headers: { 'content-type': 'application/xml' } })
 }
 
 /** Wait for what holds a request back, or fail as `fetch` does once the request's signal aborts. */

@@ -218,6 +218,8 @@ export class SyncEngine {
   /** For each project, by id, what ends the waits of the catch-ups before turns, which end once a pack uploads. */
   private readonly catchingUp = new Map<string, Set<() => void>>()
   private readonly downloads = new Map<string, Promise<string>>()
+  /** For each project, by id, the failure the log named last, which it names again only after a pass ended well. */
+  private readonly logged = new Map<string, string>()
 
   /** @param options - what the engine needs. */
   constructor(private readonly options: SyncOptions) {
@@ -672,10 +674,10 @@ export class SyncEngine {
       }
       view = result.view
       keep = result.keep
+      this.logged.delete(project.id)
     } catch (error) {
       if (this.closing.aborted) return this.views.get(project.id) ?? { state: 'checking' }
-      view = failureView(error)
-      if (view.state === 'error' && view.error === 'failed') this.options.warn(`project-history: syncing ${project.directory} failed: ${messageOf(error)}`)
+      view = this.failed(project, `syncing ${project.directory} failed`, error)
       // The version this computer last agreed on stays for the next pass, which compares with it.
       keep = await this.recordedBase(project).catch(() => new Set<string>())
     }
@@ -711,10 +713,25 @@ export class SyncEngine {
       this.views.set(project.id, await this.takeLatest(project, context, record, local, current, otherHolder(remote, device.id), over))
     } catch (error) {
       if (this.closing.aborted) return
-      const view = failureView(error)
-      if (view.state === 'error' && view.error === 'failed') this.options.warn(`project-history: catching up ${project.directory} before a turn failed: ${messageOf(error)}`)
-      this.views.set(project.id, view)
+      this.views.set(project.id, this.failed(project, `catching up ${project.directory} before a turn failed`, error))
     }
+  }
+
+  /**
+   * The state a failure leaves a project in. The log gets the cause of one that the state does not name, such as what
+   * the site or storage answered to a request it refused, once while the passes keep failing that way.
+   * @param project - the project.
+   * @param what - what failed, for the log.
+   * @param error - the failure.
+   */
+  private failed(project: Project, what: string, error: unknown): SyncView {
+    const view = failureView(error)
+    const message = `project-history: ${what}: ${messageOf(error)}`
+    if (view.state === 'error' && (view.error === 'failed' || view.error === 'refused') && this.logged.get(project.id) !== message) {
+      this.logged.set(project.id, message)
+      this.options.warn(message)
+    }
+    return view
   }
 
   private async passView(project: Project, refresh: boolean): Promise<{ readonly view: SyncView; readonly keep: Set<string> }> {
