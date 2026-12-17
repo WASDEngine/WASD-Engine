@@ -45,10 +45,11 @@ export function encodeFrameRecord(frame: HarnessFrame): Uint8Array {
 /**
  * Stream a run's frames, newest first when the consumer is behind.
  * @param source - run frame subscription.
- * @param signal - ends the stream when aborted.
+ * @param request - ends the stream when its signal aborts. Retained until the stream ends, so Node keeps forwarding
+ * the caller's abort to that signal.
  * @returns a pull-driven byte stream of frame records.
  */
-export function frameStream(source: FrameSource, signal: AbortSignal): ReadableStream<Uint8Array> {
+export function frameStream(source: FrameSource, request: Pick<Request, 'signal'>): ReadableStream<Uint8Array> {
   let latest: HarnessFrame | undefined
   let ended = false
   let wake: (() => void) | undefined
@@ -60,7 +61,7 @@ export function frameStream(source: FrameSource, signal: AbortSignal): ReadableS
   const close = (): void => {
     ended = true
     unsubscribe()
-    signal.removeEventListener('abort', close)
+    request.signal.removeEventListener('abort', close)
     notify()
   }
   return new ReadableStream<Uint8Array>({
@@ -72,8 +73,8 @@ export function frameStream(source: FrameSource, signal: AbortSignal): ReadableS
         },
         end: close,
       })
-      if (signal.aborted) close()
-      else signal.addEventListener('abort', close, { once: true })
+      if (request.signal.aborted) close()
+      else request.signal.addEventListener('abort', close, { once: true })
     },
     async pull(controller) {
       while (latest === undefined && !ended) await new Promise<void>((resolve) => { wake = resolve })
@@ -105,5 +106,5 @@ export function serveFrames(request: Request, find: (sessionId: string, runId: s
   if (sessionId === null || sessionId === '' || runId === null || runId === '') return refusal(400, 'session and run are required')
   const run = find(sessionId, runId)
   if (run === undefined || run.terminal) return refusal(404, 'no running game')
-  return new Response(frameStream(run, request.signal), { headers: { ...COMMON_HEADERS, 'Content-Type': 'application/octet-stream' } })
+  return new Response(frameStream(run, request), { headers: { ...COMMON_HEADERS, 'Content-Type': 'application/octet-stream' } })
 }

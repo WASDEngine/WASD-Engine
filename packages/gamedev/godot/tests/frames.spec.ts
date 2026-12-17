@@ -1,5 +1,7 @@
 /** The frames response streams the newest frame per read and ends with the run or the request. */
 import { Buffer } from 'node:buffer'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { encodeFrameRecord, FRAME_RECORD_HEADER_BYTES, frameStream, serveFrames, type FrameSource } from '../src/frames.ts'
 import type { HarnessFrame } from '../src/protocol.ts'
@@ -49,7 +51,7 @@ describe('frame records', () => {
 describe('frameStream', () => {
   it('delivers only the newest frame to a slow reader', async () => {
     const source = new Source()
-    const reader = frameStream(source, new AbortController().signal).getReader()
+    const reader = frameStream(source, new AbortController()).getReader()
     source.emit(1)
     source.emit(2)
     source.emit(3)
@@ -66,7 +68,7 @@ describe('frameStream', () => {
   it('ends when the request aborts and unsubscribes', async () => {
     const source = new Source()
     const controller = new AbortController()
-    const reader = frameStream(source, controller.signal).getReader()
+    const reader = frameStream(source, controller).getReader()
     const pending = reader.read()
     await new Promise(resolve => setTimeout(resolve, 10))
     controller.abort()
@@ -78,13 +80,13 @@ describe('frameStream', () => {
     const aborted = new AbortController()
     aborted.abort()
     const first = new Source()
-    expect(await frameStream(first, aborted.signal).getReader().read()).toMatchObject({ done: true })
+    expect(await frameStream(first, aborted).getReader().read()).toMatchObject({ done: true })
     expect(first.sinks.size).toBe(0)
     const ended = new Source()
     ended.terminal = true
-    expect(await frameStream(ended, new AbortController().signal).getReader().read()).toMatchObject({ done: true })
+    expect(await frameStream(ended, new AbortController()).getReader().read()).toMatchObject({ done: true })
     const cancelled = new Source()
-    const stream = frameStream(cancelled, new AbortController().signal)
+    const stream = frameStream(cancelled, new AbortController())
     expect(cancelled.sinks.size).toBe(1)
     await stream.cancel()
     expect(cancelled.sinks.size).toBe(0)
@@ -125,4 +127,28 @@ describe('serveFrames', () => {
     expect(decode((await reader.read()).value as Uint8Array).seq).toBe(5)
     await reader.cancel()
   })
+
+  it('ends when the caller aborts after garbage collection', async () => {
+    const source = new Source()
+    const caller = new AbortController()
+    const response = serveFrames(new Request(url('?session=s1&run=r1'), { signal: caller.signal }), () => source)
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader()
+    source.emit(1)
+    expect(decode((await reader.read()).value as Uint8Array).seq).toBe(1)
+    await collectGarbage()
+    caller.abort()
+    source.emit(2)
+    expect(await reader.read()).toEqual({ done: true, value: undefined })
+    expect(source.sinks.size).toBe(0)
+  })
 })
+
+/** Collect unreachable Request controllers before the caller aborts. */
+async function collectGarbage(): Promise<void> {
+  setFlagsFromString('--expose-gc')
+  const gc = runInNewContext('gc') as () => void
+  for (let pass = 0; pass < 5; pass += 1) {
+    gc()
+    await new Promise<void>((resolve) => { setImmediate(resolve) })
+  }
+}

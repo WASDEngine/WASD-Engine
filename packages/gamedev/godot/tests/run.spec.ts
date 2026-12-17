@@ -955,7 +955,7 @@ posix('ending', () => {
       )
       await run.started()
       const frames = new AbortController()
-      const reader = frameStream(run, frames.signal).getReader()
+      const reader = frameStream(run, frames).getReader()
       await reader.read()
       run.sendUserInput([{ kind: 'key', key: 'W', pressed: true }])
       run.sendUserInput([{ kind: 'key', key: 'W', pressed: false }])
