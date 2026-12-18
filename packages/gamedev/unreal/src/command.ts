@@ -48,6 +48,8 @@ export interface CommandResult extends SubprocessOutcome {
  * @throws the signal's reason once the signal aborted, and the subprocess service's error when the program cannot start.
  */
 export async function runCommand(host: CommandHost, command: Command): Promise<CommandResult> {
+  // The subprocess service names an abort before the start its own way.
+  command.signal.throwIfAborted()
   const deadline = AbortSignal.timeout(command.timeoutMs)
   const output = { maxBytes: host.outputBytes }
   const handle = host.subprocess.spawn({

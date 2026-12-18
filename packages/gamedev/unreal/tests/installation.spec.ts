@@ -189,10 +189,9 @@ describe('UnrealInstallation', () => {
   })
 
   it('ends a compilation when the plugin stops, without a new status', async () => {
-    const { installation, states } = await computer({ plugin: { delayMs: 60_000 } })
+    const { installation, states, programs } = await computer({ plugin: { delayMs: 60_000 } })
     const waiting = installation.install(going)
-    await until(() => installation.latest().state === 'installing')
-    await new Promise(resolve => setTimeout(resolve, 200))
+    await until(async () => (await programs()).includes('AutomationTool.dll'))
     installation.dispose()
     expect(await waiting).toEqual({ state: 'failed', message: 'The Unreal plugin stopped.' })
     expect(states.at(-1)).toEqual({ state: 'installing', phase: 'preparing' })

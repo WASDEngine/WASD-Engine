@@ -35,6 +35,12 @@ describe('runCommand', () => {
     controller.abort(new Error('never mind'))
     await expect(running).rejects.toThrow('never mind')
   })
+
+  it('starts no command that the caller cancelled before, and fails with the caller\'s reason', async () => {
+    const stopped = AbortSignal.abort(new Error('the plugin stopped'))
+    const started = runCommand(host, { argv: node('process.exit(0)'), cwd: '/', timeoutMs: 30_000, signal: stopped })
+    await expect(started).rejects.toThrow(/^the plugin stopped$/u)
+  })
 })
 
 describe('untilAborted', () => {
