@@ -130,10 +130,10 @@ export interface Config {
 }
 
 /**
- * What stays out of versions by default, besides the files that hold secrets: Godot's caches and exports, WASD Engine's
- * build files, and system files. Of WASD Engine's folder, versions keep the project's identity, its link to a released
- * game, the record and settings of its add-ons, its credits, and the record of which model made each music file, which
- * credits the music.
+ * What stays out of versions by default, besides the files that hold secrets and the folders that Unreal Engine fills,
+ * which the store leaves out beside each `.uproject` file: Godot's caches and exports, WASD Engine's build files, and
+ * system files. Of WASD Engine's folder, versions keep the project's identity, its link to a released game, the record
+ * and settings of its add-ons, its credits, and the record of which model made each music file, which credits the music.
  */
 const DEFAULT_EXCLUDES = [
   '/.godot/',

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { devNull, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, posix } from 'node:path'
 import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findSystemGit } from '@deepseek-ai/dsh-git-runtime'
@@ -45,6 +45,30 @@ async function userGit(folder: string, ...args: string[]): Promise<void> {
   await run(git.path, ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], {
     cwd: folder, env: { ...process.env, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' },
   })
+}
+
+/** Put an Unreal project into a folder of the project, with what Unreal Engine writes while it works and no ignore rules. */
+async function addUnrealProject(folder: string): Promise<void> {
+  for (const file of [
+    'Binaries/Mac/Race', 'Content/Saved/Hero.uasset', 'DerivedDataCache/Boot.ddc', 'Intermediate/Uber.ush', 'Race.uproject', 'Saved/Logs/Race.log',
+  ]) {
+    await mkdir(dirname(join(folder, file)), { recursive: true })
+    await writeFile(join(folder, file), `${file}\n`)
+  }
+}
+
+/**
+ * Save a version of the project that holds the folders which Unreal Engine fills, as an app did that did not know them. Rules
+ * of the project's own Git let them in, and the store then lists none.
+ */
+async function saveWithUnrealFolders(values: VersionMeta): Promise<StoredVersion> {
+  const rules = join(project, '.git', 'info', 'exclude')
+  await mkdir(dirname(rules), { recursive: true })
+  await writeFile(rules, '!/Binaries/\n!/DerivedDataCache/\n!/Intermediate/\n!/Saved/\n')
+  const { version } = await (await open()).snapshot(values)
+  await rm(rules)
+  await rm(join(root, 'store', 'large-files.json'), { force: true })
+  return version
 }
 
 beforeEach(async () => {
@@ -121,9 +145,177 @@ describe.skipIf(git === undefined)('VersionStore', { timeout: 30_000 }, () => {
     const { version } = await store.snapshot(meta('turn-start'))
     expect((await store.changes(version)).map(file => file.path))
       .toEqual(['.gitignore', 'project.godot', 'recordings/notes.txt', 'scenes/main.tscn'])
+    expect((await store.snapshot(meta('timer'))).created).toBe(false)
     await writeFile(join(project, 'big.bin'), 'small now')
     const next = await store.snapshot(meta('timer'))
     expect(await store.changes(next.version)).toEqual([{ path: 'big.bin', change: 'added' }])
+  })
+
+  it('leaves out the folders that Unreal Engine fills beside a .uproject file, and keeps others of their names', async () => {
+    await mkdir(join(project, 'Saved'))
+    await writeFile(join(project, 'Saved', 'slots.tres'), '[gd_resource format=3]\n')
+    await addUnrealProject(join(project, 'worlds [old]', 'Race'))
+    await addUnrealProject(join(project, 'cloned'))
+    await userGit(join(project, 'cloned'), 'init', '--quiet', '--template=')
+    const store = await open()
+    // The nested repository counts as one.
+    expect((await store.pendingFiles(100, LARGE)).count).toBe(6)
+    const { version } = await store.snapshot(meta('turn-start'))
+    const files = [
+      'Saved/slots.tres', 'cloned/Content/Saved/Hero.uasset', 'cloned/Race.uproject', 'project.godot', 'scenes/main.tscn',
+      'worlds [old]/Race/Content/Saved/Hero.uasset', 'worlds [old]/Race/Race.uproject',
+    ]
+    expect(await filesOf(store, version)).toEqual(files)
+    await writeFile(join(project, 'cloned', 'Saved', 'Logs', 'Second.log'), 'second\n')
+    await writeFile(join(project, 'worlds [old]', 'Race', 'Saved', 'Logs', 'Second.log'), 'second\n')
+    expect((await store.snapshot(meta('timer'))).created).toBe(false)
+  })
+
+  it('leaves out a folder that Unreal Engine makes while the version is being saved', async () => {
+    await writeFile(join(project, 'Race.uproject'), '{}\n')
+    const store = await open()
+    await store.snapshot(meta('turn'))
+    await mkdir(join(project, 'Saved'))
+    await writeFile(join(project, 'Saved', 'Race.log'), 'log\n')
+    // The rules of that version already name the folder.
+    expect(await store.holdsNewFiles()).toBe(false)
+  })
+
+  it('undoes the turn that put an Unreal project into the folder while its game goes on writing', async () => {
+    const store = await open()
+    const { version: start } = await store.snapshot(meta('turn-start'))
+    await addUnrealProject(project)
+    const { version: end } = await store.snapshot({ ...meta('turn'), turnStart: start.id })
+    expect(await store.changes(end)).toEqual([{ path: 'Content/Saved/Hero.uasset', change: 'added' }, { path: 'Race.uproject', change: 'added' }])
+    await writeFile(join(project, 'Saved', 'Logs', 'Race.log'), 'a new log\n')
+    expect((await store.snapshot(meta('timer'))).created).toBe(false)
+    expect((await store.applyChange(end, start)).changed).toEqual([{ path: 'Content/Saved/Hero.uasset', change: 'deleted' }, { path: 'Race.uproject', change: 'deleted' }])
+    expect(await readFile(join(project, 'Saved', 'Logs', 'Race.log'), 'utf8')).toBe('a new log\n')
+  })
+
+  it.each([
+    ['the project folder', ''], ['a nested Git repository', 'cloned'],
+  ])('keeps what Unreal Engine wrote in %s out of versions after its .uproject file is gone and the app restarted, until it is gone from disk', async (_, place) => {
+    const folder = join(project, place)
+    const { version: before } = await (await open()).snapshot(meta('turn-start'))
+    await addUnrealProject(folder)
+    if (place !== '') await userGit(folder, 'init', '--quiet', '--template=')
+    const { version: made } = await (await open()).snapshot(meta('turn'))
+    // Each way takes the .uproject file away, and the store opens anew for the versions after it.
+    const ways: readonly (readonly [string, (store: VersionStore) => Promise<unknown>])[] = [
+      ['restore to before the project', store => store.restore(before)],
+      ['deletion', () => rm(join(folder, 'Race.uproject'))],
+      ['move into a subfolder', async () => {
+        await mkdir(join(folder, 'Race'))
+        await rename(join(folder, 'Race.uproject'), join(folder, 'Race', 'Race.uproject'))
+      }],
+    ]
+    for (const [way, takeAway] of ways) {
+      const store = await open()
+      await store.restore(made)
+      await store.snapshot(meta('restore'), { force: true })
+      await takeAway(store)
+      // Git's index holds the file that is gone until the first version after it.
+      await (await open()).snapshot(meta('timer'))
+      await writeFile(join(folder, 'Saved', 'Logs', 'Race.log'), `${way}\n`)
+      const { version } = await (await open()).snapshot(meta('timer'), { force: true })
+      const files = await filesOf(store, version)
+      expect(files.filter(file => /(?:^|\/)(?:Binaries|DerivedDataCache|Intermediate)\/|\.log$/u.test(file)), way).toEqual([])
+      expect(await readFile(join(folder, 'Saved', 'Logs', 'Race.log'), 'utf8')).toBe(`${way}\n`)
+    }
+    // Once the project is gone with its folders, a new one of such a name is the game's own.
+    const store = await open()
+    await store.restore(made)
+    await store.snapshot(meta('restore'), { force: true })
+    for (const name of ['Binaries', 'DerivedDataCache', 'Intermediate', 'Race.uproject', 'Saved']) await rm(join(folder, name), { recursive: true })
+    await store.snapshot(meta('timer'))
+    await mkdir(join(folder, 'Saved'))
+    await writeFile(join(folder, 'Saved', 'slots.tres'), '[gd_resource format=3]\n')
+    const { version } = await store.snapshot(meta('timer'))
+    expect(await store.changes(version)).toEqual([{ path: posix.join(place, 'Saved/slots.tres'), change: 'added' }])
+  })
+
+  it('brings back the game\'s own folder of such a name from before an Unreal project took its place, and goes on saving it', async () => {
+    const own = join(project, 'Saved', 'slots.tres')
+    await mkdir(dirname(own))
+    await writeFile(own, '[gd_resource format=3]\n')
+    const store = await open()
+    const { version: before } = await store.snapshot(meta('turn-start'))
+    await rm(dirname(own), { recursive: true })
+    await writeFile(join(project, 'Race.uproject'), '{}\n')
+    const { version: after } = await store.snapshot({ ...meta('turn'), turnStart: before.id })
+    const back = [{ path: 'Race.uproject', change: 'deleted' }, { path: 'Saved/slots.tres', change: 'added' }]
+    expect((await store.applyChange(after, before)).changed).toEqual(back)
+    expect(await filesOf(store, (await store.snapshot(meta('undo'))).version)).toContain('Saved/slots.tres')
+    await store.restore(after)
+    await store.snapshot(meta('restore'))
+    expect((await store.restore(before)).changed).toEqual(back)
+    expect(await filesOf(store, (await store.snapshot(meta('restore'))).version)).toContain('Saved/slots.tres')
+  })
+
+  it('leaves the folders that Unreal Engine fills as the project has them, also where versions of an earlier release hold them', async () => {
+    const { version: before } = await (await open()).snapshot(meta('turn-start'))
+    await addUnrealProject(project)
+    const made = await saveWithUnrealFolders({ ...meta('turn'), turnStart: before.id })
+    const log = join(project, 'Saved', 'Logs', 'Race.log')
+    await writeFile(log, 'the next log\n')
+    await writeFile(join(project, 'player.gd'), 'extends Node\n')
+    const played = await saveWithUnrealFolders({ ...meta('turn'), turnStart: made.id })
+    const store = await open()
+    expect(await filesOf(store, played)).toEqual(expect.arrayContaining(['Binaries/Mac/Race', 'Race.uproject', 'Saved/Logs/Race.log']))
+    // Holding them is no reason to keep a version from uploading.
+    expect(await store.holdsSecrets(played)).toBe(false)
+    await writeFile(log, 'a new log\n')
+    expect((await store.snapshot(meta('timer'))).created).toBe(false)
+    await writeFile(join(project, 'enemy.gd'), 'extends Node\n')
+    const { version: later } = await store.snapshot(meta('turn'))
+    expect(await filesOf(store, later)).toEqual(['Content/Saved/Hero.uasset', 'Race.uproject', 'enemy.gd', 'player.gd', 'project.godot', 'scenes/main.tscn'])
+    expect(await store.changes(later)).toEqual([{ path: 'enemy.gd', change: 'added' }])
+
+    expect(await store.applyChange(played, made)).toEqual({ changed: [{ path: 'player.gd', change: 'deleted' }], kept: undefined })
+    await store.snapshot(meta('undo'))
+    const removed = [{ path: 'Content/Saved/Hero.uasset', change: 'deleted' }, { path: 'Race.uproject', change: 'deleted' }]
+    expect(await store.applyChange(made, before)).toEqual({ changed: removed, kept: undefined })
+    await store.snapshot(meta('undo'))
+    expect(await readFile(log, 'utf8')).toBe('a new log\n')
+    // A restore writes only what the project lacks.
+    await rm(join(project, 'Binaries', 'Mac'), { recursive: true })
+    expect(await store.restore(made)).toEqual({
+      changed: [
+        { path: 'Binaries/Mac/Race', change: 'added' }, { path: 'Content/Saved/Hero.uasset', change: 'added' },
+        { path: 'enemy.gd', change: 'deleted' }, { path: 'Race.uproject', change: 'added' },
+      ],
+      kept: undefined,
+    })
+    expect(await readFile(log, 'utf8')).toBe('a new log\n')
+    expect(await filesOf(store, (await store.snapshot(meta('restore'), { force: true })).version)).not.toContain('Binaries/Mac/Race')
+    expect(await store.restore(before)).toEqual({ changed: removed, kept: undefined })
+    expect(await readFile(log, 'utf8')).toBe('a new log\n')
+    expect(await readFile(join(project, 'Binaries', 'Mac', 'Race'), 'utf8')).toBe('Binaries/Mac/Race\n')
+  })
+
+  it('leaves out the folders that Unreal Engine filled also where the .uproject file went before the first version since an earlier release', async () => {
+    await addUnrealProject(project)
+    await saveWithUnrealFolders(meta('turn'))
+    await rm(join(project, 'Race.uproject'))
+    const store = await open()
+    const { version } = await store.snapshot(meta('timer'))
+    expect(await store.changes(version)).toEqual([{ path: 'Race.uproject', change: 'deleted' }])
+    expect(await filesOf(store, version)).toEqual(['Content/Saved/Hero.uasset', 'project.godot', 'scenes/main.tscn'])
+  })
+
+  it('saves a folder that Unreal Engine fills where the project\'s .gitignore lets it in', async () => {
+    await addUnrealProject(project)
+    await writeFile(join(project, '.gitignore'), '!/Saved/\n')
+    const store = await open()
+    const { version: first } = await store.snapshot(meta('timer'))
+    expect(await filesOf(store, first)).toEqual(['.gitignore', 'Content/Saved/Hero.uasset', 'Race.uproject', 'Saved/Logs/Race.log', 'project.godot', 'scenes/main.tscn'])
+    const log = join(project, 'Saved', 'Logs', 'Race.log')
+    await writeFile(log, 'a new log\n')
+    await store.snapshot(meta('timer'))
+    expect((await store.restore(first)).changed).toEqual([{ path: 'Saved/Logs/Race.log', change: 'modified' }])
+    await rm(log)
+    expect(await store.changes((await store.snapshot(meta('timer'))).version)).toEqual([{ path: 'Saved/Logs/Race.log', change: 'deleted' }])
   })
 
   it('stops versioning the files that hold secrets which an earlier version holds, and leaves them on disk', async () => {

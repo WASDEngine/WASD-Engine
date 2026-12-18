@@ -15,6 +15,7 @@ import { findSystemGit } from '@deepseek-ai/dsh-git-runtime'
 import { Project, ProjectHistory, Work, type HistoryOptions } from '../src/history.ts'
 import { accountFingerprint, readProjectFile, writeProjectFile } from '../src/project-file.ts'
 import { UndoConflictError } from '../src/store.ts'
+import type { VersionId } from '../src/types.ts'
 import { foldsCase } from './file-system.ts'
 
 const git = await findSystemGit()
@@ -333,6 +334,40 @@ describe.skipIf(git === undefined)('ProjectHistory', { timeout: 30_000 }, () => 
     writing.resolve(undefined)
     await starting
     expect(started).toBe(true)
+  })
+
+  it('leaves the saves and logs of an Unreal game alone as the turns that make its project are undone and restored', async () => {
+    const folder = await game('Race', {})
+    const on = history()
+    const project = await open(on, folder)
+    const saved = join(folder, 'Saved', 'SaveGames', 'slot1.sav')
+    const log = join(folder, 'Saved', 'Logs', 'Race.log')
+    const make = async (turn: number): Promise<VersionId> => {
+      await on.turnStarted(project, 'session-1', turn)
+      await game('Race', {
+        'Binaries/Mac/Race': 'x', 'Content/Main.umap': 'x', 'Intermediate/Uber.ush': 'x', 'Race.uproject': '{}\n',
+        'Saved/Logs/Race.log': `turn ${String(turn)}\n`, 'Saved/SaveGames/slot1.sav': 'one hour\n',
+      })
+      const ended = await on.turnEnded(project, 'session-1', turn)
+      if (ended === undefined) throw new Error('the turn saved no version')
+      return ended.id
+    }
+    const first = await make(1)
+    const gone = [{ path: 'Content/Main.umap', change: 'deleted' }, { path: 'Race.uproject', change: 'deleted' }]
+    expect((await on.undoTurn(project, first)).changed).toEqual(gone)
+    await writeFile(saved, 'ten hours\n')
+    await save(on, project)
+    expect(await on.restore(project, first)).toMatchObject({
+      changed: [{ path: 'Content/Main.umap', change: 'added' }, { path: 'Race.uproject', change: 'added' }], kept: undefined,
+    })
+    expect(await readFile(saved, 'utf8')).toBe('ten hours\n')
+    expect((await on.undoTurn(project, first)).changed).toEqual(gone)
+    // The game that the next turn makes goes on writing its log.
+    const second = await make(2)
+    await writeFile(log, 'after the turn\n')
+    expect((await on.undoTurn(project, second)).changed).toEqual(gone)
+    expect(await readFile(log, 'utf8')).toBe('after the turn\n')
+    expect(await readFile(join(folder, 'Binaries', 'Mac', 'Race'), 'utf8')).toBe('x')
   })
 
   it('finishes a restore that writes the files as the app closes, and begins none that waits behind it', async () => {
