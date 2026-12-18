@@ -7,6 +7,7 @@ import type { PlatformPages } from './platform-pages.ts'
 import type { AccountKey } from './locales.ts'
 import type { OnboardingAgentsOwner } from './wasdengine-onboarding-agents.tsx'
 import type { OnboardingAreasOwner } from './wasdengine-onboarding-areas.ts'
+import type { OnboardingEnginesOwner } from './wasdengine-onboarding-engines.ts'
 import type { OnboardingWorkflowOwner } from './wasdengine-onboarding-workflow.tsx'
 import type { RenderOnboardingWelcomeArt } from './wasdengine-onboarding-welcome-art.tsx'
 
@@ -40,6 +41,11 @@ export interface DesktopOnboardingProps {
    * absent, the welcome leads to the choices.
    */
   renderAreas?: ((owner: OnboardingAreasOwner) => ReactNode) | undefined
+  /**
+   * WASD Engine: render the choice of game engines, another plugin's step before the choices; absent, the introduction
+   * asks nothing about them.
+   */
+  renderEngines?: ((owner: OnboardingEnginesOwner) => ReactNode) | undefined
   /**
    * WASD Engine: render the step after the welcome that asks whether the user works on WASD Engine's own or through
    * another agent, which then leads to the setup of another agent; absent, the welcome leads to the purpose.

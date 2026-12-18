@@ -29,7 +29,7 @@ exports[`pins the declarations of the two tools for a Session and for connected 
           "type": "integer",
         },
         "project": {
-          "description": "Absolute path of the game project's folder, such as the folder that holds project.godot.",
+          "description": "Absolute path of the game project's folder, such as the folder that holds project.godot or the .uproject file.",
           "type": "string",
         },
         "query": {
@@ -69,7 +69,7 @@ exports[`pins the declarations of the two tools for a Session and for connected 
           "type": "boolean",
         },
         "project": {
-          "description": "Absolute path of the game project's folder, such as the folder that holds project.godot.",
+          "description": "Absolute path of the game project's folder, such as the folder that holds project.godot or the .uproject file.",
           "type": "string",
         },
         "show": {

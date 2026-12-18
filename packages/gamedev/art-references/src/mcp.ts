@@ -17,7 +17,7 @@ import type { ModelImage } from './types.ts'
 /** Description of the project folder for connected agents. */
 const PROJECT_PARAMETER = {
   type: 'string',
-  description: 'Absolute path of the game project\'s folder, such as the folder that holds project.godot; the references go into its references/ folder.',
+  description: 'Absolute path of the game project\'s folder, such as the folder that holds project.godot or the .uproject file; the references go into its references/ folder.',
 } as const
 
 /** The object schema that `defineTool` writes for a tool's arguments. */

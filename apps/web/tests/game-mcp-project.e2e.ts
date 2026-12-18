@@ -66,7 +66,7 @@ it('creates a game project for a connected agent, which the window lists as a ga
     expect(overview).toContain(`\n- ${plugin}: `)
   }
   // An add-on installs only into a folder that has project.godot, so the plan writes it first.
-  expect(overview).toContain('write project.godot, install the add-ons that fit from the index (game_addons action search)')
+  expect(overview).toContain('write project.godot, install the add-ons that fit (game_addons action search)')
   // The overview limits no application's sessions, so an agent starts all its helper agents in one message, in the
   // background where its agent tool can, at high effort, and helpers write the code too.
   expect(overview).not.toMatch(/sessions? at once/u)

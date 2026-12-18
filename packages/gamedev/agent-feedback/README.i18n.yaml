@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/gamedev/agent-feedback/README.md
 /:
-  en: 386756ab59092109
-  zh: a82112c6faa58020
+  en: 67ba30e7e7ef8d67
+  zh: 3a11ef2f3e937672
 /deepseek-ai-dsh-agent-feedback:
   en: 485ec1a7e3234a16
   zh: 5953a920c9d4f871
 /deepseek-ai-dsh-agent-feedback/summary:
-  en: 7a84ea174a3f710a
-  zh: f64fa323eae4ff34
+  en: 3ce8903853af803f
+  zh: 375213285b52d8a2
 /deepseek-ai-dsh-agent-feedback/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -24,11 +24,11 @@
   en: a11d43a38e44db03
   zh: cea902cd39c5b6c8
 /deepseek-ai-dsh-agent-feedback/use-this-package/the-usage-report:
-  en: 6973e35f0b42652d
-  zh: e4009d63d59595b7
+  en: 6d3d63fbd0c3ab77
+  zh: 29dcea8c8300bcae
 /deepseek-ai-dsh-agent-feedback/understand-the-implementation:
-  en: 725694dd05f9b434
-  zh: 314a746e2b1dd154
+  en: cff59e567aa65098
+  zh: fe1a22db5105a07f
 /deepseek-ai-dsh-agent-feedback/further-exploration:
   en: 0b720da7fdcd82c7
   zh: d6645d2b11b75c85
@@ -60,8 +60,8 @@
   en: 49b9a70497a9d6bc
   zh: a38ada6d71b98d2c
 /deepseek-ai-dsh-agent-feedback/known-limitations-and-deferred-work:
-  en: ba48af37d8b568e6
-  zh: 6360d4939881493f
+  en: 1b8465906bea2fc0
+  zh: 02229b93d19e4f1e
 /deepseek-ai-dsh-agent-feedback/known-limitations-and-deferred-work/dev-note:
   en: 880f2ac470a67f0a
   zh: b2795af5c51b4c9f

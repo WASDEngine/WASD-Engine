@@ -56,7 +56,7 @@ export function feedbackMcpProvider(host: FeedbackToolHost): GameMcpProvider {
   return {
     id: 'feedback',
     title: 'Feedback',
-    description: 'Send feedback on WASD Engine and its tools to its team.',
+    description: 'Send WASD Engine\'s team feedback on its tools.',
     instructions: MCP_INSTRUCTIONS,
     tools: () => tools,
     status: () => Promise.resolve({ state: 'ready' }),

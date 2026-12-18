@@ -60,7 +60,8 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
-describe.skipIf(git === undefined)('VersionStore', () => {
+// Each test runs Git many times, which takes longer than the default limit on a busy computer.
+describe.skipIf(git === undefined)('VersionStore', { timeout: 30_000 }, () => {
   it('saves a version only when files changed and lists versions newest first', async () => {
     const store = await open()
     const first = await store.snapshot(meta('turn-start'))

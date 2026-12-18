@@ -105,6 +105,7 @@ describe('playtest', () => {
     ['a game starts', game(run('r1', { phase: 'preparing' }))],
     ['Godot installs', game(null, { state: 'installing' })],
     ['Godot is missing', game(null, { state: 'missing', message: 'Install Godot' })],
+    ['no engine runs on this computer', game(null, { state: 'unsupported' })],
   ])('leaves the game to the Game tab when %s', async (_case, snapshot) => {
     const w = fakeWindow()
     w.ready(snapshot)

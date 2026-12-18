@@ -14,7 +14,7 @@ import type { GameMcpContent, GameMcpTool, JsonObject } from './provider.ts'
 /** The `project` argument: the absolute folder of the game project. */
 export const PROJECT_PARAMETER = {
   type: 'string',
-  description: 'Absolute path of the game project\'s folder, such as the folder that holds project.godot.',
+  description: 'Absolute path of the game project\'s folder, such as the folder that holds project.godot or the .uproject file.',
 } as const
 
 /** The folder each call named, by the call's arguments, which the tool reads its folder from. */

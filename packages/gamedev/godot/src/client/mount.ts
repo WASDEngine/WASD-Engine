@@ -149,7 +149,7 @@ function registerUi(ctx: Context): void {
       play: request => settle(remote.run(sessionId, request)),
       stop: () => settle(remote.stop(sessionId)),
       control: request => settle(remote.control(sessionId, request)),
-      install: () => settle(remote.installRuntime()),
+      install: kind => settle(remote.installRuntime(kind)),
       input: async (runId, events) => {
         const result = await remote.input(sessionId, runId, events)
         if (result.ok || ENDED_RUN_CODES.has(result.error.code)) return

@@ -219,6 +219,7 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/client/ui-plugin-manager': { kind: 'none', reason: 'Browser-side management surface; registers nothing model-facing.' },
   'packages/gamedev/ui-game-assets': { kind: 'indirect', reason: 'Browser-side Assets tab of the right Sidebar; registers nothing model-facing, and the details and pictures it draws for game-assets reach the model as asset_view results.' },
   'packages/gamedev/ui-game-audio': { kind: 'indirect', reason: 'Browser-side Audio tab; the measurements and picture it makes for dsh-game-audio reach models only through that package\'s audio_review result.' },
+  'packages/gamedev/game-engines': { kind: 'indirect', reason: 'Keeps the choice of game engines; the plugins of the engines own the tools and prompt sections that agents get while their engine is chosen.' },
   'packages/gamedev/ui-game-tools': { kind: 'none', reason: 'Browser-side Game tools tabs; registers nothing model-facing.' },
   'packages/gamedev/godot-protocol': { kind: 'none', reason: 'Type declarations of the godot/record request only; registers nothing model-facing.' },
   'packages/gamedev/git-runtime': { kind: 'none', reason: 'Finds the Git program that other packages run; registers nothing model-facing.' },

@@ -61,7 +61,7 @@ export function assetMcpProvider(host: AssetToolHost): GameMcpProvider {
   return {
     id: 'asset',
     title: 'Assets',
-    description: 'List a game\'s 2D art and 3D models and look at them.',
+    description: 'List and look at a game\'s 2D art and 3D models.',
     instructions: MCP_INSTRUCTIONS,
     tools: () => tools,
     // The tools run either way; asset_view alone needs a window to draw the asset.

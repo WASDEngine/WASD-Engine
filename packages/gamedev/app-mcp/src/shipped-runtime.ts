@@ -286,7 +286,7 @@ const HELD_FILE_CODES = new Set(['EPERM', 'EACCES', 'EBUSY'])
 const HELD_FILE_WAITS_MS = [100, 200, 400, 800, 1500, 2000, 2500, 2500] as const
 
 /** Whether a folder or file is at `target`, from a listing of its parent; a parent that cannot be listed holds nothing. */
-async function exists(host: RuntimeUnpackHost, target: string): Promise<boolean> {
+async function exists(host: Pick<RuntimeUnpackHost, 'platform' | 'listDirectory'>, target: string): Promise<boolean> {
   const paths = pathsOf(host.platform)
   try {
     return (await host.listDirectory(paths.dirname(target))).includes(paths.basename(target))
@@ -306,7 +306,9 @@ async function exists(host: RuntimeUnpackHost, target: string): Promise<boolean>
  * @param to - its new path.
  * @throws the error of the last attempt.
  */
-async function renameHeldFolder(host: RuntimeUnpackHost, from: string, to: string): Promise<void> {
+export async function renameHeldFolder(
+  host: Pick<RuntimeUnpackHost, 'platform' | 'rename' | 'listDirectory'>, from: string, to: string,
+): Promise<void> {
   for (const wait of HELD_FILE_WAITS_MS) {
     try {
       await host.rename(from, to)

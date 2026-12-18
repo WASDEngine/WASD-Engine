@@ -1,9 +1,9 @@
 /**
  * Ship a native runtime inside a plugin package of the Desktop app (fork-owned; `wasdengine/FORK.md` lists the fork
- * changes). `wasdengine-libgodot.ts`, `wasdengine-supercollider.ts`, and `wasdengine-gimp.ts` describe their runtimes with a
- * {@link ShippedRuntimeKind}; `stageRuntimeArchive` reads the kind's release manifest, from a URL or from a local
- * `build.sh --out` folder, checks the archive of the packaged platform against the manifest's size and SHA-256,
- * unpacks it with `tar`, lets the kind check the unpacked files, and moves them into
+ * changes). `wasdengine-supercollider.ts`, `wasdengine-gimp.ts`, `wasdengine-blender.ts`, and `wasdengine-git.ts`
+ * describe their runtimes with a {@link ShippedRuntimeKind}; `stageRuntimeArchive` reads the kind's release manifest,
+ * from a URL or from a local `build.sh --out` folder, checks the archive of the packaged platform against the
+ * manifest's size and SHA-256, unpacks it with `tar`, lets the kind check the unpacked files, and moves them into
  * `<package>/<folder>/<platform>-<arch>/` of the prepared dsh tree. The default manifest must have the SHA-256 that the
  * kind pins, so a release whose manifest and archives changed after the pin ships nothing; manifests and archives
  * download over HTTPS only, or plain HTTP from this computer. For a platform where the kind ships the archive
@@ -11,6 +11,9 @@
  * first use. `shippedRuntimeVersion` reads which version of a runtime a prepared tree holds, and `replacementManifest`
  * names the manifest that the environment gives staging in place of the default one; `checkWasdengineRuntimes` in
  * `wasdengine-runtime-signing.ts` compares them with the version and the manifest SHA-256 that the kind pins.
+ *
+ * The app downloads LibGodot instead of shipping it. `wasdengine-libgodot.ts` describes that release the same way, and
+ * `placeRuntimeArchive` puts it into a package for the end-to-end suites and for the check of the release.
  *
  * Environment, for a kind whose prefix is `WASD_X`: `WASD_X_DIR` names a local folder holding `manifest.json` and its
  * archives; `WASD_X_MANIFEST_URL` replaces the default manifest, which then must have the SHA-256 that
@@ -48,7 +51,7 @@ export interface RuntimeTarget {
   readonly arch: string
 }
 
-/** The runtime one packaging run ships. */
+/** A runtime that staging put into its plugin package. */
 export interface ShippedRuntime {
   /** Runtime version, such as `4.8-wasd.2`. */
   readonly version: string
@@ -56,7 +59,7 @@ export interface ShippedRuntime {
   readonly directory: string
 }
 
-/** A runtime that the Desktop app ships, where the prepared dsh tree holds it, and the version that a release pins. */
+/** A runtime that the Desktop app ships or downloads, where a dsh tree holds it, and the version that a release pins. */
 export interface PinnedRuntime {
   /** Runtime name in messages, such as `LibGodot`. */
   readonly label: string
@@ -66,17 +69,17 @@ export interface PinnedRuntime {
   readonly packageName: string
   /** Folder of the package that holds one `<platform>-<arch>` folder per runtime. */
   readonly folder: string
-  /** Runtime version that the default manifest URL names and that every signed build ships, such as `4.8-wasd.2`. */
+  /** Runtime version that the default manifest URL names, such as `4.8-wasd.2`. */
   readonly version: string
   /** SHA-256 of the default manifest's bytes, which pins the manifest and through it every archive it lists. */
   readonly manifestSha256: string
 }
 
-/** What differs between the runtimes that the Desktop app ships. */
+/** What differs between the pinned runtimes. */
 export interface ShippedRuntimeKind<A extends RuntimeArchive, M extends RuntimeManifest<A>> extends PinnedRuntime {
   /** Manifest read without a local folder or a manifest URL in the environment. */
   readonly manifestUrl: string
-  /** What to do when no manifest can be read; packaging stops until one of these holds. */
+  /** What to do when no manifest can be read; staging stops until one of these holds. */
   readonly remedy: string
   /**
    * Validate a parsed manifest.
@@ -97,7 +100,7 @@ export interface ShippedRuntimeKind<A extends RuntimeArchive, M extends RuntimeM
    */
   verify(directory: string, manifest: M, artifact: A, target: RuntimeTarget): Promise<readonly string[]>
   /**
-   * Name the shipped runtime in the packaging log.
+   * Name the runtime in the log.
    * @param manifest - the validated manifest.
    * @returns text such as `LibGodot 4.8-wasd.2 (Godot 4.8-stable)`.
    */
@@ -424,6 +427,22 @@ export async function stageRuntimeArchive<A extends RuntimeArchive, M extends Ru
     console.log(`desktop runtime: ${kind.environmentPrefix}_BUNDLE=0, so the app ships without ${kind.label}`)
     return undefined
   }
+  return await placeRuntimeArchive(kind, dshRoot, target, env)
+}
+
+/**
+ * Put a target's runtime into its plugin package in a dsh tree, as {@link stageRuntimeArchive} does, without reading
+ * `<prefix>_BUNDLE`.
+ * @param kind - the runtime's manifest format, checks, package, and environment variables.
+ * @param dshRoot - Tree that holds the plugin package in its `node_modules`.
+ * @param target - Platform and architecture of the runtime.
+ * @param env - Environment that selects the runtime source.
+ * @returns The runtime in the package, or undefined when the manifest has no build for the target.
+ * @throws When the manifest cannot be read, the tree has no plugin package, or the archive or its files fail verification.
+ */
+export async function placeRuntimeArchive<A extends RuntimeArchive, M extends RuntimeManifest<A>>(
+  kind: ShippedRuntimeKind<A, M>, dshRoot: string, target: RuntimeTarget, env: NodeJS.ProcessEnv,
+): Promise<ShippedRuntime | undefined> {
   const { local, override } = manifestSources(kind, env)
   const source = local !== '' ? join(local, 'manifest.json') : override !== '' ? override : kind.manifestUrl
   let raw: unknown
@@ -444,12 +463,12 @@ export async function stageRuntimeArchive<A extends RuntimeArchive, M extends Ru
   const key = `${target.platform}-${target.arch}`
   const artifact = manifest.artifacts[key]
   if (artifact === undefined) {
-    console.log(`desktop runtime: ${kind.label} ${manifest.version} has no ${key} build, so the app ships without it`)
+    console.log(`desktop runtime: ${kind.label} ${manifest.version} has no ${key} build, so it is left out`)
     return undefined
   }
   const pluginRoot = join(dshRoot, 'node_modules', ...kind.packageName.split('/'))
   if (!await isFile(join(pluginRoot, 'package.json'))) {
-    throw new Error(`desktop runtime: the dsh tree has no ${kind.packageName} package to ship ${kind.label} in`)
+    throw new Error(`desktop runtime: the dsh tree has no ${kind.packageName} package to put ${kind.label} in`)
   }
   const root = join(pluginRoot, kind.folder)
   const work = join(root, `.staging-${randomUUID()}`)
@@ -482,13 +501,13 @@ export async function stageRuntimeArchive<A extends RuntimeArchive, M extends Ru
       await writeFile(join(packed, ARCHIVE_RECORD_FILE), `${JSON.stringify(record, null, 2)}\n`, { mode: 0o644 })
       await rm(destination, { recursive: true, force: true })
       await rename(packed, destination)
-      console.log(`desktop runtime: shipping ${kind.describe(manifest)} for ${key} as its archive, which the plugin unpacks on first use`)
+      console.log(`desktop runtime: staged ${kind.describe(manifest)} for ${key} as its archive, which the plugin unpacks on first use`)
       return { version: manifest.version, directory: destination }
     }
     if (target.platform !== 'win32') for (const file of executables) await chmod(join(extracted, file), 0o755)
     await rm(destination, { recursive: true, force: true })
     await rename(extracted, destination)
-    console.log(`desktop runtime: shipping ${kind.describe(manifest)} for ${key}`)
+    console.log(`desktop runtime: staged ${kind.describe(manifest)} for ${key}`)
     return { version: manifest.version, directory: destination }
   } finally {
     await rm(work, { recursive: true, force: true })

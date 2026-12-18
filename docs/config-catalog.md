@@ -83,7 +83,7 @@ export interface Config {
 
 - `inject`: `tools`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/gamedev/agent-feedback/src/index.ts:40`](../packages/gamedev/agent-feedback/src/index.ts)
+- `source`: [`packages/gamedev/agent-feedback/src/index.ts:42`](../packages/gamedev/agent-feedback/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration. */
@@ -1090,10 +1090,11 @@ export interface ContactConfig {
 
 /**
  * Persisted steps; a native top-up page leaves the durable step at credit. WASD Engine adds `areas`, the pages on each
- * part of a game after the welcome, `workflow`, which asks how the user works with WASD Engine, `agents`, the setup of
- * another agent, and `signin`, the sign-in that ends the introduction of a signed-out user.
+ * part of a game after the welcome, `engines`, which asks for the game engines, `workflow`, which asks how the user
+ * works with WASD Engine, `agents`, the setup of another agent, and `signin`, the sign-in that ends the introduction of
+ * a signed-out user.
  */
-export type OnboardingStep = 'welcome' | 'areas' | 'credit' | 'workflow' | 'purpose' | 'process' | 'agents' | 'signin' | 'done'
+export type OnboardingStep = 'welcome' | 'areas' | 'engines' | 'credit' | 'workflow' | 'purpose' | 'process' | 'agents' | 'signin' | 'done'
 
 /** Work scenarios offered by the desktop introduction. */
 export type OnboardingPurpose = 'office' | 'development' | 'both'
@@ -2662,6 +2663,34 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-game-audio -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-game-engines -->
+<a id="deepseek-aidsh-game-engines"></a>
+
+## `@deepseek-ai/dsh-game-engines`
+
+- `inject`: `typert`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/gamedev/game-engines/src/index.ts:24`](../packages/gamedev/game-engines/src/index.ts)
+
+```ts config-catalog
+/** Plugin configuration. */
+export interface Config {
+  /**
+   * The engines the user builds games with, which the window writes while the app runs; absent or null before the user
+   * chose. Before a choice agents get the Godot tools, as in a Host whose user never sees the introduction, and nothing
+   * installs by itself.
+   */
+  engines: Volatile<GameEngineChoice | null | undefined>
+}
+
+/** A saved choice: one engine, or `both`. */
+export type GameEngineChoice = GameEngineId | 'both'
+
+/** A game engine that WASD Engine can build games with. */
+export type GameEngineId = 'godot' | 'unreal'
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-game-engines -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-game-mcp -->
 <a id="deepseek-aidsh-game-mcp"></a>
 
@@ -2770,7 +2799,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-godot`
 
 - `inject`: `tools` · `systemPrompt` · `workingDirectory` · `subprocess` · `agents` · `typert`
-- `source`: [`packages/gamedev/godot/src/index.ts:86`](../packages/gamedev/godot/src/index.ts)
+- `source`: [`packages/gamedev/godot/src/index.ts:93`](../packages/gamedev/godot/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
@@ -2783,6 +2812,11 @@ export interface Config {
   runtimeManifestUrl: string
   /** SHA-256 the release manifest must have, which pins every archive it lists; empty for a manifest served without a pin. */
   runtimeManifestSha256: string
+  /**
+   * The computers that the release has a build for, each named by its Node.js platform and architecture, such as
+   * `darwin-arm64`; on any other one Godot is not available. Change it together with `runtimeVersion`.
+   */
+  runtimePlatforms: string[]
   /** Absolute LibGodot library; set together with `runnerPath`. Empty uses the managed runtime. */
   libgodotPath: string
   /** Absolute `godot_runner`; set together with `libgodotPath`. */
@@ -2899,7 +2933,7 @@ export interface Config {
   webTemplateEntry: string
   /** Lowercase hex SHA-256 of that template; change it together with the archive. */
   webTemplateSha256: string
-  /** Absolute Web release template ZIP to use instead of the shipped template or the download; empty uses those. */
+  /** Absolute Web release template ZIP to use instead of the download; empty downloads it. */
   webTemplatePath: string
   /** Godot export templates archive of the runtime's Godot version, from which a Windows export downloads only its template. */
   windowsTemplateArchiveUrl: string
@@ -4708,6 +4742,11 @@ export interface Config {
   downloadVersions: number
   /** Most files one note to an agent names; the rest are counted. */
   noteMaxFiles: number
+  /**
+   * Milliseconds a restore, an undo, or a sync that changed files waits until the project's agents have the note about
+   * them; an agent whose folder takes longer to look up, as on a network drive that does not answer, gets it later.
+   */
+  noteWaitMs: number
   /** Most of the latest prompts that the first conversation in a downloaded project is told about. */
   handoffPrompts: number
   /** Most versions one History page holds. */
@@ -7040,6 +7079,63 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-typert-loader -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-unreal -->
+<a id="deepseek-aidsh-unreal"></a>
+
+## `@deepseek-ai/dsh-unreal`
+
+- `inject`: `tools` · `systemPrompt` · `workingDirectory` · `subprocess` · `godot` · `gameEngines`
+- `source`: [`packages/gamedev/unreal/src/index.ts:39`](../packages/gamedev/unreal/src/index.ts)
+
+```ts config-catalog
+/** Plugin configuration. */
+export interface Config {
+  /** Absolute folder for the compiled plugin. */
+  dataRoot: string
+  /** The Unreal Engine release to use, `major.minor`. */
+  engineVersion: string
+  /** Absolute folder that holds `Engine`; empty finds the installation of Epic's launcher, else WASD Engine's own build. */
+  engineRoot: string
+  /** The version of WASD Engine's own build of Unreal Engine, which names its folder. */
+  ownBuildVersion: string
+  /** The manifest of the own build's downloads; empty while none is published, so that the user installs Unreal Engine. */
+  ownBuildManifestUrl: string
+  /** SHA-256 of that manifest in lowercase hex; empty takes any manifest. */
+  ownBuildManifestSha256: string
+  /** More command-line options for every game and editor that starts. */
+  engineArgs: string[]
+  /** Width of the game's picture when a start names none, in pixels. */
+  width: number
+  /** Height of the game's picture when a start names none, in pixels. */
+  height: number
+  /** Most frames per second of a game. */
+  maxFps: number
+  /** Frames per second that a window gets which cannot show the game's own picture, as every window on Windows. */
+  streamFps: number
+  /** Largest width of those frames, in pixels. */
+  streamMaxWidth: number
+  /** Deadline of a game's or an editor's start, in milliseconds; the first start of a project compiles its shaders. */
+  startTimeoutMs: number
+  /** Grace between asking a process to end and ending it, in milliseconds. */
+  stopGraceMs: number
+  /** Deadline of one call of the editor's tools, in milliseconds. */
+  callTimeoutMs: number
+  /** How long an unused windowless editor stays, in milliseconds. */
+  editorIdleMs: number
+  /** Most windowless editors at once; each takes several GB of memory. */
+  maxEditors: number
+  /** Deadline of compiling WASD Engine's plugin or a project's C++ code, in milliseconds. */
+  buildTimeoutMs: number
+  /** Deadline of packaging a game, in milliseconds. */
+  packageTimeoutMs: number
+  /** Milliseconds between two looks for an Unreal Engine, an Xcode, or a Visual Studio that the user installs. */
+  checkIntervalMs: number
+  /** Bytes of output kept per stream of a process. */
+  outputBytes: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-unreal -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-upstream-skills -->
 <a id="deepseek-aidsh-upstream-skills"></a>

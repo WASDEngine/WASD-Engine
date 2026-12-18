@@ -7,7 +7,7 @@ export const NS = 'gameTools'
 /** English dictionary; its keys define {@link GameToolsLocaleKey}. */
 export const en = {
   tab: 'Game tools',
-  pluginsIntro: 'Turn the agent’s ambientCG, Blender, ElevenLabs, GIMP, Godot, Nano Banana, Poly Haven, and SuperCollider tools and its game add-ons on or off in this profile.',
+  pluginsIntro: 'Turn the agent’s ambientCG, Blender, ElevenLabs, GIMP, Nano Banana, Poly Haven, and SuperCollider tools and its game add-ons on or off in this profile. Choose Godot or Unreal Engine in Settings → General.',
   loading: 'Reading game tools…',
   error: 'Could not read the game tools.',
   denied: 'Only the owner can see the game tools.',
@@ -39,7 +39,7 @@ export const en = {
   reasonUnknownPlugin: 'This profile no longer mounts it.',
   reasonUnknown: 'Something went wrong.',
   usageReportsTitle: 'Send tool usage reports',
-  usageReportsDescription: 'Sends WASD Engine, for your account, how often agents use its tools, never what the tools were given or returned. Tools of MCP servers you added are counted together, without their names.',
+  usageReportsDescription: 'Sends WASD Engine, for your account, how often agents use its tools and the error messages of failed calls, which may quote your game’s code, without your home folder, account name, email addresses, or secrets. Tools of MCP servers you added are counted together, without their names or messages.',
   usageReportsSaved: 'Usage reports setting saved',
   usageReportsFailed: 'Could not save the usage reports setting',
 } satisfies Record<string, string>
@@ -57,7 +57,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 /** Simplified Chinese dictionary. */
 export const zh = {
   tab: '游戏工具',
-  pluginsIntro: '开启或关闭智能体在当前 profile 中使用的 ambientCG、Blender、ElevenLabs、GIMP、Godot、Nano Banana、Poly Haven 和 SuperCollider 工具，以及游戏扩展。',
+  pluginsIntro: '开启或关闭智能体在当前 profile 中使用的 ambientCG、Blender、ElevenLabs、GIMP、Nano Banana、Poly Haven 和 SuperCollider 工具，以及游戏扩展。Godot 和 Unreal Engine 在“设置 → 通用设置”中选择。',
   loading: '正在读取游戏工具…',
   error: '无法读取游戏工具',
   denied: '只有所有者可以查看游戏工具',
@@ -89,7 +89,7 @@ export const zh = {
   reasonUnknownPlugin: '当前 profile 已不再加载它',
   reasonUnknown: '出现了问题',
   usageReportsTitle: '发送工具使用报告',
-  usageReportsDescription: '为你的账户向 WASD Engine 发送智能体使用其工具的次数，从不发送工具收到或返回的内容。你添加的 MCP 服务器的工具合并计数，不含其名称。',
+  usageReportsDescription: '为你的账户向 WASD Engine 发送智能体使用其工具的次数，以及失败调用的错误消息（可能引用你的游戏代码），不含你的主文件夹、账户名、电子邮件地址或机密。你添加的 MCP 服务器的工具合并计数，不含其名称或消息。',
   usageReportsSaved: '使用报告设置已保存',
   usageReportsFailed: '无法保存使用报告设置',
 } satisfies Record<GameToolsLocaleKey, string>
@@ -97,7 +97,7 @@ export const zh = {
 /** Japanese dictionary. */
 export const ja = {
   tab: 'ゲームツール',
-  pluginsIntro: 'このプロファイルでエージェントが使う ambientCG、Blender、ElevenLabs、GIMP、Godot、Nano Banana、Poly Haven、SuperCollider のツールとゲームアドオンをオン・オフします。',
+  pluginsIntro: 'このプロファイルでエージェントが使う ambientCG、Blender、ElevenLabs、GIMP、Nano Banana、Poly Haven、SuperCollider のツールとゲームアドオンをオン・オフします。Godot と Unreal Engine は「設定 → 一般」で選びます。',
   loading: 'ゲームツールを読み込み中…',
   error: 'ゲームツールを読み込めませんでした。',
   denied: 'ゲームツールはオーナーだけが表示できます。',
@@ -129,7 +129,7 @@ export const ja = {
   reasonUnknownPlugin: 'このプロファイルではもう読み込まれていません。',
   reasonUnknown: '問題が発生しました。',
   usageReportsTitle: 'ツールの利用レポートを送信',
-  usageReportsDescription: 'エージェントが WASD Engine のツールを使った回数を、あなたのアカウントについて WASD Engine に送信します。ツールに渡された内容や返した内容は送信しません。追加した MCP サーバーのツールは、名前を含めずにまとめて数えます。',
+  usageReportsDescription: 'エージェントが WASD Engine のツールを使った回数と、失敗した呼び出しのエラーメッセージ（ゲームのコードを含む場合があります）を、あなたのアカウントについて WASD Engine に送信します。ホームフォルダー、アカウント名、メールアドレス、秘密情報は除きます。追加した MCP サーバーのツールは、名前やメッセージを含めずにまとめて数えます。',
   usageReportsSaved: '利用レポートの設定を保存しました',
   usageReportsFailed: '利用レポートの設定を保存できませんでした',
 } satisfies Record<GameToolsLocaleKey, string>
@@ -137,7 +137,7 @@ export const ja = {
 /** Spanish dictionary. */
 export const es = {
   tab: 'Herramientas de juego',
-  pluginsIntro: 'Active o desactive las herramientas de ambientCG, Blender, ElevenLabs, GIMP, Godot, Nano Banana, Poly Haven y SuperCollider y las extensiones de juego que usa el agente en este perfil.',
+  pluginsIntro: 'Active o desactive las herramientas de ambientCG, Blender, ElevenLabs, GIMP, Nano Banana, Poly Haven y SuperCollider y las extensiones de juego que usa el agente en este perfil. Elija Godot o Unreal Engine en Configuración → General.',
   loading: 'Leyendo las herramientas de juego…',
   error: 'No se pudieron leer las herramientas de juego.',
   denied: 'Solo el propietario puede ver las herramientas de juego.',
@@ -169,7 +169,7 @@ export const es = {
   reasonUnknownPlugin: 'Este perfil ya no lo carga.',
   reasonUnknown: 'Algo salió mal.',
   usageReportsTitle: 'Enviar informes de uso de las herramientas',
-  usageReportsDescription: 'Envía a WASD Engine, para su cuenta, cuántas veces usan los agentes sus herramientas, nunca lo que las herramientas recibieron o devolvieron. Las herramientas de los servidores MCP que añadió se cuentan juntas, sin sus nombres.',
+  usageReportsDescription: 'Envía a WASD Engine, para su cuenta, cuántas veces usan los agentes sus herramientas y los mensajes de error de las llamadas que fallaron, que pueden citar el código de su juego, sin su carpeta personal, nombre de cuenta, direcciones de correo electrónico ni secretos. Las herramientas de los servidores MCP que añadió se cuentan juntas, sin sus nombres ni mensajes.',
   usageReportsSaved: 'Ajuste de los informes de uso guardado',
   usageReportsFailed: 'No se pudo guardar el ajuste de los informes de uso',
 } satisfies Record<GameToolsLocaleKey, string>
@@ -177,7 +177,7 @@ export const es = {
 /** French dictionary. */
 export const fr = {
   tab: 'Outils de jeu',
-  pluginsIntro: 'Activez ou désactivez les outils ambientCG, Blender, ElevenLabs, GIMP, Godot, Nano Banana, Poly Haven et SuperCollider et les modules de jeu que l’agent utilise dans ce profil.',
+  pluginsIntro: 'Activez ou désactivez les outils ambientCG, Blender, ElevenLabs, GIMP, Nano Banana, Poly Haven et SuperCollider et les modules de jeu que l’agent utilise dans ce profil. Choisissez Godot ou Unreal Engine dans Paramètres → Général.',
   loading: 'Lecture des outils de jeu…',
   error: 'Impossible de lire les outils de jeu.',
   denied: 'Seul le propriétaire peut voir les outils de jeu.',
@@ -209,7 +209,7 @@ export const fr = {
   reasonUnknownPlugin: 'Ce profil ne le charge plus.',
   reasonUnknown: 'Une erreur s’est produite.',
   usageReportsTitle: 'Envoyer les rapports d’utilisation des outils',
-  usageReportsDescription: 'Envoie à WASD Engine, pour votre compte, le nombre de fois où les agents utilisent ses outils, jamais ce que les outils ont reçu ou renvoyé. Les outils des serveurs MCP que vous avez ajoutés sont comptés ensemble, sans leurs noms.',
+  usageReportsDescription: 'Envoie à WASD Engine, pour votre compte, le nombre de fois où les agents utilisent ses outils et les messages d’erreur des appels qui ont échoué, qui peuvent citer le code de votre jeu, sans votre dossier personnel, votre nom de compte, vos adresses e-mail ni vos secrets. Les outils des serveurs MCP que vous avez ajoutés sont comptés ensemble, sans leurs noms ni leurs messages.',
   usageReportsSaved: 'Réglage des rapports d’utilisation enregistré',
   usageReportsFailed: 'Impossible d’enregistrer le réglage des rapports d’utilisation',
 } satisfies Record<GameToolsLocaleKey, string>
@@ -217,7 +217,7 @@ export const fr = {
 /** German dictionary. */
 export const de = {
   tab: 'Spielwerkzeuge',
-  pluginsIntro: 'Schalten Sie die ambientCG-, Blender-, ElevenLabs-, GIMP-, Godot-, Nano-Banana-, Poly-Haven- und SuperCollider-Werkzeuge und die Spiel-Add-ons, die der Agent in diesem Profil verwendet, ein oder aus.',
+  pluginsIntro: 'Schalten Sie die ambientCG-, Blender-, ElevenLabs-, GIMP-, Nano-Banana-, Poly-Haven- und SuperCollider-Werkzeuge und die Spiel-Add-ons, die der Agent in diesem Profil verwendet, ein oder aus. Godot oder Unreal Engine wählen Sie unter Einstellungen → Allgemein.',
   loading: 'Spielwerkzeuge werden gelesen…',
   error: 'Die Spielwerkzeuge konnten nicht gelesen werden.',
   denied: 'Nur der Eigentümer kann die Spielwerkzeuge sehen.',
@@ -249,7 +249,7 @@ export const de = {
   reasonUnknownPlugin: 'Dieses Profil lädt es nicht mehr.',
   reasonUnknown: 'Etwas ist schiefgelaufen.',
   usageReportsTitle: 'Berichte zur Werkzeugnutzung senden',
-  usageReportsDescription: 'Sendet WASD Engine für Ihr Konto, wie oft Agenten seine Werkzeuge verwenden, nie aber, was die Werkzeuge erhalten oder zurückgegeben haben. Werkzeuge von MCP-Servern, die Sie hinzugefügt haben, werden gemeinsam und ohne ihre Namen gezählt.',
+  usageReportsDescription: 'Sendet WASD Engine für Ihr Konto, wie oft Agenten seine Werkzeuge verwenden, und die Fehlermeldungen fehlgeschlagener Aufrufe, die den Code Ihres Spiels zitieren können, ohne Ihren Benutzerordner, Kontonamen, E-Mail-Adressen oder Geheimnisse. Werkzeuge von MCP-Servern, die Sie hinzugefügt haben, werden gemeinsam und ohne ihre Namen oder Meldungen gezählt.',
   usageReportsSaved: 'Einstellung für Nutzungsberichte gespeichert',
   usageReportsFailed: 'Die Einstellung für Nutzungsberichte konnte nicht gespeichert werden',
 } satisfies Record<GameToolsLocaleKey, string>
@@ -257,7 +257,7 @@ export const de = {
 /** Russian dictionary. */
 export const ru = {
   tab: 'Игровые инструменты',
-  pluginsIntro: 'Включайте и выключайте инструменты ambientCG, Blender, ElevenLabs, GIMP, Godot, Nano Banana, Poly Haven и SuperCollider и игровые дополнения, которыми агент пользуется в этом профиле.',
+  pluginsIntro: 'Включайте и выключайте инструменты ambientCG, Blender, ElevenLabs, GIMP, Nano Banana, Poly Haven и SuperCollider и игровые дополнения, которыми агент пользуется в этом профиле. Выберите Godot или Unreal Engine в разделе «Настройки» → «Общие».',
   loading: 'Чтение игровых инструментов…',
   error: 'Не удалось прочитать игровые инструменты.',
   denied: 'Игровые инструменты может видеть только владелец.',
@@ -289,7 +289,7 @@ export const ru = {
   reasonUnknownPlugin: 'Этот профиль его больше не загружает.',
   reasonUnknown: 'Что-то пошло не так.',
   usageReportsTitle: 'Отправлять отчёты об использовании инструментов',
-  usageReportsDescription: 'Отправляет в WASD Engine для вашего аккаунта, сколько раз агенты используют его инструменты, но никогда не то, что инструменты получили или вернули. Инструменты добавленных вами MCP-серверов считаются вместе, без их названий.',
+  usageReportsDescription: 'Отправляет в WASD Engine для вашего аккаунта, сколько раз агенты используют его инструменты, и сообщения об ошибках неудачных вызовов, которые могут цитировать код вашей игры, без вашей домашней папки, имени учётной записи, адресов электронной почты и секретов. Инструменты добавленных вами MCP-серверов считаются вместе, без их названий и сообщений.',
   usageReportsSaved: 'Настройка отчётов об использовании сохранена',
   usageReportsFailed: 'Не удалось сохранить настройку отчётов об использовании',
 } satisfies Record<GameToolsLocaleKey, string>
@@ -297,7 +297,7 @@ export const ru = {
 /** Portuguese dictionary. */
 export const pt = {
   tab: 'Ferramentas de jogo',
-  pluginsIntro: 'Ative ou desative as ferramentas ambientCG, Blender, ElevenLabs, GIMP, Godot, Nano Banana, Poly Haven e SuperCollider e os complementos de jogo que o agente usa neste perfil.',
+  pluginsIntro: 'Ative ou desative as ferramentas ambientCG, Blender, ElevenLabs, GIMP, Nano Banana, Poly Haven e SuperCollider e os complementos de jogo que o agente usa neste perfil. Escolha Godot ou Unreal Engine em Configurações → Geral.',
   loading: 'Lendo as ferramentas de jogo…',
   error: 'Não foi possível ler as ferramentas de jogo.',
   denied: 'Somente o proprietário pode ver as ferramentas de jogo.',
@@ -329,7 +329,7 @@ export const pt = {
   reasonUnknownPlugin: 'Este perfil não o carrega mais.',
   reasonUnknown: 'Algo deu errado.',
   usageReportsTitle: 'Enviar relatórios de uso das ferramentas',
-  usageReportsDescription: 'Envia ao WASD Engine, para a sua conta, quantas vezes os agentes usam as ferramentas dele, nunca o que as ferramentas receberam ou devolveram. As ferramentas dos servidores MCP que você adicionou são contadas juntas, sem os nomes.',
+  usageReportsDescription: 'Envia ao WASD Engine, para a sua conta, quantas vezes os agentes usam as ferramentas dele e as mensagens de erro das chamadas que falharam, que podem citar o código do seu jogo, sem a sua pasta pessoal, nome de conta, endereços de e-mail ou segredos. As ferramentas dos servidores MCP que você adicionou são contadas juntas, sem os nomes nem as mensagens.',
   usageReportsSaved: 'Configuração dos relatórios de uso salva',
   usageReportsFailed: 'Não foi possível salvar a configuração dos relatórios de uso',
 } satisfies Record<GameToolsLocaleKey, string>

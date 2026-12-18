@@ -32,7 +32,8 @@ const copy = withWasdengineMessages({ en }).en
 
 function mount(step: DesktopOnboardingState['progress']['step'], withAgents: boolean,
   choices: Partial<Pick<DesktopOnboardingState['progress'], 'purpose' | 'workflow'>> = {},
-  { forwardInNavigation = true, status = 'ready' }: { forwardInNavigation?: boolean; status?: DesktopOnboardingState['status'] } = {}) {
+  { forwardInNavigation = true, status = 'ready', setup = withAgents }:
+  { forwardInNavigation?: boolean; status?: DesktopOnboardingState['status']; setup?: boolean } = {}) {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   const complete = vi.fn(async (_reason: 'completed' | 'skipped') => true)
   const update = vi.fn(async (_change: Parameters<DesktopOnboardingProps['update']>[0]) => true)
@@ -55,7 +56,7 @@ function mount(step: DesktopOnboardingState['progress']['step'], withAgents: boo
       },
     })
     return <DesktopOnboarding locale="en" colorScheme="light" reducedMotion={false} state={state} t={key => copy[key]} complete={complete} retry={async () => true}
-      forwardInNavigation={forwardInNavigation} renderAgents={withAgents ? renderAgents : undefined}
+      forwardInNavigation={forwardInNavigation} renderAgents={setup ? renderAgents : undefined}
       renderWorkflow={withAgents ? owner => <OnboardingWorkflowStep {...owner} t={key => copy[key]} /> : undefined}
       update={async (change) => {
         const saved = await update(change)
@@ -198,6 +199,13 @@ it('puts the row of the step\'s action in the box of Back\'s row, as high as Bac
   const back = declarations('DesktopOnboarding.module.css', '.navigation button')
   expect(back.get('padding')).toBe('0')
   expect(forward.get('height')).toBe(back.get('line-height'))
+})
+
+it('finishes after With another agent while no plugin sets another agent up', async () => {
+  const operations = mount('workflow', true, { workflow: 'agent' }, { setup: false })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: en.onboardingContinue })) })
+  expect(operations.complete).toHaveBeenCalledExactlyOnceWith('completed')
+  expect(operations.update).not.toHaveBeenCalled()
 })
 
 it('returns from the setup step to the workflow step', async () => {

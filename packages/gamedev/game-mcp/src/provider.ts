@@ -137,6 +137,34 @@ export interface GameMcpTool {
   readonly confirmation?: (value: JsonValue) => GameMcpConfirmation | undefined
 }
 
+/** What the provider of a game engine adds to the texts that connected agents read about making a new game. */
+export interface GameMcpEngine {
+  /**
+   * When to make a new game with this engine although another engine is offered too, as words that follow "when", such
+   * as `the user asks for Unreal Engine`; absent for the one engine that makes every other game.
+   */
+  readonly when?: string
+  /**
+   * What an agent does first in the folder of a new game, as an instruction without a final period, such as `write
+   * project.godot`. The server instructions hold it, where every character counts.
+   */
+  readonly setup: string
+  /**
+   * How to start the game in the folder that `create_game_project` made: an instruction that can follow "When …," and
+   * any further sentences, which the tool's result gives.
+   */
+  readonly newProject: string
+  /**
+   * Where an agent names the AI model it is, as sentences, for an agent that gave `create_game_project` no `model`;
+   * absent when none of the engine's tools takes it.
+   */
+  readonly modelHint?: string
+  /** Name of the tool that starts the game, such as `godot_run`. */
+  readonly runTool: string
+  /** Name of the tool that plays the game for the agent and shows it, such as `godot_play`. */
+  readonly playTool: string
+}
+
 /** One game tool plugin as connected agents find it. */
 export interface GameMcpProvider {
   /** Lowercase plugin id, such as `godot`; it prefixes the provider's tool names. */
@@ -162,6 +190,8 @@ export interface GameMcpProvider {
    * agent why and gives the page that gets more usage (`free-plan.ts`).
    */
   readonly spendsUsage?: boolean
+  /** How a new game starts with the plugin's game engine; absent for a plugin of another kind. */
+  readonly engine?: GameMcpEngine
   /** @returns the tools offered now; the list may change while the application starts or reconnects. */
   tools(): readonly GameMcpTool[]
   /**
@@ -208,6 +238,12 @@ export interface GameMcpToolResult {
    * the `HarnessError` that preparing or running the call threw; absent for a failure without a code.
    */
   readonly errorCode?: string
+  /**
+   * The message of an error result's failure, before the tool's `failureContent` and `finalizeContent`: that the tool's
+   * time limit ended the call, else the message of the error that preparing or running the call threw; absent for a
+   * result that is no error.
+   */
+  readonly errorMessage?: string
 }
 
 /** One game project that a connected agent created with `create_game_project`, as the `game-mcp/project-created` event reports it. */
@@ -248,7 +284,7 @@ declare module '@deepseek-ai/cordis' {
      * `create_game_project`, a refused call, and a call of an unknown tool do not emit it.
      * @mode emit
      * @param result - the provider, tool, arguments, calling agent, Session, named model, whether the call failed or was
-     *   cancelled, and the failure's code.
+     *   cancelled, and the failure's code and message.
      */
     'game-mcp/tool-result'(result: GameMcpToolResult): void
     /**

@@ -619,6 +619,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Lists the shipped catalog of curated Godot and Blender add-ons in the system prompt and installs one into a game project when the agent decides that the game needs it, through the game_addons tool of every Session and of the game MCP server, lists the installed add-ons\' guides as skills of only that project\'s Sessions, and serves the Add-ons dialog\'s Remote.',
   },
   {
+    key: 'gameEngines',
+    pkg: 'game-engines',
+    title: 'Choice and installation of the game engines',
+    mode: 'service',
+    note: 'Holds which game engines the user builds games with, Godot, Unreal Engine, or both, installs each chosen engine through the plugin that provides it, tells the engine plugins whose tools agents get, and serves the introduction\'s engine step and the row in Settings.',
+  },
+  {
     key: 'devlog',
     pkg: 'devlog',
     title: 'Devlog: entries, clips, and devlog videos',

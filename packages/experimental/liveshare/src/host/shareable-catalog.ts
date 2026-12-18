@@ -34,7 +34,7 @@ export const EXCLUDED_SHARE_NAMESPACES: ReadonlySet<string> = new Set([
   // token, releases publish under the owner's account, add-ons install third-party code into the owner's projects,
   // a devlog video writes into the owner's project and prompts a Session, and project history rewrites the owner's
   // projects and deletes the backups of the owner's account (wasdengine/FORK.md).
-  'godot', 'gameMcp', 'wasdPlugins', 'gameAddons', 'devlog', 'projectHistory',
+  'godot', 'gameMcp', 'wasdPlugins', 'gameAddons', 'gameEngines', 'devlog', 'projectHistory',
 ])
 
 /** Languages the owner-facing dialog can display. */

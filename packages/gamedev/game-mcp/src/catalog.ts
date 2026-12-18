@@ -16,7 +16,7 @@ import type { ToolExecutionToken, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { UsageOffer } from './free-plan.ts'
 import type {
-  GameMcpCall, GameMcpConfirmation, GameMcpContent, GameMcpPreparedCall, GameMcpProvider, GameMcpProviderStatus,
+  GameMcpCall, GameMcpConfirmation, GameMcpContent, GameMcpEngine, GameMcpPreparedCall, GameMcpProvider, GameMcpProviderStatus,
   GameMcpTool, GameMcpToolOwner, GameMcpToolResult, JsonObject,
 } from './provider.ts'
 
@@ -72,6 +72,20 @@ const WORKING = 'Each message you send re-reads all you have read: read only wha
   + `Read a plugin's guide, from ${SEARCH_TOOL} with plugin set to its id, before you use its tools yourself, not for a helper's work. `
   + `${CALL_TOOL} calls a tool your tool list lacks. Start every helper agent at high effort.`
 
+/** The provider of a game engine. */
+export type GameEngineProvider = GameMcpProvider & { readonly engine: GameMcpEngine }
+
+/**
+ * The providers of game engines among all providers.
+ * @param providers - the providers, in the order of their registration, which a switch of an engine changes.
+ * @returns those with an engine: first the one for every game that no other is for, which has no `when`.
+ */
+export function engineProviders(providers: readonly GameMcpProvider[]): readonly GameEngineProvider[] {
+  return providers
+    .filter((provider): provider is GameEngineProvider => provider.engine !== undefined)
+    .sort((left, right) => Number(left.engine.when !== undefined) - Number(right.engine.when !== undefined))
+}
+
 /**
  * The overview's paragraph on how a new game is made, in three steps with the time each takes: a plan file that every
  * helper agent reads; helper agents that all start in one message, each on a batch of about 15 minutes, in the
@@ -79,23 +93,27 @@ const WORKING = 'Each message you send re-reads all you have read: read only wha
  * assets, since an agent cannot tell ahead of time whether its tool makes it wait for its helpers; and one finish with
  * the whole game running, where a helper remakes a model from its saved script. Its last line is for an agent that
  * another agent gave a batch, which makes that batch once and starts no helpers.
+ * @param engines - the providers of game engines, whose setup of a new game the first step gives.
+ * @returns the paragraph.
  */
-const STEPS = [
-  'A new game takes three steps, under an hour with helpers:',
-  // An add-on installs only into a folder that has project.godot, which a new project's folder lacks.
-  `1. Plan, 5 minutes: create the project with ${CREATE_PROJECT_TOOL} unless you have its folder, write project.godot, install the add-ons `
-  + 'that fit from the index (game_addons action search), and write a plan file: the look, the rules all assets share, a line for each model '
-  + '(with its parts and empties), image, and sound with its path, size, and look, and the code\'s files with the names they share.',
-  '2. Make, 25 minutes: start all helper agents in one message, in the background if your agent tool can; helpers write the code too. '
-  + 'A batch is 15 minutes of work: about 8 models, '
-  + '4 characters, 45 images, all the sounds, or 2,000 lines of code. A brief names the plan file and the batch. '
-  + 'Code shows a stand-in until a planned file exists. Without helpers, make the batches yourself, code first.',
-  '3. Finish, 20 minutes: run the game with every asset in it, play each feature the user asked for, fix what looks, plays, or sounds wrong '
-  + '(a helper remakes a model from its script), review its graphics once, log it, and stop. Tell the user what you built, the tools and '
-  + 'add-ons you used, and what is left.',
-  'Given a batch by another agent, make only that: read the plan and the guides of the tools you call, make each asset once, '
-  + 'check the batch in one image or list, fix what is clearly wrong, start no helpers, and reply in at most 10 lines.',
-].join('\n')
+function stepsWith([main, ...others]: readonly GameEngineProvider[]): string {
+  return [
+    'A new game takes three steps, under an hour with helpers:',
+    `1. Plan, 5 minutes: create the project with ${CREATE_PROJECT_TOOL} unless you have its folder, ${main === undefined ? '' : `${main.engine.setup}, `}`
+    + others.map(({ title, engine }) => `or for ${title} ${engine.setup}, `).join('')
+    + 'and write a plan file: the look, the rules all assets share, a line for each model '
+    + '(with its parts and empties), image, and sound with its path, size, and look, and the code\'s files with the names they share.',
+    '2. Make, 25 minutes: start all helper agents in one message, in the background if your agent tool can; helpers write the code too. '
+    + 'A batch is 15 minutes of work: about 8 models, '
+    + '4 characters, 45 images, all the sounds, or 2,000 lines of code. A brief names the plan file and the batch. '
+    + 'Code shows a stand-in until a planned file exists. Without helpers, make the batches yourself, code first.',
+    '3. Finish, 20 minutes: run the game with every asset in it, play each feature the user asked for, fix what looks, plays, or sounds wrong '
+    + '(a helper remakes a model from its script), review its graphics once, log it, and stop. Tell the user what you built, the tools and '
+    + 'add-ons you used, and what is left.',
+    'Given a batch by another agent, make only that: read the plan and the guides of the tools you call, make each asset once, '
+    + 'check the batch in one image or list, fix what is clearly wrong, start no helpers, and reply in at most 10 lines.',
+  ].join('\n')
+}
 
 /**
  * The overview's last paragraph. An agent whose harness cut the instructions short sees them end mid-sentence and reads
@@ -348,7 +366,7 @@ export class GameToolCatalog {
     const plugins = providers.length === 0
       ? 'No plugin offers tools right now.'
       : `What each plugin adds, by the id that starts its tools' names:\n${providers.map(provider => `- ${provider.id}: ${provider.description}`).join('\n')}`
-    return [PURPOSE, WORKING, STEPS, plugins, END].join('\n\n')
+    return [PURPOSE, WORKING, stepsWith(engineProviders(providers)), plugins, END].join('\n\n')
   }
 
   /**
@@ -437,7 +455,7 @@ export class GameToolCatalog {
    * @returns the MCP result; a failure becomes an error result whose text says why.
    */
   async run(entry: CatalogTool, args: JsonObject, call: GameMcpCall): Promise<McpCallResult> {
-    const { result, prepared, errorCode, timedOut } = await this.execute(entry, args, call)
+    const { result, prepared, errorCode, errorMessage, timedOut } = await this.execute(entry, args, call)
     const isError = result.isError === true
     this.finished({
       provider: entry.provider.id,
@@ -449,6 +467,7 @@ export class GameToolCatalog {
       isError,
       cancelled: isError && !timedOut && call.signal.aborted,
       ...isError && errorCode !== undefined ? { errorCode } : {},
+      ...isError && errorMessage !== undefined ? { errorMessage } : {},
     })
     return result
   }
@@ -459,7 +478,7 @@ export class GameToolCatalog {
     try {
       prepared = tool.prepare === undefined ? { args } : await tool.prepare(args, call)
     } catch (error) {
-      return { result: failureResult(error), ...codeOf(error) }
+      return { result: failureResult(error), ...codeOf(error), errorMessage: failureText(error) }
     }
     // The tool's own time limit applies as it does to a Session's call: its execution sees the expiry as cancellation,
     // and the result says the call ran out of time.
@@ -483,10 +502,12 @@ export class GameToolCatalog {
     }
     // The tool's final content is asked once, of the result the agent gets.
     if (limit !== undefined && timeoutOf(limit.signal, TIMEOUT_CODE) !== undefined) {
-      const timedOut: McpCallResult = { isError: true, content: [{ type: 'text', text: `tool call timed out after ${String(timeoutMs)}ms` }] }
-      return { result: finalized(tool, exec, timedOut), prepared, errorCode: TIMEOUT_CODE, timedOut: true }
+      const message = `tool call timed out after ${String(timeoutMs)}ms`
+      const timedOut: McpCallResult = { isError: true, content: [{ type: 'text', text: message }] }
+      return { result: finalized(tool, exec, timedOut), prepared, errorCode: TIMEOUT_CODE, errorMessage: message, timedOut: true }
     }
-    return { result: failed ? finalized(tool, exec, result) : result, prepared, ...codeOf(failure) }
+    if (!failed) return { result, prepared }
+    return { result: finalized(tool, exec, result), prepared, ...codeOf(failure), errorMessage: failureText(failure) }
   }
 }
 
@@ -513,11 +534,15 @@ function finalized(tool: GameMcpTool, exec: ToolRunContext, failed: McpCallResul
   return content === undefined ? failed : { ...failed, content: [...boundContent(textContent(content)), ...others] }
 }
 
-/** One executed call: its result, the prepared call, the code of its failure, and whether its time limit ended it. */
+/**
+ * One executed call: its result, the prepared call, the code and message of its failure, and whether its time limit
+ * ended it.
+ */
 interface Execution {
   readonly result: McpCallResult
   readonly prepared?: GameMcpPreparedCall
   readonly errorCode?: string
+  readonly errorMessage?: string
   readonly timedOut?: boolean
 }
 

@@ -29,17 +29,6 @@ export function wasdengineBrandFile(path: string): string
  */
 export function brandInstallerLocales(locales: InstallerLocale[]): InstallerLocale[]
 
-/** `asarUnpack` pattern of the LibGodot runtime that `wasdengine-libgodot.ts` ships in the Godot plugin package. */
-export const LIBGODOT_ASAR_UNPACK: string
-
-/**
- * Keep the shipped LibGodot runtime on disk, outside `app.asar`: its runner starts as a process and loads the
- * library by path, which neither can do inside the archive.
- * @param config - Configuration from `createElectronBuilderConfig` or `applyWasdengineBrand`.
- * @returns A new configuration whose `asarUnpack` also lists the runtime folder.
- */
-export function applyWasdengineLibGodot<T extends { readonly asarUnpack: readonly string[] }>(config: T): T
-
 /** `asarUnpack` pattern of the SuperCollider runtime that `wasdengine-supercollider.ts` ships in the SuperCollider plugin package. */
 export const SUPERCOLLIDER_ASAR_UNPACK: string
 
@@ -85,14 +74,15 @@ export const GIT_ASAR_UNPACK: string
 export function applyWasdengineGit<T extends { readonly asarUnpack: readonly string[] }>(config: T): T
 
 /**
- * `asarUnpack` patterns of the files that `wasdengine-web-template.ts` and `wasdengine-addon-archives.ts` ship: the
- * Godot plugin package's Web export template and the add-on plugin package's archives of the catalog's bundled entries.
+ * `asarUnpack` patterns of two kinds of bundled files: the archives of the catalog's bundled entries, which
+ * `wasdengine-addon-archives.ts` ships in the add-on plugin package, and the source of WASD Engine's plugin for Unreal
+ * Engine, which is part of the Unreal plugin package.
  */
 export const BUNDLED_FILES_ASAR_UNPACK: readonly string[]
 
 /**
- * Keep the shipped Web export template and add-on archives on disk, outside `app.asar`: Godot reads the template by
- * path when it exports a game, and the add-on manager reads an archive's directory and files at their offsets.
+ * Keep the shipped add-on archives and Unreal Engine plugin source on disk, outside `app.asar`: the add-on manager reads
+ * an archive's directory and files at their offsets, and Unreal's build tool compiles the plugin from its source files.
  * @param config - Configuration from `createElectronBuilderConfig` or another `applyWasdengine*` function.
  * @returns A new configuration whose `asarUnpack` also lists both folders.
  */

@@ -85,7 +85,7 @@ function text(result: CallResult): string {
 describe('the asset tools over WASD Engine\'s MCP server', () => {
   it('lists the tools that only read as read-only and asset_sheet, which writes its picture, as not, each needing the project folder, with the plugin\'s line in the server instructions and its guide in a search of the plugin', async () => {
     const { client } = await connected()
-    expect(client.getInstructions()).toContain('\n- asset: List a game\'s 2D art and 3D models and look at them.\n')
+    expect(client.getInstructions()).toContain('\n- asset: List and look at a game\'s 2D art and 3D models.\n')
     expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
     const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('asset_'))
     expect(tools.map(tool => [tool.name, tool.annotations?.readOnlyHint ?? false])).toEqual([['asset_search', true], ['asset_sheet', false], ['asset_view', true]])

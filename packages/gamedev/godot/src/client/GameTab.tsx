@@ -10,7 +10,7 @@ import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@dee
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type {
-  GodotControlRequest, GodotInputEvent, GodotLogEntry, GodotRunPhase, GodotRunRequest, GodotRunView, GodotRuntimeView,
+  GodotControlRequest, GodotInputEvent, GodotLogEntry, GodotRunPhase, GodotRunRequest, GodotRuntimeKind, GodotRunView, GodotRuntimeView,
 } from '../types.ts'
 import type { GameFailure } from './actions.ts'
 import { decodeFrame, drawFrame, FramePresenter, nextFrame, readFrames } from './frames.ts'
@@ -45,10 +45,11 @@ export interface GameTabInjected {
    */
   readonly control: (request: GodotControlRequest) => Promise<GameFailure | undefined>
   /**
-   * Install the managed Godot runtime; progress arrives through `useGame`.
+   * Install the missing runtime; progress arrives through `useGame`.
+   * @param kind - the runtime the tab reports missing.
    * @returns the failure to show, or undefined once installed.
    */
-  readonly install: () => Promise<GameFailure | undefined>
+  readonly install: (kind: GodotRuntimeKind) => Promise<GameFailure | undefined>
   /**
    * Deliver one ordered batch of input events to a run; a run that ended meanwhile drops it.
    * @param runId - the run the events belong to.
@@ -164,7 +165,8 @@ export function GameTab({
     perform('control', () => control({ action: paused ? 'resume' : 'pause' }))
   }, [control, paused, perform])
   const stepFrame = useCallback((): void => { perform('control', () => control({ action: 'step', frames: 1 })) }, [control, perform])
-  const installRuntime = useCallback((): void => { perform('install', install) }, [install, perform])
+  const runtimeKind = state?.runtime.kind ?? 'libgodot'
+  const installRuntime = useCallback((): void => { perform('install', () => install(runtimeKind)) }, [install, perform, runtimeKind])
   const toggleLogs = useCallback((): void => { setLogsOpen(open => !open) }, [])
   if (state === null) return <div className={css.centered}>{reconnectNotice || <StateDot state="ongoing" />}</div>
   const { runtime } = state
@@ -172,6 +174,9 @@ export function GameTab({
   const commandModifier = runtime.commandModifier ?? 'ctrl'
   const live = run !== null && LIVE_PHASES.has(run.phase)
   const playable = runtime.state === 'ready'
+  // WASD Engine installs Godot. The user installs Unreal Engine and its compiler themselves, as Settings shows; only WASD
+  // Engine's own part of it, once that failed, can be tried again here.
+  const installable = runtime.state === 'failed' || (runtime.state === 'missing' && runtimeKind === 'libgodot')
   return (
     <div className={css.root} data-godot-game="">
       <div className={css.toolbar} role="toolbar" aria-label={t('toolbar.label')}>
@@ -190,10 +195,10 @@ export function GameTab({
           <IconChevronRightOutlineRegular />
         </ToolButton>
         <Status run={run} runtime={runtime} t={t} />
-        {(runtime.state === 'missing' || runtime.state === 'failed') && (
+        {installable && (
           <Button size="sm" variant="outline" icon={<IconDownloadOutlineRegular />} disabled={pending.has('install')}
             onClick={installRuntime}>
-            {t('action.install')}
+            {runtimeKind === 'libgodot' ? t('action.install', { engine: engineName(runtime, t) }) : t('action.retry')}
           </Button>
         )}
       </div>
@@ -266,16 +271,29 @@ function Status({ run, runtime, t }: {
   )
 }
 
+/** The name of the engine whose readiness a view tells. */
+function engineName(runtime: GodotRuntimeView, t: Translate): string {
+  return t(runtime.kind === 'unreal' ? 'engine.unreal' : 'engine.godot')
+}
+
+/** Why no engine is there to run a game, while none installs and no install failed. */
+function absentKey(runtime: GodotRuntimeView): GodotUiKey {
+  if (runtime.state === 'unsupported') return 'runtime.unsupported'
+  return runtime.kind === 'unreal' ? 'runtime.setup' : 'runtime.missing'
+}
+
 function installText(runtime: GodotRuntimeView, t: Translate): string {
   const progress = runtime.progress
-  if (progress === undefined) return t('runtime.installing')
+  const engine = engineName(runtime, t)
+  if (progress === undefined) return t('runtime.installing', { engine })
   switch (progress.phase) {
     case 'downloading': {
       const percent = progress.totalBytes > 0 ? Math.min(100, Math.floor(progress.completedBytes / progress.totalBytes * 100)) : 0
-      return t('runtime.downloading', { percent })
+      return t('runtime.downloading', { engine, percent })
     }
-    case 'verifying': return t('runtime.verifying')
-    case 'extracting': return t('runtime.extracting')
+    case 'verifying': return t('runtime.verifying', { engine })
+    case 'extracting': return t('runtime.extracting', { engine })
+    case 'preparing': return t('runtime.preparing', { engine })
     /* v8 ignore next -- closed GodotRuntimeInstallProgress phase union exhaustiveness guard */
     default: return assertNever(progress.phase, 'GodotRuntimeInstallProgress.phase')
   }
@@ -314,24 +332,27 @@ function StageMessage({ state, play, t }: {
 }): ReactNode {
   const { run, runtime } = state
   if (run !== null && LIVE_PHASES.has(run.phase)) return null
-  if ((run !== null && ACTIVE_PHASES.has(run.phase)) || runtime.state === 'installing') {
+  const starting = run !== null && ACTIVE_PHASES.has(run.phase)
+  if (starting || runtime.state === 'installing') {
     return (
       <div className={css.overlay}>
         <div className={css.message} role="status">
           <StateDot state="ongoing" />
-          <p>{run !== null && ACTIVE_PHASES.has(run.phase) ? t(PHASE_KEYS[run.phase]) : installText(runtime, t)}</p>
+          <p>{starting ? t(PHASE_KEYS[run.phase]) : installText(runtime, t)}</p>
+          {starting && runtime.kind === 'unreal' && <p>{t('starting.shaders', { engine: engineName(runtime, t) })}</p>}
         </div>
       </div>
     )
   }
   if (run !== null) return <div className={css.overlay}>{play}<Ended run={run} t={t} /></div>
-  if (runtime.state === 'missing') {
-    return <div className={css.overlay}><div className={css.message}><p>{t('runtime.missing')}</p></div></div>
+  if (runtime.state === 'missing' || runtime.state === 'unsupported') {
+    const copy = t(absentKey(runtime), { engine: engineName(runtime, t) })
+    return <div className={css.overlay}><div className={css.message}><p>{copy}</p></div></div>
   }
   if (runtime.state === 'failed') {
     return (
       <div className={css.overlay}>
-        <div className={css.message} role="alert"><p>{t('runtime.failed', { message: runtime.message ?? '' })}</p></div>
+        <div className={css.message} role="alert"><p>{t('runtime.failed', { engine: engineName(runtime, t), message: runtime.message ?? '' })}</p></div>
       </div>
     )
   }

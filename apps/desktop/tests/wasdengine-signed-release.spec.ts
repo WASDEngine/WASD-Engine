@@ -8,9 +8,9 @@
 
 import { createHash } from 'node:crypto'
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveClientBuildEnvironment } from '../../../scripts/client-build-environment.ts'
 import { createElectronBuilderConfig } from '../scripts/electron-builder-config.mjs'
@@ -20,10 +20,9 @@ import { packageMacOSArtifacts, type DesktopPrepackagedArtifact, type MacOSArtif
 import { applyWasdengineBrand } from '../scripts/wasdengine-builder-config.mjs'
 import { BLENDER_MANIFEST_URL, BLENDER_RUNTIME } from '../scripts/wasdengine-blender.ts'
 import { GIMP_MANIFEST_URL, GIMP_RUNTIME } from '../scripts/wasdengine-gimp.ts'
-import { LIBGODOT_MANIFEST_URL, LIBGODOT_RUNTIME } from '../scripts/wasdengine-libgodot.ts'
 import { replacementManifest, type PinnedRuntime } from '../scripts/wasdengine-runtime-archive.ts'
 import {
-  GODOT_RUNNER_ENTITLEMENTS, WASDENGINE_PINNED_RUNTIMES, checkWasdengineRuntimes, wasdengineRuntimeMismatches, wasdengineRuntimeSigningPlan,
+  WASDENGINE_PINNED_RUNTIMES, checkWasdengineRuntimes, wasdengineRuntimeMismatches, wasdengineRuntimeSigningPlan,
 } from '../scripts/wasdengine-runtime-signing.ts'
 import { SUPERCOLLIDER_MANIFEST_URL, SUPERCOLLIDER_RUNTIME } from '../scripts/wasdengine-supercollider.ts'
 import { NO_UPDATE_SERVICE, desktopUpdatesDisabled } from '../scripts/wasdengine-update-service.mjs'
@@ -123,25 +122,16 @@ describe('WASDEngine notarized macOS releases', () => {
     }
   })
 
-  it('signs the LibGodot runner with its entitlements and seals GIMP\'s Python.app', async () => {
+  it('seals GIMP\'s Python.app', async () => {
     const root = await mkdtemp(join(tmpdir(), 'wasdengine-runtime-signing-'))
     try {
-      const runner = 'node_modules/@deepseek-ai/dsh-godot/libgodot/darwin-arm64/godot_runner'
       const framework = 'node_modules/@deepseek-ai/dsh-gimp/runtime/darwin-arm64/Contents/lib/Python.framework/Versions/3.14'
-      await mkdir(join(root, dirname(runner)), { recursive: true })
-      await writeFile(join(root, runner), '')
       await mkdir(join(root, framework, 'Resources', 'Python.app', 'Contents'), { recursive: true })
-      expect(wasdengineRuntimeSigningPlan(root, 'arm64')).toEqual([
-        { kind: 'file', path: runner, entitlements: GODOT_RUNNER_ENTITLEMENTS },
-        { kind: 'bundle', path: `${framework}/Resources/Python.app` },
-      ])
+      expect(wasdengineRuntimeSigningPlan(root, 'arm64')).toEqual([`${framework}/Resources/Python.app`])
       expect(wasdengineRuntimeSigningPlan(root, 'x64')).toEqual([])
     } finally {
       await rm(root, { recursive: true, force: true })
     }
-    const entitlements = readFileSync(GODOT_RUNNER_ENTITLEMENTS, 'utf8')
-    expect(entitlements).toContain('<key>com.apple.security.cs.disable-library-validation</key><true/>')
-    expect(entitlements.match(/<key>/gu)).toHaveLength(1)
   })
 
   it('titles official client builds WASD Engine', () => {
@@ -174,11 +164,11 @@ describe('the runtimes of a signed build', () => {
 
   const pinned = () => new Map(WASDENGINE_PINNED_RUNTIMES.map(runtime => [runtime, runtime.version]))
 
-  it('pins LibGodot, SuperCollider, GIMP, and Blender at the versions of the releases their manifest URLs name', () => {
-    expect(WASDENGINE_PINNED_RUNTIMES).toEqual([LIBGODOT_RUNTIME, SUPERCOLLIDER_RUNTIME, GIMP_RUNTIME, BLENDER_RUNTIME])
+  it('pins SuperCollider, GIMP, and Blender at the versions of the releases their manifest URLs name', () => {
+    expect(WASDENGINE_PINNED_RUNTIMES).toEqual([SUPERCOLLIDER_RUNTIME, GIMP_RUNTIME, BLENDER_RUNTIME])
     for (const [runtime, url, tag] of [
-      [LIBGODOT_RUNTIME, LIBGODOT_MANIFEST_URL, 'libgodot'], [SUPERCOLLIDER_RUNTIME, SUPERCOLLIDER_MANIFEST_URL, 'supercollider'],
-      [GIMP_RUNTIME, GIMP_MANIFEST_URL, 'gimp'], [BLENDER_RUNTIME, BLENDER_MANIFEST_URL, 'blender'],
+      [SUPERCOLLIDER_RUNTIME, SUPERCOLLIDER_MANIFEST_URL, 'supercollider'], [GIMP_RUNTIME, GIMP_MANIFEST_URL, 'gimp'],
+      [BLENDER_RUNTIME, BLENDER_MANIFEST_URL, 'blender'],
     ] as const) {
       expect(url).toBe(`https://github.com/WASDEngine/WASD-Engine/releases/download/${tag}-${runtime.version}/manifest.json`)
       expect(runtime.manifestSha256).toMatch(/^[0-9a-f]{64}$/u)
@@ -215,34 +205,40 @@ describe('the runtimes of a signed build', () => {
 
   it('stops a signed build that holds a pinned version from a local folder or a manifest URL without the pinned SHA-256', async () => {
     // build.sh builds the pinned version by default, so a leftover WASD_<RUNTIME>_DIR stages the pinned version from another manifest.
-    const local = await localBuild(JSON.stringify({ format: 1, version: LIBGODOT_RUNTIME.version, artifacts: {} }))
+    const local = await localBuild(JSON.stringify({ format: 1, version: SUPERCOLLIDER_RUNTIME.version, artifacts: {} }))
     const url = 'https://example.com/runtime/manifest.json'
     const other = '0'.repeat(64)
     const env = {
-      WASD_LIBGODOT_DIR: local.folder, WASD_GIMP_MANIFEST_URL: url, WASD_BLENDER_MANIFEST_URL: url, WASD_BLENDER_MANIFEST_SHA256: other,
+      WASD_SUPERCOLLIDER_DIR: local.folder, WASD_GIMP_MANIFEST_URL: url,
+      WASD_BLENDER_MANIFEST_URL: url, WASD_BLENDER_MANIFEST_SHA256: other,
     }
     const root = await tree(MAC, pinned())
     expect(await wasdengineRuntimeMismatches(root, MAC, env)).toEqual([
-      { runtime: LIBGODOT_RUNTIME, shipped: LIBGODOT_RUNTIME.version, manifest: { source: local.manifest, sha256: local.sha256 } },
+      {
+        runtime: SUPERCOLLIDER_RUNTIME, shipped: SUPERCOLLIDER_RUNTIME.version,
+        manifest: { source: local.manifest, sha256: local.sha256 },
+      },
       { runtime: GIMP_RUNTIME, shipped: GIMP_RUNTIME.version, manifest: { source: url, sha256: undefined } },
       { runtime: BLENDER_RUNTIME, shipped: BLENDER_RUNTIME.version, manifest: { source: url, sha256: other } },
     ])
     await expect(checkWasdengineRuntimes(root, MAC, env)).rejects.toThrow(
-      `desktop runtime: a signed build ships every runtime from its pinned release, but it ships LibGodot ${LIBGODOT_RUNTIME.version} from the manifest `
-      + `${local.manifest}, whose SHA-256 ${local.sha256} is not the pinned ${LIBGODOT_RUNTIME.manifestSha256}; it ships GIMP ${GIMP_RUNTIME.version} `
+      `desktop runtime: a signed build ships every runtime from its pinned release, but it ships SuperCollider ${SUPERCOLLIDER_RUNTIME.version} from the manifest `
+      + `${local.manifest}, whose SHA-256 ${local.sha256} is not the pinned ${SUPERCOLLIDER_RUNTIME.manifestSha256}; it ships GIMP ${GIMP_RUNTIME.version} `
       + `from the manifest ${url}, which no WASD_GIMP_MANIFEST_SHA256 checked against the pinned ${GIMP_RUNTIME.manifestSha256}; it ships Blender `
       + `${BLENDER_RUNTIME.version} from the manifest ${url}, whose SHA-256 ${other} is not the pinned ${BLENDER_RUNTIME.manifestSha256}. `
-      + 'Unset WASD_LIBGODOT_DIR, WASD_LIBGODOT_MANIFEST_URL, WASD_LIBGODOT_BUNDLE, WASD_GIMP_DIR, WASD_GIMP_MANIFEST_URL, WASD_GIMP_BUNDLE, '
+      + 'Unset WASD_SUPERCOLLIDER_DIR, WASD_SUPERCOLLIDER_MANIFEST_URL, WASD_SUPERCOLLIDER_BUNDLE, WASD_GIMP_DIR, WASD_GIMP_MANIFEST_URL, WASD_GIMP_BUNDLE, '
       + 'WASD_BLENDER_DIR, WASD_BLENDER_MANIFEST_URL, WASD_BLENDER_BUNDLE to package the pinned releases.')
   })
 
   it('accepts a local folder or a manifest URL with the pinned manifest, and reads no manifest of a runtime left out', async () => {
-    const local = await localBuild(JSON.stringify({ format: 1, version: LIBGODOT_RUNTIME.version, artifacts: {} }))
+    const local = await localBuild(JSON.stringify({ format: 1, version: SUPERCOLLIDER_RUNTIME.version, artifacts: {} }))
     // A runtime pinned to the local folder's manifest, as a copy of its release's files would be.
-    const copied: PinnedRuntime = { ...LIBGODOT_RUNTIME, manifestSha256: local.sha256 }
+    const copied: PinnedRuntime = { ...SUPERCOLLIDER_RUNTIME, manifestSha256: local.sha256 }
     const root = await tree(MAC, new Map([[copied, copied.version], [GIMP_RUNTIME, GIMP_RUNTIME.version]]))
     const url = 'https://example.com/runtime/manifest.json'
-    const env = { WASD_LIBGODOT_DIR: local.folder, WASD_GIMP_MANIFEST_URL: url, WASD_GIMP_MANIFEST_SHA256: GIMP_RUNTIME.manifestSha256 }
+    const env = {
+      WASD_SUPERCOLLIDER_DIR: local.folder, WASD_GIMP_MANIFEST_URL: url, WASD_GIMP_MANIFEST_SHA256: GIMP_RUNTIME.manifestSha256,
+    }
     expect(await wasdengineRuntimeMismatches(root, MAC, env, [copied, GIMP_RUNTIME])).toEqual([])
     const missing = join(local.folder, 'missing')
     expect(await replacementManifest(BLENDER_RUNTIME, { WASD_BLENDER_DIR: missing, WASD_BLENDER_BUNDLE: '0' })).toBeUndefined()
@@ -253,20 +249,20 @@ describe('the runtimes of a signed build', () => {
 
   it('lets an unsigned build continue with a warning for a runtime from another manifest', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const local = await localBuild(JSON.stringify({ format: 1, version: LIBGODOT_RUNTIME.version, artifacts: {} }))
-    const env = { DSH_DESKTOP_UNSIGNED: '1', WASD_LIBGODOT_DIR: local.folder }
+    const local = await localBuild(JSON.stringify({ format: 1, version: SUPERCOLLIDER_RUNTIME.version, artifacts: {} }))
+    const env = { DSH_DESKTOP_UNSIGNED: '1', WASD_SUPERCOLLIDER_DIR: local.folder }
     await expect(checkWasdengineRuntimes(await tree(MAC, pinned()), MAC, env)).resolves.toBeUndefined()
-    expect(warn).toHaveBeenCalledExactlyOnceWith(`desktop runtime: this unsigned build continues, but it ships LibGodot ${LIBGODOT_RUNTIME.version} `
-      + `from the manifest ${local.manifest}, whose SHA-256 ${local.sha256} is not the pinned ${LIBGODOT_RUNTIME.manifestSha256}; a signed build stops here`)
+    expect(warn).toHaveBeenCalledExactlyOnceWith(`desktop runtime: this unsigned build continues, but it ships SuperCollider ${SUPERCOLLIDER_RUNTIME.version} `
+      + `from the manifest ${local.manifest}, whose SHA-256 ${local.sha256} is not the pinned ${SUPERCOLLIDER_RUNTIME.manifestSha256}; a signed build stops here`)
   })
 
   it('lets an unsigned build continue with a warning for each runtime that differs from its pin', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const versions = pinned()
-    versions.delete(LIBGODOT_RUNTIME)
+    versions.delete(SUPERCOLLIDER_RUNTIME)
     await expect(checkWasdengineRuntimes(await tree(MAC, versions), MAC, { DSH_DESKTOP_UNSIGNED: '1' })).resolves.toBeUndefined()
-    expect(warn).toHaveBeenCalledExactlyOnceWith('desktop runtime: this unsigned build continues, but it ships no LibGodot runtime, '
-      + `whose pinned version is ${LIBGODOT_RUNTIME.version}; a signed build stops here`)
+    expect(warn).toHaveBeenCalledExactlyOnceWith('desktop runtime: this unsigned build continues, but it ships no SuperCollider runtime, '
+      + `whose pinned version is ${SUPERCOLLIDER_RUNTIME.version}; a signed build stops here`)
   })
 
   it('rejects a runtime record that names no version', async () => {
@@ -280,7 +276,7 @@ describe('the runtimes of a signed build', () => {
   it('checks the pins after the runtime staging steps and before signing', async () => {
     const prepare = await readFile(new URL('../scripts/prepare-dsh.ts', import.meta.url), 'utf8')
     const check = prepare.indexOf("'runtime:wasdengine-pins', () => checkWasdengineRuntimes(DSH_OUTPUT_ROOT, target, process.env)")
-    for (const step of ['runtime:libgodot', 'runtime:supercollider', 'runtime:gimp', 'runtime:blender']) {
+    for (const step of ['runtime:supercollider', 'runtime:gimp', 'runtime:blender']) {
       expect(prepare.indexOf(`'${step}'`)).toBeGreaterThan(0)
       expect(check).toBeGreaterThan(prepare.indexOf(`'${step}'`))
     }

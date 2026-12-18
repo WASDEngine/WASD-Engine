@@ -302,6 +302,17 @@ export class HarnessDecoder {
     return decodeBody(message.subarray(4))
   }
 
+  /**
+   * Remove the bytes that follow the last decoded message, so that another reader takes them.
+   * @returns those bytes in arrival order; empty when none wait.
+   */
+  takeRest(): Buffer {
+    const rest = Buffer.concat(this.chunks, this.buffered)
+    this.chunks = []
+    this.buffered = 0
+    return rest
+  }
+
   private peekLength(): number {
     const first = this.chunks[0] as Buffer
     if (first.length >= 4) return first.readUInt32LE(0)

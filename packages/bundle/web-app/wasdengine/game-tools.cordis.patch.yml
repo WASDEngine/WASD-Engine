@@ -1,10 +1,10 @@
-# WASDEngine fork: the ambientCG, Blender, ElevenLabs, GIMP, Godot, Nano Banana image generation, Poly Haven, and
+# WASDEngine fork: the ambientCG, Blender, ElevenLabs, GIMP, Nano Banana image generation, Poly Haven, and
 # SuperCollider game tools and the game add-ons, on in every Web and Desktop profile, the Game tools tabs of Settings
-# and the Plugins page that list them, and the MCP server through which other agents on this computer use them
-# (wasdengine/FORK.md). Each application row starts without its application installed and reports setup steps through
-# its tools; `ambientcg` and `polyhaven` need no installation and make no request until their first tool call, and
-# `elevenlabs` and `image-generation` make
-# their audio and images through the WASDEngine API origin (the same expression as deepseek-account's inferenceOrigin in
+# and the Plugins page that list them, the game engines Godot and Unreal Engine, and the MCP server through which other
+# agents on this computer use them (wasdengine/FORK.md). Each application row starts without its application installed
+# and reports setup steps through its tools; `ambientcg` and `polyhaven` need no installation and make no request until
+# their first tool call, and `elevenlabs` and `image-generation` make their audio and images through the WASDEngine API
+# origin (the same expression as deepseek-account's inferenceOrigin in
 # packages/bundle/base/wasdengine/gateway.cordis.patch.yml), which charges them to the signed-in account;
 # `image-generation` keeps under `dataRoot`, for 7 days, the images as generated of the images it changed and the
 # pictures of sets outside game projects.
@@ -45,6 +45,14 @@
 # repository; the History tab of the right Sidebar restores versions and undoes turns, and while an account is signed
 # in, versions upload to the WASD Engine site and newer ones from the account's other computers replace the files, so a
 # game continues on another computer.
+# `game-engines` keeps which game engines the user builds games with, in its `engines` setting, which the Desktop
+# introduction and Settings write: no engine ships with the app, each chosen one installs then, and agents get the tools
+# of the chosen engines alone. Without a choice, as in the Web profile, they get Godot's. `godot` downloads its runtime
+# and its Web export template under `dataRoot`. `unreal` uses the Unreal Engine 5.9 that the user installed with Epic's
+# launcher, on Macs with Apple silicon and Windows PCs with an Intel or AMD processor, and compiles WASD Engine's own
+# plugin for it under `dataRoot`; on a Mac without that engine and Xcode, it downloads WASD Engine's own build of Unreal
+# Engine there once the user accepted Epic's license. It runs its games through the `godot` row, whose Game tab shows
+# them, so turning that row off turns both engines off.
 # `godot` reads its `webCheckCommand` from `WASD_WEB_CHECK_COMMAND`, which the Desktop app sets for its Host to the
 # command that starts the app's Web check mode; without it, as in the Web profile, Web checks are off.
 # `workerMemoryBytes` and `workerCores` of the `blender`, `gimp`, and `supercollider` rows size each application's
@@ -85,12 +93,18 @@
         dataRoot: !!js dshHomePath('gimp')
         workerMemoryBytes: !!js 1024 ** 3
         workerCores: 1
+    - id: game-engines
+      name: '@deepseek-ai/dsh-game-engines'
     - id: godot
       name: '@deepseek-ai/dsh-godot'
       config:
         dataRoot: !!js dshHomePath('godot')
         webCheckCommand: !!js >-
           JSON.parse(ctx.get('launchEnvironment')?.getFrom('WASD_WEB_CHECK_COMMAND', ['process'])?.value || '[]')
+    - id: unreal
+      name: '@deepseek-ai/dsh-unreal'
+      config:
+        dataRoot: !!js dshHomePath('unreal')
     - id: image-generation
       name: '@deepseek-ai/dsh-image-generation'
       config:

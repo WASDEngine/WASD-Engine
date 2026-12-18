@@ -46,7 +46,7 @@ export const MCP_WORDING: GameAddonToolWording = {
  * What the add-ons add, as the server instructions list it. Those instructions say in their own words when an agent
  * reads the catalog's index and installs what fits, so this line names only the jobs the add-ons do.
  */
-export const MCP_DESCRIPTION = 'Tested add-ons that do common game jobs better than new code, from lighting, effects, and terrain '
+export const MCP_DESCRIPTION = 'Tested Godot add-ons that do common jobs better than new code, from light, effects, and terrain '
   + 'to characters, AI, cameras, menus, and HUD.'
 
 /** The sentence that the tool's description adds for connected agents, which have no catalog in a system prompt. */

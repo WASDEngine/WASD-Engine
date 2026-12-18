@@ -1,7 +1,8 @@
 /**
  * The failure codes a usage report names: the codes the tools raise for their failures, grouped by what raises them,
- * and `other` for a failure without one of them. A report names only these codes, never a failure's message, class
- * name, or a code outside the list; the WASD Engine site keeps the same list and counts any other code as `other`.
+ * and `other` for a failure without one of them. A report names only these codes, never a failure's class name or a
+ * code outside the list, which counts as `other`, also beside the failure's message (`messages.ts`); the WASD Engine
+ * site keeps the same list and counts any other code as `other`.
  * @module @deepseek-ai/dsh-agent-feedback/src/failures
  */
 
@@ -60,6 +61,13 @@ export const FAILURE_CODES = [
   'RUNTIME_DOWNLOAD',
   'RUNTIME_INTEGRITY',
   'RUNTIME_ARCHIVE',
+  // Unreal Engine: the calls' arguments and projects, the installed engine, its builds, its editor, and the game.
+  'UNREAL_ARGUMENT',
+  'UNREAL_UNAVAILABLE',
+  'UNREAL_PROJECT',
+  'UNREAL_BUILD',
+  'UNREAL_EDITOR',
+  'UNREAL_NOT_RUNNING',
   // Image generation, by what the WASD Engine site answered.
   'IMAGE_REFUSED',
   'IMAGE_ACCOUNT',

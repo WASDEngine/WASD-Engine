@@ -93,7 +93,7 @@ export function sessionPrompt(godot: boolean): string {
  * What the plugin adds, as WASD Engine's MCP server instructions list it: three reviews of each batch of graphics, each
  * acted on before the next, and one of the running game.
  */
-export const MCP_DESCRIPTION = 'Expert reviews of graphics you make: three of each batch, acting on each, and one of the running game.'
+export const MCP_DESCRIPTION = 'Expert reviews of graphics you make: three of each batch, acting on each, and one of the game.'
 
 /** The plugin's guide for connected agents, which name every file by absolute path. */
 export const MCP_INSTRUCTIONS = `${WHAT} ${WHEN} Pass image, an absolute path of a PNG, JPEG, or WebP file: capture ${CAPTURE} (give path `

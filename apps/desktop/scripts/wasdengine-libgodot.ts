@@ -1,26 +1,31 @@
 /**
- * Ship the WASD Engine LibGodot runtime with the Desktop app (fork-owned; `wasdengine/FORK.md` lists the fork
- * changes). Before `prepare-dsh.ts` signs the prepared dsh tree and writes its runtime descriptor,
- * `stageLibGodotRuntime` puts the runtime of the packaged platform into `@deepseek-ai/dsh-godot`'s
- * `libgodot/<platform>-<arch>/` folder, where the Godot plugin looks before its managed download, and
- * `applyWasdengineLibGodot` in `wasdengine-builder-config.mjs` keeps that folder outside `app.asar`.
+ * The LibGodot release that the Godot plugin downloads (fork-owned; `wasdengine/FORK.md` lists the fork changes). The
+ * Desktop app ships no game engine (`wasdengine-game-engines.ts`): after the user picks Godot, the plugin installs the
+ * release that its `runtimeVersion`, `runtimeManifestUrl`, and `runtimeManifestSha256` defaults pin, and
+ * {@link LIBGODOT_RUNTIME} names the same one. `stageLibGodotRuntime` puts it into a source checkout's
+ * `packages/gamedev/godot/libgodot/<platform>-<arch>/` folder for the end-to-end suites (`wasdengine-e2e-runtimes.ts`),
+ * and `libGodotReleaseProblems` checks before a Desktop release that it installs.
  *
  * The runtime comes from a release manifest that `.github/workflows/wasd-libgodot.yml` publishes, by default the one
  * the Godot plugin's `runtimeManifestUrl` names, or from a `wasdengine/libgodot/build.sh --out` folder. The archive
  * must match the manifest's size and SHA-256, and its `runtime.json` must name the manifest's version and Godot
- * release, the packaged platform and architecture, and the SHA-256 of the runner and the library.
+ * release, the target's platform and architecture, and the SHA-256 of the runner and the library.
  *
  * Environment: `WASD_LIBGODOT_DIR` names a local folder holding `manifest.json` and its archives;
- * `WASD_LIBGODOT_MANIFEST_URL` replaces the default manifest; `WASD_LIBGODOT_BUNDLE=0` packages without LibGodot.
+ * `WASD_LIBGODOT_MANIFEST_URL` replaces the default manifest.
+ *
+ * `.github/workflows/wasd-desktop-windows.yml` imports this module with plain Node before it installs dependencies, so
+ * the module and those it imports use only Node's built-in modules.
  */
-import { readFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
-  fileSha256, isRecord, parseRuntimeArchive, stageRuntimeArchive, type PinnedRuntime, type RuntimeArchive, type RuntimeTarget,
+  fileSha256, isRecord, parseRuntimeArchive, placeRuntimeArchive, type PinnedRuntime, type RuntimeArchive, type RuntimeTarget,
   type ShippedRuntime, type ShippedRuntimeKind,
 } from './wasdengine-runtime-archive.ts'
 
-/** The LibGodot runtime that the Desktop app ships, pinned at the version that `wasdengine/libgodot/build.sh` builds by default. */
+/** The LibGodot runtime that the app downloads; `wasdengine-libgodot.spec.ts` keeps it equal to the Godot plugin's defaults. */
 export const LIBGODOT_RUNTIME: PinnedRuntime = {
   label: 'LibGodot', environmentPrefix: 'WASD_LIBGODOT', packageName: '@deepseek-ai/dsh-godot', folder: 'libgodot', version: '4.8-wasd.2',
   manifestSha256: 'd4517493703db6a7a36382a384118ab8ee5a140bb057982f2bb09b63c86f00d8',
@@ -42,11 +47,8 @@ interface Manifest {
   readonly artifacts: Readonly<Record<string, Artifact>>
 }
 
-/** The packaged platform and architecture, in Node.js names. */
-export type LibGodotTarget = RuntimeTarget
-
-/** The LibGodot runtime one packaging run ships. */
-export type ShippedLibGodot = ShippedRuntime
+/** The platforms that the Desktop app is released for, whose users download the runtime. */
+const RELEASE_TARGETS: readonly RuntimeTarget[] = [{ platform: 'darwin', arch: 'arm64' }, { platform: 'win32', arch: 'x64' }]
 
 function isFileName(value: unknown): value is string {
   return typeof value === 'string' && /^[^/\\]+$/u.test(value) && value !== '.' && value !== '..'
@@ -62,8 +64,8 @@ function parseArtifact(value: unknown): Artifact | undefined {
 const LIBGODOT: ShippedRuntimeKind<Artifact, Manifest> = {
   ...LIBGODOT_RUNTIME,
   manifestUrl: LIBGODOT_MANIFEST_URL,
-  remedy: 'Publish the runtime with .github/workflows/wasd-libgodot.yml, set WASD_LIBGODOT_DIR to a '
-    + 'wasdengine/libgodot/build.sh --out folder, or set WASD_LIBGODOT_BUNDLE=0 to package without LibGodot.',
+  remedy: 'Publish the runtime with .github/workflows/wasd-libgodot.yml, or set WASD_LIBGODOT_DIR to a '
+    + 'wasdengine/libgodot/build.sh --out folder.',
   parseManifest(value, source) {
     if (!isRecord(value) || value.format !== 1 || typeof value.version !== 'string' || typeof value.godot !== 'string'
       || !isRecord(value.artifacts)) {
@@ -100,17 +102,44 @@ const LIBGODOT: ShippedRuntimeKind<Artifact, Manifest> = {
 }
 
 /**
- * Put the LibGodot runtime of the packaged platform into the prepared dsh tree's Godot plugin package.
- * @param dshRoot - Prepared dsh tree, before signing and the runtime descriptor.
- * @param target - Packaged platform and architecture.
+ * Put the LibGodot runtime of a platform into a tree's Godot plugin package.
+ * @param root - Tree whose `node_modules` holds the Godot plugin package.
+ * @param target - Platform and architecture of the runtime.
  * @param env - Environment that selects the runtime source.
- * @returns The shipped runtime, or undefined when `WASD_LIBGODOT_BUNDLE=0` or the manifest has no build for the target,
- * in which case the Godot plugin falls back to its managed download.
+ * @returns The runtime in the package, or undefined when the manifest has no build for the target.
  * @throws When the manifest cannot be read, the tree has no Godot plugin package, or the archive or its files fail
  * verification.
  */
 export async function stageLibGodotRuntime(
-  dshRoot: string, target: LibGodotTarget, env: NodeJS.ProcessEnv = process.env,
-): Promise<ShippedLibGodot | undefined> {
-  return await stageRuntimeArchive(LIBGODOT, dshRoot, target, env)
+  root: string, target: RuntimeTarget, env: NodeJS.ProcessEnv = process.env,
+): Promise<ShippedRuntime | undefined> {
+  return await placeRuntimeArchive(LIBGODOT, root, target, env)
+}
+
+/**
+ * List what keeps the pinned LibGodot release from installing on the platforms that the Desktop app is released for: a
+ * release that is missing or still a draft, a manifest with another SHA-256 than the pin, a platform without a build, and
+ * an archive or a file in it that differs from what the manifest lists.
+ * @param env - Environment that selects another runtime source than the pinned release, as for {@link stageLibGodotRuntime}.
+ * @returns Problems, empty when the runtime downloads and unpacks as pinned for every one of those platforms.
+ */
+export async function libGodotReleaseProblems(env: NodeJS.ProcessEnv = {}): Promise<string[]> {
+  const tree = await mkdtemp(join(tmpdir(), 'wasdengine-libgodot-release-'))
+  const problems = new Set<string>()
+  try {
+    const plugin = join(tree, 'node_modules', ...LIBGODOT_RUNTIME.packageName.split('/'))
+    await mkdir(plugin, { recursive: true })
+    await writeFile(join(plugin, 'package.json'), '{}\n')
+    for (const target of RELEASE_TARGETS) {
+      try {
+        const staged = await stageLibGodotRuntime(tree, target, env)
+        if (staged === undefined) problems.add(`desktop runtime: the LibGodot release has no ${target.platform}-${target.arch} build`)
+      } catch (error) {
+        problems.add((error as Error).message)
+      }
+    }
+  } finally {
+    await rm(tree, { recursive: true, force: true })
+  }
+  return [...problems]
 }

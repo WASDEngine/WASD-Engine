@@ -316,7 +316,7 @@ export function inspectTools(host: GodotToolHost, surface: GodotToolSurface): To
         const limit = boundedInteger(args.limit, 'limit', 200, 1, 1000)
         const levels = args.levels === undefined ? undefined : new Set<GodotLogLevel>(args.levels)
         return invoke(host, exec, (_agent, session) => {
-          const run = session.run
+          const run = session.game
           if (run === undefined) throw new GodotRunStateError('No game has run in this Session; call godot_run first.')
           const page = run.logs.after(args.since ?? session.logCursor, limit, entry => levels === undefined || levels.has(entry.level))
           // Keep the listed entries within the text budget; the cursor stops at the last one listed.

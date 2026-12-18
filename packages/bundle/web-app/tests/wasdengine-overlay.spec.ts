@@ -59,7 +59,9 @@ const GAME_TOOLS: Readonly<Record<string, string>> = {
   elevenlabs: '@deepseek-ai/dsh-elevenlabs',
   'game-addons': '@deepseek-ai/dsh-game-addons',
   gimp: '@deepseek-ai/dsh-gimp',
+  'game-engines': '@deepseek-ai/dsh-game-engines',
   godot: '@deepseek-ai/dsh-godot',
+  unreal: '@deepseek-ai/dsh-unreal',
   'image-generation': '@deepseek-ai/dsh-image-generation',
   polyhaven: '@deepseek-ai/dsh-polyhaven',
   supercollider: '@deepseek-ai/dsh-supercollider',
@@ -74,6 +76,12 @@ const WORKER_SIZES: Readonly<Record<string, { readonly memory: string; readonly 
   gimp: { memory: '1024 ** 3', bytes: 1_073_741_824, cores: 1 },
   supercollider: { memory: '1024 ** 3', bytes: 1_073_741_824, cores: 1 },
 }
+
+/** The row that keeps which game engines the user builds games with, which starts without a choice. */
+const GAME_ENGINES = 'game-engines'
+
+/** The rows of the game engines and of their choice, which the user turns on and off in Settings instead of on the Game tools tab. */
+const ENGINE_ROWS: readonly string[] = [GAME_ENGINES, 'godot', 'unreal']
 
 /** The game tool rows without config: ambientCG and Poly Haven, which keep no files under the harness home and run with their defaults. */
 const ASSET_LIBRARIES: readonly string[] = ['ambientcg', 'polyhaven']
@@ -492,7 +500,7 @@ describe('WASDEngine overlay', () => {
       expect(entry.name, `${id} package`).toBe(GAME_TOOLS[id])
       expect(entry.disabled, `${id} is on`).toBeUndefined()
       expect(dependencies[entry.name], `${id} is a web-app dependency`).toBe('workspace:*')
-      if (ASSET_LIBRARIES.includes(id)) {
+      if (ASSET_LIBRARIES.includes(id) || id === GAME_ENGINES) {
         expect(entry.config, `${id} config`).toBeUndefined()
         continue
       }
@@ -590,20 +598,22 @@ describe('WASDEngine overlay', () => {
 
   it('resolves the title, description, and SVG logo the Game tools tabs show for each game tool', () => {
     const parent = pathToFileURL(join(webAppDir, 'package.json')).href
-    for (const name of Object.values(GAME_TOOLS)) {
+    for (const [id, name] of Object.entries(GAME_TOOLS)) {
       const meta = readPluginMeta(name, parent)
       expect(meta?.error, `${name} metadata error`).toBeUndefined()
       expect(meta?.title, `${name} title`).toBeDefined()
       expect(meta?.description, `${name} description`).toBeDefined()
-      expect(meta?.icon, `${name} icon`).toMatch(/^data:image\/svg\+xml;base64,/u)
+      // The Game tools tabs list no game engine, which the user chooses in Settings › General and in the introduction.
+      if (!ENGINE_ROWS.includes(id)) expect(meta?.icon, `${name} icon`).toMatch(/^data:image\/svg\+xml;base64,/u)
     }
   })
 
-  it('lists the game tools in the Game tools tabs in the order the overlay mounts them', async () => {
+  it('lists the game tools but the game engines in the Game tools tabs in the order the overlay mounts them', async () => {
     // A computed file URL keeps this browser module and its Client Context merges out of the Host type check of this spec.
     const tools = pathToFileURL(join(repoRoot, 'packages/gamedev/ui-game-tools/src/client/tools.ts')).href
     const loaded: unknown = await import(tools)
-    expect(isRecord(loaded) ? loaded.GAME_TOOL_MODULES : undefined).toEqual(Object.values(GAME_TOOLS))
+    const listed = Object.entries(GAME_TOOLS).filter(([id]) => !ENGINE_ROWS.includes(id)).map(([, name]) => name)
+    expect(isRecord(loaded) ? loaded.GAME_TOOL_MODULES : undefined).toEqual(listed)
   })
 
   it('sets only config keys that upstream still declares', () => {

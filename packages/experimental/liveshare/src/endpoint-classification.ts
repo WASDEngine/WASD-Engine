@@ -236,6 +236,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'wasdPlugins/siteSignInLink': 'owner-only', // owner's Play page signs the site in as the owner's account (WASD Engine)
   'gameAddons/catalog': 'owner-only', // owner reads the add-on catalog that the pages on each part of a game name (WASD Engine)
   'gameAddons/project': 'owner-only', // owner reads a game project's add-ons (WASD Engine)
+  'gameEngines/follow': 'owner-only', // owner follows the engines installed on the owner's computer (WASD Engine)
   'devlog/project': 'owner-only', // owner reads a game project's devlog and its clips (WASD Engine)
   'devlog/startEpisode': 'owner-only', // owner starts a devlog video, which writes into the owner's project and prompts a Session (WASD Engine)
   'projectHistory/status': 'owner-only', // owner reads a game project's history and backup state (WASD Engine)
@@ -255,6 +256,9 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'projectHistory/download': 'owner-only', // owner downloads a game from the owner's account into a new folder (WASD Engine)
   'projectHistory/downloadCopy': 'owner-only', // owner downloads a read-only copy of a game the site lets the account open (WASD Engine)
   'gameAddons/setAllowed': 'owner-only', // owner chooses which third-party add-ons agents may put into the owner's projects (WASD Engine)
+  'gameEngines/choose': 'owner-only', // owner chooses the engines games are made with, which then install (WASD Engine)
+  'gameEngines/acceptTerms': 'owner-only', // owner accepts an engine's license for the owner's computer (WASD Engine)
+  'gameEngines/installEngine': 'owner-only', // owner installs an engine on the owner's computer (WASD Engine)
   'cuaAccess/applicationIcons': 'owner-only', // owner computer-use permissions
   'cuaAccess/applications': 'owner-only', // owner computer-use permissions
   'cuaAccess/enablePersistentPtc': 'owner-only', // owner computer-use permissions

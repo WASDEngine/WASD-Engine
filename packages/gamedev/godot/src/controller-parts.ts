@@ -4,21 +4,23 @@
  * reports for a game that is not running or a Remote call that failed.
  */
 import { isAbsolute } from 'node:path'
+import type { GameEngineView } from '@deepseek-ai/dsh-game-engines'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+import { nodeDownloadHost } from './download.ts'
 import { GODOT_ERROR } from './errors.ts'
 import { ExportTemplateManager } from './export-template.ts'
 import type { Config } from './index.ts'
 import { GodotInputError } from './input.ts'
-import { GodotCSharpError, GodotProjectError } from './project.ts'
-import { GodotRequestError, GodotRunStateError } from './run.ts'
+import { GodotProjectError } from './project.ts'
+import { GodotRunStateError } from './run.ts'
 import { GodotSessionError, LowMemoryError, TooManyRunsError } from './runs.ts'
 import { GodotRuntimeError, isDownloadUrl } from './runtime.ts'
-import type { GodotDesktopPlatform, GodotMobilePlatform } from './types.ts'
+import type { GodotDesktopPlatform, GodotMobilePlatform, GodotRuntimeView } from './types.ts'
 
 /**
- * The Godot release, `major.minor`, of the runtime that the plugin ships or installs: the start of `runtimeVersion`,
- * such as `4.8` for `4.8-wasd.2`, which the shipped and managed runtimes must match.
+ * The Godot release, `major.minor`, of the runtime that the plugin installs: the start of `runtimeVersion`, such as
+ * `4.8` for `4.8-wasd.2`.
  * @param config - the plugin configuration.
  * @returns the release, or undefined when `libgodotPath` and `runnerPath` name another runtime or `runtimeVersion` does not start with one.
  */
@@ -61,6 +63,23 @@ Test a Godot project with the godot_* tools:
 The user can watch and play the running game in the Game panel.
 
 ${RENDERING_GUIDANCE}`
+}
+
+/**
+ * Godot's installation as the choice of game engines shows it.
+ * @param view - the runtime view.
+ * @returns the engine's view.
+ */
+export function godotEngineView(view: GodotRuntimeView): GameEngineView {
+  return {
+    id: 'godot',
+    state: view.state,
+    ...view.version === undefined ? {} : { version: view.version.replace(/-stable$/u, '') },
+    ...view.progress === undefined ? {} : {
+      progress: { phase: view.progress.phase, receivedBytes: view.progress.completedBytes, totalBytes: view.progress.totalBytes },
+    },
+    ...view.message === undefined ? {} : { message: view.message },
+  }
 }
 
 /** Why `godot_record` cannot record: no WASD Engine window encodes the video. */
@@ -136,11 +155,10 @@ export const MOBILE_TEMPLATES: Readonly<Record<GodotMobilePlatform, PlatformTemp
  * @param field - the prefix of the template's fields.
  * @param platform - the platform as messages name it.
  * @param extension - the downloaded file's extension.
- * @param bundledDir - the folder of the templates that the Desktop app ships, empty without one.
  * @returns the manager.
  */
 export function templateManager(
-  config: Config, field: typeof TEMPLATE_FIELDS[number], platform: string, extension: string, bundledDir: string,
+  config: Config, field: typeof TEMPLATE_FIELDS[number], platform: string, extension: string,
 ): ExportTemplateManager {
   return new ExportTemplateManager({
     dataRoot: config.dataRoot,
@@ -150,9 +168,8 @@ export function templateManager(
     entry: config[`${field}Entry`],
     sha256: config[`${field}Sha256`],
     path: config[`${field}Path`],
-    bundledDir,
     extension,
-  }, (url, init) => fetch(url, { headers: init.headers, signal: init.signal }))
+  }, nodeDownloadHost)
 }
 
 /**
@@ -164,11 +181,13 @@ export function notRunning(): RemoteError<'godot/not-running'> {
 }
 
 /**
- * Map a run failure to the Remote failure the Game tab shows.
+ * Map a failure to the Remote failure the Game tab shows.
  * @param error - what the operation threw.
- * @returns the Remote failure of a known run failure, and the error itself otherwise.
+ * @returns the Remote failure of a coded error, such as one that another engine's plugin throws, which keeps its message;
+ *   and the error itself when it is a Remote failure already, or has no code, such as a cancellation.
  */
 export function remoteFailure(error: unknown): unknown {
+  if (error instanceof RemoteError) return error
   if (error instanceof GodotProjectError) return new RemoteError('godot/no-project', error.message, { directory: error.directory }, { cause: error })
   if (error instanceof GodotRuntimeError || error instanceof GodotUnavailableError) {
     return new RemoteError('godot/runtime-unavailable', error.message, { message: error.message }, { cause: error })
@@ -179,9 +198,7 @@ export function remoteFailure(error: unknown): unknown {
     return new RemoteError('godot/low-memory', error.message, { availableBytes, requiredBytes }, { cause: error })
   }
   if (error instanceof GodotRunStateError || error instanceof GodotSessionError) return new RemoteError('godot/not-running', error.message, {}, { cause: error })
-  if (error instanceof GodotRequestError || error instanceof GodotCSharpError) {
-    return new RemoteError('godot/request-failed', error.message, { message: error.message }, { cause: error })
-  }
   if (error instanceof GodotInputError) return new RemoteError('gateway/bad-request', error.message, {}, { cause: error })
+  if (error instanceof HarnessError) return new RemoteError('godot/request-failed', error.message, { message: error.message }, { cause: error })
   return error
 }

@@ -30,6 +30,7 @@ import {
   AGENT_LOGOS_SLOT, AGENTS_STEP_SLOT, WasdengineDesktopOnboardingEntry, type WasdengineDesktopOnboardingInjected,
 } from './wasdengine-onboarding-agents.tsx'
 import { AREAS_STEP_SLOT } from './wasdengine-onboarding-areas.ts'
+import { ENGINES_STEP_SLOT } from './wasdengine-onboarding-engines.ts'
 import {
   usageUsedUp, WasdengineQuotaHandoff, WasdengineUsageStatus, WasdengineUsageTile,
   type WasdengineQuotaHandoffInjected, type WasdengineUsageTileInjected,
@@ -48,6 +49,7 @@ export type { AccountSnapshot } from './AccountSection.tsx'
 export type { AccountKey } from './locales.ts'
 export type { OnboardingAgentsClassNames, OnboardingAgentsOwner } from './wasdengine-onboarding-agents.tsx'
 export type { OnboardingAreasClassNames, OnboardingAreasOwner } from './wasdengine-onboarding-areas.ts'
+export type { OnboardingEnginesClassNames, OnboardingEnginesOwner } from './wasdengine-onboarding-engines.ts'
 export type { OnboardingWelcomeArtOwner } from './wasdengine-onboarding-welcome-art.tsx'
 // WASD Engine: other plugins read and change the introduction's workflow choice through the form of this plugin's Loader
 // entry, `ui-settings-account`.
@@ -322,19 +324,21 @@ export function apply(ctx: Context): void {
     ctx.slots.inject('shell.overlay', () => ctx.slots.register({
       name: 'shell.overlay', id: 'desktop-onboarding', locale: 'settings.account',
       // WASD Engine: another plugin's setup of another agent, which the flow shows while one occupies the slot, the
-      // agents' logos on the With another agent card, the welcome step's art, and the pages on each part of a game
-      // after the welcome; a signed-out user signs in at the end of the introduction.
+      // agents' logos on the With another agent card, the welcome step's art, and the pages on each part of a game and
+      // the choice of game engines after the welcome; a signed-out user signs in at the end of the introduction.
       children: {
         'settings.account.onboarding.agents': { kind: 'single', scope: 'root' },
         'settings.account.onboarding.agent-logos': { kind: 'single', scope: 'root' },
         'settings.account.onboarding.welcome-art': { kind: 'single', scope: 'root' },
         'settings.account.onboarding.areas': { kind: 'single', scope: 'root' },
+        'settings.account.onboarding.engines': { kind: 'single', scope: 'root' },
       },
       inject: (): WasdengineDesktopOnboardingInjected => ({
         hooks: { account: operations.hooks.account, onboarding: controller.state },
         agentsStep: () => ctx.slots.entries(AGENTS_STEP_SLOT).length > 0,
         agentLogos: () => ctx.slots.entries(AGENT_LOGOS_SLOT).length > 0,
         areasStep: () => ctx.slots.entries(AREAS_STEP_SLOT).length > 0,
+        enginesStep: () => ctx.slots.entries(ENGINES_STEP_SLOT).length > 0,
         start: operations.start, cancel: operations.cancel, showLogin: operations.showLogin,
         setVisible: (visible: boolean) => {
           if (snapshot.desktopOnboardingVisible !== visible) publish({ ...snapshot, desktopOnboardingVisible: visible })

@@ -1,5 +1,5 @@
 ---
-description: "WASD Engine Web 界面中「插件」页面上的「游戏工具」标签页：供维护者修改 ambientCG、Blender、ElevenLabs、游戏扩展、GIMP、Godot、Nano Banana、Poly Haven 与 SuperCollider 在其中如何随标志与 Loader 状态显示，或排查在 profile patch 中关闭或开启某个工具的开关。"
+description: "WASD Engine Web 界面中「插件」页面上的「游戏工具」标签页：供维护者修改 ambientCG、Blender、ElevenLabs、游戏扩展、GIMP、Nano Banana、Poly Haven 与 SuperCollider 在其中如何随标志与 Loader 状态显示，或排查在 profile patch 中关闭或开启某个工具的开关。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在列出插件的地方查看并开关 agent（智能体）的游戏工具。「插件」页面（「设置 › 插件」也会打开它）有一个「游戏工具」标签页，列出 ambientCG、Blender、ElevenLabs、游戏扩展、GIMP、Godot、Nano Banana、Poly Haven 与 SuperCollider 及其标志，以及每个工具是否在运行，并为每个工具提供一个开关，用于在 profile 中关闭或开启该工具。该标签页不显示工具的应用程序是否已安装；安装问题由工具自身的结果报告。「设置 › 通用」还会显示工具使用报告的开关。
+在列出插件的地方查看并开关 agent（智能体）的游戏工具。「插件」页面（「设置 › 插件」也会打开它）有一个「游戏工具」标签页，列出 ambientCG、Blender、ElevenLabs、游戏扩展、GIMP、Nano Banana、Poly Haven 与 SuperCollider 及其标志，以及每个工具是否在运行，并为每个工具提供一个开关，用于在 profile 中关闭或开启该工具。列表中没有 Godot，因为游戏引擎在「设置 › 通用」中开启和关闭。该标签页不显示工具的应用程序是否已安装；安装问题由工具自身的结果报告。「设置 › 通用」还会显示工具使用报告的开关。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-打开侧栏中的**插件**或**设置** › **插件**，并选择**游戏工具**，即可查看游戏工具并关闭或开启某个工具。该标签页按 ambientCG、Blender、ElevenLabs、游戏扩展、GIMP、Godot、Nano Banana、Poly Haven、SuperCollider 的顺序列出工具，并标出 profile 没有挂载的工具。
+打开侧栏中的**插件**或**设置** › **插件**，并选择**游戏工具**，即可查看游戏工具并关闭或开启某个工具。该标签页按 ambientCG、Blender、ElevenLabs、游戏扩展、GIMP、Nano Banana、Poly Haven、SuperCollider 的顺序列出工具，并标出 profile 没有挂载的工具。其中没有 Godot，因为 Unreal Engine 插件也需要它的行：agent 是否获得 Godot 的工具，由「设置 › 通用」中的游戏引擎选择决定（[`game-engines`](../game-engines/README.zh.md)）。列出 Godot 的旧版本可以关闭它的行，而该行关闭时「设置 › 通用」中没有可选择的引擎，因此标签页此时会在最后列出 Godot，并提供重新开启它的开关。
 
 ### 默认组合
 
@@ -110,7 +110,7 @@ fork 的 patch 文件 [`game-tools.cordis.patch.yml`](../../bundle/web-app/wasde
 
 这些限制定义标签页显示什么以及何时更新；它们是当前包约束。
 
-- **工具固定为三个**：标签页列出 `GAME_TOOL_MODULES` 中的包；overlay 新增的工具行只有在其包加入该列表后才会出现在标签页中，两者一致之前 overlay 漂移测试会失败。
+- **工具列表固定**：标签页列出 `GAME_TOOL_MODULES` 中的包；overlay 新增的工具行只有在其包加入该列表后才会出现在标签页中，两者一致之前 overlay 漂移测试会失败。
 - **只显示 Loader 状态**：卡片显示所在行是否启用、正在加载或启动失败，而不显示工具的应用程序是否就绪，例如 Blender 的 `bpy` 环境、GIMP 3、LibGodot 运行时、SuperCollider，或 ElevenLabs 与 Nano Banana 需要的 WASD Engine 登录；这些由工具的结果与 Game 标签页报告。
 - **未宣布的 profile 编辑**：对 profile patch 的手工编辑由 HMR 应用，插件管理器不会为它宣布更改，因此插件页面标签页要到再次挂载时才显示它；该标签页没有刷新控件，而贡献的标签页打开期间，页面会隐藏自己的刷新按钮。
 

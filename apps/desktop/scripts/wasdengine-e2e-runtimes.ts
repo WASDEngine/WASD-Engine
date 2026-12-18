@@ -1,9 +1,10 @@
 /**
- * Put the runtimes that the Desktop app ships into this checkout's plugin packages, for the end-to-end suites of the
- * game tools (fork-owned; `wasdengine/FORK.md`, merge checklist step 7, and `.github/workflows/wasd-checks.yml`).
+ * Put the runtimes that the Desktop app ships, and the LibGodot runtime that it downloads, into this checkout's plugin
+ * packages, for the end-to-end suites of the game tools (fork-owned; `wasdengine/FORK.md`, merge checklist step 7, and
+ * `.github/workflows/wasd-checks.yml`).
  *
- * Each runtime comes from the release that its packaging script pins, `stageRuntimeArchive` checks the manifest
- * against the pin beside its version and the archive against the manifest's SHA-256, as packaging does, and the
+ * Each runtime comes from the release that its script pins, whose manifest must match the pin beside its version and
+ * whose archive must match the manifest's SHA-256, as in packaging and in the Godot plugin's download, and the
  * runtime lands where a source checkout keeps it: LibGodot in `packages/gamedev/godot/libgodot/<platform>-<arch>`,
  * which `WASD_LIBGODOT_DIR` then names, and Blender, GIMP, and SuperCollider in the git-ignored
  * `packages/gamedev/<tool>/runtime/<platform>-<arch>`, where their suites look. A runtime that the release has no build
@@ -34,7 +35,7 @@ const PACKAGES: Readonly<Record<string, string>> = {
 }
 
 /**
- * Stage every shipped runtime of this machine's platform into the checkout's plugin packages.
+ * Stage the pinned runtimes of this machine's platform into the checkout's plugin packages.
  * @param target - Platform and architecture to stage.
  * @returns The LibGodot runtime's folder, for `WASD_LIBGODOT_DIR`.
  * @throws When a release has no build for the target, or a manifest or an archive fails verification.
@@ -47,7 +48,7 @@ export async function stageE2eRuntimes(target: RuntimeTarget): Promise<string> {
     for (const [name, folder] of Object.entries(PACKAGES)) {
       await symlink(join(REPOSITORY_ROOT, 'packages', 'gamedev', folder), join(tree, 'node_modules', '@deepseek-ai', name), 'dir')
     }
-    const env = { ...process.env, WASD_LIBGODOT_BUNDLE: '1', WASD_BLENDER_BUNDLE: '1', WASD_GIMP_BUNDLE: '1', WASD_SUPERCOLLIDER_BUNDLE: '1' }
+    const env = { ...process.env, WASD_BLENDER_BUNDLE: '1', WASD_GIMP_BUNDLE: '1', WASD_SUPERCOLLIDER_BUNDLE: '1' }
     const godot = await stageLibGodotRuntime(tree, target, env)
     const others = [
       ['Blender', await stageBlenderRuntime(tree, target, env)],

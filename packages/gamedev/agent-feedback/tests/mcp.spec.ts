@@ -31,7 +31,7 @@ function text(result: CallResult): string {
 describe('the feedback tool over WASD Engine\'s MCP server', () => {
   it('lists feedback_send with model and without the parameters the server sets, its line in the server instructions, and its guide in a search of the plugin', async () => {
     const { client } = await connected()
-    expect(client.getInstructions()).toContain('\n- feedback: Send feedback on WASD Engine and its tools to its team.\n')
+    expect(client.getInstructions()).toContain('\n- feedback: Send WASD Engine\'s team feedback on its tools.\n')
     expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
     const tools = (await client.listTools()).tools.filter(tool => tool.name.startsWith('feedback_'))
     expect(tools.map(tool => [tool.name, tool.annotations?.readOnlyHint ?? false])).toEqual([['feedback_send', false]])

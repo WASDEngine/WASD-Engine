@@ -115,7 +115,9 @@
     "@modelcontextprotocol/client": "2.3.1",
     "@deepseek-ai/dsh-game-audio": "workspace:*",
     "@deepseek-ai/dsh-scope": "workspace:*",
-    "@deepseek-ai/dsh-godot-protocol": "workspace:*"
+    "@deepseek-ai/dsh-godot-protocol": "workspace:*",
+    "@deepseek-ai/dsh-game-engines": "workspace:*",
+    "@deepseek-ai/dsh-session-query": "workspace:*"
   },
   "files": [
     "icon.svg",
