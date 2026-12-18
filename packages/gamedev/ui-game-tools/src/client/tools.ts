@@ -7,11 +7,21 @@ import type { LocalizedText } from '@deepseek-ai/dsh-package-manifest'
 /** One Loader entry of the Host's plugin inventory. */
 export type GameToolEntry = PluginInventorySnapshot['entries'][number]
 
-/** Packages the game tool rows mount, in the order both tabs list them. */
+/**
+ * Packages whose rows the tab lists and switches, in the order it lists them. Godot is not among them: the Unreal Engine
+ * plugin needs its row as well, so the user turns the game engines on and off in Settings → General instead
+ * (`@deepseek-ai/dsh-game-engines`), and the tab lists Godot only while its row is off.
+ */
 export const GAME_TOOL_MODULES: readonly string[] = [
   '@deepseek-ai/dsh-ambientcg', '@deepseek-ai/dsh-blender', '@deepseek-ai/dsh-elevenlabs', '@deepseek-ai/dsh-game-addons', '@deepseek-ai/dsh-gimp',
-  '@deepseek-ai/dsh-godot', '@deepseek-ai/dsh-image-generation', '@deepseek-ai/dsh-polyhaven', '@deepseek-ai/dsh-supercollider',
+  '@deepseek-ai/dsh-image-generation', '@deepseek-ai/dsh-polyhaven', '@deepseek-ai/dsh-supercollider',
 ]
+
+/**
+ * The package of the Godot row. The tab's switch turned it off in releases that listed Godot, and while it is off
+ * Settings → General has no engine to choose, so the tab lists it until the user turns it on again.
+ */
+const GODOT_MODULE = '@deepseek-ai/dsh-godot'
 
 /** One game tool: the package its row mounts and the Loader entry mounting it in this profile. */
 export interface GameToolSlot<Entry extends GameToolEntry = GameToolEntry> {
@@ -26,10 +36,13 @@ export type ReadFailure = 'denied' | 'failed'
 /**
  * Pick the game tools out of the Host's Loader entries.
  * @param entries - Loader entries as the Host lists them.
- * @returns one slot per game tool in display order, whether or not this profile mounts it.
+ * @returns one slot per game tool in display order, whether or not this profile mounts it, then Godot's while its row is off.
  */
 export function gameToolSlots<Entry extends GameToolEntry>(entries: readonly Entry[]): GameToolSlot<Entry>[] {
-  return GAME_TOOL_MODULES.map(moduleName => ({ moduleName, entry: entries.find(entry => entry.moduleName === moduleName) }))
+  const slots: GameToolSlot<Entry>[] = GAME_TOOL_MODULES
+    .map(moduleName => ({ moduleName, entry: entries.find(entry => entry.moduleName === moduleName) }))
+  const godot = entries.find(entry => entry.moduleName === GODOT_MODULE && !entry.enabled)
+  return godot === undefined ? slots : [...slots, { moduleName: GODOT_MODULE, entry: godot }]
 }
 
 /**

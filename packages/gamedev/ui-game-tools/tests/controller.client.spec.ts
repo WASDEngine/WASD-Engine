@@ -41,7 +41,7 @@ function deferred<T>() {
 }
 
 describe('GameToolsController reads', () => {
-  it('reads nothing until the tab first renders, then on each mount, and again on each Host change', async () => {
+  it('reads nothing until the tab first renders, then on each mount, and again on each Host change, and lists every game tool but Godot', async () => {
     const b = bench()
     b.controller.changed()
     expect(b.list).not.toHaveBeenCalled()
@@ -58,7 +58,6 @@ describe('GameToolsController reads', () => {
         { moduleName: ELEVENLABS.moduleName, entry: ELEVENLABS, control: { kind: 'switch' } },
         { moduleName: GAME_ADDONS.moduleName, entry: GAME_ADDONS, control: { kind: 'switch' } },
         { moduleName: GIMP.moduleName, entry: GIMP, control: { kind: 'switch' } },
-        { moduleName: GODOT.moduleName, entry: GODOT, control: { kind: 'switch' } },
         { moduleName: IMAGE_GENERATION.moduleName, entry: IMAGE_GENERATION, control: { kind: 'switch' } },
         { moduleName: POLY_HAVEN.moduleName, entry: POLY_HAVEN, control: { kind: 'switch' } },
         { moduleName: SUPERCOLLIDER.moduleName, entry: SUPERCOLLIDER, control: { kind: 'switch' } },
@@ -75,17 +74,29 @@ describe('GameToolsController reads', () => {
     await vi.waitFor(() => { expect(b.state().snapshot).not.toBeNull() })
     const shown = b.state().snapshot
     // A hand edit of the profile patch applies through HMR without a plugin-manager/changed event.
-    b.listPlugins.mockResolvedValue(plugins([BLENDER, GIMP, { ...GODOT, enabled: false }]))
+    b.listPlugins.mockResolvedValue(plugins([BLENDER, GIMP, { ...SUPERCOLLIDER, enabled: false }]))
     b.face.load()
     expect(b.state().snapshot).toBe(shown)
-    const godot = () => b.state().snapshot?.tools.find(tool => tool.moduleName === GODOT.moduleName)
-    await vi.waitFor(() => { expect(godot()?.entry?.enabled).toBe(false) })
+    const edited = () => b.state().snapshot?.tools.find(tool => tool.moduleName === SUPERCOLLIDER.moduleName)
+    await vi.waitFor(() => { expect(edited()?.entry?.enabled).toBe(false) })
     expect(b.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('lists Godot last while its row is off, as the tab\'s switch left it in earlier releases, until the user turns it on again', async () => {
+    const b = bench()
+    const off = { ...GODOT, enabled: false, fiberPhase: null }
+    b.listPlugins.mockResolvedValueOnce(plugins([off, GIMP]))
+    b.face.load()
+    await vi.waitFor(() => { expect(b.state().snapshot).not.toBeNull() })
+    expect(b.state().snapshot?.tools.at(-1)).toEqual({ moduleName: GODOT.moduleName, entry: off, control: { kind: 'switch' } })
+    b.face.setEnabled(GODOT.entryId, true)
+    await vi.waitFor(() => { expect(b.state().snapshot?.tools.some(tool => tool.moduleName === GODOT.moduleName)).toBe(false) })
+    expect(b.setPluginEnabled).toHaveBeenCalledExactlyOnceWith(GODOT.entryId, true)
   })
 
   it('lists the inventory read-only while the Host manages no profile', async () => {
     const b = bench()
-    b.list.mockResolvedValue(inventory([GODOT], false))
+    b.list.mockResolvedValue(inventory([GIMP], false))
     b.face.load()
     await vi.waitFor(() => { expect(b.state().snapshot).not.toBeNull() })
     expect(b.listPlugins).not.toHaveBeenCalled()
@@ -96,8 +107,7 @@ describe('GameToolsController reads', () => {
         { moduleName: BLENDER.moduleName, entry: undefined },
         { moduleName: ELEVENLABS.moduleName, entry: undefined },
         { moduleName: GAME_ADDONS.moduleName, entry: undefined },
-        { moduleName: GIMP.moduleName, entry: undefined },
-        { moduleName: GODOT.moduleName, entry: GODOT },
+        { moduleName: GIMP.moduleName, entry: GIMP },
         { moduleName: IMAGE_GENERATION.moduleName, entry: undefined },
         { moduleName: POLY_HAVEN.moduleName, entry: undefined },
         { moduleName: SUPERCOLLIDER.moduleName, entry: undefined },
@@ -108,7 +118,7 @@ describe('GameToolsController reads', () => {
   it('locks a tool the Host cannot switch and leaves a tool the profile does not mount without a control', async () => {
     const b = bench()
     const locked: PluginInfo = {
-      entryId: entryId('godot-copy'), moduleName: GODOT.moduleName, enabled: true, fiberPhase: 'active', readOnlyReason: 'unaddressable',
+      entryId: entryId('gimp-copy'), moduleName: GIMP.moduleName, enabled: true, fiberPhase: 'active', readOnlyReason: 'unaddressable',
     }
     b.listPlugins.mockResolvedValue(plugins([BLENDER, locked]))
     b.face.load()
@@ -118,8 +128,7 @@ describe('GameToolsController reads', () => {
       { moduleName: BLENDER.moduleName, entry: BLENDER, control: { kind: 'switch' } },
       { moduleName: ELEVENLABS.moduleName, entry: undefined },
       { moduleName: GAME_ADDONS.moduleName, entry: undefined },
-      { moduleName: GIMP.moduleName, entry: undefined },
-      { moduleName: GODOT.moduleName, entry: locked, control: { kind: 'locked', reason: 'unaddressable' } },
+      { moduleName: GIMP.moduleName, entry: locked, control: { kind: 'locked', reason: 'unaddressable' } },
       { moduleName: IMAGE_GENERATION.moduleName, entry: undefined },
       { moduleName: POLY_HAVEN.moduleName, entry: undefined },
       { moduleName: SUPERCOLLIDER.moduleName, entry: undefined },
@@ -161,7 +170,7 @@ describe('GameToolsController reads', () => {
     const slow = deferred<RemoteResult<PluginInventorySnapshot>>()
     b.list.mockReturnValueOnce(slow.promise)
     b.face.load()
-    b.list.mockResolvedValueOnce(inventory([GODOT], false))
+    b.list.mockResolvedValueOnce(inventory([GIMP], false))
     b.controller.changed()
     await vi.waitFor(() => { expect(b.state().snapshot?.managed).toBe(false) })
     slow.resolve(inventory())
@@ -207,9 +216,10 @@ describe('GameToolsController switch writes', () => {
     expect(b.state().notice).toBeNull()
   })
 
-  it('ignores a write for an entry the last read did not list', async () => {
+  it('ignores a write for an entry the tab does not list, Godot included', async () => {
     const b = await ready()
     b.face.setEnabled(OTHER.entryId, false)
+    b.face.setEnabled(GODOT.entryId, false)
     expect(b.setPluginEnabled).not.toHaveBeenCalled()
   })
 
@@ -253,7 +263,7 @@ describe('GameToolsController switch writes', () => {
   ])('reports a write whose Remote call rejects with %s as failed, with its message', async (_case, fault, message) => {
     const b = await ready()
     b.setPluginEnabled.mockRejectedValueOnce(fault)
-    b.face.setEnabled(GODOT.entryId, false)
+    b.face.setEnabled(BLENDER.entryId, false)
     await vi.waitFor(() => { expect(b.state().notice?.kind).toBe('failed') })
     expect(b.state().notice).toMatchObject({ code: undefined, message, enabled: false, seq: 1 })
     expect(b.state().busy).toEqual([])
@@ -262,14 +272,14 @@ describe('GameToolsController switch writes', () => {
   it('keeps the notice of a failed write when another tool\'s write applies after it', async () => {
     const b = await ready()
     const gimp = deferred<RemoteResult<ChangeResult>>()
-    const godot = deferred<RemoteResult<ChangeResult>>()
-    b.setPluginEnabled.mockReturnValueOnce(gimp.promise).mockReturnValueOnce(godot.promise)
+    const blender = deferred<RemoteResult<ChangeResult>>()
+    b.setPluginEnabled.mockReturnValueOnce(gimp.promise).mockReturnValueOnce(blender.promise)
     b.face.setEnabled(GIMP.entryId, true)
-    b.face.setEnabled(GODOT.entryId, false)
-    expect(b.state().busy).toEqual([GIMP.entryId, GODOT.entryId])
+    b.face.setEnabled(BLENDER.entryId, false)
+    expect(b.state().busy).toEqual([GIMP.entryId, BLENDER.entryId])
     gimp.resolve(change({ application: 'failed', error: { code: 'operation-error', diagnostic: 'disk full' } }))
     await vi.waitFor(() => { expect(b.state().notice?.kind).toBe('failed') })
-    godot.resolve(change())
+    blender.resolve(change())
     await vi.waitFor(() => { expect(b.state().busy).toEqual([]) })
     expect(b.state().notice).toMatchObject({
       kind: 'failed', message: 'disk full', enabled: true, tool: { moduleName: GIMP.moduleName }, seq: 1,

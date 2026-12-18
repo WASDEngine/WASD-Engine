@@ -1,7 +1,7 @@
 /** Runtime resolution follows the documented order; the managed install verifies, extracts, and publishes atomically. */
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
@@ -37,14 +37,15 @@ afterEach(async () => {
 function settings(overrides: Partial<RuntimeSettings> = {}): RuntimeSettings {
   return {
     dataRoot: join(root, 'data'), bundledRoot: join(root, 'bundled'), runtimeVersion: '1.0-test', runtimeManifestUrl: 'http://127.0.0.1:1/manifest.json',
-    runtimeManifestSha256: '', libgodotPath: '', runnerPath: '', ...overrides,
+    runtimeManifestSha256: '', runtimePlatforms: ['darwin-x64', 'linux-x64', 'win32-x64'], libgodotPath: '', runnerPath: '', ...overrides,
   }
 }
 
 function fakeHost(overrides: Partial<RuntimeHost> = {}): RuntimeHost {
   return {
-    platform: 'linux', arch: 'x64',
-    fetch: (url, init) => fetch(url, { signal: init.signal }),
+    platform: 'linux', arch: 'x64', rename,
+    fetch: async (url) => { throw new Error(`unexpected request of ${url}`) },
+    wait: async () => {},
     extract: async () => { throw new Error('unexpected extract') },
     ...overrides,
   }
@@ -108,9 +109,10 @@ posix('runtime resolution', () => {
     await rm(join(directory, 'runtime.json'))
     await mkdir(join(directory, 'runtime.json'))
     await expect(manager.resolve(signal)).rejects.toMatchObject({ code: 'EISDIR' })
+    await expect(manager.view(signal)).rejects.toMatchObject({ code: 'EISDIR' })
   })
 
-  it('uses the runtime the application ships before the managed one, under the same runtime.json rules', async () => {
+  it('uses the runtime that a checkout holds before the managed one, under the same runtime.json rules', async () => {
     const bundled = join(root, 'bundled', 'linux-x64')
     await file(join(bundled, 'godot_runner'))
     await file(join(bundled, 'libgodot.so'), 0o644)
@@ -120,7 +122,7 @@ posix('runtime resolution', () => {
     const manager = new GodotRuntimeManager(settings(), fakeHost(), () => {})
     expect(manager.bundledDirectory()).toBe(bundled)
     expect(await manager.resolve(signal)).toEqual({ kind: 'libgodot', runner: join(bundled, 'godot_runner'), library: join(bundled, 'libgodot.so'), version: '4.7.3' })
-    // A shipped runtime of another version yields to the managed runtime of the configured one.
+    // A runtime of another version there yields to the managed runtime of the configured one.
     await writeFile(join(bundled, 'runtime.json'), JSON.stringify({ ...record, version: '0.9-test' }))
     expect(await manager.resolve(signal)).toEqual({ kind: 'libgodot', runner: join(managed, 'godot_runner'), library: join(managed, 'libgodot.so'), version: '4.7.2' })
     await writeFile(join(bundled, 'runtime.json'), JSON.stringify(record))
@@ -130,7 +132,7 @@ posix('runtime resolution', () => {
     expect(await override.resolve(signal)).toEqual({ kind: 'libgodot', runner: configured, library })
   })
 
-  it('reads the runtimes shipped beside an Electron app.asar archive from app.asar.unpacked', () => {
+  it('reads the runtimes of a package inside an Electron app.asar archive from app.asar.unpacked', () => {
     expect(bundledRuntimeRoot('/A/WASD Engine.app/Contents/Resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-godot'))
       .toBe('/A/WASD Engine.app/Contents/Resources/app.asar.unpacked/dsh/node_modules/@deepseek-ai/dsh-godot/libgodot')
     expect(bundledRuntimeRoot('/repo/packages/gamedev/godot')).toBe('/repo/packages/gamedev/godot/libgodot')
@@ -154,6 +156,25 @@ posix('runtime resolution', () => {
     const aborted = new AbortController()
     aborted.abort(new Error('stop'))
     await expect(new GodotRuntimeManager(settings(), fakeHost({ platform: 'darwin' }), () => {}).resolve(aborted.signal)).rejects.toThrow('stop')
+  })
+
+  it('names a computer that the release has no build for, which downloads nothing and still takes a build of its own', async () => {
+    const published: GodotRuntimeView[] = []
+    const manager = new GodotRuntimeManager(settings(), fakeHost({ arch: 'arm64' }), (view) => { published.push(view) })
+    const unsupported: GodotRuntimeView = {
+      state: 'unsupported',
+      message: 'The Godot runtime 1.0-test has no build for this computer (linux-arm64), only for darwin-x64, linux-x64, win32-x64. '
+        + 'To use a LibGodot build of your own, set libgodotPath and runnerPath in the Godot plugin configuration.',
+    }
+    expect(manager.latest()).toEqual(unsupported)
+    expect(await manager.view(signal)).toEqual(unsupported)
+    expect(await manager.install(signal)).toEqual(unsupported)
+    expect(published).toEqual([])
+    const runner = await file(join(root, 'bin', 'godot_runner'))
+    const library = await file(join(root, 'bin', 'libgodot.so'), 0o644)
+    const own = new GodotRuntimeManager(settings({ runnerPath: runner, libgodotPath: library }), fakeHost({ arch: 'arm64' }), () => {})
+    expect(await own.view(signal)).toMatchObject({ state: 'ready' })
+    expect(await own.install(signal)).toMatchObject({ state: 'ready' })
   })
 
   it('treats any regular file as launchable on Windows and reports file system loops', async () => {
@@ -216,10 +237,16 @@ async function release(options: ReleaseOptions = {}): Promise<Release> {
   return { manifestUrl: `http://127.0.0.1:${address.port}/release/manifest.json`, hits, sha256, bytes: archive.length }
 }
 
-async function installer(manifestUrl: string, published: GodotRuntimeView[] = []): Promise<GodotRuntimeManager> {
-  host = await subprocessFixture()
+async function installer(
+  manifestUrl: string, published: GodotRuntimeView[] = [], overrides: Partial<RuntimeHost> = {}, version = '1.0-test',
+): Promise<GodotRuntimeManager> {
+  host ??= await subprocessFixture()
   const real = createRuntimeHost(host.subprocess, { outputBytes: 4096, graceMs: 1000 })
-  return new GodotRuntimeManager(settings({ runtimeManifestUrl: manifestUrl }), { ...real, platform: 'linux', arch: 'x64' }, (view) => { published.push(view) })
+  return new GodotRuntimeManager(
+    settings({ runtimeManifestUrl: manifestUrl, runtimeVersion: version }),
+    { ...real, platform: 'linux', arch: 'x64', wait: async () => {}, ...overrides },
+    (view) => { published.push(view) },
+  )
 }
 
 posix('managed install', () => {
@@ -234,6 +261,7 @@ posix('managed install', () => {
     const directory = manager.managedDirectory()
     expect(JSON.parse(await readFile(join(directory, 'runtime.json'), 'utf8'))).toEqual({
       format: 1, version: '1.0-test', godot: '4.7.2', platform: 'linux', arch: 'x64', runner: 'godot_runner', library: 'libgodot.so',
+      source: new URL('files/artifact.tar.gz', manifestUrl).href,
     })
     expect((await stat(join(directory, 'godot_runner'))).mode & 0o111).not.toBe(0)
     const phases = published.map(view => view.state === 'installing' ? view.progress?.phase ?? 'starting' : view.state)
@@ -281,6 +309,87 @@ posix('managed install', () => {
     expect(await readdir(join(root, 'data', 'runtime'))).toEqual([])
   })
 
+  it('downloads the archive once more, over what the first attempt received, after the network failed it', async () => {
+    const { manifestUrl, hits } = await release()
+    const published: GodotRuntimeView[] = []
+    const waits: number[] = []
+    let answers = 0
+    const manager = await installer(manifestUrl, published, {
+      fetch: async (url, init) => {
+        const response = await fetch(url, init)
+        if (++answers !== 2) return response
+        // The connection of the first answer with the archive breaks in the middle of it.
+        const archive = new Uint8Array(await response.arrayBuffer())
+        return new Response(new ReadableStream<Uint8Array>({
+          start(controller) { controller.enqueue(archive.subarray(0, archive.length / 2)) },
+          pull(controller) { controller.error(new TypeError('terminated')) },
+        }, { highWaterMark: 0 }))
+      },
+      wait: async (milliseconds) => { waits.push(milliseconds) },
+    })
+    expect(await manager.install(signal)).toMatchObject({ state: 'ready' })
+    expect(hits).toEqual(['/release/manifest.json', '/release/files/artifact.tar.gz', '/release/files/artifact.tar.gz'])
+    expect(waits).toEqual([1000])
+    // The progress starts over with the second attempt.
+    const received = published.flatMap(view => view.progress?.phase === 'downloading' ? [view.progress.completedBytes] : [])
+    expect(received.filter(bytes => bytes === 0)).toHaveLength(2)
+  })
+
+  it('moves the runtime into place again while another program holds a file of it', async () => {
+    const { manifestUrl } = await release()
+    const waits: number[] = []
+    let refusals = 2
+    const manager = await installer(manifestUrl, [], {
+      rename: async (from, to) => {
+        if (refusals-- > 0) throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' })
+        await rename(from, to)
+      },
+      wait: async (milliseconds) => { waits.push(milliseconds) },
+    })
+    expect(await manager.install(signal)).toMatchObject({ state: 'ready' })
+    expect(waits).toEqual([100, 200])
+    expect(await readdir(join(root, 'data', 'runtime'))).toEqual(['1.0-test'])
+  })
+
+  it('deletes the older runtimes that it downloaded, and leaves every other folder', async () => {
+    const source = 'https://example.test/artifact.tar.gz'
+    const older = await managedRecord('1.9-test', 'linux', { source })
+    await managedRecord('1.10-test', 'linux', { source })
+    const local = await managedRecord('1.8-test')
+    const moved = await managedRecord('1.7-test', 'linux', { source, version: '1.6-test' })
+    const held = await managedRecord('1.5-test', 'linux', { source })
+    const newer = await managedRecord('1.12-test', 'linux', { source })
+    const folder = join(root, 'data', 'runtime')
+    await file(join(folder, 'notes', 'mine.txt'), 0o644)
+    const { manifestUrl } = await release({
+      manifest: (artifact: Record<string, unknown>) => ({ format: 1, version: '1.11-test', godot: '4.7.2', artifacts: { 'linux-x64': artifact } }),
+    })
+    const manager = await installer(manifestUrl, [], {
+      rename: async (from, to) => {
+        // Windows refuses to rename the folder of a runtime that a game runs on.
+        if (from === held) throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' })
+        await rename(from, to)
+      },
+    }, '1.11-test')
+    expect(await manager.install(signal)).toMatchObject({ state: 'ready' })
+    expect((await readdir(folder)).sort()).toEqual(['1.11-test', '1.12-test', '1.5-test', '1.7-test', '1.8-test', 'notes'])
+    for (const kept of [local, moved, held, newer]) expect(await readdir(kept)).toContain('godot_runner')
+    await expect(stat(older)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('deletes the files of an install that was cut off a day ago', async () => {
+    const folder = join(root, 'data', 'runtime')
+    const yesterday = new Date(Date.now() - 25 * 60 * 60 * 1000)
+    for (const name of ['.download-old.tar.gz', '.download-new.tar.gz']) await file(join(folder, name), 0o600)
+    for (const name of ['.staging-old', '.staging-new', '.older-old']) await file(join(folder, name, 'godot_runner'))
+    for (const name of ['.download-old.tar.gz', '.staging-old', '.older-old']) await utimes(join(folder, name), yesterday, yesterday)
+    const { manifestUrl } = await release()
+    const manager = await installer(manifestUrl)
+    expect(await manager.install(signal)).toMatchObject({ state: 'ready' })
+    // A recent one may belong to another Host that installs right now.
+    expect((await readdir(folder)).sort()).toEqual(['.download-new.tar.gz', '.staging-new', '1.0-test'])
+  })
+
   it('handles failed responses without bodies', async () => {
     const manifest = { format: 1, version: '1.0-test', godot: '4', artifacts: { 'linux-x64': { url: 'a.tar.gz', bytes: 1, sha256: '0'.repeat(64), runner: 'r', library: 'l' } } }
     const noManifest = new GodotRuntimeManager(settings(), fakeHost({ fetch: async () => new Response(null, { status: 503 }) }), () => {})
@@ -304,10 +413,22 @@ posix('managed install', () => {
     expect(await pinned.install(signal)).toMatchObject({ state: 'ready' })
   })
 
+  it('downloads no archive from an address without https', async () => {
+    const { manifestUrl, hits } = await release({
+      manifest: artifact => ({ format: 1, version: '1.0-test', godot: '4.7.2', artifacts: { 'linux-x64': { ...artifact, url: 'http://files.example/a.tar.gz' } } }),
+    })
+    const manager = await installer(manifestUrl)
+    expect(await manager.install(signal)).toEqual({
+      state: 'failed', message: 'The Godot runtime manifest names the archive http://files.example/a.tar.gz, which is not an https URL.',
+    })
+    expect(hits).toEqual(['/release/manifest.json'])
+  })
+
   it('reports unreachable manifests and cancellation by disposal', async () => {
     const unreachable = await installer('http://127.0.0.1:1/manifest.json')
-    expect(await unreachable.install(signal)).toMatchObject({ state: 'failed', message: expect.stringContaining('Cannot reach') as string })
-    await host?.ctx.fiber.dispose()
+    expect(await unreachable.install(signal)).toMatchObject({
+      state: 'failed', message: expect.stringContaining('Cannot reach the Godot runtime manifest at http://127.0.0.1:1/manifest.json: ') as string,
+    })
     const { manifestUrl } = await release()
     const manager = await installer(manifestUrl)
     const pending = manager.install(signal)
@@ -351,7 +472,7 @@ posix('managed install', () => {
   it('publishes nothing when another Host completed the runtime first', async () => {
     const { manifestUrl } = await release()
     const manager = await installer(manifestUrl)
-    const other = new GodotRuntimeManager(settings({ runtimeManifestUrl: manifestUrl }), { ...createRuntimeHost((host as SubprocessFixture).subprocess, { outputBytes: 4096, graceMs: 1000 }), platform: 'linux', arch: 'x64' }, () => {})
+    const other = await installer(manifestUrl)
     const [one, two] = await Promise.all([manager.install(signal), other.install(signal)])
     expect(one).toMatchObject({ state: 'ready' })
     expect(two).toMatchObject({ state: 'ready' })
@@ -364,7 +485,7 @@ posix('createRuntimeHost', () => {
     const real = createRuntimeHost(host.subprocess, { outputBytes: 4096, graceMs: 1000 })
     expect(real.platform).toBe(process.platform)
     expect(real.arch).toBe(process.arch)
-    expect(Object.keys(real).sort()).toEqual(['arch', 'extract', 'fetch', 'platform'])
+    expect(Object.keys(real).sort()).toEqual(['arch', 'extract', 'fetch', 'platform', 'rename', 'wait'])
     expect(GodotRuntimeError.name).toBe('GodotRuntimeError')
   })
 })

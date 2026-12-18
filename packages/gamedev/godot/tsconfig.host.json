@@ -80,6 +80,12 @@
       "path": "../game-mcp"
     },
     {
+      "path": "../game-engines/tsconfig.host.json"
+    },
+    {
+      "path": "../../session-query/session-query"
+    },
+    {
       "path": "../../util/error"
     }
   ]

@@ -2,11 +2,11 @@
 
 [English](gamedev.md) | 中文
 
-fork 自有的 [`packages/gamedev/`](../../packages/gamedev/README.zh.md) 包组让 agent（智能体）用 Blender、GIMP 与 SuperCollider 制作游戏素材，并运行、测试和游玩 Session 的 Godot 游戏。Blender、GIMP 与 SuperCollider 在 MCP 服务器之后无窗口运行；每个服务器把自己的工具提供给每个 Session，并为每个调用这些工具的 Session 运行一个长期运行的应用工作进程。Godot 通过 LibGodot（从不通过已安装的 Godot 编辑器）把每个 Session 的游戏作为独立进程运行，为 agent 提供原生 `godot_*` 工具，并把游戏画面推送到右侧 Sidebar 的 Game 标签页，用户在其中观看和游玩；旁边的「素材」标签页显示项目的图片与模型及其动画和详细信息，原生 `asset_*` 工具让 agent 查找这些素材，并看到该标签页为它们绘制的画面；「音频」标签页播放项目的音效、对白和音乐，原生 `audio_*` 工具让 agent 列出并测量这些声音。原生 `polyhaven_*` 工具在 Poly Haven 资源库中查找 CC0 的 HDRI、纹理和 3D 模型，并把它们下载到游戏项目中；原生 `ambientcg_*` 工具对 ambientCG 的 CC0 PBR 材质、贴花、图集和 HDRI 做同样的事。原生 `elevenlabs_*` 工具为角色查找或克隆声音，并把语音、一次调用制作的全部游戏音效和音乐保存到游戏项目中；音频由 WASDEngine API 用 ElevenLabs 制作；10 秒及以上的纯音乐，在 WASD Engine 自己的服务器有空闲时由 [ACE Music](https://acemusic.ai) v1 Flash 作曲；费用计入已登录账号的套餐。原生 `image_generate` 工具用 Google 的 Nano Banana 3 制作游戏美术、界面元素、概念图和贴图，一次调用即可制作一整套，并可按要求使用透明背景、输出精确尺寸，再保存到游戏项目中，并给出一张带编号的整套总览图；图像由 WASDEngine API 制作，费用同样计入该套餐。原生 `reference_*` 工具在网上为 agent 即将制作的美术查找参考图像、动画和视频封面，并把选中的保存到游戏项目中，一个系统提示词段落让 agent 在制作美术之前收集它们。原生 `devlog_add` 工具维护游戏的开发日志：为每项重要改动在项目的 `devlog/DEVLOG.md` 中记一条带日期的条目，并附上画面上可见改动的视频，一个系统提示词段落要求 agent 在每项这样的改动之后添加一条；“制作开发日志”按钮把选中的条目和片段做成开发日志视频，由新会话用 Blender 的 `edit_video` 完成解说、配乐和剪辑。`game_addons` 工具把精选的第三方 Godot 与 Blender 扩展安装到游戏项目中，只有该项目的 Session 才能以技能形式看到它们的使用指南。项目历史在 agent 回合前后保存每个游戏项目的版本，可在「历史」标签页中恢复版本和撤销回合；用户开启备份后，它通过已登录账号同步游戏，使游戏可以在另一台电脑上继续。一个专门的 MCP 服务器把同样的工具提供给这台电脑上的其他 agent（例如 Claude Code 或 Codex），它们的游戏在同一个 Game 标签页中播放。`feedback_send` 工具让 Session 的 agent 和连接的 agent 向 WASD Engine 团队发送关于 WASD Engine 的反馈，用量报告统计 agent 调用每个游戏工具的频率，并把用户添加的 MCP 服务器的工具作为一个总数统计，用户可以在「设置 › 通用」中关闭它；两者都以已登录账号的身份发送到 WASDEngine 网站。本页说明这些包如何相互连接，以及它们的进程之间交换的格式；配置、工具目录、模型可见文本与限制由各包的 README 说明。
+fork 自有的 [`packages/gamedev/`](../../packages/gamedev/README.zh.md) 包组让 agent（智能体）用 Blender、GIMP 与 SuperCollider 制作游戏素材，并用[用户选择的游戏引擎](#game-engines)运行、测试和游玩 Session 的游戏：应用下载的 Godot，或 Unreal Engine：用户安装的版本，或者在没有它的 Mac 上，在用户接受 Epic 的许可条款后由应用下载的 WASD Engine 自己的构建版本。Blender、GIMP 与 SuperCollider 在 MCP 服务器之后无窗口运行；每个服务器把自己的工具提供给每个 Session，并为每个调用这些工具的 Session 运行一个长期运行的应用工作进程。Godot 通过 LibGodot（从不通过已安装的 Godot 编辑器）把每个 Session 的游戏作为独立进程运行，为 agent 提供原生 `godot_*` 工具，并把游戏画面推送到右侧 Sidebar 的 Game 标签页，用户在其中观看和游玩；Unreal Engine 的游戏在同一个标签页中运行，并有原生 `unreal_*` 工具；旁边的「素材」标签页显示项目的图片与模型及其动画和详细信息，原生 `asset_*` 工具让 agent 查找这些素材，并看到该标签页为它们绘制的画面；「音频」标签页播放项目的音效、对白和音乐，原生 `audio_*` 工具让 agent 列出并测量这些声音。原生 `polyhaven_*` 工具在 Poly Haven 资源库中查找 CC0 的 HDRI、纹理和 3D 模型，并把它们下载到游戏项目中；原生 `ambientcg_*` 工具对 ambientCG 的 CC0 PBR 材质、贴花、图集和 HDRI 做同样的事。原生 `elevenlabs_*` 工具为角色查找或克隆声音，并把语音、一次调用制作的全部游戏音效和音乐保存到游戏项目中；音频由 WASDEngine API 用 ElevenLabs 制作；10 秒及以上的纯音乐，在 WASD Engine 自己的服务器有空闲时由 [ACE Music](https://acemusic.ai) v1 Flash 作曲；费用计入已登录账号的套餐。原生 `image_generate` 工具用 Google 的 Nano Banana 3 制作游戏美术、界面元素、概念图和贴图，一次调用即可制作一整套，并可按要求使用透明背景、输出精确尺寸，再保存到游戏项目中，并给出一张带编号的整套总览图；图像由 WASDEngine API 制作，费用同样计入该套餐。原生 `reference_*` 工具在网上为 agent 即将制作的美术查找参考图像、动画和视频封面，并把选中的保存到游戏项目中，一个系统提示词段落让 agent 在制作美术之前收集它们。原生 `devlog_add` 工具维护游戏的开发日志：为每项重要改动在项目的 `devlog/DEVLOG.md` 中记一条带日期的条目，并附上画面上可见改动的视频，一个系统提示词段落要求 agent 在每项这样的改动之后添加一条；“制作开发日志”按钮把选中的条目和片段做成开发日志视频，由新会话用 Blender 的 `edit_video` 完成解说、配乐和剪辑。`game_addons` 工具把精选的第三方 Godot 与 Blender 扩展安装到游戏项目中，只有该项目的 Session 才能以技能形式看到它们的使用指南。项目历史在 agent 回合前后保存每个游戏项目的版本，可在「历史」标签页中恢复版本和撤销回合；用户开启备份后，它通过已登录账号同步游戏，使游戏可以在另一台电脑上继续。一个专门的 MCP 服务器把同样的工具提供给这台电脑上的其他 agent（例如 Claude Code 或 Codex），它们的游戏在同一个 Game 标签页中播放。`feedback_send` 工具让 Session 的 agent 和连接的 agent 向 WASD Engine 团队发送关于 WASD Engine 的反馈，用量报告统计 agent 调用每个游戏工具的频率，并把用户添加的 MCP 服务器的工具作为一个总数统计，用户可以在「设置 › 通用」中关闭它；两者都以已登录账号的身份发送到 WASDEngine 网站。本页说明这些包如何相互连接，以及它们的进程之间交换的格式；配置、工具目录、模型可见文本与限制由各包的 README 说明。
 
 ## 组成
 
-WASDEngine 的 patch 文件 [`game-tools.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/game-tools.cordis.patch.yml) 是 `@deepseek-ai/dsh-web-app` 组合包 `dsh.bundle.patch` 列表的最后一项，因此每个 Web 与 Desktop profile 都会插入其中的各行：下表中的九个工具行、挂载[「游戏工具」标签页](#game-tools-tabs)且不接受配置的 `ui-game-tools`、挂载[「素材」标签页与素材工具](#assets-tab)的 `ui-game-assets` 与 `game-assets`、挂载[「音频」标签页与音频工具](#audio-tab)的 `ui-game-audio` 与 `game-audio`、挂载[参考工具](#art-references)的 `art-references`、挂载[画面审查](#graphics-review)的 `graphics-review`，挂载[开发日志](#devlog)的 `devlog`、挂载[项目历史](#project-history)的 `project-history`，以及[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents) `game-mcp` 与其浏览器部分 `ui-game-mcp`。每个应用行把 `dataRoot` 设为 `dshHomePath('<row>')`：该行在 harness 主目录下的文件夹，即 `~/.wasdengine/<row>`；设置了 `DSH_HOME` 时为 `$DSH_HOME/<row>`；`ambientcg` 与 `polyhaven` 行不在那里保存文件，也不设置任何配置；`elevenlabs` 行不在那里保存文件，只设置 `apiOrigin`，即账号登录的 `inferenceOrigin` 的表达式；`image-generation` 行设置同一个 `apiOrigin` 和它的 `dataRoot`，并在其中把经它修改的图像的原始生成结果，以及游戏项目之外的整套总览图保存 7 天。`game-addons` 行还会指定其目录，即 `@deepseek-ai/dsh-web-app` 包的 `wasdengine/addons/`，以及其 Blender 扩展存储目录 `dshHomePath('game-addons', 'blender')`，`blender` 行的 `addonStore` 也指向它。profile patch 用 `- id: <row>` 和 `disabled: true` 关闭某一行，「插件」页面「游戏工具」标签页上的开关写入的也是这一条目。[FORK.md](../../wasdengine/FORK.md#game-tools) 记录这项 fork 改动，以及合并上游后需要检查的内容。
+WASDEngine 的 patch 文件 [`game-tools.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/game-tools.cordis.patch.yml) 是 `@deepseek-ai/dsh-web-app` 组合包 `dsh.bundle.patch` 列表的最后一项，因此每个 Web 与 Desktop profile 都会插入其中的各行：下表中的十个工具行、挂载[游戏引擎的选择](#game-engines)的 `game-engines`、挂载[「游戏工具」标签页](#game-tools-tabs)且不接受配置的 `ui-game-tools`、挂载[「素材」标签页与素材工具](#assets-tab)的 `ui-game-assets` 与 `game-assets`、挂载[「音频」标签页与音频工具](#audio-tab)的 `ui-game-audio` 与 `game-audio`、挂载[参考工具](#art-references)的 `art-references`、挂载[画面审查](#graphics-review)的 `graphics-review`，挂载[开发日志](#devlog)的 `devlog`、挂载[项目历史](#project-history)的 `project-history`，以及[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents) `game-mcp` 与其浏览器部分 `ui-game-mcp`。每个应用行把 `dataRoot` 设为 `dshHomePath('<row>')`：该行在 harness 主目录下的文件夹，即 `~/.wasdengine/<row>`；设置了 `DSH_HOME` 时为 `$DSH_HOME/<row>`；`ambientcg` 与 `polyhaven` 行不在那里保存文件，也不设置任何配置；`elevenlabs` 行不在那里保存文件，只设置 `apiOrigin`，即账号登录的 `inferenceOrigin` 的表达式；`image-generation` 行设置同一个 `apiOrigin` 和它的 `dataRoot`，并在其中把经它修改的图像的原始生成结果，以及游戏项目之外的整套总览图保存 7 天。`game-addons` 行还会指定其目录，即 `@deepseek-ai/dsh-web-app` 包的 `wasdengine/addons/`，以及其 Blender 扩展存储目录 `dshHomePath('game-addons', 'blender')`，`blender` 行的 `addonStore` 也指向它。profile patch 用 `- id: <row>` 和 `disabled: true` 关闭某一行，「插件」页面「游戏工具」标签页上的开关写入的也是这一条目；没有 `godot` 行时也没有 Unreal 游戏，因为它们通过该行运行。[FORK.md](../../wasdengine/FORK.md#game-tools) 记录这项 fork 改动，以及合并上游后需要检查的内容。
 
 | 行 | 包 | agent 工具 | 应用进程 |
 |---|---|---|---|
@@ -15,12 +15,13 @@ WASDEngine 的 patch 文件 [`game-tools.cordis.patch.yml`](../../packages/bundl
 | `elevenlabs` | [`@deepseek-ai/dsh-elevenlabs`](../../packages/gamedev/elevenlabs/README.zh.md) | 原生 `elevenlabs_voices`、`elevenlabs_speech`、`elevenlabs_sound_effect`、`elevenlabs_music`、`elevenlabs_clone_voice` 与 `elevenlabs_delete_voice` | 无：由 Host 用账号令牌请求 WASDEngine API，同时最多请求 `maxConcurrent` 个声音，并剪裁、统一响度和写入音频文件 |
 | `game-addons` | [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.zh.md) | 原生 `game_addons`，以及以技能形式提供的项目扩展使用指南 | 无：由 Host 下载并解压扩展压缩包、编辑 `project.godot`，并通过 `godot` 行导入项目 |
 | `gimp` | [`@deepseek-ai/dsh-gimp`](../../packages/gamedev/gimp/README.zh.md) | MCP 服务器 `wasd_gimp` 提供的 `mcp__wasd_gimp__<tool>` | 每个调用的 Session 一个 GIMP 3 `gimp-console` 进程，以 Python 批处理命令运行工作进程：Desktop 应用在 macOS 与 Windows 上自带的运行时，或已安装的 GIMP 3 |
-| `godot` | [`@deepseek-ai/dsh-godot`](../../packages/gamedev/godot/README.zh.md) | 原生 `godot_*` 工具与 `godot` 系统提示词分节 | 每个 Session 一个游戏进程：承载 LibGodot 的 `godot_runner` |
+| `godot` | [`@deepseek-ai/dsh-godot`](../../packages/gamedev/godot/README.zh.md) | 原生 `godot_*` 工具与 `godot` 系统提示词分节，在用户[用 Godot 制作游戏](#game-engines)时提供 | 每个 Session 一个游戏进程：承载 LibGodot 的 `godot_runner` |
 | `image-generation` | [`@deepseek-ai/dsh-image-generation`](../../packages/gamedev/image-generation/README.zh.md) | 原生 `image_generate` | 无：由 Host 用账号令牌请求 WASDEngine API，同时最多请求 `maxConcurrent` 张图像，并用 sharp 抠图、调整尺寸、转换和写入图像文件，以及绘制整套图像的总览图 |
 | `polyhaven` | [`@deepseek-ai/dsh-polyhaven`](../../packages/gamedev/polyhaven/README.zh.md) | 原生 `polyhaven_search`、`polyhaven_asset` 与 `polyhaven_download` | 无：由 Host 请求 Poly Haven API 并写入下载的文件 |
 | `supercollider` | [`@deepseek-ai/dsh-supercollider`](../../packages/gamedev/supercollider/README.zh.md) | MCP 服务器 `wasd_supercollider` 提供的 `mcp__wasd_supercollider__<tool>` | 每个调用的 Session 一个带有一个 sclang 的桥接进程，sclang 为每次渲染离线运行 scsynth：Desktop 应用自带的运行时，或 `sclangPath` 指明的无界面 sclang |
+| `unreal` | [`@deepseek-ai/dsh-unreal`](../../packages/gamedev/unreal/README.zh.md) | 原生 `unreal_*` 工具与 `unreal` 系统提示词分节，在用户[用 Unreal Engine 制作游戏](#game-engines)时提供 | 每个 Session 一个由 `godot` 行运行的游戏进程，以及 agent 所处理的每个项目一个无窗口编辑器，二者都来自用户安装的 Unreal Engine |
 
-激活时不安装、不下载，也不启动任何应用。Blender、GIMP 与 SuperCollider 行只启动各自的 MCP 服务器进程，由它在第一次工具调用时启动应用；Godot 行只在工具或 Game 标签页请求时才启动游戏，ambientCG、Poly Haven、ElevenLabs 与图像生成行在第一次工具调用时才发出第一个请求，游戏扩展行只在安装扩展时才下载；需要缺失应用的调用会失败，并给出安装步骤，未登录时的 ElevenLabs 或图像生成调用会请用户登录。三个 MCP 服务器都构建在库 [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.zh.md) 之上。它的 `materializePayload` 把包交给应用的每个脚本或文件夹（例如 Blender 的 `wasd_model` 库及其纹理集）复制到 `<dataRoot>/payload/<digest>/<name>`，其中 `<digest>` 是内容 SHA-256 的前 16 位十六进制数字：对文件取其字节，对文件夹取其中每个文件的路径与字节。之所以需要复制，是因为打包后的 Desktop 应用把包文件放在 `app.asar` 内，只有 Electron 的 `fs` 能够读取；Godot 包用该函数复制自己的两个 GDScript 文件。MCP 服务器名称带有 `wasd_` 前缀，以便与用户自行配置的 `blender`、`gimp` 或 `supercollider` 服务器区分。fork 内置的 `godot-web` skill（技能）说明 Godot 游戏在浏览器中（WASD Engine 发布的游戏在那里运行）的显示和运行方式，其 `godot-project` skill 会在 `godot_*`、`mcp__wasd_blender__*`、`mcp__wasd_gimp__*`、`mcp__wasd_supercollider__*`、`polyhaven_*`、`ambientcg_*`、`elevenlabs_*`、`game_addons` 与 `godot_script` 工具存在时引导 agent 使用它们。
+激活时不安装、不下载，也不启动任何应用，缺失的[所选游戏引擎](#game-engines)除外。Blender、GIMP 与 SuperCollider 行只启动各自的 MCP 服务器进程，由它在第一次工具调用时启动应用；Godot 行只在工具或 Game 标签页请求时才启动游戏，ambientCG、Poly Haven、ElevenLabs 与图像生成行在第一次工具调用时才发出第一个请求，游戏扩展行只在安装扩展时才下载；需要缺失应用的调用会失败，并给出安装步骤，未登录时的 ElevenLabs 或图像生成调用会请用户登录。三个 MCP 服务器都构建在库 [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.zh.md) 之上。它的 `materializePayload` 把包交给应用的每个脚本或文件夹（例如 Blender 的 `wasd_model` 库及其纹理集）复制到 `<dataRoot>/payload/<digest>/<name>`，其中 `<digest>` 是内容 SHA-256 的前 16 位十六进制数字：对文件取其字节，对文件夹取其中每个文件的路径与字节。之所以需要复制，是因为打包后的 Desktop 应用把包文件放在 `app.asar` 内，只有 Electron 的 `fs` 能够读取；Godot 包用该函数复制自己的两个 GDScript 文件。MCP 服务器名称带有 `wasd_` 前缀，以便与用户自行配置的 `blender`、`gimp` 或 `supercollider` 服务器区分。fork 内置的 `godot-web` skill（技能）说明 Godot 游戏在浏览器中（WASD Engine 发布的游戏在那里运行）的显示和运行方式，其 `godot-project` skill 会在 `godot_*`、`mcp__wasd_blender__*`、`mcp__wasd_gimp__*`、`mcp__wasd_supercollider__*`、`polyhaven_*`、`ambientcg_*`、`elevenlabs_*`、`game_addons` 与 `godot_script` 工具存在时引导 agent 使用它们。
 
 | 进程 | 启动方 | 结束时机 | 通信对象 |
 |---|---|---|---|
@@ -86,6 +87,13 @@ stdout of sclang  <token> END <id> {"ok": false, "error": {"type": "<error class
 - 回复了未在等待的请求、回复不是上述形式的 JSON，或在另一个请求等待期间发来请求，都会使桥接进程以退出码 1 结束；sclang 退出时，桥接进程以 sclang 的退出码结束。
 - 渲染通过 sclang 的 shell 运行 `exec <scsynth> -N <score> _ <float WAV> <sample rate> WAV float <options> > <log> 2>&1`，对 Desktop 应用自带的运行时还会带上 `-U <plugins>`；工作类输出日志中除 scsynth 启动与数据包提示以外的各行。
 
+<a id="game-engines"></a>
+## 游戏引擎
+
+应用不附带任何游戏引擎。`ctx.gameEngines` 是 [`@deepseek-ai/dsh-game-engines`](../../packages/gamedev/game-engines/README.zh.md) 默认导出的服务，它保存用户用 Godot、Unreal Engine 还是两者制作游戏，用户在桌面引导或「设置 › 通用」中做出选择。每个引擎的插件通过 `ctx.gameEngines.provide` 注册自己的引擎如何安装；该服务让缺失的所选引擎得到安装，并向用户显示每个引擎的进展。视图中指明了许可条款的引擎（例如 WASD Engine 自己的 Unreal Engine 构建版本），只有在用户通过仅限所有者的 `gameEngines/acceptTerms` Remote 接受它之后才会安装，provider 的 `accept` 记录这次接受。`ctx.gameEngines.offers` 对某个引擎返回 true 时，其插件向 agent 提供它的工具；插件在启动时以及每次 `game-engines/changed` 事件时查询：所选引擎返回 true，Godot 在用户做出选择之前也返回 true。在没有该服务的 Host 中，agent 获得 Godot 工具。
+
+每个引擎的游戏都是 `ctx.godot` 的运行。其他引擎的插件通过 `ctx.godot.registerEngine` 注册，此后[运行生命周期](#run-lifecycle)、[harness 协议](#harness-protocol)、[进程上限](#process-limits)、[帧流](#frame-stream)和 [Game 标签页](#game-tab)都适用于它的游戏。只有启动和帧流的设置不同：插件的 `open` 给出项目、地图与画面大小，并在需要自己的设置时给出帧流的每秒帧数与宽度，其 `prepare` 代替 Godot 的导入步骤让游戏做好准备，其 `argv` 是命令行，把端口与令牌交给游戏中的 harness。[Godot README](../../packages/gamedev/godot/README.zh.md#other-engines) 说明这些成员，以及 Session 的文件夹如何决定其引擎。
+
 ## Godot 运行
 
 `ctx.godot` 是 `@deepseek-ai/dsh-godot` 默认导出的 `GodotController` 服务，拥有 Host 的所有游戏运行。它为每个存活的 Agent 保留一个当前运行，因此每个 Session 都有自己的游戏；已有运行上限个运行尚未结束时（已关闭 Session 的运行在其游戏进程结束前一直计入），除非它可以先停止由 agent 启动、且已闲置 `idleRunStopMs`（没有 Game 标签页显示、也没有请求在用）的游戏，或电脑的可用内存少于 `minAvailableMemoryBytes` 时，它会拒绝启动新的运行（[进程上限](#process-limits)）。agent 的启动会先等待某个运行结束或变得可停止，最多 `runSlotWaitMs`，并等待内存，最多 `memoryWaitMs`；从 Game 标签页发起的启动立即失败。设置为 C# 且含有 C# 脚本的项目，其运行在启动之前就会失败，因为运行时不运行 C#。同一 Session 的启动与停止逐个执行，启动会先停止该 Session 的当前运行，再启动下一个。dispose 某个 Agent 会停止其运行，此后该 Session 没有运行，直到之后的 Agent 启动一个；dispose 插件会停止所有运行，结束所有 follow 流，并取消正在进行的运行时安装。`godot_*` 工具与 Game 标签页的 `godot` Remote 作用于同一组运行。
@@ -95,14 +103,14 @@ stdout of sclang  <token> END <id> {"ok": false, "error": {"type": "<error class
 运行会启动第一个能够解析的运行时：
 
 1. 已配置的 `runnerPath` 与 `libgodotPath`。
-2. Desktop 应用在该包 `libgodot/<platform>-<arch>/` 目录中附带的运行时（打包后的应用从 `app.asar.unpacked` 读取），前提是其 `runtime.json` 的格式为 1，所写的版本、平台与架构与当前一致，且其中指定的 runner 与库文件都存在。
+2. 该包 `libgodot/<platform>-<arch>/` 文件夹中的运行时，只有源码检出会在其中保留运行时，前提是其 `runtime.json` 的格式为 1，所写的版本、平台与架构与当前一致，且其中指定的 runner 与库文件都存在。
 3. `<dataRoot>/runtime/<runtimeVersion>/` 中的托管运行时，前提相同。
 
-Desktop 打包时会填充 `libgodot` 目录，详见 [Desktop 应用中的 LibGodot](../../wasdengine/FORK.md#libgodot-in-the-desktop-app)；源码检出和 npm 安装中没有该目录。已配置但不是可用文件的路径属于配置错误，绝不会被跳过。插件从不启动 Godot 编辑器，因为编辑器会在窗口中运行游戏。没有任何运行时可以解析时，`godot_run` 与 `godot.run` 会失败，其消息会指出 Game 标签页的安装操作以及上述设置。
+Desktop 应用和 npm 包中都没有运行时。已配置但不是可用文件的路径属于配置错误，绝不会被跳过。插件从不启动 Godot 编辑器，因为编辑器会在窗口中运行游戏。没有任何运行时可以解析时，如果用户选择了 Godot 或安装正在进行，`godot_run` 与 `godot.run` 会等待托管运行时的安装；否则它们会失败，其消息会指出 Game 标签页的安装操作以及上述设置。
 
 每个 Godot 进程都以 `godot_runner --libgodot <library> --parent-pid <Host process id> -- <Godot arguments>` 启动：runner 承载其进程可以持有的唯一一个 Godot 实例，并在 Host 进程退出时退出。在 macOS 上，游戏的参数包含 `--embedded`，使其无窗口渲染；在 Linux 与 Windows 上，游戏会打开窗口。
 
-`godot.installRuntime` 安装托管运行时。它从 `runtimeManifestUrl` 获取发布 manifest（元数据清单），其 `version` 必须等于 `runtimeVersion`；按 Node 的命名取 `<platform>-<arch>` 对应的产物（例如 `darwin-arm64`），下载时校验其大小与 SHA-256，用 `tar` 解压到暂存文件夹，写入 `runtime.json`，再在文件锁下把该文件夹重命名到位。并发调用方会加入同一次安装，运行时视图会报告安装进度。[BUILD.md](../../wasdengine/libgodot/BUILD.md) 说明 runner、LibGodot 补丁，以及运行时如何构建和发布。
+托管运行时为[选择了 Godot](#game-engines) 的用户安装，或通过类型为 `libgodot` 的 `godot.installRuntime` 安装。安装从 `runtimeManifestUrl` 获取发布 manifest（元数据清单），其 `version` 必须等于 `runtimeVersion`；按 Node 的命名取 `<platform>-<arch>` 对应的产物（例如 `darwin-arm64`），下载时校验其大小与 SHA-256，用 `tar` 解压到暂存文件夹，写入 `runtime.json`，再在文件锁下把该文件夹重命名到位，并删除之前的安装所下载的旧版本。在 `runtimePlatforms` 未列出的电脑上，它不下载任何内容，运行时视图为 `unsupported`。并发调用方会加入同一次安装，运行时视图会报告安装进度。[BUILD.md](../../wasdengine/libgodot/BUILD.md) 说明 runner、LibGodot 补丁，以及运行时如何构建和发布。
 
 <a id="run-lifecycle"></a>
 ### 运行生命周期
@@ -110,7 +118,7 @@ Desktop 打包时会填充 `libgodot` 目录，详见 [Desktop 应用中的 LibG
 | 阶段 | 含义 |
 |---|---|
 | `preparing` | 运行已创建，尚未开始导入步骤或启动 |
-| `importing` | 导入步骤正在运行 |
+| `importing` | 导入步骤正在运行，或其他引擎的游戏正在做准备，例如构建其代码 |
 | `starting` | 游戏进程正在运行，`ctx.godot` 等待 harness 握手 |
 | `running`、`paused` | harness 脚本已连接；由其最新的 `status` 消息，或暂停、恢复、单步请求的回答决定处于哪一种 |
 | `exited` | 终态：运行被停止，或游戏以退出码 0 退出 |
@@ -145,6 +153,8 @@ message   u32 LE length N (1 to 64 MiB), then N bytes: u8 kind, payload
 kind 1    UTF-8 JSON object                                            both directions
 kind 2    u32 LE seq, u16 LE width, u16 LE height, PNG or JPEG bytes   harness to Host: a streamed frame
 kind 3    u32 LE request id, PNG or JPEG bytes                         harness to Host: a screenshot image
+kind 4    u32 LE recording id, u32 LE frame, u32 LE milliseconds,
+          u16 LE width, u16 LE height, JPEG bytes                      harness to Host: a frame of a recording
 kind 5    u32 LE request id, LE f32 samples, left and right interleaved   harness to Host: an audio capture
 ```
 
@@ -154,11 +164,12 @@ kind 5    u32 LE request id, LE f32 samples, left and right interleaved   harnes
 
 | `type` | 字段 | 发送时机 |
 |---|---|---|
-| `hello` | `protocol`（2）、`token`、`pid`、`godot`（Godot 版本字符串）、`project`（`application/config/name`）、`mainScene`、`displayServer`、`renderingDriver`、`renderingMethod`、`width`、`height`；游戏绘制到 macOS 嵌入式显示服务器的图层时，还有 `layer`：其 CAContext `context`，以及每个图层点对应的游戏窗口像素数 `scale`；`wasdRuntime`，即运行时是否带有 WASD Engine 的 LibGodot 构建中的 `WASDEngineRuntime` 单例 | 最先发送，仅一次 |
+| `hello` | `protocol`（3）、`token`、`pid`、`godot`（Godot 版本字符串，或其他引擎的名称与版本，例如 `Unreal Engine 5.9.0`）、`project`（`application/config/name`）、`mainScene`、`displayServer`、`renderingDriver`、`renderingMethod`、`width`、`height`；游戏绘制到 macOS 嵌入式显示服务器的图层时，还有 `layer`：其 CAContext `context`，以及每个图层点对应的游戏窗口像素数 `scale`；`wasdRuntime`，即运行时是否带有 WASD Engine 的 LibGodot 构建中的 `WASDEngineRuntime` 单例 | 最先发送，仅一次 |
 | `status` | `frame`、`fps`、`paused`、`scene`（当前场景的 `res://` 文件；第一帧中，游戏打开的场景尚未成为当前场景时，为该场景的文件；否则为空）、`mouseMode`、`width`、`height`、`droppedLogs` | 每秒一次，以及当前场景或鼠标模式发生变化的那一帧 |
 | `busy` | `frame`，即最近一次开始 `_process` 的帧，以及 `ms`，即此后经过的毫秒数 | 主循环已有一秒没有进入 harness 的 `_process` 时，由 harness 的一个线程每秒发送一次；其余消息都来自主循环 |
 | `logs` | `entries`，每项含 `level`、`message`、`time_ms`，以及已知时的 `file`、`line`、`function`、`code`，和由 `function`、`file`、`line` 组成的 `backtrace` 帧 | 每个有新条目的帧；连接建立之前记录的条目在连接打开后发送 |
 | `result` | `id`、`ok`、`ok` 为 false 时的 `error`，以及该请求的结果字段 | 回答请求时 |
+| `exit` | `cause`，即游戏退出的原因：`window` 为窗口被关闭，`game` 为游戏自己的代码，`host` 为 Host 的 `quit` | 游戏退出时最后发送 |
 
 harness 日志记录器至多保留 4,000 条未发送条目，超出时丢弃最旧的条目，并在 `droppedLogs` 中计数。其级别为：打印的消息使用 `stdout` 与 `stderr`，引擎错误使用 `error`、`warning`、`script_error` 与 `shader_error`。
 
@@ -264,6 +275,7 @@ Blender、GIMP 与 SuperCollider 的工作进程以及 Godot 游戏都是完整�
 
 所有调用方都受同样的上限约束：Host 的 Session、各自算作独立 Session 的子 agent，以及通过[供其他 agent 使用的 MCP 服务器](#mcp-server-for-other-agents)连接的 agent，它们的调用都到达同样的工作进程池和同一个 `ctx.godot`；该服务器的指令不写明这类上限，否则 agent 会分批轮流启动辅助 agent，因此辅助 agent 的调用可能要等待其他 agent 占用的工作进程（[服务器指令](../../packages/gamedev/game-mcp/README.zh.md#server-instructions)）。字段与拒绝由 [app-mcp README](../../packages/gamedev/app-mcp/README.zh.md#one-worker-per-session) 与 [Godot README](../../packages/gamedev/godot/README.zh.md#game-runs) 负责说明。
 
+<a id="frame-stream"></a>
 ## 帧流
 
 `GET /api/godot.frames?session=<SessionId>&run=<runId>` 以流的形式发送一次运行的帧。存在 Connection 服务时，`ctx.godot` 把它注册为精确的 `ctx.connection.fetch` 路由，Connection 对非所有者的 Peer 回答 403。缺少 `session` 或 `run`，或其为空时，该路由回答 400；除非该运行是 Session 的当前运行且尚未结束，否则回答 404；其余情况以 `application/octet-stream` 回答 200。每个回答都带有 `Cache-Control: no-store, no-transform` 与 `X-Content-Type-Options: nosniff`。响应体是一串记录：
@@ -274,12 +286,13 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 记录头把长度放在最前、序号放在最后，与 harness 的 kind 2 载荷不同。
 
-- 至少有一个帧响应处于打开状态时，运行会请求 harness 以 `streamFps`、`streamQuality`、`streamMaxWidth` 与 `streamLossless` 推送帧；最后一个响应关闭时，运行发送 `fps` 为 0 的 `stream`。
+- 至少有一个帧响应处于打开状态时，运行会请求 harness 以 `streamFps`、`streamQuality`、`streamMaxWidth` 与 `streamLossless`，或其他引擎的游戏自己的帧率与宽度，推送帧；最后一个响应关闭时，运行发送 `fps` 为 0 的 `stream`。
 - harness 从根视口的纹理取得每一帧。有 RenderingDevice 时，它在渲染线程上调用 `RenderingDevice.texture_get_data_async`，几帧后收到 8 位 RGBA 像素；在兼容性渲染器上，以及纹理为其他格式时，它在主线程上调用 `Texture2D.get_image()`。一个 `WorkerThreadPool` 任务负责转换、缩放该帧并加边条，然后编码：`lossless` 开启且准备一帧 PNG 最多用 1/`fps` 秒时编码为 PNG 文件，否则编码为质量为 `quality` 的 JPEG 文件。同一时间只有一次复制和一次编码，两者相互重叠。[包 README](../../packages/gamedev/godot/README.zh.md#remote-and-frames) 说明推流何时在 PNG 与 JPEG 之间切换。
 - 发往 Host 的每条消息都在队列中等待，并在连接能接收时通过 `StreamPeerTCP.put_partial_data` 发出，因此游戏主线程从不等待 Host；队列中仍有字节时 harness 不开始新的一帧，退出时则等待连接，发出剩余的消息。
 - 响应体只在读取方请求时才产生记录：读取方取走上一条记录之前到达的帧会替换它，因此读取较慢的一方总能收到最新的帧。
 - 运行结束或请求被中止时，响应体结束。
 
+<a id="game-tab"></a>
 ## Game 标签页
 
 包的 `./client` 导出是一个 Web 平台插件，它先挂载生成的 `godot` Remote，再注册以下内容：
@@ -297,18 +310,18 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 | 视图 | 该运行的 `godot.view` 流，经由 `ctx.remote.$stream`，承载连接中断后会重新打开 | follow 流正在送达、标签页可见且运行处于 `running` 或 `paused` 时（无论通过图层还是帧显示） |
 | 操作 | `godot.run`、`godot.stop`、`godot.control` 与 `godot.installRuntime` | 用户按下工具栏按钮时；用户关闭标签页时也调用 `godot.stop` |
 
-- **follow 流。** `godot.follow` 跟随一个 Session id，不需要存活的 Agent。`ctx.godot` 首先发送 `snapshot`：该 Session 当前或最近一次运行的视图（Session 没有存活的 Agent 或没有运行时为 null）、运行时视图、该运行最后 200 条日志条目，以及游标。随后它发送合并后的变化：带最新视图的 `run`，以及 Session 的 Agent 结束时的 `run: null`；带流游标之后至多最新 200 条条目的 `logs`；以及带最新运行时视图的 `runtime`。之后的 Agent 启动的运行会出现在同一个流中，流在其信号中止或插件卸载时结束。浏览器至多保留当前运行的 500 条条目；`run` 项指向新的运行时，丢弃其他运行的条目；已持有的条目会被跳过。连接断开后，Gateway 的逻辑流会重新打开 follow 流，并从新的快照开始。流再次结束或失败后，若它已送达快照，浏览器立即重新跟随，否则在 1 s 后重新跟随，延迟逐次加倍，至多 30 s，用户按下「重试」时则立即重新跟随；在快照到达之前，界面显示重新连接提示。
+- **follow 流。** `godot.follow` 跟随一个 Session id，不需要存活的 Agent。`ctx.godot` 首先发送 `snapshot`：该 Session 当前或最近一次运行的视图（Session 没有存活的 Agent 或没有运行时为 null）、Session 的游戏或文件夹所属[引擎](#game-engines)的运行时视图、该运行最后 200 条日志条目，以及游标。随后它发送合并后的变化：带最新视图的 `run`，以及 Session 的 Agent 结束时的 `run: null`；带流游标之后至多最新 200 条条目的 `logs`；以及带最新运行时视图的 `runtime`。之后的 Agent 启动的运行会出现在同一个流中，流在其信号中止或插件卸载时结束。浏览器至多保留当前运行的 500 条条目；`run` 项指向新的运行时，丢弃其他运行的条目；已持有的条目会被跳过。连接断开后，Gateway 的逻辑流会重新打开 follow 流，并从新的快照开始。流再次结束或失败后，若它已送达快照，浏览器立即重新跟随，否则在 1 s 后重新跟随，延迟逐次加倍，至多 30 s，用户按下「重试」时则立即重新跟随；在快照到达之前，界面显示重新连接提示。
 - **打开标签页。** 对于右侧 Sidebar 已挂载的 Session，由 agent 启动（`startedBy: 'agent'`）且尚未结束的运行，会按运行 id 打开一次 Game 标签页；只要客户端插件保持加载，即使该 Session 的 scope 被释放后又重新保留，也是如此。
 - **关闭标签页。** 插件为 `godot` 类型注册右侧 Sidebar 的关闭处理器：用户关闭标签页或新内容取代它时，处理器为该标签页的 Session 调用 `godot.stop`，不等待游戏结束。没有运行的 Session 收到的 `godot/not-running` 拒绝会被忽略；其他失败写入浏览器日志，游戏继续运行。折叠侧栏、切换 Session 和卸载插件不会运行关闭处理器。
 - **图层。** 画面调用 `dshDesktop.gameLayer.show` 显示运行的图层，传入 CAContext id、以点为单位的图层尺寸（窗口尺寸除以 `layer.scale`），以及在画面边框内居中、具有图层宽高比且边缘对齐设备像素的矩形，单位为布局视口的 CSS 像素。桌面应用回复 true 后，插件用遮罩从 `#root` 中挖去该矩形：一个覆盖根元素的遮罩层减去每个显示中图层的矩形对应的一层，使页面在那里透明，后面的图层得以显示，而其下的画面仍能接收指针（裁剪路径会使其收不到指针）；最后一个图层结束时以及插件卸载时，它恢复根元素原先的遮罩。焦点环与提示若在根元素内会随挖空区域一起被裁掉，因此由 portal 到 `document.body`、覆盖在画面上的一个框绘制。画面或窗口尺寸改变后，或指针拖动期间，画面在每个动画帧重新放置图层与挖空区域，直到其边框连续 10 帧保持不变；此外每 500 ms 检查一次边框。回复 false 或调用失败时，图层结束，并开始推流该运行的帧；下一次运行会再次尝试图层。[fork 的桌面说明](../../wasdengine/FORK.md#game-layer-in-the-desktop-app)介绍主进程一侧。
 - **帧。** 读取方在字节到达时解析记录，并把声明零字节、宽度或高度为零，或超过 32 MiB 的记录视为损坏。响应失败、被拒绝、损坏或结束后，它在 250 ms 后重新打开；尝试一直没有交付记录时，延迟逐次加倍，至多 4 s。同一时间只用 `createImageBitmap` 解码一张图像：以 PNG 文件签名开头时按 PNG 解码，否则按 JPEG 解码；较新的记录会替换正在等待的记录，最新解码的帧在下一个动画帧绘制到保持帧宽高比的 canvas 上。
 - **输入。** 游戏视图获得焦点时（点击该视图即可使其获得焦点），标签页发送键盘事件，以及 canvas 上方的鼠标事件；没有焦点时，指针移动只更新下一次移动的起点。它按 Godot Web 平台的方式把 `KeyboardEvent.code` 映射为 Godot 键名，Alt 与 Meta 以 keycode 发送，并把与 Meta 组合的按键留给浏览器。Escape 会送达游戏；Shift+Escape 从不送达游戏：它使视图失去焦点。单字符按键以 `unicode` 携带其文本，除非按住了 Ctrl 而未按住 Alt，因此 AltGr 字符保留其文本。在 Windows Desktop 上，视图获得焦点期间持有快捷键服务的录制状态。指针位置从绘制的帧（不含其周围的黑边）映射到窗口像素；一次滚轮滚动成为一次滚轮按钮的按下与释放；游戏的鼠标模式为捕获（2）时，按下会锁定指针，视图和窗口都有焦点时切换到该模式也会锁定指针，只有指针锁定时移动才发送位移，离开该模式则结束锁定。指针锁定期间，浏览器不把 Escape 交给页面，而是结束锁定，因此在模式仍为捕获、视图和窗口仍有焦点时结束的锁定会在 100 毫秒后发送一次 Escape 的按下与释放，并带上视图按住的 Ctrl 与 Alt 修饰键，除非窗口在此期间失去焦点；按住 Shift 时，它使视图失去焦点；按住 Meta 时，它什么也不发送。事件每个动画帧发送一次，每批至多 256 个，连续的移动会合并，同一时间只发送一批。失去焦点时，释放所有按住的键与按钮并结束指针锁定。一批输入因运行已结束以外的原因失败时，其中的按键与鼠标按钮释放会排在下一批的最前面，由新的事件或失去焦点时的释放发送。
-- **操作。** 「运行」以最近一次运行的项目调用 `godot.run`；首次运行之前不带项目，由 `ctx.godot` 查找最近的项目。运行进行中时代替「运行」显示的「重新运行」还会传入该运行 `launch` 中的场景与窗口尺寸。「停止」、「暂停」、「继续」、「前进一帧」与「安装 Godot」（运行时缺失或失败时显示）调用对应的方法。被拒绝的操作会显示其 Remote 错误码对应的文案，包括 `session/writer-held`。
+- **操作。** 「运行」以最近一次运行的项目调用 `godot.run`；首次运行之前不带项目，由 `ctx.godot` 查找最近的项目。运行进行中时代替「运行」显示的「重新运行」还会传入该运行 `launch` 中的场景与窗口尺寸。「停止」、「暂停」、「继续」、「前进一帧」与「安装 Godot」（运行时缺失或其安装失败时显示）调用对应的方法；对于其他引擎，其安装失败后会显示「重试」，它以该引擎的类型调用 `godot.installRuntime`。被拒绝的操作会显示其 Remote 错误码对应的文案，包括 `session/writer-held`。
 
 <a id="game-tools-tabs"></a>
 ## 「游戏工具」标签页
 
-`ui-game-tools` 行挂载 [`@deepseek-ai/dsh-client-ui-game-tools`](../../packages/gamedev/ui-game-tools/README.zh.md)：一个 Host 半区为空的浏览器插件，在用户查找插件的地方列出这九个工具。「插件」页面（「设置 › 插件」也会打开它）在「已安装」之后显示一个「游戏工具」标签页。该标签页列出 ambientCG、Blender、ElevenLabs、游戏扩展、GIMP、Godot、Nano Banana、Poly Haven 与 SuperCollider，显示各包元信息中的标志、标题与描述，以及各行的 Loader 状态。该标签页在首次渲染之前不调用任何 Remote。
+`ui-game-tools` 行挂载 [`@deepseek-ai/dsh-client-ui-game-tools`](../../packages/gamedev/ui-game-tools/README.zh.md)：一个 Host 半区为空的浏览器插件，在用户查找插件的地方列出其中八个工具。「插件」页面（「设置 › 插件」也会打开它）在「已安装」之后显示一个「游戏工具」标签页。该标签页列出 ambientCG、Blender、ElevenLabs、游戏扩展、GIMP、Nano Banana、Poly Haven 与 SuperCollider，但不列出[游戏引擎](#game-engines)，它们在「设置 › 通用」中打开和关闭；只有当 Godot 的行处于关闭状态时（旧版本可能留下这种状态），它才会列出 Godot。它显示各包元信息中的标志、标题与描述，以及各行的 Loader 状态。该标签页在首次渲染之前不调用任何 Remote。
 
 在「插件」页面上，只要 Host 管理着 profile，profile 挂载的每个工具都有一个开关。开关以工具的 Loader 条目 id 调用 `pluginManager.setPluginEnabled`：关闭工具时把 `- id: <row>` 与 `disabled: true` 写入 profile patch，这也是用户可以手写的覆盖项；开启工具时删除不含其他内容的覆盖项。[插件管理器](../../packages/boot/plugin-manager/README.zh.md#use-this-package)随即应用更改，或报告更改需要重启后才生效，或报告更高优先级的 patch 覆盖了它。
 
@@ -442,8 +455,9 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 | 工具 | provider | 调用如何执行 |
 |---|---|---|
-| `search_game_tools`、`call_game_tool`、`create_game_project` | `game-mcp` | 服务器搜索各 provider 的工具及其就绪状态、按名调用其中一个，或像「创建游戏项目」对话框那样通过 `gameProjectController` 创建游戏项目，不创建 Session，并接受 `model`，即 agent 自身 AI 模型的名称，用于游戏的制作信息；新项目的结果末尾附上该行的 `newGameGuidance` |
+| `search_game_tools`、`call_game_tool`、`create_game_project` | `game-mcp` | 服务器搜索各 provider 的工具及其就绪状态、按名调用其中一个，或像「创建游戏项目」对话框那样通过 `gameProjectController` 创建游戏项目，不创建 Session，并接受 `model`，即 agent 自身 AI 模型的名称，用于游戏的制作信息；新项目的结果说明如何用每个已提供工具的游戏引擎开始游戏，末尾附上该行的 `newGameGuidance` |
 | `godot_*` | `godot`，经由 [`src/mcp.ts`](../../packages/gamedev/godot/src/mcp.ts) 中的 `godotMcpProvider` | Session 自身的工具定义，由 `godotToolDefinitions` 构建并改用面向绝对项目路径的措辞，为已连接 agent 的 Session 执行；截图以 PNG 字节返回，`godot_run` 与 `godot_play` 还接受 `model`，即 agent 自身 AI 模型的名称，用于游戏的制作信息 |
+| `unreal_*` | `unreal`，经由 [`src/mcp.ts`](../../packages/gamedev/unreal/src/mcp.ts) 中的 `unrealMcpProvider` | Session 自身的工具定义，用于该连接 agent 以绝对路径指定的项目所对应的 Session，其中 `unreal_project` 在已有的文件夹中创建项目；图片作为图像字节返回 |
 | `polyhaven_*` | `polyhaven`，经由 [`src/mcp.ts`](../../packages/gamedev/polyhaven/src/mcp.ts) 中的 `polyHavenMcpProvider` | Session 自身的工具定义，不需要 Session；预览图以 JPEG 字节返回，下载需要绝对路径的文件夹 |
 | `ambientcg_*` | `ambientcg`，经由 [`src/mcp.ts`](../../packages/gamedev/ambientcg/src/mcp.ts) 中的 `ambientCgMcpProvider` | 与 Poly Haven 工具相同，用 kit 中的同一个辅助函数构建，只是当 ambientCG 只提供 PNG 格式的素材缩略图时，预览图以 PNG 字节返回 |
 | `asset_search`、`asset_sheet`、`asset_view` | `asset`，经由 [`src/mcp.ts`](../../packages/gamedev/game-assets/src/mcp.ts) 中的 `assetMcpProvider` | Session 自身的工具定义，用于所连接 agent 以 `project` 指定的游戏项目的 Session；由 WASD Engine 的窗口绘制 `asset_view` 的图片，`asset_sheet` 在 Host 上绘制、不需要窗口，并且因为要写入图片而不是只读的；图片以图片字节返回 |
@@ -458,11 +472,11 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 | `feedback_send` | `feedback`，经由 [`src/mcp.ts`](../../packages/gamedev/agent-feedback/src/mcp.ts) 中的 `feedbackMcpProvider` | Session 自身带有 `model` 的工具定义，不需要 Session；提供方加入调用方 agent 的客户端，反馈发送到 WASD Engine 已登录的网站 |
 | `blender_*`、`gimp_*`、`supercollider_*` | `blender`、`gimp`、`supercollider`，经由 [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.zh.md) 中的 `offerAppTools` | MCP 客户端注册的 `mcp__wasd_blender__*`、`mcp__wasd_gimp__*` 与 `mcp__wasd_supercollider__*` 定义，其结果连同图像一起转交；调用以该 agent 与调用中 `session` 名称同名的 Session 运行，或不带 Session 运行 |
 
-插件在自身生命周期内通过 `ctx.gameMcp.provide()` 贡献工具，服务器只在 provider 的前缀下列出工具。工具定义以服务器自己的执行上下文运行，因此 harness 的工具策略（例如批准提示）不适用；由已连接 agent 的 harness 应用它自己的策略。
+插件在自身生命周期内通过 `ctx.gameMcp.provide()` 贡献工具，服务器只在 provider 的前缀下列出工具。游戏引擎的 provider 在用户用该引擎制作游戏期间存在，它还提供 `engine`，即服务器的指令、`create_game_project` 的结果与设置提示词用来告诉 agent 如何用它开始游戏的文字。带有 `when` 的引擎（例如 Unreal Engine）用于其 `when` 写明的游戏，不带 `when` 的 Godot 用于其他所有游戏。工具定义以服务器自己的执行上下文运行，因此 harness 的工具策略（例如批准提示）不适用；由已连接 agent 的 harness 应用它自己的策略。
 
-**Session。** `create_game_project` 注册一个不含 Session 的新游戏项目，窗口把它列在「游戏项目」下。每次 Godot 调用都以绝对路径指定项目，或沿用该 agent 上一次的项目。除非已有注册的游戏项目包含该文件夹，服务器会把该文件夹注册为游戏项目，并在该项目中解析该 agent 的 Session，首次使用时创建；位于服务器 `temporaryFolders` 中的文件夹（默认是系统的临时文件夹，其中存放 Claude Code 的 scratchpad 这类一次性工作）不会被注册，Session 在该文件夹中工作，不属于任何游戏项目，而 `create_game_project` 拒绝位于其中的位置（[临时文件夹](../../packages/gamedev/game-mcp/README.zh.md#temporary-folders)）。每个 agent 与游戏项目对应一个 Session，agent 的调用每给出一个 `session` 名称就再对应一个，因此共用同一连接的 agent（例如同一会话的多个子 agent）能运行各自的游戏；这些 Session 都记录在 `<dataRoot>/sessions.json` 中。游戏在这个 Session 中运行，因此它的运行、日志与 Game 标签页都与普通 Session 相同，用户可以在其中观看、暂停和游玩。Blender、GIMP 与 SuperCollider 工具也接受 `session` 与 `project`：给出名称的调用在同一个 Session 中运行，因而使用该 Session 自己的工作进程；未给出 `session` 的调用则共用每个应用的一个工作进程（[连接的 agent 的 Session](../../packages/gamedev/app-mcp/README.zh.md#connected-agents-sessions)）。
+**Session。** `create_game_project` 注册一个不含 Session 的新游戏项目，窗口把它列在「游戏项目」下。每次 Godot 或 Unreal 调用都以绝对路径指定项目，或沿用该 agent 上一次的项目。除非已有注册的游戏项目包含该文件夹，服务器会把该文件夹注册为游戏项目，并在该项目中解析该 agent 的 Session，首次使用时创建；位于服务器 `temporaryFolders` 中的文件夹（默认是系统的临时文件夹，其中存放 Claude Code 的 scratchpad 这类一次性工作）不会被注册，Session 在该文件夹中工作，不属于任何游戏项目，而 `create_game_project` 拒绝位于其中的位置（[临时文件夹](../../packages/gamedev/game-mcp/README.zh.md#temporary-folders)）。每个 agent 与游戏项目对应一个 Session，agent 的调用每给出一个 `session` 名称就再对应一个，因此共用同一连接的 agent（例如同一会话的多个子 agent）能运行各自的游戏；这些 Session 都记录在 `<dataRoot>/sessions.json` 中。游戏在这个 Session 中运行，因此它的运行、日志与 Game 标签页都与普通 Session 相同，用户可以在其中观看、暂停和游玩。Blender、GIMP 与 SuperCollider 工具也接受 `session` 与 `project`：给出名称的调用在同一个 Session 中运行，因而使用该 Session 自己的工作进程；未给出 `session` 的调用则共用每个应用的一个工作进程（[连接的 agent 的 Session](../../packages/gamedev/app-mcp/README.zh.md#connected-agents-sessions)）。
 
-**窗口。** `godot_run` 与 `godot_play` 携带 Session id 发出 Host 事件 `game-mcp/reveal`。Remote 事件白名单把它转发给每个可以读取该 Session 的窗口，`ui-game-mcp` 行的浏览器插件 [`@deepseek-ai/dsh-client-ui-game-mcp`](../../packages/gamedev/ui-game-mcp/README.zh.md) 随即在其中打开该 Session；之后 Game 标签页会像对待任何由 agent 启动的运行一样为这次运行打开。
+**窗口。** `godot_run`、`godot_play`、`unreal_run` 与 `unreal_play` 携带 Session id 发出 Host 事件 `game-mcp/reveal`。Remote 事件白名单把它转发给每个可以读取该 Session 的窗口，`ui-game-mcp` 行的浏览器插件 [`@deepseek-ai/dsh-client-ui-game-mcp`](../../packages/gamedev/ui-game-mcp/README.zh.md) 随即在其中打开该 Session；之后 Game 标签页会像对待任何由 agent 启动的运行一样为这次运行打开。
 
 **搭配其他智能体。** 桌面引导会询问用户如何制作游戏；选择「搭配其他智能体」时，`ui-settings-account` 的进度保存 `workflow` 为 `agent`，之后可在 设置 › 其他智能体 中更改。该值为 `agent` 期间，`ui-game-mcp` 以[项目视图](../../packages/gamedev/ui-game-mcp/README.zh.md#the-projects-view)代替对话：按最近活动由近到远列出游戏项目，每个项目带有 `game-mcp.projects.actions` slot 的条目。点击项目的方块或侧栏中的游戏会打开其 Session 并展开该 Session 的右栏，因为视图遮住了对话标题栏，而展开已收起右栏的按钮就在标题栏中。`godot` 添加「试玩」，显示项目的 Session 及其「游戏」标签页并启动游戏；`wasd-plugins` 添加「导出 / 分享」，`devlog` 添加「制作开发日志」，它们的对话框不向 Session 发送提示，而是按固定规则为已连接的 agent 生成提示词，并以项目文件夹作为工具的 `project`。
 
@@ -509,7 +523,7 @@ fork 的 [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine
 
 ## Remote 类型
 
-`godot` Remote 方法列在生成的 Cordis API 一节中；它们的第一个参数是普通的 `SessionId`，不需要存活的 Agent：`follow`、`stop`、`control` 与 `input` 作用于该 Session 的当前运行，`godot.run` 则像提示词那样，通过 `ctx.sessionController.resolveAgent` 恢复没有存活 Agent 的 Session，并传递其拒绝，例如 `session/not-found` 与 `session/writer-held`；`installRuntime` 不接受 Session。这些方法的类型位于浏览器安全的 [`src/types.ts`](../../packages/gamedev/godot/src/types.ts)。[LiveShare](liveshare.zh.md) 把每个 `godot/*` 端点归类为仅限所有者（`owner-only`），并且从不向共享查看者提供 `godot` 命名空间。
+`godot` Remote 方法列在生成的 Cordis API 一节中；它们的第一个参数是普通的 `SessionId`，不需要存活的 Agent：`follow`、`stop`、`control` 与 `input` 作用于该 Session 的当前运行，`godot.run` 则像提示词那样，通过 `ctx.sessionController.resolveAgent` 恢复没有存活 Agent 的 Session，并传递其拒绝，例如 `session/not-found` 与 `session/writer-held`；`installRuntime` 不接受 Session，而是接受引擎的类型：`libgodot` 或[其他引擎](#game-engines)的类型。这些方法的类型位于浏览器安全的 [`src/types.ts`](../../packages/gamedev/godot/src/types.ts)。[LiveShare](liveshare.zh.md) 把每个 `godot/*` 端点归类为仅限所有者（`owner-only`），并且从不向共享查看者提供 `godot` 命名空间。
 
 `GodotRunRequest` 启动或重新启动该 Session 的游戏：
 
@@ -536,21 +550,22 @@ fork 的 [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine
 | `width`、`height` | 游戏窗口尺寸，在游戏报告后提供 |
 | `fps`、`frame`、`mouseMode` | 最新 `status` 消息中的值；`mouseMode` 是 Godot 的 `Input.MouseMode`：0 可见、1 隐藏、2 捕获、3 限制在窗口内、4 限制在窗口内且隐藏 |
 | `renderer` | 渲染驱动与渲染方法，例如 `metal / forward_plus` |
-| `muted`、`windowless`、`runtime` | 是否静音、是否无窗口渲染，以及运行时类型 `libgodot` 或 `executable` |
+| `muted`、`windowless`、`runtime` | 是否静音、是否无窗口渲染，以及运行时类型：`libgodot`，或其他引擎的 `unreal` |
 | `layer` | 无窗口 macOS 运行的 `GodotRunLayer`，在游戏报告后、且 LibGodot 构建发布了它时提供：同一登录会话中的进程借以用 CALayerHost 显示游戏图层的 CAContext `context`，以及每个图层点对应的游戏窗口像素数 `scale` |
 | `exitCode`、`signal` | 进程如何结束 |
 | `message` | 失败或崩溃的说明，附带进程输出的末尾 |
 | `errorCount`、`warningCount` | 该运行的错误级条目数与警告条目数 |
 | `startedAt` | 启动时间，单位为自 epoch 起的毫秒数 |
 
-`GodotRuntimeView` 描述运行时的可用性：
+`GodotRuntimeView` 描述引擎的就绪程度。其他引擎的视图在每种状态下都以 `kind` 写明该引擎，Godot 的视图只在 `ready` 时写明：
 
 | `state` | 含义与字段 |
 |---|---|
-| `ready` | 有运行时可以解析：`kind`、`windowless`，托管运行时还带其 Godot `version` |
-| `missing` | 没有可以解析的运行时，可以安装托管运行时；`message` 说明如何安装 |
-| `installing` | 安装正在进行；报告进度后，`progress` 含其 `phase`（`downloading`、`verifying` 或 `extracting`）、`completedBytes` 与 `totalBytes` |
+| `ready` | 引擎可以运行游戏：`windowless`、`commandModifier`（Host 上「粘贴」等快捷键的修饰键），以及引擎的 `version`；由 `runnerPath` 与 `libgodotPath` 指定的 Godot 运行时没有它 |
+| `missing` | 可以安装 Godot 的托管运行时，或其他引擎缺少内容，例如需要用户安装该引擎；`message` 说明应怎么做 |
+| `installing` | 安装正在进行；报告进度后，`progress` 含其 `phase`（`downloading`、`verifying`、`extracting` 或 `preparing`）、`completedBytes` 与 `totalBytes` |
 | `failed` | 上一次安装失败，或某个已配置的路径不可用；`message` 说明原因 |
+| `unsupported` | 引擎没有适用于这台电脑的构建；`message` 说明原因 |
 
 `GodotFollowItem` 是 follow 流中的一项：
 
@@ -568,12 +583,12 @@ fork 的 [`telemetry.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine
 | 错误码 | 详情 | 触发条件 |
 |---|---|---|
 | `godot/no-project` | `directory` | 没有与请求匹配的 `project.godot`，或其 `scene` 既不是已存在的 `res://` 文件，也不是 `uid://` 引用 |
-| `godot/runtime-unavailable` | `message` | 没有可以解析的运行时，或某个已配置的运行时路径不可用 |
+| `godot/runtime-unavailable` | `message` | 没有可以解析的运行时、某个已配置的运行时路径不可用，或没有插件注册所请求的引擎 |
 | `godot/not-running` | 无 | Session 没有运行，或其游戏不接受请求 |
 | `godot/stale-run` | `runId` | `input` 指向的运行不是该 Session 的当前运行 |
 | `godot/too-many-runs` | `limit` | 其他 Session 的游戏（包括仍在停止的已关闭 Session 的游戏）已占满运行上限，且其中没有由 agent 启动并已闲置 `idleRunStopMs` 的游戏；agent 的启动要等 `runSlotWaitMs` 之后才这样失败 |
 | `godot/low-memory` | `availableBytes`、`requiredBytes` | 运行启动时电脑的可用内存少于 `minAvailableMemoryBytes`；agent 的启动要等 `memoryWaitMs` 之后才这样失败 |
-| `godot/request-failed` | `message` | 游戏拒绝了请求，或没有及时回答，或项目设置为 C# 且含有 C# 脚本 |
+| `godot/request-failed` | `message` | 游戏拒绝了请求，或没有及时回答，或项目设置为 C# 且含有 C# 脚本，或其他引擎的插件无法完成请求 |
 
 无效的输入事件、窗口尺寸与单步帧数会以 `gateway/bad-request` 失败。
 
@@ -662,6 +677,74 @@ allowedEntries(): readonly GameAddon[]
 
 Source: [`packages/gamedev/game-addons/src/index.ts`](../../packages/gamedev/game-addons/src/index.ts)
 
+<a id="ctxgameengines--gameengines"></a>
+
+### `ctx.gameEngines` — `GameEngines`
+
+Host owner of the choice of game engines and of their installation.
+
+```ts cordis-catalog
+/**
+ * Register how an engine installs. A chosen engine that is missing starts to install at once.
+ * @param provider - the engine's installation.
+ * @returns the disposer that withdraws it.
+ * @throws {Error} when a provider of the same engine is registered.
+ */
+provide(provider: GameEngineProvider): () => void
+
+/**
+ * The engines the user chose.
+ * @returns them in display order, or undefined before a choice.
+ */
+chosen(): readonly GameEngineId[] | undefined
+
+/**
+ * Whether agents get the engine's tools: the user chose it, or chose nothing yet and the engine is Godot.
+ * @param id - the engine.
+ * @returns whether its plugin offers its tools.
+ */
+offers(id: GameEngineId): boolean
+
+/**
+ * Follow the choice and the engines for the window.
+ * @param signal - stream cancellation.
+ * @returns the current view, then the view after each change, until cancelled or the plugin is disposed.
+ */
+@Remote({ mode: 'stream' }) async* follow(signal: AbortSignal): AsyncIterable<GameEnginesView>
+
+/**
+ * Save the engines the user builds games with. Each one that is missing installs at once, and agents get the tools
+ * of exactly these engines from their next step on.
+ * @param engines - at least one engine.
+ * @returns once the choice is saved.
+ * @throws {RemoteError} `gateway/bad-request` for no engine, and `game-engines/settings-unavailable` when the Host
+ *   runs no Settings service or the plugin has no profile entry.
+ */
+@Remote async choose(engines: GameEngineId[]): Promise<void>
+
+/**
+ * Install an engine, or join its running installation, such as again after one failed.
+ * @param id - the engine.
+ * @param signal - ends this wait; the installation continues.
+ * @returns the engine once the installation settled.
+ * @throws {RemoteError} `gateway/bad-request` for an engine that no plugin provides.
+ */
+@Remote async installEngine(id: GameEngineId, signal: AbortSignal): Promise<GameEngineView>
+
+/**
+ * Record that the user accepted the license of an engine that WASD Engine installs itself, and install the engine.
+ * @param id - the engine.
+ * @param version - the version of the license that the user read, from the engine's view.
+ * @param signal - ends this wait; the installation continues.
+ * @returns the engine once the installation settled.
+ * @throws {RemoteError} `gateway/bad-request` for an engine that no plugin provides, one without a license to
+ *   accept, and another version than the engine's current license.
+ */
+@Remote async acceptTerms(id: GameEngineId, version: string, signal: AbortSignal): Promise<GameEngineView>
+```
+
+Source: [`packages/gamedev/game-engines/src/index.ts`](../../packages/gamedev/game-engines/src/index.ts)
+
 <a id="ctxgamemcp--gamemcpserver"></a>
 
 ### `ctx.gameMcp` — `GameMcpServer`
@@ -725,8 +808,44 @@ Host owner of Godot runs: tools for the agent, a Remote for the Game tab, and th
 
 ```ts cordis-catalog
 /**
+ * Register another engine, whose games then run in the Game tab as Godot's do. For other Host plugins.
+ * @param provider - how the engine finds, starts, and installs.
+ * @returns the disposer that withdraws it; its running games go on.
+ * @throws {Error} when a provider of the same engine is registered.
+ */
+registerEngine(provider: GameEngineProvider): () => void
+
+/**
+ * The Session's game, log, and screenshot state, for another engine's own tools.
+ * @param agent - the Session's live Agent.
+ * @returns the state, whose `run` may be a game of any engine.
+ * @throws {GodotSessionError} when the Agent is not live.
+ */
+session(agent: Agent): GodotSession
+
+/**
+ * Start or restart the Session's game with another engine, for that engine's own tools, and wait until it runs or
+ * has ended.
+ * @param agent - the Session's live Agent.
+ * @param kind - the engine, which a plugin registered.
+ * @param request - project, map, picture size, and arguments; without `muted`, `agentRunsMuted` decides.
+ * @param signal - cancellation; it ends the wait, and the game goes on for the Session.
+ * @returns the run.
+ * @throws {GodotUnavailableError} when no plugin registered the engine.
+ * @throws what the engine's `open` throws when it cannot start the game.
+ */
+async startGame(agent: Agent, kind: OtherEngineKind, request: GodotRunRequest, signal: AbortSignal): Promise<GodotRun>
+
+/**
+ * Stop the Session's game, whichever engine runs it, for another engine's own tools.
+ * @param agent - the Session's live Agent.
+ * @returns after the game ended.
+ */
+async stopGame(agent: Agent): Promise<void>
+
+/**
  * Follow the Session's game for the Game tab, without resuming the Session: a Session without a live Agent
- * reports no run until its Agent starts one.
+ * reports no run until its Agent starts one. The runtime is that of the engine whose project the Session's folder holds.
  * @param sessionId - followed Session.
  * @param signal - stream cancellation.
  * @returns a snapshot, then run, log, and runtime changes until cancelled or the plugin is disposed.
@@ -781,17 +900,18 @@ Host owner of Godot runs: tools for the agent, a Remote for the Game tab, and th
 @Remote({ mode: 'stream' }) async * view(sessionId: SessionId, runId: string, signal: AbortSignal): AsyncIterable<GodotViewItem>
 
 /**
- * Install the managed LibGodot runtime, or join the install already running.
+ * Install a missing runtime, or join the install already running.
+ * @param kind - the runtime that the Game tab reports missing.
  * @param signal - stops this wait; the install continues.
- * @returns the runtime view after the install settled.
+ * @returns the runtime view after the install settled; `godot/runtime-unavailable` when no plugin runs games of `kind`.
  */
-@Remote async installRuntime(signal: AbortSignal): Promise<GodotRuntimeView>
+@Remote async installRuntime(kind: GodotRuntimeKind, signal: AbortSignal): Promise<GodotRuntimeView>
 
 /**
- * Export a project for the Web with the built-in runtime: a single-threaded build without GDExtensions that any
- * static web server can serve and any page can frame. The Desktop app ships the Web template; elsewhere the first
- * export downloads it. The export, which imports the project, waits until the project's import steps and checks in
- * this Host have ended. For other plugins on the Host; the Game tab does not call it.
+ * Export a project for the Web with WASD Engine's Godot runtime: a single-threaded build without GDExtensions that any
+ * static web server can serve and any page can frame. The first export downloads the Web template, about 10 MB, unless
+ * the install for the choice of game engines did. The export, which imports the project, waits until the project's
+ * import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.
  * @param request - absolute project folder and output folder.
  * @param signal - cancellation; it stops the export process.
  * @returns the exported files.
@@ -819,14 +939,14 @@ async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<Go
 async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<GodotWebCheck>
 
 /**
- * Export a project for one desktop platform with the built-in runtime: one ZIP file named after the game, holding the
- * 64-bit x86 Windows executable with the game's pack embedded, or the universal macOS application bundle signed ad
- * hoc. The build opens full screen when the project's stretch mode, `display/window/stretch/mode`, is `canvas_items` or
- * `viewport`, unless the project sets `display/window/size/mode` or makes the window borderless, transparent, or always
- * on top; otherwise it opens the project's window. The first export for a platform downloads its template, about 37 MB
- * for Windows and 118 MB for macOS. While the export runs, the project imports the VRAM compression formats the
- * platform needs. The export, which imports the project, waits until the project's import steps and checks in this
- * Host have ended. For other plugins on the Host; the Game tab does not call it.
+ * Export a project for one desktop platform with WASD Engine's Godot runtime: one ZIP file named after the game,
+ * holding the 64-bit x86 Windows executable with the game's pack embedded, or the universal macOS application bundle
+ * signed ad hoc. The build opens full screen when the project's stretch mode, `display/window/stretch/mode`, is
+ * `canvas_items` or `viewport`, unless the project sets `display/window/size/mode` or makes the window borderless,
+ * transparent, or always on top; otherwise it opens the project's window. The first export for a platform downloads its
+ * template, about 37 MB for Windows and 118 MB for macOS. While the export runs, the project imports the VRAM
+ * compression formats the platform needs. The export, which imports the project, waits until the project's import steps
+ * and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.
  * @param request - absolute project folder, platform, and output folder.
  * @param signal - cancellation; it stops the export process.
  * @returns the exported ZIP file.
@@ -838,8 +958,8 @@ async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<Godo
 async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport>
 
 /**
- * Export a project for one mobile platform with the built-in runtime: for Android, one APK file named after the game
- * for 64-bit ARM phones and tablets, signed with this computer's Android key, which the first Android export
+ * Export a project for one mobile platform with WASD Engine's Godot runtime: for Android, one APK file named after the
+ * game for 64-bit ARM phones and tablets, signed with this computer's Android key, which the first Android export
  * generates; for iOS, an Xcode project that builds the app on a Mac, signed for the request's Team ID, else the one
  * team of the Mac's Apple Development certificates, else none, so that Xcode asks. An Android export first finds a
  * JDK and the Android SDK (`androidJavaPath`, `androidSdkPath`). The first export for a platform downloads its
@@ -859,10 +979,10 @@ async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Pr
 async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Promise<GodotMobileExport>
 
 /**
- * Export a project as a Linux x86_64 dedicated server with the built-in runtime: one executable, `server.x86_64`,
- * with the pack embedded and the visuals of every resource stripped, which a game server host starts with
- * `--headless`. The first export downloads the Linux release template. Like a Web export, the export waits until the
- * project's import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not
+ * Export a project as a Linux x86_64 dedicated server with WASD Engine's Godot runtime: one executable,
+ * `server.x86_64`, with the pack embedded and the visuals of every resource stripped, which a game server host starts
+ * with `--headless`. The first export downloads the Linux release template. Like a Web export, the export waits until
+ * the project's import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not
  * call it.
  * @param request - absolute project folder and output folder.
  * @param signal - cancellation; it stops the export process.
@@ -909,11 +1029,12 @@ async record(agent: Agent, request: GodotRecordRequest, signal: AbortSignal): Pr
 /**
  * Import a project with the editor's headless import step, which also loads its enabled editor plugins, for other
  * Host plugins such as the game add-ons installer; the Game tab and the `godot_*` tools do not call it. The step
- * waits for a process slot and for the project's other import steps and checks in this Host.
+ * waits for an install of the runtime that the user chose, for a process slot, and for the project's other import
+ * steps and checks in this Host.
  * @param projectDir - absolute folder that holds `project.godot`.
  * @param signal - cancellation; it stops the import process.
  * @returns the errors and warnings it logged, with a warning when it did not end normally, or undefined when no Godot
- *   runtime is installed.
+ *   runtime is there and none could be installed.
  * @throws {GodotProjectError} without `project.godot` in the folder.
  * @throws {GodotScriptError} when the import cannot start.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the import starts.
@@ -961,7 +1082,8 @@ Owner of the versions saved around agent turns, the `projectHistory` Remote, and
 @Remote async changes(directory: string, version: string, signal: AbortSignal): Promise<ChangedFileView[]>
 
 /**
- * Restore a version of a game project, or some of its files, after saving the current files as a version.
+ * Restore a version of a game project, or some of its files, after saving the current files as a version. Answers
+ * once the project's agents have the note about the changed files, or after `noteWaitMs`.
  * @param directory - absolute path of the project folder.
  * @param version - the version's id.
  * @param paths - the files to restore, with `/` separators; null restores every file.
@@ -975,7 +1097,8 @@ Owner of the versions saved around agent turns, the `projectHistory` Remote, and
 
 /**
  * Undo the changes of the turn a version ended, keeping later changes that combine with the undo, after saving the
- * current files as a version.
+ * current files as a version. Answers once the project's agents have the note about the changed files, or after
+ * `noteWaitMs`.
  * @param directory - absolute path of the project folder.
  * @param version - the id of the version that ended the turn.
  * @param signal - cancellation.
@@ -1324,6 +1447,26 @@ An agent asked to play a sound to the user; the windows that may read the Sessio
 ```
 
 Source: [`packages/gamedev/game-audio/src/types.ts`](../../packages/gamedev/game-audio/src/types.ts)
+
+<a id="game-engines-events"></a>
+
+### `game-engines/*` events
+
+<a id="game-engineschanged--emit"></a>
+
+#### `game-engines/changed` — emit
+
+The user's choice of game engines changed.
+
+```ts cordis-catalog
+/**
+ * The user's choice of game engines changed.
+ * @mode emit
+ */
+'game-engines/changed'(): void
+```
+
+Source: [`packages/gamedev/game-engines/src/index.ts`](../../packages/gamedev/game-engines/src/index.ts)
 
 <a id="game-mcp-events"></a>
 

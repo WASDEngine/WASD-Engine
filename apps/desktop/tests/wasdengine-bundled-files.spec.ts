@@ -1,24 +1,20 @@
 /**
- * The Desktop app ships the Web export template that the Godot plugin pins and the archives of the add-on catalog's
- * bundled entries, each checked against its pin, where the plugins look before they download.
+ * The Desktop app ships the archives of the add-on catalog's bundled entries, each checked against its pin, where the
+ * add-on manager looks before it downloads, and the source of WASD Engine's plugin for Unreal Engine as files on disk.
  */
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bundledArchivesDir } from '../../../packages/gamedev/game-addons/src/archive.ts'
-import { bundledTemplatesDir } from '../../../packages/gamedev/godot/src/export-template.ts'
 import { localMacOSPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
 import { stageAddonArchives } from '../scripts/wasdengine-addon-archives.ts'
 import { applyWasdengineBundledFiles, BUNDLED_FILES_ASAR_UNPACK } from '../scripts/wasdengine-builder-config.mjs'
 import { downloadVerified } from '../scripts/wasdengine-runtime-archive.ts'
-import { stageWebTemplate } from '../scripts/wasdengine-web-template.ts'
+import { GITHUB_UPDATE_SERVICE } from '../scripts/wasdengine-update-service.mjs'
 
 const posix = process.platform === 'win32' ? describe.skip : describe
-const RELEASE = 'https://github.com/WASDEngine/WASD-Engine/releases/download/web-template-9.9-test/'
-const ENTRY = 'templates/web_nothreads_release.zip'
-const TEMPLATE = Buffer.from('the Web template zip')
 const PACK = Buffer.from('the asset pack zip')
 const TOOL = Buffer.from('the code add-on zip')
 
@@ -37,14 +33,14 @@ function sha256(data: Buffer): string {
   return createHash('sha256').update(data).digest('hex')
 }
 
-/** A prepared dsh tree with the Godot, add-on, and Web app packages, and a catalog of one bundled and one other entry. */
+/** A prepared dsh tree with the add-on and Web app packages, and a catalog of one bundled and one other entry. */
 async function dshTree(entries: Record<string, object> = {
   'asset-pack': { bundled: true, archive: { url: 'https://assets.example.test/pack.zip', sha256: sha256(PACK), bytes: PACK.length } },
   'code-tool': { archive: { url: 'https://code.example.test/tool.zip', sha256: sha256(TOOL), bytes: TOOL.length } },
 }): Promise<string> {
   const dsh = join(root, 'dsh')
   const modules = join(dsh, 'node_modules', '@deepseek-ai')
-  for (const name of ['dsh-godot', 'dsh-game-addons', 'dsh-web-app']) {
+  for (const name of ['dsh-game-addons', 'dsh-web-app']) {
     await mkdir(join(modules, name), { recursive: true })
     await writeFile(join(modules, name, 'package.json'), '{}')
   }
@@ -58,24 +54,6 @@ async function dshTree(entries: Record<string, object> = {
   return dsh
 }
 
-/** A repository whose Godot plugin source pins the template, and a local release folder that holds it. */
-async function templateRelease(
-  manifest: object = { template: { entry: ENTRY, bytes: TEMPLATE.length, sha256: sha256(TEMPLATE) } }, file = TEMPLATE,
-): Promise<{ readonly repository: string; readonly local: string }> {
-  const repository = join(root, 'repository')
-  await mkdir(join(repository, 'packages', 'gamedev', 'godot', 'src'), { recursive: true })
-  await writeFile(join(repository, 'packages', 'gamedev', 'godot', 'src', 'index.ts'), [
-    `    webTemplateArchiveUrl: z.string().default('${RELEASE}web-template-9.9-test.tpz'),`,
-    `    webTemplateEntry: z.string().default('${ENTRY}'),`,
-    `    webTemplateSha256: z.string().pattern(/^[0-9a-f]{64}$/u).default('${sha256(TEMPLATE)}'),`,
-  ].join('\n'))
-  const local = join(root, 'release')
-  await mkdir(local, { recursive: true })
-  await writeFile(join(local, 'manifest.json'), JSON.stringify(manifest))
-  await writeFile(join(local, 'web_nothreads_release.zip'), file)
-  return { repository, local }
-}
-
 /** A fetch that serves fixed bodies by URL and records each request's URL and User-Agent. */
 function serve(bodies: Readonly<Record<string, string | Buffer>>): { readonly requests: { url: string; agent: string | undefined }[] } {
   const requests: { url: string; agent: string | undefined }[] = []
@@ -87,50 +65,6 @@ function serve(bodies: Readonly<Record<string, string | Buffer>>): { readonly re
   })
   return { requests }
 }
-
-posix('Web export template staging', () => {
-  it('ships the pinned template from a local release folder where the Godot plugin looks before downloading', async () => {
-    const { repository, local } = await templateRelease()
-    const dsh = await dshTree()
-    const shipped = await stageWebTemplate(dsh, { WASD_WEB_TEMPLATE_DIR: local }, repository)
-    const plugin = join(dsh, 'node_modules', '@deepseek-ai', 'dsh-godot')
-    expect(shipped).toEqual({ sha256: sha256(TEMPLATE), path: join(bundledTemplatesDir(plugin), `${sha256(TEMPLATE)}.zip`) })
-    expect(await readFile(shipped!.path)).toEqual(TEMPLATE)
-    expect((await stat(shipped!.path)).mode & 0o777).toBe(0o644)
-    expect(await readdir(dirname(shipped!.path))).toEqual([`${sha256(TEMPLATE)}.zip`])
-  })
-
-  it('downloads the manifest and the template from the release of the pin', async () => {
-    const { repository } = await templateRelease()
-    const manifest = JSON.stringify({ template: { entry: ENTRY, bytes: TEMPLATE.length, sha256: sha256(TEMPLATE) } })
-    const { requests } = serve({ [`${RELEASE}manifest.json`]: manifest, [`${RELEASE}web_nothreads_release.zip`]: TEMPLATE })
-    const shipped = await stageWebTemplate(await dshTree(), {}, repository)
-    expect(await readFile(shipped!.path)).toEqual(TEMPLATE)
-    expect(requests.map(request => request.url)).toEqual([`${RELEASE}manifest.json`, `${RELEASE}web_nothreads_release.zip`])
-  })
-
-  it.each([
-    ['a manifest that lists another template', { template: { entry: ENTRY, bytes: TEMPLATE.length, sha256: '0'.repeat(64) } }, TEMPLATE, /does not list the Web export template/u],
-    ['a manifest without the template size', { template: { entry: ENTRY, sha256: sha256(TEMPLATE) } }, TEMPLATE, /does not list the Web export template/u],
-    [
-      'a template that differs from the pin', { template: { entry: ENTRY, bytes: TEMPLATE.length, sha256: sha256(TEMPLATE) } },
-      Buffer.from('another zip of length 20'.slice(0, TEMPLATE.length)), /does not match the SHA-256 its manifest lists/u,
-    ],
-  ])('refuses %s and ships nothing', async (_case, manifest, file, message) => {
-    const { repository, local } = await templateRelease(manifest, file)
-    const dsh = await dshTree()
-    await expect(stageWebTemplate(dsh, { WASD_WEB_TEMPLATE_DIR: local }, repository)).rejects.toThrow(message)
-    const folder = bundledTemplatesDir(join(dsh, 'node_modules', '@deepseek-ai', 'dsh-godot'))
-    expect(await readdir(folder).catch(() => [])).toEqual([])
-  })
-
-  it('leaves the template out of an unsigned build that asks to, and stops a signed one', async () => {
-    const { repository } = await templateRelease()
-    const dsh = await dshTree()
-    expect(await stageWebTemplate(dsh, { WASD_WEB_TEMPLATE_BUNDLE: '0', DSH_DESKTOP_UNSIGNED: '1' }, repository)).toBeUndefined()
-    await expect(stageWebTemplate(dsh, { WASD_WEB_TEMPLATE_BUNDLE: '0' }, repository)).rejects.toThrow(/a signed build ships the Web export template/u)
-  })
-})
 
 posix('add-on archive staging', () => {
   it('ships the archives of bundled entries from a local folder where the add-on manager looks before downloading', async () => {
@@ -279,28 +213,34 @@ describe('verified downloads', () => {
 })
 
 describe('bundled file packaging hooks', () => {
-  it('keeps the shipped template and archives outside app.asar, in the folders the plugins read, in the ordinary release entry', async () => {
+  it('keeps the shipped archives and Unreal Engine plugin source outside app.asar, in the folders the plugins read, in the ordinary release entry', async () => {
     expect(applyWasdengineBundledFiles({ asarUnpack: ['first'] })).toEqual({ asarUnpack: ['first', ...BUNDLED_FILES_ASAR_UNPACK] })
-    const folder = (path: string) => path.split(/[\\/]/u).at(-1)
+    const archives = bundledArchivesDir(root).split(/[\\/]/u).at(-1)
     expect(BUNDLED_FILES_ASAR_UNPACK).toEqual([
-      `**/node_modules/@deepseek-ai/dsh-godot/${folder(bundledTemplatesDir(root))}/**/*`,
-      `**/node_modules/@deepseek-ai/dsh-game-addons/${folder(bundledArchivesDir(root))}/**/*`,
+      `**/node_modules/@deepseek-ai/dsh-game-addons/${archives}/**/*`,
+      '**/node_modules/@deepseek-ai/dsh-unreal/plugin/**/*',
     ])
-    const environment = { ...localMacOSPackageEnvironment({}), DSH_DESKTOP_TARGET_PLATFORM: 'darwin', DSH_DESKTOP_TARGET_ARCH: 'arm64' }
-    for (const [name, value] of Object.entries(environment)) if (value !== undefined) vi.stubEnv(name, value)
-    try {
-      const { default: createReleaseConfig } = await import('../electron-builder.config.mjs')
-      expect(createReleaseConfig().asarUnpack).toEqual(expect.arrayContaining([...BUNDLED_FILES_ASAR_UNPACK]))
-    } finally { vi.unstubAllEnvs() }
+    const unreal = JSON.parse(await readFile(new URL('../../../packages/gamedev/unreal/package.json', import.meta.url), 'utf8')) as { name: string; files: string[] }
+    expect(unreal.name).toBe('@deepseek-ai/dsh-unreal')
+    expect(unreal.files).toEqual(expect.arrayContaining(['plugin/*.uplugin', 'plugin/Source']))
+    const { default: createReleaseConfig } = await import('../electron-builder.config.mjs')
+    for (const target of [
+      { DSH_DESKTOP_TARGET_PLATFORM: 'darwin', DSH_DESKTOP_TARGET_ARCH: 'arm64' },
+      { DSH_DESKTOP_TARGET_PLATFORM: 'win32', DSH_DESKTOP_TARGET_ARCH: 'x64', DSH_DESKTOP_AUTO_UPDATE_ENV: GITHUB_UPDATE_SERVICE },
+    ]) {
+      for (const [name, value] of Object.entries({ ...localMacOSPackageEnvironment({}), ...target })) vi.stubEnv(name, value)
+      try {
+        expect(createReleaseConfig().asarUnpack, target.DSH_DESKTOP_TARGET_PLATFORM)
+          .toEqual(expect.arrayContaining([...BUNDLED_FILES_ASAR_UNPACK]))
+      } finally { vi.unstubAllEnvs() }
+    }
   })
 
-  it('stages both before prepare-dsh signs the dsh tree and writes its runtime descriptor', async () => {
+  it('stages the archives before prepare-dsh signs the dsh tree and writes its runtime descriptor', async () => {
     const prepare = await readFile(new URL('../scripts/prepare-dsh.ts', import.meta.url), 'utf8')
-    for (const step of ["'runtime:web-template', () => stageWebTemplate(DSH_OUTPUT_ROOT)", "'runtime:addon-archives', () => stageAddonArchives(DSH_OUTPUT_ROOT)"]) {
-      const at = prepare.indexOf(step)
-      expect(at, step).toBeGreaterThan(prepare.indexOf("'runtime:materialize-modules'"))
-      expect(at, step).toBeLessThan(prepare.indexOf("'sign:dsh-native'"))
-      expect(at, step).toBeLessThan(prepare.indexOf("'runtime:write-descriptor'"))
-    }
+    const staging = prepare.indexOf("'runtime:addon-archives', () => stageAddonArchives(DSH_OUTPUT_ROOT)")
+    expect(staging).toBeGreaterThan(prepare.indexOf("'runtime:materialize-modules'"))
+    expect(staging).toBeLessThan(prepare.indexOf("'sign:dsh-native'"))
+    expect(staging).toBeLessThan(prepare.indexOf("'runtime:write-descriptor'"))
   })
 })

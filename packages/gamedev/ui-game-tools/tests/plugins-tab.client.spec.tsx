@@ -18,13 +18,13 @@ import { en } from '../src/client/locales.ts'
 import {
   PluginsGameToolsTab, type PluginsGameToolsTabInjected, type PluginsGameToolsTabProps,
 } from '../src/client/PluginsGameToolsTab.tsx'
-import { BLENDER, change, entryId, GIMP, GODOT, inventory, plugins } from './fixtures.client.ts'
+import { BLENDER, change, entryId, GIMP, inventory, plugins, SUPERCOLLIDER } from './fixtures.client.ts'
 
 afterEach(cleanup)
 
 const LOCKED: PluginInfo = {
-  entryId: entryId('godot'), moduleName: GODOT.moduleName, enabled: true, fiberPhase: 'active', readOnlyReason: 'unaddressable',
-  meta: { title: 'Godot' },
+  entryId: entryId('supercollider'), moduleName: SUPERCOLLIDER.moduleName, enabled: true, fiberPhase: 'active', readOnlyReason: 'unaddressable',
+  meta: { title: 'SuperCollider' },
 }
 
 const MANAGED: GameToolsSnapshot = {
@@ -32,7 +32,7 @@ const MANAGED: GameToolsSnapshot = {
   tools: [
     { moduleName: BLENDER.moduleName, entry: BLENDER, control: { kind: 'switch' } },
     { moduleName: GIMP.moduleName, entry: GIMP, control: { kind: 'switch' } },
-    { moduleName: GODOT.moduleName, entry: LOCKED, control: { kind: 'locked', reason: 'unaddressable' } },
+    { moduleName: SUPERCOLLIDER.moduleName, entry: LOCKED, control: { kind: 'locked', reason: 'unaddressable' } },
   ],
 }
 
@@ -104,9 +104,9 @@ describe('PluginsGameToolsTab switches', () => {
 
   it('locks a switch the Host refuses, with its reason as hover text', () => {
     tab({ snapshot: MANAGED })
-    const godot = screen.getByRole('switch', { name: 'Enable Godot' })
-    expect(godot.hasAttribute('disabled')).toBe(true)
-    expect(godot.getAttribute('title')).toBe(en.lockedUnaddressable)
+    const locked = screen.getByRole('switch', { name: 'Enable SuperCollider' })
+    expect(locked.hasAttribute('disabled')).toBe(true)
+    expect(locked.getAttribute('title')).toBe(en.lockedUnaddressable)
   })
 
   it('offers no switch for a tool the profile does not mount', () => {

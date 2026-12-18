@@ -119,6 +119,9 @@ function tool(name: string): HTMLButtonElement {
   return found
 }
 
+/** The button that installs Godot, or undefined while the tab does not offer it. */
+const installButton = (): HTMLElement | undefined => screen.queryByRole('button', { name: t('action.install', { engine: 'Godot' }) }) ?? undefined
+
 /** The Play pill in the game view, or undefined while it is not shown. */
 function pill(): HTMLButtonElement | undefined {
   const toolbar = screen.getByRole('toolbar')
@@ -161,18 +164,18 @@ describe('GameTab connection', () => {
 describe('GameTab runtime', () => {
   it('offers the install while the runtime is missing and disables Play', async () => {
     const h = tab(live(state({ runtime: { state: 'missing', message: 'no runtime' } })))
-    expect(screen.getByText(en['runtime.missing'])).toBeTruthy()
+    expect(screen.getByText('Godot is not installed. Install it from the toolbar to play the project here.')).toBeTruthy()
     expect(tool(en['action.play']).disabled).toBe(true)
     expect(pill()).toBeUndefined()
-    fireEvent.click(button(en['action.install']))
-    expect(h.install).toHaveBeenCalledOnce()
+    fireEvent.click(button('Install Godot'))
+    expect(h.install).toHaveBeenCalledExactlyOnceWith('libgodot')
     await settle()
   })
 
   it('shows the failed install with its message and offers the install again', () => {
     tab(live(state({ runtime: { state: 'failed', message: 'checksum mismatch' } })))
     expect(screen.getByRole('alert').textContent).toBe('Godot could not be installed: checksum mismatch')
-    expect(button(en['action.install'])).toBeTruthy()
+    expect(installButton()).toBeDefined()
     cleanup()
     tab(live(state({ runtime: { state: 'failed' } })))
     expect(screen.getByRole('alert').textContent).toBe('Godot could not be installed: ')
@@ -182,15 +185,54 @@ describe('GameTab runtime', () => {
     [{ state: 'installing', progress: { phase: 'downloading', completedBytes: 45, totalBytes: 100 } }, 'Downloading Godot… 45%'],
     [{ state: 'installing', progress: { phase: 'downloading', completedBytes: 5, totalBytes: 0 } }, 'Downloading Godot… 0%'],
     [{ state: 'installing', progress: { phase: 'downloading', completedBytes: 200, totalBytes: 100 } }, 'Downloading Godot… 100%'],
-    [{ state: 'installing', progress: { phase: 'verifying', completedBytes: 100, totalBytes: 100 } }, en['runtime.verifying']],
-    [{ state: 'installing', progress: { phase: 'extracting', completedBytes: 100, totalBytes: 100 } }, en['runtime.extracting']],
-    [{ state: 'installing' }, en['runtime.installing']],
+    [{ state: 'installing', progress: { phase: 'verifying', completedBytes: 100, totalBytes: 100 } }, 'Verifying Godot…'],
+    [{ state: 'installing', progress: { phase: 'extracting', completedBytes: 100, totalBytes: 100 } }, 'Unpacking Godot…'],
+    [{ state: 'installing' }, 'Installing Godot…'],
+    [{ state: 'installing', kind: 'unreal' }, 'Installing Unreal Engine…'],
+    [{ state: 'installing', kind: 'unreal', progress: { phase: 'preparing', completedBytes: 0, totalBytes: 0 } }, 'Getting Unreal Engine ready…'],
   ] satisfies [GodotRuntimeView, string][])('reports install progress %j as %s', (runtime, text) => {
     tab(live(state({ runtime })))
     expect(screen.getAllByText(text)).toHaveLength(2)
-    expect(screen.queryByRole('button', { name: en['action.install'] })).toBeNull()
+    expect(installButton()).toBeUndefined()
     expect(tool(en['action.play']).disabled).toBe(true)
     expect(pill()).toBeUndefined()
+  })
+
+  it.each([
+    [{ state: 'unsupported', message: 'no build for linux-arm64' }, 'Godot is not available on this computer yet.'],
+    [{ state: 'unsupported', kind: 'unreal' }, 'Unreal Engine is not available on this computer yet.'],
+    [{ state: 'missing', kind: 'unreal', message: 'Unreal Engine 5.9 is not installed.' }, 'Unreal Engine is not ready yet. Settings → General shows what is missing.'],
+  ] satisfies [GodotRuntimeView, string][])('offers no install where WASD Engine can install nothing: %j', (runtime, text) => {
+    tab(live(state({ runtime })))
+    expect(screen.getByText(text)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /install|retry/iu })).toBeNull()
+    expect(tool(en['action.play']).disabled).toBe(true)
+    expect(pill()).toBeUndefined()
+  })
+
+  it('says why the first start of an Unreal game takes minutes, and nothing like it about a Godot game', () => {
+    const shaders = 'The first start can take a few minutes while Unreal Engine compiles shaders.'
+    const h = tab(live(state({ run: run('r1', { phase: 'starting', fps: 0 }), runtime: { state: 'ready', kind: 'unreal', version: '5.9.0' } })))
+    expect(screen.getByText(shaders).previousElementSibling?.textContent).toBe(en['phase.starting'])
+    h.set(live(state({ run: run('r1', { phase: 'running' }), runtime: { state: 'ready', kind: 'unreal', version: '5.9.0' } })))
+    expect(screen.queryByText(shaders)).toBeNull()
+    h.set(live(state({ run: run('r2', { phase: 'starting', fps: 0 }) })))
+    expect(screen.getAllByText(en['phase.starting'])).toHaveLength(2)
+    expect(screen.queryByText(/shaders/u)).toBeNull()
+  })
+
+  it('lets the user try WASD Engine\'s part of another engine again after it failed, and plays its games like Godot\'s', async () => {
+    const h = tab(live(state({ runtime: { state: 'failed', kind: 'unreal', message: 'the plugin did not compile' } })))
+    expect(screen.getByRole('alert').textContent).toBe('Unreal Engine could not be installed: the plugin did not compile')
+    expect(installButton()).toBeUndefined()
+    fireEvent.click(button(en['action.retry']))
+    expect(h.install).toHaveBeenCalledExactlyOnceWith('unreal')
+    await settle()
+    h.set(live(state({ runtime: { state: 'ready', kind: 'unreal', version: '5.9.0', windowless: true, commandModifier: 'meta' } })))
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(pill()!)
+    expect(h.play).toHaveBeenCalledExactlyOnceWith({})
+    await settle()
   })
 })
 
@@ -250,7 +292,7 @@ describe('GameTab toolbar', () => {
 
   it.each([
     [{ issue: 'noProject', message: 'none' }, en['issue.noProject']],
-    [{ issue: 'runtimeUnavailable', message: 'set the Godot paths' }, 'Godot is not available: set the Godot paths'],
+    [{ issue: 'runtimeUnavailable', message: 'set the Godot paths' }, 'The game engine is not available: set the Godot paths'],
     [{ issue: 'notRunning', message: 'not running' }, en['issue.notRunning']],
     [{ issue: 'staleRun', message: 'stale' }, en['issue.staleRun']],
     [{ issue: 'tooManyRuns', message: 'limit', limit: 4 }, 'Too many games are running (limit 4). Stop one and try again.'],
@@ -352,7 +394,7 @@ describe('GameTab Play pill', () => {
       expect(pill()).toBeUndefined()
     }
     const ended = run('r1', { phase: 'exited', exitCode: 0 })
-    for (const runtime of [{ state: 'missing' }, { state: 'installing' }, { state: 'failed' }] satisfies GodotRuntimeView[]) {
+    for (const runtime of [{ state: 'missing' }, { state: 'installing' }, { state: 'failed' }, { state: 'unsupported' }] satisfies GodotRuntimeView[]) {
       h.set(live(state({ run: ended, runtime })))
       expect(pill()).toBeUndefined()
     }

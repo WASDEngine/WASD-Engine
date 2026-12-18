@@ -58,6 +58,17 @@ describe('HarnessDecoder', () => {
     expect(rest[0]?.kind === 'frame' && rest[0].frame.image.toString('latin1')).toBe('jpg')
   })
 
+  it('hands back the bytes after the last decoded message, partial ones included, and keeps none of them', () => {
+    const decoder = new HarnessDecoder(MAX_MESSAGE_BYTES)
+    const after = Buffer.concat([frame(9), frame(10).subarray(0, 6)])
+    decoder.push(Buffer.concat([message(1, Buffer.from(JSON.stringify(hello))), after.subarray(0, 4)]))
+    decoder.push(after.subarray(4))
+    expect(decoder.next()).toMatchObject({ kind: 'json', message: { type: 'hello' } })
+    expect(decoder.takeRest()).toEqual(after)
+    expect(decoder.next()).toBeUndefined()
+    expect(decoder.takeRest()).toEqual(Buffer.alloc(0))
+  })
+
   it('reassembles a message split inside its length prefix and byte by byte', () => {
     const decoder = new HarnessDecoder(MAX_MESSAGE_BYTES)
     const image = Buffer.concat([Buffer.from([5, 0, 0, 0]), Buffer.from('png')])
@@ -126,6 +137,7 @@ describe('HarnessDecoder', () => {
     ['a short frame header', message(2, Buffer.alloc(4))],
     ['a short image header', message(3, Buffer.alloc(2))],
     ['a short recording frame header', message(4, Buffer.alloc(15))],
+    ['a short audio header', message(5, Buffer.alloc(2))],
     ['JSON that does not parse', message(1, Buffer.from('{'))],
     ['an unknown JSON message', message(1, Buffer.from('{"type":"other"}'))],
     ['a busy report without its milliseconds', message(1, Buffer.from('{"type":"busy","frame":1}'))],

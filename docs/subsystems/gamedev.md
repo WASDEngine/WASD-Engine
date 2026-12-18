@@ -2,11 +2,11 @@
 
 English | [中文](gamedev.zh.md)
 
-The fork-owned [`packages/gamedev/`](../../packages/gamedev/README.md) group lets the agent make game assets with Blender, GIMP, and SuperCollider and run, test, and play the Session's Godot game. Blender, GIMP, and SuperCollider run without a window behind MCP servers; each server serves its tools to every Session and runs one long-lived application worker for each Session that calls them. Godot runs each Session's game as its own process through LibGodot, never through an installed Godot editor, gives the agent native `godot_*` tools, and streams the game to the Game tab in the right sidebar, where the user watches and plays it; the Assets tab beside it shows the project's images and models with their animations and details, which native `asset_*` tools let agents find and see as that tab draws them, and the Audio tab plays the project's sound effects, dialogue, and music, which native `audio_*` tools let agents list and measure. Native `polyhaven_*` tools find CC0 HDRIs, textures, and 3D models in Poly Haven's library and download them into the game project, and native `ambientcg_*` tools do the same for the CC0 PBR materials, decals, atlases, and HDRIs of ambientCG. Native `elevenlabs_*` tools find or clone voices for characters and save speech, a game's sound effects in one call, and music into the game project, made by the WASDEngine API with ElevenLabs, or for an instrumental piece of 10 seconds or more with [ACE Music](https://acemusic.ai) v1 Flash on WASD Engine's own servers while one of them is free, and charged to the signed-in account's plan. The native `image_generate` tool makes game art, UI pieces, concept art, and textures with Google's Nano Banana 3, a whole set in one call on a transparent background and at an exact size when asked, saves them into the game project, and shows one numbered picture of the set, made by the WASDEngine API and charged the same way. Native `reference_*` tools find reference images, animations, and video posters on the web for the art the agent is about to make and save the chosen ones into the game project, and a system prompt section has the agent gather them before it makes art. The native `devlog_add` tool keeps the game's devlog, a dated entry in the project's `devlog/DEVLOG.md` for each substantive change with the videos of the changes that show on screen, and a system prompt section asks the agent for one after each such change; the Create devlog button turns chosen entries and clips into a devlog video, which a new Session narrates, scores, and edits with Blender's `edit_video`. The `game_addons` tool installs curated third-party Godot and Blender add-ons into a game project, and only that project's Sessions see their usage guides as skills. Project history saves versions of each game project around agent turns, restores them and undoes turns from the History tab, and, once the user turns on backups, syncs games through the signed-in account so they continue on another computer. An MCP server of its own offers the same tools to other agents on the computer, such as Claude Code or Codex, whose games play in the same Game tab. The `feedback_send` tool lets the Session's agent and connected agents send feedback about WASD Engine to its team, and a usage report, which the user can turn off in Settings › General, counts how often agents call each game tool and, as one total, the tools of the MCP servers the user added; both go to the WASDEngine site for the signed-in account. This page describes how the packages connect and the formats their processes exchange; the package READMEs own configuration, tool catalogs, model-visible text, and limitations.
+The fork-owned [`packages/gamedev/`](../../packages/gamedev/README.md) group lets the agent make game assets with Blender, GIMP, and SuperCollider and run, test, and play the Session's game, with [the game engine that the user chose](#game-engines): Godot, which the app downloads, or Unreal Engine, which the user installed or, on a Mac without it, the app downloads as WASD Engine's own build once the user accepted Epic's license. Blender, GIMP, and SuperCollider run without a window behind MCP servers; each server serves its tools to every Session and runs one long-lived application worker for each Session that calls them. Godot runs each Session's game as its own process through LibGodot, never through an installed Godot editor, gives the agent native `godot_*` tools, and streams the game to the Game tab in the right sidebar, where the user watches and plays it; Unreal Engine's games run in the same tab, with native `unreal_*` tools; the Assets tab beside it shows the project's images and models with their animations and details, which native `asset_*` tools let agents find and see as that tab draws them, and the Audio tab plays the project's sound effects, dialogue, and music, which native `audio_*` tools let agents list and measure. Native `polyhaven_*` tools find CC0 HDRIs, textures, and 3D models in Poly Haven's library and download them into the game project, and native `ambientcg_*` tools do the same for the CC0 PBR materials, decals, atlases, and HDRIs of ambientCG. Native `elevenlabs_*` tools find or clone voices for characters and save speech, a game's sound effects in one call, and music into the game project, made by the WASDEngine API with ElevenLabs, or for an instrumental piece of 10 seconds or more with [ACE Music](https://acemusic.ai) v1 Flash on WASD Engine's own servers while one of them is free, and charged to the signed-in account's plan. The native `image_generate` tool makes game art, UI pieces, concept art, and textures with Google's Nano Banana 3, a whole set in one call on a transparent background and at an exact size when asked, saves them into the game project, and shows one numbered picture of the set, made by the WASDEngine API and charged the same way. Native `reference_*` tools find reference images, animations, and video posters on the web for the art the agent is about to make and save the chosen ones into the game project, and a system prompt section has the agent gather them before it makes art. The native `devlog_add` tool keeps the game's devlog, a dated entry in the project's `devlog/DEVLOG.md` for each substantive change with the videos of the changes that show on screen, and a system prompt section asks the agent for one after each such change; the Create devlog button turns chosen entries and clips into a devlog video, which a new Session narrates, scores, and edits with Blender's `edit_video`. The `game_addons` tool installs curated third-party Godot and Blender add-ons into a game project, and only that project's Sessions see their usage guides as skills. Project history saves versions of each game project around agent turns, restores them and undoes turns from the History tab, and, once the user turns on backups, syncs games through the signed-in account so they continue on another computer. An MCP server of its own offers the same tools to other agents on the computer, such as Claude Code or Codex, whose games play in the same Game tab. The `feedback_send` tool lets the Session's agent and connected agents send feedback about WASD Engine to its team, and a usage report, which the user can turn off in Settings › General, counts how often agents call each game tool and, as one total, the tools of the MCP servers the user added; both go to the WASDEngine site for the signed-in account. This page describes how the packages connect and the formats their processes exchange; the package READMEs own configuration, tool catalogs, model-visible text, and limitations.
 
 ## Composition
 
-The WASDEngine patch file [`game-tools.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/game-tools.cordis.patch.yml) is the last entry of the `@deepseek-ai/dsh-web-app` bundle's `dsh.bundle.patch` list, so every Web and Desktop profile inserts its rows: the nine tool rows below, `ui-game-tools`, which mounts the [Game tools tabs](#game-tools-tabs) and takes no configuration, `ui-game-assets` and `game-assets`, which mount the [Assets tab and the asset tools](#assets-tab), `ui-game-audio` and `game-audio`, which mount the [Audio tab and the audio tools](#audio-tab), `art-references`, which mounts the [reference tools](#art-references), `graphics-review`, which mounts the [graphics review](#graphics-review), `devlog`, which mounts the [devlog](#devlog), `project-history`, which mounts [project history](#project-history), and `game-mcp` and `ui-game-mcp`, the [MCP server for other agents](#mcp-server-for-other-agents) and its browser half. Each application row sets `dataRoot` to `dshHomePath('<row>')`: the row's folder under the harness home, `~/.wasdengine/<row>`, or `$DSH_HOME/<row>` when `DSH_HOME` is set; the `ambientcg` and `polyhaven` rows keep no files there and set no configuration, the `elevenlabs` row keeps no files there and sets only `apiOrigin`, the expression of the account sign-in's `inferenceOrigin`, and the `image-generation` row sets that `apiOrigin` and its `dataRoot`, where it keeps for 7 days the images as generated of the images it changed and the pictures of sets outside game projects. The `game-addons` row also names its catalog, `wasdengine/addons/` of the `@deepseek-ai/dsh-web-app` package, and its Blender add-on store, `dshHomePath('game-addons', 'blender')`, which the `blender` row's `addonStore` names too. A profile patch turns a row off with `- id: <row>` and `disabled: true`, the entry that the switch on the Plugins page's Game tools tab also writes. [FORK.md](../../wasdengine/FORK.md#game-tools) records the fork change and what to check after an upstream merge.
+The WASDEngine patch file [`game-tools.cordis.patch.yml`](../../packages/bundle/web-app/wasdengine/game-tools.cordis.patch.yml) is the last entry of the `@deepseek-ai/dsh-web-app` bundle's `dsh.bundle.patch` list, so every Web and Desktop profile inserts its rows: the ten tool rows below, `game-engines`, which mounts the [choice of game engines](#game-engines), `ui-game-tools`, which mounts the [Game tools tabs](#game-tools-tabs) and takes no configuration, `ui-game-assets` and `game-assets`, which mount the [Assets tab and the asset tools](#assets-tab), `ui-game-audio` and `game-audio`, which mount the [Audio tab and the audio tools](#audio-tab), `art-references`, which mounts the [reference tools](#art-references), `graphics-review`, which mounts the [graphics review](#graphics-review), `devlog`, which mounts the [devlog](#devlog), `project-history`, which mounts [project history](#project-history), and `game-mcp` and `ui-game-mcp`, the [MCP server for other agents](#mcp-server-for-other-agents) and its browser half. Each application row sets `dataRoot` to `dshHomePath('<row>')`: the row's folder under the harness home, `~/.wasdengine/<row>`, or `$DSH_HOME/<row>` when `DSH_HOME` is set; the `ambientcg` and `polyhaven` rows keep no files there and set no configuration, the `elevenlabs` row keeps no files there and sets only `apiOrigin`, the expression of the account sign-in's `inferenceOrigin`, and the `image-generation` row sets that `apiOrigin` and its `dataRoot`, where it keeps for 7 days the images as generated of the images it changed and the pictures of sets outside game projects. The `game-addons` row also names its catalog, `wasdengine/addons/` of the `@deepseek-ai/dsh-web-app` package, and its Blender add-on store, `dshHomePath('game-addons', 'blender')`, which the `blender` row's `addonStore` names too. A profile patch turns a row off with `- id: <row>` and `disabled: true`, the entry that the switch on the Plugins page's Game tools tab also writes; without the `godot` row there are no Unreal games either, since they run through it. [FORK.md](../../wasdengine/FORK.md#game-tools) records the fork change and what to check after an upstream merge.
 
 | Row | Package | Agent tools | Application process |
 |---|---|---|---|
@@ -15,12 +15,13 @@ The WASDEngine patch file [`game-tools.cordis.patch.yml`](../../packages/bundle/
 | `elevenlabs` | [`@deepseek-ai/dsh-elevenlabs`](../../packages/gamedev/elevenlabs/README.md) | Native `elevenlabs_voices`, `elevenlabs_speech`, `elevenlabs_sound_effect`, `elevenlabs_music`, `elevenlabs_clone_voice`, and `elevenlabs_delete_voice` | None: the Host requests the WASDEngine API with the account token, up to `maxConcurrent` sounds at once, and cuts, levels, and writes the audio files |
 | `game-addons` | [`@deepseek-ai/dsh-game-addons`](../../packages/gamedev/game-addons/README.md) | Native `game_addons`, and the usage guides of a project's add-ons as skills | None: the Host downloads and unpacks add-on archives, edits `project.godot`, and imports the project through the `godot` row |
 | `gimp` | [`@deepseek-ai/dsh-gimp`](../../packages/gamedev/gimp/README.md) | `mcp__wasd_gimp__<tool>`, from the MCP server `wasd_gimp` | For each calling Session, one GIMP 3 `gimp-console` process that runs the worker as a Python batch command: the runtime that the Desktop app ships on macOS and Windows, or an installed GIMP 3 |
-| `godot` | [`@deepseek-ai/dsh-godot`](../../packages/gamedev/godot/README.md) | Native `godot_*` tools and a `godot` system-prompt section | One game process per Session: `godot_runner` hosting LibGodot |
+| `godot` | [`@deepseek-ai/dsh-godot`](../../packages/gamedev/godot/README.md) | Native `godot_*` tools and a `godot` system-prompt section, while the user [builds games with Godot](#game-engines) | One game process per Session: `godot_runner` hosting LibGodot |
 | `image-generation` | [`@deepseek-ai/dsh-image-generation`](../../packages/gamedev/image-generation/README.md) | Native `image_generate` | None: the Host requests the WASDEngine API with the account token, up to `maxConcurrent` images at once, and cuts out, sizes, converts, and writes the image files and draws the picture of a set with sharp |
 | `polyhaven` | [`@deepseek-ai/dsh-polyhaven`](../../packages/gamedev/polyhaven/README.md) | Native `polyhaven_search`, `polyhaven_asset`, and `polyhaven_download` | None: the Host requests the Poly Haven API and writes the downloaded files |
 | `supercollider` | [`@deepseek-ai/dsh-supercollider`](../../packages/gamedev/supercollider/README.md) | `mcp__wasd_supercollider__<tool>`, from the MCP server `wasd_supercollider` | For each calling Session, one bridge process with one sclang, which runs scsynth offline for each render: the runtime that the Desktop app ships, or a headless sclang that `sclangPath` names |
+| `unreal` | [`@deepseek-ai/dsh-unreal`](../../packages/gamedev/unreal/README.md) | Native `unreal_*` tools and an `unreal` system-prompt section, while the user [builds games with Unreal Engine](#game-engines) | One game process per Session, which the `godot` row runs, and one windowless editor per project that an agent works in, both of the Unreal Engine that the user installed |
 
-Activation installs, downloads, and starts no application. The Blender, GIMP, and SuperCollider rows start only their MCP server process, which starts the application at the first tool call, and the Godot row starts a game only when a tool or the Game tab asks for one, and the ambientCG, Poly Haven, ElevenLabs, and image generation rows make their first request at their first tool call, and the game add-ons row downloads an add-on only when one is installed; a call that needs a missing application fails with installation steps, and an ElevenLabs or image generation call while signed out asks for a sign-in. The three MCP servers are built on the library [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.md). Its `materializePayload` copies each script or folder that a package hands to an application, such as Blender's `wasd_model` library with its texture sets, to `<dataRoot>/payload/<digest>/<name>`, where `<digest>` is the first 16 hexadecimal digits of a SHA-256 of the content: the file's bytes, or each file of the folder by its path and bytes. The copy is needed because a packaged Desktop app keeps package files inside `app.asar`, which only Electron's `fs` can read; the Godot package uses the function for its two GDScript files. The MCP server names carry a `wasd_` prefix so that they stay apart from `blender`, `gimp`, or `supercollider` servers that a user configures. The fork's bundled `godot-web` skill says how a Godot game looks and runs in browsers, where WASD Engine releases play it, and its `godot-project` skill directs the agent to the `godot_*`, `mcp__wasd_blender__*`, `mcp__wasd_gimp__*`, `mcp__wasd_supercollider__*`, `polyhaven_*`, `ambientcg_*`, `elevenlabs_*`, `game_addons`, and `godot_script` tools when they are present.
+Activation installs, downloads, and starts no application, except for a [chosen game engine](#game-engines) that is missing. The Blender, GIMP, and SuperCollider rows start only their MCP server process, which starts the application at the first tool call, and the Godot row starts a game only when a tool or the Game tab asks for one, and the ambientCG, Poly Haven, ElevenLabs, and image generation rows make their first request at their first tool call, and the game add-ons row downloads an add-on only when one is installed; a call that needs a missing application fails with installation steps, and an ElevenLabs or image generation call while signed out asks for a sign-in. The three MCP servers are built on the library [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.md). Its `materializePayload` copies each script or folder that a package hands to an application, such as Blender's `wasd_model` library with its texture sets, to `<dataRoot>/payload/<digest>/<name>`, where `<digest>` is the first 16 hexadecimal digits of a SHA-256 of the content: the file's bytes, or each file of the folder by its path and bytes. The copy is needed because a packaged Desktop app keeps package files inside `app.asar`, which only Electron's `fs` can read; the Godot package uses the function for its two GDScript files. The MCP server names carry a `wasd_` prefix so that they stay apart from `blender`, `gimp`, or `supercollider` servers that a user configures. The fork's bundled `godot-web` skill says how a Godot game looks and runs in browsers, where WASD Engine releases play it, and its `godot-project` skill directs the agent to the `godot_*`, `mcp__wasd_blender__*`, `mcp__wasd_gimp__*`, `mcp__wasd_supercollider__*`, `polyhaven_*`, `ambientcg_*`, `elevenlabs_*`, `game_addons`, and `godot_script` tools when they are present.
 
 | Process | Started by | Ends | Talks to |
 |---|---|---|---|
@@ -86,6 +87,13 @@ stdout of sclang  <token> END <id> {"ok": false, "error": {"type": "<error class
 - A reply to a request that is not pending, a reply that is not JSON of these forms, or a request while another is pending ends the bridge with exit code 1, and sclang's exit ends it with sclang's exit code.
 - A render runs `exec <scsynth> -N <score> _ <float WAV> <sample rate> WAV float <options> > <log> 2>&1` through sclang's shell, with `-U <plugins>` for the runtime that the Desktop app ships; the worker class posts the log's lines other than scsynth's start and packet notices.
 
+<a id="game-engines"></a>
+## Game engines
+
+The app ships no game engine. `ctx.gameEngines`, the service that [`@deepseek-ai/dsh-game-engines`](../../packages/gamedev/game-engines/README.md) exports by default, saves whether the user builds games with Godot, Unreal Engine, or both, as chosen in the Desktop introduction or in Settings › General. The plugin of each engine registers how its engine installs with `ctx.gameEngines.provide`; the service has the chosen engines that are missing installed and shows the user how far each one is. An engine whose view names a license, as WASD Engine's own build of Unreal Engine does, installs only after the user accepted it through the owner-only `gameEngines/acceptTerms` Remote, which the provider's `accept` records. A plugin gives agents its tools while `ctx.gameEngines.offers` answers true for its engine, which it asks when it starts and at each `game-engines/changed` event: for a chosen engine, and for Godot also before the user chose. In a Host without the service, agents get the Godot tools.
+
+The games of every engine are runs of `ctx.godot`. The plugin of another engine registers with `ctx.godot.registerEngine`, and the [run lifecycle](#run-lifecycle), the [harness protocol](#harness-protocol), the [process limits](#process-limits), the [frame stream](#frame-stream), and the [Game tab](#game-tab) then apply to its games. Only the start and the stream's settings differ: the plugin's `open` names the project, the map, the picture size, and, where it wants its own, the frames per second and the width of the frame stream, its `prepare` gets the game ready in place of Godot's import step, and its `argv` is the command line, which hands the port and the token to the harness inside the game. The [Godot README](../../packages/gamedev/godot/README.md#other-engines) describes these members and how a Session's folder decides its engine.
+
 ## Godot runs
 
 `ctx.godot`, the `GodotController` service that `@deepseek-ai/dsh-godot` exports by default, owns every game run of the Host. It keeps one current run per live Agent, so each Session has its own game, and refuses to start a run while the run limit of runs have not ended, counting a closed Session's run until its game process ended, unless it may first stop the game that an agent started and that has gone unused, shown in no Game tab and serving no request, for `idleRunStopMs`, or while the computer has less than `minAvailableMemoryBytes` of memory available ([process limits](#process-limits)). An agent's start first waits for a run to end or become stoppable, up to `runSlotWaitMs`, and for memory, up to `memoryWaitMs`; a start from the Game tab fails at once. A run of a project that is set up for C# and has a C# script fails before it starts, since the runtime runs no C#. Starts and stops of one Session run one at a time, and a start stops the Session's current run before it launches the next. Disposing an Agent stops its run, after which the Session has no run until a later Agent starts one; disposing the plugin stops every run, ends every follow stream, and cancels a running runtime install. The `godot_*` tools and the Game tab's `godot` Remote act on the same runs.
@@ -95,14 +103,14 @@ stdout of sclang  <token> END <id> {"ok": false, "error": {"type": "<error class
 A run launches the first runtime that resolves:
 
 1. `runnerPath` and `libgodotPath`, when configured.
-2. The runtime that the Desktop app ships in the package's `libgodot/<platform>-<arch>/` folder, which a packaged app reads from `app.asar.unpacked`, when its `runtime.json` has format 1, names this version, platform, and architecture, and the runner and library that it names exist.
+2. A runtime in the package's `libgodot/<platform>-<arch>/` folder, where only a source checkout keeps one, when its `runtime.json` has format 1, names this version, platform, and architecture, and the runner and library that it names exist.
 3. The managed runtime in `<dataRoot>/runtime/<runtimeVersion>/`, under the same conditions.
 
-Desktop packaging fills the `libgodot` folder, as [LibGodot in the Desktop app](../../wasdengine/FORK.md#libgodot-in-the-desktop-app) describes; a source checkout and an npm install have none. A configured path that is not a usable file is a configuration failure and is never skipped. No Godot editor is ever started, because an editor runs the game in a window. When nothing resolves, `godot_run` and `godot.run` fail with a message that names the Game tab's install action and these settings.
+The Desktop app and the npm package hold no runtime. A configured path that is not a usable file is a configuration failure and is never skipped. No Godot editor is ever started, because an editor runs the game in a window. When nothing resolves, `godot_run` and `godot.run` wait for the managed runtime's install when the user chose Godot or an install runs, and otherwise fail with a message that names the Game tab's install action and these settings.
 
 Every Godot process starts as `godot_runner --libgodot <library> --parent-pid <Host process id> -- <Godot arguments>`: the runner hosts the one Godot instance that its process may hold, and it exits when the Host process exits. On macOS the game's arguments include `--embedded`, which renders without a window; on Linux and Windows the game opens a window.
 
-`godot.installRuntime` installs the managed runtime. It fetches the release manifest at `runtimeManifestUrl`, whose `version` must equal `runtimeVersion`, takes the artifact for `<platform>-<arch>` in Node's names (for example `darwin-arm64`), checks its size and SHA-256 while it downloads, extracts it with `tar` into a staging folder, writes `runtime.json`, and renames the folder into place under a file lock. Concurrent callers join one install, and the runtime view reports its progress. [BUILD.md](../../wasdengine/libgodot/BUILD.md) describes the runner, the LibGodot patch, and how runtimes are built and published.
+The managed runtime installs for a user who [chose Godot](#game-engines), or through `godot.installRuntime` with the kind `libgodot`. The install fetches the release manifest at `runtimeManifestUrl`, whose `version` must equal `runtimeVersion`, takes the artifact for `<platform>-<arch>` in Node's names (for example `darwin-arm64`), checks its size and SHA-256 while it downloads, extracts it with `tar` into a staging folder, writes `runtime.json`, renames the folder into place under a file lock, and deletes the older versions that earlier installs downloaded. On a computer that `runtimePlatforms` does not list it downloads nothing, and the runtime view is `unsupported`. Concurrent callers join one install, and the runtime view reports its progress. [BUILD.md](../../wasdengine/libgodot/BUILD.md) describes the runner, the LibGodot patch, and how runtimes are built and published.
 
 <a id="run-lifecycle"></a>
 ### Run lifecycle
@@ -110,7 +118,7 @@ Every Godot process starts as `godot_runner --libgodot <library> --parent-pid <H
 | Phase | Meaning |
 |---|---|
 | `preparing` | The run exists and has not begun its import step or its launch |
-| `importing` | The import step runs |
+| `importing` | The import step runs, or the game of another engine is made ready, such as by building its code |
 | `starting` | The game process runs, and `ctx.godot` waits for the harness handshake |
 | `running`, `paused` | The harness script is connected; its latest `status` message, or the answer to a pause, resume, or step request, sets which |
 | `exited` | Final: the run was stopped, or the game exited with code 0 |
@@ -145,6 +153,8 @@ message   u32 LE length N (1 to 64 MiB), then N bytes: u8 kind, payload
 kind 1    UTF-8 JSON object                                            both directions
 kind 2    u32 LE seq, u16 LE width, u16 LE height, PNG or JPEG bytes   harness to Host: a streamed frame
 kind 3    u32 LE request id, PNG or JPEG bytes                         harness to Host: a screenshot image
+kind 4    u32 LE recording id, u32 LE frame, u32 LE milliseconds,
+          u16 LE width, u16 LE height, JPEG bytes                      harness to Host: a frame of a recording
 kind 5    u32 LE request id, LE f32 samples, left and right interleaved   harness to Host: an audio capture
 ```
 
@@ -154,11 +164,12 @@ kind 5    u32 LE request id, LE f32 samples, left and right interleaved   harnes
 
 | `type` | Fields | Sent |
 |---|---|---|
-| `hello` | `protocol` (2), `token`, `pid`, `godot` (the Godot version string), `project` (`application/config/name`), `mainScene`, `displayServer`, `renderingDriver`, `renderingMethod`, `width`, `height`, and, when the game draws into the macOS embedded display server's layer, `layer`: its CAContext `context` and the game window pixels per layer point, `scale`; `wasdRuntime`, whether the runtime has the `WASDEngineRuntime` singleton of WASD Engine's LibGodot builds | First, once |
+| `hello` | `protocol` (3), `token`, `pid`, `godot` (the Godot version string, or the name and version of another engine, such as `Unreal Engine 5.9.0`), `project` (`application/config/name`), `mainScene`, `displayServer`, `renderingDriver`, `renderingMethod`, `width`, `height`, and, when the game draws into the macOS embedded display server's layer, `layer`: its CAContext `context` and the game window pixels per layer point, `scale`; `wasdRuntime`, whether the runtime has the `WASDEngineRuntime` singleton of WASD Engine's LibGodot builds | First, once |
 | `status` | `frame`, `fps`, `paused`, `scene` (the current scene's `res://` file; in the first frame, before the scene the game opens is current, that scene's file; otherwise empty), `mouseMode`, `width`, `height`, `droppedLogs` | Every second, and in the frame where the current scene or the mouse mode changes |
 | `busy` | `frame`, whose `_process` began last, and `ms`, the milliseconds since | Every second while the main loop has not reached the harness's `_process` for a second, from a thread of the harness; every other message comes from the main loop |
 | `logs` | `entries`, each with `level`, `message`, `time_ms`, and when known `file`, `line`, `function`, `code`, and `backtrace` frames of `function`, `file`, and `line` | In each frame that has new entries; entries logged before the connection follow once it opens |
 | `result` | `id`, `ok`, `error` when `ok` is false, and the result fields of the request | In answer to a request |
+| `exit` | `cause`, what quit the game: `window`, a closed window, `game`, the game's own code, or `host`, the Host's `quit` | Last, as a game quits |
 
 The harness logger keeps at most 4,000 unsent entries, drops the oldest beyond that, and counts them in `droppedLogs`. Its levels are `stdout` and `stderr` for printed messages and `error`, `warning`, `script_error`, and `shader_error` for engine errors.
 
@@ -264,6 +275,7 @@ Before each start of a worker, a game, a script check, a script, an import for a
 
 Every caller is held to the same limits: the Host's Sessions, subagents, which count as Sessions of their own, and the agents connected through the [MCP server for other agents](#mcp-server-for-other-agents), whose calls reach the same worker pools and the same `ctx.godot`; the instructions of that server name no such limit, which would make an agent start its helper agents in turns, so a helper's call can wait for a worker that other agents hold ([server instructions](../../packages/gamedev/game-mcp/README.md#server-instructions)). The [app-mcp README](../../packages/gamedev/app-mcp/README.md#one-worker-per-session) and the [Godot README](../../packages/gamedev/godot/README.md#game-runs) own the fields and refusals.
 
+<a id="frame-stream"></a>
 ## Frame stream
 
 `GET /api/godot.frames?session=<SessionId>&run=<runId>` streams a run's frames. `ctx.godot` registers it as an exact `ctx.connection.fetch` route while the Connection service exists, and the Connection answers 403 to a Peer that is not the owner. The route answers 400 when `session` or `run` is missing or empty, 404 unless the run is the Session's current run and has not ended, and otherwise 200 with `application/octet-stream`. Every answer carries `Cache-Control: no-store, no-transform` and `X-Content-Type-Options: nosniff`. The body is a sequence of records:
@@ -274,12 +286,13 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 
 The record header puts the length first and the sequence last, unlike the harness's kind 2 payload.
 
-- The run asks the harness to stream, with `streamFps`, `streamQuality`, `streamMaxWidth`, and `streamLossless`, while at least one frame response is open, and sends `stream` with `fps` 0 when the last one closes.
+- The run asks the harness to stream, with `streamFps`, `streamQuality`, `streamMaxWidth`, and `streamLossless`, or the frame rate and width of another engine's game where it has its own, while at least one frame response is open, and sends `stream` with `fps` 0 when the last one closes.
 - The harness takes each frame from the root viewport's texture. With a RenderingDevice it calls `RenderingDevice.texture_get_data_async` from the render thread and receives the 8-bit RGBA pixels some frames later; on the Compatibility renderer, and for a texture in another format, it calls `Texture2D.get_image()` on the main thread. A `WorkerThreadPool` task converts, scales, and letterboxes the frame and encodes it: as a PNG file while `lossless` is on and preparing a PNG frame takes at most 1/`fps` seconds, and as a JPEG file at `quality` otherwise. One copy and one encoding run at a time, and they overlap. The [package README](../../packages/gamedev/godot/README.md#remote-and-frames) describes when a stream switches between PNG and JPEG.
 - Every message to the Host waits in a queue and leaves through `StreamPeerTCP.put_partial_data` as the connection takes it, so the game's main thread never waits for the Host; the harness starts no frame while the queue holds bytes, and sends what is left, waiting for the connection, when it exits.
 - The body produces a record only when the reader asks for one: a frame that arrives before the reader took the previous record replaces it, so a slow reader always receives the newest frame.
 - The body ends when the run ends or the request is aborted.
 
+<a id="game-tab"></a>
 ## Game tab
 
 The package's `./client` export, a Web platform plugin, mounts the generated `godot` Remote and then registers:
@@ -297,18 +310,18 @@ The package's `./client` export, a Web platform plugin, mounts the generated `go
 | View | The run's `godot.view` stream, through `ctx.remote.$stream`, which reopens it after a carrier loss | While the follow stream delivers, the tab is visible, and the run is `running` or `paused`, by layer or by frames |
 | Actions | `godot.run`, `godot.stop`, `godot.control`, and `godot.installRuntime` | When the user presses a toolbar button; `godot.stop` also when the user closes the tab |
 
-- **Follow stream.** `godot.follow` follows a Session id and needs no live Agent. `ctx.godot` first sends a `snapshot`: the Session's current or last run view, or null while the Session has no live Agent or no run; the runtime view; that run's last 200 log entries; and the cursor. It then sends coalesced changes: `run` with the latest view, and `run: null` when the Session's Agent ends; `logs` with up to the newest 200 entries after the stream's cursor; and `runtime` with the latest runtime view. A run that a later Agent starts arrives in the same stream, which ends when its signal aborts or the plugin unloads. The browser keeps up to 500 entries of the current run, drops the entries of other runs when a `run` item names a new run, and skips entries that it already holds. The Gateway's logical stream reopens the follow stream after a lost connection, starting with a new snapshot. After another end or failure, the browser follows again at once when the stream had delivered its snapshot, and otherwise after 1 s, doubling up to 30 s, or at once when the user presses Retry; until a snapshot arrives it shows a reconnect notice.
+- **Follow stream.** `godot.follow` follows a Session id and needs no live Agent. `ctx.godot` first sends a `snapshot`: the Session's current or last run view, or null while the Session has no live Agent or no run; the runtime view, of the [engine](#game-engines) that the Session's game or folder belongs to; that run's last 200 log entries; and the cursor. It then sends coalesced changes: `run` with the latest view, and `run: null` when the Session's Agent ends; `logs` with up to the newest 200 entries after the stream's cursor; and `runtime` with the latest runtime view. A run that a later Agent starts arrives in the same stream, which ends when its signal aborts or the plugin unloads. The browser keeps up to 500 entries of the current run, drops the entries of other runs when a `run` item names a new run, and skips entries that it already holds. The Gateway's logical stream reopens the follow stream after a lost connection, starting with a new snapshot. After another end or failure, the browser follows again at once when the stream had delivered its snapshot, and otherwise after 1 s, doubling up to 30 s, or at once when the user presses Retry; until a snapshot arrives it shows a reconnect notice.
 - **Opening the tab.** For the Session whose right sidebar is mounted, a run that the agent started (`startedBy: 'agent'`) and that has not ended opens the Game tab once per run id while the client plugin is loaded, also after the Session's scope was released and retained again.
 - **Closing the tab.** The plugin registers the right sidebar's close handler for the `godot` kind, which calls `godot.stop` for the tab's Session when the user closes the tab or new content replaces it, without waiting for the game to end. A `godot/not-running` refusal, which a Session without a run receives, is ignored; another failure goes to the browser log, and the game keeps running. Collapsing the sidebar, switching Sessions, and unloading the plugin run no close handler.
 - **Layer.** The view asks `dshDesktop.gameLayer.show` to show the run's layer, with the CAContext id, the layer's size in points (the window size divided by `layer.scale`), and the rectangle with the layer's aspect ratio centered in the view's box, its edges on device pixels, in CSS pixels of the layout viewport. Once the Desktop app answers true, the plugin masks that rectangle out of `#root`, with a mask layer that covers the root and subtracts one layer per shown layer's rectangle, so the page is transparent there and the layer behind it shows, while the view under it still receives the pointer, which a clip path would take away; it restores the root's earlier mask when the last layer ends and when the plugin unloads. A frame portaled to `document.body` over the view draws the focus ring and the hints, which inside the root would be cut away with the hole. The view places the layer and the hole again on every animation frame after a resize of the view or the window, or during a pointer drag, until its box stays still for 10 frames, and checks the box every 500 ms. An answer of false, or a failed call, ends the layer and starts the frame stream for that run; the next run tries a layer again. The [fork's Desktop notes](../../wasdengine/FORK.md#game-layer-in-the-desktop-app) describe the main process side.
 - **Frames.** The reader parses records as bytes arrive, treating a record that announces no bytes, a zero width or height, or more than 32 MiB as corrupt. It reopens a failed, refused, corrupt, or ended response after 250 ms, doubling the delay up to 4 s while attempts deliver no record. One image decodes at a time with `createImageBitmap`, as a PNG when it starts with the PNG file signature and as a JPEG otherwise, a newer record replaces one that waits, and the newest decoded frame is drawn on the next animation frame onto a canvas that keeps the frame's aspect ratio.
 - **Input.** The tab sends keyboard events, and mouse events over the canvas, while the game view has focus, which a click on the view gives it; without focus, pointer motion only updates the position that the next motion starts from. It maps `KeyboardEvent.code` to Godot key names as Godot's web platform does, sending Alt and Meta as keycodes, and leaves key presses combined with Meta to the browser. Escape reaches the game; Shift+Escape never does: it removes focus from the view. A one-character key carries its text as `unicode` unless Ctrl is held without Alt, so AltGr characters keep their text. On Windows Desktop the view holds the shortcut service's recording state while it has focus. Pointer positions map from the drawn frame, excluding the bars around it, to window pixels; a wheel step becomes a wheel button press and release; and while the game's mouse mode is captured (2), a press locks the pointer, as does a change to that mode while the view and the window have focus, motion sends deltas only while the pointer is locked, and a change from that mode ends the lock. The browser keeps Escape from the page while the pointer is locked and ends the lock instead, so a lock that ends while the mode is still captured and the view and the window keep focus sends an Escape press and release, with the Ctrl and Alt modifiers that the view holds, 100 ms later unless the window loses focus meanwhile; with Shift held it removes focus from the view, and with Meta held it sends nothing. Events go out once per animation frame, in batches of at most 256 with consecutive motions merged, one batch at a time. Losing focus releases every held key and button and ends the pointer lock. When a batch fails other than for an ended run, its key and mouse button releases go first in the next batch, which a new event or the release on focus loss sends.
-- **Actions.** Play calls `godot.run` with the last run's project, or with no project before the first run so that `ctx.godot` searches for the nearest one; Restart, which replaces Play while a run is active, also passes the run's `launch` scene and window size. Stop, Pause, Resume, Step one frame, and Install Godot, which shows while the runtime is missing or failed, call the matching methods. A refused action shows the copy for its Remote error code, `session/writer-held` included.
+- **Actions.** Play calls `godot.run` with the last run's project, or with no project before the first run so that `ctx.godot` searches for the nearest one; Restart, which replaces Play while a run is active, also passes the run's `launch` scene and window size. Stop, Pause, Resume, Step one frame, and Install Godot, which shows while the runtime is missing or its install failed, call the matching methods; for another engine, Retry shows once its install failed and calls `godot.installRuntime` with its kind. A refused action shows the copy for its Remote error code, `session/writer-held` included.
 
 <a id="game-tools-tabs"></a>
 ## Game tools tabs
 
-The `ui-game-tools` row mounts [`@deepseek-ai/dsh-client-ui-game-tools`](../../packages/gamedev/ui-game-tools/README.md), a browser plugin with an empty Host half that lists the nine tools where users look for plugins. The Plugins page, which Settings › Plugins opens, shows a Game tools tab after Installed. The tab lists ambientCG, Blender, ElevenLabs, the game add-ons, GIMP, Godot, Nano Banana, Poly Haven, and SuperCollider with the logo, title, and description from each package's metadata and the Loader state of each row. The tab calls no Remote before it first renders.
+The `ui-game-tools` row mounts [`@deepseek-ai/dsh-client-ui-game-tools`](../../packages/gamedev/ui-game-tools/README.md), a browser plugin with an empty Host half that lists eight of the tools where users look for plugins. The Plugins page, which Settings › Plugins opens, shows a Game tools tab after Installed. The tab lists ambientCG, Blender, ElevenLabs, the game add-ons, GIMP, Nano Banana, Poly Haven, and SuperCollider, but not the [game engines](#game-engines), which Settings › General turns on and off; it lists Godot only while its row is off, as earlier releases could leave it. Each tool shows with the logo, title, and description from each package's metadata and the Loader state of each row. The tab calls no Remote before it first renders.
 
 On the Plugins page, each tool that the profile mounts has a switch while the Host manages the profile. The switch calls `pluginManager.setPluginEnabled` with the tool's Loader entry id: turning a tool off writes `- id: <row>` with `disabled: true` into the profile patch, the override that a user can also write by hand, and turning it on removes an override that holds nothing else. The [plugin manager](../../packages/boot/plugin-manager/README.md#use-this-package) applies the change, or reports that it waits for a restart or that a higher-priority patch overrides it.
 
@@ -442,8 +455,9 @@ The `game-mcp` row mounts [`@deepseek-ai/dsh-game-mcp`](../../packages/gamedev/g
 
 | Tools | Provider | How calls run |
 |---|---|---|
-| `search_game_tools`, `call_game_tool`, `create_game_project` | `game-mcp` | The server searches the providers' tools and their readiness, calls one by name, or creates a game project as the Create game project dialog does, through `gameProjectController`, without a Session, and with `model`, the name of the agent's own AI model, for the game's credits; the new project's result ends with the row's `newGameGuidance` |
+| `search_game_tools`, `call_game_tool`, `create_game_project` | `game-mcp` | The server searches the providers' tools and their readiness, calls one by name, or creates a game project as the Create game project dialog does, through `gameProjectController`, without a Session, and with `model`, the name of the agent's own AI model, for the game's credits; the new project's result says how a game starts with each game engine whose tools are offered and ends with the row's `newGameGuidance` |
 | `godot_*` | `godot`, through `godotMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/godot/src/mcp.ts) | The Session's own tool definitions, built by `godotToolDefinitions` with wording for absolute project paths, for the connected agent's Session; screenshots return as PNG bytes, and `godot_run` and `godot_play` also take `model`, the name of the agent's own AI model, for the game's credits |
+| `unreal_*` | `unreal`, through `unrealMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/unreal/src/mcp.ts) | The Session's own tool definitions, for the connected agent's Session of the project it names by an absolute path, which `unreal_project` makes in an existing folder; pictures return as image bytes |
 | `polyhaven_*` | `polyhaven`, through `polyHavenMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/polyhaven/src/mcp.ts) | The Session's own tool definitions, which need no Session; preview images return as JPEG bytes, and a download needs an absolute folder |
 | `ambientcg_*` | `ambientcg`, through `ambientCgMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/ambientcg/src/mcp.ts) | The same as the Poly Haven tools, built with the same helper of the kit, except that a preview returns as PNG bytes when ambientCG offers the asset's thumbnail only as a PNG |
 | `asset_search`, `asset_sheet`, `asset_view` | `asset`, through `assetMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/game-assets/src/mcp.ts) | The Session's own tool definitions, for the connected agent's Session of the game project it names as `project`; a window of WASD Engine draws `asset_view`'s pictures, `asset_sheet` draws on the Host without a window and is not read-only, since it writes its picture, and the pictures return as image bytes |
@@ -458,11 +472,11 @@ The `game-mcp` row mounts [`@deepseek-ai/dsh-game-mcp`](../../packages/gamedev/g
 | `feedback_send` | `feedback`, through `feedbackMcpProvider` in [`src/mcp.ts`](../../packages/gamedev/agent-feedback/src/mcp.ts) | The Session's own tool definition with `model`, which needs no Session; the provider adds the calling agent's client, and the feedback goes to the site WASD Engine is signed in to |
 | `blender_*`, `gimp_*`, `supercollider_*` | `blender`, `gimp`, `supercollider`, through `offerAppTools` in [`@deepseek-ai/dsh-app-mcp`](../../packages/gamedev/app-mcp/README.md) | The MCP client's registered `mcp__wasd_blender__*`, `mcp__wasd_gimp__*`, and `mcp__wasd_supercollider__*` definitions, whose results pass on with their images, run as the agent's Session of the call's `session` name, or without a Session |
 
-A plugin contributes tools with `ctx.gameMcp.provide()` for its own lifetime, and the server lists a tool only under its provider's prefix. A tool definition runs with an execution of the server's own, so harness tool policies, such as approval prompts, do not apply; the connected agent's harness applies its own.
+A plugin contributes tools with `ctx.gameMcp.provide()` for its own lifetime, and the server lists a tool only under its provider's prefix. The provider of a game engine, which is there while the user builds games with that engine, also gives `engine`: the words with which the server's instructions, the result of `create_game_project`, and the setup prompt tell an agent how to start a game with it. An engine with `when`, such as Unreal Engine, is for the games that its `when` names, and Godot, which has none, for every other. A tool definition runs with an execution of the server's own, so harness tool policies, such as approval prompts, do not apply; the connected agent's harness applies its own.
 
-**Sessions.** `create_game_project` registers a new game project with no Session; the window lists it under Game Projects. Each Godot call names its project by absolute path, or reuses the agent's previous one. The server registers the folder as a game project unless a registered one contains it, and resolves the agent's Session in that project, creating it on first use; a folder in one of the server's `temporaryFolders`, by default the system's temporary folders, which hold throwaway work such as Claude Code's scratchpad, gets no registration, and the Session works in the folder outside every game project, while `create_game_project` refuses a location there ([temporary folders](../../packages/gamedev/game-mcp/README.md#temporary-folders)). There is one Session per agent and game project, and one more for each `session` name that the agent's calls give, so agents that share one connection, such as the subagents of one session, run games of their own; all are remembered in `<dataRoot>/sessions.json`. The Session runs the game, so its run, logs, and Game tab are those of an ordinary Session, and the user can watch, pause, and play it there. The Blender, GIMP, and SuperCollider tools take `session` and `project` too: a call that gives a name runs in the same Session, and so in that Session's own workers, while calls without `session` share one worker of each application ([connected agents' Sessions](../../packages/gamedev/app-mcp/README.md#connected-agents-sessions)).
+**Sessions.** `create_game_project` registers a new game project with no Session; the window lists it under Game Projects. Each Godot or Unreal call names its project by absolute path, or reuses the agent's previous one. The server registers the folder as a game project unless a registered one contains it, and resolves the agent's Session in that project, creating it on first use; a folder in one of the server's `temporaryFolders`, by default the system's temporary folders, which hold throwaway work such as Claude Code's scratchpad, gets no registration, and the Session works in the folder outside every game project, while `create_game_project` refuses a location there ([temporary folders](../../packages/gamedev/game-mcp/README.md#temporary-folders)). There is one Session per agent and game project, and one more for each `session` name that the agent's calls give, so agents that share one connection, such as the subagents of one session, run games of their own; all are remembered in `<dataRoot>/sessions.json`. The Session runs the game, so its run, logs, and Game tab are those of an ordinary Session, and the user can watch, pause, and play it there. The Blender, GIMP, and SuperCollider tools take `session` and `project` too: a call that gives a name runs in the same Session, and so in that Session's own workers, while calls without `session` share one worker of each application ([connected agents' Sessions](../../packages/gamedev/app-mcp/README.md#connected-agents-sessions)).
 
-**The window.** `godot_run` and `godot_play` emit the Host event `game-mcp/reveal` with the Session id. The Remote events allowlist forwards it to every window that may read the Session, and the `ui-game-mcp` row's browser plugin, [`@deepseek-ai/dsh-client-ui-game-mcp`](../../packages/gamedev/ui-game-mcp/README.md), opens the Session there; the Game tab then opens for the run, as for any run an agent starts.
+**The window.** `godot_run`, `godot_play`, `unreal_run`, and `unreal_play` emit the Host event `game-mcp/reveal` with the Session id. The Remote events allowlist forwards it to every window that may read the Session, and the `ui-game-mcp` row's browser plugin, [`@deepseek-ai/dsh-client-ui-game-mcp`](../../packages/gamedev/ui-game-mcp/README.md), opens the Session there; the Game tab then opens for the run, as for any run an agent starts.
 
 **Working with another agent.** The Desktop introduction asks how the user builds games; With another agent stores `workflow` `agent` in the `ui-settings-account` progress, which Settings › Other agents changes later. While it is `agent`, `ui-game-mcp` replaces the conversation with the [projects view](../../packages/gamedev/ui-game-mcp/README.md#the-projects-view): the game projects, most recently active first, each with the entries of the `game-mcp.projects.actions` slot. A click on a project's tile, or on its game in the sidebar, opens its Session and expands that Session's right column, because the view hides the conversation header, whose button opens a collapsed column. `godot` adds Playtest, which shows the project's Session with its Game tab and starts the game; `wasd-plugins` adds Export / Share and `devlog` adds Create devlog, whose dialogs write the prompt for the connected agent from fixed rules, with the project folder as the tools' `project`, instead of prompting a Session.
 
@@ -509,7 +523,7 @@ A `WasdBrowserOutcome` is either `{ ok: true, page, note?, image? }` or `{ ok: f
 
 ## Remote types
 
-The `godot` Remote methods, listed in the generated Cordis API section, take the Session first as a plain `SessionId`, which needs no live Agent: `follow`, `stop`, `control`, and `input` act on the Session's current run, and `godot.run` resumes a Session without a live Agent through `ctx.sessionController.resolveAgent`, as a prompt does, and passes on its refusals, such as `session/not-found` and `session/writer-held`; `installRuntime` takes no Session. Their types live in the browser-safe [`src/types.ts`](../../packages/gamedev/godot/src/types.ts). [LiveShare](liveshare.md) classifies every `godot/*` endpoint as owner-only and never offers the `godot` namespace to share viewers.
+The `godot` Remote methods, listed in the generated Cordis API section, take the Session first as a plain `SessionId`, which needs no live Agent: `follow`, `stop`, `control`, and `input` act on the Session's current run, and `godot.run` resumes a Session without a live Agent through `ctx.sessionController.resolveAgent`, as a prompt does, and passes on its refusals, such as `session/not-found` and `session/writer-held`; `installRuntime` takes no Session but the kind of the engine, `libgodot` or that of [another engine](#game-engines). Their types live in the browser-safe [`src/types.ts`](../../packages/gamedev/godot/src/types.ts). [LiveShare](liveshare.md) classifies every `godot/*` endpoint as owner-only and never offers the `godot` namespace to share viewers.
 
 `GodotRunRequest` starts or restarts the Session's game:
 
@@ -536,21 +550,22 @@ The `godot` Remote methods, listed in the generated Cordis API section, take the
 | `width`, `height` | Game window size, once the game reports it |
 | `fps`, `frame`, `mouseMode` | Values of the latest `status` message; `mouseMode` is Godot's `Input.MouseMode`: 0 visible, 1 hidden, 2 captured, 3 confined, 4 confined hidden |
 | `renderer` | Rendering driver and method, such as `metal / forward_plus` |
-| `muted`, `windowless`, `runtime` | Whether audio is muted, whether the run renders without a window, and the runtime kind, `libgodot` or `executable` |
+| `muted`, `windowless`, `runtime` | Whether audio is muted, whether the run renders without a window, and the runtime kind, `libgodot` or that of another engine, `unreal` |
 | `layer` | `GodotRunLayer` of a windowless macOS run, once the game reports it, when the LibGodot build publishes it: the CAContext `context` through which a process of the same login session displays the game's layer with a CALayerHost, and `scale`, the game window pixels per layer point |
 | `exitCode`, `signal` | How the process ended |
 | `message` | Failure or crash explanation, with the end of the process output |
 | `errorCount`, `warningCount` | Error-level and warning entries of the run |
 | `startedAt` | Start time in milliseconds since the epoch |
 
-`GodotRuntimeView` describes runtime availability:
+`GodotRuntimeView` describes how ready an engine is. The views of another engine name it as their `kind` in every state, and Godot's only while `ready`:
 
 | `state` | Meaning and fields |
 |---|---|
-| `ready` | A runtime resolves: `kind`, `windowless`, and for the managed runtime its Godot `version` |
-| `missing` | Nothing resolves and the managed runtime can be installed; `message` says how |
-| `installing` | An install runs; once it reports progress, `progress` holds its `phase` (`downloading`, `verifying`, or `extracting`), `completedBytes`, and `totalBytes` |
+| `ready` | The engine runs games: `windowless`, `commandModifier`, the modifier key of shortcuts such as Paste on the Host, and the engine's `version`, which is unknown for a Godot runtime that `runnerPath` and `libgodotPath` name |
+| `missing` | Godot's managed runtime can be installed, or another engine lacks something, such as its installation by the user; `message` says what to do |
+| `installing` | An install runs; once it reports progress, `progress` holds its `phase` (`downloading`, `verifying`, `extracting`, or `preparing`), `completedBytes`, and `totalBytes` |
 | `failed` | The last install failed, or a configured path is unusable; `message` says why |
+| `unsupported` | The engine has no build for this computer; `message` says why |
 
 `GodotFollowItem` is one item of the follow stream:
 
@@ -568,12 +583,12 @@ The package adds these Remote error codes:
 | Code | Details | Raised when |
 |---|---|---|
 | `godot/no-project` | `directory` | No `project.godot` matches the request, or its `scene` is neither an existing `res://` file nor a `uid://` reference |
-| `godot/runtime-unavailable` | `message` | No runtime resolves, or a configured runtime path is unusable |
+| `godot/runtime-unavailable` | `message` | No runtime resolves, a configured runtime path is unusable, or no plugin registered the requested engine |
 | `godot/not-running` | None | The Session has no run, or its game does not accept requests |
 | `godot/stale-run` | `runId` | `input` names a run that is not the Session's current run |
 | `godot/too-many-runs` | `limit` | Other Sessions' games, including those of closed Sessions that are still stopping, already fill the run limit, and none of them is a game that an agent started and left unused for `idleRunStopMs`; an agent's start fails so only after `runSlotWaitMs` |
 | `godot/low-memory` | `availableBytes`, `requiredBytes` | The computer has less than `minAvailableMemoryBytes` of memory available as the run starts; an agent's start fails so only after `memoryWaitMs` |
-| `godot/request-failed` | `message` | The game refused a request or did not answer in time, or the project is set up for C# and has a C# script |
+| `godot/request-failed` | `message` | The game refused a request or did not answer in time, the project is set up for C# and has a C# script, or the plugin of another engine could not do what was asked |
 
 Invalid input events, window sizes, and step frame counts fail with `gateway/bad-request`.
 
@@ -662,6 +677,74 @@ allowedEntries(): readonly GameAddon[]
 
 Source: [`packages/gamedev/game-addons/src/index.ts`](../../packages/gamedev/game-addons/src/index.ts)
 
+<a id="ctxgameengines--gameengines"></a>
+
+### `ctx.gameEngines` — `GameEngines`
+
+Host owner of the choice of game engines and of their installation.
+
+```ts cordis-catalog
+/**
+ * Register how an engine installs. A chosen engine that is missing starts to install at once.
+ * @param provider - the engine's installation.
+ * @returns the disposer that withdraws it.
+ * @throws {Error} when a provider of the same engine is registered.
+ */
+provide(provider: GameEngineProvider): () => void
+
+/**
+ * The engines the user chose.
+ * @returns them in display order, or undefined before a choice.
+ */
+chosen(): readonly GameEngineId[] | undefined
+
+/**
+ * Whether agents get the engine's tools: the user chose it, or chose nothing yet and the engine is Godot.
+ * @param id - the engine.
+ * @returns whether its plugin offers its tools.
+ */
+offers(id: GameEngineId): boolean
+
+/**
+ * Follow the choice and the engines for the window.
+ * @param signal - stream cancellation.
+ * @returns the current view, then the view after each change, until cancelled or the plugin is disposed.
+ */
+@Remote({ mode: 'stream' }) async* follow(signal: AbortSignal): AsyncIterable<GameEnginesView>
+
+/**
+ * Save the engines the user builds games with. Each one that is missing installs at once, and agents get the tools
+ * of exactly these engines from their next step on.
+ * @param engines - at least one engine.
+ * @returns once the choice is saved.
+ * @throws {RemoteError} `gateway/bad-request` for no engine, and `game-engines/settings-unavailable` when the Host
+ *   runs no Settings service or the plugin has no profile entry.
+ */
+@Remote async choose(engines: GameEngineId[]): Promise<void>
+
+/**
+ * Install an engine, or join its running installation, such as again after one failed.
+ * @param id - the engine.
+ * @param signal - ends this wait; the installation continues.
+ * @returns the engine once the installation settled.
+ * @throws {RemoteError} `gateway/bad-request` for an engine that no plugin provides.
+ */
+@Remote async installEngine(id: GameEngineId, signal: AbortSignal): Promise<GameEngineView>
+
+/**
+ * Record that the user accepted the license of an engine that WASD Engine installs itself, and install the engine.
+ * @param id - the engine.
+ * @param version - the version of the license that the user read, from the engine's view.
+ * @param signal - ends this wait; the installation continues.
+ * @returns the engine once the installation settled.
+ * @throws {RemoteError} `gateway/bad-request` for an engine that no plugin provides, one without a license to
+ *   accept, and another version than the engine's current license.
+ */
+@Remote async acceptTerms(id: GameEngineId, version: string, signal: AbortSignal): Promise<GameEngineView>
+```
+
+Source: [`packages/gamedev/game-engines/src/index.ts`](../../packages/gamedev/game-engines/src/index.ts)
+
 <a id="ctxgamemcp--gamemcpserver"></a>
 
 ### `ctx.gameMcp` — `GameMcpServer`
@@ -725,8 +808,44 @@ Host owner of Godot runs: tools for the agent, a Remote for the Game tab, and th
 
 ```ts cordis-catalog
 /**
+ * Register another engine, whose games then run in the Game tab as Godot's do. For other Host plugins.
+ * @param provider - how the engine finds, starts, and installs.
+ * @returns the disposer that withdraws it; its running games go on.
+ * @throws {Error} when a provider of the same engine is registered.
+ */
+registerEngine(provider: GameEngineProvider): () => void
+
+/**
+ * The Session's game, log, and screenshot state, for another engine's own tools.
+ * @param agent - the Session's live Agent.
+ * @returns the state, whose `run` may be a game of any engine.
+ * @throws {GodotSessionError} when the Agent is not live.
+ */
+session(agent: Agent): GodotSession
+
+/**
+ * Start or restart the Session's game with another engine, for that engine's own tools, and wait until it runs or
+ * has ended.
+ * @param agent - the Session's live Agent.
+ * @param kind - the engine, which a plugin registered.
+ * @param request - project, map, picture size, and arguments; without `muted`, `agentRunsMuted` decides.
+ * @param signal - cancellation; it ends the wait, and the game goes on for the Session.
+ * @returns the run.
+ * @throws {GodotUnavailableError} when no plugin registered the engine.
+ * @throws what the engine's `open` throws when it cannot start the game.
+ */
+async startGame(agent: Agent, kind: OtherEngineKind, request: GodotRunRequest, signal: AbortSignal): Promise<GodotRun>
+
+/**
+ * Stop the Session's game, whichever engine runs it, for another engine's own tools.
+ * @param agent - the Session's live Agent.
+ * @returns after the game ended.
+ */
+async stopGame(agent: Agent): Promise<void>
+
+/**
  * Follow the Session's game for the Game tab, without resuming the Session: a Session without a live Agent
- * reports no run until its Agent starts one.
+ * reports no run until its Agent starts one. The runtime is that of the engine whose project the Session's folder holds.
  * @param sessionId - followed Session.
  * @param signal - stream cancellation.
  * @returns a snapshot, then run, log, and runtime changes until cancelled or the plugin is disposed.
@@ -781,17 +900,18 @@ Host owner of Godot runs: tools for the agent, a Remote for the Game tab, and th
 @Remote({ mode: 'stream' }) async * view(sessionId: SessionId, runId: string, signal: AbortSignal): AsyncIterable<GodotViewItem>
 
 /**
- * Install the managed LibGodot runtime, or join the install already running.
+ * Install a missing runtime, or join the install already running.
+ * @param kind - the runtime that the Game tab reports missing.
  * @param signal - stops this wait; the install continues.
- * @returns the runtime view after the install settled.
+ * @returns the runtime view after the install settled; `godot/runtime-unavailable` when no plugin runs games of `kind`.
  */
-@Remote async installRuntime(signal: AbortSignal): Promise<GodotRuntimeView>
+@Remote async installRuntime(kind: GodotRuntimeKind, signal: AbortSignal): Promise<GodotRuntimeView>
 
 /**
- * Export a project for the Web with the built-in runtime: a single-threaded build without GDExtensions that any
- * static web server can serve and any page can frame. The Desktop app ships the Web template; elsewhere the first
- * export downloads it. The export, which imports the project, waits until the project's import steps and checks in
- * this Host have ended. For other plugins on the Host; the Game tab does not call it.
+ * Export a project for the Web with WASD Engine's Godot runtime: a single-threaded build without GDExtensions that any
+ * static web server can serve and any page can frame. The first export downloads the Web template, about 10 MB, unless
+ * the install for the choice of game engines did. The export, which imports the project, waits until the project's
+ * import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.
  * @param request - absolute project folder and output folder.
  * @param signal - cancellation; it stops the export process.
  * @returns the exported files.
@@ -819,14 +939,14 @@ async exportWeb(request: GodotWebExportRequest, signal: AbortSignal): Promise<Go
 async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<GodotWebCheck>
 
 /**
- * Export a project for one desktop platform with the built-in runtime: one ZIP file named after the game, holding the
- * 64-bit x86 Windows executable with the game's pack embedded, or the universal macOS application bundle signed ad
- * hoc. The build opens full screen when the project's stretch mode, `display/window/stretch/mode`, is `canvas_items` or
- * `viewport`, unless the project sets `display/window/size/mode` or makes the window borderless, transparent, or always
- * on top; otherwise it opens the project's window. The first export for a platform downloads its template, about 37 MB
- * for Windows and 118 MB for macOS. While the export runs, the project imports the VRAM compression formats the
- * platform needs. The export, which imports the project, waits until the project's import steps and checks in this
- * Host have ended. For other plugins on the Host; the Game tab does not call it.
+ * Export a project for one desktop platform with WASD Engine's Godot runtime: one ZIP file named after the game,
+ * holding the 64-bit x86 Windows executable with the game's pack embedded, or the universal macOS application bundle
+ * signed ad hoc. The build opens full screen when the project's stretch mode, `display/window/stretch/mode`, is
+ * `canvas_items` or `viewport`, unless the project sets `display/window/size/mode` or makes the window borderless,
+ * transparent, or always on top; otherwise it opens the project's window. The first export for a platform downloads its
+ * template, about 37 MB for Windows and 118 MB for macOS. While the export runs, the project imports the VRAM
+ * compression formats the platform needs. The export, which imports the project, waits until the project's import steps
+ * and checks in this Host have ended. For other plugins on the Host; the Game tab does not call it.
  * @param request - absolute project folder, platform, and output folder.
  * @param signal - cancellation; it stops the export process.
  * @returns the exported ZIP file.
@@ -838,8 +958,8 @@ async checkWeb(request: GodotWebCheckRequest, signal: AbortSignal): Promise<Godo
 async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Promise<GodotDesktopExport>
 
 /**
- * Export a project for one mobile platform with the built-in runtime: for Android, one APK file named after the game
- * for 64-bit ARM phones and tablets, signed with this computer's Android key, which the first Android export
+ * Export a project for one mobile platform with WASD Engine's Godot runtime: for Android, one APK file named after the
+ * game for 64-bit ARM phones and tablets, signed with this computer's Android key, which the first Android export
  * generates; for iOS, an Xcode project that builds the app on a Mac, signed for the request's Team ID, else the one
  * team of the Mac's Apple Development certificates, else none, so that Xcode asks. An Android export first finds a
  * JDK and the Android SDK (`androidJavaPath`, `androidSdkPath`). The first export for a platform downloads its
@@ -859,10 +979,10 @@ async exportDesktop(request: GodotDesktopExportRequest, signal: AbortSignal): Pr
 async exportMobile(request: GodotMobileExportRequest, signal: AbortSignal): Promise<GodotMobileExport>
 
 /**
- * Export a project as a Linux x86_64 dedicated server with the built-in runtime: one executable, `server.x86_64`,
- * with the pack embedded and the visuals of every resource stripped, which a game server host starts with
- * `--headless`. The first export downloads the Linux release template. Like a Web export, the export waits until the
- * project's import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not
+ * Export a project as a Linux x86_64 dedicated server with WASD Engine's Godot runtime: one executable,
+ * `server.x86_64`, with the pack embedded and the visuals of every resource stripped, which a game server host starts
+ * with `--headless`. The first export downloads the Linux release template. Like a Web export, the export waits until
+ * the project's import steps and checks in this Host have ended. For other plugins on the Host; the Game tab does not
  * call it.
  * @param request - absolute project folder and output folder.
  * @param signal - cancellation; it stops the export process.
@@ -909,11 +1029,12 @@ async record(agent: Agent, request: GodotRecordRequest, signal: AbortSignal): Pr
 /**
  * Import a project with the editor's headless import step, which also loads its enabled editor plugins, for other
  * Host plugins such as the game add-ons installer; the Game tab and the `godot_*` tools do not call it. The step
- * waits for a process slot and for the project's other import steps and checks in this Host.
+ * waits for an install of the runtime that the user chose, for a process slot, and for the project's other import
+ * steps and checks in this Host.
  * @param projectDir - absolute folder that holds `project.godot`.
  * @param signal - cancellation; it stops the import process.
  * @returns the errors and warnings it logged, with a warning when it did not end normally, or undefined when no Godot
- *   runtime is installed.
+ *   runtime is there and none could be installed.
  * @throws {GodotProjectError} without `project.godot` in the folder.
  * @throws {GodotScriptError} when the import cannot start.
  * @throws {LowMemoryError} when the computer has less than `minAvailableMemoryBytes` available for `memoryWaitMs` as the import starts.
@@ -961,7 +1082,8 @@ Owner of the versions saved around agent turns, the `projectHistory` Remote, and
 @Remote async changes(directory: string, version: string, signal: AbortSignal): Promise<ChangedFileView[]>
 
 /**
- * Restore a version of a game project, or some of its files, after saving the current files as a version.
+ * Restore a version of a game project, or some of its files, after saving the current files as a version. Answers
+ * once the project's agents have the note about the changed files, or after `noteWaitMs`.
  * @param directory - absolute path of the project folder.
  * @param version - the version's id.
  * @param paths - the files to restore, with `/` separators; null restores every file.
@@ -975,7 +1097,8 @@ Owner of the versions saved around agent turns, the `projectHistory` Remote, and
 
 /**
  * Undo the changes of the turn a version ended, keeping later changes that combine with the undo, after saving the
- * current files as a version.
+ * current files as a version. Answers once the project's agents have the note about the changed files, or after
+ * `noteWaitMs`.
  * @param directory - absolute path of the project folder.
  * @param version - the id of the version that ended the turn.
  * @param signal - cancellation.
@@ -1324,6 +1447,26 @@ An agent asked to play a sound to the user; the windows that may read the Sessio
 ```
 
 Source: [`packages/gamedev/game-audio/src/types.ts`](../../packages/gamedev/game-audio/src/types.ts)
+
+<a id="game-engines-events"></a>
+
+### `game-engines/*` events
+
+<a id="game-engineschanged--emit"></a>
+
+#### `game-engines/changed` — emit
+
+The user's choice of game engines changed.
+
+```ts cordis-catalog
+/**
+ * The user's choice of game engines changed.
+ * @mode emit
+ */
+'game-engines/changed'(): void
+```
+
+Source: [`packages/gamedev/game-engines/src/index.ts`](../../packages/gamedev/game-engines/src/index.ts)
 
 <a id="game-mcp-events"></a>
 

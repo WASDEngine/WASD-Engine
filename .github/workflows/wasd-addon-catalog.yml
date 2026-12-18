@@ -1,5 +1,5 @@
 # Install every add-on of the shipped catalog from its pinned URL and run its smoke test
-# (packages/gamedev/game-addons/tests/catalog.e2e.ts): Godot add-ons on the LibGodot runtime that the Desktop app ships,
+# (packages/gamedev/game-addons/tests/catalog.e2e.ts): Godot add-ons on the LibGodot runtime that the Godot plugin pins,
 # Blender add-ons in a Blender worker on bpy 5.3.1. The catalog pins each archive's URL and SHA-256, and a release that
 # moves or changes breaks installs without any commit here, so this runs every week as well as on dispatch.
 #
@@ -45,7 +45,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Stage the runtimes that the Desktop app ships
+      - name: Stage the pinned runtimes
         run: pnpm --filter @deepseek-ai/dsh-desktop exec tsx scripts/wasdengine-e2e-runtimes.ts --env-out "$GITHUB_ENV"
 
       # Without its cache, setup-uv globs no files: its default cache key walks the checkout for Python lock files,

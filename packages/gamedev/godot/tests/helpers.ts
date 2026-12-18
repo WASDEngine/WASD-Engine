@@ -9,6 +9,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { ProjectImports } from '../src/imports.ts'
 import { LogSequence } from '../src/logs.ts'
 import { GodotRun, type GodotRunSpec } from '../src/run.ts'
+import type { ResolvedGodotRuntime } from '../src/runtime.ts'
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/fake-godot.mjs', import.meta.url))
 
@@ -116,6 +117,9 @@ export async function subprocessFixture(): Promise<SubprocessFixture> {
   return { ctx, subprocess: ctx.subprocess }
 }
 
+/** The spec of a Godot game's run. */
+export type GodotGameSpec = GodotRunSpec & { readonly runtime: ResolvedGodotRuntime }
+
 /**
  * Build a run spec that launches the fake as the LibGodot runner.
  * @param fakeGodot - runner path.
@@ -123,7 +127,7 @@ export async function subprocessFixture(): Promise<SubprocessFixture> {
  * @param overrides - fields to replace.
  * @returns the spec.
  */
-export function runSpec(fakeGodot: string, project: string, overrides: Partial<GodotRunSpec> = {}): GodotRunSpec {
+export function runSpec(fakeGodot: string, project: string, overrides: Partial<GodotGameSpec> = {}): GodotGameSpec {
   return {
     runId: 'run-1',
     startedBy: 'agent',

@@ -2,27 +2,26 @@
  * Godot export templates: the engine builds that exports pack with a project. The Web export uses
  * `web_nothreads_release.zip`, the single-threaded release build for the browser; desktop exports use
  * `windows_release_x86_64.exe` and `macos.zip`; dedicated server exports use `linux_release.x86_64`. Godot ships them
- * only inside its export templates archive (about 1.4 GB for every platform), and WASD Engine ships its build of the
+ * only inside its export templates archive (about 1.4 GB for every platform), and WASD Engine publishes its build of the
  * Web template in an archive of the same layout, so a manager reads an archive's ZIP directory with HTTP range requests
  * and downloads only its template entry (about 10 MB for the Web, 37 MB for Windows, 118 MB for macOS, 30 MB for a
  * Linux server), then checks its size, CRC-32, and the SHA-256 the configuration pins before it publishes
- * `<dataRoot>/templates/<sha256><extension>` under a file lock. A configured path replaces the download, and so
- * does a template that the Desktop app ships under the same name in this package's `templates/` folder, outside
- * `app.asar`.
+ * `<dataRoot>/templates/<sha256><extension>` under a file lock. A configured path replaces the download.
  * @module @deepseek-ai/dsh-godot/src/export-template
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { mkdir, rename, rm, stat } from 'node:fs/promises'
+import { mkdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Transform } from 'node:stream'
+import { buffer } from 'node:stream/consumers'
 import { pipeline } from 'node:stream/promises'
 import { createInflateRaw, crc32 } from 'node:zlib'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { untilAborted } from './abort.ts'
+import { download, MOVE_LOCK_WAIT_MS, removeUnneeded, renameHeld, type DownloadHost, type Transfer } from './download.ts'
 import { GODOT_ERROR } from './errors.ts'
-import { unpackedFolder } from '@deepseek-ai/dsh-app-mcp'
 
 /** One template of the plugin configuration. */
 export interface ExportTemplateSettings {
@@ -43,25 +42,9 @@ export interface ExportTemplateSettings {
   readonly sha256: string
   /** Absolute template file to use instead of downloading one; empty when unset. */
   readonly path: string
-  /**
-   * Absolute folder of the templates the Desktop app ships, named `<sha256><extension>` like downloaded ones and read
-   * in place; empty where none ship.
-   */
-  readonly bundledDir: string
   /** File name extension of the downloaded template, such as `.zip`, `.exe`, or `.x86_64`. */
   readonly extension: string
 }
-
-/**
- * Fetch one URL with request headers.
- * @param url - absolute URL.
- * @param init - request headers and cancellation.
- * @returns the response.
- */
-export type TemplateFetch = (
-  url: string,
-  init: { readonly headers: Record<string, string>; readonly signal: AbortSignal },
-) => Promise<Response>
 
 /** A template download or configuration failure with an actionable message. Its code is `GODOT_EXPORT_TEMPLATE`. */
 export class GodotTemplateError extends HarnessError {
@@ -77,9 +60,6 @@ export class GodotTemplateError extends HarnessError {
 }
 
 /** The tail read first: the end-of-directory record plus the largest archive comment. */
-/** Longest wait for the export templates download's next bytes, or for an answer, before the download fails as stalled. */
-export const TEMPLATE_STALL_MS = 120_000
-
 const TAIL_BYTES = 65_536 + 22
 const END_OF_DIRECTORY = 0x06054b50
 const ZIP64_LOCATOR = 0x07064b50
@@ -105,24 +85,15 @@ async function isFile(path: string): Promise<boolean> {
   }
 }
 
-/**
- * The folder where the Desktop app ships export templates: `templates/` of this package, outside `app.asar`.
- * @param packageRoot - absolute folder of this package, inside `app.asar` in a packaged app.
- * @returns the folder in `app.asar.unpacked` for a packaged app, and in the package itself otherwise.
- */
-export function bundledTemplatesDir(packageRoot: string): string {
-  return unpackedFolder(packageRoot, 'templates')
-}
-
 /** Resolves, and on first use downloads, one export template. */
 export class ExportTemplateManager {
   private pending: Promise<string> | undefined
 
   /**
    * @param settings - template configuration.
-   * @param fetchUrl - HTTP client; range requests go through it.
+   * @param host - HTTP client, waits, and renames.
    */
-  constructor(private readonly settings: ExportTemplateSettings, private readonly fetchUrl: TemplateFetch) {}
+  constructor(private readonly settings: ExportTemplateSettings, private readonly host: DownloadHost) {}
 
   /**
    * The path of the downloaded template.
@@ -133,8 +104,8 @@ export class ExportTemplateManager {
   }
 
   /**
-   * The template file, downloading it once when neither a configured, a shipped, nor a downloaded one exists.
-   * Concurrent calls share one download.
+   * The template file, downloading it once when neither a configured nor a downloaded one exists. Concurrent calls
+   * share one download.
    * @param signal - stops this caller's wait; a download another caller shares continues.
    * @returns the absolute template path.
    * @throws {GodotTemplateError} when the configured file is missing, or the download fails or does not match.
@@ -146,10 +117,6 @@ export class ExportTemplateManager {
       }
       return this.settings.path
     }
-    if (this.settings.bundledDir !== '') {
-      const shipped = join(this.settings.bundledDir, `${this.settings.sha256}${this.settings.extension}`)
-      if (await isFile(shipped)) return shipped
-    }
     const installed = this.installedPath()
     if (await isFile(installed)) return installed
     this.pending ??= this.install().finally(() => { this.pending = undefined })
@@ -160,71 +127,57 @@ export class ExportTemplateManager {
     const destination = this.installedPath()
     const folder = join(this.settings.dataRoot, 'templates')
     await mkdir(folder, { recursive: true })
-    // The download outlives any one caller; one whose bytes stop arriving fails instead of hanging, while a slow link
-    // that keeps sending finishes however long it takes.
-    const stall = new AbortController()
-    const stalled = (): void => {
-      stall.abort(new GodotTemplateError(`Downloading the Godot export templates stalled: nothing arrived for ${String(TEMPLATE_STALL_MS / 1000)} s.`))
-    }
-    let timer = setTimeout(stalled, TEMPLATE_STALL_MS)
-    const arrived = (): void => {
-      clearTimeout(timer)
-      timer = setTimeout(stalled, TEMPLATE_STALL_MS)
-    }
+    // The download outlives any one caller, so no caller's signal ends it.
+    const { signal } = new AbortController()
     const staging = join(folder, `.download-${randomUUID()}${this.settings.extension}`)
     try {
-      await this.download(staging, stall.signal, arrived)
-      clearTimeout(timer)
+      await this.fetchTemplate(staging, signal)
       await withFileLock(destination, async () => {
         if (await isFile(destination)) return
-        await rename(staging, destination)
-      })
+        await renameHeld(this.host, staging, destination, signal)
+      }, { waitMs: MOVE_LOCK_WAIT_MS })
       return destination
     } finally {
-      clearTimeout(timer)
-      await rm(staging, { force: true })
+      await removeUnneeded(staging)
     }
   }
 
   /**
-   * Request bytes `start` to `end` of the archive. Ranges are always explicit: GitHub's release storage answers a
+   * Receive bytes `start` to `end` of the archive. Ranges are always explicit: GitHub's release storage answers a
    * suffix range (`bytes=-N`) with 501, so the archive's size comes from a first one-byte range.
+   * @param receive - consumes the bytes; it also gets the size of the whole archive.
    */
-  private async range(start: number, end: number, signal: AbortSignal): Promise<{ readonly response: Response; readonly total: number }> {
+  private async range<T>(
+    start: number, end: number, signal: AbortSignal, receive: (transfer: Transfer, total: number) => Promise<T>,
+  ): Promise<T> {
     const url = this.settings.archiveUrl
-    let response: Response
-    try {
-      response = await this.fetchUrl(url, { headers: { range: `bytes=${start}-${end}` }, signal })
-    } catch (error) {
-      if (signal.aborted) throw error
-      throw new GodotTemplateError(`Cannot reach the Godot export templates at ${url}: ${(error as Error).message}`, { cause: error })
-    }
-    if (response.status !== 206) {
+    return await download(this.host, {
+      what: 'the Godot export templates', url, headers: { range: `bytes=${start}-${end}` },
+      failed: (message, options) => new GodotTemplateError(message, options),
+    }, signal, async (transfer) => {
+      const { response } = transfer
+      const total = Number(/\/(\d+)$/u.exec(response.headers.get('content-range') ?? '')?.[1])
+      if (response.status === 206 && Number.isSafeInteger(total)) return await receive(transfer, total)
       await response.body?.cancel()
-      throw new GodotTemplateError(response.ok
-        ? `The server of ${url} does not answer range requests, so only the ${this.settings.platform} template cannot be downloaded. Extract ${this.settings.entry} from the archive and set ${this.settings.field}Path in the Godot plugin configuration.`
-        : `Downloading the Godot export templates from ${url} failed with HTTP ${response.status}.`)
-    }
-    const total = Number(/\/(\d+)$/u.exec(response.headers.get('content-range') ?? '')?.[1])
-    if (!Number.isSafeInteger(total)) {
-      await response.body?.cancel()
-      throw new GodotTemplateError(`The server of ${url} answered a range request without the archive's size.`)
-    }
-    return { response, total }
+      throw new GodotTemplateError(response.status === 206
+        ? `The server of ${url} answered a range request without the archive's size.`
+        : `The server of ${url} does not answer range requests, so only the ${this.settings.platform} template cannot be downloaded. Extract ${this.settings.entry} from the archive and set ${this.settings.field}Path in the Godot plugin configuration.`)
+    })
   }
 
   private async bytes(start: number, end: number, signal: AbortSignal): Promise<Buffer> {
-    const { response } = await this.range(start, end, signal)
-    const data = Buffer.from(await response.arrayBuffer())
+    const data = await this.range(start, end, signal, ({ chunks }) => buffer(chunks))
     if (data.length !== end - start + 1) throw new GodotTemplateError('The Godot export templates archive answered a range request with the wrong length.')
     return data
   }
 
   private async findEntry(signal: AbortSignal): Promise<ArchiveEntry> {
-    const probe = await this.range(0, 0, signal)
-    await probe.response.body?.cancel()
-    const tailStart = Math.max(0, probe.total - TAIL_BYTES)
-    const tailBytes = await this.bytes(tailStart, probe.total - 1, signal)
+    const size = await this.range(0, 0, signal, async ({ chunks }, total) => {
+      await buffer(chunks)
+      return total
+    })
+    const tailStart = Math.max(0, size - TAIL_BYTES)
+    const tailBytes = await this.bytes(tailStart, size - 1, signal)
     const end = tailBytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]))
     if (end < 0 || tailBytes.readUInt32LE(end) !== END_OF_DIRECTORY) throw new GodotTemplateError('The Godot export templates archive is not a ZIP file.')
     let entries = tailBytes.readUInt16LE(end + 10)
@@ -265,39 +218,36 @@ export class ExportTemplateManager {
     throw new GodotTemplateError(`The Godot export templates archive has no ${this.settings.entry}.`)
   }
 
-  private async download(destination: string, signal: AbortSignal, arrived: () => void): Promise<void> {
+  private async fetchTemplate(destination: string, signal: AbortSignal): Promise<void> {
     const entry = await this.findEntry(signal)
-    arrived()
     if (entry.method !== 0 && entry.method !== 8) throw new GodotTemplateError(`${this.settings.entry} uses a ZIP compression method other than store or deflate.`)
     const header = await this.bytes(entry.localHeaderOffset, entry.localHeaderOffset + 29, signal)
     if (header.readUInt32LE(0) !== LOCAL_HEADER) throw new GodotTemplateError('The Godot export templates archive has a damaged entry header.')
     const dataStart = entry.localHeaderOffset + 30 + header.readUInt16LE(26) + header.readUInt16LE(28)
-    const { response } = await this.range(dataStart, dataStart + entry.compressedSize - 1, signal)
-    arrived()
-    if (response.body === null) throw new GodotTemplateError('The Godot export templates archive sent no data.')
-    const digest = createHash('sha256')
-    let checksum = 0
-    let size = 0
     const platform = this.settings.platform
-    const check = new Transform({
-      transform(chunk: Buffer, _encoding, callback) {
-        arrived()
-        size += chunk.length
-        if (size > entry.size) {
-          callback(new GodotTemplateError(`${entry.size} bytes were expected of the ${platform} export template, and more arrived.`))
-          return
-        }
-        digest.update(chunk)
-        checksum = crc32(chunk, checksum)
-        callback(null, chunk)
-      },
+    await this.range(dataStart, dataStart + entry.compressedSize - 1, signal, async (transfer) => {
+      const digest = createHash('sha256')
+      let checksum = 0
+      let size = 0
+      const check = new Transform({
+        transform(chunk: Buffer, _encoding, callback) {
+          size += chunk.length
+          if (size > entry.size) {
+            callback(new GodotTemplateError(`${entry.size} bytes were expected of the ${platform} export template, and more arrived.`))
+            return
+          }
+          digest.update(chunk)
+          checksum = crc32(chunk, checksum)
+          callback(null, chunk)
+        },
+      })
+      const sink = createWriteStream(destination, { mode: 0o644 })
+      if (entry.method === 8) await pipeline(transfer.chunks, createInflateRaw(), check, sink, { signal: transfer.signal })
+      else await pipeline(transfer.chunks, check, sink, { signal: transfer.signal })
+      if (size !== entry.size || checksum >>> 0 !== entry.crc) throw new GodotTemplateError(`The downloaded ${platform} export template is damaged.`)
+      if (digest.digest('hex') !== this.settings.sha256) {
+        throw new GodotTemplateError(`The downloaded ${platform} export template does not match the SHA-256 the Godot plugin configuration pins; set ${this.settings.field}Sha256 for the configured runtime version.`)
+      }
     })
-    const sink = createWriteStream(destination, { flags: 'wx', mode: 0o644 })
-    if (entry.method === 8) await pipeline(response.body, createInflateRaw(), check, sink, { signal })
-    else await pipeline(response.body, check, sink, { signal })
-    if (size !== entry.size || checksum >>> 0 !== entry.crc) throw new GodotTemplateError(`The downloaded ${platform} export template is damaged.`)
-    if (digest.digest('hex') !== this.settings.sha256) {
-      throw new GodotTemplateError(`The downloaded ${platform} export template does not match the SHA-256 the Godot plugin configuration pins; set ${this.settings.field}Sha256 for the configured runtime version.`)
-    }
   }
 }

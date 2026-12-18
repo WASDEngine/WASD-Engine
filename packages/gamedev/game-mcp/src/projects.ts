@@ -5,15 +5,15 @@
  * when the user opens it or when a game tool call names it. A location in a temporary folder is refused, so an agent's
  * throwaway work stays out of the user's game projects. Each created project is reported through the
  * `game-mcp/project-created` event with the AI model the agent named in `model`, which the released game's page credits.
- * The result of a call that created a project ends with the deployment's guidance for building the new game, when it
- * sets one.
+ * The result of a call that created a project says how a game starts with each game engine whose tools are offered, and
+ * ends with the deployment's guidance for building the new game, when it sets one.
  * @module @deepseek-ai/dsh-game-mcp/src/projects
  */
 import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { GameProjectNameProblem } from '@deepseek-ai/dsh-api-workspace-controller'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
-import type { McpCallResult } from './catalog.ts'
+import type { GameEngineProvider, McpCallResult } from './catalog.ts'
 import { isNetworkPath } from './plugin-kit.ts'
 import type { GameMcpCall, GameMcpProjectCreated, JsonObject } from './provider.ts'
 import { inTemporaryFolder } from './temporary-folders.ts'
@@ -22,9 +22,17 @@ function errorResult(text: string): McpCallResult {
   return { isError: true, content: [{ type: 'text', text }] }
 }
 
-/** What the agent reads, after a creation that named no model, about naming the model it is. */
-const MODEL_HINT = ' The game\'s page credits the AI model that makes the game: pass model, the full name of the AI model you are, such as Claude Opus 5.5, '
-  + 'to godot_run or godot_play when you first run the game.'
+/**
+ * How the agent starts the new game, with the engine for every game first and then the others, each with when to choose it.
+ * @param engines - the providers of game engines.
+ * @returns the sentences.
+ */
+function startText([main, ...others]: readonly GameEngineProvider[]): string {
+  return [
+    main === undefined ? 'Make the game in this folder.' : `Make the game in this folder, and ${main.engine.newProject}`,
+    ...others.map(({ engine }) => `When ${engine.when}, ${engine.newProject}`),
+  ].join(' ')
+}
 
 /**
  * Report a created game project to the `game-mcp/project-created` listeners.
@@ -97,11 +105,13 @@ function temporaryLocationText(location: string): string {
  *   command; a folder created before it is still registered.
  * @param temporaryFolders - absolute folders in which a `location` is refused.
  * @param guidance - text that ends the result of a call that created a project, as its own paragraph; empty adds none.
+ * @param engines - the providers of game engines, the one for every game first, whose ways to start a game the result gives.
  * @returns the result that names the new folder, after a call that named no model says where to name it, and ends with
  *   the guidance, or an error result that says why nothing was created.
  */
 export async function createGameProject(
   ctx: Context, args: JsonObject, call: Pick<GameMcpCall, 'client' | 'signal'>, temporaryFolders: readonly string[], guidance: string,
+  engines: readonly GameEngineProvider[],
 ): Promise<McpCallResult> {
   const { name, location, model } = args
   const { signal } = call
@@ -131,16 +141,9 @@ export async function createGameProject(
       // WASD Engine may keep the game's credits in the folder at once, so the folder is not said to be empty.
       + (git ? 'The folder holds a Git repository with one empty commit and no game files yet. ' : 'The folder holds no game files yet, and no Git repository. ')
       + 'Before you write code, plan the game around the plugins that the server instructions list. '
-      + 'Make the game in this folder, and write its project.godot before you install add-ons into it: config/features starting with "4.8", '
-      // Web builds draw with the Compatibility renderer whatever renderer the project sets; by default it draws at most 32 omni
-      // and 32 spot lights in a frame and past that can draw whole views black.
-      + 'renderer/rendering_method="forward_plus" for desktop 3D ("gl_compatibility" for a Web-first game) '
-      + 'and limits/opengl/max_renderable_lights=128 under [rendering], '
-      + '3d/physics_engine="Jolt Physics" under [physics], '
-      + 'window/size/viewport_width=1280, window/size/viewport_height=720, window/stretch/mode="canvas_items" ("viewport" for pixel art), '
-      + 'and window/stretch/aspect="expand" under [display], and the input actions the plan names, so that helpers need not edit it. '
+      + `${startText(engines)} `
       + 'Where a game tool takes project, pass this folder\'s absolute path; the blender_*, gimp_*, and supercollider_* tools take project '
-      + `only together with session.${named === undefined ? MODEL_HINT : ''}`
+      + `only together with session.${named === undefined ? engines.map(({ engine }) => engine.modelHint === undefined ? '' : ` ${engine.modelHint}`).join('') : ''}`
     return { content: [{ type: 'text', text: guidance === '' ? text : `${text}\n\n${guidance}` }] }
   } catch (error) {
     return errorResult(failureText(error))

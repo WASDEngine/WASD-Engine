@@ -10,14 +10,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GameToolCard, ReadFailureNotice } from '../src/client/GameToolCard.tsx'
 import { en } from '../src/client/locales.ts'
 import type { GameToolEntry, GameToolSlot } from '../src/client/tools.ts'
-import { BLENDER, BLENDER_ICON, entryId, GIMP, GODOT } from './fixtures.client.ts'
+import { BLENDER, BLENDER_ICON, entryId, GIMP, SUPERCOLLIDER } from './fixtures.client.ts'
 
 afterEach(cleanup)
 
 const t = makeTranslate(en)
 const resolveText = (text: string | { readonly en: string }): string => typeof text === 'string' ? text : text.en
 
-function slot(entry: GameToolEntry | undefined, moduleName = entry?.moduleName ?? '@deepseek-ai/dsh-godot'): GameToolSlot {
+function slot(entry: GameToolEntry | undefined, moduleName = entry?.moduleName ?? '@deepseek-ai/dsh-supercollider'): GameToolSlot {
   return { moduleName, entry }
 }
 
@@ -44,7 +44,7 @@ describe('GameToolCard', () => {
   })
 
   it('falls back to the default plugin artwork without an icon and after a failed decode', () => {
-    const plain = card(slot(GODOT))
+    const plain = card(slot(SUPERCOLLIDER))
     expect(plain.querySelector('img')).toBeNull()
     expect(plain.querySelector('svg')).not.toBeNull()
     cleanup()
@@ -61,10 +61,10 @@ describe('GameToolCard', () => {
   })
 
   it('tags a failed start and shows its diagnostic', () => {
-    const item = card(slot({ ...GODOT, fiberPhase: 'failed', diagnostic: 'LibGodot is missing' }))
+    const item = card(slot({ ...SUPERCOLLIDER, fiberPhase: 'failed', diagnostic: 'sclang is missing' }))
     expect(item.getAttribute('data-state')).toBe('failed')
     expect(within(item).getByText(en.failedTag)).toBeTruthy()
-    expect(within(item).getByRole('status').textContent).toBe('Reason: LibGodot is missing')
+    expect(within(item).getByRole('status').textContent).toBe('Reason: sclang is missing')
   })
 
   it.each([
@@ -100,7 +100,7 @@ describe('GameToolCard', () => {
   })
 
   it('shows a package metadata diagnostic', () => {
-    const item = card(slot({ ...GODOT, meta: { title: 'Godot', error: 'icon exceeds 256 KiB' } }))
+    const item = card(slot({ ...SUPERCOLLIDER, meta: { title: 'SuperCollider', error: 'icon exceeds 256 KiB' } }))
     expect(item.querySelector('[data-package-meta-error]')?.textContent).toBe('Package metadata error: icon exceeds 256 KiB')
   })
 

@@ -22,6 +22,7 @@ import GameMcpServer, {
   SIGNED_OUT_MESSAGE, type Config, type GameMcpProjectCreated, type GameMcpProvider, type GameMcpToolResult, type GameMcpView,
 } from '../src/index.ts'
 import { tokenProof } from '../src/token.ts'
+import { MAIN_ENGINE } from './engines.ts'
 
 const TIMEOUT = 30_000
 
@@ -476,6 +477,15 @@ describe('GameMcpServer', () => {
       { client: agent, path: join(documents, 'WASD Engine', 'Space Frogs') },
       { client: agent, path: join(documents, 'Moon Miner'), model: 'Claude Fable 5.2' },
     ])
+  }, TIMEOUT)
+
+  it('names the game engines in the setup prompt while their plugins offer tools', async () => {
+    const { server, view, views } = await start()
+    expect(view.prompt).not.toContain('to run, test, and play my game')
+    const withdraw = server.provide(MAIN_ENGINE)
+    await vi.waitFor(() => { expect(views.at(-1)?.prompt).toContain('Main to run, test, and play my game') })
+    withdraw()
+    await vi.waitFor(() => { expect(views.at(-1)?.prompt).toBe(view.prompt) })
   }, TIMEOUT)
 
   it('keeps an agent\'s work in the system\'s temporary folders out of the game projects by default', async () => {

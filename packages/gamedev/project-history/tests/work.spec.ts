@@ -1,7 +1,8 @@
 /**
  * The count of project history's work, which the plugin's disposal ends and waits on: it waits for counted work and for
  * the work that counted work starts before it ends, counts failed work as ended without hiding its failure, tells
- * whether counted work runs, as the Desktop app's update restart asks, and ends work in order as the app closes.
+ * whether counted work runs, as the Desktop app's update restart asks, and ends work in order as the app closes. It
+ * waits for work it does not count only for a while, and not as the app closes.
  */
 import { describe, expect, it } from 'vitest'
 import { Work } from '../src/history.ts'
@@ -70,6 +71,21 @@ describe('Work', () => {
     slow.stopped.addEventListener('abort', () => { version.resolve(undefined) })
     await slow.close(50)
     expect(slow.stopped.aborted).toBe(true)
+  })
+
+  it('waits for work it does not count until it ends, its time is over, or the app closes', async () => {
+    const work = new Work()
+    const told: string[] = []
+    await work.waitFor(new Promise(settle => setTimeout(settle, 50)).then(() => { told.push('agent') }), 60_000)
+    expect(told).toEqual(['agent'])
+
+    const never = new Promise<void>(() => undefined)
+    await work.waitFor(never, 50)
+    const waiting = work.waitFor(never, 60_000)
+    expect(work.busy).toBe(false)
+    await work.close(60_000)
+    await waiting
+    await work.waitFor(never, 60_000)
   })
 
   it('counts failed work as ended and gives its failure to the caller', async () => {

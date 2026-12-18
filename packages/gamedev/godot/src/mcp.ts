@@ -174,6 +174,7 @@ function statusOf(view: GodotRuntimeView): GameMcpProviderStatus {
       return { state: 'starting', message: 'WASD Engine is installing the Godot runtime.' }
     case 'missing':
     case 'failed':
+    case 'unsupported':
       return { state: 'unavailable', ...view.message === undefined ? {} : { message: view.message } }
   }
 }
@@ -257,11 +258,34 @@ function mcpTool(definition: ToolDefinition, images: CapturedImages, projects: M
   }
 }
 
+/** What an agent that named no AI model when it created the project reads about naming it. */
+const MODEL_HINT = 'The game\'s page credits the AI model that makes the game: pass model, the full name of the AI model you are, '
+  + 'such as Claude Opus 5.5, to godot_run or godot_play when you first run the game.'
+
+/**
+ * How an agent starts a Godot game in the folder of a new project: with a `project.godot`, without which no add-on
+ * installs into the folder.
+ * @param release - the Godot release that the tools run; undefined leaves out the setting that names it.
+ * @returns the instruction, which continues a sentence.
+ */
+function newProject(release: string | undefined): string {
+  return 'write its project.godot before you install add-ons into it: '
+    + (release === undefined ? '' : `config/features starting with "${release}", `)
+    // Web builds draw with the Compatibility renderer whatever renderer the project sets; by default it draws at most 32 omni
+    // and 32 spot lights in a frame and past that can draw whole views black.
+    + 'renderer/rendering_method="forward_plus" for desktop 3D ("gl_compatibility" for a Web-first game) '
+    + 'and limits/opengl/max_renderable_lights=128 under [rendering], '
+    + '3d/physics_engine="Jolt Physics" under [physics], '
+    + 'window/size/viewport_width=1280, window/size/viewport_height=720, window/stretch/mode="canvas_items" ("viewport" for pixel art), '
+    + 'and window/stretch/aspect="expand" under [display], and the input actions the plan names, so that helpers need not edit it.'
+}
+
 /**
  * The Godot provider of WASD Engine's MCP server.
  * @param host - plugin operations the tools call.
  * @param runtime - resolves the runtime view.
- * @param release - the Godot release that the tools run, which the instructions name; omission names none.
+ * @param release - the Godot release that the tools run, which the instructions and the settings of a new project name;
+ *   omission names none.
  * @returns the provider.
  */
 export function godotMcpProvider(
@@ -276,8 +300,15 @@ export function godotMcpProvider(
   return {
     id: 'godot',
     title: 'Godot',
-    description: `Run the ${release === undefined ? 'Godot' : `Godot ${release}`} game in WASD Engine's window, where the user watches and plays it, `
-      + 'and see, play, and measure it yourself.',
+    description: `Run, see, play, and measure the ${release === undefined ? 'Godot' : `Godot ${release}`} game in WASD Engine's window, `
+      + 'where the user plays it too.',
+    engine: {
+      setup: 'write project.godot, install the add-ons that fit (game_addons action search)',
+      newProject: newProject(release),
+      modelHint: MODEL_HINT,
+      runTool: 'godot_run',
+      playTool: 'godot_play',
+    },
     instructions: release === undefined
       ? MCP_INSTRUCTIONS
       : `${MCP_INSTRUCTIONS}\nThe godot_* tools run Godot ${release}: write code for it, and in a new project.godot, start config/features `

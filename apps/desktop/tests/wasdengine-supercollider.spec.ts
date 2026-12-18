@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { localMacOSPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
-import { applyWasdengineSuperCollider, LIBGODOT_ASAR_UNPACK, SUPERCOLLIDER_ASAR_UNPACK } from '../scripts/wasdengine-builder-config.mjs'
+import { applyWasdengineSuperCollider, SUPERCOLLIDER_ASAR_UNPACK } from '../scripts/wasdengine-builder-config.mjs'
 import { stageSuperColliderRuntime, SUPERCOLLIDER_MANIFEST_URL } from '../scripts/wasdengine-supercollider.ts'
 
 const posix = process.platform === 'win32' ? describe.skip : describe
@@ -169,7 +169,7 @@ describe('SuperCollider packaging hooks', () => {
     for (const [name, value] of Object.entries(environment)) if (value !== undefined) vi.stubEnv(name, value)
     try {
       const { default: createReleaseConfig } = await import('../electron-builder.config.mjs')
-      expect(createReleaseConfig().asarUnpack).toEqual(expect.arrayContaining([LIBGODOT_ASAR_UNPACK, SUPERCOLLIDER_ASAR_UNPACK]))
+      expect(createReleaseConfig().asarUnpack).toContain(SUPERCOLLIDER_ASAR_UNPACK)
     } finally { vi.unstubAllEnvs() }
   })
 

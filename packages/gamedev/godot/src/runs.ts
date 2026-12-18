@@ -98,12 +98,12 @@ export class TooManyRunsError extends HarnessError {
    * @param waitedMs - how long the start waited for a game to end or make room; 0 when it did not wait.
    */
   constructor(readonly limit: number, idleStopMs = 0, waitedMs = 0) {
-    const games = `${limit} Godot ${limit === 1 ? 'game' : 'games'}`
+    const games = `${limit} ${limit === 1 ? 'game' : 'games'}`
     const run = limit === 1 ? 'runs' : 'run'
     const idle = idleStopMs > 0 ? ` A game that an agent started makes room once it has gone unused for ${describeMinutes(idleStopMs)}.` : ''
     super(waitedMs > 0
       ? `${games} of other Sessions kept running, as many as this computer runs at once, for the ${describeMinutes(waitedMs)} that this start `
-        + `waited for one to end or make room.${idle} Call godot_run again later, or ask the user to stop a game that they no longer need.`
+        + `waited for one to end or make room.${idle} Start the game again later, or ask the user to stop a game that they no longer need.`
       : `${games} already ${run}, as many as this computer runs at once; stop one before starting another.${idle}`,
     GODOT_ERROR.tooManyRuns)
   }
@@ -163,7 +163,7 @@ export class GodotSession {
   /** Current or most recent run. */
   run: GodotRun | undefined
   /** Cursor of the Session's last log read. */
-  logCursor = 0
+  logCursor: number = 0
   /** Where the reports of errors and warnings to the Session stand in the current run's log. */
   reportMark: ReportMark = UNREPORTED
   /**
@@ -184,7 +184,7 @@ export class GodotSession {
    */
   stuck: { readonly run: GodotRun; readonly frame?: number; readonly at: number } | undefined
   /** Whether the Session closed. */
-  closed = false
+  closed: boolean = false
   private unsubscribe: (() => void) | undefined
   private queue: Promise<unknown> = Promise.resolve()
   /** Ends the wait of the Session's start that may wait for room, until that start attached its run or failed. */
@@ -195,6 +195,11 @@ export class GodotSession {
    * @param changed - receives the run and log changes of the current run.
    */
   constructor(readonly agent: Agent, private readonly changed: (change: 'run' | 'logs') => void) {}
+
+  /** The current or most recent run when it is a Godot game, which the `godot_*` tools act on; another engine's has its own tools. */
+  get game(): GodotRun | undefined {
+    return this.run?.runtimeKind === 'libgodot' ? this.run : undefined
+  }
 
   /**
    * Run an operation after earlier starts and stops of this Session settle.
@@ -497,7 +502,7 @@ export class GodotSessions {
     const { maxRuns } = this.options
     const games = maxRuns === 1 ? 'game' : 'games'
     await idlest.stopWith(`WASD Engine stopped this game to start another Session's game: this computer runs at most ${String(maxRuns)} ${games} `
-      + `at once, and this one had gone unused for ${describeMinutes(now - since)}. Call godot_run to start it again.`)
+      + `at once, and this one had gone unused for ${describeMinutes(now - since)}. Call ${idlest.runTool} to start it again.`)
     this.live.delete(idlest)
     return true
   }

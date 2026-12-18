@@ -4,8 +4,9 @@
  * its factory or its own `apply`, and with all of them the overview fits in the 4,096 characters that Claude Code passes
  * to its model, its first paragraph in the 512 that Codex reads on their own, what an agent must do comes before the
  * plugin list, and the line that says the instructions end there comes last. A mounted provider plugin that this spec
- * does not build fails it. The `project.godot` settings that `create_game_project` gives name the Godot release that the
- * Godot provider's description names. `wasdengine/FORK.md` (repository root) lists this spec.
+ * does not build fails it. With both game engines offered, the instructions and the result of `create_game_project` say
+ * how a game starts with each, and the `project.godot` settings among it name the Godot release of the shipped runtime.
+ * `wasdengine/FORK.md` (repository root) lists this spec.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -25,7 +26,7 @@ import { gameAddonMcpProvider } from '@deepseek-ai/dsh-game-addons/src/mcp.ts'
 import { assetMcpProvider } from '@deepseek-ai/dsh-game-assets/src/mcp.ts'
 import { audioMcpProvider } from '@deepseek-ai/dsh-game-audio/src/mcp.ts'
 import type { GameMcpProvider } from '@deepseek-ai/dsh-game-mcp'
-import { GameToolCatalog, OVERVIEW_LIMIT } from '@deepseek-ai/dsh-game-mcp/src/catalog.ts'
+import { engineProviders, GameToolCatalog, OVERVIEW_LIMIT } from '@deepseek-ai/dsh-game-mcp/src/catalog.ts'
 import * as Gimp from '@deepseek-ai/dsh-gimp'
 import GodotController from '@deepseek-ai/dsh-godot'
 import { godotMcpProvider } from '@deepseek-ai/dsh-godot/src/mcp.ts'
@@ -35,6 +36,8 @@ import { imageMcpProvider } from '@deepseek-ai/dsh-image-generation/src/mcp.ts'
 import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import { polyHavenMcpProvider } from '@deepseek-ai/dsh-polyhaven/src/mcp.ts'
 import * as SuperCollider from '@deepseek-ai/dsh-supercollider'
+import * as Unreal from '@deepseek-ai/dsh-unreal'
+import { unrealMcpProvider } from '@deepseek-ai/dsh-unreal/src/mcp.ts'
 import { MCP_SURFACE, MULTIPLAYER_MCP_INSTRUCTIONS, multiplayerMcpTools, multiplayerToolDefinitions } from '@deepseek-ai/dsh-wasd-plugins/src/multiplayer-tools.ts'
 import WasdPlugins from '@deepseek-ai/dsh-wasd-plugins'
 import { wasdMcpProvider } from '@deepseek-ai/dsh-wasd-plugins/src/tools.ts'
@@ -121,7 +124,7 @@ async function appProvider(mount: (ctx: Context) => PromiseLike<unknown>): Promi
   return provider
 }
 
-/** The Godot release that the shipped Godot runtime runs, which the Godot provider's description names. */
+/** The Godot release that WASD Engine's Godot runtime runs, which the Godot provider's description names. */
 function godotRelease(): string | undefined {
   const config = GodotController.Config({ dataRoot: join(DATA, 'godot') })
   return config.libgodotPath === '' ? /^(\d+\.\d+)(?=[.+-]|$)/u.exec(config.runtimeVersion)?.[1] : undefined
@@ -157,6 +160,8 @@ async function shippedProviders(): Promise<ReadonlyMap<string, GameMcpProvider>>
     ['@deepseek-ai/dsh-ambientcg', ambientCgMcpProvider(host)],
     ['@deepseek-ai/dsh-game-audio', audioMcpProvider(host)],
     ['@deepseek-ai/dsh-godot', godotMcpProvider(host, () => Promise.reject(new Error('no runtime in this spec')), godotRelease())],
+    ['@deepseek-ai/dsh-unreal', unrealMcpProvider(host, () => Promise.reject(new Error('no Unreal Engine in this spec')),
+      Unreal.Config({ dataRoot: join(DATA, 'unreal') }).engineVersion)],
     ['@deepseek-ai/dsh-game-assets', assetMcpProvider(host)],
     // The Web and Desktop profiles offer the multiplayer tools, which choose the provider's longer description.
     ['@deepseek-ai/dsh-wasd-plugins', wasdMcpProvider([], { claim: () => Promise.resolve() },
@@ -206,10 +211,21 @@ it('fits the overview of the shipped providers in what Claude Code passes to its
   expect(catalog.instructions()).toBe(overview)
 })
 
-it('has create_game_project name the Godot release of the shipped runtime in the project.godot settings it gives', () => {
+it('says how a new game starts with each game engine, Godot first with the release of the pinned runtime', async () => {
   const release = godotRelease()
   expect(release).toMatch(/^\d+\.\d+$/u)
-  // The Godot provider takes the release from its runtime; the text of create_game_project spells it out.
-  const projects = readFileSync(join(repoRoot, 'packages', 'gamedev', 'game-mcp', 'src', 'projects.ts'), 'utf8')
-  expect(projects).toContain(`config/features starting with "${String(release)}"`)
+  const providers = [...(await shippedProviders()).values()]
+  const engines = engineProviders(providers)
+  expect(engines.map(({ id }) => id)).toEqual(['godot', 'unreal'])
+  expect(engines[0]?.engine.newProject).toContain(`config/features starting with "${String(release)}"`)
+  expect(new GameToolCatalog(() => providers, () => {}).overview()).toContain(
+    'create the project with create_game_project unless you have its folder, write project.godot, install the add-ons that fit (game_addons action search), '
+    + 'or for Unreal Engine call unreal_project, and write a plan file: ',
+  )
+  // Each engine names its own tools, which the providers offer.
+  for (const provider of engines) {
+    const names = provider.tools().map(tool => tool.name)
+    expect(names, provider.id).toContain(provider.engine.runTool)
+    expect(names, provider.id).toContain(provider.engine.playTool)
+  }
 })

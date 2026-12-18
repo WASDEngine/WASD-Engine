@@ -12,7 +12,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import sharp from 'sharp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Config } from '../src/index.ts'
-import { agentScreenshotWidth, MCP_INSTRUCTIONS, MCP_WORDING } from '../src/mcp.ts'
+import { agentScreenshotWidth, godotMcpProvider, MCP_INSTRUCTIONS, MCP_WORDING } from '../src/mcp.ts'
 import { SESSION_WORDING } from '../src/tools.ts'
 import { fakeAgent } from './agents.ts'
 import { compose, type Composition } from './composition.ts'
@@ -79,10 +79,10 @@ function images(result: CallResult): Array<{ data: string; mimeType: string }> {
 }
 
 describe('the Godot tools over WASD Engine\'s MCP server', () => {
-  it('names the Godot release of the shipped or installed runtime in the instructions, and with Jolt for a new project in the guide', async () => {
+  it('names the Godot release of the managed runtime in the instructions, and with Jolt for a new project in the guide', async () => {
     const { client } = await connected({}, { runnerPath: '', libgodotPath: '' })
     expect(client.getInstructions()).toContain(
-      '\n- godot: Run the Godot 4.8 game in WASD Engine\'s window, where the user watches and plays it, and see, play, and measure it yourself.\n')
+      '\n- godot: Run, see, play, and measure the Godot 4.8 game in WASD Engine\'s window, where the user plays it too.\n')
     // The server instructions hold no guide: an agent reads it in a search of the plugin.
     expect(client.getInstructions()).not.toContain(MCP_INSTRUCTIONS)
     expect(text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'godot' } }))).toContain(
@@ -94,11 +94,47 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
   it('names no Godot release in the instructions or the guide for configured runtime paths', async () => {
     const { client } = await connected()
     expect(client.getInstructions()).toContain(
-      '\n- godot: Run the Godot game in WASD Engine\'s window, where the user watches and plays it, and see, play, and measure it yourself.\n')
+      '\n- godot: Run, see, play, and measure the Godot game in WASD Engine\'s window, where the user plays it too.\n')
     const plugin = text(await client.callTool({ name: 'search_game_tools', arguments: { plugin: 'godot' } }))
     expect(plugin).toContain(`Godot guide (where it names one of the tools below without the godot_ prefix, add the prefix):\n\n${MCP_INSTRUCTIONS}\n\n`)
     expect(plugin).not.toContain('The godot_* tools run Godot')
   }, TIMEOUT)
+
+  it('tells agents how a new game starts with Godot, in the instructions, the new project\'s result, and the setup prompt', async () => {
+    const { ctx, dir, client, views } = await connected({}, { runnerPath: '', libgodotPath: '' })
+    const path = join(dir.root, 'Frogs')
+    ctx.provide('gameProjectController', { create: async () => ({ workspace: { title: 'Frogs', path }, git: true }) } as never)
+    expect(client.getInstructions()).toContain('create the project with create_game_project unless you have its folder, '
+      + 'write project.godot, install the add-ons that fit (game_addons action search), and write a plan file')
+    expect(views.at(-1)?.prompt).toContain(': Godot to run, test, and play my game, Blender')
+    expect(views.at(-1)?.prompt).toContain('Games you start with godot_run play inside the WASD Engine window, where I can watch and play them, '
+      + 'so test them with godot_play')
+    const { engine } = godotMcpProvider({} as never, () => Promise.resolve({ kind: 'libgodot', state: 'ready' }), '4.8')
+    const created = text(await client.callTool({ name: 'create_game_project', arguments: { name: 'Frogs', location: dir.root } }))
+    expect(created).toContain(` Make the game in this folder, and ${String(engine?.newProject)} Where a game tool takes project, `)
+    expect(created.endsWith(` ${String(engine?.modelHint)}`)).toBe(true)
+  }, TIMEOUT)
+
+  it.each([
+    { named: 'the Godot release', release: '4.8', features: 'config/features starting with "4.8", ' },
+    { named: 'no release that it does not know', release: undefined, features: '' },
+  ])('asks for a project.godot that names $named, before any add-on', ({ release, features }) => {
+    // Add-ons install only into a folder that has a project.godot, and the Compatibility renderer of the Web builds can draw
+    // whole views black past its default of 32 omni and 32 spot lights in a frame.
+    expect(godotMcpProvider({} as never, () => Promise.resolve({ kind: 'libgodot', state: 'ready' }), release).engine).toEqual({
+      setup: 'write project.godot, install the add-ons that fit (game_addons action search)',
+      newProject: `write its project.godot before you install add-ons into it: ${features}`
+        + 'renderer/rendering_method="forward_plus" for desktop 3D ("gl_compatibility" for a Web-first game) '
+        + 'and limits/opengl/max_renderable_lights=128 under [rendering], '
+        + '3d/physics_engine="Jolt Physics" under [physics], '
+        + 'window/size/viewport_width=1280, window/size/viewport_height=720, window/stretch/mode="canvas_items" ("viewport" for pixel art), '
+        + 'and window/stretch/aspect="expand" under [display], and the input actions the plan names, so that helpers need not edit it.',
+      modelHint: 'The game\'s page credits the AI model that makes the game: pass model, the full name of the AI model you are, such as Claude Opus 5.5, '
+        + 'to godot_run or godot_play when you first run the game.',
+      runTool: 'godot_run',
+      playTool: 'godot_play',
+    })
+  })
 
   it('lists every Godot tool with an absolute project parameter and the wording for connected agents', async () => {
     const { client } = await connected()
@@ -290,8 +326,8 @@ describe('the Godot tools over WASD Engine\'s MCP server', () => {
     const refused = await client.callTool({ name: 'godot_run', arguments: { project } })
     expect(Date.now() - asked).toBeGreaterThanOrEqual(300)
     expect(refused.isError).toBe(true)
-    expect(text(refused)).toContain('1 Godot game of other Sessions kept running, as many as this computer runs at once, for the 1 second that this '
-      + 'start waited for one to end or make room. A game that an agent started makes room once it has gone unused for 1 minute. Call godot_run '
+    expect(text(refused)).toContain('1 game of other Sessions kept running, as many as this computer runs at once, for the 1 second that this '
+      + 'start waited for one to end or make room. A game that an agent started makes room once it has gone unused for 1 minute. Start the game '
       + 'again later, or ask the user to stop a game that they no longer need.')
   }, TIMEOUT)
 

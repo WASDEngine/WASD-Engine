@@ -185,10 +185,12 @@ export interface DigestOptions {
  * The closing report of a call: the errors and warnings that no result reported, which the Session counts as reported
  * before the report reads any file. They are those of the runs that restarts replaced and those that the current run
  * logged after the Session's report mark, each with how many of them a full log discarded; the current run's entries
- * take the first of the `DIGEST_ENTRIES` places.
+ * take the first of the `DIGEST_ENTRIES` places. While the Session's run is another engine's game there is no report:
+ * the results of that engine's own tools give what its game logs.
  */
 async function takeDigest(session: GodotSession, options: DigestOptions): Promise<Digest> {
-  const run = session.run
+  const { run } = session
+  if (run !== session.game) return {}
   const { replaced, current } = session.takeUnreported()
   const fresh = current?.entries.filter(entry => options.omit?.(entry) !== true) ?? []
   const report = run === undefined || fresh.length === 0 ? { entries: [], more: 0 } : await reportEntries(fresh, DIGEST_ENTRIES, {
@@ -318,7 +320,7 @@ export function windowEvents(
  *   stops.
  */
 export function requireRunning(session: GodotSession): GodotRun {
-  const run = session.run
+  const run = session.game
   if (run === undefined) throw new GodotRunStateError('No game is running in this Session; call godot_run first.')
   if (run.terminal) {
     const view = run.view()

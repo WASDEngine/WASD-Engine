@@ -19,6 +19,8 @@ const onboardingPages = {
   welcome: 'onboarding_welcome',
   // WASD Engine: the pages on each part of a game, which another plugin draws, report no page.
   areas: undefined,
+  // WASD Engine: the choice of game engines, which another plugin draws, reports no page.
+  engines: undefined,
   credit: 'onboarding_recharge',
   // WASD Engine: the workflow step reports no page.
   workflow: undefined,
@@ -35,8 +37,8 @@ const onboardingPages = {
  * @returns the active first-run page.
  */
 export function DesktopOnboarding({
-  state, account, openPlatformPage, renderAgents, renderAreas, renderWorkflow, renderSignIn, renderWelcomeArt, update, complete, retry, t,
-  locale, colorScheme, track, exiting = false, reducedMotion, forwardInNavigation = false,
+  state, account, openPlatformPage, renderAgents, renderAreas, renderEngines, renderWorkflow, renderSignIn, renderWelcomeArt,
+  update, complete, retry, t, locale, colorScheme, track, exiting = false, reducedMotion, forwardInNavigation = false,
 }: DesktopOnboardingProps) {
   const [dialog, setDialog] = useState<OnboardingConfirmationKind | null>(null)
   // WASD Engine: the number of the page that the pages on each part of a game show, kept while the introduction shows.
@@ -96,16 +98,21 @@ export function DesktopOnboarding({
   // WASD Engine: the workflow step, while drawn, comes before the purpose; With another agent leads to the setup of
   // another agent instead of the purpose and detail level.
   const choices = renderWorkflow !== undefined ? 'workflow' : 'purpose'
+  // WASD Engine: the choice of game engines, while drawn, comes right before the choices.
+  const first = renderEngines !== undefined ? 'engines' : choices
   // WASD Engine: a saved setup of another agent whose plugin is gone finishes the introduction, and a saved workflow step
   // without its renderer moves on to the purpose without the choice made there, so finishing applies the purpose and
-  // detail level; saved pages on each part of a game without their renderer move on to the choices.
+  // detail level; saved pages on each part of a game without their renderer move on to the game engines or the choices,
+  // and a saved choice of game engines without its renderer to the choices.
   const agentsGone = state.visible && state.status === 'ready' && step === 'agents' && renderAgents === undefined
   useEffect(() => { if (agentsGone) void (signedIn ? complete('completed') : update({ step: 'signin' })) }, [agentsGone, signedIn, complete, update])
   const workflowGone = state.visible && state.status === 'ready' && targetStep === 'workflow' && renderWorkflow === undefined
   useEffect(() => { if (workflowGone) void update({ step: 'purpose', workflow: null }) }, [workflowGone, update])
   const areasGone = state.visible && state.status === 'ready' && targetStep === 'areas' && renderAreas === undefined
-  useEffect(() => { if (areasGone) void update({ step: choices }) }, [areasGone, choices, update])
-  const go = useCallback((next: 'welcome' | 'areas' | 'credit' | 'workflow' | 'purpose' | 'process' | 'agents'): void => {
+  useEffect(() => { if (areasGone) void update({ step: first }) }, [areasGone, first, update])
+  const enginesGone = state.visible && state.status === 'ready' && targetStep === 'engines' && renderEngines === undefined
+  useEffect(() => { if (enginesGone) void update({ step: choices }) }, [enginesGone, choices, update])
+  const go = useCallback((next: 'welcome' | 'areas' | 'engines' | 'credit' | 'workflow' | 'purpose' | 'process' | 'agents'): void => {
     void update({ step: next })
   }, [update])
   const canRecharge = openPlatformPage !== undefined
@@ -126,8 +133,8 @@ export function DesktopOnboarding({
   const popupContinue = useCallback((): void => {
     popupClick('know')
     setDialog(null)
-    go(choices)
-  }, [choices, go, popupClick])
+    go(first)
+  }, [first, go, popupClick])
   const popupRecharge = useCallback((): void => { popupClick('charge'); recharge() }, [popupClick, recharge])
   const popupSkip = useCallback((): void => {
     popupClick(dialog === 'skip' ? 'enter' : 'know')
@@ -143,18 +150,19 @@ export function DesktopOnboarding({
   const later = useCallback((): void => {
     const balance = account.details?.balance
     if (balance?.status === 'ready' && !hasOnboardingCredit(balance)) setDialog('credit')
-    else go(choices)
-  }, [account.details?.balance, choices, go])
-  // WASD Engine: the pages on each part of a game, while drawn, come between the welcome and the choices. Back turns
-  // them back one page, and Back from the first choice shows their last page.
+    else go(first)
+  }, [account.details?.balance, first, go])
+  // WASD Engine: the pages on each part of a game and then the game engines, while drawn, come between the welcome and
+  // the choices. Back turns the pages back one page, and Back from the step after them shows their last page.
   const back = useCallback((): void => {
     if (step === 'areas' && areaPage > 0) setAreaPage(areaPage - 1)
     else if (step === 'areas' || step === 'credit') go('welcome')
-    else if (step === 'workflow' || (step === 'purpose' && choices === 'purpose')) {
+    else if (step === choices && first !== choices) go(first)
+    else if (step === first) {
       setAreaPage(Number.POSITIVE_INFINITY)
       go(renderAreas !== undefined ? 'areas' : 'welcome')
     } else go(step === 'purpose' || step === 'agents' ? 'workflow' : 'purpose')
-  }, [areaPage, choices, go, renderAreas, step])
+  }, [areaPage, choices, first, go, renderAreas, step])
   const workflowNext = useCallback((): void => {
     if (progress.workflow !== 'agent') go('purpose')
     else if (renderAgents !== undefined) go('agents')
@@ -166,8 +174,8 @@ export function DesktopOnboarding({
   }, [finish, go, progress.purpose])
   const purposeContinue = useCallback((): void => { click('next'); purposeNext() }, [click, purposeNext])
   const processEnter = useCallback((): void => { click('next'); finish() }, [click, finish])
-  const startOnboarding = useCallback((): void => { click('next'); go(renderAreas !== undefined ? 'areas' : choices) }, [choices, click, go, renderAreas])
-  const continueFromCredit = useCallback((): void => { click('continue'); go(choices) }, [choices, click, go])
+  const startOnboarding = useCallback((): void => { click('next'); go(renderAreas !== undefined ? 'areas' : first) }, [click, first, go, renderAreas])
+  const continueFromCredit = useCallback((): void => { click('continue'); go(first) }, [click, first, go])
   const rechargeCredit = useCallback((): void => { click('charge'); recharge() }, [click, recharge])
   const laterCredit = useCallback((): void => { click('later'); later() }, [click, later])
   // WASD Engine: with `forwardInNavigation`, the steps show no action of their own, and the row under the page shows the
@@ -189,9 +197,20 @@ export function DesktopOnboarding({
         {step === 'welcome' && <OnboardingWelcomeStep t={t} locale={locale} colorScheme={colorScheme} heading={heading} busy={busy} onStart={startOnboarding}
           renderWelcomeArt={renderWelcomeArt} reducedMotion={reducedMotion} />}
         {step === 'areas' && renderAreas?.({
-          heading, headingId: 'desktop-onboarding-title', busy, page: areaPage, setPage: setAreaPage, next: () => { go(choices) },
+          heading, headingId: 'desktop-onboarding-title', busy, page: areaPage, setPage: setAreaPage, next: () => { go(first) },
           classNames: {
             copy: css.copy as string, subtitle: css.subtitle as string, action: css.action as string,
+            forward: forwardInNavigation ? fork.forward : undefined,
+          },
+        })}
+        {step === 'engines' && renderEngines?.({
+          heading, headingId: 'desktop-onboarding-title', busy, next: () => { go(choices) },
+          classNames: {
+            content: `${css.content} ${css.purpose}`, copy: css.copy as string, subtitle: css.subtitle as string,
+            cards: css.purposeCards as string, card: css.card as string, selected: css.selected as string,
+            cardTop: css.cardTop as string, cardCheckbox: css.cardCheckbox as string, indicator: css.indicator as string,
+            cardTitle: css.cardTitle as string, cardDescription: css.cardDescription as string,
+            primaryAction: css.primaryAction as string, action: css.action as string,
             forward: forwardInNavigation ? fork.forward : undefined,
           },
         })}

@@ -113,6 +113,26 @@ export class Work {
   }
 
   /**
+   * Wait for work that is not counted, such as the notes to the agents, so {@link close} does not wait for it.
+   * @param work - the work, which goes on when the wait ends first.
+   * @param waitMs - the most milliseconds to wait.
+   * @returns a promise that settles once the work does, `waitMs` passed, or {@link closing} aborted.
+   */
+  async waitFor(work: Promise<unknown>, waitMs: number): Promise<void> {
+    if (this.closing.aborted) return
+    const over = Promise.withResolvers<void>()
+    const end = (): void => { over.resolve() }
+    const timer = setTimeout(end, waitMs)
+    this.closing.addEventListener('abort', end, { once: true })
+    try {
+      await Promise.race([work, over.promise])
+    } finally {
+      clearTimeout(timer)
+      this.closing.removeEventListener('abort', end)
+    }
+  }
+
+  /**
    * Wait until no counted work runs, including work that the work running now starts.
    * @returns a promise that settles once none runs.
    */

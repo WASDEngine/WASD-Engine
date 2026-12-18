@@ -7,6 +7,7 @@ import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { describe, expect, it, vi } from 'vitest'
 import { CALL_TOOL, CREATE_PROJECT_TOOL, GameToolCatalog, SEARCH_TOOL } from '../src/catalog.ts'
 import type { GameMcpCall, GameMcpProvider, GameMcpProviderStatus, GameMcpTool, GameMcpToolResult } from '../src/provider.ts'
+import { MAIN_ENGINE, OTHER_ENGINE } from './engines.ts'
 
 function echoDefinition(name = 'echo'): ToolDefinition {
   return defineTool({
@@ -127,11 +128,11 @@ describe('GameToolCatalog.instructions', () => {
 
   // Helpers start in one message, in the background where the agent's tool can, helpers write the code beside the assets, a
   // helper remakes a model from its script, and an agent given a batch makes it once.
-  const STEPS = [
+  const steps = (setup: string): string => [
     'A new game takes three steps, under an hour with helpers:',
-    '1. Plan, 5 minutes: create the project with create_game_project unless you have its folder, write project.godot, install the add-ons '
-    + 'that fit from the index (game_addons action search), and write a plan file: the look, the rules all assets share, a line for each '
-    + 'model (with its parts and empties), image, and sound with its path, size, and look, and the code\'s files with the names they share.',
+    `1. Plan, 5 minutes: create the project with create_game_project unless you have its folder, ${setup}and write a plan file: the look, `
+    + 'the rules all assets share, a line for each model (with its parts and empties), image, and sound with its path, size, and look, and '
+    + 'the code\'s files with the names they share.',
     '2. Make, 25 minutes: start all helper agents in one message, in the background if your agent tool can; helpers write the code too. '
     + 'A batch is 15 minutes of work: about 8 models, '
     + '4 characters, 45 images, all the sounds, or 2,000 lines of code. A brief names the plan file and the batch. '
@@ -150,7 +151,7 @@ describe('GameToolCatalog.instructions', () => {
     expect(catalog.overview()).toBe([
       PURPOSE,
       WORKING,
-      STEPS,
+      steps(''),
       'What each plugin adds, by the id that starts its tools\' names:\n- alpha: The alpha tools.\n- beta: The beta tools.',
       END,
     ].join('\n\n'))
@@ -159,11 +160,14 @@ describe('GameToolCatalog.instructions', () => {
     expect(catalog.overview().split('\n\n')[0]).toBe(PURPOSE)
   })
 
-  it('asks for project.godot before the add-ons, which install only into a folder that has one', () => {
-    // A new project's folder has no project.godot, and game_addons refuses an installation into it.
-    const overview = new GameToolCatalog(() => [], () => {}).overview()
-    expect(overview.indexOf('write project.godot')).toBeGreaterThan(overview.indexOf('create the project'))
-    expect(overview.indexOf('write project.godot')).toBeLessThan(overview.indexOf('install the add-ons'))
+  it('has the plan step set up the new project for each game engine that is offered, the one for most games first', () => {
+    const planned = (...offered: GameMcpProvider[]): string | undefined => new GameToolCatalog(() => offered, () => {}).overview().split('\n\n')[2]
+    expect(planned(provider('alpha', []), MAIN_ENGINE)).toBe(steps('write main.project, install the add-ons that fit, '))
+    expect(planned(OTHER_ENGINE, provider('alpha', []))).toBe(steps('fill it with other_project, '))
+    // The order of the registrations, which switching an engine off and on changes, does not decide which comes first.
+    for (const offered of [[MAIN_ENGINE, OTHER_ENGINE], [OTHER_ENGINE, MAIN_ENGINE]]) {
+      expect(planned(...offered)).toBe(steps('write main.project, install the add-ons that fit, or for Other fill it with other_project, '))
+    }
   })
 
   it('sends the overview alone as the instructions, without any provider\'s guide', () => {
@@ -176,7 +180,7 @@ describe('GameToolCatalog.instructions', () => {
 
   it('says when no provider offers tools', () => {
     const catalog = new GameToolCatalog(() => [], () => {})
-    expect(catalog.overview()).toBe([PURPOSE, WORKING, STEPS, 'No plugin offers tools right now.', END].join('\n\n'))
+    expect(catalog.overview()).toBe([PURPOSE, WORKING, steps(''), 'No plugin offers tools right now.', END].join('\n\n'))
     expect(catalog.instructions()).toBe(catalog.overview())
   })
 })

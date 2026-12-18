@@ -119,7 +119,7 @@ describe('the graphics review in the agents\' instructions', () => {
   })
 
   it('asks connected agents in the server instructions for three reviews of each batch and one of the running game, and gives them the guide with absolute paths', () => {
-    expect(MCP_DESCRIPTION).toBe('Expert reviews of graphics you make: three of each batch, acting on each, and one of the running game.')
+    expect(MCP_DESCRIPTION).toBe('Expert reviews of graphics you make: three of each batch, acting on each, and one of the game.')
     expect(MCP_INSTRUCTIONS).toBe(`${WHAT} ${WHEN} Pass image, an absolute path of a PNG, JPEG, or WebP file: capture ${CAPTURE} (give path `
       + `instead only to save the image somewhere else); or pass a Blender render, an image from image_generate, a texture, or a sprite sheet. ${AFTER}`)
   })

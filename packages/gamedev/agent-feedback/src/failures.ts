@@ -61,6 +61,13 @@ export const FAILURE_CODES = [
   'RUNTIME_DOWNLOAD',
   'RUNTIME_INTEGRITY',
   'RUNTIME_ARCHIVE',
+  // Unreal Engine: the calls' arguments and projects, the installed engine, its builds, its editor, and the game.
+  'UNREAL_ARGUMENT',
+  'UNREAL_UNAVAILABLE',
+  'UNREAL_PROJECT',
+  'UNREAL_BUILD',
+  'UNREAL_EDITOR',
+  'UNREAL_NOT_RUNNING',
   // Image generation, by what the WASD Engine site answered.
   'IMAGE_REFUSED',
   'IMAGE_ACCOUNT',

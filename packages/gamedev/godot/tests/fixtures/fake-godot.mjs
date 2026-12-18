@@ -444,6 +444,23 @@ async function runGame(section) {
         })
         return send(5, samples)
       }
+      case 'record': {
+        // A start answers with the frame it begins at, then sends the first two frames of the recording and one of a
+        // recording that nobody started; a stop answers with what the recording held.
+        const { recording } = message
+        if (message.action === 'stop') return reply(message.id, { recording, frames: 2, skipped: 0, seconds: 0.5, width: 64, height: 36 })
+        reply(message.id, { recording, frame: state.frame })
+        for (const [id, index] of [[recording, 0], [recording + 1, 0], [recording, 1]]) {
+          const payload = Buffer.alloc(16)
+          payload.writeUInt32LE(id, 0)
+          payload.writeUInt32LE(index, 4)
+          payload.writeUInt32LE(index * 500, 8)
+          payload.writeUInt16LE(64, 12)
+          payload.writeUInt16LE(36, 14)
+          send(4, Buffer.concat([payload, Buffer.from(`RECORDED${index}`, 'latin1')]))
+        }
+        return
+      }
       case 'quit':
         reply(message.id, { quitting: true })
         return quit()

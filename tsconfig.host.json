@@ -733,6 +733,8 @@
     { "path": "./packages/gamedev/agent-feedback" },
     { "path": "./packages/gamedev/wasd-plugins/tsconfig.host.json" },
     { "path": "./packages/gamedev/game-addons/tsconfig.host.json" },
+    { "path": "./packages/gamedev/game-engines/tsconfig.host.json" },
+    { "path": "./packages/gamedev/unreal" },
     { "path": "./packages/gamedev/todo-continuation" },
     { "path": "./packages/gamedev/new-game-guidance" },
     { "path": "./packages/mcp/mcp-account" },

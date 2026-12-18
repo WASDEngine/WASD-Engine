@@ -69,10 +69,12 @@ export interface CompositionOptions {
   readonly model?: keyof typeof ROUTES | 'none'
   /** Write project.godot without application/config/name. */
   readonly unnamed?: boolean
+  /** Compose more services before the Godot plugin loads. */
+  readonly services?: (ctx: Context) => unknown
 }
 
 /**
- * Compose the services and the Godot plugin around a fake Godot executable and an empty shipped-runtime folder.
+ * Compose the services and the Godot plugin around a fake Godot executable, without a runtime in the package folder.
  * @param options - fake behavior, plugin config, and optional services.
  * @returns the composition; call cleanup in teardown.
  */
@@ -80,7 +82,7 @@ export async function compose(options: CompositionOptions = {}): Promise<Composi
   const dir = await scratch('compose')
   // A source checkout may hold a runtime in the package's `libgodot` folder; an empty folder in the scratch directory
   // keeps a composition that clears runnerPath from finding it.
-  const shipped = vi.spyOn(GodotRuntimeManager.prototype, 'bundledDirectory').mockReturnValue(join(dir.root, 'bundled'))
+  const bundled = vi.spyOn(GodotRuntimeManager.prototype, 'bundledDirectory').mockReturnValue(join(dir.root, 'bundled'))
   const project = await writeProject(join(dir.root, 'work', 'game'), options.game ?? { game: {} }, options.unnamed === true ? {} : undefined)
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx, join(dir.root, 'work'))
@@ -134,6 +136,7 @@ export async function compose(options: CompositionOptions = {}): Promise<Composi
       width: image.width / 2, height: image.height / 2, maxImageBytes: image.bytes, imageTargetBytes: image.bytes,
     }),
   } as never)
+  await options.services?.(ctx)
   const fiber = ctx.plugin(GodotController, GodotController.Config({
     dataRoot: join(dir.root, 'data'),
     runnerPath: dir.fakeGodot,
@@ -158,7 +161,7 @@ export async function compose(options: CompositionOptions = {}): Promise<Composi
     unload: () => fiber.dispose(),
     async cleanup() {
       await ctx.fiber.dispose()
-      shipped.mockRestore()
+      bundled.mockRestore()
       await dir.cleanup()
     },
   }
