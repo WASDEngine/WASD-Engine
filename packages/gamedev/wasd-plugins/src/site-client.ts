@@ -192,11 +192,20 @@ export class SiteClient {
    * @param schema - what the body must be.
    * @param doing - what the request did.
    * @returns the body.
-   * @throws {Error} the caller's {@link failure} for a failed response, or one saying the site answered unexpectedly.
+   * @throws {Error} the caller's {@link failure} for a failed response, or one saying that the site answered unexpectedly
+   * or that the connection broke off during the answer; the abort reason when the signal aborts.
    */
   async json<T>(response: Response, schema: z.ZodType<T>, doing: string): Promise<T> {
     if (!response.ok) throw await this.failure(response, doing)
-    const parsed = schema.safeParse(await response.json())
+    let body: unknown
+    try {
+      body = await response.json()
+    } catch (error) {
+      if (this.signal.aborted) throw error
+      if (!(error instanceof SyntaxError)) throw this.unreachable(error, '')
+      // A body that is not JSON, such as a network's sign-in page in the site's place, fails the schema below.
+    }
+    const parsed = schema.safeParse(body)
     if (!parsed.success) throw this.failures.error(`WASD Engine answered in an unexpected way while trying to ${doing}.`)
     return parsed.data
   }

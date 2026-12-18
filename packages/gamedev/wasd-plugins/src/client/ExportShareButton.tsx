@@ -51,10 +51,10 @@ export const DEFAULT_EXPORT_PLATFORMS: readonly ExportPlatform[] = ['windows', '
  */
 export type ReleaseTarget = 'linked' | 'same' | 'new'
 
-/** What the dialog asks the agent to share. */
+/** What the dialog, the share card, or the Launch page tab asks the agent to share. */
 export interface ShareRequest {
-  /** Who can find the game from this version on. */
-  readonly visibility: WasdVisibility
+  /** Who can find the game from this version on; absent, the release keeps what is set when it goes out. */
+  readonly visibility?: WasdVisibility
   /** Release notes; empty asks the agent to write them. */
   readonly notes: string
   /** Which game the release goes to. */

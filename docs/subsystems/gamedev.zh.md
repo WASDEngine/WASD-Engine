@@ -298,7 +298,7 @@ record    u32 LE image length, u16 LE width, u16 LE height, u32 LE seq, PNG or J
 包的 `./client` 导出是一个 Web 平台插件，它先挂载生成的 `godot` Remote，再注册以下内容：
 
 - 右侧 Sidebar 标签页类型 `godot-game`，其 kind 为 `godot`，具有内置优先级，隐藏时保持挂载，并带有一个顺序为 1 的引导条目，即引导页的第一张卡片，由 `GameGuideCard` 在 `sidebar.right.tab.guide.entry` slot 中绘制，外加一圈环绕流动的紫色边框；其主体与标题填入[右侧 Sidebar](sidebar-right.zh.md) 的 `sidebar.right.pane.tab` 与 `sidebar.right.pane.tab.title` slot；
-- `godot_screenshot`、`godot_play`、`godot_input` 与 `godot_wait` 的 `tool.call.toolview` 卡片，用于显示结果中的截图或拼合多张截图的总览图；
+- `godot_screenshot`、`godot_play`、`godot_input` 与 `godot_wait`，以及 [Unreal 插件](../../packages/gamedev/unreal/README.zh.md)的 `unreal_run`、`unreal_play` 与 `unreal_edit` 的 `tool.call.toolview` 卡片，用于显示结果中的截图、拼合多张截图的总览图或编辑器的图片；
 - 其界面文案，位于 `godot` locale 命名空间中。
 
 | 数据 | 通道 | 时机 |
@@ -1260,11 +1260,12 @@ Owner of the export, release, and Browser tools and of the `wasdPlugins` Remote.
  * Change who can find the game of the project in a Session's folder: everyone, on the site's Explore page, or only
  * people with its link. Making a public game private gives it a new link, and its old link stops working. It waits for
  * the project's turn, since it rewrites the project's link to its game, and refuses while a release of the project is
- * under way.
+ * under way, also one that began during that wait. Windows read their launch pages again after its turn, whatever it
+ * came to.
  * @param folder - absolute folder of a Session, as {@link launchPage} takes it.
  * @param visibility - `public` lists the game on Explore; `private` keeps it to its link.
  * @param signal - cancellation.
- * @returns the launch page as it is then, or why the game's visibility did not change.
+ * @returns the launch page as it is then, or why the game's visibility did not change or is not known to have changed.
  */
 @Remote async setVisibility(folder: string, visibility: WasdVisibility, signal: AbortSignal): Promise<WasdVisibilityChange>
 

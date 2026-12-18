@@ -298,7 +298,7 @@ The record header puts the length first and the sequence last, unlike the harnes
 The package's `./client` export, a Web platform plugin, mounts the generated `godot` Remote and then registers:
 
 - the right sidebar tab type `godot-game`, of kind `godot`, with built-in priority, kept mounted while hidden, and a guide entry at order 1, the guide's first card, which `GameGuideCard` draws in the `sidebar.right.tab.guide.entry` slot with a purple border that sweeps around it; its body and title fill the `sidebar.right.pane.tab` and `sidebar.right.pane.tab.title` slots of the [right sidebar](sidebar-right.md);
-- `tool.call.toolview` cards for `godot_screenshot`, `godot_play`, `godot_input`, and `godot_wait`, which show a result's screenshot or sheet of shots;
+- `tool.call.toolview` cards for `godot_screenshot`, `godot_play`, `godot_input`, and `godot_wait`, and for `unreal_run`, `unreal_play`, and `unreal_edit` of the [Unreal plugin](../../packages/gamedev/unreal/README.md), which show a result's screenshot, sheet of shots, or images of the editor;
 - its copy, in the `godot` locale namespace.
 
 | Data | Channel | When |
@@ -1260,11 +1260,12 @@ Owner of the export, release, and Browser tools and of the `wasdPlugins` Remote.
  * Change who can find the game of the project in a Session's folder: everyone, on the site's Explore page, or only
  * people with its link. Making a public game private gives it a new link, and its old link stops working. It waits for
  * the project's turn, since it rewrites the project's link to its game, and refuses while a release of the project is
- * under way.
+ * under way, also one that began during that wait. Windows read their launch pages again after its turn, whatever it
+ * came to.
  * @param folder - absolute folder of a Session, as {@link launchPage} takes it.
  * @param visibility - `public` lists the game on Explore; `private` keeps it to its link.
  * @param signal - cancellation.
- * @returns the launch page as it is then, or why the game's visibility did not change.
+ * @returns the launch page as it is then, or why the game's visibility did not change or is not known to have changed.
  */
 @Remote async setVisibility(folder: string, visibility: WasdVisibility, signal: AbortSignal): Promise<WasdVisibilityChange>
 

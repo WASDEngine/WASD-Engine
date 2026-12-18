@@ -10,6 +10,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import { SiteClient } from '../src/site-client.ts'
 
 const FAILURES = { error: (message: string) => new Error(message), again: 'try again' }
@@ -100,6 +101,24 @@ describe('SiteClient', () => {
     const reset = new TypeError('fetch failed', { cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }) })
     const broken = new SiteClient({ origin: 'https://site.example', token: '' }, () => Promise.reject(reset), new AbortController().signal, FAILURES)
     await expect(broken.call('GET', '/api/v1/games')).rejects.toThrow(/: fetch failed: other side closed \(UND_ERR_SOCKET\)$/u)
+  })
+
+  it('reads an answer that is not JSON as an unexpected one, and an answer that breaks off as a site it cannot reach', async () => {
+    const site = client('https://site.example', [])
+    const read = (from: SiteClient, body: BodyInit) => from.json(new Response(body), z.object({ ok: z.boolean() }), 'read the game')
+    expect(await read(site, '{"ok":true}')).toEqual({ ok: true })
+    const unexpected = 'WASD Engine answered in an unexpected way while trying to read the game.'
+    await expect(read(site, '{"ok":1}')).rejects.toThrow(unexpected)
+    // As a network's sign-in page answers in the site's place.
+    await expect(read(site, '<html>Sign in to this network</html>')).rejects.toThrow(unexpected)
+    const breaking = (error: Error) => new ReadableStream({ pull: (controller) => { controller.error(error) } })
+    const cut = new TypeError('terminated', { cause: new Error('other side closed') })
+    await expect(read(site, breaking(cut)))
+      .rejects.toThrow(/^Cannot reach WASD Engine at https:\/\/site\.example: terminated: other side closed$/u)
+    const stop = new AbortController()
+    stop.abort(new Error('the window closed'))
+    const closing = client('https://site.example', [], stop.signal)
+    await expect(read(closing, breaking(new Error('the window closed')))).rejects.toThrow(/^the window closed$/u)
   })
 
   it('sends a file from its open handle with its length, also when the file\'s time changes during the upload', async () => {

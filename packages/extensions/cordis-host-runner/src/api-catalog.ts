@@ -6297,9 +6297,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async setVisibility(folder: string, visibility: WasdVisibility, signal: AbortSignal): Promise<WasdVisibilityChange>',
-        description: 'Change who can find the game of the project in a Session\'s folder: everyone, on the site\'s Explore page, or only people with its link. Making a public game private gives it a new link, and its old link stops working. It waits for the project\'s turn, since it rewrites the project\'s link to its game, and refuses while a release of the project is under way.',
+        description: 'Change who can find the game of the project in a Session\'s folder: everyone, on the site\'s Explore page, or only people with its link. Making a public game private gives it a new link, and its old link stops working. It waits for the project\'s turn, since it rewrites the project\'s link to its game, and refuses while a release of the project is under way, also one that began during that wait. Windows read their launch pages again after its turn, whatever it came to.',
         parameters: [{ name: 'folder', description: 'absolute folder of a Session, as {@link launchPage} takes it.' }, { name: 'visibility', description: '`public` lists the game on Explore; `private` keeps it to its link.' }, { name: 'signal', description: 'cancellation.' }],
-        returns: 'the launch page as it is then, or why the game\'s visibility did not change.',
+        returns: 'the launch page as it is then, or why the game\'s visibility did not change or is not known to have changed.',
       },
       {
         signature: '@Remote({ mode: \'stream\' }) launchPageChanges(signal: AbortSignal): AsyncIterable<WasdLaunchPageChanges>',
@@ -10016,7 +10016,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameEngineLaunch',
-    declaration: 'export interface GameEngineLaunch {\n    readonly kind: OtherEngineKind;\n    readonly title: string;\n    readonly runTool: string;\n    readonly quitCall: string;\n    readonly env: Readonly<Record<string, string | undefined>>;\n    prepare(signal: AbortSignal): Promise<readonly EngineOutputLine[]>;\n    argv(port: number, token: string): readonly string[];\n    parseOutput(text: string, stream: \'stdout\' | \'stderr\'): readonly EngineOutputLine[];\n    failureOutput(text: string, lines: number): string;\n}',
+    declaration: 'export interface GameEngineLaunch {\n    readonly kind: OtherEngineKind;\n    readonly title: string;\n    readonly runTool: string;\n    readonly quitCall: string;\n    readonly env: Readonly<Record<string, string | undefined>>;\n    prepare(signal: AbortSignal): Promise<readonly EngineOutputLine[]>;\n    argv(port: number, token: string): readonly string[];\n    parseOutput(text: string, stream: \'stdout\' | \'stderr\'): readonly EngineOutputLine[];\n    failureOutput(text: string, lines: number): string;\n    changedFiles(signal: AbortSignal): Promise<readonly string[]>;\n}',
   },
   {
     name: 'GameEngineNeed',
@@ -10292,7 +10292,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GodotRun',
-    declaration: 'export class GodotRun {\n    readonly id: string;\n    readonly logs: LogRing;\n    static launch(spec: GodotRunSpec, deps: GodotRunDependencies): GodotRun;\n    started(): Promise<void>;\n    whenEnded(): Promise<void>;\n    get terminal(): boolean;\n    get connected(): boolean;\n    get revision(): number;\n    get project(): GodotProject;\n    get runtimeKind(): GodotRuntimeKind;\n    get runTool(): string;\n    get godotVersion(): string | undefined;\n    get busyFrame(): BusyFrame | undefined;\n    get spawnedAt(): number | undefined;\n    subscribe(listener: (event: GodotRunEvent) => void): () => void;\n    view(): GodotRunView;\n    idleSince(): number | undefined;\n    stopWith(message: string): Promise<void>;\n    outputTail(count: number): string;\n    subscribeFrames(sink: FrameSink): () => void;\n    show(): () => void;\n    display(): () => void;\n    holdReading(): () => void;\n    async screenshot(maxWidth: number, signal: AbortSignal, jpegQuality?: number, region?: ScreenshotRegion): Promise<{\n        readonly meta: ScreenshotReply;\n        readonly image: Buffer;\n    }>;\n    async audio(seconds: number, signal: AbortSignal, stop?: AbortSignal): Promise<{\n        readonly meta: AudioReply;\n        readonly samples: Float32Array;\n    }>;\n    async drawView(params: ViewParams, signal: AbortSignal): Promise<{\n        readonly meta: ViewReply;\n        readonly image: Buffer;\n    }>;\n    async startRecording(recording: number, params: RecordingParams, sink: RecordingSink, signal: AbortSi /* …truncated — full shape in source */',
+    declaration: 'export class GodotRun {\n    readonly id: string;\n    readonly logs: LogRing;\n    static launch(spec: GodotRunSpec, deps: GodotRunDependencies): GodotRun;\n    started(): Promise<void>;\n    whenEnded(): Promise<void>;\n    get terminal(): boolean;\n    get connected(): boolean;\n    get revision(): number;\n    get project(): GodotProject;\n    get runtimeKind(): GodotRuntimeKind;\n    get engineLaunch(): GameEngineLaunch | undefined;\n    get runTool(): string;\n    get godotVersion(): string | undefined;\n    get busyFrame(): BusyFrame | undefined;\n    get spawnedAt(): number | undefined;\n    subscribe(listener: (event: GodotRunEvent) => void): () => void;\n    view(): GodotRunView;\n    idleSince(): number | undefined;\n    stopWith(message: string): Promise<void>;\n    outputTail(count: number): string;\n    subscribeFrames(sink: FrameSink): () => void;\n    show(): () => void;\n    display(): () => void;\n    holdReading(): () => void;\n    async screenshot(maxWidth: number, signal: AbortSignal, jpegQuality?: number, region?: ScreenshotRegion): Promise<{\n        readonly meta: ScreenshotReply;\n        readonly image: Buffer;\n    }>;\n    async audio(seconds: number, signal: AbortSignal, stop?: AbortSignal): Promise<{\n        readonly meta: AudioReply;\n        readonly samples: Float32Array;\n    }>;\n    async drawView(params: ViewParams, signal: AbortSignal): Promise<{\n        readonly meta: ViewReply;\n        readonly image: Buffer;\n    }>;\n    async startRecording(recording: number, params: /* …truncated — full shape in source */',
   },
   {
     name: 'GodotRunDependencies',
@@ -10409,10 +10409,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'HarnessFrame',
     declaration: 'export interface HarnessFrame {\n    readonly seq: number;\n    readonly width: number;\n    readonly height: number;\n    readonly image: Buffer;\n}',
-  },
-  {
-    name: 'HarnessRecordFrame',
-    declaration: 'export interface HarnessRecordFrame {\n    readonly recording: number;\n    readonly index: number;\n    readonly timeMs: number;\n    readonly width: number;\n    readonly height: number;\n    readonly image: Buffer;\n}',
   },
   {
     name: 'HistoryPage',
@@ -12265,14 +12261,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ReconnectShareRequest',
     declaration: 'export interface ReconnectShareRequest {\n    readonly shareId: string;\n}',
-  },
-  {
-    name: 'RecordingParams',
-    declaration: 'export interface RecordingParams {\n    readonly fps: number;\n    readonly maxWidth: number;\n    readonly quality: number;\n    readonly frameStep: number;\n    readonly frameMs: number;\n    readonly frames: number;\n    readonly seconds: number;\n}',
-  },
-  {
-    name: 'RecordingSink',
-    declaration: 'export interface RecordingSink {\n    frame(frame: HarnessRecordFrame): void;\n}',
   },
   {
     name: 'RecurringScheduleRecord',
@@ -14848,7 +14836,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WasdLaunchPageView',
-    declaration: 'export type WasdLaunchPageView = {\n    readonly state: \'no-project\';\n} | {\n    readonly state: \'unpublished\';\n    readonly title?: string;\n    readonly removed?: string;\n    readonly releasing: boolean;\n} | {\n    readonly state: \'published\';\n    readonly game: WasdLaunchGame;\n    readonly source: WasdLaunchSource;\n    readonly releasing: boolean;\n} | {\n    readonly state: \'taken-down\';\n    readonly title: string;\n} | {\n    readonly state: \'unreadable\';\n    readonly message: string;\n};',
+    declaration: 'export type WasdLaunchPageView = {\n    readonly state: \'no-project\';\n} | {\n    readonly state: \'unpublished\';\n    readonly title?: string;\n    readonly removed?: string;\n    readonly releasing: boolean;\n} | WasdPublishedPage | {\n    readonly state: \'taken-down\';\n    readonly title: string;\n    readonly releasing: boolean;\n} | {\n    readonly state: \'unreadable\';\n    readonly message: string;\n};',
   },
   {
     name: 'WasdLaunchRelease',
@@ -14899,6 +14887,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WasdProjectView {\n    readonly godot: boolean;\n    readonly game?: WasdReleasedGame;\n    readonly sharedWith?: string;\n}',
   },
   {
+    name: 'WasdPublishedPage',
+    declaration: 'export interface WasdPublishedPage {\n    readonly state: \'published\';\n    readonly game: WasdLaunchGame;\n    readonly source: WasdLaunchSource;\n    readonly releasing: boolean;\n}',
+  },
+  {
     name: 'WasdReleasedGame',
     declaration: 'export interface WasdReleasedGame {\n    readonly title: string;\n    readonly url: string;\n    readonly version: number;\n    readonly visibility: WasdVisibility;\n}',
   },
@@ -14916,11 +14908,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WasdVisibilityChange',
-    declaration: 'export type WasdVisibilityChange = {\n    readonly ok: true;\n    readonly view: WasdLaunchPageView;\n} | ({\n    readonly ok: false;\n} & WasdVisibilityRefusal);',
+    declaration: 'export type WasdVisibilityChange = {\n    readonly ok: true;\n    readonly view: WasdPublishedPage;\n    readonly unrecorded?: string;\n} | ({\n    readonly ok: false;\n} & WasdVisibilityRefusal);',
   },
   {
     name: 'WasdVisibilityRefusal',
-    declaration: 'export type WasdVisibilityRefusal = {\n    readonly reason: \'signed-out\' | \'expired\' | \'releasing\' | \'gone\';\n} | {\n    readonly reason: \'failed\';\n    readonly message: string;\n};',
+    declaration: 'export type WasdVisibilityRefusal = {\n    readonly reason: \'signed-out\' | \'expired\' | \'releasing\' | \'gone\';\n} | {\n    readonly reason: \'failed\' | \'unknown\';\n    readonly message: string;\n};',
   },
   {
     name: 'WebAdmission',

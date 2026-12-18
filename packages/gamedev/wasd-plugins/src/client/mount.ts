@@ -55,6 +55,7 @@ import { createDismissedProjects, dismissProject, FIRST_BUILD_EFFORT, watchHolds
 import { FirstBuildTip, type FirstBuildTipInjected } from './FirstBuildTip.tsx'
 import { desktopBridges, followGameLinks, followLibrary } from './library.ts'
 import { followLaunchPageChanges } from './launch-page.ts'
+import { createLaunchRequests } from './launch-requests.ts'
 import { LaunchPageTab, LaunchPageTabTitle } from './LaunchPageTab.tsx'
 import { LAUNCH_TAB_KIND, type LaunchTabInjected } from './launch-view.ts'
 import { followLinkRequests } from './links.ts'
@@ -111,9 +112,9 @@ const SHARE_PROMPTS = {
 
 /**
  * The `wasd_release_game` arguments a share asks for, as the prompt quotes them: the game project's folder in a prompt
- * for an agent outside WASD Engine, the visibility and whether the share adds the Web build, both named every time since
- * the agent asks the user for a choice that a request leaves out, and the game choice of a project that has a game. The
- * release builds Windows and macOS every time.
+ * for an agent outside WASD Engine, the visibility unless the release keeps the game's, whether the share adds the Web
+ * build, named every time since the agent asks the user for a choice that a request leaves out, and the game choice of a
+ * project that has a game. The release builds Windows and macOS every time.
  * @param request - the share.
  * @param project - absolute game project folder, which another agent passes to WASD Engine's tools; absent for the
  * agent of the project's Session, whose tools know it.
@@ -122,7 +123,7 @@ const SHARE_PROMPTS = {
 export function shareArguments(request: ShareRequest, project?: string): string {
   return JSON.stringify({
     ...project === undefined ? {} : { project },
-    visibility: request.visibility,
+    ...request.visibility === undefined ? {} : { visibility: request.visibility },
     web: request.web,
     ...request.target === 'linked' ? {} : { new_game: request.target === 'new' },
   })
@@ -151,7 +152,8 @@ export function exportCalls(platforms: readonly ExportPlatform[], project?: stri
 type Translate = (key: WasdPluginsUiKey, values?: Record<string, string>) => string
 
 /**
- * The prompt of a dialog choice: the share of its target game with the notes, if any, or the export's tool calls.
+ * The prompt of a dialog choice: the share of its target game with the notes, if any, or the export's tool calls. A share
+ * that keeps the game's visibility tells the agent to leave that argument out and not to ask the user for it.
  * @param t - the copy in the user's language.
  * @param action - the share or the export.
  * @param project - absolute game project folder, as {@link shareArguments} takes it.
@@ -162,7 +164,8 @@ function actionPrompt(t: Translate, action: ExportShareAction, project?: string)
   const { request } = action
   const [prompt, withNotes] = SHARE_PROMPTS[request.target]
   const values = { arguments: shareArguments(request, project) }
-  return request.notes === '' ? t(prompt, values) : t(withNotes, { ...values, notes: request.notes })
+  const share = request.notes === '' ? t(prompt, values) : t(withNotes, { ...values, notes: request.notes })
+  return request.visibility === undefined ? `${share}\n\n${t('share.promptKeepVisibility')}` : share
 }
 
 /**
@@ -257,26 +260,40 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
   })
   // The right Sidebar's Launch page tab, with its guide card, follows the launch pages' changes on this computer, and a
   // Session's own agent's finished release shows that Session the tab.
-  ctx.inject(['sidebarRight', 'sidebarRightTabs'], (inner) => {
+  ctx.inject(['sidebarRight', 'sidebarRightTabs', 'remote.session'], (inner) => {
     inner.remoteAccess.whenAccess('wasdPlugins/launchPage', function* () {
-      // The tabs read again when the Host counts a change or a tab's Reload is pressed.
+      // The tabs read again when the Host counts a change, the account changes, or a tab's Reload is pressed.
       const revision = createSnapshotStore<number>(0)
       let changes = 0
       let refreshes = 0
       const publishRevision = (): void => { revision.set(changes + refreshes) }
+      const refresh = (): void => {
+        refreshes += 1
+        publishRevision()
+      }
+      // A tab that was closed and opened again, or that shows another folder, still knows what was asked in it.
+      const requests = createLaunchRequests({
+        sessions: ctx.sessions,
+        async readState(sessionId) {
+          const result = await inner.remote.session.state({ sessionId })
+          return result.ok ? result.value : undefined
+        },
+      })
+      yield () => { requests.dispose() }
       const injected = (scopeKey: string): LaunchTabInjected => ({
         sessionId: brandString<SessionId>(scopeKey),
-        hooks: { revision },
+        hooks: { revision, requests: requests.open },
         async readPage(folder) {
           const result = await remote.launchPage(folder)
           return result.ok ? { view: result.value } : { error: result.error.message }
         },
         async setVisibility(folder, visibility) {
           const result = await remote.setVisibility(folder, visibility)
-          return result.ok ? result.value : { ok: false, reason: 'failed', message: result.error.message }
+          // The site may have made a change whose answer this window never got.
+          return result.ok ? result.value : { ok: false, reason: 'unknown', message: result.error.message }
         },
-        publish: (sessionId, visibility, target) => send(sessionId, actionPrompt(t, {
-          kind: 'share', request: { visibility, notes: '', target, web: true },
+        publish: (sessionId, visibility, target) => requests.ask(sessionId, actionPrompt(t, {
+          kind: 'share', request: { ...visibility === undefined ? {} : { visibility }, notes: '', target, web: true },
         })),
         openPage(sessionId, url) {
           // The Desktop app's Browser tab shows the page beside the Session; elsewhere it opens in a new tab.
@@ -284,15 +301,15 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
           else inner.sidebarRight.openTabIn(sessionId, BROWSER_TAB_KIND, { params: { url } })
         },
         copyText: writeClipboard,
-        refresh() {
-          refreshes += 1
-          publishRevision()
-        },
+        refresh,
       })
+      // Each account has a game of its own for the project; a lost connection changes no account.
+      yield inner.on('account-ui/change', (state, reset) => { if (reset && !state.failed) refresh() })
       yield inner.sidebarRightTabs.register({
         id: LAUNCH_TAB_ID,
         kind: LAUNCH_TAB_KIND,
         priority: 'builtin',
+        keepMounted: true,
         title: () => t('launch.tabTitle'),
         // After the Game, Assets, Audio, and History cards (1 to 3), before the Browser and Workspace files cards (5 and 10).
         guide: [{
@@ -316,7 +333,10 @@ function registerUi(ctx: Context, start: PlayAtStart): void {
           changes = value
           publishRevision()
         },
-        show: (sessionId) => { inner.sidebarRight.openTabIn(sessionId, LAUNCH_TAB_KIND) },
+        show: (sessionId) => {
+          requests.released(sessionId)
+          inner.sidebarRight.openTabIn(sessionId, LAUNCH_TAB_KIND)
+        },
         warn: (message, error) => { ctx.logger.warn(message, error) },
       })
     })
