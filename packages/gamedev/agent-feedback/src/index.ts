@@ -6,9 +6,10 @@
  * Engine's own agent and by each connected agent, and the tools of the MCP servers the user added together under one
  * key that names none of them. Both go to the WASD Engine site the app is signed in to, for its account; nothing is
  * sent while signed out, counts go only to the sign-in they were gathered under, and a report holds names, failure
- * codes from a closed list, and counts only. `usageReports`, which the usage reports switch in Settings › General
- * changes while the app runs, turns the report off without stopping `feedback_send`; turned off, it drops the counts it
- * holds and sends nothing.
+ * codes from a closed list, counts, and the messages of failed calls without the user's home folder, account name,
+ * email addresses, or secrets, never those of the MCP servers the user added. `usageReports`, which the usage reports
+ * switch in Settings › General changes while the app runs, turns the report off without stopping `feedback_send`;
+ * turned off, it drops the counts it holds and sends nothing.
  *
  * Function plugin: named exports `name`, `inject`, `Config`, and `apply`.
  * @module @deepseek-ai/dsh-agent-feedback
@@ -24,6 +25,7 @@ import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, type ToolExecutionResult, t
 import { ReportsApi, type ReportsApiOptions, type SiteAccess, type UsageOutcome } from './api.ts'
 import { failureCode, type FailureCode } from './failures.ts'
 import { feedbackMcpProvider } from './mcp.ts'
+import { failureMessage, type MessageScrub } from './messages.ts'
 import { feedbackToolDefinitions, WASD_ENGINE_AGENT, type FeedbackToolHost } from './tools.ts'
 import type { UserTraces } from './scrub.ts'
 import { MAX_REPORT_ENTRIES, sessionCallee, ToolUsageReport } from './usage.ts'
@@ -77,6 +79,17 @@ function failure(result: ToolExecutionResult): FailureCode | undefined {
   return failureCode(result.error.info?.code)
 }
 
+/**
+ * The message a failed call counts with.
+ * @param custom - whether the tool belongs to an MCP server the user added, whose messages a report never carries.
+ * @param text - the failure's message, if the call failed.
+ * @param scrub - what the message loses.
+ * @returns the message as {@link failureMessage} scrubs it, or undefined for none.
+ */
+function countedMessage(custom: boolean, text: string | undefined, scrub: MessageScrub): string | undefined {
+  return custom || text === undefined ? undefined : failureMessage(text, scrub)
+}
+
 /** The model a Session's agent runs on, by its display name when the model provider knows one. */
 async function sessionModel(ctx: Context, exec: ToolRunContext): Promise<string | undefined> {
   const route = exec.agent?.model.current()
@@ -124,11 +137,12 @@ function userTraces(logger: Context['logger']): UserTraces {
 }
 
 /**
- * Count the MCP tool calls of Sessions' agents and of connected agents while `usageReports` is on, and report them
- * every `reportIntervalMs` and once more as the plugin stops, each time only for the sign-in the calls were counted
- * under. While it is off, calls count nothing and each report time drops the counts held.
+ * Count the MCP tool calls of Sessions' agents and of connected agents while `usageReports` is on, with the messages of
+ * failed calls as `scrub` leaves them, and report them every `reportIntervalMs` and once more as the plugin stops, each
+ * time only for the sign-in the calls were counted under. While it is off, calls count nothing and each report time
+ * drops the counts held.
  */
-function reportUsage(ctx: Context, settings: ApiSettings, config: Config): void {
+function reportUsage(ctx: Context, settings: ApiSettings, config: Config, scrub: MessageScrub): void {
   // The client of the reports' current account sign-in; none while no sign-in service runs.
   let api: ReportsApi | undefined
   const reporting = (): boolean => config.usageReports.get()
@@ -143,7 +157,10 @@ function reportUsage(ctx: Context, settings: ApiSettings, config: Config): void 
     // A call cancelled before its tool ran used nothing.
     if (!reporting() || exec.agent === undefined || (result.isError && result.error.info?.code === TOOL_ABORTED_BEFORE_DISPATCH)) return
     const callee = sessionCallee(exec.name, name => ctx.get('gameMcp')?.toolOwner(name))
-    if (callee !== undefined) report.count({ agent: WASD_ENGINE_AGENT, ...callee }, failure(result))
+    if (callee === undefined) return
+    const code = failure(result)
+    const message = code === undefined || !result.isError ? undefined : countedMessage(callee.custom, result.error.message, scrub)
+    report.count({ agent: WASD_ENGINE_AGENT, ...callee }, code, message)
   })
   ctx.on('game-mcp/tool-result', (result) => {
     if (!reporting()) return
@@ -155,7 +172,7 @@ function reportUsage(ctx: Context, settings: ApiSettings, config: Config): void 
       server: result.provider,
       serverTitle: ctx.get('gameMcp')?.toolOwner(result.tool)?.title ?? result.provider,
       tool: result.tool,
-    }, failed ? failureCode(result.errorCode) : undefined)
+    }, failed ? failureCode(result.errorCode) : undefined, failed ? countedMessage(false, result.errorMessage, scrub) : undefined)
   })
   // The reports run while the account sign-in does, and read it through this fiber's injected service: as a dependent
   // of the sign-in, the fiber stops before the sign-in does when the Host stops, and its injected service still answers
@@ -199,16 +216,17 @@ export function apply(ctx: Context, config: Config): void {
     platform: process.platform,
   }
   const api = new ReportsApi({ ...settings, access: () => siteAccess(ctx.get('deepseekAccount'), ctx.logger) })
+  const scrub: MessageScrub = { traces: userTraces(ctx.logger), ignoreCase: process.platform === 'darwin' || process.platform === 'win32' }
   const host: FeedbackToolHost = {
     send: (feedback, signal) => api.sendFeedback(feedback, signal),
     sessionModel: exec => sessionModel(ctx, exec),
-    traces: userTraces(ctx.logger),
-    pathsIgnoreCase: process.platform === 'darwin' || process.platform === 'win32',
+    traces: scrub.traces,
+    pathsIgnoreCase: scrub.ignoreCase,
   }
   for (const definition of feedbackToolDefinitions(host, 'session')) ctx.tools.register(definition)
   // Agents connected through WASD Engine's MCP server get the same tool.
   ctx.inject(['gameMcp'], (inner) => {
     inner.effect(() => inner.gameMcp.provide(feedbackMcpProvider(host)), 'agent-feedback: game MCP tools')
   })
-  reportUsage(ctx, settings, config)
+  reportUsage(ctx, settings, config, scrub)
 }

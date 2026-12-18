@@ -353,12 +353,12 @@ describe('GameToolCatalog.run', () => {
     expect(finished).toEqual([
       { provider: 'alpha', tool: 'alpha_echo', args: { text: 'prepared' }, client, agent, isError: false, cancelled: false },
       { provider: 'alpha', tool: 'alpha_echo', args: { text: 'named' }, client, model: 'Claude Fable 5.2', isError: false, cancelled: false },
-      { provider: 'alpha', tool: 'alpha_fail', args: {}, client, isError: true, cancelled: false },
-      { provider: 'alpha', tool: 'alpha_echo', args: { text: 'x' }, client, isError: true, cancelled: false },
+      { provider: 'alpha', tool: 'alpha_fail', args: {}, client, isError: true, cancelled: false, errorMessage: 'the tool failed on purpose' },
+      { provider: 'alpha', tool: 'alpha_echo', args: { text: 'x' }, client, isError: true, cancelled: false, errorMessage: 'no project' },
     ])
   })
 
-  it('reports the code of a failure and whether the agent cancelled the call', async () => {
+  it('reports the code and message of a failure and whether the agent cancelled the call', async () => {
     const finished: GameMcpToolResult[] = []
     const catalog = new GameToolCatalog(() => [], () => {}, (result) => { finished.push(result) })
     const alpha = provider('alpha', [])
@@ -395,14 +395,22 @@ describe('GameToolCatalog.run', () => {
     const cancelledEarly = new AbortController()
     cancelledEarly.abort(new Error('the agent stopped the call'))
     await catalog.run({ provider: alpha, tool: { name: 'alpha_echo', definition: echoDefinition() } }, { text: 'hi' }, call({ signal: cancelledEarly.signal }))
-    expect(finished.map(({ tool, isError, cancelled, errorCode }) => ({ tool, isError, cancelled, errorCode }))).toEqual([
-      { tool: 'alpha_coded', isError: true, cancelled: false, errorCode: 'SCRIPT_ERROR' },
-      { tool: 'alpha_fail', isError: true, cancelled: false, errorCode: undefined },
-      { tool: 'alpha_echo', isError: true, cancelled: false, errorCode: 'INVALID_ARGS' },
-      { tool: 'alpha_waiting', isError: true, cancelled: false, errorCode: 'TOOL_TIMEOUT' },
-      { tool: 'alpha_waiting', isError: true, cancelled: true, errorCode: 'GODOT_NOT_RESPONDING' },
+    const outcomes = finished.map(({ tool, isError, cancelled, errorCode, errorMessage }) => ({
+      tool,
+      isError,
+      cancelled,
+      errorCode,
+      errorMessage,
+    }))
+    expect(outcomes).toEqual([
+      { tool: 'alpha_coded', isError: true, cancelled: false, errorCode: 'SCRIPT_ERROR', errorMessage: 'the script raised' },
+      { tool: 'alpha_fail', isError: true, cancelled: false, errorCode: undefined, errorMessage: 'the tool failed on purpose' },
+      { tool: 'alpha_echo', isError: true, cancelled: false, errorCode: 'INVALID_ARGS', errorMessage: 'bad project' },
+      // The message of the time limit, not what the tool threw once its execution saw the expiry.
+      { tool: 'alpha_waiting', isError: true, cancelled: false, errorCode: 'TOOL_TIMEOUT', errorMessage: 'tool call timed out after 20ms' },
+      { tool: 'alpha_waiting', isError: true, cancelled: true, errorCode: 'GODOT_NOT_RESPONDING', errorMessage: 'stopped' },
       // A call that succeeded although its signal aborted is neither failed nor cancelled.
-      { tool: 'alpha_echo', isError: false, cancelled: false, errorCode: undefined },
+      { tool: 'alpha_echo', isError: false, cancelled: false, errorCode: undefined, errorMessage: undefined },
     ])
   })
 

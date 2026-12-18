@@ -85,7 +85,7 @@ export interface Config {
 
 - `inject`: `tools`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/gamedev/agent-feedback/src/index.ts:40`](../packages/gamedev/agent-feedback/src/index.ts)
+- `source`: [`packages/gamedev/agent-feedback/src/index.ts:42`](../packages/gamedev/agent-feedback/src/index.ts)
 
 ```ts config-catalog
 /** Deployment configuration. */

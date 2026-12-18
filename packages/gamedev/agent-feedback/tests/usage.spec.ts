@@ -4,13 +4,15 @@
  * plugin sends to a fake WASD Engine site on its interval and as it stops, for Sessions' calls and connected agents'
  * calls, never naming an MCP server the user added.
  */
+import { homedir, userInfo } from 'node:os'
+import { join, sep } from 'node:path'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UsageOutcome } from '../src/api.ts'
 import { WASD_ENGINE_AGENT } from '../src/tools.ts'
 import type { ToolUsageCount, ToolUsageKey } from '../src/types.ts'
-import { ADDED_SERVERS, MAX_COUNT, MAX_REPORT_ENTRIES, sessionCallee, ToolUsageReport } from '../src/usage.ts'
+import { ADDED_SERVERS, MAX_COUNT, MAX_COUNT_MESSAGES, MAX_REPORT_ENTRIES, MAX_REPORT_MESSAGES, sessionCallee, ToolUsageReport } from '../src/usage.ts'
 import { callTool, compose, connect, TIMEOUT, TOKEN, type Composition } from './composition.ts'
 import * as AgentFeedback from '../src/index.ts'
 import { USAGE_PATH } from './fixtures.ts'
@@ -73,7 +75,7 @@ describe('ToolUsageReport', () => {
     report.count(key({ tool: 'godot_stop' }))
     await report.flush(new AbortController().signal)
     expect(to).toEqual(['sign-in-b'])
-    expect(sent).toEqual([[{ key: key({ tool: 'godot_stop' }), calls: 1, errors: 0, failures: {} }]])
+    expect(sent).toEqual([[{ key: key({ tool: 'godot_stop' }), calls: 1, errors: 0, failures: {}, messages: [] }]])
   })
 
   it('drops counts gathered while signed out, and those of another sign-in when the account service starts again', async () => {
@@ -99,8 +101,8 @@ describe('ToolUsageReport', () => {
     expect(report.size).toBe(2)
     await report.flush(new AbortController().signal)
     expect(sent).toEqual([[
-      { key: key(), calls: 2, errors: 1, failures: { other: 1 } },
-      { key: key({ agent: { connected: true, id: 'codex', title: 'Codex' } }), calls: 1, errors: 0, failures: {} },
+      { key: key(), calls: 2, errors: 1, failures: { other: 1 }, messages: [] },
+      { key: key({ agent: { connected: true, id: 'codex', title: 'Codex' } }), calls: 1, errors: 0, failures: {}, messages: [] },
     ]])
     expect(report.size).toBe(0)
     await report.flush(new AbortController().signal)
@@ -114,11 +116,11 @@ describe('ToolUsageReport', () => {
     report.count(key({ serverTitle: 'Godot' }), 'GODOT_NOT_RESPONDING')
     expect(report.size).toBe(1)
     await report.flush(new AbortController().signal)
-    expect(sent[1]).toEqual([{ key: key({ serverTitle: 'Godot' }), calls: 2, errors: 1, failures: { GODOT_NOT_RESPONDING: 1 } }])
+    expect(sent[1]).toEqual([{ key: key({ serverTitle: 'Godot' }), calls: 2, errors: 1, failures: { GODOT_NOT_RESPONDING: 1 }, messages: [] }])
     expect(report.size).toBe(0)
     report.count(key())
     await report.flush(new AbortController().signal)
-    expect(sent[2]).toEqual([{ key: key(), calls: 1, errors: 0, failures: {} }])
+    expect(sent[2]).toEqual([{ key: key(), calls: 1, errors: 0, failures: {}, messages: [] }])
   })
 
   it('keeps the newest display names when kept counts come back', async () => {
@@ -141,7 +143,7 @@ describe('ToolUsageReport', () => {
     await vi.waitFor(() => { expect(sent).toHaveLength(1) })
     release('kept')
     await Promise.all([first, second])
-    expect(sent[1]).toEqual([{ key: key({ serverTitle: 'New title' }), calls: 2, errors: 0, failures: {} }])
+    expect(sent[1]).toEqual([{ key: key({ serverTitle: 'New title' }), calls: 2, errors: 0, failures: {}, messages: [] }])
   })
 
   it('counts at most as many tools as one report holds, and saturates each count', async () => {
@@ -180,6 +182,7 @@ describe('ToolUsageReport', () => {
         SCRIPT_ERROR: 2, other: 2, WORKER_EXITED: 1, WORKER_TIMEOUT: 2,
         LOW_MEMORY: 1, TOOL_TIMEOUT: 1, INVALID_ARGS: 1, GODOT_BUSY_FRAME: 1,
       },
+      messages: [],
     }
     expect(sent[0]).toEqual([expected])
     // Kept counts come back with their codes, and the calls counted meanwhile add to them.
@@ -208,7 +211,68 @@ describe('ToolUsageReport', () => {
     const second = report.flush(new AbortController().signal)
     release('kept')
     await Promise.all([first, second])
-    expect(sent[1]).toEqual([{ key: key(), calls: MAX_COUNT, errors: MAX_COUNT, failures: { WORKER_EXITED: MAX_COUNT } }])
+    expect(sent[1]).toEqual([{ key: key(), calls: MAX_COUNT, errors: MAX_COUNT, failures: { WORKER_EXITED: MAX_COUNT }, messages: [] }])
+  })
+
+  it('holds the distinct messages of failed calls, at most three a count, with how many failures gave each', async () => {
+    const { report, sent } = recordingReport(['kept', 'sent'])
+    report.count(key(), 'SCRIPT_ERROR', 'NameError: name \'player\' is not defined')
+    report.count(key(), 'SCRIPT_ERROR', 'NameError: name \'player\' is not defined')
+    report.count(key(), 'other', 'The scene could not be opened.')
+    // A failure without a message counts without one.
+    report.count(key(), 'other')
+    report.count(key(), 'WORKER_TIMEOUT', 'Blender did not answer within 120 s.')
+    // A fourth message counts its failure without the message; a known one still counts.
+    report.count(key(), 'WORKER_EXITED', 'Blender stopped.')
+    report.count(key(), 'other', 'The scene could not be opened.')
+    // A message beside no failure is no failure's message.
+    report.count(key({ tool: 'godot_stop' }), undefined, 'unused')
+    await report.flush(new AbortController().signal)
+    const messages = [
+      { code: 'SCRIPT_ERROR', message: 'NameError: name \'player\' is not defined', count: 2 },
+      { code: 'other', message: 'The scene could not be opened.', count: 2 },
+      { code: 'WORKER_TIMEOUT', message: 'Blender did not answer within 120 s.', count: 1 },
+    ]
+    expect(sent[0]).toEqual([
+      { key: key(), calls: 7, errors: 7, failures: { SCRIPT_ERROR: 2, other: 3, WORKER_TIMEOUT: 1, WORKER_EXITED: 1 }, messages },
+      { key: key({ tool: 'godot_stop' }), calls: 1, errors: 0, failures: {}, messages: [] },
+    ])
+    // Kept messages come back, and the failures counted meanwhile add to them.
+    report.count(key(), 'SCRIPT_ERROR', 'NameError: name \'player\' is not defined')
+    await report.flush(new AbortController().signal)
+    expect(sent[1]?.[0]?.messages).toEqual([{ ...messages[0], count: 3 }, messages[1], messages[2]])
+  })
+
+  it('holds at most twenty-five messages a report, and no more failures with messages than errors', async () => {
+    const { report, sent } = recordingReport()
+    for (let index = 0; index < MAX_REPORT_MESSAGES + 5; index += 1) report.count(key({ tool: `tool_${index}` }), 'other', `failure ${index}`)
+    await report.flush(new AbortController().signal)
+    const counts = sent[0] as readonly ToolUsageCount[]
+    expect(counts).toHaveLength(MAX_REPORT_MESSAGES + 5)
+    expect(counts.flatMap(count => count.messages)).toHaveLength(MAX_REPORT_MESSAGES)
+    expect(counts.at(-1)).toEqual({ key: key({ tool: `tool_${MAX_REPORT_MESSAGES + 4}` }), calls: 1, errors: 1, failures: { other: 1 }, messages: [] })
+    expect(MAX_COUNT_MESSAGES).toBe(3)
+
+    let release: (outcome: UsageOutcome) => void = () => {}
+    const saturated: Array<readonly ToolUsageCount[]> = []
+    const waiting = new ToolUsageReport({
+      signIn: () => Promise.resolve('sign-in-a'),
+      send: (_signIn, sentCounts) => {
+        saturated.push(sentCounts)
+        return saturated.length === 1 ? new Promise<UsageOutcome>((resolve) => { release = resolve }) : Promise.resolve('sent')
+      },
+      overflow: () => {},
+    })
+    void waiting.begin()
+    waiting.count(key(), 'other', 'first')
+    const first = waiting.flush(new AbortController().signal)
+    await vi.waitFor(() => { expect(saturated).toHaveLength(1) })
+    for (let index = 0; index < MAX_COUNT; index += 1) waiting.count(key(), 'other', 'second')
+    const second = waiting.flush(new AbortController().signal)
+    release('kept')
+    await Promise.all([first, second])
+    // The kept failure's message finds no room: the count already holds as many failures with messages as errors.
+    expect(saturated[1]).toEqual([{ key: key(), calls: MAX_COUNT, errors: MAX_COUNT, failures: { other: MAX_COUNT }, messages: [{ code: 'other', message: 'second', count: MAX_COUNT }] }])
   })
 
   it('keeps the counts when its send fails or is cancelled', async () => {
@@ -265,6 +329,14 @@ function reported(current: Composition): unknown[][] {
     expect(request.token).toBe(TOKEN)
     const calls = request.body.calls as Array<Record<string, unknown>>
     return calls.map(call => [call.agent, call.connected, call.custom, call.server, call.tool, call.calls, call.errors, call.failures])
+  })
+}
+
+/** The failure messages of the reports the site received, each call's as `[agent, tool, failure_messages]`. */
+function reportedMessages(current: Composition): unknown[][] {
+  return current.site.to(USAGE_PATH).flatMap((request) => {
+    const calls = request.body.calls as Array<Record<string, unknown>>
+    return calls.map(call => [call.agent, call.tool, call.failure_messages])
   })
 }
 
@@ -351,7 +423,53 @@ describe('the plugin\'s usage reports', () => {
       ['codex-mcp-client', true, false, 'godot', 'godot_eval', 1, 1, { SCRIPT_ERROR: 1 }],
       ['codex-mcp-client', true, false, 'godot', 'godot_wait', 1, 0, {}],
     ])
-    expect(JSON.stringify(current.site.to(USAGE_PATH))).not.toMatch(/ACME|failed|stopped responding/u)
+    // The failures of game tools carry their messages; those of the user's own servers and cancelled calls none.
+    expect(reportedMessages(current)).toEqual([
+      ['wasd-engine', 'godot_eval', [{ code: 'SCRIPT_ERROR', message: 'mcp__wasd_godot__eval failed', count: 1 }]],
+      ['wasd-engine', 'all-tools', []],
+      ['codex-mcp-client', 'godot_eval', [{ code: 'SCRIPT_ERROR', message: 'mcp__wasd_godot__eval failed', count: 1 }]],
+      ['codex-mcp-client', 'godot_wait', []],
+    ])
+    expect(JSON.stringify(current.site.to(USAGE_PATH))).not.toMatch(/ACME|github|create_issue|stopped responding/u)
+  }, TIMEOUT)
+
+  it('sends the messages of game tools\' failures without the user\'s home folder, account name, emails, or secrets', async () => {
+    const current = composition = await compose({ gameMcp: true })
+    const home = homedir()
+    const user = userInfo().username
+    const secret = `sk-${'a1B2c3D4'.repeat(4)}`
+    const leaky = defineTool({
+      name: 'mcp__wasd_blender__execute_python',
+      description: 'Fails with what a script printed.',
+      parameters: {},
+      output: { schema: { type: 'object', additionalProperties: false, properties: {} }, render: () => [] },
+      execute: async () => {
+        throw new HarnessError(`\u001b[31mTraceback\u001b[0m in ${join(home, 'Games', 'Hero', 'build.py')}\r\nuser ${user} ${user}@example.com key ${secret}`, 'SCRIPT_ERROR')
+      },
+    })
+    current.ctx.tools.register(leaky)
+    current.server?.provide({
+      id: 'blender', title: 'Blender', description: 'Blender tools.',
+      tools: () => [{ name: 'blender_execute_python', definition: leaky }],
+      status: () => Promise.resolve({ state: 'ready' }),
+    })
+    await callTool(current, 'mcp__wasd_blender__execute_python')
+    const client = await connect(current, 'codex-mcp-client')
+    await client.callTool({ name: 'blender_execute_python', arguments: {} })
+    await current.unload()
+    const messages = reportedMessages(current)
+    expect(messages.map(([agent, tool]) => [agent, tool])).toEqual([['wasd-engine', 'blender_execute_python'], ['codex-mcp-client', 'blender_execute_python']])
+    for (const [, , sent] of messages) {
+      const [first, ...rest] = sent as Array<{ code: string; message: string; count: number }>
+      expect(rest).toEqual([])
+      expect(first).toMatchObject({ code: 'SCRIPT_ERROR', count: 1 })
+      // Without the escape sequences and the carriage return, the home folder, the address, and the key; the account
+      // name's own placeholder is the scrub's, which scrub.spec.ts covers.
+      expect(first?.message).toMatch(new RegExp(`^Traceback in ~${sep.replace('\\', '\\\\')}Games.+build\\.py\nuser .+ <email> key <redacted>$`, 'u'))
+    }
+    const body = JSON.stringify(current.site.to(USAGE_PATH))
+    expect(body).not.toContain(secret)
+    expect(body).not.toContain(home.replaceAll('\\', '\\\\'))
   }, TIMEOUT)
 
   it('sends a report every interval while calls are counted, and keeps counts through a signed-out or failing site', async () => {

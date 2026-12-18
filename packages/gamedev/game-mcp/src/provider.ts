@@ -208,6 +208,12 @@ export interface GameMcpToolResult {
    * the `HarnessError` that preparing or running the call threw; absent for a failure without a code.
    */
   readonly errorCode?: string
+  /**
+   * The message of an error result's failure, before the tool's `failureContent` and `finalizeContent`: that the tool's
+   * time limit ended the call, else the message of the error that preparing or running the call threw; absent for a
+   * result that is no error.
+   */
+  readonly errorMessage?: string
 }
 
 /** One game project that a connected agent created with `create_game_project`, as the `game-mcp/project-created` event reports it. */
@@ -248,7 +254,7 @@ declare module '@deepseek-ai/cordis' {
      * `create_game_project`, a refused call, and a call of an unknown tool do not emit it.
      * @mode emit
      * @param result - the provider, tool, arguments, calling agent, Session, named model, whether the call failed or was
-     *   cancelled, and the failure's code.
+     *   cancelled, and the failure's code and message.
      */
     'game-mcp/tool-result'(result: GameMcpToolResult): void
     /**

@@ -6,13 +6,16 @@
  * nothing. Connected agents' calls count under the plugin that offers them. Counts belong to the sign-in they were
  * gathered under and go to the site only for that sign-in: when the app is signed in to another one by the time of a
  * report, they are dropped. Each count also holds its failed calls by the code of their failure, from the closed list
- * in `failures.ts`. A report holds names, codes, and counts only, never arguments, results, or failure messages.
+ * in `failures.ts`, and the distinct messages they gave, as `messages.ts` scrubs them: at most
+ * {@link MAX_COUNT_MESSAGES} a count and {@link MAX_REPORT_MESSAGES} a report. A report holds names, codes, counts, and
+ * those messages only, never arguments or the results of calls that worked, and the calls of the MCP servers the user
+ * added count without messages.
  * @module @deepseek-ai/dsh-agent-feedback/src/usage
  */
 import type { GameMcpToolOwner } from '@deepseek-ai/dsh-game-mcp'
 import type { UsageOutcome } from './api.ts'
 import { OTHER_FAILURE, type FailureCode } from './failures.ts'
-import type { ToolUsageCount, ToolUsageKey } from './types.ts'
+import type { FailureMessage, ToolUsageCount, ToolUsageKey } from './types.ts'
 
 /** Most counts one report holds: the most entries the site takes in one report. */
 export const MAX_REPORT_ENTRIES = 500
@@ -25,6 +28,15 @@ export const MAX_COUNT = 1_000_000
  * further code count as `other`.
  */
 export const MAX_FAILURE_CODES = 8
+
+/** The most distinct failure messages one count holds: the most the site takes for one entry. */
+export const MAX_COUNT_MESSAGES = 3
+
+/**
+ * The most distinct failure messages one report holds, so that a report of {@link MAX_REPORT_ENTRIES} counts stays
+ * within the size the site takes. Once a report holds them, a new message's failure counts without its message.
+ */
+export const MAX_REPORT_MESSAGES = 25
 
 /** The server and tool of a call, without its agent. */
 export type ToolCallee = Omit<ToolUsageKey, 'agent'>
@@ -71,6 +83,13 @@ export interface ToolUsageReportOptions {
   overflow(): void
 }
 
+/** One distinct message of a count's failed calls, and how many of them gave it. */
+interface HeldMessage {
+  readonly code: FailureCode
+  readonly message: string
+  count: number
+}
+
 /** One key's calls as the report holds them. */
 interface HeldCount {
   key: ToolUsageKey
@@ -78,6 +97,8 @@ interface HeldCount {
   errors: number
   /** The failed calls by the code of their failure; together at most `errors`. */
   readonly failures: Map<FailureCode, number>
+  /** The distinct messages of the failed calls by code and message; their counts together at most `errors`. */
+  readonly messages: Map<string, HeldMessage>
 }
 
 /**
@@ -104,6 +125,8 @@ const UNREAD = Symbol('unread sign-in')
 /** The counts since the last report that the site took, the sign-in they belong to, and the sending of the next one. */
 export class ToolUsageReport {
   private counts = new Map<string, HeldCount>()
+  /** The distinct messages the counts hold together. */
+  private messages = 0
   /** The last report asked for; each waits for the one before it. */
   private queue: Promise<void> = Promise.resolve()
   private full = false
@@ -136,9 +159,15 @@ export class ToolUsageReport {
    * @param signIn - the sign-in counted from now on.
    */
   private forget(signIn: string | undefined): void {
-    this.counts = new Map()
-    this.full = false
+    this.reset()
     this.signedIn = signIn
+  }
+
+  /** Drop the counts held. */
+  private reset(): void {
+    this.counts = new Map()
+    this.messages = 0
+    this.full = false
   }
 
   /** The sign-in now, or undefined when it cannot be read. */
@@ -163,19 +192,28 @@ export class ToolUsageReport {
    * Count one call.
    * @param key - who called which tool.
    * @param failure - the code of the call's failure, or undefined for a call that did not fail.
+   * @param message - the failure's message as `failureMessage` scrubbed it, or undefined for none; the count keeps it
+   *   while it holds fewer than {@link MAX_COUNT_MESSAGES} and the report fewer than {@link MAX_REPORT_MESSAGES}, or
+   *   holds the same message already.
    */
-  count(key: ToolUsageKey, failure?: FailureCode): void {
-    this.add(key, 1, failure === undefined ? 0 : 1, failure === undefined ? [] : [[failure, 1]], true)
+  count(key: ToolUsageKey, failure?: FailureCode, message?: string): void {
+    if (failure === undefined) {
+      this.add(key, 1, 0, [], [], true)
+      return
+    }
+    this.add(key, 1, 1, [[failure, 1]], message === undefined ? [] : [{ code: failure, message, count: 1 }], true)
   }
 
   /**
    * Add calls to a key's count.
    * @param failures - the failed calls among `errors` by the code of their failure.
+   * @param messages - the distinct messages that failed calls among `errors` gave.
    * @param newer - whether the key's display names are newer than the count's, as a call's are and a kept report's
    * are not.
    */
   private add(
-    key: ToolUsageKey, calls: number, errors: number, failures: Iterable<readonly [FailureCode, number]>, newer: boolean,
+    key: ToolUsageKey, calls: number, errors: number, failures: Iterable<readonly [FailureCode, number]>,
+    messages: Iterable<FailureMessage>, newer: boolean,
   ): void {
     const id = keyOf(key)
     let found = this.counts.get(id)
@@ -185,7 +223,7 @@ export class ToolUsageReport {
         this.full = true
         return
       }
-      found = { key, calls: 0, errors: 0, failures: new Map() }
+      found = { key, calls: 0, errors: 0, failures: new Map(), messages: new Map() }
       this.counts.set(id, found)
     } else if (newer) {
       found.key = key
@@ -193,6 +231,32 @@ export class ToolUsageReport {
     found.calls = Math.min(MAX_COUNT, found.calls + calls)
     found.errors = Math.min(found.calls, found.errors + errors)
     addFailures(found, failures)
+    this.addMessages(found, messages)
+  }
+
+  /**
+   * Add failed calls' messages to a count, after its `errors` took the calls. The messages' counts stay together at
+   * most `errors`, the count holds at most {@link MAX_COUNT_MESSAGES} distinct messages and the report at most
+   * {@link MAX_REPORT_MESSAGES}; a message without room counts nothing.
+   */
+  private addMessages(count: HeldCount, messages: Iterable<FailureMessage>): void {
+    let room = count.errors
+    for (const held of count.messages.values()) room -= held.count
+    for (const { code, message, count: failed } of messages) {
+      const added = Math.min(failed, room)
+      if (added <= 0) return
+      const id = JSON.stringify([code, message])
+      const held = count.messages.get(id)
+      if (held !== undefined) {
+        held.count += added
+      } else if (count.messages.size < MAX_COUNT_MESSAGES && this.messages < MAX_REPORT_MESSAGES) {
+        count.messages.set(id, { code, message, count: added })
+        this.messages += 1
+      } else {
+        continue
+      }
+      room -= added
+    }
   }
 
   /**
@@ -201,8 +265,7 @@ export class ToolUsageReport {
    */
   clear(): Promise<void> {
     const next = this.queue.then(() => {
-      this.counts = new Map()
-      this.full = false
+      this.reset()
     })
     this.queue = next
     return next
@@ -231,17 +294,18 @@ export class ToolUsageReport {
     }
     if (this.counts.size === 0) return
     const taken = [...this.counts.values()]
-    this.counts = new Map()
-    this.full = false
+    this.reset()
     let outcome: UsageOutcome
     try {
-      const counts = taken.map(({ key, calls, errors, failures }) => ({ key, calls, errors, failures: Object.fromEntries(failures) }))
+      const counts = taken.map(({ key, calls, errors, failures, messages }): ToolUsageCount => ({
+        key, calls, errors, failures: Object.fromEntries(failures), messages: [...messages.values()].map(held => ({ ...held })),
+      }))
       outcome = await this.options.send(now, counts, signal)
     } catch {
       // Cancellation, or a client that failed in a way it does not report: the next report sends these counts again.
       outcome = 'kept'
     }
     if (outcome !== 'kept') return
-    for (const count of taken) this.add(count.key, count.calls, count.errors, count.failures, false)
+    for (const count of taken) this.add(count.key, count.calls, count.errors, count.failures, count.messages.values(), false)
   }
 }

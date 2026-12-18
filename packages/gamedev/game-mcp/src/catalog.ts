@@ -437,7 +437,7 @@ export class GameToolCatalog {
    * @returns the MCP result; a failure becomes an error result whose text says why.
    */
   async run(entry: CatalogTool, args: JsonObject, call: GameMcpCall): Promise<McpCallResult> {
-    const { result, prepared, errorCode, timedOut } = await this.execute(entry, args, call)
+    const { result, prepared, errorCode, errorMessage, timedOut } = await this.execute(entry, args, call)
     const isError = result.isError === true
     this.finished({
       provider: entry.provider.id,
@@ -449,6 +449,7 @@ export class GameToolCatalog {
       isError,
       cancelled: isError && !timedOut && call.signal.aborted,
       ...isError && errorCode !== undefined ? { errorCode } : {},
+      ...isError && errorMessage !== undefined ? { errorMessage } : {},
     })
     return result
   }
@@ -459,7 +460,7 @@ export class GameToolCatalog {
     try {
       prepared = tool.prepare === undefined ? { args } : await tool.prepare(args, call)
     } catch (error) {
-      return { result: failureResult(error), ...codeOf(error) }
+      return { result: failureResult(error), ...codeOf(error), errorMessage: failureText(error) }
     }
     // The tool's own time limit applies as it does to a Session's call: its execution sees the expiry as cancellation,
     // and the result says the call ran out of time.
@@ -483,10 +484,12 @@ export class GameToolCatalog {
     }
     // The tool's final content is asked once, of the result the agent gets.
     if (limit !== undefined && timeoutOf(limit.signal, TIMEOUT_CODE) !== undefined) {
-      const timedOut: McpCallResult = { isError: true, content: [{ type: 'text', text: `tool call timed out after ${String(timeoutMs)}ms` }] }
-      return { result: finalized(tool, exec, timedOut), prepared, errorCode: TIMEOUT_CODE, timedOut: true }
+      const message = `tool call timed out after ${String(timeoutMs)}ms`
+      const timedOut: McpCallResult = { isError: true, content: [{ type: 'text', text: message }] }
+      return { result: finalized(tool, exec, timedOut), prepared, errorCode: TIMEOUT_CODE, errorMessage: message, timedOut: true }
     }
-    return { result: failed ? finalized(tool, exec, result) : result, prepared, ...codeOf(failure) }
+    if (!failed) return { result, prepared }
+    return { result: finalized(tool, exec, result), prepared, ...codeOf(failure), errorMessage: failureText(failure) }
   }
 }
 
@@ -513,11 +516,15 @@ function finalized(tool: GameMcpTool, exec: ToolRunContext, failed: McpCallResul
   return content === undefined ? failed : { ...failed, content: [...boundContent(textContent(content)), ...others] }
 }
 
-/** One executed call: its result, the prepared call, the code of its failure, and whether its time limit ended it. */
+/**
+ * One executed call: its result, the prepared call, the code and message of its failure, and whether its time limit
+ * ended it.
+ */
 interface Execution {
   readonly result: McpCallResult
   readonly prepared?: GameMcpPreparedCall
   readonly errorCode?: string
+  readonly errorMessage?: string
   readonly timedOut?: boolean
 }
 

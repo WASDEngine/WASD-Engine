@@ -56,6 +56,16 @@ export interface ToolUsageKey {
   readonly tool: string
 }
 
+/** One message that failed calls of a count gave, as the report carries it. */
+export interface FailureMessage {
+  /** The code the failed calls count under. */
+  readonly code: FailureCode
+  /** The message, without the user's traces and secrets, at most 4,000 characters. */
+  readonly message: string
+  /** How many of the count's failed calls gave it, at least one. */
+  readonly count: number
+}
+
 /** One key's calls since the last report. */
 export interface ToolUsageCount {
   readonly key: ToolUsageKey
@@ -66,4 +76,9 @@ export interface ToolUsageCount {
    * together at most `errors`.
    */
   readonly failures: Readonly<Partial<Record<FailureCode, number>>>
+  /**
+   * The distinct messages of failed calls, in the order each first came: at most three, whose counts together are at
+   * most `errors`, and none for the tools of the MCP servers the user added.
+   */
+  readonly messages: readonly FailureMessage[]
 }

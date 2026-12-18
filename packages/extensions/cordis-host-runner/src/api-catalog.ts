@@ -7162,7 +7162,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     signature: '\'game-mcp/tool-result\'(result: GameMcpToolResult): void',
     summary: 'A connected agent\'s call of a provider tool finished, after its result was made; `search_game_tools`, `create_game_project`, a refused call, and a call of an unknown tool do not emit it.',
     description: 'A connected agent\'s call of a provider tool finished, after its result was made; `search_game_tools`, `create_game_project`, a refused call, and a call of an unknown tool do not emit it.',
-    parameters: [{ name: 'result', description: 'the provider, tool, arguments, calling agent, Session, named model, whether the call failed or was cancelled, and the failure\'s code.' }],
+    parameters: [{ name: 'result', description: 'the provider, tool, arguments, calling agent, Session, named model, whether the call failed or was cancelled, and the failure\'s code and message.' }],
   },
   {
     name: 'goal/activation-changed',
@@ -9930,7 +9930,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GameMcpToolResult',
-    declaration: 'export interface GameMcpToolResult {\n    readonly provider: string;\n    readonly tool: string;\n    readonly args: JsonObject;\n    readonly client: GameMcpClient;\n    readonly agent?: Agent;\n    readonly model?: string;\n    readonly isError: boolean;\n    readonly cancelled: boolean;\n    readonly errorCode?: string;\n}',
+    declaration: 'export interface GameMcpToolResult {\n    readonly provider: string;\n    readonly tool: string;\n    readonly args: JsonObject;\n    readonly client: GameMcpClient;\n    readonly agent?: Agent;\n    readonly model?: string;\n    readonly isError: boolean;\n    readonly cancelled: boolean;\n    readonly errorCode?: string;\n    readonly errorMessage?: string;\n}',
   },
   {
     name: 'GameMcpView',
