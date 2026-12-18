@@ -7,6 +7,7 @@ import type { InferValue } from '@deepseek-ai/dsh-tools'
 import { argumentError } from './errors.ts'
 import { gameFailure, runConsole, runGamePython, type CodeReply } from './game.ts'
 import { EVENT_SCHEMA, gameEvents } from './input.ts'
+import { windowCommand } from './launch.ts'
 import { takeShot, type Shot } from './pictures.ts'
 import { clip } from './report.ts'
 
@@ -29,6 +30,9 @@ const LINE_CHARS = 300
 /** Frames that pass before a shot, so that it shows what the step did. */
 const SHOT_FRAMES = 2
 
+/** How code changes the running game, for the description of every tool that runs code there. */
+export const SET_IN_GAME = 'set properties by assignment, such as pc.show_mouse_cursor = True: set_editor_property counts as an edit in the editor and resets parts of a running object.'
+
 /** One step as a call gives it. */
 export const STEP_SCHEMA = {
   type: 'object',
@@ -39,7 +43,7 @@ export const STEP_SCHEMA = {
     python: {
       type: 'string',
       description: 'Python code to run in the game, with unreal for the engine\'s module and world for the running world, such as to read or set up a state: '
-        + 'unreal.GameplayStatics.get_player_pawn(world, 0).get_actor_location(). The last expression is the step\'s value.',
+        + `unreal.GameplayStatics.get_player_pawn(world, 0).get_actor_location(). The last expression is the step's value. In the game, ${SET_IN_GAME}`,
     },
     console: { type: 'string', description: 'A console command, such as stat unit.' },
     wait: { type: 'number', description: 'Seconds of game time to let pass after the action. Default: 0.' },
@@ -50,6 +54,20 @@ export const STEP_SCHEMA = {
 /** One step as a call gives it. */
 export type StepArgs = InferValue<typeof STEP_SCHEMA>
 
+/** The schema of what a wait did. */
+export const WAITED_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    seconds: { type: 'number', required: true, description: 'Game seconds that passed, or real seconds when realTime is true.' },
+    realTime: { type: 'boolean', required: true, description: 'Whether the wait took real time, because the game was paused.' },
+    timedOut: { type: 'boolean', required: true, description: 'Whether the wait ended at its real-time limit.' },
+  },
+} as const
+
+/** What a wait did. */
+export type Waited = InferValue<typeof WAITED_SCHEMA>
+
 /** The schema of what a step did. */
 export const STEP_RESULT_SCHEMA = {
   type: 'object',
@@ -58,6 +76,7 @@ export const STEP_RESULT_SCHEMA = {
     label: { type: 'string' },
     value: { type: 'string', description: 'What the step\'s code returned, as JSON.' },
     printed: { type: 'array', required: true, items: { type: 'string' }, description: 'What the step and the game printed.' },
+    waited: WAITED_SCHEMA,
     shot: { type: 'integer', description: 'The number of the step\'s picture.' },
     error: { type: 'string', description: 'Why the step failed, which ended the call.' },
   },
@@ -80,6 +99,8 @@ export function checkSteps(steps: readonly StepArgs[]): void {
     if (step.wait !== undefined && !(step.wait >= 0 && step.wait <= MAX_WAIT_SECONDS)) {
       throw argumentError(`Step ${index + 1}: wait must be from 0 to ${MAX_WAIT_SECONDS} seconds.`)
     }
+    const opened = windowCommand(step.console ?? '')
+    if (opened !== undefined) throw argumentError(`Step ${index + 1}: the console command ${opened} opens a window, and Unreal runs without one.`)
   }
 }
 
@@ -120,13 +141,14 @@ export async function playSteps(play: Playthrough, steps: readonly StepArgs[]): 
   for (const step of steps) {
     const from = run.logs.lastSeq
     let reply: CodeReply | undefined
+    let waited: Waited | undefined
     let shot: number | undefined
     let error: string | undefined
     try {
       reply = await act(play, step, size, signal)
       error = reply?.error
       if (error === undefined) {
-        if (step.wait !== undefined && step.wait > 0) await run.wait({ seconds: step.wait }, signal)
+        if (step.wait !== undefined && step.wait > 0) waited = await passTime(run, step.wait, signal)
         if (step.shot === true) {
           await run.wait({ frames: SHOT_FRAMES }, signal)
           if (play.pictures) shot = shots.push(await takeShot(run, size, count, signal))
@@ -142,12 +164,38 @@ export async function playSteps(play: Playthrough, steps: readonly StepArgs[]): 
       ...step.label === undefined ? {} : { label: step.label },
       ...reply === undefined || reply.value === null ? {} : { value: clip(JSON.stringify(reply.value), VALUE_CHARS) },
       printed: [...lines.slice(0, MAX_PRINTED).map(line => clip(line, LINE_CHARS)), ...lines.length > MAX_PRINTED ? [`… ${lines.length - MAX_PRINTED} more lines`] : []],
+      ...waited === undefined ? {} : { waited },
       ...shot === undefined ? {} : { shot },
       ...error === undefined ? {} : { error: clip(error, VALUE_CHARS) },
     })
     if (error !== undefined) break
   }
   return { results, shots }
+}
+
+/**
+ * Let game time pass, or real time while the game is paused, since paused game time does not pass.
+ * @param run - the running game.
+ * @param seconds - how long.
+ * @param signal - cancellation.
+ * @returns what the wait did.
+ */
+export async function passTime(run: GodotRun, seconds: number, signal: AbortSignal): Promise<Waited> {
+  // The frame that takes a step's action may be the one that pauses the game.
+  const { paused } = await run.wait({ frames: 1 }, signal)
+  const reply = paused ? await run.input([{ wait: seconds }], signal) : await run.wait({ seconds }, signal)
+  return { seconds: reply.seconds, realTime: paused, timedOut: reply.timedOut }
+}
+
+/**
+ * Say what a wait did when it was not the game time that the call asked for.
+ * @param waited - the wait, if there was one.
+ * @returns one line, or none.
+ */
+export function describeWait(waited: Waited | undefined): string[] {
+  if (waited === undefined || !(waited.realTime || waited.timedOut)) return []
+  const seconds = waited.seconds.toFixed(2)
+  return [waited.timedOut ? `The wait ended at its real-time limit after ${seconds} s of game time.` : `Waited ${seconds} s of real time; the game is paused.`]
 }
 
 /**
@@ -166,6 +214,9 @@ async function act(
 ): Promise<CodeReply | undefined> {
   if (step.python !== undefined) return await runGamePython(run, step.python, Math.max(1, deadline - Date.now()), signal)
   if (step.console !== undefined) return await runConsole(run, step.console, signal)
-  if (step.events !== undefined) await run.input(gameEvents(step.events, size), signal)
-  return undefined
+  if (step.events === undefined) return undefined
+  const events = gameEvents(step.events, size)
+  const reply = await run.input(events, signal)
+  if (!reply.timedOut) return undefined
+  return { value: null, output: [], error: `The input reached its real-time limit after ${reply.events} of its ${events.length} events; the keys and buttons it held were released.` }
 }

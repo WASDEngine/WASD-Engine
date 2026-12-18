@@ -1,9 +1,9 @@
 /**
  * Unreal projects on disk: finding the one a call names, what starting it needs to know, and which of its files changed
- * since its game started.
+ * since its game started or behind its editor's back.
  * @module @deepseek-ai/dsh-unreal/src/project
  */
-import { readFile, stat } from 'node:fs/promises'
+import { readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, isNodeErrno, listFolder } from './files.ts'
@@ -22,8 +22,17 @@ export interface UnrealProject {
   readonly editorTarget?: string
 }
 
-/** Folders that Unreal, WASD Engine, or other tools write, which hold no part of a game and may hold very many files. */
-const GENERATED = new Set(['Binaries', 'DerivedDataCache', 'Intermediate', 'Saved', 'node_modules'])
+/** Folders that Unreal writes beside a `Content` folder, which hold no part of a game and may hold very many files. */
+const GENERATED = new Set(['Binaries', 'DerivedDataCache', 'Intermediate', 'Saved'])
+
+/** The folders of a project, and of a plugin, that Unreal reads. */
+const READ_FOLDERS: readonly string[] = ['Config', 'Content', 'Plugins', 'Source']
+
+/** The files that hold Unreal's assets, levels among them. */
+const ASSET = /\.(?:uasset|umap)$/u
+
+/** Most files whose size and time are read at once. */
+const FILE_READS = 16
 
 /** How many folders deep below the searched one a project may lie. */
 const SEARCH_DEPTH = 3
@@ -37,8 +46,10 @@ const MAPS_SECTION = '[/script/enginesettings.gamemapssettings]'
 /** A declaration of a log category in C++. */
 const LOG_CATEGORY = /\b(?:DECLARE_LOG_CATEGORY_(?:EXTERN|CLASS)|DEFINE_LOG_CATEGORY_STATIC)\(\s*(\w+)/gu
 
-function isGameFolder(name: string): boolean {
-  return !name.startsWith('.') && !GENERATED.has(name)
+/** Whether a folder may hold a part of a game; in `Content` a folder named as a generated one is the game's own. */
+function isGameFolder(name: string, inContent = false): boolean {
+  if (name.startsWith('.') || name === 'node_modules') return false
+  return inContent || !GENERATED.has(name)
 }
 
 /**
@@ -120,19 +131,68 @@ export async function resolveProject(workingDirectory: string, requested: string
   return await readProject(file)
 }
 
+/**
+ * Wait for a look at a path.
+ * @param look - the look, such as its `stat`.
+ * @returns what it found; undefined for nothing, as for a temporary file that went away since it was listed, and for what
+ * this user's programs may not read, Unreal included.
+ */
+async function ifReadable<T>(look: Promise<T>): Promise<T | undefined> {
+  try {
+    return await look
+  } catch (error) {
+    if (isNodeErrno(error, 'ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES', 'EPERM')) return undefined
+    throw error
+  }
+}
+
 /** The path of a file below a folder, with `/` between its parts on every system, as Unreal names its content. */
 function pathBelow(folder: string, path: string): string {
   return relative(folder, path).split(sep).join('/')
 }
 
-/** Visit every file of a folder and the folders below it that belong to the game. */
-async function visitFiles(folder: string, signal: AbortSignal, visit: (path: string) => Promise<void>): Promise<void> {
+/**
+ * Follow a link to a folder.
+ * @param link - the link's path.
+ * @param holders - the real paths of the folders that hold the links followed so far.
+ * @returns those with the folder that holds this link; undefined when the link leads to one of them or to a folder above
+ * one, where following it would never end.
+ */
+async function throughLink(link: string, holders: readonly string[]): Promise<readonly string[] | undefined> {
+  const [target, holder] = await Promise.all([link, dirname(link)].map(path => ifReadable(realpath(path))))
+  if (target === undefined || holder === undefined) return undefined
+  const inTarget = target.endsWith(sep) ? target : `${target}${sep}`
+  const through = [...holders, holder]
+  return through.some(folder => `${folder}${sep}`.startsWith(inTarget)) ? undefined : through
+}
+
+/** Where a visited folder lies: it is a project's own folder, it is or lies in a `Content` folder, or neither. */
+type Place = 'project' | 'content' | 'other'
+
+/**
+ * Visit every file of a folder and of the folders below it that belong to the game. Links count as what they lead to, as
+ * Unreal reads them, but in the project's own folder only those in the place of a folder that Unreal reads: another one,
+ * such as a link to the engine, may lead to very many files.
+ * @param folder - absolute folder; none or an unreadable one has no files.
+ * @param place - where it lies.
+ * @param signal - cancellation.
+ * @param visit - takes the path of each file.
+ * @param holders - the real paths of the folders that hold the links which lead to it.
+ */
+async function visitFiles(
+  folder: string, place: Place, signal: AbortSignal, visit: (path: string) => Promise<void>, holders: readonly string[] = [],
+): Promise<void> {
   for (const entry of await listFolder(folder)) {
     signal.throwIfAborted()
     const path = join(folder, entry.name)
-    if (entry.isDirectory()) {
-      if (isGameFolder(entry.name)) await visitFiles(path, signal, visit)
-    } else if (entry.isFile() && !entry.name.startsWith('.')) await visit(path)
+    const isLink = entry.isSymbolicLink()
+    if (isLink && place === 'project' && !READ_FOLDERS.includes(entry.name)) continue
+    const target = isLink ? await ifReadable(stat(path)) : entry
+    if (target?.isDirectory() === true) {
+      if (!isGameFolder(entry.name, place === 'content')) continue
+      const through = isLink ? await throughLink(path, holders) : holders
+      if (through !== undefined) await visitFiles(path, place === 'content' || entry.name === 'Content' ? 'content' : 'other', signal, visit, through)
+    } else if (target?.isFile() === true && !entry.name.startsWith('.')) await visit(path)
   }
 }
 
@@ -145,7 +205,7 @@ async function visitFiles(folder: string, signal: AbortSignal, visit: (path: str
 export async function projectMaps(folder: string, signal: AbortSignal): Promise<string[]> {
   const content = join(folder, 'Content')
   const maps: string[] = []
-  await visitFiles(content, signal, (path) => {
+  await visitFiles(content, 'content', signal, (path) => {
     if (path.endsWith('.umap')) maps.push(`/Game/${pathBelow(content, path).slice(0, -'.umap'.length)}`)
     return Promise.resolve()
   })
@@ -161,54 +221,93 @@ export async function projectMaps(folder: string, signal: AbortSignal): Promise<
 export async function projectLogCategories(project: UnrealProject, signal: AbortSignal): Promise<string[]> {
   const categories = new Set<string>()
   if (project.editorTarget === undefined) return []
-  await visitFiles(join(project.dir, 'Source'), signal, async (path) => {
+  await visitFiles(join(project.dir, 'Source'), 'other', signal, async (path) => {
     if (!/\.(?:h|cpp)$/u.test(path) || (await stat(path)).size > SOURCE_BYTES) return
     for (const match of (await readFile(path, 'utf8')).matchAll(LOG_CATEGORY)) categories.add(match[1] as string)
   })
   return [...categories]
 }
 
-/** Whether a file changed after a time; one that went away since it was listed, such as a temporary one, did not. */
-async function changedSince(path: string, since: number): Promise<boolean> {
-  try {
-    return (await stat(path)).mtimeMs > since
-  } catch (error) {
-    if (isNodeErrno(error, 'ENOENT')) return false
-    throw error
+/** Files of a project as they are on disk. */
+export interface FilesOnDisk {
+  /** The size and time of each one, by its path relative to the project's folder. */
+  readonly states: ReadonlyMap<string, string>
+  /** When the latest one was written, in milliseconds since the epoch; a time ahead of the clock says nothing and does not count. */
+  readonly writtenAt: number
+}
+
+/** Read the sizes and times of a project's files, without those that are gone or may not be read. */
+async function readStates(project: UnrealProject, paths: readonly string[], signal: AbortSignal): Promise<FilesOnDisk> {
+  const states = new Map<string, string>()
+  let writtenAt = 0
+  const queue = paths.values()
+  const read = async (): Promise<void> => {
+    for (const path of queue) {
+      signal.throwIfAborted()
+      const found = await ifReadable(stat(path))
+      if (found === undefined) continue
+      states.set(pathBelow(project.dir, path), `${found.size} ${found.mtimeMs}`)
+      // In whole milliseconds, as the clock counts them, so that it never seems later than a time read after it.
+      const time = Math.floor(found.mtimeMs)
+      if (time > writtenAt && time <= Date.now()) writtenAt = time
+    }
   }
+  await Promise.all(Array.from({ length: FILE_READS }, read))
+  return { states, writtenAt }
 }
 
 /**
- * The project's files that changed after a time, such as since its game started.
+ * Look at all of a project's own files, as its game finds them when it starts.
  * @param project - the project.
- * @param since - milliseconds since the epoch.
  * @param signal - cancellation.
- * @returns the files relative to the project's folder, in name order.
+ * @returns the files.
  */
-export async function changedFiles(project: UnrealProject, since: number, signal: AbortSignal): Promise<string[]> {
-  const changed: string[] = []
-  await visitFiles(project.dir, signal, async (path) => {
-    if (await changedSince(path, since)) changed.push(pathBelow(project.dir, path))
+export async function gameFiles(project: UnrealProject, signal: AbortSignal): Promise<FilesOnDisk> {
+  const paths: string[] = []
+  await visitFiles(project.dir, 'project', signal, (path) => {
+    paths.push(path)
+    return Promise.resolve()
   })
-  return changed
+  return await readStates(project, paths, signal)
+}
+
+/** The files of a project and of its plugins that its editor reads once, as it starts or when it first needs them. */
+export interface EditorFiles {
+  /** The C++ code, of which the editor runs what was compiled. */
+  readonly code: FilesOnDisk
+  /** What the editor writes itself: the project file, settings, the descriptions of plugins, assets, and levels. */
+  readonly data: FilesOnDisk
 }
 
 /**
- * Whether a file that Unreal reads only as it starts changed after a time: the project file, its settings, its code,
- * or those of its plugins.
+ * Look at the files that a project's editor reads.
  * @param project - the project.
- * @param since - milliseconds since the epoch.
  * @param signal - cancellation.
- * @returns true when one did.
+ * @returns the files.
  */
-export async function startFilesChanged(project: UnrealProject, since: number, signal: AbortSignal): Promise<boolean> {
-  let changed = await changedSince(project.file, since)
-  const look = async (path: string): Promise<void> => { changed ||= await changedSince(path, since) }
-  for (const folder of ['Config', 'Source']) await visitFiles(join(project.dir, folder), signal, look)
-  await visitFiles(join(project.dir, 'Plugins'), signal, async (path) => {
-    if (path.endsWith('.uplugin') || /[\\/](?:Config|Source)[\\/]/u.test(path)) await look(path)
-  })
-  return changed
+export async function editorFiles(project: UnrealProject, signal: AbortSignal): Promise<EditorFiles> {
+  const code: string[] = []
+  const data = [project.file]
+  const sort = (path: string): Promise<void> => {
+    // In a plugin, the first of these folders below the plugin's own says what a file is.
+    const folder = /^(?:Plugins\/.+?\/)?(Config|Content|Source)\//u.exec(pathBelow(project.dir, path))?.[1]
+    if (folder === 'Source') code.push(path)
+    else if (folder === 'Config' || path.endsWith('.uplugin') || ASSET.test(path)) data.push(path)
+    return Promise.resolve()
+  }
+  for (const folder of READ_FOLDERS) await visitFiles(join(project.dir, folder), folder === 'Content' ? 'content' : 'other', signal, sort)
+  return { code: await readStates(project, code, signal), data: await readStates(project, data, signal) }
+}
+
+/**
+ * Compare two looks at the same files.
+ * @param before - the first look.
+ * @param now - the second look.
+ * @returns the files that changed, came, or went between them, relative to the project's folder, in name order.
+ */
+export function changedFiles(before: FilesOnDisk, now: FilesOnDisk): string[] {
+  const paths = new Set([...before.states.keys(), ...now.states.keys()])
+  return [...paths].filter(path => before.states.get(path) !== now.states.get(path)).sort()
 }
 
 /** A map's package name: the game's own content or the engine's, without spaces, dots, or options. */

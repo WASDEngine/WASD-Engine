@@ -66,8 +66,15 @@ fi
 out=$(absolute_dir "$out_dir")
 python=(python3 -I "$script_dir/runtime.py")
 clone=$out/engine
+version_file=Engine/Build/Build.version
+if [ -d "$clone" ] && ! cmp -s "$engine/$version_file" "$clone/$version_file"; then
+  log "$clone was cloned from another version of the engine; deleting it"
+  rm -rf "$clone"
+fi
 if [ ! -d "$clone" ]; then
   log "cloning $engine into $clone"
+  # A run that was stopped while it cloned left part of an engine, into which cp would copy this one.
+  rm -rf "$clone.partial"
   cp -cR "$engine" "$clone.partial" || die "cloning the engine failed; <out> must be on the engine's APFS volume"
   mv "$clone.partial" "$clone"
 fi

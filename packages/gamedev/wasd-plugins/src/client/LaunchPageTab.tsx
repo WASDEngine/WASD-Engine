@@ -4,10 +4,10 @@
  * the page's address, and Open launch page, and the page's controls ({@link LaunchControls}), a bar at the bottom that
  * publishes the game and changes who can find it. Before the first release the tab shows how the page will look; banners
  * over the page say that it is not published yet, that the project's game left the site, or that it shows the project's
- * record because the app is signed out, its sign-in expired, or the site could not be read. The folder is the Session's
- * working folder, or else its Workspace's folder.
+ * record because the app is signed out, its sign-in expired, or the site could not be read. The folder is the one the
+ * Session works in, or else its Workspace's folder.
  */
-import { useCallback, useEffect, type ReactNode } from 'react'
+import { useCallback, useEffect, type ReactNode, type RefObject } from 'react'
 import {
   Button, IconGlobeOutlineRegular, IconInfoOutlineRegular, IconLoadingOutlineRegular, IconRefreshOutlineRegular, IconShareOutlineRegular,
   IconWarningOutlineRegular, IconWindowOutlineRegular,
@@ -21,7 +21,7 @@ import { SitePage, type SitePageContent } from './SitePage.tsx'
 import css from './LaunchPageTab.module.css'
 
 /** Props of the parts of one folder's page. */
-type PreviewProps = LaunchTabProps & { readonly folder: string }
+type PreviewProps = LaunchTabProps & { readonly folder: string; readonly visible: boolean }
 
 /** What a banner over the page says. */
 interface BannerLine {
@@ -35,13 +35,16 @@ const SOURCE_NOTES: Readonly<Record<Exclude<WasdLaunchSource['kind'], 'site' | '
 }
 
 /**
- * Render the Launch page tab of a Session; it reads only while it shows.
+ * Render the Launch page tab of a Session. It reads only while it shows; a game that plays in the page stays loaded while
+ * the tab is hidden, until the Session is archived.
  * @param props - the tab's seats, the Session's face, and copy.
  * @returns the tab body.
  */
 export function LaunchPageTab(props: LaunchTabProps): ReactNode {
-  const { useTabInfo, refresh, t } = props
+  const { sessionId, useTabInfo, useWorkspaces, refresh, t } = props
   const folder = useLaunchFolder(props)
+  // The Sidebar keeps an archived Session's tab mounted, so the tab starts over then, which ends a game that plays in it.
+  const archived = useWorkspaces(state => state.archivedSessionIds.includes(sessionId))
   const { visible, actions } = useTabInfo().tab
   useEffect(() => actions.bindCommands({ refresh }), [actions, refresh])
   if (folder === undefined) {
@@ -51,10 +54,9 @@ export function LaunchPageTab(props: LaunchTabProps): ReactNode {
       </div>
     )
   }
-  if (!visible) return null
   return (
     <div className={css.tab}>
-      <LaunchPreview key={folder} folder={folder} {...props} />
+      <LaunchPreview key={`${String(archived)} ${folder}`} folder={folder} visible={visible} {...props} />
     </div>
   )
 }
@@ -66,11 +68,14 @@ export function LaunchPageTab(props: LaunchTabProps): ReactNode {
  */
 function LaunchPreview(props: PreviewProps): ReactNode {
   const { sessionId, refresh, openPage, copyText, t } = props
-  const { loaded, reading, read, show } = useLaunchPage(props)
+  const { loaded, reading, playing, read, show } = useLaunchPage(props)
   const view = loaded.state === 'ready' ? loaded.view : undefined
   const url = view?.state === 'published' ? view.game.url : undefined
   const controlled = view !== undefined && view.state !== 'no-project' && view.state !== 'unreadable' ? view : undefined
-  const open = useCallback(() => { if (url !== undefined) openPage(sessionId, url) }, [openPage, sessionId, url])
+  const open = useCallback(() => {
+    /* v8 ignore else -- the button is closed while there is no page */
+    if (url !== undefined) openPage(sessionId, url)
+  }, [openPage, sessionId, url])
   let body: ReactNode
   if (loaded.state === 'loading') {
     body = <p className={css.message} role="status"><IconLoadingOutlineRegular size={14} className={css.spinner} />{t('launch.loading')}</p>
@@ -82,7 +87,7 @@ function LaunchPreview(props: PreviewProps): ReactNode {
       </div>
     )
   } else {
-    body = <PreviewBody view={loaded.view} copyText={copyText} t={t} />
+    body = <PreviewBody view={loaded.view} playing={playing} copyText={copyText} t={t} />
   }
   return (
     <>
@@ -143,12 +148,14 @@ function Address({ url, t }: { readonly url: string | undefined; readonly t: Tra
 /**
  * The page as the site shows it, with the banners that say what the page cannot show.
  * @param props.view - the launch page.
+ * @param props.playing - receives whether a game plays in the page.
  * @param props.copyText - puts text on the clipboard.
  * @param props.t - copy.
  * @returns the page.
  */
-function PreviewBody({ view, copyText, t }: {
+function PreviewBody({ view, playing, copyText, t }: {
   readonly view: WasdLaunchPageView
+  readonly playing: RefObject<boolean>
   readonly copyText: (text: string) => Promise<boolean>
   readonly t: Translate
 }): ReactNode {
@@ -184,7 +191,7 @@ function PreviewBody({ view, copyText, t }: {
           <span className={css.bannerText}>{banner.text}</span>
         </div>
       ))}
-      <SitePage content={content} copyText={copyText} t={t} />
+      <SitePage content={content} playing={playing} copyText={copyText} t={t} />
     </>
   )
 }

@@ -49,10 +49,10 @@
 # introduction and Settings write: no engine ships with the app, each chosen one installs then, and agents get the tools
 # of the chosen engines alone. Without a choice, as in the Web profile, they get Godot's. `godot` downloads its runtime
 # and its Web export template under `dataRoot`. `unreal` uses the Unreal Engine 5.9 that the user installed with Epic's
-# launcher, on Macs with Apple silicon and Windows PCs with an Intel or AMD processor, and compiles WASD Engine's own
-# plugin for it under `dataRoot`; on a Mac without that engine and Xcode, it downloads WASD Engine's own build of Unreal
-# Engine there once the user accepted Epic's license. It runs its games through the `godot` row, whose Game tab shows
-# them, so turning that row off turns both engines off.
+# launcher, on Macs with Apple silicon and macOS 14 or later, and on Windows PCs with an Intel or AMD processor, and
+# compiles WASD Engine's own plugin for it under `dataRoot`; on a Mac without that engine and Xcode, it downloads WASD
+# Engine's own build of Unreal Engine there once the user accepted Epic's license. It runs its games through the `godot`
+# row, whose Game tab shows them, so turning that row off turns both engines off.
 # `godot` reads its `webCheckCommand` from `WASD_WEB_CHECK_COMMAND`, which the Desktop app sets for its Host to the
 # command that starts the app's Web check mode; without it, as in the Web profile, Web checks are off.
 # `workerMemoryBytes` and `workerCores` of the `blender`, `gimp`, and `supercollider` rows size each application's

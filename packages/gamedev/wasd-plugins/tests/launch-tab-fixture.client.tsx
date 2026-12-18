@@ -11,6 +11,7 @@ import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client
 import { bindSnapshotSelector, makeTranslate, workspaceSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
 import type { PaneId, SidebarRightTabInfo, TabId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type {} from '@deepseek-ai/dsh-working-directory/types'
 import type { LaunchPageRead, LaunchTabInjected } from '../src/client/launch-view.ts'
 import { LaunchPageTab } from '../src/client/LaunchPageTab.tsx'
 import { en } from '../src/client/locales.ts'
@@ -57,10 +58,12 @@ export interface LaunchTabOptions {
   readonly reads?: readonly LaunchPageRead[]
   readonly visible?: boolean
   readonly cwd?: string
+  /** The folder the Session works in, when it is another than {@link LaunchTabOptions.cwd}. */
+  readonly workingDirectory?: string
   readonly workspace?: string
   /** What a visibility change answers. */
   readonly change?: WasdVisibilityChange
-  /** What a request to the agent answers: undefined once queued, else why not. */
+  /** What a request to the agent answers: undefined once the agent has it, else why not. */
   readonly publish?: string
 }
 
@@ -76,12 +79,16 @@ export interface RenderedLaunchTab {
   readonly bindCommands: Mock<SidebarRightTabInfo['tab']['actions']['bindCommands']>
   /** The launch page revision that the registration grows after each change. */
   readonly revision: SnapshotStore<number>
+  /** The Sessions whose agent is not done with a request, which a press opens, as the registration does. */
+  readonly requests: SnapshotStore<ReadonlySet<SessionId>>
+  /** Show or hide the tab, whose body stays mounted, as the Sidebar does when another tab is chosen. */
+  readonly setVisible: (visible: boolean) => void
 }
 
 /**
  * Render the Launch page tab's body for {@link SESSION}.
  * @param options - the Session's folder, the reads, and the tab's state.
- * @returns the face's operations, and the revision the registration grows.
+ * @returns the face's operations, the revision the registration grows, the open requests, and the tab's visibility.
  */
 export function renderLaunchTab(options: LaunchTabOptions = {}): RenderedLaunchTab {
   const sessions: SessionListState = {
@@ -93,7 +100,9 @@ export function renderLaunchTab(options: LaunchTabOptions = {}): RenderedLaunchT
       },
     },
     phase: 'ready',
-    projectionsBySession: {},
+    projectionsBySession: options.workingDirectory === undefined
+      ? {}
+      : { [SESSION]: { state: 'ready', error: null, values: { workingDirectory: options.workingDirectory } } },
   }
   const empty = workspaceSnapshot()
   const workspaces = options.workspace === undefined ? empty : {
@@ -105,13 +114,19 @@ export function renderLaunchTab(options: LaunchTabOptions = {}): RenderedLaunchT
   const next = (): LaunchPageRead => (reads.length > 1 ? reads.shift() : reads[0]) ?? { view: LIVE }
   const readPage = vi.fn<LaunchTabInjected['readPage']>(() => Promise.resolve(next()))
   const setVisibility = vi.fn<LaunchTabInjected['setVisibility']>(() => Promise.resolve(options.change ?? { ok: false, reason: 'gone' }))
-  const publish = vi.fn<LaunchTabInjected['publish']>(() => Promise.resolve(options.publish))
+  const requests = createSnapshotStore<ReadonlySet<SessionId>>(new Set(), { flush: 'sync' })
+  const publish = vi.fn<LaunchTabInjected['publish']>((sessionId) => {
+    if (options.publish === undefined) requests.set(new Set([sessionId]))
+    return Promise.resolve(options.publish)
+  })
   const openPage = vi.fn<LaunchTabInjected['openPage']>()
   const copyText = vi.fn<LaunchTabInjected['copyText']>(() => Promise.resolve(true))
   // As the registration counts each Reload into the revision.
   const refresh = vi.fn<LaunchTabInjected['refresh']>(() => { revision.set(revision.getSnapshot() + 1) })
   const bindCommands = vi.fn<SidebarRightTabInfo['tab']['actions']['bindCommands']>(() => () => {})
-  const info: SidebarRightTabInfo = {
+  const actions: SidebarRightTabInfo['tab']['actions'] = { bindCommands, openResource: vi.fn(), openTab: vi.fn(), close: vi.fn() }
+  const { signal } = new AbortController()
+  const tabInfo = (visible: boolean): SidebarRightTabInfo => ({
     sidebar: { expanded: true, fullscreen: false },
     panel: { id: brandString<PaneId>('pane-1'), isFloating: false },
     tab: {
@@ -119,19 +134,24 @@ export function renderLaunchTab(options: LaunchTabOptions = {}): RenderedLaunchT
       kind: 'launch-page',
       contentId: 'launch-page',
       title: 'Launch page',
-      visible: options.visible ?? true,
+      visible,
       navigation: { address: 'sidebar://launch-page', params: undefined, revision: 0 },
-      signal: new AbortController().signal,
-      actions: { bindCommands, openResource: vi.fn(), openTab: vi.fn(), close: vi.fn() },
+      signal,
+      actions,
     },
-  }
-  render(
+  })
+  const useSessions = bindSnapshotSelector(createSnapshotStore(sessions))
+  const useWorkspaces = bindSnapshotSelector(createSnapshotStore(workspaces))
+  const useRevision = bindSnapshotSelector(revision)
+  const useRequests = bindSnapshotSelector(requests)
+  const tab = (visible: boolean) => (
     <LaunchPageTab
       sessionId={SESSION}
-      useSessions={bindSnapshotSelector(createSnapshotStore(sessions))}
-      useWorkspaces={bindSnapshotSelector(createSnapshotStore(workspaces))}
-      useTabInfo={() => info}
-      useRevision={bindSnapshotSelector(revision)}
+      useSessions={useSessions}
+      useWorkspaces={useWorkspaces}
+      useTabInfo={() => tabInfo(visible)}
+      useRevision={useRevision}
+      useRequests={useRequests}
       readPage={readPage}
       setVisibility={setVisibility}
       publish={publish}
@@ -139,7 +159,9 @@ export function renderLaunchTab(options: LaunchTabOptions = {}): RenderedLaunchT
       copyText={copyText}
       refresh={refresh}
       t={t}
-    />,
+    />
   )
-  return { readPage, setVisibility, publish, openPage, copyText, refresh, bindCommands, revision }
+  const { rerender } = render(tab(options.visible ?? true))
+  const setVisible = (visible: boolean): void => { rerender(tab(visible)) }
+  return { readPage, setVisibility, publish, openPage, copyText, refresh, bindCommands, revision, requests, setVisible }
 }

@@ -1,17 +1,18 @@
 /**
  * The windowless Unreal editors that run the editor tools: one per project, started on first use and kept for the next
- * call, since a start takes a while. A call that finds the project's code or settings changed behind the editor's back
- * starts it again, and an editor that nobody used for a while ends.
+ * call, since a start takes a while. An editor keeps what it read in memory and saves over what is on disk, so a call
+ * that finds the project changed behind its back starts it again. An editor that nobody used for a while ends.
  * @module @deepseek-ai/dsh-unreal/src/editor
  */
 import { randomBytes } from 'node:crypto'
+import { realpath } from 'node:fs/promises'
 import type { SubprocessHandle, SubprocessOutputReader } from '@deepseek-ai/dsh-subprocess'
 import { z } from 'zod'
 import { untilAborted, type CommandHost } from './command.ts'
 import { EditorConnection, type EditorLogEntry, type EditorMessage } from './connection.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
 import { failureLines } from './log.ts'
-import { readProject, startFilesChanged, type UnrealProject } from './project.ts'
+import { changedFiles, editorFiles, readProject, type FilesOnDisk, type UnrealProject } from './project.ts'
 
 /** The limits of the editors. */
 export interface EditorLimits {
@@ -57,6 +58,9 @@ const FAILURE_LINES = 12
 /** Most errors and warnings of the editor that wait for the next report. */
 const MAX_LOG_ENTRIES = 200
 
+/** Whether a program that is told to end may still quit by itself: on Windows it ends at once. */
+const SIGNAL_ASKS = process.platform !== 'win32'
+
 const ToolResult = z.object({ value: z.string() })
 
 const PythonResult = z.object({
@@ -87,14 +91,20 @@ export type EditorTool = EditorToolset['tools'][number]
 
 type ResultMessage = Extract<EditorMessage, { readonly type: 'result' }>
 
+/** The failure of an editor without a process. */
+function couldNotStart(error: unknown): string {
+  return `The Unreal editor could not start: ${(error as Error).message}`
+}
+
 /** A running windowless editor. */
 export class UnrealEditor {
   private readonly started = Promise.withResolvers<undefined>()
   private readonly ended = Promise.withResolvers<undefined>()
-  private readonly replies = new Map<number, (result: ResultMessage | Error) => void>()
+  private readonly replies = new Map<number, PromiseWithResolvers<ResultMessage | Error>>()
   private log: EditorLogEntry[] = []
   private nextId = 1
   private connection: EditorConnection | undefined
+  /** The process from its start until it ended. */
   private process: SubprocessHandle | undefined
   private failure: UnrealError | undefined
   private tools: Promise<readonly EditorToolset[]> | undefined
@@ -118,35 +128,27 @@ export class UnrealEditor {
   }
 
   /**
+   * Whether the editor's process is there, which holds its memory also while it ends.
+   * @returns true from the process's start until it ended.
+   */
+  get running(): boolean {
+    return this.process !== undefined
+  }
+
+  /**
    * Start the process.
    * @param command - the command for a port and a token, and its environment.
    * @returns once the editor takes calls.
-   * @throws {UnrealError} `UNREAL_EDITOR` when it ended or did not get ready in time.
+   * @throws {UnrealError} `UNREAL_EDITOR` when it could not start, ended, or did not get ready in time.
    */
   async start(command: EditorCommand): Promise<void> {
-    const token = randomBytes(24).toString('hex')
-    const connection = await EditorConnection.listen(token, {
-      message: (message) => { this.receive(message) },
-      closed: () => { this.end('The Unreal editor closed its connection.') },
-    })
-    if (this.failure !== undefined) {
-      // Stopped before there was a process to end.
-      connection.close()
-      throw this.failure
+    try {
+      await this.launch(command)
+    } catch (error) {
+      // No process ends to say so and to have the connection closed.
+      this.end(couldNotStart(error))
+      this.ended.resolve(undefined)
     }
-    this.connection = connection
-    const output = { maxBytes: this.commands.outputBytes }
-    this.process = this.commands.subprocess.spawn({
-      argv: command.argv(connection.port, token),
-      cwd: this.project.dir,
-      stdio: { stdin: 'ignore', stdout: output, stderr: output },
-      graceMs: this.commands.graceMs,
-      env: command.env,
-    })
-    this.process.done.then(
-      (outcome) => { this.end(`The Unreal editor of ${this.project.name} ended${outcome.exitCode === null ? '' : ` with exit code ${outcome.exitCode}`}.`) },
-      (error: unknown) => { this.end(`The Unreal editor could not start: ${(error as Error).message}`) },
-    ).finally(() => { this.ended.resolve(undefined) })
     const deadline = setTimeout(() => {
       this.end(`The Unreal editor of ${this.project.name} did not get ready within ${Math.round(this.limits.startTimeoutMs / 1000)} seconds.`)
     }, this.limits.startTimeoutMs)
@@ -155,6 +157,31 @@ export class UnrealEditor {
     } finally {
       clearTimeout(deadline)
     }
+  }
+
+  /** Listen for the plugin and run the process, unless the editor was stopped before there was one to end. */
+  private async launch(command: EditorCommand): Promise<void> {
+    const token = randomBytes(24).toString('hex')
+    this.connection = await EditorConnection.listen(token, {
+      message: (message) => { this.receive(message) },
+      closed: () => { this.end('The Unreal editor closed its connection.', true) },
+    })
+    if (this.failure !== undefined) throw this.failure
+    const output = { maxBytes: this.commands.outputBytes }
+    this.process = this.commands.subprocess.spawn({
+      argv: command.argv(this.connection.port, token),
+      cwd: this.project.dir,
+      stdio: { stdin: 'ignore', stdout: output, stderr: output },
+      graceMs: this.commands.graceMs,
+      env: command.env,
+    })
+    this.process.done.then(
+      (outcome) => { this.end(`The Unreal editor of ${this.project.name} ended${outcome.exitCode === null ? '' : ` with exit code ${outcome.exitCode}`}.`, true) },
+      (error: unknown) => { this.end(couldNotStart(error), true) },
+    ).finally(() => {
+      this.process = undefined
+      this.ended.resolve(undefined)
+    })
   }
 
   /**
@@ -171,22 +198,22 @@ export class UnrealEditor {
    * Run one of the editor's tools.
    * @param tool - the tool's full name.
    * @param input - its arguments.
-   * @param signal - cancellation of the wait; the editor finishes the call.
+   * @param signal - cancellation; the editor finishes a call that it received.
    * @returns the tool's result, as JSON text.
    * @throws {UnrealError} `UNREAL_EDITOR` with the tool's own message.
    */
   async callTool(tool: string, input: object, signal: AbortSignal): Promise<string> {
-    return ToolResult.parse(await untilAborted(this.request('tool', { tool, input: JSON.stringify(input) }), signal)).value
+    return ToolResult.parse(await this.ask('tool', { tool, input: JSON.stringify(input) }, signal)).value
   }
 
   /**
    * Run Python code in the editor.
    * @param code - the code; its last expression is its value.
-   * @param signal - cancellation of the wait; the editor finishes the code.
+   * @param signal - cancellation; the editor finishes code that it received.
    * @returns the value, what the code printed, and the error that ended it.
    */
   async python(code: string, signal: AbortSignal): Promise<PythonReply> {
-    return PythonResult.parse(await untilAborted(this.request('eval', { code }), signal)).value
+    return PythonResult.parse(await this.ask('eval', { code }, signal)).value
   }
 
   /**
@@ -200,6 +227,14 @@ export class UnrealEditor {
   }
 
   /**
+   * Wait until the editor is done with everything that it was asked, also where the caller is gone.
+   * @returns once it answered all of it or ended.
+   */
+  async finished(): Promise<void> {
+    await Promise.all([...this.replies.values()].map(({ promise }) => promise))
+  }
+
+  /**
    * End the editor; its unsaved changes are lost.
    * @returns once the process ended.
    */
@@ -208,10 +243,16 @@ export class UnrealEditor {
     if (this.process !== undefined) await this.ended.promise
   }
 
+  /** Send what may change the project, unless the caller is gone already, and wait for the reply as long as the caller does. */
+  private async ask(type: string, fields: object, signal: AbortSignal): Promise<ResultMessage> {
+    signal.throwIfAborted()
+    return await untilAborted(this.request(type, fields), signal)
+  }
+
   private async request(type: string, fields: object): Promise<ResultMessage> {
     const id = this.nextId++
     const reply = Promise.withResolvers<ResultMessage | Error>()
-    this.replies.set(id, reply.resolve)
+    this.replies.set(id, reply)
     if (this.failure === undefined) this.connection?.send({ type, id, ...fields })
     else reply.resolve(this.failure)
     const deadline = setTimeout(() => {
@@ -237,7 +278,7 @@ export class UnrealEditor {
         this.log = [...this.log, ...message.entries].slice(-MAX_LOG_ENTRIES)
         break
       case 'result':
-        this.replies.get(message.id)?.(message)
+        this.replies.get(message.id)?.resolve(message)
         break
       case 'busy':
       case 'exit':
@@ -245,17 +286,26 @@ export class UnrealEditor {
     }
   }
 
-  /** Fail everything that waits for the editor, and end its process: at first by asking it to quit. */
-  private end(reason: string): void {
+  /**
+   * Fail everything that waits for the editor, and end its process: one that was asked to quit, or that `leaves` by
+   * itself, after a while, and at once one that would not read the request, because it has no connection yet or is busy
+   * with a call.
+   */
+  private end(reason: string, leaves = false): void {
     if (this.failure !== undefined) return
     const { process } = this
-    const output = process === undefined ? '' : (process.collected.stdout as SubprocessOutputReader).readFrom(0).text
-    const lines = failureLines(output, FAILURE_LINES)
+    const quote = (stream: 'stdout' | 'stderr'): string =>
+      process === undefined ? '' : failureLines((process.collected[stream] as SubprocessOutputReader).readFrom(0).text, FAILURE_LINES)
+    const lines = quote('stdout') || quote('stderr')
     this.failure = new UnrealError(lines === '' ? reason : `${reason} Its log ends with:\n${lines}`, UNREAL_ERROR.editor)
     this.started.reject(this.failure)
-    for (const settle of this.replies.values()) settle(this.failure)
-    this.connection?.send({ type: 'quit', id: 0, exitCode: 0 })
-    const force = setTimeout(() => { process?.terminate() }, this.commands.graceMs)
+    // A busy editor could use up the grace of the request and then that of the signal, at which Unreal quits as it does
+    // when asked.
+    const busy = SIGNAL_ASKS && this.replies.size > 0
+    for (const reply of this.replies.values()) reply.resolve(this.failure)
+    const asked = !busy && this.connection?.send({ type: 'quit', id: 0, exitCode: 0 }) === true
+    const force = asked || leaves ? setTimeout(() => { process?.terminate() }, this.commands.graceMs) : undefined
+    if (force === undefined) process?.terminate()
     void this.ended.promise.then(() => {
       clearTimeout(force)
       this.connection?.close()
@@ -270,16 +320,28 @@ interface Desk {
   queue: Promise<unknown>
   /** Calls that run or wait. */
   calls: number
-  /** When the last call ended, in milliseconds since the epoch. */
+  /** Whether a call is about to start the editor, which counts as running. */
+  starting: boolean
+  /** The project's C++ code just before what the editor runs was compiled. */
+  code: FilesOnDisk
+  /** When the last call that used the editor ended or was cancelled, in milliseconds since the epoch. */
   usedAt: number
+  /** The files that the editor writes itself, as that call left them; undefined when one changed since or cannot be read. */
+  data?: FilesOnDisk | undefined
   /** Ends the unused editor. */
   idle?: NodeJS.Timeout
 }
 
+const NO_FILES: FilesOnDisk = { states: new Map(), writtenAt: 0 }
+
 /** Every windowless editor of this app. */
 export class UnrealEditors {
+  /** The desks by the real paths of their project files. */
   private readonly desks = new Map<string, Desk>()
-  private closed = false
+  /** The last look for the real path of each project file that a call named; the next one waits for it, so that calls keep their order. */
+  private readonly paths = new Map<string, Promise<string>>()
+  /** Aborts when the editors are disposed. */
+  private readonly lifetime = new AbortController()
 
   /** @param options - the limits, and how to start an editor. */
   constructor(private readonly options: EditorsOptions) {}
@@ -287,43 +349,34 @@ export class UnrealEditors {
   /**
    * Use a project's editor, which starts when it does not run; calls for one project wait for each other.
    * @param file - the absolute project file.
-   * @param signal - cancellation.
+   * @param signal - cancellation; the next call still waits until the editor finished what this one asked of it.
    * @param operation - what to do with the editor.
    * @returns the operation's result.
    * @throws {UnrealError} `UNREAL_EDITOR` when the editor cannot start, or the preparation's error.
    */
   async use<T>(file: string, signal: AbortSignal, operation: (editor: UnrealEditor) => Promise<T>): Promise<T> {
-    const desk = this.desks.get(file) ?? { queue: Promise.resolve(), calls: 0, usedAt: 0 }
-    this.desks.set(file, desk)
+    const path = await untilAborted(this.realPath(file), signal)
+    const desk = this.desks.get(path) ?? { queue: Promise.resolve(), calls: 0, starting: false, code: NO_FILES, usedAt: 0 }
+    this.desks.set(path, desk)
     clearTimeout(desk.idle)
     desk.calls++
-    const call = desk.queue.then(async () => {
-      signal.throwIfAborted()
-      return await operation(await this.open(desk, file, signal))
-    })
+    const call = desk.queue.then(() => this.run(desk, file, AbortSignal.any([signal, this.lifetime.signal]), operation))
     // The caller receives the failure; the queue only orders the calls.
     desk.queue = call.catch(() => {})
-    try {
-      return await call
-    } finally {
-      desk.calls--
-      desk.usedAt = Date.now()
-      if (desk.calls === 0 && !this.closed) desk.idle = setTimeout(() => { void desk.editor?.stop() }, this.options.idleMs).unref()
-    }
+    return await untilAborted(call, signal)
   }
 
   /**
-   * End a project's editor when the project's code, settings, or plugins changed since its last call, after the calls
-   * that run or wait. The next call starts it again anyway, and Windows lets no build replace the libraries of a running
-   * editor.
+   * End a project's editor when the project changed behind its back, after the calls that run or wait. The next call
+   * starts it again anyway, and Windows lets no build replace the libraries of a running editor.
    * @param project - the project.
    * @param signal - cancellation of the wait.
    * @returns once no outdated editor runs.
    */
   async endOutdated(project: UnrealProject, signal: AbortSignal): Promise<void> {
-    const desk = this.desks.get(project.file)
+    const desk = this.desks.get(await untilAborted(this.realPath(project.file), signal))
     if (desk === undefined) return
-    const check = desk.queue.then(async () => { await this.upToDate(desk, project, signal) })
+    const check = desk.queue.then(async () => { await this.upToDate(desk, project, AbortSignal.any([signal, this.lifetime.signal])) })
     desk.queue = check.catch(() => {})
     await untilAborted(check, signal)
   }
@@ -334,39 +387,101 @@ export class UnrealEditors {
    * @returns whether one ran, once it ended.
    */
   async stop(file: string): Promise<boolean> {
-    const editor = this.desks.get(file)?.editor
+    const editor = this.desks.get(await this.realPath(file))?.editor
     if (editor === undefined || editor.over) return false
     await editor.stop()
     return true
   }
 
   /**
-   * End every editor; later calls fail.
+   * End every editor; calls that run, wait, or come later fail.
    * @returns once all ended.
    */
   async dispose(): Promise<void> {
-    this.closed = true
-    for (const desk of this.desks.values()) clearTimeout(desk.idle)
-    await Promise.all([...this.desks.values()].flatMap(({ editor }) => editor === undefined ? [] : [editor.stop()]))
+    this.lifetime.abort(new UnrealError('WASD Engine is closing, so no Unreal editor starts.', UNREAL_ERROR.editor))
+    await Promise.all([...this.desks.values()].map(async (desk) => {
+      clearTimeout(desk.idle)
+      await desk.editor?.stop()
+      await desk.queue
+    }))
+  }
+
+  /** The one path that the system has for a project file, whatever links and letter case lead to it. */
+  private async realPath(file: string): Promise<string> {
+    // A file that is gone has none; the call that names it says so.
+    const path = Promise.resolve(this.paths.get(file)).then(() => realpath(file)).catch(() => file)
+    this.paths.set(file, path)
+    return await path
+  }
+
+  /** Run a call whose turn it is; a cancelled one ends once the editor finished what it was asked. */
+  private async run<T>(desk: Desk, file: string, signal: AbortSignal, operation: (editor: UnrealEditor) => Promise<T>): Promise<T> {
+    try {
+      const editor = await this.open(desk, file, signal)
+      try {
+        return await operation(editor)
+      } finally {
+        desk.usedAt = Date.now()
+        ;[desk.data] = await Promise.all([this.lookAtData(editor.project, desk.usedAt, signal), editor.finished()])
+      }
+    } finally {
+      desk.calls--
+      if (desk.calls === 0 && !this.lifetime.signal.aborted) {
+        desk.idle = setTimeout(() => { void desk.editor?.stop() }, this.options.idleMs).unref()
+      }
+    }
+  }
+
+  /**
+   * The files that an editor writes itself, as a call left them; undefined when they cannot be read, or when one changed
+   * after a cancelled call, whose caller may act before this look, such as taking a file away again. Other callers wait
+   * for the look, so what it finds is the call's, also where a network drive's clock is a little ahead of this one.
+   */
+  private async lookAtData(project: UnrealProject, usedAt: number, signal: AbortSignal): Promise<FilesOnDisk | undefined> {
+    try {
+      const { data } = await editorFiles(project, this.lifetime.signal)
+      return signal.aborted && data.writtenAt > usedAt ? undefined : data
+    } catch (_unreadable) {
+      // What an unread file holds counts as changed, so the next call starts the editor again.
+      return undefined
+    }
   }
 
   /** The project's running editor; one behind whose back the project changed ends instead. */
   private async upToDate(desk: Desk, project: UnrealProject, signal: AbortSignal): Promise<UnrealEditor | undefined> {
     const { editor } = desk
-    if (editor === undefined || editor.over) return undefined
-    if (!await startFilesChanged(project, desk.usedAt, signal)) return editor
-    await editor.stop()
+    if (editor?.over === false && await this.knows(desk, project, signal)) return editor
+    // Also one that is ending already must be gone before a build or the next start.
+    await editor?.stop()
     return undefined
+  }
+
+  /** Whether nothing changed a project behind its editor's back. */
+  private async knows(desk: Desk, project: UnrealProject, signal: AbortSignal): Promise<boolean> {
+    if (desk.data === undefined) return false
+    const now = await editorFiles(project, signal)
+    return changedFiles(desk.data, now.data).length === 0 && changedFiles(desk.code, now.code).length === 0
   }
 
   /** The project's running editor, or a new one. */
   private async open(desk: Desk, file: string, signal: AbortSignal): Promise<UnrealEditor> {
+    signal.throwIfAborted()
     const project = await readProject(file)
     const running = await this.upToDate(desk, project, signal)
     if (running !== undefined) return running
-    await this.makeRoom(desk)
+    await this.takePlace(desk, signal)
+    try {
+      return await this.start(desk, project, signal)
+    } finally {
+      desk.starting = false
+    }
+  }
+
+  /** Get a project ready and start its editor. */
+  private async start(desk: Desk, project: UnrealProject, signal: AbortSignal): Promise<UnrealEditor> {
+    desk.code = (await editorFiles(project, signal)).code
     const command = await this.options.prepare(project, signal)
-    if (this.closed) throw new UnrealError('WASD Engine is closing, so no Unreal editor starts.', UNREAL_ERROR.editor)
+    signal.throwIfAborted()
     const editor = new UnrealEditor(project, this.options.commands, this.options)
     desk.editor = editor
     // Cancelling the call that starts the editor leaves no half-started one behind.
@@ -383,14 +498,22 @@ export class UnrealEditors {
     return editor
   }
 
-  /** End the unused editor of another project when as many run as may. */
-  private async makeRoom(own: Desk): Promise<void> {
-    const running = [...this.desks.values()].filter(desk => desk !== own && desk.editor?.over === false)
-    if (running.length < this.options.maxEditors) return
-    const [unused] = running.filter(desk => desk.calls === 0).sort((left, right) => left.usedAt - right.usedAt)
-    if (unused === undefined) {
-      throw new UnrealError(`${running.length} Unreal editors are at work for other projects, as many as this computer runs at once. Try again once one is done.`, UNREAL_ERROR.editor)
+  /**
+   * Take one of the places for running editors. While others have all of them, wait for an editor that is ending, or end
+   * the one that nobody used for longest.
+   */
+  private async takePlace(own: Desk, signal: AbortSignal): Promise<void> {
+    for (;;) {
+      signal.throwIfAborted()
+      const taken = [...this.desks.values()].filter(desk => desk !== own && (desk.starting || desk.editor?.running === true))
+      if (taken.length < this.options.maxEditors) break
+      const free = taken.find(({ starting, editor }) => !starting && editor?.over === true)
+        ?? taken.filter(({ calls }) => calls === 0).sort((left, right) => left.usedAt - right.usedAt)[0]
+      if (free === undefined) {
+        throw new UnrealError(`${taken.length} Unreal editors are at work for other projects, as many as this computer runs at once. Try again once one is done.`, UNREAL_ERROR.editor)
+      }
+      await free.editor?.stop()
     }
-    await unused.editor?.stop()
+    own.starting = true
   }
 }

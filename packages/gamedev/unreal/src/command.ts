@@ -76,6 +76,8 @@ export async function runCommand(host: CommandHost, command: Command): Promise<C
  * @throws the signal's reason once it aborts.
  */
 export async function untilAborted<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
+  // A caller that is gone hears no failure, and nobody else may wait for this operation.
+  operation.catch(() => {})
   signal.throwIfAborted()
   const { promise: aborted, reject } = Promise.withResolvers<never>()
   const abort = (): void => { reject(signal.reason) }

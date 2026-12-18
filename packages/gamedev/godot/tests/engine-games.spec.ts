@@ -70,6 +70,7 @@ posix('starting a game of another engine', () => {
     prepared.resolve(undefined)
     await run.started()
     expect(run.view()).toMatchObject({ phase: 'running', runtime: 'unreal', warningCount: 1, errorCount: 0 })
+    expect(run.engineLaunch).toMatchObject({ kind: 'unreal', title: 'Unreal' })
     expect(run.logs.filter(entry => entry.source === 'import')).toMatchObject([
       { level: 'stdout', message: 'compiled 12 files' }, { level: 'warning', message: 'unused variable', file: 'Player.cpp', line: 7 },
     ])
@@ -122,8 +123,8 @@ posix('starting a game of another engine', () => {
   })
 
   it.each([
-    ['of stderr', { stderr: 'booting\nLogFake: Error: no map named Cave\n', stdout: 'LogFake: Error: not this one\n' }, '\nLast output:\nError: no map named Cave'],
-    ['of stdout, when stderr gives none', { stderr: 'booting\n', stdout: 'LogFake: Error: no map named Cave\nLogFake: leaving\n' }, '\nLast output:\nError: no map named Cave'],
+    ['of stdout, which holds the log', { stdout: 'booting\nLogFake: Error: no map named Cave\nLogFake: leaving\n', stderr: 'LogFake: Error: not this one\n' }, '\nLast output:\nError: no map named Cave'],
+    ['of stderr, when stdout gives none', { stdout: 'booting\n', stderr: 'LogFake: Error: no map named Cave\n' }, '\nLast output:\nError: no map named Cave'],
     ['of neither, when both give none', { stderr: 'booting\n', stdout: 'LogFake: leaving\n' }, ''],
   ])('quotes the reason that the engine finds in the output %s', async (_stream, output, quoted) => {
     const { run } = await start({ ...output, exitBeforeConnect: 3 })
@@ -136,7 +137,7 @@ posix('starting a game of another engine', () => {
     const failureOutput = vi.fn((text: string, lines: number) => `${String(lines)} lines of ${text.trim()}`)
     const { run } = await start({ stdout: 'to stdout\n', stderr: 'to stderr\n', exitBeforeConnect: 3 }, () => ({ parseOutput, failureOutput }))
     await run.started()
-    expect(run.view().message).toBe('The game exited before it connected (exit code 3).\nLast output:\n20 lines of to stderr')
+    expect(run.view().message).toBe('The game exited before it connected (exit code 3).\nLast output:\n20 lines of to stdout')
     expect(run.logs.last(5)).toMatchObject([
       { source: 'process', level: 'stdout', message: 'to stdout' }, { source: 'process', level: 'stderr', message: 'to stderr' },
     ])

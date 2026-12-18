@@ -1,10 +1,10 @@
 /**
  * The window's copy of the choice of game engines: when it follows the Host and how it comes back after a stream ended,
- * how picks show before the Host confirms them, and what a refused save leaves.
+ * how picks show before the Host confirms them, and what a refused save and a refused acceptance of a license leave.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  chosenEngines, createEnginesModel, FOLLOW_RETRY_INITIAL_MS, FOLLOW_RETRY_MAX_MS, type EnginesModelOptions, type ViewDelivery,
+  chosenEngines, createEnginesModel, FOLLOW_RETRY_INITIAL_MS, FOLLOW_RETRY_MAX_MS, refusalOf, type EnginesModelOptions, type ViewDelivery,
 } from '../src/client/model.ts'
 import type { GameEngineId, GameEnginesView } from '../src/types.ts'
 
@@ -39,6 +39,7 @@ class TestStream {
 function setup(choose: EnginesModelOptions['choose'] = async () => true) {
   const streams: TestStream[] = []
   const saves = vi.fn(choose)
+  const accepts = vi.fn<EnginesModelOptions['accept']>(async () => undefined)
   const model = createEnginesModel({
     open: () => {
       const stream = new TestStream()
@@ -46,15 +47,16 @@ function setup(choose: EnginesModelOptions['choose'] = async () => true) {
       return stream
     },
     choose: saves,
+    accept: accepts,
   })
   const listener = vi.fn()
-  return { model, streams, saves, listener, snapshot: () => model.observable.getSnapshot() }
+  return { model, streams, saves, accepts, listener, snapshot: () => model.observable.getSnapshot() }
 }
 
 describe('following the Host', () => {
   it('opens one stream for the first reader, closes it with the last, and keeps the view for the next', async () => {
     const { model, streams, listener, snapshot } = setup()
-    expect(snapshot()).toEqual({ view: null, picked: null, saveFailed: false, unavailable: false })
+    expect(snapshot()).toEqual({ view: null, picked: null, saveFailed: false, refused: null, unavailable: false })
     expect(streams).toHaveLength(0)
     const first = model.observable.subscribe(listener)
     const second = model.observable.subscribe(vi.fn())
@@ -126,7 +128,7 @@ describe('following the Host', () => {
     model.observable.subscribe(listener)
     streams[0]!.end()
     await settle()
-    expect(snapshot()).toEqual({ view: null, picked: null, saveFailed: false, unavailable: true })
+    expect(snapshot()).toEqual({ view: null, picked: null, saveFailed: false, refused: null, unavailable: true })
     expect(listener).toHaveBeenCalledOnce()
     await vi.advanceTimersByTimeAsync(FOLLOW_RETRY_INITIAL_MS)
     streams[1]!.push(viewOf(null))
@@ -188,7 +190,7 @@ describe('picking engines', () => {
     expect(snapshot().picked).toEqual(['godot', 'unreal'])
     streams[0]!.push(viewOf(['godot', 'unreal']))
     await settle()
-    expect(snapshot()).toEqual({ view: viewOf(['godot', 'unreal']), picked: null, saveFailed: false, unavailable: false })
+    expect(snapshot()).toEqual({ view: viewOf(['godot', 'unreal']), picked: null, saveFailed: false, refused: null, unavailable: false })
   })
 
   it('saves picks one after another', async () => {
@@ -226,7 +228,7 @@ describe('picking engines', () => {
     await settle()
     model.toggle('unreal')
     await settle()
-    expect(snapshot()).toEqual({ view: viewOf(['godot']), picked: null, saveFailed: true, unavailable: false })
+    expect(snapshot()).toEqual({ view: viewOf(['godot']), picked: null, saveFailed: true, refused: null, unavailable: false })
     expect(chosenEngines(snapshot())).toEqual(['godot'])
     saves.mockResolvedValue(true)
     model.toggle('unreal')
@@ -244,5 +246,59 @@ describe('picking engines', () => {
     await settle()
     expect(snapshot()).toMatchObject({ picked: ['godot', 'unreal'], saveFailed: false })
     expect(saves).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('accepting a license', () => {
+  const installing: GameEnginesView = { chosen: ['unreal'], engines: [{ id: 'unreal', state: 'installing' }] }
+
+  it('says why the Host refused it, until the user accepts again', async () => {
+    const { model, streams, accepts, listener, snapshot } = setup()
+    model.observable.subscribe(listener)
+    streams[0]!.push(viewOf(['unreal']))
+    await settle()
+    accepts.mockResolvedValueOnce('No space left.')
+    model.accept('unreal', '2026-12-10')
+    expect(accepts).toHaveBeenCalledExactlyOnceWith('unreal', '2026-12-10')
+    await settle()
+    expect(refusalOf(snapshot(), 'unreal')).toBe('No space left.')
+    expect(refusalOf(snapshot(), 'godot')).toBeUndefined()
+    // Another engine's progress leaves the reason.
+    streams[0]!.push(viewOf(['godot', 'unreal']))
+    await settle()
+    expect(refusalOf(snapshot(), 'unreal')).toBe('No space left.')
+    model.accept('unreal', '2026-12-10')
+    expect(snapshot().refused).toBeNull()
+    await settle()
+    expect(snapshot().refused).toBeNull()
+  })
+
+  it('shows no reason for a call that was lost once the engine installs', async () => {
+    const { model, streams, accepts, listener, snapshot } = setup()
+    model.observable.subscribe(listener)
+    streams[0]!.push(viewOf(['unreal']))
+    await settle()
+    const lost = Promise.withResolvers<string>()
+    accepts.mockImplementation(() => lost.promise)
+    model.accept('unreal', '2026-12-10')
+    streams[0]!.push(installing)
+    await settle()
+    lost.resolve('connection lost')
+    await settle()
+    expect(snapshot().refused).toBeNull()
+  })
+
+  it('drops the reason when the engine installs after all', async () => {
+    const { model, streams, accepts, listener, snapshot } = setup()
+    model.observable.subscribe(listener)
+    streams[0]!.push(viewOf(['unreal']))
+    await settle()
+    accepts.mockResolvedValue('connection lost')
+    model.accept('unreal', '2026-12-10')
+    await settle()
+    expect(refusalOf(snapshot(), 'unreal')).toBe('connection lost')
+    streams[0]!.push(installing)
+    await settle()
+    expect(snapshot().refused).toBeNull()
   })
 })

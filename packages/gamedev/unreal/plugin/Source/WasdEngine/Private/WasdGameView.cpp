@@ -8,7 +8,6 @@
 #include "Misc/Optional.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeLock.h"
-#include "PixelFormat.h"
 #include "RHICommandList.h"
 #include "RHIGPUReadback.h"
 #include "RHIResources.h"
@@ -18,6 +17,8 @@
 #include "RenderingThread.h"
 #include "Slate/SlateViewportProvider.h"
 #include "Widgets/SWindow.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogWasdGameView, Log, All);
 
 namespace
 {
@@ -103,8 +104,13 @@ namespace
 		void CopyFrame(SWindow& Drawn, ISlateViewportProvider& Provider)
 		{
 			FRHITexture* Texture = &Drawn == Window ? Provider.GetBackBufferResource() : nullptr;
-			if (Texture == nullptr || !PixelsOf(Texture->GetFormat()).IsSet())
+			if (Texture == nullptr)
 			{
+				return;
+			}
+			if (!PixelsOf(Texture->GetFormat()).IsSet())
+			{
+				RefuseFormat(Texture->GetFormat());
 				return;
 			}
 			FinishTransfers();
@@ -265,6 +271,14 @@ void FWasdGameView::DropCopy(const int32 Index)
 {
 	FScopeLock Scope(&Lock);
 	Slots[Index].bClaimed = false;
+}
+
+void FWasdGameView::RefuseFormat(const EPixelFormat Format)
+{
+	if (!bRefusedFormat.exchange(true))
+	{
+		UE_LOG(LogWasdGameView, Error, TEXT("WASD Engine cannot show the game's picture in the format %s. Leave r.DefaultBackBufferPixelFormat at 4 and HDR output off."), GetPixelFormatString(Format));
+	}
 }
 
 void FWasdGameView::FinishCopy(const int32 Index, const FCopy& Copy)

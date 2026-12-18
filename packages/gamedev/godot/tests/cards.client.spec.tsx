@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Godot tool cards: the model of each call phase, screenshots through the image loader, and text fallbacks. */
+/** Game tool cards: the model of each call phase, screenshots through the image loader, and text fallbacks. */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -8,7 +8,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { ToolCallPhaseProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
-import { GODOT_CARD_TOOLS, GodotToolCard, toolCardModel, type GodotToolCardProps } from '../src/client/cards.tsx'
+import { GAME_CARD_TOOLS, GodotToolCard, toolCardModel, type GodotToolCardProps } from '../src/client/cards.tsx'
 import { en } from '../src/client/locales.ts'
 
 afterEach(() => {
@@ -105,11 +105,15 @@ function card(view: ToolCallPhaseProps, options: { toolName?: string; peek?: str
 }
 
 describe('GodotToolCard', () => {
-  it('names each Godot tool', () => {
-    expect(GODOT_CARD_TOOLS).toEqual(['godot_screenshot', 'godot_play', 'godot_input', 'godot_wait'])
-    for (const [toolName, title] of [['godot_screenshot', 'card.screenshot'], ['godot_play', 'card.play'], ['godot_input', 'card.input'], ['godot_wait', 'card.wait']] as const) {
+  it('names each tool', () => {
+    const titles = {
+      godot_screenshot: 'card.screenshot', godot_play: 'card.play', godot_input: 'card.input', godot_wait: 'card.wait',
+      unreal_run: 'card.run', unreal_play: 'card.play', unreal_edit: 'card.edit',
+    } as const
+    expect(GAME_CARD_TOOLS).toEqual(Object.keys(titles))
+    for (const toolName of GAME_CARD_TOOLS) {
       const c = card(PREPARING, { toolName })
-      expect(c.rendered.container.querySelector(`[data-tool="${toolName}"]`)?.textContent).toContain(en[title])
+      expect(c.rendered.container.querySelector(`[data-tool="${toolName}"]`)?.textContent).toBe(en[titles[toolName]])
       cleanup()
     }
   })

@@ -13,7 +13,7 @@ import godotLogo from './assets/godot.svg'
 import unrealLogo from './assets/unreal-engine.png'
 import { EngineStatus } from './EngineStatus.tsx'
 import type { NS } from './locales.ts'
-import { chosenEngines, type EnginesSnapshot } from './model.ts'
+import { chosenEngines, refusalOf, type EnginesSnapshot } from './model.ts'
 import css from './EnginesStep.module.css'
 
 /** Registration-side dependencies of the introduction's step and of the Settings row. */
@@ -58,7 +58,8 @@ export function EnginesStep({ heading, headingId, busy, next, classNames, useEng
       </div>
       <div className={classNames.cards}>
         {snapshot.view?.engines.map(engine => <EngineCard key={engine.id} engine={engine} chosen={chosen.includes(engine.id)}
-          busy={busy} classNames={classNames} toggle={toggle} install={install} accept={accept} t={t} />)}
+          refusal={refusalOf(snapshot, engine.id)} busy={busy} classNames={classNames} toggle={toggle} install={install} accept={accept}
+          t={t} />)}
       </div>
       {snapshot.unavailable && <p className={css.failed} role="alert">{t('step.unavailable')}</p>}
       {snapshot.saveFailed && <p className={css.failed} role="alert">{t('save.failed')}</p>}
@@ -70,9 +71,10 @@ export function EnginesStep({ heading, headingId, busy, next, classNames, useEng
   </>
 }
 
-function EngineCard({ engine, chosen, busy, classNames, toggle, install, accept, t }: {
+function EngineCard({ engine, chosen, refusal, busy, classNames, toggle, install, accept, t }: {
   readonly engine: GameEngineView
   readonly chosen: boolean
+  readonly refusal: string | undefined
 } & Pick<EnginesStepProps, 'busy' | 'classNames' | 'toggle' | 'install' | 'accept' | 't'>) {
   const unsupported = engine.state === 'unsupported'
   const flip = useCallback((): void => { if (!busy) toggle(engine.id) }, [busy, engine.id, toggle])
@@ -87,6 +89,8 @@ function EngineCard({ engine, chosen, busy, classNames, toggle, install, accept,
     </div>
     <span className={classNames.cardTitle}>{t(`${engine.id}.title`)}</span>
     <span className={classNames.cardDescription}>{t(`${engine.id}.description`)}</span>
-    <div className={css.status}><EngineStatus engine={engine} chosen={chosen} install={install} accept={accept} t={t} /></div>
+    <div className={css.status}>
+      <EngineStatus engine={engine} chosen={chosen} refusal={refusal} install={install} accept={accept} t={t} />
+    </div>
   </div>
 }

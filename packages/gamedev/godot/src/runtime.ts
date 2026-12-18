@@ -118,7 +118,7 @@ export class GodotRuntimeError extends HarnessError {
   }
 }
 
-/** Age from which the files of an install that another Host started belong to one that was cut off. */
+/** Age from which the files of a download that another Host started belong to one that was cut off. */
 const CUT_OFF_MS = 24 * 60 * 60 * 1000
 
 /** Order of runtime versions, whose numbers compare as numbers: `4.8-wasd.9`, `4.8-wasd.10`, `4.9-wasd.1`. */
@@ -200,6 +200,25 @@ async function readRecord(directory: string): Promise<RuntimeRecord | undefined>
     // Without a readable record the folder holds no runtime; an install replaces the managed folder.
     if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
+  }
+}
+
+/**
+ * Delete what downloads into a folder left when they were cut off, as when the app was ended, as far as the system lets
+ * it. Files less than a day old stay, which a download of another Host may be writing.
+ * @param folder - the folder of the managed runtimes or of the export templates; a missing one is fine.
+ */
+export async function removeCutOffDownloads(folder: string): Promise<void> {
+  const cutOff = Date.now() - CUT_OFF_MS
+  for (const name of await readdir(folder).catch(() => [])) {
+    if (!/^\.(?:download|staging|older)-/u.test(name)) continue
+    const path = join(folder, name)
+    try {
+      if ((await stat(path)).mtimeMs < cutOff) await removeUnneeded(path)
+    } catch (error) {
+      // ENOENT: another Host deleted it meanwhile.
+      void error
+    }
   }
 }
 
@@ -335,9 +354,13 @@ export class GodotRuntimeManager {
     return untilAborted(this.installation, signal)
   }
 
-  /** Abort a running install; its partial files are removed. */
-  dispose(): void {
+  /**
+   * Abort a running install.
+   * @returns once its partial files are removed.
+   */
+  async dispose(): Promise<void> {
     this.lifetime.abort(new Error('Godot runtime manager disposed'))
+    await this.installation
   }
 
   private installing(): boolean {
@@ -461,18 +484,15 @@ export class GodotRuntimeManager {
    * @param root - the folder of the managed runtimes.
    */
   private async removeOlder(root: string): Promise<void> {
-    const cutOff = Date.now() - CUT_OFF_MS
+    await removeCutOffDownloads(root)
     for (const name of await readdir(root)) {
       const path = join(root, name)
       try {
-        if (/^\.(?:download|staging|older)-/u.test(name)) {
-          if ((await stat(path)).mtimeMs < cutOff) await removeUnneeded(path)
-        } else if (await this.isOlderDownload(path, name)) {
-          const older = join(root, `.older-${randomUUID()}`)
-          // Windows refuses to rename the folder of a runtime that a game runs on; elsewhere the game keeps its open files.
-          await this.host.rename(path, older)
-          await removeUnneeded(older)
-        }
+        if (!await this.isOlderDownload(path, name)) continue
+        const older = join(root, `.older-${randomUUID()}`)
+        // Windows refuses to rename the folder of a runtime that a game runs on; elsewhere the game keeps its open files.
+        await this.host.rename(path, older)
+        await removeUnneeded(older)
       } catch (error) {
         // In use, or deleted by another Host meanwhile: the next install looks at it again.
         void error

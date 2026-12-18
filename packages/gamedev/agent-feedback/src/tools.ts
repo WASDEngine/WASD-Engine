@@ -135,7 +135,7 @@ export function formatFeedback(value: FeedbackValue): string {
   const { sent } = value
   return [
     `Sent your ${KIND_NAMES[value.kind]}${value.about === '' ? '' : ` about ${value.about}`} to the WASD Engine team. They read it but do not reply here, so carry on with the user's task.`,
-    ...value.redacted ? ['Personal details and secrets in it were replaced before sending: the home folder with ~, the user\'s account name with <user>, email addresses with <email>, and keys or tokens with <redacted>.'] : [],
+    ...value.redacted ? ['Personal details and secrets in it were replaced before sending: the home folder with ~, account names with <user>, email addresses with <email>, and keys, tokens, or passwords with <redacted>.'] : [],
     'What was sent:',
     `kind: ${sent.kind}`,
     `about: ${sent.about === '' ? '(nothing)' : sent.about}`,

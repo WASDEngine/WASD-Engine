@@ -1,8 +1,8 @@
-/* A game's page on the WASD Engine site (SitePage.tsx), in the site's own look (backend/assets/site.css): Geist, Radix
-   sage grays and the logo's violet, the warm page with its header, then the sage band with the player in the launch
-   film's frame behind the glass play button, hairline release rows with small numbered labels, and comments flat on the
-   band. Light and dark follow the app's theme, as the site follows the system's. Sizes follow the tab's width through a
-   container query: the site's narrow layout in a narrow tab, its wide one from 760px. */
+/* A game's page on the WASD Engine site (SitePage.tsx), in the site's own look: Geist, Radix sage grays and the logo's
+   violet, the warm page with its header, then the sage band with the player in the launch film's frame behind the glass
+   play button, hairline release rows with small numbered labels, and comments flat on the band. Light and dark follow the
+   app's theme, as the site follows the system's. Sizes follow the tab's width through a container query: the site's
+   narrow layout in a narrow tab, its wide one from 760px. */
 .site {
   --site-page: #faf8f5;
   --site-band: #eaece6;

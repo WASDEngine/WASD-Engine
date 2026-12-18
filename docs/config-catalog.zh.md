@@ -2801,7 +2801,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-godot`
 
 - `inject`: `tools` · `systemPrompt` · `workingDirectory` · `subprocess` · `agents` · `typert`
-- `source`: [`packages/gamedev/godot/src/index.ts:93`](../packages/gamedev/godot/src/index.ts)
+- `source`: [`packages/gamedev/godot/src/index.ts:94`](../packages/gamedev/godot/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
@@ -7119,7 +7119,10 @@ export interface Config {
   streamMaxWidth: number
   /** Deadline of a game's or an editor's start, in milliseconds; the first start of a project compiles its shaders. */
   startTimeoutMs: number
-  /** Grace between asking a process to end and ending it, in milliseconds. */
+  /**
+   * Grace between asking a process to end and ending it, in milliseconds. One that ignores the request takes it twice,
+   * which must fit into the few seconds that a closing app waits.
+   */
   stopGraceMs: number
   /** Deadline of one call of the editor's tools, in milliseconds. */
   callTimeoutMs: number

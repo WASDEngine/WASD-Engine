@@ -1,9 +1,10 @@
 /**
  * WASD Engine Plugins in a Host composition with the real tool, prompt, Agent, and Typert services: the Browser tools
  * and their prompt section exist without the Godot plugin, the export, release, and multiplayer tools join once it
- * exists, a release goes to the signed-in account's game and asks before a copied project folder adds to it, a Browser
- * call travels through the `wasdPlugins` Remote methods to a simulated window and back, and a server purchase asks the
- * approval service before a simulated window opens its confirmation page.
+ * exists, a release goes to the signed-in account's game and asks before a copied project folder adds to it, a change of
+ * who can find a game gives way to a release, a Browser call travels through the `wasdPlugins` Remote methods to a
+ * simulated window and back, and a server purchase asks the approval service before a simulated window opens its
+ * confirmation page.
  */
 import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -24,8 +25,9 @@ import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import type { ApprovalOutcome, ApprovalRequestEvent } from '@deepseek-ai/dsh-user-approval/types'
 import WasdPlugins, { type Config } from '../src/index.ts'
 import { UNCLAIMED_MESSAGE } from '../src/browser.ts'
-import { accountKey } from '../src/game-link.ts'
+import { accountKey, rememberGame } from '../src/game-link.ts'
 import { MULTIPLAYER_PROMPT, MULTIPLAYER_TOOLS } from '../src/multiplayer-tools.ts'
+import { ProjectQueue } from '../src/state.ts'
 import { GAME, multiplayerProject, multiplayerSite, ORIGIN, removeProjects, TOKEN } from './multiplayer-site.ts'
 import { writeNativeExtensions } from './native-extensions-fixture.ts'
 
@@ -123,7 +125,10 @@ function gamesSite(token: string) {
     }
     const game = id === undefined ? undefined : games.get(id)
     if (id === undefined || game === undefined) return json(404, { error: { message: 'No such game.' } })
-    if (part === undefined) return json(200, { game: gameJson(id) })
+    if (part === undefined) {
+      if (init?.method === 'PATCH') game.visibility = (JSON.parse(init.body as string) as { readonly visibility: string }).visibility
+      return json(200, { game: gameJson(id) })
+    }
     if (part === '/credits') {
       const credits: unknown = JSON.parse(init?.body as string)
       game.credits = credits
@@ -418,6 +423,71 @@ describe('WASD Engine Plugins composition', () => {
     expect(versions).toEqual([1, 2])
     expect(fromAgent.gameUrl).toBe(`${SITE}/games/space-game-1`)
     expect(site.games.get('game-1')?.versions).toBe(2)
+  })
+
+  it('changes who can find a project\'s game unless a release is under way, also one that began while the change waited, and has windows read again after each try', async () => {
+    const { ctx, root, toolNames, call } = await compose({})
+    const site = gamesSite('token-1')
+    vi.stubGlobal('fetch', site.fetch)
+    cleanups.push(async () => { vi.unstubAllGlobals() })
+    ctx.provide('deepseekAccount', {
+      getState: () => Promise.resolve({ links: { usageUrl: `${SITE}/account/usage` } }),
+      getPlatformSession: () => Promise.resolve({ origin: SITE, token: 'token-1', userId: 'user-1' }),
+    } as never)
+    let finishExport: (() => void) | undefined
+    ctx.provide('godot', {
+      exportWeb: ({ projectDir, outputDir }: { readonly projectDir: string; readonly outputDir: string }) => new Promise((resolve) => {
+        finishExport = () => {
+          resolve({ projectDir, outputDir, entry: 'index.html', files: [{ path: 'index.html', bytes: 4 }], totalBytes: 4, fileName: 'Space Game', warnings: [] })
+        }
+      }),
+      exportDesktop,
+    } as never)
+    await expect.poll(toolNames).toEqual([...RELEASE_TOOLS, ...MULTIPLAYER_TOOLS].sort())
+    const game = join(root, 'space')
+    await mkdir(game)
+    await writeFile(join(game, 'project.godot'), '[application]\nconfig/name="Space Game"\n')
+    site.games.set('game-1', { slug: 'space-game-1', title: 'Space Game', versions: 1, visibility: 'public', downloads: [] })
+    await rememberGame(game, SITE, { id: 'game-1', slug: 'space-game-1', title: 'Space Game', url: `${SITE}/games/space-game-1`, version: 1, account: accountKey('user-1'), visibility: 'public' })
+    const { signal } = new AbortController()
+    const following = new AbortController()
+    cleanups.push(async () => { following.abort() })
+    let revision = 0
+    void (async () => {
+      for await (const change of ctx.wasdPlugins.launchPageChanges(following.signal)) revision = change.revision
+    })()
+    const page = { state: 'published', source: { kind: 'site' }, releasing: false, game: { url: `${SITE}/games/space-game-1`, visibility: 'public', version: 1 } }
+    expect(await ctx.wasdPlugins.launchPage(game, signal)).toMatchObject(page)
+
+    // An export holds the project's turn, the change waits for it, and a release begins during that wait.
+    const exported = call('wasd_export_web', { project: 'space', check: false })
+    await expect.poll(() => finishExport).toBeDefined()
+    const turns = vi.spyOn(ProjectQueue.prototype, 'run')
+    cleanups.push(async () => { turns.mockRestore() })
+    const waiting = ctx.wasdPlugins.setVisibility(game, 'private', signal)
+    await expect.poll(() => turns.mock.calls.length).toBe(1)
+    const released = call('wasd_release_game', { project: 'space' })
+    await expect.poll(() => revision).toBe(1)
+    // A change asked for during the release does not wait for its turn.
+    expect(await ctx.wasdPlugins.setVisibility(game, 'private', signal)).toEqual({ ok: false, reason: 'releasing' })
+    finishExport?.()
+    expect(await waiting).toEqual({ ok: false, reason: 'releasing' })
+    expect((await exported).isError).toBe(false)
+    expect((await released).isError).toBe(false)
+    expect(site.games.get('game-1')).toMatchObject({ versions: 2, visibility: 'public' })
+    // The refused change and the release's beginning and end.
+    await expect.poll(() => revision).toBe(3)
+
+    expect(await ctx.wasdPlugins.setVisibility(game, 'private', signal)).toMatchObject({ ok: true, view: { ...page, game: { visibility: 'private', version: 2 } } })
+    await expect.poll(() => revision).toBe(4)
+    site.games.delete('game-1')
+    expect(await ctx.wasdPlugins.setVisibility(game, 'public', signal)).toEqual({ ok: false, reason: 'gone' })
+    await expect.poll(() => revision).toBe(5)
+    // A folder without a game project has no page, and nothing to change.
+    const empty = join(root, 'empty')
+    await mkdir(empty)
+    expect(await ctx.wasdPlugins.launchPage(empty, signal)).toEqual({ state: 'no-project' })
+    expect(await ctx.wasdPlugins.setVisibility(empty, 'public', signal)).toEqual({ ok: false, reason: 'gone' })
   })
 
   it('credits the models and game tools that worked on a project, and a release uploads them with its add-ons', async () => {

@@ -3,7 +3,7 @@
  * sign-in expired, or while the site cannot be read, as the project's last release recorded it; it moves the game
  * between Explore and a private link and records the game's new link; and the changes follow the project's releases.
  */
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -44,6 +44,12 @@ interface SiteOptions {
   readonly everyGamePublic?: boolean
   /** Fail every request as a network failure does. */
   readonly offline?: boolean
+  /** Break the connection on each change: `before` the site makes it, or `after`, so that only its answer is lost. */
+  readonly loseChange?: 'before' | 'after'
+  /** Make each change, then answer HTTP 502, as a site does that fails at a later step. */
+  readonly failAfterChange?: boolean
+  /** Fail every request that follows a change, as a connection that stays broken does. */
+  readonly offlineAfterChange?: boolean
   /** Give the picture, the WebP animation, and the Web builds addresses of other schemes, and name no `web`. */
   readonly otherSchemes?: boolean
 }
@@ -85,8 +91,9 @@ function site(games: readonly SiteGame[], options: SiteOptions = {}) {
       { platform: 'linux', version, status: 'clean', bytes: 30 },
     ],
   })
+  let changeSent = false
   const fetchUrl: typeof fetch = async (input, init) => {
-    if (options.offline === true) throw new TypeError('fetch failed')
+    if (options.offline === true || (changeSent && options.offlineAfterChange === true)) throw new TypeError('fetch failed')
     const request = new Request(input, init)
     const url = new URL(request.url)
     const body: unknown = request.method === 'PATCH' ? await request.json() : undefined
@@ -98,12 +105,16 @@ function site(games: readonly SiteGame[], options: SiteOptions = {}) {
       const releases = [releaseJson(game.latest), releaseJson(game.latest - 1)].filter(release => release.version > 0)
       return json(200, { game: gameJson(game), releases })
     }
+    changeSent = true
     if (options.refuseChange !== undefined) return json(options.refuseChange.status, { error: { message: options.refuseChange.message } })
+    if (options.loseChange === 'before') throw new TypeError('fetch failed')
     const { visibility } = body as { visibility: 'public' | 'private' }
     if (options.everyGamePublic !== true) {
       if (visibility === 'private' && game.visibility === 'public') game.slug = `${game.slug}-k3v9q2x7m4p8`
       game.visibility = visibility
     }
+    if (options.loseChange === 'after') throw new TypeError('fetch failed')
+    if (options.failAfterChange === true) return json(502, { error: { message: 'The game was updated, but its manifest could not be stored.' } })
     return json(200, { game: gameJson(game) })
   }
   return { fetchUrl, calls }
@@ -122,8 +133,13 @@ async function project(): Promise<string> {
   return dir
 }
 
-function request(projectDir: string, overrides: Partial<LaunchPageRequest> = {}): LaunchPageRequest {
-  return { projectDir, projectTitle: 'Neon Drift', origin: ORIGIN, access: ACCESS, releasing: false, ...overrides }
+/** A request of the signed-in account; `releasing` answers each question whether a release runs in turn, the last for the rest. */
+function request(projectDir: string, { releasing = [false] }: { readonly releasing?: readonly boolean[] } = {}): LaunchPageRequest {
+  const answers = [...releasing]
+  return {
+    projectDir, projectTitle: 'Neon Drift', origin: ORIGIN, access: ACCESS,
+    releasing: () => Promise.resolve((answers.length > 1 ? answers.shift() : answers[0]) === true),
+  }
 }
 
 /** A request without its project's name, or without the site's sign-in, as a signed-out app makes it. */
@@ -149,7 +165,7 @@ describe('readLaunchPage', () => {
     const dir = await project()
     const { fetchUrl, calls } = site([])
     expect(await readLaunchPage(request(dir), fetchUrl, signal)).toEqual({ state: 'unpublished', title: 'Neon Drift', releasing: false })
-    expect(await readLaunchPage(without(request(dir, { releasing: true }), 'projectTitle'), fetchUrl, signal)).toEqual({
+    expect(await readLaunchPage(without(request(dir, { releasing: [true] }), 'projectTitle'), fetchUrl, signal)).toEqual({
       state: 'unpublished', releasing: true,
     })
     expect(calls).toEqual([])
@@ -204,7 +220,7 @@ describe('readLaunchPage', () => {
     const dir = await project()
     await rememberGame(dir, ORIGIN, RECORD)
     const { fetchUrl, calls } = site([siteGame()])
-    expect(await readLaunchPage(without(request(dir, { releasing: true }), 'access'), fetchUrl, signal)).toEqual({
+    expect(await readLaunchPage(without(request(dir, { releasing: [true] }), 'access'), fetchUrl, signal)).toEqual({
       state: 'published', game: RECORDED, source: { kind: 'signed-out' }, releasing: true,
     })
     expect(calls).toEqual([])
@@ -255,7 +271,9 @@ describe('readLaunchPage', () => {
   it('says that WASD Engine took the game down', async () => {
     const dir = await project()
     await rememberGame(dir, ORIGIN, RECORD)
-    expect(await readLaunchPage(request(dir), site([siteGame({ status: 410 })]).fetchUrl, signal)).toEqual({ state: 'taken-down', title: 'Neon Drift' })
+    const { fetchUrl } = site([siteGame({ status: 410 })])
+    expect(await readLaunchPage(request(dir), fetchUrl, signal)).toEqual({ state: 'taken-down', title: 'Neon Drift', releasing: false })
+    expect(await readLaunchPage(request(dir, { releasing: [true] }), fetchUrl, signal)).toEqual({ state: 'taken-down', title: 'Neon Drift', releasing: true })
   })
 
   it('offers publishing for a game whose first release never went live', async () => {
@@ -307,7 +325,7 @@ describe('changeVisibility', () => {
     await rememberGame(dir, ORIGIN, RECORD)
     const { fetchUrl, calls } = site([siteGame()])
     expect(await changeVisibility(request(dir), 'public', fetchUrl, signal)).toMatchObject({ ok: true, view: { state: 'published' } })
-    expect(calls.map(call => call.method)).toEqual(['GET', 'GET'])
+    expect(calls.map(call => call.method)).toEqual(['GET'])
   })
 
   it('refuses while signed out, after the sign-in expired, and for a game no longer on the site', async () => {
@@ -340,6 +358,92 @@ describe('changeVisibility', () => {
       ok: false, reason: 'failed', message: expect.stringContaining(`Cannot reach WASD Engine at ${ORIGIN}`) as string,
     })
     expect(siteGames(await readLinks(dir), ORIGIN)).toEqual([RECORD])
+  })
+
+  /** {@link RECORD} once the site made the game private. */
+  const MADE_PRIVATE: AccountGame = {
+    ...RECORD, slug: 'neon-drift-ab12-k3v9q2x7m4p8', url: `${ORIGIN}/games/neon-drift-ab12-k3v9q2x7m4p8`, visibility: 'private',
+  }
+  /** A game that the site made private, as the launch page shows it then. */
+  const NOW_PRIVATE = { ok: true, view: { state: 'published', source: { kind: 'site' }, game: { url: MADE_PRIVATE.url, visibility: 'private' } } }
+
+  it.each<[string, SiteOptions]>([
+    ['its answer is lost', { loseChange: 'after' }],
+    ['it answers an error after the change', { failAfterChange: true }],
+    ['it cannot be read again', { offlineAfterChange: true }],
+  ])('reports a change that the site made although %s, and records the new link', async (_case, options) => {
+    const dir = await project()
+    await rememberGame(dir, ORIGIN, RECORD)
+    expect(await changeVisibility(request(dir), 'private', site([siteGame()], options).fetchUrl, signal)).toMatchObject(NOW_PRIVATE)
+    expect(siteGames(await readLinks(dir), ORIGIN)).toEqual([MADE_PRIVATE])
+  })
+
+  it('says that nothing changed only when the game, read again, is as it was', async () => {
+    const dir = await project()
+    await rememberGame(dir, ORIGIN, RECORD)
+    const unreachable = expect.stringContaining(`Cannot reach WASD Engine at ${ORIGIN}`) as string
+    const lost = site([siteGame()], { loseChange: 'before' })
+    expect(await changeVisibility(request(dir), 'private', lost.fetchUrl, signal)).toEqual({ ok: false, reason: 'failed', message: unreachable })
+    expect(lost.calls.map(call => call.method)).toEqual(['GET', 'PATCH', 'GET'])
+    // A change whose answer is lost on a connection that stays broken may have been made.
+    const game = siteGame()
+    const broken = site([game], { loseChange: 'after', offlineAfterChange: true })
+    expect(await changeVisibility(request(dir), 'private', broken.fetchUrl, signal)).toEqual({ ok: false, reason: 'unknown', message: unreachable })
+    expect(game.visibility).toBe('private')
+    expect(siteGames(await readLinks(dir), ORIGIN)).toEqual([RECORD])
+    // Choosing it again finds it made, and records the new link.
+    expect(await changeVisibility(request(dir), 'private', site([game]).fetchUrl, signal)).toMatchObject(NOW_PRIVATE)
+    expect(siteGames(await readLinks(dir), ORIGIN)).toEqual([MADE_PRIVATE])
+  })
+
+  it('refuses once a release is under way, without asking the site, and says that a release began while the change ran', async () => {
+    const dir = await project()
+    await rememberGame(dir, ORIGIN, RECORD)
+    const { fetchUrl, calls } = site([siteGame()])
+    expect(await changeVisibility(request(dir, { releasing: [true] }), 'private', fetchUrl, signal)).toEqual({ ok: false, reason: 'releasing' })
+    expect(calls).toEqual([])
+    expect(await changeVisibility(request(dir, { releasing: [false, true] }), 'private', fetchUrl, signal)).toMatchObject({ ok: true, view: { releasing: true } })
+  })
+
+  it('ends with the signal\'s reason once its window closes, also after the change was sent', async () => {
+    const dir = await project()
+    await rememberGame(dir, ORIGIN, RECORD)
+    for (const last of ['GET', 'PATCH']) {
+      const { fetchUrl, calls } = site([siteGame()])
+      const closing = new AbortController()
+      const change = changeVisibility(request(dir), 'private', async (input, init) => {
+        const answer = await fetchUrl(input, init)
+        if ((init?.method ?? 'GET') !== last) return answer
+        closing.abort(new Error('the window closed'))
+        throw closing.signal.reason
+      }, closing.signal)
+      await expect(change).rejects.toThrow(/^the window closed$/u)
+      expect(calls.at(-1)?.method).toBe(last)
+    }
+  })
+
+  it('reports a change whose new link the project cannot record, with the reason, and records it the next time', async () => {
+    const dir = await project()
+    await rememberGame(dir, ORIGIN, RECORD)
+    const { fetchUrl } = site([siteGame()])
+    const link = join(dir, STATE_DIR, LINK_FILE)
+    const earlier = await readFile(link, 'utf8')
+    // While the site makes the change, the link file goes and a folder takes its place, so nothing can be written there.
+    const change = await changeVisibility(request(dir), 'private', async (input, init) => {
+      const answer = await fetchUrl(input, init)
+      if (init?.method === 'PATCH') {
+        await rm(link)
+        await mkdir(link)
+      }
+      return answer
+    }, signal)
+    expect(change).toMatchObject({ ...NOW_PRIVATE, unrecorded: expect.stringMatching(/\S/u) as string })
+    await rm(link, { recursive: true })
+    await writeFile(link, earlier)
+    const again = await changeVisibility(request(dir), 'private', fetchUrl, signal)
+    expect(again).toMatchObject(NOW_PRIVATE)
+    expect(again).not.toHaveProperty('unrecorded')
+    expect(siteGames(await readLinks(dir), ORIGIN)).toEqual([MADE_PRIVATE])
   })
 })
 

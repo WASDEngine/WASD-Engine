@@ -4,7 +4,7 @@
  */
 import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as AgentFeedback from '../src/index.ts'
 import { callTool, compose, ROUTE, text, TOKEN, type ComposeOptions, type Composition } from './composition.ts'
 import { FEEDBACK_PATH } from './fixtures.ts'
@@ -79,13 +79,26 @@ describe('feedback_send', () => {
     })
     expect(result.isError).toBe(false)
     const body = current.site.requests[0]?.body as Record<string, string>
-    const user = ['admin', 'administrator', 'default', 'dev', 'developer', 'guest', 'owner', 'root', 'test', 'ubuntu', 'user'].includes(name.toLowerCase()) ? name : '<user>'
+    const generic = ['admin', 'administrator', 'default', 'dev', 'developer', 'guest', 'owner', 'public', 'root', 'shared', 'test', 'ubuntu', 'user']
+    const user = generic.includes(name.toLowerCase()) ? name : '<user>'
     expect(body.message).toBe(`godot_run failed in ${join('~', 'Games', 'knight', 'project.godot')} for ${user}.\nMy key is <redacted> and my mail is <email>.`)
     expect(body.about).toBe(join('~', 'Games', 'knight'))
     expect(JSON.stringify(body)).not.toContain(home)
     // The result shows the agent and the user exactly what left the computer, and says what was replaced.
     expect(text(result)).toContain('Personal details and secrets in it were replaced before sending:')
     expect(text(result).endsWith(`message:\n${body.message}`)).toBe(true)
+  })
+
+  it('finds the home folder as the temporary folder\'s path shortens it', async () => {
+    const current = await composed()
+    await current.unload()
+    const windows = process.platform === 'win32'
+    vi.stubEnv(windows ? 'USERPROFILE' : 'HOME', 'D:\\Profiles\\Ada Lovelace')
+    vi.stubEnv(windows ? 'TEMP' : 'TMPDIR', 'D:\\Profiles\\ADALOV~1\\AppData\\Local\\Temp')
+    await current.ctx.plugin(AgentFeedback, { usageReports: false })
+    vi.unstubAllEnvs()
+    await callTool(current, 'feedback_send', { kind: 'bug', message: 'Failed: D:\\Profiles\\ADALOV~1\\AppData\\Local\\Temp\\make.py' })
+    expect(current.site.requests[0]?.body.message).toBe('Failed: ~\\AppData\\Local\\Temp\\make.py')
   })
 
   it('refuses feedback it cannot send, before any request', async () => {

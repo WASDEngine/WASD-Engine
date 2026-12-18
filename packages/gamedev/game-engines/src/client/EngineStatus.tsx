@@ -1,7 +1,7 @@
 /**
  * One engine's installation, as the introduction's cards and the Settings row show it: a line of text and what the user
  * can do. An engine that WASD Engine installs under a license, {@link GameEngineView.terms}, links the license and offers
- * to accept it, and says while it is installed that it is WASD Engine's own build.
+ * to accept it, says why the Host refused that, and says while it is installed that it is WASD Engine's own build.
  */
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -81,6 +81,8 @@ export interface EngineStatusProps {
   readonly engine: GameEngineView
   /** Whether the user builds games with it; the actions show only then. */
   readonly chosen: boolean
+  /** Why the Host refused the user's acceptance of its license; undefined when it did not. */
+  readonly refusal: string | undefined
   /** Try its installation again. @param engine - the engine. */
   readonly install: (engine: GameEngineId) => void
   /** Accept the engine's license and install it. @param engine - the engine. @param version - the license's version. */
@@ -91,10 +93,10 @@ export interface EngineStatusProps {
 /**
  * Show how far an engine is installed and, while the user wants it, the next step that only the user can take. A long
  * failure shows its first lines, and all of it as hover text.
- * @param props - the engine, whether it is chosen, the retry, and localized copy.
+ * @param props - the engine, whether it is chosen, a refused acceptance, the retry, and localized copy.
  * @returns the status line.
  */
-export function EngineStatus({ engine, chosen, install, accept, t }: EngineStatusProps) {
+export function EngineStatus({ engine, chosen, refusal, install, accept, t }: EngineStatusProps) {
   const failed = engine.state === 'failed'
   const needs = engine.state === 'missing' ? engine.needs : undefined
   const needed = needs === undefined || needs === 'agreement' ? undefined : NEEDS[needs]
@@ -112,6 +114,7 @@ export function EngineStatus({ engine, chosen, install, accept, t }: EngineStatu
     {chosen && needs === 'agreement' && terms !== undefined && (
       <button type="button" className={css.action} onClick={() => { accept(engine.id, terms.version) }}>{t('action.accept')}</button>
     )}
+    {refusal !== undefined && <span className={css.refusal} role="alert" title={refusal}>{t('status.failed', { message: refusal })}</span>}
     {percent !== undefined && <span className={css.bar} aria-hidden="true"><span style={{ width: `${percent}%` }} /></span>}
   </div>
 }

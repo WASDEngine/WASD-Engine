@@ -6,9 +6,10 @@
 import { join } from 'node:path'
 import type { GameEngineLaunch } from '@deepseek-ai/dsh-godot'
 import type { UnrealEngine } from './engine.ts'
+import { argumentError } from './errors.ts'
 import type { ReadyUnreal } from './installation.ts'
 import { failureLines, parseErrors } from './log.ts'
-import type { UnrealProject } from './project.ts'
+import { changedFiles, gameFiles, type FilesOnDisk, type UnrealProject } from './project.ts'
 
 /** The environment of every Unreal process. */
 export const UNREAL_ENV: Readonly<Record<string, string | undefined>> = {
@@ -37,6 +38,39 @@ export function unrealEnv(engine: UnrealEngine, use: 'run' | 'cook'): Readonly<R
 /** Unreal's option for shader model 5 where WASD Engine's own build hands Metal source code to the graphics processor. */
 function shaderArgs({ own, platform }: UnrealEngine): string[] {
   return own !== undefined && platform.ownBuild?.shaders === 'Source' ? ['-sm5'] : []
+}
+
+/**
+ * Options that open a window: Unreal's log, its Live Coding console on Windows, the game's own picture outside agent
+ * mode, and a commandlet in place of the game, for which Unreal shows its log when it finds none of that name.
+ */
+const WINDOW_OPTION = /^(?:(?:--?|\/)(?:log|noagentmode|livecoding(?:=.*)?|run=.*)|[^-/].*commandlet)$/iu
+
+/** Console commands that open one: the log, the Live Coding console, and the browser or the folder with what they wrote. */
+const WINDOW_COMMAND = /^(?:showlog|livecoding(?:\.\w+)?|help|dumpgpu|stopfpschart|dump(?:shader|shaderpipeline|material)stats)$/iu
+
+/**
+ * Find a console command that opens a window.
+ * @param commands - the command, or several with `|` between them.
+ * @returns the name of the first one that does, if any.
+ */
+export function windowCommand(commands: string): string | undefined {
+  return commands.split(/[|\r\n]/u).flatMap(command => /[^\s"'$]+/u.exec(command) ?? []).find(name => WINDOW_COMMAND.test(name))
+}
+
+/**
+ * Check a game's arguments, which Unreal reads as its own options too.
+ * @param args - the arguments as the call gives them.
+ * @throws {UnrealError} `UNREAL_ARGUMENT` for one that opens a window.
+ */
+export function checkGameArgs(args: readonly string[]): void {
+  for (const arg of args) {
+    // Unreal finds an option at every space, and reads a `$` as a quotation mark on a Mac.
+    const option = arg.split(/[\s"$]+/u).find(word => WINDOW_OPTION.test(word))
+    const commands = /^(?:--?|\/)execcmds=(.*)$/isu.exec(arg)?.[1]
+    const refused = option ?? commands?.split(',').map(windowCommand).find(name => name !== undefined)
+    if (refused !== undefined) throw argumentError(`args may not hold ${refused}: it opens a window, and Unreal runs without one.`)
+  }
 }
 
 /** What every Unreal process of WASD Engine starts with. */
@@ -71,8 +105,8 @@ export interface GameStart extends UnrealStart {
 function sharedArgs(start: UnrealStart, port: number, token: string): string[] {
   return [
     `-PLUGIN=${start.ready.plugin}`, `-WasdPort=${port}`, `-WasdToken=${token}`, ...shaderArgs(start.ready.engine),
-    // No window, no splash screen, no dialog, also after a crash, and the log on stdout.
-    '-AgentMode', '-unattended', '-AgentModeTextStdOut', '-NoTraceServer',
+    // No window, no splash screen, no dialog, also after a crash, and the whole log on stdout, as text.
+    '-AgentMode', '-unattended', '-stdout', '-AgentModeTextStdOut', '-NoTraceServer',
     // The editor's own server for AI agents answers anyone on this computer, and its statistics go to Epic Games.
     '-ini:EditorPerProjectUserSettings:[/Script/ModelContextProtocol.ModelContextProtocolSettings]:bAutoStartServer=False',
     '-ini:EditorSettings:[/Script/UnrealEd.AnalyticsPrivacySettings]:bSendUsageData=False',
@@ -96,8 +130,9 @@ export function gameArgv(start: GameStart, port: number, token: string): string[
   return [
     program(start), start.project.file, ...map === undefined ? [] : [map], '-game', `-ResX=${size.width}`, `-ResY=${size.height}`,
     ...muted ? ['-nosound'] : [],
-    // The picture goes to the Game tab and to agents, which show no wider range of brightness.
-    '-nohdr',
+    // The picture goes to the Game tab and to agents, which show no wider range of brightness; it has 10 bits for each
+    // color, also where the project asks for numbers of a wider range, which the plugin does not read.
+    '-nohdr', '-ini:Engine:[/Script/Engine.RendererSettings]:r.DefaultBackBufferPixelFormat=4',
     ...sharedArgs(start, port, token),
     // Unreal's GameInput plugin reads no gamepads in a game that shows no dialogs, unless the game takes input nevertheless.
     '-UnattendedInput',
@@ -129,10 +164,14 @@ export function editorArgv(start: UnrealStart, port: number, token: string): str
 /**
  * How the Game tab's runs start a project's game.
  * @param start - the engine, the project, and the run's options.
- * @param prepare - compiles the project's code; its failure says why the game cannot start.
+ * @param prepare - compiles the project's code, and returns the project's files as they were just before; its failure
+ *   says why the game cannot start.
  * @returns the launch.
+ * @throws {UnrealError} `UNREAL_ARGUMENT` for an argument that opens a window.
  */
-export function gameLaunch(start: GameStart, prepare: (signal: AbortSignal) => Promise<void>): GameEngineLaunch {
+export function gameLaunch(start: GameStart, prepare: (signal: AbortSignal) => Promise<FilesOnDisk>): GameEngineLaunch {
+  checkGameArgs(start.args)
+  let files: FilesOnDisk | undefined
   return {
     kind: 'unreal',
     title: 'Unreal',
@@ -140,12 +179,13 @@ export function gameLaunch(start: GameStart, prepare: (signal: AbortSignal) => P
     quitCall: 'the Quit Game node or UKismetSystemLibrary::QuitGame',
     env: unrealEnv(start.ready.engine, 'run'),
     prepare: async (signal) => {
-      await prepare(signal)
+      files = await prepare(signal)
       return []
     },
     argv: (port, token) => gameArgv(start, port, token),
     // Unreal prints its whole log to stdout, which tells of errors that WASD Engine's plugin could not send.
     parseOutput: (text, stream) => stream === 'stdout' ? parseErrors(text) : [],
     failureOutput: failureLines,
+    changedFiles: async signal => files === undefined ? [] : changedFiles(files, await gameFiles(start.project, signal)),
   }
 }

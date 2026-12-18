@@ -21,6 +21,7 @@ protected:
 	virtual bool GetReady() override;
 	virtual void Describe(FJsonObject& Hello) const override;
 	virtual void Tick(double Now) override;
+	virtual void Spare(double Seconds) override;
 	virtual bool Handle(const FString& Type, int64 Id, const TSharedRef<FJsonObject>& Message) override;
 	virtual UWorld* FindWorld() const override;
 
@@ -45,7 +46,10 @@ private:
 		double ReleaseAt = 0;
 	};
 
-	/** A request that answers once the game advanced; a step pauses the game then. */
+	/**
+	 * A request that answers once so many frames ended, also of a paused game, or so many seconds of game time passed; a
+	 * step pauses the game then.
+	 */
 	struct FWait
 	{
 		int64 Id = 0;
@@ -53,7 +57,8 @@ private:
 		int32 Frames = 0;
 		double Seconds = 0;
 		double Deadline = 0;
-		int32 RanFrames = 0;
+		/** The frame that was ending when the request came; the ones after it count. */
+		uint64 After = 0;
 		double RanSeconds = 0;
 	};
 
@@ -71,6 +76,7 @@ private:
 	void LetGo(int64 Sequence, bool bAll);
 	void AdvanceWaits(double Now);
 	void EndWait(const FWait& Wait, bool bTimedOut, bool bCancelled);
+	void EndSteps();
 	void TakeShots(double Now);
 	void SendStatus(double Now);
 	void Cancel(int64 Request, double Now);

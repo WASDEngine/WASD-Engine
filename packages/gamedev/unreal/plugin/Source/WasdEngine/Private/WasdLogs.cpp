@@ -2,6 +2,7 @@
 
 #include "Dom/JsonObject.h"
 #include "HAL/PlatformTLS.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/ScopeLock.h"
 
 namespace
@@ -23,7 +24,15 @@ namespace
 			// How long the engine worked, such as "Took 162.68ms to ProcessLoadedPackages"; LogStreaming also says which assets are missing.
 			|| Says(TEXT("LogStreaming"), TEXTVIEW("Took "))
 			// A Mac says it at every start with sound, and the sound plays.
-			|| Says(TEXT("LogAudioMixerAudioUnit"), TEXTVIEW("Error querying Sample Rate"));
+			|| Says(TEXT("LogAudioMixerAudioUnit"), TEXTVIEW("Error querying Sample Rate"))
+			// The Blueprint functions that were running when a check failed, of which there were none.
+			|| Says(TEXT("LogOutputDevice"), TEXTVIEW("\n\nScript Stack (0 frames)"));
+	}
+
+	/** Whether an error is only the system's last one, which a crash on Windows logs although it need not have to do with it. */
+	bool IsSystemError(const FName& Category, const TCHAR* Text)
+	{
+		return Category == TEXT("LogWindows") && FStringView(Text).StartsWith(TEXTVIEW("Windows GetLastError: "));
 	}
 }
 
@@ -33,6 +42,12 @@ FWasdLogs::FWasdLogs(const TArray<FString>& ProjectCategories) : Own({ TEXT("Log
 	{
 		Own.Add(FName(Category));
 	}
+	EnsureHandle = FCoreDelegates::OnEnsureFailed.AddRaw(this, &FWasdLogs::AddEnsure);
+}
+
+FWasdLogs::~FWasdLogs()
+{
+	FCoreDelegates::OnEnsureFailed.Remove(EnsureHandle);
 }
 
 void FWasdLogs::Serialize(const TCHAR* Text, const ELogVerbosity::Type Verbosity, const FName& Category)
@@ -42,25 +57,50 @@ void FWasdLogs::Serialize(const TCHAR* Text, const ELogVerbosity::Type Verbosity
 	{
 		return;
 	}
+	const uint32 Thread = FPlatformTLS::GetCurrentThreadId();
 	FScopeLock Scope(&Lock);
-	if (CapturingThread.IsSet() && CapturingThread.GetValue() == FPlatformTLS::GetCurrentThreadId() && Captured.Num() < MaxCaptured)
+	// Of a failed ensure the output has the heading, since AddEnsure adds the rest.
+	if (CapturingThread.IsSet() && CapturingThread.GetValue() == Thread && !Reporting.Contains(Thread) && Captured.Num() < MaxCaptured)
 	{
 		Captured.Add(FString(Text).Left(MaxMessageLength));
 	}
-	const bool bError = Level <= ELogVerbosity::Error;
+	const bool bError = Level <= ELogVerbosity::Error && !IsSystemError(Category, Text);
 	const bool bWarning = Level == ELogVerbosity::Warning && !IsEngineNoise(Category, Text);
 	const bool bOwn = bProjectRuns && Level > ELogVerbosity::Warning && Level <= ELogVerbosity::Log && Own.Contains(Category);
 	if (!bError && !bWarning && !bOwn)
 	{
 		return;
 	}
+	const TCHAR* Name = bError ? TEXT("error") : bWarning ? TEXT("warning") : TEXT("stdout");
+	// Every line after such a heading is a message. AddEnsure gets the ensure as a whole, and the app reads a crash from the printed log.
+	if (const FStringView Line(Text); Line == TEXTVIEW("=== Handled ensure: ===") || Line == TEXTVIEW("=== Critical error: ==="))
+	{
+		Reporting.Add(Thread, Name);
+	}
+	if (!Reporting.Contains(Thread))
+	{
+		Add(Name, FString::Printf(TEXT("%s: %s"), *Category.ToString(), Text));
+	}
+}
+
+void FWasdLogs::AddEnsure(const ANSICHAR*, const ANSICHAR*, int32, const TCHAR*, const TCHAR* Message)
+{
+	FScopeLock Scope(&Lock);
+	// Without the heading, as when a debugger watches, the log has the ensure as one message already.
+	if (const TCHAR* Level = nullptr; Reporting.RemoveAndCopyValue(FPlatformTLS::GetCurrentThreadId(), Level))
+	{
+		Add(Level, FString(Message).Replace(TEXT("\r\n"), TEXT("\n")).TrimEnd());
+	}
+}
+
+void FWasdLogs::Add(const TCHAR* Level, const FString& Message)
+{
 	if (Entries.Num() >= MaxEntries)
 	{
 		++DroppedEntries;
 		return;
 	}
-	Entries.Add({ bError ? TEXT("error") : bWarning ? TEXT("warning") : TEXT("stdout"),
-		FString::Printf(TEXT("%s: %s"), *Category.ToString(), *FString(Text).Left(MaxMessageLength)) });
+	Entries.Add({ Level, Message.Left(MaxMessageLength) });
 }
 
 TArray<TSharedPtr<FJsonValue>> FWasdLogs::Take()

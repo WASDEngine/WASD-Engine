@@ -1,11 +1,16 @@
-import { readFile, utimes } from 'node:fs/promises'
-import { join } from 'node:path'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { once } from 'node:events'
+import { readFile, rm, symlink, utimes } from 'node:fs/promises'
+import { createConnection } from 'node:net'
+import { dirname, join } from 'node:path'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import type { CommandHost } from '../src/command.ts'
 import { UnrealEditor, UnrealEditors, type EditorsOptions } from '../src/editor.ts'
 import { editorArgv, UNREAL_ENV, unrealEnv } from '../src/launch.ts'
-import { readProject } from '../src/project.ts'
+import { editorFiles, readProject, type UnrealProject } from '../src/project.ts'
 import { fakeCommands, installFakeUnreal, type FakeUnreal, type FakeUnrealConfig } from './fake-unreal.ts'
 import { going, scratch, until, writeFiles } from './scratch.ts'
+
+vi.mock('../src/project.ts', { spy: true })
 
 interface Studio extends FakeUnreal {
   readonly editors: UnrealEditors
@@ -15,20 +20,29 @@ interface Studio extends FakeUnreal {
   readonly prepared: string[]
 }
 
-async function studio(config: FakeUnrealConfig, options: Partial<EditorsOptions> = {}): Promise<Studio> {
+interface StudioOptions extends Partial<EditorsOptions> {
+  /** The grace between asking a process to end and ending it, in milliseconds. Default: the stand-ins'. */
+  readonly graceMs?: number
+  /** Runs while a project is prepared, as its code compiles. */
+  readonly meanwhile?: (project: UnrealProject, signal: AbortSignal) => Promise<unknown>
+}
+
+async function studio(config: FakeUnrealConfig, { meanwhile, graceMs, ...options }: StudioOptions = {}): Promise<Studio> {
   const folder = await scratch()
   const unreal = await installFakeUnreal(folder, config)
   const prepared: string[] = []
+  const commands = await fakeCommands(folder)
   const editors = new UnrealEditors({
-    commands: await fakeCommands(folder),
+    commands: { ...commands, graceMs: graceMs ?? commands.graceMs },
     startTimeoutMs: 20_000,
     callTimeoutMs: 20_000,
     idleMs: 60_000,
     maxEditors: 2,
-    prepare: (project) => {
+    prepare: async (project, signal) => {
       prepared.push(project.name)
+      await meanwhile?.(project, signal)
       const start = { ready: { engine: unreal.engine, plugin: '/data/WasdEngine.uplugin' }, project, engineArgs: [] }
-      return Promise.resolve({ argv: (port: number, token: string) => editorArgv(start, port, token), env: unrealEnv(unreal.engine, 'run') })
+      return { argv: (port, token) => editorArgv(start, port, token), env: unrealEnv(unreal.engine, 'run') }
     },
     ...options,
   })
@@ -47,6 +61,32 @@ async function studio(config: FakeUnrealConfig, options: Partial<EditorsOptions>
 }
 
 const run = (code: string) => (editor: UnrealEditor): Promise<unknown> => editor.python(code, going)
+const keep = (editor: UnrealEditor): Promise<UnrealEditor> => Promise.resolve(editor)
+
+/** Let the clock move on, so that a file written next is later than what came before. */
+const moment = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 10))
+
+/** Commands that tell of each start how many of their other processes ran then. */
+async function countingCommands(): Promise<{ readonly commands: CommandHost; readonly others: readonly number[] }> {
+  const commands = await fakeCommands('/')
+  const { subprocess } = commands
+  const spawn = subprocess.spawn.bind(subprocess)
+  let alive = 0
+  const others: number[] = []
+  vi.spyOn(subprocess, 'spawn').mockImplementation((spec) => {
+    const handle = spawn(spec)
+    others.push(alive++)
+    void handle.done.finally(() => { alive-- })
+    return handle
+  })
+  return { commands, others }
+}
+
+/** What became of a promise within a while: `waits` when it has not settled. */
+async function soon(work: Promise<unknown>, milliseconds = 300): Promise<string> {
+  const waits = new Promise<string>((resolve) => { setTimeout(() => { resolve('waits') }, milliseconds) })
+  return await Promise.race([waits, work.then(() => 'done', (error: unknown) => (error as Error).message)])
+}
 
 describe('a project\'s editor', () => {
   it('starts once, lists its tools once, and answers calls one after another', async () => {
@@ -108,6 +148,12 @@ describe('a project\'s editor', () => {
     await expect(missing.editors.use(await missing.project('Race'), going, run('1'))).rejects.toThrow('The Unreal editor could not start: ')
   })
 
+  it('quotes what it printed as errors when it logged nothing', async () => {
+    const argv = (): string[] => ['/bin/sh', '-c', 'echo "dyld: Library not loaded" >&2; exit 134']
+    const { editors, project } = await studio({}, { prepare: () => Promise.resolve({ argv, env: UNREAL_ENV }) })
+    await expect(editors.use(await project('Race'), going, run('1'))).rejects.toThrow('ended with exit code 134. Its log ends with:\ndyld: Library not loaded')
+  })
+
   it('reports an editor that closes its connection or stops answering', async () => {
     const closing = await studio({ editor: { closeOn: 'eval' } })
     await expect(closing.editors.use(await closing.project('Race'), going, run('1'))).rejects.toThrow('The Unreal editor closed its connection.')
@@ -137,6 +183,42 @@ describe('a project\'s editor', () => {
     expect(await programs()).toEqual([])
   })
 
+  it('ends one at once that has no connection yet over which to ask it', async () => {
+    const { folder, project } = await studio({})
+    const commands = { ...await fakeCommands(folder), graceMs: 10_000 }
+    const editor = new UnrealEditor(await readProject(await project('Race')), commands, { startTimeoutMs: 20_000, callTimeoutMs: 1000, idleMs: 1000, maxEditors: 1 })
+    const asked = Promise.withResolvers<undefined>()
+    const argv = (): string[] => {
+      asked.resolve(undefined)
+      return [process.execPath, '-e', 'setInterval(() => {}, 1000)']
+    }
+    const starting = expect(editor.start({ argv, env: {} })).rejects.toThrow('The Unreal editor was stopped.')
+    await asked.promise
+    expect(await soon(editor.stop(), 2000)).toBe('done')
+    await starting
+  })
+
+  // On Windows nothing lets a program quit by itself but the request, which waits until the editor is done.
+  it.skipIf(process.platform === 'win32')('does not first ask one that is busy with a call, which would not read it', async () => {
+    const { editors, project, records } = await studio({ editor: { silentOn: 'eval', ignoresQuit: true } }, { graceMs: 10_000 })
+    const file = await project('Race')
+    const editor = await editors.use(file, going, keep)
+    const call = expect(editors.use(file, going, run('1'))).rejects.toThrow('The Unreal editor was stopped.')
+    await until(async () => (await records()).some(({ request }) => request?.type === 'eval'))
+    expect(await soon(editor.stop(), 2000)).toBe('done')
+    await call
+  })
+
+  it('gives one that closes its connection a while to end by itself', async () => {
+    const { editors, project } = await studio({ editor: { closeOn: 'eval', ignoresQuit: true } })
+    const file = await project('Race')
+    const editor = await editors.use(file, going, keep)
+    await expect(editors.use(file, going, run('1'))).rejects.toThrow('The Unreal editor closed its connection.')
+    const ended = editor.stop()
+    expect(await soon(ended, 200)).toBe('waits')
+    await ended
+  })
+
   it('ends one that ignores the request to quit', async () => {
     const { editors, project } = await studio({ editor: { ignoresQuit: true } })
     const file = await project('Race')
@@ -144,6 +226,40 @@ describe('a project\'s editor', () => {
     expect(await editors.stop(file)).toBe(true)
     expect(await editors.stop(file)).toBe(false)
     expect(await editors.stop('/no/Other.uproject')).toBe(false)
+  })
+
+  it('says why it has no process, closes its port, and starts on the next call', async () => {
+    const commands = await fakeCommands('/')
+    const { editors, project, programs } = await studio({}, { commands })
+    const file = await project('Race')
+    // The next call finds the project as this one left it.
+    await editors.use(file, going, keep)
+    await editors.stop(file)
+    let port = 0
+    vi.spyOn(commands.subprocess, 'spawn').mockImplementationOnce((spec) => {
+      port = Number(/-WasdPort=(\d+)/u.exec(spec.argv.join(' '))?.[1])
+      throw new Error('spawn EMFILE')
+    })
+    await expect(editors.use(file, going, run('1'))).rejects.toMatchObject({ code: 'UNREAL_EDITOR', message: 'The Unreal editor could not start: spawn EMFILE' })
+    const socket = createConnection(port, '127.0.0.1')
+    await expect(once(socket, 'connect')).rejects.toThrow('ECONNREFUSED')
+    expect(await editors.use(file, going, run('1'))).toMatchObject({ value: null })
+    expect(await programs()).toHaveLength(2)
+  })
+
+  it('is one for a project, whatever links lead to it', async () => {
+    const { editors, project } = await studio({})
+    const file = await project('Race')
+    const link = `${dirname(file)} link`
+    await symlink(dirname(file), link, 'junction')
+    const linked = join(link, 'Race.uproject')
+    const [first, second] = await Promise.all([editors.use(file, going, keep), editors.use(linked, going, keep)])
+    expect(second).toBe(first)
+    await writeFiles(dirname(file), { 'Source/Race/Race.cpp': '' })
+    await editors.endOutdated(await readProject(linked), going)
+    expect(first.over).toBe(true)
+    await editors.use(file, going, keep)
+    expect(await editors.stop(linked)).toBe(true)
   })
 
   it('leaves no half-started editor behind a cancelled call, and skips a call cancelled while it waits', async () => {
@@ -163,20 +279,100 @@ describe('a project\'s editor', () => {
 })
 
 describe('the editors', () => {
-  it('start again when a project\'s settings changed', async () => {
-    const { editors, project, prepared, folder } = await studio({})
+  it.each(['Source/Race/Race.cpp', 'Plugins/Tool/Source/Tool/Tool.cpp'])('start again when %s changed while it compiled or while a call ran', async (path) => {
+    const change = async (folder: string): Promise<void> => {
+      await moment()
+      await writeFiles(folder, { [path]: '' })
+    }
+    const { editors, project, prepared } = await studio({}, {
+      meanwhile: async ({ dir }) => { if (prepared.length === 1) await change(dir) },
+    })
     const file = await project('Race')
-    await editors.use(file, going, run('1'))
-    await editors.use(file, going, run('1'))
-    expect(prepared).toEqual(['Race'])
-    const later = new Date(Date.now() + 60_000)
-    await utimes(join(folder, 'Race', 'Config', 'DefaultEngine.ini'), later, later)
-    await editors.use(file, going, run('1'))
-    expect(prepared).toEqual(['Race', 'Race'])
+    await editors.use(file, going, keep)
+    await editors.use(file, going, () => change(dirname(file)))
+    expect(prepared).toHaveLength(2)
+    await editors.use(file, going, keep)
+    expect(prepared).toHaveLength(3)
+    await editors.use(file, going, keep)
+    expect(prepared).toHaveLength(3)
+  })
+
+  it('start again for a change before a call that was cancelled while it waited', async () => {
+    const { editors, project, prepared } = await studio({})
+    const file = await project('Race')
+    await editors.use(file, going, keep)
+    await moment()
+    await writeFiles(dirname(file), { 'Config/DefaultGame.ini': '' })
+    await moment()
+    await expect(editors.use(file, AbortSignal.abort(new Error('cancelled')), keep)).rejects.toThrow('cancelled')
+    await editors.use(file, going, keep)
+    expect(prepared).toHaveLength(2)
+  })
+
+  const LEVEL = 'Content/Maps/Level.umap'
+
+  it.each([
+    LEVEL, 'Config/DefaultGame.ini', 'Source/Race/Door.cpp', 'Plugins/Tool/Tool.uplugin', 'Plugins/Tool/Content/Tool.uasset', 'Plugins/Tool/Source/Tool.cpp',
+  ])('start again when %s came, changed, or went on disk, as a turn and its undo do it', async (path) => {
+    const { editors, project, prepared } = await studio({})
+    const file = await project('Race')
+    const calls = async (): Promise<number> => {
+      for (const _call of [1, 2]) await editors.use(file, going, keep)
+      return prepared.length
+    }
+    expect(await calls()).toBe(1)
+    await writeFiles(dirname(file), { [path]: 'new' })
+    expect(await calls()).toBe(2)
+    await writeFiles(dirname(file), { [path]: 'another version' })
+    expect(await calls()).toBe(3)
+    await rm(join(dirname(file), path))
+    expect(await calls()).toBe(4)
+  })
+
+  it.each<[string, number, (folder: string, caller: AbortController) => Promise<void>]>([
+    ['start again when an asset changed before they could look at how a cancelled call left it', 2, async (folder, caller) => {
+      caller.abort(new Error('never mind'))
+      await writeFiles(folder, { [LEVEL]: 'level' })
+    }],
+    ['start again when an asset could not be looked at after a call', 2, () => Promise.reject(new Error('no permission'))],
+    // As where the clock of a network drive is ahead by less than the look takes.
+    ['go on when an asset that a call saved is dated after it', 1, folder => writeFiles(folder, { [LEVEL]: 'level' })],
+  ])('%s', async (_what, starts, meanwhile) => {
+    const { editors, project, prepared } = await studio({})
+    const file = await project('Race')
+    await writeFiles(dirname(file), { [LEVEL]: 'level' })
+    const actual = await vi.importActual<typeof import('../src/project.ts')>('../src/project.ts')
+    const caller = new AbortController()
+    const call = editors.use(file, caller.signal, () => {
+      vi.mocked(editorFiles).mockImplementationOnce(async (...args) => {
+        await moment()
+        await meanwhile(dirname(file), caller)
+        return await actual.editorFiles(...args)
+      })
+      return Promise.resolve('done')
+    })
+    expect(await soon(call, 5000)).toBe(caller.signal.aborted ? 'never mind' : 'done')
+    await editors.use(file, going, keep)
+    expect(prepared).toHaveLength(starts)
+  })
+
+  it('go on after a call that wrote settings and assets itself, and with files that are dated ahead of the clock', async () => {
+    const { editors, project, prepared } = await studio({})
+    const file = await project('Race')
+    const ahead = new Date(Date.now() + 3_600_000)
+    await writeFiles(dirname(file), { [LEVEL]: 'level' })
+    for (const path of ['Config/DefaultEngine.ini', 'Content/Ahead.uasset', 'Source/Race/Ahead.cpp']) {
+      await writeFiles(dirname(file), { [path]: '' })
+      await utimes(join(dirname(file), path), ahead, ahead)
+    }
+    for (const text of ['one', 'another', 'a third']) {
+      await editors.use(file, going, () => writeFiles(dirname(file), { [LEVEL]: text, 'Config/DefaultGame.ini': text, 'Plugins/Tool/Content/Tool.uasset': text }))
+    }
+    expect(prepared).toHaveLength(1)
   })
 
   it('end one before a build only when its project changed, after the calls that wait for it', async () => {
-    const { editors, project, folder } = await studio({})
+    const { editors, project } = await studio({})
     const file = await project('Race')
     const race = await readProject(file)
     // No editor was ever asked for.
@@ -184,15 +380,21 @@ describe('the editors', () => {
     const editor = await editors.use(file, going, editor => Promise.resolve(editor))
     await editors.endOutdated(race, going)
     expect(editor.over).toBe(false)
+    const began = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
-    const call = editors.use(file, going, () => release.promise)
+    const call = editors.use(file, going, () => {
+      began.resolve(undefined)
+      return release.promise
+    })
+    await began.promise
     const given = new AbortController()
     const abandoned = editors.endOutdated(race, given.signal)
     const waiting = editors.endOutdated(race, going)
+    expect(await soon(abandoned, 50)).toBe('waits')
     given.abort(new Error('enough'))
     await expect(abandoned).rejects.toThrow('enough')
-    const later = new Date(Date.now() + 60_000)
-    await utimes(join(folder, 'Race', 'Config', 'DefaultEngine.ini'), later, later)
+    // No call of the editor changes its own code.
+    await writeFiles(dirname(file), { 'Source/Race/Race.cpp': '' })
     expect(editor.over).toBe(false)
     release.resolve(undefined)
     await call
@@ -210,10 +412,136 @@ describe('the editors', () => {
     await until(() => editor.over)
   })
 
+  it('let a cancelled call go at once, keep the order of the others, and still end an unused one', async () => {
+    const { editors, project } = await studio({}, { idleMs: 100 })
+    const file = await project('Race')
+    const release = Promise.withResolvers<undefined>()
+    const order: string[] = []
+    const first = editors.use(file, going, async (editor) => {
+      await release.promise
+      order.push('first')
+      return editor
+    })
+    const caller = new AbortController()
+    const [second, fourth] = ['second', 'fourth'].map(name => editors.use(file, caller.signal, () => Promise.resolve(order.push(name))))
+    const third = editors.use(file, going, () => Promise.resolve(order.push('third')))
+    expect(await soon(second!, 50)).toBe('waits')
+    caller.abort(new Error('never mind'))
+    expect(await soon(second!)).toBe('never mind')
+    expect(await soon(fourth!)).toBe('never mind')
+    release.resolve(undefined)
+    await third
+    expect(order).toEqual(['first', 'third'])
+    const editor = await first
+    await until(() => editor.over)
+  })
+
+  it('stay at work until they finished what a cancelled call began', async () => {
+    const { editors, project, records } = await studio({ editor: { tools: { slow: { delayMs: 500 } } } }, { maxEditors: 1 })
+    const [file, other] = await Promise.all([project('Race'), project('Other')])
+    const caller = new AbortController()
+    const call = editors.use(file, caller.signal, editor => editor.callTool('slow', {}, caller.signal))
+    await until(async () => (await records()).some(({ request }) => request?.type === 'tool'))
+    caller.abort(new Error('never mind'))
+    expect(await soon(call)).toBe('never mind')
+    expect(await soon(editors.use(other, going, keep))).toContain('at work for other projects')
+    const next = editors.use(file, going, keep)
+    expect(await soon(next, 100)).toBe('waits')
+    const editor = await next
+    expect(editor.over).toBe(false)
+    await editors.use(other, going, keep)
+    expect(editor.over).toBe(true)
+  })
+
+  it('start again when an asset went while they still finished what a cancelled call began', async () => {
+    const { editors, project, records, prepared } = await studio({ editor: { tools: { slow: { delayMs: 500 } } } })
+    const file = await project('Race')
+    await writeFiles(dirname(file), { [LEVEL]: 'level' })
+    const caller = new AbortController()
+    const used = Promise.withResolvers<UnrealEditor>()
+    const call = editors.use(file, caller.signal, (editor) => {
+      used.resolve(editor)
+      return editor.callTool('slow', {}, caller.signal)
+    })
+    await until(async () => (await records()).some(({ request }) => request?.type === 'tool'))
+    caller.abort(new Error('never mind'))
+    await expect(call).rejects.toThrow('never mind')
+    // The editors look at how the call left the project's files while the editor goes on.
+    await until(() => vi.mocked(editorFiles).mock.settledResults.at(-1)?.type === 'fulfilled')
+    expect(await soon((await used.promise).finished(), 50)).toBe('waits')
+    await rm(join(dirname(file), LEVEL))
+    await editors.use(file, going, keep)
+    expect(prepared).toHaveLength(2)
+  })
+
+  it('start a project\'s next one only once the last one ended', async () => {
+    const { commands, others } = await countingCommands()
+    const { editors, project } = await studio({ editor: { ignoresQuit: true, silentOn: 'eval' } }, { commands, callTimeoutMs: 200 })
+    const file = await project('Race')
+    await expect(editors.use(file, going, run('1'))).rejects.toThrow('did not answer')
+    await editors.use(file, going, keep)
+    expect(others).toEqual([0, 0])
+  })
+
+  it.each<[string, FakeUnrealConfig['editor'], Partial<EditorsOptions>, (editors: UnrealEditors, file: string) => unknown]>([
+    ['nobody used for a while', {}, { idleMs: 50 }, () => {}],
+    ['the user stopped', {}, {}, (editors, file) => { void editors.stop(file) }],
+    ['did not answer', { silentOn: 'eval' }, { callTimeoutMs: 200 }, (editors, file) => editors.use(file, going, run('1')).catch(() => {})],
+  ])('count one that %s until its process is gone', async (_why, config, options, leave) => {
+    const { commands, others } = await countingCommands()
+    const { editors, project } = await studio({ editor: { ignoresQuit: true, ...config } }, { commands, maxEditors: 1, ...options })
+    const [file, other] = await Promise.all([project('Race'), project('Other')])
+    const editor = await editors.use(file, going, keep)
+    await leave(editors, file)
+    await until(() => editor.over)
+    expect(editor.running).toBe(true)
+    await editors.use(other, going, keep)
+    expect(editor.running).toBe(false)
+    expect(others).toEqual([0, 0])
+  })
+
+  it('start none for a call that was cancelled while it waited for a place', async () => {
+    const { editors, project, prepared } = await studio({ editor: { ignoresQuit: true } }, { maxEditors: 1 })
+    const [file, other] = await Promise.all([project('Race'), project('Other')])
+    const editor = await editors.use(file, going, keep)
+    const caller = new AbortController()
+    const call = editors.use(other, caller.signal, keep)
+    await until(() => editor.over)
+    caller.abort(new Error('never mind'))
+    await expect(call).rejects.toThrow('never mind')
+    await editors.use(file, going, keep)
+    expect(prepared).toEqual(['Race', 'Race'])
+  })
+
+  it('count those that start, so that calls for many projects at once run no more than fit', async () => {
+    const gate = Promise.withResolvers<undefined>()
+    const { commands, others } = await countingCommands()
+    const { editors, project, prepared, programs } = await studio({}, { commands, meanwhile: () => gate.promise })
+    const files = await Promise.all(['A', 'B', 'C', 'D'].map(project))
+    const refused: string[] = []
+    const calls = files.map(async (file) => {
+      try {
+        return [await editors.use(file, going, keep)]
+      } catch (error) {
+        refused.push((error as Error).message)
+        return []
+      }
+    })
+    await until(() => prepared.length + refused.length === 4)
+    gate.resolve(undefined)
+    const unused = (await Promise.all(calls)).flat()
+    expect(refused).toEqual(Array.from({ length: 2 }, () => expect.stringContaining('2 Unreal editors are at work for other projects') as string))
+    expect(await programs()).toHaveLength(2)
+    // Each of the others takes the place of one that is unused now.
+    const rest = files.filter(file => !unused.some(editor => editor.project.file === file))
+    const next = await Promise.all(rest.map(file => editors.use(file, going, keep)))
+    expect([...unused, ...next].map(({ over }) => over)).toEqual([true, true, false, false])
+    expect(Math.max(...others)).toBe(1)
+  })
+
   it('make room by ending the one unused for longest, and refuse more than fit', async () => {
     const { editors, project, configure } = await studio({})
     const files = await Promise.all(['A', 'B', 'C'].map(project))
-    const keep = (editor: UnrealEditor): Promise<UnrealEditor> => Promise.resolve(editor)
     const a = await editors.use(files[0] as string, going, keep)
     const b = await editors.use(files[1] as string, going, keep)
     const c = await editors.use(files[2] as string, going, keep)
@@ -236,6 +564,21 @@ describe('the editors', () => {
     expect(editor.over).toBe(true)
     await expect(editors.use(file, going, run('1'))).rejects.toThrow('WASD Engine is closing')
     expect(await programs()).toHaveLength(1)
+  })
+
+  it('end the compilation of a project\'s code with the plugin', async () => {
+    let compiles = true
+    const { editors, project, prepared } = await studio({}, { meanwhile: async (_project, signal) => {
+      await once(signal, 'abort')
+      // The compiler takes a moment to end.
+      await moment()
+      compiles = false
+    } })
+    const call = expect(editors.use(await project('Race'), going, run('1'))).rejects.toThrow('WASD Engine is closing, so no Unreal editor starts.')
+    await until(() => prepared.length === 1)
+    await editors.dispose()
+    expect(compiles).toBe(false)
+    await call
   })
 
   it('never write compiled Python files into the engine', async () => {

@@ -11,6 +11,12 @@
 	"EnabledByDefault": true,
 	"Modules": [
 		{
+			"Name": "WasdEngineStart",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "EarliestPossible",
+			"PlatformAllowList": ["Mac", "Win64"]
+		},
+		{
 			"Name": "WasdEngine",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "PostEngineInit",

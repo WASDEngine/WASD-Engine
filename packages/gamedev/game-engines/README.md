@@ -77,7 +77,7 @@ Settings › General shows **Game engines** with the state of each engine and a 
 | `missing`, needs `engine` | Which version of Unreal Engine to install | Open Epic Games' [download page](https://www.unrealengine.com/download) |
 | `missing`, needs `xcode` | To install Xcode and open it once | Open Xcode's page in the App Store |
 | `missing`, needs `visualStudio` | To install or update Visual Studio, and with which of its parts | Open Visual Studio's [download page](https://visualstudio.microsoft.com/downloads/) |
-| `missing`, needs `agreement` | That WASD Engine installs its own build of the engine, a fork maintained independently of Epic Games, how much it downloads once known, and that the license applies to the user's games too | Read the license that `terms` links, and **Accept and install**, which calls `gameEngines/acceptTerms` with the license's version |
+| `missing`, needs `agreement` | That WASD Engine installs its own build of the engine, a fork maintained independently of Epic Games, how much it downloads once known, and that the license applies to the user's games too | Read the license that `terms` links, and **Accept and install**, which calls `gameEngines/acceptTerms` with the license's version; when the Host refuses it, the engine's status says why until the user accepts again |
 | `installing` | What the installation is doing, with a percentage and a bar while a download of known size runs | — |
 | `ready` | The installed version, and for an engine with `terms` that it is WASD Engine's own build, a fork maintained independently of Epic Games | Read the license |
 | `failed` | Why the installation stopped | Try again |
@@ -122,7 +122,7 @@ The plugin asks `ctx.gameEngines.offers(id)` whether agents get the engine's too
 
 The choice lives in `engines`, a volatile field of the row's configuration. `choose` writes it through the Settings service, and the Loader then updates it in the running plugin, which tells its followers, emits `game-engines/changed`, and installs the chosen engines that are missing. A change made by hand in the profile patch takes the same path. When the plugin stops, its follow streams and its waits for installations end; an installation itself belongs to the engine's plugin.
 
-The browser half mounts the `gameEngines` Remote and registers the step and the row for as long as the Peer may call `gameEngines/follow`. Both read one model, which follows the Host only while one of them shows. A pick shows at once, and picks are saved in their order; the model shows the pick until the Host's view has it, and goes back to the Host's choice with a message when the Host refused it.
+The browser half mounts the `gameEngines` Remote and registers the step and the row for as long as the Peer may call `gameEngines/follow`. Both read one model, which follows the Host only while one of them shows. A pick shows at once, and picks are saved in their order; the model shows the pick until the Host's view has it, and goes back to the Host's choice with a message when the Host refused it. It also holds why the Host refused the user's acceptance of a license, which the Host's view does not say, until the user accepts again or the engine installs.
 
 | File | Role |
 |---|---|

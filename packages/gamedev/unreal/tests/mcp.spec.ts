@@ -205,7 +205,7 @@ describe('how ready the tools are', () => {
     [{ state: 'installing', phase: 'downloading', receivedBytes: 1, totalBytes: 2 }, { state: 'starting', message: 'WASD Engine is still downloading Unreal Engine; try again in a few minutes.' }],
     [{ state: 'missing', needs: 'agreement' }, { state: 'unavailable', message: expect.stringContaining('Only the user can accept it.') as string }],
     [{ state: 'failed', message: 'broken' }, { state: 'unavailable', message: 'broken' }],
-    [{ state: 'unsupported' }, { state: 'unavailable', message: 'WASD Engine runs Unreal Engine on Macs with Apple silicon and on Windows PCs with an Intel or AMD processor.' }],
+    [{ state: 'unsupported' }, { state: 'unavailable', message: 'WASD Engine runs Unreal Engine on Macs with Apple silicon and macOS 14 or later, and on Windows PCs with an Intel or AMD processor.' }],
   ])('puts %o as %o', async (status, expected) => {
     expect(await unrealMcpProvider({} as never, () => Promise.resolve(status), '5.9').status(going)).toEqual(expected)
   })

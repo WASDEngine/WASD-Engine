@@ -15,8 +15,17 @@
   overflow-wrap: anywhere;
 }
 
+/* On a line of its own, under what the user can do. */
+.refusal {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-state-error-primary);
+}
+
 /* A build's errors can run long; the hover text holds all of them. */
-.status[data-state='failed'] .text {
+.status[data-state='failed'] .text,
+.refusal {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;

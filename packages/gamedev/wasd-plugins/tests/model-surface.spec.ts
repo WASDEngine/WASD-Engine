@@ -48,6 +48,13 @@ it('pins the tool declarations and instructions connected agents read', () => {
   expect(provider.instructions).toMatchSnapshot('connected instructions')
 })
 
+it('has agents record the game without Godot\'s tools for running it, which they have only while the user builds with Godot', () => {
+  const { instructions } = wasdMcpProvider(wasdToolDefinitions(HOST, LENGTHS, 'connected'), { claim: () => Promise.resolve() }, EXPLORE)
+  const recording = declarations('session').find(tool => tool.name === 'wasd_record_preview')?.description
+  for (const text of [instructions, recording]) expect(text).not.toMatch(/godot_(?:run|control)/u)
+  expect(recording).toContain('Without a running game, the recording starts the game')
+})
+
 it('pins the share section a Session\'s agent reads', () => {
   expect(sharePrompt(EXPLORE)).toMatchSnapshot('share section')
 })

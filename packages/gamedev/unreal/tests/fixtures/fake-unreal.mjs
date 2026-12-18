@@ -8,8 +8,9 @@
 // - `dotnet` runs Unreal's build tools, which go by the name of their library: `AutomationTool.dll` compiles the plugin
 //   (`plugin`) or packages a game (`package`), and `UnrealBuildTool.dll` compiles a project's code (`build`). Each prints
 //   its `stdout`, waits `delayMs`, writes what Unreal would unless `makes` is false, and exits with `exitCode`.
-// - `UnrealEditor-Cmd` is a game with `-game` and the editor without: each prints its `stdout`, then either exits with
-//   `exitBeforeHello` or connects, says hello, and answers requests as its section says.
+// - `UnrealEditor-Cmd` is a game with `-game` and the editor without: each prints its `stdout`, with `-stdout` as Unreal
+//   prints its log, then either exits with `exitBeforeHello` or connects, says hello, and answers requests as its section
+//   says.
 import { once } from 'node:events'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
@@ -23,8 +24,9 @@ const record = entry => appendFileSync(join(folder, 'fake.log'), `${JSON.stringi
 const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))
 const print = text => new Promise(resolve => process.stdout.write(text, resolve))
 const option = name => args.find(arg => arg.startsWith(`-${name}=`))?.slice(name.length + 2)
+const log = async (text) => { if (text !== undefined && args.includes('-stdout')) await print(text) }
 
-const ENV = /^(?:DOTNET_(?:ROOT|ROLL_FORWARD|gcServer)|UBT_EXTRA_ARGS|VSLANG|DEVELOPER_DIR|uebp_\w+)$/u
+const ENV = /^(?:DOTNET_(?:ROOT|ROLL_FORWARD|gcServer)|UBT_EXTRA_ARGS|UE_AGENT_MODE(?:_PARENT)?|VSLANG|DEVELOPER_DIR|uebp_\w+)$/u
 record({ program, args, ...dotnet ? { env: Object.fromEntries(Object.entries(process.env).filter(([name]) => ENV.test(name))) } : {} })
 
 /** Print, wait, and end as a section of the config says; `make` writes the files of a program that succeeded. */
@@ -73,7 +75,7 @@ function codeReply(section, message) {
 }
 
 async function runEditor(section = {}) {
-  if (section.stdout !== undefined) await print(section.stdout)
+  await log(section.stdout)
   if (section.exitBeforeHello !== undefined) process.exit(section.exitBeforeHello)
   const { socket, json, listen } = await connect()
   if (section.ignoresQuit !== true) socket.on('close', () => process.exit(0))
@@ -108,11 +110,12 @@ async function runEditor(section = {}) {
 }
 
 async function runGame(section = {}) {
-  if (section.stdout !== undefined) await print(section.stdout)
+  await log(section.stdout)
   if (section.exitBeforeHello !== undefined) process.exit(section.exitBeforeHello)
   const { socket, send, json, listen } = await connect()
   const size = { width: Number(option('ResX')), height: Number(option('ResY')) }
-  const status = () => json({ type: 'status', frame: 1, fps: 60, paused: false, scene: section.scene ?? '/Game/Map', mouseMode: 2, ...size, droppedLogs: 0 })
+  const { paused = false, late = false } = section
+  const status = () => json({ type: 'status', frame: 1, fps: 60, paused, scene: section.scene ?? '/Game/Map', mouseMode: 2, ...size, droppedLogs: 0 })
   json({
     type: 'hello', protocol: 3, token: option('WasdToken'), pid: process.pid, godot: 'Unreal Engine 5.9.0', project: 'Fake', mainScene: '',
     displayServer: 'embedded', renderingDriver: 'Metal', renderingMethod: 'SM6', ...size, layer: { context: 7, scale: 1 },
@@ -122,9 +125,13 @@ async function runGame(section = {}) {
   listen(async (message) => {
     record({ game: option('WasdPort'), request: message })
     const answer = fields => json({ type: 'result', id: message.id, ok: true, ...fields })
-    if (section.exitOn === message.type) {
-      await print('LogGame: Error: the game fell over\n')
+    if (section.exitOn === message.type || message[section.exitOn] !== undefined) {
+      await log('LogGame: Error: the game fell over\n')
       process.exit(3)
+    }
+    if (section.hangOn === message.type) {
+      process.on('SIGTERM', () => {})
+      return await log('LogMac: Error: appError called: Fatal error: the bridge fell\nLogMac: === Critical error: ===\nSIGSEGV\nLogMac: 0x1 Race.dylib!ARacer::Drive()\n')
     }
     if (section.silentOn === message.type) return
     if (section.refuses?.[message.type] !== undefined) return json({ type: 'result', id: message.id, ok: false, error: section.refuses[message.type] })
@@ -134,8 +141,8 @@ async function runGame(section = {}) {
         json({ type: 'exit', cause: 'host' })
         socket.end()
         return process.exit(0)
-      case 'input': return answer({ events: message.events.length, frames: 6, seconds: 0.1, frame: 7, timedOut: section.late === true, cancelled: false })
-      case 'wait': return answer({ frames: message.frames ?? 6, seconds: message.seconds ?? 0.1, frame: 13, paused: false, timedOut: section.late === true, cancelled: false })
+      case 'input': return answer({ events: message.events.length - (late ? 1 : 0), frames: 6, seconds: message.events[0].wait ?? 0.1, frame: 7, timedOut: late, cancelled: false })
+      case 'wait': return answer({ frames: message.frames ?? 6, seconds: message.seconds ?? 0.1, frame: 13, paused, timedOut: late, cancelled: false })
       case 'eval': return answer(codeReply(section, message))
       case 'screenshot': {
         const picture = readFileSync(join(folder, 'picture.jpg'))

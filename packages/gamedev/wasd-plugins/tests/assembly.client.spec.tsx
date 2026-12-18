@@ -233,6 +233,8 @@ it('registers the Launch page tab with its guide card, opens it for a Session\'s
   ]
   expect(registered()).toBe(LAUNCH_TAB_ID)
   expect(c.ctx.sidebarRightTabs.get(LAUNCH_TAB_KIND)?.title(`sidebar://${LAUNCH_TAB_KIND}`)).toBe(en['launch.tabTitle'])
+  // A game that plays in the page stays loaded while another tab shows.
+  expect(c.ctx.sidebarRightTabs.get(LAUNCH_TAB_KIND)?.keepMounted).toBe(true)
   expect(guide()).toEqual([['launch-page', 4, en['launch.guideTitle'], en['launch.guideDescription']]])
   expect(seats()).toEqual([LAUNCH_TAB_ID, LAUNCH_TAB_ID])
   const opened = vi.spyOn(c.ctx.sidebarRight, 'openTabIn')
@@ -248,6 +250,42 @@ it('registers the Launch page tab with its guide card, opens it for a Session\'s
   const before = face.hooks.revision.getSnapshot()
   face.refresh()
   expect(face.hooks.revision.getSnapshot()).toBe(before + 1)
+  // So does a sign-in, a sign-out, or another account, but neither news of the same account nor a lost connection to it.
+  const account = c.ctx.accountUi.getSnapshot()
+  c.ctx.emit('account-ui/change', account, false)
+  c.ctx.emit('account-ui/change', { ...account, failed: true }, true)
+  expect(face.hooks.revision.getSnapshot()).toBe(before + 1)
+  c.ctx.emit('account-ui/change', { ...account, failed: false }, true)
+  expect(face.hooks.revision.getSnapshot()).toBe(before + 2)
+  // A new version of a live game asks the agent for a release that names no visibility; publishing a game names the user's.
+  const prompt = vi.fn((_content: readonly { readonly text: string }[]) => Promise.resolve({ ok: true, value: { accepted: true } }))
+  vi.spyOn(c.ctx.sessions, 'binding').mockReturnValue({ session: { beginSubmission: () => ({ requestId: 'request-1' }), prompt } } as never)
+  const asked = () => prompt.mock.lastCall?.[0].map(part => part.text)
+  await expect(face.publish(sessionId, undefined, 'linked')).resolves.toBeUndefined()
+  expect(asked()).toEqual([`${en['share.prompt'].replace('{arguments}', '{"web":true}')}\n\n${en['share.promptKeepVisibility']}`])
+  await expect(face.publish(brandString<SessionId>('session-2'), 'private', 'new')).resolves.toBeUndefined()
+  expect(asked()).toEqual([en['share.promptNewGame'].replace('{arguments}', '{"visibility":"private","web":true,"new_game":true}')])
+  mock.unary('wasdPlugins/setVisibility', { ok: true, value: { ok: false, reason: 'gone' } })
+  await expect(face.setVisibility('/games/neon', 'private')).resolves.toEqual({ ok: false, reason: 'gone' })
+  // A change whose answer the window never got may have been made.
+  mock.unary('wasdPlugins/setVisibility', { ok: false, error: { code: 'connection-lost', message: 'The Host is not reachable.' } })
+  await expect(face.setVisibility('/games/neon', 'private')).resolves.toEqual({ ok: false, reason: 'unknown', message: 'The Host is not reachable.' })
+  mock.unary('wasdPlugins/launchPage', { ok: false, error: { code: 'connection-lost', message: 'The Host is not reachable.' } })
+  await expect(face.readPage('/games/neon')).resolves.toEqual({ error: 'The Host is not reachable.' })
+  // The game's page opens in a new browser tab, or beside the Session in a window with Browser tabs.
+  const url = 'https://site.test/games/neon-drift-ab12'
+  const windowOpen = vi.spyOn(window, 'open').mockReturnValue(null)
+  face.openPage(sessionId, url)
+  expect(windowOpen).toHaveBeenCalledExactlyOnceWith(url, '_blank', 'noopener,noreferrer')
+  opened.mockReturnValue(undefined)
+  vi.spyOn(c.ctx.sidebarRightTabs, 'get').mockReturnValueOnce({} as never)
+  face.openPage(sessionId, url)
+  expect(opened).toHaveBeenLastCalledWith(sessionId, 'browser', { params: { url } })
+  expect(windowOpen).toHaveBeenCalledOnce()
+  // A Host that ends the stream of changes for good is in the log.
+  const warn = vi.spyOn(c.ctx.logger, 'warn').mockImplementation(() => {})
+  c.mock.streams.end('wasdPlugins/launchPageChanges')
+  await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith('wasd-plugins: the launch page stream stopped', expect.any(Error)) })
   await c.unload(SELF)
   expect(registered()).toBeUndefined()
   expect(guide()).toEqual([])

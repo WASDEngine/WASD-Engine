@@ -55,8 +55,13 @@ export interface FakeUnrealConfig {
     readonly logs?: readonly FakeLogEntry[]
     readonly logsOn?: Readonly<Record<string, readonly FakeLogEntry[]>>
     readonly refuses?: Readonly<Record<string, string>>
+    /** The type of the request at which it crashes, or a field that only such a request has. */
     readonly exitOn?: string
+    /** The type of the request at which it logs a crash and then hangs, also once it is asked to end. */
+    readonly hangOn?: string
     readonly silentOn?: string
+    readonly paused?: boolean
+    /** Whether waits and input reach their real-time limit, input before its last event. */
     readonly late?: boolean
     readonly code?: FakeCode
   }

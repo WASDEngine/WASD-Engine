@@ -2,8 +2,8 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
-import { describe, expect, it } from 'vitest'
-import { text } from './composition.ts'
+import { describe, expect, it, vi } from 'vitest'
+import { callTool, text } from './composition.ts'
 import type { FakeUnrealConfig } from './fake-unreal.ts'
 import { writeFiles } from './scratch.ts'
 import { studio, type Studio } from './studio.ts'
@@ -25,6 +25,11 @@ async function withEditor(editor: FakeUnrealConfig['editor'] = {}, ...options: [
   await writeFiles(made.work, { 'Race.uproject': '{}' })
   return made
 }
+
+/** A picture as the editor's tools return it. */
+const picture = async (width: number, height: number): Promise<object> => ({
+  mimeType: 'image/png', data: (await sharp({ create: { width, height, channels: 3, background: '#00ff00' } }).png().toBuffer()).toString('base64'),
+})
 
 async function failure(made: Studio, name: string, args: Record<string, unknown> = {}): Promise<string> {
   const result = await made.call(name, args)
@@ -90,32 +95,50 @@ describe('unreal_edit', () => {
     expect(await made.requests('tool')).toEqual([])
   })
 
-  it('shows the pictures that a tool returns, shrunk to what agents see', async () => {
-    const picture = async (width: number, height: number): Promise<object> => ({
-      mimeType: 'image/png', data: (await sharp({ create: { width, height, channels: 3, background: '#00ff00' } }).png().toBuffer()).toString('base64'),
-    })
+  it('shows the first pictures of an edit, numbered as it attaches them and shrunk to what agents see', async () => {
     const small = await picture(8, 4)
     const tools = {
       'Looks.CaptureToolset.One': { value: { image: await picture(3000, 1500), label: 'wide' } },
-      'Looks.CaptureToolset.Many': { value: [small, small, small, small, small] },
+      'Looks.CaptureToolset.Many': { value: [small, small] },
       'Looks.CaptureToolset.List': { value: [null, 5, { mimeType: 'text/plain', data: 'x' }] },
       // JSON without the editor's usual wrapper.
       'Looks.CaptureToolset.Plain': { value: '["bare"]' },
     }
-    const calls = [{ tool: 'CaptureToolset.One' }, { tool: 'CaptureToolset.Many' }, { tool: 'CaptureToolset.List' }, { tool: 'CaptureToolset.Plain' }]
+    const calls = ['One', 'Many', 'List', 'Plain', 'Many', 'One'].map(name => ({ tool: `CaptureToolset.${name}` }))
     const made = await withEditor({ tools })
     const result = await made.call('unreal_edit', { calls })
     expect(text(result)).toBe([
       '1. Looks.CaptureToolset.One: {"image":"picture 1","label":"wide"}',
-      '2. Looks.CaptureToolset.Many: ["picture 1","picture 2","picture 3","picture 4","picture 5"] 1 picture is not shown.',
+      '2. Looks.CaptureToolset.Many: ["picture 2","picture 3"]',
       '3. Looks.CaptureToolset.List: [null,5,{"mimeType":"text/plain","data":"x"}]',
       '4. Looks.CaptureToolset.Plain: ["bare"]',
+      '5. Looks.CaptureToolset.Many: ["picture 4","picture not shown"] An edit shows 4 pictures at most.',
+      '6. Looks.CaptureToolset.One: {"image":"picture not shown","label":"wide"} An edit shows 4 pictures at most.',
     ].join('\n'))
-    expect(result.content).toHaveLength(6)
+    expect(result.content).toHaveLength(5)
     const sizes = await Promise.all(made.images.map(async ({ data }) => await sharp(data).metadata()))
-    expect(sizes.map(({ width, height }) => [width, height])).toEqual([[1516, 758], [8, 4], [8, 4], [8, 4], [8, 4]])
+    expect(sizes.map(({ width, height }) => [width, height])).toEqual([[1516, 758], [8, 4], [8, 4], [8, 4]])
     const blind = await withEditor({ tools }, { vision: false })
-    expect(text(await blind.call('unreal_edit', { calls: calls.slice(0, 2) }))).toContain('"picture 5"] 5 pictures are not shown.')
+    expect(text(await blind.call('unreal_edit', { calls: calls.slice(0, 2) }))).toBe([
+      '1. Looks.CaptureToolset.One: {"image":"picture not shown","label":"wide"}', '2. Looks.CaptureToolset.Many: ["picture not shown","picture not shown"]',
+    ].join('\n'))
+  })
+
+  it('sends the editor nothing more once the caller is gone, also while it stores a picture', async () => {
+    const made = await withEditor({ tools: { 'Looks.CaptureToolset.One': { value: await picture(8, 4) }, 'Looks.CaptureToolset.Done': {} } })
+    const caller = new AbortController()
+    const { attachments } = made.ctx
+    const store = attachments.saveImage.bind(attachments)
+    vi.spyOn(attachments, 'saveImage').mockImplementation(async (input) => {
+      caller.abort(new Error('never mind'))
+      return await store(input)
+    })
+    const edit = await callTool(made, 'unreal_edit', { calls: [{ tool: 'CaptureToolset.One' }, { tool: 'CaptureToolset.Done' }] }, caller.signal)
+    expect(edit.error?.info?.code).toBe('ABORTED')
+    // The editor answers in order, so it has seen everything that was sent before this.
+    await made.call('unreal_python', { code: '1', save: false })
+    const asked = (await made.records()).flatMap(({ request }) => request === undefined ? [] : [request])
+    expect(asked.map(({ type, tool: name }) => name ?? type)).toEqual(['tools', 'Looks.CaptureToolset.One', 'eval'])
   })
 
   it('reports an editor that ends, and changes that it cannot save', async () => {
@@ -156,6 +179,6 @@ describe('unreal_package', () => {
     expect(text(await made.call('unreal_package', { configuration: 'development', folder: 'out' }))).toBe(`Packaged the game: ${made.work}/out/Race.app`)
     expect(await readFile(join(made.work, 'out', 'Race.app', 'Contents', 'game'), 'utf8')).toBe('Development')
     await made.configure({ package: { exitCode: 25, stdout: 'ERROR: Cook failed.\n' } })
-    expect(await failure(made, 'unreal_package')).toBe('Error: Packaging Race failed:\nERROR: Cook failed.')
+    expect(await failure(made, 'unreal_package', { folder: 'failed' })).toBe('Error: Packaging Race failed:\nERROR: Cook failed.')
   })
 })

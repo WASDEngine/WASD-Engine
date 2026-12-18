@@ -3,15 +3,17 @@
  * the project's first release, and after WASD Engine took its game down, the bar offers the two ways to publish the game,
  * on the Explore page or with a private link, each a button that asks the Session's agent for a release. Once the game is
  * live, it moves the game between Explore and a private link after the user confirms in the bar what that does to the
- * link, lists where the latest version's builds stand, and asks the agent for a new version. While a release runs, the
- * bar says so in place of its buttons' outcome.
+ * link, lists where the latest version's builds stand, and asks the agent for a new version. From the press of such a
+ * button until the agent is done with the request, the buttons that ask for a release are closed and the bar says that it
+ * was asked; while a release runs, it says that instead.
  */
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   Button, IconGlobeOutlineRegular, IconLinkOutlineRegular, IconLoadingOutlineRegular, IconSendOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
-  WasdDesktopPlatform, WasdDownloadStatus, WasdLaunchGame, WasdLaunchPageView, WasdLaunchSource, WasdVisibility, WasdVisibilityRefusal,
+  WasdDesktopPlatform, WasdDownloadStatus, WasdLaunchGame, WasdLaunchPageView, WasdPublishedPage, WasdVisibility, WasdVisibilityChange,
+  WasdVisibilityRefusal,
 } from '../types.ts'
 import type { ReleaseTarget } from './ExportShareButton.tsx'
 import type { LaunchTabProps, Translate } from './launch-view.ts'
@@ -44,11 +46,13 @@ const DOWNLOAD_STATES: Readonly<Record<WasdDownloadStatus, WasdPluginsUiKey>> = 
   failed: 'launch.downloadFailed',
 }
 
-const REFUSALS: Readonly<Record<Exclude<WasdVisibilityRefusal['reason'], 'failed'>, WasdPluginsUiKey>> = {
+const REFUSALS: Readonly<Record<WasdVisibilityRefusal['reason'], WasdPluginsUiKey>> = {
   'signed-out': 'launch.refusedSignedOut',
   expired: 'launch.refusedExpired',
   releasing: 'launch.refusedReleasing',
   gone: 'launch.refusedGone',
+  failed: 'launch.refusedFailed',
+  unknown: 'launch.refusedUnknown',
 }
 
 /**
@@ -66,35 +70,38 @@ export function LaunchControls(props: ControlsProps): ReactNode {
       break
     }
     case 'taken-down':
-      content = <PublishControls {...props} heading={t('launch.takenDownNew')} releasing={false} target="new" />
+      content = <PublishControls {...props} heading={t('launch.takenDownNew')} releasing={view.releasing} target="new" />
       break
     case 'published':
-      content = <LiveControls {...props} game={view.game} source={view.source} releasing={view.releasing} />
+      content = <LiveControls {...props} page={view} />
       break
   }
   return <section className={css.controls} aria-label={t('launch.controls')}>{content}</section>
 }
 
-/** What a request to the Session's agent came to: none yet, queued, or why it was not sent. */
-type Asked = { readonly state: 'idle' | 'sending' | 'sent' } | { readonly state: 'failed'; readonly message: string }
-
 /**
- * Ask the Session's agent for a release and follow the request.
- * @param publish - sends the request.
- * @param sessionId - the Session.
- * @returns the request's state and the function that sends one.
+ * Ask the Session's agent for a release.
+ * @param props - the Session, the Sessions whose agent is not done with a request, and the function that sends one.
+ * @param releasing - whether a release runs.
+ * @param version - the live version; undefined without a live game.
+ * @returns whether the agent is not done with a request, why the last one was not sent, until the next one or until a
+ * release starts or ends, and the function that sends one.
  */
-function useAsk(publish: LaunchTabProps['publish'], sessionId: LaunchTabProps['sessionId']) {
-  const [asked, setAsked] = useState<Asked>({ state: 'idle' })
-  const mounted = useRef(true)
-  useEffect(() => () => { mounted.current = false }, [])
-  const ask = useCallback((visibility: WasdVisibility, target: ReleaseTarget) => {
-    setAsked({ state: 'sending' })
-    void publish(sessionId, visibility, target).then((failure) => {
-      if (mounted.current) setAsked(failure === undefined ? { state: 'sent' } : { state: 'failed', message: failure })
-    })
+function useAsk(
+  { publish, sessionId, useRequests }: Pick<LaunchTabProps, 'publish' | 'sessionId' | 'useRequests'>, releasing: boolean, version?: number,
+) {
+  const asked = useRequests(sessions => sessions.has(sessionId))
+  const [failure, setFailure] = useState<string>()
+  const [seen, setSeen] = useState({ releasing, version })
+  if (seen.releasing !== releasing || seen.version !== version) {
+    setSeen({ releasing, version })
+    setFailure(undefined)
+  }
+  const ask = useCallback((visibility: WasdVisibility | undefined, target: ReleaseTarget) => {
+    setFailure(undefined)
+    void publish(sessionId, visibility, target).then(setFailure)
   }, [publish, sessionId])
-  return { asked, ask }
+  return { asked, failure, ask }
 }
 
 /** One way to publish: who finds the game, and its copy. */
@@ -122,8 +129,8 @@ function PublishControls(props: ControlsProps & {
   readonly releasing: boolean
   readonly target: ReleaseTarget
 }): ReactNode {
-  const { heading, releasing, target, publish, sessionId, t } = props
-  const { asked, ask } = useAsk(publish, sessionId)
+  const { heading, releasing, target, t } = props
+  const { asked, failure, ask } = useAsk(props, releasing)
   return (
     <>
       <p className={css.heading}>{heading}</p>
@@ -132,25 +139,26 @@ function PublishControls(props: ControlsProps & {
         : (
           <div className={css.options}>
             {PUBLISH_CHOICES.map(choice => (
-              <PublishOption key={choice.visibility} choice={choice} target={target} busy={asked.state === 'sending'} ask={ask} t={t} />
+              <PublishOption key={choice.visibility} choice={choice} target={target} asked={asked} ask={ask} t={t} />
             ))}
           </div>
         )}
-      {!releasing && asked.state === 'sent' && <p className={css.notice} role="status">{t('launch.asked')}</p>}
-      {asked.state === 'failed' && <p className={css.warning} role="alert">{t('launch.askFailed', { message: asked.message })}</p>}
+      {!releasing && asked && <p className={css.notice} role="status">{t('launch.asked')}</p>}
+      {failure !== undefined && <p className={css.warning} role="alert">{t('launch.askFailed', { message: failure })}</p>}
     </>
   )
 }
 
 /**
  * One way to publish: its button, which asks the Session's agent for a release, over what it means.
- * @param props - the way, the game a release goes to, whether a request is under way, the request, and copy.
+ * @param props - the way, the game a release goes to, whether the agent is not done with an earlier request, the request,
+ * and copy.
  * @returns the option.
  */
-function PublishOption({ choice, target, busy, ask, t }: {
+function PublishOption({ choice, target, asked, ask, t }: {
   readonly choice: PublishChoice
   readonly target: ReleaseTarget
-  readonly busy: boolean
+  readonly asked: boolean
   readonly ask: (visibility: WasdVisibility, target: ReleaseTarget) => void
   readonly t: Translate
 }): ReactNode {
@@ -163,7 +171,7 @@ function PublishOption({ choice, target, busy, ask, t }: {
         variant={visibility === 'public' ? 'primary' : 'outline'}
         size="sm"
         icon={<Icon size={14} />}
-        disabled={busy}
+        disabled={asked}
         onClick={choose}
         aria-describedby={id}
       >
@@ -183,42 +191,63 @@ function Status({ label }: { readonly label: string }): ReactNode {
   return <p className={css.status} role="status"><IconLoadingOutlineRegular size={14} className={css.spinner} />{label}</p>
 }
 
-/** What the last visibility change came to. */
-type ChangeOutcome =
-  | { readonly state: 'changed'; readonly visibility: WasdVisibility; readonly title: string }
-  | ({ readonly state: 'refused' } & WasdVisibilityRefusal)
-
-/** The two visibilities, as the bar offers them, with what each means. */
+/** The two visibilities, as the bar offers them. */
 const VISIBILITY_CHOICES: ReadonlyArray<{
   readonly visibility: WasdVisibility
   readonly icon: typeof IconGlobeOutlineRegular
   readonly label: WasdPluginsUiKey
-  readonly hint: WasdPluginsUiKey
 }> = [
-  { visibility: 'public', icon: IconGlobeOutlineRegular, label: 'share.onExplore', hint: 'launch.exploreHint' },
-  { visibility: 'private', icon: IconLinkOutlineRegular, label: 'share.isPrivate', hint: 'launch.privateLiveHint' },
+  { visibility: 'public', icon: IconGlobeOutlineRegular, label: 'share.onExplore' },
+  { visibility: 'private', icon: IconLinkOutlineRegular, label: 'share.isPrivate' },
 ]
+
+/** What a visibility change came to, and whether the page was read again since. */
+interface Outcome {
+  readonly change: WasdVisibilityChange
+  readonly reread: boolean
+}
+
+/**
+ * Whether a page tells of something newer than what a visibility change came to: a release that runs, or, as the site
+ * has it, another version, link, or visibility, or that the reason the change was refused is over. The page is read again
+ * after every try, so Nothing changed stays for one page that shows the game as it was.
+ * @param outcome - what the change came to.
+ * @param before - the page until now.
+ * @param now - the page.
+ * @returns whether the outcome is over.
+ */
+function isOver({ change, reread }: Outcome, before: WasdPublishedPage, now: WasdPublishedPage): boolean {
+  if (now.releasing) return true
+  if (now.source.kind !== 'site') return false
+  const { version, url, visibility } = change.ok ? change.view.game : before.game
+  if (now.game.version !== version || now.game.url !== url || now.game.visibility !== visibility) return true
+  return !change.ok && (reread || change.reason !== 'failed')
+}
 
 /**
  * A live game's controls: who can find it, as a choice between Explore and a private link that the user confirms in
  * the bar since a game made private gets a new link, with Release a new version beside it; under them what the chosen
- * visibility means, or what a change or request came to; then, while no change waits for the user to confirm it, where
- * the latest version's builds stand. The choice is closed while a release runs and while the page is the project's
- * record rather than the site's.
- * @param props - the game, where its view came from, whether a release runs, and the tab's face.
+ * visibility means, or what a change or request came to, until the page tells of something newer; then, while no change
+ * waits for the user to confirm it, where the latest version's builds stand. The choice is closed while a release runs
+ * and while the page is the project's record rather than the site's.
+ * @param props - the page and the tab's face.
  * @returns the bar's content.
  */
-function LiveControls(props: ControlsProps & {
-  readonly game: WasdLaunchGame
-  readonly source: WasdLaunchSource
-  readonly releasing: boolean
-}): ReactNode {
-  const { game, source, releasing, folder, setVisibility, show, publish, sessionId, t } = props
+function LiveControls(props: ControlsProps & { readonly page: WasdPublishedPage }): ReactNode {
+  const { page, folder, setVisibility, show, t } = props
+  const { game, source, releasing } = page
   const id = useId()
-  const { asked, ask } = useAsk(publish, sessionId)
+  const { asked, failure, ask } = useAsk(props, releasing, game.version)
   const [chosen, setChosen] = useState<WasdVisibility>()
   const [changing, setChanging] = useState(false)
-  const [outcome, setOutcome] = useState<ChangeOutcome>()
+  const [outcome, setOutcome] = useState<Outcome>()
+  const [shown, setShown] = useState(page)
+  if (shown !== page) {
+    setShown(page)
+    if (outcome !== undefined) setOutcome(isOver(outcome, shown, page) ? undefined : { ...outcome, reread: true })
+    // The choice was made for the game that showed, not for another account's.
+    if (shown.game.url !== game.url) setChosen(undefined)
+  }
   const mounted = useRef(true)
   useEffect(() => () => { mounted.current = false }, [])
   const blocked = source.kind !== 'site' || releasing
@@ -226,6 +255,7 @@ function LiveControls(props: ControlsProps & {
   const selected = pending ?? game.visibility
   const cancel = useCallback(() => { setChosen(undefined) }, [])
   const confirm = useCallback(() => {
+    /* v8 ignore next -- the confirmation shows only while a change waits for it */
     if (pending === undefined) return
     setChanging(true)
     setOutcome(undefined)
@@ -233,35 +263,27 @@ function LiveControls(props: ControlsProps & {
       if (!mounted.current) return
       setChanging(false)
       setChosen(undefined)
-      if (change.ok) {
-        show(change.view)
-        setOutcome({ state: 'changed', visibility: pending, title: game.title })
-        return
-      }
-      setOutcome(change.reason === 'failed'
-        ? { state: 'refused', reason: 'failed', message: change.message }
-        : { state: 'refused', reason: change.reason })
+      if (change.ok) show(change.view)
+      setOutcome({ change, reread: false })
     })
-  }, [folder, game.title, pending, setVisibility, show])
-  const releaseNew = useCallback(() => { ask(game.visibility, 'linked') }, [ask, game.visibility])
+  }, [folder, pending, setVisibility, show])
+  // A release that named the visibility would undo a change the user makes before the agent releases.
+  const releaseNew = useCallback(() => { ask(undefined, 'linked') }, [ask])
   const disabled = blocked || changing
   const lines: ReactNode[] = []
   if (changing) lines.push(<Status key="changing" label={t('launch.changing')} />)
-  else if (outcome !== undefined) lines.push(<ChangeOutcomeLine key="outcome" outcome={outcome} t={t} />)
+  else if (outcome !== undefined) lines.push(<ChangeOutcome key="outcome" change={outcome.change} t={t} />)
   if (releasing) lines.push(<Status key="releasing" label={t('launch.releasingUpdate')} />)
-  else if (asked.state === 'sent') lines.push(<p key="asked" className={css.notice} role="status">{t('launch.askedUpdate')}</p>)
-  if (asked.state === 'failed') {
-    lines.push(<p key="failed" className={css.warning} role="alert">{t('launch.askFailed', { message: asked.message })}</p>)
+  else if (asked) lines.push(<p key="asked" className={css.notice} role="status">{t('launch.askedUpdate')}</p>)
+  if (failure !== undefined) {
+    lines.push(<p key="failed" className={css.warning} role="alert">{t('launch.askFailed', { message: failure })}</p>)
   }
-  const hint = VISIBILITY_CHOICES.find(choice => choice.visibility === selected)?.hint
   // Under the choice: the confirmation of a change, else what a change or request came to, else what the choice means.
-  let under: ReactNode = null
+  let under: ReactNode = <p className={css.hint}>{t(selected === 'private' ? 'launch.privateLiveHint' : 'launch.exploreHint')}</p>
   if (pending !== undefined) {
     under = <ConfirmChange visibility={pending} title={game.title} changing={changing} cancel={cancel} confirm={confirm} t={t} />
   } else if (lines.length > 0) {
     under = lines
-  } else if (hint !== undefined) {
-    under = <p className={css.hint}>{t(hint)}</p>
   }
   return (
     <>
@@ -297,7 +319,7 @@ function LiveControls(props: ControlsProps & {
           variant="outline"
           size="sm"
           icon={<IconSendOutlineRegular size={14} />}
-          disabled={releasing || asked.state === 'sending'}
+          disabled={releasing || asked}
           onClick={releaseNew}
         >
           {t('launch.releaseNew')}
@@ -347,18 +369,23 @@ function ConfirmChange({ visibility, title, changing, cancel, confirm, t }: {
 }
 
 /**
- * What the last visibility change came to.
- * @param props.outcome - the outcome.
+ * What the last visibility change came to: who can find the game now, with what the project could not record of it, or
+ * why nothing is known to have changed.
+ * @param props.change - the Host's answer.
  * @param props.t - copy.
- * @returns the line.
+ * @returns the lines.
  */
-function ChangeOutcomeLine({ outcome, t }: { readonly outcome: ChangeOutcome; readonly t: Translate }): ReactNode {
-  if (outcome.state === 'changed') {
-    const key = outcome.visibility === 'private' ? 'launch.nowPrivate' : 'launch.nowPublic'
-    return <p className={css.notice} role="status">{t(key, { title: outcome.title })}</p>
+function ChangeOutcome({ change, t }: { readonly change: WasdVisibilityChange; readonly t: Translate }): ReactNode {
+  if (!change.ok) {
+    return <p className={css.warning} role="alert">{t(REFUSALS[change.reason], 'message' in change ? { message: change.message } : {})}</p>
   }
-  const message = outcome.reason === 'failed' ? t('launch.refusedFailed', { message: outcome.message }) : t(REFUSALS[outcome.reason])
-  return <p className={css.warning} role="alert">{message}</p>
+  const { view: { game }, unrecorded } = change
+  return (
+    <>
+      <p className={css.notice} role="status">{t(game.visibility === 'private' ? 'launch.nowPrivate' : 'launch.nowPublic', { title: game.title })}</p>
+      {unrecorded !== undefined && <p className={css.warning} role="alert">{t('launch.unrecorded', { message: unrecorded })}</p>}
+    </>
+  )
 }
 
 /**

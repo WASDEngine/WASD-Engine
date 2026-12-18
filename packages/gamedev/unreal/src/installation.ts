@@ -7,18 +7,19 @@
  * with Blueprints alone.
  * @module @deepseek-ai/dsh-unreal/src/installation
  */
-import { cp, mkdir, mkdtemp, readFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { nodeDownloadHost, removeOldDownloads } from '@deepseek-ai/dsh-game-mcp/kit'
 import { z } from 'zod'
 import { buildToolFailure, runBuildTool } from './build-tools.ts'
 import { runCommand, untilAborted, type CommandHost, type CommandResult } from './command.ts'
 import { INSTALL_HELP, type DeveloperTools } from './developer-tools.ts'
 import { findEngine, type EngineSearch, type UnrealEngine } from './engine.ts'
 import { UNREAL_ERROR, UnrealError } from './errors.ts'
-import { exists, listFolder, moveFolder, parseJson, removeUnneeded } from './files.ts'
+import { exists, moveFolder, parseJson, removeUnneeded } from './files.ts'
 import { EPIC_TERMS, PLUGIN_FILE, type OwnBuildInstaller, type OwnBuildProgress } from './own-build.ts'
 import type { UnrealPlatform } from './platform.ts'
 
@@ -94,6 +95,9 @@ const AGREEMENT_FILE = 'agreement.json'
 
 const Agreement = z.object({ version: z.string() })
 
+/** Age from which a compiled plugin or the folder of a compilation counts as used by no other Host, in milliseconds. */
+const UNUSED_MS = 24 * 60 * 60 * 1000
+
 /** The 16 digits that name the plugin's source: the name of the folder that holds the source's copy. */
 function sourceDigits(source: string): string {
   return basename(dirname(source))
@@ -135,7 +139,7 @@ export class UnrealInstallation {
    */
   async view(): Promise<UnrealStatus> {
     const found = await this.look()
-    if (this.building === undefined) this.set(found.state === 'uncompiled' || found.state === 'downloadable' ? this.failure ?? found : found)
+    this.publish(found)
     this.watchForUser()
     const { ownBuild } = this.options
     if (found.state === 'missing' && found.needs === 'agreement' && found.bytes === undefined && ownBuild !== undefined) this.sizeDownload(ownBuild)
@@ -158,7 +162,7 @@ export class UnrealInstallation {
       } else if (found.state === 'downloadable' && ownBuild !== undefined) {
         this.building = this.settle(async () => { await this.download(ownBuild) })
         this.set({ state: 'installing', phase: 'downloading' })
-      } else this.set(found)
+      } else this.publish(found)
     }
     this.watchForUser()
     await untilAborted(this.building ?? Promise.resolve(), signal)
@@ -215,6 +219,16 @@ export class UnrealInstallation {
     const before = JSON.stringify(this.status)
     this.status = status
     if (JSON.stringify(status) !== before) for (const watcher of [...this.watchers]) watcher()
+  }
+
+  /**
+   * Publish what a look found, unless a compilation or a download runs, which publishes how it goes itself. Why the last
+   * one failed stays until the next, or until the user installs the engine or the compilers anew, which is worth another.
+   */
+  private publish(found: UnrealStatus): void {
+    if (this.building !== undefined) return
+    if (found.state === 'missing' || found.state === 'installing') this.failure = undefined
+    this.set(found.state === 'uncompiled' || found.state === 'downloadable' ? this.failure ?? found : found)
   }
 
   /** Look at the installation; what keeps it from looking, such as a full disk, is a status too. */
@@ -298,10 +312,11 @@ export class UnrealInstallation {
     const watch = async (): Promise<void> => {
       while (this.waitsForUser()) {
         await delay(this.options.checkIntervalMs, undefined, { signal })
-        this.set(await this.look())
+        this.publish(await this.look())
       }
       this.watching = false
-      if (this.options.wanted()) await this.install(signal)
+      // What another call installs, or could not install, is not tried again.
+      if (this.options.wanted() && this.building === undefined && this.failure === undefined) await this.install(signal)
     }
     watch().catch((_stopped: unknown) => {
       // Only the plugin's end rejects the watch; every other failure is a status.
@@ -346,29 +361,33 @@ export class UnrealInstallation {
     const source = await this.options.source()
     const root = join(dataRoot, 'plugin')
     await mkdir(root, { recursive: true })
+    // These are plugins for earlier engines and sources, and what compilations that were cut off left.
+    await removeOldDownloads(nodeDownloadHost, root, async name => (await stat(join(root, name))).mtimeMs < Date.now() - UNUSED_MS)
     const work = await mkdtemp(join(root, '.build-'))
-    // The build tool writes beside the source, so it gets a copy of its own.
-    await cp(source, join(work, 'source'), { recursive: true })
-    const result = await runBuildTool(commands, engine, {
-      tool: 'AutomationTool',
-      args: [
-        'BuildPlugin', `-Plugin=${join(work, 'source', PLUGIN_FILE)}`, `-Package=${join(work, 'out')}`,
-        `-HostPlatforms=${platform.name}`, '-NoTargetPlatforms', ...platform.pluginOptions, '-unattended', '-utf8output', '-nop4', '-WaitForUATMutex',
-      ],
-      cwd: homedir(),
-      logs: join(work, 'logs'),
-      timeoutMs,
-      signal: this.lifetime.signal,
-    })
-    if (result.timedOut) throw new Error(`Compiling WASD Engine's plugin for Unreal Engine took longer than ${Math.round(timeoutMs / 60_000)} minutes.`)
-    if (result.exitCode !== 0) throw new Error(`WASD Engine's plugin for Unreal Engine ${engine.version} did not compile:\n${buildToolFailure(engine, result)}`)
-    const folder = this.pluginFolder(engine, source)
-    await removeUnneeded(join(work, 'out', 'Intermediate'))
-    await removeUnneeded(folder)
-    await moveFolder(join(work, 'out'), folder)
-    // What is left are the compiler's own files and plugins for earlier engines and sources.
-    for (const { name } of await listFolder(root)) {
-      if (name !== basename(folder)) await removeUnneeded(join(root, name))
+    try {
+      // The build tool writes beside the source, so it gets a copy of its own.
+      await cp(source, join(work, 'source'), { recursive: true })
+      const result = await runBuildTool(commands, engine, {
+        tool: 'AutomationTool',
+        args: [
+          'BuildPlugin', `-Plugin=${join(work, 'source', PLUGIN_FILE)}`, `-Package=${join(work, 'out')}`,
+          `-HostPlatforms=${platform.name}`, '-NoTargetPlatforms', ...platform.pluginOptions, '-unattended', '-utf8output', '-nop4', '-WaitForUATMutex',
+        ],
+        cwd: homedir(),
+        logs: join(work, 'logs'),
+        timeoutMs,
+        signal: this.lifetime.signal,
+      })
+      if (result.timedOut) throw new Error(`Compiling WASD Engine's plugin for Unreal Engine took longer than ${Math.round(timeoutMs / 60_000)} minutes.`)
+      if (result.exitCode !== 0) throw new Error(`WASD Engine's plugin for Unreal Engine ${engine.version} did not compile:\n${buildToolFailure(engine, result)}`)
+      const folder = this.pluginFolder(engine, source)
+      // Another Host that compiled the same meanwhile may run it already.
+      if (await exists(join(folder, PLUGIN_FILE), 'file')) return
+      await removeUnneeded(join(work, 'out', 'Intermediate'))
+      await removeUnneeded(folder)
+      await moveFolder(join(work, 'out'), folder)
+    } finally {
+      await removeUnneeded(work)
     }
   }
 }
@@ -381,7 +400,8 @@ export class UnrealInstallation {
  */
 export function statusMessage(status: Exclude<UnrealStatus, { readonly state: 'ready' }>, version: string): string {
   switch (status.state) {
-    case 'unsupported': return 'WASD Engine runs Unreal Engine on Macs with Apple silicon and on Windows PCs with an Intel or AMD processor.'
+    case 'unsupported':
+      return 'WASD Engine runs Unreal Engine on Macs with Apple silicon and macOS 14 or later, and on Windows PCs with an Intel or AMD processor.'
     case 'installing': return INSTALLING[status.phase].replace('{version}', version)
     case 'uncompiled': return PREPARING
     case 'downloadable': return 'WASD Engine is about to download Unreal Engine; try again in a few minutes.'

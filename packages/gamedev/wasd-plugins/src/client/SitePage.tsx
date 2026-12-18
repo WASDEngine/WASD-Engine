@@ -22,12 +22,24 @@ export type SitePageContent =
   | { readonly kind: 'draft'; readonly title?: string }
   | { readonly kind: 'taken-down' }
 
-/** The game frame's sandbox, as the site's page sandboxes the games it plays. */
-export const FRAME_SANDBOX = 'allow-scripts allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals '
+/** The sandbox that the site's page gives every game's frame. */
+const FRAME_SANDBOX = 'allow-scripts allow-pointer-lock allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals '
   + 'allow-downloads allow-orientation-lock allow-presentation'
 
 /** The game frame's permissions: the site's, without the microphone, which voice chat asks for on the site alone. */
-export const FRAME_ALLOW = 'fullscreen; autoplay; gamepad; clipboard-write; screen-wake-lock; xr-spatial-tracking'
+const FRAME_ALLOW = 'fullscreen; autoplay; gamepad; clipboard-write; screen-wake-lock; xr-spatial-tracking'
+
+/**
+ * The sandbox of a game's frame. As on the site, a game served from an origin of its own keeps that origin, which it
+ * loads its files from and keeps its saves in; a game served from the app's own origin runs without it, so it cannot
+ * reach the app.
+ * @param playUrl - the address of the game's Web build.
+ * @returns the sandbox's flags.
+ */
+function frameSandbox(playUrl: string): string {
+  const separate = URL.canParse(playUrl) && new URL(playUrl).origin !== window.location.origin
+  return separate ? `${FRAME_SANDBOX} allow-same-origin` : FRAME_SANDBOX
+}
 
 /** How many gradients the site draws covers on, which a game's title picks one of. */
 const ART_HUES = 8
@@ -52,7 +64,7 @@ const CRC_TABLE: readonly number[] = Array.from({ length: 256 }, (_, value) => {
  */
 export function artHue(title: string): number {
   let crc = 0xFFFFFFFF
-  for (const byte of new TextEncoder().encode(title)) crc = (CRC_TABLE[(crc ^ byte) & 0xFF] ?? 0) ^ (crc >>> 8)
+  for (const byte of new TextEncoder().encode(title)) crc = (CRC_TABLE[(crc ^ byte) & 0xFF] as number) ^ (crc >>> 8)
   return ((crc ^ 0xFFFFFFFF) >>> 0) % ART_HUES
 }
 
@@ -73,19 +85,21 @@ function countText(count: number, one: WasdPluginsUiKey, other: WasdPluginsUiKey
 /**
  * Render the site's page of a game.
  * @param props.content - what the page shows.
+ * @param props.playing - receives whether a game plays in the page.
  * @param props.copyText - puts the page's link on the clipboard.
  * @param props.t - copy.
  * @returns the page.
  */
-export function SitePage({ content, copyText, t }: {
+export function SitePage({ content, playing, copyText, t }: {
   readonly content: SitePageContent
+  readonly playing: RefObject<boolean>
   readonly copyText: (text: string) => Promise<boolean>
   readonly t: Translate
 }): ReactNode {
   return (
     <div className={css.site}>
       <SiteNav t={t} />
-      {content.kind === 'taken-down' ? <TakenDown t={t} /> : <GamePage content={content} copyText={copyText} t={t} />}
+      {content.kind === 'taken-down' ? <TakenDown t={t} /> : <GamePage content={content} plays={playing} copyText={copyText} t={t} />}
     </div>
   )
 }
@@ -146,12 +160,14 @@ function TakenDown({ t }: { readonly t: Translate }): ReactNode {
 /**
  * The page of a released game, or of a project before its first release.
  * @param props.content - the game or the project.
+ * @param props.plays - receives whether the game plays.
  * @param props.copyText - puts the page's link on the clipboard.
  * @param props.t - copy.
  * @returns the page.
  */
-function GamePage({ content, copyText, t }: {
+function GamePage({ content, plays, copyText, t }: {
   readonly content: Extract<SitePageContent, { readonly kind: 'game' | 'draft' }>
+  readonly plays: RefObject<boolean>
   readonly copyText: (text: string) => Promise<boolean>
   readonly t: Translate
 }): ReactNode {
@@ -161,18 +177,28 @@ function GamePage({ content, copyText, t }: {
   const latest = releases.find(release => release.version === game?.version)
   const [selected, setSelected] = useState<number>()
   const [playing, setPlaying] = useState(false)
+  const [shown, setShown] = useState({ version: game?.version, url: game?.url })
+  // Another version or link starts the page over at its latest version.
+  if (shown.version !== game?.version || shown.url !== game?.url) {
+    setShown({ version: game?.version, url: game?.url })
+    setSelected(undefined)
+    setPlaying(false)
+  }
   const frame = useRef<HTMLIFrameElement>(null)
-  const current = releases.find(release => release.version === selected) ?? latest
+  const chosen = releases.find(release => release.version === selected)
+  const current = chosen ?? latest
+  // A page without the build that plays, such as the project's record while the app is signed out, ends the game, so it
+  // starts again only with Play.
+  if (playing && chosen?.playUrl === undefined) setPlaying(false)
+  useEffect(() => {
+    plays.current = playing
+    return () => { plays.current = false }
+  }, [playing, plays])
   const play = useCallback((version: number) => {
     setSelected(version)
     setPlaying(true)
   }, [])
   const stop = useCallback(() => { setPlaying(false) }, [])
-  // A new read of the page starts over at its latest version.
-  useEffect(() => {
-    setSelected(undefined)
-    setPlaying(false)
-  }, [game?.version, game?.url])
   return (
     <>
       <header className={css.header}>
@@ -201,7 +227,7 @@ function GamePage({ content, copyText, t }: {
             <PlayerBar release={current} playing={playing} stop={stop} frame={frame} t={t} />
             {game !== undefined && <Downloads game={game} t={t} />}
           </div>
-          <Comments count={game?.comments ?? 0} t={t} />
+          <Comments count={game === undefined ? 0 : game.comments} t={t} />
           <div className={css.side}>
             <Releases releases={releases} latest={game?.version} current={current?.version} playing={playing} play={play} t={t} />
           </div>
@@ -269,11 +295,18 @@ function Stage({ title, game, release, playing, play, frame, t }: {
 }): ReactNode {
   const version = release?.version
   const playUrl = release?.playUrl
-  const start = useCallback(() => { if (version !== undefined) play(version) }, [play, version])
   if (playing && playUrl !== undefined) {
     return (
       <div className={css.stage}>
-        <iframe key={playUrl} ref={frame} src={playUrl} title={title} sandbox={FRAME_SANDBOX} allow={FRAME_ALLOW} className={css.frame} />
+        <iframe
+          key={playUrl}
+          ref={frame}
+          src={playUrl}
+          title={title}
+          sandbox={frameSandbox(playUrl)}
+          allow={FRAME_ALLOW}
+          className={css.frame}
+        />
       </div>
     )
   }
@@ -284,7 +317,7 @@ function Stage({ title, game, release, playing, play, frame, t }: {
         <button
           type="button"
           className={css.start}
-          onClick={start}
+          onClick={() => { play(version) }}
           aria-label={version === game?.version
             ? t('launch.site.playTitle', { title })
             : t('launch.site.playVersionTitle', { title, version: String(version) })}
@@ -416,28 +449,30 @@ function Downloads({ game, t }: { readonly game: WasdLaunchGame; readonly t: Tra
 
 /**
  * The comments: their count, the site's comment field, drawn without effect, and where the comments are.
- * @param props.count - how many comments the page has.
+ * @param props.count - how many comments the page has; undefined when the site did not say.
  * @param props.t - copy.
  * @returns the section.
  */
-function Comments({ count, t }: { readonly count: number; readonly t: Translate }): ReactNode {
+function Comments({ count, t }: { readonly count: number | undefined; readonly t: Translate }): ReactNode {
   return (
     <section className={css.comments} aria-label={t('launch.site.comments')}>
       <h2 className={css.commentsTitle}>
-        {count > 0 ? countText(count, 'launch.site.commentsOne', 'launch.site.commentsOther', t) : t('launch.site.comments')}
+        {count !== undefined && count > 0
+          ? countText(count, 'launch.site.commentsOne', 'launch.site.commentsOther', t)
+          : t('launch.site.comments')}
       </h2>
       <div className={css.composer} aria-hidden="true">
         <span className={css.avatar} />
         <span className={css.field}>{t('launch.site.addComment')}</span>
       </div>
-      {count > 0
-        ? <p className={css.muted}>{t('launch.site.commentsOnSite')}</p>
-        : (
+      {count === 0
+        ? (
           <div className={css.commentsEmpty}>
             <p className={css.emptyTitle}>{t('launch.site.noComments')}</p>
             <p className={css.muted}>{t('launch.site.noCommentsHint')}</p>
           </div>
-        )}
+        )
+        : <p className={css.muted}>{t('launch.site.commentsOnSite')}</p>}
     </section>
   )
 }

@@ -113,6 +113,17 @@ export type WasdLaunchSource =
   | { readonly kind: 'site' | 'signed-out' | 'expired' }
   | { readonly kind: 'unreachable'; readonly message: string }
 
+/** The launch page of a game with a live version on the site. */
+export interface WasdPublishedPage {
+  readonly state: 'published'
+  /** The game. */
+  readonly game: WasdLaunchGame
+  /** Where the view of it came from. */
+  readonly source: WasdLaunchSource
+  /** Whether a release of the project is under way on this computer. */
+  readonly releasing: boolean
+}
+
 /**
  * A game project's launch page on the WASD Engine site the app is signed in to, as the right Sidebar's Launch page tab
  * shows it:
@@ -128,30 +139,35 @@ export type WasdLaunchSource =
 export type WasdLaunchPageView =
   | { readonly state: 'no-project' }
   | { readonly state: 'unpublished'; readonly title?: string; readonly removed?: string; readonly releasing: boolean }
-  | { readonly state: 'published'; readonly game: WasdLaunchGame; readonly source: WasdLaunchSource; readonly releasing: boolean }
-  | { readonly state: 'taken-down'; readonly title: string }
+  | WasdPublishedPage
+  | { readonly state: 'taken-down'; readonly title: string; readonly releasing: boolean }
   | { readonly state: 'unreadable'; readonly message: string }
 
 /**
  * Why a game's visibility did not change: the app is signed out of the site (`signed-out`) or its sign-in expired
  * (`expired`); a release of the project is under way (`releasing`); the project has no live game on the site to change,
- * because it is unpublished, removed, or taken down (`gone`); or the site refused or could not be reached (`failed`,
- * with its message).
+ * because it is unpublished, removed, or taken down (`gone`); or the site refused or could not be reached, and the game
+ * is as it was (`failed`, with the message). With `unknown` it may have changed: the site failed or could not be reached
+ * after the change was sent (the message says how), and the game could not be read again.
  */
 export type WasdVisibilityRefusal =
   | { readonly reason: 'signed-out' | 'expired' | 'releasing' | 'gone' }
-  | { readonly reason: 'failed'; readonly message: string }
+  | { readonly reason: 'failed' | 'unknown'; readonly message: string }
 
-/** What a visibility change did: the launch page as it is now, or why it did not change. */
+/**
+ * What a visibility change did: the launch page as it is now, or why the game's visibility is not known to have changed.
+ * `unrecorded` says why the project's link file could not take the game's new link and visibility; until the next
+ * release or change writes them, the file names the earlier ones.
+ */
 export type WasdVisibilityChange =
-  | { readonly ok: true; readonly view: WasdLaunchPageView }
+  | { readonly ok: true; readonly view: WasdPublishedPage; readonly unrecorded?: string }
   | ({ readonly ok: false } & WasdVisibilityRefusal)
 
 /** The launch pages' changes on this computer, as windows follow them. */
 export interface WasdLaunchPageChanges {
   /**
    * Counts every change of a launch page since the plugin started: a release that began or ended, and a visibility
-   * change; a window reads its Launch page tabs again when it grows.
+   * change that was tried; a window reads its Launch page tabs again when it grows.
    */
   readonly revision: number
   /** The latest release that a Session's own agent finished, for the window to show that Session the game's launch page. */

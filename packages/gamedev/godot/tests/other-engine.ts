@@ -47,6 +47,7 @@ export function engineLaunch(runner: string, project: string, overrides: Partial
     argv: (port, token) => [runner, '--path', project, '--', `--wasd-port=${String(port)}`, `--wasd-token=${token}`],
     parseOutput: quote,
     failureOutput: (text, lines) => quote(text).filter(line => line.level === 'error').slice(-lines).map(line => line.message).join('\n'),
+    changedFiles: async () => [],
     ...overrides,
   }
 }

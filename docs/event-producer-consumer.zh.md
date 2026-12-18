@@ -66,7 +66,7 @@
 | `game-mcp/tool-result` | `emit` | [`packages/gamedev/game-mcp/src/provider.ts:289`](../packages/gamedev/game-mcp/src/provider.ts) | [`game-mcp`](../packages/gamedev/game-mcp) (`emit`) | [`agent-feedback`](../packages/gamedev/agent-feedback), [`project-history`](../packages/gamedev/project-history), [`wasd-plugins`](../packages/gamedev/wasd-plugins) |
 | `goal/activation-changed` | `emit` | [`packages/goal/goal/src/types.ts:147`](../packages/goal/goal/src/types.ts) | [`goal`](../packages/goal/goal) (`emit`) | `remotes`, `server` |
 | `goal/changed` | `emit` | [`packages/goal/goal/src/domain.ts:115`](../packages/goal/goal/src/domain.ts) | [`goal`](../packages/goal/goal) (`emit`) | [`goal-round-driver`](../packages/goal/goal-round-driver) |
-| `godot/prepare-project` | `parallel` | [`packages/gamedev/godot/src/index.ts:313`](../packages/gamedev/godot/src/index.ts) | [`godot`](../packages/gamedev/godot) (`parallel`) | [`game-addons`](../packages/gamedev/game-addons) |
+| `godot/prepare-project` | `parallel` | [`packages/gamedev/godot/src/index.ts:314`](../packages/gamedev/godot/src/index.ts) | [`godot`](../packages/gamedev/godot) (`parallel`) | [`game-addons`](../packages/gamedev/game-addons) |
 | `godot/record` | `waterfall` | [`packages/gamedev/godot-protocol/src/types.ts:66`](../packages/gamedev/godot-protocol/src/types.ts) | [`godot`](../packages/gamedev/godot) (`waterfall`) | `remotes` |
 | `hmr/change` | `emit` | [`packages/boot/hmr/src/index.ts:35`](../packages/boot/hmr/src/index.ts) | [`hmr`](../packages/boot/hmr) (`emit`) | - |
 | `hmr/reload` | `emit` | [`packages/boot/hmr/src/index.ts:40`](../packages/boot/hmr/src/index.ts) | [`hmr`](../packages/boot/hmr) (`emit`) | - |

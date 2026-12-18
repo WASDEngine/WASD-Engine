@@ -1,6 +1,6 @@
-import { access, readdir, readFile } from 'node:fs/promises'
+import { access, readdir, readFile, utimes } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { OwnBuild, UnrealEngine } from '../src/engine.ts'
 import { statusMessage, UnrealInstallation, type InstallationOptions, type OwnBuildSource, type UnrealStatus } from '../src/installation.ts'
 import { EPIC_TERMS, type OwnBuildFound } from '../src/own-build.ts'
@@ -45,12 +45,11 @@ describe('UnrealInstallation', () => {
     const { installation, engine, data, states, programs, records } = await computer({}, {}, system)
     expect(installation.latest()).toEqual({ state: 'missing', needs: 'engine' })
     expect(await installation.view()).toEqual({ state: 'uncompiled', engine })
-    await writeFiles(join(data, 'plugin'), { '1-old/WasdEngine.uplugin': '{}' })
     const plugin = join(data, 'plugin', '61469031-abc123', 'WasdEngine.uplugin')
     expect(await Promise.all([installation.install(going), installation.require(going)])).toEqual([{ state: 'ready', engine, plugin }, { state: 'ready', engine, plugin }])
     expect(states.map(({ state }) => state)).toEqual(['uncompiled', 'installing', 'ready'])
     await access(plugin)
-    // Earlier plugins, the compiler's own files, and the plugin's object files went.
+    // The compiler's own files and the plugin's object files went.
     expect(await readdir(join(data, 'plugin'))).toEqual(['61469031-abc123'])
     expect(await readdir(join(data, 'plugin', '61469031-abc123'))).toEqual(['WasdEngine.uplugin'])
     expect(await installation.view()).toEqual({ state: 'ready', engine, plugin })
@@ -64,7 +63,7 @@ describe('UnrealInstallation', () => {
     expect(await installation.view()).toEqual({ state: 'unsupported' })
     await expect(installation.require(going)).rejects.toMatchObject({
       code: 'UNREAL_UNAVAILABLE',
-      message: 'WASD Engine runs Unreal Engine on Macs with Apple silicon and on Windows PCs with an Intel or AMD processor.',
+      message: 'WASD Engine runs Unreal Engine on Macs with Apple silicon and macOS 14 or later, and on Windows PCs with an Intel or AMD processor.',
     })
   })
 
@@ -110,8 +109,35 @@ describe('UnrealInstallation', () => {
   })
 
   it('reports a compilation that takes too long', async () => {
-    const { installation } = await computer({ plugin: { delayMs: 60_000 } }, { buildTimeoutMs: 300 })
+    const { installation, data } = await computer({ plugin: { delayMs: 60_000 } }, { buildTimeoutMs: 300 })
     expect(await installation.install(going)).toEqual({ state: 'failed', message: 'Compiling WASD Engine\'s plugin for Unreal Engine took longer than 0 minutes.' })
+    expect(await readdir(join(data, 'plugin'))).toEqual([])
+  })
+
+  it('deletes its own work, and what is older than a day, but nothing that another Host may use', async () => {
+    const { installation, configure, data } = await computer({ plugin: { exitCode: 6, stdout: 'A.cpp:1:2: error: no such thing\n' } })
+    const root = join(data, 'plugin')
+    const old = ['.build-old', '1-old']
+    const others = ['.build-other', '1-other']
+    await writeFiles(root, Object.fromEntries([...old, ...others].map(name => [`${name}/WasdEngine.uplugin`, '{}'])))
+    const before = new Date(Date.now() - 25 * 60 * 60 * 1000)
+    for (const name of old) await utimes(join(root, name), before, before)
+    expect(await installation.install(going)).toMatchObject({ state: 'failed' })
+    expect((await readdir(root)).sort()).toEqual(others)
+    await configure({})
+    expect(await installation.install(going)).toMatchObject({ state: 'ready' })
+    expect((await readdir(root)).sort()).toEqual([...others, '61469031-abc123'])
+  })
+
+  it('keeps the same plugin that another Host compiled meanwhile and may run', async () => {
+    const { installation, data, programs } = await computer({ plugin: { delayMs: 300 } })
+    const compiled = installation.install(going)
+    await until(async () => (await programs()).includes('AutomationTool.dll'))
+    const folder = join(data, 'plugin', '61469031-abc123')
+    await writeFiles(folder, { 'WasdEngine.uplugin': '{}', 'Binaries/Mac/UnrealEditor-WasdEngine.dylib': 'the other Host runs it' })
+    expect(await compiled).toMatchObject({ state: 'ready' })
+    expect((await readdir(folder)).sort()).toEqual(['Binaries', 'WasdEngine.uplugin'])
+    expect(await readdir(join(data, 'plugin'))).toEqual(['61469031-abc123'])
   })
 
   it('goes on compiling when a caller stops waiting, and looks again meanwhile', async () => {
@@ -140,6 +166,46 @@ describe('UnrealInstallation', () => {
       { state: 'installing', phase: 'external' }, expect.objectContaining({ state: 'uncompiled' }), { state: 'installing', phase: 'preparing' }, expect.objectContaining({ state: 'ready' }),
     ])
     wanted = false
+  })
+
+  it.each(['view', 'install'] as const)('compiles the plugin again by itself once the user repaired the engine with which it did not compile, which %s saw', async (look) => {
+    let wanted = true
+    const { installation, folder, configure } = await computer(
+      { plugin: { exitCode: 6, stdout: 'A.cpp:1:2: error: no such thing\n' } }, { wanted: () => wanted, checkIntervalMs: 200 },
+    )
+    expect(await installation.install(going)).toMatchObject({ state: 'failed' })
+    const list = 'home/Library/Application Support/com.epicgames.eglv2/installations.jsonl'
+    const line = { installationId: 'a', artifactId: 'UE_5.9', dir: join(folder, 'UE_5.9') }
+    await writeFiles(folder, { [list]: `${JSON.stringify({ ...line, complete: false })}\n` })
+    expect(await installation[look](going)).toEqual({ state: 'installing', phase: 'external' })
+    await configure({})
+    await writeFiles(folder, { [list]: `${JSON.stringify({ ...line, complete: true })}\n` })
+    await until(() => installation.latest().state === 'ready')
+    wanted = false
+  })
+
+  it('shows how a compilation goes while it watches for what came meanwhile', async () => {
+    const { installation, configure, states } = await computer({ xcode: '' }, { wanted: () => true, checkIntervalMs: 50 })
+    await installation.view()
+    await configure({ plugin: { delayMs: 500 } })
+    expect(await installation.install(going)).toMatchObject({ state: 'ready' })
+    const begun = states.findIndex(({ state }) => state === 'installing')
+    expect(states.slice(begun).map(({ state }) => state)).toEqual(['installing', 'ready'])
+  })
+
+  it('leaves a compilation that failed while it watched to the next attempt', async () => {
+    const wanted = vi.fn(() => true)
+    const { installation, configure, programs } = await computer({ xcode: '' }, { wanted, checkIntervalMs: 700 })
+    await installation.view()
+    const asked = wanted.mock.calls.length
+    await configure({ metal: 'missing' })
+    const failed = await installation.install(going)
+    expect(failed).toMatchObject({ state: 'failed', message: expect.stringContaining('xcodebuild -downloadComponent MetalToolchain') as string })
+    // The watch asks once after it ended, for whether to compile the plugin.
+    await until(() => wanted.mock.calls.length > asked)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(installation.latest()).toEqual(failed)
+    expect((await programs()).filter(program => program === 'xcodebuild')).toHaveLength(1)
   })
 
   it('stops watching once the user no longer wants Unreal', async () => {

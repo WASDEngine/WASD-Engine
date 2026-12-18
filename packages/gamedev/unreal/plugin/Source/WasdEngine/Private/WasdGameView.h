@@ -3,6 +3,7 @@
 #include "Containers/Array.h"
 #include "CoreMinimal.h"
 #include "HAL/CriticalSection.h"
+#include "PixelFormat.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include <atomic>
@@ -83,6 +84,9 @@ protected:
 	/** Hand out a claimed copy, whose memory stays as it is until ClaimCopy returns it again. */
 	void FinishCopy(int32 Index, const FCopy& Copy);
 
+	/** Log, the first time, that the window's frames have a format that this does not read. */
+	void RefuseFormat(EPixelFormat Format);
+
 private:
 	struct FSlot
 	{
@@ -96,6 +100,7 @@ private:
 	FSlot Slots[MaxCopies];
 	int32 Latest = INDEX_NONE;
 	std::atomic<uint64> Newest{0};
+	std::atomic<bool> bRefusedFormat{false};
 };
 
 #if PLATFORM_MAC

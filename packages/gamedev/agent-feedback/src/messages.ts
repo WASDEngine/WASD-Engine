@@ -16,11 +16,17 @@ export const MAX_MESSAGE_CHARS = 4000
  */
 const SCRUBBED_CHARS = 32_000
 
-/** The most characters of a message that are read at all: a longer message keeps the first and the last half of these. */
+/** The most characters of a message that are read at all: a longer message is cut to these in the same way. */
 const READ_CHARS = 4 * SCRUBBED_CHARS
 
 /** What stands where a message was cut. */
 const CUT = '\n…\n'
+
+/**
+ * A terminal's title or link, or its start alone when nothing ends it. `stripVTControlCharacters` would look for the end
+ * of each through the rest of the text.
+ */
+const TERMINAL_TITLE = /\u001b\](?:[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c))?/gu
 
 /** What the user's failure messages lose before a report carries them. */
 export interface MessageScrub {
@@ -69,7 +75,8 @@ function ends(text: string, limit: number, words: boolean): string {
   let head = start(text, Math.ceil(room / 2))
   let tail = end(text, Math.floor(room / 2))
   if (words) {
-    head = head.replace(/\S*$/u, '')
+    // Only a word's start begins a match, so each word is read once.
+    head = head.replace(/(?<!\S)\S*$/u, '')
     tail = tail.replace(/^\S*/u, '')
   }
   return `${head}${CUT}${tail}`
@@ -83,7 +90,7 @@ function ends(text: string, limit: number, words: boolean): string {
  */
 function plain(text: string): string {
   let kept = ''
-  for (const character of stripVTControlCharacters(text).replace(/\r\n?/gu, '\n')) {
+  for (const character of stripVTControlCharacters(text.replace(TERMINAL_TITLE, '')).replace(/\r\n?/gu, '\n')) {
     const code = character.codePointAt(0) as number
     if (character === '\n') kept += character
     else if (character === '\t') kept += ' '
@@ -100,7 +107,7 @@ function plain(text: string): string {
  *   and the user's traces and secrets, at most {@link MAX_MESSAGE_CHARS} characters; undefined when nothing is left.
  */
 export function failureMessage(text: string, scrub: MessageScrub): string | undefined {
-  const scrubbed = scrubFeedback(ends(plain(ends(text, READ_CHARS, false)), SCRUBBED_CHARS, true), scrub.traces, scrub.ignoreCase)
+  const scrubbed = scrubFeedback(ends(plain(ends(text, READ_CHARS, true)), SCRUBBED_CHARS, true), scrub.traces, scrub.ignoreCase)
   const lines = scrubbed.split('\n').map(line => line.trimEnd()).join('\n').replace(/\n{3,}/gu, '\n\n').trim()
   return lines === '' ? undefined : ends(lines, MAX_MESSAGE_CHARS, false)
 }

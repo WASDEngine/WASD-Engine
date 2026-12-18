@@ -1,16 +1,16 @@
 /**
  * The Unreal tools against a real Unreal Engine, as the agent calls them, on a Mac or a Windows PC: the plugin compiled
  * for that engine, a project from a template, its level changed in the windowless editor, its game played with keys and
- * code, and a C++ project compiled, streamed as to a window without the Mac's layer, and packaged. No runner of CI has
- * Unreal Engine, so the suite skips unless `WASD_UNREAL_DIR` names the folder that holds `Engine`.
+ * code, and a C++ project compiled, streamed as to a window without the Mac's layer, crashed, and packaged. No runner of
+ * CI has Unreal Engine, so the suite skips unless `WASD_UNREAL_DIR` names the folder that holds `Engine`.
  * `WASD_UNREAL_CACHE_DIR` keeps the compiled plugin and Unreal's shaders for the next run, which without it go to a
  * temporary folder; the user's own shader cache stays as it is either way. No process opens a window.
  */
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import sharp from 'sharp'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { callTool, compose, text, type Composition } from './composition.ts'
 import { until } from './scratch.ts'
 
@@ -25,8 +25,34 @@ const LEVEL = '/Game/ThirdPerson/Lvl_ThirdPerson'
 /** The location of the player's pawn, in whole centimeters. */
 const PLAYER = '[round(v) for v in unreal.GameplayStatics.get_player_pawn(world, 0).get_actor_location().to_tuple()]'
 
-/** C++ code that a running game shows to be compiled into it: a console variable with a value of its own. */
-const ANSWER = '\n#include "HAL/IConsoleManager.h"\nstatic TAutoConsoleVariable<int32> CVarCodedAnswer(TEXT("coded.Answer"), 42, TEXT("An answer."));\n'
+/** Where the player looks: roll, pitch, and yaw, in whole degrees. */
+const VIEW = '[round(v) for v in unreal.GameplayStatics.get_player_controller(world, 0).get_control_rotation().to_tuple()]'
+
+/** The process that runs the code. */
+const PROCESS = 'import os\nos.getpid()'
+
+/**
+ * C++ code with a console variable that shows it to be compiled in, commands that fail a check and crash the game, and an
+ * option with which the game crashes before it connects.
+ */
+const COMMANDS = `
+#include "HAL/IConsoleManager.h"
+#include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/Parse.h"
+static TAutoConsoleVariable<int32> CVarCodedAnswer(TEXT("coded.Answer"), 42, TEXT("An answer."));
+static FAutoConsoleCommand CodedCheck(TEXT("coded.Check"), TEXT("Fail a check."), FConsoleCommandDelegate::CreateLambda([] { ensureMsgf(false, TEXT("The door has no key")); }));
+static FAutoConsoleCommand CodedFall(TEXT("coded.Fall"), TEXT("Crash the game."), FConsoleCommandDelegate::CreateLambda([] { UE_LOG(LogTemp, Fatal, TEXT("The bridge fell")); }));
+static struct FCodedStart
+{
+	FCodedStart() { FCoreDelegates::OnPostEngineInit.AddLambda([] { UE_CLOG(FParse::Param(FCommandLine::Get(), TEXT("CodedFall")), LogTemp, Fatal, TEXT("The gate fell")); }); }
+} CodedStart;
+`
+
+/** The values of the steps that returned one, in order. */
+function stepValues(played: string): (number | number[])[] {
+  return [...played.matchAll(/^ {3}value (.+)$/gmu)].map(match => JSON.parse(match[1] as string) as number | number[])
+}
 
 /** Whether a picture shows more than one color. */
 async function showsSomething(image: Uint8Array): Promise<boolean> {
@@ -49,11 +75,18 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
     root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-unreal-e2e-')))
     const cache = cacheRoot === '' ? join(root, 'cache') : cacheRoot
     await mkdir(join(cache, 'zen'), { recursive: true })
-    composition = await compose({ root, config: { engineRoot, dataRoot: join(cache, 'unreal'), engineArgs: [`-ZenDataPath=${join(cache, 'zen')}`] } })
+    // Every Unreal process finds the suite's cache server by this variable, whose hyphen is an underscore on a Mac.
+    vi.stubEnv(process.platform === 'win32' ? 'UE-ZenSubprocessDataPath' : 'UE_ZenSubprocessDataPath', join(cache, 'zen'))
+    composition = await compose({ root, config: {
+      engineRoot, dataRoot: join(cache, 'unreal'),
+      // Epic Games gets no report of the crash below. The cache server that this option restarts is the suite's own.
+      engineArgs: ['-ini:EditorSettings:[/Script/UnrealEd.CrashReportsPrivacySettings]:bSendUnattendedBugReports=False'],
+    } })
   })
 
   afterAll(async () => {
     await composition.cleanup()
+    vi.unstubAllEnvs()
     await rm(root, { recursive: true, force: true, maxRetries: 3 })
   }, 60_000)
 
@@ -74,6 +107,7 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
     expect(await call('unreal_python', {
       code: 'actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()\n[a.get_actor_label() for a in actors if a.get_actor_label() == "Signpost"]',
     })).toContain('["Signpost"]')
+    const editor = await call('unreal_python', { code: PROCESS })
 
     // The game has the shape that the editor saved, and takes the keys of a player.
     const played = await callTool(composition, 'unreal_play', {
@@ -89,8 +123,7 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
       ],
     })
     expect(played.isError, text(played)).not.toBe(true)
-    const values = [...text(played).matchAll(/^ {3}value (.+)$/gmu)].map(match => JSON.parse(match[1] as string) as number | number[])
-    const [cones, ...places] = values
+    const [cones, ...places] = stepValues(text(played))
     expect(cones).toBe(1)
     const [before, after, letGo, atRest] = places as [number[], number[], number[], number[]]
     const distance = (from: number[], to: number[]): number => Math.hypot(to[0]! - from[0]!, to[1]! - from[1]!)
@@ -103,24 +136,84 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
     // Both shots are tiles of one picture, which shows more than one color.
     expect(await showsSomething(composition.images.at(-1)!.data)).toBe(true)
 
+    // A movement along one axis turns the view along it alone, the console reaches the player's cheats, and a game that
+    // its own code paused lets a wait pass in real time and shows its picture at once.
+    const from = Date.now()
+    const menu = await call('unreal_play', {
+      steps: [
+        { label: 'ahead', python: VIEW },
+        { label: 'turn', events: [{ dx: 200 }], wait: 0.2 },
+        { label: 'aside', python: VIEW },
+        { label: 'slow', console: 'slomo 0.5' },
+        { label: 'speed', python: 'unreal.GameplayStatics.get_global_time_dilation(world)' },
+        { label: 'menu', python: 'unreal.GameplayStatics.set_game_paused(world, True)', wait: 0.5, shot: true },
+      ],
+    })
+    expect(Date.now() - from).toBeLessThan(10_000)
+    const [ahead, aside, speed] = stepValues(menu) as [number[], number[], number]
+    expect(aside.slice(0, 2)).toEqual(ahead.slice(0, 2))
+    expect(aside[2]).not.toBe(ahead[2])
+    expect(speed).toBe(0.5)
+    expect(menu).toMatch(/^6\. menu: done, shot 1\n {3}value true\n {3}Waited 0\.\d\d s of real time; the game is paused\.$/mu)
+
+    // One frame of the paused game is a frame in which its time passes.
+    const clock = async (): Promise<number> => Number(/^Value: (.+)$/mu.exec(await call('unreal_python', { where: 'game', code: 'unreal.GameplayStatics.get_time_seconds(world)' }))?.[1])
+    const stood = await clock()
+    await composition.ctx.godot.session(composition.agent).run!.step(1, new AbortController().signal)
+    expect(await clock()).toBeGreaterThan(stood)
+
+    // The same editor serves every call until the user takes the shape back, which the next edit's save leaves out.
+    expect(await call('unreal_python', { code: PROCESS })).toBe(editor)
+    const signpost = join(composition.work, 'walker/Content', `${/\/Game\/(__ExternalActors__\/[\w/]+)/u.exec(edited)![1]!}.uasset`)
+    await rm(signpost)
+    const next = await call('unreal_edit', {
+      calls: [
+        { tool: 'LevelToolset.LoadLevel', args: { levelPath: LEVEL } },
+        { tool: 'LevelToolset.AddToSceneFromAsset', args: { assetPath: '/Engine/BasicShapes/Cube', name: 'Milestone', xform: { translation: { x: 600, y: 0, z: 200 } } } },
+      ],
+    })
+    expect(next).not.toContain('failed')
+    expect(next).toContain('/Game/__ExternalActors__/ThirdPerson/Lvl_ThirdPerson/')
+    await expect(access(signpost)).rejects.toThrow('ENOENT')
+    expect(await call('unreal_python', {
+      code: 'actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()\nsorted(a.get_actor_label() for a in actors if a.get_actor_label() in ("Signpost", "Milestone"))',
+    })).toContain('["Milestone"]')
+    expect(await call('unreal_python', { code: PROCESS })).not.toBe(editor)
+
     expect(await call('unreal_stop', { editor: true })).toBe('Stopped the game and the editor.')
   })
 
   it('compiles a C++ game, streams it, reports errors in its code, and packages it', async () => {
     await call('unreal_project', { name: 'Coded', template: 'third_person', project: 'coded', cpp: true })
     const file = join(composition.work, 'coded/Source/Coded/CodedCharacter.cpp')
-    const code = await readFile(file, 'utf8') + ANSWER
+    const code = await readFile(file, 'utf8') + COMMANDS
     await writeFile(file, code)
     const { ctx, agent } = composition
     // Without the layer that a Mac's app shows, a window gets encoded frames, as every window on Windows does.
     expect(await call('unreal_run', { project: 'coded', args: ['-WasdNoLayer'] })).toContain('Coded runs in Unreal Engine 5.9')
+    const run = ctx.godot.session(agent).run!
     expect(await call('unreal_play', { project: 'coded', steps: [{ label: 'answer', console: 'coded.Answer' }] })).toContain('"42"')
+    // Compiling writes nothing into the project that counts as a change since the start.
+    expect(ctx.godot.session(agent).run).toBe(run)
     const frames: { readonly width: number; readonly height: number; readonly image: Uint8Array }[] = []
-    const leave = ctx.godot.session(agent).run!.subscribeFrames({ frame: (frame) => { frames.push(frame) }, end: () => {} })
+    const leave = run.subscribeFrames({ frame: (frame) => { frames.push(frame) }, end: () => {} })
     await until(() => frames.length >= 30, 30_000)
     leave()
     expect(frames.at(-1)).toMatchObject({ width: 1280, height: 720 })
     expect(await showsSomething(frames.at(-1)!.image)).toBe(true)
+
+    // A failed check is one error, though Unreal logs each of its lines, and a crash names its reason, which is only in the printed log.
+    const checked = await call('unreal_play', { project: 'coded', steps: [{ label: 'check', console: 'coded.Check', wait: 0.2 }] })
+    expect(checked.match(/^- (?:error|warning): .*$/gmu)).toEqual([expect.stringMatching(/^- error: Ensure condition failed: /u)])
+    expect(checked).toContain('\nThe door has no key\nStack: ')
+    expect(checked).not.toContain('[Callstack]')
+    const crashed = await call('unreal_play', { project: 'coded', steps: [{ label: 'crash', console: 'coded.Fall', wait: 1 }] })
+    expect(crashed).toMatch(/^1\. crash: failed\n {3}The game crashed \(.+\)\.\n/u)
+    expect(crashed).toMatch(/^ {3}Last output:\n {3}The process crashed: Fatal error: .* The bridge fell\n {5}in /mu)
+    // So does a crash before the game connects, which ends its start at once.
+    const unstarted = text(await callTool(composition, 'unreal_run', { project: 'coded', args: ['-CodedFall'] }))
+    expect(unstarted).toMatch(/^Error: The game exited before it connected \(.+\)\.\n/u)
+    expect(unstarted).toMatch(/^Last output:\nThe process crashed: Fatal error: .* The gate fell\n {2}in /mu)
 
     // The code is compiled while its editor runs, which ends first, since Windows locks the libraries of a running program.
     expect(await call('unreal_python', { project: 'coded', code: '1 + 1' })).toContain('Value: 2')
@@ -137,5 +230,8 @@ describe.skipIf(engineRoot === '')('Unreal tools with a real Unreal Engine', { t
     expect(files.some(name => name.endsWith('.pak') || name.endsWith('.ucas'))).toBe(true)
     // The game holds nothing of WASD Engine.
     expect(files.filter(name => /wasd/iu.test(name))).toEqual([])
+
+    // The next game takes the place of the earlier one, which is known as a packaged game.
+    expect(await call('unreal_package', { project: 'coded', configuration: 'development' })).toBe(`Packaged the game: ${packaged}`)
   }, 2 * START_MS)
 })

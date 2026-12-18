@@ -435,7 +435,7 @@ describe('wasdToolDefinitions', () => {
       gif: '/g/p.gif', image: '/g/p.jpg', frames: 2, seconds: 1, width: 64, height: 36, gifBytes: 10, imageWidth: 64, imageHeight: 36, imageBytes: 10, started: false, paused: true,
     })
     expect(blocks).toHaveLength(1)
-    expect(textOf(blocks)).toContain('The game was paused throughout')
+    expect(textOf(blocks)).toContain('The game was paused throughout, so the preview shows no motion: resume it, then record again.')
   })
 })
 

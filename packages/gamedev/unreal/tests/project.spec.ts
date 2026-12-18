@@ -1,8 +1,13 @@
-import { mkdir, utimes } from 'node:fs/promises'
-import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { changedFiles, checkMap, findProjectFile, projectLogCategories, readProject, resolveProject, startFilesChanged } from '../src/project.ts'
+import { chmod, mkdir, realpath, rm, symlink, utimes } from 'node:fs/promises'
+import { join, parse } from 'node:path'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import {
+  changedFiles, checkMap, editorFiles, findProjectFile, gameFiles, projectLogCategories, projectMaps, readProject, resolveProject,
+  type UnrealProject,
+} from '../src/project.ts'
 import { going, scratch, writeFiles } from './scratch.ts'
+
+vi.mock('node:fs/promises', { spy: true })
 
 const MAPS = '[/Script/Engine.Engine]\nGameDefaultMap=/Wrong/Section\n\n[/Script/EngineSettings.GameMapsSettings]\nEditorStartupMap=/Game/Maps/Edit.Edit\nGameDefaultMap=/Game/Maps/Level1.Level1\n'
 
@@ -68,59 +73,131 @@ describe('log categories', () => {
   })
 })
 
-describe('changed files', () => {
+describe('the files on disk', () => {
   const BEFORE = new Date('2026-12-01T00:00:00Z')
-  const SINCE = new Date('2026-12-02T00:00:00Z').getTime()
   const AFTER = new Date('2026-12-03T00:00:00Z')
 
   interface OldProject {
-    readonly folder: string
+    readonly project: UnrealProject
     /** Change a file. */
-    readonly touch: (path: string) => Promise<void>
-    /** Give a file or folder its old date again. */
-    readonly age: (path: string) => Promise<void>
+    readonly touch: (path: string, time?: Date) => Promise<void>
   }
 
-  /** A project whose files are all old. */
+  /** A project whose files are all old, in a folder whose name says nothing about them. */
   async function oldProject(): Promise<OldProject> {
-    const folder = await scratch()
+    const folder = join(await scratch(), 'Source', 'Game')
     const files = {
       'Game.uproject': '{}', 'Config/DefaultEngine.ini': '', 'Content/Maps/Level.umap': '', 'Source/Game/Game.cpp': '',
       'Plugins/Tool/Tool.uplugin': '{}', 'Plugins/Tool/Config/Tool.ini': '', 'Plugins/Tool/Source/Tool.cpp': '', 'Plugins/Tool/Content/Tool.uasset': '',
       'Saved/Logs/Game.log': '', 'Intermediate/Build.txt': '', '.vscode/settings.json': '', 'Content/.DS_Store': '',
     }
     await writeFiles(folder, files)
-    const set = (time: Date) => (path: string): Promise<void> => utimes(join(folder, path), time, time)
-    for (const path of Object.keys(files)) await set(BEFORE)(path)
-    return { folder, touch: set(AFTER), age: set(BEFORE) }
+    const touch = (path: string, time = AFTER): Promise<void> => utimes(join(folder, path), time, time)
+    for (const path of Object.keys(files)) await touch(path, BEFORE)
+    return { project: await readProject(join(folder, 'Game.uproject')), touch }
   }
 
-  it('lists the game\'s own files that changed, in name order', async () => {
-    const { folder, touch } = await oldProject()
-    const project = await readProject(join(folder, 'Game.uproject'))
-    expect(await changedFiles(project, SINCE, going)).toEqual([])
-    for (const path of ['Source/Game/Game.cpp', 'Content/Maps/Level.umap', 'Saved/Logs/Game.log', 'Intermediate/Build.txt', '.vscode/settings.json', 'Content/.DS_Store']) await touch(path)
-    expect(await changedFiles(project, SINCE, going)).toEqual(['Content/Maps/Level.umap', 'Source/Game/Game.cpp'])
-    await expect(changedFiles(project, SINCE, AbortSignal.abort(new Error('cancelled')))).rejects.toThrow('cancelled')
+  it('lists the game\'s own files that changed, came, or went, in name order', async () => {
+    const { project, touch } = await oldProject()
+    const before = await gameFiles(project, going)
+    expect(changedFiles(before, await gameFiles(project, going))).toEqual([])
+    for (const path of ['Source/Game/Game.cpp', 'Saved/Logs/Game.log', 'Intermediate/Build.txt', '.vscode/settings.json', 'Content/.DS_Store']) await touch(path)
+    await rm(join(project.dir, 'Content/Maps/Level.umap'))
+    await writeFiles(project.dir, { 'Plugins/New.uplugin': '{}' })
+    expect(changedFiles(before, await gameFiles(project, going))).toEqual(['Content/Maps/Level.umap', 'Plugins/New.uplugin', 'Source/Game/Game.cpp'])
+    await expect(gameFiles(project, AbortSignal.abort(new Error('cancelled')))).rejects.toThrow('cancelled')
   })
 
-  it('knows which changes Unreal reads only as it starts', async () => {
-    const { folder, touch, age } = await oldProject()
-    const project = await readProject(join(folder, 'Game.uproject'))
-    for (const path of ['Content/Maps/Level.umap', 'Plugins/Tool/Content/Tool.uasset']) await touch(path)
-    expect(await startFilesChanged(project, SINCE, going)).toBe(false)
-    for (const path of ['Game.uproject', 'Config/DefaultEngine.ini', 'Source/Game/Game.cpp', 'Plugins/Tool/Tool.uplugin', 'Plugins/Tool/Config/Tool.ini', 'Plugins/Tool/Source/Tool.cpp']) {
-      await touch(path)
-      expect([path, await startFilesChanged(project, SINCE, going)]).toEqual([path, true])
-      await age(path)
-    }
+  it('takes every folder in Content for the game\'s own, but none of another tool', async () => {
+    const { project } = await oldProject()
+    const before = await gameFiles(project, going)
+    const own = ['Content/Binaries/Level2.umap', 'Content/Maps/Saved/Level3.umap', 'Plugins/Tool/Content/Saved/Tool.uasset']
+    for (const path of [...own, 'Plugins/Tool/Saved/Tool.log', 'Content/Scripts/node_modules/a.js', 'Content/.git/b']) await writeFiles(project.dir, { [path]: '' })
+    expect(changedFiles(before, await gameFiles(project, going))).toEqual(own)
+    expect(await projectMaps(project.dir, going)).toEqual(['/Game/Binaries/Level2', '/Game/Maps/Level', '/Game/Maps/Saved/Level3'])
   })
 
-  it('does not count a file that went away, and reports one that cannot be read', async () => {
-    const { folder } = await oldProject()
-    const project = await readProject(join(folder, 'Game.uproject'))
-    expect(await startFilesChanged({ ...project, file: join(folder, 'Gone.uproject') }, SINCE, going)).toBe(false)
-    await expect(startFilesChanged({ ...project, file: `/${'x'.repeat(5000)}` }, SINCE, going)).rejects.toMatchObject({ code: 'ENAMETOOLONG' })
+  it('knows what an editor reads: the code apart from the files that it writes itself', async () => {
+    const { project } = await oldProject()
+    await writeFiles(project.dir, {
+      'Content/Source/Rock.uasset': '', 'Content/Textures/Rock.png': '', 'Plugins/Group/Other/Content/Source/Rock.uasset': '',
+      'Plugins/Group/Other/Source/Content/Other.cpp': '', 'Plugins/Tool/Resources/Icon.png': '', 'Plugins/Tool/Saved/Tool.uasset': '', 'Saved/Autosaves/Level.umap': '',
+    })
+    const { code, data } = await editorFiles(project, going)
+    expect([...code.states.keys()].sort()).toEqual(['Plugins/Group/Other/Source/Content/Other.cpp', 'Plugins/Tool/Source/Tool.cpp', 'Source/Game/Game.cpp'])
+    expect([...data.states.keys()].sort()).toEqual([
+      'Config/DefaultEngine.ini', 'Content/Maps/Level.umap', 'Content/Source/Rock.uasset', 'Game.uproject', 'Plugins/Group/Other/Content/Source/Rock.uasset',
+      'Plugins/Tool/Config/Tool.ini', 'Plugins/Tool/Content/Tool.uasset', 'Plugins/Tool/Tool.uplugin',
+    ])
+    await expect(editorFiles(project, AbortSignal.abort(new Error('cancelled')))).rejects.toThrow('cancelled')
+  })
+
+  it('takes a link for what it leads to, but in the project\'s own folder only one in the place of a folder that Unreal reads', async () => {
+    const { project } = await oldProject()
+    const elsewhere = join(project.dir, '..', 'Elsewhere')
+    await writeFiles(elsewhere, {
+      'Tool/Tool.uplugin': '{}', 'Tool/Source/Tool.cpp': '', 'Tool/Saved/Tool.log': '', 'Rock.uasset': '', 'Maps/Far.umap': '', 'Config/DefaultGame.ini': '', 'Engine/Core.cpp': '',
+    })
+    const link = (target: string, path: string): Promise<void> => symlink(target, join(project.dir, path), 'junction')
+    await link(join(elsewhere, 'Tool'), 'Plugins/Linked')
+    await link(join(elsewhere, 'Maps'), 'Content/Far')
+    await link(join(elsewhere, 'Engine'), 'Engine')
+    await rm(join(project.dir, 'Config'), { recursive: true })
+    await link(join(elsewhere, 'Config'), 'Config')
+    // Two links that lead to a folder which holds them, one to the whole disk, and one to nothing.
+    await link(join(project.dir, 'Content'), 'Content/Again')
+    await link(join(project.dir, 'Content'), '../Elsewhere/Maps/Back')
+    await link(parse(project.dir).root, 'Content/Disk')
+    await link(join(elsewhere, 'gone'), 'Content/Gone')
+    const { code, data } = await editorFiles(project, going)
+    expect([...code.states.keys()].sort()).toEqual(['Plugins/Linked/Source/Tool.cpp', 'Plugins/Tool/Source/Tool.cpp', 'Source/Game/Game.cpp'])
+    expect([...data.states.keys()].sort()).toEqual([
+      'Config/DefaultGame.ini', 'Content/Far/Far.umap', 'Content/Maps/Level.umap', 'Game.uproject',
+      'Plugins/Linked/Tool.uplugin', 'Plugins/Tool/Config/Tool.ini', 'Plugins/Tool/Content/Tool.uasset', 'Plugins/Tool/Tool.uplugin',
+    ])
+    expect(await projectMaps(project.dir, going)).toEqual(['/Game/Far/Far', '/Game/Maps/Level'])
+    const before = await gameFiles(project, going)
+    await writeFiles(elsewhere, { 'Tool/Source/Tool.cpp': 'changed', 'Config/DefaultGame.ini': 'changed', 'Engine/Core.cpp': 'changed' })
+    expect(changedFiles(before, await gameFiles(project, going))).toEqual(['Config/DefaultGame.ini', 'Plugins/Linked/Source/Tool.cpp'])
+  })
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('passes over the files of a folder that nobody may enter', async () => {
+    const { project } = await oldProject()
+    const folder = join(project.dir, 'Content', 'Maps')
+    await chmod(folder, 0o444)
+    onTestFinished(() => chmod(folder, 0o755))
+    const { data } = await editorFiles(project, going)
+    expect([...data.states.keys()].filter(path => path.startsWith('Content/'))).toEqual([])
+  })
+
+  it('tells a file of another size or another time from what it was', async () => {
+    const { project, touch } = await oldProject()
+    const before = await editorFiles(project, going)
+    await writeFiles(project.dir, { 'Content/Maps/Level.umap': 'another size' })
+    await touch('Content/Maps/Level.umap', BEFORE)
+    await touch('Source/Game/Game.cpp')
+    const now = await editorFiles(project, going)
+    expect(changedFiles(before.data, now.data)).toEqual(['Content/Maps/Level.umap'])
+    expect(changedFiles(before.code, now.code)).toEqual(['Source/Game/Game.cpp'])
+  })
+
+  it('says when the latest was written, unless that is ahead of the clock, as a file from an archive can be', async () => {
+    const { project, touch } = await oldProject()
+    const latest = async (): Promise<number> => (await editorFiles(project, going)).data.writtenAt
+    expect(await latest()).toBe(BEFORE.getTime())
+    await touch('Config/DefaultEngine.ini', new Date(Date.now() + 3_600_000))
+    expect(await latest()).toBe(BEFORE.getTime())
+    await touch('Plugins/Tool/Content/Tool.uasset')
+    expect(await latest()).toBe(AFTER.getTime())
+  })
+
+  it('leaves out a file or a link that went away since it was listed, and reports a file that cannot be read', async () => {
+    const { project } = await oldProject()
+    await symlink(join(project.dir, 'Content'), join(project.dir, 'Plugins', 'Linked'), 'junction')
+    vi.mocked(realpath).mockRejectedValueOnce(Object.assign(new Error('gone'), { code: 'ENOENT' }))
+    const { data } = await editorFiles({ ...project, file: join(project.dir, 'Gone.uproject') }, going)
+    expect([...data.states.keys()].filter(path => /Gone|Linked/u.test(path))).toEqual([])
+    await expect(editorFiles({ ...project, file: `/${'x'.repeat(5000)}` }, going)).rejects.toMatchObject({ code: 'ENAMETOOLONG' })
   })
 })
 

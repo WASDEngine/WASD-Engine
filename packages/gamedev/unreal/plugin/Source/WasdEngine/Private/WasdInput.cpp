@@ -201,8 +201,13 @@ FWasdDelivery FWasdInput::Deliver(const FJsonObject& Event)
 FWasdDelivery FWasdInput::DeliverMouse(const FJsonObject& Event, const bool bButton)
 {
 	FSlateApplication& Slate = FSlateApplication::Get();
-	const FVector2f Pixel(Number(Event, TEXT("x"), LastPixel.X), Number(Event, TEXT("y"), LastPixel.Y));
-	const FVector2f Moved(Number(Event, TEXT("dx"), Pixel.X - LastPixel.X), Number(Event, TEXT("dy"), Pixel.Y - LastPixel.Y));
+	const FVector2f Last = LastPixel.Get(FVector2f::ZeroVector);
+	const FVector2f Pixel(static_cast<float>(Number(Event, TEXT("x"), Last.X)), static_cast<float>(Number(Event, TEXT("y"), Last.Y)));
+	// An event that names its movement on one axis moves on that axis alone. One that names none moved from the last position.
+	const bool bNamed = Event.HasField(TEXT("dx")) || Event.HasField(TEXT("dy"));
+	const FVector2f Moved = bNamed || !LastPixel.IsSet()
+		? FVector2f(static_cast<float>(Number(Event, TEXT("dx"))), static_cast<float>(Number(Event, TEXT("dy"))))
+		: Pixel - Last;
 	LastPixel = Pixel;
 	if (IsCaptured())
 	{

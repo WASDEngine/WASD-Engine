@@ -48,9 +48,9 @@ export async function exists(path: string, kind: 'file' | 'folder'): Promise<boo
 }
 
 /**
- * Rename a folder, and try again for about 10 s while another program holds a file in it, as a virus scanner on Windows
- * holds files that were just written.
- * @param from - absolute folder.
+ * Rename a folder or file, and try again for about 10 s while another program holds it or a file in it, as a virus
+ * scanner on Windows holds files that were just written.
+ * @param from - absolute path.
  * @param to - its new path, where nothing is.
  * @throws the last attempt's error.
  */

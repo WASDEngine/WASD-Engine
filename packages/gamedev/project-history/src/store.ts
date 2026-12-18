@@ -6,8 +6,9 @@
  * `WASD-*` trailers. The store holds its own copy of every file and borrows nothing from the project's own `.git`, so
  * the user's own Git commands never break a version; the files of a nested Git repository, such as an add-on cloned
  * with Git, are versioned as ordinary files. A restore never destroys a file that no version holds: a file of that kind
- * where the restore writes is moved to the kept folder first. Files that hold secrets stay out of every new version,
- * also those that earlier versions hold ({@link StoreExcludes.secrets}). Callers serialize all calls on one store.
+ * where the restore writes is moved to the kept folder first. Files that hold secrets ({@link StoreExcludes.secrets})
+ * and files in the folders that Unreal Engine fills stay out of every new version, also those that earlier versions hold.
+ * Callers serialize all calls on one store.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
@@ -70,7 +71,8 @@ export interface StoredVersion {
 export interface StoreExcludes {
   /**
    * Git exclude patterns, as `info/exclude` reads them, besides the project's own `.gitignore` files, the
-   * `.git/info/exclude` of the project's own repository, and the user's global Git ignore file.
+   * `.git/info/exclude` of the project's own repository, the user's global Git ignore file, and the folders that Unreal
+   * Engine fills.
    */
   readonly patterns: readonly string[]
   /**
@@ -123,6 +125,12 @@ const LATEST_REF = 'refs/wasd/latest'
 
 /** The prefix of the refs that list a store's versions. */
 const VERSIONS_REF = 'refs/wasd/versions/'
+
+/**
+ * The folders beside a `.uproject` file that Unreal Engine and the game it runs fill: builds, caches, logs, and the game's
+ * own saves. A folder of such a name that never lay beside one is part of the project.
+ */
+const UNREAL_FOLDERS: readonly string[] = ['Binaries', 'DerivedDataCache', 'Intermediate', 'Saved']
 
 /** The file of a store whose removed versions still have files in it, which the next {@link VersionStore.compact} deletes. */
 const COMPACT_DUE_FILE = 'compact-due'
@@ -227,8 +235,8 @@ export class VersionStore {
   }
 
   /**
-   * Save the project's files as a new version, unless they equal the newest version's but for secrets that version
-   * holds.
+   * Save the project's files as a new version, unless they equal the newest version's but for files that versions leave
+   * out now.
    * @param meta - what the version records.
    * @param options - `force` saves a version even when the files are unchanged, as a restore does to mark itself;
    * `signal` ends the Git commands that read the files and write the version.
@@ -239,10 +247,10 @@ export class VersionStore {
     meta: VersionMeta, options: { readonly force?: boolean; readonly signal?: AbortSignal } = {},
   ): Promise<{ readonly version: StoredVersion; readonly created: boolean }> {
     const signal = options.signal === undefined ? this.git.stop : AbortSignal.any([options.signal, this.git.stop])
-    await this.writeExcludes()
+    await this.excludeUnrealFolders(signal)
     await this.excludeLargeFiles(signal)
     await this.unlockIndex()
-    await this.forgetSecrets(signal)
+    await this.forgetLeftOut(signal)
     if (this.folding.case || this.folding.form) await this.recordRenamedSpellings(signal)
     // Exit status 1: some files could not be read, such as a file another program holds open; the rest are saved.
     const added = await this.git.run({ args: ['add', '--all', '--ignore-errors', '--', '.'], allowExit: [1], signal })
@@ -322,8 +330,9 @@ export class VersionStore {
    * ignored file at a path the version holds or a folder where the version holds a file, is first moved to the kept
    * folder ({@link StoreExcludes.keptDir}). A file whose name differs from the version's only where the file system
    * ignores it, in letter case or Unicode form, takes the version's name. Restoring every file leaves the files that
-   * hold secrets as the folder has them, and writes one that the version holds only where the folder lacks it. The
-   * caller saves a version first, so nothing that a version can hold is lost.
+   * hold secrets and those in the folders that Unreal Engine fills as the folder has them, and writes one that the
+   * version holds only where the folder lacks it. The caller saves a version first, so nothing that a version can hold
+   * is lost.
    * @param version - the version to restore.
    * @param paths - the files to restore, with `/` separators; all when omitted.
    * @param signal - ends a restore of every file partway, for a folder that is deleted then, as a download's is.
@@ -334,7 +343,8 @@ export class VersionStore {
     const before = await this.latest()
     if (paths !== undefined && paths.length === 0) return { changed: [], kept: undefined }
     await this.unlockIndex()
-    const source = paths === undefined ? await this.withoutPresentSecrets(version.tree) : version.tree
+    await this.forgetGoneFolders()
+    const source = paths === undefined ? await this.withoutPresentLeftOut(version.tree) : version.tree
     const kept = await this.prepareWrites(await this.treeEntries(source, paths))
     if (paths === undefined) {
       await this.git.run({ args: ['restore', `--source=${source}`, '--staged', '--worktree', '--no-overlay', '--', '.'], ...signalOf(signal) })
@@ -357,7 +367,7 @@ export class VersionStore {
    * files are reported. Undoing a turn applies the change from the version that ended it to the version that started
    * it; combining another computer's version applies the change from the last version both had to it. Files no
    * version holds that stand where the change writes are moved out of the way as {@link restore} does, and files that
-   * hold secrets stay as they are. The caller saves a version first.
+   * hold secrets and those in the folders that Unreal Engine fills stay as they are. The caller saves a version first.
    * @param from - the version the change starts from.
    * @param to - the version the change leads to.
    * @param refused - files the change may not touch, such as files another Session's turn changed meanwhile; each one
@@ -368,8 +378,9 @@ export class VersionStore {
   async applyChange(from: StoredVersion, to: StoredVersion, refused: ReadonlySet<string> = new Set()): Promise<RestoreOutcome> {
     const current = await this.latest()
     if (current === undefined) return { changed: [], kept: undefined }
-    const secrets = new Set([...await this.secretsIn(from.tree), ...await this.secretsIn(to.tree)])
-    const change = (await this.treeChanges(from.tree, to.tree)).filter(entry => !secrets.has(entry.path))
+    await this.forgetGoneFolders()
+    const leftOut = new Set([...await this.leftOutIn(from.tree), ...await this.leftOutIn(to.tree)])
+    const change = (await this.treeChanges(from.tree, to.tree)).filter(entry => !leftOut.has(entry.path))
     const differences = new Map((await this.treeChanges(from.tree, current.tree)).map(entry => [entry.path, entry]))
     const updates: { readonly path: string; readonly entry: TreeEntry | undefined }[] = []
     const conflicts: string[] = []
@@ -652,6 +663,7 @@ export class VersionStore {
    */
   async pendingFiles(maxFiles: number, maxBytes: number): Promise<{ readonly count: number; readonly bytes: number }> {
     const { stop } = this.git
+    await this.excludeUnrealFolders(stop)
     await this.excludeLargeFiles(stop)
     let output: string
     try {
@@ -731,8 +743,8 @@ export class VersionStore {
   }
 
   /**
-   * The files that differ between two trees. One that holds secrets and that only `from` has does not count, since
-   * versions leave it out without its being deleted.
+   * The files that differ between two trees. One that only `from` has and that later versions leave out
+   * ({@link leftOutIn}) does not count, since they do so without its being deleted.
    */
   private async treeChanges(from: string, to: string): Promise<TreeChange[]> {
     if (from === to) return []
@@ -752,8 +764,8 @@ export class VersionStore {
       })
     }
     if (changes.every(change => change.after !== undefined)) return changes
-    const secrets = new Set(await this.secretsIn(from))
-    return changes.filter(change => change.after !== undefined || !secrets.has(change.path))
+    const leftOut = new Set(await this.leftOutIn(from))
+    return changes.filter(change => change.after !== undefined || !leftOut.has(change.path))
   }
 
   /**
@@ -762,30 +774,45 @@ export class VersionStore {
    */
   private async secretsIn(tree?: string, signal?: AbortSignal): Promise<string[]> {
     if (this.excludes.secrets.length === 0) return []
-    const matched = async (rules: readonly string[]): Promise<string[]> => {
-      const output = await this.git.text(['ls-files', '--cached', '--ignored', '-z', ...rules, ...(tree === undefined ? [] : [`--with-tree=${tree}`])], {
-        // An index file that does not exist leaves the tree's files alone in the listing.
-        ...(tree === undefined ? {} : { env: { GIT_INDEX_FILE: join(this.git.gitDir, 'none.index') } }), ...signalOf(signal),
-      })
-      return output.split('\0').filter(path => path !== '')
-    }
-    const named = await matched(this.excludes.secrets.map(pattern => `--exclude=${pattern}`))
+    const named = await this.matched(this.excludes.secrets.map(pattern => `--exclude=${pattern}`), tree, signal)
     if (named.length === 0) return []
-    const ignored = new Set(await matched(['--exclude-standard']))
+    const ignored = new Set(await this.matched(['--exclude-standard'], tree, signal))
     return named.filter(path => ignored.has(path))
   }
 
-  /** Drop the files that hold secrets from the index, which leaves them on disk, so that `git add` passes over them. */
-  private async forgetSecrets(signal: AbortSignal): Promise<void> {
-    const secrets = await this.secretsIn(undefined, signal)
-    if (secrets.length === 0) return
-    await this.git.run({ args: ['update-index', '--force-remove', '-z', '--stdin'], input: secrets.join('\0') + '\0', signal })
+  /**
+   * The files among those of a tree or, without one, of the store's index that later versions leave out although Git
+   * would go on saving them: the files that hold secrets, and the files in the folders that Unreal Engine fills which
+   * the ignore rules leave out as they are now.
+   */
+  private async leftOutIn(tree?: string, signal?: AbortSignal): Promise<string[]> {
+    const secrets = await this.secretsIn(tree, signal)
+    const folders = new Set((await this.foundExcludes()).filter(isFolderPath).map(path => this.fold(path.slice(0, -1))))
+    if (folders.size === 0) return secrets
+    const ignored = await this.matched(['--exclude-standard'], tree, signal)
+    return [...new Set([...secrets, ...ignored.filter(path => ancestors(this.fold(path)).some(folder => folders.has(folder)))])]
   }
 
-  /** A tree without those of its files that hold secrets and that the project folder has. */
-  private async withoutPresentSecrets(tree: string): Promise<string> {
+  /** The files of a tree or, without one, of the store's index that exclude rules, given as options of `ls-files`, match. */
+  private async matched(rules: readonly string[], tree: string | undefined, signal: AbortSignal | undefined): Promise<string[]> {
+    const output = await this.git.text(['ls-files', '--cached', '--ignored', '-z', ...rules, ...(tree === undefined ? [] : [`--with-tree=${tree}`])], {
+      // An index file that does not exist leaves the tree's files alone in the listing.
+      ...(tree === undefined ? {} : { env: { GIT_INDEX_FILE: join(this.git.gitDir, 'none.index') } }), ...signalOf(signal),
+    })
+    return output.split('\0').filter(path => path !== '')
+  }
+
+  /** Drop the files that versions leave out from the index, which leaves them on disk, so that `git add` passes over them. */
+  private async forgetLeftOut(signal: AbortSignal): Promise<void> {
+    const leftOut = await this.leftOutIn(undefined, signal)
+    if (leftOut.length === 0) return
+    await this.git.run({ args: ['update-index', '--force-remove', '-z', '--stdin'], input: leftOut.join('\0') + '\0', signal })
+  }
+
+  /** A tree without those of its files that versions leave out and that the project folder has. */
+  private async withoutPresentLeftOut(tree: string): Promise<string> {
     const present: string[] = []
-    for (const path of await this.secretsIn(tree)) {
+    for (const path of await this.leftOutIn(tree)) {
       if (await exists(join(this.git.workTree, ...path.split('/')))) present.push(path)
     }
     return present.length === 0 ? tree : await this.treeWith(tree, present.map(path => ({ path, entry: undefined })))
@@ -963,7 +990,10 @@ export class VersionStore {
     if (files.length > 0) await this.git.run({ args: ['update-index', '--add', '--remove', '-z', '--stdin'], input: files.join('\0') + '\0', signal })
   }
 
-  /** The files of a nested repository's folder that versions hold: not its `.git`, ignored files, or large new files. */
+  /**
+   * The files of a nested repository's folder that versions hold: not its `.git`, ignored files, or large new files. The
+   * folders that Unreal Engine fills beside its `.uproject` files become ignored here, as Git does not look for them.
+   */
   private async nestedFiles(folder: string, signal: AbortSignal): Promise<string[]> {
     const files: string[] = []
     let level = [folder]
@@ -976,6 +1006,8 @@ export class VersionStore {
           if (entry.name !== '.git') entries.push({ path: `${directory}/${entry.name}`, folder: entry.isDirectory() })
         }
       }
+      const unreal = entries.filter(entry => !entry.folder && entry.path.endsWith('.uproject')).flatMap(entry => unrealFolders(entry.path))
+      if (unreal.length > 0) await this.saveFoundExcludes([...await this.foundExcludes(), ...unreal])
       const ignored = await this.ignoredPaths(entries.map(entry => entry.folder ? `${entry.path}/` : entry.path))
       level = []
       for (const [index, entry] of entries.entries()) {
@@ -1049,16 +1081,53 @@ export class VersionStore {
 
   private async writeExcludes(): Promise<void> {
     await mkdir(join(this.git.gitDir, 'info'), { recursive: true })
-    const large = await this.largeFiles()
+    const found = await this.foundExcludes()
     const text = [
       '# Written by WASD Engine: what stays out of the project\'s versions.',
       ...this.excludes.patterns,
       ...this.excludes.secrets,
       `/${escapePattern(this.excludes.keptDir)}/`,
-      ...large.map(path => `/${escapePattern(path)}`),
+      ...found.map(path => `/${escapePattern(path)}`),
       ...await this.userIgnores(),
     ].join('\n') + '\n'
     await writeChanged(join(this.git.gitDir, 'info', 'exclude'), text)
+  }
+
+  /**
+   * Keep the folders that Unreal Engine fills ({@link UNREAL_FOLDERS}) out of versions: those beside each `.uproject`
+   * file, and those that lay beside one for as long as they are on disk, since an undo, a restore, or the user takes the
+   * file away and leaves what no version holds. Git does not look into nested repositories, whose folders
+   * {@link nestedFiles} finds.
+   * @param signal - ends the work.
+   */
+  private async excludeUnrealFolders(signal: AbortSignal): Promise<void> {
+    const projects = await this.git.text(
+      ['ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', ':(glob)**/*.uproject'], { env: { GIT_LITERAL_PATHSPECS: '0' }, signal },
+    )
+    const found = await this.withoutGoneFolders()
+    for (const project of projects.split('\0').filter(path => path !== '')) {
+      // The index names a file until the first version after it is gone from disk.
+      const present = await this.onDisk(project)
+      for (const folder of unrealFolders(project)) if (present || await this.onDisk(folder)) found.push(folder)
+    }
+    await this.saveFoundExcludes(found)
+  }
+
+  /** Forget Unreal Engine's folders that are gone from disk before a restore or an undo writes the game's own in their place. */
+  private async forgetGoneFolders(): Promise<void> {
+    await this.saveFoundExcludes(await this.withoutGoneFolders())
+  }
+
+  /** What {@link foundExcludes} lists but the folders that are gone from disk. */
+  private async withoutGoneFolders(): Promise<string[]> {
+    const found: string[] = []
+    for (const path of await this.foundExcludes()) if (!isFolderPath(path) || await this.onDisk(path)) found.push(path)
+    return found
+  }
+
+  /** Whether the project folder has a file or a folder at a path of a version. */
+  private async onDisk(path: string): Promise<boolean> {
+    return await exists(join(this.git.workTree, ...path.split('/')))
   }
 
   /**
@@ -1082,9 +1151,10 @@ export class VersionStore {
    * @param signal - ends the work.
    */
   private async excludeLargeFiles(signal: AbortSignal): Promise<void> {
-    const listed = new Set(await this.largeFiles())
+    const listed = new Set(await this.foundExcludes())
     let changed = false
     for (const path of listed) {
+      if (isFolderPath(path)) continue
       const size = await fileSize(join(this.git.workTree, path))
       if (size === undefined || size <= this.excludes.maxFileBytes) {
         listed.delete(path)
@@ -1101,13 +1171,21 @@ export class VersionStore {
         changed = true
       }
     }
-    if (!changed) return
-    await writeAtomic(join(this.git.gitDir, 'large-files.json'), JSON.stringify([...listed].sort()) + '\n')
+    if (changed) await this.saveFoundExcludes(listed)
+  }
+
+  /** Save what {@link foundExcludes} lists, when it changed, and write the exclude patterns, which hold it. */
+  private async saveFoundExcludes(paths: Iterable<string>): Promise<void> {
+    const text = JSON.stringify([...new Set(paths)].sort())
+    if (text !== JSON.stringify(await this.foundExcludes())) await writeAtomic(join(this.git.gitDir, 'large-files.json'), `${text}\n`)
     await this.writeExcludes()
   }
 
-  /** The files kept out for their size, as `large-files.json` lists them. */
-  private async largeFiles(): Promise<string[]> {
+  /**
+   * What the store found in the project that stays out of versions, as `large-files.json` lists it: the files kept out
+   * for their size, and the folders that Unreal Engine fills, whose paths end with `/`.
+   */
+  private async foundExcludes(): Promise<string[]> {
     try {
       const value: unknown = JSON.parse(await readFile(join(this.git.gitDir, 'large-files.json'), 'utf8'))
       return Array.isArray(value) ? value.filter((path): path is string => typeof path === 'string' && path !== '') : []
@@ -1327,6 +1405,17 @@ function mergedMode(ours: string, from: string, to: string): string | undefined 
 /** A path as an exclude pattern that matches only itself. */
 function escapePattern(path: string): string {
   return path.replace(/[\\*?[\]!# ]/gu, character => `\\${character}`)
+}
+
+/** The folders that Unreal Engine fills beside a `.uproject` file, their paths ending with `/`. */
+function unrealFolders(project: string): string[] {
+  const parent = project.slice(0, project.lastIndexOf('/') + 1)
+  return UNREAL_FOLDERS.map(name => `${parent}${name}/`)
+}
+
+/** Whether a path that {@link VersionStore.foundExcludes} lists is a folder's. */
+function isFolderPath(path: string): boolean {
+  return path.endsWith('/')
 }
 
 /** The revisions of a pack of versions for `pack-objects --revs`, one a line. */

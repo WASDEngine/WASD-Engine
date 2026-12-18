@@ -7,9 +7,10 @@
  * file's record of the project's latest release. A visibility change writes the game's new link and visibility into the
  * link file, as a release does, so the Export / Share button and the next release see them. Making a public game
  * private gives it a new link, and its old link stops working. {@link LaunchPageChanges} tells windows when a launch
- * page may have changed: a release of a project began or ended, or a visibility changed.
+ * page may have changed: a release of a project began or ended, or a visibility change was tried.
  * @module @deepseek-ai/dsh-wasd-plugins/src/launch-page
  */
+import { isDeepStrictEqual } from 'node:util'
 import { stateChanges } from '@deepseek-ai/dsh-game-mcp/kit'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { z } from 'zod'
@@ -18,7 +19,7 @@ import { SiteClient, type SiteAccess } from './site-client.ts'
 import { realFolder } from './state.ts'
 import type {
   WasdLaunchDownload, WasdLaunchGame, WasdLaunchPageChanges, WasdLaunchPageView, WasdLaunchRelease, WasdLaunchSource, WasdVisibility,
-  WasdVisibilityChange,
+  WasdVisibilityChange, WasdVisibilityRefusal,
 } from './types.ts'
 
 const LaunchDownloadJson = z.object({
@@ -42,6 +43,7 @@ const LaunchGameJson = z.object({
   comment_count: z.number().int().optional(),
 })
 type LaunchGameJson = z.infer<typeof LaunchGameJson>
+const visibilityOf = (game: LaunchGameJson): WasdVisibility => game.visibility ?? 'public'
 const LaunchReleaseJson = z.object({
   version: z.number().int(),
   web: z.boolean().optional(),
@@ -110,8 +112,11 @@ export interface LaunchPageRequest {
   readonly origin: string
   /** The signed-in site; absent while the app is signed out of `origin`. */
   readonly access?: SiteAccess
-  /** Whether a release of the project is under way on this computer. */
-  readonly releasing: boolean
+  /**
+   * Whether a release of the project is under way on this computer.
+   * @returns the answer as of the call, since a release may begin while a change waits or runs.
+   */
+  readonly releasing: () => Promise<boolean>
 }
 
 /**
@@ -214,7 +219,7 @@ function liveGame(answer: GameAnswer): WasdLaunchGame {
   return {
     title: game.title,
     url: game.url,
-    visibility: game.visibility ?? 'public',
+    visibility: visibilityOf(game),
     version: game.latest_version,
     ...description === '' ? {} : { description },
     ...imageUrl === undefined ? {} : { imageUrl },
@@ -237,7 +242,8 @@ function liveGame(answer: GameAnswer): WasdLaunchGame {
  * @throws {Error} when the link file cannot be read, and the signal's reason once it aborts.
  */
 export async function readLaunchPage(request: LaunchPageRequest, fetchUrl: typeof fetch, signal: AbortSignal): Promise<WasdLaunchPageView> {
-  const { access, releasing } = request
+  const { access } = request
+  const releasing = await request.releasing()
   const games = await linkedGames(request)
   if (games instanceof DamagedLinkFile) return { state: 'unreadable', message: games.message }
   const recorded = accountGame(games, access?.account)
@@ -262,7 +268,7 @@ export async function readLaunchPage(request: LaunchPageRequest, fetchUrl: typeo
   // The site has none of the project's games: the one it released was removed, so its next release makes a new game.
   if (found === undefined) return unpublished(released?.title)
   if ('refused' in found) {
-    return found.refused === 'expired' ? fromRecord({ kind: 'expired' }) : { state: 'taken-down', title: found.linked.title }
+    return found.refused === 'expired' ? fromRecord({ kind: 'expired' }) : { state: 'taken-down', title: found.linked.title, releasing }
   }
   // A game the site made for a release whose upload failed has no live version.
   if (found.answer.game.latest_version === 0) return unpublished()
@@ -270,62 +276,107 @@ export async function readLaunchPage(request: LaunchPageRequest, fetchUrl: typeo
 }
 
 /**
+ * What a call to the site came to.
+ * @param call - the call.
+ * @returns its result, or why the site could not be reached or did not answer properly.
+ * @throws the signal's reason once it aborts.
+ */
+async function attempt<T>(call: Promise<T>): Promise<T | LaunchPageError> {
+  try {
+    return await call
+  } catch (error) {
+    if (error instanceof LaunchPageError) return error
+    throw error
+  }
+}
+
+/**
+ * Ask the site for a game's new visibility, then read the game again: a change whose answer failed or was lost may have
+ * been made, and the files of a game made private move to new addresses.
+ * @param api - the site.
+ * @param before - the game, which has the other visibility.
+ * @param visibility - who can find the game from now on.
+ * @returns the game as the site has it then, or why its visibility did not change or is not known to have changed.
+ * @throws the signal's reason once it aborts.
+ */
+async function sendVisibility(api: LaunchApi, before: GameAnswer, visibility: WasdVisibility): Promise<GameAnswer | WasdVisibilityRefusal> {
+  const { id } = before.game
+  const changed = await attempt(api.setVisibility(id, visibility))
+  if (changed === 'expired') return { reason: 'expired' }
+  if (typeof changed === 'string') return { reason: 'gone' }
+  const made = !(changed instanceof LaunchPageError)
+  if (made && visibilityOf(changed) !== visibility) {
+    return { reason: 'failed', message: 'This WASD Engine site lists every game on its Explore page, so the game stays public.' }
+  }
+  const read = await attempt(api.game(id))
+  const now = read instanceof LaunchPageError || typeof read === 'string' ? undefined : read
+  if (made) return now ?? { game: changed, releases: before.releases }
+  if (now === undefined) return { reason: 'unknown', message: changed.message }
+  return visibilityOf(now.game) === visibility ? now : { reason: 'failed', message: changed.message }
+}
+
+/**
  * Change who can find a project's game on the site: everyone, on its Explore page (`public`), or only people with its
  * link (`private`). Making a public game private gives it a new link, and its old link stops working. The link file
- * then holds the game's new link and visibility, as a release would write them. A game that has the visibility already
- * changes nothing. The caller runs it in the project's turn, since it rewrites the link file, and refuses it while a
- * release of the project is under way.
+ * then holds the game's new link and visibility, as a release would write them, also when the site has the visibility
+ * already. The caller runs it in the project's turn, since it rewrites the link file.
  * @param request - the project and the site.
  * @param visibility - who can find the game.
  * @param fetchUrl - HTTP client.
  * @param signal - cancellation.
- * @returns the launch page as it is then, or why the game's visibility did not change.
- * @throws {Error} when the link file cannot be read or written, and the signal's reason once it aborts.
+ * @returns the launch page as it is then, with why the link file could not be written, if it could not; or why the
+ * game's visibility did not change or is not known to have changed, such as a release under way, which sets it too.
+ * @throws {Error} when the link file cannot be read, and the signal's reason once it aborts.
  */
 export async function changeVisibility(
   request: LaunchPageRequest, visibility: WasdVisibility, fetchUrl: typeof fetch, signal: AbortSignal,
 ): Promise<WasdVisibilityChange> {
   const { access } = request
+  if (await request.releasing()) return { ok: false, reason: 'releasing' }
   if (access === undefined) return { ok: false, reason: 'signed-out' }
   const games = await linkedGames(request)
   if (games instanceof DamagedLinkFile) return { ok: false, reason: 'failed', message: games.message }
   const api = new LaunchApi(access, fetchUrl, signal)
-  try {
-    const found = await siteGame(api, games, access.account)
-    if (found === undefined) return { ok: false, reason: 'gone' }
-    if ('refused' in found) return { ok: false, reason: found.refused === 'expired' ? 'expired' : 'gone' }
-    const { answer: { game }, linked } = found
-    if (game.latest_version === 0) return { ok: false, reason: 'gone' }
-    if ((game.visibility ?? 'public') !== visibility) {
-      const changed = await api.setVisibility(game.id, visibility)
-      if (changed === 'expired') return { ok: false, reason: 'expired' }
-      if (typeof changed === 'string') return { ok: false, reason: 'gone' }
-      if ((changed.visibility ?? 'public') !== visibility) {
-        return { ok: false, reason: 'failed', message: 'This WASD Engine site lists every game on its Explore page, so the game stays public.' }
-      }
-      await rememberGame(request.projectDir, request.origin, {
-        ...linked,
-        ...access.account === undefined ? {} : { account: access.account },
-        id: changed.id,
-        slug: changed.slug,
-        title: changed.title,
-        url: changed.url,
-        version: changed.latest_version,
-        visibility,
-      })
-    }
-  } catch (error) {
-    if (!(error instanceof LaunchPageError)) throw error
-    return { ok: false, reason: 'failed', message: error.message }
+  const found = await attempt(siteGame(api, games, access.account))
+  if (found instanceof LaunchPageError) return { ok: false, reason: 'failed', message: found.message }
+  if (found === undefined) return { ok: false, reason: 'gone' }
+  if ('refused' in found) return { ok: false, reason: found.refused === 'expired' ? 'expired' : 'gone' }
+  const { answer, linked } = found
+  if (answer.game.latest_version === 0) return { ok: false, reason: 'gone' }
+  const now = visibilityOf(answer.game) === visibility ? answer : await sendVisibility(api, answer, visibility)
+  if ('reason' in now) return { ok: false, ...now }
+  const { game } = now
+  const record: AccountGame = {
+    ...linked,
+    ...access.account === undefined ? {} : { account: access.account },
+    id: game.id,
+    slug: game.slug,
+    title: game.title,
+    url: game.url,
+    version: game.latest_version,
+    visibility: visibilityOf(game),
   }
-  return { ok: true, view: await readLaunchPage(request, fetchUrl, signal) }
+  let unrecorded: string | undefined
+  if (!isDeepStrictEqual(record, linked)) {
+    try {
+      await rememberGame(request.projectDir, request.origin, record)
+    } catch (error) {
+      // The site made the change, so the project's own record does not undo what the user is told.
+      unrecorded = (error as Error).message
+    }
+  }
+  return {
+    ok: true,
+    view: { state: 'published', game: liveGame(now), source: { kind: 'site' }, releasing: await request.releasing() },
+    ...unrecorded === undefined ? {} : { unrecorded },
+  }
 }
 
 /**
  * The launch pages' changes on this computer, which windows follow to read their Launch page tabs again: a release of a
- * project that began or ended, and a visibility change. It also knows which projects a release is under way for, by
- * their real paths, and the latest release that a Session's own agent finished, for the window to show that Session the
- * game's launch page.
+ * project that began or ended, and a visibility change that was tried. It also knows which projects a release is under
+ * way for, by their real paths, and the latest release that a Session's own agent finished, for the window to show that
+ * Session the game's launch page.
  */
 export class LaunchPageChanges {
   private revision = 0
@@ -374,7 +425,7 @@ export class LaunchPageChanges {
     return this.releases.has(await realFolder(projectDir))
   }
 
-  /** Count a change of a launch page that no release made, such as a visibility change. */
+  /** Count what may have changed a launch page without a release, such as a visibility change. */
   changed(): void {
     this.revision += 1
     this.notify()

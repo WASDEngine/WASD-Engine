@@ -5,15 +5,16 @@
  * `GameApp` folder, which a Mac's own `codesign` signs.
  * @module @deepseek-ai/dsh-unreal/src/build
  */
-import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, rename, symlink, writeFile } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, realpath, rename, symlink, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, sep } from 'node:path'
 import { buildToolFailure, runBuildTool, type BuildToolRun } from './build-tools.ts'
 import { buildFailure, runCommand, type CommandHost, type CommandResult } from './command.ts'
 import type { OwnBuild, UnrealEngine } from './engine.ts'
-import { UNREAL_ERROR, UnrealError } from './errors.ts'
+import { argumentError, UNREAL_ERROR, UnrealError } from './errors.ts'
 import { exists, isNodeErrno, listFolder, moveFolder, removeUnneeded } from './files.ts'
 import { unrealEnv } from './launch.ts'
 import { checkOwnBuildProject } from './own-project.ts'
+import type { UnrealPlatform } from './platform.ts'
 import type { UnrealProject } from './project.ts'
 
 /** What a build needs. */
@@ -87,13 +88,17 @@ export interface PackageOptions {
  * @param options - the configuration and the folder.
  * @param signal - cancellation; it ends the build.
  * @returns the absolute app or program that starts the game.
- * @throws {UnrealError} `UNREAL_BUILD` with the errors of the failed step, and `UNREAL_PROJECT` for what WASD Engine's
- *   own build cannot package.
+ * @throws {UnrealError} `UNREAL_ARGUMENT` for a folder where the game would replace the project or anything else than a
+ *   packaged game, `UNREAL_BUILD` with the errors of the failed step, and `UNREAL_PROJECT` for what WASD Engine's own
+ *   build cannot package.
  */
 export async function packageGame(
   host: BuildHost, engine: UnrealEngine, project: UnrealProject, options: PackageOptions, signal: AbortSignal,
 ): Promise<string> {
   const { platform, own } = engine
+  const alone = platform.gameProgram === '.app'
+  const game = join(options.folder, alone ? `${project.name}.app` : project.name)
+  await checkPlace(game, project, platform)
   if (own !== undefined) await checkOwnBuildProject(engine, own, project, 'package')
   await mkdir(options.folder, { recursive: true })
   // The tool writes the game beside its place, so a failed build leaves an earlier game as it was.
@@ -120,11 +125,10 @@ export async function packageGame(
       ? findProgram(staged, platform.gameProgram)
       : assembleApp(host, engine, project, { staged: join(staged, platform.name), work, shipping: options.configuration === 'shipping' }, signal))
     if (program === undefined) throw new UnrealError(`Packaging ${project.name} made no game:\n${buildToolFailure(engine, result)}`, UNREAL_ERROR.build)
+    // A build takes minutes to hours, in which something else may have come to the game's place.
+    await checkPlace(game, project, platform)
     // The tool names an app after its configuration, such as Race-Mac-Shipping.app, and a folder after the system.
-    const alone = platform.gameProgram === '.app'
-    const game = join(options.folder, alone ? `${project.name}.app` : project.name)
-    if (await exists(game, 'folder')) await setAside(game, join(work, 'previous'))
-    await moveFolder(alone ? program : dirname(program), game)
+    await replaceGame(alone ? program : dirname(program), game, `${work}-previous`)
     return alone ? game : join(game, basename(program))
   } finally {
     await removeUnneeded(work)
@@ -200,6 +204,49 @@ async function assembleApp(
   })
   if (signed.exitCode !== 0 || signed.timedOut) throw new UnrealError(`Signing the app of ${project.name} failed:\n${buildFailure(signed)}`, UNREAL_ERROR.build)
   return app
+}
+
+/**
+ * Refuse a place for the game, which replaces what is there, that holds the project or anything else than a packaged
+ * game. The system names a folder by one real path, whatever links and letter case lead to it.
+ */
+async function checkPlace(game: string, project: UnrealProject, platform: UnrealPlatform): Promise<void> {
+  if (!await exists(game, 'folder') && !await exists(game, 'file')) return
+  if (`${await realpath(project.dir)}${sep}`.startsWith(`${await realpath(game)}${sep}`)) {
+    throw argumentError(`The game would replace ${game}, which holds the project itself. Pass another folder, or none for ${defaultPackageFolder(project)}.`)
+  }
+  if (!await isPackagedGame(game, platform)) {
+    throw argumentError(`${game} is there already and is not a packaged game, so the new game does not replace it. Pass another folder, or move it away.`)
+  }
+}
+
+/** Whether a game that Unreal packaged is at a path: an app, or a folder with a program at its top, with files of the engine in it. */
+async function isPackagedGame(path: string, { gameProgram }: UnrealPlatform): Promise<boolean> {
+  if (gameProgram === '.app') return await exists(join(path, 'Contents', 'UE'), 'folder')
+  return await exists(join(path, 'Engine'), 'folder') && (await listFolder(path)).some(({ name }) => name.endsWith(gameProgram))
+}
+
+/** Put a new game into its place. An earlier game waits in `aside`, and is deleted only once the new one is there. */
+async function replaceGame(made: string, game: string, aside: string): Promise<void> {
+  const replaces = await exists(game, 'folder')
+  if (replaces) await setAside(game, aside)
+  try {
+    await moveFolder(made, game)
+  } catch (error) {
+    if (replaces) await putBack(aside, game, error)
+    throw error
+  }
+  await removeUnneeded(aside)
+}
+
+/** Move an earlier game back after `failure` kept the new one from its place. */
+async function putBack(aside: string, game: string, failure: unknown): Promise<void> {
+  try {
+    await moveFolder(aside, game)
+  } catch (_held) {
+    // The first failure says what went wrong; a program holds a file of the earlier game, which stays where it is.
+    throw new UnrealError(`${(failure as Error).message}\nThe game packaged earlier is now in ${aside}.`, UNREAL_ERROR.build, { cause: failure })
+  }
 }
 
 /** Move an earlier game out of the way of the new one. */

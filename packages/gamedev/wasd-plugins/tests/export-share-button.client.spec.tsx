@@ -338,6 +338,15 @@ describe('prompt copy', () => {
       expect(copy['export.prompt'], language).toMatch(/web|веб/iu)
     }
   })
+
+  it('has the preview recorded without naming Godot\'s own tools, which the agent has only while the user builds with Godot', () => {
+    for (const [language, copy] of Object.entries({ en, zh, ja, es, fr, de, ru, pt })) {
+      for (const key of SHARE_KEYS) {
+        expect(copy[key], `${language} ${key}`).toContain('wasd_record_preview')
+        expect(copy[key], `${language} ${key}`).not.toContain('godot_')
+      }
+    }
+  })
 })
 
 describe('prompt arguments', () => {
@@ -346,6 +355,19 @@ describe('prompt arguments', () => {
     expect(shareArguments({ visibility: 'private', notes: 'x', target: 'new', web: true })).toBe('{"visibility":"private","web":true,"new_game":true}')
     expect(shareArguments({ visibility: 'public', notes: '', target: 'same', web: false })).toBe('{"visibility":"public","web":false,"new_game":false}')
     expect(shareArguments({ visibility: 'public', notes: '', target: 'linked', web: false }, '/games/neon')).toBe('{"project":"/games/neon","visibility":"public","web":false}')
+  })
+
+  it('leave the visibility out of a release that keeps it, and tell the agent so instead of letting it ask', () => {
+    const next = { kind: 'share', request: { notes: '', target: 'linked', web: true } } as const
+    expect(shareArguments(next.request)).toBe('{"web":true}')
+    expect(agentPrompt(t, '/games/neon', next)).toBe([
+      t('agent.intro', { folder: '/games/neon' }),
+      t('share.prompt', { arguments: '{"project":"/games/neon","web":true}' }),
+      'Leave visibility out and do not ask me about it: I may still change who can find the game, and the release keeps what is set when it goes out.',
+    ].join('\n\n'))
+    for (const [language, copy] of Object.entries({ zh, ja, es, fr, de, ru, pt })) {
+      expect(agentPrompt(makeTranslate(copy), '/games/neon', next).split('\n\n').at(-1), language).toContain('visibility')
+    }
   })
 
   it('name the project folder first for an agent outside WASD Engine, in the user\'s language', () => {
